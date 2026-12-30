@@ -254,7 +254,7 @@ describe('SchedulesPanel', () => {
   it.each(['success', 'rejection'])('retries a manual run until %s', async outcome => {
     const other = { ...dailySchedule, id: id(21), title: 'Other schedule' }
     const post = stubScheduleRequests(`/api/chat-spaces/${spaceId}/schedules/${dailySchedule.id}/runs`, [dailySchedule, other],
-      outcome === 'rejection' ? () => problem(400, 'INVALID_ARGUMENT') : undefined)
+      outcome === 'rejection' ? () => problem(403, 'SCHEDULE_OWNER_REQUIRED') : undefined)
     const { panel, rerender } = renderPanel(emptyTree)
 
     const findRow = async () => within((await screen.findByText(dailySchedule.title)).closest('article')!)
@@ -536,10 +536,10 @@ describe('SchedulesPanel', () => {
     [403, undefined, 'You do not have permission to perform this action.'],
     [404, undefined, 'The resource does not exist or has been deleted.'],
     [409, undefined, 'Schedule conflict. Review the list and try again.'],
-    [409, 'STALE_VERSION', 'This schedule changed. Review the latest version and try again.'],
+    [409, 'version_conflict', 'This schedule changed. Review the latest version and try again.'],
     [500, undefined, 'The service is temporarily unavailable. Please try again later.'],
     [503, 'transport', 'Network error. Please try again later.'],
-  ] as const)('shows the classified mutation error for %s %s', async (status, reason, expected) => {
+  ] as const)('shows the classified mutation error for %s %s', async (status, code, expected) => {
     const schedule = {
       id: id(30), chatSpaceId: spaceId, title: 'Morning', message: 'Check', enabled: true,
       trigger: { type: 'REPEAT', frequency: 'DAILY', time: '09:00' }, timeZone: 'UTC',
@@ -549,8 +549,8 @@ describe('SchedulesPanel', () => {
     const fetchMock = vi.fn<typeof fetch>(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input), 'http://localhost')
       if (url.pathname === `/api/chat-spaces/${spaceId}/schedules/${schedule.id}` && init?.method === 'PATCH') {
-        if (reason === 'transport') throw new TypeError('offline')
-        return new Response(JSON.stringify({ title: 'Conflict', reason }), { status, headers: { 'Content-Type': 'application/problem+json' } })
+        if (code === 'transport') throw new TypeError('offline')
+        return new Response(JSON.stringify({ title: 'Conflict', code }), { status, headers: { 'Content-Type': 'application/problem+json' } })
       }
       if (url.pathname.endsWith('/workspace-capability')) return json({ available: true })
       if (url.pathname === `/api/chat-spaces/${spaceId}/schedules`) { scheduleReads += 1; return json([schedule]) }
@@ -578,7 +578,7 @@ describe('SchedulesPanel', () => {
     const fetchMock = vi.fn<typeof fetch>(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input), 'http://localhost')
       if (url.pathname === `/api/chat-spaces/${spaceId}/schedules/${schedule.id}` && init?.method === 'PATCH') {
-        return new Response(JSON.stringify({ title: 'Conflict', reason: 'STALE_VERSION' }), { status: 409, headers: { 'Content-Type': 'application/problem+json' } })
+        return new Response(JSON.stringify({ title: 'Conflict', code: 'version_conflict' }), { status: 409, headers: { 'Content-Type': 'application/problem+json' } })
       }
       if (url.pathname.endsWith('/workspace-capability')) return json({ available: true })
       if (url.pathname === `/api/chat-spaces/${spaceId}/schedules`) { scheduleReads += 1; return json([schedule]) }

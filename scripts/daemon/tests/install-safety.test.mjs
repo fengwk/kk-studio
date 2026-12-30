@@ -11,9 +11,9 @@ import { describe, it } from 'node:test'
 import { spawnSync } from 'node:child_process'
 
 import {
-  ENVIRONMENT_ID,
+  SELECTOR,
   InstallFixture,
-  SECOND_ENVIRONMENT_ID,
+  SECOND_SELECTOR,
   sha256Of,
   withTempDir,
   writeExecutable,
@@ -40,10 +40,10 @@ function withInstall(body) {
       tokenFile: path.join(root, 'daemon.token'),
     }
     context.install = (extraEnv = {}, studio = 'https://studio.example.com') => fixture.run([
-      'install', '--env', ENVIRONMENT_ID, '--version', '1.1.1', '--studio', studio,
+      'install', '--env', SELECTOR, '--version', '1.1.1', '--studio', studio,
     ], { extraEnv: { KK_STUDIO_BIND_CODE: 'binding-code-for-tests', ...extraEnv } })
     context.update = (extraEnv = {}) => fixture.run([
-      'update', '--env', ENVIRONMENT_ID, '--version', '1.2.0',
+      'update', '--env', SELECTOR, '--version', '1.2.0',
     ], { extraEnv })
     return body(context)
   })
@@ -53,7 +53,7 @@ describe('install.sh safety', () => {
   it('validates required binding input and Studio address shape before network or artifact creation', () =>
     withTempDir((tmp) => {
       const fixture = new InstallFixture(tmp)
-      const baseArgs = ['install', '--env', ENVIRONMENT_ID, '--version', '1.1.1']
+      const baseArgs = ['install', '--env', SELECTOR, '--version', '1.1.1']
       const invalidStudio = /--studio 必须是 Studio 的地址，例如 https:\/\/studio\.example\.com。/
       for (const [args, extraEnv, expected] of [
         [[...baseArgs, '--studio', 'https://studio.example.com'], {}, /缺少安装凭据/],
@@ -63,7 +63,7 @@ describe('install.sh safety', () => {
           'https://user@studio.example.com', 'https://studio .example.com',
           'https://studio.example.com?x=1', 'https://studio.example.com#fragment', 'https://studio\u001b.example.com',
         ].map((studio) => [[...baseArgs, '--studio', studio], { KK_STUDIO_BIND_CODE: 'validation-code' }, invalidStudio]),
-        [['update', '--env', ENVIRONMENT_ID, '--version', '1.2.0', '--studio', 'https://studio.example.com'], {}, /studio/i],
+        [['update', '--env', SELECTOR, '--version', '1.2.0', '--studio', 'https://studio.example.com'], {}, /studio/i],
       ]) {
         const result = fixture.run(args, { extraEnv: { FAKE_CURL_LOG: path.join(fixture.state, 'curl-log'), ...extraEnv } })
         assert.notEqual(result.status, 0)
@@ -130,7 +130,7 @@ describe('install.sh safety', () => {
       files.forEach((file, index) => assert.deepEqual(bytes(file), before[index], file))
       if (fixture.hostOs === 'Linux') {
         const commands = readFileSync(commandsPath, 'utf8').split('\n')
-        const serviceName = `kk-cli-${ENVIRONMENT_ID}.service`
+        const serviceName = `kk-cli-${SELECTOR}.service`
         const stop = commands.indexOf(`--user stop ${serviceName}`)
         const start = commands.indexOf(`--user start ${serviceName}`)
         assert.ok(stop >= 0 && start > stop, 'systemctl must stop and then start the original service')
@@ -304,13 +304,13 @@ describe('install.sh safety', () => {
   it('rejects a definition that does not run this card program', () =>
     withInstall(({ fixture, install }) => {
       const unit = unitPath(fixture)
-      const other = path.join(fixture.installRoot, 'environments', SECOND_ENVIRONMENT_ID)
+      const other = path.join(fixture.installRoot, 'environments', SECOND_SELECTOR)
       mkdirSync(path.dirname(unit), { recursive: true })
       const lines = fixture.hostOs === 'Linux'
         ? [
             managedMarker(fixture),
             '[Service]',
-            `ExecStart="${other}/lib/kk-cli" daemon start ${SECOND_ENVIRONMENT_ID} --runtime-dir "${other}/lib"`,
+            `ExecStart="${other}/lib/kk-cli" daemon start ${SECOND_SELECTOR} --runtime-dir "${other}/lib"`,
           ]
         : [
             '<?xml version="1.0" encoding="UTF-8"?>',
@@ -319,7 +319,7 @@ describe('install.sh safety', () => {
             `<string>${other}/lib/kk-cli</string>`,
             '<string>daemon</string>',
             '<string>start</string>',
-            `<string>${SECOND_ENVIRONMENT_ID}</string>`,
+            `<string>${SECOND_SELECTOR}</string>`,
             '<string>--runtime-dir</string>',
             `<string>${other}/lib</string>`,
 

@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.thread.command;
 
+import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -43,21 +44,18 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 
 /** Resolves current Agent and prepared host facts into the Builtin system prompt. */
 class DatabaseAgentTurnContextResolverTest {
 
-  private static final UUID AGENT_ID = UUID.fromString("00000000-0000-0000-0000-000000000101");
-  private static final UUID OWNER_ID = UUID.fromString("00000000-0000-0000-0000-000000000102");
-  private static final UUID ENVIRONMENT_UUID =
-      UUID.fromString("11111111-1111-1111-1111-111111111111");
-  private static final EnvironmentId ENVIRONMENT_ID = EnvironmentId.of(ENVIRONMENT_UUID);
-  private static final UUID THREAD_ID = UUID.fromString("00000000-0000-0000-0000-000000000103");
-  private static final UUID ROOT_SESSION_ID =
-      UUID.fromString("00000000-0000-0000-0000-000000000104");
+  private static final Long AGENT_ID = 101L;
+  private static final Long OWNER_ID = 102L;
+  private static final Long ENVIRONMENT_NUMBER = Long.valueOf(1118481L);
+  private static final EnvironmentId ENVIRONMENT_ID = EnvironmentId.of(ENVIRONMENT_NUMBER);
+  private static final Long THREAD_ID = 103L;
+  private static final Long ROOT_SESSION_ID = Long.valueOf(104L);
   private static final String CWD = "/work/accepted-project";
 
   @Test
@@ -79,7 +77,9 @@ class DatabaseAgentTurnContextResolverTest {
     assertTrue(prompt.contains("<cwd>" + CWD + "</cwd>"), prompt);
     assertTrue(
         prompt.contains(
-            "<environment>Work environment (" + ENVIRONMENT_UUID + ", linux/x86_64)</environment>"),
+            "<environment>Work environment ("
+                + ENVIRONMENT_NUMBER
+                + ", linux/x86_64)</environment>"),
         prompt);
     assertTrue(prompt.contains("<location>/work/skills/review/SKILL.md</location>"), prompt);
     assertTrue(prompt.contains("Use concise diffs"), prompt);
@@ -101,7 +101,7 @@ class DatabaseAgentTurnContextResolverTest {
             direct.spaceId(),
             direct.agent(),
             direct.placement(),
-            List.of(UUID.randomUUID()),
+            List.of(nextTestId()),
             direct.authorizationEpoch());
     String report = "only your final message is delivered as the task report";
 
@@ -133,10 +133,9 @@ class DatabaseAgentTurnContextResolverTest {
     var allowed =
         List.of(
             new AgentRuntime.SubagentRuntime(
-                UUID.randomUUID(), "local-a", "local-a", ENVIRONMENT_UUID),
-            new AgentRuntime.SubagentRuntime(
-                UUID.randomUUID(), "local-b", "local-b", UUID.randomUUID()),
-            new AgentRuntime.SubagentRuntime(UUID.randomUUID(), "cloud", "cloud", null));
+                nextTestId(), "local-a", "local-a", ENVIRONMENT_NUMBER),
+            new AgentRuntime.SubagentRuntime(nextTestId(), "local-b", "local-b", nextTestId()),
+            new AgentRuntime.SubagentRuntime(nextTestId(), "cloud", "cloud", null));
     var runtime = runtime(List.of("task"), allowed);
     var preparation = preparation(collaboration(), HostAgentContext.EMPTY).toString();
     var context =
@@ -156,7 +155,7 @@ class DatabaseAgentTurnContextResolverTest {
             List.of("task"),
             List.of(
                 new AgentRuntime.SubagentRuntime(
-                    UUID.randomUUID(), "local-b", "local-b", UUID.randomUUID())));
+                    nextTestId(), "local-b", "local-b", nextTestId())));
     context =
         resolver.resolve(
             THREAD_ID,
@@ -175,7 +174,7 @@ class DatabaseAgentTurnContextResolverTest {
   void automaticallyExposesJobToolsOnlyForTaskOrShell(List<String> tools, boolean expected) {
     var allowed =
         tools.contains("task")
-            ? List.of(new AgentRuntime.SubagentRuntime(UUID.randomUUID(), "worker", "worker", null))
+            ? List.of(new AgentRuntime.SubagentRuntime(nextTestId(), "worker", "worker", null))
             : List.<AgentRuntime.SubagentRuntime>of();
     var context =
         resolver(builtinCatalog())
@@ -216,7 +215,7 @@ class DatabaseAgentTurnContextResolverTest {
             ? new AgentRuntime(
                 Agent.builder()
                     .id(AGENT_ID)
-                    .ownerUserId(new UUID(0L, 555L))
+                    .ownerUserId(Long.valueOf(555L))
                     .name("assistant")
                     .config(new AgentConfig.Builtin(null, null, null, List.of()))
                     .version(7L)
@@ -260,8 +259,8 @@ class DatabaseAgentTurnContextResolverTest {
             runtime(List.of("shell"), List.of()),
             preparation(collaboration(), HostAgentContext.EMPTY).toString());
 
-    assertTrue(context.systemSections().get("3-kk-cli").contains("shared-mcp"));
-    assertTrue(context.systemSections().get("3-kk-cli").contains("actor-plugin"));
+    assertFalse(context.systemSections().get("3-kk-cli").contains("shared-mcp"));
+    assertFalse(context.systemSections().get("3-kk-cli").contains("actor-plugin"));
     assertTrue(prompt(context).contains("<thread_id>" + THREAD_ID + "</thread_id>"));
   }
 
@@ -371,17 +370,17 @@ class DatabaseAgentTurnContextResolverTest {
     EnvironmentRepository environments = mock(EnvironmentRepository.class);
     Environment environment = mock(Environment.class);
     when(environment.getName()).thenReturn("Work environment");
-    when(environments.getById(ENVIRONMENT_UUID)).thenReturn(environment);
+    when(environments.getById(ENVIRONMENT_NUMBER)).thenReturn(environment);
     return new DatabaseAgentTurnContextResolver(catalog, new AgentPromptComposer(), environments);
   }
 
   private static TurnIdentity identity() {
     return new TurnIdentity(
-        UUID.randomUUID(),
+        nextTestId(),
         OWNER_ID,
-        new UUID(0L, 999L),
+        Long.valueOf(999L),
         new TurnIdentity.AgentRef(AGENT_ID, OWNER_ID, "builtin"),
-        new TurnIdentity.Placement(ENVIRONMENT_UUID, new UUID(0L, 998L), CWD),
+        new TurnIdentity.Placement(ENVIRONMENT_NUMBER, Long.valueOf(998L), CWD),
         List.of(),
         0);
   }
@@ -414,10 +413,10 @@ class DatabaseAgentTurnContextResolverTest {
 
   private static CollaborationContext collaboration() {
     return new CollaborationContext(
-        UUID.fromString("00000000-0000-0000-0000-000000000105"),
+        Long.valueOf(105L),
         "Project space",
         ROOT_SESSION_ID,
-        UUID.fromString("00000000-0000-0000-0000-000000000106"),
+        Long.valueOf(106L),
         environment(),
         "x86_64",
         CWD,

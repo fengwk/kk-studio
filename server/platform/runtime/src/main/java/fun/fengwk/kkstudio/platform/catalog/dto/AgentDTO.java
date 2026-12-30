@@ -5,27 +5,26 @@ import org.jspecify.annotations.Nullable;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.UUID;
 
 /** Public Agent projection. Provider credentials are never included. */
 @Data
 public class AgentDTO {
-  private UUID id;
+  private Long id;
   private String name;
   private @Nullable String description;
   private String driver;
-  private @Nullable UUID environmentId;
+  private @Nullable Long environmentId;
   private @Nullable String environmentName;
   private @Nullable Boolean environmentReady;
 
   private @Nullable String systemPrompt;
-  private @Nullable UUID defaultModelId;
+  private @Nullable Long defaultModelId;
   private @Nullable String variant;
   private List<String> tools = List.of();
-  private List<UUID> skillIds = List.of();
+  private List<Long> skillIds = List.of();
   private boolean useProjectSkills;
   private boolean allowDelegation;
-  private List<UUID> subagentIds = List.of();
+  private List<Long> subagentIds = List.of();
   private @Nullable String runtime;
   private @Nullable String model;
   private @Nullable String effort;

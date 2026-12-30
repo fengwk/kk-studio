@@ -3,6 +3,7 @@ import { readTempFile, TempFileError, type TempFileRoute } from '@/platform/mux/
 import { daemonConnections, RegrantRequiredError } from '@/platform/mux/daemon-connections'
 import { FileGrantError, type ApplicationEventManager } from '@/platform/app-events/manager'
 import { useI18n } from '@/shared/i18n'
+import { createUuid } from '@/shared/lib/uuid'
 import { ArchivedSpaceContext } from '../../archived-space-context'
 import './resource-attachments.css'
 
@@ -55,7 +56,7 @@ export function TempAttachmentChip({ name, receiptId }: { name: string; receiptI
           setSaved(true)
           saveDownload(blob, name)
         } else {
-          const operationId = crypto.randomUUID()
+          const operationId = createUuid()
           const intent = { mode: 'read' as const, chatSpaceId, receiptId, operationId }
           for (let attempt = 0; ; attempt++) {
             signal.throwIfAborted()
@@ -113,6 +114,9 @@ function saveDownload(blob: Blob, name: string) {
   const link = document.createElement('a')
   link.href = url
   link.download = name
-  link.click()
-  window.setTimeout(() => URL.revokeObjectURL(url), 0)
+  try {
+    link.click()
+  } finally {
+    window.setTimeout(() => URL.revokeObjectURL(url), 0)
+  }
 }

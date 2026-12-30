@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.work.WorkState;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestWorkTypes;
 
 import java.time.Instant;
@@ -19,7 +20,7 @@ class WorkTest {
 
   private static final WorkTarget TARGET = new WorkTarget(WorkTargetType.THREAD, id(1L));
   private static final Instant T0 = Instant.parse("2026-01-01T00:00:00Z");
-  private static final UUID TOKEN = id(2L);
+  private static final UUID TOKEN = TestIds.key(2L);
 
   @Test
   void mapsInitialStateWithoutEnvironment() {

@@ -21,6 +21,7 @@ import org.slf4j.LoggerFactory;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.platform.account.TestIds;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonResourceTicketService.Ticket;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonResourceTicketService.TransferRequest;
 import fun.fengwk.kkstudio.platform.storage.dto.StoragePresignedUrlDTO;
@@ -37,7 +38,7 @@ import java.util.UUID;
 /** Daemon 资源票据到全局 StorageUploadService 的适配契约测试。 */
 class StorageDaemonResourceTicketServiceTest {
 
-  private static final EnvironmentId ENVIRONMENT_ID = EnvironmentId.of(UUID.randomUUID());
+  private static final EnvironmentId ENVIRONMENT_ID = EnvironmentId.of(TestIds.id(30));
   private static final String INVOCATION_ID = UUID.randomUUID().toString();
   private static final String SHA256 =
       "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -46,7 +47,7 @@ class StorageDaemonResourceTicketServiceTest {
   @Test
   void reserveMapsPendingUploadAndStableFallbackName() {
     StorageUploadService uploadService = mock(StorageUploadService.class);
-    UUID uploadId = UUID.randomUUID();
+    Long uploadId = TestIds.next();
     UUID transferId = UUID.randomUUID();
     StorageUploadPendingDTO pending = pendingUpload(uploadId);
     when(uploadService.reserveStaged(any())).thenReturn(pending);
@@ -82,8 +83,8 @@ class StorageDaemonResourceTicketServiceTest {
   @Test
   void renewMapsReadyUpload() {
     StorageUploadService uploadService = mock(StorageUploadService.class);
-    UUID uploadId = UUID.randomUUID();
-    when(uploadService.renewStaged(uploadId)).thenReturn(readyUpload(uploadId, UUID.randomUUID()));
+    Long uploadId = TestIds.next();
+    when(uploadService.renewStaged(uploadId)).thenReturn(readyUpload(uploadId, TestIds.next()));
     StorageDaemonResourceTicketService service = newService(uploadService);
 
     Ticket.Ready ticket =
@@ -97,9 +98,8 @@ class StorageDaemonResourceTicketServiceTest {
   @Test
   void commitRequiresMatchingReadyUpload() {
     StorageUploadService uploadService = mock(StorageUploadService.class);
-    UUID requested = UUID.randomUUID();
-    when(uploadService.complete(requested))
-        .thenReturn(readyUpload(UUID.randomUUID(), UUID.randomUUID()));
+    Long requested = TestIds.next();
+    when(uploadService.complete(requested)).thenReturn(readyUpload(TestIds.next(), TestIds.next()));
     StorageDaemonResourceTicketService service = newService(uploadService);
 
     Ticket.Failed failed =
@@ -113,7 +113,7 @@ class StorageDaemonResourceTicketServiceTest {
   @Test
   void commitMapsStorageVerificationToSafeFailure() {
     StorageUploadService uploads = mock(StorageUploadService.class);
-    UUID uploadId = UUID.randomUUID();
+    Long uploadId = TestIds.next();
     when(uploads.complete(uploadId))
         .thenThrow(DomainException.conflict("STORAGE_VERIFICATION", "private detail"));
     Ticket.Failed failure =
@@ -146,7 +146,7 @@ class StorageDaemonResourceTicketServiceTest {
   @Test
   void rejectsMalformedStorageUploadShape() {
     StorageUploadService uploadService = mock(StorageUploadService.class);
-    UUID uploadId = UUID.randomUUID();
+    Long uploadId = TestIds.next();
     StorageUploadPendingDTO malformedPending =
         new StorageUploadPendingDTO(
             uploadId.toString(),
@@ -195,7 +195,7 @@ class StorageDaemonResourceTicketServiceTest {
   @Test
   void ticketFailuresLogOperationIdAndExceptionTypeWithoutSecrets() {
     StorageUploadService uploads = mock(StorageUploadService.class);
-    UUID uploadId = UUID.randomUUID();
+    Long uploadId = TestIds.next();
     UUID transferId = UUID.randomUUID();
     when(uploads.reserveStaged(any()))
         .thenThrow(new IllegalStateException("secret-presigned-token"));
@@ -225,12 +225,12 @@ class StorageDaemonResourceTicketServiceTest {
                   new TransferRequest(transferId, "image/png", "result.png", 123L, SHA256)));
       assertEquals("resource upload is unavailable", reserveFailure.message());
       assertEquals(1, logs.list.size());
-      assertWarn(
-          logs.list.get(0),
-          "reserve",
-          transferId.toString(),
-          "IllegalStateException",
-          "secret-presigned-token");
+      var reservation = logs.list.getFirst();
+      assertEquals(Level.WARN, reservation.getLevel());
+      assertEquals(
+          "daemon resource ticket reserve failed errorType=IllegalStateException",
+          reservation.getFormattedMessage());
+      assertNull(reservation.getThrowableProxy());
 
       Ticket.Failed renewFailure =
           assertInstanceOf(
@@ -303,7 +303,7 @@ class StorageDaemonResourceTicketServiceTest {
     return new StorageDaemonResourceTicketService(uploadService);
   }
 
-  private static StorageUploadPendingDTO pendingUpload(UUID uploadId) {
+  private static StorageUploadPendingDTO pendingUpload(Long uploadId) {
     return new StorageUploadPendingDTO(
         uploadId.toString(),
         presignedPut(),
@@ -314,7 +314,7 @@ class StorageDaemonResourceTicketServiceTest {
         null);
   }
 
-  private static StorageUploadReadyDTO readyUpload(UUID uploadId, UUID blobId) {
+  private static StorageUploadReadyDTO readyUpload(Long uploadId, Long blobId) {
     return new StorageUploadReadyDTO(
         uploadId.toString(),
         blobId.toString(),

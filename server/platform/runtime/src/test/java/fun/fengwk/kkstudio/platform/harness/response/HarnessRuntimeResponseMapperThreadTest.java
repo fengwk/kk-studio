@@ -31,16 +31,14 @@ import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadTreeNodeDTO;
 import fun.fengwk.kkstudio.platformtest.harness.HarnessRuntimeTestFixtures;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 
 class HarnessRuntimeResponseMapperThreadTest {
-  private static final UUID AGENT_ID = new UUID(0L, 4242L);
+  private static final Long AGENT_ID = 4242L;
 
   @Test
   void webEntrySettingsFollowWhitelistAndDefaultToEmpty() {
@@ -118,7 +116,7 @@ class HarnessRuntimeResponseMapperThreadTest {
     assertEquals(128000, dto.getContextWindow());
     assertEquals("builtin", dto.getBranchSettings().getExecution().getDriver());
     assertEquals(
-        UUID.nameUUIDFromBytes("gpt-5".getBytes(StandardCharsets.UTF_8)).toString(),
+        Long.valueOf(994L).toString(),
         dto.getBranchSettings().getExecution().getSettings().get("modelId").stringValue());
     assertEquals(
         "default",
@@ -209,20 +207,14 @@ class HarnessRuntimeResponseMapperThreadTest {
     ThreadTreeNode parent =
         new ThreadTreeNode(
             HarnessRuntimeTestFixtures.idleParentSnapshot(id(2)).thread(),
-            new BranchSettings(
-                AGENT_ID,
-                BuiltinExecution.of(
-                    UUID.nameUUIDFromBytes("gpt-5".getBytes(StandardCharsets.UTF_8)), "default")),
+            new BranchSettings(AGENT_ID, BuiltinExecution.of(Long.valueOf(994L), "default")),
             ThreadRuntimeStatus.IDLE,
             null,
             new EntryPathMetrics(0, 0));
     ThreadTreeNode continuing =
         new ThreadTreeNode(
             HarnessRuntimeTestFixtures.continuationPendingSnapshot(id(3)).thread(),
-            new BranchSettings(
-                AGENT_ID,
-                BuiltinExecution.of(
-                    UUID.nameUUIDFromBytes("gpt-5".getBytes(StandardCharsets.UTF_8)), "default")),
+            new BranchSettings(AGENT_ID, BuiltinExecution.of(Long.valueOf(994L), "default")),
             ThreadRuntimeStatus.RUNNING,
             null,
             new EntryPathMetrics(1, 0));
@@ -250,7 +242,7 @@ class HarnessRuntimeResponseMapperThreadTest {
     assertEquals("gpt-5", node.getExecution().getModelName());
     assertEquals("builtin", node.getExecution().getDriver());
     assertEquals(
-        UUID.nameUUIDFromBytes("gpt-5".getBytes(StandardCharsets.UTF_8)).toString(),
+        Long.valueOf(994L).toString(),
         node.getExecution().getSettings().get("modelId").stringValue());
     assertEquals("default", node.getExecution().getSettings().get("variant").stringValue());
     assertEquals(ThreadRuntimeStatus.IDLE, node.getStatus());
@@ -272,10 +264,7 @@ class HarnessRuntimeResponseMapperThreadTest {
     ThreadTreeNode exitPending =
         new ThreadTreeNode(
             HarnessRuntimeTestFixtures.completedTurnSnapshot(id(3)).thread(),
-            new BranchSettings(
-                AGENT_ID,
-                BuiltinExecution.of(
-                    UUID.nameUUIDFromBytes("gpt-5".getBytes(StandardCharsets.UTF_8)), "default")),
+            new BranchSettings(AGENT_ID, BuiltinExecution.of(Long.valueOf(994L), "default")),
             ThreadRuntimeStatus.EXIT_PENDING,
             null,
             new EntryPathMetrics(1, 0));
@@ -293,10 +282,7 @@ class HarnessRuntimeResponseMapperThreadTest {
     ThreadTreeNode waitingWithTurnEnd =
         new ThreadTreeNode(
             HarnessRuntimeTestFixtures.completedTurnSnapshot(id(3)).thread(),
-            new BranchSettings(
-                AGENT_ID,
-                BuiltinExecution.of(
-                    UUID.nameUUIDFromBytes("gpt-5".getBytes(StandardCharsets.UTF_8)), "default")),
+            new BranchSettings(AGENT_ID, BuiltinExecution.of(Long.valueOf(994L), "default")),
             ThreadRuntimeStatus.WAITING,
             null,
             new EntryPathMetrics(1, 0));

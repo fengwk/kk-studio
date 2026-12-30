@@ -79,7 +79,7 @@ func TestManagerStdioRunsInIsolatedSupervisedSession(t *testing.T) {
 
 	queryIdentity := func() (pid, sid, childPID int) {
 		t.Helper()
-		result, err := manager.Handle(ctx, executionipc.Request{Operation: executionipc.MCPCall, Args: []string{"local.whoami"}})
+		result, err := manager.Handle(ctx, executionipc.Request{Operation: executionipc.MCPCall, Args: []string{"local", "--tool", "whoami"}})
 		if err != nil {
 			t.Fatal(err)
 		}

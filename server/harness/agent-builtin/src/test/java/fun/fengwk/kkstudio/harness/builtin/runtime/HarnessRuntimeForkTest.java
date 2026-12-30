@@ -40,7 +40,6 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
-import java.util.UUID;
 
 /**
  * Builtin fork 契约：分支 fork 必须接受 Builtin SET_MODEL，会话 fork 不复制 Builtin 私有模型状态。
@@ -64,8 +63,8 @@ class HarnessRuntimeForkTest {
   void idleSessionForkCopiesToolPairsWithoutBuiltinModelState() {
     HistorySeed source = seedHistoryWithModel(store);
     assertTrue(hasModelInvocation(source.threadId(), source.firstTurnStartEntryId()));
-    UUID sessionId = TestIds.id(950);
-    UUID threadId = TestIds.id(951);
+    Long sessionId = TestIds.id(950);
+    Long threadId = TestIds.id(951);
 
     ThreadState fork =
         runtime.createForkedSession(
@@ -90,7 +89,7 @@ class HarnessRuntimeForkTest {
     assertFalse(hasModelInvocation(threadId, copiedPath.entries().get(1).id()));
   }
 
-  private boolean hasModelInvocation(UUID threadId, UUID turnStartEntryId) {
+  private boolean hasModelInvocation(Long threadId, Long turnStartEntryId) {
     return store.transaction(
         tx -> builtin(store, tx).findModelInvocationByTurn(threadId, turnStartEntryId).isPresent());
   }
@@ -106,7 +105,7 @@ class HarnessRuntimeForkTest {
   }
 
   private static Entry userEntry(
-      UUID id, UUID sessionId, UUID parentId, Instant createdAt, String text) {
+      Long id, Long sessionId, Long parentId, Instant createdAt, String text) {
     return new Entry(
         id,
         sessionId,
@@ -119,10 +118,10 @@ class HarnessRuntimeForkTest {
   }
 
   private static Entry toolResultEntry(
-      UUID id,
-      UUID sessionId,
-      UUID parentId,
-      UUID assistantId,
+      Long id,
+      Long sessionId,
+      Long parentId,
+      Long assistantId,
       int callIndex,
       String toolCallId,
       Instant createdAt) {
@@ -153,19 +152,19 @@ class HarnessRuntimeForkTest {
   private static HistorySeed seedHistoryWithModel(InMemoryBuiltinHarnessStore store) {
     return store.transaction(
         tx -> {
-          UUID sessionId = tx.nextId();
-          UUID threadId = tx.nextId();
-          UUID root = tx.nextId();
-          UUID ts1 = tx.nextId();
-          UUID u1 = tx.nextId();
-          UUID a1 = tx.nextId();
-          UUID tr1 = tx.nextId();
-          UUID te1 = tx.nextId();
-          UUID ts2 = tx.nextId();
-          UUID u2 = tx.nextId();
-          UUID a2 = tx.nextId();
-          UUID te2 = tx.nextId();
-          UUID modelId = tx.nextId();
+          Long sessionId = tx.nextId();
+          Long threadId = tx.nextId();
+          Long root = tx.nextId();
+          Long ts1 = tx.nextId();
+          Long u1 = tx.nextId();
+          Long a1 = tx.nextId();
+          Long tr1 = tx.nextId();
+          Long te1 = tx.nextId();
+          Long ts2 = tx.nextId();
+          Long u2 = tx.nextId();
+          Long a2 = tx.nextId();
+          Long te2 = tx.nextId();
+          Long modelId = tx.nextId();
           tx.sessions().insert(session(sessionId));
           tx.entries().insert(rootEntry(root, sessionId));
           tx.entries().insert(turnStartEntry(ts1, sessionId, root, T1, threadId));
@@ -188,11 +187,11 @@ class HarnessRuntimeForkTest {
   }
 
   private record HistorySeed(
-      UUID sessionId,
-      UUID threadId,
-      UUID rootEntryId,
-      UUID firstTurnStartEntryId,
-      UUID assistantEntryId,
-      UUID firstTurnEndId,
-      UUID lastEntryId) {}
+      Long sessionId,
+      Long threadId,
+      Long rootEntryId,
+      Long firstTurnStartEntryId,
+      Long assistantEntryId,
+      Long firstTurnEndId,
+      Long lastEntryId) {}
 }

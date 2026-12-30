@@ -8,7 +8,6 @@ import fun.fengwk.kkstudio.harness.prompt.PromptRenderer;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * 从任务回执或预算生成模型输入，不查询当前 Agent 名称。
@@ -95,7 +94,7 @@ public final class NotificationText {
   }
 
   /** 失败/取消的恢复提示：给出保留的 thread_id 与具体的 task(thread_id, prompt) 继续参数。 */
-  private static String resumeHint(UUID childThreadId) {
+  private static String resumeHint(Long childThreadId) {
     return PromptRenderer.render(ROOT + "task-resume.md", Map.of("threadId", childThreadId))
         .stripTrailing();
   }

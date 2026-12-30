@@ -134,7 +134,7 @@ public abstract class HarnessStoreWorkContract {
         });
   }
 
-  protected record SeededTool(UUID threadId, UUID modelId, UUID toolId) {}
+  protected record SeededTool(Long threadId, Long modelId, Long toolId) {}
 
   protected SeededTool seedTool(HarnessStore store) {
     TurnBaseline baseline = seedTurnBaseline(store);
@@ -142,10 +142,10 @@ public abstract class HarnessStoreWorkContract {
     ProviderResponse response = assistantResponse("call-1");
     return store.transaction(
         tx -> {
-          UUID modelId = tx.nextId();
-          UUID toolId = tx.nextId();
-          UUID userEntryId = tx.nextId();
-          UUID assistantEntryId = tx.nextId();
+          Long modelId = tx.nextId();
+          Long toolId = tx.nextId();
+          Long userEntryId = tx.nextId();
+          Long assistantEntryId = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -213,7 +213,7 @@ public abstract class HarnessStoreWorkContract {
   }
 
   private void lockWorkOwner(HarnessStore.Transaction tx, WorkTarget target) {
-    UUID threadId;
+    Long threadId;
     if (WorkTargetType.THREAD.equals(target.type())) {
       threadId = target.id();
     } else if (BuiltinWorkType.MODEL.equals(target.type())) {
@@ -312,10 +312,10 @@ public abstract class HarnessStoreWorkContract {
                   return null;
                 }));
 
-    UUID higherThreadId =
+    Long higherThreadId =
         store.transaction(
             tx -> {
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               tx.threads()
                   .insert(siblingRoot(id, baseline.sessionId(), baseline.rootEntryId(), "sibling"));
               return id;
@@ -488,19 +488,19 @@ public abstract class HarnessStoreWorkContract {
   @Test
   void claimNextWorkIsOrderedByAvailableAtThenTargetId() {
     Baseline baseline = seedThreadBaseline(store);
-    UUID thread2 =
+    Long thread2 =
         store.transaction(
             tx -> {
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               tx.threads()
                   .insert(
                       siblingRoot(id, baseline.sessionId(), baseline.rootEntryId(), "sibling-2"));
               return id;
             });
-    UUID thread3 =
+    Long thread3 =
         store.transaction(
             tx -> {
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               tx.threads()
                   .insert(
                       siblingRoot(id, baseline.sessionId(), baseline.rootEntryId(), "sibling-3"));
@@ -930,8 +930,8 @@ public abstract class HarnessStoreWorkContract {
   void requestWorkFreezesAndPreservesEnvironmentAffinity() {
     SeededTool seeded = seedTool(store);
     WorkTarget toolTarget = new WorkTarget(WorkTargetType.TOOL, seeded.toolId());
-    EnvironmentId env1 = EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
-    EnvironmentId env2 = EnvironmentId.parse("22222222-2222-2222-2222-222222222222");
+    EnvironmentId env1 = EnvironmentId.parse("1101");
+    EnvironmentId env2 = EnvironmentId.parse("1102");
 
     // 1. TOOL target 初始化冻结亲和性
     requestWork(toolTarget, env1);
@@ -963,7 +963,7 @@ public abstract class HarnessStoreWorkContract {
   protected void claimNextWorkReturnsClaimedWorkWithEnvironmentAffinity() {
     SeededTool seeded = seedTool(store);
     WorkTarget toolTarget = new WorkTarget(WorkTargetType.TOOL, seeded.toolId());
-    EnvironmentId env = EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+    EnvironmentId env = EnvironmentId.parse("1101");
     requestWork(toolTarget, env);
 
     ClaimedWork claimed = claimNext(WorkTargetType.TOOL);
@@ -972,18 +972,14 @@ public abstract class HarnessStoreWorkContract {
   }
 
   /** 等待环境投影使用的环境身份；实现必须保证该 environment 注册行存在（生产实现由 createStore 播种）。 */
-  protected static final EnvironmentId WAITING_ENVIRONMENT =
-      EnvironmentId.parse("33333333-3333-3333-3333-333333333333");
+  protected static final EnvironmentId WAITING_ENVIRONMENT = EnvironmentId.parse("1103");
 
   /** 另一环境身份，用于验证按 (根, 环境) 分组。 */
-  protected static final EnvironmentId SECOND_ENVIRONMENT =
-      EnvironmentId.parse("44444444-4444-4444-4444-444444444444");
+  protected static final EnvironmentId SECOND_ENVIRONMENT = EnvironmentId.parse("1104");
 
-  private static final UUID CURSOR_ZERO = new UUID(0L, 0L);
+  protected record SeededTools(Long threadId, Long modelId, List<Long> toolIds) {}
 
-  protected record SeededTools(UUID threadId, UUID modelId, List<UUID> toolIds) {}
-
-  private List<PendingEnvironmentWait> environmentWaits(Instant afterCreatedAt, UUID afterId) {
+  private List<PendingEnvironmentWait> environmentWaits(Instant afterCreatedAt, Long afterId) {
     return store.transaction(
         tx -> tx.tools().listEnvironmentWaitCandidates(afterCreatedAt, afterId, 10));
   }
@@ -999,9 +995,9 @@ public abstract class HarnessStoreWorkContract {
     ProviderResponse response = assistantResponse(callIds);
     return store.transaction(
         tx -> {
-          UUID modelId = tx.nextId();
-          UUID userEntryId = tx.nextId();
-          UUID assistantEntryId = tx.nextId();
+          Long modelId = tx.nextId();
+          Long userEntryId = tx.nextId();
+          Long assistantEntryId = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -1045,10 +1041,10 @@ public abstract class HarnessStoreWorkContract {
               .updateModelInvocation(model.succeed(response, model.streamCheckpoint(), T1));
           model = builtin(store, tx).lockModelInvocation(modelId).orElseThrow();
           builtin(store, tx).updateModelInvocation(model.attachResultEntry(assistantEntryId, T1));
-          List<UUID> toolIds = new ArrayList<>();
+          List<Long> toolIds = new ArrayList<>();
           List<ToolInvocation> tools = new ArrayList<>();
           for (int index = 0; index < count; index++) {
-            UUID toolId = tx.nextId();
+            Long toolId = tx.nextId();
             toolIds.add(toolId);
             tools.add(
                 toolInvocation(
@@ -1070,21 +1066,21 @@ public abstract class HarnessStoreWorkContract {
   @Test
   void environmentWaitCandidatesDoNotDependOnConnection() {
     SeededTools seeded = seedTools(store, 1);
-    UUID toolId = seeded.toolIds().get(0);
+    Long toolId = seeded.toolIds().get(0);
     WorkTarget target = new WorkTarget(WorkTargetType.TOOL, toolId);
     requestWork(target, WAITING_ENVIRONMENT);
 
     PendingEnvironmentWait expected =
         new PendingEnvironmentWait(seeded.threadId(), WAITING_ENVIRONMENT, T1, toolId, 1);
-    assertEquals(List.of(expected), environmentWaits(Instant.EPOCH, CURSOR_ZERO));
+    assertEquals(List.of(expected), environmentWaits(null, null));
 
     // 环境连接状态不属于引擎查询。
     seedReadyEnvironmentLease(WAITING_ENVIRONMENT);
-    assertEquals(List.of(expected), environmentWaits(Instant.EPOCH, CURSOR_ZERO));
+    assertEquals(List.of(expected), environmentWaits(null, null));
 
     // 租约自然到期（无数据库写事件）：重新成为等待环境。
     expireReadyEnvironmentLease(WAITING_ENVIRONMENT);
-    assertEquals(List.of(expected), environmentWaits(Instant.EPOCH, CURSOR_ZERO));
+    assertEquals(List.of(expected), environmentWaits(null, null));
   }
 
   /** 测试意图：未到期的 Work 不是「待领取环境等待」；server-side TOOL（无冻结环境）不计入。 */
@@ -1094,15 +1090,15 @@ public abstract class HarnessStoreWorkContract {
     WorkTarget dueTarget = new WorkTarget(WorkTargetType.TOOL, dueSeeded.toolIds().get(0));
     requestWork(dueTarget, WAITING_ENVIRONMENT);
     forceWorkAvailableAfter(dueTarget, Duration.ofMinutes(5));
-    assertEquals(List.of(), environmentWaits(Instant.EPOCH, CURSOR_ZERO));
+    assertEquals(List.of(), environmentWaits(null, null));
 
     forceWorkAvailable(dueTarget);
-    assertEquals(1, environmentWaits(Instant.EPOCH, CURSOR_ZERO).size());
+    assertEquals(1, environmentWaits(null, null).size());
 
     // server-side TOOL：没有冻结环境 route_key，不进入环境等待。
     SeededTools serverSide = seedTools(store, 1);
     requestWork(new WorkTarget(WorkTargetType.TOOL, serverSide.toolIds().get(0)));
-    List<PendingEnvironmentWait> waits = environmentWaits(Instant.EPOCH, CURSOR_ZERO);
+    List<PendingEnvironmentWait> waits = environmentWaits(null, null);
     assertEquals(1, waits.size());
     assertEquals(dueSeeded.threadId(), waits.get(0).rootThreadId());
   }
@@ -1117,7 +1113,7 @@ public abstract class HarnessStoreWorkContract {
     requestWork(new WorkTarget(WorkTargetType.TOOL, second.toolIds().get(0)), WAITING_ENVIRONMENT);
     requestWork(new WorkTarget(WorkTargetType.TOOL, second.toolIds().get(1)), SECOND_ENVIRONMENT);
 
-    List<PendingEnvironmentWait> all = environmentWaits(Instant.EPOCH, CURSOR_ZERO);
+    List<PendingEnvironmentWait> all = environmentWaits(null, null);
     assertEquals(3, all.size());
     assertEquals(
         new PendingEnvironmentWait(
@@ -1134,8 +1130,7 @@ public abstract class HarnessStoreWorkContract {
 
     // 同一根不同环境是两个独立分组，不会合并；按代表游标翻页不重不漏。
     List<PendingEnvironmentWait> firstPage =
-        store.transaction(
-            tx -> tx.tools().listEnvironmentWaitCandidates(Instant.EPOCH, CURSOR_ZERO, 2));
+        store.transaction(tx -> tx.tools().listEnvironmentWaitCandidates(null, null, 2));
     assertEquals(all.subList(0, 2), firstPage);
     PendingEnvironmentWait cursor = firstPage.get(firstPage.size() - 1);
     List<PendingEnvironmentWait> secondPage =
@@ -1151,9 +1146,9 @@ public abstract class HarnessStoreWorkContract {
   @Test
   void toolEnvironmentSnapshotUsesWorkFacts() {
     SeededTools seeded = seedTools(store, 3);
-    UUID waiting = seeded.toolIds().get(0);
-    UUID future = seeded.toolIds().get(1);
-    UUID server = seeded.toolIds().get(2);
+    Long waiting = seeded.toolIds().get(0);
+    Long future = seeded.toolIds().get(1);
+    Long server = seeded.toolIds().get(2);
     WorkTarget futureTarget = new WorkTarget(WorkTargetType.TOOL, future);
     requestWork(new WorkTarget(WorkTargetType.TOOL, waiting), WAITING_ENVIRONMENT);
     requestWork(futureTarget, WAITING_ENVIRONMENT);

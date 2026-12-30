@@ -18,16 +18,16 @@ vi.mock('@/shared/api/harness-service', () => ({
   },
 }))
 
-const CHILD_ID = '00000000-0000-4000-8000-000000000010'
-const CUT_ID = '00000000-0000-4000-8000-000000000011'
-const ROOT_ID = '00000000-0000-4000-8000-000000000012'
-const SESSION_ID = '00000000-0000-4000-8000-000000000013'
-const ROOT_ENTRY_ID = '00000000-0000-4000-8000-000000000014'
-const INSTRUCTION_ID = '00000000-0000-4000-8000-000000000015'
-const FIRST_CALL_ID = '00000000-0000-4000-8000-000000000016'
-const TOOL_RESULT_ID = '00000000-0000-4000-8000-000000000017'
-const END_ID = '00000000-0000-4000-8000-000000000018'
-const ACTIVE_TURN_ID = '00000000-0000-4000-8000-000000000019'
+const CHILD_ID = '10'
+const CUT_ID = '11'
+const ROOT_ID = '12'
+const SESSION_ID = '19'
+const ROOT_ENTRY_ID = '20'
+const INSTRUCTION_ID = '15'
+const FIRST_CALL_ID = '16'
+const TOOL_RESULT_ID = '17'
+const END_ID = '18'
+const ACTIVE_TURN_ID = '19'
 
 const INSTRUCTION = '[Compaction mode]\nSummarize the conversation.'
 
@@ -75,7 +75,7 @@ function snapshot(
         driver: 'builtin',
         execution: {
           driver: 'builtin',
-          settings: { modelId: '11111111-1111-4111-8111-111111111111', variant: 'high' },
+          settings: { modelId: '286349917998447377', variant: 'high' },
           modelName: 'gpt',
         },
         modelName: 'gpt',

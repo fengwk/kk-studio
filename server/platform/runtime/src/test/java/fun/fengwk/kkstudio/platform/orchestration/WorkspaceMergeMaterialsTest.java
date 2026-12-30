@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.orchestration;
 
+import static fun.fengwk.kkstudio.platform.orchestration.OrchestrationTestIds.nextId;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -77,13 +78,13 @@ class WorkspaceMergeMaterialsTest {
   private static final String PREV_AFTER = "3".repeat(40);
   private static final int MAX_BYTES_READ = WorkspaceMergeMaterials.MAX_FILE_BYTES + 1;
 
-  private final UUID sessionId = UUID.randomUUID();
-  private final UUID spaceId = UUID.randomUUID();
-  private final UUID environmentId = UUID.randomUUID();
-  private final UUID actor = UUID.randomUUID();
+  private final Long sessionId = nextId();
+  private final Long spaceId = nextId();
+  private final Long environmentId = nextId();
+  private final Long actor = nextId();
   private final TempExecutionTarget target =
       new TempExecutionTarget(
-          actor, spaceId, sessionId, UUID.randomUUID(), environmentId, "/target/worktree");
+          actor, spaceId, sessionId, nextId(), environmentId, "/target/worktree");
   private final HostStamp host = new HostStamp(EnvironmentId.of(environmentId), UUID.randomUUID());
 
   private final Map<String, byte[]> publishedByName = new LinkedHashMap<>();
@@ -91,10 +92,10 @@ class WorkspaceMergeMaterialsTest {
   private final HostWorkspace ws = mock(HostWorkspace.class);
   private final SpaceAccess access = mock(SpaceAccess.class);
   private final HarnessRuntime runtime = mock(HarnessRuntime.class);
-  private final BranchSettings settings = new BranchSettings(UUID.randomUUID(), null);
+  private final BranchSettings settings = new BranchSettings(nextId(), null);
 
   private record Heads(
-      UUID sourceThreadId, UUID sourceHead, UUID targetThreadId, UUID targetHead) {}
+      Long sourceThreadId, Long sourceHead, Long targetThreadId, Long targetHead) {}
 
   @Test
   void packagesStructuredJsonFixedVersionsPreviousAndBoundedSnapshots() {
@@ -430,7 +431,7 @@ class WorkspaceMergeMaterialsTest {
     List<Entry> sourcePath = sourceEntries.get(heads.sourceThreadId());
     when(fakeNonRoot.kind()).thenReturn(ThreadKind.USER);
     when(fakeNonRoot.parentThreadId()).thenReturn(null);
-    when(fakeNonRoot.rootThreadId()).thenReturn(UUID.randomUUID());
+    when(fakeNonRoot.rootThreadId()).thenReturn(nextId());
     when(fakeNonRoot.id()).thenReturn(heads.sourceThreadId());
     when(fakeNonRoot.sessionId()).thenReturn(sessionId);
     when(fakeNonRoot.headEntryId()).thenReturn(sourcePath.get(sourcePath.size() - 1).id());
@@ -444,7 +445,7 @@ class WorkspaceMergeMaterialsTest {
     assertThat(publishedByName).isEmpty();
   }
 
-  private final Map<UUID, List<Entry>> sourceEntries = new LinkedHashMap<>();
+  private final Map<Long, List<Entry>> sourceEntries = new LinkedHashMap<>();
 
   private Prepared prepareDefault(Heads heads, Previous previous) {
     return service()
@@ -462,8 +463,8 @@ class WorkspaceMergeMaterialsTest {
   }
 
   private Heads stubLineage() {
-    UUID sourceThreadId = UUID.randomUUID();
-    UUID targetThreadId = UUID.randomUUID();
+    Long sourceThreadId = nextId();
+    Long targetThreadId = nextId();
     List<Entry> common = commonPrefix();
     List<Entry> sourceCut = appendTurn(common, sourceThreadId, "source-only change", 100);
     Entry cutHead = sourceCut.getLast();
@@ -531,10 +532,7 @@ class WorkspaceMergeMaterialsTest {
             new SystemPayload(
                 Map.of("1-role", "secret system prompt"), List.of(), List.of(), true));
     Entry start =
-        entry(
-            12,
-            system.id(),
-            new TurnStartPayload(TurnStartReason.INPUT, settings, UUID.randomUUID()));
+        entry(12, system.id(), new TurnStartPayload(TurnStartReason.INPUT, settings, nextId()));
     Entry user =
         entry(13, start.id(), new MessagePayload(AgentMessage.user("common question"), null, null));
     Entry assistant =
@@ -559,7 +557,7 @@ class WorkspaceMergeMaterialsTest {
     return List.of(root, system, start, user, assistant, end);
   }
 
-  private List<Entry> appendTurn(List<Entry> base, UUID threadId, String text, int seed) {
+  private List<Entry> appendTurn(List<Entry> base, Long threadId, String text, int seed) {
     Entry parent = base.get(base.size() - 1);
     Entry start =
         entry(seed, parent.id(), new TurnStartPayload(TurnStartReason.INPUT, settings, threadId));
@@ -589,15 +587,15 @@ class WorkspaceMergeMaterialsTest {
     return List.copyOf(result);
   }
 
-  private Entry entry(int n, UUID parentId, EntryPayload payload) {
+  private Entry entry(int n, Long parentId, EntryPayload payload) {
     return new Entry(newId(n), sessionId, parentId, payload, Instant.EPOCH);
   }
 
-  private static UUID newId(int n) {
-    return new UUID(0L, 10_000L + n);
+  private static Long newId(int n) {
+    return (10_000L + n);
   }
 
-  private ThreadState thread(UUID threadId, UUID headEntryId) {
+  private ThreadState thread(Long threadId, Long headEntryId) {
     return new ThreadState(
         threadId,
         sessionId,

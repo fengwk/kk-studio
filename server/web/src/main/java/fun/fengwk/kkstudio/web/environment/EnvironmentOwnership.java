@@ -4,14 +4,12 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
 
-import java.util.UUID;
-
 /** Management endpoints must not expose host inventory through shared execution grants. */
 final class EnvironmentOwnership {
   private EnvironmentOwnership() {}
 
   static void require(
-      EnvironmentAccessQuery access, UUID environmentId, StudioPrincipal principal) {
+      EnvironmentAccessQuery access, Long environmentId, StudioPrincipal principal) {
     access
         .find(environmentId)
         .filter(

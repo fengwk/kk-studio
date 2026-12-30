@@ -10,11 +10,12 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.harness.api.job.JobCancelReason;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
+import fun.fengwk.kkstudio.harness.api.job.JobSource;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 
 import java.util.List;
-import java.util.UUID;
 
 /** 非 Local 取消回执唤醒矩阵：取消来源 × 结果状态 × 直接接收方 Thread 用途。 */
 class NotificationPayloadWakesModelTest {
@@ -63,9 +64,9 @@ class NotificationPayloadWakesModelTest {
 
   private static NotificationPayload budget() {
     return new NotificationPayload(
-        UUID.randomUUID(),
+        TestIds.key(25001L),
         NotificationKind.JOB_WAIT_REMINDER,
-        UUID.randomUUID(),
+        TestIds.id(25002L),
         null,
         new JobWaitReminder(
             1, List.of(new JobWaitReminder.Item("job", JobKind.SHELL, 5, "Shell job"))));
@@ -73,11 +74,20 @@ class NotificationPayloadWakesModelTest {
 
   private static NotificationPayload payload(JobReceipt job) {
     return new NotificationPayload(
-        UUID.randomUUID(), NotificationKind.JOB_RESULT, UUID.randomUUID(), job, null);
+        TestIds.key(25003L), NotificationKind.JOB_RESULT, TestIds.id(25004L), job, null);
   }
 
   private static JobReceipt receipt(JobStatus status, JobCancelReason reason) {
     return new JobReceipt(
-        "job-1", JobKind.SUBAGENT, status, "task", null, UUID.randomUUID(), null, null, reason);
+        "job-1",
+        JobKind.SUBAGENT,
+        status,
+        "task",
+        null,
+        TestIds.id(25005L),
+        null,
+        null,
+        reason,
+        JobSource.NATIVE);
   }
 }

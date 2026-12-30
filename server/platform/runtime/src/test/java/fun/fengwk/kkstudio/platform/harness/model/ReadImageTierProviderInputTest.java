@@ -40,6 +40,7 @@ import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
+import fun.fengwk.kkstudio.platform.storage.service.StorageFileGrants;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobContent;
 
@@ -49,14 +50,23 @@ import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
 /** 验证内置 {@code read} 的档位冻结、Provider 投影和图片物化。物化器默认使用 720P，确保 1080P 来自工具历史。 */
 class ReadImageTierProviderInputTest {
 
-  private static final UUID BLOB_ID = new UUID(0L, 91L);
-  private static final UUID ENVIRONMENT_UUID = new UUID(0L, 92L);
+  private static final UUID FILE_TOKEN = new UUID(1, 1);
+
+  private static StorageFileGrants fileGrants() {
+    var grants = mock(StorageFileGrants.class);
+    when(grants.resolve(FILE_TOKEN)).thenReturn(Optional.of(BLOB_ID));
+    return grants;
+  }
+
+  private static final Long BLOB_ID = 91L;
+  private static final Long ENVIRONMENT_NUMBER = 92L;
   private static final String PNG = "image/png";
   private static final String SHA256 = "b".repeat(64);
   private static final String PREVIEW = "synthetic screenshot";
@@ -79,7 +89,7 @@ class ReadImageTierProviderInputTest {
     assertEquals(ImageInputTier.P1080, input.durable().imageTier());
     assertEquals("screenshot.png", input.durable().name());
     assertTrue(
-        input.label().text().startsWith("Image: resource://files/" + BLOB_ID),
+        input.label().text().startsWith("Image: resource://files/" + FILE_TOKEN),
         input.label().text());
     assertTrue(input.label().text().contains("Original size: 2560 x 1440"), input.label().text());
     assertTrue(input.label().text().contains("Display size: 1920 x 1080"), input.label().text());
@@ -117,7 +127,7 @@ class ReadImageTierProviderInputTest {
   /** 已绑定 Environment 的 read：文件由 Environment 读取并暂存为同一 Session 资源。 */
   private static ToolInvocation environmentReadInvocation(byte[] image) {
     return succeededInvocation(
-        binding("read", EnvironmentSupport.ROUTED, new EnvironmentId(ENVIRONMENT_UUID)), image);
+        binding("read", EnvironmentSupport.ROUTED, new EnvironmentId(ENVIRONMENT_NUMBER)), image);
   }
 
   /** 走完 mapper → Provider 投影 → attempt 物化，返回 durable 图片内容与本次 attempt 的真实 tool result。 */
@@ -172,13 +182,14 @@ class ReadImageTierProviderInputTest {
         blobManager,
         contentService,
         () -> ImageInputTier.P720,
-        TestImageModelViews.of(contentService));
+        TestImageModelViews.of(contentService),
+        fileGrants());
   }
 
   private static ToolInvocation succeededInvocation(ToolBinding binding, byte[] image) {
     ResourceRef ref =
         new ResourceRef(
-            ResourceRef.sessionResourceUri(BLOB_ID),
+            ResourceRef.sessionResourceUri(FILE_TOKEN),
             PNG,
             "screenshot.png",
             (long) image.length,
@@ -186,10 +197,10 @@ class ReadImageTierProviderInputTest {
     ToolResult result =
         new ToolResult("call-1", List.of(new ResourceResultContent(ref, PREVIEW)), false, "{}");
     return new ToolInvocation(
-        new UUID(0L, 1L),
-        new UUID(0L, 2L),
-        new UUID(0L, 3L),
-        new UUID(0L, 4L),
+        Long.valueOf(1L),
+        Long.valueOf(2L),
+        Long.valueOf(3L),
+        Long.valueOf(4L),
         0,
         new ToolCall("call-1", binding.descriptor().name(), "{}"),
         binding,

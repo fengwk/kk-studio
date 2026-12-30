@@ -23,8 +23,8 @@ const TESTS_DIR = path.join(REPOSITORY_ROOT, 'scripts/daemon/tests')
 const PTY_RUN = path.join(TESTS_DIR, 'support/pty_run.py')
 const SCRIPTS_DIR = path.join(REPOSITORY_ROOT, 'scripts/daemon')
 
-export const ENVIRONMENT_ID = '11111111-1111-4111-8111-111111111111'
-export const SECOND_ENVIRONMENT_ID = '22222222-2222-4222-8222-222222222222'
+export const SELECTOR = '11111111-1111-4111-8111-111111111111.9007199254740993'
+export const SECOND_SELECTOR = '22222222-2222-4222-8222-222222222222.9007199254740993'
 
 export function writeExecutable(file, content) {
   mkdirSync(path.dirname(file), { recursive: true })
@@ -196,7 +196,7 @@ case "$1" in
         [ "$FAKE_BIND_FAIL" = invalid ] && { printf '%s\\n' 'BIND_CODE_INVALID: ask Studio for a new binding code' >&2; exit 1; }
         if [ "$FAKE_BIND_FAIL" = malicious ]; then printf 'BIND_FAILED: rejected code %s\\n' "$bind_code" >&2; exit 1; fi
         mkdir -p "$bind_root" || exit 1
-        printf '{"environmentId":"%s","bound":true}\\n' "$6" > "$bind_root/daemon.json" &&
+        printf '{"deploymentId":"%s","environmentId":"%s","bound":true}\\n' "\${6%.*}" "\${6#*.}" > "$bind_root/daemon.json" &&
           printf 'fixture-bound-credential\\n' > "$bind_root/daemon.token"
         ;;
       start)
@@ -254,15 +254,16 @@ esac
 `
   }
 
-  bindCard(environmentId = ENVIRONMENT_ID) {
-    this.environmentId = environmentId
-    const directory = path.join(this.installRoot, 'environments', environmentId)
+  bindCard(selector = SELECTOR) {
+    const [deploymentId, environmentId] = selector.split('.')
+    this.environmentId = selector
+    const directory = path.join(this.installRoot, 'environments', selector)
     mkdirSync(directory, { recursive: true, mode: 0o700 })
     for (const privateDirectory of [this.installRoot, path.join(this.installRoot, 'environments'), directory]) {
       chmodSync(privateDirectory, 0o700)
     }
     writeText(path.join(directory, 'daemon.json'), JSON.stringify({
-      studioOrigin: 'https://studio.example.com', environmentId, environmentName: 'test',
+      studioOrigin: 'https://studio.example.com', deploymentId, environmentId, environmentName: 'test',
       studioPublicKey: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
     }), 0o600)
     writeText(path.join(directory, 'daemon.token'), 'daemon-token-for-tests', 0o600)
@@ -280,7 +281,6 @@ esac
       FAKE_SERVICE_STATE: this.state,
       FAKE_SERVICE_VERSION: args[0] === 'update' ? args[args.indexOf('--version') + 1] : '',
       FAKE_CARD_WORK: path.join(this.installRoot, 'environments', args[args.indexOf('--env') + 1] ?? '', '.work'),
-      FAKE_KICKSTART_PID: String(process.pid),
       FAKE_SERVICE_PID: String(process.pid),
       FAKE_SERVICE_GENERATION: 'fixture-generation-1',
       DAEMON_VERIFY_TIMEOUT_SECONDS: '1',
@@ -303,13 +303,13 @@ esac
   }
 
   get envRoot() {
-    return path.join(this.installRoot, 'environments', this.environmentId ?? ENVIRONMENT_ID)
+    return path.join(this.installRoot, 'environments', this.environmentId ?? SELECTOR)
   }
 
   get unitPath() {
     return this.hostOs === 'Linux'
-      ? path.join(this.home, `.config/systemd/user/kk-cli-${this.environmentId ?? ENVIRONMENT_ID}.service`)
-      : path.join(this.home, `Library/LaunchAgents/fun.fengwk.kkstudio.kk-cli.${this.environmentId ?? ENVIRONMENT_ID}.plist`)
+      ? path.join(this.home, `.config/systemd/user/kk-cli-${this.environmentId ?? SELECTOR}.service`)
+      : path.join(this.home, `Library/LaunchAgents/fun.fengwk.kkstudio.kk-cli.${this.environmentId ?? SELECTOR}.plist`)
   }
 }
 
@@ -391,12 +391,22 @@ case "$1" in
     last=""
     for target in "$@"; do last="$target"; done
     case "$last" in
-      gui/*/*) [ -f "$state/active" ] && exit 0 || exit 1 ;;
+      gui/*/*)
+        [ -f "$state/active" ] || exit 1
+        printf '%s = {\n' "$last"
+        if [ "$FAKE_LAUNCHD_STOPPED" != 1 ]; then
+          printf '\tstate = running\n\tpid = %s\n' "$FAKE_SERVICE_PID"
+        else
+          printf '\tstate = not running\n\tchildren = {\n\t\tpid = %s\n\t}\n' "$FAKE_SERVICE_PID"
+        fi
+        printf '}\n'
+        exit 0 ;;
       gui/*) exit 0 ;;
       *) exit 0 ;;
     esac
     ;;
   bootout)
+    [ -f "$state/active" ] || exit 3
     rm -f "$state/active"
     exit 0
     ;;
@@ -425,7 +435,7 @@ case "$1" in
     exit 0
     ;;
   kickstart)
-    printf '%s\n' "$FAKE_KICKSTART_PID"
+    [ "$2" = '-k' ] || exit 2
     exit 0
     ;;
   *) exit 0 ;;

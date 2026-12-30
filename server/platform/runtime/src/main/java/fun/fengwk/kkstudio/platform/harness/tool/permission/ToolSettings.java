@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.tool.permission;
 
+import fun.fengwk.kkstudio.harness.tool.LexicalTargetPath.PermissionTarget;
 import fun.fengwk.kkstudio.platform.settings.permission.PermissionKeyValidator;
 import fun.fengwk.kkstudio.platform.settings.permission.PermissionRule;
 
@@ -27,7 +28,7 @@ public final class ToolSettings {
   }
 
   // 编译结果只跟随本次设置快照，旧快照在途调用结束后即可释放。
-  boolean matchesPath(PermissionRule rule, PermissionEvaluator.PathTarget target) {
+  boolean matchesPath(PermissionRule rule, PermissionTarget target) {
     return pathMatcher.matches(rule.pattern(), target);
   }
 

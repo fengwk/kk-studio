@@ -26,27 +26,8 @@ export function resetTreeRecoveryOnConnect(state: TreeRecoveryState): void {
   state.recovering = false
 }
 
-/** ChatSpace 树重启为无游标全新基线；已在恢复中时不重复重启。 */
-export function startTreeRestart(state: TreeRecoveryState): boolean {
-  if (state.recovering) {
-    return false
-  }
-  state.recovering = true
-  return true
-}
-
-export function chatSpaceResumeVersion(
-  state: TreeRecoveryState,
-  candidate: string | undefined,
-): string | undefined {
-  if (state.recovering || candidate == null || !/^(0|[1-9][0-9]*)$/.test(candidate)) {
-    return undefined
-  }
-  return candidate
-}
-
 /**
- * 执行树 / ChatSpace 树消息的状态转换。requestRefresh 返回 wire 发送是否成功，同步写入在途标记，
+ * 执行树消息的状态转换。requestRefresh 返回 wire 发送是否成功，同步写入在途标记，
  * 发送失败或拒绝（error）不会留下卡死的恢复状态。
  */
 export function reduceTreeMessage(
@@ -65,18 +46,13 @@ export function reduceTreeMessage(
   }
   if (message.type === 'resync') {
     if (message.resource.kind !== 'thread-tree') {
+      state.recovering = false
       return { type: 'forward' }
     }
     if (!state.recovering) {
       state.recovering = requestRefresh()
     }
     return { type: 'suppress' }
-  }
-  if (message.resource.kind === 'chat-space-tree') {
-    if (message.name === 'snapshot') {
-      state.recovering = false
-    }
-    return { type: 'forward' }
   }
   if (
     message.resource.kind !== 'thread-tree'

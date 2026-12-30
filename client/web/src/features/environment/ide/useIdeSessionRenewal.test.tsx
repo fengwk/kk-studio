@@ -24,11 +24,11 @@ vi.mock('@/features/environment/ide/environment-ide-service', async (importOrigi
 const probeMock = vi.mocked(ideService.probeIdeViewSession)
 const renewMock = vi.mocked(ideService.renewIdeViewSession)
 
-const ENV = 'a1000000-0000-4000-8000-000000000001'
+const ENV = '2701131776000000001'
 const VIEW = 'c1000000-0000-4000-8000-000000000001'
 const DAEMON = 'd1000000-0000-4000-8000-000000000001'
 const CLAIM = 'e1000000-0000-4000-8000-000000000001'
-const CHAT_SPACE = 'aa000000-0000-4000-8000-000000000001'
+const CHAT_SPACE = '2852126720000000001'
 const IDE_ORIGIN = `${new URL(window.location.origin).protocol}//ide.example.test:8443`
 
 function makeReadyView(overrides: Partial<IdeViewState> = {}): IdeViewState {

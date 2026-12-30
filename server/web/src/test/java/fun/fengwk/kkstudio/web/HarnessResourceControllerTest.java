@@ -11,6 +11,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
@@ -19,20 +20,18 @@ import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.role.StudioRole;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
-import fun.fengwk.kkstudio.platform.orchestration.SessionBlobAccess;
 import fun.fengwk.kkstudio.platform.storage.ReadDeadline;
 import fun.fengwk.kkstudio.platform.storage.dto.StoragePresignedUrlDTO;
-import fun.fengwk.kkstudio.platform.storage.persistence.StorageBlobRepository;
-import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
+import fun.fengwk.kkstudio.platform.storage.service.StorageFileGrants;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
 
 import java.io.ByteArrayInputStream;
@@ -43,57 +42,47 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 
-/** Streams only ACTIVE content held by the requested session. */
+/** Streams only ACTIVE content for a valid file token. */
 class HarnessResourceControllerTest {
 
-  private static final UUID SESSION_ID = UUID.fromString("11111111-2222-3333-4444-555555555555");
-  private static final UUID RESOURCE_ID = UUID.fromString("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee");
-  private static final StudioPrincipal PRINCIPAL =
-      new StudioPrincipal(new UUID(0, 1), StudioRole.USER);
+  private static final UUID TOKEN = UUID.randomUUID();
+  private static final Long RESOURCE_ID = 9007199254741203L;
+  private static final StudioPrincipal PRINCIPAL = new StudioPrincipal(1L, StudioRole.USER);
 
-  private SessionBlobRefManager refManager;
-  private StorageBlobRepository blobRepository;
-  private StorageBlobContentService contentService;
-  private StorageBlobManager blobManager;
-  private SpaceAccess chatSpaceAccess;
-  private HarnessResourceController controller;
+  private final StorageFileGrants grants = Mockito.mock(StorageFileGrants.class);
+  private final StudioAccountService accounts = Mockito.mock(StudioAccountService.class);
+  private final MockHttpServletRequest request = new MockHttpServletRequest();
+  private final StorageBlobManager blobManager = Mockito.mock(StorageBlobManager.class);
+  private final StorageBlobContentService contentService =
+      Mockito.mock(StorageBlobContentService.class);
+  private final HarnessResourceController controller =
+      new HarnessResourceController(grants, contentService, blobManager, accounts);
 
   @BeforeEach
   void setUp() {
-    refManager = Mockito.mock(SessionBlobRefManager.class);
-    blobRepository = Mockito.mock(StorageBlobRepository.class);
-    contentService = Mockito.mock(StorageBlobContentService.class);
-    blobManager = Mockito.mock(StorageBlobManager.class);
-    chatSpaceAccess = Mockito.mock(SpaceAccess.class);
-    when(chatSpaceAccess.visiblePlacement(PRINCIPAL.userId(), SESSION_ID))
-        .thenReturn(Optional.of(new Placement(UUID.randomUUID(), UUID.randomUUID(), "/workspace")));
-    SessionBlobAccess sessionBlobAccess =
-        new SessionBlobAccess(chatSpaceAccess, refManager, blobRepository);
-    when(blobRepository.getById(RESOURCE_ID)).thenReturn(activeBlob());
-    controller = new HarnessResourceController(sessionBlobAccess, contentService, blobManager);
+    request.setCookies(new Cookie("studio_session", "session"));
+    when(accounts.authenticate("session")).thenReturn(Optional.of(PRINCIPAL));
+    when(grants.resolve(TOKEN)).thenReturn(Optional.of(RESOURCE_ID));
+    when(blobManager.getBlob(RESOURCE_ID)).thenReturn(activeBlob());
   }
 
   @Test
-  void signsOnlyBlobsHeldByAnAuthorizedSession() {
+  void signsOnlyFilesWithValidGrants() {
     StoragePresignedUrlDTO original = Mockito.mock(StoragePresignedUrlDTO.class);
     StoragePresignedUrlDTO preview = Mockito.mock(StoragePresignedUrlDTO.class);
-    when(refManager.contains(SESSION_ID, RESOURCE_ID)).thenReturn(true);
     when(blobManager.presignOriginalUrl(RESOURCE_ID)).thenReturn(original);
     when(blobManager.presignPreviewUrl(RESOURCE_ID)).thenReturn(preview);
 
-    assertEquals(original, controller.downloadUrl(SESSION_ID, RESOURCE_ID, PRINCIPAL));
-    assertEquals(preview, controller.previewUrl(SESSION_ID, RESOURCE_ID, PRINCIPAL));
-    verify(chatSpaceAccess, Mockito.times(2)).visiblePlacement(PRINCIPAL.userId(), SESSION_ID);
-    verify(refManager, Mockito.times(2)).contains(SESSION_ID, RESOURCE_ID);
-    verify(blobRepository, Mockito.times(2)).getById(RESOURCE_ID);
+    assertEquals(original, controller.downloadUrl(TOKEN, PRINCIPAL));
+    assertEquals(preview, controller.previewUrl(TOKEN, PRINCIPAL));
+    verify(grants, Mockito.times(2)).resolve(TOKEN);
   }
 
   @Test
   void rejectsUnheldBlobBeforeSigning() {
-    when(refManager.contains(SESSION_ID, RESOURCE_ID)).thenReturn(false);
-    assertThrows(
-        DomainException.class, () -> controller.downloadUrl(SESSION_ID, RESOURCE_ID, PRINCIPAL));
-    verify(chatSpaceAccess).visiblePlacement(PRINCIPAL.userId(), SESSION_ID);
+    when(grants.resolve(TOKEN)).thenReturn(Optional.empty());
+    assertThrows(DomainException.class, () -> controller.downloadUrl(TOKEN, PRINCIPAL));
+    verify(grants).resolve(TOKEN);
     verify(blobManager, never()).presignOriginalUrl(any());
   }
 
@@ -101,35 +90,31 @@ class HarnessResourceControllerTest {
   void rejectsInactiveBlobBeforeSigningOrStreaming() {
     StorageBlob inactive = activeBlob();
     inactive.setRefCount(0);
-    when(refManager.contains(SESSION_ID, RESOURCE_ID)).thenReturn(true);
-    when(blobRepository.getById(RESOURCE_ID)).thenReturn(inactive);
+    when(blobManager.getBlob(RESOURCE_ID)).thenReturn(inactive);
+    when(grants.resolve(TOKEN)).thenReturn(Optional.empty(), Optional.of(RESOURCE_ID));
 
+    assertThrows(DomainException.class, () -> controller.downloadUrl(TOKEN, PRINCIPAL));
     assertThrows(
-        DomainException.class, () -> controller.downloadUrl(SESSION_ID, RESOURCE_ID, PRINCIPAL));
-    assertThrows(
-        DomainException.class,
-        () -> controller.getResource(SESSION_ID, RESOURCE_ID, false, PRINCIPAL));
+        DomainException.class, () -> controller.getResource(TOKEN, false, PRINCIPAL, request));
 
     verify(blobManager, never()).presignOriginalUrl(any());
     verify(contentService, never()).withBlobStream(eq(RESOURCE_ID), any(ReadDeadline.class), any());
   }
 
   @Test
-  void rejectsResourceNotHeldBySessionBeforeLoadingBlob() {
-    when(refManager.contains(SESSION_ID, RESOURCE_ID)).thenReturn(false);
+  void rejectsUnknownTokenBeforeLoadingBlob() {
+    when(grants.resolve(TOKEN)).thenReturn(Optional.empty());
 
     assertThrows(
-        DomainException.class,
-        () -> controller.getResource(SESSION_ID, RESOURCE_ID, false, PRINCIPAL));
+        DomainException.class, () -> controller.getResource(TOKEN, false, PRINCIPAL, request));
 
-    verify(refManager).contains(SESSION_ID, RESOURCE_ID);
-    verifyNoInteractions(blobRepository, contentService);
+    verify(grants).resolve(TOKEN);
+    verifyNoInteractions(blobManager, contentService);
   }
 
   @Test
   void streamsActiveSessionResourceWithInlineSecurityHeaders() throws Exception {
-    when(refManager.contains(SESSION_ID, RESOURCE_ID)).thenReturn(true);
-    when(blobRepository.getById(RESOURCE_ID)).thenReturn(activeBlob());
+    when(blobManager.getBlob(RESOURCE_ID)).thenReturn(activeBlob());
     doAnswer(
             invocation -> {
               Function<InputStream, Object> consumer = invocation.getArgument(2);
@@ -140,7 +125,7 @@ class HarnessResourceControllerTest {
         .withBlobStream(eq(RESOURCE_ID), any(ReadDeadline.class), any());
 
     ResponseEntity<StreamingResponseBody> response =
-        controller.getResource(SESSION_ID, RESOURCE_ID, false, PRINCIPAL);
+        controller.getResource(TOKEN, false, PRINCIPAL, request);
     ByteArrayOutputStream output = new ByteArrayOutputStream();
     response.getBody().writeTo(output);
 
@@ -155,49 +140,58 @@ class HarnessResourceControllerTest {
         "default-src 'none'; sandbox", response.getHeaders().getFirst("Content-Security-Policy"));
     assertEquals("resource bytes", output.toString(StandardCharsets.UTF_8));
 
-    InOrder order = inOrder(chatSpaceAccess, refManager, blobRepository);
-    order.verify(chatSpaceAccess).visiblePlacement(PRINCIPAL.userId(), SESSION_ID);
-    order.verify(refManager).contains(SESSION_ID, RESOURCE_ID);
-    order.verify(blobRepository).getById(RESOURCE_ID);
-    order.verify(chatSpaceAccess).visiblePlacement(PRINCIPAL.userId(), SESSION_ID);
-    order.verify(refManager).contains(SESSION_ID, RESOURCE_ID);
-    order.verify(blobRepository).getById(RESOURCE_ID);
+    InOrder order = inOrder(grants, accounts, blobManager);
+    order.verify(grants).resolve(TOKEN);
+    order.verify(blobManager).getBlob(RESOURCE_ID);
+    order.verify(accounts).authenticate("session");
+    order.verify(grants).resolve(TOKEN);
     verify(contentService).withBlobStream(eq(RESOURCE_ID), any(ReadDeadline.class), any());
   }
 
   @Test
   void fallsBackToBinaryMediaTypeWhenBlobMediaTypeIsMissingOrInvalid() {
-    when(refManager.contains(SESSION_ID, RESOURCE_ID)).thenReturn(true);
     StorageBlob blob = activeBlob();
-    when(blobRepository.getById(RESOURCE_ID)).thenReturn(blob);
+    when(blobManager.getBlob(RESOURCE_ID)).thenReturn(blob);
 
     for (String mediaType : new String[] {null, "", "not a media type"}) {
       blob.setMediaType(mediaType);
       ResponseEntity<StreamingResponseBody> response =
-          controller.getResource(SESSION_ID, RESOURCE_ID, false, PRINCIPAL);
+          controller.getResource(TOKEN, false, PRINCIPAL, request);
       assertEquals(MediaType.APPLICATION_OCTET_STREAM, response.getHeaders().getContentType());
     }
   }
 
   @Test
   void downloadsAsAttachmentAndRejectsNonActiveBlobs() {
-    when(refManager.contains(SESSION_ID, RESOURCE_ID)).thenReturn(true);
     StorageBlob deletingBlob = activeBlob();
     deletingBlob.setRefCount(0);
-    when(blobRepository.getById(RESOURCE_ID)).thenReturn(deletingBlob);
+    when(blobManager.getBlob(RESOURCE_ID)).thenReturn(deletingBlob);
 
     assertThrows(
-        DomainException.class,
-        () -> controller.getResource(SESSION_ID, RESOURCE_ID, true, PRINCIPAL));
+        DomainException.class, () -> controller.getResource(TOKEN, true, PRINCIPAL, request));
     verify(contentService, never()).withBlobStream(eq(RESOURCE_ID), any(ReadDeadline.class), any());
 
     deletingBlob.setRefCount(1);
     ResponseEntity<StreamingResponseBody> response =
-        controller.getResource(SESSION_ID, RESOURCE_ID, true, PRINCIPAL);
+        controller.getResource(TOKEN, true, PRINCIPAL, request);
 
     assertEquals(
         ContentDisposition.attachment().filename("resource", StandardCharsets.UTF_8).build(),
         response.getHeaders().getContentDisposition());
+  }
+
+  @Test
+  void rechecksAccountAndGrantBeforeStreaming() {
+    var response = controller.getResource(TOKEN, false, PRINCIPAL, request);
+    when(accounts.authenticate("session"))
+        .thenReturn(Optional.of(new StudioPrincipal(2L, StudioRole.USER)));
+    assertThrows(
+        DomainException.class, () -> response.getBody().writeTo(new ByteArrayOutputStream()));
+    when(accounts.authenticate("session")).thenReturn(Optional.of(PRINCIPAL));
+    when(grants.resolve(TOKEN)).thenReturn(Optional.empty());
+    assertThrows(
+        DomainException.class, () -> response.getBody().writeTo(new ByteArrayOutputStream()));
+    verifyNoInteractions(contentService);
   }
 
   private static StorageBlob activeBlob() {

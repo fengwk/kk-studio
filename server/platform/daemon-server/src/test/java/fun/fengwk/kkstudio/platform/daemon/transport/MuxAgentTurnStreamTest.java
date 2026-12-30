@@ -31,7 +31,6 @@ import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.ByteBuffer;
-import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
@@ -65,6 +64,7 @@ class MuxAgentTurnStreamTest {
           "AgentTurn stream is closed", () -> opened.client().acknowledge(second.getCursor()));
       AgentTurnAck ack = readAck(opened.peer());
       assertEquals(second.getCursor(), ack.getCommittedCursor());
+      assertEquals(ack, readAck(opened.peer()));
       assertEquals(-1, opened.peer().input().read());
     }
   }
@@ -118,10 +118,10 @@ class MuxAgentTurnStreamTest {
       NullPointerException missingOpen =
           assertThrows(NullPointerException.class, () -> MuxAgentTurnStream.open(session, null));
       assertEquals("open", missingOpen.getMessage());
-      assertInvalidOpen(session, valid.toBuilder().setRunId(" ").build());
-      assertInvalidOpen(session, valid.toBuilder().setExecutionId("").build());
+      assertInvalidOpen(session, valid.toBuilder().setRunId(0L).build());
+      assertInvalidOpen(session, valid.toBuilder().setExecutionId(0L).build());
       assertInvalidOpen(session, valid.toBuilder().setStreamEpoch(" ").build());
-      assertInvalidOpen(session, valid.toBuilder().setExecutionId("x".repeat(1100)).build());
+      assertInvalidOpen(session, valid.toBuilder().setStreamEpoch("x".repeat(1100)).build());
       assertInvalidOpen(
           session,
           valid.toBuilder()
@@ -148,7 +148,7 @@ class MuxAgentTurnStreamTest {
     }
   }
 
-  // Unsigned ACK range checks hold, duplicate ACKs emit no frame, and FIN follows committed ACK
+  // Unsigned ACK range checks hold, equal ACKs are resent, and FIN follows committed ACK
   // data.
   @Test
   void validatesAckCursorRangeAndMonotonicity() throws Exception {
@@ -163,6 +163,18 @@ class MuxAgentTurnStreamTest {
       opened.client().acknowledge(1);
       opened.client().finish();
       assertEquals(1, readAck(opened.peer()).getCommittedCursor());
+      assertEquals(1, readAck(opened.peer()).getCommittedCursor());
+      assertEquals(-1, opened.peer().input().read());
+    }
+  }
+
+  @Test
+  void acknowledgesCommittedCursorImmediatelyAfterReopen() throws Exception {
+    try (MuxTestPair pair = MuxTestPair.open()) {
+      Opened opened = open(pair, openAt(42));
+      opened.client().acknowledge(42);
+      opened.client().finish();
+      assertEquals(42, readAck(opened.peer()).getCommittedCursor());
       assertEquals(-1, opened.peer().input().read());
     }
   }
@@ -172,15 +184,11 @@ class MuxAgentTurnStreamTest {
   @Test
   void rejectsEventsWithoutBodyOrWithWrongIdentityOrCursor() throws Exception {
     assertRejectedEvent(
-        AgentTurnEvent.newBuilder()
-            .setRunId("turn-1")
-            .setStreamEpoch("epoch-1")
-            .setCursor(1)
-            .build(),
+        AgentTurnEvent.newBuilder().setRunId(112L).setStreamEpoch("epoch-1").setCursor(1).build(),
         0);
     assertRejectedEvent(
         AgentTurnEvent.newBuilder()
-            .setRunId("other")
+            .setRunId(9133L)
             .setStreamEpoch("epoch-1")
             .setCursor(1)
             .setRuntimeEventJson("{}")
@@ -317,7 +325,7 @@ class MuxAgentTurnStreamTest {
 
   private static AgentTurnEvent event(long cursor) {
     return AgentTurnEvent.newBuilder()
-        .setRunId("turn-1")
+        .setRunId(112L)
         .setStreamEpoch("epoch-1")
         .setCursor(cursor)
         .setRuntimeEventJson("{}")
@@ -326,16 +334,15 @@ class MuxAgentTurnStreamTest {
 
   private static AgentTurnOpen openAt(long cursor) {
     return AgentTurnOpen.newBuilder()
-        .setRunId("turn-1")
-        .setExecutionId("exec-1")
+        .setRunId(112L)
+        .setExecutionId(9134L)
         .setStreamEpoch("epoch-1")
         .setCommittedCursor(cursor)
         .build();
   }
 
   private static DaemonMuxIdeStreams daemonStreams(MuxSession session) {
-    EnvironmentId environmentId =
-        new EnvironmentId(UUID.fromString("11111111-2222-4333-8444-555555555555"));
+    EnvironmentId environmentId = new EnvironmentId(9135L);
     return new DaemonMuxIdeStreams(
         new DaemonConnectionIdentity(environmentId, "daemon-agent-turn"),
         session,

@@ -29,7 +29,6 @@ import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 
 import java.time.Clock;
 import java.time.ZoneOffset;
-import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /** 子代理准入路径的重放、追加、归属、额度、head、停止与事务回滚边界。 */
@@ -46,19 +45,33 @@ class SubagentTasksTest {
     parent = HarnessRuntimeTestSupport.seedBaseline(store);
   }
 
-  private static SubagentTaskRequest newRequest(UUID invocation, UUID parentId, String prompt) {
+  private static SubagentTaskRequest newRequest(Long invocation, Long parentId, String prompt) {
     return new SubagentTaskRequest(
-        invocation, parentId, prompt, "agent", null, "delegated task", "call-1");
+        invocation,
+        parentId,
+        prompt,
+        "agent",
+        null,
+        "delegated task",
+        "call-1",
+        TestIds.id(100_000L + (invocation)));
   }
 
   private static SubagentTaskRequest resumeRequest(
-      UUID invocation, UUID parentId, String prompt, Integer maxTurns, UUID childId) {
+      Long invocation, Long parentId, String prompt, Integer maxTurns, Long childId) {
     return new SubagentTaskRequest(
-        invocation, parentId, prompt, null, childId, null, "call-resume");
+        invocation,
+        parentId,
+        prompt,
+        null,
+        childId,
+        null,
+        "call-resume",
+        childId == null ? TestIds.id(100_000L + (invocation)) : null);
   }
 
   private SubagentTaskStart start(
-      SubagentTaskRequest request, UUID parentHead, int maxDepth, int maxChildren, int maxThreads) {
+      SubagentTaskRequest request, Long parentHead, int maxDepth, int maxChildren, int maxThreads) {
     return new SubagentTaskStart(
         request,
         parentHead,
@@ -89,7 +102,7 @@ class SubagentTasksTest {
 
   @Test
   void joinReplayReturnsOriginalReceiptWithoutInputOrParentActivity() {
-    UUID invocation = TestIds.id(100);
+    Long invocation = TestIds.id(100);
     SubagentTaskRequest request = newRequest(invocation, parent.threadId(), "first");
     SubagentTaskReceipt first = runtime.startSubagentTask(start(request));
     assertFalse(first.appended());
@@ -142,7 +155,7 @@ class SubagentTasksTest {
 
   @Test
   void idleChildAppendReturnsEmptyWhileStartCreatesNewTaskOnSameThread() {
-    UUID childId = seedIdleSubagent(parent.threadId());
+    Long childId = seedIdleSubagent(parent.threadId());
     SubagentTaskRequest appendReq =
         resumeRequest(TestIds.id(301), parent.threadId(), "next", null, childId);
     assertTrue(runtime.appendSubagentTask(appendReq).isEmpty());
@@ -150,7 +163,14 @@ class SubagentTasksTest {
     SubagentTaskStart create =
         new SubagentTaskStart(
             new SubagentTaskRequest(
-                TestIds.id(301), parent.threadId(), "next", null, childId, "continued title", null),
+                TestIds.id(301),
+                parent.threadId(),
+                "next",
+                null,
+                childId,
+                "continued title",
+                null,
+                childId == null ? TestIds.id(100_000L + (TestIds.id(301))) : null),
             parent.rootEntryId(),
             HarnessRuntimeTestSupport.settings().agentId(),
             5,
@@ -181,19 +201,26 @@ class SubagentTasksTest {
 
   @Test
   void parentHeadMismatchAndStoppedParentRejectWithoutAnyChildRows() {
-    UUID inv1 = TestIds.id(500);
+    Long inv1 = TestIds.id(500);
     SubagentTaskStart wrongHead =
         start(newRequest(inv1, parent.threadId(), "task"), TestIds.id(999), 5, 5, 5);
     assertThrows(SubagentTaskRejectedException.class, () -> runtime.startSubagentTask(wrongHead));
-    UUID derived1 =
+    Long derived1 =
         new SubagentTaskRequest(
-                inv1, parent.threadId(), "task", "agent", null, "delegated task", null)
+                inv1,
+                parent.threadId(),
+                "task",
+                "agent",
+                null,
+                "delegated task",
+                null,
+                TestIds.id(100_000L + (inv1)))
             .childThreadId();
     assertTrue(runtime.findThreadState(derived1).isEmpty());
     assertTrue(findJoin(store, inv1).isEmpty());
 
     runtime.stopRoot(parent.threadId());
-    UUID inv2 = TestIds.id(501);
+    Long inv2 = TestIds.id(501);
     SubagentTaskRequest stoppedReq = newRequest(inv2, parent.threadId(), "task");
     assertThrows(
         SubagentTaskRejectedException.class, () -> runtime.startSubagentTask(start(stoppedReq)));
@@ -275,12 +302,12 @@ class SubagentTasksTest {
         store.<Integer>transaction(tx -> tx.threads().listByRoot(parent.threadId()).size()));
   }
 
-  private UUID seedIdleSubagent(UUID parentId) {
+  private Long seedIdleSubagent(Long parentId) {
     return store.transaction(
         tx -> {
-          UUID sessionId = tx.nextId();
-          UUID rootEntryId = tx.nextId();
-          UUID threadId = tx.nextId();
+          Long sessionId = tx.nextId();
+          Long rootEntryId = tx.nextId();
+          Long threadId = tx.nextId();
           tx.sessions().insert(new Session(sessionId, "child-session", T0));
           tx.entries()
               .insert(

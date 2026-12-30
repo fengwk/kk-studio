@@ -5,7 +5,7 @@ import { useIdeBrowserSession } from '@/features/environment/ide/ide-browser-ses
 import type { IdeSessionLoadResult } from '@/features/environment/ide/ide-session-state'
 
 const BROWSER_A = 'b1000000-0000-4000-8000-000000000001'
-const CHANNEL_NAME = 'kk-studio.ide-browser-session:u-1'
+const CHANNEL_NAME = 'kk-studio.ide-browser-session:101'
 
 type Listener = (event: MessageEvent) => void
 
@@ -99,7 +99,7 @@ describe('useIdeBrowserSession BroadcastChannel lifecycle', () => {
     const onRestore = vi.fn()
     const onSuspend = vi.fn()
     const { result, unmount } = renderHook(
-      () => useIdeBrowserSession({ userId: 'u-1', initial: initial(), onClone, onRestore, onSuspend }),
+      () => useIdeBrowserSession({ userId: '101', initial: initial(), onClone, onRestore, onSuspend }),
       { wrapper: StrictMode },
     )
 
@@ -119,7 +119,7 @@ describe('useIdeBrowserSession BroadcastChannel lifecycle', () => {
     const onRestore = vi.fn()
     const onSuspend = vi.fn()
     const { result, unmount } = renderHook(() => useIdeBrowserSession({
-      userId: 'u-1',
+      userId: '101',
       initial: initial(false),
       onClone,
       onRestore,
@@ -148,7 +148,7 @@ describe('useIdeBrowserSession BroadcastChannel lifecycle', () => {
     const peer = new TestBroadcastChannel(CHANNEL_NAME)
     const onClone = vi.fn()
     const { result, unmount } = renderHook(() => useIdeBrowserSession({
-      userId: 'u-1',
+      userId: '101',
       initial: initial(),
       onClone,
       onRestore: vi.fn(),

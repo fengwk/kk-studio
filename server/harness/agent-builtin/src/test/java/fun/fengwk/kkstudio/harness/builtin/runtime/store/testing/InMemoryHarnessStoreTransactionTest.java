@@ -27,13 +27,12 @@ import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
-import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * 内存版 transaction 语义：commit 可见性、RuntimeException / Error 回滚、nextId 回滚后恢复，以及对逃逸 / 嵌套 transaction
+ * 内存版 transaction 语义：commit 可见性、RuntimeException / Error 回滚、nextId 回滚后不复用，以及对逃逸 / 嵌套 transaction
  * 句柄的拒绝。
  */
 class InMemoryHarnessStoreTransactionTest {
@@ -47,7 +46,7 @@ class InMemoryHarnessStoreTransactionTest {
 
   @Test
   void commitsChangesAndMakesThemVisibleToLaterTransactions() {
-    UUID sessionId = TestIds.id(1);
+    Long sessionId = TestIds.id(1);
     store.transaction(
         tx -> {
           tx.sessions().insert(session(sessionId));
@@ -64,7 +63,7 @@ class InMemoryHarnessStoreTransactionTest {
   @Test
   void rollsBackOnRuntimeExceptionAndRethrowsTheSameInstance() {
     RuntimeException failure = new IllegalStateException("boom");
-    UUID sessionId = TestIds.id(1);
+    Long sessionId = TestIds.id(1);
     RuntimeException thrown =
         assertThrows(
             RuntimeException.class,
@@ -81,7 +80,7 @@ class InMemoryHarnessStoreTransactionTest {
   @Test
   void rollsBackOnError() {
     Error failure = new AssertionError("boom");
-    UUID sessionId = TestIds.id(1);
+    Long sessionId = TestIds.id(1);
     Error thrown =
         assertThrows(
             Error.class,
@@ -101,8 +100,8 @@ class InMemoryHarnessStoreTransactionTest {
     // 使用真实 InMemoryHarnessStore 的 copy-on-write 事务，而不是 no-op fake。
     TurnBaseline baseline = seedTurnBaseline(store);
     IllegalArgumentException failure = new IllegalArgumentException("same transaction failure");
-    UUID inputEntryId = TestIds.id(100);
-    UUID modelId = TestIds.id(200);
+    Long inputEntryId = TestIds.id(100);
+    Long modelId = TestIds.id(200);
     IllegalArgumentException thrown =
         assertThrows(
             IllegalArgumentException.class,
@@ -161,7 +160,7 @@ class InMemoryHarnessStoreTransactionTest {
   }
 
   @Test
-  void nextIdIsRestoredAfterRollback() {
+  void nextIdIsNotReusedAfterRollback() {
     assertEquals(TestIds.id(1), store.transaction(HarnessStore.Transaction::nextId));
     assertThrows(
         RuntimeException.class,
@@ -171,7 +170,7 @@ class InMemoryHarnessStoreTransactionTest {
                   assertEquals(TestIds.id(2), tx.nextId());
                   throw new IllegalStateException("boom");
                 }));
-    assertEquals(TestIds.id(2), store.transaction(HarnessStore.Transaction::nextId));
+    assertEquals(TestIds.id(3), store.transaction(HarnessStore.Transaction::nextId));
   }
 
   @Test
@@ -185,7 +184,7 @@ class InMemoryHarnessStoreTransactionTest {
   @Test
   void transactionHandleIsRejectedAfterCommit() {
     HarnessStore.Transaction escaped = store.transaction(tx -> tx);
-    UUID sessionId = TestIds.id(1);
+    Long sessionId = TestIds.id(1);
     assertThrows(IllegalStateException.class, escaped::nextId);
     assertThrows(IllegalStateException.class, () -> escaped.sessions().insert(session(sessionId)));
     assertThrows(IllegalStateException.class, () -> escaped.sessions().find(sessionId));
@@ -207,7 +206,7 @@ class InMemoryHarnessStoreTransactionTest {
                   throw new IllegalStateException("boom");
                 }));
     assertThrows(IllegalStateException.class, escaped[0]::nextId);
-    UUID sessionId = TestIds.id(1);
+    Long sessionId = TestIds.id(1);
     assertThrows(IllegalStateException.class, () -> escaped[0].sessions().find(sessionId));
   }
 

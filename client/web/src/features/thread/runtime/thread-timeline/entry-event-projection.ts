@@ -1,3 +1,4 @@
+import { isCanonicalPositiveSigned64 } from '@/shared/lib/decimal'
 import { formatAgentLabel } from '@/shared/lib/agent-label'
 import { parseJobReceipt, parseJobWaitReminder } from './job-facts'
 import type {
@@ -8,7 +9,6 @@ import { formatExecutionModelLabel } from '@/features/catalog'
 import { isSameExecution } from '@/shared/api/contracts/ai-runtime'
 import { translate, type TranslationKey } from '@/shared/i18n'
 import { hasExactKeys, isNullableText, isRecord, nonBlank } from '@/shared/lib/value'
-import { isCanonicalUuid } from '@/shared/lib/uuid'
 import type { HarnessSessionEntryDTO } from '@/shared/api/generated/contracts'
 
 interface SettingsExecution {
@@ -33,7 +33,7 @@ function parseExecutionSnapshot(value: unknown): SettingsExecution | null {
   const settings = value.settings
   if (value.driver === 'builtin') {
     if (!Object.keys(settings).every((key) => key === 'modelId' || key === 'variant')) return null
-    if (!isCanonicalUuid(settings.modelId)) return null
+    if (!isCanonicalPositiveSigned64(settings.modelId)) return null
     if (!(settings.variant === undefined || settings.variant === null || nonBlank(settings.variant))) return null
   } else if (value.driver === 'local') {
     const keys = Object.keys(settings)

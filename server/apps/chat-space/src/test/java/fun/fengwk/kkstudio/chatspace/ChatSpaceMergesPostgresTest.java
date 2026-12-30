@@ -99,25 +99,25 @@ class ChatSpaceMergesPostgresTest {
   private static PlatformTransactionManager transactions;
   private static JdbcClient jdbc;
 
-  private UUID actor;
-  private UUID agentId;
-  private UUID spaceId;
-  private UUID sessionId;
-  private UUID environmentId;
-  private UUID sourceId;
-  private UUID targetId;
-  private UUID sourceHead;
-  private UUID targetHead;
-  private UUID rootEntry;
+  private Long actor;
+  private Long agentId;
+  private Long spaceId;
+  private Long sessionId;
+  private Long environmentId;
+  private Long sourceId;
+  private Long targetId;
+  private Long sourceHead;
+  private Long targetHead;
+  private Long rootEntry;
 
-  private final Map<UUID, Directory> directories = new ConcurrentHashMap<>();
-  private final Set<UUID> nonConverged = ConcurrentHashMap.newKeySet();
-  private final Map<UUID, String> configuredSnapshots = new ConcurrentHashMap<>();
+  private final Map<Long, Directory> directories = new ConcurrentHashMap<>();
+  private final Set<Long> nonConverged = ConcurrentHashMap.newKeySet();
+  private final Map<Long, String> configuredSnapshots = new ConcurrentHashMap<>();
   private final Map<UUID, String> snapshotsByKey = new ConcurrentHashMap<>();
   private final List<UUID> snapshotKeys = new CopyOnWriteArrayList<>();
   private final AtomicBoolean revoked = new AtomicBoolean();
   private final AtomicReference<String> revokeCode = new AtomicReference<>();
-  private final AtomicReference<UUID> selectedAgent = new AtomicReference<>();
+  private final AtomicReference<Long> selectedAgent = new AtomicReference<>();
   private final AtomicReference<RuntimeException> prepareFailure = new AtomicReference<>();
   private final AtomicBoolean revokeAfterMaterials = new AtomicBoolean();
   private final AtomicBoolean loseLeaseOnSourceSnapshot = new AtomicBoolean();
@@ -130,7 +130,7 @@ class ChatSpaceMergesPostgresTest {
   private final AtomicLong nextSequence = new AtomicLong(10);
   private final AtomicReference<String> materialSourceCommit = new AtomicReference<>();
   private final AtomicReference<String> materialTargetCommit = new AtomicReference<>();
-  private final AtomicReference<UUID> lastControlId = new AtomicReference<>();
+  private final AtomicReference<Long> lastControlId = new AtomicReference<>();
 
   private SpaceAccess access;
   private HarnessTurnAuthorization authorization;
@@ -170,11 +170,11 @@ class ChatSpaceMergesPostgresTest {
     jdbc.sql("delete from durable_work where target_kind in ('WORKSPACE_MERGE', 'THREAD')")
         .update();
     actor = seedUser();
-    agentId = UUID.randomUUID();
+    agentId = ChatSpaceTestIds.nextId();
     selectedAgent.set(agentId);
-    environmentId = UUID.randomUUID();
-    spaceId = UUID.randomUUID();
-    sessionId = UUID.randomUUID();
+    environmentId = ChatSpaceTestIds.nextId();
+    spaceId = ChatSpaceTestIds.nextId();
+    sessionId = ChatSpaceTestIds.nextId();
     jdbc.sql("insert into chat_space(id, title) values (:id, 'Merge space')")
         .param("id", spaceId)
         .update();
@@ -182,8 +182,8 @@ class ChatSpaceMergesPostgresTest {
         .param("id", sessionId)
         .update();
     rootEntry = insertEntry(null, "ROOT", "{}");
-    sourceId = UUID.randomUUID();
-    targetId = UUID.randomUUID();
+    sourceId = ChatSpaceTestIds.nextId();
+    targetId = ChatSpaceTestIds.nextId();
     sourceHead = insertEntry(rootEntry, "TURN_START", "{\"ownerThreadId\":\"" + sourceId + "\"}");
     targetHead = insertEntry(rootEntry, "TURN_START", "{\"ownerThreadId\":\"" + targetId + "\"}");
     insertThread(sourceId, sourceHead, "source");
@@ -225,7 +225,7 @@ class ChatSpaceMergesPostgresTest {
         .thenAnswer(
             call -> {
               if (changeAgentAfterPreRead.getAndSet(false)) {
-                return Optional.of(new BranchSettings(UUID.randomUUID(), null));
+                return Optional.of(new BranchSettings(ChatSpaceTestIds.nextId(), null));
               }
               return Optional.of(new BranchSettings(selectedAgent.get(), null));
             });
@@ -255,7 +255,7 @@ class ChatSpaceMergesPostgresTest {
                       operationKey, key -> configuredSnapshots.get(target.threadId()));
               if (target.threadId().equals(sourceId)
                   && loseLeaseOnSourceSnapshot.getAndSet(false)) {
-                UUID mergeId = activeMergeId();
+                Long mergeId = activeMergeId();
                 jdbc.sql(
                         "update durable_work set lease_until = statement_timestamp() - interval '1 second' where target_kind = :kind and target_id = :id")
                     .param("kind", ChatSpaceMerges.WORK_TYPE)
@@ -288,7 +288,7 @@ class ChatSpaceMergesPostgresTest {
     HarnessTurnSubmissionService submissions = mock(HarnessTurnSubmissionService.class);
     doAnswer(
             call -> {
-              UUID targetThread = call.getArgument(1);
+              Long targetThread = call.getArgument(1);
               UUID commandKey = call.getArgument(2);
               HarnessTurnSubmissionService.MergeAcceptance acceptance = call.getArgument(7);
               if (expireLeaseBeforeAcceptance.getAndSet(false)) {
@@ -302,7 +302,7 @@ class ChatSpaceMergesPostgresTest {
                                 assertTrue(
                                     TransactionSynchronizationManager.isActualTransactionActive());
                                 admittedCommands.incrementAndGet();
-                                UUID controlId = UUID.randomUUID();
+                                Long controlId = ChatSpaceTestIds.nextId();
                                 long sequence = nextSequence.getAndIncrement();
                                 jdbc.sql(
                                         """
@@ -343,7 +343,7 @@ class ChatSpaceMergesPostgresTest {
 
     nativeHarnessStore =
         new PostgresqlBuiltinHarnessStore(
-            dataSource, transactions, UUID::randomUUID, mock(NotificationBus.class));
+            dataSource, transactions, ChatSpaceTestIds::nextId, mock(NotificationBus.class));
     operations = new ChatSpaceThreadOperations(jdbc);
     NotificationBus notifications = mock(NotificationBus.class);
     nodeA = service(notifications, threadWorkspaces, submissions);
@@ -370,7 +370,8 @@ class ChatSpaceMergesPostgresTest {
         new ThreadOperationAdmission(jdbc, operations),
         operations,
         new ChatSpaceMergeStore(jdbc),
-        new WorkspaceMergeRuntimeQuery(jdbc));
+        new WorkspaceMergeRuntimeQuery(jdbc),
+        ChatSpaceTestIds::nextId);
   }
 
   @Test
@@ -382,7 +383,7 @@ class ChatSpaceMergesPostgresTest {
     try {
       CountDownLatch ready = new CountDownLatch(workers);
       CountDownLatch start = new CountDownLatch(1);
-      List<Future<UUID>> futures = new ArrayList<>();
+      List<Future<Long>> futures = new ArrayList<>();
       for (int i = 0; i < workers; i++) {
         boolean firstNode = i % 2 == 0;
         futures.add(
@@ -397,12 +398,12 @@ class ChatSpaceMergesPostgresTest {
       }
       assertTrue(ready.await(10, TimeUnit.SECONDS));
       start.countDown();
-      List<UUID> ids = new ArrayList<>();
-      for (Future<UUID> future : futures) {
+      List<Long> ids = new ArrayList<>();
+      for (Future<Long> future : futures) {
         ids.add(future.get(20, TimeUnit.SECONDS));
       }
       assertEquals(1, ids.stream().distinct().count());
-      UUID mergeId = ids.getFirst();
+      Long mergeId = ids.getFirst();
       assertEquals(ChatSpaceMergeStatus.PREPARING, statusOf(mergeId).status());
       assertNull(statusOf(mergeId).sourceCommit());
       assertEquals(2L, occupancyCount(mergeId));
@@ -487,7 +488,8 @@ class ChatSpaceMergesPostgresTest {
       nonConverged.remove(sourceId);
 
       DomainException stale =
-          assertThrows(DomainException.class, () -> startFresh(UUID.randomUUID(), targetHead));
+          assertThrows(
+              DomainException.class, () -> startFresh(ChatSpaceTestIds.nextId(), targetHead));
       assertEquals("TURN_HEAD_CHANGED", stale.reason());
 
       changeAgentAfterPreRead.set(true);
@@ -513,7 +515,7 @@ class ChatSpaceMergesPostgresTest {
   @ParameterizedTest
   @ValueSource(strings = {"SETTINGS", "NOTIFICATION", "STOP", "ROOT"})
   void nonTurnEndHeadsUseRealHostSnapshotsOutsideTransactions(String headKind) {
-    UUID nonTurnEndHead =
+    Long nonTurnEndHead =
         headKind.equals("ROOT")
             ? rootEntry
             : insertEntry(
@@ -522,13 +524,13 @@ class ChatSpaceMergesPostgresTest {
                 headKind.equals("STOP")
                     ? "{\"reason\":\"USER_STOP\"}"
                     : headKind.equals("NOTIFICATION")
-                        ? "{\"kind\":\"TASK_BUDGET\",\"used\":0,\"budget\":1}"
+                        ? "{\"kind\":\"JOB_WAIT_REMINDER\",\"waitReminder\":{\"elapsedMinutes\":0,\"jobs\":[{\"id\":\"1\",\"kind\":\"SHELL\",\"elapsedMinutes\":1}]}}"
                         : "{}");
-    UUID sourceNonTurn = insertEntry(rootEntry, "SETTINGS", "{}");
+    Long sourceNonTurn = insertEntry(rootEntry, "SETTINGS", "{}");
     setThreadHead(targetId, nonTurnEndHead, "RUNNABLE");
     setThreadHead(sourceId, sourceNonTurn, "RUNNABLE");
-    UUID sourceCut = sourceNonTurn;
-    UUID targetCut = nonTurnEndHead;
+    Long sourceCut = sourceNonTurn;
+    Long targetCut = nonTurnEndHead;
 
     ChatSpaceMergeDTO created =
         nodeA.start(
@@ -558,7 +560,7 @@ class ChatSpaceMergesPostgresTest {
     ExecutorService pool = Executors.newFixedThreadPool(8);
     try {
       CountDownLatch start = new CountDownLatch(1);
-      List<Future<UUID>> mergeFutures = new ArrayList<>();
+      List<Future<Long>> mergeFutures = new ArrayList<>();
       for (int i = 0; i < 4; i++) {
         ChatSpaceMerges node = i % 2 == 0 ? nodeA : nodeB;
         mergeFutures.add(
@@ -602,9 +604,9 @@ class ChatSpaceMergesPostgresTest {
                 }));
       }
       start.countDown();
-      List<UUID> winners = new ArrayList<>();
-      for (Future<UUID> future : mergeFutures) {
-        UUID id = future.get(20, TimeUnit.SECONDS);
+      List<Long> winners = new ArrayList<>();
+      for (Future<Long> future : mergeFutures) {
+        Long id = future.get(20, TimeUnit.SECONDS);
         if (id != null) {
           winners.add(id);
         }
@@ -696,8 +698,8 @@ class ChatSpaceMergesPostgresTest {
 
     nodeB.dispatch(owner);
     assertEquals(ChatSpaceMergeStatus.EXECUTING, statusOf(merge.id()).status());
-    UUID controlId = lastControlId.get();
-    UUID t1End = appendModelBoundary(currentHead(targetId), controlId, "COMPLETED", null);
+    Long controlId = lastControlId.get();
+    Long t1End = appendModelBoundary(currentHead(targetId), controlId, "COMPLETED", null);
     insertCheckpoint(t1End, targetId, AFTER_COMMIT, null);
     setThreadHead(targetId, t1End, "RUNNABLE");
 
@@ -761,7 +763,7 @@ class ChatSpaceMergesPostgresTest {
     revoked.set(false);
     ChatSpaceMergeDTO agentMerge =
         nodeA.start(actor, spaceId, targetId, UUID.randomUUID(), request("Agent change"));
-    selectedAgent.set(UUID.randomUUID());
+    selectedAgent.set(ChatSpaceTestIds.nextId());
     runDueClaim(nodeB, agentMerge.id());
     assertEquals(0, materialCalls.get());
     assertEquals(ChatSpaceMergeStatus.FAILED, statusOf(agentMerge.id()).status());
@@ -819,8 +821,8 @@ class ChatSpaceMergesPostgresTest {
   @Test
   void latestContinuationOutcomeWinsAndIdleBeforeLaterTurnDoesNotSettle() {
     ChatSpaceMergeDTO merge = dispatchToExecuting("Multi turn");
-    UUID controlId = lastControlId.get();
-    UUID t1End = appendModelBoundary(currentHead(targetId), controlId, "COMPLETED", null);
+    Long controlId = lastControlId.get();
+    Long t1End = appendModelBoundary(currentHead(targetId), controlId, "COMPLETED", null);
     insertCheckpoint(t1End, targetId, AFTER_COMMIT, null);
     setThreadHead(targetId, t1End, "RUNNABLE");
 
@@ -829,7 +831,7 @@ class ChatSpaceMergesPostgresTest {
     assertEquals(ChatSpaceMergeStatus.EXECUTING, statusOf(merge.id()).status());
     assertEquals(2L, occupancyCount(merge.id()));
 
-    UUID t2End = appendModelBoundary(t1End, controlId, "FAILED", "OUTPUT_TRUNCATED");
+    Long t2End = appendModelBoundary(t1End, controlId, "FAILED", "OUTPUT_TRUNCATED");
     insertCheckpoint(t2End, targetId, NEXT_COMMIT, null);
     setThreadHead(targetId, t2End, "RUNNABLE");
     nonConverged.remove(targetId);
@@ -845,15 +847,15 @@ class ChatSpaceMergesPostgresTest {
   @Test
   void failedCompactionAfterASuccessfulTurnFailsTheMerge() {
     ChatSpaceMergeDTO merge = dispatchToExecuting("Compaction fails");
-    UUID controlId = lastControlId.get();
-    UUID turnEnd = appendModelBoundary(currentHead(targetId), controlId, "COMPLETED", null);
+    Long controlId = lastControlId.get();
+    Long turnEnd = appendModelBoundary(currentHead(targetId), controlId, "COMPLETED", null);
     insertCheckpoint(turnEnd, targetId, AFTER_COMMIT, null);
-    UUID compaction =
+    Long compaction =
         insertEntry(
             turnEnd,
             "COMPACTION_START",
             "{\"ownerThreadId\":\"" + targetId + "\",\"identity\":\"" + controlId + "\"}");
-    UUID compactionEnd =
+    Long compactionEnd =
         insertEntry(
             compaction,
             "COMPACTION_END",
@@ -876,10 +878,10 @@ class ChatSpaceMergesPostgresTest {
     ChatSpaceMergeDTO merge = dispatchToExecuting("Native launch fails");
     String anchor =
         "\"ownerThreadId\":\"" + targetId + "\",\"identity\":\"" + lastControlId.get() + "\"";
-    UUID launch =
+    Long launch =
         insertEntry(currentHead(targetId), "NATIVE_LAUNCH", "{" + anchor + ",\"input\":[]}");
     applyCommandToStart(merge.id(), launch);
-    UUID terminal =
+    Long terminal =
         insertEntry(
             launch,
             "NATIVE_TERMINAL",
@@ -898,18 +900,18 @@ class ChatSpaceMergesPostgresTest {
   @Test
   void otherBranchHistoryCutOnSharedStartIsNotTakenAsTargetResult() {
     ChatSpaceMergeDTO merge = dispatchToExecuting("Branch cut isolation");
-    UUID controlId = lastControlId.get();
-    UUID mergeStart = insertTurnStart(currentHead(targetId), controlId);
+    Long controlId = lastControlId.get();
+    Long mergeStart = insertTurnStart(currentHead(targetId), controlId);
     applyCommandToStart(merge.id(), mergeStart);
-    UUID targetEnd = insertTurnEnd(mergeStart, "COMPLETED", null);
+    Long targetEnd = insertTurnEnd(mergeStart, "COMPLETED", null);
     setThreadHead(targetId, targetEnd, "RUNNABLE");
     insertCheckpoint(targetEnd, targetId, AFTER_COMMIT, null);
 
-    UUID otherThread = UUID.randomUUID();
-    UUID otherHead = insertEntry(rootEntry, "SETTINGS", "{}");
+    Long otherThread = ChatSpaceTestIds.nextId();
+    Long otherHead = insertEntry(rootEntry, "SETTINGS", "{}");
     insertThread(otherThread, otherHead, "side-branch");
     // Side branch has a newer CANCELLED/HISTORY_CUT entry pointing to the shared TURN_START.
-    UUID sideCut = insertTurnEnd(mergeStart, "CANCELLED", "HISTORY_CUT");
+    Long sideCut = insertTurnEnd(mergeStart, "CANCELLED", "HISTORY_CUT");
     jdbc.sql("update harness_thread set head_entry_id = :head where id = :id")
         .param("head", sideCut)
         .param("id", otherThread)
@@ -928,10 +930,10 @@ class ChatSpaceMergesPostgresTest {
   @Test
   void nonModelStopBetweenTurnsAndPreFirstTurnCancellationSettleAsStopped() {
     ChatSpaceMergeDTO first = dispatchToExecuting("Stop after T1");
-    UUID controlId = lastControlId.get();
-    UUID t1End = appendModelBoundary(currentHead(targetId), controlId, "COMPLETED", null);
+    Long controlId = lastControlId.get();
+    Long t1End = appendModelBoundary(currentHead(targetId), controlId, "COMPLETED", null);
     insertCheckpoint(t1End, targetId, AFTER_COMMIT, null);
-    UUID stopBetween = insertEntry(t1End, "STOP", "{\"reason\":\"USER_STOP\"}");
+    Long stopBetween = insertEntry(t1End, "STOP", "{\"reason\":\"USER_STOP\"}");
     setThreadHead(targetId, stopBetween, "STOPPED");
 
     runCompletionClaim(nodeB, first.id());
@@ -941,8 +943,8 @@ class ChatSpaceMergesPostgresTest {
     assertEquals(AFTER_COMMIT, stopped.targetAfter());
 
     // Target head is itself a non-TURN_END STOP entry for the next merge.
-    UUID currentSourceHead = currentHead(sourceId);
-    UUID currentTargetHead = currentHead(targetId);
+    Long currentSourceHead = currentHead(sourceId);
+    Long currentTargetHead = currentHead(targetId);
     ChatSpaceMergeDTO second =
         nodeA.start(
             actor,
@@ -955,7 +957,7 @@ class ChatSpaceMergesPostgresTest {
     assertEquals(ChatSpaceMergeStatus.EXECUTING, statusOf(second.id()).status());
 
     UUID stopRequest = UUID.randomUUID();
-    UUID cancelStop = insertEntry(currentTargetHead, "STOP", "{\"reason\":\"USER_STOP\"}");
+    Long cancelStop = insertEntry(currentTargetHead, "STOP", "{\"reason\":\"USER_STOP\"}");
     jdbc.sql(
             """
             insert into harness_thread_stop_receipt
@@ -992,8 +994,8 @@ class ChatSpaceMergesPostgresTest {
     ChatSpaceMergeCreateDTO body = request("Query and replay");
     ChatSpaceMergeDTO merge = nodeA.start(actor, spaceId, targetId, key, body);
     runDueClaim(nodeA, merge.id());
-    UUID controlId = lastControlId.get();
-    UUID end = appendModelBoundary(currentHead(targetId), controlId, "COMPLETED", null);
+    Long controlId = lastControlId.get();
+    Long end = appendModelBoundary(currentHead(targetId), controlId, "COMPLETED", null);
     insertCheckpoint(end, targetId, AFTER_COMMIT, null);
     runDueClaim(nodeB, merge.id());
     assertEquals(ChatSpaceMergeStatus.COMPLETED, statusOf(merge.id()).status());
@@ -1036,7 +1038,7 @@ class ChatSpaceMergesPostgresTest {
                 .param("id", merge.id())
                 .update());
 
-    UUID otherSession = UUID.randomUUID();
+    Long otherSession = ChatSpaceTestIds.nextId();
     jdbc.sql("insert into harness_session(id, title) values (:id, 'Other session')")
         .param("id", otherSession)
         .update();
@@ -1066,29 +1068,29 @@ class ChatSpaceMergesPostgresTest {
     return merge;
   }
 
-  private void runDueClaim(ChatSpaceMerges node, UUID mergeId) {
+  private void runDueClaim(ChatSpaceMerges node, Long mergeId) {
     makeDue(mergeId);
     WorkClaim claim = node.claim().orElseThrow();
     assertEquals(mergeId, claim.targetId());
     node.dispatch(claim);
   }
 
-  private void runCompletionClaim(ChatSpaceMerges node, UUID mergeId) {
+  private void runCompletionClaim(ChatSpaceMerges node, Long mergeId) {
     makeDue(mergeId);
     WorkClaim claim = node.claim().orElseThrow();
     assertEquals(mergeId, claim.targetId());
     node.dispatch(claim);
   }
 
-  private UUID appendModelBoundary(UUID parent, UUID controlId, String outcome, String reason) {
-    UUID start = insertTurnStart(parent, controlId);
+  private Long appendModelBoundary(Long parent, Long controlId, String outcome, String reason) {
+    Long start = insertTurnStart(parent, controlId);
     applyCommandToStart(activeMergeId(), start);
-    UUID end = insertTurnEnd(start, outcome, reason);
+    Long end = insertTurnEnd(start, outcome, reason);
     setThreadHead(targetId, end, "RUNNABLE");
     return end;
   }
 
-  private void applyCommandToStart(UUID mergeId, UUID startEntry) {
+  private void applyCommandToStart(Long mergeId, Long startEntry) {
     jdbc.sql(
             """
             update harness_thread_command set applied_entry_id = :entry, payload = null
@@ -1100,7 +1102,7 @@ class ChatSpaceMergesPostgresTest {
         .update();
   }
 
-  private UUID insertTurnStart(UUID parent, UUID controlId) {
+  private Long insertTurnStart(Long parent, Long controlId) {
     return insertEntryJson(
         parent,
         "TURN_START",
@@ -1111,8 +1113,8 @@ class ChatSpaceMergesPostgresTest {
         Map.of("thread", targetId, "control", controlId));
   }
 
-  private UUID insertTurnEnd(UUID turnStart, String outcome, String reason) {
-    UUID id = UUID.randomUUID();
+  private Long insertTurnEnd(Long turnStart, String outcome, String reason) {
+    Long id = ChatSpaceTestIds.nextId();
     jdbc.sql(
             """
             insert into harness_entry
@@ -1133,7 +1135,7 @@ class ChatSpaceMergesPostgresTest {
     return id;
   }
 
-  private void insertCheckpoint(UUID entryId, UUID threadId, String commit, String missing) {
+  private void insertCheckpoint(Long entryId, Long threadId, String commit, String missing) {
     jdbc.sql(
             """
             insert into workspace_checkpoint
@@ -1151,14 +1153,14 @@ class ChatSpaceMergesPostgresTest {
         .update();
   }
 
-  private UUID currentHead(UUID thread) {
+  private Long currentHead(Long thread) {
     return jdbc.sql("select head_entry_id from harness_thread where id = :id")
         .param("id", thread)
-        .query(UUID.class)
+        .query(Long.class)
         .single();
   }
 
-  private void setThreadHead(UUID thread, UUID head, String executionControl) {
+  private void setThreadHead(Long thread, Long head, String executionControl) {
     jdbc.sql(
             """
             update harness_thread
@@ -1172,8 +1174,8 @@ class ChatSpaceMergesPostgresTest {
         .update();
   }
 
-  private UUID insertEntry(UUID parent, String kind, String json) {
-    UUID id = UUID.randomUUID();
+  private Long insertEntry(Long parent, String kind, String json) {
+    Long id = ChatSpaceTestIds.nextId();
     jdbc.sql(
             """
             insert into harness_entry
@@ -1189,9 +1191,9 @@ class ChatSpaceMergesPostgresTest {
     return id;
   }
 
-  private UUID insertEntryJson(
-      UUID parent, String kind, String sqlExpression, Map<String, Object> params) {
-    UUID id = UUID.randomUUID();
+  private Long insertEntryJson(
+      Long parent, String kind, String sqlExpression, Map<String, Object> params) {
+    Long id = ChatSpaceTestIds.nextId();
     var spec =
         jdbc.sql(
             """
@@ -1212,7 +1214,7 @@ class ChatSpaceMergesPostgresTest {
     return id;
   }
 
-  private void insertThread(UUID id, UUID head, String name) {
+  private void insertThread(Long id, Long head, String name) {
     jdbc.sql(
             """
             insert into harness_thread
@@ -1228,9 +1230,9 @@ class ChatSpaceMergesPostgresTest {
         .update();
   }
 
-  private UUID seedUser() {
-    UUID id = UUID.randomUUID();
-    String username = "u" + id.toString().replace("-", "").substring(0, 20);
+  private Long seedUser() {
+    Long id = ChatSpaceTestIds.nextId();
+    String username = "u" + id;
     jdbc.sql(
             "insert into studio_user(id, username, password_hash, role) values (:id, :name, 'x', 'USER')")
         .param("id", id)
@@ -1243,7 +1245,7 @@ class ChatSpaceMergesPostgresTest {
     return new ChatSpaceMergeCreateDTO(sourceId, sourceHead, targetHead, instructions);
   }
 
-  private ChatSpaceMergeDTO startFresh(UUID sourceHeadEntry, UUID targetHeadEntry) {
+  private ChatSpaceMergeDTO startFresh(Long sourceHeadEntry, Long targetHeadEntry) {
     return nodeA.start(
         actor,
         spaceId,
@@ -1252,15 +1254,15 @@ class ChatSpaceMergesPostgresTest {
         new ChatSpaceMergeCreateDTO(sourceId, sourceHeadEntry, targetHeadEntry, "Fresh merge"));
   }
 
-  private UUID activeMergeId() {
+  private Long activeMergeId() {
     return jdbc.sql(
             "select id from chat_space_merge where space_id = :space and status in ('PREPARING', 'EXECUTING') order by created_at desc, id desc limit 1")
         .param("space", spaceId)
-        .query(UUID.class)
+        .query(Long.class)
         .single();
   }
 
-  private void expireWork(UUID mergeId) {
+  private void expireWork(Long mergeId) {
     jdbc.sql(
             "update durable_work set lease_until = statement_timestamp() - interval '1 second' where target_kind = :kind and target_id = :id")
         .param("kind", ChatSpaceMerges.WORK_TYPE)
@@ -1268,7 +1270,7 @@ class ChatSpaceMergesPostgresTest {
         .update();
   }
 
-  private void makeDue(UUID mergeId) {
+  private void makeDue(Long mergeId) {
     jdbc.sql(
             "update durable_work set available_at = statement_timestamp() - interval '1 second' where target_kind = :kind and target_id = :id")
         .param("kind", ChatSpaceMerges.WORK_TYPE)
@@ -1276,28 +1278,28 @@ class ChatSpaceMergesPostgresTest {
         .update();
   }
 
-  private UUID controlIdOf(UUID mergeId) {
+  private Long controlIdOf(Long mergeId) {
     return jdbc.sql("select control_id from chat_space_merge where id = :id")
         .param("id", mergeId)
-        .query(UUID.class)
+        .query(Long.class)
         .single();
   }
 
-  private long commandRowCount(UUID thread) {
+  private long commandRowCount(Long thread) {
     return jdbc.sql("select count(*) from harness_thread_command where thread_id = :thread")
         .param("thread", thread)
         .query(Long.class)
         .single();
   }
 
-  private long rowCountOfMerge(UUID id) {
+  private long rowCountOfMerge(Long id) {
     return jdbc.sql("select count(*) from chat_space_merge where id = :id")
         .param("id", id)
         .query(Long.class)
         .single();
   }
 
-  private ChatSpaceMergeDTO statusOf(UUID id) {
+  private ChatSpaceMergeDTO statusOf(Long id) {
     return jdbc.sql(
             "select status, source_commit, target_before, target_after, reason from chat_space_merge where id = :id")
         .param("id", id)
@@ -1315,7 +1317,7 @@ class ChatSpaceMergesPostgresTest {
         .single();
   }
 
-  private long occupancyCount(UUID operationId) {
+  private long occupancyCount(Long operationId) {
     return jdbc.sql(
             "select count(*) from chat_space_thread_operation where operation_id = :operation")
         .param("operation", operationId)
@@ -1330,7 +1332,7 @@ class ChatSpaceMergesPostgresTest {
         .single();
   }
 
-  private long threadWorkCount(UUID threadId) {
+  private long threadWorkCount(Long threadId) {
     return jdbc.sql(
             "select count(*) from durable_work where target_kind = 'THREAD' and target_id = :id")
         .param("id", threadId)
@@ -1338,7 +1340,7 @@ class ChatSpaceMergesPostgresTest {
         .single();
   }
 
-  private long workCount(UUID id) {
+  private long workCount(Long id) {
     return jdbc.sql(
             "select count(*) from durable_work where target_kind = :kind and target_id = :id")
         .param("kind", ChatSpaceMerges.WORK_TYPE)

@@ -9,6 +9,7 @@ import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceThreadWorkspaceDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceWorkspaceCapabilityDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceWorkspaceCheckpointDTO;
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.id.IdGenerator;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryType;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
@@ -37,6 +38,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 /** Workspace capability, current state, checkpoint lookup and guarded baseline rebuild. */
 @Service
@@ -45,7 +47,7 @@ public class ChatSpaceWorkspaces {
   static final String HOST_OFFLINE = "ENVIRONMENT_OFFLINE";
 
   record Resolved(
-      UUID threadId, UUID sessionId, UUID environmentId, WorkspaceMode mode, String cwd) {}
+      Long threadId, Long sessionId, Long environmentId, WorkspaceMode mode, String cwd) {}
 
   private final SpaceAccess access;
   private final ThreadWorkspaces workspaces;
@@ -61,6 +63,8 @@ public class ChatSpaceWorkspaces {
   // HarnessRuntime 依赖会话查询与 Shell 通道，延迟获取避免装配环。
   private final ObjectProvider<HarnessRuntime> runtimes;
 
+  private final IdGenerator ids;
+
   public ChatSpaceWorkspaces(
       SpaceAccess access,
       ThreadWorkspaces workspaces,
@@ -73,7 +77,9 @@ public class ChatSpaceWorkspaces {
       TransactionTemplate transactions,
       ObjectProvider<HarnessRuntime> runtimes,
       SpaceRelations relations,
-      ChatSpaceRebuildRecovery rebuildRecovery) {
+      ChatSpaceRebuildRecovery rebuildRecovery,
+      IdGenerator ids) {
+    this.ids = ids;
     this.access = access;
     this.workspaces = workspaces;
     this.versions = versions;
@@ -89,7 +95,7 @@ public class ChatSpaceWorkspaces {
   }
 
   /** Capability probe never leaks environments the caller cannot use in this space. */
-  public ChatSpaceWorkspaceCapabilityDTO capability(UUID actor, UUID spaceId, UUID environmentId) {
+  public ChatSpaceWorkspaceCapabilityDTO capability(Long actor, Long spaceId, Long environmentId) {
     requireCapabilityAccess(actor, spaceId, environmentId);
     HostStamp stamp = hosts.ready(EnvironmentId.of(environmentId)).orElse(null);
     boolean available = stamp != null && hostWorkspace.available(stamp);
@@ -98,7 +104,7 @@ public class ChatSpaceWorkspaces {
     return new ChatSpaceWorkspaceCapabilityDTO(available);
   }
 
-  public ChatSpaceThreadWorkspaceDTO workspace(UUID actor, UUID spaceId, UUID threadId) {
+  public ChatSpaceThreadWorkspaceDTO workspace(Long actor, Long spaceId, Long threadId) {
     Resolved target = requireVisible(actor, spaceId, threadId);
     ChatSpaceThreadWorkspaceDTO status = statusOf(target);
     requireVisible(actor, spaceId, threadId);
@@ -107,7 +113,7 @@ public class ChatSpaceWorkspaces {
 
   /** Historical turn-end entry must lie on this Thread's canonical path before lookup. */
   public ChatSpaceWorkspaceCheckpointDTO checkpoint(
-      UUID actor, UUID spaceId, UUID threadId, UUID turnEndEntryId) {
+      Long actor, Long spaceId, Long threadId, Long turnEndEntryId) {
     Resolved target = requireVisible(actor, spaceId, threadId);
     if (!hasTurnEndsOnPath(target, turnEndEntryId)) {
       throw notFound();
@@ -120,7 +126,15 @@ public class ChatSpaceWorkspaces {
    * Session with one operationId, arms a one-time host ticket outside database locks, and releases
    * after success or pre-rebuild failure. An ambiguous REBUILD failure requires a host fence first.
    */
-  public ChatSpaceThreadWorkspaceDTO rebuild(UUID actor, UUID spaceId, UUID threadId) {
+  public ChatSpaceThreadWorkspaceDTO rebuild(Long actor, Long spaceId, Long threadId) {
+    return rebuild(actor, spaceId, threadId, () -> {}, scope -> {});
+  }
+
+  record RebuildScope(Long actor, Long space, Resolved target, HostStamp stamp, List<Long> roots) {}
+
+  private record Plan(Resolved target, HostStamp stamp, Target hostTarget) {}
+
+  private Plan plan(Long actor, Long spaceId, Long threadId) {
     Resolved target = requireVisible(actor, spaceId, threadId);
     if (target.mode() != WorkspaceMode.MANAGED) {
       throw DomainException.conflict(
@@ -133,37 +147,60 @@ public class ChatSpaceWorkspaces {
           "WORKSPACE_NOT_INVALIDATED", "Managed workspace history is still available");
     }
 
-    UUID operationId = UUID.randomUUID();
-    List<UUID> roots =
+    return new Plan(target, stamp, hostTarget);
+  }
+
+  RebuildScope preview(Long actor, Long spaceId, Long threadId, Runnable authorize) {
+    Plan plan = plan(actor, spaceId, threadId);
+    return Objects.requireNonNull(
+        transactions.execute(status -> lockScope(actor, spaceId, plan, authorize)));
+  }
+
+  private RebuildScope lockScope(Long actor, Long spaceId, Plan plan, Runnable authorize) {
+    Resolved target = plan.target();
+    Long threadId = target.threadId();
+    // Exclusive space + placement locks exclude branch creation before session locks.
+    access.lockUse(
+        actor,
+        spaceId,
+        List.of(new SpaceAccess.Asset(AssetKind.ENVIRONMENT, target.environmentId())),
+        true);
+    relations.lockPlacement(spaceId, target.sessionId()).orElseThrow(ChatSpaceWorkspaces::notFound);
+    Resolved current = resolveOrNull(actor, spaceId, target.threadId());
+    if (!target.equals(current)) {
+      throw DomainException.conflict(
+          "WORKSPACE_PLACEMENT_CHANGED", "Workspace placement changed; retry the request");
+    }
+    List<Long> sessionRoots = admission.requireFreeSession(target.sessionId());
+    if (!sessionRoots.contains(threadId)) {
+      throw notFound();
+    }
+    HarnessRuntime runtime = runtimes.getObject();
+    for (Long root : sessionRoots) {
+      if (versions.isPending(root) || !runtime.isTreeConverged(root)) {
+        throw DomainException.conflict(
+            "WORKSPACE_THREAD_BUSY", "Session has a non-idle public root");
+      }
+    }
+    authorize.run();
+    return new RebuildScope(
+        actor, spaceId, target, plan.stamp(), sessionRoots.stream().sorted().toList());
+  }
+
+  ChatSpaceThreadWorkspaceDTO rebuild(
+      Long actor, Long spaceId, Long threadId, Runnable authorize, Consumer<RebuildScope> confirm) {
+    Plan plan = plan(actor, spaceId, threadId);
+    Resolved target = plan.target();
+    HostStamp stamp = plan.stamp();
+    Target hostTarget = plan.hostTarget();
+    Long operationId = ids.nextId();
+    List<Long> roots =
         Objects.requireNonNull(
             transactions.execute(
                 status -> {
-                  // Exclusive space + placement locks exclude branch creation before session locks.
-                  access.lockUse(
-                      actor,
-                      spaceId,
-                      List.of(new SpaceAccess.Asset(AssetKind.ENVIRONMENT, target.environmentId())),
-                      true);
-                  relations
-                      .lockPlacement(spaceId, target.sessionId())
-                      .orElseThrow(ChatSpaceWorkspaces::notFound);
-                  Resolved current = resolveOrNull(actor, spaceId, target.threadId());
-                  if (!target.equals(current)) {
-                    throw DomainException.conflict(
-                        "WORKSPACE_PLACEMENT_CHANGED",
-                        "Workspace placement changed; retry the request");
-                  }
-                  List<UUID> sessionRoots = admission.requireFreeSession(target.sessionId());
-                  if (!sessionRoots.contains(threadId)) {
-                    throw notFound();
-                  }
-                  HarnessRuntime runtime = runtimes.getObject();
-                  for (UUID root : sessionRoots) {
-                    if (versions.isPending(root) || !runtime.isTreeConverged(root)) {
-                      throw DomainException.conflict(
-                          "WORKSPACE_THREAD_BUSY", "Session has a non-idle public root");
-                    }
-                  }
+                  RebuildScope scope = lockScope(actor, spaceId, plan, authorize);
+                  confirm.accept(scope);
+                  List<Long> sessionRoots = scope.roots();
                   rebuildRecovery.register(threadId);
                   threadOperations.acquire(
                       actor,
@@ -194,6 +231,7 @@ public class ChatSpaceWorkspaces {
               throw DomainException.conflict(
                   "WORKSPACE_PLACEMENT_CHANGED", "Workspace placement changed; retry the request");
             }
+            authorize.run();
             hosts.requireCurrent(stamp);
             if (threadOperations.countOwned(operationId) != roots.size()) {
               throw DomainException.conflict(
@@ -260,7 +298,7 @@ public class ChatSpaceWorkspaces {
         invalidated(status));
   }
 
-  ChatSpaceWorkspaceCheckpointDTO checkpointOf(Resolved target, UUID entryId) {
+  ChatSpaceWorkspaceCheckpointDTO checkpointOf(Resolved target, Long entryId) {
     return versions
         .findSnapshot(target.sessionId(), entryId)
         .filter(snapshot -> !snapshot.pending())
@@ -270,7 +308,7 @@ public class ChatSpaceWorkspaces {
         .orElseGet(() -> new ChatSpaceWorkspaceCheckpointDTO(null, COMMIT_UNAVAILABLE));
   }
 
-  Optional<String> commitFor(Resolved target, UUID entryId) {
+  Optional<String> commitFor(Resolved target, Long entryId) {
     return versions.findCommit(target.sessionId(), entryId).filter(value -> !value.isBlank());
   }
 
@@ -286,16 +324,16 @@ public class ChatSpaceWorkspaces {
     return hostWorkspace.diff(stamp, target.sessionId(), fromCommit, toCommit);
   }
 
-  Resolved findForExecution(Execution execution, UUID threadId) {
+  Resolved findForExecution(Execution execution, Long threadId) {
     return resolveOrNull(execution.actor(), execution.space(), threadId);
   }
 
   /**
-   * Re-reads live execution identity and revocations. These operations are read-only, so internal
-   * subagents at any delegation depth are served; access.revoked still verifies every explicit
-   * delegation edge and share grant along the chain.
+   * Re-reads live execution identity and revocations. Internal subagents at any delegation depth
+   * are served; access.revoked still verifies every explicit delegation edge and share grant along
+   * the chain.
    */
-  boolean validExecutionScope(Execution execution, @Nullable UUID executionId) {
+  boolean validExecutionScope(Execution execution, @Nullable Long executionId) {
     if (executionId == null) {
       return false;
     }
@@ -304,17 +342,24 @@ public class ChatSpaceWorkspaces {
       return false;
     }
     var turn = active.turn();
-    return turn.actorId().equals(execution.actor())
+    return turn.controlId().equals(execution.controlId())
+        && turn.actorId().equals(execution.actor())
         && turn.spaceId().equals(execution.space())
         && !access.revoked(turn);
   }
 
-  boolean hasTurnEndsOnPath(Resolved target, UUID... entryIds) {
+  void requireExecutionScope(Execution execution, Long executionId) {
+    if (!validExecutionScope(execution, executionId)) {
+      throw DomainException.forbidden("EXECUTION_FORBIDDEN", "Execution is no longer authorized");
+    }
+  }
+
+  boolean hasTurnEndsOnPath(Resolved target, Long... entryIds) {
     var history = runtimes.getObject().getThreadHistory(target.threadId());
     if (!history.thread().sessionId().equals(target.sessionId())) {
       return false;
     }
-    Set<UUID> remaining = new HashSet<>();
+    Set<Long> remaining = new HashSet<>();
     Arrays.stream(entryIds).forEach(remaining::add);
     for (Entry entry : history.path().entries()) {
       if (remaining.contains(entry.id())
@@ -326,13 +371,13 @@ public class ChatSpaceWorkspaces {
     return remaining.isEmpty();
   }
 
-  private void requireCapabilityAccess(UUID actor, UUID spaceId, UUID environmentId) {
+  private void requireCapabilityAccess(Long actor, Long spaceId, Long environmentId) {
     if (!access.isMember(actor, spaceId) || !access.canUseEnv(actor, environmentId, spaceId)) {
       throw notFound();
     }
   }
 
-  private HostStamp requireCapableHost(UUID environmentId) {
+  private HostStamp requireCapableHost(Long environmentId) {
     HostStamp stamp =
         hosts
             .ready(EnvironmentId.of(environmentId))
@@ -352,7 +397,7 @@ public class ChatSpaceWorkspaces {
         && HostWorkspace.SAFE_REBUILD_REASONS.contains(status.unavailableReason());
   }
 
-  private Resolved requireVisible(UUID actor, UUID spaceId, UUID threadId) {
+  private Resolved requireVisible(Long actor, Long spaceId, Long threadId) {
     Resolved target = resolveOrNull(actor, spaceId, threadId);
     if (target == null) {
       throw notFound();
@@ -361,7 +406,7 @@ public class ChatSpaceWorkspaces {
   }
 
   /** Null covers non-members, wrong space, revoked env grants and non-public roots identically. */
-  private @Nullable Resolved resolveOrNull(UUID actor, UUID spaceId, UUID threadId) {
+  private @Nullable Resolved resolveOrNull(Long actor, Long spaceId, Long threadId) {
     Directory directory = workspaces.find(threadId).orElse(null);
     if (directory == null) {
       return null;
@@ -382,7 +427,7 @@ public class ChatSpaceWorkspaces {
         directory.cwd());
   }
 
-  private boolean isPublicRoot(UUID threadId, UUID sessionId) {
+  private boolean isPublicRoot(Long threadId, Long sessionId) {
     return harness.threadRoots(List.of(threadId)).stream()
         .anyMatch(
             root ->

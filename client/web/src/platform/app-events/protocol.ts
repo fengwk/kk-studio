@@ -2,16 +2,17 @@
  * 应用事件 JSON 消息协议；由 /ws/client 上 Mux 的 events 流承载。
  *
  * client -> server（JSON 文本）：
- * - {"type":"subscribe","resource":{"kind":"thread"|"thread-tree"|"chat-space"|"chat-space-tree","id":"<UUID>"}}
- *   Thread 可附带 afterEntryId（canonical UUID）；chat-space-tree 可附带 afterTreeVersion（canonical decimal）；
+ * - {"type":"subscribe","resource":{"kind":"thread"|"thread-tree"|"chat-space","id":"<positive int64>"}}
+ *   Thread 可附带 afterEntryId（canonical positive int64）；
  *   thread-tree 可附带 afterTreeCursor（lowercase SHA-256 hex）。
+ * - chat-space-tree subscribe 必带订阅身份 subscriptionId（canonical UUID），不是续接位置。
  * - {"type":"subscribe","resource":{"kind":"actor-threads"|"interactions"|"environments"|"chat-spaces"}}
  * - {"type":"unsubscribe","resource":{...}}
- * - {"type":"refresh","resource":{"kind":"thread"|"thread-tree","id":"<UUID>"}}（已订阅资源的完整快照）
+ * - {"type":"refresh","resource":{"kind":"thread"|"thread-tree","id":"<positive int64>"}}（已订阅资源的完整快照）
  * - {"type":"ide-use","browserSessionId":"<UUID>","revision":"<positive decimal>","publicKey":"<base64url>",
  *    "views":[已绑定项{environmentId,viewId,claimId,bindingEpoch} | 未确认意图项{environmentId,viewId,claimId,action,...}]}
  * - {"type":"file-grant","requestId":"<UUID>","publicKey":"<base64url>",...FileGrantIntent}
- * - {"type":"p2p-offer","signalId":"<UUID>","environmentId":"<UUID>","daemonInstanceId":"<UUID>","publicKey":"<base64url>","offer":"<SDP>"}
+ * - {"type":"p2p-offer","signalId":"<UUID>","environmentId":"<positive int64>","daemonInstanceId":"<UUID>","publicKey":"<base64url>","offer":"<SDP>"}
  *
  * server -> client（JSON 文本）：
  * - {"type":"connected","eventNodeId":"<UUID>","connectionId":"<UUID>","heartbeatIntervalMillis":"<positive decimal>"}
@@ -23,10 +24,10 @@
  *   - thread snapshot：data 为 HarnessThreadSnapshotDTO，不带 cursor；订阅 ACK cursor 恒为 0。
  *   - thread realtime：data 为 lossy realtime delta envelope 的 JSON 对象（如 MODEL_DELTA），
  *     绝不携带 cursor。
- *   - chat-space-tree snapshot：data 为 ChatSpaceTreeDTO，cursor 必带且与 data.treeVersion 完全相等。
+ *   - chat-space-tree snapshot：data 为 {groups,sessions}；delta 为 {groups,sessions,removedGroupIds,removedSessionIds}。
  *   - thread-tree snapshot：resource 带执行根 id；data 为 {nodes:[HarnessThreadTreeNodeDTO]}，cursor 为投影的 SHA-256 hex。
- *   - 两种树的 delta 均携带新 cursor，data.fromCursor 标明其精确基线；data 含变化项与删除 ID。
- *   - interactions changed：data {"rootThreadId":"<UUID>"}，只提示回读待处理交互与全局角标，不带 cursor。
+ *   - thread-tree delta 携带新 cursor，data.fromCursor 标明其精确基线；data 含变化项与删除 ID。
+ *   - interactions changed：data {"rootThreadId":"<positive int64>"}，只提示回读待处理交互与全局角标，不带 cursor。
  *   - actor-threads/environments changed：data 恒为 {}，只提示回读，不带 cursor。
  *   - chat-space/chat-spaces changed：data 恒为 {}，分别提示回读 ChatSpace 元数据与当前用户空间列表，不带 cursor。
  * - {"type":"snapshot-ref","resource":{...}[,"version":"<canonical>","fingerprint":"<sha256>"]}：该资源快照本身超出单帧预算，
@@ -40,11 +41,13 @@
  * - {"type":"p2p-answer","signalId":"<UUID>","answer":"<SDP>"} 或 {"signalId":"<UUID>","failure":"<code>"}.
  * - {"type":"error","resource"?:{...},"code":"<string>","message":"<string>"}
  *
+ * chat-space-tree 的 subscribed、event、snapshot-ref、resync 和订阅错误均原样回传 subscriptionId，不带 cursor。
+ *
  * 解码是真正严格的：每种 type/name 只接受精确字段集、多余/未知字段一律拒绝；
- * resource 精确只有 kind+id 且 id 必须是 canonical UUID（小写十六进制）；
+ * resource 精确只有 kind+id 且 id 必须是 canonical positive int64 字符串；
  * 全局 actor-threads/interactions/environments/chat-spaces resource 不带 id；
  * resource/name 组合必须合法（thread 仅 snapshot|realtime，
- * 提示型资源仅 changed，两种树仅 snapshot|delta）；两种树的 cursor 是相应数据中的十进制版本或 SHA-256 hex。
+ * 提示型资源仅 changed，两种树仅 snapshot|delta）；仅 thread-tree 事件带 cursor（SHA-256 hex）。
  * Thread 与提示型资源的 ack cursor 恒为 '0'，其事件不携带 cursor；realtime data 必须是非数组 JSON
  * 对象且不得携带 cursor。connected 的两个身份与 heartbeatIntervalMillis（不超过
  * Number.MAX_SAFE_INTEGER 的正毫秒数）、revision 与 bindingEpoch 都是
@@ -52,14 +55,13 @@
  * 到达 listeners。
  *
  * 只有「连资源都无法定位」的帧才是连接级协议违规：畸形 JSON、未知 type、错误外层字段集、
- * 非法 resource、非法 resource/name 组合，或 cursor 的出现与否与组合不匹配（树事件必带，
+ * 非法 resource、非法 resource/name 组合，或 cursor 的出现与否与组合不匹配（thread-tree 事件必带，
  * 其余必不带）。envelope 合法但载荷值不合规（如 Thread snapshot 的 thread.version 非字符串）时，解码器直接返回携带该资源的稳定
  * {@link INVALID_EVENT_PAYLOAD} 错误；坏载荷与原始值永不进入 listener，物理连接与其他资源
  * 继续工作。
  */
 
 import type {
-  ChatSpaceTreeDTO,
   HarnessThreadSnapshotDTO,
   HarnessThreadTreeNodeDTO,
 } from '@/shared/api/generated/contracts'
@@ -74,9 +76,10 @@ import {
 } from './protocol-fields'
 import { isThreadSnapshot, validateThreadTreeDelta, validateThreadTreeSnapshot } from './thread-protocol'
 import {
-  validateChatSpaceTreeDelta,
-  validateChatSpaceTreeSnapshot,
+  isChatSpaceTreeDelta,
+  isChatSpaceTreeSnapshot,
   type ChatSpaceTreeDelta,
+  type ChatSpaceTreeSnapshot,
 } from './chat-space-protocol'
 
 type ApplicationEventResourceKind =
@@ -86,6 +89,7 @@ type ApplicationEventResourceKind =
   | 'interactions'
   | 'environments'
   | 'chat-space'
+  | 'chat-space-trash'
   | 'chat-space-tree'
   | 'chat-spaces'
 
@@ -96,6 +100,7 @@ export type ApplicationEventResource =
   | { kind: 'interactions' }
   | { kind: 'environments' }
   | { kind: 'chat-space'; id: string }
+  | { kind: 'chat-space-trash'; id: string }
   | { kind: 'chat-space-tree'; id: string }
   | { kind: 'chat-spaces' }
 
@@ -110,7 +115,8 @@ export type ApplicationEventName = 'realtime' | 'changed' | 'snapshot' | 'delta'
  */
 export type SnapshotRefMessage =
   | { type: 'snapshot-ref'; resource: { kind: 'thread'; id: string }; version: string; fingerprint: string }
-  | { type: 'snapshot-ref'; resource: { kind: 'thread-tree' | 'chat-space-tree'; id: string } }
+  | { type: 'snapshot-ref'; resource: { kind: 'thread-tree'; id: string } }
+  | ({ type: 'snapshot-ref' } & DirectorySubscription)
 
 /** event 帧的可路由 envelope：只保留已校验的 resource/name。 */
 interface EventEnvelope {
@@ -202,7 +208,7 @@ export interface ApplicationEventIdeUse {
 }
 
 export type ApplicationEventClientMessage =
-  | { type: 'subscribe'; resource: ApplicationEventResource; afterEntryId?: string; afterTreeVersion?: string; afterTreeCursor?: string }
+  | { type: 'subscribe'; resource: ApplicationEventResource; afterEntryId?: string; subscriptionId?: string; afterTreeCursor?: string }
   | { type: 'unsubscribe'; resource: ApplicationEventResource }
   | { type: 'refresh'; resource: Extract<ApplicationEventResource, { kind: 'thread' | 'thread-tree' }> }
   | {
@@ -230,14 +236,19 @@ type ApplicationEventThreadRealtimeEvent = {
   data: Record<string, unknown>
 }
 
-/** thread-tree 的权威快照事件：根 id 已在 resource 上，data 为完整节点列表且绝不携带 cursor。 */
-type ApplicationEventChatSpaceTreeSnapshotEvent = {
-  type: 'event'
-  resource: ApplicationEventResource & { kind: 'chat-space-tree' }
-  name: 'snapshot'
-  data: ChatSpaceTreeDTO
-  cursor: ApplicationEventCursor
+type DirectorySubscription = {
+  resource: Extract<ApplicationEventResource, { kind: 'chat-space-tree' }>
+  subscriptionId: string
 }
+
+export type DirectoryMessage = DirectorySubscription & (
+  | { type: 'subscribed' }
+  | { type: 'resync' }
+  | { type: 'snapshot-ref' }
+  | { type: 'error'; code: string; message: string }
+  | { type: 'event'; name: 'snapshot'; data: ChatSpaceTreeSnapshot }
+  | { type: 'event'; name: 'delta'; data: ChatSpaceTreeDelta }
+)
 
 type ApplicationEventTreeSnapshotEvent = {
   type: 'event'
@@ -252,8 +263,9 @@ type ApplicationEventTreeDeltaEvent = {
   type: 'event'
   name: 'delta'
   cursor: string
-} & ({ resource: Extract<ApplicationEventResource, { kind: 'chat-space-tree' }>; data: ChatSpaceTreeDelta }
-  | { resource: Extract<ApplicationEventResource, { kind: 'thread-tree' }>; data: { fromCursor: string; nodes: HarnessThreadTreeNodeDTO[]; removedThreadIds: string[] } })
+  resource: Extract<ApplicationEventResource, { kind: 'thread-tree' }>
+  data: { fromCursor: string; nodes: HarnessThreadTreeNodeDTO[]; removedThreadIds: string[] }
+}
 
 /**
  * 读取 interactions `changed` 提示事件携带的真实执行根。
@@ -266,7 +278,7 @@ export function readInteractionsChangedRoot(data: unknown): string | null {
     return null
   }
   const rootThreadId = data.rootThreadId
-  return isCanonicalUuid(rootThreadId) ? rootThreadId : null
+  return isCanonicalPositiveSigned64(rootThreadId) ? rootThreadId : null
 }
 
 /** interactions 的提示型 changed 事件：data 携带本次变化的真实执行根。 */
@@ -287,6 +299,7 @@ type ApplicationEventListChangedEvent = {
 
 export type ApplicationEventChatSpaceResource =
   | Extract<ApplicationEventResource, { kind: 'chat-space' }>
+  | Extract<ApplicationEventResource, { kind: 'chat-space-trash' }>
   | Extract<ApplicationEventResource, { kind: 'chat-spaces' }>
 
 type ApplicationEventChatSpaceChangedEvent = {
@@ -303,7 +316,7 @@ export type ApplicationEventServerMessage =
   | ApplicationEventThreadSnapshotEvent
   | ApplicationEventThreadRealtimeEvent
   | ApplicationEventTreeSnapshotEvent
-  | ApplicationEventChatSpaceTreeSnapshotEvent
+  | DirectoryMessage
   | ApplicationEventTreeDeltaEvent
   | ApplicationEventInteractionsChangedEvent
   | ApplicationEventListChangedEvent
@@ -358,6 +371,10 @@ export function decodeServerMessage(raw: string): ApplicationEventServerMessage 
 
 /** 按 type 分派；未声明的 type 一律拒绝。各解码器只接受精确字段集。 */
 function decodeMessage(parsed: Record<string, unknown>): ApplicationEventServerMessage | null {
+  if (isRecord(parsed.resource) && parsed.resource.kind === 'chat-space-tree') {
+    const resource = parseResource(parsed.resource)
+    return resource?.kind === 'chat-space-tree' ? decodeDirectoryMessage(parsed, resource) : null
+  }
   switch (parsed.type) {
     case 'connected':
       return decodeConnected(parsed)
@@ -460,7 +477,7 @@ function decodeP2pAnswer(parsed: Record<string, unknown>): ApplicationEventServe
 
 function parseDaemonTarget(value: unknown): DaemonTarget | null {
   if (!isRecord(value) || !hasExactFields(value, ['environmentId', 'daemonInstanceId', 'daemonPublicKey', 'p2p'])) return null
-  if (!isCanonicalUuid(value.environmentId) || !isCanonicalUuid(value.daemonInstanceId) || !isCanonicalPublicKey(value.daemonPublicKey)) return null
+  if (!isCanonicalPositiveSigned64(value.environmentId) || !isCanonicalUuid(value.daemonInstanceId) || !isCanonicalPublicKey(value.daemonPublicKey)) return null
   let p2p: DaemonTarget['p2p']
   if (value.p2p === null) p2p = null
   else {
@@ -514,7 +531,7 @@ function decodeResync(parsed: Record<string, unknown>): ApplicationEventServerMe
 /** snapshot-ref：Thread 必带 version 和 fingerprint，两种树不带。 */
 function decodeSnapshotRef(parsed: Record<string, unknown>): ApplicationEventServerMessage | null {
   const resource = parseResource(parsed.resource)
-  if (resource == null || (resource.kind !== 'thread' && resource.kind !== 'thread-tree' && resource.kind !== 'chat-space-tree')) {
+  if (resource == null || (resource.kind !== 'thread' && resource.kind !== 'thread-tree')) {
     return null
   }
   if (resource.kind === 'thread') {
@@ -592,12 +609,13 @@ function decodeEventData(
     case 'thread-tree':
       return decodeThreadTreeEvent(parsed, resource, name)
     case 'chat-space-tree':
-      return name === 'delta' ? decodeChatSpaceTreeDelta(parsed, resource) : decodeChatSpaceTreeSnapshotEvent(parsed, resource)
+      return null
     case 'interactions':
       return decodeInteractionsChangedEvent(parsed, resource)
     case 'actor-threads':
     case 'environments':
       return decodeListChangedEvent(parsed, resource)
+    case 'chat-space-trash':
     case 'chat-space':
     case 'chat-spaces':
       return isRecord(parsed.data) && hasExactFields(parsed.data, [])
@@ -608,7 +626,7 @@ function decodeEventData(
 
 /**
  * 可路由的 event envelope：外层字段集精确且包含 data、resource 合法、resource/name 组合
- * 合法，且 cursor 的**出现与否**符合该组合（树事件必带，其余必不带）。
+ * 合法，且 cursor 的**出现与否**符合该组合（thread-tree 事件必带，其余必不带）。
  *
  * <p>这些条件不成立就定位不到合法负载，仍是连接级协议违规；cursor 的值形式与 data 的形状
  * 属于载荷，由各资源解码器继续校，失败只让该资源失效。
@@ -630,7 +648,7 @@ function readEventEnvelope(parsed: Record<string, unknown>): EventEnvelope | nul
 
 /** 树事件携带可用于恢复的投影坐标。 */
 function eventCarriesCursor(kind: ApplicationEventResource['kind']): boolean {
-  return kind === 'chat-space-tree' || kind === 'thread-tree'
+  return kind === 'thread-tree'
 }
 
 /** thread 仅 snapshot|realtime，其余提示型资源仅 changed。 */
@@ -671,26 +689,34 @@ function decodeThreadEvent(
   return null
 }
 
-function decodeChatSpaceTreeDelta(
+function decodeDirectoryMessage(
   parsed: Record<string, unknown>,
-  resource: Extract<ApplicationEventResource, { kind: 'chat-space-tree' }>,
-): ApplicationEventServerMessage | null {
-  const validated = validateChatSpaceTreeDelta(parsed.data, parsed.cursor)
-  if (validated == null) {
-    return null
+  resource: DirectorySubscription['resource'],
+): DirectoryMessage | null {
+  const subscriptionId = parseUuid(parsed.subscriptionId)
+  if (subscriptionId == null) return null
+  const base = { resource, subscriptionId }
+  const fields = ['type', 'resource', 'subscriptionId']
+  switch (parsed.type) {
+    case 'subscribed':
+    case 'resync':
+    case 'snapshot-ref':
+      return hasExactFields(parsed, fields) ? { ...base, type: parsed.type } : null
+    case 'error':
+      return hasExactFields(parsed, [...fields, 'code', 'message'])
+        && typeof parsed.code === 'string' && parsed.code.length > 0 && typeof parsed.message === 'string'
+        ? { ...base, type: 'error', code: parsed.code, message: parsed.message }
+        : null
+    case 'event': {
+      const { name, data } = parsed
+      if (!hasExactFields(parsed, [...fields, 'name', 'data']) || (name !== 'snapshot' && name !== 'delta')) return null
+      if (name === 'snapshot' && isChatSpaceTreeSnapshot(data)) return { ...base, type: 'event', name, data }
+      if (name === 'delta' && isChatSpaceTreeDelta(data)) return { ...base, type: 'event', name, data }
+      return { ...base, type: 'error', code: INVALID_EVENT_PAYLOAD, message: `received an invalid chat-space-tree ${name} payload for this resource` }
+    }
+    default:
+      return null
   }
-  return { type: 'event', resource, name: 'delta', cursor: validated.cursor, data: validated.data }
-}
-
-function decodeChatSpaceTreeSnapshotEvent(
-  parsed: Record<string, unknown>,
-  resource: ApplicationEventResource & { kind: 'chat-space-tree' },
-): ApplicationEventServerMessage | null {
-  const validated = validateChatSpaceTreeSnapshot(parsed.data, parsed.cursor)
-  if (validated == null) {
-    return null
-  }
-  return { type: 'event', resource, name: 'snapshot', data: validated.data, cursor: validated.cursor }
 }
 
 function decodeThreadTreeEvent(
@@ -739,7 +765,7 @@ function decodeInteractionsChangedEvent(
   parsed: Record<string, unknown>,
   resource: ApplicationEventResource & { kind: 'interactions' },
 ): ApplicationEventServerMessage | null {
-  const rootThreadId = parseSingleUuidField(parsed.data, 'rootThreadId')
+  const rootThreadId = parseSingleBusinessIdField(parsed.data, 'rootThreadId')
   if (rootThreadId == null) {
     return null
   }
@@ -754,9 +780,9 @@ function parseResource(value: unknown): ApplicationEventResource | null {
     return hasExactFields(value, ['kind']) ? { kind: value.kind } : null
   }
   if (
-    (value.kind !== 'thread' && value.kind !== 'thread-tree' && value.kind !== 'chat-space' && value.kind !== 'chat-space-tree')
+    (value.kind !== 'thread' && value.kind !== 'thread-tree' && value.kind !== 'chat-space' && value.kind !== 'chat-space-trash' && value.kind !== 'chat-space-tree')
     || !hasExactFields(value, ['kind', 'id'])
-    || !isCanonicalUuid(value.id)
+    || !isCanonicalPositiveSigned64(value.id)
   ) {
     return null
   }
@@ -769,6 +795,7 @@ function isHintResourceKind(kind: ApplicationEventResourceKind): boolean {
     kind === 'actor-threads'
     || kind === 'interactions'
     || kind === 'environments'
+    || kind === 'chat-space-trash'
     || kind === 'chat-space'
     || kind === 'chat-spaces'
   )
@@ -801,12 +828,12 @@ function parseHeartbeatIntervalMillis(value: unknown): string | null {
   return text
 }
 
-function parseSingleUuidField(data: unknown, key: 'projectId' | 'rootThreadId'): string | null {
+function parseSingleBusinessIdField(data: unknown, key: 'rootThreadId'): string | null {
   if (!hasExactFields(data, [key])) {
     return null
   }
   const value = (data as Record<string, unknown>)[key]
-  return parseUuid(value)
+  return isCanonicalPositiveSigned64(value) ? value : null
 }
 
 function parseUuid(value: unknown): string | null {

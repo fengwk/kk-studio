@@ -38,7 +38,6 @@ import javax.sql.DataSource;
 import java.net.ProxySelector;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -54,7 +53,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 class PluginCatalogMavisPostgresIntegrationTest {
 
   private static final String MAVIS = "minimax-mavis";
-  private static final UUID OWNER_USER_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
+  private static final Long OWNER_USER_ID = 1L;
   private static final String ENABLED_DEFAULTS = "{\"enabled\":true}";
   private static final String DISABLED_VALUES = "{\"enabled\":false}";
   private static final int ENABLED_TOOL_COUNT = 15;
@@ -66,7 +65,7 @@ class PluginCatalogMavisPostgresIntegrationTest {
 
   @BeforeEach
   void createIsolatedDatabase() {
-    when(credentialStore.scope(any(UUID.class), any(Plugin.class), any(PluginConfig.class)))
+    when(credentialStore.scope(any(Long.class), any(Plugin.class), any(PluginConfig.class)))
         .thenReturn(credentialAccess);
     dataSource = WebPostgresTestSupport.createIsolatedDatabase();
   }
@@ -144,7 +143,7 @@ class PluginCatalogMavisPostgresIntegrationTest {
 
   private void verifyCredentialScopeAndNoAccess() {
     verify(credentialStore, atLeastOnce())
-        .scope(any(UUID.class), any(Plugin.class), any(PluginConfig.class));
+        .scope(any(Long.class), any(Plugin.class), any(PluginConfig.class));
     verifyNoMoreInteractions(credentialStore);
     verifyNoInteractions(credentialAccess);
   }
@@ -169,7 +168,7 @@ class PluginCatalogMavisPostgresIntegrationTest {
     return context.getBean(PluginCatalogRuntime.class);
   }
 
-  private static int toolCount(PluginCatalogRuntime runtime, UUID ownerUserId) {
+  private static int toolCount(PluginCatalogRuntime runtime, Long ownerUserId) {
     try (PluginCatalogRuntime.Lease lease = runtime.acquire(ownerUserId)) {
       return lease.snapshot().pluginTools(MAVIS).size();
     }

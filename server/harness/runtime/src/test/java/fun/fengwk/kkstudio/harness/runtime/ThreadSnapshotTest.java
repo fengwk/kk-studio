@@ -167,7 +167,7 @@ class ThreadSnapshotTest {
     // 测试意图：存在排队命令属于未结束流程，投影为 RUNNING。
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
     HarnessRuntimeTestSupport.submitUserTurn(
-        runtime, baseline.threadId(), baseline.rootEntryId(), TestIds.id(1), "queued");
+        runtime, baseline.threadId(), baseline.rootEntryId(), TestIds.key(1), "queued");
     ThreadSnapshot snapshot = runtime.getThreadSnapshot(baseline.threadId());
     assertEquals(1, snapshot.queuedCommands().size());
     assertEquals(ThreadRuntimeStatus.RUNNING, snapshot.runtimeStatus());
@@ -207,7 +207,7 @@ class ThreadSnapshotTest {
     HarnessRuntimeTestSupport.TurnBaseline owner = seedOpenTurn(store);
     HarnessRuntime active = runtimeWithGeneration(owner);
     ThreadSnapshot ownerSnapshot = active.getThreadSnapshot(owner.threadId());
-    UUID otherThreadId = seedThreadAt(store, ownerSnapshot.thread().headEntryId());
+    Long otherThreadId = seedThreadAt(store, ownerSnapshot.thread().headEntryId());
     ThreadSnapshot otherSnapshot = runtime.getThreadSnapshot(otherThreadId);
     assertThrows(
         IllegalStateException.class,
@@ -241,7 +241,7 @@ class ThreadSnapshotTest {
         new GenerationProjection(
             original.generationId(),
             invalidScope == InvalidGenerationScope.FOREIGN_TURN
-                ? UUID.randomUUID()
+                ? TestIds.id(25001L)
                 : original.turnStartEntryId(),
             original.requestHeadEntryId(),
             original.status(),
@@ -270,7 +270,7 @@ class ThreadSnapshotTest {
   @Test
   void generationRequestHeadNotOnPathRaisesIseInSnapshot() {
     HarnessRuntimeTestSupport.TurnBaseline baseline = seedOpenTurn(store);
-    UUID offPath = UUID.randomUUID();
+    Long offPath = TestIds.id(25002L);
     GenerationProjection generation =
         new GenerationProjection(
             TestIds.id(700),
@@ -300,7 +300,7 @@ class ThreadSnapshotTest {
   @Test
   void generationResultEntryNotOnPathRaisesIseInSnapshot() {
     HarnessRuntimeTestSupport.TurnBaseline baseline = seedOpenTurn(store);
-    UUID offPath = UUID.randomUUID();
+    Long offPath = TestIds.id(25003L);
     GenerationProjection generation =
         new GenerationProjection(
             TestIds.id(700),
@@ -368,7 +368,7 @@ class ThreadSnapshotTest {
   void batchSnapshotReadsPreserveCursorOrderAndMissSemantics() {
     // 测试意图：批量游标保持输入顺序；完整、祖先增量、head 空增量与未知游标回退都共享同一当前版本。
     HarnessRuntimeTestSupport.ContinuationBaseline baseline = seedContinuationChain(store, true);
-    List<UUID> cursors = new ArrayList<>();
+    List<Long> cursors = new ArrayList<>();
     cursors.add(baseline.rootEntryId());
     cursors.add(baseline.turnEndEntryId());
     cursors.add(TestIds.id(9999));
@@ -486,10 +486,10 @@ class ThreadSnapshotTest {
 
   private ThreadSnapshot completedTurnSnapshot(HarnessRuntimeTestSupport.Baseline baseline) {
     ThreadSnapshot base = runtime.getThreadSnapshot(baseline.threadId());
-    UUID turnStartId = UUID.randomUUID();
-    UUID userMsgId = UUID.randomUUID();
-    UUID assistantMsgId = UUID.randomUUID();
-    UUID turnEndId = UUID.randomUUID();
+    Long turnStartId = store.nextId();
+    Long userMsgId = store.nextId();
+    Long assistantMsgId = store.nextId();
+    Long turnEndId = store.nextId();
     Entry turnStart =
         turnStartEntry(
             turnStartId, baseline.sessionId(), baseline.rootEntryId(), T5, baseline.threadId());
@@ -517,11 +517,11 @@ class ThreadSnapshotTest {
   void outcomeRequiresActualHeadToBeTurnEnd() {
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
     ThreadSnapshot base = runtime.getThreadSnapshot(baseline.threadId());
-    UUID turnStartId = UUID.randomUUID();
-    UUID userMsgId = UUID.randomUUID();
-    UUID assistantMsgId = UUID.randomUUID();
-    UUID turnEndId = UUID.randomUUID();
-    UUID settingsId = UUID.randomUUID();
+    Long turnStartId = store.nextId();
+    Long userMsgId = store.nextId();
+    Long assistantMsgId = store.nextId();
+    Long turnEndId = store.nextId();
+    Long settingsId = store.nextId();
     Entry turnStart =
         turnStartEntry(
             turnStartId, baseline.sessionId(), baseline.rootEntryId(), T5, baseline.threadId());
@@ -534,7 +534,7 @@ class ThreadSnapshotTest {
             settingsId,
             baseline.sessionId(),
             turnEndId,
-            new SettingsPayload(HarnessRuntimeTestSupport.settings(), UUID.randomUUID()),
+            new SettingsPayload(HarnessRuntimeTestSupport.settings(), TestIds.id(25013L)),
             T5);
     EntryPath trailingPath =
         new EntryPath(
@@ -568,7 +568,7 @@ class ThreadSnapshotTest {
   void snapshotRejectsSliceMismatchingHead() {
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
     ThreadSnapshot base = runtime.getThreadSnapshot(baseline.threadId());
-    UUID differentId = UUID.randomUUID();
+    Long differentId = TestIds.id(25014L);
     assertThrows(
         IllegalArgumentException.class,
         () ->
@@ -638,9 +638,9 @@ class ThreadSnapshotTest {
     // 测试意图：非空增量 slice 必须止于当前 head；止于更早祖先的 slice 不得冒充当前读取位置。
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
     ThreadSnapshot base = runtime.getThreadSnapshot(baseline.threadId());
-    UUID turnStartId = UUID.randomUUID();
-    UUID userMsgId = UUID.randomUUID();
-    UUID assistantMsgId = UUID.randomUUID();
+    Long turnStartId = store.nextId();
+    Long userMsgId = store.nextId();
+    Long assistantMsgId = store.nextId();
     Entry turnStart =
         turnStartEntry(
             turnStartId, baseline.sessionId(), baseline.rootEntryId(), T5, baseline.threadId());
@@ -672,10 +672,10 @@ class ThreadSnapshotTest {
   }
 
   /** 为 Thread 登记一个尚未确认退出的具体执行代次（真实退出证据尚未到达）。 */
-  private void registerUnconfirmedExecution(UUID threadId, UUID invocationId) {
+  private void registerUnconfirmedExecution(Long threadId, Long invocationId) {
     ExecutionExitFact fact =
         ExecutionExitFixtures.fact(
-            UUID.randomUUID(),
+            TestIds.id(25018L),
             threadId,
             invocationId,
             1,
@@ -696,7 +696,7 @@ class ThreadSnapshotTest {
   }
 
   /** 设置 Thread 的执行控制（种子 fixture 默认 RUNNABLE）。 */
-  private void markActive(UUID threadId, ThreadExecutionControl status) {
+  private void markActive(Long threadId, ThreadExecutionControl status) {
     store.transaction(
         tx -> {
           ThreadState thread = tx.threads().lock(threadId).orElseThrow();

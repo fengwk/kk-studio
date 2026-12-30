@@ -6,7 +6,7 @@ import java.util.Objects;
 /**
  * Provider 请求要携带的最终缓存控制指令。
  *
- * <p>包含留存档位、会话级 key 和可选的前缀复用候选。key 使用 Session UUID 文本，NONE 时不下发显式缓存控制。
+ * <p>包含留存档位、会话级 key 和可选的前缀复用候选。key 使用 Session 正十进制文本，NONE 时不下发显式缓存控制。
  * 编码器根据协议、实际端点能力和时效决定是否采用候选；复用仅是尝试，不保证命中或阻止 Provider 写入。
  */
 public record ProviderCacheControl(
@@ -36,18 +36,18 @@ public record ProviderCacheControl(
    * 工厂：以 Session 身份作为缓存 key，并使用常规缓存标记。
    *
    * @param retention 非 NONE 的留存档位
-   * @param sessionId durable Session UUID 文本；不可为空白
+   * @param sessionId durable Session 正数 ID
    */
-  public static ProviderCacheControl session(PromptCacheRetention retention, String sessionId) {
+  public static ProviderCacheControl session(PromptCacheRetention retention, Long sessionId) {
     Objects.requireNonNull(retention, "retention");
     if (retention == PromptCacheRetention.NONE) {
       // NONE 忽略调用方标识，归一化为完全不启用缓存。
       return none();
     }
-    if (sessionId == null || sessionId.isBlank()) {
-      throw new IllegalArgumentException("sessionId must not be blank");
+    if (sessionId == null || sessionId <= 0) {
+      throw new IllegalArgumentException("sessionId must be positive");
     }
-    return new ProviderCacheControl(retention, sessionId, null);
+    return new ProviderCacheControl(retention, sessionId.toString(), null);
   }
 
   /** 逻辑 ProviderRequest.messages 下标、历史写入的 TTL 秒数与按原请求起始时间计算的到期时刻。 */

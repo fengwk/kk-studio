@@ -5,7 +5,6 @@ import fun.fengwk.kkstudio.harness.api.session.Names;
 
 import java.time.Instant;
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * 持久化 Thread 当前状态。
@@ -17,7 +16,7 @@ import java.util.UUID;
  * creationRequestHash} 与 {@code createdAt} 创建后不可变； environment、open turn、execution epoch 与
  * processor lease 刻意省略，settings 事实从 {@code headEntryId} 处的 Entry 分支派生。
  *
- * <p>{@code parentThreadId} 是不可变父 Thread UUID，建立执行关系树；根 Thread 为 {@code null}，不可指向自身。{@code
+ * <p>{@code parentThreadId} 是不可变父 Thread ID，建立执行关系树；根 Thread 为 {@code null}，不可指向自身。{@code
  * rootThreadId} 是不可变的执行根（根指向自身），供树锁与整树读取直接使用。{@code yoloEnabledBy} 只属于根：子代理恒为 null，其有效 YOLO
  * 由执行根的开关决定。执行控制只区分 {@code RUNNABLE / STOPPED}。
  *
@@ -29,14 +28,14 @@ import java.util.UUID;
  * updateThread} 写入前调用 {@link #validateTransition}。
  */
 public record ThreadState(
-    UUID id,
-    UUID sessionId,
-    UUID parentThreadId,
-    UUID headEntryId,
+    Long id,
+    Long sessionId,
+    Long parentThreadId,
+    Long headEntryId,
     String creationRequestHash,
     String name,
-    UUID rootThreadId,
-    UUID yoloEnabledBy,
+    Long rootThreadId,
+    Long yoloEnabledBy,
     ThreadKind kind,
     Integer maxOutputTokens,
     ThreadExecutionControl executionControl,
@@ -47,6 +46,24 @@ public record ThreadState(
     Instant updatedAt) {
 
   public ThreadState {
+    if (id != null && id <= 0) {
+      throw new IllegalArgumentException("id must be positive");
+    }
+    if (sessionId != null && sessionId <= 0) {
+      throw new IllegalArgumentException("sessionId must be positive");
+    }
+    if (parentThreadId != null && parentThreadId <= 0) {
+      throw new IllegalArgumentException("parentThreadId must be positive");
+    }
+    if (headEntryId != null && headEntryId <= 0) {
+      throw new IllegalArgumentException("headEntryId must be positive");
+    }
+    if (rootThreadId != null && rootThreadId <= 0) {
+      throw new IllegalArgumentException("rootThreadId must be positive");
+    }
+    if (yoloEnabledBy != null && yoloEnabledBy <= 0) {
+      throw new IllegalArgumentException("yoloEnabledBy must be positive");
+    }
     Objects.requireNonNull(id, "id");
     Objects.requireNonNull(sessionId, "sessionId");
     if (parentThreadId != null && parentThreadId.equals(id)) {
@@ -193,7 +210,7 @@ public record ThreadState(
    * 在一个原子步骤中推进 head Entry cursor，恒保留当前冻结的 YOLO runtime policy 与输入水位（不接受外部传入值，杜绝 terminal / resolver
    * 提交路径写入过期策略）；{@code version} 严格 +1。
    */
-  public ThreadState advanceHead(UUID headEntryId, Instant now) {
+  public ThreadState advanceHead(Long headEntryId, Instant now) {
     return copy(
         Objects.requireNonNull(headEntryId, "headEntryId"),
         executionControl,
@@ -207,7 +224,7 @@ public record ThreadState(
    * 一起提交；{@code version} 严格 +1。
    */
   public ThreadState advanceHeadAndInputThroughSequence(
-      UUID headEntryId, long inputThroughSequence, Instant now) {
+      Long headEntryId, long inputThroughSequence, Instant now) {
     if (inputThroughSequence < this.inputThroughSequence) {
       throw new IllegalArgumentException("inputThroughSequence must not regress");
     }
@@ -221,7 +238,7 @@ public record ThreadState(
 
   /** 停止父线程固化通知：同一 version 内预留序号、推进 head，并把输入水位覆盖到这些已物化通知。水位不得回退。 */
   public ThreadState reserveCommandSequencesAdvanceHeadAndInput(
-      int count, UUID headEntryId, long inputThroughSequence, Instant now) {
+      int count, Long headEntryId, long inputThroughSequence, Instant now) {
     if (count <= 0) {
       throw new IllegalArgumentException("count must be positive");
     }
@@ -240,7 +257,7 @@ public record ThreadState(
    * 根控制面更新自身的 YOLO 开关：head / 水位 / nextCommandSequence 不变，{@code version} 严格 +1。只有执行根 （{@code
    * parentThreadId} 为 null）拥有独立开关；子代理的有效开关取自执行根，调用方负责在 version CAS 之前先做「值相同即 no-op」判断。
    */
-  public ThreadState setRootYolo(UUID yoloEnabledBy, Instant now) {
+  public ThreadState setRootYolo(Long yoloEnabledBy, Instant now) {
     if (parentThreadId != null) {
       throw new IllegalArgumentException("only an execution root owns a yolo switch");
     }
@@ -272,7 +289,7 @@ public record ThreadState(
   }
 
   private ThreadState copy(
-      UUID headEntryId,
+      Long headEntryId,
       ThreadExecutionControl executionControl,
       long inputThroughSequence,
       long nextCommandSequence,
@@ -287,11 +304,11 @@ public record ThreadState(
   }
 
   private ThreadState copy(
-      UUID headEntryId,
+      Long headEntryId,
       ThreadExecutionControl executionControl,
       long inputThroughSequence,
       long nextCommandSequence,
-      UUID yoloEnabledBy,
+      Long yoloEnabledBy,
       Instant now) {
     ThreadState next =
         new ThreadState(

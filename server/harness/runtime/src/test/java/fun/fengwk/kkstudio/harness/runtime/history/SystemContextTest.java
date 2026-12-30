@@ -10,13 +10,13 @@ import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.SystemContext;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolDefinition;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 /** Named SYSTEM state must render identically before and after object-key reordering. */
 class SystemContextTest {
@@ -137,6 +137,6 @@ class SystemContextTest {
 
   private static Entry entry(long sequence, SystemPayload payload) {
     return new Entry(
-        new UUID(0, sequence), new UUID(1, 0), new UUID(0, sequence - 1), payload, Instant.EPOCH);
+        TestIds.id(sequence + 1), TestIds.id(1000L), TestIds.id(sequence), payload, Instant.EPOCH);
   }
 }

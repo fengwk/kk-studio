@@ -10,9 +10,6 @@ import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireText;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolValidator.MAX_BASH_EXECUTABLE_CHARS;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolValidator.MAX_CONFIG_URL_CHARS;
-import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolValidator.MAX_LSP_ENV_ENTRIES;
-import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolValidator.MAX_LSP_ENV_KEY_CHARS;
-import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolValidator.MAX_LSP_ENV_VALUE_CHARS;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolValidator.MAX_MCP_CWD_CHARS;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolValidator.MAX_MCP_TIMEOUT_SECONDS;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolValidator.MAX_MCP_TOOL_NAMES;
@@ -22,7 +19,6 @@ import com.google.protobuf.InvalidProtocolBufferException;
 
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -30,7 +26,6 @@ final class ControlProtocolConfigChecks {
 
   private ControlProtocolConfigChecks() {}
 
-  private static final Pattern LSP_ENV_KEY_PATTERN = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
   private static final Pattern WINDOWS_DRIVE_PREFIX = Pattern.compile("^[A-Za-z]:[\\\\/].*");
   private static final Pattern CONFIG_ERROR_CODE_PATTERN =
       Pattern.compile("^[A-Z][A-Z0-9_]{0,63}$");
@@ -61,7 +56,8 @@ final class ControlProtocolConfigChecks {
     requireInt64(true, config.getVersion(), "capabilityConfig.version", 0, Long.MAX_VALUE);
     try {
       switch (config.getCapability()) {
-        case "lsp" -> validateLspConfiguration(LspConfiguration.parseFrom(config.getPayload()));
+        case "lsp" -> throw new ControlProtocolException(
+            "lsp does not accept capability configuration");
         case "mcp" -> validateMcpConfiguration(McpConfiguration.parseFrom(config.getPayload()));
         default -> {
           // Other capability payloads are defined by their owning capability.
@@ -69,25 +65,6 @@ final class ControlProtocolConfigChecks {
       }
     } catch (InvalidProtocolBufferException error) {
       throw new ControlProtocolException("capabilityConfig.payload is invalid", error);
-    }
-  }
-
-  private static void validateLspConfiguration(LspConfiguration configuration) {
-    for (LspServer server : configuration.getServersList()) {
-      validateEnvironment(server.getEnvMap(), "lsp.server.env");
-    }
-  }
-
-  private static void validateEnvironment(Map<String, String> environment, String name) {
-    if (environment.size() > MAX_LSP_ENV_ENTRIES) {
-      throw new ControlProtocolException(name + " exceeds " + MAX_LSP_ENV_ENTRIES + " entries");
-    }
-    for (Map.Entry<String, String> entry : environment.entrySet()) {
-      requirePattern(true, entry.getKey(), name + " key", LSP_ENV_KEY_PATTERN);
-      requireText(true, entry.getKey(), name + " key", MAX_LSP_ENV_KEY_CHARS, true);
-      String value =
-          requireText(true, entry.getValue(), name + " value", MAX_LSP_ENV_VALUE_CHARS, false);
-      requireNoIsoControls(value, name + " value");
     }
   }
 

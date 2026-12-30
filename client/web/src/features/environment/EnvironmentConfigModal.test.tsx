@@ -32,11 +32,6 @@ const card = {
     daemonConfig: testDaemonConfig({
       bashExecutable: '/bin/bash',
       proxyUrl: 'http://127.0.0.1:7890',
-      lsp: {
-        servers: {
-          ts: { command: ['ts-server'], extensions: ['.ts'], rootMarkers: ['pom.xml'], enabled: true, env: {} },
-        },
-      },
     }),
   }),
   relayOnly: false,
@@ -75,15 +70,6 @@ describe('EnvironmentConfigModal', () => {
     }))
   })
 
-  it('turns LSP off when its servers are cleared, like MCP', async () => {
-    const user = userEvent.setup()
-    open(card)
-    await user.click(screen.getByRole('button', { name: '删除 ts' }))
-    await user.click(saveButton())
-    await waitFor(() => expect(environmentService.updateEnvironment).toHaveBeenCalled())
-    expect(vi.mocked(environmentService.updateEnvironment).mock.calls[0]![1].daemonConfig.lsp).toBeNull()
-  })
-
   it('creates a card with name, note, full daemon config and null direct proxy', async () => {
     const user = userEvent.setup()
     const { created } = open()
@@ -101,7 +87,6 @@ describe('EnvironmentConfigModal', () => {
         daemonConfig: {
           bashExecutable: null,
           builtinAgentsMdPaths: ['~/.agents/AGENTS.md'],
-          lsp: null,
           proxyUrl: null,
         },
       }),
@@ -173,37 +158,6 @@ describe('EnvironmentConfigModal', () => {
       .toEqual(['~/.agents/AGENTS.md', '~/.config/AGENTS.md'])
   })
 
-  it('keeps LSP extensions editable when an invalid value is submitted', async () => {
-    const user = userEvent.setup()
-    open(card)
-    const lsp = within(screen.getByRole('group', { name: 'LSP 服务器 ts' }))
-    const extensions = lsp.getByRole('textbox', { name: '文件后缀' })
-    await user.type(extensions, 'invalid extension{Enter}')
-    expect(extensions).toHaveValue('invalid extension')
-    expect(lsp.queryByText('invalid extension', { exact: true })).not.toBeInTheDocument()
-    await user.click(saveButton())
-    expect(await lsp.findByRole('alert')).toHaveTextContent('请输入有效的文件后缀，例如 .java。')
-    expect(extensions).toHaveFocus()
-    expect(extensions).toHaveAttribute('aria-invalid', 'true')
-    expect(environmentService.updateEnvironment).not.toHaveBeenCalled()
-  })
-
-  it('shows LSP environment variables as fields instead of asking for JSON', async () => {
-    const user = userEvent.setup()
-    open(card)
-    const server = screen.getByRole('group', { name: 'LSP 服务器 ts' })
-    expect(server.querySelector('textarea')).toBeNull()
-    await user.click(within(server).getByRole('button', { name: '添加环境变量' }))
-    await user.type(within(server).getByRole('textbox', { name: '键名' }), 'JAVA_HOME')
-    await user.type(within(server).getByRole('textbox', { name: '值' }), '/opt/jdk')
-    await user.click(saveButton())
-    await waitFor(() => expect(environmentService.updateEnvironment).toHaveBeenCalledOnce())
-    expect(vi.mocked(environmentService.updateEnvironment).mock.calls[0]![1].daemonConfig.lsp?.servers.ts).toEqual({
-      enabled: true, command: ['ts-server'], extensions: ['.ts'], rootMarkers: ['pom.xml'], firstMatchMarkers: [],
-      env: { JAVA_HOME: '/opt/jdk' },
-    })
-  })
-
   it('points command argument errors to the single MCP command input', async () => {
     const user = userEvent.setup()
     open({ ...card, daemonConfig: { ...card.daemonConfig, mcpServers: {
@@ -215,6 +169,21 @@ describe('EnvironmentConfigModal', () => {
     await user.click(saveButton())
     expect(command).toHaveFocus()
     expect(command).toHaveAccessibleDescription(server.getByRole('alert').textContent!)
+    expect(environmentService.updateEnvironment).not.toHaveBeenCalled()
+  })
+
+  it('routes a malformed command to its field even with an invalid draft MCP name', async () => {
+    const user = userEvent.setup()
+    open(card)
+    await user.click(screen.getByRole('button', { name: '添加 MCP 服务器' }))
+    const added = within(screen.getByRole('group', { name: /^MCP 服务器 \d+$/u }))
+    await user.type(added.getByRole('textbox', { name: '名称' }), '测试 server')
+    const command = screen.getByRole('group', { name: 'MCP 服务器 测试 server' })
+    const input = within(command).getByRole('textbox', { name: '启动命令' })
+    await user.type(input, 'node "')
+    await user.click(saveButton())
+    expect(input).toHaveAttribute('aria-invalid', 'true')
+    expect(within(command).getByRole('alert')).toBeVisible()
     expect(environmentService.updateEnvironment).not.toHaveBeenCalled()
   })
 
@@ -245,11 +214,6 @@ describe('EnvironmentConfigModal', () => {
     expect(screen.getByRole('textbox', { name: 'Daemon 代理' })).toHaveValue('http://127.0.0.1:7890')
     const relayOnlyToggle = screen.getByRole('checkbox', { name: '仅使用中继' })
     expect(relayOnlyToggle).not.toBeChecked()
-    const lsp = screen.getByRole('group', { name: 'LSP 服务器 ts' })
-    expect(within(lsp).getByRole('textbox', { name: '名称' })).toHaveValue('ts')
-    expect(within(lsp).getByRole('textbox', { name: '启动命令' })).toHaveValue('ts-server')
-    expect(within(lsp).getByText('.ts', { exact: true })).toBeInTheDocument()
-    expect(within(lsp).getByRole('switch', { name: '启用 ts' })).toBeChecked()
 
     await user.clear(screen.getByRole('textbox', { name: '备注' }))
     await user.type(screen.getByRole('textbox', { name: '备注' }), 'updated')
@@ -265,18 +229,6 @@ describe('EnvironmentConfigModal', () => {
         daemonConfig: {
           bashExecutable: '/bin/bash',
           builtinAgentsMdPaths: ['~/.agents/AGENTS.md'],
-          lsp: {
-            servers: {
-              ts: {
-                enabled: true,
-                command: ['ts-server'],
-                extensions: ['.ts'],
-                rootMarkers: ['pom.xml'],
-                firstMatchMarkers: [],
-                env: {},
-              },
-            },
-          },
           proxyUrl: 'http://proxy.example.com:8080',
         },
       }),
@@ -442,7 +394,7 @@ describe('EnvironmentConfigModal', () => {
     expect(environmentService.createEnvironment).not.toHaveBeenCalled()
   })
 
-  it('validates name before lower fields, then proxy, LSP fields and note before calling the API', async () => {
+  it('validates name before lower fields, then proxy and note before calling the API', async () => {
     const user = userEvent.setup()
     open()
     const proxy = screen.getByRole('textbox', { name: 'Daemon 代理' })
@@ -458,19 +410,6 @@ describe('EnvironmentConfigModal', () => {
 
     await user.clear(proxy)
     await user.type(proxy, 'http://host:8080')
-    await user.click(screen.getByRole('button', { name: '添加 LSP 服务器' }))
-    const draft = screen.getByRole('group', { name: 'LSP 服务器 1' })
-    await user.type(within(draft).getByRole('textbox', { name: '名称' }), 'ts')
-    const lsp = screen.getByRole('group', { name: 'LSP 服务器 ts' })
-    await user.type(within(lsp).getByRole('textbox', { name: '启动命令' }), 'ts-server')
-    const extensions = within(lsp).getByRole('textbox', { name: '文件后缀' })
-    await user.type(extensions, 'invalid extension')
-    await user.click(createButton())
-    expect(await screen.findByRole('alert')).toHaveTextContent('请输入有效的文件后缀，例如 .java。')
-    expect(extensions).toHaveAttribute('aria-invalid', 'true')
-    expect(environmentService.createEnvironment).not.toHaveBeenCalled()
-
-    await user.click(screen.getByRole('button', { name: '删除 ts' }))
     fireEvent.change(screen.getByRole('textbox', { name: '备注' }), { target: { value: 'x\u2028y' } })
     await user.click(createButton())
     expect(await screen.findByRole('alert')).toHaveTextContent('备注必须为单行')
@@ -497,25 +436,20 @@ describe('EnvironmentConfigModal', () => {
         localAgent: { maxConcurrentSessions: 4 },
       }),
       configurationProblems: [
-        { capability: 'lsp', version: '8', code: 'INVALID_LSP_COMMAND', field: 'lsp.servers.ts.command' },
         { capability: 'mcp', version: '8', code: 'INVALID_MCP_SERVER', field: 'mcpServers.search.url' },
         { capability: 'local-agent', version: '8', code: 'INVALID_LOCAL_AGENT', field: 'localAgent.maxConcurrentSessions' },
       ],
     })
 
     const notices = screen.getAllByRole('status')
-    expect(notices).toHaveLength(3)
-    expect(notices[0]).toHaveTextContent('LSP')
-    expect(notices[0]).toHaveTextContent('lsp.servers.ts.command')
-    expect(notices[1]).toHaveTextContent('本地 Agent')
-    expect(notices[1]).toHaveTextContent('localAgent.maxConcurrentSessions')
-    expect(notices[2]).toHaveTextContent('MCP')
-    expect(notices[2]).toHaveTextContent('mcpServers.search.url')
+    expect(notices).toHaveLength(2)
+    expect(notices[0]).toHaveTextContent('本地 Agent')
+    expect(notices[0]).toHaveTextContent('localAgent.maxConcurrentSessions')
+    expect(notices[1]).toHaveTextContent('MCP')
+    expect(notices[1]).toHaveTextContent('mcpServers.search.url')
     expect(notices.every((notice) => notice.textContent?.includes('仍在使用之前的配置。'))).toBe(true)
-    const lsp = screen.getByRole('group', { name: 'LSP 服务器 ts' })
-    expect(within(lsp).getByRole('textbox', { name: '启动命令' })).toHaveValue('ts-server')
     expect(screen.getByRole('textbox', { name: '本地 Agent 并发上限' })).toHaveValue('4')
-    expect(notices.map((notice) => notice.textContent).join(' ')).not.toContain('INVALID_LSP_COMMAND')
+    expect(notices.map((notice) => notice.textContent).join(' ')).not.toContain('INVALID_MCP_SERVER')
   })
 
   it('shows a duplicate-name server failure inline instead of dropping the draft', async () => {
@@ -529,30 +463,6 @@ describe('EnvironmentConfigModal', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('name exists')
     expect(screen.getByRole('textbox', { name: '环境名称' })).toHaveValue('taken')
     expect(screen.queryByRole('alertdialog')).toBeNull()
-  })
-
-  it('classifies command errors on LSP server IDs named env without mistaking them for env vars', async () => {
-    const user = userEvent.setup()
-    open()
-    await user.type(screen.getByRole('textbox', { name: '环境名称' }), 'env-id-test')
-    await user.click(screen.getByRole('button', { name: '添加 LSP 服务器' }))
-    const draft = within(screen.getByRole('group', { name: 'LSP 服务器 1' }))
-    await user.type(draft.getByRole('textbox', { name: '名称' }), 'foo.env')
-    await user.type(draft.getByRole('textbox', { name: '文件后缀' }), '.go{Enter}')
-    await user.click(createButton())
-    expect(await screen.findByRole('alert')).toHaveTextContent('LSP 服务器配置无效')
-
-    await user.type(draft.getByRole('textbox', { name: '名称' }), '.bad!')
-    await user.type(draft.getByRole('textbox', { name: '启动命令' }), 'gopls')
-    await user.click(createButton())
-    expect(await screen.findByRole('alert')).toHaveTextContent('LSP 服务器配置无效')
-
-    await user.clear(draft.getByRole('textbox', { name: '名称' }))
-    await user.type(draft.getByRole('textbox', { name: '名称' }), 'foo.env')
-    await user.click(draft.getByRole('button', { name: '添加环境变量' }))
-    await user.type(draft.getByLabelText('键名'), '9BAD')
-    await user.click(createButton())
-    expect(await screen.findByRole('alert')).toHaveTextContent('请检查环境变量的名称和值')
   })
 
   it('rejects duplicate MCP tool names inline and strips non-digits from timeout', async () => {

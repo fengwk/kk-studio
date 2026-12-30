@@ -4,6 +4,7 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinT
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.CREATION_REQUEST_HASH;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.T2;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedThreadBaseline;
+import static fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessStoreFixture.nextFixtureId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -31,7 +32,6 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.util.Locale;
-import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -128,16 +128,16 @@ class PostgresqlJoinCasMissTest {
   }
 
   /** 已提交的 Join 种子：父执行根下一份未匹配的 NOTIFY_PARENT Join。 */
-  private record SeededJoin(UUID childHeadId, UUID childThreadId, UUID invocationId) {}
+  private record SeededJoin(Long childHeadId, Long childThreadId, Long invocationId) {}
 
   private SeededJoin seedUnmatchedJoin() {
     Baseline baseline = seedThreadBaseline(seedStore);
-    UUID invocationId = UUID.randomUUID();
-    UUID childThreadId = SpawnTestSupport.childThreadIdOf(invocationId);
+    Long invocationId = nextFixtureId();
+    Long childThreadId = PostgresqlHarnessStoreFixture.spawnedThreadId(invocationId);
     SpawnTestSupport.acceptAndJoin(
         runtime,
         new SpawnTestSupport.Child(
-            UUID.randomUUID(),
+            nextFixtureId(),
             childThreadId,
             baseline.threadId(),
             new UserMessageCommandPayload(AgentMessage.user("prompt"))),

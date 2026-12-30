@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -61,8 +62,8 @@ stream_epoch=$(printf '%%s' "$command" | sed -n 's/.*"streamEpoch":"\([^"]*\)".*
 if [ -z "$stream_epoch" ]; then exit 31; fi
 printf '{"type":"session","streamEpoch":"%%s","seq":1,"nativeSessionId":"shell-fixture"}\n' "$stream_epoch"
 cd %q
-%q mcp call workspace.large > %q
-if %q lsp goto-definition main.go 1 2> %q; then exit 32; fi
+%q mcp call workspace --tool large > %q
+if %q lsp goto-definition main.go --line 1 2> %q; then exit 32; fi
 touch %q
 while [ ! -f %q ]; do sleep 0.02; done
 printf '{"type":"ended","streamEpoch":"%%s","seq":2,"outcome":{"kind":"completed"}}\n' "$stream_epoch"
@@ -89,12 +90,14 @@ printf '{"type":"ended","streamEpoch":"%%s","seq":2,"outcome":{"kind":"completed
 	defer server.Close()
 	defer unblockMCP()
 
-	const environmentID = "123e4567-e89b-42d3-a456-426614174000"
-	storage, err := temp.Open(cardDir, environmentID)
+	const environmentID = e2eEnvironmentID
+	const executionID int64 = 9007199254740993
+	const controlID int64 = 9007199254740994
+	storage, err := temp.Open(cardDir, e2eDeploymentID, environmentID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	initial, err := config.LoadCardConfig(cardDir, t.TempDir(), environmentID, "https://studio.example", "studio-test-key")
+	initial, err := config.LoadCardConfig(cardDir, t.TempDir(), environmentID, e2eDeploymentID, "https://studio.example", "studio-test-key")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,8 +105,8 @@ printf '{"type":"ended","streamEpoch":"%%s","seq":2,"outcome":{"kind":"completed
 	lspRequests := make(chan executionipc.Request, 1)
 	forwarder := new(executionForwarder)
 	ipc, err := executionipc.Listen(registry, func(ctx context.Context, identity executionipc.Identity, request executionipc.Request) (json.RawMessage, error) {
-		if identity.ExecutionID != "523e4567-e89b-42d3-a456-426614174000" || identity.ControlID != "66666666-6666-4666-8666-666666666666" {
-			t.Errorf("IPC identity does not preserve authorization: execution=%s turn=%s", identity.ExecutionID, identity.ControlID)
+		if identity.ExecutionID != executionID || identity.ControlID != controlID {
+			t.Errorf("IPC identity does not preserve authorization: execution=%d turn=%d", identity.ExecutionID, identity.ControlID)
 		}
 		if request.Operation == executionipc.LSPGotoDefinition {
 			lspRequests <- request
@@ -152,27 +155,27 @@ printf '{"type":"ended","streamEpoch":"%%s","seq":2,"outcome":{"kind":"completed
 	load := func(ctx context.Context, bash string) ([]string, error) {
 		return loadLoginEnvironment(ctx, supervisor, bash)
 	}
-	facade, closeLSP, err := startLanguageServers(ctx, &initial, supervisor, load, &loginPath, &cleanupErr, nil)
+	servers, closeLSP, err := startLanguageServers(ctx, &initial, supervisor, load, &loginPath, &cleanupErr, nil, networks)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer closeLSP()
 	mcpServers := hostmcp.New(ctx, networks, supervisor)
 	defer mcpServers.Close()
-	environmentConfig, err := startEnvironmentConfig(initial, facade, networks, load, &loginPath, &lspConfigurationState{}, mcpServers)
+	environmentConfig, err := startEnvironmentConfig(initial, servers, networks, load, &loginPath, mcpServers)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer environmentConfig.Close()
 
 	control := newLocalCwdRuntimeConnection()
-	control.in <- &protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: proto.String(environmentID), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}}
+	control.in <- &protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: proto.Int64(environmentID), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}}
 	mcpServers.Publish([]*protocol.McpServer{{Id: "workspace", Transport: &protocol.McpServer_Http{
 		Http: &protocol.McpHttp{Url: server.URL},
 	}}})
 	snapshot := &protocol.DaemonConfiguration{}
 	control.in <- &protocol.Envelope{
-		MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: proto.String(environmentID),
+		MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: proto.Int64(environmentID),
 		Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: proto.Int64(1), Config: snapshot}},
 	}
 	hostInfo, err := daemonruntime.DetectHostInfo()
@@ -193,17 +196,16 @@ printf '{"type":"ended","streamEpoch":"%%s","seq":2,"outcome":{"kind":"completed
 	}
 	// Production's shared helper uses this exact attachment path and wraps it with daemon copy/exec.
 	production := productionRuntime{executionForwarder: forwarder}
-	production.attachExecutionTools(runtimeCore, networks, mcpServers, facade, storage, environmentID)
+	production.attachExecutionTools(runtimeCore, networks, mcpServers, servers, storage, environmentID)
 	runtimeDone := make(chan error, 1)
 	go func() { runtimeDone <- runtimeCore.Run(ctx) }()
 	waitForLocalCwd(t, ctx, func() bool { return runtimeCore.AuthorityStatus().Ready })
 
-	executionID := "523e4567-e89b-42d3-a456-426614174000"
 	instanceID := "623e4567-e89b-42d3-a456-426614174000"
 	generation := "723e4567-e89b-42d3-a456-426614174000"
-	controlID := "823e4567-e89b-42d3-a456-426614174000"
-	authorization := &protocol.LocalLaunchAuthorization{ControlId: "66666666-6666-4666-8666-666666666666", ExecutionId: executionID, DaemonInstanceId: instanceID, RouteGeneration: generation, IssuedAtMillis: time.Now().UnixMilli()}
-	start := &protocol.LocalTurnControl{RunId: controlID, RequestId: "start-local-cwd", Action: &protocol.LocalTurnControl_Start{Start: &protocol.LocalTurnStart{
+	runID := int64(9007199254740992)
+	authorization := &protocol.LocalLaunchAuthorization{ControlId: controlID, ExecutionId: executionID, DaemonInstanceId: instanceID, RouteGeneration: generation, IssuedAtMillis: time.Now().UnixMilli()}
+	start := &protocol.LocalTurnControl{RunId: proto.Int64(runID), RequestId: "start-local-cwd", Action: &protocol.LocalTurnControl_Start{Start: &protocol.LocalTurnStart{
 		Plan: &protocol.LocalTurnPlan{Runtime: "claude", Cwd: frozenCWD, Input: "execute the local fixture"}, Authorization: authorization,
 	}}}
 	started := localTurns.Control(ctx, localagent.Route{Instance: instanceID, Generation: generation}, start, true)
@@ -218,7 +220,7 @@ printf '{"type":"ended","streamEpoch":"%%s","seq":2,"outcome":{"kind":"completed
 		t.Fatal("MCP call did not reach the local server")
 	}
 	active := localTurns.Control(ctx, localagent.Route{Instance: instanceID, Generation: generation}, &protocol.LocalTurnControl{
-		RunId: controlID, RequestId: "attach-during-mcp-call",
+		RunId: proto.Int64(runID), RequestId: "attach-during-mcp-call",
 		Action: &protocol.LocalTurnControl_Attach{Attach: &protocol.LocalTurnAttach{Authorization: authorization}},
 	}, false)
 	if active.ErrorCode != "" || active.State != protocol.LocalTurnState_LOCAL_TURN_RUNNING {
@@ -231,7 +233,7 @@ printf '{"type":"ended","streamEpoch":"%%s","seq":2,"outcome":{"kind":"completed
 	})
 	select {
 	case request := <-lspRequests:
-		if !slices.Equal(request.Args, []string{filepath.Join(differentCWD, "main.go"), "1"}) {
+		if !slices.Equal(request.Args, []string{filepath.Join(differentCWD, "main.go"), "--line", "1"}) {
 			t.Fatalf("goto-definition arguments = %q", request.Args)
 		}
 	default:
@@ -241,7 +243,7 @@ printf '{"type":"ended","streamEpoch":"%%s","seq":2,"outcome":{"kind":"completed
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(diagnostics) != "kk-cli: LSP is not configured for this environment\n" {
+	if string(diagnostics) != "kk-cli: LSP server 'gopls' is unavailable: NO_INSTALL_PLAN\n" {
 		t.Fatalf("Local LSP diagnostic = %q", diagnostics)
 	}
 	stdout, err := os.ReadFile(outputFile)
@@ -249,7 +251,7 @@ printf '{"type":"ended","streamEpoch":"%%s","seq":2,"outcome":{"kind":"completed
 		t.Fatal(err)
 	}
 	resultPath := strings.TrimSpace(string(stdout))
-	root := filepath.Join(frozenCWD, ".kk-studio", "temp", environmentID)
+	root := filepath.Join(frozenCWD, ".kk-studio", "temp", e2eDeploymentID, strconv.FormatInt(environmentID, 10))
 	if relative, err := filepath.Rel(root, resultPath); !filepath.IsAbs(resultPath) || err != nil || !filepath.IsLocal(relative) || len(strings.Split(relative, string(os.PathSeparator))) != 2 {
 		t.Fatalf("materialized MCP result path = %q, want absolute path in entry under %q", resultPath, root)
 	}
@@ -266,7 +268,7 @@ printf '{"type":"ended","streamEpoch":"%%s","seq":2,"outcome":{"kind":"completed
 	}
 	waitForLocalCwd(t, ctx, func() bool {
 		return localTurns.Control(ctx, localagent.Route{Instance: instanceID, Generation: generation}, &protocol.LocalTurnControl{
-			RunId: controlID, RequestId: "attach-after-completion",
+			RunId: proto.Int64(runID), RequestId: "attach-after-completion",
 			Action: &protocol.LocalTurnControl_Attach{Attach: &protocol.LocalTurnAttach{Authorization: authorization}},
 		}, false).State == protocol.LocalTurnState_LOCAL_TURN_EXITED
 	})
@@ -363,7 +365,14 @@ func (c *localCwdRuntimeConnection) CapabilityEnabled(string) bool { return true
 func (c *localCwdRuntimeConnection) SendManagement(context.Context, *protocol.Envelope) error {
 	return nil
 }
-func (c *localCwdRuntimeConnection) SendBusiness(context.Context, *protocol.Envelope) error {
+func (c *localCwdRuntimeConnection) SendBusiness(ctx context.Context, message *protocol.Envelope) error {
+	if call := message.GetExecutionCall(); call != nil && call.GetOperation() == "mcp.list" && len(call.Args) == 1 && call.Args[0] == "workspace" {
+		select {
+		case c.in <- &protocol.Envelope{MessageType: protocol.MessageType_EXECUTION_RESULT, EnvironmentId: message.EnvironmentId, InvocationId: message.InvocationId, Payload: &protocol.Envelope_ExecutionResult{ExecutionResult: &protocol.ExecutionResult{Outcome: &protocol.ExecutionResult_ResultJson{ResultJson: `{"server":"workspace"}`}}}}:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 	return nil
 }
 func (c *localCwdRuntimeConnection) Send(context.Context, *protocol.Envelope) error { return nil }

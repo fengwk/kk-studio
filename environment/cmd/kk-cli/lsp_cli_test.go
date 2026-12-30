@@ -28,7 +28,7 @@ func TestLSPConfigCommandEmitsConfigurationSection(t *testing.T) {
 
 	var out, stderr bytes.Buffer
 	args := []string{"--lsp-config", lsp.TypeScriptProfileID, library}
-	handled, code := runMaintenance(context.Background(), args, &out, &stderr)
+	handled, code := runLSPCLI(context.Background(), args, &out, &stderr)
 	if !handled || code != 0 || stderr.Len() != 0 {
 		t.Fatalf("lsp config code=%d stdout=%q stderr=%q", code, out.String(), stderr.String())
 	}
@@ -67,7 +67,7 @@ func TestLSPConfigCommandRejectsMissingLoginTool(t *testing.T) {
 
 	var out, stderr bytes.Buffer
 	args := []string{"--lsp-config", lsp.TypeScriptProfileID, library}
-	handled, code := runMaintenance(context.Background(), args, &out, &stderr)
+	handled, code := runLSPCLI(context.Background(), args, &out, &stderr)
 	if !handled || code != 1 || !strings.Contains(stderr.String(), "LSP configuration unavailable") {
 		t.Fatalf("lsp config code=%d stdout=%q stderr=%q", code, out.String(), stderr.String())
 	}
@@ -98,7 +98,7 @@ func TestInstallLSPCommandUsesLoginEnvironmentNPM(t *testing.T) {
 	library := t.TempDir()
 	var out, stderr bytes.Buffer
 	args := []string{"--install-lsp", lsp.TypeScriptProfileID, library}
-	handled, code := runMaintenance(context.Background(), args, &out, &stderr)
+	handled, code := runLSPCLI(context.Background(), args, &out, &stderr)
 	if !handled || code != 0 || stderr.Len() != 0 {
 		t.Fatalf("lsp install code=%d stdout=%q stderr=%q", code, out.String(), stderr.String())
 	}

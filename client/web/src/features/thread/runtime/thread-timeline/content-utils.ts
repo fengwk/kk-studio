@@ -1,5 +1,6 @@
-import { translate } from '@/shared/i18n'
 import { isCanonicalUuid } from '@/shared/lib/uuid'
+import { isCanonicalPositiveSigned64 } from '@/shared/lib/decimal'
+import { translate } from '@/shared/i18n'
 import { getString, stringifyJson } from '@/shared/lib/value'
 import { isImageTier } from '@/features/thread/runtime/state/thread-message-validation'
 import type {
@@ -17,7 +18,7 @@ export function toDialogueContents(
     if (text.trim()) {
       return [{ type: 'text', text }]
     }
-    if (content.type === 'temp_file' && isCanonicalUuid(content.receiptId) && typeof content.name === 'string') {
+    if (content.type === 'temp_file' && isCanonicalPositiveSigned64(content.receiptId) && typeof content.name === 'string') {
       return [{ type: 'temp_file', name: content.name, receiptId: content.receiptId }]
     }
     const { imageTier } = content
@@ -84,14 +85,14 @@ export function formatJsonContent(value: unknown): string {
 
 /**
  * 规范的 resource content -> attachment：`{type:'resource', uri, mediaType, name, size,
- * sha256, preview?}` 与 durable `{type:'resource', blobId, name, preview?}`。
+ * sha256, preview?}` 与 durable `{type:'resource', fileToken, name, preview?}`。
  * URI 是稳定的展示/链接标识；file:/s3: URI 不会被当作 base64 负载。
- * blobId 资源不携带 URI——预览/下载 URL 只在渲染时通过 storage service 解析。
+ * fileToken 资源不携带 URI——预览/下载 URL 只在渲染时通过 storage service 解析。
  */
 export function toResourceAttachment(content: Record<string, unknown>): ToolAttachment[] {
   const type = getString(content.type)
-  const blobId = getString(content.blobId)
-  if (type === 'resource' && blobId.trim()) {
+  const fileToken = getString(content.fileToken)
+  if (type === 'resource' && isCanonicalUuid(fileToken)) {
     const name = getString(content.name)
     if (!name.trim()) {
       return []
@@ -103,7 +104,7 @@ export function toResourceAttachment(content: Record<string, unknown>): ToolAtta
         name,
         mime: mediaType,
         data: '',
-        blobId,
+        fileToken,
         preview: getString(content.preview) || undefined,
         size: numberField(content, 'size', 'sizeBytes') || null,
       },

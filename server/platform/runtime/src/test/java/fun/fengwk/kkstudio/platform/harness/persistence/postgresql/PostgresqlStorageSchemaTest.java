@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.persistence.postgresql;
 
+import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport.applyBaseline;
 import static fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport.assertTransactionConstraintViolation;
 import static fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport.newConnection;
@@ -16,7 +17,6 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.HashSet;
 import java.util.Set;
-import java.util.UUID;
 
 /**
  * {@code storage_blob}/{@code storage_upload} 的 schema 约束与注释完整性。
@@ -41,31 +41,31 @@ class PostgresqlStorageSchemaTest extends PostgresSchemaSupport {
       assertTransactionConstraintViolation(
           conn,
           "ck_storage_blob_sha256",
-          () -> insertBlob(conn, UUID.randomUUID(), "xyz", 1L, "image/png", 1L));
+          () -> insertBlob(conn, nextTestId(), "xyz", 1L, "image/png", 1L));
       assertTransactionConstraintViolation(
           conn,
           "ck_storage_blob_size_nonneg",
-          () -> insertBlob(conn, UUID.randomUUID(), sha256, -1L, "image/png", 1L));
+          () -> insertBlob(conn, nextTestId(), sha256, -1L, "image/png", 1L));
       assertTransactionConstraintViolation(
           conn,
           "ck_storage_blob_media_type_nonblank",
-          () -> insertBlob(conn, UUID.randomUUID(), sha256, 1L, "  ", 1L));
+          () -> insertBlob(conn, nextTestId(), sha256, 1L, "  ", 1L));
       assertTransactionConstraintViolation(
           conn,
           "ck_storage_blob_dimensions_pair",
-          () -> insertBlob(conn, UUID.randomUUID(), sha256, 1L, "image/png", 1L, 640, null));
+          () -> insertBlob(conn, nextTestId(), sha256, 1L, "image/png", 1L, 640, null));
       assertTransactionConstraintViolation(
           conn,
           "ck_storage_blob_dimensions_positive",
-          () -> insertBlob(conn, UUID.randomUUID(), sha256, 1L, "image/png", 1L, 0, 0));
+          () -> insertBlob(conn, nextTestId(), sha256, 1L, "image/png", 1L, 0, 0));
       assertTransactionConstraintViolation(
           conn,
           "ck_storage_blob_duration_positive",
-          () -> insertBlob(conn, UUID.randomUUID(), sha256, 1L, "image/png", 1L, 0L));
+          () -> insertBlob(conn, nextTestId(), sha256, 1L, "image/png", 1L, 0L));
       assertTransactionConstraintViolation(
           conn,
           "ck_storage_blob_ref_count_nonnegative",
-          () -> insertBlob(conn, UUID.randomUUID(), sha256, 1L, "image/png", -1L));
+          () -> insertBlob(conn, nextTestId(), sha256, 1L, "image/png", -1L));
     }
   }
 
@@ -76,8 +76,8 @@ class PostgresqlStorageSchemaTest extends PostgresSchemaSupport {
   @Test
   void storageBlobDedupAppliesOnlyToPositiveReferences() throws SQLException {
     String sha256 = "b".repeat(64);
-    UUID first = UUID.randomUUID();
-    UUID second = UUID.randomUUID();
+    Long first = nextTestId();
+    Long second = nextTestId();
     try (Connection conn = newConnection()) {
       insertBlob(conn, first, sha256, 10L, "image/png", 1L);
       assertTransactionConstraintViolation(
@@ -85,7 +85,7 @@ class PostgresqlStorageSchemaTest extends PostgresSchemaSupport {
           "uk_storage_blob_positive_hash",
           () -> insertBlob(conn, second, sha256, 10L, "image/png", 1L));
       // 零引用行不参与去重，新引用可使用新的 blob 行。
-      insertBlob(conn, UUID.randomUUID(), sha256, 10L, "image/png", 0L);
+      insertBlob(conn, nextTestId(), sha256, 10L, "image/png", 0L);
       assertEquals(
           2L, queryLong(conn, "select count(*) from storage_blob where sha256 = '" + sha256 + "'"));
     }
@@ -99,20 +99,20 @@ class PostgresqlStorageSchemaTest extends PostgresSchemaSupport {
       assertTransactionConstraintViolation(
           conn,
           "ck_storage_upload_filename_nonblank",
-          () -> insertUpload(conn, UUID.randomUUID(), "  ", "image/png", 1L, sha256));
+          () -> insertUpload(conn, nextTestId(), "  ", "image/png", 1L, sha256));
       assertTransactionConstraintViolation(
           conn,
           "ck_storage_upload_media_type_nonblank",
-          () -> insertUpload(conn, UUID.randomUUID(), "a.png", "", 1L, sha256));
+          () -> insertUpload(conn, nextTestId(), "a.png", "", 1L, sha256));
       assertTransactionConstraintViolation(
           conn,
           "ck_storage_upload_size_nonneg",
-          () -> insertUpload(conn, UUID.randomUUID(), "a.png", "image/png", -1L, sha256));
+          () -> insertUpload(conn, nextTestId(), "a.png", "image/png", -1L, sha256));
       assertTransactionConstraintViolation(
           conn,
           "ck_storage_upload_sha256",
-          () -> insertUpload(conn, UUID.randomUUID(), "a.png", "image/png", 1L, "not-a-hash"));
-      insertUpload(conn, UUID.randomUUID(), "lease.png", "image/png", 1L, sha256);
+          () -> insertUpload(conn, nextTestId(), "a.png", "image/png", 1L, "not-a-hash"));
+      insertUpload(conn, nextTestId(), "lease.png", "image/png", 1L, sha256);
       assertTransactionConstraintViolation(
           conn,
           "ck_storage_upload_cleanup_pair",
@@ -129,8 +129,8 @@ class PostgresqlStorageSchemaTest extends PostgresSchemaSupport {
   @Test
   void storageUploadBlobForeignKeyRestrictsNotCascades() throws SQLException {
     String sha256 = "d".repeat(64);
-    UUID blobId = UUID.randomUUID();
-    UUID uploadId = UUID.randomUUID();
+    Long blobId = nextTestId();
+    Long uploadId = nextTestId();
     try (Connection conn = newConnection()) {
       insertBlob(conn, blobId, sha256, 5L, "image/png", 1L);
       insertUpload(conn, uploadId, "a.png", "image/png", 5L, sha256, blobId);
@@ -337,14 +337,14 @@ class PostgresqlStorageSchemaTest extends PostgresSchemaSupport {
   }
 
   private static void insertBlob(
-      Connection conn, UUID id, String sha256, long size, String mediaType, long refCount)
+      Connection conn, Long id, String sha256, long size, String mediaType, long refCount)
       throws SQLException {
     insertBlob(conn, id, sha256, size, mediaType, refCount, null, null, null);
   }
 
   private static void insertBlob(
       Connection conn,
-      UUID id,
+      Long id,
       String sha256,
       long size,
       String mediaType,
@@ -357,7 +357,7 @@ class PostgresqlStorageSchemaTest extends PostgresSchemaSupport {
 
   private static void insertBlob(
       Connection conn,
-      UUID id,
+      Long id,
       String sha256,
       long size,
       String mediaType,
@@ -369,7 +369,7 @@ class PostgresqlStorageSchemaTest extends PostgresSchemaSupport {
 
   private static void insertBlob(
       Connection conn,
-      UUID id,
+      Long id,
       String sha256,
       long size,
       String mediaType,
@@ -395,19 +395,19 @@ class PostgresqlStorageSchemaTest extends PostgresSchemaSupport {
   }
 
   private static void insertUpload(
-      Connection conn, UUID id, String filename, String mediaType, long size, String sha256)
+      Connection conn, Long id, String filename, String mediaType, long size, String sha256)
       throws SQLException {
     insertUpload(conn, id, filename, mediaType, size, sha256, null);
   }
 
   private static void insertUpload(
       Connection conn,
-      UUID id,
+      Long id,
       String filename,
       String mediaType,
       long size,
       String sha256,
-      UUID blobId)
+      Long blobId)
       throws SQLException {
     // 过期事实是 created_at + 当前 upload TTL，非持久列；因此这里只写声明字段与 created_at。
     try (PreparedStatement ps =
@@ -416,7 +416,7 @@ class PostgresqlStorageSchemaTest extends PostgresSchemaSupport {
                 + " declared_media_type, declared_size_bytes, declared_sha256, created_at)"
                 + " values (?, ?, ?, ?, ?, ?, ?, current_timestamp)")) {
       ps.setObject(1, id);
-      ps.setObject(2, UUID.randomUUID());
+      ps.setObject(2, nextTestId());
       ps.setObject(3, blobId);
       ps.setString(4, filename);
       ps.setString(5, mediaType);
@@ -426,7 +426,7 @@ class PostgresqlStorageSchemaTest extends PostgresSchemaSupport {
     }
   }
 
-  private static void deleteBlob(Connection conn, UUID id) throws SQLException {
+  private static void deleteBlob(Connection conn, Long id) throws SQLException {
     try (PreparedStatement ps = conn.prepareStatement("delete from storage_blob where id = ?")) {
       ps.setObject(1, id);
       ps.executeUpdate();

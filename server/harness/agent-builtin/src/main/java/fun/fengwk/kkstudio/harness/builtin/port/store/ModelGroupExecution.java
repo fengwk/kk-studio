@@ -12,14 +12,16 @@ import java.util.Set;
  * <p>冷却判断在每次候选选择时读取当前 PostgreSQL 状态，但成员列表与每个成员的执行身份只来自本对象；因此调用中途的组配置更新不会混入本次调用。
  */
 public record ModelGroupExecution(
-    String groupRef,
+    Long groupRef,
     long groupVersion,
     List<ModelGroupMemberExecution> members,
     Set<Integer> fallbackStatusCodes,
     int cooldownSeconds) {
 
   public ModelGroupExecution {
-    groupRef = requireRef(groupRef, "groupRef");
+    if (groupRef == null || groupRef <= 0) {
+      throw new IllegalArgumentException("groupRef must be positive");
+    }
     if (groupVersion < 0) {
       throw new IllegalArgumentException("groupVersion must not be negative");
     }
@@ -42,13 +44,5 @@ public record ModelGroupExecution(
     if (cooldownSeconds < 0) {
       throw new IllegalArgumentException("cooldownSeconds must not be negative");
     }
-  }
-
-  private static String requireRef(String value, String field) {
-    Objects.requireNonNull(value, field);
-    if (value.isBlank() || !value.equals(value.strip())) {
-      throw new IllegalArgumentException(field + " must be canonical non-blank text");
-    }
-    return value;
   }
 }

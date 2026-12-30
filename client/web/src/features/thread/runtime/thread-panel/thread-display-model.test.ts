@@ -5,9 +5,9 @@ import type { HarnessBranchSettingsDTO } from '@/shared/api/generated/contracts'
 import type { BranchDraft } from '@/features/thread/thread-settings'
 import type { ThreadComposerModelOption } from './thread-composer-control-types'
 
-const MODEL_ID = '11111111-1111-4111-8111-111111111111'
-const OTHER_ID = '22222222-2222-4222-8222-222222222222'
-const AGENT_ID = '33333333-3333-4333-8333-333333333333'
+const MODEL_ID = '286349917998447377'
+const OTHER_ID = '572699835996894754'
+const AGENT_ID = '859049753995342131'
 
 const models: ThreadComposerModelOption[] = [
   {
@@ -118,8 +118,8 @@ describe('resolveDisplayModel', () => {
     const result = resolveDisplayModel({
       ...base,
       activeTurn: false,
-      threadSettings: settings({ agentId: '44444444-4444-4444-8444-444444444444' }),
-      selectedAgent: agent({ id: '55555555-5555-4555-8555-555555555555', variant: 'high' }),
+      threadSettings: settings({ agentId: '1145399671993789508' }),
+      selectedAgent: agent({ id: '1431749589992236885', variant: 'high' }),
     })
     expect(result).toMatchObject({
       driver: 'builtin',
@@ -133,9 +133,9 @@ describe('resolveDisplayModel', () => {
     const result = resolveDisplayModel({
       ...base,
       activeTurn: false,
-      threadSettings: settings({ agentId: '44444444-4444-4444-8444-444444444444' }),
+      threadSettings: settings({ agentId: '1145399671993789508' }),
       selectedAgent: agent({
-        id: '55555555-5555-4555-8555-555555555555', driver: 'local', model: 'sonnet', effort: 'low',
+        id: '1431749589992236885', driver: 'local', model: 'sonnet', effort: 'low',
       }),
     })
     expect(result).toMatchObject({ driver: 'local', overrideActive: false, modelLabel: 'sonnet (low)' })
@@ -172,7 +172,7 @@ describe('resolveDisplayModel', () => {
       ...base,
       activeTurn: false,
       threadSettings: settings({ modelName: null, variant: null }),
-      selectedAgent: agent({ defaultModelId: '66666666-6666-4666-8666-666666666666' }),
+      selectedAgent: agent({ defaultModelId: '1718099507990684262' }),
     }).modelLabel).toBe('已删除的模型')
   })
 
@@ -180,9 +180,9 @@ describe('resolveDisplayModel', () => {
     expect(resolveDisplayModel({
       ...base,
       activeTurn: false,
-      threadSettings: settings({ agentId: '44444444-4444-4444-8444-444444444444' }),
+      threadSettings: settings({ agentId: '1145399671993789508' }),
       selectedAgent: agent({
-        id: '55555555-5555-4555-8555-555555555555', driver: 'local', model: null, effort: null,
+        id: '1431749589992236885', driver: 'local', model: null, effort: null,
       }),
     }).modelLabel).toBe('Agent 默认值')
   })

@@ -7,12 +7,10 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.common.id.UuidOrder;
 
 import java.util.Collection;
 import java.util.List;
 import java.util.TreeSet;
-import java.util.UUID;
 
 /**
  * After authorization, serialize admission with operation applicants in the same transaction. Keep
@@ -29,16 +27,16 @@ public class ThreadOperationAdmission {
     this.guard = guard;
   }
 
-  public void requireFree(UUID threadId) {
+  public void requireFree(Long threadId) {
     lockAndCheckSource(threadId, "for key share of s");
   }
 
   /** Branch and fork creation need the session update lock; taking key share first can deadlock. */
-  public void requireFreeForBranch(UUID threadId) {
+  public void requireFreeForBranch(Long threadId) {
     lockAndCheckSource(threadId, "for update of s");
   }
 
-  private void lockAndCheckSource(UUID threadId, String sessionLock) {
+  private void lockAndCheckSource(Long threadId, String sessionLock) {
     lockTree(threadId);
     jdbc.sql(
             """
@@ -47,7 +45,7 @@ public class ThreadOperationAdmission {
         """
                 + sessionLock)
         .param("thread", threadId)
-        .query(UUID.class)
+        .query(Long.class)
         .optional()
         .orElseThrow(() -> DomainException.notFound("thread"));
     lockAndCheck(threadId);
@@ -57,20 +55,20 @@ public class ThreadOperationAdmission {
    * The caller holds the product session placement lock, excluding new public roots. Returns locked
    * roots.
    */
-  public List<UUID> requireFreeSession(UUID sessionId) {
-    List<UUID> roots =
+  public List<Long> requireFreeSession(Long sessionId) {
+    List<Long> roots =
         jdbc.sql(
                 """
         select id from harness_thread where session_id = :session and kind = 'USER'
           and root_thread_id = id order by id
         """)
             .param("session", sessionId)
-            .query(UUID.class)
+            .query(Long.class)
             .list();
     roots.forEach(this::lockTree);
     jdbc.sql("select id from harness_session where id = :session for update")
         .param("session", sessionId)
-        .query(UUID.class)
+        .query(Long.class)
         .single();
     roots.forEach(this::lockAndCheck);
     return List.copyOf(roots);
@@ -79,48 +77,48 @@ public class ThreadOperationAdmission {
   /**
    * Locks the given Thread roots in canonical tree → session → thread order without consulting the
    * occupancy guard. Used by the operation that already owns its occupancy (or is about to acquire
-   * it before commit); advisory tree keys are locked in ascending UUID order before session and
-   * thread row locks, and callers acquire any Work row lock only afterwards.
+   * it before commit); advisory tree keys are locked in ascending numeric ID order before session
+   * and thread row locks, and callers acquire any Work row lock only afterwards.
    */
-  public void lockOwnedThreads(Collection<UUID> threadIds) {
+  public void lockOwnedThreads(Collection<Long> threadIds) {
     if (threadIds == null || threadIds.isEmpty()) {
       throw new IllegalArgumentException("Owned threads must be non-empty");
     }
-    var ordered = new TreeSet<UUID>(UuidOrder.COMPARATOR);
+    var ordered = new TreeSet<Long>();
     ordered.addAll(threadIds);
     ordered.forEach(this::lockTree);
-    var sessions = new TreeSet<UUID>(UuidOrder.COMPARATOR);
+    var sessions = new TreeSet<Long>();
     sessions.addAll(
         jdbc.sql("select distinct session_id from harness_thread where id in (:threads)")
             .param("threads", ordered)
-            .query(UUID.class)
+            .query(Long.class)
             .list());
-    for (UUID session : sessions) {
+    for (Long session : sessions) {
       jdbc.sql("select id from harness_session where id = :session for key share")
           .param("session", session)
-          .query(UUID.class)
+          .query(Long.class)
           .optional()
           .orElseThrow(() -> DomainException.notFound("session"));
     }
-    for (UUID thread : ordered) {
+    for (Long thread : ordered) {
       jdbc.sql("select id from harness_thread where id = :thread for update")
           .param("thread", thread)
-          .query(UUID.class)
+          .query(Long.class)
           .optional()
           .orElseThrow(() -> DomainException.notFound("thread"));
     }
   }
 
-  private void lockAndCheck(UUID threadId) {
+  private void lockAndCheck(Long threadId) {
     jdbc.sql("select id from harness_thread where id = :thread for update")
         .param("thread", threadId)
-        .query(UUID.class)
+        .query(Long.class)
         .single();
     guard.requireFree(threadId);
   }
 
   /** Same transaction advisory key as PostgresqlHarnessLocks.lockTree. */
-  private void lockTree(UUID rootThreadId) {
+  private void lockTree(Long rootThreadId) {
     jdbc.sql(
             "select true from pg_advisory_xact_lock(hashtextextended('harness-tree:' || cast(:root as text), 0))")
         .param("root", rootThreadId)

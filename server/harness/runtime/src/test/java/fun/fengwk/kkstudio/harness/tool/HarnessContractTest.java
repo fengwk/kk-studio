@@ -13,6 +13,7 @@ import fun.fengwk.kkstudio.common.schema.IntegerSchema;
 import fun.fengwk.kkstudio.common.schema.StringSchema;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityDescriptor;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityId;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -20,7 +21,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 import java.util.function.Consumer;
 
 /** Tool 契约、执行请求与上下文测试。 */
@@ -82,16 +82,16 @@ class HarnessContractTest {
   /** 验证 ToolExecutionContext 的会话/执行根/assistant 入口/冻结能力快照与完整非空校验。 */
   @Test
   void toolExecutionContextValidatesNonNull() {
-    UUID invocationId = UUID.randomUUID();
-    UUID threadId = UUID.randomUUID();
-    UUID rootSessionId = UUID.randomUUID();
+    Long invocationId = TestIds.id(25001L);
+    Long threadId = TestIds.id(25002L);
+    Long rootSessionId = TestIds.id(25003L);
     Instant now = Instant.now();
     TurnMediaCapabilities capabilities = TurnMediaCapabilities.NONE;
     BoundEnvironment env = new DummyBoundEnvironment();
 
     ToolExecutionContext ctxWithEnv =
         new ToolExecutionContext(
-            invocationId, threadId, rootSessionId, now, capabilities, Optional.of(env));
+            invocationId, threadId, rootSessionId, now, capabilities, Optional.of(env), null);
     assertEquals(invocationId, ctxWithEnv.invocationId());
     assertEquals(threadId, ctxWithEnv.threadId());
     assertEquals(rootSessionId, ctxWithEnv.rootSessionId());
@@ -101,7 +101,7 @@ class HarnessContractTest {
 
     ToolExecutionContext ctxWithoutEnv =
         new ToolExecutionContext(
-            invocationId, threadId, rootSessionId, now, capabilities, Optional.empty());
+            invocationId, threadId, rootSessionId, now, capabilities, Optional.empty(), null);
     assertFalse(ctxWithoutEnv.environment().isPresent());
 
     // 完整非空校验
@@ -109,27 +109,27 @@ class HarnessContractTest {
         NullPointerException.class,
         () ->
             new ToolExecutionContext(
-                null, threadId, rootSessionId, now, capabilities, Optional.empty()));
+                null, threadId, rootSessionId, now, capabilities, Optional.empty(), null));
     assertThrows(
         NullPointerException.class,
         () ->
             new ToolExecutionContext(
-                invocationId, null, rootSessionId, now, capabilities, Optional.empty()));
+                invocationId, null, rootSessionId, now, capabilities, Optional.empty(), null));
     assertThrows(
         NullPointerException.class,
         () ->
             new ToolExecutionContext(
-                invocationId, threadId, null, now, capabilities, Optional.empty()));
+                invocationId, threadId, null, now, capabilities, Optional.empty(), null));
     assertThrows(
         NullPointerException.class,
         () ->
             new ToolExecutionContext(
-                invocationId, threadId, rootSessionId, null, capabilities, Optional.empty()));
+                invocationId, threadId, rootSessionId, null, capabilities, Optional.empty(), null));
     assertThrows(
         NullPointerException.class,
         () ->
             new ToolExecutionContext(
-                invocationId, threadId, rootSessionId, now, null, Optional.empty()));
+                invocationId, threadId, rootSessionId, now, null, Optional.empty(), null));
     assertThrows(
         NullPointerException.class,
         () ->
@@ -139,7 +139,8 @@ class HarnessContractTest {
                 rootSessionId,
                 now,
                 capabilities,
-                (Optional<BoundEnvironment>) null));
+                (Optional<BoundEnvironment>) null,
+                null));
   }
 
   /** 验证 BoundEnvironment 执行窄能力契约。 */

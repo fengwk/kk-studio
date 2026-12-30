@@ -9,8 +9,6 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.common.id.UuidOrder;
-import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.mux.MuxSession;
 import fun.fengwk.kkstudio.mux.MuxStream;
@@ -80,9 +78,9 @@ import java.util.stream.Collectors;
 public class SkillRelay implements EnvironmentSkillSync {
 
   record Request(
-      UUID environmentId, UUID daemonInstanceId, List<UUID> required, boolean refreshInstalled) {}
+      Long environmentId, UUID daemonInstanceId, List<Long> required, boolean refreshInstalled) {}
 
-  record ListRequest(UUID environmentId, UUID daemonInstanceId) {}
+  record ListRequest(Long environmentId, UUID daemonInstanceId) {}
 
   record Response(List<Installed> installed) {}
 
@@ -205,9 +203,9 @@ public class SkillRelay implements EnvironmentSkillSync {
    * @return the final installations: only allowed skills, with every required one up to date
    */
   @Override
-  public List<Installed> sync(HostStamp stamp, List<UUID> required, boolean refreshInstalled) {
+  public List<Installed> sync(HostStamp stamp, List<Long> required, boolean refreshInstalled) {
     Objects.requireNonNull(stamp, "stamp");
-    List<UUID> requested = List.copyOf(required);
+    List<Long> requested = List.copyOf(required);
     ClusterOwnerRoute route = route(stamp);
     return route.local()
         ? syncOnOwner(stamp, requested, refreshInstalled)
@@ -277,7 +275,7 @@ public class SkillRelay implements EnvironmentSkillSync {
     return respond(() -> listOnOwner(stamp));
   }
 
-  private static HostStamp stamp(UUID environmentId, UUID daemonInstanceId) throws NodeRpc.Failure {
+  private static HostStamp stamp(Long environmentId, UUID daemonInstanceId) throws NodeRpc.Failure {
     if (environmentId == null || daemonInstanceId == null) {
       throw incompleteRequest();
     }
@@ -315,8 +313,8 @@ public class SkillRelay implements EnvironmentSkillSync {
   }
 
   private List<Installed> syncOnOwner(
-      HostStamp stamp, List<UUID> required, boolean refreshInstalled) {
-    UUID environmentId = stamp.environmentId().value();
+      HostStamp stamp, List<Long> required, boolean refreshInstalled) {
+    Long environmentId = stamp.environmentId().value();
     return runOnOwner(
         stamp,
         timeout,
@@ -333,7 +331,7 @@ public class SkillRelay implements EnvironmentSkillSync {
   private List<Installed> runOnOwner(HostStamp stamp, Duration limit, Exchange exchange) {
     ReadDeadline deadline = ReadDeadline.after(limit);
     routes.requireLocal(stamp);
-    UUID environmentId = stamp.environmentId().value();
+    Long environmentId = stamp.environmentId().value();
     // Only a Daemon whose file capability matches this Studio's version has it enabled.
     if (!registry.supportsReadyCapability(
         stamp.environmentId(), stamp.daemonInstanceId(), "file")) {
@@ -463,18 +461,18 @@ public class SkillRelay implements EnvironmentSkillSync {
 
   private List<Installed> synchronize(
       MuxStream file,
-      UUID environmentId,
-      List<UUID> required,
+      Long environmentId,
+      List<Long> required,
       boolean refreshInstalled,
       ReadDeadline deadline)
       throws IOException {
-    Map<UUID, Installed> before = firstInventory(file);
+    Map<Long, Installed> before = firstInventory(file);
     // Read under that lock, so a synchronization that waited cannot apply an outdated list.
-    Map<UUID, Asset> allowed =
+    Map<Long, Asset> allowed =
         plans.allowed(environmentId).stream()
             .collect(Collectors.toMap(Asset::id, Function.identity()));
-    Set<UUID> wanted = new HashSet<>(required);
-    for (UUID id : required) {
+    Set<Long> wanted = new HashSet<>(required);
+    for (Long id : required) {
       if (!allowed.containsKey(id)) {
         throw DomainException.forbidden(
             NOT_ALLOWED, "Skill " + label(id, before, allowed) + " is not allowed here");
@@ -487,19 +485,15 @@ public class SkillRelay implements EnvironmentSkillSync {
         wanted.stream()
             .map(allowed::get)
             .filter(asset -> !matches(asset, before.get(asset.id())))
-            .sorted(Comparator.comparing(Asset::id, UuidOrder.COMPARATOR))
+            .sorted(Comparator.comparing(Asset::id))
             .toList();
     SkillSyncPlan.Builder plan = SkillSyncPlan.newBuilder();
-    before.keySet().stream()
-        .filter(allowed::containsKey)
-        .sorted(UuidOrder.COMPARATOR)
-        .map(UUID::toString)
-        .forEach(plan::addRetainIds);
+    before.keySet().stream().filter(allowed::containsKey).sorted().forEach(plan::addRetainIds);
     for (Asset asset : install) {
       requireValidPackage(asset);
       plan.addInstall(
           SkillPackage.newBuilder()
-              .setId(asset.id().toString())
+              .setId(asset.id())
               .setSha256(asset.sha256())
               .setSize(asset.size())
               .setName(asset.name()));
@@ -514,17 +508,17 @@ public class SkillRelay implements EnvironmentSkillSync {
     if (file.input().read() != -1) {
       throw invalidInventory();
     }
-    Map<UUID, Installed> after = installed(result);
-    if (!result.getFailedId().isEmpty() || !result.getErrorCode().isEmpty()) {
+    Map<Long, Installed> after = installed(result);
+    if (result.hasFailedId() || !result.getErrorCode().isEmpty()) {
       throw daemonFailure(result, before, allowed);
     }
-    for (UUID id : after.keySet()) {
+    for (Long id : after.keySet()) {
       if (!allowed.containsKey(id)) {
         throw DomainException.conflict(
             INSTALL_FAILED, "Skill " + label(id, before, after, allowed) + " was not removed");
       }
     }
-    for (UUID id : wanted) {
+    for (Long id : wanted) {
       if (!matches(allowed.get(id), after.get(id))) {
         throw DomainException.conflict(
             INSTALL_FAILED, "Skill " + allowed.get(id).name() + " was not installed");
@@ -535,7 +529,7 @@ public class SkillRelay implements EnvironmentSkillSync {
 
   /** FIN in place of a plan ends the stream before the Daemon retains, deletes or installs. */
   private static List<Installed> list(MuxStream file) throws IOException {
-    Map<UUID, Installed> installed = firstInventory(file);
+    Map<Long, Installed> installed = firstInventory(file);
     file.output().close();
     if (file.input().read() != -1) {
       throw invalidInventory();
@@ -543,14 +537,14 @@ public class SkillRelay implements EnvironmentSkillSync {
     return List.copyOf(installed.values());
   }
 
-  private static Map<UUID, Installed> firstInventory(MuxStream file) throws IOException {
+  private static Map<Long, Installed> firstInventory(MuxStream file) throws IOException {
     // The Daemon acknowledges once it holds the Environment's skill lock.
     if (!"READY".equals(FileReply.parseFrom(file.awaitAcknowledgment()).getStatus())) {
       throw DomainException.unavailable(
           UNAVAILABLE, "The Environment Daemon refused the skill request");
     }
     SkillInventory inventory = readInventory(file.input());
-    if (!inventory.getFailedId().isEmpty() || !inventory.getErrorCode().isEmpty()) {
+    if (inventory.hasFailedId() || !inventory.getErrorCode().isEmpty()) {
       throw invalidInventory();
     }
     return installed(inventory);
@@ -654,17 +648,17 @@ public class SkillRelay implements EnvironmentSkillSync {
   }
 
   private static DomainException daemonFailure(
-      SkillInventory result, Map<UUID, Installed> before, Map<UUID, Asset> allowed) {
+      SkillInventory result, Map<Long, Installed> before, Map<Long, Asset> allowed) {
     String code = result.getErrorCode();
     if (!ERROR_CODE.matcher(code).matches()) {
       throw invalidInventory();
     }
-    if (result.getFailedId().isEmpty()) {
+    if (!result.hasFailedId()) {
       return DomainException.conflict(
           INSTALL_FAILED, "The Environment Daemon could not synchronize its skills: " + code);
     }
-    UUID id = Uuids.parseCanonicalOrNull(result.getFailedId());
-    if (id == null) {
+    Long id = result.getFailedId();
+    if (id <= 0) {
       throw invalidInventory();
     }
     return DomainException.conflict(
@@ -675,13 +669,13 @@ public class SkillRelay implements EnvironmentSkillSync {
             + code);
   }
 
-  private static String label(UUID id, Map<UUID, Installed> before, Map<UUID, Asset> allowed) {
+  private static String label(Long id, Map<Long, Installed> before, Map<Long, Asset> allowed) {
     return label(id, before, Map.of(), allowed);
   }
 
   /** The skill's name, or its ID when neither Studio's list nor the Daemon names it. */
   private static String label(
-      UUID id, Map<UUID, Installed> before, Map<UUID, Installed> after, Map<UUID, Asset> allowed) {
+      Long id, Map<Long, Installed> before, Map<Long, Installed> after, Map<Long, Asset> allowed) {
     if (allowed.containsKey(id)) {
       return allowed.get(id).name();
     }
@@ -689,11 +683,11 @@ public class SkillRelay implements EnvironmentSkillSync {
     return installed == null ? id.toString() : installed.name();
   }
 
-  private static Map<UUID, Installed> installed(SkillInventory inventory) {
-    Map<UUID, Installed> installed = new LinkedHashMap<>();
+  private static Map<Long, Installed> installed(SkillInventory inventory) {
+    Map<Long, Installed> installed = new LinkedHashMap<>();
     for (SkillPackage item : inventory.getInstalledList()) {
-      UUID id = Uuids.parseCanonicalOrNull(item.getId());
-      if (id == null
+      Long id = item.getId();
+      if (id <= 0
           || !item.getUnknownFields().asMap().isEmpty()
           || !validMetadata(item.getName(), item.getSha256(), item.getSize())
           || installed.put(id, new Installed(id, item.getName(), item.getSha256(), item.getSize()))

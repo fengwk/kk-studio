@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.platform.harness.store;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions.builtinRegistry;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.branchSettings;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedThreadBaseline;
+import static fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessStoreFixture.nextFixtureId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -36,6 +37,7 @@ import fun.fengwk.kkstudio.harness.builtin.port.TurnResolver;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessorConfig;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
@@ -50,9 +52,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 class PostgresqlCommandSubmitterTest {
 
-  private static final UUID ACTOR = new UUID(1, 1);
-  private static final UUID OTHER_ACTOR = new UUID(1, 2);
-  private static final UUID KEY = new UUID(2, 1);
+  private static final Long ACTOR = TestIds.id(10000L + 1);
+  private static final Long OTHER_ACTOR = TestIds.id(10000L + 2);
+  private static final UUID KEY = TestIds.key(20001);
 
   private HarnessStore store;
   private HarnessRuntime runtime;
@@ -120,8 +122,8 @@ class PostgresqlCommandSubmitterTest {
 
   @Test
   void replaysAcceptedTurnOnlyForOriginalSubmitter() {
-    UUID sessionId = new UUID(3, 1);
-    UUID threadId = new UUID(3, 2);
+    Long sessionId = TestIds.id(30000L + 1);
+    Long threadId = TestIds.id(30000L + 2);
     runtime.createSession(
         sessionId,
         threadId,
@@ -130,7 +132,7 @@ class PostgresqlCommandSubmitterTest {
         null,
         ignored -> {},
         AcceptancePreflight.IDENTITY);
-    UUID head = runtime.findThreadState(threadId).orElseThrow().headEntryId();
+    Long head = runtime.findThreadState(threadId).orElseThrow().headEntryId();
     var command = start(threadId, head, ACTOR, KEY, "initial message");
     var accepted = runtime.submitTurn(command, AcceptancePreflight.IDENTITY);
     var replay = runtime.submitTurn(command, AcceptancePreflight.IDENTITY);
@@ -144,7 +146,7 @@ class PostgresqlCommandSubmitterTest {
   void sameIdleHeadAllowsOnlyOneNewStart() throws Exception {
     var root = seedThreadBaseline(store);
     var a = start(root.threadId(), root.rootEntryId(), ACTOR, KEY, "first");
-    var b = start(root.threadId(), root.rootEntryId(), ACTOR, new UUID(2, 2), "second");
+    var b = start(root.threadId(), root.rootEntryId(), ACTOR, TestIds.key(20000L + 2), "second");
     var ready = new CyclicBarrier(2);
     try (var executor = Executors.newFixedThreadPool(2)) {
       var first = executor.submit(() -> compete(a, ready));
@@ -193,7 +195,7 @@ class PostgresqlCommandSubmitterTest {
     assertTrue(runtime.setTurnYolo(root.threadId(), opened.controlId(), ACTOR, true).yoloEnabled());
     var append =
         new TurnCommand.Append(
-            root.threadId(), ACTOR, new UUID(2, 2), opened.controlId(), message("next"));
+            root.threadId(), ACTOR, TestIds.key(20000L + 2), opened.controlId(), message("next"));
     assertEquals(
         "TURN_TARGET_INACTIVE",
         assertThrows(
@@ -225,7 +227,7 @@ class PostgresqlCommandSubmitterTest {
         new TurnIdentity(
             opened.controlId(),
             ACTOR,
-            new UUID(0L, 999L),
+            TestIds.id(999),
             start.agent(),
             start.placement(),
             List.of(),
@@ -239,7 +241,7 @@ class PostgresqlCommandSubmitterTest {
             .identity());
     var secondAppend =
         new TurnCommand.Append(
-            root.threadId(), ACTOR, new UUID(2, 4), opened.controlId(), message("again"));
+            root.threadId(), ACTOR, TestIds.key(20000L + 4), opened.controlId(), message("again"));
     var secondReceipt = runtime.submitTurn(secondAppend, AcceptancePreflight.IDENTITY);
     assertEquals(opened.controlId(), secondReceipt.controlId());
     assertEquals(
@@ -275,7 +277,7 @@ class PostgresqlCommandSubmitterTest {
                             root.threadId(),
                             root.rootEntryId(),
                             ACTOR,
-                            new UUID(2, 3),
+                            TestIds.key(20003),
                             "stale head"),
                         AcceptancePreflight.IDENTITY))
             .reason());
@@ -290,7 +292,7 @@ class PostgresqlCommandSubmitterTest {
     var settled = store.transaction(tx -> tx.threads().find(root.threadId()).orElseThrow());
     assertTrue(settled.yoloEnabled());
     assertTrue(runtime.findActiveTurn(root.threadId()).isEmpty());
-    UUID siblingId = new UUID(3, 3);
+    Long siblingId = TestIds.id(30000L + 3);
     var branchReceipt =
         runtime.createExecutionBranch(
             root.threadId(),
@@ -298,13 +300,13 @@ class PostgresqlCommandSubmitterTest {
             null,
             siblingId,
             "sibling",
-            opening(new UUID(2, 2), "branch opening"),
+            opening(TestIds.key(20000L + 2), "branch opening"),
             AcceptancePreflight.IDENTITY);
     processOneTurn();
     var branch = store.transaction(tx -> tx.threads().find(branchReceipt.threadId()).orElseThrow());
     assertTrue(runtime.findActiveTurn(branch.id()).isEmpty());
     runtime.submitTurn(
-        start(root.threadId(), settled.headEntryId(), OTHER_ACTOR, new UUID(2, 3), "handoff"),
+        start(root.threadId(), settled.headEntryId(), OTHER_ACTOR, TestIds.key(20003), "handoff"),
         AcceptancePreflight.IDENTITY);
     assertFalse(
         store.transaction(tx -> tx.threads().find(root.threadId()).orElseThrow()).yoloEnabled());
@@ -342,14 +344,18 @@ class PostgresqlCommandSubmitterTest {
                         AcceptancePreflight.IDENTITY))
             .reason());
 
-    UUID secondKey = new UUID(2, 2);
-    UUID secondHead =
+    UUID secondKey = TestIds.key(20002);
+    Long secondHead =
         store.transaction(tx -> tx.threads().find(root.threadId()).orElseThrow().headEntryId());
     var second = start(root.threadId(), secondHead, ACTOR, secondKey, "second");
     var secondReceipt = runtime.submitTurn(second, AcceptancePreflight.IDENTITY);
     var append =
         new TurnCommand.Append(
-            root.threadId(), ACTOR, new UUID(2, 4), secondReceipt.controlId(), message("append"));
+            root.threadId(),
+            ACTOR,
+            TestIds.key(20000L + 4),
+            secondReceipt.controlId(),
+            message("append"));
     var appendReceipt = runtime.submitTurn(append, AcceptancePreflight.IDENTITY);
     assertEquals(secondReceipt.controlId(), appendReceipt.controlId());
     processOneTurn();
@@ -415,7 +421,7 @@ class PostgresqlCommandSubmitterTest {
     var root = seedThreadBaseline(store);
     var first = start(root.threadId(), root.rootEntryId(), ACTOR, KEY, "first");
     var firstReceipt = runtime.submitTurn(first, AcceptancePreflight.IDENTITY);
-    var appendKey = new UUID(2, 5);
+    var appendKey = TestIds.key(20000L + 5);
     var append =
         new TurnCommand.Append(
             root.threadId(), ACTOR, appendKey, firstReceipt.controlId(), message("append"));
@@ -463,7 +469,7 @@ class PostgresqlCommandSubmitterTest {
     var enabled = runtime.setThreadYolo(root.threadId(), ACTOR, true);
     assertEquals(enabled, runtime.setThreadYolo(root.threadId(), OTHER_ACTOR, true));
     runtime.submitTurn(
-        start(root.threadId(), enabled.headEntryId(), ACTOR, new UUID(2, 2), "second"),
+        start(root.threadId(), enabled.headEntryId(), ACTOR, TestIds.key(20002), "second"),
         AcceptancePreflight.IDENTITY);
 
     assertEquals(
@@ -483,7 +489,7 @@ class PostgresqlCommandSubmitterTest {
     var settled = store.transaction(tx -> tx.threads().find(root.threadId()).orElseThrow());
 
     runtime.submitTurn(
-        start(root.threadId(), settled.headEntryId(), ACTOR, new UUID(2, 2), "second"),
+        start(root.threadId(), settled.headEntryId(), ACTOR, TestIds.key(20002), "second"),
         AcceptancePreflight.IDENTITY);
 
     assertEquals(
@@ -504,13 +510,14 @@ class PostgresqlCommandSubmitterTest {
             AcceptancePreflight.IDENTITY);
     long version = runtime.findThreadState(root.threadId()).orElseThrow().version();
     var stop =
-        new TurnStopCommand(root.threadId(), ACTOR, opening.controlId(), new UUID(8, 1), version);
+        new TurnStopCommand(
+            root.threadId(), ACTOR, opening.controlId(), TestIds.key(80000L + 1), version);
     assertFalse(runtime.stopTurn(stop).replayed());
     var head =
         store.transaction(tx -> tx.threads().find(root.threadId()).orElseThrow().headEntryId());
     var next =
         runtime.submitTurn(
-            start(root.threadId(), head, OTHER_ACTOR, new UUID(2, 2), "next"),
+            start(root.threadId(), head, OTHER_ACTOR, TestIds.key(20000L + 2), "next"),
             AcceptancePreflight.IDENTITY);
     assertTrue(runtime.stopTurn(stop).replayed());
     assertEquals(
@@ -538,7 +545,7 @@ class PostgresqlCommandSubmitterTest {
             start(root.threadId(), root.rootEntryId(), ACTOR, KEY, "opening"),
             AcceptancePreflight.IDENTITY);
     processOneTurn();
-    UUID child = spawnWaitingChild(root.threadId());
+    Long child = spawnWaitingChild(root.threadId());
     assertEquals(
         ThreadRuntimeStatus.WAITING, runtime.getThreadSnapshot(root.threadId()).runtimeStatus());
     assertEquals(
@@ -587,7 +594,7 @@ class PostgresqlCommandSubmitterTest {
             start(root.threadId(), root.rootEntryId(), ACTOR, KEY, "opening"),
             AcceptancePreflight.IDENTITY);
     processOneTurn();
-    UUID child = spawnWaitingChild(root.threadId());
+    Long child = spawnWaitingChild(root.threadId());
     var before = runtime.findThreadState(root.threadId()).orElseThrow();
     runtime.stopTurn(
         new TurnStopCommand(
@@ -600,12 +607,19 @@ class PostgresqlCommandSubmitterTest {
         runtime.findThreadState(child).orElseThrow().executionControl());
   }
 
-  private UUID spawnWaitingChild(UUID parent) {
+  private Long spawnWaitingChild(Long parent) {
     var current = runtime.findThreadState(parent).orElseThrow();
     SubagentTaskRequest request =
         new SubagentTaskRequest(
-            UUID.randomUUID(), parent, "child", "agent", null, "Agent execution", null);
-    UUID child = request.childThreadId();
+            nextFixtureId(),
+            parent,
+            "child",
+            "agent",
+            null,
+            "Agent execution",
+            null,
+            nextFixtureId());
+    Long child = request.childThreadId();
     runtime.startSubagentTask(
         new SubagentTaskStart(
             request,
@@ -622,7 +636,10 @@ class PostgresqlCommandSubmitterTest {
                 tx ->
                     tx.work()
                         .claimNext(
-                            WorkTargetType.THREAD, new UUID(5, 2), Duration.ofMinutes(5), null))
+                            WorkTargetType.THREAD,
+                            TestIds.key(50000L + 2),
+                            Duration.ofMinutes(5),
+                            null))
             .orElseThrow();
     assertEquals(child, held.target().id());
     return child;
@@ -647,12 +664,15 @@ class PostgresqlCommandSubmitterTest {
                 tx ->
                     tx.work()
                         .claimNext(
-                            WorkTargetType.THREAD, new UUID(5, 1), Duration.ofSeconds(30), null))
+                            WorkTargetType.THREAD,
+                            TestIds.key(50000L + 1),
+                            Duration.ofSeconds(30),
+                            null))
             .orElseThrow();
     processor.process(claim);
   }
 
-  private List<ThreadCommand> queued(UUID threadId) {
+  private List<ThreadCommand> queued(Long threadId) {
     return store.transaction(tx -> tx.commands().listQueued(threadId));
   }
 
@@ -667,7 +687,7 @@ class PostgresqlCommandSubmitterTest {
   }
 
   private static TurnCommand.Start start(
-      UUID threadId, UUID head, UUID actor, UUID key, String text) {
+      Long threadId, Long head, Long actor, UUID key, String text) {
     var agent = new TurnIdentity.AgentRef(branchSettings().agentId(), ACTOR, "builtin");
     return new TurnCommand.Start(
         threadId,
@@ -677,8 +697,8 @@ class PostgresqlCommandSubmitterTest {
         null,
         message(text),
         agent,
-        new TurnIdentity.Placement(new UUID(4, 2), new UUID(0L, 998L), "/test"),
-        new UUID(0L, 999L));
+        new TurnIdentity.Placement(TestIds.id(40002), TestIds.id(998), "/test"),
+        TestIds.id(999));
   }
 
   private static OpeningTurn opening(UUID key, String text) {
@@ -689,8 +709,8 @@ class PostgresqlCommandSubmitterTest {
         null,
         message(text),
         agent,
-        new TurnIdentity.Placement(new UUID(4, 2), new UUID(0L, 998L), "/test"),
-        new UUID(0L, 999L));
+        new TurnIdentity.Placement(TestIds.id(40002), TestIds.id(998), "/test"),
+        TestIds.id(999));
   }
 
   private static AgentMessage message(String text) {

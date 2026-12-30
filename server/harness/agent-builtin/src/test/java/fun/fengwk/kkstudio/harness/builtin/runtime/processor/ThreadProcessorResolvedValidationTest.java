@@ -13,6 +13,7 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProces
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.seedCommand;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.work;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions.builtin;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -49,7 +50,6 @@ import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -83,21 +83,14 @@ class ThreadProcessorResolvedValidationTest extends ThreadProcessorTestBase {
   void modelMismatchBecomesDurableFailure() {
     assertMismatchBecomesDurableFailure(
         requestFor(
-            new BranchSettings(
-                branchSettings().agentId(),
-                BuiltinExecution.of(
-                    UUID.nameUUIDFromBytes("other-model".getBytes(StandardCharsets.UTF_8)),
-                    "v1"))));
+            new BranchSettings(branchSettings().agentId(), BuiltinExecution.of(id(103), "v1"))));
   }
 
   @Test
   void variantMismatchBecomesDurableFailure() {
     assertMismatchBecomesDurableFailure(
         requestFor(
-            new BranchSettings(
-                branchSettings().agentId(),
-                BuiltinExecution.of(
-                    UUID.nameUUIDFromBytes("model".getBytes(StandardCharsets.UTF_8)), "v9"))));
+            new BranchSettings(branchSettings().agentId(), BuiltinExecution.of(id(102), "v9"))));
   }
 
   private void assertMismatchBecomesDurableFailure(ModelRequestSpec mismatchedSpec) {
@@ -108,8 +101,7 @@ class ThreadProcessorResolvedValidationTest extends ThreadProcessorTestBase {
             fixture.store,
             baseline.threadId(),
             new UserMessageCommandPayload(userMessage("hi")),
-            BuiltinExecution.of(
-                UUID.nameUUIDFromBytes("model".getBytes(StandardCharsets.UTF_8)), "v1"));
+            BuiltinExecution.of(id(102), "v1"));
     requestThreadWork(fixture.store, baseline.threadId());
     fixture.resolver.results.add(new TurnResolver.Resolved(mismatchedSpec));
 
@@ -153,17 +145,15 @@ class ThreadProcessorResolvedValidationTest extends ThreadProcessorTestBase {
                     Duration.ofSeconds(30)),
                 ToolVisibility.SELECTABLE),
             EnvironmentSupport.REQUIRED,
-            EnvironmentId.parse("11111111-1111-1111-1111-111111111111"),
+            EnvironmentId.parse("1101"),
             "dev",
-            (EnvironmentId.parse("11111111-1111-1111-1111-111111111111")) == null
-                ? null
-                : "/workspace");
+            (EnvironmentId.parse("1101")) == null ? null : "/workspace");
     return spec(
         ProviderType.OPENAI,
         new ModelDescriptor(
-            "provider",
+            id(301),
             builtinExecution(settings).modelRef(),
-            builtinExecution(settings).modelRef(),
+            builtinExecution(settings).modelRef().toString(),
             Set.of(ModelInputModality.TEXT),
             true,
             true,

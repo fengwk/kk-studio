@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.harness.runtime.processor;
 
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.key;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -47,6 +48,7 @@ import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.join.ThreadJoinProjector;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.runtime.thread.ThreadLifecycleCoordinator;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
@@ -55,7 +57,6 @@ import fun.fengwk.kkstudio.harness.spi.work.Work;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -71,14 +72,12 @@ import java.util.UUID;
 class OwnerTurnSettlementTest {
 
   private static final BranchSettings SETTINGS =
-      new BranchSettings(
-          UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
-          new ExecutionSelection("fake", "{}"));
+      new BranchSettings(TestIds.id(900L), new ExecutionSelection("fake", "{}"));
   private static final Instant NOW = Instant.parse("2026-07-01T00:00:00Z");
   private static final String HASH =
       "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
   private static final String SUMMARY = "summary of the compacted history";
-  private static final UUID PARENT_THREAD_ID = new UUID(0L, 1L);
+  private static final Long PARENT_THREAD_ID = TestIds.id(1L);
   private static final int OUTPUT_BUDGET = 4_096;
 
   /** 测试意图：自动压缩成功后，owner 的模型回合被机械续作（同一 THREAD Work 行推进 wake 后保留）。 */
@@ -238,7 +237,7 @@ class OwnerTurnSettlementTest {
         });
   }
 
-  private static UUID compactionAnchorId(Fixture fixture) {
+  private static Long compactionAnchorId(Fixture fixture) {
     return fixture
         .store()
         .transaction(tx -> tx.threads().find(fixture.ownerThreadId()).orElseThrow().headEntryId());
@@ -293,7 +292,7 @@ class OwnerTurnSettlementTest {
   }
 
   private record Fixture(
-      InMemoryHarnessStore store, UUID ownerThreadId, UUID joinId, ClaimedWork claim) {}
+      InMemoryHarnessStore store, Long ownerThreadId, Long joinId, ClaimedWork claim) {}
 
   private enum ChildTerminal {
     COMPLETED,
@@ -309,9 +308,9 @@ class OwnerTurnSettlementTest {
       CompactionTrigger trigger, ChildTerminal terminal, int childMaxOutputTokens) {
     InMemoryHarnessStore store = new InMemoryHarnessStore();
     store.setNow(NOW);
-    UUID childThreadId = id(5_000L);
-    UUID joinId = id(5_001L);
-    UUID ownerThreadId = store.transaction(tx -> seedOwner(tx, trigger, childThreadId, joinId));
+    Long childThreadId = id(5_000L);
+    Long joinId = id(5_001L);
+    Long ownerThreadId = store.transaction(tx -> seedOwner(tx, trigger, childThreadId, joinId));
     store.transaction(
         tx -> {
           seedChild(tx, childThreadId, joinId, ownerThreadId, terminal, childMaxOutputTokens);
@@ -324,14 +323,14 @@ class OwnerTurnSettlementTest {
   private static Fixture subagentFixture(ChildTerminal terminal) {
     InMemoryHarnessStore store = new InMemoryHarnessStore();
     store.setNow(NOW);
-    UUID parentThreadId = PARENT_THREAD_ID;
-    UUID childThreadId = id(5_000L);
-    UUID joinId = id(5_001L);
-    UUID ownerThreadId =
+    Long parentThreadId = PARENT_THREAD_ID;
+    Long childThreadId = id(5_000L);
+    Long joinId = id(5_001L);
+    Long ownerThreadId =
         store.transaction(
             tx -> {
-              UUID sessionId = tx.nextId();
-              UUID rootEntryId = tx.nextId();
+              Long sessionId = tx.nextId();
+              Long rootEntryId = tx.nextId();
               tx.sessions().insert(new Session(sessionId, "parent-session", NOW));
               tx.entries()
                   .insert(new Entry(rootEntryId, sessionId, null, new RootPayload(SETTINGS), NOW));
@@ -365,7 +364,7 @@ class OwnerTurnSettlementTest {
     store.transaction(
         tx -> {
           tx.threads().lock(ownerThreadId).orElseThrow();
-          UUID appliedStart =
+          Long appliedStart =
               tx.entries()
                   .loadPath(tx.threads().find(ownerThreadId).orElseThrow().headEntryId())
                   .entries()
@@ -401,9 +400,9 @@ class OwnerTurnSettlementTest {
   private static Fixture pendingFixture(CompactionTrigger trigger) {
     InMemoryHarnessStore store = new InMemoryHarnessStore();
     store.setNow(NOW);
-    UUID childThreadId = id(5_000L);
-    UUID joinId = id(5_001L);
-    UUID ownerThreadId = store.transaction(tx -> seedOwner(tx, trigger, childThreadId, joinId));
+    Long childThreadId = id(5_000L);
+    Long joinId = id(5_001L);
+    Long ownerThreadId = store.transaction(tx -> seedOwner(tx, trigger, childThreadId, joinId));
     store.transaction(
         tx -> {
           seedPendingChild(tx, childThreadId, joinId, ownerThreadId);
@@ -412,7 +411,7 @@ class OwnerTurnSettlementTest {
     return claimOwner(store, ownerThreadId, joinId);
   }
 
-  private static Fixture claimOwner(InMemoryHarnessStore store, UUID ownerThreadId, UUID joinId) {
+  private static Fixture claimOwner(InMemoryHarnessStore store, Long ownerThreadId, Long joinId) {
     store.transaction(
         tx -> {
           tx.threads().lock(ownerThreadId).orElseThrow();
@@ -432,21 +431,21 @@ class OwnerTurnSettlementTest {
   }
 
   /** 一个已关闭 INPUT turn 之后打开 COMPACTION turn；压缩子执行的 Join 身份在 TURN_START 上冻结。 */
-  private static UUID seedOwner(
-      HarnessStore.Transaction tx, CompactionTrigger trigger, UUID childThreadId, UUID joinId) {
+  private static Long seedOwner(
+      HarnessStore.Transaction tx, CompactionTrigger trigger, Long childThreadId, Long joinId) {
     return seedOwner(tx, trigger, childThreadId, joinId, null);
   }
 
-  private static UUID seedOwner(
+  private static Long seedOwner(
       HarnessStore.Transaction tx,
       CompactionTrigger trigger,
-      UUID childThreadId,
-      UUID joinId,
-      UUID parentThreadId) {
-    UUID sessionId = tx.nextId();
-    UUID rootEntryId = tx.nextId();
-    UUID turnStartId = tx.nextId();
-    UUID ownerThreadId = tx.nextId();
+      Long childThreadId,
+      Long joinId,
+      Long parentThreadId) {
+    Long sessionId = tx.nextId();
+    Long rootEntryId = tx.nextId();
+    Long turnStartId = tx.nextId();
+    Long ownerThreadId = tx.nextId();
     tx.sessions().insert(new Session(sessionId, "session-" + sessionId, NOW));
     tx.entries().insert(new Entry(rootEntryId, sessionId, null, new RootPayload(SETTINGS), NOW));
     tx.entries()
@@ -470,15 +469,15 @@ class OwnerTurnSettlementTest {
             NOW,
             NOW);
     tx.threads().insert(owner);
-    UUID userEntryId = tx.nextId();
+    Long userEntryId = tx.nextId();
     tx.entries()
         .insert(new Entry(userEntryId, sessionId, turnStartId, userMessage("start the task"), NOW));
-    UUID answerEntryId = tx.nextId();
+    Long answerEntryId = tx.nextId();
     tx.entries()
         .insert(
             new Entry(
                 answerEntryId, sessionId, userEntryId, assistantMessage("task answered"), NOW));
-    UUID turnEndId = tx.nextId();
+    Long turnEndId = tx.nextId();
     tx.entries()
         .insert(
             new Entry(
@@ -489,7 +488,7 @@ class OwnerTurnSettlementTest {
                 NOW));
     ThreadState afterTurn = owner.advanceHead(turnEndId, NOW);
     tx.threads().update(afterTurn);
-    UUID compactionStartId = tx.nextId();
+    Long compactionStartId = tx.nextId();
     CompactionStart compaction =
         new CompactionStart(CompactionMode.SUMMARY, trigger, rootEntryId, childThreadId, joinId);
     tx.entries()
@@ -507,23 +506,23 @@ class OwnerTurnSettlementTest {
   /** 压缩子执行：一条已应用的源命令与一个已匹配的 SETTLE_OWNER_TURN Join。 */
   private static void seedChild(
       HarnessStore.Transaction tx,
-      UUID childThreadId,
-      UUID joinId,
-      UUID ownerThreadId,
+      Long childThreadId,
+      Long joinId,
+      Long ownerThreadId,
       ChildTerminal terminal,
       int childMaxOutputTokens) {
-    UUID sessionId = tx.nextId();
-    UUID rootEntryId = tx.nextId();
+    Long sessionId = tx.nextId();
+    Long rootEntryId = tx.nextId();
     tx.sessions().insert(new Session(sessionId, "session-" + sessionId, NOW));
     tx.entries().insert(new Entry(rootEntryId, sessionId, null, new RootPayload(SETTINGS), NOW));
-    UUID turnStartId = tx.nextId();
+    Long turnStartId = tx.nextId();
     tx.entries()
         .insert(new Entry(turnStartId, sessionId, rootEntryId, turnStart(childThreadId), NOW));
-    UUID userEntryId = tx.nextId();
+    Long userEntryId = tx.nextId();
     tx.entries()
         .insert(new Entry(userEntryId, sessionId, turnStartId, userMessage("compact"), NOW));
-    UUID resultEntryId = tx.nextId();
-    UUID finalAnswerEntryId;
+    Long resultEntryId = tx.nextId();
+    Long finalAnswerEntryId;
     switch (terminal) {
       case COMPLETED -> {
         tx.entries()
@@ -554,7 +553,7 @@ class OwnerTurnSettlementTest {
         finalAnswerEntryId = null;
       }
     }
-    UUID turnEndId = tx.nextId();
+    Long turnEndId = tx.nextId();
     TurnEndPayload end =
         switch (terminal) {
           case COMPLETED -> new TurnEndPayload(turnStartId, TurnEndOutcome.COMPLETED, false, null);
@@ -595,9 +594,9 @@ class OwnerTurnSettlementTest {
 
   /** 尚未产出终态的子执行：只有已排队的源命令与未匹配的 SETTLE_OWNER_TURN Join。 */
   private static void seedPendingChild(
-      HarnessStore.Transaction tx, UUID childThreadId, UUID joinId, UUID ownerThreadId) {
-    UUID sessionId = tx.nextId();
-    UUID rootEntryId = tx.nextId();
+      HarnessStore.Transaction tx, Long childThreadId, Long joinId, Long ownerThreadId) {
+    Long sessionId = tx.nextId();
+    Long rootEntryId = tx.nextId();
     tx.sessions().insert(new Session(sessionId, "session-" + sessionId, NOW));
     tx.entries().insert(new Entry(rootEntryId, sessionId, null, new RootPayload(SETTINGS), NOW));
     UserMessageCommandPayload payload =
@@ -625,12 +624,12 @@ class OwnerTurnSettlementTest {
     tx.joins().insert(ownerJoin(joinId, ownerThreadId, childThreadId));
   }
 
-  private static ThreadCommand queuedSource(UUID childThreadId, UserMessageCommandPayload payload) {
+  private static ThreadCommand queuedSource(Long childThreadId, UserMessageCommandPayload payload) {
     return new ThreadCommand(
         childThreadId,
         1L,
         payload,
-        id(5_003L),
+        key(5_003L),
         ThreadCommandPayloadJsonCodec.requestHash(payload),
         null,
         null,
@@ -638,7 +637,7 @@ class OwnerTurnSettlementTest {
         NOW);
   }
 
-  private static ThreadJoin ownerJoin(UUID joinId, UUID ownerThreadId, UUID childThreadId) {
+  private static ThreadJoin ownerJoin(Long joinId, Long ownerThreadId, Long childThreadId) {
     return new ThreadJoin(
         joinId,
         ownerThreadId,
@@ -654,7 +653,7 @@ class OwnerTurnSettlementTest {
         null);
   }
 
-  private static TurnStartPayload turnStart(UUID ownerThreadId) {
+  private static TurnStartPayload turnStart(Long ownerThreadId) {
     return new TurnStartPayload(TurnStartReason.INPUT, SETTINGS, ownerThreadId, null);
   }
 

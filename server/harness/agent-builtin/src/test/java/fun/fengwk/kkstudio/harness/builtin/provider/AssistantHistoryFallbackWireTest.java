@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.builtin.provider;
 
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -144,24 +145,24 @@ class AssistantHistoryFallbackWireTest {
   }
 
   private static ModelDescriptor chatModel() {
-    return model("openai_chat_synthetic", "gpt-synthetic");
+    return model(id(305), id(216), "gpt-synthetic");
   }
 
   private static ModelDescriptor responsesModel() {
-    return model("responses_synthetic", "gpt-synthetic");
+    return model(id(303), id(217), "gpt-synthetic");
   }
 
   private static ModelDescriptor anthropicModel() {
-    return model("anthropic_synthetic", "claude-synthetic");
+    return model(id(302), id(218), "claude-synthetic");
   }
 
   private static ModelDescriptor geminiModel() {
-    return model("gemini_synthetic", "gemini-synthetic");
+    return model(id(304), id(219), "gemini-synthetic");
   }
 
-  private static ModelDescriptor model(String providerName, String modelId) {
+  private static ModelDescriptor model(Long providerRef, Long modelRef, String modelId) {
     return new ModelDescriptor(
-        providerName, modelId, modelId, Set.of(ModelInputModality.TEXT), true, true, false, false);
+        providerRef, modelRef, modelId, Set.of(ModelInputModality.TEXT), true, true, false, false);
   }
 
   private static ProviderDescriptor descriptor(ProviderType type, String providerName) {
@@ -169,19 +170,19 @@ class AssistantHistoryFallbackWireTest {
   }
 
   private static ProviderDescriptor chatDescriptor() {
-    return descriptor(ProviderType.OPENAI, chatModel().providerRef());
+    return descriptor(ProviderType.OPENAI, "openai_chat_synthetic");
   }
 
   private static ProviderDescriptor responsesDescriptor() {
-    return descriptor(ProviderType.OPENAI_RESPONSES, responsesModel().providerRef());
+    return descriptor(ProviderType.OPENAI_RESPONSES, "responses_synthetic");
   }
 
   private static ProviderDescriptor anthropicDescriptor() {
-    return descriptor(ProviderType.ANTHROPIC, anthropicModel().providerRef());
+    return descriptor(ProviderType.ANTHROPIC, "anthropic_synthetic");
   }
 
   private static ProviderDescriptor geminiDescriptor() {
-    return descriptor(ProviderType.GOOGLE, geminiModel().providerRef());
+    return descriptor(ProviderType.GOOGLE, "gemini_synthetic");
   }
 
   private static ProviderRequest assistantRequest(

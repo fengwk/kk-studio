@@ -19,7 +19,6 @@ import fun.fengwk.kkstudio.harness.spi.work.ProcessorLeaseConfig;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Objects;
-import java.util.UUID;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ScheduledExecutorService;
 
@@ -114,7 +113,7 @@ public final class ModelProcessor implements ModelCheckpointRequester, AutoClose
    *
    * @return 是否存在并已取消对应本地 execution
    */
-  public boolean cancel(UUID invocationId) {
+  public boolean cancel(Long invocationId) {
     return executions.cancel(invocationId);
   }
 
@@ -126,7 +125,7 @@ public final class ModelProcessor implements ModelCheckpointRequester, AutoClose
    * 且不触发任何持久化或发布；只有确实登记为 active 且 attempt 一致时返回 {@code true}。不阻塞调用方，可从实时通道的任意线程调用。
    */
   @Override
-  public boolean requestCheckpoint(UUID invocationId, int attempt) {
+  public boolean requestCheckpoint(Long invocationId, int attempt) {
     Objects.requireNonNull(invocationId, "invocationId");
     if (attempt <= 0) {
       return false;

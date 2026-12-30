@@ -18,6 +18,10 @@ async function jobFixture() {
     if (message.type === 'control_request') {
       const request = message.request;
       if (request.subtype === 'stop_task') {
+        if (process.env.KK_FIXTURE_STOP_REFUSED === '1') {
+          send({ type: 'control_response', response: { subtype: 'error', request_id: message.request_id, error: 'stop refused' } });
+          continue;
+        }
         clearTimeout(tasks.get(request.task_id)); tasks.delete(request.task_id);
         send({ type: 'system', subtype: 'task_updated', task_id: request.task_id, patch: { status: 'killed' } });
         send({ type: 'system', subtype: 'task_notification', task_id: request.task_id, status: 'killed', summary: 'Stopped' });
@@ -29,7 +33,12 @@ async function jobFixture() {
     }
     if (message.type !== 'user') continue;
     const input = message.message.content[0].text;
-    if (input.includes('PING')) { assistant('PONG'); end(); continue; }
+    if (input.includes('PING')) {
+      if (process.env.KK_FIXTURE_STOP_REFUSED === '1') {
+        send({ type: 'system', subtype: 'task_notification', task_id: 'job-1', status: 'completed', summary: 'OFFLINE_OK' });
+      }
+      assistant('PONG'); end(); continue;
+    }
     if (input.includes('EXIT')) setTimeout(() => process.exit(9), 150);
     const count = input.includes('TWO') ? 2 : 1;
     for (let index = 0; index < count; index++) {
@@ -40,6 +49,7 @@ async function jobFixture() {
       send({ type: 'system', subtype: 'task_progress', task_id: id, description: 'Working' });
       if (input.includes('STOP_PREVIEW')) send({ type: 'system', subtype: 'task_updated', task_id: id, patch: { status: 'completed' } });
       if (input.includes('PREVIEW') && !input.includes('STOP_PREVIEW')) setTimeout(() => send({ type: 'system', subtype: 'task_updated', task_id: id, patch: { status: 'completed' } }), 100);
+      if (process.env.KK_FIXTURE_STOP_REFUSED === '1') continue;
       tasks.set(id, setTimeout(() => {
         tasks.delete(id);
         send({ type: 'system', subtype: 'task_updated', task_id: id, patch: { status: 'completed' } });
@@ -173,8 +183,12 @@ if (basename(process.argv[1]) === 'opencode' && process.argv[2] === '--help') {
       }
       assert(message.uuid);
       send({ type: 'command_lifecycle', command_uuid: message.uuid, state: 'started' });
-      send({ type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'manual' } });
-      send({ type: 'result', subtype: 'success', is_error: false, user_message_uuid: message.uuid });
+      if (process.env.KK_FIXTURE_COMPACT_FAIL === '1') {
+        send({ type: 'result', subtype: 'error_during_execution', is_error: true, compact_error: 'offline compact failure', user_message_uuid: message.uuid });
+      } else {
+        send({ type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'manual' } });
+        send({ type: 'result', subtype: 'success', is_error: false, user_message_uuid: message.uuid });
+      }
     } else if (message.type === 'user') {
       if (!production && message.message.content[0].text === 'fixture pressure') {
         writeFileSync('fixture-pressure-pid', String(process.pid));

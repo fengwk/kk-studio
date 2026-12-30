@@ -180,11 +180,11 @@ final class EnvironmentLeaseAdmission {
       String connectingEvent) {
     return transactionTemplate.execute(
         status -> {
-          UUID ownerId =
+          Long ownerId =
               jdbcClient
                   .sql("select owner_user_id from environment where id = :environmentId")
                   .param("environmentId", environmentId.value())
-                  .query(UUID.class)
+                  .query(Long.class)
                   .optional()
                   .orElse(null);
           if (ownerId == null) {

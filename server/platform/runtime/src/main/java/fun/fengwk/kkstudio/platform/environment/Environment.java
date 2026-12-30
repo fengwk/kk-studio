@@ -4,13 +4,12 @@ import lombok.Data;
 import org.jspecify.annotations.Nullable;
 
 import java.time.Instant;
-import java.util.UUID;
 
 /** Owner-scoped Environment with versioned configuration. */
 @Data
 public class Environment {
-  private UUID id;
-  private UUID ownerUserId;
+  private Long id;
+  private Long ownerUserId;
   private @Nullable Instant deletedAt;
   private String name;
   private @Nullable String note;

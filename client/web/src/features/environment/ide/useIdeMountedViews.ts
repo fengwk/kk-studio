@@ -1,3 +1,4 @@
+import { isCanonicalPositiveSigned64 } from '@/shared/lib/decimal'
 import { useRef } from 'react'
 import { createUuid, isCanonicalUuid } from '@/shared/lib/uuid'
 import type { useIdeViewStore } from '@/features/environment/ide/useIdeViewStore'
@@ -50,7 +51,7 @@ export function useIdeMountedViews({
     viewId: string,
     newView?: { directory?: string },
   ): void {
-    if (recoveryError || !isCanonicalUuid(environmentId) || !isCanonicalUuid(viewId)) return
+    if (recoveryError || !isCanonicalPositiveSigned64(environmentId) || !isCanonicalUuid(viewId)) return
     const current = getView(viewId)
     if (current != null && current.environmentId !== environmentId) return
     const alreadyMounted = mountedViews.current.has(viewId)

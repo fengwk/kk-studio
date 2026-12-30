@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.harness.local;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -33,12 +34,12 @@ class DaemonLocalTurnGatewayTest {
 
   @Test
   void oversizedSerializedPlanIsSentToDaemonAndMapsItsInvalidPlanRejection() throws Exception {
-    UUID environmentId = UUID.randomUUID();
+    Long environmentId = 201L;
     UUID daemonInstanceId = UUID.randomUUID();
     UUID routeGeneration = UUID.randomUUID();
-    UUID runId = UUID.randomUUID();
-    UUID controlId = UUID.randomUUID();
-    UUID executionId = UUID.randomUUID();
+    Long runId = 202L;
+    Long controlId = 203L;
+    Long executionId = 204L;
     AtomicReference<LocalTurnControl> sent = new AtomicReference<>();
 
     EnvironmentLocalTurnClient client =
@@ -70,7 +71,9 @@ class DaemonLocalTurnGatewayTest {
             throw new UnsupportedOperationException();
           }
         };
-    DaemonLocalTurnGateway gateway = new DaemonLocalTurnGateway(id -> Optional.of(client));
+    DaemonLocalTurnGateway gateway =
+        new DaemonLocalTurnGateway(
+            id -> Optional.of(client), (execution, control, environment) -> false);
 
     // 序列化后的 LocalTurnPlan 超过 Daemon 的 256 KiB 计划上限。
     String inputText = "x".repeat(300 * 1024);
@@ -94,11 +97,12 @@ class DaemonLocalTurnGatewayTest {
                 executionId,
                 new LocalTurnGateway.Start(authorization, prepared, true));
 
-    assertEquals(runId.toString(), sent.get().getRunId());
-    assertEquals(controlId.toString(), sent.get().getStart().getAuthorization().getControlId());
+    assertEquals(runId, sent.get().getRunId());
+    assertEquals(controlId, sent.get().getStart().getAuthorization().getControlId());
 
     assertNotNull(sent.get(), "gateway must forward the plan instead of rejecting it locally");
     assertTrue(sent.get().hasStart());
+    assertFalse(sent.get().getStart().getAuthorization().getEnvironmentOwner());
     assertTrue(sent.get().getStart().getPlan().getSerializedSize() > 256 * 1024);
 
     assertEquals(
@@ -119,15 +123,15 @@ class DaemonLocalTurnGatewayTest {
 
   @Test
   void exchangeSubscribeAndEventsUseRunIdWhileAuthorizationUsesControlId() throws Exception {
-    UUID environmentId = UUID.randomUUID();
+    Long environmentId = 201L;
     UUID daemonInstanceId = UUID.randomUUID();
     UUID routeGeneration = UUID.randomUUID();
-    UUID runId = UUID.randomUUID();
-    UUID controlId = UUID.randomUUID();
-    UUID executionId = UUID.randomUUID();
+    Long runId = 202L;
+    Long controlId = 203L;
+    Long executionId = 204L;
     AtomicReference<LocalTurnControl> sentControl = new AtomicReference<>();
     AtomicReference<AgentTurnOpen> sentOpen = new AtomicReference<>();
-    AtomicReference<String> eventRunId = new AtomicReference<>(runId.toString());
+    AtomicReference<Long> eventRunId = new AtomicReference<>(runId);
 
     EnvironmentLocalTurnClient client =
         new EnvironmentLocalTurnClient() {
@@ -175,7 +179,13 @@ class DaemonLocalTurnGatewayTest {
             };
           }
         };
-    DaemonLocalTurnGateway gateway = new DaemonLocalTurnGateway(id -> Optional.of(client));
+    DaemonLocalTurnGateway gateway =
+        new DaemonLocalTurnGateway(
+            id -> Optional.of(client),
+            (execution, control, environment) ->
+                executionId.equals(execution)
+                    && controlId.equals(control)
+                    && environmentId.equals(environment));
     LocalTurnGateway.Connection connection = gateway.connect(environmentId).orElseThrow();
     LocalTurnGateway.Authorization authorization =
         new LocalTurnGateway.Authorization(
@@ -191,21 +201,21 @@ class DaemonLocalTurnGatewayTest {
         runId, "req-1", executionId, new LocalTurnGateway.Start(authorization, prepared, true));
 
     assertTrue(sentControl.get().getStart().getPlan().getApprovals());
-    assertEquals(runId.toString(), sentControl.get().getRunId());
-    assertNotEquals(controlId.toString(), sentControl.get().getRunId());
-    assertEquals(controlId.toString(), authorization.controlId().toString());
-    assertEquals(
-        controlId.toString(), sentControl.get().getStart().getAuthorization().getControlId());
+    assertTrue(sentControl.get().getStart().getAuthorization().getEnvironmentOwner());
+    assertEquals(runId, sentControl.get().getRunId());
+    assertNotEquals(controlId, sentControl.get().getRunId());
+    assertEquals(controlId, authorization.controlId());
+    assertEquals(controlId, sentControl.get().getStart().getAuthorization().getControlId());
 
     try (LocalTurnGateway.Stream stream = connection.subscribe(runId, executionId, "epoch-1", 0)) {
-      assertEquals(runId.toString(), sentOpen.get().getRunId());
-      assertEquals(executionId.toString(), sentOpen.get().getExecutionId());
+      assertEquals(runId, sentOpen.get().getRunId());
+      assertEquals(executionId, sentOpen.get().getExecutionId());
       LocalTurnGateway.Event event = stream.read();
       assertEquals(runId, event.runId());
       assertNotEquals(controlId, event.runId());
     }
 
-    eventRunId.set(controlId.toString());
+    eventRunId.set(controlId);
     try (LocalTurnGateway.Stream stream = connection.subscribe(runId, executionId, "epoch-1", 1)) {
       assertThrows(IOException.class, stream::read);
     }

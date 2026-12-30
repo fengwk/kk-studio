@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.harness.builtin.model;
 
 import static fun.fengwk.kkstudio.harness.builtin.ModelRequestSpecTestSupport.spec;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
@@ -34,7 +35,7 @@ import java.util.Set;
 /** ModelInvocation 共享的测试 fixture。 */
 final class InvocationTestData {
 
-  static final EnvironmentId ENV_ID = EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+  static final EnvironmentId ENV_ID = EnvironmentId.parse("1101");
 
   private InvocationTestData() {}
 
@@ -71,7 +72,7 @@ final class InvocationTestData {
 
   static ModelDescriptor modelDescriptor() {
     return new ModelDescriptor(
-        "provider", "model", "model", Set.of(ModelInputModality.TEXT), true, true, false, false);
+        id(301), id(102), "model", Set.of(ModelInputModality.TEXT), true, true, false, false);
   }
 
   static ProviderRequest providerRequest(List<ToolBinding> bindings) {

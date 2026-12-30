@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.platform.harness.realtime;
 
 import fun.fengwk.kkstudio.harness.api.realtime.RealtimeEvent;
 
-import java.util.UUID;
 import java.util.function.Consumer;
 
 /**
@@ -21,5 +20,5 @@ public interface RealtimeEventSource extends AutoCloseable {
    * @param onResync 监听器失联/消息损坏时触发；可能在任何线程回调，不得阻塞
    * @return 订阅句柄，{@code close()} 释放；重复 close 幂等
    */
-  AutoCloseable subscribe(UUID threadId, Consumer<RealtimeEvent> onEvent, Runnable onResync);
+  AutoCloseable subscribe(Long threadId, Consumer<RealtimeEvent> onEvent, Runnable onResync);
 }

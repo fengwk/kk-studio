@@ -4,7 +4,7 @@ import { ApplicationEventProvider } from '@/platform/app-events'
 import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
 import { useResourceSync } from '../useResourceSync'
 
-const TREE = { kind: 'thread-tree', id: '11111111-2222-4333-8444-555555555555' } as const
+const TREE = { kind: 'thread-tree', id: '286424977992236885' } as const
 
 function ResourceSyncHarness({ options }: { options: Parameters<typeof useResourceSync>[1] }) {
   useResourceSync(TREE, options)

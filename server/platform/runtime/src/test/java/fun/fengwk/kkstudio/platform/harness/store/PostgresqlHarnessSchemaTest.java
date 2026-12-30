@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
+import static fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessStoreFixture.nextFixtureId;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -12,6 +13,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 
 import java.sql.SQLException;
 import java.util.List;
@@ -100,7 +102,7 @@ class PostgresqlHarnessSchemaTest {
 
   @Test
   void executionExitTableStoresAbandonmentSeparatelyFromRealExitEvidence() {
-    UUID threadId = seedExecutionExitThread();
+    Long threadId = seedExecutionExitThread();
     List<String> columns =
         jdbc.queryForList(
             """
@@ -150,7 +152,7 @@ class PostgresqlHarnessSchemaTest {
             "ck_harness_execution_exit_time"),
         checks);
 
-    UUID executionId = UUID.randomUUID();
+    Long executionId = nextFixtureId();
     jdbc.update(
         "insert into harness_execution_exit (execution_id, thread_id, invocation_id, attempt,"
             + " owner_lease_token, kind, parent_execution_id, status, created_at, confirmed_at,"
@@ -158,7 +160,7 @@ class PostgresqlHarnessSchemaTest {
             + " timestamp with time zone '2026-01-01 00:00:00.123+00', null, null)",
         executionId,
         threadId,
-        UUID.randomUUID());
+        nextFixtureId());
     DataIntegrityViolationException beforeRegistration =
         assertThrows(
             DataIntegrityViolationException.class,
@@ -236,18 +238,18 @@ class PostgresqlHarnessSchemaTest {
                         + " '00000000-0000-0000-0000-0000000000a4', 'REMOTE', ?, null,"
                         + " 'OWNER_EXITED', timestamp with time zone '2026-01-01 00:00:00.123+00',"
                         + " timestamp with time zone '2026-01-01 00:00:00.124+00', null)",
-                    UUID.randomUUID(),
+                    nextFixtureId(),
                     threadId,
-                    UUID.randomUUID(),
+                    nextFixtureId(),
                     executionId));
     assertTrue(remoteOwnerExited.getMessage().contains("ck_harness_execution_exit_evidence"));
   }
 
   @Test
   void executionExitAndDurableWorkAcceptDriverKindAndCustomTarget() {
-    UUID threadId = seedExecutionExitThread();
-    UUID agentExecutionId = UUID.randomUUID();
-    UUID invocationId = UUID.randomUUID();
+    Long threadId = seedExecutionExitThread();
+    Long agentExecutionId = nextFixtureId();
+    Long invocationId = nextFixtureId();
 
     // 1. harness_execution_exit 接受 kind = 'DRIVER'
     jdbc.update(
@@ -266,22 +268,22 @@ class PostgresqlHarnessSchemaTest {
         agentExecutionId);
 
     // 2. REMOTE 可以以 DRIVER 执行代次为 parent_execution
-    UUID ownerUserId = UUID.randomUUID();
+    Long ownerUserId = nextFixtureId();
     jdbc.update(
         "insert into studio_user (id, username, password_hash, role) values (?, ?, 'test', 'USER')",
         ownerUserId,
-        "harness-schema-" + ownerUserId.toString().substring(0, 8));
-    UUID envId = UUID.randomUUID();
+        "harness-schema-" + ownerUserId.toString());
+    Long envId = nextFixtureId();
     jdbc.update(
         "insert into environment (id, owner_user_id, name, description, registration_token_hash,"
             + " config, created_at, updated_at)"
             + " values (?, ?, 'env-1', null,"
             + " '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',"
             + " '{\"bashExecutable\":null,"
-            + "\"lsp\":null,\"proxyUrl\":null}'::jsonb, now(), now())",
+            + "\"proxyUrl\":null}'::jsonb, now(), now())",
         envId,
         ownerUserId);
-    UUID remoteExecutionId = UUID.randomUUID();
+    Long remoteExecutionId = nextFixtureId();
     jdbc.update(
         "insert into harness_execution_exit (execution_id, thread_id, invocation_id, attempt,"
             + " owner_lease_token, kind, parent_execution_id, environment_id, status, created_at,"
@@ -309,15 +311,15 @@ class PostgresqlHarnessSchemaTest {
                 jdbc.update(
                     "insert into durable_work (target_kind, target_id, available_at, wake_version,"
                         + " route_key) values ('custom', ?, now(), 1, ?)",
-                    UUID.randomUUID(),
+                    nextFixtureId(),
                     envId));
     assertTrue(invalidType.getMessage().contains("ck_durable_work_target_kind"));
   }
 
-  private UUID seedExecutionExitThread() {
-    UUID sessionId = UUID.randomUUID();
-    UUID rootEntryId = UUID.randomUUID();
-    UUID threadId = UUID.randomUUID();
+  private Long seedExecutionExitThread() {
+    Long sessionId = nextFixtureId();
+    Long rootEntryId = nextFixtureId();
+    Long threadId = nextFixtureId();
     jdbc.update(
         "insert into harness_session (id, title, created_at)"
             + " values (?, 'session-exit', statement_timestamp())",
@@ -340,7 +342,7 @@ class PostgresqlHarnessSchemaTest {
 
   @Test
   void queuedAndStoredNotificationsEnforceTheSameStructuredBody() {
-    UUID thread = seedExecutionExitThread();
+    Long thread = seedExecutionExitThread();
     String queued =
         """
         insert into harness_thread_command(thread_id,sequence,kind,payload,idempotency_key,request_hash)
@@ -349,7 +351,7 @@ class PostgresqlHarnessSchemaTest {
     String stored =
         """
         insert into harness_entry(id,session_id,parent_entry_id,kind,payload,path_turn_count,path_tool_call_count)
-        select gen_random_uuid(),session_id,head_entry_id,'NOTIFICATION',cast(? as jsonb),0,0
+        select 900001,session_id,head_entry_id,'NOTIFICATION',cast(? as jsonb),0,0
         from harness_thread where id=?
         """;
     for (String body :
@@ -372,7 +374,7 @@ class PostgresqlHarnessSchemaTest {
   /** 命令只能处于已应用或已取消之一，与 ThreadCommand 的状态约束一致。 */
   @Test
   void threadCommandCannotBeBothAppliedAndCancelled() {
-    UUID thread = seedExecutionExitThread();
+    Long thread = seedExecutionExitThread();
     DataIntegrityViolationException error =
         assertThrows(
             DataIntegrityViolationException.class,
@@ -389,9 +391,9 @@ class PostgresqlHarnessSchemaTest {
   /** Join 必须有父 Thread，最终回答与父通知交付只能出现在已冻结终态的 Join 上。 */
   @Test
   void threadJoinResultFieldsRequireMatchedTerminal() {
-    UUID child = seedExecutionExitThread();
-    UUID parent = seedExecutionExitThread();
-    for (UUID thread : List.of(child, parent)) {
+    Long child = seedExecutionExitThread();
+    Long parent = seedExecutionExitThread();
+    for (Long thread : List.of(child, parent)) {
       jdbc.update(
           "insert into harness_thread_command(thread_id,sequence,kind,payload,idempotency_key,"
               + "request_hash) values (?,1,'USER_MESSAGE','{}'::jsonb,gen_random_uuid(),repeat('a',64))",
@@ -400,7 +402,7 @@ class PostgresqlHarnessSchemaTest {
     String insert =
         "insert into harness_thread_join(invocation_id,parent_thread_id,child_thread_id,"
             + "source_command_sequence,title,delivery,terminal_entry_id,final_answer_entry_id,"
-            + "delivery_command_sequence) select gen_random_uuid(),cast(? as uuid),id,1,"
+            + "delivery_command_sequence) select 900002,cast(? as bigint),id,1,"
             + "'job','NOTIFY_PARENT',case when ? then head_entry_id end,"
             + "case when ? then head_entry_id end,? from harness_thread where id=?";
     assertJoinRejected(
@@ -481,8 +483,8 @@ class PostgresqlHarnessSchemaTest {
             select column_name
             from information_schema.columns
             where table_schema = 'public' and table_name = 'harness_thread_stop_receipt'
-              and column_name in ('root_thread_id', 'root_stop_request_id')
-              and data_type = 'uuid' and is_nullable = 'NO'
+              and (column_name, data_type) in (('root_thread_id', 'bigint'), ('root_stop_request_id', 'uuid'))
+              and is_nullable = 'NO'
             order by ordinal_position
             """,
             String.class);
@@ -574,7 +576,6 @@ class PostgresqlHarnessSchemaTest {
             "idx_harness_env_operation_exit_copy_from",
             "idx_harness_env_operation_exit_due",
             "idx_harness_env_operation_exit_receipt_environment",
-            "idx_harness_env_operation_source",
             "idx_harness_execution_exit_environment",
             "idx_harness_execution_exit_invocation",
             "idx_harness_execution_exit_parent",
@@ -612,6 +613,7 @@ class PostgresqlHarnessSchemaTest {
             "uk_builtin_model_invocation_turn",
             "uk_harness_entry_session_id",
             "uk_harness_entry_single_root",
+            "uk_harness_env_operation_request",
             "uk_harness_thread_command_idempotency",
             "uk_harness_thread_root_name",
             "uk_harness_thread_session",
@@ -693,10 +695,10 @@ class PostgresqlHarnessSchemaTest {
 
   @Test
   void harnessThreadCommandPayloadMatchesAppliedLifecycle() {
-    UUID sessionId = UUID.randomUUID();
-    UUID rootEntryId = UUID.randomUUID();
-    UUID turnStartEntryId = UUID.randomUUID();
-    UUID threadId = UUID.randomUUID();
+    Long sessionId = nextFixtureId();
+    Long rootEntryId = nextFixtureId();
+    Long turnStartEntryId = nextFixtureId();
+    Long threadId = nextFixtureId();
     String hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     jdbc.update(
         "insert into harness_session (id, title, created_at) values (?, 'command', statement_timestamp())",
@@ -781,11 +783,11 @@ class PostgresqlHarnessSchemaTest {
   /** 测试意图：tool 回执只保留 JSON object 形状约束；状态与回执的耦合由应用维护。 */
   @Test
   void harnessToolInputReceiptKeepsOnlyJsonObjectShape() {
-    UUID sessionId = UUID.fromString("00000000-0000-0000-0000-000000000030");
-    UUID rootEntryId = UUID.fromString("00000000-0000-0000-0000-000000000031");
-    UUID turnStartEntryId = UUID.fromString("00000000-0000-0000-0000-000000000032");
-    UUID threadId = UUID.fromString("00000000-0000-0000-0000-000000000033");
-    UUID assistantEntryId = UUID.fromString("00000000-0000-0000-0000-000000000034");
+    Long sessionId = TestIds.id(48L);
+    Long rootEntryId = TestIds.id(49L);
+    Long turnStartEntryId = TestIds.id(50L);
+    Long threadId = TestIds.id(51L);
+    Long assistantEntryId = TestIds.id(52L);
     jdbc.update(
         "insert into harness_session (id, title, created_at) values (?, 'session-demo', statement_timestamp())",
         sessionId);
@@ -825,7 +827,7 @@ class PostgresqlHarnessSchemaTest {
         DataIntegrityViolationException.class,
         () ->
             insertToolInvocation(
-                UUID.randomUUID(),
+                nextFixtureId(),
                 0,
                 threadId,
                 turnStartEntryId,
@@ -837,7 +839,7 @@ class PostgresqlHarnessSchemaTest {
                 null,
                 "[\"not_an_object\"]"),
         "a non-object input receipt must be rejected");
-    UUID invocationId = UUID.randomUUID();
+    Long invocationId = nextFixtureId();
     assertDoesNotThrow(
         () ->
             insertToolInvocation(
@@ -886,11 +888,11 @@ class PostgresqlHarnessSchemaTest {
   }
 
   private void insertToolInvocation(
-      UUID id,
+      Long id,
       int callIndex,
-      UUID threadId,
-      UUID turnStartEntryId,
-      UUID assistantEntryId,
+      Long threadId,
+      Long turnStartEntryId,
+      Long assistantEntryId,
       String callJson,
       String bindingJson,
       String status,
@@ -927,7 +929,7 @@ class PostgresqlHarnessSchemaTest {
     // 测试意图：真实 PostgreSQL 约束 ck_harness_session_title / ck_harness_thread_name 物理门禁验证。
     // 最小 schema 只防御最粗的空白串：btrim(name) <> ''；null 由 not null 拒绝。
     // 首尾空格规范化由应用写路径保证，数据库不拒绝带首尾空格的值。
-    UUID sessionId = UUID.fromString("00000000-0000-0000-0000-000000000020");
+    Long sessionId = TestIds.id(32L);
     jdbc.update(
         "insert into harness_session (id, title, created_at) values (?, 'session-demo', statement_timestamp())",
         sessionId);
@@ -938,7 +940,7 @@ class PostgresqlHarnessSchemaTest {
         () ->
             jdbc.update(
                 "insert into harness_session (id, title, created_at) values (?, null, statement_timestamp())",
-                UUID.fromString("00000000-0000-0000-0000-000000000021")),
+                TestIds.id(33)),
         "null session name must be rejected");
     // 2. session name ''（check 拒绝）
     DataIntegrityViolationException exBlankSession =
@@ -947,7 +949,7 @@ class PostgresqlHarnessSchemaTest {
             () ->
                 jdbc.update(
                     "insert into harness_session (id, title, created_at) values (?, '', statement_timestamp())",
-                    UUID.fromString("00000000-0000-0000-0000-000000000021")),
+                    TestIds.id(33)),
             "blank session name must be rejected");
     assertTrue(exBlankSession.getMessage().contains("ck_harness_session_title"));
     // 3. session name 全空白串（check 拒绝）
@@ -956,22 +958,22 @@ class PostgresqlHarnessSchemaTest {
         () ->
             jdbc.update(
                 "insert into harness_session (id, title, created_at) values (?, '   ', statement_timestamp())",
-                UUID.fromString("00000000-0000-0000-0000-000000000021")),
+                TestIds.id(33)),
         "whitespace-only session name must be rejected");
     // 4. 正向：合法值（含带首尾空格的应用值）可持久化；btrim 语义不拒绝 '  padded  '
     assertDoesNotThrow(
         () ->
             jdbc.update(
                 "insert into harness_session (id, title, created_at) values (?, 'hello world', statement_timestamp())",
-                UUID.fromString("00000000-0000-0000-0000-000000000021")));
+                TestIds.id(33)));
     assertDoesNotThrow(
         () ->
             jdbc.update(
                 "insert into harness_session (id, title, created_at) values (?, '  padded  ', statement_timestamp())",
-                UUID.fromString("00000000-0000-0000-0000-000000000025")));
+                TestIds.id(37)));
 
-    UUID rootEntryId = UUID.fromString("00000000-0000-0000-0000-000000000022");
-    UUID threadId = UUID.fromString("00000000-0000-0000-0000-000000000023");
+    Long rootEntryId = TestIds.id(34L);
+    Long threadId = TestIds.id(35L);
     jdbc.update(
         "insert into harness_entry (id, session_id, parent_entry_id, kind, payload, path_turn_count, path_tool_call_count, created_at)"
             + " values (?, ?, null, 'ROOT', '{\"title\":\"root\"}'::jsonb, 0, 0, statement_timestamp())",
@@ -992,20 +994,20 @@ class PostgresqlHarnessSchemaTest {
             () ->
                 jdbc.update(
                     "insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, execution_control, input_through_sequence, next_command_sequence, version, created_at, updated_at) values (?, ?, null, ?, null, 'thread-invalid-kind', ?, null, 'UNKNOWN', null, 'RUNNABLE', 0, 1, 0, statement_timestamp(), statement_timestamp())",
-                    UUID.fromString("00000000-0000-0000-0000-000000000024"),
+                    TestIds.id(36),
                     sessionId,
                     rootEntryId,
-                    UUID.fromString("00000000-0000-0000-0000-000000000024")));
+                    TestIds.id(36)));
     assertTrue(exInvalidKind.getMessage().contains("ck_harness_thread_kind"));
     assertThrows(
         DataIntegrityViolationException.class,
         () ->
             jdbc.update(
                 "insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, execution_control, input_through_sequence, next_command_sequence, version, created_at, updated_at) values (?, ?, null, ?, null, 'thread-null-kind', ?, null, null, null, 'RUNNABLE', 0, 1, 0, statement_timestamp(), statement_timestamp())",
-                UUID.fromString("00000000-0000-0000-0000-000000000026"),
+                TestIds.id(38),
                 sessionId,
                 rootEntryId,
-                UUID.fromString("00000000-0000-0000-0000-000000000026")));
+                TestIds.id(38)));
 
     // 5. thread name null（not null 拒绝）
     assertThrows(
@@ -1014,10 +1016,10 @@ class PostgresqlHarnessSchemaTest {
             jdbc.update(
                 "insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, execution_control, input_through_sequence, next_command_sequence, version, created_at, updated_at)"
                     + " values (?, ?, null, ?, '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', null, ?, null, 'USER', null, 'RUNNABLE', 0, 1, 0, statement_timestamp(), statement_timestamp())",
-                UUID.fromString("00000000-0000-0000-0000-000000000024"),
+                TestIds.id(36),
                 sessionId,
                 rootEntryId,
-                UUID.fromString("00000000-0000-0000-0000-000000000024")),
+                TestIds.id(36)),
         "null thread name must be rejected");
     // 6. thread name 全空白串（check 拒绝）
     assertThrows(
@@ -1026,10 +1028,10 @@ class PostgresqlHarnessSchemaTest {
             jdbc.update(
                 "insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, execution_control, input_through_sequence, next_command_sequence, version, created_at, updated_at)"
                     + " values (?, ?, null, ?, '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', '   ', ?, null, 'USER', null, 'RUNNABLE', 0, 1, 0, statement_timestamp(), statement_timestamp())",
-                UUID.fromString("00000000-0000-0000-0000-000000000024"),
+                TestIds.id(36),
                 sessionId,
                 rootEntryId,
-                UUID.fromString("00000000-0000-0000-0000-000000000024")),
+                TestIds.id(36)),
         "whitespace-only thread name must be rejected");
     // 7. 正向：带首尾空格的应用值可持久化（btrim check 只防御纯空白串）
     assertDoesNotThrow(
@@ -1037,10 +1039,10 @@ class PostgresqlHarnessSchemaTest {
             jdbc.update(
                 "insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, execution_control, input_through_sequence, next_command_sequence, version, created_at, updated_at)"
                     + " values (?, ?, null, ?, '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', '  padded  ', ?, null, 'USER', null, 'RUNNABLE', 0, 1, 0, statement_timestamp(), statement_timestamp())",
-                UUID.fromString("00000000-0000-0000-0000-000000000024"),
+                TestIds.id(36),
                 sessionId,
                 rootEntryId,
-                UUID.fromString("00000000-0000-0000-0000-000000000024")),
+                TestIds.id(36)),
         "padded thread name must be accepted (trim is app-enforced)");
   }
 
@@ -1049,10 +1051,10 @@ class PostgresqlHarnessSchemaTest {
     // 测试意图：真实 PostgreSQL CHECK 与 FK 约束验证 harness_thread 的持久执行控制（RUNNABLE/STOPPED）、
     // 输入水位必须小于下一条命令序号（ck_harness_thread_input_through）、不可自引用父关系
     // （ck_harness_thread_parent_not_self）以及父 Thread 外键约束（fk_harness_thread_parent）。
-    UUID sessionId = UUID.fromString("00000000-0000-0000-0000-000000000030");
-    UUID rootEntryId = UUID.fromString("00000000-0000-0000-0000-000000000031");
-    UUID parentThreadId = UUID.fromString("00000000-0000-0000-0000-000000000032");
-    UUID childThreadId = UUID.fromString("00000000-0000-0000-0000-000000000033");
+    Long sessionId = TestIds.id(48L);
+    Long rootEntryId = TestIds.id(49L);
+    Long parentThreadId = TestIds.id(50L);
+    Long childThreadId = TestIds.id(51L);
 
     jdbc.update(
         "insert into harness_session (id, title, created_at) values (?, 'session-demo', statement_timestamp())",
@@ -1120,7 +1122,7 @@ class PostgresqlHarnessSchemaTest {
     assertTrue(exSelfParent.getMessage().contains("ck_harness_thread_parent_not_self"));
 
     // 5. 拒绝不存在的 parent_thread_id（FK 门禁）
-    UUID nonExistentParentId = UUID.fromString("00000000-0000-0000-0000-000000000099");
+    Long nonExistentParentId = TestIds.id(153L);
     DataIntegrityViolationException exFk =
         assertThrows(
             DataIntegrityViolationException.class,
@@ -1150,13 +1152,13 @@ class PostgresqlHarnessSchemaTest {
   @Test
   void harnessThreadJoinEntryReferencesUseForeignKeys() {
     // 测试意图：terminal_entry_id / final_answer_entry_id 的外键门禁；两者与 delivery 的状态关联由应用维护。
-    UUID sessionId = UUID.fromString("00000000-0000-0000-0000-000000000040");
-    UUID rootEntryId = UUID.fromString("00000000-0000-0000-0000-000000000041");
-    UUID turnStartEntryId = UUID.fromString("00000000-0000-0000-0000-000000000042");
-    UUID terminalEntryId = UUID.fromString("00000000-0000-0000-0000-000000000043");
-    UUID finalAnswerEntryId = UUID.fromString("00000000-0000-0000-0000-000000000044");
-    UUID parentThreadId = UUID.fromString("00000000-0000-0000-0000-000000000045");
-    UUID childThreadId = UUID.fromString("00000000-0000-0000-0000-000000000046");
+    Long sessionId = TestIds.id(64L);
+    Long rootEntryId = TestIds.id(65L);
+    Long turnStartEntryId = TestIds.id(66L);
+    Long terminalEntryId = TestIds.id(67L);
+    Long finalAnswerEntryId = TestIds.id(68L);
+    Long parentThreadId = TestIds.id(69L);
+    Long childThreadId = TestIds.id(70L);
 
     jdbc.update(
         "insert into harness_session (id, title, created_at) values (?, 'session-demo', statement_timestamp())",
@@ -1213,10 +1215,10 @@ class PostgresqlHarnessSchemaTest {
             () ->
                 jdbc.update(
                     "insert into harness_thread_join (title, invocation_id, parent_thread_id, child_thread_id, source_command_sequence, terminal_entry_id, final_answer_entry_id, delivery_command_sequence, created_at, updated_at, delivery) values ('Agent task', ?, ?, ?, 1, ?, null, null, statement_timestamp(), statement_timestamp(), 'SETTLE_OWNER_TURN')",
-                    UUID.randomUUID(),
+                    nextFixtureId(),
                     parentThreadId,
                     childThreadId,
-                    UUID.fromString("00000000-0000-0000-0000-000000000099")),
+                    TestIds.id(153)),
             "fk_harness_thread_join_terminal_entry must reject non-existent entry");
     assertTrue(exTerminalFk.getMessage().contains("fk_harness_thread_join_terminal_entry"));
 
@@ -1227,11 +1229,11 @@ class PostgresqlHarnessSchemaTest {
             () ->
                 jdbc.update(
                     "insert into harness_thread_join (title, invocation_id, parent_thread_id, child_thread_id, source_command_sequence, terminal_entry_id, final_answer_entry_id, delivery_command_sequence, created_at, updated_at, delivery) values ('Agent task', ?, ?, ?, 1, ?, ?, null, statement_timestamp(), statement_timestamp(), 'SETTLE_OWNER_TURN')",
-                    UUID.randomUUID(),
+                    nextFixtureId(),
                     parentThreadId,
                     childThreadId,
                     terminalEntryId,
-                    UUID.fromString("00000000-0000-0000-0000-000000000098")),
+                    TestIds.id(152)),
             "fk_harness_thread_join_final_answer_entry must reject non-existent entry");
     assertTrue(exFinalAnswerFk.getMessage().contains("fk_harness_thread_join_final_answer_entry"));
   }
@@ -1239,12 +1241,12 @@ class PostgresqlHarnessSchemaTest {
   @Test
   void harnessThreadJoinDeliveryCommandUsesForeignKey() {
     // 测试意图：交付命令的外键 fk_harness_thread_join_delivery_command；交付与 matched/parent 的关联由应用维护。
-    UUID sessionId = UUID.fromString("00000000-0000-0000-0000-000000000050");
-    UUID rootEntryId = UUID.fromString("00000000-0000-0000-0000-000000000051");
-    UUID turnStartEntryId = UUID.fromString("00000000-0000-0000-0000-000000000052");
-    UUID terminalEntryId = UUID.fromString("00000000-0000-0000-0000-000000000053");
-    UUID parentThreadId = UUID.fromString("00000000-0000-0000-0000-000000000054");
-    UUID childThreadId = UUID.fromString("00000000-0000-0000-0000-000000000055");
+    Long sessionId = TestIds.id(80L);
+    Long rootEntryId = TestIds.id(81L);
+    Long turnStartEntryId = TestIds.id(82L);
+    Long terminalEntryId = TestIds.id(83L);
+    Long parentThreadId = TestIds.id(84L);
+    Long childThreadId = TestIds.id(85L);
 
     jdbc.update(
         "insert into harness_session (id, title, created_at) values (?, 'session-demo', statement_timestamp())",
@@ -1300,7 +1302,7 @@ class PostgresqlHarnessSchemaTest {
             () ->
                 jdbc.update(
                     "insert into harness_thread_join (title, invocation_id, parent_thread_id, child_thread_id, source_command_sequence, terminal_entry_id, final_answer_entry_id, delivery_command_sequence, created_at, updated_at, delivery) values ('Agent task', ?, ?, ?, 1, ?, null, 99, statement_timestamp(), statement_timestamp(), 'NOTIFY_PARENT')",
-                    UUID.randomUUID(),
+                    nextFixtureId(),
                     parentThreadId,
                     childThreadId,
                     terminalEntryId),
@@ -1312,7 +1314,7 @@ class PostgresqlHarnessSchemaTest {
         () ->
             jdbc.update(
                 "insert into harness_thread_join (title, invocation_id, parent_thread_id, child_thread_id, source_command_sequence, terminal_entry_id, final_answer_entry_id, delivery_command_sequence, created_at, updated_at, delivery) values ('Agent task', ?, ?, ?, 1, ?, null, 1, statement_timestamp(), statement_timestamp(), 'NOTIFY_PARENT')",
-                UUID.randomUUID(),
+                nextFixtureId(),
                 parentThreadId,
                 childThreadId,
                 terminalEntryId));
@@ -1322,10 +1324,10 @@ class PostgresqlHarnessSchemaTest {
   void harnessThreadJoinSourceCommandForeignKey() {
     // 测试意图：真实 PostgreSQL 复合外键验证 fk_harness_thread_join_source_command
     // 只接受 child Thread 上真实存在的源命令，且合法的 pending join（terminal 为空）可写入。
-    UUID sessionId = UUID.fromString("00000000-0000-0000-0000-000000000060");
-    UUID rootEntryId = UUID.fromString("00000000-0000-0000-0000-000000000061");
-    UUID parentThreadId = UUID.fromString("00000000-0000-0000-0000-000000000062");
-    UUID childThreadId = UUID.fromString("00000000-0000-0000-0000-000000000063");
+    Long sessionId = TestIds.id(96L);
+    Long rootEntryId = TestIds.id(97L);
+    Long parentThreadId = TestIds.id(98L);
+    Long childThreadId = TestIds.id(99L);
 
     jdbc.update(
         "insert into harness_session (id, title, created_at) values (?, 'session-demo', statement_timestamp())",
@@ -1357,7 +1359,7 @@ class PostgresqlHarnessSchemaTest {
             () ->
                 jdbc.update(
                     "insert into harness_thread_join (title, invocation_id, parent_thread_id, child_thread_id, source_command_sequence, terminal_entry_id, final_answer_entry_id, delivery_command_sequence, created_at, updated_at, delivery) values ('Agent task', ?, ?, ?, 1, null, null, null, statement_timestamp(), statement_timestamp(), 'NOTIFY_PARENT')",
-                    UUID.randomUUID(),
+                    nextFixtureId(),
                     parentThreadId,
                     childThreadId),
             "fk_harness_thread_join_source_command must reject non-existent source command");
@@ -1375,7 +1377,7 @@ class PostgresqlHarnessSchemaTest {
         () ->
             jdbc.update(
                 "insert into harness_thread_join (title, invocation_id, parent_thread_id, child_thread_id, source_command_sequence, terminal_entry_id, final_answer_entry_id, delivery_command_sequence, created_at, updated_at, delivery) values ('Agent task', ?, ?, ?, 1, null, null, null, statement_timestamp(), statement_timestamp(), 'NOTIFY_PARENT')",
-                UUID.randomUUID(),
+                nextFixtureId(),
                 parentThreadId,
                 childThreadId));
   }
@@ -1383,11 +1385,11 @@ class PostgresqlHarnessSchemaTest {
   @Test
   void harnessThreadJoinDeliveryEnumAndSupersededForeignKey() {
     // 测试意图：delivery 枚举必须拒绝未知值。
-    UUID sessionId = UUID.fromString("00000000-0000-0000-0000-000000000070");
-    UUID rootEntryId = UUID.fromString("00000000-0000-0000-0000-000000000071");
-    UUID parentThreadId = UUID.fromString("00000000-0000-0000-0000-000000000072");
-    UUID childThreadId = UUID.fromString("00000000-0000-0000-0000-000000000073");
-    UUID terminalEntryId = UUID.fromString("00000000-0000-0000-0000-000000000074");
+    Long sessionId = TestIds.id(112L);
+    Long rootEntryId = TestIds.id(113L);
+    Long parentThreadId = TestIds.id(114L);
+    Long childThreadId = TestIds.id(115L);
+    Long terminalEntryId = TestIds.id(116L);
     String hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
     jdbc.update(
@@ -1426,7 +1428,7 @@ class PostgresqlHarnessSchemaTest {
         UUID.randomUUID(),
         hash);
 
-    UUID pendingInvocation = UUID.randomUUID();
+    Long pendingInvocation = nextFixtureId();
     // 合法 pending join：带父的 NOTIFY_PARENT。
     jdbc.update(
         "insert into harness_thread_join (title, invocation_id, parent_thread_id, child_thread_id, source_command_sequence, created_at, updated_at, delivery) values ('Agent task', ?, ?, ?, 1, statement_timestamp(), statement_timestamp(), 'NOTIFY_PARENT')",
@@ -1440,7 +1442,7 @@ class PostgresqlHarnessSchemaTest {
             String.class,
             pendingInvocation));
 
-    UUID synchronousInvocation = UUID.randomUUID();
+    Long synchronousInvocation = nextFixtureId();
     jdbc.update(
         "insert into harness_thread_join (title, invocation_id, parent_thread_id, child_thread_id, source_command_sequence, created_at, updated_at, delivery) values ('Agent task', ?, ?, ?, 1, statement_timestamp(), statement_timestamp(), 'NOTIFY_PARENT')",
         synchronousInvocation,
@@ -1460,7 +1462,7 @@ class PostgresqlHarnessSchemaTest {
             () ->
                 jdbc.update(
                     "insert into harness_thread_join (title, invocation_id, parent_thread_id, child_thread_id, source_command_sequence, delivery, created_at, updated_at) values ('Agent task', ?, ?, ?, 1, 'other', statement_timestamp(), statement_timestamp())",
-                    UUID.randomUUID(),
+                    nextFixtureId(),
                     parentThreadId,
                     childThreadId),
             "unknown delivery must be rejected");
@@ -1469,10 +1471,10 @@ class PostgresqlHarnessSchemaTest {
 
   @Test
   void threadRequestHashExistsExactlyForUserThreads() {
-    UUID sessionId = UUID.randomUUID();
-    UUID rootEntryId = UUID.randomUUID();
-    UUID rootThreadId = UUID.randomUUID();
-    UUID childThreadId = UUID.randomUUID();
+    Long sessionId = nextFixtureId();
+    Long rootEntryId = nextFixtureId();
+    Long rootThreadId = nextFixtureId();
+    Long childThreadId = nextFixtureId();
     jdbc.update(
         "insert into harness_session (id, title, created_at) values (?, 'hash-kind', statement_timestamp())",
         sessionId);

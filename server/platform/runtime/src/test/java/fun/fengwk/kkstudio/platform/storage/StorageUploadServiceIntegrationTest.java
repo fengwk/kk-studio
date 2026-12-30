@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.platform.storage;
 import static fun.fengwk.kkstudio.platform.storage.StorageUploadAssertions.assertStorageVerification;
 import static fun.fengwk.kkstudio.platform.storage.StorageUploadAssertions.assertStorageVerificationCause;
 import static fun.fengwk.kkstudio.platform.storage.StorageUploadAssertions.assertValidation;
+import static fun.fengwk.kkstudio.platform.storage.TestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -77,7 +78,6 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
-import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -176,8 +176,8 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
     String mime = "application/octet-stream";
     StorageUploadPendingDTO pending = pendingOf(reserve("a.bin", mime, 0, digest));
     putUploadContent(pending.getId(), empty, mime);
-    UUID id = UUID.fromString(pending.getId());
-    UUID owner = StorageIntegrationSupport.ownerOf(jdbc, id);
+    Long id = Long.valueOf(pending.getId());
+    Long owner = StorageIntegrationSupport.ownerOf(jdbc, id);
     assertNotNull(storageUploadService.complete(id, owner).getBlobId());
     StorageUploadService.StagedUpload staged =
         storageUploadService.stageTemp("empty", mime, 0, digest, new ByteArrayInputStream(empty));
@@ -225,7 +225,7 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
     assertEquals(
         staged.blobId(),
         jdbc.queryForObject(
-            "select blob_id from storage_upload where id = ?", UUID.class, staged.uploadId()));
+            "select blob_id from storage_upload where id = ?", Long.class, staged.uploadId()));
     assertArrayEquals(
         content, s3Storage.objectBytes(StorageObjectKeys.blobOriginal(staged.blobId())));
     assertEquals(
@@ -266,8 +266,8 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
     StorageUploadReadyDTO ready =
         readyOf(
             storageUploadService.complete(
-                UUID.fromString(pending.getId()),
-                StorageIntegrationSupport.ownerOf(jdbc, UUID.fromString(pending.getId()))));
+                Long.valueOf(pending.getId()),
+                StorageIntegrationSupport.ownerOf(jdbc, Long.valueOf(pending.getId()))));
     assertNull(ready.getOriginalWidth());
     assertNull(ready.getOriginalHeight());
     assertNull(ready.getStoredWidth());
@@ -382,7 +382,7 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
       assertTrue(
           lockHeldBeforeRegistration.get(),
           "the upload lock must already be held before the row is registered");
-      UUID uploadId = jdbc.queryForObject("select id from storage_upload", UUID.class);
+      Long uploadId = jdbc.queryForObject("select id from storage_upload", Long.class);
       // 行登记刚提交：写窗口仍持有锁，后台清理拿到候选也必须跳过。
       assertNull(
           storageUploadOperationLock.tryAcquire(uploadId),
@@ -417,7 +417,7 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
       // 写窗口结束后：失败只留下耐久锚点（行 + 已 PUT 的临时对象），清理仍由后台在锁内完成。
       assertEquals(
           uploadId,
-          jdbc.queryForObject("select id from storage_upload", UUID.class),
+          jdbc.queryForObject("select id from storage_upload", Long.class),
           "a failed stage must leave the registered row as the durable anchor");
       assertEquals(
           1,
@@ -492,7 +492,7 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
     RecordingS3PresignService.PresignRecord record =
         s3Presigner.records().get(s3Presigner.records().size() - 1);
     assertEquals("checksummedCreateOnly", record.kind());
-    assertEquals(StorageObjectKeys.uploadOriginal(UUID.fromString(upload.getId())), record.key());
+    assertEquals(StorageObjectKeys.uploadOriginal(Long.valueOf(upload.getId())), record.key());
     assertEquals("image/png", record.contentType());
 
     // 响应必须不暴露 bucket 与对象物理 key。
@@ -504,10 +504,10 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
         0,
         jdbc.queryForObject("select count(*) from storage_blob", Integer.class),
         "reserve miss must not create a blob row");
-    UUID uploadUuid = UUID.fromString(upload.getId());
+    Long uploadUuid = Long.valueOf(upload.getId());
     assertNull(
         jdbc.queryForObject(
-            "select blob_id from storage_upload where id = ?", UUID.class, uploadUuid),
+            "select blob_id from storage_upload where id = ?", Long.class, uploadUuid),
         "PENDING upload must keep blob_id null");
     assertEquals(
         (long) content.length,
@@ -532,13 +532,13 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
             "select count(*) from storage_upload where cleanup_requested_at is not null",
             Integer.class),
         "post-registration signing failure must persist a durable cleanup request");
-    UUID uploadId =
+    Long uploadId =
         jdbc.queryForObject(
-            "select id from storage_upload where cleanup_requested_at is not null", UUID.class);
+            "select id from storage_upload where cleanup_requested_at is not null", Long.class);
     // 签票失败发生在任何对象写入之前：行内没有已绑定的 blob。
     assertNull(
         jdbc.queryForObject(
-            "select blob_id from storage_upload where id = ?", UUID.class, uploadId));
+            "select blob_id from storage_upload where id = ?", Long.class, uploadId));
     // 后台回收按清理请求幂等收敛该行。
     assertEquals(1, storageUploadService.expireOnce());
     assertEquals(0, jdbc.queryForObject("select count(*) from storage_upload", Integer.class));
@@ -554,10 +554,10 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
                 "first.bin", "application/octet-stream", content.length, sha256Hex(content)));
     putUploadContent(staged.getId(), content, "application/octet-stream");
     StorageUploadReadyDTO source =
-        readyOf(storageUploadService.complete(UUID.fromString(staged.getId())));
+        readyOf(storageUploadService.complete(Long.valueOf(staged.getId())));
     StorageUploadReserveRequestDTO request =
         reserveRequest("copy.bin", "application/octet-stream", content.length, sha256Hex(content));
-    request.setReuseUploadId(UUID.fromString(source.getId()));
+    request.setReuseUploadId(source.getId());
 
     pendingOf(storageUploadService.reserveStaged(request));
     assertEquals(1L, blobRefCount(source.getBlobId()));
@@ -566,14 +566,14 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
   @Test
   void reuseRequiresMatchingBytesAndAnUnexpiredReadySource() {
     // An owned row is not proof until verified, and no longer proves possession after expiry.
-    UUID userId = createUploadOwner();
+    Long userId = createUploadOwner();
     byte[] content = {1};
     String mediaType = "application/octet-stream";
     StorageUploadReserveRequestDTO request =
         reserveRequest("source.bin", mediaType, content.length, sha256Hex(content));
     StorageUploadPendingDTO source = pendingOf(storageUploadService.reserve(request, userId));
-    UUID sourceId = UUID.fromString(source.getId());
-    request.setReuseUploadId(sourceId);
+    Long sourceId = Long.valueOf(source.getId());
+    request.setReuseUploadId(sourceId.toString());
     pendingOf(storageUploadService.reserve(request, userId));
 
     putUploadContent(source.getId(), content, mediaType);
@@ -593,20 +593,19 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
   @Test
   void reuseRetriesImagePreviewWithoutBreakingReadyResult() throws Exception {
     // 免传预约也应在事务外幂等补生成上次失败的预览。
-    UUID userId = createUploadOwner();
+    Long userId = createUploadOwner();
     byte[] content = tinyPng();
     StorageUploadReserveRequestDTO request =
         reserveRequest("tiny.png", "image/png", content.length, sha256Hex(content));
     StorageUploadDTO pending = storageUploadService.reserve(request, userId);
     putUploadContent(pending.getId(), content, "image/png");
-    StorageUploadDTO first =
-        storageUploadService.complete(UUID.fromString(pending.getId()), userId);
-    UUID blobId = UUID.fromString(readyOf(first).getBlobId());
+    StorageUploadDTO first = storageUploadService.complete(Long.valueOf(pending.getId()), userId);
+    Long blobId = Long.valueOf(readyOf(first).getBlobId());
 
     doThrow(new IllegalStateException("preview failed"))
         .when(blobPreviewService)
         .ensurePreview(eq(blobId), eq("image/png"), any(ReadDeadline.class));
-    request.setReuseUploadId(UUID.fromString(first.getId()));
+    request.setReuseUploadId(first.getId());
     request.setFilename("tiny-copy.png");
     StorageUploadDTO duplicate =
         assertDoesNotThrow(() -> storageUploadService.reserve(request, userId));
@@ -688,7 +687,7 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
         jdbc.queryForObject(
             "select declared_sha256 from storage_upload where id = ?",
             String.class,
-            UUID.fromString(upload.getId()));
+            Long.valueOf(upload.getId()));
     assertEquals(sha256Hex(content), storedSha, "sha256 must be stored lowercase");
   }
 
@@ -706,8 +705,8 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
     StorageUploadReadyDTO ready =
         readyOf(
             storageUploadService.complete(
-                UUID.fromString(pending.getId()),
-                StorageIntegrationSupport.ownerOf(jdbc, UUID.fromString(pending.getId()))));
+                Long.valueOf(pending.getId()),
+                StorageIntegrationSupport.ownerOf(jdbc, Long.valueOf(pending.getId()))));
 
     BlobRow blob = blobRow(ready.getBlobId());
     assertEquals(sha256Hex(content), blob.sha256());
@@ -719,11 +718,11 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
     assertEquals(1L, blob.refCount());
     assertEquals(StorageBlobState.ACTIVE, blob.state());
 
-    String originalKey = StorageObjectKeys.blobOriginal(UUID.fromString(ready.getBlobId()));
+    String originalKey = StorageObjectKeys.blobOriginal(Long.valueOf(ready.getBlobId()));
     assertTrue(s3Storage.hasObject(originalKey), "complete must copy the original object");
     assertArrayEquals(content, s3Storage.objectBytes(originalKey));
     assertFalse(
-        s3Storage.hasObject(StorageObjectKeys.uploadOriginal(UUID.fromString(pending.getId()))),
+        s3Storage.hasObject(StorageObjectKeys.uploadOriginal(Long.valueOf(pending.getId()))),
         "complete must delete the temp upload object");
   }
 
@@ -751,8 +750,8 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
     StorageUploadReadyDTO ready =
         readyOf(
             storageUploadService.complete(
-                UUID.fromString(pending.getId()),
-                StorageIntegrationSupport.ownerOf(jdbc, UUID.fromString(pending.getId()))));
+                Long.valueOf(pending.getId()),
+                StorageIntegrationSupport.ownerOf(jdbc, Long.valueOf(pending.getId()))));
 
     assertEquals(400, ready.getOriginalWidth());
     assertEquals(16, ready.getStoredWidth());
@@ -782,21 +781,21 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
     assertStorageVerification(
         () ->
             storageUploadService.complete(
-                UUID.fromString(wrong.getId()),
-                StorageIntegrationSupport.ownerOf(jdbc, UUID.fromString(wrong.getId()))),
+                Long.valueOf(wrong.getId()),
+                StorageIntegrationSupport.ownerOf(jdbc, Long.valueOf(wrong.getId()))),
         "dimensions");
 
     request.setStoredWidth(12);
     request.setStoredHeight(16);
-    UUID userId = createUploadOwner();
+    Long userId = createUploadOwner();
     StorageUploadPendingDTO pending = pendingOf(storageUploadService.reserve(request, userId));
     putUploadContent(pending.getId(), content, "image/jpeg");
     StorageUploadReadyDTO ready =
-        readyOf(storageUploadService.complete(UUID.fromString(pending.getId()), userId));
+        readyOf(storageUploadService.complete(Long.valueOf(pending.getId()), userId));
     BlobRow blob = blobRow(ready.getBlobId());
     assertEquals(12L, blob.width());
     assertEquals(16L, blob.height());
-    request.setReuseUploadId(UUID.fromString(ready.getId()));
+    request.setReuseUploadId(ready.getId());
     assertEquals(
         ready.getBlobId(), readyOf(storageUploadService.reserve(request, userId)).getBlobId());
 
@@ -829,8 +828,8 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
     assertStorageVerification(
         () ->
             storageUploadService.complete(
-                UUID.fromString(wrongMime.getId()),
-                StorageIntegrationSupport.ownerOf(jdbc, UUID.fromString(wrongMime.getId()))),
+                Long.valueOf(wrongMime.getId()),
+                StorageIntegrationSupport.ownerOf(jdbc, Long.valueOf(wrongMime.getId()))),
         "MIME type");
 
     request.setMediaType("image/heic");
@@ -843,21 +842,21 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
     assertStorageVerification(
         () ->
             storageUploadService.complete(
-                UUID.fromString(wrongSize.getId()),
-                StorageIntegrationSupport.ownerOf(jdbc, UUID.fromString(wrongSize.getId()))),
+                Long.valueOf(wrongSize.getId()),
+                StorageIntegrationSupport.ownerOf(jdbc, Long.valueOf(wrongSize.getId()))),
         "dimensions");
 
     request.setStoredWidth(40);
     request.setStoredHeight(80);
-    UUID userId = createUploadOwner();
+    Long userId = createUploadOwner();
     StorageUploadPendingDTO pending = pendingOf(storageUploadService.reserve(request, userId));
     putUploadContent(pending.getId(), content, "image/heic");
     StorageUploadReadyDTO ready =
-        readyOf(storageUploadService.complete(UUID.fromString(pending.getId()), userId));
+        readyOf(storageUploadService.complete(Long.valueOf(pending.getId()), userId));
     BlobRow blob = blobRow(ready.getBlobId());
     assertEquals(40L, blob.width());
     assertEquals(80L, blob.height());
-    request.setReuseUploadId(UUID.fromString(ready.getId()));
+    request.setReuseUploadId(ready.getId());
     assertEquals(
         ready.getBlobId(), readyOf(storageUploadService.reserve(request, userId)).getBlobId());
 
@@ -876,8 +875,8 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
     assertStorageVerification(
         () ->
             storageUploadService.complete(
-                UUID.fromString(spoofedMime.getId()),
-                StorageIntegrationSupport.ownerOf(jdbc, UUID.fromString(spoofedMime.getId()))),
+                Long.valueOf(spoofedMime.getId()),
+                StorageIntegrationSupport.ownerOf(jdbc, Long.valueOf(spoofedMime.getId()))),
         "MIME type");
     assertEquals(0, jdbc.queryForObject("select count(*) from storage_blob", Integer.class));
 
@@ -898,23 +897,23 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
     assertStorageVerification(
         () ->
             storageUploadService.complete(
-                UUID.fromString(wrongDims.getId()),
-                StorageIntegrationSupport.ownerOf(jdbc, UUID.fromString(wrongDims.getId()))),
+                Long.valueOf(wrongDims.getId()),
+                StorageIntegrationSupport.ownerOf(jdbc, Long.valueOf(wrongDims.getId()))),
         "dimensions");
     assertEquals(0, jdbc.queryForObject("select count(*) from storage_blob", Integer.class));
 
     // 即使持有原件，免传也不能将已有的非图片 Blob 声明为图片。
-    UUID userId = createUploadOwner();
+    Long userId = createUploadOwner();
     byte[] textBytes = "plain-blob".getBytes(StandardCharsets.UTF_8);
     StorageUploadReserveRequestDTO request =
         reserveRequest(
             "plain.bin", "application/octet-stream", textBytes.length, sha256Hex(textBytes));
     StorageUploadDTO plain = storageUploadService.reserve(request, userId);
     putUploadContent(plain.getId(), textBytes, "application/octet-stream");
-    storageUploadService.complete(UUID.fromString(plain.getId()), userId);
+    storageUploadService.complete(Long.valueOf(plain.getId()), userId);
     StorageUploadReserveRequestDTO disguise =
         reserveRequest("disguise.png", "image/png", textBytes.length, sha256Hex(textBytes));
-    disguise.setReuseUploadId(UUID.fromString(plain.getId()));
+    disguise.setReuseUploadId(plain.getId());
     assertStorageVerification(() -> storageUploadService.reserve(disguise, userId), "MIME type");
   }
 
@@ -926,7 +925,7 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
     putUploadContent(pending.getId(), content, "image/png");
 
     // 模拟预约后另一事务提交了相同摘要、但与本次探针不符的媒体事实。
-    UUID existingId = UUID.randomUUID();
+    Long existingId = nextId();
     jdbc.update(
         "insert into storage_blob (id, sha256, size_bytes, media_type, width, height, ref_count)"
             + " values (?, ?, ?, 'image/png', 1, 1, 1)",
@@ -937,8 +936,8 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
     assertStorageVerification(
         () ->
             storageUploadService.complete(
-                UUID.fromString(pending.getId()),
-                StorageIntegrationSupport.ownerOf(jdbc, UUID.fromString(pending.getId()))),
+                Long.valueOf(pending.getId()),
+                StorageIntegrationSupport.ownerOf(jdbc, Long.valueOf(pending.getId()))),
         "dimensions");
     assertNull(uploadBlobId(pending.getId()));
     assertEquals(1L, blobRefCount(existingId.toString()), "the failed retain must roll back");
@@ -953,9 +952,9 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
 
     StorageUploadDTO first =
         storageUploadService.complete(
-            UUID.fromString(pending.getId()),
-            StorageIntegrationSupport.ownerOf(jdbc, UUID.fromString(pending.getId())));
-    UUID blobId = UUID.fromString(readyOf(first).getBlobId());
+            Long.valueOf(pending.getId()),
+            StorageIntegrationSupport.ownerOf(jdbc, Long.valueOf(pending.getId())));
+    Long blobId = Long.valueOf(readyOf(first).getBlobId());
     verify(blobPreviewService).ensurePreview(eq(blobId), eq("image/png"), any(ReadDeadline.class));
 
     doThrow(new IllegalStateException("preview failed"))
@@ -965,8 +964,8 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
         assertDoesNotThrow(
             () ->
                 storageUploadService.complete(
-                    UUID.fromString(pending.getId()),
-                    StorageIntegrationSupport.ownerOf(jdbc, UUID.fromString(pending.getId()))));
+                    Long.valueOf(pending.getId()),
+                    StorageIntegrationSupport.ownerOf(jdbc, Long.valueOf(pending.getId()))));
 
     assertEquals(readyOf(first).getBlobId(), readyOf(second).getBlobId());
     verify(blobPreviewService, times(2))
@@ -983,8 +982,8 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
     assertStorageVerification(
         () ->
             storageUploadService.complete(
-                UUID.fromString(pending.getId()),
-                StorageIntegrationSupport.ownerOf(jdbc, UUID.fromString(pending.getId()))),
+                Long.valueOf(pending.getId()),
+                StorageIntegrationSupport.ownerOf(jdbc, Long.valueOf(pending.getId()))),
         "checksum");
 
     assertNull(uploadBlobId(pending.getId()), "mismatch must keep the upload PENDING");
@@ -1001,8 +1000,8 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
     assertStorageVerification(
         () ->
             storageUploadService.complete(
-                UUID.fromString(pending.getId()),
-                StorageIntegrationSupport.ownerOf(jdbc, UUID.fromString(pending.getId()))),
+                Long.valueOf(pending.getId()),
+                StorageIntegrationSupport.ownerOf(jdbc, Long.valueOf(pending.getId()))),
         "size mismatch");
     assertNull(uploadBlobId(pending.getId()));
   }
@@ -1014,8 +1013,8 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
     assertStorageVerification(
         () ->
             storageUploadService.complete(
-                UUID.fromString(pending.getId()),
-                StorageIntegrationSupport.ownerOf(jdbc, UUID.fromString(pending.getId()))),
+                Long.valueOf(pending.getId()),
+                StorageIntegrationSupport.ownerOf(jdbc, Long.valueOf(pending.getId()))),
         "object not found");
   }
 
@@ -1026,7 +1025,7 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
             DomainException.class,
             () ->
                 storageUploadService.complete(
-                    UUID.randomUUID(), StorageIntegrationSupport.ownerOf(jdbc, UUID.randomUUID())));
+                    nextId(), StorageIntegrationSupport.ownerOf(jdbc, nextId())));
     assertEquals(DomainErrorCode.NOT_FOUND, error.code());
     assertEquals("upload", error.resource());
   }
@@ -1038,24 +1037,24 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
     StorageUploadDTO pending =
         reserve("keep-ready.bin", "application/octet-stream", content.length, sha256Hex(content));
     putUploadContent(pending.getId(), content, "application/octet-stream");
-    String tempKey = StorageObjectKeys.uploadOriginal(UUID.fromString(pending.getId()));
+    String tempKey = StorageObjectKeys.uploadOriginal(Long.valueOf(pending.getId()));
     s3Storage.failNextDelete(tempKey, new IllegalStateException("temporary delete failure"));
 
     StorageUploadReadyDTO ready =
         readyOf(
             storageUploadService.complete(
-                UUID.fromString(pending.getId()),
-                StorageIntegrationSupport.ownerOf(jdbc, UUID.fromString(pending.getId()))));
+                Long.valueOf(pending.getId()),
+                StorageIntegrationSupport.ownerOf(jdbc, Long.valueOf(pending.getId()))));
 
     assertEquals(1L, blobRefCount(ready.getBlobId()));
     assertTrue(
-        s3Storage.hasObject(StorageObjectKeys.blobOriginal(UUID.fromString(ready.getBlobId()))),
+        s3Storage.hasObject(StorageObjectKeys.blobOriginal(Long.valueOf(ready.getBlobId()))),
         "binding must still materialize the final object");
     assertTrue(
         s3Storage.hasObject(tempKey), "failed cleanup must leave the object for the sweeper");
 
     // 耐久锚点仍在：显式删除上传后，临时对象由清理路径幂等回收。
-    storageUploadService.delete(UUID.fromString(ready.getId()));
+    storageUploadService.delete(Long.valueOf(ready.getId()));
     assertEquals(1, storageUploadService.expireOnce());
     assertFalse(
         s3Storage.hasObject(tempKey), "the upload row facts must drive later object cleanup");
@@ -1070,12 +1069,12 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
 
     StorageUploadDTO first =
         storageUploadService.complete(
-            UUID.fromString(pending.getId()),
-            StorageIntegrationSupport.ownerOf(jdbc, UUID.fromString(pending.getId())));
+            Long.valueOf(pending.getId()),
+            StorageIntegrationSupport.ownerOf(jdbc, Long.valueOf(pending.getId())));
     StorageUploadDTO second =
         storageUploadService.complete(
-            UUID.fromString(pending.getId()),
-            StorageIntegrationSupport.ownerOf(jdbc, UUID.fromString(pending.getId())));
+            Long.valueOf(pending.getId()),
+            StorageIntegrationSupport.ownerOf(jdbc, Long.valueOf(pending.getId())));
 
     assertInstanceOf(StorageUploadReadyDTO.class, first);
     assertInstanceOf(StorageUploadReadyDTO.class, second);
@@ -1090,10 +1089,10 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
     byte[] content = "crash".getBytes(StandardCharsets.UTF_8);
     StorageUploadDTO pending =
         reserve("crash.bin", "application/octet-stream", content.length, sha256Hex(content));
-    UUID uploadUuid = UUID.fromString(pending.getId());
+    Long uploadUuid = Long.valueOf(pending.getId());
     putUploadContent(pending.getId(), content, "application/octet-stream");
     // 模拟 complete 在预复制最终对象后、DB 事务提交前失败：临时对象与候选对象都在，行仍 PENDING。
-    UUID candidateUuid = candidateBlobIdOf(pending.getId());
+    Long candidateUuid = candidateBlobIdOf(pending.getId());
     s3Storage.putDirect(
         StorageObjectKeys.blobOriginal(candidateUuid), content, "application/octet-stream");
     assertNull(uploadBlobId(pending.getId()), "crash window must leave the upload PENDING");
@@ -1126,30 +1125,30 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
         reserve("loser-b.bin", "application/octet-stream", content.length, sha);
     putUploadContent(first.getId(), content, "application/octet-stream");
     putUploadContent(second.getId(), content, "application/octet-stream");
-    UUID secondCandidate = candidateBlobIdOf(second.getId());
+    Long secondCandidate = candidateBlobIdOf(second.getId());
     // 模拟 second 此前 complete 预复制过候选对象（含未来媒体集成可能生成的候选预览）。
     s3Storage.putDirect(StorageObjectKeys.blobPreview(secondCandidate), content, "image/webp");
 
     StorageUploadDTO readyFirst =
         storageUploadService.complete(
-            UUID.fromString(first.getId()),
-            StorageIntegrationSupport.ownerOf(jdbc, UUID.fromString(first.getId())));
+            Long.valueOf(first.getId()),
+            StorageIntegrationSupport.ownerOf(jdbc, Long.valueOf(first.getId())));
     StorageUploadDTO readySecond =
         storageUploadService.complete(
-            UUID.fromString(second.getId()),
-            StorageIntegrationSupport.ownerOf(jdbc, UUID.fromString(second.getId())));
+            Long.valueOf(second.getId()),
+            StorageIntegrationSupport.ownerOf(jdbc, Long.valueOf(second.getId())));
 
     assertEquals(
         readyOf(readyFirst).getBlobId(),
         readyOf(readySecond).getBlobId(),
         "both must dedup to one blob");
     assertEquals(
-        UUID.fromString(readyOf(readyFirst).getBlobId()),
+        Long.valueOf(readyOf(readyFirst).getBlobId()),
         candidateBlobIdOf(first.getId()),
         "the first completer wins with its candidate");
     assertTrue(
         s3Storage.hasObject(
-            StorageObjectKeys.blobOriginal(UUID.fromString(readyOf(readyFirst).getBlobId()))));
+            StorageObjectKeys.blobOriginal(Long.valueOf(readyOf(readyFirst).getBlobId()))));
     assertFalse(
         s3Storage.hasObject(StorageObjectKeys.blobOriginal(secondCandidate)),
         "dedup loser's unused candidate object must be cleaned");
@@ -1157,7 +1156,7 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
         s3Storage.hasObject(StorageObjectKeys.blobPreview(secondCandidate)),
         "dedup loser's unused candidate preview must be cleaned");
     assertFalse(
-        s3Storage.hasObject(StorageObjectKeys.uploadOriginal(UUID.fromString(second.getId()))),
+        s3Storage.hasObject(StorageObjectKeys.uploadOriginal(Long.valueOf(second.getId()))),
         "dedup loser's temp object must be cleaned");
     assertNoActiveBlobReferencesMissingObject();
   }
@@ -1170,10 +1169,10 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
     // 同一内容的 PENDING 上传：两个线程并发 complete 它。
     StorageUploadDTO pending =
         reserve("once.bin", "application/octet-stream", content.length, sha256Hex(content));
-    UUID uploadUuid = UUID.fromString(pending.getId());
+    Long uploadUuid = Long.valueOf(pending.getId());
     putUploadContent(pending.getId(), content, "application/octet-stream");
     // 模拟此前 complete 预复制过候选对象（含未来媒体集成可能生成的候选预览）。
-    UUID candidateUuid = candidateBlobIdOf(pending.getId());
+    Long candidateUuid = candidateBlobIdOf(pending.getId());
     s3Storage.putDirect(
         StorageObjectKeys.blobOriginal(candidateUuid), content, "application/octet-stream");
     s3Storage.putDirect(StorageObjectKeys.blobPreview(candidateUuid), content, "image/webp");
@@ -1234,8 +1233,8 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
         reserve("sweep-first.bin", "application/octet-stream", content.length, sha);
     putUploadContent(first.getId(), content, "application/octet-stream");
     storageUploadService.complete(
-        UUID.fromString(first.getId()),
-        StorageIntegrationSupport.ownerOf(jdbc, UUID.fromString(first.getId())));
+        Long.valueOf(first.getId()),
+        StorageIntegrationSupport.ownerOf(jdbc, Long.valueOf(first.getId())));
     List<String> uploadIds = new ArrayList<>();
     uploadIds.add(first.getId());
     for (int i = 0; i < 10; i++) {
@@ -1302,7 +1301,7 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
         0,
         jdbc.queryForObject("select count(*) from storage_blob", Integer.class),
         "all 11 references must be released exactly once and the blob cleaned once");
-    assertFalse(s3Storage.hasObject(StorageObjectKeys.blobOriginal(UUID.fromString(blobId))));
+    assertFalse(s3Storage.hasObject(StorageObjectKeys.blobOriginal(Long.valueOf(blobId))));
   }
 
   /**
@@ -1318,8 +1317,8 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
     StorageUploadDTO pending =
         reserve("locked.bin", "application/octet-stream", content.length, sha256Hex(content));
     putUploadContent(pending.getId(), content, "application/octet-stream");
-    UUID uploadId = UUID.fromString(pending.getId());
-    UUID candidateId = candidateBlobIdOf(pending.getId());
+    Long uploadId = Long.valueOf(pending.getId());
+    Long candidateId = candidateBlobIdOf(pending.getId());
     String tempKey = StorageObjectKeys.uploadOriginal(uploadId);
 
     CountDownLatch copyEntered = new CountDownLatch(1);
@@ -1389,8 +1388,8 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
         reserve(
             "cleanup-locked.bin", "application/octet-stream", content.length, sha256Hex(content));
     putUploadContent(pending.getId(), content, "application/octet-stream");
-    UUID uploadId = UUID.fromString(pending.getId());
-    UUID candidateId = candidateBlobIdOf(pending.getId());
+    Long uploadId = Long.valueOf(pending.getId());
+    Long candidateId = candidateBlobIdOf(pending.getId());
     String tempKey = StorageObjectKeys.uploadOriginal(uploadId);
 
     CountDownLatch copyEntered = new CountDownLatch(1);
@@ -1448,7 +1447,7 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
   @Test
   void uploadOperationLockIsWiredToRealPostgresSessions() {
     assertInstanceOf(StorageUploadOperationLock.class, storageUploadOperationLock);
-    UUID uploadId = UUID.randomUUID();
+    Long uploadId = nextId();
     try (StorageUploadOperationLock.Handle held = storageUploadOperationLock.tryAcquire(uploadId)) {
       assertNotNull(held, "a free upload key must be acquired through the wired bean");
       assertNull(storageUploadOperationLock.tryAcquire(uploadId));
@@ -1459,17 +1458,16 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
     }
 
     int limit = StorageUploadOperationLock.DEFAULT_MAX_CONCURRENT_CONNECTIONS;
-    long salt = UUID.randomUUID().getMostSignificantBits();
+    long salt = 1L << 32;
     List<StorageUploadOperationLock.Handle> heldHandles = new ArrayList<>(limit);
     try {
       for (int i = 0; i < limit; i++) {
-        StorageUploadOperationLock.Handle handle =
-            storageUploadOperationLock.tryAcquire(new UUID(salt, i));
+        StorageUploadOperationLock.Handle handle = storageUploadOperationLock.tryAcquire(salt + i);
         assertNotNull(handle, "wired bean must admit up to default concurrent lock limit");
         heldHandles.add(handle);
       }
       assertNull(
-          storageUploadOperationLock.tryAcquire(new UUID(salt, limit)),
+          storageUploadOperationLock.tryAcquire(salt + limit),
           "wired bean must reject tryAcquire once bounded lock connections are saturated");
     } finally {
       for (StorageUploadOperationLock.Handle handle : heldHandles) {
@@ -1477,7 +1475,7 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
       }
     }
     try (StorageUploadOperationLock.Handle recovered =
-        storageUploadOperationLock.tryAcquire(new UUID(salt, limit))) {
+        storageUploadOperationLock.tryAcquire(salt + limit)) {
       assertNotNull(recovered, "closing handles must restore wired bean admission capacity");
     }
   }
@@ -1513,16 +1511,16 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
               () -> {
                 start.await(30, TimeUnit.SECONDS);
                 return storageUploadService.complete(
-                    UUID.fromString(first.getId()),
-                    StorageIntegrationSupport.ownerOf(jdbc, UUID.fromString(first.getId())));
+                    Long.valueOf(first.getId()),
+                    StorageIntegrationSupport.ownerOf(jdbc, Long.valueOf(first.getId())));
               });
       Future<StorageUploadDTO> b =
           executor.submit(
               () -> {
                 start.await(30, TimeUnit.SECONDS);
                 return storageUploadService.complete(
-                    UUID.fromString(second.getId()),
-                    StorageIntegrationSupport.ownerOf(jdbc, UUID.fromString(second.getId())));
+                    Long.valueOf(second.getId()),
+                    StorageIntegrationSupport.ownerOf(jdbc, Long.valueOf(second.getId())));
               });
       start.countDown();
 
@@ -1548,21 +1546,20 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
         "both READY uploads must be counted as references");
     assertTrue(
         s3Storage.hasObject(
-            StorageObjectKeys.blobOriginal(UUID.fromString(readyBlobIdOf(first.getId())))),
+            StorageObjectKeys.blobOriginal(Long.valueOf(readyBlobIdOf(first.getId())))),
         "dedup winner's blob object must exist");
+    assertFalse(s3Storage.hasObject(StorageObjectKeys.uploadOriginal(Long.valueOf(first.getId()))));
     assertFalse(
-        s3Storage.hasObject(StorageObjectKeys.uploadOriginal(UUID.fromString(first.getId()))));
-    assertFalse(
-        s3Storage.hasObject(StorageObjectKeys.uploadOriginal(UUID.fromString(second.getId()))));
+        s3Storage.hasObject(StorageObjectKeys.uploadOriginal(Long.valueOf(second.getId()))));
     // 去重胜方的候选对象即最终对象必须保留，落败方的候选对象必须被清理（并发下胜者不确定）。
-    UUID firstCandidate = candidateBlobIdOf(first.getId());
-    UUID secondCandidate = candidateBlobIdOf(second.getId());
-    UUID blobUuid = UUID.fromString(readyBlobIdOf(first.getId()));
+    Long firstCandidate = candidateBlobIdOf(first.getId());
+    Long secondCandidate = candidateBlobIdOf(second.getId());
+    Long blobUuid = Long.valueOf(readyBlobIdOf(first.getId()));
     assertTrue(
         blobUuid.equals(firstCandidate) || blobUuid.equals(secondCandidate),
         "the resolved blob must be one of the two candidates");
-    UUID winnerCandidate = blobUuid.equals(firstCandidate) ? firstCandidate : secondCandidate;
-    UUID loserCandidate = blobUuid.equals(firstCandidate) ? secondCandidate : firstCandidate;
+    Long winnerCandidate = blobUuid.equals(firstCandidate) ? firstCandidate : secondCandidate;
+    Long loserCandidate = blobUuid.equals(firstCandidate) ? secondCandidate : firstCandidate;
     assertTrue(
         s3Storage.hasObject(StorageObjectKeys.blobOriginal(winnerCandidate)),
         "dedup winner's candidate object must be kept");
@@ -1584,9 +1581,9 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
     putUploadContent(pending.getId(), content, "application/octet-stream");
     StorageUploadDTO ready =
         storageUploadService.complete(
-            UUID.fromString(pending.getId()),
-            StorageIntegrationSupport.ownerOf(jdbc, UUID.fromString(pending.getId())));
-    UUID blobUuid = UUID.fromString(readyOf(ready).getBlobId());
+            Long.valueOf(pending.getId()),
+            StorageIntegrationSupport.ownerOf(jdbc, Long.valueOf(pending.getId())));
+    Long blobUuid = Long.valueOf(readyOf(ready).getBlobId());
 
     StorageBlob retained = tx.execute(status -> storageBlobManager.retain(blobUuid));
     assertEquals(2L, retained.getRefCount());
@@ -1597,7 +1594,7 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
     assertEquals(1L, blobRefCount(readyOf(ready).getBlobId()));
 
     // 生产顺序：owner（upload 行）先删除，再释放最后一个引用；FK RESTRICT 禁止反向顺序。
-    storageUploadService.delete(UUID.fromString(ready.getId()));
+    storageUploadService.delete(Long.valueOf(ready.getId()));
     assertEquals(
         StorageBlobState.DELETING,
         blobRow(readyOf(ready).getBlobId()).state(),
@@ -1627,10 +1624,10 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
     putUploadContent(pending.getId(), content, "application/octet-stream");
     StorageUploadDTO ready =
         storageUploadService.complete(
-            UUID.fromString(pending.getId()),
-            StorageIntegrationSupport.ownerOf(jdbc, UUID.fromString(pending.getId())));
-    UUID uploadId = UUID.fromString(ready.getId());
-    UUID blobUuid = UUID.fromString(readyOf(ready).getBlobId());
+            Long.valueOf(pending.getId()),
+            StorageIntegrationSupport.ownerOf(jdbc, Long.valueOf(pending.getId())));
+    Long uploadId = Long.valueOf(ready.getId());
+    Long blobUuid = Long.valueOf(readyOf(ready).getBlobId());
     String originalKey = StorageObjectKeys.blobOriginal(blobUuid);
     String previewKey = StorageObjectKeys.blobPreview(blobUuid);
 
@@ -1697,10 +1694,10 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
     putUploadContent(pending.getId(), content, "application/octet-stream");
     StorageUploadDTO ready =
         storageUploadService.complete(
-            UUID.fromString(pending.getId()),
-            StorageIntegrationSupport.ownerOf(jdbc, UUID.fromString(pending.getId())));
-    UUID blobId = UUID.fromString(readyOf(ready).getBlobId());
-    storageUploadService.delete(UUID.fromString(ready.getId()));
+            Long.valueOf(pending.getId()),
+            StorageIntegrationSupport.ownerOf(jdbc, Long.valueOf(pending.getId())));
+    Long blobId = Long.valueOf(readyOf(ready).getBlobId());
+    storageUploadService.delete(Long.valueOf(ready.getId()));
     assertEquals(1, storageUploadService.expireOnce(), "upload cleanup must precede blob sweep");
     String originalKey = StorageObjectKeys.blobOriginal(blobId);
     s3Storage.failNextDelete(originalKey, new IllegalStateException("temporary delete failure"));
@@ -1725,10 +1722,10 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
 
   @Test
   void releaseOnMissingOrDeletingIsIdempotentFalse() {
-    boolean unknownReleased = tx.execute(status -> storageBlobManager.release(UUID.randomUUID()));
+    boolean unknownReleased = tx.execute(status -> storageBlobManager.release(nextId()));
     assertFalse(unknownReleased, "release of an unknown blob must be idempotent false");
 
-    UUID deletingBlob = insertRawBlob(0L);
+    Long deletingBlob = insertRawBlob(0L);
     boolean deletingReleased = tx.execute(status -> storageBlobManager.release(deletingBlob));
     assertFalse(deletingReleased, "release of a DELETING blob must be idempotent false");
     assertEquals(
@@ -1746,10 +1743,10 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
         DomainErrorCode.NOT_FOUND,
         assertThrows(
                 DomainException.class,
-                () -> tx.execute(status -> storageBlobManager.retain(UUID.randomUUID())))
+                () -> tx.execute(status -> storageBlobManager.retain(nextId())))
             .code());
 
-    UUID deletingBlob = insertRawBlob(0L);
+    Long deletingBlob = insertRawBlob(0L);
     assertEquals(
         DomainErrorCode.NOT_FOUND,
         assertThrows(
@@ -1768,7 +1765,7 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
         reserve("stale.bin", "application/octet-stream", 3, sha256Hex(new byte[] {1, 2, 3}));
     putUploadContent(pending.getId(), new byte[] {1, 2, 3}, "application/octet-stream");
     // 模拟 complete 在预复制候选对象后、DB 事务提交前崩溃：候选对象残留。
-    UUID candidateUuid = candidateBlobIdOf(pending.getId());
+    Long candidateUuid = candidateBlobIdOf(pending.getId());
     s3Storage.putDirect(
         StorageObjectKeys.blobOriginal(candidateUuid),
         new byte[] {1, 2, 3},
@@ -1780,7 +1777,7 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
     assertEquals(1, storageUploadService.expireOnce());
 
     assertFalse(
-        s3Storage.hasObject(StorageObjectKeys.uploadOriginal(UUID.fromString(pending.getId()))),
+        s3Storage.hasObject(StorageObjectKeys.uploadOriginal(Long.valueOf(pending.getId()))),
         "PENDING expiry must delete the temp object first");
     assertFalse(
         s3Storage.hasObject(StorageObjectKeys.blobOriginal(candidateUuid)),
@@ -1793,7 +1790,7 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
         jdbc.queryForObject(
             "select count(*) from storage_upload where id = ?",
             Integer.class,
-            UUID.fromString(pending.getId())),
+            Long.valueOf(pending.getId())),
         "PENDING expiry must remove the row after the object");
   }
 
@@ -1807,11 +1804,11 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
     backdateUpload(hit.getId());
     // 模拟 complete 在 DB 提交后、删除临时对象前崩溃：READY 上传残留临时对象。
     s3Storage.putDirect(
-        StorageObjectKeys.uploadOriginal(UUID.fromString(hit.getId())),
+        StorageObjectKeys.uploadOriginal(Long.valueOf(hit.getId())),
         content,
         "application/octet-stream");
     // 命中上传的候选对象从未被绑定为最终 blob：残留的候选原始/预览必须被清理。
-    UUID hitCandidate = candidateBlobIdOf(hit.getId());
+    Long hitCandidate = candidateBlobIdOf(hit.getId());
     s3Storage.putDirect(
         StorageObjectKeys.blobOriginal(hitCandidate), content, "application/octet-stream");
     s3Storage.putDirect(StorageObjectKeys.blobPreview(hitCandidate), content, "image/webp");
@@ -1823,9 +1820,9 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
         jdbc.queryForObject(
             "select count(*) from storage_upload where id = ?",
             Integer.class,
-            UUID.fromString(hit.getId())));
+            Long.valueOf(hit.getId())));
     assertFalse(
-        s3Storage.hasObject(StorageObjectKeys.uploadOriginal(UUID.fromString(hit.getId()))),
+        s3Storage.hasObject(StorageObjectKeys.uploadOriginal(Long.valueOf(hit.getId()))),
         "READY expiry must also clean the leftover temp object");
     assertFalse(
         s3Storage.hasObject(StorageObjectKeys.blobOriginal(hitCandidate)),
@@ -1870,13 +1867,13 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
         reserve("abort.bin", "application/octet-stream", 1, sha256Hex(new byte[] {1}));
     putUploadContent(pending.getId(), new byte[] {1}, "application/octet-stream");
     // 模拟 complete 在预复制候选对象后、DB 事务提交前崩溃：候选对象残留。
-    UUID candidateUuid = candidateBlobIdOf(pending.getId());
+    Long candidateUuid = candidateBlobIdOf(pending.getId());
     s3Storage.putDirect(
         StorageObjectKeys.blobOriginal(candidateUuid), new byte[] {1}, "application/octet-stream");
     s3Storage.putDirect(StorageObjectKeys.blobPreview(candidateUuid), new byte[] {1}, "image/webp");
 
     s3Storage.clearNetworkCalls();
-    storageUploadService.delete(UUID.fromString(pending.getId()));
+    storageUploadService.delete(Long.valueOf(pending.getId()));
 
     assertFalse(
         s3Storage.networkCalls().stream().anyMatch(call -> call.operation().startsWith("delete")),
@@ -1886,13 +1883,13 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
         jdbc.queryForObject(
             "select count(*) from storage_upload where id = ? and cleanup_requested_at is not null",
             Integer.class,
-            UUID.fromString(pending.getId())));
+            Long.valueOf(pending.getId())));
     assertTrue(
-        s3Storage.hasObject(StorageObjectKeys.uploadOriginal(UUID.fromString(pending.getId()))),
+        s3Storage.hasObject(StorageObjectKeys.uploadOriginal(Long.valueOf(pending.getId()))),
         "durable request must retain temp evidence until maintenance");
     assertEquals(1, storageUploadService.expireOnce());
     assertFalse(
-        s3Storage.hasObject(StorageObjectKeys.uploadOriginal(UUID.fromString(pending.getId()))));
+        s3Storage.hasObject(StorageObjectKeys.uploadOriginal(Long.valueOf(pending.getId()))));
     assertFalse(
         s3Storage.hasObject(StorageObjectKeys.blobOriginal(candidateUuid)),
         "PENDING delete must also clean the unused candidate object");
@@ -1914,21 +1911,21 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
     putUploadContent(firstPending.getId(), content, "application/octet-stream");
     StorageUploadDTO firstReady =
         storageUploadService.complete(
-            UUID.fromString(firstPending.getId()),
-            StorageIntegrationSupport.ownerOf(jdbc, UUID.fromString(firstPending.getId())));
+            Long.valueOf(firstPending.getId()),
+            StorageIntegrationSupport.ownerOf(jdbc, Long.valueOf(firstPending.getId())));
     StorageUploadDTO ready =
         uploadAndComplete("ready-delete-hit.bin", "application/octet-stream", content);
     assertEquals(readyOf(firstReady).getBlobId(), readyOf(ready).getBlobId());
     // 模拟 complete 在 DB 提交后、删除临时对象前崩溃：临时对象残留。
     s3Storage.putDirect(
-        StorageObjectKeys.uploadOriginal(UUID.fromString(ready.getId())), content, "text/plain");
-    UUID candidateUuid = candidateBlobIdOf(ready.getId());
+        StorageObjectKeys.uploadOriginal(Long.valueOf(ready.getId())), content, "text/plain");
+    Long candidateUuid = candidateBlobIdOf(ready.getId());
     s3Storage.putDirect(
         StorageObjectKeys.blobOriginal(candidateUuid), content, "application/octet-stream");
     s3Storage.putDirect(StorageObjectKeys.blobPreview(candidateUuid), content, "image/webp");
 
     s3Storage.clearNetworkCalls();
-    storageUploadService.delete(UUID.fromString(ready.getId()));
+    storageUploadService.delete(Long.valueOf(ready.getId()));
 
     assertEquals(
         2,
@@ -1943,7 +1940,7 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
         "READY delete must return without S3 cleanup");
     assertEquals(1, storageUploadService.expireOnce());
     assertFalse(
-        s3Storage.hasObject(StorageObjectKeys.uploadOriginal(UUID.fromString(ready.getId()))),
+        s3Storage.hasObject(StorageObjectKeys.uploadOriginal(Long.valueOf(ready.getId()))),
         "maintenance must clean the leftover temp object");
     assertFalse(s3Storage.hasObject(StorageObjectKeys.blobOriginal(candidateUuid)));
     assertFalse(s3Storage.hasObject(StorageObjectKeys.blobPreview(candidateUuid)));
@@ -1955,7 +1952,7 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
         1L,
         blobRefCount(readyOf(ready).getBlobId()),
         "finalizing an explicit request must not release its blob a second time");
-    storageUploadService.delete(UUID.fromString(firstReady.getId()));
+    storageUploadService.delete(Long.valueOf(firstReady.getId()));
     assertEquals(1, storageUploadService.expireOnce());
     storageBlobManager.sweepDeleting();
     assertEquals(
@@ -1964,20 +1961,19 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
         "last reference release must delete the blob row afterCommit");
     assertFalse(
         s3Storage.hasObject(
-            StorageObjectKeys.blobOriginal(UUID.fromString(readyOf(ready).getBlobId()))));
+            StorageObjectKeys.blobOriginal(Long.valueOf(readyOf(ready).getBlobId()))));
   }
 
   @Test
   void deleteMissingIsIdempotentNotFound() {
     assertEquals(
         DomainErrorCode.NOT_FOUND,
-        assertThrows(DomainException.class, () -> storageUploadService.delete(UUID.randomUUID()))
-            .code());
+        assertThrows(DomainException.class, () -> storageUploadService.delete(nextId())).code());
     StorageUploadDTO pending =
         reserve("gone.bin", "application/octet-stream", 1, sha256Hex(new byte[] {1}));
-    storageUploadService.delete(UUID.fromString(pending.getId()));
+    storageUploadService.delete(Long.valueOf(pending.getId()));
     assertDoesNotThrow(
-        () -> storageUploadService.delete(UUID.fromString(pending.getId())),
+        () -> storageUploadService.delete(Long.valueOf(pending.getId())),
         "repeat delete must not release or clean twice");
   }
 
@@ -1993,9 +1989,9 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
     putUploadContent(pending.getId(), content, "text/plain");
     StorageUploadDTO ready =
         storageUploadService.complete(
-            UUID.fromString(pending.getId()),
-            StorageIntegrationSupport.ownerOf(jdbc, UUID.fromString(pending.getId())));
-    UUID uploadId = UUID.fromString(ready.getId());
+            Long.valueOf(pending.getId()),
+            StorageIntegrationSupport.ownerOf(jdbc, Long.valueOf(pending.getId())));
+    Long uploadId = Long.valueOf(ready.getId());
 
     assertThrows(
         IllegalTransactionStateException.class,
@@ -2009,7 +2005,7 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
             status ->
                 storageUploadService.lockReady(
                     uploadId, StorageIntegrationSupport.ownerOf(jdbc, uploadId)));
-    assertEquals(UUID.fromString(readyOf(ready).getBlobId()), facts.blobId());
+    assertEquals(Long.valueOf(readyOf(ready).getBlobId()), facts.blobId());
     assertEquals("authoritative.txt", facts.filename());
   }
 
@@ -2021,7 +2017,7 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
   void blobPresignEndpointsRequireActiveBlobAndHideBucketKey() throws Exception {
     byte[] content = "presign".getBytes(StandardCharsets.UTF_8);
     String blobId = completeFirstUpload(content);
-    UUID blobUuid = UUID.fromString(blobId);
+    Long blobUuid = Long.valueOf(blobId);
 
     StoragePresignedUrlDTO original = storageBlobManager.presignOriginalUrl(blobUuid);
     assertEquals(StorageUrlMethod.GET, original.getMethod());
@@ -2040,12 +2036,10 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
 
     assertEquals(
         DomainErrorCode.NOT_FOUND,
-        assertThrows(
-                DomainException.class,
-                () -> storageBlobManager.presignOriginalUrl(UUID.randomUUID()))
+        assertThrows(DomainException.class, () -> storageBlobManager.presignOriginalUrl(nextId()))
             .code());
 
-    UUID deletingBlob = insertRawBlob(0L);
+    Long deletingBlob = insertRawBlob(0L);
     assertEquals(
         DomainErrorCode.NOT_FOUND,
         assertThrows(
@@ -2082,18 +2076,18 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
     return request;
   }
 
-  private UUID createUploadOwner() {
-    UUID userId = UUID.randomUUID();
+  private Long createUploadOwner() {
+    Long userId = nextId();
     jdbc.update(
         "insert into studio_user(id, username, password_hash, role) values (?, ?, 'x', 'USER')",
         userId,
-        "owner-" + userId.toString().substring(0, 8));
+        "owner-" + userId);
     return userId;
   }
 
   private void putUploadContent(String uploadId, byte[] content, String contentType) {
     s3Storage.putDirect(
-        StorageObjectKeys.uploadOriginal(UUID.fromString(uploadId)), content, contentType);
+        StorageObjectKeys.uploadOriginal(Long.valueOf(uploadId)), content, contentType);
   }
 
   private void assertAllStorageRowsLockableNowait() {
@@ -2119,8 +2113,8 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
     putUploadContent(pending.getId(), content, mediaType);
     return readyOf(
         storageUploadService.complete(
-            UUID.fromString(pending.getId()),
-            StorageIntegrationSupport.ownerOf(jdbc, UUID.fromString(pending.getId()))));
+            Long.valueOf(pending.getId()),
+            StorageIntegrationSupport.ownerOf(jdbc, Long.valueOf(pending.getId()))));
   }
 
   /** 断言上传已 READY 并返回其子类型。 */
@@ -2187,40 +2181,38 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
   private void backdateUpload(String uploadId) {
     jdbc.update(
         "update storage_upload set created_at = current_timestamp - interval '2 days' where id = ?",
-        UUID.fromString(uploadId));
+        Long.valueOf(uploadId));
   }
 
   private String readyBlobIdOf(String uploadId) {
     return jdbc.queryForObject(
-            "select blob_id from storage_upload where id = ?",
-            UUID.class,
-            UUID.fromString(uploadId))
+            "select blob_id from storage_upload where id = ?", Long.class, Long.valueOf(uploadId))
         .toString();
   }
 
-  private UUID candidateBlobIdOf(String uploadId) {
+  private Long candidateBlobIdOf(String uploadId) {
     return jdbc.queryForObject(
         "select candidate_blob_id from storage_upload where id = ?",
-        UUID.class,
-        UUID.fromString(uploadId));
+        Long.class,
+        Long.valueOf(uploadId));
   }
 
   /** 不变式：任何 ACTIVE blob 行都必须存在其原始对象 —— DB 绝不引用缺失的最终对象。 */
   private void assertNoActiveBlobReferencesMissingObject() {
-    List<UUID> activeBlobIds =
+    List<Long> activeBlobIds =
         jdbc.query(
             "select id from storage_blob where ref_count > 0",
-            (rs, rowNum) -> rs.getObject(1, UUID.class));
-    for (UUID blobId : activeBlobIds) {
+            (rs, rowNum) -> rs.getObject(1, Long.class));
+    for (Long blobId : activeBlobIds) {
       assertTrue(
           s3Storage.hasObject(StorageObjectKeys.blobOriginal(blobId)),
           "ACTIVE blob " + blobId + " references a missing original object");
     }
   }
 
-  private UUID uploadBlobId(String uploadId) {
+  private Long uploadBlobId(String uploadId) {
     return jdbc.queryForObject(
-        "select blob_id from storage_upload where id = ?", UUID.class, UUID.fromString(uploadId));
+        "select blob_id from storage_upload where id = ?", Long.class, Long.valueOf(uploadId));
   }
 
   private boolean hasObjectCleanupRecord(String objectKey) {
@@ -2231,7 +2223,7 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
 
   private long blobRefCount(String blobId) {
     return jdbc.queryForObject(
-        "select ref_count from storage_blob where id = ?", Long.class, UUID.fromString(blobId));
+        "select ref_count from storage_blob where id = ?", Long.class, Long.valueOf(blobId));
   }
 
   private BlobRow blobRow(String blobId) {
@@ -2251,15 +2243,15 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
               refCount,
               refCount > 0 ? StorageBlobState.ACTIVE : StorageBlobState.DELETING);
         },
-        UUID.fromString(blobId));
+        Long.valueOf(blobId));
   }
 
   private static Long nullableLong(Object value) {
     return value == null ? null : ((Number) value).longValue();
   }
 
-  private UUID insertRawBlob(long refCount) {
-    UUID id = UUID.randomUUID();
+  private Long insertRawBlob(long refCount) {
+    Long id = nextId();
     jdbc.update(
         "insert into storage_blob (id, sha256, size_bytes, media_type, ref_count)"
             + " values (?, ?, 1, 'image/png', ?)",

@@ -9,7 +9,8 @@ import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
 import fun.fengwk.kkstudio.harness.api.history.*;
 import fun.fengwk.kkstudio.harness.api.job.*;
-import fun.fengwk.kkstudio.harness.api.job.JobKind;
+import fun.fengwk.kkstudio.harness.api.job.JobSource;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 
 import java.util.*;
 import java.util.List;
@@ -24,15 +25,16 @@ class JobReceiptJsonCodecTest {
             JobStatus.FAILED,
             "agent",
             "model-call",
-            UUID.randomUUID(),
+            TestIds.id(25001L),
             "partial",
             "error",
-            null);
+            null,
+            JobSource.NATIVE);
     assertEquals(job, JobReceiptJsonCodec.decode(JobReceiptJsonCodec.encode(job)));
     var payload =
         new NotificationCommandPayload(
             new NotificationPayload(
-                UUID.randomUUID(), NotificationKind.JOB_RESULT, UUID.randomUUID(), job, null));
+                TestIds.key(25002L), NotificationKind.JOB_RESULT, TestIds.id(25003L), job, null));
     var codec = new ThreadCommandPayloadJsonCodec();
     var stored = codec.encode(payload);
     var decoded = codec.decode(ThreadCommandType.NOTIFICATION, stored);
@@ -46,14 +48,14 @@ class JobReceiptJsonCodecTest {
     for (var kind : NotificationKind.values()) {
       assertThrows(
           IllegalArgumentException.class,
-          () -> new NotificationPayload(UUID.randomUUID(), kind, UUID.randomUUID(), null, null));
+          () -> new NotificationPayload(TestIds.key(25004L), kind, TestIds.id(25005L), null, null));
       assertThrows(
           IllegalArgumentException.class,
           () ->
               new NotificationPayload(
-                  UUID.randomUUID(),
+                  TestIds.key(25006L),
                   kind,
-                  UUID.randomUUID(),
+                  TestIds.id(25007L),
                   job,
                   new JobWaitReminder(
                       1, List.of(new JobWaitReminder.Item("job", JobKind.SHELL, 2, "Shell job")))));
@@ -66,8 +68,7 @@ class JobReceiptJsonCodecTest {
     assertThrows(
         IllegalArgumentException.class,
         () ->
-            new JobWaitReminder(
-                0, List.of(new JobWaitReminder.Item("job", JobKind.SHELL, 0, "Shell job"))));
+            new JobWaitReminder(0, List.of()));
     var node = (ObjectNode) JobReceiptJsonCodec.encode(job);
     node.put("extra", true);
     assertThrows(IllegalArgumentException.class, () -> JobReceiptJsonCodec.decode(node));

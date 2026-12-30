@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.builtin.runtime.processor;
 
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -33,7 +34,6 @@ import java.time.Duration;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -47,7 +47,7 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 class ToolExecutionRemoteExitTest {
 
-  private static final EnvironmentId TEST_ENV = EnvironmentId.of(UUID.randomUUID());
+  private static final EnvironmentId TEST_ENV = EnvironmentId.of(id(1001));
 
   @Test
   void remoteAcknowledgementUsesPersistedRegistrationTimeWhenStudioClockIsBehind()
@@ -65,7 +65,7 @@ class ToolExecutionRemoteExitTest {
               () ->
                   new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
       ToolExecution execution = execution(support, claim, support.store, confirmer);
-      UUID remoteId = UUID.randomUUID();
+      Long remoteId = id(1002);
       AtomicReference<ExecutionExitFact> registered = new AtomicReference<>();
       AtomicReference<ExecutionExitFact> repeated = new AtomicReference<>();
       AtomicReference<ExecutionExitFact> confirmed = new AtomicReference<>();
@@ -146,7 +146,7 @@ class ToolExecutionRemoteExitTest {
               () ->
                   new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
       ToolExecution execution = execution(support, claim, failingStore, confirmer);
-      UUID remoteId = UUID.randomUUID();
+      Long remoteId = id(1003);
       AtomicReference<ExecutionExitFact> registered = new AtomicReference<>();
 
       ToolProcessorTestSupport.FakeRun run =
@@ -235,7 +235,7 @@ class ToolExecutionRemoteExitTest {
         ToolProcessorTestSupport.STABLE_MATERIALIZER);
   }
 
-  private static ExecutionExitFact executionFact(HarnessStore store, UUID executionId) {
+  private static ExecutionExitFact executionFact(HarnessStore store, Long executionId) {
     return store.transaction(tx -> tx.exits().find(executionId).orElseThrow());
   }
 
@@ -267,7 +267,7 @@ class ToolExecutionRemoteExitTest {
   private static final class RecordingJournal implements ExecutionExitJournal {
 
     private final ExecutionExitJournal delegate;
-    private final Map<UUID, ExecutionExitJournalRecord> proofs = new ConcurrentHashMap<>();
+    private final Map<Long, ExecutionExitJournalRecord> proofs = new ConcurrentHashMap<>();
 
     private RecordingJournal(ExecutionExitJournal delegate) {
       this.delegate = delegate;
@@ -281,7 +281,7 @@ class ToolExecutionRemoteExitTest {
     }
 
     @Override
-    public void delete(UUID executionId) {
+    public void delete(Long executionId) {
       delegate.delete(executionId);
     }
 
@@ -300,7 +300,7 @@ class ToolExecutionRemoteExitTest {
       delegate.close();
     }
 
-    private ExecutionExitJournalRecord proof(UUID executionId) {
+    private ExecutionExitJournalRecord proof(Long executionId) {
       return proofs.get(executionId);
     }
   }

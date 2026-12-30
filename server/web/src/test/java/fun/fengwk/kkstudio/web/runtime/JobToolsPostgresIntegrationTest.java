@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.web.runtime;
 
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.loadCommandsByThread;
+import static fun.fengwk.kkstudio.web.WebTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -103,8 +104,9 @@ class JobToolsPostgresIntegrationTest extends WebPostgresTestSupport {
 
   @BeforeEach
   void freezeFixtureAgent() {
-    UUID agentId =
-        jdbc.queryForObject("select md5('kkstudio:agent:default-assistant')::uuid", UUID.class);
+    Long agentId =
+        jdbc.queryForObject(
+            "select id from agent where owner_user_id=1 and name='default-assistant'", Long.class);
     frozenAgent =
         new TransactionTemplate(transactionManager)
             .execute(status -> agentSnapshots.resolve(agentId, null));
@@ -112,7 +114,7 @@ class JobToolsPostgresIntegrationTest extends WebPostgresTestSupport {
 
   @Test
   void modelListsTwoJobsCancelsOneAndResumesOnlyForTheOther() {
-    UUID owner = frozenAgent.ownerId();
+    Long owner = frozenAgent.ownerId();
     var worker = agents.createAgent(owner, builtinAgent("worker", List.of()));
     var parentConfig = builtinAgent("coordinator", List.of(worker.getId()));
     parentConfig.setTools(List.of("task"));
@@ -125,13 +127,13 @@ class JobToolsPostgresIntegrationTest extends WebPostgresTestSupport {
     when(hostQueries.directory(any(), any(), any())).thenReturn(true);
     when(hostQueries.agentContext(any(), any(), any(), any(), eq(false), eq(false)))
         .thenReturn(HostAgentContext.EMPTY);
-    UUID environment = UUID.randomUUID();
+    Long environment = nextId();
     jdbc.update(
         "insert into environment(id,owner_user_id,name,registration_token_hash,config) values (?,?,'jobs-tool-test',repeat('a',64),'{}'::jsonb)",
         environment,
         owner);
     var space = chatSpaces.create(owner, "jobs tools");
-    UUID thread =
+    Long thread =
         sessionCreation
             .create(
                 owner,
@@ -268,14 +270,14 @@ class JobToolsPostgresIntegrationTest extends WebPostgresTestSupport {
     }
   }
 
-  private AgentCreateDTO builtinAgent(String name, List<UUID> subagentIds) {
+  private AgentCreateDTO builtinAgent(String name, List<Long> subagentIds) {
     AgentCreateDTO dto = new AgentCreateDTO();
     dto.setName(name + "-" + UUID.randomUUID());
     dto.setDriver("builtin");
     dto.setDefaultModelId(
         jdbc.queryForObject(
             "select id from model where name = 'acceptance-stub' and owner_user_id = ?",
-            UUID.class,
+            Long.class,
             frozenAgent.ownerId()));
     dto.setVariant("default");
     dto.setSubagentIds(subagentIds);
@@ -335,11 +337,11 @@ class JobToolsPostgresIntegrationTest extends WebPostgresTestSupport {
     };
   }
 
-  private List<ThreadCommand> commandsOf(UUID threadId) {
+  private List<ThreadCommand> commandsOf(Long threadId) {
     return store.transaction(tx -> loadCommandsByThread(tx, threadId));
   }
 
-  private List<ThreadCommand> resultCommands(UUID parentThreadId) {
+  private List<ThreadCommand> resultCommands(Long parentThreadId) {
     return commandsOf(parentThreadId).stream()
         .filter(
             command ->

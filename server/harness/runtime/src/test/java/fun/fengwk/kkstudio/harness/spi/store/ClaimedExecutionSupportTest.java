@@ -16,6 +16,7 @@ import static org.mockito.Mockito.when;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.work.WorkState;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.ProcessorLeaseConfig;
 import fun.fengwk.kkstudio.harness.spi.work.Work;
@@ -44,7 +45,7 @@ class ClaimedExecutionSupportTest {
   private final WorkStore work = mock(WorkStore.class);
   private final ClaimedWork claim =
       new ClaimedWork(
-          new WorkTarget(WorkTargetType.TOOL, UUID.randomUUID()),
+          new WorkTarget(WorkTargetType.TOOL, TestIds.id(201)),
           1,
           UUID.randomUUID(),
           NOW.plusSeconds(60));
@@ -103,7 +104,7 @@ class ClaimedExecutionSupportTest {
     transactions();
     ClaimedWork other =
         new ClaimedWork(
-            new WorkTarget(WorkTargetType.TOOL, UUID.randomUUID()),
+            new WorkTarget(WorkTargetType.TOOL, TestIds.id(202)),
             1,
             UUID.randomUUID(),
             NOW.plusSeconds(60));

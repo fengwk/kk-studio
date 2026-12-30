@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.task;
 
+import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
@@ -9,15 +10,14 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 
 import java.util.List;
-import java.util.UUID;
 
 class CollaborationContextTest {
   @Test
   void localFactsExcludeMutableNamesAndCatalogs() {
-    UUID space = UUID.randomUUID();
-    UUID session = UUID.randomUUID();
-    UUID thread = UUID.randomUUID();
-    var environment = EnvironmentId.of(UUID.randomUUID());
+    Long space = nextTestId();
+    Long session = nextTestId();
+    Long thread = nextTestId();
+    var environment = EnvironmentId.of(nextTestId());
     var first =
         new CollaborationContext(
             space,

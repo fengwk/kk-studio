@@ -7,7 +7,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -38,11 +40,11 @@ func TestJournalTurnLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	route := Route{uuid.New(), uuid.New()}
-	id, execution := uuid.New(), uuid.New()
-	auth := &p.LocalLaunchAuthorization{ControlId: "66666666-6666-4666-8666-666666666666", ExecutionId: execution, DaemonInstanceId: route.Instance, RouteGeneration: route.Generation, IssuedAtMillis: time.Now().UnixMilli()}
+	id, execution := nextTestID(), nextTestID()
+	auth := &p.LocalLaunchAuthorization{ControlId: nextTestID(), ExecutionId: execution, EnvironmentOwner: true, DaemonInstanceId: route.Instance, RouteGeneration: route.Generation, IssuedAtMillis: time.Now().UnixMilli()}
 	plan := &p.LocalTurnPlan{Runtime: "claude", Cwd: cwd, Input: "fixture", FreshSessionPrefix: "context"}
-	start := &p.LocalTurnControl{RunId: id, RequestId: "start", Action: &p.LocalTurnControl_Start{Start: &p.LocalTurnStart{Plan: plan, Authorization: auth}}}
-	attach := &p.LocalTurnControl{RunId: id, RequestId: "attach", Action: &p.LocalTurnControl_Attach{Attach: &p.LocalTurnAttach{Authorization: auth}}}
+	start := &p.LocalTurnControl{RunId: proto.Int64(id), RequestId: "start", Action: &p.LocalTurnControl_Start{Start: &p.LocalTurnStart{Plan: plan, Authorization: auth}}}
+	attach := &p.LocalTurnControl{RunId: proto.Int64(id), RequestId: "attach", Action: &p.LocalTurnControl_Attach{Attach: &p.LocalTurnAttach{Authorization: auth}}}
 	call := func(q *p.LocalTurnControl) *p.LocalTurnResult { return service.Control(ctx, route, q, true) }
 	if got := call(attach); got.State != notStarted {
 		t.Fatalf("fresh absence: %v", got)
@@ -69,7 +71,7 @@ func TestJournalTurnLifecycle(t *testing.T) {
 	if got := call(retry); got.ErrorCode != "PLAN_CONFLICT" {
 		t.Fatalf("conflict: %v", got)
 	}
-	retry.RunId = uuid.New()
+	retry.RunId = proto.Int64(nextTestID())
 	if got := call(retry); got.State != notStarted || got.ErrorCode != "CAPACITY" {
 		t.Fatalf("quota: %v", got)
 	}
@@ -108,7 +110,7 @@ func TestJournalTurnLifecycle(t *testing.T) {
 	if err := stream.Ack(ack, 2); err != nil {
 		t.Fatal(err)
 	}
-	steer := &p.LocalTurnControl{RunId: id, RequestId: "steer:2", Action: &p.LocalTurnControl_Steer{Steer: &p.LocalTurnSteer{ExecutionId: execution, Input: "one input"}}}
+	steer := &p.LocalTurnControl{RunId: proto.Int64(id), RequestId: "steer:2", Action: &p.LocalTurnControl_Steer{Steer: &p.LocalTurnSteer{ExecutionId: execution, Input: "one input"}}}
 	query := proto.CloneOf(steer)
 	query.ReceiptOnly = true
 	if got := call(query); got.ErrorCode != "DELIVERY_UNKNOWN" {
@@ -142,7 +144,7 @@ func TestJournalTurnLifecycle(t *testing.T) {
 	if err := native.EnsurePrivateDirectory(restartDir); err != nil {
 		t.Fatal(err)
 	}
-	if err := native.WritePrivateFile(filepath.Join(restartDir, id+".json"), body); err != nil {
+	if err := native.WritePrivateFile(filepath.Join(restartDir, strconv.FormatInt(id, 10)+".json"), body); err != nil {
 		t.Fatal(err)
 	}
 	restarted, err := NewService(ctx, host, restartDir, "127.0.0.1:1", new(executionipc.Registry), nil, func() int { return 1 })
@@ -156,8 +158,13 @@ func TestJournalTurnLifecycle(t *testing.T) {
 	if got := restarted.Control(ctx, otherRoute, start, true); got.State != logicalEnd || !strings.Contains(got.Terminal.GetEventJson(), "runtime_exited") || got.Exit != nil || got.AckedCursor != 2 || got.QuestionId != "" {
 		t.Fatalf("restart: %v", got)
 	}
+	changed := proto.CloneOf(attach)
+	changed.GetAttach().Authorization.EnvironmentOwner = false
+	if got := restarted.Control(ctx, otherRoute, changed, false); got.ErrorCode != "IDENTITY_CONFLICT" {
+		t.Fatalf("changed owner authorization after restart: %v", got)
+	}
 	absent := proto.CloneOf(attach)
-	absent.RunId = uuid.New()
+	absent.RunId = proto.Int64(nextTestID())
 	if got := restarted.Control(ctx, otherRoute, absent, true); got.State != unknown {
 		t.Fatalf("different instance cannot prove absence: %v", got)
 	}
@@ -165,7 +172,7 @@ func TestJournalTurnLifecycle(t *testing.T) {
 	if got := restarted.Control(ctx, otherRoute, absent, true); got.History != expired {
 		t.Fatalf("expired: %v", got)
 	}
-	abort := &p.LocalTurnControl{RunId: id, RequestId: "stop", Action: &p.LocalTurnControl_Abort{Abort: &p.LocalTurnAbort{ExecutionId: execution}}}
+	abort := &p.LocalTurnControl{RunId: proto.Int64(id), RequestId: "stop", Action: &p.LocalTurnControl_Abort{Abort: &p.LocalTurnAbort{ExecutionId: execution}}}
 	result := make(chan *p.LocalTurnResult, 1)
 	go func() { result <- call(abort) }()
 	if err := reader.Decode(&cmd); err != nil || cmd.Type != "abort" {
@@ -221,14 +228,14 @@ func (h *controlCallHost) call() (ControlResult, error) {
 	h.calls++
 	return ControlResult{Kind: "accepted"}, nil
 }
-func (h *controlCallHost) Abort(context.Context, string) (ControlResult, error) { return h.call() }
-func (h *controlCallHost) Approve(context.Context, string, string, string, string) (ControlResult, error) {
+func (h *controlCallHost) Abort(context.Context, int64) (ControlResult, error) { return h.call() }
+func (h *controlCallHost) Approve(context.Context, int64, string, string, string) (ControlResult, error) {
 	return h.call()
 }
-func (h *controlCallHost) Steer(context.Context, string, string, string) (ControlResult, error) {
+func (h *controlCallHost) Steer(context.Context, int64, string, string) (ControlResult, error) {
 	return h.call()
 }
-func (h *controlCallHost) Answer(context.Context, string, string, QuestionAnswer) (ControlResult, error) {
+func (h *controlCallHost) Answer(context.Context, int64, string, QuestionAnswer) (ControlResult, error) {
 	return h.call()
 }
 
@@ -236,29 +243,30 @@ func (h *controlCallHost) Answer(context.Context, string, string, QuestionAnswer
 // and matches the rejection to its execution, so a rejected request must report both and never
 // reach the native runtime.
 func TestControlRejectedBeforeDelivery(t *testing.T) {
-	instance, run, execution := uuid.New(), uuid.New(), uuid.New()
-	steer := func(execution string) *p.LocalTurnControl {
-		return &p.LocalTurnControl{RunId: run, RequestId: "request", Action: &p.LocalTurnControl_Steer{Steer: &p.LocalTurnSteer{ExecutionId: execution, Input: "more"}}}
+	instance, run, execution := uuid.New(), nextTestID(), nextTestID()
+	otherExecution := nextTestID()
+	steer := func(execution int64) *p.LocalTurnControl {
+		return &p.LocalTurnControl{RunId: proto.Int64(run), RequestId: "request", Action: &p.LocalTurnControl_Steer{Steer: &p.LocalTurnSteer{ExecutionId: execution, Input: "more"}}}
 	}
 	answer := func(question string) *p.LocalTurnControl {
-		return &p.LocalTurnControl{RunId: run, RequestId: "request", Action: &p.LocalTurnControl_Answer{Answer: &p.LocalTurnAnswer{ExecutionId: execution, QuestionId: question, AnswerJson: `{"kind":"declined"}`}}}
+		return &p.LocalTurnControl{RunId: proto.Int64(run), RequestId: "request", Action: &p.LocalTurnControl_Answer{Answer: &p.LocalTurnAnswer{ExecutionId: execution, QuestionId: question, AnswerJson: `{"kind":"declined"}`}}}
 	}
-	abort := &p.LocalTurnControl{RunId: run, RequestId: "request", Action: &p.LocalTurnControl_Abort{Abort: &p.LocalTurnAbort{ExecutionId: execution}}}
-	approve := func(execution, id string, decision p.LocalTurnApprove_Decision, reason string) *p.LocalTurnControl {
-		return &p.LocalTurnControl{RunId: run, RequestId: "request", Action: &p.LocalTurnControl_Approve{Approve: &p.LocalTurnApprove{ExecutionId: execution, ApprovalId: id, Decision: decision, Reason: reason}}}
+	abort := &p.LocalTurnControl{RunId: proto.Int64(run), RequestId: "request", Action: &p.LocalTurnControl_Abort{Abort: &p.LocalTurnAbort{ExecutionId: execution}}}
+	approve := func(execution int64, id string, decision p.LocalTurnApprove_Decision, reason string) *p.LocalTurnControl {
+		return &p.LocalTurnControl{RunId: proto.Int64(run), RequestId: "request", Action: &p.LocalTurnControl_Approve{Approve: &p.LocalTurnApprove{ExecutionId: execution, ApprovalId: id, Decision: decision, Reason: reason}}}
 	}
 	allow := approve(execution, "approval-1", p.LocalTurnApprove_ALLOW, "")
-	stopJob := &p.LocalTurnControl{RunId: run, RequestId: "request", Action: &p.LocalTurnControl_StopJob{StopJob: &p.LocalTurnStopJob{ExecutionId: execution}}}
+	stopJob := &p.LocalTurnControl{RunId: proto.Int64(run), RequestId: "request", Action: &p.LocalTurnControl_StopJob{StopJob: &p.LocalTurnStopJob{ExecutionId: execution}}}
 	blank := steer(execution)
 	blank.GetSteer().Input = "\u00a0"
 	malformed := answer("question")
 	malformed.GetAnswer().AnswerJson = "{"
 	receipt := steer(execution)
 	receipt.ReceiptOnly = true
-	receiptStopJob := &p.LocalTurnControl{RunId: run, RequestId: "request", ReceiptOnly: true, Action: &p.LocalTurnControl_StopJob{StopJob: &p.LocalTurnStopJob{ExecutionId: execution, JobId: "job-1"}}}
-	receiptAbort := &p.LocalTurnControl{RunId: run, RequestId: "request", ReceiptOnly: true, Action: &p.LocalTurnControl_Abort{Abort: &p.LocalTurnAbort{ExecutionId: execution}}}
+	receiptStopJob := &p.LocalTurnControl{RunId: proto.Int64(run), RequestId: "request", ReceiptOnly: true, Action: &p.LocalTurnControl_StopJob{StopJob: &p.LocalTurnStopJob{ExecutionId: execution, JobId: "job-1"}}}
+	receiptAbort := &p.LocalTurnControl{RunId: proto.Int64(run), RequestId: "request", ReceiptOnly: true, Action: &p.LocalTurnControl_Abort{Abort: &p.LocalTurnAbort{ExecutionId: execution}}}
 	otherRun := steer(execution)
-	otherRun.RunId = uuid.New()
+	otherRun.RunId = proto.Int64(nextTestID())
 	stopped := func(s *Service, _ *journalRecord) { delete(s.live, run) }
 	requests := func(count int) func(*Service, *journalRecord) {
 		return func(_ *Service, r *journalRecord) {
@@ -277,8 +285,8 @@ func TestControlRejectedBeforeDelivery(t *testing.T) {
 		calls   int
 	}{
 		{name: "unknown run", control: otherRun, want: "UNKNOWN_EXECUTION"},
-		{name: "another execution", control: steer(instance), want: "UNKNOWN_EXECUTION"},
-		{name: "no action", control: &p.LocalTurnControl{RunId: run, RequestId: "request"}, want: "INVALID_REQUEST"},
+		{name: "another execution", control: steer(otherExecution), want: "UNKNOWN_EXECUTION"},
+		{name: "no action", control: &p.LocalTurnControl{RunId: proto.Int64(run), RequestId: "request"}, want: "INVALID_REQUEST"},
 		{name: "blank input", control: blank, want: "INVALID_INPUT"},
 		{name: "stop without a job", control: stopJob, want: "INVALID_INPUT"},
 		{name: "malformed answer", control: malformed, want: "INVALID_ANSWER"},
@@ -293,7 +301,7 @@ func TestControlRejectedBeforeDelivery(t *testing.T) {
 		{name: "receipt after the process ended", control: receipt, change: stopped, want: "NOT_ACTIVE"},
 		{name: "request budget", control: steer(execution), change: requests(requestBudget), want: "CAPACITY"},
 		{name: "stop uses its reserved slot", control: abort, change: requests(requestBudget), calls: 1},
-		{name: "decision for another execution", control: approve(instance, "approval-1", p.LocalTurnApprove_ALLOW, ""), want: "UNKNOWN_EXECUTION"},
+		{name: "decision for another execution", control: approve(otherExecution, "approval-1", p.LocalTurnApprove_ALLOW, ""), want: "UNKNOWN_EXECUTION"},
 		{name: "decision without an approval", control: approve(execution, "", p.LocalTurnApprove_ALLOW, ""), want: "INVALID_INPUT"},
 		{name: "unspecified decision", control: approve(execution, "approval-1", p.LocalTurnApprove_DECISION_UNSPECIFIED, ""), want: "INVALID_INPUT"},
 		{name: "oversized denial reason", control: approve(execution, "approval-1", p.LocalTurnApprove_DENY, strings.Repeat("x", maxApprovalReason+1)), want: "INVALID_INPUT"},
@@ -304,7 +312,7 @@ func TestControlRejectedBeforeDelivery(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			host := new(controlCallHost)
 			s := startTestService(t, host, 1)
-			r := &journalRecord{Authorization: &p.LocalLaunchAuthorization{ControlId: uuid.New(), ExecutionId: execution, DaemonInstanceId: instance}, State: running, Epoch: "epoch", Question: "question", Requests: map[string]requestReceipt{}, Expires: time.Now().Add(time.Hour)}
+			r := &journalRecord{Authorization: &p.LocalLaunchAuthorization{ControlId: nextTestID(), ExecutionId: execution, DaemonInstanceId: instance}, State: running, Epoch: "epoch", Question: "question", Requests: map[string]requestReceipt{}, Expires: time.Now().Add(time.Hour)}
 			s.mu.Lock()
 			s.records[run], s.live[run] = r, &liveTurn{ready: ready, revoke: func() {}}
 			if tc.change != nil {
@@ -315,12 +323,12 @@ func TestControlRejectedBeforeDelivery(t *testing.T) {
 			wantExecution := execution
 			switch tc.name {
 			case "another execution", "decision for another execution":
-				wantExecution = instance
+				wantExecution = otherExecution
 			case "no action", "receipt-only stop job is rejected", "receipt-only abort is rejected":
-				wantExecution = ""
+				wantExecution = 0
 			}
-			if got.ErrorCode != tc.want || got.RunId != tc.control.RunId || got.RequestId != "request" || got.ExecutionId != wantExecution || host.calls != tc.calls {
-				t.Fatalf("code=%q execution=%q calls=%d, want %q %q %d", got.ErrorCode, got.ExecutionId, host.calls, tc.want, wantExecution, tc.calls)
+			if got.ErrorCode != tc.want || got.GetRunId() != tc.control.GetRunId() || got.RequestId != "request" || got.GetExecutionId() != wantExecution || host.calls != tc.calls {
+				t.Fatalf("code=%q execution=%d calls=%d, want %q %d %d", got.ErrorCode, got.GetExecutionId(), host.calls, tc.want, wantExecution, tc.calls)
 			}
 		})
 	}
@@ -336,8 +344,8 @@ func TestRuntimeFrameWaitsForSubscriptionAckBeforeTrim(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { s.StopAdmission(); s.Wait() }()
-	id, execution, epoch := uuid.New(), uuid.New(), "stream-epoch"
-	r := &journalRecord{Authorization: &p.LocalLaunchAuthorization{ControlId: "66666666-6666-4666-8666-666666666666", ExecutionId: execution}, State: running, Epoch: epoch, Expires: s.now().Add(journalWindow), Requests: make(map[string]requestReceipt)}
+	id, execution, epoch := nextTestID(), nextTestID(), "stream-epoch"
+	r := &journalRecord{Authorization: &p.LocalLaunchAuthorization{ControlId: nextTestID(), ExecutionId: execution}, State: running, Epoch: epoch, Expires: s.now().Add(journalWindow), Requests: make(map[string]requestReceipt)}
 	s.mu.Lock()
 	s.records[id] = r
 	s.append(id, r, &p.AgentTurnEvent{Body: &p.AgentTurnEvent_RuntimeEventJson{RuntimeEventJson: strings.Repeat("x", bodyBudget-2048)}})
@@ -352,8 +360,8 @@ func TestRuntimeFrameWaitsForSubscriptionAckBeforeTrim(t *testing.T) {
 		close(finished)
 	}()
 	// Writes to a different record wake all subscribers, but are not ACK progress.
-	otherID := uuid.New()
-	other := &journalRecord{Authorization: &p.LocalLaunchAuthorization{ControlId: "66666666-6666-4666-8666-666666666666", ExecutionId: uuid.New()}, State: running, Epoch: "other", Expires: s.now().Add(journalWindow), Requests: make(map[string]requestReceipt)}
+	otherID := nextTestID()
+	other := &journalRecord{Authorization: &p.LocalLaunchAuthorization{ControlId: nextTestID(), ExecutionId: nextTestID()}, State: running, Epoch: "other", Expires: s.now().Add(journalWindow), Requests: make(map[string]requestReceipt)}
 	s.mu.Lock()
 	s.records[otherID] = other
 	s.mu.Unlock()
@@ -406,8 +414,8 @@ waitingForAck:
 	}
 
 	// Shutdown interrupts backpressure without waiting for the grace period.
-	id = uuid.New()
-	r = &journalRecord{Authorization: &p.LocalLaunchAuthorization{ControlId: "66666666-6666-4666-8666-666666666666", ExecutionId: execution}, State: running, Epoch: epoch, Expires: s.now().Add(journalWindow), Requests: make(map[string]requestReceipt)}
+	id = nextTestID()
+	r = &journalRecord{Authorization: &p.LocalLaunchAuthorization{ControlId: nextTestID(), ExecutionId: execution}, State: running, Epoch: epoch, Expires: s.now().Add(journalWindow), Requests: make(map[string]requestReceipt)}
 	s.mu.Lock()
 	s.records[id] = r
 	s.append(id, r, &p.AgentTurnEvent{Body: &p.AgentTurnEvent_RuntimeEventJson{RuntimeEventJson: strings.Repeat("x", bodyBudget-2048)}})
@@ -443,16 +451,16 @@ func TestJournalTrimKeepsReconciliation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { s.StopAdmission(); s.Wait() }()
-	id := uuid.New()
+	id := nextTestID()
 	route := Route{uuid.New(), uuid.New()}
-	auth := &p.LocalLaunchAuthorization{ControlId: "66666666-6666-4666-8666-666666666666", ExecutionId: uuid.New(), DaemonInstanceId: route.Instance, RouteGeneration: route.Generation, IssuedAtMillis: time.Now().UnixMilli()}
+	auth := &p.LocalLaunchAuthorization{ControlId: nextTestID(), ExecutionId: nextTestID(), DaemonInstanceId: route.Instance, RouteGeneration: route.Generation, IssuedAtMillis: time.Now().UnixMilli()}
 	r := &journalRecord{Authorization: auth, State: running, Epoch: "epoch", Expires: s.now().Add(journalWindow), Requests: make(map[string]requestReceipt)}
 	s.mu.Lock()
 	s.records[id] = r
 	s.append(id, r, &p.AgentTurnEvent{Body: &p.AgentTurnEvent_RuntimeEventJson{RuntimeEventJson: strings.Repeat("x", bodyBudget)}})
 	s.mu.Unlock()
 	s.observe(id, r, Event{Type: "ended", StreamEpoch: r.Epoch})
-	attach := &p.LocalTurnControl{RunId: id, RequestId: "attach", Action: &p.LocalTurnControl_Attach{Attach: &p.LocalTurnAttach{Authorization: auth, StreamEpoch: r.Epoch}}}
+	attach := &p.LocalTurnControl{RunId: proto.Int64(id), RequestId: "attach", Action: &p.LocalTurnControl_Attach{Attach: &p.LocalTurnAttach{Authorization: auth, StreamEpoch: r.Epoch}}}
 	out := s.Control(ctx, route, attach, false)
 	if out.History != trimmed || out.AckedCursor != 0 || out.LastCursor != 2 || out.State != logicalEnd || out.Terminal == nil || out.Exit != nil {
 		t.Fatalf("trimmed output: %v", out)
@@ -461,3 +469,7 @@ func TestJournalTrimKeepsReconciliation(t *testing.T) {
 		t.Fatalf("a consumer must not skip a missing event: %v", err)
 	}
 }
+
+var testID atomic.Int64
+
+func nextTestID() int64 { return (1 << 53) + testID.Add(1) }

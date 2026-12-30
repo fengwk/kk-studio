@@ -29,7 +29,7 @@ public final class RelayTypes {
   }
 
   /** Identity read from the current READY lease and proved by the outer Noise session. */
-  public record Daemon(UUID environmentId, UUID instanceId, UUID generation, String publicKey) {
+  public record Daemon(Long environmentId, UUID instanceId, UUID generation, String publicKey) {
     public Daemon {
       Objects.requireNonNull(environmentId, "environmentId");
       Objects.requireNonNull(instanceId, "instanceId");
@@ -40,7 +40,7 @@ public final class RelayTypes {
 
   public sealed interface Source permits BrowserSource, DaemonSource {}
 
-  public record BrowserSource(UUID userId, UUID connectionId) implements Source {}
+  public record BrowserSource(Long userId, UUID connectionId) implements Source {}
 
   public record DaemonSource(Daemon daemon) implements Source {
     public DaemonSource {
@@ -50,12 +50,12 @@ public final class RelayTypes {
 
   /** File scope for one endpoint of a registered Environment copy operation. */
   public record CopyScope(
-      UUID executionId,
-      UUID controlId,
-      UUID operationId,
+      Long executionId,
+      Long controlId,
+      Long operationId,
       String mode,
       String path,
-      UUID otherEndpointId) {
+      Long otherEndpointId) {
     public CopyScope {
       Objects.requireNonNull(executionId, "executionId");
       Objects.requireNonNull(controlId, "controlId");

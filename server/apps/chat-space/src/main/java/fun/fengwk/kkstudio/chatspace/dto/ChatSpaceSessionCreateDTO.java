@@ -6,13 +6,12 @@ import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO;
 
 import java.util.List;
-import java.util.UUID;
 
 public record ChatSpaceSessionCreateDTO(
     String title,
-    @Nullable UUID groupId,
-    UUID environmentId,
+    @Nullable Long groupId,
+    Long environmentId,
     @Nullable String cwd,
     WorkspaceMode workspaceMode,
-    UUID agentId,
+    Long agentId,
     @Nullable List<HarnessUserMessageContentDTO> contents) {}

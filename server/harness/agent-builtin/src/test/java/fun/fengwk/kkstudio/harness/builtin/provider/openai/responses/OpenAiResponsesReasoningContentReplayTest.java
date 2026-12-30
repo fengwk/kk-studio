@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.builtin.provider.openai.responses;
 
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -70,14 +71,7 @@ class OpenAiResponsesReasoningContentReplayTest {
   private static ProviderRequest request() {
     return new ProviderRequest(
         new ModelDescriptor(
-            SOURCE.providerName(),
-            MODEL,
-            MODEL,
-            Set.of(ModelInputModality.TEXT),
-            true,
-            true,
-            false,
-            false),
+            id(303), id(216), MODEL, Set.of(ModelInputModality.TEXT), true, true, false, false),
         new ModelVariant("default", "medium", PromptCacheRetention.NONE, null),
         1024,
         "Synthetic system instruction.",

@@ -31,7 +31,6 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 
@@ -53,7 +52,7 @@ class HarnessRuntimeStopWorkOrderTest {
     HarnessRuntimeTestSupport.ModelFreeMultiToolBaseline baseline =
         seedModelFreeToolBaseline(delegate, 3);
     seedThreadWork(delegate, baseline.threadId());
-    for (UUID id : baseline.toolIds()) {
+    for (Long id : baseline.toolIds()) {
       seedToolWork(delegate, id);
     }
     List<StoreCall> calls = new ArrayList<>();
@@ -61,7 +60,7 @@ class HarnessRuntimeStopWorkOrderTest {
         runtime(recordingStore(delegate, calls), Clock.fixed(T5, ZoneOffset.UTC));
 
     runtime.stopTurn(
-        TurnControlCommands.stop(runtime, new StopCommand(baseline.threadId(), TestIds.id(1), 1)));
+        TurnControlCommands.stop(runtime, new StopCommand(baseline.threadId(), TestIds.key(1), 1)));
 
     List<WorkTarget> expected =
         List.of(
@@ -107,7 +106,7 @@ class HarnessRuntimeStopWorkOrderTest {
     HarnessRuntimeTestSupport.ModelFreeMultiToolBaseline baseline =
         seedModelFreeToolBaseline(delegate, 2);
     seedThreadWork(delegate, baseline.threadId());
-    for (UUID id : baseline.toolIds()) {
+    for (Long id : baseline.toolIds()) {
       seedToolWork(delegate, id);
     }
     HarnessRuntime runtime =
@@ -118,13 +117,13 @@ class HarnessRuntimeStopWorkOrderTest {
         () ->
             runtime.stopTurn(
                 TurnControlCommands.stop(
-                    runtime, new StopCommand(baseline.threadId(), TestIds.id(1), 1))));
+                    runtime, new StopCommand(baseline.threadId(), TestIds.key(1), 1))));
 
     ThreadState thread =
         delegate.transaction(tx -> tx.threads().lock(baseline.threadId()).orElseThrow());
     assertEquals(1L, thread.version());
     assertEquals(baseline.assistantEntryId(), thread.headEntryId());
-    for (UUID id : baseline.toolIds()) {
+    for (Long id : baseline.toolIds()) {
       ToolInvocation stored = delegate.transaction(tx -> tx.tools().find(id).orElseThrow());
       assertEquals(ToolInvocationStatus.READY, stored.status());
     }

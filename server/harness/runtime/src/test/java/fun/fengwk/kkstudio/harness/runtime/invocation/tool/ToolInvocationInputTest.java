@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.harness.runtime.invocation.tool;
 import static fun.fengwk.kkstudio.harness.runtime.invocation.tool.ToolInvocationTestData.call;
 import static fun.fengwk.kkstudio.harness.runtime.invocation.tool.ToolInvocationTestData.descriptor;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.key;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -73,7 +74,8 @@ class ToolInvocationInputTest {
         error,
         CREATED,
         CREATED,
-        receipt);
+        receipt,
+        null);
   }
 
   private static ToolBinding askUserBinding() {
@@ -94,7 +96,7 @@ class ToolInvocationInputTest {
   }
 
   private static ToolInputReceipt receipt() {
-    return new ToolInputReceipt(id(9L), id(91L), T1);
+    return new ToolInputReceipt(key(9L), id(91L), T1);
   }
 
   /** READY -&gt; WAITING_INPUT：冻结等待，不改 attempt、不引入 approval、不产生 terminal 事实。 */
@@ -225,7 +227,8 @@ class ToolInvocationInputTest {
         IllegalArgumentException.class,
         () ->
             ToolInvocation.validateTransition(
-                answered, answered(answered.status(), new ToolInputReceipt(id(10L), id(92L), T2))));
+                answered,
+                answered(answered.status(), new ToolInputReceipt(key(10L), id(92L), T2))));
     assertThrows(
         IllegalArgumentException.class,
         () ->
@@ -265,7 +268,8 @@ class ToolInvocationInputTest {
                     null,
                     null,
                     T2,
-                    T2)));
+                    T2,
+                    null)));
   }
 
   /** 回答结果必须精确对应被回答的 ToolCall（与执行成功同一约束）。 */
@@ -283,18 +287,18 @@ class ToolInvocationInputTest {
                     T1));
   }
 
-  /** 回执只持有非空 UUID actorId，且 replay 必须同时匹配 submissionId 与 actorId。 */
+  /** 回执只持有非空 Long actorId，且 replay 必须同时匹配 submissionId 与 actorId。 */
   @Test
   void receiptRequiresActorUuidAndMatchesExactIdentity() {
-    UUID submissionId = id(11L);
-    UUID actorId = id(91L);
+    UUID submissionId = key(11L);
+    Long actorId = id(91L);
     assertThrows(NullPointerException.class, () -> new ToolInputReceipt(null, actorId, T1));
     assertThrows(NullPointerException.class, () -> new ToolInputReceipt(submissionId, null, T1));
     assertThrows(
         NullPointerException.class, () -> new ToolInputReceipt(submissionId, actorId, null));
     ToolInputReceipt receipt = new ToolInputReceipt(submissionId, actorId, T1);
     assertTrue(receipt.replays(submissionId, actorId));
-    assertFalse(receipt.replays(id(12L), actorId));
+    assertFalse(receipt.replays(key(12L), actorId));
     assertFalse(receipt.replays(submissionId, id(92L)));
   }
 }

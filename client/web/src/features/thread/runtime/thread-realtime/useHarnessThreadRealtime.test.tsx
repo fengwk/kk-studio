@@ -18,8 +18,8 @@ import type {
   ToolInvocationDTO,
 } from '@/shared/api/generated/contracts'
 
-const THREAD_ID = '11111111-2222-4333-8444-555555555555'
-const THREAD_B_ID = 'bbbbbbbb-0000-4000-8000-000000000002'
+const THREAD_ID = '286424977992236885'
+const THREAD_B_ID = '3149642683000000002'
 const MODEL_GAP_BUFFER_BYTES = 512 * 1024
 const threadResource = { kind: 'thread', id: THREAD_ID } as const
 
@@ -129,7 +129,7 @@ describe('useHarnessThreadRealtime', () => {
     await waitFor(() =>
       expect(requestStreamCatchup).toHaveBeenCalledWith('POST /api/harness/builtin/threads/{threadId}/stream-catchup', {
         path: { threadId: THREAD_ID },
-        body: { invocationId: 'inv-1', attempt: 1 },
+        body: { invocationId: '93', attempt: 1 },
       }),
     )
     // ACK 只用于追帧，不触发 snapshot HTTP 或 query invalidation。
@@ -171,7 +171,7 @@ describe('useHarnessThreadRealtime', () => {
     await waitFor(() =>
       expect(requestStreamCatchup).toHaveBeenCalledWith('POST /api/harness/builtin/threads/{threadId}/stream-catchup', {
         path: { threadId: THREAD_ID },
-        body: { invocationId: 'inv-1', attempt: 1 },
+        body: { invocationId: '93', attempt: 1 },
       }),
     )
     expect(requestStreamCatchup).toHaveBeenCalledTimes(1)
@@ -253,10 +253,10 @@ describe('useHarnessThreadRealtime', () => {
   })
 
   it.each([
-    ['same attempt', 'inv-1', 1, true],
-    ['new generation', 'inv-2', 1, false],
-    ['different attempt', 'inv-1', 2, false],
-    ['invalid attempt', 'inv-1', -1, false],
+    ['same attempt', '93', 1, true],
+    ['new generation', '105', 1, false],
+    ['different attempt', '93', 2, false],
+    ['invalid attempt', '93', -1, false],
   ] as const)('hands off a WS tool draft on success: %s', async (_, generationId, attempt, keepDraft) => {
     const client = new QueryClient()
     const commits: Array<{ keys: Array<string | undefined>; text?: string; thinking?: string }> = []
@@ -279,7 +279,7 @@ describe('useHarnessThreadRealtime', () => {
     sockets.openLatest()
     emitRealtime(sockets, realtime(1, 'old streamed text'))
     emitRealtime(sockets, JSON.stringify({
-      threadId: THREAD_ID, subjectKind: 'MODEL_INVOCATION', subjectId: 'inv-1', attempt: 1, sequence: 2,
+      threadId: THREAD_ID, subjectKind: 'MODEL_INVOCATION', subjectId: '93', attempt: 1, sequence: 2,
       type: 'MODEL_DELTA', payload: { kind: 'TOOL_CALL_DELTA', index: 0, id: null, name: 'shell', argumentsJson: '{}' },
       createdAt: '2026-01-01T00:00:00Z',
     }))
@@ -377,7 +377,7 @@ describe('useHarnessThreadRealtime', () => {
       status: 'READY',
       attempt: 1,
     }
-    const failures = [generationFailure(1, 'inv-1', '2')]
+    const failures = [generationFailure(1, '93', '2')]
     const { result, sockets } = renderRealtime(client, {
       activeAssistantOutput: retryOutput,
       generationFailures: failures,
@@ -388,12 +388,12 @@ describe('useHarnessThreadRealtime', () => {
     expect(result.current?.modelStream).toBeNull()
 
     // 1. 旧 attempt 1 的 sequence = 1 迟到 delta：不追加 overlay，overlay 保持 null
-    emitRealtime(sockets, realtime(1, 'stale-attempt-1', THREAD_ID, 'inv-1', 1))
+    emitRealtime(sockets, realtime(1, 'stale-attempt-1', THREAD_ID, '93', 1))
     await sleep(100)
     expect(result.current?.modelStream).toBeNull()
 
     // 2. 旧 attempt 1 的 sequence = 3 迟到 gap delta：不启动 gap recovery，不触发 snapshot refetch
-    emitRealtime(sockets, realtime(3, 'stale-gap-3', THREAD_ID, 'inv-1', 1))
+    emitRealtime(sockets, realtime(3, 'stale-gap-3', THREAD_ID, '93', 1))
     await sleep(250)
     expect(invalidate).not.toHaveBeenCalled()
     expect(requestStreamCatchup).not.toHaveBeenCalled()
@@ -412,7 +412,7 @@ describe('useHarnessThreadRealtime', () => {
     // attempt 1 已进入 durable failedAttempts：恢复终止，旧 attempt checkpoint 被丢弃。
     rerender({
       activeAssistantOutput: { ...activeAssistantOutput(), status: 'READY' },
-      generationFailures: [generationFailure(1, 'inv-1', '2')],
+      generationFailures: [generationFailure(1, '93', '2')],
     })
     emitRealtime(sockets, checkpoint(3))
     await sleep(300)
@@ -430,7 +430,7 @@ describe('useHarnessThreadRealtime', () => {
       attempt: 2,
       sequence: '0',
     }
-    const failures = [generationFailure(1, 'inv-1', '2')]
+    const failures = [generationFailure(1, '93', '2')]
     const { result, sockets } = renderRealtime(client, {
       activeAssistantOutput: runningAttempt2,
       generationFailures: failures,
@@ -438,12 +438,12 @@ describe('useHarnessThreadRealtime', () => {
     sockets.openLatest()
 
     // 1. 旧 attempt 1 的迟到 delta：被拒绝
-    emitRealtime(sockets, realtime(1, 'late-attempt-1', THREAD_ID, 'inv-1', 1))
+    emitRealtime(sockets, realtime(1, 'late-attempt-1', THREAD_ID, '93', 1))
     await sleep(100)
     expect(result.current?.modelStream).toBeNull()
 
     // 2. 当前 attempt 2 的 active delta：正常流式应用
-    emitRealtime(sockets, realtime(1, 'active-attempt-2', THREAD_ID, 'inv-1', 2))
+    emitRealtime(sockets, realtime(1, 'active-attempt-2', THREAD_ID, '93', 2))
     await waitFor(() => expect(result.current?.modelStream?.text).toBe('active-attempt-2'))
     expect(result.current?.modelStream?.attempt).toBe(2)
   })
@@ -452,21 +452,21 @@ describe('useHarnessThreadRealtime', () => {
     // 验证 generationFailures 中若属于其他 generationId，不误伤当前 generation 的相同 attempt 序号
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const runningOutput: HarnessActiveAssistantOutputDTO = {
-      ...activeAssistantOutput('inv-current'),
+      ...activeAssistantOutput('103'),
       status: 'RUNNING',
       attempt: 1,
       sequence: '0',
     }
     // 属于另一个 generation 的 attempt 1 失败记录
-    const otherFailures = [generationFailure(1, 'inv-other', '2')]
+    const otherFailures = [generationFailure(1, '104', '2')]
     const { result, sockets } = renderRealtime(client, {
       activeAssistantOutput: runningOutput,
       generationFailures: otherFailures,
     })
     sockets.openLatest()
 
-    // 当前 generation 'inv-current' 的 attempt 1 delta 应当被正常接收与应用
-    emitRealtime(sockets, realtime(1, 'hello-current', THREAD_ID, 'inv-current', 1))
+    // 当前 generation '103' 的 attempt 1 delta 应当被正常接收与应用
+    emitRealtime(sockets, realtime(1, 'hello-current', THREAD_ID, '103', 1))
     await waitFor(() => expect(result.current?.modelStream?.text).toBe('hello-current'))
   })
 
@@ -481,18 +481,18 @@ describe('useHarnessThreadRealtime', () => {
     }
     const { sockets } = renderRealtime(client, {
       activeAssistantOutput: runningAttempt2,
-      generationFailures: [generationFailure(1, 'inv-1', '2')],
+      generationFailures: [generationFailure(1, '93', '2')],
     })
     sockets.openLatest()
 
-    emitRealtime(sockets, checkpoint(3, THREAD_ID, 'inv-1', 1))
-    emitRealtime(sockets, realtime(1, 'stale', THREAD_ID, 'inv-1', 1))
+    emitRealtime(sockets, checkpoint(3, THREAD_ID, '93', 1))
+    emitRealtime(sockets, realtime(1, 'stale', THREAD_ID, '93', 1))
     await sleep(100)
     expect(invalidate).not.toHaveBeenCalled()
     expect(requestStreamCatchup).not.toHaveBeenCalled()
 
     // 当前 attempt2 的 checkpoint 才是有效追帧信号。
-    emitRealtime(sockets, checkpoint(3, THREAD_ID, 'inv-1', 2))
+    emitRealtime(sockets, checkpoint(3, THREAD_ID, '93', 2))
     await waitFor(() => expect(invalidate).toHaveBeenCalledTimes(1))
   })
 
@@ -581,30 +581,30 @@ describe('useHarnessThreadRealtime', () => {
 
     // 完全相同的 realtime notification 重投递不能追加两次。
     emitRealtime(sockets, toolPartial('one'))
-    await waitFor(() => expect(result.current?.toolStreams.get('inv-tool-1')?.text).toBe('one'))
+    await waitFor(() => expect(result.current?.toolStreams.get('96')?.text).toBe('one'))
     emitRealtime(sockets, toolPartial('one'))
     await waitFor(() =>
-      expect(result.current?.toolStreams.get('inv-tool-1')?.text).toBe('one'),
+      expect(result.current?.toolStreams.get('96')?.text).toBe('one'),
     )
     // 不同的块仍然会追加。
     emitRealtime(sockets, toolPartial('two'))
     await waitFor(() =>
-      expect(result.current?.toolStreams.get('inv-tool-1')?.text).toBe('onetwo'),
+      expect(result.current?.toolStreams.get('96')?.text).toBe('onetwo'),
     )
 
     // attempt 变化会重置已见 eventId 范围：旧 attempt 事件的重投递被忽略，
     // 而新 attempt 上的事件是新块。
     rerender({ invocations: [{ ...active, attempt: 2 }] })
     await waitFor(() =>
-      expect(result.current?.toolStreams.get('inv-tool-1')?.attempt).toBe(2),
+      expect(result.current?.toolStreams.get('96')?.attempt).toBe(2),
     )
-    emitRealtime(sockets, toolPartial('one', 'inv-tool-1', 1))
+    emitRealtime(sockets, toolPartial('one', '96', 1))
     await waitFor(() =>
-      expect(result.current?.toolStreams.get('inv-tool-1')?.text).toBe(''),
+      expect(result.current?.toolStreams.get('96')?.text).toBe(''),
     )
-    emitRealtime(sockets, toolPartial('one', 'inv-tool-1', 2))
+    emitRealtime(sockets, toolPartial('one', '96', 2))
     await waitFor(() =>
-      expect(result.current?.toolStreams.get('inv-tool-1')?.text).toBe('one'),
+      expect(result.current?.toolStreams.get('96')?.text).toBe('one'),
     )
   })
 
@@ -619,23 +619,23 @@ describe('useHarnessThreadRealtime', () => {
       emitRealtime(sockets, toolPartial(`chunk-${i}`))
     }
     await waitFor(() =>
-      expect(result.current?.toolStreams.get('inv-tool-1')?.text).toContain('chunk-256'),
+      expect(result.current?.toolStreams.get('96')?.text).toContain('chunk-256'),
     )
-    const textAfterFill = result.current?.toolStreams.get('inv-tool-1')?.text
+    const textAfterFill = result.current?.toolStreams.get('96')?.text
     expect(textAfterFill?.length ?? 0).toBeGreaterThan(0)
 
     // 最近事件（同一 eventId）的重新投递必须被去重。整体 clear() 会忘记
     // 一切并再次追加；FIFO 保留最近 N 个 eventId。
     emitRealtime(sockets, toolPartial('chunk-256'))
     await waitFor(() =>
-      expect(result.current?.toolStreams.get('inv-tool-1')?.text).toBe(textAfterFill),
+      expect(result.current?.toolStreams.get('96')?.text).toBe(textAfterFill),
     )
 
     // 最旧的 eventId 已被淘汰：它的重投递再次成为新块（有界内存，
     // 只有最近 N 个受保护）。
     emitRealtime(sockets, toolPartial('chunk-0'))
     await waitFor(() =>
-      expect(result.current?.toolStreams.get('inv-tool-1')?.text).toBe(`${textAfterFill}chunk-0`),
+      expect(result.current?.toolStreams.get('96')?.text).toBe(`${textAfterFill}chunk-0`),
     )
   })
 
@@ -646,37 +646,37 @@ describe('useHarnessThreadRealtime', () => {
     sockets.openLatest()
 
     // 同一 createdAt、同一 payload，但 eventId 不同：这是两条独立进度，必须各追加一次。
-    emitRealtime(sockets, toolPartial('same', 'inv-tool-1', 1, '11111111-1111-4111-8111-111111111111'))
-    emitRealtime(sockets, toolPartial('same', 'inv-tool-1', 1, '22222222-2222-4222-8222-222222222222'))
+    emitRealtime(sockets, toolPartial('same', '96', 1, '11111111-1111-4111-8111-111111111111'))
+    emitRealtime(sockets, toolPartial('same', '96', 1, '22222222-2222-4222-8222-222222222222'))
     await waitFor(() =>
-      expect(result.current?.toolStreams.get('inv-tool-1')?.text).toBe('samesame'),
+      expect(result.current?.toolStreams.get('96')?.text).toBe('samesame'),
     )
 
     // 同一 eventId 的事件重投递只追加一次。
     const redelivered = toolPartial(
       'same',
-      'inv-tool-1',
+      '96',
       1,
       '33333333-3333-4333-8333-333333333333',
     )
     emitRealtime(sockets, redelivered)
     await waitFor(() =>
-      expect(result.current?.toolStreams.get('inv-tool-1')?.text).toBe('samesamesame'),
+      expect(result.current?.toolStreams.get('96')?.text).toBe('samesamesame'),
     )
     emitRealtime(sockets, redelivered)
     await waitFor(() =>
-      expect(result.current?.toolStreams.get('inv-tool-1')?.text).toBe('samesamesame'),
+      expect(result.current?.toolStreams.get('96')?.text).toBe('samesamesame'),
     )
 
     // 空 eventId 与非 canonical eventId 的 partial 一律被拒绝：只保留后续合法事件。
-    emitRealtime(sockets, toolPartial('bad', 'inv-tool-1', 1, ''))
-    emitRealtime(sockets, toolPartial('bad', 'inv-tool-1', 1, 'not-a-uuid'))
+    emitRealtime(sockets, toolPartial('bad', '96', 1, ''))
+    emitRealtime(sockets, toolPartial('bad', '96', 1, 'not-a-uuid'))
     // 大写与混合大小写 UUID 亦被拒绝（只允许小写规范 canonical UUID）
-    emitRealtime(sockets, toolPartial('bad-upper', 'inv-tool-1', 1, '44444444-4444-4444-8444-44444444444A'))
-    emitRealtime(sockets, toolPartial('bad-mixed', 'inv-tool-1', 1, '44444444-4444-4444-8444-44444444444B'))
-    emitRealtime(sockets, toolPartial('ok', 'inv-tool-1', 1, '44444444-4444-4444-8444-444444444444'))
+    emitRealtime(sockets, toolPartial('bad-upper', '96', 1, '44444444-4444-4444-8444-44444444444A'))
+    emitRealtime(sockets, toolPartial('bad-mixed', '96', 1, '44444444-4444-4444-8444-44444444444B'))
+    emitRealtime(sockets, toolPartial('ok', '96', 1, '44444444-4444-4444-8444-444444444444'))
     await waitFor(() =>
-      expect(result.current?.toolStreams.get('inv-tool-1')?.text).toBe('samesamesameok'),
+      expect(result.current?.toolStreams.get('96')?.text).toBe('samesamesameok'),
     )
   })
 
@@ -721,11 +721,11 @@ describe('useHarnessThreadRealtime', () => {
 
     emitRealtime(sockets, toolPartial('partial-one'))
     await waitFor(() =>
-      expect(result.current?.toolStreams.get('inv-tool-1')?.text).toBe('partial-one'),
+      expect(result.current?.toolStreams.get('96')?.text).toBe('partial-one'),
     )
     emitRealtime(sockets, toolPartial('partial-two'))
     await waitFor(() =>
-      expect(result.current?.toolStreams.get('inv-tool-1')?.text).toBe('partial-onepartial-two'),
+      expect(result.current?.toolStreams.get('96')?.text).toBe('partial-onepartial-two'),
     )
     // 尚无持久化 result Entry 时的终态 result：overlay 被终态
     // 投影（text/error/attachments）取代，而不是被删除。
@@ -743,9 +743,9 @@ describe('useHarnessThreadRealtime', () => {
       ],
     })
     await waitFor(() =>
-      expect(result.current?.toolStreams.get('inv-tool-1')?.text).toBe('terminal answer'),
+      expect(result.current?.toolStreams.get('96')?.text).toBe('terminal answer'),
     )
-    expect(result.current?.toolStreams.get('inv-tool-1')?.error).toBe(false)
+    expect(result.current?.toolStreams.get('96')?.error).toBe(false)
 
     // invocation 仍在 snapshot（终态空结果）：终态投影继续保留 —— ToolResult
     // Entry 写入与 invocation 删除原子提交，只有 invocation 消失 overlay 才清除。
@@ -753,7 +753,7 @@ describe('useHarnessThreadRealtime', () => {
       invocations: [{ ...active, result: { contents: [] } }],
     })
     await waitFor(() =>
-      expect(result.current?.toolStreams.get('inv-tool-1')?.text).toBe(''),
+      expect(result.current?.toolStreams.get('96')?.text).toBe(''),
     )
 
     // 持久 ToolResult Entry 落地：invocation 随同一事务从 snapshot 消失，overlay 清除。
@@ -770,7 +770,7 @@ describe('useHarnessThreadRealtime', () => {
 
     emitRealtime(sockets, toolPartial('one'))
     await waitFor(() =>
-      expect(result.current?.toolStreams.get('inv-tool-1')?.text).toBe('one'),
+      expect(result.current?.toolStreams.get('96')?.text).toBe('one'),
     )
 
     // 终态 result 到达 snapshot：其投影取代 overlay。
@@ -788,13 +788,13 @@ describe('useHarnessThreadRealtime', () => {
       ],
     })
     await waitFor(() =>
-      expect(result.current?.toolStreams.get('inv-tool-1')?.text).toBe('terminal answer'),
+      expect(result.current?.toolStreams.get('96')?.text).toBe('terminal answer'),
     )
 
     // 迟到的 lossy realtime partial 绝不能追加到完整的终态投影上。
     emitRealtime(sockets, toolPartial('-late'))
     await waitFor(() =>
-      expect(result.current?.toolStreams.get('inv-tool-1')?.text).toBe('terminal answer'),
+      expect(result.current?.toolStreams.get('96')?.text).toBe('terminal answer'),
     )
 
     // 持久化 snapshot 中未知的 invocation 永不展示。
@@ -806,11 +806,11 @@ describe('useHarnessThreadRealtime', () => {
     // snapshot 前移后，来自过期 retry attempt 的 partial 被忽略。
     rerender({ invocations: [{ ...active, attempt: 2 }] })
     await waitFor(() =>
-      expect(result.current?.toolStreams.get('inv-tool-1')?.attempt).toBe(2),
+      expect(result.current?.toolStreams.get('96')?.attempt).toBe(2),
     )
-    emitRealtime(sockets, toolPartial('stale-attempt', 'inv-tool-1', 1))
+    emitRealtime(sockets, toolPartial('stale-attempt', '96', 1))
     await waitFor(() =>
-      expect(result.current?.toolStreams.get('inv-tool-1')?.text).toBe(''),
+      expect(result.current?.toolStreams.get('96')?.text).toBe(''),
     )
   })
 
@@ -822,13 +822,13 @@ describe('useHarnessThreadRealtime', () => {
 
     emitRealtime(sockets, toolPartial('partial-one'))
     await waitFor(() =>
-      expect(result.current?.toolStreams.get('inv-tool-1')?.text).toBe('partial-one'),
+      expect(result.current?.toolStreams.get('96')?.text).toBe('partial-one'),
     )
 
     // 无 result Entry 的 error 保持 error overlay 可见（绝不显示为 "done"）。
     rerender({ invocations: [{ ...active, error: { message: 'boom' } }] })
     await waitFor(() =>
-      expect(result.current?.toolStreams.get('inv-tool-1')).toMatchObject({
+      expect(result.current?.toolStreams.get('96')).toMatchObject({
         error: true,
         errorText: 'boom',
       }),
@@ -868,7 +868,7 @@ describe('useHarnessThreadRealtime', () => {
       ]),
     )
     await waitFor(() =>
-      expect(result.current?.toolStreams.get('inv-tool-1')?.text).toBe('terminal answer'),
+      expect(result.current?.toolStreams.get('96')?.text).toBe('terminal answer'),
     )
   })
 
@@ -1145,16 +1145,16 @@ describe('useHarnessThreadRealtime', () => {
     })
     sockets.openLatest()
 
-    emitRealtime(sockets, realtime(5, 'five', THREAD_ID, 'inv-1', 1))
+    emitRealtime(sockets, realtime(5, 'five', THREAD_ID, '93', 1))
     await waitFor(() => expect(requestStreamCatchup).toHaveBeenCalledTimes(1))
-    emitRealtime(sockets, checkpoint(4, THREAD_ID, 'inv-1', 1))
+    emitRealtime(sockets, checkpoint(4, THREAD_ID, '93', 1))
     await waitFor(() => expect(invalidate).toHaveBeenCalledTimes(1))
 
     // attempt 2 建立新的 recovery 与在途回读。
     rerender({ activeAssistantOutput: activeAssistantOutputAt(2, 'ab', 2) })
     await waitFor(() => expect(result.current?.modelStream?.attempt).toBe(2))
-    emitRealtime(sockets, realtime(5, 'five', THREAD_ID, 'inv-1', 2))
-    emitRealtime(sockets, checkpoint(4, THREAD_ID, 'inv-1', 2))
+    emitRealtime(sockets, realtime(5, 'five', THREAD_ID, '93', 2))
+    emitRealtime(sockets, checkpoint(4, THREAD_ID, '93', 2))
     await act(async () => {
       await sleep(0)
     })
@@ -1167,7 +1167,7 @@ describe('useHarnessThreadRealtime', () => {
     await act(async () => {
       await sleep(20)
     })
-    emitRealtime(sockets, checkpoint(6, THREAD_ID, 'inv-1', 2))
+    emitRealtime(sockets, checkpoint(6, THREAD_ID, '93', 2))
     await act(async () => {
       await sleep(0)
     })
@@ -1177,7 +1177,7 @@ describe('useHarnessThreadRealtime', () => {
     await act(async () => {
       await sleep(20)
     })
-    emitRealtime(sockets, checkpoint(7, THREAD_ID, 'inv-1', 2))
+    emitRealtime(sockets, checkpoint(7, THREAD_ID, '93', 2))
     await waitFor(() => expect(invalidate).toHaveBeenCalledTimes(3))
   })
 
@@ -1202,17 +1202,17 @@ describe('useHarnessThreadRealtime', () => {
     // 切到另一个 Thread，建立新的 recovery 与在途回读。
     rerender({
       threadId: THREAD_B_ID,
-      activeAssistantOutput: activeAssistantOutputAt(2, 'ab', 1, 'inv-1'),
+      activeAssistantOutput: activeAssistantOutputAt(2, 'ab', 1, '93'),
     })
     await waitFor(() => expect(result.current?.modelStream?.threadId).toBe(THREAD_B_ID))
     emitRealtime(
       sockets,
-      realtime(5, 'five', THREAD_B_ID, 'inv-1', 1),
+      realtime(5, 'five', THREAD_B_ID, '93', 1),
       THREAD_B_ID,
     )
     emitRealtime(
       sockets,
-      checkpoint(4, THREAD_B_ID, 'inv-1', 1),
+      checkpoint(4, THREAD_B_ID, '93', 1),
       THREAD_B_ID,
     )
     await waitFor(() => expect(invalidate).toHaveBeenCalledTimes(2))
@@ -1224,7 +1224,7 @@ describe('useHarnessThreadRealtime', () => {
     })
     emitRealtime(
       sockets,
-      checkpoint(6, THREAD_B_ID, 'inv-1', 1),
+      checkpoint(6, THREAD_B_ID, '93', 1),
       THREAD_B_ID,
     )
     await act(async () => {
@@ -1238,7 +1238,7 @@ describe('useHarnessThreadRealtime', () => {
     })
     emitRealtime(
       sockets,
-      checkpoint(7, THREAD_B_ID, 'inv-1', 1),
+      checkpoint(7, THREAD_B_ID, '93', 1),
       THREAD_B_ID,
     )
     await waitFor(() => expect(invalidate).toHaveBeenCalledTimes(3))
@@ -1387,15 +1387,15 @@ describe('useHarnessThreadRealtime', () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const invalidate = vi.spyOn(client, 'invalidateQueries')
     const { result, sockets } = renderRealtime(client, {
-      activeAssistantOutput: activeAssistantOutput('inv-1'),
+      activeAssistantOutput: activeAssistantOutput('93'),
     })
     sockets.openLatest()
 
     // durable snapshot 的 invocationId 与 delta 不同（或 attempt 不同）：
     // 事件被整体拒绝，不产生 overlay，也不触发 gap 恢复。
-    emitRealtime(sockets, realtime(1, 'foreign', THREAD_ID, 'inv-other'))
+    emitRealtime(sockets, realtime(1, 'foreign', THREAD_ID, '104'))
     emitRealtime(sockets, JSON.stringify({
-      threadId: THREAD_ID, subjectKind: 'MODEL_INVOCATION', subjectId: 'inv-1', attempt: 2, sequence: 1,
+      threadId: THREAD_ID, subjectKind: 'MODEL_INVOCATION', subjectId: '93', attempt: 2, sequence: 1,
       type: 'MODEL_DELTA', payload: { kind: 'TEXT_DELTA', text: 'other-attempt' }, createdAt: '2026-01-01T00:00:00Z',
     }))
     await waitFor(() => expect(result.current?.modelStream).toBeNull())
@@ -1419,11 +1419,11 @@ describe('useHarnessThreadRealtime', () => {
         type: 'event',
         resource: resource(THREAD_B_ID),
         name: 'realtime',
-        data: JSON.parse(toolPartial('x', 'inv-tool-1', 1)),
+        data: JSON.parse(toolPartial('x', '96', 1)),
       }),
     )
     await waitFor(() =>
-      expect(result.current?.toolStreams.get('inv-tool-1')).toMatchObject({
+      expect(result.current?.toolStreams.get('96')).toMatchObject({
         threadId: THREAD_ID,
         text: '',
         error: false,
@@ -1439,7 +1439,7 @@ describe('useHarnessThreadRealtime', () => {
       }),
     )
     await waitFor(() =>
-      expect(result.current?.toolStreams.get('inv-tool-1')).toMatchObject({
+      expect(result.current?.toolStreams.get('96')).toMatchObject({
         text: '',
         error: false,
       }),
@@ -1456,7 +1456,7 @@ describe('useHarnessThreadRealtime', () => {
     // 流式 overlay 带 toolCalls draft；再次渲染相同内容的 snapshot 时
     // sameModelStream/sameToolCallDrafts 命中，ref 对象保持稳定（无重渲染抖动）。
     emitRealtime(sockets, JSON.stringify({
-      threadId: THREAD_ID, subjectKind: 'MODEL_INVOCATION', subjectId: 'inv-1', attempt: 1, sequence: 1,
+      threadId: THREAD_ID, subjectKind: 'MODEL_INVOCATION', subjectId: '93', attempt: 1, sequence: 1,
       type: 'MODEL_DELTA', payload: { kind: 'TOOL_CALL_DELTA', index: 0, id: 'call-1', name: 'shell', argumentsJson: '{"cmd":"ls"}' }, createdAt: '2026-01-01T00:00:00Z',
     }))
     await waitFor(() =>
@@ -1508,12 +1508,12 @@ describe('useHarnessThreadRealtime', () => {
     emitRealtime(sockets, thinkingRealtime(2, 'Thinking part 1. '))
     emitRealtime(sockets, realtime(3, 'World!'))
     emitRealtime(sockets, thinkingRealtime(4, 'Thinking part 2.'))
-    emitRealtime(sockets, toolPartial('tool output chunk 1', 'inv-tool-1', 1))
-    emitRealtime(sockets, toolPartial(' and chunk 2', 'inv-tool-1', 1))
+    emitRealtime(sockets, toolPartial('tool output chunk 1', '96', 1))
+    emitRealtime(sockets, toolPartial(' and chunk 2', '96', 1))
 
     // 帧触发前，React state 仍保持未发布状态，未进行中间字符级/碎片刷新
     expect(result.current.modelStream).toBeNull()
-    expect(result.current.toolStreams.get('inv-tool-1')?.text).toBe('')
+    expect(result.current.toolStreams.get('96')?.text).toBe('')
     expect(raf).toHaveBeenCalledTimes(1)
 
     // 触发单帧
@@ -1525,7 +1525,7 @@ describe('useHarnessThreadRealtime', () => {
     expect(result.current.modelStream?.sequence).toBe(4)
     expect(result.current.modelStream?.text).toBe('Hello World!')
     expect(result.current.modelStream?.thinking).toBe('Thinking part 1. Thinking part 2.')
-    expect(result.current.toolStreams.get('inv-tool-1')?.text).toBe('tool output chunk 1 and chunk 2')
+    expect(result.current.toolStreams.get('96')?.text).toBe('tool output chunk 1 and chunk 2')
   })
 
   it('publishes huge single delta as a whole at the frame, and when done arrives before frame there is no delayed trickle', () => {
@@ -1652,7 +1652,7 @@ describe('useHarnessThreadRealtime', () => {
     sockets.openLatest()
 
     // Tool 发送 partial，进入 dirty 状态
-    emitRealtime(sockets, toolPartial('tool partial data', 'inv-tool-1', 1))
+    emitRealtime(sockets, toolPartial('tool partial data', '96', 1))
 
     // Model 到达终态快照，但 Tool 依然活跃
     const terminalModel: HarnessActiveAssistantOutputDTO = {
@@ -1666,7 +1666,7 @@ describe('useHarnessThreadRealtime', () => {
     expect(result.current.modelStream?.status).toBe('done')
     expect(result.current.modelStream?.text).toBe('Model done')
     // Tool partial 被正确更新
-    expect(result.current.toolStreams.get('inv-tool-1')?.text).toBe('tool partial data')
+    expect(result.current.toolStreams.get('96')?.text).toBe('tool partial data')
   })
 
   it('keeps the published tool stream map reference while overlays are unchanged', () => {
@@ -1684,20 +1684,20 @@ describe('useHarnessThreadRealtime', () => {
     sockets.openLatest()
 
     // 未到帧的 partial 由 snapshot 对账立即发布。
-    emitRealtime(sockets, toolPartial('first chunk', 'inv-tool-1', 1))
+    emitRealtime(sockets, toolPartial('first chunk', '96', 1))
     rerender({ ...props, invocations: [toolInv] })
     const published = result.current.toolStreams
-    expect(published.get('inv-tool-1')?.text).toBe('first chunk')
+    expect(published.get('96')?.text).toBe('first chunk')
 
     rerender({ ...props, invocations: [toolInv] })
     expect(result.current.toolStreams).toBe(published)
 
-    emitRealtime(sockets, toolPartial('second chunk', 'inv-tool-1', 1))
+    emitRealtime(sockets, toolPartial('second chunk', '96', 1))
     rerender({ ...props, invocations: [toolInv] })
     expect(result.current.toolStreams).not.toBe(published)
-    expect(result.current.toolStreams.get('inv-tool-1')?.text).toBe('first chunksecond chunk')
+    expect(result.current.toolStreams.get('96')?.text).toBe('first chunksecond chunk')
     // 已发布的旧 Map 不被原地修改。
-    expect(published.get('inv-tool-1')?.text).toBe('first chunk')
+    expect(published.get('96')?.text).toBe('first chunk')
   })
 
   it('cancels pending frame on thread change and unmount so future frame cannot resurrect state', () => {
@@ -1714,12 +1714,12 @@ describe('useHarnessThreadRealtime', () => {
     expect(raf).toHaveBeenCalled()
 
     // 切换到新线程
-    rerender({ threadId: THREAD_B_ID, activeAssistantOutput: activeAssistantOutput('inv-2') })
+    rerender({ threadId: THREAD_B_ID, activeAssistantOutput: activeAssistantOutput('105') })
     expect(caf).toHaveBeenCalled()
     expect(result.current.modelStream).toBeNull()
 
     // 再次发送 delta 并卸载组件
-    emitRealtime(sockets, realtime(1, 'delta before unmount', THREAD_B_ID, 'inv-2'), THREAD_B_ID)
+    emitRealtime(sockets, realtime(1, 'delta before unmount', THREAD_B_ID, '105'), THREAD_B_ID)
     caf.mockClear()
     unmount()
     expect(caf).toHaveBeenCalled()
@@ -1738,26 +1738,26 @@ describe('useHarnessThreadRealtime', () => {
     // 1. 连续 APPEND
     emitRealtime(sockets, toolProcessOutputPartial('chunk1\n', 'APPEND', 0, 7, 7))
     await waitFor(() =>
-      expect(result.current?.toolStreams.get('inv-tool-1')?.text).toBe('chunk1\n'),
+      expect(result.current?.toolStreams.get('96')?.text).toBe('chunk1\n'),
     )
 
     // 2. 重复/重叠帧被忽略
     emitRealtime(sockets, toolProcessOutputPartial('chunk1\n', 'APPEND', 0, 7, 7))
     emitRealtime(sockets, toolProcessOutputPartial('unk1\n', 'APPEND', 2, 7, 7))
     await waitFor(() =>
-      expect(result.current?.toolStreams.get('inv-tool-1')?.text).toBe('chunk1\n'),
+      expect(result.current?.toolStreams.get('96')?.text).toBe('chunk1\n'),
     )
 
     // 3. 连续下一个 APPEND
     emitRealtime(sockets, toolProcessOutputPartial('chunk2\n', 'APPEND', 7, 14, 14))
     await waitFor(() =>
-      expect(result.current?.toolStreams.get('inv-tool-1')?.text).toBe('chunk1\nchunk2\n'),
+      expect(result.current?.toolStreams.get('96')?.text).toBe('chunk1\nchunk2\n'),
     )
 
     // 4. 出现缺口（startOffset 25 > 14）：不追加
     emitRealtime(sockets, toolProcessOutputPartial('chunk4\n', 'APPEND', 25, 32, 32))
     await waitFor(() =>
-      expect(result.current?.toolStreams.get('inv-tool-1')?.text).toBe('chunk1\nchunk2\n'),
+      expect(result.current?.toolStreams.get('96')?.text).toBe('chunk1\nchunk2\n'),
     )
 
     // 5. SNAPSHOT 到达：修复缺口并替换为最新完整窗口
@@ -1766,7 +1766,7 @@ describe('useHarnessThreadRealtime', () => {
       toolProcessOutputPartial('chunk1\nchunk2\nchunk3\nchunk4\n', 'SNAPSHOT', 0, 28, 28),
     )
     await waitFor(() =>
-      expect(result.current?.toolStreams.get('inv-tool-1')?.text).toBe(
+      expect(result.current?.toolStreams.get('96')?.text).toBe(
         'chunk1\nchunk2\nchunk3\nchunk4\n',
       ),
     )
@@ -1795,12 +1795,12 @@ describe('useHarnessThreadRealtime', () => {
     }
 
     await waitFor(() => {
-      const stream = result.current?.toolStreams.get('inv-tool-1')
+      const stream = result.current?.toolStreams.get('96')
       expect(stream).toBeDefined()
       expect(stream?.text).toContain('log line 2199')
     })
 
-    const stream = result.current?.toolStreams.get('inv-tool-1')
+    const stream = result.current?.toolStreams.get('96')
     expect(stream?.text.startsWith('... [output omitted] ...\n')).toBe(true)
     const lines = stream?.text.split('\n') ?? []
     // 1 marker line + 2000 content lines + 1 trailing empty string from split
@@ -1820,7 +1820,7 @@ describe('useHarnessThreadRealtime', () => {
 
     emitRealtime(sockets, toolProcessOutputPartial('running step 1\n', 'APPEND', 0, 15, 15))
     await waitFor(() =>
-      expect(result.current?.toolStreams.get('inv-tool-1')?.text).toBe('running step 1\n'),
+      expect(result.current?.toolStreams.get('96')?.text).toBe('running step 1\n'),
     )
 
     // 持久化终态到达：快照 result 成为权威
@@ -1835,13 +1835,13 @@ describe('useHarnessThreadRealtime', () => {
     }
     rerender({ invocations: [terminalInvocation] })
     await waitFor(() =>
-      expect(result.current?.toolStreams.get('inv-tool-1')?.text).toBe('durable completed result'),
+      expect(result.current?.toolStreams.get('96')?.text).toBe('durable completed result'),
     )
 
     // 终态后到达的迟到 partial 进度被严格忽略
     emitRealtime(sockets, toolProcessOutputPartial('late progress\n', 'APPEND', 15, 29, 29))
     await waitFor(() =>
-      expect(result.current?.toolStreams.get('inv-tool-1')?.text).toBe('durable completed result'),
+      expect(result.current?.toolStreams.get('96')?.text).toBe('durable completed result'),
     )
   })
 })
@@ -1852,7 +1852,7 @@ function toolProcessOutputPartial(
   startOffset: number,
   endOffset: number,
   observedBytes: number,
-  invocationId = 'inv-tool-1',
+  invocationId = '96',
   attempt = 1,
 ) {
   return JSON.stringify({
@@ -1882,7 +1882,7 @@ function realtime(
   sequence: number,
   text: string,
   threadId = THREAD_ID,
-  invocationId = 'inv-1',
+  invocationId = '93',
   attempt = 1,
 ) {
   return JSON.stringify({
@@ -1894,7 +1894,7 @@ function realtime(
 function checkpoint(
   sequence: number,
   threadId = THREAD_ID,
-  invocationId = 'inv-1',
+  invocationId = '93',
   attempt = 1,
 ) {
   return JSON.stringify({
@@ -1912,7 +1912,7 @@ function thinkingRealtime(
   sequence: number,
   thinking: string,
   threadId = THREAD_ID,
-  invocationId = 'inv-1',
+  invocationId = '93',
   attempt = 1,
 ) {
   return JSON.stringify({
@@ -1929,7 +1929,7 @@ function thinkingRealtime(
 
 function generationFailure(
   attempt = 1,
-  generationId = 'inv-1',
+  generationId = '93',
   sequence = '2',
 ): HarnessGenerationFailureDTO {
   return {
@@ -1949,7 +1949,7 @@ function generationFailure(
 
 function toolPartial(
   text: string,
-  invocationId = 'inv-tool-1',
+  invocationId = '96',
   attempt = 1,
   eventId = partialEventId(text),
 ) {
@@ -1986,7 +1986,7 @@ function activeAssistantOutputAt(
   sequence: number,
   text: string,
   attempt = 1,
-  generationId = 'inv-1',
+  generationId = '93',
 ): HarnessActiveAssistantOutputDTO {
   return activeAssistantOutput(generationId, {
     attempt,
@@ -2005,7 +2005,7 @@ function deferredVoid(): { promise: Promise<void>; resolve: () => void } {
 
 /** 公共 active assistant output 夹具：默认是一个尚无输出的 RUNNING generation。 */
 function activeAssistantOutput(
-  generationId = 'inv-1',
+  generationId = '93',
   overrides: Partial<HarnessActiveAssistantOutputDTO> = {},
 ): HarnessActiveAssistantOutputDTO {
   return {
@@ -2026,8 +2026,8 @@ function activeAssistantOutput(
 
 function toolInvocation(overrides: Partial<ToolInvocationDTO> = {}): ToolInvocationDTO {
   return {
-    id: 'inv-tool-1',
-    threadId: 'thread-1',
+    id: '96',
+    threadId: '97',
     turnStartEntryId: 'turn-1',
     assistantEntryId: 'entry-2',
     callIndex: 0,

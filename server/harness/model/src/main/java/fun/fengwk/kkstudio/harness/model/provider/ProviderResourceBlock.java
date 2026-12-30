@@ -6,7 +6,7 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * 携带全局 Blob 存储引用的 Provider 内容块（durable-safe：只含 blobId / name / totalBytes / totalLines / preview /
+ * 携带正式文件 token的 Provider 内容块（durable-safe：只含 fileToken / name / totalBytes / totalLines / preview /
  * imageTier，绝不含 URL 与 Base64）。
  *
  * <p>由 {@code ProviderMessageProjector} 从 durable {@code ResourceMessageContent} 投影；Provider
@@ -17,7 +17,7 @@ import java.util.UUID;
  * upload/复用 resource 时已收敛为 null。
  */
 public record ProviderResourceBlock(
-    UUID blobId,
+    UUID fileToken,
     String name,
     Long totalBytes,
     Long totalLines,
@@ -30,7 +30,7 @@ public record ProviderResourceBlock(
     implements ProviderContentBlock {
 
   public ProviderResourceBlock {
-    blobId = Objects.requireNonNull(blobId, "blobId");
+    fileToken = Objects.requireNonNull(fileToken, "fileToken");
     Objects.requireNonNull(name, "name");
     Objects.requireNonNull(preview, "preview");
     if (totalBytes != null || totalLines != null) {

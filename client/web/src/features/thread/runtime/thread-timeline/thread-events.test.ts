@@ -333,7 +333,7 @@ describe('buildThreadEventTimeline', () => {
       entry('e1', 'TURN_END', { turnStartEntryId: 't1', outcome: 'COMPLETED' }),
       entry('cs', 'COMPACTION_START', {
         compaction: { mode: 'SUMMARY', trigger: 'USER_REQUEST', cutEntryId: 'e1' },
-        controlId: '00000000-0000-4000-8000-0000000000c1',
+        controlId: '193',
       }),
       entry('sum', 'COMPACTION', {
         summaryText: 'done summary', ...meta(100, 50),
@@ -357,7 +357,7 @@ describe('buildThreadEventTimeline', () => {
     expect(inputOf(byId('e1'))).toBe('10')
     expect(inputOf(byId('e2'))).toBe('7')
     const rawStart = JSON.parse(byId('cs').rawJson!) as Record<string, unknown>
-    expect(rawStart.controlId).toBe('00000000-0000-4000-8000-0000000000c1')
+    expect(rawStart.controlId).toBe('193')
     expect(rawStart).not.toHaveProperty('identity')
   })
 
@@ -1279,7 +1279,7 @@ describe('buildThreadEventTimeline', () => {
       driver: 'builtin',
       execution: {
         driver: 'builtin',
-        settings: { modelId: '11111111-1111-4111-8111-111111111111', variant: 'high' },
+        settings: { modelId: '286349917998447377', variant: 'high' },
         modelName: 'glm-5.3-flash',
       },
       modelName: 'glm-5.3-flash',

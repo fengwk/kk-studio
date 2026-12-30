@@ -5,13 +5,12 @@ import org.jspecify.annotations.Nullable;
 import fun.fengwk.kkstudio.chatspace.schedule.ScheduleRunOutcome;
 
 import java.time.Instant;
-import java.util.UUID;
 
 public record ChatSpaceScheduleRunDTO(
-    UUID id,
+    Long id,
     Instant scheduledAt,
     @Nullable Instant startedAt,
-    UUID actorUserId,
+    Long actorUserId,
     ScheduleRunOutcome result,
     @Nullable String reason,
-    @Nullable UUID outputThreadId) {}
+    @Nullable Long outputThreadId) {}

@@ -6,10 +6,10 @@ import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * 一次 turn 的不可变内存计划：在同一 store transaction 内锁 Thread、读取 queued Command 快照与 cutoff、校验 claim
@@ -23,16 +23,16 @@ import java.util.UUID;
  * 提交时同一事务把该坐标写入 Command、推进 head、输入水位与 Invocation。
  */
 record TurnPlan(
-    UUID threadId,
-    UUID sessionId,
+    Long threadId,
+    Long sessionId,
     long cutoffSequence,
     List<ThreadCommand> plannedCommands,
     List<ThreadCommand> consumedCommands,
-    Map<Long, UUID> appliedEntryIds,
+    Map<Long, Long> appliedEntryIds,
     List<Entry> candidateEntries,
     EntryPath candidatePath,
-    UUID turnStartEntryId,
-    UUID candidateHeadEntryId,
+    Long turnStartEntryId,
+    Long candidateHeadEntryId,
     TurnStartReason reason,
     String preparationJson) {
 
@@ -52,8 +52,37 @@ record TurnPlan(
     reason = Objects.requireNonNull(reason, "reason");
   }
 
+  /** 接续已落库的失败压缩区间，保留候选 ID、原命令快照及消费位置。 */
+  TurnPlan afterFailedCompaction(EntryPath sourcePath) {
+    List<Entry> candidates = new ArrayList<>(candidateEntries);
+    Entry first = candidates.getFirst();
+    candidates.set(
+        0,
+        new Entry(
+            first.id(),
+            first.sessionId(),
+            sourcePath.head().id(),
+            first.payload(),
+            first.createdAt()));
+    List<Entry> entries = new ArrayList<>(sourcePath.entries());
+    entries.addAll(candidates);
+    return new TurnPlan(
+        threadId,
+        sessionId,
+        cutoffSequence,
+        plannedCommands,
+        consumedCommands,
+        appliedEntryIds,
+        candidates,
+        new EntryPath(entries),
+        turnStartEntryId,
+        candidateHeadEntryId,
+        reason,
+        preparationJson);
+  }
+
   /** 取该 sequence 已消费 Command 的物化坐标；未被消费返回 null。 */
-  UUID appliedEntryId(long sequence) {
+  Long appliedEntryId(long sequence) {
     return appliedEntryIds.get(sequence);
   }
 

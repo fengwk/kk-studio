@@ -41,7 +41,7 @@ func validateReleaseConnection(c *IdeCommand) error {
 
 func validateOpenViewCommand(c *IdeCommand) error {
 	if c.ChatSpaceId != nil {
-		if err := uuid(c.GetChatSpaceId(), "ideCommand.chatSpaceId"); err != nil {
+		if err := positiveID(c.GetChatSpaceId(), "ideCommand.chatSpaceId"); err != nil {
 			return err
 		}
 	}
@@ -179,7 +179,7 @@ func validateSnapshotViews(views []*IdeViewSummary, revision int64) error {
 
 func validateViewSummary(v *IdeViewSummary, path string) error {
 	if v.ChatSpaceId != nil {
-		if err := uuid(v.GetChatSpaceId(), path+".chatSpaceId"); err != nil {
+		if err := positiveID(v.GetChatSpaceId(), path+".chatSpaceId"); err != nil {
 			return err
 		}
 	}

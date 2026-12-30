@@ -12,7 +12,7 @@ import { daemonConnections, RegrantRequiredError } from '@/platform/mux/daemon-c
 import type { MuxStream } from '@/platform/mux/session'
 
 const text = (value: string) => ({ type: 'text' as const, text: value })
-const image = (name: string) => ({ type: 'resource' as const, blobId: name, name, mediaType: 'image/png' })
+const image = (name: string) => ({ type: 'resource' as const, fileToken: '00000000-0000-0000-0000-000000000001', name, mediaType: 'image/png' })
 
 function message(contents: Record<string, unknown>[]) {
   const timeline = buildThreadTimeline([{
@@ -32,6 +32,15 @@ function message(contents: Record<string, unknown>[]) {
 }
 
 describe('UserMessageBlock ordered contents', () => {
+  it('offers actions for a shared file in plain user text without the source session', () => {
+    const token = '12345678-1234-1234-1234-123456789abc'
+    const { container } = render(<UserMessageBlock message={message([text(`查看 resource://files/${token}。`)])} />)
+    expect(screen.getByRole('button', { name: '预览' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '下载' })).toBeEnabled()
+    expect(container).not.toHaveTextContent(token)
+    expect(container).toHaveTextContent('。')
+  })
+
   // 从持久消息投影到实际 DOM，确保不是只在组件 mock 中保留顺序。
   it.each([
     [text('这是啥'), image('a.png'), text('老鼠么')],
@@ -42,9 +51,9 @@ describe('UserMessageBlock ordered contents', () => {
   ])('preserves content order for %j', async (...contents) => {
     const projected = message(contents)
     const { container, unmount } = render(
-      <ResourceBlobUrlContext.Provider value={async (blobId) => ({
-        original: `https://media.test/${blobId}`,
-        preview: `https://media.test/preview/${blobId}`,
+      <ResourceBlobUrlContext.Provider value={async (fileToken) => ({
+        original: `https://media.test/${fileToken}`,
+        preview: `https://media.test/preview/${fileToken}`,
         mediaType: 'image/png',
       })}>
         <UserMessageBlock message={projected} />
@@ -104,7 +113,7 @@ describe('UserMessageBlock ordered contents', () => {
   })
 
   it('reads the historical attachment by receipt and marks expired bytes unavailable', async () => {
-    const receiptId = '77777777-7777-4777-8777-777777777777'
+    const receiptId = '2004449425989131639'
     const requestFileGrant = vi.fn().mockRejectedValue(new TempFileError('EXPIRED'))
     const events = { requestFileGrant, maintainFileGrant: vi.fn() } as unknown as ApplicationEventManager
     render(<TempAttachmentContext.Provider value={{ chatSpaceId: 'space', events, archive: vi.fn(), readArchive: async () => null }}>
@@ -121,9 +130,9 @@ describe('UserMessageBlock ordered contents', () => {
   })
 
   it('re-grants once when reading a receipt needs a new Daemon connection', async () => {
-    const receiptId = '77777777-7777-4777-8777-777777777777'
+    const receiptId = '2004449425989131639'
     const target = {
-      environmentId: '11111111-1111-4111-8111-111111111111',
+      environmentId: '286349917998447377',
       daemonInstanceId: '22222222-2222-4222-8222-222222222222', daemonPublicKey: 'A'.repeat(43), p2p: null,
     }
     const requestFileGrant = vi.fn().mockResolvedValue(target)
@@ -162,7 +171,7 @@ describe('UserMessageBlock ordered contents', () => {
   })
 
   it('downloads archived history through the Session and never opens a host relay', async () => {
-    const receiptId = '77777777-7777-4777-8777-777777777777'
+    const receiptId = '2004449425989131639'
     const requestFileGrant = vi.fn()
     const events = { requestFileGrant, maintainFileGrant: vi.fn() } as unknown as ApplicationEventManager
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})

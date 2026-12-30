@@ -67,7 +67,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 
 /**
  * {@code /api/me/plugins} 私有 HTTP wire 契约 golden：由生产 HTTP Jackson 3 mapper（Boot4 {@code
@@ -88,7 +87,7 @@ class PluginHttpWireContractTest {
       StrictHttpJsonMapperTestSupport.httpMessageConverter();
 
   private static final String GOLDEN_DIR = "fun/fengwk/kkstudio/web/plugin/";
-  private static final UUID OWNER_ID = UUID.fromString("11111111-1111-4111-8111-111111111111");
+  private static final Long OWNER_ID = 9007199254741200L;
   private static final StudioPrincipal OWNER = new StudioPrincipal(OWNER_ID, StudioRole.USER);
   private static final String SECRET_FIELD = "apiKey";
   private static final String SECRET_DESCRIPTION = "plugin API key issued by the provider";
@@ -688,7 +687,7 @@ class PluginHttpWireContractTest {
   /** DeepLink 已保存但本节点尚未应用：desired 与 applied 坐标分离，并带固定去敏说明。 */
   private static PluginDTO deepLinkPendingPlugin() {
     PluginDTO dto = basePlugin("beta-deep-pending", "Beta Deep Pending", "3.0.0");
-    dto.setAuthKind(new PluginAuthKindDTO.DeepLink(List.of("us-east-1", "eu-west-1")));
+    dto.setAuthKind(new PluginAuthKindDTO.Interactive(List.of("us-east-1", "eu-west-1"), false));
     dto.setStatus(PluginCredentialStatus.CONNECTED);
     dto.setRegion("us-east-1");
     dto.setExpiresAt(DEEP_PENDING_EXPIRES_AT);
@@ -715,7 +714,8 @@ class PluginHttpWireContractTest {
   private static PluginDTO deepLinkConnectedPlugin() {
     PluginDTO dto = basePlugin("beta-deep-connected", "Beta Deep Connected", "3.1.0");
     dto.setAuthKind(
-        new PluginAuthKindDTO.DeepLink(List.of("us-east-1", "eu-west-1", "ap-northeast-1")));
+        new PluginAuthKindDTO.Interactive(
+            List.of("us-east-1", "eu-west-1", "ap-northeast-1"), false));
     dto.setStatus(PluginCredentialStatus.CONNECTED);
     dto.setRegion("eu-west-1");
     dto.setExpiresAt(DEEP_CONNECTED_EXPIRES_AT);

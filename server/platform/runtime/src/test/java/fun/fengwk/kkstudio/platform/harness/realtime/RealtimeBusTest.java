@@ -35,8 +35,8 @@ import java.util.function.Predicate;
 class RealtimeBusTest {
 
   private static final Instant NOW = Instant.parse("2026-08-05T00:00:00Z");
-  private static final UUID LOCAL = id(900L);
-  private static final UUID REMOTE = id(901L);
+  private static final UUID LOCAL = new UUID(0, 900L);
+  private static final UUID REMOTE = new UUID(0, 901L);
 
   private final RealtimeNotificationCodec codec = new RealtimeNotificationCodec();
   private final RealtimePayloadBuffer payloadBuffer = new RealtimePayloadBuffer();
@@ -45,7 +45,7 @@ class RealtimeBusTest {
   @Test
   void noRemoteThreadSubscriptionDeliversLocallyWithoutRemotePublish() {
     RecordingSink remote = new RecordingSink();
-    List<UUID> checkedThreads = new ArrayList<>();
+    List<Long> checkedThreads = new ArrayList<>();
     try (RealtimeBus bus =
         bus(
             remote,
@@ -285,7 +285,7 @@ class RealtimeBusTest {
   @Test
   void appendAllFiltersUnsubscribedThreadsWhileKeepingRelativeOrder() {
     RecordingSink remote = new RecordingSink();
-    List<UUID> checkedThreads = new ArrayList<>();
+    List<Long> checkedThreads = new ArrayList<>();
     try (RealtimeBus bus =
         bus(
             remote,
@@ -400,7 +400,7 @@ class RealtimeBusTest {
       AtomicInteger resyncs = new AtomicInteger();
       bus.subscribe(id(1L), received::add, resyncs::incrementAndGet);
 
-      bus.onNotification(codec.encodeReference(REMOTE, id(1L), id(77L)));
+      bus.onNotification(codec.encodeReference(REMOTE, id(1L), new UUID(0, 77L)));
 
       assertEquals(List.of(), received);
       assertEquals(1, resyncs.get());
@@ -422,7 +422,7 @@ class RealtimeBusTest {
       List<RealtimeEvent> received = new ArrayList<>();
       bus.subscribe(id(1L), received::add, () -> {});
 
-      bus.onNotification(codec.encodeReference(LOCAL, id(1L), id(77L)));
+      bus.onNotification(codec.encodeReference(LOCAL, id(1L), new UUID(0, 77L)));
 
       assertEquals(0, fetches.get());
       assertEquals(List.of(), received);
@@ -542,10 +542,10 @@ class RealtimeBusTest {
     CountDownLatch deliveries = new CountDownLatch(concurrency + queueCapacity + 1);
     AtomicInteger inFlight = new AtomicInteger();
     AtomicInteger peak = new AtomicInteger();
-    List<UUID> resynced = new CopyOnWriteArrayList<>();
-    List<UUID> rejected = new ArrayList<>();
+    List<Long> resynced = new CopyOnWriteArrayList<>();
+    List<Long> rejected = new ArrayList<>();
     List<RealtimeEvent> received = new CopyOnWriteArrayList<>();
-    UUID queuedThread = id(concurrency + 1L);
+    Long queuedThread = id(concurrency + 1L);
     RealtimeEvent after = modelDelta(queuedThread, "after");
     try (RealtimeBus bus =
         new RealtimeBus(
@@ -567,7 +567,7 @@ class RealtimeBusTest {
             payloadBuffer,
             resolver)) {
       for (int i = 1; i <= 12; i++) {
-        UUID thread = id(i);
+        Long thread = id(i);
         if (i > concurrency + queueCapacity) {
           rejected.add(thread);
         }
@@ -578,7 +578,7 @@ class RealtimeBusTest {
               deliveries.countDown();
             },
             () -> resynced.add(thread));
-        bus.onNotification(codec.encodeReference(REMOTE, thread, id(77L)));
+        bus.onNotification(codec.encodeReference(REMOTE, thread, new UUID(0, 77L)));
       }
       await(fetchesStarted);
       bus.onNotification(codec.encodeEvent(REMOTE, after));
@@ -669,7 +669,7 @@ class RealtimeBusTest {
     AtomicInteger resyncs = new AtomicInteger();
     bus.subscribe(id(1L), ignored -> {}, resyncs::incrementAndGet);
 
-    bus.onNotification(codec.encodeReference(REMOTE, id(1L), id(77L)));
+    bus.onNotification(codec.encodeReference(REMOTE, id(1L), new UUID(0, 77L)));
     assertTrue(fetchStarted.await(5, TimeUnit.SECONDS));
     bus.close();
 
@@ -733,7 +733,7 @@ class RealtimeBusTest {
       bus.subscribe(id(1L), received::add, targetResyncs::incrementAndGet);
       bus.subscribe(id(2L), ignored -> {}, otherResyncs::incrementAndGet);
 
-      bus.onNotification(codec.encodeReference(REMOTE, id(1L), id(77L)));
+      bus.onNotification(codec.encodeReference(REMOTE, id(1L), new UUID(0, 77L)));
       assertEquals(1, targetResyncs.get());
       assertEquals(0, otherResyncs.get());
       assertEquals(List.of(), received);
@@ -799,7 +799,7 @@ class RealtimeBusTest {
     }
   }
 
-  private RealtimeBus bus(RealtimeEventSink remote, Predicate<UUID> remoteThreadSubscription) {
+  private RealtimeBus bus(RealtimeEventSink remote, Predicate<Long> remoteThreadSubscription) {
     return bus(
         remote,
         remoteThreadSubscription,
@@ -811,7 +811,7 @@ class RealtimeBusTest {
 
   private RealtimeBus bus(
       RealtimeEventSink remote,
-      Predicate<UUID> remoteThreadSubscription,
+      Predicate<Long> remoteThreadSubscription,
       RealtimePayloadFetcher payloadFetcher) {
     return new RealtimeBus(
         LOCAL,
@@ -828,7 +828,7 @@ class RealtimeBusTest {
     return modelDelta(id(1L), text);
   }
 
-  private static RealtimeEvent.ModelDelta modelDelta(UUID threadId, String text) {
+  private static RealtimeEvent.ModelDelta modelDelta(Long threadId, String text) {
     return new RealtimeEvent.ModelDelta(
         threadId, id(42L), 1, 1L, new ProviderStreamEvent.TextDelta(text), NOW);
   }

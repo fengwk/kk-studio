@@ -30,6 +30,7 @@ import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
 import fun.fengwk.kkstudio.harness.runtime.execution.RemoteExitReconciler;
 import fun.fengwk.kkstudio.harness.runtime.execution.TestExecutionExitConfirmer;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -60,7 +61,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  */
 class RemoteExitReconcilerTest {
 
-  private static final EnvironmentId ENV_ID = EnvironmentId.of(UUID.randomUUID());
+  private static final EnvironmentId ENV_ID = EnvironmentId.of(TestIds.id(25001L));
   private static final UUID OWNER_LEASE = UUID.randomUUID();
 
   private InMemoryHarnessStore store;
@@ -79,7 +80,7 @@ class RemoteExitReconcilerTest {
     ToolBaseline baseline = seedToolBaseline(store);
     approveTool(store, baseline.toolId());
     markRunningTool(store, baseline.toolId());
-    UUID remoteExecId = registerRemoteFact(baseline.threadId(), baseline.toolId());
+    Long remoteExecId = registerRemoteFact(baseline.threadId(), baseline.toolId());
 
     RemoteExitReconciler reconciler =
         new RemoteExitReconciler(
@@ -98,7 +99,7 @@ class RemoteExitReconcilerTest {
   @Test
   void skipsRemoteFactsWhoseParentIsDriverExecution() {
     ToolBaseline baseline = seedToolBaseline(store);
-    UUID remoteExecId = registerDriverRemoteFact(baseline.threadId(), baseline.toolId());
+    Long remoteExecId = registerDriverRemoteFact(baseline.threadId(), baseline.toolId());
 
     RemoteExitReconciler reconciler =
         new RemoteExitReconciler(
@@ -119,8 +120,8 @@ class RemoteExitReconcilerTest {
   @Test
   void attachesNonRunningAndMissingToolFacts() {
     MultiToolBaseline baseline = seedToolBaseline(store, 2);
-    UUID succeededToolId = baseline.toolIds().get(0);
-    UUID deletedToolId = baseline.toolIds().get(1);
+    Long succeededToolId = baseline.toolIds().get(0);
+    Long deletedToolId = baseline.toolIds().get(1);
 
     approveTool(store, succeededToolId);
     markRunningTool(store, succeededToolId);
@@ -135,8 +136,8 @@ class RemoteExitReconcilerTest {
           return null;
         });
 
-    UUID succeededRemoteExecId = registerRemoteFact(baseline.threadId(), succeededToolId);
-    UUID deletedRemoteExecId = registerRemoteFact(baseline.threadId(), deletedToolId);
+    Long succeededRemoteExecId = registerRemoteFact(baseline.threadId(), succeededToolId);
+    Long deletedRemoteExecId = registerRemoteFact(baseline.threadId(), deletedToolId);
 
     RemoteExitReconciler reconciler =
         new RemoteExitReconciler(
@@ -158,7 +159,7 @@ class RemoteExitReconcilerTest {
     approveTool(store, baseline.toolId());
     markRunningTool(store, baseline.toolId());
     succeedTool(store, baseline.toolId());
-    UUID remoteExecId = registerRemoteFact(baseline.threadId(), baseline.toolId());
+    Long remoteExecId = registerRemoteFact(baseline.threadId(), baseline.toolId());
 
     RemoteExitReconciler reconciler =
         new RemoteExitReconciler(
@@ -189,7 +190,7 @@ class RemoteExitReconcilerTest {
     approveTool(store, baseline.toolId());
     markRunningTool(store, baseline.toolId());
     succeedTool(store, baseline.toolId());
-    UUID remoteExecId = registerRemoteFact(baseline.threadId(), baseline.toolId());
+    Long remoteExecId = registerRemoteFact(baseline.threadId(), baseline.toolId());
 
     RemoteExitReconciler reconciler =
         new RemoteExitReconciler(
@@ -211,8 +212,8 @@ class RemoteExitReconcilerTest {
   @Test
   void skipsFactAndContinuesWhenAttachThrowsIllegalArgumentException() {
     MultiToolBaseline baseline = seedToolBaseline(store, 2);
-    UUID toolId1 = baseline.toolIds().get(0);
-    UUID toolId2 = baseline.toolIds().get(1);
+    Long toolId1 = baseline.toolIds().get(0);
+    Long toolId2 = baseline.toolIds().get(1);
 
     approveTool(store, toolId1);
     markRunningTool(store, toolId1);
@@ -221,8 +222,8 @@ class RemoteExitReconcilerTest {
     markRunningTool(store, toolId2);
     succeedTool(store, toolId2);
 
-    UUID remoteExecId1 = registerRemoteFact(baseline.threadId(), toolId1);
-    UUID remoteExecId2 = registerRemoteFact(baseline.threadId(), toolId2);
+    Long remoteExecId1 = registerRemoteFact(baseline.threadId(), toolId1);
+    Long remoteExecId2 = registerRemoteFact(baseline.threadId(), toolId2);
 
     transport.throwOnAttach.put(
         remoteExecId1, new IllegalArgumentException("already registered on this node"));
@@ -248,8 +249,8 @@ class RemoteExitReconcilerTest {
   @Test
   void unavailableAttachDoesNotBlockOtherDurableExits() {
     MultiToolBaseline baseline = seedToolBaseline(store, 2);
-    UUID toolId1 = baseline.toolIds().get(0);
-    UUID toolId2 = baseline.toolIds().get(1);
+    Long toolId1 = baseline.toolIds().get(0);
+    Long toolId2 = baseline.toolIds().get(1);
 
     approveTool(store, toolId1);
     markRunningTool(store, toolId1);
@@ -258,8 +259,8 @@ class RemoteExitReconcilerTest {
     markRunningTool(store, toolId2);
     succeedTool(store, toolId2);
 
-    UUID remoteExecId1 = registerRemoteFact(baseline.threadId(), toolId1);
-    UUID remoteExecId2 = registerRemoteFact(baseline.threadId(), toolId2);
+    Long remoteExecId1 = registerRemoteFact(baseline.threadId(), toolId1);
+    Long remoteExecId2 = registerRemoteFact(baseline.threadId(), toolId2);
 
     transport.throwOnAttach.put(
         remoteExecId1,
@@ -306,25 +307,25 @@ class RemoteExitReconcilerTest {
     assertEquals(1, transport.attachedInvocations.size());
   }
 
-  private UUID registerRemoteFact(UUID threadId, UUID toolId) {
+  private Long registerRemoteFact(Long threadId, Long toolId) {
     return store.transaction(
         tx -> {
           tx.threads().lock(threadId).orElseThrow();
-          UUID toolExecId = tx.nextId();
+          Long toolExecId = tx.nextId();
           ExecutionExitLedger.register(
               tx, toolExecId, threadId, toolId, 1, OWNER_LEASE, ExecutionExitKind.TOOL, null, null);
-          UUID remoteExecId = tx.nextId();
+          Long remoteExecId = tx.nextId();
           ExecutionExitLedger.registerCapability(
               tx, remoteExecId, threadId, toolId, 1, OWNER_LEASE, toolExecId, ENV_ID, "fs.read");
           return remoteExecId;
         });
   }
 
-  private UUID registerDriverRemoteFact(UUID threadId, UUID invocationId) {
+  private Long registerDriverRemoteFact(Long threadId, Long invocationId) {
     return store.transaction(
         tx -> {
           tx.threads().lock(threadId).orElseThrow();
-          UUID driverExecId = tx.nextId();
+          Long driverExecId = tx.nextId();
           ExecutionExitLedger.register(
               tx,
               driverExecId,
@@ -335,7 +336,7 @@ class RemoteExitReconcilerTest {
               ExecutionExitKind.DRIVER,
               null,
               null);
-          UUID remoteExecId = tx.nextId();
+          Long remoteExecId = tx.nextId();
           ExecutionExitLedger.register(
               tx,
               remoteExecId,
@@ -351,10 +352,10 @@ class RemoteExitReconcilerTest {
   }
 
   private static final class RecordingTransport implements EnvironmentCapabilityTransport {
-    final Map<UUID, EnvironmentCapabilityExecutionListener> attachedInvocations =
+    final Map<Long, EnvironmentCapabilityExecutionListener> attachedInvocations =
         new LinkedHashMap<>();
-    final List<UUID> attachAttempts = new ArrayList<>();
-    final Map<UUID, RuntimeException> throwOnAttach = new LinkedHashMap<>();
+    final List<Long> attachAttempts = new ArrayList<>();
+    final Map<Long, RuntimeException> throwOnAttach = new LinkedHashMap<>();
 
     @Override
     public EnvironmentCapabilityExecutionHandle invoke(
@@ -367,7 +368,7 @@ class RemoteExitReconcilerTest {
     @Override
     public EnvironmentCapabilityExecutionHandle attach(
         EnvironmentId environmentId,
-        UUID invocationId,
+        Long invocationId,
         String capability,
         EnvironmentCapabilityExecutionListener listener) {
       assertEquals("fs.read", capability);

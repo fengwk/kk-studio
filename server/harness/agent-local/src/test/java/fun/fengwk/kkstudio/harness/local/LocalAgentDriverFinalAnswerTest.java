@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.local;
 
+import static fun.fengwk.kkstudio.harness.local.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
@@ -28,14 +29,13 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import java.util.concurrent.ScheduledExecutorService;
 
 /** Local Driver 明确声明原生工具尾部与最终回答的关系，不依赖 rendererKey。 */
 class LocalAgentDriverFinalAnswerTest {
 
   private final LocalAgentDriver driver = new LocalAgentDriver(worker());
-  private static final UUID SESSION = UUID.randomUUID();
+  private static final Long SESSION = id(1001);
 
   private static LocalTurnWorker worker() {
     return new LocalTurnWorker(
@@ -56,35 +56,32 @@ class LocalAgentDriverFinalAnswerTest {
 
   @Test
   void nativeToolTailSelectsAssistantRegardlessOfToolRendererKey() {
-    Entry assistant = assistant(UUID.randomUUID(), "native final answer", true);
-    UUID assistantId = assistant.id();
+    Entry assistant = assistant(id(1002), "native final answer", true);
+    Long assistantId = assistant.id();
     for (String rendererKey : List.of("native", "native-v2-card", "plain")) {
-      List<Entry> turn = List.of(assistant, tool(UUID.randomUUID(), assistantId, rendererKey));
+      List<Entry> turn = List.of(assistant, tool(id(1003), assistantId, rendererKey));
       assertEquals(assistantId, driver.finalAnswerEntry(TurnEndOutcome.COMPLETED, false, turn));
     }
   }
 
   @Test
   void toolOnlyFailedOrContinuingStepsProduceNoFinalAnswer() {
-    UUID assistantId = UUID.randomUUID();
+    Long assistantId = id(1004);
     List<Entry> withTail =
-        List.of(
-            assistant(assistantId, "answer", true), tool(UUID.randomUUID(), assistantId, "native"));
+        List.of(assistant(assistantId, "answer", true), tool(id(1005), assistantId, "native"));
     assertNull(driver.finalAnswerEntry(TurnEndOutcome.FAILED, false, withTail));
     assertNull(driver.finalAnswerEntry(TurnEndOutcome.COMPLETED, true, withTail));
 
-    UUID onlyCallsId = UUID.randomUUID();
+    Long onlyCallsId = id(1006);
     List<Entry> toolOutputOnly =
-        List.of(assistant(onlyCallsId, null, true), tool(UUID.randomUUID(), onlyCallsId, "native"));
+        List.of(assistant(onlyCallsId, null, true), tool(id(1007), onlyCallsId, "native"));
     assertNull(driver.finalAnswerEntry(TurnEndOutcome.COMPLETED, false, toolOutputOnly));
     assertNull(
         driver.finalAnswerEntry(
-            TurnEndOutcome.COMPLETED,
-            false,
-            List.of(tool(UUID.randomUUID(), onlyCallsId, "native"))));
+            TurnEndOutcome.COMPLETED, false, List.of(tool(id(1008), onlyCallsId, "native"))));
   }
 
-  private static Entry assistant(UUID id, String text, boolean withCall) {
+  private static Entry assistant(Long id, String text, boolean withCall) {
     List<AgentMessageContent> contents = new ArrayList<>();
     if (withCall) {
       contents.add(new ToolCallMessageContent("call-1", "native_exec", "native", "{}"));
@@ -95,7 +92,7 @@ class LocalAgentDriverFinalAnswerTest {
     return new Entry(
         id,
         SESSION,
-        UUID.randomUUID(),
+        id(1009),
         new MessagePayload(
             new AgentMessage(AgentMessageRole.ASSISTANT, contents),
             new AssistantMessageMetadata(
@@ -104,7 +101,7 @@ class LocalAgentDriverFinalAnswerTest {
         Instant.EPOCH);
   }
 
-  private static Entry tool(UUID id, UUID assistantId, String rendererKey) {
+  private static Entry tool(Long id, Long assistantId, String rendererKey) {
     return new Entry(
         id,
         SESSION,
@@ -122,7 +119,7 @@ class LocalAgentDriverFinalAnswerTest {
                         "{}"))),
             null,
             new ToolResultMetadata(
-                UUID.randomUUID(), assistantId, 0, ToolResultStatus.SUCCEEDED, null, null)),
+                id(1010), assistantId, 0, ToolResultStatus.SUCCEEDED, null, null)),
         Instant.EPOCH);
   }
 }

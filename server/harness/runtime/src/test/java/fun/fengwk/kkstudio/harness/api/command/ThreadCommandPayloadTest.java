@@ -13,9 +13,9 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
 import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 
 import java.util.List;
-import java.util.UUID;
 
 /** 类型化 command payload 的 role、字段与 canonical 值不变量。 */
 class ThreadCommandPayloadTest {
@@ -50,19 +50,15 @@ class ThreadCommandPayloadTest {
 
   @Test
   void appendUsesOnlyTheFrozenControlTarget() {
-    UUID controlId = UUID.fromString("00000000-0000-0000-0000-000000000001");
-    UUID actorId = UUID.fromString("00000000-0000-0000-0000-000000000002");
+    Long controlId = TestIds.id(1L);
+    Long actorId = TestIds.id(2L);
     TurnIdentity identity =
         new TurnIdentity(
             controlId,
             actorId,
-            new UUID(0L, 999L),
-            new TurnIdentity.AgentRef(
-                UUID.fromString("00000000-0000-0000-0000-000000000003"), actorId, "builtin"),
-            new TurnIdentity.Placement(
-                UUID.fromString("00000000-0000-0000-0000-000000000004"),
-                new UUID(0L, 998L),
-                "/work"),
+            TestIds.id(999L),
+            new TurnIdentity.AgentRef(TestIds.id(3L), actorId, "builtin"),
+            new TurnIdentity.Placement(TestIds.id(4L), TestIds.id(998L), "/work"),
             List.of(),
             0L);
     var append = new UserMessageCommandPayload(user("append"), identity, null, null);

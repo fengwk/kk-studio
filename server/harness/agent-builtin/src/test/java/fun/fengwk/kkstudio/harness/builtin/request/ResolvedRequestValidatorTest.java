@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.harness.builtin.request;
 
 import static fun.fengwk.kkstudio.harness.builtin.ModelRequestSpecTestSupport.spec;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -35,33 +36,25 @@ import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 
 /** 直接校验 Resolver 结果与 candidate path 的机械契约，覆盖正常 turn 和环境边界。 */
 class ResolvedRequestValidatorTest {
-  private static final UUID OWNER_ID =
-      UUID.nameUUIDFromBytes("owner".getBytes(StandardCharsets.UTF_8));
-  private static final UUID MODEL_ID =
-      UUID.nameUUIDFromBytes("model".getBytes(StandardCharsets.UTF_8));
+  private static final Long OWNER_ID = id(107);
+  private static final Long MODEL_ID = id(102);
   private static final BranchSettings SETTINGS =
-      new BranchSettings(
-          UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
-          BuiltinExecution.of(MODEL_ID, "v1"));
-  private static final EnvironmentId ENV_BINDING =
-      EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
-  private static final EnvironmentId OTHER_ENVIRONMENT_ID =
-      EnvironmentId.parse("22222222-2222-2222-2222-222222222222");
-  private static final UUID SESSION_ID = new UUID(0L, 1L);
-  private static final UUID THREAD_ID = new UUID(0L, 2L);
-  private static final UUID ROOT_ENTRY_ID = new UUID(0L, 3L);
-  private static final UUID TURN_START_ENTRY_ID = new UUID(0L, 4L);
-  private static final UUID CUT_ENTRY_ID = new UUID(0L, 5L);
+      new BranchSettings(id(101), BuiltinExecution.of(MODEL_ID, "v1"));
+  private static final EnvironmentId ENV_BINDING = EnvironmentId.parse("1101");
+  private static final EnvironmentId OTHER_ENVIRONMENT_ID = EnvironmentId.parse("1102");
+  private static final Long SESSION_ID = id(1);
+  private static final Long THREAD_ID = id(2);
+  private static final Long ROOT_ENTRY_ID = id(3);
+  private static final Long TURN_START_ENTRY_ID = id(4);
+  private static final Long CUT_ENTRY_ID = id(5);
   private static final Instant NOW = Instant.parse("2026-07-01T00:00:00Z");
 
   @Test
@@ -90,20 +83,13 @@ class ResolvedRequestValidatorTest {
         () ->
             ResolvedRequestValidator.validate(
                 normalPath(SETTINGS),
-                new TurnResolver.Resolved(
-                    normalSpec(MODEL_ID.toString(), "v1", List.of(), List.of()))));
+                new TurnResolver.Resolved(normalSpec(MODEL_ID, "v1", List.of(), List.of()))));
     assertThrows(
         IllegalStateException.class,
         () ->
             ResolvedRequestValidator.validate(
                 normalPath(SETTINGS),
-                new TurnResolver.Resolved(
-                    normalSpec(
-                        UUID.nameUUIDFromBytes("other-model".getBytes(StandardCharsets.UTF_8))
-                            .toString(),
-                        "v1",
-                        List.of(),
-                        List.of()))));
+                new TurnResolver.Resolved(normalSpec(id(103), "v1", List.of(), List.of()))));
   }
 
   @Test
@@ -139,9 +125,9 @@ class ResolvedRequestValidatorTest {
   private static EntryPath normalPath(BranchSettings settings) {
     TurnIdentity identity =
         new TurnIdentity(
-            new UUID(0L, 10L),
+            id(10),
             OWNER_ID,
-            new UUID(0L, 999L),
+            id(999),
             new TurnIdentity.AgentRef(settings.agentId(), OWNER_ID, "builtin"),
             null,
             List.of(),
@@ -176,17 +162,17 @@ class ResolvedRequestValidatorTest {
   private static ModelRequestSpec normalSpec(
       BranchSettings settings, List<ToolBinding> tools, List<SubagentBinding> subagents) {
     BuiltinExecution.Selection selection = BuiltinExecution.parse(settings.execution());
-    return normalSpec(selection.modelId().toString(), selection.variant(), tools, subagents);
+    return normalSpec(selection.modelId(), selection.variant(), tools, subagents);
   }
 
   private static ModelRequestSpec normalSpec(
-      String modelId, String variant, List<ToolBinding> tools, List<SubagentBinding> subagents) {
+      Long modelRef, String variant, List<ToolBinding> tools, List<SubagentBinding> subagents) {
     return spec(
         ProviderType.OPENAI,
         new ModelDescriptor(
-            "provider",
-            modelId,
-            modelId,
+            id(301),
+            modelRef,
+            modelRef.toString(),
             Set.of(ModelInputModality.TEXT),
             true,
             true,

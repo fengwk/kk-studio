@@ -28,8 +28,7 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
 class ClusterEnvironmentIdeInternalDataPlaneHandlerTest {
-  private static final EnvironmentId ENV =
-      EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+  private static final EnvironmentId ENV = EnvironmentId.parse("9007199254740993");
   private static final UUID VIEW = UUID.fromString("22222222-2222-4222-8222-222222222222");
   private static final UUID PEER = UUID.fromString("33333333-3333-4333-8333-333333333333");
 

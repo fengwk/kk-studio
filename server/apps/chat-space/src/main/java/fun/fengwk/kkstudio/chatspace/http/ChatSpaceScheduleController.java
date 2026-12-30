@@ -22,7 +22,6 @@ import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleRunPageDTO;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 
 import java.util.List;
-import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/chat-spaces/{spaceId}/schedules")
@@ -37,14 +36,14 @@ public class ChatSpaceScheduleController {
   }
 
   @GetMapping
-  public List<ChatSpaceScheduleDTO> list(StudioPrincipal actor, @PathVariable UUID spaceId) {
+  public List<ChatSpaceScheduleDTO> list(StudioPrincipal actor, @PathVariable Long spaceId) {
     return schedules.list(actor.userId(), spaceId);
   }
 
   @PostMapping
   public ChatSpaceScheduleDTO create(
       StudioPrincipal actor,
-      @PathVariable UUID spaceId,
+      @PathVariable Long spaceId,
       @RequestHeader("Idempotency-Key") String key,
       @RequestBody ChatSpaceScheduleDraftDTO request) {
     return schedules.create(actor.userId(), spaceId, ChatSpaceInput.uuid(key), request);
@@ -53,8 +52,8 @@ public class ChatSpaceScheduleController {
   @PatchMapping("/{id}")
   public ChatSpaceScheduleDTO patch(
       StudioPrincipal actor,
-      @PathVariable UUID spaceId,
-      @PathVariable UUID id,
+      @PathVariable Long spaceId,
+      @PathVariable Long id,
       @RequestBody ChatSpaceSchedulePatchDTO request) {
     return schedules.patch(actor.userId(), spaceId, id, request);
   }
@@ -62,8 +61,8 @@ public class ChatSpaceScheduleController {
   @DeleteMapping("/{id}")
   public void delete(
       StudioPrincipal actor,
-      @PathVariable UUID spaceId,
-      @PathVariable UUID id,
+      @PathVariable Long spaceId,
+      @PathVariable Long id,
       @RequestParam String expectedVersion) {
     schedules.delete(actor.userId(), spaceId, id, ChatSpaceInput.version(expectedVersion));
   }
@@ -71,8 +70,8 @@ public class ChatSpaceScheduleController {
   @GetMapping("/{id}/runs")
   public ChatSpaceScheduleRunPageDTO runs(
       StudioPrincipal actor,
-      @PathVariable UUID spaceId,
-      @PathVariable UUID id,
+      @PathVariable Long spaceId,
+      @PathVariable Long id,
       @RequestParam(required = false) String before) {
     return schedules.runs(actor.userId(), spaceId, id, before);
   }
@@ -80,8 +79,8 @@ public class ChatSpaceScheduleController {
   @PostMapping("/{id}/runs")
   public ChatSpaceScheduleRunDTO run(
       StudioPrincipal actor,
-      @PathVariable UUID spaceId,
-      @PathVariable UUID id,
+      @PathVariable Long spaceId,
+      @PathVariable Long id,
       @RequestHeader("Idempotency-Key") String key) {
     return dispatcher.run(actor.userId(), spaceId, id, ChatSpaceInput.uuid(key));
   }

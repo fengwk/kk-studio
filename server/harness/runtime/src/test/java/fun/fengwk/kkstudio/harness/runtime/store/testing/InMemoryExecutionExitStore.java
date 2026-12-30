@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.harness.runtime.store.testing;
 
-import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
@@ -12,7 +11,6 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.UUID;
 
 /**
  * 执行退出账本聚合原语：注册要求 owning Thread 已锁定，确认 / 放弃以 exact identity 匹配并保留首次事实。
@@ -107,7 +105,7 @@ final class InMemoryExecutionExitStore implements ExecutionExitStore {
   }
 
   @Override
-  public List<ExecutionExitFact> loadUnconfirmed(UUID threadId) {
+  public List<ExecutionExitFact> loadUnconfirmed(Long threadId) {
     tx.checkOpen();
     Objects.requireNonNull(threadId, "threadId");
     return state.executions.values().stream()
@@ -116,12 +114,12 @@ final class InMemoryExecutionExitStore implements ExecutionExitStore {
                 fact.threadId().equals(threadId) && fact.state() == ExecutionExitState.UNCONFIRMED)
         .sorted(
             Comparator.comparing(ExecutionExitFact::registeredAt)
-                .thenComparing(ExecutionExitFact::executionId, UuidOrder.COMPARATOR))
+                .thenComparing(ExecutionExitFact::executionId))
         .toList();
   }
 
   @Override
-  public List<ExecutionExitFact> loadAbandoned(UUID threadId) {
+  public List<ExecutionExitFact> loadAbandoned(Long threadId) {
     tx.checkOpen();
     Objects.requireNonNull(threadId, "threadId");
     return state.executions.values().stream()
@@ -130,7 +128,7 @@ final class InMemoryExecutionExitStore implements ExecutionExitStore {
                 fact.threadId().equals(threadId) && fact.state() == ExecutionExitState.ABANDONED)
         .sorted(
             Comparator.comparing(ExecutionExitFact::registeredAt)
-                .thenComparing(ExecutionExitFact::executionId, UuidOrder.COMPARATOR))
+                .thenComparing(ExecutionExitFact::executionId))
         .toList();
   }
 
@@ -147,12 +145,12 @@ final class InMemoryExecutionExitStore implements ExecutionExitStore {
                     && fact.state() == ExecutionExitState.UNCONFIRMED)
         .sorted(
             Comparator.comparing(ExecutionExitFact::registeredAt)
-                .thenComparing(ExecutionExitFact::executionId, UuidOrder.COMPARATOR))
+                .thenComparing(ExecutionExitFact::executionId))
         .toList();
   }
 
   @Override
-  public List<ExecutionExitFact> loadRemote(UUID invocationId, int attempt) {
+  public List<ExecutionExitFact> loadRemote(Long invocationId, int attempt) {
     tx.checkOpen();
     Objects.requireNonNull(invocationId, "invocationId");
     if (attempt < 1) {
@@ -166,12 +164,12 @@ final class InMemoryExecutionExitStore implements ExecutionExitStore {
                     && fact.kind() == ExecutionExitKind.REMOTE)
         .sorted(
             Comparator.comparing(ExecutionExitFact::registeredAt)
-                .thenComparing(ExecutionExitFact::executionId, UuidOrder.COMPARATOR))
+                .thenComparing(ExecutionExitFact::executionId))
         .toList();
   }
 
   @Override
-  public Optional<ExecutionExitFact> find(UUID executionId) {
+  public Optional<ExecutionExitFact> find(Long executionId) {
     tx.checkOpen();
     Objects.requireNonNull(executionId, "executionId");
     return Optional.ofNullable(state.executions.get(executionId));

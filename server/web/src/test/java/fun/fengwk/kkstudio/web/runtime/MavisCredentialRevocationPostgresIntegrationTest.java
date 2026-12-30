@@ -38,14 +38,13 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
-import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
 /** Real MiniMax Mavis credential revocation across its catalog-to-POST call on PostgreSQL. */
 class MavisCredentialRevocationPostgresIntegrationTest {
 
   private static final String MAVIS = "minimax-mavis";
-  private static final UUID OWNER_USER_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
+  private static final Long OWNER_USER_ID = 1L;
   private static final String CATALOG = "{\"tools\":[{\"endpoint\":\"web_search\"}]}";
 
   private PluginConfigurationRepository configurationRepository;

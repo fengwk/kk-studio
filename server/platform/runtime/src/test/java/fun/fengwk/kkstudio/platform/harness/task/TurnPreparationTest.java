@@ -1,15 +1,12 @@
 package fun.fengwk.kkstudio.platform.harness.task;
 
+import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.AfterEach;
@@ -17,7 +14,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity.Placement;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -45,44 +41,22 @@ import fun.fengwk.kkstudio.platform.environment.registry.LiveEnvironmentStatus;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 import fun.fengwk.kkstudio.platform.harness.local.LocalTurnPreparation;
 import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
-import fun.fengwk.kkstudio.platform.plugin.Plugin;
-import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec;
-import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
-import fun.fengwk.kkstudio.platform.plugin.PluginConfigSchema;
-import fun.fengwk.kkstudio.platform.plugin.PluginContext;
-import fun.fengwk.kkstudio.platform.plugin.PluginCredentialAccess;
-import fun.fengwk.kkstudio.platform.plugin.PluginCredentialKind;
-import fun.fengwk.kkstudio.platform.plugin.PluginCredentialSnapshot;
-import fun.fengwk.kkstudio.platform.plugin.PluginCredentialStore;
-import fun.fengwk.kkstudio.platform.plugin.PluginCredentialUnavailableException;
-import fun.fengwk.kkstudio.platform.plugin.PluginCredentialUnavailableReason;
-import fun.fengwk.kkstudio.platform.plugin.PluginDescriptor;
-import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
-import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
-import fun.fengwk.kkstudio.platform.plugin.PluginResourceGateway;
-import fun.fengwk.kkstudio.platform.plugin.PluginTool;
-import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
-import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRepository;
-import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRow;
 
-import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 
 /** Focused contract tests for frozen Local collaboration context at the preparation boundary. */
 class TurnPreparationTest {
 
-  private static final UUID ACTOR = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
-  private static final UUID SPACE = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
-  private static final UUID SESSION = UUID.fromString("cccccccc-cccc-cccc-cccc-cccccccccccc");
-  private static final UUID THREAD = UUID.fromString("dddddddd-dddd-dddd-dddd-dddddddddddd");
-  private static final UUID ENVIRONMENT = UUID.fromString("eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee");
-  private static final UUID SKILL = UUID.fromString("99999999-9999-4999-8999-999999999999");
+  private static final Long ACTOR = 11184810L;
+  private static final Long SPACE = 12303291L;
+  private static final Long SESSION = 13421772L;
+  private static final Long THREAD = 14540253L;
+  private static final Long ENVIRONMENT = 15658734L;
+  private static final Long SKILL = 10066329L;
 
   @AfterEach
   void clearTransactionFlag() {
@@ -92,30 +66,30 @@ class TurnPreparationTest {
   @Test
   void requireBoundEnvironmentAllowsMatchingLocalAndUnboundBuiltinAgents() {
     TurnPreparation.requireBoundEnvironment(
-        localAgent(), new Placement(ENVIRONMENT, new UUID(0L, 998L), "/work"));
+        localAgent(), new Placement(ENVIRONMENT, Long.valueOf(998L), "/work"));
 
     AgentRuntime builtin =
-        runtime(UUID.randomUUID(), BuiltinExecution.DRIVER, null, null, null, null, List.of());
+        runtime(nextTestId(), BuiltinExecution.DRIVER, null, null, null, null, List.of());
     TurnPreparation.requireBoundEnvironment(builtin, null);
   }
 
   @Test
   void requireBoundEnvironmentRejectsMissingAndWrongLocalBinding() {
     AgentRuntime missingBinding =
-        runtime(UUID.randomUUID(), LocalAgentDriver.ID, null, "node", null, null, List.of());
+        runtime(nextTestId(), LocalAgentDriver.ID, null, "node", null, null, List.of());
     DomainException missing =
         assertThrows(
             DomainException.class,
             () ->
                 TurnPreparation.requireBoundEnvironment(
-                    missingBinding, new Placement(ENVIRONMENT, new UUID(0L, 998L), "/work")));
+                    missingBinding, new Placement(ENVIRONMENT, Long.valueOf(998L), "/work")));
     assertEquals("LOCAL_ENVIRONMENT_MISMATCH", missing.reason());
 
     AgentRuntime wrongBinding =
         runtime(
-            UUID.randomUUID(),
+            nextTestId(),
             LocalAgentDriver.ID,
-            UUID.fromString("ffffffff-ffff-ffff-ffff-ffffffffffff"),
+            Long.valueOf(16777215L),
             "node",
             null,
             null,
@@ -125,7 +99,7 @@ class TurnPreparationTest {
             DomainException.class,
             () ->
                 TurnPreparation.requireBoundEnvironment(
-                    wrongBinding, new Placement(ENVIRONMENT, new UUID(0L, 998L), "/work")));
+                    wrongBinding, new Placement(ENVIRONMENT, Long.valueOf(998L), "/work")));
     assertEquals("LOCAL_ENVIRONMENT_MISMATCH", wrong.reason());
   }
 
@@ -174,48 +148,6 @@ class TurnPreparationTest {
                     Instant.now().plusSeconds(60),
                     List.of())));
 
-    var credentials = mock(PluginCredentialStore.class);
-    var usableAccess = mock(PluginCredentialAccess.class);
-    when(usableAccess.resolve())
-        .thenReturn(
-            new PluginCredentialSnapshot(
-                UUID.randomUUID(),
-                "usable.tool",
-                PluginCredentialKind.STATIC_KEY,
-                null,
-                null,
-                1,
-                "{\"apiKey\":\"do-not-render\"}"));
-    when(credentials.scope(eq(ACTOR), any(Plugin.class), any(PluginConfig.class)))
-        .thenAnswer(
-            invocation -> {
-              Plugin plugin = invocation.getArgument(1);
-              if (plugin.descriptor().pluginId().equals("usable.tool")) {
-                return usableAccess;
-              }
-              return unavailableAccess();
-            });
-
-    var registry =
-        new PluginRegistry(
-            List.of(
-                new TestPlugin("usable.tool", true, true),
-                new TestPlugin("no-credential.tool", true, true),
-                new TestPlugin("disabled.tool", false, false)));
-    var configurations = mock(PluginConfigurationRepository.class);
-    for (String id : List.of("usable.tool", "no-credential.tool", "disabled.tool")) {
-      when(configurations.find(ACTOR, id))
-          .thenReturn(Optional.of(new PluginConfigurationRow(id, 1, "{}")));
-    }
-    var plugins =
-        spy(
-            new PluginCatalogRuntime(
-                registry,
-                configurations,
-                (owner, plugin, pluginConfig) -> context(),
-                8,
-                Duration.ofMinutes(5),
-                Clock.systemUTC()));
     var hostQueries = mock(EnvironmentHostQueries.class);
     var stamp =
         new HostStamp(environmentId, UUID.fromString("ffffffff-ffff-ffff-ffff-ffffffffffff"));
@@ -228,17 +160,7 @@ class TurnPreparationTest {
     when(hostQueries.agentContext(stamp, "/work/&<project>", List.of(SKILL), List.of(), true, true))
         .thenReturn(new HostAgentContext(List.of(skill), List.of()));
     var preparation =
-        new TurnPreparation(
-            spaces(),
-            environments,
-            connections,
-            hostQueries,
-            skills,
-            local,
-            plugins,
-            registry,
-            configurations,
-            credentials);
+        new TurnPreparation(spaces(), environments, connections, hostQueries, skills, local);
 
     TurnPreparation.Selection selection;
     TransactionSynchronizationManager.setActualTransactionActive(true);
@@ -249,7 +171,7 @@ class TurnPreparationTest {
               ACTOR,
               new TurnPreparation.Target(SESSION, THREAD),
               SPACE,
-              new Placement(ENVIRONMENT, new UUID(0L, 998L), "/work/&<project>"),
+              new Placement(ENVIRONMENT, Long.valueOf(998L), "/work/&<project>"),
               localAgent());
     } finally {
       TransactionSynchronizationManager.setActualTransactionActive(false);
@@ -333,27 +255,6 @@ class TurnPreparationTest {
                 new HostAgentContext.Skill(
                     "review", "Review\uFFFDchanges", "/skills/review/SKILL.md"))),
         replacedLocal.required("skillsPrompt").asString());
-    verifyNoInteractions(plugins, configurations, credentials);
-    plugins.close();
-  }
-
-  private static PluginCredentialAccess unavailableAccess() {
-    return new PluginCredentialAccess() {
-      @Override
-      public PluginCredentialSnapshot resolve() {
-        throw new PluginCredentialUnavailableException(
-            PluginCredentialUnavailableReason.NOT_CONNECTED, "test credential is unavailable");
-      }
-
-      @Override
-      public boolean rejectUsed(PluginCredentialSnapshot snapshot, String error) {
-        return false;
-      }
-    };
-  }
-
-  private static PluginContext context() {
-    return new PluginContext(unavailableAccess(), mock(PluginResourceGateway.class));
   }
 
   private static SpaceRelations spaces() {
@@ -368,7 +269,7 @@ class TurnPreparationTest {
 
   private static AgentRuntime localAgent(String runtime) {
     return runtime(
-        UUID.randomUUID(),
+        nextTestId(),
         LocalAgentDriver.ID,
         ENVIRONMENT,
         runtime,
@@ -378,13 +279,13 @@ class TurnPreparationTest {
   }
 
   private static AgentRuntime runtime(
-      UUID agentId,
+      Long agentId,
       String driver,
-      UUID environmentId,
+      Long environmentId,
       String runtime,
       String model,
       String effort,
-      List<UUID> skillIds) {
+      List<Long> skillIds) {
     Agent agent =
         Agent.builder()
             .id(agentId)
@@ -399,71 +300,5 @@ class TurnPreparationTest {
             .version(1L)
             .build();
     return new AgentRuntime(agent, null, null, List.of(), null);
-  }
-
-  private static final class TestPlugin implements Plugin {
-    private static final InputSchema EMPTY_INPUT = new InputSchema("{}", Map.of(), Set.of(), false);
-    private final String id;
-    private final boolean hasTool;
-    private final boolean requiresCredential;
-    private final PluginConfigSchema schema;
-    private final PluginTool tool;
-
-    private TestPlugin(String id, boolean hasTool, boolean requiresCredential) {
-      this.id = id;
-      this.hasTool = hasTool;
-      this.requiresCredential = requiresCredential;
-      this.schema =
-          new PluginConfigSchema(
-              EMPTY_INPUT, "{}", requiresCredential ? Map.of("apiKey", "API key") : Map.of());
-      this.tool = tool(id + ".run");
-    }
-
-    @Override
-    public PluginDescriptor descriptor() {
-      return new PluginDescriptor(id, id, "1.0");
-    }
-
-    @Override
-    public PluginConfigSchema configurationSchema() {
-      return schema;
-    }
-
-    @Override
-    public PluginAuthSpec authenticationSpec() {
-      return requiresCredential
-          ? new PluginAuthSpec.StaticKey("apiKey", Set.of())
-          : new PluginAuthSpec.None();
-    }
-
-    @Override
-    public PluginInstance configure(PluginConfig config, PluginContext context) {
-      return new PluginInstance() {
-        @Override
-        public List<PluginTool> tools() {
-          return hasTool ? List.of(tool) : List.of();
-        }
-
-        @Override
-        public void close() {}
-      };
-    }
-  }
-
-  private static PluginTool tool(String name) {
-    return new PluginTool() {
-      private final Definition definition =
-          new Definition(name, name, new InputSchema("{}", Map.of(), Set.of(), false));
-
-      @Override
-      public Definition definition() {
-        return definition;
-      }
-
-      @Override
-      public Result execute(Request request) {
-        return new Result(List.of(), false);
-      }
-    };
   }
 }

@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.orchestration;
 
+import static fun.fengwk.kkstudio.platform.orchestration.OrchestrationTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -47,7 +48,7 @@ class BrowserGrantsTest {
     var registry = mock(DaemonGrantRegistry.class);
     when(server.grantRegistry()).thenReturn(registry);
     var grants = new BrowserGrants(accounts, provider);
-    var owner = new Owner(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
+    var owner = new Owner(nextId(), UUID.randomUUID(), UUID.randomUUID());
     var apply = mock(Runnable.class);
     assertThrows(
         DomainException.class,
@@ -71,14 +72,14 @@ class BrowserGrantsTest {
     when(provider.getObject()).thenReturn(server);
     var registry = mock(DaemonGrantRegistry.class);
     when(server.grantRegistry()).thenReturn(registry);
-    UUID user = UUID.randomUUID();
+    Long user = nextId();
     UUID login = UUID.randomUUID();
     var file = new Owner(user, login, UUID.randomUUID());
     var ide = new Owner(user, login, UUID.randomUUID());
     var active = new Owner(user, UUID.randomUUID(), file.holderId());
-    var other = new Owner(UUID.randomUUID(), UUID.randomUUID(), file.holderId());
+    var other = new Owner(nextId(), UUID.randomUUID(), file.holderId());
     var studio = new Owner(user, null, file.holderId());
-    var env = new EnvironmentId(UUID.randomUUID());
+    var env = new EnvironmentId(nextId());
     var first = new Entry(env, "first", file, grant("file"));
     var second = new Entry(env, "second", ide, grant("ide-data"));
     var keep =
@@ -124,9 +125,9 @@ class BrowserGrantsTest {
     var accounts = mock(StudioAccountService.class);
     var registry = mock(DaemonGrantRegistry.class);
     var grants = new BrowserGrants(accounts, mock(ObjectProvider.class));
-    var failed = new Owner(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
-    var active = new Owner(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
-    var env = EnvironmentId.of(UUID.randomUUID());
+    var failed = new Owner(nextId(), UUID.randomUUID(), UUID.randomUUID());
+    var active = new Owner(nextId(), UUID.randomUUID(), UUID.randomUUID());
+    var env = EnvironmentId.of(nextId());
     grants.reconcile(
         registry,
         List.of(

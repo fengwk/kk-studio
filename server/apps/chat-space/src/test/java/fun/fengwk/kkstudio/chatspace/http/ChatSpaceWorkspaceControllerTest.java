@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import tools.jackson.databind.ObjectMapper;
 
+import fun.fengwk.kkstudio.chatspace.ChatSpaceTestIds;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceWorkspaces;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceThreadWorkspaceDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceWorkspaceCapabilityDTO;
@@ -29,14 +30,14 @@ import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import java.lang.annotation.Annotation;
 import java.util.Arrays;
 import java.util.List;
-import java.util.UUID;
 
 class ChatSpaceWorkspaceControllerTest {
   private final ChatSpaceWorkspaces service = mock(ChatSpaceWorkspaces.class);
   private final ChatSpaceWorkspaceController controller = new ChatSpaceWorkspaceController(service);
-  private final StudioPrincipal actor = new StudioPrincipal(UUID.randomUUID(), StudioRole.USER);
-  private final UUID space = UUID.randomUUID();
-  private final UUID thread = UUID.randomUUID();
+  private final StudioPrincipal actor =
+      new StudioPrincipal(ChatSpaceTestIds.nextId(), StudioRole.USER);
+  private final Long space = ChatSpaceTestIds.nextId();
+  private final Long thread = ChatSpaceTestIds.nextId();
   private final ChatSpaceThreadWorkspaceDTO status =
       new ChatSpaceThreadWorkspaceDTO(WorkspaceMode.MANAGED, "/m", "sha", null, false);
 
@@ -71,8 +72,8 @@ class ChatSpaceWorkspaceControllerTest {
 
   @Test
   void routesMatchWorkspaceContract() {
-    UUID entry = UUID.randomUUID();
-    UUID env = UUID.randomUUID();
+    Long entry = ChatSpaceTestIds.nextId();
+    Long env = ChatSpaceTestIds.nextId();
     when(service.capability(actor.userId(), space, env))
         .thenReturn(new ChatSpaceWorkspaceCapabilityDTO(true));
     when(service.workspace(actor.userId(), space, thread)).thenReturn(status);

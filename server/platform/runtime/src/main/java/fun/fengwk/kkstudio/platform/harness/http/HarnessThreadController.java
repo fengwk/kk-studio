@@ -36,7 +36,6 @@ import fun.fengwk.kkstudio.platform.interaction.InteractionService;
 
 import java.util.List;
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * 基于根 {@link HarnessRuntime} 控制/查询平面的 Thread API。
@@ -64,7 +63,8 @@ public class HarnessThreadController {
    */
   @GetMapping("/{threadId}/tree")
   public List<HarnessThreadTreeNodeDTO> getTree(
-      @PathVariable UUID threadId, StudioPrincipal principal) {
+      @PathVariable("threadId") String threadIdText, StudioPrincipal principal) {
+    Long threadId = HarnessRuntimeRequestMapper.parseId(threadIdText, "threadId");
     return threadService.getTree(principal, threadId);
   }
 
@@ -76,9 +76,14 @@ public class HarnessThreadController {
    */
   @GetMapping("/{threadId}")
   public HarnessThreadSnapshotDTO getSnapshot(
-      @PathVariable UUID threadId,
-      @RequestParam(name = "afterEntryId", required = false) UUID afterEntryId,
+      @PathVariable("threadId") String threadIdText,
+      @RequestParam(name = "afterEntryId", required = false) String afterEntryIdText,
       StudioPrincipal principal) {
+    Long threadId = HarnessRuntimeRequestMapper.parseId(threadIdText, "threadId");
+    Long afterEntryId =
+        afterEntryIdText == null
+            ? null
+            : HarnessRuntimeRequestMapper.parseId(afterEntryIdText, "afterEntryId");
     return threadService.getSnapshot(principal, threadId, afterEntryId);
   }
 
@@ -87,27 +92,32 @@ public class HarnessThreadController {
    */
   @GetMapping("/{threadId}/local-subagents")
   public List<LocalSubagentDTO> getLocalSubagents(
-      @PathVariable UUID threadId, StudioPrincipal principal) {
+      @PathVariable("threadId") String threadIdText, StudioPrincipal principal) {
+    Long threadId = HarnessRuntimeRequestMapper.parseId(threadIdText, "threadId");
     return threadService.getLocalSubagents(principal, threadId);
   }
 
   /** Reads one subagent's work; {@code afterRevision} limits it to later changes. */
   @GetMapping("/{threadId}/local-subagents/content")
   public LocalSubagentContentDTO getLocalSubagentContent(
-      @PathVariable UUID threadId,
-      @RequestParam(name = "runId") UUID runId,
+      @PathVariable("threadId") String threadIdText,
+      @RequestParam(name = "runId") String runIdText,
       @RequestParam(name = "subagentId") String subagentId,
       @RequestParam(name = "afterRevision", defaultValue = "0") long afterRevision,
       StudioPrincipal principal) {
+    Long threadId = HarnessRuntimeRequestMapper.parseId(threadIdText, "threadId");
+    Long runId = HarnessRuntimeRequestMapper.parseId(runIdText, "runId");
     return threadService.getLocalSubagentContent(
         principal, threadId, runId, subagentId, afterRevision);
   }
 
   @GetMapping("/{threadId}/local-models")
   public HarnessLocalModelsDTO getLocalModels(
-      @PathVariable UUID threadId,
-      @RequestParam(name = "agentId") UUID agentId,
+      @PathVariable("threadId") String threadIdText,
+      @RequestParam(name = "agentId") String agentIdText,
       StudioPrincipal principal) {
+    Long threadId = HarnessRuntimeRequestMapper.parseId(threadIdText, "threadId");
+    Long agentId = HarnessRuntimeRequestMapper.parseId(agentIdText, "agentId");
     return threadService.getLocalModels(principal, threadId, agentId);
   }
 
@@ -118,7 +128,8 @@ public class HarnessThreadController {
    */
   @GetMapping("/{threadId}/compaction-availability")
   public HarnessManualCompactionDTO getCompactionAvailability(
-      @PathVariable UUID threadId, StudioPrincipal principal) {
+      @PathVariable("threadId") String threadIdText, StudioPrincipal principal) {
+    Long threadId = HarnessRuntimeRequestMapper.parseId(threadIdText, "threadId");
     return threadService.getCompactionAvailability(principal, threadId);
   }
 
@@ -130,13 +141,13 @@ public class HarnessThreadController {
    */
   @PostMapping("/{threadId}/executions/{executionId}/abandon")
   public HarnessThreadSnapshotDTO abandonExecution(
-      @PathVariable UUID threadId,
-      @PathVariable UUID executionId,
+      @PathVariable("threadId") String threadIdText,
+      @PathVariable("executionId") String executionIdText,
       @RequestBody HarnessExecutionAbandonDTO request,
       StudioPrincipal principal) {
     HarnessRuntimeRequestMapper.AbandonExecutionTarget target =
         HarnessRuntimeRequestMapper.toAbandonExecutionTarget(
-            threadId.toString(), executionId.toString(), request);
+            threadIdText, executionIdText, request);
     return threadService.abandonExecution(
         principal, target.threadId(), target.executionId(), target.expectedVersion());
   }
@@ -149,10 +160,10 @@ public class HarnessThreadController {
   @PostMapping("/{threadId}/compact")
   @ResponseStatus(HttpStatus.ACCEPTED)
   public HarnessThreadCompactResultDTO compact(
-      @PathVariable UUID threadId,
+      @PathVariable("threadId") String threadIdText,
       @RequestBody HarnessThreadCompactDTO request,
       StudioPrincipal principal) {
-    var target = HarnessRuntimeRequestMapper.toManualCompactionTarget(threadId.toString(), request);
+    var target = HarnessRuntimeRequestMapper.toManualCompactionTarget(threadIdText, request);
     return threadService.compact(principal, target);
   }
 
@@ -160,41 +171,45 @@ public class HarnessThreadController {
    * 直接更新 Thread YOLO policy：相同值 no-op 成功，值变化时 version 精确 +1，不与完整 Thread version 做 CAS；不创建
    * Command/Entry/Work、不唤醒 processors。返回权威当前 Thread（与 stop 一致）。
    *
-   * <p>请求形状先经 {@link HarnessRuntimeRequestMapper} 严格校验（非 canonical UUID -&gt; 400）；缺失 Thread 由
-   * {@link HarnessRuntime} 翻译为 404。业务默认策略由对应业务工作流显式维护。
+   * <p>请求形状先经 {@link HarnessRuntimeRequestMapper} 严格校验（非 规范正十进制字符串 -&gt; 400）；缺失 Thread 由 {@link
+   * HarnessRuntime} 翻译为 404。业务默认策略由对应业务工作流显式维护。
    */
   @PutMapping("/{threadId}/yolo")
   public HarnessThreadDTO updateYolo(
-      @PathVariable UUID threadId,
+      @PathVariable("threadId") String threadIdText,
       @RequestBody HarnessThreadYoloUpdateDTO request,
       StudioPrincipal principal) {
     SetThreadYoloCommand command =
-        HarnessRuntimeRequestMapper.toSetThreadYoloCommand(threadId.toString(), request);
-    UUID controlId = HarnessRuntimeRequestMapper.toTurnYoloControlId(request);
+        HarnessRuntimeRequestMapper.toSetThreadYoloCommand(threadIdText, request);
+    Long controlId = HarnessRuntimeRequestMapper.toTurnYoloControlId(request);
     return threadService.updateYolo(principal, command, controlId);
   }
 
   @PostMapping("/{threadId}/jobs/{jobId}/cancel")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void cancelJob(
-      @PathVariable UUID threadId,
+      @PathVariable("threadId") String threadIdText,
       @PathVariable String jobId,
       @RequestBody HarnessJobCancelDTO request,
       StudioPrincipal principal) {
+    Long threadId = HarnessRuntimeRequestMapper.parseId(threadIdText, "threadId");
     threadService.cancelJob(
-        principal, threadId, jobId, HarnessRuntimeRequestMapper.toJobCancelControlId(request));
+        principal,
+        threadId,
+        HarnessRuntimeRequestMapper.toJobCancelSource(request),
+        jobId,
+        HarnessRuntimeRequestMapper.toJobCancelControlId(request));
   }
 
   /** 停止当前 Thread 与完整后代，返回聚合回执（stopRequestId + version CAS 幂等）。 */
   @PostMapping("/{threadId}/stop")
   @ResponseStatus(HttpStatus.ACCEPTED)
   public HarnessThreadStopResultDTO stop(
-      @PathVariable UUID threadId,
+      @PathVariable("threadId") String threadIdText,
       @RequestBody HarnessThreadStopDTO request,
       StudioPrincipal principal) {
     TurnStopCommand command =
-        HarnessRuntimeRequestMapper.toTurnStopCommand(
-            threadId.toString(), request, principal.userId());
+        HarnessRuntimeRequestMapper.toTurnStopCommand(threadIdText, request, principal.userId());
     return threadService.stop(principal, command);
   }
 
@@ -205,14 +220,14 @@ public class HarnessThreadController {
    */
   @PutMapping("/{threadId}/tool-invocations/{toolInvocationId}/approval")
   public ToolInvocationDTO decideApproval(
-      @PathVariable UUID threadId,
-      @PathVariable UUID toolInvocationId,
+      @PathVariable("threadId") String threadIdText,
+      @PathVariable("toolInvocationId") String toolInvocationIdText,
       @RequestBody HarnessToolApprovalDTO request,
       StudioPrincipal principal) {
     return HarnessRuntimeResponseMapper.toToolInvocationDto(
         interactionService.decideApproval(
             principal,
             HarnessRuntimeRequestMapper.toTurnToolApprovalCommand(
-                threadId.toString(), toolInvocationId.toString(), request, principal.userId())));
+                threadIdText, toolInvocationIdText, request, principal.userId())));
   }
 }

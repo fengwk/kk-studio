@@ -1,4 +1,4 @@
-import { memo, type ComponentProps, type ReactNode } from 'react'
+import { isValidElement, memo, type ComponentProps, type ReactNode } from 'react'
 import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
@@ -156,29 +156,14 @@ function createMarkdownComponents(): Components {
     img: ({ src, alt }) => src?.startsWith('resource:')
       ? <ResourceUri uri={src} label={alt ?? undefined} image />
       : <img src={src} alt={alt ?? ''} />,
-    code: ({ className: codeClassName, children, ...props }) => {
-      const language = /language-([a-z0-9_+-]+)/i.exec(codeClassName || '')?.[1]?.toLowerCase()
-      const raw = nodeText(children).replace(/\n$/, '')
-      const isBlock =
-        Boolean(language)
-        || Boolean(codeClassName && /\bhljs\b/.test(codeClassName))
-        || raw.includes('\n')
-
-      if (!isBlock) {
-        return (
-          <code className={['md-inline-code', codeClassName].filter(Boolean).join(' ')} {...props}>
-            {children}
-          </code>
-        )
-      }
-
-      return (
-        <CodeBlock source={raw} className={codeClassName}>
-          {children}
-        </CodeBlock>
-      )
+    code: ({ className, children }) => (
+      <code className={['md-inline-code', className].filter(Boolean).join(' ')}>{children}</code>
+    ),
+    pre: ({ children }) => {
+      if (!isValidElement<{ className?: string; children?: ReactNode }>(children)) return <pre>{children}</pre>
+      const { className, children: body } = children.props
+      return <CodeBlock source={nodeText(body).replace(/\n$/, '')} className={className}>{body}</CodeBlock>
     },
-    pre: ({ children }) => <>{children}</>,
   }
 }
 

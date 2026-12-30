@@ -80,7 +80,7 @@ class ExecutionLifecycleTest {
   @Test
   void preparedIsDurableBeforeRegistrationAndProvenExitSettles() {
     ExecutionIdentity identity = identity();
-    List<UUID> prepared = new ArrayList<>();
+    List<Long> prepared = new ArrayList<>();
     LocalExecutionHandle handle =
         lifecycle.begin(
             identity,
@@ -249,7 +249,7 @@ class ExecutionLifecycleTest {
               null,
               TestIds.id(5000 + index),
               1,
-              TestIds.id(6000 + index),
+              TestIds.key(6000 + index),
               rejected,
               rejected == ExecutionExitKind.REMOTE ? TestIds.id(7000 + index) : null,
               environmentId,
@@ -598,7 +598,7 @@ class ExecutionLifecycleTest {
         baseline.threadId(),
         TestIds.id(2000 + sequence),
         1,
-        TestIds.id(3000 + sequence),
+        TestIds.key(3000 + sequence),
         ExecutionExitKind.TOOL);
   }
 
@@ -606,7 +606,7 @@ class ExecutionLifecycleTest {
     return registerWithInvocation(identity, identity.invocationId());
   }
 
-  private ExecutionExitFact registerWithInvocation(ExecutionIdentity identity, UUID invocationId) {
+  private ExecutionExitFact registerWithInvocation(ExecutionIdentity identity, Long invocationId) {
     return store.transaction(
         tx -> {
           tx.threads().lock(identity.threadId());
@@ -675,7 +675,7 @@ class ExecutionLifecycleTest {
     }
 
     @Override
-    public void delete(UUID executionId) {
+    public void delete(Long executionId) {
       delegate.delete(executionId);
     }
 

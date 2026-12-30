@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.http;
 
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.key;
 import static fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeRequestMapperTestSupport.id;
 import static fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeRequestMapperTestSupport.idText;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -18,11 +19,10 @@ import fun.fengwk.kkstudio.platform.harness.dto.HarnessTurnSubmissionDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO;
 
 import java.util.List;
-import java.util.UUID;
 
 class HarnessRuntimeRequestMapperCommandTest {
 
-  private static final UUID MODEL_ID = UUID.fromString("00000000-0000-0000-0000-000000000201");
+  private static final Long MODEL_ID = 201L;
 
   @Test
   void mapsNewTurnStartWithRequiredHeadAndAgent() {
@@ -34,10 +34,11 @@ class HarnessRuntimeRequestMapperCommandTest {
             null,
             List.of(new HarnessUserMessageContentDTO.TextDTO("start")));
 
-    var mapped = HarnessRuntimeRequestMapper.toTurnSubmission(idText(1), idText(2), request);
+    var mapped =
+        HarnessRuntimeRequestMapper.toTurnSubmission(idText(1), key(2).toString(), request);
 
     assertEquals(id(1), mapped.threadId());
-    assertEquals(id(2), mapped.key());
+    assertEquals(key(2), mapped.key());
     assertEquals(id(3), mapped.expectedHeadEntryId());
     assertEquals(id(4), mapped.agentId());
     assertNull(mapped.controlId());
@@ -57,13 +58,14 @@ class HarnessRuntimeRequestMapperCommandTest {
             idText(5),
             List.of(new HarnessUserMessageContentDTO.TextDTO("append")));
 
-    var mapped = HarnessRuntimeRequestMapper.toTurnSubmission(idText(1), idText(2), request);
+    var mapped =
+        HarnessRuntimeRequestMapper.toTurnSubmission(idText(1), key(2).toString(), request);
 
     assertEquals(id(5), mapped.controlId());
     assertNull(mapped.expectedHeadEntryId());
     assertNull(mapped.agentId());
     assertNull(mapped.modelOverride());
-    assertEquals(id(2), mapped.key());
+    assertEquals(key(2), mapped.key());
   }
 
   /** Old open settings parsing had no Local request contract; the union keeps this partial. */
@@ -77,7 +79,8 @@ class HarnessRuntimeRequestMapperCommandTest {
             null,
             List.of(new HarnessUserMessageContentDTO.TextDTO("start")));
 
-    var mapped = HarnessRuntimeRequestMapper.toTurnSubmission(idText(1), idText(2), request);
+    var mapped =
+        HarnessRuntimeRequestMapper.toTurnSubmission(idText(1), key(2).toString(), request);
 
     assertEquals(new ExecutionSelection("local", "{\"effort\":\"high\"}"), mapped.modelOverride());
   }
@@ -98,7 +101,8 @@ class HarnessRuntimeRequestMapperCommandTest {
               List.of(new HarnessUserMessageContentDTO.TextDTO("start")));
       assertThrows(
           DomainException.class,
-          () -> HarnessRuntimeRequestMapper.toTurnSubmission(idText(1), idText(2), invalid));
+          () ->
+              HarnessRuntimeRequestMapper.toTurnSubmission(idText(1), key(2).toString(), invalid));
     }
 
     HarnessTurnSubmissionDTO append =
@@ -110,7 +114,7 @@ class HarnessRuntimeRequestMapperCommandTest {
             List.of(new HarnessUserMessageContentDTO.TextDTO("append")));
     assertThrows(
         DomainException.class,
-        () -> HarnessRuntimeRequestMapper.toTurnSubmission(idText(1), idText(2), append));
+        () -> HarnessRuntimeRequestMapper.toTurnSubmission(idText(1), key(2).toString(), append));
   }
 
   @Test
@@ -124,7 +128,9 @@ class HarnessRuntimeRequestMapperCommandTest {
             List.of(new HarnessUserMessageContentDTO.TextDTO("start")));
     assertThrows(
         DomainException.class,
-        () -> HarnessRuntimeRequestMapper.toTurnSubmission(idText(1), idText(2), missingStart));
+        () ->
+            HarnessRuntimeRequestMapper.toTurnSubmission(
+                idText(1), key(2).toString(), missingStart));
 
     HarnessTurnSubmissionDTO mixedAppend =
         new HarnessTurnSubmissionDTO(
@@ -135,12 +141,16 @@ class HarnessRuntimeRequestMapperCommandTest {
             List.of(new HarnessUserMessageContentDTO.TextDTO("append")));
     assertThrows(
         DomainException.class,
-        () -> HarnessRuntimeRequestMapper.toTurnSubmission(idText(1), idText(2), mixedAppend));
+        () ->
+            HarnessRuntimeRequestMapper.toTurnSubmission(
+                idText(1), key(2).toString(), mixedAppend));
 
     HarnessTurnSubmissionDTO emptyContents =
         new HarnessTurnSubmissionDTO(idText(3), idText(4), null, null, List.of());
     assertThrows(
         DomainException.class,
-        () -> HarnessRuntimeRequestMapper.toTurnSubmission(idText(1), idText(2), emptyContents));
+        () ->
+            HarnessRuntimeRequestMapper.toTurnSubmission(
+                idText(1), key(2).toString(), emptyContents));
   }
 }

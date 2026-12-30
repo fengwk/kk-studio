@@ -251,7 +251,7 @@ func (h *Host) Reset() {
 
 // Route dispatches one incoming stream. Stream handlers are forked so the caller can continue
 // accepting streams without waiting for their lifetime.
-func (h *Host) Route(ctx context.Context, stream *mux.Stream, environmentID string,
+func (h *Host) Route(ctx context.Context, stream *mux.Stream, environmentID int64,
 	isFoundation func(protocol.MessageType) bool,
 	receive func(context.Context, *protocol.Envelope) error,
 	reject func(context.Context, *protocol.Envelope) error) {
@@ -280,7 +280,7 @@ func (h *Host) Route(ctx context.Context, stream *mux.Stream, environmentID stri
 	go studio.Serve(ctx, stream)
 }
 
-func (h *Host) serveCapabilities(ctx context.Context, stream *mux.Stream, environmentID string,
+func (h *Host) serveCapabilities(ctx context.Context, stream *mux.Stream, environmentID int64,
 	isFoundation func(protocol.MessageType) bool,
 	receive func(context.Context, *protocol.Envelope) error,
 	reject func(context.Context, *protocol.Envelope) error) {
@@ -371,7 +371,7 @@ func (h *Host) serveCapabilities(ctx context.Context, stream *mux.Stream, enviro
 	}
 }
 
-func (h *Host) configureCapability(ctx context.Context, stream *mux.Stream, environmentID string, selected map[string]bool, request *protocol.CapabilityConfig) error {
+func (h *Host) configureCapability(ctx context.Context, stream *mux.Stream, environmentID int64, selected map[string]bool, request *protocol.CapabilityConfig) error {
 	registration, registered := h.registrations[request.GetCapability()]
 	code, field := "CAPABILITY_UNAVAILABLE", ""
 	if registered && selected[request.GetCapability()] && registration.Configure != nil {
@@ -379,7 +379,7 @@ func (h *Host) configureCapability(ctx context.Context, stream *mux.Stream, envi
 	}
 	result := &protocol.Envelope{
 		MessageType:   protocol.MessageType_CAPABILITY_CONFIG_RESULT,
-		EnvironmentId: proto.String(environmentID),
+		EnvironmentId: proto.Int64(environmentID),
 		Payload: &protocol.Envelope_CapabilityConfigResult{CapabilityConfigResult: &protocol.CapabilityConfigResult{
 			Capability: request.GetCapability(),
 			Version:    request.GetVersion(),

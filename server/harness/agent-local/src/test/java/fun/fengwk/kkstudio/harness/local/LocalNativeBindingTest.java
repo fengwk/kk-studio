@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.local;
 
+import static fun.fengwk.kkstudio.harness.local.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -42,12 +43,10 @@ import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ProcessorLeaseConfig;
 
 import java.lang.reflect.Proxy;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.concurrent.ScheduledExecutorService;
 
 class LocalNativeBindingTest {
@@ -61,7 +60,7 @@ class LocalNativeBindingTest {
   })
   void liveExecutionTracksOpenRunsAndStop(
       boolean hasRun, boolean stopped, boolean stopMarker, boolean expected) {
-    UUID threadId = id(41);
+    Long threadId = id(41);
     var thread =
         new ThreadState(
             threadId,
@@ -129,10 +128,7 @@ class LocalNativeBindingTest {
 
   @Test
   void runInputHeadIgnoresTrailingSettingsBeforeTheRun() {
-    var settings =
-        new BranchSettings(
-            UUID.nameUUIDFromBytes("local".getBytes(StandardCharsets.UTF_8)),
-            new ExecutionSelection("local", "{}"));
+    var settings = new BranchSettings(id(105), new ExecutionSelection("local", "{}"));
     var root = new Entry(id(21), id(20), null, new RootPayload(settings), Instant.EPOCH);
     var control =
         new Entry(id(22), id(20), root.id(), new SettingsPayload(settings, id(1)), Instant.EPOCH);
@@ -198,15 +194,15 @@ class LocalNativeBindingTest {
 
   @Test
   void rejectsUnsupportedRuntimeOptionsDuringLocalPlanning() {
-    UUID session = id(2);
+    Long session = id(2);
     BranchSettings settings = new BranchSettings(id(5), null);
     TurnIdentity identity =
         new TurnIdentity(
             id(11),
             id(4),
-            new UUID(0L, 999L),
+            id(999),
             new TurnIdentity.AgentRef(id(5), id(6), "local"),
-            new TurnIdentity.Placement(id(8), new UUID(0L, 998L), "/work"),
+            new TurnIdentity.Placement(id(8), id(998), "/work"),
             List.of(),
             0);
     for (String runtime : LocalRuntimeIds.ALL) {
@@ -248,7 +244,7 @@ class LocalNativeBindingTest {
 
   /** Same frozen preparation shape written by TurnPreparation.preparationJson. */
   private static String preparation(
-      UUID environment,
+      Long environment,
       String runtime,
       String nativeAgent,
       List<String> launchArgs,
@@ -278,7 +274,7 @@ class LocalNativeBindingTest {
     return root.toString();
   }
 
-  private static ThreadState threadFor(UUID threadId, UUID session) {
+  private static ThreadState threadFor(Long threadId, Long session) {
     return new ThreadState(
         threadId,
         session,
@@ -299,8 +295,8 @@ class LocalNativeBindingTest {
   }
 
   private static EntryPath path(
-      BranchSettings settings, UUID rootId, UUID inputId, TurnIdentity identity) {
-    UUID session = id(2);
+      BranchSettings settings, Long rootId, Long inputId, TurnIdentity identity) {
+    Long session = id(2);
     return new EntryPath(
         List.of(
             new Entry(rootId, session, null, new RootPayload(settings), Instant.EPOCH),
@@ -323,18 +319,18 @@ class LocalNativeBindingTest {
 
   @Test
   void compactionRequiresMatchingConfigurationAndHistoryHead() {
-    UUID session = id(2);
-    UUID rootId = id(3);
-    UUID startId = id(10);
+    Long session = id(2);
+    Long rootId = id(3);
+    Long startId = id(10);
     BranchSettings settings = new BranchSettings(id(5), null);
     TurnIdentity.AgentRef agent = new TurnIdentity.AgentRef(id(5), id(6), "local");
     TurnIdentity identity =
         new TurnIdentity(
             id(11),
             id(4),
-            new UUID(0L, 999L),
+            id(999),
             agent,
-            new TurnIdentity.Placement(id(8), new UUID(0L, 998L), "/work"),
+            new TurnIdentity.Placement(id(8), id(998), "/work"),
             List.of(),
             0);
     String preparation = preparation(id(8), "claude", null, List.of(), "platform text", "");
@@ -436,16 +432,16 @@ class LocalNativeBindingTest {
   }
 
   private static Binding binding(String appendPrompt, String reminder) {
-    UUID threadId = id(1);
-    UUID head = id(3);
+    Long threadId = id(1);
+    Long head = id(3);
     var agent = new TurnIdentity.AgentRef(id(5), id(6), "local");
     var identity =
         new TurnIdentity(
             id(7),
             id(4),
-            new UUID(0L, 999L),
+            id(999),
             agent,
-            new TurnIdentity.Placement(id(8), new UUID(0L, 998L), "/work"),
+            new TurnIdentity.Placement(id(8), id(998), "/work"),
             List.of(),
             0);
     String preparation = preparation(id(8), "claude", null, List.of(), reminder, appendPrompt);
@@ -553,9 +549,5 @@ class LocalNativeBindingTest {
 
   private static String localPreparation(String runtime) {
     return preparation(id(8), runtime, null, List.of(), "platform", "");
-  }
-
-  private static UUID id(long value) {
-    return new UUID(0, value);
   }
 }

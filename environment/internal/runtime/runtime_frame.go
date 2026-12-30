@@ -60,7 +60,7 @@ func (r *Runtime) sendReady() error {
 	r.mu.RLock()
 	active := r.connection
 	r.mu.RUnlock()
-	if err := r.sendFrame(&protocol.Envelope{MessageType: protocol.MessageType_READY, EnvironmentId: stringPtr(r.options.EnvironmentID), Payload: &protocol.Envelope_Ready{Ready: &protocol.Ready{DaemonVersion: stringPtr(r.options.DaemonVersion), HostInfo: r.hostInfo, RuntimeStatus: r.runtimeSnapshot()}}}); err != nil {
+	if err := r.sendFrame(&protocol.Envelope{MessageType: protocol.MessageType_READY, EnvironmentId: int64Ptr(r.options.EnvironmentID), Payload: &protocol.Envelope_Ready{Ready: &protocol.Ready{DaemonVersion: stringPtr(r.options.DaemonVersion), HostInfo: r.hostInfo, RuntimeStatus: r.runtimeSnapshot()}}}); err != nil {
 		return err
 	}
 	if r.options.OnReadySent != nil {
@@ -79,7 +79,7 @@ func (r *Runtime) sendReady() error {
 }
 
 func (r *Runtime) sendStatus() error {
-	frame := &protocol.Envelope{MessageType: protocol.MessageType_RUNTIME_STATUS, EnvironmentId: stringPtr(r.options.EnvironmentID), Payload: &protocol.Envelope_RuntimeStatus{RuntimeStatus: &protocol.RuntimeStatus{RuntimeStatus: r.runtimeSnapshot()}}}
+	frame := &protocol.Envelope{MessageType: protocol.MessageType_RUNTIME_STATUS, EnvironmentId: int64Ptr(r.options.EnvironmentID), Payload: &protocol.Envelope_RuntimeStatus{RuntimeStatus: &protocol.RuntimeStatus{RuntimeStatus: r.runtimeSnapshot()}}}
 	return r.sendBound(frame, false)
 }
 
@@ -93,7 +93,7 @@ func (r *Runtime) sendBound(e *protocol.Envelope, readyRequired bool) error {
 	if err != nil {
 		return err
 	}
-	e.EnvironmentId = stringPtr(r.options.EnvironmentID)
+	e.EnvironmentId = int64Ptr(r.options.EnvironmentID)
 	return r.sendFrame(e)
 }
 

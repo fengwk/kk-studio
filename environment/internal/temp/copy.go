@@ -44,7 +44,7 @@ func (m *Manager) pruneExpiredCopiesLocked(now time.Time) {
 
 // BeginCopy atomically claims one execution/turn/operation tuple. Existing
 // terminal results and in-flight attempts are returned without starting again.
-func (m *Manager) BeginCopy(executionID, controlID, operationID string) (string, bool) {
+func (m *Manager) BeginCopy(executionID, controlID, operationID int64) (string, bool) {
 	key, ok := copyKey(executionID, controlID, operationID)
 	if !ok {
 		return CopyFailed, false
@@ -71,7 +71,7 @@ func (m *Manager) BeginCopy(executionID, controlID, operationID string) (string,
 }
 
 // MarkCopyAdmitted records the grant admission before the capability handler is scheduled.
-func (m *Manager) MarkCopyAdmitted(executionID, controlID, operationID string) bool {
+func (m *Manager) MarkCopyAdmitted(executionID, controlID, operationID int64) bool {
 	key, ok := copyKey(executionID, controlID, operationID)
 	if !ok {
 		return false
@@ -90,7 +90,7 @@ func (m *Manager) MarkCopyAdmitted(executionID, controlID, operationID string) b
 		return false
 	}
 	if m.copyAdmissions == nil {
-		m.copyAdmissions = make(map[string]int)
+		m.copyAdmissions = make(map[[3]int64]int)
 	}
 	m.copyAdmissions[key] = 1
 	return true
@@ -98,7 +98,7 @@ func (m *Manager) MarkCopyAdmitted(executionID, controlID, operationID string) b
 
 // ReleaseCopyAdmitted reclaims one unconsumed pre-handler admission slot without
 // disturbing concurrent admissions for the same key or already-started outcomes.
-func (m *Manager) ReleaseCopyAdmitted(executionID, controlID, operationID string) {
+func (m *Manager) ReleaseCopyAdmitted(executionID, controlID, operationID int64) {
 	key, ok := copyKey(executionID, controlID, operationID)
 	if !ok {
 		return
@@ -114,7 +114,7 @@ func (m *Manager) ReleaseCopyAdmitted(executionID, controlID, operationID string
 }
 
 // ReconcileCopyAbsent records absence only when this process has never admitted the operation.
-func (m *Manager) ReconcileCopyAbsent(executionID, controlID, operationID string) string {
+func (m *Manager) ReconcileCopyAbsent(executionID, controlID, operationID int64) string {
 	key, ok := copyKey(executionID, controlID, operationID)
 	if !ok {
 		return CopyUnknown
@@ -146,7 +146,7 @@ func (m *Manager) ReconcileCopyAbsent(executionID, controlID, operationID string
 }
 
 // FinishCopy records the outcome before the transport acknowledges it.
-func (m *Manager) FinishCopy(executionID, controlID, operationID, status string) {
+func (m *Manager) FinishCopy(executionID, controlID, operationID int64, status string) {
 	if !terminalCopyStatus(status) {
 		return
 	}
@@ -163,7 +163,7 @@ func (m *Manager) FinishCopy(executionID, controlID, operationID, status string)
 }
 
 // CopyStatus returns UNKNOWN until an upload starts or has a terminal result.
-func (m *Manager) CopyStatus(executionID, controlID, operationID string) string {
+func (m *Manager) CopyStatus(executionID, controlID, operationID int64) string {
 	key, ok := copyKey(executionID, controlID, operationID)
 	if !ok {
 		return CopyUnknown
@@ -179,9 +179,9 @@ func (m *Manager) CopyStatus(executionID, controlID, operationID string) string 
 // rememberCopyReferenceLocked retains recent scoped keys in a bounded ring. Once
 // it turns over, missing history cannot safely be called NOT_STARTED; a sufficiently
 // old duplicate may no longer be detected.
-func (m *Manager) rememberCopyReferenceLocked(key string) bool {
+func (m *Manager) rememberCopyReferenceLocked(key [3]int64) bool {
 	if m.copyHistory == nil {
-		m.copyHistory = make(map[string]struct{})
+		m.copyHistory = make(map[[3]int64]struct{})
 	}
 	if _, exists := m.copyHistory[key]; exists {
 		return true
@@ -200,11 +200,8 @@ func (m *Manager) rememberCopyReferenceLocked(key string) bool {
 	return true
 }
 
-func copyKey(executionID, controlID, operationID string) (string, bool) {
-	if !uuid.Canonical(executionID) || !uuid.Canonical(controlID) || !uuid.Canonical(operationID) {
-		return "", false
-	}
-	return executionID + "/" + controlID + "/" + operationID, true
+func copyKey(executionID, controlID, operationID int64) ([3]int64, bool) {
+	return [3]int64{executionID, controlID, operationID}, executionID > 0 && controlID > 0 && operationID > 0
 }
 
 func terminalCopyStatus(status string) bool {

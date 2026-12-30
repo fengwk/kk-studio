@@ -20,13 +20,10 @@ import (
 )
 
 const (
-	ideRecoveryCommand = "ide-recovery"
 	// ideRecoveryQuota mirrors the IDE service default so the command validates persisted
 	// records like the daemon without reading configuration or credentials.
-	ideRecoveryQuota = int64(16 << 20)
-	ideRecoveryUsage = "Usage: kk-cli ide-recovery list --data-dir <absolute-path>\n" +
-		"       kk-cli ide-recovery export <viewId>[.prior] <absolute-json> --data-dir <absolute-path>\n" +
-		"       kk-cli ide-recovery archive <viewId>[.prior] <new-absolute-output-json> --data-dir <absolute-path>\n"
+	ideRecoveryQuota         = int64(16 << 20)
+	ideRecoveryUsage         = "usage: kk-cli daemon ide-recovery ACTION --data-dir ABS_PATH [--draft HANDLE] [--output ABS_PATH]"
 	recoveryArchiveSupported = runtime.GOOS == "linux" || runtime.GOOS == "darwin"
 )
 
@@ -46,63 +43,40 @@ type ideRecoveryEntry struct {
 	Bytes     *int64 `json:"bytes,omitempty"`
 }
 
-// runIDERecoveryCLI serves the private-host recovery command. It reads only persisted
-// records under an explicit data directory and never loads configuration or credentials.
-func runIDERecoveryCLI(args []string, stdout, stderr io.Writer) (bool, int) {
-	if len(args) == 0 || args[0] != ideRecoveryCommand {
-		return false, 0
+// runIDERecovery reads only persisted records under an explicit data directory.
+func runIDERecovery(a operands, stdout io.Writer, invalid error) error {
+	draft, destination := a.options["draft"], a.options["output"]
+	switch a.subject {
+	case "list":
+		if draft != "" || destination != "" {
+			return invalid
+		}
+	case "export", "archive":
+		if draft == "" || destination == "" {
+			return invalid
+		}
+	default:
+		return invalid
 	}
-	command, positional, dataDir, ok := parseIDERecoveryArgs(args[1:])
-	if !ok {
-		fmt.Fprint(stderr, ideRecoveryUsage)
-		return true, 1
-	}
-	directory, err := ide.CanonicalDirectory(dataDir)
+	directory, err := ide.CanonicalDirectory(a.options["data-dir"])
 	if err != nil {
-		fmt.Fprintf(stderr, "IDE recovery data directory is unavailable: %s\n", safeError(err))
-		return true, 1
+		return fmt.Errorf("IDE recovery data directory is unavailable: %s", safeError(err))
 	}
 	cfg := config.DaemonConfig{DataDir: directory}
-	output := ""
-	switch command {
+	var output string
+	switch a.subject {
 	case "list":
 		output, err = listIDERecovery(cfg)
 	case "export":
-		output, err = copyIDERecovery(cfg, positional[0], positional[1], false)
+		output, err = copyIDERecovery(cfg, draft, destination, false)
 	case "archive":
-		output, err = archiveIDERecovery(cfg, positional[0], positional[1])
+		output, err = archiveIDERecovery(cfg, draft, destination)
 	}
 	if err != nil {
-		fmt.Fprintf(stderr, "IDE recovery %s failed: %s\n", command, safeError(err))
-		return true, 1
+		return fmt.Errorf("IDE recovery %s failed: %s", a.subject, safeError(err))
 	}
-	fmt.Fprint(stdout, output)
-	return true, 0
-}
-
-// parseIDERecoveryArgs accepts one subcommand, one --data-dir value and the subcommand's
-// positional arguments in any order.
-func parseIDERecoveryArgs(args []string) (string, []string, string, bool) {
-	command, dataDir := "", ""
-	positional := make([]string, 0, 2)
-	for index := 0; index < len(args); index++ {
-		switch {
-		case args[index] == "--data-dir" && dataDir == "" && index+1 < len(args):
-			index++
-			dataDir = args[index]
-		case command == "":
-			command = args[index]
-		default:
-			positional = append(positional, args[index])
-		}
-	}
-	switch command {
-	case "list":
-		return command, positional, dataDir, dataDir != "" && len(positional) == 0
-	case "export", "archive":
-		return command, positional, dataDir, dataDir != "" && len(positional) == 2
-	}
-	return "", nil, "", false
+	_, err = fmt.Fprint(stdout, output)
+	return err
 }
 
 // listIDERecovery reports safe identity, time and completeness metadata per record, including

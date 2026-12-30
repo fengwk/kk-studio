@@ -25,7 +25,6 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import java.util.stream.IntStream;
 
 /** ModelInvocation 纯 transition 方法以及共享的 transition 校验。 */
@@ -43,7 +42,7 @@ class ModelInvocationTransitionTest {
         attempt,
         "partial-" + attempt,
         "",
-        ModelSelection.model("model", "v1"),
+        ModelSelection.model(id(102), "v1"),
         null,
         error(),
         failedAt,
@@ -72,7 +71,7 @@ class ModelInvocationTransitionTest {
       StreamCheckpoint streamCheckpoint,
       ProviderResponse result,
       ModelInvocationError error,
-      UUID resultEntryId) {
+      Long resultEntryId) {
     return new ModelInvocation(
         id(1L),
         id(1L),
@@ -217,7 +216,7 @@ class ModelInvocationTransitionTest {
             9,
             "rewritten",
             "",
-            ModelSelection.model("model", "v1"),
+            ModelSelection.model(id(102), "v1"),
             null,
             error(),
             failure(1).failedAt(),
@@ -661,7 +660,7 @@ class ModelInvocationTransitionTest {
         null);
   }
 
-  private static ModelInvocation withId(ModelInvocation source, UUID id) {
+  private static ModelInvocation withId(ModelInvocation source, Long id) {
     return new ModelInvocation(
         id,
         source.threadId(),
@@ -681,7 +680,7 @@ class ModelInvocationTransitionTest {
         null);
   }
 
-  private static ModelInvocation withThread(ModelInvocation source, UUID threadId) {
+  private static ModelInvocation withThread(ModelInvocation source, Long threadId) {
     return new ModelInvocation(
         source.id(),
         threadId,
@@ -701,7 +700,7 @@ class ModelInvocationTransitionTest {
         null);
   }
 
-  private static ModelInvocation withTurnStart(ModelInvocation source, UUID turnStartEntryId) {
+  private static ModelInvocation withTurnStart(ModelInvocation source, Long turnStartEntryId) {
     return new ModelInvocation(
         source.id(),
         source.threadId(),
@@ -721,7 +720,7 @@ class ModelInvocationTransitionTest {
         null);
   }
 
-  private static ModelInvocation withBasis(ModelInvocation source, UUID requestHeadEntryId) {
+  private static ModelInvocation withBasis(ModelInvocation source, Long requestHeadEntryId) {
     return new ModelInvocation(
         source.id(),
         source.threadId(),
@@ -801,7 +800,7 @@ class ModelInvocationTransitionTest {
         null);
   }
 
-  private static ModelInvocation withResultEntry(ModelInvocation source, UUID resultEntryId) {
+  private static ModelInvocation withResultEntry(ModelInvocation source, Long resultEntryId) {
     return new ModelInvocation(
         source.id(),
         source.threadId(),

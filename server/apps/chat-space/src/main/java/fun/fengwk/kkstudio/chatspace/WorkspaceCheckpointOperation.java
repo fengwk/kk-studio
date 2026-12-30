@@ -9,9 +9,8 @@ import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations;
 
 import java.util.List;
-import java.util.UUID;
 
-/** workspace.checkpoint --thread UUID --entry UUID */
+/** workspace.checkpoint [THREAD_ID] --entry ENTRY */
 @Component
 class WorkspaceCheckpointOperation implements ExecutionOperations.Operation {
   private final ChatSpaceWorkspaces workspaces;
@@ -34,8 +33,8 @@ class WorkspaceCheckpointOperation implements ExecutionOperations.Operation {
 
   @Override
   public ExecutionResult execute(
-      Execution execution, UUID executionId, List<String> args, String invocationId) {
-    var parsed = WorkspaceOperationArgs.checkpoint(args);
+      Execution execution, Long executionId, List<String> args, String invocationId) {
+    var parsed = WorkspaceOperationArgs.checkpoint(args, execution.rootThread());
     if (parsed == null) {
       return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS);
     }

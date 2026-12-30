@@ -9,7 +9,7 @@ import (
 
 func TestEnvironmentPrependsExecutablePathAndOverrides(t *testing.T) {
 	addr := "127.0.0.1:43210"
-	handle, _, err := new(Registry).Issue(t.Context(), Identity{ExecutionID: "execution", ControlID: "turn", CWD: testCWD(t)})
+	handle, _, err := new(Registry).Issue(t.Context(), Identity{ExecutionID: 9007199254740993, ControlID: 9007199254740994, CWD: testCWD(t)})
 	if err != nil {
 		t.Fatal(err)
 	}

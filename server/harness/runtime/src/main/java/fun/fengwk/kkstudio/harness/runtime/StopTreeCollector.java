@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.harness.runtime;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
@@ -35,8 +34,8 @@ final class StopTreeCollector {
     }
   }
 
-  /** 收集结果：待停止节点，以及按 UuidOrder 去重排序的 Session/Thread 加锁集合（含目标直接父）。 */
-  record Tree(List<Candidate> candidates, List<UUID> sessionIds, List<UUID> threadIds) {
+  /** 收集结果：待停止节点，以及按 数字 ID 去重排序的 Session/Thread 加锁集合（含目标直接父）。 */
+  record Tree(List<Candidate> candidates, List<Long> sessionIds, List<Long> threadIds) {
 
     Tree {
       candidates = List.copyOf(Objects.requireNonNull(candidates, "candidates"));
@@ -63,16 +62,16 @@ final class StopTreeCollector {
     // 收集目标线程及其所有永久后代线程，并派生确定的子 stopRequestId
     List<Candidate> candidates = new ArrayList<>();
     candidates.add(new Candidate(targetThread, stopRequestId));
-    Map<UUID, UUID> stopRequestIds = new HashMap<>();
+    Map<Long, UUID> stopRequestIds = new HashMap<>();
     stopRequestIds.put(targetThread.id(), stopRequestId);
 
-    List<UUID> frontier = new ArrayList<>();
+    List<Long> frontier = new ArrayList<>();
     frontier.add(targetThread.id());
-    Set<UUID> visited = new HashSet<>();
+    Set<Long> visited = new HashSet<>();
     visited.add(targetThread.id());
 
     while (!frontier.isEmpty()) {
-      UUID parentId = frontier.remove(0);
+      Long parentId = frontier.remove(0);
       UUID parentStopId = stopRequestIds.get(parentId);
       List<ThreadState> children = tx.threads().listChildren(parentId);
       for (ThreadState child : children) {
@@ -87,19 +86,19 @@ final class StopTreeCollector {
 
     // 子树内所有其它节点的直接父都在停止集合内；子 Join 只向直接父交付，因此外部只补目标的一个直接父。
     List<ThreadState> parentThreads = new ArrayList<>();
-    UUID parentThreadId = targetThread.parentThreadId();
+    Long parentThreadId = targetThread.parentThreadId();
     if (parentThreadId != null) {
       tx.threads().find(parentThreadId).ifPresent(parentThreads::add);
     }
 
-    List<UUID> sessionIds = new ArrayList<>();
+    List<Long> sessionIds = new ArrayList<>();
     for (Candidate candidate : candidates) {
       sessionIds.add(candidate.thread().sessionId());
     }
     for (ThreadState parent : parentThreads) {
       sessionIds.add(parent.sessionId());
     }
-    List<UUID> threadIds = new ArrayList<>();
+    List<Long> threadIds = new ArrayList<>();
     for (Candidate candidate : candidates) {
       threadIds.add(candidate.thread().id());
     }
@@ -108,11 +107,11 @@ final class StopTreeCollector {
     }
     return new Tree(
         candidates,
-        sessionIds.stream().distinct().sorted(UuidOrder.COMPARATOR).toList(),
-        threadIds.stream().distinct().sorted(UuidOrder.COMPARATOR).toList());
+        sessionIds.stream().distinct().sorted().toList(),
+        threadIds.stream().distinct().sorted().toList());
   }
 
-  static UUID deriveChildStopRequestId(UUID parentStopRequestId, UUID childThreadId) {
+  static UUID deriveChildStopRequestId(UUID parentStopRequestId, Long childThreadId) {
     Objects.requireNonNull(parentStopRequestId, "parentStopRequestId");
     Objects.requireNonNull(childThreadId, "childThreadId");
     return UUID.nameUUIDFromBytes(

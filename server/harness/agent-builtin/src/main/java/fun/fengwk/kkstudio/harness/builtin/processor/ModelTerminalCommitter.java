@@ -24,7 +24,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
-import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 
@@ -47,12 +46,12 @@ final class ModelTerminalCommitter {
   private final DriverWorkCommits commits;
   private final ModelProcessorConfig config;
   private final ClaimedWork claim;
-  private final UUID threadId;
-  private final UUID invocationId;
+  private final Long threadId;
+  private final Long invocationId;
   private final int attempt;
   private final boolean compactionThread;
   private final List<ToolBinding> bindings;
-  private final String providerRef;
+  private final Long providerRef;
   private final ModelStreamPublisher stream;
   private final ModelGroupFailureCommitter groupFailures;
 
@@ -60,12 +59,12 @@ final class ModelTerminalCommitter {
       DriverWorkCommits commits,
       ModelProcessorConfig config,
       ClaimedWork claim,
-      UUID threadId,
-      UUID invocationId,
+      Long threadId,
+      Long invocationId,
       int attempt,
       boolean compactionThread,
       List<ToolBinding> bindings,
-      String providerRef,
+      Long providerRef,
       boolean groupInvocation,
       ModelStreamPublisher stream) {
     this.commits = Objects.requireNonNull(commits, "commits");

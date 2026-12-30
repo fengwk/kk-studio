@@ -7,6 +7,7 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.id.IdGenerator;
 import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.harness.model.provider.PromptCacheCapabilities;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
@@ -34,7 +35,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -59,12 +59,16 @@ public class ModelService {
   private final ModelRuntimeConfigParser runtimeConfigParser;
   private final ModelGroupConfigCodec groupCodec;
 
+  private final IdGenerator idGenerator;
+
   public ModelService(
       ModelRepository repository,
       ProviderRepository providerRepository,
       AgentEditableSupport editableSupport,
       ModelRuntimeConfigParser runtimeConfigParser,
-      ModelGroupConfigCodec groupCodec) {
+      ModelGroupConfigCodec groupCodec,
+      IdGenerator idGenerator) {
+    this.idGenerator = Objects.requireNonNull(idGenerator, "idGenerator");
     this.repository = Objects.requireNonNull(repository, "repository");
     this.providerRepository = Objects.requireNonNull(providerRepository, "providerRepository");
     this.editableSupport = Objects.requireNonNull(editableSupport, "editableSupport");
@@ -73,12 +77,12 @@ public class ModelService {
   }
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  public List<ModelDTO> listModels(UUID ownerUserId) {
+  public List<ModelDTO> listModels(Long ownerUserId) {
     return repository.listAll(ownerUserId).stream().map(this::toDto).toList();
   }
 
   /** Resolves draft capabilities without requiring a persisted Model. */
-  public ModelCapabilitiesDTO capabilities(UUID ownerUserId, String providerName, String modelId) {
+  public ModelCapabilitiesDTO capabilities(Long ownerUserId, String providerName, String modelId) {
     Provider provider = providerRepository.getByName(ownerUserId, providerName);
     if (provider == null) {
       throw DomainException.notFound(PROVIDER_RESOURCE);
@@ -111,7 +115,7 @@ public class ModelService {
   }
 
   @Transactional
-  public ModelDTO createModel(UUID ownerUserId, ModelCreateDTO createDTO) {
+  public ModelDTO createModel(Long ownerUserId, ModelCreateDTO createDTO) {
     Mutation mutation = mutation(createDTO);
     Map<String, Model> members = Map.of();
     if (mutation.kind() == ModelKind.MODEL) {
@@ -122,7 +126,7 @@ public class ModelService {
     }
     Model model =
         Model.builder()
-            .id(UUID.randomUUID())
+            .id(idGenerator.nextId())
             .ownerUserId(ownerUserId)
             .name(mutation.name())
             .kind(mutation.kind())
@@ -153,7 +157,7 @@ public class ModelService {
   }
 
   @Transactional
-  public ModelDTO updateModel(UUID ownerUserId, String modelName, ModelUpdateDTO updateDTO) {
+  public ModelDTO updateModel(Long ownerUserId, String modelName, ModelUpdateDTO updateDTO) {
     Long expected = expectedVersion(updateDTO);
     if (expected == null) {
       throw DomainException.validation(RESOURCE, "expectedVersion is required");
@@ -223,7 +227,7 @@ public class ModelService {
   }
 
   /** Applies an ID-based versioned update and translates persistence conflicts to domain errors. */
-  private void persist(UUID ownerUserId, Model model, long expected) {
+  private void persist(Long ownerUserId, Model model, long expected) {
     try {
       if (!repository.updateByName(ownerUserId, model, expected)) {
         Model reread = repository.getById(ownerUserId, model.id());
@@ -244,7 +248,7 @@ public class ModelService {
   }
 
   @Transactional
-  public void deleteModel(UUID ownerUserId, String modelName, long expected) {
+  public void deleteModel(Long ownerUserId, String modelName, long expected) {
     String name = canonicalName(modelName);
     Model model = requireModelForUpdate(ownerUserId, name);
     ensureExpectedVersion(model, expected);
@@ -298,7 +302,7 @@ public class ModelService {
     return dto;
   }
 
-  private Model requireModelForUpdate(UUID ownerUserId, String name) {
+  private Model requireModelForUpdate(Long ownerUserId, String name) {
     Model model = repository.getByNameForUpdate(ownerUserId, name);
     if (model == null) {
       throw DomainException.notFound(RESOURCE);
@@ -306,7 +310,7 @@ public class ModelService {
     return model;
   }
 
-  private Provider requireProviderForUpdate(UUID ownerUserId, String providerName) {
+  private Provider requireProviderForUpdate(Long ownerUserId, String providerName) {
     Provider provider = providerRepository.getByNameForUpdate(ownerUserId, providerName);
     if (provider == null) {
       throw DomainException.notFound(PROVIDER_RESOURCE);
@@ -345,7 +349,7 @@ public class ModelService {
     }
   }
 
-  private Mutation lockProviderAndValidate(UUID ownerUserId, Mutation mutation) {
+  private Mutation lockProviderAndValidate(Long ownerUserId, Mutation mutation) {
     Provider provider = requireProviderForUpdate(ownerUserId, mutation.providerName());
     ModelConfigDTO config = runtimeConfigParser.decode(mutation.configJson());
     validateVariantCapabilities(
@@ -362,9 +366,9 @@ public class ModelService {
         mutation.group());
   }
 
-  /** Lock the old and new single-model members in UUID order before locking the group. */
+  /** Lock the old and new single-model members in Long order before locking the group. */
   private Map<String, Model> lockMembers(
-      UUID ownerUserId, Model existing, ModelGroupConfigDTO group) {
+      Long ownerUserId, Model existing, ModelGroupConfigDTO group) {
     List<String> names =
         group.getMembers().stream().map(ModelGroupMemberDTO::getModelName).distinct().toList();
     return repository
@@ -375,7 +379,7 @@ public class ModelService {
 
   /** 成员必须是已存在的单 MODEL，Variant 由该 Model 当前 config 声明，且成员之间存在共同输入模态。 */
   private void validateMembers(
-      UUID ownerUserId, ModelGroupConfigDTO group, Map<String, Model> locked) {
+      Long ownerUserId, ModelGroupConfigDTO group, Map<String, Model> locked) {
     List<ModelConfigDTO> memberConfigs = new ArrayList<>();
     for (int index = 0; index < group.getMembers().size(); index++) {
       ModelGroupMemberDTO member = group.getMembers().get(index);
@@ -413,9 +417,9 @@ public class ModelService {
   }
 
   /** 成员修改后，引用它的每个组仍须有共同输入模态；组行锁使同组成员的并发修改依次校验。 */
-  private void requireUsableGroups(UUID ownerUserId, UUID memberId) {
+  private void requireUsableGroups(Long ownerUserId, Long memberId) {
     List<Model> groups = repository.lockGroupsOf(ownerUserId, memberId);
-    Map<UUID, List<String>> configs =
+    Map<Long, List<String>> configs =
         repository.groupMemberConfigs(groups.stream().map(Model::id).toList());
     for (Model group : groups) {
       List<ModelConfigDTO> members = memberConfigs(configs, group.id());
@@ -428,7 +432,7 @@ public class ModelService {
     }
   }
 
-  private List<ModelConfigDTO> memberConfigs(Map<UUID, List<String>> configs, UUID groupId) {
+  private List<ModelConfigDTO> memberConfigs(Map<Long, List<String>> configs, Long groupId) {
     return configs.get(groupId).stream().map(runtimeConfigParser::decode).toList();
   }
 
@@ -462,8 +466,8 @@ public class ModelService {
   }
 
   private void persistMembers(
-      UUID ownerUserId, UUID groupId, ModelGroupConfigDTO group, Map<String, Model> locked) {
-    List<UUID> memberIds = new ArrayList<>(group.getMembers().size());
+      Long ownerUserId, Long groupId, ModelGroupConfigDTO group, Map<String, Model> locked) {
+    List<Long> memberIds = new ArrayList<>(group.getMembers().size());
     List<String> variants = new ArrayList<>(group.getMembers().size());
     for (ModelGroupMemberDTO member : group.getMembers()) {
       memberIds.add(locked.get(member.getModelName()).id());
@@ -597,7 +601,7 @@ public class ModelService {
       String name,
       ModelKind kind,
       String providerName,
-      UUID providerId,
+      Long providerId,
       String modelId,
       String description,
       String configJson,

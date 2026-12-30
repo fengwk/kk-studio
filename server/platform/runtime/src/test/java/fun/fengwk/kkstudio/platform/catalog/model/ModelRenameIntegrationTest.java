@@ -7,9 +7,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import fun.fengwk.kkstudio.platform.account.TestIds;
 import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
-
-import java.util.UUID;
 
 /** Logical renames update the row name without changing stable model or provider identities. */
 class ModelRenameIntegrationTest extends PostgresSpringTestSupport {
@@ -19,19 +18,19 @@ class ModelRenameIntegrationTest extends PostgresSpringTestSupport {
 
   @Test
   void renamePreservesModelIdAndGroupMemberResolution() {
-    UUID owner = UUID.randomUUID();
-    UUID providerId = UUID.randomUUID();
+    Long owner = TestIds.next();
+    Long providerId = TestIds.next();
     jdbc.update(
         "insert into studio_user (id, username, password_hash, role) values (?, ?, 'test', 'USER')",
         owner,
-        "rename-test-" + owner.toString().substring(0, 8));
+        "rename-test-" + owner);
     jdbc.update(
         "insert into provider (id, owner_user_id, name, kind) values (?, ?, 'provider', 'openai')",
         providerId,
         owner);
     Model original =
         Model.builder()
-            .id(UUID.randomUUID())
+            .id(TestIds.next())
             .ownerUserId(owner)
             .name("before")
             .kind(ModelKind.MODEL)

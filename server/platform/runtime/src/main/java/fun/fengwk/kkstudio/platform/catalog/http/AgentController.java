@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentCreateDTO;
@@ -20,7 +21,6 @@ import fun.fengwk.kkstudio.platform.catalog.dto.AgentDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentUpdateDTO;
 
 import java.util.List;
-import java.util.UUID;
 
 /** Owner-scoped Agent catalog HTTP contract. */
 @AllArgsConstructor
@@ -43,17 +43,24 @@ public class AgentController {
   @PutMapping("/{id}")
   public AgentDTO updateAgent(
       StudioPrincipal principal,
-      @PathVariable("id") UUID id,
+      @PathVariable("id") Long id,
       @RequestBody AgentUpdateDTO updateDTO) {
-    return agentService.updateAgent(principal.userId(), id, updateDTO);
+    return agentService.updateAgent(principal.userId(), requireId(id), updateDTO);
   }
 
   @DeleteMapping("/{id}")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void deleteAgent(
       StudioPrincipal principal,
-      @PathVariable("id") UUID id,
+      @PathVariable("id") Long id,
       @RequestParam("expectedVersion") long expectedVersion) {
-    agentService.deleteAgent(principal.userId(), id, expectedVersion);
+    agentService.deleteAgent(principal.userId(), requireId(id), expectedVersion);
+  }
+
+  private static Long requireId(Long id) {
+    if (id <= 0) {
+      throw DomainException.validation("id", "A positive ID is required");
+    }
+    return id;
   }
 }

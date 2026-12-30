@@ -18,9 +18,7 @@ import fun.fengwk.kkstudio.ide.cluster.IdeNodeRpc.BindingCommand;
 import fun.fengwk.kkstudio.ide.cluster.IdeNodeRpc.ChangeDirectory;
 import fun.fengwk.kkstudio.ide.cluster.IdeNodeRpc.CloseView;
 import fun.fengwk.kkstudio.ide.cluster.IdeNodeRpc.Empty;
-import fun.fengwk.kkstudio.ide.cluster.IdeNodeRpc.ListWindows;
 import fun.fengwk.kkstudio.ide.cluster.IdeNodeRpc.OpenView;
-import fun.fengwk.kkstudio.ide.cluster.IdeNodeRpc.WindowList;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
 import fun.fengwk.kkstudio.ide.view.IdeViewService;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
@@ -51,7 +49,6 @@ public class IdeNodeRpcHandlers {
     this.browserUseRegistry = browserUseRegistry;
     rpc.register(IdeNodeRpc.OPEN_VIEW, this::openView);
     rpc.register(IdeNodeRpc.CHANGE_DIRECTORY, this::changeDirectory);
-    rpc.register(IdeNodeRpc.LIST_WINDOWS, this::listWindows);
     rpc.register(IdeNodeRpc.COLLAPSE_MOBILE, this::collapseMobile);
     rpc.register(IdeNodeRpc.CLOSE_VIEW, this::closeView);
     rpc.register(IdeBrowserUseRpc.CLAIM_OPEN_INTENT, this::claimOpenIntent);
@@ -82,15 +79,6 @@ public class IdeNodeRpcHandlers {
           EnvironmentId environment = requireLocalOwner(request.environmentId());
           return ideViewService.changeDirectory(
               environment, request.viewId(), request.command(), request.principal());
-        });
-  }
-
-  private WindowList listWindows(UUID peer, ListWindows request) throws IOException {
-    return execute(
-        () -> {
-          EnvironmentId environment = requireLocalOwner(request.environmentId());
-          return new WindowList(
-              ideViewService.listManagedWindows(environment, request.principalUserId()));
         });
   }
 
@@ -149,7 +137,7 @@ public class IdeNodeRpcHandlers {
     return execute(
         () -> {
           requireLocalEventNode(request.identity());
-          UUID user = browserUseRegistry.userId(request.identity()).orElse(null);
+          Long user = browserUseRegistry.userId(request.identity()).orElse(null);
           IdeBrowserUse usage =
               browserUseRegistry
                   .activeBoundProofs(request.identity(), request.browserSessionId())
@@ -170,7 +158,7 @@ public class IdeNodeRpcHandlers {
     }
   }
 
-  private EnvironmentId requireLocalOwner(UUID environmentId) {
+  private EnvironmentId requireLocalOwner(Long environmentId) {
     EnvironmentId environment = EnvironmentId.of(environmentId);
     if (nodeRegistry.route(environment).filter(ClusterOwnerRoute::local).isEmpty()) {
       throw DomainException.unavailable(

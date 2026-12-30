@@ -486,7 +486,7 @@ class StudioAccountHttpIntegrationTest extends WebPostgresTestSupport {
         adminRead.getResponse().getContentAsString(), environmentSecret, headerSecret);
     String persistedBeforeClear =
         jdbc.sql("select config::text from environment where id = :id")
-            .param("id", UUID.fromString(id))
+            .param("id", Long.valueOf(id))
             .query(String.class)
             .single();
     assertTrue(persistedBeforeClear.contains(environmentSecret));
@@ -535,7 +535,7 @@ class StudioAccountHttpIntegrationTest extends WebPostgresTestSupport {
         staleResult.getResponse().getContentAsString(), environmentSecret, headerSecret);
     String persisted =
         jdbc.sql("select config::text from environment where id = :id")
-            .param("id", UUID.fromString(id))
+            .param("id", Long.valueOf(id))
             .query(String.class)
             .single();
     assertTrue(persisted.contains(environmentSecret));
@@ -611,7 +611,7 @@ class StudioAccountHttpIntegrationTest extends WebPostgresTestSupport {
                       adminCookie,
                       jdbc.sql("select id from studio_user where username = :username")
                           .param("username", ADMIN)
-                          .query(UUID.class)
+                          .query(Long.class)
                           .single()
                           .toString(),
                       ready,
@@ -716,7 +716,7 @@ class StudioAccountHttpIntegrationTest extends WebPostgresTestSupport {
     AgentCreateDTO agent = new AgentCreateDTO();
     agent.setName(name);
     agent.setDriver("builtin");
-    agent.setDefaultModelId(UUID.fromString(defaultModelId));
+    agent.setDefaultModelId(Long.valueOf(defaultModelId));
     agent.setVariant("default");
     mvc.perform(
             post("/api/platform/agents")

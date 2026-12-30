@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.*;
+import static fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessStoreFixture.nextFixtureId;
 import static org.junit.jupiter.api.Assertions.*;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -18,6 +19,7 @@ import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.SubagentJobs;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.Baseline;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
@@ -33,7 +35,7 @@ import java.util.UUID;
 import java.util.concurrent.atomic.*;
 
 class PostgresqlSubagentJobsTest {
-  private static final UUID CHILD_AGENT = new UUID(0L, 7L);
+  private static final Long CHILD_AGENT = TestIds.id(7);
   private static final String MODEL_CONFIG =
       """
       {"limit":{"context":128000,"output":8192},
@@ -44,7 +46,7 @@ class PostgresqlSubagentJobsTest {
          "cacheWriteByTtl":{},"reasoning":null},"rules":[],"changes":[]}}
       """;
   private HarnessStore store;
-  private final UUID owner = UUID.randomUUID();
+  private final Long owner = nextFixtureId();
   private Baseline root;
   private HarnessRuntime runtime;
   private DriverRegistry drivers;
@@ -133,27 +135,27 @@ class PostgresqlSubagentJobsTest {
   @Test
   void runningJobShowsTheCurrentModelOfItsAgent() {
     var jdbc = new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource());
-    UUID provider = UUID.randomUUID();
+    Long provider = nextFixtureId();
     jdbc.update(
         "insert into provider (id, owner_user_id, name, kind) values (?, ?, 'provider', 'openai')",
         provider,
         owner);
-    UUID first = insertModel(jdbc, owner, provider, "first-model");
-    UUID second = insertModel(jdbc, owner, provider, "second-model");
+    Long first = insertModel(jdbc, owner, provider, "first-model");
+    Long second = insertModel(jdbc, owner, provider, "second-model");
     jdbc.update(
         "insert into agent (id, owner_user_id, name, driver, default_model_id) values (?, ?, 'reviewer', 'builtin', ?)",
         CHILD_AGENT,
         owner,
         first);
-    UUID child = seed(root.threadId(), JoinDelivery.NOTIFY_PARENT, false).childThreadId();
+    Long child = seed(root.threadId(), JoinDelivery.NOTIFY_PARENT, false).childThreadId();
 
     assertEquals("first-model", shownModel(child));
     jdbc.update("update agent set default_model_id = ? where id = ?", second, CHILD_AGENT);
     assertEquals("second-model", shownModel(child));
   }
 
-  private static UUID insertModel(JdbcTemplate jdbc, UUID owner, UUID provider, String name) {
-    UUID id = UUID.randomUUID();
+  private static Long insertModel(JdbcTemplate jdbc, Long owner, Long provider, String name) {
+    Long id = nextFixtureId();
     jdbc.update(
         "insert into model (id, owner_user_id, name, kind, provider_id, upstream_model_id, config) values (?, ?, ?, 'MODEL', ?, 'wire', ?::jsonb)",
         id,
@@ -208,7 +210,7 @@ class PostgresqlSubagentJobsTest {
     assertEquals(20, many.jobs().getFirst().waitingJobs(), "只计子 Thread 的直接后台任务，孙任务由子任务自身聚合");
   }
 
-  private String shownModel(UUID child) {
+  private String shownModel(Long child) {
     var jdbc = JdbcClient.create(PostgresqlHarnessStoreFixture.dataSource());
     var snapshot = runtime.getThreadSnapshot(root.threadId());
     var lookup =
@@ -254,7 +256,7 @@ class PostgresqlSubagentJobsTest {
         .orElseThrow();
   }
 
-  private void queueCommand(UUID threadId, long sequence) {
+  private void queueCommand(Long threadId, long sequence) {
     store.transaction(
         tx -> {
           var thread = tx.threads().lock(threadId).orElseThrow();
@@ -268,13 +270,13 @@ class PostgresqlSubagentJobsTest {
         });
   }
 
-  private ThreadJoin seed(UUID parent, JoinDelivery delivery, boolean stopped) {
+  private ThreadJoin seed(Long parent, JoinDelivery delivery, boolean stopped) {
     return store.transaction(
         tx -> {
           tx.threads().lockTree(root.threadId());
           tx.threads().lock(parent);
-          UUID child = tx.nextId();
-          UUID start = tx.nextId();
+          Long child = tx.nextId();
+          Long start = tx.nextId();
           var settings = new BranchSettings(CHILD_AGENT, null);
           tx.entries()
               .insert(
@@ -289,17 +291,17 @@ class PostgresqlSubagentJobsTest {
                           new TurnIdentity(
                               start,
                               owner,
-                              new UUID(0L, 999L),
+                              TestIds.id(999),
                               new TurnIdentity.AgentRef(settings.agentId(), owner, "builtin"),
                               new TurnIdentity.Placement(child, owner, "/"),
                               List.of(),
                               0)),
                       NOW));
-          UUID input = tx.nextId();
+          Long input = tx.nextId();
           tx.entries().insert(new Entry(input, root.sessionId(), start, userMessagePayload(), NOW));
-          UUID answer = tx.nextId();
+          Long answer = tx.nextId();
           tx.entries().insert(assistantEntry(answer, root.sessionId(), input, NOW));
-          UUID end = tx.nextId();
+          Long end = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -327,7 +329,7 @@ class PostgresqlSubagentJobsTest {
                       0,
                       NOW,
                       NOW));
-          var source = command(child, 1, tx.nextId());
+          var source = command(child, 1, TestIds.key(tx.nextId()));
           tx.commands().insert(List.of(source));
           tx.commands().loadQueued(child);
           tx.commands().update(List.of(source.markApplied(start)));

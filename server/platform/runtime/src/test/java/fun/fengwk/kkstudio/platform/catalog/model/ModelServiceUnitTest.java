@@ -13,12 +13,12 @@ import tools.jackson.databind.json.JsonMapper;
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
+import fun.fengwk.kkstudio.platform.account.TestIds;
 import fun.fengwk.kkstudio.platform.catalog.dto.SingleModelCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.provider.Provider;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
 import fun.fengwk.kkstudio.platform.catalog.support.AgentEditableSupport;
 
-import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
 /** Unit coverage for provider-dependent model variant validation. */
@@ -29,11 +29,11 @@ class ModelServiceUnitTest {
   void rejectsVariantIdLongerThan64CharactersOnSave() {
     ModelRepository models = mock(ModelRepository.class);
     ProviderRepository providers = mock(ProviderRepository.class);
-    UUID owner = UUID.randomUUID();
+    Long owner = TestIds.next();
     when(providers.getByNameForUpdate(owner, "p"))
         .thenReturn(
             Provider.builder()
-                .id(UUID.randomUUID())
+                .id(TestIds.next())
                 .name("p")
                 .providerType(ProviderType.OPENAI)
                 .build());
@@ -51,7 +51,8 @@ class ModelServiceUnitTest {
             providers,
             new AgentEditableSupport(),
             new ModelRuntimeConfigParser(JsonMapper.builder().build()),
-            new ModelGroupConfigCodec(JsonMapper.builder().build()));
+            new ModelGroupConfigCodec(JsonMapper.builder().build()),
+            TestIds.generator());
 
     SingleModelCreateDTO create = new SingleModelCreateDTO();
     create.setName("m");

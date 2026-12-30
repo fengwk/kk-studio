@@ -182,7 +182,7 @@ func TestGrantAdmissionNoiseHandshakeAndStreamMatrix(t *testing.T) {
 	fileScope, execScope := []byte("file scope"), []byte("exec scope")
 	grants := []*protocol.Grant{
 		{Key: &protocol.GrantKey{SubjectKey: subject.Public, StreamType: "file", Reference: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}, Params: fileScope},
-		{Key: &protocol.GrantKey{SubjectKey: subject.Public, StreamType: "exec", Reference: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"}, Params: execScope},
+		{Key: &protocol.GrantKey{SubjectKey: subject.Public, StreamType: "exec", Reference: "9007199254740993"}, Params: execScope},
 		{Key: &protocol.GrantKey{SubjectKey: subject.Public, StreamType: "ide-data", Reference: "cccccccc-cccc-4ccc-8ccc-cccccccccccc"}, BindingEpoch: 7},
 	}
 	connectionGrantUpdate(t, connection, 2, grants, nil)
@@ -196,7 +196,7 @@ func TestGrantAdmissionNoiseHandshakeAndStreamMatrix(t *testing.T) {
 		allowed   bool
 	}{
 		{"file exact grant", "file", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", 0, []byte("file params"), fileScope, true},
-		{"exec exact grant", "exec", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", 0, []byte("exec params"), execScope, true},
+		{"exec exact grant", "exec", "9007199254740993", 0, []byte("exec params"), execScope, true},
 		{"ide exact grant", "ide-data", "cccccccc-cccc-4ccc-8ccc-cccccccccccc", 7, []byte("ide params"), nil, true},
 		{"ungranted reference", "file", "dddddddd-dddd-4ddd-8ddd-dddddddddddd", 0, nil, nil, false},
 		{"ungranted stream type", "mcp", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", 0, nil, nil, false},
@@ -315,7 +315,7 @@ func TestGrantRevocationAndExpiryResetAdmittedStream(t *testing.T) {
 		t.Fatalf("revoked grant OPEN error = %v, want UNAUTHORIZED", err)
 	}
 
-	expiresKey := &protocol.GrantKey{SubjectKey: subject.Public, StreamType: "exec", Reference: "ffffffff-ffff-4fff-8fff-ffffffffffff"}
+	expiresKey := &protocol.GrantKey{SubjectKey: subject.Public, StreamType: "exec", Reference: "9007199254740994"}
 	connectionGrantUpdate(t, connection, 4, []*protocol.Grant{{Key: expiresKey, Params: []byte("exec scope")}}, nil)
 	expiring, err := grantTestOpen(t, peer, "exec", expiresKey.Reference, 0, []byte("exec params"))
 	if err != nil {

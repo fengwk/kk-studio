@@ -4,7 +4,6 @@ import fun.fengwk.kkstudio.harness.model.provider.ModelInvocationError;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
 
 import java.util.List;
-import java.util.UUID;
 
 /**
  * 每个 {@link ModelInvocationStatus} 允许携带的 durable 字段组合：terminal 事实、结果 Entry 链接与已物化的 attempt 状态。
@@ -21,7 +20,7 @@ final class ModelInvocationStatusFields {
       List<ModelAttemptFailure> failedAttempts,
       ProviderResponse result,
       ModelInvocationError error,
-      UUID resultEntryId,
+      Long resultEntryId,
       StreamCheckpoint streamCheckpoint) {
     if (!status.isTerminal() && resultEntryId != null) {
       throw new IllegalArgumentException("resultEntryId is only allowed on terminal states");
@@ -76,7 +75,7 @@ final class ModelInvocationStatusFields {
       List<ModelAttemptFailure> failedAttempts,
       ProviderResponse result,
       ModelInvocationError error,
-      UUID resultEntryId,
+      Long resultEntryId,
       StreamCheckpoint streamCheckpoint) {
     if (attempt <= 0) {
       throw new IllegalArgumentException("SUCCEEDED requires a positive attempt");
@@ -102,7 +101,7 @@ final class ModelInvocationStatusFields {
       List<ModelAttemptFailure> failedAttempts,
       ProviderResponse result,
       ModelInvocationError error,
-      UUID resultEntryId,
+      Long resultEntryId,
       StreamCheckpoint streamCheckpoint) {
     requireTerminalMaterialization(
         ModelInvocationStatus.FAILED,
@@ -124,7 +123,7 @@ final class ModelInvocationStatusFields {
       List<ModelAttemptFailure> failedAttempts,
       ProviderResponse result,
       ModelInvocationError error,
-      UUID resultEntryId,
+      Long resultEntryId,
       StreamCheckpoint streamCheckpoint) {
     requireTerminalMaterialization(
         ModelInvocationStatus.CANCELLED,
@@ -147,7 +146,7 @@ final class ModelInvocationStatusFields {
       List<ModelAttemptFailure> failedAttempts,
       ProviderResponse result,
       ModelInvocationError error,
-      UUID resultEntryId,
+      Long resultEntryId,
       StreamCheckpoint streamCheckpoint) {
     if (attempt <= 0) {
       throw new IllegalArgumentException("UNKNOWN requires a positive attempt");
@@ -183,7 +182,7 @@ final class ModelInvocationStatusFields {
       ModelInvocationStatus status,
       List<ModelAttemptFailure> failedAttempts,
       StreamCheckpoint streamCheckpoint,
-      UUID resultEntryId,
+      Long resultEntryId,
       int expectedFailures,
       boolean allowOneFewerFailure) {
     if (resultEntryId != null) {

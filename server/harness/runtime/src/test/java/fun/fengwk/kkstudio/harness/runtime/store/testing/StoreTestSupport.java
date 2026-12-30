@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.harness.runtime.store.testing;
 
 import fun.fengwk.kkstudio.common.schema.InputSchema;
+import fun.fengwk.kkstudio.harness.api.command.CommandKeyKind;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
@@ -26,6 +27,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
+import fun.fengwk.kkstudio.harness.api.job.JobSource;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.job.ShellJob;
 import fun.fengwk.kkstudio.harness.api.job.ShellJobLimits;
@@ -82,8 +84,8 @@ import java.util.function.Consumer;
  */
 public final class StoreTestSupport {
 
-  static final EnvironmentId ENV_ID = EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
-  public static final UUID OWNER_THREAD_ID = TestIds.id(10L);
+  static final EnvironmentId ENV_ID = EnvironmentId.of(TestIds.id(901L));
+  public static final Long OWNER_THREAD_ID = TestIds.id(10L);
   public static final int CONTEXT_WINDOW = 100_000;
   public static final int MAX_OUTPUT_TOKENS = 16_384;
   public static final Instant T0 = Instant.ofEpochMilli(1000);
@@ -100,18 +102,18 @@ public final class StoreTestSupport {
   private StoreTestSupport() {}
 
   /** 按 invocationId 读取固定 join receipt（未匹配时 receipt 字段为空）。 */
-  public static Optional<ThreadJoin> findJoin(HarnessStore store, UUID invocationId) {
+  public static Optional<ThreadJoin> findJoin(HarnessStore store, Long invocationId) {
     Objects.requireNonNull(invocationId, "invocationId");
     return store.transaction(tx -> tx.joins().find(invocationId));
   }
 
-  public static ThreadJoin requireJoin(HarnessStore store, UUID invocationId) {
+  public static ThreadJoin requireJoin(HarnessStore store, Long invocationId) {
     return findJoin(store, invocationId).orElseThrow();
   }
 
   /** 从已匹配的固定结果 head 和原始源 command 投影回执，不读取子线程当前 head。 */
   public static Optional<ThreadJoinReceipt> projectJoinReceipt(
-      HarnessStore store, UUID invocationId) {
+      HarnessStore store, Long invocationId) {
     Objects.requireNonNull(invocationId, "invocationId");
     return store.transaction(
         tx ->
@@ -120,7 +122,7 @@ public final class StoreTestSupport {
                 .flatMap(join -> ThreadJoinProjector.INSTANCE.project(tx, join)));
   }
 
-  public static ThreadJoinReceipt requireJoinReceipt(HarnessStore store, UUID invocationId) {
+  public static ThreadJoinReceipt requireJoinReceipt(HarnessStore store, Long invocationId) {
     return projectJoinReceipt(store, invocationId).orElseThrow();
   }
 
@@ -139,7 +141,7 @@ public final class StoreTestSupport {
    * <p>测试依赖已分配的 sequence 区间与单条读取。Thread 不存在时返回空列表。
    */
   public static List<ThreadCommand> loadCommandsByThread(
-      HarnessStore.Transaction tx, UUID threadId) {
+      HarnessStore.Transaction tx, Long threadId) {
     Objects.requireNonNull(tx, "tx");
     Objects.requireNonNull(threadId, "threadId");
     return tx.threads()
@@ -156,26 +158,26 @@ public final class StoreTestSupport {
   }
 
   /**
-   * 在独立事务中读取 Thread 的历史 Command；语义见 {@link #loadCommandsByThread(HarnessStore.Transaction, UUID)}。
+   * 在独立事务中读取 Thread 的历史 Command；语义见 {@link #loadCommandsByThread(HarnessStore.Transaction, Long)}。
    */
-  public static List<ThreadCommand> loadCommandsByThread(HarnessStore store, UUID threadId) {
+  public static List<ThreadCommand> loadCommandsByThread(HarnessStore store, Long threadId) {
     Objects.requireNonNull(store, "store");
     return store.transaction(tx -> loadCommandsByThread(tx, threadId));
   }
 
   /** 最小已提交 baseline：包含 ROOT 的一个 session，以及指向该 ROOT 的一个 thread。 */
-  public record Baseline(UUID sessionId, UUID rootEntryId, UUID threadId) {}
+  public record Baseline(Long sessionId, Long rootEntryId, Long threadId) {}
 
   /** 包含一条开放的 TURN_START chain 的 baseline；thread head 指向该 TURN_START。 */
   public record TurnBaseline(
-      UUID sessionId, UUID rootEntryId, UUID turnStartEntryId, UUID threadId) {}
+      Long sessionId, Long rootEntryId, Long turnStartEntryId, Long threadId) {}
 
   public static Baseline seedThreadBaseline(HarnessStore store) {
     return store.transaction(
         tx -> {
-          UUID sessionId = tx.nextId();
-          UUID rootEntryId = tx.nextId();
-          UUID threadId = tx.nextId();
+          Long sessionId = tx.nextId();
+          Long rootEntryId = tx.nextId();
+          Long threadId = tx.nextId();
           tx.sessions().insert(session(sessionId));
           tx.entries().insert(rootEntry(rootEntryId, sessionId));
           tx.threads().insert(thread(threadId, sessionId, rootEntryId));
@@ -190,10 +192,10 @@ public final class StoreTestSupport {
   public static TurnBaseline seedTurnBaseline(HarnessStore store, List<ToolBinding> toolBindings) {
     return store.transaction(
         tx -> {
-          UUID sessionId = tx.nextId();
-          UUID rootEntryId = tx.nextId();
-          UUID turnStartEntryId = tx.nextId();
-          UUID threadId = tx.nextId();
+          Long sessionId = tx.nextId();
+          Long rootEntryId = tx.nextId();
+          Long turnStartEntryId = tx.nextId();
+          Long threadId = tx.nextId();
           tx.sessions().insert(session(sessionId));
           tx.entries().insert(rootEntry(rootEntryId, sessionId));
           tx.entries()
@@ -210,11 +212,11 @@ public final class StoreTestSupport {
   }
 
   /** 在分支上追加一轮已闭合的输入回合，返回可作为 Fork 切点的 TURN_END。 */
-  public static UUID appendClosedInputTurn(HarnessStore store, Baseline baseline) {
+  public static Long appendClosedInputTurn(HarnessStore store, Baseline baseline) {
     return store.transaction(
         tx -> {
           var thread = tx.threads().lock(baseline.threadId()).orElseThrow();
-          UUID startId = tx.nextId();
+          Long startId = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -223,13 +225,13 @@ public final class StoreTestSupport {
                       baseline.rootEntryId(),
                       resolvedTurnStartPayload(baseline.threadId()),
                       T1));
-          UUID userId = tx.nextId();
+          Long userId = tx.nextId();
           tx.entries()
               .insert(new Entry(userId, baseline.sessionId(), startId, userMessagePayload(), T2));
-          UUID assistantId = tx.nextId();
+          Long assistantId = tx.nextId();
           tx.entries()
               .insert(new Entry(assistantId, baseline.sessionId(), userId, assistantPayload(), T3));
-          UUID endId = tx.nextId();
+          Long endId = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -245,25 +247,25 @@ public final class StoreTestSupport {
   }
 
   /** 在 {@code parentEntryId} 下插入一个带新 id 的子 Entry，并返回该 id。 */
-  public static UUID insertChildEntry(
-      HarnessStore store, UUID sessionId, UUID parentEntryId, EntryPayload payload) {
+  public static Long insertChildEntry(
+      HarnessStore store, Long sessionId, Long parentEntryId, EntryPayload payload) {
     return store.transaction(
         tx -> {
-          UUID id = tx.nextId();
+          Long id = tx.nextId();
           tx.entries().insert(new Entry(id, sessionId, parentEntryId, payload, T1));
           return id;
         });
   }
 
-  public static Session session(UUID id) {
+  public static Session session(Long id) {
     return new Session(id, "session-" + id, T0);
   }
 
-  public static Entry rootEntry(UUID id, UUID sessionId) {
+  public static Entry rootEntry(Long id, Long sessionId) {
     return new Entry(id, sessionId, null, rootPayload(), T0);
   }
 
-  static Entry turnStartEntry(UUID id, UUID sessionId, UUID parentId, Instant createdAt) {
+  static Entry turnStartEntry(Long id, Long sessionId, Long parentId, Instant createdAt) {
     return new Entry(id, sessionId, parentId, turnStartPayload(), createdAt);
   }
 
@@ -271,22 +273,22 @@ public final class StoreTestSupport {
    * 带 owner Thread 的 TURN_START，用于满足「consumed turn start ownerThreadId 必须等于 command threadId」的新契约。
    */
   static Entry turnStartEntry(
-      UUID id, UUID sessionId, UUID parentId, UUID ownerThreadId, Instant createdAt) {
+      Long id, Long sessionId, Long parentId, Long ownerThreadId, Instant createdAt) {
     return new Entry(id, sessionId, parentId, resolvedTurnStartPayload(ownerThreadId), createdAt);
   }
 
   public static Entry assistantEntry(
-      UUID id, UUID sessionId, UUID parentId, Instant createdAt, String... toolCallIds) {
+      Long id, Long sessionId, Long parentId, Instant createdAt, String... toolCallIds) {
     return new Entry(id, sessionId, parentId, assistantPayload(toolCallIds), createdAt);
   }
 
   static Entry toolResultEntry(
-      UUID id,
-      UUID sessionId,
-      UUID parentId,
+      Long id,
+      Long sessionId,
+      Long parentId,
       Instant createdAt,
-      UUID toolInvocationId,
-      UUID assistantEntryId,
+      Long toolInvocationId,
+      Long assistantEntryId,
       int callIndex,
       String toolCallId) {
     return new Entry(
@@ -305,12 +307,12 @@ public final class StoreTestSupport {
     return new TurnStartPayload(TurnStartReason.INPUT, branchSettings(), OWNER_THREAD_ID);
   }
 
-  public static EntryPayload resolvedTurnStartPayload(UUID ownerThreadId) {
+  public static EntryPayload resolvedTurnStartPayload(Long ownerThreadId) {
     return resolvedTurnStartPayload(ownerThreadId, List.of());
   }
 
   public static EntryPayload resolvedTurnStartPayload(
-      UUID ownerThreadId, List<ToolBinding> toolBindings) {
+      Long ownerThreadId, List<ToolBinding> toolBindings) {
     return TurnStartPayload.execution(
         TurnStartReason.INPUT,
         branchSettings(),
@@ -372,15 +374,15 @@ public final class StoreTestSupport {
 
   /** TOOL MESSAGE payload，其 metadata 与给定的 assistant entry / callIndex / call id 匹配。 */
   public static EntryPayload toolResultPayload(
-      UUID toolInvocationId, UUID assistantEntryId, int callIndex, String toolCallId) {
+      Long toolInvocationId, Long assistantEntryId, int callIndex, String toolCallId) {
     return toolResultPayload(
         toolInvocationId, assistantEntryId, callIndex, toolCallId, ToolResultStatus.SUCCEEDED);
   }
 
   /** TOOL MESSAGE payload，带显式 terminal status（必须精确映射所关联 invocation 的 status）。 */
   public static EntryPayload toolResultPayload(
-      UUID toolInvocationId,
-      UUID assistantEntryId,
+      Long toolInvocationId,
+      Long assistantEntryId,
       int callIndex,
       String toolCallId,
       ToolResultStatus status) {
@@ -389,8 +391,8 @@ public final class StoreTestSupport {
   }
 
   public static EntryPayload toolResultPayload(
-      UUID toolInvocationId,
-      UUID assistantEntryId,
+      Long toolInvocationId,
+      Long assistantEntryId,
       int callIndex,
       String toolCallId,
       ToolResultStatus status,
@@ -406,7 +408,7 @@ public final class StoreTestSupport {
 
   /** 用于 history-normalization 的合成 ToolResult entry；禁止关联真实 ToolInvocation。 */
   public static EntryPayload syntheticToolResultPayload(
-      UUID assistantEntryId, int callIndex, String toolCallId) {
+      Long assistantEntryId, int callIndex, String toolCallId) {
     ToolResultMessageContent content =
         new ToolResultMessageContent(
             toolCallId, "bash", "bash", List.of(new TextMessageContent("ok")), false, "{}");
@@ -422,7 +424,7 @@ public final class StoreTestSupport {
         new AgentMessage(AgentMessageRole.TOOL, List.of(content)), null, metadata);
   }
 
-  static ThreadState thread(UUID id, UUID sessionId, UUID headEntryId) {
+  static ThreadState thread(Long id, Long sessionId, Long headEntryId) {
     return threadState(id, sessionId, headEntryId, 1, 0, T0, T0);
   }
 
@@ -430,7 +432,7 @@ public final class StoreTestSupport {
    * 同一 Session 内的额外执行根 Thread（sibling / 多 Thread 场景）：名称由调用方显式给出，必须与同 Session 其他根不同， 否则违反 {@code
    * uk_harness_thread_root_name} 部分唯一索引。
    */
-  public static ThreadState siblingRoot(UUID id, UUID sessionId, UUID headEntryId, String name) {
+  public static ThreadState siblingRoot(Long id, Long sessionId, Long headEntryId, String name) {
     return threadState(id, sessionId, headEntryId, name, false, 1, 0, T0, T0);
   }
 
@@ -458,9 +460,9 @@ public final class StoreTestSupport {
   }
 
   public static ThreadState threadState(
-      UUID id,
-      UUID sessionId,
-      UUID headEntryId,
+      Long id,
+      Long sessionId,
+      Long headEntryId,
       long nextCommandSequence,
       long version,
       Instant createdAt,
@@ -479,9 +481,9 @@ public final class StoreTestSupport {
 
   /** 允许显式指定 YOLO runtime policy、next sequence / version 与时间的 ThreadState 构造。 */
   public static ThreadState threadState(
-      UUID id,
-      UUID sessionId,
-      UUID headEntryId,
+      Long id,
+      Long sessionId,
+      Long headEntryId,
       boolean yoloEnabled,
       long nextCommandSequence,
       long version,
@@ -501,9 +503,9 @@ public final class StoreTestSupport {
 
   /** 允许显式指定名称、YOLO runtime policy、next sequence / version 与时间的 ThreadState 构造。 */
   public static ThreadState threadState(
-      UUID id,
-      UUID sessionId,
-      UUID headEntryId,
+      Long id,
+      Long sessionId,
+      Long headEntryId,
       String name,
       boolean yoloEnabled,
       long nextCommandSequence,
@@ -533,7 +535,7 @@ public final class StoreTestSupport {
    * 命令 helper：构造签名为 {@code (threadId, sequence, idempotencyKey)} 的 ThreadCommand。 idempotencyKey
    * 必须为非空 UUID。
    */
-  public static ThreadCommand command(UUID threadId, long sequence, UUID idempotencyKey) {
+  public static ThreadCommand command(Long threadId, long sequence, UUID idempotencyKey) {
     UserMessageCommandPayload payload =
         new UserMessageCommandPayload(
             new AgentMessage(
@@ -552,12 +554,12 @@ public final class StoreTestSupport {
 
   /** NOTIFICATION 命令；其结构化结果必须与物化 NOTIFICATION Entry 完全一致。 */
   static ThreadCommand notificationCommand(
-      UUID threadId,
+      Long threadId,
       long sequence,
       UUID idempotencyKey,
       UUID notificationId,
       NotificationKind kind,
-      UUID sourceThreadId) {
+      Long sourceThreadId) {
     NotificationCommandPayload payload =
         new NotificationCommandPayload(
             new NotificationPayload(
@@ -575,7 +577,9 @@ public final class StoreTestSupport {
         null,
         null,
         null,
-        T0);
+        T0,
+        null,
+        CommandKeyKind.JOB_RESULT);
   }
 
   /** JOB_WAIT_REMINDER 携带固定步数预算；同一来源的命令与 Entry 得到相同预算。 */
@@ -587,7 +591,7 @@ public final class StoreTestSupport {
   }
 
   /** 只有 JOB_RESULT 携带回执；同一来源的命令与 Entry 得到相同回执。 */
-  private static JobReceipt jobReceipt(NotificationKind kind, UUID sourceThreadId) {
+  private static JobReceipt jobReceipt(NotificationKind kind, Long sourceThreadId) {
     if (kind != NotificationKind.JOB_RESULT) {
       return null;
     }
@@ -600,17 +604,18 @@ public final class StoreTestSupport {
         sourceThreadId,
         null,
         null,
-        null);
+        null,
+        JobSource.KK);
   }
 
   /** 物化到历史的 NOTIFICATION Entry。 */
   static Entry notificationEntry(
-      UUID id,
-      UUID sessionId,
-      UUID parentId,
+      Long id,
+      Long sessionId,
+      Long parentId,
       UUID notificationId,
       NotificationKind kind,
-      UUID sourceThreadId,
+      Long sourceThreadId,
       Instant createdAt) {
     return new Entry(
         id,
@@ -626,7 +631,7 @@ public final class StoreTestSupport {
   }
 
   /** 返回仅设置了 consumed marker 的 command；其余身份信息保持不变。 */
-  public static ThreadCommand withConsumedTurnStart(ThreadCommand command, UUID turnStartEntryId) {
+  public static ThreadCommand withConsumedTurnStart(ThreadCommand command, Long turnStartEntryId) {
     return command.markApplied(turnStartEntryId);
   }
 
@@ -642,15 +647,17 @@ public final class StoreTestSupport {
         null,
         stopRequestId,
         cancelledAt,
-        command.createdAt());
+        command.createdAt(),
+        null,
+        command.keyKind());
   }
 
   /** READY（非 terminal）或 CANCELLED（terminal）的 tool invocation。 */
   public static ToolInvocation toolInvocation(
-      UUID id,
-      UUID threadId,
-      UUID turnStartEntryId,
-      UUID assistantEntryId,
+      Long id,
+      Long threadId,
+      Long turnStartEntryId,
+      Long assistantEntryId,
       int callIndex,
       String toolCallId,
       ToolInvocationStatus status,
@@ -673,7 +680,8 @@ public final class StoreTestSupport {
         null,
         error,
         createdAt,
-        createdAt);
+        createdAt,
+        null);
   }
 
   /** 复制 invocation，仅替换冻结 binding 的 rendererKey。 */
@@ -709,15 +717,15 @@ public final class StoreTestSupport {
         invocation.result(),
         invocation.error(),
         invocation.createdAt(),
-        invocation.updatedAt());
+        invocation.updatedAt(),
+        null);
   }
 
   public static ExecutionSelection executionSelection() {
-    return new ExecutionSelection(
-        "builtin", "{\"modelId\":\"00000000-0000-0000-0000-000000000001\",\"variant\":\"v1\"}");
+    return new ExecutionSelection("builtin", "{\"modelId\":\"1\",\"variant\":\"v1\"}");
   }
 
-  public static final UUID AGENT_ID = new UUID(0L, 901L);
+  public static final Long AGENT_ID = TestIds.id(901);
 
   public static BranchSettings branchSettings() {
     return new BranchSettings(AGENT_ID, executionSelection());

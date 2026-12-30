@@ -23,7 +23,7 @@ func TestTempFileProtobufStream(t *testing.T) {
 	client, daemon := relayTestOuter(t, ctx, left, right)
 	defer client.Close()
 	defer daemon.Close()
-	manager, err := temp.Open(t.TempDir(), uuid.New())
+	manager, err := temp.Open(t.TempDir(), uuid.New(), productionEnvironmentID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,11 +33,11 @@ func TestTempFileProtobufStream(t *testing.T) {
 	digest := sha256.Sum256(content)
 	size := int64(len(content))
 	open := &protocol.FileOpen{Mode: "upload", Name: "file.txt", Size: &size, Sha256: hex.EncodeToString(digest[:]), MediaType: "text/plain"}
-	const receiptID = "affeaffe-0000-4000-8000-000000000000"
+	const receiptID int64 = 9007199254740993
 	var published temp.Receipt
-	report := func(_ context.Context, receipt temp.Receipt, name, media string) (string, error) {
+	report := func(_ context.Context, receipt temp.Receipt, name, media string) (int64, error) {
 		if name != open.Name || media != open.MediaType || receipt.SHA256 != open.Sha256 || receipt.Size != size {
-			return "", errors.New("unexpected publication facts")
+			return 0, errors.New("unexpected publication facts")
 		}
 		published = receipt
 		return receiptID, nil
@@ -105,16 +105,16 @@ func TestTempFileProtobufStream(t *testing.T) {
 	if _, _, _, err := manager.LookupUpload(grant.key); !errors.Is(err, temp.ErrNotPublished) {
 		t.Fatalf("digest mismatch published: %v", err)
 	}
-	if got, _ := exchange(grant, open, func(context.Context, temp.Receipt, string, string) (string, error) {
-		return "", errors.New("Studio disconnected")
+	if got, _ := exchange(grant, open, func(context.Context, temp.Receipt, string, string) (int64, error) {
+		return 0, errors.New("Studio disconnected")
 	}, content, "SEND"); got.Status != "REPORT_UNAVAILABLE" {
 		t.Fatalf("failed report result = %s", got.Status)
 	}
 	status := &protocol.FileOpen{Mode: "status"}
-	if got, _ := exchange(grant, status, report, nil, "RESULT"); got.Status != "COMPLETE" || got.ReceiptId != receiptID {
+	if got, _ := exchange(grant, status, report, nil, "RESULT"); got.Status != "COMPLETE" || got.GetReceiptId() != receiptID {
 		t.Fatalf("status result = %v", got)
 	}
-	if got, _ := exchange(grant, open, report, nil, "RESULT"); got.Status != "COMPLETE" || got.ReceiptId != receiptID {
+	if got, _ := exchange(grant, open, report, nil, "RESULT"); got.Status != "COMPLETE" || got.GetReceiptId() != receiptID {
 		t.Fatalf("replay result = %v", got)
 	}
 	readGrant := tempFileGrant{entryID: published.EntryID}

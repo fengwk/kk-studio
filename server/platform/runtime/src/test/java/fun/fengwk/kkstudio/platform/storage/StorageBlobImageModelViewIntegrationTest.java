@@ -21,7 +21,6 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.util.List;
-import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -32,9 +31,9 @@ import java.util.concurrent.TimeUnit;
 /** 原图零引用后的派生图释放由后台回收逐轮完成，并与视图登记按统一锁序并发。 */
 class StorageBlobImageModelViewIntegrationTest extends PostgresSpringTestSupport {
 
-  private static final UUID SOURCE = UUID.fromString("20000000-0000-4000-8000-000000000001");
-  private static final UUID VIEW = UUID.fromString("10000000-0000-4000-8000-000000000001");
-  private static final UUID CHAINED_VIEW = UUID.fromString("10000000-0000-4000-8000-000000000002");
+  private static final Long SOURCE = 201L;
+  private static final Long VIEW = 101L;
+  private static final Long CHAINED_VIEW = 102L;
 
   @Autowired private StorageBlobManager blobs;
   @Autowired private StorageBlobRepository repository;
@@ -181,16 +180,16 @@ class StorageBlobImageModelViewIntegrationTest extends PostgresSpringTestSupport
     assertEquals(0, blobCount(SOURCE));
   }
 
-  private void insertBlob(UUID id, long refCount) {
+  private void insertBlob(Long id, long refCount) {
     jdbc.update(
         "insert into storage_blob(id, sha256, size_bytes, media_type, ref_count)"
             + " values (?, ?, 1, 'image/png', ?)",
         id,
-        id.toString().replace("-", "") + "0".repeat(32),
+        "%064x".formatted(id),
         refCount);
   }
 
-  private void insertView(UUID sourceBlobId, UUID viewBlobId) {
+  private void insertView(Long sourceBlobId, Long viewBlobId) {
     jdbc.update(
         "insert into storage_image_model_view (source_blob_id, image_tier, view_blob_id,"
             + " original_width, original_height, display_width, display_height)"
@@ -199,24 +198,24 @@ class StorageBlobImageModelViewIntegrationTest extends PostgresSpringTestSupport
         viewBlobId);
   }
 
-  private long refCount(UUID blobId) {
+  private long refCount(Long blobId) {
     return jdbc.queryForObject(
         "select ref_count from storage_blob where id = ?", Long.class, blobId);
   }
 
-  private int blobCount(UUID blobId) {
+  private int blobCount(Long blobId) {
     return jdbc.queryForObject(
         "select count(*) from storage_blob where id = ?", Integer.class, blobId);
   }
 
-  private int viewCount(UUID sourceBlobId) {
+  private int viewCount(Long sourceBlobId) {
     return jdbc.queryForObject(
         "select count(*) from storage_image_model_view where source_blob_id = ?",
         Integer.class,
         sourceBlobId);
   }
 
-  private static void lockView(Connection connection, UUID viewId) throws Exception {
+  private static void lockView(Connection connection, Long viewId) throws Exception {
     try (PreparedStatement statement =
         connection.prepareStatement("select id from storage_blob where id = ? for update")) {
       statement.setObject(1, viewId);

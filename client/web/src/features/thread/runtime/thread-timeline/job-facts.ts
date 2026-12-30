@@ -1,3 +1,4 @@
+import { isCanonicalPositiveSigned64 } from '@/shared/lib/decimal'
 import { JOB_KIND_VALUES, JOB_STATUS_VALUES, type JobKind, type JobStatus } from '@/shared/api/generated/contracts'
 import { isRecord, nonBlank } from '@/shared/lib/value'
 
@@ -53,7 +54,7 @@ export function parseJobWaitReminder(value: unknown): JobWaitReminder | null {
 export function parseJobStarted(value: unknown): JobStarted | null {
   if (!isRecord(value) || value.kind !== 'job.started' || !nonBlank(value.jobId) || !nonBlank(value.title)
     || !JOB_KIND_VALUES.includes(value.jobKind as JobKind)
-    || (value.threadId !== undefined && typeof value.threadId !== 'string')
+    || (value.threadId !== undefined && !isCanonicalPositiveSigned64(value.threadId))
     || (value.deadlineAt !== undefined && (typeof value.deadlineAt !== 'number' || !Number.isFinite(value.deadlineAt)))) return null
   return { kind: 'job.started', jobId: value.jobId, jobKind: value.jobKind as JobKind, title: value.title,
     ...(typeof value.threadId === 'string' ? { threadId: value.threadId } : {}),

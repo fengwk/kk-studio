@@ -393,8 +393,8 @@ class AnthropicErrorHandlingTest {
   private static ProviderRequest createTestRequest(String providerName, String modelName) {
     ModelDescriptor model =
         new ModelDescriptor(
-            providerName,
-            modelName,
+            9007199254741003L,
+            9007199254741003L,
             modelName,
             Set.of(ModelInputModality.TEXT),
             true,

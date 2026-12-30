@@ -54,6 +54,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
+import fun.fengwk.kkstudio.harness.api.job.JobSource;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
@@ -68,6 +69,7 @@ import fun.fengwk.kkstudio.harness.model.ModelFailureMetadata;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolDefinition;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.tool.AgentToolDefinition;
 import fun.fengwk.kkstudio.harness.tool.EnvironmentSupport;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
@@ -80,24 +82,23 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 import java.util.function.Function;
 
 /** history Entry payload codec：标准形态、严格边界拒绝与老字段拒绝。 */
 class HistoryEntryPayloadJsonCodecTest {
-  private static final UUID OWNER_THREAD_ID = new UUID(0L, 1L);
-  private static final UUID CODING_AGENT_ID = new UUID(0L, 0xa1L);
-  private static final String CODING_AGENT_ID_JSON = "00000000-0000-0000-0000-0000000000a1";
+  private static final Long OWNER_THREAD_ID = TestIds.id(1L);
+  private static final Long CODING_AGENT_ID = TestIds.id(0xa1L);
+  private static final String CODING_AGENT_ID_JSON = "161";
 
-  private static final String UUID_2 = "00000000-0000-0000-0000-000000000002";
-  private static final String UUID_7 = "00000000-0000-0000-0000-000000000007";
+  private static final String ID_2 = "2";
+  private static final String ID_7 = "7";
   private static final HistoryEntryPayloadJsonCodec CODEC = new HistoryEntryPayloadJsonCodec();
 
   /** 毫秒精度错误指向实际无效的时间字段。 */
   @Test
   void attemptFailurePayloadNamesInvalidTimestamp() {
     ModelAttemptSnapshot attempt = new ModelAttemptSnapshot(1, 7, "partial", "thinking");
-    ModelSelection model = ModelSelection.model("model", "v1");
+    ModelSelection model = ModelSelection.model(21L, "v1");
     AssistantError error = new AssistantError("TRANSIENT", "down");
     Instant time = Instant.parse("2026-01-01T00:00:02Z");
     IllegalArgumentException requestedError =
@@ -169,8 +170,7 @@ class HistoryEntryPayloadJsonCodecTest {
                 AgentMessageRole.USER,
                 List.of(
                     new TextMessageContent("hello"),
-                    ResourceMessageContent.media(
-                        UUID.fromString("0fb32eb4-2635-46ed-8e2e-4a4c3f5e1d01"), "reference.mp4"))),
+                    ResourceMessageContent.media(TestIds.key(1000L), "reference.mp4"))),
             null,
             null);
     EntryPayload assistant =
@@ -180,12 +180,12 @@ class HistoryEntryPayloadJsonCodecTest {
             toolMessage("call-1"),
             null,
             new ToolResultMetadata(
-                new UUID(0L, 41L), id(2L), 0, ToolResultStatus.SUCCEEDED, null, null));
+                TestIds.id(41L), id(2L), 0, ToolResultStatus.SUCCEEDED, null, null));
     EntryPayload custom = new CustomMessagePayload(user("system"));
     EntryPayload attemptFailure =
         new ModelAttemptFailurePayload(
             new ModelAttemptSnapshot(1, 7, "partial", "thinking"),
-            ModelSelection.model("model", "v1"),
+            ModelSelection.model(21L, "v1"),
             null,
             new AssistantError("TRANSIENT", "down"),
             Instant.parse("2026-01-01T00:00:02Z"));
@@ -223,8 +223,8 @@ class HistoryEntryPayloadJsonCodecTest {
   /** ToolResult metadata 只编码 durable 事实，字段集合固定。 */
   @Test
   void encodesToolResultMetadataWithExactFieldSetAndValues() {
-    UUID invocationId = new UUID(0L, 41L);
-    UUID assistantEntryId = new UUID(0L, 7L);
+    Long invocationId = TestIds.id(41L);
+    Long assistantEntryId = TestIds.id(7L);
     MessagePayload payload =
         new MessagePayload(
             toolMessage("call-1"),
@@ -325,7 +325,7 @@ class HistoryEntryPayloadJsonCodecTest {
             GenerationStopReason.COMPLETE,
             new ModelUsage(1L, 2L, 0L, 0L, Map.of(), 0L, 3L),
             null,
-            ModelSelection.model("actual-model", "high"),
+            ModelSelection.model(22L, "high"),
             Instant.parse("2026-01-01T00:00:05Z"),
             "priority",
             "high",
@@ -354,13 +354,13 @@ class HistoryEntryPayloadJsonCodecTest {
   void roundTripsAnsweredToolResultReceiptInsideMetadata() {
     ToolResultMetadata metadata =
         new ToolResultMetadata(
-            new UUID(0L, 31L),
-            new UUID(0L, 7L),
+            TestIds.id(31L),
+            TestIds.id(7L),
             0,
             ToolResultStatus.SUCCEEDED,
             null,
             new ToolInputReceipt(
-                new UUID(0L, 21L), new UUID(0L, 77L), Instant.parse("2026-09-27T00:00:00Z")));
+                TestIds.key(21L), TestIds.id(77L), Instant.parse("2026-09-27T00:00:00Z")));
     MessagePayload payload =
         new MessagePayload(
             new AgentMessage(
@@ -380,9 +380,14 @@ class HistoryEntryPayloadJsonCodecTest {
 
     assertTrue(
         encoded.contains(
-            "\"inputReceipt\":{\"submissionId\":\"00000000-0000-0000-0000-000000000015\",\"actorId\":\"00000000-0000-0000-0000-00000000004d\""));
-    assertTrue(encoded.contains("\"invocationId\":\"00000000-0000-0000-0000-00000000001f\""));
+            "\"inputReceipt\":{\"submissionId\":\"00000000-0000-0000-0000-000000000015\",\"actorId\":\"77\""));
+    assertTrue(encoded.contains("\"invocationId\":\"31\""));
     assertEquals(payload, CODEC.decode(EntryType.MESSAGE, encoded));
+    for (String invalid : List.of("77", "\"077\"", "\"0\"", "\"9223372036854775808\"")) {
+      String malformed = encoded.replace("\"actorId\":\"77\"", "\"actorId\":" + invalid);
+      assertThrows(
+          IllegalArgumentException.class, () -> CODEC.decode(EntryType.MESSAGE, malformed));
+    }
     // 没有回执的元数据仍然编码为显式 null，并保持往返。
     MessagePayload withoutReceipt =
         new MessagePayload(
@@ -398,7 +403,7 @@ class HistoryEntryPayloadJsonCodecTest {
                         "{}"))),
             null,
             new ToolResultMetadata(
-                new UUID(0L, 41L), new UUID(0L, 7L), 0, ToolResultStatus.SUCCEEDED, null, null));
+                TestIds.id(41L), TestIds.id(7L), 0, ToolResultStatus.SUCCEEDED, null, null));
     assertEquals(withoutReceipt, CODEC.decode(EntryType.MESSAGE, CODEC.encode(withoutReceipt)));
     assertTrue(CODEC.encode(withoutReceipt).contains("\"inputReceipt\":null"));
   }
@@ -424,7 +429,7 @@ class HistoryEntryPayloadJsonCodecTest {
 
     ToolResultMetadata metadata =
         new ToolResultMetadata(
-            new UUID(0L, 41L), new UUID(0L, 7L), 0, ToolResultStatus.SUCCEEDED, null, null);
+            TestIds.id(41L), TestIds.id(7L), 0, ToolResultStatus.SUCCEEDED, null, null);
 
     MessagePayload payload =
         new MessagePayload(
@@ -532,7 +537,7 @@ class HistoryEntryPayloadJsonCodecTest {
         CODEC.encode(new CustomMessagePayload(user("sys"))));
     assertEquals(
         "{\"turnStartEntryId\":\""
-            + UUID_7
+            + ID_7
             + "\",\"outcome\":\"COMPLETED\",\"continueModel\":true,"
             + "\"reason\":null}",
         CODEC.encode(new TurnEndPayload(id(7L), TurnEndOutcome.COMPLETED, true, null)));
@@ -556,14 +561,14 @@ class HistoryEntryPayloadJsonCodecTest {
         CODEC.encode(new MessagePayload(user("hi"), null, null)));
     assertEquals(
         "{\"attempt\":{\"attempt\":1,\"sequence\":7,\"text\":\"partial\",\"thinking\":\"\"},"
-            + "\"model\":{\"modelRef\":\"model\",\"variant\":\"v1\"},"
+            + "\"model\":{\"modelRef\":\"21\",\"variant\":\"v1\"},"
             + "\"requestedAt\":null,"
             + "\"error\":{\"code\":\"TRANSIENT\",\"message\":\"down\"},"
             + "\"retryAt\":\"2026-01-01T00:00:02Z\"}",
         CODEC.encode(
             new ModelAttemptFailurePayload(
                 new ModelAttemptSnapshot(1, 7, "partial", ""),
-                ModelSelection.model("model", "v1"),
+                ModelSelection.model(21L, "v1"),
                 null,
                 new AssistantError("TRANSIENT", "down"),
                 Instant.parse("2026-01-01T00:00:02Z"))));
@@ -582,9 +587,9 @@ class HistoryEntryPayloadJsonCodecTest {
         new TurnIdentity(
             id(3L),
             id(4L),
-            new UUID(0L, 999L),
+            TestIds.id(999L),
             new TurnIdentity.AgentRef(CODING_AGENT_ID, id(5L), "fake"),
-            new TurnIdentity.Placement(id(6L), new UUID(0L, 998L), "/work"),
+            new TurnIdentity.Placement(id(6L), TestIds.id(998L), "/work"),
             List.of(),
             11L);
     TurnStartPayload payload =
@@ -594,7 +599,7 @@ class HistoryEntryPayloadJsonCodecTest {
     assertTrue(encoded.contains("\"identity\":\"" + identity.controlId() + "\""));
     assertFalse(encoded.contains("spaceId"));
     assertFalse(encoded.contains("delegationPath"));
-    Function<UUID, TurnIdentity> resolver = Map.of(identity.controlId(), identity)::get;
+    Function<Long, TurnIdentity> resolver = Map.of(identity.controlId(), identity)::get;
     assertEquals(payload, CODEC.decode(EntryType.TURN_START, encoded, resolver));
     assertEquals(
         payload,
@@ -620,12 +625,12 @@ class HistoryEntryPayloadJsonCodecTest {
         new TurnIdentity(
             id(3L),
             id(4L),
-            new UUID(0L, 999L),
+            TestIds.id(999L),
             new TurnIdentity.AgentRef(CODING_AGENT_ID, id(5L), "local"),
-            new TurnIdentity.Placement(id(6L), new UUID(0L, 998L), "/work"),
+            new TurnIdentity.Placement(id(6L), TestIds.id(998L), "/work"),
             List.of(),
             11L);
-    Function<UUID, TurnIdentity> resolver = Map.of(identity.controlId(), identity)::get;
+    Function<Long, TurnIdentity> resolver = Map.of(identity.controlId(), identity)::get;
     var user = AgentMessage.user("native input");
     var launch = new NativeLaunchPayload(identity, settings(), OWNER_THREAD_ID, List.of(user));
     String launchJson = CODEC.encode(launch);
@@ -673,30 +678,28 @@ class HistoryEntryPayloadJsonCodecTest {
         sharedTerminal, CODEC.decode(EntryType.NATIVE_TERMINAL, CODEC.encode(sharedTerminal)));
   }
 
-  /** identity 只接受 canonical UUID 字符串引用；旧整包对象、错误类型与非规范 UUID 一律拒绝。 */
+  /** identity 只接受 规范正十进制字符串引用；旧整包对象、错误类型与非规范十进制 一律拒绝。 */
   @Test
   void turnStartRejectsLegacyOrMalformedIdentityReferences() {
     var identity =
         new TurnIdentity(
             id(3L),
             id(4L),
-            new UUID(0L, 999L),
+            TestIds.id(999L),
             new TurnIdentity.AgentRef(CODING_AGENT_ID, id(5L), "fake"),
-            new TurnIdentity.Placement(id(6L), new UUID(0L, 998L), "/work"),
+            new TurnIdentity.Placement(id(6L), TestIds.id(998L), "/work"),
             List.of(),
             11L);
     ObjectNode encoded =
         CODEC.encodeNode(
             new TurnStartPayload(TurnStartReason.INPUT, settings(), OWNER_THREAD_ID, identity));
-    Map<UUID, TurnIdentity> snapshots = Map.of(identity.controlId(), identity);
+    Map<Long, TurnIdentity> snapshots = Map.of(identity.controlId(), identity);
     for (ObjectNode value :
         List.of(
             withIdentityValue(encoded, HarnessJson.STRICT_DECIMAL.valueToTree(identity)),
             withIdentityValue(encoded, JsonNodeFactory.instance.textNode("not-a-uuid")),
             withIdentityValue(
-                encoded,
-                JsonNodeFactory.instance.textNode(
-                    identity.controlId().toString().replace("-", ""))),
+                encoded, JsonNodeFactory.instance.textNode("0" + identity.controlId())),
             withIdentityValue(encoded, JsonNodeFactory.instance.numberNode(1)))) {
       assertThrows(
           IllegalArgumentException.class,
@@ -716,7 +719,7 @@ class HistoryEntryPayloadJsonCodecTest {
         new TurnIdentity(
             id(3L),
             id(4L),
-            new UUID(0L, 999L),
+            TestIds.id(999L),
             new TurnIdentity.AgentRef(id(99L), id(5L), "fake"),
             null,
             List.of(),
@@ -988,7 +991,7 @@ class HistoryEntryPayloadJsonCodecTest {
         () ->
             CODEC.decode(
                 EntryType.TURN_END,
-                turnEndWith("{\"turnStartEntryId\":\"" + UUID_7 + "\",\"outcome\":\"FOO\",")));
+                turnEndWith("{\"turnStartEntryId\":\"" + ID_7 + "\",\"outcome\":\"FOO\",")));
     assertThrows(
         IllegalArgumentException.class,
         () ->
@@ -1014,7 +1017,7 @@ class HistoryEntryPayloadJsonCodecTest {
                 EntryType.TURN_END,
                 turnEndWith(
                     "{\"turnStartEntryId\":\""
-                        + UUID_7
+                        + ID_7
                         + "\",\"outcome\":\"COMPLETED\","
                         + "\"continueModel\":true,\"reason\":5,")));
     assertThrows(
@@ -1024,7 +1027,7 @@ class HistoryEntryPayloadJsonCodecTest {
                 EntryType.TURN_END,
                 turnEndWith(
                     "{\"turnStartEntryId\":\""
-                        + UUID_7
+                        + ID_7
                         + "\",\"outcome\":\"COMPLETED\","
                         + "\"continueModel\":true,\"reason\":null,\"closeRequestId\":5}")));
     assertThrows(
@@ -1033,7 +1036,7 @@ class HistoryEntryPayloadJsonCodecTest {
             CODEC.decode(
                 EntryType.TURN_END,
                 "{\"turnStartEntryId\":\""
-                    + UUID_7
+                    + ID_7
                     + "\",\"outcome\":\"COMPLETED\",\"continueModel\":true,"
                     + "\"reason\":null,\"closeRequestId\":\" close\"}"));
     assertThrows(
@@ -1056,14 +1059,14 @@ class HistoryEntryPayloadJsonCodecTest {
             + "\"error\":false,\"detailsJson\":\"{}\"}]},\"assistantMetadata\":null,";
     String realMetadata =
         "{\"assistantEntryId\":\""
-            + UUID_2
+            + ID_2
             + "\",\"callIndex\":0,\"status\":\"SUCCEEDED\",\"reason\":null,"
             + "\"inputReceipt\":null,\"invocationId\":\""
-            + UUID_7
+            + ID_7
             + "\"}";
     String syntheticMetadata =
         "{\"assistantEntryId\":\""
-            + UUID_2
+            + ID_2
             + "\",\"callIndex\":1,\"status\":\"UNKNOWN\",\"reason\":\"HISTORY_CUT\","
             + "\"inputReceipt\":null,\"invocationId\":null}";
     String validReal = toolMessagePrefix + "\"toolResultMetadata\":" + realMetadata + "}";
@@ -1082,9 +1085,9 @@ class HistoryEntryPayloadJsonCodecTest {
     assertToolResultRejected(
         toolMessagePrefix
             + "\"toolResultMetadata\":"
-            + realMetadata.replace(UUID_2, "not-a-uuid")
+            + realMetadata.replace(ID_2, "not-a-uuid")
             + "}",
-        "toolResultMetadata.assistantEntryId must be a canonical UUID: not-a-uuid");
+        "toolResultMetadata.assistantEntryId must be a canonical positive decimal: not-a-uuid");
     assertToolResultRejected(
         toolMessagePrefix
             + "\"toolResultMetadata\":"
@@ -1112,21 +1115,21 @@ class HistoryEntryPayloadJsonCodecTest {
     assertToolResultRejected(
         toolMessagePrefix
             + "\"toolResultMetadata\":"
-            + realMetadata.replace("\"invocationId\":\"" + UUID_7 + "\"", "\"invocationId\":123")
+            + realMetadata.replace("\"invocationId\":\"" + ID_7 + "\"", "\"invocationId\":123")
             + "}",
         "toolResultMetadata.invocationId must be text or null");
     assertToolResultRejected(
         toolMessagePrefix
             + "\"toolResultMetadata\":"
-            + realMetadata.replace(UUID_7, "not-a-uuid")
+            + realMetadata.replace(ID_7, "not-a-uuid")
             + "}",
-        "toolResultMetadata.invocationId must be a canonical UUID: not-a-uuid");
+        "toolResultMetadata.invocationId must be a canonical positive decimal: not-a-uuid");
     assertToolResultRejected(
         toolMessagePrefix
             + "\"toolResultMetadata\":"
             + realMetadata.replace(
-                "\"assistantEntryId\":\"" + UUID_2 + "\",",
-                "\"assistantEntryId\":\"" + UUID_2 + "\",\"toolCallId\":\"call-1\",")
+                "\"assistantEntryId\":\"" + ID_2 + "\",",
+                "\"assistantEntryId\":\"" + ID_2 + "\",\"toolCallId\":\"call-1\",")
             + "}",
         "toolResultMetadata unexpected fields: [assistantEntryId, toolCallId, callIndex, status, "
             + "reason, inputReceipt, invocationId] (expected "
@@ -1154,14 +1157,14 @@ class HistoryEntryPayloadJsonCodecTest {
     assertToolResultRejected(
         toolMessagePrefix
             + "\"toolResultMetadata\":"
-            + realMetadata.replace("\"invocationId\":\"" + UUID_7 + "\"", "\"invocationId\":null")
+            + realMetadata.replace("\"invocationId\":\"" + ID_7 + "\"", "\"invocationId\":null")
             + "}",
         "real tool results must carry the originating invocation id");
     assertToolResultRejected(
         toolMessagePrefix
             + "\"toolResultMetadata\":"
             + syntheticMetadata.replace(
-                "\"invocationId\":null", "\"invocationId\":\"" + UUID_7 + "\"")
+                "\"invocationId\":null", "\"invocationId\":\"" + ID_7 + "\"")
             + "}",
         "synthetic tool results must not carry an invocation id");
     assertToolResultRejected(
@@ -1176,8 +1179,8 @@ class HistoryEntryPayloadJsonCodecTest {
             + syntheticMetadata.replace(
                 "\"inputReceipt\":null",
                 "\"inputReceipt\":{\"submissionId\":\""
-                    + UUID_7
-                    + "\",\"actorId\":\"00000000-0000-0000-0000-00000000004d\",\"acceptedAt\":\"2026-09-27T00:00:00Z\"}")
+                    + TestIds.key(7)
+                    + "\",\"actorId\":\"77\",\"acceptedAt\":\"2026-09-27T00:00:00Z\"}")
             + "}",
         "synthetic tool results must not carry an input receipt");
     assertToolResultRejected(
@@ -1281,9 +1284,9 @@ class HistoryEntryPayloadJsonCodecTest {
   void roundTripsNotificationPayloadWithStrictFieldOrder() {
     NotificationPayload payload =
         new NotificationPayload(
-            new UUID(0L, 21L),
+            TestIds.key(21L),
             NotificationKind.JOB_RESULT,
-            new UUID(0L, 7L),
+            TestIds.id(7L),
             new JobReceipt(
                 "job",
                 JobKind.SUBAGENT,
@@ -1293,23 +1296,24 @@ class HistoryEntryPayloadJsonCodecTest {
                 null,
                 null,
                 null,
-                null),
+                null,
+                JobSource.NATIVE),
             null);
     String json = CODEC.encode(payload);
     assertEquals(
         "{\"notificationId\":\"00000000-0000-0000-0000-000000000015\","
             + "\"kind\":\"JOB_RESULT\","
-            + "\"sourceThreadId\":\"00000000-0000-0000-0000-000000000007\","
-            + "\"job\":{\"jobId\":\"job\",\"kind\":\"SUBAGENT\",\"status\":\"COMPLETED\",\"title\":\"agent\"}}",
+            + "\"sourceThreadId\":\"7\","
+            + "\"job\":{\"jobId\":\"job\",\"source\":\"NATIVE\",\"kind\":\"SUBAGENT\",\"status\":\"COMPLETED\",\"title\":\"agent\"}}",
         json);
     assertEquals(payload, CODEC.decode(EntryType.NOTIFICATION, json));
     assertEquals(payload, CODEC.decodeNode(EntryType.NOTIFICATION, CODEC.encodeNode(payload)));
     // 通知类型是受限枚举：JOB_WAIT_REMINDER 精确编码等待时间与直接 Job 列表。
     NotificationPayload budget =
         new NotificationPayload(
-            new UUID(0L, 22L),
+            TestIds.key(22L),
             NotificationKind.JOB_WAIT_REMINDER,
-            new UUID(0L, 7L),
+            TestIds.id(7L),
             null,
             new JobWaitReminder(
                 3, List.of(new JobWaitReminder.Item("job", JobKind.SHELL, 5, "Shell job"))));
@@ -1317,7 +1321,7 @@ class HistoryEntryPayloadJsonCodecTest {
     assertEquals(
         "{\"notificationId\":\"00000000-0000-0000-0000-000000000016\","
             + "\"kind\":\"JOB_WAIT_REMINDER\","
-            + "\"sourceThreadId\":\"00000000-0000-0000-0000-000000000007\","
+            + "\"sourceThreadId\":\"7\","
             + "\"waitReminder\":{\"elapsedMinutes\":3,\"jobs\":[{\"id\":\"job\",\"kind\":\"SHELL\",\"elapsedMinutes\":5,\"title\":\"Shell job\"}]}}",
         budgetJson);
     assertEquals(budget, CODEC.decode(EntryType.NOTIFICATION, budgetJson));
@@ -1328,9 +1332,9 @@ class HistoryEntryPayloadJsonCodecTest {
   void rejectsNotificationMissingUnknownOrWrongTypedFields() {
     String id21 = "\"notificationId\":\"00000000-0000-0000-0000-000000000015\"";
     String kind = "\"kind\":\"JOB_RESULT\"";
-    String id7 = "\"sourceThreadId\":\"00000000-0000-0000-0000-000000000007\"";
+    String id7 = "\"sourceThreadId\":\"7\"";
     String jobValue =
-        "{\"jobId\":\"job\",\"kind\":\"SUBAGENT\",\"status\":\"COMPLETED\",\"title\":\"t\"}";
+        "{\"jobId\":\"job\",\"source\":\"NATIVE\",\"kind\":\"SUBAGENT\",\"status\":\"COMPLETED\",\"title\":\"t\"}";
     String job = "\"job\":" + jobValue;
     String budgetKind = "\"kind\":\"JOB_WAIT_REMINDER\"";
     String reminder =
@@ -1390,10 +1394,10 @@ class HistoryEntryPayloadJsonCodecTest {
     }
   }
 
-  /** TURN_END 的 requiredPositiveId / nullablePositiveId 只接受 canonical UUID 文本：短写与大写都被拒绝。 */
+  /** TURN_END 的 requiredPositiveId / nullablePositiveId 只接受 规范正十进制文本：前导零和显式正号都被拒绝。 */
   @Test
-  void rejectsNonCanonicalUuidText() {
-    for (String nonCanonical : List.of("1-1-1-1-1", "00000000-0000-0000-0000-00000000000A")) {
+  void rejectsNonCanonicalDecimalIdText() {
+    for (String nonCanonical : List.of("01", "+10", "0", "-1", "9223372036854775808")) {
       assertThrows(
           IllegalArgumentException.class,
           () ->
@@ -1410,7 +1414,7 @@ class HistoryEntryPayloadJsonCodecTest {
                   EntryType.TURN_END,
                   turnEndWith(
                       "{\"turnStartEntryId\":\""
-                          + UUID_7
+                          + ID_7
                           + "\",\"outcome\":\"COMPLETED\","
                           + "\"continueModel\":true,\"reason\":null,\"closeRequestId\":\""
                           + nonCanonical

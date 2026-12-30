@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
+import static fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessStoreFixture.nextFixtureId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -9,7 +10,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
@@ -52,7 +52,7 @@ import java.util.stream.Stream;
  * <p>核心验证点：
  *
  * <ul>
- *   <li><b>根对身份与隔离</b>：回执集合以 {@code (rootThreadId, rootStopRequestId)} 标识；不同执行树复用同一请求 UUID 时各自读取
+ *   <li><b>根对身份与隔离</b>：回执集合以 {@code (rootThreadId, rootStopRequestId)} 标识；不同执行树复用同一请求 Long 时各自读取
  *       只返回本树集合，派生身份不互相串回执；
  *   <li><b>往返保真</b>：{@code cancelledInputs}（USER_MESSAGE）经 jsonb 往返后 sequence、idempotencyKey 与
  *       payload 精确保持；
@@ -78,20 +78,20 @@ class PostgresqlStopReceiptTest {
 
   /** 三层执行树：root -> child -> grandChild，共享同一 Session 与 head Entry。 */
   private record Tree(
-      UUID sessionId,
-      UUID rootEntryId,
-      UUID rootThreadId,
-      UUID childThreadId,
-      UUID grandChildThreadId) {}
+      Long sessionId,
+      Long rootEntryId,
+      Long rootThreadId,
+      Long childThreadId,
+      Long grandChildThreadId) {}
 
   private Tree seedTree(String label) {
     return store.transaction(
         tx -> {
-          UUID sessionId = tx.nextId();
-          UUID rootEntryId = tx.nextId();
-          UUID rootThreadId = tx.nextId();
-          UUID childThreadId = tx.nextId();
-          UUID grandChildThreadId = tx.nextId();
+          Long sessionId = tx.nextId();
+          Long rootEntryId = tx.nextId();
+          Long rootThreadId = tx.nextId();
+          Long childThreadId = tx.nextId();
+          Long grandChildThreadId = tx.nextId();
           tx.sessions().insert(StoreTestSupport.session(sessionId));
           tx.entries().insert(StoreTestSupport.rootEntry(rootEntryId, sessionId));
           tx.threads()
@@ -119,11 +119,11 @@ class PostgresqlStopReceiptTest {
   }
 
   private static ThreadState thread(
-      UUID id,
-      UUID sessionId,
-      UUID parentThreadId,
-      UUID rootThreadId,
-      UUID headEntryId,
+      Long id,
+      Long sessionId,
+      Long parentThreadId,
+      Long rootThreadId,
+      Long headEntryId,
       String name) {
     return new ThreadState(
         id,
@@ -146,19 +146,19 @@ class PostgresqlStopReceiptTest {
 
   /** 锁定真实执行树根、停止目标与集合内全部 Thread（升序），随后插入给定回执集合。 */
   private void insertReceipts(
-      UUID rootThreadId, UUID rootStopRequestId, List<StoppedThreadReceipt> receipts) {
-    List<UUID> threadIds =
+      Long rootThreadId, UUID rootStopRequestId, List<StoppedThreadReceipt> receipts) {
+    List<Long> threadIds =
         Stream.concat(
                 Stream.of(rootThreadId), receipts.stream().map(StoppedThreadReceipt::threadId))
             .distinct()
-            .sorted(UuidOrder.COMPARATOR)
+            .sorted()
             .toList();
     StoreTestSupport.inTransaction(
         store,
         tx -> {
-          List<UUID> chain = tx.threads().findAncestorChain(rootThreadId);
+          List<Long> chain = tx.threads().findAncestorChain(rootThreadId);
           tx.threads().lockTree(chain.isEmpty() ? rootThreadId : chain.get(chain.size() - 1));
-          for (UUID threadId : threadIds) {
+          for (Long threadId : threadIds) {
             tx.threads().lock(threadId).orElseThrow();
           }
           seedCancelledCommands(tx, receipts);
@@ -218,14 +218,14 @@ class PostgresqlStopReceiptTest {
   }
 
   private static ThreadCommand queuedCommand(
-      UUID threadId, long sequence, UUID idempotencyKey, ThreadCommandPayload payload) {
+      Long threadId, long sequence, UUID idempotencyKey, ThreadCommandPayload payload) {
     return new ThreadCommand(
         threadId, sequence, payload, idempotencyKey, HASH, null, null, null, StoreTestSupport.T0);
   }
 
   @Test
   void stopReceiptRoundTripPersistsIdentityAndCancelledInputs() {
-    // 测试意图：根对身份下三类回执可往返读取，集合按 Thread UUID 升序返回，cancelledInputs 的 USER_MESSAGE 精确还原。
+    // 测试意图：根对身份下三类回执可往返读取，集合按 Thread Long 升序返回，cancelledInputs 的 USER_MESSAGE 精确还原。
     Tree tree = seedTree("tree");
     UUID rootStopRequestId = UUID.randomUUID();
     UUID childStopRequestId = UUID.randomUUID();
@@ -286,10 +286,10 @@ class PostgresqlStopReceiptTest {
         List.of(childReceipt),
         store.transaction(tx -> tx.stops().loadByThread(tree.childThreadId())));
 
-    // 按根对读取整集合，按 Thread UUID 升序。
+    // 按根对读取整集合，按 Thread Long 升序。
     List<StoppedThreadReceipt> expected =
         new ArrayList<>(List.of(rootReceipt, childReceipt, grandReceipt));
-    expected.sort(Comparator.comparing(StoppedThreadReceipt::threadId, UuidOrder.COMPARATOR));
+    expected.sort(Comparator.comparing(StoppedThreadReceipt::threadId));
     assertEquals(
         expected,
         store.transaction(
@@ -391,7 +391,7 @@ class PostgresqlStopReceiptTest {
     assertEquals(
         List.of(),
         store.transaction(
-            tx -> tx.stops().loadByRootRequest(UUID.randomUUID(), sharedRootStopRequestId)));
+            tx -> tx.stops().loadByRootRequest(nextFixtureId(), sharedRootStopRequestId)));
   }
 
   @Test
@@ -457,10 +457,10 @@ class PostgresqlStopReceiptTest {
         tree.rootThreadId(), secondRootRequestId, List.of(secondRoot, secondChild, secondGrand));
 
     List<StoppedThreadReceipt> expectedFirst = new ArrayList<>(List.of(firstRoot, firstChild));
-    expectedFirst.sort(Comparator.comparing(StoppedThreadReceipt::threadId, UuidOrder.COMPARATOR));
+    expectedFirst.sort(Comparator.comparing(StoppedThreadReceipt::threadId));
     List<StoppedThreadReceipt> expectedSecond =
         new ArrayList<>(List.of(secondRoot, secondChild, secondGrand));
-    expectedSecond.sort(Comparator.comparing(StoppedThreadReceipt::threadId, UuidOrder.COMPARATOR));
+    expectedSecond.sort(Comparator.comparing(StoppedThreadReceipt::threadId));
 
     assertEquals(
         expectedFirst,
@@ -659,7 +659,7 @@ class PostgresqlStopReceiptTest {
                     new StoppedThreadReceipt(
                         tree.childThreadId(),
                         UUID.randomUUID(),
-                        UUID.randomUUID(),
+                        nextFixtureId(),
                         0,
                         List.of(),
                         JobCancelReason.USER,
@@ -763,10 +763,10 @@ class PostgresqlStopReceiptTest {
   void stopReceiptsSupportMiddleNodeTargetWithinItsSubtreeOnly() {
     // 测试意图：Stop 目标是中间节点时，集合只包含目标子树（自身 + 后代），祖先与兄弟都不受影响也不得混入。
     Tree tree = seedTree("middle");
-    UUID siblingThreadId =
+    Long siblingThreadId =
         store.transaction(
             tx -> {
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               tx.threads()
                   .insert(
                       thread(
@@ -912,11 +912,11 @@ class PostgresqlStopReceiptTest {
     // 测试意图：stopBoundaryEntryId 必须是该 Thread 自己 Turn 的 STOPPED TurnEnd，而非任意存在 Entry。
     Tree tree = seedTree("turn-end");
     UUID rootStopRequestId = UUID.randomUUID();
-    UUID ownedStoppedEnd =
+    Long ownedStoppedEnd =
         insertTurnEnd(tree.sessionId(), tree.rootEntryId(), tree.childThreadId(), true);
-    UUID ownedCompletedEnd =
+    Long ownedCompletedEnd =
         insertTurnEnd(tree.sessionId(), tree.rootEntryId(), tree.childThreadId(), false);
-    UUID foreignOwnedStoppedEnd =
+    Long foreignOwnedStoppedEnd =
         insertTurnEnd(tree.sessionId(), tree.rootEntryId(), tree.rootThreadId(), true);
 
     // 正向：合法的自有 STOPPED TurnEnd 被接受。
@@ -944,7 +944,7 @@ class PostgresqlStopReceiptTest {
                 null)));
 
     // 纯停止 STOP 控制 Entry 也是合法的停止边界。
-    UUID controlStopBoundary =
+    Long controlStopBoundary =
         txStopBoundary(tree.sessionId(), tree.childThreadId(), tree.rootEntryId());
     UUID controlStopRequestId = UUID.randomUUID();
     insertReceipts(
@@ -1058,10 +1058,10 @@ class PostgresqlStopReceiptTest {
   @Test
   void stopControlBoundaryMustMatchOwnerAndUniqueBindingAndFindByBoundaryWorks() {
     Tree tree = seedTree("stop-boundary-owner");
-    UUID foreignBoundary =
+    Long foreignBoundary =
         store.transaction(
             tx -> {
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               tx.entries()
                   .insert(
                       new Entry(
@@ -1101,10 +1101,10 @@ class PostgresqlStopReceiptTest {
                             null))));
     assertEquals("stop boundary owner must match receipt thread", ownerError.getMessage());
 
-    UUID ownBoundary =
+    Long ownBoundary =
         store.transaction(
             tx -> {
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               tx.entries()
                   .insert(
                       new Entry(
@@ -1176,10 +1176,10 @@ class PostgresqlStopReceiptTest {
                         null))));
   }
 
-  private UUID txStopBoundary(UUID sessionId, UUID ownerThreadId, UUID parentId) {
+  private Long txStopBoundary(Long sessionId, Long ownerThreadId, Long parentId) {
     return store.transaction(
         tx -> {
-          UUID stopId = tx.nextId();
+          Long stopId = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -1193,11 +1193,11 @@ class PostgresqlStopReceiptTest {
   }
 
   /** 在 {@code parentEntryId} 下插入一个结构合法的自有 Turn 并返回其 TurnEnd id；{@code stopped} 决定 outcome。 */
-  private UUID insertTurnEnd(
-      UUID sessionId, UUID parentEntryId, UUID ownerThreadId, boolean stopped) {
+  private Long insertTurnEnd(
+      Long sessionId, Long parentEntryId, Long ownerThreadId, boolean stopped) {
     return store.transaction(
         tx -> {
-          UUID turnStartId = tx.nextId();
+          Long turnStartId = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -1209,9 +1209,9 @@ class PostgresqlStopReceiptTest {
                           StoreTestSupport.branchSettings(),
                           ownerThreadId),
                       StoreTestSupport.T1));
-          UUID parentId = turnStartId;
+          Long parentId = turnStartId;
           if (stopped) {
-            UUID barrierId = tx.nextId();
+            Long barrierId = tx.nextId();
             tx.entries()
                 .insert(
                     new Entry(
@@ -1224,7 +1224,7 @@ class PostgresqlStopReceiptTest {
                         StoreTestSupport.T1));
             parentId = barrierId;
           } else {
-            UUID userId = tx.nextId();
+            Long userId = tx.nextId();
             tx.entries()
                 .insert(
                     new Entry(
@@ -1233,14 +1233,14 @@ class PostgresqlStopReceiptTest {
                         parentId,
                         StoreTestSupport.userMessagePayload(),
                         StoreTestSupport.T1));
-            UUID assistantId = tx.nextId();
+            Long assistantId = tx.nextId();
             tx.entries()
                 .insert(
                     StoreTestSupport.assistantEntry(
                         assistantId, sessionId, userId, StoreTestSupport.T1));
             parentId = assistantId;
           }
-          UUID turnEndId = tx.nextId();
+          Long turnEndId = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(

@@ -14,8 +14,8 @@ import (
 func TestRuntimeCorrelatesResourceTickets(t *testing.T) {
 	connection := newTestConnection()
 	r, err := NewRuntime(RuntimeOptions{
-		EnvironmentID: "env", Connections: fixedConnectionFactory{connection: connection},
-		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, "env"),
+		EnvironmentID: testEnvironmentID, Connections: fixedConnectionFactory{connection: connection},
+		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, testEnvironmentID),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -128,7 +128,7 @@ func TestRuntimeResourceRequestsRequireNegotiatedJournalOwner(t *testing.T) {
 	if _, err := r.RequestTicket(ctx, invocation, &protocol.ResourceUploadRequest{TransferId: stringPtr(transfer)}); err == nil || err.Error() != "invocation ownership is not recorded" {
 		t.Fatalf("request without journal owner = %v", err)
 	}
-	if _, err := r.Commit(ctx, invocation, transfer, "upload"); err == nil || err.Error() != "invocation ownership is not recorded" {
+	if _, err := r.Commit(ctx, invocation, transfer, 9007199254740993); err == nil || err.Error() != "invocation ownership is not recorded" {
 		t.Fatalf("commit without journal owner = %v", err)
 	}
 	if started := r.journal.Start(invocation, "fs.write"); started.Err != nil {
@@ -137,7 +137,7 @@ func TestRuntimeResourceRequestsRequireNegotiatedJournalOwner(t *testing.T) {
 	if _, err := r.RequestTicket(ctx, invocation, &protocol.ResourceUploadRequest{TransferId: stringPtr(transfer)}); !errors.Is(err, errCapabilityDisabled) {
 		t.Fatalf("request for non-negotiated journal owner = %v", err)
 	}
-	if _, err := r.Commit(ctx, invocation, transfer, "upload"); !errors.Is(err, errCapabilityDisabled) {
+	if _, err := r.Commit(ctx, invocation, transfer, 9007199254740993); !errors.Is(err, errCapabilityDisabled) {
 		t.Fatalf("commit for non-negotiated journal owner = %v", err)
 	}
 	if connection.sent(protocol.MessageType_RESOURCE_UPLOAD_REQUEST) || connection.sent(protocol.MessageType_RESOURCE_UPLOAD_COMMIT) {
@@ -252,8 +252,8 @@ func testUploadTicketReply(invocation, transfer string) *protocol.Envelope {
 func newResourceTestRuntime(t *testing.T, connection Connection) *Runtime {
 	t.Helper()
 	r, err := NewRuntime(RuntimeOptions{
-		EnvironmentID: "env", Connections: fixedConnectionFactory{connection: connection},
-		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, "env"),
+		EnvironmentID: testEnvironmentID, Connections: fixedConnectionFactory{connection: connection},
+		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, testEnvironmentID),
 	})
 	if err != nil {
 		t.Fatal(err)

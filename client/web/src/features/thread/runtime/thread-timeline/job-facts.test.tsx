@@ -30,7 +30,7 @@ describe('job facts', () => {
   it('parses started jobs with optional fields and rejects wrong types', () => {
     const started = { kind: 'job.started', jobId: 'job', jobKind: 'SHELL', title: 'Tests' }
     expect(parseJobStarted(started)).toEqual(started)
-    expect(parseJobStarted({ ...started, agent: 'Coder', threadId: 'child', deadlineAt: 100 })).toEqual({ ...started, threadId: 'child', deadlineAt: 100 })
+    expect(parseJobStarted({ ...started, agent: 'Coder', threadId: '9007199254740993', deadlineAt: 100 })).toEqual({ ...started, threadId: '9007199254740993', deadlineAt: 100 })
     for (const value of [null, {}, { ...started, kind: 'other' }, { ...started, jobId: '' }, { ...started, title: '' }, { ...started, jobKind: 'BAD' }, { ...started, threadId: 1 }, { ...started, deadlineAt: '1' }, { ...started, deadlineAt: Infinity }]) expect(parseJobStarted(value)).toBeNull()
   })
   it('parses a wait reminder and rejects malformed elapsed values and empty job snapshots', () => {

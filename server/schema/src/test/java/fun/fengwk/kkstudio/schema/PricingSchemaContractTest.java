@@ -43,7 +43,7 @@ class PricingSchemaContractTest {
         "disposable",
         """
         select username = 'kkstudio' and role = 'ADMIN' and disabled_at is null
-          from studio_user where id = '00000000-0000-0000-0000-000000000001'
+          from studio_user where id = 1
         """);
   }
 

@@ -102,7 +102,7 @@ public final class JobWaitReminders {
   private void process(ClaimedWork claim, boolean deliver) {
     store.transaction(
         tx -> {
-          UUID threadId = claim.target().id();
+          Long threadId = claim.target().id();
           JobWait expected = tx.work().findJobWait(threadId).orElse(null);
           ThreadState snapshot = tx.threads().find(threadId).orElse(null);
           Turn initial = snapshot == null ? null : closedTurn(tx, snapshot);
@@ -150,7 +150,7 @@ public final class JobWaitReminders {
 
   private static void enqueue(
       HarnessStore.Transaction tx, ThreadState thread, JobWaitReminder reminder, Instant now) {
-    UUID id = tx.nextId();
+    UUID id = UUID.randomUUID();
     var payload =
         new NotificationCommandPayload(
             new NotificationPayload(
@@ -195,7 +195,7 @@ public final class JobWaitReminders {
     return Math.max(0, Duration.between(from, now).toMinutes());
   }
 
-  private record Turn(UUID entryId, TurnIdentity identity) {
+  private record Turn(Long entryId, TurnIdentity identity) {
     boolean matches(JobWait wait) {
       return wait != null
           && entryId.equals(wait.turnStartEntryId())

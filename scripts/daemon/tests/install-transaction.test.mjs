@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import path from 'node:path'
 import { describe, it } from 'node:test'
 
 import {
-  ENVIRONMENT_ID,
+  SELECTOR,
   InstallFixture,
   sha256Of,
   withTempDir,
@@ -46,11 +46,11 @@ function withUpgrade(body) {
     fixture.script = standaloneScript
     fixture.bindCard()
     assert.equal(fixture.run([
-      'install', '--env', ENVIRONMENT_ID, '--version', '1.1.1', '--studio', 'https://studio.example.com',
+      'install', '--env', SELECTOR, '--version', '1.1.1', '--studio', 'https://studio.example.com',
     ], { extraEnv: { KK_STUDIO_BIND_CODE: 'upgrade-test-binding' } }).status, 0)
     addUpdateRelease(fixture)
     const update = (extraEnv = {}) => fixture.run([
-      'update', '--env', ENVIRONMENT_ID, '--version', '1.2.0',
+      'update', '--env', SELECTOR, '--version', '1.2.0',
     ], { extraEnv: {
       FAKE_SERVICE_VERSION: '1.2.0',
       ...extraEnv,
@@ -70,6 +70,24 @@ describe('managed Unix upgrade connection gate', () => {
       assert.equal(generation, 'fixture-generation-1')
       assert.match(timestamp, /^\d+$/)
       assert.ok(existsSync(path.join(fixture.envRoot, 'lib/kk-cli')))
+    }))
+
+  it('updates an unloaded LaunchAgent without trying to boot it out', { skip: HOST_OS !== 'Darwin' }, () =>
+    withUpgrade(({ fixture, update }) => {
+      unlinkSync(path.join(fixture.state, 'active'))
+      const result = update()
+      assert.equal(result.status, 0, result.stderr)
+      const commands = readFileSync(path.join(fixture.state, 'commands'), 'utf8')
+      assert.doesNotMatch(commands, /bootout|kickstart/)
+    }))
+
+  it('does not accept a nested PID from a stopped LaunchAgent and restores the old version', { skip: HOST_OS !== 'Darwin' }, () =>
+    withUpgrade(({ fixture, update }) => {
+      const result = update({ FAKE_LAUNCHD_STOPPED: '1' })
+      assert.notEqual(result.status, 0)
+      assert.equal(installedVersion(fixture), 'kk-cli 1.1.1')
+      assert.match(readFileSync(transactionResultPath(fixture), 'utf8'), /^failed rollback online=false /)
+      assert.doesNotMatch(readFileSync(path.join(fixture.state, 'commands'), 'utf8'), /kickstart/)
     }))
 
   it('rejects a missing live acknowledgement and records its operation identity after rollback', () =>
@@ -138,7 +156,7 @@ esac
 exec "${realMv}" "$@"
 `)
       const operationId = '33333333-3333-4333-8333-333333333333'
-      const interrupted = fixture.run(['update', '--env', ENVIRONMENT_ID, '--version', '1.2.0'], {
+      const interrupted = fixture.run(['update', '--env', SELECTOR, '--version', '1.2.0'], {
         extraEnv: { FAKE_SERVICE_VERSION: '1.2.0', KK_STUDIO_UPDATE_OPERATION_ID: operationId },
       })
       assert.notEqual(interrupted.status, 0)
@@ -159,18 +177,17 @@ exec "${realMv}" "$@"
         FAKE_SERVICE_STATE: fixture.state,
         FAKE_CARD_WORK: path.join(root, '.work'),
         FAKE_SERVICE_PID: String(process.pid),
-        FAKE_KICKSTART_PID: String(process.pid),
         FAKE_SERVICE_GENERATION: 'fixture-generation-1',
         TMPDIR: path.join(fixture.root, 'tmp'),
       }
-      const busy = spawnSync('/bin/bash', [launcher, root, ENVIRONMENT_ID], {
+      const busy = spawnSync('/bin/bash', [launcher, root, SELECTOR], {
         cwd: fixture.root, encoding: 'utf8', env: { ...recoveryEnv, FAKE_DAEMON_BUSY: '1' },
       })
       assert.equal(busy.status, 75, busy.stderr)
       assert.equal(installedVersion(fixture), 'kk-cli 1.2.0')
       assert.match(readFileSync(path.join(root, '.work/managed-transaction'), 'utf8'), /^1\\|swap-started\\|/)
 
-      const recovered = spawnSync('/bin/bash', [launcher, root, ENVIRONMENT_ID], {
+      const recovered = spawnSync('/bin/bash', [launcher, root, SELECTOR], {
         cwd: fixture.root, encoding: 'utf8', env: recoveryEnv,
       })
       assert.equal(recovered.status, 0, recovered.stderr)
@@ -185,7 +202,7 @@ exec "${realMv}" "$@"
       assert.equal(terminal.result, 'failed')
       assert.equal(terminal.errorCode, 'rollback-offline')
       const terminalRecord = readFileSync(path.join(root, 'last-operation.json'), 'utf8')
-      const repeatedStart = spawnSync('/bin/bash', [launcher, root, ENVIRONMENT_ID], {
+      const repeatedStart = spawnSync('/bin/bash', [launcher, root, SELECTOR], {
         cwd: fixture.root, encoding: 'utf8', env: recoveryEnv,
       })
       assert.equal(repeatedStart.status, 0, repeatedStart.stderr)
@@ -207,7 +224,7 @@ case "$1:$2" in
 esac
 exec "${realMv}" "$@"
 `)
-      const interrupted = fixture.run(['update', '--env', ENVIRONMENT_ID, '--version', '1.2.0'], {
+      const interrupted = fixture.run(['update', '--env', SELECTOR, '--version', '1.2.0'], {
         extraEnv: { FAKE_SERVICE_VERSION: '1.2.0' },
       })
       assert.notEqual(interrupted.status, 0)
@@ -228,11 +245,10 @@ exec "${realMv}" "$@"
         FAKE_SERVICE_STATE: fixture.state,
         FAKE_CARD_WORK: work,
         FAKE_SERVICE_PID: String(process.pid),
-        FAKE_KICKSTART_PID: String(process.pid),
         FAKE_SERVICE_GENERATION: 'fixture-generation-1',
         TMPDIR: path.join(fixture.root, 'tmp'),
       }
-      const failed = spawnSync('/bin/bash', [launcher, root, ENVIRONMENT_ID], {
+      const failed = spawnSync('/bin/bash', [launcher, root, SELECTOR], {
         cwd: fixture.root, encoding: 'utf8', env: recoveryEnv,
       })
       assert.notEqual(failed.status, 0, failed.stderr)
@@ -243,7 +259,7 @@ exec "${realMv}" "$@"
       assert.equal(existsSync(transactionResultPath(fixture)), false)
 
       writeExecutable(path.join(fixture.bindir, 'mv'), `#!/bin/sh\nexec "${realMv}" "$@"\n`)
-      const retried = spawnSync('/bin/bash', [launcher, root, ENVIRONMENT_ID], {
+      const retried = spawnSync('/bin/bash', [launcher, root, SELECTOR], {
         cwd: fixture.root, encoding: 'utf8', env: recoveryEnv,
       })
       assert.equal(retried.status, 0, retried.stderr)
@@ -281,14 +297,13 @@ exec "${realMv}" "$@"
           FAKE_CARD_WORK: work,
           FAKE_SERVICE_PID: String(pid),
           FAKE_SERVICE_GENERATION: 'stable-generation',
-          FAKE_KICKSTART_PID: String(pid),
           TMPDIR: path.join(fixture.root, 'tmp'),
         }
         const commandsPath = path.join(fixture.state, 'commands')
         const restartPattern = HOST_OS === 'Linux' ? /--user restart kk-cli-/g : /kickstart -k/g
         const restartCount = () => (readFileSync(commandsPath, 'utf8').match(restartPattern) ?? []).length
         const baselineRestartCount = restartCount()
-        const launch = spawnSync('/bin/bash', [path.join(root, 'managed-launcher.sh'), root, ENVIRONMENT_ID], {
+        const launch = spawnSync('/bin/bash', [path.join(root, 'managed-launcher.sh'), root, SELECTOR], {
           cwd: fixture.root, encoding: 'utf8', env,
         })
         assert.equal(launch.status, 0, `${launch.stderr}${launch.stdout}`)
@@ -312,7 +327,7 @@ exec "${realMv}" "$@"
   })
 
   it('locks and re-reads an abandoned prepared transaction, then records failure without deleting the stage', () =>
-    withUpgrade(({ fixture }) => {
+    withUpgrade(({ fixture, update }) => {
       const root = fixture.envRoot
       const work = path.join(root, '.work')
       const stage = path.join(work, 'lib')
@@ -332,16 +347,15 @@ exec "${realMv}" "$@"
         FAKE_SERVICE_STATE: fixture.state,
         FAKE_CARD_WORK: work,
         FAKE_SERVICE_PID: String(process.pid),
-        FAKE_KICKSTART_PID: String(process.pid),
         TMPDIR: path.join(fixture.root, 'tmp'),
       }
-      const busy = spawnSync('/bin/bash', [launcher, root, ENVIRONMENT_ID], {
+      const busy = spawnSync('/bin/bash', [launcher, root, SELECTOR], {
         cwd: fixture.root, encoding: 'utf8', env: { ...env, FAKE_DAEMON_BUSY: '1' },
       })
       assert.equal(busy.status, 75, busy.stderr)
       assert.equal(readFileSync(path.join(work, 'managed-transaction'), 'utf8').split('|')[1], 'prepared')
       assert.ok(existsSync(path.join(stage, 'kk-cli')))
-      const recovered = spawnSync('/bin/bash', [launcher, root, ENVIRONMENT_ID], {
+      const recovered = spawnSync('/bin/bash', [launcher, root, SELECTOR], {
         cwd: fixture.root, encoding: 'utf8', env,
       })
       assert.equal(recovered.status, 0, recovered.stderr)
@@ -353,6 +367,9 @@ exec "${realMv}" "$@"
       assert.equal(terminal.operationId, operationId)
       assert.equal(terminal.phase, 'failed')
       assert.equal(terminal.errorCode, 'interrupted-before-publication')
+      const retry = update()
+      assert.equal(retry.status, 0, retry.stderr)
+      assert.equal(installedVersion(fixture), 'kk-cli 1.2.0')
     }))
 
   function seedRolledBackTransaction(fixture, operationId) {

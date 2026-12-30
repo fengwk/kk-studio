@@ -40,17 +40,16 @@ import fun.fengwk.kkstudio.platform.harness.dto.HarnessRequestSummaryMessageDTO;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.UUID;
 
 /** 请求摘要端点：路径绑定、精确响应投影与领域冲突的直通。 */
 class HarnessRequestSummaryControllerTest {
 
-  private static final UUID THREAD_ID = UUID.fromString("11111111-1111-1111-1111-111111111111");
-  private static final UUID SESSION_ID = UUID.fromString("22222222-2222-2222-2222-222222222222");
-  private static final UUID ENTRY_ID = UUID.fromString("33333333-3333-3333-3333-333333333333");
+  private static final Long THREAD_ID = 1118481L;
+  private static final Long SESSION_ID = 2236962L;
+  private static final Long ENTRY_ID = 3355443L;
 
   private static final StudioPrincipal PRINCIPAL =
-      new StudioPrincipal(UUID.fromString("44444444-4444-4444-4444-444444444444"), StudioRole.USER);
+      new StudioPrincipal(Long.valueOf(4473924L), StudioRole.USER);
 
   private final RequestSummaryService service = mock(RequestSummaryService.class);
   private final HarnessVisibility visibility = mock(HarnessVisibility.class);
@@ -64,11 +63,11 @@ class HarnessRequestSummaryControllerTest {
   void bothSummaryEndpointsDeclareShortRepeatableReadOnlyTransactions() throws Exception {
     Transactional threadTransaction =
         HarnessRequestSummaryController.class
-            .getMethod("getThreadRequestSummary", UUID.class, StudioPrincipal.class)
+            .getMethod("getThreadRequestSummary", Long.class, StudioPrincipal.class)
             .getAnnotation(Transactional.class);
     Transactional providerTransaction =
         HarnessRequestSummaryController.class
-            .getMethod("getProviderRequest", UUID.class, UUID.class, StudioPrincipal.class)
+            .getMethod("getProviderRequest", Long.class, Long.class, StudioPrincipal.class)
             .getAnnotation(Transactional.class);
 
     assertNotNull(threadTransaction);

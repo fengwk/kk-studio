@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fengwk/kk-studio/environment/internal/config"
 )
 
 // Verifies service-level client accounting and file refresh routing.
@@ -21,12 +20,12 @@ func TestService_ActiveClientCount(t *testing.T) {
 	if err := os.WriteFile(file, []byte("package main\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	discovery, err := NewDiscovery([]config.LSPServerConfig{{ID: "go", Command: []string{executable}, Extensions: []string{".go"}}}, ResolverOptions{})
+	discovery, err := NewDiscovery([]ServerConfig{{ID: "go", Command: []string{executable}, Extensions: []string{".go"}}}, ResolverOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	supervisor := &fakeSupervisor{}
-	service := NewService(discovery, supervisor, PoolOptions{IdleTimeout: time.Hour})
+	service := newSession(discovery, supervisor, PoolOptions{IdleTimeout: time.Hour})
 	support := service.Support(file)
 	if !support.Supported || !support.Available || support.Language == nil || *support.Language != "go" {
 		t.Fatalf("support = %#v", support)

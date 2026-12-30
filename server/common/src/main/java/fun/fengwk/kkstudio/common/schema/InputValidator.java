@@ -6,6 +6,7 @@ import fun.fengwk.kkstudio.common.json.JsonValues;
 
 import java.util.Map;
 import java.util.Objects;
+import java.util.regex.Pattern;
 
 /** 输入参数 JSON 的受限 schema 校验器。 */
 public final class InputValidator {
@@ -52,6 +53,10 @@ public final class InputValidator {
   private static void validateElement(String path, JsonNode node, SchemaElement schema) {
     if (schema instanceof StringSchema stringSchema) {
       validateString(path, node, stringSchema.minLength(), "string");
+      if (stringSchema.pattern() != null
+          && !Pattern.compile(stringSchema.pattern()).matcher(node.stringValue()).find()) {
+        throw mismatch(path, "must match pattern " + stringSchema.pattern());
+      }
     } else if (schema instanceof IntegerSchema) {
       requireType(path, node.isIntegralNumber(), "integer");
     } else if (schema instanceof NumberSchema) {

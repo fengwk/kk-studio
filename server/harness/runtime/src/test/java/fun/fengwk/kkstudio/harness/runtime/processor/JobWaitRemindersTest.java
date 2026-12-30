@@ -135,7 +135,7 @@ class JobWaitRemindersTest {
         tx -> {
           tx.threads().lockTree(baseline.threadId());
           var thread = tx.threads().lock(baseline.threadId()).orElseThrow();
-          UUID start = tx.nextId();
+          Long start = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -144,7 +144,7 @@ class JobWaitRemindersTest {
                       thread.headEntryId(),
                       resolvedTurnStartPayload(thread.id()),
                       tx.now()));
-          UUID end = tx.nextId();
+          Long end = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -182,7 +182,7 @@ class JobWaitRemindersTest {
                   tx.nextId(),
                   baseline.threadId(),
                   baseline.turnStartEntryId(),
-                  EnvironmentId.of(UUID.randomUUID()),
+                  EnvironmentId.of(store.nextId()),
                   "call-2",
                   "Lint",
                   "{}",
@@ -224,15 +224,15 @@ class JobWaitRemindersTest {
   @Test
   void combinesDirectLocalDelegationAndShellIntoOneReminder() {
     var reminders = setupWaiting();
-    UUID jobId = UUID.randomUUID();
-    UUID childId = SpawnTestSupport.childThreadIdOf(jobId);
+    Long jobId = store.nextId();
+    Long childId = store.nextId();
     var settings = StoreTestSupport.branchSettings();
     var local =
         new TurnIdentity(
             jobId,
-            UUID.randomUUID(),
-            UUID.randomUUID(),
-            new TurnIdentity.AgentRef(settings.agentId(), UUID.randomUUID(), "local"),
+            store.nextId(),
+            store.nextId(),
+            new TurnIdentity.AgentRef(settings.agentId(), store.nextId(), "local"),
             null,
             List.of(),
             1);
@@ -242,7 +242,7 @@ class JobWaitRemindersTest {
             new DriverRegistry(new FakeAgentDriver("builtin"), new FakeAgentDriver("local")),
             () -> new CompactionConfig(20_000)),
         new SpawnTestSupport.Child(
-            UUID.randomUUID(),
+            store.nextId(),
             childId,
             baseline.threadId(),
             new UserMessageCommandPayload(AgentMessage.user("work"), local, settings, "{}")),
@@ -277,7 +277,7 @@ class JobWaitRemindersTest {
                   tx.nextId(),
                   thread.id(),
                   baseline.turnStartEntryId(),
-                  EnvironmentId.of(UUID.randomUUID()),
+                  EnvironmentId.of(store.nextId()),
                   "call-1",
                   "Build",
                   "{}",
@@ -292,7 +292,7 @@ class JobWaitRemindersTest {
                   WAIT_STARTED.plusSeconds(3600));
           tx.shellJobs().insert(job);
           tx.shellJobs().update(job.start(jobStart));
-          UUID endId = tx.nextId();
+          Long endId = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(

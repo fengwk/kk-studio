@@ -37,13 +37,12 @@ import java.util.UUID;
 class NulRequestBoundaryHttpTest {
 
   private static final JsonNodeFactory NODES = JsonNodeFactory.instance;
-  private static final UUID THREAD = UUID.fromString("00000000-0000-0000-0000-000000000101");
-  private static final UUID RUN = UUID.fromString("00000000-0000-0000-0000-000000000102");
+  private static final Long THREAD = 257L;
+  private static final Long RUN = 258L;
   private static final UUID REQUEST = UUID.fromString("00000000-0000-0000-0000-000000000103");
-  private static final UUID TURN = UUID.fromString("00000000-0000-0000-0000-000000000104");
+  private static final Long TURN = 260L;
   private static final UUID KEY = UUID.fromString("00000000-0000-0000-0000-000000000105");
-  private static final StudioPrincipal ACTOR =
-      new StudioPrincipal(new UUID(0L, 1), StudioRole.USER);
+  private static final StudioPrincipal ACTOR = new StudioPrincipal(1L, StudioRole.USER);
 
   private HarnessTurnSubmissionService turnService;
   private LocalInteractionService questionService;

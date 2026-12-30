@@ -21,7 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import fun.fengwk.kkstudio.common.id.UuidOrder;
+import fun.fengwk.kkstudio.harness.api.command.CommandKeyKind;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
@@ -62,12 +62,12 @@ public abstract class HarnessStoreJoinContract {
 
   protected abstract HarnessStore createStore();
 
-  private UUID createChildThread(UUID parentThreadId, UUID sessionId, UUID rootEntryId) {
+  private Long createChildThread(Long parentThreadId, Long sessionId, Long rootEntryId) {
     return store.transaction(
         tx -> {
-          UUID childId = tx.nextId();
+          Long childId = tx.nextId();
           // 子代理记录父 Thread 的不可变执行根，而非中间父节点。
-          UUID rootThreadId =
+          Long rootThreadId =
               parentThreadId == null
                   ? childId
                   : tx.threads().find(parentThreadId).orElseThrow().rootThreadId();
@@ -94,7 +94,7 @@ public abstract class HarnessStoreJoinContract {
         });
   }
 
-  private void insertCommand(UUID threadId, long sequence, UUID idempotencyKey) {
+  private void insertCommand(Long threadId, long sequence, UUID idempotencyKey) {
     inTransaction(
         store,
         tx -> {
@@ -111,14 +111,14 @@ public abstract class HarnessStoreJoinContract {
   }
 
   private static ThreadJoin initialJoin(
-      UUID invocationId, UUID parentThreadId, UUID childThreadId, long sourceCommandSequence) {
+      Long invocationId, Long parentThreadId, Long childThreadId, long sourceCommandSequence) {
     return initialJoin(invocationId, parentThreadId, childThreadId, sourceCommandSequence, T0, T0);
   }
 
   private static ThreadJoin initialJoin(
-      UUID invocationId,
-      UUID parentThreadId,
-      UUID childThreadId,
+      Long invocationId,
+      Long parentThreadId,
+      Long childThreadId,
       long sourceCommandSequence,
       Instant createdAt,
       Instant updatedAt) {
@@ -136,7 +136,7 @@ public abstract class HarnessStoreJoinContract {
 
   /** 构造直接 owner 结算义务 Join；除 delivery 外与普通父 Join 相同。 */
   private static ThreadJoin settleOwnerJoin(
-      UUID invocationId, UUID parentThreadId, UUID childThreadId, long sourceCommandSequence) {
+      Long invocationId, Long parentThreadId, Long childThreadId, long sourceCommandSequence) {
     return new ThreadJoin(
         invocationId,
         parentThreadId,
@@ -154,12 +154,12 @@ public abstract class HarnessStoreJoinContract {
 
   /** 构造携带显式 terminal / final answer / delivery 凭据的 Join，用于终止状态与不可变性校验。 */
   private static ThreadJoin joinReceipts(
-      UUID invocationId,
-      UUID parentThreadId,
-      UUID childThreadId,
+      Long invocationId,
+      Long parentThreadId,
+      Long childThreadId,
       long sourceCommandSequence,
-      UUID terminalEntryId,
-      UUID finalAnswerEntryId,
+      Long terminalEntryId,
+      Long finalAnswerEntryId,
       Long deliveryCommandSequence,
       Instant createdAt,
       Instant updatedAt) {
@@ -181,10 +181,10 @@ public abstract class HarnessStoreJoinContract {
   @Test
   void insertAndFindJoinRoundTripWithParent() {
     // 测试意图：验证携带 parentThreadId 的初始未匹配 ThreadJoin 可成功写入并完整读取全部字段。
-    UUID childId =
+    Long childId =
         createChildThread(baseline.threadId(), baseline.sessionId(), baseline.rootEntryId());
-    insertCommand(childId, 1L, TestIds.id(1));
-    UUID invocationId = TestIds.id(100);
+    insertCommand(childId, 1L, TestIds.key(1));
+    Long invocationId = TestIds.id(100);
     ThreadJoin join = initialJoin(invocationId, baseline.threadId(), childId, 1L);
 
     inTransaction(
@@ -210,9 +210,9 @@ public abstract class HarnessStoreJoinContract {
   @Test
   void insertJoinRejectsSubMillisecondPrecision() {
     // 测试意图：验证 insertJoin 拒绝亚毫秒精度的 createdAt 与 updatedAt。
-    UUID childId =
+    Long childId =
         createChildThread(baseline.threadId(), baseline.sessionId(), baseline.rootEntryId());
-    insertCommand(childId, 1L, TestIds.id(1));
+    insertCommand(childId, 1L, TestIds.key(1));
 
     ThreadJoin invalidCreatedAt =
         initialJoin(TestIds.id(102), baseline.threadId(), childId, 1L, T0.plusNanos(500), T1);
@@ -242,10 +242,10 @@ public abstract class HarnessStoreJoinContract {
   @Test
   void insertJoinRejectsAlreadyMatchedOrDeliveredJoin() {
     // 测试意图：验证 insertJoin 拒绝非初始（已 matched、已 delivered 或已 remind）的 Join。
-    UUID childId =
+    Long childId =
         createChildThread(baseline.threadId(), baseline.sessionId(), baseline.rootEntryId());
-    insertCommand(childId, 1L, TestIds.id(1));
-    insertCommand(baseline.threadId(), 1L, TestIds.id(2));
+    insertCommand(childId, 1L, TestIds.key(1));
+    insertCommand(baseline.threadId(), 1L, TestIds.key(2));
 
     // 已冻结 terminal 结果的 Join
     ThreadJoin matched =
@@ -295,10 +295,10 @@ public abstract class HarnessStoreJoinContract {
   @Test
   void insertJoinRejectsDuplicateInvocationId() {
     // 测试意图：验证 insertJoin 拒绝重复的 invocationId 主键冲突。
-    UUID childId =
+    Long childId =
         createChildThread(baseline.threadId(), baseline.sessionId(), baseline.rootEntryId());
-    insertCommand(childId, 1L, TestIds.id(1));
-    UUID invocationId = TestIds.id(105);
+    insertCommand(childId, 1L, TestIds.key(1));
+    Long invocationId = TestIds.id(105);
     ThreadJoin join = initialJoin(invocationId, baseline.threadId(), childId, 1L);
 
     inTransaction(
@@ -322,7 +322,7 @@ public abstract class HarnessStoreJoinContract {
   @Test
   void insertJoinRejectsNonExistentChildThread() {
     // 测试意图：验证 insertJoin 在 childThreadId 对应线程不存在时抛出 IllegalArgumentException。
-    UUID nonExistentChildId = TestIds.id(888);
+    Long nonExistentChildId = TestIds.id(888);
     ThreadJoin join = initialJoin(TestIds.id(106), baseline.threadId(), nonExistentChildId, 1L);
 
     assertThrows(
@@ -339,8 +339,8 @@ public abstract class HarnessStoreJoinContract {
   @Test
   void insertJoinRejectsNonExistentParentThread() {
     // 测试意图：验证 insertJoin 在 parentThreadId 非空且对应父线程不存在时抛出 IllegalArgumentException。
-    UUID nonExistentParentId = TestIds.id(889);
-    insertCommand(baseline.threadId(), 1L, TestIds.id(1));
+    Long nonExistentParentId = TestIds.id(889);
+    insertCommand(baseline.threadId(), 1L, TestIds.key(1));
     ThreadJoin join = initialJoin(TestIds.id(107), nonExistentParentId, baseline.threadId(), 1L);
 
     assertThrows(
@@ -357,7 +357,7 @@ public abstract class HarnessStoreJoinContract {
   @Test
   void insertJoinRejectsNonExistentSourceCommand() {
     // 测试意图：验证 insertJoin 在子线程不存在对应 source_command_sequence 时抛出 IllegalArgumentException。
-    UUID childId =
+    Long childId =
         createChildThread(baseline.threadId(), baseline.sessionId(), baseline.rootEntryId());
     // 未在 childId 上插入 sequence 1 的 command
     ThreadJoin join = initialJoin(TestIds.id(108), baseline.threadId(), childId, 1L);
@@ -376,9 +376,9 @@ public abstract class HarnessStoreJoinContract {
   @Test
   void insertJoinRejectsUnlockedChildThread() {
     // 测试意图：验证在未锁定子线程的情况下调用 insertJoin 抛出 IllegalStateException。
-    UUID childId =
+    Long childId =
         createChildThread(baseline.threadId(), baseline.sessionId(), baseline.rootEntryId());
-    insertCommand(childId, 1L, TestIds.id(1));
+    insertCommand(childId, 1L, TestIds.key(1));
     ThreadJoin join = initialJoin(TestIds.id(109), baseline.threadId(), childId, 1L);
 
     assertThrows(
@@ -388,10 +388,10 @@ public abstract class HarnessStoreJoinContract {
   @Test
   void updateJoinRejectsUnlockedChildThread() {
     // 测试意图：验证在未锁定子线程的情况下调用 updateJoin 抛出 IllegalStateException。
-    UUID childId =
+    Long childId =
         createChildThread(baseline.threadId(), baseline.sessionId(), baseline.rootEntryId());
-    insertCommand(childId, 1L, TestIds.id(1));
-    UUID invocationId = TestIds.id(110);
+    insertCommand(childId, 1L, TestIds.key(1));
+    Long invocationId = TestIds.id(110);
     ThreadJoin join = initialJoin(invocationId, baseline.threadId(), childId, 1L);
 
     inTransaction(
@@ -408,9 +408,9 @@ public abstract class HarnessStoreJoinContract {
   @Test
   void updateJoinRejectsNonExistentJoin() {
     // 测试意图：验证 updateJoin 在 join 不存在时抛出 IllegalArgumentException。
-    UUID childId =
+    Long childId =
         createChildThread(baseline.threadId(), baseline.sessionId(), baseline.rootEntryId());
-    insertCommand(childId, 1L, TestIds.id(1));
+    insertCommand(childId, 1L, TestIds.key(1));
     ThreadJoin join = initialJoin(TestIds.id(998), baseline.threadId(), childId, 1L);
 
     assertThrows(
@@ -427,11 +427,11 @@ public abstract class HarnessStoreJoinContract {
   @Test
   void updateJoinRejectsImmutableIdentityChanges() {
     // 测试意图：验证 updateJoin 拒绝篡改不可变持久身份字段（如 agent、sourceCommandSequence 等）。
-    UUID childId =
+    Long childId =
         createChildThread(baseline.threadId(), baseline.sessionId(), baseline.rootEntryId());
-    insertCommand(childId, 1L, TestIds.id(1));
-    insertCommand(childId, 2L, TestIds.id(2));
-    UUID invocationId = TestIds.id(111);
+    insertCommand(childId, 1L, TestIds.key(1));
+    insertCommand(childId, 2L, TestIds.key(2));
+    Long invocationId = TestIds.id(111);
     ThreadJoin join = initialJoin(invocationId, baseline.threadId(), childId, 1L);
 
     inTransaction(
@@ -457,10 +457,10 @@ public abstract class HarnessStoreJoinContract {
   @Test
   void updateJoinMatchAndDeliveryRoundTrip() {
     // NOTIFY_PARENT 的冻结结果与交付序号必须在同一次持久更新中写入。
-    UUID childId =
+    Long childId =
         createChildThread(baseline.threadId(), baseline.sessionId(), baseline.rootEntryId());
-    insertCommand(childId, 1L, TestIds.id(1));
-    UUID invocationId = TestIds.id(113);
+    insertCommand(childId, 1L, TestIds.key(1));
+    Long invocationId = TestIds.id(113);
     ThreadJoin join = initialJoin(invocationId, baseline.threadId(), childId, 1L);
 
     inTransaction(
@@ -471,22 +471,22 @@ public abstract class HarnessStoreJoinContract {
         });
 
     // 产生子线程执行产生的终态 Entry（需在 open TURN_START 之内）
-    UUID turnStartId =
+    Long turnStartId =
         store.transaction(
             tx -> {
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               tx.entries()
                   .insert(
                       turnStartEntry(
                           id, baseline.sessionId(), baseline.rootEntryId(), childId, T1));
               return id;
             });
-    UUID terminalEntryId =
+    Long terminalEntryId =
         insertChildEntry(store, baseline.sessionId(), turnStartId, userMessagePayload());
-    UUID finalAnswerEntryId =
+    Long finalAnswerEntryId =
         insertChildEntry(store, baseline.sessionId(), terminalEntryId, userMessagePayload());
 
-    insertCommand(baseline.threadId(), 1L, TestIds.id(2));
+    insertCommand(baseline.threadId(), 1L, TestIds.key(2));
     ThreadJoin delivered = join.match(terminalEntryId, finalAnswerEntryId, T1).delivered(1L, T2);
     inTransaction(
         store,
@@ -507,11 +507,11 @@ public abstract class HarnessStoreJoinContract {
   @Test
   void updateJoinRejectsFrozenTerminalAndFinalAnswerChanges() {
     // 测试意图：验证 matched 后 terminalEntryId 与 finalAnswerEntryId 均被冻结，不得再改写。
-    UUID childId =
+    Long childId =
         createChildThread(baseline.threadId(), baseline.sessionId(), baseline.rootEntryId());
-    insertCommand(childId, 1L, TestIds.id(1));
-    insertCommand(baseline.threadId(), 1L, TestIds.id(2));
-    UUID invocationId = TestIds.id(117);
+    insertCommand(childId, 1L, TestIds.key(1));
+    insertCommand(baseline.threadId(), 1L, TestIds.key(2));
+    Long invocationId = TestIds.id(117);
     ThreadJoin join = initialJoin(invocationId, baseline.threadId(), childId, 1L);
 
     inTransaction(
@@ -579,12 +579,12 @@ public abstract class HarnessStoreJoinContract {
   @Test
   void updateJoinRejectsDeliveryCommandSequenceChange() {
     // 测试意图：验证已写入的 deliveryCommandSequence 不可更改。
-    UUID childId =
+    Long childId =
         createChildThread(baseline.threadId(), baseline.sessionId(), baseline.rootEntryId());
-    insertCommand(childId, 1L, TestIds.id(1));
-    insertCommand(baseline.threadId(), 1L, TestIds.id(2));
-    insertCommand(baseline.threadId(), 2L, TestIds.id(3));
-    UUID invocationId = TestIds.id(118);
+    insertCommand(childId, 1L, TestIds.key(1));
+    insertCommand(baseline.threadId(), 1L, TestIds.key(2));
+    insertCommand(baseline.threadId(), 2L, TestIds.key(3));
+    Long invocationId = TestIds.id(118);
     ThreadJoin join = initialJoin(invocationId, baseline.threadId(), childId, 1L);
 
     inTransaction(
@@ -646,11 +646,11 @@ public abstract class HarnessStoreJoinContract {
   void updateJoinMatchRejectsNonExistentTerminalEntry() {
     // 测试意图：验证 updateJoin 匹配时若 terminalEntryId 或 finalAnswerEntryId 对应 Entry 不存在
     // 则抛出 IllegalArgumentException。
-    UUID childId =
+    Long childId =
         createChildThread(baseline.threadId(), baseline.sessionId(), baseline.rootEntryId());
-    insertCommand(childId, 1L, TestIds.id(1));
-    insertCommand(baseline.threadId(), 1L, TestIds.id(2));
-    UUID invocationId = TestIds.id(114);
+    insertCommand(childId, 1L, TestIds.key(1));
+    insertCommand(baseline.threadId(), 1L, TestIds.key(2));
+    Long invocationId = TestIds.id(114);
     ThreadJoin join = initialJoin(invocationId, baseline.threadId(), childId, 1L);
 
     inTransaction(
@@ -660,7 +660,7 @@ public abstract class HarnessStoreJoinContract {
           tx.joins().insert(join);
         });
 
-    UUID nonExistentEntryId = TestIds.id(987);
+    Long nonExistentEntryId = TestIds.id(987);
     ThreadJoin matchedNonExistentTerminal =
         join.match(nonExistentEntryId, null, T1).delivered(1L, T1);
     assertJoinRejected(
@@ -689,10 +689,10 @@ public abstract class HarnessStoreJoinContract {
   @Test
   void updateJoinDeliveryRejectsNonExistentDeliveryCommand() {
     // 测试意图：验证 updateJoin 交付时若父线程不存在指定 delivery command sequence 则抛出 IllegalArgumentException。
-    UUID childId =
+    Long childId =
         createChildThread(baseline.threadId(), baseline.sessionId(), baseline.rootEntryId());
-    insertCommand(childId, 1L, TestIds.id(1));
-    UUID invocationId = TestIds.id(115);
+    insertCommand(childId, 1L, TestIds.key(1));
+    Long invocationId = TestIds.id(115);
     ThreadJoin join = initialJoin(invocationId, baseline.threadId(), childId, 1L);
 
     inTransaction(
@@ -714,7 +714,7 @@ public abstract class HarnessStoreJoinContract {
                 }));
 
     // 只补齐缺失的父命令后，同一更新必须成功，排除其它前置校验导致的假阳性。
-    insertCommand(baseline.threadId(), 1L, TestIds.id(2));
+    insertCommand(baseline.threadId(), 1L, TestIds.key(2));
     inTransaction(
         store,
         tx -> {
@@ -728,21 +728,21 @@ public abstract class HarnessStoreJoinContract {
   void loadIncompleteJoinsFiltersByChildAndUnfrozenTerminalAndSortsCorrectly() {
     // 测试意图：验证 loadIncompleteJoins 只返回指定子线程且尚未冻结 terminal（terminalEntryId 为 null）的 join，
     // 按 (createdAt, invocationId) 升序；已 matched 的 join 与其它子线程的 join 均被排除。
-    UUID childId1 =
+    Long childId1 =
         createChildThread(baseline.threadId(), baseline.sessionId(), baseline.rootEntryId());
-    UUID childId2 =
+    Long childId2 =
         createChildThread(baseline.threadId(), baseline.sessionId(), baseline.rootEntryId());
-    insertCommand(childId1, 1L, TestIds.id(1));
-    insertCommand(childId1, 2L, TestIds.id(2));
-    insertCommand(childId1, 3L, TestIds.id(3));
-    insertCommand(childId1, 4L, TestIds.id(4));
-    insertCommand(childId2, 1L, TestIds.id(5));
+    insertCommand(childId1, 1L, TestIds.key(1));
+    insertCommand(childId1, 2L, TestIds.key(2));
+    insertCommand(childId1, 3L, TestIds.key(3));
+    insertCommand(childId1, 4L, TestIds.key(4));
+    insertCommand(childId2, 1L, TestIds.key(5));
 
-    UUID id1 = TestIds.id(201);
-    UUID id2 = TestIds.id(202);
-    UUID id3 = TestIds.id(203);
-    UUID id4 = TestIds.id(204);
-    UUID id5 = TestIds.id(205);
+    Long id1 = TestIds.id(201);
+    Long id2 = TestIds.id(202);
+    Long id3 = TestIds.id(203);
+    Long id4 = TestIds.id(204);
+    Long id5 = TestIds.id(205);
 
     ThreadJoin join1 = initialJoin(id1, baseline.threadId(), childId1, 1L, T1, T1);
     ThreadJoin join2 = initialJoin(id2, baseline.threadId(), childId1, 2L, T0, T0);
@@ -774,7 +774,7 @@ public abstract class HarnessStoreJoinContract {
         store.transaction(tx -> tx.joins().loadIncomplete(childId1)));
     assertTrue(store.transaction(tx -> tx.joins().loadIncomplete(TestIds.id(999))).isEmpty());
 
-    insertCommand(baseline.threadId(), 1L, TestIds.id(6));
+    insertCommand(baseline.threadId(), 1L, TestIds.key(6));
     ThreadJoin deliveredJoin1 = join1.match(baseline.rootEntryId(), null, T3).delivered(1L, T3);
     inTransaction(
         store,
@@ -794,13 +794,13 @@ public abstract class HarnessStoreJoinContract {
   void matchedNotifyParentRequiresDeliveryCommandSequence() {
     // 测试意图：验证 NOTIFY_PARENT Join 严禁中间 matched-but-undelivered 状态持久化；
     // 冻结结果必须与 deliveryCommandSequence 原子落库，单独 match 更新抛出异常。
-    UUID parentId = baseline.threadId();
-    UUID childId = createChildThread(parentId, baseline.sessionId(), baseline.rootEntryId());
+    Long parentId = baseline.threadId();
+    Long childId = createChildThread(parentId, baseline.sessionId(), baseline.rootEntryId());
 
-    insertCommand(childId, 1L, TestIds.id(1));
-    insertCommand(parentId, 1L, TestIds.id(2));
+    insertCommand(childId, 1L, TestIds.key(1));
+    insertCommand(parentId, 1L, TestIds.key(2));
 
-    UUID id1 = TestIds.id(301);
+    Long id1 = TestIds.id(301);
     ThreadJoin join1 = initialJoin(id1, parentId, childId, 1L, T0, T0);
 
     inTransaction(
@@ -836,11 +836,11 @@ public abstract class HarnessStoreJoinContract {
   @Test
   void deleteThreadsRejectsDeletionWhenReferencedByJoins() {
     // 测试意图：验证 deleteThreads 在线程存在关联 join 时拒绝删除，显式清理 join 后方可 GC 线程。
-    UUID childId =
+    Long childId =
         createChildThread(baseline.threadId(), baseline.sessionId(), baseline.rootEntryId());
-    insertCommand(childId, 1L, TestIds.id(1));
-    insertCommand(baseline.threadId(), 1L, TestIds.id(2));
-    UUID invocationId = TestIds.id(501);
+    insertCommand(childId, 1L, TestIds.key(1));
+    insertCommand(baseline.threadId(), 1L, TestIds.key(2));
+    Long invocationId = TestIds.id(501);
 
     inTransaction(
         store,
@@ -911,8 +911,8 @@ public abstract class HarnessStoreJoinContract {
   @Test
   void deleteThreadsRejectsParentWhenSurvivingChildExists() {
     // 测试意图：验证 deleteThreads 在父线程存在存活子线程时拒绝删除，避免底层外键异常并保证清理顺序。
-    UUID rootId = baseline.threadId();
-    UUID childId = createChildThread(rootId, baseline.sessionId(), baseline.rootEntryId());
+    Long rootId = baseline.threadId();
+    Long childId = createChildThread(rootId, baseline.sessionId(), baseline.rootEntryId());
 
     // 尝试单独删除 parent 线程抛出异常
     assertThrows(
@@ -953,8 +953,8 @@ public abstract class HarnessStoreJoinContract {
   @Test
   void executionIdentityIsImmutableAndDuplicateAcknowledgementIsIdempotent() {
     // 测试意图：执行代次身份登记后不可替换；重复 ACK 保持首次证据，旧代次不能确认新代次。
-    UUID threadId = baseline.threadId();
-    UUID invocationId = TestIds.id(810);
+    Long threadId = baseline.threadId();
+    Long invocationId = TestIds.id(810);
     ExecutionExitFact first =
         fact(
             TestIds.id(811),
@@ -1055,8 +1055,8 @@ public abstract class HarnessStoreJoinContract {
   @Test
   void abandonmentIsStaleReplayableAndUpgradeableByRealEvidence() {
     // 测试意图：ABANDONED 不是退出确认，不进入未确认列表；重复放弃幂等，真实证据可升级并保留 abandonedAt。
-    UUID threadId = baseline.threadId();
-    UUID invocationId = TestIds.id(820);
+    Long threadId = baseline.threadId();
+    Long invocationId = TestIds.id(820);
     ExecutionExitFact exitFact =
         fact(
             TestIds.id(821),
@@ -1123,7 +1123,7 @@ public abstract class HarnessStoreJoinContract {
   @Test
   void executionKindStateCombinationsAndRemoteParentIdentityAreConstrained() {
     // 测试意图：退出证据必须与 kind 匹配；Remote 只能挂同代 TOOL 或 DRIVER 父，非法登记/ACK 都不写。
-    UUID threadId = baseline.threadId();
+    Long threadId = baseline.threadId();
     ExecutionExitFact tool =
         fact(
             TestIds.id(830),
@@ -1294,8 +1294,8 @@ public abstract class HarnessStoreJoinContract {
   @Test
   void overlappingLeaseGenerationsConfirmIndependently() {
     // 测试意图：同 invocation 的旧新代以不同 lease 并存，确认其中一代不改变另一代的未确认事实。
-    UUID threadId = baseline.threadId();
-    UUID invocationId = TestIds.id(850);
+    Long threadId = baseline.threadId();
+    Long invocationId = TestIds.id(850);
     ExecutionExitFact oldGeneration =
         fact(
             TestIds.id(851),
@@ -1358,8 +1358,8 @@ public abstract class HarnessStoreJoinContract {
   @Test
   void deleteThreadsRemovesExecutionFactsWithoutCallingThatExit() {
     // 测试意图：Thread 深删清理本地代次及其远端子事实，且删除不是退出确认。
-    UUID threadId = baseline.threadId();
-    UUID invocationId = TestIds.id(820);
+    Long threadId = baseline.threadId();
+    Long invocationId = TestIds.id(820);
     ExecutionExitFact local =
         fact(
             TestIds.id(821),
@@ -1408,13 +1408,13 @@ public abstract class HarnessStoreJoinContract {
   private static final EnvironmentId ENV_2 = EnvironmentId.of(TestIds.id(902));
 
   private static ExecutionExitFact fact(
-      UUID executionId,
-      UUID threadId,
-      UUID invocationId,
+      Long executionId,
+      Long threadId,
+      Long invocationId,
       int attempt,
       UUID lease,
       ExecutionExitKind kind,
-      UUID parentExecutionId) {
+      Long parentExecutionId) {
     return fact(
         executionId,
         threadId,
@@ -1428,13 +1428,13 @@ public abstract class HarnessStoreJoinContract {
   }
 
   private static ExecutionExitFact fact(
-      UUID executionId,
-      UUID threadId,
-      UUID invocationId,
+      Long executionId,
+      Long threadId,
+      Long invocationId,
       int attempt,
       UUID lease,
       ExecutionExitKind kind,
-      UUID parentExecutionId,
+      Long parentExecutionId,
       EnvironmentId environmentId,
       Instant registeredAt) {
     return ExecutionExitFixtures.fact(
@@ -1458,8 +1458,8 @@ public abstract class HarnessStoreJoinContract {
    */
   @Test
   void loadUnconfirmedRemoteFiltersByEnvironmentAndStateAndSortsChronologically() {
-    UUID threadId = baseline.threadId();
-    UUID invocationId = TestIds.id(830);
+    Long threadId = baseline.threadId();
+    Long invocationId = TestIds.id(830);
     ExecutionExitFact parent =
         fact(
             TestIds.id(831),
@@ -1544,9 +1544,9 @@ public abstract class HarnessStoreJoinContract {
    */
   @Test
   void loadRemoteCoversZeroOneAndMultipleFactsWithSorting() {
-    UUID threadId = baseline.threadId();
-    UUID invocationId = TestIds.id(840);
-    UUID otherInvocationId = TestIds.id(841);
+    Long threadId = baseline.threadId();
+    Long invocationId = TestIds.id(840);
+    Long otherInvocationId = TestIds.id(841);
 
     // 1. 0 条事实场景
     List<ExecutionExitFact> zeroFacts =
@@ -1621,22 +1621,22 @@ public abstract class HarnessStoreJoinContract {
   @Test
   void deleteThreadsSucceedsDeletingHierarchyInSingleBatch() {
     // 测试意图：验证 deleteThreads 在单个批次中同时删除多级父子线程时，内部按子到父的规范拓扑顺序清理。
-    UUID rootId = baseline.threadId();
-    UUID childId = createChildThread(rootId, baseline.sessionId(), baseline.rootEntryId());
-    UUID grandChildId = createChildThread(childId, baseline.sessionId(), baseline.rootEntryId());
+    Long rootId = baseline.threadId();
+    Long childId = createChildThread(rootId, baseline.sessionId(), baseline.rootEntryId());
+    Long grandChildId = createChildThread(childId, baseline.sessionId(), baseline.rootEntryId());
 
-    insertCommand(rootId, 1L, TestIds.id(1));
-    insertCommand(childId, 1L, TestIds.id(2));
-    insertCommand(grandChildId, 1L, TestIds.id(3));
+    insertCommand(rootId, 1L, TestIds.key(1));
+    insertCommand(childId, 1L, TestIds.key(2));
+    insertCommand(grandChildId, 1L, TestIds.key(3));
 
-    List<UUID> allHierarchyThreads =
-        List.of(rootId, childId, grandChildId).stream().sorted(UuidOrder.COMPARATOR).toList();
+    List<Long> allHierarchyThreads =
+        List.of(rootId, childId, grandChildId).stream().sorted().toList();
 
     int deleted =
         store.transaction(
             tx -> {
               tx.threads().lockTree(rootId);
-              for (UUID threadId : allHierarchyThreads) {
+              for (Long threadId : allHierarchyThreads) {
                 tx.threads().lock(threadId);
               }
               return tx.threads()
@@ -1657,17 +1657,17 @@ public abstract class HarnessStoreJoinContract {
   void fullCleanupValidDeliveredChildWithParentAndMultiSessionMultiTree() {
     // 测试意图：验证完整深清理流程（joins -> child threads -> parent -> entries -> sessions）
     // 在包含交付子线程及多 Session 多树环境下的正确性与隔离性，确保目标 Session 完全清理且非目标 Session 完整保留。
-    UUID sessionA = baseline.sessionId();
-    UUID rootA = baseline.threadId();
-    UUID childA1 = createChildThread(rootA, sessionA, baseline.rootEntryId());
-    UUID childA2 = createChildThread(rootA, sessionA, baseline.rootEntryId());
-    insertCommand(childA1, 1L, TestIds.id(1));
-    insertCommand(childA2, 1L, TestIds.id(2));
-    insertCommand(rootA, 1L, TestIds.id(3));
-    insertCommand(rootA, 2L, TestIds.id(4));
+    Long sessionA = baseline.sessionId();
+    Long rootA = baseline.threadId();
+    Long childA1 = createChildThread(rootA, sessionA, baseline.rootEntryId());
+    Long childA2 = createChildThread(rootA, sessionA, baseline.rootEntryId());
+    insertCommand(childA1, 1L, TestIds.key(1));
+    insertCommand(childA2, 1L, TestIds.key(2));
+    insertCommand(rootA, 1L, TestIds.key(3));
+    insertCommand(rootA, 2L, TestIds.key(4));
 
-    UUID joinA1 = TestIds.id(601);
-    UUID joinA2 = TestIds.id(602);
+    Long joinA1 = TestIds.id(601);
+    Long joinA2 = TestIds.id(602);
     inTransaction(
         store,
         tx -> {
@@ -1684,12 +1684,12 @@ public abstract class HarnessStoreJoinContract {
 
     // 建立隔离的 Session B 及关联事实
     Baseline baselineB = seedThreadBaseline(store);
-    UUID sessionB = baselineB.sessionId();
-    UUID rootB = baselineB.threadId();
-    UUID childB = createChildThread(rootB, sessionB, baselineB.rootEntryId());
-    insertCommand(childB, 1L, TestIds.id(5));
-    insertCommand(rootB, 1L, TestIds.id(6));
-    UUID joinB = TestIds.id(603);
+    Long sessionB = baselineB.sessionId();
+    Long rootB = baselineB.threadId();
+    Long childB = createChildThread(rootB, sessionB, baselineB.rootEntryId());
+    insertCommand(childB, 1L, TestIds.key(5));
+    insertCommand(rootB, 1L, TestIds.key(6));
+    Long joinB = TestIds.id(603);
     inTransaction(
         store,
         tx -> {
@@ -1702,10 +1702,9 @@ public abstract class HarnessStoreJoinContract {
     // 对 Session A 执行完整深删除（按规范顺序：joins -> child threads -> parent -> entries -> session）
     store.transaction(
         tx -> {
-          List<UUID> allThreadsA =
-              List.of(rootA, childA1, childA2).stream().sorted(UuidOrder.COMPARATOR).toList();
+          List<Long> allThreadsA = List.of(rootA, childA1, childA2).stream().sorted().toList();
           tx.threads().lockTree(rootA);
-          for (UUID threadId : allThreadsA) {
+          for (Long threadId : allThreadsA) {
             tx.threads().lock(threadId);
           }
 
@@ -1752,9 +1751,9 @@ public abstract class HarnessStoreJoinContract {
   @Test
   void findAncestorChainReturnsSingleRootAndHierarchy() {
     // 测试意图：验证 findAncestorChain 派生 head-to-root 祖先链（包含自身）。
-    UUID rootId = baseline.threadId();
-    UUID childId = createChildThread(rootId, baseline.sessionId(), baseline.rootEntryId());
-    UUID grandChildId = createChildThread(childId, baseline.sessionId(), baseline.rootEntryId());
+    Long rootId = baseline.threadId();
+    Long childId = createChildThread(rootId, baseline.sessionId(), baseline.rootEntryId());
+    Long grandChildId = createChildThread(childId, baseline.sessionId(), baseline.rootEntryId());
 
     store.transaction(
         tx -> {
@@ -1770,7 +1769,7 @@ public abstract class HarnessStoreJoinContract {
   @Test
   void lockTreeAcquiresLockOnRootThreadIdempotently() {
     // 测试意图：验证 lockTree 在根线程上加锁成功，且同一事务内可重入（幂等）。
-    UUID rootId = baseline.threadId();
+    Long rootId = baseline.threadId();
     inTransaction(
         store,
         tx -> {
@@ -1782,7 +1781,7 @@ public abstract class HarnessStoreJoinContract {
   @Test
   void lockTreeMustPrecedeBusinessRowLocks() {
     // 测试意图：验证在已获取 Session 或 Thread 等行锁之后再调用 lockTree 抛出 IllegalStateException。
-    UUID rootId = baseline.threadId();
+    Long rootId = baseline.threadId();
 
     assertThrows(
         IllegalStateException.class,
@@ -1808,7 +1807,7 @@ public abstract class HarnessStoreJoinContract {
   @Test
   void lockTreeAllowsSubsequentRowLocks() {
     // 测试意图：验证在 lockTree 成功获取后，后续获取 Session、Thread 等业务行锁正常执行。
-    UUID rootId = baseline.threadId();
+    Long rootId = baseline.threadId();
     inTransaction(
         store,
         tx -> {
@@ -1821,13 +1820,13 @@ public abstract class HarnessStoreJoinContract {
   @Test
   void sameTreeThreadWorkExceptionDoesNotLowerWorkTargetWatermark() {
     // 持有低位 Thread 的树锁只豁免本树 Work；随后获取低于原高水位的另一棵树的 Work 仍须拒绝。
-    List<UUID> threadIds =
+    List<Long> threadIds =
         List.of(
                 baseline.threadId(),
                 seedThreadBaseline(store).threadId(),
                 seedThreadBaseline(store).threadId())
             .stream()
-            .sorted(UuidOrder.COMPARATOR)
+            .sorted()
             .toList();
     WorkTarget low = new WorkTarget(WorkTargetType.THREAD, threadIds.get(0));
     WorkTarget mid = new WorkTarget(WorkTargetType.THREAD, threadIds.get(1));
@@ -1836,7 +1835,7 @@ public abstract class HarnessStoreJoinContract {
         store,
         tx -> {
           tx.threads().lockTree(low.id());
-          for (UUID threadId : threadIds) {
+          for (Long threadId : threadIds) {
             tx.threads().lock(threadId).orElseThrow();
           }
           tx.work().request(high);
@@ -1849,11 +1848,11 @@ public abstract class HarnessStoreJoinContract {
 
   @Test
   void lockTreeEnforcesAscendingRootOrder() {
-    // 测试意图：验证多 root 加锁时必须按 UuidOrder 升序获取，降序获取抛出 IllegalStateException。
-    UUID rootA = store.transaction(tx -> tx.nextId());
-    UUID rootB = store.transaction(tx -> tx.nextId());
-    UUID smaller = UuidOrder.COMPARATOR.compare(rootA, rootB) < 0 ? rootA : rootB;
-    UUID larger = smaller.equals(rootA) ? rootB : rootA;
+    // 测试意图：验证多 root 加锁时必须按数字 ID 升序获取，降序获取抛出 IllegalStateException。
+    Long rootA = store.transaction(tx -> tx.nextId());
+    Long rootB = store.transaction(tx -> tx.nextId());
+    Long smaller = Long.compare(rootA, rootB) < 0 ? rootA : rootB;
+    Long larger = smaller.equals(rootA) ? rootB : rootA;
 
     // 升序获取成功
     inTransaction(
@@ -1879,17 +1878,17 @@ public abstract class HarnessStoreJoinContract {
   void countIncompleteChildJoinsCountsOnlyUnmatchedDirectChildJoinsOfParent() {
     // 测试意图：验证 countIncompleteChildJoins 只统计 parentThreadId 等于入参且尚未冻结 terminal 结果的直接子 Join：
     // 每条未匹配 Join 各占一个额度，已匹配或属于其他父 Thread 的 Join 不计入，不存在的父 Thread 返回 0。
-    UUID rootId = baseline.threadId();
-    UUID childId1 = createChildThread(rootId, baseline.sessionId(), baseline.rootEntryId());
-    UUID childId2 = createChildThread(rootId, baseline.sessionId(), baseline.rootEntryId());
-    UUID grandChildId = createChildThread(childId1, baseline.sessionId(), baseline.rootEntryId());
-    UUID nonExistentParentId = store.transaction(HarnessStore.Transaction::nextId);
+    Long rootId = baseline.threadId();
+    Long childId1 = createChildThread(rootId, baseline.sessionId(), baseline.rootEntryId());
+    Long childId2 = createChildThread(rootId, baseline.sessionId(), baseline.rootEntryId());
+    Long grandChildId = createChildThread(childId1, baseline.sessionId(), baseline.rootEntryId());
+    Long nonExistentParentId = store.transaction(HarnessStore.Transaction::nextId);
 
-    insertCommand(childId1, 1L, TestIds.id(1));
-    insertCommand(childId1, 2L, TestIds.id(2));
-    insertCommand(childId2, 1L, TestIds.id(3));
-    insertCommand(grandChildId, 1L, TestIds.id(4));
-    insertCommand(rootId, 1L, TestIds.id(5));
+    insertCommand(childId1, 1L, TestIds.key(1));
+    insertCommand(childId1, 2L, TestIds.key(2));
+    insertCommand(childId2, 1L, TestIds.key(3));
+    insertCommand(grandChildId, 1L, TestIds.key(4));
+    insertCommand(rootId, 1L, TestIds.key(5));
 
     store.transaction(
         tx -> {
@@ -1900,10 +1899,10 @@ public abstract class HarnessStoreJoinContract {
           return null;
         });
 
-    UUID joinId1 = TestIds.id(802);
-    UUID joinId2 = TestIds.id(803);
-    UUID joinId3 = TestIds.id(804);
-    UUID grandChildJoinId = TestIds.id(805);
+    Long joinId1 = TestIds.id(802);
+    Long joinId2 = TestIds.id(803);
+    Long joinId3 = TestIds.id(804);
+    Long grandChildJoinId = TestIds.id(805);
 
     inTransaction(
         store,
@@ -1959,13 +1958,13 @@ public abstract class HarnessStoreJoinContract {
   void hasIncompleteOwnerChildJoinMatchesOnlyUnmatchedOwnerSettlementJoins() {
     // 测试意图：owner 结算义务只识别直接 parent 下未冻结的 SETTLE_OWNER_TURN Join；
     // NOTIFY_PARENT、已匹配及其他父 Thread 的 Join 都不计入。
-    UUID rootId = baseline.threadId();
-    UUID notifyChildId = createChildThread(rootId, baseline.sessionId(), baseline.rootEntryId());
-    UUID settleChildId = createChildThread(rootId, baseline.sessionId(), baseline.rootEntryId());
-    UUID nonExistentParentId = store.transaction(HarnessStore.Transaction::nextId);
+    Long rootId = baseline.threadId();
+    Long notifyChildId = createChildThread(rootId, baseline.sessionId(), baseline.rootEntryId());
+    Long settleChildId = createChildThread(rootId, baseline.sessionId(), baseline.rootEntryId());
+    Long nonExistentParentId = store.transaction(HarnessStore.Transaction::nextId);
 
-    insertCommand(notifyChildId, 1L, TestIds.id(1));
-    insertCommand(settleChildId, 1L, TestIds.id(2));
+    insertCommand(notifyChildId, 1L, TestIds.key(1));
+    insertCommand(settleChildId, 1L, TestIds.key(2));
 
     store.transaction(
         tx -> {
@@ -1974,8 +1973,8 @@ public abstract class HarnessStoreJoinContract {
           return null;
         });
 
-    UUID notifyJoinId = TestIds.id(811);
-    UUID settleJoinId = TestIds.id(812);
+    Long notifyJoinId = TestIds.id(811);
+    Long settleJoinId = TestIds.id(812);
     inTransaction(
         store,
         tx -> {
@@ -2026,8 +2025,8 @@ public abstract class HarnessStoreJoinContract {
     // 测试意图：验证 countIncompleteSubagentJoins 全局统计尚未冻结 terminal 结果且 parentThreadId 非空的 Join：
     // 跨 root 聚合、包含更深后代，匹配或删除 Join 都会改变计数。
     Baseline other = seedThreadBaseline(store);
-    UUID rootA = baseline.threadId();
-    UUID rootB = other.threadId();
+    Long rootA = baseline.threadId();
+    Long rootB = other.threadId();
 
     store.transaction(
         tx -> {
@@ -2035,32 +2034,30 @@ public abstract class HarnessStoreJoinContract {
           return null;
         });
 
-    UUID childA1 = createChildThread(rootA, baseline.sessionId(), baseline.rootEntryId());
-    UUID childA2 = createChildThread(rootA, baseline.sessionId(), baseline.rootEntryId());
-    UUID grandChildA1 = createChildThread(childA1, baseline.sessionId(), baseline.rootEntryId());
-    UUID childB1 = createChildThread(rootB, other.sessionId(), other.rootEntryId());
+    Long childA1 = createChildThread(rootA, baseline.sessionId(), baseline.rootEntryId());
+    Long childA2 = createChildThread(rootA, baseline.sessionId(), baseline.rootEntryId());
+    Long grandChildA1 = createChildThread(childA1, baseline.sessionId(), baseline.rootEntryId());
+    Long childB1 = createChildThread(rootB, other.sessionId(), other.rootEntryId());
 
-    insertCommand(childA1, 1L, TestIds.id(1));
-    insertCommand(childA2, 1L, TestIds.id(2));
-    insertCommand(grandChildA1, 1L, TestIds.id(3));
-    insertCommand(childB1, 1L, TestIds.id(4));
-    insertCommand(rootA, 1L, TestIds.id(5));
-    insertCommand(childA1, 2L, TestIds.id(6));
-    insertCommand(rootB, 1L, TestIds.id(7));
+    insertCommand(childA1, 1L, TestIds.key(1));
+    insertCommand(childA2, 1L, TestIds.key(2));
+    insertCommand(grandChildA1, 1L, TestIds.key(3));
+    insertCommand(childB1, 1L, TestIds.key(4));
+    insertCommand(rootA, 1L, TestIds.key(5));
+    insertCommand(childA1, 2L, TestIds.key(6));
+    insertCommand(rootB, 1L, TestIds.key(7));
 
-    UUID joinA1Id = TestIds.id(902);
-    UUID grandChildJoinId = TestIds.id(903);
-    UUID joinA2Id = TestIds.id(904);
-    UUID joinB1Id = TestIds.id(905);
+    Long joinA1Id = TestIds.id(902);
+    Long grandChildJoinId = TestIds.id(903);
+    Long joinA2Id = TestIds.id(904);
+    Long joinB1Id = TestIds.id(905);
 
     inTransaction(
         store,
         tx -> {
-          // 必须先按 UUID 升序完成全部 Thread 行锁，再插入 Join（store 强制严格升序锁序）。
-          for (UUID threadId :
-              List.of(rootA, childA1, childA2, grandChildA1, childB1).stream()
-                  .sorted(UuidOrder.COMPARATOR)
-                  .toList()) {
+          // 必须先按 Long 升序完成全部 Thread 行锁，再插入 Join（store 强制严格升序锁序）。
+          for (Long threadId :
+              List.of(rootA, childA1, childA2, grandChildA1, childB1).stream().sorted().toList()) {
             tx.threads().lock(threadId);
           }
           tx.joins().insert(initialJoin(joinA1Id, rootA, childA1, 1L));
@@ -2157,7 +2154,7 @@ public abstract class HarnessStoreJoinContract {
   void joinAdmissionLockPrecedesTreeAndRowLocks() {
     // 测试意图：验证全局 Join 准入锁只能在事务内最先获取——准入后再取 tree / Thread 锁合法且准入锁幂等；
     // 已取 tree 锁或业务行锁后再取准入锁必须确定性拒绝，保证 admission -> tree -> row 的锁序。
-    UUID rootId = baseline.threadId();
+    Long rootId = baseline.threadId();
     inTransaction(
         store,
         tx -> {
@@ -2192,13 +2189,13 @@ public abstract class HarnessStoreJoinContract {
   void busyChildDuplicateJoinsQuotaCountsEachUnmatchedJoinNotThreadState() {
     // 测试意图：验证并发配额按尚未冻结 terminal 结果的 Join 计数而非线程执行控制状态：同一忙碌子线程挂载的
     // 多条未匹配 Join 各占一个额度，全部匹配后额度清零，而子线程自身仍保持 RUNNABLE。
-    UUID rootId = baseline.threadId();
-    UUID childId = createChildThread(rootId, baseline.sessionId(), baseline.rootEntryId());
+    Long rootId = baseline.threadId();
+    Long childId = createChildThread(rootId, baseline.sessionId(), baseline.rootEntryId());
 
-    UUID inv1 = store.transaction(HarnessStore.Transaction::nextId);
-    UUID inv2 = store.transaction(HarnessStore.Transaction::nextId);
-    insertCommand(rootId, 1L, TestIds.id(1));
-    insertCommand(rootId, 2L, TestIds.id(2));
+    Long inv1 = store.transaction(HarnessStore.Transaction::nextId);
+    Long inv2 = store.transaction(HarnessStore.Transaction::nextId);
+    insertCommand(rootId, 1L, TestIds.key(1));
+    insertCommand(rootId, 2L, TestIds.key(2));
 
     // 插入两条针对同一 childId 的未匹配 Join
     inTransaction(
@@ -2207,7 +2204,9 @@ public abstract class HarnessStoreJoinContract {
           tx.threads().lock(childId);
           tx.commands()
               .insert(
-                  List.of(command(childId, 1L, tx.nextId()), command(childId, 2L, tx.nextId())));
+                  List.of(
+                      command(childId, 1L, TestIds.key(tx.nextId())),
+                      command(childId, 2L, TestIds.key(tx.nextId()))));
           tx.joins().insert(initialJoin(inv1, rootId, childId, 1L));
           tx.joins().insert(initialJoin(inv2, rootId, childId, 2L));
         });
@@ -2265,11 +2264,11 @@ public abstract class HarnessStoreJoinContract {
   void deleteThreadsRequiresHeldTreeLockOnSameRoot() {
     // 测试意图：验证 deleteThreads 必须在当前事务已获取每个目标线程所属 execution tree 的 tree lock 下执行；
     // 未加 tree lock 或持有其他不同 tree 的 lock 时均抛出 IllegalStateException。
-    UUID rootA = baseline.threadId();
-    UUID childA = createChildThread(rootA, baseline.sessionId(), baseline.rootEntryId());
+    Long rootA = baseline.threadId();
+    Long childA = createChildThread(rootA, baseline.sessionId(), baseline.rootEntryId());
 
     Baseline baselineB = seedThreadBaseline(store);
-    UUID rootB = baselineB.threadId();
+    Long rootB = baselineB.threadId();
 
     // 1. 无 tree lock：删除 childA 抛出 IllegalStateException
     assertThrows(
@@ -2311,11 +2310,11 @@ public abstract class HarnessStoreJoinContract {
     // 测试意图：验证跨树批次 deleteThreads 要求批内每个线程对应的 tree root 均已被 lockTree 锁定；
     // 若只锁了部分树，则抛出 IllegalStateException；全锁定后允许原子删除跨树线程。
     Baseline baselineB = seedThreadBaseline(store);
-    UUID rootA = baseline.threadId();
-    UUID rootB = baselineB.threadId();
+    Long rootA = baseline.threadId();
+    Long rootB = baselineB.threadId();
 
-    UUID smallerRoot = UuidOrder.COMPARATOR.compare(rootA, rootB) < 0 ? rootA : rootB;
-    UUID largerRoot = smallerRoot.equals(rootA) ? rootB : rootA;
+    Long smallerRoot = Long.compare(rootA, rootB) < 0 ? rootA : rootB;
+    Long largerRoot = smallerRoot.equals(rootA) ? rootB : rootA;
 
     // 1. 跨树批次只锁了 smallerRoot 的树，未锁 largerRoot 的树：抛出 IllegalStateException
     assertThrows(
@@ -2330,7 +2329,7 @@ public abstract class HarnessStoreJoinContract {
                   tx.threads().delete(List.of(smallerRoot, largerRoot), new DriverRegistry());
                 }));
 
-    // 2. 跨树批次按 UuidOrder 锁定两棵树及两个线程：成功删除 2 个根线程
+    // 2. 跨树批次按数字 ID 锁定两棵树及两个线程：成功删除 2 个根线程
     int deleted =
         store.transaction(
             tx -> {
@@ -2349,10 +2348,10 @@ public abstract class HarnessStoreJoinContract {
   void updateJoinValidatesTerminalOwnershipAndFinalAnswerPlacement() {
     // 测试意图：冻结 Join 回执时 terminal 必须落在子线程分支、TurnEnd 必须归子线程所有，
     // 且 ASSISTANT final answer 必须位于源命令应用 Entry 之后。
-    UUID childId =
+    Long childId =
         createChildThread(baseline.threadId(), baseline.sessionId(), baseline.rootEntryId());
-    insertCommand(childId, 1L, TestIds.id(1));
-    insertCommand(baseline.threadId(), 1L, TestIds.id(3));
+    insertCommand(childId, 1L, TestIds.key(1));
+    insertCommand(baseline.threadId(), 1L, TestIds.key(3));
     ChildTurn earlier =
         insertCompletedChildTurn(childId, baseline.sessionId(), baseline.rootEntryId());
     ChildTurn source = insertCompletedChildTurn(childId, baseline.sessionId(), earlier.turnEndId());
@@ -2365,7 +2364,7 @@ public abstract class HarnessStoreJoinContract {
         });
 
     // 正向：terminal 为子线程 Turn 的 TURN_END，final answer 为源应用之后的 ASSISTANT。
-    UUID acceptedInvocation = TestIds.id(200);
+    Long acceptedInvocation = TestIds.id(200);
     insertJoin(childId, acceptedInvocation, 1L);
     inTransaction(
         store,
@@ -2384,7 +2383,7 @@ public abstract class HarnessStoreJoinContract {
     assertEquals(source.assistantId(), stored.finalAnswerEntryId());
 
     // 负向：final answer 位于源应用 Entry 之前（更早 Turn 的 ASSISTANT，位于 terminal 路径但早于源）。
-    UUID earlyInvocation = TestIds.id(201);
+    Long earlyInvocation = TestIds.id(201);
     insertJoin(childId, earlyInvocation, 1L);
     assertJoinRejected(
         "join final answer entry must follow the applied source entry",
@@ -2405,7 +2404,7 @@ public abstract class HarnessStoreJoinContract {
     // 负向：terminal TURN_END 由其它线程拥有。
     ChildTurn foreignTurn =
         insertCompletedChildTurn(baseline.threadId(), baseline.sessionId(), source.turnEndId());
-    UUID foreignInvocation = TestIds.id(202);
+    Long foreignInvocation = TestIds.id(202);
     insertJoin(childId, foreignInvocation, 1L);
     assertJoinRejected(
         "join terminal turn must be owned by the child thread",
@@ -2424,8 +2423,8 @@ public abstract class HarnessStoreJoinContract {
                 }));
 
     // 负向：源命令尚未 APPLIED 时不允许冻结 ASSISTANT final answer。
-    insertCommand(childId, 2L, TestIds.id(2));
-    UUID unappliedInvocation = TestIds.id(203);
+    insertCommand(childId, 2L, TestIds.key(2));
+    Long unappliedInvocation = TestIds.id(203);
     insertJoin(childId, unappliedInvocation, 2L);
     assertJoinRejected(
         "join final answer requires an applied source command",
@@ -2453,9 +2452,9 @@ public abstract class HarnessStoreJoinContract {
   /** 子线程自有 Turn 的三个定位 Entry（TURN_START / ASSISTANT 结果 / TURN_END）。 */
   @Test
   void childJobFactsCountOnlyTheCurrentSourceAndExcludeNonNotificationJoins() {
-    UUID child =
+    Long child =
         createChildThread(baseline.threadId(), baseline.sessionId(), baseline.rootEntryId());
-    insertCommand(child, 1L, TestIds.id(701));
+    insertCommand(child, 1L, TestIds.key(701));
     ChildTurn old = insertCompletedChildTurn(child, baseline.sessionId(), baseline.rootEntryId());
     ChildTurn current = insertCompletedChildTurn(child, baseline.sessionId(), old.turnEndId());
     insertJoin(child, TestIds.id(702), 1L);
@@ -2479,22 +2478,22 @@ public abstract class HarnessStoreJoinContract {
     assertTrue(store.transaction(tx -> tx.joins().loadChildJobFacts(child)).isEmpty());
   }
 
-  private UUID seedClosedAppliedChild(int idSeed) {
-    UUID child =
+  private Long seedClosedAppliedChild(int idSeed) {
+    Long child =
         createChildThread(baseline.threadId(), baseline.sessionId(), baseline.rootEntryId());
-    insertCommand(child, 1L, TestIds.id(idSeed));
+    insertCommand(child, 1L, TestIds.key(idSeed));
     store.transaction(
         tx -> {
           var thread = tx.threads().lock(child).orElseThrow();
-          UUID turnStart = tx.nextId();
+          Long turnStart = tx.nextId();
           tx.entries()
               .insert(
                   turnStartEntry(turnStart, baseline.sessionId(), thread.headEntryId(), child, T1));
-          UUID user = tx.nextId();
+          Long user = tx.nextId();
           tx.entries()
               .insert(new Entry(user, baseline.sessionId(), turnStart, userMessagePayload(), T1));
-          UUID end = tx.nextId();
-          UUID assistant = tx.nextId();
+          Long end = tx.nextId();
+          Long assistant = tx.nextId();
           tx.entries().insert(assistantEntry(assistant, baseline.sessionId(), user, T1));
           tx.entries()
               .insert(
@@ -2512,9 +2511,9 @@ public abstract class HarnessStoreJoinContract {
     return child;
   }
 
-  private void addNotifyJoinOn(UUID parentId, UUID invocationId) {
-    UUID grandchild = createChildThread(parentId, baseline.sessionId(), baseline.rootEntryId());
-    insertCommand(grandchild, 1L, invocationId);
+  private void addNotifyJoinOn(Long parentId, Long invocationId) {
+    Long grandchild = createChildThread(parentId, baseline.sessionId(), baseline.rootEntryId());
+    insertCommand(grandchild, 1L, CommandKeyKind.SUBAGENT_INPUT.forInvocation(invocationId));
     inTransaction(
         store,
         tx -> {
@@ -2525,7 +2524,7 @@ public abstract class HarnessStoreJoinContract {
 
   @Test
   void childJobFactsCountSourceRangeTurnsAndAssistantToolCalls() {
-    UUID child =
+    Long child =
         createChildThread(baseline.threadId(), baseline.sessionId(), baseline.rootEntryId());
     ChildTurn old = insertCompletedChildTurn(child, baseline.sessionId(), baseline.rootEntryId());
     store.transaction(
@@ -2534,17 +2533,17 @@ public abstract class HarnessStoreJoinContract {
           tx.threads().update(thread.advanceHead(old.turnEndId(), T1));
           return null;
         });
-    insertCommand(child, 1L, TestIds.id(8801));
+    insertCommand(child, 1L, TestIds.key(8801));
     store.transaction(
         tx -> {
           var thread = tx.threads().lock(child).orElseThrow();
-          UUID turnStart = tx.nextId();
+          Long turnStart = tx.nextId();
           tx.entries()
               .insert(turnStartEntry(turnStart, baseline.sessionId(), old.turnEndId(), child, T2));
-          UUID user = tx.nextId();
+          Long user = tx.nextId();
           tx.entries()
               .insert(new Entry(user, baseline.sessionId(), turnStart, userMessagePayload(), T2));
-          UUID assistant = tx.nextId();
+          Long assistant = tx.nextId();
           tx.entries()
               .insert(
                   assistantEntry(
@@ -2565,13 +2564,13 @@ public abstract class HarnessStoreJoinContract {
 
   @Test
   void childJobFactsExposeRawBackgroundCountsWithoutStatusGating() {
-    UUID waiting = seedClosedAppliedChild(8811);
-    UUID pendingInput = seedClosedAppliedChild(8821);
+    Long waiting = seedClosedAppliedChild(8811);
+    Long pendingInput = seedClosedAppliedChild(8821);
 
     addNotifyJoinOn(waiting, TestIds.id(8812));
     addNotifyJoinOn(waiting, TestIds.id(8813));
     addNotifyJoinOn(pendingInput, TestIds.id(8822));
-    insertCommand(pendingInput, 2L, TestIds.id(8823));
+    insertCommand(pendingInput, 2L, TestIds.key(8823));
 
     var facts = store.transaction(tx -> tx.joins().loadChildJobFacts(baseline.threadId()));
     assertEquals(2, childFact(facts, waiting).childJoins());
@@ -2580,28 +2579,28 @@ public abstract class HarnessStoreJoinContract {
     assertEquals(0, childFact(facts, pendingInput).shellJobs());
   }
 
-  private static ChildJobFacts childFact(List<ChildJobFacts> facts, UUID childId) {
+  private static ChildJobFacts childFact(List<ChildJobFacts> facts, Long childId) {
     return facts.stream()
         .filter(fact -> fact.childThreadId().equals(childId))
         .findFirst()
         .orElseThrow();
   }
 
-  private record ChildTurn(UUID turnStartId, UUID assistantId, UUID turnEndId) {}
+  private record ChildTurn(Long turnStartId, Long assistantId, Long turnEndId) {}
 
   /** 在 {@code parentEntryId} 下插入一个结构合法的 COMPLETED Turn，其 TURN_START 由 {@code ownerThreadId} 拥有。 */
   private ChildTurn insertCompletedChildTurn(
-      UUID ownerThreadId, UUID sessionId, UUID parentEntryId) {
+      Long ownerThreadId, Long sessionId, Long parentEntryId) {
     return store.transaction(
         tx -> {
-          UUID turnStartId = tx.nextId();
+          Long turnStartId = tx.nextId();
           tx.entries()
               .insert(turnStartEntry(turnStartId, sessionId, parentEntryId, ownerThreadId, T1));
-          UUID userId = tx.nextId();
+          Long userId = tx.nextId();
           tx.entries().insert(new Entry(userId, sessionId, turnStartId, userMessagePayload(), T1));
-          UUID assistantId = tx.nextId();
+          Long assistantId = tx.nextId();
           tx.entries().insert(assistantEntry(assistantId, sessionId, userId, T1));
-          UUID turnEndId = tx.nextId();
+          Long turnEndId = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -2616,7 +2615,7 @@ public abstract class HarnessStoreJoinContract {
 
   /** 按 sequence 取队列命令。 */
   private static ThreadCommand queuedCommand(
-      HarnessStore.Transaction tx, UUID threadId, long sequence) {
+      HarnessStore.Transaction tx, Long threadId, long sequence) {
     return tx.commands().loadQueued(threadId).stream()
         .filter(command -> command.sequence() == sequence)
         .findFirst()
@@ -2624,7 +2623,7 @@ public abstract class HarnessStoreJoinContract {
   }
 
   /** 写入一个未匹配的 Join 回执。 */
-  private void insertJoin(UUID childThreadId, UUID invocationId, long sourceCommandSequence) {
+  private void insertJoin(Long childThreadId, Long invocationId, long sourceCommandSequence) {
     inTransaction(
         store,
         tx -> {

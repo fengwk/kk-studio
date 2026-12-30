@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.harness.runtime.thread;
 
-import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
@@ -41,7 +40,7 @@ public final class ThreadLifecycleCoordinator {
    * @param threadId 目标线程 ID，不能为 null
    * @return 目标线程锁定后的当前状态，若目标或其直接父 Session/Thread 不存在或被并发删除则返回 null
    */
-  public static ThreadState lockThreadWithParent(HarnessStore.Transaction tx, UUID threadId) {
+  public static ThreadState lockThreadWithParent(HarnessStore.Transaction tx, Long threadId) {
     Objects.requireNonNull(tx, "tx");
     Objects.requireNonNull(threadId, "threadId");
     ThreadTreeLocks.lockForThread(tx, threadId);
@@ -59,21 +58,15 @@ public final class ThreadLifecycleCoordinator {
       }
       snapshots.add(parent);
     }
-    List<UUID> sessionIds =
-        snapshots.stream()
-            .map(ThreadState::sessionId)
-            .distinct()
-            .sorted(UuidOrder.COMPARATOR)
-            .toList();
-    for (UUID sessionId : sessionIds) {
+    List<Long> sessionIds =
+        snapshots.stream().map(ThreadState::sessionId).distinct().sorted().toList();
+    for (Long sessionId : sessionIds) {
       if (tx.sessions().lockForKeyShare(sessionId).isEmpty()) {
         return null;
       }
     }
     List<ThreadState> sortedThreads =
-        snapshots.stream()
-            .sorted((left, right) -> UuidOrder.COMPARATOR.compare(left.id(), right.id()))
-            .toList();
+        snapshots.stream().sorted((left, right) -> left.id().compareTo(right.id())).toList();
     ThreadState lockedTarget = null;
     for (ThreadState snapshot : sortedThreads) {
       ThreadState locked = tx.threads().lock(snapshot.id()).orElse(null);
@@ -104,8 +97,8 @@ public final class ThreadLifecycleCoordinator {
   public static void matchAndDeliverTerminalJoins(
       HarnessStore.Transaction tx,
       ThreadState child,
-      UUID terminalEntryId,
-      UUID finalAnswerEntryId,
+      Long terminalEntryId,
+      Long finalAnswerEntryId,
       Instant now,
       boolean includeUnappliedSource,
       DriverRegistry drivers) {
@@ -157,11 +150,11 @@ public final class ThreadLifecycleCoordinator {
    */
   private static void deliverMatchedJoins(
       HarnessStore.Transaction tx, List<ThreadJoin> matched, Instant now) {
-    Map<UUID, ThreadState> parents = new HashMap<>();
-    Map<UUID, Long> nextSequence = new HashMap<>();
-    Map<UUID, List<ThreadJoinCompletion.Delivery>> deliveriesByParent = new HashMap<>();
+    Map<Long, ThreadState> parents = new HashMap<>();
+    Map<Long, Long> nextSequence = new HashMap<>();
+    Map<Long, List<ThreadJoinCompletion.Delivery>> deliveriesByParent = new HashMap<>();
     for (ThreadJoin join : matched) {
-      UUID parentId = join.parentThreadId();
+      Long parentId = join.parentThreadId();
       ThreadState parent = parents.get(parentId);
       if (parent == null) {
         parent =
@@ -195,7 +188,7 @@ public final class ThreadLifecycleCoordinator {
         tx.joins().update(delivery.delivered());
       }
     }
-    for (Map.Entry<UUID, List<ThreadJoinCompletion.Delivery>> entry :
+    for (Map.Entry<Long, List<ThreadJoinCompletion.Delivery>> entry :
         deliveriesByParent.entrySet()) {
       settleNotifications(
           tx,
@@ -219,7 +212,7 @@ public final class ThreadLifecycleCoordinator {
   /** 已停止父 Thread：把交付通知按序列顺序直接追加为历史 NOTIFICATION Entry 并标记命令已应用（不唤醒模型）。 */
   private static void materializeNotifications(
       HarnessStore.Transaction tx, ThreadState parent, List<ThreadCommand> commands, Instant now) {
-    UUID head =
+    Long head =
         NotificationHistory.append(tx, parent.sessionId(), parent.headEntryId(), commands, now);
     long watermark = parent.nextCommandSequence() + commands.size() - 1L;
     ThreadState advanced =
@@ -233,14 +226,10 @@ public final class ThreadLifecycleCoordinator {
    */
   private static void wakeSettleParents(
       HarnessStore.Transaction tx, List<ThreadJoin> settleMatches) {
-    List<UUID> parents =
-        settleMatches.stream()
-            .map(ThreadJoin::parentThreadId)
-            .distinct()
-            .sorted(UuidOrder.COMPARATOR)
-            .toList();
-    List<UUID> woken = new ArrayList<>(parents.size());
-    for (UUID parentId : parents) {
+    List<Long> parents =
+        settleMatches.stream().map(ThreadJoin::parentThreadId).distinct().sorted().toList();
+    List<Long> woken = new ArrayList<>(parents.size());
+    for (Long parentId : parents) {
       ThreadState parent = tx.threads().lock(parentId).orElseThrow();
       if (!parent.executionControl().isStopped()
           || settlesOpenMaintenance(tx, parent, settleMatches)) {
@@ -249,7 +238,7 @@ public final class ThreadLifecycleCoordinator {
         tx.threads().update(parent.touchVersion(tx.now()));
       }
     }
-    for (UUID parentId : woken) {
+    for (Long parentId : woken) {
       tx.work().request(new WorkTarget(WorkTargetType.THREAD, parentId));
     }
   }

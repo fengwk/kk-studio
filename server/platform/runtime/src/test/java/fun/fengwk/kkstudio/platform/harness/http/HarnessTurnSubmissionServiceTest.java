@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.http;
 
+import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -57,15 +58,15 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 /** The preparation boundary keeps host I/O between committed authorization phases. */
 class HarnessTurnSubmissionServiceTest {
-  private static final UUID ACTOR = UUID.randomUUID();
-  private static final UUID THREAD = UUID.randomUUID();
+  private static final Long ACTOR = nextTestId();
+  private static final Long THREAD = nextTestId();
   private static final UUID KEY = UUID.randomUUID();
-  private static final UUID HEAD = UUID.randomUUID();
-  private static final UUID AGENT_ID = UUID.randomUUID();
-  private static final UUID SESSION_ID = UUID.randomUUID();
-  private static final UUID SPACE_ID = UUID.randomUUID();
+  private static final Long HEAD = nextTestId();
+  private static final Long AGENT_ID = nextTestId();
+  private static final Long SESSION_ID = nextTestId();
+  private static final Long SPACE_ID = nextTestId();
   private static final TurnIdentity.Placement PLACEMENT =
-      new TurnIdentity.Placement(UUID.randomUUID(), ACTOR, "/workspace");
+      new TurnIdentity.Placement(nextTestId(), ACTOR, "/workspace");
   private static final String PREPARATION = "{\"prepared\":true}";
 
   private HarnessTurnAuthorization authorization;
@@ -145,7 +146,7 @@ class HarnessTurnSubmissionServiceTest {
             });
     when(turnPreparation.freeze(prepared, selection)).thenReturn(PREPARATION);
     when(acceptance.submitTurn(any(), any(), any()))
-        .thenReturn(new TurnReceipt(UUID.randomUUID(), THREAD, 1, UUID.randomUUID()));
+        .thenReturn(new TurnReceipt(nextTestId(), THREAD, 1, nextTestId()));
 
     runtime = mock(HarnessRuntime.class);
     when(runtime.findThreadSessionId(THREAD)).thenReturn(Optional.of(SESSION_ID));
@@ -235,12 +236,12 @@ class HarnessTurnSubmissionServiceTest {
 
   @Test
   void appendReplayReturnsOriginalReceiptWithoutResolvingCurrentModel() {
-    UUID controlId = UUID.randomUUID();
+    Long controlId = nextTestId();
     TurnIdentity target =
         new TurnIdentity(
-            UUID.randomUUID(),
+            nextTestId(),
             ACTOR,
-            new UUID(0L, 999L),
+            Long.valueOf(999L),
             new TurnIdentity.AgentRef(AGENT_ID, ACTOR, "builtin"),
             null,
             List.of(),
@@ -268,7 +269,7 @@ class HarnessTurnSubmissionServiceTest {
 
   @Test
   void changedAppendRequestRejectsBeforeResolvingCurrentModel() {
-    UUID controlId = UUID.randomUUID();
+    Long controlId = nextTestId();
     TurnCommand.Append append =
         new TurnCommand.Append(
             THREAD,
@@ -317,7 +318,7 @@ class HarnessTurnSubmissionServiceTest {
             eq(runtimeAgent)))
         .thenReturn(selection);
     CompactThreadResult result =
-        new CompactThreadResult(thread, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
+        new CompactThreadResult(thread, nextTestId(), nextTestId(), nextTestId());
     when(runtime.compactThread(any(CompactThreadCommand.Idle.class))).thenReturn(result);
 
     assertEquals(result, service.compactIdle(ACTOR, THREAD, HEAD));
@@ -330,7 +331,7 @@ class HarnessTurnSubmissionServiceTest {
   @Test
   void mergeAcceptanceWrapsDedicatedSubmissionInsideTransaction() {
     var message = new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent("merge")));
-    TurnReceipt expected = new TurnReceipt(SESSION_ID, THREAD, 4, UUID.randomUUID());
+    TurnReceipt expected = new TurnReceipt(SESSION_ID, THREAD, 4, nextTestId());
     when(acceptance.submitTurn(any(), any(), any())).thenReturn(expected);
     AtomicBoolean callbackCalled = new AtomicBoolean();
 
@@ -441,7 +442,7 @@ class HarnessTurnSubmissionServiceTest {
     verify(runtime, never()).compactThread(any());
   }
 
-  private static HarnessRuntimeRequestMapper.TurnSubmission appendSubmission(UUID controlId) {
+  private static HarnessRuntimeRequestMapper.TurnSubmission appendSubmission(Long controlId) {
     return new HarnessRuntimeRequestMapper.TurnSubmission(
         THREAD,
         KEY,
@@ -469,7 +470,7 @@ class HarnessTurnSubmissionServiceTest {
             .id(AGENT_ID)
             .ownerUserId(ACTOR)
             .name("fixture")
-            .config(new AgentConfig.Builtin(UUID.randomUUID(), null, null, List.of()))
+            .config(new AgentConfig.Builtin(nextTestId(), null, null, List.of()))
             .version(version)
             .build();
     return new AgentRuntime(agent, null, null, List.of(), null);

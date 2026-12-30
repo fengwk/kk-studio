@@ -16,6 +16,7 @@ import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.toolInvocation;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.userMessagePayload;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.key;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -23,7 +24,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
@@ -51,7 +51,7 @@ public abstract class HarnessStoreDeletionContract {
 
   protected abstract HarnessStore createStore();
 
-  protected int countRetainedSessionEntries(UUID sessionId) {
+  protected int countRetainedSessionEntries(Long sessionId) {
     return store.transaction(tx -> tx.entries().loadPageBySession(sessionId, null, 1000)).size();
   }
 
@@ -66,14 +66,14 @@ public abstract class HarnessStoreDeletionContract {
     TurnBaseline baseline = seedTurnBaseline(store);
     var request = succeededRequest();
     var response = assistantResponse("call-1");
-    UUID userEntryId =
+    Long userEntryId =
         insertChildEntry(
             store, baseline.sessionId(), baseline.turnStartEntryId(), userMessagePayload());
-    UUID assistantEntryId =
+    Long assistantEntryId =
         insertChildEntry(
             store, baseline.sessionId(), userEntryId, mappedAssistant(request, response, T1));
-    UUID modelId = id(100L);
-    UUID toolId = id(101L);
+    Long modelId = id(100L);
+    Long toolId = id(101L);
     WorkTarget threadWork = new WorkTarget(WorkTargetType.THREAD, baseline.threadId());
     WorkTarget modelWork = new WorkTarget(BuiltinWorkType.MODEL, modelId);
     WorkTarget toolWork = new WorkTarget(WorkTargetType.TOOL, toolId);
@@ -82,7 +82,7 @@ public abstract class HarnessStoreDeletionContract {
         store,
         tx -> {
           tx.threads().lock(baseline.threadId()).orElseThrow();
-          tx.commands().insert(List.of(command(baseline.threadId(), 1L, id(90L))));
+          tx.commands().insert(List.of(command(baseline.threadId(), 1L, key(90L))));
           builtin(store, tx)
               .insertModelInvocation(
                   new ModelInvocation(
@@ -171,17 +171,17 @@ public abstract class HarnessStoreDeletionContract {
     // 测试意图：验证批量 join 删除原语在父子两端都位于删除集合内时，可以删除尚未匹配的 join；
     // 同一 join 在只有 child 一侧被删除时仍被拒绝，保证任何存活 Thread 都不会留下悬挂的 join 引用。
     Baseline parentBaseline = seedThreadBaseline(store);
-    UUID parentId = parentBaseline.threadId();
+    Long parentId = parentBaseline.threadId();
     // 子 Thread 位于另一个 Session（执行树 child session），但共享同一执行树根。
     Baseline childBaseline = seedThreadBaseline(store);
-    UUID childId =
+    Long childId =
         createChildThread(
             parentId,
             childBaseline.sessionId(),
             childBaseline.rootEntryId(),
             ThreadExecutionControl.RUNNABLE);
-    seedCommand(childId, 1L, id(1L));
-    UUID joinId = id(700L);
+    seedCommand(childId, 1L, key(1L));
+    Long joinId = id(700L);
     seedUnmatchedJoin(joinId, parentId, childId);
 
     // 单边删除（parent 存活）必须被拒绝：执行树根是 parent，锁的仍是同一棵树
@@ -198,12 +198,12 @@ public abstract class HarnessStoreDeletionContract {
     assertTrue(store.transaction(tx -> tx.joins().find(joinId)).isPresent());
 
     // 父子两端同批删除时 pending join 可一并删除
-    List<UUID> ordered = List.of(parentId, childId).stream().sorted(UuidOrder.COMPARATOR).toList();
+    List<Long> ordered = List.of(parentId, childId).stream().sorted().toList();
     int deletedJoins =
         store.transaction(
             tx -> {
               tx.threads().lockTree(parentId);
-              for (UUID threadId : ordered) {
+              for (Long threadId : ordered) {
                 tx.threads().lock(threadId);
               }
               return tx.joins().deleteForThreads(List.of(parentId, childId));
@@ -217,24 +217,24 @@ public abstract class HarnessStoreDeletionContract {
     // 测试意图：验证 deleteThreads 可以在单批次内删除跨 Session 的父子 Thread（child session），
     // 并对两端都已删除的 pending join 使用批量 join 删除原语完成一致性清理。
     Baseline parentBaseline = seedThreadBaseline(store);
-    UUID parentId = parentBaseline.threadId();
+    Long parentId = parentBaseline.threadId();
     Baseline childBaseline = seedThreadBaseline(store);
-    UUID childId =
+    Long childId =
         createChildThread(
             parentId,
             childBaseline.sessionId(),
             childBaseline.rootEntryId(),
             ThreadExecutionControl.RUNNABLE);
-    seedCommand(childId, 1L, id(3L));
-    UUID joinId = id(701L);
+    seedCommand(childId, 1L, key(3L));
+    Long joinId = id(701L);
     seedUnmatchedJoin(joinId, parentId, childId);
 
-    List<UUID> ordered = List.of(parentId, childId).stream().sorted(UuidOrder.COMPARATOR).toList();
+    List<Long> ordered = List.of(parentId, childId).stream().sorted().toList();
     int deleted =
         store.transaction(
             tx -> {
               tx.threads().lockTree(parentId);
-              for (UUID threadId : ordered) {
+              for (Long threadId : ordered) {
                 tx.threads().lock(threadId);
               }
               assertThrows(
@@ -260,14 +260,14 @@ public abstract class HarnessStoreDeletionContract {
   }
 
   /** 在已有 Session 中创建一个永久子 Thread（父 Thread 可以位于另一个 Session）。 */
-  private UUID createChildThread(
-      UUID parentThreadId,
-      UUID sessionId,
-      UUID headEntryId,
+  private Long createChildThread(
+      Long parentThreadId,
+      Long sessionId,
+      Long headEntryId,
       ThreadExecutionControl executionControl) {
     return store.transaction(
         tx -> {
-          UUID childId = tx.nextId();
+          Long childId = tx.nextId();
           tx.threads()
               .insert(
                   new ThreadState(
@@ -291,7 +291,7 @@ public abstract class HarnessStoreDeletionContract {
         });
   }
 
-  private void seedCommand(UUID threadId, long sequence, UUID idempotencyKey) {
+  private void seedCommand(Long threadId, long sequence, UUID idempotencyKey) {
     inTransaction(
         store,
         tx -> {
@@ -301,7 +301,7 @@ public abstract class HarnessStoreDeletionContract {
   }
 
   /** 写入尚未冻结结果的 NOTIFY_PARENT join，用于验证存活端拒绝删除、两端同删允许删除。 */
-  private void seedUnmatchedJoin(UUID joinId, UUID parentThreadId, UUID childThreadId) {
+  private void seedUnmatchedJoin(Long joinId, Long parentThreadId, Long childThreadId) {
     inTransaction(
         store,
         tx -> {

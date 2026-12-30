@@ -11,6 +11,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -21,8 +22,8 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.platform.plugin.AuthProvider;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
-import fun.fengwk.kkstudio.platform.plugin.PluginAuthHandler;
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfigSchema;
@@ -42,6 +43,7 @@ import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient.DestinationE
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
 import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginAuthKindDTO;
 import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginAuthPrepareDTO;
+import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginAuthStatus;
 import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginConnectionCheckDTO;
 import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginDTO;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginAuthAttemptRow;
@@ -72,7 +74,7 @@ class PluginManagementServiceTest {
   private static final String DEEPLINK_ID = "deeplink.plugin";
   private static final String NONE_ID = "none.plugin";
   private static final Instant NOW = Instant.parse("2026-10-01T12:00:00Z");
-  private static final UUID OWNER_USER_ID = UUID.fromString("11111111-1111-1111-1111-111111111111");
+  private static final Long OWNER_USER_ID = 701L;
 
   private final PluginConfigurationRepository configurations =
       mock(PluginConfigurationRepository.class);
@@ -80,7 +82,7 @@ class PluginManagementServiceTest {
   private final PluginConfigurationService configurationService =
       mock(PluginConfigurationService.class);
   private final PluginHttpClient httpClient = mock(PluginHttpClient.class);
-  private final PluginAuthHandler authHandler = mock(PluginAuthHandler.class);
+  private final AuthProvider authHandler = mock(AuthProvider.class);
   private final PluginConnectionCheck connectionCheck = mock(PluginConnectionCheck.class);
 
   private Supplier<Set<URI>> destinations = Set::of;
@@ -161,7 +163,8 @@ class PluginManagementServiceTest {
     assertEquals(List.of(), staticPlugin.getPluginToolNames());
 
     PluginDTO deepLink = service.getPlugin(OWNER_USER_ID, DEEPLINK_ID);
-    assertEquals(new PluginAuthKindDTO.DeepLink(List.of("CN", "US")), deepLink.getAuthKind());
+    assertEquals(
+        new PluginAuthKindDTO.Interactive(List.of("CN", "US"), false), deepLink.getAuthKind());
     assertEquals(PluginCredentialStatus.NOT_CONNECTED, deepLink.getStatus());
     assertNull(service.getPlugin(OWNER_USER_ID, NONE_ID).getAuthKind());
     assertThrows(DomainException.class, () -> service.getPlugin(OWNER_USER_ID, "ghost"));
@@ -404,14 +407,19 @@ class PluginManagementServiceTest {
   /** prepare 校验插件登录信息，并将公开句柄摘要交给配置写入口持久化。 */
   @Test
   void prepareAuthDelegatesHashedAttempt() {
-    when(authHandler.loginUrl("CN")).thenReturn("https://login.example/cn");
+    when(authHandler.startLogin("CN", null, null)).thenReturn("https://login.example/cn");
 
     PluginAuthPrepareDTO prepared = service.prepareAuth(OWNER_USER_ID, DEEPLINK_ID, "CN");
 
     assertEquals("https://login.example/cn", prepared.getLoginUrl());
     verify(configurationService)
         .prepareAuth(
-            OWNER_USER_ID, DEEPLINK_ID, PluginAuthNonce.hash(prepared.getAuthAttemptId()), "CN");
+            OWNER_USER_ID,
+            DEEPLINK_ID,
+            PluginAuthNonce.hash(prepared.getAuthAttemptId()),
+            "CN",
+            null,
+            null);
   }
 
   /** 非交互 Plugin、未声明 region、插件拒绝 region 或不给登录地址都拒绝 prepare。 */
@@ -420,69 +428,85 @@ class PluginManagementServiceTest {
     assertThrows(DomainException.class, () -> service.prepareAuth(OWNER_USER_ID, STATIC_ID, "CN"));
     assertThrows(
         DomainException.class, () -> service.prepareAuth(OWNER_USER_ID, DEEPLINK_ID, "EU"));
-    when(authHandler.loginUrl("CN")).thenThrow(new IllegalStateException("no"));
+    when(authHandler.startLogin("CN", null, null)).thenThrow(new IllegalStateException("no"));
     assertThrows(
         DomainException.class, () -> service.prepareAuth(OWNER_USER_ID, DEEPLINK_ID, "CN"));
-    when(authHandler.loginUrl("US")).thenReturn(" ");
+    when(authHandler.startLogin("US", null, null)).thenReturn(" ");
     assertThrows(
         DomainException.class, () -> service.prepareAuth(OWNER_USER_ID, DEEPLINK_ID, "US"));
-    verify(configurationService, never()).prepareAuth(any(), anyString(), anyString(), anyString());
+    verify(configurationService, never())
+        .prepareAuth(any(), anyString(), anyString(), anyString(), any(), any());
   }
 
   /** complete 认领 attempt，并把同 region、时限可用的材料与认领交给配置写入口。 */
   @Test
   void completeAuthWritesTheMaterial() {
     String handle = PluginAuthNonce.issue();
-    PluginAuthAttemptRow claim = claim("CN");
-    when(configurationService.claimAuth(OWNER_USER_ID, DEEPLINK_ID, PluginAuthNonce.hash(handle)))
-        .thenReturn(claim);
+    PluginAuthAttemptRow pending = stubPending(handle);
+    PluginAuthAttemptRow claim = claim(pending);
+    when(configurationService.claimAuth(pending)).thenReturn(Optional.of(claim));
     PluginCredentialMaterial material = material("CN", NOW.plusSeconds(3600));
-    when(authHandler.complete("app://callback")).thenReturn(material);
+    when(authHandler.completeLogin("CN", "app://callback", null)).thenReturn(material);
 
     service.completeAuth(OWNER_USER_ID, DEEPLINK_ID, handle, "app://callback");
 
     verify(configurationService).completeAuth(claim, material);
   }
 
-  /** 非法句柄、空回调、未知 attempt、插件拒绝、region 不符或时限不可用都拒绝且不写凭据。 */
   @Test
-  void completeAuthRejectsInvalidCallbacks() {
-    String handle = PluginAuthNonce.issue();
+  void completeRejectsInvalidInputBeforeClaim() {
     assertThrows(
         DomainException.class,
         () -> service.completeAuth(OWNER_USER_ID, DEEPLINK_ID, "bad", "app://cb"));
+    String handle = PluginAuthNonce.issue();
+    assertEquals(
+        PluginAuthStatus.INACTIVE,
+        service.completeAuth(OWNER_USER_ID, DEEPLINK_ID, handle, "app://cb"));
+    stubPending(handle);
     assertThrows(
         DomainException.class, () -> service.completeAuth(OWNER_USER_ID, DEEPLINK_ID, handle, " "));
-    when(configurationService.claimAuth(OWNER_USER_ID, DEEPLINK_ID, PluginAuthNonce.hash(handle)))
-        .thenThrow(DomainException.validation("plugin", "invalid attempt"));
+    when(authHandler.validateCallback("CN", "app://cb")).thenThrow(new IllegalArgumentException());
     assertThrows(
         DomainException.class,
         () -> service.completeAuth(OWNER_USER_ID, DEEPLINK_ID, handle, "app://cb"));
+    verify(configurationService, never()).claimAuth(any());
+  }
 
-    String validHandle = PluginAuthNonce.issue();
-    when(configurationService.claimAuth(
-            OWNER_USER_ID, DEEPLINK_ID, PluginAuthNonce.hash(validHandle)))
-        .thenReturn(claim("CN"));
-    when(authHandler.complete("app://cb")).thenThrow(new IllegalStateException("bad callback"));
-    assertThrows(
-        DomainException.class,
-        () -> service.completeAuth(OWNER_USER_ID, DEEPLINK_ID, validHandle, "app://cb"));
+  @Test
+  void completeDoesNotWriteUnusableOrUnobservedCredential() {
+    String handle = PluginAuthNonce.issue();
+    PluginAuthAttemptRow pending = stubPending(handle);
+    PluginAuthAttemptRow claim = claim(pending);
+    when(configurationService.claimAuth(pending)).thenReturn(Optional.of(claim));
+    when(authHandler.completeLogin("CN", "app://lost", null))
+        .thenThrow(new IllegalStateException());
+    service.completeAuth(OWNER_USER_ID, DEEPLINK_ID, handle, "app://lost");
     for (PluginCredentialMaterial material :
         List.of(
             material("US", NOW.plusSeconds(3600)),
             material("CN", NOW),
             new PluginCredentialMaterial(
-                PluginCredentialKind.DEEP_LINK,
+                PluginCredentialKind.INTERACTIVE,
                 "CN",
                 NOW.plusSeconds(3600),
                 NOW.minusSeconds(30),
-                "{\"token\":\"t\"}"))) {
-      when(authHandler.complete("app://other")).thenReturn(material);
-      assertThrows(
-          DomainException.class,
-          () -> service.completeAuth(OWNER_USER_ID, DEEPLINK_ID, validHandle, "app://other"));
+                "{}"))) {
+      when(authHandler.completeLogin("CN", "app://other", null)).thenReturn(material);
+      service.completeAuth(OWNER_USER_ID, DEEPLINK_ID, handle, "app://other");
     }
+    verify(configurationService, times(4))
+        .finishUnsuccessfulAuth(claim, PluginAuthStatus.UNCERTAIN);
     verify(configurationService, never()).completeAuth(any(), any());
+  }
+
+  private PluginAuthAttemptRow stubPending(String handle) {
+    String hash = PluginAuthNonce.hash(handle);
+    var row =
+        new PluginAuthAttemptRow(
+            OWNER_USER_ID, DEEPLINK_ID, hash, null, 1L, "CN", null, null, null);
+    when(configurationService.findAuth(OWNER_USER_ID, DEEPLINK_ID, hash))
+        .thenReturn(Optional.of(row));
+    return row;
   }
 
   @Test
@@ -573,13 +597,22 @@ class PluginManagementServiceTest {
                 new PluginConfigurationRow(NONE_ID, 1L, "{}")));
   }
 
-  private PluginAuthAttemptRow claim(String region) {
-    return new PluginAuthAttemptRow(OWNER_USER_ID, DEEPLINK_ID, null, "claim-hash", 1L, region);
+  private static PluginAuthAttemptRow claim(PluginAuthAttemptRow pending) {
+    return new PluginAuthAttemptRow(
+        OWNER_USER_ID,
+        DEEPLINK_ID,
+        pending.nonceHash(),
+        "claim-hash",
+        1L,
+        pending.region(),
+        null,
+        null,
+        null);
   }
 
   private static PluginCredentialMaterial material(String region, Instant expiresAt) {
     return new PluginCredentialMaterial(
-        PluginCredentialKind.DEEP_LINK, region, expiresAt, NOW, "{\"token\":\"t\"}");
+        PluginCredentialKind.INTERACTIVE, region, expiresAt, NOW, "{\"token\":\"t\"}");
   }
 
   private abstract static class BasePlugin implements Plugin {
@@ -650,12 +683,7 @@ class PluginManagementServiceTest {
 
     @Override
     public PluginAuthSpec authenticationSpec() {
-      return new PluginAuthSpec.DeepLink(List.of("CN", "US"));
-    }
-
-    @Override
-    public Optional<PluginAuthHandler> authHandler() {
-      return Optional.of(authHandler);
+      return new PluginAuthSpec.Interactive(List.of("CN", "US"), authHandler);
     }
   }
 

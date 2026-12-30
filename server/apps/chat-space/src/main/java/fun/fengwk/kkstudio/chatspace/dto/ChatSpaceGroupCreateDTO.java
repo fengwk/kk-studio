@@ -2,7 +2,4 @@ package fun.fengwk.kkstudio.chatspace.dto;
 
 import org.jspecify.annotations.Nullable;
 
-import java.util.UUID;
-
-public record ChatSpaceGroupCreateDTO(
-    @Nullable UUID parentId, String name, String expectedTreeVersion) {}
+public record ChatSpaceGroupCreateDTO(@Nullable Long parentId, String name) {}

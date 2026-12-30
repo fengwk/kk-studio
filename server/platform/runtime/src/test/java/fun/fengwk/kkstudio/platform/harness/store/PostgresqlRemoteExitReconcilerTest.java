@@ -29,6 +29,7 @@ import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
 import fun.fengwk.kkstudio.harness.runtime.execution.RemoteExitReconciler;
 import fun.fengwk.kkstudio.harness.runtime.execution.TestExecutionExitConfirmer;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
 
@@ -46,10 +47,8 @@ class PostgresqlRemoteExitReconcilerTest {
 
   private static final UUID OWNER_LEASE = UUID.randomUUID();
 
-  private static final EnvironmentId ENV_A =
-      EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
-  private static final EnvironmentId ENV_B =
-      EnvironmentId.parse("22222222-2222-2222-2222-222222222222");
+  private static final EnvironmentId ENV_A = EnvironmentId.of(TestIds.id(901));
+  private static final EnvironmentId ENV_B = EnvironmentId.of(TestIds.id(902));
 
   private HarnessStore store;
   private FakeTransport transport;
@@ -58,10 +57,8 @@ class PostgresqlRemoteExitReconcilerTest {
   @BeforeEach
   void setUp() {
     store = PostgresqlHarnessStoreFixture.resetAndCreate();
-    PostgresqlHarnessStoreFixture.seedEnvironment(
-        UUID.fromString("11111111-1111-1111-1111-111111111111"));
-    PostgresqlHarnessStoreFixture.seedEnvironment(
-        UUID.fromString("22222222-2222-2222-2222-222222222222"));
+    PostgresqlHarnessStoreFixture.seedEnvironment(TestIds.id(901));
+    PostgresqlHarnessStoreFixture.seedEnvironment(TestIds.id(902));
     transport = new FakeTransport();
     confirmer = TestExecutionExitConfirmer.create(store, Clock.systemUTC());
   }
@@ -69,18 +66,18 @@ class PostgresqlRemoteExitReconcilerTest {
   @Test
   void loadUnconfirmedRemoteFiltersCorrectlyInRealPostgresql() {
     StoreTestSupport.TurnBaseline turn = StoreTestSupport.seedTurnBaseline(store);
-    UUID assistantId = seedAssistantEntry(turn, "call-0", "call-1");
+    Long assistantId = seedAssistantEntry(turn, "call-0", "call-1");
 
-    UUID toolId1 =
+    Long toolId1 =
         insertTool(
             turn.threadId(), turn.turnStartEntryId(), assistantId, 0, ToolInvocationStatus.READY);
-    UUID toolId2 =
+    Long toolId2 =
         insertTool(
             turn.threadId(), turn.turnStartEntryId(), assistantId, 1, ToolInvocationStatus.READY);
 
-    UUID execUnconfirmedA = registerRemoteFact(turn.threadId(), toolId1, ENV_A);
-    UUID execConfirmedA = registerRemoteFact(turn.threadId(), toolId2, ENV_A);
-    UUID execOtherEnv = registerRemoteFact(turn.threadId(), toolId1, ENV_B);
+    Long execUnconfirmedA = registerRemoteFact(turn.threadId(), toolId1, ENV_A);
+    Long execConfirmedA = registerRemoteFact(turn.threadId(), toolId2, ENV_A);
+    Long execOtherEnv = registerRemoteFact(turn.threadId(), toolId1, ENV_B);
     registerLocalFact(turn.threadId(), toolId2);
 
     // 把 execConfirmedA 置为 REMOTE_ACKNOWLEDGED
@@ -106,19 +103,19 @@ class PostgresqlRemoteExitReconcilerTest {
   @Test
   void reconcilesAgainstRealPostgresqlSkippingRunningAndConfirmingNonRunning() {
     StoreTestSupport.TurnBaseline turn = StoreTestSupport.seedTurnBaseline(store);
-    UUID assistantId = seedAssistantEntry(turn, "call-0", "call-1", "call-2");
+    Long assistantId = seedAssistantEntry(turn, "call-0", "call-1", "call-2");
 
-    UUID runningToolId =
+    Long runningToolId =
         insertTool(
             turn.threadId(), turn.turnStartEntryId(), assistantId, 0, ToolInvocationStatus.RUNNING);
-    UUID succeededToolId =
+    Long succeededToolId =
         insertTool(
             turn.threadId(),
             turn.turnStartEntryId(),
             assistantId,
             1,
             ToolInvocationStatus.SUCCEEDED);
-    UUID deletedToolId =
+    Long deletedToolId =
         insertTool(
             turn.threadId(),
             turn.turnStartEntryId(),
@@ -135,9 +132,9 @@ class PostgresqlRemoteExitReconcilerTest {
           return null;
         });
 
-    UUID runningExecId = registerRemoteFact(turn.threadId(), runningToolId, ENV_A);
-    UUID succeededExecId = registerRemoteFact(turn.threadId(), succeededToolId, ENV_A);
-    UUID deletedExecId = registerRemoteFact(turn.threadId(), deletedToolId, ENV_A);
+    Long runningExecId = registerRemoteFact(turn.threadId(), runningToolId, ENV_A);
+    Long succeededExecId = registerRemoteFact(turn.threadId(), succeededToolId, ENV_A);
+    Long deletedExecId = registerRemoteFact(turn.threadId(), deletedToolId, ENV_A);
 
     RemoteExitReconciler reconciler =
         new RemoteExitReconciler(
@@ -174,11 +171,11 @@ class PostgresqlRemoteExitReconcilerTest {
     assertTrue(transport.attached.isEmpty());
   }
 
-  private UUID seedAssistantEntry(StoreTestSupport.TurnBaseline turn, String... toolCallIds) {
+  private Long seedAssistantEntry(StoreTestSupport.TurnBaseline turn, String... toolCallIds) {
     return store.transaction(
         tx -> {
           var thread = tx.threads().lock(turn.threadId()).orElseThrow();
-          UUID userId = tx.nextId();
+          Long userId = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -187,7 +184,7 @@ class PostgresqlRemoteExitReconcilerTest {
                       turn.turnStartEntryId(),
                       StoreTestSupport.userMessagePayload(),
                       T1));
-          UUID assistantId = tx.nextId();
+          Long assistantId = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -201,15 +198,16 @@ class PostgresqlRemoteExitReconcilerTest {
         });
   }
 
-  private UUID insertTool(
-      UUID threadId,
-      UUID turnStartEntryId,
-      UUID assistantId,
+  private Long insertTool(
+      Long threadId,
+      Long turnStartEntryId,
+      Long assistantId,
       int callIndex,
       ToolInvocationStatus status) {
     return store.transaction(
         tx -> {
-          UUID toolId = tx.nextId();
+          Long toolId = tx.nextId();
+          Long candidate = tx.nextId();
           ToolInvocation ready =
               new ToolInvocation(
                   toolId,
@@ -225,8 +223,10 @@ class PostgresqlRemoteExitReconcilerTest {
                   null,
                   null,
                   T0,
-                  T0);
+                  T0,
+                  candidate);
           tx.tools().insert(List.of(ready));
+          assertEquals(candidate, tx.tools().find(toolId).orElseThrow().taskChildThreadId());
           if (status == ToolInvocationStatus.READY) {
             return toolId;
           }
@@ -248,11 +248,11 @@ class PostgresqlRemoteExitReconcilerTest {
         });
   }
 
-  private UUID registerRemoteFact(UUID threadId, UUID invocationId, EnvironmentId environmentId) {
+  private Long registerRemoteFact(Long threadId, Long invocationId, EnvironmentId environmentId) {
     return store.transaction(
         tx -> {
           tx.threads().lock(threadId).orElseThrow();
-          UUID toolExecId = tx.nextId();
+          Long toolExecId = tx.nextId();
           ExecutionExitLedger.register(
               tx,
               toolExecId,
@@ -263,7 +263,7 @@ class PostgresqlRemoteExitReconcilerTest {
               ExecutionExitKind.TOOL,
               null,
               null);
-          UUID remoteExecId = tx.nextId();
+          Long remoteExecId = tx.nextId();
           ExecutionExitLedger.registerCapability(
               tx,
               remoteExecId,
@@ -278,11 +278,11 @@ class PostgresqlRemoteExitReconcilerTest {
         });
   }
 
-  private UUID registerLocalFact(UUID threadId, UUID invocationId) {
+  private Long registerLocalFact(Long threadId, Long invocationId) {
     return store.transaction(
         tx -> {
           tx.threads().lock(threadId).orElseThrow();
-          UUID executionId = tx.nextId();
+          Long executionId = tx.nextId();
           ExecutionExitLedger.register(
               tx,
               executionId,
@@ -298,7 +298,7 @@ class PostgresqlRemoteExitReconcilerTest {
   }
 
   private static final class FakeTransport implements EnvironmentCapabilityTransport {
-    private final Map<UUID, EnvironmentCapabilityExecutionListener> attached =
+    private final Map<Long, EnvironmentCapabilityExecutionListener> attached =
         new ConcurrentHashMap<>();
 
     @Override
@@ -312,7 +312,7 @@ class PostgresqlRemoteExitReconcilerTest {
     @Override
     public EnvironmentCapabilityExecutionHandle attach(
         EnvironmentId environmentId,
-        UUID executionId,
+        Long executionId,
         String capability,
         EnvironmentCapabilityExecutionListener listener) {
       assertEquals("fs.read", capability);

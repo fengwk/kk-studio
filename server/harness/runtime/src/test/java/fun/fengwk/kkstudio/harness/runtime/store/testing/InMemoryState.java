@@ -29,29 +29,28 @@ import java.util.UUID;
  */
 public final class InMemoryState {
 
-  final Map<UUID, Session> sessions = new HashMap<>();
-  final Map<UUID, Entry> entries = new HashMap<>();
+  final Map<Long, Session> sessions = new HashMap<>();
+  final Map<Long, Entry> entries = new HashMap<>();
 
   /** Entry 追加序号：与 PostgreSQL identity 列一致，只表达写入先后。 */
-  final Map<UUID, Long> entrySequences = new HashMap<>();
+  final Map<Long, Long> entrySequences = new HashMap<>();
 
-  final Map<UUID, ThreadState> threads = new HashMap<>();
+  final Map<Long, ThreadState> threads = new HashMap<>();
   final Map<CommandKey, ThreadCommand> commands = new HashMap<>();
 
   /** Driver 私有行：内容对核心不透明，只保证快照、回滚、owner 关联与 driver 级行锁。 */
-  final Map<UUID, Object> driverRows = new HashMap<>();
+  final Map<Long, Object> driverRows = new HashMap<>();
 
-  final Map<UUID, UUID> driverRowOwners = new HashMap<>();
+  final Map<Long, Long> driverRowOwners = new HashMap<>();
   final Map<Object, Object> driverAttributes = new HashMap<>();
-  final Map<UUID, ToolInvocation> toolInvocations = new HashMap<>();
-  final Map<UUID, ThreadJoin> joins = new HashMap<>();
+  final Map<Long, ToolInvocation> toolInvocations = new HashMap<>();
+  final Map<Long, ThreadJoin> joins = new HashMap<>();
   final Map<StopReceiptKey, StoredStopReceipt> stopReceipts = new HashMap<>();
   final Map<StopRootKey, List<StopReceiptKey>> stopReceiptsByRoot = new HashMap<>();
-  final Map<UUID, WorkStore.JobWait> jobWaits = new HashMap<>();
+  final Map<Long, WorkStore.JobWait> jobWaits = new HashMap<>();
   final Map<WorkTarget, Work> works = new HashMap<>();
-  final Map<UUID, ExecutionExitFact> executions = new HashMap<>();
-  final Map<UUID, ShellJob> shellJobs = new HashMap<>();
-  long nextId;
+  final Map<Long, ExecutionExitFact> executions = new HashMap<>();
+  final Map<Long, ShellJob> shellJobs = new HashMap<>();
   long nextEntrySequence;
 
   InMemoryState() {}
@@ -74,19 +73,18 @@ public final class InMemoryState {
     copy.jobWaits.putAll(source.jobWaits);
     copy.executions.putAll(source.executions);
     copy.shellJobs.putAll(source.shellJobs);
-    copy.nextId = source.nextId;
     copy.nextEntrySequence = source.nextEntrySequence;
     return copy;
   }
 
   /** Command 主键 {@code (threadId, sequence)}。 */
-  record CommandKey(UUID threadId, long sequence) {}
+  record CommandKey(Long threadId, long sequence) {}
 
   /** Stop 回执身份 {@code (threadId, stopRequestId)}。 */
-  record StopReceiptKey(UUID threadId, UUID stopRequestId) {}
+  record StopReceiptKey(Long threadId, UUID stopRequestId) {}
 
   /** 一次 Stop 的根范围 {@code (rootThreadId, rootStopRequestId)}。 */
-  record StopRootKey(UUID rootThreadId, UUID rootStopRequestId) {}
+  record StopRootKey(Long rootThreadId, UUID rootStopRequestId) {}
 
   /** 回执本体与其所属 Stop 根范围。 */
   record StoredStopReceipt(StoppedThreadReceipt receipt, StopRootKey root) {}

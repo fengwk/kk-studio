@@ -13,9 +13,8 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
-import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
-import fun.fengwk.kkstudio.common.json.StrictJson;
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
@@ -61,7 +60,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
-import java.util.UUID;
 import java.util.function.Function;
 
 /**
@@ -164,9 +162,9 @@ public final class HistoryEntryPayloadJsonCodec {
     return decode(type, json, UNRESOLVED_IDENTITY);
   }
 
-  /** 按 {@code identity} 引用 UUID 通过平台快照解析器恢复内存 {@link TurnIdentity}；缺失快照直接拒绝。 */
+  /** 按 {@code identity} 引用数字 ID 通过平台快照解析器恢复内存 {@link TurnIdentity}；缺失快照直接拒绝。 */
   public EntryPayload decode(
-      EntryType type, String json, Function<UUID, TurnIdentity> identityResolver) {
+      EntryType type, String json, Function<Long, TurnIdentity> identityResolver) {
     Objects.requireNonNull(type, "type");
     Objects.requireNonNull(json, "json");
     Objects.requireNonNull(identityResolver, "identityResolver");
@@ -190,7 +188,7 @@ public final class HistoryEntryPayloadJsonCodec {
 
   /** 从任意 {@link JsonNode} 解码 payload，并用给定解析器按引用恢复 {@code identity}。 */
   public EntryPayload decodeNode(
-      EntryType type, JsonNode value, Function<UUID, TurnIdentity> identityResolver) {
+      EntryType type, JsonNode value, Function<Long, TurnIdentity> identityResolver) {
     Objects.requireNonNull(type, "type");
     Objects.requireNonNull(value, "value");
     Objects.requireNonNull(identityResolver, "identityResolver");
@@ -320,7 +318,7 @@ public final class HistoryEntryPayloadJsonCodec {
     attemptNode.put("thinking", attempt.thinking());
     node.set("attempt", attemptNode);
     ObjectNode modelNode = NODES.objectNode();
-    modelNode.put("modelRef", value.model().modelRef());
+    modelNode.put("modelRef", value.model().modelRef().toString());
     if (value.model().variant() == null) {
       modelNode.putNull("variant");
     } else {
@@ -473,7 +471,7 @@ public final class HistoryEntryPayloadJsonCodec {
     if (metadata.inputReceipt() == null) {
       node.putNull("inputReceipt");
     } else {
-      node.set("inputReceipt", StrictJson.standard().tree(metadata.inputReceipt()));
+      node.set("inputReceipt", InvocationValuesJson.JSON.tree(metadata.inputReceipt()));
     }
     if (metadata.invocationId() == null) {
       node.putNull("invocationId");
@@ -492,18 +490,19 @@ public final class HistoryEntryPayloadJsonCodec {
         HistoryValueCodecs.decodeBranchSettings(node.get("settings"), "ROOT.settings"));
   }
 
-  private static final Function<UUID, TurnIdentity> UNRESOLVED_IDENTITY =
+  private static final Function<Long, TurnIdentity> UNRESOLVED_IDENTITY =
       id -> {
         throw new IllegalArgumentException(
             "turn identity reference " + id + " requires platform snapshot resolution");
       };
 
   static TurnIdentity resolveIdentity(
-      JsonNode node, String context, Function<UUID, TurnIdentity> identityResolver) {
+      JsonNode node, String context, Function<Long, TurnIdentity> identityResolver) {
     if (node == null || !node.isString()) {
-      throw new IllegalArgumentException(context + " must be a canonical UUID reference string");
+      throw new IllegalArgumentException(
+          context + " must be a canonical positive decimal reference string");
     }
-    UUID reference = Uuids.parseCanonical(node.stringValue(), context);
+    Long reference = DecimalLongs.parsePositive(node.stringValue(), context);
     TurnIdentity resolved = identityResolver.apply(reference);
     if (resolved == null) {
       throw new IllegalArgumentException(context + " snapshot " + reference + " does not exist");
@@ -515,7 +514,7 @@ public final class HistoryEntryPayloadJsonCodec {
   }
 
   private static TurnStartPayload decodeTurnStart(
-      JsonNode value, Function<UUID, TurnIdentity> identityResolver) {
+      JsonNode value, Function<Long, TurnIdentity> identityResolver) {
     ObjectNode node = object(value, "TURN_START");
     JsonCodecSupport.requireFields(node, TURN_START_FIELDS, Set.of("identity"), "TURN_START");
     return new TurnStartPayload(
@@ -528,7 +527,7 @@ public final class HistoryEntryPayloadJsonCodec {
   }
 
   private static CompactionStartPayload decodeCompactionStart(
-      JsonNode value, Function<UUID, TurnIdentity> identityResolver) {
+      JsonNode value, Function<Long, TurnIdentity> identityResolver) {
     ObjectNode node = object(value, "COMPACTION_START");
     JsonCodecSupport.requireFields(
         node, COMPACTION_START_FIELDS, Set.of("identity"), "COMPACTION_START");
@@ -598,7 +597,8 @@ public final class HistoryEntryPayloadJsonCodec {
         modelNode, orderedSet("modelRef", "variant"), "MODEL_ATTEMPT_FAILURE.model");
     ModelSelection model =
         ModelSelection.model(
-            JsonCodecSupport.text(modelNode, "modelRef"),
+            HistoryValueCodecs.requiredPositiveId(
+                modelNode, "modelRef", "MODEL_ATTEMPT_FAILURE.model"),
             modelNode.get("variant").isNull() ? null : JsonCodecSupport.text(modelNode, "variant"));
     Instant requestedAt =
         node.get("requestedAt").isNull()
@@ -610,7 +610,7 @@ public final class HistoryEntryPayloadJsonCodec {
   }
 
   private static NativeLaunchPayload decodeNativeLaunch(
-      JsonNode value, Function<UUID, TurnIdentity> identityResolver) {
+      JsonNode value, Function<Long, TurnIdentity> identityResolver) {
     ObjectNode node = object(value, "NATIVE_LAUNCH");
     JsonCodecSupport.requireFields(node, NATIVE_LAUNCH_FIELDS, Set.of("identity"), "NATIVE_LAUNCH");
     JsonNode inputNode = node.get("input");
@@ -631,7 +631,7 @@ public final class HistoryEntryPayloadJsonCodec {
   }
 
   private static NativeTerminalPayload decodeNativeTerminal(
-      JsonNode value, Function<UUID, TurnIdentity> identityResolver) {
+      JsonNode value, Function<Long, TurnIdentity> identityResolver) {
     ObjectNode node = object(value, "NATIVE_TERMINAL");
     JsonCodecSupport.requireFields(
         node, NATIVE_TERMINAL_FIELDS, Set.of("identity"), "NATIVE_TERMINAL");
@@ -761,7 +761,7 @@ public final class HistoryEntryPayloadJsonCodec {
           "NOTIFICATION");
     }
     return new NotificationPayload(
-        HistoryValueCodecs.requiredPositiveId(node, "notificationId", "NOTIFICATION"),
+        AgentMessageContentJsonCodec.canonicalUuid(node, "notificationId", "NOTIFICATION"),
         kind,
         HistoryValueCodecs.requiredPositiveId(node, "sourceThreadId", "NOTIFICATION"),
         kind == NotificationKind.JOB_RESULT ? JobReceiptJsonCodec.decode(node.get("job")) : null,
@@ -835,8 +835,8 @@ public final class HistoryEntryPayloadJsonCodec {
             ToolResultReason.class, node, "reason", "toolResultMetadata.reason"),
         node.get("inputReceipt") == null || node.get("inputReceipt").isNull()
             ? null
-            : StrictJson.standard()
-                .read(node.get("inputReceipt"), ToolInputReceipt.class, "inputReceipt"));
+            : InvocationValuesJson.JSON.read(
+                node.get("inputReceipt"), ToolInputReceipt.class, "inputReceipt"));
   }
 
   // ---------- 通用工具方法 ----------

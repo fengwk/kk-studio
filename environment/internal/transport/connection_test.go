@@ -22,7 +22,8 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-const productionEnvironmentID = "123e4567-e89b-42d3-a456-426614174000"
+const productionEnvironmentID int64 = 9007199254740993
+const testDeploymentID = "123e4567-e89b-42d3-a456-426614174000"
 
 func TestDaemonWebSocketURLCarriesOnlyCanonicalEnvironmentHint(t *testing.T) {
 	got, err := daemonWebSocketURL("https://studio.example:8443/ignored/path", productionEnvironmentID)
@@ -33,32 +34,44 @@ func TestDaemonWebSocketURLCarriesOnlyCanonicalEnvironmentHint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if parsed.Scheme != "wss" || parsed.Host != "studio.example:8443" || parsed.Path != "/ws/daemon" || parsed.Query().Get("environmentId") != productionEnvironmentID {
+	if parsed.Scheme != "wss" || parsed.Host != "studio.example:8443" || parsed.Path != "/ws/daemon" || parsed.Query().Get("environmentId") != "9007199254740993" {
 		t.Fatalf("daemon endpoint = %q", got)
 	}
-	if _, err := daemonWebSocketURL("https://studio.example", "not-a-uuid"); err == nil {
+	if _, err := daemonWebSocketURL("https://studio.example", 0); err == nil {
 		t.Fatal("accepted a non-canonical environment ID")
 	}
 }
 
-func TestRegistrationAckRequiresCanonicalRouteGeneration(t *testing.T) {
-	valid, err := proto.Marshal(&protocol.RegisterAck{RouteGeneration: productionEnvironmentID})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if generation, err := parseRegistrationAck(valid); err != nil || generation != productionEnvironmentID {
-		t.Fatalf("valid registration ACK: generation %q, error %v", generation, err)
-	}
-	for _, routeGeneration := range []string{"", "not-a-uuid", "123E4567-E89B-42D3-A456-426614174000"} {
-		payload, err := proto.Marshal(&protocol.RegisterAck{RouteGeneration: routeGeneration})
+func TestRegistrationAckRequiresCanonicalDeployment(t *testing.T) {
+	for _, deployment := range []string{"", "missing-uuid", "123E4567-E89B-42D3-A456-426614174000"} {
+		payload, err := proto.Marshal(&protocol.RegisterAck{RouteGeneration: testDeploymentID, DeploymentId: deployment})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := parseRegistrationAck(payload); err == nil {
+		if _, _, err := parseRegistrationAck(payload); err == nil {
+			t.Fatal("invalid deployment was accepted")
+		}
+	}
+}
+
+func TestRegistrationAckRequiresCanonicalRouteGeneration(t *testing.T) {
+	valid, err := proto.Marshal(&protocol.RegisterAck{RouteGeneration: testDeploymentID, DeploymentId: testDeploymentID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if generation, deployment, err := parseRegistrationAck(valid); err != nil || generation != testDeploymentID || deployment != testDeploymentID {
+		t.Fatalf("valid registration ACK: generation %q, error %v", generation, err)
+	}
+	for _, routeGeneration := range []string{"", "not-a-uuid", "123E4567-E89B-42D3-A456-426614174000"} {
+		payload, err := proto.Marshal(&protocol.RegisterAck{RouteGeneration: routeGeneration, DeploymentId: testDeploymentID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := parseRegistrationAck(payload); err == nil {
 			t.Errorf("accepted route generation %q", routeGeneration)
 		}
 	}
-	if _, err := parseRegistrationAck([]byte{0x0a, 0x02, 'x'}); err == nil {
+	if _, _, err := parseRegistrationAck([]byte{0x0a, 0x02, 'x'}); err == nil {
 		t.Fatal("accepted malformed registration ACK")
 	}
 }
@@ -88,7 +101,7 @@ func TestDialRegistersOverPinnedNoiseAndOpensControlFirst(t *testing.T) {
 	pinned := base64.StdEncoding.EncodeToString(studioKey.Public)
 	registered := make(chan error, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/ws/daemon" || r.URL.Query().Get("environmentId") != productionEnvironmentID {
+		if r.URL.Path != "/ws/daemon" || r.URL.Query().Get("environmentId") != "9007199254740993" {
 			registered <- errUnexpectedRegistrationRequest
 			return
 		}
@@ -111,7 +124,7 @@ func TestDialRegistersOverPinnedNoiseAndOpensControlFirst(t *testing.T) {
 					request.GetEnvironmentId() != productionEnvironmentID || request.GetDaemonInstanceId() != "instance" || request.GetToken() != "card-token" {
 					return nil, errUnexpectedRegistrationRequest
 				}
-				return proto.Marshal(&protocol.RegisterAck{RouteGeneration: productionEnvironmentID})
+				return proto.Marshal(&protocol.RegisterAck{RouteGeneration: testDeploymentID, DeploymentId: testDeploymentID})
 			},
 		})
 		if err != nil {
@@ -147,7 +160,7 @@ func TestDialRegistersOverPinnedNoiseAndOpensControlFirst(t *testing.T) {
 	defer server.Close()
 
 	connection, err := Dial(ctx, DialConfig{
-		Applied:    config.DaemonConfig{EnvironmentID: productionEnvironmentID},
+		Applied:    config.DaemonConfig{EnvironmentID: productionEnvironmentID, DeploymentID: testDeploymentID},
 		Origin:     server.URL,
 		InstanceID: "instance", Token: "card-token", StudioPublicKey: pinned,
 	})
@@ -165,7 +178,7 @@ func TestDialRegistersOverPinnedNoiseAndOpensControlFirst(t *testing.T) {
 	}
 	message := &protocol.Envelope{
 		MessageType:   protocol.MessageType_HEARTBEAT,
-		EnvironmentId: proto.String(productionEnvironmentID),
+		EnvironmentId: proto.Int64(productionEnvironmentID),
 		Payload: &protocol.Envelope_Heartbeat{Heartbeat: &protocol.Heartbeat{
 			RuntimeStatus: &protocol.RuntimeSnapshot{Revision: proto.Int64(1), Status: &protocol.RuntimeBody{DaemonVersion: proto.String("1.0.0")}},
 		}},
@@ -200,7 +213,7 @@ func TestDialMapsUnauthorizedAUTHToRegistrationRejected(t *testing.T) {
 	}))
 	defer server.Close()
 	_, err = Dial(ctx, DialConfig{
-		Applied: config.DaemonConfig{EnvironmentID: productionEnvironmentID}, Origin: server.URL,
+		Applied: config.DaemonConfig{EnvironmentID: productionEnvironmentID, DeploymentID: testDeploymentID}, Origin: server.URL,
 		Token: "card-token", StudioPublicKey: base64.StdEncoding.EncodeToString(studioKey.Public),
 	})
 	if !errors.Is(err, runtimeapi.ErrRegistrationRejected) {

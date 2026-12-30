@@ -26,10 +26,10 @@ final class DaemonLocalTurnCoordinator {
 
   private static final class Pending {
     private final DaemonConnectionSession session;
-    private final String runId;
+    private final Long runId;
     private final CompletableFuture<LocalTurnResult> result = new CompletableFuture<>();
 
-    private Pending(DaemonConnectionSession session, String runId) {
+    private Pending(DaemonConnectionSession session, Long runId) {
       this.session = session;
       this.runId = runId;
     }
@@ -65,11 +65,11 @@ final class DaemonLocalTurnCoordinator {
     Envelope envelope =
         Envelope.newBuilder()
             .setMessageType(MessageType.LOCAL_TURN_CONTROL)
-            .setEnvironmentId(environmentId.value().toString())
+            .setEnvironmentId(environmentId.value())
             .setLocalTurnControl(control)
             .build();
     ControlProtocolCodec.validateBinary(envelope);
-    Pending call = new Pending(session, control.getRunId());
+    Pending call = new Pending(session, control.hasRunId() ? control.getRunId() : null);
     session.stateLock().lock();
     try {
       if (!session.supports("local-agent")
@@ -112,7 +112,7 @@ final class DaemonLocalTurnCoordinator {
       Pending candidate = pending.get(result.getRequestId());
       if (candidate != null
           && candidate.session == session
-          && candidate.runId.equals(result.getRunId())) {
+          && Objects.equals(candidate.runId, result.hasRunId() ? result.getRunId() : null)) {
         pending.remove(result.getRequestId());
         call = candidate;
       } else {

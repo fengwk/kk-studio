@@ -38,7 +38,7 @@ import java.util.Set;
  * tool_result} 嵌套 {@code tool_call} 或 {@code tool_result}。encode 端同样严格校验 raw JSON 字段。
  *
  * <p>durable 内容类型包含 text / thinking / redacted_thinking / json / tool_call / tool_result /
- * resource（resource 是唯一 durable 媒体引用：blobId/name/totalBytes/totalLines/preview）。Assistant block
+ * resource（resource 是唯一 durable 媒体引用：fileToken/name/totalBytes/totalLines/preview）。Assistant block
  * 可携带其 Provider 身份与原生字段。瞬时 Provider 投影类型 Image / Audio / Video（携带 attempt-only source）在 encode 与
  * decode 两端都确定性拒绝，绝不进入持久化 JSON。
  *

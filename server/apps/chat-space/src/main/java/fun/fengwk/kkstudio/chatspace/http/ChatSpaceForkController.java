@@ -12,8 +12,6 @@ import fun.fengwk.kkstudio.chatspace.ChatSpaceForks.Request;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceInput;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 
-import java.util.UUID;
-
 @RestController
 public class ChatSpaceForkController {
   private final ChatSpaceForks forks;
@@ -25,7 +23,7 @@ public class ChatSpaceForkController {
   @PostMapping("/api/chat-spaces/{spaceId}/forks")
   public Created fork(
       StudioPrincipal actor,
-      @PathVariable UUID spaceId,
+      @PathVariable Long spaceId,
       @RequestHeader("Idempotency-Key") String key,
       @RequestBody Request request) {
     return forks.create(actor.userId(), spaceId, ChatSpaceInput.uuid(key), request);

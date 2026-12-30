@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.platform.harness.store;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.rootEntry;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedThreadBaseline;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.session;
+import static fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessStoreFixture.nextFixtureId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -41,6 +42,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
+import fun.fengwk.kkstudio.harness.api.job.JobSource;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
@@ -57,7 +59,6 @@ import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import javax.sql.DataSource;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -100,15 +101,15 @@ class PostgresqlEntryCurrentQueryTest {
   @Test
   void coldCurrentStopsAtClosedAnchorsAndDoesNotCachePartialPath() {
     Baseline baseline = seedThreadBaseline(store);
-    BranchSettings live = settings("live");
-    BranchSettings applied = settings("applied");
-    UUID start =
+    BranchSettings live = settings(200);
+    BranchSettings applied = settings(201);
+    Long start =
         insert(baseline, baseline.rootEntryId(), turn(baseline, TurnStartReason.INPUT, live), 1);
-    UUID user = insert(baseline, start, userPayload(), 2);
-    UUID end = insert(baseline, user, closed(start), 3);
-    UUID settingsEntry =
+    Long user = insert(baseline, start, userPayload(), 2);
+    Long end = insert(baseline, user, closed(start), 3);
+    Long settingsEntry =
         insert(baseline, end, new SettingsPayload(applied, baseline.threadId()), 4);
-    UUID head =
+    Long head =
         insert(
             baseline,
             settingsEntry,
@@ -117,7 +118,7 @@ class PostgresqlEntryCurrentQueryTest {
                 NotificationKind.JOB_RESULT,
                 baseline.threadId(),
                 new JobReceipt(
-                    "job",
+                    "901",
                     JobKind.SUBAGENT,
                     JobStatus.COMPLETED,
                     "agent",
@@ -125,7 +126,8 @@ class PostgresqlEntryCurrentQueryTest {
                     null,
                     null,
                     null,
-                    null),
+                    null,
+                    JobSource.KK),
                 null),
             5);
     fullPathCounter.set(0);
@@ -139,7 +141,7 @@ class PostgresqlEntryCurrentQueryTest {
     assertEquals(applied, state.baseSettings());
     assertEquals(0, fullPathCounter.get(), "冷 current 不得先读取完整路径");
     assertRecursiveRows(6, "控制尾部读到被引用 TURN_START 后停止，不读 ROOT");
-    UUID missing = UUID.randomUUID();
+    Long missing = nextFixtureId();
     assertThrows(
         IllegalArgumentException.class,
         () -> store.transaction(tx -> tx.entries().loadCurrent(missing)));
@@ -164,13 +166,13 @@ class PostgresqlEntryCurrentQueryTest {
   @Test
   void trailingNativeCompactionYieldsConsistentEntryCurrentState() {
     Baseline baseline = seedThreadBaseline(store);
-    BranchSettings live = settings("live");
-    UUID start =
+    BranchSettings live = settings(200);
+    Long start =
         insert(baseline, baseline.rootEntryId(), turn(baseline, TurnStartReason.INPUT, live), 1);
-    UUID user = insert(baseline, start, userPayload(), 2);
-    UUID end = insert(baseline, user, closed(start), 3);
+    Long user = insert(baseline, start, userPayload(), 2);
+    Long end = insert(baseline, user, closed(start), 3);
     NativeCompactionPayload payload = new NativeCompactionPayload("auto", null, 0L, 12L, null);
-    UUID compactionAudit = insert(baseline, end, payload, 4);
+    Long compactionAudit = insert(baseline, end, payload, 4);
 
     EntryCurrentState coldState =
         store.transaction(tx -> tx.entries().loadCurrent(compactionAudit));
@@ -196,18 +198,18 @@ class PostgresqlEntryCurrentQueryTest {
   @Test
   void compactionTurnDoesNotPolluteSettingsAndStopsAtOpenTurn() {
     Baseline baseline = seedThreadBaseline(store);
-    BranchSettings live = settings("live");
-    UUID start =
+    BranchSettings live = settings(200);
+    Long start =
         insert(baseline, baseline.rootEntryId(), turn(baseline, TurnStartReason.INPUT, live), 1);
-    UUID user = insert(baseline, start, userPayload(), 2);
-    UUID end = insert(baseline, user, closed(start), 3);
-    UUID compaction =
+    Long user = insert(baseline, start, userPayload(), 2);
+    Long end = insert(baseline, user, closed(start), 3);
+    Long compaction =
         insert(
             baseline,
             end,
             new CompactionStartPayload(
                 CompactionStart.pending(CompactionTrigger.THRESHOLD, baseline.rootEntryId()),
-                settings("poison"),
+                settings(202),
                 baseline.threadId(),
                 null),
             4);
@@ -236,19 +238,19 @@ class PostgresqlEntryCurrentQueryTest {
             PostgresqlEntrySliceProbe.probingDataSource(
                 counting, plan, "with recursive ancestor_path", 3));
     Baseline left = seedThreadBaseline(store);
-    UUID start =
-        insert(left, left.rootEntryId(), turn(left, TurnStartReason.INPUT, settings("live")), 1);
-    UUID head = insert(left, start, userPayload(), 2);
-    UUID otherRoot =
+    Long start =
+        insert(left, left.rootEntryId(), turn(left, TurnStartReason.INPUT, settings(200)), 1);
+    Long head = insert(left, start, userPayload(), 2);
+    Long otherRoot =
         store.transaction(
             tx -> {
-              UUID sessionId = tx.nextId();
-              UUID rootId = tx.nextId();
+              Long sessionId = tx.nextId();
+              Long rootId = tx.nextId();
               tx.sessions().insert(session(sessionId));
               tx.entries().insert(rootEntry(rootId, sessionId));
               return rootId;
             });
-    UUID unknown = UUID.randomUUID();
+    Long unknown = nextFixtureId();
     fullPathCounter.set(0);
 
     store.transaction(
@@ -308,39 +310,38 @@ class PostgresqlEntryCurrentQueryTest {
             1);
     store = PostgresqlHarnessStoreFixture.create(probing);
     Baseline baseline = seedThreadBaseline(store);
-    UUID input =
+    Long input =
         insert(
             baseline,
             baseline.rootEntryId(),
-            turn(baseline, TurnStartReason.INPUT, settings("live")),
+            turn(baseline, TurnStartReason.INPUT, settings(200)),
             1);
-    UUID user = insert(baseline, input, userPayload(), 2);
-    UUID assistant = insert(baseline, user, assistantPayload(1), 3);
-    UUID toolResult = insert(baseline, assistant, toolResultPayload(assistant), 4);
-    UUID inputEnd = insert(baseline, toolResult, closed(input), 5);
-    UUID continuation =
-        insert(
-            baseline, inputEnd, turn(baseline, TurnStartReason.CONTINUATION, settings("live")), 6);
-    UUID continuationAssistant = insert(baseline, continuation, assistantPayload(0), 7);
-    UUID continuationEnd = insert(baseline, continuationAssistant, closed(continuation), 8);
-    UUID compaction =
+    Long user = insert(baseline, input, userPayload(), 2);
+    Long assistant = insert(baseline, user, assistantPayload(1), 3);
+    Long toolResult = insert(baseline, assistant, toolResultPayload(assistant), 4);
+    Long inputEnd = insert(baseline, toolResult, closed(input), 5);
+    Long continuation =
+        insert(baseline, inputEnd, turn(baseline, TurnStartReason.CONTINUATION, settings(200)), 6);
+    Long continuationAssistant = insert(baseline, continuation, assistantPayload(0), 7);
+    Long continuationEnd = insert(baseline, continuationAssistant, closed(continuation), 8);
+    Long compaction =
         insert(
             baseline,
             continuationEnd,
             new CompactionStartPayload(
                 CompactionStart.pending(CompactionTrigger.THRESHOLD, baseline.rootEntryId()),
-                settings("poison"),
+                settings(202),
                 baseline.threadId(),
                 null),
             9);
-    UUID summary = insert(baseline, compaction, new CompactionPayload("summary", null), 10);
-    UUID compactionEnd =
+    Long summary = insert(baseline, compaction, new CompactionPayload("summary", null), 10);
+    Long compactionEnd =
         insert(
             baseline,
             summary,
             new CompactionEndPayload(compaction, TurnEndOutcome.COMPLETED, true, null),
             11);
-    UUID stop =
+    Long stop =
         insert(
             baseline,
             compactionEnd,
@@ -365,7 +366,7 @@ class PostgresqlEntryCurrentQueryTest {
           return null;
         });
 
-    UUID missing = UUID.randomUUID();
+    Long missing = nextFixtureId();
     IllegalArgumentException error =
         assertThrows(
             IllegalArgumentException.class,
@@ -378,35 +379,32 @@ class PostgresqlEntryCurrentQueryTest {
   void generatedBranchMetricsMatchFullEntryPathReference() {
     Baseline baseline = seedThreadBaseline(store);
     assertMetricsMatchFullPath(baseline.rootEntryId(), new EntryPathMetrics(0, 0));
-    UUID prefixStart =
+    Long prefixStart =
         insert(
             baseline,
             baseline.rootEntryId(),
-            turn(baseline, TurnStartReason.INPUT, settings("prefix")),
+            turn(baseline, TurnStartReason.INPUT, settings(203)),
             1);
-    UUID prefixUser = insert(baseline, prefixStart, userPayload(), 2);
-    UUID prefixAssistant = insert(baseline, prefixUser, assistantPayload(0), 3);
-    UUID closedPrefix = insert(baseline, prefixAssistant, closed(prefixStart), 4);
+    Long prefixUser = insert(baseline, prefixStart, userPayload(), 2);
+    Long prefixAssistant = insert(baseline, prefixUser, assistantPayload(0), 3);
+    Long closedPrefix = insert(baseline, prefixAssistant, closed(prefixStart), 4);
     assertMetricsMatchFullPath(closedPrefix, new EntryPathMetrics(1, 0));
 
-    UUID inputStart =
-        insert(baseline, closedPrefix, turn(baseline, TurnStartReason.INPUT, settings("input")), 5);
-    UUID inputUser = insert(baseline, inputStart, userPayload(), 6);
-    UUID inputAssistant = insert(baseline, inputUser, assistantPayload(0), 7);
-    UUID inputEnd = insert(baseline, inputAssistant, closed(inputStart), 8);
+    Long inputStart =
+        insert(baseline, closedPrefix, turn(baseline, TurnStartReason.INPUT, settings(204)), 5);
+    Long inputUser = insert(baseline, inputStart, userPayload(), 6);
+    Long inputAssistant = insert(baseline, inputUser, assistantPayload(0), 7);
+    Long inputEnd = insert(baseline, inputAssistant, closed(inputStart), 8);
     assertMetricsMatchFullPath(inputEnd, new EntryPathMetrics(2, 0));
 
-    UUID continuationStart =
+    Long continuationStart =
         insert(
-            baseline,
-            closedPrefix,
-            turn(baseline, TurnStartReason.CONTINUATION, settings("continuation")),
-            9);
-    UUID continuationAssistant = insert(baseline, continuationStart, assistantPayload(0), 10);
-    UUID continuationEnd = insert(baseline, continuationAssistant, closed(continuationStart), 11);
+            baseline, closedPrefix, turn(baseline, TurnStartReason.CONTINUATION, settings(205)), 9);
+    Long continuationAssistant = insert(baseline, continuationStart, assistantPayload(0), 10);
+    Long continuationEnd = insert(baseline, continuationAssistant, closed(continuationStart), 11);
     assertMetricsMatchFullPath(continuationEnd, new EntryPathMetrics(2, 0));
 
-    UUID stop =
+    Long stop =
         insert(
             baseline,
             closedPrefix,
@@ -414,13 +412,13 @@ class PostgresqlEntryCurrentQueryTest {
             12);
     assertMetricsMatchFullPath(stop, new EntryPathMetrics(1, 0));
 
-    UUID compaction =
+    Long compaction =
         insert(
             baseline,
             closedPrefix,
             new CompactionStartPayload(
                 CompactionStart.pending(CompactionTrigger.THRESHOLD, baseline.rootEntryId()),
-                settings("compaction"),
+                settings(206),
                 baseline.threadId(),
                 null),
             13);
@@ -428,14 +426,14 @@ class PostgresqlEntryCurrentQueryTest {
 
     int[] toolCallCounts = {0, 1, 5};
     for (int index = 0; index < toolCallCounts.length; index++) {
-      UUID start =
+      Long start =
           insert(
               baseline,
               closedPrefix,
-              turn(baseline, TurnStartReason.INPUT, settings("tools-" + index)),
+              turn(baseline, TurnStartReason.INPUT, settings(300L + index)),
               14 + index * 3);
-      UUID user = insert(baseline, start, userPayload(), 15 + index * 3);
-      UUID assistant =
+      Long user = insert(baseline, start, userPayload(), 15 + index * 3);
+      Long assistant =
           insert(baseline, user, assistantPayload(toolCallCounts[index]), 16 + index * 3);
       // Incomplete tool results are intentionally left at the path head; no child is appended.
       assertMetricsMatchFullPath(assistant, new EntryPathMetrics(2, toolCallCounts[index]));
@@ -451,7 +449,7 @@ class PostgresqlEntryCurrentQueryTest {
         explain.contains("Recursive Union"), () -> "metrics must not recurse:\\n" + explain);
   }
 
-  private void assertMetricsMatchFullPath(UUID headEntryId, EntryPathMetrics expected) {
+  private void assertMetricsMatchFullPath(Long headEntryId, EntryPathMetrics expected) {
     EntryPathMetrics fromSql = store.transaction(tx -> tx.entries().loadPathMetrics(headEntryId));
     EntryPath path = store.transaction(tx -> tx.entries().loadPath(headEntryId));
     assertEquals(expected, fromSql, "SQL metrics match independent expected counts");
@@ -470,10 +468,10 @@ class PostgresqlEntryCurrentQueryTest {
         () -> reason + "：\n" + plan.get());
   }
 
-  private UUID insert(Baseline baseline, UUID parentId, EntryPayload payload, int seconds) {
+  private Long insert(Baseline baseline, Long parentId, EntryPayload payload, int seconds) {
     return store.transaction(
         tx -> {
-          UUID id = tx.nextId();
+          Long id = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -491,7 +489,7 @@ class PostgresqlEntryCurrentQueryTest {
     return new TurnStartPayload(reason, settings, baseline.threadId());
   }
 
-  private static TurnEndPayload closed(UUID turnStartId) {
+  private static TurnEndPayload closed(Long turnStartId) {
     return new TurnEndPayload(
         turnStartId, TurnEndOutcome.CANCELLED, false, TurnEndReason.HISTORY_CUT);
   }
@@ -503,7 +501,7 @@ class PostgresqlEntryCurrentQueryTest {
         null);
   }
 
-  private static MessagePayload toolResultPayload(UUID assistantEntryId) {
+  private static MessagePayload toolResultPayload(Long assistantEntryId) {
     String callId = "call-0";
     return new MessagePayload(
         new AgentMessage(
@@ -513,7 +511,7 @@ class PostgresqlEntryCurrentQueryTest {
                     callId, "bash", "bash", List.of(new TextMessageContent("ok")), false, "{}"))),
         null,
         new ToolResultMetadata(
-            UUID.randomUUID(), assistantEntryId, 0, ToolResultStatus.SUCCEEDED, null, null));
+            nextFixtureId(), assistantEntryId, 0, ToolResultStatus.SUCCEEDED, null, null));
   }
 
   private static MessagePayload assistantPayload(int toolCallCount) {
@@ -529,10 +527,7 @@ class PostgresqlEntryCurrentQueryTest {
         null);
   }
 
-  private static BranchSettings settings(String agent) {
-    return new BranchSettings(
-        UUID.nameUUIDFromBytes(agent.getBytes(StandardCharsets.UTF_8)),
-        BuiltinExecution.of(
-            UUID.nameUUIDFromBytes("claude".getBytes(StandardCharsets.UTF_8)), "default"));
+  private static BranchSettings settings(long agent) {
+    return new BranchSettings(agent, BuiltinExecution.of(102L, "default"));
   }
 }

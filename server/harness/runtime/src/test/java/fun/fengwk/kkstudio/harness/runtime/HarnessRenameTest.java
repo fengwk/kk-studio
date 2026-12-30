@@ -17,7 +17,6 @@ import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 
 import java.time.Clock;
 import java.time.ZoneOffset;
-import java.util.UUID;
 
 /** renameSession / getSession 的直接控制面语义（InMemory 之上）。 */
 class HarnessRenameTest {
@@ -31,7 +30,7 @@ class HarnessRenameTest {
     runtime = HarnessRuntimeTestSupport.runtime(store, Clock.fixed(T0, ZoneOffset.UTC));
   }
 
-  private Session newSession(UUID sessionId, UUID threadId) {
+  private Session newSession(Long sessionId, Long threadId) {
     runtime.createSession(
         sessionId,
         threadId,
@@ -46,8 +45,8 @@ class HarnessRenameTest {
   @Test
   void renameSessionReplacesNameAndKeepsIdentityAndGetSessionSeesIt() {
     // 直接控制面：重命名只替换 name；createdAt 与 id 不变；getSession 返回当前投影。
-    UUID sessionId = TestIds.id(101);
-    UUID threadId = TestIds.id(102);
+    Long sessionId = TestIds.id(101);
+    Long threadId = TestIds.id(102);
     Session created = newSession(sessionId, threadId);
     Session renamed = runtime.renameSession(new RenameSessionCommand(sessionId, "  new  name  "));
     assertEquals("new name", renamed.name());
@@ -61,7 +60,7 @@ class HarnessRenameTest {
   @Test
   void renameSessionSameNormalizedNameIsNoOp() {
     // 同名（规范化后相同）重命名必须 no-op：不改变任何字段（version-less Session 按对象全等判断）。
-    UUID sessionId = TestIds.id(103);
+    Long sessionId = TestIds.id(103);
     Session current = newSession(sessionId, TestIds.id(104));
     Session again = runtime.renameSession(new RenameSessionCommand(sessionId, " hello "));
     assertEquals(current, again);

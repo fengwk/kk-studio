@@ -21,7 +21,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 
 /** PostgreSQL-backed HTTP tests for the Environment card resource, independent of config sync. */
 class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
@@ -53,7 +52,7 @@ class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
     assertEquals("host note", created.path("note").asText());
     assertEquals("/bin/bash", created.at("/daemonConfig/bashExecutable").asText());
     assertEquals("http://127.0.0.1:7890", created.at("/daemonConfig/proxyUrl").asText());
-    assertEquals("jdtls", created.at("/daemonConfig/lsp/servers/jdtls/command/0").asText());
+    assertFalse(created.path("daemonConfig").has("lsp"));
     assertEquals(CARD_FIELDS, Set.copyOf(created.propertyNames()));
     assertEquals("host note", storedNote(id));
     assertEquals(0, storedVersion(id));
@@ -130,15 +129,13 @@ class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
             put(path)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
-                    "{\"expectedVersion\":\"0\",\"relayOnly\":false,\"daemonConfig\":{\"lsp\":{\"servers\":{}}}}"))
+                    "{\"expectedVersion\":\"0\",\"relayOnly\":false,\"daemonConfig\":{\"lsp\":null}}"))
         .andExpect(status().isBadRequest())
         .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
         .andExpect(jsonPath("$.type").value("about:blank"))
         .andExpect(jsonPath("$.status").value(400))
         .andExpect(jsonPath("$.code").value("validation"))
-        .andExpect(
-            jsonPath("$.detail")
-                .value("daemonConfig.lsp.servers: must declare at least one server"))
+        .andExpect(jsonPath("$.detail").value("daemonConfig.lsp is not allowed"))
         .andExpect(jsonPath("$.reason").doesNotExist())
         .andExpect(jsonPath("$.resource").doesNotExist());
 
@@ -229,25 +226,7 @@ class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
   }
 
   private static Map<String, Object> config() {
-    return Map.of(
-        "bashExecutable",
-        "/bin/bash",
-        "proxyUrl",
-        "http://127.0.0.1:7890",
-        "lsp",
-        Map.of(
-            "servers",
-            Map.of(
-                "jdtls",
-                Map.of(
-                    "command",
-                    List.of("jdtls", "--stdio"),
-                    "extensions",
-                    List.of(".java"),
-                    "rootMarkers",
-                    List.of("pom.xml"),
-                    "firstMatchMarkers",
-                    List.of(".git")))));
+    return Map.of("bashExecutable", "/bin/bash", "proxyUrl", "http://127.0.0.1:7890");
   }
 
   private static Map<String, Object> changedConfig() {
@@ -259,13 +238,13 @@ class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
   private long storedVersion(String id) {
     Long version =
         jdbc.queryForObject(
-            "select version from environment where id = ?", Long.class, UUID.fromString(id));
+            "select version from environment where id = ?", Long.class, Long.valueOf(id));
     return version == null ? -1 : version;
   }
 
   private String storedNote(String id) {
     return jdbc.queryForObject(
-        "select description from environment where id = ?", String.class, UUID.fromString(id));
+        "select description from environment where id = ?", String.class, Long.valueOf(id));
   }
 
   private JsonNode storedConfig(String id) {
@@ -274,7 +253,7 @@ class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
 
   private String storedConfigJson(String id) {
     return jdbc.queryForObject(
-        "select config::text from environment where id = ?", String.class, UUID.fromString(id));
+        "select config::text from environment where id = ?", String.class, Long.valueOf(id));
   }
 
   private int countEnvironments() {

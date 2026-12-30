@@ -28,8 +28,12 @@ export const IdeBrowserContext = createContext<{
 
 export const IdeWorkspaceContext = createContext<IdeWorkspace | null>(null)
 
+export function useOptionalIdeWorkspace(): IdeWorkspace | null {
+  return useContext(IdeWorkspaceContext)
+}
+
 export function useIdeWorkspace(): IdeWorkspace {
-  const context = useContext(IdeWorkspaceContext)
+  const context = useOptionalIdeWorkspace()
   if (context == null) throw new Error('IdeWorkspaceProvider is required')
   return context
 }

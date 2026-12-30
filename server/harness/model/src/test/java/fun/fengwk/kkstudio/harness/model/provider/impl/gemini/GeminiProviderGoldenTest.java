@@ -266,8 +266,8 @@ class GeminiProviderGoldenTest {
 
   private static ModelDescriptor model(boolean reasoning) {
     return new ModelDescriptor(
-        "google-test",
-        "gemini-2.5-flash",
+        9007199254741016L,
+        9007199254741008L,
         "gemini-2.5-flash",
         Set.of(ModelInputModality.TEXT, ModelInputModality.IMAGE),
         true,

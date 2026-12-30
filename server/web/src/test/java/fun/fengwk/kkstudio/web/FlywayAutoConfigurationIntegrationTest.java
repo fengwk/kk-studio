@@ -102,9 +102,9 @@ class FlywayAutoConfigurationIntegrationTest {
               () ->
                   st.executeUpdate(
                       "insert into model(id,owner_user_id,name,kind,provider_id,config)"
-                          + " values (md5('kkstudio:test:missing-wire')::uuid,"
-                          + " '00000000-0000-0000-0000-000000000001', 'missing-wire', 'MODEL',"
-                          + " md5('kkstudio:fixture:provider:stub')::uuid, '{}'::jsonb)"));
+                          + " values (901,"
+                          + " 1, 'missing-wire', 'MODEL',"
+                          + " 10, '{}'::jsonb)"));
       assertEquals("23514", invalidModel.getSQLState());
       assertTrue(invalidModel.getMessage().contains("ck_model_shape"));
       try {
@@ -112,8 +112,8 @@ class FlywayAutoConfigurationIntegrationTest {
             1,
             st.executeUpdate(
                 "insert into model(id,owner_user_id,name,kind,config)"
-                    + " values (md5('kkstudio:test:group-without-wire')::uuid,"
-                    + " '00000000-0000-0000-0000-000000000001', 'group-without-wire', 'GROUP',"
+                    + " values (902,"
+                    + " 1, 'group-without-wire', 'GROUP',"
                     + " '{}'::jsonb)"));
         try (ResultSet group =
             st.executeQuery(

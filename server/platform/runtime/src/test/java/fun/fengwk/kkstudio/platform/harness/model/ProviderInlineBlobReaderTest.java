@@ -26,7 +26,6 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
-import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -53,7 +52,7 @@ import java.util.function.BiFunction;
 @Timeout(15)
 class ProviderInlineBlobReaderTest {
 
-  private static final UUID BLOB_ID = new UUID(0L, 1L);
+  private static final Long BLOB_ID = 1L;
   private static final byte[] BYTES = new byte[] {1, 2, 3, 4, 5};
   private static final String DATA_URI = "data:image/png;base64,AQIDBAU=";
   private static final String MEDIA_TYPE = "image/png";
@@ -119,7 +118,7 @@ class ProviderInlineBlobReaderTest {
 
   @Test
   void weightBudgetBoundsRetainedEntries() {
-    UUID otherBlobId = new UUID(0L, 2L);
+    Long otherBlobId = 2L;
     stub(BLOB_ID, BYTES);
     stub(otherBlobId, BYTES);
     // 总权重只够容纳一条记录；不假设 Caffeine 的准入与淘汰策略等价于 LRU。
@@ -230,7 +229,7 @@ class ProviderInlineBlobReaderTest {
     List<Thread> workers = new ArrayList<>();
     List<FutureTask<String>> tasks = new ArrayList<>();
     for (int i = 0; i < 3; i++) {
-      UUID id = new UUID(0, i + 10);
+      Long id = Long.valueOf(i + 10);
       FutureTask<String> task =
           new FutureTask<>(() -> reader.readDataUri(id, MEDIA_TYPE, BYTES.length, GENEROUS_CHARS));
       tasks.add(task);
@@ -286,7 +285,7 @@ class ProviderInlineBlobReaderTest {
     Thread waiterThread;
     try {
       executor.submit(
-          () -> reader.readDataUri(new UUID(0L, 11L), MEDIA_TYPE, BYTES.length, GENEROUS_CHARS));
+          () -> reader.readDataUri(Long.valueOf(11L), MEDIA_TYPE, BYTES.length, GENEROUS_CHARS));
       assertTrue(permitTaken.await(5, TimeUnit.SECONDS), "唯一许可未被占用");
 
       AtomicBoolean waiterFailed = new AtomicBoolean();
@@ -294,7 +293,7 @@ class ProviderInlineBlobReaderTest {
           new Thread(
               () -> {
                 try {
-                  reader.readDataUri(new UUID(0L, 99L), MEDIA_TYPE, BYTES.length, GENEROUS_CHARS);
+                  reader.readDataUri(Long.valueOf(99L), MEDIA_TYPE, BYTES.length, GENEROUS_CHARS);
                 } catch (IllegalStateException expected) {
                   waiterFailed.set(true);
                   waiterInterrupted.set(Thread.currentThread().isInterrupted());
@@ -318,7 +317,7 @@ class ProviderInlineBlobReaderTest {
     }
     // 在途读取结束后许可归还，后续读取可以继续。
     assertEquals(
-        DATA_URI, reader.readDataUri(new UUID(0L, 20L), MEDIA_TYPE, BYTES.length, GENEROUS_CHARS));
+        DATA_URI, reader.readDataUri(Long.valueOf(20L), MEDIA_TYPE, BYTES.length, GENEROUS_CHARS));
   }
 
   @Test
@@ -384,7 +383,7 @@ class ProviderInlineBlobReaderTest {
     ProviderInlineBlobReader reader = reader(testLimits(), Ticker.systemTicker());
 
     when(contentService.readBlobContent(eq(BLOB_ID), eq(testLimits().maxBlobBytes()), any()))
-        .thenReturn(new StorageBlobContent(new UUID(0L, 5L), BYTES, MEDIA_TYPE, BYTES.length));
+        .thenReturn(new StorageBlobContent(Long.valueOf(5L), BYTES, MEDIA_TYPE, BYTES.length));
     assertThrows(
         IllegalStateException.class,
         () -> reader.readDataUri(BLOB_ID, MEDIA_TYPE, BYTES.length, GENEROUS_CHARS));
@@ -467,11 +466,11 @@ class ProviderInlineBlobReaderTest {
     verify(contentService).readBlobContent(eq(BLOB_ID), anyLong(), any());
   }
 
-  private void stub(UUID blobId, byte[] bytes) {
+  private void stub(Long blobId, byte[] bytes) {
     stub(blobId, bytes, MEDIA_TYPE);
   }
 
-  private void stub(UUID blobId, byte[] bytes, String mediaType) {
+  private void stub(Long blobId, byte[] bytes, String mediaType) {
     when(contentService.readBlobContent(eq(blobId), eq(testLimits().maxBlobBytes()), any()))
         .thenReturn(new StorageBlobContent(blobId, bytes, mediaType, bytes.length));
   }
@@ -500,7 +499,7 @@ class ProviderInlineBlobReaderTest {
   }
 
   private static StorageBlobContentService service(
-      BiFunction<UUID, Long, StorageBlobContent> loader) {
+      BiFunction<Long, Long, StorageBlobContent> loader) {
     StorageBlobContentService result = mock(StorageBlobContentService.class);
     when(result.readBlobContent(any(), anyLong(), any()))
         .thenAnswer(

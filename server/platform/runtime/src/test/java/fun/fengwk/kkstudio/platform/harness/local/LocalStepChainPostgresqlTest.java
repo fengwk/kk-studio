@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.platform.harness.local;
 
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.assistantPayload;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.userMessagePayload;
+import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -81,9 +82,9 @@ class LocalStepChainPostgresqlTest {
       }
       tested++;
       var store = resetStore();
-      var environment = EnvironmentId.of(UUID.randomUUID());
+      var environment = EnvironmentId.of(nextTestId());
       seedEnvironment(environment.value());
-      UUID runId = UUID.randomUUID();
+      Long runId = nextTestId();
       var seed = seedLocalTurn(store, environment, runId);
       UUID node = UUID.randomUUID();
       var route = new Route(environment.value(), UUID.randomUUID(), UUID.randomUUID());
@@ -189,7 +190,7 @@ class LocalStepChainPostgresqlTest {
         if (snapshot.runtimeStatus() == ThreadRuntimeStatus.WAITING) {
           assertFalse(snapshot.jobs().isEmpty());
           assertNull(snapshot.generation());
-          UUID head = snapshot.thread().headEntryId();
+          Long head = snapshot.thread().headEntryId();
           store.transaction(
               tx -> {
                 tx.threads().lock(seed.threadId()).orElseThrow();
@@ -313,9 +314,9 @@ class LocalStepChainPostgresqlTest {
   void exitAndProtocolErrorsPreserveHistoryAndRequestNativeAbort() {
     for (boolean invalid : List.of(false, true)) {
       var store = resetStore();
-      var environment = EnvironmentId.of(UUID.randomUUID());
+      var environment = EnvironmentId.of(nextTestId());
       seedEnvironment(environment.value());
-      UUID run = UUID.randomUUID();
+      Long run = nextTestId();
       var seed = seedLocalLaunch(store, environment, run);
       UUID node = UUID.randomUUID();
       var route = new Route(environment.value(), UUID.randomUUID(), UUID.randomUUID());
@@ -425,9 +426,9 @@ class LocalStepChainPostgresqlTest {
   void steerReceiptsNeverMaterializeOrApplyInputsEvenIfInputWasAlreadyApplied() {
     for (boolean applied : List.of(false, true)) {
       var store = resetStore();
-      var environment = EnvironmentId.of(UUID.randomUUID());
+      var environment = EnvironmentId.of(nextTestId());
       seedEnvironment(environment.value());
-      UUID runId = UUID.randomUUID();
+      Long runId = nextTestId();
       var seed = seedLocalTurn(store, environment, runId);
       UUID node = UUID.randomUUID();
       var route = new Route(environment.value(), UUID.randomUUID(), UUID.randomUUID());
@@ -453,7 +454,7 @@ class LocalStepChainPostgresqlTest {
                       .claimNext(
                           LocalTurnWorker.TYPE, UUID.randomUUID(), Duration.ofMinutes(2), node)
                       .orElseThrow());
-      final UUID[] head = new UUID[1];
+      final Long[] head = new Long[1];
       store.transaction(
           tx -> {
             var thread = tx.threads().lock(seed.threadId()).orElseThrow();
@@ -537,9 +538,9 @@ class LocalStepChainPostgresqlTest {
             .path("frames");
     for (boolean waiting : List.of(false, true)) {
       var store = resetStore();
-      var environment = EnvironmentId.of(UUID.randomUUID());
+      var environment = EnvironmentId.of(nextTestId());
       seedEnvironment(environment.value());
-      UUID runId = UUID.randomUUID();
+      Long runId = nextTestId();
       var seed = seedLocalTurn(store, environment, runId);
       var actions = new ArrayList<LocalStepAction>();
       var checkpoint = LocalStepCheckpoint.initial();
@@ -622,9 +623,9 @@ class LocalStepChainPostgresqlTest {
   @Test
   void waitingNativeRunRemainsAnAccountAndRevocationCandidateAfterItsStepCloses() {
     var store = resetStore();
-    var environment = EnvironmentId.of(UUID.randomUUID());
+    var environment = EnvironmentId.of(nextTestId());
     seedEnvironment(environment.value());
-    UUID runId = UUID.randomUUID();
+    Long runId = nextTestId();
     var seed = seedLocalTurn(store, environment, runId);
     store.transaction(
         tx -> {
@@ -685,15 +686,15 @@ class LocalStepChainPostgresqlTest {
             EligibilityFixture.access(client, new AgentAccessQuery(client)),
             drivers,
             liveJobs);
-    assertTrue(eligibility.pageAfter(new UUID(0, 0), 100).roots().contains(seed.threadId()));
+    assertTrue(eligibility.pageAfter(Long.valueOf(0), 100).roots().contains(seed.threadId()));
     var selected =
         new HarnessRevocationQuery(client, liveJobs)
             .select(RevokedDependencies.account(seed.actor(), List.of()));
     assertTrue(selected.roots().contains(seed.threadId()));
   }
 
-  private static boolean notWaiting(JdbcClient client, LocalActiveRoots roots, UUID threadId) {
-    return client.sql(roots.waitingThreadsSql()).query(UUID.class).list().stream()
+  private static boolean notWaiting(JdbcClient client, LocalActiveRoots roots, Long threadId) {
+    return client.sql(roots.waitingThreadsSql()).query(Long.class).list().stream()
         .noneMatch(threadId::equals);
   }
 
@@ -704,7 +705,7 @@ class LocalStepChainPostgresqlTest {
     int visible;
     long acked;
 
-    RecordingConnection(Route route, UUID run, List<String> frames) {
+    RecordingConnection(Route route, Long run, List<String> frames) {
       this.route = route;
       epoch = HarnessJson.STRICT_DECIMAL.readTree(frames.getFirst()).path("streamEpoch").asString();
       for (String frame : frames) {
@@ -723,7 +724,7 @@ class LocalStepChainPostgresqlTest {
     }
 
     @Override
-    public Snapshot exchange(UUID run, String request, UUID execution, Control control) {
+    public Snapshot exchange(Long run, String request, Long execution, Control control) {
       return new Snapshot(
           State.RUNNING,
           History.COMPLETE,
@@ -739,7 +740,7 @@ class LocalStepChainPostgresqlTest {
     }
 
     @Override
-    public LocalTurnGateway.Stream subscribe(UUID run, UUID execution, String epoch, long cursor) {
+    public LocalTurnGateway.Stream subscribe(Long run, Long execution, String epoch, long cursor) {
       return new LocalTurnGateway.Stream() {
         int next = (int) cursor;
 

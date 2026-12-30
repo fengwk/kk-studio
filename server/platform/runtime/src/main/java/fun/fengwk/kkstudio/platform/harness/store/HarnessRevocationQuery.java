@@ -14,7 +14,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 import java.util.stream.Stream;
 
 /** Bulk read of current authorization anchors, without querying product placements. */
@@ -45,16 +44,16 @@ public class HarnessRevocationQuery {
                            then p.payload ->> 'identity'
                       when continuation.id is not null then continuation.payload ->> 'identity'
                       when q.turn_ref is not null then q.turn_ref
-                      else waiting.payload ->> 'identity' end as uuid) as turn_ref
+                      else waiting.payload ->> 'identity' end as bigint) as turn_ref
           from head_path p join candidate_threads t on t.id = p.thread_id
           left join harness_entry continuation on p.kind in ('TURN_END','COMPACTION_END')
               and not p.passed_non_control and p.payload ->> 'continueModel' = 'true'
-              and continuation.id = coalesce(p.payload ->> 'turnStartEntryId', p.payload ->> 'compactionStartEntryId')::uuid
+              and continuation.id = coalesce(p.payload ->> 'turnStartEntryId', p.payload ->> 'compactionStartEntryId')::bigint
               and continuation.session_id = t.session_id
               and continuation.payload ->> 'ownerThreadId' = t.id::text
           left join harness_entry waiting on p.kind in ('TURN_END','COMPACTION_END','NATIVE_TERMINAL')
               and waiting.id = case when p.kind = 'NATIVE_TERMINAL' then p.entry_id
-                  else coalesce(p.payload ->> 'turnStartEntryId', p.payload ->> 'compactionStartEntryId')::uuid end
+                  else coalesce(p.payload ->> 'turnStartEntryId', p.payload ->> 'compactionStartEntryId')::bigint end
               and waiting.session_id = t.session_id
               and waiting.payload ->> 'ownerThreadId' = t.id::text
               and (exists (select 1 from (%s) live_jobs where live_jobs.thread_id = t.id)
@@ -85,10 +84,10 @@ public class HarnessRevocationQuery {
       with recursive matched_refs as materialized (
           select control_id from harness_control_authorization where (%1$s)
       ), matched_entries as materialized (
-          select e.id, e.kind as entry_kind, e.session_id, e.sequence, (e.payload ->> 'ownerThreadId')::uuid as thread_id,
+          select e.id, e.kind as entry_kind, e.session_id, e.sequence, (e.payload ->> 'ownerThreadId')::bigint as thread_id,
                  mr.control_id as turn_ref
           from harness_entry e
-          join matched_refs mr on mr.control_id = cast(e.payload ->> 'identity' as uuid)
+          join matched_refs mr on mr.control_id = cast(e.payload ->> 'identity' as bigint)
           where e.kind in ('TURN_START','COMPACTION_START','NATIVE_LAUNCH') and e.payload ->> 'identity' is not null
       ), candidates as (
           select thread_id from matched_entries m
@@ -104,13 +103,13 @@ public class HarnessRevocationQuery {
           )) or (m.entry_kind = 'NATIVE_LAUNCH' and not exists (
               select 1 from harness_entry e where e.kind in ('TURN_START','NATIVE_TERMINAL')
                 and e.payload ->> 'identity' is not null
-                and cast(e.payload ->> 'identity' as uuid) = m.turn_ref
+                and cast(e.payload ->> 'identity' as bigint) = m.turn_ref
                 and e.session_id = m.session_id
                 and e.sequence > m.sequence
           )) or exists (select 1 from (%3$s) live_jobs where live_jobs.thread_id = m.thread_id)
           union
           select c.thread_id from harness_thread_command c
-          join matched_refs mr on mr.control_id = cast(c.payload ->> 'identity' as uuid)
+          join matched_refs mr on mr.control_id = cast(c.payload ->> 'identity' as bigint)
           where c.applied_entry_id is null and c.cancelled_at is null
             and c.payload ->> 'identity' is not null
       ), candidate_threads as materialized (
@@ -126,21 +125,21 @@ public class HarnessRevocationQuery {
           where x.kind = 'REMOTE' and x.status in ('UNCONFIRMED','ABANDONED') and x.access_revoked_at is null
               and o.copy_from_environment_id is not null and o.copy_from_environment_id = any(:remoteIds)
       ), surviving as (
-          select x.thread_id, m.turn_ref, null::uuid as dependency_environment,
-                 null::uuid as remote_execution
+          select x.thread_id, m.turn_ref, null::bigint as dependency_environment,
+                 null::bigint as remote_execution
           from matched_entries m join harness_execution_exit x
               on x.thread_id = m.thread_id and x.turn_start_entry_id = m.id
           where x.status in ('UNCONFIRMED','ABANDONED') and x.access_revoked_at is null
           union all
-          select x.thread_id, cast(e.payload ->> 'identity' as uuid), d.environment_id, d.execution_id
+          select x.thread_id, cast(e.payload ->> 'identity' as bigint), d.environment_id, d.execution_id
           from remote_dependencies d join harness_execution_exit x on x.execution_id = d.execution_id
           join harness_thread t on t.id = x.thread_id
           join harness_entry e on e.id = x.turn_start_entry_id
               and e.kind in ('TURN_START','COMPACTION_START','NATIVE_LAUNCH') and e.session_id = t.session_id
               and e.payload ->> 'ownerThreadId' = x.thread_id::text
       ), selected as (
-          select root_thread_id, source_thread_id, turn_ref, null::uuid as dependency_environment,
-                 null::uuid as remote_execution
+          select root_thread_id, source_thread_id, turn_ref, null::bigint as dependency_environment,
+                 null::bigint as remote_execution
           from active where turn_ref is not null
           union all
           select t.root_thread_id, t.id as source_thread_id, s.turn_ref, s.dependency_environment, s.remote_execution
@@ -173,18 +172,18 @@ public class HarnessRevocationQuery {
             TurnAuthorizationStore.selectColumns("a", "auth_"));
   }
 
-  public record Selection(Set<UUID> roots, Set<UUID> remoteExecutions) {}
+  public record Selection(Set<Long> roots, Set<Long> remoteExecutions) {}
 
-  private record MatchRow(UUID root, UUID remoteExecution, boolean matched) {}
+  private record MatchRow(Long root, Long remoteExecution, boolean matched) {}
 
   /** Resolves the revocation matcher for a post-commit domain event. */
   public RevokedDependencies dependenciesFor(PlatformAccessRevokedEvent event) {
     return switch (event) {
       case PlatformAccessRevokedEvent.UserDisabled disabled -> {
-        List<UUID> ownedEnvironments =
+        List<Long> ownedEnvironments =
             jdbc.sql("select id from environment where owner_user_id = :owner order by id")
                 .param("owner", disabled.userId())
-                .query(UUID.class)
+                .query(Long.class)
                 .list();
         yield RevokedDependencies.account(disabled.userId(), ownedEnvironments);
       }
@@ -204,11 +203,11 @@ public class HarnessRevocationQuery {
   }
 
   public Selection select(RevokedDependencies dependencies) {
-    List<UUID> environments =
+    List<Long> environments =
         both(dependencies.environmentAssets(), dependencies.environmentShares());
     List<String> filters = new ArrayList<>();
     Map<String, Object> parameters = new HashMap<>();
-    parameters.put("remoteIds", new SqlArrayValue("uuid", environments.toArray(UUID[]::new)));
+    parameters.put("remoteIds", new SqlArrayValue("bigint", environments.toArray()));
     if (dependencies.account() != null) {
       filters.add("(actor_id = :account or agent_owner_id = :account)");
       parameters.put("account", dependencies.account());
@@ -217,7 +216,7 @@ public class HarnessRevocationQuery {
       filters.add("space_id = :space");
       parameters.put("space", dependencies.space());
     }
-    List<UUID> agentIds =
+    List<Long> agentIds =
         new ArrayList<>(both(dependencies.agentAssets(), dependencies.agentShares()));
     for (var edge : dependencies.edges()) {
       if (!agentIds.contains(edge.subagentId())) {
@@ -226,11 +225,11 @@ public class HarnessRevocationQuery {
     }
     if (!agentIds.isEmpty()) {
       filters.add("(agent_id = any(:agentIds) or delegation_path && :agentIds)");
-      parameters.put("agentIds", new SqlArrayValue("uuid", agentIds.toArray(UUID[]::new)));
+      parameters.put("agentIds", new SqlArrayValue("bigint", agentIds.toArray()));
     }
     if (!environments.isEmpty()) {
       filters.add("environment_id = any(:envIds)");
-      parameters.put("envIds", new SqlArrayValue("uuid", environments.toArray(UUID[]::new)));
+      parameters.put("envIds", new SqlArrayValue("bigint", environments.toArray()));
     }
     if (filters.isEmpty()) {
       return new Selection(Set.of(), Set.of());
@@ -241,7 +240,7 @@ public class HarnessRevocationQuery {
             .params(parameters)
             .query(
                 (rs, row) -> {
-                  if (rs.getObject("auth_control_id", UUID.class) == null) {
+                  if (rs.getObject("auth_control_id", Long.class) == null) {
                     throw new IllegalStateException(
                         "revocation turn authorization snapshot is missing");
                   }
@@ -250,18 +249,18 @@ public class HarnessRevocationQuery {
                         "revocation control authorization source is invalid or cross-root");
                   }
                   TurnIdentity identity = TurnAuthorizationStore.mapRow(rs, "auth_");
-                  UUID environment = rs.getObject("dependency_environment", UUID.class);
+                  Long environment = rs.getObject("dependency_environment", Long.class);
                   boolean remoteMatch =
                       environment != null
                           && dependencies.matchesRemoteEnvironment(identity, environment);
                   boolean matched = remoteMatch || dependencies.matches(identity);
-                  UUID root = rs.getObject("root_thread_id", UUID.class);
-                  UUID remote = remoteMatch ? rs.getObject("remote_execution", UUID.class) : null;
+                  Long root = rs.getObject("root_thread_id", Long.class);
+                  Long remote = remoteMatch ? rs.getObject("remote_execution", Long.class) : null;
                   return new MatchRow(root, remote, matched);
                 })
             .list();
-    Set<UUID> roots = new HashSet<>();
-    Set<UUID> remoteExecutions = new HashSet<>();
+    Set<Long> roots = new HashSet<>();
+    Set<Long> remoteExecutions = new HashSet<>();
     for (MatchRow match : matches) {
       if (match.matched()) {
         roots.add(match.root());
@@ -273,7 +272,7 @@ public class HarnessRevocationQuery {
     return new Selection(Set.copyOf(roots), Set.copyOf(remoteExecutions));
   }
 
-  private static List<UUID> both(List<UUID> first, List<UUID> second) {
+  private static List<Long> both(List<Long> first, List<Long> second) {
     return Stream.concat(first.stream(), second.stream()).distinct().toList();
   }
 }

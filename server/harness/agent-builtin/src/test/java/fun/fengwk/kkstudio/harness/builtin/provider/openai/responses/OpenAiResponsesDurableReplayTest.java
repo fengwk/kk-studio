@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.builtin.provider.openai.responses;
 
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -81,8 +82,8 @@ class OpenAiResponsesDurableReplayTest {
   private ProviderRequest request(List<ProviderMessage> messages) {
     ModelDescriptor model =
         new ModelDescriptor(
-            "openai_test",
-            "gpt-5.4-mini",
+            id(303),
+            id(216),
             "gpt-5.4-mini",
             Set.of(ModelInputModality.TEXT),
             true,

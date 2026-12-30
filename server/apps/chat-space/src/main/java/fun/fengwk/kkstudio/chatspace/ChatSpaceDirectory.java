@@ -9,13 +9,14 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.id.IdGenerator;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Objects;
-import java.util.UUID;
+import java.util.stream.Stream;
 
 /** Reads and mutates the raw ChatSpace directory without consulting Harness state. */
 @Service
@@ -25,46 +26,78 @@ public class ChatSpaceDirectory {
   private static final String SESSION_RESOURCE = "session";
 
   private final ChatSpaceService spaces;
+  private final IdGenerator ids;
   private final JdbcClient jdbc;
 
-  public ChatSpaceDirectory(ChatSpaceService spaces, JdbcClient jdbc) {
+  public ChatSpaceDirectory(ChatSpaceService spaces, JdbcClient jdbc, IdGenerator ids) {
     this.spaces = spaces;
     this.jdbc = jdbc;
+    this.ids = ids;
   }
 
-  public record Group(UUID id, @Nullable UUID parentId, String name, int position) {}
+  public record Group(Long id, @Nullable Long parentId, String name, int position) {}
 
   public record Session(
-      UUID id,
-      @Nullable UUID groupId,
+      Long id,
+      @Nullable Long groupId,
       int position,
-      UUID environmentId,
+      Long environmentId,
       WorkspaceMode workspaceMode,
       @Nullable String cwd,
-      UUID createdByUserId) {}
+      Long createdByUserId) {}
 
-  public record Directory(long treeVersion, List<Group> groups, List<Session> sessions) {}
+  public record Directory(List<Group> groups, List<Session> sessions) {}
 
-  public record CreateGroup(@Nullable UUID parentId, String name, long expectedTreeVersion) {}
+  public record CreateGroup(@Nullable Long parentId, String name) {}
 
-  public record CreatedGroup(Group group, long treeVersion) {}
+  public record Rename(Long id, String value, String expectedValue) {}
+
+  public record Move(
+      Long id,
+      @Nullable Long parentId,
+      @Nullable Long expectedParentId,
+      @Nullable Long beforeId,
+      @Nullable Long afterId) {}
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  public Directory list(UUID actor, UUID spaceId) {
-    var space = spaces.requireMember(actor, spaceId);
-    return new Directory(space.treeVersion(), groups(spaceId), sessions(spaceId));
+  public Directory list(Long actor, Long spaceId) {
+    spaces.requireMember(actor, spaceId);
+    Long root = ChatSpaceGroups.root(jdbc, spaceId);
+    return new Directory(
+        groups(spaceId).stream()
+            .map(
+                group ->
+                    root.equals(group.parentId())
+                        ? new Group(group.id(), null, group.name(), group.position())
+                        : group)
+            .toList(),
+        sessions(spaceId).stream()
+            .map(
+                session ->
+                    root.equals(session.groupId())
+                        ? new Session(
+                            session.id(),
+                            null,
+                            session.position(),
+                            session.environmentId(),
+                            session.workspaceMode(),
+                            session.cwd(),
+                            session.createdByUserId())
+                        : session)
+            .toList());
   }
 
   @Transactional(isolation = Isolation.READ_COMMITTED)
-  public CreatedGroup createGroup(UUID actor, UUID spaceId, CreateGroup request) {
-    var space = spaces.lockMember(actor, spaceId);
+  public Group createGroup(Long actor, Long spaceId, CreateGroup request) {
+    spaces.lockDirectoryMember(actor, spaceId);
     requireRequest(request);
-    requireTreeVersion(space, request.expectedTreeVersion());
+    Long parent = ChatSpaceGroups.resolve(jdbc, spaceId, request.parentId());
+    lockParents(spaceId, parent, parent, false);
+    ChatSpaceGroups.resolve(jdbc, spaceId, request.parentId());
     var allGroups = groups(spaceId);
-    requireParent(allGroups, request.parentId());
     String name = validName(request.name());
-    UUID id = UUID.randomUUID();
-    int position = siblingGroups(allGroups, request.parentId()).size();
+    Long id = ids.nextId();
+    int position = siblingGroups(allGroups, parent).size();
     try {
       jdbc.sql(
               """
@@ -73,27 +106,31 @@ public class ChatSpaceDirectory {
               """)
           .param("id", id)
           .param("space", spaceId)
-          .param("parent", request.parentId())
+          .param("parent", parent)
           .param("name", name)
           .param("position", position)
           .update();
     } catch (DuplicateKeyException ex) {
       throw nameExists(ex);
     }
-    long version = spaces.advanceTree(spaceId);
-    return new CreatedGroup(new Group(id, request.parentId(), name, position), version);
+    spaces.directoryChanged(spaceId);
+    return new Group(id, request.parentId(), name, position);
   }
 
   @Transactional(isolation = Isolation.READ_COMMITTED)
-  public long renameGroup(
-      UUID actor, UUID spaceId, UUID groupId, String requestedName, long expectedTreeVersion) {
-    var space = spaces.lockMember(actor, spaceId);
-    requireTreeVersion(space, expectedTreeVersion);
-    Group group = requireGroup(groups(spaceId), groupId);
-    String name = validName(requestedName);
-    if (group.name().equals(name)) {
-      return space.treeVersion();
+  public void renameGroup(Long actor, Long spaceId, Rename command) {
+    spaces.lockDirectoryMember(actor, spaceId);
+    Long groupId = command.id();
+    if (command.expectedValue() == null) {
+      throw DomainException.validation("expectedName", "Original name is required");
     }
+    lockGroups(spaceId, List.of(groupId));
+    Group group = requireGroup(groups(spaceId), groupId);
+    String name = validName(command.value());
+    if (group.name().equals(name)) {
+      return;
+    }
+    requireOriginal(group.name(), command.expectedValue());
     try {
       jdbc.sql(
               "update chat_space_group set updated_at = current_timestamp, name = :name where space_id = :space and id = :id")
@@ -104,43 +141,31 @@ public class ChatSpaceDirectory {
     } catch (DuplicateKeyException ex) {
       throw nameExists(ex);
     }
-    return spaces.advanceTree(spaceId);
+    spaces.directoryChanged(spaceId);
   }
 
-  /** Moves a group to the requested parent and zero-based sibling index. */
   @Transactional(isolation = Isolation.READ_COMMITTED)
-  public long moveGroup(
-      UUID actor,
-      UUID spaceId,
-      UUID groupId,
-      @Nullable UUID parentId,
-      int position,
-      long expectedTreeVersion) {
-    var space = spaces.lockMember(actor, spaceId);
-    requireTreeVersion(space, expectedTreeVersion);
+  public void moveGroup(Long actor, Long spaceId, Move command) {
+    spaces.lockDirectoryMember(actor, spaceId);
+    Long groupId = command.id();
+    Long expected = ChatSpaceGroups.resolve(jdbc, spaceId, command.expectedParentId());
+    Long parentId = ChatSpaceGroups.resolve(jdbc, spaceId, command.parentId());
+    boolean sameParent = expected.equals(parentId);
+    lockParents(spaceId, expected, parentId, !sameParent);
+    ChatSpaceGroups.resolve(jdbc, spaceId, command.parentId());
     var allGroups = groups(spaceId);
     Group source = requireGroup(allGroups, groupId);
-    requireParent(allGroups, parentId);
-    requireAcyclic(allGroups, groupId, parentId);
-
-    boolean sameParent = Objects.equals(source.parentId(), parentId);
-    var sourceSiblings = siblingGroups(allGroups, source.parentId());
-    var destinationSiblings = sameParent ? sourceSiblings : siblingGroups(allGroups, parentId);
-    int destinationSize = destinationSiblings.size() - (sameParent ? 1 : 0);
-    requirePosition(position, destinationSize);
-    if (sameParent && source.position() == position) {
-      return space.treeVersion();
-    }
-
-    var affected = new ArrayList<>(sourceSiblings);
+    requireOriginal(source.parentId(), expected);
     if (!sameParent) {
-      affected.addAll(destinationSiblings);
-      if (parentId != null && !affected.contains(parentId)) {
-        affected.add(parentId);
-      }
+      requireAcyclic(allGroups, groupId, parentId);
     }
-    lockGroups(spaceId, affected);
+    var sourceSiblings = siblingGroups(allGroups, expected);
+    var destinationSiblings = sameParent ? sourceSiblings : siblingGroups(allGroups, parentId);
     sourceSiblings.remove(groupId);
+    int position = destinationPosition(command, destinationSiblings);
+    if (sameParent && source.position() == position) {
+      return;
+    }
     destinationSiblings.add(position, groupId);
     if (!sameParent) {
       try {
@@ -156,15 +181,17 @@ public class ChatSpaceDirectory {
       reorderGroups(spaceId, source.parentId(), sourceSiblings);
     }
     reorderGroups(spaceId, parentId, destinationSiblings);
-    return spaces.advanceTree(spaceId);
+    spaces.directoryChanged(spaceId);
   }
 
   @Transactional(isolation = Isolation.READ_COMMITTED)
-  public long deleteGroup(UUID actor, UUID spaceId, UUID groupId, long expectedTreeVersion) {
-    var space = spaces.lockMember(actor, spaceId);
-    requireTreeVersion(space, expectedTreeVersion);
+  public void deleteGroup(Long actor, Long spaceId, Long groupId) {
+    spaces.lockDirectoryMember(actor, spaceId);
+    Group observed = requireGroup(groups(spaceId), groupId);
+    lockParents(spaceId, observed.parentId(), groupId, false);
     var allGroups = groups(spaceId);
     Group group = requireGroup(allGroups, groupId);
+    requireOriginal(group.parentId(), observed.parentId());
     boolean hasChildren = allGroups.stream().anyMatch(child -> groupId.equals(child.parentId()));
     boolean hasSessions =
         jdbc.sql(
@@ -185,54 +212,36 @@ public class ChatSpaceDirectory {
           "GROUP_NOT_EMPTY", "The group still contains directory entries or schedule targets");
     }
     var siblings = siblingGroups(allGroups, group.parentId());
-    lockGroups(spaceId, siblings);
     jdbc.sql("delete from chat_space_group where space_id = :space and id = :id")
         .param("space", spaceId)
         .param("id", groupId)
         .update();
     siblings.remove(groupId);
     reorderGroups(spaceId, group.parentId(), siblings);
-    return spaces.advanceTree(spaceId);
+    spaces.directoryChanged(spaceId);
   }
 
   /** Moves an existing placement without changing any session, environment, or cwd data. */
   @Transactional(isolation = Isolation.READ_COMMITTED)
-  public long moveSession(
-      UUID actor,
-      UUID spaceId,
-      UUID sessionId,
-      @Nullable UUID groupId,
-      int position,
-      long expectedTreeVersion) {
-    var space = spaces.lockMember(actor, spaceId);
-    requireTreeVersion(space, expectedTreeVersion);
-    var allGroups = groups(spaceId);
-    requireParent(allGroups, groupId);
+  public void moveSession(Long actor, Long spaceId, Move command) {
+    spaces.lockDirectoryMember(actor, spaceId);
+    Long sessionId = command.id();
+    Long expected = ChatSpaceGroups.resolve(jdbc, spaceId, command.expectedParentId());
+    Long groupId = ChatSpaceGroups.resolve(jdbc, spaceId, command.parentId());
+    lockParents(spaceId, expected, groupId, false);
+    ChatSpaceGroups.resolve(jdbc, spaceId, command.parentId());
     var allSessions = sessions(spaceId);
     Session source = requireSession(allSessions, sessionId);
-    boolean sameGroup = Objects.equals(source.groupId(), groupId);
-    var sourceSessions = siblingSessions(allSessions, source.groupId());
+    requireOriginal(source.groupId(), expected);
+    boolean sameGroup = expected.equals(groupId);
+    var sourceSessions = siblingSessions(allSessions, expected);
     var destinationSessions = sameGroup ? sourceSessions : siblingSessions(allSessions, groupId);
-    int destinationSize = destinationSessions.size() - (sameGroup ? 1 : 0);
-    requirePosition(position, destinationSize);
-    if (sameGroup && source.position() == position) {
-      return space.treeVersion();
-    }
-
-    if (!sameGroup && groupId != null) {
-      lockGroups(spaceId, List.of(groupId));
-    }
-    var affected = new ArrayList<>(sourceSessions);
-    if (!sameGroup) {
-      affected.addAll(destinationSessions);
-    }
-    jdbc.sql(
-            "select session_id from chat_space_session where space_id = :space and session_id in (:ids) order by session_id for update")
-        .param("space", spaceId)
-        .param("ids", affected)
-        .query(UUID.class)
-        .list();
     sourceSessions.remove(sessionId);
+    int position = destinationPosition(command, destinationSessions);
+    if (sameGroup && source.position() == position) {
+      return;
+    }
+    lockPlacements(spaceId, sessionId, sourceSessions, destinationSessions);
     destinationSessions.add(position, sessionId);
     if (!sameGroup) {
       jdbc.sql(
@@ -244,79 +253,76 @@ public class ChatSpaceDirectory {
       reorderSessions(spaceId, source.groupId(), sourceSessions);
     }
     reorderSessions(spaceId, groupId, destinationSessions);
-    return spaces.advanceTree(spaceId);
+    spaces.directoryChanged(spaceId);
   }
 
-  private List<Group> groups(UUID spaceId) {
+  private List<Group> groups(Long spaceId) {
     return jdbc.sql(
-            "select id, parent_group_id, name, position from chat_space_group where space_id = :space order by parent_group_id nulls first, position, id")
+            "select id, parent_group_id, name, position from chat_space_group where space_id = :space and kind = 'NORMAL' order by (parent_group_id = :root) desc, parent_group_id, position, id")
+        .param("root", ChatSpaceGroups.root(jdbc, spaceId))
         .param("space", spaceId)
         .query(
             (rs, row) ->
                 new Group(
-                    rs.getObject("id", UUID.class),
-                    rs.getObject("parent_group_id", UUID.class),
+                    rs.getObject("id", Long.class),
+                    rs.getObject("parent_group_id", Long.class),
                     rs.getString("name"),
                     rs.getInt("position")))
         .list();
   }
 
-  private List<Session> sessions(UUID spaceId) {
+  private List<Session> sessions(Long spaceId) {
     return jdbc.sql(
             """
             select session_id, group_id, position, environment_id, workspace_mode, cwd,
                    created_by_user_id
-            from chat_space_session where space_id = :space
-            order by group_id nulls first, position, session_id
+            from chat_space_session where space_id = :space and group_id <> :trash
+            order by (group_id = :root) desc, group_id, position, session_id
             """)
+        .param("root", ChatSpaceGroups.root(jdbc, spaceId))
+        .param("trash", ChatSpaceGroups.trash(jdbc, spaceId))
         .param("space", spaceId)
         .query(
             (rs, row) ->
                 new Session(
-                    rs.getObject("session_id", UUID.class),
-                    rs.getObject("group_id", UUID.class),
+                    rs.getObject("session_id", Long.class),
+                    rs.getObject("group_id", Long.class),
                     rs.getInt("position"),
-                    rs.getObject("environment_id", UUID.class),
+                    rs.getObject("environment_id", Long.class),
                     WorkspaceMode.valueOf(rs.getString("workspace_mode")),
                     rs.getString("cwd"),
-                    rs.getObject("created_by_user_id", UUID.class)))
+                    rs.getObject("created_by_user_id", Long.class)))
         .list();
   }
 
-  private static Group requireGroup(List<Group> groups, UUID id) {
+  private static Group requireGroup(List<Group> groups, Long id) {
     return groups.stream()
         .filter(group -> group.id().equals(id))
         .findFirst()
         .orElseThrow(() -> notFound(GROUP_RESOURCE));
   }
 
-  private static Session requireSession(List<Session> sessions, UUID id) {
+  private static Session requireSession(List<Session> sessions, Long id) {
     return sessions.stream()
         .filter(session -> session.id().equals(id))
         .findFirst()
         .orElseThrow(() -> notFound(SESSION_RESOURCE));
   }
 
-  private static void requireParent(List<Group> groups, @Nullable UUID parentId) {
-    if (parentId != null && groups.stream().noneMatch(group -> group.id().equals(parentId))) {
-      throw notFound(GROUP_RESOURCE);
-    }
-  }
-
-  private static void requireAcyclic(List<Group> groups, UUID groupId, @Nullable UUID parentId) {
-    var parents = new HashMap<UUID, @Nullable UUID>();
+  private static void requireAcyclic(List<Group> groups, Long groupId, @Nullable Long parentId) {
+    var parents = new HashMap<Long, @Nullable Long>();
     for (Group group : groups) {
       parents.put(group.id(), group.parentId());
     }
-    for (UUID ancestor = parentId; ancestor != null; ancestor = parents.get(ancestor)) {
+    for (Long ancestor = parentId; ancestor != null; ancestor = parents.get(ancestor)) {
       if (ancestor.equals(groupId)) {
         throw DomainException.conflict("GROUP_CYCLE", "A group cannot be moved below itself");
       }
     }
   }
 
-  private static List<UUID> siblingGroups(List<Group> groups, @Nullable UUID parentId) {
-    var ids = new ArrayList<UUID>();
+  private static List<Long> siblingGroups(List<Group> groups, @Nullable Long parentId) {
+    var ids = new ArrayList<Long>();
     for (Group group : groups) {
       if (Objects.equals(parentId, group.parentId())) {
         ids.add(group.id());
@@ -325,8 +331,8 @@ public class ChatSpaceDirectory {
     return ids;
   }
 
-  private static List<UUID> siblingSessions(List<Session> sessions, @Nullable UUID groupId) {
-    var ids = new ArrayList<UUID>();
+  private static List<Long> siblingSessions(List<Session> sessions, @Nullable Long groupId) {
+    var ids = new ArrayList<Long>();
     for (Session session : sessions) {
       if (Objects.equals(groupId, session.groupId())) {
         ids.add(session.id());
@@ -335,59 +341,106 @@ public class ChatSpaceDirectory {
     return ids;
   }
 
-  private void lockGroups(UUID spaceId, List<UUID> ids) {
+  private void lockGroups(Long spaceId, List<Long> ids) {
     jdbc.sql(
             "select id from chat_space_group where space_id = :space and id in (:ids) order by id for update")
         .param("space", spaceId)
         .param("ids", ids)
-        .query(UUID.class)
+        .query(Long.class)
         .list();
   }
 
-  private void reorderGroups(UUID spaceId, @Nullable UUID parentId, List<UUID> ids) {
+  private void reorderGroups(Long spaceId, @Nullable Long parentId, List<Long> ids) {
     if (ids.isEmpty()) {
       return;
     }
     jdbc.sql(
             """
             update chat_space_group g set updated_at = current_timestamp, position = o.ordinal - 1
-            from unnest(:ids::uuid[]) with ordinality as o(id, ordinal)
+            from unnest(:ids::bigint[]) with ordinality as o(id, ordinal)
             where g.space_id = :space and g.parent_group_id is not distinct from :parent
-                and g.id = o.id
+                and g.id = o.id and g.position <> o.ordinal - 1
             """)
         .param("space", spaceId)
         .param("parent", parentId)
-        .param("ids", new SqlArrayValue("uuid", ids.toArray(UUID[]::new)))
+        .param("ids", new SqlArrayValue("bigint", ids.toArray()))
         .update();
   }
 
-  private void reorderSessions(UUID spaceId, @Nullable UUID groupId, List<UUID> ids) {
+  private void reorderSessions(Long spaceId, @Nullable Long groupId, List<Long> ids) {
     if (ids.isEmpty()) {
       return;
     }
     jdbc.sql(
             """
             update chat_space_session i set updated_at = current_timestamp, position = o.ordinal - 1
-            from unnest(:ids::uuid[]) with ordinality as o(id, ordinal)
+            from unnest(:ids::bigint[]) with ordinality as o(id, ordinal)
             where i.space_id = :space and i.group_id is not distinct from :group
-                and i.session_id = o.id
+                and i.session_id = o.id and i.position <> o.ordinal - 1
             """)
         .param("space", spaceId)
         .param("group", groupId)
-        .param("ids", new SqlArrayValue("uuid", ids.toArray(UUID[]::new)))
+        .param("ids", new SqlArrayValue("bigint", ids.toArray()))
         .update();
   }
 
-  private static void requirePosition(int position, int siblingCountAfterRemoval) {
-    if (position < 0 || position > siblingCountAfterRemoval) {
-      throw DomainException.validation("position", "Position is outside the sibling list");
+  static void requireOriginal(@Nullable Object actual, @Nullable Object expected) {
+    if (!Objects.equals(actual, expected)) {
+      throw DomainException.conflict("DIRECTORY_CHANGED", "The original value no longer matches");
     }
   }
 
-  private static void requireTreeVersion(ChatSpaceService.Space space, long expected) {
-    if (space.treeVersion() != expected) {
-      throw DomainException.versionConflict("chat-space-tree", expected, space.treeVersion());
+  private static int destinationPosition(Move command, List<Long> siblings) {
+    if (command.beforeId() != null && command.afterId() != null) {
+      throw DomainException.validation("position", "Specify either beforeId or afterId");
     }
+    Long anchor = command.beforeId() == null ? command.afterId() : command.beforeId();
+    if (anchor == null) {
+      return siblings.size();
+    }
+    if (anchor <= 0) {
+      throw DomainException.validation("position", "Expected a positive sibling ID");
+    }
+    int index = siblings.indexOf(anchor);
+    if (index < 0) {
+      throw DomainException.conflict(
+          "DIRECTORY_ANCHOR_CHANGED", "Anchor is not a destination sibling");
+    }
+    return command.beforeId() == null ? index + 1 : index;
+  }
+
+  void lockParents(Long spaceId, Long first, Long second, boolean cycleGuard) {
+    Long root = ChatSpaceGroups.root(jdbc, spaceId);
+    if (cycleGuard || root.equals(first) || root.equals(second)) {
+      lockGroups(spaceId, List.of(root));
+    }
+    // List locks are separate from their member rows: renaming, or updating the
+    // position of a group that owns another list, does not take that list's lock.
+    for (Long id : Stream.of(first, second).distinct().sorted().toList()) {
+      if (!id.equals(root)) {
+        jdbc.sql(
+                "select true from pg_advisory_xact_lock(hashtextextended('directory-list:' || cast(:id as text), 0))")
+            .param("id", id)
+            .query(Boolean.class)
+            .single();
+      }
+    }
+  }
+
+  private void lockPlacements(
+      Long spaceId, Long moving, List<Long> source, List<Long> destination) {
+    var ids = new ArrayList<Long>();
+    ids.add(moving);
+    ids.addAll(source);
+    if (source != destination) {
+      ids.addAll(destination);
+    }
+    jdbc.sql(
+            "select session_id from chat_space_session where space_id = :space and session_id in (:ids) order by session_id for update")
+        .param("space", spaceId)
+        .param("ids", ids)
+        .query(Long.class)
+        .list();
   }
 
   private static String validName(String requested) {

@@ -20,6 +20,7 @@ import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
+import fun.fengwk.kkstudio.platform.account.TestIds;
 import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
@@ -68,10 +69,9 @@ import java.util.concurrent.Executors;
 /** 验证基于 PostgreSQL 的多节点 Environment 路由租约、原子认领、状态围栏。 */
 class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
 
-  private static final EnvironmentId DEV =
-      EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+  private static final EnvironmentId DEV = EnvironmentId.parse("1");
   private static final String REGISTRATION_TOKEN = "test-token";
-  private static final UUID OWNER_ID = UUID.fromString("33333333-3333-3333-3333-333333333333");
+  private static final Long OWNER_ID = TestIds.id(131);
 
   /** 本测试只模拟单个 daemon 进程身份：重连由同一身份表达。 */
   private static final UUID DAEMON_INSTANCE_ID =
@@ -94,17 +94,17 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
         }
 
         @Override
-        public Ticket renew(EnvironmentId environmentId, String invocationId, UUID uploadId) {
+        public Ticket renew(EnvironmentId environmentId, String invocationId, Long uploadId) {
           throw new AssertionError("unexpected ticket renewal");
         }
 
         @Override
-        public Ticket commit(EnvironmentId environmentId, String invocationId, UUID uploadId) {
+        public Ticket commit(EnvironmentId environmentId, String invocationId, Long uploadId) {
           throw new AssertionError("routing test must not commit an upload");
         }
 
         @Override
-        public void release(EnvironmentId environmentId, String invocationId, UUID uploadId) {
+        public void release(EnvironmentId environmentId, String invocationId, Long uploadId) {
           throw new AssertionError("routing test must not release an upload");
         }
       };
@@ -141,7 +141,7 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
         "insert into environment (id, owner_user_id, name, description, registration_token_hash, config, version)"
             + " values (?, ?, 'dev-env', null, encode(sha256(convert_to(?, 'UTF8')), 'hex'),"
             + " '{\"bashExecutable\":null,"
-            + "\"lsp\":null,\"proxyUrl\":null}'::jsonb, 0)",
+            + "\"proxyUrl\":null}'::jsonb, 0)",
         DEV.value(),
         OWNER_ID,
         REGISTRATION_TOKEN);
@@ -192,7 +192,8 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
             configExecutor,
             exitReceiptLookup,
             Clock.systemUTC(),
-            null);
+            null,
+            (execution, control, environment) -> false);
     this.serverNode2 =
         new EnvironmentDaemonServer(
             registryNode2,
@@ -204,7 +205,8 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
             configExecutor,
             exitReceiptLookup,
             Clock.systemUTC(),
-            null);
+            null,
+            (execution, control, environment) -> false);
   }
 
   private static DaemonAdmission admit(
@@ -255,7 +257,7 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
     assertEquals(2, envelopes.size());
     assertEquals(MessageType.SETTINGS, envelopes.get(0).getMessageType());
     assertEquals(MessageType.ENVIRONMENT_CONFIG, envelopes.get(1).getMessageType());
-    assertEquals(DEV.value().toString(), envelopes.get(0).getEnvironmentId());
+    assertEquals(DEV.value().longValue(), envelopes.get(0).getEnvironmentId());
 
     // 发送 READY
     session.receive(readyEnvelope(DEV));
@@ -581,7 +583,7 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
   private static Envelope readyEnvelope(EnvironmentId environmentId) {
     return Envelope.newBuilder()
         .setMessageType(MessageType.READY)
-        .setEnvironmentId(environmentId.value().toString())
+        .setEnvironmentId(environmentId.value())
         .setReady(
             Ready.newBuilder()
                 .setDaemonVersion("1.0.9")

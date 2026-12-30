@@ -11,7 +11,6 @@ import java.util.Collection;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.stream.Collectors;
 
 /** Reads Environment ownership and current availability for platform authorization. */
@@ -24,21 +23,21 @@ public class EnvironmentAccessQuery {
     this.jdbcClient = Objects.requireNonNull(jdbcClient, "jdbcClient");
   }
 
-  public Map<UUID, UUID> activeOwners(Collection<UUID> ids) {
+  public Map<Long, Long> activeOwners(Collection<Long> ids) {
     if (ids.isEmpty()) {
       return Map.of();
     }
     return jdbcClient
         .sql("select id, owner_user_id from environment where id in (:ids) and deleted_at is null")
         .param("ids", ids)
-        .query((rs, row) -> Map.entry(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class)))
+        .query((rs, row) -> Map.entry(rs.getObject(1, Long.class), rs.getObject(2, Long.class)))
         .list()
         .stream()
         .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
   }
 
   /** Reads the current Environment owner, deletion state, and owner account state. */
-  public Optional<AssetAccessState> find(UUID id) {
+  public Optional<AssetAccessState> find(Long id) {
     return jdbcClient
         .sql(
             """
@@ -53,7 +52,7 @@ public class EnvironmentAccessQuery {
         .query(
             (rs, rowNum) ->
                 new AssetAccessState(
-                    rs.getObject("owner_user_id", UUID.class),
+                    rs.getObject("owner_user_id", Long.class),
                     rs.getBoolean("deleted"),
                     rs.getBoolean("owner_enabled")))
         .optional();
@@ -65,12 +64,12 @@ public class EnvironmentAccessQuery {
    * in stable order, and compare the returned owner with the discovered owner.
    */
   @Transactional(propagation = Propagation.MANDATORY)
-  public Optional<AssetAccessState> lock(UUID id) {
+  public Optional<AssetAccessState> lock(Long id) {
     boolean exists =
         jdbcClient
             .sql("select id from environment where id = :id for share")
             .param("id", id)
-            .query(UUID.class)
+            .query(Long.class)
             .optional()
             .isPresent();
     if (!exists) {

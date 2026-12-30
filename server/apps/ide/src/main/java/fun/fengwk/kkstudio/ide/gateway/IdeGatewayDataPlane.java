@@ -333,8 +333,7 @@ public class IdeGatewayDataPlane {
   /** 在独立虚拟线程里把浏览器请求体灌入隧道并结束输出；失败时关闭整条 exchange，Filter 退出前由调用方收敛。 */
   private Thread pumpRequestBody(
       EnvironmentIdeStream.Exchange exchange, HttpServletRequest request, AtomicBoolean stopping) {
-    boolean hasBody =
-        request.getContentLengthLong() > 0 || request.getHeader("Transfer-Encoding") != null;
+    boolean hasBody = request.getContentLengthLong() != 0;
     return Thread.ofVirtual()
         .name("ide-local-http-pump")
         .start(

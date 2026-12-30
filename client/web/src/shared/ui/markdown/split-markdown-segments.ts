@@ -19,6 +19,7 @@ export function splitMarkdownSegments(source: string): MarkdownSegment[] {
   }
 
   const segments: MarkdownSegment[] = []
+  const diagramOccurrences = new Map<string, number>()
   let lastIndex = 0
   let cursor = 0
   let part = 0
@@ -32,6 +33,10 @@ export function splitMarkdownSegments(source: string): MarkdownSegment[] {
     const fence = opening[1]!
     const lineEnd = text.indexOf('\n', opening.index)
     const bodyStart = lineEnd < 0 ? text.length : lineEnd + 1
+    if (fence.startsWith('`') && opening[2]!.includes('`')) {
+      cursor = bodyStart
+      continue
+    }
     const closing = findClosingFence(text, bodyStart, fence)
     if (!closing) {
       break
@@ -53,12 +58,15 @@ export function splitMarkdownSegments(source: string): MarkdownSegment[] {
 
     const syntax = language as VizSyntax
     const code = text.slice(bodyStart, closing.start).replace(/^\uFEFF/, '').replace(/\s+$/u, '')
+    const diagramKey = `viz-${syntax}-${hashString(code)}`
+    const occurrence = diagramOccurrences.get(diagramKey) ?? 0
+    diagramOccurrences.set(diagramKey, occurrence + 1)
     segments.push({
       type: 'viz',
       syntax,
       content: code,
       // 用语言与内容哈希稳定 key：同一图在后续流式追加文字时 key/code 不变 → 不重挂。
-      key: `viz-${syntax}-${hashString(code)}`,
+      key: occurrence === 0 ? diagramKey : `${diagramKey}-${occurrence}`,
     })
     part += 1
     lastIndex = closing.end

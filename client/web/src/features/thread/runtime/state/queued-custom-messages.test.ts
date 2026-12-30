@@ -110,7 +110,7 @@ describe('extractQueuedCustomMessages', () => {
   })
 
   it('keeps resource-only and mixed CUSTOM_MESSAGE content in stable order', () => {
-    const blobId = 'blob-stable-1'
+    const fileToken = '00000000-0000-0000-0000-000000000001'
     const result = extractQueuedCustomMessages([
       createCommand({
         payload: {
@@ -118,7 +118,7 @@ describe('extractQueuedCustomMessages', () => {
             role: 'USER',
             contents: [
               { type: 'text', text: 'before' },
-              { type: 'resource', blobId, name: 'asset.png', mediaType: 'image/png' },
+              { type: 'resource', fileToken, name: 'asset.png', mediaType: 'image/png' },
               { type: 'text', text: 'after' },
             ],
           },
@@ -130,7 +130,7 @@ describe('extractQueuedCustomMessages', () => {
         payload: {
           message: {
             role: 'USER',
-            contents: [{ type: 'resource', blobId, name: 'asset.png', mediaType: 'image/png' }],
+            contents: [{ type: 'resource', fileToken, name: 'asset.png', mediaType: 'image/png' }],
           },
         },
       }),
@@ -139,10 +139,10 @@ describe('extractQueuedCustomMessages', () => {
     expect(result.map((message) => message.contents)).toEqual([
       [
         { type: 'text', text: 'before' },
-        { type: 'resource', attachment: expect.objectContaining({ blobId, name: 'asset.png' }) },
+        { type: 'resource', attachment: expect.objectContaining({ fileToken, name: 'asset.png' }) },
         { type: 'text', text: 'after' },
       ],
-      [{ type: 'resource', attachment: expect.objectContaining({ blobId, name: 'asset.png' }) }],
+      [{ type: 'resource', attachment: expect.objectContaining({ fileToken, name: 'asset.png' }) }],
     ])
   })
 

@@ -179,7 +179,7 @@ func TestTurnLifecycle(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	bridge := newFakeBridge(t)
-	plan := Plan{RunID: "turn-1", Runtime: "claude", Cwd: t.TempDir(), Input: "fixture", NativeSessionID: "saved-1", IPCAddr: "127.0.0.1:1", ExecutionHandle: "fixture-handle"}
+	plan := Plan{RunID: nextTestID(), Runtime: "claude", Cwd: t.TempDir(), Input: "fixture", NativeSessionID: "saved-1", IPCAddr: "127.0.0.1:1", ExecutionHandle: "fixture-handle"}
 	host, supervisor, turn := startFake(t, plan, bridge)
 	if turn.Snapshot().Terminal != nil {
 		t.Fatal("new turn is already terminal")
@@ -277,7 +277,7 @@ func TestUnconfirmedExit(t *testing.T) {
 	defer cancel()
 	bridge := newFakeBridge(t)
 	bridge.terminates = native.ErrScopeNotConverged
-	plan := Plan{RunID: "bad-epoch", Runtime: "claude", Cwd: t.TempDir(), Input: "fixture", IPCAddr: "127.0.0.1:1", ExecutionHandle: "fixture-handle"}
+	plan := Plan{RunID: nextTestID(), Runtime: "claude", Cwd: t.TempDir(), Input: "fixture", IPCAddr: "127.0.0.1:1", ExecutionHandle: "fixture-handle"}
 	_, _, turn := startFake(t, plan, bridge)
 	stop := context.AfterFunc(ctx, func() { _ = bridge.toHost.Close() })
 	defer stop()

@@ -9,11 +9,12 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
-	"net/http"
 	"os"
 	"regexp"
 	"strings"
 
+	_ "golang.org/x/image/bmp"
+	_ "golang.org/x/image/tiff"
 	_ "golang.org/x/image/webp"
 )
 
@@ -138,19 +139,17 @@ func (m *Manager) openRead(e *entry) (*os.File, error) {
 // attachments are opaque; recognized images also obey the image pixel budget
 // if the browser declares them as generic data.
 func validateMedia(file io.ReaderAt, size int64, declared string) error {
-	var prefix [512]byte
-	n, err := file.ReadAt(prefix[:], 0)
-	if err != nil && !errors.Is(err, io.EOF) {
-		return err
-	}
-	sniffed := http.DetectContentType(prefix[:n])
-	if !strings.HasPrefix(declared, "image/") && !strings.HasPrefix(sniffed, "image/") {
+	declaredImage := strings.HasPrefix(declared, "image/")
+	config, format, err := image.DecodeConfig(io.NewSectionReader(file, 0, size))
+	if err != nil {
+		if declaredImage {
+			return ErrUploadMedia
+		}
 		return nil
 	}
-	config, format, err := image.DecodeConfig(io.NewSectionReader(file, 0, size))
-	if err != nil || config.Width < 1 || config.Height < 1 ||
+	if config.Width < 1 || config.Height < 1 ||
 		int64(config.Width) > 40_000_000/int64(config.Height) ||
-		(strings.HasPrefix(declared, "image/") && declared != "image/"+format) {
+		(declaredImage && declared != "image/"+format) {
 		return ErrUploadMedia
 	}
 	return nil

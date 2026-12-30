@@ -7,6 +7,7 @@ import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.rootEntry;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.session;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.userMessagePayload;
+import static fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessStoreFixture.nextFixtureId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -52,6 +53,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitFixtures;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
@@ -79,10 +81,10 @@ class HarnessActorThreadServicePostgresTest {
   private static final Instant T0 = Instant.parse("2026-01-01T00:00:00Z");
   private static final String SPACE_TITLE = "Authorized Chat Space";
   private static final String HASH = "a".repeat(64);
-  private final UUID actor = UUID.randomUUID();
-  private final UUID other = UUID.randomUUID();
-  private final UUID spaceId = UUID.randomUUID();
-  private final UUID environmentId = UUID.randomUUID();
+  private final Long actor = nextFixtureId();
+  private final Long other = nextFixtureId();
+  private final Long spaceId = nextFixtureId();
+  private final Long environmentId = nextFixtureId();
   private HarnessStore store;
   private JdbcClient jdbc;
   private HarnessRuntime runtime;
@@ -133,9 +135,9 @@ class HarnessActorThreadServicePostgresTest {
           tx.exits()
               .register(
                   ExecutionExitFixtures.fact(
-                      UUID.randomUUID(),
+                      nextFixtureId(),
                       exitPending.id(),
-                      UUID.randomUUID(),
+                      nextFixtureId(),
                       1,
                       UUID.randomUUID(),
                       ExecutionExitKind.DRIVER,
@@ -165,12 +167,12 @@ class HarnessActorThreadServicePostgresTest {
   @Test
   void sameHeadKeepsFourRuntimeStatesSeparateFromLastTurnResult() {
     var root = newRoot(1);
-    UUID end = closeTurn(root.id(), actor, 1, TurnEndOutcome.COMPLETED, false);
-    UUID turnStart = turnStartOf(end);
+    Long end = closeTurn(root.id(), actor, 1, TurnEndOutcome.COMPLETED, false);
+    Long turnStart = turnStartOf(end);
     assertEquals(ThreadRuntimeStatus.IDLE, singleRow(root.id()).getStatus());
-    UUID head = runtime.getCurrentThreadSnapshot(root.id()).thread().headEntryId();
+    Long head = runtime.getCurrentThreadSnapshot(root.id()).thread().headEntryId();
 
-    UUID exitId = UUID.randomUUID();
+    Long exitId = nextFixtureId();
     store.transaction(
         tx -> {
           tx.threads().lock(root.id()).orElseThrow();
@@ -179,7 +181,7 @@ class HarnessActorThreadServicePostgresTest {
                   ExecutionExitFixtures.fact(
                       exitId,
                       root.id(),
-                      UUID.randomUUID(),
+                      nextFixtureId(),
                       1,
                       UUID.randomUUID(),
                       ExecutionExitKind.DRIVER,
@@ -211,7 +213,7 @@ class HarnessActorThreadServicePostgresTest {
   @Test
   void projectsCancelledAndMissingOwnedHistoryWithoutInferringSuccess() {
     var cancelled = newRoot(1);
-    UUID cancelledEnd = closeTurn(cancelled.id(), actor, 1, TurnEndOutcome.CANCELLED, false);
+    Long cancelledEnd = closeTurn(cancelled.id(), actor, 1, TurnEndOutcome.CANCELLED, false);
     var noOwn = newRoot(2);
     openTurn(noOwn.id(), other, 2);
     queue(noOwn.id(), actor, 3);
@@ -237,7 +239,7 @@ class HarnessActorThreadServicePostgresTest {
     assertEquals(ThreadExecutionControl.STOPPED, state.executionControl());
   }
 
-  private HarnessActorThreadDTO singleRow(UUID threadId) {
+  private HarnessActorThreadDTO singleRow(Long threadId) {
     return list().stream()
         .filter(row -> row.getThreadId().equals(threadId.toString()))
         .findFirst()
@@ -245,7 +247,7 @@ class HarnessActorThreadServicePostgresTest {
   }
 
   private void assertStateAtHead(
-      UUID threadId, UUID head, UUID turnStart, UUID end, ThreadRuntimeStatus expectedRuntime) {
+      Long threadId, Long head, Long turnStart, Long end, ThreadRuntimeStatus expectedRuntime) {
     assertEquals(
         expectedRuntime, runtime.getThreadStatuses(List.of(threadId)).getFirst().runtimeStatus());
     assertEquals(expectedRuntime, singleRow(threadId).getStatus());
@@ -256,7 +258,7 @@ class HarnessActorThreadServicePostgresTest {
     assertEquals(TurnEndOutcome.COMPLETED, last.outcome());
   }
 
-  private UUID turnStartOf(UUID endEntryId) {
+  private Long turnStartOf(Long endEntryId) {
     var end = store.readSnapshot(tx -> tx.entries().find(endEntryId).orElseThrow()).payload();
     return ((TurnEndPayload) end).turnStartEntryId();
   }
@@ -276,7 +278,7 @@ class HarnessActorThreadServicePostgresTest {
     jdbc.sql("update harness_thread set name = 'try again' where id = :id")
         .param("id", initial.id())
         .update();
-    UUID alternativeId = new UUID(0, 99);
+    Long alternativeId = TestIds.id(99);
     store.transaction(
         tx -> {
           var alternative = thread(alternativeId, initial.sessionId(), initial.headEntryId(), null);
@@ -288,8 +290,8 @@ class HarnessActorThreadServicePostgresTest {
         .update();
     queue(alternativeId, actor, 2);
 
-    var names = new HashMap<UUID, String>();
-    list().forEach(row -> names.put(UUID.fromString(row.getThreadId()), row.getName()));
+    var names = new HashMap<Long, String>();
+    list().forEach(row -> names.put(Long.valueOf(row.getThreadId()), row.getName()));
     assertEquals(
         Map.of(initial.id(), "Fix login · try again", alternativeId, "Fix login · main"), names);
   }
@@ -369,9 +371,9 @@ class HarnessActorThreadServicePostgresTest {
   @Test
   void isolatesPersonalOutcomesFromLaterActorsAndInheritedHistory() {
     var source = newRoot(1);
-    UUID cut = closeTurn(source.id(), actor, 1, TurnEndOutcome.FAILED, false);
+    Long cut = closeTurn(source.id(), actor, 1, TurnEndOutcome.FAILED, false);
     closeTurn(source.id(), other, 2, TurnEndOutcome.COMPLETED, false);
-    UUID branchId = new UUID(0, 2);
+    Long branchId = TestIds.id(2);
     var branch =
         runtime.createExecutionBranch(
             source.id(),
@@ -411,14 +413,14 @@ class HarnessActorThreadServicePostgresTest {
    */
   @Test
   void filtersVisibilityAfterStableTruncation() {
-    UUID hiddenSpace = UUID.randomUUID();
+    Long hiddenSpace = nextFixtureId();
     insertSpace(hiddenSpace, "Non-member Space");
     for (int id = 52; id > 0; id--) {
       var root = newRoot(id);
       queue(root.id(), actor, id == 52 ? 2 : 1);
       if (id == 52) {
         jdbc.sql(
-                "update chat_space_session set updated_at = current_timestamp, space_id = :space where session_id = :session")
+                "update chat_space_session set updated_at = current_timestamp, space_id = :space, group_id = (select id from chat_space_group where space_id = :space and kind = 'ROOT') where session_id = :session")
             .param("space", hiddenSpace)
             .param("session", root.sessionId())
             .update();
@@ -427,24 +429,24 @@ class HarnessActorThreadServicePostgresTest {
     var rows = list();
     assertEquals(49, rows.size());
     for (int i = 0; i < rows.size(); i++) {
-      assertEquals(new UUID(0, i + 1).toString(), rows.get(i).getThreadId());
+      assertEquals(Long.toString(i + 1), rows.get(i).getThreadId());
     }
   }
 
   @Test
   void exposesOwnedEndFactsWithoutSubstitutingAnotherActorsOutcome() {
     var completed = newRoot(1);
-    UUID completedEnd = closeTurn(completed.id(), actor, 1, TurnEndOutcome.COMPLETED, false);
+    Long completedEnd = closeTurn(completed.id(), actor, 1, TurnEndOutcome.COMPLETED, false);
     var failed = newRoot(2);
-    UUID failedEnd = closeTurn(failed.id(), actor, 2, TurnEndOutcome.FAILED, false);
+    Long failedEnd = closeTurn(failed.id(), actor, 2, TurnEndOutcome.FAILED, false);
     closeTurn(failed.id(), other, 3, TurnEndOutcome.COMPLETED, false);
     var stopped = newRoot(3);
-    UUID stoppedEnd = closeTurn(stopped.id(), actor, 4, TurnEndOutcome.STOPPED, false);
+    Long stoppedEnd = closeTurn(stopped.id(), actor, 4, TurnEndOutcome.STOPPED, false);
     var rows = list();
     for (var row : rows) {
       var last = row.getLastExecution();
-      UUID id = UUID.fromString(row.getThreadId());
-      UUID expectedEnd =
+      Long id = Long.valueOf(row.getThreadId());
+      Long expectedEnd =
           id.equals(completed.id())
               ? completedEnd
               : id.equals(failed.id()) ? failedEnd : stoppedEnd;
@@ -466,9 +468,9 @@ class HarnessActorThreadServicePostgresTest {
 
   private void assertStatus(
       List<HarnessActorThreadDTO> rows,
-      UUID thread,
+      Long thread,
       ThreadRuntimeStatus runtimeStatus,
-      UUID currentActor) {
+      Long currentActor) {
     var full = runtime.getThreadSnapshot(thread);
     assertEquals(runtimeStatus, full.runtimeStatus());
     var fullIdentity = full.activeIdentity();
@@ -501,9 +503,9 @@ class HarnessActorThreadServicePostgresTest {
     var root =
         store.transaction(
             tx -> {
-              UUID thread = new UUID(0, id);
-              UUID sessionId = tx.nextId();
-              UUID head = tx.nextId();
+              Long thread = TestIds.id(id);
+              Long sessionId = tx.nextId();
+              Long head = tx.nextId();
               tx.sessions().insert(session(sessionId));
               tx.entries().insert(rootEntry(head, sessionId));
               var created = thread(thread, sessionId, head, null);
@@ -513,8 +515,8 @@ class HarnessActorThreadServicePostgresTest {
     jdbc.sql(
             """
         insert into chat_space_session
-          (workspace_mode, space_id, position, session_id, environment_id, cwd, created_by_user_id)
-        values ('EXISTING',:space, :position, :session, :environment, '/', :actor)
+          (workspace_mode, space_id, group_id, position, session_id, environment_id, cwd, created_by_user_id)
+        values ('EXISTING',:space, (select id from chat_space_group where space_id = :space and kind = 'ROOT'), :position, :session, :environment, '/', :actor)
         """)
         .param("space", spaceId)
         .param("position", nextSpacePosition++)
@@ -530,7 +532,7 @@ class HarnessActorThreadServicePostgresTest {
             "insert into studio_user (id, username, password_hash, role)"
                 + " values (:id, :username, 'test', 'USER')")
         .param("id", actor)
-        .param("username", actor.toString().replace("-", ""))
+        .param("username", actor.toString())
         .update();
     jdbc.sql(
             "insert into environment (id, owner_user_id, name, config)"
@@ -547,27 +549,31 @@ class HarnessActorThreadServicePostgresTest {
         .update();
   }
 
-  private void insertSpace(UUID id, String title) {
+  private void insertSpace(Long id, String title) {
     jdbc.sql("insert into chat_space (id, title) values (:id, :title)")
         .param("id", id)
         .param("title", title)
+        .update();
+    jdbc.sql(
+            "insert into chat_space_group (id, space_id, kind, name) values (?, ?, 'ROOT', 'Root')")
+        .params(nextFixtureId(), id)
         .update();
   }
 
   /** Use real persisted placement and membership rows behind the production SpaceAccess. */
   private SpaceRelations databaseRelations() {
     var relations = mock(SpaceRelations.class);
-    when(relations.title(any(UUID.class)))
+    when(relations.title(any(Long.class)))
         .thenAnswer(
             invocation ->
                 jdbc.sql("select title from chat_space where id = :id")
-                    .param("id", invocation.<UUID>getArgument(0))
+                    .param("id", invocation.<Long>getArgument(0))
                     .query(String.class)
                     .optional());
     when(relations.visiblePlacements(eq(actor), anyCollection()))
         .thenAnswer(
             invocation -> {
-              Collection<UUID> sessionIds = invocation.getArgument(1);
+              Collection<Long> sessionIds = invocation.getArgument(1);
               return jdbc
                   .sql(
                       """
@@ -581,10 +587,10 @@ class HarnessActorThreadServicePostgresTest {
                   .query(
                       (rs, row) ->
                           Map.entry(
-                              rs.getObject("session_id", UUID.class),
+                              rs.getObject("session_id", Long.class),
                               new Placement(
-                                  rs.getObject("space_id", UUID.class),
-                                  rs.getObject("environment_id", UUID.class),
+                                  rs.getObject("space_id", Long.class),
+                                  rs.getObject("environment_id", Long.class),
                                   rs.getString("cwd"))))
                   .list()
                   .stream()
@@ -593,7 +599,7 @@ class HarnessActorThreadServicePostgresTest {
     return relations;
   }
 
-  private UUID openTurn(UUID threadId, UUID user, int second) {
+  private Long openTurn(Long threadId, Long user, int second) {
     return store.transaction(
         tx -> {
           var thread = tx.threads().lock(threadId).orElseThrow();
@@ -601,25 +607,25 @@ class HarnessActorThreadServicePostgresTest {
           if (at.isBefore(thread.updatedAt())) {
             at = thread.updatedAt();
           }
-          UUID start = start(tx, thread, user, at);
-          UUID head = append(tx, thread, start, at, userMessagePayload());
+          Long start = start(tx, thread, user, at);
+          Long head = append(tx, thread, start, at, userMessagePayload());
           tx.threads().update(thread.advanceHead(head, at));
           return head;
         });
   }
 
-  private UUID closeTurn(
-      UUID threadId, UUID user, int second, TurnEndOutcome outcome, boolean continues) {
+  private Long closeTurn(
+      Long threadId, Long user, int second, TurnEndOutcome outcome, boolean continues) {
     return store.transaction(
         tx -> {
           var thread = tx.threads().lock(threadId).orElseThrow();
           Instant at = T0.plusSeconds(second);
-          UUID start = start(tx, thread, user, at);
+          Long start = start(tx, thread, user, at);
           boolean failed = outcome == TurnEndOutcome.FAILED;
-          UUID input = append(tx, thread, start, at, userMessagePayload());
-          UUID reply =
+          Long input = append(tx, thread, start, at, userMessagePayload());
+          Long reply =
               append(tx, thread, input, at, failed ? assistantErrorPayload() : assistantPayload());
-          UUID end =
+          Long end =
               append(
                   tx,
                   thread,
@@ -641,9 +647,9 @@ class HarnessActorThreadServicePostgresTest {
         });
   }
 
-  private UUID start(HarnessStore.Transaction tx, ThreadState thread, UUID user, Instant at) {
+  private Long start(HarnessStore.Transaction tx, ThreadState thread, Long user, Instant at) {
     PostgresqlHarnessStoreFixture.seedAccounts(user);
-    UUID start = tx.nextId();
+    Long start = tx.nextId();
     var identity = identity(user, start, thread.headEntryId());
     tx.entries()
         .insert(
@@ -657,7 +663,7 @@ class HarnessActorThreadServicePostgresTest {
     return start;
   }
 
-  private void queue(UUID threadId, UUID user, int second) {
+  private void queue(Long threadId, Long user, int second) {
     PostgresqlHarnessStoreFixture.seedAccounts(user);
     store.transaction(
         tx -> {
@@ -676,7 +682,7 @@ class HarnessActorThreadServicePostgresTest {
                               identity(user, tx.nextId(), thread.headEntryId()),
                               null,
                               null),
-                          tx.nextId(),
+                          UUID.randomUUID(),
                           HASH,
                           null,
                           null,
@@ -687,10 +693,10 @@ class HarnessActorThreadServicePostgresTest {
   }
 
   private void addWaitingChild(ThreadState parent) {
-    UUID child =
+    Long child =
         store.transaction(
             tx -> {
-              UUID childId = tx.nextId();
+              Long childId = tx.nextId();
               tx.threads()
                   .insert(thread(childId, parent.sessionId(), parent.headEntryId(), parent.id()));
               return childId;
@@ -720,7 +726,7 @@ class HarnessActorThreadServicePostgresTest {
         });
   }
 
-  private static ThreadState thread(UUID id, UUID session, UUID head, UUID parent) {
+  private static ThreadState thread(Long id, Long session, Long head, Long parent) {
     return new ThreadState(
         id,
         session,
@@ -740,34 +746,34 @@ class HarnessActorThreadServicePostgresTest {
         T0);
   }
 
-  private static UUID append(
+  private static Long append(
       HarnessStore.Transaction tx,
       ThreadState thread,
-      UUID parent,
+      Long parent,
       Instant at,
       EntryPayload payload) {
-    UUID id = tx.nextId();
+    Long id = tx.nextId();
     tx.entries().insert(new Entry(id, thread.sessionId(), parent, payload, at));
     return id;
   }
 
-  private OpeningTurn opening(UUID user, String text) {
-    var agent = new TurnIdentity.AgentRef(UUID.randomUUID(), user, "builtin");
+  private OpeningTurn opening(Long user, String text) {
+    var agent = new TurnIdentity.AgentRef(nextFixtureId(), user, "builtin");
     return new OpeningTurn(
         user,
         UUID.randomUUID(),
         null,
         new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent(text))),
         agent,
-        new TurnIdentity.Placement(UUID.randomUUID(), new UUID(0L, 998L), "/test"),
-        new UUID(0L, 999L));
+        new TurnIdentity.Placement(nextFixtureId(), TestIds.id(998), "/test"),
+        TestIds.id(999));
   }
 
-  private static TurnIdentity identity(UUID user, UUID turn, UUID head) {
+  private static TurnIdentity identity(Long user, Long turn, Long head) {
     return new TurnIdentity(
         turn,
         user,
-        new UUID(0L, 999L),
+        TestIds.id(999),
         new TurnIdentity.AgentRef(branchSettings().agentId(), user, "builtin"),
         null,
         List.of(),

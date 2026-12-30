@@ -612,7 +612,7 @@ class HarnessWorkDispatcherHandoffTest {
             (sessionId, toolName, result) -> result,
             new DriverRegistry(new FakeAgentDriver("builtin")),
             (identity, request) -> Optional.empty());
-    CopyOnWriteArrayList<UUID> threadHandoffs = new CopyOnWriteArrayList<>();
+    CopyOnWriteArrayList<Long> threadHandoffs = new CopyOnWriteArrayList<>();
     Consumer<ClaimedWork> recordThreadHandoff =
         claim -> {
           threadHandoffs.add(claim.target().id());
@@ -677,7 +677,7 @@ class HarnessWorkDispatcherHandoffTest {
   }
 
   private static void markModelRunning(
-      InMemoryHarnessStore store, UUID modelInvocationId, Instant now) {
+      InMemoryHarnessStore store, Long modelInvocationId, Instant now) {
     store.transaction(
         tx -> {
           ModelInvocation model =
@@ -688,7 +688,7 @@ class HarnessWorkDispatcherHandoffTest {
   }
 
   private static void markToolRunning(
-      InMemoryHarnessStore store, UUID toolInvocationId, Instant now) {
+      InMemoryHarnessStore store, Long toolInvocationId, Instant now) {
     store.transaction(
         tx -> {
           ToolInvocation tool = tx.tools().lock(toolInvocationId).orElseThrow();
@@ -700,7 +700,7 @@ class HarnessWorkDispatcherHandoffTest {
   }
 
   private static void parkToolForInput(
-      InMemoryHarnessStore store, UUID toolInvocationId, Instant now) {
+      InMemoryHarnessStore store, Long toolInvocationId, Instant now) {
     store.transaction(
         tx -> {
           ToolInvocation tool = tx.tools().lock(toolInvocationId).orElseThrow();
@@ -709,7 +709,7 @@ class HarnessWorkDispatcherHandoffTest {
         });
   }
 
-  private static ToolInvocationStatus tool(HarnessStore store, UUID toolInvocationId) {
+  private static ToolInvocationStatus tool(HarnessStore store, Long toolInvocationId) {
     return store.transaction(tx -> tx.tools().find(toolInvocationId).orElseThrow()).status();
   }
 
@@ -915,7 +915,7 @@ class HarnessWorkDispatcherHandoffTest {
 
   private static final class FakeModelGateway extends SingleModelGateway {
 
-    private final List<UUID> started = new CopyOnWriteArrayList<>();
+    private final List<Long> started = new CopyOnWriteArrayList<>();
 
     @Override
     public Admission admit(Execution execution) {
@@ -926,7 +926,7 @@ class HarnessWorkDispatcherHandoffTest {
 
   private static final class FakeToolGateway implements ToolGateway {
 
-    private final List<UUID> started = new CopyOnWriteArrayList<>();
+    private final List<Long> started = new CopyOnWriteArrayList<>();
     private final AtomicInteger preflightCalls = new AtomicInteger();
 
     @Override

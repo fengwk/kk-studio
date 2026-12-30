@@ -75,7 +75,7 @@ export interface ToolAttachment {
   size?: number | null
   sha256?: string | null
   /** 共享存储的持久资源 id（RESOURCE parts）；URL 仅在渲染时通过 storage service 解析。 */
-  blobId?: string
+  fileToken?: string
 }
 
 /** 由 ToolInvocation approval 投影得到的、未决/已决的 Tool 审批状态。 */
@@ -322,7 +322,7 @@ export interface QueuedThreadMessage {
   idempotencyKey: string
   role: 'user'
   text: string
-  /** 原始文本、临时附件与资源的有序展示投影；资源保留 blobId，不提前解析 URL。 */
+  /** 原始文本、临时附件与资源的有序展示投影；资源保留 fileToken，不提前解析 URL。 */
   contents?: DialogueContent[]
   sequence: string
 }

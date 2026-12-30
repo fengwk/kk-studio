@@ -15,6 +15,7 @@ import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderModelDiscovery;
 import fun.fengwk.kkstudio.harness.tool.HarnessCatalog;
+import fun.fengwk.kkstudio.platform.account.TestIds;
 import fun.fengwk.kkstudio.platform.catalog.ProviderService;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
@@ -70,10 +71,16 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /** 配置同步单测共用 fixture：用真实 codec 生成可被生产 parser 解码的模型/Agent 配置。 */
 final class ConfigSyncFixtures {
+
+  private static final Map<String, Long> IDS = new ConcurrentHashMap<>();
+
+  static Long fixtureId(String key) {
+    return IDS.computeIfAbsent(key, ignored -> TestIds.next());
+  }
 
   static final ObjectMapper MAPPER = JsonMapper.builder().build();
   static final ModelRuntimeConfigParser MODEL_CONFIG_PARSER = new ModelRuntimeConfigParser(MAPPER);
@@ -87,7 +94,8 @@ final class ConfigSyncFixtures {
           EDITABLE_SUPPORT,
           mock(ProviderModelDiscovery.class),
           mock(ModelRepository.class),
-          MODEL_CONFIG_PARSER);
+          MODEL_CONFIG_PARSER,
+          TestIds.generator());
 
   /** 真实 {@code ModelService.validateImport}：纯静态校验，仓储以 mock 占位。 */
   static final ModelService MODEL_SERVICE =
@@ -96,7 +104,8 @@ final class ConfigSyncFixtures {
           mock(ProviderRepository.class),
           EDITABLE_SUPPORT,
           MODEL_CONFIG_PARSER,
-          GROUP_CONFIG_CODEC);
+          GROUP_CONFIG_CODEC,
+          TestIds.generator());
 
   /** 真实 {@code AgentService.validateImport}：纯静态校验，仓储与引用解析以 mock 占位。 */
   static final AgentService AGENT_SERVICE =
@@ -110,7 +119,8 @@ final class ConfigSyncFixtures {
           mock(SharedAssetUsageQuery.class),
           mock(EnvironmentRepository.class),
           mock(EnvironmentRegistry.class),
-          mock(ApplicationEventPublisher.class));
+          mock(ApplicationEventPublisher.class),
+          TestIds.generator());
 
   private ConfigSyncFixtures() {}
 
@@ -186,7 +196,7 @@ final class ConfigSyncFixtures {
 
   static Model model(String providerName, String name, ModelConfigDTO config) {
     return Model.builder()
-        .id(UUID.nameUUIDFromBytes(("model-" + name).getBytes(StandardCharsets.UTF_8)))
+        .id(fixtureId("model:" + name))
         .kind(ModelKind.MODEL)
         .providerName(providerName)
         .name(name)
@@ -203,7 +213,7 @@ final class ConfigSyncFixtures {
     group.setFallbackStatusCodes(List.of());
     group.setCooldownSeconds(0);
     return Model.builder()
-        .id(UUID.nameUUIDFromBytes(("group-" + name).getBytes(StandardCharsets.UTF_8)))
+        .id(fixtureId("group:" + name))
         .kind(ModelKind.GROUP)
         .name(name)
         .groupConfigJson(GROUP_CONFIG_CODEC.encode(group))
@@ -212,9 +222,7 @@ final class ConfigSyncFixtures {
                 .map(
                     member ->
                         new ModelGroupMember(
-                            UUID.nameUUIDFromBytes(
-                                ("member-" + member.getModelName())
-                                    .getBytes(StandardCharsets.UTF_8)),
+                            fixtureId("member:" + member.getModelName()),
                             member.getModelName(),
                             member.getVariant()))
                 .toList())
@@ -231,25 +239,19 @@ final class ConfigSyncFixtures {
 
   static Agent agent(String name, String modelName, List<String> tools, List<String> subagents) {
     return Agent.builder()
-        .id(UUID.nameUUIDFromBytes(name.getBytes(StandardCharsets.UTF_8)))
-        .subagentIds(
-            subagents.stream()
-                .map(n -> UUID.nameUUIDFromBytes(n.getBytes(StandardCharsets.UTF_8)))
-                .toList())
+        .id(fixtureId("agent:" + name))
+        .subagentIds(subagents.stream().map(n -> fixtureId("agent:" + n)).toList())
         .name(name)
         .config(
             new AgentConfig.Builtin(
-                UUID.nameUUIDFromBytes(("model-" + modelName).getBytes(StandardCharsets.UTF_8)),
-                null,
-                null,
-                new ArrayList<>(tools)))
+                fixtureId("model:" + modelName), null, null, new ArrayList<>(tools)))
         .version(0L)
         .build();
   }
 
   static Environment environment(String name) {
     Environment environment = new Environment();
-    environment.setId(UUID.randomUUID());
+    environment.setId(TestIds.next());
     environment.setName(name);
     environment.setNote("note-" + name);
     environment.setRegistrationTokenHash(RegistrationTokens.hash("token-" + name));
@@ -286,7 +288,7 @@ final class ConfigSyncFixtures {
         snapshot.plugins());
   }
 
-  static final UUID OWNER_USER_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
+  static final Long OWNER_USER_ID = TestIds.id(1);
 
   static PluginConfigurationRow pluginRow(String pluginId, long revision, String valuesJson) {
     return new PluginConfigurationRow(pluginId, revision, valuesJson);

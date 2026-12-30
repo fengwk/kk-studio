@@ -65,7 +65,7 @@ test('discarding an incompatible pending record never deletes a concurrent valid
     const threadId = `race-${round}`
     const valid = {
       threadId, idempotencyKey: `valid-${round}`,
-      turnRequest: { controlId: '11111111-1111-4111-8111-111111111111', contents: [{ type: 'TEXT' as const, text: 'fresh' }] },
+      turnRequest: { controlId: '286349917998447377', contents: [{ type: 'TEXT' as const, text: 'fresh' }] },
       localDraft: [{ type: 'text' as const, partId: 'p', text: 'fresh' }],
     }
     await page.evaluate(async (target) => {

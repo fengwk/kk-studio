@@ -62,14 +62,13 @@ import java.util.UUID;
 /** Standalone HTTP coverage for each ChatSpace mapping and its request boundary. */
 class ChatSpaceControllerTest {
   private static final String BASE = "/api/chat-spaces";
-  private static final UUID ACTOR_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
-  private static final UUID SPACE_ID = UUID.fromString("00000000-0000-0000-0000-000000000002");
-  private static final UUID TARGET_ID = UUID.fromString("00000000-0000-0000-0000-000000000003");
+  private static final Long ACTOR_ID = 1L;
+  private static final Long SPACE_ID = 2L;
+  private static final Long TARGET_ID = 3L;
   private static final UUID KEY = UUID.fromString("00000000-0000-0000-0000-000000000004");
-  private static final UUID ENVIRONMENT_ID =
-      UUID.fromString("00000000-0000-0000-0000-000000000005");
-  private static final UUID AGENT_ID = UUID.fromString("00000000-0000-0000-0000-000000000006");
-  private static final UUID ENTRY_ID = UUID.fromString("00000000-0000-0000-0000-000000000007");
+  private static final Long ENVIRONMENT_ID = 5L;
+  private static final Long AGENT_ID = 6L;
+  private static final Long ENTRY_ID = 7L;
   private static final StudioPrincipal PRINCIPAL = new StudioPrincipal(ACTOR_ID, StudioRole.USER);
 
   private MockMvc mvc;
@@ -154,7 +153,6 @@ class ChatSpaceControllerTest {
     when(treeProjection.project(ACTOR_ID, SPACE_ID))
         .thenReturn(
             new ChatSpaceTreeDTO(
-                "7",
                 List.of(),
                 List.of(
                     new ChatSpaceTreeDTO.Session(
@@ -168,19 +166,17 @@ class ChatSpaceControllerTest {
                         "/work",
                         ACTOR_ID))));
     when(directory.createGroup(any(), any(), any()))
-        .thenReturn(
-            new ChatSpaceDirectory.CreatedGroup(
-                new ChatSpaceDirectory.Group(TARGET_ID, null, "Group", 0), 8L));
+        .thenReturn(new ChatSpaceDirectory.Group(TARGET_ID, null, "Group", 0));
     when(sessionCreation.create(
             eq(ACTOR_ID), eq(SPACE_ID), eq(KEY), any(ChatSpaceSessionCreateDTO.class)))
-        .thenReturn(new ChatSpaceSessionCreatedDTO(TARGET_ID, KEY, "8", null));
+        .thenReturn(new ChatSpaceSessionCreatedDTO(TARGET_ID, SPACE_ID));
     when(sessionCreation.branch(
             eq(ACTOR_ID),
             eq(SPACE_ID),
             eq(TARGET_ID),
             eq(KEY),
             any(ChatSpaceBranchCreateDTO.class)))
-        .thenReturn(new TurnReceipt(TARGET_ID, SPACE_ID, 2L, KEY));
+        .thenReturn(new TurnReceipt(TARGET_ID, SPACE_ID, 2L, ENTRY_ID));
   }
 
   /** Intent: exercise the space and membership routes with their version and role values. */
@@ -270,50 +266,52 @@ class ChatSpaceControllerTest {
     verify(shares).unshare(ACTOR_ID, SPACE_ID, AssetKind.AGENT, AGENT_ID);
   }
 
-  /**
-   * Intent: directory mutations receive parsed versions, nullable placement, and exact identifiers.
-   */
+  /** Intent: directory mutations receive nullable placement, and exact identifiers. */
   @Test
-  void treeAndDirectoryRoutesBindVersionsAndPlacement() throws Exception {
+  void treeAndDirectoryRoutesBindPlacement() throws Exception {
     mvc.perform(get(BASE + "/" + SPACE_ID + "/tree"))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.treeVersion").value("7"))
+        .andExpect(jsonPath("$.treeVersion").doesNotExist())
         .andExpect(jsonPath("$.sessions[0].threads[0].id").value(TARGET_ID.toString()))
         .andExpect(jsonPath("$.sessions[0].branches").doesNotExist());
     mvc.perform(
             post(BASE + "/" + SPACE_ID + "/groups")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"name\":\"Group\",\"expectedTreeVersion\":\"7\"}"))
+                .content("{\"name\":\"Group\"}"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.id").value(TARGET_ID.toString()))
-        .andExpect(jsonPath("$.treeVersion").value("8"));
+        .andExpect(jsonPath("$.treeVersion").doesNotExist());
     mvc.perform(
             patch(BASE + "/" + SPACE_ID + "/groups/" + TARGET_ID)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"name\":\"Renamed group\",\"expectedTreeVersion\":\"7\"}"))
-        .andExpect(status().isOk());
-    mvc.perform(
-            delete(BASE + "/" + SPACE_ID + "/groups/" + TARGET_ID)
-                .param("expectedTreeVersion", "7"))
-        .andExpect(status().isOk());
+                .content("{\"name\":\"Renamed group\",\"expectedName\":\"Group\"}"))
+        .andExpect(status().isNoContent());
+    mvc.perform(delete(BASE + "/" + SPACE_ID + "/groups/" + TARGET_ID))
+        .andExpect(status().isNoContent());
     mvc.perform(
             put(BASE + "/" + SPACE_ID + "/groups/" + TARGET_ID + "/position")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"position\":0,\"expectedTreeVersion\":\"7\"}"))
-        .andExpect(status().isOk());
+                .content("{\"parentId\":null,\"expectedParentId\":null}"))
+        .andExpect(status().isNoContent());
     mvc.perform(
             put(BASE + "/" + SPACE_ID + "/sessions/" + TARGET_ID + "/position")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"position\":0,\"expectedTreeVersion\":\"7\"}"))
-        .andExpect(status().isOk());
+                .content("{\"groupId\":null,\"expectedGroupId\":null}"))
+        .andExpect(status().isNoContent());
 
     verify(treeProjection).project(ACTOR_ID, SPACE_ID);
     verify(directory)
-        .createGroup(ACTOR_ID, SPACE_ID, new ChatSpaceDirectory.CreateGroup(null, "Group", 7L));
-    verify(directory).renameGroup(ACTOR_ID, SPACE_ID, TARGET_ID, "Renamed group", 7L);
-    verify(directory).deleteGroup(ACTOR_ID, SPACE_ID, TARGET_ID, 7L);
-    verify(directory).moveGroup(ACTOR_ID, SPACE_ID, TARGET_ID, null, 0, 7L);
-    verify(directory).moveSession(ACTOR_ID, SPACE_ID, TARGET_ID, null, 0, 7L);
+        .createGroup(ACTOR_ID, SPACE_ID, new ChatSpaceDirectory.CreateGroup(null, "Group"));
+    verify(directory)
+        .renameGroup(
+            ACTOR_ID, SPACE_ID, new ChatSpaceDirectory.Rename(TARGET_ID, "Renamed group", "Group"));
+    verify(directory).deleteGroup(ACTOR_ID, SPACE_ID, TARGET_ID);
+    verify(directory)
+        .moveGroup(
+            ACTOR_ID, SPACE_ID, new ChatSpaceDirectory.Move(TARGET_ID, null, null, null, null));
+    verify(directory)
+        .moveSession(
+            ACTOR_ID, SPACE_ID, new ChatSpaceDirectory.Move(TARGET_ID, null, null, null, null));
   }
 
   /**
@@ -368,17 +366,21 @@ class ChatSpaceControllerTest {
     mvc.perform(
             patch(BASE + "/" + SPACE_ID + "/sessions/" + TARGET_ID)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"title\":\"Session renamed\",\"expectedTreeVersion\":\"7\"}"))
-        .andExpect(status().isOk());
+                .content("{\"title\":\"Session renamed\",\"expectedTitle\":\"Session\"}"))
+        .andExpect(status().isNoContent());
     mvc.perform(
             delete(BASE + "/" + SPACE_ID + "/sessions/" + TARGET_ID)
-                .param("expectedTreeVersion", "7"))
-        .andExpect(status().isOk());
+                .param("expectedGroupId", "root"))
+        .andExpect(status().isNoContent());
 
     verify(sessionCreation).create(ACTOR_ID, SPACE_ID, KEY, sessionRequest);
     verify(sessionCreation).branch(ACTOR_ID, SPACE_ID, TARGET_ID, KEY, branchRequest);
-    verify(sessions).rename(ACTOR_ID, SPACE_ID, TARGET_ID, "Session renamed", 7L);
-    verify(sessions).delete(ACTOR_ID, SPACE_ID, TARGET_ID, 7L);
+    verify(sessions)
+        .rename(
+            ACTOR_ID,
+            SPACE_ID,
+            new ChatSpaceDirectory.Rename(TARGET_ID, "Session renamed", "Session"));
+    verify(sessions).remove(ACTOR_ID, SPACE_ID, new ChatSpaceSessions.Remove(TARGET_ID, null));
   }
 
   /**
@@ -401,7 +403,7 @@ class ChatSpaceControllerTest {
         .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
         .andExpect(jsonPath("$.code").value(DomainErrorCode.VALIDATION.code()));
 
-    mvc.perform(delete(BASE + "/" + SPACE_ID + "/groups/" + TARGET_ID))
+    mvc.perform(delete(BASE + "/" + SPACE_ID + "/groups/0"))
         .andExpect(status().isBadRequest())
         .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
         .andExpect(jsonPath("$.status").value(400));
@@ -429,6 +431,6 @@ class ChatSpaceControllerTest {
   }
 
   private static ChatSpaceService.Space space(String title) {
-    return new ChatSpaceService.Space(SPACE_ID, title, ACTOR_ID, null, 3L, 7L);
+    return new ChatSpaceService.Space(SPACE_ID, title, ACTOR_ID, null, 3L);
   }
 }

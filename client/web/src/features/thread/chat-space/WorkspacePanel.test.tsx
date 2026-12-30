@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { chatSpaceKeys } from '@/features/chat-space/queries'
 import { setLocale } from '@/shared/i18n'
 import { WorkspacePanel } from './WorkspacePanel'
+import { IdeWorkspaceContext, type VsCodeTarget } from '@/features/environment/ide/ide-workspace-context'
+import { parseIdeTabIntent } from '@/features/environment/ide/ide-tab-link'
 
 type Status = { mode: 'MANAGED' | 'EXISTING'; cwd: string; commit: string | null; unavailableReason: string | null; rebuildable: boolean }
 
@@ -28,9 +30,12 @@ function setup(initial: Status, rebuilt?: Status) {
     throw new Error(`Unexpected request: ${method} ${url.pathname}`)
   }))
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  const element = (props: { spaceId?: string; threadId?: string; canRebuild?: boolean } = {}) =>
+  type PanelProps = Parameters<typeof WorkspacePanel>[0]
+  const element = (props: Partial<PanelProps> & { workspace?: React.ContextType<typeof IdeWorkspaceContext> } = {}) =>
     <QueryClientProvider client={client}>
-      <WorkspacePanel spaceId={props.spaceId ?? 'space'} threadId={props.threadId ?? 'thread'} canRebuild={props.canRebuild ?? true} />
+      <IdeWorkspaceContext.Provider value={props.workspace ?? null}>
+        <WorkspacePanel spaceId="space" threadId="thread" canRebuild {...props} />
+      </IdeWorkspaceContext.Provider>
     </QueryClientProvider>
   const view = render(element())
   const pushStatus = async (next: Status) => {
@@ -42,7 +47,24 @@ function setup(initial: Status, rebuilt?: Status) {
 
 describe('WorkspacePanel', () => {
   beforeEach(() => setLocale('en-US'))
-  afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+  afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
+
+  it('opens the live Thread workspace directory in a new pane or browser tab', async () => {
+    const cwd = '/srv/projects/thread #1'
+    const environmentId = 'a1000000-0000-4000-8000-000000000001'
+    const target: VsCodeTarget = { kind: 'vscode', environmentId, viewId: 'view' }
+    const resolveTarget = vi.fn(() => target)
+    const openBeside = vi.fn()
+    const openTab = vi.spyOn(window, 'open').mockImplementation(() => null)
+    const view = setup({ mode: 'MANAGED', cwd, commit: null, unavailableReason: null, rebuildable: false })
+    view.rerender({ fallbackCwd: '/stale', ide: { environmentId, open: vi.fn(), openBeside },
+      workspace: { environments: [{ id: environmentId, name: 'Dev', status: 'READY' }], resolveTarget } as never })
+    fireEvent.click(await screen.findByRole('button', { name: 'Open in new pane' }))
+    expect(resolveTarget).toHaveBeenCalledWith(environmentId, cwd)
+    expect(openBeside).toHaveBeenCalledWith(target)
+    fireEvent.click(screen.getByRole('button', { name: 'Open in new browser tab' }))
+    expect(parseIdeTabIntent(new URL(String(openTab.mock.calls[0]?.[0]), 'http://localhost').hash)).toEqual({ environmentId, directory: cwd })
+  })
 
   it('shows cwd, mode and version without Git hashes, and rebuilds with fixed snapshot body only after confirmation', async () => {
     const { calls, state, client } = setup(

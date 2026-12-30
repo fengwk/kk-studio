@@ -6,6 +6,7 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProces
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.seedToolChain;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.succeedToolWith;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.tool;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.key;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -73,10 +74,10 @@ class ToolOutcomeAppenderTest {
             List.of("call-1"),
             ModelInvocationStatus.SUCCEEDED,
             List.of(ToolInvocationStatus.READY));
-    UUID blobId = new UUID(0L, 1L);
+    UUID fileToken = key(1);
     ResourceRef resource =
         new ResourceRef(
-            ResourceRef.sessionResourceUri(blobId),
+            ResourceRef.sessionResourceUri(fileToken),
             "text/plain",
             "report.txt",
             3L,
@@ -112,7 +113,7 @@ class ToolOutcomeAppenderTest {
                 .getFirst());
     ResourceMessageContent mapped =
         assertInstanceOf(ResourceMessageContent.class, result.contents().getFirst());
-    assertEquals(blobId, mapped.blobId());
+    assertEquals(fileToken, mapped.fileToken());
     assertEquals("report.txt", mapped.name());
     assertEquals("complete preview", mapped.preview());
   }

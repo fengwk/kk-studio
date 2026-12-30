@@ -13,6 +13,7 @@ import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.SimpleDriverDataSource;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import fun.fengwk.kkstudio.platform.account.TestIds;
 import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport;
 
 import java.sql.Connection;
@@ -20,7 +21,6 @@ import java.sql.SQLException;
 import java.sql.Types;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -32,10 +32,10 @@ class AgentRepositoryIntegrationTest {
   private static JdbcClient jdbcClient;
   private static TransactionTemplate tx;
   private AgentRepository repository;
-  private UUID owner;
-  private UUID otherOwner;
-  private UUID modelId;
-  private UUID childId;
+  private Long owner;
+  private Long otherOwner;
+  private Long modelId;
+  private Long childId;
 
   @BeforeAll
   static void beforeAll() {
@@ -56,20 +56,20 @@ class AgentRepositoryIntegrationTest {
       PostgresSchemaSupport.applyBaseline(conn);
     }
     repository = new AgentRepository(jdbcClient);
-    owner = UUID.randomUUID();
-    otherOwner = UUID.randomUUID();
-    modelId = UUID.randomUUID();
-    childId = UUID.randomUUID();
-    insertUser(owner, "owner" + owner.toString().substring(0, 8));
-    insertUser(otherOwner, "other" + otherOwner.toString().substring(0, 8));
-    for (UUID environmentOwner : List.of(owner, otherOwner)) {
+    owner = TestIds.next();
+    otherOwner = TestIds.next();
+    modelId = TestIds.next();
+    childId = TestIds.next();
+    insertUser(owner, "owner" + owner);
+    insertUser(otherOwner, "other" + otherOwner);
+    for (Long environmentOwner : List.of(owner, otherOwner)) {
       jdbcClient
           .sql(
               "insert into environment(id,owner_user_id,name,config) values(:id,:id,'test-environment','{}'::jsonb)")
           .param("id", environmentOwner)
           .update();
     }
-    UUID providerId = UUID.randomUUID();
+    Long providerId = TestIds.next();
     jdbcClient
         .sql(
             "insert into provider(id,owner_user_id,name,kind) values"
@@ -91,7 +91,7 @@ class AgentRepositoryIntegrationTest {
   void ownerReferencesArchiveAndProjectionAreScoped() {
     Agent child = local(childId, owner, "child");
     repository.create(child);
-    UUID parentId = UUID.randomUUID();
+    Long parentId = TestIds.next();
     Agent parent =
         Agent.builder()
             .id(parentId)
@@ -110,7 +110,7 @@ class AgentRepositoryIntegrationTest {
         .isNull();
     assertThat(repository.lockReferences(owner, modelId, List.of(childId))).isTrue();
     assertThat(repository.lockReferences(otherOwner, modelId, List.of(childId))).isFalse();
-    UUID foreignId = UUID.randomUUID();
+    Long foreignId = TestIds.next();
     repository.create(local(foreignId, otherOwner, "foreign"));
     // The owner and ID must match as a pair, not as two independent sets.
     var keys =
@@ -150,17 +150,17 @@ class AgentRepositoryIntegrationTest {
 
   @Test
   void namesAreUniqueWithinEnvironmentAndReleasedOnDeletion() {
-    UUID secondEnvironment = UUID.randomUUID();
+    Long secondEnvironment = TestIds.next();
     jdbcClient
         .sql(
             "insert into environment(id,owner_user_id,name,config) values(:id,:owner,'second','{}'::jsonb)")
         .param("id", secondEnvironment)
         .param("owner", owner)
         .update();
-    UUID first = insertNamedAgent(owner, "Pi");
+    Long first = insertNamedAgent(owner, "Pi");
     assertThatThrownBy(() -> insertNamedAgent(owner, "PI"))
         .isInstanceOf(DuplicateKeyException.class);
-    UUID second = insertNamedAgent(secondEnvironment, "pi");
+    Long second = insertNamedAgent(secondEnvironment, "pi");
     insertNamedAgent(null, "pi");
     assertThatThrownBy(() -> insertNamedAgent(null, "PI"))
         .isInstanceOf(DuplicateKeyException.class);
@@ -183,7 +183,7 @@ class AgentRepositoryIntegrationTest {
   void configColumnsRoundTripAndSoftDeletionRetainsShape() {
     Agent builtin =
         Agent.builder()
-            .id(UUID.randomUUID())
+            .id(TestIds.next())
             .ownerUserId(owner)
             .name("configured-builtin")
             .config(new AgentConfig.Builtin(modelId, "prompt", "default", List.of("read", "shell")))
@@ -198,7 +198,7 @@ class AgentRepositoryIntegrationTest {
     assertThat(builtinRead.useProjectSkills()).isTrue();
 
     Agent local =
-        local(UUID.randomUUID(), owner, "configured-local").toBuilder()
+        local(TestIds.next(), owner, "configured-local").toBuilder()
             .config(
                 new AgentConfig.Local(
                     owner,
@@ -263,8 +263,8 @@ class AgentRepositoryIntegrationTest {
     }
   }
 
-  private UUID insertNamedAgent(UUID environment, String name) {
-    UUID id = UUID.randomUUID();
+  private Long insertNamedAgent(Long environment, String name) {
+    Long id = TestIds.next();
     jdbcClient
         .sql(
             "insert into agent(id,owner_user_id,name,driver,environment_id,default_model_id,runtime) values(:id,:owner,:name,:driver,:env,:model,:runtime)")
@@ -279,7 +279,7 @@ class AgentRepositoryIntegrationTest {
     return id;
   }
 
-  private void insertUser(UUID id, String username) {
+  private void insertUser(Long id, String username) {
     jdbcClient
         .sql(
             "insert into studio_user(id,username,password_hash,role) values"
@@ -289,7 +289,7 @@ class AgentRepositoryIntegrationTest {
         .update();
   }
 
-  private static Agent local(UUID id, UUID owner, String name) {
+  private static Agent local(Long id, Long owner, String name) {
     return Agent.builder()
         .id(id)
         .ownerUserId(owner)

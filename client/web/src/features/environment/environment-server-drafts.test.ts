@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { EnvironmentConfigValidationError, mcpSecretPatch, validateDaemonConfig } from './environment-config-codec'
 import type { DaemonConfigDTO } from '@/shared/api/generated/contracts'
-import { lspDraft, mcpDraft, serverConfig, serverDrafts, type ServerDrafts } from './environment-server-drafts'
+import { mcpDraft, serverConfig, serverDrafts, type ServerDrafts } from './environment-server-drafts'
 
 type McpServer = NonNullable<DaemonConfigDTO['mcpServers']>[string]
 
@@ -24,9 +24,8 @@ function patch(drafts: ServerDrafts) {
   return mcpSecretPatch(secretRows, validateDaemonConfig({ builtinAgentsMdPaths: ['~/.agents/AGENTS.md'], mcpServers }).mcpServers)
 }
 
-it('turns empty LSP off and clears MCP only if previously configured', () => {
+it('clears MCP only if previously configured', () => {
   const empty = serverDrafts()
-  expect(serverConfig(empty).lsp).toBeNull()
   expect(serverConfig(empty).mcpServers).toBeUndefined()
   expect(serverConfig(empty, baseline).mcpServers).toBeNull()
   expect(patch(empty)).toBeUndefined()
@@ -34,15 +33,14 @@ it('turns empty LSP off and clears MCP only if previously configured', () => {
 
 it('preserves server order and maps command errors to the offending server', () => {
   const drafts = serverDrafts()
-  drafts.lsp.push(lspDraft(0, 'z'), lspDraft(1, 'a'))
-  expect(Object.keys(serverConfig(drafts).lsp!.servers)).toEqual(['z', 'a'])
-  drafts.lsp[1]!.command = 'unfinished "'
-  expect(() => serverConfig(drafts)).toThrow('daemonConfig.lsp.servers.a.command')
+  drafts.mcp.push(mcpDraft(0, 'z'), mcpDraft(1, 'a'))
+  expect(Object.keys(serverConfig(drafts).mcpServers!)).toEqual(['z', 'a'])
+  drafts.mcp[1]!.command = 'unfinished "'
+  expect(() => serverConfig(drafts)).toThrow('daemonConfig.mcpServers.a.command')
 })
 
-it('rejects duplicate IDs in either section instead of overwriting a server', () => {
-  expect(() => serverConfig({ lsp: [lspDraft(0, 'a'), lspDraft(1, 'a')], mcp: [] })).toThrow(EnvironmentConfigValidationError)
-  expect(() => serverConfig({ mcp: [mcpDraft(0, 'a'), mcpDraft(1, 'a')], lsp: [] })).toThrow(EnvironmentConfigValidationError)
+it('rejects duplicate MCP IDs instead of overwriting a server', () => {
+  expect(() => serverConfig({ mcp: [mcpDraft(0, 'a'), mcpDraft(1, 'a')] })).toThrow(EnvironmentConfigValidationError)
 })
 
 it('keeps saved credentials unless a replacement is entered', () => {
@@ -71,21 +69,12 @@ it.each(['remove', 'switch', 'recreate with another type', 'recreate with the sa
 })
 
 it('round-trips extended public fields without dropping disabled configuration', () => {
-  const lsp = { command: ['jdtls'], extensions: ['.java'], rootMarkers: [], firstMatchMarkers: [],
-    enabled: false, env: { JAVA_HOME: '/opt/java' } }
   const mcp = { ...baseline.mcpServers.local, enabled: false, description: 'Search', timeoutSeconds: 30,
     cwd: '~/repo', includeTools: ['search'], excludeTools: ['write'] }
-  const drafts = serverDrafts({ builtinAgentsMdPaths: ['~/.agents/AGENTS.md'], lsp: { servers: { java: lsp } }, mcpServers: { local: mcp } })
-  const { lsp: converted, mcpServers, secretRows } = serverConfig(drafts, baseline)
-  expect(converted?.servers.java).toEqual(lsp)
+  const drafts = serverDrafts({ builtinAgentsMdPaths: ['~/.agents/AGENTS.md'], mcpServers: { local: mcp } })
+  const { mcpServers, secretRows } = serverConfig(drafts, baseline)
   expect(mcpServers?.local).toEqual({ ...mcp, secretConfigured: undefined })
   expect(secretRows).toEqual([])
-})
-
-it('rejects repeated LSP environment keys before constructing the DTO', () => {
-  const draft = lspDraft(0, 'java')
-  draft.env = [{ id: 0, key: 'LANG', value: 'C' }, { id: 1, key: 'LANG', value: 'en_US' }]
-  expect(() => serverConfig({ lsp: [draft], mcp: [] })).toThrow('daemonConfig.lsp.servers.java.env.LANG')
 })
 
 it.each([['OTHER', ''], ['', 'value'], ['API_KEY', 'value']])('rejects incomplete or duplicate new key %s', (key, value) => {

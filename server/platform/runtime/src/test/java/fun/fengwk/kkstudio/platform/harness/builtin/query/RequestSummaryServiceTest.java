@@ -41,7 +41,6 @@ import fun.fengwk.kkstudio.platformtest.harness.HarnessRuntimeTestFixtures;
 
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 class RequestSummaryServiceTest {
 
@@ -56,7 +55,7 @@ class RequestSummaryServiceTest {
                 thread, new EntryPath(List.of(HarnessRuntimeTestFixtures.rootEntry()))));
     var service = new RequestSummaryService(runtime, mock(ModelRepository.class));
 
-    assertNull(service.getThreadRequestSummary(new UUID(0, 8), thread.id()).getMessages());
+    assertNull(service.getThreadRequestSummary(Long.valueOf(8), thread.id()).getMessages());
   }
 
   @Test
@@ -70,7 +69,7 @@ class RequestSummaryServiceTest {
         new TurnIdentity(
             id(146),
             id(145),
-            new UUID(0L, 999L),
+            Long.valueOf(999L),
             new TurnIdentity.AgentRef(settings.agentId(), owner, "builtin"),
             null,
             List.of(),
@@ -122,7 +121,7 @@ class RequestSummaryServiceTest {
         new TurnIdentity(
             id(146),
             id(145),
-            new UUID(0L, 999L),
+            Long.valueOf(999L),
             new TurnIdentity.AgentRef(settings.agentId(), owner, "builtin"),
             null,
             List.of(),
@@ -188,7 +187,7 @@ class RequestSummaryServiceTest {
         new TurnIdentity(
             id(157),
             id(145),
-            new UUID(0L, 999L),
+            Long.valueOf(999L),
             new TurnIdentity.AgentRef(settings.agentId(), compactionOwner, "builtin"),
             null,
             List.of(),
@@ -275,7 +274,7 @@ class RequestSummaryServiceTest {
         new TurnIdentity(
             id(46),
             actor,
-            new UUID(0L, 999L),
+            Long.valueOf(999L),
             new TurnIdentity.AgentRef(settings.agentId(), owner, "builtin"),
             null,
             List.of(),
@@ -327,7 +326,7 @@ class RequestSummaryServiceTest {
         new TurnIdentity(
             id(63),
             id(64),
-            new UUID(0L, 999L),
+            Long.valueOf(999L),
             new TurnIdentity.AgentRef(settings.agentId(), owner, "builtin"),
             null,
             List.of(),

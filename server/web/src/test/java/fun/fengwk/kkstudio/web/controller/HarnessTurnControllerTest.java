@@ -59,11 +59,11 @@ import java.util.UUID;
 /** HTTP contract for the turn-scoped input endpoint replacing the removed command-batch route. */
 class HarnessTurnControllerTest {
 
-  private static final UUID THREAD = id(12);
-  private static final UUID TURN = id(13);
-  private static final UUID EXPECTED_HEAD = id(24);
-  private static final UUID KEY = id(14);
-  private static final UUID ACTOR_ID = id(20);
+  private static final Long THREAD = id(12);
+  private static final Long TURN = id(13);
+  private static final Long EXPECTED_HEAD = id(24);
+  private static final UUID KEY = new UUID(0, 14);
+  private static final Long ACTOR_ID = id(20);
   private static final StudioPrincipal ACTOR = new StudioPrincipal(ACTOR_ID, StudioRole.USER);
 
   private HarnessRuntime runtime;
@@ -162,7 +162,7 @@ class HarnessTurnControllerTest {
 
   @Test
   void startsOnlyAfterLockingAssetsAndResolvingTheAuthorizedSnapshot() throws Exception {
-    UUID agentId = activeTurn.agent().agentId();
+    Long agentId = activeTurn.agent().agentId();
     var grant =
         new HarnessTurnAuthorization.Grant(ACTOR_ID, activeTurn.placement(), activeTurn.spaceId());
     var expected =
@@ -251,14 +251,14 @@ class HarnessTurnControllerTest {
     return new TurnIdentity(
         TURN,
         ACTOR_ID,
-        new UUID(0L, 999L),
+        999L,
         new TurnIdentity.AgentRef(id(22), ACTOR_ID, "builtin"),
-        new TurnIdentity.Placement(id(23), new UUID(0L, 998L), "/workspace"),
+        new TurnIdentity.Placement(id(23), 998L, "/workspace"),
         List.of(),
         0);
   }
 
-  private static UUID id(long value) {
-    return new UUID(0L, value);
+  private static Long id(long value) {
+    return value;
   }
 }

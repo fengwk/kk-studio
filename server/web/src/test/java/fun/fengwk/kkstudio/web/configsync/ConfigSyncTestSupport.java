@@ -37,11 +37,9 @@ import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 
 import java.math.BigDecimal;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 /**
  * 配置同步 Web 集成测试的共享基座。
@@ -60,8 +58,8 @@ public abstract class ConfigSyncTestSupport extends WebPostgresTestSupport {
   /** 插件凭据不参与配置同步；停用无关后台刷新，避免重建测试 Schema 时与后台查询竞争。 */
   @MockitoBean private PluginCredentialRefreshDispatcher pluginCredentialRefreshDispatcher;
 
-  /** Authenticated owner UUID used by direct Config Sync test calls. */
-  protected final UUID testAdminUserId() {
+  /** Authenticated owner ID used by direct Config Sync test calls. */
+  protected final Long testAdminUserId() {
     return configSyncAccountService
         .login(WebAccountTestFixture.ADMIN_USERNAME, WebAccountTestFixture.ADMIN_PASSWORD)
         .user()
@@ -174,16 +172,10 @@ public abstract class ConfigSyncTestSupport extends WebPostgresTestSupport {
   }
 
   /** 构造测试使用的 builtin 执行选择。 */
-  protected static HarnessExecutionSelectionDTO execution(String model, String variant) {
+  protected static HarnessExecutionSelectionDTO execution(Long model, String variant) {
     HarnessExecutionSelectionDTO selection = new HarnessExecutionSelectionDTO();
     selection.setDriver(BuiltinExecution.DRIVER);
-    selection.setSettings(
-        jsonObject(
-            Map.of(
-                "modelId",
-                UUID.nameUUIDFromBytes(model.getBytes(StandardCharsets.UTF_8)).toString(),
-                "variant",
-                variant)));
+    selection.setSettings(jsonObject(Map.of("modelId", model.toString(), "variant", variant)));
     return selection;
   }
 }

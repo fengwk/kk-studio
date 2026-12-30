@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.storage;
 
 import static fun.fengwk.kkstudio.platform.storage.StorageUploadAssertions.assertStorageVerification;
+import static fun.fengwk.kkstudio.platform.storage.TestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -35,7 +36,6 @@ import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
-import java.util.UUID;
 
 /**
  * {@code lockReady} 消费契约的 PostgreSQL 集成测试（内存 S3 假件）。
@@ -85,14 +85,14 @@ class StorageUploadLockReadyTest extends PostgresSpringTestSupport {
 
   @Test
   void ownershipSeparatesUsersAndTrustedStaging() {
-    UUID first = UUID.randomUUID();
-    UUID second = UUID.randomUUID();
+    Long first = nextId();
+    Long second = nextId();
     jdbc.update(
         "insert into studio_user(id, username, password_hash, role) values (?, ?, 'x', 'USER'), (?, ?, 'x', 'USER')",
         first,
-        "owner-" + first.toString().substring(0, 8),
+        "owner-" + first,
         second,
-        "owner-" + second.toString().substring(0, 8));
+        "owner-" + second);
     byte[] bytes = "ownership".getBytes(StandardCharsets.UTF_8);
     StorageUploadReserveRequestDTO request = new StorageUploadReserveRequestDTO();
     request.setFilename("own.txt");
@@ -103,35 +103,33 @@ class StorageUploadLockReadyTest extends PostgresSpringTestSupport {
     storage.putUploadContent(pending.getId(), bytes, "text/plain");
     assertThrows(
         DomainException.class,
-        () -> storageUploadService.complete(UUID.fromString(pending.getId()), second));
+        () -> storageUploadService.complete(Long.valueOf(pending.getId()), second));
     assertEquals(
         0,
         jdbc.queryForObject(
             "select count(*) from storage_blob where sha256 = ?",
             Integer.class,
             storage.sha256Hex(bytes)));
-    storageUploadService.complete(UUID.fromString(pending.getId()), first);
+    storageUploadService.complete(Long.valueOf(pending.getId()), first);
     assertThrows(
         DomainException.class,
         () ->
             tx.execute(
-                status ->
-                    storageUploadService.lockReady(UUID.fromString(pending.getId()), second)));
+                status -> storageUploadService.lockReady(Long.valueOf(pending.getId()), second)));
     assertEquals(
         "own.txt",
-        tx.execute(
-                status -> storageUploadService.lockReady(UUID.fromString(pending.getId()), first))
+        tx.execute(status -> storageUploadService.lockReady(Long.valueOf(pending.getId()), first))
             .filename());
     assertThrows(
         DomainException.class,
-        () -> storageUploadService.delete(UUID.fromString(pending.getId()), second));
+        () -> storageUploadService.delete(Long.valueOf(pending.getId()), second));
     assertEquals(
         1,
         jdbc.queryForObject(
             "select count(*) from storage_upload where id = ? and cleanup_requested_at is null",
             Integer.class,
-            UUID.fromString(pending.getId())));
-    storageUploadService.delete(UUID.fromString(pending.getId()), first);
+            Long.valueOf(pending.getId())));
+    storageUploadService.delete(Long.valueOf(pending.getId()), first);
     StorageUploadService.StagedUpload staged =
         storageUploadService.stage(
             "trusted.txt", "text/plain", new ByteArrayInputStream(bytes), bytes.length);
@@ -154,17 +152,17 @@ class StorageUploadLockReadyTest extends PostgresSpringTestSupport {
     StorageUploadReadyDTO ready =
         (StorageUploadReadyDTO)
             storageUploadService.complete(
-                UUID.fromString(pending.getId()),
-                StorageIntegrationSupport.ownerOf(jdbc, UUID.fromString(pending.getId())));
+                Long.valueOf(pending.getId()),
+                StorageIntegrationSupport.ownerOf(jdbc, Long.valueOf(pending.getId())));
 
     StorageUploadService.ReadyUpload consumed =
         tx.execute(
             status ->
                 storageUploadService.lockReady(
-                    UUID.fromString(ready.getId()),
-                    StorageIntegrationSupport.ownerOf(jdbc, UUID.fromString(ready.getId()))));
+                    Long.valueOf(ready.getId()),
+                    StorageIntegrationSupport.ownerOf(jdbc, Long.valueOf(ready.getId()))));
 
-    assertEquals(UUID.fromString(ready.getBlobId()), consumed.blobId());
+    assertEquals(Long.valueOf(ready.getBlobId()), consumed.blobId());
     assertEquals(
         "report.txt", consumed.filename(), "authoritative filename must come from the upload row");
     // lockReady 只锁定并返回消费事实；调用方 delete 在同一事务内持久化 cleanup request。
@@ -173,22 +171,22 @@ class StorageUploadLockReadyTest extends PostgresSpringTestSupport {
         jdbc.queryForObject(
             "select count(*) from storage_upload where id = ?",
             Integer.class,
-            UUID.fromString(ready.getId())),
+            Long.valueOf(ready.getId())),
         "lockReady alone must keep the row until the caller deletes it");
     assertEquals(
         1L,
         storage.blobRefCount(ready.getBlobId()),
         "consuming the upload must not release the blob; the owner releases separately");
     assertTrue(
-        s3Storage.hasObject(StorageObjectKeys.blobOriginal(UUID.fromString(ready.getBlobId()))));
+        s3Storage.hasObject(StorageObjectKeys.blobOriginal(Long.valueOf(ready.getBlobId()))));
     s3Storage.clearNetworkCalls();
-    storageUploadService.delete(UUID.fromString(ready.getId()));
+    storageUploadService.delete(Long.valueOf(ready.getId()));
     assertEquals(
         1,
         jdbc.queryForObject(
             "select count(*) from storage_upload where id = ? and cleanup_requested_at is not null",
             Integer.class,
-            UUID.fromString(ready.getId())));
+            Long.valueOf(ready.getId())));
     assertTrue(
         s3Storage.networkCalls().isEmpty(),
         "consuming delete must not perform S3 I/O before maintenance");
@@ -199,7 +197,7 @@ class StorageUploadLockReadyTest extends PostgresSpringTestSupport {
         jdbc.queryForObject(
             "select count(*) from storage_upload where id = ?",
             Integer.class,
-            UUID.fromString(ready.getId())),
+            Long.valueOf(ready.getId())),
         "maintenance consumes the requested upload row");
   }
 
@@ -213,15 +211,15 @@ class StorageUploadLockReadyTest extends PostgresSpringTestSupport {
             tx.execute(
                 status ->
                     storageUploadService.lockReady(
-                        UUID.fromString(pending.getId()),
-                        StorageIntegrationSupport.ownerOf(jdbc, UUID.fromString(pending.getId())))),
+                        Long.valueOf(pending.getId()),
+                        StorageIntegrationSupport.ownerOf(jdbc, Long.valueOf(pending.getId())))),
         "PENDING");
     assertEquals(
         1,
         jdbc.queryForObject(
             "select count(*) from storage_upload where id = ?",
             Integer.class,
-            UUID.fromString(pending.getId())),
+            Long.valueOf(pending.getId())),
         "rejected PENDING upload must remain consumable later");
   }
 
@@ -235,8 +233,8 @@ class StorageUploadLockReadyTest extends PostgresSpringTestSupport {
     StorageUploadReadyDTO ready =
         (StorageUploadReadyDTO)
             storageUploadService.complete(
-                UUID.fromString(pending.getId()),
-                StorageIntegrationSupport.ownerOf(jdbc, UUID.fromString(pending.getId())));
+                Long.valueOf(pending.getId()),
+                StorageIntegrationSupport.ownerOf(jdbc, Long.valueOf(pending.getId())));
     storage.backdateUpload(ready.getId());
 
     assertStorageVerification(
@@ -244,15 +242,15 @@ class StorageUploadLockReadyTest extends PostgresSpringTestSupport {
             tx.execute(
                 status ->
                     storageUploadService.lockReady(
-                        UUID.fromString(ready.getId()),
-                        StorageIntegrationSupport.ownerOf(jdbc, UUID.fromString(ready.getId())))),
+                        Long.valueOf(ready.getId()),
+                        StorageIntegrationSupport.ownerOf(jdbc, Long.valueOf(ready.getId())))),
         "expired");
     assertEquals(
         1,
         jdbc.queryForObject(
             "select count(*) from storage_upload where id = ?",
             Integer.class,
-            UUID.fromString(ready.getId())));
+            Long.valueOf(ready.getId())));
   }
 
   @Test
@@ -265,8 +263,7 @@ class StorageUploadLockReadyTest extends PostgresSpringTestSupport {
                     tx.execute(
                         status ->
                             storageUploadService.lockReady(
-                                UUID.randomUUID(),
-                                StorageIntegrationSupport.ownerOf(jdbc, UUID.randomUUID()))))
+                                nextId(), StorageIntegrationSupport.ownerOf(jdbc, nextId()))))
             .code());
   }
 
@@ -280,9 +277,9 @@ class StorageUploadLockReadyTest extends PostgresSpringTestSupport {
     StorageUploadReadyDTO ready =
         (StorageUploadReadyDTO)
             storageUploadService.complete(
-                UUID.fromString(pending.getId()),
-                StorageIntegrationSupport.ownerOf(jdbc, UUID.fromString(pending.getId())));
-    UUID uploadUuid = UUID.fromString(ready.getId());
+                Long.valueOf(pending.getId()),
+                StorageIntegrationSupport.ownerOf(jdbc, Long.valueOf(pending.getId())));
+    Long uploadUuid = Long.valueOf(ready.getId());
 
     // 回滚：lockReady + delete 的消费标记必须随外层事务一并还原。
     try {
@@ -316,7 +313,7 @@ class StorageUploadLockReadyTest extends PostgresSpringTestSupport {
         jdbc.queryForObject(
             "select ref_count from storage_blob where id = ?",
             Long.class,
-            UUID.fromString(ready.getBlobId())),
+            Long.valueOf(ready.getBlobId())),
         "rollback must not release the upload reference");
     verify(maintenanceWakeup, never()).wake();
 

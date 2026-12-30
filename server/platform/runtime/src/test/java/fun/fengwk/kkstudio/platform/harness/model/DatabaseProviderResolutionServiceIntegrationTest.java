@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.model;
 
+import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -37,7 +38,6 @@ import fun.fengwk.kkstudio.platform.secret.SecretUpdate;
 import java.time.Duration;
 import java.util.List;
 import java.util.Set;
-import java.util.UUID;
 
 /** 基于 PostgreSQL 的 attempt-time Provider 解析证据：保留 Provider type affinity，并在每次解析时使用当前连接配置。 */
 class DatabaseProviderResolutionServiceIntegrationTest extends PostgresSpringTestSupport {
@@ -49,11 +49,11 @@ class DatabaseProviderResolutionServiceIntegrationTest extends PostgresSpringTes
   @Autowired private ProviderResourceMaterializer providerResourceMaterializer;
   @MockitoBean private SpaceAccess spaceAccess;
   @MockitoBean private HarnessTurnAuthorization harnessTurnAuthorization;
-  private UUID ownerUserId;
+  private Long ownerUserId;
 
   @BeforeEach
   void createOwner() {
-    ownerUserId = UUID.randomUUID();
+    ownerUserId = nextTestId();
     jdbc.update(
         "insert into studio_user (id, username, password_hash, role) values (?, ?, 'test', 'USER')",
         ownerUserId,
@@ -68,7 +68,7 @@ class DatabaseProviderResolutionServiceIntegrationTest extends PostgresSpringTes
 
     ProviderDTO created =
         createProvider(name, "openai", "https://api.openai.com/v1", "original-secret", 12_000L);
-    UUID modelId = createModel(created.getId(), name);
+    Long modelId = createModel(created.getId(), name);
     ProviderRequest request =
         request(
             created,
@@ -110,7 +110,7 @@ class DatabaseProviderResolutionServiceIntegrationTest extends PostgresSpringTes
 
     ProviderDTO created =
         createProvider(name, "openai", "https://original.example/v1", "secret", 12_000L);
-    UUID modelId = createModel(created.getId(), name);
+    Long modelId = createModel(created.getId(), name);
     ProviderRequest request =
         request(
             created, modelId, ProviderCacheControl.session(PromptCacheRetention.SHORT, "pc1-key"));
@@ -132,7 +132,7 @@ class DatabaseProviderResolutionServiceIntegrationTest extends PostgresSpringTes
 
     ProviderDTO created =
         createProvider(name, "openai", "https://first.example/v1", "first-secret", 12_000L);
-    UUID modelId = createModel(created.getId(), name);
+    Long modelId = createModel(created.getId(), name);
     jdbc.update("delete from model where owner_user_id = ? and id = ?", ownerUserId, modelId);
     providerService.deleteProvider(ownerUserId, name, created.getVersion());
 
@@ -156,9 +156,9 @@ class DatabaseProviderResolutionServiceIntegrationTest extends PostgresSpringTes
     DatabaseProviderResolutionService resolution = resolution(factory);
     ProviderDTO providerA =
         createProvider(sharedName, "openai", "https://a.example/v1", "secret-a", 12_000L);
-    UUID modelA = createModelForOwner(ownerUserId, providerA.getId(), sharedName, "wire-a");
+    Long modelA = createModelForOwner(ownerUserId, providerA.getId(), sharedName, "wire-a");
 
-    UUID otherOwner = UUID.randomUUID();
+    Long otherOwner = nextTestId();
     jdbc.update(
         "insert into studio_user (id, username, password_hash, role) values (?, ?, 'test', 'USER')",
         otherOwner,
@@ -167,7 +167,7 @@ class DatabaseProviderResolutionServiceIntegrationTest extends PostgresSpringTes
         providerService.createProvider(
             otherOwner,
             providerCreate(sharedName, "openai", "https://b.example/v1", "secret-b", 12_000L));
-    UUID modelB = createModelForOwner(otherOwner, providerB.getId(), sharedName, "wire-b");
+    Long modelB = createModelForOwner(otherOwner, providerB.getId(), sharedName, "wire-b");
 
     jdbc.update("update model set name = ? where id = ?", "renamed-display", modelA);
     jdbc.update("update provider set name = ? where id = ?", "renamed-provider", providerA.getId());
@@ -195,13 +195,8 @@ class DatabaseProviderResolutionServiceIntegrationTest extends PostgresSpringTes
         "update provider set http_retry_status_codes = ARRAY[503] where id = ?", providerA.getId());
     assertEquals(
         List.of(503),
-        providerRepository
-            .findHttpRetryPolicy(providerA.getId().toString())
-            .orElseThrow()
-            .retryStatusCodes());
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> providerRepository.findHttpRetryPolicy("owner:provider"));
+        providerRepository.findHttpRetryPolicy(providerA.getId()).orElseThrow().retryStatusCodes());
+    assertThrows(IllegalArgumentException.class, () -> providerRepository.findHttpRetryPolicy(-1L));
 
     // Deleting and recreating a same-name model creates a new asset ID and cannot take over.
     jdbc.update("delete from model where id = ?", modelB);
@@ -212,7 +207,7 @@ class DatabaseProviderResolutionServiceIntegrationTest extends PostgresSpringTes
         () -> resolution.resolve(identity(), ProviderType.OPENAI, frozenA));
 
     // Rebinding a surviving model to another provider is rejected by the frozen Provider ref.
-    UUID replacementProviderModel =
+    Long replacementProviderModel =
         createModelForOwner(ownerUserId, providerA.getId(), "bound-model", "wire-c");
     ProviderRequest reboundRequest =
         request(replacementProviderModel, providerA.getId(), "wire-c", ProviderCacheControl.none());
@@ -235,7 +230,7 @@ class DatabaseProviderResolutionServiceIntegrationTest extends PostgresSpringTes
     CapturingFactory factory = new CapturingFactory();
     ProviderDTO created =
         createProvider(name, "openai", "https://api.openai.com/v1", "secret", 12_000L);
-    UUID modelId = createModel(created.getId(), name);
+    Long modelId = createModel(created.getId(), name);
     when(spaceAccess.revoked(any(TurnIdentity.class))).thenReturn(true);
 
     IllegalArgumentException failure =
@@ -264,20 +259,20 @@ class DatabaseProviderResolutionServiceIntegrationTest extends PostgresSpringTes
     return create;
   }
 
-  private TurnIdentity identityForOwner(UUID owner) {
+  private TurnIdentity identityForOwner(Long owner) {
     return new TurnIdentity(
-        UUID.randomUUID(),
+        nextTestId(),
         owner,
-        UUID.randomUUID(),
-        new TurnIdentity.AgentRef(UUID.randomUUID(), owner, "builtin"),
+        nextTestId(),
+        new TurnIdentity.AgentRef(nextTestId(), owner, "builtin"),
         null,
         List.of(),
         0L);
   }
 
-  private UUID createModelForOwner(
-      UUID owner, UUID providerId, String name, String upstreamModelId) {
-    UUID modelId = UUID.randomUUID();
+  private Long createModelForOwner(
+      Long owner, Long providerId, String name, String upstreamModelId) {
+    Long modelId = nextTestId();
     jdbc.update(
         "insert into model (id, owner_user_id, name, kind, provider_id, upstream_model_id, config)"
             + " values (?, ?, ?, 'MODEL', ?, ?, '{\"limit\":{\"context\":32768,\"output\":4096},"
@@ -292,7 +287,7 @@ class DatabaseProviderResolutionServiceIntegrationTest extends PostgresSpringTes
   }
 
   private ProviderRequest request(
-      UUID modelId, UUID providerId, String wireModel, ProviderCacheControl cacheControl) {
+      Long modelId, Long providerId, String wireModel, ProviderCacheControl cacheControl) {
     return new ProviderRequest(
         descriptor(providerId.toString(), modelId.toString(), wireModel),
         new ModelVariant("default", null, cacheControl.retention(), null),
@@ -322,10 +317,10 @@ class DatabaseProviderResolutionServiceIntegrationTest extends PostgresSpringTes
 
   private TurnIdentity identity() {
     return new TurnIdentity(
-        UUID.randomUUID(),
+        nextTestId(),
         ownerUserId,
-        UUID.randomUUID(),
-        new TurnIdentity.AgentRef(UUID.randomUUID(), ownerUserId, "builtin"),
+        nextTestId(),
+        new TurnIdentity.AgentRef(nextTestId(), ownerUserId, "builtin"),
         null,
         List.of(),
         0L);
@@ -344,7 +339,7 @@ class DatabaseProviderResolutionServiceIntegrationTest extends PostgresSpringTes
   }
 
   private ProviderRequest request(
-      ProviderDTO provider, UUID modelId, ProviderCacheControl cacheControl) {
+      ProviderDTO provider, Long modelId, ProviderCacheControl cacheControl) {
     String providerName = provider.getId().toString();
     String modelName = modelId.toString();
     return new ProviderRequest(
@@ -369,8 +364,8 @@ class DatabaseProviderResolutionServiceIntegrationTest extends PostgresSpringTes
         false);
   }
 
-  private UUID createModel(UUID providerId, String name) {
-    UUID modelId = UUID.randomUUID();
+  private Long createModel(Long providerId, String name) {
+    Long modelId = nextTestId();
     jdbc.update(
         "insert into model (id, owner_user_id, name, kind, provider_id, upstream_model_id, config)"
             + " values (?, ?, ?, 'MODEL', ?, 'gpt-5', '{\"limit\":{\"context\":32768,\"output\":4096},"

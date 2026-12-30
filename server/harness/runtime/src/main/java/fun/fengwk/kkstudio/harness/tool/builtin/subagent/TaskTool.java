@@ -84,7 +84,8 @@ public final class TaskTool implements Tool {
               objectMapper,
               request.context().invocationId(),
               request.context().threadId(),
-              request.call());
+              request.call(),
+              request.context().taskChildThreadId());
     } catch (IllegalArgumentException rejected) {
       // 参数被拒是派发前确定性结果：父线程保留，明确未执行并给出继续参数。
       return new ToolOutcome(

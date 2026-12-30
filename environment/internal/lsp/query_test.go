@@ -7,7 +7,6 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/fengwk/kk-studio/environment/internal/config"
 	"github.com/fengwk/kk-studio/environment/internal/executionipc"
 )
 
@@ -19,16 +18,16 @@ func TestQueryRejectsInvalidArguments(t *testing.T) {
 		t.Fatal(err)
 	}
 	supervisor := &fakeSupervisor{}
-	facade := NewFacade(supervisor, PoolOptions{})
+	owner := testService(supervisor, PoolOptions{})
 	executable, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := publishServers(t, facade, []config.LSPServerConfig{{ID: "java", Command: []string{executable}, Extensions: []string{".java"}}}); err != nil {
+	if err := publishServers(t, owner, []ServerConfig{{ID: "java", Command: []string{executable}, Extensions: []string{".java"}}}); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if err := facade.Close(); err != nil {
+		if err := owner.Close(); err != nil {
 			t.Error(err)
 		}
 	})
@@ -67,7 +66,7 @@ func TestQueryRejectsInvalidArguments(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if output, err := facade.Query(t.Context(), tc.op, tc.args); output != "" || err == nil || err.Error() != tc.want {
+			if output, err := owner.Query(t.Context(), tc.op, tc.args); output != "" || err == nil || err.Error() != tc.want {
 				t.Fatalf("output=%q error=%v, want %q", output, err, tc.want)
 			}
 		})
@@ -90,16 +89,16 @@ func TestQuery_DefaultTimeout(t *testing.T) {
 	}
 	synctest.Test(t, func(t *testing.T) {
 		supervisor := &fakeSupervisor{blockMethod: "textDocument/definition"}
-		facade := NewFacade(supervisor, PoolOptions{})
-		if err := publishServers(t, facade, []config.LSPServerConfig{{ID: "go", Command: []string{executable}, Extensions: []string{".go"}}}); err != nil {
+		owner := testService(supervisor, PoolOptions{})
+		if err := publishServers(t, owner, []ServerConfig{{ID: "go", Command: []string{executable}, Extensions: []string{".go"}}}); err != nil {
 			t.Fatal(err)
 		}
-		defer facade.Close()
-		if _, err := facade.Query(t.Context(), executionipc.LSPWorkspaceSymbols, []string{source, "main"}); err != nil {
+		defer owner.Close()
+		if _, err := owner.Query(t.Context(), executionipc.LSPWorkspaceSymbols, []string{source, "main"}); err != nil {
 			t.Fatal(err)
 		}
 		start := time.Now()
-		output, err := facade.Query(t.Context(), executionipc.LSPGotoDefinition, []string{source, "1"})
+		output, err := owner.Query(t.Context(), executionipc.LSPGotoDefinition, []string{source, "1"})
 		if output != "" || err == nil || err.Error() != "Operation timed out" || time.Since(start) != 180*time.Second {
 			t.Fatalf("output=%q error=%v elapsed=%v", output, err, time.Since(start))
 		}

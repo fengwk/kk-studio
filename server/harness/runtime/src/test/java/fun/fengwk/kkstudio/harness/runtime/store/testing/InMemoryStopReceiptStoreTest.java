@@ -26,9 +26,9 @@ class InMemoryStopReceiptStoreTest {
   void rejectsForeignOwnedStopBoundaryAndDuplicateBoundaryBinding() {
     InMemoryHarnessStore store = new InMemoryHarnessStore();
     var baseline = StoreTestSupport.seedThreadBaseline(store);
-    UUID otherThreadId = UUID.randomUUID();
+    Long otherThreadId = store.nextId();
 
-    UUID foreignBoundary =
+    Long foreignBoundary =
         store.transaction(
             tx -> {
               var threadA = tx.threads().lock(baseline.threadId()).orElseThrow();
@@ -54,7 +54,7 @@ class InMemoryStopReceiptStoreTest {
                           0L,
                           template.createdAt(),
                           template.updatedAt()));
-              UUID stopId = tx.nextId();
+              Long stopId = tx.nextId();
               tx.entries()
                   .insert(
                       new Entry(
@@ -93,11 +93,11 @@ class InMemoryStopReceiptStoreTest {
     assertEquals("stop boundary owner must match receipt thread", ownerError.getMessage());
 
     // 同一所有者 Thread 自己的 STOP 边界可绑定一次；第二条回执（不同 stopRequestId）绑定同一边界被拒绝。
-    UUID ownBoundary =
+    Long ownBoundary =
         store.transaction(
             tx -> {
               tx.threads().lock(baseline.threadId());
-              UUID stopId = tx.nextId();
+              Long stopId = tx.nextId();
               tx.entries()
                   .insert(
                       new Entry(
@@ -119,7 +119,7 @@ class InMemoryStopReceiptStoreTest {
                               List.of(),
                               JobCancelReason.USER,
                               baseline.threadId(),
-                              requestId)));
+                              TestIds.id(9001))));
               return stopId;
             });
 

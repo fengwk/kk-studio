@@ -19,7 +19,7 @@ class PostgresqlJobWaitWorkTest {
   void reservationAndSeparateDeadlineSurviveReopeningTheStore() {
     var store = PostgresqlHarnessStoreFixture.resetAndCreate();
     var baseline = seedTurnBaseline(store);
-    UUID thread = baseline.threadId();
+    Long thread = baseline.threadId();
     var reminder = new WorkTarget(WorkTargetType.JOB_WAIT, thread);
     var normal = new WorkTarget(WorkTargetType.THREAD, thread);
     JobWait wait =

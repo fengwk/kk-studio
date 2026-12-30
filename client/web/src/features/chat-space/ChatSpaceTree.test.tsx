@@ -92,6 +92,22 @@ describe('ChatSpaceTree', () => {
     expect(rename).toHaveBeenCalledTimes(3)
   })
 
+  it('keeps a drag alive across a tree refresh and ends it when writes are disabled', () => {
+    const tree = (name: string, writable = true) => {
+      const row: TreeRow = { id: 'folder', kind: 'folder', name, parentId: null, level: 1, children: [] }
+      return <ChatSpaceTree writable={writable} roots={[row]} index={new Map([[row.id, row]])}
+        expanded={new Set()} toggle={vi.fn()} open={vi.fn()} createFolder={vi.fn()} createSession={vi.fn()}
+        rename={vi.fn()} remove={vi.fn()} move={vi.fn()} />
+    }
+    const view = render(tree('Before'))
+    fireEvent.dragStart(screen.getByRole('treeitem', { name: 'Before' }), { dataTransfer: { setData: vi.fn() } })
+    expect(screen.getByRole('tree')).toHaveAttribute('data-tree-dragging')
+    view.rerender(tree('After'))
+    expect(screen.getByRole('treeitem', { name: 'After' })).toHaveAttribute('data-tree-dragging')
+    view.rerender(tree('After', false))
+    expect(screen.getByRole('tree')).not.toHaveAttribute('data-tree-dragging')
+  })
+
   it('disables session deletion while a merge locks one of its threads', () => {
     const sessionRow: TreeRow = { id: 's1', kind: 'session', name: 'Planning', parentId: null, level: 1,
       children: [{ id: 't1', kind: 'thread', name: 'main', parentId: 's1', level: 2, children: [] }] }

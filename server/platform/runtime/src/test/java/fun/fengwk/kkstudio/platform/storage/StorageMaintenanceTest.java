@@ -43,7 +43,6 @@ import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.List;
 import java.util.Queue;
-import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -426,7 +425,8 @@ class StorageMaintenanceTest {
           SystemSettingsTestFixture.snapshot(SystemSettingsTestFixture.DEFAULT),
           new StorageMaintenanceProperties(),
           Clock.systemUTC(),
-          mock(PlatformTransactionManager.class));
+          mock(PlatformTransactionManager.class),
+          TestIds::nextId);
       this.latch = new CountDownLatch(expectedCalls);
     }
 
@@ -442,12 +442,12 @@ class StorageMaintenanceTest {
     }
 
     @Override
-    public StorageUploadDTO reserve(StorageUploadReserveRequestDTO request, UUID userId) {
+    public StorageUploadDTO reserve(StorageUploadReserveRequestDTO request, Long userId) {
       throw new UnsupportedOperationException();
     }
 
     @Override
-    public StorageUploadReadyDTO complete(UUID uploadId) {
+    public StorageUploadReadyDTO complete(Long uploadId) {
       throw new UnsupportedOperationException();
     }
 
@@ -458,12 +458,12 @@ class StorageMaintenanceTest {
     }
 
     @Override
-    public void delete(UUID uploadId) {
+    public void delete(Long uploadId) {
       throw new UnsupportedOperationException();
     }
 
     @Override
-    public ReadyUpload lockReady(UUID uploadId) {
+    public ReadyUpload lockReady(Long uploadId) {
       throw new UnsupportedOperationException();
     }
   }
@@ -523,27 +523,27 @@ class StorageMaintenanceTest {
     }
 
     @Override
-    public StorageBlob retain(UUID blobId) {
+    public StorageBlob retain(Long blobId) {
       throw new UnsupportedOperationException();
     }
 
     @Override
-    public boolean release(UUID blobId) {
+    public boolean release(Long blobId) {
       throw new UnsupportedOperationException();
     }
 
     @Override
-    public StorageBlob getBlob(UUID blobId) {
+    public StorageBlob getBlob(Long blobId) {
       throw new UnsupportedOperationException();
     }
 
     @Override
-    public StoragePresignedUrlDTO presignOriginalUrl(UUID blobId) {
+    public StoragePresignedUrlDTO presignOriginalUrl(Long blobId) {
       throw new UnsupportedOperationException();
     }
 
     @Override
-    public StoragePresignedUrlDTO presignPreviewUrl(UUID blobId) {
+    public StoragePresignedUrlDTO presignPreviewUrl(Long blobId) {
       throw new UnsupportedOperationException();
     }
   }

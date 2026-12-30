@@ -4,18 +4,15 @@ import (
 	"context"
 	"log/slog"
 
+	"github.com/fengwk/kk-studio/environment/internal/executionipc"
+
 	"github.com/fengwk/kk-studio/environment/internal/capability"
 	"github.com/fengwk/kk-studio/environment/internal/config"
 	"github.com/fengwk/kk-studio/environment/internal/protocol"
 	"github.com/fengwk/kk-studio/environment/internal/transport"
 )
 
-var studioExecutionOperations = []string{
-	"plugin.list", "plugin.call", "space.inspect", "session.history", "session.export",
-	"agent.list", "agent.inspect", "thread.status",
-	"workspace.inspect", "workspace.checkpoint", "workspace.diff", "session.create",
-	"thread.branch", "thread.send", "thread.stop", "thread.wait",
-}
+var studioExecutionOperations = append(executionipc.StudioExecutionOperations(), "mcp.list", "mcp.call")
 
 func productionRegistrations(initial config.DaemonConfig, assembly productionAssembly, execTarget *transport.ExecTarget, declarations []capability.Declaration, c *transport.ControlConnection) []capability.Registration {
 	registrations := make([]capability.Registration, 0, len(declarations)+6)
@@ -37,7 +34,7 @@ func productionRegistrations(initial config.DaemonConfig, assembly productionAss
 			Name: "file", Version: capability.Version("file"),
 			Messages: []protocol.MessageType{protocol.MessageType_EXECUTION_CALL, protocol.MessageType_TEMP_PUBLICATION,
 				protocol.MessageType_TEMP_PUBLICATION_RESULT, protocol.MessageType_ENV_OPERATION_RECEIPT_QUERY, protocol.MessageType_ENV_OPERATION_RECEIPT_RESULT},
-			Operations: []string{"env.cp"},
+			Operations: []string{"env.cp", string(executionipc.ResourceDownload)},
 			Receipts:   []protocol.EnvOperationKey_Kind{protocol.EnvOperationKey_COPY},
 			PeerStreams: map[string]capability.PeerStream{
 				"file": {
@@ -54,7 +51,7 @@ func productionRegistrations(initial config.DaemonConfig, assembly productionAss
 			Name: "exec", Version: capability.Version("exec"),
 			Messages: []protocol.MessageType{protocol.MessageType_EXECUTION_CALL,
 				protocol.MessageType_ENV_OPERATION_RECEIPT_QUERY, protocol.MessageType_ENV_OPERATION_RECEIPT_RESULT},
-			Operations: []string{"env.list", "env.exec"},
+			Operations: []string{string(executionipc.EnvExec)},
 			Receipts:   []protocol.EnvOperationKey_Kind{protocol.EnvOperationKey_EXEC},
 			PeerStreams: map[string]capability.PeerStream{
 				"exec": {
@@ -86,13 +83,7 @@ func productionRegistrations(initial config.DaemonConfig, assembly productionAss
 				}
 			}(),
 		},
-		capability.Registration{
-			Name: "lsp", Version: capability.Version("lsp"),
-			Configure: func(ctx context.Context, version int64, payload []byte) (string, string) {
-				return configureLSP(ctx, version, payload, assembly.configurationApplier, assembly.lspSettings,
-					assembly.lspFacade, assembly.environmentConfig.AwaitSettled, assembly.loadLogin, assembly.loginPath)
-			},
-		},
+		capability.Registration{Name: "lsp", Version: capability.Version("lsp")},
 		capability.Registration{
 			Name: "mcp", Version: capability.Version("mcp"),
 			Configure: func(ctx context.Context, _ int64, payload []byte) (string, string) {

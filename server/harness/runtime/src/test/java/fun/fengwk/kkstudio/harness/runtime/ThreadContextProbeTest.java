@@ -16,21 +16,20 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.runtime.thread.ThreadContext;
 import fun.fengwk.kkstudio.harness.runtime.thread.ThreadContextProbe;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
-import java.util.UUID;
 
 /** {@link ThreadContextProbe} Store 组合读取测试。 */
 class ThreadContextProbeTest {
 
-  private static final UUID SESSION_ID = id(100);
-  private static final UUID THREAD_ID = id(101);
-  private static final UUID ROOT_ID = id(1);
+  private static final Long SESSION_ID = id(100);
+  private static final Long THREAD_ID = id(101);
+  private static final Long ROOT_ID = id(1);
   private static final Instant NOW = Instant.parse("2026-09-05T00:00:00Z");
   private static final String CREATION_REQUEST_HASH =
       "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -68,8 +67,7 @@ class ThreadContextProbeTest {
                       null,
                       new RootPayload(
                           new BranchSettings(
-                              UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
-                              new ExecutionSelection("fake", "{}"))),
+                              TestIds.id(900L), new ExecutionSelection("fake", "{}"))),
                       NOW));
           tx.threads().insert(thread);
           return null;
@@ -92,7 +90,7 @@ class ThreadContextProbeTest {
   }
 
   /** 在单个事务内锁定 Thread 并按当前 head 投影上下文，与生产调用的入参形状一致。 */
-  private static ThreadContext probe(InMemoryHarnessStore store, UUID threadId) {
+  private static ThreadContext probe(InMemoryHarnessStore store, Long threadId) {
     return store.transaction(
         tx -> {
           ThreadState thread = tx.threads().lock(threadId).orElseThrow();

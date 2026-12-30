@@ -43,7 +43,7 @@ public final class DaemonGrantRegistry implements AutoCloseable {
   public static final Duration RENEWAL_INTERVAL = Duration.ofSeconds(60);
   private static final Duration GRANT_LEASE = Duration.ofMinutes(10);
 
-  public record Owner(UUID userId, UUID loginSessionId, UUID holderId) {
+  public record Owner(Long userId, UUID loginSessionId, UUID holderId) {
     public Owner {
       Objects.requireNonNull(holderId, "holderId");
     }
@@ -52,7 +52,7 @@ public final class DaemonGrantRegistry implements AutoCloseable {
   public record Entry(
       EnvironmentId environmentId, String daemonInstanceId, Owner owner, Grant grant) {}
 
-  public record ReconcileSnapshot(List<Entry> entries, Set<UUID> userIds) {
+  public record ReconcileSnapshot(List<Entry> entries, Set<Long> userIds) {
     public ReconcileSnapshot {
       entries = List.copyOf(entries);
       userIds = Set.copyOf(userIds);
@@ -152,7 +152,7 @@ public final class DaemonGrantRegistry implements AutoCloseable {
           });
 
   private final Map<InstanceKey, InstanceState> instances = new ConcurrentHashMap<>();
-  private final Set<UUID> disabledUsers = ConcurrentHashMap.newKeySet();
+  private final Set<Long> disabledUsers = ConcurrentHashMap.newKeySet();
   private final List<Consumer<Entry>> revocationListeners = new CopyOnWriteArrayList<>();
   private final Duration ackTimeout;
   private final Duration grantLease;
@@ -346,7 +346,7 @@ public final class DaemonGrantRegistry implements AutoCloseable {
   }
 
   /** Prevent future grants and revoke every current grant owned by a disabled account. */
-  public void disableUser(UUID userId) {
+  public void disableUser(Long userId) {
     Objects.requireNonNull(userId, "userId");
     disabledUsers.add(userId);
     instances.forEach(
@@ -375,11 +375,11 @@ public final class DaemonGrantRegistry implements AutoCloseable {
   }
 
   /** Allow new grants after the account is explicitly enabled again. */
-  public void enableUser(UUID userId) {
+  public void enableUser(Long userId) {
     disabledUsers.remove(Objects.requireNonNull(userId, "userId"));
   }
 
-  private void forgetUserEntries(InstanceState state, UUID userId) {
+  private void forgetUserEntries(InstanceState state, Long userId) {
     state.lock.lock();
     try {
       List<Entry> removed =
@@ -575,7 +575,7 @@ public final class DaemonGrantRegistry implements AutoCloseable {
   /** Read committed entries and tracked accounts together under each instance lock. */
   public ReconcileSnapshot reconcileSnapshot() {
     List<Entry> entries = new ArrayList<>();
-    Set<UUID> userIds = new HashSet<>(disabledUsers);
+    Set<Long> userIds = new HashSet<>(disabledUsers);
     for (InstanceState state : instances.values()) {
       state.lock.lock();
       try {
@@ -708,7 +708,7 @@ public final class DaemonGrantRegistry implements AutoCloseable {
     Envelope envelope =
         Envelope.newBuilder()
             .setMessageType(MessageType.GRANT_UPDATE)
-            .setEnvironmentId(environmentId.value().toString())
+            .setEnvironmentId(environmentId.value())
             .setGrantUpdate(sequenced)
             .build();
     int size = envelope.getSerializedSize();

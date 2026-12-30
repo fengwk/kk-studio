@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.orchestration.relay;
 
+import static fun.fengwk.kkstudio.platform.orchestration.OrchestrationTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -49,9 +50,9 @@ class RelayP2pSignalServiceTest {
   @Test
   void forwardsAuthorizedBrowserOfferAndReturnsAnswerToBrowser() throws Exception {
     UUID localNode = UUID.randomUUID();
-    UUID environment = UUID.randomUUID();
+    Long environment = nextId();
     UUID instance = UUID.randomUUID();
-    UUID user = UUID.randomUUID();
+    Long user = nextId();
     UUID signalId = UUID.randomUUID();
     String key = RelayTypes.encodePublicKey(new byte[32]);
     Daemon daemon =
@@ -116,11 +117,11 @@ class RelayP2pSignalServiceTest {
   @Test
   void forwardsDaemonOfferUsingItsRegisteredKeyAndReturnsAnswerToItsControl() throws Exception {
     UUID localNode = UUID.randomUUID();
-    UUID targetEnvironment = UUID.randomUUID();
+    Long targetEnvironment = nextId();
     UUID targetInstance = UUID.randomUUID();
     String sourceKey = RelayTypes.encodePublicKey(new byte[32]);
     String targetKey = RelayTypes.encodePublicKey(new byte[32]);
-    Daemon source = new Daemon(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), sourceKey);
+    Daemon source = new Daemon(nextId(), UUID.randomUUID(), UUID.randomUUID(), sourceKey);
     Daemon target = new Daemon(targetEnvironment, targetInstance, UUID.randomUUID(), targetKey);
     UUID signalId = UUID.randomUUID();
     var routes = mock(EnvironmentOwnerRoutes.class);
@@ -128,7 +129,7 @@ class RelayP2pSignalServiceTest {
         .thenReturn(Optional.of(ClusterOwnerRoute.local(localNode)));
     var targetOwner = mock(RelayTarget.class);
     when(targetOwner.authorizeRelay(any()))
-        .thenReturn(new RelayTarget.RelayAuthorization(target, UUID.randomUUID(), null));
+        .thenReturn(new RelayTarget.RelayAuthorization(target, nextId(), null));
     var connections = mock(RelayConnections.class);
     when(connections.isReady(target)).thenReturn(true);
     var forwarded = new CompletableFuture<P2pSignal>();
@@ -162,7 +163,7 @@ class RelayP2pSignalServiceTest {
         P2pSignal.newBuilder()
             .setSignalId(signalId.toString())
             .setOffer("offer-sdp")
-            .setEnvironmentId(targetEnvironment.toString())
+            .setEnvironmentId(targetEnvironment)
             .setDaemonInstanceId(targetInstance.toString())
             .build());
 
@@ -180,7 +181,7 @@ class RelayP2pSignalServiceTest {
   void sendsRemoteOwnerOffersOverTheTypedNodeRpcProcedure() throws Exception {
     UUID localNode = UUID.randomUUID();
     UUID targetNode = UUID.randomUUID();
-    UUID environment = UUID.randomUUID();
+    Long environment = nextId();
     UUID instance = UUID.randomUUID();
     UUID signalId = UUID.randomUUID();
     var route = ClusterOwnerRoute.remote(targetNode);
@@ -203,7 +204,7 @@ class RelayP2pSignalServiceTest {
             mock(RelayConnections.class),
             mock(SystemSettingsSnapshot.class),
             mock(ScheduledExecutorService.class));
-    UUID user = UUID.randomUUID();
+    Long user = nextId();
     var failure = new CompletableFuture<P2pSignal>();
 
     service.offerBrowser(
@@ -221,7 +222,7 @@ class RelayP2pSignalServiceTest {
   @Test
   void doesNotForwardWhenTargetAuthorizationRejectsTheOffer() throws Exception {
     UUID localNode = UUID.randomUUID();
-    UUID environment = UUID.randomUUID();
+    Long environment = nextId();
     UUID instance = UUID.randomUUID();
     UUID signalId = UUID.randomUUID();
     var routes = mock(EnvironmentOwnerRoutes.class);
@@ -247,7 +248,7 @@ class RelayP2pSignalServiceTest {
     var failure = new CompletableFuture<P2pSignal>();
 
     service.offerBrowser(
-        new BrowserSource(UUID.randomUUID(), UUID.randomUUID()),
+        new BrowserSource(nextId(), UUID.randomUUID()),
         signalId,
         environment,
         instance,
@@ -264,9 +265,9 @@ class RelayP2pSignalServiceTest {
   @Test
   void doesNotSignalThroughRelayOnlyTargetToNonOwner() throws Exception {
     UUID localNode = UUID.randomUUID();
-    UUID environment = UUID.randomUUID();
+    Long environment = nextId();
     UUID instance = UUID.randomUUID();
-    UUID actor = UUID.randomUUID();
+    Long actor = nextId();
     UUID signalId = UUID.randomUUID();
     Daemon daemon =
         new Daemon(
@@ -279,7 +280,7 @@ class RelayP2pSignalServiceTest {
         .thenReturn(new RelayTarget.RelayAuthorization(daemon, actor, null));
     Environment relayOnly = new Environment();
     relayOnly.setId(environment);
-    relayOnly.setOwnerUserId(UUID.randomUUID());
+    relayOnly.setOwnerUserId(nextId());
     relayOnly.setRelayOnly(true);
     EnvironmentRepository environments = mock(EnvironmentRepository.class);
     when(environments.getById(environment)).thenReturn(relayOnly);
@@ -312,9 +313,9 @@ class RelayP2pSignalServiceTest {
   @Test
   void acceptsFailureUpTo256Utf8BytesAndRejectsLongerFailureOnAnswer() throws Exception {
     UUID localNode = UUID.randomUUID();
-    UUID environment = UUID.randomUUID();
+    Long environment = nextId();
     UUID instance = UUID.randomUUID();
-    UUID user = UUID.randomUUID();
+    Long user = nextId();
     UUID signalId = UUID.randomUUID();
     Daemon daemon =
         new Daemon(

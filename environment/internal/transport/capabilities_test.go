@@ -61,7 +61,7 @@ func TestManagedCapabilityNegotiation(t *testing.T) {
 			}
 			stream := openCatalog(t, ctx, studio, entries)
 			refuseOpen(t, ctx, studio, "ide-http", 1)
-			heartbeat := &p.Envelope{MessageType: p.MessageType_HEARTBEAT, EnvironmentId: proto.String(productionEnvironmentID),
+			heartbeat := &p.Envelope{MessageType: p.MessageType_HEARTBEAT, EnvironmentId: proto.Int64(productionEnvironmentID),
 				Payload: &p.Envelope_Heartbeat{Heartbeat: &p.Heartbeat{RuntimeStatus: readyEnvelope().GetReady().GetRuntimeStatus()}}}
 			assertHeartbeat := func() {
 				t.Helper()
@@ -156,7 +156,7 @@ func TestRuntimeReplaysDurablePendingExitOverManagedConnection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	base, err := config.LoadCardConfig(t.TempDir(), filepath.Dir(executable), productionEnvironmentID, "https://card-origin.example", "test-key")
+	base, err := config.LoadCardConfig(t.TempDir(), filepath.Dir(executable), productionEnvironmentID, testDeploymentID, "https://card-origin.example", "test-key")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,9 +202,9 @@ func TestRuntimeReplaysDurablePendingExitOverManagedConnection(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	writeTestEnvelope(t, control, &p.Envelope{MessageType: p.MessageType_SETTINGS, EnvironmentId: proto.String(productionEnvironmentID),
+	writeTestEnvelope(t, control, &p.Envelope{MessageType: p.MessageType_SETTINGS, EnvironmentId: proto.Int64(productionEnvironmentID),
 		Payload: &p.Envelope_Settings{Settings: &p.Settings{}}})
-	writeTestEnvelope(t, control, &p.Envelope{MessageType: p.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: proto.String(productionEnvironmentID),
+	writeTestEnvelope(t, control, &p.Envelope{MessageType: p.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: proto.Int64(productionEnvironmentID),
 		Payload: &p.Envelope_EnvironmentConfig{EnvironmentConfig: &p.EnvironmentConfig{Version: proto.Int64(1), Config: initial.ProtocolConfiguration()}}})
 	runCtx, stopRuntime := context.WithCancel(ctx)
 	runDone := make(chan error, 1)
@@ -238,7 +238,7 @@ func TestRuntimeReplaysDurablePendingExitOverManagedConnection(t *testing.T) {
 	}
 
 	for _, id := range []string{unmatchedID, invocationID} {
-		writeTestEnvelope(t, stream, &p.Envelope{MessageType: p.MessageType_EXECUTION_EXIT_ACK, EnvironmentId: proto.String(productionEnvironmentID),
+		writeTestEnvelope(t, stream, &p.Envelope{MessageType: p.MessageType_EXECUTION_EXIT_ACK, EnvironmentId: proto.Int64(productionEnvironmentID),
 			InvocationId: proto.String(id), Payload: &p.Envelope_ExecutionExitAck{ExecutionExitAck: &p.ExecutionExitAck{}}})
 	}
 	// A following admitted INVOKE is handled only after both ACKs, giving the test a
@@ -290,10 +290,10 @@ func (replayPreparedConfiguration) Retire() error                        { retur
 
 func TestExecutionCallCapabilityMapping(t *testing.T) {
 	operations := map[string][]string{
-		"exec":         {"env.list", "env.exec"},
+		"exec":         {"env.exec"},
 		"file":         {"env.cp"},
-		"local-agent":  {"plugin.list", "plugin.call", "space.inspect", "session.history", "session.export", "agent.list", "agent.inspect", "thread.status"},
-		"process.exec": {"plugin.list", "plugin.call", "space.inspect", "session.history", "session.export", "agent.list", "agent.inspect", "thread.status"},
+		"local-agent":  {"mcp.list", "mcp.call", "space.show", "thread.history", "session.export", "user.list", "user.inspect", "thread.status"},
+		"process.exec": {"mcp.list", "mcp.call", "space.show", "thread.history", "session.export", "user.list", "user.inspect", "thread.status"},
 	}
 	for _, test := range []struct {
 		operation  string
@@ -301,28 +301,29 @@ func TestExecutionCallCapabilityMapping(t *testing.T) {
 		args       []string
 		want       bool
 	}{
-		{operation: "env.list", capability: "exec", want: true},
-		{operation: "env.exec", capability: "exec", args: []string{"start", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "/tmp"}, want: true},
-		{operation: "env.cp", capability: "file", args: []string{"status", "11111111-1111-4111-8111-111111111111"}, want: true},
-		{operation: "space.inspect", capability: "local-agent", want: true},
-		{operation: "session.history", capability: "local-agent", want: true},
-		{operation: "plugin.list", capability: "process.exec", want: true},
-		{operation: "plugin.call", capability: "process.exec", want: true},
-		{operation: "space.inspect", capability: "process.exec", want: true},
-		{operation: "session.history", capability: "process.exec", want: true},
+		{operation: "env.exec", capability: "exec", args: []string{"status", "9007199254740993"}, want: true},
+		{operation: "env.exec", capability: "exec", args: []string{"start", "11111111-1111-4111-8111-111111111111", "9007199254740994", "/tmp"}, want: true},
+		{operation: "env.cp", capability: "file", args: []string{"start", "11111111-1111-4111-8111-111111111111", "9007199254740994", "9007199254740995", "/src", "/dst"}, want: true},
+		{operation: "env.cp", capability: "file", args: []string{"status", "9007199254740993"}, want: true},
+		{operation: "space.show", capability: "local-agent", want: true},
+		{operation: "thread.history", capability: "local-agent", want: true},
+		{operation: "mcp.list", capability: "process.exec", want: true},
+		{operation: "mcp.call", capability: "process.exec", args: []string{"user:vendor.plugin", "--tool", "section.run"}, want: true},
+		{operation: "space.show", capability: "process.exec", want: true},
+		{operation: "thread.history", capability: "process.exec", want: true},
 		{operation: "session.export", capability: "process.exec", want: true},
-		{operation: "agent.list", capability: "local-agent", want: true},
-		{operation: "agent.inspect", capability: "local-agent", want: true},
+		{operation: "user.list", capability: "local-agent", want: true},
+		{operation: "user.inspect", args: []string{"9007199254740993"}, capability: "local-agent", want: true},
 		{operation: "thread.status", capability: "local-agent", want: true},
-		{operation: "agent.list", capability: "process.exec", want: true},
-		{operation: "agent.inspect", capability: "process.exec", want: true},
+		{operation: "user.list", capability: "process.exec", want: true},
+		{operation: "user.inspect", args: []string{"9007199254740993"}, capability: "process.exec", want: true},
 		{operation: "thread.status", capability: "process.exec", want: true},
-		{operation: "agent.list", capability: "exec", want: false},
+		{operation: "user.list", capability: "exec", want: false},
 		{operation: "thread.status", capability: "exec", want: false},
-		{operation: "env.exec", capability: "file", args: []string{"start", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "/tmp"}},
-		{operation: "env.cp", capability: "exec", args: []string{"status", "11111111-1111-4111-8111-111111111111"}},
+		{operation: "env.exec", capability: "file", args: []string{"start", "11111111-1111-4111-8111-111111111111", "9007199254740994", "/tmp"}},
+		{operation: "env.cp", capability: "exec", args: []string{"status", "9007199254740993"}},
 		{operation: "session.export", capability: "custom-tool"},
-		{operation: "plugin.list", capability: "exec"},
+		{operation: "mcp.list", capability: "exec"},
 	} {
 		t.Run(test.operation+"/"+test.capability, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -341,10 +342,10 @@ func TestExecutionCallCapabilityMapping(t *testing.T) {
 			stream := openCatalog(t, ctx, studio, entries)
 			selectCapabilities(t, stream, []string{test.capability}, false)
 			envelope := &p.Envelope{
-				MessageType: p.MessageType_EXECUTION_CALL, EnvironmentId: proto.String(productionEnvironmentID),
+				MessageType: p.MessageType_EXECUTION_CALL, EnvironmentId: proto.Int64(productionEnvironmentID),
 				InvocationId: proto.String("77777777-7777-4777-8777-777777777777"),
 				Payload: &p.Envelope_ExecutionCall{ExecutionCall: &p.ExecutionCall{
-					Execution: &p.ExecutionIdentity{ExecutionId: "11111111-1111-4111-8111-111111111111", ControlId: "22222222-2222-4222-8222-222222222222", Cwd: "/tmp"},
+					Execution: &p.ExecutionIdentity{ExecutionId: 9007199254740993, ControlId: 9007199254740994, Cwd: "/tmp"},
 					Operation: test.operation, Args: test.args,
 				}},
 			}
@@ -424,7 +425,7 @@ func TestRegistrationRoutesStreamsMessagesAndOperationsAcrossOwners(t *testing.T
 	}
 
 	message := &p.Envelope{
-		MessageType: p.MessageType_LOCAL_TURN_CONTROL, EnvironmentId: proto.String(productionEnvironmentID),
+		MessageType: p.MessageType_LOCAL_TURN_CONTROL, EnvironmentId: proto.Int64(productionEnvironmentID),
 		Payload: &p.Envelope_LocalTurnControl{LocalTurnControl: &p.LocalTurnControl{
 			RequestId: "33333333-3333-4333-8333-333333333333",
 			Action:    &p.LocalTurnControl_Probe{Probe: &p.LocalRuntimeProbe{}},
@@ -438,7 +439,7 @@ func TestRegistrationRoutesStreamsMessagesAndOperationsAcrossOwners(t *testing.T
 	}
 	const disabledMessageID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 	writeTestEnvelope(t, capabilities, &p.Envelope{
-		MessageType: p.MessageType_IDE_COMMAND, EnvironmentId: proto.String(productionEnvironmentID),
+		MessageType: p.MessageType_IDE_COMMAND, EnvironmentId: proto.Int64(productionEnvironmentID),
 		InvocationId: proto.String(disabledMessageID),
 		Payload:      &p.Envelope_IdeCommand{IdeCommand: &p.IdeCommand{Action: p.IdeAction_LIST_VIEWS}},
 	})
@@ -448,27 +449,27 @@ func TestRegistrationRoutesStreamsMessagesAndOperationsAcrossOwners(t *testing.T
 
 	executionCall := func(operation, invocationID string, args []string) *p.Envelope {
 		return &p.Envelope{
-			MessageType: p.MessageType_EXECUTION_CALL, EnvironmentId: proto.String(productionEnvironmentID),
+			MessageType: p.MessageType_EXECUTION_CALL, EnvironmentId: proto.Int64(productionEnvironmentID),
 			InvocationId: proto.String(invocationID),
 			Payload: &p.Envelope_ExecutionCall{ExecutionCall: &p.ExecutionCall{
-				Execution: &p.ExecutionIdentity{ExecutionId: "11111111-1111-4111-8111-111111111111", ControlId: "22222222-2222-4222-8222-222222222222", Cwd: "/tmp"},
+				Execution: &p.ExecutionIdentity{ExecutionId: 9007199254740993, ControlId: 9007199254740994, Cwd: "/tmp"},
 				Operation: operation, Args: args,
 			}},
 		}
 	}
-	accepted := executionCall("env.exec", "44444444-4444-4444-8444-444444444444", []string{"start", "55555555-5555-4555-8555-555555555555", "66666666-6666-4666-8666-666666666666", "/tmp"})
+	accepted := executionCall("env.exec", "44444444-4444-4444-8444-444444444444", []string{"start", "55555555-5555-4555-8555-555555555555", "9007199254740994", "/tmp"})
 	writeTestEnvelope(t, capabilities, accepted)
 	if got, err := connection.ReceiveBusiness(ctx); err != nil || !proto.Equal(got, accepted) {
 		t.Fatalf("operation shared with a disabled capability received %v, %v", got, err)
 	}
 
 	const disabledInvocation = "77777777-7777-4777-8777-777777777777"
-	writeTestEnvelope(t, capabilities, executionCall("env.cp", disabledInvocation, []string{"status", "88888888-8888-4888-8888-888888888888"}))
+	writeTestEnvelope(t, capabilities, executionCall("env.cp", disabledInvocation, []string{"status", "9007199254740993"}))
 	rejected := readTestEnvelope(t, control)
 	if rejected.GetMessageType() != p.MessageType_ERROR || rejected.GetInvocationId() != disabledInvocation {
 		t.Fatalf("disabled operation rejection = %v, want correlated ERROR", rejected)
 	}
-	continued := executionCall("env.exec", "99999999-9999-4999-8999-999999999999", []string{"start", "55555555-5555-4555-8555-555555555555", "66666666-6666-4666-8666-666666666666", "/tmp"})
+	continued := executionCall("env.exec", "99999999-9999-4999-8999-999999999999", []string{"start", "55555555-5555-4555-8555-555555555555", "9007199254740994", "/tmp"})
 	writeTestEnvelope(t, capabilities, continued)
 	if got, err := connection.ReceiveBusiness(ctx); err != nil || !proto.Equal(got, continued) {
 		t.Fatalf("capability lane did not continue after correlated rejection: %v, %v", got, err)
@@ -553,7 +554,7 @@ func TestManagementRemainsActiveWhileBusinessSendIsFlowControlled(t *testing.T) 
 	case <-time.After(100 * time.Millisecond):
 	}
 
-	heartbeat := &p.Envelope{MessageType: p.MessageType_HEARTBEAT, EnvironmentId: proto.String(productionEnvironmentID),
+	heartbeat := &p.Envelope{MessageType: p.MessageType_HEARTBEAT, EnvironmentId: proto.Int64(productionEnvironmentID),
 		Payload: &p.Envelope_Heartbeat{Heartbeat: &p.Heartbeat{RuntimeStatus: readyEnvelope().GetReady().GetRuntimeStatus()}}}
 	if err := connection.SendManagement(ctx, heartbeat); err != nil {
 		t.Fatalf("management send stalled behind pinned business stream: %v", err)
@@ -595,7 +596,7 @@ func TestBusinessEnvelopeOnManagementGetsCorrelatedErrorWithoutTeardown(t *testi
 	if response.GetMessageType() != p.MessageType_ERROR || response.GetInvocationId() != "work-id" {
 		t.Fatalf("wrong-lane response = %v", response)
 	}
-	writeTestEnvelope(t, control, &p.Envelope{MessageType: p.MessageType_HEARTBEAT, EnvironmentId: proto.String(productionEnvironmentID),
+	writeTestEnvelope(t, control, &p.Envelope{MessageType: p.MessageType_HEARTBEAT, EnvironmentId: proto.Int64(productionEnvironmentID),
 		Payload: &p.Envelope_Heartbeat{Heartbeat: &p.Heartbeat{RuntimeStatus: readyEnvelope().GetReady().GetRuntimeStatus()}}})
 	select {
 	case event := <-received:
@@ -657,7 +658,7 @@ func managedPeer(t *testing.T, ctx context.Context, cfg DialConfig) (*ControlCon
 					registration.GetEnvironmentId() != productionEnvironmentID || registrations.Add(1) != 1 {
 					return nil, errors.New("unexpected registration")
 				}
-				return proto.Marshal(&p.RegisterAck{RouteGeneration: productionEnvironmentID})
+				return proto.Marshal(&p.RegisterAck{RouteGeneration: testDeploymentID, DeploymentId: testDeploymentID})
 			},
 		})
 		if err == nil {
@@ -665,7 +666,7 @@ func managedPeer(t *testing.T, ctx context.Context, cfg DialConfig) (*ControlCon
 		}
 	}))
 	t.Cleanup(server.Close)
-	cfg.Applied = config.DaemonConfig{EnvironmentID: productionEnvironmentID}
+	cfg.Applied = config.DaemonConfig{EnvironmentID: productionEnvironmentID, DeploymentID: testDeploymentID}
 	cfg.Origin, cfg.InstanceID, cfg.Token = server.URL, "instance", "synthetic-card"
 	cfg.StudioPublicKey = base64.StdEncoding.EncodeToString(key.Public)
 	type result struct {
@@ -701,7 +702,7 @@ func managedPeer(t *testing.T, ctx context.Context, cfg DialConfig) (*ControlCon
 
 func readyEnvelope() *p.Envelope {
 	const version = "1.3.6"
-	return &p.Envelope{MessageType: p.MessageType_READY, EnvironmentId: proto.String(productionEnvironmentID),
+	return &p.Envelope{MessageType: p.MessageType_READY, EnvironmentId: proto.Int64(productionEnvironmentID),
 		Payload: &p.Envelope_Ready{Ready: &p.Ready{DaemonVersion: proto.String(version), HostInfo: &p.HostInfo{
 			OperatingSystem: p.OperatingSystem_LINUX, Architecture: p.Architecture_AMD64, TimeZone: proto.String("UTC"),
 			UserName: proto.String("fixture"), HomeDirectory: proto.String("/var/empty"), TempDirectory: proto.String("/tmp"),
@@ -709,7 +710,7 @@ func readyEnvelope() *p.Envelope {
 }
 
 func invokeEnvelope(capability string) *p.Envelope {
-	return &p.Envelope{MessageType: p.MessageType_INVOKE, EnvironmentId: proto.String(productionEnvironmentID), InvocationId: proto.String("work-id"),
+	return &p.Envelope{MessageType: p.MessageType_INVOKE, EnvironmentId: proto.Int64(productionEnvironmentID), InvocationId: proto.String("work-id"),
 		Payload: &p.Envelope_Invoke{Invoke: &p.Invoke{CapabilityId: &capability, ArgumentsJson: proto.String(`{}`), TimeoutMillis: proto.Int64(0), MaxOutputBytes: proto.Int64(1024)}}}
 }
 

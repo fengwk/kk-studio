@@ -5,7 +5,7 @@ const deepLinkPlugin: PluginDTO = {
   pluginId: 'offline-deeplink',
   name: 'Offline DeepLink Plugin',
   pluginVersion: '1.0.0',
-  authKind: { type: 'DEEP_LINK', regionCandidates: ['CN', 'EN'] },
+  authKind: { type: 'INTERACTIVE', automaticCallback: false, regionCandidates: ['CN', 'EN'] },
   status: 'NOT_CONNECTED',
   region: null,
   expiresAt: null,
@@ -283,7 +283,7 @@ for (const stage of ['prepare', 'complete'] as const) {
     await expect(input).toBeEnabled()
     if (stage === 'complete') {
       await expect(input).toHaveValue('')
-      await expect(dialog.getByRole('alert')).toHaveText('Callback rejected')
+      await expect(dialog.getByRole('alert')).toHaveText('回调链接与本次登录不匹配。')
     }
     await page.keyboard.press('Escape')
     await expect(dialog).toHaveCount(0)

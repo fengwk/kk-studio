@@ -16,9 +16,9 @@ import { harnessService } from '@/shared/api/harness-service'
 import * as threadSnapshotCache from '@/features/thread/runtime/state/thread-snapshot-cache'
 import type { HarnessThreadSnapshotDTO } from '@/shared/api/generated/contracts'
 
-const CHILD_THREAD_ID = '22222222-2222-4333-8444-555555555555'
-const ROOT_THREAD_ID = '11111111-2222-4333-8444-555555555555'
-const EXECUTION_ID = '33333333-2222-4333-8444-555555555555'
+const CHILD_THREAD_ID = '572756130992236885'
+const ROOT_THREAD_ID = '286424977992236885'
+const EXECUTION_ID = '859087283992236885'
 const ACTOR_ID = 'actor-1'
 
 vi.mock('@/shared/api/harness-service', () => ({
@@ -47,7 +47,7 @@ function mockChildSnapshot(overrides: Partial<HarnessThreadSnapshotDTO> = {}): H
         driver: 'builtin',
         execution: {
           driver: 'builtin',
-          settings: { modelId: '11111111-1111-4111-8111-111111111111', variant: 'default' },
+          settings: { modelId: '286349917998447377', variant: 'default' },
           modelName: 'MiniMax',
         },
         modelName: 'MiniMax',

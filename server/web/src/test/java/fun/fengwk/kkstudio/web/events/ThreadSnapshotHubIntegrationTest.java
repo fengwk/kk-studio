@@ -33,7 +33,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Queue;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -44,9 +43,9 @@ import java.util.function.IntSupplier;
 
 class ThreadSnapshotHubIntegrationTest {
 
-  private static final UUID THREAD = UUID.fromString("00000000-0000-0000-0000-000000000001");
-  private static final UUID BASE = UUID.fromString("00000000-0000-0000-0000-000000000002");
-  private static final UUID HEAD = UUID.fromString("00000000-0000-0000-0000-000000000003");
+  private static final Long THREAD = 1L;
+  private static final Long BASE = 2L;
+  private static final Long HEAD = 3L;
   private static final ResourceKey THREAD_KEY = new ResourceKey(ResourceKind.THREAD, THREAD);
 
   private HarnessChangeNotifications changes;
@@ -105,7 +104,7 @@ class ThreadSnapshotHubIntegrationTest {
   @Test
   void sameThreadAndCursorBatchReadsOnceAndNotificationDuringReadGetsTrailingSnapshot() {
     Queue<Runnable> tasks = new ArrayDeque<>();
-    List<List<UUID>> reads = new ArrayList<>();
+    List<List<Long>> reads = new ArrayList<>();
     List<Signal> firstSignals = new ArrayList<>();
     List<Signal> secondSignals = new ArrayList<>();
     AtomicBoolean notifyDuringRead = new AtomicBoolean(true);
@@ -173,7 +172,7 @@ class ThreadSnapshotHubIntegrationTest {
   @Test
   void threadSnapshotsPreserveDtoHeadRatherThanDerivingItFromVisibleEntries() {
     Queue<Runnable> tasks = new ArrayDeque<>();
-    List<UUID> requested = new ArrayList<>();
+    List<Long> requested = new ArrayList<>();
     List<Signal> received = new ArrayList<>();
     ThreadSnapshotPublisher publisher =
         new ThreadSnapshotPublisher(
@@ -236,11 +235,11 @@ class ThreadSnapshotHubIntegrationTest {
 
   @Test
   void environmentChangeRefreshesOnlyDependentThreads() {
-    UUID envA = UUID.fromString("00000000-0000-0000-0000-000000000020");
-    UUID envB = UUID.fromString("00000000-0000-0000-0000-000000000021");
-    UUID otherThread = UUID.fromString("00000000-0000-0000-0000-000000000010");
+    Long envA = 32L;
+    Long envB = 33L;
+    Long otherThread = 16L;
     NotificationInvalidationHub realEnvSource = new NotificationInvalidationHub();
-    Map<UUID, Integer> counts = new HashMap<>();
+    Map<Long, Integer> counts = new HashMap<>();
     Queue<Runnable> tasks = new ArrayDeque<>();
     List<Signal> receivedA = new ArrayList<>();
     List<Signal> receivedB = new ArrayList<>();
@@ -303,7 +302,7 @@ class ThreadSnapshotHubIntegrationTest {
   @Test
   void invalidationBeforeActivationIsRecoveredByCatchupAfterAck() {
     Queue<Runnable> tasks = new ArrayDeque<>();
-    List<UUID> requested = new ArrayList<>();
+    List<Long> requested = new ArrayList<>();
     ThreadSnapshotPublisher publisher =
         new ThreadSnapshotPublisher(
             index(),
@@ -350,7 +349,7 @@ class ThreadSnapshotHubIntegrationTest {
     };
   }
 
-  private static HarnessThreadSnapshotDTO snapshot(UUID headEntryId) {
+  private static HarnessThreadSnapshotDTO snapshot(Long headEntryId) {
     HarnessThreadDTO thread = new HarnessThreadDTO();
     thread.setThreadId(THREAD.toString());
     thread.setHeadEntryId(headEntryId == null ? null : headEntryId.toString());

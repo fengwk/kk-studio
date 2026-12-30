@@ -24,7 +24,6 @@ import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarne
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -119,20 +118,27 @@ class PostgresqlHarnessStoreTransactionTest {
                   throw new IllegalStateException("boom");
                 }));
     assertEquals(id(3L), store.transaction(HarnessStore.Transaction::nextId));
+    assertEquals(4L, store.nextId());
   }
 
   @Test
-  void nullGeneratorResultIsRejectedAsIllegalState() {
-    PostgresqlHarnessStore nullGeneratorStore =
+  void generatorFailurePropagatesInsideAndOutsideTransactions() {
+    IllegalStateException failure = new IllegalStateException("generator unavailable");
+    PostgresqlHarnessStore failingStore =
         new PostgresqlBuiltinHarnessStore(
             PostgresqlHarnessStoreFixture.dataSource(),
             new DataSourceTransactionManager(PostgresqlHarnessStoreFixture.dataSource()),
-            () -> null,
+            () -> {
+              throw failure;
+            },
             PostgresqlHarnessStoreFixture.notificationBus(
                 PostgresqlHarnessStoreFixture.dataSource()));
-    assertThrows(
-        IllegalStateException.class,
-        () -> nullGeneratorStore.transaction(HarnessStore.Transaction::nextId));
+    assertSame(
+        failure,
+        assertThrows(
+            IllegalStateException.class,
+            () -> failingStore.transaction(HarnessStore.Transaction::nextId)));
+    assertSame(failure, assertThrows(IllegalStateException.class, failingStore::nextId));
   }
 
   @Test
@@ -437,7 +443,7 @@ class PostgresqlHarnessStoreTransactionTest {
             new PostgresqlBuiltinHarnessStore(
                 null,
                 transactionManager,
-                () -> UUID.randomUUID(),
+                PostgresqlHarnessStoreFixture::nextFixtureId,
                 PostgresqlHarnessStoreFixture.notificationBus(
                     PostgresqlHarnessStoreFixture.dataSource())));
     assertThrows(
@@ -446,7 +452,7 @@ class PostgresqlHarnessStoreTransactionTest {
             new PostgresqlBuiltinHarnessStore(
                 PostgresqlHarnessStoreFixture.dataSource(),
                 null,
-                () -> UUID.randomUUID(),
+                PostgresqlHarnessStoreFixture::nextFixtureId,
                 PostgresqlHarnessStoreFixture.notificationBus(
                     PostgresqlHarnessStoreFixture.dataSource())));
     assertThrows(

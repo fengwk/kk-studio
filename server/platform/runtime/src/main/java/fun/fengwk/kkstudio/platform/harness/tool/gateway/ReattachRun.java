@@ -9,7 +9,6 @@ import fun.fengwk.kkstudio.harness.tool.ToolResult;
 
 import java.time.Duration;
 import java.util.Objects;
-import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutionException;
@@ -28,7 +27,7 @@ final class ReattachRun extends AbstractToolRun {
 
   private final EnvironmentCapabilityExecutionHandle transportHandle;
   private final CompletableFuture<EnvironmentCapabilityResult> terminalOutcome;
-  private final UUID remoteExecutionId;
+  private final Long remoteExecutionId;
   private final Duration timeout;
   private final AtomicReference<Consumer<ToolResult>> progressRef;
   private final ConcurrentLinkedQueue<EnvironmentCapabilityResult> bufferedPartials;
@@ -39,7 +38,7 @@ final class ReattachRun extends AbstractToolRun {
       ToolResultFinalizer finalizer,
       String toolName,
       String modelCallId,
-      UUID remoteExecutionId,
+      Long remoteExecutionId,
       Duration timeout,
       AtomicReference<Consumer<ToolResult>> progressRef,
       ConcurrentLinkedQueue<EnvironmentCapabilityResult> bufferedPartials) {

@@ -12,7 +12,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
-import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
@@ -46,6 +45,7 @@ import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
 import fun.fengwk.kkstudio.harness.runtime.join.ThreadJoinProjector;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.runtime.thread.ThreadTreeLocks;
@@ -60,7 +60,7 @@ import java.util.UUID;
 /** 已闭合 Turn 的正常结算与迟到退出补结算共用 Driver 回答规则，不依赖 Driver 字符串或 rendererKey。 */
 class ExecutionExitFinalAnswerTest {
 
-  private static final UUID FIXED_ASSISTANT = new UUID(0xA11CEL, 0L);
+  private static final Long FIXED_ASSISTANT = TestIds.id(659918000L + (0L));
 
   @Test
   void lateExitSettlesSameFinalAnswerRegardlessOfToolRendererKey() {
@@ -145,7 +145,7 @@ class ExecutionExitFinalAnswerTest {
         seedClosedTurn(
             store, root, "custom-native-driver", toolRendererKey, "final native answer", false);
     ThreadJoin join = insertJoinAndApplySource(store, root, ids);
-    UUID executionId = UUID.randomUUID();
+    Long executionId = TestIds.id(25001L);
     DriverRegistry drivers =
         new DriverRegistry(
             new FakeAgentDriver("custom-native-driver")
@@ -159,12 +159,12 @@ class ExecutionExitFinalAnswerTest {
                   tx,
                   executionId,
                   ids.threadId(),
-                  UUID.randomUUID(),
+                  TestIds.id(25002L),
                   1,
                   UUID.randomUUID(),
                   ExecutionExitKind.LOCAL_EXECUTION,
                   null,
-                  EnvironmentId.of(UUID.randomUUID()),
+                  EnvironmentId.of(TestIds.id(25003L)),
                   ids.turnStartId());
             });
 
@@ -199,22 +199,21 @@ class ExecutionExitFinalAnswerTest {
         });
   }
 
-  private record SeededRun(UUID finalAnswerId, String report) {}
+  private record SeededRun(Long finalAnswerId, String report) {}
 
   private record SeededIds(
-      UUID threadId, UUID turnStartId, UUID assistantId, UUID turnEndId, UUID joinId) {}
+      Long threadId, Long turnStartId, Long assistantId, Long turnEndId, Long joinId) {}
 
   private static void lockChildAndRoot(
-      HarnessStore.Transaction tx, HarnessRuntimeTestSupport.Baseline root, UUID childId) {
+      HarnessStore.Transaction tx, HarnessRuntimeTestSupport.Baseline root, Long childId) {
     ThreadTreeLocks.lockForThread(tx, childId);
     tx.sessions().lockForKeyShare(root.sessionId());
-    for (UUID threadId :
-        List.of(childId, root.threadId()).stream().sorted(UuidOrder.COMPARATOR).toList()) {
+    for (Long threadId : List.of(childId, root.threadId()).stream().sorted().toList()) {
       tx.threads().lock(threadId);
     }
   }
 
-  private static ThreadState thread(HarnessStore.Transaction tx, UUID threadId) {
+  private static ThreadState thread(HarnessStore.Transaction tx, Long threadId) {
     return tx.threads().find(threadId).orElseThrow();
   }
 
@@ -225,13 +224,13 @@ class ExecutionExitFinalAnswerTest {
       String toolRendererKey,
       String assistantText,
       boolean continueModel) {
-    UUID childId = new UUID(0xC111D0L, 1L);
-    UUID turnStartId = new UUID(0x7A2757A27L, 1L);
-    UUID userId = new UUID(0xA5E2L, 1L);
-    UUID assistantId = FIXED_ASSISTANT;
-    UUID toolResultId = new UUID(0x7001L, 1L);
-    UUID turnEndId = new UUID(0xE2D1L, 1L);
-    UUID joinId = new UUID(0x3011L, 1L);
+    Long childId = TestIds.id(12653008000L + (1L));
+    Long turnStartId = TestIds.id(32790379047000L + (1L));
+    Long userId = TestIds.id(42466000L + (1L));
+    Long assistantId = FIXED_ASSISTANT;
+    Long toolResultId = TestIds.id(28673000L + (1L));
+    Long turnEndId = TestIds.id(58065000L + (1L));
+    Long joinId = TestIds.id(12305000L + (1L));
 
     store.transaction(
         tx -> {
@@ -301,7 +300,7 @@ class ExecutionExitFinalAnswerTest {
                                   "{}"))),
                       null,
                       new ToolResultMetadata(
-                          new UUID(0x10CC0L, 1L),
+                          TestIds.id(68800000L + (1L)),
                           assistantId,
                           0,
                           ToolResultStatus.SUCCEEDED,
@@ -348,7 +347,7 @@ class ExecutionExitFinalAnswerTest {
                           childId,
                           1L,
                           payload,
-                          new UUID(0L, 777L),
+                          TestIds.key(777L),
                           ThreadCommandPayloadJsonCodec.requestHash(payload),
                           null,
                           null,

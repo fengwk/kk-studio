@@ -33,7 +33,6 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.UUID;
 
 /**
  * owner 自己开放的 COMPACTION_START 协调区间的结算：把摘要子执行的 Join 结果写入区间并以 COMPACTION_END 关闭。
@@ -89,7 +88,7 @@ final class OwnerTurnSettlement {
     TurnEndOutcome outcome = outcomeOf(resultPayload, receipt);
     boolean continueModel =
         outcome == TurnEndOutcome.COMPLETED && start.trigger() != CompactionTrigger.USER_REQUEST;
-    UUID resultEntryId = tx.nextId();
+    Long resultEntryId = tx.nextId();
     tx.entries()
         .insert(
             new Entry(
@@ -98,7 +97,7 @@ final class OwnerTurnSettlement {
         outcome == TurnEndOutcome.FAILED
             ? TurnEndReason.TURN_FAILED
             : outcome == TurnEndOutcome.STOPPED ? TurnEndReason.USER_STOP : null;
-    UUID compactionEndId = tx.nextId();
+    Long compactionEndId = tx.nextId();
     tx.entries()
         .insert(
             new Entry(
@@ -159,7 +158,7 @@ final class OwnerTurnSettlement {
       HarnessStore.Transaction tx,
       ClaimedWork claim,
       ThreadState advanced,
-      UUID compactionEndId,
+      Long compactionEndId,
       TurnEndOutcome outcome,
       boolean continueModel,
       Instant now) {

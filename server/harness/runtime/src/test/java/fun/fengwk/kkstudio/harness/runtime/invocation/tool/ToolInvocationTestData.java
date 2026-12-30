@@ -18,7 +18,7 @@ import java.util.Set;
 /** invocation.tool 包共享的测试 fixture。 */
 final class ToolInvocationTestData {
 
-  static final EnvironmentId ENV_ID = EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+  static final EnvironmentId ENV_ID = EnvironmentId.parse("901");
   static final String CALL_ID = "call-1";
 
   private ToolInvocationTestData() {}

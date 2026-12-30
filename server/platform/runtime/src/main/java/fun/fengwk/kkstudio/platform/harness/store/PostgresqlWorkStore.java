@@ -255,19 +255,19 @@ final class PostgresqlWorkStore implements WorkStore {
   }
 
   @Override
-  public Optional<JobWait> findJobWait(UUID threadId) {
+  public Optional<JobWait> findJobWait(Long threadId) {
     return tx.queryOne(
         "select turn_start_entry_id, control_id, started_at from harness_job_wait where thread_id = ?",
         (rs, row) ->
             new JobWait(
-                rs.getObject(1, UUID.class),
-                rs.getObject(2, UUID.class),
+                rs.getObject(1, Long.class),
+                rs.getObject(2, Long.class),
                 rs.getTimestamp(3).toInstant()),
         threadId);
   }
 
   @Override
-  public void putJobWait(UUID threadId, JobWait wait) {
+  public void putJobWait(Long threadId, JobWait wait) {
     tx.requireLocked(LockKey.thread(threadId));
     tx.updateJdbc(
         """
@@ -294,7 +294,7 @@ final class PostgresqlWorkStore implements WorkStore {
   }
 
   private void requireWorkOwnerLocked(WorkTarget target) {
-    UUID threadId;
+    Long threadId;
     if (WorkTargetType.THREAD.equals(target.type())
         || WorkTargetType.JOB_WAIT.equals(target.type())) {
       threadId =
@@ -325,10 +325,10 @@ final class PostgresqlWorkStore implements WorkStore {
   private ServiceableRoutes cachedRoutes(UUID nodeInstanceId) {
     EnvironmentWorkRoutes delegate = new EnvironmentWorkRoutes(jdbc, nodeInstanceId);
     return new ServiceableRoutes() {
-      private UUID[] cached;
+      private Long[] cached;
 
       @Override
-      public UUID[] find() {
+      public Long[] find() {
         if (cached == null) {
           cached = delegate.find();
         }

@@ -11,7 +11,7 @@ import (
 
 // A fresh daemon accepts Studio's initial version-zero snapshot even when its local baseline differs.
 func TestEnvironmentConfigInitialVersionZeroReplacesFreshBaseline(t *testing.T) {
-	initial, err := config.LoadCardConfig(t.TempDir(), t.TempDir(), "env", "https://card-origin.example", "test-key")
+	initial, err := config.LoadCardConfig(t.TempDir(), t.TempDir(), testEnvironmentID, testDeploymentID, "https://card-origin.example", "test-key")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func TestRuntimeReportsInitialConfigurationFailureBeforeReady(t *testing.T) {
 	}
 	connection := newTestConnection()
 	r, err := NewRuntime(RuntimeOptions{
-		EnvironmentID:     "env",
+		EnvironmentID:     testEnvironmentID,
 		Connections:       &sequenceConnectionFactory{connections: []Connection{connection}},
 		EnvironmentConfig: manager,
 		Status:            status,
@@ -124,7 +124,7 @@ func TestRuntimeReportsInitialConfigurationFailureBeforeReady(t *testing.T) {
 	r.attachConnection(connection)
 	if err := r.handleSettings(&protocol.Envelope{
 		MessageType:   protocol.MessageType_SETTINGS,
-		EnvironmentId: stringPtr("env"),
+		EnvironmentId: int64Ptr(testEnvironmentID),
 		Payload:       &protocol.Envelope_Settings{Settings: &protocol.Settings{}},
 	}); err != nil {
 		t.Fatal(err)
@@ -133,7 +133,7 @@ func TestRuntimeReportsInitialConfigurationFailureBeforeReady(t *testing.T) {
 	invalid.BashExecutable = stringPtr(" ")
 	if err := r.handle(context.Background(), &protocol.Envelope{
 		MessageType:   protocol.MessageType_ENVIRONMENT_CONFIG,
-		EnvironmentId: stringPtr("env"),
+		EnvironmentId: int64Ptr(testEnvironmentID),
 		Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{
 			Version: int64Ptr(2),
 			Config:  invalid,
@@ -164,20 +164,20 @@ func TestRuntimeSignalsConfigurationFailureAndAllowsRepair(t *testing.T) {
 		t.Fatal(err)
 	}
 	connection, reconnected := newTestConnection(), newTestConnection()
-	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}})
+	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: int64Ptr(testEnvironmentID), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}})
 	first := initial.ProtocolConfiguration()
-	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(1), Config: first}}})
+	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: int64Ptr(testEnvironmentID), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(1), Config: first}}})
 	invalid := initial.ProtocolConfiguration()
 	invalid.BashExecutable = stringPtr(" ")
-	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(2), Config: invalid}}})
+	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: int64Ptr(testEnvironmentID), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(2), Config: invalid}}})
 	// The repair restores the initial portable Bash path and publishes a changed proxy.
 	repaired := initial.ProtocolConfiguration()
 	repaired.ProxyUrl = stringPtr("http://repaired-proxy.example:8080")
-	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(3), Config: repaired}}})
-	reconnected.push(&protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}})
-	reconnected.push(&protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(3), Config: repaired}}})
+	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: int64Ptr(testEnvironmentID), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(3), Config: repaired}}})
+	reconnected.push(&protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: int64Ptr(testEnvironmentID), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}})
+	reconnected.push(&protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: int64Ptr(testEnvironmentID), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(3), Config: repaired}}})
 	factory := &sequenceConnectionFactory{connections: []Connection{connection, reconnected}}
-	r, err := NewRuntime(RuntimeOptions{EnvironmentID: "env", Connections: factory, InitialReconnectDelay: time.Millisecond, MaxReconnectDelay: 10 * time.Millisecond, EnvironmentConfig: manager, Status: status})
+	r, err := NewRuntime(RuntimeOptions{EnvironmentID: testEnvironmentID, Connections: factory, InitialReconnectDelay: time.Millisecond, MaxReconnectDelay: 10 * time.Millisecond, EnvironmentConfig: manager, Status: status})
 	if err != nil {
 		t.Fatal(err)
 	}

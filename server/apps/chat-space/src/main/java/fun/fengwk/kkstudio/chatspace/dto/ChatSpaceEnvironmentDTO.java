@@ -7,12 +7,11 @@ import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentStatus;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.UUID;
 
 public record ChatSpaceEnvironmentDTO(
-    UUID id,
+    Long id,
     String name,
-    UUID ownerId,
+    Long ownerId,
     boolean sharedInSpace,
     EnvironmentStatus status,
     @Nullable Instant statusExpiresAt,

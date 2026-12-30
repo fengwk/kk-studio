@@ -24,7 +24,6 @@ import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
-import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -50,7 +49,7 @@ class SkillBlobLockOrderIntegrationTest extends PostgresSpringTestSupport {
 
   @Test
   void removingSkillsLocksAllBlobsInDatabaseOrderBeforeReleasing() throws Exception {
-    UUID owner = StorageIntegrationSupport.createOwner(jdbc);
+    Long owner = StorageIntegrationSupport.createOwner(jdbc);
     Candidate[] skills =
         IntStream.range(0, 16)
             .mapToObj(
@@ -73,12 +72,13 @@ class SkillBlobLockOrderIntegrationTest extends PostgresSpringTestSupport {
                     IntStream.range(0, 16).mapToObj(i -> "p" + i).toList(),
                     null))
             .orElseThrow();
-    List<UUID> ordered =
-        jdbc.queryForList("select blob_id from skill order by blob_id", UUID.class);
-    UUID low = ordered.getFirst();
-    UUID high = ordered.getLast();
-    assertThat(low.getMostSignificantBits()).isPositive();
-    assertThat(high.getMostSignificantBits()).isNegative();
+    List<Long> ordered =
+        jdbc.queryForList("select blob_id from skill order by blob_id", Long.class);
+    Long low = ordered.getFirst();
+    Long high = ordered.getLast();
+    assertThat(ordered).hasSize(16).doesNotHaveDuplicates();
+    assertThat(low).isPositive();
+    assertThat(high).isGreaterThan(low);
 
     CountDownLatch held = new CountDownLatch(1);
     CountDownLatch release = new CountDownLatch(1);
@@ -96,7 +96,7 @@ class SkillBlobLockOrderIntegrationTest extends PostgresSpringTestSupport {
                       }));
       assertThat(held.await(10, TimeUnit.SECONDS)).isTrue();
       Future<?> batch =
-          pool.submit(() -> tx.executeWithoutResult(status -> blobs.lockBlobs(List.of(low, high))));
+          pool.submit(() -> tx.executeWithoutResult(status -> blobs.lockBlobs(List.of(high, low))));
       awaitLockWaiters(1);
       List<SkillRemovalConfirmationDTO> removals =
           repository.skills().stream()

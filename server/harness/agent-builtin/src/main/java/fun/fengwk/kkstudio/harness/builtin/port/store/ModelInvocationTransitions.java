@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.harness.builtin.port.store;
 
 import java.util.List;
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * {@link ModelInvocation} 的一次状态转换校验：identity 与 request 不可变、attempt 只在 READY-&gt;RUNNING 时
@@ -132,8 +131,8 @@ final class ModelInvocationTransitions {
         || !Objects.equals(stored.error(), next.error())) {
       throw new IllegalArgumentException("terminal model invocation facts must not change");
     }
-    UUID storedResultEntryId = stored.resultEntryId();
-    UUID nextResultEntryId = next.resultEntryId();
+    Long storedResultEntryId = stored.resultEntryId();
+    Long nextResultEntryId = next.resultEntryId();
     if (storedResultEntryId == null) {
       return;
     }

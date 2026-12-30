@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -53,7 +54,7 @@ func (r productionRuntime) run(ctx context.Context, initial config.DaemonConfig,
 		slog.Info("Possible IDE orphan descriptors retained", "resource", "ide/views", "reason", "previous process exit and draft safety are not proven")
 	}
 	cleanupInterruptedRun(ctx, initial)
-	temporaryResources, err := temp.Open(initial.DataDir, initial.EnvironmentID)
+	temporaryResources, err := temp.Open(initial.DataDir, initial.DeploymentID, initial.EnvironmentID)
 	if err != nil {
 		return productionFailure("temporary resource storage is unavailable", err)
 	}
@@ -102,9 +103,8 @@ func (r productionRuntime) run(ctx context.Context, initial config.DaemonConfig,
 	var loginPath localAgentPath
 	var localAgentSessions atomic.Int64
 	localAgentSessions.Store(defaultLocalAgentSessions)
-	lspSettings := &lspConfigurationState{}
 	configurationApplier := &capabilityConfigurationApplier{}
-	lspFacade, cleanupLSP, err := startLanguageServers(ctx, &initial, processes, loadLogin, &loginPath, &runErr, mcpServers)
+	lspService, cleanupLSP, err := startLanguageServers(ctx, &initial, processes, loadLogin, &loginPath, &runErr, mcpServers, networks)
 	if err != nil {
 		if errors.Is(err, context.Canceled) && !errors.Is(err, errLoginEnvironmentCleanup) {
 			return nil
@@ -117,7 +117,7 @@ func (r productionRuntime) run(ctx context.Context, initial config.DaemonConfig,
 		return err
 	}
 	defer cleanupIDE()
-	environmentConfig, err := startEnvironmentConfig(initial, lspFacade, networks, loadLogin, &loginPath, lspSettings, mcpServers)
+	environmentConfig, err := startEnvironmentConfig(initial, lspService, networks, loadLogin, &loginPath, mcpServers)
 	if err != nil {
 		return err
 	}
@@ -137,22 +137,19 @@ func (r productionRuntime) run(ctx context.Context, initial config.DaemonConfig,
 		skills:               skills,
 		workspaces:           workspaces,
 		instanceID:           instanceID,
-		lspFacade:            lspFacade,
+		lspService:           lspService,
 		ideService:           ideService,
 		environmentConfig:    environmentConfig,
 		localTurns:           localTurns,
 		mcpServers:           mcpServers,
 		configurationApplier: configurationApplier,
-		lspSettings:          lspSettings,
 		localAgentSessions:   &localAgentSessions,
-		loadLogin:            loadLogin,
-		loginPath:            &loginPath,
 	})
 	if err != nil {
 		return err
 	}
 	resourceControl.runtime = core
-	r.attachExecutionTools(core, networks, mcpServers, lspFacade, temporaryResources, initial.EnvironmentID)
+	r.attachExecutionTools(core, networks, mcpServers, lspService, temporaryResources, initial.EnvironmentID)
 	if err := core.Run(ctx); err != nil {
 		return productionFailure("daemon runtime execution failed", err)
 	}
@@ -167,9 +164,9 @@ func cleanupInterruptedRun(ctx context.Context, initial config.DaemonConfig) {
 		resource string
 		err      error
 	}{
-		{"process state", native.CleanupProcessState(ctx, initial.EnvironmentID, initial.DataDir)},
+		{"process state", native.CleanupProcessState(ctx, initial.Selector(), initial.DataDir)},
 		{"IDE", ide.CleanupLeftovers(initial)},
-		{"update job", update.CleanupJobDirectories(os.TempDir(), initial.EnvironmentID, initial.DataDir)},
+		{"update job", update.CleanupJobDirectories(os.TempDir(), initial.Selector(), initial.DataDir)},
 	} {
 		if step.err != nil {
 			slog.Warn("Leftover temporary directories could not be removed", "resource", step.resource, "error", step.err)
@@ -179,7 +176,7 @@ func cleanupInterruptedRun(ctx context.Context, initial config.DaemonConfig) {
 
 // startProcessSupervision owns the OS process tree for the daemon's lifetime.
 func startProcessSupervision(initial config.DaemonConfig, runErr *error) (native.UpdateSupervisor, func(), error) {
-	processes, err := native.NewEnvironmentSupervisor(initial.EnvironmentID, initial.DataDir)
+	processes, err := native.NewEnvironmentSupervisor(initial.Selector(), initial.DataDir)
 	if err != nil {
 		return nil, nil, productionFailure("native process supervision is unavailable", err)
 	}
@@ -200,10 +197,9 @@ func startNetworks(initial config.DaemonConfig, runErr *error) (*networkRuntimeS
 	}, nil
 }
 
-func startLanguageServers(ctx context.Context, initial *config.DaemonConfig, processes native.Supervisor, load loginEnvironmentLoader, loginPath *localAgentPath, runErr *error, mcpManager *hostmcp.Manager) (*lsp.Facade, func(), error) {
+func startLanguageServers(ctx context.Context, initial *config.DaemonConfig, processes native.Supervisor, load loginEnvironmentLoader, loginPath *localAgentPath, runErr *error, mcpManager *hostmcp.Manager, networks *networkRuntimeStore) (*lsp.Service, func(), error) {
 	environment, err := prepareLoginEnvironment(ctx, initial, load)
 	loginEnvironmentSampled := err == nil
-	var servers []config.LSPServerConfig
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
 			if errors.Is(err, errLoginEnvironmentCleanup) {
@@ -212,21 +208,18 @@ func startLanguageServers(ctx context.Context, initial *config.DaemonConfig, pro
 			return nil, nil, err
 		}
 		slog.Error("initial Bash login environment is unavailable; LSP disabled until configuration is applied", "error", err)
-		// An empty PATH alone would still allow absolute executable paths.
-		servers = nil
+		environment = nil
 	}
-	lspFacade := lsp.NewFacade(processes, lsp.PoolOptions{})
-	initialLSP, err := lspFacade.Prepare(servers, environment)
+	lspService, err := lsp.NewLocalService(lsp.LocalOptions{LoginUnavailable: !loginEnvironmentSampled, DataDir: initial.DataDir, Environment: environment, HTTPClient: &http.Client{Transport: networks}}, processes, lsp.PoolOptions{})
 	if err != nil {
-		return nil, nil, productionFailure("initial language-server configuration is invalid", err)
+		return nil, nil, productionFailure("local language-server catalog is unavailable", err)
 	}
-	initialLSP.Publish()
 	loginPath.publish(lsp.ResolverOptionsForEnvironment(environment).Path)
 	if mcpManager != nil && loginEnvironmentSampled {
 		mcpManager.SetLoginEnvironment(environment)
 	}
-	return lspFacade, func() {
-		recordCleanupFailure(runErr, "language-server shutdown failed", lspFacade.Close())
+	return lspService, func() {
+		recordCleanupFailure(runErr, "language-server shutdown failed", lspService.Close())
 	}, nil
 }
 
@@ -249,12 +242,12 @@ func startIDEService(initial config.DaemonConfig, processes native.Supervisor, i
 	}, nil
 }
 
-func startEnvironmentConfig(initial config.DaemonConfig, lspFacade *lsp.Facade, networks *networkRuntimeStore, load loginEnvironmentLoader, loginPath *localAgentPath, lspSettings *lspConfigurationState, mcpManager *hostmcp.Manager) (*daemonruntime.EnvironmentConfigRuntime, error) {
+func startEnvironmentConfig(initial config.DaemonConfig, servers *lsp.Service, networks *networkRuntimeStore, load loginEnvironmentLoader, loginPath *localAgentPath, mcpManager *hostmcp.Manager) (*daemonruntime.EnvironmentConfigRuntime, error) {
 	status := daemonruntime.NewStatusTracker()
 	environmentConfig, err := daemonruntime.NewEnvironmentConfigRuntime(daemonruntime.EnvironmentConfigOptions{
 		Initial: initial,
 		Status:  status,
-		Prepare: prepareProductionEnvironment(lspFacade, networks, load, loginPath, lspSettings, mcpManager),
+		Prepare: prepareProductionEnvironment(servers, networks, load, loginPath, mcpManager),
 		Report:  func(err error) { slog.Error("environment configuration could not be applied", "error", err) },
 	})
 	if err != nil {
@@ -271,16 +264,13 @@ type productionAssembly struct {
 	skills               *skillstore.Store
 	workspaces           *workspace.Manager
 	instanceID           string
-	lspFacade            *lsp.Facade
+	lspService           *lsp.Service
 	ideService           *ide.Service
 	environmentConfig    *daemonruntime.EnvironmentConfigRuntime
 	localTurns           *localagent.Service
 	mcpServers           *hostmcp.Manager
 	configurationApplier *capabilityConfigurationApplier
-	lspSettings          *lspConfigurationState
 	localAgentSessions   *atomic.Int64
-	loadLogin            loginEnvironmentLoader
-	loginPath            *localAgentPath
 }
 
 // assembleRuntime wires the started services into the runtime session, sharing the environment
@@ -292,7 +282,7 @@ func (r productionRuntime) assembleRuntime(initial config.DaemonConfig, assembly
 	}
 	environmentConfig := assembly.environmentConfig
 	execTarget := transport.NewExecTarget(assembly.processes)
-	declarations, err := capability.Declare(productionCapabilities(assembly.lspFacade, assembly.temporaryResources, assembly.skills, assembly.workspaces))
+	declarations, err := capability.Declare(productionCapabilities(assembly.lspService, assembly.temporaryResources, assembly.skills, assembly.workspaces))
 	if err != nil {
 		return nil, nil, productionFailure("daemon capability declarations are incomplete", err)
 	}
@@ -323,7 +313,7 @@ func (r productionRuntime) assembleRuntime(initial config.DaemonConfig, assembly
 		Capabilities:  capabilities,
 		Processes:     assembly.processes,
 		FileChanged: func(path string) {
-			assembly.lspFacade.FileChanged(path)
+			assembly.lspService.FileChanged(path)
 			assembly.ideService.FileChanged(path)
 		},
 		Resources:             dynamicResourceUploader{networks: assembly.networks, control: resourceControl},
@@ -385,9 +375,9 @@ func openWorkspaceManager(initial config.DaemonConfig) (*workspace.Manager, erro
 	return workspace.NewManager(filepath.Join(initial.DataDir, "workspaces"))
 }
 
-func productionCapabilities(lspFacade *lsp.Facade, temporaryResources *temp.Manager, skills *skillstore.Store, workspaces *workspace.Manager) map[string]daemonruntime.CapabilityExecutor {
+func productionCapabilities(lspService *lsp.Service, temporaryResources *temp.Manager, skills *skillstore.Store, workspaces *workspace.Manager) map[string]daemonruntime.CapabilityExecutor {
 	return coding.Provider{Temp: temporaryResources, Skills: skills, Workspaces: workspaces, LSPStatus: func(file string) (string, bool) {
-		support := lspFacade.Support(file)
+		support := lspService.Support(file)
 		if support.Language == nil {
 			return "", false
 		}
@@ -464,7 +454,7 @@ func (c *runtimeResourceControl) RequestTicket(ctx context.Context, invocationID
 	}
 	return c.runtime.RequestTicket(ctx, invocationID, request)
 }
-func (c *runtimeResourceControl) Commit(ctx context.Context, invocationID, transferID, uploadID string) (*protocol.ResourceUploadTicket, error) {
+func (c *runtimeResourceControl) Commit(ctx context.Context, invocationID, transferID string, uploadID int64) (*protocol.ResourceUploadTicket, error) {
 	if c.runtime == nil {
 		return nil, errors.New("resource control is unavailable")
 	}

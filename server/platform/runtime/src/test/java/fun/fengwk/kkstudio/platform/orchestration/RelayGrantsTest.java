@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.orchestration;
 
+import static fun.fengwk.kkstudio.platform.orchestration.OrchestrationTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -80,15 +81,15 @@ class RelayGrantsTest {
 
   private final List<RelayGrants> grantsToClose = new ArrayList<>();
 
-  private static final UUID ACTOR = id("11111111-1111-1111-1111-111111111111");
-  private static final UUID SPACE = id("22222222-2222-2222-2222-222222222222");
-  private static final UUID SOURCE_ENV = id("33333333-3333-3333-3333-333333333333");
-  private static final UUID TARGET_ENV = id("44444444-4444-4444-4444-444444444444");
-  private static final UUID EXECUTION = id("55555555-5555-5555-5555-555555555555");
-  private static final UUID TURN = id("66666666-6666-6666-6666-666666666666");
+  private static final Long ACTOR = nextId();
+  private static final Long SPACE = nextId();
+  private static final Long SOURCE_ENV = nextId();
+  private static final Long TARGET_ENV = nextId();
+  private static final Long EXECUTION = nextId();
+  private static final Long TURN = nextId();
   private static final UUID INSTANCE = id("77777777-7777-7777-7777-777777777777");
   private static final UUID GENERATION = id("88888888-8888-8888-8888-888888888888");
-  private static final UUID OPERATION = id("99999999-9999-9999-9999-999999999999");
+  private static final Long OPERATION = nextId();
   private static final String KEY =
       Base64.getUrlEncoder().withoutPadding().encodeToString(new byte[32]);
   private static final String READY_DAEMON_SQL =
@@ -134,8 +135,7 @@ class RelayGrantsTest {
     assertEquals(ByteString.copyFrom(new byte[32]), grant.getKey().getSubjectKey());
     assertEquals("exec", grant.getKey().getStreamType());
     assertEquals(OPERATION.toString(), grant.getKey().getReference());
-    assertEquals(
-        EXECUTION.toString(), ExecStreamGrant.parseFrom(grant.getParams()).getExecutionId());
+    assertEquals(EXECUTION, ExecStreamGrant.parseFrom(grant.getParams()).getExecutionId());
     assertEquals("/work", ExecStreamGrant.parseFrom(grant.getParams()).getWorkdir());
   }
 
@@ -265,7 +265,7 @@ class RelayGrantsTest {
     verify(fixture.registry)
         .endExecutionOwner(
             eq(EnvironmentId.of(TARGET_ENV)), eq(INSTANCE.toString()), owner.capture());
-    assertEquals(EXECUTION, owner.getValue().holderId());
+    assertEquals(RelayGrants.executionHolder(EXECUTION), owner.getValue().holderId());
   }
 
   @Test
@@ -289,7 +289,7 @@ class RelayGrantsTest {
         .endExecutionOwner(
             EnvironmentId.of(TARGET_ENV),
             INSTANCE.toString(),
-            new DaemonGrantRegistry.Owner(ACTOR, null, EXECUTION));
+            new DaemonGrantRegistry.Owner(ACTOR, null, RelayGrants.executionHolder(EXECUTION)));
     verify(fixture.registry, never()).entries();
     verify(fixture.registry, never()).reconcileSnapshot();
   }
@@ -320,7 +320,7 @@ class RelayGrantsTest {
 
     assertNotNull(fixture.grant);
     assertNull(result);
-    var owner = new DaemonGrantRegistry.Owner(ACTOR, null, EXECUTION);
+    var owner = new DaemonGrantRegistry.Owner(ACTOR, null, RelayGrants.executionHolder(EXECUTION));
     String type = copy ? "file" : "exec";
     verify(fixture.registry)
         .revoke(
@@ -329,8 +329,7 @@ class RelayGrantsTest {
             argThat(
                 matches ->
                     matches.test(entry(owner, OPERATION, type, fixture.grant.getParams()))
-                        && !matches.test(
-                            entry(owner, GENERATION, type, fixture.grant.getParams()))));
+                        && !matches.test(entry(owner, nextId(), type, fixture.grant.getParams()))));
     verify(fixture.registry, never()).endExecutionOwner(any(), any(), any());
   }
 
@@ -345,14 +344,18 @@ class RelayGrantsTest {
     } else {
       when(ledger.authorized(OPERATION)).thenReturn(Optional.empty());
     }
-    var owner = new DaemonGrantRegistry.Owner(ACTOR, null, EXECUTION);
+    var owner = new DaemonGrantRegistry.Owner(ACTOR, null, RelayGrants.executionHolder(EXECUTION));
     var upload =
         entry(
             owner,
             OPERATION,
             "file",
             FileStreamGrant.newBuilder()
-                .setCopy(FileCopyGrant.newBuilder().setWritePath("/to/file"))
+                .setCopy(
+                    FileCopyGrant.newBuilder()
+                        .setExecutionId(EXECUTION)
+                        .setControlId(TURN)
+                        .setWritePath("/to/file"))
                 .build()
                 .toByteString());
     var read =
@@ -363,7 +366,11 @@ class RelayGrantsTest {
             upload.grant().toBuilder()
                 .setParams(
                     FileStreamGrant.newBuilder()
-                        .setCopy(FileCopyGrant.newBuilder().setReadPath("/from/file"))
+                        .setCopy(
+                            FileCopyGrant.newBuilder()
+                                .setExecutionId(EXECUTION)
+                                .setControlId(TURN)
+                                .setReadPath("/from/file"))
                         .build()
                         .toByteString())
                 .build());
@@ -408,19 +415,19 @@ class RelayGrantsTest {
   @Test
   void accountRecheckBatchesTrackedAccountsWithoutBrowserSessions() {
     RegistryFixture fixture = registryFixture();
-    Set<UUID> users = new HashSet<>();
+    Set<Long> users = new HashSet<>();
     for (int i = 0; i < 129; i++) {
-      users.add(new UUID(0, i));
+      users.add((long) i);
     }
     when(fixture.registry.reconcileSnapshot()).thenReturn(new ReconcileSnapshot(List.of(), users));
     var grants = accountGrants(fixture);
 
     grants.reconcileGrants();
 
-    var batches = ArgumentCaptor.<List<UUID>>captor();
+    var batches = ArgumentCaptor.<List<Long>>captor();
     verify(fixture.accounts, times(2)).grantEligibility(batches.capture(), eq(Set.of()));
     assertEquals(List.of(128, 1), batches.getAllValues().stream().map(List::size).toList());
-    Set<UUID> checked = new HashSet<>();
+    Set<Long> checked = new HashSet<>();
     batches.getAllValues().forEach(checked::addAll);
     assertEquals(users, checked);
   }
@@ -431,7 +438,7 @@ class RelayGrantsTest {
     var oldLogin = new DaemonGrantRegistry.Owner(ACTOR, UUID.randomUUID(), UUID.randomUUID());
     var newLogin = new DaemonGrantRegistry.Owner(ACTOR, UUID.randomUUID(), UUID.randomUUID());
     var oldGrant = entry(oldLogin, OPERATION, "ide-data", ByteString.EMPTY);
-    var newGrant = entry(newLogin, UUID.randomUUID(), "ide-data", ByteString.EMPTY);
+    var newGrant = entry(newLogin, nextId(), "ide-data", ByteString.EMPTY);
     when(fixture.registry.reconcileSnapshot())
         .thenReturn(new ReconcileSnapshot(List.of(oldGrant, newGrant), Set.of(ACTOR)));
     when(fixture.accounts.grantEligibility(List.of(ACTOR), Set.of(ACTOR)))
@@ -560,7 +567,7 @@ class RelayGrantsTest {
   @MethodSource("studioFileGrants")
   void executionSweepLeavesStudioTransfersAlone(FileStreamGrant file) {
     RegistryFixture fixture = registryFixture();
-    var owner = new DaemonGrantRegistry.Owner(ACTOR, null, OPERATION);
+    var owner = new DaemonGrantRegistry.Owner(ACTOR, null, UUID.randomUUID());
     when(fixture.registry.reconcileSnapshot())
         .thenReturn(
             new ReconcileSnapshot(
@@ -591,10 +598,11 @@ class RelayGrantsTest {
   @MethodSource("executionEntries")
   void targetOwnerRenewsActiveExecutionAndRevokesEndedExecution(DaemonGrantRegistry.Entry entry) {
     RegistryFixture fixture = registryFixture();
+    Long malformedId = nextId();
     var malformed =
         entry(
             new DaemonGrantRegistry.Owner(ACTOR, null, GENERATION),
-            GENERATION,
+            malformedId,
             "file",
             ByteString.copyFrom(new byte[] {0}));
     when(fixture.registry.reconcileSnapshot())
@@ -616,24 +624,24 @@ class RelayGrantsTest {
     verify(fixture.registry, never()).endExecutionOwner(any(), any(), any());
 
     grants.reconcileGrants();
-    verify(lookup, never()).find(GENERATION);
+    verify(lookup, never()).find(malformedId);
     verify(fixture.registry).setHoldersPresent(Map.of(entry.owner(), false));
     verify(fixture.registry)
         .endExecutionOwner(entry.environmentId(), entry.daemonInstanceId(), entry.owner());
   }
 
   private static List<DaemonGrantRegistry.Entry> executionEntries() {
-    var owner = new DaemonGrantRegistry.Owner(ACTOR, null, EXECUTION);
+    var owner = new DaemonGrantRegistry.Owner(ACTOR, null, RelayGrants.executionHolder(EXECUTION));
     var exec =
         ExecStreamGrant.newBuilder()
-            .setExecutionId(EXECUTION.toString())
-            .setControlId(TURN.toString())
+            .setExecutionId(EXECUTION)
+            .setControlId(TURN)
             .setWorkdir("/work")
             .build();
     var copy =
         FileCopyGrant.newBuilder()
-            .setExecutionId(EXECUTION.toString())
-            .setControlId(TURN.toString())
+            .setExecutionId(EXECUTION)
+            .setControlId(TURN)
             .setReadPath("/from/file");
     return List.of(
         entry(owner, OPERATION, "exec", exec.toByteString()),
@@ -645,7 +653,7 @@ class RelayGrantsTest {
   }
 
   private static DaemonGrantRegistry.Entry entry(
-      DaemonGrantRegistry.Owner owner, UUID operationId, String type, ByteString params) {
+      DaemonGrantRegistry.Owner owner, Long operationId, String type, ByteString params) {
     GrantKey key =
         GrantKey.newBuilder()
             .setSubjectKey(ByteString.copyFrom(new byte[32]))
@@ -659,8 +667,7 @@ class RelayGrantsTest {
 
   @Test
   void relayOnlySourceSuppressesP2pForNonOwner() {
-    RelayGrants.Target target =
-        issueWithRelayOnly(true, false, id("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"));
+    RelayGrants.Target target = issueWithRelayOnly(true, false, nextId());
 
     assertNotNull(target);
     assertNull(target.p2p());
@@ -668,8 +675,7 @@ class RelayGrantsTest {
 
   @Test
   void relayOnlySourceOwnerMayUseP2p() {
-    RelayGrants.Target target =
-        issueWithRelayOnly(true, false, ACTOR, id("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"));
+    RelayGrants.Target target = issueWithRelayOnly(true, false, ACTOR, nextId());
 
     assertNotNull(target);
     assertNotNull(target.p2p());
@@ -677,8 +683,7 @@ class RelayGrantsTest {
 
   @Test
   void relayOnlyTargetSuppressesP2pForNonOwnerButNotItsOwner() {
-    RelayGrants.Target denied =
-        issueWithRelayOnly(false, true, id("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"));
+    RelayGrants.Target denied = issueWithRelayOnly(false, true, nextId());
     RelayGrants.Target owner = issueWithRelayOnly(false, true, ACTOR);
 
     assertNotNull(denied);
@@ -753,13 +758,12 @@ class RelayGrantsTest {
   }
 
   private RelayGrants.Target issueWithRelayOnly(
-      boolean sourceRelayOnly, boolean targetRelayOnly, UUID targetOwner) {
-    return issueWithRelayOnly(
-        sourceRelayOnly, targetRelayOnly, id("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"), targetOwner);
+      boolean sourceRelayOnly, boolean targetRelayOnly, Long targetOwner) {
+    return issueWithRelayOnly(sourceRelayOnly, targetRelayOnly, nextId(), targetOwner);
   }
 
   private RelayGrants.Target issueWithRelayOnly(
-      boolean sourceRelayOnly, boolean targetRelayOnly, UUID sourceOwner, UUID targetOwner) {
+      boolean sourceRelayOnly, boolean targetRelayOnly, Long sourceOwner, Long targetOwner) {
     RegistryFixture fixture = registryFixture();
     Execution execution = execution();
     ExecutionLookup lookup = ignored -> Optional.of(execution);
@@ -787,7 +791,7 @@ class RelayGrantsTest {
         ledger,
         fixture,
         environment(SOURCE_ENV, ACTOR, false),
-        environment(TARGET_ENV, id("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"), false));
+        environment(TARGET_ENV, nextId(), false));
   }
 
   private RelayGrants grants(
@@ -821,7 +825,7 @@ class RelayGrantsTest {
     return grants;
   }
 
-  private static Environment environment(UUID id, UUID owner, boolean relayOnly) {
+  private static Environment environment(Long id, Long owner, boolean relayOnly) {
     Environment environment = new Environment();
     environment.setId(id);
     environment.setOwnerUserId(owner);
@@ -858,9 +862,9 @@ class RelayGrantsTest {
     EnvOperationKey key =
         EnvOperationKey.newBuilder()
             .setKind(kind)
-            .setOperationId(OPERATION.toString())
-            .setSourceExecutionId(EXECUTION.toString())
-            .setControlId(TURN.toString())
+            .setOperationId(OPERATION)
+            .setSourceExecutionId(EXECUTION)
+            .setControlId(TURN)
             .build();
     return new PostgresqlEnvOperationLedger.Operation(
         key,
@@ -869,7 +873,8 @@ class RelayGrantsTest {
         TARGET_ENV,
         INSTANCE,
         null,
-        null);
+        null,
+        "0".repeat(64));
   }
 
   private static JdbcClient jdbcFor(Daemon source, Daemon target) {
@@ -891,17 +896,10 @@ class RelayGrantsTest {
 
   private static Execution execution() {
     return new Execution(
-        TURN,
-        ACTOR,
-        UUID.randomUUID(),
-        UUID.randomUUID(),
-        UUID.randomUUID(),
-        SPACE,
-        SOURCE_ENV,
-        "/work");
+        TURN, ACTOR, nextId(), nextId(), nextId(), SPACE, SOURCE_ENV, "/work", null);
   }
 
-  private static Daemon daemon(UUID environment, UUID generation) {
+  private static Daemon daemon(Long environment, UUID generation) {
     return new Daemon(environment, INSTANCE, generation, KEY);
   }
 

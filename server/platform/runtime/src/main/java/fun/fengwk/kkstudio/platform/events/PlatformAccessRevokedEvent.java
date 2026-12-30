@@ -4,7 +4,6 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.List;
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * Post-commit domain events emitted whenever account, asset, delegation, or scope access facts
@@ -17,13 +16,13 @@ public sealed interface PlatformAccessRevokedEvent {
     AGENT
   }
 
-  record UserDisabled(UUID userId) implements PlatformAccessRevokedEvent {
+  record UserDisabled(Long userId) implements PlatformAccessRevokedEvent {
     public UserDisabled {
       Objects.requireNonNull(userId, "userId");
     }
   }
 
-  record AssetUnavailable(AssetType type, UUID assetId, UUID ownerId, List<UUID> sharedSpaceIds)
+  record AssetUnavailable(AssetType type, Long assetId, Long ownerId, List<Long> sharedSpaceIds)
       implements PlatformAccessRevokedEvent {
     public AssetUnavailable {
       Objects.requireNonNull(type, "type");
@@ -32,12 +31,12 @@ public sealed interface PlatformAccessRevokedEvent {
       sharedSpaceIds = List.copyOf(Objects.requireNonNull(sharedSpaceIds, "sharedSpaceIds"));
     }
 
-    public AssetUnavailable(AssetType type, UUID assetId, UUID ownerId) {
+    public AssetUnavailable(AssetType type, Long assetId, Long ownerId) {
       this(type, assetId, ownerId, List.of());
     }
   }
 
-  record AgentDelegationRemoved(UUID ownerId, UUID parentAgentId, List<UUID> removedSubagentIds)
+  record AgentDelegationRemoved(Long ownerId, Long parentAgentId, List<Long> removedSubagentIds)
       implements PlatformAccessRevokedEvent {
     public AgentDelegationRemoved {
       Objects.requireNonNull(ownerId, "ownerId");
@@ -48,11 +47,11 @@ public sealed interface PlatformAccessRevokedEvent {
   }
 
   record ScopeAccessChanged(
-      UUID scopeId,
-      @Nullable UUID removedMemberId,
-      @Nullable UUID assetOwnerId,
-      List<UUID> revokedAgentIds,
-      List<UUID> revokedEnvironmentIds)
+      Long scopeId,
+      @Nullable Long removedMemberId,
+      @Nullable Long assetOwnerId,
+      List<Long> revokedAgentIds,
+      List<Long> revokedEnvironmentIds)
       implements PlatformAccessRevokedEvent {
     public ScopeAccessChanged {
       Objects.requireNonNull(scopeId, "scopeId");

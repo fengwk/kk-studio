@@ -1,7 +1,7 @@
 import { createUuid, isCanonicalUuid } from '@/shared/lib/uuid'
 import { hasExactKeys, isRecord, isValidIdeDirectory, utf8ByteLength } from '@/shared/lib/value'
 import { serializeTabSnapshot, writeTabSnapshot, TAB_SESSION_PREFIX, TAB_STATE_MAX_BYTES, type TabStorageArea } from '@/shared/lib/tab-storage'
-import { CANONICAL_POSITIVE_DECIMAL, isCanonicalPositiveSigned64 } from '@/shared/lib/decimal'
+import { isCanonicalPositiveSigned64, CANONICAL_POSITIVE_DECIMAL } from '@/shared/lib/decimal'
 
 export { isValidIdeDirectory as isIdeDirectory }
 
@@ -157,7 +157,7 @@ function parsePending(value: unknown, viewId: string): IdePendingClaim | null {
 
 function parseRecovery(value: unknown): IdeRecovery | null {
   if (!isRecord(value) || !hasExactKeys(value, ['environmentId', 'viewId', 'chatSpaceId', 'daemonInstanceId', 'bindingEpoch', 'directory', 'pending'])
-    || !isCanonicalUuid(value.environmentId) || !isCanonicalUuid(value.viewId) || !isCanonicalUuid(value.chatSpaceId)
+    || !isCanonicalPositiveSigned64(value.environmentId) || !isCanonicalUuid(value.viewId) || !isCanonicalPositiveSigned64(value.chatSpaceId)
     || (value.daemonInstanceId !== null && !isCanonicalUuid(value.daemonInstanceId))
     || (value.bindingEpoch !== null && (typeof value.bindingEpoch !== 'string' || !CANONICAL_POSITIVE_DECIMAL.test(value.bindingEpoch)))
     || (value.directory !== null && !isValidIdeDirectory(value.directory))) return null
@@ -297,7 +297,7 @@ export function saveIdeSpaceRecovery(
   recoveryByView: Record<string, IdeRecovery>,
   storage?: IdeSessionStorage,
 ): boolean {
-  if (!userId.trim() || !isCanonicalUuid(browserSessionId) || !isCanonicalUuid(chatSpaceId)) return false
+  if (!userId.trim() || !isCanonicalUuid(browserSessionId) || !isCanonicalPositiveSigned64(chatSpaceId)) return false
   const area = sessionStorageArea(storage)
   if (area == null) return false
   const key = ideSessionStorageKey(userId)

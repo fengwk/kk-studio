@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.platform.orchestration;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
-import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
@@ -15,7 +14,6 @@ import fun.fengwk.kkstudio.platform.harness.response.HarnessRuntimeResponseMappe
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 /** Paged visible history for the current or another visible user Thread. */
 @Component
@@ -43,7 +41,7 @@ class ExecutionSessionHistoryOperation implements ExecutionOperations.Operation 
     if (parsed == null) {
       return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS);
     }
-    UUID threadId = parsed.threadId() == null ? execution.rootThread() : parsed.threadId();
+    Long threadId = parsed.threadId() == null ? execution.rootThread() : parsed.threadId();
     var path = histories.currentPath(execution, threadId);
     if (path == null) {
       return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
@@ -81,11 +79,11 @@ class ExecutionSessionHistoryOperation implements ExecutionOperations.Operation 
     if (args.size() % 2 != 0) {
       return null;
     }
-    UUID thread = null;
-    UUID cursor = null;
+    Long thread = null;
+    Long cursor = null;
     for (int i = 0; i < args.size(); i += 2) {
       String name = args.get(i);
-      UUID value = Uuids.parseCanonicalOrNull(args.get(i + 1));
+      Long value = ExecutionOperations.parseId(args.get(i + 1));
       if (value != null && thread == null && "--thread".equals(name)) {
         thread = value;
       } else if (value != null && cursor == null && "--cursor".equals(name)) {
@@ -97,5 +95,5 @@ class ExecutionSessionHistoryOperation implements ExecutionOperations.Operation 
     return new Arguments(thread, cursor);
   }
 
-  private record Arguments(UUID threadId, UUID cursor) {}
+  private record Arguments(Long threadId, Long cursor) {}
 }

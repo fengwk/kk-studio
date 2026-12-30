@@ -205,6 +205,18 @@ class HttpBoundaryConfigurationTest {
     }
   }
 
+  @Test
+  void entityPathRequiresPositiveDecimalAndPreservesInt64() throws Exception {
+    for (String id : List.of("9007199254740992", "9007199254740993", "9223372036854775807")) {
+      mvc.perform(get("/entities/" + id))
+          .andExpect(status().isOk())
+          .andExpect(content().string(id));
+    }
+    for (String invalid : List.of("0", "01", "+1", "-1", "1e3", "１", "9223372036854775808")) {
+      mvc.perform(get("/entities/" + invalid)).andExpect(status().isBadRequest());
+    }
+  }
+
   /** 非法 expectedVersion 经真实 HTTP mapper 与 ProblemAdvice 返回 validation，而非服务异常。 */
   @Test
   void malformedExpectedVersionIsValidationProblem() throws Exception {
@@ -341,6 +353,11 @@ class HttpBoundaryConfigurationTest {
 
     @GetMapping("/long/{path}")
     void longParameters(@PathVariable("path") long path, @RequestParam("value") Long value) {}
+
+    @GetMapping("/entities/{environmentId}")
+    String entity(@PathVariable("environmentId") Long id) {
+      return id.toString();
+    }
 
     @PostMapping("/long-body")
     void longBody(@RequestBody LongBody body) {}

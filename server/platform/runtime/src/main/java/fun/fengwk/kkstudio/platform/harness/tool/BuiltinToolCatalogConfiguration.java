@@ -5,6 +5,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import tools.jackson.databind.ObjectMapper;
 
+import fun.fengwk.kkstudio.common.id.IdGenerator;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.spi.ResourceReadGateway;
 import fun.fengwk.kkstudio.harness.tool.HarnessCatalog;
@@ -49,10 +50,15 @@ public class BuiltinToolCatalogConfiguration {
       ObjectProvider<HarnessRuntime> runtimeProvider,
       SubagentTurnAdmission admission,
       TurnPreparation turnPreparation,
-      SubagentConfigProvider subagentConfigProvider) {
+      SubagentConfigProvider subagentConfigProvider,
+      IdGenerator idGenerator) {
     // HarnessRuntime 依赖工具目录，task 工具在接受委派时解析 Runtime。
     return new SubagentTaskRunner(
-        runtimeProvider::getObject, admission, turnPreparation, subagentConfigProvider);
+        runtimeProvider::getObject,
+        admission,
+        turnPreparation,
+        subagentConfigProvider,
+        idGenerator);
   }
 
   @Bean

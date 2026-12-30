@@ -32,7 +32,6 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * Turn 计划的原子提交：在已锁定 Session / Thread / Claim 的当前事务内按低序 mutation 写入 TURN_START + Message + Command
@@ -126,7 +125,7 @@ final class TurnCommitter {
         trailing.add(entry);
       }
     }
-    UUID launchId = plan.turnStartEntryId();
+    Long launchId = plan.turnStartEntryId();
     List<Entry> candidates = new ArrayList<>(trailing.size() + 1);
     candidates.add(
         new Entry(
@@ -211,7 +210,7 @@ final class TurnCommitter {
       Instant now,
       boolean launchBoundary,
       TurnIdentity identity) {
-    UUID terminalId;
+    Long terminalId;
     if (launchBoundary) {
       terminalId = tx.nextId();
       tx.entries()
@@ -228,7 +227,7 @@ final class TurnCommitter {
                       List.of()),
                   now));
     } else {
-      UUID errorEntryId = tx.nextId();
+      Long errorEntryId = tx.nextId();
       tx.entries()
           .insert(
               new Entry(
@@ -237,7 +236,7 @@ final class TurnCommitter {
                   plan.candidateHeadEntryId(),
                   new AssistantErrorPayload(rejected.error(), null),
                   now));
-      UUID turnEndId = tx.nextId();
+      Long turnEndId = tx.nextId();
       tx.entries()
           .insert(
               new Entry(

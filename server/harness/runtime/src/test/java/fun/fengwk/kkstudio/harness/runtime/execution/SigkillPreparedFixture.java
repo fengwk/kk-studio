@@ -19,9 +19,9 @@ public final class SigkillPreparedFixture {
     Path directory = Path.of(args[0]);
     ExecutionIdentity identity =
         ExecutionExitFixtures.localIdentity(
-            UUID.fromString(args[1]),
-            UUID.fromString(args[2]),
-            UUID.fromString(args[3]),
+            Long.valueOf(args[1]),
+            Long.valueOf(args[2]),
+            Long.valueOf(args[3]),
             1,
             UUID.fromString(args[4]),
             ExecutionExitKind.TOOL);

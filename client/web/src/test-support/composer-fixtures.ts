@@ -34,7 +34,7 @@ export function fakeTempUpload(overrides: {
       const route = overrides.route ?? 'P2P'
       onRoute?.(route)
       onProgress(1)
-      return { receiptId: `receipt-${counter}`, route }
+      return { receiptId: String(counter), route }
     },
   )
   return { tempUpload }
@@ -49,7 +49,7 @@ export function partsSnapshot(): Array<Record<string, unknown>> {
     if (part.type === 'attachment') {
       return { type: 'attachment', localId: part.localId, filename: part.filename }
     }
-    return { type: 'resource', blobId: part.blobId, name: part.name }
+    return { type: 'resource', fileToken: part.fileToken, name: part.name }
   })
 }
 

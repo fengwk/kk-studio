@@ -191,87 +191,8 @@ export const environmentCatalog = {
     'en-US': 'Open VS Code in {{name}}',
     'zh-CN': '在 {{name}} 打开 VS Code',
   },
-  'ai.environment.ide.inventory.trigger': {
-    'en-US': 'IDE Windows',
-    'zh-CN': 'IDE 窗口',
-  },
-  'ai.environment.ide.inventory.title': {
-    'en-US': 'IDE Windows',
-    'zh-CN': 'IDE 窗口',
-  },
-  'ai.environment.ide.inventory.selectEnvironment': {
-    'en-US': 'Environment',
-    'zh-CN': '选择环境',
-  },
-  'ai.environment.ide.inventory.refresh': {
-    'en-US': 'Refresh',
-    'zh-CN': '刷新',
-  },
-  'ai.environment.ide.inventory.loading': {
-    'en-US': 'Loading IDE windows...',
-    'zh-CN': '正在读取 IDE 窗口...',
-  },
-  'ai.environment.ide.inventory.loadFailed': {
-    'en-US': 'Failed to load IDE windows',
-    'zh-CN': '读取 IDE 窗口失败',
-  },
-  'ai.environment.ide.inventory.noEnvironment': {
-    'en-US': 'No environments available',
-    'zh-CN': '暂无可用环境',
-  },
-  'ai.environment.ide.inventory.empty': {
-    'en-US': 'No IDE windows on this environment',
-    'zh-CN': '该环境当前没有 IDE 窗口',
-  },
-  'ai.environment.ide.inventory.listLabel': {
-    'en-US': 'IDE windows',
-    'zh-CN': 'IDE 窗口列表',
-  },
-  'ai.environment.ide.inventory.noDirectory': {
-    'en-US': 'No folder',
-    'zh-CN': '未打开目录',
-  },
-  'ai.environment.ide.inventory.stateOpen': {
-    'en-US': 'Open',
-    'zh-CN': '已打开',
-  },
-  'ai.environment.ide.inventory.stateClosing': {
-    'en-US': 'Closing',
-    'zh-CN': '关闭中',
-  },
-  'ai.environment.ide.inventory.currentTab': {
-    'en-US': 'Current tab',
-    'zh-CN': '当前标签页',
-  },
-  'ai.environment.ide.inventory.otherTab': {
-    'en-US': 'Other tab',
-    'zh-CN': '其他标签页',
-  },
-  'ai.environment.ide.inventory.releaseDeferredBadge': {
-    'en-US': 'Draft preserved',
-    'zh-CN': '保留草稿',
-  },
-  'ai.environment.ide.inventory.releaseDeferredReason': {
-    'en-US': 'Cleanup deferred because unsaved drafts or unrecoverable editor state may exist.',
-    'zh-CN': '存在未保存草稿或暂不可观察的编辑器状态，已延后回收。',
-  },
-  'ai.environment.ide.inventory.otherTabNotice': {
-    'en-US': 'No local connection proof in this tab. Operate from the original tab.',
-    'zh-CN': '当前标签页无连接证明，请回到原标签页操作。',
-  },
-  'ai.environment.ide.inventory.locate': { 'en-US': 'Focus pane', 'zh-CN': '定位到窗格' },
-  'ai.environment.ide.inventory.resume': {
-    'en-US': 'Resume',
-    'zh-CN': '恢复',
-  },
-  'ai.environment.ide.inventory.normalClose': {
-    'en-US': 'Normal close',
-    'zh-CN': '正常关闭',
-  },
-  'ai.environment.ide.inventory.closeFailed': {
-    'en-US': 'Failed to close IDE window',
-    'zh-CN': '关闭 IDE 窗口失败',
-  },
+  'ai.environment.ide.openBeside': { 'en-US': 'Open in new pane', 'zh-CN': '在新窗格打开' },
+  'ai.environment.ide.openTab': { 'en-US': 'Open in new browser tab', 'zh-CN': '在新浏览器标签页打开' },
   'ai.environment.status.ready': {
     'en-US': 'Ready',
     'zh-CN': '就绪',
@@ -456,15 +377,6 @@ export const environmentCatalog = {
   'ai.environment.server.enabled': { 'en-US': 'Enabled', 'zh-CN': '启用' },
   'ai.environment.server.enableNamed': { 'en-US': 'Enable {{name}}', 'zh-CN': '启用 {{name}}' },
   'ai.environment.server.unnamed': { 'en-US': 'New server', 'zh-CN': '新服务器' },
-  'ai.environment.lsp.add': { 'en-US': 'Add LSP server', 'zh-CN': '添加 LSP 服务器' },
-  'ai.environment.lsp.extensions': { 'en-US': 'File extensions', 'zh-CN': '文件后缀' },
-  'ai.environment.lsp.rootMarkers': { 'en-US': 'Root markers', 'zh-CN': '项目根标记' },
-  'ai.environment.lsp.rootHelp': { 'en-US': 'The outermost folder containing one of these files becomes the project root.', 'zh-CN': '取包含这些文件的最外层目录作为项目根目录。' },
-  'ai.environment.lsp.firstMatchMarkers': { 'en-US': 'Fallback markers', 'zh-CN': '就近根标记' },
-  'ai.environment.lsp.fallbackHelp': { 'en-US': 'Without a root marker, the nearest folder containing one of these files is used.', 'zh-CN': '没有项目根标记时，取包含这些文件的最近目录。' },
-  'ai.environment.lsp.envValue': { 'en-US': 'Value', 'zh-CN': '值' },
-  'ai.environment.lsp.invalidEnv': { 'en-US': 'Check the environment variable names and values. Names must be unique.', 'zh-CN': '请检查环境变量的名称和值，名称不能重复。' },
-  'ai.environment.lsp.invalidExtension': { 'en-US': 'Enter a valid file extension, such as .java.', 'zh-CN': '请输入有效的文件后缀，例如 .java。' },
   'ai.environment.mcp.description': { 'en-US': 'Description', 'zh-CN': '说明' },
   'ai.environment.mcp.descriptionPlaceholder': { 'en-US': 'e.g. Search and read GitHub repositories', 'zh-CN': '例如：搜索和读取 GitHub 仓库' },
   'ai.environment.mcp.cwd': { 'en-US': 'Working directory', 'zh-CN': '工作目录' },
@@ -559,10 +471,6 @@ export const environmentCatalog = {
     'en-US': 'Leave empty to use bash from the host PATH.',
     'zh-CN': '留空则使用宿主 PATH 中的 bash。',
   },
-  'ai.environment.form.lsp': {
-    'en-US': 'LSP servers',
-    'zh-CN': 'LSP 服务器',
-  },
   'ai.environment.form.proxyUrl': {
     'en-US': 'Daemon proxy',
     'zh-CN': 'Daemon 代理',
@@ -598,10 +506,6 @@ export const environmentCatalog = {
   'ai.environment.form.invalidProxy': {
     'en-US': 'Daemon proxy is invalid: use http://host:port without credentials, path, query or fragment (up to 2048 characters).',
     'zh-CN': 'Daemon 代理无效：请使用不超过 2048 字符、不含凭据、路径、查询参数或片段的 http://host:port。',
-  },
-  'ai.environment.form.invalidLsp': {
-    'en-US': 'LSP servers are invalid: each server needs a valid ID, command and at least one dotted file extension; markers are optional.',
-    'zh-CN': 'LSP 服务器配置无效：每个服务器需有合法 ID、命令和至少一个带点的文件后缀；标记可选。',
   },
   'ai.environment.form.invalidConfig': {
     'en-US': 'The Daemon configuration is invalid.',

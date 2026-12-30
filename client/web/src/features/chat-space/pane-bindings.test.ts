@@ -4,7 +4,7 @@ import { type PaneOpenTarget, type PaneTarget } from './pane-target'
 import { initialPaneState, paneIds, splitPane } from './panes/model'
 
 const thread: PaneTarget = { kind: 'thread', threadId: 'thread' }
-const other: PaneOpenTarget = { kind: 'thread', threadId: 'aaaaaaaa-0000-4000-8000-000000000001' }
+const other: PaneOpenTarget = { kind: 'thread', threadId: '2863311530000000001' }
 const bounds = { x: 0, y: 0, width: 1100, height: 800 }
 const noUnsent = () => false
 

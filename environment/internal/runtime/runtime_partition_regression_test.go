@@ -67,10 +67,10 @@ func TestRuntimeFatalConfigurationDoesNotReconnect(t *testing.T) {
 		t.Fatal(err)
 	}
 	connection := newTestConnection()
-	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}})
-	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(0), Config: initial.ProtocolConfiguration()}}})
+	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: int64Ptr(testEnvironmentID), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}})
+	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: int64Ptr(testEnvironmentID), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(0), Config: initial.ProtocolConfiguration()}}})
 	factory := &sequenceConnectionFactory{connections: []Connection{connection}}
-	r, err := NewRuntime(RuntimeOptions{EnvironmentID: "env", Connections: factory, InitialReconnectDelay: time.Millisecond, MaxReconnectDelay: 2 * time.Millisecond, EnvironmentConfig: manager, Status: status})
+	r, err := NewRuntime(RuntimeOptions{EnvironmentID: testEnvironmentID, Connections: factory, InitialReconnectDelay: time.Millisecond, MaxReconnectDelay: 2 * time.Millisecond, EnvironmentConfig: manager, Status: status})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +95,7 @@ func TestRuntimeFatalConfigurationDoesNotReconnect(t *testing.T) {
 func TestRuntimeForbiddenInboundFrameDisconnects(t *testing.T) {
 	r, connection := newReadyRuntimeForTest(t, runtimeOptionsForTest(t))
 	active := r.connection
-	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_READY, EnvironmentId: stringPtr("env")})
+	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_READY, EnvironmentId: int64Ptr(testEnvironmentID)})
 	if err := r.serveConnection(context.Background(), active); !errors.Is(err, ErrForbiddenInboundFrame) {
 		t.Fatalf("forbidden inbound frame error = %v", err)
 	}
@@ -438,11 +438,11 @@ func TestRuntimeIDECommandCancelsAndWaitsForShutdown(t *testing.T) {
 	options := runtimeOptionsForTest(t)
 	options.Connections = fixedConnectionFactory{connection: connection}
 	options.IDE = ide
-	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}})
+	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: int64Ptr(testEnvironmentID), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}})
 	bootstrap := options.EnvironmentConfig.Current()
-	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(bootstrap.ConfigVersion), Config: bootstrap.ProtocolConfiguration()}}})
+	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: int64Ptr(testEnvironmentID), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(bootstrap.ConfigVersion), Config: bootstrap.ProtocolConfiguration()}}})
 	invocationID := "123e4567-e89b-42d3-a456-426614174000"
-	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_IDE_COMMAND, EnvironmentId: stringPtr("env"), InvocationId: stringPtr(invocationID), Payload: &protocol.Envelope_IdeCommand{IdeCommand: &protocol.IdeCommand{Action: protocol.IdeAction_LIST_VIEWS}}})
+	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_IDE_COMMAND, EnvironmentId: int64Ptr(testEnvironmentID), InvocationId: stringPtr(invocationID), Payload: &protocol.Envelope_IdeCommand{IdeCommand: &protocol.IdeCommand{Action: protocol.IdeAction_LIST_VIEWS}}})
 	r, err := NewRuntime(options)
 	if err != nil {
 		t.Fatal(err)

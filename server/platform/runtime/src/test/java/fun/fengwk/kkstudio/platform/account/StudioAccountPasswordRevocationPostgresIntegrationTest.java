@@ -28,11 +28,11 @@ class StudioAccountPasswordRevocationPostgresIntegrationTest extends PostgresSpr
   @Test
   void passwordChangeNotifiesRevokedLoginsAndPreservesTheChangingLogin() throws Exception {
     String username = "password-revoke";
-    UUID user = accounts.create(username, "old-password", StudioRole.USER).id();
+    Long user = accounts.create(username, "old-password", StudioRole.USER).id();
     String current = accounts.login(username, "old-password").token();
     String revoked = accounts.login(username, "old-password").token();
     UUID oldLogin = StudioAccountService.loginSessionId(revoked);
-    var owner = new Owner(user, oldLogin, UUID.randomUUID());
+    var owner = new Owner(user, oldLogin, TestIds.key(1));
     var principal = accounts.authenticate(current).orElseThrow();
     try (var connection = PostgresSchemaSupport.newConnection();
         var statement = connection.createStatement()) {

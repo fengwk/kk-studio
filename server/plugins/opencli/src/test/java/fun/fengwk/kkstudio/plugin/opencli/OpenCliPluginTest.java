@@ -48,7 +48,6 @@ class OpenCliPluginTest {
     assertEquals("apiKey", staticKey.secretField());
     assertEquals(Set.of("baseUrl"), staticKey.contextFields());
 
-    assertTrue(plugin.authHandler().isEmpty());
     assertTrue(plugin.refresher().isEmpty());
   }
 

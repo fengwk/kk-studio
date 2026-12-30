@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.harness.runtime.store.testing;
 
-import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.common.time.MillisecondTime;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
@@ -22,7 +21,6 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 
 /**
  * Thread Join 聚合原语：回执身份 {@code invocationId}，创建时必须是 unmatched 且子 Thread 已锁定。
@@ -79,14 +77,14 @@ final class InMemoryJoinStore implements JoinStore {
   }
 
   @Override
-  public Optional<ThreadJoin> find(UUID invocationId) {
+  public Optional<ThreadJoin> find(Long invocationId) {
     tx.checkOpen();
     Objects.requireNonNull(invocationId, "invocationId");
     return Optional.ofNullable(state.joins.get(invocationId));
   }
 
   @Override
-  public List<ThreadJoin> loadByChild(UUID childThreadId) {
+  public List<ThreadJoin> loadByChild(Long childThreadId) {
     tx.checkOpen();
     return state.joins.values().stream()
         .filter(join -> join.childThreadId().equals(childThreadId))
@@ -95,19 +93,17 @@ final class InMemoryJoinStore implements JoinStore {
   }
 
   @Override
-  public List<ThreadJoin> loadIncomplete(UUID childThreadId) {
+  public List<ThreadJoin> loadIncomplete(Long childThreadId) {
     tx.checkOpen();
     Objects.requireNonNull(childThreadId, "childThreadId");
     return state.joins.values().stream()
         .filter(join -> join.childThreadId().equals(childThreadId) && !join.matched())
-        .sorted(
-            Comparator.comparing(ThreadJoin::createdAt)
-                .thenComparing(ThreadJoin::invocationId, UuidOrder.COMPARATOR))
+        .sorted(Comparator.comparing(ThreadJoin::createdAt).thenComparing(ThreadJoin::invocationId))
         .toList();
   }
 
   @Override
-  public List<ThreadJoin> loadIncompleteChildren(UUID parentThreadId) {
+  public List<ThreadJoin> loadIncompleteChildren(Long parentThreadId) {
     tx.checkOpen();
     Objects.requireNonNull(parentThreadId, "parentThreadId");
     return state.joins.values().stream()
@@ -116,14 +112,12 @@ final class InMemoryJoinStore implements JoinStore {
                 parentThreadId.equals(join.parentThreadId())
                     && !join.matched()
                     && join.delivery() == JoinDelivery.NOTIFY_PARENT)
-        .sorted(
-            Comparator.comparing(ThreadJoin::createdAt)
-                .thenComparing(ThreadJoin::invocationId, UuidOrder.COMPARATOR))
+        .sorted(Comparator.comparing(ThreadJoin::createdAt).thenComparing(ThreadJoin::invocationId))
         .toList();
   }
 
   @Override
-  public List<ChildJobFacts> loadChildJobFacts(UUID parentThreadId) {
+  public List<ChildJobFacts> loadChildJobFacts(Long parentThreadId) {
     return loadIncompleteChildren(parentThreadId).stream()
         .map(
             join -> {
@@ -165,7 +159,7 @@ final class InMemoryJoinStore implements JoinStore {
   }
 
   @Override
-  public int countIncompleteChildren(UUID parentThreadId) {
+  public int countIncompleteChildren(Long parentThreadId) {
     tx.checkOpen();
     Objects.requireNonNull(parentThreadId, "parentThreadId");
     return (int)
@@ -179,7 +173,7 @@ final class InMemoryJoinStore implements JoinStore {
   }
 
   @Override
-  public boolean hasIncompleteOwnerChild(UUID parentThreadId) {
+  public boolean hasIncompleteOwnerChild(Long parentThreadId) {
     tx.checkOpen();
     Objects.requireNonNull(parentThreadId, "parentThreadId");
     return state.joins.values().stream()
@@ -246,7 +240,7 @@ final class InMemoryJoinStore implements JoinStore {
     if (join.terminalEntryId() == null) {
       return;
     }
-    UUID childThreadId = join.childThreadId();
+    Long childThreadId = join.childThreadId();
     ThreadState child = state.threads.get(childThreadId);
     if (child == null) {
       throw new IllegalArgumentException("thread " + childThreadId + " does not exist");
@@ -274,7 +268,7 @@ final class InMemoryJoinStore implements JoinStore {
     }
     ThreadCommand source =
         tx.commands().find(childThreadId, join.sourceCommandSequence()).orElse(null);
-    UUID appliedStart = source == null ? null : source.appliedEntryId();
+    Long appliedStart = source == null ? null : source.appliedEntryId();
     if (appliedStart == null) {
       throw new IllegalArgumentException("join final answer requires an applied source command");
     }
@@ -291,7 +285,7 @@ final class InMemoryJoinStore implements JoinStore {
   }
 
   /** TurnEnd 引用的 TurnStart 必须由指定 Thread 拥有。 */
-  private void requireTurnEndOwnedBy(TurnEndPayload end, UUID ownerThreadId) {
+  private void requireTurnEndOwnedBy(TurnEndPayload end, Long ownerThreadId) {
     Entry turnStart = tx.requireExistingEntry(end.turnStartEntryId());
     if (!(turnStart.payload() instanceof TurnStartPayload start)
         || !ownerThreadId.equals(start.ownerThreadId())) {
@@ -300,7 +294,7 @@ final class InMemoryJoinStore implements JoinStore {
     }
   }
 
-  private static int indexOfEntry(EntryPath path, UUID entryId) {
+  private static int indexOfEntry(EntryPath path, Long entryId) {
     List<Entry> entries = path.entries();
     for (int i = 0; i < entries.size(); i++) {
       if (entries.get(i).id().equals(entryId)) {
@@ -311,11 +305,11 @@ final class InMemoryJoinStore implements JoinStore {
   }
 
   @Override
-  public int deleteForThreads(List<UUID> threadIds) {
+  public int deleteForThreads(List<Long> threadIds) {
     tx.checkOpen();
-    List<UUID> copied = List.copyOf(threadIds);
-    Set<UUID> deleting = Set.copyOf(copied);
-    for (UUID threadId : copied) {
+    List<Long> copied = List.copyOf(threadIds);
+    Set<Long> deleting = Set.copyOf(copied);
+    for (Long threadId : copied) {
       tx.locks().requireLocked(InMemoryHarnessLocks.LockKey.thread(threadId));
       if (!tx.isInLockedTree(threadId)) {
         throw new IllegalStateException("thread " + threadId + " is not in a locked tree");

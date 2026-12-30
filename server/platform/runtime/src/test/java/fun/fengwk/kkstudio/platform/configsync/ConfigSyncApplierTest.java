@@ -22,6 +22,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
+import fun.fengwk.kkstudio.platform.account.TestIds;
 import fun.fengwk.kkstudio.platform.catalog.ProviderService;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
@@ -48,15 +49,14 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 
 /** Verify planned create-only writes, provider locking, and imported Agent edge handling. */
 class ConfigSyncApplierTest {
 
-  private static Agent.AgentBuilder builtinAgent(UUID id) {
+  private static Agent.AgentBuilder builtinAgent(Long id) {
     return Agent.builder()
         .id(id)
-        .config(AgentConfig.Builtin.builder().defaultModelId(UUID.randomUUID()).build());
+        .config(AgentConfig.Builtin.builder().defaultModelId(TestIds.next()).build());
   }
 
   private final JdbcClient jdbc = mock(JdbcClient.class);
@@ -111,13 +111,13 @@ class ConfigSyncApplierTest {
   // A mixed plan forwards each category and resolves imported Agent edges after creation.
   @Test
   void appliesAllPlanCategoriesAndCopiesAgentProperties() {
-    UUID importedModelId = UUID.randomUUID();
+    Long importedModelId = TestIds.next();
     Model existingModel = Model.builder().id(importedModelId).build();
     when(models.getByName(ConfigSyncFixtures.OWNER_USER_ID, "builtin-model"))
         .thenReturn(existingModel);
     when(models.lockReferences(ConfigSyncFixtures.OWNER_USER_ID, List.of("builtin-model")))
         .thenReturn(List.of(existingModel));
-    UUID existingId = UUID.randomUUID();
+    Long existingId = TestIds.next();
     Agent existing = builtinAgent(existingId).build();
     when(agents.getByReference(
             ConfigSyncFixtures.OWNER_USER_ID, new AgentNameReference("existing", null)))
@@ -158,12 +158,12 @@ class ConfigSyncApplierTest {
             List.of(environment),
             List.of(leaf, root),
             List.of(new ConfigSyncPlan.PluginImport("portable.plugin", 3L, "{\"enabled\":true}")));
-    UUID skillA = UUID.randomUUID();
-    UUID skillB = UUID.randomUUID();
+    Long skillA = TestIds.next();
+    Long skillB = TestIds.next();
     when(agents.lockSkillsByName(ConfigSyncFixtures.OWNER_USER_ID, Set.of("skill-a", "skill-b")))
         .thenReturn(Map.of("skill-a", skillA, "skill-b", skillB));
-    UUID leafId = UUID.randomUUID();
-    UUID rootId = UUID.randomUUID();
+    Long leafId = TestIds.next();
+    Long rootId = TestIds.next();
     when(agents.getByReference(
             ConfigSyncFixtures.OWNER_USER_ID, new AgentNameReference("root", null)))
         .thenReturn(builtinAgent(rootId).version(7L).build());
@@ -322,7 +322,7 @@ class ConfigSyncApplierTest {
                 ConfigSyncFixtures.OWNER_USER_ID,
                 plan(List.of(), List.of(), List.of(), List.of(parent), List.of())));
 
-    UUID childId = UUID.randomUUID();
+    Long childId = TestIds.next();
     Agent child = builtinAgent(childId).deletedAt(Instant.EPOCH).build();
     when(agents.getByReference(
             ConfigSyncFixtures.OWNER_USER_ID, new AgentNameReference("child", null)))

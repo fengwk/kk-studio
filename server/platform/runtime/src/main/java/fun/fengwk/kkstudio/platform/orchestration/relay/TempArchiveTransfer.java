@@ -57,7 +57,7 @@ final class TempArchiveTransfer implements TempArchiveStager {
   }
 
   @Override
-  public StagedUpload stage(UUID actor, UUID space, UUID receiptId, Reference source) {
+  public StagedUpload stage(Long actor, Long space, Long receiptId, Reference source) {
     UUID operationId = UUID.randomUUID();
     String subjectKey = RelayTypes.encodePublicKey(keys.publicKey());
     BrowserSource holder = new BrowserSource(actor, operationId);

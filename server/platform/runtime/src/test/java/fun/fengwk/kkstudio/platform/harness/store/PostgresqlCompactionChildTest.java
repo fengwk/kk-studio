@@ -7,6 +7,7 @@ import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.branchSettings;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.loadCommandsByThread;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.requireJoin;
+import static fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessStoreFixture.nextFixtureId;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -119,6 +120,7 @@ import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessorConfig;
 import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessorConfig;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.runtime.thread.ThreadLifecycleCoordinator;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
@@ -182,7 +184,7 @@ class PostgresqlCompactionChildTest {
   private volatile InvocationRetryPolicy retryPolicy = NO_RETRY;
 
   /** 在已创建的 owner 上补两段越过压缩阈值的闭合历史，并把源命令标记为第一段的实际输入。 */
-  private void seedOwnerCompactionHistory(UUID ownerThreadId) {
+  private void seedOwnerCompactionHistory(Long ownerThreadId) {
     store.transaction(
         tx -> {
           ThreadState owner = ThreadLifecycleCoordinator.lockThreadWithParent(tx, ownerThreadId);
@@ -194,14 +196,14 @@ class PostgresqlCompactionChildTest {
                   .orElseThrow();
           UserMessageCommandPayload sourcePayload = (UserMessageCommandPayload) source.payload();
           TurnIdentity identity = Objects.requireNonNull(sourcePayload.identity());
-          UUID turn1StartId = tx.nextId();
-          UUID turn1UserId = tx.nextId();
-          UUID turn1AssistantId = tx.nextId();
-          UUID turn1EndId = tx.nextId();
-          UUID turn2StartId = tx.nextId();
-          UUID turn2UserId = tx.nextId();
-          UUID turn2AssistantId = tx.nextId();
-          UUID turn2EndId = tx.nextId();
+          Long turn1StartId = tx.nextId();
+          Long turn1UserId = tx.nextId();
+          Long turn1AssistantId = tx.nextId();
+          Long turn1EndId = tx.nextId();
+          Long turn2StartId = tx.nextId();
+          Long turn2UserId = tx.nextId();
+          Long turn2AssistantId = tx.nextId();
+          Long turn2EndId = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -300,7 +302,7 @@ class PostgresqlCompactionChildTest {
   }
 
   private static TurnStartPayload inputTurnStart(
-      BranchSettings settings, UUID ownerThreadId, TurnIdentity identity) {
+      BranchSettings settings, Long ownerThreadId, TurnIdentity identity) {
     return new TurnStartPayload(
         TurnStartReason.INPUT,
         settings.agentId().equals(identity.agent().agentId())
@@ -351,7 +353,7 @@ class PostgresqlCompactionChildTest {
   }
 
   /** 处理 THREAD Work 直到目标 owner 被处理；Stop 提前投递的父通知 Work 一并 drain，避免污染目标断言。 */
-  private CompactThreadCommand.Idle manualCommand(UUID threadId) {
+  private CompactThreadCommand.Idle manualCommand(Long threadId) {
     ThreadState thread = store.transaction(tx -> tx.threads().find(threadId).orElseThrow());
     TurnIdentity identity =
         store.transaction(tx -> tx.entries().loadPath(thread.headEntryId())).entries().stream()
@@ -372,20 +374,20 @@ class PostgresqlCompactionChildTest {
         null);
   }
 
-  private List<ExecutionExitFact> loadUnconfirmedExecutions(UUID threadId) {
+  private List<ExecutionExitFact> loadUnconfirmedExecutions(Long threadId) {
     return store.transaction(tx -> tx.exits().loadUnconfirmed(threadId));
   }
 
-  private int countIncompleteChildJoins(UUID parentThreadId) {
+  private int countIncompleteChildJoins(Long parentThreadId) {
     return store.transaction(tx -> tx.joins().countIncompleteChildren(parentThreadId));
   }
 
-  private long version(UUID threadId) {
+  private long version(Long threadId) {
     return store.transaction(tx -> tx.threads().find(threadId).orElseThrow().version());
   }
 
   /** 外层父 Thread 上按 notificationId 去重的通知数量（含已物化与仍为命令的交付）。 */
-  private int notificationCount(UUID parentThreadId) {
+  private int notificationCount(Long parentThreadId) {
     return store.transaction(
         tx -> {
           Set<UUID> notificationIds = new HashSet<>();
@@ -487,7 +489,7 @@ class PostgresqlCompactionChildTest {
         new TurnResolver() {
           @Override
           public Result resolve(
-              UUID threadId, UUID rootSessionId, EntryPath path, String preparationJson) {
+              Long threadId, Long rootSessionId, EntryPath path, String preparationJson) {
             if (compactionRequired.compareAndSet(true, false)) {
               return new TurnResolver.CompactionRequired(CONTEXT_WINDOW);
             }
@@ -550,7 +552,7 @@ class PostgresqlCompactionChildTest {
   void compactionChildLifecycleEndToEnd() {
     // a. seed 一个父 Session/ROOT + 历史，使自动压缩在 threshold 下被规划
     ClosedTurnBaseline baseline = seedCompactionReadyClosedTurn(store, OVER_THRESHOLD_USAGE);
-    UUID parentId = baseline.threadId();
+    Long parentId = baseline.threadId();
     assertTrue(findModelInvocationByTurn(parentId, baseline.turnStartEntryId()).isEmpty());
 
     UUID userCommandId = seedUserCommand(parentId, "queued input");
@@ -574,8 +576,8 @@ class PostgresqlCompactionChildTest {
     assertNotNull(compaction.joinInvocationId());
     assertEquals(CompactionTrigger.THRESHOLD, compaction.trigger());
 
-    UUID childThreadId = compaction.childThreadId();
-    UUID joinInvocationId = compaction.joinInvocationId();
+    Long childThreadId = compaction.childThreadId();
+    Long joinInvocationId = compaction.joinInvocationId();
 
     // 父线程没有 ModelInvocation
     assertTrue(findModelInvocationByTurn(parentId, compactionStartEntry.id()).isEmpty());
@@ -657,7 +659,7 @@ class PostgresqlCompactionChildTest {
         store.transaction(
             tx -> {
               ThreadState childThread = tx.threads().lock(childThreadId).orElseThrow();
-              UUID childTurn =
+              Long childTurn =
                   tx.entries()
                       .loadPath(childThread.headEntryId())
                       .openTurnStart()
@@ -683,7 +685,7 @@ class PostgresqlCompactionChildTest {
     assertNotNull(settledJoin.finalAnswerEntryId());
 
     EntryPath compactionPath = path(childThreadId);
-    UUID rejectedBranchId = UUID.randomUUID();
+    Long rejectedBranchId = nextFixtureId();
     assertThrows(
         DomainException.class,
         () ->
@@ -738,7 +740,7 @@ class PostgresqlCompactionChildTest {
     // f. 下一次请求：新 SYSTEM 基线 + 摘要 wrapper + 保留尾部，切点前历史不再回放。
     processNext(parentId);
     EntryPath requestPath = path(parentId);
-    UUID retryTurnId = requestPath.openTurnStart().orElseThrow().id();
+    Long retryTurnId = requestPath.openTurnStart().orElseThrow().id();
     ModelInvocation retryInvocation =
         store.transaction(
             tx ->
@@ -780,11 +782,11 @@ class PostgresqlCompactionChildTest {
   @Test
   void compactionRequestAppendsOnlyTheInstructionToTheHistory() {
     ClosedTurnBaseline baseline = seedCompactionReadyClosedTurn(store, OVER_THRESHOLD_USAGE);
-    UUID parentId = baseline.threadId();
+    Long parentId = baseline.threadId();
     seedUserCommand(parentId, "queued input");
     requestThreadWork(parentId);
     processNext(parentId);
-    UUID childThreadId = compactionChildOf(parentId).childThreadId();
+    Long childThreadId = compactionChildOf(parentId).childThreadId();
     processNext(childThreadId);
 
     ProviderRequest request =
@@ -804,7 +806,7 @@ class PostgresqlCompactionChildTest {
   @Test
   void sessionDeletionRemovesTheCompactionBranch() {
     ClosedTurnBaseline baseline = seedCompactionReadyClosedTurn(store, OVER_THRESHOLD_USAGE);
-    UUID parentId = baseline.threadId();
+    Long parentId = baseline.threadId();
     seedUserCommand(parentId, "queued input");
     requestThreadWork(parentId);
     processNext(parentId);
@@ -812,7 +814,7 @@ class PostgresqlCompactionChildTest {
     EntryPath parentPath = path(parentId);
     CompactionStartPayload start =
         assertInstanceOf(CompactionStartPayload.class, parentPath.head().payload());
-    UUID childThreadId = start.compaction().childThreadId();
+    Long childThreadId = start.compaction().childThreadId();
 
     // Session deletion requires every execution root and compaction child to be quiescent.
     processNext(childThreadId);
@@ -839,7 +841,7 @@ class PostgresqlCompactionChildTest {
   @Test
   void manualCompactionCreatesSameSessionBranch() {
     ClosedTurnBaseline baseline = seedCompactionReadyClosedTurn(store, OVER_THRESHOLD_USAGE);
-    UUID parentId = baseline.threadId();
+    Long parentId = baseline.threadId();
     CompactThreadResult result = runtime.compactThread(manualCommand(parentId));
 
     EntryPath path = path(parentId);
@@ -859,7 +861,7 @@ class PostgresqlCompactionChildTest {
   @CsvSource({"false", "true"})
   void userRequestCompactionMaintainsSummary(boolean stopped) {
     ClosedTurnBaseline baseline = seedCompactionReadyClosedTurn(store, OVER_THRESHOLD_USAGE);
-    UUID parentId = baseline.threadId();
+    Long parentId = baseline.threadId();
     ThreadExecutionControl expectedControl =
         stopped ? ThreadExecutionControl.STOPPED : ThreadExecutionControl.RUNNABLE;
     long compactVersion = version(parentId);
@@ -878,9 +880,9 @@ class PostgresqlCompactionChildTest {
     Entry plannedHead = path(parentId).head();
     CompactionStartPayload start =
         assertInstanceOf(CompactionStartPayload.class, plannedHead.payload());
-    UUID turnStartEntryId = plannedHead.id();
-    UUID childThreadId = result.childThreadId();
-    UUID joinInvocationId = start.compaction().joinInvocationId();
+    Long turnStartEntryId = plannedHead.id();
+    Long childThreadId = result.childThreadId();
+    Long joinInvocationId = start.compaction().joinInvocationId();
     assertEquals(CompactionTrigger.USER_REQUEST, start.compaction().trigger());
     assertEquals(turnStartEntryId, result.compactionStartEntryId());
     assertNotNull(childThreadId);
@@ -896,7 +898,7 @@ class PostgresqlCompactionChildTest {
     // 压缩子经真实 ModelProcessor 生成摘要：结算期间只有子执行被准入。
     compactionRequired.set(false);
     processNext(childThreadId);
-    UUID childModelId = openChildModel(childThreadId);
+    Long childModelId = openChildModel(childThreadId);
     String summary = "maintenance summary";
     runModelSuccess(childModelId, summary);
     processNext(childThreadId);
@@ -928,8 +930,8 @@ class PostgresqlCompactionChildTest {
     acceptUserMessage(parentId, "next request");
     assertEquals(ThreadExecutionControl.RUNNABLE, snapshot(parentId).thread().executionControl());
     processNext(parentId);
-    UUID inputTurnId = path(parentId).openTurnStart().orElseThrow().id();
-    UUID inputModelId = findModelInvocationByTurn(parentId, inputTurnId).orElseThrow().id();
+    Long inputTurnId = path(parentId).openTurnStart().orElseThrow().id();
+    Long inputModelId = findModelInvocationByTurn(parentId, inputTurnId).orElseThrow().id();
     runModelSuccess(inputModelId, "answer to next request");
     ProviderRequest request = gateway.lastRequest();
     List<String> requestTexts =
@@ -944,7 +946,7 @@ class PostgresqlCompactionChildTest {
   @Test
   void thresholdCompactionContinuesOwnerModel() {
     ClosedTurnBaseline baseline = seedCompactionReadyClosedTurn(store, OVER_THRESHOLD_USAGE);
-    UUID parentId = baseline.threadId();
+    Long parentId = baseline.threadId();
     seedContinuingTurn(parentId, baseline);
     requestThreadWork(parentId);
     processNext(parentId);
@@ -954,7 +956,7 @@ class PostgresqlCompactionChildTest {
     assertEquals(CompactionTrigger.THRESHOLD, start.compaction().trigger());
 
     processNext(child.childThreadId());
-    UUID childModelId = openChildModel(child.childThreadId());
+    Long childModelId = openChildModel(child.childThreadId());
     runModelSuccess(childModelId, "threshold compaction summary");
     processNext(child.childThreadId());
     assertEquals(List.of(childModelId), gateway.admittedInvocationIds());
@@ -982,14 +984,14 @@ class PostgresqlCompactionChildTest {
   @Test
   void overflowFailureCompactsOnceAndRejectsTheSecondOverflowRetry() {
     ClosedTurnBaseline baseline = seedCompactionReadyClosedTurn(store, OVER_THRESHOLD_USAGE);
-    UUID parentId = baseline.threadId();
+    Long parentId = baseline.threadId();
     compactionRequired.set(false);
     seedUserCommand(parentId, "queued input");
     requestThreadWork(parentId);
     processNext(parentId);
 
-    UUID inputTurnId = path(parentId).openTurnStart().orElseThrow().id();
-    UUID parentModelId = findModelInvocationByTurn(parentId, inputTurnId).orElseThrow().id();
+    Long inputTurnId = path(parentId).openTurnStart().orElseThrow().id();
+    Long parentModelId = findModelInvocationByTurn(parentId, inputTurnId).orElseThrow().id();
     gateway.queue(
         new ModelGateway.Failed(
             new ModelInvocationError(ProviderErrorKind.CONTEXT_LIMIT, "context window exceeded")));
@@ -1002,9 +1004,9 @@ class PostgresqlCompactionChildTest {
         assertInstanceOf(CompactionStartPayload.class, afterFailure.head().payload());
     assertEquals(CompactionTrigger.OVERFLOW, overflowStart.compaction().trigger());
 
-    UUID childThreadId = overflowStart.compaction().childThreadId();
+    Long childThreadId = overflowStart.compaction().childThreadId();
     processNext(childThreadId);
-    UUID childModelId = openChildModel(childThreadId);
+    Long childModelId = openChildModel(childThreadId);
     gateway.queue(
         new ModelGateway.Succeeded(
             new ProviderCompletion(
@@ -1032,7 +1034,7 @@ class PostgresqlCompactionChildTest {
     assertTrue(compactionIndex >= 0);
     assertTrue(baselineIndex > compactionIndex);
     assertTrue(baselineIndex < retryPath.entries().size() - 1);
-    UUID retryModelId =
+    Long retryModelId =
         findModelInvocationByTurn(parentId, retryPath.head().id()).orElseThrow().id();
     gateway.queue(
         new ModelGateway.Failed(
@@ -1051,7 +1053,7 @@ class PostgresqlCompactionChildTest {
   @Test
   void compactionChildOverflowFailsParentWithoutRecursionOrResidualWork() {
     ClosedTurnBaseline baseline = seedCompactionReadyClosedTurn(store, OVER_THRESHOLD_USAGE);
-    UUID parentId = baseline.threadId();
+    Long parentId = baseline.threadId();
     seedUserCommand(parentId, "queued input");
     int parentEntryCountBefore = path(parentId).entries().size();
     requestThreadWork(parentId);
@@ -1061,7 +1063,7 @@ class PostgresqlCompactionChildTest {
     processNext(child.childThreadId());
 
     // 子的模型调用真实经 ModelProcessor 发出，provider 报上下文超限（OVERFLOW 不可重试）。
-    UUID childModelId = openChildModel(child.childThreadId());
+    Long childModelId = openChildModel(child.childThreadId());
     gateway.queue(
         new ModelGateway.Failed(
             new ModelInvocationError(ProviderErrorKind.CONTEXT_LIMIT, "context window exceeded")));
@@ -1112,14 +1114,14 @@ class PostgresqlCompactionChildTest {
   void compactionChildTruncatedAttemptRetriesThenParentCommitsOneSummary() {
     retryPolicy = RETRY_ONCE;
     ClosedTurnBaseline baseline = seedCompactionReadyClosedTurn(store, OVER_THRESHOLD_USAGE);
-    UUID parentId = baseline.threadId();
+    Long parentId = baseline.threadId();
     seedUserCommand(parentId, "queued input");
     requestThreadWork(parentId);
     processNext(parentId);
 
     CompactionChild child = compactionChildOf(parentId);
     processNext(child.childThreadId());
-    UUID childModelId = openChildModel(child.childThreadId());
+    Long childModelId = openChildModel(child.childThreadId());
 
     // attempt 1：截断 final（LENGTH）→ INVALID_RESPONSE，绝不产生结果，也不交付父。
     gateway.queue(
@@ -1173,14 +1175,14 @@ class PostgresqlCompactionChildTest {
   void compactionChildTruncationExhaustionFailsParentWithoutPartialSummary() {
     retryPolicy = RETRY_ONCE;
     ClosedTurnBaseline baseline = seedCompactionReadyClosedTurn(store, OVER_THRESHOLD_USAGE);
-    UUID parentId = baseline.threadId();
+    Long parentId = baseline.threadId();
     seedUserCommand(parentId, "queued input");
     requestThreadWork(parentId);
     processNext(parentId);
 
     CompactionChild child = compactionChildOf(parentId);
     processNext(child.childThreadId());
-    UUID childModelId = openChildModel(child.childThreadId());
+    Long childModelId = openChildModel(child.childThreadId());
 
     String partial = "partial text that must never surface";
     gateway.queue(
@@ -1225,11 +1227,11 @@ class PostgresqlCompactionChildTest {
   @Test
   void compactionChildFirstRequestBudgetIsCappedAndVariantRetentionPreserved() {
     ProviderCacheControl cacheControl =
-        ProviderCacheControl.session(PromptCacheRetention.SHORT, "child-session");
+        ProviderCacheControl.session(PromptCacheRetention.SHORT, 101L);
     resolvedOutputTokens = 9000;
     resolvedCacheControl = cacheControl;
     ClosedTurnBaseline baseline = seedCompactionReadyClosedTurn(store, OVER_THRESHOLD_USAGE);
-    UUID parentId = baseline.threadId();
+    Long parentId = baseline.threadId();
     seedUserCommand(parentId, "queued input");
     requestThreadWork(parentId);
     processNext(parentId);
@@ -1256,10 +1258,9 @@ class PostgresqlCompactionChildTest {
   @Test
   void compactionChildToolLoopContinuationTurnIsCappedAndVariantRetentionPreserved() {
     resolvedOutputTokens = 1024;
-    resolvedCacheControl =
-        ProviderCacheControl.session(PromptCacheRetention.SHORT, "child-session");
+    resolvedCacheControl = ProviderCacheControl.session(PromptCacheRetention.SHORT, 101L);
     ClosedTurnBaseline baseline = seedCompactionReadyClosedTurn(store, OVER_THRESHOLD_USAGE);
-    UUID parentId = baseline.threadId();
+    Long parentId = baseline.threadId();
     seedUserCommand(parentId, "queued input");
     requestThreadWork(parentId);
     processNext(parentId);
@@ -1282,14 +1283,14 @@ class PostgresqlCompactionChildTest {
   void compactionChildWhitespaceFinalRetriesThenParentCommitsOneSummary() {
     retryPolicy = RETRY_ONCE;
     ClosedTurnBaseline baseline = seedCompactionReadyClosedTurn(store, OVER_THRESHOLD_USAGE);
-    UUID parentId = baseline.threadId();
+    Long parentId = baseline.threadId();
     seedUserCommand(parentId, "queued input");
     requestThreadWork(parentId);
     processNext(parentId);
 
     CompactionChild child = compactionChildOf(parentId);
     processNext(child.childThreadId());
-    UUID childModelId = openChildModel(child.childThreadId());
+    Long childModelId = openChildModel(child.childThreadId());
 
     // attempt 1：纯空白 final → INVALID_RESPONSE，绝不产生结果，也不交付父。
     gateway.queue(
@@ -1337,14 +1338,14 @@ class PostgresqlCompactionChildTest {
   void compactionChildWhitespaceFinalExhaustionFailsParentWithoutPartialSummary() {
     retryPolicy = RETRY_ONCE;
     ClosedTurnBaseline baseline = seedCompactionReadyClosedTurn(store, OVER_THRESHOLD_USAGE);
-    UUID parentId = baseline.threadId();
+    Long parentId = baseline.threadId();
     seedUserCommand(parentId, "queued input");
     requestThreadWork(parentId);
     processNext(parentId);
 
     CompactionChild child = compactionChildOf(parentId);
     processNext(child.childThreadId());
-    UUID childModelId = openChildModel(child.childThreadId());
+    Long childModelId = openChildModel(child.childThreadId());
 
     gateway.queue(
         new ModelGateway.Succeeded(
@@ -1427,8 +1428,8 @@ class PostgresqlCompactionChildTest {
           PostgresqlThreadProcessorTestSupport.seedAdmittedRoot(
               store, stoppingRuntime, "outer task");
       PostgresqlThreadProcessorTestSupport.closeAdmittedRoot(store, outer);
-      UUID outerThreadId = outer.threadId();
-      UUID outerJoinId = UUID.randomUUID();
+      Long outerThreadId = outer.threadId();
+      Long outerJoinId = nextFixtureId();
       SubagentTaskRequest ownerRequest =
           new SubagentTaskRequest(
               outerJoinId,
@@ -1437,9 +1438,10 @@ class PostgresqlCompactionChildTest {
               "agent",
               null,
               "Compact conversation",
-              null);
-      UUID ownerThreadId = ownerRequest.childThreadId();
-      UUID outerHead =
+              null,
+              nextFixtureId());
+      Long ownerThreadId = ownerRequest.childThreadId();
+      Long outerHead =
           store.transaction(tx -> tx.threads().find(outerThreadId).orElseThrow().headEntryId());
       stoppingRuntime.startSubagentTask(
           new SubagentTaskStart(
@@ -1474,7 +1476,7 @@ class PostgresqlCompactionChildTest {
       CompactionChild child = compactionChildOf(ownerThreadId);
       assertTrue(hasWork(WorkTargetType.THREAD, child.childThreadId()));
       processNext(child.childThreadId());
-      UUID childModelId = openChildModel(child.childThreadId());
+      Long childModelId = openChildModel(child.childThreadId());
       assertEquals(ProcessResult.STARTED, processModel(childModelId, T1));
       assertTrue(holdingGateway.entered.await(5, TimeUnit.SECONDS), "model body must be entered");
       executionThread = holdingGateway.runner();
@@ -1494,20 +1496,21 @@ class PostgresqlCompactionChildTest {
       int outerNotificationsHeld = notificationCount(outerThreadId);
       int incompleteChildJoinsHeld = countIncompleteChildJoins(ownerThreadId);
       List<ExecutionExitFact> unconfirmedHeld = loadUnconfirmedExecutions(child.childThreadId());
-      UUID childExecutionId =
+      Long childExecutionId =
           unconfirmedHeld.isEmpty() ? null : unconfirmedHeld.getFirst().executionId();
 
       ThreadState ownerAtRequest = snapshot(ownerThreadId).thread();
       SubagentTaskRequest resumeRequest =
           new SubagentTaskRequest(
-              UUID.randomUUID(),
+              nextFixtureId(),
               ownerAtRequest.parentThreadId(),
               "resume",
               null,
               ownerThreadId,
               "Resume owner",
+              null,
               null);
-      UUID outerHeadForResume =
+      Long outerHeadForResume =
           store.transaction(tx -> tx.threads().find(outerThreadId).orElseThrow().headEntryId());
       SubagentTaskStart resumeStart =
           new SubagentTaskStart(
@@ -1635,10 +1638,10 @@ class PostgresqlCompactionChildTest {
   // ===== 压缩子驱动的真实模型执行辅助 =====
 
   private record CompactionChild(
-      UUID childThreadId, UUID joinInvocationId, UUID turnStartEntryId) {}
+      Long childThreadId, Long joinInvocationId, Long turnStartEntryId) {}
 
   /** 读取父 Thread 上刚提交的压缩子事实：子 Thread、durable COMPACTION Join 与父压缩 TURN_START。 */
-  private CompactionChild compactionChildOf(UUID parentId) {
+  private CompactionChild compactionChildOf(Long parentId) {
     return store.transaction(
         tx -> {
           ThreadState parent = tx.threads().find(parentId).orElseThrow();
@@ -1647,7 +1650,7 @@ class PostgresqlCompactionChildTest {
           assertInstanceOf(CompactionStartPayload.class, startEntry.payload());
           CompactionStartPayload startPayload = (CompactionStartPayload) startEntry.payload();
           assertNotNull(startPayload.compaction(), "compaction turn must own a compaction child");
-          UUID childThreadId = startPayload.compaction().childThreadId();
+          Long childThreadId = startPayload.compaction().childThreadId();
           ThreadJoin join =
               tx.joins().find(startPayload.compaction().joinInvocationId()).orElseThrow();
           assertEquals(JoinDelivery.SETTLE_OWNER_TURN, join.delivery());
@@ -1656,11 +1659,11 @@ class PostgresqlCompactionChildTest {
   }
 
   /** 子 Thread 规划输入回合后 READY 的模型调用，全部经真实 ModelProcessor 执行。 */
-  private UUID openChildModel(UUID childThreadId) {
+  private Long openChildModel(Long childThreadId) {
     return store.transaction(
         tx -> {
           ThreadState child = tx.threads().find(childThreadId).orElseThrow();
-          UUID childTurn =
+          Long childTurn =
               tx.entries().loadPath(child.headEntryId()).openTurnStart().orElseThrow().id();
           ModelInvocation invocation =
               builtin(store, tx).findModelInvocationByTurn(childThreadId, childTurn).orElseThrow();
@@ -1670,7 +1673,7 @@ class PostgresqlCompactionChildTest {
   }
 
   /** 用真实 ModelProcessor 执行一次 READY 模型调用：网关按序返回排入的成功响应。 */
-  private void runModelSuccess(UUID invocationId, String text) {
+  private void runModelSuccess(Long invocationId, String text) {
     gateway.queue(
         new ModelGateway.Succeeded(
             new ProviderCompletion(providerResponse(text, GenerationStopReason.COMPLETE))));
@@ -1704,7 +1707,7 @@ class PostgresqlCompactionChildTest {
   }
 
   /** 压缩子 Thread 上冻结的压缩输出预算。 */
-  private int childMaxOutputTokens(UUID childThreadId) {
+  private int childMaxOutputTokens(Long childThreadId) {
     return store.readSnapshot(
         tx -> tx.threads().find(childThreadId).orElseThrow().maxOutputTokens());
   }
@@ -1712,7 +1715,7 @@ class PostgresqlCompactionChildTest {
   /**
    * Seeds a valid compaction input and its fixed failed tool result before planning continuation.
    */
-  private void seedClosedToolLoopTurn(UUID childThreadId) {
+  private void seedClosedToolLoopTurn(Long childThreadId) {
     store.transaction(
         tx -> {
           ThreadState child = ThreadLifecycleCoordinator.lockThreadWithParent(tx, childThreadId);
@@ -1727,11 +1730,11 @@ class PostgresqlCompactionChildTest {
                   .orElseThrow();
           int outputBudget = child.maxOutputTokens();
           String callId = "call-1";
-          UUID startId = tx.nextId();
-          UUID inputId = tx.nextId();
-          UUID assistantId = tx.nextId();
-          UUID toolResultId = tx.nextId();
-          UUID endId = tx.nextId();
+          Long startId = tx.nextId();
+          Long inputId = tx.nextId();
+          Long assistantId = tx.nextId();
+          Long toolResultId = tx.nextId();
+          Long endId = tx.nextId();
           CustomMessagePayload instruction =
               new CustomMessagePayload(
                   AgentMessage.user(
@@ -1785,7 +1788,7 @@ class PostgresqlCompactionChildTest {
                                       "{}"))),
                           null,
                           new ToolResultMetadata(
-                              new UUID(0L, 8888L),
+                              TestIds.id(8888),
                               assistantId,
                               0,
                               ToolResultStatus.FAILED,
@@ -1813,7 +1816,7 @@ class PostgresqlCompactionChildTest {
   }
 
   /** claim 一次 MODEL Work 并交给真实 ModelProcessor：模型调用按 provider 回调推进。 */
-  private ProcessResult processModel(UUID invocationId, Instant now) {
+  private ProcessResult processModel(Long invocationId, Instant now) {
     ClaimedWork claim =
         store
             .transaction(
@@ -1826,21 +1829,21 @@ class PostgresqlCompactionChildTest {
     return modelProcessor.process(claim);
   }
 
-  private ModelInvocation findModel(UUID invocationId) {
+  private ModelInvocation findModel(Long invocationId) {
     return store
         .transaction(tx -> builtin(store, tx).findModelInvocation(invocationId))
         .orElseThrow();
   }
 
   /** 压缩子在 OVERFLOW 后不得递归创建压缩子，也不得出现第二条压缩 TURN_START。 */
-  private void assertNoRecursiveCompactionOnChild(UUID childThreadId) {
+  private void assertNoRecursiveCompactionOnChild(Long childThreadId) {
     assertEquals(0, countJoinsByParent(childThreadId));
     assertTrue(
         path(childThreadId).entries().stream()
             .noneMatch(entry -> entry.payload() instanceof CompactionStartPayload));
   }
 
-  private long countJoinsByParent(UUID parentThreadId) {
+  private long countJoinsByParent(Long parentThreadId) {
     try (Connection connection = PostgresqlHarnessStoreFixture.dataSource().getConnection();
         PreparedStatement statement =
             connection.prepareStatement(
@@ -1934,7 +1937,7 @@ class PostgresqlCompactionChildTest {
     }
 
     /** 已准入执行的 invocation 顺序：证明只有预期 Thread 的模型被真实执行。 */
-    List<UUID> admittedInvocationIds() {
+    List<Long> admittedInvocationIds() {
       return executions.stream().map(Execution::invocationId).toList();
     }
 
@@ -1963,13 +1966,13 @@ class PostgresqlCompactionChildTest {
   }
 
   private record ClosedTurnBaseline(
-      UUID sessionId,
-      UUID rootEntryId,
-      UUID turnStartEntryId,
-      UUID userEntryId,
-      UUID assistantEntryId,
-      UUID turnEndEntryId,
-      UUID threadId,
+      Long sessionId,
+      Long rootEntryId,
+      Long turnStartEntryId,
+      Long userEntryId,
+      Long assistantEntryId,
+      Long turnEndEntryId,
+      Long threadId,
       TurnIdentity identity) {}
 
   private ClosedTurnBaseline seedCompactionReadyClosedTurn(HarnessStore store, ModelUsage usage) {
@@ -1980,19 +1983,19 @@ class PostgresqlCompactionChildTest {
     PostgresqlThreadProcessorTestSupport.AdmittedRoot admitted =
         PostgresqlThreadProcessorTestSupport.seedAdmittedRoot(store, runtime, firstHistoricalUser);
     TurnIdentity identity = admitted.identity();
-    UUID turn1StartId = admitted.turnStartEntryId();
+    Long turn1StartId = admitted.turnStartEntryId();
     return store.transaction(
         tx -> {
-          UUID sessionId = admitted.sessionId();
-          UUID rootEntryId = admitted.rootEntryId();
-          UUID threadId = admitted.threadId();
-          UUID turn1UserId = admitted.userEntryId();
-          UUID turn1AssistantId = tx.nextId();
-          UUID turn1EndId = tx.nextId();
-          UUID turn2StartId = tx.nextId();
-          UUID turn2UserId = tx.nextId();
-          UUID turn2AssistantId = tx.nextId();
-          UUID turn2EndId = tx.nextId();
+          Long sessionId = admitted.sessionId();
+          Long rootEntryId = admitted.rootEntryId();
+          Long threadId = admitted.threadId();
+          Long turn1UserId = admitted.userEntryId();
+          Long turn1AssistantId = tx.nextId();
+          Long turn1EndId = tx.nextId();
+          Long turn2StartId = tx.nextId();
+          Long turn2UserId = tx.nextId();
+          Long turn2AssistantId = tx.nextId();
+          Long turn2EndId = tx.nextId();
 
           ThreadState thread = tx.threads().lock(threadId).orElseThrow();
 
@@ -2084,20 +2087,20 @@ class PostgresqlCompactionChildTest {
   }
 
   private static OpeningTurn openingForInvalidBranch() {
-    UUID actorId = UUID.randomUUID();
-    var agent = new TurnIdentity.AgentRef(UUID.randomUUID(), actorId, "builtin");
+    Long actorId = nextFixtureId();
+    var agent = new TurnIdentity.AgentRef(nextFixtureId(), actorId, "builtin");
     return new OpeningTurn(
         actorId,
         UUID.randomUUID(),
         null,
         AgentMessage.user("invalid compaction fork"),
         agent,
-        new TurnIdentity.Placement(UUID.randomUUID(), new UUID(0L, 998L), "/test"),
-        new UUID(0L, 999L));
+        new TurnIdentity.Placement(nextFixtureId(), TestIds.id(998), "/test"),
+        TestIds.id(999));
   }
 
   private static TurnStartPayload resolvedInputTurnStart(
-      UUID ownerThreadId, TurnIdentity identity) {
+      Long ownerThreadId, TurnIdentity identity) {
     BranchSettings settings =
         identity == null
             ? branchSettings()
@@ -2106,11 +2109,11 @@ class PostgresqlCompactionChildTest {
   }
 
   /** 在基线历史之后追加一个仍要求续作的普通 INPUT turn。 */
-  private void seedContinuingTurn(UUID threadId, ClosedTurnBaseline baseline) {
+  private void seedContinuingTurn(Long threadId, ClosedTurnBaseline baseline) {
     store.transaction(
         tx -> {
           ThreadState thread = tx.threads().lock(threadId).orElseThrow();
-          UUID turnStart = tx.nextId();
+          Long turnStart = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -2119,7 +2122,7 @@ class PostgresqlCompactionChildTest {
                       thread.headEntryId(),
                       resolvedInputTurnStart(threadId, baseline.identity()),
                       T1));
-          UUID user = tx.nextId();
+          Long user = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -2128,7 +2131,7 @@ class PostgresqlCompactionChildTest {
                       turnStart,
                       new MessagePayload(AgentMessage.user("continue working"), null, null),
                       T1));
-          UUID assistant = tx.nextId();
+          Long assistant = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -2144,7 +2147,7 @@ class PostgresqlCompactionChildTest {
                               new ModelUsage(1L, 2L, 0L, 0L, Map.of(), 0L, 3L)),
                           null),
                       T1));
-          UUID end = tx.nextId();
+          Long end = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -2158,7 +2161,7 @@ class PostgresqlCompactionChildTest {
         });
   }
 
-  private UUID seedUserCommand(UUID threadId, String text) {
+  private UUID seedUserCommand(Long threadId, String text) {
     ThreadState thread = store.transaction(tx -> tx.threads().find(threadId).orElseThrow());
     if (thread.rootThreadId().equals(threadId)) {
       long sequence = thread.nextCommandSequence();
@@ -2184,7 +2187,7 @@ class PostgresqlCompactionChildTest {
                   .filter(Objects::nonNull)
                   .reduce((first, next) -> next)
                   .orElseThrow();
-          UUID idempotencyKey = tx.nextId();
+          UUID idempotencyKey = TestIds.key(tx.nextId());
           long seq = child.nextCommandSequence();
           ThreadCommand command =
               new ThreadCommand(
@@ -2205,13 +2208,13 @@ class PostgresqlCompactionChildTest {
   }
 
   /** 在既有 Thread 上投递一条纯用户输入：纯 USER_MESSAGE 批次无 cursor，已收敛的 STOPPED 据此恢复 RUNNABLE。 */
-  private void acceptUserMessage(UUID threadId, String text) {
+  private void acceptUserMessage(Long threadId, String text) {
     ThreadState thread = store.transaction(tx -> tx.threads().find(threadId).orElseThrow());
     PostgresqlThreadProcessorTestSupport.submitTurn(
         store, runtime, threadId, thread.headEntryId(), text);
   }
 
-  private void requestThreadWork(UUID threadId) {
+  private void requestThreadWork(Long threadId) {
     store.transaction(
         tx -> {
           tx.threads().lock(threadId).orElseThrow();
@@ -2220,7 +2223,7 @@ class PostgresqlCompactionChildTest {
         });
   }
 
-  private ClaimedWork processNext(UUID expectedThreadId) {
+  private ClaimedWork processNext(Long expectedThreadId) {
     ClaimedWork claim =
         store
             .transaction(
@@ -2234,11 +2237,11 @@ class PostgresqlCompactionChildTest {
     return claim;
   }
 
-  private void startModel(UUID threadId) {
+  private void startModel(Long threadId) {
     store.transaction(
         tx -> {
           ThreadState thread = ThreadLifecycleCoordinator.lockThreadWithParent(tx, threadId);
-          UUID turn =
+          Long turn =
               tx.entries().loadPath(thread.headEntryId()).openTurnStart().orElseThrow().id();
           ModelInvocation model =
               builtin(store, tx).findModelInvocationByTurn(threadId, turn).orElseThrow();
@@ -2249,7 +2252,7 @@ class PostgresqlCompactionChildTest {
         });
   }
 
-  private void finishModel(UUID threadId, String text) {
+  private void finishModel(Long threadId, String text) {
     ThreadSnapshot current = snapshot(threadId);
     if (current.generation() != null && current.generation().status() == GenerationStatus.READY) {
       startModel(threadId);
@@ -2257,7 +2260,7 @@ class PostgresqlCompactionChildTest {
     store.transaction(
         tx -> {
           ThreadState thread = ThreadLifecycleCoordinator.lockThreadWithParent(tx, threadId);
-          UUID turn =
+          Long turn =
               tx.entries().loadPath(thread.headEntryId()).openTurnStart().orElseThrow().id();
           ModelInvocation model =
               builtin(store, tx).findModelInvocationByTurn(threadId, turn).orElseThrow();
@@ -2279,11 +2282,11 @@ class PostgresqlCompactionChildTest {
         });
   }
 
-  private ThreadSnapshot snapshot(UUID threadId) {
+  private ThreadSnapshot snapshot(Long threadId) {
     return runtime.getThreadSnapshot(threadId);
   }
 
-  private EntryPath path(UUID threadId) {
+  private EntryPath path(Long threadId) {
     return store.transaction(
         tx -> {
           ThreadState thread = tx.threads().find(threadId).orElseThrow();
@@ -2291,7 +2294,7 @@ class PostgresqlCompactionChildTest {
         });
   }
 
-  private int queuedCommandCount(UUID threadId) {
+  private int queuedCommandCount(Long threadId) {
     return store.transaction(
         tx -> {
           tx.threads().lock(threadId);
@@ -2299,12 +2302,12 @@ class PostgresqlCompactionChildTest {
         });
   }
 
-  private boolean hasWork(WorkTargetType type, UUID targetId) {
+  private boolean hasWork(WorkTargetType type, Long targetId) {
     return store.<Boolean>transaction(
         tx -> tx.work().find(new WorkTarget(type, targetId)).isPresent());
   }
 
-  private Optional<ModelInvocation> findModelInvocationByTurn(UUID threadId, UUID turnStartId) {
+  private Optional<ModelInvocation> findModelInvocationByTurn(Long threadId, Long turnStartId) {
     return store.transaction(
         tx -> builtin(store, tx).findModelInvocationByTurn(threadId, turnStartId));
   }
@@ -2313,14 +2316,13 @@ class PostgresqlCompactionChildTest {
     BuiltinExecution.Selection selection =
         BuiltinExecution.parse(
             settings.execution() == null ? branchSettings().execution() : settings.execution());
-    ModelSelection model =
-        ModelSelection.model(selection.modelId().toString(), selection.variant());
+    ModelSelection model = ModelSelection.model(selection.modelId(), selection.variant());
     return new ModelRequestSpec(
         ProviderType.OPENAI,
         new ModelDescriptor(
-            "provider",
+            102L,
             model.modelRef(),
-            model.modelRef(),
+            model.modelRef().toString(),
             Set.of(ModelInputModality.TEXT),
             true,
             true,

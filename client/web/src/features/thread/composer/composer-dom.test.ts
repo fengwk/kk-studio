@@ -12,6 +12,7 @@ import {
   selectionTouchesCaretSlot,
   serializeSelectionText,
 } from '@/features/thread/composer/composer-dom'
+import { caretPointAt } from '@/features/thread/composer/caret-space'
 import { isCaretSlot, isPillElement } from '@/features/thread/composer/caret-slots'
 import {
   createAttachmentPart,
@@ -67,11 +68,11 @@ function attachmentPill(localId: string, filename: string): HTMLSpanElement {
   )
 }
 
-function resourcePill(blobId: string, name: string, preview?: string): HTMLSpanElement {
+function resourcePill(fileToken: string, name: string, preview?: string): HTMLSpanElement {
   const attributes: Record<string, string> = {
-    'data-part-id': `part-${blobId}`,
+    'data-part-id': `part-${fileToken}`,
     'data-part-type': 'resource',
-    'data-blob-id': blobId,
+    'data-file-token': fileToken,
     'data-name': name,
   }
   if (preview !== undefined) {
@@ -83,7 +84,7 @@ function resourcePill(blobId: string, name: string, preview?: string): HTMLSpanE
 /** 读取 root 的 childNodes 序列，断言其恰好是给定文本与 pill 引用（忽略 DOM-only caret slot）。 */
 function expectCanonicalDom(
   root: HTMLElement,
-  expected: Array<{ kind: 'text'; text: string } | { kind: 'pill'; localId?: string; blobId?: string }>,
+  expected: Array<{ kind: 'text'; text: string } | { kind: 'pill'; localId?: string; fileToken?: string }>,
 ): void {
   const nodes = Array.from(root.childNodes).filter((node) => !isCaretSlot(node))
   expect(nodes.length).toBe(expected.length)
@@ -99,8 +100,8 @@ function expectCanonicalDom(
         item.localId !== undefined ? 'attachment' : 'resource',
       )
       expect(
-        (node as HTMLElement).getAttribute(item.localId !== undefined ? 'data-local-id' : 'data-blob-id'),
-      ).toBe(item.localId ?? item.blobId)
+        (node as HTMLElement).getAttribute(item.localId !== undefined ? 'data-local-id' : 'data-file-token'),
+      ).toBe(item.localId ?? item.fileToken)
     }
   })
 }
@@ -138,28 +139,28 @@ describe('composer durable resource pills', () => {
       { type: 'attachment', localId: 'local-1', filename: 'upload.txt' },
       {
         type: 'resource',
-        blobId: '00000000-0000-0000-0000-000000000001',
+        fileToken: '00000000-0000-0000-0000-000000000001',
         name: 'resource.txt',
         preview: 'preview',
       },
       { type: 'text', text: 'after' },
     ])
     const resolved = restored.map((part) =>
-      part.type === 'attachment' ? { ...part, tempReceiptId: 'receipt-1' } : part,
+      part.type === 'attachment' ? { ...part, tempReceiptId: '1' } : part,
     )
     expect(partsToMessageContents(resolved)).toEqual([
       { type: 'TEXT', text: 'before' },
-      { type: 'TEMP_ATTACHMENT', receiptId: 'receipt-1' },
+      { type: 'TEMP_ATTACHMENT', receiptId: '1' },
       {
         type: 'RESOURCE',
-        blobId: '00000000-0000-0000-0000-000000000001',
+        fileToken: '00000000-0000-0000-0000-000000000001',
         name: 'resource.txt',
         preview: 'preview',
       },
       { type: 'TEXT', text: 'after' },
     ])
     expect(
-      root.querySelector('[data-part-type="resource"]')?.getAttribute('data-blob-id'),
+      root.querySelector('[data-part-type="resource"]')?.getAttribute('data-file-token'),
     ).toBe('00000000-0000-0000-0000-000000000001')
   })
 
@@ -187,7 +188,7 @@ describe('extractPartsFromEditor', () => {
   })
 
   it('skips attachment pills without local id and requires both resource fields', () => {
-    // 缺 data-local-id 的 attachment pill 直接丢弃；resource pill 必须同时有 blobId 与 name。
+    // 缺 data-local-id 的 attachment pill 直接丢弃；resource pill 必须同时有 fileToken 与 name。
     const root = document.createElement('div')
     root.append(
       textNode('a'),
@@ -212,7 +213,7 @@ describe('extractPartsFromEditor', () => {
         {
           'data-part-id': 'part-resource-no-name',
           'data-part-type': 'resource',
-          'data-blob-id': '00000000-0000-0000-0000-000000000002',
+          'data-file-token': '00000000-0000-0000-0000-000000000002',
         },
         '[no-name]',
       ),
@@ -236,14 +237,14 @@ describe('extractPartsFromEditor', () => {
     expect(partsToMessageContents(parts)).toEqual([
       {
         type: 'RESOURCE',
-        blobId: '00000000-0000-0000-0000-000000000001',
+        fileToken: '00000000-0000-0000-0000-000000000001',
         name: 'with-preview.txt',
         preview: 'data:preview',
       },
       { type: 'TEXT', text: ' between ' },
       {
         type: 'RESOURCE',
-        blobId: '00000000-0000-0000-0000-000000000002',
+        fileToken: '00000000-0000-0000-0000-000000000002',
         name: 'no-preview.txt',
       },
     ])
@@ -266,7 +267,7 @@ describe('extractPartsFromEditor', () => {
       {
         type: 'resource',
         partId: 'part-00000000-0000-0000-0000-000000000001',
-        blobId: '00000000-0000-0000-0000-000000000001',
+        fileToken: '00000000-0000-0000-0000-000000000001',
         name: 'b.txt',
       },
       { type: 'text', text: 'omega' },
@@ -503,7 +504,7 @@ describe('normalizeEditorDom', () => {
         {
           'data-part-id': 'part-nested',
           'data-part-type': 'resource',
-          'data-blob-id': '00000000-0000-0000-0000-000000000003',
+          'data-file-token': '00000000-0000-0000-0000-000000000003',
           'data-name': 'nested.txt',
         },
         '[nested.txt]',
@@ -514,7 +515,7 @@ describe('normalizeEditorDom', () => {
     normalizeEditorDom(root)
     expectCanonicalDom(root, [
       { kind: 'text', text: 'before' },
-      { kind: 'pill', blobId: '00000000-0000-0000-0000-000000000003' },
+      { kind: 'pill', fileToken: '00000000-0000-0000-0000-000000000003' },
       { kind: 'text', text: 'after\ntail' },
     ])
   })
@@ -654,7 +655,7 @@ describe('normalizeEditorDom', () => {
     expect(restored).toMatchObject([
       { type: 'text', text: 'hello' },
       { type: 'attachment', localId: 'local-1', filename: 'a.txt' },
-      { type: 'resource', blobId: '00000000-0000-0000-0000-000000000001', name: 'b.txt', preview: 'preview' },
+      { type: 'resource', fileToken: '00000000-0000-0000-0000-000000000001', name: 'b.txt', preview: 'preview' },
       { type: 'text', text: 'world' },
     ])
   })
@@ -675,7 +676,7 @@ describe('normalizeEditorDom', () => {
     expect(partsToMessageContents(restored.slice(1))).toEqual([
       {
         type: 'RESOURCE',
-        blobId: '00000000-0000-0000-0000-000000000001',
+        fileToken: '00000000-0000-0000-0000-000000000001',
         name: 'ref.png',
         imageTier: '720P',
       },
@@ -706,7 +707,7 @@ describe('insertPillsAtCaret with a live selection', () => {
       expectCanonicalDom(root, [
         { kind: 'text', text: 'a' },
         { kind: 'pill', localId: 'upload-1' },
-        { kind: 'pill', blobId: '00000000-0000-0000-0000-000000000001' },
+        { kind: 'pill', fileToken: '00000000-0000-0000-0000-000000000001' },
         { kind: 'text', text: 'b' },
       ])
       const secondPill = root.querySelectorAll('.composer-pill')[1]
@@ -818,7 +819,7 @@ describe('insertPillsAtCaret', () => {
       expect(attachment.textContent).toBe('[a.txt]')
       const resource = pills[1]
       expect(resource.getAttribute('data-part-type')).toBe('resource')
-      expect(resource.getAttribute('data-blob-id')).toBe('00000000-0000-0000-0000-000000000001')
+      expect(resource.getAttribute('data-file-token')).toBe('00000000-0000-0000-0000-000000000001')
       expect(resource.getAttribute('data-preview')).toBe('preview')
       expect(resource.textContent).toBe('[r.txt]')
       // 末尾 pill 之后仍有可编辑边界。
@@ -992,7 +993,7 @@ describe('caret slot boundaries', () => {
     expect(extractPartsFromEditor(root)).toMatchObject([
       { type: 'text', text: 'before' },
       { type: 'attachment', localId: 'upload-1', filename: 'a.txt' },
-      { type: 'resource', blobId: '00000000-0000-0000-0000-000000000001', name: 'b.txt' },
+      { type: 'resource', fileToken: '00000000-0000-0000-0000-000000000001', name: 'b.txt' },
     ])
     // 占位不是用户正文：提取与序列化都不得含 U+200B。
     expect(JSON.stringify(extractPartsFromEditor(root))).not.toContain('\u200B')
@@ -1019,6 +1020,18 @@ describe('caret slot boundaries', () => {
       expect.objectContaining({ type: 'attachment', localId: 'upload-1' }),
       expect.objectContaining({ type: 'text', text: ' 中文 ' }),
     ])
+  })
+
+  it('maps offsets inside and after a slot containing user text', () => {
+    const root = document.createElement('div')
+    renderPartsToEditor(root, [createAttachmentPart('upload-1', 'a.txt')])
+    const slot = root.lastChild as HTMLElement
+    slot.textContent = '\u200Bab'
+    const following = textNode('tail')
+    root.append(following)
+    expect(caretPointAt(root, 1)).toEqual({ node: slot.firstChild, offset: 1 })
+    expect(caretPointAt(root, 2)).toEqual({ node: slot.firstChild, offset: 2 })
+    expect(caretPointAt(root, 4)).toEqual({ node: following, offset: 1 })
   })
 
   it('removes a slot that no longer sits next to a pill', () => {

@@ -128,12 +128,20 @@ export function logicalPrefixLength(text: string, offset: number): number {
 }
 
 /** 光标定位到 slot 的文本节点内（而不是 pill 内或裸父节点间隙）。 */
-export function slotCaretPoint(slot: HTMLElement): { node: Node; offset: number } {
-  const text = slot.firstChild
-  if (text?.nodeType === Node.TEXT_NODE) {
-    return { node: text, offset: text.textContent?.length ?? 0 }
+export function slotCaretPoint(slot: HTMLElement, offset = slotLogicalText(slot).length): { node: Node; offset: number } {
+  const walker = slot.ownerDocument.createTreeWalker(slot, NodeFilter.SHOW_TEXT)
+  let last: Node | null = null
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const raw = node.textContent ?? ''
+    const marker = raw.indexOf(CARET_SLOT_PLACEHOLDER)
+    const length = raw.length - (marker < 0 ? 0 : 1)
+    if (offset <= length) {
+      return { node, offset: offset + (marker >= 0 && marker <= offset ? 1 : 0) }
+    }
+    offset -= length
+    last = node
   }
-  return { node: slot, offset: 0 }
+  return last ? { node: last, offset: last.textContent?.length ?? 0 } : { node: slot, offset: 0 }
 }
 
 /**
@@ -149,9 +157,11 @@ export function caretPointAt(root: HTMLElement, offset: number): { node: Node; o
   for (let index = 0; index < children.length; index += 1) {
     const child = children[index]
     if (isCaretSlot(child)) {
-      if (remaining <= 0) {
-        return slotCaretPoint(child)
+      const length = logicalNodeLength(child)
+      if (remaining <= length) {
+        return slotCaretPoint(child, Math.max(0, remaining))
       }
+      remaining -= length
       continue
     }
     if (child.nodeType === Node.TEXT_NODE) {
@@ -162,7 +172,7 @@ export function caretPointAt(root: HTMLElement, offset: number): { node: Node; o
       if (remaining === length) {
         const next = children[index + 1]
         if (next != null && isCaretSlot(next)) {
-          return slotCaretPoint(next)
+          return slotCaretPoint(next, 0)
         }
         return { node: child, offset: length }
       }
@@ -180,7 +190,7 @@ export function caretPointAt(root: HTMLElement, offset: number): { node: Node; o
       if (remaining === 1) {
         const next = children[index + 1]
         if (next != null && isCaretSlot(next)) {
-          return slotCaretPoint(next)
+          return slotCaretPoint(next, 0)
         }
         if (next != null && next.nodeType === Node.TEXT_NODE) {
           return { node: next, offset: 0 }

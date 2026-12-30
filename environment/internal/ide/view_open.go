@@ -407,11 +407,13 @@ func (s *Service) commitResumedBinding(binding resumeBinding, assignDirectory bo
 	if !current || err != nil || released || revoked {
 		s.resolver.UnbindView(view.viewID, newEpoch)
 	}
+	if !current || err != nil {
+		s.bridge.Revoke(view.viewID, newEpoch)
+	} else if released || revoked {
+		s.bridge.ReleaseBinding(view.viewID, newEpoch)
+	}
 	if revoked {
 		return nil, NewError("IDE binding access was revoked", "STALE_BINDING")
-	}
-	if !current || err != nil || released {
-		s.bridge.ReleaseBinding(view.viewID, newEpoch)
 	}
 	return reply, nil
 }

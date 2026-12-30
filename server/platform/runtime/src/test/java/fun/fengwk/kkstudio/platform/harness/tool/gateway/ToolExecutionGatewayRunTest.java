@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.tool.gateway;
 
+import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -50,7 +51,6 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -157,7 +157,7 @@ class ToolExecutionGatewayRunTest {
     byte[] existing = new byte[] {1, 2, 3};
     ResourceRef uploaded =
         new ResourceRef(
-            ResourceRef.blobUploadUri(UUID.randomUUID()),
+            ResourceRef.blobUploadUri(nextTestId()),
             "text/plain",
             "existing",
             (long) existing.length,
@@ -252,7 +252,7 @@ class ToolExecutionGatewayRunTest {
                 List.of(
                     new ResourceResultContent(
                         new ResourceRef(
-                            ResourceRef.blobUploadUri(UUID.randomUUID()),
+                            ResourceRef.blobUploadUri(nextTestId()),
                             "image/png",
                             null,
                             5L,
@@ -389,9 +389,9 @@ class ToolExecutionGatewayRunTest {
     assertTrue(remoteExecutions.exitConfirmed.isEmpty());
   }
 
-  /** 同一 Tool 的多次远端 execute 各自在发送前登记独立 UUID，并分别映射回同一模型 call id。 */
+  /** 同一 Tool 的多次远端 execute 各自在发送前登记独立 Long，并分别映射回同一模型 call id。 */
   @Test
-  void eachRemoteExecuteRegistersIndependentUuidBeforeSend() {
+  void eachRemoteExecuteRegistersIndependentIdBeforeSend() {
     ToolGatewayTestSupport.FakeTool tool =
         new ToolGatewayTestSupport.FakeTool(ToolGatewayTestSupport.hostDescriptor("remote-twice")) {
           @Override
@@ -401,6 +401,7 @@ class ToolExecutionGatewayRunTest {
         };
     tool.body =
         (request, progress) -> {
+          assertEquals(43L, request.context().taskChildThreadId());
           BoundEnvironment environment = request.context().environment().orElseThrow();
           environment.execute(REMOTE_CAPABILITY, request, progress);
           return new ToolOutcome(environment.execute(REMOTE_CAPABILITY, request, progress));
@@ -470,7 +471,7 @@ class ToolExecutionGatewayRunTest {
             });
 
     assertInstanceOf(ToolGateway.Failed.class, completion);
-    UUID remoteExecutionId = UUID.fromString(transport.invocations.get(0).request().call().id());
+    Long remoteExecutionId = Long.valueOf(transport.invocations.get(0).request().call().id());
     assertEquals("1080P", transport.invocations.get(0).request().imageInputTier());
     assertEquals(List.of(remoteExecutionId), remoteExecutions.exitConfirmed);
     assertTrue(remoteExecutions.notStartedConfirmed.isEmpty());
@@ -558,7 +559,7 @@ class ToolExecutionGatewayRunTest {
     } else if (completion instanceof ToolGateway.Unknown unknown) {
       assertEquals(kind, unknown.error().kind());
     }
-    UUID remoteExecutionId = UUID.fromString(transport.invocations.get(0).request().call().id());
+    Long remoteExecutionId = Long.valueOf(transport.invocations.get(0).request().call().id());
     assertEquals(List.of(remoteExecutionId), remoteExecutions.started);
     assertTrue(remoteExecutions.exitConfirmed.isEmpty(), "result failure is not an exit ACK");
     if (action == ToolGatewayTestSupport.FakeTransport.InvokeAction.THROW_BUSY
@@ -885,7 +886,7 @@ class ToolExecutionGatewayRunTest {
     ToolGatewayTestSupport.FakeTransport transport = new ToolGatewayTestSupport.FakeTransport();
     ToolExecutionGateway gateway =
         ToolGatewayTestSupport.gateway(ToolGatewayTestSupport.defaultCatalog(), transport, store);
-    UUID remoteExecutionId = UUID.randomUUID();
+    Long remoteExecutionId = nextTestId();
     ToolGatewayTestSupport.RecordingRemoteExecutions remoteExecutions =
         new ToolGatewayTestSupport.RecordingRemoteExecutions();
     List<ToolResult> partials = new ArrayList<>();
@@ -952,7 +953,7 @@ class ToolExecutionGatewayRunTest {
     ToolGatewayTestSupport.FakeTransport transport = new ToolGatewayTestSupport.FakeTransport();
     ToolExecutionGateway gateway =
         ToolGatewayTestSupport.gateway(ToolGatewayTestSupport.defaultCatalog(), transport, store);
-    UUID remoteExecutionId = UUID.randomUUID();
+    Long remoteExecutionId = nextTestId();
     ToolGateway.ReattachExecution reattach =
         new ToolGateway.ReattachExecution(
             ToolGatewayTestSupport.environmentRequest("call-1", ToolGatewayTestSupport.ENV_A),
@@ -999,7 +1000,7 @@ class ToolExecutionGatewayRunTest {
         new ToolGateway.ReattachExecution(
             ToolGatewayTestSupport.environmentRequest("call-1", ToolGatewayTestSupport.ENV_A),
             ToolGatewayTestSupport.ENV_A,
-            UUID.randomUUID(),
+            nextTestId(),
             "fs.read",
             Duration.ofSeconds(5),
             new ToolGatewayTestSupport.RecordingRemoteExecutions());
@@ -1036,7 +1037,7 @@ class ToolExecutionGatewayRunTest {
         new ToolGateway.ReattachExecution(
             request,
             ToolGatewayTestSupport.ENV_A,
-            UUID.randomUUID(),
+            nextTestId(),
             "fs.read",
             Duration.ofSeconds(5),
             new ToolGatewayTestSupport.RecordingRemoteExecutions());
@@ -1055,7 +1056,7 @@ class ToolExecutionGatewayRunTest {
         new ToolGateway.ReattachExecution(
             request,
             ToolGatewayTestSupport.ENV_A,
-            UUID.randomUUID(),
+            nextTestId(),
             "fs.read",
             Duration.ofMillis(50),
             new ToolGatewayTestSupport.RecordingRemoteExecutions());
@@ -1085,7 +1086,7 @@ class ToolExecutionGatewayRunTest {
         new ToolGateway.ReattachExecution(
             request,
             ToolGatewayTestSupport.ENV_A,
-            UUID.randomUUID(),
+            nextTestId(),
             "fs.read",
             Duration.ofSeconds(10),
             new ToolGatewayTestSupport.RecordingRemoteExecutions());
@@ -1114,7 +1115,7 @@ class ToolExecutionGatewayRunTest {
         new ToolGateway.ReattachExecution(
             request,
             ToolGatewayTestSupport.ENV_A,
-            UUID.randomUUID(),
+            nextTestId(),
             "fs.read",
             Duration.ofSeconds(10),
             new ToolGatewayTestSupport.RecordingRemoteExecutions());

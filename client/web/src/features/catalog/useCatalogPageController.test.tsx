@@ -328,7 +328,7 @@ function queryWrapper(queryClient: QueryClient) {
 
 function provider(): ProviderDTO {
   return {
-    id: '00000000-0000-4000-8000-000000000040',
+    id: '64',
     name: 'stub',
     description: 'Local provider',
     providerType: 'openai',
@@ -345,7 +345,7 @@ function provider(): ProviderDTO {
 
 function model(): ModelDTO {
   return {
-    id: '00000000-0000-4000-8000-000000000020',
+    id: '32',
     providerName: 'stub',
     type: 'MODEL',
     name: 'model',
@@ -370,9 +370,9 @@ function model(): ModelDTO {
 
 function agent(): AgentDTO {
   return {
-    id: '00000000-0000-4000-8000-000000000010',
+    id: '16',
     name: 'default-assistant', description: null, driver: 'builtin', systemPrompt: null,
-    defaultModelId: '00000000-0000-4000-8000-000000000020', variant: 'default',
+    defaultModelId: '32', variant: 'default',
     tools: [], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [], runtime: null, model: null, effort: null,
     nativeAgent: null, launchArgs: [], sharedSpaceCount: 0,
     version: '1',

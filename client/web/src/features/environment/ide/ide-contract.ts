@@ -3,7 +3,7 @@ import type { IdeSessionTimeDTO } from '@/features/environment/ide/environment-i
 import { isCanonicalUuid } from '@/shared/lib/uuid'
 import { hasExactKeys, isRecord } from '@/shared/lib/value'
 import { validateIdeEntryUrl } from '@/features/environment/ide/ide-url'
-import { CANONICAL_POSITIVE_DECIMAL, isCanonicalPositiveSigned64 } from '@/shared/lib/decimal'
+import { isCanonicalPositiveSigned64, CANONICAL_POSITIVE_DECIMAL } from '@/shared/lib/decimal'
 import { compareDecimal } from '@/shared/lib/decimal'
 import { isIdeDirectory, type IdePendingClaim } from '@/features/environment/ide/ide-session-state'
 
@@ -79,7 +79,7 @@ export function validateOpenResponse(
     || response.environmentId !== environmentId
     || response.browserSessionId !== request.browserSessionId
     || !isCanonicalUuid(response.viewId)
-    || !isCanonicalUuid(response.environmentId)
+    || !isCanonicalPositiveSigned64(response.environmentId)
     || !isCanonicalUuid(response.browserSessionId)
     || !isCanonicalUuid(response.eventNodeId)
     || !isCanonicalUuid(response.connectionId)
@@ -197,7 +197,7 @@ export function validateCommandView(
     || response.environmentId !== environmentId
     || response.browserSessionId !== browserSessionId
     || !isCanonicalUuid(response.viewId)
-    || !isCanonicalUuid(response.environmentId)
+    || !isCanonicalPositiveSigned64(response.environmentId)
     || !isCanonicalUuid(response.browserSessionId)
     || !isCanonicalUuid(response.eventNodeId)
     || !isCanonicalUuid(response.connectionId)

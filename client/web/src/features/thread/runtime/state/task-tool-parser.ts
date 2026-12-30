@@ -1,3 +1,4 @@
+import { isCanonicalPositiveSigned64 } from '@/shared/lib/decimal'
 import { isRecord } from '@/shared/lib/value'
 
 interface TaskToolArguments {

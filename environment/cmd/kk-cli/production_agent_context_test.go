@@ -18,7 +18,7 @@ func TestProductionAgentContextUsesCardRoot(t *testing.T) {
 	underTest := newProductionRuntimeUnderTest(t)
 	cwd := t.TempDir()
 	writeProductionSkill(t, filepath.Join(home, ".agents", "skills", "host"), "host", "Host")
-	const card, shared = "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"
+	const card, shared = "9007199254740993", "9007199254740994"
 	for id, name := range map[string]string{card: "card", shared: "shared"} {
 		directory := filepath.Join(underTest.dataDir, "skills", id)
 		writeProductionSkill(t, directory, name, "Card "+name)
@@ -29,7 +29,7 @@ func TestProductionAgentContextUsesCardRoot(t *testing.T) {
 	}
 	writeProductionSkill(t, filepath.Join(cwd, ".agents", "skills", "shared"), "shared", "Project shared")
 
-	frames := invokeProductionCapability(t, underTest, "agent-context-card-root", "agent.context", productionArguments(t, map[string]any{
+	frames := invokeProductionCapability(t, underTest, "301", "agent.context", productionArguments(t, map[string]any{
 		"cwd": cwd, "builtinAgentsMdPaths": []string{}, "skillIds": []string{shared, card}, "useProjectSkills": true,
 	}))
 	var details string

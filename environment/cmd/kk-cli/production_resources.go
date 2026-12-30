@@ -173,51 +173,32 @@ func prepareLoginEnvironment(ctx context.Context, candidate *config.DaemonConfig
 	return environment, nil
 }
 
-func prepareProductionEnvironment(lspFacade *lsp.Facade, networks *networkRuntimeStore, load loginEnvironmentLoader, loginPath *localAgentPath, lspSettings *lspConfigurationState, mcpManager *hostmcp.Manager) runtime.ConfigurationPreparer {
+func prepareProductionEnvironment(servers *lsp.Service, networks *networkRuntimeStore, load loginEnvironmentLoader, loginPath *localAgentPath, mcpManager *hostmcp.Manager) runtime.ConfigurationPreparer {
 	return func(ctx context.Context, candidate config.DaemonConfig, previous *config.DaemonConfig) (runtime.PreparedConfiguration, error) {
-		lspSettings.mu.Lock()
-		keepLocked := false
-		defer func() {
-			if !keepLocked {
-				lspSettings.mu.Unlock()
-			}
-		}()
-		servers := cloneLSPServers(lspSettings.servers)
 		environment, err := prepareLoginEnvironment(ctx, &candidate, load)
 		if err != nil {
 			return nil, err
 		}
-		options := lsp.ResolverOptionsForEnvironment(environment)
-
 		policy, err := proxyPolicy(candidate)
 		if err != nil {
 			return nil, fmt.Errorf("configured proxy is invalid: %w", err)
 		}
-		networkChanged := previous == nil || !sameProxy(previous.ProxyURL, candidate.ProxyURL)
-		lspChanged := previous == nil || !reflect.DeepEqual(previous.BashExecutable, candidate.BashExecutable) || previous.LoginEnvironmentDigest != candidate.LoginEnvironmentDigest
-		prepared := &preparedEnvironment{
-			config: candidate, networks: networks,
-			publishLoginPath: func() {
-				loginPath.publish(options.Path)
-				if mcpManager != nil {
-					mcpManager.SetLoginEnvironment(environment)
-				}
-			},
-		}
-		if networkChanged {
-			prepared.network = transport.NewNetworkRuntime(policy)
-		}
-		if lspChanged {
-			prepared.lsp, err = lspFacade.Prepare(servers, environment)
+		prepared := &preparedEnvironment{config: candidate, networks: networks, publishLoginPath: func() {
+			loginPath.publish(lsp.ResolverOptionsForEnvironment(environment).Path)
+			if mcpManager != nil {
+				mcpManager.SetLoginEnvironment(environment)
+			}
+		}}
+		if previous == nil || !reflect.DeepEqual(previous.BashExecutable, candidate.BashExecutable) || previous.LoginEnvironmentDigest != candidate.LoginEnvironmentDigest {
+			prepared.lsp, err = servers.PrepareEnvironment(environment)
 			if err != nil {
-				if cleanupErr := networks.retireCandidate(prepared.network); cleanupErr != nil {
-					return nil, errors.Join(err, fmt.Errorf("network candidate cleanup failed: %w", cleanupErr))
-				}
 				return nil, err
 			}
 		}
-		keepLocked = true
-		return &lspStatePrepared{prepared: prepared, state: lspSettings}, nil
+		if previous == nil || !sameProxy(previous.ProxyURL, candidate.ProxyURL) {
+			prepared.network = transport.NewNetworkRuntime(policy)
+		}
+		return prepared, nil
 	}
 }
 

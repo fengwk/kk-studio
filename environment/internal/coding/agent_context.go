@@ -12,9 +12,9 @@ import (
 	"unicode/utf16"
 
 	"github.com/fengwk/kk-studio/environment/internal/config"
+	"github.com/fengwk/kk-studio/environment/internal/id"
 	"github.com/fengwk/kk-studio/environment/internal/runtime"
 	"github.com/fengwk/kk-studio/environment/internal/skillset"
-	"github.com/fengwk/kk-studio/environment/internal/uuid"
 )
 
 const (
@@ -44,7 +44,7 @@ type agentContextResult struct {
 type agentContextArguments struct {
 	cwd              string
 	globalRules      []string
-	skillIDs         []string
+	skillIDs         []int64
 	useProjectSkills bool
 	skillsOnly       bool
 }
@@ -73,8 +73,8 @@ func (p Provider) agentContext(ctx context.Context, call runtime.CapabilityCall,
 
 func decodeAgentContextArguments(wire json.RawMessage) (agentContextArguments, error) {
 	var parsed agentContextArguments
-	var args map[string]json.RawMessage
-	if json.Unmarshal(wire, &args) != nil || args == nil {
+	args, valid := decodeUniqueObject(wire)
+	if !valid {
 		return parsed, rejectInput("invalid agent.context arguments")
 	}
 	for key := range args {
@@ -101,18 +101,21 @@ func decodeAgentContextArguments(wire json.RawMessage) (agentContextArguments, e
 		}
 		seenRules[path] = struct{}{}
 	}
-	if json.Unmarshal(args["skillIds"], &parsed.skillIDs) != nil || parsed.skillIDs == nil || len(parsed.skillIDs) > maxAgentSkills {
+	var skillIDs []string
+	if json.Unmarshal(args["skillIds"], &skillIDs) != nil || skillIDs == nil || len(skillIDs) > maxAgentSkills {
 		return parsed, rejectInput(fmt.Sprintf("skillIds must be an array of at most %d IDs", maxAgentSkills))
 	}
-	seenIDs := make(map[string]struct{}, len(parsed.skillIDs))
-	for _, id := range parsed.skillIDs {
-		if !uuid.Canonical(id) {
-			return parsed, rejectInput("skillIds entries must be canonical lowercase UUIDs")
+	seenIDs := make(map[int64]struct{}, len(skillIDs))
+	for _, text := range skillIDs {
+		skillID, err := id.Parse(text)
+		if err != nil {
+			return parsed, rejectInput("skillIds entries must be canonical positive decimal IDs")
 		}
-		if _, duplicate := seenIDs[id]; duplicate {
+		if _, duplicate := seenIDs[skillID]; duplicate {
 			return parsed, rejectInput("skillIds entries must not contain duplicates")
 		}
-		seenIDs[id] = struct{}{}
+		seenIDs[skillID] = struct{}{}
+		parsed.skillIDs = append(parsed.skillIDs, skillID)
 	}
 	var ok bool
 	if parsed.useProjectSkills, ok = decodeBoolean(args["useProjectSkills"]); !ok {
@@ -222,10 +225,10 @@ func (p Provider) readAgentContext(ctx context.Context, args agentContextArgumen
 		}
 		file, err := p.Skills.Read(id)
 		if errors.Is(err, os.ErrNotExist) {
-			return result, fmt.Errorf("skill %s is not installed", id)
+			return result, fmt.Errorf("skill %d is not installed", id)
 		}
 		if err != nil {
-			return result, fmt.Errorf("read skill %s: %w", id, err)
+			return result, fmt.Errorf("read skill %d: %w", id, err)
 		}
 		if _, shadowed := projectNames[file.Name]; !shadowed {
 			result.Skills = append(result.Skills, describeSkill(file))

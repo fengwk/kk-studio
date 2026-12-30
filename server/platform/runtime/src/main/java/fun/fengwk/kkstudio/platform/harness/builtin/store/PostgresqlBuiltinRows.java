@@ -10,6 +10,7 @@ import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocationStatus;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpecJsonCodec;
 import fun.fengwk.kkstudio.harness.builtin.port.store.StreamCheckpoint;
+import fun.fengwk.kkstudio.harness.codec.InvocationValuesJson;
 import fun.fengwk.kkstudio.harness.model.provider.ModelInvocationError;
 import fun.fengwk.kkstudio.harness.model.provider.codec.ProviderResponseJsonCodec;
 
@@ -17,7 +18,6 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
-import java.util.UUID;
 import java.util.function.Function;
 
 /** Builtin 模型状态的 PostgreSQL 行映射和持久化编解码。 */
@@ -25,15 +25,15 @@ final class PostgresqlBuiltinRows {
 
   static final ModelRequestSpecJsonCodec MODEL_REQUESTS = new ModelRequestSpecJsonCodec();
   static final ProviderResponseJsonCodec MODEL_RESULTS = new ProviderResponseJsonCodec();
-  static final StrictJson JSON = StrictJson.standard();
+  static final StrictJson JSON = InvocationValuesJson.JSON;
 
   static final RowMapper<ModelInvocation> MODEL_INVOCATION =
       (resultSet, rowNumber) ->
           new ModelInvocation(
-              uuid(resultSet, "id"),
-              uuid(resultSet, "thread_id"),
-              uuid(resultSet, "turn_start_entry_id"),
-              uuid(resultSet, "request_head_entry_id"),
+              entityId(resultSet, "id"),
+              entityId(resultSet, "thread_id"),
+              entityId(resultSet, "turn_start_entry_id"),
+              entityId(resultSet, "request_head_entry_id"),
               MODEL_REQUESTS.decode(resultSet.getString("request_spec")),
               ModelInvocationStatus.valueOf(resultSet.getString("status")),
               resultSet.getInt("attempt"),
@@ -44,7 +44,7 @@ final class PostgresqlBuiltinRows {
               decodeNullable(
                   resultSet.getString("error"),
                   json -> JSON.read(json, ModelInvocationError.class, "modelInvocationError")),
-              uuid(resultSet, "result_entry_id"),
+              entityId(resultSet, "result_entry_id"),
               JSON.readList(
                   resultSet.getString("failed_attempts"),
                   ModelAttemptFailure.class,
@@ -64,8 +64,8 @@ final class PostgresqlBuiltinRows {
         : Timestamp.from(MillisecondTime.requireMillisecondPrecision(instant));
   }
 
-  private static UUID uuid(ResultSet resultSet, String column) throws SQLException {
-    return resultSet.getObject(column, UUID.class);
+  private static Long entityId(ResultSet resultSet, String column) throws SQLException {
+    return resultSet.getObject(column, Long.class);
   }
 
   private static Instant instant(ResultSet resultSet, String column) throws SQLException {

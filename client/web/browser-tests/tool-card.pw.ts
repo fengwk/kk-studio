@@ -182,12 +182,12 @@ for (const width of [1440, 360, 320]) {
     await expect(actions).toHaveAttribute('type', 'button')
     expect(await actions.getAttribute('href')).toBeNull()
     await actions.click()
-    await expect(page.getByLabel('selected thread')).toHaveText('00000000-0000-4000-8000-000000000005')
+    await expect(page.getByLabel('selected thread')).toHaveText('5')
 
     // 展开后完整参数与 prompt 可见，链接仍在 Header 操作区。
     await card.locator('.thread-disclosure-toggle').click()
     await expect(card.locator('.thread-disclosure-toggle')).toHaveAttribute('aria-expanded', 'true')
-    await expect(card.locator('.thread-tool-summary')).toContainText('thread_id=00000000-0000-4000-8000-000000000004')
+    await expect(card.locator('.thread-tool-summary')).toContainText('thread_id=4')
     await expect(card).toContainText('Keep this user text: Thread ID user-owned-marker')
     const typography = await actions.evaluate((element) => {
       const style = getComputedStyle(element)

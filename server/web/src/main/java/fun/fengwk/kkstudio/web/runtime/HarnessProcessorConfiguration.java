@@ -78,7 +78,7 @@ public class HarnessProcessorConfiguration {
 
   /** 模型 HTTP 状态策略现读通道：每次带 HTTP 状态的失败 retry 判定点按冻结 Provider 身份解析，Provider 覆盖优先于系统名单。 */
   @Bean
-  public Function<String, ModelHttpErrorPolicy> modelHttpErrorPolicyProvider(
+  public Function<Long, ModelHttpErrorPolicy> modelHttpErrorPolicyProvider(
       SystemSettingsSnapshot systemSettingsSnapshot, ProviderRepository agentProviderRepository) {
     return providerRef -> {
       SystemSettings.AiRuntime aiRuntime = systemSettingsSnapshot.get().aiRuntime();
@@ -116,7 +116,7 @@ public class HarnessProcessorConfiguration {
   public ModelProcessorConfig modelProcessorConfig(
       Supplier<ProcessorLeaseConfig> leaseConfigProvider,
       Supplier<InvocationRetryPolicy> retryPolicyProvider,
-      Function<String, ModelHttpErrorPolicy> modelHttpErrorPolicyProvider,
+      Function<Long, ModelHttpErrorPolicy> modelHttpErrorPolicyProvider,
       SystemSettingsSnapshot systemSettingsSnapshot,
       ToolHistoryActionResolver toolHistoryActionResolver,
       SpaceAccess access) {

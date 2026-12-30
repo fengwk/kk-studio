@@ -22,14 +22,12 @@ import fun.fengwk.kkstudio.platform.harness.access.HarnessVisibility;
 import fun.fengwk.kkstudio.platform.harness.builtin.query.RequestSummaryService;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessRequestSummaryController;
 
-import java.util.UUID;
-
 /** 请求摘要的 HTTP 认证资源边界。 */
 class HarnessRequestSummaryAuthorizationTest {
 
-  private static final UUID THREAD_ID = UUID.fromString("11111111-1111-1111-1111-111111111111");
+  private static final Long THREAD_ID = 9007199254741214L;
   private static final StudioPrincipal PRINCIPAL =
-      new StudioPrincipal(UUID.fromString("22222222-2222-2222-2222-222222222222"), StudioRole.USER);
+      new StudioPrincipal(9007199254741215L, StudioRole.USER);
 
   private final RequestSummaryService service = mock(RequestSummaryService.class);
   private final HarnessVisibility visibility = mock(HarnessVisibility.class);

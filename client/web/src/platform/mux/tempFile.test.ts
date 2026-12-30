@@ -6,11 +6,11 @@ import { FileOpenSchema, FileReplySchema } from '@/shared/api/generated/file_pb'
 import { MuxError, type MuxStream } from './session'
 import { queryTempUpload, readTempFile, uploadTempFile, type TempFileConnection } from './tempFile'
 
-const RECEIPT = '11111111-2222-4333-8444-555555555555'
+const RECEIPT = '9223372036854775807'
 const OPERATION = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'
 const encoder = new TextEncoder()
 
-function reply(status: string, values: { receiptId?: string; size?: bigint; sha256?: string } = {}) {
+function reply(status: string, values: { receiptId?: bigint; size?: bigint; sha256?: string } = {}) {
   return toBinary(FileReplySchema, create(FileReplySchema, { status, ...values }))
 }
 
@@ -50,7 +50,7 @@ function connectionWith(fileStream: MuxStream, route: 'Relay' | 'P2P' = 'P2P') {
 describe('temp file protobuf streams', () => {
   it('uploads FileOpen metadata with EndToEndOpen reference and returns the stream route', async () => {
     const payload = 'protobuf upload'
-    const streamValue = stream(reply('SEND'), [delimited(reply('COMPLETE', { receiptId: RECEIPT }))])
+    const streamValue = stream(reply('SEND'), [delimited(reply('COMPLETE', { receiptId: BigInt(RECEIPT) }))])
     const { connection, openStream } = connectionWith(streamValue, 'Relay')
     const file = new File([payload], 'notes.txt', { type: 'text/plain; charset=utf-8' })
     const progress: number[] = []
@@ -67,7 +67,7 @@ describe('temp file protobuf streams', () => {
   })
 
   it('queries an upload by operation reference and decodes a length-delimited FileReply', async () => {
-    const value = stream(reply('RESULT'), [delimited(reply('COMPLETE', { receiptId: RECEIPT }))])
+    const value = stream(reply('RESULT'), [delimited(reply('COMPLETE', { receiptId: BigInt(RECEIPT) }))])
     const { connection, openStream } = connectionWith(value)
 
     await expect(queryTempUpload(connection, OPERATION)).resolves.toEqual({ receiptId: RECEIPT, route: 'P2P' })
@@ -76,10 +76,10 @@ describe('temp file protobuf streams', () => {
     })
   })
 
-  const complete = delimited(reply('COMPLETE', { receiptId: RECEIPT }))
+  const complete = delimited(reply('COMPLETE', { receiptId: BigInt(RECEIPT) }))
 
   it('accepts a fragmented final reply at the 1024-byte body limit', async () => {
-    const body = reply('COMPLETE', { receiptId: RECEIPT, sha256: 'a'.repeat(1024 - complete.length + 1) })
+    const body = reply('COMPLETE', { receiptId: BigInt(RECEIPT), sha256: 'a'.repeat(1024 - complete.length + 1) })
     expect(body).toHaveLength(1024)
     const chunks = Array.from(delimited(body), byte => Uint8Array.of(byte))
     const { connection } = connectionWith(stream(reply('RESULT'), chunks))
@@ -89,7 +89,10 @@ describe('temp file protobuf streams', () => {
   it.each([
     ['missing', []],
     ['empty', [new Uint8Array(4)]],
-    ['oversized', [delimited(reply('COMPLETE', { receiptId: RECEIPT, sha256: 'a'.repeat(1024) }))]],
+    ['absent receipt ID', [delimited(reply('COMPLETE'))]],
+    ['zero receipt ID', [delimited(reply('COMPLETE', { receiptId: 0n }))]],
+    ['negative receipt ID', [delimited(reply('COMPLETE', { receiptId: -1n }))]],
+    ['oversized', [delimited(reply('COMPLETE', { receiptId: BigInt(RECEIPT), sha256: 'a'.repeat(1024) }))]],
     ['truncated', [complete.slice(0, -1)]],
     ['coalesced duplicate', [Uint8Array.of(...complete, ...complete)]],
     ['separate duplicate', [complete, complete]],

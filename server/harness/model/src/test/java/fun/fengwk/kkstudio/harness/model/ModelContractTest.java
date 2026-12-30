@@ -21,32 +21,56 @@ import java.util.Set;
 /** 模型描述、用量与成本公共契约测试。 */
 class ModelContractTest {
 
-  /** 模型描述必须使用非空 name；inputModalities 非空且不可变。 */
+  /** 模型描述必须使用正数目录 ID 与非空原生模型名；inputModalities 非空且不可变。 */
   @Test
   void enforcesDescriptorResourceAndIdentityInvariants() {
     assertThrows(
         IllegalArgumentException.class,
         () ->
             new ModelDescriptor(
-                "", "model", "model", Set.of(ModelInputModality.TEXT), true, false, false, false));
+                0L,
+                9007199254740993L,
+                "model",
+                Set.of(ModelInputModality.TEXT),
+                true,
+                false,
+                false,
+                false));
     assertThrows(
         IllegalArgumentException.class,
         () ->
             new ModelDescriptor(
-                "provider", "", "", Set.of(ModelInputModality.TEXT), true, false, false, false));
+                9007199254740994L,
+                0L,
+                "",
+                Set.of(ModelInputModality.TEXT),
+                true,
+                false,
+                false,
+                false));
     assertThrows(
         NullPointerException.class,
-        () -> new ModelDescriptor("provider", "model", "model", null, true, false, false, false));
-    assertThrows(
-        IllegalArgumentException.class,
         () ->
-            new ModelDescriptor("provider", "model", "model", Set.of(), true, false, false, false));
+            new ModelDescriptor(
+                9007199254740994L, 9007199254740993L, "model", null, true, false, false, false));
     assertThrows(
         IllegalArgumentException.class,
         () ->
             new ModelDescriptor(
-                "\u2003provider",
+                9007199254740994L,
+                9007199254740993L,
                 "model",
+                Set.of(),
+                true,
+                false,
+                false,
+                false));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            new ModelDescriptor(
+                -1L,
+                9007199254740993L,
                 "model",
                 Set.of(ModelInputModality.TEXT),
                 true,
@@ -57,19 +81,12 @@ class ModelContractTest {
         IllegalArgumentException.class,
         () ->
             new ModelDescriptor(
-                "provider/alias",
-                "model",
-                "model",
-                Set.of(ModelInputModality.TEXT),
-                true,
-                false,
-                false,
-                false));
+                1L, -1L, "model", Set.of(ModelInputModality.TEXT), true, false, false, false));
     assertDoesNotThrow(
         () ->
             new ModelDescriptor(
-                "provider",
-                "model/with/slash",
+                9007199254740994L,
+                9007199254740995L,
                 "model/with/slash",
                 Set.of(ModelInputModality.TEXT),
                 true,
@@ -84,7 +101,8 @@ class ModelContractTest {
     Set<ModelInputModality> mutable = new HashSet<>();
     mutable.add(ModelInputModality.TEXT);
     ModelDescriptor descriptor =
-        new ModelDescriptor("provider", "model", "model", mutable, true, false, false, false);
+        new ModelDescriptor(
+            9007199254740994L, 9007199254740993L, "model", mutable, true, false, false, false);
     mutable.add(ModelInputModality.IMAGE);
     assertEquals(Set.of(ModelInputModality.TEXT), descriptor.inputModalities());
   }
@@ -318,11 +336,11 @@ class ModelContractTest {
         () -> ProviderCacheControl.session(PromptCacheRetention.SHORT, null));
     assertThrows(
         IllegalArgumentException.class,
-        () -> ProviderCacheControl.session(PromptCacheRetention.SHORT, "  "));
+        () -> ProviderCacheControl.session(PromptCacheRetention.SHORT, 0L));
     ProviderCacheControl control =
-        ProviderCacheControl.session(PromptCacheRetention.LONG, "session-1");
+        ProviderCacheControl.session(PromptCacheRetention.LONG, 9007199254740993L);
     assertEquals(PromptCacheRetention.LONG, control.retention());
-    assertEquals("session-1", control.key());
+    assertEquals("9007199254740993", control.key());
   }
 
   /** session 工厂在 NONE 时忽略 sessionId 并归一化为 none()。 */
@@ -330,9 +348,9 @@ class ModelContractTest {
   void sessionFactoryNormalizesNoneRetention() {
     assertEquals(
         ProviderCacheControl.none(),
-        ProviderCacheControl.session(PromptCacheRetention.NONE, "session-ignored"));
+        ProviderCacheControl.session(PromptCacheRetention.NONE, 9007199254740994L));
     assertThrows(
         IllegalArgumentException.class,
-        () -> ProviderCacheControl.session(PromptCacheRetention.SHORT, "  "));
+        () -> ProviderCacheControl.session(PromptCacheRetention.SHORT, 0L));
   }
 }

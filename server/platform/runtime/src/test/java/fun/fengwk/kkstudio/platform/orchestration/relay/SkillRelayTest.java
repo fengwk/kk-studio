@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.orchestration.relay;
 
+import static fun.fengwk.kkstudio.platform.orchestration.OrchestrationTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -89,14 +90,14 @@ import java.util.function.Predicate;
 /** Runs the real Noise and Mux stack against an in-process Daemon that speaks skill-sync. */
 @Timeout(30)
 class SkillRelayTest {
-  private static final UUID FIRST = UUID.fromString("00000000-0000-0000-0000-000000000001");
-  private static final UUID SECOND = UUID.fromString("70000000-0000-0000-0000-000000000002");
-  // Signed UUID comparison would sort this one first.
-  private static final UUID THIRD = UUID.fromString("f0000000-0000-0000-0000-000000000003");
+  private static final Long FIRST = 1L;
+  private static final Long SECOND = 702L;
+  // Signed Long comparison would sort this one first.
+  private static final Long THIRD = 1503L;
 
-  private final UUID environmentId = UUID.randomUUID();
+  private final Long environmentId = nextId();
   private final UUID instanceId = UUID.randomUUID();
-  private final UUID ownerUser = UUID.randomUUID();
+  private final Long ownerUser = nextId();
   private final HostStamp stamp = new HostStamp(new EnvironmentId(environmentId), instanceId);
 
   private final EnvironmentHostRoutes routes = mock(EnvironmentHostRoutes.class);
@@ -160,7 +161,7 @@ class SkillRelayTest {
               return List.of(outdated, unrelated, missing);
             });
     SkillPackage staleSecond = item(SECOND, "second", content(9, 5));
-    SkillPackage revoked = item(UUID.randomUUID(), "revoked", content(8, 5));
+    SkillPackage revoked = item(nextId(), "revoked", content(8, 5));
     daemon(
         inventory(revoked, item(THIRD, "third", content(7, 5)), staleSecond),
         received ->
@@ -170,7 +171,7 @@ class SkillRelayTest {
 
     assertEquals(List.of(FIRST, SECOND, THIRD), installed.stream().map(Installed::id).toList());
     assertEquals(new Installed(THIRD, "third", sha256(large), large.length), installed.getLast());
-    assertEquals(List.of(SECOND.toString(), THIRD.toString()), plan.getRetainIdsList());
+    assertEquals(List.of(SECOND, THIRD), plan.getRetainIdsList());
     assertEquals(
         List.of(item(FIRST, "first", small), item(THIRD, "third", large)), plan.getInstallList());
     assertArrayEquals(small, archives.get(0));
@@ -304,10 +305,7 @@ class SkillRelayTest {
     daemon(
         inventory(),
         received ->
-            SkillInventory.newBuilder()
-                .setFailedId(FIRST.toString())
-                .setErrorCode("INVALID_PACKAGE")
-                .build());
+            SkillInventory.newBuilder().setFailedId(FIRST).setErrorCode("INVALID_PACKAGE").build());
 
     DomainException failed = failure(List.of(FIRST));
 
@@ -323,7 +321,7 @@ class SkillRelayTest {
         inventory(),
         received ->
             SkillInventory.newBuilder()
-                .setFailedId(FIRST.toString())
+                .setFailedId(FIRST)
                 .setErrorCode("open /home/user/token")
                 .build());
 
@@ -370,8 +368,7 @@ class SkillRelayTest {
   @Test
   void rejectsAnOversizedPackageBeforeSendingThePlan() throws Exception {
     when(plans.allowed(environmentId))
-        .thenReturn(
-            List.of(new Asset(FIRST, "first", UUID.randomUUID(), "0".repeat(64), (17L << 20) + 1)));
+        .thenReturn(List.of(new Asset(FIRST, "first", nextId(), "0".repeat(64), (17L << 20) + 1)));
     daemon(inventory(), received -> inventory());
 
     assertEquals(SkillRelay.PACKAGE_INVALID, failure(List.of(FIRST)).reason());
@@ -612,7 +609,7 @@ class SkillRelayTest {
         timeout);
   }
 
-  private DomainException failure(List<UUID> required) {
+  private DomainException failure(List<Long> required) {
     return assertThrows(DomainException.class, () -> relay.sync(stamp, required, false));
   }
 
@@ -656,13 +653,13 @@ class SkillRelayTest {
                     stamp.environmentId(), instanceId.toString(), otherOwner, grant.getValue())));
   }
 
-  private Asset asset(UUID id, String name, byte[] archive) {
-    UUID blob = UUID.randomUUID();
+  private Asset asset(Long id, String name, byte[] archive) {
+    Long blob = nextId();
     stubBlob(blob, new ByteArrayInputStream(archive));
     return new Asset(id, name, blob, sha256(archive), archive.length);
   }
 
-  private void stubBlob(UUID blob, InputStream content) {
+  private void stubBlob(Long blob, InputStream content) {
     doAnswer(call -> ((Function<InputStream, Object>) call.getArgument(2)).apply(content))
         .when(blobs)
         .withBlobStream(eq(blob), any(ReadDeadline.class), any());
@@ -771,9 +768,9 @@ class SkillRelayTest {
     return SkillInventory.newBuilder().addAllInstalled(List.of(items)).build();
   }
 
-  private static SkillPackage item(UUID id, String name, byte[] archive) {
+  private static SkillPackage item(Long id, String name, byte[] archive) {
     return SkillPackage.newBuilder()
-        .setId(id.toString())
+        .setId(id)
         .setName(name)
         .setSha256(sha256(archive))
         .setSize(archive.length)

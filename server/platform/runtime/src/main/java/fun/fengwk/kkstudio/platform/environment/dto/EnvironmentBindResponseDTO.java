@@ -10,4 +10,5 @@ public class EnvironmentBindResponseDTO {
   private String environmentName;
   @ToString.Exclude private String daemonToken;
   private String studioPublicKey;
+  private String deploymentId;
 }

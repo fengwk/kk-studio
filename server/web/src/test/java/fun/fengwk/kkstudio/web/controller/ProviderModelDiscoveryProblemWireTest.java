@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web.controller;
 
+import static fun.fengwk.kkstudio.web.WebTestIds.nextId;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.Mockito.mock;
@@ -38,7 +39,6 @@ import java.net.InetSocketAddress;
 import java.net.ProxySelector;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.UUID;
 
 class ProviderModelDiscoveryProblemWireTest {
 
@@ -62,7 +62,7 @@ class ProviderModelDiscoveryProblemWireTest {
             ProxySelector.of(null),
             new OutboundDestinationResolver(
                 () -> new OutboundDestinationPolicy("127.0.0.1"), InetAddress::getAllByName))) {
-      UUID ownerUserId = UUID.randomUUID();
+      Long ownerUserId = nextId();
       StudioPrincipal principal = new StudioPrincipal(ownerUserId, StudioRole.USER);
       ProviderRepository repository = mock(ProviderRepository.class);
       when(repository.getByName(ownerUserId, "fixture"))

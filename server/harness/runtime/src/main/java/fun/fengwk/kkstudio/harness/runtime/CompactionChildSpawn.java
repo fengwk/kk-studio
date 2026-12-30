@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.runtime;
 
+import fun.fengwk.kkstudio.harness.api.command.CommandKeyKind;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionMode;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
@@ -22,7 +23,6 @@ import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.time.Instant;
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * 压缩子执行的启动：自动压缩与手动压缩共用，直接写入同 Session 的压缩分支、首条命令与 {@link JoinDelivery#SETTLE_OWNER_TURN} Join。
@@ -53,9 +53,9 @@ public final class CompactionChildSpawn {
       driverRegistry.validate(childSettings.execution());
     }
 
-    UUID sessionId = parentThread.sessionId();
-    UUID threadId = tx.nextId();
-    UUID joinId = tx.nextId();
+    Long sessionId = parentThread.sessionId();
+    Long threadId = tx.nextId();
+    Long joinId = tx.nextId();
 
     String prompt = CompactionBranchPrompts.instruction(resolved.outputBudget());
     CustomMessageCommandPayload payload =
@@ -63,7 +63,7 @@ public final class CompactionChildSpawn {
     String requestHash = ThreadCommandPayloadJsonCodec.requestHash(payload);
     Instant now = tx.now();
 
-    UUID settingsEntryId = tx.nextId();
+    Long settingsEntryId = tx.nextId();
     tx.entries()
         .insert(
             new Entry(
@@ -91,7 +91,17 @@ public final class CompactionChildSpawn {
             now,
             now);
     tx.threads().insert(thread);
-    var command = ThreadInputs.accept(tx, thread, payload, joinId, requestHash, null, false, now);
+    var command =
+        ThreadInputs.accept(
+            tx,
+            thread,
+            payload,
+            CommandKeyKind.SUBAGENT_INPUT,
+            CommandKeyKind.SUBAGENT_INPUT.forInvocation(joinId),
+            requestHash,
+            null,
+            false,
+            now);
     tx.joins()
         .insert(
             new ThreadJoin(

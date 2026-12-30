@@ -49,7 +49,6 @@ import java.lang.reflect.Proxy;
 import java.time.Clock;
 import java.time.ZoneOffset;
 import java.util.List;
-import java.util.UUID;
 import java.util.function.Function;
 
 /**
@@ -78,7 +77,7 @@ class HarnessRuntimeStopIdleTest {
     var stopped = runtime.findThreadState(baseline.threadId()).orElseThrow();
     assertEquals(0, receipt.cancelledCommandCount());
     assertEquals(1L, stopped.version());
-    UUID boundaryId = assertStopControlBoundary(pathOf(baseline.threadId()));
+    Long boundaryId = assertStopControlBoundary(pathOf(baseline.threadId()));
     assertEquals(boundaryId, receipt.stopBoundaryEntryId());
     assertEquals(boundaryId, stopped.headEntryId());
     assertEquals(0, store.transaction(tx -> tx.entries().loadPathMetrics(boundaryId)).turnCount());
@@ -103,7 +102,7 @@ class HarnessRuntimeStopIdleTest {
     store.transaction(
         tx -> {
           ThreadState thread = tx.threads().lock(baseline.threadId()).orElseThrow();
-          UUID userId = tx.nextId();
+          Long userId = tx.nextId();
           tx.entries()
               .insert(
                   HarnessRuntimeTestSupport.userMessageEntry(
@@ -130,12 +129,12 @@ class HarnessRuntimeStopIdleTest {
   @Test
   void idleWithQueuedCommandsCancelsAllAtOneNowAndBumpsVersionExactlyOnce() {
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
-    seedQueuedCommand(store, baseline.threadId(), 1L, userMessagePayload("a"), TestIds.id(1));
-    seedQueuedCommand(store, baseline.threadId(), 2L, userMessagePayload("b"), TestIds.id(2));
+    seedQueuedCommand(store, baseline.threadId(), 1L, userMessagePayload("a"), TestIds.key(1));
+    seedQueuedCommand(store, baseline.threadId(), 2L, userMessagePayload("b"), TestIds.key(2));
     StopResult result =
         runtime.stopTurn(
             TurnControlCommands.stop(
-                runtime, new StopCommand(baseline.threadId(), TestIds.id(1), 0)));
+                runtime, new StopCommand(baseline.threadId(), TestIds.key(1), 0)));
     assertFalse(result.replayed());
     assertEquals(2, targetReceipt(result).cancelledCommandCount());
     // 取消 Command 与写入停止边界在同一个事务里共用一次 version 递增（绝不两次）。
@@ -157,7 +156,7 @@ class HarnessRuntimeStopIdleTest {
               tx ->
                   tx.commands()
                       .findByIdempotencyKey(
-                          baseline.threadId(), id == 1 ? TestIds.id(1) : TestIds.id(2))
+                          baseline.threadId(), id == 1 ? TestIds.key(1) : TestIds.key(2))
                       .orElseThrow());
       assertEquals(ThreadCommandState.CANCELLED, command.state());
       assertEquals(T3, command.cancelledAt());
@@ -185,12 +184,12 @@ class HarnessRuntimeStopIdleTest {
   @Test
   void idleWithCommandsAndWorkBumpsVersionAndDeletesTheWorkRow() {
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
-    seedQueuedCommand(store, baseline.threadId(), 1L, userMessagePayload("a"), TestIds.id(1));
+    seedQueuedCommand(store, baseline.threadId(), 1L, userMessagePayload("a"), TestIds.key(1));
     seedThreadWork(store, baseline.threadId());
     StopResult result =
         runtime.stopTurn(
             TurnControlCommands.stop(
-                runtime, new StopCommand(baseline.threadId(), TestIds.id(1), 0)));
+                runtime, new StopCommand(baseline.threadId(), TestIds.key(1), 0)));
     assertEquals(1, targetReceipt(result).cancelledCommandCount());
     assertEquals(1L, result.thread().version());
     assertEquals(
@@ -205,7 +204,7 @@ class HarnessRuntimeStopIdleTest {
         store.transaction(
             tx ->
                 tx.commands()
-                    .findByIdempotencyKey(baseline.threadId(), TestIds.id(1))
+                    .findByIdempotencyKey(baseline.threadId(), TestIds.key(1))
                     .orElseThrow());
     assertEquals(ThreadCommandState.CANCELLED, command.state());
   }
@@ -214,7 +213,7 @@ class HarnessRuntimeStopIdleTest {
   @Test
   void deleteFailureRollsBackCommandsVersionEntriesAndWorkDeletion() {
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
-    seedQueuedCommand(store, baseline.threadId(), 1L, userMessagePayload("a"), TestIds.id(1));
+    seedQueuedCommand(store, baseline.threadId(), 1L, userMessagePayload("a"), TestIds.key(1));
     seedThreadWork(store, baseline.threadId());
     HarnessRuntime failingRuntime =
         runtime(storeFailingDeleteWork(store), Clock.fixed(T3, ZoneOffset.UTC));
@@ -223,7 +222,7 @@ class HarnessRuntimeStopIdleTest {
         () ->
             failingRuntime.stopTurn(
                 TurnControlCommands.stop(
-                    failingRuntime, new StopCommand(baseline.threadId(), TestIds.id(1), 0))));
+                    failingRuntime, new StopCommand(baseline.threadId(), TestIds.key(1), 0))));
     ThreadState thread =
         store.transaction(tx -> tx.threads().lock(baseline.threadId()).orElseThrow());
     assertEquals(0L, thread.version());
@@ -235,7 +234,7 @@ class HarnessRuntimeStopIdleTest {
         store.transaction(
             tx ->
                 tx.commands()
-                    .findByIdempotencyKey(baseline.threadId(), TestIds.id(1))
+                    .findByIdempotencyKey(baseline.threadId(), TestIds.key(1))
                     .orElseThrow());
     assertEquals(ThreadCommandState.QUEUED, command.state());
     assertTrue(
@@ -252,11 +251,11 @@ class HarnessRuntimeStopIdleTest {
   @Test
   void ownOpenTurnWithoutLiveExecutionIsClosedInsideItself() {
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
-    UUID turnStartId =
+    Long turnStartId =
         store.transaction(
             tx -> {
               ThreadState thread = tx.threads().lock(baseline.threadId()).orElseThrow();
-              UUID turnStart = tx.nextId();
+              Long turnStart = tx.nextId();
               tx.entries()
                   .insert(
                       HarnessRuntimeTestSupport.turnStartEntry(
@@ -265,7 +264,7 @@ class HarnessRuntimeStopIdleTest {
                           baseline.rootEntryId(),
                           T3,
                           baseline.threadId()));
-              UUID userId = tx.nextId();
+              Long userId = tx.nextId();
               tx.entries()
                   .insert(
                       HarnessRuntimeTestSupport.userMessageEntry(
@@ -276,7 +275,7 @@ class HarnessRuntimeStopIdleTest {
     StopResult result =
         runtime.stopTurn(
             TurnControlCommands.stop(
-                runtime, new StopCommand(baseline.threadId(), TestIds.id(1), 1)));
+                runtime, new StopCommand(baseline.threadId(), TestIds.key(1), 1)));
 
     assertFalse(result.replayed());
     // 打开 turn 已让 version 前进一次，停止边界再前进一次（一次 Stop 只加一次）。
@@ -300,11 +299,11 @@ class HarnessRuntimeStopIdleTest {
   @Test
   void ownOpenTurnWithCompleteAssistantResultIsClosedByReusingIt() {
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
-    UUID turnStartId =
+    Long turnStartId =
         store.transaction(
             tx -> {
               ThreadState thread = tx.threads().lock(baseline.threadId()).orElseThrow();
-              UUID turnStart = tx.nextId();
+              Long turnStart = tx.nextId();
               tx.entries()
                   .insert(
                       HarnessRuntimeTestSupport.turnStartEntry(
@@ -313,12 +312,12 @@ class HarnessRuntimeStopIdleTest {
                           baseline.rootEntryId(),
                           T3,
                           baseline.threadId()));
-              UUID userId = tx.nextId();
+              Long userId = tx.nextId();
               tx.entries()
                   .insert(
                       HarnessRuntimeTestSupport.userMessageEntry(
                           userId, baseline.sessionId(), turnStart, T3));
-              UUID assistantId = tx.nextId();
+              Long assistantId = tx.nextId();
               tx.entries()
                   .insert(
                       HarnessRuntimeTestSupport.assistantEntry(
@@ -330,7 +329,7 @@ class HarnessRuntimeStopIdleTest {
     StopResult result =
         runtime.stopTurn(
             TurnControlCommands.stop(
-                runtime, new StopCommand(baseline.threadId(), TestIds.id(1), 1)));
+                runtime, new StopCommand(baseline.threadId(), TestIds.key(1), 1)));
 
     assertFalse(result.replayed());
     assertEquals(2L, result.thread().version());
@@ -359,11 +358,11 @@ class HarnessRuntimeStopIdleTest {
   @Test
   void ownOpenInputTurnWithoutInputIsClosedAsHistoryCutBeforeTheStopBoundary() {
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
-    UUID turnStartId =
+    Long turnStartId =
         store.transaction(
             tx -> {
               ThreadState thread = tx.threads().lock(baseline.threadId()).orElseThrow();
-              UUID turnStart = tx.nextId();
+              Long turnStart = tx.nextId();
               tx.entries()
                   .insert(
                       HarnessRuntimeTestSupport.turnStartEntry(
@@ -379,7 +378,7 @@ class HarnessRuntimeStopIdleTest {
     StopResult result =
         runtime.stopTurn(
             TurnControlCommands.stop(
-                runtime, new StopCommand(baseline.threadId(), TestIds.id(1), 1)));
+                runtime, new StopCommand(baseline.threadId(), TestIds.key(1), 1)));
 
     assertFalse(result.replayed());
     assertEquals(2L, result.thread().version());
@@ -401,11 +400,11 @@ class HarnessRuntimeStopIdleTest {
   @Test
   void ownOpenTurnWithUnansweredToolCallAndNoSiblingFailsClosed() {
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
-    UUID headId =
+    Long headId =
         store.transaction(
             tx -> {
               ThreadState thread = tx.threads().lock(baseline.threadId()).orElseThrow();
-              UUID turnStart = tx.nextId();
+              Long turnStart = tx.nextId();
               tx.entries()
                   .insert(
                       HarnessRuntimeTestSupport.turnStartEntry(
@@ -414,12 +413,12 @@ class HarnessRuntimeStopIdleTest {
                           baseline.rootEntryId(),
                           T3,
                           baseline.threadId()));
-              UUID userId = tx.nextId();
+              Long userId = tx.nextId();
               tx.entries()
                   .insert(
                       HarnessRuntimeTestSupport.userMessageEntry(
                           userId, baseline.sessionId(), turnStart, T3));
-              UUID assistantId = tx.nextId();
+              Long assistantId = tx.nextId();
               tx.entries()
                   .insert(
                       HarnessRuntimeTestSupport.assistantEntry(
@@ -434,7 +433,7 @@ class HarnessRuntimeStopIdleTest {
             () ->
                 runtime.stopTurn(
                     TurnControlCommands.stop(
-                        runtime, new StopCommand(baseline.threadId(), TestIds.id(1), 1))));
+                        runtime, new StopCommand(baseline.threadId(), TestIds.key(1), 1))));
     assertTrue(error.getMessage().contains("assistant tool calls require matching tool siblings"));
     ThreadState thread =
         store.transaction(tx -> tx.threads().find(baseline.threadId()).orElseThrow());
@@ -446,7 +445,7 @@ class HarnessRuntimeStopIdleTest {
   }
 
   /** 断言路径末尾是纯控制 STOP 边界 Entry（无伪造 TURN_START/TURN_END），并返回其 Entry id。 */
-  private UUID assertStopControlBoundary(EntryPath path) {
+  private Long assertStopControlBoundary(EntryPath path) {
     Entry head = path.head();
     StopPayload stop = assertInstanceOf(StopPayload.class, head.payload());
     assertEquals(TurnEndReason.USER_STOP, stop.reason());
@@ -460,7 +459,7 @@ class HarnessRuntimeStopIdleTest {
     return head.id();
   }
 
-  private EntryPath pathOf(UUID threadId) {
+  private EntryPath pathOf(Long threadId) {
     return store.transaction(
         tx -> {
           ThreadState thread = tx.threads().lock(threadId).orElseThrow();

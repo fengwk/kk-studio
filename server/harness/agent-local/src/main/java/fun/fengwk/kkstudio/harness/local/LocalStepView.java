@@ -58,7 +58,8 @@ public record LocalStepView(List<Content> contents, List<JobView> jobs) {
                   job.startedAt(),
                   job.deadlineAt(),
                   job.endedAt(),
-                  false);
+                  false,
+                  job.source());
             })
         .toList();
   }

@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.platform.harness.access;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Optional;
-import java.util.UUID;
 
 /** Managed workspace commits associated with public TURN_END entries. */
 public interface WorkspaceVersions {
@@ -32,20 +31,20 @@ public interface WorkspaceVersions {
   }
 
   /** Reads commit and missing reason in a single database query for branch callers needing both. */
-  Optional<Snapshot> findSnapshot(UUID sessionId, UUID turnEndEntryId);
+  Optional<Snapshot> findSnapshot(Long sessionId, Long turnEndEntryId);
 
   /**
    * Commit captured exactly for this turn end; empty while pending, when unavailable or unrecorded.
    */
-  default Optional<String> findCommit(UUID sessionId, UUID turnEndEntryId) {
+  default Optional<String> findCommit(Long sessionId, Long turnEndEntryId) {
     return findSnapshot(sessionId, turnEndEntryId).map(Snapshot::commitId);
   }
 
   /** Explicit reason why no reliable commit is available; empty while capture is still pending. */
-  default Optional<String> findMissingReason(UUID sessionId, UUID turnEndEntryId) {
+  default Optional<String> findMissingReason(Long sessionId, Long turnEndEntryId) {
     return findSnapshot(sessionId, turnEndEntryId).map(Snapshot::missingReason);
   }
 
   /** Whether an unresolved capture is still pending for the public root Thread's workspace. */
-  boolean isPending(UUID threadId);
+  boolean isPending(Long threadId);
 }

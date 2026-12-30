@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.harness.local;
 
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedThreadBaseline;
+import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.connectEnvironment;
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.jdbc;
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.localPreparation;
@@ -82,7 +83,7 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
         public Prepared<PreparedPlan> prepare(
             Execution execution,
             LocalTurnPlan plan,
-            UUID cut,
+            Long cut,
             String summary,
             List<LocalTurnPlan.Input> history) {
           return new Prepared<>(
@@ -115,12 +116,12 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
   @Test
   void stopWakesBackingOffStartedLocalTurnImmediatelyAndPreservesUnconfirmedExit() {
     HarnessStore store = resetStore();
-    EnvironmentId env = EnvironmentId.of(UUID.randomUUID());
+    EnvironmentId env = EnvironmentId.of(nextTestId());
     seedEnvironment(env.value());
     UUID node = UUID.randomUUID();
     Route route = new Route(env.value(), UUID.randomUUID(), UUID.randomUUID());
     connectEnvironment(env, node, route.instance(), route.generation());
-    UUID runId = UUID.randomUUID();
+    Long runId = nextTestId();
     Seed seed = seedLocalTurn(store, env, runId, localPreparation(env));
 
     List<Control> sent = new CopyOnWriteArrayList<>();
@@ -132,7 +133,7 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
           }
 
           @Override
-          public Snapshot exchange(UUID id, String requestId, UUID executionId, Control control) {
+          public Snapshot exchange(Long id, String requestId, Long executionId, Control control) {
             sent.add(control);
             return new Snapshot(
                 State.RUNNING,
@@ -150,7 +151,7 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
 
           @Override
           public LocalTurnGateway.Stream subscribe(
-              UUID id, UUID executionId, String epoch, long cursor) {
+              Long id, Long executionId, String epoch, long cursor) {
             throw new AssertionError("no events to subscribe");
           }
         };
@@ -206,12 +207,12 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
   @Test
   void stopCleansUpProvablyUnstartedLocalTurnWithoutOrphanWork() {
     HarnessStore store = resetStore();
-    EnvironmentId env = EnvironmentId.of(UUID.randomUUID());
+    EnvironmentId env = EnvironmentId.of(nextTestId());
     seedEnvironment(env.value());
     UUID node = UUID.randomUUID();
     Route route = new Route(env.value(), UUID.randomUUID(), UUID.randomUUID());
     connectEnvironment(env, node, route.instance(), route.generation());
-    UUID runId = UUID.randomUUID();
+    Long runId = nextTestId();
     Seed seed = seedLocalTurn(store, env, runId, localPreparation(env));
 
     ClaimedWork initialClaim = claimNext(store, node, Duration.ofMinutes(2)).orElseThrow();
@@ -269,12 +270,12 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
   @Test
   void stopOnAuthorizedNotOfferedTurnKeepsExitFactAndWakesWorkerToConfirmNotStarted() {
     HarnessStore store = resetStore();
-    EnvironmentId env = EnvironmentId.of(UUID.randomUUID());
+    EnvironmentId env = EnvironmentId.of(nextTestId());
     seedEnvironment(env.value());
     UUID node = UUID.randomUUID();
     Route route = new Route(env.value(), UUID.randomUUID(), UUID.randomUUID());
     connectEnvironment(env, node, route.instance(), route.generation());
-    UUID runId = UUID.randomUUID();
+    Long runId = nextTestId();
     Seed seed = seedLocalTurn(store, env, runId, localPreparation(env));
 
     List<Control> sent = new CopyOnWriteArrayList<>();
@@ -286,14 +287,14 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
           }
 
           @Override
-          public Snapshot exchange(UUID id, String requestId, UUID executionId, Control control) {
+          public Snapshot exchange(Long id, String requestId, Long executionId, Control control) {
             sent.add(control);
             throw new AssertionError("authorized unoffered stopped turn must not call Daemon");
           }
 
           @Override
           public LocalTurnGateway.Stream subscribe(
-              UUID id, UUID executionId, String epoch, long cursor) {
+              Long id, Long executionId, String epoch, long cursor) {
             throw new AssertionError("no events to subscribe");
           }
         };
@@ -352,12 +353,12 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
   @Test
   void stopOnLogicallyClosedTurnAwaitingExitWakesBackingOffWork() {
     HarnessStore store = resetStore();
-    EnvironmentId env = EnvironmentId.of(UUID.randomUUID());
+    EnvironmentId env = EnvironmentId.of(nextTestId());
     seedEnvironment(env.value());
     UUID node = UUID.randomUUID();
     Route route = new Route(env.value(), UUID.randomUUID(), UUID.randomUUID());
     connectEnvironment(env, node, route.instance(), route.generation());
-    UUID runId = UUID.randomUUID();
+    Long runId = nextTestId();
     Seed seed = seedLocalTurn(store, env, runId, localPreparation(env));
 
     List<Control> sent = new CopyOnWriteArrayList<>();
@@ -369,7 +370,7 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
           }
 
           @Override
-          public Snapshot exchange(UUID id, String requestId, UUID executionId, Control control) {
+          public Snapshot exchange(Long id, String requestId, Long executionId, Control control) {
             sent.add(control);
             return new Snapshot(
                 State.RUNNING,
@@ -387,7 +388,7 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
 
           @Override
           public LocalTurnGateway.Stream subscribe(
-              UUID id, UUID executionId, String epoch, long cursor) {
+              Long id, Long executionId, String epoch, long cursor) {
             throw new AssertionError("no events to subscribe");
           }
         };
@@ -469,22 +470,22 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
   @Test
   void stopRootWithMultipleLocalChildrenObeysWorkLockOrderEvenInReverseRunIdOrder() {
     HarnessStore store = resetStore();
-    EnvironmentId env = EnvironmentId.of(UUID.randomUUID());
+    EnvironmentId env = EnvironmentId.of(nextTestId());
     seedEnvironment(env.value());
     UUID node = UUID.randomUUID();
     Route route = new Route(env.value(), UUID.randomUUID(), UUID.randomUUID());
     connectEnvironment(env, node, route.instance(), route.generation());
 
-    UUID parentThread = seedThreadBaseline(store).threadId();
+    Long parentThread = seedThreadBaseline(store).threadId();
     // 故意让后创建的子节点持有更大 runId，contexts.reversed() 先收敛较大 runId 再收敛较小 runId。
-    UUID lowRunId = UUID.fromString("00000001-0000-4000-8000-000000000001");
-    UUID highRunId = UUID.fromString("ffffffff-ffff-4fff-8fff-ffffffffffff");
-    UUID unstartedRunId = UUID.fromString("88888888-8888-4888-8888-888888888888");
+    Long lowRunId = 0L;
+    Long highRunId = 16777215L;
+    Long unstartedRunId = 8947848L;
     Seed firstChild = seedLocalTurn(store, env, lowRunId, localPreparation(env));
     Seed secondChild = seedLocalTurn(store, env, highRunId, localPreparation(env));
     Seed thirdChild = seedLocalTurn(store, env, unstartedRunId, localPreparation(env));
 
-    for (UUID childId :
+    for (Long childId :
         List.of(firstChild.threadId(), secondChild.threadId(), thirdChild.threadId())) {
       jdbc()
           .update(
@@ -550,12 +551,12 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
   @Test
   void stopRacingBeforeStartBlocksStartAndReleasesClaimImmediately() throws Exception {
     HarnessStore store = resetStore();
-    EnvironmentId env = EnvironmentId.of(UUID.randomUUID());
+    EnvironmentId env = EnvironmentId.of(nextTestId());
     seedEnvironment(env.value());
     UUID node = UUID.randomUUID();
     Route route = new Route(env.value(), UUID.randomUUID(), UUID.randomUUID());
     connectEnvironment(env, node, route.instance(), route.generation());
-    UUID runId = UUID.randomUUID();
+    Long runId = nextTestId();
     Seed seed = seedLocalTurn(store, env, runId, localPreparation(env));
 
     CountDownLatch attachEntered = new CountDownLatch(1);
@@ -569,7 +570,7 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
           }
 
           @Override
-          public Snapshot exchange(UUID id, String requestId, UUID executionId, Control control)
+          public Snapshot exchange(Long id, String requestId, Long executionId, Control control)
               throws InterruptedException {
             sent.add(control);
             if (control instanceof Attach) {
@@ -593,7 +594,7 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
 
           @Override
           public LocalTurnGateway.Stream subscribe(
-              UUID id, UUID executionId, String epoch, long cursor) {
+              Long id, Long executionId, String epoch, long cursor) {
             throw new AssertionError("no events to subscribe");
           }
         };
@@ -644,12 +645,12 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
   @Test
   void heartbeatPreventsLeaseExpiryAndConcurrentOverlapDuringSlowRpc() throws Exception {
     HarnessStore store = resetStore();
-    EnvironmentId env = EnvironmentId.of(UUID.randomUUID());
+    EnvironmentId env = EnvironmentId.of(nextTestId());
     seedEnvironment(env.value());
     UUID node = UUID.randomUUID();
     Route route = new Route(env.value(), UUID.randomUUID(), UUID.randomUUID());
     connectEnvironment(env, node, route.instance(), route.generation());
-    UUID runId = UUID.randomUUID();
+    Long runId = nextTestId();
     seedLocalTurn(store, env, runId, localPreparation(env));
 
     CountDownLatch attachEntered = new CountDownLatch(1);
@@ -662,7 +663,7 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
           }
 
           @Override
-          public Snapshot exchange(UUID id, String requestId, UUID executionId, Control control)
+          public Snapshot exchange(Long id, String requestId, Long executionId, Control control)
               throws InterruptedException {
             if (control instanceof Attach) {
               attachEntered.countDown();
@@ -684,7 +685,7 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
 
           @Override
           public LocalTurnGateway.Stream subscribe(
-              UUID id, UUID executionId, String epoch, long cursor) {
+              Long id, Long executionId, String epoch, long cursor) {
             throw new AssertionError("no events to subscribe");
           }
         };
@@ -722,12 +723,12 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
   @Test
   void handoverWorkInterruptsInFlightWorkerAndReleasesClaimImmediately() throws Exception {
     HarnessStore store = resetStore();
-    EnvironmentId env = EnvironmentId.of(UUID.randomUUID());
+    EnvironmentId env = EnvironmentId.of(nextTestId());
     seedEnvironment(env.value());
     UUID node = UUID.randomUUID();
     Route route = new Route(env.value(), UUID.randomUUID(), UUID.randomUUID());
     connectEnvironment(env, node, route.instance(), route.generation());
-    UUID runId = UUID.randomUUID();
+    Long runId = nextTestId();
     seedLocalTurn(store, env, runId, localPreparation(env));
 
     CountDownLatch attachEntered = new CountDownLatch(1);
@@ -740,7 +741,7 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
           }
 
           @Override
-          public Snapshot exchange(UUID id, String requestId, UUID executionId, Control control)
+          public Snapshot exchange(Long id, String requestId, Long executionId, Control control)
               throws InterruptedException {
             if (control instanceof Attach) {
               attachEntered.countDown();
@@ -762,7 +763,7 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
 
           @Override
           public LocalTurnGateway.Stream subscribe(
-              UUID id, UUID executionId, String epoch, long cursor) {
+              Long id, Long executionId, String epoch, long cursor) {
             throw new AssertionError("no events to subscribe");
           }
         };
@@ -827,7 +828,7 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
   }
 
   private static Event event(
-      UUID turn, String epoch, long cursor, EventKind kind, String json, boolean exited) {
+      Long turn, String epoch, long cursor, EventKind kind, String json, boolean exited) {
     if (json != null) {
       var frame = (ObjectNode) HarnessJson.STRICT_DECIMAL.readTree(json);
       frame.put("streamEpoch", epoch);

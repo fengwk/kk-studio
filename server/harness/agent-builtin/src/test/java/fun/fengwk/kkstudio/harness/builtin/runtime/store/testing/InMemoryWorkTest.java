@@ -5,6 +5,7 @@ import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.T2;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.inTransaction;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedThreadBaseline;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -37,7 +38,7 @@ class InMemoryWorkTest extends HarnessStoreWorkContract {
   private static final Instant CLOCK = Instant.ofEpochMilli(1_700_000_000_000L);
 
   /** 当前持有有效 READY 连接租约的环境；由契约 hook 改写，供读取投影判定环境是否上线。 */
-  private final Set<UUID> readyEnvironments = new HashSet<>();
+  private final Set<Long> readyEnvironments = new HashSet<>();
 
   @Override
   protected HarnessStore createStore() {
@@ -82,7 +83,7 @@ class InMemoryWorkTest extends HarnessStoreWorkContract {
   @Test
   void toolProjectionUsesFrozenNameAndWorkDeadlineWithBooleanEnvironment() {
     SeededTool seeded = seedTool(store);
-    EnvironmentId environment = EnvironmentId.of(UUID.randomUUID());
+    EnvironmentId environment = EnvironmentId.of(id(1001));
     InMemoryHarnessStore memory = (InMemoryBuiltinHarnessStore) store;
     WorkTarget target = new WorkTarget(WorkTargetType.TOOL, seeded.toolId());
     inTransaction(

@@ -21,7 +21,6 @@ import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 
 import java.time.Clock;
 import java.time.ZoneOffset;
-import java.util.UUID;
 
 /** Thread YOLO 开关的作用域与委派子 Thread 的关系。 */
 class HarnessRuntimeYoloPolicyTest {
@@ -83,18 +82,25 @@ class HarnessRuntimeYoloPolicyTest {
             new TurnCommand.Start(
                 root.threadId(),
                 TestIds.id(700),
-                TestIds.id(706),
+                TestIds.key(706),
                 root.rootEntryId(),
                 null,
                 AgentMessage.user("delegate"),
                 frozen.agent(),
                 frozen.placement(),
-                new UUID(0L, 999L)),
+                TestIds.id(999L)),
             AcceptancePreflight.IDENTITY);
-    UUID invocation = TestIds.id(3001);
+    Long invocation = TestIds.id(3001);
     SubagentTaskRequest request =
         new SubagentTaskRequest(
-            invocation, root.threadId(), "child work", "assistant", null, "child", null);
+            invocation,
+            root.threadId(),
+            "child work",
+            "assistant",
+            null,
+            "child",
+            null,
+            TestIds.id(100_000L + (invocation)));
 
     SubagentTaskReceipt first = runtime.startSubagentTask(start(request, root.rootEntryId()));
     ThreadState created = thread(first.threadId());
@@ -110,15 +116,22 @@ class HarnessRuntimeYoloPolicyTest {
   }
 
   private ThreadState startChild(
-      UUID parentThreadId, UUID parentHead, UUID invocation, String prompt) {
+      Long parentThreadId, Long parentHead, Long invocation, String prompt) {
     SubagentTaskRequest request =
         new SubagentTaskRequest(
-            invocation, parentThreadId, prompt, "assistant", null, "child", null);
+            invocation,
+            parentThreadId,
+            prompt,
+            "assistant",
+            null,
+            "child",
+            null,
+            TestIds.id(100_000L + (invocation)));
     SubagentTaskReceipt receipt = runtime.startSubagentTask(start(request, parentHead));
     return thread(receipt.threadId());
   }
 
-  private static SubagentTaskStart start(SubagentTaskRequest request, UUID parentHead) {
+  private static SubagentTaskStart start(SubagentTaskRequest request, Long parentHead) {
     return new SubagentTaskStart(
         request,
         parentHead,
@@ -138,7 +151,7 @@ class HarnessRuntimeYoloPolicyTest {
                 null));
   }
 
-  private ThreadState thread(UUID threadId) {
+  private ThreadState thread(Long threadId) {
     return store.transaction(tx -> tx.threads().find(threadId).orElseThrow());
   }
 }

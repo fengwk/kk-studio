@@ -9,7 +9,6 @@ import fun.fengwk.kkstudio.common.json.JsonValues;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.UUID;
 
 /** {@code plugin_configuration} 存取：每个所有者的每个已安装 Plugin 一行当前普通配置。 */
 @Repository
@@ -30,7 +29,7 @@ public class PluginConfigurationRepository {
     this.jdbc = Objects.requireNonNull(jdbc, "jdbc");
   }
 
-  public List<PluginConfigurationRow> findAll(UUID ownerUserId) {
+  public List<PluginConfigurationRow> findAll(Long ownerUserId) {
     return jdbc.sql(
             "select "
                 + SELECT_COLUMNS
@@ -40,7 +39,7 @@ public class PluginConfigurationRepository {
         .list();
   }
 
-  public Optional<PluginConfigurationRow> find(UUID ownerUserId, String pluginId) {
+  public Optional<PluginConfigurationRow> find(Long ownerUserId, String pluginId) {
     return jdbc.sql(
             "select "
                 + SELECT_COLUMNS
@@ -52,7 +51,7 @@ public class PluginConfigurationRepository {
   }
 
   /** 在当前事务内锁定配置行，串行化该所有者该插件的配置与认证写入。 */
-  public Optional<PluginConfigurationRow> lock(UUID ownerUserId, String pluginId) {
+  public Optional<PluginConfigurationRow> lock(Long ownerUserId, String pluginId) {
     return jdbc.sql(
             "select "
                 + SELECT_COLUMNS
@@ -65,7 +64,7 @@ public class PluginConfigurationRepository {
   }
 
   /** 首次写入时初始化本用户的配置行；已有行保持不变。 */
-  public void insertIfMissing(UUID ownerUserId, String pluginId, String valuesJson) {
+  public void insertIfMissing(Long ownerUserId, String pluginId, String valuesJson) {
     jdbc.sql(
             "insert into plugin_configuration ("
                 + INSERT_COLUMNS
@@ -79,7 +78,7 @@ public class PluginConfigurationRepository {
 
   /** 以 version CAS 保存普通配置；未命中返回 false。 */
   public boolean update(
-      UUID ownerUserId, String pluginId, long expectedVersion, String valuesJson) {
+      Long ownerUserId, String pluginId, long expectedVersion, String valuesJson) {
     return jdbc.sql(
                 "update plugin_configuration set config = cast(:valuesJson as jsonb),"
                     + " version = version + 1, updated_at = current_timestamp"

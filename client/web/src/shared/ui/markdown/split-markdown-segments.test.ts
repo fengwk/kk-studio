@@ -63,6 +63,16 @@ describe('splitMarkdownSegments', () => {
     expect(splitMarkdownSegments(source)).toEqual([{ type: 'markdown', content: source, key: 'md-0' }])
   })
 
+  it('keeps line-start inline code and emits stable distinct keys for repeated diagrams', () => {
+    const diagram = '```mermaid\ngraph TD; A-->B\n```'
+    const source = `\`\`\`inline\`\`\`\n\n${diagram}\n\n${diagram}`
+    const diagrams = (text: string) => splitMarkdownSegments(text).filter(segment => segment.type === 'viz')
+    expect(splitMarkdownSegments(source)[0]?.content).toContain('```inline```')
+    const keys = diagrams(source).map(segment => segment.key)
+    expect(new Set(keys).size).toBe(2)
+    expect(diagrams(`${source}\n\ntail`).map(segment => segment.key)).toEqual(keys)
+  })
+
   it('splits mixed fences and keeps surrounding markdown stable for tail growth', () => {
     const base = [
       'hello',

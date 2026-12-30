@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.model;
 
+import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -13,11 +14,9 @@ import fun.fengwk.kkstudio.platform.storage.ReadDeadline;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobContent;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.UUID;
 
 /** 不依赖数据库与对象存储的模型视图：原图直通，其他档位按真实规则缩放并把视图字节登记到同一个内容桩。 */
 public final class TestImageModelViews {
@@ -30,7 +29,7 @@ public final class TestImageModelViews {
     when(service.resolve(any(), anyString(), anyLong(), any()))
         .thenAnswer(
             call -> {
-              UUID blobId = call.getArgument(0);
+              Long blobId = call.getArgument(0);
               ImageInputTier tier = call.getArgument(3);
               if (tier.isOriginal()) {
                 // 原图视图与存储字节完全相同；物化测试可以使用非图片字节验证读取与预算。
@@ -53,7 +52,7 @@ public final class TestImageModelViews {
   private static ProviderImageModelViewService.ModelView create(
       StorageBlobContentService contentService,
       String key,
-      UUID blobId,
+      Long blobId,
       String mediaType,
       ImageInputTier tier) {
     long maxBytes = ProviderResourceMaterializer.maxInlineBlobBytes();
@@ -63,8 +62,7 @@ public final class TestImageModelViews {
             .getBytes();
     ProviderImageScaler.Scaled scaled =
         ProviderImageScaler.scale(mediaType, source, tier, maxBytes);
-    UUID viewId =
-        scaled.resized() ? UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)) : blobId;
+    Long viewId = scaled.resized() ? nextTestId() : blobId;
     if (scaled.resized()) {
       doReturn(
               new StorageBlobContent(

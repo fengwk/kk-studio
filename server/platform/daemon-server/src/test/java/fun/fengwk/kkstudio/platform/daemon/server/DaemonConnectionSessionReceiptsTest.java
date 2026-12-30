@@ -37,9 +37,9 @@ class DaemonConnectionSessionReceiptsTest {
   private static final EnvOperationKey COPY =
       EnvOperationKey.newBuilder()
           .setKind(EnvOperationKey.Kind.COPY)
-          .setOperationId(new UUID(0L, 3L).toString())
-          .setSourceExecutionId(new UUID(0L, 4L).toString())
-          .setControlId(new UUID(0L, 5L).toString())
+          .setOperationId(3L)
+          .setSourceExecutionId(4L)
+          .setControlId(5L)
           .build();
   private static final EnvOperationReceiptQuery QUERY =
       EnvOperationReceiptQuery.newBuilder().setRequestId(REQUEST_ID).addOperations(COPY).build();
@@ -70,7 +70,7 @@ class DaemonConnectionSessionReceiptsTest {
     assertEquals(
         Envelope.newBuilder()
             .setMessageType(MessageType.ENV_OPERATION_RECEIPT_QUERY)
-            .setEnvironmentId(ENVIRONMENT_ID.value().toString())
+            .setEnvironmentId(ENVIRONMENT_ID.value())
             .setEnvOperationReceiptQuery(QUERY)
             .build(),
         channel.lastEnvelope());
@@ -111,7 +111,7 @@ class DaemonConnectionSessionReceiptsTest {
     Fixture fixture = new Fixture();
     FakeControlChannel channel = fixture.connectReady("receipt-protocol-error");
     var pending = query(fixture, QUERY).orElseThrow();
-    var wrongKey = COPY.toBuilder().setOperationId(new UUID(0L, 7L).toString()).build();
+    var wrongKey = COPY.toBuilder().setOperationId(7L).build();
 
     fixture.receive(channel, receiptResult(REQUEST_ID, wrongKey));
 
@@ -191,7 +191,7 @@ class DaemonConnectionSessionReceiptsTest {
   private static Envelope receiptResult(String requestId, EnvOperationKey key) {
     return Envelope.newBuilder()
         .setMessageType(MessageType.ENV_OPERATION_RECEIPT_RESULT)
-        .setEnvironmentId(ENVIRONMENT_ID.value().toString())
+        .setEnvironmentId(ENVIRONMENT_ID.value())
         .setEnvOperationReceiptResult(
             EnvOperationReceiptResult.newBuilder()
                 .setRequestId(requestId)

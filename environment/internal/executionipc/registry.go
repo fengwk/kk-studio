@@ -14,27 +14,27 @@ import (
 type Operation string
 
 const (
-	SpaceInspect        Operation = "space.inspect"
+	SpaceShow           Operation = "space.show"
+	SpaceList           Operation = "space.list"
+	ThreadHistory       Operation = "thread.history"
+	ResourceDownload    Operation = "resource.download"
+	LSPList             Operation = "lsp.list"
+	LSPInstall          Operation = "lsp.install"
+	LSPUninstall        Operation = "lsp.uninstall"
 	WorkspaceInspect    Operation = "workspace.inspect"
 	WorkspaceCheckpoint Operation = "workspace.checkpoint"
 	WorkspaceDiff       Operation = "workspace.diff"
-	AgentList           Operation = "agent.list"
-	AgentInspect        Operation = "agent.inspect"
 	ThreadStatus        Operation = "thread.status"
-	SessionHistory      Operation = "session.history"
 	SessionExport       Operation = "session.export"
 	SessionCreate       Operation = "session.create"
 	ThreadBranch        Operation = "thread.branch"
 	ThreadSend          Operation = "thread.send"
 	ThreadStop          Operation = "thread.stop"
 	ThreadWait          Operation = "thread.wait"
-	EnvList             Operation = "env.list"
 	EnvCopy             Operation = "env.cp"
 	EnvExec             Operation = "env.exec"
 	MCPList             Operation = "mcp.list"
 	MCPCall             Operation = "mcp.call"
-	PluginList          Operation = "plugin.list"
-	PluginCall          Operation = "plugin.call"
 	LSPGotoDefinition   Operation = "lsp.goto-definition"
 	LSPWorkspaceSymbols Operation = "lsp.workspace-symbols"
 	LSPJavaDecompile    Operation = "lsp.java-decompile"
@@ -43,20 +43,20 @@ const (
 // callable reports whether the call endpoint serves the operation. env.exec streams from its own endpoint.
 func (op Operation) callable() bool {
 	switch op {
-	case SpaceInspect, AgentList, AgentInspect, ThreadStatus, WorkspaceInspect, WorkspaceCheckpoint,
-		WorkspaceDiff, SessionHistory, SessionExport, SessionCreate, ThreadBranch, ThreadSend, ThreadStop,
-		ThreadWait, EnvList, EnvCopy, MCPList, MCPCall, PluginList, PluginCall,
-		LSPGotoDefinition, LSPWorkspaceSymbols, LSPJavaDecompile:
+	case EnvCopy, MCPList, MCPCall, ResourceDownload,
+		LSPList, LSPInstall, LSPUninstall, LSPGotoDefinition, LSPWorkspaceSymbols, LSPJavaDecompile:
 		return true
 	default:
-		return false
+		_, ok := StudioExecutionSyntax(string(op))
+		return ok
 	}
 }
 
 type Identity struct {
-	ExecutionID string
-	ControlID   string
-	CWD         string
+	ExecutionID      int64
+	ControlID        int64
+	EnvironmentOwner bool
+	CWD              string
 }
 
 // grant is valid until its context ends.
@@ -74,7 +74,7 @@ type Registry struct {
 // Issue creates a bearer for one invocation or turn. It is valid until ctx ends or the caller
 // revokes it at logical completion; both also cancel the calls already admitted under it.
 func (r *Registry) Issue(ctx context.Context, identity Identity) (handle string, revoke func(), err error) {
-	if identity.ExecutionID == "" || identity.ControlID == "" {
+	if identity.ExecutionID <= 0 || identity.ControlID <= 0 {
 		return "", nil, errors.New("executionId and controlId are required")
 	}
 	if !filepath.IsAbs(identity.CWD) || strings.IndexByte(identity.CWD, 0) >= 0 {

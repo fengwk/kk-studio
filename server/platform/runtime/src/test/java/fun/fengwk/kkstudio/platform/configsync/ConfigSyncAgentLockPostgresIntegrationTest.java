@@ -15,6 +15,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
+import fun.fengwk.kkstudio.platform.account.TestIds;
 import fun.fengwk.kkstudio.platform.catalog.ProviderService;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
@@ -36,7 +37,6 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
 
 import java.util.List;
-import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -61,16 +61,16 @@ class ConfigSyncAgentLockPostgresIntegrationTest extends PostgresSpringTestSuppo
   @MockitoBean private SpaceAccess spaceAccess;
   @MockitoBean private HarnessTurnAuthorization harnessTurnAuthorization;
 
-  private UUID owner;
-  private UUID modelId;
+  private Long owner;
+  private Long modelId;
 
   @BeforeEach
   void createCatalog() {
-    owner = UUID.randomUUID();
+    owner = TestIds.next();
     jdbc.update(
         "insert into studio_user (id, username, password_hash, role) values (?, ?, 'test', 'USER')",
         owner,
-        "configsync-lock-" + owner.toString().substring(0, 8));
+        "configsync-lock-" + owner);
 
     ProviderCreateDTO provider = new ProviderCreateDTO();
     provider.setName(PROVIDER);
@@ -171,7 +171,7 @@ class ConfigSyncAgentLockPostgresIntegrationTest extends PostgresSpringTestSuppo
         List.of());
   }
 
-  private static AgentCreateDTO builtinAgent(String name, UUID selectedModelId) {
+  private static AgentCreateDTO builtinAgent(String name, Long selectedModelId) {
     AgentCreateDTO create = new AgentCreateDTO();
     create.setName(name);
     create.setDriver(BuiltinExecution.DRIVER);
@@ -183,7 +183,7 @@ class ConfigSyncAgentLockPostgresIntegrationTest extends PostgresSpringTestSuppo
     return create;
   }
 
-  private static AgentUpdateDTO updateSubagent(Agent current, UUID selectedModelId) {
+  private static AgentUpdateDTO updateSubagent(Agent current, Long selectedModelId) {
     AgentUpdateDTO update = new AgentUpdateDTO();
     update.setExpectedVersion(current.version());
     update.setDriver(BuiltinExecution.DRIVER);

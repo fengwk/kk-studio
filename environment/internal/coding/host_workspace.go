@@ -11,6 +11,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/fengwk/kk-studio/environment/internal/id"
 	"github.com/fengwk/kk-studio/environment/internal/runtime"
 	"github.com/fengwk/kk-studio/environment/internal/uuid"
 	"github.com/fengwk/kk-studio/environment/internal/workspace"
@@ -60,7 +61,10 @@ type workspaceReadView struct {
 // a fixed message and a stable code; kernel/git stderr and file paths are never returned.
 func (p Provider) hostWorkspace(ctx context.Context, call runtime.CapabilityCall, _ runtime.CapabilityContext) (runtime.CapabilityResult, error) {
 	id := call.InvocationID
-	fields, ok := decodeWorkspaceFields(call.Arguments)
+	if len(call.Arguments) > 64<<10 {
+		return workspaceInvalidArgs(id), nil
+	}
+	fields, ok := decodeUniqueObject(call.Arguments)
 	if !ok {
 		return workspaceInvalidArgs(id), nil
 	}
@@ -321,10 +325,7 @@ func mapWorkspaceError(id string, err error) runtime.CapabilityResult {
 	}
 }
 
-func decodeWorkspaceFields(wire json.RawMessage) (map[string]json.RawMessage, bool) {
-	if len(wire) == 0 || len(wire) > 64<<10 {
-		return nil, false
-	}
+func decodeUniqueObject(wire json.RawMessage) (map[string]json.RawMessage, bool) {
 	var fields map[string]json.RawMessage
 	if jsonv2.Unmarshal(wire, &fields) != nil || fields == nil {
 		return nil, false
@@ -393,15 +394,20 @@ func workspaceMaxBytesField(fields map[string]json.RawMessage) (int64, bool) {
 	return value, true
 }
 
-func workspaceSessionID(fields map[string]json.RawMessage) (string, bool) {
-	sessionID, ok := workspaceStringField(fields, "sessionId")
-	return sessionID, ok && uuid.Canonical(sessionID)
+func workspaceSessionID(fields map[string]json.RawMessage) (int64, bool) {
+	return workspaceIDField(fields, "sessionId")
 }
 
-func workspaceTargetIDs(fields map[string]json.RawMessage) (string, string, bool) {
+func workspaceTargetIDs(fields map[string]json.RawMessage) (int64, int64, bool) {
 	sessionID, sessionOK := workspaceSessionID(fields)
-	threadID, threadOK := workspaceStringField(fields, "threadId")
-	return sessionID, threadID, sessionOK && threadOK && uuid.Canonical(threadID)
+	threadID, threadOK := workspaceIDField(fields, "threadId")
+	return sessionID, threadID, sessionOK && threadOK
+}
+
+func workspaceIDField(fields map[string]json.RawMessage, key string) (int64, bool) {
+	value, ok := workspaceStringField(fields, key)
+	n, err := id.Parse(value)
+	return n, ok && err == nil
 }
 
 func validWorkspaceCommit(commit string) bool {

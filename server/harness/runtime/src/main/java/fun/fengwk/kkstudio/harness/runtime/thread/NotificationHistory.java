@@ -8,7 +8,6 @@ import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
 
 /** 排队系统通知写入历史的唯一入口。 */
 public final class NotificationHistory {
@@ -21,16 +20,16 @@ public final class NotificationHistory {
    * @param commands 已按 sequence 升序的通知命令，不能为空
    * @return 追加后的 head；推进 Thread 由调用方负责
    */
-  public static UUID append(
+  public static Long append(
       HarnessStore.Transaction tx,
-      UUID sessionId,
-      UUID head,
+      Long sessionId,
+      Long head,
       List<ThreadCommand> commands,
       Instant now) {
     List<ThreadCommand> applied = new ArrayList<>(commands.size());
     for (ThreadCommand command : commands) {
       NotificationCommandPayload payload = (NotificationCommandPayload) command.payload();
-      UUID entryId = tx.nextId();
+      Long entryId = tx.nextId();
       tx.entries().insert(new Entry(entryId, sessionId, head, payload.notification(), now));
       applied.add(command.markApplied(entryId));
       head = entryId;

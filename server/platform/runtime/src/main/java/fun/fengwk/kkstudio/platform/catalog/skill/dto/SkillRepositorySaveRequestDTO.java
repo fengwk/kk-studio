@@ -5,7 +5,6 @@ import org.jspecify.annotations.Nullable;
 import fun.fengwk.kkstudio.platform.secret.SecretUpdate;
 
 import java.util.List;
-import java.util.UUID;
 
 /**
  * 保存预览结果：前四个字段与预览请求相同，全部已选技能一起更新到 {@code commitId}。
@@ -16,7 +15,7 @@ import java.util.UUID;
  * @param confirmedRemovals 本次会删除的全部技能及其引用 Agent；为空等同于空数组
  */
 public record SkillRepositorySaveRequestDTO(
-    @Nullable UUID repositoryId,
+    @Nullable Long repositoryId,
     @Nullable String repository,
     @Nullable String branch,
     @Nullable SecretUpdate accessToken,

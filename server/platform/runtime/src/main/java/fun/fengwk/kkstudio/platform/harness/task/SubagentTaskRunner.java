@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.platform.harness.task;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.id.IdGenerator;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
@@ -19,12 +20,10 @@ import fun.fengwk.kkstudio.harness.tool.builtin.subagent.SubagentRunner;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.harness.AgentRuntimeAdapter;
 
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.function.BiFunction;
 import java.util.function.Supplier;
 
@@ -43,16 +42,19 @@ public class SubagentTaskRunner implements SubagentRunner {
   private final SubagentTurnAdmission admission;
   private final TurnPreparation turnPreparation;
   private final SubagentConfigProvider configProvider;
+  private final IdGenerator idGenerator;
 
   public SubagentTaskRunner(
       Supplier<HarnessRuntime> runtimeProvider,
       SubagentTurnAdmission admission,
       TurnPreparation turnPreparation,
-      SubagentConfigProvider configProvider) {
+      SubagentConfigProvider configProvider,
+      IdGenerator idGenerator) {
     this.runtimeProvider = Objects.requireNonNull(runtimeProvider, "runtimeProvider");
     this.admission = Objects.requireNonNull(admission, "admission");
     this.turnPreparation = Objects.requireNonNull(turnPreparation, "turnPreparation");
     this.configProvider = Objects.requireNonNull(configProvider, "configProvider");
+    this.idGenerator = Objects.requireNonNull(idGenerator, "idGenerator");
   }
 
   @Override
@@ -70,12 +72,12 @@ public class SubagentTaskRunner implements SubagentRunner {
             .findRunningToolCall(request.invocationId())
             .orElseThrow(
                 () -> reject("task invocation is no longer attached to its parent Thread context"));
-    UUID parentThreadId = request.parentThreadId();
-    UUID rootThreadId = call.rootThreadId();
-    UUID parentHeadEntryId = call.headEntryId();
+    Long parentThreadId = request.parentThreadId();
+    Long rootThreadId = call.rootThreadId();
+    Long parentHeadEntryId = call.headEntryId();
     TurnIdentity identity = call.identity();
 
-    UUID resumeAgentId = null;
+    Long resumeAgentId = null;
     if (request.resumeThreadId() != null) {
       resumeAgentId =
           runtime
@@ -88,7 +90,7 @@ public class SubagentTaskRunner implements SubagentRunner {
     int maxConcurrentGlobal =
         config.maxTotalConcurrency() == 0 ? Integer.MAX_VALUE : config.maxTotalConcurrency();
 
-    UUID rootSessionId =
+    Long rootSessionId =
         runtime
             .findThreadSessionId(rootThreadId)
             .orElseThrow(() -> reject("subagent task parent thread no longer exists"));
@@ -133,18 +135,18 @@ public class SubagentTaskRunner implements SubagentRunner {
   private record SelectedTask(
       TurnPreparation.Selection selection, Optional<SubagentTaskReceipt> appended) {}
 
-  private static BiFunction<ThreadState, Long, UserMessageCommandPayload> input(
+  private BiFunction<ThreadState, Long, UserMessageCommandPayload> input(
       SubagentTaskRequest request,
       TurnIdentity parentIdentity,
       AgentRuntime snapshot,
       String preparationJson) {
-    List<UUID> delegationPath = new ArrayList<>(parentIdentity.delegationPath());
+    List<Long> delegationPath = new ArrayList<>(parentIdentity.delegationPath());
     delegationPath.add(parentIdentity.agent().agentId());
     return (thread, authorizationEpoch) ->
         new UserMessageCommandPayload(
             AgentMessage.user(request.prompt()),
             new TurnIdentity(
-                controlId(request.invocationId()),
+                idGenerator.nextId(),
                 parentIdentity.actorId(),
                 parentIdentity.spaceId(),
                 AgentRuntimeAdapter.ref(snapshot),
@@ -156,7 +158,7 @@ public class SubagentTaskRunner implements SubagentRunner {
   }
 
   private AgentRuntime.SubagentRuntime resolveTarget(
-      SubagentTaskRequest request, TurnIdentity identity, UUID resumeAgentId) {
+      SubagentTaskRequest request, TurnIdentity identity, Long resumeAgentId) {
     AgentRuntime parentRuntime = currentAgent(identity);
     List<AgentRuntime.SubagentRuntime> allowed =
         parentRuntime.subagents().stream()
@@ -228,11 +230,6 @@ public class SubagentTaskRunner implements SubagentRunner {
         .map(AgentRuntime.SubagentRuntime::name)
         .reduce((left, right) -> left + " / " + right)
         .orElse("none");
-  }
-
-  private static UUID controlId(UUID invocationId) {
-    return UUID.nameUUIDFromBytes(
-        ("kk-studio/harness/subagent/turn/" + invocationId).getBytes(StandardCharsets.UTF_8));
   }
 
   private static SubagentTaskRejectedException reject(String message) {

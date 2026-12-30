@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.chatspace;
 
+import static fun.fengwk.kkstudio.chatspace.ChatSpaceTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -39,17 +40,15 @@ class ChatSpaceDelegationOperationTest {
 
   private final Execution execution =
       new Execution(
-          UUID.randomUUID(),
-          UUID.randomUUID(),
-          UUID.randomUUID(),
-          UUID.randomUUID(),
-          UUID.randomUUID(),
-          UUID.randomUUID(),
-          UUID.randomUUID(),
-          "/work");
+          nextId(), nextId(), nextId(), nextId(), nextId(), nextId(), nextId(), "/work", null);
+
+  private final ExecutionSessionForkOperation fork =
+      new ExecutionSessionForkOperation(service, JSON);
 
   @Test
-  void exposesTheFiveContractOperationNames() {
+  void exposesContractOperationNames() {
+    assertEquals("session.fork", fork.name());
+
     assertEquals("session.create", create.name());
     assertEquals("thread.branch", branch.name());
     assertEquals("thread.send", send.name());
@@ -60,8 +59,8 @@ class ChatSpaceDelegationOperationTest {
   @Test
   void rejectsMalformedFlagShapesBeforeService() {
     UUID key = UUID.randomUUID();
-    UUID id = UUID.randomUUID();
-    List<Operation> operations = List.of(create, branch, send, stop, wait);
+    Long id = nextId();
+    List<Operation> operations = List.of(create, fork, branch, send, stop, wait);
     for (Operation operation : operations) {
       List<List<String>> bad =
           List.of(
@@ -88,28 +87,27 @@ class ChatSpaceDelegationOperationTest {
     List<String> badMode = new ArrayList<>(sessionArgs(key, id));
     badMode.set(badMode.size() - 1, "UNKNOWN");
     assertInvalid(create, badMode);
-    List<String> badHeadValue = new ArrayList<>(branchBase(key, id, "--head"));
+    List<String> badHeadValue = new ArrayList<>(branchBase(key, id, "--at"));
     badHeadValue.set(badHeadValue.size() - 1, "yes");
     assertInvalid(branch, badHeadValue);
     assertInvalid(
-        branch, concat(branchBase(key, id, "--head"), List.of("--use-current-files", "false")));
+        branch, concat(branchBase(key, id, "--at"), List.of("--use-current-files", "false")));
     assertInvalid(
-        branch, concat(branchBase(key, id, "--head"), List.of("--use-current-files", "true")));
+        branch, concat(branchBase(key, id, "--at"), List.of("--use-current-files", "true")));
     assertInvalid(create, concat(sessionArgs(key, id), List.of("--cwd", "/tmp", "--cwd", "/var")));
     assertInvalid(
         branch,
         List.of(
+            id.toString(),
             "--key",
             key.toString(),
-            "--thread",
-            id.toString(),
             "--agent",
             id.toString(),
             "--title",
             "t",
             "--message",
             "m"));
-    assertInvalid(branch, concat(branchBase(key, id, "--head"), List.of("--entry", id.toString())));
+    assertInvalid(branch, concat(branchBase(key, id, "--at"), List.of("--entry", id.toString())));
     assertInvalid(send, sendBase(key, id, List.of("--head", id.toString())));
     assertInvalid(send, sendBase(key, id, List.of("--agent", id.toString())));
     assertInvalid(
@@ -121,24 +119,27 @@ class ChatSpaceDelegationOperationTest {
                 "--head", id.toString(), "--agent", id.toString(), "--control", id.toString())));
     assertInvalid(
         send, sendBase(key, id, List.of("--control", id.toString(), "--agent", id.toString())));
-    assertInvalid(stop, List.of("--key", key.toString(), "--thread", id.toString()));
-    assertInvalid(wait, List.of("--thread", id.toString(), "--sequence", "0"));
-    assertInvalid(wait, List.of("--thread", id.toString(), "--sequence", "-1"));
-    assertInvalid(wait, List.of("--thread", id.toString(), "--sequence", "01"));
-    assertInvalid(wait, List.of("--thread", id.toString(), "--sequence", "1", "--timeout", "-1"));
-    assertInvalid(wait, List.of("--thread", id.toString(), "--sequence", "1", "--timeout", "16"));
-    assertInvalid(wait, List.of("--thread", id.toString(), "--sequence", "1", "--timeout", "1.5"));
-    assertInvalid(wait, List.of("--thread", id.toString(), "--sequence", "1", "--timeout", "05"));
+    assertInvalid(stop, List.of(id.toString(), "--key", key.toString()));
+    for (String malformed : List.of("0", "-1", "01", "9223372036854775808")) {
+      assertInvalid(wait, List.of(malformed, "--key", key.toString()));
+    }
+    for (String timeout : List.of("-1", "16", "1.5", "05")) {
+      assertInvalid(wait, List.of(id.toString(), "--key", key.toString(), "--timeout", timeout));
+    }
+    assertInvalid(send, sendBase(key, id, List.of("--control", "3", "--model", "4")));
+    assertInvalid(send, sendBase(key, id, List.of("--control", "3", "--attachments", "1,,2")));
+    assertInvalid(create, concat(sessionArgs(key, id), List.of("--message", "no")));
+
     verifyNoInteractions(service);
   }
 
   @Test
   void acceptsTimeoutZeroFifteenAndPreservesCrLfTabInMessages() {
     UUID key = UUID.randomUUID();
-    UUID agent = UUID.randomUUID();
-    UUID env = UUID.randomUUID();
+    Long agent = nextId();
+    Long env = nextId();
     String message = "first\r\nsecond\n\tthird\t";
-    when(service.sessionCreate(any(), any())).thenReturn(Map.of("ok", true));
+    when(service.sessionCreate(any(), any(), any())).thenReturn(Map.of("ok", true));
 
     List<String> validCreate =
         List.of(
@@ -150,8 +151,8 @@ class ChatSpaceDelegationOperationTest {
             env.toString(),
             "--title",
             "Title",
-            "--message",
-            message,
+            "--parent",
+            "12",
             "--workspace-mode",
             "EXISTING",
             "--cwd",
@@ -159,37 +160,91 @@ class ChatSpaceDelegationOperationTest {
     assertTrue(create.execute(execution, validCreate).hasResultJson());
     verify(service)
         .sessionCreate(
+            eq(execution),
+            eq(
+                new ChatSpaceDelegationService.SessionCreate(
+                    key, agent, env, "Title", 12L, WorkspaceMode.EXISTING, "/abs/path")),
+            any());
+    when(service.threadSend(any(), any(), any())).thenReturn(Map.of("ok", true));
+    assertTrue(
+        send.execute(
+                execution,
+                List.of(
+                    "1",
+                    "--key",
+                    key.toString(),
+                    "--head",
+                    "2",
+                    "--agent",
+                    "3",
+                    "--model",
+                    "5",
+                    "--message",
+                    message,
+                    "--attachments",
+                    "6,7"))
+            .hasResultJson());
+    verify(service)
+        .threadSend(
+            eq(execution),
+            eq(
+                new ChatSpaceDelegationService.Send(
+                    key, 1L, message, 2L, 3L, null, "5", List.of(6L, 7L))),
+            any());
+    when(service.sessionFork(any(), any())).thenReturn(Map.of("ok", true));
+    assertTrue(
+        fork.execute(
+                execution,
+                List.of(
+                    "1",
+                    "--at",
+                    "2",
+                    "--title",
+                    "Title",
+                    "--environment",
+                    "3",
+                    "--parent",
+                    "root",
+                    "--workspace-mode",
+                    "MANAGED",
+                    "--key",
+                    key.toString()))
+            .hasResultJson());
+    verify(service)
+        .sessionFork(
             execution,
-            new ChatSpaceDelegationService.SessionCreate(
-                key, agent, env, "Title", message, WorkspaceMode.EXISTING, "/abs/path"));
-
+            new ChatSpaceDelegationService.SessionFork(
+                key, 1L, 2L, 3L, "Title", null, WorkspaceMode.MANAGED, null));
     when(service.threadWait(eq(execution), any(), any())).thenReturn(Map.of("status", "QUEUED"));
     for (String timeout : List.of("0", "15")) {
       var waitResult =
           wait.execute(
-              execution,
-              List.of("--thread", agent.toString(), "--sequence", "42", "--timeout", timeout));
+              execution, List.of(agent.toString(), "--key", key.toString(), "--timeout", timeout));
       assertTrue(waitResult.hasResultJson());
     }
     verify(service)
-        .threadWait(eq(execution), eq(new ChatSpaceDelegationService.Wait(agent, 42L, 0L)), any());
+        .threadWait(eq(execution), eq(new ChatSpaceDelegationService.Wait(agent, key, 0L)), any());
     verify(service)
-        .threadWait(eq(execution), eq(new ChatSpaceDelegationService.Wait(agent, 42L, 15L)), any());
+        .threadWait(eq(execution), eq(new ChatSpaceDelegationService.Wait(agent, key, 15L)), any());
   }
 
   @Test
   void mapsDomainAndArgumentFailuresToContractErrorCodes() {
     UUID key = UUID.randomUUID();
-    List<String> args = sessionArgs(key, UUID.randomUUID());
-    doThrow(DomainException.forbidden("X", "no")).when(service).sessionCreate(any(), any());
+    List<String> args = sessionArgs(key, nextId());
+    doThrow(DomainException.forbidden("X", "no")).when(service).sessionCreate(any(), any(), any());
     assertEquals(
         ExecutionErrorCode.EXECUTION_FORBIDDEN, create.execute(execution, args).getErrorCode());
 
-    doThrow(DomainException.unavailable("X", "later")).when(service).sessionCreate(any(), any());
+    doThrow(DomainException.unavailable("X", "later"))
+        .when(service)
+        .sessionCreate(any(), any(), any());
     assertEquals(
         ExecutionErrorCode.EXECUTION_UNAVAILABLE, create.execute(execution, args).getErrorCode());
 
-    doThrow(DomainException.validation("title", "bad")).when(service).sessionCreate(any(), any());
+    doThrow(DomainException.validation("title", "bad"))
+        .when(service)
+        .sessionCreate(any(), any(), any());
     assertEquals(
         ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
         create.execute(execution, args).getErrorCode());
@@ -197,12 +252,7 @@ class ChatSpaceDelegationOperationTest {
     PluginTransfer transfer = PluginTransfer.getDefaultInstance();
     var pluginRejected =
         create.execute(
-            execution,
-            List.of("--key", key.toString()),
-            "op",
-            UUID.randomUUID(),
-            transfer,
-            () -> true);
+            execution, List.of("--key", key.toString()), "op", nextId(), transfer, () -> true);
     assertEquals(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS, pluginRejected.getErrorCode());
   }
 
@@ -213,7 +263,7 @@ class ChatSpaceDelegationOperationTest {
         args.toString());
   }
 
-  private static List<String> sessionArgs(UUID key, UUID agent) {
+  private static List<String> sessionArgs(UUID key, Long agent) {
     return new ArrayList<>(
         List.of(
             "--key",
@@ -221,36 +271,30 @@ class ChatSpaceDelegationOperationTest {
             "--agent",
             agent.toString(),
             "--environment",
-            UUID.randomUUID().toString(),
+            nextId().toString(),
             "--title",
             "t",
-            "--message",
-            "m",
             "--workspace-mode",
             "MANAGED"));
   }
 
-  private static List<String> branchBase(UUID key, UUID thread, String cutFlag) {
+  private static List<String> branchBase(UUID key, Long thread, String cutFlag) {
     return new ArrayList<>(
         List.of(
+            thread.toString(),
             "--key",
             key.toString(),
-            "--thread",
-            thread.toString(),
-            "--agent",
-            UUID.randomUUID().toString(),
-            "--title",
+            "--name",
             "t",
             "--message",
             "m",
             cutFlag,
-            UUID.randomUUID().toString()));
+            nextId().toString()));
   }
 
-  private static List<String> sendBase(UUID key, UUID thread, List<String> mode) {
+  private static List<String> sendBase(UUID key, Long thread, List<String> mode) {
     List<String> base =
-        new ArrayList<>(
-            List.of("--key", key.toString(), "--thread", thread.toString(), "--message", "m"));
+        new ArrayList<>(List.of(thread.toString(), "--key", key.toString(), "--message", "m"));
     base.addAll(mode);
     return base;
   }

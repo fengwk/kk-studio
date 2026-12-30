@@ -12,10 +12,9 @@ import (
 )
 
 func TestDelegateExecutionCallCapabilityMapping(t *testing.T) {
-	const id1 = "11111111-1111-4111-8111-111111111111"
-	const id2 = "22222222-2222-4222-8222-222222222222"
-	const id3 = "33333333-3333-4333-8333-333333333333"
-	workspaceArgs := []string{"--thread", id1, "--from", id2, "--to", id3}
+	const key = "11111111-1111-4111-8111-111111111111"
+
+	workspaceArgs := []string{"9007199254740993", "--from", "9007199254740994", "--to", "9007199254740995"}
 	for _, test := range []struct {
 		operation  string
 		capability string
@@ -24,11 +23,11 @@ func TestDelegateExecutionCallCapabilityMapping(t *testing.T) {
 	}{
 		{operation: "workspace.diff", capability: "local-agent", args: workspaceArgs, want: true},
 		{operation: "workspace.diff", capability: "process.exec", args: workspaceArgs, want: true},
-		{operation: "thread.send", capability: "local-agent", args: []string{"--key", id1, "--thread", id2, "--message", "m", "--control", id3}, want: true},
-		{operation: "thread.send", capability: "process.exec", args: []string{"--key", id1, "--thread", id2, "--message", "m", "--control", id3}, want: true},
-		{operation: "workspace.inspect", capability: "exec", args: []string{"--thread", id1}},
-		{operation: "thread.stop", capability: "file", args: []string{"--key", id1, "--thread", id2, "--control", id3}},
-		{operation: "session.create", capability: "custom-tool", args: []string{"--key", id1, "--agent", id2, "--environment", id3, "--title", "t", "--message", "m", "--workspace-mode", "MANAGED"}},
+		{operation: "thread.send", capability: "local-agent", args: []string{"9007199254740994", "--key", key, "--message", "m", "--control", "9007199254740995"}, want: true},
+		{operation: "thread.send", capability: "process.exec", args: []string{"9007199254740994", "--key", key, "--message", "m", "--control", "9007199254740995"}, want: true},
+		{operation: "workspace.inspect", capability: "exec", args: []string{"9007199254740993"}},
+		{operation: "thread.stop", capability: "file", args: []string{"9007199254740994", "--key", key, "--control", "9007199254740995"}},
+		{operation: "session.create", capability: "custom-tool", args: []string{"--key", key, "--agent", "9007199254740994", "--environment", "9007199254740995", "--title", "t", "--workspace-mode", "MANAGED"}},
 	} {
 		t.Run(test.operation+"/"+test.capability, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -50,10 +49,10 @@ func TestDelegateExecutionCallCapabilityMapping(t *testing.T) {
 			stream := openCatalog(t, ctx, studio, entries)
 			selectCapabilities(t, stream, []string{test.capability}, false)
 			envelope := &p.Envelope{
-				MessageType: p.MessageType_EXECUTION_CALL, EnvironmentId: proto.String(productionEnvironmentID),
+				MessageType: p.MessageType_EXECUTION_CALL, EnvironmentId: proto.Int64(productionEnvironmentID),
 				InvocationId: proto.String("77777777-7777-4777-8777-777777777777"),
 				Payload: &p.Envelope_ExecutionCall{ExecutionCall: &p.ExecutionCall{
-					Execution: &p.ExecutionIdentity{ExecutionId: id1, ControlId: id2, Cwd: "/tmp"},
+					Execution: &p.ExecutionIdentity{ExecutionId: 9007199254740993, ControlId: 9007199254740994, Cwd: "/tmp"},
 					Operation: test.operation, Args: test.args,
 				}},
 			}

@@ -1,18 +1,18 @@
 package fun.fengwk.kkstudio.platform.harness.task;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
 import org.jspecify.annotations.Nullable;
 
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 /** The same non-secret collaboration and kk-cli facts feed both driver prompts. */
 public record CollaborationContext(
-    @Nullable UUID spaceId,
+    @JsonFormat(shape = JsonFormat.Shape.STRING) @Nullable Long spaceId,
     @Nullable String spaceTitle,
-    UUID sessionId,
-    UUID threadId,
+    @JsonFormat(shape = JsonFormat.Shape.STRING) Long sessionId,
+    @JsonFormat(shape = JsonFormat.Shape.STRING) Long threadId,
     CurrentEnvironmentContext environment,
     @Nullable String architecture,
     @Nullable String cwd,
@@ -24,7 +24,7 @@ public record CollaborationContext(
     pluginNames = List.copyOf(pluginNames);
   }
 
-  public static CollaborationContext internal(UUID sessionId, UUID threadId) {
+  public static CollaborationContext internal(Long sessionId, Long threadId) {
     return new CollaborationContext(
         null,
         null,

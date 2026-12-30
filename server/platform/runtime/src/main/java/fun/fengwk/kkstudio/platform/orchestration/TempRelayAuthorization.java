@@ -21,6 +21,7 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces.Directory;
+import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.ArchiveSource;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Binding;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Reference;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Registration;
@@ -54,7 +55,7 @@ public class TempRelayAuthorization {
   private static final Duration UPLOAD_GRANT_RETENTION = Duration.ofMinutes(10);
 
   private record UploadKey(
-      UUID environmentId, UUID instanceId, UUID generation, UUID operationId) {}
+      Long environmentId, UUID instanceId, UUID generation, UUID operationId) {}
 
   private record PendingUpload(UploadGrant grant, Instant expiresAt) {}
 
@@ -77,12 +78,12 @@ public class TempRelayAuthorization {
   }
 
   public UploadGrant authorizeUpload(
-      UUID actor,
-      UUID space,
+      Long actor,
+      Long space,
       Daemon currentTarget,
       String cwd,
-      @Nullable UUID sessionId,
-      @Nullable UUID threadId,
+      @Nullable Long sessionId,
+      @Nullable Long threadId,
       @Nullable String creationKeyHash,
       UUID operationId) {
     if (cwd == null
@@ -131,17 +132,17 @@ public class TempRelayAuthorization {
   static Binding threadBinding(
       HarnessPlacementQuery placements,
       ObjectProvider<ThreadWorkspaces> threadWorkspaces,
-      UUID actor,
-      UUID space,
-      UUID sessionId,
-      UUID threadId,
-      UUID environmentId,
+      Long actor,
+      Long space,
+      Long sessionId,
+      Long threadId,
+      Long environmentId,
       String cwd) {
     ThreadWorkspaces workspaces = threadWorkspaces.getIfAvailable();
     if (workspaces == null) {
       throw denied();
     }
-    UUID rootId =
+    Long rootId =
         placements.threadRoots(List.of(threadId)).stream()
             .filter(root -> sessionId.equals(root.sessionId()) && root.kind() == ThreadKind.USER)
             .map(HarnessPlacementQuery.ThreadRoot::rootId)
@@ -161,18 +162,18 @@ public class TempRelayAuthorization {
   }
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  public Reference authorizeRead(UUID actor, UUID space, UUID receiptId) {
+  public Reference authorizeRead(Long actor, Long space, Long receiptId) {
     Snapshot snapshot = authorizeSnapshot(actor, space, receiptId);
     return receipts.activeReference(snapshot);
   }
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  public Reference authorizeArchive(UUID actor, UUID space, UUID sessionId, UUID receiptId) {
+  public ArchiveSource authorizeArchive(Long actor, Long space, Long sessionId, Long receiptId) {
     Snapshot snapshot = authorizeSnapshot(actor, space, receiptId);
-    return receipts.archiveReference(snapshot, sessionId);
+    return receipts.archiveSource(snapshot, sessionId);
   }
 
-  private Snapshot authorizeSnapshot(UUID actor, UUID space, UUID receiptId) {
+  private Snapshot authorizeSnapshot(Long actor, Long space, Long receiptId) {
     Snapshot snapshot = receipts.requireSnapshot(receiptId);
     Binding binding = snapshot.receipt().registration().binding();
     if (!binding.spaceId().equals(space)
@@ -184,18 +185,15 @@ public class TempRelayAuthorization {
   }
 
   /** Canonical pre-session creation binding digest. */
-  public static String creationKeyHash(UUID actorId, UUID spaceId, UUID createKey) {
-    byte[] key = createKey.toString().getBytes(StandardCharsets.UTF_8);
-    ByteBuffer input = ByteBuffer.allocate(32 + key.length);
-    putUuid(input, actorId);
-    putUuid(input, spaceId);
-    input.put(key);
-    return Sha256.hex(input.array());
-  }
-
-  private static void putUuid(ByteBuffer buffer, UUID value) {
-    buffer.putLong(value.getMostSignificantBits());
-    buffer.putLong(value.getLeastSignificantBits());
+  public static String creationKeyHash(Long actorId, Long spaceId, UUID createKey) {
+    return Sha256.hex(
+        ByteBuffer.allocate(1 + 4 * Long.BYTES)
+            .put((byte) 1)
+            .putLong(actorId)
+            .putLong(spaceId)
+            .putLong(createKey.getMostSignificantBits())
+            .putLong(createKey.getLeastSignificantBits())
+            .array());
   }
 
   /** Retain an authorized upload until publication registration or the grant lease expiry. */
@@ -208,7 +206,7 @@ public class TempRelayAuthorization {
   }
 
   /** Register a publication by the authenticated Daemon route and its authorized operation ID. */
-  public UUID register(Daemon authenticatedTarget, Publication publication) {
+  public Long register(Daemon authenticatedTarget, Publication publication) {
     UploadKey key = key(authenticatedTarget, publication.operationId());
     PendingUpload pending = pendingUploads.get(key);
     if (pending == null) {
@@ -232,10 +230,10 @@ public class TempRelayAuthorization {
             publication.sha256(),
             publication.expiresAt());
     if (!registration.expiresAt().isAfter(clock.instant())
-        || !registration.reference().relativePath().equals(publication.relativePath())) {
+        || !receipts.reference(registration).relativePath().equals(publication.relativePath())) {
       throw denied();
     }
-    UUID receipt =
+    Long receipt =
         writes.execute(
             status -> {
               // Publication can arrive after a space was archived or a share was revoked.

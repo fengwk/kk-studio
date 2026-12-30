@@ -27,19 +27,18 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.stream.IntStream;
 
 class HarnessVisibilityTest {
-  private static final UUID ACTOR = id(1);
+  private static final Long ACTOR = id(1);
   private static final StudioPrincipal PRINCIPAL = new StudioPrincipal(ACTOR, StudioRole.ADMIN);
-  private static final UUID ROOT = id(2);
-  private static final UUID SESSION = id(3);
-  private static final UUID CHILD = id(4);
-  private static final UUID SPACE = id(5);
+  private static final Long ROOT = id(2);
+  private static final Long SESSION = id(3);
+  private static final Long CHILD = id(4);
+  private static final Long SPACE = id(5);
 
-  private static UUID id(long value) {
-    return new UUID(0, value);
+  private static Long id(long value) {
+    return value;
   }
 
   private final SpaceAccess access = mock(SpaceAccess.class);
@@ -50,7 +49,7 @@ class HarnessVisibilityTest {
   void childThreadUsesExecutionRootSessionForVisibility() {
     when(harness.threadRoots(List.of(CHILD)))
         .thenReturn(List.of(new ThreadRoot(CHILD, ROOT, SESSION, ThreadKind.USER)));
-    Placement placement = new Placement(SPACE, new UUID(0, 6), "/workspace");
+    Placement placement = new Placement(SPACE, Long.valueOf(6), "/workspace");
     when(access.visiblePlacement(ACTOR, SESSION)).thenReturn(Optional.of(placement));
 
     visibility.requireThread(PRINCIPAL, CHILD);
@@ -75,7 +74,7 @@ class HarnessVisibilityTest {
     var threads = roots.stream().map(ThreadRoot::threadId).toList();
     var sessions = roots.stream().map(ThreadRoot::sessionId).toList();
     when(harness.threadRoots(threads)).thenReturn(roots);
-    Placement placement = new Placement(SPACE, new UUID(0, 6), "/workspace");
+    Placement placement = new Placement(SPACE, Long.valueOf(6), "/workspace");
     when(relations.visiblePlacements(ACTOR, sessions))
         .thenReturn(Map.of(sessions.getFirst(), placement));
 

@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.task;
 
+import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -23,22 +24,21 @@ import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 
 import java.util.List;
-import java.util.UUID;
 
 class SubagentTurnAdmissionTest {
 
   @Test
   void commitRejectsRevokedDelegationBeforeFreezingOrStarting() {
-    UUID root = UUID.randomUUID();
-    UUID owner = UUID.randomUUID();
-    UUID space = UUID.randomUUID();
-    UUID childId = UUID.randomUUID();
+    Long root = nextTestId();
+    Long owner = nextTestId();
+    Long space = nextTestId();
+    Long childId = nextTestId();
     TurnIdentity parent =
         new TurnIdentity(
-            UUID.randomUUID(),
+            nextTestId(),
             owner,
             space,
-            new TurnIdentity.AgentRef(UUID.randomUUID(), owner, "builtin"),
+            new TurnIdentity.AgentRef(nextTestId(), owner, "builtin"),
             null,
             List.of(),
             0);
@@ -53,7 +53,7 @@ class SubagentTurnAdmissionTest {
             null,
             List.of(),
             null);
-    var target = new TurnPreparation.Target(UUID.randomUUID(), UUID.randomUUID());
+    var target = new TurnPreparation.Target(nextTestId(), nextTestId());
     var selection =
         new TurnPreparation.Selection(
             TurnPreparation.Purpose.MESSAGE, owner, target, space, null, child, null, null);
@@ -87,8 +87,8 @@ class SubagentTurnAdmissionTest {
 
   @Test
   void parentAgentLookupDoesNotResolveItsDefaultModel() {
-    UUID agentId = UUID.randomUUID();
-    UUID ownerId = UUID.randomUUID();
+    Long agentId = nextTestId();
+    Long ownerId = nextTestId();
     AgentRuntimeReader reader = mock(AgentRuntimeReader.class);
     PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
     when(transactions.getTransaction(any())).thenReturn(new SimpleTransactionStatus());

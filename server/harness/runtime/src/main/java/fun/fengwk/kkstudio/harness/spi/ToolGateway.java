@@ -14,7 +14,6 @@ import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
 
 import java.time.Duration;
 import java.util.Objects;
-import java.util.UUID;
 import java.util.function.Consumer;
 
 /**
@@ -61,11 +60,11 @@ public interface ToolGateway {
    * ACK；{@link #confirmNotStarted} 只用于确定未发送。发送是否发生不确定时两者都不能调用。
    */
   interface RemoteExecutionObserver {
-    boolean tryStart(UUID remoteExecutionId, EnvironmentId environmentId, String capability);
+    boolean tryStart(Long remoteExecutionId, EnvironmentId environmentId, String capability);
 
-    void confirmExit(UUID remoteExecutionId);
+    void confirmExit(Long remoteExecutionId);
 
-    void confirmNotStarted(UUID remoteExecutionId);
+    void confirmNotStarted(Long remoteExecutionId);
   }
 
   /**
@@ -75,11 +74,11 @@ public interface ToolGateway {
    * Harness 存储；{@code mediaCapabilities} 来自发起该调用的模型请求。
    */
   record ExecutionScope(
-      UUID threadId,
-      UUID rootSessionId,
+      Long threadId,
+      Long rootSessionId,
       TurnMediaCapabilities mediaCapabilities,
-      UUID controlId,
-      UUID turnStartEntryId,
+      Long controlId,
+      Long turnStartEntryId,
       ImageInputTier imageInputTier) {
 
     public ExecutionScope {
@@ -96,11 +95,12 @@ public interface ToolGateway {
    * ToolExecutionContext}，不查询 Harness 存储。{@code remoteExecutions} 只登记这一本地代次上的实际远端调用。
    */
   record Execution(
-      UUID invocationId,
+      Long invocationId,
       ExecutionScope scope,
       ToolInvocationRequest request,
       ToolApproval approval,
-      RemoteExecutionObserver remoteExecutions) {
+      RemoteExecutionObserver remoteExecutions,
+      Long taskChildThreadId) {
 
     public Execution {
       Objects.requireNonNull(invocationId, "invocationId");
@@ -131,7 +131,7 @@ public interface ToolGateway {
   record ReattachExecution(
       ToolInvocationRequest request,
       EnvironmentId environmentId,
-      UUID remoteExecutionId,
+      Long remoteExecutionId,
       String capability,
       Duration timeout,
       RemoteExecutionObserver remoteExecutions) {

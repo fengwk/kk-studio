@@ -21,21 +21,21 @@ public final class SessionResourceUri {
 
   private SessionResourceUri() {}
 
-  /** 严格解析为 blob id；不是规范形态时返回空。 */
+  /** 严格解析为 file token；不是规范形态时返回空。 */
   public static Optional<UUID> parse(String value) {
     if (value == null || !value.startsWith(PREFIX)) {
       return Optional.empty();
     }
     String candidate = value.substring(PREFIX.length());
     try {
-      return Optional.of(Uuids.parseCanonical(candidate, "blobId"));
+      return Optional.of(Uuids.parseCanonical(candidate, "fileToken"));
     } catch (IllegalArgumentException error) {
       return Optional.empty();
     }
   }
 
-  /** 规范 URI 形态（由 blob id 派生，绝不持久化）。 */
-  public static String format(UUID blobId) {
-    return PREFIX + Objects.requireNonNull(blobId, "blobId");
+  /** 规范 URI 形态（使用随机 file token 而非内部 Blob ID）。 */
+  public static String format(UUID fileToken) {
+    return PREFIX + Objects.requireNonNull(fileToken, "fileToken");
   }
 }

@@ -20,6 +20,7 @@ import fun.fengwk.kkstudio.platform.plugin.PluginCredentialSnapshot;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
 import fun.fengwk.kkstudio.platform.pluginhost.credential.FixedPluginCredentialAccess;
+import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginAuthStatus;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginAuthAttemptRepository;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginAuthAttemptRow;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRepository;
@@ -88,7 +89,7 @@ public final class PluginConfigurationService {
    * @return 保存后的配置版本
    */
   public long configure(
-      UUID ownerUserId,
+      Long ownerUserId,
       String pluginId,
       long expectedVersion,
       String valuesJson,
@@ -135,6 +136,7 @@ public final class PluginConfigurationService {
                 expectedVersion,
                 configurations.find(ownerUserId, pluginId).orElseThrow().version());
           }
+          authAttempts.delete(ownerUserId, pluginId);
           switch (change.action()) {
             case WRITE -> credentials.upsertConnected(
                 ownerUserId,
@@ -161,8 +163,13 @@ public final class PluginConfigurationService {
     }
   }
 
-  void prepareAuth(UUID ownerUserId, String pluginId, String nonceHash, String region) {
-    Objects.requireNonNull(ownerUserId, "ownerUserId");
+  void prepareAuth(
+      Long ownerUserId,
+      String pluginId,
+      String nonceHash,
+      String region,
+      String stateHash,
+      String verifier) {
     Plugin plugin = requirePlugin(pluginId);
     transactions.executeWithoutResult(
         status -> {
@@ -170,35 +177,50 @@ public final class PluginConfigurationService {
               ownerUserId, pluginId, plugin.configurationSchema().defaultsJson());
           long version = lockConfiguration(ownerUserId, pluginId).version();
           authAttempts.replace(
-              PluginAuthAttemptRow.challenge(ownerUserId, pluginId, nonceHash, version, region),
+              new PluginAuthAttemptRow(
+                  ownerUserId,
+                  pluginId,
+                  nonceHash,
+                  null,
+                  version,
+                  region,
+                  stateHash,
+                  verifier,
+                  null),
               AUTH_ATTEMPT_TTL);
         });
   }
 
-  PluginAuthAttemptRow claimAuth(UUID ownerUserId, String pluginId, String nonceHash) {
-    Objects.requireNonNull(ownerUserId, "ownerUserId");
+  Optional<PluginAuthAttemptRow> findAuth(Long owner, String plugin, String nonceHash) {
+    return authAttempts.find(owner, plugin, nonceHash);
+  }
+
+  Optional<PluginAuthAttemptRow> findAuthByState(String plugin, String stateHash) {
+    return authAttempts.findByState(plugin, stateHash);
+  }
+
+  Optional<PluginAuthAttemptRow> claimAuth(PluginAuthAttemptRow attempt) {
     String claimHash = PluginAuthNonce.hash(PluginAuthNonce.issue());
     return transactions.execute(
         status -> {
-          long version = lockConfiguration(ownerUserId, pluginId).version();
-          return authAttempts
-              .claim(ownerUserId, pluginId, nonceHash, claimHash, version)
-              .orElseThrow(PluginConfigurationService::invalidAttempt);
+          long version = lockConfiguration(attempt.ownerUserId(), attempt.pluginId()).version();
+          return version == attempt.configVersion()
+              ? authAttempts.claim(attempt, claimHash)
+              : Optional.empty();
         });
   }
 
-  /** 消费有效认领并替换凭据行；消费与写入同成同败。 */
+  /** Persist the attempt-specific receipt atomically with the new credential. */
   void completeAuth(PluginAuthAttemptRow claim, PluginCredentialMaterial material) {
-    UUID ownerUserId = claim.ownerUserId();
+    Long ownerUserId = claim.ownerUserId();
     String pluginId = claim.pluginId();
     transactions.executeWithoutResult(
         status -> {
           PluginConfigurationRow current = lockConfiguration(ownerUserId, pluginId);
-          if (current.version() != claim.configVersion() || !authAttempts.consumeClaim(claim)) {
-            throw invalidAttempt();
-          }
-          if (material.kind() != PluginCredentialKind.DEEP_LINK) {
-            throw invalidAttempt();
+          if (current.version() != claim.configVersion()
+              || !material.interactive()
+              || !authAttempts.finish(claim, PluginAuthStatus.SUCCEEDED, current.version() + 1)) {
+            return;
           }
           credentials.upsertConnected(
               ownerUserId,
@@ -213,8 +235,18 @@ public final class PluginConfigurationService {
         });
   }
 
+  void finishUnsuccessfulAuth(PluginAuthAttemptRow claim, PluginAuthStatus outcome) {
+    transactions.executeWithoutResult(
+        status -> {
+          long version = lockConfiguration(claim.ownerUserId(), claim.pluginId()).version();
+          if (version == claim.configVersion()) {
+            authAttempts.finish(claim, outcome, version);
+          }
+        });
+  }
+
   /** 断连：同时作废认证尝试与现有凭据；凭据变化时推进配置修订。 */
-  public void disconnect(UUID ownerUserId, String pluginId) {
+  public void disconnect(Long ownerUserId, String pluginId) {
     Objects.requireNonNull(ownerUserId, "ownerUserId");
     requirePlugin(pluginId);
     transactions.executeWithoutResult(
@@ -229,13 +261,13 @@ public final class PluginConfigurationService {
         });
   }
 
-  private PluginConfigurationRow lockConfiguration(UUID ownerUserId, String pluginId) {
+  private PluginConfigurationRow lockConfiguration(Long ownerUserId, String pluginId) {
     return configurations
         .lock(ownerUserId, pluginId)
         .orElseThrow(() -> DomainException.notFound(RESOURCE));
   }
 
-  private void bumpRevision(UUID ownerUserId, PluginConfigurationRow current) {
+  private void bumpRevision(Long ownerUserId, PluginConfigurationRow current) {
     if (!configurations.update(
         ownerUserId, current.pluginId(), current.version(), current.valuesJson())) {
       throw conflict(
@@ -247,13 +279,8 @@ public final class PluginConfigurationService {
     }
   }
 
-  private void publishChanged(UUID ownerUserId) {
+  private void publishChanged(Long ownerUserId) {
     notificationBus.publish(CHANGED_TOPIC, ownerUserId.toString());
-  }
-
-  private static DomainException invalidAttempt() {
-    return DomainException.validation(
-        RESOURCE, "auth attempt is unknown, expired, superseded or stale");
   }
 
   private static void requireSameCredential(
@@ -390,7 +417,7 @@ public final class PluginConfigurationService {
     if (secretPatch == null) {
       return patch;
     }
-    boolean interactive = plugin.authenticationSpec() instanceof PluginAuthSpec.DeepLink;
+    boolean interactive = plugin.authenticationSpec() instanceof PluginAuthSpec.Interactive;
     for (Map.Entry<String, SecretUpdate> entry : secretPatch.entrySet()) {
       if (!plugin.configurationSchema().secrets().containsKey(entry.getKey())) {
         // 字段名来自请求体，绝不回显。

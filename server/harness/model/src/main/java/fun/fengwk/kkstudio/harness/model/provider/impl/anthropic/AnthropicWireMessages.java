@@ -33,6 +33,7 @@ final class AnthropicWireMessages {
     List<String> messageEfforts = new ArrayList<>();
     ObjectNode lastEligible = null;
     ObjectNode prefixEndpoint = null;
+    int historyStart = 0;
     for (int index = 0; index < messages.size(); index++) {
       ProviderMessage msg = messages.get(index);
       if (msg.role() == ProviderMessageRole.ASSISTANT) {
@@ -40,6 +41,7 @@ final class AnthropicWireMessages {
             AnthropicAssistantReplay.encodeMessage(msg, descriptor, requestedModel);
         // compaction 回放代表历史已被摘要：清空被摘要消息，使 compaction assistant message 成为首条消息。
         if (assistant.resetsHistory()) {
+          historyStart = index;
           wireMessagesArray.removeAll();
           messageEfforts.clear();
           lastEligible = null;
@@ -67,7 +69,8 @@ final class AnthropicWireMessages {
         lastEligible = messageEndpoint;
       }
     }
-    return new Result(wireMessagesArray, messageEfforts, lastEligible, prefixEndpoint);
+    return new Result(
+        wireMessagesArray, messageEfforts, lastEligible, prefixEndpoint, historyStart);
   }
 
   /** 缓存端点引用最终保留的内容块，不依赖 wire 消息下标。 */
@@ -75,5 +78,6 @@ final class AnthropicWireMessages {
       ArrayNode messages,
       List<String> efforts,
       ObjectNode cacheEndpoint,
-      ObjectNode prefixEndpoint) {}
+      ObjectNode prefixEndpoint,
+      int historyStart) {}
 }

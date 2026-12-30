@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.tool.builtin.subagent;
 
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -17,6 +18,7 @@ import fun.fengwk.kkstudio.harness.api.join.SubagentQuotaExceededException;
 import fun.fengwk.kkstudio.harness.api.join.SubagentTaskReceipt;
 import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRejectedException;
 import fun.fengwk.kkstudio.harness.api.tool.BuiltinTools;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.tool.ToolCall;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolExecutionContext;
@@ -30,15 +32,14 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
 class TaskToolTest {
 
-  private static final UUID INVOCATION_ID = id(1);
-  private static final UUID PARENT_THREAD_ID = id(2);
-  private static final UUID CHILD_THREAD_ID = id(4);
-  private static final UUID PARENT_SESSION_ID = id(5);
+  private static final Long INVOCATION_ID = id(1);
+  private static final Long PARENT_THREAD_ID = id(2);
+  private static final Long CHILD_THREAD_ID = id(4);
+  private static final Long PARENT_SESSION_ID = id(5);
 
   @Test
   void descriptorKeepsCanonicalTaskArgumentSchema() {
@@ -82,7 +83,7 @@ class TaskToolTest {
     assertRejected(
         tool,
         "{\"title\":\"Review task\",\"subagent_type\":\"coder\",\"prompt\":\"work\",\"thread_id\":\"invalid\"}",
-        "thread_id must be a canonical UUID string");
+        "thread_id must be a canonical positive decimal");
   }
 
   @Test
@@ -279,7 +280,8 @@ class TaskToolTest {
             PARENT_SESSION_ID,
             Instant.EPOCH,
             TurnMediaCapabilities.NONE,
-            Optional.empty());
+            Optional.empty(),
+            CHILD_THREAD_ID);
     return new ToolExecutionRequest(
         tool.descriptor(),
         new ToolCall("call-task", BuiltinTools.TASK, arguments),
@@ -297,7 +299,7 @@ class TaskToolTest {
     return ((TextResultContent) result.contents().getFirst()).text();
   }
 
-  private static UUID id(long value) {
-    return UUID.fromString("00000000-0000-0000-0000-%012d".formatted(value));
+  private static Long id(long value) {
+    return TestIds.id(value);
   }
 }

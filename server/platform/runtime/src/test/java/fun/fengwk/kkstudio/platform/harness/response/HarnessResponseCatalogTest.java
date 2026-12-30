@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.response;
 
+import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -31,6 +32,7 @@ import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
+import fun.fengwk.kkstudio.harness.api.job.JobSource;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
@@ -53,12 +55,12 @@ import java.util.UUID;
 /** Response-only names and display model data follow the current catalog without stored names. */
 class HarnessResponseCatalogTest {
 
-  private static final UUID OWNER_ID = UUID.randomUUID();
-  private static final UUID OTHER_OWNER_ID = UUID.randomUUID();
-  private static final UUID AGENT_ID = UUID.randomUUID();
-  private static final UUID MODEL_ID = UUID.randomUUID();
-  private static final UUID SECOND_MODEL_ID = UUID.randomUUID();
-  private static final UUID GROUP_ID = UUID.randomUUID();
+  private static final Long OWNER_ID = nextTestId();
+  private static final Long OTHER_OWNER_ID = nextTestId();
+  private static final Long AGENT_ID = nextTestId();
+  private static final Long MODEL_ID = nextTestId();
+  private static final Long SECOND_MODEL_ID = nextTestId();
+  private static final Long GROUP_ID = nextTestId();
   private static final String MODEL_CONFIG =
       "{\"limit\":{\"context\":128000,\"output\":8192},"
           + "\"abilities\":{\"tools\":true,\"reasoning\":true,\"inputModalities\":[\"TEXT\"]},"
@@ -108,10 +110,10 @@ class HarnessResponseCatalogTest {
 
   @Test
   void projectsEffectiveModelForBuiltinDefaultsOverridesAndLocalAgent() {
-    UUID defaultAgent = UUID.randomUUID();
-    UUID configuredAgent = UUID.randomUUID();
-    UUID groupAgent = UUID.randomUUID();
-    UUID localAgent = UUID.randomUUID();
+    Long defaultAgent = nextTestId();
+    Long configuredAgent = nextTestId();
+    Long groupAgent = nextTestId();
+    Long localAgent = nextTestId();
     AgentAccessQuery agents = mock(AgentAccessQuery.class);
     ModelRepository models = mock(ModelRepository.class);
     when(agents.findDisplayRows(any()))
@@ -230,13 +232,13 @@ class HarnessResponseCatalogTest {
 
   /** 历史只写入可解码的模型身份，解码失败说明数据已损坏，不能当作没有模型。 */
   @Test
-  void rejectsHistoryWhoseModelRefIsNotCanonicalUuid() {
+  void rejectsHistoryWhoseModelRefIsNotCanonicalId() {
     AgentAccessQuery agents = mock(AgentAccessQuery.class);
     ModelRepository models = mock(ModelRepository.class);
     Entry failure =
         entry(
-            UUID.randomUUID(),
-            UUID.randomUUID(),
+            nextTestId(),
+            nextTestId(),
             new ModelAttemptFailurePayload(
                 new ModelAttemptSnapshot(1, 1L, "", ""),
                 ModelSelection.model("model-a", "default"),
@@ -245,7 +247,7 @@ class HarnessResponseCatalogTest {
                 Instant.EPOCH));
 
     assertEquals(
-        "modelRef must be a canonical UUID: model-a",
+        "modelRef must be a canonical Long: model-a",
         assertThrows(
                 IllegalArgumentException.class,
                 () -> catalog(agents, models).lookup(List.of(), List.of(failure), List.of()))
@@ -255,7 +257,7 @@ class HarnessResponseCatalogTest {
 
   @Test
   void collectsEntriesAndKeepsRepositoryQueriesBounded() {
-    UUID secondAgent = UUID.randomUUID();
+    Long secondAgent = nextTestId();
     AgentAccessQuery agents = mock(AgentAccessQuery.class);
     ModelRepository models = mock(ModelRepository.class);
     when(agents.findDisplayRows(any()))
@@ -284,24 +286,21 @@ class HarnessResponseCatalogTest {
                     ModelKind.MODEL,
                     SECOND_MODEL_CONFIG)));
     HarnessResponseCatalog catalog = catalog(agents, models);
-    UUID sessionId = UUID.randomUUID();
+    Long sessionId = nextTestId();
     BranchSettings rootSettings = new BranchSettings(AGENT_ID, null);
     BranchSettings overrideSettings =
         new BranchSettings(secondAgent, BuiltinExecution.of(SECOND_MODEL_ID, "fast"));
     List<Entry> entries = new ArrayList<>();
     entries.add(entry(sessionId, null, new RootPayload(rootSettings)));
     entries.add(
-        entry(
-            sessionId,
-            entries.getLast().id(),
-            new SettingsPayload(rootSettings, UUID.randomUUID())));
+        entry(sessionId, entries.getLast().id(), new SettingsPayload(rootSettings, nextTestId())));
     for (int i = 0; i < 50; i++) {
       BranchSettings settings = i % 2 == 0 ? rootSettings : overrideSettings;
       entries.add(
           entry(
               sessionId,
               entries.getLast().id(),
-              new TurnStartPayload(TurnStartReason.INPUT, settings, UUID.randomUUID(), null)));
+              new TurnStartPayload(TurnStartReason.INPUT, settings, nextTestId(), null)));
     }
 
     HarnessResponseCatalog.Lookup lookup = catalog.lookup(List.of(), entries, List.of());
@@ -311,22 +310,22 @@ class HarnessResponseCatalogTest {
     assertView(lookup, rootSettings, "builtin", "Current Model", "default", null, 128000);
     assertView(lookup, overrideSettings, "builtin", "Other Model", "fast", "Other Model", 64000);
     @SuppressWarnings("unchecked")
-    ArgumentCaptor<Collection<UUID>> agentIds = ArgumentCaptor.forClass(Collection.class);
+    ArgumentCaptor<Collection<Long>> agentIds = ArgumentCaptor.forClass(Collection.class);
     verify(agents, times(1)).findDisplayRows(agentIds.capture());
     assertEquals(2, agentIds.getValue().size());
     @SuppressWarnings("unchecked")
-    ArgumentCaptor<Collection<UUID>> modelIds = ArgumentCaptor.forClass(Collection.class);
+    ArgumentCaptor<Collection<Long>> modelIds = ArgumentCaptor.forClass(Collection.class);
     verify(models, times(1)).listByIds(modelIds.capture());
     assertEquals(2, modelIds.getValue().size());
   }
 
   @Test
   void resolvesSharedAgentAndOtherUsersSubagentNamesAndModels() {
-    UUID sharedAgent = UUID.randomUUID();
-    UUID subagent = UUID.randomUUID();
-    UUID sharedModel = UUID.randomUUID();
-    UUID subagentModel = UUID.randomUUID();
-    UUID childThreadId = UUID.randomUUID();
+    Long sharedAgent = nextTestId();
+    Long subagent = nextTestId();
+    Long sharedModel = nextTestId();
+    Long subagentModel = nextTestId();
+    Long childThreadId = nextTestId();
     AgentAccessQuery agents = mock(AgentAccessQuery.class);
     ModelRepository models = mock(ModelRepository.class);
     HarnessThreadTreeActorQuery treeActors = mock(HarnessThreadTreeActorQuery.class);
@@ -380,13 +379,13 @@ class HarnessResponseCatalogTest {
     assertEquals("Shared Model", lookup.branch(shared).modelName());
     assertEquals("subagent", lookup.childAgentName(childThreadId));
     assertEquals("Subagent Model", lookup.childModelName(childThreadId));
-    assertNull(lookup.childAgentName(UUID.randomUUID()));
-    assertNull(lookup.childModelName(UUID.randomUUID()));
+    assertNull(lookup.childAgentName(nextTestId()));
+    assertNull(lookup.childModelName(nextTestId()));
   }
 
   @Test
   void completedJobShowsCurrentChildAgentWithoutChangingModelText() {
-    UUID child = UUID.randomUUID();
+    Long child = nextTestId();
     var actors = mock(HarnessThreadTreeActorQuery.class);
     when(actors.currentAgentIds(any())).thenReturn(Map.of(child, AGENT_ID));
     var agents = mock(AgentAccessQuery.class);
@@ -407,13 +406,12 @@ class HarnessResponseCatalogTest {
             child,
             "done",
             null,
-            null);
+            null,
+            JobSource.NATIVE);
     var notification =
         new NotificationPayload(
             UUID.randomUUID(), NotificationKind.JOB_RESULT, child, receipt, null);
-    var entry =
-        new Entry(
-            UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), notification, Instant.EPOCH);
+    var entry = new Entry(nextTestId(), nextTestId(), nextTestId(), notification, Instant.EPOCH);
     String original = NotificationText.render(notification);
     for (String name : List.of("worker-a", "worker-b", "deleted")) {
       boolean deleted = name.equals("deleted");
@@ -444,12 +442,12 @@ class HarnessResponseCatalogTest {
         lookup.branch(branch));
   }
 
-  private static Entry entry(UUID sessionId, UUID parentId, EntryPayload payload) {
-    return new Entry(UUID.randomUUID(), sessionId, parentId, payload, Instant.EPOCH);
+  private static Entry entry(Long sessionId, Long parentId, EntryPayload payload) {
+    return new Entry(nextTestId(), sessionId, parentId, payload, Instant.EPOCH);
   }
 
   private static Model model(
-      UUID id, UUID ownerId, String name, ModelKind kind, String configJson) {
+      Long id, Long ownerId, String name, ModelKind kind, String configJson) {
     return Model.builder()
         .id(id)
         .ownerUserId(ownerId)

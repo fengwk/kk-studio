@@ -18,7 +18,7 @@ import java.util.UUID;
 public sealed interface RealtimeEvent
     permits RealtimeEvent.ModelDelta, RealtimeEvent.ModelCheckpoint, RealtimeEvent.ToolPartial {
 
-  UUID threadId();
+  Long threadId();
 
   /** Realtime projection 支持的 durable subject kind；wire 名称是稳定协议事实。 */
   enum SubjectKind {
@@ -28,8 +28,8 @@ public sealed interface RealtimeEvent
 
   /** 一条 Model Provider delta；sequence 在 attempt 内从 1 严格递增。最终完整 response 仍只进入 durable 存储。 */
   record ModelDelta(
-      UUID threadId,
-      UUID modelInvocationId,
+      Long threadId,
+      Long modelInvocationId,
       int attempt,
       long sequence,
       ProviderStreamEvent delta,
@@ -37,6 +37,12 @@ public sealed interface RealtimeEvent
       implements RealtimeEvent {
 
     public ModelDelta {
+      if (threadId != null && threadId <= 0) {
+        throw new IllegalArgumentException("threadId must be positive");
+      }
+      if (modelInvocationId != null && modelInvocationId <= 0) {
+        throw new IllegalArgumentException("modelInvocationId must be positive");
+      }
       Objects.requireNonNull(threadId, "threadId");
       Objects.requireNonNull(modelInvocationId, "modelInvocationId");
       if (attempt <= 0) {
@@ -57,10 +63,16 @@ public sealed interface RealtimeEvent
    * snapshot 即可以该 checkpoint 为基线继续拼接后续 delta（追帧完成信号）。
    */
   record ModelCheckpoint(
-      UUID threadId, UUID modelInvocationId, int attempt, long sequence, Instant createdAt)
+      Long threadId, Long modelInvocationId, int attempt, long sequence, Instant createdAt)
       implements RealtimeEvent {
 
     public ModelCheckpoint {
+      if (threadId != null && threadId <= 0) {
+        throw new IllegalArgumentException("threadId must be positive");
+      }
+      if (modelInvocationId != null && modelInvocationId <= 0) {
+        throw new IllegalArgumentException("modelInvocationId must be positive");
+      }
       Objects.requireNonNull(threadId, "threadId");
       Objects.requireNonNull(modelInvocationId, "modelInvocationId");
       if (attempt <= 0) {
@@ -81,8 +93,8 @@ public sealed interface RealtimeEvent
    * <p>{@code eventId} 是这条投影事件自身的稳定 identity：同一次生产恰好生成一个，重投递保留同一个，客户端据此做有界精确去重。
    */
   record ToolPartial(
-      UUID threadId,
-      UUID toolInvocationId,
+      Long threadId,
+      Long toolInvocationId,
       int attempt,
       UUID eventId,
       ToolResult partial,
@@ -90,6 +102,12 @@ public sealed interface RealtimeEvent
       implements RealtimeEvent {
 
     public ToolPartial {
+      if (threadId != null && threadId <= 0) {
+        throw new IllegalArgumentException("threadId must be positive");
+      }
+      if (toolInvocationId != null && toolInvocationId <= 0) {
+        throw new IllegalArgumentException("toolInvocationId must be positive");
+      }
       Objects.requireNonNull(threadId, "threadId");
       Objects.requireNonNull(toolInvocationId, "toolInvocationId");
       if (attempt <= 0) {

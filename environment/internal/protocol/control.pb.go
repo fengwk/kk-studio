@@ -1160,7 +1160,7 @@ func (x *Error) GetMessage() string {
 // The authenticated Noise handshake supplies the daemon public key, not this payload.
 type Register struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
-	EnvironmentId    string                 `protobuf:"bytes,1,opt,name=environment_id,json=environmentId,proto3" json:"environment_id,omitempty"`
+	EnvironmentId    int64                  `protobuf:"varint,5,opt,name=environment_id,json=environmentId,proto3" json:"environment_id,omitempty"`
 	DaemonInstanceId string                 `protobuf:"bytes,2,opt,name=daemon_instance_id,json=daemonInstanceId,proto3" json:"daemon_instance_id,omitempty"`
 	Token            string                 `protobuf:"bytes,3,opt,name=token,proto3" json:"token,omitempty"`
 	ProtocolVersion  uint32                 `protobuf:"varint,4,opt,name=protocol_version,json=protocolVersion,proto3" json:"protocol_version,omitempty"`
@@ -1198,11 +1198,11 @@ func (*Register) Descriptor() ([]byte, []int) {
 	return file_control_proto_rawDescGZIP(), []int{15}
 }
 
-func (x *Register) GetEnvironmentId() string {
+func (x *Register) GetEnvironmentId() int64 {
 	if x != nil {
 		return x.EnvironmentId
 	}
-	return ""
+	return 0
 }
 
 func (x *Register) GetDaemonInstanceId() string {
@@ -1229,8 +1229,11 @@ func (x *Register) GetProtocolVersion() uint32 {
 type RegisterAck struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
 	RouteGeneration string                 `protobuf:"bytes,1,opt,name=route_generation,json=routeGeneration,proto3" json:"route_generation,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// Required canonical UUID from Studio's system_identity.deployment_id. Scopes local paths
+	// using business IDs across deployments; it is not a credential or a route generation.
+	DeploymentId  string `protobuf:"bytes,2,opt,name=deployment_id,json=deploymentId,proto3" json:"deployment_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *RegisterAck) Reset() {
@@ -1270,6 +1273,13 @@ func (x *RegisterAck) GetRouteGeneration() string {
 	return ""
 }
 
+func (x *RegisterAck) GetDeploymentId() string {
+	if x != nil {
+		return x.DeploymentId
+	}
+	return ""
+}
+
 // P2P signaling for one end-to-end connection, carried on control between a Daemon and Studio.
 // Non-trickle ICE: each SDP contains every gathered candidate. The offerer's static key must
 // hold a connection grant on the answering Daemon.
@@ -1284,7 +1294,7 @@ type P2PSignal struct {
 	//	*P2PSignal_Failure
 	Description isP2PSignal_Description `protobuf_oneof:"description"`
 	// Offerer -> Studio only: the answering Daemon.
-	EnvironmentId    string `protobuf:"bytes,5,opt,name=environment_id,json=environmentId,proto3" json:"environment_id,omitempty"`
+	EnvironmentId    *int64 `protobuf:"varint,9,opt,name=environment_id,json=environmentId,proto3,oneof" json:"environment_id,omitempty"`
 	DaemonInstanceId string `protobuf:"bytes,6,opt,name=daemon_instance_id,json=daemonInstanceId,proto3" json:"daemon_instance_id,omitempty"`
 	// Studio -> answerer only: the offerer's 32-byte X25519 static key.
 	PeerKey []byte `protobuf:"bytes,7,opt,name=peer_key,json=peerKey,proto3" json:"peer_key,omitempty"`
@@ -1365,11 +1375,11 @@ func (x *P2PSignal) GetFailure() string {
 	return ""
 }
 
-func (x *P2PSignal) GetEnvironmentId() string {
-	if x != nil {
-		return x.EnvironmentId
+func (x *P2PSignal) GetEnvironmentId() int64 {
+	if x != nil && x.EnvironmentId != nil {
+		return *x.EnvironmentId
 	}
-	return ""
+	return 0
 }
 
 func (x *P2PSignal) GetDaemonInstanceId() string {
@@ -1476,7 +1486,7 @@ func (x *P2PNetwork) GetDaemonUdpPort() uint32 {
 // handshake then runs inside the relayed bytes.
 type RelayOpen struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
-	EnvironmentId    string                 `protobuf:"bytes,1,opt,name=environment_id,json=environmentId,proto3" json:"environment_id,omitempty"`
+	EnvironmentId    int64                  `protobuf:"varint,3,opt,name=environment_id,json=environmentId,proto3" json:"environment_id,omitempty"`
 	DaemonInstanceId string                 `protobuf:"bytes,2,opt,name=daemon_instance_id,json=daemonInstanceId,proto3" json:"daemon_instance_id,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
@@ -1512,11 +1522,11 @@ func (*RelayOpen) Descriptor() ([]byte, []int) {
 	return file_control_proto_rawDescGZIP(), []int{19}
 }
 
-func (x *RelayOpen) GetEnvironmentId() string {
+func (x *RelayOpen) GetEnvironmentId() int64 {
 	if x != nil {
 		return x.EnvironmentId
 	}
-	return ""
+	return 0
 }
 
 func (x *RelayOpen) GetDaemonInstanceId() string {
@@ -1532,7 +1542,8 @@ func (x *RelayOpen) GetDaemonInstanceId() string {
 // capability and are not interpreted by the base.
 type EndToEndOpen struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Operation ID for file and exec; view ID for ide-data.
+	// Opaque stream reference: canonical positive decimal for registered exec/copy operations,
+	// request UUID for temp/skill file operations, and view ID for ide-data.
 	Reference     string `protobuf:"bytes,1,opt,name=reference,proto3" json:"reference,omitempty"`
 	BindingEpoch  int64  `protobuf:"varint,2,opt,name=binding_epoch,json=bindingEpoch,proto3" json:"binding_epoch,omitempty"`
 	Params        []byte `protobuf:"bytes,3,opt,name=params,proto3" json:"params,omitempty"`
@@ -1832,7 +1843,7 @@ func (x *GrantAck) GetSequence() uint64 {
 type Envelope struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	MessageType   MessageType            `protobuf:"varint,1,opt,name=message_type,json=messageType,proto3,enum=kkstudio.environment.control.MessageType" json:"message_type,omitempty"`
-	EnvironmentId *string                `protobuf:"bytes,2,opt,name=environment_id,json=environmentId,proto3,oneof" json:"environment_id,omitempty"`
+	EnvironmentId *int64                 `protobuf:"varint,134,opt,name=environment_id,json=environmentId,proto3,oneof" json:"environment_id,omitempty"`
 	InvocationId  *string                `protobuf:"bytes,3,opt,name=invocation_id,json=invocationId,proto3,oneof" json:"invocation_id,omitempty"`
 	// Types that are valid to be assigned to Payload:
 	//
@@ -1915,11 +1926,11 @@ func (x *Envelope) GetMessageType() MessageType {
 	return MessageType_MESSAGE_TYPE_UNSPECIFIED
 }
 
-func (x *Envelope) GetEnvironmentId() string {
+func (x *Envelope) GetEnvironmentId() int64 {
 	if x != nil && x.EnvironmentId != nil {
 		return *x.EnvironmentId
 	}
-	return ""
+	return 0
 }
 
 func (x *Envelope) GetInvocationId() string {
@@ -2583,31 +2594,33 @@ const file_control_proto_rawDesc = "" +
 	"\x05Error\x12\x1d\n" +
 	"\amessage\x18\x01 \x01(\tH\x00R\amessage\x88\x01\x01B\n" +
 	"\n" +
-	"\b_message\"\xa0\x01\n" +
+	"\b_message\"\xa6\x01\n" +
 	"\bRegister\x12%\n" +
-	"\x0eenvironment_id\x18\x01 \x01(\tR\renvironmentId\x12,\n" +
+	"\x0eenvironment_id\x18\x05 \x01(\x03R\renvironmentId\x12,\n" +
 	"\x12daemon_instance_id\x18\x02 \x01(\tR\x10daemonInstanceId\x12\x14\n" +
 	"\x05token\x18\x03 \x01(\tR\x05token\x12)\n" +
-	"\x10protocol_version\x18\x04 \x01(\rR\x0fprotocolVersion\"8\n" +
+	"\x10protocol_version\x18\x04 \x01(\rR\x0fprotocolVersionJ\x04\b\x01\x10\x02\"]\n" +
 	"\vRegisterAck\x12)\n" +
-	"\x10route_generation\x18\x01 \x01(\tR\x0frouteGeneration\"\xb9\x02\n" +
+	"\x10route_generation\x18\x01 \x01(\tR\x0frouteGeneration\x12#\n" +
+	"\rdeployment_id\x18\x02 \x01(\tR\fdeploymentId\"\xd7\x02\n" +
 	"\tP2pSignal\x12\x1b\n" +
 	"\tsignal_id\x18\x01 \x01(\tR\bsignalId\x12\x16\n" +
 	"\x05offer\x18\x02 \x01(\tH\x00R\x05offer\x12\x18\n" +
 	"\x06answer\x18\x03 \x01(\tH\x00R\x06answer\x12\x1a\n" +
-	"\afailure\x18\x04 \x01(\tH\x00R\afailure\x12%\n" +
-	"\x0eenvironment_id\x18\x05 \x01(\tR\renvironmentId\x12,\n" +
+	"\afailure\x18\x04 \x01(\tH\x00R\afailure\x12*\n" +
+	"\x0eenvironment_id\x18\t \x01(\x03H\x01R\renvironmentId\x88\x01\x01\x12,\n" +
 	"\x12daemon_instance_id\x18\x06 \x01(\tR\x10daemonInstanceId\x12\x19\n" +
 	"\bpeer_key\x18\a \x01(\fR\apeerKey\x12B\n" +
 	"\anetwork\x18\b \x01(\v2(.kkstudio.environment.control.P2pNetworkR\anetworkB\r\n" +
-	"\vdescription\"Q\n" +
+	"\vdescriptionB\x11\n" +
+	"\x0f_environment_idJ\x04\b\x05\x10\x06\"Q\n" +
 	"\n" +
 	"P2pNetwork\x12\x1b\n" +
 	"\tstun_urls\x18\x01 \x03(\tR\bstunUrls\x12&\n" +
-	"\x0fdaemon_udp_port\x18\x02 \x01(\rR\rdaemonUdpPort\"`\n" +
+	"\x0fdaemon_udp_port\x18\x02 \x01(\rR\rdaemonUdpPort\"f\n" +
 	"\tRelayOpen\x12%\n" +
-	"\x0eenvironment_id\x18\x01 \x01(\tR\renvironmentId\x12,\n" +
-	"\x12daemon_instance_id\x18\x02 \x01(\tR\x10daemonInstanceId\"i\n" +
+	"\x0eenvironment_id\x18\x03 \x01(\x03R\renvironmentId\x12,\n" +
+	"\x12daemon_instance_id\x18\x02 \x01(\tR\x10daemonInstanceIdJ\x04\b\x01\x10\x02\"i\n" +
 	"\fEndToEndOpen\x12\x1c\n" +
 	"\treference\x18\x01 \x01(\tR\treference\x12#\n" +
 	"\rbinding_epoch\x18\x02 \x01(\x03R\fbindingEpoch\x12\x16\n" +
@@ -2627,10 +2640,10 @@ const file_control_proto_rawDesc = "" +
 	"\rbinding_epoch\x18\x02 \x01(\x03R\fbindingEpoch\x12\x16\n" +
 	"\x06params\x18\x03 \x01(\fR\x06params\"&\n" +
 	"\bGrantAck\x12\x1a\n" +
-	"\bsequence\x18\x01 \x01(\x04R\bsequence\"\xb7\x1b\n" +
+	"\bsequence\x18\x01 \x01(\x04R\bsequence\"\xbe\x1b\n" +
 	"\bEnvelope\x12L\n" +
-	"\fmessage_type\x18\x01 \x01(\x0e2).kkstudio.environment.control.MessageTypeR\vmessageType\x12*\n" +
-	"\x0eenvironment_id\x18\x02 \x01(\tH\x01R\renvironmentId\x88\x01\x01\x12(\n" +
+	"\fmessage_type\x18\x01 \x01(\x0e2).kkstudio.environment.control.MessageTypeR\vmessageType\x12+\n" +
+	"\x0eenvironment_id\x18\x86\x01 \x01(\x03H\x01R\renvironmentId\x88\x01\x01\x12(\n" +
 	"\rinvocation_id\x18\x03 \x01(\tH\x02R\finvocationId\x88\x01\x01\x12D\n" +
 	"\bsettings\x18\x04 \x01(\v2&.kkstudio.environment.control.SettingsH\x00R\bsettings\x12;\n" +
 	"\x05ready\x18\x05 \x01(\v2#.kkstudio.environment.control.ReadyH\x00R\x05ready\x12G\n" +
@@ -2675,7 +2688,7 @@ const file_control_proto_rawDesc = "" +
 	"\x18capability_config_result\x18\x85\x01 \x01(\v24.kkstudio.environment.control.CapabilityConfigResultH\x00R\x16capabilityConfigResultB\t\n" +
 	"\apayloadB\x11\n" +
 	"\x0f_environment_idB\x10\n" +
-	"\x0e_invocation_idJ\x04\b\x15\x10\x16J\x04\b\x1a\x10\x1bJ\x04\b\x1c\x10\x1dJ\x04\b\x1d\x10\x1eJ\x04\bd\x10eR\x19temporary_resource_policyR\x19resource_download_requestR\x18resource_download_ticketR\tide_leaseR\x10relay_rtc_signal*\x92\a\n" +
+	"\x0e_invocation_idJ\x04\b\x02\x10\x03J\x04\b\x15\x10\x16J\x04\b\x1a\x10\x1bJ\x04\b\x1c\x10\x1dJ\x04\b\x1d\x10\x1eJ\x04\bd\x10eR\x19temporary_resource_policyR\x19resource_download_requestR\x18resource_download_ticketR\tide_leaseR\x10relay_rtc_signal*\x92\a\n" +
 	"\vMessageType\x12\x1c\n" +
 	"\x18MESSAGE_TYPE_UNSPECIFIED\x10\x00\x12\f\n" +
 	"\bSETTINGS\x10\x01\x12\t\n" +

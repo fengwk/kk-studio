@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web.controller;
 
+import static fun.fengwk.kkstudio.web.WebTestIds.nextId;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -40,10 +41,10 @@ import java.util.UUID;
 
 /** Turn admission errors retain their Problem wire contract at the HTTP boundary. */
 class HarnessAcceptanceProblemWireTest {
-  private final UUID thread = UUID.randomUUID();
-  private final UUID turn = UUID.randomUUID();
+  private final Long thread = nextId();
+  private final Long turn = nextId();
   private final UUID key = UUID.randomUUID();
-  private final StudioPrincipal actor = new StudioPrincipal(UUID.randomUUID(), StudioRole.USER);
+  private final StudioPrincipal actor = new StudioPrincipal(nextId(), StudioRole.USER);
   private HarnessRuntime runtime;
   private HarnessCommandAcceptanceOrchestrator acceptance;
   private MockMvc mvc;
@@ -100,7 +101,7 @@ class HarnessAcceptanceProblemWireTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     "{\"expectedHeadEntryId\":\"not-a-uuid\",\"agentId\":\""
-                        + UUID.randomUUID()
+                        + nextId()
                         + "\",\"contents\":[{\"type\":\"TEXT\",\"text\":\"hello\"}]}"))
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.code").value("validation"));

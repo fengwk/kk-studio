@@ -37,14 +37,13 @@ class IdeNodeRpcClientTest {
   private static final UUID LOCAL_NODE = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
   private static final UUID EVENT_NODE = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
   private static final UUID CONNECTION = UUID.fromString("cccccccc-cccc-cccc-cccc-cccccccccccc");
-  private static final UUID USER = UUID.fromString("dddddddd-dddd-dddd-dddd-dddddddddddd");
+  private static final Long USER = 9007199254740993L;
   private static final UUID SESSION = UUID.fromString("eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee");
   private static final UUID LOGIN_SESSION = UUID.fromString("99999999-9999-4999-8999-999999999999");
   private static final UUID VIEW = UUID.fromString("ffffffff-ffff-ffff-ffff-ffffffffffff");
   private static final UUID CLAIM = UUID.fromString("11111111-1111-1111-1111-111111111111");
   private static final UUID DAEMON = UUID.fromString("22222222-2222-2222-2222-222222222222");
-  private static final EnvironmentId ENVIRONMENT =
-      EnvironmentId.parse("33333333-3333-3333-3333-333333333333");
+  private static final EnvironmentId ENVIRONMENT = EnvironmentId.parse("9007199254740994");
 
   @Test
   void ambiguousAdmissionFailureIsReportedWithoutRetry() throws Exception {
@@ -118,7 +117,7 @@ class IdeNodeRpcClientTest {
     DomainException mismatch =
         assertThrows(
             DomainException.class,
-            () -> client.activeBoundProofs(identity, SESSION, UUID.randomUUID()));
+            () -> client.activeBoundProofs(identity, SESSION, 9007199254740992L));
     assertEquals("IDE_UNAVAILABLE", mismatch.reason());
   }
 

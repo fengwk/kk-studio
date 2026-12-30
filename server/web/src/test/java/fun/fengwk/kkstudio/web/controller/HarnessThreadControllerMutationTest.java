@@ -28,7 +28,6 @@ import fun.fengwk.kkstudio.platformtest.harness.HarnessRuntimeTestFixtures;
 
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 
 /** Thread 人工写端点：abandon、compact、yolo、stop 与执行根守卫。 */
 class HarnessThreadControllerMutationTest extends HarnessThreadControllerTestSupport {
@@ -91,7 +90,7 @@ class HarnessThreadControllerMutationTest extends HarnessThreadControllerTestSup
     verify(runtime, never()).getCurrentThreadSnapshot(id(1));
   }
 
-  /** 意图：非字符串/非规范版本与非 canonical UUID 在调用 Runtime 前以 400 拒绝。 */
+  /** 意图：非字符串/非规范版本与非 canonical Long 在调用 Runtime 前以 400 拒绝。 */
   @Test
   void abandonExecutionRejectsMalformedRequestBeforeRuntime() throws Exception {
     for (String body :
@@ -236,7 +235,7 @@ class HarnessThreadControllerMutationTest extends HarnessThreadControllerTestSup
 
   @Test
   void cancelJobAcceptsOnlyCanonicalControlId() throws Exception {
-    String controlId = "abcdef00-0000-4000-8000-000000000001";
+    String controlId = "9007199254740993";
     String path = "/api/harness/threads/" + idText(1) + "/jobs/job-1/cancel";
     for (String invalid :
         List.of("null", "\"not-a-uuid\"", "\"" + controlId.toUpperCase() + "\"")) {
@@ -256,13 +255,13 @@ class HarnessThreadControllerMutationTest extends HarnessThreadControllerTestSup
                 .content("{\"controlId\":\"" + controlId + "\"}"))
         .andExpect(status().isNoContent());
 
-    verify(runtime).cancelJob(id(1), "job-1", PRINCIPAL.userId(), UUID.fromString(controlId));
+    verify(runtime).cancelJob(id(1), "job-1", PRINCIPAL.userId(), Long.valueOf(controlId));
   }
 
   /** Thread control writes require the active turn's current Chat Space authorization. */
   @Test
   void yoloAndStopAreRejectedWhenTurnAuthorizationIsRevoked() throws Exception {
-    UUID child = id(7);
+    Long child = id(7);
     doThrow(DomainException.conflict("TURN_AUTHORIZATION_CHANGED", "revoked"))
         .when(turnAuthorization)
         .lockActive(PRINCIPAL.userId(), child, activeTurn);

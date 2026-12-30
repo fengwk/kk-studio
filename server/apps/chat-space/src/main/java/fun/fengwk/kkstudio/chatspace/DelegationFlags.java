@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.chatspace;
 
 import fun.fengwk.kkstudio.common.id.Uuids;
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -40,8 +41,23 @@ final class DelegationFlags {
     return parsed;
   }
 
-  static UUID optionalUuid(Map<String, String> flags, String name) {
-    return flags.containsKey(name) ? uuid(flags, name) : null;
+  static Long thread(List<String> args) {
+    if (args == null || args.isEmpty()) {
+      throw new IllegalArgumentException("Expected thread");
+    }
+    return DecimalLongs.parsePositive(args.getFirst(), "thread");
+  }
+
+  static Long id(Map<String, String> flags, String name) {
+    return DecimalLongs.parsePositive(flags.get(name), name);
+  }
+
+  static Long optionalId(Map<String, String> flags, String name) {
+    return flags.containsKey(name) ? id(flags, name) : null;
+  }
+
+  static Long parent(Map<String, String> flags) {
+    return "root".equals(flags.get("--parent")) ? null : optionalId(flags, "--parent");
   }
 
   static String text(Map<String, String> flags, String name) {
@@ -56,14 +72,6 @@ final class DelegationFlags {
     String raw = flags.get(name);
     if (raw == null || !raw.matches("0|[1-9]|1[0-5]")) {
       throw new IllegalArgumentException(name + " must be an integer from 0 to 15");
-    }
-    return Long.parseLong(raw);
-  }
-
-  static long positiveLong(Map<String, String> flags, String name) {
-    String raw = flags.get(name);
-    if (raw == null || !raw.matches("[1-9][0-9]{0,17}")) {
-      throw new IllegalArgumentException(name + " must be a positive integer");
     }
     return Long.parseLong(raw);
   }

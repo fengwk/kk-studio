@@ -263,7 +263,7 @@ class ModelExecutionDecodeDurationTest {
     final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
     final ScriptedNanoTime nano;
     final ThreadProcessorTestSupport.OpenTurnBaseline turn;
-    final UUID invocationId;
+    final Long invocationId;
     final ModelExecution execution;
 
     Harness(InvocationRetryPolicy retryPolicy, Long... nanoValues) {
@@ -274,7 +274,7 @@ class ModelExecutionDecodeDurationTest {
           store.transaction(
               tx -> {
                 tx.threads().lock(turn.threadId());
-                UUID id = tx.nextId();
+                Long id = tx.nextId();
                 builtin(store, tx)
                     .insertModelInvocation(
                         new ModelInvocation(
@@ -330,7 +330,7 @@ class ModelExecutionDecodeDurationTest {
                   FLUSH_CONFIG,
                   null,
                   providerName -> ModelHttpErrorPolicyTestFixture.DEFAULT),
-              "test-provider",
+              301L,
               false,
               Clock.fixed(NOW, ZoneOffset.UTC),
               scheduler,

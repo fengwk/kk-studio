@@ -202,10 +202,10 @@ public abstract class WebPostgresTestSupport {
   }
 
   /** TURN_END 先于执行退出确认提交；在整棵执行树确认退出前，新回合会以 TURN_BUSY 被拒绝。 */
-  protected final void awaitExecutionTreeIdle(UUID rootThreadId) throws InterruptedException {
+  protected final void awaitExecutionTreeIdle(Long rootThreadId) throws InterruptedException {
     awaitPostCommitEffect(
         () -> {
-          List<UUID> threadIds =
+          List<Long> threadIds =
               harnessStore.readSnapshot(
                   tx ->
                       tx.threads().listByRoot(rootThreadId).stream().map(ThreadState::id).toList());

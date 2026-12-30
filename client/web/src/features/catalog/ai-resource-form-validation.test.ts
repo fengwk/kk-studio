@@ -19,7 +19,7 @@ import { setLocale } from '@/shared/i18n'
 
 const EMPTY_AGENT_DRAFT: AgentDraft = {
   name: '', description: '', driver: 'builtin', systemPrompt: '',
-  defaultModelId: '00000000-0000-4000-8000-000000000001', variant: '',
+  defaultModelId: '1', variant: '',
   tools: [], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [], environmentId: '', runtime: '', model: '', effort: '',
   nativeAgent: '', launchArgs: [],
 }
@@ -729,7 +729,7 @@ describe('ai-resource-form-validation', () => {
     it('requires a configured model on agent edit', () => {
       expect(
         validate(
-          { kind: 'agent', mode: 'edit', id: '00000000-0000-4000-8000-000000000001', name: 'assistant', expectedVersion: '1' },
+          { kind: 'agent', mode: 'edit', id: '1', name: 'assistant', expectedVersion: '1' },
           { agentDraft: agent({ defaultModelId: '' }) },
         ).fields,
       ).toHaveProperty('defaultModelId')

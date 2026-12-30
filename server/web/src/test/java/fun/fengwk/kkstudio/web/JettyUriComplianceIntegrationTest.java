@@ -14,7 +14,7 @@ import java.net.http.HttpResponse;
 /** 验证 Jetty 默认 URI 合规行为：合法应用与 code-server 路径到达应用层，歧义路径（含空段 // 或编码斜杠 %2F）由容器以 400 拒绝。 */
 class JettyUriComplianceIntegrationTest extends WebPostgresTestSupport {
 
-  private static final String ENV_ID = "11111111-1111-1111-1111-111111111111";
+  private static final String ENV_ID = "9007199254740993";
   private static final String VIEW_ID = "22222222-2222-2222-2222-222222222222";
 
   @LocalServerPort private int port;

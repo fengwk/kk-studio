@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.common.id.IdGenerator;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
@@ -38,15 +39,13 @@ import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.runtime.history.HistoryNormalization.StopClose;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.function.Supplier;
 
 /**
  * open Turn 前缀的两条判定：history cut suffix 的形状，以及该前缀能否按 STOPPED 关闭。
@@ -56,8 +55,8 @@ import java.util.function.Supplier;
  */
 class HistoryNormalizationTest {
 
-  private static final UUID SESSION_ID = new UUID(0L, 1L);
-  private static final UUID OWNER_THREAD_ID = new UUID(0L, 2L);
+  private static final Long SESSION_ID = TestIds.id(1L);
+  private static final Long OWNER_THREAD_ID = TestIds.id(2L);
   private static final Instant NOW = Instant.ofEpochMilli(1_000);
 
   @Test
@@ -159,7 +158,7 @@ class HistoryNormalizationTest {
         path.append(
             root.id(),
             new NotificationPayload(
-                new UUID(0L, 500L),
+                TestIds.key(500L),
                 NotificationKind.JOB_WAIT_REMINDER,
                 OWNER_THREAD_ID,
                 null,
@@ -200,7 +199,7 @@ class HistoryNormalizationTest {
                     "{}"))),
         null,
         new ToolResultMetadata(
-            UUID.randomUUID(), assistantEntry.id(), 0, ToolResultStatus.SUCCEEDED, null, null));
+            TestIds.id(25001L), assistantEntry.id(), 0, ToolResultStatus.SUCCEEDED, null, null));
   }
 
   private static ModelUsage usage() {
@@ -208,9 +207,7 @@ class HistoryNormalizationTest {
   }
 
   private static BranchSettings settings() {
-    return new BranchSettings(
-        UUID.nameUUIDFromBytes("assistant".getBytes(StandardCharsets.UTF_8)),
-        new ExecutionSelection("fake", "{}"));
+    return new BranchSettings(TestIds.id(901L), new ExecutionSelection("fake", "{}"));
   }
 
   /** 逐条追加 Entry 的 builder：保证 Session / 父链 / id 唯一性与 EntryPath 不变式一致。 */
@@ -219,31 +216,31 @@ class HistoryNormalizationTest {
     private final List<Entry> entries = new ArrayList<>();
     private final AtomicLong sequence = new AtomicLong(100L);
 
-    Supplier<UUID> ids() {
-      return () -> new UUID(0L, sequence.incrementAndGet());
+    IdGenerator ids() {
+      return () -> TestIds.id(sequence.incrementAndGet());
     }
 
     Entry root() {
       return append(null, new RootPayload(settings()));
     }
 
-    Entry turnStart(TurnStartReason reason, UUID parentId) {
+    Entry turnStart(TurnStartReason reason, Long parentId) {
       return append(parentId, new TurnStartPayload(reason, settings(), OWNER_THREAD_ID));
     }
 
-    Entry compactionStart(UUID parentId) {
+    Entry compactionStart(Long parentId) {
       return append(
           parentId,
           new CompactionStartPayload(
-              CompactionStart.pending(CompactionTrigger.THRESHOLD, new UUID(0L, 3L)),
+              CompactionStart.pending(CompactionTrigger.THRESHOLD, TestIds.id(3L)),
               settings(),
               OWNER_THREAD_ID,
               null));
     }
 
-    Entry append(UUID parentId, EntryPayload payload) {
+    Entry append(Long parentId, EntryPayload payload) {
       Entry entry =
-          new Entry(new UUID(0L, sequence.incrementAndGet()), SESSION_ID, parentId, payload, NOW);
+          new Entry(TestIds.id(sequence.incrementAndGet()), SESSION_ID, parentId, payload, NOW);
       entries.add(entry);
       return entry;
     }

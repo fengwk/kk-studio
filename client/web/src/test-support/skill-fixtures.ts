@@ -1,14 +1,14 @@
 import type { SkillRepositoryDTO } from '@/shared/api/generated/contracts'
 
 export const SKILL_IDS = {
-  review: '00000000-0000-4000-8000-000000000201',
-  release: '00000000-0000-4000-8000-000000000202',
-  docs: '00000000-0000-4000-8000-000000000203',
+  review: '513',
+  release: '514',
+  docs: '515',
 } as const
 
 export function testSkillRepository(overrides: Partial<SkillRepositoryDTO> = {}): SkillRepositoryDTO {
   return {
-    id: '00000000-0000-4000-8000-000000000200',
+    id: '512',
     repository: 'https://github.com/acme/skills',
     branch: 'main',
     accessToken: { configured: true },

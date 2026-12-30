@@ -103,7 +103,7 @@ export function ThreadMergePanel({
       </div>
       <span className="thread-merge-hint">{t('chatSpace.mergeActiveLockHint')}</span>
     </section>
-  ) : workspaceMode === 'MANAGED' && candidates.length > 0 ? (
+  ) : workspaceMode === 'MANAGED' && (candidates.length > 0 || draft.attempt != null) ? (
     <div className="thread-merge-panel">
       <div className="thread-merge-bar">
         {last && <span className="thread-merge-last">
@@ -188,7 +188,7 @@ function ThreadMergeDialog({
     queryFn: ({ signal }) => request('GET /api/harness/threads/{threadId}', {
       path: { threadId: activeSourceId },
     }, { signal }),
-    enabled: Boolean(activeSourceId),
+    enabled: Boolean(activeSourceId) && attempt == null,
     retry: false,
     refetchOnMount: 'always',
   })
@@ -216,8 +216,9 @@ function ThreadMergeDialog({
     : undefined
   const trimmedInstructions = draft.instructions.trim()
   const tooLong = draft.instructions.length > MERGE_INSTRUCTIONS_MAX
-  const canSubmit = canMerge && sourceInSession && Boolean(sourceHeadEntryId && targetHeadEntryId)
-    && trimmedInstructions.length > 0 && !tooLong && !mutation.isPending && !checkingRetry
+  const canReplay = canMerge && !mutation.isPending && !checkingRetry
+  const canSubmit = canReplay && sourceInSession && Boolean(sourceHeadEntryId && targetHeadEntryId)
+    && trimmedInstructions.length > 0 && !tooLong
 
   function mutate(attemptToSend: NonNullable<ThreadMergeDraftState['attempt']>, retrying: boolean) {
     setOccupiedNotice(false)
@@ -232,7 +233,7 @@ function ThreadMergeDialog({
   }
 
   async function retryUnconfirmed(currentAttempt: NonNullable<ThreadMergeDraftState['attempt']>) {
-    if (!canSubmit || mutation.isPending || checkingRetry) return
+    if (!canReplay) return
     setCheckingRetry(true)
     setOccupiedNotice(false)
     setRetryCheckFailed(false)
@@ -276,6 +277,8 @@ function ThreadMergeDialog({
     mutate(nextAttempt, false)
   }
 
+  const shownSourceHead = attempt?.body.sourceHeadEntryId ?? sourceHeadEntryId
+  const shownTargetHead = attempt?.body.targetHeadEntryId ?? targetHeadEntryId
   const sourceLabel = displayThreadTitle(candidates, attempt?.body.sourceThreadId ?? activeSourceId)
   const repeatedSource = last?.sourceThreadId === activeSourceId && last.targetThreadId === targetThreadId
   const errorText = attempt
@@ -307,9 +310,9 @@ function ThreadMergeDialog({
       <div className="thread-merge-cuts">
         <div className="turn-cut-field">
           <FieldLabel required>{t('chatSpace.mergeSourceHead')}</FieldLabel>
-          {activeSourceId && sourceSnapshot.isFetching && <span className="chat-space-space-hint">{t('chatSpace.loading')}</span>}
-          {sourceHeadEntryId && <code className="thread-merge-head" title={sourceHeadEntryId}>{sourceHeadEntryId}</code>}
-          {(sourceSnapshot.isError || !sourceInSession) && <div role="alert" className="thread-merge-source-error">
+          {!attempt && activeSourceId && sourceSnapshot.isFetching && <span className="chat-space-space-hint">{t('chatSpace.loading')}</span>}
+          {shownSourceHead && <code className="thread-merge-head" title={shownSourceHead}>{shownSourceHead}</code>}
+          {!attempt && (sourceSnapshot.isError || !sourceInSession) && <div role="alert" className="thread-merge-source-error">
             <span>{t('chatSpace.mergeSourceHeadUnavailable')}</span>
             {sourceInSession && <Button type="button" variant="secondary" size="compact" disabled={mutation.isPending}
               onClick={() => void sourceSnapshot.refetch()}>{t('shared.conflict.retry')}</Button>}
@@ -317,7 +320,7 @@ function ThreadMergeDialog({
         </div>
         <div className="turn-cut-field">
           <FieldLabel required>{t('chatSpace.mergeTargetHead')}</FieldLabel>
-          {targetHeadEntryId && <code className="thread-merge-head" title={targetHeadEntryId}>{targetHeadEntryId}</code>}
+          {shownTargetHead && <code className="thread-merge-head" title={shownTargetHead}>{shownTargetHead}</code>}
         </div>
       </div>
       {repeatedSource && <p className="chat-space-space-hint">{t('chatSpace.mergeRepeatHint')}</p>}
@@ -340,7 +343,7 @@ function ThreadMergeDialog({
       {attempt && <p className="chat-space-space-hint">{sourceLabel} → {targetTitle}</p>}
       <div className="turn-cut-actions">
         <Button type="button" variant="secondary" onClick={onClose} disabled={mutation.isPending}>{t('shared.cancel')}</Button>
-        <Button type="submit" loading={mutation.isPending || checkingRetry} disabled={!canSubmit}>
+        <Button type="submit" loading={mutation.isPending || checkingRetry} disabled={attempt ? !canReplay : !canSubmit}>
           {t(attempt ? 'chatSpace.mergeRetry' : 'chatSpace.mergeStart')}
         </Button>
       </div>

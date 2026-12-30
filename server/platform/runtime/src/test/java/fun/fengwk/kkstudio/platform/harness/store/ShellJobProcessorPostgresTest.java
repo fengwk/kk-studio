@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import fun.fengwk.kkstudio.harness.api.command.CommandKeyKind;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.job.ShellJob;
@@ -24,14 +25,14 @@ class ShellJobProcessorPostgresTest extends ShellJobProcessorTest {
   @Test
   void offlineExpiryIsConcurrentAndSkipsLiveLease() throws Exception {
     var jdbc = new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource());
-    UUID initial = jdbc.queryForObject("select id from harness_shell_job", UUID.class);
-    UUID expired =
+    Long initial = jdbc.queryForObject("select id from harness_shell_job", Long.class);
+    Long expired =
         store.transaction(
             tx -> {
               var template = tx.shellJobs().find(initial).orElseThrow();
               tx.threads().lock(template.threadId()).orElseThrow();
               var now = tx.now();
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               StoreTestSupport.registerShellJob(
                   tx,
                   new ShellJob(
@@ -53,7 +54,7 @@ class ShellJobProcessorPostgresTest extends ShellJobProcessorTest {
                       now.minusSeconds(300)));
               return id;
             });
-    UUID ownerThread =
+    Long ownerThread =
         store.transaction(tx -> tx.shellJobs().find(expired).orElseThrow().threadId());
     jdbc.update(
         "update durable_work set lease_token = gen_random_uuid(), lease_until = now() + interval '1 minute' where target_kind = 'JOB' and target_id = ?",
@@ -89,17 +90,20 @@ class ShellJobProcessorPostgresTest extends ShellJobProcessorTest {
     assertEquals(
         1,
         jdbc.queryForObject(
-            "select count(*) from harness_thread_command where thread_id = ? and idempotency_key = ? and kind = 'NOTIFICATION'",
+            "select count(*) from harness_thread_command where thread_id = ? and key_kind = 'JOB_RESULT' and idempotency_key = ? and kind = 'NOTIFICATION'",
             Integer.class,
             ownerThread,
-            expired));
+            CommandKeyKind.JOB_RESULT.forInvocation(expired)));
     assertEquals(
         JobStatus.TIMED_OUT,
         store.transaction(
             tx ->
                 ((NotificationCommandPayload)
                         tx.commands()
-                            .findByIdempotencyKey(ownerThread, expired)
+                            .findByIdempotencyKey(
+                                ownerThread,
+                                CommandKeyKind.JOB_RESULT,
+                                CommandKeyKind.JOB_RESULT.forInvocation(expired))
                             .orElseThrow()
                             .payload())
                     .notification()

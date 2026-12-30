@@ -1,23 +1,19 @@
-import { useRef, useState, type ReactNode } from 'react'
-import { AppWindow } from 'lucide-react'
+import type { ReactNode } from 'react'
+import type { OpenTarget } from '@/features/chat-space/pane-target'
 import { LoadingSpinner } from '@/shared/ui/feedback/LoadingSpinner'
 import '@/shared/ui/layout/list-row.css'
 import { useI18n } from '@/shared/i18n'
 import { ENVIRONMENT_STATUS_LABEL_KEY } from '@/features/environment/environment-utils'
-import { Button } from '@/shared/ui/controls/Button'
 import { IdeOpenButton } from './IdeOpenButton'
 import type { ChatSpaceEnvironmentDTO } from '@/shared/api/generated/contracts'
-import type { VsCodeTarget } from './ide-workspace-context'
-import type { IdePaneLocation } from '@/features/chat-space/pane-target'
-import { IdeViewsDialog } from './IdeViewsDialog'
 import { ConnectionRouteLabel } from '@/platform/mux/ConnectionRouteLabel'
 import './environment-list.css'
 
 export interface EnvironmentListProps {
-  paneLocation?: IdePaneLocation
+  spaceId: string
   environments: ChatSpaceEnvironmentDTO[]
   userId: string
-  open?: (target: VsCodeTarget, anchor: HTMLButtonElement) => void
+  open?: OpenTarget
   actions?: (environment: ChatSpaceEnvironmentDTO) => ReactNode
 }
 
@@ -29,13 +25,8 @@ export function SpaceAssetOwnership({ owned, sharedInSpace }: { owned: boolean; 
   </>
 }
 
-export function EnvironmentList({ environments, userId, open, actions, paneLocation }: EnvironmentListProps) {
+export function EnvironmentList({ environments, userId, spaceId, open, actions }: EnvironmentListProps) {
   const { t } = useI18n()
-  const [inventoryOpen, setInventoryOpen] = useState(false)
-  const viewsTriggerRef = useRef<HTMLButtonElement>(null)
-  const firstReadyEnvironment = environments.find(
-    (environment) => environment.status === 'READY',
-  )
 
   return (
     <div className="environment-list-panel">
@@ -58,27 +49,12 @@ export function EnvironmentList({ environments, userId, open, actions, paneLocat
               {status === 'READY' && <ConnectionRouteLabel environmentId={environment.id} className="environment-list__route" testId="environment-connection-route" />}
             </div>
             <div className="environment-list__actions">
-              {open && <IdeOpenButton environment={environment} open={open} />}
+              {open && status === 'READY' && <IdeOpenButton environmentId={environment.id} spaceId={spaceId} open={open} />}
               {actions?.(environment)}
             </div>
           </li>
         })}
       </ul>
-      {open && firstReadyEnvironment && <Button ref={viewsTriggerRef} className="environment-list__views-trigger"
-        variant="secondary" size="compact" onClick={() => setInventoryOpen(true)}>
-        <AppWindow size={14} aria-hidden="true" />{t('ai.environment.ide.inventory.trigger')}
-      </Button>}
-      {open && inventoryOpen && (
-        <IdeViewsDialog
-          paneLocation={paneLocation}
-          initialEnvironmentId={firstReadyEnvironment?.id}
-          onResumeView={(environmentId, viewId, anchor) => {
-            setInventoryOpen(false)
-            open({ kind: 'vscode', environmentId, viewId }, viewsTriggerRef.current ?? anchor)
-          }}
-          onClose={() => setInventoryOpen(false)}
-        />
-      )}
     </div>
   )
 }

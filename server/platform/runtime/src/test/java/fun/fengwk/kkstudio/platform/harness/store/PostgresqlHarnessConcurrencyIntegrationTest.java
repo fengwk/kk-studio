@@ -15,7 +15,6 @@ import fun.fengwk.kkstudio.harness.runtime.thread.ThreadLifecycleCoordinator;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.util.List;
-import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -97,7 +96,13 @@ class PostgresqlHarnessConcurrencyIntegrationTest {
   private static final class PausingStore implements HarnessStore {
 
     private final HarnessStore delegate;
-    private final UUID pausedThreadId;
+
+    @Override
+    public long nextId() {
+      return delegate.nextId();
+    }
+
+    private final Long pausedThreadId;
     private final CountDownLatch firstReadDone;
     private final CountDownLatch deletionCommitted;
     private final List<String> operations = new CopyOnWriteArrayList<>();
@@ -105,7 +110,7 @@ class PostgresqlHarnessConcurrencyIntegrationTest {
 
     PausingStore(
         HarnessStore delegate,
-        UUID pausedThreadId,
+        Long pausedThreadId,
         CountDownLatch firstReadDone,
         CountDownLatch deletionCommitted) {
       this.delegate = delegate;

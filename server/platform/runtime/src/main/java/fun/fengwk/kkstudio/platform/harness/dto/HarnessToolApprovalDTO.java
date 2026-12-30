@@ -11,7 +11,7 @@ import org.jspecify.annotations.Nullable;
  */
 @Data
 public class HarnessToolApprovalDTO {
-  /** 必填控制目标 ID（canonical UUID string）。 */
+  /** 必填控制目标 ID（规范正十进制字符串）。 */
   private String controlId;
 
   /** 必填审批决策：ALLOW 放行并恢复 invocation，DENY 终止 invocation。 */

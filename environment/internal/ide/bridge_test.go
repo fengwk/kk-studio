@@ -221,8 +221,8 @@ func TestNativeClosePromptHasNoTimeout(t *testing.T) {
 	}
 }
 
-// Verifies explicit discard close requests are bounded even though normal native prompts are not.
-func TestDiscardClosePromptHasTimeout(t *testing.T) {
+// Verifies explicit snapshot requests are bounded even though normal native prompts are not.
+func TestSnapshotHasTimeout(t *testing.T) {
 	bridge, err := NewBridge()
 	if err != nil {
 		t.Fatal(err)
@@ -240,22 +240,22 @@ func TestDiscardClosePromptHasTimeout(t *testing.T) {
 	defer cancel()
 	requestResult := make(chan BridgeResult, 1)
 	go func() {
-		result, _ := bridge.Request(ctx, viewID, BridgeCommand{Op: "closeView", Discard: true}, BridgeRequestOptions{ExpectedEpoch: 1})
+		result, _ := bridge.Request(ctx, viewID, BridgeCommand{Op: "snapshot"}, BridgeRequestOptions{ExpectedEpoch: 1})
 		requestResult <- result
 	}()
 	var command struct {
 		ID string `json:"id"`
 	}
 	if err := json.Unmarshal(<-stream.messages, &command); err != nil || command.ID == "" {
-		t.Fatalf("discard close command=%+v err=%v", command, err)
+		t.Fatalf("snapshot command=%+v err=%v", command, err)
 	}
 	select {
 	case result := <-requestResult:
 		if result.OK || result.Message != "ide window did not respond" {
-			t.Fatalf("discard close timeout=%+v", result)
+			t.Fatalf("snapshot timeout=%+v", result)
 		}
 	case <-ctx.Done():
-		t.Fatal("discard close request did not time out")
+		t.Fatal("snapshot request did not time out")
 	}
 }
 
@@ -601,13 +601,25 @@ func TestBridgeStreamAdmissionBoundaries(t *testing.T) {
 	bridge.mu.Lock()
 	bridge.pending["same-host-transition"] = &bridgePending{viewID: viewID, epoch: 1, op: "changeDirectory", hostID: hostB, stream: bridge.views[viewID].stream, expectedDirectory: filepath.Join(directory, "next"), result: pending}
 	bridge.mu.Unlock()
-	sameHost := base()
-	sameHost.Set("hostId", hostB)
-	if status(sameHost) != http.StatusGone {
-		t.Fatal("pending transition host reconnected")
+	if stream, status, msg := bridge.admitStream(viewID, 1, hostB, []string{directory}); stream == nil {
+		t.Fatalf("same host could not reconnect while its prompt was pending: %d %s", status, msg)
 	}
-	if got := <-pending; got.Message != "directory change was not applied" {
-		t.Fatalf("same-host transition=%+v", got)
+	select {
+	case got := <-pending:
+		t.Fatalf("transport reconnect settled the in-flight transition: %+v", got)
+	default:
+	}
+	target := filepath.Join(directory, "next")
+	if stream, status, msg := bridge.admitStream(viewID, 1, "cccccccc-cccc-4ccc-8ccc-cccccccccccc", []string{target}); stream == nil {
+		t.Fatalf("target host admission: %d %s", status, msg)
+	}
+	select {
+	case got := <-pending:
+		if !got.OK || got.Directory != target {
+			t.Fatalf("target host did not confirm the transition: %+v", got)
+		}
+	default:
+		t.Fatal("target host did not settle the transition")
 	}
 }
 

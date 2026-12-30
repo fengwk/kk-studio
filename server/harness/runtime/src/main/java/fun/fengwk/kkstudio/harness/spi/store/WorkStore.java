@@ -46,12 +46,12 @@ public interface WorkStore {
   /** First scheduled wake, or an earlier deadline for an existing wake; owning Thread locked. */
   void requestAt(WorkTarget target, Instant dueAt);
 
-  record JobWait(UUID turnStartEntryId, UUID controlId, Instant startedAt) {}
+  record JobWait(Long turnStartEntryId, Long controlId, Instant startedAt) {}
 
-  Optional<JobWait> findJobWait(UUID threadId);
+  Optional<JobWait> findJobWait(Long threadId);
 
   /** Store the reservation snapshot while holding the owning Thread lock. */
-  void putJobWait(UUID threadId, JobWait wait);
+  void putJobWait(Long threadId, JobWait wait);
 
   /** 领取下一个满足环境亲和性的 due Work。 */
   Optional<ClaimedWork> claimNext(

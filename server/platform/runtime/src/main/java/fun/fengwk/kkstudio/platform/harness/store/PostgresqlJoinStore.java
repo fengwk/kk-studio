@@ -24,7 +24,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 import java.util.stream.Collectors;
 
 /** ThreadJoin 聚合的 PostgreSQL 实现。 */
@@ -80,7 +79,7 @@ final class PostgresqlJoinStore implements JoinStore {
   }
 
   @Override
-  public Optional<ThreadJoin> find(UUID invocationId) {
+  public Optional<ThreadJoin> find(Long invocationId) {
     tx.checkOpen();
     Objects.requireNonNull(invocationId, "invocationId");
     return tx.queryOne(
@@ -90,7 +89,7 @@ final class PostgresqlJoinStore implements JoinStore {
   }
 
   @Override
-  public List<ThreadJoin> loadByChild(UUID childThreadId) {
+  public List<ThreadJoin> loadByChild(Long childThreadId) {
     tx.checkOpen();
     return tx.queryList(
         "select * from harness_thread_join where child_thread_id = ? order by source_command_sequence",
@@ -99,7 +98,7 @@ final class PostgresqlJoinStore implements JoinStore {
   }
 
   @Override
-  public List<ThreadJoin> loadIncomplete(UUID childThreadId) {
+  public List<ThreadJoin> loadIncomplete(Long childThreadId) {
     tx.checkOpen();
     Objects.requireNonNull(childThreadId, "childThreadId");
     return tx.queryList(
@@ -113,7 +112,7 @@ final class PostgresqlJoinStore implements JoinStore {
   }
 
   @Override
-  public List<ThreadJoin> loadIncompleteChildren(UUID parentThreadId) {
+  public List<ThreadJoin> loadIncompleteChildren(Long parentThreadId) {
     tx.checkOpen();
     Objects.requireNonNull(parentThreadId, "parentThreadId");
     return tx.queryList(
@@ -127,7 +126,7 @@ final class PostgresqlJoinStore implements JoinStore {
   }
 
   @Override
-  public List<ChildJobFacts> loadChildJobFacts(UUID parentThreadId) {
+  public List<ChildJobFacts> loadChildJobFacts(Long parentThreadId) {
     tx.checkOpen();
     Objects.requireNonNull(parentThreadId, "parentThreadId");
     return tx.queryList(
@@ -158,7 +157,7 @@ final class PostgresqlJoinStore implements JoinStore {
         """,
         (rs, row) ->
             new ChildJobFacts(
-                PostgresqlHarnessRows.uuid(rs, "child_thread_id"),
+                PostgresqlHarnessRows.id(rs, "child_thread_id"),
                 rs.getBoolean("stopped"),
                 rs.getInt("turns"),
                 rs.getInt("tool_calls"),
@@ -170,7 +169,7 @@ final class PostgresqlJoinStore implements JoinStore {
   }
 
   @Override
-  public int countIncompleteChildren(UUID parentThreadId) {
+  public int countIncompleteChildren(Long parentThreadId) {
     tx.checkOpen();
     Objects.requireNonNull(parentThreadId, "parentThreadId");
     Integer count =
@@ -187,9 +186,9 @@ final class PostgresqlJoinStore implements JoinStore {
   }
 
   @Override
-  public Map<UUID, Integer> countIncompleteChildrenByParent(Collection<UUID> parentIds) {
+  public Map<Long, Integer> countIncompleteChildrenByParent(Collection<Long> parentIds) {
     tx.checkOpen();
-    List<UUID> ids = parentIds.stream().distinct().toList();
+    List<Long> ids = parentIds.stream().distinct().toList();
     if (ids.isEmpty()) {
       return Map.of();
     }
@@ -200,14 +199,14 @@ final class PostgresqlJoinStore implements JoinStore {
                 + PostgresqlHarnessTransaction.placeholders(ids.size())
                 + ") and terminal_entry_id is null and delivery = 'NOTIFY_PARENT'"
                 + " group by parent_thread_id",
-            (rs, row) -> Map.entry(rs.getObject("parent_thread_id", UUID.class), rs.getInt("n")),
+            (rs, row) -> Map.entry(rs.getObject("parent_thread_id", Long.class), rs.getInt("n")),
             ids.toArray())
         .stream()
         .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
   }
 
   @Override
-  public boolean hasIncompleteOwnerChild(UUID parentThreadId) {
+  public boolean hasIncompleteOwnerChild(Long parentThreadId) {
     tx.checkOpen();
     Objects.requireNonNull(parentThreadId, "parentThreadId");
     Boolean found =
@@ -226,9 +225,9 @@ final class PostgresqlJoinStore implements JoinStore {
   }
 
   @Override
-  public Set<UUID> parentIdsWithIncompleteOwnerChild(Collection<UUID> parentIds) {
+  public Set<Long> parentIdsWithIncompleteOwnerChild(Collection<Long> parentIds) {
     tx.checkOpen();
-    List<UUID> ids = parentIds.stream().distinct().toList();
+    List<Long> ids = parentIds.stream().distinct().toList();
     if (ids.isEmpty()) {
       return Set.of();
     }
@@ -238,7 +237,7 @@ final class PostgresqlJoinStore implements JoinStore {
                 + " where parent_thread_id in ("
                 + PostgresqlHarnessTransaction.placeholders(ids.size())
                 + ") and terminal_entry_id is null and delivery = 'SETTLE_OWNER_TURN'",
-            (rs, row) -> rs.getObject(1, UUID.class),
+            (rs, row) -> rs.getObject(1, Long.class),
             ids.toArray()));
   }
 
@@ -266,7 +265,7 @@ final class PostgresqlJoinStore implements JoinStore {
     if (join.terminalEntryId() == null) {
       return;
     }
-    UUID childThreadId = join.childThreadId();
+    Long childThreadId = join.childThreadId();
     ThreadState child =
         tx.threads()
             .find(childThreadId)
@@ -297,7 +296,7 @@ final class PostgresqlJoinStore implements JoinStore {
     }
     ThreadCommand source =
         tx.commands().find(childThreadId, join.sourceCommandSequence()).orElse(null);
-    UUID appliedStart = source == null ? null : source.appliedEntryId();
+    Long appliedStart = source == null ? null : source.appliedEntryId();
     if (appliedStart == null) {
       throw new IllegalArgumentException("join final answer requires an applied source command");
     }
@@ -314,7 +313,7 @@ final class PostgresqlJoinStore implements JoinStore {
   }
 
   /** TurnEnd 引用的 TurnStart 必须由指定 Thread 拥有。 */
-  private void requireStartOwnedBy(UUID startEntryId, UUID ownerThreadId) {
+  private void requireStartOwnedBy(Long startEntryId, Long ownerThreadId) {
     Entry source = tx.requireExistingEntry(startEntryId);
     if (!(source.payload() instanceof HistoryStartPayload start)
         || !ownerThreadId.equals(start.ownerThreadId())) {
@@ -323,7 +322,7 @@ final class PostgresqlJoinStore implements JoinStore {
     }
   }
 
-  private static int indexOfEntry(EntryPath path, UUID entryId) {
+  private static int indexOfEntry(EntryPath path, Long entryId) {
     List<Entry> entries = path.entries();
     for (int i = 0; i < entries.size(); i++) {
       if (entries.get(i).id().equals(entryId)) {
@@ -384,12 +383,12 @@ final class PostgresqlJoinStore implements JoinStore {
   }
 
   @Override
-  public int deleteForThreads(List<UUID> threadIds) {
+  public int deleteForThreads(List<Long> threadIds) {
     tx.checkOpen();
     Objects.requireNonNull(threadIds, "threadIds");
-    List<UUID> copied = List.copyOf(threadIds);
-    Set<UUID> deleting = Set.copyOf(copied);
-    for (UUID threadId : copied) {
+    List<Long> copied = List.copyOf(threadIds);
+    Set<Long> deleting = Set.copyOf(copied);
+    for (Long threadId : copied) {
       tx.requireLocked(LockKey.thread(threadId));
       if (!tx.isInLockedTree(threadId)) {
         throw new IllegalStateException("thread " + threadId + " is not in a locked tree");
@@ -402,8 +401,8 @@ final class PostgresqlJoinStore implements JoinStore {
                 + ")",
             PostgresqlHarnessRows.JOIN,
             copied.toArray());
-    List<UUID> pendingDelete = new ArrayList<>();
-    Set<UUID> affectedThreadIds = new LinkedHashSet<>();
+    List<Long> pendingDelete = new ArrayList<>();
+    Set<Long> affectedThreadIds = new LinkedHashSet<>();
     for (ThreadJoin join : joins) {
       boolean parentAlsoDeleted = deleting.contains(join.parentThreadId());
       if (!parentAlsoDeleted
@@ -426,7 +425,7 @@ final class PostgresqlJoinStore implements JoinStore {
                 + PostgresqlHarnessTransaction.placeholders(pendingDelete.size())
                 + ")",
             pendingDelete.toArray());
-    for (UUID threadId : affectedThreadIds) {
+    for (Long threadId : affectedThreadIds) {
       tx.notifyThreadSnapshotChanged(threadId);
     }
     return deleted;

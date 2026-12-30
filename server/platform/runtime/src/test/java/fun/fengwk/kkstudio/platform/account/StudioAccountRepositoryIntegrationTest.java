@@ -25,7 +25,6 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 
 /**
  * Repository SQL and row mapping are verified against PostgreSQL, including account/session state.
@@ -58,10 +57,10 @@ class StudioAccountRepositoryIntegrationTest {
 
   @Test
   void grantEligibilityBatchesAccountAndUnexpiredBrowserSessionState() {
-    UUID browser = UUID.randomUUID();
-    UUID disabled = UUID.randomUUID();
-    UUID nonBrowser = UUID.randomUUID();
-    UUID missing = UUID.randomUUID();
+    Long browser = TestIds.next();
+    Long disabled = TestIds.next();
+    Long nonBrowser = TestIds.next();
+    Long missing = TestIds.next();
     repository.create(browser, "browser", "hash", StudioRole.USER);
     repository.create(disabled, "disabled", "hash", StudioRole.USER);
     repository.create(nonBrowser, "nonbrowser", "hash", StudioRole.USER);
@@ -78,7 +77,10 @@ class StudioAccountRepositoryIntegrationTest {
     repository.session(HexFormat.of().parseHex("12".repeat(32)), nonBrowser);
     var accounts =
         new StudioAccountService(
-            repository, mock(NotificationBus.class), mock(ApplicationEventPublisher.class));
+            repository,
+            mock(NotificationBus.class),
+            mock(ApplicationEventPublisher.class),
+            TestIds.generator());
 
     var actual =
         accounts.grantEligibility(
@@ -99,7 +101,7 @@ class StudioAccountRepositoryIntegrationTest {
 
   @Test
   void accountRowsRoundTripAndReflectDisableAndUpdate() {
-    UUID id = UUID.randomUUID();
+    Long id = TestIds.next();
     repository.create(id, "alice", "hash-1", StudioRole.ADMIN);
 
     StudioAccountRepository.User created = repository.byUsername("alice").orElseThrow();
@@ -121,7 +123,7 @@ class StudioAccountRepositoryIntegrationTest {
 
   @Test
   void restorationTimestampChangesOnlyOnDisabledToEnabledTransition() {
-    UUID id = UUID.randomUUID();
+    Long id = TestIds.next();
     repository.create(id, "alice", "hash", StudioRole.USER);
     repository.save(id, "alice", null, StudioRole.USER, true);
     assertNull(reenabledAt(id));
@@ -162,7 +164,7 @@ class StudioAccountRepositoryIntegrationTest {
     assertTrue(reenabledAt(id).isBefore(prior));
   }
 
-  private OffsetDateTime reenabledAt(UUID id) {
+  private OffsetDateTime reenabledAt(Long id) {
     return jdbc.sql("select reenabled_at from studio_user where id=:id")
         .param("id", id)
         .query((rs, row) -> rs.getObject(1, OffsetDateTime.class))
@@ -172,39 +174,39 @@ class StudioAccountRepositoryIntegrationTest {
 
   @Test
   void sharedUserAccessReadsEnabledAndEpochAndTreatsMissingAsAbsent() {
-    UUID enabledId = UUID.randomUUID();
-    UUID disabledId = UUID.randomUUID();
+    Long enabledId = TestIds.next();
+    Long disabledId = TestIds.next();
     repository.create(enabledId, "enabled", "hash", StudioRole.ADMIN);
     repository.create(disabledId, "disabled", "hash", StudioRole.USER);
     repository.save(disabledId, "disabled", null, StudioRole.USER, false);
 
     assertFalse(userLock.availability(Set.of(enabledId), true).disabled());
-    assertTrue(userLock.availability(Set.of(enabledId, UUID.randomUUID()), true).disabled());
+    assertTrue(userLock.availability(Set.of(enabledId, TestIds.next()), true).disabled());
     assertTrue(userLock.availability(Set.of(enabledId, disabledId), true).disabled());
     assertTrue(userLock.shareEnabled(enabledId));
     assertFalse(userLock.shareEnabled(disabledId));
-    assertFalse(userLock.shareEnabled(UUID.randomUUID()));
+    assertFalse(userLock.shareEnabled(TestIds.next()));
     assertEquals(new StudioUserLock.Access(true, 0), userLock.shareAccess(enabledId));
     assertEquals(
         new StudioUserLock.Access(
             false, userLock.availability(Set.of(disabledId), false).authorizationEpoch()),
         userLock.shareAccess(disabledId));
-    assertNull(userLock.shareAccess(UUID.randomUUID()));
+    assertNull(userLock.shareAccess(TestIds.next()));
   }
 
   @Test
   void rowLocksAndEnabledAdminCountMatchPersistedAccountState() {
     long initialCount = repository.countEnabledAdmins();
-    UUID adminId = UUID.randomUUID();
-    UUID disabledAdminId = UUID.randomUUID();
-    UUID userId = UUID.randomUUID();
+    Long adminId = TestIds.next();
+    Long disabledAdminId = TestIds.next();
+    Long userId = TestIds.next();
     repository.create(adminId, "admin", "hash", StudioRole.ADMIN);
     repository.create(disabledAdminId, "disabled", "hash", StudioRole.ADMIN);
     repository.create(userId, "user", "hash", StudioRole.USER);
     repository.save(disabledAdminId, "disabled", null, StudioRole.ADMIN, false);
 
     assertEquals(adminId, repository.lockById(adminId).orElseThrow().id());
-    assertTrue(repository.lockById(UUID.randomUUID()).isEmpty());
+    assertTrue(repository.lockById(TestIds.next()).isEmpty());
     assertEquals(initialCount + 1, repository.countEnabledAdmins());
 
     repository.lockAdminMutations();
@@ -215,8 +217,8 @@ class StudioAccountRepositoryIntegrationTest {
 
   @Test
   void sessionsAreBoundToEnabledUsersAndDeletionOperationsAreScoped() {
-    UUID firstUser = UUID.randomUUID();
-    UUID secondUser = UUID.randomUUID();
+    Long firstUser = TestIds.next();
+    Long secondUser = TestIds.next();
     repository.create(firstUser, "first", "hash", StudioRole.USER);
     repository.create(secondUser, "second", "hash", StudioRole.USER);
     byte[] firstToken = tokenHash(new byte[] {1, 2, 3});
@@ -241,8 +243,8 @@ class StudioAccountRepositoryIntegrationTest {
 
   @Test
   void activeLoginSessionIdsIncludeOnlyUnexpiredSessionsForEnabledAccount() throws SQLException {
-    UUID userId = UUID.randomUUID();
-    UUID disabledUserId = UUID.randomUUID();
+    Long userId = TestIds.next();
+    Long disabledUserId = TestIds.next();
     repository.create(userId, "active-user", "hash", StudioRole.USER);
     repository.create(disabledUserId, "disabled-user", "hash", StudioRole.USER);
     byte[] activeHash = new byte[32];
@@ -264,19 +266,22 @@ class StudioAccountRepositoryIntegrationTest {
     }
     StudioAccountService service =
         new StudioAccountService(
-            repository, mock(NotificationBus.class), mock(ApplicationEventPublisher.class));
+            repository,
+            mock(NotificationBus.class),
+            mock(ApplicationEventPublisher.class),
+            TestIds.generator());
 
     assertEquals(
         Set.of(new StudioSessionDigest(HexFormat.of().formatHex(activeHash)).loginSessionId()),
         service.activeLoginSessionIds(userId));
     assertTrue(service.activeLoginSessionIds(disabledUserId).isEmpty());
-    assertTrue(service.activeLoginSessionIds(UUID.randomUUID()).isEmpty());
+    assertTrue(service.activeLoginSessionIds(TestIds.next()).isEmpty());
   }
 
   @Test
   void expiredSessionsAreDeletedWithoutAffectingOtherUsers() throws SQLException {
-    UUID userId = UUID.randomUUID();
-    UUID otherId = UUID.randomUUID();
+    Long userId = TestIds.next();
+    Long otherId = TestIds.next();
     repository.create(userId, "alice", "hash", StudioRole.USER);
     repository.create(otherId, "bob", "hash", StudioRole.USER);
     byte[] expired = tokenHash(new byte[] {10});

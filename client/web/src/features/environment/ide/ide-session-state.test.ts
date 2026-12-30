@@ -14,7 +14,7 @@ class MemoryStorage implements IdeSessionStorage {
   getItem(key: string) { return this.values.get(key) ?? null }
   setItem(key: string, value: string) { this.values.set(key, value) }
 }
-const ENV = 'a1000000-0000-4000-8000-000000000001'
+const ENV = '2701131776000000001'
 const VIEW = 'c1000000-0000-4000-8000-000000000001'
 const DAEMON = 'd1000000-0000-4000-8000-000000000001'
 const CLAIM = 'e1000000-0000-4000-8000-000000000001'
@@ -23,10 +23,10 @@ const NODE = 'f1000000-0000-4000-8000-000000000001'
 const CONN = 'f2000000-0000-4000-8000-000000000002'
 const BROWSER = 'b1000000-0000-4000-8000-000000000001'
 const BROWSER_OTHER = 'b2000000-0000-4000-8000-000000000002'
-const SPACE_A = 'a2000000-0000-4000-8000-000000000002'
-const SPACE_B = 'a3000000-0000-4000-8000-000000000003'
-const USER_A = 'u-alice'
-const USER_B = 'u-bob'
+const SPACE_A = '2717908992000000002'
+const SPACE_B = '2734686208000000003'
+const USER_A = '101'
+const USER_B = '102'
 
 describe('IDE session recovery', () => {
   it('persists only session identity and recovery scoped by userId; rejects malformed pending claims', () => {

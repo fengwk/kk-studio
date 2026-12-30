@@ -53,10 +53,9 @@ import java.util.function.Predicate;
 
 class IdeDataGrantServiceTest {
 
-  private static final EnvironmentId ENV =
-      EnvironmentId.parse("11111111-1111-4111-8111-111111111111");
+  private static final EnvironmentId ENV = EnvironmentId.parse("9007199254740993");
   private static final String INSTANCE = "22222222-2222-4222-8222-222222222222";
-  private static final UUID USER = UUID.fromString("33333333-3333-4333-8333-333333333333");
+  private static final Long USER = 9007199254740993L;
   private static final UUID LOGIN_SESSION = UUID.fromString("44444444-4444-4444-8444-444444444444");
   private static final UUID VIEW = UUID.fromString("55555555-5555-4555-8555-555555555555");
   private static final byte[] DAEMON_KEY = new byte[32];
@@ -100,7 +99,9 @@ class IdeDataGrantServiceTest {
       assertEquals("ide-data", grant.getKey().getStreamType());
       assertEquals(VIEW.toString(), grant.getKey().getReference());
       assertEquals(7L, grant.getBindingEpoch());
-      assertEquals(LOGIN_SESSION, fixture.upsertedOwner.get().loginSessionId());
+      assertEquals(
+          new DaemonGrantRegistry.Owner(USER, LOGIN_SESSION, holderId(VIEW)),
+          fixture.upsertedOwner.get());
       verify(fixture.registry).upsert(eq(ENV), eq(INSTANCE), any(), any());
     } finally {
       executor.shutdownNow();

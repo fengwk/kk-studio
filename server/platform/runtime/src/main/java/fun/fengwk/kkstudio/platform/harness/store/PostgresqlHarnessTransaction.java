@@ -8,7 +8,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.common.id.UuidOrder;
+import fun.fengwk.kkstudio.common.id.IdGenerator;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
@@ -43,8 +43,6 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.UUID;
-import java.util.function.Supplier;
 
 /**
  * PostgreSQL 事务核心：持有同一连接、数据库时钟、生命周期、锁阶梯、EntryPath 缓存与首个数据库故障。
@@ -76,18 +74,17 @@ import java.util.function.Supplier;
 public final class PostgresqlHarnessTransaction implements HarnessStore.Transaction {
 
   static final Comparator<ThreadCommand> COMMAND_LOCK_ORDER =
-      Comparator.comparing(ThreadCommand::threadId, UuidOrder.COMPARATOR)
-          .thenComparingLong(ThreadCommand::sequence);
+      Comparator.comparing(ThreadCommand::threadId).thenComparingLong(ThreadCommand::sequence);
 
   static final Comparator<ToolInvocation> TOOL_LOCK_ORDER =
-      Comparator.comparing(ToolInvocation::assistantEntryId, UuidOrder.COMPARATOR)
+      Comparator.comparing(ToolInvocation::assistantEntryId)
           .thenComparingInt(ToolInvocation::callIndex)
-          .thenComparing(ToolInvocation::id, UuidOrder.COMPARATOR);
+          .thenComparing(ToolInvocation::id);
 
   static final Comparator<WorkTarget> WORK_LOCK_ORDER =
       Comparator.comparingInt((WorkTarget target) -> target.type().rank())
           .thenComparing(target -> target.type().value())
-          .thenComparing(WorkTarget::id, UuidOrder.COMPARATOR);
+          .thenComparing(WorkTarget::id);
 
   /** 全局 Join 准入锁的两个 int 键（"{@code kkST}"/"{@code join}"）：与 tree 使用的单 bigint 键空间隔离。 */
   static final int JOIN_ADMISSION_LOCK_NAMESPACE = 0x6B6B5354;
@@ -100,11 +97,11 @@ public final class PostgresqlHarnessTransaction implements HarnessStore.Transact
   /** 底层 Spring JdbcTemplate，绑定当前事务的数据库连接。 */
   private final JdbcTemplate jdbc;
 
-  /** 外部注入的 UUID 生成器。 */
-  private final Supplier<UUID> idGenerator;
+  /** 外部注入的 ID 生成器。 */
+  private final IdGenerator idGenerator;
 
   /** 事务内 EntryPath 正向局部缓存，避免重复递归 CTE 查询。 */
-  private final Map<UUID, EntryPath> entryPathCache = new HashMap<>();
+  private final Map<Long, EntryPath> entryPathCache = new HashMap<>();
 
   /** 创建本事务 handle 的宿主线程，用于严格守护单线程约束。 */
   private final Thread owner = Thread.currentThread();
@@ -127,7 +124,7 @@ public final class PostgresqlHarnessTransaction implements HarnessStore.Transact
 
   PostgresqlHarnessTransaction(
       JdbcTemplate jdbc,
-      Supplier<UUID> idGenerator,
+      IdGenerator idGenerator,
       Map<String, PostgresqlDriverStorageFactory> driverFactories,
       Map<WorkTargetType, String> workDrivers,
       PostgresqlHarnessLocks sharedLocks,
@@ -147,13 +144,13 @@ public final class PostgresqlHarnessTransaction implements HarnessStore.Transact
     return checkpointHook;
   }
 
-  private final Set<UUID> workspaceWorkRequests = new TreeSet<>(UuidOrder.COMPARATOR);
+  private final Set<Long> workspaceWorkRequests = new TreeSet<>();
 
-  void addWorkspaceWorkRequest(UUID turnEndEntryId) {
+  void addWorkspaceWorkRequest(Long turnEndEntryId) {
     workspaceWorkRequests.add(turnEndEntryId);
   }
 
-  Set<UUID> workspaceWorkRequests() {
+  Set<Long> workspaceWorkRequests() {
     return workspaceWorkRequests;
   }
 
@@ -163,7 +160,7 @@ public final class PostgresqlHarnessTransaction implements HarnessStore.Transact
     entryPathCache.clear();
   }
 
-  Map<UUID, EntryPath> entryPathCache() {
+  Map<Long, EntryPath> entryPathCache() {
     return entryPathCache;
   }
 
@@ -171,11 +168,11 @@ public final class PostgresqlHarnessTransaction implements HarnessStore.Transact
     return locks.isLocked(key);
   }
 
-  boolean hasLockedTree(UUID rootThreadId) {
+  boolean hasLockedTree(Long rootThreadId) {
     return locks.hasLockedTree(rootThreadId);
   }
 
-  void recordNewRootThreadLock(UUID threadId) {
+  void recordNewRootThreadLock(Long threadId) {
     locks.recordNewRootThreadLock(threadId);
   }
 
@@ -183,11 +180,11 @@ public final class PostgresqlHarnessTransaction implements HarnessStore.Transact
     return locks.hasLockedTrees();
   }
 
-  void recordJoinedChildThreadLock(UUID threadId) {
+  void recordJoinedChildThreadLock(Long threadId) {
     locks.recordJoinedChildThreadLock(threadId);
   }
 
-  void lockTree(UUID rootThreadId) {
+  void lockTree(Long rootThreadId) {
     Objects.requireNonNull(rootThreadId, "rootThreadId");
     locks.lockTree(rootThreadId);
   }
@@ -234,22 +231,18 @@ public final class PostgresqlHarnessTransaction implements HarnessStore.Transact
         .orElseThrow();
   }
 
-  public UUID nextId() {
+  public long nextId() {
     checkOpen();
-    UUID id = idGenerator.get();
-    if (id == null) {
-      throw new IllegalStateException("id generator returned null");
-    }
-    return id;
+    return idGenerator.nextId();
   }
 
-  public Entry requireExistingEntry(UUID entryId) {
+  public Entry requireExistingEntry(Long entryId) {
     return entries
         .find(entryId)
         .orElseThrow(() -> new IllegalArgumentException("entry " + entryId + " does not exist"));
   }
 
-  public TurnStartPayload requireTurnStartPayload(UUID entryId) {
+  public TurnStartPayload requireTurnStartPayload(Long entryId) {
     Entry turnStart = requireExistingEntry(entryId);
     if (!(turnStart.payload() instanceof TurnStartPayload payload)) {
       throw new IllegalArgumentException("turnStartEntryId must reference a TURN_START entry");
@@ -257,7 +250,7 @@ public final class PostgresqlHarnessTransaction implements HarnessStore.Transact
     return payload;
   }
 
-  boolean queryExists(String sql, UUID id) {
+  boolean queryExists(String sql, Long id) {
     return Boolean.TRUE.equals(queryForObject(sql, Boolean.class, id));
   }
 
@@ -270,19 +263,19 @@ public final class PostgresqlHarnessTransaction implements HarnessStore.Transact
   }
 
   /** Thread 快照失效：payload 是 canonical Thread id，不带版本游标。 */
-  public void notifyThreadSnapshotChanged(UUID threadId) {
+  public void notifyThreadSnapshotChanged(Long threadId) {
     notifyChannel(HarnessNotificationChannel.THREAD_SNAPSHOT, threadId.toString());
   }
 
   /** 执行树失效：payload 为真实执行根 id；绝不伪造根 Thread 的 version。 */
-  void notifyExecutionTree(UUID rootThreadId) {
+  void notifyExecutionTree(Long rootThreadId) {
     notifyChannel(HarnessNotificationChannel.THREAD_TREE, rootThreadId.toString());
   }
 
   /**
    * 待处理交互失效：payload 为真实执行根 id；来源 Thread 已不可解析时为空 payload，由 listener 全量 resync； 数据库故障与祖先链异常不在此吞掉。
    */
-  public void notifyToolInteraction(UUID rootThreadId) {
+  public void notifyToolInteraction(Long rootThreadId) {
     notifyChannel(
         HarnessNotificationChannel.TOOL_INTERACTION,
         rootThreadId == null ? "" : rootThreadId.toString());
@@ -298,9 +291,9 @@ public final class PostgresqlHarnessTransaction implements HarnessStore.Transact
   }
 
   /** Thread 不可变的执行根；Thread 必须存在。 */
-  UUID executionRootOfThread(UUID threadId) {
+  Long executionRootOfThread(Long threadId) {
     return queryForObject(
-        "select root_thread_id from harness_thread where id = ?", UUID.class, threadId);
+        "select root_thread_id from harness_thread where id = ?", Long.class, threadId);
   }
 
   /**
@@ -309,15 +302,15 @@ public final class PostgresqlHarnessTransaction implements HarnessStore.Transact
    * <p>返回 {@code null} 仅表示来源 Thread 已不可解析（合法清理路径上来源行已删除），此时调用方以空 payload 触发 listener 全量 resync；
    * 数据库故障一律向上抛出，绝不吞成空 payload。
    */
-  UUID executionRootOfToolInvocation(UUID toolInvocationId) {
-    Optional<UUID> sourceThreadId =
+  Long executionRootOfToolInvocation(Long toolInvocationId) {
+    Optional<Long> sourceThreadId =
         queryOne(
             """
             select i.thread_id
             from harness_tool_invocation i
             where i.id = ?
             """,
-            (resultSet, rowNumber) -> resultSet.getObject("thread_id", UUID.class),
+            (resultSet, rowNumber) -> resultSet.getObject("thread_id", Long.class),
             toolInvocationId);
     return sourceThreadId.map(this::executionRootOfThread).orElse(null);
   }
@@ -344,10 +337,10 @@ public final class PostgresqlHarnessTransaction implements HarnessStore.Transact
             });
   }
 
-  private Optional<UUID> toolInvocationThread(UUID toolInvocationId) {
+  private Optional<Long> toolInvocationThread(Long toolInvocationId) {
     return queryOne(
         "select thread_id from harness_tool_invocation where id = ?",
-        (resultSet, rowNumber) -> resultSet.getObject("thread_id", UUID.class),
+        (resultSet, rowNumber) -> resultSet.getObject("thread_id", Long.class),
         toolInvocationId);
   }
 
@@ -465,7 +458,7 @@ public final class PostgresqlHarnessTransaction implements HarnessStore.Transact
     }
   }
 
-  void requireCanLockRank(LockRank rank, UUID commandThreadId) {
+  void requireCanLockRank(LockRank rank, Long commandThreadId) {
     locks.requireCanLockRank(rank, commandThreadId);
   }
 
@@ -473,11 +466,11 @@ public final class PostgresqlHarnessTransaction implements HarnessStore.Transact
     locks.requireCanLockRank(rank);
   }
 
-  void requireCanLockThread(UUID threadId) {
+  void requireCanLockThread(Long threadId) {
     locks.requireCanLockThread(threadId);
   }
 
-  void recordThreadLock(UUID threadId) {
+  void recordThreadLock(Long threadId) {
     locks.recordThreadLock(threadId);
   }
 
@@ -501,7 +494,7 @@ public final class PostgresqlHarnessTransaction implements HarnessStore.Transact
     locks.requireCanLockWork(target);
   }
 
-  boolean isInLockedTree(UUID threadId) {
+  boolean isInLockedTree(Long threadId) {
     return locks.isInLockedTree(threadId);
   }
 
@@ -534,28 +527,28 @@ public final class PostgresqlHarnessTransaction implements HarnessStore.Transact
   }
 
   /** 行锁 key；{@code ownerThreadId} 记录 COMMAND 行所属 Thread，用于同树例外判定。 */
-  public record LockKey(LockRank rank, String key, UUID ownerThreadId) {
-    static LockKey session(UUID id) {
+  public record LockKey(LockRank rank, String key, Long ownerThreadId) {
+    static LockKey session(Long id) {
       return new LockKey(LockRank.SESSION, "session:" + id, null);
     }
 
-    public static LockKey thread(UUID id) {
+    public static LockKey thread(Long id) {
       return new LockKey(LockRank.THREAD, "thread:" + id, null);
     }
 
-    static LockKey command(UUID threadId, long sequence) {
+    static LockKey command(Long threadId, long sequence) {
       return new LockKey(LockRank.COMMAND, "command:" + threadId + ":" + sequence, threadId);
     }
 
-    public static LockKey driver(UUID id) {
+    public static LockKey driver(Long id) {
       return new LockKey(LockRank.DRIVER, "driver:" + id, null);
     }
 
-    static LockKey shellJob(UUID id) {
+    static LockKey shellJob(Long id) {
       return new LockKey(LockRank.SHELL_JOB, "shell-job:" + id, null);
     }
 
-    static LockKey tool(UUID id) {
+    static LockKey tool(Long id) {
       return new LockKey(LockRank.TOOL, "tool:" + id, null);
     }
 

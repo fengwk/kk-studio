@@ -109,7 +109,7 @@ func (c *fakeAuthorityClock) advance(d time.Duration) {
 func TestHandleRequiresConfiguredAuthority(t *testing.T) {
 	manager := newTestManager(t)
 	t.Cleanup(manager.Close)
-	if _, err := manager.Handle(context.Background(), executionipc.Request{Operation: executionipc.MCPList}); !errors.Is(err, executionipc.ErrAuthorityUnavailable) {
+	if _, err := manager.Handle(context.Background(), executionipc.Request{Operation: executionipc.MCPList, Args: []string{"local"}}); !errors.Is(err, executionipc.ErrAuthorityUnavailable) {
 		t.Fatalf("unguarded MCP dispatch error = %v", err)
 	}
 }
@@ -119,7 +119,7 @@ func TestHandleRejectsDisconnectedOrExpiredAuthority(t *testing.T) {
 	t.Cleanup(manager.Close)
 	clock := newFakeAuthorityClock(time.Unix(100, 0))
 	manager.clock = clock
-	request := executionipc.Request{Operation: executionipc.MCPCall, Args: []string{"srv.echo"}}
+	request := executionipc.Request{Operation: executionipc.MCPCall, Args: []string{"srv", "--tool", "echo"}}
 
 	manager.SetAuthority(newTestAuthority(false).get)
 	if _, err := manager.Handle(context.Background(), request); !errors.Is(err, executionipc.ErrAuthorityUnavailable) {
@@ -146,7 +146,7 @@ func TestHandleAllowsNewCallWithinGrace(t *testing.T) {
 	authority.set(false, clock.Now().Add(-14*time.Second))
 	manager.SetAuthority(authority.get)
 
-	result, err := manager.Handle(context.Background(), executionipc.Request{Operation: executionipc.MCPCall, Args: []string{"srv.echo"}})
+	result, err := manager.Handle(context.Background(), executionipc.Request{Operation: executionipc.MCPCall, Args: []string{"srv", "--tool", "echo"}})
 	if err != nil {
 		t.Fatalf("call within reconnect grace error = %v", err)
 	}
@@ -177,7 +177,7 @@ func TestHandleReconnectsWithinGrace(t *testing.T) {
 	resultCh := make(chan json.RawMessage, 1)
 	errCh := make(chan error, 1)
 	go func() {
-		result, err := manager.Handle(context.Background(), executionipc.Request{Operation: executionipc.MCPCall, Args: []string{"srv.echo"}})
+		result, err := manager.Handle(context.Background(), executionipc.Request{Operation: executionipc.MCPCall, Args: []string{"srv", "--tool", "echo"}})
 		resultCh <- result
 		errCh <- err
 	}()
@@ -238,7 +238,7 @@ func TestHandleCancelsInFlightCallWhenLateReconnectCrossesEpoch(t *testing.T) {
 	})
 	callDone := make(chan struct{})
 	go func() {
-		_, _ = manager.Handle(context.Background(), executionipc.Request{Operation: executionipc.MCPCall, Args: []string{"srv.echo"}})
+		_, _ = manager.Handle(context.Background(), executionipc.Request{Operation: executionipc.MCPCall, Args: []string{"srv", "--tool", "echo"}})
 		close(callDone)
 	}()
 	select {
@@ -287,7 +287,7 @@ func TestHandleCancelsInFlightCallAtDeadline(t *testing.T) {
 	manager.SetAuthority(authority.get)
 	resultCh := make(chan json.RawMessage, 1)
 	go func() {
-		result, _ := manager.Handle(context.Background(), executionipc.Request{Operation: executionipc.MCPCall, Args: []string{"srv.echo"}})
+		result, _ := manager.Handle(context.Background(), executionipc.Request{Operation: executionipc.MCPCall, Args: []string{"srv", "--tool", "echo"}})
 		resultCh <- result
 	}()
 	select {

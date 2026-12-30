@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
-import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
@@ -12,7 +11,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 
 /** PostgreSQL 事务内锁阶梯、幂等加锁与同阶排序防御。 */
 final class PostgresqlHarnessLocks {
@@ -22,19 +20,19 @@ final class PostgresqlHarnessLocks {
   /** 当前事务已成功获取锁的实体资源标识集合，用于支持加锁幂等并防范重入。 */
   private final Set<LockKey> locked = new HashSet<>();
 
-  private final Set<UUID> lockedTrees = new HashSet<>();
+  private final Set<Long> lockedTrees = new HashSet<>();
 
   /** 本事务是否已获取全局 Join 准入锁（幂等标记；准入锁不参与行锁阶梯）。 */
   private boolean joinAdmissionLocked;
 
   /** 记录各 assistantEntryId 下当前已锁定的最高 tool callIndex，防范乱序持锁。 */
-  private final Map<UUID, Integer> highestToolCallIndexByAssistant = new HashMap<>();
+  private final Map<Long, Integer> highestToolCallIndexByAssistant = new HashMap<>();
 
   /** 当前事务已达到的最高锁阶梯等级，确保层级单调递增。 */
   private LockRank highestLockRank;
 
-  /** 当前事务已锁定的最高 Thread UUID，确保同级按 UUID 升序加锁。 */
-  private UUID highestThreadId;
+  /** 当前事务已锁定的最高 Thread ID，确保同级按 ID 升序加锁。 */
+  private Long highestThreadId;
 
   /** 当前事务已锁定的最高 WorkTarget，确保同级按 (type, id) 升序加锁。 */
   private WorkTarget highestWorkTarget;
@@ -51,13 +49,13 @@ final class PostgresqlHarnessLocks {
     return locked.contains(key);
   }
 
-  boolean hasLockedTree(UUID rootThreadId) {
+  boolean hasLockedTree(Long rootThreadId) {
     return lockedTrees.contains(rootThreadId);
   }
 
-  void recordNewRootThreadLock(UUID threadId) {
+  void recordNewRootThreadLock(Long threadId) {
     lockResource(LockKey.thread(threadId));
-    if (highestThreadId == null || UuidOrder.COMPARATOR.compare(threadId, highestThreadId) > 0) {
+    if (highestThreadId == null || Long.compare(threadId, highestThreadId) > 0) {
       highestThreadId = threadId;
     }
   }
@@ -66,15 +64,15 @@ final class PostgresqlHarnessLocks {
     return !lockedTrees.isEmpty();
   }
 
-  /** 新子 Thread 在已持有同树锁的插入路径上直接纳入树锁，无需触发 UUID 顺序检查。 */
-  void recordJoinedChildThreadLock(UUID threadId) {
+  /** 新子 Thread 在已持有同树锁的插入路径上直接纳入树锁，无需触发 ID 顺序检查。 */
+  void recordJoinedChildThreadLock(Long threadId) {
     locked.add(LockKey.thread(threadId));
-    if (highestThreadId == null || UuidOrder.COMPARATOR.compare(threadId, highestThreadId) > 0) {
+    if (highestThreadId == null || Long.compare(threadId, highestThreadId) > 0) {
       highestThreadId = threadId;
     }
   }
 
-  void lockTree(UUID rootThreadId) {
+  void lockTree(Long rootThreadId) {
     if (lockedTrees.contains(rootThreadId)) {
       return;
     }
@@ -82,8 +80,7 @@ final class PostgresqlHarnessLocks {
       throw new IllegalStateException("tree lock must precede business row locks");
     }
     if (!lockedTrees.isEmpty()
-        && UuidOrder.COMPARATOR.compare(
-                rootThreadId, lockedTrees.stream().max(UuidOrder.COMPARATOR).orElseThrow())
+        && Long.compare(rootThreadId, lockedTrees.stream().max(Long::compareTo).orElseThrow())
             <= 0) {
       throw new IllegalStateException("tree locks must be acquired in ascending root order");
     }
@@ -117,7 +114,7 @@ final class PostgresqlHarnessLocks {
    * <p>唯一例外是同一执行树内、已持有<b>该行所属树</b>事务级锁的前提下回写 COMMAND（父 Thread 结果交付）：交付命令可能在 Model/Tool 收敛过程中（Work
    * 之前）或 Work fencing 之后（Stop 收尾）写入。例外严格限定在「command 所属 Thread 落在已持有的树锁内」， 仅持有其它执行树的树锁不允许逆序加锁。
    */
-  void requireCanLockRank(LockRank rank, UUID commandThreadId) {
+  void requireCanLockRank(LockRank rank, Long commandThreadId) {
     if (highestLockRank != null && rank.ordinal() < highestLockRank.ordinal()) {
       if (rank == LockRank.COMMAND && commandThreadId != null && isInLockedTree(commandThreadId)) {
         return;
@@ -131,14 +128,14 @@ final class PostgresqlHarnessLocks {
     requireCanLockRank(rank, null);
   }
 
-  /** 同阶梯加锁排序防御：多个 Thread 必须严格按 UUID 升序加锁。 */
-  void requireCanLockThread(UUID threadId) {
+  /** 同阶梯加锁排序防御：多个 Thread 必须严格按 ID 升序加锁。 */
+  void requireCanLockThread(Long threadId) {
     LockKey key = LockKey.thread(threadId);
     if (locked.contains(key)) {
       return;
     }
     requireCanLock(key);
-    if (highestThreadId != null && UuidOrder.COMPARATOR.compare(threadId, highestThreadId) <= 0) {
+    if (highestThreadId != null && Long.compare(threadId, highestThreadId) <= 0) {
       throw new IllegalStateException(
           "thread locks must be acquired by ascending id: "
               + highestThreadId
@@ -147,7 +144,7 @@ final class PostgresqlHarnessLocks {
     }
   }
 
-  void recordThreadLock(UUID threadId) {
+  void recordThreadLock(Long threadId) {
     requireCanLockThread(threadId);
     LockKey key = LockKey.thread(threadId);
     if (!locked.contains(key)) {
@@ -172,7 +169,7 @@ final class PostgresqlHarnessLocks {
 
   /** 同阶梯加锁排序防御：同一 assistantEntryId 下的多个 ToolInvocation 必须按 callIndex 严格递增加锁。 */
   void requireCanLockTools(List<ToolInvocation> invocations) {
-    Map<UUID, Integer> callIndexes = new HashMap<>(highestToolCallIndexByAssistant);
+    Map<Long, Integer> callIndexes = new HashMap<>(highestToolCallIndexByAssistant);
     for (ToolInvocation invocation : invocations) {
       LockKey key = LockKey.tool(invocation.id());
       if (locked.contains(key)) {
@@ -221,14 +218,14 @@ final class PostgresqlHarnessLocks {
     }
   }
 
-  boolean isInLockedTree(UUID threadId) {
+  boolean isInLockedTree(Long threadId) {
     if (lockedTrees.isEmpty()) {
       return false;
     }
-    UUID root =
+    Long root =
         tx.queryOne(
                 "select root_thread_id from harness_thread where id = ?",
-                (resultSet, rowNumber) -> resultSet.getObject("root_thread_id", UUID.class),
+                (resultSet, rowNumber) -> resultSet.getObject("root_thread_id", Long.class),
                 threadId)
             .orElse(threadId);
     return lockedTrees.contains(root);

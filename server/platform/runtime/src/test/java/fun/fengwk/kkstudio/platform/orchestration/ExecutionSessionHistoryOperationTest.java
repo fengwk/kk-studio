@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.orchestration;
 
+import static fun.fengwk.kkstudio.platform.orchestration.OrchestrationTestIds.nextId;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -20,22 +21,19 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.harness.response.HarnessResponseCatalog;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 
 class ExecutionSessionHistoryOperationTest {
   private static final JsonMapper JSON = JsonMapper.builder().build();
 
   @Test
   void returnsProjectedThreadPageAndNullCursorWhenComplete() {
-    UUID threadId = UUID.randomUUID();
-    UUID sessionId = UUID.randomUUID();
-    Entry root =
-        new Entry(UUID.randomUUID(), sessionId, null, new RootPayload(settings()), Instant.EPOCH);
+    Long threadId = nextId();
+    Long sessionId = nextId();
+    Entry root = new Entry(nextId(), sessionId, null, new RootPayload(settings()), Instant.EPOCH);
     EntryPath path = new EntryPath(List.of(root));
     Execution execution = execution(threadId, sessionId);
     ExecutionSessionHistory histories = mock(ExecutionSessionHistory.class);
@@ -53,29 +51,27 @@ class ExecutionSessionHistoryOperationTest {
 
   @Test
   void keepsNamesInTurnStartSettingsWithoutIdentity() {
-    UUID threadId = UUID.randomUUID();
-    UUID sessionId = UUID.randomUUID();
+    Long threadId = nextId();
+    Long sessionId = nextId();
     BranchSettings settings =
         new BranchSettings(
-            UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
-            new ExecutionSelection("local", "{\"model\":\"lm\",\"secret\":\"hidden\"}"));
-    Entry root =
-        new Entry(UUID.randomUUID(), sessionId, null, new RootPayload(settings), Instant.EPOCH);
+            nextId(), new ExecutionSelection("local", "{\"model\":\"lm\",\"secret\":\"hidden\"}"));
+    Entry root = new Entry(nextId(), sessionId, null, new RootPayload(settings), Instant.EPOCH);
     Entry start =
         new Entry(
-            UUID.randomUUID(),
+            nextId(),
             sessionId,
             root.id(),
             new TurnStartPayload(
                 TurnStartReason.INPUT,
                 settings,
-                UUID.randomUUID(),
+                nextId(),
                 new TurnIdentity(
-                    UUID.randomUUID(),
-                    UUID.randomUUID(),
-                    new UUID(0L, 999L),
-                    new TurnIdentity.AgentRef(settings.agentId(), UUID.randomUUID(), "local"),
-                    new TurnIdentity.Placement(UUID.randomUUID(), new UUID(0L, 998L), "/work"),
+                    nextId(),
+                    nextId(),
+                    (999L),
+                    new TurnIdentity.AgentRef(settings.agentId(), nextId(), "local"),
+                    new TurnIdentity.Placement(nextId(), (998L), "/work"),
                     List.of(),
                     1L)),
             Instant.EPOCH);
@@ -122,17 +118,16 @@ class ExecutionSessionHistoryOperationTest {
 
   @Test
   void rejectsCursorThatIsNotAPathEntry() {
-    UUID threadId = UUID.randomUUID();
-    UUID sessionId = UUID.randomUUID();
-    Entry root =
-        new Entry(UUID.randomUUID(), sessionId, null, new RootPayload(settings()), Instant.EPOCH);
+    Long threadId = nextId();
+    Long sessionId = nextId();
+    Entry root = new Entry(nextId(), sessionId, null, new RootPayload(settings()), Instant.EPOCH);
     Execution execution = execution(threadId, sessionId);
     ExecutionSessionHistory histories = mock(ExecutionSessionHistory.class);
     when(histories.currentPath(execution, threadId)).thenReturn(new EntryPath(List.of(root)));
 
     var result =
         new ExecutionSessionHistoryOperation(histories, catalog(), JSON)
-            .execute(execution, List.of("--cursor", UUID.randomUUID().toString()));
+            .execute(execution, List.of("--cursor", nextId().toString()));
 
     assertThat(result.getErrorCode()).isEqualTo(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS);
   }
@@ -146,21 +141,12 @@ class ExecutionSessionHistoryOperationTest {
     return catalog;
   }
 
-  private static Execution execution(UUID threadId, UUID sessionId) {
+  private static Execution execution(Long threadId, Long sessionId) {
     return new Execution(
-        UUID.randomUUID(),
-        UUID.randomUUID(),
-        sessionId,
-        sessionId,
-        threadId,
-        UUID.randomUUID(),
-        UUID.randomUUID(),
-        "/work");
+        nextId(), nextId(), sessionId, sessionId, threadId, nextId(), nextId(), "/work", null);
   }
 
   private static BranchSettings settings() {
-    return new BranchSettings(
-        UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
-        new ExecutionSelection("local", "{}"));
+    return new BranchSettings(nextId(), new ExecutionSelection("local", "{}"));
   }
 }

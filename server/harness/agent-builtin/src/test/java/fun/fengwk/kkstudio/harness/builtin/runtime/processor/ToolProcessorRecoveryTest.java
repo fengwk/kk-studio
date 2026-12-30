@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.harness.builtin.runtime.processor;
 
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.key;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -65,7 +66,7 @@ class ToolProcessorRecoveryTest {
   /** A recovered task retries the same invocation; the runner replays the durable Job. */
   @Test
   void runningTaskRecoveryRetriesSameInvocationWithoutSettlingAJoin() throws Exception {
-    var fixture = ToolProcessorTestSupport.taskFixture(UUID.randomUUID());
+    var fixture = ToolProcessorTestSupport.taskFixture(id(1001));
     schedulers.add(fixture.scheduler);
     ToolProcessorTestSupport.toRunning(
         fixture.store, fixture.toolInvocationId, ToolProcessorTestSupport.NOW);
@@ -636,7 +637,7 @@ class ToolProcessorRecoveryTest {
   @Test
   void abandonDuringHeartbeatStartupBouncesWithoutStartingGateway() throws Exception {
     AtomicReference<ToolProcessor> processorRef = new AtomicReference<>();
-    AtomicReference<UUID> cancelId = new AtomicReference<>();
+    AtomicReference<Long> cancelId = new AtomicReference<>();
     ScheduledExecutorService base = ToolProcessorTestSupport.newScheduler();
     schedulers.add(base);
     ScheduledExecutorService hooked =
@@ -1000,7 +1001,7 @@ class ToolProcessorRecoveryTest {
         tool ->
             tool.decideApproval(
                 ToolApprovalDecision.DENIED,
-                id(1L),
+                key(1L),
                 id(2L),
                 "no",
                 ToolProcessorTestSupport.NOW,
@@ -1030,7 +1031,7 @@ class ToolProcessorRecoveryTest {
   void cancelWithLostWorkDuringHeartbeatStartupReturnsLost() throws Exception {
     AtomicReference<ToolProcessor> processorRef = new AtomicReference<>();
     AtomicReference<ToolProcessorTestSupport.Fixture> fixtureRef = new AtomicReference<>();
-    AtomicReference<UUID> cancelId = new AtomicReference<>();
+    AtomicReference<Long> cancelId = new AtomicReference<>();
     ScheduledExecutorService base = ToolProcessorTestSupport.newScheduler();
     schedulers.add(base);
     ScheduledExecutorService hooked =
@@ -1167,7 +1168,7 @@ class ToolProcessorRecoveryTest {
             false);
     ToolProcessorTestSupport.toRunning(
         fixture.store, fixture.toolInvocationId, ToolProcessorTestSupport.NOW);
-    UUID toolFactId =
+    Long toolFactId =
         ToolProcessorTestSupport.registerOldToolExit(
                 fixture.store, fixture.baseline.threadId(), fixture.toolInvocationId, 1, OLD_LEASE)
             .executionId();
@@ -1217,7 +1218,7 @@ class ToolProcessorRecoveryTest {
             false);
     ToolProcessorTestSupport.toRunning(
         fixture.store, fixture.toolInvocationId, ToolProcessorTestSupport.NOW);
-    UUID toolFactId =
+    Long toolFactId =
         ToolProcessorTestSupport.registerOldToolExit(
                 fixture.store, fixture.baseline.threadId(), fixture.toolInvocationId, 1, OLD_LEASE)
             .executionId();
@@ -1415,7 +1416,7 @@ class ToolProcessorRecoveryTest {
             false);
     ToolProcessorTestSupport.toRunning(
         fixture.store, fixture.toolInvocationId, ToolProcessorTestSupport.NOW);
-    UUID toolFactId =
+    Long toolFactId =
         ToolProcessorTestSupport.registerOldToolExit(
                 fixture.store, fixture.baseline.threadId(), fixture.toolInvocationId, 1, OLD_LEASE)
             .executionId();
@@ -1467,7 +1468,7 @@ class ToolProcessorRecoveryTest {
             false);
     ToolProcessorTestSupport.toRunning(
         fixture.store, fixture.toolInvocationId, ToolProcessorTestSupport.NOW);
-    UUID toolFactId =
+    Long toolFactId =
         ToolProcessorTestSupport.registerOldToolExit(
                 fixture.store, fixture.baseline.threadId(), fixture.toolInvocationId, 1, OLD_LEASE)
             .executionId();
@@ -1524,7 +1525,7 @@ class ToolProcessorRecoveryTest {
             false);
     ToolProcessorTestSupport.toRunning(
         fixture.store, fixture.toolInvocationId, ToolProcessorTestSupport.NOW);
-    UUID toolFactId =
+    Long toolFactId =
         ToolProcessorTestSupport.registerOldToolExit(
                 fixture.store, fixture.baseline.threadId(), fixture.toolInvocationId, 1, OLD_LEASE)
             .executionId();

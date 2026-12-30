@@ -34,18 +34,23 @@ class StudioNoiseKeysIntegrationTest extends PostgresSpringTestSupport {
   @Test
   void concurrentFirstStartConvergesOnOneStoredKey() throws Exception {
     int nodes = 8;
-    List<Callable<byte[]>> starts =
-        Collections.nCopies(nodes, () -> new StudioNoiseKeys(jdbcClient).publicKey());
+    List<Callable<StudioNoiseKeys>> starts =
+        Collections.nCopies(nodes, () -> new StudioNoiseKeys(jdbcClient));
     try (ExecutorService pool = Executors.newFixedThreadPool(nodes)) {
-      List<Future<byte[]>> keys = pool.invokeAll(starts);
-      byte[] first = keys.getFirst().get();
-      for (Future<byte[]> key : keys) {
-        assertArrayEquals(first, key.get());
+      List<Future<StudioNoiseKeys>> keys = pool.invokeAll(starts);
+      var identity = keys.getFirst().get();
+      assertNotNull(identity.deploymentId());
+      byte[] first = identity.publicKey();
+      for (Future<StudioNoiseKeys> key : keys) {
+        assertArrayEquals(first, key.get().publicKey());
+        assertEquals(identity.deploymentId(), key.get().deploymentId());
       }
       byte[] stored = storedKey();
       assertNotNull(stored);
       assertEquals(32, stored.length);
-      assertArrayEquals(new StudioNoiseKeys(jdbcClient).publicKey(), first);
+      var restart = new StudioNoiseKeys(jdbcClient);
+      assertArrayEquals(restart.publicKey(), first);
+      assertEquals(identity.deploymentId(), restart.deploymentId());
       assertArrayEquals(stored, storedKey());
       assertEquals(
           1L, jdbcClient.sql("select count(*) from system_identity").query(Long.class).single());

@@ -60,7 +60,6 @@ import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
 
 /** ThreadProcessor history normalization：历史分支绝不恢复 / 复用，只补 synthetic 后新开 Turn。 */
 class ThreadProcessorNormalizationTest extends ThreadProcessorTestBase {
@@ -223,7 +222,7 @@ class ThreadProcessorNormalizationTest extends ThreadProcessorTestBase {
     EntryPath aPath = path(fixture.store, shared.threadId());
     EntryPath bPath = path(fixture.store, second.threadId());
     // A 的 path 是 A 自己的 descendant 分支：与 B 共享的只可能是历史前缀（ROOT/TS/USER/ASSISTANT）。
-    List<UUID> historicalPrefix =
+    List<Long> historicalPrefix =
         List.of(
             shared.rootEntryId(),
             shared.turnStartEntryId(),
@@ -280,7 +279,7 @@ class ThreadProcessorNormalizationTest extends ThreadProcessorTestBase {
     var baseline = seedOpenInputTurn(fixture.store);
     ModelRequestSpec requestSpec = plainRequest();
     ProviderResponse response = successResponse(List.of(), "bash");
-    UUID modelId =
+    Long modelId =
         seedModelInvocation(
             fixture.store,
             baseline.threadId(),
@@ -293,7 +292,7 @@ class ThreadProcessorNormalizationTest extends ThreadProcessorTestBase {
     // live attached assistant 由同一 request/response 经 mapper 生成（strict attach 校验要求全等）。
     ModelSelection selection =
         ModelSelection.model(requestSpec.model().modelRef(), requestSpec.variant().id());
-    UUID assistantId =
+    Long assistantId =
         insertAssistantPayload(
             fixture.store,
             baseline,
@@ -340,15 +339,15 @@ class ThreadProcessorNormalizationTest extends ThreadProcessorTestBase {
             List.of("call-1", "call-2"),
             ModelInvocationStatus.SUCCEEDED,
             List.of(ToolInvocationStatus.SUCCEEDED, ToolInvocationStatus.SUCCEEDED));
-    UUID threadId = chain.turn().threadId();
-    UUID assistantId = chain.assistantEntryId();
+    Long threadId = chain.turn().threadId();
+    Long assistantId = chain.assistantEntryId();
     // 真实 TOOL0 Entry 已存在于 path（作为 assistant 的 descendant，head 停在 TOOL0）；tool1 行仍是 terminal
     // SUCCEEDED。
-    UUID tool0EntryId =
+    Long tool0EntryId =
         inTx(
             fixture,
             tx -> {
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               tx.entries()
                   .insert(
                       new Entry(
@@ -406,8 +405,8 @@ class ThreadProcessorNormalizationTest extends ThreadProcessorTestBase {
     return store.transaction(
         tx -> {
           tx.sessions().lockForKeyShare(admitted.sessionId()).orElseThrow();
-          UUID assistantEntryId = tx.nextId();
-          UUID threadId = tx.nextId(); // 被处理的 Thread（共享 owner 的历史 assistant head）
+          Long assistantEntryId = tx.nextId();
+          Long threadId = tx.nextId(); // 被处理的 Thread（共享 owner 的历史 assistant head）
           List<String> callIds = new ArrayList<>();
           for (int i = 0; i < toolCalls; i++) {
             callIds.add("call-" + i);

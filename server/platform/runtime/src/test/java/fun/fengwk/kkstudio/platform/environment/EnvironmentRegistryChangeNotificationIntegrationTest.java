@@ -20,6 +20,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
+import fun.fengwk.kkstudio.platform.account.TestIds;
 import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
@@ -66,13 +67,10 @@ class EnvironmentRegistryChangeNotificationIntegrationTest
 
   private static final Duration LEASE_DURATION = Duration.ofSeconds(60);
 
-  private static final EnvironmentId DEV =
-      EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
-  private static final EnvironmentId STANDBY =
-      EnvironmentId.parse("22222222-2222-2222-2222-222222222222");
-  private static final EnvironmentId UNKNOWN =
-      EnvironmentId.parse("33333333-3333-3333-3333-333333333333");
-  private static final UUID OWNER_ID = UUID.fromString("44444444-4444-4444-4444-444444444444");
+  private static final EnvironmentId DEV = EnvironmentId.parse("1");
+  private static final EnvironmentId STANDBY = EnvironmentId.parse("2");
+  private static final EnvironmentId UNKNOWN = EnvironmentId.parse("3");
+  private static final Long OWNER_ID = TestIds.id(133);
   private static final String DEV_TOKEN = "notify-registry-dev-token";
   private static final String STANDBY_TOKEN = "notify-registry-standby-token";
 
@@ -286,7 +284,7 @@ class EnvironmentRegistryChangeNotificationIntegrationTest
       session.receive(
           Envelope.newBuilder()
               .setMessageType(MessageType.READY)
-              .setEnvironmentId(DEV.toString())
+              .setEnvironmentId(DEV.value())
               .setReady(
                   Ready.newBuilder()
                       .setDaemonVersion("1.0.9")
@@ -316,7 +314,7 @@ class EnvironmentRegistryChangeNotificationIntegrationTest
       session.receive(
           Envelope.newBuilder()
               .setMessageType(MessageType.RUNTIME_STATUS)
-              .setEnvironmentId(DEV.toString())
+              .setEnvironmentId(DEV.value())
               .setRuntimeStatus(RuntimeStatus.newBuilder().setRuntimeStatus(snapshot(4, running)))
               .build());
       listener.assertNotification(DEV.toString());
@@ -426,7 +424,7 @@ class EnvironmentRegistryChangeNotificationIntegrationTest
   private static Envelope heartbeat(RuntimeSnapshot snapshot) {
     return Envelope.newBuilder()
         .setMessageType(MessageType.HEARTBEAT)
-        .setEnvironmentId(DEV.toString())
+        .setEnvironmentId(DEV.value())
         .setHeartbeat(Heartbeat.newBuilder().setRuntimeStatus(snapshot))
         .build();
   }

@@ -20,6 +20,8 @@ import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginAuthCompleteRequestDTO;
 import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginAuthKindDTO;
 import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginAuthPrepareDTO;
 import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginAuthPrepareRequestDTO;
+import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginAuthStatus;
+import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginAuthStatusDTO;
 import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginConfigurationUpdateRequestDTO;
 import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginConnectionCheckDTO;
 import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginConnectionCheckRequestDTO;
@@ -30,13 +32,12 @@ import fun.fengwk.kkstudio.platform.secret.SecretUpdate;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 /** {@link PluginController} 的委托、状态码与 no-store 边界；错误映射由 web 的统一 advice 负责。 */
 class PluginControllerTest {
 
   private static final String VALUES_JSON = "{\"enabled\":true}";
-  private static final UUID OWNER_ID = UUID.fromString("11111111-1111-4111-8111-111111111111");
+  private static final Long OWNER_ID = 701L;
   private static final StudioPrincipal OWNER = new StudioPrincipal(OWNER_ID, StudioRole.USER);
 
   private PluginManagementService pluginManagementService;
@@ -146,17 +147,16 @@ class PluginControllerTest {
     assertEquals("no-store", preparedResponse.getHeaders().getFirst(HttpHeaders.CACHE_CONTROL));
     assertSame(prepared, preparedResponse.getBody());
 
-    PluginDTO connected = samplePluginDTO("my-plugin");
     when(pluginManagementService.completeAuth(OWNER_ID, "my-plugin", "attempt-1", "app://callback"))
-        .thenReturn(connected);
+        .thenReturn(PluginAuthStatus.SUCCEEDED);
     PluginAuthCompleteRequestDTO completeRequest = new PluginAuthCompleteRequestDTO();
     completeRequest.setAuthAttemptId("attempt-1");
     completeRequest.setCallbackUrl("app://callback");
-    ResponseEntity<PluginDTO> completedResponse =
+    ResponseEntity<PluginAuthStatusDTO> completedResponse =
         controller.completeAuth(OWNER, "my-plugin", completeRequest);
     assertEquals(HttpStatus.OK, completedResponse.getStatusCode());
     assertEquals("no-store", completedResponse.getHeaders().getFirst(HttpHeaders.CACHE_CONTROL));
-    assertSame(connected, completedResponse.getBody());
+    assertEquals(new PluginAuthStatusDTO(PluginAuthStatus.SUCCEEDED), completedResponse.getBody());
   }
 
   @Test
@@ -173,7 +173,7 @@ class PluginControllerTest {
     dto.setPluginId(pluginId);
     dto.setName("Test Plugin");
     dto.setPluginVersion("1.0.0");
-    dto.setAuthKind(new PluginAuthKindDTO.DeepLink(List.of("us-east-1")));
+    dto.setAuthKind(new PluginAuthKindDTO.Interactive(List.of("us-east-1"), false));
     dto.setStatus(PluginCredentialStatus.CONNECTED);
     dto.setRegion("us-east-1");
     return dto;

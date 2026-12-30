@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
+import static fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessStoreFixture.nextFixtureId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -8,14 +9,15 @@ import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
+import fun.fengwk.kkstudio.harness.api.command.CommandKeyKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentTestFixtures;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.CommandProgress;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.EnvironmentWorkFreshness;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.OpenTurnRow;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.ThreadRoot;
-import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.ThreadTitle;
 
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -41,13 +43,13 @@ class HarnessPlacementQueryPostgresTest {
   /** A cross-session descendant uses the actual root; an invalid root link cannot prove access. */
   @Test
   void resolvesCanonicalRootsAcrossSessions() {
-    UUID userSession = session();
-    UUID childSession = session();
-    UUID orphanSession = session();
-    UUID userRoot = thread(userSession, "main", null, null, ThreadKind.USER);
-    UUID child = thread(childSession, "child", userRoot, userRoot, ThreadKind.SUBAGENT);
-    UUID invalid = thread(orphanSession, "invalid", null, child, ThreadKind.SUBAGENT);
-    UUID missing = UUID.randomUUID();
+    Long userSession = session();
+    Long childSession = session();
+    Long orphanSession = session();
+    Long userRoot = thread(userSession, "main", null, null, ThreadKind.USER);
+    Long child = thread(childSession, "child", userRoot, userRoot, ThreadKind.SUBAGENT);
+    Long invalid = thread(orphanSession, "invalid", null, child, ThreadKind.SUBAGENT);
+    Long missing = nextFixtureId();
 
     assertEquals(
         List.of(new ThreadRoot(child, userRoot, userSession, ThreadKind.USER)),
@@ -59,16 +61,16 @@ class HarnessPlacementQueryPostgresTest {
    */
   @Test
   void listsRecentRootsByTurnIdentityAndInputs() {
-    UUID actor = UUID.randomUUID();
-    UUID otherActor = UUID.randomUUID();
-    UUID sharedSession = session();
-    UUID started = thread(sharedSession, "started", null, null, ThreadKind.USER);
-    UUID branch = thread(sharedSession, "branch", null, null, ThreadKind.USER);
-    UUID queued = thread(session(), "queued", null, null, ThreadKind.USER);
-    UUID applied = thread(session(), "applied", null, null, ThreadKind.USER);
-    UUID cancelled = thread(session(), "cancelled", null, null, ThreadKind.USER);
-    UUID unrelated = thread(session(), "unrelated", null, null, ThreadKind.USER);
-    UUID child = thread(session(), "child", started, started, ThreadKind.SUBAGENT);
+    Long actor = nextFixtureId();
+    Long otherActor = nextFixtureId();
+    Long sharedSession = session();
+    Long started = thread(sharedSession, "started", null, null, ThreadKind.USER);
+    Long branch = thread(sharedSession, "branch", null, null, ThreadKind.USER);
+    Long queued = thread(session(), "queued", null, null, ThreadKind.USER);
+    Long applied = thread(session(), "applied", null, null, ThreadKind.USER);
+    Long cancelled = thread(session(), "cancelled", null, null, ThreadKind.USER);
+    Long unrelated = thread(session(), "unrelated", null, null, ThreadKind.USER);
+    Long child = thread(session(), "child", started, started, ThreadKind.SUBAGENT);
     turnStart(sharedSession, started, actor, 1);
     turnStart(sharedSession, started, otherActor, 9);
     turnStart(sharedSession, branch, actor, 2);
@@ -76,7 +78,7 @@ class HarnessPlacementQueryPostgresTest {
     turnStart(sessionOf(child), child, actor, 9);
     command(branch, actor, 1, 0, null, false);
     command(queued, actor, 1, 4, null, false);
-    UUID appliedStart = turnStart(sessionOf(applied), applied, actor, 3);
+    Long appliedStart = turnStart(sessionOf(applied), applied, actor, 3);
     command(applied, actor, 1, 0, appliedStart, false);
     command(cancelled, actor, 1, 8, null, true);
     command(unrelated, otherActor, 1, 9, null, false);
@@ -84,7 +86,7 @@ class HarnessPlacementQueryPostgresTest {
     // Applied commands carry no payload identity, so only queued commands contribute here.
     assertEquals(List.of(queued, applied, branch, started), recentIds(actor, 50));
     assertEquals(List.of(queued), recentIds(actor, 1));
-    assertEquals(List.of(), recentIds(UUID.randomUUID(), 50));
+    assertEquals(List.of(), recentIds(nextFixtureId(), 50));
   }
 
   /**
@@ -93,18 +95,12 @@ class HarnessPlacementQueryPostgresTest {
    */
   @Test
   void pagesOnlyPublicThreadsAndIgnoresInternalChildren() {
-    UUID session = session();
-    UUID first = new UUID(0, 1);
-    UUID second = new UUID(0, 2);
+    Long session = session();
+    Long first = TestIds.id(1);
+    Long second = TestIds.id(2);
     insertThread(first, session, "main", null, null, ThreadKind.USER);
     insertThread(second, session, "Alternative", null, null, ThreadKind.USER);
-    UUID child = thread(session, "Child", first, first, ThreadKind.SUBAGENT);
-
-    assertEquals(List.of(new ThreadTitle(first, "main")), query.publicThreadPage(session, null, 1));
-    assertEquals(
-        List.of(new ThreadTitle(second, "Alternative")),
-        query.publicThreadPage(session, first, 10));
-    assertTrue(query.publicThreadPage(session, second, 10).isEmpty());
+    Long child = thread(session, "Child", first, first, ThreadKind.SUBAGENT);
 
     var projected = query.threads(List.of(session));
     assertEquals(
@@ -113,19 +109,19 @@ class HarnessPlacementQueryPostgresTest {
     assertTrue(projected.stream().noneMatch(item -> item.id().equals(child)));
   }
 
-  /** Truncate after deduplicating roots, ordered by timestamp and then PostgreSQL UUID order. */
+  /** Truncate after deduplicating roots, ordered by timestamp and then PostgreSQL Long order. */
   @Test
   void limitsToFiftyDistinctRootsInStableActivityOrder() {
-    UUID actor = UUID.randomUUID();
-    UUID session = session();
-    List<UUID> order = new ArrayList<>();
+    Long actor = nextFixtureId();
+    Long session = session();
+    List<Long> order = new ArrayList<>();
     for (int i = 53; i > 0; i--) {
-      UUID id = new UUID(0, i);
+      Long id = TestIds.id(i);
       insertThread(id, session, "thread-" + i, null, null, ThreadKind.USER);
       command(id, actor, 1, i == 53 ? 2 : 1, null, false);
       order.addFirst(id);
     }
-    UUID latest = order.removeLast();
+    Long latest = order.removeLast();
     order.addFirst(latest);
     turnStart(session, latest, actor, 2);
     command(latest, actor, 2, 2, null, false);
@@ -135,10 +131,10 @@ class HarnessPlacementQueryPostgresTest {
 
   @Test
   void rejectsReferencesBorrowedFromAnotherRootInTheSameSession() {
-    UUID actor = UUID.randomUUID();
-    UUID session = session();
-    UUID source = thread(session, "source", null, null, ThreadKind.USER);
-    UUID target = thread(session, "target", null, null, ThreadKind.USER);
+    Long actor = nextFixtureId();
+    Long session = session();
+    Long source = thread(session, "source", null, null, ThreadKind.USER);
+    Long target = thread(session, "target", null, null, ThreadKind.USER);
     turnStart(session, target, actor, 1);
     command(target, actor, 1, 2, null, false);
     assertEquals(List.of(target), recentIds(actor, 50));
@@ -153,29 +149,29 @@ class HarnessPlacementQueryPostgresTest {
 
   @Test
   void openTurnUsesIdentityReferenceAndAuthoritativeAuthorization() {
-    UUID session = session();
-    UUID owner = thread(session, "owner", null, null, ThreadKind.USER);
-    UUID actor = UUID.randomUUID();
-    UUID agent = UUID.randomUUID();
-    UUID control = UUID.randomUUID();
+    Long session = session();
+    Long owner = thread(session, "owner", null, null, ThreadKind.USER);
+    Long actor = nextFixtureId();
+    Long agent = nextFixtureId();
+    Long control = nextFixtureId();
     scopedAuthorization(control, session, owner, actor, agent, "{}");
-    UUID start = turnStartWithControl(session, session, owner, control);
-    UUID message = appendPayload(session, start, "MESSAGE", "{\"text\":\"working\"}");
+    Long start = turnStartWithControl(session, session, owner, control);
+    Long message = appendPayload(session, start, "MESSAGE", "{\"text\":\"working\"}");
     setHead(owner, message);
 
     assertEquals(
         Optional.of(new OpenTurnRow(control, agent, actor, owner, 0)), query.openTurnRow(owner));
 
-    UUID d1 = UUID.randomUUID();
-    UUID d2 = UUID.randomUUID();
+    Long d1 = nextFixtureId();
+    Long d2 = nextFixtureId();
     jdbc.update(
-        "update harness_control_authorization set delegation_path = cast(? as uuid[]) where control_id = ?",
+        "update harness_control_authorization set delegation_path = cast(? as bigint[]) where control_id = ?",
         "{" + d1 + "," + d2 + "}",
         control);
     assertEquals(
         Optional.of(new OpenTurnRow(control, agent, actor, owner, 2)), query.openTurnRow(owner));
 
-    UUID end = UUID.randomUUID();
+    Long end = nextFixtureId();
     jdbc.update(
         """
         insert into harness_entry (id, session_id, parent_entry_id, kind, payload, path_turn_count, path_tool_call_count)
@@ -188,11 +184,11 @@ class HarnessPlacementQueryPostgresTest {
     setHead(owner, end);
     assertTrue(query.openTurnRow(owner).isEmpty());
 
-    UUID stopped = thread(session, "stopped", null, null, ThreadKind.USER);
-    UUID olderControl = UUID.randomUUID();
+    Long stopped = thread(session, "stopped", null, null, ThreadKind.USER);
+    Long olderControl = nextFixtureId();
     scopedAuthorization(olderControl, session, stopped, actor, agent, "{}");
-    UUID older = turnStartWithControl(session, session, stopped, olderControl);
-    UUID stop =
+    Long older = turnStartWithControl(session, session, stopped, olderControl);
+    Long stop =
         appendPayload(
             session,
             older,
@@ -204,20 +200,20 @@ class HarnessPlacementQueryPostgresTest {
 
   @Test
   void openTurnTerminatesAtOwnBoundaryAndRejectsBorrowedOrInternalChildAuth() {
-    UUID session = session();
-    UUID rootA = thread(session, "root-a", null, null, ThreadKind.USER);
-    UUID rootB = thread(session, "root-b", null, null, ThreadKind.USER);
-    UUID child = thread(session, "child", rootA, rootA, ThreadKind.SUBAGENT);
-    UUID actor = UUID.randomUUID();
-    UUID agent = UUID.randomUUID();
+    Long session = session();
+    Long rootA = thread(session, "root-a", null, null, ThreadKind.USER);
+    Long rootB = thread(session, "root-b", null, null, ThreadKind.USER);
+    Long child = thread(session, "child", rootA, rootA, ThreadKind.SUBAGENT);
+    Long actor = nextFixtureId();
+    Long agent = nextFixtureId();
 
-    UUID ownControl = UUID.randomUUID();
+    Long ownControl = nextFixtureId();
     scopedAuthorization(ownControl, session, rootA, actor, agent, "{}");
-    UUID ownStart = turnStartWithControl(session, session, rootA, ownControl);
+    Long ownStart = turnStartWithControl(session, session, rootA, ownControl);
 
-    UUID otherControl = UUID.randomUUID();
+    Long otherControl = nextFixtureId();
     scopedAuthorization(otherControl, session, rootB, actor, agent, "{}");
-    UUID nonOwnedStart = turnStartWithControl(session, ownStart, rootB, otherControl);
+    Long nonOwnedStart = turnStartWithControl(session, ownStart, rootB, otherControl);
     jdbc.update(
         "update harness_entry set payload = jsonb_set(payload, '{ownerThreadId}', to_jsonb(cast(? as text))) where id = ?",
         rootB.toString(),
@@ -228,31 +224,31 @@ class HarnessPlacementQueryPostgresTest {
 
     // A TURN_START naming rootA as owner but borrowing rootB's authorization is a boundary and
     // must not walk through to the older open turn or return rootB's control.
-    UUID borrowedRoot = turnStartWithControl(session, nonOwnedStart, rootA, otherControl);
+    Long borrowedRoot = turnStartWithControl(session, nonOwnedStart, rootA, otherControl);
     setHead(rootA, borrowedRoot);
     assertTrue(query.openTurnRow(rootA).isEmpty());
 
     // Borrowing an internal child Thread's authorization is rejected as well.
-    UUID childControl = UUID.randomUUID();
+    Long childControl = nextFixtureId();
     scopedAuthorization(childControl, session, child, actor, agent, "{}");
-    UUID borrowedChild = turnStartWithControl(session, ownStart, rootA, childControl);
+    Long borrowedChild = turnStartWithControl(session, ownStart, rootA, childControl);
     setHead(rootA, borrowedChild);
     assertTrue(query.openTurnRow(rootA).isEmpty());
 
     // An internal child Thread borrowing the root's authorization cannot be reported open.
-    UUID childHead = turnStartWithControl(session, session, child, ownControl);
+    Long childHead = turnStartWithControl(session, session, child, ownControl);
     setHead(child, childHead);
     assertTrue(query.openTurnRow(child).isEmpty());
   }
 
   @Test
   void commandProgressUsesAuthoritativeReferenceForQueuedAndAppliedButNotMessage() {
-    UUID session = session();
-    UUID owner = thread(session, "owner", null, null, ThreadKind.USER);
-    UUID actor = UUID.randomUUID();
-    UUID agent = UUID.randomUUID();
+    Long session = session();
+    Long owner = thread(session, "owner", null, null, ThreadKind.USER);
+    Long actor = nextFixtureId();
+    Long agent = nextFixtureId();
 
-    UUID queuedControl = UUID.randomUUID();
+    Long queuedControl = nextFixtureId();
     scopedAuthorization(queuedControl, session, owner, actor, agent, "{}");
     UUID queuedKey = UUID.randomUUID();
     jdbc.update(
@@ -265,14 +261,14 @@ class HarnessPlacementQueryPostgresTest {
         queuedKey);
     assertEquals(
         Optional.of(new CommandProgress(1L, "QUEUED", null, queuedControl)),
-        query.commandByKey(owner, queuedKey));
+        query.commandByKey(owner, CommandKeyKind.EXTERNAL, queuedKey));
     assertEquals(
         Optional.of(new CommandProgress(1L, "QUEUED", null, queuedControl)),
         query.commandBySequence(owner, 1L));
 
-    UUID appliedControl = UUID.randomUUID();
+    Long appliedControl = nextFixtureId();
     scopedAuthorization(appliedControl, session, owner, actor, agent, "{}");
-    UUID appliedStart = turnStartWithControl(session, session, owner, appliedControl);
+    Long appliedStart = turnStartWithControl(session, session, owner, appliedControl);
     jdbc.update(
         """
         insert into harness_thread_command (thread_id, sequence, kind, payload, idempotency_key, request_hash, applied_entry_id)
@@ -286,9 +282,9 @@ class HarnessPlacementQueryPostgresTest {
         query.commandBySequence(owner, 2L));
 
     // APPLIED MESSAGE entries may carry arbitrary fields; control identity is never guessed there.
-    UUID decoyControl = UUID.randomUUID();
+    Long decoyControl = nextFixtureId();
     scopedAuthorization(decoyControl, session, owner, actor, agent, "{}");
-    UUID message =
+    Long message =
         appendPayload(
             session,
             appliedStart,
@@ -308,7 +304,7 @@ class HarnessPlacementQueryPostgresTest {
     assertEquals(null, messageProgress.get().controlId());
   }
 
-  private UUID turnStartWithControl(UUID session, UUID parent, UUID owner, UUID control) {
+  private Long turnStartWithControl(Long session, Long parent, Long owner, Long control) {
     return appendPayload(
         session,
         parent,
@@ -320,8 +316,8 @@ class HarnessPlacementQueryPostgresTest {
             + "\"}");
   }
 
-  private UUID appendPayload(UUID session, UUID parent, String kind, String json) {
-    UUID id = UUID.randomUUID();
+  private Long appendPayload(Long session, Long parent, String kind, String json) {
+    Long id = nextFixtureId();
     jdbc.update(
         """
         insert into harness_entry (id, session_id, parent_entry_id, kind, payload, path_turn_count, path_tool_call_count)
@@ -335,45 +331,45 @@ class HarnessPlacementQueryPostgresTest {
     return id;
   }
 
-  private void setHead(UUID thread, UUID entry) {
+  private void setHead(Long thread, Long entry) {
     jdbc.update("update harness_thread set head_entry_id = ? where id = ?", entry, thread);
   }
 
   private void scopedAuthorization(
-      UUID control, UUID session, UUID anchor, UUID actor, UUID agent, String path) {
+      Long control, Long session, Long anchor, Long actor, Long agent, String path) {
     jdbc.update(
         "insert into studio_user(id,username,password_hash,role) values (?,?,'test-hash','USER') on conflict (id) do nothing",
         actor,
-        "u" + actor.toString().replace("-", "").substring(0, 31));
+        "u" + actor.toString());
     jdbc.update(
         """
         insert into harness_control_authorization (
           control_id, session_id, thread_id, actor_id, space_id, agent_id, agent_owner_id, driver_id,
           delegation_path, authorization_epoch)
-        values (?, ?, ?, ?, ?, ?, ?, 'builtin', cast(? as uuid[]), 0)
+        values (?, ?, ?, ?, ?, ?, ?, 'builtin', cast(? as bigint[]), 0)
         """,
         control,
         session,
         anchor,
         actor,
-        UUID.randomUUID(),
+        nextFixtureId(),
         agent,
         actor,
         path);
   }
 
-  private List<UUID> recentIds(UUID actor, int limit) {
+  private List<Long> recentIds(Long actor, int limit) {
     return query.recentActorThreads(actor, limit);
   }
 
-  private UUID sessionOf(UUID thread) {
+  private Long sessionOf(Long thread) {
     return jdbc.queryForObject(
-        "select session_id from harness_thread where id = ?", UUID.class, thread);
+        "select session_id from harness_thread where id = ?", Long.class, thread);
   }
 
-  private UUID turnStart(UUID session, UUID owner, UUID actor, int second) {
-    UUID startId = UUID.randomUUID();
-    UUID controlId = UUID.randomUUID();
+  private Long turnStart(Long session, Long owner, Long actor, int second) {
+    Long startId = nextFixtureId();
+    Long controlId = nextFixtureId();
     authorization(controlId, sessionOf(owner), owner, actor);
     jdbc.update(
         """
@@ -393,8 +389,8 @@ class HarnessPlacementQueryPostgresTest {
   }
 
   private void command(
-      UUID thread, UUID actor, int sequence, int second, UUID appliedEntry, boolean cancelled) {
-    UUID controlId = UUID.randomUUID();
+      Long thread, Long actor, int sequence, int second, Long appliedEntry, boolean cancelled) {
+    Long controlId = nextFixtureId();
     authorization(controlId, sessionOf(thread), thread, actor);
     jdbc.update(
         """
@@ -402,7 +398,7 @@ class HarnessPlacementQueryPostgresTest {
           (thread_id, sequence, kind, payload, idempotency_key, request_hash, created_at,
            applied_entry_id, stop_request_id, cancelled_at)
         values (?, ?, 'USER_MESSAGE',
-          case when cast(? as uuid) is null
+          case when cast(? as bigint) is null
             then jsonb_build_object('identity', cast(? as text))
           end,
           ?, repeat('a', 64), timestamptz '2026-01-01 00:00:00Z' + ? * interval '1 second',
@@ -419,24 +415,24 @@ class HarnessPlacementQueryPostgresTest {
         cancelled ? Timestamp.from(Instant.EPOCH) : null);
   }
 
-  private void authorization(UUID controlId, UUID session, UUID threadId, UUID actor) {
+  private void authorization(Long controlId, Long session, Long threadId, Long actor) {
     jdbc.update(
         "insert into studio_user(id,username,password_hash,role) values (?,?,'test-hash','USER') on conflict (id) do nothing",
         actor,
-        "u" + actor.toString().replace("-", "").substring(0, 31));
+        "u" + actor.toString());
     jdbc.update(
         """
         insert into harness_control_authorization (
           control_id, session_id, thread_id, actor_id, space_id, agent_id, agent_owner_id, driver_id,
           delegation_path, authorization_epoch)
-        values (?, ?, ?, ?, ?, ?, ?, 'builtin', '{}'::uuid[], 0)
+        values (?, ?, ?, ?, ?, ?, ?, 'builtin', '{}'::bigint[], 0)
         """,
         controlId,
         session,
         threadId,
         actor,
-        UUID.randomUUID(),
-        UUID.randomUUID(),
+        nextFixtureId(),
+        nextFixtureId(),
         actor);
   }
 
@@ -446,11 +442,11 @@ class HarnessPlacementQueryPostgresTest {
    */
   @Test
   void groupsFreshnessByRootAndEnvironmentAndPagesWithNullablePredicates() {
-    UUID rootA = thread(session(), "root-a", null, null, ThreadKind.USER);
-    UUID child = thread(session(), "child", rootA, rootA, ThreadKind.SUBAGENT);
-    UUID rootB = thread(session(), "root-b", null, null, ThreadKind.USER);
-    UUID envA = environment(1);
-    UUID envB = environment(2);
+    Long rootA = thread(session(), "root-a", null, null, ThreadKind.USER);
+    Long child = thread(session(), "child", rootA, rootA, ThreadKind.SUBAGENT);
+    Long rootB = thread(session(), "root-b", null, null, ThreadKind.USER);
+    Long envA = environment(1);
+    Long envB = environment(2);
     Instant now =
         jdbc.queryForObject("select transaction_timestamp()", Timestamp.class)
             .toInstant()
@@ -480,8 +476,8 @@ class HarnessPlacementQueryPostgresTest {
         all.subList(1, all.size()), query.environmentWorkFreshness(null, all.getFirst(), 10));
   }
 
-  private UUID session() {
-    UUID id = UUID.randomUUID();
+  private Long session() {
+    Long id = nextFixtureId();
     jdbc.update(
         "insert into harness_session (id, title, created_at) values (?, 'Test', now())", id);
     jdbc.update(
@@ -494,14 +490,14 @@ class HarnessPlacementQueryPostgresTest {
     return id;
   }
 
-  private UUID thread(UUID sessionId, String name, UUID parent, UUID root, ThreadKind kind) {
-    UUID id = UUID.randomUUID();
+  private Long thread(Long sessionId, String name, Long parent, Long root, ThreadKind kind) {
+    Long id = nextFixtureId();
     insertThread(id, sessionId, name, parent, root, kind);
     return id;
   }
 
   private void insertThread(
-      UUID id, UUID sessionId, String name, UUID parent, UUID root, ThreadKind kind) {
+      Long id, Long sessionId, String name, Long parent, Long root, ThreadKind kind) {
     jdbc.update(
         """
 insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, request_hash, name, root_thread_id, kind, max_output_tokens, execution_control, next_command_sequence, version, created_at, updated_at) values (?, ?, ?, ?, case when ? = 'USER' then repeat('a', 64) else null end, ?, ?, ?, null, 'RUNNABLE', 1, 0, now(), now())
@@ -516,9 +512,9 @@ insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, req
         kind.name());
   }
 
-  private UUID environment(int index) {
-    UUID id = new UUID(0L, index);
-    UUID ownerId = EnvironmentTestFixtures.insertOwner(jdbc);
+  private Long environment(int index) {
+    Long id = TestIds.id(index);
+    Long ownerId = EnvironmentTestFixtures.insertOwner(jdbc);
     jdbc.update(
         """
         insert into environment (id, owner_user_id, name, registration_token_hash, config)
@@ -531,9 +527,9 @@ insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, req
     return id;
   }
 
-  private void work(UUID threadId, UUID environmentId, Instant availableAt, Instant leaseUntil) {
-    UUID assistant = UUID.randomUUID();
-    UUID invocation = UUID.randomUUID();
+  private void work(Long threadId, Long environmentId, Instant availableAt, Instant leaseUntil) {
+    Long assistant = nextFixtureId();
+    Long invocation = nextFixtureId();
     jdbc.update(
         """
         insert into harness_entry (id, session_id, parent_entry_id, kind, payload, path_turn_count, path_tool_call_count, created_at)

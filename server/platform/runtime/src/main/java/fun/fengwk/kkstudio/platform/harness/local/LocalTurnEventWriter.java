@@ -24,7 +24,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 
 /** Applies Local runtime events to the turn projection and publishes output deltas. */
 final class LocalTurnEventWriter {
@@ -96,7 +95,7 @@ final class LocalTurnEventWriter {
             } else if (frame instanceof LocalStepFrame.Question question) {
               work.answers().closeQuestion();
               work.data.set("question", questionFrame(question));
-              work.data.put("questionInteractionId", work.tx.nextId().toString());
+              work.data.put("questionInteractionId", Long.toString(work.tx.nextId()));
               work.data.put("questionCreatedAt", work.tx.now().toEpochMilli());
             } else if (frame instanceof LocalStepFrame.Approval approval) {
               work.approvals().open(approval, work.tx.nextId(), work.tx.now(), work.yolo());
@@ -131,7 +130,7 @@ final class LocalTurnEventWriter {
       }
       exited |= event.kind() == EventKind.EXIT && event.exited();
     }
-    UUID oldHead = work.thread.headEntryId();
+    Long oldHead = work.thread.headEntryId();
     work.writeProjection(new LocalStepProjector.Projection(checkpoint, actions));
     if (changed && oldHead.equals(work.thread.headEntryId())) {
       work.thread = work.thread.touchVersion(work.tx.now());

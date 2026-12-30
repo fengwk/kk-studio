@@ -1,44 +1,28 @@
 package fun.fengwk.kkstudio.platform.pluginhost.persistence;
 
-import java.util.Objects;
-import java.util.UUID;
+import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginAuthStatus;
 
-/**
- * 一个待完成的交互式认证 attempt：nonceHash（待认领挑战）与 claimHash（已认领凭据）恰有一个非空，附 prepare 配置修订与选定 region。
- *
- * <p>认领以原子条件更新清空 {@code nonceHash} 并写入 {@code claimHash}；{@link #toString()} 不输出任何摘要。
- */
+/** Server-only authorization attempt. Never print the hashes or verifier. */
 public record PluginAuthAttemptRow(
-    UUID ownerUserId,
+    Long ownerUserId,
     String pluginId,
     String nonceHash,
     String claimHash,
     long configVersion,
-    String region) {
+    String region,
+    String stateHash,
+    String verifier,
+    PluginAuthStatus outcome) {
 
-  public PluginAuthAttemptRow {
-    Objects.requireNonNull(ownerUserId, "ownerUserId");
-    Objects.requireNonNull(pluginId, "pluginId");
-    Objects.requireNonNull(region, "region");
-    if ((nonceHash == null) == (claimHash == null)) {
-      throw new IllegalArgumentException("exactly one of nonceHash or claimHash must be non-null");
+  public PluginAuthStatus status() {
+    if (outcome != null) {
+      return outcome;
     }
-  }
-
-  /** 新建持有公开挑战摘要的待认领 attempt。 */
-  public static PluginAuthAttemptRow challenge(
-      UUID ownerUserId, String pluginId, String nonceHash, long configVersion, String region) {
-    return new PluginAuthAttemptRow(ownerUserId, pluginId, nonceHash, null, configVersion, region);
+    return claimHash == null ? PluginAuthStatus.PENDING : PluginAuthStatus.PROCESSING;
   }
 
   @Override
   public String toString() {
-    return "PluginAuthAttemptRow[pluginId="
-        + pluginId
-        + ", configVersion="
-        + configVersion
-        + ", region="
-        + region
-        + "]";
+    return "PluginAuthAttemptRow[pluginId=" + pluginId + ", status=" + status() + "]";
   }
 }

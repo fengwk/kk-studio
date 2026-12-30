@@ -16,6 +16,7 @@ import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
+import fun.fengwk.kkstudio.platform.account.TestIds;
 import fun.fengwk.kkstudio.platform.catalog.ProviderService;
 import fun.fengwk.kkstudio.platform.catalog.dto.ProviderCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ProviderDTO;
@@ -28,7 +29,6 @@ import fun.fengwk.kkstudio.platform.secret.SecretUpdate;
 
 import java.util.Arrays;
 import java.util.List;
-import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -42,7 +42,7 @@ import java.util.concurrent.TimeUnit;
  */
 public class ProviderServiceTest extends PostgresSpringTestSupport {
 
-  private static final UUID OWNER = UUID.randomUUID();
+  private static final Long OWNER = TestIds.next();
 
   @Autowired private ProviderService providerService;
   @Autowired private JdbcTemplate jdbc;
@@ -54,7 +54,7 @@ public class ProviderServiceTest extends PostgresSpringTestSupport {
     jdbc.update(
         "insert into studio_user (id, username, password_hash, role) values (?, ?, ?, 'USER')",
         OWNER,
-        "provider-service-" + OWNER.toString().substring(0, 8),
+        "provider-service-" + OWNER,
         "unused");
   }
 

@@ -1460,7 +1460,7 @@ class IdeProductionChainAcceptanceTest extends IdeProductionChainSupport {
     return createChatSpace(title, environmentId, defaultAgentId());
   }
 
-  private String createChatSpace(String title, String environmentId, UUID agentId)
+  private String createChatSpace(String title, String environmentId, Long agentId)
       throws IOException {
     String chatSpaceId =
         postJson(
@@ -1474,15 +1474,15 @@ class IdeProductionChainAcceptanceTest extends IdeProductionChainSupport {
     return chatSpaceId;
   }
 
-  private UUID defaultAgentId() {
-    UUID adminId =
+  private Long defaultAgentId() {
+    Long adminId =
         jdbc.queryForObject(
             "select id from studio_user where username = ?",
-            UUID.class,
+            Long.class,
             WebAccountTestFixture.ADMIN_USERNAME);
     return jdbc.queryForObject(
         "select id from agent where owner_user_id = ? and name = 'default-assistant'",
-        UUID.class,
+        Long.class,
         adminId);
   }
 

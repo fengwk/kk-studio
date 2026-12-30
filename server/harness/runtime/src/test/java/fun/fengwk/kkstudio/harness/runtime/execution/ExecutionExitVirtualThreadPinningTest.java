@@ -13,6 +13,7 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
@@ -206,9 +207,9 @@ class ExecutionExitVirtualThreadPinningTest {
         assertTrue(acquired.await(10, TimeUnit.SECONDS), "file journal lock was not acquired");
         ExecutionExitJournalRecord record =
             ExecutionExitFixtures.journalRecord(
-                UUID.randomUUID(),
-                UUID.randomUUID(),
-                UUID.randomUUID(),
+                TestIds.id(25001L),
+                TestIds.id(25002L),
+                TestIds.id(25003L),
                 1,
                 UUID.randomUUID(),
                 ExecutionExitKind.TOOL,
@@ -279,9 +280,9 @@ class ExecutionExitVirtualThreadPinningTest {
         lock.unlock();
         journal.write(
             ExecutionExitFixtures.journalRecord(
-                UUID.randomUUID(),
-                UUID.randomUUID(),
-                UUID.randomUUID(),
+                TestIds.id(25004L),
+                TestIds.id(25005L),
+                TestIds.id(25006L),
                 1,
                 UUID.randomUUID(),
                 ExecutionExitKind.TOOL,
@@ -322,9 +323,9 @@ class ExecutionExitVirtualThreadPinningTest {
 
     private static ExecutionExitFact fact() {
       return ExecutionExitFixtures.fact(
-          UUID.randomUUID(),
-          UUID.randomUUID(),
-          UUID.randomUUID(),
+          TestIds.id(25007L),
+          TestIds.id(25008L),
+          TestIds.id(25009L),
           1,
           UUID.randomUUID(),
           ExecutionExitKind.TOOL,

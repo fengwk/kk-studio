@@ -19,6 +19,7 @@ import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelGroupCooldowns;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
+import fun.fengwk.kkstudio.platform.account.TestIds;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupConfigDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupCreateDTO;
@@ -32,7 +33,6 @@ import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
@@ -54,11 +54,11 @@ class ModelServiceTest extends PostgresSpringTestSupport {
    */
   @Test
   void persistsStableModelsOrderedMembersAndVersionedCooldowns() {
-    UUID owner = createOwner();
-    UUID providerId = createProvider(owner, "first-provider");
-    UUID secondProviderId = createProvider(owner, "second-provider");
+    Long owner = createOwner();
+    Long providerId = createProvider(owner, "first-provider");
+    Long secondProviderId = createProvider(owner, "second-provider");
     Model first = createModel(owner, providerId, "first");
-    UUID adminOwner = createOwner("ADMIN");
+    Long adminOwner = createOwner("ADMIN");
     assertNull(models.getById(adminOwner, first.id()));
     assertTrue(models.listAll(adminOwner).isEmpty());
     assertFalse(
@@ -87,8 +87,8 @@ class ModelServiceTest extends PostgresSpringTestSupport {
             .map(ModelGroupMember::modelName)
             .toList());
 
-    String groupIdentity = group.id().toString();
-    String memberIdentity = first.id().toString();
+    Long groupIdentity = group.id();
+    Long memberIdentity = first.id();
     harnessStore.transaction(
         tx -> {
           var cooldowns = tx.driverStorage(BuiltinExecution.DRIVER, ModelGroupCooldowns.class);
@@ -153,7 +153,7 @@ class ModelServiceTest extends PostgresSpringTestSupport {
   /** 收窄成员的输入类型后，引用它的每个模型组仍须有共同输入类型；否则拒绝，且不留下任何修改。 */
   @Test
   void memberUpdateKeepsACommonInputModalityForEveryGroup() {
-    UUID owner = createOwner();
+    Long owner = createOwner();
     createProvider(owner, "provider");
     modelService.createModel(owner, single("vision", TEXT, IMAGE));
     modelService.createModel(owner, single("drawing", IMAGE, AUDIO));
@@ -183,7 +183,7 @@ class ModelServiceTest extends PostgresSpringTestSupport {
         inputModalities(owner));
   }
 
-  private Map<String, List<ModelInputModality>> inputModalities(UUID owner) {
+  private Map<String, List<ModelInputModality>> inputModalities(Long owner) {
     return modelService.listModels(owner).stream()
         .collect(
             Collectors.toMap(
@@ -229,7 +229,7 @@ class ModelServiceTest extends PostgresSpringTestSupport {
     return create;
   }
 
-  private List<String> memberRows(UUID owner, UUID group) {
+  private List<String> memberRows(Long owner, Long group) {
     return jdbc.queryForList(
         "select ctid::text from model_group_member"
             + " where owner_user_id = ? and group_model_id = ? order by position",
@@ -238,22 +238,22 @@ class ModelServiceTest extends PostgresSpringTestSupport {
         group);
   }
 
-  private UUID createOwner() {
+  private Long createOwner() {
     return createOwner("USER");
   }
 
-  private UUID createOwner(String role) {
-    UUID ownerId = UUID.randomUUID();
+  private Long createOwner(String role) {
+    Long ownerId = TestIds.next();
     jdbc.update(
         "insert into studio_user (id, username, password_hash, role) values (?, ?, 'test', ?)",
         ownerId,
-        "model-test-" + ownerId.toString().substring(0, 8),
+        "model-test-" + ownerId,
         role);
     return ownerId;
   }
 
-  private UUID createProvider(UUID ownerId, String name) {
-    UUID providerId = UUID.randomUUID();
+  private Long createProvider(Long ownerId, String name) {
+    Long providerId = TestIds.next();
     jdbc.update(
         "insert into provider (id, owner_user_id, name, kind) values (?, ?, ?, 'openai')",
         providerId,
@@ -262,10 +262,10 @@ class ModelServiceTest extends PostgresSpringTestSupport {
     return providerId;
   }
 
-  private Model createModel(UUID ownerId, UUID providerId, String name) {
+  private Model createModel(Long ownerId, Long providerId, String name) {
     Model model =
         Model.builder()
-            .id(UUID.randomUUID())
+            .id(TestIds.next())
             .ownerUserId(ownerId)
             .name(name)
             .kind(ModelKind.MODEL)
@@ -288,10 +288,10 @@ class ModelServiceTest extends PostgresSpringTestSupport {
     return model;
   }
 
-  private Model createGroup(UUID ownerId, String name) {
+  private Model createGroup(Long ownerId, String name) {
     Model group =
         Model.builder()
-            .id(UUID.randomUUID())
+            .id(TestIds.next())
             .ownerUserId(ownerId)
             .name(name)
             .kind(ModelKind.GROUP)

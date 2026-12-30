@@ -22,9 +22,9 @@ class ExecutionExitAssociationTest {
   void explicitRegistrationRequiresOwnedTurnStartAndRemoteInheritsParent() {
     InMemoryHarnessStore store = new InMemoryHarnessStore();
     HarnessRuntimeTestSupport.TurnBaseline baseline = HarnessRuntimeTestSupport.seedOpenTurn(store);
-    UUID parentId = TestIds.id(101);
-    UUID invocationId = TestIds.id(102);
-    UUID leaseToken = TestIds.id(103);
+    Long parentId = TestIds.id(101);
+    Long invocationId = TestIds.id(102);
+    UUID leaseToken = TestIds.key(103);
 
     ExecutionExitFact parent =
         store.transaction(

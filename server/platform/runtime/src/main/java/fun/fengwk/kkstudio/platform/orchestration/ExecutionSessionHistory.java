@@ -15,7 +15,6 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
 
 /** Reads user-visible Thread paths within the execution's visible Chat Space. */
 @Component
@@ -30,9 +29,12 @@ public class ExecutionSessionHistory {
   }
 
   /** Returns a USER Thread whose Session is currently placed in the execution's space. */
-  public ThreadState requireVisibleThread(Execution execution, UUID threadId) {
+  public ThreadState requireVisibleThread(Execution execution, Long threadId) {
     ThreadState thread = runtimes.getObject().findThreadState(threadId).orElse(null);
-    if (thread == null || thread.kind() != ThreadKind.USER) {
+    if (thread == null
+        || thread.kind() != ThreadKind.USER
+        || thread.parentThreadId() != null
+        || !threadId.equals(thread.rootThreadId())) {
       return null;
     }
     var placement = access.visiblePlacement(execution.actor(), thread.sessionId());
@@ -42,8 +44,15 @@ public class ExecutionSessionHistory {
     return thread;
   }
 
+  /** Rechecks the caller's current scope as well as an explicit target. */
+  boolean canQueryThread(Execution execution, Long target) {
+    return (target.equals(execution.rootThread())
+            || requireVisibleThread(execution, execution.rootThread()) != null)
+        && requireVisibleThread(execution, target) != null;
+  }
+
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  EntryPath currentPath(Execution execution, UUID threadId) {
+  EntryPath currentPath(Execution execution, Long threadId) {
     ThreadState thread = requireVisibleThread(execution, threadId);
     if (thread == null) {
       return null;
@@ -56,7 +65,7 @@ public class ExecutionSessionHistory {
    * appends cannot enter the export, even if the Thread advances while the other paths are read.
    */
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  List<FixedThreadHistory> fixedSessionHistories(Execution execution, UUID sessionId) {
+  List<FixedThreadHistory> fixedSessionHistories(Execution execution, Long sessionId) {
     var placement = access.visiblePlacement(execution.actor(), sessionId);
     if (placement.isEmpty() || !placement.get().spaceId().equals(execution.space())) {
       return null;
@@ -74,7 +83,7 @@ public class ExecutionSessionHistory {
     return List.copyOf(result);
   }
 
-  static List<Entry> prefixAtHead(List<Entry> currentPath, UUID fixedHeadId) {
+  static List<Entry> prefixAtHead(List<Entry> currentPath, Long fixedHeadId) {
     int headIndex = -1;
     for (int i = 0; i < currentPath.size(); i++) {
       if (currentPath.get(i).id().equals(fixedHeadId)) {

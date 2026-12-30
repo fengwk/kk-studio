@@ -76,13 +76,13 @@ class ChatSpaceRebuildRecoveryPostgresTest {
   @Container
   private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
 
-  private static final UUID ACTOR = UUID.randomUUID();
-  private static final UUID SPACE = UUID.randomUUID();
-  private static final UUID ENV = UUID.randomUUID();
-  private static final UUID SESSION = UUID.randomUUID();
-  private static final UUID THREAD = UUID.randomUUID();
-  private static final UUID SIBLING = UUID.randomUUID();
-  private static final UUID ROOT_ENTRY = UUID.randomUUID();
+  private static final Long ACTOR = ChatSpaceTestIds.nextId();
+  private static final Long SPACE = ChatSpaceTestIds.nextId();
+  private static final Long ENV = ChatSpaceTestIds.nextId();
+  private static final Long SESSION = ChatSpaceTestIds.nextId();
+  private static final Long THREAD = ChatSpaceTestIds.nextId();
+  private static final Long SIBLING = ChatSpaceTestIds.nextId();
+  private static final Long ROOT_ENTRY = ChatSpaceTestIds.nextId();
   private static final String CWD = "/managed/recovery";
   private static final String TICKET_TARGET = ChatSpaceRebuildRecovery.WORK_TYPE;
 
@@ -159,8 +159,8 @@ class ChatSpaceRebuildRecoveryPostgresTest {
     when(harness.threadRoots(any()))
         .thenAnswer(
             call -> {
-              List<UUID> ids = call.getArgument(0);
-              UUID id = ids.getFirst();
+              List<Long> ids = call.getArgument(0);
+              Long id = ids.getFirst();
               return List.of(new ThreadRoot(id, id, SESSION, ThreadKind.USER));
             });
     when(hosts.ready(EnvironmentId.of(ENV))).thenReturn(Optional.of(stamp));
@@ -179,7 +179,8 @@ class ChatSpaceRebuildRecoveryPostgresTest {
             threadOperations,
             workspaces,
             hosts,
-            hostWorkspace);
+            hostWorkspace,
+            ChatSpaceTestIds::nextId);
     service = newService();
   }
 
@@ -283,7 +284,7 @@ class ChatSpaceRebuildRecoveryPostgresTest {
     assertEquals(0L, operationCount());
 
     when(versions.isPending(SIBLING)).thenReturn(false);
-    UUID mergeOp = UUID.randomUUID();
+    Long mergeOp = ChatSpaceTestIds.nextId();
     threadOperations.acquire(
         ACTOR, SPACE, mergeOp, ChatSpaceThreadOperations.KIND_WORKSPACE_MERGE, List.of(SIBLING));
     assertEquals(
@@ -296,7 +297,7 @@ class ChatSpaceRebuildRecoveryPostgresTest {
 
   @Test
   void crashedOwnerWorkWaitsTwoMinutesThenFencesWithoutRerunningRebuild() {
-    UUID oldOp = UUID.randomUUID();
+    Long oldOp = ChatSpaceTestIds.nextId();
     seedCrashedRebuild(oldOp);
 
     assertEquals(2L, operationCount());
@@ -365,7 +366,7 @@ class ChatSpaceRebuildRecoveryPostgresTest {
 
   @Test
   void barrierFailureRetainsReassignedRowsAndReschedulesAndOldOwnerCannotReleaseThem() {
-    UUID oldOp = UUID.randomUUID();
+    Long oldOp = ChatSpaceTestIds.nextId();
     seedCrashedRebuild(oldOp);
     makeWorkDue();
     WorkClaim claim = recovery.claim().orElseThrow();
@@ -382,7 +383,7 @@ class ChatSpaceRebuildRecoveryPostgresTest {
     assertNull(
         jdbc.sql("select lease_token from durable_work where target_kind = :k")
             .param("k", TICKET_TARGET)
-            .query(UUID.class)
+            .query(Long.class)
             .optional()
             .orElse(null));
     assertEquals(0L, threadOperations.countOwned(oldOp));
@@ -402,7 +403,7 @@ class ChatSpaceRebuildRecoveryPostgresTest {
 
   @Test
   void directoryMissingWithOccupancyKeepsRowsAndReschedulesWork() {
-    UUID oldOp = UUID.randomUUID();
+    Long oldOp = ChatSpaceTestIds.nextId();
     seedCrashedRebuild(oldOp);
     makeWorkDue();
     WorkClaim claim = recovery.claim().orElseThrow();
@@ -425,7 +426,7 @@ class ChatSpaceRebuildRecoveryPostgresTest {
 
   @Test
   void databaseFailureDuringRecoveryPropagatesWithoutRescheduleOrRelease() {
-    UUID oldOp = UUID.randomUUID();
+    Long oldOp = ChatSpaceTestIds.nextId();
     seedCrashedRebuild(oldOp);
     makeWorkDue();
     WorkClaim claim = recovery.claim().orElseThrow();
@@ -450,7 +451,7 @@ class ChatSpaceRebuildRecoveryPostgresTest {
 
   @Test
   void expiredClaimAndWrongOperationIdCannotReleaseRowsOrWork() {
-    UUID oldOp = UUID.randomUUID();
+    Long oldOp = ChatSpaceTestIds.nextId();
     seedCrashedRebuild(oldOp);
     makeWorkDue();
     WorkClaim claim = recovery.claim().orElseThrow();
@@ -464,7 +465,7 @@ class ChatSpaceRebuildRecoveryPostgresTest {
     assertEquals(1L, workCount());
     verify(hostWorkspace, never()).fenceRebuild(any());
 
-    UUID newerOp = UUID.randomUUID();
+    Long newerOp = ChatSpaceTestIds.nextId();
     threadOperations.reassign(oldOp, newerOp);
     recovery.releaseOwned(THREAD, oldOp);
     assertEquals(2L, operationCount());
@@ -500,7 +501,7 @@ class ChatSpaceRebuildRecoveryPostgresTest {
     assertEquals(0L, workCount());
   }
 
-  private void seedCrashedRebuild(UUID operationId) {
+  private void seedCrashedRebuild(Long operationId) {
     transactions.executeWithoutResult(
         status -> {
           recovery.register(THREAD);
@@ -533,7 +534,8 @@ class ChatSpaceRebuildRecoveryPostgresTest {
         transactions,
         runtimes,
         relations,
-        recovery);
+        recovery,
+        ChatSpaceTestIds::nextId);
   }
 
   private static boolean inTx() {
@@ -583,7 +585,7 @@ class ChatSpaceRebuildRecoveryPostgresTest {
     seedThread(SIBLING, "root-b");
   }
 
-  private void seedThread(UUID id, String name) {
+  private void seedThread(Long id, String name) {
     jdbc.sql(
             """
         insert into harness_thread

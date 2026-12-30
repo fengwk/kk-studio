@@ -60,7 +60,7 @@ describe('ai-resource-editor-submit-plans', () => {
         agentDraft: {
           ...emptyAgentDraft(),
           name: 'assistant',
-          defaultModelId: '00000000-0000-4000-8000-000000000001',
+          defaultModelId: '1',
           description: 'updated description',
           allowDelegation: true,
         },
@@ -75,7 +75,7 @@ describe('ai-resource-editor-submit-plans', () => {
         expectedVersion: '8',
         description: 'updated description',
         driver: 'builtin',
-        defaultModelId: '00000000-0000-4000-8000-000000000001',
+        defaultModelId: '1',
         allowDelegation: true,
       },
     })
@@ -83,7 +83,7 @@ describe('ai-resource-editor-submit-plans', () => {
     expect(plan.data).not.toHaveProperty('type')
     expect(buildResourceSubmitPlan(
       { kind: 'agent', mode: 'create' },
-      { ...drafts(), agentDraft: { ...emptyAgentDraft(), name: 'local', driver: 'local', environmentId: '00000000-0000-4000-8000-000000000009', runtime: 'claude', allowDelegation: true } },
+      { ...drafts(), agentDraft: { ...emptyAgentDraft(), name: 'local', driver: 'local', environmentId: '9', runtime: 'claude', allowDelegation: true } },
     )).toMatchObject({ kind: 'agent', mode: 'create', data: { allowDelegation: true } })
   })
 

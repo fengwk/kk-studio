@@ -104,10 +104,10 @@ class PostgresqlThreadProcessorReplayTest {
                 GenerationStopReason.COMPLETE, new ModelUsage(1L, 2L, 0L, 0L, Map.of(), 0L, 3L)),
             null);
 
-    UUID userEntryId =
+    Long userEntryId =
         store.transaction(
             tx -> {
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               tx.entries()
                   .insert(
                       new Entry(
@@ -118,10 +118,10 @@ class PostgresqlThreadProcessorReplayTest {
                           T2));
               return id;
             });
-    UUID entryId =
+    Long entryId =
         store.transaction(
             tx -> {
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               tx.entries().insert(new Entry(id, baseline.sessionId(), userEntryId, payload, T3));
               return id;
             });
@@ -168,11 +168,11 @@ class PostgresqlThreadProcessorReplayTest {
     HarnessStore store = PostgresqlHarnessStoreFixture.resetAndCreate();
     ModelRequestSpec request = succeededRequest();
     var baseline = seedAdmittedRoot(store);
-    UUID modelId =
+    Long modelId =
         store.transaction(
             tx -> {
               var thread = tx.threads().lock(baseline.threadId()).orElseThrow();
-              UUID userId = tx.nextId();
+              Long userId = tx.nextId();
               tx.entries()
                   .insert(
                       new Entry(
@@ -182,7 +182,7 @@ class PostgresqlThreadProcessorReplayTest {
                           StoreTestSupport.userMessagePayload(),
                           T2));
               tx.threads().update(thread.advanceHead(userId, T2));
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               var model =
                   new ModelInvocation(
                       id,
@@ -259,11 +259,11 @@ class PostgresqlThreadProcessorReplayTest {
     HarnessStore store = PostgresqlHarnessStoreFixture.resetAndCreate();
     PostgresqlThreadProcessorTestSupport.AdmittedRoot baseline = seedAdmittedRoot(store);
     WorkTarget target = new WorkTarget(WorkTargetType.THREAD, baseline.threadId());
-    UUID userId =
+    Long userId =
         store.transaction(
             tx -> {
               var thread = tx.threads().lock(baseline.threadId()).orElseThrow();
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               tx.entries()
                   .insert(
                       new Entry(
@@ -278,11 +278,11 @@ class PostgresqlThreadProcessorReplayTest {
 
     ModelRequestSpec request = succeededRequest();
     ProviderResponse response = StoreTestSupport.assistantResponse("call-0", "call-1");
-    UUID modelId =
+    Long modelId =
         store.transaction(
             tx -> {
               tx.threads().lock(baseline.threadId()).orElseThrow();
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               builtin(store, tx)
                   .insertModelInvocation(
                       new ModelInvocation(
@@ -310,12 +310,12 @@ class PostgresqlThreadProcessorReplayTest {
               return id;
             });
 
-    UUID assistantId =
+    Long assistantId =
         store.transaction(
             tx -> {
               var thread = tx.threads().lock(baseline.threadId()).orElseThrow();
               var model = builtin(store, tx).lockModelInvocation(modelId).orElseThrow();
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               tx.entries()
                   .insert(
                       new Entry(

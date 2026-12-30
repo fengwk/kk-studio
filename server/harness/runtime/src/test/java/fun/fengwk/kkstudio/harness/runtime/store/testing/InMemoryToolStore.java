@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.harness.runtime.store.testing;
 
-import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.common.time.MillisecondTime;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
@@ -36,7 +35,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 
 /**
  * ToolInvocation 聚合原语：新行只能以 READY（或用于 sibling 静态拒绝的 unattached FAILED）、attempt=0、approval=null 插入。
@@ -56,13 +54,13 @@ final class InMemoryToolStore implements ToolStore {
   }
 
   @Override
-  public Optional<ToolInvocation> find(UUID id) {
+  public Optional<ToolInvocation> find(Long id) {
     tx.checkOpen();
     return Optional.ofNullable(state.toolInvocations.get(id));
   }
 
   @Override
-  public Optional<RunningToolCall> findRunningToolCall(UUID id) {
+  public Optional<RunningToolCall> findRunningToolCall(Long id) {
     tx.checkOpen();
     ToolInvocation tool = state.toolInvocations.get(id);
     if (tool == null || tool.status() != ToolInvocationStatus.RUNNING) {
@@ -79,7 +77,7 @@ final class InMemoryToolStore implements ToolStore {
   }
 
   @Override
-  public Optional<ToolInvocation> lock(UUID id) {
+  public Optional<ToolInvocation> lock(Long id) {
     tx.checkOpen();
     ToolInvocation invocation = state.toolInvocations.get(id);
     if (invocation != null) {
@@ -89,7 +87,7 @@ final class InMemoryToolStore implements ToolStore {
   }
 
   @Override
-  public List<ToolInvocation> loadByAssistantEntry(UUID assistantEntryId) {
+  public List<ToolInvocation> loadByAssistantEntry(Long assistantEntryId) {
     tx.checkOpen();
     return state.toolInvocations.values().stream()
         .filter(invocation -> invocation.assistantEntryId().equals(assistantEntryId))
@@ -98,7 +96,7 @@ final class InMemoryToolStore implements ToolStore {
   }
 
   @Override
-  public List<ToolInvocation> lockByAssistantEntry(UUID assistantEntryId) {
+  public List<ToolInvocation> lockByAssistantEntry(Long assistantEntryId) {
     tx.checkOpen();
     InMemoryHarnessLocks locks = tx.locks();
     locks.requireCanLockRank(InMemoryHarnessLocks.LockRank.TOOL);
@@ -112,10 +110,9 @@ final class InMemoryToolStore implements ToolStore {
 
   @Override
   public List<PendingToolInvocationRow> listPending(
-      Instant afterCreatedAt, UUID afterId, int limit) {
+      Instant afterCreatedAt, Long afterId, int limit) {
     tx.checkOpen();
-    Objects.requireNonNull(afterCreatedAt, "afterCreatedAt");
-    Objects.requireNonNull(afterId, "afterId");
+    requirePageCursor(afterCreatedAt, afterId);
     if (limit <= 0) {
       throw new IllegalArgumentException("limit must be positive");
     }
@@ -125,7 +122,7 @@ final class InMemoryToolStore implements ToolStore {
           && invocation.status() != ToolInvocationStatus.WAITING_APPROVAL) {
         continue;
       }
-      if (!isAfterCursor(invocation, afterCreatedAt, afterId)) {
+      if (afterId != null && !isAfterCursor(invocation, afterCreatedAt, afterId)) {
         continue;
       }
       ThreadState thread = state.threads.get(invocation.threadId());
@@ -137,26 +134,31 @@ final class InMemoryToolStore implements ToolStore {
     }
     rows.sort(
         Comparator.comparing((PendingToolInvocationRow row) -> row.invocation().createdAt())
-            .thenComparing(row -> row.invocation().id(), UuidOrder.COMPARATOR));
+            .thenComparing(row -> row.invocation().id()));
     return List.copyOf(rows.size() > limit ? rows.subList(0, limit) : rows);
   }
 
+  private static void requirePageCursor(Instant time, Long id) {
+    if ((time == null) != (id == null) || (id != null && id <= 0)) {
+      throw new IllegalArgumentException("cursor requires both timestamp and positive ID");
+    }
+  }
+
   private static boolean isAfterCursor(
-      ToolInvocation invocation, Instant afterCreatedAt, UUID afterId) {
+      ToolInvocation invocation, Instant afterCreatedAt, Long afterId) {
     int timeComparison = invocation.createdAt().compareTo(afterCreatedAt);
     if (timeComparison != 0) {
       return timeComparison > 0;
     }
-    return UuidOrder.COMPARATOR.compare(invocation.id(), afterId) > 0;
+    return Long.compare(invocation.id(), afterId) > 0;
   }
 
   @Override
   public List<PendingEnvironmentWait> listEnvironmentWaitCandidates(
-      Instant afterRepresentativeCreatedAt, UUID afterRepresentativeInvocationId, int limit) {
+      Instant afterRepresentativeCreatedAt, Long afterRepresentativeInvocationId, int limit) {
     tx.checkOpen();
     Instant now = tx.now();
-    Objects.requireNonNull(afterRepresentativeCreatedAt, "afterRepresentativeCreatedAt");
-    Objects.requireNonNull(afterRepresentativeInvocationId, "afterRepresentativeInvocationId");
+    requirePageCursor(afterRepresentativeCreatedAt, afterRepresentativeInvocationId);
     if (limit <= 0) {
       throw new IllegalArgumentException("limit must be positive");
     }
@@ -181,7 +183,7 @@ final class InMemoryToolStore implements ToolStore {
         throw new IllegalStateException(
             "pending environment tool invocation " + invocation.id() + " lost its owning thread");
       }
-      UUID rootThreadId = thread.rootThreadId();
+      Long rootThreadId = thread.rootThreadId();
       groups
           .computeIfAbsent(
               new EnvironmentWaitGroupKey(rootThreadId, environmentId),
@@ -191,20 +193,20 @@ final class InMemoryToolStore implements ToolStore {
     List<PendingEnvironmentWait> rows = new ArrayList<>(groups.size());
     for (Map.Entry<EnvironmentWaitGroupKey, EnvironmentWaitAccumulator> group : groups.entrySet()) {
       PendingEnvironmentWait row = group.getValue().toWait(group.getKey());
-      if (isAfterRepresentativeCursor(
-          row, afterRepresentativeCreatedAt, afterRepresentativeInvocationId)) {
+      if (afterRepresentativeInvocationId == null
+          || isAfterRepresentativeCursor(
+              row, afterRepresentativeCreatedAt, afterRepresentativeInvocationId)) {
         rows.add(row);
       }
     }
     rows.sort(
         Comparator.comparing(PendingEnvironmentWait::representativeCreatedAt)
-            .thenComparing(
-                PendingEnvironmentWait::representativeInvocationId, UuidOrder.COMPARATOR));
+            .thenComparing(PendingEnvironmentWait::representativeInvocationId));
     return List.copyOf(rows.size() > limit ? rows.subList(0, limit) : rows);
   }
 
   @Override
-  public List<EnvironmentToolWait> listEnvironmentWaits(Collection<UUID> invocationIds) {
+  public List<EnvironmentToolWait> listEnvironmentWaits(Collection<Long> invocationIds) {
     tx.checkOpen();
     Instant now = tx.now();
     Objects.requireNonNull(invocationIds, "invocationIds");
@@ -212,7 +214,7 @@ final class InMemoryToolStore implements ToolStore {
       return List.of();
     }
     List<EnvironmentToolWait> rows = new ArrayList<>(invocationIds.size());
-    for (UUID invocationId : invocationIds) {
+    for (Long invocationId : invocationIds) {
       Objects.requireNonNull(invocationId, "invocationId");
       ToolInvocation invocation = state.toolInvocations.get(invocationId);
       if (invocation == null) {
@@ -266,7 +268,7 @@ final class InMemoryToolStore implements ToolStore {
     tx.checkOpen();
     List<ToolInvocation> copied =
         List.copyOf(invocations).stream().sorted(InMemoryHarnessLocks.TOOL_LOCK_ORDER).toList();
-    Set<UUID> ids = new HashSet<>();
+    Set<Long> ids = new HashSet<>();
     Set<ToolCallIndexKey> callIndexes = new HashSet<>();
     for (ToolInvocation invocation : copied) {
       MillisecondTime.requireMillisecondPrecision(invocation.createdAt());
@@ -399,7 +401,7 @@ final class InMemoryToolStore implements ToolStore {
     tx.checkOpen();
     List<ToolInvocation> copied =
         List.copyOf(invocations).stream().sorted(InMemoryHarnessLocks.TOOL_LOCK_ORDER).toList();
-    Set<UUID> ids = new HashSet<>();
+    Set<Long> ids = new HashSet<>();
     for (ToolInvocation invocation : copied) {
       MillisecondTime.requireMillisecondPrecision(invocation.createdAt());
       MillisecondTime.requireMillisecondPrecision(invocation.updatedAt());
@@ -420,44 +422,43 @@ final class InMemoryToolStore implements ToolStore {
   }
 
   @Override
-  public int deleteByIds(List<UUID> toolInvocationIds) {
+  public int deleteByIds(List<Long> toolInvocationIds) {
     tx.checkOpen();
-    List<UUID> copied =
-        List.copyOf(toolInvocationIds).stream().sorted(UuidOrder.COMPARATOR).toList();
+    List<Long> copied = List.copyOf(toolInvocationIds).stream().sorted().toList();
     for (int i = 1; i < copied.size(); i++) {
       if (copied.get(i).equals(copied.get(i - 1))) {
         throw new IllegalArgumentException(
             "duplicate tool invocation id " + copied.get(i) + " must not be deleted twice");
       }
     }
-    for (UUID toolInvocationId : copied) {
+    for (Long toolInvocationId : copied) {
       if (!state.toolInvocations.containsKey(toolInvocationId)) {
         throw new IllegalArgumentException(
             "tool invocation " + toolInvocationId + " does not exist");
       }
       tx.locks().requireLocked(InMemoryHarnessLocks.LockKey.tool(toolInvocationId));
     }
-    for (UUID toolInvocationId : copied) {
+    for (Long toolInvocationId : copied) {
       state.toolInvocations.remove(toolInvocationId);
     }
     return copied.size();
   }
 
   /** 环境等待分组键：{@code (真实执行根, 冻结的所需环境)}。 */
-  private record EnvironmentWaitGroupKey(UUID rootThreadId, EnvironmentId environmentId) {}
+  private record EnvironmentWaitGroupKey(Long rootThreadId, EnvironmentId environmentId) {}
 
   /** 组内累积：最早的 {@code (createdAt, id)} 代表与调用数。 */
   private static final class EnvironmentWaitAccumulator {
     private Instant representativeCreatedAt;
-    private UUID representativeInvocationId;
+    private Long representativeInvocationId;
     private int count;
 
-    void add(Instant createdAt, UUID invocationId) {
+    void add(Instant createdAt, Long invocationId) {
       count++;
       if (representativeCreatedAt == null
           || createdAt.isBefore(representativeCreatedAt)
           || (createdAt.equals(representativeCreatedAt)
-              && UuidOrder.COMPARATOR.compare(invocationId, representativeInvocationId) < 0)) {
+              && Long.compare(invocationId, representativeInvocationId) < 0)) {
         representativeCreatedAt = createdAt;
         representativeInvocationId = invocationId;
       }
@@ -474,13 +475,13 @@ final class InMemoryToolStore implements ToolStore {
   }
 
   private static boolean isAfterRepresentativeCursor(
-      PendingEnvironmentWait row, Instant afterCreatedAt, UUID afterId) {
+      PendingEnvironmentWait row, Instant afterCreatedAt, Long afterId) {
     int timeComparison = row.representativeCreatedAt().compareTo(afterCreatedAt);
     if (timeComparison != 0) {
       return timeComparison > 0;
     }
-    return UuidOrder.COMPARATOR.compare(row.representativeInvocationId(), afterId) > 0;
+    return Long.compare(row.representativeInvocationId(), afterId) > 0;
   }
 
-  private record ToolCallIndexKey(UUID assistantEntryId, int callIndex) {}
+  private record ToolCallIndexKey(Long assistantEntryId, int callIndex) {}
 }

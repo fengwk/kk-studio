@@ -7,7 +7,8 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.common.id.Uuids;
+import fun.fengwk.kkstudio.common.id.IdGenerator;
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityRegistry;
 import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
@@ -42,8 +43,10 @@ import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
-import java.util.UUID;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /** Owner-scoped Environment management and one-time Daemon binding. */
 @Service
@@ -56,12 +59,16 @@ public class EnvironmentService {
   private final StudioNoiseKeys noiseKeys;
   private final ApplicationEventPublisher events;
 
+  private final IdGenerator idGenerator;
+
   public EnvironmentService(
       EnvironmentRepository repository,
       EnvironmentRegistry registry,
       Clock clock,
       StudioNoiseKeys noiseKeys,
-      ApplicationEventPublisher events) {
+      ApplicationEventPublisher events,
+      IdGenerator idGenerator) {
+    this.idGenerator = Objects.requireNonNull(idGenerator, "idGenerator");
     this.repository = repository;
     this.registry = registry;
     this.clock = clock;
@@ -70,12 +77,12 @@ public class EnvironmentService {
   }
 
   @Transactional
-  public EnvironmentDTO create(UUID owner, EnvironmentCreateDTO request) {
+  public EnvironmentDTO create(Long owner, EnvironmentCreateDTO request) {
     if (request == null) {
       throw DomainException.validation(RESOURCE, "request body must not be null");
     }
     Environment env = new Environment();
-    env.setId(UUID.randomUUID());
+    env.setId(idGenerator.nextId());
     env.setOwnerUserId(owner);
     env.setName(validateName(request.getName()));
     env.setNote(validateNote(request.getNote()));
@@ -89,11 +96,11 @@ public class EnvironmentService {
     return get(owner, EnvironmentId.of(env.getId()));
   }
 
-  public EnvironmentDTO get(UUID owner, EnvironmentId id) {
+  public EnvironmentDTO get(Long owner, EnvironmentId id) {
     return toDto(requireOwned(owner, id, false));
   }
 
-  public List<EnvironmentDTO> list(UUID owner) {
+  public List<EnvironmentDTO> list(Long owner) {
     return repository.listNewestFirst(owner).stream().map(this::toDto).toList();
   }
 
@@ -109,6 +116,15 @@ public class EnvironmentService {
   /** Shared status projection for environment summaries and other narrow environment views. */
   public EnvironmentSummaryStatus summaryStatus(EnvironmentId id) {
     return registry.find(id).map(this::summaryStatus).orElseGet(EnvironmentSummaryStatus::offline);
+  }
+
+  /** Batch equivalent of summaryStatus(id) == READY for already visible IDs. */
+  public Set<Long> onlineIds(List<Long> ids) {
+    return registry
+        .findReadyEnvironmentIds(ids.stream().map(EnvironmentId::of).collect(Collectors.toSet()))
+        .stream()
+        .map(EnvironmentId::value)
+        .collect(Collectors.toUnmodifiableSet());
   }
 
   /**
@@ -156,7 +172,7 @@ public class EnvironmentService {
   }
 
   @Transactional
-  public EnvironmentDTO update(UUID owner, EnvironmentId id, EnvironmentUpdateDTO request) {
+  public EnvironmentDTO update(Long owner, EnvironmentId id, EnvironmentUpdateDTO request) {
     if (request == null || request.getExpectedVersion() == null) {
       throw DomainException.validation(RESOURCE, "expectedVersion is required");
     }
@@ -173,7 +189,7 @@ public class EnvironmentService {
     return get(owner, id);
   }
 
-  public List<EnvironmentEventDTO> listEvents(UUID owner, EnvironmentId id) {
+  public List<EnvironmentEventDTO> listEvents(Long owner, EnvironmentId id) {
     requireOwned(owner, id, false);
     return registry
         .find(id)
@@ -182,7 +198,7 @@ public class EnvironmentService {
   }
 
   @Transactional
-  public EnvironmentBindCodeDTO issueBindCode(UUID owner, EnvironmentId id, long expectedVersion) {
+  public EnvironmentBindCodeDTO issueBindCode(Long owner, EnvironmentId id, long expectedVersion) {
     lockVersion(owner, id, expectedVersion);
     String code = RegistrationTokens.generate();
     EnvironmentBindCodeDTO result = new EnvironmentBindCodeDTO();
@@ -194,8 +210,13 @@ public class EnvironmentService {
   @Transactional
   public Optional<EnvironmentBindResponseDTO> redeemBindCode(
       String environmentId, String bindCode) {
-    UUID id = Uuids.parseCanonicalOrNull(environmentId);
-    if (id == null || !RegistrationTokens.isCredential(bindCode)) {
+    Long id;
+    try {
+      id = DecimalLongs.parsePositive(environmentId, "environmentId");
+    } catch (IllegalArgumentException ignored) {
+      return Optional.empty();
+    }
+    if (!RegistrationTokens.isCredential(bindCode)) {
       return Optional.empty();
     }
     String token = RegistrationTokens.generate();
@@ -207,13 +228,14 @@ public class EnvironmentService {
               result.setEnvironmentId(id.toString());
               result.setEnvironmentName(name);
               result.setDaemonToken(token);
+              result.setDeploymentId(noiseKeys.deploymentId().toString());
               result.setStudioPublicKey(Base64.getEncoder().encodeToString(noiseKeys.publicKey()));
               return result;
             });
   }
 
   @Transactional(isolation = Isolation.READ_COMMITTED)
-  public void delete(UUID owner, EnvironmentId id, long expectedVersion) {
+  public void delete(Long owner, EnvironmentId id, long expectedVersion) {
     lockVersion(owner, id, expectedVersion);
     if (summaryStatus(id).status() != EnvironmentStatus.OFFLINE) {
       throw DomainException.conflict(
@@ -225,7 +247,7 @@ public class EnvironmentService {
         new PlatformAccessRevokedEvent.AssetUnavailable(AssetType.ENVIRONMENT, id.value(), owner));
   }
 
-  private Environment requireOwned(UUID owner, EnvironmentId id, boolean lock) {
+  private Environment requireOwned(Long owner, EnvironmentId id, boolean lock) {
     Environment env = repository.findOwned(owner, id.value(), lock);
     if (env == null) {
       throw DomainException.notFound(RESOURCE);
@@ -233,7 +255,7 @@ public class EnvironmentService {
     return env;
   }
 
-  private Environment lockVersion(UUID owner, EnvironmentId id, long version) {
+  private Environment lockVersion(Long owner, EnvironmentId id, long version) {
     Environment env = requireOwned(owner, id, true);
     if (env.getVersion() != version) {
       throw DomainException.versionConflict(RESOURCE, version, env.getVersion());

@@ -21,5 +21,5 @@ public interface RealtimePayloadFetcher {
    * @param payloadId origin 短期 buffer 中的 payload UUID
    * @return canonical {@code RealtimeEvent} JSON
    */
-  String fetch(UUID originNodeId, UUID threadId, UUID payloadId);
+  String fetch(UUID originNodeId, Long threadId, UUID payloadId);
 }

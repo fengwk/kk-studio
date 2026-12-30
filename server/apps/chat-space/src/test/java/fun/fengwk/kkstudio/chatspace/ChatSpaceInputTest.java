@@ -26,7 +26,7 @@ class ChatSpaceInputTest {
   }
 
   @Test
-  void acceptsOnlyCanonicalLowercaseUuids() {
+  void requestKeysAcceptOnlyCanonicalLowercaseUuids() {
     UUID expected = UUID.fromString("e30755ec-6f20-4a31-8a30-20d2c0304c5a");
     assertEquals(expected, ChatSpaceInput.uuid(expected.toString()));
 
@@ -34,6 +34,7 @@ class ChatSpaceInputTest {
     for (String value : List.of("not-a-uuid", "1-1-1-1-1", expected.toString().toUpperCase())) {
       assertInvalidArgument(() -> ChatSpaceInput.uuid(value));
     }
+    assertInvalidArgument(() -> ChatSpaceInput.uuid(ChatSpaceTestIds.nextId().toString()));
     assertInvalidArgument(() -> ChatSpaceInput.uuid(null));
   }
 
