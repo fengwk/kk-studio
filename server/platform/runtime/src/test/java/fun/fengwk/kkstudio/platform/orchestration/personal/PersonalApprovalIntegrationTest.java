@@ -2,10 +2,10 @@ package fun.fengwk.kkstudio.platform.orchestration.personal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -38,7 +38,7 @@ import java.util.UUID;
 import java.util.function.BooleanSupplier;
 
 class PersonalApprovalIntegrationTest {
-  private final CliConfirmations approvals = mock();
+  private CliConfirmations approvals;
   private final ModelService models = mock();
   private final String token = new UUID(1, 2).toString();
   private JdbcClient jdbc;
@@ -55,6 +55,7 @@ class PersonalApprovalIntegrationTest {
         new SimpleDriverDataSource(
             new Driver(), pg.getJdbcUrl(), pg.getUsername(), pg.getPassword());
     jdbc = JdbcClient.create(source);
+    approvals = spy(new CliConfirmations(jdbc));
     var users = new StudioUserLock(jdbc);
     var shares =
         new EnvironmentShareService(
@@ -95,10 +96,12 @@ class PersonalApprovalIntegrationTest {
   void shareBindsCurrentVersionRecipientAndExecutionAndRechecksEligibility() {
     String op = "user.environment.share";
     var action = new Action(1L, 9L, op, 10L, "Host", 3L, 2L, null);
-    when(approvals.request(action))
-        .thenReturn(new Pending(true, "request", "/confirm-cli/request"));
-    assertThat(call(op, () -> true, "10", "--user", "2").getResultJson())
-        .contains("/confirm-cli/request", "confirmationRequired")
+    var preview = call(op, () -> true, "10", "--user", "2").getResultJson();
+    var pending = JsonMapper.builder().build().readValue(preview, Pending.class);
+    verify(approvals).request(action);
+    String token = approvals.approve(1L, UUID.fromString(pending.requestId()), "Host");
+    assertThat(preview)
+        .contains("/confirm-cli/" + pending.requestId(), "confirmationRequired")
         .doesNotContain(token);
     assertThat(jdbc.sql("select count(*) from environment_share").query(Integer.class).single())
         .isZero();
@@ -133,16 +136,22 @@ class PersonalApprovalIntegrationTest {
         .isEqualTo(ExecutionErrorCode.EXECUTION_FORBIDDEN);
     verifyNoInteractions(approvals, models);
     var action = new Action(1L, 9L, op, 21L, "Model", 0L, null, null);
-    doAnswer(invocation -> jdbc.sql("update provider set version=1 where id=20").update())
-        .when(approvals)
-        .consume(action, token);
+    var pending =
+        JsonMapper.builder()
+            .build()
+            .readValue(
+                call(op, () -> true, "21", "--expect-version", "0").getResultJson(), Pending.class);
+    String token = approvals.approve(1L, UUID.fromString(pending.requestId()), "Model");
     doThrow(DomainException.inUse("model", "busy")).when(models).deleteModel(1L, "Model", 0L);
     assertThat(
             call(op, () -> true, "21", "--expect-version", "0", "--confirmation", token)
                 .getResultJson())
         .contains("IN_USE");
     verify(approvals).consume(action, token);
-    assertThat(jdbc.sql("select version from provider where id=20").query(Long.class).single())
-        .isZero();
+    assertThat(
+            jdbc.sql("select count(*) from user_cli_confirmation where token_hash is not null")
+                .query(Long.class)
+                .single())
+        .isOne();
   }
 }

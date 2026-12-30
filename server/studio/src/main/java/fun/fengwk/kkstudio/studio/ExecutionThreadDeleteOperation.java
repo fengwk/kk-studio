@@ -1,10 +1,6 @@
 package fun.fengwk.kkstudio.studio;
 
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.annotation.Isolation;
-import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
@@ -24,14 +20,14 @@ class ExecutionThreadDeleteOperation implements Operation {
   private final BranchDeletion deletion;
   private final CliConfirmations confirmations;
   private final ObjectMapper json;
-  private final TransactionTemplate reads;
+  private final ExecutionTransactions transactions;
 
   ExecutionThreadDeleteOperation(
       BranchDeletion deletion,
       CliConfirmations confirmations,
       ObjectMapper json,
-      PlatformTransactionManager manager) {
-    this.reads = ExecutionTransactions.snapshot(manager);
+      ExecutionTransactions transactions) {
+    this.transactions = transactions;
     this.deletion = deletion;
     this.confirmations = confirmations;
     this.json = json;
@@ -43,7 +39,6 @@ class ExecutionThreadDeleteOperation implements Operation {
   }
 
   @Override
-  @Transactional(isolation = Isolation.READ_COMMITTED)
   public ExecutionResult execute(ExecutionRequest request) {
     Long actor = request.execution().actor();
     Long space = request.execution().space();
@@ -61,23 +56,26 @@ class ExecutionThreadDeleteOperation implements Operation {
     } catch (IllegalArgumentException invalid) {
       return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS);
     }
-    ExecutionResult result;
+    return transactions
+        .write(request.authorized(), () -> execute(request, actor, space, thread, token))
+        .orElseThrow(ExecutionThreadDeleteOperation::revoked);
+  }
+
+  private ExecutionResult execute(
+      ExecutionRequest request, Long actor, Long space, Long thread, String token) {
     if (token == null) {
       var scope = deletion.preview(actor, space, thread);
       requireAuthorized(request);
-      result =
-          ExecutionOperations.success(json, confirmations.request(action(request, thread, scope)));
-    } else {
-      deletion.delete(
-          actor,
-          space,
-          thread,
-          () -> requireAuthorized(request),
-          scope -> confirmations.consume(action(request, thread, scope), token));
-      result = ExecutionOperations.success(json, Map.of("threadId", thread.toString()));
+      return ExecutionOperations.success(
+          json, confirmations.request(action(request, thread, scope)));
     }
-    requireAuthorized(request);
-    return result;
+    deletion.delete(
+        actor,
+        space,
+        thread,
+        () -> requireAuthorized(request),
+        scope -> confirmations.consume(action(request, thread, scope), token));
+    return ExecutionOperations.success(json, Map.of("threadId", thread.toString()));
   }
 
   private Action action(ExecutionRequest request, Long thread, BranchDeletion.Scope scope) {
@@ -93,8 +91,12 @@ class ExecutionThreadDeleteOperation implements Operation {
   }
 
   private void requireAuthorized(ExecutionRequest request) {
-    if (!Boolean.TRUE.equals(reads.execute(status -> request.authorized().getAsBoolean()))) {
-      throw DomainException.forbidden("EXECUTION_FORBIDDEN", "Execution is no longer authorized");
+    if (!transactions.authorizedNow(request.authorized())) {
+      throw revoked();
     }
+  }
+
+  private static DomainException revoked() {
+    return DomainException.forbidden("EXECUTION_FORBIDDEN", "Execution is no longer authorized");
   }
 }

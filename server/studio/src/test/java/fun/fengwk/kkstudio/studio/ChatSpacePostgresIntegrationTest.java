@@ -181,6 +181,7 @@ class ChatSpacePostgresIntegrationTest {
 
   private static DriverManagerDataSource dataSource;
   private AnnotationConfigApplicationContext context;
+  private CliConfirmations observer;
   private JdbcClient jdbc;
   private AgentRuntimeReader agentRuntimes;
   private ChatSpaceService spaces;
@@ -238,7 +239,9 @@ class ChatSpacePostgresIntegrationTest {
         ExecutionThreadHistoryOperation.class,
         PublicThreadHistoryQuery.class);
     JdbcTransactionManager transactionManager = new JdbcTransactionManager(dataSource);
-    context.registerBean(CliConfirmations.class, () -> mock(CliConfirmations.class));
+    context.registerBean(
+        CliConfirmations.class,
+        () -> observer = spy(new CliConfirmations(JdbcClient.create(dataSource))));
     context.registerBean(ExecutionLookup.class, () -> mock(ExecutionLookup.class));
     context.registerBean(IdGenerator.class, () -> ChatSpaceTestIds::nextId);
     context.registerBean(JdbcClient.class, () -> JdbcClient.create(dataSource));
@@ -1495,6 +1498,26 @@ class ChatSpacePostgresIntegrationTest {
             .single());
   }
 
+  private String approve(Operation op, ExecutionRequest preview, String name) {
+    var request =
+        new ExecutionRequest(
+            preview.execution(),
+            preview.executionId(),
+            preview.args(),
+            null,
+            null,
+            () -> harnessStore().readSnapshot(tx -> true));
+    var pending =
+        context
+            .getBean(ObjectMapper.class)
+            .readValue(op.execute(request).getResultJson(), CliConfirmations.Pending.class);
+    assertTrue(pending.confirmationRequired());
+    assertEquals("/confirm-cli/" + pending.requestId(), pending.confirmationPath());
+    return context
+        .getBean(CliConfirmations.class)
+        .approve(request.execution().actor(), UUID.fromString(pending.requestId()), name);
+  }
+
   @Test
   void cliConfirmsOnlyEligibleTargetsAndRechecksOnConsumption() {
     Long owner = user("confirm-owner", false);
@@ -1506,7 +1529,7 @@ class ChatSpacePostgresIntegrationTest {
         new Execution(
             nextId(), owner, nextId(), nextId(), nextId(), space, nextId(), "/work", null);
     Long id = nextId();
-    var confirmations = context.getBean(CliConfirmations.class);
+
     var transfer = discoveryOperation("space.transfer");
     var delete = discoveryOperation("space.delete");
     var remove = discoveryOperation("group.remove");
@@ -1515,12 +1538,13 @@ class ChatSpacePostgresIntegrationTest {
     var deleteArgs = List.of(space.toString(), "--expect-version", "0");
     assertThrows(DomainException.class, () -> transfer.execute(admitted(execution, transferArgs)));
     assertThrows(DomainException.class, () -> delete.execute(admitted(execution, deleteArgs)));
-    verifyNoInteractions(confirmations);
+    verifyNoInteractions(observer);
     spaces.putMember(owner, space, next);
-    var pending = new CliConfirmations.Pending(true, "id", "/confirm-cli/id");
-    when(confirmations.request(any())).thenReturn(pending);
-    var json = context.getBean(ObjectMapper.class);
-    var token = UUID.randomUUID().toString();
+    var token =
+        approve(
+            remove,
+            new ExecutionRequest(execution, id, List.of(folder.toString()), null, null, () -> true),
+            "F");
     remove.execute(
         new ExecutionRequest(
             execution,
@@ -1529,7 +1553,7 @@ class ChatSpacePostgresIntegrationTest {
             null,
             null,
             () -> true));
-    verify(confirmations)
+    verify(observer)
         .consume(
             new CliConfirmations.Action(owner, id, remove.name(), folder, "F", null, null, null),
             token);
@@ -1537,52 +1561,51 @@ class ChatSpacePostgresIntegrationTest {
         new CliConfirmations.Action(owner, id, delete.name(), space, "Exact", 0L, null, null);
     var change =
         new CliConfirmations.Action(owner, id, transfer.name(), space, "Exact", 0L, next, null);
-    assertEquals(
-        json.writeValueAsString(pending),
-        delete
-            .execute(new ExecutionRequest(execution, id, deleteArgs, null, null, () -> true))
-            .getResultJson());
-    verify(confirmations).request(deletion);
-    assertEquals(
-        json.writeValueAsString(pending),
-        transfer
-            .execute(new ExecutionRequest(execution, id, transferArgs, null, null, () -> true))
-            .getResultJson());
-    verify(confirmations).request(change);
+    String staleToken =
+        approve(
+            delete,
+            new ExecutionRequest(execution, id, deleteArgs, null, null, () -> true),
+            "Exact");
+    verify(observer).request(deletion);
+    var transferToken =
+        approve(
+            transfer,
+            new ExecutionRequest(execution, id, transferArgs, null, null, () -> true),
+            "Exact");
+    verify(observer).request(change);
     assertEquals(owner, spaces.requireMember(owner, space).ownerUserId());
     var approved = new ArrayList<>(transferArgs);
-    var transferToken = UUID.randomUUID().toString();
     approved.addAll(List.of("--confirmation", transferToken));
     transfer.execute(new ExecutionRequest(execution, id, approved, null, null, () -> true));
-    verify(confirmations).consume(change, transferToken);
+    verify(observer).consume(change, transferToken);
     assertEquals(next, spaces.requireMember(owner, space).ownerUserId());
     var stale =
         new ExecutionRequest(
             execution,
             id,
-            List.of(
-                space.toString(),
-                "--expect-version",
-                "0",
-                "--confirmation",
-                UUID.randomUUID().toString()),
+            List.of(space.toString(), "--expect-version", "0", "--confirmation", staleToken),
             null,
             null,
             () -> true);
     assertThrows(DomainException.class, () -> delete.execute(stale));
-    verify(confirmations, never()).consume(eq(deletion), any());
+    verify(observer, never()).consume(eq(deletion), any());
     var successor =
         new Execution(nextId(), next, nextId(), nextId(), nextId(), space, nextId(), "/work", null);
     assertEquals(
         ExecutionErrorCode.EXECUTION_UNAVAILABLE,
         delete.execute(admitted(successor, deleteArgs)).getErrorCode());
-    var deleteToken = UUID.randomUUID().toString();
+    var nextPreview = admitted(successor, List.of(space.toString(), "--expect-version", "1"));
+    var deleteToken = approve(delete, nextPreview, "Exact");
     var confirmed =
-        admitted(
+        new ExecutionRequest(
             successor,
-            List.of(space.toString(), "--expect-version", "1", "--confirmation", deleteToken));
+            nextPreview.executionId(),
+            List.of(space.toString(), "--expect-version", "1", "--confirmation", deleteToken),
+            null,
+            null,
+            () -> true);
     delete.execute(confirmed);
-    verify(confirmations)
+    verify(observer)
         .consume(
             new CliConfirmations.Action(
                 next, confirmed.executionId(), delete.name(), space, "Exact", 1L, null, null),
@@ -2541,26 +2564,23 @@ class ChatSpacePostgresIntegrationTest {
             null,
             null,
             true);
-    String id = UUID.randomUUID().toString();
-    when(approvals.request(action))
-        .thenReturn(new CliConfirmations.Pending(true, id, "/confirm-cli/" + id));
+
     var preview =
         op.execute(
             new ExecutionRequest(owner, executionId, List.of(target), null, null, () -> true));
     var body = context.getBean(ObjectMapper.class).readTree(preview.getResultJson());
-    assertEquals(id, body.required("requestId").asString());
+    String id = body.required("requestId").asString();
+    verify(observer).request(action);
+    assertTrue(approvals.inspect(f.actor(), UUID.fromString(id)).lastBranch());
     assertFalse(body.has("confirmation"));
-    verify(approvals, never()).consume(any(), any());
+    verify(observer, never()).consume(any(), any());
     assertTrue(hasSession(f.sessionId()));
-    String token = UUID.randomUUID().toString();
+    String token = approvals.approve(f.actor(), UUID.fromString(id), action.name());
     var args = List.of(target, "--confirmation", token);
     var confirmed = new ExecutionRequest(owner, executionId, args, null, null, () -> true);
     var denied = new ExecutionRequest(owner, executionId, args, null, null, () -> false);
     assertThrows(DomainException.class, () -> op.execute(denied));
-    verify(approvals, never()).consume(any(), any());
-    doThrow(DomainException.forbidden("INVALID_CONFIRMATION", "Not approved"))
-        .when(approvals)
-        .consume(action, id);
+    verify(observer, never()).consume(any(), any());
     var selfApproval =
         new ExecutionRequest(
             owner, executionId, List.of(target, "--confirmation", id), null, null, () -> true);
@@ -2570,9 +2590,9 @@ class ChatSpacePostgresIntegrationTest {
     doAnswer(
             call -> {
               active.set(false);
-              return null;
+              return call.callRealMethod();
             })
-        .when(approvals)
+        .when(observer)
         .consume(action, token);
     var revoked =
         new ExecutionRequest(
@@ -2587,7 +2607,7 @@ class ChatSpacePostgresIntegrationTest {
     assertTrue(op.execute(confirmed).hasResultJson());
     assertFalse(hasSession(f.sessionId()));
     assertThrows(DomainException.class, () -> op.execute(confirmed));
-    verify(approvals, times(2)).consume(action, token);
+    verify(observer, times(2)).consume(action, token);
   }
 
   @Test

@@ -167,7 +167,7 @@ class DirectoryOperations {
             scope.removeGroup(
                 id,
                 title -> {
-                  if (!request.authorized().getAsBoolean()) {
+                  if (!transactions.authorizedNow(request.authorized())) {
                     return Optional.of(
                         ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FORBIDDEN));
                   }

@@ -222,7 +222,7 @@ class ExecutionDiscoveryOperations {
                       current.version(),
                       recipient,
                       null);
-              if (!request.authorized().getAsBoolean()) {
+              if (!transactions.authorizedNow(request.authorized())) {
                 return denied();
               }
               if (token == null) {

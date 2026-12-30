@@ -15,6 +15,7 @@ import fun.fengwk.kkstudio.platform.account.CliConfirmations.Action;
 import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport;
 
 import java.sql.SQLException;
+import java.util.List;
 import java.util.UUID;
 
 class CliConfirmationsPostgresTest extends PostgresSchemaSupport {
@@ -74,6 +75,18 @@ class CliConfirmationsPostgresTest extends PostgresSchemaSupport {
     var transfer = new Action(1L, 2L, "space.transfer", 3L, "team", 4L, 2L, null);
     var first = confirmations.request(transfer);
     String token = confirmations.approve(1L, UUID.fromString(first.requestId()), "team");
+    for (var changed :
+        List.of(
+            new Action(2L, 2L, "space.transfer", 3L, "team", 4L, 2L, null),
+            new Action(1L, 2L, "space.delete", 3L, "team", 4L, 2L, null),
+            new Action(1L, 2L, "space.transfer", 5L, "team", 4L, 2L, null),
+            new Action(1L, 2L, "space.transfer", 3L, "Team", 4L, 2L, null),
+            new Action(1L, 2L, "space.transfer", 3L, "team", 5L, 2L, null),
+            new Action(1L, 2L, "space.transfer", 3L, "team", 4L, 6L, null))) {
+      assertThrows(
+          DomainException.class,
+          () -> tx.executeWithoutResult(status -> confirmations.consume(changed, token)));
+    }
     var second = confirmations.request(transfer);
     assertThrows(DomainException.class, () -> confirmations.consume(transfer, token));
     jdbc.sql(

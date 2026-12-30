@@ -6,6 +6,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.account.CliConfirmations;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.ExecutionRequest;
@@ -174,8 +175,7 @@ final class ExecutionTransactions {
         Supplier<UUID> key,
         ChatSpaceScheduleDispatcher dispatcher,
         Function<ChatSpaceScheduleRunDTO, T> result) {
-      BooleanSupplier admitted =
-          () -> Boolean.TRUE.equals(reads.execute(status -> authorized.getAsBoolean()));
+      BooleanSupplier admitted = () -> authorizedNow(authorized);
       if (!admitted.getAsBoolean()) {
         return Optional.empty();
       }
@@ -238,6 +238,10 @@ final class ExecutionTransactions {
           authorized,
           () -> {
             var locked = schedules.lockForDeletion(actor, id, version.getAsLong());
+            if (!authorizedNow(authorized)) {
+              throw DomainException.forbidden(
+                  "EXECUTION_FORBIDDEN", "Execution is no longer authorized");
+            }
             var action =
                 new CliConfirmations.Action(
                     actor,
@@ -263,6 +267,10 @@ final class ExecutionTransactions {
         status -> authorized.getAsBoolean() ? Optional.of(command.get()) : Optional.empty());
   }
 
+  boolean authorizedNow(BooleanSupplier authorized) {
+    return Boolean.TRUE.equals(reads.execute(ignored -> authorized.getAsBoolean()));
+  }
+
   <T> Optional<T> write(BooleanSupplier authorized, Supplier<T> command) {
     if (!authorized.getAsBoolean()) {
       return Optional.empty();
@@ -272,7 +280,7 @@ final class ExecutionTransactions {
           T result = command.get();
           // Product locks can outlive the source execution. Check the latest committed state in
           // a fresh, consistent snapshot, not the READ COMMITTED product transaction.
-          if (!Boolean.TRUE.equals(reads.execute(ignored -> authorized.getAsBoolean()))) {
+          if (!authorizedNow(authorized)) {
             status.setRollbackOnly();
             return Optional.empty();
           }

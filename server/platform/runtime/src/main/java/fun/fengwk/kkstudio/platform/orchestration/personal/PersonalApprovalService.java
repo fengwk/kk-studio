@@ -26,6 +26,7 @@ import java.util.Set;
 @Service
 final class PersonalApprovalService {
   private final TransactionTemplate tx;
+  private final TransactionTemplate authorization;
   private final JdbcClient jdbc;
   private final StudioUserLock users;
   private final CliConfirmations approvals;
@@ -51,6 +52,11 @@ final class PersonalApprovalService {
       SkillPackageService packages) {
     tx = new TransactionTemplate(transactions);
     tx.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+    // Harness execution lookup requires a fresh snapshot, not the mutation transaction.
+    authorization = new TransactionTemplate(transactions);
+    authorization.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+    authorization.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+    authorization.setReadOnly(true);
     this.jdbc = jdbc;
     this.users = users;
     this.approvals = approvals;
@@ -95,7 +101,8 @@ final class PersonalApprovalService {
                   target.version(),
                   i.user(),
                   null);
-          if (!i.authorized().getAsBoolean()) {
+          if (!Boolean.TRUE.equals(
+              authorization.execute(ignored -> i.authorized().getAsBoolean()))) {
             throw DomainException.forbidden("ACCESS_REVOKED", "Execution no longer authorized");
           }
           if (i.confirmation() == null) {
