@@ -21,8 +21,8 @@ import java.util.regex.Pattern;
  * <p>{@code blob-upload:<uploadId>} 是 Environment Daemon 上传的瞬时引用：字节已由 Daemon 直传对象存储，Platform 只持有 全局
  * Blob 上传行 id。它必须携带非空 size/sha，并且只在一个 Tool 调用终态到 durable history 插入之间短暂存在。
  *
- * <p>{@code resource://files/<uuid>} 是 Platform 全局 Blob 的 durable 引用，必须携带非空 size/sha。工具读取前由平台校验当前
- * Session 已合法持有该 Blob，禁止隐式建边。
+ * <p>{@code resource://files/<fileToken>} 是正式文件的读取凭据，必须携带非空 size/sha。平台验证登录或执行身份及凭据的有效性，
+ * 读取不依赖原会话权限，也不自动建立保留引用。
  *
  * <p>非 base64 data 载荷使用 frozen 表示：percent 解码后按字节重新编码并精确相等——原始 ASCII 只能是 RFC unreserved 与原始 {@code
  * '/'}，其余任何可表示字节都必须是大写 {@code %XX}（原始逗号/分号/冒号/问号/井号被拒绝，其编码形式被接受； 编码 slash/NUL
@@ -129,7 +129,7 @@ public record ResourceRef(String uri, String mediaType, String name, Long size, 
   }
 
   /**
-   * 严格解析 {@code resource://files/<uuid>} 引用，返回其资源 id；不是该规范形态时返回 {@code null}。
+   * 严格解析 {@code resource://files/<uuid>} 引用，返回其文件凭据；不是该规范形态时返回 {@code null}。
    *
    * <p>只有完整且规范的形态才被识别：任何近似但非法的形态都在这里返回 {@code null}，需要拒绝时由调用方按自己的协议语义报错，而不是被误判为有效引用。
    */
