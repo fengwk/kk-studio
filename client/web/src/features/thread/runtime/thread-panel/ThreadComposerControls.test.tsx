@@ -318,6 +318,7 @@ describe('ThreadComposerControls model/variant menus', () => {
     await user.type(search, 'zzz')
     const listbox = screen.getByRole('listbox', { name: '模型选项' })
     expect(within(listbox).queryAllByRole('option')).toHaveLength(0)
+    expect(search).not.toHaveAttribute('aria-activedescendant')
     await user.keyboard('{ArrowDown}{ArrowDown}{Enter}')
     expect(settings.onModelChange).not.toHaveBeenCalled()
   })
@@ -334,20 +335,71 @@ describe('ThreadComposerControls model/variant menus', () => {
     expect(onMenuChange).toHaveBeenCalledWith(null, true)
   })
 
-  it('ignores clicks on stale model ids that are no longer in the catalog', async () => {
+  it('ignores Enter when a catalog refresh removes the active model', async () => {
     const user = userEvent.setup()
-    const { onMenuChange, settings } = renderOpen('model')
-    // 构造一个不在目录中的 id：菜单里没有对应 option，直接对 listbox 外的
-    // 位置无法点击，因此通过 fireEvent 在 listbox 上派发携带该 id 的
-    // option 点击事件（等价于 stale 渲染残留的 option）。
-    const listbox = screen.getByRole('listbox', { name: '模型选项' })
-    const staleOption = document.createElement('button')
-    staleOption.setAttribute('role', 'option')
-    staleOption.textContent = 'stale/ghost'
-    listbox.appendChild(staleOption)
-    await user.click(staleOption)
+    const settings = createSettings({ models: [{ ...MODELS[1], id: '2' }], modelSelection: null })
+    const onMenuChange = vi.fn()
+    const { rerender } = render(<Harness settings={settings} menu="model" onMenuChange={onMenuChange} />)
+    const search = screen.getByRole('searchbox')
+    await waitFor(() => expect(search).toHaveFocus())
+    expect(screen.getByRole('option', { name: 'gpt', selected: true })).toBeVisible()
+    rerender(<Harness settings={{ ...settings, models: [] }} menu="model" onMenuChange={onMenuChange} />)
+    expect(screen.queryByRole('option')).toBeNull()
+    expect(search).toHaveFocus()
+    await user.keyboard('{Enter}')
     expect(settings.onModelChange).not.toHaveBeenCalled()
     expect(onMenuChange).not.toHaveBeenCalled()
+  })
+
+  it.each(['removed', 'trimmed'])('refreshes an open variant menu: %s', async (change) => {
+    const user = userEvent.setup()
+    const model: ThreadComposerModelOption = {
+      id: '1', type: 'MODEL', name: 'Alpha',
+      config: { defaultVariant: 'low', variants: [{ id: 'low' }, { id: 'high' }] },
+    }
+    const current = { ...MODELS[1], id: '2' }
+    const settings = createSettings({
+      models: [model, current], modelSelection: { modelId: '2', modelName: 'gpt', variant: 'fast' },
+    })
+    const { rerender } = render(<Harness settings={settings} menu="model" />)
+    await user.click(screen.getByRole('option', { name: 'Alpha' }))
+    await user.keyboard('{ArrowDown}')
+    expect(screen.getByRole('option', { name: 'high', selected: true })).toBeVisible()
+    const models = change === 'removed' ? [current] : [
+      { ...model, config: { ...model.config, variants: [{ id: 'low' }] } }, current,
+    ]
+    rerender(<Harness settings={{ ...settings, models }} menu="model" />)
+    expect(screen.getByRole('listbox')).toHaveFocus()
+    await user.keyboard('{Enter}')
+    if (change === 'removed') {
+      expect(settings.onModelChange).not.toHaveBeenCalled()
+    } else {
+      expect(settings.onModelChange).toHaveBeenCalledExactlyOnceWith({ modelId: '1', modelName: 'Alpha', variant: 'low' })
+    }
+  })
+
+  it.each(['removed', 'disabled', 'trimmed'])('refreshes an open Local effort menu: %s', async (change) => {
+    const user = userEvent.setup()
+    const onChange = vi.fn()
+    const picker = localModel({ data: localModels }, onChange)
+    const settings = createSettings({ isLocal: true, localModel: picker, models: [], modelSelection: null })
+    const { rerender } = render(<Harness settings={settings} menu="model" />)
+    await user.click(screen.getByRole('option', { name: /Alpha/ }))
+    await user.keyboard('{ArrowDown}')
+    expect(screen.getByRole('option', { name: 'low', selected: true })).toBeVisible()
+    const models = change === 'removed' ? localModels.models.slice(1) : localModels.models.map(model => {
+      if (model.id !== 'local/alpha') return model
+      return change === 'disabled' ? { ...model, disabledReason: 'Unavailable' } : { ...model, effortLevels: ['high'] }
+    })
+    const updated = { ...picker, catalog: { ...picker.catalog, data: { ...localModels, models } } }
+    rerender(<Harness settings={{ ...settings, localModel: updated }} menu="model" />)
+    expect(screen.getByRole('listbox')).toHaveFocus()
+    await user.keyboard('{Enter}')
+    if (change === 'trimmed') {
+      expect(onChange).toHaveBeenCalledExactlyOnceWith('local/alpha', 'high')
+    } else {
+      expect(onChange).not.toHaveBeenCalled()
+    }
   })
 
   it('opens the variant submenu for multi-variant models and selects a variant', async () => {
@@ -364,7 +416,11 @@ describe('ThreadComposerControls model/variant menus', () => {
       'aria-selected',
       'true',
     )
-    await user.keyboard('{ArrowDown}{Enter}')
+    await user.keyboard('{ArrowDown}')
+    expect(listbox).toHaveFocus()
+    expect(document.getElementById(listbox.getAttribute('aria-activedescendant') ?? ''))
+      .toBe(within(listbox).getByRole('option', { name: 'high', selected: true }))
+    await user.keyboard('{Enter}')
     expect(selected).toEqual([{ modelId: 'model-minimax', modelName: 'MiniMax', variant: 'high' }])
     expect(view.onMenuChange.mock.calls).toEqual([
       ['variant', undefined],
@@ -379,7 +435,13 @@ describe('ThreadComposerControls model/variant menus', () => {
     const view = renderOpen('model', settings)
     // 初始 active 为当前 model（MiniMax）；ArrowDown 到 gpt，
     // Enter 直接选中（单 variant 模型无需二级菜单）。
-    await user.keyboard('{ArrowDown}{Enter}')
+    await user.keyboard('{ArrowDown}')
+    const search = screen.getByRole('searchbox')
+    expect(search).toHaveFocus()
+    expect(document.getElementById(search.getAttribute('aria-controls') ?? '')).toBe(screen.getByRole('listbox'))
+    expect(document.getElementById(search.getAttribute('aria-activedescendant') ?? ''))
+      .toBe(screen.getByRole('option', { name: 'gpt', selected: true }))
+    await user.keyboard('{Enter}')
     expect(selected).toEqual([{ modelId: 'model-gpt', modelName: 'gpt', variant: 'fast' }])
     expect(view.onMenuChange.mock.calls).toEqual([[null, true]])
     view.unmount()

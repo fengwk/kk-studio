@@ -158,7 +158,7 @@ for (const locale of LOCALES) {
     const rowRect = await rectOf(row)
     const modelRect = await rectOf(model)
     expect(
-      rowRect.x + rowRect.width - (modelRect.x + modelRect.width),
+      Math.abs(rowRect.x + rowRect.width - (modelRect.x + modelRect.width)),
       '模型仍贴住控件行右端',
     ).toBeLessThanOrEqual(1)
     await expectNoHorizontalOverflow(page)

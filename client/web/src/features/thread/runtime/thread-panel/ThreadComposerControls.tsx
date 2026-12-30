@@ -12,7 +12,6 @@ import {
 } from '@/features/thread/runtime/thread-panel/useComposerControlMenuLifecycle'
 import type {
   ThreadComposerControlMenu,
-  ThreadComposerModelOption,
   ThreadComposerSettingsInput,
   ThreadLocalModelCatalog,
 } from '@/features/thread/runtime/thread-panel/thread-composer-control-types'
@@ -54,8 +53,8 @@ export function ThreadComposerControls({
   const searchRef = useRef<HTMLInputElement>(null)
   const [activeId, setActiveId] = useState('')
   const [query, setQuery] = useState('')
-  const [variantModel, setVariantModel] = useState<ThreadComposerModelOption | null>(null)
-  const [localEffortTarget, setLocalEffortTarget] = useState<HarnessLocalModelsDTO['models'][number] | null>(null)
+  const [variantModelId, setVariantModelId] = useState<string | null>(null)
+  const [localEffortModelId, setLocalEffortModelId] = useState<string | null>(null)
   const [previousMenu, setPreviousMenu] = useState<ThreadComposerControlMenu>(menu)
   // 渲染期复位：切换菜单的首帧就不带上一个菜单的查询与二级目标。
   if (menu !== previousMenu) {
@@ -64,10 +63,10 @@ export function ThreadComposerControls({
       setQuery('')
     }
     if (menu == null || menu === 'agent') {
-      setVariantModel(null)
+      setVariantModelId(null)
     }
     if (menu !== 'variant') {
-      setLocalEffortTarget(null)
+      setLocalEffortModelId(null)
     }
   }
 
@@ -79,10 +78,16 @@ export function ThreadComposerControls({
   const currentModel = models.find((model) => modelSelection?.modelId
     ? model.id === modelSelection.modelId
     : model.name === modelSelection?.modelName)
-  const variantTarget = variantModel ?? currentModel ?? null
   const hasLocalModel = localModel != null
   const hasAgentDefault = settings.onUseAgentDefault != null
   const localData = localModel?.catalog.data
+  // 二级菜单只保留目标 ID；刷新后目标消失不能改选当前生效模型。
+  const variantTarget = hasLocalModel || localEffortModelId != null ? null
+    : variantModelId == null ? currentModel ?? null
+      : selectableModels.find(model => model.id === variantModelId) ?? null
+  const localEffortTarget = localData?.kind === 'OK'
+    ? localData.models.find(model => model.id === localEffortModelId && model.disabledReason == null)
+    : undefined
   const browsing = menu === 'model' || menu === 'variant'
   const onBrowseChange = localModel?.onBrowseChange
   useEffect(() => {
@@ -168,7 +173,7 @@ export function ThreadComposerControls({
       }
       const effortLevels = localEffortLevels(selected)
       if (effortLevels.length > 1) {
-        setLocalEffortTarget(selected)
+        setLocalEffortModelId(selected.id)
         onMenuChange('variant')
       } else {
         localModel.onChange(selected.id, effortLevels[0] ?? null)
@@ -210,7 +215,7 @@ export function ThreadComposerControls({
         onMenuChange(null, true)
         return
       }
-      setVariantModel(selected)
+      setVariantModelId(selected.id)
       onMenuChange('variant')
       return
     }
@@ -233,8 +238,8 @@ export function ThreadComposerControls({
     if (menu === 'variant' && (event.key === 'ArrowLeft' || event.key === 'Backspace')) {
       event.preventDefault()
       event.stopPropagation()
-      setVariantModel(null)
-      setLocalEffortTarget(null)
+      setVariantModelId(null)
+      setLocalEffortModelId(null)
       onMenuChange('model')
       return
     }
@@ -341,8 +346,8 @@ export function ThreadComposerControls({
           onActiveIdChange={setActiveId}
           onSelect={select}
           onBack={() => {
-            setVariantModel(null)
-            setLocalEffortTarget(null)
+            setVariantModelId(null)
+            setLocalEffortModelId(null)
             onMenuChange('model')
           }}
           onKeyDown={handleKeyDown}
