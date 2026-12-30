@@ -34,7 +34,7 @@ python3 scripts/dev/preview/vscode-theme/build.py --output "$OUT_DIR"
 2. `kk-studio-dark.json`：完整可读、自包含的 VS Code Color Theme JSON。
 3. `workbench.colorCustomizations.json`：仅包含 `"workbench.colorCustomizations"` 工作台配色段，可在保留现有语法主题的前提下单独启用 KK Studio 工作台配色。
 
-运行定向校验（默认使用 `1.148.0` 原生 color ID 快照；仅在显式传入 `--vscode-app` 时对本机 VS Code `1.148.0` 解包运行校验，提取器依赖 `1.148.0` bundle 中的 minified 符号 `Ie`，不支持其他版本）：
+定向校验和单测默认不依赖本机编辑器，使用 `1.148.0` 原生 color ID 快照。显式传入 `--vscode-app` 时，还会在指定的 VS Code 桌面版（稳定版 `^1.148.0`）中核验每个主题色 ID。检查器按唯一的 `registerColor` 包装函数识别压缩后的名字；版本不符、无法唯一识别或缺少颜色时明确失败，不回退到快照。
 
 ```bash
 python3 scripts/dev/preview/vscode-theme/check.py
