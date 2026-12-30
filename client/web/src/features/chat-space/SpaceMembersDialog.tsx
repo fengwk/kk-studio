@@ -34,11 +34,11 @@ export function SpaceMembersDialog({ space, userId, refreshSpaces, onLeft, close
   const users = useQuery({ queryKey: [...chatSpaceKeys.space(space.id), 'users'], enabled: owner && !archived,
     queryFn: dropDataOnRejection(signal => listChatSpaceUserDirectory(space.id, signal)) })
   const [selection, setSelection] = useState('')
-  const [renaming, setRenaming] = useState(false)
+  const [renameId, setRenameId] = useState<symbol>()
   const [confirm, setConfirm] = useState<{ kind: 'archive' | 'leave' } | { kind: 'remove'; member: ChatSpaceMemberDTO }>()
   useEffect(() => {
     if (archived) {
-      setRenaming(false)
+      setRenameId(undefined)
       setConfirm(undefined)
     }
   }, [archived])
@@ -106,7 +106,7 @@ export function SpaceMembersDialog({ space, userId, refreshSpaces, onLeft, close
       </div>
       {self && <div className="modal-footer chat-space-space-actions">
         {owner && <>
-          <Button variant="secondary" disabled={!enabled || archived} onClick={() => setRenaming(true)}>{t('chatSpace.renameSpace')}</Button>
+          <Button variant="secondary" disabled={!enabled || archived} onClick={() => setRenameId(Symbol())}>{t('chatSpace.renameSpace')}</Button>
           {archived ? <Button variant="secondary" disabled={!enabled}
             onClick={() => void change.run(() => setArchived(false), undefined, chatSpaceKeys.members(space.id))}>{t('chatSpace.restoreSpace')}</Button>
             : !space.defaultForUserId && <Button variant="secondary" disabled={!enabled}
@@ -116,7 +116,8 @@ export function SpaceMembersDialog({ space, userId, refreshSpaces, onLeft, close
           onClick={() => { change.reset(); setConfirm({ kind: 'leave' }) }}>{t('chatSpace.leaveSpace')}</Button>
       </div>}
     </Dialog>
-    {owner && !archived && renaming && <SpaceNameDialog initialName={space.title} close={() => setRenaming(false)} save={async title => {
+    {owner && !archived && renameId && <SpaceNameDialog initialName={space.title}
+      close={() => setRenameId(current => current === renameId ? undefined : current)} save={async title => {
       try {
         await renameChatSpace(space.id, { title, expectedVersion: space.version })
       } finally {

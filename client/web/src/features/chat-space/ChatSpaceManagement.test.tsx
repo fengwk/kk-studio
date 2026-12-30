@@ -63,6 +63,37 @@ it.each(['Remove Sam', 'Archive space', 'Rename space', 'Leave space'])('revokes
   expect(fetcher.mock.calls.every(([, init]) => (init?.method ?? 'GET') === 'GET')).toBe(true)
 })
 
+it('keeps the reopened rename draft when an earlier save succeeds across archive', async () => {
+  let finish!: (response: Response) => void
+  const pending = new Promise<Response>(resolve => { finish = resolve })
+  const refreshSpaces = vi.fn(async () => {})
+  const fetcher = vi.fn<typeof fetch>(async (input, init) => {
+    if (String(input) === base && init?.method === 'PATCH') return pending
+    return String(input).endsWith('/members') ? json([owner]) : json([])
+  })
+  const archive = mountArchivable(current => <SpaceMembersDialog space={current} userId="alex"
+    refreshSpaces={refreshSpaces} close={vi.fn()} onLeft={vi.fn()} />, fetcher)
+  const rename = async (value: string) => {
+    fireEvent.click(await screen.findByRole('button', { name: 'Rename space' }))
+    const dialog = screen.getByRole('dialog', { name: 'Rename space' })
+    fireEvent.change(within(dialog).getByRole('textbox'), { target: { value } })
+    return dialog
+  }
+  const first = await rename('Submitted')
+  fireEvent.click(within(first).getByRole('button', { name: 'Save' }))
+  expect(fetcher).toHaveBeenCalledWith(base, expect.objectContaining({ method: 'PATCH' }))
+  archive(true)
+  expect(first).not.toBeInTheDocument()
+  archive(false)
+  const reopened = await rename('New draft')
+  await act(async () => finish(empty()))
+  expect(refreshSpaces).toHaveBeenCalledOnce()
+  expect(reopened).toBeVisible()
+  expect(within(reopened).getByRole('textbox')).toHaveValue('New draft')
+  fireEvent.click(within(reopened).getByRole('button', { name: 'Cancel' }))
+  expect(reopened).not.toBeInTheDocument()
+})
+
 it.each(['ready', 'pending'])('discards a %s trash preview across archive', async state => {
   let finish!: () => void
   const pending = new Promise<void>(resolve => { finish = resolve })
