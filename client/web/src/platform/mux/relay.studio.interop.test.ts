@@ -8,6 +8,7 @@ import manifest from '../../../package.json'
 import { expect, it, vi } from 'vitest'
 import { createApplicationEventMuxChannel } from '@/platform/app-events/channel'
 import { ApplicationEventManager, type FileGrantIntent } from '@/platform/app-events/manager'
+import { isCanonicalPositiveSigned64 } from '@/shared/lib/decimal'
 import { daemonConnections } from './daemon-connections'
 import { queryTempUpload, readTempFile, uploadTempFile, type TempFileConnection } from './tempFile'
 
@@ -123,6 +124,8 @@ it.skipIf(!process.env.KK_TEMP_INTEROP_PHASE || process.env.KK_TEMP_INTEROP_PHAS
       chunks.push(Buffer.from(chunk))
     }))
     expect(Buffer.concat(chunks)).toEqual(Buffer.from(payload))
+    expect(isCanonicalPositiveSigned64(result.receiptId)).toBe(true)
+    expect(isCanonicalPositiveSigned64(draft.receiptId)).toBe(true)
     writeFileSync(required('KK_TEMP_INTEROP_RECEIPT_FILE'), `${result.receiptId}\n${draft.receiptId}`)
   } finally {
     unsub()
@@ -162,7 +165,7 @@ it.skipIf(process.env.KK_TEMP_INTEROP_PHASE !== 'rtc')('uses scoped grants for r
       })
       expect(result.firstRoute).toBe('Relay')
       expect(result.route).toBe(mode === 'direct' ? 'P2P' : 'Relay')
-      expect(result.receipt).toMatch(/^[0-9a-f-]{36}$/)
+      expect(isCanonicalPositiveSigned64(result.receipt), `Invalid ${mode} Temp receipt ID`).toBe(true)
       expect(result.publicKey).toMatch(/^[A-Za-z0-9_-]{43}$/)
       expect(result.target.daemonPublicKey).toMatch(/^[A-Za-z0-9_-]{43}$/)
       expect(result.target.p2p).not.toBeNull()
