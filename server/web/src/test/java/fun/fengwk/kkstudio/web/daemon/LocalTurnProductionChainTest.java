@@ -49,17 +49,17 @@ import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentShareService;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentUpdateDTO;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayConnections;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentShareService;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCreateDTO;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.registry.RegistrationTokens;
 import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeEventSource;
 import fun.fengwk.kkstudio.platform.orchestration.relay.RelayRouter;
 import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
@@ -71,7 +71,6 @@ import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 import fun.fengwk.kkstudio.platform.temp.ExecutionTempPublisher;
 import fun.fengwk.kkstudio.platform.temp.TempExecutionTarget;
 import fun.fengwk.kkstudio.studio.ChatSpaceService;
-import fun.fengwk.kkstudio.studio.ChatSpaceShares;
 import fun.fengwk.kkstudio.web.CopyStagingFiles;
 import fun.fengwk.kkstudio.web.MuxWebSocketTestClient;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
@@ -131,7 +130,8 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
   @Autowired private StudioNoiseKeys noise;
   @Autowired private PostCommitDispatcher postCommitDispatcher;
   @Autowired private ChatSpaceService chatSpaces;
-  @Autowired private ChatSpaceShares chatSpaceShares;
+  @Autowired private EnvironmentShareService environmentShares;
+  @Autowired private AgentShareService agentShares;
   @Autowired private EnvironmentService environments;
   @Autowired private AgentService agents;
   @Autowired private ExecutionTempPublisher tempPublisher;
@@ -432,7 +432,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
                   UUID.randomUUID().toString(),
                   StudioRole.USER)
               .id();
-      chatSpaces.putMember(actor, root.space(), remoteOwner, Role.MEMBER);
+      chatSpaces.putMember(actor, root.space(), remoteOwner);
       Long secondaryEnvironment = nextId();
       Long publicationEnvironment = nextId();
       String secondaryToken = RegistrationTokens.generate();
@@ -449,9 +449,8 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
           publicationEnvironment,
           remoteOwner,
           RegistrationTokens.hash(publicationToken));
-      chatSpaceShares.share(remoteOwner, root.space(), AssetKind.ENVIRONMENT, secondaryEnvironment);
-      chatSpaceShares.share(
-          remoteOwner, root.space(), AssetKind.ENVIRONMENT, publicationEnvironment);
+      environmentShares.share(remoteOwner, secondaryEnvironment, actor);
+      environmentShares.share(remoteOwner, publicationEnvironment, actor);
       Path secondaryCwd = Files.createDirectory(files.resolve("secondary-work"));
       Path publicationCwd = Files.createDirectory(files.resolve("publication-work"));
       Path secondaryLog = daemonLog(recordsDir, secondaryEnvironment);
@@ -508,14 +507,15 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
       assertLocalCliOperations(turn, root, environment, cwd, secondaryCwd, secondaryEnvironment);
       // Check the COPY dependencies independently while the same production Local turn stays
       // active.
-      chatSpaceShares.share(actor, root.space(), AssetKind.ENVIRONMENT, environment);
+      environmentShares.share(actor, environment, remoteOwner);
       var unrelated = new EnvironmentCreateDTO();
       unrelated.setName("Unrelated COPY fixture");
       unrelated.setDaemonConfig(new DaemonConfigDTO());
       Long unrelatedEnvironment = Long.valueOf(environments.create(remoteOwner, unrelated).getId());
-      chatSpaceShares.share(remoteOwner, root.space(), AssetKind.ENVIRONMENT, unrelatedEnvironment);
-      Long otherSpace = chatSpaces.create(remoteOwner, "unrelated-copy-space").id();
-      chatSpaceShares.share(remoteOwner, otherSpace, AssetKind.ENVIRONMENT, secondaryEnvironment);
+      environmentShares.share(remoteOwner, unrelatedEnvironment, actor);
+      Long otherUser =
+          accounts.create("other-copy-user", UUID.randomUUID().toString(), StudioRole.USER).id();
+      environmentShares.share(remoteOwner, secondaryEnvironment, otherUser);
       for (var revoked : List.of(secondaryEnvironment, publicationEnvironment)) {
         assertRevokedCopy(
             turn,
@@ -528,16 +528,13 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
             revoked,
             () -> {
               if (revoked.equals(secondaryEnvironment)) {
-                chatSpaceShares.unshare(
-                    remoteOwner, root.space(), AssetKind.ENVIRONMENT, unrelatedEnvironment);
-                chatSpaceShares.unshare(actor, root.space(), AssetKind.ENVIRONMENT, environment);
-                chatSpaceShares.unshare(
-                    remoteOwner, otherSpace, AssetKind.ENVIRONMENT, secondaryEnvironment);
+                environmentShares.unshare(remoteOwner, unrelatedEnvironment, actor);
+                environmentShares.unshare(actor, environment, remoteOwner);
+                environmentShares.unshare(remoteOwner, secondaryEnvironment, otherUser);
               }
             },
-            () ->
-                chatSpaceShares.unshare(remoteOwner, root.space(), AssetKind.ENVIRONMENT, revoked));
-        chatSpaceShares.share(remoteOwner, root.space(), AssetKind.ENVIRONMENT, revoked);
+            () -> environmentShares.unshare(remoteOwner, revoked, actor));
+        environmentShares.share(remoteOwner, revoked, actor);
       }
       assertRevokedCopy(
           turn,
@@ -549,9 +546,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
           publicationEnvironment,
           secondaryEnvironment,
           () -> {},
-          () ->
-              chatSpaceShares.unshare(
-                  remoteOwner, root.space(), AssetKind.ENVIRONMENT, secondaryEnvironment));
+          () -> environmentShares.unshare(remoteOwner, secondaryEnvironment, actor));
       ModelDelta delta = liveOutput.get(10, TimeUnit.SECONDS);
       assertEquals(localRunId(turn), delta.modelInvocationId());
       assertEquals(new TextDelta("fixture text"), delta.delta());
@@ -867,9 +862,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
           publicationEnvironment,
           publicationEnvironment,
           () -> {},
-          () ->
-              chatSpaceShares.unshare(
-                  remoteOwner, root.space(), AssetKind.ENVIRONMENT, publicationEnvironment));
+          () -> environmentShares.unshare(remoteOwner, publicationEnvironment, actor));
       Path revokedHandle =
           cwd.resolve("fixture-cli-auth-" + activeNativeSession(stopTurn) + ".json");
       stop(thread, stopTurn);
@@ -1163,7 +1156,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
       awaitPostCommitBarrier();
       assertNull(
           store.readSnapshot(tx -> tx.exits().find(id).orElseThrow().accessRevokedAt()),
-          "unrelated, own and other-space share removal must not revoke the COPY");
+          "unrelated, own and other-user share removal must not revoke the COPY");
       endpointRevocation.run();
       var revoked =
           await(
@@ -2635,18 +2628,9 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
   }
 
   private void share(Long space, Long owner, Long user, Long environment, Long agent) {
-    jdbc.update(
-        "insert into space_member(space_id,user_id,role) values (?,?,'MEMBER')", space, user);
-    jdbc.update(
-        "insert into space_environment(space_id,environment_id,shared_by_user_id) values (?,?,?)",
-        space,
-        environment,
-        owner);
-    jdbc.update(
-        "insert into space_agent(space_id,agent_id,shared_by_user_id) values (?,?,?)",
-        space,
-        agent,
-        owner);
+    chatSpaces.putMember(owner, space, user);
+    environmentShares.share(owner, environment, user);
+    agentShares.share(owner, agent, user);
   }
 
   private record Member(Long id, String cookie) {}

@@ -150,7 +150,7 @@ public class SpaceAccess {
       Long targetSpace,
       Collection<Asset> assets,
       List<Delegation> edges) {
-    return lockUse(actor, targetSpace, assets, false, edges, sourceSpace, false);
+    return lockUse(actor, targetSpace, assets, false, edges, sourceSpace);
   }
 
   /** Locks both memberships before target assets and the source placement. */

@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -28,22 +29,22 @@ import org.springframework.web.context.WebApplicationContext;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.role.StudioRole;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentShareService;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentShareService;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
 import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessExecutionEligibility;
 import fun.fengwk.kkstudio.platform.harness.task.HarnessExecutionEligibilitySweep;
 import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
 import fun.fengwk.kkstudio.studio.ChatSpaceService;
-import fun.fengwk.kkstudio.studio.ChatSpaceShares;
 import fun.fengwk.kkstudio.studio.SessionCwdProbe;
 
 import java.sql.Connection;
@@ -79,7 +80,8 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
   @Autowired private StudioAccountService accounts;
   @Autowired private ObjectMapper mapper;
   @Autowired private ChatSpaceService chatSpaces;
-  @Autowired private ChatSpaceShares chatSpaceShares;
+  @Autowired private AgentShareService agentShares;
+  @Autowired private EnvironmentShareService environmentShares;
   @Autowired private PostCommitDispatcher postCommitDispatcher;
   @Autowired private HarnessRuntime runtime;
   @Autowired private HarnessExecutionEligibility eligibility;
@@ -317,27 +319,37 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
                     .header("Origin", ORIGIN))
             .andExpect(status().isOk());
         assertMembershipRemoved(oldTurn);
-        chatSpaces.putMember(owner, oldTurn.spaceId(), oldTurn.memberId(), Role.MEMBER);
+        chatSpaces.putMember(owner, oldTurn.spaceId(), oldTurn.memberId());
       }
       case AGENT_SHARE -> {
-        chatSpaceShares.unshare(owner, oldTurn.spaceId(), AssetKind.AGENT, oldTurn.agentId());
-        chatSpaceShares.share(owner, oldTurn.spaceId(), AssetKind.AGENT, oldTurn.agentId());
+        agentShares.unshare(owner, oldTurn.agentId(), oldTurn.memberId());
+        agentShares.share(owner, oldTurn.agentId(), oldTurn.memberId());
       }
       case ENVIRONMENT_SHARE -> {
-        chatSpaceShares.unshare(owner, oldTurn.spaceId(), AssetKind.ENVIRONMENT, ENVIRONMENT_ID);
-        chatSpaceShares.share(owner, oldTurn.spaceId(), AssetKind.ENVIRONMENT, ENVIRONMENT_ID);
+        environmentShares.unshare(owner, ENVIRONMENT_ID, oldTurn.memberId());
+        environmentShares.share(owner, ENVIRONMENT_ID, oldTurn.memberId());
       }
     }
   }
 
   @Test
-  void roleChangeAndRepeatedShareKeepTheOriginalGrant() throws Exception {
+  void ownerTransferAndRepeatedShareKeepTheOriginalGrant() throws Exception {
     var turn = createScenario();
     Long owner = WebAccountTestFixture.adminUserId(jdbc);
     var before = threadState(turn.threadId());
-    chatSpaces.putMember(owner, turn.spaceId(), turn.memberId(), Role.OWNER);
-    chatSpaceShares.share(owner, turn.spaceId(), AssetKind.AGENT, turn.agentId());
-    chatSpaceShares.share(owner, turn.spaceId(), AssetKind.ENVIRONMENT, ENVIRONMENT_ID);
+    chatSpaces.transfer(owner, turn.spaceId(), turn.memberId(), 0);
+    assertEquals(
+        "ALREADY_SHARED",
+        assertThrows(
+                DomainException.class,
+                () -> agentShares.share(owner, turn.agentId(), turn.memberId()))
+            .reason());
+    assertEquals(
+        "ALREADY_SHARED",
+        assertThrows(
+                DomainException.class,
+                () -> environmentShares.share(owner, ENVIRONMENT_ID, turn.memberId()))
+            .reason());
     new HarnessExecutionEligibilitySweep(runtime, eligibility).sweep();
     assertEquals(before, threadState(turn.threadId()));
     assertEquals(1, pendingUserMessages(turn.threadId()));
@@ -356,11 +368,7 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
     }
     Scenario fresh =
         acceptSessionTurn(old.spaceId(), old.memberId(), old.memberCookie(), old.agentId());
-    chatSpaces.setArchived(
-        owner,
-        old.spaceId(),
-        jdbc.queryForObject("select version from space where id=?", Long.class, old.spaceId()),
-        true);
+    chatSpaces.rename(owner, old.spaceId(), 0, "Restored access");
     var before = threadState(old.threadId());
     assertEquals(1, pendingUserMessages(old.threadId()));
     new HarnessExecutionEligibilitySweep(runtime, eligibility).sweep();
@@ -390,27 +398,24 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
     ThreadState before = threadState(scenario.threadId());
     Long administratorId = WebAccountTestFixture.adminUserId(jdbc);
 
-    chatSpaceShares.unshare(
-        administratorId, scenario.spaceId(), AssetKind.ENVIRONMENT, ENVIRONMENT_ID);
+    environmentShares.unshare(administratorId, ENVIRONMENT_ID, scenario.memberId());
 
     assertEquals(
         0,
         jdbc.queryForObject(
-            "select count(*) from space_environment where space_id = ? and environment_id = ?",
+            "select count(*) from environment_share where user_id = ? and environment_id = ?",
             Integer.class,
-            scenario.spaceId(),
+            scenario.memberId(),
             ENVIRONMENT_ID));
     ThreadState after = awaitRevocationStoppedTurn(scenario.threadId(), before, 1);
     assertRevocationStoppedTurn(before, after);
-    chatSpaceShares.share(
-        administratorId, scenario.spaceId(), AssetKind.ENVIRONMENT, ENVIRONMENT_ID);
+    environmentShares.share(administratorId, ENVIRONMENT_ID, scenario.memberId());
     new HarnessExecutionEligibilitySweep(runtime, eligibility).sweep();
     assertEquals(after, threadState(scenario.threadId()));
   }
 
-  // Deleting the active Agent must not revoke access; real HTTP archive stops the accepted turn.
   @Test
-  void deletingActiveAgentPreservesAcceptedTurnUntilArchive() throws Exception {
+  void deletingActiveAgentStopsAcceptedTurn() throws Exception {
     Scenario scenario = createScenario();
     ThreadState before = threadState(scenario.threadId());
     Long owner = WebAccountTestFixture.adminUserId(jdbc);
@@ -433,9 +438,9 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
     assertEquals(
         0,
         jdbc.queryForObject(
-            "select count(*) from space_agent where space_id = ? and agent_id = ?",
+            "select count(*) from agent_share where user_id = ? and agent_id = ?",
             Integer.class,
-            scenario.spaceId(),
+            scenario.memberId(),
             agentId));
   }
 
@@ -486,7 +491,7 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
       membership.setAutoCommit(false);
       try (PreparedStatement lock =
           membership.prepareStatement(
-              "select role from space_member where space_id = ? and user_id = ? for update")) {
+              "select user_id from space_member where space_id = ? and user_id = ? for update")) {
         lock.setLong(1, member.spaceId());
         lock.setLong(2, member.actorId());
         try (ResultSet row = lock.executeQuery()) {
@@ -534,9 +539,9 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
         ENVIRONMENT_ID,
         administratorId);
     var space = chatSpaces.create(administratorId, "Thread race");
-    chatSpaces.putMember(administratorId, space.id(), member.id(), Role.MEMBER);
-    chatSpaceShares.share(administratorId, space.id(), AssetKind.ENVIRONMENT, ENVIRONMENT_ID);
-    chatSpaceShares.share(administratorId, space.id(), AssetKind.AGENT, agentId);
+    chatSpaces.putMember(administratorId, space.id(), member.id());
+    environmentShares.share(administratorId, ENVIRONMENT_ID, member.id());
+    agentShares.share(administratorId, agentId, member.id());
     when(sessionCwdProbe.probe(EnvironmentId.of(ENVIRONMENT_ID), CWD))
         .thenReturn(new HostStamp(EnvironmentId.of(ENVIRONMENT_ID), UUID.randomUUID()));
 

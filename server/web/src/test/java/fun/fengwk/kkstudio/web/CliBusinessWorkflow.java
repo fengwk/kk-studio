@@ -11,7 +11,6 @@ import tools.jackson.databind.JsonNode;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService.Login;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
-import fun.fengwk.kkstudio.studio.ChatSpaceSessions;
 
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -116,29 +115,18 @@ final class CliBusinessWorkflow {
     }
   }
 
-  void verifyMemberTrash(Long agent, ChatSpaceSessions sessions, Long ownerId) throws Exception {
+  void verifyMemberDeletePreview(Long agent) throws Exception {
     assertEquals(actor.user().id().toString(), cli.ok("user", "show").at("/user/id").asString());
-    String session =
+    JsonNode created =
         createSession(
-                "Member draft",
-                "root",
-                agent,
-                cli.environment(),
-                cli.workdir(),
-                UUID.randomUUID().toString())
-            .required("sessionId")
-            .asString();
-    assertEquals(session, cli.ok("session", "remove", session).required("sessionId").asString());
-    Long sessionId = Long.valueOf(session);
-    var trash = sessions.trash(ownerId, space, null, 20);
-    assertEquals(
-        List.of(sessionId), trash.stream().map(ChatSpaceSessions.TrashItem::sessionId).toList());
-    var confirmation = sessions.prepareDelete(ownerId, space, sessionId).confirmation();
-    rejects("FORBIDDEN", "trash", "list");
-    rejects("FORBIDDEN", "trash", "restore", session, "--to", "root");
-    rejects("FORBIDDEN", "trash", "delete", session);
-    rejects("FORBIDDEN", "trash", "delete", session, "--confirmation", confirmation.toString());
-    assertEquals(trash, sessions.trash(ownerId, space, null, 20));
+            "Member draft",
+            "root",
+            agent,
+            cli.environment(),
+            cli.workdir(),
+            UUID.randomUUID().toString());
+    verifyDeletePreview(
+        created.required("sessionId").asString(), created.required("threadId").asString());
   }
 
   private void sessionFlow(Long agent, String group) throws Exception {
@@ -168,7 +156,7 @@ final class CliBusinessWorkflow {
             readThreads(
                 cli.threadId().toString(), cli.controlId().toString(), thread, agent, workdir),
         () -> schedule(thread, agent),
-        () -> trash(session, thread, group, workdir));
+        () -> verifyDeletePreview(session, thread));
   }
 
   private void renameAndMoveSession(String session, String group) throws Exception {
@@ -237,7 +225,7 @@ final class CliBusinessWorkflow {
             UUID.randomUUID().toString());
     String session = fixture.required("sessionId").asString();
     String thread = fixture.required("threadId").asString();
-    String path = spacePath + "/schedules";
+    String path = "/api/schedules";
     String body =
         """
         {"title":"Web reminder","message":"Read back through CLI","enabled":false,
@@ -253,15 +241,12 @@ final class CliBusinessWorkflow {
                 .POST(HttpRequest.BodyPublishers.ofString(body)),
             200);
     String id = saved.required("id").asString();
-    send(request(spacePath + "/sessions/" + session + "?expectedGroupId=" + group).DELETE(), 204);
     assertAll(
         () -> {
           assertEquals(saved, item(cli.ok("schedule", "list").required("items"), "id", id));
           assertEquals(saved, cli.ok("schedule", "info", id));
         },
-        () -> assertInTrash(session),
-        () -> previewTrashDelete(session, thread),
-        () -> confirmTrashDelete(session, thread));
+        () -> verifyDeletePreview(session, thread));
   }
 
   private void discover(EnvironmentId environment, Long agent) throws Exception {
@@ -469,58 +454,22 @@ final class CliBusinessWorkflow {
         cli.ok("schedule", "remove", id, "--expect-version", version(disabled))
             .required("id")
             .asString());
-    assertEquals(List.of(), ids(get(spacePath + "/schedules"), "id"));
+    assertEquals(List.of(), ids(get("/api/schedules"), "id"));
   }
 
-  private void trash(String session, String thread, String group, Path workdir) throws Exception {
-    Path file = Files.writeString(workdir.resolve("keep.txt"), "Keep host files");
-    assertEquals(session, cli.ok("session", "remove", session).required("sessionId").asString());
-    assertFalse(ids(get(spacePath + "/tree").required("sessions"), "id").contains(session));
-    assertInTrash(session);
-    assertEquals(
-        session,
-        cli.ok("trash", "restore", session, "--to", group).required("sessionId").asString());
-    JsonNode restored = treeItem("sessions", session);
-    assertEquals(group, restored.required("groupId").asString());
-    assertEquals(List.of(thread), ids(restored.required("threads"), "id"));
-    assertEquals(List.of(), ids(get(spacePath + "/trash"), "sessionId"));
-
-    assertEquals(session, cli.ok("session", "remove", session).required("sessionId").asString());
-    previewTrashDelete(session, thread);
-    rejects(
-        "TRASH_CONFIRMATION_REQUIRED",
-        "trash",
-        "delete",
-        session,
-        "--confirmation",
-        UUID.randomUUID().toString());
-    assertInTrash(session);
-    confirmTrashDelete(session, thread);
-    assertEquals("Keep host files", Files.readString(file));
-  }
-
-  private void confirmTrashDelete(String session, String thread) throws Exception {
-    JsonNode confirmed =
-        request(spacePath + "/trash/" + session + "/delete-confirmation", true, 200);
-    assertEquals(List.of(session), ids(confirmed.required("sessions"), "id"));
-    assertEquals(List.of(thread), ids(confirmed.required("threads"), "id"));
-    String token = confirmed.required("confirmation").asString();
-    assertEquals(
-        session,
-        cli.ok("trash", "delete", session, "--confirmation", token)
-            .required("sessionId")
-            .asString());
-    assertEquals(List.of(), ids(get(spacePath + "/trash"), "sessionId"));
-    request("/api/harness/threads/" + thread, false, 404);
-    rejects("FORBIDDEN", "trash", "delete", session, "--confirmation", token);
-  }
-
-  private void previewTrashDelete(String session, String thread) throws Exception {
-    JsonNode preview = cli.ok("trash", "delete", session);
+  private void verifyDeletePreview(String session, String thread) throws Exception {
+    Path file = Files.writeString(cli.workdir().resolve("keep.txt"), "Keep host files");
+    JsonNode before = treeItem("sessions", session);
+    JsonNode preview = cli.ok("thread", "branch", "delete", thread);
     assertTrue(preview.required("confirmationRequired").asBoolean());
     assertFalse(preview.has("confirmation"));
-    assertEquals(List.of(session), ids(preview.required("sessions"), "id"));
-    assertEquals(List.of(thread), ids(preview.required("threads"), "id"));
+    var rejected =
+        cli.run(
+            "thread", "branch", "delete", thread, "--confirmation", UUID.randomUUID().toString());
+    assertTrue(rejected.error());
+    rejected.assertCapabilityFailure();
+    assertEquals(before, treeItem("sessions", session));
+    assertEquals("Keep host files", Files.readString(file));
   }
 
   private static LocalDate futureDate() {
@@ -528,13 +477,7 @@ final class CliBusinessWorkflow {
   }
 
   private void assertScheduleInWeb(JsonNode expected) throws Exception {
-    assertEquals(
-        expected, item(get(spacePath + "/schedules"), "id", expected.required("id").asString()));
-  }
-
-  private void assertInTrash(String session) throws Exception {
-    assertEquals(List.of(session), ids(cli.ok("trash", "list").required("sessions"), "sessionId"));
-    assertEquals(List.of(session), ids(get(spacePath + "/trash"), "sessionId"));
+    assertEquals(expected, item(get("/api/schedules"), "id", expected.required("id").asString()));
   }
 
   private JsonNode treeItem(String collection, String id) throws Exception {
@@ -542,15 +485,7 @@ final class CliBusinessWorkflow {
   }
 
   private JsonNode get(String path) throws Exception {
-    return request(path, false, 200);
-  }
-
-  private JsonNode request(String path, boolean post, int status) throws Exception {
-    var request = request(path);
-    if (post) {
-      request.POST(HttpRequest.BodyPublishers.noBody());
-    }
-    return send(request, status);
+    return send(request(path), 200);
   }
 
   private HttpRequest.Builder request(String path) {

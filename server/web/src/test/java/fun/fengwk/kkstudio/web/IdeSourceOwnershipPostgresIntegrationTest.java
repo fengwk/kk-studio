@@ -32,11 +32,9 @@ import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 import fun.fengwk.kkstudio.platform.daemon.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentShareService;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
 import fun.fengwk.kkstudio.studio.ChatSpaceService;
-import fun.fengwk.kkstudio.studio.ChatSpaceShares;
 
 import java.io.IOException;
 import java.util.Collections;
@@ -58,7 +56,7 @@ class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
 
   @Autowired private StudioAccountService accounts;
   @Autowired private ChatSpaceService spaces;
-  @Autowired private ChatSpaceShares shares;
+  @Autowired private EnvironmentShareService environmentShares;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private SpaceAccess chatSpaceAccess;
 
@@ -76,8 +74,8 @@ class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
     createEnvironment(ENV.value(), first.userId());
     Long spaceId = spaces.create(first.userId(), "IDE sharing").id();
     snapshots.accept(DAEMON, 1L, List.of(view(VIEW_A, null), view(VIEW_B, spaceId)));
-    spaces.putMember(first.userId(), spaceId, second.userId(), Role.MEMBER);
-    shares.share(first.userId(), spaceId, AssetKind.ENVIRONMENT, ENV.value());
+    spaces.putMember(first.userId(), spaceId, second.userId());
+    environmentShares.share(first.userId(), ENV.value(), second.userId());
     IdeBrowserSessionHandler handler =
         new IdeBrowserSessionHandler(
             tickets,
@@ -106,7 +104,7 @@ class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
     assertSession(handler, VIEW_A, secondCookie, HttpServletResponse.SC_UNAUTHORIZED);
     assertSession(handler, VIEW_B, firstCookie, HttpServletResponse.SC_UNAUTHORIZED);
 
-    shares.unshare(first.userId(), spaceId, AssetKind.ENVIRONMENT, ENV.value());
+    environmentShares.unshare(first.userId(), ENV.value(), second.userId());
     assertSession(handler, VIEW_B, secondCookie, HttpServletResponse.SC_FORBIDDEN);
     assertSession(handler, VIEW_A, firstCookie, HttpServletResponse.SC_OK);
 
@@ -130,10 +128,9 @@ class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
     createEnvironment(environmentId, first.userId());
     jdbc.update(
         """
-        insert into space_session (workspace_mode, group_id, space_id, session_id, position, environment_id, cwd, created_by_user_id)
-        values ('EXISTING',(select id from space_folder where kind='ROOT' and space_id=?),?, ?, 0, ?, '/work', ?)
+        insert into space_session (workspace_mode, folder_id, space_id, session_id, position, environment_id, cwd, created_by_user_id)
+        values ('EXISTING',null,?, ?, 0, ?, '/work', ?)
         """,
-        space.id(),
         space.id(),
         sessionId,
         environmentId,
@@ -141,7 +138,7 @@ class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
 
     assertTrue(chatSpaceAccess.visiblePlacement(first.userId(), sessionId).isPresent());
     assertFalse(chatSpaceAccess.visiblePlacement(second.userId(), sessionId).isPresent());
-    spaces.putMember(first.userId(), space.id(), second.userId(), Role.MEMBER);
+    spaces.putMember(first.userId(), space.id(), second.userId());
     assertTrue(chatSpaceAccess.visiblePlacement(second.userId(), sessionId).isPresent());
     assertFalse(chatSpaceAccess.canUseEnv(second.userId(), environmentId, space.id()));
   }

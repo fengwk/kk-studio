@@ -120,6 +120,10 @@ final class RealThreadControlScenario {
             "select id from agent where owner_user_id=? and name='default-assistant'",
             Long.class,
             AGENT_OWNER);
+    assertEquals(
+        1,
+        jdbc.update(
+            "update agent set cli_permissions='{READ,COLLABORATE}' where id=?", sourceAgent));
     Long targetAgent = nextId();
     assertEquals(
         1,
@@ -132,25 +136,20 @@ final class RealThreadControlScenario {
             targetAgent,
             sourceAgent));
     for (Long id : List.of(space, otherSpace)) {
+      spaces.putMember(actorId, id, AGENT_OWNER);
+    }
+    for (Long agent : List.of(sourceAgent, targetAgent)) {
       jdbc.update(
-          "insert into space_member (space_id, user_id, role) values (?, ?, 'MEMBER')",
-          id,
-          AGENT_OWNER);
-      for (Long agent : List.of(sourceAgent, targetAgent)) {
-        jdbc.update(
-            "insert into space_agent (space_id, agent_id, shared_by_user_id) values (?, ?, ?)",
-            id,
-            agent,
-            AGENT_OWNER);
-      }
+          "insert into agent_share(agent_id,user_id,cli_permissions) values (?,?,'{READ,COLLABORATE}')",
+          agent,
+          actorId);
     }
     try (var cli =
         open.open(temp, actor, space, sourceAgent, "thread-controls", "workspace", null)) {
       jdbc.update(
-          "insert into space_environment (space_id, environment_id, shared_by_user_id) values (?, ?, ?)",
-          space,
+          "insert into environment_share(environment_id,user_id) values (?,?)",
           cli.environment().value(),
-          actorId);
+          AGENT_OWNER);
       var fixture = new Fixture(cli, actorId, space, otherSpace, sourceAgent, targetAgent);
       assertAll(
           "real kk-cli Thread controls",
@@ -360,11 +359,11 @@ final class RealThreadControlScenario {
         AcceptancePreflight.IDENTITY);
     jdbc.update(
         """
-        insert into space_session (workspace_mode, group_id, space_id, session_id, position,
+        insert into space_session (workspace_mode, folder_id, space_id, session_id, position,
            environment_id, cwd, created_by_user_id)
-        select 'EXISTING', g.id, g.space_id, ?,
-           (select coalesce(max(s.position)+1, 0) from space_session s where s.group_id=g.id),
-           ?, ?, ? from space_folder g where g.space_id=? and g.kind='ROOT'
+        select 'EXISTING', null, id, ?,
+           (select coalesce(max(s.position)+1, 0) from space_session s where s.space_id=g.id and s.folder_id is null),
+           ?, ?, ? from space g where g.id=?
         """,
         session,
         cli.environment().value(),

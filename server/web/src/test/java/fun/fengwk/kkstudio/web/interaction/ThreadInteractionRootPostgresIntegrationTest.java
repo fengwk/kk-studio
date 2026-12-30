@@ -105,7 +105,6 @@ import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
 import fun.fengwk.kkstudio.platform.harness.dto.InteractionDTO;
@@ -332,7 +331,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     }
   }
 
-  /** HTTP lists and WebSocket hints share user visibility, including archived spaces. */
+  /** HTTP lists and WebSocket hints share user visibility. */
   @Test
   void interactionListsAndHintsAreIsolatedByUser() throws Exception {
     var admin =
@@ -342,24 +341,21 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     var own = seedStandaloneRoot(false, "{}", true, true, false);
     var other = seedStandaloneRoot(false, "{}", true, true, false);
     var unplaced = seedStandaloneRoot(false, "{}", true, true, false);
-    Long archived = bindChatSpace(own.sessionId());
+    Long owned = bindChatSpace(own.sessionId());
     var viewerPrincipal = accounts.authenticate(viewer.token()).orElseThrow();
     Long visible = bindChatSpace(viewerPrincipal, other.sessionId());
-    jdbc.update(
-        "update space set updated_at = current_timestamp, archived_at = now(), title = 'Archived interaction space' where id = ?",
-        archived);
 
     try (var client = HttpClient.newHttpClient()) {
       var adminPage = getInteractionPage(client, admin.token(), "", 200);
       assertEquals(1, adminPage.get("items").size());
-      var archivedItem =
+      var ownedItem =
           adminPage
               .get("items")
               .valueStream()
               .filter(item -> own.threadId().toString().equals(item.get("rootThreadId").asText()))
               .findFirst()
               .orElseThrow();
-      assertEquals(archived.toString(), archivedItem.get("spaceId").asText());
+      assertEquals(owned.toString(), ownedItem.get("spaceId").asText());
       assertTrue(
           adminPage
               .get("items")
@@ -407,33 +403,31 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
   void interactionPagesMatchPerSessionVisibility() {
     var viewerId = accounts.create("page-viewer", "interaction-page-test", StudioRole.USER).id();
     var viewer = new StudioPrincipal(viewerId, StudioRole.USER);
-    var archived = seedStandaloneRoot(false, "{}", true, true, false);
-    Long archivedSpace = bindChatSpace(archived.sessionId());
-    chatSpaces.putMember(principal.userId(), archivedSpace, viewerId, Role.MEMBER);
-    jdbc.update(
-        "update space set updated_at = current_timestamp, archived_at = now() where id = ?",
-        archivedSpace);
+    var owned = seedStandaloneRoot(false, "{}", true, true, false);
+    Long ownedSpace = bindChatSpace(owned.sessionId());
+    chatSpaces.putMember(principal.userId(), ownedSpace, viewerId);
+    chatSpaces.transfer(principal.userId(), ownedSpace, viewerId, 0);
 
     var nonMember = seedStandaloneRoot(false, "{}", true, true, false);
     bindChatSpace(nonMember.sessionId());
     var removedMember = seedStandaloneRoot(false, "{}", true, true, false);
     Long removedSpace = bindChatSpace(removedMember.sessionId());
-    chatSpaces.putMember(principal.userId(), removedSpace, viewerId, Role.MEMBER);
+    chatSpaces.putMember(principal.userId(), removedSpace, viewerId);
     chatSpaces.removeMember(principal.userId(), removedSpace, viewerId);
     var unplaced = seedStandaloneRoot(false, "{}", true, true, false);
 
     var member = seedStandaloneRoot(false, "{}", true, true, false);
     Long memberSpace = bindChatSpace(member.sessionId());
-    chatSpaces.putMember(principal.userId(), memberSpace, viewerId, Role.MEMBER);
-    var candidates = new ArrayList<>(List.of(archived, nonMember, removedMember, unplaced, member));
+    chatSpaces.putMember(principal.userId(), memberSpace, viewerId);
+    var candidates = new ArrayList<>(List.of(owned, nonMember, removedMember, unplaced, member));
     for (int position = 1; position < 200; position++) {
       var seed = seedStandaloneRoot(false, "{}", true, true, false);
       candidates.add(seed);
       jdbc.update(
           """
-          insert into space_session (workspace_mode, group_id,
+          insert into space_session (workspace_mode, folder_id,
               space_id, session_id, position, environment_id, cwd, created_by_user_id
-          ) select 'EXISTING', group_id, space_id, ?, ?, environment_id, cwd, created_by_user_id
+          ) select 'EXISTING', folder_id, space_id, ?, ?, environment_id, cwd, created_by_user_id
             from space_session where session_id = ?
           """,
           seed.sessionId(),
@@ -450,14 +444,12 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
                         .placement(seed.sessionId())
                         .filter(
                             placement ->
-                                chatSpaceRelations
-                                    .membership(placement.spaceId(), viewerId)
-                                    .isPresent())
+                                chatSpaceRelations.membership(placement.spaceId(), viewerId))
                         .isPresent())
             .map(seed -> seed.threadId().toString())
             .toList();
     assertEquals(201, expected.size());
-    assertEquals(archived.threadId().toString(), expected.getFirst());
+    assertEquals(owned.threadId().toString(), expected.getFirst());
 
     var actual = new ArrayList<String>();
     String cursor = null;
@@ -490,7 +482,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     accounts.create("exit-viewer", "exit-viewer-test", StudioRole.USER);
     var login = accounts.login("exit-viewer", "exit-viewer-test");
     var viewer = accounts.authenticate(login.token()).orElseThrow();
-    chatSpaces.putMember(principal.userId(), space, viewer.userId(), Role.MEMBER);
+    chatSpaces.putMember(principal.userId(), space, viewer.userId());
     Long toolId = attachWaiting(threadId, false, "{}");
     Long startId = toolInvocation(toolId).turnStartEntryId();
     List<ExecutionExitFact> exits =
@@ -777,7 +769,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     // 另一个空间成员携带相同 decisionId 与 decision 也不能重放原决定人的审批。
     var otherDecider =
         accounts.create("another-decider", "workspace-interaction-test", StudioRole.USER);
-    chatSpaces.putMember(principal.userId(), workspaceId, otherDecider.id(), Role.MEMBER);
+    chatSpaces.putMember(principal.userId(), workspaceId, otherDecider.id());
     var otherDeciderPrincipal = new StudioPrincipal(otherDecider.id(), StudioRole.USER);
     DomainException crossActorApproval =
         assertThrows(
@@ -802,7 +794,8 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     var successor =
         accounts.create(
             "interaction-space-owner", "interaction-space-owner-password", StudioRole.USER);
-    chatSpaces.putMember(principal.userId(), workspaceId, successor.id(), Role.OWNER);
+    chatSpaces.putMember(principal.userId(), workspaceId, successor.id());
+    chatSpaces.transfer(principal.userId(), workspaceId, successor.id(), 0);
     chatSpaces.removeMember(principal.userId(), workspaceId, principal.userId());
     FutureTask<Void> barrier = new FutureTask<>(() -> null);
     postCommitDispatcher.submit("ThreadInteractionRootPostgresIntegrationTest barrier", barrier);
@@ -882,7 +875,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     // 另一个有权限的成员也不能重放原用户提交，即使提交 ID 和答案完全相同。
     var otherMember =
         accounts.create("another-answerer", "workspace-interaction-test", StudioRole.USER);
-    chatSpaces.putMember(principal.userId(), workspaceId, otherMember.id(), Role.MEMBER);
+    chatSpaces.putMember(principal.userId(), workspaceId, otherMember.id());
     var otherPrincipal = new StudioPrincipal(otherMember.id(), StudioRole.USER);
     DomainException otherActor =
         assertThrows(
@@ -1493,11 +1486,10 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     Long environmentId = bindEnvironment(principal.userId(), "space-env-" + UUID.randomUUID());
     jdbc.update(
         """
-        insert into space_session (workspace_mode, group_id,
+        insert into space_session (workspace_mode, folder_id,
             space_id, session_id, position, environment_id, cwd, created_by_user_id
-        ) values ('EXISTING',(select id from space_folder where kind='ROOT' and space_id=?),?, ?, 0, ?, '/work', ?)
+        ) values ('EXISTING',null,?, ?, 0, ?, '/work', ?)
         """,
-        spaceId,
         spaceId,
         sessionId,
         environmentId,

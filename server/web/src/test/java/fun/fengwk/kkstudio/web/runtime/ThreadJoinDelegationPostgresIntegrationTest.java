@@ -2257,11 +2257,10 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
             ignored ->
                 jdbc.update(
                     """
-                    insert into space_session (workspace_mode, group_id,
+                    insert into space_session (workspace_mode, folder_id,
                         space_id, session_id, position, environment_id, cwd, created_by_user_id)
-                    values ('EXISTING',(select id from space_folder where kind='ROOT' and space_id=?),?, ?, ?, ?, '/workspace', ?)
+                    values ('EXISTING',null,?, ?, ?, ?, '/workspace', ?)
                     """,
-                    spaceId,
                     spaceId,
                     sessionId,
                     position,

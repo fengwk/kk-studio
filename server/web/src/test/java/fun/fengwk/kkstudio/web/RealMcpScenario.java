@@ -11,7 +11,6 @@ import tools.jackson.databind.json.JsonMapper;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.role.StudioRole;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
 import fun.fengwk.kkstudio.studio.ChatSpaceService;
 import fun.fengwk.kkstudio.web.EnvironmentExecProcessIntegrationTest.CapabilityOutcome;
 
@@ -58,7 +57,7 @@ final class RealMcpScenario {
     var actor = accounts.create("mcp-execution-actor", password, StudioRole.USER).id();
     var login = accounts.login("mcp-execution-actor", password);
     var space = spaces.create(owner, "MCP acceptance").id();
-    spaces.putMember(owner, space, actor, Role.MEMBER);
+    spaces.putMember(owner, space, actor);
     try (var peer = new LoopbackMcp();
         var cli =
             fixture.openRealCli(

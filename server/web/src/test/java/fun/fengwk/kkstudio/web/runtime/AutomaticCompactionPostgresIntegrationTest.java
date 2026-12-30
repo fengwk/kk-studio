@@ -62,12 +62,12 @@ import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.role.StudioRole;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentShareService;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentShareService;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
 import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
@@ -75,7 +75,6 @@ import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsService;
 import fun.fengwk.kkstudio.studio.ChatSpaceService;
 import fun.fengwk.kkstudio.studio.ChatSpaceSessionCreation;
-import fun.fengwk.kkstudio.studio.ChatSpaceShares;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.web.StudioAccountFilter;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
@@ -128,7 +127,8 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
   @Autowired private ThreadProcessor threadProcessor;
   @Autowired private ToolProcessor toolProcessor;
   @Autowired private ProgrammableModelGateway gateway;
-  @Autowired private ChatSpaceShares chatSpaceShares;
+  @Autowired private EnvironmentShareService environmentShares;
+  @Autowired private AgentShareService agentShares;
   @Autowired private ModelProcessor modelProcessor;
   @Autowired private SystemSettingsService settings;
   @Autowired private EnvironmentHostQueries hostQueries;
@@ -249,8 +249,10 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
         accounts.create("overflow-member", WebAccountTestFixture.ADMIN_PASSWORD, StudioRole.USER);
     var other =
         accounts.create("other-member", WebAccountTestFixture.ADMIN_PASSWORD, StudioRole.USER);
-    chatSpaces.putMember(actorId, pending.spaceId(), member.id(), Role.MEMBER);
-    chatSpaces.putMember(actorId, pending.spaceId(), other.id(), Role.MEMBER);
+    chatSpaces.putMember(actorId, pending.spaceId(), member.id());
+    environmentShares.share(actorId, environmentId, member.id());
+    agentShares.share(actorId, agentId, member.id());
+    chatSpaces.putMember(actorId, pending.spaceId(), other.id());
     var cookie =
         new Cookie(
             "studio_session",
@@ -347,8 +349,6 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
 
   private CreatedThread createThread() throws Exception {
     var space = chatSpaces.create(actorId, "automatic compaction " + UUID.randomUUID());
-    chatSpaceShares.share(actorId, space.id(), AssetKind.ENVIRONMENT, environmentId);
-    chatSpaceShares.share(actorId, space.id(), AssetKind.AGENT, agentId);
     return createThread(space.id());
   }
 

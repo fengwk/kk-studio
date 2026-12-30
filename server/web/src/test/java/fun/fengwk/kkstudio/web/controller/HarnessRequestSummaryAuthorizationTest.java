@@ -33,7 +33,6 @@ import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessVisibility;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
 import fun.fengwk.kkstudio.platform.harness.builtin.query.RequestSummaryService;
 import fun.fengwk.kkstudio.platformtest.harness.HarnessRuntimeTestFixtures;
 import fun.fengwk.kkstudio.studio.ChatSpaceService;
@@ -97,7 +96,7 @@ class HarnessRequestSummaryAuthorizationTest extends WebPostgresTestSupport {
                 DomainException.class, () -> service.previewHistorical(principal, session, answer))
             .reason());
 
-    spaces.putMember(owner, space, principal.userId(), Role.MEMBER);
+    spaces.putMember(owner, space, principal.userId());
     assertEquals(2, service.getThreadRequestSummary(principal, thread).getMessages().size());
     var preview = service.previewHistorical(principal, session, answer);
     assertEquals(1, preview.getMessages().size());
@@ -124,10 +123,9 @@ class HarnessRequestSummaryAuthorizationTest extends WebPostgresTestSupport {
         placed ->
             jdbc.update(
                 """
-            insert into space_session (workspace_mode, group_id, space_id, session_id,
+            insert into space_session (workspace_mode, folder_id, space_id, session_id,
                 position, environment_id, cwd, created_by_user_id)
-            select 'EXISTING', id, space_id, ?, 0, ?, '/workspace', ?
-            from space_folder where space_id = ? and kind = 'ROOT'
+            select 'EXISTING', null, id, ?, 0, ?, '/workspace', ? from space where id = ?
             """,
                 placed,
                 environment,

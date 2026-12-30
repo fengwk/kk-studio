@@ -13,12 +13,16 @@ public final class WebTestIds {
     return IDS.getAndIncrement();
   }
 
-  public static void groups(JdbcTemplate jdbc, Long spaceId) {
+  public static void insertSpace(JdbcTemplate jdbc, Long spaceId, Long owner, String title) {
     jdbc.update(
-        "insert into space_folder(id,space_id,kind,name) values (?,?,'ROOT','Root'),(?,?,'TRASH','Trash')",
-        nextId(),
+        """
+        with created as (
+          insert into space(id, title, owner_user_id) values (?, ?, ?) returning id, owner_user_id
+        )
+        insert into space_member(space_id, user_id) select id, owner_user_id from created
+        """,
         spaceId,
-        nextId(),
-        spaceId);
+        title,
+        owner);
   }
 }
