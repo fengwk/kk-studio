@@ -79,14 +79,15 @@ L1 提供有效节点的内部地址，回收节点时不锁定或删除 `enviro
 | --- | --- | --- |
 | `UserDisabled` | L2 账号服务 | `userId`；刷新空间访问状态，停止已失去资格的执行。环境节点直接订阅 `studio_account_disabled` 并复核本机连接 |
 | `PlatformAccountEnabledEvent` | L2 账号服务 | `userId`；刷新空间访问状态。定时任务到期时自行校验资格，停用和恢复均保留闹钟 |
-| `AssetUnavailable` | L2 环境 / 目录服务 | `type`（`ENVIRONMENT` / `AGENT`）、`assetId`、`ownerId`、`sharedSpaceIds`（Agent 删除前被共享到的空间，用于刷新这些空间的技能；环境删除时为空） |
+| `AssetUnavailable` | L2 环境 / 目录服务 | `type`（`ENVIRONMENT` / `AGENT`）、`assetId`、`ownerId` |
+| `DirectShareRevoked` | L2 直接共享服务 | `type`、`assetId`、`ownerId`、`userId`，定位失去直接使用权的用户 |
 | `AgentDelegationRemoved` | L2 目录服务 | `ownerId`、`parentAgentId`、`removedSubagentIds`（列表） |
-| `ScopeAccessChanged` | ChatSpace | `scopeId`、可空的 `removedMemberId` 和 `assetOwnerId`、`revokedAgentIds`、`revokedEnvironmentIds` |
+| `ScopeAccessChanged` | Studio 模块 | `scopeId`、`removedMemberId` |
 
 领域事件通常在源事务内发布，提交后（`AFTER_COMMIT`）才调用匹配的监听器。没有事务时直接调用。`@Order` 决定监听器的调用顺序，不保证所有后台任务依次完成：
 
-- 技能刷新监听器先在回调中找出受影响的环境，再交给独立的两个工作线程，最多排队 256 项。慢速上传不会阻塞执行撤权。
-- ChatSpace 和 Harness 把后续处理提交到同一个单线程队列，按实际入队顺序逐项执行，各自使用独立短事务。发布方不等待任务结束。具体顺序和失权判定见[执行资格与授权代次](l3-harness-platform-spec.md#执行资格与授权代次)。
+- 技能包更新另走配置刷新路径：源事务内更新引用环境的版本，提交后交给独立的两个工作线程，最多排队 256 项。慢速上传不会阻塞执行撤权。
+- Studio 模块和 Harness 把后续处理提交到同一个单线程队列，按实际入队顺序逐项执行，各自使用独立短事务。发布方不等待任务结束。具体顺序和失权判定见[执行资格与授权代次](l3-harness-platform-spec.md#执行资格与授权代次)。
 
 单线程队列最多等待 256 项。处理失败或队列已满、关闭导致拒绝时，节点记录日志，不回滚源事务、不阻止后续处理、不重放。专用线程的生命周期先于撤权事件发布组件启动，晚于这些组件停止。节点关闭时最多等待 5 秒处理队列中的任务；超时后记录并丢弃尚未开始的任务，并请求中断正在运行的任务。
 

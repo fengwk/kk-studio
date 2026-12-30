@@ -26,10 +26,10 @@ KK Studio 在 PostgreSQL 中维护内置账号（`user_account`）与登录会�
 
 ### 账号恢复与旧执行的授权判定
 
-账号恢复不会重新授权停用前的执行。只有从启用转为停用时，账号才从全局序列取得新的 `authorization_epoch`，表示上一次停用的序号。恢复账号不会把它改回去。即使停用和恢复发生在同一毫秒，平台也能区分前后的执行。
+停用和恢复对登录、连接与执行有不同影响。仅启用转停用时，[账号持久化](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/account/StudioAccountRepository.java)从 `account_disable_sequence` 取得新的 `authorization_epoch`。恢复不回退该值，也不恢复已吊销的登录会话。
 
 - **连接**记录准入时环境所有者的账号代次。代次不相等时，旧连接失效。
-- **回合**记录接纳时全局序列的当前值。复核账号时只比较本回合依赖的账号；任一账号的停用序号大于记录值，旧回合就失权。其他账号停用不会中断它。
+- **回合**复核发起人、Agent 所有者与环境所有者当前是否启用，以及成员、委派和直接共享关系。若复核前已恢复，单凭过去的停用不判失权；已停止的回合不会自动重启。
 - **定时任务**跳过触发时间不晚于账号恢复时间的执行，账号服务不改写路由或定时任务闹钟。
 - **共享资产**：目录、环境和执行协调层按资产归属、删除状态及所有者是否启用判断可用性。
 
@@ -74,7 +74,7 @@ KK Studio 在 PostgreSQL 中维护内置账号（`user_account`）与登录会�
 
 Server 对 Builtin 工具读取 `tool.permission` 快照，先匹配 `*` 键下的全局规则，再匹配工具名下的规则。普通候选和绝对文件路径按最后一条匹配决定；命令会按可识别的段检查，已匹配的 `deny` 不被后续规则抵消，识别为需原样审批的命令不会仅凭 `allow` 放行。路径规则匹配宿主根坐标，不使用 Server 本机目录，也不代替宿主的实际路径校验。Builtin Direct Tool 由 Server 调用账号当前可用的插件工具，也经过工具权限预检；内核的 Job 工具不走这组匹配规则。
 
-执行期 `kk-cli` 使用 Daemon 注入的短期 IPC 句柄。转给 Server 的业务操作按实际执行用户和有效目标空间走同一业务授权，不从 Shell 审批继承权限。允许代办其他执行的审批不等于允许当前执行自批。垃圾箱操作要求空间 Owner，永久删除还要求业务确认；系统 `ADMIN` 不代替空间 Owner。
+执行期 `kk-cli` 使用 Daemon 注入的短期 IPC 句柄。转给 Server 的业务操作按实际执行用户和有效目标空间走同一业务授权，不从 Shell 审批继承权限。允许代办其他执行的审批不等于允许当前执行自批。删除等高风险 CLI 操作另需登录用户在 Web 确认；系统 `ADMIN` 不代替空间 Owner。
 
 ### Job 等待提醒
 
@@ -90,13 +90,15 @@ Builtin 回合结束且分支进入 `WAITING` 时，内核按进入等待时的�
 
 [同步服务](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/configsync/ConfigSyncService.java)在核对冲突后重新规划，宿主在事务外检查启用插件的出站目标。确认保留的冲突也会出现在结果的 `skipped` 中，但单凭这些冲突不要求 `allowPartial`。
 
-有待写入项时，[导入服务](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/configsync/ConfigSyncApplier.java)在同一事务内取得共用的 PostgreSQL 咨询锁，先锁定依赖的已有 Agent，再处理 Provider、模型、环境、Agent 和插件配置。即使两次导入只创建新资产，写入阶段也会[串行执行](../../../server/platform/runtime/src/test/java/fun/fengwk/kkstudio/platform/configsync/ConfigSyncImportLockPostgresIntegrationTest.java)。
+有待写入项时，[导入服务](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/configsync/ConfigSyncApplier.java)在同一事务内取得共用的 PostgreSQL 咨询锁，先锁定依赖的已有 Agent，再处理 Provider、模型、技能包、MCP、环境、Agent 和插件配置。即使两次导入只创建新资产，写入阶段也会[串行执行](../../../server/platform/runtime/src/test/java/fun/fengwk/kkstudio/platform/configsync/ConfigSyncImportLockPostgresIntegrationTest.java)。
 
 ### Agent 与技能如何按名称匹配
 
 - 内置 Agent 用名称标识。本地 Agent 的选择、排序和冲突判断使用「环境名/Agent 名称」，定义中的 `environmentName` 在导入环境后解析为 ID。子代理引用写裸名称只匹配内置 Agent，本地 Agent 必须写 `{name, environment}`。缺少子代理时，引用它的条目列入 `skipped`，`reason` 指明缺失名称。
 - 已删除环境上的本地 Agent 及直接或间接依赖它的父 Agent 不进入可选清单，全选也不会导出。显式请求这些条目返回 `AGENT_ENVIRONMENT_UNAVAILABLE`，需先重新绑定环境。不会改用同名内置 Agent。
-- `skills` 按选择顺序导出名称，`useProjectSkills` 和 `allowDelegation` 仅在开启时写入。导入时省略表示关闭。`allowDelegation` 只允许所有者本人发起跨会话委派，不授予内部子 Agent 权限。不导出宿主程序、技能仓库、令牌或技能文件。导入按当前用户技能库精确匹配名称；缺失技能单独列为跳过项，确认部分导入后保留 Agent 和其余技能。
+- 两种 Agent 均导出 `cliPermissions`，省略默认 `READ`。不交换共享关系或受领人的权限选择。
+- 环境以 `mcpServerNames` 和 `skillPackageNames` 有序引用本人资产，名称不能重复、空白或带首尾空白。导出环境一并纳入这些依赖。`variablesRequired` 标识需要补配普通变量，不传变量值。`mcpServers` 只带 `name` 与公开 `config`。
+- `skillPackages` 交换 `name`、`description`、`repository`、`branch`、`commitId` 和 `includePatterns`，不含令牌、包变量和文件。实际导入在事务外重新读取并暂存待创建的包；仓库不可读或提交不一致不能以部分导入绕过。环境、MCP 和包定义拒绝不支持的字段。
 
 ### 管理员系统设置与 YAML 限制
 

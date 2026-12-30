@@ -11,7 +11,7 @@
 | 分组 | 核心表 | 职责 |
 | --- | --- | --- |
 | **公共历史与线程** | `harness_session`、`harness_entry`、`harness_thread`、`harness_thread_command` | 不可变分支树历史（含 `path_turn_count` / `path_tool_call_count`）、线程控制与 `yolo_enabled_by_user_id`、带 `submitted_by_user_id` 的命令邮箱 |
-| **冻结执行授权** | `harness_control_authorization` | 接纳事务按 `control_id` 一次写入发起人、空间、Agent 与所有者、Driver、有效放置、委派链和授权代次；Entry 与命令只保存引用。以原 Session／Thread 为锚，同根压缩子 Thread 可复用，不得跨 Session 或执行根借用。随锚定 Thread 删除 |
+| **冻结执行授权** | `harness_control_authorization` | 接纳事务按 `control_id` 一次写入发起人、空间、Agent 与所有者、Driver、有效放置、委派链；Entry 与命令只保存引用。以原 Session／Thread 为锚，同根压缩子 Thread 可复用，不得跨 Session 或执行根借用。随锚定 Thread 删除 |
 | **工作区检查点** | `workspace_checkpoint` | 以 `turn_end_entry_id` 标识一次采集，记录提交或不可用原因；两者均空时仍待处理 |
 | **工具、委派与实时** | `harness_tool_invocation`、`harness_thread_join`、`realtime_subscription` | 工具 8 态与审批/输入载荷、父子线程持久 Join 契约（`invocation_id` 为子代理工具调用或压缩分支的发起身份，无外键）、跨节点实时订阅租约 |
 | **后台任务与等待** | `harness_shell_job`、`harness_job_wait` | Shell 任务登记、期限、取消意图与终态，结果已投递且远端退出已确认后删除；Builtin 等待预约按父 Thread 保存，不是运行状态 |
@@ -80,27 +80,28 @@ flowchart TD
 
 **按会话删除 Entry（`delete(sessionId)`）**：先驱逐当前事务中属于该根 Session 的路径缓存项，再执行单条 `delete from harness_entry where session_id = ?` 删除该 Session 全部分支的 Entry 并返回删除行数。自引用外键 `fk_harness_entry_parent` 为 `ON DELETE NO ACTION`，由 PostgreSQL 在语句结束时检查。调用方须先清理引用这些 Entry 的外部行（Thread `head_entry_id`、命令、工具调用、模型调用与 Join 等）。
 
-`SessionDeletion` 在删除关联数据、删除 Thread 族行（Join、命令、停止回执、工具、Shell 任务、Driver 私有行、退出记录与 Thread 行）并释放引用后，按 Session 顺序逐个先删 Entry 再删 `harness_session`。若仍有外部行引用导致外键冲突，语句失败并回滚事务内全部先前变更；其他 Session 的 Entry 不被删除。
+`SessionDeletion.deleteBranch` 以公开分支为入口，锁定执行树和涉及的 Session，复核删除范围，再删除关联的 Join、命令、停止回执、工具、Shell 任务、Driver 私有行、退出记录与 Thread 行。保留其他分支的 Session 只裁剪不再可达的历史；最后一个公开分支删除时才释放该会话引用、删除全部 Entry 和 `harness_session`。独立 Fork 的历史不随来源删除。外键冲突回滚整个事务。
 
 ## 执行准备与任务分发
 
 ### 技能库与同步
 
-`/api/platform/skill-repositories` 只管理登录用户的技能库。`GET` 按地址列出仓库及技能；令牌只返回 `configured`。`POST /preview` 接收 `repositoryId`、`repository`、`branch`、`accessToken`。新增必填地址（`owner/repo`、HTTPS 或 SSH 形式，统一为 HTTPS），分支缺省或为空取默认分支，令牌可省略或 SET。已有仓库按 ID 读取，地址不可改，分支缺省或为空沿用现值，令牌也可 SET 或 CLEAR。预览返回提交、已有版本、各路径的状态（`AVAILABLE`、`UNCHANGED`、`CHANGED`、`REMOVED`）和引用 Agent。
+`/api/platform/skill-packages` 仅管理登录用户的包。`GET` 列表与 `GET /{id}` 详情返回包定义、版本、令牌配置态和 `envKeys`，不返回令牌或变量值。
 
-- `POST` 保存另传 `selectedPaths`（全部保留路径，根为 `.`），非空必传 `commitId`，已有仓库必传 `expectedVersion`。重新拉取发现提交变化报 `SKILL_REPOSITORY_CHANGED`。已有仓库空选择表示删除（204），其他成功返回 200 和仓库。`confirmedRemovals` 必须准确列出所有待删 `skillId` 及引用它的 `agentIds`，不符返回 409 `SKILL_REMOVAL_NOT_CONFIRMED` 和 `errors.removals`。
+- `POST /preview` 接收 `packageId`、`repository`、`branch`、`accessToken`、`includePatterns`。新增必填地址（`owner/repo`、HTTPS 或 SSH 形式，统一为 HTTPS），分支缺省或为空取默认分支，令牌可省略或 SET。已有包按 ID 读取，地址不可改（`SKILL_REPOSITORY_ADDRESS_IMMUTABLE`），分支缺省或为空沿用现值，令牌也可 SET 或 CLEAR。预览返回仓库、分支、提交、版本、模式与技能列表。
+- `includePatterns` 最多 128 项，去重后按技能名称整串匹配，区分大小写，取并集。`*` 匹配任意长度、`?` 匹配一个 Unicode 码点，其他字符按字面匹配。新建省略或显式传空数组取 `*`，更新省略沿用。模式与包名均限 1–128 码点，拒绝首尾空白、控制符及行段分隔符；包名另保留 `builtin`（不分大小写）。
+- `POST` 保存另传 `name`、`commitId`（40 或 64 位小写十六进制），可传 `description`（最多 4096 个 UTF-16 单元，禁 NUL）、`env`（按键 `SET`、`KEEP`、`CLEAR`）。仅更新必传 `expectedVersion`。重新拉取发现提交不符报 `409 SKILL_REPOSITORY_CHANGED`；未匹配任何技能拒绝保存。每位用户的包名和仓库地址分别唯一。
+- `DELETE /{id}?expectedVersion=` 在锁内复核版本，仍被环境引用报 `409 SKILL_PACKAGE_IN_USE`，删除成功释放 Blob 引用并返回 204。
 - 拉取限时 120 秒，校验公网地址后固定 DNS 结果，禁用代理、重定向和宿主凭据。等待 DNS 时超时或被中断，调用方立即收到 `SKILL_SOURCE_TIMEOUT` 或 `SKILL_SOURCE_CANCELLED`。
 - 每个节点有 4 个仓库读取名额，全部占用时新请求立即返回 503 `SKILL_SOURCE_BUSY`。每次读取占用一个名额，直至读取退出且已提交的 DNS 查询结束（成功或失败）。
 - 下载限制 64 MiB，展开最多 128 MiB、4096 个文件、12 层目录、128 个技能。每个技能最多 512 个文件和 16 MiB，`SKILL.md` 最多 64 KiB。临时目录在读取结束时删除。
-- 在事务外读取并暂存变化的包。写事务锁所有者技能库、复核版本，按 ID 先锁相关 Agent 再锁待删技能，重读引用后写入。Agent 创建和更新要求 `skillIds`（同所有者、无重复、最多 128 项）和 `useProjectSkills`，写入时先锁 Agent 再锁技能。名称按用户区分大小写唯一。
+- [包服务](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/skill/SkillPackageService.java)在事务外读取提交树并暂存 ZIP。写事务锁所有者、复核版本，锁定暂存上传和涉及的 Blob，写入包、保留新引用、删除暂存记录；更新时释放旧引用并通知引用环境刷新配置。
 
-**同步到宿主。** 环境同步由连接所在节点执行，不在数据库事务内等待网络。Daemon 获得环境锁并发来清单后，Server 在同一只读快照中计算可保留集合：环境所有者以及共享该环境的未归档空间成员各自未删除 Agent 勾选的技能，加上环境所有者所在未归档空间里被共享的未删除 Agent 及其可委派子 Agent（传递闭包）勾选的技能；停用账号的技能不保留。
-
-必需 ID 失权报 `SKILL_NOT_ALLOWED`；安装失败报 `SKILL_INSTALL_FAILED`，不启动本轮。只读清单限时 30 秒，同步限时 180 秒，跨节点调用各多留 30 秒。超时报 `SKILL_SYNC_TIMEOUT`，不自动重放。
+**同步到宿主。** [连接节点](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration/relay/SkillRelay.java)在事务外等待宿主清单，按环境当前绑定计算计划。按 ID 对照名称、大小、SHA-256，缺失或不匹配的包传输安装，未选包不保留。单包上限 40 MiB；无效包、不可用包、安装失败分别为 `SKILL_PACKAGE_INVALID`、`SKILL_PACKAGE_UNAVAILABLE`、`SKILL_INSTALL_FAILED`。只读清单限时 30 秒，同步限时 180 秒，跨节点调用各多留 30 秒。超时报 `SKILL_SYNC_TIMEOUT`，不自动重放。
 
 ### 本地 Agent 的目标与技能
 
-创建空会话、保存定时任务及准备执行时，Local 目标必须匹配 `agent.environmentId`，绑定错误返回 `LOCAL_ENVIRONMENT_MISMATCH`。权限仍分别核验。有选中技能或启用项目技能时，在指定环境与目录请求 `skillsOnly=true`，把按返回顺序渲染的追加文本和运行时能力写入准备结果；准备结果随回合保存在 `local_thread_binding`，首轮运行中即可读取能力，配置指纹变化时不续接或压缩旧会话。线程快照只在当前或最近一次自有回合由 Local 执行时返回这些能力。另选的模型不写入准备结果，由 Local 驱动在生成计划时应用，因此发消息和压缩得到相同的配置指纹。`append_system_prompt` 独立于用户输入和历史交接，仅变更技能正文且清单字节相同时不因该变化重开会话。
+创建空会话、保存定时任务及准备执行时，Local 目标必须匹配 `agent.environmentId`，绑定错误返回 `LOCAL_ENVIRONMENT_MISMATCH`。权限仍分别核验。[回合准备](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/task/TurnPreparation.java)对有环境的 Builtin 非压缩回合读取宿主规则和技能上下文。Local 探测原生运行时，不请求项目技能清单；保存运行时版本、设置、能力和平台提示，不改写原生技能发现。显式原生权限参数使 `approvals` 为假。准备结果随回合保存在 `local_thread_binding`，首轮运行中即可读取能力，配置指纹变化时不续接或压缩旧会话。线程快照只在当前或最近一次自有回合由 Local 执行时返回这些能力。另选的模型由 Local 驱动在生成计划时应用，不写入准备结果。压缩要求 `compact` 能力，否则 `MANUAL_COMPACTION_UNAVAILABLE`。准备后在写事务中复核发起人、空间、位置和目标，不符报 `TURN_AUTHORIZATION_CHANGED`；其余选择或环境配置变化报 `TURN_SELECTION_CHANGED`。
 
 ### `WorkTargetType` 锁序与职责
 
@@ -141,24 +142,17 @@ flowchart TD
 
 ### 执行资格与授权代次
 
-授权代次是数据库序列 `studio_authorization_epoch` 的值，不是时间戳、分支版本或进程 ID。按[执行授权检查](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/access/ExecutionGrants.java)，逐项比较回合所依赖的授权，不要求当前全局序号等于接纳时的值。
+[执行授权检查](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/access/ExecutionGrants.java)按冻结的回合身份查询当前事实，不比较业务授权代次。账号停用序号只用于区分连接资格，不能代替执行检查；远端执行代次用于标识一次实际派发。
 
-| 对象 | 取值与判定 |
-| --- | --- |
-| **账号代次** | [账号持久化](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/account/StudioAccountRepository.java)仅在启用转停用时从序列取新值。恢复保留该值，不能恢复停用前的执行资格 |
-| **关系代次** | 成员、共享和委派关系每次新建都从 `studio_authorization_epoch` 取新序号；修改角色、重复共享、更新 Agent 时保留的委派边不改变已有行的序号。撤销直接删除关系，不依赖事件携带序号 |
-| **接纳代次** | 新回合在持有授权锁时读取 `coalesce(pg_sequence_last_value('studio_authorization_epoch'), 0)` 并冻结为 `authorizationEpoch`，不推进序列。追加和模型继续沿用原代次。新建或恢复为新回合的子任务先在授权锁内按父代次复核上游依赖，再冻结自己的代次 |
-| **跨环境操作** | 在持有环境授权锁时登记操作并记录当前序号，仅用于额外目标与复制来源。发放或续期授权、读取操作结果和批准本地发布时，复核回合及操作各自依赖的代次。撤权后重授不能恢复旧操作；仍有资格的回合可以发起新操作 |
-
-**停止条件。** 定期复核只对疑似失权的执行根开启停止事务。取得执行树与分支锁后重读回合身份及依赖：
-
-- 操作者、Agent 所有者和执行环境所有者的账号必须存在且启用，账号代次不得大于接纳代次。
-- 资产必须未删除且所有者匹配。成员关系、非自有根 Agent 和非自有环境的共享关系、每条委派关系都必须存在，建立时的授权序号不得大于接纳代次。
-- 任一条件不满足即以 `ACCESS_REVOKED` 停止该回合。重建关系不恢复旧资格，归档、角色更新和无关撤权不使执行失权。仅跨环境操作的额外目标或文件来源失权时，只标记该执行代次，不关闭仍有资格的回合。
+- 发起人、Agent 所有者和环境所有者必须存在且启用。发起人仍是目标空间成员，资产未删除且归属匹配。
+- 非自有根 Agent 与每个非自有环境均须直接共享给发起人，不要求资产所有者加入目标空间。委派链每条边都要存在，各 Agent 同属原所有者；不要求子 Agent 单独共享。
+- 回合失权按 `ACCESS_REVOKED` 停止。若复核时资格已经恢复，不因曾被撤销而停止。跨环境操作另查额外目标与复制来源；只有这些环境失权时只标记该次执行，不关闭仍有资格的回合。
 
 **复核时机与范围**
 
-1. 源事务提交后，匹配的监听器按技能刷新（`@Order(10)`）、ChatSpace（`20`）、Harness（`40`）的顺序分别安排本机任务，技能刷新独立执行。Harness 在独立短事务中处理撤权，提交后发出取消信号，不等待真实退出。
+定期复核只对疑似失权的执行根开启停止事务。取得执行树与分支锁后重读回合身份及依赖。
+
+1. 源事务提交后，Studio 模块（`@Order(20)`）和 Harness（`40`）的匹配监听器安排本机任务。Harness 在独立短事务中处理撤权，提交后发出取消信号，不等待真实退出。
 2. `kk-studio.harness.runtime.workers-enabled=true` 时，Server 启动定期复核，首次延迟 1 秒，每轮结束 1 秒后取下一页，按根 ID 轮转，每页至多 32 个执行根。候选来自 `THREAD` 任务、未应用输入、活跃模型调用、未结束 Local 回合、未结算工具、后台任务或 Join，以及未标记失权的 `UNCONFIRMED` 执行和 `ABANDONED` 远端执行。
 3. 每页在一个 `REPEATABLE_READ` 只读事务内批量核对身份与授权，不锁定正常执行根。事件与定期复核都从分支头定位正在执行、等待继续或已排队的回合，不遍历历史回合。尚未退出的执行按登记时关联的起点节点核对，不能用分支当前回合替代。
 4. [定期复核](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/task/HarnessExecutionEligibilitySweep.java)读取页面失败时不移动游标。逐根处理前发现中断即返回，否则先推进游标再检查是否可疑；单根复核失败记录告警并继续。完整处理不足 32 项的一页后才从头轮转。
@@ -190,7 +184,7 @@ flowchart TD
 
 操作者取自登录身份。能读快照不代表能控制执行。进入 Harness 锁序前，[使用权检查](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/access/SpaceAccess.java)先锁操作者与资产所有者账号，再按空间 ID 锁成员关系，按类型和 ID 锁资产，按父、子 Agent ID 锁委派关系，最后锁非自有资产的共享关系。平台随后锁定会话所在空间、环境和工作目录的对应记录。
 
-使用权检查发现账号停用、缺少成员资格、资产已删除、缺少必要的共享或委派关系时返回 404。目标空间归档返回 409 `SPACE_ARCHIVED`（停止例外）；发现资产所有者在加锁前后变化返回 409 `ASSET_OWNER_CHANGED`。
+使用权检查发现账号停用、缺少成员资格、资产已删除、缺少必要的共享或委派关系时返回 404。发现资产所有者在加锁前后变化返回 409 `ASSET_OWNER_CHANGED`。
 
 | 请求 | 必填条件与结果 |
 | --- | --- |
@@ -204,9 +198,9 @@ flowchart TD
 
 **原回合身份预读。** 指定 `controlId` 的免审批切换、停止以及工具审批和问卷提交，在进入 `READ_COMMITTED` 授权锁事务前，先调用 `requireThreadTurnIdentity(threadId, controlId)` 在只读 `REPEATABLE READ` 快照中无锁解析目标 Thread 的回合身份。解析先核对当前活动执行身份（`controlId` 相等时命中），否则沿当前 `headEntryId` 路径查找执行节点（`TURN_START`、`COMPACTION_START`、`NATIVE_LAUNCH`、`NATIVE_TERMINAL`），要求 `ownerThreadId` 等于该 Thread、`identity` 非空且 `identity.controlId` 相等。子 Thread 的活动回合可被指向子 Thread 的请求命中；根 Thread 不能使用子 Thread 的 `controlId`，继承自其他 Thread 的执行节点也不匹配。Thread 不存在返回 404，无匹配身份返回 409 `TURN_TARGET_INACTIVE`。预读不加行锁，也不授予执行权限；随后在锁事务内锁定当前使用权并执行原命令。
 
-[原回合授权](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/access/HarnessTurnAuthorization.java)也适用于审批、问卷和 Local 原生问题。非发起人在该检查中得到 404。锁定当前使用权后，若原代次已失效，或空间、Agent 所有者、执行环境及其所有者、工作目录不再匹配，返回 409 `TURN_AUTHORIZATION_CHANGED`。委派任务检查根 Agent 共享和沿途每条委派关系，不要求逐个共享子 Agent。
+[原回合授权](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/access/HarnessTurnAuthorization.java)也适用于审批、问卷和 Local 原生问题。非发起人在该检查中得到 404。锁定当前使用权后，若空间、Agent 所有者、执行环境及其所有者、工作目录不再匹配，返回 409 `TURN_AUTHORIZATION_CHANGED`。委派任务检查根 Agent 共享和沿途每条委派关系，不要求逐个共享子 Agent。
 
-**停止例外：** 仍检查发起人、当前使用权和原身份对应的资产与位置，但允许空间已归档，不做原代次失效检查。HTTP 停止子 Thread 时，用执行根做放置授权，实际停止范围仍是请求中的 Thread 及其后代。这个例外不允许追加消息或恢复执行。Local 已发出的执行仍可观察和对账退出；归档后不发起新的启动或输入投递。
+**停止范围：** 仍检查发起人、当前使用权和原身份对应的资产与位置。HTTP 停止子 Thread 时，用执行根做放置授权，实际停止范围仍是请求中的 Thread 及其后代。Local 已发出的执行仍可观察和对账退出。
 
 ### 消息正文与附件
 
@@ -258,7 +252,6 @@ flowchart TD
 | 问卷 | `INPUT_SUBMISSION_INVALID` | 答案不符合问卷 |
 | 问卷 | `INPUT_SUBMISSION_MISMATCH` | 重复提交的身份、操作者或答案与已接受的不同 |
 | 本地 Agent | `LOCAL_RUNTIME_UNSUPPORTED` | 未配置运行时，或执行环境未安装、不支持该运行时 |
-| 本地 Agent | `LOCAL_SKILLS_UNSUPPORTED` | 该运行时不支持平台技能 |
 | 本地 Agent 提问 | `LOCAL_QUESTION_ALREADY_ANSWERED` | 问题已有不同的回答请求 |
 | 本地 Agent 提问 | `LOCAL_ANSWER_REQUEST_LIMIT` | 当前回合的回答请求已达上限 |
 | 请求摘要 | `REQUEST_PREVIEW_UNAVAILABLE` | 所选记录没有可查看的模型请求 |
@@ -325,7 +318,10 @@ Web 与执行期入口共用业务服务，CLI 不继承 Web 用户操作的所�
 
 - **Thread 控制。** `thread.settings`、`thread.jobs` 面向空间内可见的公开执行根。`thread.yolo` 只允许关闭并核对分支版本；CLI 不能启用。`thread.jobs` 最多返回 100 条，超出时 `truncated=true`。原生 Job 不给可提交的取消 ID；`thread.cancel-job` 只接收 KK Job 的数字 ID 与精确的活动 `controlId`，并在写事务中重验。
 - **代办交互。** `thread.interactions` 只列当前执行可代办的待办。按创建时间和交互 ID 排序，每页最多 100 项；`hasMore=true` 时返回 `nextCursor`，下一次用 `--cursor` 传回。游标仅定位，不代表授权，各页独立复核。`thread.approve`／`deny`／`answer`／`decline` 使用目标公开根、数字 `--interaction` 和 UUID `--key`。来源与目标必须属于同一空间和同一发起人，且 Agent 和 `controlId` 均不同。写事务同时重验来源与目标，在真正的子 Thread／原生运行上应用决定；只接受仍有效的请求或已有持久凭据的精确重放。Shell 审批不代替这项授权。
-- **目录与回收站。** 普通目录不暴露回收站会话。目录分组和会话改名／移动使用名称、父级和排序参照等实际条件，不传目录版本。回收站列表、恢复和永久删除要求空间 Owner；永久删除还须先预览范围并取得对应的确认凭据，不能用工具批准替代。Thread 控制的版本条件独立于目录。
+- **目录变更。** 文件夹和会话改名／移动使用名称、父级和排序参照等实际条件，不传目录版本。Thread 控制的版本条件独立于目录。
+- **命令权限。** [操作表](../../../server/platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/protocol/ExecutionCallOperations.java)逐项列出全部必需权限；发现与调用都受限。Builtin 还要求当前启用 `shell`。`skill.list`、`mcp.list` 要求 `READ`，`mcp.call`、`env.exec`、`env.cp` 要求 `COLLABORATE`。共享与撤销要求 `SHARE`。删除除 `DELETE` 外还要求：分支 `COLLABORATE`，空间和文件夹 `ORGANIZE`，定时任务 `MANAGE_SCHEDULE`，Agent `MANAGE_AGENT`，环境、Provider、单模型、模型组、MCP 和技能包 `MANAGE_RESOURCE`。CLI 不能编辑当前执行 Agent 或修改 Agent 的 `cliPermissions`。
+- **本人确认。** 上述删除（`thread.delete`、`space.delete`、`group.remove`、`schedule.remove` 和个人资产 `delete`）、`space.transfer`、`user.environment.share` 即使开启免审批也需要确认。不带 `--confirmation` 先校验并返回 `{confirmationRequired:true,requestId,confirmationPath}`，不执行业务动作。相同用户、执行、操作、目标的新请求替换旧请求，有效期 5 分钟。
+- **确认与消费。** 本人登录 `/confirm-cli/{requestId}`，通过 `GET /api/me/cli-confirmations/{requestId}` 核对动作、目标、名称、受领人、是否最后分支与期限。`POST` 同址提交精确 `{name}`，仅成功时返回 `{confirmation}`；非本人、已确认或过期请求不可读（404）。将确认 UUID 仅交给可信来源，原命令追加 `--confirmation UUID`。写事务内[消费确认](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/account/CliConfirmations.java)核对用户、执行号、动作、目标、名称及适用的版本、受领人和最后分支标记。无效、过期或已消费报 `403 USER_CONFIRMATION_REQUIRED`，确认不替代业务资格与锁内检查。
 - **错误与重试。** CLI 用结构化结果表达接纳或失败。看到 `HEAD_CHANGED` 先重新读取 `thread status`；看到 `UNKNOWN` 先查原请求回执或当前状态，不以新键盲目重发。等价请求用原键重放，参数改动应先确认原动作结果。
 
 ### 历史翻页与会话导出
@@ -338,7 +334,7 @@ Web 与执行期入口共用业务服务，CLI 不继承 Web 用户操作的所�
 
 ### 异步委派与回执
 
-`thread.send`、`thread.branch` 等派发操作先在宿主 I/O 前检查源执行及目标范围。来源必须是有委派许可的活动公开根，目标限同空间公开根；直接派发不能指向来源自身，已被派发的控制目标也不能再向外派发。接纳事务按来源 `controlId` 串行复核幂等键、请求内容、目标、权限和配额，每次来源执行最多登记 8 项，同时活跃目标最多 4 个，分别以 `DELEGATION_LIMIT_EXCEEDED`、`DELEGATION_CONCURRENCY_EXCEEDED` 拒绝。派发登记与目标命令接纳同事务提交。内部 `task` 子 Agent 由执行树 Join 编排，没有模型步数软预算。
+`thread.send`、`thread.branch` 等派发操作先在宿主 I/O 前检查源执行及目标范围。来源必须是具有 `COLLABORATE` 权限的活动公开根，目标限同空间公开根；直接派发不能指向来源自身，已被派发的控制目标也不能再向外派发。接纳事务按来源 `controlId` 串行复核幂等键、请求内容、目标、权限和配额，每次来源执行最多登记 8 项，同时活跃目标最多 4 个，分别以 `DELEGATION_LIMIT_EXCEEDED`、`DELEGATION_CONCURRENCY_EXCEEDED` 拒绝。派发登记与目标命令接纳同事务提交。内部 `task` 子 Agent 由执行树 Join 编排，没有模型步数软预算。
 
 `thread.wait` 按原键查询该来源登记的目标命令，等待 `0..15` 秒，返回 `status`、`timedOut` 和适用时的 `appliedEntryId`；命令离开 `QUEUED` 不表示整个目标执行结束。对新会话、分支及 Fork，幂等预约先固定目标 ID；只有新预约持有者进行宿主准备，接纳与预约确认一同提交。重放已接纳结果仍需当前权限；执行结果不明时不重复准备，已删除的目标不返回旧回执。
 
