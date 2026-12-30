@@ -85,6 +85,8 @@ import fun.fengwk.kkstudio.platform.daemon.server.DaemonGrantRegistry;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.environment.cluster.EnvironmentNodeRpcAssertions;
 import fun.fengwk.kkstudio.platform.environment.cluster.EnvironmentRuntimeRoutingService;
+import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentRuntimeStatusDTO;
+import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentUpdateCommandStatus;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentUpdateStartDTO;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 import fun.fengwk.kkstudio.platform.environment.update.EnvironmentUpdateService;
@@ -796,14 +798,50 @@ class NodeMuxConnectionsJettyTest {
 
   @Test
   @Timeout(25)
-  void remoteManagedUpdateCanOutliveCallerDeadlineWithoutReplayOrFallback() throws Exception {
+  void remoteManagedUpdateReturnsReceiptAfterOldFiveSecondDeadline() throws Exception {
     var environment = EnvironmentId.of(1L);
-    var callerRoutes = mock(EnvironmentOwnerRoutes.class);
-    var ownerRoutes = mock(EnvironmentOwnerRoutes.class);
     var localUpdates = mock(EnvironmentUpdateService.class);
     var ownerUpdates = mock(EnvironmentUpdateService.class);
-    when(callerRoutes.route(environment)).thenReturn(Optional.of(ClusterOwnerRoute.remote(NODE_B)));
-    when(ownerRoutes.route(environment)).thenReturn(Optional.of(ClusterOwnerRoute.local(NODE_B)));
+    var probing = new CountDownLatch(1);
+    var releaseProbe = new CountDownLatch(1);
+    var reply = new EnvironmentUpdateStartDTO();
+    reply.setCommandStatus(EnvironmentUpdateCommandStatus.SENT_UNCONFIRMED);
+    var snapshot = new EnvironmentRuntimeStatusDTO();
+    snapshot.setRevision(7L);
+    reply.setRuntimeStatus(snapshot);
+    when(ownerUpdates.startUpdate(environment))
+        .thenAnswer(
+            invocation -> {
+              probing.countDown();
+              assertTrue(releaseProbe.await(15, TimeUnit.SECONDS));
+              return reply;
+            });
+
+    try (var client = new NodeRpc(a.connections, JsonMapper.builder().build());
+        var owner = new NodeRpc(b.connections, JsonMapper.builder().build());
+        var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+      var routing =
+          remoteManagedUpdateRouting(environment, client, owner, localUpdates, ownerUpdates);
+      var result = executor.submit(() -> routing.startUpdate(environment));
+      try {
+        assertTrue(probing.await(5, TimeUnit.SECONDS));
+        // The old server-side deadline would already have failed the future with a domain error.
+        assertThrows(TimeoutException.class, () -> result.get(6, TimeUnit.SECONDS));
+      } finally {
+        releaseProbe.countDown();
+      }
+      assertEquals(reply, result.get(5, TimeUnit.SECONDS));
+      verify(ownerUpdates).startUpdate(environment);
+      verifyNoInteractions(localUpdates);
+    }
+  }
+
+  @Test
+  @Timeout(30)
+  void remoteManagedUpdateCanOutliveCallerDeadlineWithoutReplayOrFallback() throws Exception {
+    var environment = EnvironmentId.of(1L);
+    var localUpdates = mock(EnvironmentUpdateService.class);
+    var ownerUpdates = mock(EnvironmentUpdateService.class);
     var probing = new CountDownLatch(1);
     var releaseProbe = new CountDownLatch(1);
     var probeReturned = new CountDownLatch(1);
@@ -812,7 +850,7 @@ class NodeMuxConnectionsJettyTest {
             invocation -> {
               // Stand in for a slow release probe; no GitHub or Daemon traffic.
               probing.countDown();
-              assertTrue(releaseProbe.await(15, TimeUnit.SECONDS));
+              assertTrue(releaseProbe.await(25, TimeUnit.SECONDS));
               probeReturned.countDown();
               return new EnvironmentUpdateStartDTO();
             });
@@ -820,12 +858,13 @@ class NodeMuxConnectionsJettyTest {
     try (var client = new NodeRpc(a.connections, JsonMapper.builder().build());
         var owner = new NodeRpc(b.connections, JsonMapper.builder().build());
         var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-      EnvironmentNodeRpcAssertions.registerRuntimeHandlers(owner, ownerRoutes, ownerUpdates);
-      var routing = new EnvironmentRuntimeRoutingService(localUpdates, callerRoutes, client);
+      var routing =
+          remoteManagedUpdateRouting(environment, client, owner, localUpdates, ownerUpdates);
       try {
         var result = executor.submit(() -> routing.startUpdate(environment));
         assertTrue(probing.await(5, TimeUnit.SECONDS));
-        var failure = assertThrows(ExecutionException.class, () -> result.get(8, TimeUnit.SECONDS));
+        var failure =
+            assertThrows(ExecutionException.class, () -> result.get(20, TimeUnit.SECONDS));
         var unavailable = assertInstanceOf(DomainException.class, failure.getCause());
         assertEquals("ENVIRONMENT_UNAVAILABLE", unavailable.reason());
         assertTrue(assertInstanceOf(NodeRpc.Unavailable.class, unavailable.getCause()).admitted());
@@ -838,6 +877,20 @@ class NodeMuxConnectionsJettyTest {
       verify(ownerUpdates).startUpdate(environment);
       verifyNoInteractions(localUpdates);
     }
+  }
+
+  private static EnvironmentRuntimeRoutingService remoteManagedUpdateRouting(
+      EnvironmentId environment,
+      NodeRpc client,
+      NodeRpc owner,
+      EnvironmentUpdateService localUpdates,
+      EnvironmentUpdateService ownerUpdates) {
+    var callerRoutes = mock(EnvironmentOwnerRoutes.class);
+    var ownerRoutes = mock(EnvironmentOwnerRoutes.class);
+    when(callerRoutes.route(environment)).thenReturn(Optional.of(ClusterOwnerRoute.remote(NODE_B)));
+    when(ownerRoutes.route(environment)).thenReturn(Optional.of(ClusterOwnerRoute.local(NODE_B)));
+    EnvironmentNodeRpcAssertions.registerRuntimeHandlers(owner, ownerRoutes, ownerUpdates);
+    return new EnvironmentRuntimeRoutingService(localUpdates, callerRoutes, client);
   }
 
   private void assertMalformedRpcRequest(byte[] packet) throws Exception {
