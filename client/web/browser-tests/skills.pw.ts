@@ -2,8 +2,8 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page, Route } from '@playwright/test'
 import { testEnvironment, testRuntimeStatus } from '@/test-support/environment-test-fixtures'
-import { SKILL_IDS, testSkillRepository } from '@/test-support/skill-fixtures'
-import type { AgentDTO, SkillPackageSaveRequestDTO } from '@/shared/api/generated/contracts'
+import { SKILL_IDS } from '@/test-support/skill-fixtures'
+import type { AgentDTO, SkillPackageDTO, SkillPackageSaveRequestDTO } from '@/shared/api/generated/contracts'
 import { expect, test } from './fixture'
 
 const shotsDir = process.env.KK_SKILLS_SHOTS_DIR
@@ -16,25 +16,25 @@ const copy = {
     check: '检查更新：tools', remove: '删除技能包：tools', name: /包名/, confirm: '确认删除',
     installed: '已安装技能', sync: '同步', manage: '管理 build-host',
     invalidRepository: '请输入 GitHub 的 owner/repo、不含凭据的 HTTPS 地址、git@host:owner/repo.git 或 ssh://git@host/owner/repo.git。', turn: '回合',
-    skills: '技能', project: '使用项目技能', turnSkills: '本轮技能', forbidden: '无权查看',
+    turnSkills: '本轮技能', forbidden: '无权查看',
   },
   'en-US': {
     add: 'Add skill package', address: /Repository/, token: 'Access token', preview: 'Preview', update: 'Save package',
     check: 'Check for updates: tools', remove: 'Delete skill package: tools', name: /Package name/, confirm: 'Confirm deletion',
     installed: 'Installed skills', sync: 'Sync', manage: 'Manage build-host',
     invalidRepository: 'Enter GitHub owner/repo, an HTTPS Git URL without credentials, git@host:owner/repo.git or ssh://git@host/owner/repo.git.', turn: 'Turn',
-    skills: 'Skills', project: 'Use project skills', turnSkills: 'Skills in this turn', forbidden: 'Not authorized',
+    turnSkills: 'Skills in this turn', forbidden: 'Not authorized',
   },
 } as const
 
-const tools = {
+const tools: SkillPackageDTO = {
   id: '12', name: 'tools', repository: 'https://github.com/acme/tools', description: '', branch: 'main',
-  commitId: 'a'.repeat(40), version: '3', accessToken: { configured: true }, includePatterns: ['*'], envKeys: ['KEY'],
+  createdAt: 0, updatedAt: 0, commitId: 'a'.repeat(40), version: '3', accessToken: { configured: true }, includePatterns: ['*'], envKeys: ['KEY'],
 }
 
 const agent = {
-  id: 'coder', name: 'Coder', driver: 'builtin', description: 'Writes code', tools: [], subagentIds: [], launchArgs: [],
-  skillIds: [SKILL_IDS.review, SKILL_IDS.release], useProjectSkills: false, allowDelegation: false, sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0,
+  id: '768', name: 'Coder', driver: 'builtin', description: 'Writes code', tools: [], subagentIds: [], launchArgs: [],
+  cliPermissions: ['READ'], version: '1', createdAt: 0, updatedAt: 0,
 } satisfies AgentDTO
 
 async function expectContained(page: Page, width: number) {
@@ -152,20 +152,19 @@ for (const locale of ['zh-CN', 'en-US'] as const) for (const width of [1440, 390
     test('keeps internal ids off Agent cards while catalogs load', async ({ page }) => {
       await page.route('**/api/**', route => {
         const path = new URL(route.request().url()).pathname
-        // Model and skill catalogs stay pending for the whole test.
-        if (path === '/api/platform/models' || path === '/api/platform/skill-repositories') return
+        // Model catalog stays pending for the whole test.
+        if (path === '/api/platform/models') return
         return route.fulfill({ json: path === '/api/platform/agents' ? [{ ...agent, defaultModelId: MODEL_UUID }] : [] })
       })
       await page.goto(`/browser-tests/skills-harness.html?locale=${locale}&section=agents`)
-      await expect(page.getByText('…', { exact: true })).toHaveCount(2)
-      await expect(page.getByText(SKILL_IDS.review)).toHaveCount(0)
+      await expect(page.getByText('…', { exact: true })).toHaveCount(1)
       await expect(page.getByText(MODEL_UUID)).toHaveCount(0)
       await expectContained(page, width)
       await shot(page, 'catalog-loading')
     })
 
     test('lists and syncs installed Environment skills', async ({ page }) => {
-      const environment = testEnvironment({ id: 'env', name: 'build-host', status: 'READY' })
+      const environment = testEnvironment({ id: '256', name: 'build-host', status: 'READY' })
       const installed = [{ id: SKILL_IDS.review, name: 'review', sha256: 'a'.repeat(64) }, { id: SKILL_IDS.release, name: 'release', sha256: 'c'.repeat(64) }]
       await page.route('**/api/platform/environments**', route => {
         const path = new URL(route.request().url()).pathname
@@ -173,7 +172,7 @@ for (const locale of ['zh-CN', 'en-US'] as const) for (const width of [1440, 390
         if (path.endsWith('/sync-skills')) return route.fulfill({ json: [{ ...installed[0], sha256: 'b'.repeat(64) }] })
         if (path.endsWith('/runtime')) return route.fulfill({ json: testRuntimeStatus() })
         if (path.endsWith('/events') || path.endsWith('/local-runtimes')) return route.fulfill({ json: [] })
-        return route.fulfill({ json: path.endsWith('/env') ? environment : [environment] })
+        return route.fulfill({ json: path.endsWith('/256') ? environment : [environment] })
       })
       await page.goto(`/browser-tests/skills-harness.html?locale=${locale}&section=environments`)
       await page.getByRole('button', { name: text.manage, exact: true }).click()
@@ -185,23 +184,6 @@ for (const locale of ['zh-CN', 'en-US'] as const) for (const width of [1440, 390
       await section.getByRole('button', { name: text.sync, exact: true }).click()
       await expect(section.getByText('b'.repeat(12))).toBeVisible()
       await expect(section.getByText('release', { exact: true })).toHaveCount(0)
-    })
-
-    test('selects ordered library skills for an Agent', async ({ page }) => {
-      await page.goto(`/browser-tests/catalog-editor-harness.html?scenario=agent&locale=${locale}`)
-      const input = page.getByRole('combobox', { name: text.skills, exact: true })
-      await input.click()
-      await page.getByRole('option', { name: /^release/ }).click()
-      await page.getByRole('option', { name: /^review/ }).click()
-      const names = page.locator('.ui-tag-item > span')
-      await expect(names).toHaveText(['release', 'review'])
-      await expect(input).toHaveAttribute('aria-expanded', 'false')
-      await expect(page.locator('.ui-tag-candidate-status')).toHaveCount(0)
-      const project = page.getByRole('checkbox', { name: text.project })
-      await expect(project).not.toBeChecked()
-      await project.locator('..').scrollIntoViewIfNeeded()
-      await expectContained(page, width)
-      await shot(page, 'agent')
     })
 
     test('shows the next turn and its skills for a SYSTEM entry written between turns', async ({ page }) => {

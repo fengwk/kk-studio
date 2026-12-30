@@ -1,33 +1,27 @@
 import type { ReactNode } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, type UseQueryResult } from '@tanstack/react-query'
 import { ArrowDown, ArrowUp } from 'lucide-react'
 import { useI18n } from '@/shared/i18n'
-import { queryKeys } from '@/shared/lib/query-keys'
+import { mcpServersQuery, skillPackagesQuery } from '@/shared/api/catalog-queries'
 import { Button } from '@/shared/ui/controls/Button'
 import { Checkbox } from '@/shared/ui/controls/Checkbox'
 import { FieldError } from '@/shared/ui/controls/FieldError'
 import { TextInput } from '@/shared/ui/controls/TextInput'
-import { environmentService } from './environment-service'
 import type { VariableDraft } from './environment-config-codec'
 import './environment-assets.css'
 
 interface AssetListProps {
   kind: 'mcp' | 'packages'
+  options: UseQueryResult<{ id: string; name: string }[]>
   ids: string[]
   onChange: (ids: string[]) => void
 }
 
-function AssetList({ kind, ids, onChange }: AssetListProps) {
+function AssetList({ kind, options, ids, onChange }: AssetListProps) {
   const { t } = useI18n()
   const title = t(`ai.environment.form.${kind}`)
-  const options = useQuery({
-    queryKey: [...queryKeys.environments.all, kind],
-    queryFn: ({ signal }) => kind === 'mcp'
-      ? environmentService.listMcpServers(signal)
-      : environmentService.listSkillPackages(signal),
-    select: items => new Map(items.map(item => [item.id, item.name])),
-  })
-  const ordered = [...new Set([...ids, ...options.data?.keys() ?? []])]
+  const names = new Map(options.data?.map(item => [item.id, item.name]))
+  const ordered = [...new Set([...ids, ...names.keys()])]
   function move(index: number, step: number) {
     const next = [...ids]
     next.splice(index + step, 0, ...next.splice(index, 1))
@@ -44,7 +38,7 @@ function AssetList({ kind, ids, onChange }: AssetListProps) {
       {options.isSuccess && !ordered.length && <span className="field-help">{t('ai.environment.form.empty')}</span>}
       {ordered.map((id, index) => {
         const checked = index < ids.length
-        const name = options.data?.get(id) ?? `#${id}`
+        const name = names.get(id) ?? `#${id}`
         return <div className="env-asset-row" key={id}>
           <Checkbox checked={checked} label={name}
             onChange={selected => onChange(selected ? [...ids, id] : ids.filter(item => item !== id))} />
@@ -74,6 +68,8 @@ interface EnvironmentAssetsProps {
 export function EnvironmentAssets({ variables, onVariables, errorField, mcpServerIds, onServers,
   skillPackageIds, onPackages, children }: EnvironmentAssetsProps) {
   const { t } = useI18n()
+  const servers = useQuery(mcpServersQuery)
+  const packages = useQuery(skillPackagesQuery)
   const title = t('ai.environment.form.variables')
   return <>
     <div className="form-group" role="group" aria-label={title}>
@@ -102,8 +98,8 @@ export function EnvironmentAssets({ variables, onVariables, errorField, mcpServe
       <Button variant="secondary" disabled={variables.length >= 64}
         onClick={() => onVariables([...variables, { name: '', value: '' }])}>{t('ai.environment.form.addVariable')}</Button>
     </div>
-    <AssetList kind="mcp" ids={mcpServerIds} onChange={onServers} />
+    <AssetList kind="mcp" options={servers} ids={mcpServerIds} onChange={onServers} />
     {children}
-    <AssetList kind="packages" ids={skillPackageIds} onChange={onPackages} />
+    <AssetList kind="packages" options={packages} ids={skillPackageIds} onChange={onPackages} />
   </>
 }

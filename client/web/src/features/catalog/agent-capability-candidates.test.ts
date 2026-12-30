@@ -14,7 +14,7 @@ function agent(name: string, description: string | null): AgentDTO {
   return {
     id, name, description, driver: 'builtin', systemPrompt: null, defaultModelId: null,
     variant: null, tools: [], cliPermissions: ['READ'], subagentIds: [], runtime: null, model: null,
-    effort: null, nativeAgent: null, launchArgs: [], sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0,
+    effort: null, nativeAgent: null, launchArgs: [], version: '1', createdAt: 0, updatedAt: 0,
   }
 }
 

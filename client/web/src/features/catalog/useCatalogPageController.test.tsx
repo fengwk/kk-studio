@@ -382,7 +382,7 @@ function agent(): AgentDTO {
     name: 'default-assistant', description: null, driver: 'builtin', systemPrompt: null,
     defaultModelId: '32', variant: 'default',
     tools: [], cliPermissions: ['READ'], subagentIds: [], runtime: null, model: null, effort: null,
-    nativeAgent: null, launchArgs: [], sharedSpaceCount: 0,
+    nativeAgent: null, launchArgs: [],
     version: '1',
     createdAt: 0,
     updatedAt: 0,

@@ -59,7 +59,6 @@ describe('AiConsolePanels', () => {
               defaultModelId: '1', variant: 'default',
               tools: ['shell'], cliPermissions: ['READ'], subagentIds: [], runtime: null, model: null,
               effort: null, nativeAgent: null, launchArgs: [],
-              sharedSpaceCount: 2,
               version: '1',
               createdAt: 0,
               updatedAt: 0,

@@ -9,7 +9,7 @@ import { listLocalRuntimes, type LocalRuntime } from '@/features/environment/loc
 import type { AgentDraft } from '@/features/catalog/ai-console-types'
 import type { EnvironmentDTO, ModelDTO, ToolCatalogEntryDTO } from '@/shared/api/generated/contracts'
 import { setLocale } from '@/shared/i18n'
-import { testDaemonConfig, testEnvironment } from '@/test-support/environment-test-fixtures'
+import { testEnvironment } from '@/test-support/environment-test-fixtures'
 
 vi.mock('@/features/environment/local-resources', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/features/environment/local-resources')>(),
@@ -62,7 +62,7 @@ const agent = {
   id: agentId, name: 'helper', description: null, driver: 'builtin', systemPrompt: null,
   defaultModelId: null, variant: null, tools: [], cliPermissions: ['READ'], subagentIds: [], runtime: null,
   model: null, effort: null, nativeAgent: null, launchArgs: [],
-  sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0,
+  version: '1', createdAt: 0, updatedAt: 0,
 }
 
 const tool: ToolCatalogEntryDTO = {
@@ -81,13 +81,12 @@ describe('AgentForm flat catalog contract', () => {
     const user = userEvent.setup()
     const mcpEnvironment = {
       ...environment,
-      daemonConfig: testDaemonConfig({ mcpServers: {
-        docs: { type: 'http', url: 'https://mcp.example.com/mcp', enabled: true, includeTools: [], excludeTools: [] },
-      } }),
+      mcpServerIds: ['12'], skillPackageIds: ['13'],
     }
     render(<Harness environments={[mcpEnvironment]} />)
     expect(screen.getByRole('group', { name: '工具' })).toBeInTheDocument()
     expect(screen.queryByText(/MCP/i)).not.toBeInTheDocument()
+    expect(screen.queryByLabelText(/技能/)).not.toBeInTheDocument()
     expect(screen.queryByRole('textbox', { name: '运行时模型' })).not.toBeInTheDocument()
     expect(screen.queryByRole('textbox', { name: '启动参数' })).not.toBeInTheDocument()
 
@@ -109,6 +108,7 @@ describe('AgentForm flat catalog contract', () => {
     expect(screen.queryByRole('button', { name: '默认模型' })).not.toBeInTheDocument()
     expect(screen.queryByRole('group', { name: '工具' })).not.toBeInTheDocument()
     expect(screen.queryByText(/MCP/i)).not.toBeInTheDocument()
+    expect(screen.queryByLabelText(/技能/)).not.toBeInTheDocument()
     expect(screen.queryByLabelText('系统提示词')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('原生 Agent')).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '运行时' }))

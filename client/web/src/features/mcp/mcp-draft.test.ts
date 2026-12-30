@@ -1,7 +1,8 @@
+import type { McpServerDTO } from '@/shared/api/generated/contracts'
 import { expect, it } from 'vitest'
 import { mcpDraft, serverConfig } from './mcp-draft'
 
-const baseline = {
+const baseline: McpServerDTO = {
   id: '12', name: 'local', version: '0', secretConfigured: { 'env.API_KEY': true },
   config: { type: 'stdio', command: 'node', args: ['my server.js'], enabled: false, description: 'Search',
     cwd: '~/repo', timeoutSeconds: 30, includeTools: ['search'], excludeTools: ['write'] },
@@ -31,6 +32,14 @@ it.each([['OTHER', ''], ['', 'value'], ['API_KEY', 'value']])('rejects incomplet
   const draft = mcpDraft(baseline)
   draft.credentials.push({ id: 1, kind: 'env', key, value })
   expect(() => serverConfig(draft)).toThrow(/^Invalid secretPatch.1$/)
+})
+
+it('rejects masked, padded, control and oversized replacement credentials', () => {
+  const draft = mcpDraft(baseline)
+  for (const value of ['••••', ' padded', 'a\tb', '汉'.repeat(1366)]) {
+    draft.credentials[0]!.value = value
+    expect(() => serverConfig(draft)).toThrow(/^Invalid secretPatch.0$/)
+  }
 })
 
 it('reports only field paths on invalid names, commands and URLs', () => {

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   EnvironmentConfigValidationError,
   validateDaemonConfig,
+  variablePatch,
   validateEnvironmentName,
   validateEnvironmentNote,
 } from '@/features/environment/environment-config-codec'
@@ -12,6 +13,14 @@ const config = (): EnvironmentDefinitionDTO => ({
   bashExecutable: "/bin/汉字 '$`",
   proxyUrl: null,
   builtinAgentsMdPaths: ['~/.agents/AGENTS.md'],
+})
+
+it('only keeps existing variables and rejects invalid replacements', () => {
+  expect(variablePatch({ KEY: true }, [{ name: 'KEY', value: null }])).toBeUndefined()
+  expect(() => variablePatch({}, [{ name: 'KEY', value: null }])).toThrow(/variables/)
+  for (const value of ['***', ' padded', '汉'.repeat(1366)]) {
+    expect(() => variablePatch({ KEY: true }, [{ name: 'KEY', value }])).toThrow(/variables/)
+  }
 })
 
 describe('validateDaemonConfig', () => {

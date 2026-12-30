@@ -1,43 +1,15 @@
+import type { McpServerDTO } from '@/shared/api/generated/contracts'
 import { expect, test } from '@playwright/test'
-import {
-  testDaemonConfig,
-  testEnvironment,
-  testRuntimeStatus,
-} from '@/test-support/environment-test-fixtures'
 
-const serverConfig = testDaemonConfig({
-  mcpServers: {
-    search: {
-      type: 'http',
-      url: 'https://mcp.example.com/mcp',
-      enabled: false,
-      includeTools: [],
-      excludeTools: [],
-    },
-  },
-})
-const environment = testEnvironment({
-  id: '256',
-  name: 'switch-geometry',
-  status: 'OFFLINE',
-  daemonConfig: serverConfig,
-})
-
-test('environment server switch keeps aligned desktop and touch geometry', async ({ page }) => {
+test('MCP server switch keeps aligned desktop and touch geometry', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  await page.route('**/api/platform/environments**', async route => {
-    const path = new URL(route.request().url()).pathname
-    if (path.endsWith('/runtime')) return route.fulfill({ json: testRuntimeStatus() })
-    if (path.endsWith('/events')) return route.fulfill({ json: [] })
-    if (path === '/api/platform/environments' || path === `/api/platform/environments/${environment.id}`) {
-      return route.fulfill({ json: path === '/api/platform/environments' ? [environment] : environment })
-    }
-    return route.fulfill({ status: 404, json: { code: 'not_found' } })
-  })
-
+  await page.route('**/api/platform/mcp-servers', route => route.fulfill({ json: [{
+    id: '256', name: 'search', version: '1', secretConfigured: {},
+    config: { type: 'http', url: 'https://mcp.example.com/mcp', enabled: false, includeTools: [], excludeTools: [] },
+  } satisfies McpServerDTO] }))
   await page.setViewportSize({ width: 1280, height: 900 })
-  await page.goto('/browser-tests/environment-install-harness.html?locale=en-US')
-  await page.getByRole('button', { name: 'Edit configuration switch-geometry', exact: true }).click()
+  await page.goto('/browser-tests/skills-harness.html?locale=en-US&section=mcp')
+  await page.getByRole('button', { name: 'Edit search', exact: true }).click()
   const toggle = page.getByRole('dialog').getByRole('switch', { name: 'Enable search', exact: true })
 
   for (const width of [1280, 390]) {

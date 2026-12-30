@@ -12,7 +12,8 @@ import { ResourcePageLayout } from '@/shared/ui/cards/ResourcePageLayout'
 import { Button } from '@/shared/ui/controls/Button'
 import { ConfirmActionModal } from '@/shared/ui/overlays/ConfirmActionModal'
 import { McpEditor } from './McpEditor'
-import { mcpServersQuery, mcpService } from './mcp-service'
+import { mcpServersQuery } from '@/shared/api/catalog-queries'
+import { mcpService } from '@/shared/api/mcp-service'
 
 export function McpPage() {
   const { t } = useI18n()

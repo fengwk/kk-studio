@@ -14,7 +14,7 @@ import {
 
 vi.mock('@/features/environment/environment-service', () => ({
   environmentService: {
-    listEnvironmentEvents: vi.fn(),
+    listEnvironmentEvents: vi.fn(async () => []),
     getEnvironmentRuntime: vi.fn(),
     startEnvironmentUpdate: vi.fn(),
   },

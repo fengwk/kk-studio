@@ -2,10 +2,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
+import type { SkillPackageDTO } from '@/shared/api/generated/contracts'
 import { SkillsPage } from './SkillsPage'
 
 const route = '/api/platform/skill-packages'
-const item = {
+const item: SkillPackageDTO = {
+  createdAt: 0, updatedAt: 0,
   id: '12', name: 'tools', description: 'Utilities', repository: 'https://github.com/acme/tools', branch: 'main',
   commitId: 'a'.repeat(40), version: '3', includePatterns: ['*'], accessToken: { configured: true }, envKeys: ['ONE', 'TWO'],
 }
@@ -87,6 +89,20 @@ it('checks manually, patches secrets and invalidates a drifted commit', async ()
   expect(saves[0]).toMatchObject({ packageId: '12', expectedVersion: '3', commitId: 'b'.repeat(40), accessToken: { operation: 'CLEAR' },
     env: { ONE: { operation: 'CLEAR' }, TWO: { operation: 'SET', value: 'replacement' } } })
   expect(screen.getByRole('button', { name: '保存技能包' })).toBeDisabled()
+})
+
+it('rejects a mask instead of overwriting a stored variable and keeps it when emptied', async () => {
+  const { user, click, saves } = setup()
+  await click('检查更新：tools')
+  await screen.findByText('review')
+  const field = screen.getByLabelText('ONE')
+  await user.type(field, '••••')
+  await click('保存技能包')
+  expect(saves).toEqual([])
+  expect(screen.getByRole('alert')).toBeInTheDocument()
+  await user.clear(field)
+  await click('保存技能包')
+  expect(saves[0]).toMatchObject({ env: { ONE: { operation: 'KEEP' } } })
 })
 
 it('does not overwrite newer settings with a stale editor', async () => {

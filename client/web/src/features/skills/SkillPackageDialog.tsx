@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { skillPackageService } from '@/shared/api/skill-package-service'
 import type { SecretUpdate, SkillPackageDTO, SkillPackagePreviewDTO, SkillPackagePreviewRequestDTO } from '@/shared/api/generated/contracts'
 import { useI18n } from '@/shared/i18n'
+import { validSecretValue } from '@/shared/lib/config-validation'
 import { queryKeys } from '@/shared/lib/query-keys'
 import { Button } from '@/shared/ui/controls/Button'
 import { Checkbox } from '@/shared/ui/controls/Checkbox'
@@ -25,9 +26,11 @@ interface Variable {
 }
 
 function envPatch(rows: Variable[]): Record<string, SecretUpdate> | null {
+  if (rows.filter(row => !row.clear).length > 128) return null
   const patch: Record<string, SecretUpdate> = Object.create(null)
   for (const { key, value, stored, clear } of rows) {
-    if (!/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(key) || key in patch || (!stored && !value) || value !== value.trim()) return null
+    if (!/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(key) || key in patch ||
+        (!stored && !value) || (value && (value.includes('\0') || !validSecretValue(value)))) return null
     patch[key] = clear ? { operation: 'CLEAR' } : value ? { operation: 'SET', value } : { operation: 'KEEP' }
   }
   return patch

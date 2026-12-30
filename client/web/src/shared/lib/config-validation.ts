@@ -29,6 +29,11 @@ export function validUnicode(value: string): boolean {
   return !/[\uD800-\uDFFF]/u.test(value)
 }
 
+export function validSecretValue(value: string): boolean {
+  return value.length > 0 && value.trim() === value && !/^[*•·●◦⁃\s-]+$/.test(value)
+    && validUnicode(value) && new TextEncoder().encode(value).length <= 4096
+}
+
 export function nonblankText(value: unknown, field: string): string {
   if (typeof value !== 'string' || value.trim().length === 0 || controls.test(value)) fail(field)
   return value

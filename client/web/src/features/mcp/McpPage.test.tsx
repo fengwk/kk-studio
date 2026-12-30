@@ -1,3 +1,4 @@
+import type { McpServerDTO } from '@/shared/api/generated/contracts'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -5,7 +6,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { McpPage } from './McpPage'
 
 const path = '/api/platform/mcp-servers'
-const server = {
+const server: McpServerDTO = {
   name: 'local', id: '24', version: '3', secretConfigured: { 'env.KEY': true },
   config: { type: 'stdio', command: 'node', args: [], enabled: true, includeTools: [], excludeTools: [] },
 }
