@@ -177,18 +177,27 @@ start_owned_stack() {
   wait_http "$STORAGE_S3_ENDPOINT/minio/health/live" minio 30
 }
 
+wait_owned_process_exit() {
+  for _ in {1..20}; do
+    kill -0 "$1" 2>/dev/null || return 0
+    sleep 0.1
+  done
+  ! kill -0 "$1" 2>/dev/null
+}
+
 cleanup_owned_stack() {
   local status=$?
   set +e
   for pid in "$OWNED_BACKEND_PID" "$OWNED_FRONTEND_PID" "$OWNED_DAEMON_PID"; do
     if [[ "$pid" =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null; then
       kill "$pid" 2>/dev/null
-      for _ in {1..20}; do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
-      kill -9 "$pid" 2>/dev/null || true
+      if ! wait_owned_process_exit "$pid"; then
+        kill -9 "$pid" 2>/dev/null
+      fi
     fi
   done
   if [[ -n "$OWNED_FRONTEND_DIST" ]]; then
-    if [[ -n "$OWNED_FRONTEND_PID" ]] && kill -0 "$OWNED_FRONTEND_PID" 2>/dev/null; then
+    if [[ -n "$OWNED_FRONTEND_PID" ]] && ! wait_owned_process_exit "$OWNED_FRONTEND_PID"; then
       echo 'ERROR: frontend still running; keeping its build directory' >&2
       if (( status == 0 )); then status=1; fi
     elif ! rm -rf -- "$OWNED_FRONTEND_DIST"; then

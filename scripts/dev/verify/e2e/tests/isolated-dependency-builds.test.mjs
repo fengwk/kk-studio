@@ -197,18 +197,17 @@ test('test intent: distributed startup orders app, bind, and daemon phases', () 
     assert.equal(result.status, 0, context + result.stdout + result.stderr)
     assert.equal(calls.filter((call) => call[0] === 'compose' && call.includes('build')).length, 0, context)
     assert.ok(!calls.some((call) => call.includes('down')), context)
-    const starts = calls.filter((call) => call[0] === 'compose' && call.includes('up'))
+    const phases = calls.filter((call) => call[0] === 'compose' && (call.includes('up') || call.includes('bind')))
     const services = new Set(['app-a', 'app-b', 'daemon-ingress', 'workspace-init', 'daemon-a', 'daemon-b', 'daemon-c'])
-    assert.deepEqual(starts.map((call) => call.filter((argument) => services.has(argument))), [
-      ['app-a', 'app-b', 'daemon-ingress'],
-      ['workspace-init'],
-      ['daemon-a', 'daemon-b', 'daemon-c'],
-    ], context)
-    const binds = calls.filter((call) => call[0] === 'compose' && call.includes('bind'))
-    assert.deepEqual(binds.map((call) => call.slice(call.indexOf('--entrypoint') + 2)), [
+    assert.deepEqual(phases.map((call) => call.includes('up')
+      ? ['up', ...call.filter((argument) => services.has(argument))]
+      : call.slice(call.indexOf('--entrypoint') + 2)), [
+      ['up', 'app-a', 'app-b', 'daemon-ingress'],
+      ['up', 'workspace-init'],
       ['daemon-a', 'daemon', 'bind', '--studio', 'https://daemon-ingress:8441', '--env', '33333333-3333-3333-3333-333333333333.32', '--card-root', '/workspace/.kk-studio/environments'],
       ['daemon-b', 'daemon', 'bind', '--studio', 'https://daemon-ingress:8442', '--env', '33333333-3333-3333-3333-333333333333.33', '--card-root', '/workspace/.kk-studio/environments'],
       ['daemon-c', 'daemon', 'bind', '--studio', 'https://daemon-ingress:8443', '--env', '33333333-3333-3333-3333-333333333333.34', '--card-root', '/workspace/.kk-studio/environments'],
+      ['up', 'daemon-a', 'daemon-b', 'daemon-c'],
     ], context)
     assert.equal(calls.filter((call) => call[0] === 'build').length, sourceBuilds, context)
   }
