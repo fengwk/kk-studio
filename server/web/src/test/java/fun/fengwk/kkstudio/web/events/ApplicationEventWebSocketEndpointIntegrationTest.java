@@ -99,7 +99,6 @@ import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -141,11 +140,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
       CountDownLatch healthyReviewed) {}
 
   private record AdmissionReview(
-      Long memberId,
-      List<Long> threadIds,
-      AtomicInteger reads,
-      CountDownLatch admitted,
-      CountDownLatch release) {}
+      Long memberId, List<Long> threadIds, CountDownLatch admitted, CountDownLatch release) {}
 
   static final class WebSocketHooks implements BeanPostProcessor {
     private final AtomicReference<AuthenticationReview> authentication = new AtomicReference<>();
@@ -196,11 +191,21 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
                           if (review != null
                               && call.getMethod().getName().equals("visibleThreads")) {
                             StudioPrincipal principal = call.getArgument(0);
-                            // Reads one and two resolve the execution root; read three is the
-                            // ACK's final admission, which the notification must override.
+                            // Only the queue head runs its guard on the stream writer. The ACK
+                            // precedes the tree baseline, regardless of earlier lookup counts.
                             if (review.memberId().equals(principal.userId())
                                 && review.threadIds().equals(call.getArgument(1))
-                                && review.reads().incrementAndGet() == 3) {
+                                && StackWalker.getInstance(
+                                        StackWalker.Option.RETAIN_CLASS_REFERENCE)
+                                    .walk(
+                                        frames ->
+                                            frames.anyMatch(
+                                                frame ->
+                                                    frame.getDeclaringClass()
+                                                        == EventStreamSender.class))
+                                && admission.compareAndSet(review, null)) {
+                              assertTrue(
+                                  ((Map<?, ?>) result).containsKey(review.threadIds().getFirst()));
                               review.admitted().countDown();
                               assertTrue(review.release().await(15, TimeUnit.SECONDS));
                             }
@@ -410,7 +415,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     var observer = new FrameCollector();
     var admittedBeforeRemoval = new CountDownLatch(1);
     var releaseAdmission = new CountDownLatch(1);
-    var visibilityReads = new AtomicInteger();
+
     try (var member = connect(removed, token);
         var owner = connect(observer)) {
       assertConnected(removed);
@@ -420,11 +425,8 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
       assertSame(hooks.visibility, visibility);
       hooks.admission.set(
           new AdmissionReview(
-              memberId,
-              List.of(Long.valueOf(threadId)),
-              visibilityReads,
-              admittedBeforeRemoval,
-              releaseAdmission));
+              memberId, List.of(Long.valueOf(threadId)), admittedBeforeRemoval, releaseAdmission));
+
       try {
         member.sendText(subscribeThreadTreeFrame(threadId, null));
         assertTrue(admittedBeforeRemoval.await(5, TimeUnit.SECONDS), "ACK admission did not run");

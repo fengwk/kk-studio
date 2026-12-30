@@ -784,29 +784,26 @@ class ApplicationEventHubTest {
     int churners = 4;
     ExecutorService executor = Executors.newFixedThreadPool(churners);
     CountDownLatch start = new CountDownLatch(1);
-    CountDownLatch done = new CountDownLatch(churners);
-    try {
+    List<Future<Void>> tasks = new ArrayList<>();
+    try (keep) {
       for (int t = 0; t < churners; t++) {
-        executor.submit(
-            () -> {
-              try {
-                start.await();
-                for (int i = 0; i < 250; i++) {
-                  Subscription subscription = hub.subscribe(THREAD_KEY, sink(), null);
-                  subscription.close();
-                }
-              } catch (InterruptedException error) {
-                Thread.currentThread().interrupt();
-              } finally {
-                done.countDown();
-              }
-            });
+        tasks.add(
+            executor.submit(
+                () -> {
+                  start.await();
+                  for (int i = 0; i < 250; i++) {
+                    hub.subscribe(THREAD_KEY, sink(), null).close();
+                  }
+                  return null;
+                }));
       }
       start.countDown();
       for (int i = 1; i <= fanouts; i++) {
         realtimeConsumer.get().accept(modelDelta(Integer.toString(i)));
       }
-      done.await(10, TimeUnit.SECONDS);
+      for (var task : tasks) {
+        task.get(10, TimeUnit.SECONDS);
+      }
     } finally {
       executor.shutdownNow();
     }
@@ -814,11 +811,8 @@ class ApplicationEventHubTest {
     // fanout 与 release 都在资源锁内互斥：存活的订阅者在每次 fanout 时必然在集合中，一个信号都不丢。
     assertEquals(fanouts, live.size(), "live subscriber must receive every fanout signal");
     for (int i = 0; i < fanouts; i++) {
-      assertTrue(
-          live.get(i) instanceof Signal.Realtime,
-          "signals must arrive in fanout order, got: " + live.get(i));
+      assertEquals(new Signal.Realtime(modelDelta(Integer.toString(i + 1))), live.get(i));
     }
-    keep.close();
   }
 
   @Test
