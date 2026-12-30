@@ -164,20 +164,21 @@ abstract class LocalProductionChainSupport extends WebPostgresTestSupport {
         PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------"));
     Path cards =
         Files.createDirectory(home.resolve(".kk-studio"), privateDirectory).resolve("environments");
-    DaemonBinary.provisionCard(
-        cards,
+    var card =
         new DaemonBinary.BoundCard(
             daemonOrigin,
             environment.toString(),
+            noise.deploymentId(),
             "Local fixture",
             Base64.getEncoder().encodeToString(noise.publicKey()),
-            token));
+            token);
+    DaemonBinary.provisionCard(cards, card);
     var builder =
         new ProcessBuilder(
                 distribution.resolve("kk-cli").toString(),
                 "daemon",
                 "start",
-                environment.toString(),
+                card.selector(),
                 "--card-root",
                 cards.toString(),
                 "--runtime-dir",
