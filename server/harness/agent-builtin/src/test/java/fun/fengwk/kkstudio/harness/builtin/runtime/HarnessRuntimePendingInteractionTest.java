@@ -21,6 +21,7 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupp
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.turnStartEntry;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.userMessageEntry;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions.builtin;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -49,7 +50,6 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.UUID;
 
 /**
  * {@code listPendingInteractions}：待处理交互（WAITING_INPUT / WAITING_APPROVAL）的稳定分页与投影事实。
@@ -76,7 +76,7 @@ class HarnessRuntimePendingInteractionTest {
   @Test
   void toolWaitBatchPreservesNamesDeadlinesAndNulls() {
     ToolBaseline seeded = seedToolBaselineAt(store, T1);
-    EnvironmentId environment = EnvironmentId.of(UUID.randomUUID());
+    EnvironmentId environment = EnvironmentId.of(id(1001));
     WorkTarget target = new WorkTarget(WorkTargetType.TOOL, seeded.toolId());
     store.transaction(
         tx -> {
@@ -89,7 +89,7 @@ class HarnessRuntimePendingInteractionTest {
     var before = store.transaction(tx -> tx.work().find(target)).orElseThrow();
     assertEquals(
         List.of(new EnvironmentToolWait(seeded.toolId(), environment, true, false, future)),
-        runtime.listEnvironmentToolWaits(List.of(seeded.toolId(), UUID.randomUUID())));
+        runtime.listEnvironmentToolWaits(List.of(seeded.toolId(), id(1002))));
     assertEquals(before, store.transaction(tx -> tx.work().find(target)).orElseThrow());
     store.forceAvailableAt(target, T5);
     assertEquals(
@@ -98,14 +98,14 @@ class HarnessRuntimePendingInteractionTest {
     int count = store.transactionCount();
     assertEquals(List.of(), runtime.listEnvironmentToolWaits(List.of()));
     assertEquals(count, store.transactionCount());
-    assertEquals(List.of(), runtime.listEnvironmentToolWaits(List.of(UUID.randomUUID())));
+    assertEquals(List.of(), runtime.listEnvironmentToolWaits(List.of(id(1003))));
     assertThrows(NullPointerException.class, () -> runtime.listEnvironmentToolWaits(null));
   }
 
   /** 保留投影不变量：等待必须有冻结环境；没有亲和性的 server-side 字段允许全 null。 */
   @Test
   void toolWaitRecordsValidateIdentityAndAllowNullableSidecar() {
-    UUID id = UUID.randomUUID();
+    Long id = id(1004);
     assertThrows(
         NullPointerException.class, () -> new EnvironmentToolWait(null, null, false, false, null));
     assertThrows(
@@ -119,10 +119,10 @@ class HarnessRuntimePendingInteractionTest {
       InMemoryBuiltinHarnessStore store, Instant createdAt) {
     return store.transaction(
         tx -> {
-          UUID sessionId = tx.nextId();
-          UUID rootEntryId = tx.nextId();
-          UUID turnStartEntryId = tx.nextId();
-          UUID threadId = tx.nextId();
+          Long sessionId = tx.nextId();
+          Long rootEntryId = tx.nextId();
+          Long turnStartEntryId = tx.nextId();
+          Long threadId = tx.nextId();
           tx.sessions().insert(session(sessionId));
           tx.entries().insert(rootEntry(rootEntryId, sessionId));
           tx.entries()
@@ -130,12 +130,12 @@ class HarnessRuntimePendingInteractionTest {
                   turnStartEntry(turnStartEntryId, sessionId, rootEntryId, createdAt, threadId));
           ThreadState thread = thread(threadId, sessionId, turnStartEntryId);
           tx.threads().insert(thread);
-          UUID userEntryId = tx.nextId();
+          Long userEntryId = tx.nextId();
           tx.entries()
               .insert(userMessageEntry(userEntryId, sessionId, turnStartEntryId, createdAt));
           ModelRequestSpec requestSpec = tooledModelRequest(List.of("bash"));
           ProviderResponse response = responseWithToolCalls("call-1");
-          UUID assistantEntryId = tx.nextId();
+          Long assistantEntryId = tx.nextId();
           tx.entries()
               .insert(
                   mappedAssistantEntry(
@@ -146,7 +146,7 @@ class HarnessRuntimePendingInteractionTest {
                       requestSpec,
                       response,
                       createdAt));
-          UUID modelId = tx.nextId();
+          Long modelId = tx.nextId();
           ModelInvocation model =
               modelInvocationWithRequest(
                   modelId, threadId, turnStartEntryId, turnStartEntryId, requestSpec, createdAt);
@@ -157,7 +157,7 @@ class HarnessRuntimePendingInteractionTest {
           builtin(store, tx).updateModelInvocation(succeeded);
           builtin(store, tx)
               .updateModelInvocation(succeeded.attachResultEntry(assistantEntryId, createdAt));
-          UUID toolId = tx.nextId();
+          Long toolId = tx.nextId();
           tx.tools()
               .insert(
                   List.of(
@@ -194,8 +194,7 @@ class HarnessRuntimePendingInteractionTest {
     setWaitingApproval(store, approvalBaseline);
 
     // 1. 首页 limit=1：必须返回按 (createdAt, id) 最早的一条（inputBaseline，createdAt=T1 < T2），且 hasMore 为 true
-    PendingInteractionPage page1 =
-        runtime.listPendingInteractions(Instant.EPOCH, new UUID(0L, 0L), 1);
+    PendingInteractionPage page1 = runtime.listPendingInteractions(null, null, 1);
     assertEquals(1, page1.interactions().size());
     assertTrue(page1.hasMore());
     PendingInteraction first = page1.interactions().get(0);
@@ -230,8 +229,7 @@ class HarnessRuntimePendingInteractionTest {
     ToolBaseline approvalBaseline = seedToolBaselineAt(store, T2); // createdAt = T2
     setWaitingApproval(store, approvalBaseline);
 
-    PendingInteractionPage page =
-        runtime.listPendingInteractions(Instant.EPOCH, new UUID(0L, 0L), 10);
+    PendingInteractionPage page = runtime.listPendingInteractions(null, null, 10);
     assertEquals(2, page.interactions().size());
     assertFalse(page.hasMore());
 
@@ -251,8 +249,7 @@ class HarnessRuntimePendingInteractionTest {
     ToolBaseline approvalBaseline = seedToolBaselineAt(store, T2); // createdAt = T2
     setWaitingApproval(store, approvalBaseline);
 
-    PendingInteractionPage page =
-        runtime.listPendingInteractions(Instant.EPOCH, new UUID(0L, 0L), 10);
+    PendingInteractionPage page = runtime.listPendingInteractions(null, null, 10);
     assertEquals(2, page.interactions().size());
 
     PendingInteraction inputInteraction = page.interactions().get(0);
@@ -279,20 +276,24 @@ class HarnessRuntimePendingInteractionTest {
     assertEquals(T2, approvalInteraction.createdAt());
   }
 
-  /** 参数校验：limit <= 0 抛出 validation DomainException，游标为 null 抛出 NullPointerException。 */
+  /** 参数校验：limit <= 0 抛出 validation DomainException，游标仅有一部分时抛出 validation DomainException。 */
   @Test
   void listPendingInteractionsValidatesArguments() {
     for (int limit : new int[] {0, -1}) {
       DomainException error =
           assertThrows(
-              DomainException.class,
-              () -> runtime.listPendingInteractions(Instant.EPOCH, new UUID(0L, 0L), limit));
+              DomainException.class, () -> runtime.listPendingInteractions(null, null, limit));
       assertEquals(DomainErrorCode.VALIDATION, error.code());
     }
-    assertThrows(
-        NullPointerException.class,
-        () -> runtime.listPendingInteractions(null, new UUID(0L, 0L), 10));
-    assertThrows(
-        NullPointerException.class, () -> runtime.listPendingInteractions(Instant.EPOCH, null, 10));
+    assertEquals(
+        DomainErrorCode.VALIDATION,
+        assertThrows(DomainException.class, () -> runtime.listPendingInteractions(null, id(1), 10))
+            .code());
+    assertEquals(
+        DomainErrorCode.VALIDATION,
+        assertThrows(
+                DomainException.class,
+                () -> runtime.listPendingInteractions(Instant.EPOCH, null, 10))
+            .code());
   }
 }

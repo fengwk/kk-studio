@@ -1,6 +1,8 @@
 package fun.fengwk.kkstudio.harness.builtin.model;
 
 import static fun.fengwk.kkstudio.harness.builtin.ModelRequestSpecTestSupport.spec;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.key;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -55,19 +57,18 @@ import java.util.UUID;
  */
 class NativeLaunchModelHistoryTest {
   private static final ModelRequestMaterializer MATERIALIZER = new ModelRequestMaterializer();
-  private static final UUID SESSION_ID = UUID.randomUUID();
+  private static final Long SESSION_ID = id(1001);
 
   @Test
   void rejectedLaunchUserInputAppearsOnceAfterSwitchingToBuiltin() {
     var builder =
-        new PathBuilder(
-            new BranchSettings(UUID.randomUUID(), new ExecutionSelection("local", "{}")));
+        new PathBuilder(new BranchSettings(id(1002), new ExecutionSelection("local", "{}")));
     var localIdentity = identity("local", builder.settings.agentId());
     builder.add(
         NativeLaunchPayload.execution(
             localIdentity,
             builder.settings,
-            UUID.randomUUID(),
+            id(1003),
             List.of(AgentMessage.user("prior native question"))));
     builder.add(
         NativeTerminalPayload.execution(
@@ -76,8 +77,7 @@ class NativeLaunchModelHistoryTest {
             NativeTerminalStatus.FAILED,
             new AssistantError("LAUNCH_FAILED", "private native rejection detail"),
             List.of()));
-    var builtinSettings =
-        new BranchSettings(UUID.randomUUID(), BuiltinExecution.of(UUID.randomUUID(), "v1"));
+    var builtinSettings = new BranchSettings(id(1004), BuiltinExecution.of(id(1005), "v1"));
     var builtinIdentity = identity("builtin", builtinSettings.agentId());
     builder.add(
         TurnStartPayload.execution(
@@ -94,8 +94,7 @@ class NativeLaunchModelHistoryTest {
   @Test
   void materializedLaunchTurnStartDoesNotDuplicateUserInputAndBoundaryWindowHolds() {
     var builder =
-        new PathBuilder(
-            new BranchSettings(UUID.randomUUID(), new ExecutionSelection("local", "{}")));
+        new PathBuilder(new BranchSettings(id(1006), new ExecutionSelection("local", "{}")));
     var identity = identity("local", builder.settings.agentId());
     builder.add(
         NativeLaunchPayload.execution(
@@ -103,7 +102,7 @@ class NativeLaunchModelHistoryTest {
             builder.settings,
             builder.threadId,
             List.of(AgentMessage.user("one user text"))));
-    UUID startId = UUID.randomUUID();
+    Long startId = id(1007);
     builder.addWithId(
         startId,
         TurnStartPayload.execution(
@@ -125,9 +124,9 @@ class NativeLaunchModelHistoryTest {
             launchEntry(builder, "launch A"),
             launchEntry(builder, "launch B"),
             new Entry(
-                UUID.randomUUID(),
+                id(1008),
                 SESSION_ID,
-                UUID.randomUUID(),
+                id(1009),
                 TurnStartPayload.execution(
                     TurnStartReason.INPUT, builder.settings, builder.threadId, identity),
                 Instant.EPOCH));
@@ -139,8 +138,7 @@ class NativeLaunchModelHistoryTest {
   @Test
   void unansweredSteerInputEntersModelContextAtTerminalPosition() {
     var builder =
-        new PathBuilder(
-            new BranchSettings(UUID.randomUUID(), new ExecutionSelection("local", "{}")));
+        new PathBuilder(new BranchSettings(id(1010), new ExecutionSelection("local", "{}")));
     var identity = identity("local", builder.settings.agentId());
     builder.add(
         NativeLaunchPayload.execution(
@@ -165,10 +163,9 @@ class NativeLaunchModelHistoryTest {
 
   @Test
   void resourceInLaunchInputMaterializesIntoProviderResourceBlock() {
-    UUID blobId = UUID.randomUUID();
+    UUID fileToken = key(1);
     var builder =
-        new PathBuilder(
-            new BranchSettings(UUID.randomUUID(), new ExecutionSelection("local", "{}")));
+        new PathBuilder(new BranchSettings(id(1011), new ExecutionSelection("local", "{}")));
     var identity = identity("local", builder.settings.agentId());
     builder.add(
         NativeLaunchPayload.execution(
@@ -178,7 +175,7 @@ class NativeLaunchModelHistoryTest {
             List.of(
                 new AgentMessage(
                     AgentMessageRole.USER,
-                    List.of(ResourceMessageContent.media(blobId, "note.png"))))));
+                    List.of(ResourceMessageContent.media(fileToken, "note.png"))))));
 
     var request = MATERIALIZER.materialize(builder.path(), requestSpec());
     var blocks =
@@ -189,7 +186,7 @@ class NativeLaunchModelHistoryTest {
             .map(ProviderResourceBlock.class::cast)
             .findFirst();
     assertTrue(resource.isPresent(), "launch input resource must materialize: " + blocks);
-    assertEquals(blobId, resource.orElseThrow().blobId());
+    assertEquals(fileToken, resource.orElseThrow().fileToken());
     assertEquals("note.png", resource.orElseThrow().name());
   }
 
@@ -222,8 +219,8 @@ class NativeLaunchModelHistoryTest {
     return spec(
         ProviderType.OPENAI,
         new ModelDescriptor(
-            "provider",
-            "model",
+            id(301),
+            id(102),
             "model",
             Set.of(ModelInputModality.TEXT, ModelInputModality.IMAGE),
             true,
@@ -240,20 +237,20 @@ class NativeLaunchModelHistoryTest {
   private static Entry launchEntry(PathBuilder builder, String text) {
     var identity = identity("local", builder.settings.agentId());
     return new Entry(
-        UUID.randomUUID(),
+        id(1012),
         SESSION_ID,
-        UUID.randomUUID(),
+        id(1013),
         NativeLaunchPayload.execution(
             identity, builder.settings, builder.threadId, List.of(AgentMessage.user(text))),
         Instant.EPOCH);
   }
 
-  private static TurnIdentity identity(String driver, UUID agentId) {
+  private static TurnIdentity identity(String driver, Long agentId) {
     return new TurnIdentity(
-        UUID.randomUUID(),
-        UUID.randomUUID(),
-        UUID.randomUUID(),
-        new TurnIdentity.AgentRef(agentId, UUID.randomUUID(), driver),
+        id(1014),
+        id(1015),
+        id(1016),
+        new TurnIdentity.AgentRef(agentId, id(1017), driver),
         null,
         List.of(),
         0);
@@ -261,20 +258,19 @@ class NativeLaunchModelHistoryTest {
 
   private static final class PathBuilder {
     final BranchSettings settings;
-    final UUID threadId = UUID.randomUUID();
+    final Long threadId = id(1018);
     final List<Entry> entries = new ArrayList<>();
 
     PathBuilder(BranchSettings settings) {
       this.settings = settings;
-      entries.add(
-          new Entry(UUID.randomUUID(), SESSION_ID, null, new RootPayload(settings), Instant.EPOCH));
+      entries.add(new Entry(id(1019), SESSION_ID, null, new RootPayload(settings), Instant.EPOCH));
     }
 
     void add(EntryPayload payload) {
-      addWithId(UUID.randomUUID(), payload);
+      addWithId(id(2000 + entries.size()), payload);
     }
 
-    void addWithId(UUID id, EntryPayload payload) {
+    void addWithId(Long id, EntryPayload payload) {
       entries.add(new Entry(id, SESSION_ID, entries.getLast().id(), payload, Instant.EPOCH));
     }
 

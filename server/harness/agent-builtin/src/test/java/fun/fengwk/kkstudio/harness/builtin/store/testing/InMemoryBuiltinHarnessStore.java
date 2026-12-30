@@ -68,14 +68,14 @@ public final class InMemoryBuiltinHarnessStore extends InMemoryHarnessStore {
 
     @Override
     public boolean isCooling(
-        String groupName, long groupVersion, String memberModelName, String memberVariant) {
+        Long groupName, long groupVersion, Long memberModelName, String memberVariant) {
       return InMemoryGroupCooldowns.isCooling(
           tx, groupName, groupVersion, memberModelName, memberVariant);
     }
 
     @Override
     public Optional<Guard> lock(
-        String groupName, long groupVersion, String memberModelName, String memberVariant) {
+        Long groupName, long groupVersion, Long memberModelName, String memberVariant) {
       return Optional.of(
           cooldownUntil ->
               InMemoryGroupCooldowns.freeze(

@@ -4,6 +4,7 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinT
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.findJoin;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.loadCommandsByThread;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.key;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -151,10 +152,10 @@ class ModelProcessorAdmissionTest extends ModelProcessorTestSupport {
           tx.work().delete(new WorkTarget(WorkTargetType.THREAD, fixture.baseline.threadId()));
           return null;
         });
-    UUID parentId = UUID.randomUUID();
+    Long parentId = id(1001);
     UserBasis basis = seedUserBasis(fixture.store, parentId);
-    UUID invocationId = seedUserBasisInvocation(fixture.store, basis, requestSpec(), NOW);
-    UUID joinId = UUID.randomUUID();
+    Long invocationId = seedUserBasisInvocation(fixture.store, basis, requestSpec(), NOW);
+    Long joinId = id(1002);
     insertAppliedJoin(fixture.store, basis.threadId(), parentId, joinId);
 
     CountDownLatch closeEntered = new CountDownLatch(1);
@@ -188,7 +189,7 @@ class ModelProcessorAdmissionTest extends ModelProcessorTestSupport {
       assertEquals(
           ProcessResult.STARTED, fixture.processor.process(claim(fixture.store, invocationId)));
       assertTrue(closeEntered.await(5, TimeUnit.SECONDS), "terminal committed and close is held");
-      UUID executionId =
+      Long executionId =
           fixture.store.transaction(
               tx -> tx.exits().loadUnconfirmed(basis.threadId()).get(0).executionId());
 
@@ -275,10 +276,10 @@ class ModelProcessorAdmissionTest extends ModelProcessorTestSupport {
     // 持久化失败，该代次必须保留 UNCONFIRMED（RUNNING/Join 未交付/父无通知）；同一路径不注入故障时正常收敛。
     Fixture fixture = fixture();
     deleteModelWork(fixture);
-    UUID parentId = UUID.randomUUID();
+    Long parentId = id(1003);
     UserBasis basis = seedUserBasis(fixture.store, parentId);
-    UUID invocationId = seedUserBasisInvocation(fixture.store, basis, requestSpec(), NOW);
-    UUID joinId = UUID.randomUUID();
+    Long invocationId = seedUserBasisInvocation(fixture.store, basis, requestSpec(), NOW);
+    Long joinId = id(1004);
     insertAppliedJoin(fixture.store, basis.threadId(), parentId, joinId);
     AtomicInteger confirmAttempts = new AtomicInteger();
     HarnessStore processorStore =
@@ -342,7 +343,7 @@ class ModelProcessorAdmissionTest extends ModelProcessorTestSupport {
             }
           }
         });
-    UUID executionId = null;
+    Long executionId = null;
     ExitLogCapture exitLogs = ExitLogCapture.attach(ExecutionLifecycle.class);
     try {
       assertEquals(ProcessResult.STARTED, processor.process(claim(fixture.store, invocationId)));
@@ -358,7 +359,7 @@ class ModelProcessorAdmissionTest extends ModelProcessorTestSupport {
 
       runtime.stopTurn(
           TurnControlCommands.stop(
-              runtime, new StopCommand(basis.threadId(), id(71), before.thread().version())));
+              runtime, new StopCommand(basis.threadId(), key(71), before.thread().version())));
 
       assertTrue(
           fixture
@@ -367,7 +368,7 @@ class ModelProcessorAdmissionTest extends ModelProcessorTestSupport {
               .isEmpty(),
           "Stop deletes the completed Model invocation");
       assertNull(work(fixture.store, new WorkTarget(BuiltinWorkType.MODEL, invocationId)));
-      UUID heldExecutionId = executionId;
+      Long heldExecutionId = executionId;
       assertEquals(
           ExecutionExitState.UNCONFIRMED,
           fixture.store.transaction(tx -> tx.exits().find(heldExecutionId).orElseThrow().state()));
@@ -440,7 +441,7 @@ class ModelProcessorAdmissionTest extends ModelProcessorTestSupport {
   }
 
   /** 父 Thread 上的通知命令只计一次。 */
-  private static int notificationCount(HarnessStore store, UUID parentId) {
+  private static int notificationCount(HarnessStore store, Long parentId) {
     return store.transaction(
         tx ->
             (int)
@@ -451,18 +452,18 @@ class ModelProcessorAdmissionTest extends ModelProcessorTestSupport {
 
   /** 为子 Thread 插入已应用源命令与指向直接父的 NOTIFY_PARENT Join，使 Stop/确认可以结算真实委派。 */
   private static void insertAppliedJoin(
-      HarnessStore store, UUID childId, UUID parentId, UUID joinId) {
+      HarnessStore store, Long childId, Long parentId, Long joinId) {
     store.transaction(
         tx -> {
           ThreadState child = tx.threads().lock(childId).orElseThrow();
-          UUID turnStartEntryId =
+          Long turnStartEntryId =
               tx.entries().loadPath(child.headEntryId()).openTurnStart().orElseThrow().id();
           ThreadCommand source =
               new ThreadCommand(
                   child.id(),
                   1L,
                   new UserMessageCommandPayload(AgentMessage.user("delegate")),
-                  tx.nextId(),
+                  UUID.randomUUID(),
                   ThreadProcessorTestSupport.CREATION_REQUEST_HASH,
                   null,
                   null,
@@ -569,7 +570,7 @@ class ModelProcessorAdmissionTest extends ModelProcessorTestSupport {
     ReplayHistory history = seedReplayHistory();
     InMemoryBuiltinHarnessStore store = history.store();
     UserBasis basis = history.basis();
-    UUID invocationId = history.invocationId();
+    Long invocationId = history.invocationId();
     FakeGateway gateway = new FakeGateway();
     gateway.queueControlled();
     ModelProcessor processor = projectionProcessor(store, gateway);
@@ -850,11 +851,11 @@ class ModelProcessorAdmissionTest extends ModelProcessorTestSupport {
         model ->
             model.succeed(
                 response("ok", GenerationStopReason.COMPLETE), model.streamCheckpoint(), NOW));
-    UUID assistantEntryId =
+    Long assistantEntryId =
         fixture.store.transaction(
             tx -> {
-              UUID userId = tx.nextId();
-              UUID id = tx.nextId();
+              Long userId = tx.nextId();
+              Long id = tx.nextId();
               tx.entries()
                   .insert(
                       new Entry(

@@ -18,6 +18,7 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProces
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.thread;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.work;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions.builtin;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -57,7 +58,7 @@ class ThreadProcessorClaimTest extends ThreadProcessorTestBase {
     Fixture fixture = fixture();
     ClaimedWork modelClaim =
         new ClaimedWork(
-            new WorkTarget(BuiltinWorkType.MODEL, new UUID(0L, 1L)),
+            new WorkTarget(BuiltinWorkType.MODEL, id(1)),
             1L,
             UUID.randomUUID(),
             NOW.plusSeconds(60));
@@ -68,7 +69,7 @@ class ThreadProcessorClaimTest extends ThreadProcessorTestBase {
   void duplicateClaimAfterCompletionIsLostNoOp() {
     Fixture fixture = fixture();
     var baseline = seedOpenInputTurn(fixture.store);
-    UUID modelId =
+    Long modelId =
         seedModelInvocation(
             fixture.store,
             baseline.threadId(),

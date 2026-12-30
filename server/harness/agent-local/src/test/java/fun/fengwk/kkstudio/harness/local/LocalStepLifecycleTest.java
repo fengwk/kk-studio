@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.local;
 
+import static fun.fengwk.kkstudio.harness.local.TestIds.id;
 import static org.junit.jupiter.api.Assertions.*;
 
 import org.junit.jupiter.api.Test;
@@ -13,7 +14,7 @@ import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import java.util.*;
 
 class LocalStepLifecycleTest {
-  private static final LocalStepProjector PROJECTOR = new LocalStepProjector(new UUID(0, 1), "pi");
+  private static final LocalStepProjector PROJECTOR = new LocalStepProjector("pi");
 
   private static LocalStepFrame f(String type, String fields) {
     return LocalStepProjectorTest.frame(type, 1, fields);

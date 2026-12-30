@@ -9,20 +9,20 @@ import java.time.Instant;
  */
 final class InMemoryGroupCooldowns {
 
-  private record VersionKey(String group) {}
+  private record VersionKey(Long group) {}
 
-  private record MemberKey(String group, long version, String model, String variant) {}
+  private record MemberKey(Long group, long version, Long model, String variant) {}
 
   private record Cooldown(long version, Instant until) {}
 
   private InMemoryGroupCooldowns() {}
 
-  static void setGroupVersion(InMemoryHarnessTransaction tx, String group, long version) {
+  static void setGroupVersion(InMemoryHarnessTransaction tx, Long group, long version) {
     tx.putDriverAttribute(new VersionKey(group), version);
   }
 
   static boolean isCooling(
-      InMemoryHarnessTransaction tx, String group, long version, String model, String variant) {
+      InMemoryHarnessTransaction tx, Long group, long version, Long model, String variant) {
     if (!tx.driverAttribute(new VersionKey(group))
         .filter(value -> value.equals(version))
         .isPresent()) {
@@ -36,9 +36,9 @@ final class InMemoryGroupCooldowns {
 
   static void freeze(
       InMemoryHarnessTransaction tx,
-      String group,
+      Long group,
       long version,
-      String model,
+      Long model,
       String variant,
       Instant until) {
     if (!tx.driverAttribute(new VersionKey(group))

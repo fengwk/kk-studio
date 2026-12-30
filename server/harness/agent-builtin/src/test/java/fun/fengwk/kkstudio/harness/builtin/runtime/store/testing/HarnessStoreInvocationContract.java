@@ -34,6 +34,7 @@ import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.turnStartPayload;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.userMessagePayload;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.withRendererKey;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -98,7 +99,6 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.function.UnaryOperator;
 
 /**
@@ -189,10 +189,10 @@ public abstract class HarnessStoreInvocationContract {
             : null);
 
     // 2. 将 ordered block 投影成 assistant entry 并检查持久化历史
-    UUID userEntryId =
+    Long userEntryId =
         insertChildEntry(
             store, baseline.sessionId(), baseline.turnStartEntryId(), userMessagePayload());
-    UUID assistantEntryId = TestIds.id(102);
+    Long assistantEntryId = TestIds.id(102);
     Entry assistant =
         new Entry(
             assistantEntryId,
@@ -269,7 +269,7 @@ public abstract class HarnessStoreInvocationContract {
                   builtin(store, tx).insertModelInvocation(nonCanonicalModel);
                 }));
 
-    UUID assistantEntryId = seedAssistantAndModel();
+    Long assistantEntryId = seedAssistantAndModel();
     ToolInvocation tool =
         toolInvocation(
             TestIds.id(10),
@@ -377,7 +377,7 @@ public abstract class HarnessStoreInvocationContract {
             7,
             "partial",
             "thinking",
-            ModelSelection.model("model", "v1"),
+            ModelSelection.model(id(102), "v1"),
             null,
             new ModelInvocationError(ProviderErrorKind.TRANSIENT, "provider unavailable"),
             T3,
@@ -462,11 +462,11 @@ public abstract class HarnessStoreInvocationContract {
   @Test
   void modelInvocationRejectsOwnerMismatch() {
     Baseline root = seedThreadBaseline(store);
-    UUID foreignOwner = TestIds.id(99);
-    UUID mismatchedStart =
+    Long foreignOwner = TestIds.id(99);
+    Long mismatchedStart =
         store.transaction(
             tx -> {
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               tx.entries()
                   .insert(
                       new Entry(
@@ -543,7 +543,7 @@ public abstract class HarnessStoreInvocationContract {
   @Test
   void modelInvocationRequiresTurnStartOnBasisPath() {
     // 同一 ROOT 下的第二个 TURN_START 形成独立 branch
-    UUID turnStartB =
+    Long turnStartB =
         insertChildEntry(store, baseline.sessionId(), baseline.rootEntryId(), turnStartPayload());
     // turnStartB 不在 requestHead path [root, turnStartA] 上
     assertThrows(
@@ -587,20 +587,20 @@ public abstract class HarnessStoreInvocationContract {
     // 链 A：root -> turnStartA -> userA -> assistantA(call-1) -> toolResult(0, call-1)
     ModelRequestSpec requestSpec = succeededRequest();
     ProviderResponse response = assistantResponse("call-1");
-    UUID userEntryId =
+    Long userEntryId =
         insertChildEntry(
             store, baseline.sessionId(), baseline.turnStartEntryId(), userMessagePayload());
-    UUID assistantEntryId =
+    Long assistantEntryId =
         insertChildEntry(
             store, baseline.sessionId(), userEntryId, mappedAssistant(requestSpec, response, T1));
-    UUID toolResultEntryId =
+    Long toolResultEntryId =
         insertChildEntry(
             store,
             baseline.sessionId(),
             assistantEntryId,
-            toolResultPayload(new UUID(0L, 9501L), assistantEntryId, 0, "call-1"));
+            toolResultPayload(id(9501), assistantEntryId, 0, "call-1"));
     // 链 B：root -> turnStartB -> userB -> errorB
-    UUID thread5 = store.transaction(HarnessStore.Transaction::nextId);
+    Long thread5 = store.transaction(HarnessStore.Transaction::nextId);
     inTransaction(
         store,
         tx ->
@@ -608,7 +608,7 @@ public abstract class HarnessStoreInvocationContract {
                 .insert(
                     siblingRoot(
                         thread5, baseline.sessionId(), baseline.rootEntryId(), "sibling-5")));
-    UUID turnStartB =
+    Long turnStartB =
         insertChildEntry(
             store, baseline.sessionId(), baseline.rootEntryId(), resolvedTurnStartPayload(thread5));
     inTransaction(
@@ -617,11 +617,11 @@ public abstract class HarnessStoreInvocationContract {
           var t = tx.threads().lock(thread5).orElseThrow();
           tx.threads().update(t.advanceHead(turnStartB, T1));
         });
-    UUID userB = insertChildEntry(store, baseline.sessionId(), turnStartB, userMessagePayload());
-    UUID errorEntryId =
+    Long userB = insertChildEntry(store, baseline.sessionId(), turnStartB, userMessagePayload());
+    Long errorEntryId =
         insertChildEntry(store, baseline.sessionId(), userB, assistantErrorPayload());
     // 链 C：root -> turnStartC -> userC -> abortedC
-    UUID thread6 = store.transaction(HarnessStore.Transaction::nextId);
+    Long thread6 = store.transaction(HarnessStore.Transaction::nextId);
     inTransaction(
         store,
         tx ->
@@ -629,7 +629,7 @@ public abstract class HarnessStoreInvocationContract {
                 .insert(
                     siblingRoot(
                         thread6, baseline.sessionId(), baseline.rootEntryId(), "sibling-6")));
-    UUID turnStartC =
+    Long turnStartC =
         insertChildEntry(
             store, baseline.sessionId(), baseline.rootEntryId(), resolvedTurnStartPayload(thread6));
     inTransaction(
@@ -638,19 +638,19 @@ public abstract class HarnessStoreInvocationContract {
           var t = tx.threads().lock(thread6).orElseThrow();
           tx.threads().update(t.advanceHead(turnStartC, T1));
         });
-    UUID userC = insertChildEntry(store, baseline.sessionId(), turnStartC, userMessagePayload());
-    UUID abortedEntryId =
+    Long userC = insertChildEntry(store, baseline.sessionId(), turnStartC, userMessagePayload());
+    Long abortedEntryId =
         insertChildEntry(store, baseline.sessionId(), userC, assistantAbortedPayload());
 
     // ROOT / USER MESSAGE / TOOL MESSAGE 不允许作为 result entry 类型
-    for (UUID rejected : List.of(baseline.rootEntryId(), userEntryId, toolResultEntryId)) {
+    for (Long rejected : List.of(baseline.rootEntryId(), userEntryId, toolResultEntryId)) {
       assertThrows(
           IllegalArgumentException.class,
           () ->
               inTransaction(
                   store,
                   tx -> {
-                    UUID id = tx.nextId();
+                    Long id = tx.nextId();
                     tx.threads().lock(baseline.threadId());
                     builtin(store, tx)
                         .insertModelInvocation(
@@ -711,7 +711,7 @@ public abstract class HarnessStoreInvocationContract {
             inTransaction(
                 store,
                 tx -> {
-                  UUID thread7 = tx.nextId();
+                  Long thread7 = tx.nextId();
                   tx.threads()
                       .insert(
                           siblingRoot(
@@ -746,10 +746,10 @@ public abstract class HarnessStoreInvocationContract {
   @Test
   void modelResultEntryMustBeOnTheBasisPathAndInTheSameTurn() {
     // 链 B：root -> turnStartB -> userB -> assistantB
-    UUID turnStartB =
+    Long turnStartB =
         insertChildEntry(store, baseline.sessionId(), baseline.rootEntryId(), turnStartPayload());
-    UUID userB = insertChildEntry(store, baseline.sessionId(), turnStartB, userMessagePayload());
-    UUID assistantB = insertChildEntry(store, baseline.sessionId(), userB, assistantPayload());
+    Long userB = insertChildEntry(store, baseline.sessionId(), turnStartB, userMessagePayload());
+    Long assistantB = insertChildEntry(store, baseline.sessionId(), userB, assistantPayload());
     // 同 session 中跨 turn 的 result 会被拒绝
     assertThrows(
         IllegalArgumentException.class,
@@ -757,7 +757,7 @@ public abstract class HarnessStoreInvocationContract {
             inTransaction(
                 store,
                 tx -> {
-                  UUID id = tx.nextId();
+                  Long id = tx.nextId();
                   tx.threads().lock(baseline.threadId());
                   builtin(store, tx)
                       .insertModelInvocation(
@@ -783,18 +783,18 @@ public abstract class HarnessStoreInvocationContract {
                 }));
     // 跨 session 的 result 会被拒绝
     Baseline other = seedThreadBaseline(store);
-    UUID otherTurnStart =
+    Long otherTurnStart =
         insertChildEntry(store, other.sessionId(), other.rootEntryId(), turnStartPayload());
-    UUID otherUser =
+    Long otherUser =
         insertChildEntry(store, other.sessionId(), otherTurnStart, userMessagePayload());
-    UUID otherAssistant = insertChildEntry(store, other.sessionId(), otherUser, assistantPayload());
+    Long otherAssistant = insertChildEntry(store, other.sessionId(), otherUser, assistantPayload());
     assertThrows(
         IllegalArgumentException.class,
         () ->
             inTransaction(
                 store,
                 tx -> {
-                  UUID id = tx.nextId();
+                  Long id = tx.nextId();
                   tx.threads().lock(baseline.threadId());
                   builtin(store, tx)
                       .insertModelInvocation(
@@ -823,17 +823,17 @@ public abstract class HarnessStoreInvocationContract {
   @Test
   void modelResultEntryMustBeABasisPathDescendantNotAnAncestor() {
     // 链：root -> turnStartA -> userA -> assistantA(call-1) -> toolResult(0, call-1)
-    UUID userA =
+    Long userA =
         insertChildEntry(
             store, baseline.sessionId(), baseline.turnStartEntryId(), userMessagePayload());
-    UUID assistantA =
+    Long assistantA =
         insertChildEntry(store, baseline.sessionId(), userA, assistantPayload("call-1"));
-    UUID toolResultA =
+    Long toolResultA =
         insertChildEntry(
             store,
             baseline.sessionId(),
             assistantA,
-            toolResultPayload(new UUID(0L, 9502L), assistantA, 0, "call-1"));
+            toolResultPayload(id(9502), assistantA, 0, "call-1"));
     // 将 thread head 迁到 tool result 并在那里创建 model
     inTransaction(
         store,
@@ -852,7 +852,7 @@ public abstract class HarnessStoreInvocationContract {
             inTransaction(
                 store,
                 tx -> {
-                  UUID id = tx.nextId();
+                  Long id = tx.nextId();
                   tx.threads().lock(baseline.threadId());
                   builtin(store, tx)
                       .insertModelInvocation(
@@ -883,10 +883,10 @@ public abstract class HarnessStoreInvocationContract {
     // 链：root -> turnStartA -> userA -> assistantA；thread head 迁移到 assistantA 后以 assistantA 为
     // requestHead
     // 建 model。
-    UUID userA =
+    Long userA =
         insertChildEntry(
             store, baseline.sessionId(), baseline.turnStartEntryId(), userMessagePayload());
-    UUID assistantA = insertChildEntry(store, baseline.sessionId(), userA, assistantPayload());
+    Long assistantA = insertChildEntry(store, baseline.sessionId(), userA, assistantPayload());
     inTransaction(
         store,
         tx -> {
@@ -936,10 +936,10 @@ public abstract class HarnessStoreInvocationContract {
     ModelRequestSpec requestSpec = modelRequest();
     // SUCCEEDED assistant 由同一 request/response 经 mapper 派生（strict attach 校验要求全等）。
     ProviderResponse response = assistantResponse();
-    UUID userA =
+    Long userA =
         insertChildEntry(
             store, baseline.sessionId(), baseline.turnStartEntryId(), userMessagePayload());
-    UUID assistantA =
+    Long assistantA =
         insertChildEntry(
             store, baseline.sessionId(), userA, mappedAssistant(requestSpec, response));
     // terminal invocation 不带关联 result entry
@@ -968,11 +968,11 @@ public abstract class HarnessStoreInvocationContract {
         store.transaction(
             tx -> builtin(store, tx).findModelInvocation(TestIds.id(1)).orElseThrow());
     // 将 thread head 迁移到同一 session 中无关 branch（Session -> head 必须同 Session 的新契约）。
-    UUID otherTurnStart =
+    Long otherTurnStart =
         insertChildEntry(store, baseline.sessionId(), baseline.rootEntryId(), turnStartPayload());
-    UUID otherUser =
+    Long otherUser =
         insertChildEntry(store, baseline.sessionId(), otherTurnStart, userMessagePayload());
-    UUID otherAssistant =
+    Long otherAssistant =
         insertChildEntry(
             store, baseline.sessionId(), otherUser, mappedAssistant(requestSpec, response));
     inTransaction(
@@ -1011,7 +1011,7 @@ public abstract class HarnessStoreInvocationContract {
               builtin(store, tx).lockModelInvocation(TestIds.id(1)).orElseThrow();
           builtin(store, tx).updateModelInvocation(locked.attachResultEntry(assistantA, T3));
         });
-    UUID committedResultEntryId =
+    Long committedResultEntryId =
         store.transaction(
             tx ->
                 builtin(store, tx)
@@ -1041,10 +1041,10 @@ public abstract class HarnessStoreInvocationContract {
                       null,
                       T1));
         });
-    UUID userEntryId =
+    Long userEntryId =
         insertChildEntry(
             store, baseline.sessionId(), baseline.turnStartEntryId(), userMessagePayload());
-    UUID assistantEntryId =
+    Long assistantEntryId =
         insertChildEntry(
             store, baseline.sessionId(), userEntryId, mappedAssistant(requestSpec, response));
     inTransaction(
@@ -1307,7 +1307,7 @@ public abstract class HarnessStoreInvocationContract {
 
   @Test
   void findAndLockModelInvocationReturnEmptyForMissingIds() {
-    UUID missingId = TestIds.id(1);
+    Long missingId = TestIds.id(1);
     assertTrue(
         store.<Boolean>transaction(
             tx -> builtin(store, tx).findModelInvocation(missingId).isEmpty()));
@@ -1364,7 +1364,7 @@ public abstract class HarnessStoreInvocationContract {
                                       0,
                                       "",
                                       "",
-                                      ModelSelection.model("model", "v1"),
+                                      ModelSelection.model(id(102), "v1"),
                                       null,
                                       new ModelInvocationError(
                                           ProviderErrorKind.TRANSIENT, "provider unavailable"),
@@ -1376,7 +1376,7 @@ public abstract class HarnessStoreInvocationContract {
                               null));
                 }));
     // tool insert 时拒绝非 READY status / 正 attempt / 非 null approval
-    UUID assistantEntryId = seedAssistantAndModel();
+    Long assistantEntryId = seedAssistantAndModel();
     assertThrows(
         IllegalArgumentException.class,
         () ->
@@ -1480,7 +1480,7 @@ public abstract class HarnessStoreInvocationContract {
   /** deleteToolInvocationsByIds：只删除入参中存在的已锁定行并返回精确数量，未入参的 sibling 保留且删除后行不存在。 */
   @Test
   void deleteToolInvocationsByIdsDeletesExactlyTheLockedRows() {
-    UUID assistantEntryId = seedAssistantAndModel();
+    Long assistantEntryId = seedAssistantAndModel();
     inTransaction(
         store,
         tx ->
@@ -1529,7 +1529,7 @@ public abstract class HarnessStoreInvocationContract {
   /** deleteToolInvocationsByIds：未锁定行抛 ISE，不删除任何行。 */
   @Test
   void deleteToolInvocationsByIdsRequiresLockedRows() {
-    UUID assistantEntryId = seedAssistantAndModel();
+    Long assistantEntryId = seedAssistantAndModel();
     inTransaction(
         store,
         tx ->
@@ -1554,7 +1554,7 @@ public abstract class HarnessStoreInvocationContract {
   /** deleteToolInvocationsByIds：入参含缺失行时抛 IAE（公开契约 missing -> IAE）且事务不部分删除。 */
   @Test
   void deleteToolInvocationsByIdsRejectsMissingRowWithoutPartialDelete() {
-    UUID assistantEntryId = seedAssistantAndModel();
+    Long assistantEntryId = seedAssistantAndModel();
     inTransaction(
         store,
         tx ->
@@ -1595,7 +1595,7 @@ public abstract class HarnessStoreInvocationContract {
   /** deleteToolInvocationsByIds：入参重复 id 显式拒绝，绝不静默去重后删除。 */
   @Test
   void deleteToolInvocationsByIdsRejectsDuplicateIds() {
-    UUID assistantEntryId = seedAssistantAndModel();
+    Long assistantEntryId = seedAssistantAndModel();
     inTransaction(
         store,
         tx ->
@@ -1661,7 +1661,7 @@ public abstract class HarnessStoreInvocationContract {
   /** deleteModelInvocation：存在 child ToolInvocation 时明确拒绝，parent 与 child 均保留（不依赖底层 FK）。 */
   @Test
   void deleteModelInvocationRejectsChildToolInvocationAndPreservesBoth() {
-    UUID assistantEntryId = seedAssistantAndModel();
+    Long assistantEntryId = seedAssistantAndModel();
     inTransaction(
         store,
         tx ->
@@ -1698,12 +1698,12 @@ public abstract class HarnessStoreInvocationContract {
    * 派生全等）；FAILED / CANCELLED 语义固定。
    */
   private void insertTerminalModel(
-      UUID id,
-      UUID threadId,
-      UUID turnStartEntryId,
-      UUID requestHeadEntryId,
+      Long id,
+      Long threadId,
+      Long turnStartEntryId,
+      Long requestHeadEntryId,
       ModelInvocationStatus status,
-      UUID resultEntryId,
+      Long resultEntryId,
       Instant createdAt) {
     insertTerminalModel(
         id,
@@ -1722,14 +1722,14 @@ public abstract class HarnessStoreInvocationContract {
    * HistoryPayloadMapper} 派生，strict attach 校验要求全等）。
    */
   private void insertTerminalModel(
-      UUID id,
-      UUID threadId,
-      UUID turnStartEntryId,
-      UUID requestHeadEntryId,
+      Long id,
+      Long threadId,
+      Long turnStartEntryId,
+      Long requestHeadEntryId,
       ModelInvocationStatus status,
       ModelRequestSpec requestSpec,
       ProviderResponse response,
-      UUID resultEntryId,
+      Long resultEntryId,
       Instant createdAt) {
     inTransaction(
         store,
@@ -1791,7 +1791,7 @@ public abstract class HarnessStoreInvocationContract {
         });
   }
 
-  private ToolInvocation updateTool(UUID invocationId, UnaryOperator<ToolInvocation> transition) {
+  private ToolInvocation updateTool(Long invocationId, UnaryOperator<ToolInvocation> transition) {
     return store.transaction(
         tx -> {
           ToolInvocation current = tx.tools().lock(invocationId).orElseThrow();
@@ -1802,13 +1802,13 @@ public abstract class HarnessStoreInvocationContract {
   }
 
   /** 合法 turn 链 TURN_START -> USER -> ASSISTANT(call-1..call-3)，并附带一个 terminal model result。 */
-  private UUID seedAssistantAndModel() {
+  private Long seedAssistantAndModel() {
     ModelRequestSpec requestSpec = succeededRequest();
     ProviderResponse response = assistantResponse("call-1", "call-2", "call-3");
-    UUID userEntryId =
+    Long userEntryId =
         insertChildEntry(
             store, baseline.sessionId(), baseline.turnStartEntryId(), userMessagePayload());
-    UUID assistantEntryId =
+    Long assistantEntryId =
         insertChildEntry(
             store, baseline.sessionId(), userEntryId, mappedAssistant(requestSpec, response, T1));
     insertTerminalModel(
@@ -1826,7 +1826,7 @@ public abstract class HarnessStoreInvocationContract {
 
   @Test
   void reversedToolBatchIsCanonicalizedAndReverseSiblingLockIsRejected() {
-    UUID assistantEntryId = seedAssistantAndModel();
+    Long assistantEntryId = seedAssistantAndModel();
     inTransaction(
         store,
         tx ->
@@ -1865,7 +1865,7 @@ public abstract class HarnessStoreInvocationContract {
 
   @Test
   void toolWorkRequiresItsOwningThreadLock() {
-    UUID assistantEntryId = seedAssistantAndModel();
+    Long assistantEntryId = seedAssistantAndModel();
     inTransaction(
         store,
         tx ->
@@ -1899,10 +1899,10 @@ public abstract class HarnessStoreInvocationContract {
     String argumentsJson = "{   }";
     ModelRequestSpec requestSpec = succeededRequest();
     ProviderResponse response = succeededResponseWithArguments("call-1", argumentsJson);
-    UUID userEntryId =
+    Long userEntryId =
         insertChildEntry(
             store, baseline.sessionId(), baseline.turnStartEntryId(), userMessagePayload());
-    UUID assistantEntryId =
+    Long assistantEntryId =
         insertChildEntry(
             store, baseline.sessionId(), userEntryId, mappedAssistant(requestSpec, response, T1));
     insertTerminalModel(
@@ -1945,7 +1945,7 @@ public abstract class HarnessStoreInvocationContract {
    */
   @Test
   void answeredToolInputRoundTripsResultAndReceipt() {
-    UUID assistantEntryId = seedAskUserAssistantAndModel();
+    Long assistantEntryId = seedAskUserAssistantAndModel();
     ToolInvocation ready =
         new ToolInvocation(
             TestIds.id(10),
@@ -1972,7 +1972,7 @@ public abstract class HarnessStoreInvocationContract {
     assertNull(waiting.result());
     assertNull(waiting.inputReceipt());
 
-    ToolInputReceipt receipt = new ToolInputReceipt(TestIds.id(31), TestIds.id(32), T3);
+    ToolInputReceipt receipt = new ToolInputReceipt(TestIds.key(31), TestIds.id(32), T3);
     ToolResult result =
         new ToolResult(
             "call-1",
@@ -1992,13 +1992,13 @@ public abstract class HarnessStoreInvocationContract {
   /**
    * 合法 turn 链 + {@code ask_user} 的 assistant ToolCall 与 terminal model result（call/binding 必须全等）。
    */
-  private UUID seedAskUserAssistantAndModel() {
+  private Long seedAskUserAssistantAndModel() {
     ModelRequestSpec requestSpec = askUserRequest();
     ProviderResponse response = askUserResponse("call-1");
-    UUID userEntryId =
+    Long userEntryId =
         insertChildEntry(
             store, baseline.sessionId(), baseline.turnStartEntryId(), userMessagePayload());
-    UUID assistantEntryId =
+    Long assistantEntryId =
         insertChildEntry(
             store, baseline.sessionId(), userEntryId, mappedAssistant(requestSpec, response, T1));
     insertTerminalModel(
@@ -2016,7 +2016,7 @@ public abstract class HarnessStoreInvocationContract {
 
   @Test
   void caughtLateToolInsertValidationFailureDoesNotCommitAnEarlierBatchItem() {
-    UUID assistantEntryId = seedAssistantAndModel();
+    Long assistantEntryId = seedAssistantAndModel();
     ToolInvocation first =
         toolInvocation(
             TestIds.id(10),
@@ -2054,7 +2054,7 @@ public abstract class HarnessStoreInvocationContract {
 
   @Test
   void caughtLateToolUpdateValidationFailureDoesNotCommitAnEarlierBatchItem() {
-    UUID assistantEntryId = seedAssistantAndModel();
+    Long assistantEntryId = seedAssistantAndModel();
     inTransaction(
         store,
         tx ->
@@ -2122,7 +2122,7 @@ public abstract class HarnessStoreInvocationContract {
 
   @Test
   void toolInvocationRequiresExistingThreadAndAssistantMessageEntry() {
-    UUID assistantEntryId = seedAssistantAndModel();
+    Long assistantEntryId = seedAssistantAndModel();
     // 缺少 thread
     assertThrows(
         IllegalArgumentException.class,
@@ -2147,10 +2147,10 @@ public abstract class HarnessStoreInvocationContract {
   @Test
   void toolAssistantEntryMustBeAnAssistantMessage() {
     // 一个 result 为 ASSISTANT_ERROR entry 的 model：合法的 model result，但不是 assistant MESSAGE 来源
-    UUID userEntryId =
+    Long userEntryId =
         insertChildEntry(
             store, baseline.sessionId(), baseline.turnStartEntryId(), userMessagePayload());
-    UUID errorEntryId =
+    Long errorEntryId =
         insertChildEntry(store, baseline.sessionId(), userEntryId, assistantErrorPayload());
     insertTerminalModel(
         TestIds.id(1),
@@ -2184,10 +2184,10 @@ public abstract class HarnessStoreInvocationContract {
   void toolInvocationRequiresModelResultEntryEqualsAssistantEntry() {
     // model result 是 assistantA，从 assistantB 发起 tool 会被拒绝
     seedAssistantAndModel();
-    UUID turnStartB =
+    Long turnStartB =
         insertChildEntry(store, baseline.sessionId(), baseline.rootEntryId(), turnStartPayload());
-    UUID userB = insertChildEntry(store, baseline.sessionId(), turnStartB, userMessagePayload());
-    UUID assistantB =
+    Long userB = insertChildEntry(store, baseline.sessionId(), turnStartB, userMessagePayload());
+    Long assistantB =
         insertChildEntry(store, baseline.sessionId(), userB, assistantPayload("call-1"));
     assertThrows(
         IllegalArgumentException.class,
@@ -2211,7 +2211,7 @@ public abstract class HarnessStoreInvocationContract {
 
   @Test
   void toolInvocationUniqueKeysAreEnforced() {
-    UUID assistantEntryId = seedAssistantAndModel();
+    Long assistantEntryId = seedAssistantAndModel();
     inTransaction(
         store,
         tx ->
@@ -2269,7 +2269,7 @@ public abstract class HarnessStoreInvocationContract {
 
   @Test
   void toolRequestCallMustExactlyMatchTheAssistantToolCallAtTheSameOrdinal() {
-    UUID assistantEntryId = seedAssistantAndModel(); // assistant calls: call-1, call-2, call-3
+    Long assistantEntryId = seedAssistantAndModel(); // assistant calls: call-1, call-2, call-3
     // 同 callIndex 处 call id 不匹配
     assertThrows(
         IllegalArgumentException.class,
@@ -2349,7 +2349,7 @@ public abstract class HarnessStoreInvocationContract {
 
   @Test
   void loadToolInvocationsByAssistantEntryIdReturnsOrdinalOrder() {
-    UUID assistantEntryId = seedAssistantAndModel();
+    Long assistantEntryId = seedAssistantAndModel();
     inTransaction(
         store,
         tx ->
@@ -2394,7 +2394,7 @@ public abstract class HarnessStoreInvocationContract {
 
   @Test
   void updateToolInvocationsRequiresLockAndStableIdentity() {
-    UUID assistantEntryId = seedAssistantAndModel();
+    Long assistantEntryId = seedAssistantAndModel();
     inTransaction(
         store,
         tx ->
@@ -2447,7 +2447,7 @@ public abstract class HarnessStoreInvocationContract {
 
   @Test
   void toolListResultsAreImmutableAndNullElementsAreRejected() {
-    UUID assistantEntryId = seedAssistantAndModel();
+    Long assistantEntryId = seedAssistantAndModel();
     inTransaction(
         store,
         tx ->
@@ -2505,11 +2505,11 @@ public abstract class HarnessStoreInvocationContract {
    * Closes the baseline INPUT turn and opens a non-Turn COMPACTION_START span at its complete
    * boundary.
    */
-  private UUID openCompactionTurn() {
+  private Long openCompactionTurn() {
     return store.transaction(
         tx -> {
           tx.threads().lock(baseline.threadId());
-          UUID userEntryId = tx.nextId();
+          Long userEntryId = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -2518,12 +2518,12 @@ public abstract class HarnessStoreInvocationContract {
                       baseline.turnStartEntryId(),
                       userMessagePayload(),
                       T1));
-          UUID assistantEntryId = tx.nextId();
+          Long assistantEntryId = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
                       assistantEntryId, baseline.sessionId(), userEntryId, assistantPayload(), T1));
-          UUID endEntryId = tx.nextId();
+          Long endEntryId = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -2533,7 +2533,7 @@ public abstract class HarnessStoreInvocationContract {
                       new TurnEndPayload(
                           baseline.turnStartEntryId(), TurnEndOutcome.COMPLETED, false, null),
                       T1));
-          UUID start = tx.nextId();
+          Long start = tx.nextId();
           CompactionStart compaction =
               CompactionStart.pending(CompactionTrigger.THRESHOLD, endEntryId);
           tx.entries()
@@ -2552,11 +2552,11 @@ public abstract class HarnessStoreInvocationContract {
   }
 
   /** 在开放的 COMPACTION_START 上尝试插入 ModelInvocation（生产路径与 store 均拒绝）。 */
-  private UUID insertCompactionInvocation(UUID turnStart, ModelRequestSpec requestSpec) {
+  private Long insertCompactionInvocation(Long turnStart, ModelRequestSpec requestSpec) {
     return store.transaction(
         tx -> {
           tx.threads().lock(baseline.threadId());
-          UUID modelId = tx.nextId();
+          Long modelId = tx.nextId();
           builtin(store, tx)
               .insertModelInvocation(
                   new ModelInvocation(
@@ -2581,19 +2581,19 @@ public abstract class HarnessStoreInvocationContract {
   }
 
   /** 向已开放的 COMPACTION_START 区间追加 COMPACTION 摘要结果与 COMPACTION_END 并推进 Thread head。 */
-  private UUID seedDurableCompletedCompactionTurn(
-      CompactionPayload resultPayload, UUID startEntryId) {
+  private Long seedDurableCompletedCompactionTurn(
+      CompactionPayload resultPayload, Long startEntryId) {
     return store.transaction(
         tx -> {
           tx.threads().lock(baseline.threadId());
           Entry startEntry = tx.entries().find(startEntryId).orElseThrow();
           CompactionStartPayload startPayload = (CompactionStartPayload) startEntry.payload();
           CompactionStart compaction = startPayload.compaction();
-          UUID resultEntryId = tx.nextId();
+          Long resultEntryId = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(resultEntryId, baseline.sessionId(), startEntryId, resultPayload, T2));
-          UUID endId = tx.nextId();
+          Long endId = tx.nextId();
           boolean continueModel = compaction.trigger() != CompactionTrigger.USER_REQUEST;
           tx.entries()
               .insert(
@@ -2653,7 +2653,7 @@ public abstract class HarnessStoreInvocationContract {
   @Test
   void compactionCoordinationRejectsModelInvocationsAndKeepsSummaryFact() {
     // COMPACTION_START 是非 Turn 协调边界：存储拒绝为其插入 ModelInvocation；摘要事实直接位于区间内部。
-    UUID compactionStart = openCompactionTurn();
+    Long compactionStart = openCompactionTurn();
     ModelRequestSpec requestSpec = compactionRequest();
     IllegalArgumentException rejected =
         assertThrows(
@@ -2663,7 +2663,7 @@ public abstract class HarnessStoreInvocationContract {
 
     int turnsBefore =
         store.transaction(tx -> tx.entries().loadPathMetrics(compactionStart).turnCount());
-    UUID compactionEnd =
+    Long compactionEnd =
         seedDurableCompletedCompactionTurn(new CompactionPayload("summary", null), compactionStart);
     EntryPath path = store.transaction(tx -> tx.entries().loadPath(compactionEnd));
     assertEquals(
@@ -2686,7 +2686,7 @@ public abstract class HarnessStoreInvocationContract {
    */
   @Test
   void listPendingToolInvocationsReturnsOnlyWaitingInputAndWaitingApprovalRows() {
-    UUID assistantEntryId = seedAssistantAndModel();
+    Long assistantEntryId = seedAssistantAndModel();
     // 1. 在当前 thread 上插入 3 个不同状态的调用
     ToolInvocation toolWaitingInput =
         new ToolInvocation(
@@ -2734,10 +2734,10 @@ public abstract class HarnessStoreInvocationContract {
     TurnBaseline baseline2 = seedTurnBaseline(store);
     ModelRequestSpec requestSpec2 = succeededRequest();
     ProviderResponse response2 = assistantResponse("call-1");
-    UUID userEntryId2 =
+    Long userEntryId2 =
         insertChildEntry(
             store, baseline2.sessionId(), baseline2.turnStartEntryId(), userMessagePayload());
-    UUID assistantEntryId2 =
+    Long assistantEntryId2 =
         insertChildEntry(
             store,
             baseline2.sessionId(),
@@ -2768,7 +2768,7 @@ public abstract class HarnessStoreInvocationContract {
 
     // 3. 查询全量待处理：READY 的 toolReady(TestIds.id(12)) 必须被排除，按 (createdAt, id) 升序返回 3 条
     List<PendingToolInvocationRow> rows =
-        store.transaction(tx -> tx.tools().listPending(Instant.EPOCH, TestIds.id(0), 10));
+        store.transaction(tx -> tx.tools().listPending(null, null, 10));
     assertEquals(3, rows.size());
 
     assertEquals(TestIds.id(20), rows.get(0).invocation().id());
@@ -2796,7 +2796,7 @@ public abstract class HarnessStoreInvocationContract {
    */
   @Test
   void listPendingToolInvocationsCursorIsStrictLowerBound() {
-    UUID assistantEntryId = seedAssistantAndModel();
+    Long assistantEntryId = seedAssistantAndModel();
     // 插入 3 条 WAITING 状态的调用行（同 createdAt 与不同 createdAt 组合）
     ToolInvocation tool1 =
         new ToolInvocation(
@@ -2841,7 +2841,7 @@ public abstract class HarnessStoreInvocationContract {
 
     // 首屏返回 3 条：(T1, id10), (T1, id11), (T2, id12)
     List<PendingToolInvocationRow> all =
-        store.transaction(tx -> tx.tools().listPending(Instant.EPOCH, TestIds.id(0), 10));
+        store.transaction(tx -> tx.tools().listPending(null, null, 10));
     assertEquals(3, all.size());
 
     // 以第一条 (T1, id10) 为游标：严格排除第一条，返回第二、第三条
@@ -2866,7 +2866,7 @@ public abstract class HarnessStoreInvocationContract {
   /** listPendingToolInvocations：limit 参数截断结果数量且保持排序不变。 */
   @Test
   void listPendingToolInvocationsLimitTruncatesWithoutReordering() {
-    UUID assistantEntryId = seedAssistantAndModel();
+    Long assistantEntryId = seedAssistantAndModel();
     ToolInvocation tool1 =
         new ToolInvocation(
             TestIds.id(10),
@@ -2909,18 +2909,18 @@ public abstract class HarnessStoreInvocationContract {
     updateTool(TestIds.id(12), tool -> tool.requestApproval("approval 2", null, T4));
 
     List<PendingToolInvocationRow> limit1 =
-        store.transaction(tx -> tx.tools().listPending(Instant.EPOCH, TestIds.id(0), 1));
+        store.transaction(tx -> tx.tools().listPending(null, null, 1));
     assertEquals(1, limit1.size());
     assertEquals(TestIds.id(10), limit1.get(0).invocation().id());
 
     List<PendingToolInvocationRow> limit2 =
-        store.transaction(tx -> tx.tools().listPending(Instant.EPOCH, TestIds.id(0), 2));
+        store.transaction(tx -> tx.tools().listPending(null, null, 2));
     assertEquals(2, limit2.size());
     assertEquals(TestIds.id(10), limit2.get(0).invocation().id());
     assertEquals(TestIds.id(11), limit2.get(1).invocation().id());
 
     List<PendingToolInvocationRow> limit3 =
-        store.transaction(tx -> tx.tools().listPending(Instant.EPOCH, TestIds.id(0), 3));
+        store.transaction(tx -> tx.tools().listPending(null, null, 3));
     assertEquals(3, limit3.size());
     assertEquals(TestIds.id(10), limit3.get(0).invocation().id());
     assertEquals(TestIds.id(11), limit3.get(1).invocation().id());
@@ -2932,15 +2932,15 @@ public abstract class HarnessStoreInvocationContract {
   void listPendingToolInvocationsRejectsInvalidArguments() {
     assertThrows(
         IllegalArgumentException.class,
-        () -> store.transaction(tx -> tx.tools().listPending(Instant.EPOCH, TestIds.id(0), 0)));
+        () -> store.transaction(tx -> tx.tools().listPending(null, null, 0)));
     assertThrows(
         IllegalArgumentException.class,
-        () -> store.transaction(tx -> tx.tools().listPending(Instant.EPOCH, TestIds.id(0), -1)));
+        () -> store.transaction(tx -> tx.tools().listPending(null, null, -1)));
     assertThrows(
-        NullPointerException.class,
-        () -> store.transaction(tx -> tx.tools().listPending(null, TestIds.id(0), 10)));
+        IllegalArgumentException.class,
+        () -> store.transaction(tx -> tx.tools().listPending(null, TestIds.id(1), 10)));
     assertThrows(
-        NullPointerException.class,
+        IllegalArgumentException.class,
         () -> store.transaction(tx -> tx.tools().listPending(Instant.EPOCH, null, 10)));
   }
 
@@ -2949,9 +2949,9 @@ public abstract class HarnessStoreInvocationContract {
    */
   @Test
   void findToolResultEntryByInvocationIdReturnsMatchingEntry() {
-    UUID assistantEntryId = seedAssistantAndModel();
-    UUID toolInvocationId = TestIds.id(10);
-    UUID toolResultEntryId =
+    Long assistantEntryId = seedAssistantAndModel();
+    Long toolInvocationId = TestIds.id(10);
+    Long toolResultEntryId =
         insertChildEntry(
             store,
             baseline.sessionId(),
@@ -2978,7 +2978,7 @@ public abstract class HarnessStoreInvocationContract {
    */
   @Test
   void findToolResultEntryByInvocationIdReturnsEmptyForSyntheticOrUnknownInvocation() {
-    UUID assistantEntryId = seedAssistantAndModel();
+    Long assistantEntryId = seedAssistantAndModel();
     insertChildEntry(
         store,
         baseline.sessionId(),
@@ -3001,8 +3001,8 @@ public abstract class HarnessStoreInvocationContract {
   /** findToolResultEntryByInvocationId：在其他 Session 查询相同 invocationId 返回 empty（Session 间严格隔离）。 */
   @Test
   void findToolResultEntryByInvocationIdReturnsEmptyForDifferentSession() {
-    UUID assistantEntryId = seedAssistantAndModel();
-    UUID toolInvocationId = TestIds.id(10);
+    Long assistantEntryId = seedAssistantAndModel();
+    Long toolInvocationId = TestIds.id(10);
     insertChildEntry(
         store,
         baseline.sessionId(),

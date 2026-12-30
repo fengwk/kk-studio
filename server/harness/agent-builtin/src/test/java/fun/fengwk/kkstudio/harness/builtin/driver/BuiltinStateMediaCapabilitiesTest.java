@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.builtin.driver;
 
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -25,7 +26,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 
 class BuiltinStateMediaCapabilitiesTest {
 
@@ -35,8 +35,8 @@ class BuiltinStateMediaCapabilitiesTest {
         new ModelVariant("default", null, PromptCacheRetention.NONE, ProviderProtocolOptions.EMPTY);
     ModelDescriptor googleModel =
         new ModelDescriptor(
-            "p-google",
-            "m-google",
+            id(304),
+            id(219),
             "wire-google",
             Set.of(ModelInputModality.TEXT, ModelInputModality.IMAGE, ModelInputModality.VIDEO),
             true,
@@ -45,8 +45,8 @@ class BuiltinStateMediaCapabilitiesTest {
             false);
     ModelDescriptor openAiModel =
         new ModelDescriptor(
-            "p-openai",
-            "m-openai",
+            id(305),
+            id(220),
             "wire-openai",
             Set.of(ModelInputModality.TEXT, ModelInputModality.IMAGE, ModelInputModality.VIDEO),
             true,
@@ -59,8 +59,8 @@ class BuiltinStateMediaCapabilitiesTest {
         new ModelGroupMemberExecution(ProviderType.OPENAI, openAiModel, variant);
     ModelDescriptor groupDescriptor =
         new ModelDescriptor(
-            "p-google",
-            "group",
+            id(304),
+            id(201),
             "wire-google",
             Set.of(ModelInputModality.TEXT, ModelInputModality.IMAGE, ModelInputModality.VIDEO),
             true,
@@ -77,7 +77,7 @@ class BuiltinStateMediaCapabilitiesTest {
                     1024,
                     List.of(),
                     List.of(),
-                    new ModelGroupExecution("group", 1L, List.of(google, openAi), Set.of(429), 30),
+                    new ModelGroupExecution(id(201), 1L, List.of(google, openAi), Set.of(429), 30),
                     Map.of("1-role", "role"),
                     ImageInputTier.P1080))
             .mediaCapabilities();
@@ -90,7 +90,7 @@ class BuiltinStateMediaCapabilitiesTest {
                     1024,
                     List.of(),
                     List.of(),
-                    new ModelGroupExecution("group", 1L, List.of(openAi, google), Set.of(429), 30),
+                    new ModelGroupExecution(id(201), 1L, List.of(openAi, google), Set.of(429), 30),
                     Map.of("1-role", "role"),
                     ImageInputTier.P1080))
             .mediaCapabilities();
@@ -109,10 +109,10 @@ class BuiltinStateMediaCapabilitiesTest {
     Instant now = Instant.parse("2026-01-01T00:00:00Z");
     ModelInvocation invocation =
         new ModelInvocation(
-            UUID.randomUUID(),
-            UUID.randomUUID(),
-            UUID.randomUUID(),
-            UUID.randomUUID(),
+            id(1001),
+            id(1002),
+            id(1003),
+            id(1004),
             spec,
             ModelInvocationStatus.READY,
             0,

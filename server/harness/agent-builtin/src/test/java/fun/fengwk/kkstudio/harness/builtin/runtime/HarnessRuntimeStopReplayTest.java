@@ -24,6 +24,8 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupp
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.userMessageEntry;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.userMessagePayload;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions.builtin;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.key;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -100,15 +102,15 @@ class HarnessRuntimeStopReplayTest {
     StopResult first =
         runtime.stopTurn(
             TurnControlCommands.stop(
-                runtime, new StopCommand(baseline.threadId(), TestIds.id(1), 0)));
+                runtime, new StopCommand(baseline.threadId(), TestIds.key(1), 0)));
     assertStopped(first);
-    UUID turnEndId = targetReceipt(first).stopBoundaryEntryId();
+    Long turnEndId = targetReceipt(first).stopBoundaryEntryId();
 
     // 重放先于 version 检查：即使 expectedVersion 已过期也返回 replayed，且不取消任何 Command。
     StopResult replay =
         runtime.stopTurn(
             TurnControlCommands.stop(
-                runtime, new StopCommand(baseline.threadId(), TestIds.id(1), 0)));
+                runtime, new StopCommand(baseline.threadId(), TestIds.key(1), 0)));
     assertReplayed(replay);
     assertEquals(turnEndId, targetReceipt(replay).stopBoundaryEntryId());
     assertEquals(0, targetReceipt(replay).cancelledCommandCount());
@@ -119,17 +121,17 @@ class HarnessRuntimeStopReplayTest {
   /** 祖先已被 Stop 的 TURN_END 在 head 推进到新活跃 Turn 后仍精确 replay，且零 mutation。 */
   @Test
   void replayOnAncestorStoppedEndLeavesTheNewActiveTurnUntouched() {
-    UUID sessionId = TestIds.id(21);
-    UUID rootId = TestIds.id(31);
-    UUID turnStart1 = TestIds.id(41);
-    UUID user1 = TestIds.id(51);
-    UUID assistant1 = TestIds.id(61);
-    UUID turnEnd1 = TestIds.id(71);
-    UUID turnStart2 = TestIds.id(42);
-    UUID user2 = TestIds.id(52);
-    UUID threadId = TestIds.id(11);
-    UUID modelId = TestIds.id(81);
-    UUID key = TestIds.id(1);
+    Long sessionId = TestIds.id(21);
+    Long rootId = TestIds.id(31);
+    Long turnStart1 = TestIds.id(41);
+    Long user1 = TestIds.id(51);
+    Long assistant1 = TestIds.id(61);
+    Long turnEnd1 = TestIds.id(71);
+    Long turnStart2 = TestIds.id(42);
+    Long user2 = TestIds.id(52);
+    Long threadId = TestIds.id(11);
+    Long modelId = TestIds.id(81);
+    UUID key = key(1);
     inTransaction(
         store,
         tx -> {
@@ -204,17 +206,18 @@ class HarnessRuntimeStopReplayTest {
   @Test
   void sameRawIdStopsTwoActorOwnedTurnsIndependently() {
     HarnessRuntimeTestSupport.ModelBaseline chain = seedModel(store, ModelInvocationStatus.READY);
-    UUID sibling = seedModel(store, ModelInvocationStatus.READY).threadId();
+    Long sibling = seedModel(store, ModelInvocationStatus.READY).threadId();
     StopResult owner =
         runtime.stopTurn(
-            TurnControlCommands.stop(runtime, new StopCommand(chain.threadId(), TestIds.id(1), 0)));
+            TurnControlCommands.stop(
+                runtime, new StopCommand(chain.threadId(), TestIds.key(1), 0)));
     assertStopped(owner);
 
     // sibling 的上下文是 foreign CONTINUATION → IDLE_OR_HISTORICAL：同一 raw id 不 replay、不冲突；这次 Stop 也不是
     // 空动作，它在 sibling 上写自己的 STOP barrier Turn（与 owner 的 TURN_END 互不相同）。
     StopResult siblingResult =
         runtime.stopTurn(
-            TurnControlCommands.stop(runtime, new StopCommand(sibling, TestIds.id(1), 0)));
+            TurnControlCommands.stop(runtime, new StopCommand(sibling, TestIds.key(1), 0)));
     assertFalse(siblingResult.replayed());
     assertEquals(0, targetReceipt(siblingResult).cancelledCommandCount());
     assertEquals(1L, siblingResult.thread().version());
@@ -227,7 +230,8 @@ class HarnessRuntimeStopReplayTest {
     // owner 自己的 key 仍是精确重放（version 已过期也返回 REPLAYED）。
     StopResult ownerReplay =
         runtime.stopTurn(
-            TurnControlCommands.stop(runtime, new StopCommand(chain.threadId(), TestIds.id(1), 0)));
+            TurnControlCommands.stop(
+                runtime, new StopCommand(chain.threadId(), TestIds.key(1), 0)));
     assertReplayed(ownerReplay);
     assertEquals(
         targetReceipt(owner).stopBoundaryEntryId(),
@@ -243,14 +247,14 @@ class HarnessRuntimeStopReplayTest {
     HarnessRuntimeTestSupport.ModelBaseline baseline =
         seedModel(store, ModelInvocationStatus.RUNNING);
     seedQueuedCommand(
-        store, baseline.threadId(), 1L, userMessagePayload("please stop"), TestIds.id(1));
+        store, baseline.threadId(), 1L, userMessagePayload("please stop"), TestIds.key(1));
     seedThreadWork(store, baseline.threadId());
     seedModelWork(store, baseline.modelId());
 
     StopResult first =
         runtime.stopTurn(
             TurnControlCommands.stop(
-                runtime, new StopCommand(baseline.threadId(), TestIds.id(9), 0)));
+                runtime, new StopCommand(baseline.threadId(), TestIds.key(9), 0)));
     assertStopped(first);
     assertNotNull(targetReceipt(first).stopBoundaryEntryId());
     assertEquals(1, targetReceipt(first).cancelledCommandCount());
@@ -260,7 +264,7 @@ class HarnessRuntimeStopReplayTest {
     StopResult replay =
         runtime.stopTurn(
             TurnControlCommands.stop(
-                runtime, new StopCommand(baseline.threadId(), TestIds.id(9), 0)));
+                runtime, new StopCommand(baseline.threadId(), TestIds.key(9), 0)));
     assertReplayed(replay);
     assertEquals(
         targetReceipt(first).stopBoundaryEntryId(), targetReceipt(replay).stopBoundaryEntryId());
@@ -278,7 +282,7 @@ class HarnessRuntimeStopReplayTest {
         1,
         store
             .transaction(
-                tx -> tx.commands().loadCancelledByRequest(baseline.threadId(), TestIds.id(9)))
+                tx -> tx.commands().loadCancelledByRequest(baseline.threadId(), TestIds.key(9)))
             .size());
   }
 
@@ -288,13 +292,13 @@ class HarnessRuntimeStopReplayTest {
    */
   @Test
   void historyCloseRequestIdDoesNotBlockNewStop() {
-    UUID threadId = TestIds.id(11);
-    UUID sessionId = TestIds.id(21);
-    UUID rootId = TestIds.id(31);
-    UUID turnStartId = TestIds.id(41);
-    UUID userId = TestIds.id(51);
-    UUID assistantId = TestIds.id(61);
-    UUID turnEndId = TestIds.id(71);
+    Long threadId = TestIds.id(11);
+    Long sessionId = TestIds.id(21);
+    Long rootId = TestIds.id(31);
+    Long turnStartId = TestIds.id(41);
+    Long userId = TestIds.id(51);
+    Long assistantId = TestIds.id(61);
+    Long turnEndId = TestIds.id(71);
     inTransaction(
         store,
         tx -> {
@@ -322,7 +326,7 @@ class HarnessRuntimeStopReplayTest {
         new TurnCommand.Start(
             threadId,
             caller.actorId(),
-            TestIds.id(2),
+            TestIds.key(2),
             turnEndId,
             null,
             AgentMessage.user("next turn"),
@@ -332,10 +336,10 @@ class HarnessRuntimeStopReplayTest {
         AcceptancePreflight.IDENTITY);
 
     var stopCommand =
-        TurnControlCommands.stop(runtime, new StopCommand(threadId, TestIds.id(1), 1));
+        TurnControlCommands.stop(runtime, new StopCommand(threadId, TestIds.key(1), 1));
     StopResult first = runtime.stopTurn(stopCommand);
     assertStopped(first);
-    assertEquals(TestIds.id(1), targetReceipt(first).stopRequestId());
+    assertEquals(key(1), targetReceipt(first).stopRequestId());
     assertNotNull(targetReceipt(first).stopBoundaryEntryId());
 
     StopResult replay = runtime.stopTurn(stopCommand);
@@ -347,10 +351,10 @@ class HarnessRuntimeStopReplayTest {
   /** 回执身份 (threadId, stopRequestId) 不可重用：同键第二次写入被确定性拒绝。 */
   @Test
   void duplicateStopReceiptIdentityIsAnInvariantViolation() {
-    UUID threadId = TestIds.id(12);
-    UUID sessionId = TestIds.id(22);
-    UUID rootId = TestIds.id(32);
-    UUID stopRequestId = TestIds.id(1);
+    Long threadId = TestIds.id(12);
+    Long sessionId = TestIds.id(22);
+    Long rootId = TestIds.id(32);
+    UUID stopRequestId = key(1);
     inTransaction(
         store,
         tx -> {
@@ -392,7 +396,7 @@ class HarnessRuntimeStopReplayTest {
                 baseline.threadId(),
                 baseline.toolId(),
                 ToolApprovalDecision.ALLOWED,
-                TestIds.id(3),
+                TestIds.key(3),
                 "approve")));
     DomainException error =
         assertThrows(
@@ -400,7 +404,7 @@ class HarnessRuntimeStopReplayTest {
             () ->
                 runtime.stopTurn(
                     TurnControlCommands.stop(
-                        runtime, new StopCommand(baseline.threadId(), TestIds.id(1), 1))));
+                        runtime, new StopCommand(baseline.threadId(), TestIds.key(1), 1))));
     assertEquals(DomainErrorCode.CONFLICT, error.code());
     assertEquals(HarnessConflictReason.STALE_VERSION.name(), error.reason());
     ToolInvocation tool = store.transaction(tx -> tx.tools().find(baseline.toolId()).orElseThrow());
@@ -418,7 +422,7 @@ class HarnessRuntimeStopReplayTest {
   @Test
   void idleCommandRetryReplaysTheStopBarrierTurnAndCancellationFacts() {
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
-    seedQueuedCommand(store, baseline.threadId(), 1L, userMessagePayload("hi"), TestIds.id(1));
+    seedQueuedCommand(store, baseline.threadId(), 1L, userMessagePayload("hi"), TestIds.key(1));
     seedThreadWork(store, baseline.threadId());
     var frozenInput =
         store.transaction(
@@ -427,11 +431,11 @@ class HarnessRuntimeStopReplayTest {
     StopResult first =
         runtime.stopTurn(
             new TurnStopCommand(
-                baseline.threadId(), active.actorId(), active.controlId(), TestIds.id(1), 0));
+                baseline.threadId(), active.actorId(), active.controlId(), TestIds.key(1), 0));
     assertStopped(first);
     assertEquals(1, targetReceipt(first).cancelledCommandCount());
     assertEquals(
-        List.of(new CancelledThreadInput(1L, TestIds.id(1), frozenInput)),
+        List.of(new CancelledThreadInput(1L, TestIds.key(1), frozenInput)),
         targetReceipt(first).cancelledInputs());
     assertEquals(1L, first.thread().version());
     assertTrue(first.thread().headEntryId().equals(targetReceipt(first).stopBoundaryEntryId()));
@@ -440,7 +444,7 @@ class HarnessRuntimeStopReplayTest {
     StopResult replay =
         runtime.stopTurn(
             new TurnStopCommand(
-                baseline.threadId(), active.actorId(), active.controlId(), TestIds.id(1), 0));
+                baseline.threadId(), active.actorId(), active.controlId(), TestIds.key(1), 0));
     assertReplayed(replay);
     assertEquals(
         targetReceipt(first).stopBoundaryEntryId(), targetReceipt(replay).stopBoundaryEntryId());
@@ -458,7 +462,7 @@ class HarnessRuntimeStopReplayTest {
             () ->
                 runtime.stopTurn(
                     new TurnStopCommand(
-                        TestIds.id(999), TestIds.id(111), TestIds.id(112), TestIds.id(1), 0)));
+                        TestIds.id(999), TestIds.id(111), TestIds.id(112), TestIds.key(1), 0)));
     assertEquals(DomainErrorCode.NOT_FOUND, error.code());
     assertEquals("thread", error.resource());
     assertNotNull(error.getMessage());
@@ -467,15 +471,15 @@ class HarnessRuntimeStopReplayTest {
   @Test
   void pureStopReplayMatchesPersistedRootTargetPairNotHistoricalTurnA() {
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
-    UUID threadId = baseline.threadId();
-    UUID aControlId = UUID.randomUUID();
-    UUID bControlId = UUID.randomUUID();
+    Long threadId = baseline.threadId();
+    Long aControlId = id(1001);
+    Long bControlId = id(1002);
     TurnIdentity identityA =
         TurnControlCommands.identity(aControlId, threadId, baseline.rootEntryId(), settings());
     TurnIdentity identityB =
         new TurnIdentity(
             bControlId,
-            UUID.randomUUID(),
+            id(2201),
             identityA.spaceId(),
             identityA.agent(),
             identityA.placement(),
@@ -486,7 +490,7 @@ class HarnessRuntimeStopReplayTest {
     store.transaction(
         tx -> {
           var thread = tx.threads().lock(threadId).orElseThrow();
-          UUID startA = tx.nextId();
+          Long startA = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -495,7 +499,7 @@ class HarnessRuntimeStopReplayTest {
                       baseline.rootEntryId(),
                       new TurnStartPayload(TurnStartReason.INPUT, settings(), threadId, identityA),
                       T5));
-          UUID endA = tx.nextId();
+          Long endA = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -515,7 +519,7 @@ class HarnessRuntimeStopReplayTest {
         new UserMessageCommandPayload(AgentMessage.user("start B"), identityB, settings(), null),
         UUID.randomUUID());
 
-    UUID stopRequestId = TestIds.id(77);
+    UUID stopRequestId = key(77);
     long version = runtime.findThreadState(threadId).orElseThrow().version();
     StopResult first =
         runtime.stopTurn(
@@ -568,11 +572,7 @@ class HarnessRuntimeStopReplayTest {
             () ->
                 runtime.stopTurn(
                     new TurnStopCommand(
-                        baseline.threadId(),
-                        UUID.randomUUID(),
-                        UUID.randomUUID(),
-                        receipt.stopRequestId(),
-                        0L)));
+                        baseline.threadId(), id(2202), id(2203), receipt.stopRequestId(), 0L)));
     assertEquals(HarnessConflictReason.TURN_TARGET_INACTIVE.name(), error.reason());
   }
 }

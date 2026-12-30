@@ -405,7 +405,7 @@ class ModelExecutionFailureConvergenceTest {
     final RecordingStore store;
     final InMemoryBuiltinHarnessStore delegate;
     final ThreadProcessorTestSupport.OpenTurnBaseline turn;
-    final UUID invocationId;
+    final Long invocationId;
     final ClaimedWork claim;
     final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
     final ModelProcessorConfig config =
@@ -433,7 +433,7 @@ class ModelExecutionFailureConvergenceTest {
           delegate.transaction(
               tx -> {
                 tx.threads().lock(turn.threadId());
-                UUID id = tx.nextId();
+                Long id = tx.nextId();
                 builtin(store, tx)
                     .insertModelInvocation(
                         new ModelInvocation(
@@ -520,7 +520,7 @@ class ModelExecutionFailureConvergenceTest {
       return facts.getFirst();
     }
 
-    ExecutionExitFact exitFact(UUID executionId) {
+    ExecutionExitFact exitFact(Long executionId) {
       return delegate
           .transaction(tx -> tx.exits().find(executionId))
           .orElseThrow(() -> new AssertionError("missing exit fact " + executionId));

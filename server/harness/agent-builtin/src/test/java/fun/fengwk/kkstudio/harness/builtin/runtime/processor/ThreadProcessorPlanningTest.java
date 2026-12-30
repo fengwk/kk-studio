@@ -4,7 +4,6 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProces
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.NOW;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.RESOLVE_FAILURE_DELAY;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.builtinExecution;
-import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.builtinModelId;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.claimThreadWork;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.command;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.path;
@@ -21,6 +20,8 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProces
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.work;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions.builtin;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.SessionFirstThreadLockStore.wrap;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.key;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -56,6 +57,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
+import fun.fengwk.kkstudio.harness.api.job.JobSource;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.Session;
@@ -81,12 +83,10 @@ import fun.fengwk.kkstudio.harness.spi.work.Work;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
-import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
 /** ThreadProcessor continuation / input planning 与同事务 resolve 提交、reschedule：每个 claim 恰执行一个动作。 */
@@ -97,7 +97,7 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
     // 单事务路径经过 Session-first 守卫：先锁 Thread 会确定性失败，而不是等待偶发数据库死锁。
     Fixture fixture = fixture();
     InMemoryBuiltinHarnessStore store = fixture.store;
-    Set<UUID> lockedThreads = new HashSet<>();
+    Set<Long> lockedThreads = new HashSet<>();
     HarnessStore wrapped = wrap(store, lockedThreads);
     ThreadProcessor processor =
         new ThreadProcessor(
@@ -309,7 +309,9 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
     assertEquals(Map.of("system", "Test system instruction."), system.sections());
     TurnStartPayload turnStart = (TurnStartPayload) path.entries().get(2).payload();
     assertEquals(TurnStartReason.INPUT, turnStart.reason());
-    assertEquals(builtinModelId("model"), builtinExecution(turnStart.settings()).modelRef());
+    assertEquals(
+        ThreadProcessorTestSupport.TEST_MODEL_ID,
+        builtinExecution(turnStart.settings()).modelRef());
     MessagePayload userPayload = (MessagePayload) path.entries().get(3).payload();
     assertEquals(AgentMessageRole.USER, userPayload.message().role());
     assertEquals("hi", ((TextMessageContent) userPayload.message().contents().get(0)).text());
@@ -529,12 +531,12 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
         baseline.threadId(),
         new NotificationCommandPayload(
             new NotificationPayload(
-                UUID.randomUUID(),
+                key(1001),
                 kind,
-                UUID.randomUUID(),
+                id(1002),
                 kind == NotificationKind.JOB_RESULT
                     ? new JobReceipt(
-                        "job",
+                        "701",
                         JobKind.SUBAGENT,
                         JobStatus.COMPLETED,
                         "task",
@@ -542,7 +544,8 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
                         null,
                         null,
                         null,
-                        null)
+                        null,
+                        JobSource.KK)
                     : null,
                 kind == NotificationKind.TASK_BUDGET ? new TaskBudget(2, 5) : null)));
     requestThreadWork(fixture.store, baseline.threadId());
@@ -563,7 +566,7 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
         ThreadProcessorTestSupport.turnIdentity(fixture.store, baseline.turnStartEntryId());
     var next =
         new TurnIdentity(
-            UUID.randomUUID(),
+            id(1003),
             previous.actorId(),
             previous.spaceId(),
             previous.agent(),
@@ -575,11 +578,11 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
         baseline.threadId(),
         new NotificationCommandPayload(
             new NotificationPayload(
-                UUID.randomUUID(),
+                key(1004),
                 NotificationKind.JOB_RESULT,
-                UUID.randomUUID(),
+                id(1005),
                 new JobReceipt(
-                    "job",
+                    "701",
                     JobKind.SUBAGENT,
                     JobStatus.CANCELLED,
                     "task",
@@ -587,7 +590,8 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
                     null,
                     null,
                     null,
-                    null),
+                    null,
+                    JobSource.KK),
                 null)));
     seedCommand(
         fixture.store,
@@ -615,11 +619,11 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
             baseline.threadId(),
             new NotificationCommandPayload(
                 new NotificationPayload(
-                    UUID.randomUUID(),
+                    key(1006),
                     NotificationKind.JOB_RESULT,
-                    UUID.randomUUID(),
+                    id(1007),
                     new JobReceipt(
-                        "job",
+                        "701",
                         JobKind.SUBAGENT,
                         JobStatus.COMPLETED,
                         "agent",
@@ -627,7 +631,8 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
                         null,
                         null,
                         null,
-                        null),
+                        null,
+                        JobSource.KK),
                     null)));
     requestThreadWork(fixture.store, baseline.threadId());
     fixture.resolver.autoConsistent = true;
@@ -674,10 +679,10 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
   void forkedThreadWithoutOwnMailboxDoesNotSpuriouslyWake() {
     Fixture fixture = fixture();
     var baseline = seedClosedTurn(fixture.store, false);
-    UUID notificationEntryId =
+    Long notificationEntryId =
         fixture.store.transaction(
             tx -> {
-              UUID entryId = tx.nextId();
+              Long entryId = tx.nextId();
               tx.entries()
                   .insert(
                       new Entry(
@@ -685,11 +690,11 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
                           baseline.sessionId(),
                           baseline.turnEndEntryId(),
                           new NotificationPayload(
-                              UUID.randomUUID(),
+                              key(1008),
                               NotificationKind.JOB_RESULT,
-                              UUID.randomUUID(),
+                              id(1009),
                               new JobReceipt(
-                                  "job",
+                                  "701",
                                   JobKind.SUBAGENT,
                                   JobStatus.COMPLETED,
                                   "agent",
@@ -697,16 +702,17 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
                                   null,
                                   null,
                                   null,
-                                  null),
+                                  null,
+                                  JobSource.KK),
                               null),
                           NOW));
-              UUID forkedId = tx.nextId();
+              Long forkedId = tx.nextId();
               tx.threads()
                   .insert(threadState(forkedId, baseline.sessionId(), entryId, "forked", NOW));
               return entryId;
             });
 
-    UUID forkedThreadId =
+    Long forkedThreadId =
         fixture.store.transaction(
             tx -> {
               ThreadState state =
@@ -749,29 +755,27 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
                 () -> RESOLVE_FAILURE_DELAY, () -> ThreadProcessorTestSupport.COMPACTION_CONFIG));
 
     BranchSettings fakeSettings =
-        new BranchSettings(
-            UUID.nameUUIDFromBytes("fake-agent".getBytes(StandardCharsets.UTF_8)),
-            new ExecutionSelection(fakeDriver.id(), "{}"));
+        new BranchSettings(id(104), new ExecutionSelection(fakeDriver.id(), "{}"));
 
     var ownerIdentity = new AtomicReference<TurnIdentity>();
     var baseline =
         fixture.store.transaction(
             tx -> {
-              UUID sessionId = tx.nextId();
-              UUID rootEntryId = tx.nextId();
-              UUID threadId = tx.nextId();
-              UUID startEntryId = tx.nextId();
-              UUID userEntryId = tx.nextId();
-              UUID assistantEntryId = tx.nextId();
-              UUID endEntryId = tx.nextId();
-              UUID actorId = new UUID(0L, 42L);
+              Long sessionId = tx.nextId();
+              Long rootEntryId = tx.nextId();
+              Long threadId = tx.nextId();
+              Long startEntryId = tx.nextId();
+              Long userEntryId = tx.nextId();
+              Long assistantEntryId = tx.nextId();
+              Long endEntryId = tx.nextId();
+              Long actorId = id(42);
               TurnIdentity identity =
                   new TurnIdentity(
-                      UUID.randomUUID(),
+                      id(1010),
                       actorId,
-                      new UUID(0L, 999L),
+                      id(999),
                       new TurnIdentity.AgentRef(fakeSettings.agentId(), actorId, fakeDriver.id()),
-                      new TurnIdentity.Placement(UUID.randomUUID(), new UUID(0L, 998L), "/"),
+                      new TurnIdentity.Placement(id(1011), id(998), "/"),
                       List.of(),
                       0);
               tx.sessions().insert(new Session(sessionId, "session-" + sessionId, NOW));

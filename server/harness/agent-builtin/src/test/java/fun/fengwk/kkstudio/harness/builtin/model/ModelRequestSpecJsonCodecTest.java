@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.harness.builtin.model;
 import static fun.fengwk.kkstudio.harness.builtin.ModelRequestSpecTestSupport.spec;
 import static fun.fengwk.kkstudio.harness.builtin.invocation.codec.InvocationCodecTestFixtures.environmentModelRequest;
 import static fun.fengwk.kkstudio.harness.builtin.invocation.codec.InvocationCodecTestFixtures.hostModelRequest;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -76,7 +77,7 @@ class ModelRequestSpecJsonCodecTest {
             single.providerType(),
             new ModelDescriptor(
                 single.model().providerRef(),
-                "second-model",
+                id(202),
                 "second-model-id",
                 single.model().inputModalities(),
                 single.model().tools(),
@@ -85,7 +86,7 @@ class ModelRequestSpecJsonCodecTest {
                 false),
             secondVariant);
     ModelGroupExecution group =
-        new ModelGroupExecution("fallback-group", 9L, List.of(first, second), Set.of(429, 503), 45);
+        new ModelGroupExecution(id(201), 9L, List.of(first, second), Set.of(429, 503), 45);
     ModelRequestSpec spec =
         new ModelRequestSpec(
             first.providerType(),
@@ -107,7 +108,7 @@ class ModelRequestSpecJsonCodecTest {
         groupFields);
     ModelRequestSpec decoded = codec.decode(encoded);
     assertEquals(spec, decoded);
-    assertEquals("second-model", decoded.forMember(1).model().modelRef());
+    assertEquals(id(202), decoded.forMember(1).model().modelRef());
     assertEquals(secondVariant, decoded.forMember(1).variant());
     assertEquals(ImageInputTier.ORIGINAL, decoded.forMember(1).imageInputTier());
     assertEquals(group.groupRef(), decoded.groupExecution().groupRef());

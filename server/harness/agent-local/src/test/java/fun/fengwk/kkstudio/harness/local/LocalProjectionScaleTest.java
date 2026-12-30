@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.local;
 
+import static fun.fengwk.kkstudio.harness.local.TestIds.id;
 import static org.junit.jupiter.api.Assertions.*;
 
 import org.junit.jupiter.api.Test;
@@ -8,7 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 class LocalProjectionScaleTest {
-  private final LocalStepProjector projector = new LocalStepProjector(new UUID(0, 1), "pi");
+  private final LocalStepProjector projector = new LocalStepProjector("pi");
   private LocalStepCheckpoint checkpoint = LocalStepCheckpoint.initial();
   private long seq;
   private long actions;

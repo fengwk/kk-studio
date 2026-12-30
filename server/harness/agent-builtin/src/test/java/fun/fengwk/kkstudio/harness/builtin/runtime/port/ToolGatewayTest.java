@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.harness.builtin.runtime.port;
 
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.key;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -25,7 +27,6 @@ import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
 
 import java.time.Duration;
 import java.time.Instant;
-import java.util.UUID;
 import java.util.function.Consumer;
 
 /** ToolGateway public contract：preflight outcomes、admission certainty 与 value validation。 */
@@ -34,18 +35,17 @@ class ToolGatewayTest {
   @Test
   void executionFreezesTheKeyAndTheRequest() {
     ToolGateway.RemoteExecutionObserver observer = recordingObserver();
-    UUID threadId = UUID.fromString("00000000-0000-0000-0000-000000000007");
+    Long threadId = id(7);
     ToolGateway.Execution execution =
         new ToolGateway.Execution(
-            UUID.fromString("00000000-0000-0000-0000-000000000009"),
+            id(9),
             scope(threadId),
             PortTestData.toolRequest(),
             ToolApproval.notRequired(),
             observer);
-    assertEquals(UUID.fromString("00000000-0000-0000-0000-000000000009"), execution.invocationId());
+    assertEquals(id(9), execution.invocationId());
     assertEquals(threadId, execution.scope().threadId());
-    assertEquals(
-        UUID.fromString("00000000-0000-0000-0000-0000000000c3"), execution.scope().rootSessionId());
+    assertEquals(id(195), execution.scope().rootSessionId());
     assertEquals(TurnMediaCapabilities.NONE, execution.scope().mediaCapabilities());
 
     assertEquals(PortTestData.toolRequest(), execution.request());
@@ -56,29 +56,17 @@ class ToolGatewayTest {
         NullPointerException.class,
         () ->
             new ToolGateway.Execution(
-                UUID.fromString("00000000-0000-0000-0000-000000000001"),
-                scope(UUID.fromString("00000000-0000-0000-0000-000000000001")),
-                null,
-                ToolApproval.notRequired(),
-                observer));
+                id(1), scope(id(1)), null, ToolApproval.notRequired(), observer));
     assertThrows(
         NullPointerException.class,
         () ->
             new ToolGateway.Execution(
-                UUID.fromString("00000000-0000-0000-0000-000000000001"),
-                scope(UUID.fromString("00000000-0000-0000-0000-000000000001")),
-                PortTestData.toolRequest(),
-                null,
-                observer));
+                id(1), scope(id(1)), PortTestData.toolRequest(), null, observer));
     assertThrows(
         NullPointerException.class,
         () ->
             new ToolGateway.Execution(
-                UUID.fromString("00000000-0000-0000-0000-000000000001"),
-                scope(UUID.fromString("00000000-0000-0000-0000-000000000001")),
-                PortTestData.toolRequest(),
-                ToolApproval.notRequired(),
-                null));
+                id(1), scope(id(1)), PortTestData.toolRequest(), ToolApproval.notRequired(), null));
 
     ExpectedFile expectedFile =
         new ExpectedFile(
@@ -88,19 +76,15 @@ class ToolGatewayTest {
         new ToolApproval(
             true,
             ToolApprovalDecision.ALLOWED,
-            UUID.fromString("00000000-0000-0000-0000-000000000002"),
-            UUID.fromString("00000000-0000-0000-0000-0000000000aa"),
+            key(2),
+            id(170),
             "approved",
             Instant.parse("2026-07-01T00:00:00Z"),
             Instant.parse("2026-07-01T00:00:01Z"),
             review);
     ToolGateway.Execution reviewedExecution =
         new ToolGateway.Execution(
-            UUID.fromString("00000000-0000-0000-0000-000000000009"),
-            scope(UUID.fromString("00000000-0000-0000-0000-000000000007")),
-            PortTestData.toolRequest(),
-            reviewedApproval,
-            observer);
+            id(9), scope(id(7)), PortTestData.toolRequest(), reviewedApproval, observer);
     assertSame(reviewedApproval, reviewedExecution.approval());
     assertEquals(expectedFile, reviewedExecution.expectedFile());
   }
@@ -174,15 +158,12 @@ class ToolGatewayTest {
           }
         };
     assertEquals(
-        new ToolGateway.Allow(),
-        gateway.preflight(
-            PortTestData.toolRequest(),
-            scope(UUID.fromString("00000000-0000-0000-0000-000000000005"))));
+        new ToolGateway.Allow(), gateway.preflight(PortTestData.toolRequest(), scope(id(5))));
     ToolGateway.Admission result =
         gateway.admit(
             new ToolGateway.Execution(
-                UUID.fromString("00000000-0000-0000-0000-000000000005"),
-                scope(UUID.fromString("00000000-0000-0000-0000-000000000003")),
+                id(5),
+                scope(id(3)),
                 PortTestData.toolRequest(),
                 ToolApproval.notRequired(),
                 recordingObserver()));
@@ -191,12 +172,12 @@ class ToolGatewayTest {
     assertNotNull(run.execute(partial -> {}));
     run.close();
 
-    EnvironmentId envId = new EnvironmentId(UUID.randomUUID());
+    EnvironmentId envId = new EnvironmentId(id(1001));
     ToolGateway.ReattachExecution reattachExecution =
         new ToolGateway.ReattachExecution(
             PortTestData.toolRequest(),
             envId,
-            UUID.fromString("00000000-0000-0000-0000-000000000008"),
+            id(8),
             "fs.read",
             Duration.ofSeconds(30),
             recordingObserver());
@@ -208,8 +189,8 @@ class ToolGatewayTest {
   @Test
   void reattachExecutionValidation() {
     ToolInvocationRequest request = PortTestData.toolRequest();
-    EnvironmentId envId = new EnvironmentId(UUID.randomUUID());
-    UUID remoteExecutionId = UUID.randomUUID();
+    EnvironmentId envId = new EnvironmentId(id(1002));
+    Long remoteExecutionId = id(1003);
     Duration timeout = Duration.ofSeconds(10);
     ToolGateway.RemoteExecutionObserver observer = recordingObserver();
 
@@ -254,14 +235,9 @@ class ToolGatewayTest {
   }
 
   /** 测试用的冻结上下文事实：Harness 在 admission 前随执行描述传入。 */
-  private static ToolGateway.ExecutionScope scope(UUID threadId) {
+  private static ToolGateway.ExecutionScope scope(Long threadId) {
     return new ToolGateway.ExecutionScope(
-        threadId,
-        UUID.fromString("00000000-0000-0000-0000-0000000000c3"),
-        TurnMediaCapabilities.NONE,
-        null,
-        UUID.fromString("00000000-0000-0000-0000-0000000000c5"),
-        ImageInputTier.P1080);
+        threadId, id(195), TurnMediaCapabilities.NONE, null, id(197), ImageInputTier.P1080);
   }
 
   /** 测试显式提供的观察者，不代替生产登记实现。 */
@@ -269,15 +245,15 @@ class ToolGatewayTest {
     return new ToolGateway.RemoteExecutionObserver() {
       @Override
       public boolean tryStart(
-          UUID remoteExecutionId, EnvironmentId environmentId, String capability) {
+          Long remoteExecutionId, EnvironmentId environmentId, String capability) {
         return true;
       }
 
       @Override
-      public void confirmExit(UUID remoteExecutionId) {}
+      public void confirmExit(Long remoteExecutionId) {}
 
       @Override
-      public void confirmNotStarted(UUID remoteExecutionId) {}
+      public void confirmNotStarted(Long remoteExecutionId) {}
     };
   }
 

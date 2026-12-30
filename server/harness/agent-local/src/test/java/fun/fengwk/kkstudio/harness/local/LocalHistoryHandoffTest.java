@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.harness.local;
 
+import static fun.fengwk.kkstudio.harness.local.TestIds.id;
+import static fun.fengwk.kkstudio.harness.local.TestIds.key;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -22,6 +24,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
+import fun.fengwk.kkstudio.harness.api.job.JobSource;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
@@ -32,26 +35,21 @@ import fun.fengwk.kkstudio.harness.api.session.ThinkingMessageContent;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 class LocalHistoryHandoffTest {
 
   @Test
   void usesAcceptedHeadAndExcludesPrivateInjectedContext() {
-    UUID sessionId = UUID.randomUUID();
-    UUID rootId = UUID.randomUUID();
-    UUID startId = UUID.randomUUID();
-    UUID userId = UUID.randomUUID();
-    UUID ownerThreadId = UUID.randomUUID();
-    var settings =
-        new BranchSettings(
-            UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
-            new ExecutionSelection("local", "{}"));
+    Long sessionId = id(1001);
+    Long rootId = id(1002);
+    Long startId = id(1003);
+    Long userId = id(1004);
+    Long ownerThreadId = id(1005);
+    var settings = new BranchSettings(id(101), new ExecutionSelection("local", "{}"));
     var entries =
         List.of(
             new Entry(rootId, sessionId, null, new RootPayload(settings), Instant.EPOCH),
@@ -81,13 +79,13 @@ class LocalHistoryHandoffTest {
 
   @Test
   void excludesThinkingAttachmentsAndSystemPrompts() {
-    UUID sessionId = UUID.randomUUID();
-    UUID rootId = UUID.randomUUID();
-    UUID systemId = UUID.randomUUID();
-    UUID startId = UUID.randomUUID();
-    UUID userId = UUID.randomUUID();
-    UUID assistantId = UUID.randomUUID();
-    var settings = new BranchSettings(UUID.randomUUID(), new ExecutionSelection("local", "{}"));
+    Long sessionId = id(1006);
+    Long rootId = id(1007);
+    Long systemId = id(1008);
+    Long startId = id(1009);
+    Long userId = id(1010);
+    Long assistantId = id(1011);
+    var settings = new BranchSettings(id(1012), new ExecutionSelection("local", "{}"));
     var assistant =
         new MessagePayload(
             new AgentMessage(
@@ -103,7 +101,7 @@ class LocalHistoryHandoffTest {
             new AgentMessage(
                 AgentMessageRole.USER,
                 List.of(
-                    new AttachmentMessageContent(UUID.randomUUID(), null),
+                    new AttachmentMessageContent(id(1013), null),
                     new TextMessageContent("next step"))),
             null,
             null);
@@ -128,7 +126,7 @@ class LocalHistoryHandoffTest {
                     startId,
                     sessionId,
                     systemId,
-                    new TurnStartPayload(TurnStartReason.INPUT, settings, UUID.randomUUID()),
+                    new TurnStartPayload(TurnStartReason.INPUT, settings, id(1014)),
                     Instant.EPOCH),
                 new Entry(userId, sessionId, startId, userWithUpload, Instant.EPOCH),
                 new Entry(assistantId, sessionId, userId, assistant, Instant.EPOCH)));
@@ -142,13 +140,13 @@ class LocalHistoryHandoffTest {
 
   @Test
   void summarizeStopsAtLastSixIncludingMultiMessageLaunchInReverseThenForwardOrder() {
-    var settings = new BranchSettings(UUID.randomUUID(), new ExecutionSelection("local", "{}"));
+    var settings = new BranchSettings(id(1015), new ExecutionSelection("local", "{}"));
     var identity =
         new TurnIdentity(
-            UUID.randomUUID(),
-            UUID.randomUUID(),
-            UUID.randomUUID(),
-            new TurnIdentity.AgentRef(settings.agentId(), UUID.randomUUID(), "local"),
+            id(1016),
+            id(1017),
+            id(1018),
+            new TurnIdentity.AgentRef(settings.agentId(), id(1019), "local"),
             null,
             List.of(),
             0);
@@ -156,10 +154,10 @@ class LocalHistoryHandoffTest {
     for (int i = 1; i <= 8; i++) {
       input.add(AgentMessage.user("m" + i));
     }
-    var launch = NativeLaunchPayload.execution(identity, settings, UUID.randomUUID(), input);
-    UUID sessionId = UUID.randomUUID();
-    UUID rootId = UUID.randomUUID();
-    UUID launchId = UUID.randomUUID();
+    var launch = NativeLaunchPayload.execution(identity, settings, id(1020), input);
+    Long sessionId = id(1021);
+    Long rootId = id(1022);
+    Long launchId = id(1023);
     var path =
         new EntryPath(
             List.of(
@@ -175,9 +173,9 @@ class LocalHistoryHandoffTest {
   void includesJobResultNotificationAsModelInputText() {
     var notification =
         new NotificationPayload(
-            UUID.randomUUID(),
+            key(1024),
             NotificationKind.JOB_RESULT,
-            UUID.randomUUID(),
+            id(1025),
             new JobReceipt(
                 "job-1",
                 JobKind.SHELL,
@@ -187,16 +185,17 @@ class LocalHistoryHandoffTest {
                 null,
                 "artifact ready",
                 null,
-                null),
+                null,
+                JobSource.NATIVE),
             null);
-    UUID sessionId = UUID.randomUUID();
-    UUID rootId = UUID.randomUUID();
-    var settings = new BranchSettings(UUID.randomUUID(), new ExecutionSelection("local", "{}"));
+    Long sessionId = id(1026);
+    Long rootId = id(1027);
+    var settings = new BranchSettings(id(1028), new ExecutionSelection("local", "{}"));
     var path =
         new EntryPath(
             List.of(
                 new Entry(rootId, sessionId, null, new RootPayload(settings), Instant.EPOCH),
-                new Entry(UUID.randomUUID(), sessionId, rootId, notification, Instant.EPOCH)));
+                new Entry(id(1029), sessionId, rootId, notification, Instant.EPOCH)));
 
     assertEquals(
         "USER: " + NotificationText.modelInput(notification), LocalHistoryHandoff.summarize(path));

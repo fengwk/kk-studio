@@ -22,7 +22,6 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.UUID;
 import java.util.stream.IntStream;
 
 /** ModelInvocation 各 status 下持久化字段的不变式。 */
@@ -38,7 +37,7 @@ class ModelInvocationTest {
         attempt,
         "partial-" + attempt,
         "",
-        ModelSelection.model("model", "v1"),
+        ModelSelection.model(id(102), "v1"),
         null,
         new ModelInvocationError(ProviderErrorKind.TRANSIENT, "failure-" + attempt),
         failedAt,
@@ -69,7 +68,7 @@ class ModelInvocationTest {
         1,
         "partial",
         "",
-        ModelSelection.model("model", "v1"),
+        ModelSelection.model(id(102), "v1"),
         requestedAt,
         new ModelInvocationError(ProviderErrorKind.TRANSIENT, "failure"),
         failedAt,
@@ -312,7 +311,7 @@ class ModelInvocationTest {
             2,
             "partial-2",
             "",
-            ModelSelection.model("model", "v1"),
+            ModelSelection.model(id(102), "v1"),
             null,
             new ModelInvocationError(ProviderErrorKind.TRANSIENT, "failure-2"),
             first.retryAt(),
@@ -326,7 +325,7 @@ class ModelInvocationTest {
         2,
         "partial-2",
         "",
-        ModelSelection.model("model", "v1"),
+        ModelSelection.model(id(102), "v1"),
         null,
         new ModelInvocationError(ProviderErrorKind.TRANSIENT, "failure-2"),
         first.retryAt().minusMillis(1),
@@ -339,7 +338,7 @@ class ModelInvocationTest {
       StreamCheckpoint streamCheckpoint,
       ProviderResponse result,
       ModelInvocationError error,
-      UUID resultEntryId) {
+      Long resultEntryId) {
     return new ModelInvocation(
         id(1L),
         id(1L),
@@ -365,7 +364,7 @@ class ModelInvocationTest {
       StreamCheckpoint streamCheckpoint,
       ProviderResponse result,
       ModelInvocationError error,
-      UUID resultEntryId,
+      Long resultEntryId,
       List<ModelAttemptFailure> failedAttempts) {
     return new ModelInvocation(
         id(1L),

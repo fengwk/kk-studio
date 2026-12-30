@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.harness.builtin.runtime.processor;
 import static fun.fengwk.kkstudio.harness.builtin.ModelRequestSpecTestSupport.spec;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions.builtin;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreCallProbe.wrap;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
@@ -92,7 +93,6 @@ import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 import java.math.BigDecimal;
-import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -122,8 +122,8 @@ import java.util.function.Function;
 public final class ThreadProcessorTestSupport {
 
   public static final Instant NOW = Instant.parse("2026-07-01T00:00:00Z");
-  static final UUID OWNER_THREAD_ID = new UUID(0L, 1L);
-  static final EnvironmentId ENV_ID = EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+  static final Long OWNER_THREAD_ID = id(1);
+  static final EnvironmentId ENV_ID = EnvironmentId.parse("1101");
   public static final ProcessorLeaseConfig LEASE_CONFIG =
       new ProcessorLeaseConfig(Duration.ofSeconds(30), Duration.ofSeconds(5));
   static final Duration RESOLVE_FAILURE_DELAY = Duration.ofSeconds(7);
@@ -145,14 +145,14 @@ public final class ThreadProcessorTestSupport {
 
   /** 构造有合法 creationRequestHash 的 ThreadState：name 固定 root 名、version 0 / nextCommandSequence 1。 */
   public static ThreadState threadState(
-      UUID threadId, UUID sessionId, UUID headEntryId, Instant now) {
+      Long threadId, Long sessionId, Long headEntryId, Instant now) {
     return threadState(threadId, sessionId, headEntryId, "main", now, ThreadKind.USER, null);
   }
 
   public static ThreadState threadState(
-      UUID threadId,
-      UUID sessionId,
-      UUID headEntryId,
+      Long threadId,
+      Long sessionId,
+      Long headEntryId,
       Instant now,
       ThreadKind kind,
       Integer maxOutputTokens) {
@@ -161,14 +161,14 @@ public final class ThreadProcessorTestSupport {
 
   /** 指定名称的 root ThreadState：同一 Session 内的额外根必须使用不同名称。 */
   public static ThreadState threadState(
-      UUID threadId, UUID sessionId, UUID headEntryId, String name, Instant now) {
+      Long threadId, Long sessionId, Long headEntryId, String name, Instant now) {
     return threadState(threadId, sessionId, headEntryId, name, now, ThreadKind.USER, null);
   }
 
   private static ThreadState threadState(
-      UUID threadId,
-      UUID sessionId,
-      UUID headEntryId,
+      Long threadId,
+      Long sessionId,
+      Long headEntryId,
       String name,
       Instant now,
       ThreadKind kind,
@@ -196,36 +196,36 @@ public final class ThreadProcessorTestSupport {
   // ids / fixtures（标识 / 测试基座）
   // -----------------------------------------------------------------------------------------------
 
-  record Baseline(UUID sessionId, UUID rootEntryId, UUID threadId) {}
+  record Baseline(Long sessionId, Long rootEntryId, Long threadId) {}
 
   public record OpenTurnBaseline(
-      UUID sessionId, UUID rootEntryId, UUID turnStartEntryId, UUID userEntryId, UUID threadId) {}
+      Long sessionId, Long rootEntryId, Long turnStartEntryId, Long userEntryId, Long threadId) {}
 
   record ClosedTurnBaseline(
-      UUID sessionId,
-      UUID rootEntryId,
-      UUID turnStartEntryId,
-      UUID userEntryId,
-      UUID assistantEntryId,
-      UUID turnEndEntryId,
-      UUID threadId) {}
+      Long sessionId,
+      Long rootEntryId,
+      Long turnStartEntryId,
+      Long userEntryId,
+      Long assistantEntryId,
+      Long turnEndEntryId,
+      Long threadId) {}
 
   record HistoricalBaseline(
-      UUID sessionId,
-      UUID rootEntryId,
-      UUID turnStartEntryId,
-      UUID userEntryId,
-      UUID assistantEntryId,
-      UUID headEntryId,
-      UUID threadId) {}
+      Long sessionId,
+      Long rootEntryId,
+      Long turnStartEntryId,
+      Long userEntryId,
+      Long assistantEntryId,
+      Long headEntryId,
+      Long threadId) {}
 
   /** Session + ROOT + Thread（head 指向 ROOT）。 */
   static Baseline seedBaseline(InMemoryBuiltinHarnessStore store) {
     return store.transaction(
         tx -> {
-          UUID sessionId = tx.nextId();
-          UUID rootEntryId = tx.nextId();
-          UUID threadId = tx.nextId();
+          Long sessionId = tx.nextId();
+          Long rootEntryId = tx.nextId();
+          Long threadId = tx.nextId();
           tx.sessions().insert(new Session(sessionId, "session-" + sessionId, NOW));
           tx.entries()
               .insert(
@@ -246,7 +246,7 @@ public final class ThreadProcessorTestSupport {
   }
 
   static OpenTurnBaseline seedOpenInputTurn(
-      InMemoryBuiltinHarnessStore store, Function<UUID, TurnStartPayload> turnStartFactory) {
+      InMemoryBuiltinHarnessStore store, Function<Long, TurnStartPayload> turnStartFactory) {
     Baseline baseline = seedBaseline(store);
     AcceptedTestInput accepted = submitTestInput(store, baseline.threadId(), "hello");
     return materializeAcceptedInput(store, baseline, accepted, "hello", turnStartFactory);
@@ -257,7 +257,7 @@ public final class ThreadProcessorTestSupport {
       Baseline baseline,
       AcceptedTestInput accepted,
       String text,
-      Function<UUID, TurnStartPayload> turnStartFactory) {
+      Function<Long, TurnStartPayload> turnStartFactory) {
     return store.transaction(
         tx -> {
           tx.sessions().lockForKeyShare(baseline.sessionId()).orElseThrow();
@@ -269,8 +269,8 @@ public final class ThreadProcessorTestSupport {
                   template.settings(),
                   template.ownerThreadId(),
                   accepted.identity());
-          UUID turnStartEntryId = tx.nextId();
-          UUID userEntryId = tx.nextId();
+          Long turnStartEntryId = tx.nextId();
+          Long userEntryId = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -305,9 +305,9 @@ public final class ThreadProcessorTestSupport {
   private record AcceptedTestInput(TurnIdentity identity, UUID idempotencyKey) {}
 
   private static AcceptedTestInput submitTestInput(
-      InMemoryBuiltinHarnessStore store, UUID threadId, String text) {
-    UUID actorId = new UUID(0L, 42L);
-    UUID agentId = TEST_AGENT_ID;
+      InMemoryBuiltinHarnessStore store, Long threadId, String text) {
+    Long actorId = id(42);
+    Long agentId = TEST_AGENT_ID;
     UUID idempotencyKey = UUID.randomUUID();
     TestTurnInputs inputs = new TestTurnInputs(actorId);
     HarnessRuntime runtime =
@@ -329,7 +329,7 @@ public final class ThreadProcessorTestSupport {
             new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent(text))),
             inputs.agent(agentId, null),
             inputs.placement(thread.sessionId()),
-            new UUID(0L, 999L)),
+            id(999)),
         AcceptancePreflight.IDENTITY);
     return new AcceptedTestInput(runtime.findActiveTurn(threadId).orElseThrow(), idempotencyKey);
   }
@@ -342,8 +342,8 @@ public final class ThreadProcessorTestSupport {
         tx -> {
           tx.sessions().lockForKeyShare(open.sessionId()).orElseThrow();
           ThreadState thread = tx.threads().lock(open.threadId()).orElseThrow();
-          UUID assistantEntryId = tx.nextId();
-          UUID turnEndEntryId = tx.nextId();
+          Long assistantEntryId = tx.nextId();
+          Long turnEndEntryId = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -391,7 +391,7 @@ public final class ThreadProcessorTestSupport {
           for (int i = 0; i < toolCalls; i++) {
             callIds.add("call-" + i);
           }
-          UUID assistantEntryId = tx.nextId();
+          Long assistantEntryId = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -400,9 +400,9 @@ public final class ThreadProcessorTestSupport {
                       open.userEntryId(),
                       assistantPayload(callIds),
                       NOW));
-          UUID headEntryId = assistantEntryId;
+          Long headEntryId = assistantEntryId;
           for (int callIndex = 0; callIndex < presentResults; callIndex++) {
-            UUID resultId = tx.nextId();
+            Long resultId = tx.nextId();
             tx.entries()
                 .insert(
                     new Entry(
@@ -431,10 +431,10 @@ public final class ThreadProcessorTestSupport {
 
   /** 在已有 Session 上新建第二个 Thread，head 指向共享的历史 assistant Entry。 */
   static HistoricalBaseline seedSecondThreadAtHistoricalAssistant(
-      InMemoryBuiltinHarnessStore store, UUID sessionId, UUID assistantEntryId) {
+      InMemoryBuiltinHarnessStore store, Long sessionId, Long assistantEntryId) {
     return store.transaction(
         tx -> {
-          UUID threadId = tx.nextId();
+          Long threadId = tx.nextId();
           tx.threads().insert(threadState(threadId, sessionId, assistantEntryId, "second", NOW));
           return new HistoricalBaseline(
               sessionId,
@@ -452,20 +452,20 @@ public final class ThreadProcessorTestSupport {
    * seeds.
    */
   static UUID seedCommand(
-      InMemoryBuiltinHarnessStore store, UUID threadId, ThreadCommandPayload payload) {
+      InMemoryBuiltinHarnessStore store, Long threadId, ThreadCommandPayload payload) {
     return seedCommand(store, threadId, payload, null);
   }
 
   static UUID seedCommand(
       InMemoryBuiltinHarnessStore store,
-      UUID threadId,
+      Long threadId,
       ThreadCommandPayload payload,
       ExecutionSelection modelOverride) {
     if (payload instanceof UserMessageCommandPayload message && message.identity() == null) {
       ThreadState thread = store.transaction(tx -> tx.threads().find(threadId).orElseThrow());
       if (thread.id().equals(thread.rootThreadId())) {
-        UUID actorId = new UUID(0L, 42L);
-        UUID agentId = TEST_AGENT_ID;
+        Long actorId = id(42);
+        Long agentId = TEST_AGENT_ID;
         UUID idempotencyKey = UUID.randomUUID();
         TestTurnInputs inputs = new TestTurnInputs(actorId);
         HarnessRuntime runtime =
@@ -501,7 +501,7 @@ public final class ThreadProcessorTestSupport {
                   message.message(),
                   inputs.agent(agentId, null),
                   inputs.placement(thread.sessionId()),
-                  new UUID(0L, 999L)),
+                  id(999)),
               AcceptancePreflight.IDENTITY);
           return idempotencyKey;
         }
@@ -517,7 +517,7 @@ public final class ThreadProcessorTestSupport {
    * command.
    */
   static UUID seedChildCommand(
-      InMemoryBuiltinHarnessStore store, UUID threadId, UserMessageCommandPayload payload) {
+      InMemoryBuiltinHarnessStore store, Long threadId, UserMessageCommandPayload payload) {
     OpenTurnBaseline admitted = seedOpenInputTurn(store);
     return seedCommandWithIdentity(store, threadId, payload, admittedIdentity(store, admitted));
   }
@@ -528,7 +528,7 @@ public final class ThreadProcessorTestSupport {
    */
   static UUID seedCommandWithIdentity(
       InMemoryBuiltinHarnessStore store,
-      UUID threadId,
+      Long threadId,
       UserMessageCommandPayload payload,
       TurnIdentity identity) {
     if (payload.identity() != null || identity == null) {
@@ -544,7 +544,7 @@ public final class ThreadProcessorTestSupport {
     return turnIdentity(store, baseline.turnStartEntryId());
   }
 
-  static TurnIdentity turnIdentity(InMemoryBuiltinHarnessStore store, UUID turnStartEntryId) {
+  static TurnIdentity turnIdentity(InMemoryBuiltinHarnessStore store, Long turnStartEntryId) {
     return store.transaction(
         tx ->
             ((TurnStartPayload) tx.entries().find(turnStartEntryId).orElseThrow().payload())
@@ -553,11 +553,11 @@ public final class ThreadProcessorTestSupport {
 
   /** Explicit raw seed for historical/structural commands and identity-rejection regressions. */
   static UUID seedCommandWithoutIdentity(
-      InMemoryBuiltinHarnessStore store, UUID threadId, ThreadCommandPayload payload) {
+      InMemoryBuiltinHarnessStore store, Long threadId, ThreadCommandPayload payload) {
     return store.transaction(
         tx -> {
           ThreadState thread = tx.threads().lock(threadId).orElseThrow();
-          UUID idempotencyKey = tx.nextId();
+          UUID idempotencyKey = UUID.randomUUID();
           long sequence = thread.nextCommandSequence();
           tx.commands()
               .insert(
@@ -577,18 +577,18 @@ public final class ThreadProcessorTestSupport {
         });
   }
 
-  private record TestTurnInputs(UUID actorId) {
-    public TurnIdentity.AgentRef agent(UUID agentId, ExecutionSelection modelOverride) {
+  private record TestTurnInputs(Long actorId) {
+    public TurnIdentity.AgentRef agent(Long agentId, ExecutionSelection modelOverride) {
       return new TurnIdentity.AgentRef(agentId, actorId, "builtin");
     }
 
-    public TurnIdentity.Placement placement(UUID sessionId) {
-      return new TurnIdentity.Placement(ENV_ID.value(), new UUID(0L, 998L), "/");
+    public TurnIdentity.Placement placement(Long sessionId) {
+      return new TurnIdentity.Placement(ENV_ID.value(), id(998), "/");
     }
   }
 
   /** 在一条已存在 Thread 上请求 THREAD Work（模拟 enqueue 侧）。 */
-  static void requestThreadWork(InMemoryBuiltinHarnessStore store, UUID threadId) {
+  static void requestThreadWork(InMemoryBuiltinHarnessStore store, Long threadId) {
     store.transaction(
         tx -> {
           tx.threads().lock(threadId);
@@ -600,9 +600,9 @@ public final class ThreadProcessorTestSupport {
   /** 原子种子一条完整 Tool 链：open Turn + ASSISTANT(calls) + terminal ModelInvocation + ToolInvocation。 */
   record ToolChain(
       OpenTurnBaseline turn,
-      UUID assistantEntryId,
-      UUID modelInvocationId,
-      List<UUID> toolInvocationIds) {}
+      Long assistantEntryId,
+      Long modelInvocationId,
+      List<Long> toolInvocationIds) {}
 
   static ToolChain seedToolChain(
       InMemoryBuiltinHarnessStore store,
@@ -615,7 +615,7 @@ public final class ThreadProcessorTestSupport {
     OpenTurnBaseline turn = seedOpenInputTurn(store, tooledRequest(List.of("bash")).toolBindings());
     ModelRequestSpec requestSpec = tooledRequest(List.of("bash"));
     ProviderResponse response = successResponse(callIds, "bash");
-    UUID modelId =
+    Long modelId =
         seedModelInvocation(
             store,
             turn.threadId(),
@@ -629,7 +629,7 @@ public final class ThreadProcessorTestSupport {
     // 与 validateAttached 的完整 payload 校验保持一致。
     ModelSelection selection =
         ModelSelection.model(requestSpec.model().modelRef(), requestSpec.variant().id());
-    UUID assistantEntryId =
+    Long assistantEntryId =
         insertAssistantPayload(
             store,
             turn,
@@ -638,7 +638,7 @@ public final class ThreadProcessorTestSupport {
     if (modelStatus == ModelInvocationStatus.SUCCEEDED) {
       transitionModel(store, modelId, m -> m.attachResultEntry(assistantEntryId, NOW));
     }
-    List<UUID> toolIds = new ArrayList<>();
+    List<Long> toolIds = new ArrayList<>();
     for (int callIndex = 0; callIndex < callIds.size(); callIndex++) {
       toolIds.add(
           seedToolInvocation(
@@ -654,12 +654,12 @@ public final class ThreadProcessorTestSupport {
   }
 
   /** 在 open Turn 的 head 后插入 ASSISTANT(calls) Entry 并推进 Thread head（seedToolChain 的构成片段）。 */
-  static UUID insertAssistantWithCalls(
+  static Long insertAssistantWithCalls(
       InMemoryBuiltinHarnessStore store, OpenTurnBaseline turn, List<String> callIds) {
     return store.transaction(
         tx -> {
           tx.threads().lock(turn.threadId());
-          UUID id = tx.nextId();
+          Long id = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -673,12 +673,12 @@ public final class ThreadProcessorTestSupport {
   /**
    * 在 open Turn 的 head 后插入指定 payload 的 ASSISTANT Entry 并推进 Thread head（live attached fixture 专用）。
    */
-  static UUID insertAssistantPayload(
+  static Long insertAssistantPayload(
       InMemoryBuiltinHarnessStore store, OpenTurnBaseline turn, EntryPayload payload) {
     return store.transaction(
         tx -> {
           tx.threads().lock(turn.threadId());
-          UUID id = tx.nextId();
+          Long id = tx.nextId();
           tx.entries().insert(new Entry(id, turn.sessionId(), turn.userEntryId(), payload, NOW));
           tx.threads()
               .update(tx.threads().find(turn.threadId()).orElseThrow().advanceHead(id, NOW));
@@ -690,14 +690,14 @@ public final class ThreadProcessorTestSupport {
    * 合法 attached SUCCEEDED tool-phase 的 (assistant, model) 对：assistant 经 mapper 与同一 request/response
    * 全等。
    */
-  record SeededToolPhase(UUID modelInvocationId, UUID assistantEntryId) {}
+  record SeededToolPhase(Long modelInvocationId, Long assistantEntryId) {}
 
   /** 原子种子合法 SUCCEEDED tool-phase model + mapper 派生 assistant（strict attach 校验要求全等），返回二者 id。 */
   static SeededToolPhase seedSucceededToolPhase(
       InMemoryBuiltinHarnessStore store, OpenTurnBaseline turn, List<String> callIds) {
     ModelRequestSpec requestSpec = tooledRequest(List.of("bash"));
     ProviderResponse response = successResponse(callIds, "bash");
-    UUID modelId =
+    Long modelId =
         seedModelInvocation(
             store,
             turn.threadId(),
@@ -709,7 +709,7 @@ public final class ThreadProcessorTestSupport {
             null);
     ModelSelection selection =
         ModelSelection.model(requestSpec.model().modelRef(), requestSpec.variant().id());
-    UUID assistantEntryId =
+    Long assistantEntryId =
         insertAssistantPayload(
             store,
             turn,
@@ -723,20 +723,20 @@ public final class ThreadProcessorTestSupport {
    * 插入 READY ModelInvocation（requestHead 必须等于 Thread 当前 head）并把状态推进到 {@code status}（terminal 且
    * resultEntryId 仍 null）。
    */
-  static UUID seedModelInvocation(
+  static Long seedModelInvocation(
       InMemoryBuiltinHarnessStore store,
-      UUID threadId,
-      UUID turnStartEntryId,
-      UUID basisEntryId,
+      Long threadId,
+      Long turnStartEntryId,
+      Long basisEntryId,
       ModelInvocationStatus status,
       ModelRequestSpec requestSpec,
       ProviderResponse response,
       ModelInvocationError error) {
-    UUID modelId =
+    Long modelId =
         store.transaction(
             tx -> {
               tx.threads().lock(threadId);
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               builtin(store, tx)
                   .insertModelInvocation(
                       new ModelInvocation(
@@ -776,18 +776,18 @@ public final class ThreadProcessorTestSupport {
   }
 
   /** 插入 READY ToolInvocation 并把状态推进到 {@code status}。 */
-  static UUID seedToolInvocation(
+  static Long seedToolInvocation(
       InMemoryBuiltinHarnessStore store,
-      UUID threadId,
-      UUID turnStartEntryId,
-      UUID assistantEntryId,
+      Long threadId,
+      Long turnStartEntryId,
+      Long assistantEntryId,
       int callIndex,
       String callId,
       ToolInvocationStatus status) {
-    UUID toolId =
+    Long toolId =
         store.transaction(
             tx -> {
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               ToolInvocationRequest request = toolRequest(callId);
               tx.tools()
                   .insert(
@@ -833,17 +833,17 @@ public final class ThreadProcessorTestSupport {
     return toolId;
   }
 
-  static UUID seedReadyToolInvocation(
+  static Long seedReadyToolInvocation(
       InMemoryBuiltinHarnessStore store,
-      UUID threadId,
-      UUID turnStartEntryId,
-      UUID assistantEntryId,
+      Long threadId,
+      Long turnStartEntryId,
+      Long assistantEntryId,
       int callIndex,
       ToolCall call,
       ToolBinding binding) {
     return store.transaction(
         tx -> {
-          UUID id = tx.nextId();
+          Long id = tx.nextId();
           tx.tools()
               .insert(
                   List.of(
@@ -866,17 +866,17 @@ public final class ThreadProcessorTestSupport {
         });
   }
 
-  public static ClaimedWork claimThreadWork(InMemoryBuiltinHarnessStore store, UUID threadId) {
+  public static ClaimedWork claimThreadWork(InMemoryBuiltinHarnessStore store, Long threadId) {
     return claimThreadWork(store, threadId, NOW);
   }
 
   public static ClaimedWork claimThreadWork(
-      InMemoryBuiltinHarnessStore store, UUID threadId, Instant now) {
+      InMemoryBuiltinHarnessStore store, Long threadId, Instant now) {
     return claimThreadWork(store, threadId, now, Duration.ofSeconds(60));
   }
 
   public static ClaimedWork claimThreadWork(
-      InMemoryBuiltinHarnessStore store, UUID threadId, Instant now, Duration leaseDuration) {
+      InMemoryBuiltinHarnessStore store, Long threadId, Instant now, Duration leaseDuration) {
     return store
         .transaction(
             tx ->
@@ -890,7 +890,7 @@ public final class ThreadProcessorTestSupport {
 
   static void transitionModel(
       InMemoryBuiltinHarnessStore store,
-      UUID modelId,
+      Long modelId,
       Function<ModelInvocation, ModelInvocation> f) {
     store.transaction(
         tx -> {
@@ -901,7 +901,7 @@ public final class ThreadProcessorTestSupport {
   }
 
   static void transitionTool(
-      InMemoryBuiltinHarnessStore store, UUID toolId, Function<ToolInvocation, ToolInvocation> f) {
+      InMemoryBuiltinHarnessStore store, Long toolId, Function<ToolInvocation, ToolInvocation> f) {
     store.transaction(
         tx -> {
           ToolInvocation tool = tx.tools().lock(toolId).orElseThrow();
@@ -911,40 +911,40 @@ public final class ThreadProcessorTestSupport {
   }
 
   /** 把 READY ToolInvocation 逐级推进到 SUCCEEDED（用于 mapper 回滚类测试）。 */
-  static void succeedToolWith(InMemoryBuiltinHarnessStore store, UUID toolId, ToolResult result) {
+  static void succeedToolWith(InMemoryBuiltinHarnessStore store, Long toolId, ToolResult result) {
     transitionTool(store, toolId, t -> t.markApprovalNotRequired(NOW));
     transitionTool(store, toolId, t -> t.markRunning(NOW));
     transitionTool(store, toolId, t -> t.succeed(result, NOW));
   }
 
-  static ThreadState thread(InMemoryBuiltinHarnessStore store, UUID threadId) {
+  static ThreadState thread(InMemoryBuiltinHarnessStore store, Long threadId) {
     return store.transaction(tx -> tx.threads().find(threadId)).orElseThrow();
   }
 
-  public static EntryPath path(InMemoryBuiltinHarnessStore store, UUID threadId) {
+  public static EntryPath path(InMemoryBuiltinHarnessStore store, Long threadId) {
     return store.transaction(
         tx -> tx.entries().loadPath(tx.threads().find(threadId).orElseThrow().headEntryId()));
   }
 
-  static Entry entry(InMemoryBuiltinHarnessStore store, UUID entryId) {
+  static Entry entry(InMemoryBuiltinHarnessStore store, Long entryId) {
     return store.transaction(tx -> tx.entries().find(entryId)).orElseThrow();
   }
 
-  public static ModelInvocation model(InMemoryBuiltinHarnessStore store, UUID modelId) {
+  public static ModelInvocation model(InMemoryBuiltinHarnessStore store, Long modelId) {
     return store.transaction(tx -> builtin(store, tx).findModelInvocation(modelId)).orElseThrow();
   }
 
-  static ToolInvocation tool(InMemoryBuiltinHarnessStore store, UUID toolId) {
+  static ToolInvocation tool(InMemoryBuiltinHarnessStore store, Long toolId) {
     return store.transaction(tx -> tx.tools().find(toolId)).orElseThrow();
   }
 
   static List<ToolInvocation> toolsByAssistant(
-      InMemoryBuiltinHarnessStore store, UUID assistantEntryId) {
+      InMemoryBuiltinHarnessStore store, Long assistantEntryId) {
     return store.transaction(tx -> tx.tools().loadByAssistantEntry(assistantEntryId));
   }
 
   static ThreadCommand command(
-      InMemoryBuiltinHarnessStore store, UUID threadId, UUID idempotencyKey) {
+      InMemoryBuiltinHarnessStore store, Long threadId, UUID idempotencyKey) {
     return store
         .transaction(tx -> tx.commands().findByIdempotencyKey(threadId, idempotencyKey))
         .orElseThrow();
@@ -958,12 +958,8 @@ public final class ThreadProcessorTestSupport {
   // payload builders（payload 构造器）
   // -----------------------------------------------------------------------------------------------
 
-  static String builtinModelId(String name) {
-    return UUID.nameUUIDFromBytes(name.getBytes(StandardCharsets.UTF_8)).toString();
-  }
-
   static ModelSelection builtinExecutionModel() {
-    return ModelSelection.model(builtinModelId("model"), "v1");
+    return ModelSelection.model(TEST_MODEL_ID, "v1");
   }
 
   static ModelSelection builtinExecution(BranchSettings settings) {
@@ -971,31 +967,30 @@ public final class ThreadProcessorTestSupport {
       return builtinExecutionModel();
     }
     BuiltinExecution.Selection selection = BuiltinExecution.parse(settings.execution());
-    return ModelSelection.model(selection.modelId().toString(), selection.variant());
+    return ModelSelection.model(selection.modelId(), selection.variant());
   }
 
-  static final UUID TEST_MODEL_ID =
-      UUID.nameUUIDFromBytes("model".getBytes(StandardCharsets.UTF_8));
-  static final UUID TEST_OWNER_ID = new UUID(0L, 42L);
-  static final UUID TEST_AGENT_ID = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+  static final Long TEST_MODEL_ID = id(102);
+  static final Long TEST_OWNER_ID = id(42);
+  static final Long TEST_AGENT_ID = id(43690);
 
   static BranchSettings branchSettings() {
     return new BranchSettings(TEST_AGENT_ID, BuiltinExecution.of(TEST_MODEL_ID, "v1"));
   }
 
   /** Resolver 成功后的 INPUT TurnStart：owner 为创建 Thread，contextWindow 已冻结。 */
-  static TurnStartPayload resolvedInputTurnStart(UUID ownerThreadId) {
+  static TurnStartPayload resolvedInputTurnStart(Long ownerThreadId) {
     return resolvedInputTurnStart(ownerThreadId, List.of());
   }
 
   static TurnStartPayload resolvedInputTurnStart(
-      UUID ownerThreadId, List<ToolBinding> toolBindings) {
+      Long ownerThreadId, List<ToolBinding> toolBindings) {
     return new TurnStartPayload(TurnStartReason.INPUT, branchSettings(), ownerThreadId, null);
   }
 
   /** Resolver 成功后的 COMPACTION TurnStart：owner 为创建 Thread，contextWindow 已冻结。 */
   static CompactionStartPayload resolvedCompactionTurnStart(
-      UUID ownerThreadId, CompactionStart compaction) {
+      Long ownerThreadId, CompactionStart compaction) {
     return new CompactionStartPayload(compaction, branchSettings(), ownerThreadId, null);
   }
 
@@ -1021,7 +1016,7 @@ public final class ThreadProcessorTestSupport {
 
   /** 真实 ToolResult MESSAGE payload（非 synthetic，status SUCCEEDED），携带产生它的 invocation id。 */
   static EntryPayload realToolResultPayload(
-      UUID toolInvocationId, UUID assistantEntryId, int callIndex, String callId) {
+      Long toolInvocationId, Long assistantEntryId, int callIndex, String callId) {
     ToolResultMessageContent content =
         new ToolResultMessageContent(
             callId, "bash", "bash", List.of(new TextMessageContent("ok")), false, "{}");
@@ -1064,7 +1059,7 @@ public final class ThreadProcessorTestSupport {
   static ModelRequestSpec requestWithBindings(List<ToolBinding> bindings) {
     return spec(
         ProviderType.OPENAI,
-        modelDescriptor("provider", TEST_MODEL_ID.toString()),
+        modelDescriptor(TEST_MODEL_ID),
         new ModelVariant("v1", null, PromptCacheRetention.NONE, null),
         1024,
         "Test system instruction.",
@@ -1078,7 +1073,7 @@ public final class ThreadProcessorTestSupport {
   }
 
   static ModelRequestSpec requestFor(EntryPath path) {
-    UUID owner =
+    Long owner =
         path.openTurnStart()
             .map(Entry::payload)
             .filter(TurnStartPayload.class::isInstance)
@@ -1090,12 +1085,12 @@ public final class ThreadProcessorTestSupport {
     return requestFor(path.baseSettings(), owner);
   }
 
-  private static ModelRequestSpec requestFor(BranchSettings settings, UUID owner) {
+  private static ModelRequestSpec requestFor(BranchSettings settings, Long owner) {
     ModelSelection execution = builtinExecution(settings);
-    String encoded = execution.modelRef();
+    Long modelRef = execution.modelRef();
     return spec(
         ProviderType.OPENAI,
-        modelDescriptor("provider", encoded),
+        modelDescriptor(modelRef),
         new ModelVariant(execution.variant(), null, PromptCacheRetention.NONE, null),
         1024,
         "Test system instruction.",
@@ -1111,7 +1106,7 @@ public final class ThreadProcessorTestSupport {
   static ModelRequestSpec compactionRequest(ModelSelection model) {
     return spec(
         ProviderType.OPENAI,
-        modelDescriptor("provider", model.modelRef()),
+        modelDescriptor(model.modelRef()),
         new ModelVariant(model.variant(), null, PromptCacheRetention.NONE, null),
         1024,
         "Test system instruction.",
@@ -1120,7 +1115,7 @@ public final class ThreadProcessorTestSupport {
   }
 
   static ModelRequestSpec compactionRequest(CompactionPreparation preparation) {
-    return compactionRequest(ModelSelection.model("compactor-model", "v1"));
+    return compactionRequest(ModelSelection.model(id(214), "v1"));
   }
 
   /**
@@ -1151,8 +1146,8 @@ public final class ThreadProcessorTestSupport {
         tx -> {
           tx.sessions().lockForKeyShare(baseline.sessionId()).orElseThrow();
           ThreadState thread = tx.threads().lock(baseline.threadId()).orElseThrow();
-          UUID assistantId = tx.nextId();
-          UUID endId = tx.nextId();
+          Long assistantId = tx.nextId();
+          Long endId = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -1198,8 +1193,8 @@ public final class ThreadProcessorTestSupport {
         tx -> {
           tx.sessions().lockForKeyShare(baseline.sessionId()).orElseThrow();
           ThreadState thread = tx.threads().lock(baseline.threadId()).orElseThrow();
-          UUID assistantId = tx.nextId();
-          UUID endId = tx.nextId();
+          Long assistantId = tx.nextId();
+          Long endId = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -1292,14 +1287,14 @@ public final class ThreadProcessorTestSupport {
   }
 
   private static ModelDescriptor modelDescriptor() {
-    return modelDescriptor("provider", "model");
+    return modelDescriptor(TEST_MODEL_ID);
   }
 
-  private static ModelDescriptor modelDescriptor(String providerName, String modelName) {
+  private static ModelDescriptor modelDescriptor(Long modelRef) {
     return new ModelDescriptor(
-        providerName,
-        modelName,
-        modelName,
+        id(301),
+        modelRef,
+        modelRef.toString(),
         Set.of(ModelInputModality.TEXT),
         true,
         true,
@@ -1349,7 +1344,7 @@ public final class ThreadProcessorTestSupport {
     RuntimeException failure;
     Runnable onResolve;
     boolean autoConsistent;
-    UUID lastThreadId;
+    Long lastThreadId;
     EntryPath lastPath;
     CompactionPreparation lastPreparation;
     int calls;
@@ -1362,7 +1357,7 @@ public final class ThreadProcessorTestSupport {
 
     @Override
     public Result resolve(
-        UUID threadId, UUID rootSessionId, EntryPath path, String preparationJson) {
+        Long threadId, Long rootSessionId, EntryPath path, String preparationJson) {
       lastPreparation = null;
       calls++;
       lastThreadId = threadId;
@@ -1472,7 +1467,7 @@ public final class ThreadProcessorTestSupport {
     }
 
     /** claim 并处理一次指定 Thread 的 THREAD claim（single-action），返回处理结果。 */
-    public ThreadProcessResult nextClaim(UUID threadId) {
+    public ThreadProcessResult nextClaim(Long threadId) {
       return processor.process(claimThreadWork(store, threadId, clock.instant()));
     }
   }

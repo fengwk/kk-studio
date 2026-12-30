@@ -965,7 +965,7 @@ class ToolProcessorExecutionTest {
   void successMaterializesStableResultBeforeTerminalCommit() throws Exception {
     Fixture fixture = approvedFixture();
     AtomicInteger calls = new AtomicInteger();
-    AtomicReference<UUID> materializedSession = new AtomicReference<>();
+    AtomicReference<Long> materializedSession = new AtomicReference<>();
     fixture.gateway.queueRun(
         progress ->
             new ToolGateway.Succeeded(

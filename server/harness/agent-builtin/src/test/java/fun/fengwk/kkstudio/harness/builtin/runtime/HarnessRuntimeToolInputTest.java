@@ -24,6 +24,8 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupp
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.turnStartEntry;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.userMessageEntry;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions.builtin;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.key;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -110,8 +112,6 @@ class HarnessRuntimeToolInputTest {
     assertEquals(reason.name(), error.reason());
   }
 
-  private static final UUID CURSOR_START = new UUID(0L, 0L);
-
   /** 符合绑定 schema（数组无下限）但违反问卷契约（至少一问）的 {@code ask_user} 参数：不可解码为冻结问卷。 */
   private static final String QUESTIONNAIRE_WITHOUT_QUESTIONS = "{\"questions\":[]}";
 
@@ -128,15 +128,15 @@ class HarnessRuntimeToolInputTest {
 
   // actorId / controlId 占位值由 TurnControlCommands.submission 按当前回合填充。
   private static TurnToolInputSubmissionCommand command(
-      UUID threadId, UUID toolId, UUID submissionId, List<List<String>> answers) {
+      Long threadId, Long toolId, UUID submissionId, List<List<String>> answers) {
     return new TurnToolInputSubmissionCommand(
-        threadId, new UUID(0L, 0L), new UUID(0L, 0L), toolId, submissionId, false, answers);
+        threadId, TestIds.id(7001), TestIds.id(7002), toolId, submissionId, false, answers);
   }
 
   private static TurnToolInputSubmissionCommand declined(
-      UUID threadId, UUID toolId, UUID submissionId) {
+      Long threadId, Long toolId, UUID submissionId) {
     return new TurnToolInputSubmissionCommand(
-        threadId, new UUID(0L, 0L), new UUID(0L, 0L), toolId, submissionId, true, List.of());
+        threadId, TestIds.id(7001), TestIds.id(7002), toolId, submissionId, true, List.of());
   }
 
   /** 接受：结果 + 回执与 Thread 推进同事务落盘，并登记 THREAD Work 以物化结果。 */
@@ -144,7 +144,7 @@ class HarnessRuntimeToolInputTest {
   void acceptedSubmissionWritesResultReceiptAndThreadWork() {
     ToolBaseline baseline = seedAskUserBaseline(store);
     parkForInput(store, baseline, T3);
-    UUID submissionId = TestIds.id(11);
+    UUID submissionId = key(11);
 
     ToolInputAcceptance accepted =
         runtime.submitTurnToolInput(
@@ -221,7 +221,7 @@ class HarnessRuntimeToolInputTest {
                         TestIds.id(71),
                         TestIds.id(72),
                         baseline.toolId(),
-                        TestIds.id(73),
+                        TestIds.key(73),
                         false,
                         List.of(List.of("fast"), List.of("a")))));
 
@@ -236,7 +236,7 @@ class HarnessRuntimeToolInputTest {
   void acceptedSubmissionReplaysExactlyWithoutNewFacts() {
     ToolBaseline baseline = seedAskUserBaseline(store);
     parkForInput(store, baseline, T3);
-    UUID submissionId = TestIds.id(12);
+    UUID submissionId = key(12);
     ToolInputAcceptance accepted =
         runtime.submitTurnToolInput(
             TurnControlCommands.submission(
@@ -276,12 +276,12 @@ class HarnessRuntimeToolInputTest {
             .wakeVersion());
   }
 
-  /** 另一个提交身份报 MISMATCH；另一个操作者 UUID 不是该回合主体，同样被拒绝且不得覆盖已接受答案。 */
+  /** 另一个提交身份报 MISMATCH；另一个操作者 Long 不是该回合主体，同样被拒绝且不得覆盖已接受答案。 */
   @Test
   void anotherSubmissionIdentityOrActorIsRejected() {
     ToolBaseline baseline = seedAskUserBaseline(store);
     parkForInput(store, baseline, T3);
-    UUID submissionId = TestIds.id(13);
+    UUID submissionId = key(13);
     List<List<String>> answers = List.of(List.of("fast"), List.of("a"));
     runtime.submitTurnToolInput(
         TurnControlCommands.submission(
@@ -294,7 +294,8 @@ class HarnessRuntimeToolInputTest {
                 runtime.submitTurnToolInput(
                     TurnControlCommands.submission(
                         runtime,
-                        command(baseline.threadId(), baseline.toolId(), TestIds.id(14), answers))));
+                        command(
+                            baseline.threadId(), baseline.toolId(), TestIds.key(14), answers))));
     assertConflict(HarnessConflictReason.INPUT_SUBMISSION_MISMATCH, anotherSubmission);
     DomainException anotherActor =
         assertThrows(
@@ -321,7 +322,7 @@ class HarnessRuntimeToolInputTest {
   void sameSubmissionWithDifferentAnswersIsRejected() {
     ToolBaseline baseline = seedAskUserBaseline(store);
     parkForInput(store, baseline, T3);
-    UUID submissionId = TestIds.id(15);
+    UUID submissionId = key(15);
     runtime.submitTurnToolInput(
         TurnControlCommands.submission(
             runtime,
@@ -352,7 +353,7 @@ class HarnessRuntimeToolInputTest {
   void invalidAnswersAreRejectedWithoutMutationAndWithoutLeakingValues() {
     ToolBaseline baseline = seedAskUserBaseline(store);
     ToolInvocation waiting = parkForInput(store, baseline, T3);
-    UUID submissionId = TestIds.id(16);
+    UUID submissionId = key(16);
     String secret = "secret-customer-name";
 
     List<List<String>> missingQuestion = List.of(List.of("fast"));
@@ -393,8 +394,8 @@ class HarnessRuntimeToolInputTest {
     assertEquals("{}", stored.result().detailsJson());
     assertEquals(
         "{\"declined\":true}", ((JsonResultContent) stored.result().contents().getFirst()).json());
-    assertEquals(TestIds.id(17), declined.receipt().submissionId());
-    assertEquals(TestIds.id(17), stored.inputReceipt().submissionId());
+    assertEquals(key(17), declined.receipt().submissionId());
+    assertEquals(key(17), stored.inputReceipt().submissionId());
   }
 
   /** 非等待目标一律不适用：READY、审批中、Stop 后 CANCELLED、以及不属于该 Thread 的调用。 */
@@ -405,7 +406,7 @@ class HarnessRuntimeToolInputTest {
         command(
             ready.threadId(),
             ready.toolId(),
-            TestIds.id(18),
+            TestIds.key(18),
             List.of(List.of("fast"), List.of("a")));
     assertConflict(
         HarnessConflictReason.INPUT_SUBMISSION_NOT_APPLICABLE,
@@ -418,7 +419,7 @@ class HarnessRuntimeToolInputTest {
     ToolBaseline approval = seedToolBaseline(store);
     setWaitingApproval(store, approval);
     TurnToolInputSubmissionCommand approvalCommand =
-        command(approval.threadId(), approval.toolId(), TestIds.id(19), List.of(List.of("fast")));
+        command(approval.threadId(), approval.toolId(), TestIds.key(19), List.of(List.of("fast")));
     assertConflict(
         HarnessConflictReason.INPUT_SUBMISSION_NOT_APPLICABLE,
         assertThrows(
@@ -434,7 +435,7 @@ class HarnessRuntimeToolInputTest {
         command(
             cancelled.threadId(),
             cancelled.toolId(),
-            TestIds.id(20),
+            TestIds.key(20),
             List.of(List.of("fast"), List.of("a")));
     assertConflict(
         HarnessConflictReason.INPUT_SUBMISSION_NOT_APPLICABLE,
@@ -452,7 +453,7 @@ class HarnessRuntimeToolInputTest {
         command(
             ready.threadId(),
             foreign.toolId(),
-            TestIds.id(21),
+            TestIds.key(21),
             List.of(List.of("fast"), List.of("a")));
     assertConflict(
         HarnessConflictReason.INPUT_SUBMISSION_NOT_APPLICABLE,
@@ -469,7 +470,7 @@ class HarnessRuntimeToolInputTest {
     ToolBaseline baseline = seedAskUserBaseline(store);
     parkForInput(store, baseline, T3);
     var identity = TurnControlCommands.identity(runtime, baseline.threadId());
-    UUID unknownThread = TestIds.id(22);
+    Long unknownThread = TestIds.id(22);
 
     DomainException unknownThreadFailure =
         assertThrows(
@@ -481,7 +482,7 @@ class HarnessRuntimeToolInputTest {
                         command(
                             unknownThread,
                             baseline.toolId(),
-                            TestIds.id(23),
+                            TestIds.key(23),
                             List.of(List.of("fast"), List.of("a"))))));
     assertConflict(HarnessConflictReason.INPUT_SUBMISSION_NOT_APPLICABLE, unknownThreadFailure);
 
@@ -495,7 +496,7 @@ class HarnessRuntimeToolInputTest {
                         command(
                             baseline.threadId(),
                             TestIds.id(24),
-                            TestIds.id(25),
+                            TestIds.key(25),
                             List.of(List.of("fast"), List.of("a"))))));
     assertConflict(HarnessConflictReason.INPUT_SUBMISSION_NOT_APPLICABLE, unknownToolFailure);
   }
@@ -505,7 +506,7 @@ class HarnessRuntimeToolInputTest {
   void concurrentIdenticalSubmissionsAcceptExactlyOnce() throws Exception {
     ToolBaseline baseline = seedAskUserBaseline(store);
     parkForInput(store, baseline, T3);
-    UUID submissionId = TestIds.id(26);
+    UUID submissionId = key(26);
     TurnToolInputSubmissionCommand concurrent =
         command(
             baseline.threadId(),
@@ -553,7 +554,7 @@ class HarnessRuntimeToolInputTest {
                         command(
                             baseline.threadId(),
                             baseline.toolId(),
-                            TestIds.id(27),
+                            TestIds.key(27),
                             List.of(List.of("fast"), List.of("a"))))));
     assertConflict(HarnessConflictReason.INPUT_SUBMISSION_NOT_APPLICABLE, conflict);
   }
@@ -576,7 +577,7 @@ class HarnessRuntimeToolInputTest {
   void submittingAnswerRequestsOnlyThreadWorkNotModelOrToolWork() {
     ToolBaseline baseline = seedAskUserBaseline(store);
     parkForInput(store, baseline, T3);
-    UUID submissionId = TestIds.id(30);
+    UUID submissionId = key(30);
 
     runtime.submitTurnToolInput(
         TurnControlCommands.submission(
@@ -623,7 +624,7 @@ class HarnessRuntimeToolInputTest {
   void materializedToolResultReplaysExactlyAndRejectsMismatches() {
     ToolBaseline baseline = seedAskUserBaseline(store);
     parkForInput(store, baseline, T3);
-    UUID submissionId = TestIds.id(15);
+    UUID submissionId = key(15);
     List<List<String>> answers = List.of(List.of("safe"), List.of("c", "b"));
     TurnToolInputSubmissionCommand originalCommand =
         command(baseline.threadId(), baseline.toolId(), submissionId, answers);
@@ -647,7 +648,7 @@ class HarnessRuntimeToolInputTest {
     HistoryPayloadMapper mapper = new HistoryPayloadMapper();
     MessagePayload payload = mapper.toolResultPayload(acceptedTool, ImageInputTier.P1080);
 
-    UUID newEntryId = TestIds.id(50);
+    Long newEntryId = TestIds.id(50);
     store.transaction(
         tx -> {
           ThreadState thread = tx.threads().lock(baseline.threadId()).orElseThrow();
@@ -724,7 +725,8 @@ class HarnessRuntimeToolInputTest {
                 runtime.submitTurnToolInput(
                     TurnControlCommands.submission(
                         runtime,
-                        command(baseline.threadId(), baseline.toolId(), TestIds.id(16), answers))));
+                        command(
+                            baseline.threadId(), baseline.toolId(), TestIds.key(16), answers))));
     assertConflict(HarnessConflictReason.INPUT_SUBMISSION_MISMATCH, anotherSubmission);
 
     DomainException anotherActor =
@@ -789,26 +791,26 @@ class HarnessRuntimeToolInputTest {
   void materializedResultIsNotVisibleFromOtherBranches() {
     ToolBaseline baseline = seedAskUserBaseline(store);
     parkForInput(store, baseline, T3);
-    UUID submissionId = TestIds.id(71);
+    UUID submissionId = key(71);
     List<List<String>> answers = List.of(List.of("safe"), List.of("c", "b"));
     TurnToolInputSubmissionCommand originalCommand =
         command(baseline.threadId(), baseline.toolId(), submissionId, answers);
     ToolInputAcceptance initial =
         runtime.submitTurnToolInput(TurnControlCommands.submission(runtime, originalCommand));
 
-    UUID resultEntryId = TestIds.id(72);
+    Long resultEntryId = TestIds.id(72);
     materializeToolResult(baseline, resultEntryId);
 
     ThreadState owner =
         store.transaction(tx -> tx.threads().find(baseline.threadId()).orElseThrow());
     Entry resultEntry = store.transaction(tx -> tx.entries().find(resultEntryId).orElseThrow());
-    UUID beforeResultId = resultEntry.parentEntryId();
-    UUID branchAfterId = UUID.randomUUID();
-    UUID branchBeforeId = UUID.randomUUID();
+    Long beforeResultId = resultEntry.parentEntryId();
+    Long branchAfterId = id(1001);
+    Long branchBeforeId = id(1002);
     insertForkThread(owner, resultEntryId, branchAfterId);
     insertForkThread(owner, beforeResultId, branchBeforeId);
 
-    for (UUID foreignBranchId : List.of(branchAfterId, branchBeforeId)) {
+    for (Long foreignBranchId : List.of(branchAfterId, branchBeforeId)) {
       DomainException error =
           assertThrows(
               DomainException.class,
@@ -816,8 +818,8 @@ class HarnessRuntimeToolInputTest {
                   runtime.submitTurnToolInput(
                       new TurnToolInputSubmissionCommand(
                           foreignBranchId,
-                          UUID.randomUUID(),
-                          UUID.randomUUID(),
+                          id(2201),
+                          id(2202),
                           baseline.toolId(),
                           submissionId,
                           false,
@@ -841,7 +843,7 @@ class HarnessRuntimeToolInputTest {
         command(
             baseline.threadId(),
             baseline.toolId(),
-            TestIds.id(73),
+            TestIds.key(73),
             List.of(List.of("safe"), List.of("c", "b")));
     runtime.submitTurnToolInput(TurnControlCommands.submission(runtime, originalCommand));
     materializeToolResult(baseline, TestIds.id(74));
@@ -858,18 +860,18 @@ class HarnessRuntimeToolInputTest {
             .findFirst()
             .orElseThrow()
             .assistantMetadata();
-    UUID openTurnStartId = parentPath.openTurnStart().orElseThrow().id();
+    Long openTurnStartId = parentPath.openTurnStart().orElseThrow().id();
     var settings =
         ((TurnStartPayload) parentPath.openTurnStart().orElseThrow().payload()).settings();
-    UUID turnEndId = UUID.randomUUID();
-    UUID parentTurnEndId = closeParentTurn(parent, openTurnStartId, turnEndId);
+    Long turnEndId = id(1003);
+    Long parentTurnEndId = closeParentTurn(parent, openTurnStartId, turnEndId);
     ThreadState closedParent =
         store.transaction(tx -> tx.threads().find(baseline.threadId()).orElseThrow());
 
-    UUID childA = UUID.randomUUID();
-    UUID childB = UUID.randomUUID();
-    UUID toolA = UUID.randomUUID();
-    UUID toolB = UUID.randomUUID();
+    Long childA = id(1004);
+    Long childB = id(1005);
+    Long toolA = id(1006);
+    Long toolB = id(1007);
     UUID submissionA = UUID.randomUUID();
     UUID submissionB = UUID.randomUUID();
     insertChildMaterializedTool(
@@ -878,10 +880,10 @@ class HarnessRuntimeToolInputTest {
         closedParent, parentTurnEndId, childB, toolB, submissionB, settings, assistantMetadata);
 
     // 每个子 Thread 自己的 head 路径能找到自己的物化结果：传入不同 submissionId 时在回执比对阶段报 MISMATCH，而非 NOT_APPLICABLE。
-    for (List<UUID> own :
+    for (List<Long> own :
         List.of(List.of(childA, toolA, submissionA), List.of(childB, toolB, submissionB))) {
-      UUID childId = own.get(0);
-      UUID toolId = own.get(1);
+      Long childId = own.get(0);
+      Long toolId = own.get(1);
       TurnToolInputSubmissionCommand wrongSubmission =
           ownTurnSubmission(childId, toolId, UUID.randomUUID());
       DomainException mismatch =
@@ -896,13 +898,7 @@ class HarnessRuntimeToolInputTest {
             () ->
                 runtime.submitTurnToolInput(
                     new TurnToolInputSubmissionCommand(
-                        childA,
-                        UUID.randomUUID(),
-                        UUID.randomUUID(),
-                        toolB,
-                        submissionB,
-                        false,
-                        List.of())));
+                        childA, id(2203), id(2204), toolB, submissionB, false, List.of())));
     assertConflict(HarnessConflictReason.INPUT_SUBMISSION_NOT_APPLICABLE, crossSibling);
 
     // 父 Thread 当前 head 只到共享父回合结束，看不到子 Thread 结果。
@@ -913,8 +909,8 @@ class HarnessRuntimeToolInputTest {
                 runtime.submitTurnToolInput(
                     new TurnToolInputSubmissionCommand(
                         baseline.threadId(),
-                        UUID.randomUUID(),
-                        UUID.randomUUID(),
+                        id(2205),
+                        id(2206),
                         toolA,
                         submissionA,
                         false,
@@ -922,7 +918,7 @@ class HarnessRuntimeToolInputTest {
     assertConflict(HarnessConflictReason.INPUT_SUBMISSION_NOT_APPLICABLE, fromParent);
   }
 
-  private void materializeToolResult(ToolBaseline baseline, UUID resultEntryId) {
+  private void materializeToolResult(ToolBaseline baseline, Long resultEntryId) {
     ToolInvocation acceptedTool =
         store.transaction(tx -> tx.tools().find(baseline.toolId()).orElseThrow());
     MessagePayload payload =
@@ -943,7 +939,7 @@ class HarnessRuntimeToolInputTest {
         });
   }
 
-  private void insertForkThread(ThreadState source, UUID headEntryId, UUID forkThreadId) {
+  private void insertForkThread(ThreadState source, Long headEntryId, Long forkThreadId) {
     store.transaction(
         tx -> {
           tx.threads()
@@ -969,7 +965,7 @@ class HarnessRuntimeToolInputTest {
         });
   }
 
-  private UUID closeParentTurn(ThreadState parent, UUID openTurnStartId, UUID turnEndId) {
+  private Long closeParentTurn(ThreadState parent, Long openTurnStartId, Long turnEndId) {
     store.transaction(
         tx -> {
           ThreadState locked = tx.threads().lock(parent.id()).orElseThrow();
@@ -990,16 +986,16 @@ class HarnessRuntimeToolInputTest {
 
   private void insertChildMaterializedTool(
       ThreadState parent,
-      UUID parentHeadId,
-      UUID childThreadId,
-      UUID toolInvocationId,
+      Long parentHeadId,
+      Long childThreadId,
+      Long toolInvocationId,
       UUID submissionId,
       BranchSettings settings,
       AssistantMessageMetadata assistantMetadata) {
-    UUID turnStartId = UUID.randomUUID();
-    UUID userEntryId = UUID.randomUUID();
-    UUID assistantEntryId = UUID.randomUUID();
-    UUID resultEntryId = UUID.randomUUID();
+    Long turnStartId = id(1008);
+    Long userEntryId = id(1009);
+    Long assistantEntryId = id(1010);
+    Long resultEntryId = id(1011);
     TurnIdentity identity =
         TurnControlCommands.identity(turnStartId, childThreadId, parentHeadId, settings);
     MessagePayload resultPayload =
@@ -1087,7 +1083,7 @@ class HarnessRuntimeToolInputTest {
   }
 
   private TurnToolInputSubmissionCommand ownTurnSubmission(
-      UUID childId, UUID toolId, UUID submissionId) {
+      Long childId, Long toolId, UUID submissionId) {
     TurnIdentity identity = TurnControlCommands.identity(runtime, childId);
     return new TurnToolInputSubmissionCommand(
         childId, identity.actorId(), identity.controlId(), toolId, submissionId, false, List.of());
@@ -1099,7 +1095,7 @@ class HarnessRuntimeToolInputTest {
    */
   @Test
   void childThreadAskUserAcceptanceLeavesRecursiveAncestorsWaitingChildren() {
-    UUID parentId = seedWaitingChildrenParent(store);
+    Long parentId = seedWaitingChildrenParent(store);
     ToolBaseline child =
         seedAskUserBaseline(
             store, parentId, ThreadExecutionControl.RUNNABLE, ASK_USER_QUESTIONNAIRE);
@@ -1122,12 +1118,12 @@ class HarnessRuntimeToolInputTest {
                 command(
                     child.threadId(),
                     child.toolId(),
-                    TestIds.id(31),
+                    TestIds.key(31),
                     List.of(List.of("fast"), List.of("a")))));
 
     assertFalse(accepted.materialized());
     assertEquals(child.threadId(), accepted.threadId());
-    assertEquals(TestIds.id(31), accepted.receipt().submissionId());
+    assertEquals(key(31), accepted.receipt().submissionId());
     // 子线程只推进一次且仍为 ACTIVE（结果物化 Work 尚未执行），THREAD Work 指向子线程自己。
     assertEquals(3L, threadVersion(child.threadId()));
     assertEquals(ThreadExecutionControl.RUNNABLE, threadStatus(child.threadId()));
@@ -1138,7 +1134,7 @@ class HarnessRuntimeToolInputTest {
     assertTrue(threadWork(parentId).isEmpty());
     // 回答已 durable：该调用不再出现在待处理投影里。
     assertTrue(
-        runtime.listPendingInteractions(Instant.EPOCH, CURSOR_START, 10).interactions().stream()
+        runtime.listPendingInteractions(null, null, 10).interactions().stream()
             .noneMatch(interaction -> interaction.invocationId().equals(child.toolId())));
   }
 
@@ -1150,7 +1146,7 @@ class HarnessRuntimeToolInputTest {
   void waitingInvocationOutsideTheCurrentToolContextIsNotAnswerable() {
     ToolBaseline stale = seedAskUserBaseline(store);
     parkForInput(store, stale, T3);
-    UUID liveToolId = seedClosedTurnWithLiveAskUser(stale);
+    Long liveToolId = seedClosedTurnWithLiveAskUser(stale);
     long versionBefore = threadVersion(stale.threadId());
 
     DomainException conflict =
@@ -1163,7 +1159,7 @@ class HarnessRuntimeToolInputTest {
                         command(
                             stale.threadId(),
                             stale.toolId(),
-                            TestIds.id(32),
+                            TestIds.key(32),
                             List.of(List.of("fast"), List.of("a"))))));
 
     assertConflict(HarnessConflictReason.TURN_TARGET_INACTIVE, conflict);
@@ -1186,13 +1182,13 @@ class HarnessRuntimeToolInputTest {
     ToolBaseline baseline = seedAskUserBaseline(store);
     parkForInput(store, baseline, T3);
     var identity = TurnControlCommands.identity(runtime, baseline.threadId());
-    UUID submissionId = TestIds.id(33);
+    UUID submissionId = key(33);
     List<List<String>> answers = List.of(List.of("fast"), List.of("a"));
     runtime.submitTurnToolInput(
         TurnControlCommands.submission(
             runtime, command(baseline.threadId(), baseline.toolId(), submissionId, answers)));
     materializeTerminalTool(baseline.threadId(), baseline.toolId(), TestIds.id(60));
-    UUID siblingThreadId = seedThreadAt(store, baseline.rootEntryId());
+    Long siblingThreadId = seedThreadAt(store, baseline.rootEntryId());
     long siblingVersion = threadVersion(siblingThreadId);
 
     DomainException conflict =
@@ -1234,7 +1230,7 @@ class HarnessRuntimeToolInputTest {
                         command(
                             baseline.threadId(),
                             baseline.toolId(),
-                            TestIds.id(34),
+                            TestIds.key(34),
                             List.of(List.of("fast"))))));
 
     assertConflict(HarnessConflictReason.INPUT_SUBMISSION_NOT_APPLICABLE, conflict);
@@ -1263,7 +1259,7 @@ class HarnessRuntimeToolInputTest {
                         command(
                             baseline.threadId(),
                             baseline.toolId(),
-                            TestIds.id(35),
+                            TestIds.key(35),
                             List.of(List.of("fast"))))));
 
     assertTrue(failure.getMessage().contains("frozen questionnaire"));
@@ -1273,27 +1269,27 @@ class HarnessRuntimeToolInputTest {
     assertTrue(threadWork(baseline.threadId()).isEmpty());
   }
 
-  private ThreadExecutionControl threadStatus(UUID threadId) {
+  private ThreadExecutionControl threadStatus(Long threadId) {
     return store.transaction(tx -> tx.threads().find(threadId).orElseThrow()).executionControl();
   }
 
-  private long threadVersion(UUID threadId) {
+  private long threadVersion(Long threadId) {
     return store.transaction(tx -> tx.threads().find(threadId).orElseThrow()).version();
   }
 
-  private Optional<Work> threadWork(UUID threadId) {
+  private Optional<Work> threadWork(Long threadId) {
     return store.transaction(tx -> tx.work().find(new WorkTarget(WorkTargetType.THREAD, threadId)));
   }
 
-  private PendingInteraction pendingInteraction(UUID invocationId) {
-    return runtime.listPendingInteractions(Instant.EPOCH, CURSOR_START, 10).interactions().stream()
+  private PendingInteraction pendingInteraction(Long invocationId) {
+    return runtime.listPendingInteractions(null, null, 10).interactions().stream()
         .filter(interaction -> interaction.invocationId().equals(invocationId))
         .findFirst()
         .orElseThrow();
   }
 
   /** 按生产 mapper 物化 terminal 调用：追加 TOOL 结果 Entry、推进 head，并物理删除调用行。 */
-  private void materializeTerminalTool(UUID threadId, UUID toolId, UUID entryId) {
+  private void materializeTerminalTool(Long threadId, Long toolId, Long entryId) {
     ToolInvocation terminal = store.transaction(tx -> tx.tools().find(toolId).orElseThrow());
     MessagePayload payload =
         new HistoryPayloadMapper().toolResultPayload(terminal, ImageInputTier.P1080);
@@ -1316,11 +1312,11 @@ class HarnessRuntimeToolInputTest {
    * 以 history cut 关闭当前 turn（保留陈旧 WAITING_INPUT 调用行）后开启新 turn，并在新 turn 的 ASSISTANT head 上 挂一个 READY
    * 的 ask_user sibling；返回该当前调用的 ID。
    */
-  private UUID seedClosedTurnWithLiveAskUser(ToolBaseline stale) {
+  private Long seedClosedTurnWithLiveAskUser(ToolBaseline stale) {
     return store.transaction(
         tx -> {
           ThreadState thread = tx.threads().lock(stale.threadId()).orElseThrow();
-          UUID turnEndId = tx.nextId();
+          Long turnEndId = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -1335,18 +1331,18 @@ class HarnessRuntimeToolInputTest {
                       T3));
           ThreadState closed = thread.advanceHead(turnEndId, T3);
           tx.threads().update(closed);
-          UUID turnStartId = tx.nextId();
+          Long turnStartId = tx.nextId();
           tx.entries()
               .insert(
                   turnStartEntry(turnStartId, stale.sessionId(), turnEndId, T3, stale.threadId()));
           ThreadState opened = closed.advanceHead(turnStartId, T3);
           tx.threads().update(opened);
-          UUID userEntryId = tx.nextId();
+          Long userEntryId = tx.nextId();
           tx.entries().insert(userMessageEntry(userEntryId, stale.sessionId(), turnStartId, T3));
           ModelRequestSpec requestSpec = askUserModelRequest();
           ProviderResponse response =
               responseWithToolCall("call-2", "ask_user", ASK_USER_QUESTIONNAIRE);
-          UUID assistantEntryId = tx.nextId();
+          Long assistantEntryId = tx.nextId();
           tx.entries()
               .insert(
                   mappedAssistantEntry(
@@ -1357,7 +1353,7 @@ class HarnessRuntimeToolInputTest {
                       requestSpec,
                       response,
                       T3));
-          UUID modelId = tx.nextId();
+          Long modelId = tx.nextId();
           ModelInvocation model =
               modelInvocationWithRequest(
                   modelId, stale.threadId(), turnStartId, turnStartId, requestSpec, T3);
@@ -1367,7 +1363,7 @@ class HarnessRuntimeToolInputTest {
           builtin(store, tx).updateModelInvocation(succeeded);
           builtin(store, tx)
               .updateModelInvocation(succeeded.attachResultEntry(assistantEntryId, T3));
-          UUID liveToolId = tx.nextId();
+          Long liveToolId = tx.nextId();
           tx.tools()
               .insert(
                   List.of(

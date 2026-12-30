@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.builtin.provider;
 
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -70,8 +71,8 @@ class ToolEditReviewModelProjectionWireTest {
 
     ModelDescriptor model() {
       return new ModelDescriptor(
-          label,
-          "synthetic-model",
+          id(303),
+          id(221),
           "synthetic-model",
           Set.of(ModelInputModality.TEXT),
           true,
