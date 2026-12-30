@@ -6,6 +6,7 @@ import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
+import fun.fengwk.kkstudio.harness.api.tool.BuiltinTools;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.builtin.history.BuiltinHistoryPayloadMapper;
 import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
@@ -183,7 +184,8 @@ public final class ModelOutcomeAppender {
               null,
               slot.error(),
               mutationNow,
-              mutationNow));
+              mutationNow,
+              BuiltinTools.TASK.equals(slot.call().toolName()) ? commit.nextId() : null));
     }
     commit.insertToolInvocations(materialized);
     return materialized;

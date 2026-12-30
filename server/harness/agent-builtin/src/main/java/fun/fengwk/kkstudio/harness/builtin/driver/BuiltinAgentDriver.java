@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.harness.builtin.driver;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationAttempt;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
@@ -86,7 +85,7 @@ public final class BuiltinAgentDriver implements AgentDriver {
     for (Long threadId : threadIds) {
       models.addAll(builtin.findModelInvocationsByThread(threadId));
     }
-    models.sort(Comparator.comparing(ModelInvocation::id, UuidOrder.COMPARATOR));
+    models.sort(Comparator.comparing(ModelInvocation::id));
     List<WorkTarget> locked = new ArrayList<>(models.size());
     for (ModelInvocation model : models) {
       builtin

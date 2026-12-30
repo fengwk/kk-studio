@@ -36,6 +36,7 @@ import fun.fengwk.kkstudio.harness.runtime.driver.DriverCommits;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverCommit;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -176,7 +177,9 @@ public final class LocalHistoryWriter {
       } else if (action instanceof LocalStepAction.WriteReceipt receipt) {
         writer.add(
             new NotificationPayload(
-                writer.commit.nextId(),
+                UUID.nameUUIDFromBytes(
+                    ("local-job-result:" + run.id() + ":" + receipt.receipt().jobId())
+                        .getBytes(StandardCharsets.UTF_8)),
                 NotificationKind.JOB_RESULT,
                 thread.id(),
                 receipt.receipt(),

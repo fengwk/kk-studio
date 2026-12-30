@@ -31,7 +31,7 @@ public final class ResolvedRequestValidator {
     }
     if (settings.execution() != null) {
       BuiltinExecution.Selection expected = BuiltinExecution.parse(settings.execution());
-      String expectedModel = expected.modelId().toString();
+      Long expectedModel = expected.modelId();
       if (!spec.model().modelRef().equals(expectedModel)) {
         throw new IllegalStateException(
             "resolved request model "

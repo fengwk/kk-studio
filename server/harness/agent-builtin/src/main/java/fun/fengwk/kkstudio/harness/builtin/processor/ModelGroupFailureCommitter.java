@@ -32,7 +32,7 @@ final class ModelGroupFailureCommitter {
   private final Long threadId;
   private final Long invocationId;
   private final int attempt;
-  private final String providerRef;
+  private final Long providerRef;
   private final boolean groupInvocation;
   private final ModelStreamPublisher stream;
 
@@ -43,7 +43,7 @@ final class ModelGroupFailureCommitter {
       Long threadId,
       Long invocationId,
       int attempt,
-      String providerRef,
+      Long providerRef,
       boolean groupInvocation,
       ModelStreamPublisher stream) {
     this.commits = Objects.requireNonNull(commits);

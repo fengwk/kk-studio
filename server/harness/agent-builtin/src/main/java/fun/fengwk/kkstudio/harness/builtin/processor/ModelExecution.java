@@ -101,7 +101,7 @@ public final class ModelExecution
       boolean compactionThread,
       List<ToolBinding> bindings,
       ModelProcessorConfig config,
-      String providerRef,
+      Long providerRef,
       boolean groupInvocation,
       Clock clock,
       ScheduledExecutorService scheduler,
@@ -171,7 +171,7 @@ public final class ModelExecution
       ModelProcessorConfig config,
       boolean compactionThread,
       List<ToolBinding> bindings,
-      String providerRef,
+      Long providerRef,
       boolean groupInvocation) {
     return new ModelTerminalCommitter(
         commits,
