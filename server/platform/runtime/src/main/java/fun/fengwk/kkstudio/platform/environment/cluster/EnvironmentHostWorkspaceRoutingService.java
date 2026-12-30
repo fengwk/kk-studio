@@ -220,9 +220,9 @@ public final class EnvironmentHostWorkspaceRoutingService implements HostWorkspa
   }
 
   @Override
-  public String mergeBase(HostStamp host, UUID sessionId, String source, String target) {
+  public String mergeBase(HostStamp host, Long sessionId, String source, String target) {
     EnvironmentHostWorkspaceAdapter.requireStamp(host);
-    UUID checkedSession = EnvironmentHostWorkspaceAdapter.requireUuid(sessionId);
+    Long checkedSession = EnvironmentHostWorkspaceAdapter.requireId(sessionId);
     String checkedSource = EnvironmentHostWorkspaceAdapter.requireCommit(source);
     String checkedTarget = EnvironmentHostWorkspaceAdapter.requireCommit(target);
     return onOwner(
@@ -247,9 +247,9 @@ public final class EnvironmentHostWorkspaceRoutingService implements HostWorkspa
   }
 
   @Override
-  public List<Change> diff(HostStamp host, UUID sessionId, String from, String to) {
+  public List<Change> diff(HostStamp host, Long sessionId, String from, String to) {
     EnvironmentHostWorkspaceAdapter.requireStamp(host);
-    UUID checkedSession = EnvironmentHostWorkspaceAdapter.requireUuid(sessionId);
+    Long checkedSession = EnvironmentHostWorkspaceAdapter.requireId(sessionId);
     String checkedFrom = EnvironmentHostWorkspaceAdapter.requireCommit(from);
     String checkedTo = EnvironmentHostWorkspaceAdapter.requireCommit(to);
     return onOwner(
@@ -275,9 +275,9 @@ public final class EnvironmentHostWorkspaceRoutingService implements HostWorkspa
   }
 
   @Override
-  public byte[] read(HostStamp host, UUID sessionId, String commit, String path, int maxBytes) {
+  public byte[] read(HostStamp host, Long sessionId, String commit, String path, int maxBytes) {
     EnvironmentHostWorkspaceAdapter.requireStamp(host);
-    UUID checkedSession = EnvironmentHostWorkspaceAdapter.requireUuid(sessionId);
+    Long checkedSession = EnvironmentHostWorkspaceAdapter.requireId(sessionId);
     String checkedCommit = EnvironmentHostWorkspaceAdapter.requireCommit(commit);
     EnvironmentHostWorkspaceAdapter.requireRead(path, maxBytes);
     return onOwner(

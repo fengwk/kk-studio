@@ -4,16 +4,15 @@ import lombok.Builder;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.UUID;
 
 /** User-owned catalog resource with a stable identity and a mutable logical name. */
 @Builder(toBuilder = true)
 public record Model(
-    UUID id,
-    UUID ownerUserId,
+    Long id,
+    Long ownerUserId,
     String name,
     ModelKind kind,
-    UUID providerId,
+    Long providerId,
     String providerName,
     String modelId,
     String description,

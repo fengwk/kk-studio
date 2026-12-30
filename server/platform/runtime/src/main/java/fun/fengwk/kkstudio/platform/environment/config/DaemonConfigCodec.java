@@ -202,9 +202,10 @@ public final class DaemonConfigCodec {
           ControlFraming.MAX_OUTBOUND_BYTES - ControlFraming.PREFIX_BYTES);
 
   /**
-   * Envelope metadata uses a canonical UUID and the largest valid version for worst-case sizing.
+   * Envelope metadata uses the largest valid ID and the largest valid version for worst-case
+   * sizing.
    */
-  private static final String SERIALIZED_ENVIRONMENT_ID = "00000000-0000-4000-8000-000000000000";
+  private static final long SERIALIZED_ENVIRONMENT_ID = Long.MAX_VALUE;
 
   /**
    * Validate the exact independently framed foundation and capability payloads sent by the daemon.

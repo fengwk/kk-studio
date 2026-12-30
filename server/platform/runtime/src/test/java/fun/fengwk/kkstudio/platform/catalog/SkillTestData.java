@@ -2,16 +2,16 @@ package fun.fengwk.kkstudio.platform.catalog;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
 
-import java.util.UUID;
+import fun.fengwk.kkstudio.platform.account.TestIds;
 
 /** Minimal skill library rows for tests that only need selectable skills. */
 public final class SkillTestData {
   private SkillTestData() {}
 
-  public static UUID insertSkill(JdbcClient jdbc, UUID owner, String name) {
-    UUID id = UUID.randomUUID();
-    UUID repository = UUID.randomUUID();
-    UUID blob = UUID.randomUUID();
+  public static Long insertSkill(JdbcClient jdbc, Long owner, String name) {
+    Long id = TestIds.next();
+    Long repository = TestIds.next();
+    Long blob = TestIds.next();
     String hex = id.toString().replace("-", "");
     jdbc.sql(
             "insert into skill_repository(id,owner_user_id,repository,branch,commit_id)"

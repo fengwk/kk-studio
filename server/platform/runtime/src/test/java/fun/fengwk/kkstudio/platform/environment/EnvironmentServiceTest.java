@@ -25,6 +25,7 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.json.StrictJson;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityRegistry;
+import fun.fengwk.kkstudio.platform.account.TestIds;
 import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
@@ -60,8 +61,8 @@ import java.util.UUID;
 
 class EnvironmentServiceTest {
 
-  private static final UUID ENV_ID = UUID.fromString("11111111-1111-1111-1111-111111111111");
-  private static final UUID OWNER_ID = UUID.fromString("22222222-2222-2222-2222-222222222222");
+  private static final Long ENV_ID = TestIds.id(129);
+  private static final Long OWNER_ID = TestIds.id(130);
   private static final Instant NOW = Instant.parse("2026-07-26T00:00:00Z");
   private static final Clock CLOCK =
       new Clock() {
@@ -110,7 +111,8 @@ class EnvironmentServiceTest {
             registry,
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ApplicationEventPublisher.class));
+            mock(ApplicationEventPublisher.class),
+            TestIds.generator());
 
     EnvironmentCreateDTO create = new EnvironmentCreateDTO();
     create.setName("local-env");
@@ -140,7 +142,8 @@ class EnvironmentServiceTest {
             registry,
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ApplicationEventPublisher.class));
+            mock(ApplicationEventPublisher.class),
+            TestIds.generator());
 
     EnvironmentCreateDTO create = new EnvironmentCreateDTO();
     create.setName("local-env");
@@ -193,7 +196,8 @@ class EnvironmentServiceTest {
             registry,
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ApplicationEventPublisher.class));
+            mock(ApplicationEventPublisher.class),
+            TestIds.generator());
 
     EnvironmentDTO single = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
     assertFalse(single.toString().contains("secret-token"));
@@ -282,7 +286,8 @@ class EnvironmentServiceTest {
             registry,
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ApplicationEventPublisher.class));
+            mock(ApplicationEventPublisher.class),
+            TestIds.generator());
 
     EnvironmentDTO card = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
 
@@ -342,7 +347,8 @@ class EnvironmentServiceTest {
             registry,
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ApplicationEventPublisher.class));
+            mock(ApplicationEventPublisher.class),
+            TestIds.generator());
 
     EnvironmentDTO card = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
 
@@ -384,7 +390,8 @@ class EnvironmentServiceTest {
     when(registry.find(EnvironmentId.of(ENV_ID))).thenReturn(Optional.of(active));
 
     EnvironmentService service =
-        new EnvironmentService(repo, registry, CLOCK, mock(StudioNoiseKeys.class), events);
+        new EnvironmentService(
+            repo, registry, CLOCK, mock(StudioNoiseKeys.class), events, TestIds.generator());
 
     DomainException online =
         assertThrows(
@@ -439,7 +446,8 @@ class EnvironmentServiceTest {
             registry,
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ApplicationEventPublisher.class));
+            mock(ApplicationEventPublisher.class),
+            TestIds.generator());
 
     EnvironmentDTO card = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
     // 卡片只投影当前连接状态；历史事件由单独的接口返回。
@@ -488,7 +496,8 @@ class EnvironmentServiceTest {
             registry,
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ApplicationEventPublisher.class));
+            mock(ApplicationEventPublisher.class),
+            TestIds.generator());
 
     EnvironmentDTO card = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
 
@@ -498,7 +507,7 @@ class EnvironmentServiceTest {
     assertEquals("INVALID_LSP_COMMAND", card.getConfigurationProblems().get(0).getCode());
     assertEquals("lsp.servers.go.command", card.getConfigurationProblems().get(0).getField());
     assertThrows(
-        DomainException.class, () -> service.get(UUID.randomUUID(), EnvironmentId.of(ENV_ID)));
+        DomainException.class, () -> service.get(TestIds.next(), EnvironmentId.of(ENV_ID)));
   }
 
   /** 测试意图：事件端点按时间正序返回同一连接行的保留事件窗口，未知 Environment 抛 404 语义错误。 */
@@ -535,7 +544,8 @@ class EnvironmentServiceTest {
             registry,
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ApplicationEventPublisher.class));
+            mock(ApplicationEventPublisher.class),
+            TestIds.generator());
 
     List<EnvironmentEventDTO> events = service.listEvents(OWNER_ID, EnvironmentId.of(ENV_ID));
     assertEquals(2, events.size());
@@ -563,7 +573,8 @@ class EnvironmentServiceTest {
             mock(EnvironmentRegistry.class),
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ApplicationEventPublisher.class));
+            mock(ApplicationEventPublisher.class),
+            TestIds.generator());
     DaemonConfigDTO config = daemonConfig();
     DaemonLocalAgentConfiguration localAgent = new DaemonLocalAgentConfiguration();
     localAgent.setMaxConcurrentSessions(129);
@@ -604,7 +615,8 @@ class EnvironmentServiceTest {
             mock(EnvironmentRegistry.class),
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ApplicationEventPublisher.class));
+            mock(ApplicationEventPublisher.class),
+            TestIds.generator());
 
     assertThrows(DomainException.class, () -> service.create(OWNER_ID, null));
 
@@ -630,7 +642,8 @@ class EnvironmentServiceTest {
             mock(EnvironmentRegistry.class),
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ApplicationEventPublisher.class));
+            mock(ApplicationEventPublisher.class),
+            TestIds.generator());
 
     assertThrows(DomainException.class, () -> service.get(OWNER_ID, EnvironmentId.of(ENV_ID)));
   }
@@ -646,7 +659,8 @@ class EnvironmentServiceTest {
             registry,
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ApplicationEventPublisher.class));
+            mock(ApplicationEventPublisher.class),
+            TestIds.generator());
 
     assertThrows(
         DomainException.class, () -> service.delete(OWNER_ID, EnvironmentId.of(ENV_ID), 0L));
@@ -689,7 +703,8 @@ class EnvironmentServiceTest {
             registry,
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ApplicationEventPublisher.class));
+            mock(ApplicationEventPublisher.class),
+            TestIds.generator());
 
     EnvironmentDTO card = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
 
@@ -713,7 +728,8 @@ class EnvironmentServiceTest {
             registry,
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ApplicationEventPublisher.class));
+            mock(ApplicationEventPublisher.class),
+            TestIds.generator());
 
     when(registry.find(EnvironmentId.of(ENV_ID)))
         .thenReturn(
@@ -761,7 +777,8 @@ class EnvironmentServiceTest {
             registry,
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ApplicationEventPublisher.class));
+            mock(ApplicationEventPublisher.class),
+            TestIds.generator());
 
     assertEquals(
         new EnvironmentSummaryStatus(EnvironmentStatus.READY, leaseUntil),
@@ -820,7 +837,8 @@ class EnvironmentServiceTest {
             mock(EnvironmentRegistry.class),
             CLOCK,
             mock(StudioNoiseKeys.class),
-            mock(ApplicationEventPublisher.class));
+            mock(ApplicationEventPublisher.class),
+            TestIds.generator());
 
     EnvironmentDTO card = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
     var viewServer = card.getDaemonConfig().getMcpServers().get("search");

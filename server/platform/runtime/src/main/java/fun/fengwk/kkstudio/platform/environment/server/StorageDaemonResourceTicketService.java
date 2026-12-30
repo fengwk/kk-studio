@@ -5,7 +5,7 @@ import org.springframework.stereotype.Service;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.common.id.Uuids;
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.daemon.DaemonPresignedPut;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonResourceTicketService;
@@ -18,7 +18,6 @@ import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 
 import java.util.Map;
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * {@link DaemonResourceTicketService} 的 Platform 实现：把 Daemon 的调用作用域上传映射到全局 Blob 上传契约。
@@ -61,7 +60,7 @@ public class StorageDaemonResourceTicketService implements DaemonResourceTicketS
   }
 
   @Override
-  public Ticket renew(EnvironmentId environmentId, String invocationId, UUID uploadId) {
+  public Ticket renew(EnvironmentId environmentId, String invocationId, Long uploadId) {
     Objects.requireNonNull(environmentId, "environmentId");
     Objects.requireNonNull(invocationId, "invocationId");
     Objects.requireNonNull(uploadId, "uploadId");
@@ -74,7 +73,7 @@ public class StorageDaemonResourceTicketService implements DaemonResourceTicketS
   }
 
   @Override
-  public Ticket commit(EnvironmentId environmentId, String invocationId, UUID uploadId) {
+  public Ticket commit(EnvironmentId environmentId, String invocationId, Long uploadId) {
     Objects.requireNonNull(environmentId, "environmentId");
     Objects.requireNonNull(invocationId, "invocationId");
     Objects.requireNonNull(uploadId, "uploadId");
@@ -97,7 +96,7 @@ public class StorageDaemonResourceTicketService implements DaemonResourceTicketS
   }
 
   @Override
-  public void release(EnvironmentId environmentId, String invocationId, UUID uploadId) {
+  public void release(EnvironmentId environmentId, String invocationId, Long uploadId) {
     Objects.requireNonNull(environmentId, "environmentId");
     Objects.requireNonNull(invocationId, "invocationId");
     if (uploadId == null) {
@@ -116,7 +115,7 @@ public class StorageDaemonResourceTicketService implements DaemonResourceTicketS
   }
 
   /** 只记异常类型：异常消息可能含预签名地址。 */
-  private static void logFailure(String operation, UUID id, RuntimeException error) {
+  private static void logFailure(String operation, Long id, RuntimeException error) {
     log.warn(
         "daemon resource ticket {} failed id={} errorType={}",
         operation,
@@ -142,7 +141,7 @@ public class StorageDaemonResourceTicketService implements DaemonResourceTicketS
 
   private static Ticket.Pending toPendingTicket(StorageUploadPendingDTO pending) {
     Objects.requireNonNull(pending, "storage upload");
-    UUID uploadId = parseUploadId(pending.getId());
+    Long uploadId = parseUploadId(pending.getId());
     StoragePresignedUrlDTO presigned = pending.getPresignedPut();
     if (presigned == null
         || presigned.getMethod() == null
@@ -163,21 +162,21 @@ public class StorageDaemonResourceTicketService implements DaemonResourceTicketS
 
   private static Ticket.Ready toReadyTicket(StorageUploadReadyDTO ready) {
     Objects.requireNonNull(ready, "storage upload");
-    UUID uploadId = parseUploadId(ready.getId());
-    parseCanonicalUuid(ready.getBlobId(), "blobId");
+    Long uploadId = parseUploadId(ready.getId());
+    parseId(ready.getBlobId(), "blobId");
     return new Ticket.Ready(uploadId);
   }
 
-  private static UUID parseUploadId(String id) {
-    return parseCanonicalUuid(id, "uploadId");
+  private static Long parseUploadId(String id) {
+    return parseId(id, "uploadId");
   }
 
-  private static UUID parseCanonicalUuid(String value, String field) {
+  private static Long parseId(String value, String field) {
     Objects.requireNonNull(value, field);
     try {
-      return Uuids.parseCanonical(value, field);
+      return DecimalLongs.parsePositive(value, field);
     } catch (IllegalArgumentException error) {
-      throw new IllegalStateException(field + " must be a canonical UUID", error);
+      throw new IllegalStateException(field + " must be a canonical positive decimal ID", error);
     }
   }
 

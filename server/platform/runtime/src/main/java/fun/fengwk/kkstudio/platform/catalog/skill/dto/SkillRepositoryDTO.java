@@ -4,11 +4,10 @@ import fun.fengwk.kkstudio.platform.secret.SecretConfiguredDTO;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.UUID;
 
 /** 技能仓库及其已选技能；技能按路径排序。 */
 public record SkillRepositoryDTO(
-    UUID id,
+    Long id,
     String repository,
     String branch,
     SecretConfiguredDTO accessToken,

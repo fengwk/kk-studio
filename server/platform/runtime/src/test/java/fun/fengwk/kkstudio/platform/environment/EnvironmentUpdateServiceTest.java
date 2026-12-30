@@ -17,6 +17,7 @@ import org.springframework.context.ApplicationEventPublisher;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.platform.account.TestIds;
 import fun.fengwk.kkstudio.platform.environment.config.DaemonConfigCodec;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCreateDTO;
@@ -29,13 +30,12 @@ import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
-import java.util.UUID;
 
 /** 卡片完整配置写入必须走同一 CAS，且 name 不参与更新请求。 */
 class EnvironmentUpdateServiceTest {
 
-  private static final UUID ENV_ID = UUID.fromString("11111111-1111-1111-1111-111111111111");
-  private static final UUID OWNER_ID = UUID.fromString("22222222-2222-2222-2222-222222222222");
+  private static final Long ENV_ID = TestIds.id(135);
+  private static final Long OWNER_ID = TestIds.id(136);
   private static final Instant NOW = Instant.parse("2026-07-26T00:00:00Z");
   private static final Clock CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);
 
@@ -156,7 +156,8 @@ class EnvironmentUpdateServiceTest {
         mock(EnvironmentRegistry.class),
         CLOCK,
         mock(StudioNoiseKeys.class),
-        mock(ApplicationEventPublisher.class));
+        mock(ApplicationEventPublisher.class),
+        TestIds.generator());
   }
 
   private static Environment environment(long version) {

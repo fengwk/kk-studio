@@ -620,11 +620,11 @@ class DaemonConfigCodecTest {
     }
   }
 
-  /** Use the canonical UUID and version width used by production CONFIG envelopes. */
+  /** Use the maximum ID and version width used by production CONFIG envelopes. */
   private static Envelope environmentConfigEnvelope(DaemonConfigDTO validated, long version) {
     return Envelope.newBuilder()
         .setMessageType(MessageType.ENVIRONMENT_CONFIG)
-        .setEnvironmentId("11111111-1111-4111-8111-111111111111")
+        .setEnvironmentId(Long.MAX_VALUE)
         .setEnvironmentConfig(
             EnvironmentConfig.newBuilder()
                 .setVersion(version)
@@ -636,7 +636,7 @@ class DaemonConfigCodecTest {
   private static Envelope capabilityConfigEnvelope(String capability, ByteString payload) {
     return Envelope.newBuilder()
         .setMessageType(MessageType.CAPABILITY_CONFIG)
-        .setEnvironmentId("11111111-1111-4111-8111-111111111111")
+        .setEnvironmentId(Long.MAX_VALUE)
         .setCapabilityConfig(
             CapabilityConfig.newBuilder()
                 .setCapability(capability)

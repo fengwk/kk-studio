@@ -11,6 +11,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.hash.Sha256;
+import fun.fengwk.kkstudio.common.id.IdGenerator;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository.SkillAgentReference;
 import fun.fengwk.kkstudio.platform.catalog.skill.SkillLibraryChanged;
@@ -44,9 +45,9 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -69,6 +70,8 @@ public class SkillLibraryService {
   private final ApplicationEventPublisher events;
   private final TransactionTemplate transaction;
 
+  private final IdGenerator idGenerator;
+
   public SkillLibraryService(
       SkillSource source,
       SkillLibraryStore store,
@@ -76,7 +79,9 @@ public class SkillLibraryService {
       StorageUploadService uploads,
       StorageBlobManager blobs,
       ApplicationEventPublisher events,
-      PlatformTransactionManager transactionManager) {
+      PlatformTransactionManager transactionManager,
+      IdGenerator idGenerator) {
+    this.idGenerator = Objects.requireNonNull(idGenerator, "idGenerator");
     this.source = source;
     this.store = store;
     this.agentRepository = agentRepository;
@@ -87,15 +92,15 @@ public class SkillLibraryService {
   }
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  public List<SkillRepositoryDTO> list(UUID owner) {
-    Map<UUID, List<StoredSkill>> skills =
+  public List<SkillRepositoryDTO> list(Long owner) {
+    Map<Long, List<StoredSkill>> skills =
         store.skills(owner).stream().collect(Collectors.groupingBy(StoredSkill::repositoryId));
     return store.repositories(owner).stream()
         .map(repository -> toDto(repository, skills.getOrDefault(repository.id(), List.of())))
         .toList();
   }
 
-  public SkillRepositoryPreviewDTO preview(UUID owner, SkillRepositoryPreviewRequestDTO request) {
+  public SkillRepositoryPreviewDTO preview(Long owner, SkillRepositoryPreviewRequestDTO request) {
     Connection connection =
         connect(
             owner,
@@ -105,7 +110,7 @@ public class SkillLibraryService {
             request.accessToken());
     Snapshot snapshot = read(connection);
     Map<String, StoredSkill> removed = installed(owner, connection.current());
-    Map<UUID, List<SkillAgentDTO>> agents = agentsBySkill(owner, removed.values());
+    Map<Long, List<SkillAgentDTO>> agents = agentsBySkill(owner, removed.values());
     List<SkillPreviewDTO> skills = new ArrayList<>();
     for (Candidate candidate : snapshot.skills()) {
       StoredSkill skill = removed.remove(candidate.path());
@@ -147,11 +152,11 @@ public class SkillLibraryService {
    *
    * @return 保存后的仓库；删除时为空
    */
-  public Optional<SkillRepositoryDTO> save(UUID owner, SkillRepositorySaveRequestDTO request) {
+  public Optional<SkillRepositoryDTO> save(Long owner, SkillRepositorySaveRequestDTO request) {
     if (request.selectedPaths() == null) {
       throw DomainException.validation(RESOURCE, "selectedPaths is required");
     }
-    Map<UUID, Set<UUID>> confirmed = confirmedRemovals(request.confirmedRemovals());
+    Map<Long, Set<Long>> confirmed = confirmedRemovals(request.confirmedRemovals());
     Connection connection =
         connect(
             owner,
@@ -184,7 +189,7 @@ public class SkillLibraryService {
     }
     Map<String, Candidate> selected = select(snapshot, request.selectedPaths());
     Map<String, StoredSkill> installed = installed(owner, current);
-    Map<String, UUID> staged = new LinkedHashMap<>();
+    Map<String, Long> staged = new LinkedHashMap<>();
     try {
       for (Candidate candidate : selected.values()) {
         StoredSkill skill = installed.get(candidate.path());
@@ -202,20 +207,20 @@ public class SkillLibraryService {
   }
 
   private SkillRepositoryDTO apply(
-      UUID owner,
+      Long owner,
       Connection connection,
       Snapshot snapshot,
       Map<String, Candidate> selected,
-      Map<String, UUID> staged,
-      Map<UUID, Set<UUID>> confirmed) {
+      Map<String, Long> staged,
+      Map<Long, Set<Long>> confirmed) {
     store.lockLibrary(owner);
     StoredSkillRepository current = connection.current();
-    UUID repositoryId;
+    Long repositoryId;
     if (current == null) {
       if (store.repositoryExists(owner, snapshot.repository())) {
         throw DomainException.duplicate(RESOURCE, "skill repository already exists", null);
       }
-      repositoryId = UUID.randomUUID();
+      repositoryId = idGenerator.nextId();
       store.insertRepository(owner, repositoryId, snapshot, connection.accessToken());
     } else {
       requireUnchanged(owner, current);
@@ -233,9 +238,9 @@ public class SkillLibraryService {
 
     uploads.lockUploads(staged.values());
     boolean refreshInstalled = false;
-    for (Map.Entry<String, UUID> upload : staged.entrySet()) {
+    for (Map.Entry<String, Long> upload : staged.entrySet()) {
       Candidate candidate = selected.get(upload.getKey());
-      UUID blobId = uploads.lockReady(upload.getValue()).blobId();
+      Long blobId = uploads.lockReady(upload.getValue()).blobId();
       blobChanges.add(new BlobChange(blobId, upload.getValue()));
       StoredSkill skill = installed.get(candidate.path());
       if (skill == null) {
@@ -254,7 +259,7 @@ public class SkillLibraryService {
     return toDto(saved, installed(owner, saved).values());
   }
 
-  private void delete(UUID owner, StoredSkillRepository current, Map<UUID, Set<UUID>> confirmed) {
+  private void delete(Long owner, StoredSkillRepository current, Map<Long, Set<Long>> confirmed) {
     store.lockLibrary(owner);
     requireUnchanged(owner, current);
     Collection<StoredSkill> removed = installed(owner, current).values();
@@ -270,14 +275,14 @@ public class SkillLibraryService {
    * <p>先锁 Agent 再锁技能，与 Agent 写入的顺序一致；技能锁定后不会再出现新引用，此时重读的引用必须与确认内容完全一致。
    */
   private void removeSkills(
-      UUID owner, Collection<StoredSkill> removed, Map<UUID, Set<UUID>> confirmed) {
-    Set<UUID> agentIds =
+      Long owner, Collection<StoredSkill> removed, Map<Long, Set<Long>> confirmed) {
+    Set<Long> agentIds =
         confirmed.values().stream().flatMap(Set::stream).collect(Collectors.toSet());
     agentRepository.lockSkillReferences(owner, agentIds);
-    List<UUID> skillIds = removed.stream().map(StoredSkill::id).toList();
+    List<Long> skillIds = removed.stream().map(StoredSkill::id).toList();
     store.lockSkills(owner, skillIds);
-    Map<UUID, List<SkillAgentDTO>> agents = agentsBySkill(owner, removed);
-    Map<UUID, Set<UUID>> actual = new HashMap<>();
+    Map<Long, List<SkillAgentDTO>> agents = agentsBySkill(owner, removed);
+    Map<Long, Set<Long>> actual = new HashMap<>();
     agents.forEach(
         (skillId, references) ->
             actual.put(
@@ -297,7 +302,7 @@ public class SkillLibraryService {
   }
 
   private void requireAvailableNames(
-      UUID owner, UUID repositoryId, Collection<Candidate> selected) {
+      Long owner, Long repositoryId, Collection<Candidate> selected) {
     Set<String> taken =
         store.skills(owner).stream()
             .filter(skill -> !skill.repositoryId().equals(repositoryId))
@@ -332,7 +337,7 @@ public class SkillLibraryService {
     }
   }
 
-  private UUID stage(Candidate candidate) {
+  private Long stage(Candidate candidate) {
     byte[] archive = candidate.archive();
     return uploads
         .stage("skill.zip", "application/zip", new ByteArrayInputStream(archive), archive.length)
@@ -340,7 +345,7 @@ public class SkillLibraryService {
   }
 
   /** 尽早释放未使用的暂存内容；失败时由上传过期清理兜底。 */
-  private void discard(UUID uploadId) {
+  private void discard(Long uploadId) {
     try {
       uploads.delete(uploadId);
     } catch (RuntimeException error) {
@@ -353,8 +358,8 @@ public class SkillLibraryService {
 
   /** 已保存的令牌只会与已保存的地址一起使用，因此已有仓库不接受其他地址。 */
   private Connection connect(
-      UUID owner,
-      @Nullable UUID repositoryId,
+      Long owner,
+      @Nullable Long repositoryId,
       @Nullable String repository,
       @Nullable String branch,
       @Nullable SecretUpdate accessToken) {
@@ -397,7 +402,7 @@ public class SkillLibraryService {
     return source.read(connection.repository(), connection.branch(), connection.accessToken());
   }
 
-  private void requireUnchanged(UUID owner, StoredSkillRepository expected) {
+  private void requireUnchanged(Long owner, StoredSkillRepository expected) {
     StoredSkillRepository actual =
         store
             .repository(owner, expected.id())
@@ -428,16 +433,16 @@ public class SkillLibraryService {
     return selected;
   }
 
-  private static Map<UUID, Set<UUID>> confirmedRemovals(
+  private static Map<Long, Set<Long>> confirmedRemovals(
       @Nullable List<SkillRemovalConfirmationDTO> removals) {
-    Map<UUID, Set<UUID>> confirmed = new HashMap<>();
+    Map<Long, Set<Long>> confirmed = new HashMap<>();
     for (SkillRemovalConfirmationDTO removal :
         removals == null ? List.<SkillRemovalConfirmationDTO>of() : removals) {
       if (removal == null || removal.skillId() == null || removal.agentIds() == null) {
         throw DomainException.validation(
             RESOURCE, "confirmedRemovals entries require skillId and agentIds");
       }
-      Set<UUID> agents = new HashSet<>(removal.agentIds());
+      Set<Long> agents = new HashSet<>(removal.agentIds());
       if (agents.contains(null)
           || agents.size() != removal.agentIds().size()
           || confirmed.put(removal.skillId(), agents) != null) {
@@ -450,7 +455,7 @@ public class SkillLibraryService {
 
   /** 仓库的已选技能，按路径索引并保持路径顺序；新仓库为空。 */
   private Map<String, StoredSkill> installed(
-      UUID owner, @Nullable StoredSkillRepository repository) {
+      Long owner, @Nullable StoredSkillRepository repository) {
     Map<String, StoredSkill> installed = new LinkedHashMap<>();
     if (repository != null) {
       for (StoredSkill skill : store.skills(owner)) {
@@ -469,8 +474,8 @@ public class SkillLibraryService {
   }
 
   /** 每个传入技能都有条目，没有引用时为空列表。 */
-  private Map<UUID, List<SkillAgentDTO>> agentsBySkill(UUID owner, Collection<StoredSkill> skills) {
-    Map<UUID, List<SkillAgentDTO>> agents = new HashMap<>();
+  private Map<Long, List<SkillAgentDTO>> agentsBySkill(Long owner, Collection<StoredSkill> skills) {
+    Map<Long, List<SkillAgentDTO>> agents = new HashMap<>();
     skills.forEach(skill -> agents.put(skill.id(), new ArrayList<>()));
     for (SkillAgentReference reference : agentRepository.skillReferences(owner, agents.keySet())) {
       agents
@@ -510,5 +515,5 @@ public class SkillLibraryService {
   }
 
   /** {@code uploadId} 非空表示从上传接手该 Blob，为空表示释放技能原来的引用。 */
-  private record BlobChange(UUID blobId, @Nullable UUID uploadId) {}
+  private record BlobChange(Long blobId, @Nullable Long uploadId) {}
 }

@@ -11,7 +11,6 @@ import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRo
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
-import java.util.UUID;
 
 /**
  * 单次配置同步读取的一致快照。
@@ -37,7 +36,7 @@ public record ConfigSyncSnapshot(
   }
 
   public boolean agentAvailable(Agent agent) {
-    UUID environmentId = environmentId(agent);
+    Long environmentId = environmentId(agent);
     return !agent.deleted()
         && (environmentId == null
             || availableEnvironments().stream().anyMatch(e -> e.getId().equals(environmentId)));
@@ -56,7 +55,7 @@ public record ConfigSyncSnapshot(
   }
 
   public String agentKey(Agent agent) {
-    UUID environmentId = environmentId(agent);
+    Long environmentId = environmentId(agent);
     if (environmentId == null) {
       return agent.name();
     }
@@ -73,7 +72,7 @@ public record ConfigSyncSnapshot(
     return environment + "/" + agent.name();
   }
 
-  private static UUID environmentId(Agent agent) {
+  private static Long environmentId(Agent agent) {
     return agent.config() instanceof AgentConfig.Local local ? local.environmentId() : null;
   }
 

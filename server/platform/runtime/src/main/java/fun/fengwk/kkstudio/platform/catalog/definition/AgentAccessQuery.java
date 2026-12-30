@@ -15,17 +15,16 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 import java.util.stream.Collectors;
 
 /** Reads Agent ownership and current availability for platform authorization. */
 @Component
 public class AgentAccessQuery {
 
-  public record SelectedSkill(UUID id, String name, UUID blobId) {}
+  public record SelectedSkill(Long id, String name, Long blobId) {}
 
   /** Skills of enabled owners with at least one active reference. */
-  public List<SelectedSkill> selectedSkills(Collection<UUID> owners) {
+  public List<SelectedSkill> selectedSkills(Collection<Long> owners) {
     return jdbcClient
         .sql(
             """
@@ -42,7 +41,7 @@ public class AgentAccessQuery {
   }
 
   /** Skills selected by the given Agents and their delegatable subagents, for enabled owners. */
-  public List<SelectedSkill> sharedAgentSkills(Collection<UUID> agentIds) {
+  public List<SelectedSkill> sharedAgentSkills(Collection<Long> agentIds) {
     if (agentIds.isEmpty()) {
       return List.of();
     }
@@ -69,7 +68,7 @@ public class AgentAccessQuery {
   }
 
   /** The Agent and every same-owner Agent that can reach it through delegation edges. */
-  public List<UUID> delegationAncestors(UUID owner, UUID agentId) {
+  public List<Long> delegationAncestors(Long owner, Long agentId) {
     return jdbcClient
         .sql(
             """
@@ -86,26 +85,26 @@ public class AgentAccessQuery {
         """)
         .param("owner", owner)
         .param("agent", agentId)
-        .query(UUID.class)
+        .query(Long.class)
         .list();
   }
 
   public record GroupMemberReference(
-      UUID modelId,
+      Long modelId,
       String modelName,
       String variant,
-      UUID providerId,
+      Long providerId,
       String providerType,
       String wireModelId,
       String config) {}
 
   /** Batched response-only Agent facts. */
   public record DisplayRow(
-      UUID id,
-      UUID ownerUserId,
+      Long id,
+      Long ownerUserId,
       String name,
       String driver,
-      UUID defaultModelId,
+      Long defaultModelId,
       String variant,
       String model,
       String effort,
@@ -118,14 +117,14 @@ public class AgentAccessQuery {
   }
 
   /** Only nondeleted Agents can authorize execution; their owners are checked as a batch. */
-  public Map<UUID, UUID> activeOwners(Collection<UUID> ids) {
+  public Map<Long, Long> activeOwners(Collection<Long> ids) {
     if (ids.isEmpty()) {
       return Map.of();
     }
     return jdbcClient
         .sql("select id, owner_user_id from agent where id in (:ids) and deleted_at is null")
         .param("ids", ids)
-        .query((rs, row) -> Map.entry(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class)))
+        .query((rs, row) -> Map.entry(rs.getObject(1, Long.class), rs.getObject(2, Long.class)))
         .list()
         .stream()
         .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
@@ -135,7 +134,7 @@ public class AgentAccessQuery {
    * Cross-session delegation switch for an enabled owner acting as themselves; never an internal
    * subagent edge.
    */
-  public boolean allowsDelegation(UUID actorId, UUID agentId) {
+  public boolean allowsDelegation(Long actorId, Long agentId) {
     return jdbcClient
         .sql(
             """
@@ -152,7 +151,7 @@ public class AgentAccessQuery {
         .single();
   }
 
-  public record Edge(UUID parent, UUID child) {}
+  public record Edge(Long parent, Long child) {}
 
   public Map<Edge, Long> delegationEpochs(Set<Edge> edges) {
     if (edges.isEmpty()) {
@@ -166,12 +165,14 @@ public class AgentAccessQuery {
             from unnest(:parents, :children) as requested(agent_id, subagent_id)
             join agent_subagent using (agent_id, subagent_id)
             """)
-        .param("parents", new SqlArrayValue("uuid", requested.stream().map(Edge::parent).toArray()))
-        .param("children", new SqlArrayValue("uuid", requested.stream().map(Edge::child).toArray()))
+        .param(
+            "parents", new SqlArrayValue("bigint", requested.stream().map(Edge::parent).toArray()))
+        .param(
+            "children", new SqlArrayValue("bigint", requested.stream().map(Edge::child).toArray()))
         .query(
             (rs, row) ->
                 Map.entry(
-                    new Edge(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class)),
+                    new Edge(rs.getObject(1, Long.class), rs.getObject(2, Long.class)),
                     rs.getLong(3)))
         .list()
         .stream()
@@ -179,7 +180,7 @@ public class AgentAccessQuery {
   }
 
   /** Check the exact owner-scoped edge; locking callers already hold both Agent rows. */
-  public boolean lockDelegation(UUID owner, UUID parent, UUID child) {
+  public boolean lockDelegation(Long owner, Long parent, Long child) {
     return jdbcClient
         .sql(
             "select 1 from agent_subagent where owner_user_id=:owner and agent_id=:parent"
@@ -193,7 +194,7 @@ public class AgentAccessQuery {
   }
 
   /** Reads display facts for the requested Agent identities within one read transaction. */
-  public List<DisplayRow> findDisplayRows(Collection<UUID> ids) {
+  public List<DisplayRow> findDisplayRows(Collection<Long> ids) {
     if (ids.isEmpty()) {
       return List.of();
     }
@@ -212,11 +213,11 @@ public class AgentAccessQuery {
         .query(
             (rs, rowNum) ->
                 new DisplayRow(
-                    rs.getObject("id", UUID.class),
-                    rs.getObject("owner_user_id", UUID.class),
+                    rs.getObject("id", Long.class),
+                    rs.getObject("owner_user_id", Long.class),
                     rs.getString("name"),
                     rs.getString("driver"),
-                    rs.getObject("default_model_id", UUID.class),
+                    rs.getObject("default_model_id", Long.class),
                     rs.getString("variant"),
                     rs.getString("model"),
                     rs.getString("effort"),
@@ -225,7 +226,7 @@ public class AgentAccessQuery {
   }
 
   /** Reads the current Agent owner, deletion state, and owner account state. */
-  public Optional<AssetAccessState> find(UUID id) {
+  public Optional<AssetAccessState> find(Long id) {
     return jdbcClient
         .sql(
             """
@@ -240,7 +241,7 @@ public class AgentAccessQuery {
         .query(
             (rs, rowNum) ->
                 new AssetAccessState(
-                    rs.getObject("owner_user_id", UUID.class),
+                    rs.getObject("owner_user_id", Long.class),
                     rs.getBoolean("deleted"),
                     rs.getBoolean("owner_enabled")))
         .optional();
@@ -252,12 +253,12 @@ public class AgentAccessQuery {
    * in stable order, and compare the returned owner with the discovered owner.
    */
   @Transactional(propagation = Propagation.MANDATORY)
-  public Optional<AssetAccessState> lock(UUID id) {
+  public Optional<AssetAccessState> lock(Long id) {
     boolean exists =
         jdbcClient
             .sql("select id from agent where id = :id for share")
             .param("id", id)
-            .query(UUID.class)
+            .query(Long.class)
             .optional()
             .isPresent();
     if (!exists) {
@@ -267,7 +268,7 @@ public class AgentAccessQuery {
   }
 
   /** Reads ordered model-group member facts for freezing a snapshot within the owner scope. */
-  public List<GroupMemberReference> groupMemberReferences(UUID owner, UUID groupId) {
+  public List<GroupMemberReference> groupMemberReferences(Long owner, Long groupId) {
     return jdbcClient
         .sql(
             """
@@ -283,10 +284,10 @@ public class AgentAccessQuery {
         .query(
             (rs, row) ->
                 new GroupMemberReference(
-                    rs.getObject("member_model_id", UUID.class),
+                    rs.getObject("member_model_id", Long.class),
                     rs.getString("model_name"),
                     rs.getString("variant"),
-                    rs.getObject("provider_id", UUID.class),
+                    rs.getObject("provider_id", Long.class),
                     rs.getString("kind"),
                     rs.getString("wire_model_id"),
                     rs.getString("config")))
@@ -294,7 +295,7 @@ public class AgentAccessQuery {
   }
 
   /** Reads the provider type for a single owner-scoped Provider. */
-  public String providerType(UUID owner, UUID id) {
+  public String providerType(Long owner, Long id) {
     return jdbcClient
         .sql("select kind from provider where owner_user_id=:owner and id=:id")
         .param("owner", owner)

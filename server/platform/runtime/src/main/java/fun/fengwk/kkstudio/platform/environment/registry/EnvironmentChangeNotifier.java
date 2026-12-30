@@ -5,8 +5,6 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 
-import java.util.UUID;
-
 /** Transactional invalidation hints; the NotificationBus delivers only after commit. */
 @Component
 public class EnvironmentChangeNotifier {
@@ -18,12 +16,12 @@ public class EnvironmentChangeNotifier {
     this.bus = bus;
   }
 
-  public void environmentChanged(UUID environmentId) {
+  public void environmentChanged(Long environmentId) {
     requireTransaction();
     bus.publish(EnvironmentChangeNotifications.CHANNEL, environmentId.toString());
   }
 
-  public void environmentDeleted(UUID environmentId) {
+  public void environmentDeleted(Long environmentId) {
     environmentChanged(environmentId);
     bus.publish(DELETED_TOPIC, environmentId.toString());
   }

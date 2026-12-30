@@ -22,7 +22,6 @@ import java.io.IOException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 
 /** Routes bounded, read-only queries to one current READY owner without holding a transaction. */
 public class EnvironmentHostPreparationRoutingService implements EnvironmentHostQueries {
@@ -82,7 +81,7 @@ public class EnvironmentHostPreparationRoutingService implements EnvironmentHost
   public HostAgentContext agentContext(
       HostStamp stamp,
       String cwd,
-      List<UUID> skillIds,
+      List<Long> skillIds,
       List<String> builtinAgentsMdPaths,
       boolean skillsOnly,
       boolean useProjectSkills) {
