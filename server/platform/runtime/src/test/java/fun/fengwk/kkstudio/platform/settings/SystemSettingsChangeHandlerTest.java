@@ -2,8 +2,9 @@ package fun.fengwk.kkstudio.platform.settings;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -14,6 +15,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -115,19 +117,21 @@ class SystemSettingsChangeHandlerTest {
           }
         };
     SystemSettingsSnapshot snapshot =
-        SystemSettingsTestFixture.snapshot(SystemSettingsTestFixture.DEFAULT);
+        spy(SystemSettingsTestFixture.snapshot(SystemSettingsTestFixture.DEFAULT));
     SystemSettingsChangeHandler handler = new SystemSettingsChangeHandler(repository, snapshot);
-    Thread older = new Thread(() -> handler.onNotification("1"));
-
-    older.start();
-    if (!oldReadStarted.await(1, TimeUnit.SECONDS)) {
-      throw new AssertionError("older read did not start");
+    try (var executor = Executors.newSingleThreadExecutor()) {
+      var older = executor.submit(() -> handler.onNotification("1"));
+      try {
+        assertTrue(oldReadStarted.await(1, TimeUnit.SECONDS), "older read did not start");
+        handler.onNotification("2");
+        assertEquals(2, snapshot.version());
+      } finally {
+        releaseOldRead.countDown();
+      }
+      older.get(1, TimeUnit.SECONDS);
     }
-    handler.onNotification("2");
-    releaseOldRead.countDown();
-    older.join(1_000);
-
-    assertFalse(older.isAlive(), "older refresh must complete");
+    verify(snapshot).replaceIfNotOlder(record(VERSION_ONE, 1));
+    assertEquals(2, snapshot.version());
     assertEquals(VERSION_TWO, snapshot.get());
   }
 

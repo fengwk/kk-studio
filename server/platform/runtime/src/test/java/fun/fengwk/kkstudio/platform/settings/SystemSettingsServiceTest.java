@@ -13,6 +13,7 @@ import static org.mockito.Mockito.when;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -25,6 +26,7 @@ import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsUpdateDTO;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 
 /** System settings service 的条件更新竞争、单行缺失语义与 live 快照 afterCommit/rollback 契约。 */
 class SystemSettingsServiceTest {
@@ -162,6 +164,18 @@ class SystemSettingsServiceTest {
     TransactionSynchronizationManager.initSynchronization();
     DomainException error = assertThrows(DomainException.class, () -> service.update(request));
     assertEquals(DomainErrorCode.VALIDATION, error.code());
+    verifyNoInteractions(repository);
+  }
+
+  @ParameterizedTest
+  @NullAndEmptySource
+  void blankToolPatternIsReportedOnPermissionEditorBeforeSaving(String pattern) {
+    SystemSettingsUpdateDTO request = update(0L);
+    request.getTool().getPermission().get("shell").getFirst().setPattern(pattern);
+    DomainException error = assertThrows(DomainException.class, () -> service.update(request));
+    assertEquals(DomainErrorCode.VALIDATION, error.code());
+    assertEquals(
+        Map.of("tool.permission", "tool.permission.shell pattern is required"), error.errors());
     verifyNoInteractions(repository);
   }
 
