@@ -212,7 +212,7 @@ export function ChatSpaceTree({
     return [
       ...(row.kind === 'folder' ? createItems(row.id) : []),
       { icon: <Pencil />, label: t('chatSpace.rename'), onSelect: () => rename(row) },
-      { icon: <Trash2 />, label: t('chatSpace.delete'), onSelect: () => remove(row), disabled: removeDisabled(row) },
+      { icon: <Trash2 />, label: t(row.kind === 'session' ? 'chatSpace.moveToTrash' : 'chatSpace.delete'), onSelect: () => remove(row), disabled: removeDisabled(row) },
     ]
   }
 
