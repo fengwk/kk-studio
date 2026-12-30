@@ -27,7 +27,7 @@ import type {
  * 全部用例使用 test-setup 注入的 Mock IndexedDB（每个用例都是全新 factory，因此连接与写链都是空的）。
  */
 
-const BLOB_ID = '1'
+const FILE_TOKEN = '00000000-0000-0000-0000-000000000001'
 const TEMP_RECEIPT_ID = '2004449425989131639'
 const USER_A = 'u-alice'
 const USER_B = 'u-bob'
@@ -65,7 +65,7 @@ function cancelledUserResource(sequence: number, name: string): HarnessCancelled
     payload: {
       message: {
         role: 'USER',
-        contents: [{ type: 'resource', blobId: BLOB_ID, name, preview: 'preview' }],
+        contents: [{ type: 'resource', fileToken: FILE_TOKEN, name, preview: 'preview' }],
       },
     },
   }
@@ -125,7 +125,7 @@ describe('thread draft store', () => {
     expect(await loadThreadDraft(USER_A, threadId)).toBeNull()
 
     const text = createTextPart('hello')
-    const resource = createResourcePart(BLOB_ID, 'report.pdf', 'preview')
+    const resource = createResourcePart(FILE_TOKEN, 'report.pdf', 'preview')
     const attachment = createAttachmentPart('upload-1', 'local.png')
     await saveThreadDraftParts(USER_A, threadId, [text, attachment, resource], [])
 
@@ -192,7 +192,7 @@ describe('thread draft store', () => {
     expect(merged.parts).toEqual([
       expect.objectContaining({
         type: 'resource',
-        blobId: BLOB_ID,
+        fileToken: FILE_TOKEN,
         name: 'report.pdf',
         preview: 'preview',
       }),

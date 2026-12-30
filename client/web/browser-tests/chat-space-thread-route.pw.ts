@@ -398,6 +398,10 @@ async function mockChatSpace(
       ] : [])])
     }
     const tempArchiveMatch = path.match(/^\/api\/chat-spaces\/([^/]+)\/sessions\/([^/]+)\/temp-attachments\/([^/]+)\/archive$/)
+    if (tempArchiveMatch && method === 'GET') return json({ blobId: '42' })
+    if (path === `/api/chat-spaces/${SPACE_ID}/sessions/${SESSION_ID}/temp-attachments/${TEMP_RECEIPT_ID}/archive/download` && method === 'GET') {
+      return route.fulfill({ contentType: 'application/octet-stream', body: 'archived' })
+    }
     if (tempArchiveMatch && method === 'POST') {
       tempArchiveRequests.push(path)
       return json({})
@@ -1185,6 +1189,9 @@ test('production Thread renders queued temp attachments with download and save a
 
   await save.click()
   await expect(queuedItem.getByRole('status').filter({ hasText: 'Saved to session' })).toBeVisible()
+  const downloaded = page.waitForEvent('download')
+  await download.click()
+  expect((await downloaded).suggestedFilename()).toBe('photo.png')
   expect(mock.tempArchiveRequests).toEqual([
     `/api/chat-spaces/${SPACE_ID}/sessions/${SESSION_ID}/temp-attachments/${TEMP_RECEIPT_ID}/archive`,
   ])

@@ -1,17 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { request } from '@/shared/api/client'
+import { executeFetch, request } from '@/shared/api/client'
 import {
-  fetchSessionResource,
-  getSessionBlobDownloadUrl,
-  getSessionBlobPreviewUrl,
-  resolveSessionBlobUrls,
+  fetchFile,
+  getFileDownloadUrl,
+  getFilePreviewUrl,
+  resolveFileUrls,
 } from '@/shared/api/resource-service'
 
 vi.mock('@/shared/api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/shared/api/client')>()
-  return { ...actual, request: vi.fn() }
+  return { ...actual, request: vi.fn(), executeFetch: vi.fn() }
 })
 
+const fileToken = '12345678-1234-1234-1234-123456789abc'
 const apiRequest = vi.mocked(request)
 
 describe('resource-service', () => {
@@ -19,25 +20,21 @@ describe('resource-service', () => {
     apiRequest.mockReset()
   })
 
-  it('fetches same-origin session resource streams via the typed route', async () => {
+  it('fetches same-origin file streams via the typed route', async () => {
     const blob = new Blob(['bytes'], { type: 'text/plain' })
     const controller = new AbortController()
-    apiRequest.mockResolvedValue(blob)
+    vi.mocked(executeFetch).mockResolvedValueOnce(blob)
 
     await expect(
-      fetchSessionResource('session-1', 'res-1', true, controller.signal),
+      fetchFile(fileToken, true, controller.signal),
     ).resolves.toBe(blob)
-    expect(apiRequest).toHaveBeenCalledWith(
-      'GET /api/harness/sessions/{sessionId}/resources/{resourceId}',
-      {
-        path: { sessionId: 'session-1', resourceId: 'res-1' },
-        query: { download: true },
-      },
-      { signal: controller.signal },
+    expect(executeFetch).toHaveBeenCalledWith(
+      `/api/harness/files?fileToken=${fileToken}&download=true`,
+      { signal: controller.signal, responseType: 'blob' },
     )
   })
 
-  it('signs session-scoped download and preview URLs with AbortSignal forwarding', async () => {
+  it('signs file download and preview URLs with AbortSignal forwarding', async () => {
     const presigned = {
       method: 'GET' as const,
       url: 'https://s3.test/orig',
@@ -50,25 +47,25 @@ describe('resource-service', () => {
     apiRequest.mockResolvedValue(presigned)
 
     await expect(
-      getSessionBlobDownloadUrl('session-1', 'blob-1', { signal: controller.signal }),
+      getFileDownloadUrl(fileToken, { signal: controller.signal }),
     ).resolves.toEqual(presigned)
     expect(apiRequest).toHaveBeenCalledWith(
-      'POST /api/harness/sessions/{sessionId}/blobs/{blobId}/download-url',
-      { path: { sessionId: 'session-1', blobId: 'blob-1' } },
+      'POST /api/harness/files/download-url',
+      { query: { fileToken } },
       { signal: controller.signal },
     )
 
     await expect(
-      getSessionBlobPreviewUrl('session-1', 'blob-1', { signal: controller.signal }),
+      getFilePreviewUrl(fileToken, { signal: controller.signal }),
     ).resolves.toEqual(presigned)
     expect(apiRequest).toHaveBeenCalledWith(
-      'POST /api/harness/sessions/{sessionId}/blobs/{blobId}/preview-url',
-      { path: { sessionId: 'session-1', blobId: 'blob-1' } },
+      'POST /api/harness/files/preview-url',
+      { query: { fileToken } },
       { signal: controller.signal },
     )
   })
 
-  it('resolves authoritative original and optional preview URLs for a session blob', async () => {
+  it('resolves authoritative original and optional preview URLs for a file', async () => {
     apiRequest
       .mockResolvedValueOnce({
         method: 'GET',
@@ -80,7 +77,7 @@ describe('resource-service', () => {
       })
       .mockRejectedValueOnce(new Error('no preview'))
 
-    await expect(resolveSessionBlobUrls('session-1', 'blob-1')).resolves.toEqual({
+    await expect(resolveFileUrls(fileToken)).resolves.toEqual({
       original: 'https://s3.test/orig',
       preview: null,
       mediaType: 'image/png',
@@ -97,6 +94,6 @@ describe('resource-service', () => {
       sizeBytes: null,
     })
 
-    await expect(resolveSessionBlobUrls('session-1', 'blob-1')).rejects.toThrow('not found')
+    await expect(resolveFileUrls(fileToken)).rejects.toThrow('not found')
   })
 })

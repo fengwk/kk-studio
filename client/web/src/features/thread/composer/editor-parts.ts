@@ -1,3 +1,4 @@
+import { isCanonicalUuid } from '@/shared/lib/uuid'
 import {
   createPartId,
   partsKey,
@@ -52,13 +53,13 @@ export function extractPartsFromEditor(root: HTMLElement): ComposerPart[] {
         continue
       }
       const imageTier = parseImageTier(node.getAttribute('data-image-tier'))
-      const blobId = node.getAttribute('data-blob-id') ?? ''
+      const fileToken = node.getAttribute('data-file-token') ?? ''
       const name = node.getAttribute('data-name') ?? ''
-      if (blobId && name) {
+      if (isCanonicalUuid(fileToken) && name) {
         parts.push({
           type: 'resource',
           partId,
-          blobId,
+          fileToken,
           name,
           ...(node.hasAttribute('data-preview')
             ? { preview: node.getAttribute('data-preview') ?? '' }
@@ -96,7 +97,7 @@ export function createPillElement(root: HTMLElement, part: PillPart): HTMLSpanEl
     pill.dataset.filename = part.filename
     pill.textContent = `[${part.filename}]`
   } else {
-    pill.dataset.blobId = part.blobId
+    pill.dataset.fileToken = part.fileToken
     pill.dataset.name = part.name
     if (part.preview !== undefined) {
       pill.dataset.preview = part.preview

@@ -685,7 +685,7 @@ describe('ToolMessageBlock per-tool bodies', () => {
           result={message({
             phase: 'result',
             arguments: '{"path":"/tmp/shot.png"}',
-            contents: [resource({ name: 'shot.png', blobId: 'blob-1' })],
+            contents: [resource({ name: 'shot.png', fileToken: '00000000-0000-0000-0000-000000000001' })],
           })}
         />
       </ResourceBlobUrlContext.Provider>,
@@ -696,7 +696,7 @@ describe('ToolMessageBlock per-tool bodies', () => {
       'src',
       'https://s3.test/shot.png.preview',
     )
-    expect(resolveBlobUrls).toHaveBeenCalledWith('blob-1')
+    expect(resolveBlobUrls).toHaveBeenCalledWith('00000000-0000-0000-0000-000000000001', { signal: expect.any(AbortSignal) })
   })
 
   it('keeps an unknown-MIME read attachment collapsed instead of guessing', () => {
@@ -706,7 +706,7 @@ describe('ToolMessageBlock per-tool bodies', () => {
         result={message({
           phase: 'result',
           arguments: '{"path":"/tmp/result.txt"}',
-          contents: [resource({ name: 'result.txt', blobId: 'blob-2' })],
+          contents: [resource({ name: 'result.txt', fileToken: '00000000-0000-0000-0000-000000000002' })],
         })}
       />,
     )
@@ -1730,7 +1730,7 @@ describe('ToolMessageBlock resources and approvals', () => {
           message={message({
             contents: [resource({
               name: 'result.txt',
-              blobId: 'blob-3',
+              fileToken: '00000000-0000-0000-0000-000000000003',
               preview: 'durable excerpt',
             })],
           })}
@@ -1740,7 +1740,7 @@ describe('ToolMessageBlock resources and approvals', () => {
 
     // 权威 MIME 未解析前保持收起，用户展开后才解析并渲染资源。
     await user.click(expandButton()!)
-    expect(resolveBlobUrls).toHaveBeenCalledWith('blob-3')
+    expect(resolveBlobUrls).toHaveBeenCalledWith('00000000-0000-0000-0000-000000000003', { signal: expect.any(AbortSignal) })
     expect(await screen.findByRole('link', { name: /下载 result\.txt/ })).toHaveAttribute(
       'href',
       'https://s3.test/result',

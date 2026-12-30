@@ -1,71 +1,62 @@
-import { request } from '@/shared/api/client'
+import { executeFetch, request, url } from '@/shared/api/client'
 import type { StoragePresignedUrlDTO } from '@/shared/api/generated/contracts'
 
-export interface SessionResourceRequestOptions {
+export interface FileRequestOptions {
   signal?: AbortSignal
 }
 
-export interface SessionBlobUrls {
+export interface FileUrls {
   original: string
   preview: string | null
   mediaType: string
 }
 
-/** Fetch a session-held resource through the authenticated same-origin stream. */
-export function fetchSessionResource(
-  sessionId: string,
-  resourceId: string,
+/** Fetch a file through the authenticated same-origin stream. */
+export function fetchFile(
+  fileToken: string,
   download = false,
   signal?: AbortSignal,
 ): Promise<Blob> {
-  return request(
-    'GET /api/harness/sessions/{sessionId}/resources/{resourceId}',
-    {
-      path: { sessionId, resourceId },
-      query: { download },
-    },
-    { signal },
-  )
+  return executeFetch<Blob>(url('GET /api/harness/files', { query: { fileToken, download } }), {
+    signal, responseType: 'blob',
+  })
 }
 
-/** Sign the original object download URL for a session-held blob. */
-export function getSessionBlobDownloadUrl(
-  sessionId: string,
-  blobId: string,
-  options?: SessionResourceRequestOptions,
+/** Sign the original object download URL for a file. */
+export function getFileDownloadUrl(
+  fileToken: string,
+  options?: FileRequestOptions,
 ): Promise<StoragePresignedUrlDTO> {
   return request(
-    'POST /api/harness/sessions/{sessionId}/blobs/{blobId}/download-url',
-    { path: { sessionId, blobId } },
+    'POST /api/harness/files/download-url',
+    { query: { fileToken } },
     { signal: options?.signal },
   )
 }
 
-/** Sign the derived preview URL for a session-held blob. */
-export function getSessionBlobPreviewUrl(
-  sessionId: string,
-  blobId: string,
-  options?: SessionResourceRequestOptions,
+/** Sign the derived preview URL for a file. */
+export function getFilePreviewUrl(
+  fileToken: string,
+  options?: FileRequestOptions,
 ): Promise<StoragePresignedUrlDTO> {
   return request(
-    'POST /api/harness/sessions/{sessionId}/blobs/{blobId}/preview-url',
-    { path: { sessionId, blobId } },
+    'POST /api/harness/files/preview-url',
+    { query: { fileToken } },
     { signal: options?.signal },
   )
 }
 
-/** Resolve signed original and optional preview URLs for a session-held blob; rejects when the original fails. */
-export async function resolveSessionBlobUrls(
-  sessionId: string,
-  blobId: string,
-  options?: SessionResourceRequestOptions,
-): Promise<SessionBlobUrls> {
+/** Resolve signed original and optional preview URLs for a file; rejects when the original fails. */
+export async function resolveFileUrls(
+  fileToken: string,
+  options?: FileRequestOptions,
+): Promise<FileUrls> {
   const [original, preview] = await Promise.all([
-    getSessionBlobDownloadUrl(sessionId, blobId, options),
-    getSessionBlobPreviewUrl(sessionId, blobId, options).catch(() => null),
+    getFileDownloadUrl(fileToken, options),
+    getFilePreviewUrl(fileToken, options).catch(() => null),
   ])
   if (!original.url.trim() || !original.mediaType?.trim()) {
-    throw new Error('session blob download URL is incomplete')
+    throw new Error('file download URL is incomplete')
   }
   return {
     original: original.url,

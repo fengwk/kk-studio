@@ -57,7 +57,7 @@ function ToolContentItem({ content }: { content: ToolContent }) {
 
 function contentKey(content: ToolContent, index: number): string {
   if (content.type === 'resource') {
-    return `resource:${content.attachment.blobId ?? content.attachment.name}:${index}`
+    return `resource:${content.attachment.fileToken ?? content.attachment.name}:${index}`
   }
   return `${content.type}:${index}`
 }
@@ -70,7 +70,7 @@ function contentKey(content: ToolContent, index: number): string {
 function ToolResourceView({ attachment }: { attachment: ToolAttachment }) {
   const { t } = useI18n()
   const preview = attachment.preview?.trim()
-  if (attachment.blobId) {
+  if (attachment.fileToken || attachment.data.startsWith('resource://files/')) {
     return (
       <div className="thread-tool-resource is-blob">
         <ResourceAttachmentChip attachment={attachment} />

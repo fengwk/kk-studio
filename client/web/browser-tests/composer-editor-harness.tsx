@@ -38,7 +38,7 @@ function createFakeTempUpload(): TempAttachmentUpload {
       throw new TempFileError('OFFLINE')
     }
     onProgress(1)
-    return { receiptId: `receipt-${uploadCounter}`, route: 'P2P' }
+    return { receiptId: String(uploadCounter), route: 'P2P' }
   }
 }
 

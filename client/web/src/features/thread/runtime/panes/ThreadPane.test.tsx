@@ -15,16 +15,16 @@ vi.mock('@/shared/api/client', async (importOriginal) => {
 
 const apiRequest = vi.mocked(request)
 const SESSION_ID = '286424977992236885'
-const BLOB_ID = '572774895990684262'
+const FILE_TOKEN = '00000000-0000-0000-0000-000000000001'
 const THREAD_ID = '859124813989131639'
 
-describe('ThreadPane session blob URL resolution', () => {
+describe('ThreadPane file URL resolution', () => {
   beforeEach(() => {
     setLocale('zh-CN')
     apiRequest.mockReset()
   })
 
-  it('signs session attachments via the projection sessionId', async () => {
+  it('signs attachments by file token only', async () => {
     apiRequest
       .mockResolvedValueOnce({
         method: 'GET',
@@ -54,7 +54,7 @@ describe('ThreadPane session blob URL resolution', () => {
             role: 'USER',
             contents: [{
               type: 'resource',
-              blobId: BLOB_ID,
+              fileToken: FILE_TOKEN,
               name: 'diagram.png',
               mediaType: 'image/png',
             }],
@@ -116,14 +116,14 @@ describe('ThreadPane session blob URL resolution', () => {
     await user.click(screen.getByRole('option', { name: '默认' }))
     expect(permissionChange).toHaveBeenCalledExactlyOnceWith(false)
     expect(apiRequest).toHaveBeenCalledWith(
-      'POST /api/harness/sessions/{sessionId}/blobs/{blobId}/download-url',
-      { path: { sessionId: SESSION_ID, blobId: BLOB_ID } },
-      { signal: undefined },
+      'POST /api/harness/files/download-url',
+      { query: { fileToken: FILE_TOKEN } },
+      { signal: expect.any(AbortSignal) },
     )
     expect(apiRequest).toHaveBeenCalledWith(
-      'POST /api/harness/sessions/{sessionId}/blobs/{blobId}/preview-url',
-      { path: { sessionId: SESSION_ID, blobId: BLOB_ID } },
-      { signal: undefined },
+      'POST /api/harness/files/preview-url',
+      { query: { fileToken: FILE_TOKEN } },
+      { signal: expect.any(AbortSignal) },
     )
   })
 })

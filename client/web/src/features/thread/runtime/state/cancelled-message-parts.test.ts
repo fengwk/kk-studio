@@ -30,7 +30,7 @@ describe('cancelled message composer recovery', () => {
         cancelledMessage('1', [{ type: 'text', text: 'first' }]),
         cancelledMessage('2', [{
           type: 'resource',
-          blobId: '1',
+          fileToken: '00000000-0000-0000-0000-000000000001',
           name: 'a.txt',
           preview: 'p',
         }]),
@@ -42,7 +42,7 @@ describe('cancelled message composer recovery', () => {
       { type: 'TEXT', text: 'first\n\n' },
       {
         type: 'RESOURCE',
-        blobId: '1',
+        fileToken: '00000000-0000-0000-0000-000000000001',
         name: 'a.txt',
         preview: 'p',
       },
@@ -96,7 +96,7 @@ describe('cancelled message composer recovery', () => {
       },
       {
         type: 'resource',
-        blobId: '1',
+        fileToken: '00000000-0000-0000-0000-000000000001',
         name: 'ref.png',
         imageTier: '720P',
       },
@@ -116,7 +116,7 @@ describe('cancelled message composer recovery', () => {
       },
       {
         type: 'RESOURCE',
-        blobId: '1',
+        fileToken: '00000000-0000-0000-0000-000000000001',
         name: 'ref.png',
         imageTier: '720P',
       },

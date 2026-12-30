@@ -114,6 +114,9 @@ function saveDownload(blob: Blob, name: string) {
   const link = document.createElement('a')
   link.href = url
   link.download = name
-  link.click()
-  window.setTimeout(() => URL.revokeObjectURL(url), 0)
+  try {
+    link.click()
+  } finally {
+    window.setTimeout(() => URL.revokeObjectURL(url), 0)
+  }
 }

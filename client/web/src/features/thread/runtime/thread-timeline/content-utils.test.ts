@@ -34,7 +34,7 @@ describe('toResourceAttachment', () => {
     expect(
       toResourceAttachment({
         type: 'resource',
-        blobId: '263482831341102337',
+        fileToken: '00000000-0000-0000-0000-000000000001',
         name: 'result.txt',
         preview: 'excerpt',
       }),
@@ -44,7 +44,7 @@ describe('toResourceAttachment', () => {
         name: 'result.txt',
         mime: '',
         data: '',
-        blobId: '263482831341102337',
+        fileToken: '00000000-0000-0000-0000-000000000001',
         preview: 'excerpt',
         size: null,
       },
@@ -78,12 +78,13 @@ describe('toResourceAttachment', () => {
     expect(
       toResourceAttachment({
         type: 'resource',
-        blobId: '263482831341102337',
+        fileToken: '00000000-0000-0000-0000-000000000001',
         name: '',
       }),
     ).toEqual([])
+    expect(toResourceAttachment({ type: 'resource', fileToken: '123', name: 'x.png' })).toEqual([])
     // Content type 由 codec 写为小写 `resource`；大写变体不是合法投影，按未知类型丢弃。
-    expect(toResourceAttachment({ type: 'RESOURCE', blobId: 'blob-1', name: 'x.png' })).toEqual([])
+    expect(toResourceAttachment({ type: 'RESOURCE', fileToken: '00000000-0000-0000-0000-000000000001', name: 'x.png' })).toEqual([])
     expect(toResourceAttachment({ type: 'unknown', uri: 'https://example.test/x' })).toEqual([])
     expect(toResourceAttachment({ type: 'resource', uri: '' })).toEqual([])
   })

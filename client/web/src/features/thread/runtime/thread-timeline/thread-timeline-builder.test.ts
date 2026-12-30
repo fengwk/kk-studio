@@ -227,10 +227,10 @@ describe('thread timeline edge branches', () => {
   })
 
   it('preserves pure and mixed resource order from queued commands to durable dialogue contents', () => {
-    const blobId = '10485760000000001'
+    const fileToken = '00000000-0000-0000-0000-000000000001'
     const contents = [
       { type: 'text', text: 'before' },
-      { type: 'resource', blobId, name: 'asset.png', mediaType: 'image/png' },
+      { type: 'resource', fileToken, name: 'asset.png', mediaType: 'image/png' },
       { type: 'text', text: 'after' },
     ]
     const queued = buildThreadTimeline([], [
@@ -249,7 +249,7 @@ describe('thread timeline edge branches', () => {
       ? durable.messages[1].contents
       : undefined)
     expect(queued.queuedMessages[1]?.contents).toEqual([
-      { type: 'resource', attachment: expect.objectContaining({ blobId, name: 'asset.png' }) },
+      { type: 'resource', attachment: expect.objectContaining({ fileToken, name: 'asset.png' }) },
     ])
   })
 
@@ -281,13 +281,13 @@ describe('thread timeline edge branches', () => {
   })
 
   it('projects durable blob resources from lowercase runtime message contents', () => {
-    const blobId = '263482831341102337'
+    const fileToken = '00000000-0000-0000-0000-000000000001'
     const timeline = buildThreadTimeline(
       [
         entry(
           'user-resource',
           'MESSAGE',
-          messagePayload('USER', [{ type: 'resource', blobId, name: 'input.png', preview: null }]),
+          messagePayload('USER', [{ type: 'resource', fileToken, name: 'input.png', preview: null }]),
         ),
         entry(
           'assistant-call',
@@ -314,7 +314,7 @@ describe('thread timeline edge branches', () => {
               error: false,
               detailsJson: '{}',
               contents: [
-                { type: 'resource', blobId, name: 'result.txt', preview: 'excerpt' },
+                { type: 'resource', fileToken, name: 'result.txt', preview: 'excerpt' },
               ],
             },
           ]),
@@ -325,7 +325,7 @@ describe('thread timeline edge branches', () => {
     )
 
     expect(timeline.messages).toMatchObject([
-      { role: 'user', contents: [{ type: 'resource', attachment: { blobId, name: 'input.png' } }] },
+      { role: 'user', contents: [{ type: 'resource', attachment: { fileToken, name: 'input.png' } }] },
       { role: 'tool', phase: 'call' },
       {
         role: 'tool',
@@ -335,7 +335,7 @@ describe('thread timeline edge branches', () => {
           attachment: {
             type: 'file',
             name: 'result.txt',
-            blobId,
+            fileToken,
             preview: 'excerpt',
           },
         }],
