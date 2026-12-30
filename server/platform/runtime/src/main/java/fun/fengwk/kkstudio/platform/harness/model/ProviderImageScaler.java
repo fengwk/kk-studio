@@ -209,20 +209,19 @@ final class ProviderImageScaler {
       int displayHeight,
       int targetWidth,
       int targetHeight) {
-    double step = 1.0;
-    while (step * 2.0
-        <= (double) Math.max(displayWidth, displayHeight) / Math.max(targetWidth, targetHeight)) {
-      step *= 2.0;
-    }
-    if (step > 1.0) {
-      int stepWidth = Math.max(1, (int) Math.round(displayWidth / step));
-      int stepHeight = Math.max(1, (int) Math.round(displayHeight / step));
+    while (displayWidth >= 2 * targetWidth || displayHeight >= 2 * targetHeight) {
+      // 奇数边向上取整，且不会越过目标边长。
+      int stepWidth = Math.max(targetWidth, (displayWidth + 1) / 2);
+      int stepHeight = Math.max(targetHeight, (displayHeight + 1) / 2);
       source = draw(source, orientation, stepWidth, stepHeight, displayWidth, displayHeight);
       orientation = null;
       displayWidth = stepWidth;
       displayHeight = stepHeight;
     }
-    return draw(source, orientation, targetWidth, targetHeight, displayWidth, displayHeight);
+    if (orientation != null || displayWidth != targetWidth || displayHeight != targetHeight) {
+      return draw(source, orientation, targetWidth, targetHeight, displayWidth, displayHeight);
+    }
+    return source;
   }
 
   /** 把 {@code source} 绘制到目标尺寸：{@code orientation} 非空时先把源坐标映射到显示坐标，再等比缩放到目标尺寸。 */

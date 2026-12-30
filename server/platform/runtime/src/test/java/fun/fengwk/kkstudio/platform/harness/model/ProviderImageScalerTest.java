@@ -9,7 +9,10 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 
+import javax.imageio.ImageIO;
+
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Objects;
@@ -92,6 +95,32 @@ class ProviderImageScalerTest {
     assertEquals(1080, square.getHeight());
   }
 
+  @Test
+  void largeReductionPreservesStripeCoverageAcrossHalvingSteps() throws IOException {
+    // 每组 8 列中间 4 列透明、两侧各 2 列不透明。一次双线性 8x 缩小只采到透明中心，逐级缩小则保留约一半覆盖率。
+    BufferedImage source = new BufferedImage(10_240, 16, BufferedImage.TYPE_INT_ARGB);
+    for (int y = 0; y < source.getHeight(); y++) {
+      for (int x = 0; x < source.getWidth(); x++) {
+        if (x % 8 < 2 || x % 8 >= 6) {
+          source.setRGB(x, y, 0xff000000);
+        }
+      }
+    }
+    ByteArrayOutputStream png = new ByteArrayOutputStream();
+    assertTrue(ImageIO.write(source, "png", png));
+
+    ProviderImageScaler.Scaled scaled =
+        ProviderImageScaler.scale(
+            "image/png", png.toByteArray(), ImageInputTier.P720, GENEROUS_BYTES);
+
+    assertEquals("image/png", scaled.mediaType());
+    BufferedImage image = TestImages.decode(scaled.mediaType(), scaled.bytes());
+    assertEquals(1280, image.getWidth());
+    assertEquals(2, image.getHeight());
+    int alpha = image.getRGB(image.getWidth() / 2, image.getHeight() / 2) >>> 24;
+    assertTrue(alpha >= 120 && alpha <= 136, "expected roughly half coverage, got alpha=" + alpha);
+  }
+
   // ---------- 原字节直通 ----------
 
   @Test
@@ -151,10 +180,10 @@ class ProviderImageScalerTest {
   /** 方向 6 = 顺时针 90 度：stored 左半（红）成为显示的上一半。 */
   @Test
   void exifOrientationSixRotatesClockwise() {
-    BufferedImage image = resizedJpeg(2000, 1000, 6);
+    BufferedImage image = resizedJpeg(5120, 1000, 6);
 
-    // stored 2000x1000 旋转后显示 1000x2000（纵向），缩放比例 0.64 -> 640x1280。
-    assertEquals(640, image.getWidth());
+    // 旋转后的 1000x5120 连续减半两次，第二次不能再旋转。
+    assertEquals(250, image.getWidth());
     assertEquals(1280, image.getHeight());
     assertTrue(TestImages.isRed(image.getRGB(image.getWidth() / 2, image.getHeight() / 4)));
     assertTrue(TestImages.isBlue(image.getRGB(image.getWidth() / 2, image.getHeight() * 3 / 4)));
