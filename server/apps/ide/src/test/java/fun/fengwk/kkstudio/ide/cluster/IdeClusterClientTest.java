@@ -2,18 +2,25 @@ package fun.fengwk.kkstudio.ide.cluster;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.ide.browser.IdeOpenIntent;
+import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeChangeDirectoryDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeCloseViewDTO;
+import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.account.StudioSessionDigest;
 import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
@@ -33,6 +40,67 @@ class IdeClusterClientTest {
 
   private final NodeRpc rpc = mock(NodeRpc.class);
   private final IdeClusterClient client = new IdeClusterClient(rpc);
+
+  @ParameterizedTest
+  @ValueSource(ints = {4096, 4097})
+  void openDirectoryValidationSurvivesRpc(int length) {
+    String directory = "/" + "😀".repeat(length - 1);
+    var create =
+        new EnvironmentIdeOpenViewDTO.Create(
+            VIEW, OWNER.nodeInstanceId().toString(), VIEW, VIEW, "1", directory, "1");
+    var command =
+        new IdeOpenViewCommand(
+            create,
+            new StudioSessionDigest("a".repeat(64)),
+            "https://studio.example",
+            "https://ide.example");
+    var remote =
+        roundTrip(
+                IdeNodeRpc.OPEN_VIEW,
+                new IdeNodeRpc.OpenView(ENV.value(), VIEW, command, PRINCIPAL))
+            .command()
+            .request();
+    if (length == 4096) {
+      assertEquals(create.toIntent(), remote.toIntent());
+    } else {
+      assertThrows(DomainException.class, create::toIntent);
+      assertThrows(DomainException.class, remote::toIntent);
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {4096, 4097})
+  void changeDirectoryValidationSurvivesRpc(int length) {
+    var change = new EnvironmentIdeChangeDirectoryDTO();
+    change.setBrowserSessionId(VIEW);
+    change.setBindingEpoch(1L);
+    change.setExpectedDaemonInstanceId(VIEW);
+    change.setDirectory("/" + "😀".repeat(length - 1));
+    var remote =
+        roundTrip(
+                IdeNodeRpc.CHANGE_DIRECTORY,
+                new IdeNodeRpc.ChangeDirectory(ENV.value(), VIEW, change, PRINCIPAL))
+            .command();
+    if (length == 4096) {
+      assertEquals(
+          IdeOpenIntent.requireDirectory(change.getDirectory()),
+          IdeOpenIntent.requireDirectory(remote.getDirectory()));
+    } else {
+      assertThrows(
+          DomainException.class, () -> IdeOpenIntent.requireDirectory(change.getDirectory()));
+      assertThrows(
+          DomainException.class, () -> IdeOpenIntent.requireDirectory(remote.getDirectory()));
+    }
+  }
+
+  private static <Q> Q roundTrip(NodeRpc.Procedure<Q, ?> procedure, Q request) {
+    var mapper = JsonMapper.builder().build();
+    byte[] body = mapper.writeValueAsBytes(request);
+    assertTrue(
+        body.length <= procedure.maxRequestBytes(),
+        () -> body.length + " > " + procedure.maxRequestBytes());
+    return mapper.readValue(body, procedure.request());
+  }
 
   @ParameterizedTest
   @CsvSource({
