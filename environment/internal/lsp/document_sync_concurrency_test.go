@@ -107,7 +107,8 @@ func TestDocument_StoppedSyncDoesNotAdvanceState(t *testing.T) {
 		t.Fatal(err)
 	}
 	client := &Client{server: ServerConfig{ID: "go"}, documents: map[string]document{}, capabilities: ServerCapabilities{DefinitionProvider: true}}
-	client.closed.Store(true)
+	client.stopStarted = make(chan struct{})
+	close(client.stopStarted)
 	if err := client.Sync(path); err == nil {
 		t.Fatal("Sync succeeded after the client stopped")
 	}

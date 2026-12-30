@@ -19,12 +19,13 @@ func TestProtocol_StopExitBarrier(t *testing.T) {
 func testStopExitBarrier(t *testing.T) {
 	gate := make(chan struct{})
 	release := sync.OnceFunc(func() { close(gate) })
-	defer release()
 	supervisor := &fakeSupervisor{blockMethod: "slow/request", terminateGate: gate}
 	client, err := Launch(context.Background(), ServerConfig{ID: "fake", Command: []string{"fake"}}, t.TempDir(), "/fake", supervisor, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer client.Stop(time.Second)
+	defer release()
 	if err := client.Initialize(context.Background(), time.Second); err != nil {
 		t.Fatal(err)
 	}
@@ -119,13 +120,14 @@ func TestProtocol_StopFailureNoRetry(t *testing.T) {
 func testStopFailureNoRetry(t *testing.T) {
 	gate := make(chan struct{})
 	release := sync.OnceFunc(func() { close(gate) })
-	defer release()
 	terminateErr := errors.New("termination unavailable")
 	supervisor := &fakeSupervisor{blockMethod: "slow/request", terminateGate: gate, terminateErr: terminateErr}
 	client, err := Launch(context.Background(), ServerConfig{ID: "fake", Command: []string{"fake"}}, t.TempDir(), "/fake", supervisor, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer client.Stop(time.Second)
+	defer release()
 	if err := client.Initialize(context.Background(), time.Second); err != nil {
 		t.Fatal(err)
 	}
