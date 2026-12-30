@@ -244,12 +244,17 @@ test('test intent: credential sync failure stops Backend and preserves its exit 
   })
 })
 
-for (const [seconds, pid, expected, limitMs] of [[2, '', 1, 2750], [5, '999999999', 2, 1750]]) {
-  test(`shared HTTP readiness bounds stalled requests (status ${expected})`, async (t) => {
+for (const { seconds, pid = '', expected, limitMs, delayMs = 3500, legacy = false } of [
+  { seconds: 2, expected: 1, limitMs: 2750 },
+  { seconds: 5, pid: '999999999', expected: 2, limitMs: 1750 },
+  { seconds: 1, expected: 1, limitMs: 1400, delayMs: 650, legacy: true },
+]) {
+  test(`shared HTTP readiness bounds delayed responses (${seconds}s budget, status ${expected})`, async (t) => {
     let requests = 0
     const server = createServer((_req, res) => {
       requests++
-      const timer = setTimeout(() => res.end('late'), 3500)
+      res.statusCode = legacy ? 503 : 200
+      const timer = setTimeout(() => res.end('late'), delayMs)
       res.on('close', () => clearTimeout(timer))
     })
     server.listen(0, '127.0.0.1')
@@ -260,7 +265,10 @@ for (const [seconds, pid, expected, limitMs] of [[2, '', 1, 2750], [5, '99999999
     })
     const url = `http://127.0.0.1:${server.address().port}/`
     const start = performance.now()
-    const child = spawn('bash', ['-c', 'source scripts/dev/lib/http-wait.sh; poll_http "$@"', 'bash', url, String(seconds), pid], {
+    // Model a pre-5 Bash where both ends of the failed probe fall in the same whole second.
+    const clock = legacy ? 'unset EPOCHREALTIME SECONDS; SECONDS=0;' : ''
+    const script = `source scripts/dev/lib/http-wait.sh; ${clock} poll_http "$@"`
+    const child = spawn('bash', ['-c', script, 'bash', url, String(seconds), pid], {
       cwd: REPOSITORY_ROOT,
       env: { PATH: process.env.PATH, TMPDIR: process.env.TMPDIR, CURL_HOME: REPOSITORY_ROOT },
       timeout: 6000,
@@ -268,7 +276,7 @@ for (const [seconds, pid, expected, limitMs] of [[2, '', 1, 2750], [5, '99999999
     const [code] = await once(child, 'close')
     const elapsed = performance.now() - start
     assert.equal(code, expected)
-    assert.equal(requests, expected === 1 ? 2 : 1)
+    assert.equal(requests, expected === 1 ? seconds : 1)
     if (expected === 1) assert.ok(elapsed >= seconds * 1000 - 50, `timed out early at ${elapsed}ms`)
     assert.ok(elapsed < limitMs, `waited ${elapsed}ms`)
   })
