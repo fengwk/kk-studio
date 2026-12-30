@@ -16,18 +16,6 @@ import (
 	"github.com/fengwk/kk-studio/environment/internal/textcodec"
 )
 
-func (c *Client) Sync(path string) error {
-	if err := c.acquireSend(context.Background()); err != nil {
-		return err
-	}
-	defer c.releaseSend()
-	abs, err := filepath.Abs(path)
-	if err != nil {
-		return &LspError{Message: "LSP request failed: the source file could not be read", Cause: err}
-	}
-	return c.syncDocumentLocked(context.Background(), abs, false)
-}
-
 // syncDocumentLocked reads and sends one document while holding the session send gate.
 func (c *Client) syncDocumentLocked(ctx context.Context, abs string, allowMissing bool) error {
 	if ctx.Err() != nil {
@@ -250,18 +238,6 @@ func languageID(ext, fallback string) string {
 		return "proto"
 	}
 	return fallback
-}
-func (c *Client) Refresh(path string) {
-	abs, err := filepath.Abs(path)
-	if err != nil {
-		return
-	}
-	c.mu.RLock()
-	_, ok := c.documents[abs]
-	c.mu.RUnlock()
-	if ok && c.IsAlive() {
-		_ = c.Sync(abs)
-	}
 }
 
 func documentPosition(document string, line, character int, encoding string) (Position, error) {

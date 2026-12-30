@@ -76,7 +76,7 @@ func TestProductionExecutionOperationRegistration(t *testing.T) {
 }
 
 // A real Studio peer first reaches READY, loses the carrier and then rejects registration.
-// The production connection factory must not discard the rejection after earlier success.
+// The runtime must not discard the rejection or wait for an old outbound body to be closed.
 func TestProductionRuntimeStopsOnRegistrationRejectionAfterReady(t *testing.T) {
 	const environment = e2eEnvironmentID
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
@@ -137,28 +137,66 @@ func TestProductionRuntimeStopsOnRegistrationRejectionAfterReady(t *testing.T) {
 	}))
 	defer studio.Close()
 
+	// Keep a response open across configuration publication, independently of Run's context.
+	peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := http.NewResponseController(w).Flush(); err != nil {
+			t.Error(err)
+			return
+		}
+		<-r.Context().Done()
+	}))
+	defer peer.Close()
+	requestCtx, cancelRequest := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancelRequest()
+	networks := networkStoreForTest(t, "")
+	old := networks.current
+	req, err := http.NewRequestWithContext(requestCtx, http.MethodGet, peer.URL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := networks.RoundTrip(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	nextNetwork := networkForTest(t, "")
 	initial := config.DaemonConfig{EnvironmentID: environment, DeploymentID: e2eDeploymentID, ConfigVersion: -1, DataDir: dataDir, ConfigPath: filepath.Join(dataDir, "configuration.json")}
 	configuration, err := daemonruntime.NewEnvironmentConfigRuntime(daemonruntime.EnvironmentConfigOptions{
 		Initial: initial,
 		Prepare: func(_ context.Context, candidate config.DaemonConfig, _ *config.DaemonConfig) (daemonruntime.PreparedConfiguration, error) {
-			return &preparedEnvironment{config: candidate}, nil
+			return &preparedEnvironment{config: candidate, networks: networks, network: nextNetwork}, nil
 		},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer configuration.Close()
 	service, err := lsp.NewLocalService(lsp.LocalOptions{DataDir: initial.DataDir}, nil, lsp.PoolOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer service.Close()
 	production := productionRuntime{studioOrigin: studio.URL, studioKey: base64.StdEncoding.EncodeToString(studioKey.Public), token: "test-registration-credential"}
-	core, _, err := production.assembleRuntime(initial, productionAssembly{environmentConfig: configuration, lspService: service, instanceID: "323e4567-e89b-42d3-a456-426614174000"})
+	core, _, err := production.assembleRuntime(initial, productionAssembly{environmentConfig: configuration, networks: networks, lspService: service, instanceID: "323e4567-e89b-42d3-a456-426614174000"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = core.Run(ctx)
+	runDone := make(chan error, 1)
+	go func() { runDone <- core.Run(ctx) }()
+	select {
+	case err = <-runDone:
+	case <-ctx.Done():
+		_ = resp.Body.Close()
+		<-runDone
+		t.Fatal("runtime did not retire the old network on fatal exit")
+	}
+	select {
+	case <-old.drained:
+	default:
+		t.Fatal("runtime exited without returning the old network lease")
+	}
+	if err := old.runtime.WithResponse(ctx, req, func(*http.Response) error { return nil }); err == nil || err.Error() != "outbound network is closed" {
+		t.Fatalf("retired network exchange = %v", err)
+	}
 	select {
 	case peerErr := <-peerResult:
 		if peerErr != nil {

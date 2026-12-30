@@ -36,6 +36,7 @@ type fakeSupervisor struct {
 	allowProcessExit chan struct{}
 	shutdownParams   chan json.RawMessage
 	initializeParams chan json.RawMessage
+	blockInitialized bool
 	events           chan fakeRequest
 	startEntered     chan struct{}
 	startGate        chan struct{}
@@ -77,6 +78,7 @@ func (s *fakeSupervisor) Start(_ context.Context, spec native.ProcessSpec) (nati
 	process.allowProcessExit = s.allowProcessExit
 	process.shutdownParams = s.shutdownParams
 	process.initializeParams = s.initializeParams
+	process.blockInitialized = s.blockInitialized
 	process.events = s.events
 	process.terminateErr = s.terminateErr
 	process.terminateGate = s.terminateGate
@@ -107,6 +109,7 @@ type fakeProcess struct {
 	allowProcessExit      chan struct{}
 	shutdownParams        chan json.RawMessage
 	initializeParams      chan json.RawMessage
+	blockInitialized      bool
 	events                chan fakeRequest
 	requests              chan string
 	cancelled             chan struct{}
@@ -255,6 +258,9 @@ func (p *fakeProcess) serve() {
 		var result any
 		switch req.Method {
 		case "initialize":
+			if p.blockInitialized {
+				p.blockStdinWrite.Store(true)
+			}
 			result = map[string]any{"capabilities": map[string]any{"definitionProvider": true, "workspaceSymbolProvider": true, "positionEncoding": "utf-8"}}
 		case "textDocument/definition":
 			result = []map[string]any{{"uri": "file:///tmp/target.go", "range": map[string]any{"start": map[string]int{"line": 2, "character": 4}}}}

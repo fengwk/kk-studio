@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -216,6 +217,45 @@ func TestMCPNetworkLeaseFollowsResponseBody(t *testing.T) {
 	}
 	if err := cleanup(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestNetworkShutdownCancelsCurrentExchange(t *testing.T) {
+	entered := make(chan struct{})
+	peer := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, req *http.Request) {
+		close(entered)
+		<-req.Context().Done()
+	}))
+	defer peer.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	networks := networkStoreForTest(t, "")
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, peer.URL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exchange := make(chan error, 1)
+	go func() {
+		_, err := networks.RoundTrip(req)
+		exchange <- err
+	}()
+	select {
+	case <-entered:
+	case <-ctx.Done():
+		t.Fatal("request did not reach peer")
+	}
+	closed := make(chan error, 1)
+	go func() { closed <- networks.close() }()
+	select {
+	case err := <-closed:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-ctx.Done():
+		t.Fatal("shutdown waited for the request instead of cancelling it")
+	}
+	if err := <-exchange; !errors.Is(err, context.Canceled) || ctx.Err() != nil {
+		t.Fatalf("exchange error=%v, caller context=%v", err, ctx.Err())
 	}
 }
 

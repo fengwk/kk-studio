@@ -144,6 +144,11 @@ func TestPool_StaleIdleCallback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The old callback may already be runnable when a lease takes the client.
+	pool.retire(first.entry, staleGeneration)
+	if !second.Client.IsAlive() || supervisor.process.terminates.Load() != 0 {
+		t.Fatal("stale idle callback stopped a borrowed client")
+	}
 	second.Release()
 	if second.entry != first.entry {
 		t.Fatal("second lease did not reuse the first entry")
@@ -151,8 +156,58 @@ func TestPool_StaleIdleCallback(t *testing.T) {
 
 	// Run the old callback's retirement attempt only after the second release.
 	pool.retire(first.entry, staleGeneration)
-	if pool.Client(file) != first.Client || supervisor.process.terminates.Load() != 0 {
+	pool.mu.Lock()
+	current := pool.entries[first.entry.key]
+	pool.mu.Unlock()
+	if current != first.entry || !first.Client.IsAlive() || supervisor.process.terminates.Load() != 0 {
 		t.Fatal("stale idle callback retired the returned client")
+	}
+}
+
+func TestPool_RetiresBootNeverBorrowed(t *testing.T) {
+	pool, supervisor, file := testPool(t, PoolOptions{IdleTimeout: 10 * time.Millisecond, ShutdownGrace: time.Millisecond})
+	supervisor.exitBlocks = true
+	t.Cleanup(func() {
+		if err := pool.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	server, err := pool.discovery.RequireServer(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, executable, err := pool.resolveServer(ctx, server)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := pool.discovery.WorkspaceRoot(server, file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := poolKey(root, server)
+	// Hold the waiter outside awaitBoot until the real boot has published the entry.
+	bootCtx, cancelBoot := context.WithCancel(ctx)
+	defer cancelBoot()
+	b := &boot{serverID: server.ID, done: make(chan struct{}), cancel: cancelBoot, waiters: 1}
+	pool.boots[key] = b
+	pool.start(bootCtx, key, server, root, executable, b)
+	if b.err != nil {
+		t.Fatal(b.err)
+	}
+	waitCtx, cancelWait := context.WithCancel(ctx)
+	cancelWait()
+	if lease, retry, err := pool.awaitBoot(waitCtx, key, b); lease != nil || retry || !errors.Is(err, context.Canceled) {
+		t.Fatalf("abandoned boot lease=%v retry=%t err=%v", lease, retry, err)
+	}
+	select {
+	case <-b.client.exitSignal:
+	case <-ctx.Done():
+		t.Fatal("unused boot did not retire without a lease release")
+	}
+	if pool.ActiveClientCount() != 0 || supervisor.process.terminates.Load() != 1 {
+		t.Fatalf("active=%d terminations=%d", pool.ActiveClientCount(), supervisor.process.terminates.Load())
 	}
 }
 
@@ -461,23 +516,14 @@ func TestPool_PreAbortedWarmLease(t *testing.T) {
 	}
 }
 
-// Check client lookup and rejection after pool closure.
-func TestPool_ClientLookupAndClosedLease(t *testing.T) {
+// A closed pool must not grant another lease, even after it has been warmed.
+func TestPool_RejectsLeaseAfterClose(t *testing.T) {
 	pool, _, file := testPool(t, PoolOptions{IdleTimeout: time.Hour})
-	if pool.Client(filepath.Join(filepath.Dir(file), "unsupported.txt")) != nil {
-		t.Fatal("unsupported file returned a client")
-	}
-	if pool.Client(file) != nil {
-		t.Fatal("unstarted file returned a client")
-	}
 	lease, err := pool.Lease(context.Background(), file)
 	if err != nil {
 		t.Fatal(err)
 	}
 	lease.Release()
-	if pool.Client(file) == nil {
-		t.Fatal("active file did not return its client")
-	}
 	if err := pool.Close(); err != nil {
 		t.Fatal(err)
 	}

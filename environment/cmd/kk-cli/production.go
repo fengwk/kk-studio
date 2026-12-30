@@ -75,6 +75,11 @@ func (r productionRuntime) run(ctx context.Context, initial config.DaemonConfig,
 			<-tempDone
 		}
 	}()
+	networks, cleanupNetworks, err := startNetworks(initial, &runErr)
+	if err != nil {
+		return err
+	}
+	defer cleanupNetworks()
 	processes, cleanupProcesses, err := startSupervision(initial, &runErr)
 	if err != nil {
 		return err
@@ -89,12 +94,7 @@ func (r productionRuntime) run(ctx context.Context, initial config.DaemonConfig,
 			localTurns.Wait()
 		}
 	}()
-	networks, cleanupNetworks, err := startNetworks(initial, &runErr)
-	if err != nil {
-		return err
-	}
-	defer cleanupNetworks()
-	mcpServers := hostmcp.New(ctx, networks, processes)
+	mcpServers := hostmcp.New(cleanupCtx, networks, processes)
 	defer mcpServers.Close()
 	instanceID := uuid.New()
 	loadLogin := func(ctx context.Context, bash string) ([]string, error) {
@@ -117,6 +117,7 @@ func (r productionRuntime) run(ctx context.Context, initial config.DaemonConfig,
 		return err
 	}
 	defer cleanupIDE()
+	defer stopTempCleanup()
 	environmentConfig, err := startEnvironmentConfig(initial, lspService, networks, loadLogin, &loginPath, mcpServers)
 	if err != nil {
 		return err
@@ -279,6 +280,12 @@ type productionAssembly struct {
 	localAgentSessions   *atomic.Int64
 }
 
+func (a productionAssembly) fileChanged(path string) {
+	// LSP queries synchronize open overlays themselves. The mutation hook only queues
+	// Explorer refreshes, and never waits for a language-server process.
+	a.ideService.FileChanged(path)
+}
+
 // assembleRuntime wires the started services into the runtime session, sharing the environment
 // config runtime's status tracker so both observe the same published configuration.
 func (r productionRuntime) assembleRuntime(initial config.DaemonConfig, assembly productionAssembly) (*daemonruntime.Runtime, *runtimeResourceControl, error) {
@@ -296,7 +303,11 @@ func (r productionRuntime) assembleRuntime(initial config.DaemonConfig, assembly
 	for _, declaration := range declarations {
 		capabilities[declaration.ID] = declaration.Execute
 	}
+	var bindNetworkShutdown sync.Once
 	connections := connectionFactory(func(ctx context.Context, observer daemonruntime.ControlObserver) (daemonruntime.Connection, error) {
+		// Connect receives the runtime lifetime, not a connection lifetime. Stop outbound
+		// I/O before Runtime.Run waits for configuration retirement, including on fatal exit.
+		bindNetworkShutdown.Do(func() { context.AfterFunc(ctx, assembly.networks.stop) })
 		return transport.Dial(ctx, transport.DialConfig{
 			Applied: environmentConfig.Current(), Origin: r.studioOrigin, InstanceID: assembly.instanceID,
 			Token: r.token, StudioPublicKey: r.studioKey,
@@ -312,16 +323,13 @@ func (r productionRuntime) assembleRuntime(initial config.DaemonConfig, assembly
 		updateRunner = &productionUpdateRunner{current: environmentConfig.Current, processes: assembly.processes}
 	}
 	core, err := daemonruntime.NewRuntime(daemonruntime.RuntimeOptions{
-		EnvironmentID: initial.EnvironmentID,
-		DaemonVersion: config.DaemonVersion,
-		Connections:   connections,
-		OnReadySent:   sync.OnceFunc(func() { confirmPendingInstall(initial.DataDir) }),
-		Capabilities:  capabilities,
-		Processes:     assembly.processes,
-		FileChanged: func(path string) {
-			assembly.lspService.FileChanged(path)
-			assembly.ideService.FileChanged(path)
-		},
+		EnvironmentID:         initial.EnvironmentID,
+		DaemonVersion:         config.DaemonVersion,
+		Connections:           connections,
+		OnReadySent:           sync.OnceFunc(func() { confirmPendingInstall(initial.DataDir) }),
+		Capabilities:          capabilities,
+		Processes:             assembly.processes,
+		FileChanged:           assembly.fileChanged,
 		Resources:             dynamicResourceUploader{networks: assembly.networks, control: resourceControl},
 		HostInfo:              hostInfo,
 		EnvironmentConfig:     environmentConfig,

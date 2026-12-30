@@ -7,6 +7,44 @@ import (
 	"time"
 )
 
+func TestPool_CloseCancelsBlockedInitializedNotification(t *testing.T) {
+	pool, supervisor, file := testPool(t, PoolOptions{ShutdownGrace: time.Millisecond})
+	supervisor.blockInitialized = true
+	supervisor.startEntered = make(chan struct{}, 1)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	leaseDone := make(chan error, 1)
+	go func() {
+		_, err := pool.Lease(ctx, file)
+		leaseDone <- err
+	}()
+	select {
+	case <-supervisor.startEntered:
+	case <-ctx.Done():
+		t.Fatal("LSP process was not started")
+	}
+	process := supervisor.process
+	defer process.Terminate(context.Background(), 0)
+	select {
+	case <-process.stdinWriteEntered:
+	case <-ctx.Done():
+		t.Fatal("initialized notification did not reach blocked stdin")
+	}
+	closed := make(chan error, 1)
+	go func() { closed <- pool.Close() }()
+	select {
+	case err := <-closed:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-ctx.Done():
+		t.Fatal("pool shutdown waited for the blocked initialized notification")
+	}
+	if err := <-leaseDone; err == nil || process.terminates.Load() != 1 {
+		t.Fatalf("lease error=%v terminations=%d", err, process.terminates.Load())
+	}
+}
+
 // Cancels the boot once both waiters have aborted.
 func TestPool_AbortWaitersConverge(t *testing.T) {
 	pool, supervisor, file := testPool(t, PoolOptions{IdleTimeout: time.Hour, ShutdownGrace: 5 * time.Millisecond})

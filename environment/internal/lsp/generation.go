@@ -72,6 +72,8 @@ type Service struct {
 	local     LocalOptions
 	manifest  []catalogEntry
 	retired   []*generation
+	lifetime  context.Context
+	stop      context.CancelFunc
 }
 
 func (f *Service) currentService() (*session, func()) {
@@ -88,11 +90,15 @@ func (f *Service) Support(path string) Support {
 	}
 	return service.Support(path)
 }
-func (f *Service) FileChanged(path string) {
-	service, release := f.currentService()
-	defer release()
-	if service != nil {
-		service.FileChanged(path)
+func (f *Service) operationContext(ctx context.Context) (context.Context, func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	unregister := context.AfterFunc(f.lifetime, cancel)
+	if f.lifetime.Err() != nil {
+		cancel()
+	}
+	return ctx, func() {
+		unregister()
+		cancel()
 	}
 }
 
@@ -143,6 +149,8 @@ func generationClosed(g *generation) bool {
 	}
 }
 func (f *Service) Close() error {
+	// Operations may hold a generation lease or the configuration read lock.
+	f.stop()
 	f.mu.Lock()
 	old := f.current
 	f.current = newGeneration(nil)
@@ -170,6 +178,8 @@ func (f *Service) Query(ctx context.Context, op executionipc.Operation, args []s
 	}
 	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
 	defer cancel()
+	ctx, finish := f.operationContext(ctx)
+	defer finish()
 	service, release := f.currentService()
 	defer release()
 	if service == nil || service.disabled {

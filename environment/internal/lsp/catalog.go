@@ -102,7 +102,8 @@ func newLocalService(options LocalOptions, processes native.Supervisor, pool Poo
 	}
 	session.disabled = options.LoginUnavailable
 	options.Environment = nil
-	return &Service{current: newGeneration(session), local: options, processes: processes, options: pool, manifest: manifest}, nil
+	lifetime, stop := context.WithCancel(context.Background())
+	return &Service{current: newGeneration(session), local: options, processes: processes, options: pool, manifest: manifest, lifetime: lifetime, stop: stop}, nil
 }
 func newLocalSession(options LocalOptions, processes native.Supervisor, pool PoolOptions, manifest []catalogEntry) (*session, error) {
 	if !filepath.IsAbs(options.DataDir) {
@@ -194,6 +195,8 @@ func (s *session) lookup(id string) (*localCatalog, *localEntry, error) {
 // StatusForPath uses the same selection and availability checks as Lease.
 // The boolean is false for a file type outside the local manifest.
 func (s *Service) StatusForPath(ctx context.Context, path string) (ServerInfo, bool, error) {
+	ctx, finish := s.operationContext(ctx)
+	defer finish()
 	if err := ctx.Err(); err != nil {
 		return ServerInfo{}, false, err
 	}
@@ -213,6 +216,8 @@ func (s *Service) StatusForPath(ctx context.Context, path string) (ServerInfo, b
 
 // List returns the local inventory in ID order; it neither launches nor downloads.
 func (s *Service) List(ctx context.Context) ([]ServerInfo, error) {
+	ctx, finish := s.operationContext(ctx)
+	defer finish()
 	items := []ServerInfo{}
 	session, release := s.currentService()
 	defer release()
