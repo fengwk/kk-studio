@@ -62,8 +62,8 @@ Provider 仍绑定模型、模型仍被 Agent 或模型组引用时，删除返�
 [Agent 服务](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/definition/AgentService.java)处理删除请求（`DELETE /api/platform/agents/{id}?expectedVersion=`）：
 
 1. 按所有者和 ID 锁定记录，记录不存在或已删除时返回 `404`。先检查版本，再检查入向委派；仍被其他活跃 Agent 引用为子代理时返回 `409 IN_USE`。通过后记录共享空间 ID，供删除后刷新。
-2. 在短事务内建立保存点，尝试物理删除。若外键阻止删除（例如排期或会话仍有引用），回滚到保存点，改写 `deleted_at`，清空 `default_model_id`，删除技能引用和出向委派关系。
-3. 活跃行的部分唯一索引释放名称。提交后 `AssetUnavailable(AGENT)` 的监听器清理共享、暂停排期并停止失权运行。
+2. 在短事务内建立保存点，尝试物理删除。若外键阻止删除（例如定时任务或会话仍有引用），回滚到保存点，改写 `deleted_at`，清空 `default_model_id`，删除技能引用和出向委派关系。
+3. 活跃行的部分唯一索引释放名称。提交后 `AssetUnavailable(AGENT)` 的监听器清理共享、暂停定时任务并停止失权运行。
 
 验证引用是否保留时，用[模型改名测试](../../../server/platform/runtime/src/test/java/fun/fengwk/kkstudio/platform/catalog/model/ModelRenameIntegrationTest.java)检查组成员仍能解析原 ID，用 [Agent 集成测试](../../../server/platform/runtime/src/test/java/fun/fengwk/kkstudio/platform/catalog/definition/AgentServicePostgresIntegrationTest.java)区分入向引用阻止删除、软删除释放出向关系和技能选择。
 

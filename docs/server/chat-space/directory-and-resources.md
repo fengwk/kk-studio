@@ -1,6 +1,6 @@
 # 目录树与资源管理
 
-创建会话要选两个位置：工作台里的分组（Group）决定成员在哪里找到会话，宿主机上的工作目录（`cwd`）决定智能体在哪里读写文件。分组也可作为排期新建会话的位置。移动会话只改变目录位置，不移动宿主文件，也不改变工作目录。
+创建会话要选两个位置：工作台里的分组（Group）决定成员在哪里找到会话，宿主机上的工作目录（`cwd`）决定智能体在哪里读写文件。分组也可作为定时任务新建会话的位置。移动会话只改变目录位置，不移动宿主文件，也不改变工作目录。
 
 ## 目录树结构、排序与防环
 
@@ -45,7 +45,7 @@ sequenceDiagram
 | 创建分组 | `POST /groups` | 传 `name` 和可选 `parentId`（根为 `null`）；追加到同级末尾，返回 `{id}` |
 | 分组改名 | `PATCH /groups/{id}` | 传 `name` 和 `expectedName`；新名称同创建规则，去掉首尾空白后为 1–256 个 Unicode 码点，不含控制字符 |
 | 移动分组 | `PUT /groups/{id}/position` | 必传 `parentId`、`expectedParentId`（可为 `null`）；排除自身后，用 `beforeId` 或 `afterId` 指定同类型目标同级项，最多填一个，都不填则追加 |
-| 删除分组 | `DELETE /groups/{id}` | 仅删除空分组。不递归，仍有子分组、会话或排期指向它时返回 `409 GROUP_NOT_EMPTY` |
+| 删除分组 | `DELETE /groups/{id}` | 仅删除空分组。不递归，仍有子分组、会话或定时任务指向它时返回 `409 GROUP_NOT_EMPTY` |
 | 会话改名 | `PATCH /sessions/{id}` | 传 `title` 和 `expectedTitle`；锁定放置行后由执行内核更新标题 |
 | 移动会话 | `PUT /sessions/{id}/position` | 必传 `groupId`、`expectedGroupId`（可为 `null`）；参照规则同移动分组，但只接受目标同级会话。先锁目录列表，再按会话 ID 升序锁受影响的放置行 |
 | 移入垃圾箱 | `DELETE /sessions/{id}` | 查询参数 `expectedGroupId` 为原分组 ID，根目录传 `root`。成功后保留原会话 ID、历史和工作区，移出普通目录 |
@@ -59,7 +59,7 @@ sequenceDiagram
 | 预览永久删除 | `POST /trash/{id}/delete-confirmation` | 返回受影响的会话、分支和 UUID `confirmation`，由用户确认范围 |
 | 永久删除 | `DELETE /trash/{id}` | 请求头 `Trash-Confirmation` 传上一步凭据。锁定后复核角色、目标、标题和删除范围；凭据不匹配或范围变化时返回 `409 TRASH_CONFIRMATION_REQUIRED`，需重新预览。执行内核与目录在同一事务删除会话及子树、命令、工具调用、退出账本、正式 Blob 引用和放置记录，并保留已删创建凭据的标记；不删除宿主文件 |
 
-移入垃圾箱和永久删除都要求受影响的执行已收敛（含已排队回合），并且没有工作区操作占用；否则分别返回 `EXECUTION_NOT_SETTLED` 或 `THREAD_OPERATION_CONFLICT`。删除范围若包含其他独立放置的会话，移入垃圾箱会拒绝；永久删除要求范围内所有独立放置项都在该垃圾箱，否则返回 `SESSION_DELETION_SCOPE`。有排期引用时返回 `SESSION_SCHEDULE_TARGET`，先改选目标或删除排期；暂停排期不会解除引用。
+移入垃圾箱和永久删除都要求受影响的执行已收敛（含已排队回合），并且没有工作区操作占用；否则分别返回 `EXECUTION_NOT_SETTLED` 或 `THREAD_OPERATION_CONFLICT`。删除范围若包含其他独立放置的会话，移入垃圾箱会拒绝；永久删除要求范围内所有独立放置项都在该垃圾箱，否则返回 `SESSION_DELETION_SCOPE`。有定时任务引用时返回 `SESSION_SCHEDULE_TARGET`，先改选目标或删除定时任务；暂停定时任务不会解除引用。
 
 ## 新建会话、Branch 与 Fork
 
@@ -75,7 +75,7 @@ sequenceDiagram
 
 ## 创建预约与结果重放
 
-三种创建请求都带规范小写 UUID `Idempotency-Key`。服务端先在短事务预检资格并预约目标 ID，只有新预约持有者才可在提交后准备宿主。预约以空间、操作者、操作种类、作用域和请求键区分：Session、Fork 的作用域为目标空间，Branch 为源分支，排期派生创建为排期。创建分支时沿用原会话 ID，创建会话时分配独立 ID；新分支 ID 均由服务端分配，不从请求键推导。
+三种创建请求都带规范小写 UUID `Idempotency-Key`。服务端先在短事务预检资格并预约目标 ID，只有新预约持有者才可在提交后准备宿主。预约以空间、操作者、操作种类、作用域和请求键区分：Session、Fork 的作用域为目标空间，Branch 为源分支，定时任务派生创建为定时任务。创建分支时沿用原会话 ID，创建会话时分配独立 ID；新分支 ID 均由服务端分配，不从请求键推导。
 
 同一请求再次到达时，[预约服务](../../../server/apps/chat-space/src/main/java/fun/fengwk/kkstudio/chatspace/ChatSpaceCreations.java)在行锁内先比较请求摘要，再判断状态；并发插入未胜出时用新的 `READ_COMMITTED` 语句读取胜出行。
 
@@ -119,7 +119,7 @@ Server 在占用事务内按目标分支登记 `WS_REBUILD` 恢复任务，2 分
 
 `POST /environments/{environmentId}/directories` 通过 Daemon 只读列举宿主机目录，供新建会话或 Fork 选择绝对路径。目录浏览服务在宿主请求前和成功返回后分别用短只读事务检查环境使用资格，等待 Daemon 期间不占用事务。失权返回 404，环境未就绪返回 `409 ENVIRONMENT_OFFLINE`；成功响应禁止缓存（`no-store`）。
 
-在有效执行上下文中，用 `kk-cli space show` 查看当前空间与公开会话位置；`space list` 不带参数时列出集合，用 `space list topics` 或指定分组、会话 ID 列举直接子项，也可列出 `agents` 和 `environments`。`space info` 查看可见资源，`space find` 按名称搜索；`user` 命令只查本人资源。列表和搜索有明确目标时可用 `--from` 和 `--limit` 翻页（默认 20，范围 1–100）。
+在有效执行上下文中，用 `kk-cli space show` 查看当前空间与公开会话位置；`space list` 不带参数时列出集合，用 `space list topics` 或指定分组、会话 ID 列举直接子项，也可列出 `agents` 和 `environments`。`space info` 查看可见资源，`space find` 按名称搜索；`user show` 返回当前实际执行用户的 ID 和用户名。列表和搜索有明确目标时可用 `--from` 和 `--limit` 翻页（默认 20，范围 1–100）。
 
 分组、会话、垃圾箱写操作与工作台共用业务权限；`session create` 只建会话和首个公开分支，不发消息。`workspace inspect/checkpoint/diff` 只读，检查点与差异使用历史中的 `TURN_END` ID，不接受任意 Git 提交。`trash delete` 不带凭据时只返回删除范围，不签发凭据；用户须在工作台预览并确认。`workspace rebuild` 不带凭据时返回范围和确认凭据，应把影响范围交给用户确认后再提交；拿到凭据本身不等于用户已同意。
 

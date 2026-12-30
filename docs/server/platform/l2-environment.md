@@ -27,9 +27,9 @@ flowchart TD
   SP -->|成功| Phys["移除卡片行"]
 ```
 
-租约有效的 `CONNECTING` 和 `READY` 都返回 `409`（`reason = ENVIRONMENT_ONLINE`），须先断开。离线后，[删除事务](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment/EnvironmentRepository.java)先通过 Work 只读接口查 `durable_work.route_key`，因为它没有环境外键。尝试物理删除时，只有历史会话、排期、临时上传等导致的外键冲突（`23503`）才转软删除。
+租约有效的 `CONNECTING` 和 `READY` 都返回 `409`（`reason = ENVIRONMENT_ONLINE`），须先断开。离线后，[删除事务](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment/EnvironmentRepository.java)先通过 Work 只读接口查 `durable_work.route_key`，因为它没有环境外键。尝试物理删除时，只有历史会话、定时任务、临时上传等导致的外键冲突（`23503`）才转软删除。
 
-两种删除都返回 `204`。软删除保留行，清空注册令牌摘要、绑定码摘要与期限，隐藏卡片并释放名称。事务内登记 `environment_deleted` 通知并发布环境失效事件；提交后断开残留连接、通知 IDE，监听器清理共享、暂停排期并停止失权运行。
+两种删除都返回 `204`。软删除保留行，清空注册令牌摘要、绑定码摘要与期限，隐藏卡片并释放名称。事务内登记 `environment_deleted` 通知并发布环境失效事件；提交后断开残留连接、通知 IDE，监听器清理共享、暂停定时任务并停止失权运行。
 
 ## 在线路由租约、账号停用与宿主配置
 

@@ -45,7 +45,7 @@ flowchart TD
 
 状态面板跨空间列出当前用户最近的执行，按等待、运行、完成和失败分组，可直接打开对应分支。待处理列表排除环境等待和已归档空间的交互；这不代表归档空间里的执行已经结束。
 
-[计划面板](../../../client/web/src/features/chat-space/SchedulesPanel.tsx)负责读取列表和提交操作。运行历史支持翻页和打开对应会话。要改排期，先看[编辑器](../../../client/web/src/features/chat-space/ScheduleEditor.tsx)如何按选择构造草稿：
+[计划面板](../../../client/web/src/features/chat-space/SchedulesPanel.tsx)负责读取列表和提交操作。运行历史支持翻页和打开对应会话。要改定时任务，先看[编辑器](../../../client/web/src/features/chat-space/ScheduleEditor.tsx)如何按选择构造草稿：
 
 1. **选目标**：新建会话、继续已有分支或从已有分支创建分支。新建托管会话不传 `cwd`。本地 Agent 固定使用绑定环境；已有分支不能选绑定其他环境的 Agent。
 2. **选时间**：一次性计划使用当地日期和时间；重复计划可选每小时、每天、工作日、每周或五段 Cron。切换类型不沿用无关字段。新计划默认每天执行，时区取浏览器时区，取不到用 `UTC`；补跑窗口默认 10 分钟，范围 0–1440 分钟。

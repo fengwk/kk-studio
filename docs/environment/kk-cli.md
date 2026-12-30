@@ -43,7 +43,7 @@ kk-cli --json thread status
 kk-cli thread history --limit 1 --detail
 ```
 
-`space show` 给出当前位置，不是完整目录。`thread status` 给出分支 ID 和历史头；`history` 读最近可见消息。要找其他会话，用 `space list topics`，再把返回的分组或会话 ID 交给 `space list` 逐层展开。只找本人资产则用 `user list`。
+`space show` 给出当前位置，不是完整目录。`thread status` 给出分支 ID 和历史头；`history` 读最近可见消息。要找其他会话，用 `space list topics`，再把返回的分组或会话 ID 交给 `space list` 逐层展开。用 `user show` 确认这次执行以谁的身份操作。
 
 ### 调用身份与参数边界
 
@@ -56,7 +56,7 @@ CLI 以仅驻留内存的短期句柄作为 Bearer 凭据调用回环 `POST /v1/
 
 常规 IPC `args` 为可选主体加成对的 `--name`、`value`；CLI 把通用选项按名称排序，开关传 `true`。Studio 转发的 `args` 最多 256 项，每项最多 4096 个 UTF-16 代码单元；必须是有效 UTF-8，控制字符通常拒绝，`--message` 值及 MCP 参数值可含 CR、LF、Tab。IPC 请求上限 1 MiB，`/v1/call` 响应上限 4 MiB，向 Studio 同时最多 64 个待完成调用。
 
-业务 ID（空间、用户、Agent、环境、分支、会话、Entry、执行、控制、附件、Job、交互、排期等）使用完整规范正十进制（不带正号或前导零，上限 `9223372036854775807`）。`--expect-version` 是允许 `0` 的规范非负十进制。`--key` 则是规范小写带连字符 UUID，不是业务 ID；下表标为 `[--key K]` 的命令由 CLI 补生成，在线路上必传。确认令牌、原件引用中的令牌和部署 UUID 也不是业务 ID。
+业务 ID（空间、用户、Agent、环境、分支、会话、Entry、执行、控制、附件、Job、交互、定时任务等）使用完整规范正十进制（不带正号或前导零，上限 `9223372036854775807`）。`--expect-version` 是允许 `0` 的规范非负十进制。`--key` 则是规范小写带连字符 UUID，不是业务 ID；下表标为 `[--key K]` 的命令由 CLI 补生成，在线路上必传。确认令牌、原件引用中的令牌和部署 UUID 也不是业务 ID。
 
 ### 输出、错误与重放
 
@@ -85,16 +85,11 @@ Daemon 不会在断连重连后重放 Studio 调用。只有提供幂等键并�
 
 `TARGET` 可用 `topics`、`agents`、`environments`，或同空间可见分组、会话的数字 ID。`root` 是写入时的父级标记，不是集合名。分页默认 20，范围 1–100；继续使用响应的 `nextFrom`，不要换搜索词或范围。锚点须仍匹配原查询，否则返回 `UNAVAILABLE`。页大小还受 64 KiB 上限约束，响应的 `budgetLimited` 表明按字节缩短。
 
-### 1.2 `user` — 查看个人资产
+在空间中能看到 Agent 或环境，不代表可以用它提交回合、设置定时任务或跨机操作。
 
-| 命令 | 结果 |
-| --- | --- |
-| `user info` | 当前执行用户的账号信息。 |
-| `user list [TARGET] [--from ID] [--limit N]` | 不带主体只列 `agents` 和 `environments` 两个集合名，不接受分页。指定集合时列本人所有的该类资产。 |
-| `user inspect ID` | 查看本人所有的指定 Agent 或环境，不读取他人共享的资产。 |
-| `user find NAME [--in TARGET] [--from ID] [--limit N]` | 按名称查找本人资产，缺省搜索两类；分页同 `space`。 |
+### 1.2 `user` — 查看当前用户
 
-在空间中发现可见的 Agent 或环境不保证可以用它提交回合、设置排期或跨机操作。个人资产查询也不允许跨部署或失去当前空间执行资格后继续调用。
+`kk-cli user show` 返回本次实际执行用户的 ID 和用户名。它不接收用户 ID，也不切换身份。使用共享的 Agent 时，执行用户不一定是 Agent 的所有者。执行结束或失去当前空间的执行资格后，不能继续查询。
 
 ### 1.3 `group`、`session` 与 `trash` — 管理会话目录
 
@@ -114,7 +109,7 @@ Daemon 不会在断连重连后重放 Studio 调用。只有提供幂等键并�
 | `session create --title TITLE --agent A --environment E --workspace-mode MODE [--cwd PATH] [--parent PARENT] [--key K]` | 创建会话和 `main`，不发消息；默认父级 `root`。Agent 与目标环境须允许使用且匹配绑定环境。 |
 | `session rename S --title TITLE --expect-title OLD` | 原标题仍匹配才改名。 |
 | `session move S --to PARENT --expect-parent OLD_PARENT [--before S2] [--after S2]` | 移动或重排会话。 |
-| `session remove S` | 移入回收站，不删除宿主文件；有活动执行、工作区操作、排期引用或不允许的关联会话删除范围时拒绝。 |
+| `session remove S` | 移入回收站，不删除宿主文件；有活动执行、工作区操作、定时任务引用或不允许的关联会话删除范围时拒绝。 |
 | `session fork T --at ENTRY --title TITLE --environment E --workspace-mode MODE [--cwd PATH] [--parent PARENT] [--key K]` | 从同空间可见公开分支 `T` 的历史切点派生新会话，不发送消息。切点须是源路径上的 `TURN_END`；需要托管历史版本时不以当前文件代替缺失的版本。 |
 | `session export [S]` | 默认当前公开会话；可指定同空间可见会话。在同一只读快照中固定各用户分支的历史头。读取前检查执行仍有效，上传前及文件末尾再次核对执行与目标会话可见性，失权则中止发布。成功时将 `session-<sessionId>-history.md` 发布到来源执行冻结目录下的受管 Temp，返回 `{path}`（宿主绝对路径）。 |
 
@@ -128,7 +123,7 @@ Daemon 不会在断连重连后重放 Studio 调用。只有提供幂等键并�
 | `trash restore S --to PARENT` | 从回收站恢复到指定位置，相关旧删除确认失效。 |
 | `trash delete S [--confirmation TOKEN]` | 缺省只返回 `confirmationRequired:true` 和将受影响的 `sessions`、`threads`，**不签发令牌**。带令牌才请求永久删除。 |
 
-永久删除必须由同一用户在 Web 回收站核对当前删除范围并取得该请求的确认令牌（`POST /api/chat-spaces/{spaceId}/trash/{id}/delete-confirmation`）；CLI 预览、Shell 批准、Agent 自行判断均不代替用户确认。令牌绑定用户、空间、目标及当前关联会话和分支范围；重做 Web 预览替换令牌，范围变化时须重新确认（`TRASH_CONFIRMATION_REQUIRED`）。有关联会话不在回收站、执行未结清或仍有排期引用时拒绝删除。确认提交后丢失回执，先查回收站，不重复删除。
+永久删除必须由同一用户在 Web 回收站核对当前删除范围并取得该请求的确认令牌（`POST /api/chat-spaces/{spaceId}/trash/{id}/delete-confirmation`）；CLI 预览、Shell 批准、Agent 自行判断均不代替用户确认。令牌绑定用户、空间、目标及当前关联会话和分支范围；重做 Web 预览替换令牌，范围变化时须重新确认（`TRASH_CONFIRMATION_REQUIRED`）。有关联会话不在回收站、执行未结清或仍有定时任务引用时拒绝删除。确认提交后丢失回执，先查回收站，不重复删除。
 
 ### 1.4 `env` — 跨环境文件复制与远程执行
 
@@ -244,15 +239,15 @@ flowchart TD
 
 交互代办要求来源与目标属于同一个实际用户、同空间、不同 Agent 且不同控制，禁止自批、自答；不能凭看得到会话去处理其他用户的交互。重放仍核对目标、交互状态和请求键。结果中的决定或命令状态不等同于工具已经成功执行。线程操作被拒绝或回执未知时，CLI 将诊断写入 stderr 并退出 `1`。`UNKNOWN` 不代表操作未执行，核对原请求后再决定是否重试。
 
-### 1.10 `schedule` — 当前空间排期
+### 1.10 `schedule` — 当前空间的定时任务
 
 | 命令 | 行为 |
 | --- | --- |
-| `schedule list [--from ID] [--limit N]` | 按 ID 升序列当前空间排期，默认 20，范围 1–100，返回 `items` 和可选 `nextFrom`。 |
-| `schedule info ID` | 查看排期设置和当前版本。 |
-| `schedule create` | 以实际执行用户创建排期，默认 `--enabled true`。同键重放必须是同一创建请求。 |
+| `schedule list [--from ID] [--limit N]` | 按 ID 升序列当前空间定时任务，默认 20，范围 1–100，返回 `items` 和可选 `nextFrom`。 |
+| `schedule info ID` | 查看定时任务设置和当前版本。 |
+| `schedule create` | 以实际执行用户创建定时任务，默认 `--enabled true`。同键重放必须是同一创建请求。 |
 | `schedule modify ID --expect-version V` | 至少修改一个字段；不传目标参数则保留目标。 |
-| `schedule enable ID --expect-version V` / `schedule disable ID --expect-version V` / `schedule remove ID --expect-version V` | 按预期版本启用、停用或删除排期。版本冲突时读回设置，不用新版本盲试。 |
+| `schedule enable ID --expect-version V` / `schedule disable ID --expect-version V` / `schedule remove ID --expect-version V` | 按预期版本启用、停用或删除定时任务。版本冲突时读回设置，不用新版本盲试。 |
 
 **创建与修改**：`create` 必传 `--title TITLE`、`--message MESSAGE`、`--agent A`、`--trigger JSON`、`--time-zone TZ` 和下表的一组目标参数。另可传 `--enabled true` 或 `--enabled false`，以及 `[--key K]`。`modify` 在 ID 和版本后只传上述创建必填项中需要修改的字段，改目标时整组替换；启停单独用 `enable` / `disable`。
 
@@ -262,7 +257,7 @@ flowchart TD
 | `--target BRANCH --thread T` | 从允许分叉的公开分支派生，同样不传父级、环境和工作区参数。 |
 | `--target NEW_SESSION --environment E --workspace-mode MODE [--parent PARENT] [--cwd PATH]` | 禁止 `--thread`，父级默认 `root`；`MANAGED` 禁传目录，`EXISTING` 必传已有绝对目录。 |
 
-排期继续使用创建者身份，不因稍后的空间共享或成员变化扩权；服务按目标、Agent 和环境资格复核。编辑和启用只限排期所有者；停用或删除也允许空间 Owner。标题去除首尾空白后至多 256 个 UTF-16 代码单元，不含控制字符，消息不得空白。重放已删除的排期创建键返回 `SCHEDULE_DELETED`，不会恢复旧排期。
+定时任务继续使用创建者身份，不因稍后的空间共享或成员变化扩权；服务按目标、Agent 和环境资格复核。编辑和启用只限定时任务所有者；停用或删除也允许空间 Owner。标题去除首尾空白后至多 256 个 UTF-16 代码单元，不含控制字符，消息不得空白。重放已删除的定时任务创建键返回 `SCHEDULE_DELETED`，不会恢复旧定时任务。
 
 `--time-zone` 是服务端可识别的区域时区（如 `Asia/Shanghai`）。`--trigger` 是 JSON 对象：
 

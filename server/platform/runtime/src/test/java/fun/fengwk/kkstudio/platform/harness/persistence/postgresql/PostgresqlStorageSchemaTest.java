@@ -188,7 +188,7 @@ class PostgresqlStorageSchemaTest extends PostgresSchemaSupport {
     }
   }
 
-  /** 涉及 session_id 的唯一索引只用于主键、排期和工作区的复合外键。 */
+  /** 涉及 session_id 的唯一索引只用于主键、定时任务和工作区的复合外键。 */
   @Test
   void sessionIdHasOnlyIdentityScheduleAndWorkspaceUniqueIndexes() throws SQLException {
     try (Connection conn = newConnection()) {

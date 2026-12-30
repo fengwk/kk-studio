@@ -234,7 +234,7 @@ comment on column studio_user.username is '规范小写登录名';
 comment on column studio_user.password_hash is '加密后的口令哈希';
 comment on column studio_user.role is '系统角色：`ADMIN` 或 `USER`';
 comment on column studio_user.disabled_at is '停用时间（非空表示停用）';
-comment on column studio_user.reenabled_at is '最近一次从停用变为启用的时间，取数据库语句时间并截断到毫秒，仅用于判断排期触发点';
+comment on column studio_user.reenabled_at is '最近一次从停用变为启用的时间，取数据库语句时间并截断到毫秒，仅用于判断定时任务触发点';
 comment on column studio_user.authorization_epoch is '最近一次从启用变为停用时分配的序号。恢复、重复停用和其他资料修改均保持原值';
 comment on column studio_user.created_at is '创建时间';
 comment on column studio_user.updated_at is '最近修改时间';
@@ -2530,8 +2530,8 @@ create index idx_chat_space_creation_session on chat_space_creation (session_id)
 comment on table chat_space_creation is '跨事务创建预约与结果墓碑；保留首次目标，重放不重新准备宿主';
 comment on column chat_space_creation.space_id is '目标空间';
 comment on column chat_space_creation.actor_user_id is '创建请求账号';
-comment on column chat_space_creation.kind is '会话、Fork、分支或排期';
-comment on column chat_space_creation.scope_id is '无外键：按创建种类指向目标空间、来源 Thread 或排期，来源删除后仍保留请求作用域';
+comment on column chat_space_creation.kind is '会话、Fork、分支或定时任务';
+comment on column chat_space_creation.scope_id is '无外键：按创建种类指向目标空间、来源 Thread 或定时任务，来源删除后仍保留请求作用域';
 comment on column chat_space_creation.request_key is '作用域内请求键';
 comment on column chat_space_creation.request_hash is '规范请求 SHA-256 摘要';
 comment on column chat_space_creation.session_id is '无外键：接纳前预留或复用的 Session ID，永久删除后保留墓碑';
@@ -2700,13 +2700,13 @@ create table chat_space_schedule_creation (
     constraint ck_chat_space_schedule_creation_hash check (request_hash ~ '^[0-9a-f]{64}$')
 );
 create index idx_chat_space_schedule_creation_space on chat_space_schedule_creation (space_id);
-comment on table chat_space_schedule_creation is '定时排期创建事实，排期删除后仍保留';
-comment on column chat_space_schedule_creation.schedule_id is '无外键：排期删除后仍需保留创建事实，拒绝原请求重放；首次创建分配的数字排期 ID';
+comment on table chat_space_schedule_creation is '定时任务创建事实，定时任务删除后仍保留';
+comment on column chat_space_schedule_creation.schedule_id is '无外键：定时任务删除后仍需保留创建事实，拒绝原请求重放；首次创建分配的数字定时任务 ID';
 comment on column chat_space_schedule_creation.actor_user_id is '创建账号标识';
 comment on column chat_space_schedule_creation.space_id is '所属空间标识';
 comment on column chat_space_schedule_creation.request_key is '账号在空间内的创建幂等键';
 comment on column chat_space_schedule_creation.request_hash is '原始创建草稿序列化后的 SHA-256 十六进制摘要';
-comment on column chat_space_schedule_creation.deleted_at is '排期删除时间，空表示未删除';
+comment on column chat_space_schedule_creation.deleted_at is '定时任务删除时间，空表示未删除';
 comment on column chat_space_schedule_creation.created_at is '创建时间';
 comment on column chat_space_schedule_creation.updated_at is '更新时间';
 
@@ -2770,9 +2770,9 @@ create index idx_chat_space_schedule_source_session
     on chat_space_schedule (session_id, space_id);
 
 comment on table chat_space_schedule is '空间定时任务配置及自动执行身份';
-comment on column chat_space_schedule.id is '定时排期唯一标识';
+comment on column chat_space_schedule.id is '定时任务唯一标识';
 comment on column chat_space_schedule.space_id is '所属 ChatSpace';
-comment on column chat_space_schedule.title is '排期标题';
+comment on column chat_space_schedule.title is '定时任务标题';
 comment on column chat_space_schedule.message is '触发时提交的指令正文';
 comment on column chat_space_schedule.enabled is '是否启用（空间归档或账号停用时不改此位）';
 comment on column chat_space_schedule.trigger is '一次性或重复触发规则';
@@ -2819,9 +2819,9 @@ create index idx_chat_space_schedule_run_output on chat_space_schedule_run (outp
 
 comment on table chat_space_schedule_run is '定时任务触发记录；每个任务只保留最近写入的 100 条，任务删除时级联删除';
 comment on column chat_space_schedule_run.id is '单次运行记录唯一标识';
-comment on column chat_space_schedule_run.schedule_id is '删除排期时一并删除提交记录';
+comment on column chat_space_schedule_run.schedule_id is '删除定时任务时一并删除提交记录';
 comment on column chat_space_schedule_run.actor_user_id is '本次手动运行或定时触发的任务创建者账号';
-comment on column chat_space_schedule_run.occurrence_key is '自动触发按排期时刻去重；手动触发按发起账号和请求键去重';
+comment on column chat_space_schedule_run.occurrence_key is '自动触发按预定触发时刻去重；手动触发按发起账号和请求键去重';
 comment on column chat_space_schedule_run.scheduled_at is '计划触发时刻';
 comment on column chat_space_schedule_run.started_at is '实际开始处理时刻';
 comment on column chat_space_schedule_run.outcome is '提交结局：`SUBMITTED`、`SKIPPED` 或 `NOT_SUBMITTED`';

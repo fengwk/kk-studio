@@ -26,7 +26,7 @@
 
 暂时没收到回复？看侧栏「状态 → 等待我处理」和「失败」，打开对应分支查看提问或错误。若提示发送结果未知，先查对话历史，不要重复发送。
 
-接下来可以[从历史分支或复制会话](concepts/chat-space.md#分支复制与合并)、[安排定时工作](concepts/chat-space.md#计划任务)，或[找回误删的会话](concepts/chat-space.md#垃圾箱与归档)。
+接下来可以[从历史分支或复制会话](concepts/chat-space.md#分支复制与合并)、[设置定时任务](concepts/chat-space.md#定时任务)，或[找回误删的会话](concepts/chat-space.md#垃圾箱与归档)。
 
 ## 准备 Agent
 

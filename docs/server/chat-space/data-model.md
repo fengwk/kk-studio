@@ -1,10 +1,10 @@
 # ChatSpace 数据模型
 
-[ChatSpace](../../../server/apps/chat-space/pom.xml) 独占写入下列 16 张表。查谁能进入空间，看成员表；查能借用哪些资产，看共享表；查会话放在哪里，看会话放置表。排期定义、创建事实与提交记录分开保存。完整约束见 [`V1__schema.sql`](../../../server/schema/src/main/resources/db/migration/V1__schema.sql)。
+[ChatSpace](../../../server/apps/chat-space/pom.xml) 独占写入下列 16 张表。查谁能进入空间，看成员表；查能借用哪些资产，看共享表；查会话放在哪里，看会话放置表。定时任务定义、创建事实与提交记录分开保存。完整约束见 [`V1__schema.sql`](../../../server/schema/src/main/resources/db/migration/V1__schema.sql)。
 
 ## 16 张表结构关系
 
-删除一条记录前，沿箭头反向查谁还依赖它。图中只列成员、目录和排期的主要外键，箭头指向被引用的行。
+删除一条记录前，沿箭头反向查谁还依赖它。图中只列成员、目录和定时任务的主要外键，箭头指向被引用的行。
 
 ```mermaid
 ---
@@ -13,14 +13,14 @@ title: 空间数据
 flowchart TD
   A[共享环境或智能体] -->|分享人| M[空间成员]
   M --> S[空间]
-  R[排期运行] --> D[排期定义]
+  R[定时任务运行] --> D[定时任务定义]
   D -->|续聊或分支| P[会话放置]
   W[托管分支目录] --> P
   P --> G[空间分组]
   G --> S
 ```
 
-排期创建事实不依赖定义行，会话创建预约也不依赖结果会话行。删除结果不会释放原请求键。分支操作、确认凭据等其余关系按下表查。
+定时任务创建事实不依赖定义行，会话创建预约也不依赖结果会话行。删除结果不会释放原请求键。分支操作、确认凭据等其余关系按下表查。
 
 ## 表清单与关键约束
 
@@ -35,21 +35,21 @@ flowchart TD
 | `chat_space_delegation` | `(source_control_id, command_key)` 主键，目标命令唯一 | 只记录公开分支间已接纳的委派；来源删除不解除目标的递归限制 |
 | `chat_space_merge` | `id` 主键，`(space_id, idempotency_key)` 唯一 | 同一托管会话的两个不同公开根，目标指令通过控制标识跟踪 |
 | `chat_space_thread_operation` | `thread_id` 主键；按 `operation_id` 释放 | 重建占用会话全部公开分支，合并同时占用来源与目标 |
-| `chat_space_session` | `session_id` 主键；`(space_id, session_id)` 和 `(session_id, workspace_mode)` 分别唯一，供排期和托管工作区引用；同级 `position` 延迟唯一 | 必填同空间的 `group_id`（根级指向 `ROOT`）、`environment_id`（`ON DELETE RESTRICT`）和 `workspace_mode`，仅已有目录填写 `cwd` |
+| `chat_space_session` | `session_id` 主键；`(space_id, session_id)` 和 `(session_id, workspace_mode)` 分别唯一，供定时任务和托管工作区引用；同级 `position` 延迟唯一 | 必填同空间的 `group_id`（根级指向 `ROOT`）、`environment_id`（`ON DELETE RESTRICT`）和 `workspace_mode`，仅已有目录填写 `cwd` |
 | `chat_space_creation` | `(space_id, actor_user_id, kind, scope_id, request_key)` 主键，`thread_id` 唯一 | 保存跨事务创建的请求摘要、首次预留目标与结果；仅 `PREPARING` 持有准备票据和租期。目标永久删除后保留墓碑 |
 | `chat_space_trash_confirmation` | `(space_id, actor_id, session_id)` 主键 | 保存 Owner 待提交的删除确认与范围；会话放置或成员关系删除时级联清理。外键只校验成员关系，Owner 资格由应用复核 |
 | `chat_space_rebuild_confirmation` | `(space_id, actor_id, session_id)` 主键，`token` 唯一 | 保留该 Owner 对同一会话最近一次重建预览；令牌单次使用，按数据库时钟校验期限。成员关系或对应分支删除时级联清理 |
-| `chat_space_schedule` | `id` | `owner_user_id` 引用 `studio_user`。账号停用不改 `enabled`，创建者退出空间则关闭排期并保留历史；按 `target_kind` 校验 `NEW_SESSION` / `CONTINUE` / `BRANCH` 必填列；`id` 是创建时分配的正整数，请求摘要保存在 `chat_space_schedule_creation` |
-| `chat_space_schedule_creation` | `schedule_id`；`(actor_user_id, space_id, request_key)` 唯一 | 保存创建草稿摘要、结果排期 ID 与可选 `deleted_at`；不引用 `chat_space_schedule`，排期删除后仍保留；`actor_user_id` 与 `space_id` 外键均为 `ON DELETE RESTRICT`；`request_hash` 限 64 位小写十六进制 |
+| `chat_space_schedule` | `id` | `owner_user_id` 引用 `studio_user`。账号停用不改 `enabled`，创建者退出空间则关闭定时任务并保留历史；按 `target_kind` 校验 `NEW_SESSION` / `CONTINUE` / `BRANCH` 必填列；`id` 是创建时分配的正整数，请求摘要保存在 `chat_space_schedule_creation` |
+| `chat_space_schedule_creation` | `schedule_id`；`(actor_user_id, space_id, request_key)` 唯一 | 保存创建草稿摘要、结果定时任务 ID 与可选 `deleted_at`；不引用 `chat_space_schedule`，定时任务删除后仍保留；`actor_user_id` 与 `space_id` 外键均为 `ON DELETE RESTRICT`；`request_hash` 限 64 位小写十六进制 |
 | `chat_space_schedule_run` | `id`；`(schedule_id, occurrence_key)` 唯一 | 记录 `actor_user_id`、`scheduled_at`、提交结果和可选的产出分支；保留本次写入及其余按 `(created_at, id)` 降序的前 99 条；查询则按 `(scheduled_at, id)` 降序。因归档或账号停用跳过的触发点不写行 |
 
-查排期创建记录时，按请求键去重的约束是 `uk_chat_space_schedule_creation_request`，按空间查询的索引是 `idx_chat_space_schedule_creation_space`。
+查定时任务创建记录时，按请求键去重的约束是 `uk_chat_space_schedule_creation_request`，按空间查询的索引是 `idx_chat_space_schedule_creation_space`。
 
 普通分组和会话各自按非负 `position` 排序，连续编号由应用维护。分组名称和两类位置约束使用 `NULLS NOT DISTINCT`；位置约束延迟到提交时校验，允许在同一事务内交换位置。服务将根级放置映射到真实的 `ROOT` 分组；垃圾箱 `TRASH` 不在普通目录中展示。
 
-`idx_chat_space_schedule_enabled` 只索引启用排期的 `id`，供已删除资产的依赖检查按 ID 翻页。
+`idx_chat_space_schedule_enabled` 只索引启用定时任务的 `id`，供已删除资产的依赖检查按 ID 翻页。
 
-排期的目标引用即使在 `enabled = false` 时也有效。`(space_id, group_id)` 和 `(space_id, session_id)` 分别引用本空间的分组和会话放置，`(session_id, thread_id)` 引用该会话的分支。三者均为 `ON DELETE RESTRICT`。这与运行记录的产出分支不同：删除产出只清空链接，不删除记录。
+定时任务的目标引用即使在 `enabled = false` 时也有效。`(space_id, group_id)` 和 `(space_id, session_id)` 分别引用本空间的分组和会话放置，`(session_id, thread_id)` 引用该会话的分支。三者均为 `ON DELETE RESTRICT`。这与运行记录的产出分支不同：删除产出只清空链接，不删除记录。
 
 ## 逐表字段结构
 
@@ -115,7 +115,7 @@ flowchart TD
 
 ### `chat_space_creation`
 
-`kind` 限 `SESSION`、`FORK`、`BRANCH`、`SCHEDULE`。前两种以目标空间为 `scope_id`，后两种分别以来源分支、排期为作用域。[预约判定](../../../server/apps/chat-space/src/main/java/fun/fengwk/kkstudio/chatspace/ChatSpaceCreations.java)在取得当前资格、锁定同键记录后先比摘要，不符返回 `409 IDEMPOTENCY_KEY_REUSED`。摘要一致才按状态处理：
+`kind` 限 `SESSION`、`FORK`、`BRANCH`、`SCHEDULE`。前两种以目标空间为 `scope_id`，后两种分别以来源分支、定时任务为作用域。[预约判定](../../../server/apps/chat-space/src/main/java/fun/fengwk/kkstudio/chatspace/ChatSpaceCreations.java)在取得当前资格、锁定同键记录后先比摘要，不符返回 `409 IDEMPOTENCY_KEY_REUSED`。摘要一致才按状态处理：
 
 | 状态 | 同键请求的结果 |
 | --- | --- |
@@ -128,8 +128,8 @@ flowchart TD
 | --- | --- | --- | --- |
 | `space_id` | `bigint` | 复合 PK，FK `chat_space`，`ON DELETE RESTRICT`，正数 | 目标空间 |
 | `actor_user_id` | `bigint` | 复合 PK，FK `studio_user`，`ON DELETE RESTRICT`，正数 | 创建请求账号 |
-| `kind` | `varchar(16)` | 复合 PK | 会话、Fork、分支或排期 |
-| `scope_id` | `bigint` | 复合 PK，正数 | 无外键：按创建种类指向目标空间、来源 Thread 或排期，来源删除后仍保留请求作用域 |
+| `kind` | `varchar(16)` | 复合 PK | 会话、Fork、分支或定时任务 |
+| `scope_id` | `bigint` | 复合 PK，正数 | 无外键：按创建种类指向目标空间、来源 Thread 或定时任务，来源删除后仍保留请求作用域 |
 | `request_key` | `uuid` | 复合 PK | 作用域内请求键 |
 | `request_hash` | `char(64)` | `NOT NULL`，`CHECK (request_hash ~ '^[0-9a-f]{64}$')` | 规范请求 SHA-256 摘要 |
 | `session_id` | `bigint` | `NOT NULL`，正数 | 无外键：接纳前预留或复用的 Session ID，永久删除后保留墓碑 |
@@ -260,9 +260,9 @@ flowchart TD
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `id` | `bigint` | PK，`NOT NULL`，正数 | 定时排期唯一标识 |
+| `id` | `bigint` | PK，`NOT NULL`，正数 | 定时任务唯一标识 |
 | `space_id` | `bigint` | `NOT NULL`，FK `chat_space`，正数 | 所属 ChatSpace |
-| `title` | `varchar(256)` | `NOT NULL` | 排期标题 |
+| `title` | `varchar(256)` | `NOT NULL` | 定时任务标题 |
 | `message` | `text` | `NOT NULL` | 触发时提交的指令正文 |
 | `enabled` | `boolean` | `NOT NULL` | 是否启用（空间归档或账号停用时不改此位） |
 | `trigger` | `jsonb` | `NOT NULL`，必须是 JSON 对象 | 一次性或重复触发规则 |
@@ -282,16 +282,16 @@ flowchart TD
 
 ### `chat_space_schedule_creation`
 
-`schedule_id` 保存首次创建分配的数字排期 ID；客户端的 UUID 写入 `request_key`，用于在账号和空间范围内判定重放。[创建服务](../../../server/apps/chat-space/src/main/java/fun/fengwk/kkstudio/chatspace/ChatSpaceSchedules.java)对首次接纳的草稿计算 `request_hash`，不是对原始 HTTP 字节计算。省略 `catchUpMinutes` 和显式填写默认值 10 得到相同摘要；后续编辑不更新该摘要。
+`schedule_id` 保存首次创建分配的数字定时任务 ID；客户端的 UUID 写入 `request_key`，用于在账号和空间范围内判定重放。[创建服务](../../../server/apps/chat-space/src/main/java/fun/fengwk/kkstudio/chatspace/ChatSpaceSchedules.java)对首次接纳的草稿计算 `request_hash`，不是对原始 HTTP 字节计算。省略 `catchUpMinutes` 和显式填写默认值 10 得到相同摘要；后续编辑不更新该摘要。
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `schedule_id` | `bigint` | PK，`NOT NULL`，正数 | 无外键：排期删除后仍需保留创建事实，拒绝原请求重放；首次创建分配的数字排期 ID |
+| `schedule_id` | `bigint` | PK，`NOT NULL`，正数 | 无外键：定时任务删除后仍需保留创建事实，拒绝原请求重放；首次创建分配的数字定时任务 ID |
 | `actor_user_id` | `bigint` | `NOT NULL`，FK `studio_user`，`ON DELETE RESTRICT`，正数 | 创建账号标识 |
 | `space_id` | `bigint` | `NOT NULL`，FK `chat_space`，`ON DELETE RESTRICT`，正数 | 所属空间标识 |
 | `request_key` | `uuid` | `NOT NULL` | 账号在空间内的创建幂等键 |
 | `request_hash` | `char(64)` | `NOT NULL`，64 位小写十六进制检查 | 原始创建草稿序列化后的 SHA-256 十六进制摘要 |
-| `deleted_at` | `timestamptz(3)` | 可空 | 排期删除时间，空表示未删除 |
+| `deleted_at` | `timestamptz(3)` | 可空 | 定时任务删除时间，空表示未删除 |
 | `created_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 创建时间 |
 | `updated_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 更新时间 |
 
@@ -300,9 +300,9 @@ flowchart TD
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
 | `id` | `bigint` | PK，`NOT NULL`，正数 | 单次运行记录唯一标识 |
-| `schedule_id` | `bigint` | `NOT NULL`，FK `chat_space_schedule`，`ON DELETE CASCADE`，正数 | 删除排期时一并删除提交记录 |
+| `schedule_id` | `bigint` | `NOT NULL`，FK `chat_space_schedule`，`ON DELETE CASCADE`，正数 | 删除定时任务时一并删除提交记录 |
 | `actor_user_id` | `bigint` | `NOT NULL`，FK `studio_user`，正数 | 本次手动运行或定时触发的任务创建者账号 |
-| `occurrence_key` | `text` | `NOT NULL`，与 `schedule_id` 联合唯一 | 自动触发按排期时刻去重；手动触发按发起账号和请求键去重 |
+| `occurrence_key` | `text` | `NOT NULL`，与 `schedule_id` 联合唯一 | 自动触发按预定触发时刻去重；手动触发按发起账号和请求键去重 |
 | `scheduled_at` | `timestamptz(3)` | `NOT NULL` | 计划触发时刻 |
 | `started_at` | `timestamptz(3)` | 可空 | 实际开始处理时刻 |
 | `outcome` | `varchar(16)` | `NOT NULL` | 提交结局：`SUBMITTED`、`SKIPPED` 或 `NOT_SUBMITTED` |
@@ -312,9 +312,9 @@ flowchart TD
 
 ## 与下层表的联动边界
 
-- **`durable_work`**：有下次触发点的排期只在 `('SCHEDULE', schedule_id)` 行的 `available_at` 保存该时刻。账号停用、恢复或空间归档不改闹钟，到期时再判断能否提交。暂停或删除排期则在同一事务中删除任务行。撤权批量关闭排期时按排期 ID 升序锁定受影响的启用行，置 `enabled=false` 并递增 `version`。
+- **`durable_work`**：有下次触发点的定时任务只在 `('SCHEDULE', schedule_id)` 行的 `available_at` 保存该时刻。账号停用、恢复或空间归档不改闹钟，到期时再判断能否提交。暂停或删除定时任务则在同一事务中删除任务行。撤权批量关闭定时任务时按定时任务 ID 升序锁定受影响的启用行，置 `enabled=false` 并递增 `version`。
 - **`temp_upload`**：临时上传回执绑定账号、空间、环境和工作目录。已有分支按会话与公开根分支绑定，新建会话或分支按创建幂等键摘要预绑定。接纳时校验目标，消费后单独记录所属会话和实际分支，不改写原始目标。目标分支或消费分支删除时级联清除回执；已归档的文件引用按会话保留，不依赖回执。过期扫描同时回收已消费与未消费的回执。
-- **`environment` 与 `agent`**：会话放置行引用环境，排期引用 Agent、目标环境或已有会话和分支，外键使用 `ON DELETE RESTRICT`。删除环境或 Agent 遇到历史引用时，所属模块回滚到 `SAVEPOINT` 后软删，保留引用并释放名称。
+- **`environment` 与 `agent`**：会话放置行引用环境，定时任务引用 Agent、目标环境或已有会话和分支，外键使用 `ON DELETE RESTRICT`。删除环境或 Agent 遇到历史引用时，所属模块回滚到 `SAVEPOINT` 后软删，保留引用并释放名称。
 
 ## 参考文档
 

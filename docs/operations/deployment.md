@@ -68,7 +68,7 @@ JAVA_HOME="$JAVA_HOME_21" ./scripts/dev/package-distribution.sh --clean
 
 ### 资源和停机预算
 
-- **优雅停止预算**：Harness 的总截止时间由 `KK_STUDIO_HARNESS_RUNTIME_DRAIN_TIMEOUT`（默认 60s）加系统设置 `advanced.processorLeaseDurationMillis`（默认 30000ms）计算，不使用 Dispatcher 的认领租约。空间排期停止另有最多 10s 的预算。调整时同步核对 `SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_PHASE`（默认 100s）及容器停止宽限（本地 Compose 为 120s）。
+- **优雅停止预算**：Harness 的总截止时间由 `KK_STUDIO_HARNESS_RUNTIME_DRAIN_TIMEOUT`（默认 60s）加系统设置 `advanced.processorLeaseDurationMillis`（默认 30000ms）计算，不使用 Dispatcher 的认领租约。空间定时任务停止另有最多 10s 的预算。调整时同步核对 `SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_PHASE`（默认 100s）及容器停止宽限（本地 Compose 为 120s）。
 - **并发与资源预算**：`KK_STUDIO_MODEL_MAX_CONCURRENCY` 默认 16，`KK_STUDIO_TOOL_MAX_CONCURRENCY` 默认 64。`KK_STUDIO_PLUGINS_RESOURCE_*` 控制插件远端资源，默认 `max-bytes=256MiB`（硬上限 `1GiB`，仅 HTTPS、禁重定向、DNS 固定 IP）。子代理的深度和并发由系统设置 `aiRuntime.subagentMaxDepth`、`subagentMaxConcurrency`、`subagentMaxTotalConcurrency` 控制，不设置按步骤提醒的软预算。
 
 下表是任务调度器（Dispatcher）、存储维护和插件的部署参数，通常保持默认值，修改后需重启节点。
@@ -104,7 +104,7 @@ JAVA_HOME="$JAVA_HOME_21" ./scripts/dev/package-distribution.sh --clean
 ### 退出确认 Journal 运维守则
 
 - **严禁破坏证据**：若节点因退出确认卷故障告警或滞留退出记录，**禁止抢先重启容器、清空卷或删除 `.lock`**；后台按 `1/2/4/8/16/30s` 退避重试，遇不变量冲突每 30s 复核，待数据库恢复后自动完成。
-- **排空行为**：节点停止时先停止并移交空间排期，再按总 deadline 依次停止新认领与执行准入 → 等待本机执行自然结束 → 移交仍在运行的 Builtin 模型调用和 Local Agent 执行 → 发送 `GOAWAY` 并释放 Daemon 路由租约 → 释放后台命令与可重挂接的远端工具的租约 → 持久化退出证据并反注册集群节点。
+- **排空行为**：节点停止时先停止并移交空间定时任务，再按总 deadline 依次停止新认领与执行准入 → 等待本机执行自然结束 → 移交仍在运行的 Builtin 模型调用和 Local Agent 执行 → 发送 `GOAWAY` 并释放 Daemon 路由租约 → 释放后台命令与可重挂接的远端工具的租约 → 持久化退出证据并反注册集群节点。
 
 ### 出站网络策略（在线设置）
 
@@ -247,7 +247,7 @@ psql -X --no-password -c '\conninfo'
 ### 配置、共享资产与回收
 
 - Config Sync 是配置迁移，不是备份。个人资产由各自所有者导入，管理员只导入系统设置。先核对预览中的缺失依赖：例如 Local Agent 所引用的环境、Builtin Agent 所引用的模型或 Direct Tool。目标部署须能提供对应插件工具；档案不会安装插件或携带插件凭据。
-- 工作台看不到环境或 Agent 时，先核对当前空间成员资格，然后由资产所有者确认资产未删除且已共享到该空间。共享只授予使用权，不复制配置或凭据，也不保证环境在线。收回共享会关闭依赖该授权的排期，并触发在途执行复核；重新共享不会自动恢复旧执行或排期。
+- 工作台看不到环境或 Agent 时，先核对当前空间成员资格，然后由资产所有者确认资产未删除且已共享到该空间。共享只授予使用权，不复制配置或凭据，也不保证环境在线。收回共享会关闭依赖该授权的定时任务，并触发在途执行复核；重新共享不会自动恢复旧执行或定时任务。
 - 会话移入垃圾箱时不可当作永久删除。由所在空间的 Owner 查看垃圾箱、恢复会话或明确确认永久删除；清理数据库快照或桶对象不能代替会话回收操作。
 
 ### 发布产物与凭据边界
