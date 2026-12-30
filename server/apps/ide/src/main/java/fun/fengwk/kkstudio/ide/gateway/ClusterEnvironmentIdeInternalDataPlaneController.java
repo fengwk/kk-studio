@@ -56,24 +56,26 @@ public class ClusterEnvironmentIdeInternalDataPlaneController {
         new IdeMuxHttpServletResponse(new DataOutputStream(stream.mux().output()));
     Thread deadline = IdeMuxHttpDeadline.start(stream);
     try {
-      dataPlane.handleInternalDataPlane(
-          envId, metadata.viewId(), metadata.pathAndQuery(), request, response);
-    } catch (Exception error) {
-      log.info(
-          "owner-local IDE HTTP callback failed; exception={}", error.getClass().getSimpleName());
-      if (!response.isCommitted()) {
+      try {
+        dataPlane.handleInternalDataPlane(
+            envId, metadata.viewId(), metadata.pathAndQuery(), request, response);
+      } catch (Exception error) {
+        log.info(
+            "owner-local IDE HTTP callback failed; exception={}", error.getClass().getSimpleName());
+        if (response.isCommitted()) {
+          // Leave cancellation to the owning stream scope; FIN would make truncation look
+          // successful.
+          throw new IOException("IDE HTTP callback failed after response commit", error);
+        }
         response.setStatus(502);
       }
-    } finally {
-      try {
-        request.drain();
-        response.finish();
-        if (request.bodyConsumed()) {
-          stream.complete();
-        }
-      } finally {
-        deadline.interrupt();
+      request.drain();
+      response.finish();
+      if (request.bodyConsumed()) {
+        stream.complete();
       }
+    } finally {
+      deadline.interrupt();
     }
   }
 }
