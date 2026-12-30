@@ -103,6 +103,18 @@ class PluginCredentialMaterialTest {
   }
 
   @Test
+  void manualLoginWithoutRegionsRequiresNullExpectedRegion() {
+    PluginAuthSpec.Interactive manual =
+        new PluginAuthSpec.Interactive(List.of(), mock(AuthProvider.class));
+    PluginCredentialMaterial material =
+        new PluginCredentialMaterial(
+            PluginCredentialKind.INTERACTIVE, null, EXPIRES_AT, null, "{}");
+    Instant now = EXPIRES_AT.minusSeconds(1);
+    assertTrue(material.usable(manual, null, now));
+    assertFalse(material.usable(manual, "CN", now));
+  }
+
+  @Test
   void usableChecksPolicyKindRegionCandidatesAndLifetime() {
     Instant now = EXPIRES_AT.minusSeconds(3600);
     PluginAuthSpec.Interactive deepLink =

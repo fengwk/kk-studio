@@ -11,11 +11,9 @@ import java.time.Instant;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.Executors;
-import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * 凭据刷新 dispatcher：按数据库最早到期时刻做单次调度，而不是只按固定间隔轮询。
@@ -35,7 +33,7 @@ public final class PluginCredentialRefreshDispatcher implements SmartLifecycle {
   private final PluginProperties properties;
   private final Clock clock;
   private final Object lifecycleLock = new Object();
-  private final AtomicBoolean scanRunning = new AtomicBoolean();
+  private boolean scanRunning;
 
   private ScheduledExecutorService executor;
   private ScheduledFuture<?> scheduled;
@@ -73,6 +71,7 @@ public final class PluginCredentialRefreshDispatcher implements SmartLifecycle {
         return;
       }
       running = false;
+      wakePending = false;
       cancelSchedule();
       current = executor;
       executor = null;
@@ -112,56 +111,31 @@ public final class PluginCredentialRefreshDispatcher implements SmartLifecycle {
       if (!running || executor == null) {
         return;
       }
-      if (scanRunning.get()) {
+      if (scanRunning) {
         wakePending = true;
-        return;
+      } else if (scheduled == null || scheduled.getDelay(TimeUnit.NANOSECONDS) > 0) {
+        // 已到期的任务即使尚未抢到锁，也会覆盖本次唤醒。
+        schedule(Duration.ZERO);
       }
-      submitScan();
-    }
-  }
-
-  /** 在单线程 executor 上排队一次扫描；停止过程中被拒绝时静默忽略。 */
-  private void submitScan() {
-    try {
-      executor.execute(this::scan);
-    } catch (RejectedExecutionException error) {
-      log.debug("Plugin credential refresh wake ignored because the dispatcher is stopping");
     }
   }
 
   private void scan() {
-    if (!scanRunning.compareAndSet(false, true)) {
-      return;
+    synchronized (lifecycleLock) {
+      if (!running || scanRunning) {
+        return;
+      }
+      scanRunning = true;
+      cancelSchedule();
     }
     boolean progressed = false;
     try {
-      // 触发本次扫描的 timer 已被消费：顺便取消可能在途的其它 timer，保证同一时刻最多只有一个待触发调度。
-      synchronized (lifecycleLock) {
-        cancelSchedule();
-      }
       progressed = refreshService.refreshOnce() > 0;
     } catch (RuntimeException error) {
       log.warn(
           "Plugin credential refresh scan failed; errorType={}", error.getClass().getSimpleName());
     } finally {
       scheduleNext(progressed);
-      finishScan();
-    }
-  }
-
-  /**
-   * 结束本轮扫描并把等待中的唤醒交给下一次扫描。
-   *
-   * <p>先清除扫描标记、再在锁内消费待处理标记：标记清除前到达的唤醒只会置标记（这里必然消费到），清除后到达的唤醒会从 {@link #wake()} 直接排队，两种顺序都不会丢失。
-   */
-  private void finishScan() {
-    scanRunning.set(false);
-    synchronized (lifecycleLock) {
-      if (!running || executor == null || !wakePending) {
-        return;
-      }
-      wakePending = false;
-      submitScan();
     }
   }
 
@@ -186,10 +160,12 @@ public final class PluginCredentialRefreshDispatcher implements SmartLifecycle {
           error.getClass().getSimpleName());
     }
     synchronized (lifecycleLock) {
+      scanRunning = false;
       if (!running || executor == null) {
         return;
       }
-      schedule(delay);
+      schedule(wakePending ? Duration.ZERO : delay);
+      wakePending = false;
     }
   }
 

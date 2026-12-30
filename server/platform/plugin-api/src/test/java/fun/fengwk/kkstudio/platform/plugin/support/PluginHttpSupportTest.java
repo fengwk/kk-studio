@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.platform.plugin.support;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -17,6 +18,7 @@ import fun.fengwk.kkstudio.platform.plugin.PluginCredentialSnapshot;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpSupport.ResponseTooLargeException;
 
 import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
 class PluginHttpSupportTest {
@@ -38,8 +40,16 @@ class PluginHttpSupportTest {
     assertArrayEquals(
         new byte[] {1, 2},
         PluginHttpSupport.readBounded(new ByteArrayInputStream(new byte[] {1, 2}), 2));
-    ByteArrayInputStream tooLong = new ByteArrayInputStream(new byte[] {1, 2, 3, 4});
-    assertThrows(ResponseTooLargeException.class, () -> PluginHttpSupport.readBounded(tooLong, 2));
+    String marker = "body-marker";
+    ByteArrayInputStream tooLong =
+        new ByteArrayInputStream((marker + "!!").getBytes(StandardCharsets.UTF_8));
+    ResponseTooLargeException error =
+        assertThrows(
+            ResponseTooLargeException.class,
+            () -> PluginHttpSupport.readBounded(tooLong, marker.length()));
+    assertEquals("response exceeds local limit", error.getMessage());
+    assertFalse(error.getMessage().contains(marker));
+    assertNull(error.getCause());
     assertEquals(1, tooLong.available());
     assertArrayEquals(
         new byte[0], PluginHttpSupport.readBounded(new ByteArrayInputStream(new byte[0]), 0));

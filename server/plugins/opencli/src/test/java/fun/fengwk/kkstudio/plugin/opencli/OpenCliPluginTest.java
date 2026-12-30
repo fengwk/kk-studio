@@ -5,8 +5,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 
@@ -79,28 +77,17 @@ class OpenCliPluginTest {
    * An enabled plugin builds its instance without checking outbound policy or reading credentials.
    */
   @Test
-  void configureBuildsInstanceWithoutNetworkOrCredentialResolution()
-      throws PluginHttpClient.DestinationException {
+  void configureBuildsInstanceWithoutNetworkOrCredentialResolution() {
     PluginCredentialAccess credentialAccess = mock(PluginCredentialAccess.class);
     PluginContext context = new PluginContext(credentialAccess, mock(PluginResourceGateway.class));
 
     PluginConfig config =
         new PluginConfig(1L, "{\"enabled\":true,\"baseUrl\":\"https://example.com\"}");
-    doAnswer(
-            invocation -> {
-              throw new AssertionError("configure must not validate outbound destinations");
-            })
-        .when(httpClient)
-        .validate(any(URI.class));
-    PluginInstance instance = plugin.configure(config, context);
-
-    assertNotNull(instance);
-    assertEquals(0, instance.tools().size());
-
-    // 严密断言：configure 过程绝对不读取或解析凭据（零出网、零解析）
-    verifyNoInteractions(credentialAccess);
-
-    instance.close();
+    try (PluginInstance instance = plugin.configure(config, context)) {
+      assertNotNull(instance);
+      assertEquals(0, instance.tools().size());
+      verifyNoInteractions(httpClient, credentialAccess);
+    }
   }
 
   @Test

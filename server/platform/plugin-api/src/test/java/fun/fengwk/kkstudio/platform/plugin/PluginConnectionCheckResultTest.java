@@ -5,8 +5,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.Arrays;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * 连接检查 SPI 的契约测试：两个维度只有声明的取值，未声明能力的实例默认返回空 Optional。
@@ -20,18 +22,14 @@ class PluginConnectionCheckResultTest {
   void dimensionsCarryOnlyTheDeclaredValues() {
     assertEquals(
         Set.of("REACHABLE", "UNREACHABLE", "NOT_CHECKED", "INDETERMINATE"),
-        Set.of(
-            PluginConnectionCheckResult.Reachability.REACHABLE.name(),
-            PluginConnectionCheckResult.Reachability.UNREACHABLE.name(),
-            PluginConnectionCheckResult.Reachability.NOT_CHECKED.name(),
-            PluginConnectionCheckResult.Reachability.INDETERMINATE.name()));
+        Arrays.stream(PluginConnectionCheckResult.Reachability.values())
+            .map(Enum::name)
+            .collect(Collectors.toSet()));
     assertEquals(
         Set.of("ACCEPTED", "REJECTED", "UNAVAILABLE", "NOT_CHECKED"),
-        Set.of(
-            PluginConnectionCheckResult.Authentication.ACCEPTED.name(),
-            PluginConnectionCheckResult.Authentication.REJECTED.name(),
-            PluginConnectionCheckResult.Authentication.UNAVAILABLE.name(),
-            PluginConnectionCheckResult.Authentication.NOT_CHECKED.name()));
+        Arrays.stream(PluginConnectionCheckResult.Authentication.values())
+            .map(Enum::name)
+            .collect(Collectors.toSet()));
   }
 
   /** 测试意图：结果按值相等，且维度只以类型化枚举暴露，没有自由文本。 */
