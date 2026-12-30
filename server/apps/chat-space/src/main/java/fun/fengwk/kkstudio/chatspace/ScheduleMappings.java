@@ -15,7 +15,7 @@ import fun.fengwk.kkstudio.chatspace.schedule.ScheduleTrigger;
 
 import java.util.Set;
 
-/** Web 排期 DTO 与排期领域模型之间的映射；输入默认值只在接纳边界应用一次。 */
+/** Web 定时任务 DTO 与定时任务领域模型之间的映射；输入默认值只在接纳边界应用一次。 */
 final class ScheduleMappings {
   static final int DEFAULT_CATCH_UP_MINUTES = 10;
 

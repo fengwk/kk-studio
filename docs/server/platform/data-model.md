@@ -129,7 +129,7 @@ PK 表示主键，FK 表示外键，CAS 表示比较预期版本后才写入。�
 | `password_hash` | `varchar(256)` | `NOT NULL` | 加密后的口令哈希 |
 | `role` | `varchar(16)` | `NOT NULL` | 系统角色：`ADMIN` 或 `USER` |
 | `disabled_at` | `timestamptz(3)` | 可空 | 停用时间（非空表示停用） |
-| `reenabled_at` | `timestamptz(3)` | 可空 | 最近一次从停用变为启用的时间，取数据库语句时间并截断到毫秒，仅用于判断排期触发点 |
+| `reenabled_at` | `timestamptz(3)` | 可空 | 最近一次从停用变为启用的时间，取数据库语句时间并截断到毫秒，仅用于判断定时任务触发点 |
 | `authorization_epoch` | `bigint` | `NOT NULL`，默认 `0` | 最近一次从启用变为停用时分配的序号。恢复、重复停用和其他资料修改均保持原值 |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最近修改时间 |

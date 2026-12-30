@@ -1988,7 +1988,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     assertEquals(List.of(created), schedules.list(actor, space));
   }
 
-  /** 创建事实外键与原排期一致限制硬删；支持的空间归档/恢复与账号停用/恢复路径均不受保留事实影响。 */
+  /** 创建事实外键与原定时任务一致限制硬删；支持的空间归档/恢复与账号停用/恢复路径均不受保留事实影响。 */
   @Test
   void creationFactsPreserveSpaceArchiveAndAccountLifecyclePaths() {
     UUID key = UUID.randomUUID();

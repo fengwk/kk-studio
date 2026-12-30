@@ -58,7 +58,7 @@
 | `/api/auth/**`、`/api/users/**` | Platform 账号域 | 内置登录、改密、登出与管理员用户管理 |
 | `/api/platform/**`、`/api/me/**`、`/api/daemon/bind` | Platform 资产与设置域 | Provider/Model/Agent 目录、技能库、Environment 管理与绑定、上传、系统设置、插件与配置同步 |
 | `/api/harness/**` | Platform 执行适配层 | 会话历史、线程控制、回合提交、交互审批、资源访问与调试 |
-| `/api/chat-spaces/**` | ChatSpace 产品 | 空间、成员、资产共享、目录树、附件归档与定时排期 |
+| `/api/chat-spaces/**` | ChatSpace 产品 | 空间、成员、资产共享、目录树、附件归档与定时任务 |
 | `/api/ide/**`、`/ide-static/**`、`/ide/{envId}/{viewId}/**` | IDE 产品 | 视图管理 API；独立 IDE Origin 下 `/ide-static/**` 本地直出 VS Code 核心静态文件，视图引导与会话探测、续期在网关处理，其余视图流量按规则代理至目标 Environment |
 
 ### 空间目录与 Trash
@@ -69,7 +69,7 @@
 | --- | --- |
 | `PATCH /groups/{groupId}`、`PATCH /sessions/{id}` | 分别提交 `name` 与 `expectedName`、`title` 与 `expectedTitle`。已是目标名称时视为成功；否则核对原值 |
 | `PUT /groups/{groupId}/position`、`PUT /sessions/{id}/position` | 分别提交 `parentId` 与 `expectedParentId`、`groupId` 与 `expectedGroupId`；`beforeId` / `afterId` 至多一个且必须是目标父级下的同类兄弟；不指定则放到末尾 |
-| `DELETE /groups/{groupId}` | 不带目录版本；有子分组、会话或排期目标时返回 409 `GROUP_NOT_EMPTY` |
+| `DELETE /groups/{groupId}` | 不带目录版本；有子分组、会话或定时任务目标时返回 409 `GROUP_NOT_EMPTY` |
 | `DELETE /sessions/{id}` | 查询参数 `expectedGroupId` 为 `root` 或原分组 ID；满足会话删除范围约束后移入 Trash |
 
 原值不符或位置参照失效返回 **409 `conflict`**（`DIRECTORY_CHANGED` 或 `DIRECTORY_ANCHOR_CHANGED`），回读目录后再提交。Trash 查询、恢复和永久删除均要求空间 Owner，不可用系统 `ADMIN` 替代；非成员收到 404，普通成员收到 **403 `CHAT_SPACE_OWNER_REQUIRED`**。归档空间可查询 Trash，但不能恢复或永久删除。

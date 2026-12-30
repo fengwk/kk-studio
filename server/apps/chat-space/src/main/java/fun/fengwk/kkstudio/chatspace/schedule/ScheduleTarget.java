@@ -4,7 +4,7 @@ import org.jspecify.annotations.Nullable;
 
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 
-/** 排期目标定义；形状合法性由目标解析在持锁接纳时校验。 */
+/** 定时任务目标定义；形状合法性由目标解析在持锁接纳时校验。 */
 public record ScheduleTarget(
     @Nullable ScheduleTargetType type,
     @Nullable Long threadId,

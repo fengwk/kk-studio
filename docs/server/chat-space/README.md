@@ -38,9 +38,9 @@ flowchart TD
 
 [目录树与资源管理](directory-and-resources.md)说明创建预约、目录实时同步、多人编辑、垃圾箱、工作区合并与重建，以及执行中的目录操作和分支委派。
 
-## 排期触发与权限变更
+## 定时任务触发与权限变更
 
-例如每天巡检代码，可以每次新建会话、续聊或开公开分支。排期按创建者的权限提交。空间归档或相关账号停用期间的触发点会跳过；因移出成员、撤回共享或删除资产而失权的排期会关闭，恢复权限也不会自动重启。详见[定时排期与补偿调度](schedules.md)。
+例如每天巡检代码，可以每次新建会话、续聊或开公开分支。定时任务按创建者的权限提交。空间归档或相关账号停用期间的触发点会跳过；因移出成员、撤回共享或删除资产而失权的定时任务会关闭，恢复权限也不会自动重启。详见[定时任务与补偿调度](schedules.md)。
 
 归档保留成员资格。成员仍可查历史、向活跃空间 Fork，按原权限停止运行。被移出的成员则失去访问权。执行期命令行工具（CLI）按发起执行的实际用户及当前有效空间授权，不会继承 Agent 所有者的权限。浏览器收到刷新通知不代表远端执行已停止，具体检查时机见[访问准入与事件撤权](access-and-revocation.md)。
 
@@ -48,7 +48,7 @@ flowchart TD
 
 从 [ChatSpaceController](../../../server/apps/chat-space/src/main/java/fun/fengwk/kkstudio/chatspace/http/ChatSpaceController.java) 的 `POST /api/chat-spaces/{spaceId}/sessions` 进入 [ChatSpaceSessionCreation](../../../server/apps/chat-space/src/main/java/fun/fengwk/kkstudio/chatspace/ChatSpaceSessionCreation.java)，跟踪预约目标、准备目录、接纳会话及可选首轮输入这三步。对照[空间集成测试](../../../server/apps/chat-space/src/test/java/fun/fengwk/kkstudio/chatspace/ChatSpacePostgresIntegrationTest.java)中的分组创建、跨空间 Fork 与共享撤回用例，检查哪些数据随事务一起改变。
 
-ChatSpace 保存成员、共享、会话放置、创建预约、工作区操作、委派派发与排期记录。表间引用和唯一约束见 [ChatSpace 数据模型](data-model.md)。
+ChatSpace 保存成员、共享、会话放置、创建预约、工作区操作、委派派发与定时任务记录。表间引用和唯一约束见 [ChatSpace 数据模型](data-model.md)。
 
 ---
 

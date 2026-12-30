@@ -1,6 +1,6 @@
 # Durable Work
 
-对话执行和定时排期共用 [Work](../../server/work/pom.xml)。业务模块在写入业务变更的同一事务里登记待办，PostgreSQL 同时保存两者，无需另设消息队列。插件凭据刷新等任务使用各自的表和租约。
+对话执行和定时任务共用 [Work](../../server/work/pom.xml)。业务模块在写入业务变更的同一事务里登记待办，PostgreSQL 同时保存两者，无需另设消息队列。插件凭据刷新等任务使用各自的表和租约。
 
 `durable_work` 只记录**哪个目标、最早何时需要处理**。每个 `(target_kind, target_id)` 至多一行。例如，同一对话分支有两条新命令，命令仍分别保存，但只需唤醒一次。后台执行者（Worker）认领后重新读取业务状态，决定接下来做什么。
 
@@ -34,7 +34,7 @@ flowchart TD
 - Harness 内核：`THREAD`（线程推进）、`TOOL`（工具调用）、`JOB`（后台 shell 执行）、`JOB_WAIT`（按线程检查是否投递等待提醒）
 - Platform 执行适配：`WS_CHECKPOINT`（按 `TURN_END` Entry ID 捕获托管文件检查点）
 - 执行驱动：`MODEL`（Builtin 模型调用）、`LOCAL_EXECUTION`（Local 原生回合）
-- ChatSpace：`SCHEDULE`（按排期 ID 触发定时任务）、`WS_REBUILD`（按分支 ID 恢复未释放的重建占用）、`WORKSPACE_MERGE`（按合并 ID 推进工作区合并）
+- ChatSpace：`SCHEDULE`（按定时任务 ID 触发）、`WS_REBUILD`（按分支 ID 恢复未释放的重建占用）、`WORKSPACE_MERGE`（按合并 ID 推进工作区合并）
 
 ## 唤醒
 
@@ -91,7 +91,7 @@ Platform 在认领事务内把本节点可服务的环境 ID 作为路由键集�
 | **持久化与分发** | 源码位于 [`server/work/src/main/java/fun/fengwk/kkstudio/work`](../../server/work/src/main/java/fun/fengwk/kkstudio/work)，提供唯一的 `durable_work` SQL 实现、通知订阅辅助与限制并发数的分发器（ChatSpace 与 Harness 调度器共用）。停机时，ChatSpace 先停止领取，再等待已领取的任务结束，最多 10 秒，超时中断；Harness 的排空与移交由 Web 生命周期独立协调 |
 | **事务内锁行（`lockClaimed`）** | 仅允许在活动数据库事务内调用；调用方必须**先锁业务行、再锁 `durable_work` 行**，避免与业务写事务产生逆序死锁。任务行不存在或令牌不匹配时返回空，不锁任务行。令牌匹配但在拿到锁后判定租约已过期时也返回空，包括等待行锁期间到期的情况；此时行锁仍保留到事务结束 |
 | **环境亲和性过滤** | 声明了 `route_key` 的任务，仅当目标环境未删除、归属账号启用、租约记录的归属账号授权代次仍匹配，且**当前 Server 节点**持有未过期的 `READY` 连接租约时才会被认领，确保任务只落到连着目标宿主机的节点上 |
-| **定时排期（`SCHEDULE`）语义** | 下一次触发时刻唯一存于 `durable_work('SCHEDULE', id).available_at`；停机时用 `releasePreservingDue` 归还尚未开工的任务，避免改变原定触发时刻 |
+| **定时任务（`SCHEDULE`）语义** | 下一次触发时刻唯一存于 `durable_work('SCHEDULE', id).available_at`；停机时用 `releasePreservingDue` 归还尚未开工的任务，避免改变原定触发时刻 |
 
 ## 持久化表字段结构
 

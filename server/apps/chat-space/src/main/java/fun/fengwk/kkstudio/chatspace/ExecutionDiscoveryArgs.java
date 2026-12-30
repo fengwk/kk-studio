@@ -20,47 +20,38 @@ record ExecutionDiscoveryArgs(
     LIST,
     INFO,
     FIND,
-    INSPECT
+    ACCOUNT
   }
 
-  static Request request(Action action, boolean personal, List<String> raw) {
+  static Request request(Action action, List<String> raw) {
     var args = parse(action, raw);
     return switch (action) {
-      case SHOW, INFO -> {
-        if (action == Action.INFO && !personal) {
-          yield new Inspect(id(args.subject));
-        }
+      case SHOW, ACCOUNT -> {
         if (!raw.isEmpty()) {
           throw new IllegalArgumentException();
         }
         yield action == Action.SHOW ? Summary.SPACE : Summary.ACCOUNT;
       }
-      case INSPECT -> new Inspect(id(args.subject));
+      case INFO -> new Inspect(id(args.subject));
       case LIST -> args.subject == null
           ? Summary.COLLECTIONS
-          : new Browse(target(personal, args.subject), null, args.from, args.limit);
+          : new Browse(target(args.subject), null, args.from, args.limit);
       case FIND -> {
         if (args.subject == null) {
           throw new IllegalArgumentException();
         }
-        yield new Browse(target(personal, args.in), args.subject, args.from, args.limit);
+        yield new Browse(target(args.in), args.subject, args.from, args.limit);
       }
     };
   }
 
-  private static Target target(boolean personal, @Nullable String value) {
+  private static Target target(@Nullable String value) {
     return switch (value) {
-      case null -> new Target(personal ? Scope.ASSETS : Scope.ALL, null);
+      case null -> new Target(Scope.ALL, null);
+      case "topics" -> new Target(Scope.TOPICS, null);
+      default -> new Target(Scope.CONTAINERS, id(value));
       case "agents" -> new Target(Scope.AGENTS, null);
       case "environments" -> new Target(Scope.ENVIRONMENTS, null);
-      default -> {
-        if (personal) {
-          throw new IllegalArgumentException();
-        }
-        yield "topics".equals(value)
-            ? new Target(Scope.TOPICS, null)
-            : new Target(Scope.CONTAINERS, id(value));
-      }
     };
   }
 

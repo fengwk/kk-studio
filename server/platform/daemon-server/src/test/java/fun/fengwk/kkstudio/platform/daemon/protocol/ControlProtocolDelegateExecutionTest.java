@@ -17,7 +17,7 @@ class ControlProtocolDelegateExecutionTest {
     var invocations =
         List.of(
             call("space.list"),
-            call("user.list"),
+            call("user.show"),
             call("space.list", "topics", "--limit", "20"),
             call("workspace.inspect"),
             call("workspace.inspect", ID),
@@ -117,7 +117,12 @@ class ControlProtocolDelegateExecutionTest {
             call("thread.execute-unregistered"),
             call("space.show", "--json"),
             call("space.list", "--from", ID),
-            call("user.list", "--limit", "20"),
+            call("user.info"),
+            call("user.list"),
+            call("user.inspect", ID),
+            call("user.find", "name"),
+            call("user.show", ID),
+            call("user.show", "--limit", "20"),
             call("space.list", "root"),
             call("space.find", "example", "--in", "root"),
             call("workspace.inspect", "--thread", ID),

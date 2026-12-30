@@ -24,8 +24,6 @@ func ValidExecutionValue(kind, value string) bool {
 		return nonNegativeInt64(value)
 	case "SPACE_TARGET":
 		return value == "topics" || value == "agents" || value == "environments" || id.Valid(value)
-	case "USER_TARGET":
-		return value == "agents" || value == "environments"
 	case "THREAD_SCOPE":
 		return value == "topics" || id.Valid(value)
 	case "PARENT":
@@ -82,7 +80,7 @@ func validateStudioArguments(operation string, spec executionipc.ExecutionSyntax
 				return bad
 			}
 			args = args[1:]
-		} else if !optional || ((operation == "space.list" || operation == "user.list") && len(args) > 0) {
+		} else if !optional || (operation == "space.list" && len(args) > 0) {
 			return bad
 		}
 	}

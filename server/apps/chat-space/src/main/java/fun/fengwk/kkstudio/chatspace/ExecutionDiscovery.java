@@ -68,7 +68,7 @@ class ExecutionDiscovery {
   }
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  public ExecutionDiscoveryResult read(Execution execution, boolean personal, Request request) {
+  public ExecutionDiscoveryResult read(Execution execution, Request request) {
     Long actor = execution.actor();
     Long space = execution.space();
     String spaceName = query.activeSpace(space).orElse(null);
@@ -91,22 +91,18 @@ class ExecutionDiscovery {
                 actor,
                 space,
                 new Target(Scope.SESSION, execution.rootSession()),
-                false,
                 execution.rootThread())
             .isEmpty()) {
       return Rejected.FORBIDDEN;
     }
-    var view = new View(execution, personal);
+    var view = new View(execution);
     return switch (request) {
       case Summary.SPACE -> view.show(spaceName, directory);
       case Summary.ACCOUNT -> query
           .account(actor)
           .<ExecutionDiscoveryResult>map(Account::new)
           .orElse(Rejected.FORBIDDEN);
-      case Summary.COLLECTIONS -> new Collections(
-          personal
-              ? List.of("agents", "environments")
-              : List.of("topics", "agents", "environments"));
+      case Summary.COLLECTIONS -> new Collections(List.of("topics", "agents", "environments"));
       case Inspect inspect -> view.detail(inspect.id());
       case Browse browse -> view.page(browse);
     };
@@ -116,20 +112,18 @@ class ExecutionDiscovery {
     private final Execution execution;
     private final Long actor;
     private final Long space;
-    private final boolean personal;
     private Set<Long> online = Set.of();
 
-    View(Execution execution, boolean personal) {
+    View(Execution execution) {
       this.execution = execution;
       this.actor = execution.actor();
       this.space = execution.space();
-      this.personal = personal;
     }
 
     ExecutionDiscoveryResult page(Browse browse) {
       Target target = browse.target();
       if (target.id() != null) {
-        Row container = query.item(actor, space, CONTAINERS, false, target.id()).orElse(null);
+        Row container = query.item(actor, space, CONTAINERS, target.id()).orElse(null);
         if (container == null) {
           return Rejected.UNAVAILABLE;
         }
@@ -139,10 +133,10 @@ class ExecutionDiscovery {
       }
       String name = browse.name();
       Long from = browse.from();
-      if (from != null && !query.contains(actor, space, target, personal, name, from)) {
+      if (from != null && !query.contains(actor, space, target, name, from)) {
         return Rejected.UNAVAILABLE;
       }
-      List<Row> rows = query.page(actor, space, target, personal, name, from, browse.limit() + 1);
+      List<Row> rows = query.page(actor, space, target, name, from, browse.limit() + 1);
       var page = rows.subList(0, Math.min(rows.size(), browse.limit()));
       var counts = name == null ? counts(page) : Map.<Long, Long>of();
       if (name == null) {
@@ -156,22 +150,18 @@ class ExecutionDiscovery {
     }
 
     ExecutionDiscoveryResult detail(Long id) {
-      Row row =
-          query
-              .item(
-                  actor, space, new Target(personal ? Scope.ASSETS : Scope.ALL, null), personal, id)
-              .orElse(null);
+      Row row = query.item(actor, space, new Target(Scope.ALL, null), id).orElse(null);
       if (row == null) {
         return Rejected.UNAVAILABLE;
       }
       Row environment =
           row.environmentId() == null
               ? null
-              : query.item(actor, space, ENVIRONMENTS, personal, row.environmentId()).orElse(null);
+              : query.item(actor, space, ENVIRONMENTS, row.environmentId()).orElse(null);
       Named group =
           row.kind() == Kind.THREAD && row.parentId() != null
               ? query
-                  .item(actor, space, CONTAINERS, false, row.parentId())
+                  .item(actor, space, CONTAINERS, row.parentId())
                   .map(ExecutionDiscovery::parent)
                   .orElse(null)
               : null;

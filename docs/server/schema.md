@@ -55,7 +55,7 @@ flowchart TD
 
 1. **外键沿模块依赖方向**：每张表只有一个写入模块。外键只能指向本模块或其 Maven 依赖模块拥有的表：Work 只引用 Work；Platform Runtime 引用 Platform Runtime 与 Work；ChatSpace 可以引用自身、Platform Runtime 和 Work。下层表记录上层实体时只保存 ID，例如 Platform Runtime 表中的 `space_id`。
 2. **引用列与无外键说明**：引用列命名为 `[<角色>_]<实体>_id`，指向允许引用的表时必须建外键。不建外键的 `_id` 列，注释以「无外键：」开头并写明原因。只有以下几类可以不建外键：不在 PostgreSQL 中的身份（Daemon 实例、原生会话、类路径插件、上游模型、没有独立表的请求或回合、预分配的 Blob）；方向规则禁止的引用；多态目标；由租约联查校验的租约持有节点；有意比目标保留更久的历史身份。
-3. **删除规则**：每个外键都写明 `on delete`，默认 `restrict`。`cascade` 只用于父行的组成部分，应用删除父行时不另行删除它们；`set null` 只用于有意保留的历史行，例如排期运行记录的产出分支；`no action` 只用于需要语句末检查的场景，即一条 DELETE 删除整棵自引用树，或同一语句级联删除引用行，定义前用 `-- 语句末检查：` 注释写明原因。同一关系只有一条删除路径：数据库级联或应用删除，二者不并存。
+3. **删除规则**：每个外键都写明 `on delete`，默认 `restrict`。`cascade` 只用于父行的组成部分，应用删除父行时不另行删除它们；`set null` 只用于有意保留的历史行，例如定时任务运行记录的产出分支；`no action` 只用于需要语句末检查的场景，即一条 DELETE 删除整棵自引用树，或同一语句级联删除引用行，定义前用 `-- 语句末检查：` 注释写明原因。同一关系只有一条删除路径：数据库级联或应用删除，二者不并存。
 4. **时间列**：每张表都有 `created_at timestamptz(3) not null default current_timestamp`，插入通常依赖默认值，台账等需要固定时刻的写入显式提供。原地更新（UPDATE 或 upsert）的表有同样定义的 `updated_at`，每条生产 UPDATE 都维护它；只插入的表没有 `updated_at`。业务判断使用语义时间列，不读取 `updated_at`；列表按最近更新排序除外。
 5. **命名**：同一含义在全库使用同一列名（见[命名词典](#命名词典)），列名不重复所在表名，`_id` 后缀只用于身份。JSON 一律使用 `jsonb`，列名不带 `_json` 后缀；SHA-256 摘要使用小写十六进制，类型和数据库格式检查以各列定义为准。
 6. **不存冗余**：不保存恒等于其他列或可由其他列、其他表推导的值。例外仅限生成的外键辅助列（如 `model_group_member.group_kind`）、规范化名称键 `name_key`、为有界读取物化的计数（`harness_entry.path_*_count`），以及来源会变化时冻结的快照（注释写明快照）。不可变快照与可变状态分列存放。每个索引服务于生产查询或外键引用侧，不保留重叠索引。父表行会被生产代码物理删除的外键必须有以该外键列开头的索引；可空列用 `where <列> is not null` 的部分索引，`studio_user` 只停用不删除，指向它的外键不要求；由查询 `pg_constraint` / `pg_index` 的测试保证，不维护手写清单。
@@ -80,7 +80,7 @@ flowchart TD
 | 原因码、失败详情、成功结果 | `reason`；`error`；`result` |
 | 乐观并发与变更计数 | `version`、`<范围>_version`；另一行版本的快照 `<实体>_version` |
 | 时刻、窗口结束、租约 | `<事件>_at`；`<用途>_until`；`<用途>_lease_token` 与 `<用途>_lease_until`（行本身是租约时为 `lease_token`、`lease_until`） |
-| 幂等 | `idempotency_key`（如空间内合并）、`request_key`（会话创建按空间、操作者、种类、作用域去重，排期创建按操作者、空间去重）、`request_hash`（各表约定的规范化请求或创建请求 SHA-256）、`request_id`（同时标识请求实体的客户端 ID） |
+| 幂等 | `idempotency_key`（如空间内合并）、`request_key`（会话创建按空间、操作者、种类、作用域去重，定时任务创建按操作者、空间去重）、`request_hash`（各表约定的规范化请求或创建请求 SHA-256）、`request_id`（同时标识请求实体的客户端 ID） |
 | 摘要 | 内容摘要 `sha256`；用途摘要 `<内容>_hash` |
 | JSON 内容 | 实体配置 `config`；类型化内容 `payload` |
 | 名称 | `name`（被引用的标识名）、`title`（不用于引用的标题）、`description`（自由文本） |
@@ -95,7 +95,7 @@ flowchart TD
 2. **非业务身份与令牌**：部署作用域 `system_identity.deployment_id`、节点与 Daemon 实例、路由和凭据代次、租约、请求幂等键、确认令牌和宿主临时文件句柄保留 UUID。部署 UUID 只隔离不同部署的同号对象，不作凭据。`resource://files/<UUID>` 的 UUID 是读取令牌，库内只存其摘要并关联数字 Blob ID。插件、上游模型、原生会话和 Git 提交等外部标识按各自类型保存。
 3. **时钟**：租约与调度以数据库时钟为准：`statement_timestamp()` 取语句开始时间，需要检查即时状态的操作用 `clock_timestamp()`。JSON 内容的具体语义由写入模块校验。
 4. **个人所有权与 NFKC 唯一命名**：个人资产表（`provider`、`model`、`agent`、`environment`）均带非空 `owner_user_id`，对外改名不影响内部 `(owner_user_id, id)` 复合外键关联。唯一名称键统一使用生成列 `lower(btrim(normalize(name, NFKC)))`；支持软删的表采用 `where deleted_at is null` 部分唯一索引，软删后立即释放同名名额。Agent 使用 `(owner_user_id, environment_id, name_key) nulls not distinct where deleted_at is null` 唯一索引：同一环境内名称唯一，不同环境允许同名；内置 Agent 的空环境视为同一分组，允许与本地 Agent 同名。
-5. **跨表保护与删除顺序**：会话放置、排期等历史引用通过 `ON DELETE RESTRICT` 保护。删除时按以下顺序判断：
+5. **跨表保护与删除顺序**：会话放置、定时任务等历史引用通过 `ON DELETE RESTRICT` 保护。删除时按以下顺序判断：
    - 在线环境、仍被活跃 Agent 引用的子代理不能删除。
    - [`EnvironmentRepository`](../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment/EnvironmentRepository.java) 先经 Work 检查 `durable_work.route_key`。该列没有外键，仍有待办依赖该环境时直接软删，不尝试物理删除。
    - 其余通过前置检查的环境和 [Agent](../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/definition/AgentRepository.java) 先建保存点（`SAVEPOINT`）尝试物理删除。遇外键冲突（`23503`）才回滚到保存点并软删，释放名称。环境还要清除注册令牌和绑定码，Agent 则解除默认模型和指向子代理的引用。
@@ -105,7 +105,7 @@ flowchart TD
 ### 授权关系与保留期限
 
 - `chat_space.default_for_user_id` 唯一，非空时 `archived_at` 必须为空。`version` 只记录空间配置变更。
-- `chat_space_schedule_creation` 记录排期创建事实，唯一键为 `(actor_user_id, space_id, request_key)`。它的 `schedule_id` 不设指向 `chat_space_schedule` 的外键，作为有意比排期定义保留更久的历史身份，在排期物理删除后仍保留并以 `deleted_at` 标记删除；指向 `chat_space` 的外键配有 `idx_chat_space_schedule_creation_space(space_id)`。
+- `chat_space_schedule_creation` 记录定时任务创建事实，唯一键为 `(actor_user_id, space_id, request_key)`。它的 `schedule_id` 不设指向 `chat_space_schedule` 的外键，作为有意比定时任务定义保留更久的历史身份，在定时任务物理删除后仍保留并以 `deleted_at` 标记删除；指向 `chat_space` 的外键配有 `idx_chat_space_schedule_creation_space(space_id)`。
 - `chat_space_agent` 和 `chat_space_environment` 用两组复合外键同时验证共享者是空间成员且拥有该资产。物理删除成员关系或资产时，数据库级联删除对应共享。
 - `studio_authorization_epoch` 为账号停用、加入空间、建立共享和配置子代理关系分配序号。`studio_user.authorization_epoch` 初始为 0，只在启用转停用时更新。修改成员角色不改变加入序号；移除后重新加入、取消后重新共享都取得新序号。`environment_connection.owner_authorization_epoch` 与所有者当前值不符时，连接租约失效。
 - `temp_upload_archive` 以 `(session_id, temp_upload_id)` 为主键，不引用有期限的 `temp_upload` 行。存档通过 `(session_id, blob_id)` 引用 `session_blob_ref`，随会话的 Blob 引用级联删除。

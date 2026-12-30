@@ -1,6 +1,6 @@
 # 启动装配与停机排空规格
 
-节点能响应查询却没有领取任务时，先查后台工作开关；停机超时时，再区分排期等待和内核排空。执行内核（Harness）的排空时间从分发器停止后开始计算。等待自然结束、移交剩余工作和确认本机退出共用一个截止时间。**等待结束不代表进程已经退出**，是否写入退出记录取决于实际证据。
+节点能响应查询却没有领取任务时，先查后台工作开关；停机超时时，再区分定时任务等待和内核排空。执行内核（Harness）的排空时间从分发器停止后开始计算。等待自然结束、移交剩余工作和确认本机退出共用一个截止时间。**等待结束不代表进程已经退出**，是否写入退出记录取决于实际证据。
 
 ## 装配职责与缓存参数
 
@@ -14,16 +14,16 @@
 | **部署身份与取号** | 从数据库读取 `system_identity.deployment_id`；依赖数据库初始化的 `snowflakeIdGenerator` 在生产管理员初始化之前取得有效工作槽窗口。启动无可用窗口时失败；运行期无有效窗口时拒绝发号。关闭生成器停止续租和发号 |
 | **插件目录与实例缓存** | 冻结启动期插件目录；按 `(ownerUserId, pluginId)` 有界缓存实例，最多缓存 **128** 个实例、空闲超时 **5 分钟**，每 **1 分钟**回收空闲实例；监听 `plugin_changed` 仅唤醒凭据刷新 |
 | **执行内核与驱动装配** | 装配 Builtin / Local 双驱动、持久化与锁、内置工具目录、插件资源网关、执行处理器、租约心跳、退出确认日志、本地优先实时总线与 Daemon 会话监听（异实例接管时令旧 IDE 代次返回空正文 HTTP 409） |
-| **产品调度与监听** | 装配 ChatSpace 定时排期调度器、双通道 PostgreSQL LISTEN 与事件分发保护；订阅 `system_settings_changed` 回读并更新共享快照，本节点 Daemon 服务端通过快照提供方按需读取最新设置 |
+| **产品调度与监听** | 装配 ChatSpace 定时任务调度器、双通道 PostgreSQL LISTEN 与事件分发保护；订阅 `system_settings_changed` 回读并更新共享快照，本节点 Daemon 服务端通过快照提供方按需读取最新设置 |
 
 ## 优雅停机排空契约
 
 ### 谁先停止
 
-[应用配置](../../../server/web/src/main/resources/application.yml)将 `kk-studio.harness.runtime.workers-enabled` 绑定到 `KK_STUDIO_HARNESS_RUNTIME_WORKERS_ENABLED`，默认 `true`。只有该属性为 `true` 时才注册[空间排期生命周期](../../../server/apps/chat-space/src/main/java/fun/fengwk/kkstudio/chatspace/ChatSpaceScheduleDispatcherConfiguration.java)。
+[应用配置](../../../server/web/src/main/resources/application.yml)将 `kk-studio.harness.runtime.workers-enabled` 绑定到 `KK_STUDIO_HARNESS_RUNTIME_WORKERS_ENABLED`，默认 `true`。只有该属性为 `true` 时才注册[空间定时任务生命周期](../../../server/apps/chat-space/src/main/java/fun/fengwk/kkstudio/chatspace/ChatSpaceScheduleDispatcherConfiguration.java)。
 
-- **生命周期相位**：Spring 按相位从大到小停止，启动顺序相反。空间排期调度为 `Integer.MAX_VALUE`，执行内核排空为 `Integer.MAX_VALUE - 1`，集群节点注册与数据库通知为 `Integer.MAX_VALUE - 2`。应用任务会向内核提交回合，必须先停；节点注册与通知服务留到内核排空后停止。
-- **排期停止**：调度器停止领取后最多等待 **10 秒**，到期或等待被中断时，[调度生命周期](../../../server/work/src/main/java/fun/fengwk/kkstudio/work/WorkDispatcherLifecycle.java)通过 `shutdownNow()` 请求中断，不能据此认定任务已结束。这段时间不计入下表的截止时间。
+- **生命周期相位**：Spring 按相位从大到小停止，启动顺序相反。空间定时任务调度为 `Integer.MAX_VALUE`，执行内核排空为 `Integer.MAX_VALUE - 1`，集群节点注册与数据库通知为 `Integer.MAX_VALUE - 2`。应用任务会向内核提交回合，必须先停；节点注册与通知服务留到内核排空后停止。
+- **定时任务停止**：调度器停止领取后最多等待 **10 秒**，到期或等待被中断时，[调度生命周期](../../../server/work/src/main/java/fun/fengwk/kkstudio/work/WorkDispatcherLifecycle.java)通过 `shutdownNow()` 请求中断，不能据此认定任务已结束。这段时间不计入下表的截止时间。
 - **开关与幂等**：`workersEnabled = false` 时仍先恢复执行日志，保留控制与查询接口，但不启动分发器。执行日志恢复成功后 `isRunning()` 返回 `true`，节点仍参加 Spring 停机排空。`start` 和 `stop` 加锁串行，重复调用幂等。
 - **启停失败**：`dispatcher.start()` 失败时尝试停止分发器并清除 `dispatcherRunning`，不清除已完成恢复的 `started`；回滚异常附在原异常上。正常停机时若 `dispatcher.stop()` 抛错，则保留运行态允许重试，尚未开始计算排空期限。
 
@@ -50,7 +50,7 @@ Spring 每个停机相位的等待配置 `SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_
 ## 验证与测试入口
 
 - [生产启动测试](../../../server/web/src/test/java/fun/fengwk/kkstudio/web/WebApplicationStartupSubprocessTest.java)：检查并发初始化和重启后的管理员登录。
-- [排期装配测试](../../../server/apps/chat-space/src/test/java/fun/fengwk/kkstudio/chatspace/ChatSpaceScheduleDispatcherConfigurationTest.java)：核对开关为真、假和属性未提供时的注册条件。
+- [定时任务装配测试](../../../server/apps/chat-space/src/test/java/fun/fengwk/kkstudio/chatspace/ChatSpaceScheduleDispatcherConfigurationTest.java)：核对开关为真、假和属性未提供时的注册条件。
 - [数据库生命周期集成测试](../../../server/web/src/test/java/fun/fengwk/kkstudio/web/runtime/HarnessRuntimePostgresqlLifecycleIntegrationTest.java)：核对内核停止时 PostgreSQL 通知服务仍运行。
 - [执行生命周期测试](../../../server/web/src/test/java/fun/fengwk/kkstudio/web/runtime/HarnessRuntimeLifecycleTest.java)：检查启动恢复、排空顺序、超时与异常处理。
 

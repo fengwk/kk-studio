@@ -52,10 +52,10 @@ final class CliBusinessWorkflow {
 
   void verifySharedWrites(Long agent, CliBusinessWorkflow member, Long memberAgent)
       throws Exception {
-    assertEquals(actor.user().id().toString(), cli.ok("user", "info").at("/user/id").asString());
+    assertEquals(actor.user().id().toString(), cli.ok("user", "show").at("/user/id").asString());
     assertEquals(
         member.actor.user().id().toString(),
-        member.cli.ok("user", "info").at("/user/id").asString());
+        member.cli.ok("user", "show").at("/user/id").asString());
     String key = UUID.randomUUID().toString();
     String[] ownerRequest = draftArgs("Owner draft", agent, key);
     String[] memberRequest = member.draftArgs("Member draft", memberAgent, key);
@@ -117,7 +117,7 @@ final class CliBusinessWorkflow {
   }
 
   void verifyMemberTrash(Long agent, ChatSpaceSessions sessions, Long ownerId) throws Exception {
-    assertEquals(actor.user().id().toString(), cli.ok("user", "info").at("/user/id").asString());
+    assertEquals(actor.user().id().toString(), cli.ok("user", "show").at("/user/id").asString());
     String session =
         createSession(
                 "Member draft",
@@ -271,18 +271,18 @@ final class CliBusinessWorkflow {
     assertEquals(visible.required("title"), overview.required("name"));
     assertEquals(
         List.of(agent.toString()), ids(cli.ok("space", "list", "agents").required("items"), "id"));
-    JsonNode user = cli.ok("user", "info").required("user");
+    JsonNode user = cli.ok("user", "show").required("user");
     assertEquals(actor.user().id().toString(), user.required("id").asString());
     assertEquals(actor.user().username(), user.required("username").asString());
     assertEquals(
         List.of(environment.toString()),
-        ids(cli.ok("user", "list", "environments").required("items"), "id"));
+        ids(cli.ok("space", "list", "environments").required("items"), "id"));
     assertEquals(
         List.of(agent.toString()),
-        ids(cli.ok("user", "find", "workflow-agent", "--in", "agents").required("items"), "id"));
+        ids(cli.ok("space", "find", "workflow-agent", "--in", "agents").required("items"), "id"));
     assertEquals(
         "workflow-host",
-        cli.ok("user", "inspect", environment.toString()).at("/item/name").asString());
+        cli.ok("space", "info", environment.toString()).at("/item/name").asString());
   }
 
   private void createAndMoveGroup(Long otherSpace, Long foreignGroup) throws Exception {
