@@ -39,6 +39,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 
 /** 根归属一致性：查询按可见 Thread 事实投影来源与真实根，提交按 Runtime 解析同一后代来源的真实根。 */
 class InteractionRootAttributionConsistencyTest {
@@ -129,7 +130,7 @@ class InteractionRootAttributionConsistencyTest {
             ACTOR.userId(),
             id(103),
             id(102),
-            id(104),
+            new UUID(0, 104),
             false,
             List.of(List.of("ans")));
     when(runtime.submitTurnToolInput(any(TurnToolInputSubmissionCommand.class)))

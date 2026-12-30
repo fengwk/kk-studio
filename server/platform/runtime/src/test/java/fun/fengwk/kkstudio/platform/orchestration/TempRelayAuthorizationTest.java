@@ -262,18 +262,20 @@ class TempRelayAuthorizationTest {
   @Test
   void keepsReadAndArchiveScopeSeparateFromUploaderIdentity() {
     Long receiptId = nextId();
+    UUID managedEntryId = UUID.randomUUID();
     var reference =
-        new Reference(receiptId, environment, CWD, "path", "a.txt", "text/plain", 1, SHA256);
+        new Reference(managedEntryId, environment, CWD, "path", "a.txt", "text/plain", 1, SHA256);
     var registration =
         new Registration(
             new Binding(user, space, session, root, null, environment, CWD),
-            receiptId,
+            managedEntryId,
             "a.txt",
             "text/plain",
             1,
             SHA256,
             NOW.plusSeconds(60));
-    Snapshot snapshot = new Snapshot(new TempUploadReceipt(registration, session, root), true);
+    Snapshot snapshot =
+        new Snapshot(new TempUploadReceipt(receiptId, registration, session, root), true);
     when(receipts.requireSnapshot(receiptId)).thenReturn(snapshot);
     assertEquals(
         "TEMP_RECEIPT_READ_FORBIDDEN",

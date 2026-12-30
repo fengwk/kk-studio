@@ -165,7 +165,8 @@ public final class NodeRelayWssAssertions {
             targetEnvironmentId,
             targetInstanceId,
             null,
-            null);
+            null,
+            "0".repeat(64));
     var ledger = mock(PostgresqlEnvOperationLedger.class);
     when(ledger.authorized(operationId)).thenReturn(Optional.of(operation));
     var environmentRegistry = mock(EnvironmentRegistry.class);
@@ -258,7 +259,7 @@ public final class NodeRelayWssAssertions {
         new DaemonGrantRegistry.Entry(
             environment,
             daemon.instanceId().toString(),
-            new DaemonGrantRegistry.Owner(USER, nextId(), UUID.randomUUID()),
+            new DaemonGrantRegistry.Owner(USER, UUID.randomUUID(), UUID.randomUUID()),
             Grant.newBuilder()
                 .setKey(
                     GrantKey.newBuilder().setSubjectKey(ByteString.copyFrom(new byte[32])).build())
