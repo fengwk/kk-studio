@@ -74,18 +74,22 @@ export function QuestionnaireCard({
     [result],
   )
 
-  const localReadOnly = localQuestion?.answerStatus === 'PENDING' ||
-    localQuestion?.answerStatus === 'UNKNOWN'
+  const { answerStatus, answerRequestId } = localQuestion ?? {}
+  const localReadOnly = answerStatus === 'PENDING' || answerStatus === 'UNKNOWN'
   const { submission } = draft
   const submitting = submission?.status === 'submitting'
-  const readonly = submission?.status === 'readonly'
+  const readonly = submission?.status === 'readonly' || submission?.status === 'conflict'
   const locked = submitting || readonly || localReadOnly || Boolean(localQuestion && submission)
 
   useEffect(() => {
-    if (submission && localQuestion?.answerStatus === 'REJECTED' && localQuestion.answerRequestId === submission.id) {
+    if (!submission || answerStatus !== 'REJECTED') return
+    // 409 未提交自己的决定；后续投影中的新拒绝（包括重新翻页后看见的）可解除围栏，
+    // 但不能把提交前就已看到的拒绝当作本次 409 之后的事实。
+    if (answerRequestId === submission.id || (submission.status === 'conflict'
+      && answerRequestId != null && answerRequestId !== submission.localAnswerRequestId)) {
       interactionDraftStore.finishSubmission(interactionId, submission, 'discard')
     }
-  }, [submission, interactionId, localQuestion?.answerRequestId, localQuestion?.answerStatus])
+  }, [submission, interactionId, answerRequestId, answerStatus])
 
   if (completed) {
     return <QuestionnaireCompletedView completed={completed} questionnaire={questionnaire} t={t} />

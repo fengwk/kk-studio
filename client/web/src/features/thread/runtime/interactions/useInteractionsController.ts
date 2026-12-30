@@ -45,7 +45,6 @@ export function useInteractionsController(
     isLoading,
     isError: isInitialError,
     error: initialError,
-    refetch,
   } = useQuery({
     queryKey: queryKeys.interactions.list(rootThreadId, null, limit),
     queryFn: () => interactionService.listInteractions(rootThreadId, null, limit),
@@ -77,25 +76,19 @@ export function useInteractionsController(
     }
     const isNewData = initialPage !== lastAppliedInitialPageRef.current
     const isUpdatedTimestamp = dataUpdatedAt > 0 && dataUpdatedAt !== lastDataUpdatedAtRef.current
-    if (isNewData) {
-      lastAppliedInitialPageRef.current = initialPage
-      lastDataUpdatedAtRef.current = dataUpdatedAt
-      generationRef.current += 1
-      setAccumulatedScope(rootThreadId)
-      setAccumulatedItems(initialPage.items || [])
-      setNextCursor(initialPage.nextCursor || null)
-      isFetchingMoreRef.current = false
-      setIsFetchingMore(false)
-      setLoadMoreError(null)
-    } else if (isUpdatedTimestamp) {
-      // 结构共享导致 initialPage 为同一引用（无新 data 但数据更新时间更新，如外部 invalidate 新页与旧页完全相同且 cursor 一样）
-      // 每次接受新的 dataUpdatedAt 都必须废弃旧 request generation（列表可保留），游标与加载状态严格由新代拥有
-      lastDataUpdatedAtRef.current = dataUpdatedAt
-      generationRef.current += 1
-      isFetchingMoreRef.current = false
-      setIsFetchingMore(false)
-      setLoadMoreError(null)
+    if (!isNewData && !isUpdatedTimestamp) {
+      return
     }
+    // 即使结构共享复用了首页，已加载的后续页仍可能过期。
+    lastAppliedInitialPageRef.current = initialPage
+    lastDataUpdatedAtRef.current = dataUpdatedAt
+    generationRef.current += 1
+    setAccumulatedScope(rootThreadId)
+    setAccumulatedItems(initialPage.items || [])
+    setNextCursor(initialPage.nextCursor || null)
+    isFetchingMoreRef.current = false
+    setIsFetchingMore(false)
+    setLoadMoreError(null)
   }, [initialPage, dataUpdatedAt, rootThreadId])
 
   // 过滤范围派生：累积状态属于旧根时一律不外泄——首帧直接暴露新根自己的第一页
@@ -139,18 +132,12 @@ export function useInteractionsController(
 
   // 恢复刷新：清空下游游标并重新拉取第一页，开启新世代
   const refresh = useCallback(async () => {
-    const generation = ++generationRef.current
+    generationRef.current += 1
     isFetchingMoreRef.current = false
     setIsFetchingMore(false)
     setLoadMoreError(null)
     await queryClient.invalidateQueries({ queryKey: queryKeys.interactions.all })
-    const res = await refetch()
-    if (generation === generationRef.current && res.data) {
-      lastAppliedInitialPageRef.current = res.data
-      setAccumulatedItems(res.data.items || [])
-      setNextCursor(res.data.nextCursor || null)
-    }
-  }, [queryClient, refetch])
+  }, [queryClient])
 
   // 加载更多（游标翻页）：绑定 generation 与当前根的游标，旧代迟到响应与 finally 均做栅栏拦截
   const loadMore = useCallback(async () => {

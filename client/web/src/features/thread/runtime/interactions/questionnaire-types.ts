@@ -27,7 +27,8 @@ export type NativeAnswers = Record<string, { selected?: string[]; text?: string 
 export interface Submission {
   id: string
   answers: string[][] | NativeAnswers | null // null 表示拒答
-  status: 'submitting' | 'retryable' | 'readonly'
+  status: 'submitting' | 'retryable' | 'readonly' | 'conflict'
+  localAnswerRequestId?: string | null
 }
 
 export interface InteractionDraft {
