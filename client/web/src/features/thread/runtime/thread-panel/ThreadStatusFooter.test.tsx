@@ -298,7 +298,12 @@ describe('ThreadStatusFooter', () => {
     expect(trigger).toHaveTextContent('YOLO')
     await user.click(trigger)
     expect(screen.getByRole('option', { name: 'YOLO' })).toHaveAttribute('aria-current', 'true')
-    await user.keyboard('{ArrowUp}{Enter}')
+    await user.keyboard('{ArrowUp}')
+    const list = screen.getByRole('listbox')
+    expect(list).toHaveFocus()
+    expect(document.getElementById(list.getAttribute('aria-activedescendant') ?? ''))
+      .toBe(screen.getByRole('option', { name: 'Default', selected: true }))
+    await user.keyboard('{Enter}')
     expect(onChange).toHaveBeenCalledExactlyOnceWith(false)
 
     rerender(

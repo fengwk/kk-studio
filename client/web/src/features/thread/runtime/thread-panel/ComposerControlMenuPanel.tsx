@@ -1,6 +1,6 @@
 import { OptionGroup } from '@/shared/ui/controls/OptionGroup'
 import { optionRuns } from '@/shared/ui/controls/option-runs'
-import { Fragment } from 'react'
+import { Fragment, useId } from 'react'
 import { Check, ChevronLeft } from 'lucide-react'
 import type { KeyboardEvent, ReactNode, RefObject } from 'react'
 import type { SelectableItem } from '@/features/thread/runtime/thread-panel/composer-control-menus'
@@ -50,6 +50,9 @@ export function ComposerControlMenuPanel({
   onKeyDown: (event: KeyboardEvent<HTMLElement>) => void
   notice?: ReactNode
 }) {
+  const listId = useId()
+  const activeIndex = items.findIndex(item => item.id === activeId)
+  const activeOption = activeIndex < 0 ? undefined : `${listId}-${activeIndex}`
   return (
     <div
       className={[
@@ -75,6 +78,8 @@ export function ComposerControlMenuPanel({
           className="thread-composer-menu-search"
           value={query}
           aria-label={search.label}
+          aria-controls={listId}
+          aria-activedescendant={activeOption}
           placeholder={search.placeholder}
           onChange={(event) => onQueryChange(event.target.value)}
           onKeyDown={onKeyDown}
@@ -83,7 +88,9 @@ export function ComposerControlMenuPanel({
       {notice}
       <ul
         ref={listRef}
+        id={listId}
         role="listbox"
+        aria-activedescendant={search == null ? activeOption : undefined}
         tabIndex={-1}
         aria-label={listLabel}
         onKeyDown={onKeyDown}
@@ -97,7 +104,9 @@ export function ComposerControlMenuPanel({
               <li key={item.id}>
                 <button
                   type="button"
+                  id={`${listId}-${index}`}
                   role="option"
+                  tabIndex={-1}
                   aria-selected={active}
                   aria-current={current ? 'true' : undefined}
                   aria-disabled={item.disabled || undefined}
