@@ -13,10 +13,10 @@ import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.harness.api.tool.ToolApprovalDecision;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
-import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.harness.dto.InteractionDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.InteractionPageDTO;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.ExecutionRequest;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.Operation;
 
 import java.util.HashMap;
@@ -64,17 +64,10 @@ class ExecutionThreadInteractionOperations {
       String name, Action action, ExecutionInteractionService service, ObjectMapper json)
       implements Operation {
     @Override
-    public ExecutionResult execute(Execution execution, List<String> args) {
-      // A scope with no concrete execution ID cannot authorize an interaction.
-      return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
-    }
-
-    @Override
-    public ExecutionResult execute(
-        Execution execution, Long executionId, List<String> args, String invocationId) {
-      if (executionId == null || executionId <= 0) {
-        return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
-      }
+    public ExecutionResult execute(ExecutionRequest input) {
+      var execution = input.execution();
+      var executionId = input.executionId();
+      var args = input.args();
       try {
         Long root = args.isEmpty() ? execution.rootThread() : parseId(args.getFirst());
         if (root == null) {

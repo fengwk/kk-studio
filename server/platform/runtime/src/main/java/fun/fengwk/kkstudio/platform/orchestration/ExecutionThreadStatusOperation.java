@@ -4,9 +4,7 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
-import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
-
-import java.util.List;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.ExecutionRequest;
 
 /** Current four-state and head projection for a visible public Thread. */
 @Component
@@ -25,7 +23,9 @@ public class ExecutionThreadStatusOperation implements ExecutionOperations.Opera
   }
 
   @Override
-  public ExecutionResult execute(Execution execution, List<String> args) {
+  public ExecutionResult execute(ExecutionRequest input) {
+    var execution = input.execution();
+    var args = input.args();
     if (args.size() > 1) {
       return ExecutionOperations.invalid();
     }

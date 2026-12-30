@@ -24,6 +24,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostWorkspace.Change;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.ExecutionRequest;
 
 import java.util.List;
 import java.util.Optional;
@@ -63,6 +64,10 @@ class WorkspaceOperationsTest {
           WorkspaceMode.MANAGED,
           "/managed");
 
+  private ExecutionRequest request(List<String> args) {
+    return new ExecutionRequest(execution, EXECUTION_ID, args, "inv", null, () -> true);
+  }
+
   @Test
   void omittedThreadUsesRootAndRebuildRequiresExplicitTarget() {
     assertEquals(THREAD, WorkspaceOperationArgs.inspect(List.of(), THREAD));
@@ -97,14 +102,12 @@ class WorkspaceOperationsTest {
             "--from-head",
             "12");
     assertEquals(
-        ExecutionErrorCode.EXECUTION_FORBIDDEN,
-        merge.execute(execution, EXECUTION_ID, args, "inv").getErrorCode());
+        ExecutionErrorCode.EXECUTION_FORBIDDEN, merge.execute(request(args)).getErrorCode());
     verify(merges, never()).start(any(), any(), any(), any(), any(), any());
     when(workspaces.validExecutionScope(execution, EXECUTION_ID)).thenReturn(true);
     when(merges.start(any(), any(), any(), any(), any(), any()))
         .thenThrow(new IllegalStateException("unknown"));
-    assertThrows(
-        IllegalStateException.class, () -> merge.execute(execution, EXECUTION_ID, args, "inv"));
+    assertThrows(IllegalStateException.class, () -> merge.execute(request(args)));
     verify(merges)
         .start(
             eq(execution.actor()),
@@ -128,7 +131,7 @@ class WorkspaceOperationsTest {
     for (List<String> args : inspectBad) {
       assertEquals(
           ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
-          inspect.execute(execution, EXECUTION_ID, args, "inv").getErrorCode(),
+          inspect.execute(request(args)).getErrorCode(),
           String.valueOf(args));
     }
 
@@ -140,7 +143,7 @@ class WorkspaceOperationsTest {
     for (List<String> args : checkpointBad) {
       assertEquals(
           ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
-          checkpoint.execute(execution, EXECUTION_ID, args, "inv").getErrorCode(),
+          checkpoint.execute(request(args)).getErrorCode(),
           String.valueOf(args));
     }
 
@@ -152,7 +155,7 @@ class WorkspaceOperationsTest {
     for (List<String> args : diffBad) {
       assertEquals(
           ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
-          diff.execute(execution, EXECUTION_ID, args, "inv").getErrorCode(),
+          diff.execute(request(args)).getErrorCode(),
           String.valueOf(args));
     }
     verify(workspaces, never()).validExecutionScope(any(), any());
@@ -165,11 +168,7 @@ class WorkspaceOperationsTest {
     when(workspaces.checkpointOf(resolved, ENTRY))
         .thenReturn(new ChatSpaceWorkspaceCheckpointDTO("sha", null));
     ExecutionResult reordered =
-        checkpoint.execute(
-            execution,
-            EXECUTION_ID,
-            List.of(THREAD.toString(), "--entry", ENTRY.toString()),
-            "inv");
+        checkpoint.execute(request(List.of(THREAD.toString(), "--entry", ENTRY.toString())));
     assertEquals("sha", json.readTree(reordered.getResultJson()).get("commit").asString());
   }
 
@@ -178,7 +177,7 @@ class WorkspaceOperationsTest {
     when(workspaces.validExecutionScope(execution, EXECUTION_ID)).thenReturn(false);
     assertEquals(
         ExecutionErrorCode.EXECUTION_FORBIDDEN,
-        inspect.execute(execution, EXECUTION_ID, List.of(THREAD.toString()), "inv").getErrorCode());
+        inspect.execute(request(List.of(THREAD.toString()))).getErrorCode());
 
     verify(workspaces, never()).requireVisible(any(), any(), any());
     when(workspaces.validExecutionScope(execution, EXECUTION_ID)).thenReturn(true);
@@ -186,7 +185,7 @@ class WorkspaceOperationsTest {
         .thenThrow(DomainException.notFound("thread"));
     assertEquals(
         ExecutionErrorCode.EXECUTION_FORBIDDEN,
-        inspect.execute(execution, EXECUTION_ID, List.of(THREAD.toString()), "inv").getErrorCode());
+        inspect.execute(request(List.of(THREAD.toString()))).getErrorCode());
     verify(workspaces, never()).statusOf(any(), any(), any());
   }
 
@@ -199,8 +198,7 @@ class WorkspaceOperationsTest {
         .thenReturn(
             new ChatSpaceThreadWorkspaceDTO(
                 WorkspaceMode.MANAGED, "/managed", null, "ENVIRONMENT_OFFLINE", false));
-    ExecutionResult inspected =
-        inspect.execute(execution, EXECUTION_ID, List.of(THREAD.toString()), "inv");
+    ExecutionResult inspected = inspect.execute(request(List.of(THREAD.toString())));
     JsonNode node = json.readTree(inspected.getResultJson());
     assertEquals("MANAGED", node.get("mode").asString());
     assertTrue(node.get("commit").isNull());
@@ -210,11 +208,7 @@ class WorkspaceOperationsTest {
     assertEquals(
         ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
         checkpoint
-            .execute(
-                execution,
-                EXECUTION_ID,
-                List.of(THREAD.toString(), "--entry", ENTRY.toString()),
-                "inv")
+            .execute(request(List.of(THREAD.toString(), "--entry", ENTRY.toString())))
             .getErrorCode());
     verify(workspaces, never()).checkpointOf(resolved, ENTRY);
 
@@ -223,11 +217,7 @@ class WorkspaceOperationsTest {
         .thenReturn(
             new ChatSpaceWorkspaceCheckpointDTO(null, ChatSpaceWorkspaces.COMMIT_UNAVAILABLE));
     ExecutionResult missed =
-        checkpoint.execute(
-            execution,
-            EXECUTION_ID,
-            List.of(THREAD.toString(), "--entry", ENTRY.toString()),
-            "inv");
+        checkpoint.execute(request(List.of(THREAD.toString(), "--entry", ENTRY.toString())));
     JsonNode missedNode = json.readTree(missed.getResultJson());
     assertTrue(missedNode.get("commit").isNull());
     assertEquals("WORKSPACE_COMMIT_UNAVAILABLE", missedNode.get("unavailableReason").asString());
@@ -241,21 +231,19 @@ class WorkspaceOperationsTest {
     List<String> args =
         List.of(THREAD.toString(), "--from", FROM.toString(), "--to", TO.toString());
     assertEquals(
-        ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
-        diff.execute(execution, EXECUTION_ID, args, "inv").getErrorCode());
+        ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS, diff.execute(request(args)).getErrorCode());
     verify(workspaces, never()).commitFor(any(), any());
     when(workspaces.hasTurnEndsOnPath(resolved, FROM, TO)).thenReturn(true);
     when(workspaces.commitFor(resolved, FROM)).thenReturn(Optional.empty());
     when(workspaces.commitFor(resolved, TO)).thenReturn(Optional.of("to-sha"));
     assertEquals(
-        ExecutionErrorCode.EXECUTION_UNAVAILABLE,
-        diff.execute(execution, EXECUTION_ID, args, "inv").getErrorCode());
+        ExecutionErrorCode.EXECUTION_UNAVAILABLE, diff.execute(request(args)).getErrorCode());
     verify(workspaces, never()).diffCommits(any(), any(), any());
 
     when(workspaces.commitFor(resolved, FROM)).thenReturn(Optional.of("from-sha"));
     when(workspaces.diffCommits(resolved, "from-sha", "to-sha"))
         .thenReturn(List.of(new Change("src/a.txt", "MODIFIED")));
-    ExecutionResult result = diff.execute(execution, EXECUTION_ID, args, "inv");
+    ExecutionResult result = diff.execute(request(args));
     JsonNode node = json.readTree(result.getResultJson());
     assertEquals("from-sha", node.get("fromCommit").asString());
     assertEquals("to-sha", node.get("toCommit").asString());
@@ -266,8 +254,7 @@ class WorkspaceOperationsTest {
     when(workspaces.diffCommits(resolved, "from-sha", "to-sha"))
         .thenThrow(
             DomainException.conflict("WORKSPACE_COMMIT_UNAVAILABLE", "private host diagnostic"));
-    var rejected =
-        json.readTree(diff.execute(execution, EXECUTION_ID, args, "inv").getResultJson());
+    var rejected = json.readTree(diff.execute(request(args)).getResultJson());
     assertEquals("WORKSPACE_COMMIT_UNAVAILABLE", rejected.path("code").asString());
     assertEquals("NOT_STARTED", rejected.path("outcome").asString());
   }

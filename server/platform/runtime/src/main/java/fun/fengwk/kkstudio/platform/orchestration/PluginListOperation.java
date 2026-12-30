@@ -5,8 +5,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.common.schema.SchemaJsonCodec;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
-import fun.fengwk.kkstudio.platform.daemon.protocol.PluginTransfer;
-import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.ExecutionRequest;
 import fun.fengwk.kkstudio.platform.orchestration.PluginDiscoveryService.Decision;
 import fun.fengwk.kkstudio.platform.orchestration.PluginDiscoveryService.Listing;
 import fun.fengwk.kkstudio.platform.orchestration.PluginDiscoveryService.Servers;
@@ -14,9 +13,7 @@ import fun.fengwk.kkstudio.platform.orchestration.PluginDiscoveryService.Tools;
 import fun.fengwk.kkstudio.platform.plugin.PluginTool;
 
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
-import java.util.function.BooleanSupplier;
 
 @Component
 final class PluginListOperation implements ExecutionOperations.Operation {
@@ -35,23 +32,14 @@ final class PluginListOperation implements ExecutionOperations.Operation {
   }
 
   @Override
-  public ExecutionResult execute(Execution execution, List<String> args) {
-    return execute(execution, args, null, null, null, () -> true);
-  }
-
-  @Override
-  public ExecutionResult execute(
-      Execution execution,
-      List<String> args,
-      String operationId,
-      Long executionId,
-      PluginTransfer transfer,
-      BooleanSupplier authorized) {
-    if (args.size() > 1 || transfer != null) {
+  public ExecutionResult execute(ExecutionRequest input) {
+    var args = input.args();
+    if (args.size() > 1) {
       return ExecutionOperations.invalid();
     }
     String server = args.isEmpty() ? null : args.getFirst();
-    return discovery.discover(execution, server, authorized, listing -> result(server, listing));
+    return discovery.discover(
+        input.execution(), server, input.authorized(), listing -> result(server, listing));
   }
 
   private ExecutionResult result(String server, Listing listing) {

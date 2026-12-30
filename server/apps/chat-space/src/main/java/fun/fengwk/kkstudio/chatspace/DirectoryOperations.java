@@ -9,8 +9,8 @@ import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
-import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.ExecutionRequest;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.Operation;
 
 import java.util.HashMap;
@@ -91,16 +91,10 @@ class DirectoryOperations {
       }
 
       @Override
-      public ExecutionResult execute(Execution execution, List<String> args) {
-        return execute(execution, null, args, null);
-      }
-
-      @Override
-      public ExecutionResult execute(
-          Execution execution, Long executionId, List<String> args, String invocationId) {
+      public ExecutionResult execute(ExecutionRequest request) {
         return transactions
-            .directory(execution, executionId)
-            .flatMap(scope -> dispatch(name, scope, args))
+            .directory(request.execution(), request.authorized())
+            .flatMap(scope -> dispatch(name, scope, request.args()))
             .orElseGet(() -> ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FORBIDDEN));
       }
     };

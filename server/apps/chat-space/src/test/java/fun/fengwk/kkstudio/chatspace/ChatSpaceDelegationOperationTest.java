@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.chatspace;
 
 import static fun.fengwk.kkstudio.chatspace.ChatSpaceTestIds.nextId;
+import static fun.fengwk.kkstudio.chatspace.ExecutionTestRequests.admitted;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -15,15 +16,20 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionCall;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.protocol.PluginTransfer;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.Operation;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 class ChatSpaceDelegationOperationTest {
@@ -157,7 +163,7 @@ class ChatSpaceDelegationOperationTest {
             "EXISTING",
             "--cwd",
             "/abs/path");
-    assertTrue(create.execute(execution, validCreate).hasResultJson());
+    assertTrue(create.execute(admitted(execution, validCreate)).hasResultJson());
     verify(service)
         .sessionCreate(
             eq(execution),
@@ -168,21 +174,22 @@ class ChatSpaceDelegationOperationTest {
     when(service.threadSend(any(), any(), any())).thenReturn(Map.of("ok", true));
     assertTrue(
         send.execute(
-                execution,
-                List.of(
-                    "1",
-                    "--key",
-                    key.toString(),
-                    "--head",
-                    "2",
-                    "--agent",
-                    "3",
-                    "--model",
-                    "5",
-                    "--message",
-                    message,
-                    "--attachments",
-                    "6,7"))
+                admitted(
+                    execution,
+                    List.of(
+                        "1",
+                        "--key",
+                        key.toString(),
+                        "--head",
+                        "2",
+                        "--agent",
+                        "3",
+                        "--model",
+                        "5",
+                        "--message",
+                        message,
+                        "--attachments",
+                        "6,7")))
             .hasResultJson());
     verify(service)
         .threadSend(
@@ -194,21 +201,22 @@ class ChatSpaceDelegationOperationTest {
     when(service.sessionFork(any(), any(), any())).thenReturn(Map.of("ok", true));
     assertTrue(
         fork.execute(
-                execution,
-                List.of(
-                    "1",
-                    "--at",
-                    "2",
-                    "--title",
-                    "Title",
-                    "--environment",
-                    "3",
-                    "--parent",
-                    "root",
-                    "--workspace-mode",
-                    "MANAGED",
-                    "--key",
-                    key.toString()))
+                admitted(
+                    execution,
+                    List.of(
+                        "1",
+                        "--at",
+                        "2",
+                        "--title",
+                        "Title",
+                        "--environment",
+                        "3",
+                        "--parent",
+                        "root",
+                        "--workspace-mode",
+                        "MANAGED",
+                        "--key",
+                        key.toString())))
             .hasResultJson());
     verify(service)
         .sessionFork(
@@ -221,7 +229,9 @@ class ChatSpaceDelegationOperationTest {
     for (String timeout : List.of("0", "15")) {
       var waitResult =
           wait.execute(
-              execution, List.of(agent.toString(), "--key", key.toString(), "--timeout", timeout));
+              admitted(
+                  execution,
+                  List.of(agent.toString(), "--key", key.toString(), "--timeout", timeout)));
       assertTrue(waitResult.hasResultJson());
     }
     verify(service)
@@ -236,12 +246,13 @@ class ChatSpaceDelegationOperationTest {
     List<String> args = sessionArgs(key, nextId());
     doThrow(DomainException.forbidden("X", "no")).when(service).sessionCreate(any(), any(), any());
     assertEquals(
-        ExecutionErrorCode.EXECUTION_FORBIDDEN, create.execute(execution, args).getErrorCode());
+        ExecutionErrorCode.EXECUTION_FORBIDDEN,
+        create.execute(admitted(execution, args)).getErrorCode());
 
     doThrow(DomainException.unavailable("X", "private diagnostic"))
         .when(service)
         .sessionCreate(any(), any(), any());
-    var unavailable = create.execute(execution, args);
+    var unavailable = create.execute(admitted(execution, args));
     assertEquals(
         JSON.valueToTree(
             Map.of(
@@ -257,19 +268,32 @@ class ChatSpaceDelegationOperationTest {
         .sessionCreate(any(), any(), any());
     assertEquals(
         ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
-        create.execute(execution, args).getErrorCode());
+        create.execute(admitted(execution, args)).getErrorCode());
+  }
 
-    PluginTransfer transfer = PluginTransfer.getDefaultInstance();
-    var pluginRejected =
-        create.execute(
-            execution, List.of("--key", key.toString()), "op", nextId(), transfer, () -> true);
+  @Test
+  void rejectsPluginTransferBeforeDelegation() {
+    var handler = new ExecutionOperations(id -> Optional.of(execution), List.of(create));
+    var call =
+        ExecutionCall.newBuilder()
+            .setOperation(create.name())
+            .setExecution(
+                ExecutionIdentity.newBuilder()
+                    .setExecutionId(nextId())
+                    .setControlId(execution.controlId())
+                    .setCwd(execution.cwd()))
+            .addAllArgs(sessionArgs(UUID.randomUUID(), nextId()))
+            .setPluginTransfer(PluginTransfer.getDefaultInstance())
+            .build();
+    var pluginRejected = handler.handle(EnvironmentId.of(execution.environment()), "op", call);
+    verifyNoInteractions(service);
     assertEquals(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS, pluginRejected.getErrorCode());
   }
 
   private void assertInvalid(Operation operation, List<String> args) {
     assertEquals(
         ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
-        operation.execute(execution, args).getErrorCode(),
+        operation.execute(admitted(execution, args)).getErrorCode(),
         args.toString());
   }
 

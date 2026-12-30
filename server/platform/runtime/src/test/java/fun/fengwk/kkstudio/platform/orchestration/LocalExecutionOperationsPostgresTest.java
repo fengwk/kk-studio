@@ -26,6 +26,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.ExecutionRequest;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -130,11 +131,10 @@ class LocalExecutionOperationsPostgresTest {
                       return "space.inspect";
                     }
 
-                    public ExecutionResult execute(
-                        ExecutionLookup.Execution execution, List<String> args) {
+                    public ExecutionResult execute(ExecutionRequest request) {
                       return ExecutionOperations.success(
                           HarnessJson.STRICT_DECIMAL,
-                          Map.of("controlId", execution.controlId().toString()));
+                          Map.of("controlId", request.execution().controlId().toString()));
                     }
                   }));
       var call =

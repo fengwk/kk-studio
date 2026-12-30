@@ -5,11 +5,10 @@ import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
-import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.harness.history.HistoryTempMaterializer;
 import fun.fengwk.kkstudio.platform.harness.history.HistoryTempMaterializer.Section;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.ExecutionRequest;
 
-import java.util.List;
 import java.util.Map;
 
 /** Exports fixed-at-start visible user Thread heads as Markdown in the execution's managed Temp. */
@@ -32,7 +31,9 @@ class ExecutionSessionExportOperation implements ExecutionOperations.Operation {
   }
 
   @Override
-  public ExecutionResult execute(Execution execution, List<String> args) {
+  public ExecutionResult execute(ExecutionRequest input) {
+    var execution = input.execution();
+    var args = input.args();
     Long sessionId;
     if (args.isEmpty()) {
       sessionId = execution.rootSession();

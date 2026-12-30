@@ -2,6 +2,8 @@ package fun.fengwk.kkstudio.platform.orchestration;
 
 import static fun.fengwk.kkstudio.platform.orchestration.OrchestrationTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -27,8 +29,9 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionCall;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
+import fun.fengwk.kkstudio.platform.daemon.protocol.PluginTransfer;
+import fun.fengwk.kkstudio.platform.daemon.protocol.PluginTransferPhase;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
-import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessExecutionLookup;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.ThreadRoot;
@@ -38,6 +41,7 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.ExecutionRequest;
 
 import java.time.Clock;
 import java.util.List;
@@ -89,9 +93,8 @@ class ExecutionOperationsTest {
                   }
 
                   @Override
-                  public ExecutionResult execute(
-                      ExecutionLookup.Execution execution, List<String> args) {
-                    return args.isEmpty()
+                  public ExecutionResult execute(ExecutionRequest request) {
+                    return request.args().isEmpty()
                         ? ExecutionOperations.success(json, Map.of("ok", true))
                         : ExecutionOperations.invalid();
                   }
@@ -142,8 +145,7 @@ class ExecutionOperationsTest {
                   }
 
                   @Override
-                  public ExecutionResult execute(
-                      ExecutionLookup.Execution execution, List<String> args) {
+                  public ExecutionResult execute(ExecutionRequest request) {
                     throw DomainException.conflict(
                         "TURN_HEAD_CHANGED",
                         "private diagnostic",
@@ -204,7 +206,7 @@ class ExecutionOperationsTest {
 
   @Test
   void dispatchesControlInvocationIdToOperation() {
-    var seenOperationId = new AtomicReference<String>();
+    var seen = new AtomicReference<ExecutionRequest>();
     var handler =
         new ExecutionOperations(
             lookup,
@@ -212,27 +214,55 @@ class ExecutionOperationsTest {
                 new ExecutionOperations.Operation() {
                   @Override
                   public String name() {
-                    return "test";
+                    return "mcp.call";
                   }
 
                   @Override
-                  public ExecutionResult execute(
-                      ExecutionLookup.Execution execution, List<String> args) {
-                    return ExecutionOperations.success(json, Map.of("ok", true));
-                  }
-
-                  @Override
-                  public ExecutionResult execute(
-                      ExecutionLookup.Execution execution, List<String> args, String operationId) {
-                    seenOperationId.set(operationId);
+                  public ExecutionResult execute(ExecutionRequest request) {
+                    seen.set(request);
                     return ExecutionOperations.success(json, Map.of("ok", true));
                   }
                 }));
 
-    handler.handle(
-        EnvironmentId.parse(ENVIRONMENT.toString()), "daemon-message-id", call(TURN, "test"));
+    var transfer =
+        PluginTransfer.newBuilder()
+            .setOperationId(new UUID(0, 1).toString())
+            .setPhase(PluginTransferPhase.PLUGIN_TRANSFER_STATUS)
+            .build();
+    var call =
+        call(TURN, "mcp.call", "user:plugin", "--tool", "run").toBuilder()
+            .setPluginTransfer(transfer)
+            .build();
+    handler.handle(EnvironmentId.of(ENVIRONMENT), "daemon-message-id", call);
 
-    assertEquals("daemon-message-id", seenOperationId.get());
+    var request = seen.get();
+    assertEquals("daemon-message-id", request.invocationId());
+    assertEquals(EXECUTION, request.executionId());
+    assertEquals(call.getArgsList(), request.args());
+    assertEquals(transfer, request.transfer());
+    assertTrue(request.authorized().getAsBoolean());
+    when(runtime.findActiveExecution(EXECUTION)).thenReturn(Optional.empty());
+    assertFalse(request.authorized().getAsBoolean());
+  }
+
+  @Test
+  void unsupportedTransferDoesNotOverrideOperationOrIdentityErrors() {
+    var source = EnvironmentId.of(ENVIRONMENT);
+    var call =
+        call(TURN, "test.query").toBuilder().setPluginTransfer(PluginTransfer.getDefaultInstance());
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
+        operations.handle(source, call.build()).getErrorCode());
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_FORBIDDEN,
+        operations.handle(EnvironmentId.of(nextId()), call.build()).getErrorCode());
+    call.clearExecution();
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_FORBIDDEN,
+        operations.handle(source, call.build()).getErrorCode());
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_UNAVAILABLE,
+        operations.handle(source, call.setOperation("test.unregistered").build()).getErrorCode());
   }
 
   @Test
@@ -251,8 +281,7 @@ class ExecutionOperationsTest {
                   }
 
                   @Override
-                  public ExecutionResult execute(
-                      ExecutionLookup.Execution execution, List<String> args) {
+                  public ExecutionResult execute(ExecutionRequest request) {
                     throw new AssertionError("receipt must use the receipt handler");
                   }
 
@@ -274,10 +303,17 @@ class ExecutionOperationsTest {
                   }
                 }));
 
-    var result =
-        receiptOperations.handle(
-            EnvironmentId.parse(ENVIRONMENT.toString()),
-            call(TURN, "env.exec", "not-started", nextId().toString()));
+    var source = EnvironmentId.of(ENVIRONMENT);
+    var receipt = call(TURN, "env.exec", "not-started", nextId().toString());
+    var invalid = receipt.toBuilder().setPluginTransfer(PluginTransfer.getDefaultInstance());
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
+        receiptOperations.handle(source, invalid.build()).getErrorCode());
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_FORBIDDEN,
+        receiptOperations.handle(source, invalid.clearExecution().build()).getErrorCode());
+    assertNull(observed.get());
+    var result = receiptOperations.handle(source, receipt);
 
     assertTrue(result.hasResultJson());
     assertEquals(ENVIRONMENT + ":" + EXECUTION + ":" + TURN + ":not-started", observed.get());
@@ -316,22 +352,29 @@ class ExecutionOperationsTest {
                 mock(PlatformTransactionManager.class)),
             json);
 
-    var replay = json.readTree(op.execute(execution, EXECUTION, args, null).getResultJson());
+    var replay =
+        json.readTree(
+            op.execute(new ExecutionRequest(execution, EXECUTION, args, null, null, () -> true))
+                .getResultJson());
     assertTrue(replay.path("operationId").isString());
     assertEquals(Long.toString(operationId), replay.path("operationId").asString());
     assertEquals("PENDING", replay.path("status").asString());
     assertEquals(
         ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
         op.execute(
-                execution,
-                EXECUTION,
-                List.of("start", requestKey.toString(), target.toString(), "/changed"),
-                null)
+                new ExecutionRequest(
+                    execution,
+                    EXECUTION,
+                    List.of("start", requestKey.toString(), target.toString(), "/changed"),
+                    null,
+                    null,
+                    () -> true))
             .getErrorCode());
     when(ledger.visible(operationId)).thenReturn(Optional.empty());
     assertEquals(
         ExecutionErrorCode.EXECUTION_FORBIDDEN,
-        op.execute(execution, EXECUTION, args, null).getErrorCode());
+        op.execute(new ExecutionRequest(execution, EXECUTION, args, null, null, () -> true))
+            .getErrorCode());
     verifyNoInteractions(grants, registry);
   }
 

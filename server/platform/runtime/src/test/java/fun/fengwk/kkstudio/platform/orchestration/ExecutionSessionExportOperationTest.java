@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.orchestration;
 
+import static fun.fengwk.kkstudio.platform.orchestration.ExecutionTestRequests.admitted;
 import static fun.fengwk.kkstudio.platform.orchestration.OrchestrationTestIds.nextId;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
@@ -168,7 +169,7 @@ class ExecutionSessionExportOperationTest {
     var json = JsonMapper.builder().build();
     var result =
         new ExecutionSessionExportOperation(histories, materializer, json)
-            .execute(execution, List.of());
+            .execute(admitted(execution, List.of()));
     assertThat(json.readTree(result.getResultJson()).path("path").asString()).isEqualTo(path);
   }
 

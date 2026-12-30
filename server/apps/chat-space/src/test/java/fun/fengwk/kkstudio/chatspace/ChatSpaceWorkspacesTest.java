@@ -65,6 +65,7 @@ import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces.Directory;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceVersions;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.ExecutionRequest;
 
 import java.time.Instant;
 import java.util.List;
@@ -487,7 +488,10 @@ class ChatSpaceWorkspacesTest {
             })
         .when(confirmations)
         .consume(any(), any());
-    var preview = operation.execute(execution, executionId, List.of(THREAD.toString()), "preview");
+    var preview =
+        operation.execute(
+            new ExecutionRequest(
+                execution, executionId, List.of(THREAD.toString()), "preview", null, () -> true));
     String token = json.readTree(preview.getResultJson()).get("confirmation").asString();
     var args = List.of(THREAD.toString(), "--confirmation", token);
     verify(hostWorkspace, never()).armRebuild(any());
@@ -497,14 +501,20 @@ class ChatSpaceWorkspacesTest {
         "WORKSPACE_CONFIRMATION_REQUIRED",
         assertThrows(
                 DomainException.class,
-                () -> operation.execute(execution, executionId, args, "changed"))
+                () ->
+                    operation.execute(
+                        new ExecutionRequest(
+                            execution, executionId, args, "changed", null, () -> true)))
             .reason());
     verify(rebuildRecovery, never()).register(any());
     when(admission.requireFreeSession(SESSION)).thenReturn(List.of(THREAD));
     when(hostWorkspace.rebuild(any(), any())).thenThrow(new IllegalStateException("unknown"));
     var failure =
         assertThrows(
-            DomainException.class, () -> operation.execute(execution, executionId, args, "first"));
+            DomainException.class,
+            () ->
+                operation.execute(
+                    new ExecutionRequest(execution, executionId, args, "first", null, () -> true)));
     var result = json.readTree(ExecutionOperations.businessFailure(failure, args).getResultJson());
     assertEquals("WORKSPACE_UNAVAILABLE", result.path("code").asString());
     assertEquals("UNKNOWN", result.path("outcome").asString());
@@ -512,7 +522,10 @@ class ChatSpaceWorkspacesTest {
         "WORKSPACE_CONFIRMATION_REQUIRED",
         assertThrows(
                 DomainException.class,
-                () -> operation.execute(execution, executionId, args, "retry"))
+                () ->
+                    operation.execute(
+                        new ExecutionRequest(
+                            execution, executionId, args, "retry", null, () -> true)))
             .reason());
     verify(hostWorkspace).rebuild(any(), any());
     verify(hostWorkspace).fenceRebuild(any());

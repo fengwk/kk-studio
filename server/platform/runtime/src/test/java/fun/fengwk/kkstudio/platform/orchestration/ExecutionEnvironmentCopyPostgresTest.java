@@ -53,6 +53,7 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess.Asset;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.ExecutionRequest;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -174,16 +175,19 @@ class ExecutionEnvironmentCopyPostgresTest {
             DomainException.class,
             () ->
                 copy.execute(
-                    execution,
-                    run,
-                    List.of(
-                        "start",
-                        requestKey.toString(),
-                        from.toString(),
-                        to.toString(),
-                        "/source",
-                        "/target"),
-                    "test")));
+                    new ExecutionRequest(
+                        execution,
+                        run,
+                        List.of(
+                            "start",
+                            requestKey.toString(),
+                            from.toString(),
+                            to.toString(),
+                            "/source",
+                            "/target"),
+                        "test",
+                        null,
+                        () -> true))));
 
     var operation = ledger.findByRequest(run, requestKey).orElseThrow();
     assertEquals("NOT_STARTED", operation.outcome());
@@ -227,14 +231,18 @@ class ExecutionEnvironmentCopyPostgresTest {
         List.of("start", key.toString(), from.toString(), local.toString(), "/source", "/target");
     var result =
         HarnessJson.STRICT_DECIMAL.readTree(
-            copy.execute(execution, run, start, "test").getResultJson());
+            copy.execute(new ExecutionRequest(execution, run, start, "test", null, () -> true))
+                .getResultJson());
     assertTrue(result.path("write").isNull());
     long id = ledger.findByRequest(run, key).orElseThrow().key().getOperationId();
     assertEquals(Long.toString(id), result.path("operationId").asString());
     var publish = List.of("publish-local", Long.toString(id));
     assertTrue(
         HarnessJson.STRICT_DECIMAL
-            .readTree(copy.execute(execution, run, publish, "test").getResultJson())
+            .readTree(
+                copy.execute(
+                        new ExecutionRequest(execution, run, publish, "test", null, () -> true))
+                    .getResultJson())
             .path("authorized")
             .asBoolean());
     jdbc()
@@ -243,7 +251,8 @@ class ExecutionEnvironmentCopyPostgresTest {
             id);
     assertEquals(
         ExecutionErrorCode.EXECUTION_FORBIDDEN,
-        copy.execute(execution, run, publish, "test").getErrorCode());
+        copy.execute(new ExecutionRequest(execution, run, publish, "test", null, () -> true))
+            .getErrorCode());
     verify(access, times(3)).lockUse(execution.actor(), execution.space(), endpoints, false);
     assertNull(ledger.find(id).orElseThrow().outcome());
   }
@@ -262,7 +271,9 @@ class ExecutionEnvironmentCopyPostgresTest {
               return new RelayGrants.Target(to.value(), target.instanceId(), publicKey, null);
             });
     var start = List.of("start", key.toString(), to.toString(), "/work");
-    assertTrue(exec.execute(execution, run, start, "test").hasResultJson());
+    assertTrue(
+        exec.execute(new ExecutionRequest(execution, run, start, "test", null, () -> true))
+            .hasResultJson());
     var receipt = List.of("not-started", key.toString());
     assertEquals(
         ExecutionErrorCode.EXECUTION_FORBIDDEN,
@@ -272,7 +283,10 @@ class ExecutionEnvironmentCopyPostgresTest {
         exec.receipt(local, run, execution.controlId() + 1, receipt).getErrorCode());
     assertNull(ledger.findByRequest(run, key).orElseThrow().outcome());
     assertTrue(exec.receipt(local, run, execution.controlId(), receipt).hasResultJson());
-    var status = exec.execute(execution, run, List.of("status", key.toString()), "test");
+    var status =
+        exec.execute(
+            new ExecutionRequest(
+                execution, run, List.of("status", key.toString()), "test", null, () -> true));
     assertEquals(
         "NOT_STARTED",
         HarnessJson.STRICT_DECIMAL.readTree(status.getResultJson()).path("status").asString());
