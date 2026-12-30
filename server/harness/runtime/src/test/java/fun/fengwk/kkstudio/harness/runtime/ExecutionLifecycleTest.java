@@ -364,18 +364,21 @@ class ExecutionLifecycleTest {
                     Thread.currentThread().interrupt();
                   }
                 });
-    assertTrue(running.await(5, TimeUnit.SECONDS));
+    try {
+      assertTrue(running.await(5, TimeUnit.SECONDS));
 
-    assertThrows(
-        IllegalStateException.class, () -> handle.provenExit(ExecutionExitState.STUDIO_EXITED));
-    assertEquals(ExecutionExitState.UNCONFIRMED, stored(identity).state());
-    assertEquals(1, journal.loadAll().records().size());
+      assertThrows(
+          IllegalStateException.class, () -> handle.provenExit(ExecutionExitState.STUDIO_EXITED));
+      assertEquals(ExecutionExitState.UNCONFIRMED, stored(identity).state());
+      assertEquals(1, journal.loadAll().records().size());
 
-    handle.detachBody();
-    handle.provenExit(ExecutionExitState.STUDIO_EXITED);
-    assertEquals(ExecutionExitState.STUDIO_EXITED, stored(identity).state());
-    release.countDown();
-    body.join(5_000);
+      handle.detachBody();
+      handle.provenExit(ExecutionExitState.STUDIO_EXITED);
+      assertEquals(ExecutionExitState.STUDIO_EXITED, stored(identity).state());
+    } finally {
+      release.countDown();
+      assertTrue(body.join(Duration.ofSeconds(5)));
+    }
   }
 
   @Test
