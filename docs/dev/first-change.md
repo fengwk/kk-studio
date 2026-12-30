@@ -23,7 +23,7 @@ flowchart TD
 
 1. 在干净的本地工作树执行 `git status --short`，确认没有要保留的改动。以下命令均在仓库根目录执行。
 2. 按开发者手册准备工具链，确保 `JAVA_HOME_21` 指向 JDK 21、Docker 可用。控制器测试用临时 PostgreSQL，不使用开发库。
-3. 按手册准备本机 PostgreSQL、对象存储和已有的桶。在同一终端保留连接配置，使用 `export SPRING_PROFILES_ACTIVE=dev`，再运行 `./scripts/dev/app.sh start`。省略配置会默认使用 `e2e`；脚本默认清理占用端口的进程，需保护其他进程时先设 `export DEV_KILL_PORTS=false`。
+3. 按手册准备本机 PostgreSQL、对象存储和已有的桶。脚本默认使用 `e2e` 且会清理占用端口的进程。**启动前**在同一终端保留连接配置，执行 `export DEV_KILL_PORTS=false SPRING_PROFILES_ACTIVE=dev`，再运行 `./scripts/dev/app.sh start`。端口冲突时换用空闲端口，下一步的地址也要相应调整。
 4. 登录本机开发站点，打开 <http://127.0.0.1:5173/settings/agents>，新建内置（`builtin`）Agent，找到工具列表。只需查看，不必保存或连接 Daemon。
 
 ## 定位代码
@@ -71,7 +71,7 @@ env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp -pl web -am test \
 `-am` 同时构建上游模块，避免使用本地旧包。`failIfNoSpecifiedTests=false` 允许部分模块没有指定测试，所以要确认两个测试类确实执行了。
 
 - [控制器测试](../../server/web/src/test/java/fun/fengwk/kkstudio/web/controller/ToolCatalogControllerTest.java)应在字段集合断言处失败。把期望改为 `Set.of("name", "description", "readOnly")`，同步方法名和注释，保留名称顺序、非空描述、排除内部工具和插件前缀的检查。
-- [查询测试](../../server/platform/runtime/src/test/java/fun/fengwk/kkstudio/platform/catalog/tool/ToolCatalogQueryServiceTest.java)的 `contribution` 目前把 **所有** 样例都设为 `READ_ONLY`。给它加 `ToolSideEffect` 参数并传入描述对象，`read` 和内部样例传 `READ_ONLY`，`write` 传 `NON_IDEMPOTENT`（均用 `ToolSideEffect` 限定）。在原断言后增加 `assertEquals(true, dtos.get(0).isReadOnly())` 和 `assertEquals(false, dtos.get(1).isReadOnly())`，防止实现恒为真或漏赋值。
+- [查询测试](../../server/platform/runtime/src/test/java/fun/fengwk/kkstudio/platform/catalog/tool/ToolCatalogQueryServiceTest.java)的 `contribution` 目前把 **所有** 样例都设为 `READ_ONLY`。给它加 `ToolSideEffect` 参数并传入描述对象，`read` 和内部样例传 `READ_ONLY`，`write` 传 `IDEMPOTENT`（与 [FileTool](../../server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/tool/builtin/environment/FileTool.java) 一致，幂等写入不等于只读；均用 `ToolSideEffect` 限定）。在原断言后增加 `assertEquals(true, dtos.get(0).isReadOnly())` 和 `assertEquals(false, dtos.get(1).isReadOnly())`，防止实现恒为真或漏赋值。
 
 重跑同一命令，两个类都通过再生成类型。
 
@@ -91,7 +91,7 @@ env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -q -pl web -am test \
 
 ## 修改页面
 
-1. 在 `agent-capability-candidates.ts` 的 `CapabilityOption` 中增加 `readOnly?: boolean`，并在 `buildToolCandidates` 中填入 `readOnly: tool.readOnly`。候选类型还用于子 Agent 和已选但缺失的条目，所以这里可选。不要改权限页的 `buildPermissionToolCandidates`。
+1. 在 `agent-capability-candidates.ts` 的 `CapabilityOption` 中增加 `readOnly?: boolean`，并在 `buildToolCandidates` 中填入 `readOnly: tool.readOnly`。候选类型还用于子 Agent 和已选但缺失的条目，所以这里可选。权限页也复用 `buildToolCandidates`，只在 Agent 列表里渲染标记，保持权限页的选项和提交值不变。
 2. 在[文案目录](../../client/web/src/shared/i18n/catalogs/resources.ts)中同时添加中英文，不要在组件里写死文字：
 
    ```ts
@@ -113,9 +113,9 @@ npm --prefix client/web run test -- src/features/catalog src/features/settings/p
 npm --prefix client/web run lint
 ```
 
-按 `typecheck:test` 报错补齐测试数据，包括浏览器夹具 [`SAMPLE_TOOLS`](../../client/web/browser-tests/catalog-editor-harness.tsx) 和 [`tools`](../../client/web/browser-tests/pickers-harness.tsx)。
+按 `typecheck:test` 报错补齐测试数据，包括 `AiAgentResourceForm`、`PermissionEditor` 的测试和浏览器夹具 [`SAMPLE_TOOLS`](../../client/web/browser-tests/catalog-editor-harness.tsx) 和 [`tools`](../../client/web/browser-tests/pickers-harness.tsx)。
 
-在[候选项测试](../../client/web/src/features/catalog/agent-capability-candidates.test.ts)中给 `tool` 工厂加布尔参数并返回该属性。更新工具候选的完整对象期望：`shell` 为 `false`，`read` 为 `true`，保留去重、顺序和权限候选断言。在[面板测试](../../client/web/src/features/catalog/CapabilitySelectionPanels.test.tsx)中用两个候选验证只有只读项显示标记。重跑以上检查，确认类型、测试和 lint 都通过。
+在[候选项测试](../../client/web/src/features/catalog/agent-capability-candidates.test.ts)中给 `tool` 工厂加布尔参数并返回该属性。更新工具候选的完整对象期望：`shell`、`write` 为 `false`，`read` 为 `true`，保留去重、顺序和空描述断言。在[面板测试](../../client/web/src/features/catalog/CapabilitySelectionPanels.test.tsx)中用两个候选验证只有只读项显示标记。分别检查选项内的标记是否可见，不要假设工具名和标记之间有空格。重跑以上检查，确认类型、测试和 lint 都通过。
 
 ## 在浏览器中核对
 

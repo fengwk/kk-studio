@@ -4,6 +4,8 @@
 
 ## 持久化表与锁阶梯
 
+分支、工具调用和模型调用的 `updatedAt` 不倒退。状态转换取旧值与本次时间中较晚者，允许同一毫秒多次更新；直接提交更早的值会被拒绝。这不改写真实请求、失败或租约的时间。缓存写入用量按 TTL 秒数分组，键必须是规范正十进制字符串，不能用前导零或正号重复表示同一秒数。
+
 核心持久化表定义于 [`V1__schema.sql`](../../../server/schema/src/main/resources/db/migration/V1__schema.sql)：
 
 | 分组 | 核心表 | 职责 |
@@ -322,7 +324,7 @@ flowchart TD
 Web 与执行期入口共用业务服务，CLI 不继承 Web 用户操作的所有权限。业务写入在事务内复核实际执行与目标；不可见、失权或目标不匹配时不回退到其他身份或空间。目录与排期写入先核实执行，在业务事务中完成操作和结果编码，提交前用独立的只读 `REPEATABLE_READ` 快照再核实来源执行。编码失败或最终复核未通过都回滚业务变更。
 
 - **Thread 控制。** `thread.settings`、`thread.jobs` 面向空间内可见的公开执行根。`thread.yolo` 只允许关闭并核对分支版本；CLI 不能启用。`thread.jobs` 最多返回 100 条，超出时 `truncated=true`。原生 Job 不给可提交的取消 ID；`thread.cancel-job` 只接收 KK Job 的数字 ID 与精确的活动 `controlId`，并在写事务中重验。
-- **代办交互。** `thread.interactions` 只列当前执行可代办的待办。`thread.approve`／`deny`／`answer`／`decline` 使用目标公开根、数字 `--interaction` 和 UUID `--key`。来源与目标必须属于同一空间和同一发起人，且 Agent 和 `controlId` 均不同。写事务同时重验来源与目标，在真正的子 Thread／原生运行上应用决定；只接受仍有效的请求或已有持久凭据的精确重放。Shell 审批不代替这项授权。
+- **代办交互。** `thread.interactions` 只列当前执行可代办的待办。按创建时间和交互 ID 排序，每页最多 100 项；`hasMore=true` 时返回 `nextCursor`，下一次用 `--cursor` 传回。游标仅定位，不代表授权，各页独立复核。`thread.approve`／`deny`／`answer`／`decline` 使用目标公开根、数字 `--interaction` 和 UUID `--key`。来源与目标必须属于同一空间和同一发起人，且 Agent 和 `controlId` 均不同。写事务同时重验来源与目标，在真正的子 Thread／原生运行上应用决定；只接受仍有效的请求或已有持久凭据的精确重放。Shell 审批不代替这项授权。
 - **目录与回收站。** 普通目录不暴露回收站会话。目录分组和会话改名／移动使用名称、父级和排序参照等实际条件，不传目录版本。回收站列表、恢复和永久删除要求空间 Owner；永久删除还须先预览范围并取得对应的确认凭据，不能用工具批准替代。Thread 控制的版本条件独立于目录。
 - **错误与重试。** CLI 用结构化结果表达接纳或失败。看到 `HEAD_CHANGED` 先重新读取 `thread status`；看到 `UNKNOWN` 先查原请求回执或当前状态，不以新键盲目重发。等价请求用原键重放，参数改动应先确认原动作结果。
 

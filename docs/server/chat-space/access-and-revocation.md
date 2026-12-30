@@ -76,6 +76,8 @@ sequenceDiagram
 
 关闭排期会删除对应的定时任务，保留定义和提交记录。即使重新取得使用资格，也要由排期创建者手动启用。
 
+**资产删除已提交，但节点在清理前退出怎么办？** 开启 `kk-studio.harness.runtime.workers-enabled` 的节点启动一分钟后开始[核对资产依赖](../../../server/apps/chat-space/src/main/java/fun/fengwk/kkstudio/chatspace/ChatSpaceAssetReconciliation.java)，每次结束后间隔一分钟再查。按 ID 分别取共享 Agent、共享环境、启用排期各最多 128 项，各自到末页后从头再查。续聊和分支排期检查会话绑定的环境。发现已软删除的资产时，逐个在短事务内删除残留共享、关闭相关排期并删除闹钟。其他节点已清理的无需再写；仅停用账号不会触发这种清理。完成一轮可能需要多次扫描。
+
 ## 实时失效通知
 
 新增成员、建立共享或切换归档状态时，ChatSpace 还会发出 `SharingChanged`。平台提交后据此安排成员环境的技能刷新。移出成员或撤回共享则通过 `ScopeAccessChanged` 触发刷新。两者都不同于下面用于提示重新读取状态的通知。

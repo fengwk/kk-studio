@@ -20,6 +20,7 @@ flowchart TD
 ## HTTP 请求器、生成契约与服务归属
 
 - **统一请求封装**：[`shared/api/client.ts`](../../../client/web/src/shared/api/client.ts) 统一处理请求超时（默认 **60 秒**）、`Accept-Language` 语言头与幂等键，并把服务端 RFC 9457 错误响应转为结构化 `ApiError{status, code, reason, detail, errors}`；收到 `401 NOT_AUTHENTICATED` 时自动弹出锁屏重登。
+- **成功响应**：要求数据的路由收到空正文、JSON `null`、204 或 205 时报告 `empty_response`。空数组是有效列表，文本和文件允许零字节。无正文路由按生成契约处理；保存技能仓库时空选集表示删除，允许返回 204。
 - **请求失败**：超时会中止浏览器请求并报告 `timeout`，不代表 Server 一定没有提交。共享的拒绝判定把 `401`、`408`、`429` 以外的 4xx 认作明确拒绝。对结果未知的写入，由业务页面决定如何核对或用原幂等键重试，不由请求器自动重发。
 - **生成契约**：改 HTTP 路由或数据传输对象（DTO）时，沿 [TypeScript 契约生成器](../../../server/web/src/test/java/fun/fengwk/kkstudio/web/generated/TsContractGenerator.java)查服务端定义；二进制消息查 [Protobuf 源文件](../../../server/platform/daemon-server/src/main/protocol)。用[生成脚本](../../../scripts/dev/verify/generated-contracts/write.sh)更新客户端，不直接修改 `contracts.ts` 或生成的协议模块。
 - **平台与业务服务分层**：[`shared/api/`](../../../client/web/src/shared/api) 只放平台通用服务（Agent、Harness、交互、任务、资源读写、技能库、系统上下文与会话过期）。空间、环境、IDE、配置同步与系统设置请求各自留在所属 Feature。时间格式化、IndexedDB 与错误文案映射集中在 [`shared/lib/`](../../../client/web/src/shared/lib)。

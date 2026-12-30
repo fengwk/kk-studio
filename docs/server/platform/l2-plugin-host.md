@@ -6,7 +6,9 @@
 
 ## 个人配置与凭据重置
 
-用户通过 `/api/me/plugins` 管理自己的插件，系统管理员也只能管理本人的配置。带响应体的成功响应使用 `Cache-Control: no-store`，秘密字段只返回 `{description, configured}`。普通配置存于 `plugin_configuration.config jsonb`，凭据存于 `plugin_credential.payload jsonb`，两者均要求顶层对象且 `::text` 的字节数不超过 **64 KiB**。普通配置按 `(owner_user_id, plugin_id)` 存储，凭据另表保存。
+用户通过 `/api/me/plugins` 管理自己的插件，系统管理员也只能管理本人的配置。带响应体的成功响应使用 `Cache-Control: no-store`，秘密字段只返回 `{description, configured}`。普通配置按 `(owner_user_id, plugin_id)` 存于 `plugin_configuration.config`，凭据另存于 `plugin_credential.payload`。
+
+两列使用 PostgreSQL `json` 保留写入文本。普通配置按 Schema 归一化后的文本计量，凭据按插件提交的载荷文本计量。两者各自的 UTF-8 上限都是 **64 KiB**，包括分隔符与空白。顶层必须是对象，各层对象内都不允许重复键。
 
 例如把 OpenCLI 指向另一台 Hub，宿主既要防止旧密钥发往新地址，也要防止保存时覆盖另一次授权。单独保存配置分三步：
 

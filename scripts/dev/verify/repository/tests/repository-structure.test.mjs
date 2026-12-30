@@ -77,7 +77,7 @@ test('documented reactor and Daemon golden counts match the repository', () => {
   }
   const readme = readFileSync(path.join(REPOSITORY_ROOT, 'environment/README.md'), 'utf8')
   const golden = readdirSync(path.join(REPOSITORY_ROOT, 'server/platform/daemon-server/src/main/protocol/golden'), { recursive: true })
-  assert.equal(Number(readme.match(/all (\d+) binary fixtures/u)?.[1]), golden.filter((file) => file.endsWith('.bin')).length)
+  assert.equal(Number(readme.match(/\[(\d+) 个二进制样例\]\(\.\.\/server\/platform\/daemon-server\/src\/main\/protocol\/golden\/\)/u)?.[1]), golden.filter((file) => file.endsWith('.bin')).length)
 })
 
 test('docs check fails when unexpected harness module directory is introduced', () => {

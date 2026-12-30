@@ -147,9 +147,11 @@ KK_LOCALAGENT_TEST_BINARY=/tmp/localagent.test \
 1. **找 ID**。`--list` 和 `--docs` 不启动栈，列的是 [API 矩阵](../../scripts/dev/verify/e2e/run-matrix.mjs)注册的全部用例，不是本次筛选结果。页面用例查 [UI 入口](../../scripts/dev/verify/e2e/ui-smoke.mjs)和 [Composer 矩阵](../../scripts/dev/verify/e2e/ui/composer-matrix.mjs)。
 2. **满足条件再筛选**。`--only` 和 `--level`（`L1` 至 `L5`）可重复指定，API 用例须同时满足 ID、级别和 `requires`。级别不会启用能力。`--level` 不筛 UI；指定 `--only` 后，只有包含 `ui.` 前缀的 ID 且加 `--ui` 才运行页面用例。只选 UI 时 API 入口仍负责建报告。
 3. **确认运行的是当前代码**。单实例默认复用已有后端 JAR，修改 Java 后加 `--rebuild`；`--ui` 用 Vite 构建并预览独立的生产产物，不走热更新。
-4. **核对本轮报告**。`LATEST_RUN.txt` 首行指向本轮目录；`summary.json` 统计 API，`ui-summary.json` 统计页面用例。UI 结果从 `ui-report.md` 追加到 `report.md`。选择或启动失败可能没生成新报告，不要用旧 `latest` 判定通过。
+4. **核对本轮报告**。优先查看本次输出的运行目录。UI 结果写入同一目录后再发布 `latest`，发布时独占报告锁，争用时报错。`LATEST_RUN.txt` 首行只指向最近发布的目录；`summary.json` 统计 API，`ui-summary.json` 统计页面用例。UI 结果从 `ui-report.md` 追加到 `report.md`。选择或启动失败可能没生成新报告，不要用旧 `latest` 判定通过。
 
 例如上面的[目录与垃圾箱用例](../../scripts/dev/verify/e2e/cases/crud.mjs)虽为 L1，却要求 `--with-tools`：它需要就绪环境创建会话，不发消息。验证成员按旧名称或旧分组操作得到 `409 DIRECTORY_CHANGED`，访问垃圾箱得到 `403 CHAT_SPACE_OWNER_REQUIRED`。所有者恢复后再次移除，旧确认必须返回 `409 TRASH_CONFIRMATION_REQUIRED`，重新确认才可永久删除。跨节点页面是否同步还要另测。
+
+系统设置用例会写入并恢复所测字段，运行时须独占测试实例的这些字段。恢复前重读当前版本，保留本例未修改的设置。
 
 ### 选择运行环境
 
@@ -170,12 +172,16 @@ KK_LOCALAGENT_TEST_BINARY=/tmp/localagent.test \
 
 [评测入口](../../scripts/dev/verify/reliability/run-agent-matrix.mjs)登录后先核对 [矩阵](../../scripts/dev/verify/reliability/matrix.mjs)要求：`minimax` 已配置，`MiniMax-M2.7` 和 `MiniMax-M3-Responses` 都支持工具、推理和 `high` 变体，目标环境为 `READY`，工具目录包含 `read/write/edit/shell/grep/find` 且环境启用了对应能力。`--only` 不缩小这组预检。
 
-`--max-cost-usd` 范围 0 至 5，默认 5 美元。费用上限在每个用例开始前检查，不能截断已发出的付费请求。累计费用达到上限或已启动的回合缺少可信费用记录时，跳过后续用例。[`reassess-agent-run.mjs`](../../scripts/dev/verify/reliability/reassess-agent-run.mjs) 离线重评已归档 trace。
+`--max-cost-usd` 范围 0 至 5，默认 5 美元。费用上限在每个用例开始前检查，不能截断已发出的付费请求。累计费用达到上限或已启动的回合缺少可信费用记录时，跳过后续用例。[`reassess-agent-run.mjs`](../../scripts/dev/verify/reliability/reassess-agent-run.mjs) 离线重评已归档 trace，先读完本轮输入并计算所有结果，再写回各例和发布最新报告。
+
+`pi-base` 调查要求引用 `escapedRoot` 计算、`fdPattern` 赋值和相对路径表达式，解释搜索根里的通配符为何只按字面量匹配。隔离命令超时后，即使子进程处理终止信号并正常退出，也以 124 记录超时。
 
 ### 性能与供应链专项
 
 - **离线性能基线**：[`scripts/dev/verify/performance/run.sh`](../../scripts/dev/verify/performance/run.sh) 只使用空项目，退出时清理本次栈和卷。可用 `OFFLINE_TEST_PROJECT_NAME` 选择独立项目；端口固定为 `18088`、`15432`、`19000`、`18089`，不要与使用相同端口的栈并行。覆盖 `health`、`catalog` 与 `group`（Group 创建事务）三个场景，并发、p95、吞吐、最小样本数与零错误门槛以 [`runner.mjs`](../../scripts/dev/verify/performance/runner.mjs) 的 `THRESHOLDS` 与 `SCENARIOS` 为准。基线 dev 库默认无模型数据，`catalog` 在空目录时只测认证后模型列表查询与空数组响应序列化，不覆盖非空 Model DTO 序列化（压测报告同步注明）；模型和分组的 `id` 必须是规范正十进制字符串，分组创建响应只有 `{id}`，不读写目录版本。
 - **供应链安全门禁**：[`scripts/dev/verify/supply-chain/run.sh`](../../scripts/dev/verify/supply-chain/run.sh) `{sbom|audit|image|all|test}`，组合 CycloneDX `2.9.3`、OWASP Dependency-Check `13.0.0`（`failBuildOnCVSS=0`）与 Trivy `0.74.0`（拦截 `HIGH,CRITICAL` 零白名单）。`audit` 对 Client Web 与随 Daemon 分发的 [LocalAgent Bridge](../../environment/localagent-bridge/package.json) 分别执行 npm 审计（含开发依赖，`--audit-level=low`），任一项目命中漏洞或审计失败均阻断门禁；桥接程序报告位于 `bridge-audit/audit.json`，日志位于 `logs/bridge-npm-audit.log`。
+
+`image` 和 `all` 先检查 Docker。镜像元数据、冒烟运行和扫描使用本次构建输出的镜像 ID，不按可变化的标签查找。SBOM 同时校验 CycloneDX 标识、规范版本、文档版本和组件数组。发布最新报告时先暂存副本和指针，再更换旧视图；`LATEST_RUN.txt` 不能是目录。
 
 ## CI 流水线与报告目录
 

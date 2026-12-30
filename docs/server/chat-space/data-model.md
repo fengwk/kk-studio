@@ -47,6 +47,8 @@ flowchart TD
 
 普通分组和会话各自按非负 `position` 排序，连续编号由应用维护。分组名称和两类位置约束使用 `NULLS NOT DISTINCT`；位置约束延迟到提交时校验，允许在同一事务内交换位置。服务将根级放置映射到真实的 `ROOT` 分组；垃圾箱 `TRASH` 不在普通目录中展示。
 
+`idx_chat_space_schedule_enabled` 只索引启用排期的 `id`，供已删除资产的依赖检查按 ID 翻页。
+
 排期的目标引用即使在 `enabled = false` 时也有效。`(space_id, group_id)` 和 `(space_id, session_id)` 分别引用本空间的分组和会话放置，`(session_id, thread_id)` 引用该会话的分支。三者均为 `ON DELETE RESTRICT`。这与运行记录的产出分支不同：删除产出只清空链接，不删除记录。
 
 ## 逐表字段结构

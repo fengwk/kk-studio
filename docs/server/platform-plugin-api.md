@@ -124,7 +124,7 @@ flowchart TD
 - **凭据访问端口**：按当前用户和插件读取隔离存储的凭据快照或作废已用快照（凭据与普通配置分表隔离、不提供应用层加密保证，接口绝不回显），秘密材料默认隐藏 `toString` 输出。刷新与调用异常明确区分「认证被拒」「未发出续期」与「凭据不可用原因」。
 - **资源输入**：须有调用会话。`resource://files/<fileToken>` 中的规范小写 UUID 是文件访问凭据，不是内部 Blob ID，须仍有效；`blob-upload:<uploadId>` 只接受本次调用已校验的上传。宿主核实后签发不含用户信息的短期 HTTPS 地址。不要在日志中记录文件凭据或签名地址。
 - **媒体输出**：远端地址必须是带主机、不含用户信息和片段的绝对 HTTPS 地址。按出站策略下载，不跟随重定向。声明长度或实际大小超限、无法确定媒体类型、类型与声明类别不符均拒绝。暂存上传达到 `READY` 后才返回资源引用。
-- **资源限额**：`kk-studio.plugins.resource` 下的 `max-bytes` 默认 256 MiB，须大于 0 且不超过 1 GiB。`connect-timeout`、`request-timeout`、`upload-timeout` 默认分别为 5 秒、30 秒、5 分钟。
+- **资源限额**：`kk-studio.plugins.resource` 下的 `max-bytes` 默认 256 MiB，须大于 0 且不超过 1 GiB。`connect-timeout`、`request-timeout`、`upload-timeout` 默认分别为 5 秒、30 秒、5 分钟。远程下载的 GET（含等待响应头）与复制正文共用一次请求预算。超时后取消在途请求或关闭响应体，不继续上传。
 
 ### 暂存与移交
 

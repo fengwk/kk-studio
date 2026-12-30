@@ -465,7 +465,7 @@ PK 表示主键，FK 表示外键，CAS 表示比较预期版本后才写入。�
 | --- | --- | --- | --- |
 | `owner_user_id` | `bigint` | 复合 PK，FK `studio_user`，正数 | 配置所属用户 ID |
 | `plugin_id` | `varchar(64)` | 复合 PK | 无外键：插件安装身份存于 classpath，不存于 PostgreSQL |
-| `config` | `jsonb` | `NOT NULL` | 按插件 Schema 归一化的普通配置 JSON 对象，文本表示不超过 64 KiB |
+| `config` | `json` | `NOT NULL` | 按插件 Schema 归一化的普通配置 JSON 对象，文本表示不超过 64 KiB |
 | `version` | `bigint` | `NOT NULL` | 乐观锁与配置版本号（CAS） |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最近更新时间 |
@@ -476,7 +476,7 @@ PK 表示主键，FK 表示外键，CAS 表示比较预期版本后才写入。�
 | --- | --- | --- | --- |
 | `owner_user_id` | `bigint` | 复合 PK，FK `studio_user`，正数 | 凭据所属用户 ID |
 | `plugin_id` | `varchar(64)` | 复合 PK | 无外键：插件安装身份存于 classpath，不存于 PostgreSQL |
-| `payload` | `jsonb` | `NOT NULL` | 凭据载荷 JSON 对象；与普通配置隔离存储，接口与日志绝不回显 |
+| `payload` | `json` | `NOT NULL` | 凭据载荷 JSON 对象；与普通配置隔离存储，接口与日志绝不回显 |
 | `auth_kind` | `varchar(16)` | `NOT NULL` | 凭据认证策略种类：STATIC_KEY 静态密钥不刷新，INTERACTIVE 交互凭据按策略刷新 |
 | `region` | `varchar(64)` | 可空 | 外部路由区域（如 CN / EN），仅作路由不作凭据种类判定 |
 | `expires_at` | `timestamptz(3)` | 可空 | 访问令牌过期时刻（仅 INTERACTIVE） |

@@ -20,12 +20,14 @@ HTTP Jackson 3 mapper 生成，漂移在 CI 中失败。生成器与产物测试
 Java 侧是 `@JsonTypeInfo` 密封接口（如交互、上传）时，生成器直接生成带判别字面量的子类型与联合；
 `shared/api/contracts/*` 只保存生成物之外的客户端辅助别名、视图、工厂与事件载荷，其余代码直接从生成物导入，不手改生成物。
 
+`API_RESPONSE_TYPES` 从返回类型生成 `void`、`text`、`blob` 标记。请求器默认读取 JSON；需要数据的路由不能用无正文成功响应代替。保存技能仓库时空选集删除的 204 由请求器单独处理。
+
 ## 控制协议与样例
 
 控制协议源文件位于 [protocol/](../../../../server/platform/daemon-server/src/main/protocol/)：`control.proto` 定义通用消息和 Envelope，`host.proto` 定义能力宿主共享消息，`host_configuration.proto` 定义能力配置请求与结果，其余文件由各能力拥有。Java 由 Maven 的官方 protoc 在编译期生成；同一组 proto 生成 Go 与浏览器 TypeScript 模块。`environment/scripts/check-generated.sh` 用相同生成器重跑并比较
 生成结果；Go golden round-trip 测试校验所有 Envelope 样例。原始注册握手 protobuf 样例位于
 [golden/register](../../../../server/platform/daemon-server/src/main/protocol/golden/register)，由 `protoc --encode` 从同目录的
-textproto 输入生成。同样方式生成 [golden/local-turn](../../../../server/platform/daemon-server/src/main/protocol/golden/local-turn) 中的 Local 回合控制与 `agent-turn` 样例，以及基础环境配置 [golden/environment-config.bin](../../../../server/platform/daemon-server/src/main/protocol/golden/environment-config.bin)（输入为同目录的 `environment-config.textproto`）。`write.sh` 更新这些样例，`check.sh` 在临时目录生成并比较，不修改工作树。
+textproto 输入生成。同样方式生成 [golden/local-turn](../../../../server/platform/daemon-server/src/main/protocol/golden/local-turn) 中的 Local 回合控制与 `agent-turn` 样例，以及基础环境配置 [golden/environment-config.bin](../../../../server/platform/daemon-server/src/main/protocol/golden/environment-config.bin)（输入为同目录的 `environment-config.textproto`）。所有浏览器协议文件写入成功后，写模式会清理已没有对应 `.proto` 的受管 `*_pb.ts`。`write.sh` 更新这些样例，`check.sh` 在临时目录生成并比较，不修改工作树。
 
 ## 能力契约与版本
 

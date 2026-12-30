@@ -221,7 +221,7 @@ flowchart TD
 | `thread search QUERY [--in SCOPE] [--from ENTRY] [--limit N]` | 按消息文本搜索，查询最多 1024 UTF-8 字节。缺省当前公开分支；`SCOPE` 可为公开分支、会话、分组（含子树）ID 或 `topics`（本空间目录）。明确指定不可见目标时不回退到更广范围。 |
 | `thread settings [T]` | 查看目标分支可用 Agent 和模型设置，用于选择送入下一回合的设置。 |
 | `thread jobs [T]` | 查询可见作业及当前控制，供 `cancel-job` 使用。 |
-| `thread interactions [T]` | 列出可代办的待审批和待回答交互，供下列交互命令使用。 |
+| `thread interactions [T] [--cursor CURSOR]` | 列出可代办的待审批和待回答交互，每页最多 100 项。`hasMore` 为真时，把返回的 `nextCursor` 原样作为同一分支下次查询的 `--cursor`；末页不返回 `nextCursor`。每页都重新核对资格。 |
 
 历史和搜索返回 `{items,nextFrom,omitted}`，默认 20，范围 1–100；续页使用 `nextFrom`，不是自行选页末（历史页显示顺序和翻页方向相反）。最多 32 KiB，`BYTE_LIMIT` 表示按响应体积截页；范围过大或历史扫描超限返回 `SCAN_LIMIT`，应缩小查询范围。搜索最多覆盖 128 个候选分支；目录范围还受分组和会话个数限制。
 

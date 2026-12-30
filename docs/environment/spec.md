@@ -25,9 +25,11 @@
 2. 没有活动更新时，按 ID 查进程内回执缓存（最多 8 项），同参数重发回执，改参数报错。未命中且目标就是当前版本时只报告状态。
 3. 正在恢复或观察受管更新、有受保护的调用、IDE 命令、视图、清理或数据流占用，或未配置受管更新时返回 `UPDATE_FAILED`。接受后报告 `UPDATE_ACCEPTED`。`UPDATE_PREPARED` 仅表示已准备交接，在失败或进程退出前仍占用更新名额。
 
+Linux 和 macOS 安装器在停服等待、归档暂存、发布和恢复等步骤复核安装锁助手。检查发现失锁就停止修改受管目录，保留可能属于继任者的事务，释放本次私有资源。检查点不能保证单个系统命令执行期间助手始终存活。
+
 **外层更新任务与官方结果隔离**：`last-operation.json` 只由持外层安装锁的官方安装流程发布。外层瞬时任务（Unix `run.sh`、Windows 一次性计划任务脚本）自身失败（如等待更新许可超时或安装器非零退出）时不改写 `last-operation.json`，而是写入卡片目录下的 `.update-job-<operationId>.json`：
 
-- 文件为不超过 **4096** 字节的 JSON，字段为 `operationId`、`type:"update"`、`targetVersion`、`phase:"job"`、`result:"failed"`、`time`（Unix 毫秒时间戳）和 `errorCode:"installer"`。通过私有临时文件原子重命名发布（Unix 权限 `0600`，Windows 继承卡片私有目录 ACL），发布失败清理临时文件。文件保留在卡片目录供本机诊断。Daemon 准备新更新作业前清理历史诊断文件：按修改时间保留最近 **8** 份 `.update-job-<规范小写 UUID>.json` 普通文件（同修改时间按文件名升序保留在前），删除修改时间超过 **24 小时**且名称含 `.json.tmp.` 的普通临时文件；清理失败只记固定警告日志，不阻止更新。外层任务退出时清理的是系统临时目录下的独立任务工作目录。
+- 文件为不超过 **4096** 字节的 JSON，字段为 `operationId`、`type:"update"`、`targetVersion`、`phase:"job"`、`result:"failed"`、`time`（Unix 毫秒时间戳）和 `errorCode:"installer"`。通过私有临时文件原子重命名发布（Unix 权限 `0600`，Windows 继承卡片私有目录 ACL），发布失败清理临时文件。文件保留在卡片目录供本机诊断。Daemon 准备新更新作业前清理历史诊断文件：按修改时间保留最近 **8** 份 `.update-job-<规范小写 UUID>.json` 普通文件（同修改时间按文件名升序保留在前），只删除修改时间超过 **24 小时**、以前述规范文件名加 `.tmp.` 和随机后缀命名的普通临时文件（后缀为 8 位 ASCII 字母或数字，或 32 位小写十六进制）；清理失败只记固定警告日志，不阻止更新。外层任务退出时清理的是系统临时目录下的独立任务工作目录。
 - 写入前检查：`operationId` 为小写 UUID、`targetVersion` 匹配 `[0-9A-Za-z._+-]{1,64}`（Unix 脚本显式校验）、卡片目录存在（Unix 还要求不是符号链接）、不存在受管更新标记（Unix `.work/managed-transaction`，Windows `.work/managed-upgrade`），且 `last-operation.json` 尚无相同 `operationId` 的记录。已存在同 ID 记录或受管标记时跳过写入；迟到失败不会覆盖较新的安装结果。
 
 **失败监视优先级**：原 Daemon 在准备交接后按每秒一次的周期监视同一 `operationId`，命中以下任一条件即停止监视：
@@ -52,6 +54,10 @@
 | **LocalAgent 探测与执行** | 运行时探测最多 4 路并发、每项 3 秒、响应 ≤ 8 KiB；模型、原生目录查询各 12 秒，响应分别 ≤ 128 KiB、2 MiB；`localAgent.maxConcurrentSessions` 默认 4，范围 1–128，越界返回 `VALIDATION_FAILED`；桥接单帧上限 8 MiB |
 | **LocalAgent 桥接任务缓存** | 任务 ID 非空且 ≤ **256** UTF-8 字节；前台晋升元数据缓存与近期终态缓存各最多 **1024** 项；存活、前台缓存、终态缓存与淘汰标记四类身份合计最多 **65536** 个；模型名 ≤ **8 KiB**、报告与错误 ≤ **16 KiB**（均按字节首尾裁剪），标题与活动 ≤ **200** 码点 |
 | **LocalAgent 账本** | 按本地运行 ID 持久化 `local-turns/<runId>.json`：最多 **128** 条记录、未 ACK 正文预算 **1 MiB**、单份元数据硬上限 **4 MiB**、非活跃保留 **24 小时**；单条工具输出入库裁剪 ≤ **16 KiB** 文本且不存图片 base64；`ATTACH(seal_if_unstarted)` 区分 `DEFINITIVE_REJECTION` / `SEALED` / `PRE_PROCESS_FAILURE` |
+
+### Linux 与 macOS 进程结算
+
+[进程监督器](../../environment/internal/native/process_posix.go)在清理状态目录前保存退出结果。进程结算后再次 `Wait` 返回该结果的独立副本。等待进程范围清空时，最后一次等待结束后再检查一次成员状态，已退出的不报超时；仍未清空时不追加等待或发送信号。
 
 ### Windows 进程等待与终止
 
@@ -186,7 +192,7 @@ flowchart TD
 
 ## 视图发布与恢复
 
-[新建视图](../../environment/internal/ide/view_open.go)先写 `<viewId>.code-workspace`；未指定目录时文件夹列表为空，不替换成宿主主目录。注册回执必须是打开状态，绑定代次和工作区文件路径均匹配。发布前在锁内再次检查崩溃计数和当前 code-server 进程代次，即使退出回调尚未到达也不能发布已失效的会话。
+[新建视图](../../environment/internal/ide/view_open.go)先写 `<viewId>.code-workspace`；未指定目录时文件夹列表为空，不替换成宿主主目录。并发启动者共享启动过程；迟醒的等待者可能取得后来启动的有效会话。新建和恢复都在取得会话后、注册前复核崩溃计数，并固定到该会话的进程代次，不为注册另启进程或接入替代进程。注册回执必须是打开状态，绑定代次和工作区文件路径均匹配。发布前在锁内再次检查崩溃计数和当前 code-server 进程代次，即使退出回调尚未到达也不能发布已失效的会话。
 
 - **注册失败**：发现换代返回 `BUSY`；同代无注册错误但回执不符返回 `CLEANUP_FAILED`。仅在原进程仍有效时尝试丢弃式关闭。若清理返回时崩溃计数已变，以崩溃恢复结果为准：恢复完成且清理已确认时保留工作区描述文件供草稿恢复，不因迟到的失败重建关闭记录；恢复仍在进行或未确认清理时保留关闭中记录并发出 `cleanup-failed`。
 - **恢复应答丢失**：查原生登记表，要求进程未换代、视图 ID 相同、状态打开且路径相符。新绑定代次可按当前视图状态提交，旧代次则取消待切换状态并返回注册错误。无法确认时标为关闭中且清理失败，发出 `cleanup-failed`。见[注册和重绑竞态测试](../../environment/internal/ide/service_test.go)。
