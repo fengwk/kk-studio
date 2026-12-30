@@ -38,7 +38,7 @@ import java.util.Set;
 
 /**
  * 测试意图：验证 variant native protocolOptions 在 OpenAI Chat 请求体上的合并契约——官方顶层能力无损透传、运行时所有权字段冲突拒绝、 {@code
- * stream_options} / {@code tools} 合并与 prefix hash 一致，以及 reasoning 字段在 native 与 runtime 之间的归属切换。
+ * stream_options} / {@code tools} 合并，以及 reasoning 字段在 native 与 runtime 之间的归属切换。
  */
 class OpenAiChatProtocolOptionsTest {
 

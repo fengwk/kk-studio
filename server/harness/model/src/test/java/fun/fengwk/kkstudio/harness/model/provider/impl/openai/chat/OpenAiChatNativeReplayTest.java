@@ -53,8 +53,8 @@ import java.util.Set;
 
 /**
  * 测试意图：验证 provider 原生 assistant message 的累积与 replay 语义——delta 的字符串/对象/标量按规则合并，audio 仅回放 id，
- * function_call、未来字段在 affinity 匹配时经次轮编码器原样 opaque 回放（跨 system/date 前缀变化不丢失），affinity 失配时退回 语义编码，而
- * malformed payload 或 known 字段与 durable 不一致时无论 affinity 是否匹配都必须 INVALID_REQUEST。
+ * function_call 和未来字段在原生回放时不受 system/date 前缀变化影响。仅在成功重建原生消息后校验其结构及与 durable 的一致性， 校验失败时返回
+ * INVALID_REQUEST。affinity 失配时直接退回语义编码。
  */
 class OpenAiChatNativeReplayTest {
 
@@ -610,7 +610,7 @@ class OpenAiChatNativeReplayTest {
     assertEquals("Hello", legacyAsst.path("content").asString(""));
     assertFalse(legacyAsst.has("function_call"));
 
-    // 3. reasoning_content 即使与 durable thinking 一致，也不跨 affinity 转移；可读思考改以带来源标记的普通文本保留
+    // 3. affinity 失配时不回放 reasoning_content，直接按块顺序拼接可读思考与正文
     ObjectNode reasoningPayload = MAPPER.createObjectNode();
     reasoningPayload.put("role", "assistant");
     reasoningPayload.put("content", "Hello");
@@ -712,9 +712,9 @@ class OpenAiChatNativeReplayTest {
     }
   }
 
-  /** affinity 失配（不同 provider、连接 generation 或 wire 模型）时普通思考降级为带来源标记的语义文本，不跨边界转移原生字段。 */
+  /** provider 名称或 wire 模型变化时，可读思考并入 content，不再发送 reasoning_content。 */
   @Test
-  @DisplayName("affinity 变化时普通思考降级为带标记的语义文本")
+  @DisplayName("affinity 失配时可读思考与正文按块顺序直接拼接")
   void fallsBackPlainReasoningAcrossAffinityChanges() throws Exception {
     ProviderMessage user =
         new ProviderMessage(ProviderMessageRole.USER, List.of(new ProviderTextBlock("Hi")));
