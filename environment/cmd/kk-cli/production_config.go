@@ -2,11 +2,9 @@ package main
 
 import (
 	"context"
-	"errors"
 	"sync"
 	"sync/atomic"
 
-	"github.com/fengwk/kk-studio/environment/internal/config"
 	"github.com/fengwk/kk-studio/environment/internal/hostmcp"
 	"github.com/fengwk/kk-studio/environment/internal/protocol"
 	"google.golang.org/protobuf/proto"
@@ -92,12 +90,4 @@ func configureMCP(ctx context.Context, payload []byte, applier *capabilityConfig
 		manager.Publish(wire.Servers)
 		return "", ""
 	})
-}
-
-func configurationField(err error, fallback string) string {
-	var validation *config.EnvironmentConfigError
-	if errors.As(err, &validation) && validation.Field != "" {
-		return validation.Field
-	}
-	return fallback
 }

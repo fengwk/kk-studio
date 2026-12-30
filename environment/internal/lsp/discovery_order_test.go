@@ -2,7 +2,6 @@ package lsp
 
 import (
 	"testing"
-
 )
 
 // Verifies configured declaration order selects the first extension match.

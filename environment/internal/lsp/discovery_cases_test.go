@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-
 )
 
 // Covers extension case folding, multi-extension matches, and extensionless files.

@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-
 )
 
 // Verifies support states distinguish unsupported, unavailable, and installed servers.
