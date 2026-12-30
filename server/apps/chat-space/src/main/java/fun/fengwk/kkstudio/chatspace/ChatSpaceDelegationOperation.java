@@ -11,7 +11,6 @@ import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations;
 
 import java.util.List;
 import java.util.Objects;
-import java.util.UUID;
 import java.util.function.BooleanSupplier;
 
 /** Shared strict failure mapping for explicit delegation CLI operations. */
@@ -35,11 +34,14 @@ public abstract class ChatSpaceDelegationOperation implements ExecutionOperation
       Execution execution,
       List<String> args,
       String operationId,
-      UUID executionId,
+      Long executionId,
       PluginTransfer transfer,
       BooleanSupplier authorized) {
     if (transfer != null) {
       return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS);
+    }
+    if (!authorized.getAsBoolean()) {
+      return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
     }
     return run(execution, args, authorized);
   }
