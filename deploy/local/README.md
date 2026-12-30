@@ -1,18 +1,15 @@
 # 本地栈：App、PostgreSQL 与 MinIO
 
-一条命令在本机拉起可用的 Studio：[compose.yaml](compose.yaml) 里的 `app` 由
-[Dockerfile](Dockerfile) 构建成 Spring Boot Fat JAR 镜像，同时服务 UI、API 和 SPA
-fallback；`postgres` 保存关系数据；`minio` 提供 S3 兼容对象存储，`minio-init`
-创建私有 bucket；Environment Daemon 独立安装。
+想在自己的电脑上试用 Studio，用 [Docker Compose](compose.yaml) 启动本地栈即可打开登录页。默认配置带公开测试账号，只能在隔离的开发环境中使用。
 
-创建会话需要可用的 Agent、已就绪的执行环境和该机器上已有的工作目录。如果没有可用的共享环境，先在目标机器上安装 [Environment Daemon](../../docs/operations/environment-daemon.md)。Daemon 以启动账号的权限操作真实文件，工作目录不是沙箱。
+要发出第一条消息，还需要 Agent 和已就绪的执行环境。可以让 Studio 在环境中自动创建托管目录，也可以使用已有目录。没有共享环境时，另在目标机器上安装[守护进程（Daemon）](../../docs/operations/environment-daemon.md)。它以启动账号的权限操作真实文件，工作目录不是沙箱。
 
 隔离测试栈、双节点部署和反向代理见[部署与运行](../../docs/operations/deployment.md)。
 
 ## 前置条件
 
-- Docker Engine 与 Docker Compose v2（`docker compose version` 可用）。
-- 首次构建需要拉取镜像并下载 Maven 与 npm 依赖。
+- 准备好[仓库源码](../../README.md#快速开始)。在本机终端运行 `docker version`，应能看到客户端和服务端版本；`docker compose version` 应显示支持 `up --wait` 的 Compose v2 版本。
+- 首次构建需要 BuildKit 和网络访问：拉取镜像、下载 Maven 与 npm 依赖、Ubuntu 软件包和 code-server 归档。宿主机不需要 JDK、Maven 或 npm。
 - 默认宿主端口 `8080`、`8081`、`5432`、`9000` 未被占用。
 
 MinIO 镜像的平台限制与源码许可见
@@ -26,31 +23,51 @@ MinIO 镜像的平台限制与源码许可见
 docker compose -f deploy/local/compose.yaml up -d --build --wait
 ```
 
-`--wait` 会等到 PostgreSQL 与 MinIO 的 `healthcheck` 变为 `healthy`、一次性的
-`minio-init` 成功退出（`app` 以 `service_completed_successfully` 等待它），以及 `app` 的
-`curl http://127.0.0.1:8080/actuator/health` 通过。镜像通过 BuildKit 并行多阶段构建分别产出
-前端构建产物（来自 [`client/web`](../../client/web/package.json)）与共享 IDE 静态资源，再执行
-`mvn -f server/pom.xml -Pdistribution -pl web -am -DskipTests -B -ntp -Dkk-studio.frontend.dist=/build/frontend-dist -Dkk-studio.ide.static=/build/ide-static package` 将前端嵌入
-`BOOT-INF/classes/static`、IDE 静态资源嵌入 `BOOT-INF/classes/ide-static`，本机不需要安装 JDK、Maven 或 npm。这两个目录属性缺少任一个时 `-Pdistribution` 直接失败。
+`--wait` 在等什么？箭头表示启动依赖。若启动失败，沿图找到第一个未达到预期状态的服务。
 
-验证并打开界面：
+```mermaid
+---
+title: 启动依赖
+---
+flowchart TD
+  M[MinIO 健康] --> I[创建私有存储桶]
+  I -->|成功退出| A[启动 app]
+  M --> A
+  P[PostgreSQL 健康] --> A
+  A --> H[应用健康检查通过]
+```
+
+检查容器和宿主端口。`ps -a` 应显示 `postgres`、`minio` 和 `app` 为 `healthy`，一次性的 `minio-init` 为 `Exited (0)`。没有安装 `curl` 时也可用浏览器打开健康检查地址，确认 `status` 为 `UP`。
 
 ```bash
+docker compose -f deploy/local/compose.yaml ps -a
 curl -fsS http://127.0.0.1:8080/actuator/health
 ```
 
-浏览器访问 <http://127.0.0.1:8080/>。主站和 IDE 使用 HTTP 时必须同主机、不同端口，`localhost` 与 `127.0.0.1` 不能混用。新库没有 Provider、模型或 Agent。登录后按[完成第一次对话](../../README.md#完成第一次对话)准备 Agent 和环境，再进入协作空间新建会话。
+浏览器访问 <http://127.0.0.1:8080/>。默认新库的用户名和密码均为 `kkstudio`。登录后按[完成第一次对话](../../README.md#完成第一次对话)准备 Agent 和环境。
 
-查看状态与日志：
+状态异常时，先看对应服务的日志，再对照[常见问题](#常见问题)。下面第二条命令持续跟踪应用日志，按 `Ctrl+C` 只退出跟踪，不停止服务。
 
 ```bash
-docker compose -f deploy/local/compose.yaml ps
+docker compose -f deploy/local/compose.yaml logs --tail=100 postgres minio minio-init app
 docker compose -f deploy/local/compose.yaml logs -f app
-docker compose -f deploy/local/compose.yaml logs -f postgres
-docker compose -f deploy/local/compose.yaml logs -f minio
 ```
 
+### 构建失败时核对输入
+
+[Dockerfile](Dockerfile) 分阶段构建 [Web 前端](../../client/web/package.json)、共享 IDE 静态资源和 Java 模块，最后在 JDK 21 构建容器中执行：
+
+```bash
+mvn -f server/pom.xml -Pdistribution -pl web -am -DskipTests -B -ntp \
+  -Dkk-studio.frontend.dist=/build/frontend-dist \
+  -Dkk-studio.ide.static=/build/ide-static package
+```
+
+这是镜像内部步骤，不用在宿主机重复执行。[打包配置](../../server/web/pom.xml)要求前端目录包含 `index.html` 且 IDE 静态目录存在，否则构建失败。两者分别进入 Spring Boot Fat JAR 的 `BOOT-INF/classes/static` 和 `BOOT-INF/classes/ide-static`。`app` 同时提供页面、前端路由回退和 API，无需单独启动前端。
+
 ## 地址与端口
+
+本地 HTTP 下，主站和 IDE 地址必须同主机名、不同端口。默认从 `127.0.0.1:8080` 登录，再从会话打开 IDE；不要把主站换成 `localhost` 而让 IDE 仍用 `127.0.0.1`。
 
 | 资源 | 地址 |
 | --- | --- |
@@ -58,15 +75,14 @@ docker compose -f deploy/local/compose.yaml logs -f minio
 | 独立 IDE Origin | <http://127.0.0.1:8081/>（映射到容器内 `8080`） |
 | Catalog API | <http://127.0.0.1:8080/api/platform/providers> 等 |
 | Health | <http://127.0.0.1:8080/actuator/health> |
-| PostgreSQL | `jdbc:postgresql://localhost:5432/kk_studio`（用户 / 密码 `kk_studio`） |
-| MinIO S3 API | <http://localhost:9000> |
+| PostgreSQL | `jdbc:postgresql://127.0.0.1:5432/kk_studio`（用户 / 密码 `kk_studio`） |
+| MinIO S3 API | <http://127.0.0.1:9000> |
 
 容器内端口固定（`app` `8080`、PostgreSQL `5432`、MinIO `9000`），只有宿主绑定和映射可改。
 
 ## 配置
 
-改宿主映射只影响浏览器、curl 和本地 PostgreSQL 客户端；`app` 始终经 Compose 网络连接
-`postgres:5432` 与 `minio:9000`。
+例如主站端口冲突时，在 Bash 中执行 `export KK_STUDIO_APP_PORT=18000`，在同一终端重新执行启动命令，然后用 `http://127.0.0.1:18000/` 和相应的健康检查地址验证。后续启动也要沿用相同设置。宿主端口改变后，`app` 仍经 Compose 网络连接 `postgres:5432` 与 `minio:9000`。
 
 | 变量 | 默认 | 含义 |
 | --- | --- | --- |
@@ -91,8 +107,10 @@ docker compose -f deploy/local/compose.yaml logs -f minio
 
 ## 数据与 Flyway
 
-PostgreSQL 是唯一 durable 数据库。空库由 `app` 在 `dev` profile 下用 Flyway 执行
-[V1__schema.sql](../../server/schema/src/main/resources/db/migration/V1__schema.sql) 和 disposable seed，使用 `kkstudio` / `kkstudio` 登录。不预置 Provider、模型或 Agent，首次打开 Studio 时按引导添加。已执行版本记录在 `flyway_schema_history`。Compose 卷键为 `kk-studio-postgres`、`kk-studio-minio` 与
+PostgreSQL 保存业务数据，MinIO 保存附件和媒体对象。默认 `dev` 配置下，`app` 用数据库迁移工具 Flyway 在空库执行
+[V1__schema.sql](../../server/schema/src/main/resources/db/migration/V1__schema.sql) 并写入测试管理员，不预置模型服务商、模型或 Agent。已执行版本记录在 `flyway_schema_history`。
+
+Compose 卷键为 `kk-studio-postgres`、`kk-studio-minio` 与
 `kk-studio-execution-exits`（App 实例独占的写前日志目录，不与其它实例共享）；
 默认 project `kk-studio-local` 下的 Docker 卷名分别为
 `kk-studio-local_kk-studio-postgres`、`kk-studio-local_kk-studio-minio` 与
@@ -117,27 +135,27 @@ schema 差异。需要恢复或建立空库时按[部署维护流程](../../docs
 
 ## 停止与清理
 
-```bash
-# 停止：删除容器与宿主端口映射，保留 PostgreSQL 与 MinIO 命名卷
-docker compose -f deploy/local/compose.yaml down
+先结束任务并保存文件。日常停机用以下命令删除容器与宿主端口映射，保留三个命名卷。`app` 的停止宽限期为 120 秒，请等待命令结束。独立安装的 Daemon 不受 Compose 管理。
 
-# 仅在确认本栈全部数据可丢弃后：删除 PostgreSQL、MinIO 与 execution-exits 三个命名卷
-docker compose -f deploy/local/compose.yaml down -v
+```bash
+docker compose -f deploy/local/compose.yaml down
+docker compose -f deploy/local/compose.yaml ps -a
 ```
 
-`down -v` 没有额外确认提示，会同时删除数据库与对象存储数据；没有独立备份就无法恢复。
-它不是升级或连接排错的默认步骤。下次启动从空数据重新执行 Flyway 与 bucket 初始化。
-确认没有残留监听（按当前配置的宿主端口核对，Linux 默认 8080/8081/5432/9000）：
+列表应不再显示本项目的容器。Linux 上还可检查原端口是否仍有监听（按实际映射调整）：
 
 ```bash
-docker compose -f deploy/local/compose.yaml ps -a
 ss -ltnp '( sport = :8080 or sport = :8081 or sport = :5432 or sport = :9000 )'
 ```
+
+**仅在确认本项目全部数据可丢弃时**，才用 `docker compose -f deploy/local/compose.yaml down -v`。它不再询问确认，会删除 PostgreSQL、MinIO 和退出确认卷，没有独立备份就无法恢复。下次启动从空库重新执行 Flyway 并初始化存储桶。不要用它升级或排查连接问题。
 
 ## 常见问题
 
 | 现象 | 处理 |
 | --- | --- |
+| `minio-init` 非零退出 | 检查 `minio` 是否健康，再查 `minio-init` 日志及存储桶、凭据配置；初始化失败会阻止 `app` 启动 |
+| 主站能登录，IDE 打不开 | 核对环境是否就绪、`KK_STUDIO_IDE_ORIGIN` 的主机名是否与主站一致、端口是否匹配 IDE 宿主映射 |
 | `--wait` 超时，`app` 一直 unhealthy | 先看 `docker compose -f deploy/local/compose.yaml logs app postgres`；确认 PostgreSQL health 通过后再看 `/actuator/health` |
 | 宿主端口被占用 | 用 `KK_STUDIO_APP_PORT` / `KK_STUDIO_IDE_PORT` / `KK_STUDIO_PG_PORT` / `KK_STUDIO_S3_PORT` 改映射，避免影响其它栈 |
 | 浏览器里图片或附件加载失败 | 检查 `KK_STUDIO_S3_PUBLIC_HOST` 是否可从浏览器访问，预签名 URL 使用该主机名 |
