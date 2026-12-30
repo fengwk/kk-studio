@@ -29,6 +29,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.jdbc.core.namedparam.SqlParameterSource;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.support.JdbcTransactionManager;
@@ -52,6 +55,7 @@ import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleRunDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleTargetDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ScheduleTriggerDTO;
+import fun.fengwk.kkstudio.chatspace.schedule.ScheduleDefinition;
 import fun.fengwk.kkstudio.chatspace.schedule.ScheduleRunOutcome;
 import fun.fengwk.kkstudio.chatspace.schedule.ScheduleTargetType;
 import fun.fengwk.kkstudio.chatspace.schedule.ScheduleTriggerFrequency;
@@ -141,12 +145,14 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.IntStream;
 
 @Testcontainers
@@ -158,6 +164,8 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
 
   private AnnotationConfigApplicationContext context;
   private JdbcClient jdbc;
+  private final AtomicInteger definitionsRead = new AtomicInteger();
+  private final List<Long> reservations = new CopyOnWriteArrayList<>();
   private Instant scheduleNow;
   private AgentRuntimeReader agentRuntimes;
   private EnvironmentHostQueries hostQueries;
@@ -233,10 +241,30 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
         WorkspaceVersions.class,
         () -> new PostgresqlWorkspaceVersions(JdbcClient.create(dataSource)));
     // Control only schedule decisions; work claims and leases still use PostgreSQL time.
+    var scheduleJdbc =
+        new NamedParameterJdbcTemplate(dataSource) {
+          @Override
+          public <T> List<T> query(String sql, SqlParameterSource params, RowMapper<T> mapper) {
+            var rows = super.query(sql, params, mapper);
+            if (!rows.isEmpty() && rows.getFirst() instanceof ScheduleDefinition) {
+              definitionsRead.addAndGet(rows.size());
+            }
+            return rows;
+          }
+        };
     context.registerBean(
         ChatSpaceScheduleRepository.class,
         () ->
-            new ChatSpaceScheduleRepository(JdbcClient.create(dataSource)) {
+            new ChatSpaceScheduleRepository(JdbcClient.create(scheduleJdbc)) {
+              @Override
+              boolean reserve(Long actor, Long spaceId, UUID key, Long id, String hash) {
+                boolean inserted = super.reserve(actor, spaceId, key, id, hash);
+                if (inserted) {
+                  reservations.add(id);
+                }
+                return inserted;
+              }
+
               @Override
               Instant now() {
                 return scheduleNow == null ? super.now() : scheduleNow;
@@ -440,17 +468,38 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     assertEquals(List.of(row), schedules.list(actor, space));
     assertEquals(response, cli.scheduleInfo().execute(admitted(execution, List.of(id))));
     var other = create(once("2099-01-01"));
+    var third = create(once("2099-01-01"));
+    assertEquals(List.of(row, other, third), schedules.list(actor, space));
+    definitionsRead.set(0);
     var page =
         json.readTree(
             cli.scheduleList()
                 .execute(admitted(execution, List.of("--limit", "1")))
                 .getResultJson());
+    assertEquals(2, definitionsRead.getAndSet(0));
+    assertEquals(1, page.path("items").size());
     assertEquals(created, page.path("items").path(0));
     assertEquals(id, page.path("nextFrom").stringValue());
     var next =
         json.readTree(
-            cli.scheduleList().execute(admitted(execution, List.of("--from", id))).getResultJson());
+            cli.scheduleList()
+                .execute(admitted(execution, List.of("--from", id, "--limit", "1")))
+                .getResultJson());
+    assertEquals(2, definitionsRead.getAndSet(0));
+    assertEquals(1, next.path("items").size());
     assertEquals(other.id().toString(), next.path("items").path(0).path("id").stringValue());
+    assertEquals(other.id().toString(), next.path("nextFrom").stringValue());
+    var last =
+        json.readTree(
+            cli.scheduleList()
+                .execute(
+                    admitted(execution, List.of("--from", other.id().toString(), "--limit", "1")))
+                .getResultJson());
+    assertEquals(1, definitionsRead.get());
+    assertEquals(1, last.path("items").size());
+    assertEquals(third.id().toString(), last.path("items").path(0).path("id").stringValue());
+    assertFalse(last.has("nextFrom"));
+    schedules.delete(actor, space, third.id(), third.version());
     schedules.delete(actor, space, other.id(), other.version());
     assertEquals(
         ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
@@ -1916,9 +1965,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
   @Test
   void rolledBackCreateReleasesReservedKeyForCorrectedDraft() {
     UUID key = UUID.randomUUID();
-    var invalid =
-        new ChatSpaceScheduleDraftDTO(
-            "Bad zone", "input", true, once("2099-01-01"), "no/such-zone", agent, continueTarget());
+    var invalid = draft("corrected", once("2000-01-01"), continueTarget());
     assertEquals(
         "INVALID_SCHEDULE",
         assertThrows(DomainException.class, () -> schedules.create(actor, space, key, invalid))
@@ -1930,8 +1977,14 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
             .query(Long.class)
             .single());
 
+    assertEquals(1, reservations.size());
+    assertNull(workDue(reservations.getFirst()));
+    assertEquals(List.of(), schedules.list(actor, space));
     var valid = draft("corrected", once("2099-01-01"), continueTarget());
     var created = schedules.create(actor, space, key, valid);
+    assertEquals(created, schedules.create(actor, space, key, valid));
+    assertEquals(2, reservations.size());
+    assertEquals(created.nextDueAt(), workDue(created.id()));
     assertEquals(List.of(created), schedules.list(actor, space));
   }
 

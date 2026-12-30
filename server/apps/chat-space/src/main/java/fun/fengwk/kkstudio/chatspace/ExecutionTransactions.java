@@ -170,11 +170,7 @@ final class ExecutionTransactions {
           () -> {
             var page = request.get();
             int limit = page.limit();
-            var rows =
-                schedules.list(actor, space).stream()
-                    .filter(s -> page.from() == null || s.id() > page.from())
-                    .limit(limit + 1L)
-                    .toList();
+            var rows = schedules.list(actor, space, page.from(), limit + 1);
             return result.apply(
                 rows.size() <= limit
                     ? new SchedulePage(rows, null)

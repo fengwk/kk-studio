@@ -128,6 +128,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -1154,15 +1155,22 @@ class ChatSpaceDelegationPostgresIntegrationTest {
             admitted(s.execution(), sendArgsWithKey(s, target.threadId(), UUID.randomUUID()))));
     ChatSpaceDelegationLedger.Entry row = ledger.listBySourceControl(s.control()).getFirst();
 
-    AtomicBoolean sawTransaction = new AtomicBoolean(false);
+    var queued = new CountDownLatch(1);
+    var states = new ArrayList<String>();
     HarnessPlacementQuery observing =
         new HarnessPlacementQuery(jdbc) {
           @Override
           public Optional<CommandProgress> commandBySequence(Long threadId, long sequence) {
-            if (TransactionSynchronizationManager.isActualTransactionActive()) {
-              sawTransaction.set(true);
+            assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
+            assertEquals(target.threadId(), threadId);
+            assertEquals(row.targetSequence(), sequence);
+            var progress = super.commandBySequence(threadId, sequence);
+            String state = progress.orElseThrow().state();
+            states.add(state);
+            if (state.equals("QUEUED")) {
+              queued.countDown();
             }
-            return super.commandBySequence(threadId, sequence);
+            return progress;
           }
         };
     ChatSpaceDelegationService svc =
@@ -1189,16 +1197,26 @@ class ChatSpaceDelegationPostgresIntegrationTest {
             String.valueOf(row.commandKey()),
             "--timeout",
             "10");
-    CompletableFuture<ExecutionResult> pending =
-        CompletableFuture.supplyAsync(() -> op.execute(admitted(s.execution(), args)));
-    Thread.sleep(350);
-    Long appliedEntry =
-        applyCommandWithTurnStart(target.threadId(), row.targetSequence(), row.targetControlId());
-    ExecutionResult finished = pending.get(5, TimeUnit.SECONDS);
+    Long appliedEntry;
+    ExecutionResult finished;
+    try (var pool = Executors.newSingleThreadExecutor()) {
+      var pending = pool.submit(() -> op.execute(admitted(s.execution(), args)));
+      try {
+        assertTrue(queued.await(5, TimeUnit.SECONDS));
+        appliedEntry =
+            applyCommandWithTurnStart(
+                target.threadId(), row.targetSequence(), row.targetControlId());
+        finished = pending.get(5, TimeUnit.SECONDS);
+      } finally {
+        pending.cancel(true);
+      }
+    }
     assertSuccess(finished);
-    assertFalse(sawTransaction.get());
+    assertEquals("QUEUED", states.getFirst());
+    assertEquals("APPLIED", states.getLast());
     JsonNode body = JSON.readTree(finished.getResultJson());
     assertEquals("APPLIED", body.path("status").asString());
+    assertTrue(body.path("timedOut").isBoolean());
     assertFalse(body.path("timedOut").asBoolean());
     assertEquals(row.targetControlId().toString(), body.path("controlId").asString());
     assertEquals(appliedEntry.toString(), body.path("appliedEntryId").asString());
