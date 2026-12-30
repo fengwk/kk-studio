@@ -18,7 +18,7 @@ const uiCase = 'ui.environments.page_loads'
 const sentinel = '普通回显 <sample> "quoted" | unmarked\nsecond line'
 const workspace = '/fixture/workspace'
 
-async function fixture(t, { failLogin = false, failSession = false, hostMock = false } = {}) {
+async function fixture(t, { failLogin = false, failSession = false, hostMock = false, failCleanup = false } = {}) {
   const directory = mkdtempSync(path.join(tmpdir(), 'e2e-results-only-'))
   t.after(() => rmSync(directory, { recursive: true, force: true }))
   const [spaceId, sessionId, threadId, environmentId, agentId, modelId, userId] = Array.from({ length: 7 }, (_, i) => String(101 + i))
@@ -28,6 +28,7 @@ async function fixture(t, { failLogin = false, failSession = false, hostMock = f
   let baseUrl
   let entries
   let agentRecord = null
+  let mockProvider = null
   let entryId = 200
   let trashed = false
   const confirmation = randomUUID()
@@ -57,13 +58,22 @@ async function fixture(t, { failLogin = false, failSession = false, hostMock = f
       }
       if (hostMock && url === '/api/platform/providers') return json([{ name: 'mock', credential: { configured: false } }])
       if (hostMock && url === '/api/users') return echo()
-      if (hostMock && url === '/api/platform/settings') {
+      if (failCleanup && method === 'POST' && url === '/api/platform/providers') {
+        mockProvider = { name: (await body()).name, version: '0' }
+        response.statusCode = 201
+        return json(mockProvider)
+      }
+      if (failCleanup && method === 'POST' && url === '/api/platform/models') return echo()
+      if (failCleanup && method === 'DELETE' && (url === `/api/platform/agents/${agentId}?expectedVersion=0`
+        || url === `/api/platform/providers/${mockProvider?.name}?expectedVersion=0`)) return echo()
+      if ((hostMock || failCleanup) && url === '/api/platform/settings') {
         if (method === 'GET') return json({ version: '1', backendNetwork: { allowedPrivateDestinations: '' } })
         const settings = await body()
-        if (!settings.backendNetwork.allowedPrivateDestinations) return echo()
+        if (hostMock && !settings.backendNetwork.allowedPrivateDestinations) return echo()
         return json(settings)
       }
       if (url === '/api/auth/me') return json({ id: userId })
+      if (mockProvider && url === '/api/platform/providers') return json([mockProvider])
       if (url === '/api/platform/providers') return json([{
         name: model.providerName, providerType: model.providerType, baseUrl, credential: { configured: true },
       }])
@@ -80,6 +90,7 @@ async function fixture(t, { failLogin = false, failSession = false, hostMock = f
         assert.equal(agent.defaultModelId, modelId)
         assert.equal(agent.variant, model.variant)
         agentRecord = { id: agentId, name: agent.name, driver: agent.driver, defaultModelId: modelId, variant: model.variant, version: '0' }
+        if (failCleanup) response.statusCode = 201
         return json(agentRecord)
       }
       if (url === '/api/platform/agents' && method === 'GET') return json(agentRecord ? [agentRecord] : [])
@@ -241,6 +252,21 @@ test('strict API CLI omits successful round artifacts and a synthetic upstream e
   assert.deepEqual(readdirSync(artifacts).sort(), ['error.txt', 'real-text-cache-openai_responses.json'])
   assert.match(readFileSync(path.join(latest, 'report.md'), 'utf8'), /quoted/)
 })
+
+for (const [id, resource] of [['ui.chat-space.smoke', 'providers'], ['ui.chat-space.first_send_real', 'agents']]) {
+  test(`strict UI hides nested cleanup errors: ${id}`, async t => {
+    const { directory, baseUrl, requests, errors } = await fixture(t, { failCleanup: true })
+    const preload = fileURLToPath(new URL('./resources/results-only-browser.mjs', import.meta.url))
+    const args = ['--base-url', baseUrl, '--backend-url', baseUrl, '--only', id, '--report-dir', directory]
+    const result = await run('ui-smoke.mjs', [...args, '--results-only'], ['--import', preload])
+    assert.deepEqual(errors, [])
+    assert.equal(result.code, 1, result.stderr)
+    assert.equal(requests.filter(r => r.startsWith(`DELETE /api/platform/${resource}/`)).length, 1)
+    assert.equal(result.stderr, `FAIL ${id}\n`)
+    assert.doesNotMatch(result.stdout, /quoted|UI cleanup failed/)
+    assertResults(directory, id, 'ui-summary.json', 'ui-report.md')
+  })
+}
 
 test('strict UI CLI skips both regular and failure captures and keeps only the fixed case outcome', async (t) => {
   // The controlled browser renders the loopback echo and feeds it to both error listeners.

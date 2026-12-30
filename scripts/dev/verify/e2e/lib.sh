@@ -17,6 +17,7 @@ source "$SCRIPT_DIR/../../lib/backend-jar.sh"
 WORK_DIR=${E2E_WORK_DIR:-"$REPO_ROOT/runtime/e2e"}
 STACK_COMPOSE_FILE="$SCRIPT_DIR/stack.compose.yaml"
 STACK_PROJECT="kk-studio-e2e-${UID:-$(id -u)}-$$"
+STACK_WORK_DIR="$WORK_DIR/$STACK_PROJECT"
 STACK_STARTED=false
 OWNED_BACKEND_PID=''
 OWNED_FRONTEND_PID=''
@@ -210,7 +211,7 @@ reset_e2e_database() {
 
 start_backend() {
   local java_home=$1
-  mkdir -p "$WORK_DIR"
+  mkdir -p "$STACK_WORK_DIR"
   if lsof -nP -iTCP:"$BACKEND_PORT" -sTCP:LISTEN >/dev/null 2>&1; then
     die "backend port $BACKEND_PORT is already in use; refusing to stop an unrelated process"
   fi
@@ -235,7 +236,7 @@ start_backend() {
   nohup env \
     "${test_env_unsets[@]}" \
     JAVA_HOME="$java_home" \
-    KK_STUDIO_EXIT_CONFIRMATION_DIRECTORY="$WORK_DIR/execution-exits" \
+    KK_STUDIO_EXIT_CONFIRMATION_DIRECTORY="$STACK_WORK_DIR/execution-exits" \
     KK_STUDIO_DB_URL="$KK_STUDIO_DB_URL" \
     KK_STUDIO_DB_USER="$KK_STUDIO_DB_USER" \
     KK_STUDIO_DB_PASSWORD="$KK_STUDIO_DB_PASSWORD" \
@@ -264,7 +265,7 @@ start_backend() {
 }
 
 start_frontend() {
-  mkdir -p "$WORK_DIR"
+  mkdir -p "$STACK_WORK_DIR"
   if lsof -nP -iTCP:"$FRONTEND_PORT" -sTCP:LISTEN >/dev/null 2>&1; then
     die "frontend port $FRONTEND_PORT is already in use; refusing to stop an unrelated process"
   fi
@@ -280,7 +281,7 @@ start_frontend() {
     local -a vite_args=()
     if [ "${WITH_UI:-false}" = "true" ]; then
       # Exercise immutable production assets; dev module transforms and HMR are not part of browser E2E.
-      local assets_dir="$WORK_DIR/frontend-dist"
+      local assets_dir="$STACK_WORK_DIR/frontend-dist"
       env "${test_env_unsets[@]}" "$REPO_ROOT/client/web/node_modules/.bin/vite" build \
         --outDir "$assets_dir" >>"$log_file" 2>&1 || die "Frontend build failed; see $log_file"
       vite_args=(preview --outDir "$assets_dir")

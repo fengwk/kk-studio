@@ -734,7 +734,7 @@ async function runBrowserCases({ browser, args, apiCtx, realModel, reportDir, ar
         () => apiDeleteByName(args.backendUrl, 'models', tempModelName),
         () => apiDeleteByName(args.backendUrl, 'providers', tempProviderName),
         () => mock.close(),
-      ])
+      ], args.resultsOnly)
     },
     { hostMock: true },
   )
@@ -847,7 +847,7 @@ async function runBrowserCases({ browser, args, apiCtx, realModel, reportDir, ar
         () => (spaceId && createdSessionId ? deleteChatSpaceSession(apiCtx, spaceId, createdSessionId) : undefined),
         () => (spaceId ? archiveChatSpace(apiCtx, spaceId) : undefined),
         () => apiDeleteByName(args.backendUrl, 'agents', realAgentName),
-      ])
+      ], args.resultsOnly)
     })
   }
 

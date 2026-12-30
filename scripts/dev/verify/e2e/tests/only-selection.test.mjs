@@ -118,6 +118,73 @@ test('frontend ownership survives another run writing shared pid files', (t) => 
   for (const name of ['backend', 'daemon', 'frontend']) assert.equal(read(`${name}.pid`), '777')
 })
 
+test('parallel stacks own separate exit confirmations, frontend builds and cleanup PIDs', t => {
+  const root = mkdtempSync(path.join(tmpdir(), 'stack-owner-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const stack = `
+    source scripts/dev/verify/e2e/lib.sh
+    log="$WORK_DIR/$1"
+    lsof() { return 1; }
+    reset_e2e_database() { :; }
+    test_env_unset_args() { :; }
+    e2e_studio_login() { echo fixture; }
+    e2e_studio_get() { :; }
+    node() { :; }
+    env() { echo "\${@: -1}" > "$log.build"; }
+    nohup() {
+      while (( $# )); do
+        case "$1" in
+          KK_STUDIO_EXIT_CONFIRMATION_DIRECTORY=*) echo "\${1#*=}" > "$log.exits" ;;
+          --outDir) echo "$2" > "$log.preview" ;;
+        esac
+        shift
+      done
+      echo "$BASHPID" >&6
+    }
+    wait_http_process() { read -rt 3 pid_seen <&6; echo "$pid_seen" >> "$log.started"; }
+    kill() {
+      case "$1" in
+        -0) [[ ! -f "$log.stopped-$2" ]] ;;
+        -9) [[ -f "$log.stopped-$2" ]] || echo "$2" >> "$log.stops" ;;
+        *) echo "$1" >> "$log.stops"; touch "$log.stopped-$1" ;;
+      esac
+    }
+    exec 6<>"$log.pid-ready"
+    start_backend /fixture
+    start_frontend
+    echo ready >&3
+    read -rt 6 release <&"$2"
+    cleanup_owned_stack
+  `
+  // Both stacks reach readiness before A cleans up; B stays live until A exits.
+  const result = spawnSync('bash', ['-ec', `
+    mkfifo "$E2E_WORK_DIR"/{ready,a.release,b.release,a.pid-ready,b.pid-ready}
+    exec 3<>"$E2E_WORK_DIR/ready" 4<>"$E2E_WORK_DIR/a.release" 5<>"$E2E_WORK_DIR/b.release"
+    BACKEND_PORT=18101 FRONTEND_PORT=5101 bash -c "$STACK" bash a 4 & a=$!
+    BACKEND_PORT=18102 FRONTEND_PORT=5102 bash -c "$STACK" bash b 5 & b=$!
+    read -rt 4 ready <&3
+    read -rt 4 ready <&3
+    echo go >&4
+    wait "$a"
+    echo go >&5
+    wait "$b"
+  `], { cwd: REPOSITORY_ROOT, encoding: 'utf8', timeout: 10000, env: {
+    PATH: process.env.PATH, STACK: stack, E2E_WORK_DIR: root, WITH_UI: 'true',
+    DAEMON_ENV_NAME: 'fixture', BACKEND_JAR: 'fixture', KK_STUDIO_DB_URL: 'fixture',
+  } })
+  assert.equal(result.status, 0, result.stderr)
+  const read = file => readFileSync(path.join(root, file), 'utf8').trim()
+  for (const name of ['a', 'b']) {
+    const started = read(`${name}.started`).split('\n')
+    assert.equal(started.length, 2)
+    assert.deepEqual(read(`${name}.stops`).split('\n'), started)
+    assert.equal(read(`${name}.preview`), read(`${name}.build`))
+    for (const key of ['exits', 'build']) assert.ok(read(`${name}.${key}`).startsWith(`${root}/`))
+  }
+  const directories = ['a.exits', 'b.exits', 'a.build', 'b.build'].map(read)
+  assert.equal(new Set(directories).size, 4, directories.join('\n'))
+})
+
 test('only forwards UI ids to UI and supports mixed, UI-only, and API-only selection', () => {
   // 显式选择必须收窄两个矩阵，不能运行未请求的 UI 用例。
   const mixed = runEntry(['--ui', '--only', 'session.attachment_unknown_file', '--only', 'ui.chat-space.smoke'])
