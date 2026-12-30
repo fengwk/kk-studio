@@ -111,15 +111,21 @@ class ExecutionThreadInteractionOperations {
               case LIST -> throw new IllegalStateException(
                   "The list does not take write arguments");
             };
-        return ExecutionOperations.success(json, result);
+        return switch (result.status()) {
+          case "UNKNOWN" -> ExecutionOperations.diagnostic(
+              "OUTCOME_UNKNOWN",
+              "UNKNOWN",
+              "The answer outcome is unknown. Check the original request before resending.",
+              args);
+          case "REJECTED" -> ExecutionOperations.diagnostic(
+              "LOCAL_ANSWER_REJECTED",
+              "FAILED",
+              "The Local Agent rejected the answer request.",
+              args);
+          default -> ExecutionOperations.success(json, result);
+        };
       } catch (DomainException failure) {
-        return ExecutionOperations.failure(
-            switch (failure.code()) {
-              case VALIDATION -> ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS;
-              case NOT_FOUND, UNAUTHORIZED, FORBIDDEN -> ExecutionErrorCode.EXECUTION_FORBIDDEN;
-              case UNAVAILABLE, UPSTREAM_FAILED -> ExecutionErrorCode.EXECUTION_UNAVAILABLE;
-              default -> ExecutionErrorCode.EXECUTION_FAILED;
-            });
+        return ExecutionOperations.businessFailure(failure, args);
       }
     }
   }

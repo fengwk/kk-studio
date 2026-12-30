@@ -266,10 +266,11 @@ class ExecutionInteractionPostgresTest {
             "--answers",
             ANSWERS);
     assertEquals(first.getResultJson(), replay.getResultJson());
-    assertEquals(
-        ExecutionErrorCode.EXECUTION_FAILED,
-        write(fixture, source, "thread.decline", question.root(), question.interaction(), key)
-            .getErrorCode());
+    diagnostic(
+        write(fixture, source, "thread.decline", question.root(), question.interaction(), key),
+        "INPUT_SUBMISSION_MISMATCH",
+        "NOT_STARTED",
+        key);
     assertEquals(version, version(question.root()));
   }
 
@@ -298,10 +299,11 @@ class ExecutionInteractionPostgresTest {
         ok(write(fixture, source, "thread.deny", target.root(), target.approval(), approval))
             .path("status")
             .asString());
-    assertEquals(
-        ExecutionErrorCode.EXECUTION_FAILED,
-        write(fixture, source, "thread.approve", target.root(), target.approval(), approval)
-            .getErrorCode());
+    diagnostic(
+        write(fixture, source, "thread.approve", target.root(), target.approval(), approval),
+        "LOCAL_APPROVAL_ALREADY_DECIDED",
+        "NOT_STARTED",
+        approval);
 
     var key = UUID.randomUUID();
     assertEquals(
@@ -309,6 +311,30 @@ class ExecutionInteractionPostgresTest {
         ok(write(fixture, source, "thread.decline", target.root(), target.question(), key))
             .path("status")
             .asString());
+    for (String status : List.of("UNKNOWN", "REJECTED")) {
+      store.transaction(
+          tx -> {
+            tx.threads().lock(target.root()).orElseThrow();
+            var local = tx.driverStorage("local", LocalExecutionStore.class);
+            var run = local.lock(target.run()).orElseThrow();
+            var journal = (ObjectNode) HarnessJson.STRICT_DECIMAL.readTree(run.journal());
+            journal
+                .withObjectProperty("answerAttempts")
+                .withObjectProperty(key.toString())
+                .put("status", status)
+                .put("resultCode", "private native diagnostic");
+            local.journal(run.id(), journal.toString());
+            return null;
+          });
+      var result = write(fixture, source, "thread.decline", target.root(), target.question(), key);
+      boolean unknown = "UNKNOWN".equals(status);
+      diagnostic(
+          result,
+          unknown ? "OUTCOME_UNKNOWN" : "LOCAL_ANSWER_REJECTED",
+          unknown ? "UNKNOWN" : "FAILED",
+          key);
+      assertFalse(result.getResultJson().contains("private native diagnostic"));
+    }
     Long replacement =
         store.transaction(
             tx -> {
@@ -341,9 +367,11 @@ class ExecutionInteractionPostgresTest {
             target.root(),
             target.question(),
             UUID.randomUUID()));
-    assertEquals(
-        ExecutionErrorCode.EXECUTION_FAILED,
-        write(fixture, source, "thread.decline", target.root(), replacement, key).getErrorCode());
+    diagnostic(
+        write(fixture, source, "thread.decline", target.root(), replacement, key),
+        "LOCAL_QUESTION_ALREADY_ANSWERED",
+        "NOT_STARTED",
+        key);
     var answer =
         write(
             fixture,
@@ -467,12 +495,12 @@ class ExecutionInteractionPostgresTest {
               });
       var allowed = allow.get(15, TimeUnit.SECONDS);
       var denied = deny.get(15, TimeUnit.SECONDS);
-      assertFalse(allowed.hasResultJson() && denied.hasResultJson());
-      var won = allowed.hasResultJson() ? allowed : denied;
-      var lost = allowed.hasResultJson() ? denied : allowed;
-      assertEquals(ExecutionErrorCode.EXECUTION_FAILED, lost.getErrorCode());
-      var status = allowed.hasResultJson() ? "ALLOWED" : "DENIED";
-      var key = allowed.hasResultJson() ? allowKey : denyKey;
+      boolean allowWon = JsonValues.readTree(allowed.getResultJson()).has("status");
+      var won = allowWon ? allowed : denied;
+      var lost = allowWon ? denied : allowed;
+      diagnostic(lost, "APPROVAL_DECISION_MISMATCH", "NOT_STARTED", allowWon ? denyKey : allowKey);
+      var status = allowWon ? "ALLOWED" : "DENIED";
+      var key = allowWon ? allowKey : denyKey;
       assertEquals(status, ok(won).path("status").asString());
       assertEquals(key, tool(target).approval().decisionId());
       assertEquals(fixture.actor(), tool(target).approval().actorId());
@@ -480,7 +508,7 @@ class ExecutionInteractionPostgresTest {
           write(
               fixture,
               source,
-              allowed.hasResultJson() ? "thread.approve" : "thread.deny",
+              allowWon ? "thread.approve" : "thread.deny",
               target.root(),
               target.interaction(),
               key);
@@ -816,7 +844,16 @@ class ExecutionInteractionPostgresTest {
 
   private static JsonNode ok(ExecutionResult result) {
     assertTrue(result.hasResultJson(), result::toString);
-    return JsonValues.readTree(result.getResultJson());
+    var body = JsonValues.readTree(result.getResultJson());
+    assertFalse(body.has("outcome"), result::toString);
+    return body;
+  }
+
+  private static void diagnostic(ExecutionResult result, String code, String outcome, UUID key) {
+    var body = JsonValues.readTree(result.getResultJson());
+    assertEquals(code, body.path("code").asString());
+    assertEquals(outcome, body.path("outcome").asString());
+    assertEquals(key.toString(), body.path("key").asString());
   }
 
   private static void forbidden(ExecutionResult result) {

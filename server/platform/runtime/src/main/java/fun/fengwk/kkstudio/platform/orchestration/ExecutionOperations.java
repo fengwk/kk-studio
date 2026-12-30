@@ -8,6 +8,7 @@ import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.common.json.StrictJson;
 import fun.fengwk.kkstudio.common.number.DecimalLongs;
+import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability.DisabledReason;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationKey.Kind;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionCall;
@@ -220,7 +221,7 @@ public class ExecutionOperations implements ExecutionCallHandler {
     return switch (error.code()) {
       case NOT_FOUND, FORBIDDEN, UNAUTHORIZED -> forbidden();
       case VALIDATION -> invalid();
-      case CONFLICT -> conflict(error.reason(), args);
+      case CONFLICT -> conflict(error, args);
       case VERSION_CONFLICT, DUPLICATE, IN_USE -> diagnostic(
           error.code().name(), "NOT_STARTED", CHECK_STATE, args);
       case UNAVAILABLE -> diagnostic(
@@ -230,8 +231,21 @@ public class ExecutionOperations implements ExecutionCallHandler {
     };
   }
 
-  private static ExecutionResult conflict(String reason, List<String> args) {
+  private static ExecutionResult conflict(DomainException error, List<String> args) {
+    String reason = error.reason();
     return switch (reason) {
+      case "MANUAL_COMPACTION_UNAVAILABLE" -> {
+        var fields =
+            diagnosticFields(
+                reason, "NOT_STARTED", "Manual compaction is unavailable for this thread", args);
+        for (var disabled : DisabledReason.values()) {
+          if (disabled.name().equals(error.getMessage())) {
+            fields.put("disabledReason", disabled.name());
+            break;
+          }
+        }
+        yield encodeDiagnostic(fields);
+      }
       case "TURN_HEAD_CHANGED" -> diagnostic(
           "HEAD_CHANGED",
           "NOT_STARTED",
@@ -270,7 +284,16 @@ public class ExecutionOperations implements ExecutionCallHandler {
           "INVALID_TURN_END",
           "DELEGATION_CONCURRENCY_EXCEEDED",
           "DELEGATION_LIMIT_EXCEEDED",
-          "MANUAL_COMPACTION_UNAVAILABLE",
+          "EXIT_ABANDON_NOT_APPLICABLE",
+          "APPROVAL_DECISION_MISMATCH",
+          "APPROVAL_NOT_APPLICABLE",
+          "INPUT_SUBMISSION_MISMATCH",
+          "INPUT_SUBMISSION_NOT_APPLICABLE",
+          "LOCAL_APPROVAL_ALREADY_DECIDED",
+          "LOCAL_APPROVAL_NOT_ACTIVE",
+          "LOCAL_QUESTION_ALREADY_ANSWERED",
+          "LOCAL_QUESTION_NOT_ACTIVE",
+          "LOCAL_ANSWER_REQUEST_LIMIT",
           "SCHEDULE_DELETED",
           "SCHEDULE_TARGET_CHANGED",
           "SESSION_DELETION_SCOPE",
@@ -300,7 +323,13 @@ public class ExecutionOperations implements ExecutionCallHandler {
     };
   }
 
-  private static ExecutionResult diagnostic(
+  /** Encodes an explicit business outcome. Callers supply only public codes and messages. */
+  public static ExecutionResult diagnostic(
+      String code, String outcome, String message, List<String> args) {
+    return encodeDiagnostic(diagnosticFields(code, outcome, message, args));
+  }
+
+  private static Map<String, String> diagnosticFields(
       String code, String outcome, String message, List<String> args) {
     Map<String, String> fields =
         new HashMap<>(Map.of("code", code, "outcome", outcome, "message", message));
@@ -315,6 +344,10 @@ public class ExecutionOperations implements ExecutionCallHandler {
         break;
       }
     }
+    return fields;
+  }
+
+  private static ExecutionResult encodeDiagnostic(Map<String, String> fields) {
     return ExecutionResult.newBuilder()
         .setResultJson(StrictJson.standard().write(fields, "execution diagnostic"))
         .build();

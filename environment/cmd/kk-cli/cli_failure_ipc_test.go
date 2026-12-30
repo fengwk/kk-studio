@@ -35,6 +35,14 @@ func TestCompiledCLIExecutionDiagnostics(t *testing.T) {
 			return nil, executionipc.ErrForbidden
 		case executionipc.ThreadStatus:
 			return nil, executionipc.ErrInvalidArguments
+		case "thread.jobs":
+			return json.RawMessage(`{"code":"RUNNING","message":"Job is running"}`), nil
+		case "thread.compact":
+			return errorJSON("MANUAL_COMPACTION_UNAVAILABLE", "NOT_STARTED", "Manual compaction is unavailable for this thread", ""), nil
+		case "thread.decline":
+			return errorJSON("OUTCOME_UNKNOWN", "UNKNOWN", "The answer outcome is unknown", key), nil
+		case "thread.answer":
+			return errorJSON("LOCAL_ANSWER_REJECTED", "FAILED", "The Local Agent rejected the answer request", key), nil
 		case executionipc.ThreadSend, executionipc.ThreadStop:
 			if !slices.Contains(request.Args, key) {
 				t.Error("original key did not reach the handler")
@@ -69,6 +77,10 @@ func TestCompiledCLIExecutionDiagnostics(t *testing.T) {
 		{"usage", []string{"thread", "status", private}, "INVALID_ARGUMENTS", "NOT_STARTED", "", "", 0},
 		{"conflict", []string{"thread", "send", "7", "--control", "8", "--message", private, "--key", key}, "HEAD_CHANGED", "NOT_STARTED", conflictMessage, key, 1},
 		{"unknown", []string{"thread", "stop", "7", "--control", "8", "--key", key}, "OUTCOME_UNKNOWN", "UNKNOWN", "No reliable execution receipt was received. Check the current state before resending.", key, 1},
+		{"compact-rejected", []string{"thread", "compact", "7", "--head", "8"}, "MANUAL_COMPACTION_UNAVAILABLE", "NOT_STARTED", "", "", 1},
+		{"decline-unknown", []string{"thread", "decline", "7", "--interaction", "8", "--key", key}, "OUTCOME_UNKNOWN", "UNKNOWN", "", key, 1},
+		{"answer-rejected", []string{"thread", "answer", "7", "--interaction", "8", "--answers", `{"answers":[["yes"]]}`, "--key", key}, "LOCAL_ANSWER_REJECTED", "FAILED", "", key, 1},
+		{"success-with-code", []string{"thread", "jobs", "7"}, "", "", "", "", 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, jsonMode := range []bool{false, true} {
@@ -84,12 +96,18 @@ func TestCompiledCLIExecutionDiagnostics(t *testing.T) {
 				before := calls.Load()
 				stdout, err := cmd.Output()
 				cancel()
+				if got := calls.Load() - before; got != tc.calls {
+					t.Fatalf("handler called %d times, want %d", got, tc.calls)
+				}
+				if tc.code == "" {
+					if err != nil || stderr.Len() != 0 || !bytes.Contains(stdout, []byte("RUNNING")) {
+						t.Fatal("ordinary code field must be printed to stdout with exit 0")
+					}
+					continue
+				}
 				var exit *exec.ExitError
 				if !errors.As(err, &exit) || exit.ExitCode() != 1 || len(stdout) != 0 {
 					t.Fatalf("want exit 1 and no stdout, got error=%v and %d stdout bytes", err, len(stdout))
-				}
-				if got := calls.Load() - before; got != tc.calls {
-					t.Fatalf("handler called %d times, want %d", got, tc.calls)
 				}
 				text := stderr.String()
 				if strings.Contains(text, private) || strings.Contains(text, handle) {
