@@ -4,6 +4,7 @@ import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.harness.api.tool.BuiltinTools;
 import fun.fengwk.kkstudio.harness.prompt.PromptRenderer;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionCallOperations;
 
 import java.util.Collections;
 import java.util.List;
@@ -36,11 +37,14 @@ public final class AgentPromptComposer {
       sections.put(SystemSection.ROLE.key(), input.agentInstructions());
     }
 
+    String cli =
+        tools.contains(BuiltinTools.SHELL)
+                && input.collaboration().environment().environmentId() != null
+            ? cliGuidance(input.cliPermissions())
+            : "";
     sections.put(
         SystemSection.HARNESS.key(),
-        render(
-            PLATFORM_SYSTEM + "2-harness.md",
-            Map.of("cli", tools.contains(BuiltinTools.SHELL) ? cliGuidance() : false)));
+        render(PLATFORM_SYSTEM + "2-harness.md", Map.of("cli", cli.isEmpty() ? false : cli)));
 
     if (!input.hostContext().skills().isEmpty()) {
       sections.put(SystemSection.SKILLS.key(), SkillsPrompt.render(input.hostContext().skills()));
@@ -75,8 +79,24 @@ public final class AgentPromptComposer {
     return Collections.unmodifiableMap(sections);
   }
 
-  static String cliGuidance() {
-    return render(PLATFORM_SYSTEM + "cli.md", Map.of());
+  static String cliGuidance(List<String> permissions) {
+    if (permissions.isEmpty()) {
+      return "";
+    }
+    var available =
+        ExecutionCallOperations.publicOperations().stream()
+            .filter(
+                op ->
+                    ExecutionCallOperations.requiredPermissions(op)
+                        .filter(permissions::containsAll)
+                        .isPresent())
+            .toList();
+    if (available.isEmpty()) {
+      return "";
+    }
+    return available.contains("skill.list")
+        ? render(PLATFORM_SYSTEM + "cli.md", Map.of())
+        : "Run `kk-cli --help` for commands. See `$KK_CLI_SKILL` for guidance.";
   }
 
   static String environment(CollaborationContext context) {

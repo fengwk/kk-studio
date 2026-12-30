@@ -45,6 +45,7 @@ import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfigValidator;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentShareService;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ToolCatalogEntryDTO;
 import fun.fengwk.kkstudio.platform.catalog.tool.DirectPluginToolCatalog;
@@ -478,7 +479,11 @@ class DirectPluginToolGatewayTest {
       validator = new AgentConfigValidator(builtins, catalog);
       planner =
           new DatabaseAgentTurnContextResolver(
-              builtins, new AgentPromptComposer(), mock(EnvironmentRepository.class), catalog);
+              builtins,
+              new AgentPromptComposer(),
+              mock(EnvironmentRepository.class),
+              catalog,
+              mock(AgentShareService.class));
       when(agents.readCurrentAgent(AGENT, OWNER)).thenReturn(agent(List.of(TOOL)));
       fixed.body =
           (request, progress) ->

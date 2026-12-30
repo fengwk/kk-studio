@@ -105,6 +105,7 @@ import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime.SubagentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentShareService;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupConfigDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupMemberDTO;
 import fun.fengwk.kkstudio.platform.catalog.model.Model;
@@ -308,7 +309,11 @@ class DatabaseTurnResolverTest {
     var catalog = new HarnessCatalog(List.of());
     DatabaseAgentTurnContextResolver contextResolver =
         new DatabaseAgentTurnContextResolver(
-            catalog, new AgentPromptComposer(), environments, noPlugins(catalog));
+            catalog,
+            new AgentPromptComposer(),
+            environments,
+            noPlugins(catalog),
+            mock(AgentShareService.class));
     DatabaseTurnResolver resolver =
         new DatabaseTurnResolver(
             mock(SpaceAccess.class),
@@ -1261,7 +1266,11 @@ class DatabaseTurnResolverTest {
     var catalog = internalCatalogWithInternalTool();
     DatabaseAgentTurnContextResolver contextResolver =
         new DatabaseAgentTurnContextResolver(
-            catalog, new AgentPromptComposer(), environments, noPlugins(catalog));
+            catalog,
+            new AgentPromptComposer(),
+            environments,
+            noPlugins(catalog),
+            mock(AgentShareService.class));
     DatabaseTurnResolver resolver =
         new DatabaseTurnResolver(
             mock(SpaceAccess.class),
@@ -2114,7 +2123,11 @@ class DatabaseTurnResolverTest {
       var catalog = catalog();
       contextResolver =
           new DatabaseAgentTurnContextResolver(
-              catalog, new AgentPromptComposer(), environments, noPlugins(catalog));
+              catalog,
+              new AgentPromptComposer(),
+              environments,
+              noPlugins(catalog),
+              mock(AgentShareService.class));
       resolver =
           new DatabaseTurnResolver(
               spaceAccess,
