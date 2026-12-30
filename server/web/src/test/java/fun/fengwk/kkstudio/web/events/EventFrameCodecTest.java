@@ -883,93 +883,50 @@ class EventFrameCodecTest {
 
   @Test
   void rejectsMalformedIdeUseFrames() {
-    String validViews =
-        "[{\"environmentId\":\""
-            + ENVIRONMENT
-            + "\",\"viewId\":\""
-            + VIEW
-            + "\",\"claimId\":\""
-            + CLAIM
-            + "\",\"action\":\"create\"}]";
-    String prefix =
-        "{\"type\":\"ide-use\",\"browserSessionId\":\"" + DOCUMENT + "\",\"revision\":\"";
-    String suffix = "\",\"views\":" + validViews + "}";
+    String valid = ideUseWithView(",\"bindingEpoch\":\"1\"");
+    assertInstanceOf(EventFrameCodec.IdeUseFrame.class, CODEC.decode(valid));
     for (String revision : List.of("0", "01", "-1", "9223372036854775808", "1.0")) {
       assertThrows(
           IllegalArgumentException.class,
-          () -> CODEC.decode(prefix + revision + suffix),
-          "revision must be canonical positive long: " + revision);
+          () ->
+              CODEC.decode(
+                  valid.replace("\"revision\":\"1\"", "\"revision\":\"" + revision + "\"")),
+          revision);
     }
+    String view = valid.substring(valid.indexOf('[') + 1, valid.indexOf(']')).trim();
+    for (String invalid :
+        List.of(
+            valid.replace("\"revision\":\"1\"", "\"revision\":1"),
+            valid.replace("\"publicKey\":\"" + PUBLIC_KEY + "\",", ""),
+            valid.substring(0, valid.indexOf(",\"views\"")) + "}",
+            valid.replace("\"bindingEpoch\":\"1\"", "\"bindingEpoch\":\"0\""),
+            valid.replace(view, view.substring(0, view.length() - 1) + ",\"extra\":true}"),
+            valid.replace(view, view + "," + view))) {
+      assertThrows(IllegalArgumentException.class, () -> CODEC.decode(invalid));
+    }
+  }
+
+  @Test
+  void acceptsExactlyTheIdeViewLimit() {
+    String frame = ideUseWithView(",\"action\":\"create\"");
+    String view = frame.substring(frame.indexOf('[') + 1, frame.indexOf(']')).trim();
+    List<String> views = new ArrayList<>();
+    for (int i = 1; i <= IdeBrowserUse.MAX_VIEWS + 1; i++) {
+      views.add(
+          view.replace(VIEW.toString(), new UUID(0, i).toString())
+              .replace(CLAIM.toString(), new UUID(1, i).toString()));
+    }
+    String atLimit =
+        frame.replace(view, String.join(",", views.subList(0, IdeBrowserUse.MAX_VIEWS)));
+    assertEquals(
+        IdeBrowserUse.MAX_VIEWS,
+        assertInstanceOf(EventFrameCodec.IdeUseFrame.class, CODEC.decode(atLimit))
+            .use()
+            .views()
+            .size());
     assertThrows(
         IllegalArgumentException.class,
-        () ->
-            CODEC.decode(
-                "{\"type\":\"ide-use\",\"browserSessionId\":\""
-                    + DOCUMENT
-                    + "\",\"revision\":1,\"views\":"
-                    + validViews
-                    + "}"));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            CODEC.decode(
-                "{\"type\":\"ide-use\",\"browserSessionId\":\""
-                    + DOCUMENT
-                    + "\",\"revision\":\"1\"}"));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            CODEC.decode(
-                "{\"type\":\"ide-use\",\"browserSessionId\":\""
-                    + DOCUMENT
-                    + "\",\"revision\":\"1\",\"views\":[{\"environmentId\":\""
-                    + ENVIRONMENT
-                    + "\",\"viewId\":\""
-                    + VIEW
-                    + "\",\"claimId\":\""
-                    + CLAIM
-                    + "\",\"bindingEpoch\":\"0\"}]}"));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            CODEC.decode(
-                "{\"type\":\"ide-use\",\"browserSessionId\":\""
-                    + DOCUMENT
-                    + "\",\"revision\":\"1\",\"views\":[{\"environmentId\":\""
-                    + ENVIRONMENT
-                    + "\",\"viewId\":\""
-                    + VIEW
-                    + "\",\"claimId\":\""
-                    + CLAIM
-                    + "\",\"extra\":true}]}"));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            CODEC.decode(
-                "{\"type\":\"ide-use\",\"browserSessionId\":\""
-                    + DOCUMENT
-                    + "\",\"revision\":\"1\",\"views\":[{\"environmentId\":\""
-                    + ENVIRONMENT
-                    + "\",\"viewId\":\""
-                    + VIEW
-                    + "\",\"claimId\":\""
-                    + CLAIM
-                    + "\",\"action\":\"create\"},{\"environmentId\":\""
-                    + ENVIRONMENT
-                    + "\",\"viewId\":\""
-                    + VIEW
-                    + "\",\"claimId\":\""
-                    + CLAIM
-                    + "\",\"action\":\"create\"}]}"));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            CODEC.decode(
-                "{\"type\":\"ide-use\",\"browserSessionId\":\""
-                    + DOCUMENT
-                    + "\",\"revision\":\"1\",\"views\":"
-                    + oversizedViews()
-                    + "}"));
+        () -> CODEC.decode(frame.replace(view, String.join(",", views))));
   }
 
   @Test
@@ -1033,21 +990,6 @@ class EventFrameCodecTest {
   @Test
   void resyncSignalIsNotAnEventFrame() {
     assertThrows(IllegalArgumentException.class, () -> event(THREAD_KEY, new Signal.Resync()));
-  }
-
-  private static String oversizedViews() {
-    List<String> views = new ArrayList<>();
-    for (int i = 0; i < IdeBrowserUse.MAX_VIEWS + 1; i++) {
-      views.add(
-          "{\"environmentId\":\""
-              + ENVIRONMENT
-              + "\",\"viewId\":\""
-              + new UUID(0L, i + 1)
-              + "\",\"claimId\":\""
-              + CLAIM
-              + "\"}");
-    }
-    return "[" + String.join(",", views) + "]";
   }
 
   /**

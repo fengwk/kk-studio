@@ -26,6 +26,7 @@ import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -69,55 +70,63 @@ class ThreadSnapshotPublisherTest {
   }
 
   @Test
-  void fullRefreshDuringProjectionFencesOldBatchAndReadsLatestHead() throws InterruptedException {
+  void fullRefreshDuringProjectionFencesOldBatchAndReadsLatestHead() throws Exception {
     CountDownLatch firstProjectionStarted = new CountDownLatch(1);
     CountDownLatch continueFirstProjection = new CountDownLatch(1);
     List<List<Long>> requestedCursors = new ArrayList<>();
     List<String> deliveredHeads = new ArrayList<>();
     CountDownLatch delivered = new CountDownLatch(1);
     var executor = Executors.newSingleThreadExecutor();
-    ThreadSnapshotPublisher publisher =
-        new ThreadSnapshotPublisher(
-            index(),
-            executor,
-            (threadId, cursors) -> {
-              synchronized (requestedCursors) {
-                requestedCursors.add(cursors);
-              }
-              if (firstProjectionStarted.getCount() == 1) {
-                firstProjectionStarted.countDown();
-                try {
-                  if (!continueFirstProjection.await(5, TimeUnit.SECONDS)) {
-                    throw new IllegalStateException("projection was not released");
-                  }
-                } catch (InterruptedException interrupted) {
-                  Thread.currentThread().interrupt();
-                  throw new IllegalStateException(interrupted);
+    var scheduler = Executors.newSingleThreadScheduledExecutor();
+    try (var stopWorker = shutdownAfterTest(executor);
+        var stopTimer = shutdownAfterTest(scheduler)) {
+      ThreadSnapshotPublisher publisher =
+          new ThreadSnapshotPublisher(
+              index(),
+              executor,
+              (threadId, cursors) -> {
+                synchronized (requestedCursors) {
+                  requestedCursors.add(cursors);
                 }
-              }
-              return cursors.stream().map(ignored -> snapshot(HEAD)).toList();
-            },
-            Executors.newSingleThreadScheduledExecutor());
-    ThreadSnapshotPublisher.Handle handle =
-        publisher.subscribe(
-            THREAD,
-            BASE,
-            value -> {
-              deliveredHeads.add(value.getThread().getHeadEntryId());
-              delivered.countDown();
-            },
-            () -> {});
-    handle.activate();
-    assertTrue(firstProjectionStarted.await(5, TimeUnit.SECONDS));
-    handle.request(true);
-    continueFirstProjection.countDown();
-    assertTrue(delivered.await(5, TimeUnit.SECONDS));
-    executor.shutdown();
-    assertTrue(executor.awaitTermination(5, TimeUnit.SECONDS));
+                if (firstProjectionStarted.getCount() == 1) {
+                  firstProjectionStarted.countDown();
+                  try {
+                    if (!continueFirstProjection.await(5, TimeUnit.SECONDS)) {
+                      throw new IllegalStateException("projection was not released");
+                    }
+                  } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(interrupted);
+                  }
+                }
+                return cursors.stream().map(ignored -> snapshot(HEAD)).toList();
+              },
+              scheduler);
+      try (ThreadSnapshotPublisher.Handle handle =
+          publisher.subscribe(
+              THREAD,
+              BASE,
+              value -> {
+                deliveredHeads.add(value.getThread().getHeadEntryId());
+                delivered.countDown();
+              },
+              () -> {})) {
+        try {
+          handle.activate();
+          assertTrue(firstProjectionStarted.await(5, TimeUnit.SECONDS));
+          handle.request(true);
+          continueFirstProjection.countDown();
+          assertTrue(delivered.await(5, TimeUnit.SECONDS));
+        } finally {
+          continueFirstProjection.countDown();
+        }
+        executor.shutdown();
+        assertTrue(executor.awaitTermination(5, TimeUnit.SECONDS));
 
-    assertEquals(List.of(List.of(BASE), Collections.singletonList(null)), requestedCursors);
-    assertEquals(List.of(HEAD.toString()), deliveredHeads);
-    handle.close();
+        assertEquals(List.of(List.of(BASE), Collections.singletonList(null)), requestedCursors);
+        assertEquals(List.of(HEAD.toString()), deliveredHeads);
+      }
+    }
   }
 
   @Test
@@ -314,56 +323,63 @@ class ThreadSnapshotPublisherTest {
 
   @ParameterizedTest
   @ValueSource(booleans = {false, true})
-  void freshnessDeadlineSchedulesOneSidecarRefresh(boolean crossesDeadline)
-      throws InterruptedException {
+  void freshnessDeadlineSchedulesOneSidecarRefresh(boolean crossesDeadline) throws Exception {
     Queue<Runnable> tasks = new ConcurrentLinkedQueue<>();
     CountDownLatch freshnessQueued = new CountDownLatch(1);
     AtomicInteger projections = new AtomicInteger();
     AtomicInteger submissions = new AtomicInteger();
     var scheduler = new ScheduledThreadPoolExecutor(1);
-    scheduler.setRemoveOnCancelPolicy(true);
-    ThreadSnapshotPublisher publisher =
-        new ThreadSnapshotPublisher(
-            index(),
-            command -> {
-              tasks.add(command);
-              if (submissions.incrementAndGet() > 1) {
-                freshnessQueued.countDown();
-              }
-            },
-            (threadId, cursors) -> {
-              int projection = projections.incrementAndGet();
-              HarnessThreadSnapshotDTO snapshot = snapshot(HEAD);
-              ToolInvocationDTO tool = new ToolInvocationDTO();
-              Instant deadline = Instant.now().plusMillis(500);
-              if (crossesDeadline && projection == 1) {
-                // A lease observed live at read time can expire before the DTO is published.
-                deadline = Instant.now().plusMillis(10);
-                while (Instant.now().isBefore(deadline)) {
-                  try {
-                    Thread.sleep(10);
-                  } catch (InterruptedException interrupted) {
-                    Thread.currentThread().interrupt();
-                    throw new AssertionError(interrupted);
+    try (var stopTimer = shutdownAfterTest(scheduler)) {
+      scheduler.setRemoveOnCancelPolicy(true);
+      ThreadSnapshotPublisher publisher =
+          new ThreadSnapshotPublisher(
+              index(),
+              command -> {
+                tasks.add(command);
+                if (submissions.incrementAndGet() > 1) {
+                  freshnessQueued.countDown();
+                }
+              },
+              (threadId, cursors) -> {
+                int projection = projections.incrementAndGet();
+                HarnessThreadSnapshotDTO snapshot = snapshot(HEAD);
+                ToolInvocationDTO tool = new ToolInvocationDTO();
+                Instant deadline = Instant.now().plusMillis(500);
+                if (crossesDeadline && projection == 1) {
+                  // A lease observed live at read time can expire before the DTO is published.
+                  deadline = Instant.now().plusMillis(10);
+                  while (Instant.now().isBefore(deadline)) {
+                    try {
+                      Thread.sleep(10);
+                    } catch (InterruptedException interrupted) {
+                      Thread.currentThread().interrupt();
+                      throw new AssertionError(interrupted);
+                    }
                   }
                 }
-              }
-              tool.setEnvironmentWaitFreshnessAt(deadline);
-              snapshot.setToolInvocations(List.of(tool));
-              return cursors.stream().map(ignored -> snapshot).toList();
-            },
-            scheduler);
-    ThreadSnapshotPublisher.Handle handle =
-        publisher.subscribe(THREAD, BASE, ignored -> {}, () -> {});
-    handle.activate();
-    tasks.remove().run();
+                tool.setEnvironmentWaitFreshnessAt(deadline);
+                snapshot.setToolInvocations(List.of(tool));
+                return cursors.stream().map(ignored -> snapshot).toList();
+              },
+              scheduler);
+      try (ThreadSnapshotPublisher.Handle handle =
+          publisher.subscribe(THREAD, BASE, ignored -> {}, () -> {})) {
+        handle.activate();
+        tasks.remove().run();
 
-    assertTrue(freshnessQueued.await(3, TimeUnit.SECONDS));
-    tasks.remove().run();
-    assertEquals(2, projections.get());
-    handle.close();
-    assertEquals(0, scheduler.getQueue().size(), "last unsubscribe cancels the freshness timer");
-    scheduler.shutdownNow();
+        assertTrue(freshnessQueued.await(3, TimeUnit.SECONDS));
+        tasks.remove().run();
+        assertEquals(2, projections.get());
+      }
+      assertEquals(0, scheduler.getQueue().size(), "last unsubscribe cancels the freshness timer");
+    }
+  }
+
+  private static AutoCloseable shutdownAfterTest(ExecutorService pool) {
+    return () -> {
+      pool.shutdownNow();
+      assertTrue(pool.awaitTermination(5, TimeUnit.SECONDS));
+    };
   }
 
   private static HarnessThreadSnapshotDTO snapshot(Long headEntryId) {

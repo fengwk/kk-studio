@@ -14,6 +14,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.core.io.ClassPathResource;
@@ -1208,8 +1210,10 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
   }
 
   /** 真实 PG + HTTP mapper：冻结路由不取当前 Thread，租约自然到期同 version GET 即变化、无持久写。 */
-  @Test
-  void toolSnapshotHttpUsesFrozenNameAndExpiresWithoutVersionChange() throws Exception {
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void toolSnapshotHttpUsesFrozenNameAndExpiresWithoutVersionChange(boolean naturalExpiry)
+      throws Exception {
     String name = "snapshot-frozen-" + UUID.randomUUID();
     Long environmentId = bindEnvironment(name);
     Seed seed =
@@ -1227,9 +1231,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     String version = offline.path("thread").path("version").asText();
     UUID node = UUID.randomUUID();
     markEnvironmentReady(environmentId, node);
-    jdbc.update(
-        "update environment_connection set lease_until = statement_timestamp() + interval '2 seconds' where environment_id = ?",
-        environmentId);
+
     Instant deadline =
         jdbc.queryForObject(
             "select lease_until from environment_connection where environment_id = ?",
@@ -1247,14 +1249,21 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     assertEquals(
         jsonMapper.valueToTree(deadline).asDouble(),
         onlineTool.path("environmentWaitFreshnessAt").asDouble());
-    awaitTrue(
-        () ->
-            Boolean.TRUE.equals(
-                jdbc.queryForObject(
-                    "select lease_until <= statement_timestamp() from environment_connection where environment_id = ?",
-                    Boolean.class,
-                    environmentId)),
-        "database environment lease must naturally expire");
+    if (naturalExpiry) {
+      jdbc.update(
+          "update environment_connection set lease_until = statement_timestamp() + interval '2 seconds' where environment_id = ?",
+          environmentId);
+      awaitTrue(
+          () ->
+              Boolean.TRUE.equals(
+                  jdbc.queryForObject(
+                      "select lease_until <= statement_timestamp() from environment_connection where environment_id = ?",
+                      Boolean.class,
+                      environmentId)),
+          "database environment lease must naturally expire");
+    } else {
+      markEnvironmentOffline(environmentId);
+    }
     assertEquals(1, queryService.listInteractions(principal, null, null, 1).getItems().size());
     var expired = snapshotHttp(mvc, seed.threadId());
     assertEquals(version, expired.path("thread").path("version").asText());

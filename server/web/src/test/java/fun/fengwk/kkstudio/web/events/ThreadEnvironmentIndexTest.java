@@ -148,42 +148,55 @@ class ThreadEnvironmentIndexTest {
     NotificationInvalidationHub source = new NotificationInvalidationHub();
     Long env = nextId();
     var index = new ThreadEnvironmentIndex(source, (id, s) -> Set.of(env));
-    List<Thread> threads = new ArrayList<>();
+    var entered = new CountDownLatch(1);
+    var release = new CountDownLatch(1);
+    var calls = new AtomicInteger();
     List<ThreadEnvironmentIndex.Watch> watches = new ArrayList<>();
     for (int i = 0; i < 32; i++) {
-      watches.add(index.watch(() -> {}));
+      watches.add(
+          index.watch(
+              () -> {
+                calls.incrementAndGet();
+                entered.countDown();
+                try {
+                  assertTrue(release.await(5, TimeUnit.SECONDS));
+                } catch (InterruptedException interrupted) {
+                  Thread.currentThread().interrupt();
+                  throw new AssertionError(interrupted);
+                }
+              }));
     }
     for (var w : watches) {
       w.begin();
       w.update(nextId(), List.of(snapshot(env, nextId())));
     }
-    CountDownLatch start = new CountDownLatch(1);
-    for (var w : watches) {
-      Thread t =
-          new Thread(
-              () -> {
-                try {
-                  start.await();
-                } catch (Exception e) {
-                }
-                w.close();
-              });
-      t.start();
-      threads.add(t);
-    }
-    start.countDown();
-    source.onNotification(env.toString());
-    for (Thread t : threads) {
-      t.join(5000);
-      assertFalse(t.isAlive());
+    try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+      var fanout = executor.submit(() -> source.onNotification(env.toString()));
+      try {
+        assertTrue(entered.await(5, TimeUnit.SECONDS));
+        var closing = watches.stream().map(w -> executor.submit(w::close)).toList();
+        for (var task : closing) {
+          task.get(5, TimeUnit.SECONDS);
+        }
+      } finally {
+        release.countDown();
+      }
+      fanout.get(5, TimeUnit.SECONDS);
+      assertEquals(1, calls.get());
     }
 
     AtomicReference<ThreadEnvironmentIndex.Watch> self = new AtomicReference<>();
-    self.set(index.watch(() -> self.get().close()));
+    self.set(
+        index.watch(
+            () -> {
+              calls.incrementAndGet();
+              self.get().close();
+            }));
     self.get().begin();
     self.get().update(nextId(), List.of(snapshot(env, nextId())));
     source.onNotification(env.toString());
-    assertTrue(true);
+    source.onNotification(env.toString());
+    assertEquals(2, calls.get());
   }
 
   @Test

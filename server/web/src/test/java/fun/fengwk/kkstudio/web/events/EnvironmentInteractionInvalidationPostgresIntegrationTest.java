@@ -4,10 +4,13 @@ import static fun.fengwk.kkstudio.web.events.EventTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentChangeNotifications;
 import fun.fengwk.kkstudio.platform.harness.notification.HarnessChangeNotifications;
@@ -19,7 +22,9 @@ import fun.fengwk.kkstudio.web.events.ApplicationEventHub.Signal;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.Subscription;
 
 import java.util.List;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 
@@ -29,6 +34,9 @@ class EnvironmentInteractionInvalidationPostgresIntegrationTest extends WebPostg
   @Autowired private ApplicationEventHub hub;
   @Autowired private HarnessChangeNotifications harnessNotifications;
   @Autowired private JdbcTemplate jdbc;
+
+  @MockitoBean(name = "applicationEventAdmissionExecutor")
+  private Executor worker;
 
   @Test
   void environmentChangedNotificationInvalidatesEnvironmentAndInteractionReadModels() {
@@ -58,8 +66,14 @@ class EnvironmentInteractionInvalidationPostgresIntegrationTest extends WebPostg
           "notification-routing",
           "test-token-" + environmentId);
       long initialInteractionResyncs = countResyncs(interactionSignals);
-      // Valid environment with no matching READY work emits no interaction signal; use
-      // EnvironmentChanged + fence.
+      var pending = new ConcurrentLinkedQueue<Runnable>();
+      doAnswer(
+              call -> {
+                pending.add(call.getArgument(0));
+                return null;
+              })
+          .when(worker)
+          .execute(any());
       notifyUntil(
           () ->
               environmentSignals.stream()
@@ -67,7 +81,8 @@ class EnvironmentInteractionInvalidationPostgresIntegrationTest extends WebPostg
           EnvironmentChangeNotifications.CHANNEL,
           environmentId.toString());
 
-      // 同一 LISTEN 连接的后续根通知也是投递围栏（前面已断言无 Resync，故围栏成立），避免只在环境回调的中途检查负断言。
+      // Same LISTEN connection fences submission, not completion. Run the queued lookups
+      // only after the direct root hint, including every repeated environment notification.
       notifyUntil(
           () ->
               interactionSignals.stream()
@@ -77,6 +92,10 @@ class EnvironmentInteractionInvalidationPostgresIntegrationTest extends WebPostg
                               && rootThreadId.equals(changed.rootThreadId())),
           harnessNotifications.interactionsNotification().channel(),
           rootThreadId.toString());
+      assertFalse(pending.isEmpty());
+      while (!pending.isEmpty()) {
+        pending.remove().run();
+      }
       assertFalse(
           interactionSignals.stream()
               .anyMatch(
