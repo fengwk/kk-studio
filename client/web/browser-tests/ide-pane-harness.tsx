@@ -24,7 +24,7 @@ const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false 
 
 function PaneHarness() {
   const { environments } = useIdeWorkspace()
-  const [state, setState] = usePaneState('ide-pane-harness', 'ide-pane-space', isPaneTarget)
+  const [state, setState] = usePaneState('101', CHAT_SPACE_ID, isPaneTarget)
   const [fullscreen, setFullscreen] = useState(false)
   const [closing, setClosing] = useState(false)
   const [titles, setTitles] = useState<Readonly<Record<string, { key: string; title: string }>>>({})
@@ -94,7 +94,7 @@ function PaneHarness() {
   return <IdePaneCloseContext.Provider value={closeContext}>
     <main className="ide-harness">
       <aside className="ide-harness-sidebar">
-        <EnvironmentList spaceId={CHAT_SPACE_ID} environments={environments} userId="u-harness" open={open} />
+        <EnvironmentList spaceId={CHAT_SPACE_ID} environments={environments} userId="101" open={open} />
       </aside>
       <div className="ide-harness-stage">
         <PaneLayout
@@ -158,10 +158,10 @@ function PaneHarness() {
 
 createRoot(document.getElementById('root')!).render(
   <QueryClientProvider client={queryClient}>
-    <AccountContext.Provider value={{ user: { id: 'u-harness', username: 'harness', role: 'USER' }, refresh: async () => {}, signOut: async () => {} }}>
+    <AccountContext.Provider value={{ user: { id: '101', username: 'harness', role: 'USER' }, refresh: async () => {}, signOut: async () => {} }}>
       <ApplicationEventProvider>
-        <IdeBrowserSessionProvider userId="u-harness">
-          <IdeWorkspaceProvider userId="u-harness" chatSpaceId={CHAT_SPACE_ID}><PaneHarness /></IdeWorkspaceProvider>
+        <IdeBrowserSessionProvider userId="101">
+          <IdeWorkspaceProvider userId="101" chatSpaceId={CHAT_SPACE_ID}><PaneHarness /></IdeWorkspaceProvider>
         </IdeBrowserSessionProvider>
       </ApplicationEventProvider>
     </AccountContext.Provider>

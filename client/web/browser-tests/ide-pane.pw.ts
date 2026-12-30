@@ -127,7 +127,7 @@ async function mockIde(page: Page, options: {
         const cursor = resource.kind === 'chat-space-tree' ? '1' : '0'
         send({ type: 'subscribed', resource, cursor })
         if (resource.kind === 'chat-space-tree') {
-          send({ type: 'event', resource, name: 'snapshot', cursor, data: { treeVersion: cursor, groups: [], sessions: [] } })
+          send({ type: 'event', resource, name: 'snapshot', cursor, data: { groups: [], sessions: [] } })
         }
       } else if (message.type === 'ide-use') {
         const incomingUsage = message.views as Record<string, unknown>[]
@@ -166,12 +166,12 @@ async function mockIde(page: Page, options: {
         testChatSpaceEnvironment({
           id: ENV,
           name: envName,
-          ownerId: options.environmentOwnerId ?? 'u-harness',
+          ownerId: options.environmentOwnerId ?? '101',
           sharedInSpace: options.sharedInSpace ?? false,
           capabilities: options.capabilities ?? [],
         }),
-        testChatSpaceEnvironment({ id: '2701131776000000002', name: 'remote-node', ownerId: 'u-harness', status: 'CONNECTING' }),
-        testChatSpaceEnvironment({ id: '2701131776000000003', name: 'spare-node', ownerId: 'u-harness', status: 'OFFLINE' }),
+        testChatSpaceEnvironment({ id: '2701131776000000002', name: 'remote-node', ownerId: '101', status: 'CONNECTING' }),
+        testChatSpaceEnvironment({ id: '2701131776000000003', name: 'spare-node', ownerId: '101', status: 'OFFLINE' }),
       ]
       await route.fulfill({ json: environments })
       return
@@ -188,7 +188,7 @@ async function mockIde(page: Page, options: {
       const storedPending = await request.frame().page().evaluate(([key, viewId]) => {
         const pending = JSON.parse(sessionStorage.getItem(key) ?? '{}').recoveryByView?.[viewId]?.pending
         return { claimId: pending?.claimId, intentRevision: pending?.intentRevision }
-      }, [ideSessionStorageKey('u-harness'), id] as const)
+      }, [ideSessionStorageKey('101'), id] as const)
       opens.push({
         viewId: id,
         action: String(body.action),
@@ -426,7 +426,7 @@ test('shows the owner upgrade path when the Daemon lacks IDE capability without 
 
 test('shows the shared Environment owner upgrade prompt without an action or open request', async ({ page }, testInfo) => {
   const mock = await mockIde(page, {
-    environmentOwnerId: 'u-shared-owner',
+    environmentOwnerId: '102',
     sharedInSpace: true,
     capabilities: [{ name: 'ide', enabled: false }],
   })
@@ -577,9 +577,9 @@ test('opens independent IDE panes and browser tabs, then restores only the reloa
     await route.fulfill({ response: entry })
   })
   const mock = await mockIde(page, { allTabs: true })
-  await context.route('**/api/auth/me', route => route.fulfill({ json: { id: 'u-harness', username: 'tester', role: 'USER', profile: {} } }))
+  await context.route('**/api/auth/me', route => route.fulfill({ json: { id: '101', username: 'tester', role: 'USER', profile: {} } }))
   await context.route('**/api/harness/interactions**', route => route.fulfill({ json: { items: [], nextCursor: null } }))
-  await context.route('**/api/chat-spaces', route => route.fulfill({ json: [{ id: CHAT_SPACE_ID, title: 'IDE space', version: '1', treeVersion: '1' }] }))
+  await context.route('**/api/chat-spaces', route => route.fulfill({ json: [{ id: CHAT_SPACE_ID, title: 'IDE space', version: '1' }] }))
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto(path)
   await page.getByRole('tab', { name: /^(Environments|环境)$/ }).click()
@@ -622,7 +622,7 @@ test('opens independent IDE panes and browser tabs, then restores only the reloa
   // Model Chromium's Duplicate Tab by seeding only the two copied tab-local records.
   const copied = await page.evaluate(({ paneKey, sessionKey }) => [
     [paneKey, sessionStorage.getItem(paneKey)], [sessionKey, sessionStorage.getItem(sessionKey)],
-  ], { paneKey: `chat-space-panes:${JSON.stringify(['u-harness', CHAT_SPACE_ID])}`, sessionKey: ideSessionStorageKey('u-harness') })
+  ], { paneKey: `chat-space-panes:${JSON.stringify(['101', CHAT_SPACE_ID])}`, sessionKey: ideSessionStorageKey('101') })
   const duplicate = await context.newPage()
   await duplicate.addInitScript(records => {
     for (const [key, value] of records) if (key && value) sessionStorage.setItem(key, value)
@@ -644,13 +644,13 @@ test('opens independent IDE panes and browser tabs, then restores only the reloa
 })
 
 test('blocks editor input during membership recheck without reloading the iframe', { tag: '@chat-space-pane' }, async ({ page, context }) => {
-  const space = { id: CHAT_SPACE_ID, title: 'IDE space', version: '1', treeVersion: '1' }
+  const space = { id: CHAT_SPACE_ID, title: 'IDE space', version: '1' }
   await context.route('**/spaces/*', async route => {
     const entry = await route.fetch({ url: new globalThis.URL('/browser-tests/chat-space-route.html', route.request().url()).toString() })
     await route.fulfill({ response: entry })
   })
-  const mock = await mockIde(page, { environmentOwnerId: 'u-shared-owner', sharedInSpace: true })
-  await page.route('**/api/auth/me', route => route.fulfill({ json: { id: 'u-harness', username: 'tester', role: 'USER', profile: {} } }))
+  const mock = await mockIde(page, { environmentOwnerId: '102', sharedInSpace: true })
+  await page.route('**/api/auth/me', route => route.fulfill({ json: { id: '101', username: 'tester', role: 'USER', profile: {} } }))
   await page.route('**/api/harness/interactions**', route => route.fulfill({ json: { items: [], nextCursor: null } }))
   let holdMembership = false
   let verifyMembership!: () => void
