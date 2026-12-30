@@ -739,6 +739,9 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
         () -> runtime.cancelJob(parentId, JobSource.KK, first.toString(), nextId(), nextId()));
     transport.exit(second, 0, "done");
     awaitIdleWith(2);
+    awaitTrue(
+        () -> store.readSnapshot(tx -> tx.shellJobs().find(first)).isEmpty(),
+        "the cancelled shell row is deleted before replay");
     runtime.cancelJob(parentId, JobSource.KK, first.toString(), identity.actorId(), nextId());
     assertEquals(1, receipts().stream().filter(r -> r.jobId().equals(first.toString())).count());
     var response =
@@ -750,13 +753,15 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
                                 + port
                                 + "/api/harness/threads/"
                                 + parentId
-                                + "/jobs/"
-                                + first
-                                + "/cancel"))
+                                + "/jobs/cancel"))
                     .header("Content-Type", "application/json")
                     .POST(
                         HttpRequest.BodyPublishers.ofString(
-                            "{\"source\":\"KK\",\"controlId\":\"" + nextId() + "\"}"))
+                            HarnessJson.STRICT.writeValueAsString(
+                                Map.of(
+                                    "source", "KK",
+                                    "jobId", first.toString(),
+                                    "controlId", nextId().toString()))))
                     .build(),
                 HttpResponse.BodyHandlers.ofString());
     assertEquals(204, response.statusCode(), response.body());
