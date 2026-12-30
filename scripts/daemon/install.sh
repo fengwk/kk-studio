@@ -261,6 +261,12 @@ abort_upgrade() {
   if [ -f "$WORK_DIR/managed-transaction" ]; then
     local txn_schema txn_phase txn_target txn_old txn_owner txn_boot txn_operation_id txn_started
     IFS='|' read -r txn_schema txn_phase txn_target txn_old txn_owner txn_boot txn_operation_id txn_started <"$WORK_DIR/managed-transaction" || txn_phase=invalid
+    if ! kill -0 "$HELPER_PID" 2>/dev/null || [ "$txn_owner" != "$$" ] ||
+      [ "$txn_operation_id" != "$OPERATION_ID" ] || [ "$txn_started" != "$TRANSACTION_STARTED" ]; then
+      RECOVERY_REQUIRED=true
+      PRESERVE_OPERATION_RECORD=true
+      return 0
+    fi
     case "$txn_phase" in
       swap-started | candidate-pending | candidate-started | rolling-back)
         if rollback_update; then
@@ -388,7 +394,8 @@ cleanup() {
   if [ "$PROGRAM_PUBLISH_ATTEMPTED" = true ] && [ ! -e "$WORK_DIR/lib" ] && [ -d "$INSTALLED_LIB" ]; then
     published=true
   fi
-  if [ "$code" -ne 0 ] && [ "$ACTION" = update ] && [ -f "$WORK_DIR/managed-transaction" ]; then
+  if [ "$code" -ne 0 ] && [ "$ACTION" = update ] && [ "$HELPER_READY" = true ] &&
+    [ -n "$TRANSACTION_STARTED" ]; then
     abort_upgrade
   fi
   if ! clean_staging "$code" && [ "$code" -eq 0 ]; then code=1; fi
@@ -1094,13 +1101,19 @@ if ! read_transaction; then
   [ ! -e "$TXN" ] && [ ! -L "$TXN" ] && [ "$MODE" = start ] || exit 1
   start_daemon
 fi
+# The installer holds the lock while waiting for the same-boot candidate to start.
+if [ "$MODE" = start ] && [ "$phase" != abandoned ] && [ "$phase" != rolled-back ] &&
+  { [ "$phase" != candidate-pending ] || [ "$(boot_id)" != "$boot" ]; }; then
+  acquire_lock || exit $?
+  # The installer may have committed, cleaned up or replaced the transaction.
+  if ! read_transaction; then
+    [ ! -e "$TXN" ] && [ ! -L "$TXN" ] || { release_lock || true; exit 1; }
+    release_lock || exit 1
+    start_daemon
+  fi
+fi
 case "$phase" in
   committed)
-    if [ "$MODE" = start ]; then
-      acquire_lock || exit $?
-      read_transaction || { release_lock || true; start_daemon; }
-      [ "$phase" = committed ] || { release_lock || true; exec "$0" "$ROOT" "$SELECTOR" start; }
-    fi
     rm -f "$TXN"
     rm -rf "$PREVIOUS" "$STATE_BACKUP" "$WORK/failed-lib" "$WORK/lib"
     if [ "$MODE" = recover-only ]; then exit 0; fi
@@ -1108,11 +1121,6 @@ case "$phase" in
     start_daemon
     ;;
   prepared)
-    if [ "$MODE" = start ]; then
-      acquire_lock || exit $?
-      read_transaction || { release_lock || true; start_daemon; }
-      [ "$phase" = prepared ] || { release_lock || true; exec "$0" "$ROOT" "$SELECTOR" start; }
-    fi
     write_prepared_terminal || { [ "$MODE" = recover-only ] || release_lock || true; exit 1; }
     if [ "$MODE" = recover-only ]; then exit 0; fi
     release_lock || exit 1
@@ -1120,11 +1128,13 @@ case "$phase" in
     ;;
   abandoned)
     if [ "$MODE" = recover-only ]; then exit 0; fi
+    release_lock || exit 1
     start_daemon
     ;;
   candidate-pending)
-    if [ "$MODE" = start ] && [ "$(boot_id)" = "$boot" ]; then
+    if [ "$MODE" = start ] && { [ "$LOCK_FD" = false ] || [ "$(boot_id)" = "$boot" ]; }; then
       write_txn candidate-started
+      release_lock || exit 1
       nohup "$0" "$ROOT" "$SELECTOR" watch-candidate "$target" "$old" "$owner" "$boot" "$opid" "$started" \
         >/dev/null 2>&1 </dev/null &
       start_daemon
@@ -1133,9 +1143,6 @@ case "$phase" in
 esac
 case "$phase" in
   swap-started | candidate-pending | candidate-started | rolling-back)
-    if [ "$MODE" = start ]; then
-      acquire_lock || exit $?
-    fi
     rollback || { release_lock || true; exit 1; }
     release_lock || exit 1
     if [ "$MODE" = recover-only ]; then exit 0; fi
@@ -1144,6 +1151,7 @@ case "$phase" in
     ;;
   rolled-back)
     if [ "$MODE" = recover-only ]; then exit 0; fi
+    release_lock || exit 1
     start_terminal_watcher
     start_daemon
     ;;
@@ -1455,9 +1463,12 @@ recover_pending_transaction() {
       fi
       ;;
     swap-started | candidate-pending | candidate-started | rolling-back)
+      # A failed takeover is not a terminal result for the interrupted operation.
+      PRESERVE_OPERATION_RECORD=true
       stop_service_and_wait '恢复中断的升级事务'
       PHASE_CODE=rollback
       recover_with_launcher || fail "无法恢复中断的升级事务；原事务已保留。"
+      PRESERVE_OPERATION_RECORD=false
       UPDATE_ROLLED_BACK=true
       ROLLBACK_ONLINE=false
       if [ "$SERVICE_WAS_RUNNING" = true ]; then

@@ -395,12 +395,22 @@ exec "${realMv}" "$@"
           const rejectedUninstall = uninstall()
           assert.equal(rejectedUninstall.status, 1, rejectedUninstall.stderr)
           assert.ok(rejectedUninstall.stderr.includes(previous))
+          const transaction = path.join(work, 'managed-transaction')
+          const pendingBytes = bytes(transaction)
+          const priorRecord = lastOperation(fixture)
           const busy = update({ FAKE_DAEMON_BUSY: '1' })
+          assert.equal(busy.status, 1, busy.stderr)
           assert.match(busy.stderr, /另一个安装操作正在执行/)
+          assert.deepEqual(bytes(transaction), pendingBytes)
+          assert.ok(!existsSync(lib))
+          assert.deepEqual(bytes(path.join(previous, executable)), original)
           const stillBlocked = update({ RENAME_FAULT: 'restore' })
           assert.equal(stillBlocked.status, 1, stillBlocked.stderr)
-          assert.equal(lastOperation(fixture).phase, 'rollback-offline', stillBlocked.stderr)
-          assert.deepEqual(bytes(path.join(lib, executable)), original)
+          // Neither a busy installer nor a failed restore can complete the pending rollback.
+          assert.deepEqual(lastOperation(fixture), priorRecord, stillBlocked.stderr)
+          assert.deepEqual(bytes(transaction), pendingBytes)
+          assert.ok(!existsSync(lib))
+          assert.deepEqual(bytes(path.join(previous, executable)), original)
         }
         if (fault === 'interrupted') {
           // A busy runtime lock blocks recovery without discarding the durable transaction.

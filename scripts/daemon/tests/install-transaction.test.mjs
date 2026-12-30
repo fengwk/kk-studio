@@ -307,6 +307,7 @@ exec "${realMv}" "$@"
           FAKE_CARD_WORK: work,
           FAKE_SERVICE_PID: String(pid),
           FAKE_SERVICE_GENERATION: 'stable-generation',
+          FAKE_DAEMON_BUSY: committed ? '1' : '0',
           TMPDIR: path.join(fixture.root, 'tmp'),
         }
         const commandsPath = path.join(fixture.state, 'commands')
@@ -335,6 +336,86 @@ exec "${realMv}" "$@"
     await exercise(false)
     await exercise(true)
   })
+
+  for (const [failure, env, message] of [
+    ['busy', { FAKE_DAEMON_BUSY: '1' }, /另一个安装操作正在执行/],
+    ['preflight', { FAKE_CHECK_FAIL: '1' }, /daemon check .* failed/],
+    ['invalid owner', {}, /无法记录未发布升级事务/],
+  ]) {
+    it(`preserves another prepared upgrade on ${failure}`, () =>
+      withUpgrade(({ fixture, update }) => {
+        const work = path.join(fixture.envRoot, '.work')
+        const owner = failure === 'invalid owner' ? 'invalid' : process.pid
+        const files = [
+          ['managed-transaction', `1|prepared|1.2.0|1.1.1|${owner}|test-boot|55555555-5555-4555-8555-555555555555|${Date.now()}\n`],
+          ['rollback-state/runtime-invocations.json', 'snapshot'],
+          ['lib/kk-cli', 'stage'],
+        ]
+        for (const [name, content] of files) {
+          mkdirSync(path.dirname(path.join(work, name)), { recursive: true, mode: 0o700 })
+          writeFileSync(path.join(work, name), content, { mode: 0o600 })
+        }
+        const commands = path.join(fixture.state, 'commands')
+        const before = readFileSync(commands)
+        const result = update(env)
+        assert.equal(result.status, 1, result.stderr)
+        assert.match(result.stderr, message)
+        for (const [name, content] of files) {
+          assert.deepEqual(readFileSync(path.join(work, name)), Buffer.from(content))
+        }
+        const added = readFileSync(commands).subarray(before.length).toString()
+        assert.doesNotMatch(added, /\b(stop|start|restart|bootout|bootstrap|kickstart)\b/)
+        assert.ok(existsSync(path.join(fixture.state, 'active')))
+        assert.equal(installedVersion(fixture), 'kk-cli 1.1.1')
+      }))
+  }
+
+  for (const [initial, current] of [
+    ['candidate-started', 'removed'],
+    ['candidate-started', 'committed'],
+    ['prepared', 'corrupt'],
+  ]) {
+    it(`rechecks ${initial} at lock acquisition when transaction is ${current}`, () =>
+      withUpgrade(({ fixture, update }) => {
+        const result = update()
+        assert.equal(result.status, 0, result.stderr)
+        const root = fixture.envRoot
+        const txn = path.join(root, '.work/managed-transaction')
+        const record = `1|${initial}|1.2.0|1.1.1|${process.pid}|test-boot|55555555-5555-4555-8555-555555555555|${Date.now()}\n`
+        writeFileSync(txn, record, { mode: 0o600 })
+        // Complete the installer transition between the initial read and the lock acknowledgement.
+        const helper = path.join(root, 'lib/kk-cli')
+        renameSync(helper, `${helper}.real`)
+        writeExecutable(helper, `#!/bin/sh
+set -e
+if [ "$1" = install-lock ] && [ "$2" = hold ]; then
+  case "${current}" in
+    removed) rm "${txn}" ;;
+    committed) printf '%s' '${record.replace(initial, 'committed')}' > "${txn}" ;;
+    corrupt) echo invalid > "${txn}" ;;
+  esac
+fi
+exec "$0.real" "$@"
+`)
+        const launch = spawnSync('/bin/bash', [path.join(root, 'managed-launcher.sh'), root, SELECTOR], {
+          cwd: fixture.root, encoding: 'utf8', env: {
+            ...process.env, PATH: `${fixture.bindir}:${process.env.PATH}`, HOME: fixture.home,
+            FAKE_SERVICE_STATE: fixture.state, TMPDIR: path.join(fixture.root, 'tmp'),
+          },
+        })
+        assert.equal(launch.status, current === 'corrupt' ? 1 : 0, launch.stderr)
+        const events = readFileSync(path.join(fixture.state, 'events'), 'utf8')
+        if (current === 'corrupt') {
+          assert.equal(readFileSync(txn, 'utf8'), 'invalid\n')
+          assert.doesNotMatch(events, /daemon start/)
+        } else {
+          assert.equal(existsSync(txn), false)
+          assert.match(events, /daemon start .*version=kk-cli 1\.2\.0/)
+        }
+        assert.equal(installedVersion(fixture), 'kk-cli 1.2.0')
+        assert.equal(existsSync(path.join(root, '.work/failed-lib')), false)
+      }))
+  }
 
   it('locks and re-reads an abandoned prepared transaction, then records failure without deleting the stage', () =>
     withUpgrade(({ fixture, update }) => {
