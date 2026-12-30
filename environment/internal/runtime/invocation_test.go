@@ -2,6 +2,8 @@ package runtime
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -44,6 +46,73 @@ func queueHandshake(c *testConnection) {
 
 func invocationEnvelope() *protocol.Envelope {
 	return &protocol.Envelope{MessageType: protocol.MessageType_INVOKE, EnvironmentId: int64Ptr(testEnvironmentID), InvocationId: stringPtr(testInvocationID), Payload: &protocol.Envelope_Invoke{Invoke: &protocol.Invoke{CapabilityId: stringPtr("echo"), ArgumentsJson: stringPtr(`{}`), TimeoutMillis: int64Ptr(0), MaxOutputBytes: int64Ptr(1024), ImageInputTier: imageTierPtr(protocol.ImageInputTier_P720)}}}
+}
+
+func TestRuntimeRecoverAfterTerminalWriteFailure(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "journal.json")
+	options := runtimeOptionsForTest(t)
+	options.InvocationJournalPath = path
+	var reported []error
+	options.ReportError = func(err error) { reported = append(reported, err) }
+	var calls atomic.Int32
+	release := make(chan struct{})
+	options.Capabilities = map[string]CapabilityExecutor{"echo": func(ctx context.Context, call CapabilityCall, _ CapabilityContext) (CapabilityResult, error) {
+		calls.Add(1)
+		select {
+		case <-release:
+			return CapabilityResult{CallID: call.InvocationID}, nil
+		case <-ctx.Done():
+			return CapabilityResult{}, ctx.Err()
+		}
+	}}
+	r, first := newReadyRuntimeForTest(t, options)
+	defer r.cancelAndWait()
+	if err := r.handleInvoke(context.Background(), invocationEnvelope(), true); err != nil {
+		t.Fatal(err)
+	}
+	request := &protocol.Envelope{InvocationId: stringPtr(testInvocationID)}
+	if err := r.handleRecover(connectionContext(r), request); err != nil {
+		t.Fatal(err)
+	}
+	// Keep the durable receipt but block atomic replacement by the terminal write.
+	if err := os.Rename(path, path+".receipt"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	r.wg.Wait()
+	if frames := first.frames(); len(frames) != 2 || countFrames(frames, protocol.MessageType_STARTED) != 2 || !frames[1].GetStarted().GetReplayed() {
+		t.Fatalf("expected only fresh and active replay STARTED, got %v", frames)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(path+".receipt", path); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.dropConnection(r.connection); err != nil {
+		t.Fatal(err)
+	}
+	second := newTestConnection()
+	defer r.dropConnection(attachReadyResourceTestConnection(t, r, second))
+	if err := r.handleRecover(connectionContext(r), request); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.handleInvoke(context.Background(), invocationEnvelope(), true); err != nil {
+		t.Fatal(err)
+	}
+	r.wg.Wait()
+	if frames := second.frames(); len(frames) != 2 || countFrames(frames, protocol.MessageType_RECOVER_NOT_FOUND) != 2 || calls.Load() != 1 {
+		t.Errorf("after failed write: frames=%v executions=%d", frames, calls.Load())
+	}
+	if len(reported) != 1 || !strings.Contains(reported[0].Error(), "terminal") {
+		t.Errorf("expected one terminal persistence diagnostic, got %v", reported)
+	}
+	if entry, ok := r.journal.Get(testInvocationID); !ok || entry.Recovered || entry.State != InvocationRunning || len(entry.Terminal) != 0 {
+		t.Fatalf("expected original same-process receipt, got %+v", entry)
+	}
 }
 
 func newInvocationRuntime(t *testing.T, c *testConnection, executor CapabilityExecutor) *Runtime {
