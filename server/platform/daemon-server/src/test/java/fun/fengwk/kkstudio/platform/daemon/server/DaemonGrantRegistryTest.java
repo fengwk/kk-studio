@@ -928,6 +928,48 @@ class DaemonGrantRegistryTest {
   }
 
   @Test
+  void reenableBeforeAckStillCompensatesDisabledUpsert() {
+    captureTimeouts();
+    Grant stream = grant("file", "pending", new byte[] {5});
+    var old = registry.upsert(environmentId, instanceId, owner, stream).toCompletableFuture();
+    registry.disableUser(owner.userId());
+    registry.enableUser(owner.userId());
+    acknowledge(1);
+
+    assertThrows(CompletionException.class, old::join);
+    assertTrue(registry.entries().isEmpty());
+    assertEquals(
+        List.of(stream.getKey(), grant("", "", new byte[] {5}).getKey()),
+        sent.getLast().getGrantUpdate().getRevokedList());
+    acknowledge(2);
+    registry.renewPresentEntries();
+    assertEquals(2, sent.size());
+  }
+
+  @Test
+  void disabledUpsertAckDoesNotRevokeNewEpochAfterReenable() {
+    captureTimeouts();
+    Grant stream = grant("ide-data", "view", new byte[] {1}).toBuilder().setBindingEpoch(1).build();
+    Grant next = stream.toBuilder().setBindingEpoch(2).build();
+    var old = registry.upsert(environmentId, instanceId, owner, stream).toCompletableFuture();
+    registry.disableUser(owner.userId());
+    registry.enableUser(owner.userId());
+    var fresh = registry.upsert(environmentId, instanceId, owner, next);
+    acknowledge(1);
+
+    assertThrows(CompletionException.class, old::join);
+    assertTrue(registry.entries().isEmpty());
+    assertEquals(2, sent.size());
+    acknowledge(2);
+    fresh.toCompletableFuture().join();
+    registry.renewPresentEntries();
+    assertEquals(3, sent.size());
+    assertEquals(
+        List.of(grant("", "", new byte[] {1}), next),
+        sent.getLast().getGrantUpdate().getGrantsList());
+  }
+
+  @Test
   void lateDisableFailureKeepsReconfirmedGrant() throws Exception {
     registry.close();
     List<Runnable> timeouts = new ArrayList<>();

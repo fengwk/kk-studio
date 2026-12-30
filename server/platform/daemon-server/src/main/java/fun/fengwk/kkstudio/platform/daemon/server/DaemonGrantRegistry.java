@@ -72,6 +72,7 @@ public final class DaemonGrantRegistry implements AutoCloseable {
     private final List<Entry> removed;
     private final boolean upsert;
     private boolean timedOut;
+    private boolean disabledBeforeAck;
     private boolean revocationNotified;
 
     private Pending(List<Entry> added, List<Entry> removed, boolean upsert) {
@@ -357,6 +358,12 @@ public final class DaemonGrantRegistry implements AutoCloseable {
               return;
             }
             pruneExpired(state);
+            // Each upsert has one owner. Re-enabling only permits new requests.
+            for (Pending pending : state.pending.values()) {
+              if (pending.upsert && userId.equals(pending.added.getFirst().owner().userId())) {
+                pending.disabledBeforeAck = true;
+              }
+            }
             List<Entry> removed =
                 selectEntriesToRemove(state, entry -> userId.equals(entry.owner().userId()), false);
             if (state.sender != null) {
@@ -642,7 +649,8 @@ public final class DaemonGrantRegistry implements AutoCloseable {
           }
         } else if (!pending.timedOut) {
           boolean invalidated =
-              state.endedOwners.containsKey(entry.owner())
+              pending.disabledBeforeAck
+                  || state.endedOwners.containsKey(entry.owner())
                   || disabledUsers.contains(entry.owner().userId());
           Pending laterChange = state.changes.get(key);
           if (laterChange != null && !laterChange.upsert) {
