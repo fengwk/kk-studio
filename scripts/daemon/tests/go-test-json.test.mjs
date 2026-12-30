@@ -71,6 +71,23 @@ test('rejects empty reports and diagnoses failures without printing subtest argu
   assert.doesNotMatch(result.stderr + result.stdout, /private/)
 })
 
+test('a package timeout exposes only the unfinished top-level test and source location', () => {
+  const pkg = 'example/timeout'
+  const events = [
+    event('TestNative', 'pass'),
+    ...lifecycle('TestFinished', pkg),
+    event('TestFinished', 'pass', pkg),
+    ...lifecycle('TestBlocked', pkg),
+    event('TestBlocked/private-value', 'output', pkg, { Output: '/private/worker_test.go:81 +0x45' }),
+  ]
+  for (const report of [events, [...events, { Package: pkg, Action: 'fail' }]]) {
+    const result = run(report, 'Linux')
+    assert.equal(result.status, 1)
+    assert.match(result.stderr, /unfinished: example\/timeout:TestBlocked \(worker_test\.go:81\)/)
+    assert.doesNotMatch(result.stderr + result.stdout, /private|Finished/)
+  }
+})
+
 test('Windows native acceptance requires exactly one passing result in the exact package', () => {
   const result = run(required.flatMap((name) => [...lifecycle(name), event(name, 'pass')]), 'Windows')
   assert.equal(result.status, 0, result.stderr)

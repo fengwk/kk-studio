@@ -22,6 +22,7 @@ const native = { pass: 0, skip: 0 }
 const nativeResults = new Map()
 const failures = new Set()
 const locations = new Map()
+const unfinished = new Set()
 const input = createReadStream(file, { encoding: 'utf8' })
 const lines = createInterface({ input, crlfDelay: Infinity })
 
@@ -50,7 +51,10 @@ try {
       }
       continue
     }
+    // A package timeout can terminate the process before the running test emits 'fail'.
+    if (event.Action === 'run' && name && name === event.Test) unfinished.add(key)
     if (!terminalActions.has(event.Action)) continue
+    if (name === event.Test) unfinished.delete(key)
     if (event.Action === 'fail') {
       failures.add(key)
       if (event.FailedBuild) failures.add(event.FailedBuild)
@@ -71,10 +75,12 @@ try {
 }
 
 console.log(`Go test events: pass=${counts.pass}, skip=${counts.skip}; internal/native: pass=${native.pass}, skip=${native.skip}`)
-if (failures.size > 0) {
-  for (const failure of failures) {
-    const coordinates = [...(locations.get(failure) ?? [])].join(', ')
-    console.error(`Go test failed: ${failure}${coordinates ? ` (${coordinates})` : ''}`)
+if (failures.size || unfinished.size) {
+  for (const [status, keys] of [['failed', failures], ['unfinished', unfinished]]) {
+    for (const key of keys) {
+      const coordinates = [...(locations.get(key) ?? [])].join(', ')
+      console.error(`Go test ${status}: ${key}${coordinates ? ` (${coordinates})` : ''}`)
+    }
   }
   process.exit(1)
 }
