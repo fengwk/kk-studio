@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -359,38 +360,70 @@ func TestLockIsExclusiveAndCancelable(t *testing.T) {
 	release()
 }
 
-// A reader never observes the gap between moving the old version away and the new one in.
+// synctest.Wait does not consider RWMutex waits durable. Observe Read itself
+// by entry PC, not a signal before the call. This test runs non-parallel and
+// has one reader. The snapshot proves entry, not the precise wait instruction.
+func readInProgress() bool {
+	entry := reflect.ValueOf((*Store).Read).Pointer()
+	records := make([]runtime.StackRecord, runtime.NumGoroutine()+1)
+	n, ok := runtime.GoroutineProfile(records)
+	if !ok {
+		return false
+	}
+	for i := range records[:n] {
+		frames := runtime.CallersFrames(records[i].Stack())
+		for {
+			frame, more := frames.Next()
+			if frame.Entry == entry {
+				return true
+			}
+			if !more {
+				break
+			}
+		}
+	}
+	return false
+}
+
 func TestReadDuringReplacement(t *testing.T) {
 	store, skills := openStore(t)
 	live, stage, old := prepareReplacement(t, store, skills)
-	started := make(chan struct{})
+	store.swap.Lock()
+	if err := os.Rename(live, old); err != nil {
+		store.swap.Unlock()
+		t.Fatal(err)
+	}
 	finished := make(chan struct{})
-	func() {
-		// Pause at the same point as replace, with the writer lock held.
-		store.swap.Lock()
-		defer store.swap.Unlock()
-		if err := os.Rename(live, old); err != nil {
-			t.Fatal(err)
+	var readErr error
+	defer func() {
+		store.swap.Unlock()
+		<-finished
+		if readErr != nil {
+			t.Error(readErr)
 		}
-		go func() {
-			defer close(finished)
-			close(started)
-			file, err := store.Read(firstID)
-			if err != nil || file.Name != "review" || file.Description != "New" || file.Location != filepath.Join(live, "SKILL.md") {
-				t.Errorf("Read during replacement = %+v, %v", file, err)
-			}
-		}()
-		<-started
+	}()
+	go func() {
+		defer close(finished)
+		file, err := store.Read(firstID)
+		if err != nil || file.Name != "review" || file.Description != "New" || file.Location != filepath.Join(live, "SKILL.md") {
+			readErr = fmt.Errorf("Read during replacement = %+v, %v", file, err)
+		}
+	}()
+	deadline := time.NewTimer(5 * time.Second)
+	defer deadline.Stop()
+	for !readInProgress() {
 		select {
 		case <-finished:
 			t.Fatal("Read returned before publication")
-		case <-time.After(20 * time.Millisecond):
+		case <-deadline.C:
+			t.Fatal("could not observe Store.Read during replacement")
+		default:
+			runtime.Gosched()
 		}
-		if err := os.Rename(stage, live); err != nil {
-			t.Fatal(err)
-		}
-	}()
-	<-finished
+	}
+	if err := os.Rename(stage, live); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestReadDuringRepeatedInstalls(t *testing.T) {
@@ -412,11 +445,13 @@ func TestReadDuringRepeatedInstalls(t *testing.T) {
 			}
 		}
 	}()
+	defer func() {
+		close(stop)
+		if err := <-done; err != nil {
+			t.Errorf("Read during replacement: %v", err)
+		}
+	}()
 	for index := range 50 {
 		install(t, store, firstID, "review", skillMD("review", fmt.Sprintf("Version %d", index)))
-	}
-	close(stop)
-	if err := <-done; err != nil {
-		t.Fatalf("Read during replacement: %v", err)
 	}
 }
