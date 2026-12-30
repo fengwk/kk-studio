@@ -205,8 +205,7 @@ func renderMCPList(result json.RawMessage, filter []string, allParameters bool) 
 	if len(wire.Tools) == 0 {
 		return "No MCP tools available.", nil
 	}
-	rendered, err := toolcli.RenderList(result, allParameters)
-	return rendered + "\n\nCall: kk-cli mcp call " + wire.Server + " --tool TOOL [--FIELD VALUE ...]", err
+	return toolcli.RenderList(result, allParameters)
 }
 
 func readToolArgumentFile(path string) ([]byte, error) {

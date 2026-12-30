@@ -92,6 +92,9 @@ func TestToolCLIUsesExecutionIPCAndNormalizesArguments(t *testing.T) {
 	if err := run(ctx, []string{"mcp", "list", "local", "--all-parameters"}, &out, nil); err != nil {
 		t.Fatal(err)
 	}
+	if strings.Contains(out.String(), "kk-cli mcp call") {
+		t.Fatal("list permission does not imply call permission")
+	}
 	listRequest := <-requests
 	if listRequest.Operation != executionipc.MCPList || !reflect.DeepEqual(listRequest.Args, []string{"local"}) {
 		t.Fatalf("list wire request = %#v", listRequest)

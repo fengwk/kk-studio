@@ -32,7 +32,7 @@ var localSyntax = map[string]executionipc.ExecutionSyntax{
 	"lsp.goto-definition":   {Subject: "PATH", Options: "line:LINE character:CHARACTER?", Summary: "Find the definition at a one-based line and character (default character: 1)."},
 	"lsp.workspace-symbols": {Subject: "PATH", Options: "query:QUERY limit:LIMIT?", Summary: "Find workspace symbols matching a query."},
 	"lsp.java-decompile":    {Subject: "PATH", Options: "target:TARGET_PATH", Summary: "Read a Java class from a class path or jdt:// target."},
-	"skill.list":            {Subject: "PACKAGE?", Summary: "List available skills, optionally by package."},
+	"skill.list":            {Subject: "PACKAGE?", Summary: "List package names and descriptions. Specify a package (e.g. builtin) for skills and absolute SKILL.md paths."},
 	"mcp.list":              {Subject: "SERVER?", Options: "all-parameters:SWITCH?", Summary: "Discover services, or show one service's tools and parameters."},
 	"mcp.call":              {Subject: "SERVER", Options: "tool:TOOL args:JSON?", Summary: "Call one tool using --FIELD VALUE options, --args JSON or --args - (stdin)."},
 }
@@ -87,8 +87,12 @@ func showHelp(ctx context.Context, w io.Writer, path []string) error {
 	}
 	var allowed []string
 	handle := os.Getenv(executionipc.HandleEnv)
+	address := os.Getenv(executionipc.AddressEnv)
+	if (address == "") != (handle == "") {
+		return executionipc.ErrUnavailable
+	}
 	if handle != "" {
-		data, err := executionipc.Call(ctx, os.Getenv(executionipc.AddressEnv), handle, executionipc.Request{Operation: "cli.capabilities"})
+		data, err := executionipc.Call(ctx, address, handle, executionipc.Request{Operation: "cli.capabilities"})
 		if err != nil {
 			return err
 		}
@@ -118,9 +122,13 @@ func showHelp(ctx context.Context, w io.Writer, path []string) error {
 		}
 	}
 	if len(path) == 0 {
+		if len(lines) == 0 {
+			_, err := fmt.Fprintln(w, "No commands available for this execution.")
+			return err
+		}
 		text := "Usage: kk-cli [--json] GROUP [RESOURCE] COMMAND [SUBJECT] [OPTIONS]\n\n" + strings.Join(lines, "\n")
 		if handle == "" {
-			text += "\n\ndaemon: bind, start or check a host daemon; recover IDE drafts\n--version: print the installed version\nStart here: kk-cli space profile show"
+			text += "\n\ndaemon: bind, start or check a host daemon; recover IDE drafts\n--version: print the installed version\nNon-daemon commands require an active execution."
 		}
 		_, err := fmt.Fprintln(w, text+"\nHelp: kk-cli GROUP [RESOURCE] [COMMAND] --help")
 		return err
@@ -136,6 +144,14 @@ func commandUsage(op string, spec executionipc.ExecutionSyntax) string {
 	usage := "kk-cli " + spec.Path
 	if spec.Subject != "" {
 		subject, optional := strings.CutSuffix(spec.Subject, "?")
+		switch op {
+		case "thread.list":
+			subject = "SESSION_ID"
+		case "space.list":
+			subject = "FOLDER_ID"
+		case "workspace.compare":
+			subject = "SOURCE_THREAD_ID"
+		}
 		if optional {
 			subject = "[" + subject + "]"
 		}
@@ -166,11 +182,17 @@ func commandUsage(op string, spec executionipc.ExecutionSyntax) string {
 }
 
 func commandHelp(w io.Writer, op string, spec executionipc.ExecutionSyntax) error {
+	if op == "workspace.compare" {
+		spec.Summary = "Compare a stable source branch with the current target (both MANAGED, same session and environment). Use the source's current headEntryId for --head. Read manifestPath for fixed history and file materials; no merge is applied."
+	}
 	text := "Usage: " + commandUsage(op, spec) + "\n\n" + spec.Summary
 	if spec.Subject == "ID?" && op != "space.list" {
 		text += "\nOmit the ID to use the current object."
 	}
 	for _, field := range []struct{ match, help string }{
+		{" trigger:JSON", "CONTINUE and BRANCH require --thread. Only NEW_SESSION accepts --parent and requires --environment and --workspace-mode."},
+		{" confirmation:UUID?", "Omit --confirmation for preview. Only submit an existing user confirmation; never confirm on the user's behalf."},
+		{" attachments:IDS", "Supply attachment IDs separated by commas."},
 		{" data:JSON", "Use --data - to read a JSON object from stdin."},
 		{" in:THREAD_SCOPE?", "--in selects a thread, session, folder ID or topics."},
 		{" limit:LIMIT?", "Limit: 1–100 (default 20)."},

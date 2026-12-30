@@ -162,11 +162,15 @@ func TestCapabilityHelp(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer revoke()
+	var revoked atomic.Bool
 	server, err := executionipc.Listen(registry, executionTools(func(_ context.Context, _ executionipc.Identity, req executionipc.Request) (json.RawMessage, error) {
 		if req.Operation != "cli.capabilities" || len(req.Args) != 0 {
 			t.Errorf("unexpected call: %v", req.Operation)
 		}
-		return json.RawMessage(`{"operations":["thread.status","environment.list"]}`), nil
+		if revoked.Load() {
+			return json.RawMessage(`{"operations":[]}`), nil
+		}
+		return json.RawMessage(`{"operations":["thread.status","environment.list","skill.list"]}`), nil
 	}, nil, nil, nil, nil, nil), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -174,7 +178,7 @@ func TestCapabilityHelp(t *testing.T) {
 	defer server.Close()
 	t.Setenv(executionipc.AddressEnv, server.Addr())
 	t.Setenv(executionipc.HandleEnv, handle)
-	for path, want := range map[string]string{"": "environment\nthread", "thread": "thread branch show", "thread branch": "thread branch show", "thread branch show": "Usage: kk-cli thread branch show", "environment": "environment list"} {
+	for path, want := range map[string]string{"": "environment\nskill\nthread", "skill list": "SKILL.md", "thread": "thread branch show", "thread branch": "thread branch show", "thread branch show": "Usage: kk-cli thread branch show", "environment": "environment list"} {
 		var out bytes.Buffer
 		if err := run(t.Context(), append(strings.Fields(path), "--help"), &out, nil); err != nil || !strings.Contains(out.String(), want) || strings.Contains(out.String(), "delete") || strings.Contains(out.String(), "daemon") || strings.Contains(out.String(), "thread history") || strings.Contains(out.String(), "copy") {
 			t.Fatalf("%q: %q %v", path, out.String(), err)
@@ -186,8 +190,23 @@ func TestCapabilityHelp(t *testing.T) {
 			t.Fatalf("hidden %q: %q %v", path, out.String(), err)
 		}
 	}
-	t.Setenv(executionipc.AddressEnv, "")
+	revoked.Store(true)
 	var out bytes.Buffer
+	if err := run(t.Context(), nil, &out, nil); err != nil || out.String() != "No commands available for this execution.\n" {
+		t.Fatalf("empty capabilities: %q %v", out.String(), err)
+	}
+	out.Reset()
+	for _, path := range []string{"thread", "thread branch", "thread branch show", "skill list"} {
+		if err := run(t.Context(), append(strings.Fields(path), "--help"), &out, nil); err != unknownCommand || out.Len() != 0 {
+			t.Fatalf("revoked %q: %q %v", path, out.String(), err)
+		}
+	}
+	t.Setenv(executionipc.HandleEnv, "")
+	if err := run(t.Context(), nil, &out, nil); err == nil || out.Len() != 0 {
+		t.Fatal("failed open without handle")
+	}
+	t.Setenv(executionipc.HandleEnv, handle)
+	t.Setenv(executionipc.AddressEnv, "")
 	if err := run(t.Context(), nil, &out, nil); err == nil || out.Len() != 0 {
 		t.Fatal("failed open without IPC")
 	}
@@ -200,7 +219,10 @@ func TestOfflineCLIHelp(t *testing.T) {
 		args []string
 		want string
 	}{
-		{nil, "Start here: kk-cli space profile show"},
+		{nil, "require an active execution"},
+		{[]string{"thread", "workspace", "compare", "--help"}, "manifestPath"},
+		{[]string{"user", "schedule", "create", "--help"}, "NEW_SESSION"},
+		{[]string{"thread", "branch", "list", "--help"}, "[SESSION_ID]"},
 		{[]string{"--json", "thread", "--help"}, "kk-cli thread history"},
 		{[]string{"thread", "history", "list", "--help"}, "Limit: 1–100 (default 20)"},
 		{[]string{"thread", "interaction", "list", "--help"}, "--cursor CURSOR"},
