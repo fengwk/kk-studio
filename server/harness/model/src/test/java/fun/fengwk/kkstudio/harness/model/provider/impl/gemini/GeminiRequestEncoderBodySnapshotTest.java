@@ -57,7 +57,7 @@ class GeminiRequestEncoderBodySnapshotTest {
         new ModelCallTimeoutPolicy(Duration.ofSeconds(30), Duration.ofSeconds(10)));
   }
 
-  /** 覆盖 tools、thinkingConfig、媒体、tool_result、原生 replay 与 opaque part 的完整请求体。 */
+  /** 覆盖 tools、thinkingConfig、媒体、tool_result 及部分块缺少原生元数据时整组回退语义编码。 */
   @Test
   void encodesFullBodyByteForByte() {
     ProviderRequest request =

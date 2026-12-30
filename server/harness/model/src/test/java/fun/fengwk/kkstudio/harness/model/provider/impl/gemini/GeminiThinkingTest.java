@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.model.provider.impl.gemini;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -34,6 +35,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCallBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderStreamBridge;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -448,8 +450,19 @@ class GeminiThinkingTest {
             List.of(),
             ProviderCacheControl.none());
 
-    JsonNode secondTurnJson =
-        MAPPER.readTree(encoder.encode(secondTurn, descriptor).bodyUtf8Bytes());
+    byte[] body = encoder.encode(secondTurn, descriptor).bodyUtf8Bytes();
+    String expected =
+        """
+        {"systemInstruction":{"parts":[{"text":"Test system instruction."}]},\
+        "generationConfig":{"maxOutputTokens":1024},\
+        "contents":[{"role":"user","parts":[{"text":"Round 1"}]},\
+        {"role":"model","parts":[{"text":"think","thought":true,"thoughtSignature":"sig_stream"},\
+        {"futurePartField":{"trace":"t-1"},"text":"answer"},\
+        {"inlineData":{"mimeType":"image/png","data":"QQ=="}}]},\
+        {"role":"user","parts":[{"text":"Round 2"}]}]}\
+        """;
+    assertArrayEquals(expected.getBytes(StandardCharsets.UTF_8), body);
+    JsonNode secondTurnJson = MAPPER.readTree(body);
     ArrayNode modelParts = (ArrayNode) secondTurnJson.get("contents").get(1).get("parts");
     assertEquals(3, modelParts.size());
     assertEquals("sig_stream", modelParts.get(0).get("thoughtSignature").asString(""));

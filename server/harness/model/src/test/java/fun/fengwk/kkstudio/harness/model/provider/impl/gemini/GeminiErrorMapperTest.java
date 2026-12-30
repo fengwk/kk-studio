@@ -207,6 +207,13 @@ class GeminiErrorMapperTest {
     assertEquals(ProviderErrorKind.INVALID_RESPONSE, sse600.kind());
     assertEquals(GeminiErrorMapper.MSG_INVALID_RESPONSE, sse600.getMessage());
     assertNull(sse600.httpStatus());
+
+    ObjectNode overflow = MAPPER.createObjectNode();
+    overflow.putObject("error").put("code", (1L << 32) + 503);
+    ProviderException invalid = GeminiErrorMapper.mapSseErrorEnvelope(overflow);
+    assertEquals(ProviderErrorKind.INVALID_RESPONSE, invalid.kind());
+    assertEquals(GeminiErrorMapper.MSG_INVALID_RESPONSE, invalid.getMessage());
+    assertNull(invalid.httpStatus());
   }
 
   /** 验证 TransportException 各个 kind 的精确映射与静默取消。 */
