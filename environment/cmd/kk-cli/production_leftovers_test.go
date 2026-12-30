@@ -33,7 +33,11 @@ func TestDaemonStartupCleansOwnLeftoversUnderDaemonLock(t *testing.T) {
 		own = append(own, filepath.Join(temp, native.EnvironmentTempPrefix(kind, e2eSelector, dataDir)+"1"))
 		foreign = append(foreign, filepath.Join(temp, native.EnvironmentTempPrefix(kind, "123e4567-e89b-42d3-a456-426614174001."+e2eEnvironmentNumber, dataDir)+"1"))
 	}
-	own = append(own, filepath.Join(dataDir, "ide", "code-server", "extensions", "kk-studio-ide-bridge.staging-1"))
+	own = append(own,
+		filepath.Join(dataDir, "ide", "code-server", "extensions", "kk-studio-ide-bridge.staging-1"),
+		filepath.Join(dataDir, "lsp", ".install-1"),
+		filepath.Join(dataDir, "lsp", ".uninstall-2"),
+	)
 	for _, path := range append(append([]string(nil), own...), foreign...) {
 		if err := native.EnsurePrivateDirectory(path); err != nil {
 			t.Fatal(err)
