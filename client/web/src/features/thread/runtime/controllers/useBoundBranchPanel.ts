@@ -368,7 +368,7 @@ export function useBoundBranchPanel({
       // pending 可能已被 drain 消费为 null，导致误判“无更新意图”而压掉乐观 draft。
       const hasNewerIntent = yoloPendingRef.current != null
       setBranchState((current) => {
-        if (current == null || current.threadId !== threadId) {
+        if (current == null || current.threadId !== authoritative.threadId) {
           return current
         }
         // 排队意图时保留乐观 draft；base 恒跟随最新权威值。
@@ -394,7 +394,7 @@ export function useBoundBranchPanel({
       }
       setBranchState((current) =>
         current == null
-          || current.threadId !== threadId
+          || current.threadId !== authoritative.threadId
           || current.base.yoloEnabled === enabled
           ? current
           : { ...current, draft: { ...current.draft, yoloEnabled: current.base.yoloEnabled } },
