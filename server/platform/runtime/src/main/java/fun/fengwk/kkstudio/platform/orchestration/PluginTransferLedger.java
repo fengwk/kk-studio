@@ -34,7 +34,7 @@ final class PluginTransferLedger {
     SETTLED
   }
 
-  record Binding(UUID executionId, Execution execution, String target) {}
+  record Binding(UUID executionId, Execution execution, String server, String tool) {}
 
   static final class Entry {
     final Binding binding;

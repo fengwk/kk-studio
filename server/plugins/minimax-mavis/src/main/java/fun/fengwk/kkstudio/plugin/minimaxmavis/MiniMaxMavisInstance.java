@@ -1,7 +1,9 @@
 package fun.fengwk.kkstudio.plugin.minimaxmavis;
 
+import fun.fengwk.kkstudio.platform.plugin.PluginCapability;
 import fun.fengwk.kkstudio.platform.plugin.PluginContext;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
+import fun.fengwk.kkstudio.platform.plugin.PluginMcpServer;
 import fun.fengwk.kkstudio.platform.plugin.PluginTool;
 
 import java.util.ArrayList;
@@ -14,10 +16,10 @@ final class MiniMaxMavisInstance implements PluginInstance {
   /** 每实例并发上限；请求按 MavisCapability 声明的 HTTP 超时执行，满载时立即拒绝。 */
   private static final int TOOL_CONCURRENCY = 8;
 
-  private final List<PluginTool> tools;
+  private final List<PluginCapability> capabilities;
 
   private MiniMaxMavisInstance(List<PluginTool> tools) {
-    this.tools = List.copyOf(tools);
+    this.capabilities = tools.isEmpty() ? List.of() : List.of(new MavisMcpServer(tools));
   }
 
   static MiniMaxMavisInstance disabled() {
@@ -45,8 +47,19 @@ final class MiniMaxMavisInstance implements PluginInstance {
   }
 
   @Override
-  public List<PluginTool> tools() {
-    return tools;
+  public List<PluginCapability> capabilities() {
+    return capabilities;
+  }
+
+  private record MavisMcpServer(List<PluginTool> tools) implements PluginMcpServer {
+    private MavisMcpServer {
+      tools = List.copyOf(tools);
+    }
+
+    @Override
+    public String description() {
+      return "Web search, page extraction and media tools";
+    }
   }
 
   @Override

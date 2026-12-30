@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.platform.pluginhost.catalog;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
+import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
 import fun.fengwk.kkstudio.platform.plugin.PluginContext;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
@@ -80,6 +81,23 @@ public final class PluginCatalogRuntime implements AutoCloseable {
     Plugin plugin = registry.find(pluginId).orElseThrow(() -> DomainException.notFound("plugin"));
     Entry entry = acquireEntry(ownerUserId, plugin);
     return new Lease(entry.snapshot, List.of(entry));
+  }
+
+  /** Recheck both configuration and credentials immediately before an MCP operation. */
+  public void requireMcpAccess(UUID ownerUserId, PluginCatalogSnapshot.ConfiguredPlugin applied) {
+    String pluginId = applied.descriptor().pluginId();
+    Plugin plugin = registry.find(pluginId).orElseThrow(() -> DomainException.notFound("plugin"));
+    var currentConfig = readConfig(new Key(ownerUserId, pluginId), plugin);
+    var resolved =
+        new PluginConfig(
+            currentConfig.revision(),
+            plugin.configurationSchema().resolveValues(currentConfig.valuesJson()));
+    if (!applied.config().equals(resolved)) {
+      throw configurationChanged();
+    }
+    if (!(plugin.authenticationSpec() instanceof PluginAuthSpec.None)) {
+      contexts.create(ownerUserId, plugin, applied.config()).credentialAccess().resolve();
+    }
   }
 
   private Entry acquireEntry(UUID ownerUserId, Plugin plugin) {

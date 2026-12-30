@@ -244,7 +244,7 @@ class PluginCliDaemonPeerInteropTest {
     ExecutionCallHandler calls =
         new ExecutionOperations(
             ignored -> Optional.of(admittedExecution),
-            List.of(new PluginListOperation(catalog, pluginRegistry, json), pluginCall));
+            List.of(new PluginListOperation(catalog, pluginRegistry, null, json), pluginCall));
     var leaseStore = new FakeLeaseStore();
     var server = environmentServer(calls, leaseStore);
     Path cli = buildGoArtifact("kk-cli", List.of("go", "build"));

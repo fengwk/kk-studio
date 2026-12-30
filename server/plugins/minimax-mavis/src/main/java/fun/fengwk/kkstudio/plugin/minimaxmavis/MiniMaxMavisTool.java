@@ -24,6 +24,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.Semaphore;
 
 /**
@@ -94,7 +95,11 @@ public final class MiniMaxMavisTool implements PluginTool {
     this.capability = Objects.requireNonNull(capability, "capability");
     Objects.requireNonNull(definition, "definition");
     this.definition =
-        new Definition(definition.name(), definition.description(), definition.inputSchema());
+        new Definition(
+            definition.name(),
+            definition.description(),
+            definition.inputSchema(),
+            capability == MavisCapability.REVERSE_IMAGE ? Set.of("image_url") : Set.of());
     this.credentialAccess = Objects.requireNonNull(credentialAccess, "credentialAccess");
     this.client = Objects.requireNonNull(client, "client");
     this.capabilityCache = Objects.requireNonNull(capabilityCache, "capabilityCache");

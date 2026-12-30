@@ -67,6 +67,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -104,7 +105,7 @@ class PluginCallOperationTest {
     var ledger = new PluginTransferLedger(storage);
     try {
       var binding =
-          new PluginTransferLedger.Binding(UUID.randomUUID(), execution(), "my.plugin.run");
+          new PluginTransferLedger.Binding(UUID.randomUUID(), execution(), "user:my.plugin", "run");
       var activeId = UUID.randomUUID();
       var active = ledger.begin(activeId, binding);
       var activeUpload = UUID.randomUUID();
@@ -132,7 +133,9 @@ class PluginCallOperationTest {
     var schema = schema();
     when(runtime.acquire(actor, "my.plugin")).thenReturn(lease);
     when(lease.snapshot()).thenReturn(snapshot);
-    when(snapshot.pluginTools("my.plugin")).thenReturn(List.of(tool));
+    when(snapshot.configuredPlugins()).thenReturn(List.of(configured("my.plugin")));
+    when(snapshot.mcpService("my.plugin"))
+        .thenReturn(Optional.of(new PluginCatalogSnapshot.McpService("Tools", List.of(tool))));
     when(tool.definition()).thenReturn(new PluginTool.Definition("section.run", "Run", schema));
     when(tool.execute(any()))
         .thenReturn(new PluginTool.Result(List.of(new TextResultContent("done")), false));
@@ -142,7 +145,16 @@ class PluginCallOperationTest {
         operation(registry("my", "my.plugin"))
             .execute(
                 execution,
-                List.of("my.plugin.section.run", "count=7", "enabled=true", "title=null"),
+                List.of(
+                    "user:my.plugin",
+                    "--tool",
+                    "section.run",
+                    "--count",
+                    "7",
+                    "--enabled",
+                    "true",
+                    "--title",
+                    "null"),
                 "control-invocation-id");
 
     assertTrue(result.hasResultJson());
@@ -166,9 +178,9 @@ class PluginCallOperationTest {
 
     var result =
         operation(registry("my.plugin", "other.plugin"))
-            .execute(execution(), List.of("other.plugin.run"));
+            .execute(execution(), List.of("user:other.plugin", "--tool", "run"));
 
-    assertEquals("{\"issue\":\"Plugin tool not found\"}", result.getResultJson());
+    assertEquals(ExecutionErrorCode.EXECUTION_UNAVAILABLE, result.getErrorCode());
     verify(tool, never()).execute(any());
     verify(runtime).acquire(actor, "other.plugin");
     verify(runtime, never()).acquire(actor);
@@ -178,13 +190,15 @@ class PluginCallOperationTest {
   void returnsToolFailureTextInErrorEnvelope() throws Exception {
     when(runtime.acquire(actor, "my.plugin")).thenReturn(lease);
     when(lease.snapshot()).thenReturn(snapshot);
-    when(snapshot.pluginTools("my.plugin")).thenReturn(List.of(tool));
+    when(snapshot.configuredPlugins()).thenReturn(List.of(configured("my.plugin")));
+    when(snapshot.mcpService("my.plugin"))
+        .thenReturn(Optional.of(new PluginCatalogSnapshot.McpService("Tools", List.of(tool))));
     when(tool.definition()).thenReturn(new PluginTool.Definition("run", "Run", schema()));
     when(tool.execute(any())).thenReturn(PluginTool.Result.failure("sign in again"));
 
     var result =
         operation(registry("my.plugin"))
-            .execute(execution(), List.of("my.plugin.run", "--args", "{}"));
+            .execute(execution(), List.of("user:my.plugin", "--tool", "run", "--args", "{}"));
 
     assertEquals(
         json.readTree(
@@ -196,7 +210,9 @@ class PluginCallOperationTest {
   void rejectsFailureResultWhenPermissionWasRevokedAfterToolReturned() throws Exception {
     when(runtime.acquire(actor, "my.plugin")).thenReturn(lease);
     when(lease.snapshot()).thenReturn(snapshot);
-    when(snapshot.pluginTools("my.plugin")).thenReturn(List.of(tool));
+    when(snapshot.configuredPlugins()).thenReturn(List.of(configured("my.plugin")));
+    when(snapshot.mcpService("my.plugin"))
+        .thenReturn(Optional.of(new PluginCatalogSnapshot.McpService("Tools", List.of(tool))));
     when(tool.definition()).thenReturn(new PluginTool.Definition("run", "Run", schema()));
     var authorized = new AtomicBoolean(true);
     when(tool.execute(any()))
@@ -210,7 +226,7 @@ class PluginCallOperationTest {
         operation(registry("my.plugin"))
             .execute(
                 execution(),
-                List.of("my.plugin.run", "--args", "{}"),
+                List.of("user:my.plugin", "--tool", "run", "--args", "{}"),
                 "control-invocation-id",
                 null,
                 null,
@@ -220,24 +236,26 @@ class PluginCallOperationTest {
   }
 
   @Test
-  void rejectsMalformedExplicitJsonAndPreservesPlainNonJsonCliText() throws Exception {
+  void rejectsMalformedExplicitJsonAndWrongScalarType() throws Exception {
     when(runtime.acquire(actor, "my.plugin")).thenReturn(lease);
     when(lease.snapshot()).thenReturn(snapshot);
-    when(snapshot.pluginTools("my.plugin")).thenReturn(List.of(tool));
+    when(snapshot.configuredPlugins()).thenReturn(List.of(configured("my.plugin")));
+    when(snapshot.mcpService("my.plugin"))
+        .thenReturn(Optional.of(new PluginCatalogSnapshot.McpService("Tools", List.of(tool))));
     when(tool.definition()).thenReturn(new PluginTool.Definition("run", "Run", schema()));
-    when(tool.execute(any()))
-        .thenReturn(new PluginTool.Result(List.of(new TextResultContent("ok")), false));
     var operation = operation(registry("my.plugin"));
 
-    var invalid = operation.execute(execution(), List.of("my.plugin.run", "--args", "{} trailing"));
+    var invalid =
+        operation.execute(
+            execution(), List.of("user:my.plugin", "--tool", "run", "--args", "{} trailing"));
     assertEquals(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS, invalid.getErrorCode());
     verify(tool, never()).execute(any());
 
-    operation.execute(execution(), List.of("my.plugin.run", "enabled=enabled-ish"));
-
-    var request = ArgumentCaptor.forClass(PluginTool.Request.class);
-    verify(tool).execute(request.capture());
-    assertEquals("{\"enabled\":\"enabled-ish\"}", request.getValue().argumentsJson());
+    var wrongType =
+        operation.execute(
+            execution(), List.of("user:my.plugin", "--tool", "run", "--enabled", "enabled-ish"));
+    assertEquals(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS, wrongType.getErrorCode());
+    verify(tool, never()).execute(any());
   }
 
   @Test
@@ -245,12 +263,13 @@ class PluginCallOperationTest {
     when(runtime.acquire(actor, "chosen.plugin")).thenReturn(lease);
     when(lease.snapshot()).thenReturn(snapshot);
     when(snapshot.configuredPlugins()).thenReturn(List.of(configured("chosen.plugin")));
-    when(snapshot.pluginTools("chosen.plugin")).thenReturn(List.of(tool));
+    when(snapshot.mcpService("chosen.plugin"))
+        .thenReturn(Optional.of(new PluginCatalogSnapshot.McpService("Tools", List.of(tool))));
     when(tool.definition()).thenReturn(new PluginTool.Definition("read", "Read", schema()));
 
     var result =
-        new PluginListOperation(runtime, registry("other.plugin", "chosen.plugin"), json)
-            .execute(execution(), List.of("chosen.plugin"));
+        new PluginListOperation(runtime, registry("other.plugin", "chosen.plugin"), null, json)
+            .execute(execution(), List.of("user:chosen.plugin"));
 
     assertTrue(result.getResultJson().contains("chosen.plugin"));
     verify(runtime).acquire(actor, "chosen.plugin");
@@ -271,7 +290,7 @@ class PluginCallOperationTest {
     var reserved =
         operation.execute(
             execution,
-            List.of("my.plugin.run", fileArgument()),
+            List.of("user:my.plugin", "--tool", "run", fileArgument()),
             "reserve-message",
             executionId,
             transfer(operationId, PluginTransferPhase.PLUGIN_TRANSFER_RESERVE),
@@ -281,7 +300,7 @@ class PluginCallOperationTest {
     var wrongExecution =
         operation.execute(
             execution,
-            List.of("my.plugin.run"),
+            List.of("user:my.plugin", "--tool", "run"),
             "invoke-wrong-execution",
             UUID.randomUUID(),
             transfer(operationId, PluginTransferPhase.PLUGIN_TRANSFER_INVOKE),
@@ -289,7 +308,7 @@ class PluginCallOperationTest {
     var wrongActor =
         operation.execute(
             execution(UUID.randomUUID(), UUID.randomUUID()),
-            List.of("my.plugin.run"),
+            List.of("user:my.plugin", "--tool", "run"),
             "invoke-wrong-actor",
             executionId,
             transfer(operationId, PluginTransferPhase.PLUGIN_TRANSFER_INVOKE),
@@ -297,7 +316,7 @@ class PluginCallOperationTest {
     var wrongTarget =
         operation.execute(
             execution,
-            List.of("my.plugin.other"),
+            List.of("user:my.plugin", "--tool", "other"),
             "invoke-wrong-target",
             executionId,
             transfer(operationId, PluginTransferPhase.PLUGIN_TRANSFER_INVOKE),
@@ -310,7 +329,7 @@ class PluginCallOperationTest {
     var invoked =
         operation.execute(
             execution,
-            List.of("my.plugin.run"),
+            List.of("user:my.plugin", "--tool", "run"),
             "invoke-message",
             executionId,
             transfer(operationId, PluginTransferPhase.PLUGIN_TRANSFER_INVOKE),
@@ -318,7 +337,7 @@ class PluginCallOperationTest {
     var duplicate =
         operation.execute(
             execution,
-            List.of("my.plugin.run"),
+            List.of("user:my.plugin", "--tool", "run"),
             "duplicate-message",
             executionId,
             transfer(operationId, PluginTransferPhase.PLUGIN_TRANSFER_INVOKE),
@@ -326,7 +345,7 @@ class PluginCallOperationTest {
     var status =
         operation.execute(
             execution,
-            List.of("my.plugin.run"),
+            List.of("user:my.plugin", "--tool", "run"),
             "status-message",
             executionId,
             transfer(operationId, PluginTransferPhase.PLUGIN_TRANSFER_STATUS),
@@ -349,7 +368,7 @@ class PluginCallOperationTest {
     UUID operationId = UUID.randomUUID();
     operation.execute(
         execution,
-        List.of("my.plugin.run", fileArgument()),
+        List.of("user:my.plugin", "--tool", "run", fileArgument()),
         "reserve-message",
         executionId,
         transfer(operationId, PluginTransferPhase.PLUGIN_TRANSFER_RESERVE),
@@ -358,7 +377,7 @@ class PluginCallOperationTest {
     var aborted =
         operation.execute(
             execution,
-            List.of("my.plugin.run"),
+            List.of("user:my.plugin", "--tool", "run"),
             "abort-message",
             executionId,
             transfer(operationId, PluginTransferPhase.PLUGIN_TRANSFER_ABORT),
@@ -366,7 +385,7 @@ class PluginCallOperationTest {
     var invoke =
         operation.execute(
             execution,
-            List.of("my.plugin.run"),
+            List.of("user:my.plugin", "--tool", "run"),
             "invoke-message",
             executionId,
             transfer(operationId, PluginTransferPhase.PLUGIN_TRANSFER_INVOKE),
@@ -390,7 +409,7 @@ class PluginCallOperationTest {
     UUID operationId = UUID.randomUUID();
     operation.execute(
         execution,
-        List.of("my.plugin.run", fileArgument()),
+        List.of("user:my.plugin", "--tool", "run", fileArgument()),
         "reserve-message",
         executionId,
         transfer(operationId, PluginTransferPhase.PLUGIN_TRANSFER_RESERVE),
@@ -398,7 +417,7 @@ class PluginCallOperationTest {
 
     operation.execute(
         execution,
-        List.of("my.plugin.run"),
+        List.of("user:my.plugin", "--tool", "run"),
         "invoke-message",
         executionId,
         transfer(operationId, PluginTransferPhase.PLUGIN_TRANSFER_INVOKE),
@@ -429,7 +448,7 @@ class PluginCallOperationTest {
     UUID operationId = UUID.randomUUID();
     operation.execute(
         execution,
-        List.of("my.plugin.run", fileArgument()),
+        List.of("user:my.plugin", "--tool", "run", fileArgument()),
         "reserve-message",
         executionId,
         transfer(operationId, PluginTransferPhase.PLUGIN_TRANSFER_RESERVE),
@@ -438,7 +457,7 @@ class PluginCallOperationTest {
     var unknown =
         operation.execute(
             execution,
-            List.of("my.plugin.run"),
+            List.of("user:my.plugin", "--tool", "run"),
             "invoke-message",
             executionId,
             transfer(operationId, PluginTransferPhase.PLUGIN_TRANSFER_INVOKE),
@@ -446,7 +465,7 @@ class PluginCallOperationTest {
     var status =
         operation.execute(
             execution,
-            List.of("my.plugin.run"),
+            List.of("user:my.plugin", "--tool", "run"),
             "status-message",
             executionId,
             transfer(operationId, PluginTransferPhase.PLUGIN_TRANSFER_STATUS),
@@ -454,7 +473,7 @@ class PluginCallOperationTest {
     var retry =
         operation.execute(
             execution,
-            List.of("my.plugin.run"),
+            List.of("user:my.plugin", "--tool", "run"),
             "retry-message",
             executionId,
             transfer(operationId, PluginTransferPhase.PLUGIN_TRANSFER_INVOKE),
@@ -468,7 +487,7 @@ class PluginCallOperationTest {
     // A status read and a pre-expiry sweep leave both uploads held by the original operation.
     var ledger = (PluginTransferLedger) getField(operation, "transfers");
     ledger.stop();
-    var binding = new Binding(executionId, execution, "my.plugin.run");
+    var binding = new Binding(executionId, execution, "user:my.plugin", "run");
     var entry = ledger.find(operationId, binding);
     assertNotNull(entry);
     ledger.sweep();
@@ -489,7 +508,7 @@ class PluginCallOperationTest {
     prepareFileUpload();
     prepareTool("my.plugin.run", null);
     var call = operation(registry("my.plugin"));
-    var binding = new Binding(UUID.randomUUID(), execution(), "my.plugin.run");
+    var binding = new Binding(UUID.randomUUID(), execution(), "user:my.plugin", "run");
     var operationId = UUID.randomUUID();
     var outputUpload = UUID.randomUUID();
     var blobId = UUID.randomUUID();
@@ -543,7 +562,7 @@ class PluginCallOperationTest {
     prepareFileUpload();
     prepareTool("my.plugin.run", null);
     var call = operation(registry("my.plugin"));
-    var binding = new Binding(UUID.randomUUID(), execution(), "my.plugin.run");
+    var binding = new Binding(UUID.randomUUID(), execution(), "user:my.plugin", "run");
     var operationId = UUID.randomUUID();
     var outputUpload = UUID.randomUUID();
     when(tool.execute(any()))
@@ -574,7 +593,7 @@ class PluginCallOperationTest {
     prepareTool("my.plugin.run", null);
     when(tool.execute(any())).thenAnswer(invocation -> throwRuntimeFailure());
     var call = operation(registry("my.plugin"));
-    var binding = new Binding(UUID.randomUUID(), execution(), "my.plugin.run");
+    var binding = new Binding(UUID.randomUUID(), execution(), "user:my.plugin", "run");
     var operationId = UUID.randomUUID();
     transferCall(call, binding, operationId, PluginTransferPhase.PLUGIN_TRANSFER_RESERVE);
 
@@ -583,7 +602,7 @@ class PluginCallOperationTest {
       var result =
           call.execute(
               binding.execution(),
-              List.of(binding.target(), "title=" + SENSITIVE_MARKER),
+              List.of(binding.server(), "--tool", binding.tool(), "--title", SENSITIVE_MARKER),
               "invoke-message",
               binding.executionId(),
               transfer(operationId, PluginTransferPhase.PLUGIN_TRANSFER_INVOKE),
@@ -610,7 +629,7 @@ class PluginCallOperationTest {
       var result =
           call.execute(
               execution(),
-              List.of("my.plugin.run", "title=" + SENSITIVE_MARKER),
+              List.of("user:my.plugin", "--tool", "run", "--title", SENSITIVE_MARKER),
               "control-invocation-id");
       assertEquals(UNKNOWN_RESULT, result.getResultJson());
     } finally {
@@ -684,8 +703,8 @@ class PluginCallOperationTest {
       PluginCallOperation call, Binding binding, UUID operationId, PluginTransferPhase phase) {
     var args =
         phase == PluginTransferPhase.PLUGIN_TRANSFER_RESERVE
-            ? List.of(binding.target(), fileArgument())
-            : List.of(binding.target());
+            ? List.of(binding.server(), "--tool", binding.tool(), fileArgument())
+            : List.of(binding.server(), "--tool", binding.tool());
     return call.execute(
         binding.execution(),
         args,
@@ -704,10 +723,13 @@ class PluginCallOperationTest {
   private void prepareTool(String target, PluginTool.Result result) throws Exception {
     when(runtime.acquire(actor, "my.plugin")).thenReturn(lease);
     when(lease.snapshot()).thenReturn(snapshot);
-    when(snapshot.pluginTools("my.plugin")).thenReturn(List.of(tool));
+    when(snapshot.configuredPlugins()).thenReturn(List.of(configured("my.plugin")));
+    when(snapshot.mcpService("my.plugin"))
+        .thenReturn(Optional.of(new PluginCatalogSnapshot.McpService("Tools", List.of(tool))));
     when(tool.definition())
         .thenReturn(
-            new PluginTool.Definition(target.substring("my.plugin.".length()), "Run", schema()));
+            new PluginTool.Definition(
+                target.substring("my.plugin.".length()), "Run", schema(), Set.of("file")));
     if (result != null) {
       when(tool.execute(any())).thenReturn(result);
     }
@@ -735,7 +757,7 @@ class PluginCallOperationTest {
   }
 
   private String fileArgument() {
-    return "{\"key\":\"count\",\"name\":\"input.bin\",\"mediaType\":\"application/octet-stream\",\"size\":1,\"sha256\":\""
+    return "{\"key\":\"file\",\"name\":\"input.bin\",\"mediaType\":\"application/octet-stream\",\"size\":1,\"sha256\":\""
         + FILE_SHA256
         + "\"}";
   }
@@ -763,6 +785,7 @@ class PluginCallOperationTest {
 
   private static InputSchema schema() {
     Map<String, SchemaElement> properties = new LinkedHashMap<>();
+    properties.put("file", new StringSchema("File"));
     properties.put("count", new IntegerSchema("Count"));
     properties.put("enabled", new BooleanSchema("Enabled"));
     properties.put("title", new StringSchema("Title"));
