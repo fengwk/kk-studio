@@ -45,7 +45,6 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.TimeUnit;
-import java.util.stream.Stream;
 
 class EnvironmentNodeRpcHandlerTest {
 
@@ -132,37 +131,29 @@ class EnvironmentNodeRpcHandlerTest {
             hostRoutes,
             adapter);
     var stamp = new HostStamp(EnvironmentId.of(ENVIRONMENT), DAEMON);
-    Long skill = TestIds.id(150);
     List<String> paths = List.of("~/.agents/AGENTS.md", "/work/AGENTS.md");
-    when(adapter.agentContext(stamp, "/work", List.of(skill), paths, false, true))
-        .thenReturn(HostAgentContext.EMPTY);
+    when(adapter.agentContext(stamp, "/work", paths, false)).thenReturn(HostAgentContext.EMPTY);
 
     assertEquals(
         HostAgentContext.EMPTY,
         handler.agentContext(
             new EnvironmentNodeRpc.AgentContextRequest(
-                ENVIRONMENT, DAEMON, "/work", List.of(skill), paths, false, true)));
-    verify(adapter).agentContext(stamp, "/work", List.of(skill), paths, false, true);
+                ENVIRONMENT, DAEMON, "/work", paths, false)));
+    verify(adapter).agentContext(stamp, "/work", paths, false);
 
     for (var invalid :
         List.of(
-            contextRequest(List.of(), null),
-            contextRequest(null, paths),
-            contextRequest(Collections.singletonList(null), paths),
-            contextRequest(Collections.nCopies(129, skill), paths))) {
+            contextRequest(null),
+            contextRequest(Collections.singletonList(null)),
+            contextRequest(Collections.nCopies(257, "path")))) {
       NodeRpc.Failure failure =
           assertThrows(NodeRpc.Failure.class, () -> handler.agentContext(invalid));
       assertEquals("validation", failure.code());
     }
-    var largest = Stream.generate(TestIds::next).limit(128).toList();
-    handler.agentContext(contextRequest(largest, paths));
-    verify(adapter).agentContext(stamp, "/work", largest, paths, false, false);
   }
 
-  private static EnvironmentNodeRpc.AgentContextRequest contextRequest(
-      List<Long> skillIds, List<String> paths) {
-    return new EnvironmentNodeRpc.AgentContextRequest(
-        ENVIRONMENT, DAEMON, "/work", skillIds, paths, false, false);
+  private static EnvironmentNodeRpc.AgentContextRequest contextRequest(List<String> paths) {
+    return new EnvironmentNodeRpc.AgentContextRequest(ENVIRONMENT, DAEMON, "/work", paths, false);
   }
 
   @Test

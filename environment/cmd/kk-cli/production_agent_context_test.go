@@ -9,9 +9,7 @@ import (
 	"testing"
 )
 
-// The production agent.context capability reads the bound card root rather than
-// the daemon user's global ~/.agents/skills directory.
-func TestProductionAgentContextUsesCardRoot(t *testing.T) {
+func TestProductionAgentContextOnlyDiscoversProjectSkills(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
@@ -34,7 +32,7 @@ func TestProductionAgentContextUsesCardRoot(t *testing.T) {
 	writeProductionSkill(t, filepath.Join(cwd, ".agents", "skills", "shared"), "shared", "Project shared")
 
 	frames := invokeProductionCapability(t, underTest, "301", "agent.context", productionArguments(t, map[string]any{
-		"cwd": cwd, "builtinAgentsMdPaths": []string{}, "skillIds": []string{shared, card}, "useProjectSkills": true,
+		"cwd": cwd, "builtinAgentsMdPaths": []string{},
 	}))
 	var details string
 	for _, frame := range frames {
@@ -66,7 +64,6 @@ func TestProductionAgentContextUsesCardRoot(t *testing.T) {
 		Path        string `json:"path"`
 	}{
 		{"shared", "Project shared", filepath.Join(cwd, ".agents", "skills", "shared", "SKILL.md")},
-		{"card", "Card card", filepath.Join(underTest.dataDir, "skills", card, "skills", "0", "SKILL.md")},
 	}
 	if !reflect.DeepEqual(got.Skills, wantSkills) || len(got.Rules) != 0 {
 		t.Fatalf("agent.context details = %s, want skills %#v", details, wantSkills)

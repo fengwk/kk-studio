@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.harness.environment.capability;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -36,13 +35,9 @@ class AgentContextSchemaTest {
     InputSchema schema = descriptor.inputSchema();
 
     assertEquals("agent.context", descriptor.id().value());
-    assertEquals(
-        Set.of("cwd", "skillIds", "useProjectSkills", "builtinAgentsMdPaths"), schema.required());
-    assertEquals(
-        Set.of("cwd", "skillIds", "useProjectSkills", "builtinAgentsMdPaths", "skillsOnly"),
-        schema.properties().keySet());
+    assertEquals(Set.of("cwd", "builtinAgentsMdPaths"), schema.required());
+    assertEquals(Set.of("cwd", "builtinAgentsMdPaths", "skillsOnly"), schema.properties().keySet());
     assertTrue(schema.properties().get("skillsOnly") instanceof BooleanSchema);
-    assertTrue(schema.properties().get("useProjectSkills") instanceof BooleanSchema);
     assertFalse(schema.additionalProperties());
     StringSchema cwd = (StringSchema) schema.properties().get("cwd");
     assertEquals(
@@ -50,10 +45,6 @@ class AgentContextSchemaTest {
         cwd.description());
     assertEquals(1, cwd.minLength());
 
-    ArraySchema skillIds = (ArraySchema) schema.properties().get("skillIds");
-    assertEquals(128, skillIds.maxItems());
-    assertInstanceOf(StringSchema.class, skillIds.items());
-    assertTrue(skillIds.description().contains("not installed fails the call"));
     ArraySchema paths = (ArraySchema) schema.properties().get("builtinAgentsMdPaths");
     assertEquals(16, paths.maxItems());
     assertTrue(paths.description().contains("empty list disables global rules"));
@@ -63,14 +54,12 @@ class AgentContextSchemaTest {
   }
 
   @Test
-  void validatesSkillIdsAsCanonicalPositiveLongStrings() {
+  void rejectsAgentSkillSelection() {
     EnvironmentCapabilityDescriptor descriptor =
         EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.AGENT_CONTEXT);
-    String json =
-        "{\"cwd\":\"/tmp\",\"skillIds\":[%s],\"useProjectSkills\":false,\"builtinAgentsMdPaths\":[]}";
-    new EnvironmentCapabilityCall("call", json.formatted("\"9007199254740993\""))
-        .validateFor(descriptor);
-    for (String invalid : Set.of("1", "\"0\"", "\"01\"", "\"9223372036854775808\"")) {
+    String json = "{\"cwd\":\"/tmp\",%s\"builtinAgentsMdPaths\":[]}";
+    new EnvironmentCapabilityCall("call", json.formatted("")).validateFor(descriptor);
+    for (String invalid : Set.of("\"skillIds\":[],", "\"useProjectSkills\":false,")) {
       assertThrows(
           IllegalArgumentException.class,
           () ->

@@ -12,7 +12,7 @@ import (
 )
 
 // withSkillList keeps host paths local and checks the current grant on every call.
-func withSkillList(next executionipc.Handler, store *skillstore.Store) executionipc.Handler {
+func withSkillList(next, authorize executionipc.Handler, store *skillstore.Store) executionipc.Handler {
 	return func(ctx context.Context, identity executionipc.Identity, req executionipc.Request) (json.RawMessage, error) {
 		if req.Operation != executionipc.SkillList {
 			return next(ctx, identity, req)
@@ -23,7 +23,7 @@ func withSkillList(next executionipc.Handler, store *skillstore.Store) execution
 		if store == nil {
 			return nil, executionipc.ErrUnavailable
 		}
-		raw, err := next(ctx, identity, executionipc.Request{Operation: "cli.capabilities"})
+		raw, err := authorize(ctx, identity, executionipc.Request{Operation: "cli.capabilities"})
 		if err != nil {
 			return nil, err
 		}

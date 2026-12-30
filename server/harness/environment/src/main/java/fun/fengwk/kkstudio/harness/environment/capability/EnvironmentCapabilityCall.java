@@ -28,11 +28,7 @@ public record EnvironmentCapabilityCall(String id, String argumentsJson) {
   public EnvironmentCapabilityCall validateFor(EnvironmentCapabilityDescriptor descriptor) {
     Objects.requireNonNull(descriptor, "descriptor");
     InputValidator.validate(argumentsJson, descriptor.inputSchema());
-    if (EnvironmentCapabilityIds.AGENT_CONTEXT.equals(descriptor.id())) {
-      for (JsonNode skillId : JsonValues.readTree(argumentsJson).path("skillIds")) {
-        DecimalLongs.parsePositive(skillId.stringValue(), "skillIds");
-      }
-    } else if (EnvironmentCapabilityIds.HOST_WORKSPACE.equals(descriptor.id())) {
+    if (EnvironmentCapabilityIds.HOST_WORKSPACE.equals(descriptor.id())) {
       JsonNode arguments = JsonValues.readTree(argumentsJson);
       validateIdIfPresent(arguments, "sessionId");
       validateIdIfPresent(arguments, "threadId");

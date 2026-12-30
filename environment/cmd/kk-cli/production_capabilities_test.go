@@ -17,7 +17,6 @@ import (
 	"github.com/fengwk/kk-studio/environment/internal/native"
 	"github.com/fengwk/kk-studio/environment/internal/protocol"
 	daemonruntime "github.com/fengwk/kk-studio/environment/internal/runtime"
-	"github.com/fengwk/kk-studio/environment/internal/skillstore"
 	"github.com/fengwk/kk-studio/environment/internal/temp"
 	"google.golang.org/protobuf/proto"
 )
@@ -236,7 +235,7 @@ func prepareProductionCapabilityFixture(t *testing.T) productionCapabilityFixtur
 func productionCapabilityArguments(t *testing.T, fixture productionCapabilityFixture) map[string]string {
 	t.Helper()
 	return map[string]string{
-		"agent.context":    productionArguments(t, map[string]any{"cwd": fixture.root, "builtinAgentsMdPaths": []string{}, "skillIds": []string{}, "useProjectSkills": false}),
+		"agent.context":    productionArguments(t, map[string]any{"cwd": fixture.root, "builtinAgentsMdPaths": []string{}}),
 		"host.workspace":   productionArguments(t, map[string]any{"op": "AVAILABLE"}),
 		"fs.read":          productionArguments(t, map[string]any{"path": fixture.readFile}),
 		"fs.write":         productionArguments(t, map[string]any{"path": fixture.writeFile, "content": "written\n"}),
@@ -320,15 +319,11 @@ func newProductionRuntimeUnderTest(t *testing.T) *productionRuntimeUnderTest {
 	if err != nil {
 		t.Fatal(err)
 	}
-	skills, err := skillstore.Open(dataDir)
-	if err != nil {
-		t.Fatal(err)
-	}
 	workspaces, err := openWorkspaceManager(initial)
 	if err != nil {
 		t.Fatal(err)
 	}
-	capabilities := productionCapabilities(servers, temporaryResources, skills, workspaces, nil)
+	capabilities := productionCapabilities(servers, temporaryResources, workspaces, nil)
 	declarations, err := capability.Declare(capabilities)
 	if err != nil {
 		t.Fatal(err)

@@ -1092,9 +1092,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
     hooks.copy.set(new CopyRelay(sourceEnvironment, targetEnvironment, observeOpen));
     assertNotNull(
         skills.sync(
-            new HostStamp(EnvironmentId.of(targetEnvironment), readyInstance(targetEnvironment)),
-            List.of(),
-            true));
+            new HostStamp(EnvironmentId.of(targetEnvironment), readyInstance(targetEnvironment))));
     assertTrue(observedOpens.isEmpty(), "skill preparation entered COPY relay");
     assertEquals(1, outputRequested.getCount());
     CompletableFuture<CliResult> copy =

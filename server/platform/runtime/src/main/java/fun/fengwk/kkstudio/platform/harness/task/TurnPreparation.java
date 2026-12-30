@@ -173,12 +173,7 @@ public class TurnPreparation {
         var stamp = hostStamp(placement, cwdStamp, "AGENT_CONTEXT_UNAVAILABLE");
         var host =
             hostQueries.agentContext(
-                stamp,
-                placement.cwd(),
-                List.of(),
-                selected.environment().builtinAgentsMdPaths(),
-                false,
-                true);
+                stamp, placement.cwd(), selected.environment().builtinAgentsMdPaths(), false);
         yield new Prepared(selected, context, host, null, stamp);
       }
       case AgentConfig.Local localConfig -> {

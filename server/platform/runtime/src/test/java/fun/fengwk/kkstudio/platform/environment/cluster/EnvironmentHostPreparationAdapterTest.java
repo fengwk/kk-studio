@@ -148,8 +148,7 @@ class EnvironmentHostPreparationAdapterTest {
   }
 
   @Test
-  void sendsSkillIdsProjectSwitchAndBuiltinAgentsPathsAsRequiredCapabilityArguments() {
-    Long skill = TestIds.id(157);
+  void sendsBuiltinAgentsPathsAsRequiredCapabilityArguments() {
     List<String> paths = List.of("~/.agents/AGENTS.md", "/work/AGENTS.md");
     dispatch(
         invocation -> {
@@ -157,10 +156,7 @@ class EnvironmentHostPreparationAdapterTest {
           assertEquals(EnvironmentCapabilityIds.AGENT_CONTEXT, request.descriptor().id());
           assertEquals(
               JsonValues.readTree(
-                  "{\"cwd\":\"/host/work space\",\"skillsOnly\":false,\"useProjectSkills\":true,"
-                      + "\"skillIds\":[\""
-                      + skill
-                      + "\"],"
+                  "{\"cwd\":\"/host/work space\",\"skillsOnly\":false,"
                       + "\"builtinAgentsMdPaths\":[\"~/.agents/AGENTS.md\",\"/work/AGENTS.md\"]}"),
               JsonValues.readTree(request.call().argumentsJson()));
           ((EnvironmentCapabilityExecutionListener) invocation.getArgument(3))
@@ -177,23 +173,21 @@ class EnvironmentHostPreparationAdapterTest {
         new HostAgentContext(
             List.of(new HostAgentContext.Skill("review", "Review code", "/review/SKILL.md")),
             List.of()),
-        adapter.agentContext(STAMP, CWD, List.of(skill), paths, false, true));
+        adapter.agentContext(STAMP, CWD, paths, false));
   }
 
   @Test
-  void rejectsIncompleteSkillSelection() {
+  void rejectsMalformedContext() {
     dispatch(
         invocation -> {
           EnvironmentCapabilityExecutionRequest request = invocation.getArgument(2);
           ((EnvironmentCapabilityExecutionListener) invocation.getArgument(3))
-              .onComplete(result(request, false, "{\"skills\":[],\"rules\":[]}", ""));
+              .onComplete(result(request, false, "{\"skills\":false}", ""));
           return handle;
         });
     var failure =
         assertThrows(
-            DomainException.class,
-            () ->
-                adapter.agentContext(STAMP, CWD, List.of(TestIds.next()), List.of(), true, false));
+            DomainException.class, () -> adapter.agentContext(STAMP, CWD, List.of(), true));
     assertEquals("AGENT_CONTEXT_UNAVAILABLE", failure.reason());
   }
 
@@ -204,8 +198,7 @@ class EnvironmentHostPreparationAdapterTest {
           EnvironmentCapabilityExecutionRequest request = invocation.getArgument(2);
           assertEquals(
               JsonValues.readTree(
-                  "{\"cwd\":\"/host/work space\",\"skillsOnly\":false,\"useProjectSkills\":false,"
-                      + "\"skillIds\":[],"
+                  "{\"cwd\":\"/host/work space\",\"skillsOnly\":false,"
                       + "\"builtinAgentsMdPaths\":[]}"),
               JsonValues.readTree(request.call().argumentsJson()));
           ((EnvironmentCapabilityExecutionListener) invocation.getArgument(3))
@@ -213,9 +206,7 @@ class EnvironmentHostPreparationAdapterTest {
           return handle;
         });
 
-    assertEquals(
-        HostAgentContext.EMPTY,
-        adapter.agentContext(STAMP, CWD, List.of(), List.of(), false, false));
+    assertEquals(HostAgentContext.EMPTY, adapter.agentContext(STAMP, CWD, List.of(), false));
   }
 
   @Test

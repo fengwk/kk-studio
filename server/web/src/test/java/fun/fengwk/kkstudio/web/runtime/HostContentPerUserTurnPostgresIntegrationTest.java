@@ -155,7 +155,7 @@ class HostContentPerUserTurnPostgresIntegrationTest extends WebPostgresTestSuppo
                         invocation.getArgument(0),
                         UUID.fromString("00000000-0000-4000-8000-000000000002"))));
     when(hostQueries.directory(any(), any(), any())).thenReturn(true);
-    when(hostQueries.agentContext(any(), any(), any(), any(), eq(false), eq(true)))
+    when(hostQueries.agentContext(any(), any(), any(), eq(false)))
         .thenAnswer(
             invocation -> {
               hostReads.incrementAndGet();

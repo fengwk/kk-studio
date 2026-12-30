@@ -11,10 +11,6 @@ func TestCapabilityArgumentIDRepresentation(t *testing.T) {
 		capability, args string
 		valid            bool
 	}{
-		{"agent.context", `{"skillIds":["9007199254740992","9007199254740993"]}`, true},
-		{"agent.context", `{"skillIds":[9007199254740993]}`, false},
-		{"agent.context", `{"skillIds":[null]}`, false},
-		{"agent.context", `{"skillIds":["9223372036854775808"]}`, false},
 		{"host.workspace", `{"sessionId":"9007199254740993","threadId":"9223372036854775807"}`, true},
 		{"host.workspace", `{"op":"AVAILABLE"}`, true},
 		{"host.workspace", `{"sessionId":"01"}`, false},

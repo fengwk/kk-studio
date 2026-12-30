@@ -35,9 +35,7 @@ public class EnvironmentSkillSyncController {
   @PostMapping("/sync-skills")
   public List<InstalledSkillDTO> syncSkills(
       @PathVariable Long environmentId, StudioPrincipal principal) {
-    return relay.sync(ready(environmentId, principal), List.of(), true).stream()
-        .map(InstalledSkillDTO::of)
-        .toList();
+    return relay.sync(ready(environmentId, principal)).stream().map(InstalledSkillDTO::of).toList();
   }
 
   private HostStamp ready(Long id, StudioPrincipal principal) {

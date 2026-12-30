@@ -19,7 +19,7 @@ func TestLocalSkillList(t *testing.T) {
 	}
 	identity := executionipc.Identity{ExecutionID: 42}
 	grants := json.RawMessage(`{"operations":["skill.list"]}`)
-	handler := withSkillList(func(_ context.Context, id executionipc.Identity, r executionipc.Request) (json.RawMessage, error) {
+	handler := withSkillList(nil, func(_ context.Context, id executionipc.Identity, r executionipc.Request) (json.RawMessage, error) {
 		if id != identity || r.Operation != "cli.capabilities" || len(r.Args) != 0 {
 			t.Fatalf("unexpected forward: %v %v", id, r)
 		}

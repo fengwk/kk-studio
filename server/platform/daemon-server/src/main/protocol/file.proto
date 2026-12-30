@@ -78,20 +78,20 @@ message FileSkillGrant {}
 // Studio only reads the first inventory by sending FIN instead of a plan: the Daemon changes
 // nothing and answers with FIN alone. An empty plan, in contrast, deletes every skill.
 message SkillPackage {
-  // Positive KK Skill ID; its canonical decimal text is the directory name.
+  // Positive Skill Package ID; its canonical decimal text is the directory name.
   int64 id = 5;
   // Lowercase hex SHA-256 of the ZIP.
   string sha256 = 2;
-  // ZIP size in bytes, at most 17 MiB.
+  // ZIP size in bytes, at most 40 MiB.
   int64 size = 3;
-  // Name declared by the package's SKILL.md.
+  // Package name declared by manifest.json.
   string name = 4;
   reserved 1;
 }
 
 message SkillInventory {
   repeated SkillPackage installed = 1;
-  // The skill that could not be installed or removed. An install failure ends the
+  // The package that could not be installed or removed. An install failure ends the
   // synchronization; the remaining packages are read and discarded.
   optional int64 failed_id = 4;
   // DIGEST_MISMATCH, INVALID_PACKAGE, PACKAGE_TOO_LARGE, INVALID_SKILL, NAME_MISMATCH,
@@ -101,10 +101,10 @@ message SkillInventory {
 }
 
 message SkillSyncPlan {
-  // Installed skills that may stay. Everything else under skills/ is deleted, generated files
-  // included, except the skills listed in install.
+  // Installed packages that may stay. Everything else under skills/ is deleted, generated files
+  // included, except the packages listed in install.
   repeated int64 retain_ids = 3;
-  // Skills to install or replace.
+  // Packages to install or replace.
   repeated SkillPackage install = 2;
   reserved 1;
 }

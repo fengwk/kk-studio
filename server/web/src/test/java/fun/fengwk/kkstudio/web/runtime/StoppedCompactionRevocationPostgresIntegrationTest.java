@@ -158,7 +158,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
               HOST_CAPABILITY_CALLS.incrementAndGet();
               return true;
             });
-    when(hostQueries.agentContext(any(), any(), any(), any(), eq(false), eq(true)))
+    when(hostQueries.agentContext(any(), any(), any(), eq(false)))
         .thenAnswer(
             invocation -> {
               HOST_CAPABILITY_CALLS.incrementAndGet();

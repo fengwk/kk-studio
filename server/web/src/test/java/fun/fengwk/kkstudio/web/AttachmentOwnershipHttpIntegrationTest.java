@@ -128,7 +128,7 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
     when(hostQueries.ready(any()))
         .thenAnswer(
             invocation -> Optional.of(new HostStamp(invocation.getArgument(0), UUID.randomUUID())));
-    when(hostQueries.agentContext(any(), any(), any(), any(), eq(false), eq(true)))
+    when(hostQueries.agentContext(any(), any(), any(), eq(false)))
         .thenReturn(HostAgentContext.EMPTY);
   }
 
