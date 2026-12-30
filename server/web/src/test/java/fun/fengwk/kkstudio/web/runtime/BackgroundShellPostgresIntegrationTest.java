@@ -51,6 +51,7 @@ import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
@@ -446,6 +447,66 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
     awaitTrue(
         () -> runtime.getThreadSnapshot(parentId).runtimeStatus() == ThreadRuntimeStatus.IDLE,
         "parent settles after descendant exit");
+  }
+
+  @Test
+  void httpStopTargetsOnlyTheDelegatedChildAndReplaysWhileShellExitIsPending() throws Exception {
+    start("ASYNC_TASK|%s|BG_SHELL|nested", true);
+    Long jobId = onlyJob();
+    Long childId =
+        store.readSnapshot(
+            tx -> tx.joins().loadIncompleteChildren(parentId).getFirst().childThreadId());
+    awaitTrue(
+        () -> runtime.getThreadSnapshot(childId).runtimeStatus() == ThreadRuntimeStatus.WAITING,
+        "child waits for its shell");
+    var child = runtime.getThreadSnapshot(childId).thread();
+    var identity = activeIdentity(jobId).orElseThrow();
+    UUID stopRequestId = UUID.randomUUID();
+    String body =
+        HarnessJson.STRICT.writeValueAsString(
+            Map.of(
+                "controlId", identity.controlId().toString(),
+                "expectedVersion", Long.toString(child.version()),
+                "stopRequestId", stopRequestId.toString()));
+    var request =
+        adminRequest(
+                URI.create(
+                    "http://localhost:" + port + "/api/harness/threads/" + childId + "/stop"))
+            .timeout(Duration.ofSeconds(15))
+            .header("Content-Type", "application/json")
+            .POST(HttpRequest.BodyPublishers.ofString(body))
+            .build();
+    try (var client = HttpClient.newHttpClient()) {
+      var response = client.send(request, HttpResponse.BodyHandlers.ofString());
+      assertEquals(202, response.statusCode(), response.body());
+      var result = HarnessJson.STRICT.readTree(response.body());
+      assertEquals("STOPPED", result.path("status").asText());
+      var stopped = result.path("stoppedThreads");
+      assertEquals(1, stopped.size());
+      assertEquals(childId.toString(), stopped.get(0).path("threadId").asText());
+      assertEquals(stopRequestId.toString(), stopped.get(0).path("stopRequestId").asText());
+
+      var receipt =
+          store.readSnapshot(tx -> tx.stops().findReceipt(childId, stopRequestId).orElseThrow());
+      assertEquals(identity.actorId(), receipt.actorId());
+      assertEquals(identity.controlId(), receipt.controlId());
+      assertNotEquals(
+          ThreadExecutionControl.STOPPED,
+          runtime.getThreadSnapshot(parentId).thread().executionControl());
+      assertTrue(transport.cancelled(jobId));
+      assertEquals(
+          ThreadRuntimeStatus.EXIT_PENDING, runtime.getThreadSnapshot(childId).runtimeStatus());
+
+      var replay = client.send(request, HttpResponse.BodyHandlers.ofString());
+      assertEquals(202, replay.statusCode(), replay.body());
+      var replayed = HarnessJson.STRICT.readTree(replay.body());
+      assertEquals("REPLAYED", replayed.path("status").asText());
+      assertEquals(stopped, replayed.path("stoppedThreads"));
+    }
+    transport.exit(jobId, 137, "terminated");
+    awaitTrue(
+        () -> runtime.getThreadSnapshot(parentId).runtimeStatus() == ThreadRuntimeStatus.IDLE,
+        "parent settles after the stopped child exits");
   }
 
   private boolean processJobs = true;
