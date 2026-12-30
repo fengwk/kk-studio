@@ -126,9 +126,12 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
     expireLease(new WorkTarget(WorkTargetType.TOOL, leased));
     assertEquals(
         List.of(3), environmentWaits(null, null).stream().map(row -> row.waitingCount()).toList());
+    var expired = store.transaction(tx -> tx.tools().listEnvironmentWaits(seeded.toolIds()));
+    assertEquals(
+        seeded.toolIds().stream().sorted().toList(),
+        expired.stream().map(row -> row.invocationId()).sorted().toList());
     assertTrue(
-        store.transaction(tx -> tx.tools().listEnvironmentWaits(seeded.toolIds())).stream()
-            .allMatch(row -> row.workAvailable() && row.workFreshnessAt() == null));
+        expired.stream().allMatch(row -> row.workAvailable() && row.workFreshnessAt() == null));
     assertEquals(
         List.of(),
         store.transaction(tx -> tx.tools().listEnvironmentWaits(List.of(nextFixtureId()))));
