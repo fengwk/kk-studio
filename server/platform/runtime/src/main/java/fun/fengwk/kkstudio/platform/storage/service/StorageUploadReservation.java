@@ -15,6 +15,8 @@ import static fun.fengwk.kkstudio.platform.storage.service.StorageUploadValidati
 import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.id.IdGenerator;
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.platform.settings.SystemSettings;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.platform.storage.StorageObjectKeys;
@@ -35,7 +37,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.Objects;
-import java.util.UUID;
 import java.util.function.Consumer;
 
 /**
@@ -54,8 +55,9 @@ final class StorageUploadReservation {
   private final S3PresignService s3PresignService;
   private final SystemSettingsSnapshot settingsSnapshot;
   private final Clock clock;
+  private final IdGenerator ids;
   private final TransactionTemplate transactionTemplate;
-  private final Consumer<UUID> generatePreviewBestEffort;
+  private final Consumer<Long> generatePreviewBestEffort;
   private final Consumer<StorageUpload> requestFailedStageCleanup;
 
   StorageUploadReservation(
@@ -66,8 +68,10 @@ final class StorageUploadReservation {
       SystemSettingsSnapshot settingsSnapshot,
       Clock clock,
       TransactionTemplate transactionTemplate,
-      Consumer<UUID> generatePreviewBestEffort,
-      Consumer<StorageUpload> requestFailedStageCleanup) {
+      Consumer<Long> generatePreviewBestEffort,
+      Consumer<StorageUpload> requestFailedStageCleanup,
+      IdGenerator ids) {
+    this.ids = Objects.requireNonNull(ids, "ids");
     this.uploadRepository = uploadRepository;
     this.blobRepository = blobRepository;
     this.blobManager = blobManager;
@@ -80,23 +84,20 @@ final class StorageUploadReservation {
   }
 
   /** 预约用户上传：图片必须携带客户端缩放后的 MIME 与像素事实。 */
-  StorageUploadDTO reserve(StorageUploadReserveRequestDTO request, UUID userId) {
+  StorageUploadDTO reserve(StorageUploadReserveRequestDTO request, Long userId) {
     Objects.requireNonNull(userId, "userId");
     ValidatedRequest validated = validateRequest(request, true);
+    Long reuseUploadId = parseReuseUploadId(request.getReuseUploadId());
     // 一次操作读取同一份 TTL 快照：created_at 与响应快照到期时刻都由它换算。
     long uploadTtl = settingsSnapshot.get().storageMedia().uploadExpiresSeconds();
     Instant createdAt = clock.instant();
     ReserveOutcome outcome =
         transactionTemplate.execute(
             status -> {
-              UUID hitBlobId = null;
+              Long hitBlobId = null;
               StorageBlob active =
                   findReusableBlob(
-                      request.getReuseUploadId(),
-                      userId,
-                      validated.sha256(),
-                      validated.sizeBytes(),
-                      uploadTtl);
+                      reuseUploadId, userId, validated.sha256(), validated.sizeBytes(), uploadTtl);
               if (active != null) {
                 verifyProbedImage(
                     validated.mediaType(),
@@ -114,8 +115,8 @@ final class StorageUploadReservation {
               }
               StorageUpload upload =
                   newUpload(
-                      UUID.randomUUID(),
-                      UUID.randomUUID(),
+                      ids.nextId(),
+                      ids.nextId(),
                       hitBlobId,
                       validated.filename(),
                       validated.mediaType(),
@@ -142,8 +143,8 @@ final class StorageUploadReservation {
     long uploadTtl = settingsSnapshot.get().storageMedia().uploadExpiresSeconds();
     StorageUpload upload =
         newUpload(
-            UUID.randomUUID(),
-            UUID.randomUUID(),
+            ids.nextId(),
+            ids.nextId(),
             null,
             validated.filename(),
             validated.mediaType(),
@@ -196,7 +197,7 @@ final class StorageUploadReservation {
   }
 
   private StorageBlob findReusableBlob(
-      UUID reuseUploadId, UUID ownerUserId, String sha256, long sizeBytes, long uploadTtl) {
+      Long reuseUploadId, Long ownerUserId, String sha256, long sizeBytes, long uploadTtl) {
     if (reuseUploadId == null) {
       return null;
     }
@@ -265,5 +266,16 @@ final class StorageUploadReservation {
       String sha256,
       StorageUploadImageMetadata.Facts imageMetadata) {}
 
-  private record ReserveOutcome(StorageUpload upload, UUID blobId) {}
+  private static Long parseReuseUploadId(String value) {
+    if (value == null) {
+      return null;
+    }
+    try {
+      return DecimalLongs.parsePositive(value, "reuseUploadId");
+    } catch (IllegalArgumentException invalid) {
+      throw DomainException.validation("reuseUploadId", "Expected a canonical positive upload ID");
+    }
+  }
+
+  private record ReserveOutcome(StorageUpload upload, Long blobId) {}
 }

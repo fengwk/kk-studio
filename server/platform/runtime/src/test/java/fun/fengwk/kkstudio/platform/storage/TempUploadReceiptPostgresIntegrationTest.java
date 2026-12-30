@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.storage;
 
+import static fun.fengwk.kkstudio.platform.storage.TestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -38,6 +39,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
 class TempUploadReceiptPostgresIntegrationTest extends PostgresSpringTestSupport {
@@ -59,12 +61,12 @@ class TempUploadReceiptPostgresIntegrationTest extends PostgresSpringTestSupport
   @MockitoBean private PluginCatalogRuntime pluginCatalog;
   @MockitoBean private StorageMaintenance maintenance;
 
-  private final UUID owner = UUID.randomUUID();
-  private final UUID space = UUID.randomUUID();
-  private final UUID env = UUID.randomUUID();
-  private final UUID session = UUID.randomUUID();
-  private final UUID threadA = UUID.randomUUID();
-  private UUID rootEntryId;
+  private final Long owner = nextId();
+  private final Long space = nextId();
+  private final Long env = nextId();
+  private final Long session = nextId();
+  private final Long threadA = nextId();
+  private Long rootEntryId;
   private TransactionTemplate tx;
 
   @BeforeEach
@@ -91,7 +93,7 @@ class TempUploadReceiptPostgresIntegrationTest extends PostgresSpringTestSupport
         owner,
         env,
         CWD);
-    rootEntryId = UUID.randomUUID();
+    rootEntryId = nextId();
     jdbc.update(
         "insert into harness_entry(id,session_id,parent_entry_id,kind,payload,path_turn_count,path_tool_call_count) values (?,?,null,'ROOT','{}',0,0)",
         rootEntryId,
@@ -102,14 +104,16 @@ class TempUploadReceiptPostgresIntegrationTest extends PostgresSpringTestSupport
   @Test
   void sameEntryRegistrationWaitsForTheWinnerAndConflictingFactsDoNotOverwrite() throws Exception {
     Registration input = publication(existingSession());
-    UUID id = input.managedEntryId();
-    assertEquals(
-        id, whileWinnerUncommitted(() -> service.register(input), () -> service.register(input)));
+    var winnerId = new AtomicReference<Long>();
+    Long id =
+        whileWinnerUncommitted(
+            () -> winnerId.set(service.register(input)), () -> service.register(input));
+    assertEquals(winnerId.get(), id);
     assertEquals(id, service.register(input));
     var changed =
         new Registration(
             input.binding(),
-            id,
+            input.managedEntryId(),
             input.filename(),
             input.mediaType(),
             input.sizeBytes() + 1,
@@ -119,25 +123,32 @@ class TempUploadReceiptPostgresIntegrationTest extends PostgresSpringTestSupport
         "TEMP_RECEIPT_CONFLICT",
         assertThrows(DomainException.class, () -> service.register(changed)).reason());
     assertEquals(input, receipts.find(id).orElseThrow().registration());
+    expire(id);
+    assertEquals(
+        "TEMP_RECEIPT_UNAVAILABLE",
+        assertThrows(DomainException.class, () -> service.register(input)).reason());
   }
 
   @Test
   void allSendBindingsAreCheckedBeforeMutatingTheReceipt() {
     Binding target = existingSession();
-    UUID id = service.register(publication(target));
+    Registration input = publication(target);
+    Long id = service.register(input);
     for (Binding mismatch :
         List.of(
-            new Binding(UUID.randomUUID(), space, session, threadA, null, env, CWD),
-            new Binding(owner, UUID.randomUUID(), session, threadA, null, env, CWD),
-            new Binding(owner, space, UUID.randomUUID(), threadA, null, env, CWD),
+            new Binding(nextId(), space, session, threadA, null, env, CWD),
+            new Binding(owner, nextId(), session, threadA, null, env, CWD),
+            new Binding(owner, space, nextId(), threadA, null, env, CWD),
             new Binding(owner, space, null, null, CREATION_KEY_HASH, env, CWD),
-            new Binding(owner, space, session, threadA, null, UUID.randomUUID(), CWD),
+            new Binding(owner, space, session, threadA, null, nextId(), CWD),
             new Binding(owner, space, session, threadA, null, env, "/another/cwd"))) {
       assertReason("TEMP_RECEIPT_BINDING_MISMATCH", id, mismatch);
       assertFalse(receipts.find(id).orElseThrow().consumed());
     }
     Reference reference = consume(id, target);
-    assertEquals(".kk-studio/temp/" + env + "/" + id + "/notes.txt", reference.relativePath());
+    assertEquals(
+        ".kk-studio/temp/" + env + "/" + input.managedEntryId() + "/notes.txt",
+        reference.relativePath());
     assertEquals(CWD, reference.cwd());
     assertTrue(receipts.find(id).orElseThrow().consumed());
   }
@@ -147,7 +158,7 @@ class TempUploadReceiptPostgresIntegrationTest extends PostgresSpringTestSupport
     // Consumption records the actual Session without changing the original publication facts.
     Binding target = new Binding(owner, space, null, null, CREATION_KEY_HASH, env, CWD);
     Registration input = publication(target);
-    UUID id = service.register(input);
+    Long id = service.register(input);
     assertReason(
         "TEMP_RECEIPT_BINDING_MISMATCH",
         id,
@@ -157,19 +168,21 @@ class TempUploadReceiptPostgresIntegrationTest extends PostgresSpringTestSupport
         () -> service.consume(id, target, session, threadA));
     tx.executeWithoutResult(
         status -> {
-          assertEquals(id, service.consume(id, target, session, threadA).managedEntryId());
+          assertEquals(
+              input.managedEntryId(),
+              service.consume(id, target, session, threadA).managedEntryId());
           status.setRollbackOnly();
         });
     assertNull(receipts.find(id).orElseThrow().consumedBySessionId());
     assertNull(
         jdbc.queryForObject(
-            "select target_session_id from temp_upload where id = ?", UUID.class, id));
-    assertEquals(id, consume(id, target).managedEntryId());
+            "select target_session_id from temp_upload where id = ?", Long.class, id));
+    assertEquals(input.managedEntryId(), consume(id, target).managedEntryId());
     assertEquals(session, receipts.find(id).orElseThrow().consumedBySessionId());
     assertEquals(
         session,
         jdbc.queryForObject(
-            "select consumed_session_id from temp_upload where id = ?", UUID.class, id));
+            "select consumed_session_id from temp_upload where id = ?", Long.class, id));
     assertEquals(id, service.register(input));
     assertReason("TEMP_RECEIPT_CONSUMED", id, target);
   }
@@ -177,10 +190,14 @@ class TempUploadReceiptPostgresIntegrationTest extends PostgresSpringTestSupport
   @Test
   void concurrentConsumptionWaitsForTheWinnerAndOnlyOneCommits() throws Exception {
     Binding target = existingSession();
-    UUID id = service.register(publication(target));
+    Registration input = publication(target);
+    Long id = service.register(input);
     String rivalReason =
         whileWinnerUncommitted(
-            () -> assertEquals(id, service.consume(id, target, session, threadA).managedEntryId()),
+            () ->
+                assertEquals(
+                    input.managedEntryId(),
+                    service.consume(id, target, session, threadA).managedEntryId()),
             () -> assertThrows(DomainException.class, () -> consume(id, target)).reason());
     assertEquals("TEMP_RECEIPT_CONSUMED", rivalReason);
     assertTrue(receipts.find(id).orElseThrow().consumed());
@@ -191,13 +208,11 @@ class TempUploadReceiptPostgresIntegrationTest extends PostgresSpringTestSupport
 
   @Test
   void readChecksCurrentEnvironmentAccessAndExpiryEvenAfterConsumption() {
-    UUID id = service.register(publication(existingSession()));
-    UUID reader = UUID.randomUUID();
+    Long id = service.register(publication(existingSession()));
+    Long reader = nextId();
     assertEquals(
         "TEMP_RECEIPT_READ_FORBIDDEN",
-        assertThrows(
-                DomainException.class,
-                () -> authorization.authorizeRead(reader, UUID.randomUUID(), id))
+        assertThrows(DomainException.class, () -> authorization.authorizeRead(reader, nextId(), id))
             .reason());
     verifyNoInteractions(access);
     when(access.canUseEnv(reader, env, space)).thenReturn(true, false);
@@ -218,7 +233,7 @@ class TempUploadReceiptPostgresIntegrationTest extends PostgresSpringTestSupport
 
   @Test
   void archiveRequiresActiveReceiptAcceptedByTheSameSession() {
-    UUID id = service.register(publication(existingSession()));
+    Long id = service.register(publication(existingSession()));
     when(access.canUseEnv(owner, env, space)).thenReturn(true);
     assertEquals(
         "TEMP_ARCHIVE_SCOPE",
@@ -234,7 +249,7 @@ class TempUploadReceiptPostgresIntegrationTest extends PostgresSpringTestSupport
         "TEMP_ARCHIVE_SCOPE",
         assertThrows(
                 DomainException.class,
-                () -> authorization.authorizeArchive(owner, space, UUID.randomUUID(), id))
+                () -> authorization.authorizeArchive(owner, space, nextId(), id))
             .reason());
     expire(id);
     assertEquals(
@@ -248,21 +263,21 @@ class TempUploadReceiptPostgresIntegrationTest extends PostgresSpringTestSupport
   @Test
   void cleanupUsesTempExpiryAndBlobWorkflowNeverSeesTheReceipt() {
     Binding target = existingSession();
-    UUID live = service.register(publication(target));
-    UUID used = service.register(publication(target));
-    UUID expired = service.register(publication(target));
+    Long live = service.register(publication(target));
+    Long used = service.register(publication(target));
+    Long expired = service.register(publication(target));
     consume(used, target);
     expire(expired);
     assertReason("TEMP_RECEIPT_UNAVAILABLE", expired, target);
     assertFalse(receipts.find(expired).orElseThrow().consumed());
-    UUID blobUpload = UUID.randomUUID();
+    Long blobUpload = nextId();
     jdbc.update(
         """
         insert into storage_upload(id, candidate_blob_id, filename, declared_media_type, declared_size_bytes, declared_sha256)
         values (?, ?, 'blob.txt', 'text/plain', 1, ?)
         """,
         blobUpload,
-        UUID.randomUUID(),
+        nextId(),
         SHA256);
     assertReason("TEMP_RECEIPT_UNAVAILABLE", blobUpload, target);
 
@@ -277,7 +292,7 @@ class TempUploadReceiptPostgresIntegrationTest extends PostgresSpringTestSupport
           assertNull(blobUploads.getOwnedByIdForUpdate(live, owner));
           assertFalse(blobUploads.recordPresignedPutExpiry(live, now.plusSeconds(60)));
           assertFalse(blobUploads.markCleanupRequested(live, now));
-          assertFalse(blobUploads.setBlobIdIfNull(live, UUID.randomUUID(), now.minusSeconds(60)));
+          assertFalse(blobUploads.setBlobIdIfNull(live, nextId(), now.minusSeconds(60)));
           assertNull(blobUploads.claimById(live, now, now.plusSeconds(60), token));
           assertFalse(blobUploads.finalizePending(live, token));
         });
@@ -290,19 +305,20 @@ class TempUploadReceiptPostgresIntegrationTest extends PostgresSpringTestSupport
 
   @Test
   void sameCwdThreadsRejectSwappedReceiptsAndBranchRemovalPreservesArchives() {
-    UUID threadB = insertRootThread(session, UUID.randomUUID(), "root-b");
+    Long threadB = insertRootThread(session, nextId(), "root-b");
     Binding targetA = new Binding(owner, space, session, threadA, null, env, CWD);
     Binding targetB = new Binding(owner, space, session, threadB, null, env, CWD);
-    UUID idA = service.register(publication(targetA));
+    Registration input = publication(targetA);
+    Long idA = service.register(input);
 
     // Same Session, environment and cwd never substitute for the target public root.
     assertReason("TEMP_RECEIPT_BINDING_MISMATCH", idA, targetB);
     assertFalse(receipts.find(idA).orElseThrow().consumed());
-    assertEquals(idA, consume(idA, targetA).managedEntryId());
+    assertEquals(input.managedEntryId(), consume(idA, targetA).managedEntryId());
     assertEquals(
         threadA, receipts.find(idA).orElseThrow().registration().binding().targetThreadId());
 
-    UUID blob = UUID.randomUUID();
+    Long blob = nextId();
     jdbc.update(
         "insert into storage_blob(id,sha256,size_bytes,media_type,ref_count) values (?,?,1,'text/plain',1)",
         blob,
@@ -330,7 +346,7 @@ class TempUploadReceiptPostgresIntegrationTest extends PostgresSpringTestSupport
             "select ref_count from storage_blob where id = ?", Integer.class, blob));
 
     // Deep deletion of the owning Session removes branch B receipts and releases archive holds.
-    UUID idB = service.register(publication(targetB));
+    Long idB = service.register(publication(targetB));
     tx.executeWithoutResult(
         status -> {
           refManager.releaseRef(session, blob);
@@ -356,7 +372,7 @@ class TempUploadReceiptPostgresIntegrationTest extends PostgresSpringTestSupport
     return new Binding(owner, space, session, threadA, null, env, CWD);
   }
 
-  private UUID insertRootThread(UUID sessionId, UUID id, String name) {
+  private Long insertRootThread(Long sessionId, Long id, String name) {
     jdbc.update(
         "insert into harness_thread(id,session_id,parent_thread_id,head_entry_id,request_hash,name,root_thread_id,kind,execution_control,next_command_sequence,version) values (?,?,null,?,?,?,?,'USER','RUNNABLE',1,0)",
         id,
@@ -379,13 +395,13 @@ class TempUploadReceiptPostgresIntegrationTest extends PostgresSpringTestSupport
         Instant.now().plus(Duration.ofHours(1)));
   }
 
-  private Reference consume(UUID id, Binding target) {
-    UUID destination = target.targetSessionId() == null ? session : target.targetSessionId();
-    UUID root = target.targetThreadId() == null ? threadA : target.targetThreadId();
+  private Reference consume(Long id, Binding target) {
+    Long destination = target.targetSessionId() == null ? session : target.targetSessionId();
+    Long root = target.targetThreadId() == null ? threadA : target.targetThreadId();
     return tx.execute(status -> service.consume(id, target, destination, root));
   }
 
-  private void expire(UUID id) {
+  private void expire(Long id) {
     jdbc.update(
         """
         update temp_upload set created_at = now() - interval '2 hours',
@@ -395,11 +411,11 @@ class TempUploadReceiptPostgresIntegrationTest extends PostgresSpringTestSupport
         id);
   }
 
-  private void assertReason(String reason, UUID id, Binding target) {
+  private void assertReason(String reason, Long id, Binding target) {
     assertEquals(reason, assertThrows(DomainException.class, () -> consume(id, target)).reason());
   }
 
-  private void assertUnavailableForRead(UUID reader, UUID id) {
+  private void assertUnavailableForRead(Long reader, Long id) {
     assertEquals(
         "TEMP_RECEIPT_UNAVAILABLE",
         assertThrows(DomainException.class, () -> authorization.authorizeRead(reader, space, id))

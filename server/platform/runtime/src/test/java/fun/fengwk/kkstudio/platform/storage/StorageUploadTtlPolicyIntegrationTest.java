@@ -86,7 +86,7 @@ class StorageUploadTtlPolicyIntegrationTest extends PostgresSpringTestSupport {
         storage.reserve(
             "shorten.bin", "application/octet-stream", content.length, storage.sha256Hex(content));
     storage.putUploadContent(pending.getId(), content, "application/octet-stream");
-    UUID uploadId = UUID.fromString(pending.getId());
+    Long uploadId = Long.valueOf(pending.getId());
 
     setUploadTtl(1L);
     backdateCreatedAt(uploadId, 5L);
@@ -113,7 +113,7 @@ class StorageUploadTtlPolicyIntegrationTest extends PostgresSpringTestSupport {
         storage.reserve(
             "extend.bin", "application/octet-stream", content.length, storage.sha256Hex(content));
     storage.putUploadContent(pending.getId(), content, "application/octet-stream");
-    UUID uploadId = UUID.fromString(pending.getId());
+    Long uploadId = Long.valueOf(pending.getId());
     StorageUploadReadyDTO ready =
         (StorageUploadReadyDTO)
             uploadService.complete(uploadId, StorageIntegrationSupport.ownerOf(jdbc, uploadId));
@@ -137,7 +137,7 @@ class StorageUploadTtlPolicyIntegrationTest extends PostgresSpringTestSupport {
             status ->
                 uploadService.lockReady(
                     uploadId, StorageIntegrationSupport.ownerOf(jdbc, uploadId)));
-    assertEquals(UUID.fromString(ready.getBlobId()), consumed.blobId());
+    assertEquals(Long.valueOf(ready.getBlobId()), consumed.blobId());
     assertEquals(
         1,
         jdbc.queryForObject(
@@ -153,7 +153,7 @@ class StorageUploadTtlPolicyIntegrationTest extends PostgresSpringTestSupport {
         storage.reserve(
             "claimed.bin", "application/octet-stream", content.length, storage.sha256Hex(content));
     storage.putUploadContent(pending.getId(), content, "application/octet-stream");
-    UUID uploadId = UUID.fromString(pending.getId());
+    Long uploadId = Long.valueOf(pending.getId());
 
     // 模拟 claim 已开始但节点中断：cleanup_lease_token 已写入、lease 已过期。
     setUploadTtl(1L);
@@ -192,11 +192,11 @@ class StorageUploadTtlPolicyIntegrationTest extends PostgresSpringTestSupport {
             content.length,
             storage.sha256Hex(content));
     storage.putUploadContent(pending.getId(), content, "application/octet-stream");
-    UUID uploadId = UUID.fromString(pending.getId());
+    Long uploadId = Long.valueOf(pending.getId());
     StorageUploadReadyDTO ready =
         (StorageUploadReadyDTO)
             uploadService.complete(uploadId, StorageIntegrationSupport.ownerOf(jdbc, uploadId));
-    UUID blobId = UUID.fromString(ready.getBlobId());
+    Long blobId = Long.valueOf(ready.getBlobId());
 
     // 持久 owner（Session 引用）：在 upload 引用之外再加一个引用。
     tx.execute(status -> blobManager.retain(blobId));
@@ -244,7 +244,7 @@ class StorageUploadTtlPolicyIntegrationTest extends PostgresSpringTestSupport {
             SystemSettingsTestFixture.DEFAULT.advanced()));
   }
 
-  private void backdateCreatedAt(UUID uploadId, long secondsAgo) {
+  private void backdateCreatedAt(Long uploadId, long secondsAgo) {
     jdbc.update(
         "update storage_upload set created_at ="
             + " current_timestamp - make_interval(secs => CAST(? AS double precision))"

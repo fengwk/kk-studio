@@ -18,7 +18,7 @@ import java.time.Instant;
 })
 public sealed interface StorageUploadDTO permits StorageUploadPendingDTO, StorageUploadReadyDTO {
 
-  /** 上传 id（canonical uuid）。 */
+  /** 上传 id（规范正十进制字符串）。 */
   String getId();
 
   /**
