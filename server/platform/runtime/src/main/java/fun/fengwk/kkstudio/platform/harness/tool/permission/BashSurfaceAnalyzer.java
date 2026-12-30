@@ -62,11 +62,12 @@ public final class BashSurfaceAnalyzer {
         return Analysis.unsupported(reason, scan.segments());
       }
     }
-    return Analysis.supported(scan.segments());
+    return new Analysis(
+        true, null, scan.segments(), scan.requiresRawApproval() || requiresRawApproval(text));
   }
 
   /** 额外执行面只能收紧权限，不得由命令通配符自动授权。 */
-  boolean requiresRawApproval(String command) {
+  private static boolean requiresRawApproval(String command) {
     return command.indexOf('\r') >= 0
         || command.contains("\\\n")
         || command
@@ -228,17 +229,14 @@ public final class BashSurfaceAnalyzer {
     return List.copyOf(result);
   }
 
-  public record Analysis(boolean supported, String reason, List<String> segments) {
+  public record Analysis(
+      boolean supported, String reason, List<String> segments, boolean requiresRawApproval) {
     public Analysis {
       segments = List.copyOf(segments);
     }
 
-    static Analysis supported(List<String> segments) {
-      return new Analysis(true, null, segments);
-    }
-
     static Analysis unsupported(String reason, List<String> segments) {
-      return new Analysis(false, reason, segments);
+      return new Analysis(false, reason, segments, true);
     }
   }
 }
