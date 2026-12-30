@@ -41,7 +41,7 @@ env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -pl web -am test \
 - **同键发消息**：同一账号两次登录，两个客户端分别请求 A、B。持住同一执行根的锁，确认两个请求都在等待后再放行。模拟首个调用者未取得回执，换节点重放。回执的 Session、Thread、Control 与序号相同，只有一条命令、一个执行授权、一次受控模型执行和一组历史。换正文或换另一位有权限的成员复用原键，返回 `409 IDEMPOTENCY_KEY_REUSED`，不返回原控制号和序号。
 - **已准备、未接纳**：宿主真实创建 Git 工作区后丢弃回执，关闭准备节点，等待原认领失效。同键从另一节点接续，只能检查原代次的原目标，不能重复创建、另发写命令或移动目录。核对同一提交、同一工作树、一个会话放置。排期的认领、发生时间和版本另由 `ChatSpaceSchedulesPostgresIntegrationTest` 验证，不能从手动创建的成功推断。
 - **不同协议，同一业务**：[真实 CLI 进程](../../server/web/src/test/java/fun/fengwk/kkstudio/web/EnvironmentExecProcessIntegrationTest.java)通过执行 IPC 调用 Web 使用的目录、分支、排期和工作区服务。核对终端结果、Web 回读和实际文件。自批必须拒绝，允许的用户审批后才产生写入。目录与排期写入在执行失权时回滚；同一操作不能同时报告拒绝和留下新业务数据。事务回滚、历史读取权限和只读快照分别查 `DirectoryOperationsTest`、`ChatSpaceSchedulesPostgresIntegrationTest`、`ExecutionThreadQueryPostgresTest` 和 `HarnessRequestSummaryAuthorizationTest`。
-
+- **两位用户操作同一空间**：两个真实 CLI 分别以所属用户的执行身份、用同一请求键创建会话，各自重放只返回自己的原结果。同一用户改参重放必须被拒绝。双方轮流改名，另一端按旧标题提交得到 `DIRECTORY_CHANGED`；两端通过 Web 回读创建者、会话数、分支和新标题。
 - **压缩后的撤权**：[自动压缩测试](../../server/web/src/test/java/fun/fengwk/kkstudio/web/runtime/AutomaticCompactionPostgresIntegrationTest.java)在溢出压缩完成、续写已认领但未执行时移除成员。提交后监听器必须停止该成员的待续写回合，记录 `ACCESS_REVOKED`；旧任务返回 `LOST_OWNERSHIP`，受控模型调用次数不增加。移除无关成员不影响续写，已结束的线程保持原状态。
 
 ## 容器故障与恢复
@@ -67,7 +67,7 @@ env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -pl web -am test \
 
 ## 编辑、文件与平台边界
 
-- **工作台**：`IdeConnectionEndedCrossNodeIntegrationTest` 分离 HTTP 与事件连接所属节点，核对绑定、断线、回执丢失、恢复和旧代次拒绝。`IdeOwnerHandoffCrossNodeIntegrationTest` 核对连接归属移交。`IdeSharedDocumentsProductionChainAcceptanceTest` 用两个真实用户各自编辑同一文件，撤销只影响本地改动；保存前原文件不变，保存保留 BOM；关闭并重启 Daemon 后从未保存入口取回草稿。`IdeLeaseExpiryAcceptanceTest` 必须实际经历租约到期，核对备份、原件和旧访问失效。
+- **工作台**：`IdeConnectionEndedCrossNodeIntegrationTest` 分离 HTTP 与事件连接所属节点，核对绑定、断线、回执丢失、恢复和旧代次拒绝。`IdeOwnerHandoffCrossNodeIntegrationTest` 核对连接归属移交。`IdeSharedDocumentsProductionChainAcceptanceTest` 的两个用户分别经 A、B 建立事件连接，开窗 HTTP、IDE 数据流和 Daemon 均在 A；核对实际绑定节点和连接后，两人在独立工作台编辑同一文件，撤销只影响本地改动；保存前原文件不变，保存保留 BOM；关闭并重启 Daemon 后从未保存入口取回草稿。`IdeLeaseExpiryAcceptanceTest` 必须实际经历租约到期，核对备份、原件和旧访问失效。
 - **文件与撤权**：`LocalTurnProductionChainTest` 在 COPY 传输中撤权，核对远端退出回执、暂存清理和目标未发布。资源下载核对正式引用、下载字节、部署与环境限定的 Temp 路径；最后引用释放后旧链接不产生新文件或回执。对象存储为替身的测试只证明接口以上的行为；实际对象读写另查容器 Blob 用例。
 - **发行**：按 [Daemon 工作流](../../.github/workflows/daemon-ci.yml) 在 Linux amd64/arm64、macOS amd64/arm64、Windows amd64 分别核对归档、启动及平台安装行为。跨编译和检查文件头不能代替原生运行。受管 IDE 使用同一源码提交的五份归档，校验摘要及[静态资产一致性](../../scripts/dev/lib/stage-ide-static.mjs)，禁止用旧版本的冒烟结果代替新制品。
 

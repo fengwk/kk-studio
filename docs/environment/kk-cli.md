@@ -72,7 +72,7 @@ Daemon 不会在断连重连后重放 Studio 调用。只有提供幂等键并�
 | `session move S --to PARENT --expect-parent OLD_PARENT [--before S2] [--after S2]` | 移动或重排会话。 |
 | `session remove S` | 移入回收站，不删除宿主文件；有活动执行、工作区操作、排期引用或不允许的关联会话删除范围时拒绝。 |
 | `session fork T --at ENTRY --title TITLE --environment E --workspace-mode MODE [--cwd PATH] [--parent PARENT] [--key K]` | 从同空间可见公开分支 `T` 的历史切点派生新会话，不发送消息。切点须是源路径上的 `TURN_END`；需要托管历史版本时不以当前文件代替缺失的版本。 |
-| `session export [S]` | 默认当前公开会话；可指定同空间可见会话。固定各用户分支的当前历史头，将 `session-<sessionId>-history.md` 发布到来源执行冻结目录下的受管 Temp，返回 `{path}`（宿主绝对路径）。 |
+| `session export [S]` | 默认当前公开会话；可指定同空间可见会话。在同一只读快照中固定各用户分支的历史头。读取前检查执行仍有效，上传前及文件末尾再次核对执行与目标会话可见性，失权则中止发布。成功时将 `session-<sessionId>-history.md` 发布到来源执行冻结目录下的受管 Temp，返回 `{path}`（宿主绝对路径）。 |
 | `trash list [--from S] [--limit N]` | 按回收站位置分页，默认 20，范围 1–100；返回 `sessions`（`sessionId`、`title`、`position`），无独立游标字段，续页传末项 ID，该项必须仍在回收站。 |
 | `trash restore S --to PARENT` | 从回收站恢复到指定位置，相关旧删除确认失效。 |
 | `trash delete S [--confirmation TOKEN]` | 缺省只返回 `confirmationRequired:true` 和将受影响的 `sessions`、`threads`，**不签发令牌**。带令牌才请求永久删除。 |

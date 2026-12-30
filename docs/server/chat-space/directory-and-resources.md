@@ -89,7 +89,7 @@ Server 在占用事务内按目标分支登记 `WS_REBUILD` 恢复任务，2 分
 
 ## 远端目录浏览与执行期操作
 
-`POST /environments/{environmentId}/directories` 通过 Daemon 只读列举宿主机目录，供新建会话或 Fork 选择绝对路径。调用前和返回前均检查环境使用资格：失权返回 404，环境未就绪返回 `409 ENVIRONMENT_OFFLINE`；成功响应禁止缓存（`no-store`）。
+`POST /environments/{environmentId}/directories` 通过 Daemon 只读列举宿主机目录，供新建会话或 Fork 选择绝对路径。目录浏览服务在宿主请求前和成功返回后分别用短只读事务检查环境使用资格，等待 Daemon 期间不占用事务。失权返回 404，环境未就绪返回 `409 ENVIRONMENT_OFFLINE`；成功响应禁止缓存（`no-store`）。
 
 在有效执行上下文中，用 `kk-cli space show` 查看当前空间与公开会话位置；`space list` 不带参数时列出集合，用 `space list topics` 或指定分组、会话 ID 列举直接子项，也可列出 `agents` 和 `environments`。`space info` 查看可见资源，`space find` 按名称搜索；`user` 命令只查本人资源。列表和搜索有明确目标时可用 `--from` 和 `--limit` 翻页（默认 20，范围 1–100）。
 

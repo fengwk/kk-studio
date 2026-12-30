@@ -77,7 +77,7 @@ Builtin 回合结束且分支进入 `WAITING` 时，内核按进入等待时的�
 
 ### 管理员系统设置与 YAML 限制
 
-管理员在 `/api/platform/config-sync/system-settings` 下调用 `POST /export` 或 `POST /import`，格式为 `kk-studio-system-settings-v1`。导出排除 `backendNetwork`；导入文件含此分组会被拒绝。写入时使用目标部署的出站设置和当前版本号。
+管理员在 `/api/platform/config-sync/system-settings` 下调用 `POST /export` 或 `POST /import`，格式为 `kk-studio-system-settings-v1`。同步服务在读取设置或解析 YAML 前验证管理员身份，非管理员返回 `403 ADMIN_REQUIRED`。导出排除 `backendNetwork`；导入文件含此分组会被拒绝。写入时使用目标部署的出站设置和当前版本号。
 
 两种 YAML 的字符串长度上限为 8,388,608 个 UTF-16 代码单元，嵌套深度上限为 64。拒绝重复键、递归键和集合别名。键名或字符串值含 U+0000 时在解析阶段报告字段路径，不写入数据库。
 
