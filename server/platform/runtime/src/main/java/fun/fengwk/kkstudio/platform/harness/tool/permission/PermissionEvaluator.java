@@ -80,7 +80,7 @@ public final class PermissionEvaluator {
 
   private PermissionAction evaluateBash(String command, ToolSettings settings, String toolName) {
     BashSurfaceAnalyzer.Analysis analysis = bashAnalyzer.analyze(command);
-    if (!analysis.supported() || bashAnalyzer.requiresRawApproval(command)) {
+    if (analysis.requiresRawApproval()) {
       List<String> candidates = new ArrayList<>(bashAnalyzer.buildCandidates(command));
       for (String segment : analysis.segments()) {
         candidates.addAll(bashAnalyzer.buildCandidates(segment));

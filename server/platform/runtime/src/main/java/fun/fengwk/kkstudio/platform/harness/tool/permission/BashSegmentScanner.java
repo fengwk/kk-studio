@@ -16,8 +16,8 @@ final class BashSegmentScanner {
 
   private BashSegmentScanner() {}
 
-  /** 扫描结果：{@code reason} 非空表示放弃静态分析，否则 {@code segments} 是全部静态段。 */
-  record ScanResult(List<String> segments, String reason) {}
+  /** 段可用于匹配拒绝规则；边界可识别不代表整条命令可静态授权。 */
+  record ScanResult(List<String> segments, String reason, boolean requiresRawApproval) {}
 
   static ScanResult scan(String input) {
     List<String> segments = new ArrayList<>();
@@ -26,12 +26,17 @@ final class BashSegmentScanner {
     int parenDepth = 0;
     boolean inConditional = false;
     boolean inComment = false;
+    boolean requiresRawApproval = false;
     List<BashHeredoc.PendingHeredoc> pendingHeredocs = new ArrayList<>();
 
     for (int i = 0; i < input.length(); i++) {
       char ch = input.charAt(i);
       Character next = i + 1 < input.length() ? input.charAt(i + 1) : null;
 
+      // 即使换行已被分段或注释处理消耗，也不能将整条输入静态授权。
+      if (ch == '\n' && quote == null) {
+        requiresRawApproval = true;
+      }
       if (inComment) {
         if (ch == '\n') {
           inComment = false;
@@ -114,6 +119,8 @@ final class BashSegmentScanner {
           && current.chars().allMatch(c -> c == ' ' || c == '\t')
           && BashCommandText.startsMarker(input, i, "[[")) {
         inConditional = true;
+        // 只识别边界，不验证条件表达式语法；保留原文及后续分段供 DENY 匹配。
+        requiresRawApproval = true;
         current.append("[[");
         i++;
         continue;
@@ -177,11 +184,11 @@ final class BashSegmentScanner {
       return unsupported("unclosed_double_bracket", segments);
     }
     pushSegment(segments, current.toString());
-    return new ScanResult(List.copyOf(segments), null);
+    return new ScanResult(List.copyOf(segments), null, requiresRawApproval);
   }
 
   private static ScanResult unsupported(String reason, List<String> segments) {
-    return new ScanResult(List.copyOf(segments), reason);
+    return new ScanResult(List.copyOf(segments), reason, true);
   }
 
   private static void pushCurrent(
