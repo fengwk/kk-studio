@@ -40,7 +40,7 @@ func TestUploadOperationReplayAndReadLease(t *testing.T) {
 		t.Fatalf("staging name after publication: %v", err)
 	}
 	clock := m.now
-	m, err = Open(dataDir, testEnvironment)
+	m, err = Open(dataDir, testDeployment, testEnvironment)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestUploadOperationReplayAndReadLease(t *testing.T) {
 	if _, err := os.Stat(final); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("expired file survived cleanup: %v", err)
 	}
-	m, err = Open(dataDir, testEnvironment)
+	m, err = Open(dataDir, testDeployment, testEnvironment)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +116,7 @@ func TestRemovedUploadTombstoneExpiresAtBoundedWindow(t *testing.T) {
 		t.Fatal(err)
 	}
 	currentTime = currentTime.Add(tombstoneTTL - time.Nanosecond)
-	m, err = Open(dataDir, testEnvironment)
+	m, err = Open(dataDir, testDeployment, testEnvironment)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +132,7 @@ func TestRemovedUploadTombstoneExpiresAtBoundedWindow(t *testing.T) {
 	if err := m.Sweep(); err != nil {
 		t.Fatal(err)
 	}
-	m, err = Open(dataDir, testEnvironment)
+	m, err = Open(dataDir, testDeployment, testEnvironment)
 	if err != nil {
 		t.Fatal(err)
 	}

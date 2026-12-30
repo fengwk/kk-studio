@@ -13,7 +13,8 @@ import (
 	"time"
 )
 
-const testEnvironment = "00000000-0000-4000-8000-000000000001"
+const testDeployment = "00000000-0000-4000-8000-000000000001"
+const testEnvironment = 9007199254740993
 
 func newTestManager(t *testing.T) (*Manager, string, string) {
 	t.Helper()
@@ -23,7 +24,7 @@ func newTestManager(t *testing.T) (*Manager, string, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := Open(dataDir, testEnvironment)
+	m, err := Open(dataDir, testDeployment, testEnvironment)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +66,7 @@ func TestPublishReceiptLookupAndPersistedRecovery(t *testing.T) {
 	m, dataDir, cwd := newTestManager(t)
 	content := []byte("published bytes")
 	receipt := publishTest(t, m, cwd, "result.bin", content)
-	wantPath := filepath.Join(".kk-studio", "temp", testEnvironment, receipt.EntryID, "result.bin")
+	wantPath := filepath.Join(".kk-studio", "temp", testDeployment, "9007199254740993", receipt.EntryID, "result.bin")
 	if receipt.RelativePath != wantPath || receipt.Size != int64(len(content)) || receipt.SHA256 != digestHex(content) ||
 		!receipt.PublishedAt.Equal(m.now()) || !receipt.ExpiresAt.Equal(m.now().Add(ttl)) {
 		t.Fatalf("unexpected receipt: %+v", receipt)
@@ -84,7 +85,7 @@ func TestPublishReceiptLookupAndPersistedRecovery(t *testing.T) {
 		t.Fatalf("first-created ignore file = %q, %v", got, err)
 	}
 
-	restarted, err := Open(dataDir, testEnvironment)
+	restarted, err := Open(dataDir, testDeployment, testEnvironment)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +146,7 @@ func TestPublishRejectsWrongSizeDigestAndExistingDestination(t *testing.T) {
 		if _, err := w.Write(b); err != nil {
 			t.Fatal(err)
 		}
-		final := filepath.Join(cwd, ".kk-studio", "temp", testEnvironment, w.ID(), "out")
+		final := filepath.Join(cwd, ".kk-studio", "temp", testDeployment, "9007199254740993", w.ID(), "out")
 		if err := os.WriteFile(final, []byte("keep"), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -377,7 +378,7 @@ func TestReserveRejectsSymlinkEscape(t *testing.T) {
 	if _, err := m.Reserve(cwd, "escape", 1); err == nil {
 		t.Fatal("Reserve followed symlink escape")
 	}
-	if _, err := os.Stat(filepath.Join(outside, "temp", testEnvironment)); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(filepath.Join(outside, "temp", testDeployment, "9007199254740993")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("outside tree was modified: %v", err)
 	}
 }
@@ -433,7 +434,7 @@ func TestRecoveryOfInterruptedPartAndPreparedLink(t *testing.T) {
 		t.Fatal(err)
 	}
 	pending.file = nil
-	m2, err := Open(dataDir, testEnvironment)
+	m2, err := Open(dataDir, testDeployment, testEnvironment)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -463,8 +464,8 @@ func TestRecoveryOfInterruptedPartAndPreparedLink(t *testing.T) {
 		t.Fatal(err)
 	}
 	writer.file = nil
-	staged := filepath.Join(cwd, ".kk-studio", "temp", testEnvironment, writer.ID(), "recovered.part")
-	final := filepath.Join(cwd, ".kk-studio", "temp", testEnvironment, writer.ID(), "recovered")
+	staged := filepath.Join(cwd, ".kk-studio", "temp", testDeployment, "9007199254740993", writer.ID(), "recovered.part")
+	final := filepath.Join(cwd, ".kk-studio", "temp", testDeployment, "9007199254740993", writer.ID(), "recovered")
 	if err := os.Link(staged, final); err != nil {
 		t.Fatal(err)
 	}
@@ -474,7 +475,7 @@ func TestRecoveryOfInterruptedPartAndPreparedLink(t *testing.T) {
 	if err := m.save(writer.entry); err != nil {
 		t.Fatal(err)
 	}
-	recovered, err := Open(dataDir, testEnvironment)
+	recovered, err := Open(dataDir, testDeployment, testEnvironment)
 	if err != nil {
 		t.Fatal(err)
 	}

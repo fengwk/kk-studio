@@ -12,9 +12,12 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sort"
+	"strconv"
 	"strings"
 	"sync"
 
+	"github.com/fengwk/kk-studio/environment/internal/id"
 	"github.com/fengwk/kk-studio/environment/internal/protocol"
 	"github.com/fengwk/kk-studio/environment/internal/skillset"
 	"github.com/fengwk/kk-studio/environment/internal/uuid"
@@ -118,23 +121,25 @@ func (s *Store) Installed() ([]*protocol.SkillPackage, error) {
 	defer root.Close()
 	var installed []*protocol.SkillPackage
 	for _, entry := range entries {
-		if !uuid.Canonical(entry.Name()) {
+		skillID, err := id.Parse(entry.Name())
+		if err != nil {
 			continue
 		}
-		installation, _, err := read(root, entry.Name())
+		installation, _, err := read(root, skillID)
 		if err != nil {
 			slog.Warn("incomplete skill ignored", "skillId", entry.Name(), "error", err)
 			continue
 		}
 		installed = append(installed, installation)
 	}
+	sort.Slice(installed, func(i, j int) bool { return installed[i].GetId() < installed[j].GetId() })
 	return installed, nil
 }
 
 // Read returns the metadata of one installed skill, or os.ErrNotExist.
-func (s *Store) Read(id string) (skillset.File, error) {
-	if !uuid.Canonical(id) {
-		return skillset.File{}, errors.New("skill ID must be a UUID")
+func (s *Store) Read(skillID int64) (skillset.File, error) {
+	if skillID <= 0 {
+		return skillset.File{}, errors.New("skill ID must be positive")
 	}
 	s.swap.RLock()
 	defer s.swap.RUnlock()
@@ -146,27 +151,28 @@ func (s *Store) Read(id string) (skillset.File, error) {
 		return skillset.File{}, os.ErrNotExist
 	}
 	defer root.Close()
-	_, file, err := read(root, id)
+	_, file, err := read(root, skillID)
 	return file, err
 }
 
 // Retain deletes everything under skills/ whose name is not in keep. It attempts every entry and
 // returns the ID of the first skill that could not be deleted.
-func (s *Store) Retain(keep map[string]struct{}) (failedID string, failure error) {
+func (s *Store) Retain(keep map[int64]struct{}) (failedID int64, failure error) {
 	root, entries, err := s.list()
 	if err != nil || root == nil {
-		return "", err
+		return 0, err
 	}
 	defer root.Close()
 	for _, entry := range entries {
 		name := entry.Name()
-		if _, retained := keep[name]; retained {
+		skillID, parseErr := id.Parse(name)
+		if _, retained := keep[skillID]; parseErr == nil && retained {
 			continue
 		}
 		if err := s.remove(root, name); err != nil && failure == nil {
 			failure = err
-			if uuid.Canonical(name) {
-				failedID = name
+			if parseErr == nil {
+				failedID = skillID
 			}
 		}
 	}
@@ -213,12 +219,12 @@ func (s *Store) Install(ctx context.Context, pkg *protocol.SkillPackage, archive
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return s.replace(root, stage, pkg.GetId())
+	return s.replace(root, stage, strconv.FormatInt(pkg.GetId(), 10))
 }
 
 // ValidPackage checks the metadata Studio declares for one package.
 func ValidPackage(pkg *protocol.SkillPackage) bool {
-	return uuid.Canonical(pkg.GetId()) && validDigest(pkg.GetSha256()) &&
+	return pkg.GetId() > 0 && validDigest(pkg.GetSha256()) &&
 		pkg.GetSize() > 0 && pkg.GetSize() <= MaxArchiveBytes && skillset.ValidName(pkg.GetName())
 }
 
@@ -301,7 +307,8 @@ func (s *Store) list() (*os.Root, []os.DirEntry, error) {
 	return root, sortEntries(entries), nil
 }
 
-func read(root *os.Root, id string) (*protocol.SkillPackage, skillset.File, error) {
+func read(root *os.Root, skillID int64) (*protocol.SkillPackage, skillset.File, error) {
+	id := strconv.FormatInt(skillID, 10)
 	info, err := root.Lstat(id)
 	if err != nil {
 		return nil, skillset.File{}, err
@@ -317,7 +324,7 @@ func read(root *os.Root, id string) (*protocol.SkillPackage, skillset.File, erro
 	if err := json.Unmarshal(body, &saved); err != nil {
 		return nil, skillset.File{}, errors.New("invalid skill installation record")
 	}
-	installation := &protocol.SkillPackage{Id: id, Sha256: saved.SHA256, Size: saved.Size, Name: saved.Name}
+	installation := &protocol.SkillPackage{Id: skillID, Sha256: saved.SHA256, Size: saved.Size, Name: saved.Name}
 	if !ValidPackage(installation) {
 		return nil, skillset.File{}, errors.New("invalid skill installation record")
 	}

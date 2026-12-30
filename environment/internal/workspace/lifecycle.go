@@ -8,13 +8,14 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/fengwk/kk-studio/environment/internal/uuid"
 )
 
-func (m *Manager) Inspect(ctx context.Context, sessionID, threadID string) (Status, error) {
+func (m *Manager) Inspect(ctx context.Context, sessionID, threadID int64) (Status, error) {
 	if err := validateIDs(sessionID, threadID); err != nil {
 		return Status{}, err
 	}
@@ -23,7 +24,7 @@ func (m *Manager) Inspect(ctx context.Context, sessionID, threadID string) (Stat
 	return m.inspectUnlocked(ctx, sessionID, threadID), nil
 }
 
-func (m *Manager) inspectUnlocked(ctx context.Context, sessionID, threadID string) Status {
+func (m *Manager) inspectUnlocked(ctx context.Context, sessionID, threadID int64) Status {
 	status := Status{
 		SessionID: sessionID,
 		ThreadID:  threadID,
@@ -42,7 +43,7 @@ func (m *Manager) inspectUnlocked(ctx context.Context, sessionID, threadID strin
 
 // bareFailureReason reserves REPOSITORY_CORRUPT for confirmed corruption or owned metadata loss.
 // Timeouts, missing Git, permission errors and ordinary Git/IO failures stay REPOSITORY_UNAVAILABLE.
-func (m *Manager) bareFailureReason(ctx context.Context, sessionID, threadID string, checkErr error) string {
+func (m *Manager) bareFailureReason(ctx context.Context, sessionID, threadID int64, checkErr error) string {
 	if ctx.Err() != nil || errors.Is(checkErr, context.Canceled) || errors.Is(checkErr, context.DeadlineExceeded) ||
 		errors.Is(checkErr, ErrGitUnavailable) || isPermissionError(checkErr) {
 		return "REPOSITORY_UNAVAILABLE"
@@ -90,7 +91,7 @@ func rebuildableInspectionStatus(reason string) bool {
 	}
 }
 
-func (m *Manager) Prepare(ctx context.Context, sessionID, threadID string) (Status, error) {
+func (m *Manager) Prepare(ctx context.Context, sessionID, threadID int64) (Status, error) {
 	if err := validateIDs(sessionID, threadID); err != nil {
 		return Status{}, err
 	}
@@ -140,7 +141,7 @@ func (m *Manager) Prepare(ctx context.Context, sessionID, threadID string) (Stat
 	return status, nil
 }
 
-func (m *Manager) ForkThread(ctx context.Context, sessionID, targetThreadID, commit string) (Status, error) {
+func (m *Manager) ForkThread(ctx context.Context, sessionID, targetThreadID int64, commit string) (Status, error) {
 	if err := validateIDs(sessionID, targetThreadID); err != nil {
 		return Status{}, err
 	}
@@ -206,14 +207,14 @@ type rebuildTicket struct {
 	expires time.Time
 }
 
-func rebuildTicketKey(sessionID, threadID string) string {
-	return sessionID + "/" + threadID
+func rebuildTicketKey(sessionID, threadID int64) [2]int64 {
+	return [2]int64{sessionID, threadID}
 }
 
 // ArmRebuild issues a fresh random one-shot rebuild ticket for (sessionID, threadID) inside the
 // Manager session lock. A newer ticket replaces any unconsumed ticket for the same target.
 // Tickets live only in this Manager's memory and are never persisted.
-func (m *Manager) ArmRebuild(sessionID, threadID string) (string, error) {
+func (m *Manager) ArmRebuild(sessionID, threadID int64) (string, error) {
 	if err := validateIDs(sessionID, threadID); err != nil {
 		return "", err
 	}
@@ -222,7 +223,7 @@ func (m *Manager) ArmRebuild(sessionID, threadID string) (string, error) {
 	m.ticketMu.Lock()
 	defer m.ticketMu.Unlock()
 	if m.rebuildTickets == nil {
-		m.rebuildTickets = make(map[string]rebuildTicket)
+		m.rebuildTickets = make(map[[2]int64]rebuildTicket)
 	}
 	key := rebuildTicketKey(sessionID, threadID)
 	now := time.Now()
@@ -245,7 +246,7 @@ func (m *Manager) ArmRebuild(sessionID, threadID string) (string, error) {
 // FenceRebuild revokes every unconsumed ticket for (sessionID, threadID) inside the same session
 // lock held by RebuildBaseline. Returning nil therefore proves no previously armed rebuild is
 // still running or can still enter with a ticket issued before this fence.
-func (m *Manager) FenceRebuild(sessionID, threadID string) error {
+func (m *Manager) FenceRebuild(sessionID, threadID int64) error {
 	if err := validateIDs(sessionID, threadID); err != nil {
 		return err
 	}
@@ -261,7 +262,7 @@ func (m *Manager) FenceRebuild(sessionID, threadID string) error {
 // It consumes ticket once under the session lock before running all safety rechecks and rebuild
 // steps; there is no ticketless rebuild path.
 // Only marker-proven internal metadata is quarantined; user .git directories and external pointers never move.
-func (m *Manager) RebuildBaseline(ctx context.Context, sessionID, threadID, ticket string) (SnapshotResult, error) {
+func (m *Manager) RebuildBaseline(ctx context.Context, sessionID, threadID int64, ticket string) (SnapshotResult, error) {
 	if err := validateIDs(sessionID, threadID); err != nil {
 		return SnapshotResult{}, err
 	}
@@ -375,7 +376,7 @@ func (m *Manager) RebuildBaseline(ctx context.Context, sessionID, threadID, tick
 			if err := os.Rename(repo, filepath.Join(quarantine, backup)); err != nil {
 				return SnapshotResult{}, fmt.Errorf("quarantine marker-owned repository metadata: %w", err)
 			}
-			slog.Warn("Workspace repository quarantined before baseline rebuild", "sessionId", sessionID, "backup", backup)
+			slog.Warn("Workspace repository quarantined before baseline rebuild", "sessionId", strconv.FormatInt(sessionID, 10), "backup", backup)
 		} else if !errors.Is(statErr, os.ErrNotExist) {
 			return SnapshotResult{}, statErr
 		}
@@ -410,7 +411,7 @@ func (m *Manager) RebuildBaseline(ctx context.Context, sessionID, threadID, tick
 		if err := m.rebindWorktree(ctx, sessionID, threadID, wt, commit, oldHead, oldGit); err != nil {
 			return SnapshotResult{}, err
 		}
-		slog.Warn("Workspace baseline rebuilt from current files; original index unavailable", "sessionId", sessionID, "threadId", threadID, "reason", inspected.Reason)
+		slog.Warn("Workspace baseline rebuilt from current files; original index unavailable", "sessionId", strconv.FormatInt(sessionID, 10), "threadId", strconv.FormatInt(threadID, 10), "reason", inspected.Reason)
 	} else {
 		indexPath := filepath.Join(adminDir, "index")
 		guard, err := acquireIndexLock(indexPath)
@@ -455,13 +456,13 @@ func (m *Manager) RebuildBaseline(ctx context.Context, sessionID, threadID, tick
 			}
 		}
 		if missingIndex {
-			slog.Warn("Workspace baseline rebuilt from current files; original index missing", "sessionId", sessionID, "threadId", threadID)
+			slog.Warn("Workspace baseline rebuilt from current files; original index missing", "sessionId", strconv.FormatInt(sessionID, 10), "threadId", strconv.FormatInt(threadID, 10))
 		}
 	}
 	return SnapshotResult{Commit: commit}, nil
 }
 
-func (m *Manager) quarantineDir(sessionID string) (string, error) {
+func (m *Manager) quarantineDir(sessionID int64) (string, error) {
 	dir := filepath.Join(m.sessionDir(sessionID), "quarantine")
 	if err := ensureRealDir(dir, 0o700); err != nil {
 		return "", err
@@ -471,7 +472,7 @@ func (m *Manager) quarantineDir(sessionID string) (string, error) {
 
 // findUnlinkedAdmin is called only after checkBare. Without a gitfile, require
 // both a unique backlink and the exact Thread HEAD before touching an old index.
-func (m *Manager) findUnlinkedAdmin(sessionID, threadID, gitPath string) (string, error) {
+func (m *Manager) findUnlinkedAdmin(sessionID, threadID int64, gitPath string) (string, error) {
 	repo := m.repoDir(sessionID)
 	root := filepath.Join(repo, "worktrees")
 	entries, err := os.ReadDir(root)
@@ -522,7 +523,7 @@ func installGitfile(path, adminDir string) error {
 	return os.Link(file.Name(), path)
 }
 
-func (m *Manager) rebindWorktree(ctx context.Context, sessionID, threadID, wt, commit, oldHead string, oldGit []byte) error {
+func (m *Manager) rebindWorktree(ctx context.Context, sessionID, threadID int64, wt, commit, oldHead string, oldGit []byte) error {
 	// Stage a detached registration without checking files out. Do not use
 	// worktree repair: it may also rewrite neighboring worktree links.
 	tempDir, err := os.MkdirTemp(filepath.Dir(wt), ".rebind-")
@@ -588,7 +589,7 @@ func (m *Manager) rebindWorktree(ctx context.Context, sessionID, threadID, wt, c
 	return nil
 }
 
-func (m *Manager) updateRefCAS(ctx context.Context, sessionID, ref, value, oldValue string) error {
+func (m *Manager) updateRefCAS(ctx context.Context, sessionID int64, ref, value, oldValue string) error {
 	args := []string{"update-ref", ref, value, oldValue}
 	if _, err := m.runGit(ctx, m.root, nil, nil, 4096, m.bareArgs(sessionID, args...)...); err != nil {
 		return fmt.Errorf("compare-and-swap workspace ref: %w", err)

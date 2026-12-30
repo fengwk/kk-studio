@@ -13,8 +13,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-
-	"github.com/fengwk/kk-studio/environment/internal/uuid"
 )
 
 var excludedDirNames = map[string]bool{
@@ -204,7 +202,7 @@ func (m *Manager) scanWorktree(wt string) ([]string, error) {
 	return files, nil
 }
 
-func (m *Manager) tempIndexEnv(sessionID string) (string, func(), error) {
+func (m *Manager) tempIndexEnv(sessionID int64) (string, func(), error) {
 	file, err := os.CreateTemp(m.sessionDir(sessionID), ".snapshot-index-")
 	if err != nil {
 		return "", nil, err
@@ -250,7 +248,7 @@ func filterIgnoredPaths(run func(stdin string) ([]byte, error), files []string) 
 	return kept, nil
 }
 
-func (m *Manager) stageAndWriteTree(ctx context.Context, sessionID, wt, baseCommit string, files []string) (string, error) {
+func (m *Manager) stageAndWriteTree(ctx context.Context, sessionID int64, wt, baseCommit string, files []string) (string, error) {
 	indexEnv, cleanup, err := m.tempIndexEnv(sessionID)
 	if err != nil {
 		return "", err
@@ -322,7 +320,7 @@ func (m *Manager) stageAndWriteTree(ctx context.Context, sessionID, wt, baseComm
 	return strings.TrimSpace(string(out)), nil
 }
 
-func (m *Manager) createTreeCommit(ctx context.Context, sessionID, wt string, files []string, parent, message string) (string, error) {
+func (m *Manager) createTreeCommit(ctx context.Context, sessionID int64, wt string, files []string, parent, message string) (string, error) {
 	tree, err := m.stageAndWriteTree(ctx, sessionID, wt, parent, files)
 	if err != nil {
 		return "", err
@@ -330,13 +328,13 @@ func (m *Manager) createTreeCommit(ctx context.Context, sessionID, wt string, fi
 	return m.commitTree(ctx, sessionID, tree, parent, message)
 }
 
-func snapshotRef(threadID, operationKey string) string {
-	sum := sha256.Sum256([]byte(threadID + "\x00" + operationKey))
+func snapshotRef(threadID int64, operationKey string) string {
+	sum := sha256.Sum256([]byte(strconv.FormatInt(threadID, 10) + "\x00" + operationKey))
 	return "refs/kk-studio/snapshots/" + hex.EncodeToString(sum[:])
 }
 
 // writeSnapshotRefs atomically updates/verifies the Thread branch and creates the operation ref.
-func (m *Manager) writeSnapshotRefs(ctx context.Context, sessionID, branchRefName, commit, oldHead, opRef string, verifyOnly bool) error {
+func (m *Manager) writeSnapshotRefs(ctx context.Context, sessionID int64, branchRefName, commit, oldHead, opRef string, verifyOnly bool) error {
 	var input strings.Builder
 	if verifyOnly {
 		input.WriteString("verify " + branchRefName + " " + oldHead + "\n")
@@ -351,7 +349,7 @@ func (m *Manager) writeSnapshotRefs(ctx context.Context, sessionID, branchRefNam
 	return nil
 }
 
-func (m *Manager) Snapshot(ctx context.Context, sessionID, threadID, operationKey string) (SnapshotResult, error) {
+func (m *Manager) Snapshot(ctx context.Context, sessionID, threadID int64, operationKey string) (SnapshotResult, error) {
 	if err := validateIDs(sessionID, threadID); err != nil {
 		return SnapshotResult{}, err
 	}
@@ -441,7 +439,7 @@ func (m *Manager) Snapshot(ctx context.Context, sessionID, threadID, operationKe
 	return SnapshotResult{Commit: commit}, nil
 }
 
-func (m *Manager) handleSnapshotRefError(ctx context.Context, sessionID, opRef string, txErr error) (SnapshotResult, error) {
+func (m *Manager) handleSnapshotRefError(ctx context.Context, sessionID int64, opRef string, txErr error) (SnapshotResult, error) {
 	if ctx.Err() != nil {
 		return SnapshotResult{}, ctx.Err()
 	}
@@ -454,7 +452,7 @@ func (m *Manager) handleSnapshotRefError(ctx context.Context, sessionID, opRef s
 	return SnapshotResult{}, txErr
 }
 
-func (m *Manager) diffResolved(ctx context.Context, sessionID, fromCommit, toCommit string) ([]FileChange, error) {
+func (m *Manager) diffResolved(ctx context.Context, sessionID int64, fromCommit, toCommit string) ([]FileChange, error) {
 	out, err := m.runGit(ctx, m.root, nil, nil, 32<<20,
 		m.bareArgs(sessionID, "diff", "--name-status", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", fromCommit, toCommit, "--")...)
 	if err != nil {
@@ -490,9 +488,9 @@ func (m *Manager) diffResolved(ctx context.Context, sessionID, fromCommit, toCom
 	return changes, nil
 }
 
-func (m *Manager) Diff(ctx context.Context, sessionID, fromCommit, toCommit string) ([]FileChange, error) {
-	if !uuid.Canonical(sessionID) {
-		return nil, fmt.Errorf("%w: session ID must be canonical UUID", ErrInvalidArgument)
+func (m *Manager) Diff(ctx context.Context, sessionID int64, fromCommit, toCommit string) ([]FileChange, error) {
+	if sessionID <= 0 {
+		return nil, fmt.Errorf("%w: session ID must be positive", ErrInvalidArgument)
 	}
 	unlock := m.lockSession(sessionID)
 	defer unlock()
@@ -510,9 +508,9 @@ func (m *Manager) Diff(ctx context.Context, sessionID, fromCommit, toCommit stri
 	return m.diffResolved(ctx, sessionID, from, to)
 }
 
-func (m *Manager) MergeBase(ctx context.Context, sessionID, sourceCommit, targetCommit string) (string, error) {
-	if !uuid.Canonical(sessionID) {
-		return "", fmt.Errorf("%w: session ID must be canonical UUID", ErrInvalidArgument)
+func (m *Manager) MergeBase(ctx context.Context, sessionID int64, sourceCommit, targetCommit string) (string, error) {
+	if sessionID <= 0 {
+		return "", fmt.Errorf("%w: session ID must be positive", ErrInvalidArgument)
 	}
 	unlock := m.lockSession(sessionID)
 	defer unlock()
@@ -562,9 +560,9 @@ func cleanMaterialPath(path string) (string, error) {
 	return clean, nil
 }
 
-func (m *Manager) ReadMaterial(ctx context.Context, sessionID, commit, relativePath string, maxBytes int64) ([]byte, error) {
-	if !uuid.Canonical(sessionID) {
-		return nil, fmt.Errorf("%w: session ID must be canonical UUID", ErrInvalidArgument)
+func (m *Manager) ReadMaterial(ctx context.Context, sessionID int64, commit, relativePath string, maxBytes int64) ([]byte, error) {
+	if sessionID <= 0 {
+		return nil, fmt.Errorf("%w: session ID must be positive", ErrInvalidArgument)
 	}
 	clean, err := cleanMaterialPath(relativePath)
 	if err != nil {
