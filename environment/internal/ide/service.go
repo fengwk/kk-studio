@@ -108,7 +108,7 @@ type Service struct {
 	closeDone            chan struct{}
 	closeErr             error
 	operations           sync.WaitGroup
-	refreshQueue         chan explorerRefreshRequest
+	refreshQueue         chan explorerRefreshKey
 	refreshPending       map[explorerRefreshKey]struct{}
 	background           sync.WaitGroup
 }
@@ -156,7 +156,7 @@ func NewService(cfg config.DaemonConfig, processes native.Supervisor, options Se
 		recoveryQuota: quota, maxViews: maxViews, daemonInstance: options.DaemonInstanceID,
 		views: make(map[string]*viewRecord), reservations: make(map[string]struct{}),
 		claims: make(map[string]claimRecord), activeStreams: make(map[*activeIdeStream]struct{}),
-		refreshQueue:   make(chan explorerRefreshRequest, maxQueuedExplorerRefreshes),
+		refreshQueue:   make(chan explorerRefreshKey, maxQueuedExplorerRefreshes),
 		refreshPending: make(map[explorerRefreshKey]struct{}),
 		lifetime:       lifetime, cancelLifetime: cancel,
 	}

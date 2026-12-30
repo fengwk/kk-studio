@@ -96,9 +96,13 @@ func (s *Service) createView(ctx context.Context, parsed parsedOpen, shape strin
 		directory: directory, workspacePath: workspacePath, state: viewOpen,
 		createdAt: s.scheduler.Now(), streams: make(map[*activeIdeStream]struct{}), sessionGeneration: session.Generation,
 	}
+	s.mu.Lock()
+	if s.crashEpoch != crashAtStart {
+		s.mu.Unlock()
+		return nil, s.failOpenRegistration(ctx, parsed, epoch, directory, workspacePath, crashAtStart, session, nil)
+	}
 	s.bridge.Assign(view.viewID, epoch, directory)
 	s.resolver.BindView(view.viewID, epoch, session.Port, session.Cookie)
-	s.mu.Lock()
 	_, _ = s.commitRevisionLocked()
 	s.views[view.viewID] = view
 	s.scheduleExpiryLocked(view, time.Time{})
@@ -144,7 +148,10 @@ func (s *Service) registerOpenView(ctx context.Context, parsed parsedOpen, epoch
 	if registerErr == nil && s.registrationConfirmed(registered, epoch, workspacePath, crashAtStart, session) {
 		return nil
 	}
-	reason := registerErr
+	return s.failOpenRegistration(ctx, parsed, epoch, directory, workspacePath, crashAtStart, session, registerErr)
+}
+
+func (s *Service) failOpenRegistration(ctx context.Context, parsed parsedOpen, epoch int64, directory, workspacePath string, crashAtStart uint64, session *CodeServerSession, reason error) error {
 	if s.currentCrashEpoch() != crashAtStart || currentGeneration(s.manager) != session.Generation {
 		reason = NewError("code-server generation changed during view registration", "BUSY")
 	} else if reason == nil {

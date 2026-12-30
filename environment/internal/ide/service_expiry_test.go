@@ -456,6 +456,14 @@ func TestLeaseExpiryDrainFailureIsNotDraftDeferral(t *testing.T) {
 	if state := f.service.GetViewState(opened.GetViewId()); state == nil || state.GetState() != protocol.IdeViewState_OPEN || state.ReleaseDeferred != nil {
 		t.Fatalf("stream drain failure was reported as draft deferral: %v", state)
 	}
+	select {
+	case event := <-f.events:
+		if event.Kind != "expiry-deferred" || event.ViewID != opened.GetViewId() {
+			t.Fatalf("unexpected drain failure event: %v", event)
+		}
+	default:
+		t.Fatal("missing lease cleanup deferral event")
+	}
 }
 
 // Verifies an already-fired expiry callback cannot close a view that was renewed or reattached

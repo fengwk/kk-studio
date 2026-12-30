@@ -15,13 +15,9 @@ const (
 )
 
 type explorerRefreshKey struct {
-	viewID string
-	epoch  int64
-}
-
-type explorerRefreshRequest struct {
-	key  explorerRefreshKey
-	path string
+	viewID    string
+	epoch     int64
+	directory string
 }
 
 // FileChanged queues a bounded, best-effort refresh for managed views containing path.
@@ -38,7 +34,7 @@ func (s *Service) FileChanged(path string) {
 	candidates := make([]explorerRefreshKey, 0, len(s.views))
 	for viewID, view := range s.views {
 		if view.state == viewOpen && pathWithin(view.directory, path) {
-			candidates = append(candidates, explorerRefreshKey{viewID: viewID, epoch: view.bindingEpoch})
+			candidates = append(candidates, explorerRefreshKey{viewID: viewID, epoch: view.bindingEpoch, directory: view.directory})
 		}
 	}
 	s.mu.Unlock()
@@ -48,7 +44,7 @@ func (s *Service) FileChanged(path string) {
 		}
 		s.mu.Lock()
 		view := s.views[key.viewID]
-		current := !s.closed && view != nil && view.state == viewOpen && view.bindingEpoch == key.epoch && pathWithin(view.directory, path)
+		current := !s.closed && view != nil && view.state == viewOpen && view.bindingEpoch == key.epoch && view.directory == key.directory
 		if !current {
 			s.mu.Unlock()
 			continue
@@ -58,9 +54,8 @@ func (s *Service) FileChanged(path string) {
 			continue
 		}
 		s.refreshPending[key] = struct{}{}
-		request := explorerRefreshRequest{key: key, path: path}
 		select {
-		case s.refreshQueue <- request:
+		case s.refreshQueue <- key:
 		default:
 			delete(s.refreshPending, key)
 		}
@@ -83,13 +78,13 @@ func pathWithin(directory, path string) bool {
 func (s *Service) runExplorerRefreshes() {
 	defer s.background.Done()
 	for {
-		var first explorerRefreshRequest
+		var first explorerRefreshKey
 		select {
 		case <-s.lifetime.Done():
 			return
 		case first = <-s.refreshQueue:
 		}
-		batch := map[explorerRefreshKey]explorerRefreshRequest{first.key: first}
+		batch := []explorerRefreshKey{first}
 		timer := time.NewTimer(explorerRefreshDebounce)
 	collect:
 		for {
@@ -97,29 +92,28 @@ func (s *Service) runExplorerRefreshes() {
 			case <-s.lifetime.Done():
 				timer.Stop()
 				return
-			case request := <-s.refreshQueue:
-				batch[request.key] = request
+			case key := <-s.refreshQueue:
+				batch = append(batch, key)
 			case <-timer.C:
 				break collect
 			}
 		}
-		for _, request := range batch {
+		for _, key := range batch {
 			s.mu.Lock()
-			delete(s.refreshPending, request.key)
-			view := s.views[request.key.viewID]
-			if s.closed || view == nil || view.state != viewOpen || view.bindingEpoch != request.key.epoch || !pathWithin(view.directory, request.path) {
+			delete(s.refreshPending, key)
+			view := s.views[key.viewID]
+			if s.closed || view == nil || view.state != viewOpen || view.bindingEpoch != key.epoch || view.directory != key.directory {
 				s.mu.Unlock()
 				continue
 			}
-			directory := view.directory
 			s.mu.Unlock()
 			ctx, cancel := context.WithTimeout(s.lifetime, explorerRefreshTimeout)
-			result, err := s.bridge.Request(ctx, request.key.viewID, BridgeCommand{Op: "refreshExplorer"}, BridgeRequestOptions{
-				ExpectedEpoch: request.key.epoch, ExpectedDirectory: directory,
+			result, err := s.bridge.Request(ctx, key.viewID, BridgeCommand{Op: "refreshExplorer"}, BridgeRequestOptions{
+				ExpectedEpoch: key.epoch, ExpectedDirectory: key.directory,
 			})
 			cancel()
 			if err != nil || !result.OK {
-				slog.Debug("managed Explorer refresh was not confirmed", "viewId", request.key.viewID, "bindingEpoch", request.key.epoch)
+				slog.Debug("managed Explorer refresh was not confirmed", "viewId", key.viewID, "bindingEpoch", key.epoch)
 			}
 		}
 	}
