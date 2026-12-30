@@ -11,6 +11,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
@@ -344,9 +346,11 @@ class ToolExecutionGatewayRemoteDeadlineTest {
   }
 
   /** 测试意图：terminal 在 invoke 返回句柄前已经完成时，等待立即交付真实结果，不额外启动 deadline 或 terminate。 */
-  @Test
-  void immediateCompletionReturnsBeforeWaitWithoutTermination() {
-    HarnessCatalog catalog = catalog();
+  @ParameterizedTest
+  @ValueSource(strings = {"{}", "{\"timeout_seconds\":9223372036}"})
+  void immediateCompletionReturnsWithoutTerminationEvenWhenGraceExceedsTimerRange(
+      String arguments) {
+    HarnessCatalog catalog = timeoutArgumentCatalog();
     LatchingTransport transport = new LatchingTransport();
     transport.delegate.defaultTerminalDeliveryGrace = Duration.ofSeconds(30);
     transport.delegate.action = ToolGatewayTestSupport.FakeTransport.InvokeAction.SYNC_COMPLETE;
@@ -355,7 +359,7 @@ class ToolExecutionGatewayRemoteDeadlineTest {
 
     ToolExecutionGateway gateway = gateway(catalog, transport);
     ToolGateway.Run run =
-        ToolGatewayTestSupport.admitted(gateway, request(catalog, "call-immediate"));
+        ToolGatewayTestSupport.admitted(gateway, request(catalog, "call-immediate", arguments));
     try {
       ToolGateway.Succeeded succeeded =
           assertInstanceOf(ToolGateway.Succeeded.class, run.execute(partial -> {}));
@@ -427,34 +431,18 @@ class ToolExecutionGatewayRemoteDeadlineTest {
     }
   }
 
-  /** 测试意图：timeout + grace 的 Duration 加法或 nanosecond 换算溢出时 fail closed，保持原异常分类并终止在途执行。 */
   @Test
-  void budgetOverflowFailsClosedAndTerminatesInFlight() {
-    assertBudgetOverflow(Duration.ofSeconds(1));
-    assertBudgetOverflow(Duration.ZERO);
-  }
-
-  private void assertBudgetOverflow(Duration grace) {
+  void budgetOverflowIsRejectedBeforeRemoteExecution() {
     HarnessCatalog catalog = timeoutArgumentCatalog();
     LatchingTransport transport = new LatchingTransport();
-    transport.delegate.defaultTerminalDeliveryGrace = grace;
-
     ToolExecutionGateway gateway = gateway(catalog, transport);
-    ToolGateway.Run run =
-        ToolGatewayTestSupport.admitted(
-            gateway,
-            request(catalog, "call-overflow", "{\"timeout_seconds\":9223372036854775807}"));
-    try {
-      ToolGateway.Unknown unknown =
-          assertInstanceOf(ToolGateway.Unknown.class, run.execute(partial -> {}));
-      assertEquals(ToolErrorClassifier.EXECUTION_FAILED_KIND, unknown.error().kind());
-      assertEquals(
-          List.of(EnvironmentCapabilityTerminationCause.CANCELLED),
-          transport.delegate.returnedHandles.get(0).terminations(),
-          "overflow must terminate the in-flight execution");
-    } finally {
-      run.close();
-    }
+    var request = request(catalog, "call-overflow", "{\"timeout_seconds\":9223372036854775807}");
+
+    var rejected =
+        assertInstanceOf(
+            ToolGateway.Rejected.class, gateway.admit(ToolGatewayTestSupport.execution(request)));
+    assertEquals(ToolErrorClassifier.INVALID_REQUEST_KIND, rejected.error().kind());
+    assertTrue(transport.delegate.invocations.isEmpty());
   }
 
   /** 测试意图：真实远端 FAILED 在执行预算耗尽后的恢复窗内交付时保持为确定失败，绝不降级成 UNKNOWN。 */

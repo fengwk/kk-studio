@@ -62,9 +62,8 @@ public final class EnvironmentCapabilityTool implements Tool {
    * 显式 {@code timeout_seconds} 严格覆盖默认超时，不取最小值。process.exec 的前台默认、后台默认与上限来自 {@code ShellTimeouts}；其它
    * capability 缺省时取自己的默认超时。
    *
-   * <p>capability schema 只声明 {@code integer}；正数与 process.exec 上限由 {@link
-   * EnvironmentCapabilityTimeouts#resolve} 在准入执行前强制，非正数或超限值由 Gateway 收敛为确定性的 {@code
-   * INVALID_REQUEST} 拒绝。
+   * <p>{@link EnvironmentCapabilityTimeouts#resolve} 在准入执行前校验正整数以及对应上限（其它 capability 受纳秒计时范围约束）。
+   * 非法值由 Gateway 收敛为确定性的 {@code INVALID_REQUEST} 拒绝。
    */
   @Override
   public Duration resolveTimeout(ToolCall call) {

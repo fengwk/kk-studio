@@ -58,7 +58,11 @@ public class EnvironmentHostPreparationRoutingService implements EnvironmentHost
           var request =
               new EnvironmentNodeRpc.DirectoryRequest(
                   stamp.environmentId().value(), stamp.daemonInstanceId(), cwd, use);
-          return call(route, EnvironmentNodeRpc.DIRECTORY, request, directoryTimeout(use));
+          return call(
+              route,
+              EnvironmentNodeRpc.DIRECTORY,
+              request,
+              EnvironmentHostPreparationAdapter.directoryTimeout(use).plusSeconds(2));
         });
   }
 
@@ -249,10 +253,6 @@ public class EnvironmentHostPreparationRoutingService implements EnvironmentHost
           "Could not read Agent context from the selected Environment");
     }
     return unavailable("Host preparation owner rejected the query");
-  }
-
-  private static Duration directoryTimeout(DirectoryUse use) {
-    return Duration.ofSeconds(use == DirectoryUse.FORK ? 17 : 12);
   }
 
   private static DomainException unavailable(String detail) {

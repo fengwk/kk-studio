@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.platform.environment.cluster;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
@@ -13,6 +14,8 @@ import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -55,6 +58,20 @@ class EnvironmentHostPreparationRoutingServiceTest {
     if (TransactionSynchronizationManager.isSynchronizationActive()) {
       TransactionSynchronizationManager.clearSynchronization();
     }
+  }
+
+  @ParameterizedTest
+  @CsvSource({"SESSION_CREATE,17", "FORK,12"})
+  void remoteDirectoryProbeAllowsTheOwnerCapabilityTimeoutPlusRpcOverhead(
+      DirectoryUse use, long seconds) throws IOException {
+    var request =
+        new EnvironmentNodeRpc.DirectoryRequest(
+            STAMP.environmentId().value(), STAMP.daemonInstanceId(), "/work", use);
+    when(routes.route(STAMP)).thenReturn(ClusterOwnerRoute.remote(OWNER));
+    when(rpc.call(OWNER, EnvironmentNodeRpc.DIRECTORY, request, Duration.ofSeconds(seconds)))
+        .thenReturn(true);
+
+    assertTrue(service.directory(STAMP, "/work", use));
   }
 
   @Test

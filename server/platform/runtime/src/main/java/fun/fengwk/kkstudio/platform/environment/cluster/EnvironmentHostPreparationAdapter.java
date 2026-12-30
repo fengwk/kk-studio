@@ -78,13 +78,15 @@ final class EnvironmentHostPreparationAdapter {
     this.settings = settings;
   }
 
+  static Duration directoryTimeout(DirectoryUse use) {
+    return Duration.ofSeconds(use == DirectoryUse.SESSION_CREATE ? 15 : 10);
+  }
+
   boolean directory(HostStamp stamp, String cwd, DirectoryUse use) {
     var args = JsonNodeFactory.instance.objectNode().put("path", cwd);
-    Duration timeout;
     String imageTier;
     if (use == DirectoryUse.SESSION_CREATE) {
       args.put("limit", 1);
-      timeout = Duration.ofSeconds(15);
       imageTier = "720P";
     } else {
       var os = routes.operatingSystem(stamp);
@@ -94,11 +96,15 @@ final class EnvironmentHostPreparationAdapter {
         return false;
       }
       args.put("offset", Integer.MAX_VALUE).put("limit", 1);
-      timeout = Duration.ofSeconds(10);
       imageTier = settings.get().storageMedia().imageTier().wireName();
     }
     EnvironmentCapabilityResult result =
-        invoke(stamp, EnvironmentCapabilityIds.FS_READ, JsonValues.write(args), timeout, imageTier);
+        invoke(
+            stamp,
+            EnvironmentCapabilityIds.FS_READ,
+            JsonValues.write(args),
+            directoryTimeout(use),
+            imageTier);
     if (result.error()) {
       JsonNode body = directoryDetails(result);
       String code = body.path("code").asString("");

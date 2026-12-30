@@ -225,12 +225,14 @@ final class PlatformBoundEnvironment implements BoundEnvironment {
       // 0 是显式无界执行预算：grace 只描述恢复窗，不能把它缩短成有界等待。
       result = terminal.get();
     } else {
-      Duration waitBudget = timeout.plus(grace);
-      long remainingNanos = Math.max(0L, waitBudget.toNanos() - (System.nanoTime() - startNanos));
+      // Adding delivery grace can exceed the timer range even when the execution budget fits.
+      long waitNanos = TimeUnit.NANOSECONDS.convert(timeout.plus(grace));
+      long remainingNanos = Math.max(0L, waitNanos - (System.nanoTime() - startNanos));
       try {
         result = terminal.get(remainingNanos, TimeUnit.NANOSECONDS);
       } catch (TimeoutException timedOut) {
-        result = awaitAfterTimeout(terminal, transportHandle, waitBudget, timedOut);
+        result =
+            awaitAfterTimeout(terminal, transportHandle, Duration.ofNanos(waitNanos), timedOut);
       }
     }
     if (result == null) {
