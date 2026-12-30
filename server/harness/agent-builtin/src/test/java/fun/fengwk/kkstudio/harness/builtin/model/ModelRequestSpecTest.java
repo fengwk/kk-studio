@@ -126,7 +126,7 @@ class ModelRequestSpecTest {
   @Test
   void requiresMatchingEnvironmentToolRoutes() {
     // Environment tool 必须落在同一 environment，避免一次请求混用多个 workspace。
-    EnvironmentId other = EnvironmentId.parse("22222222-2222-2222-2222-222222222222");
+    EnvironmentId other = EnvironmentId.parse("1102");
     assertThrows(
         IllegalArgumentException.class,
         () ->

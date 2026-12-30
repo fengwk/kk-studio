@@ -30,7 +30,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 
 /** Builtin model invocation 测试 fixture；neutral store fixtures 由 runtime test-jar 提供。 */
 public final class StoreTestSupport {
@@ -39,12 +38,12 @@ public final class StoreTestSupport {
 
   /** READY（非 terminal）或 CANCELLED（terminal，可携带 resultEntryId）的 model invocation。 */
   public static ModelInvocation modelInvocation(
-      UUID id,
-      UUID threadId,
-      UUID turnStartEntryId,
-      UUID requestHeadEntryId,
+      Long id,
+      Long threadId,
+      Long turnStartEntryId,
+      Long requestHeadEntryId,
       ModelInvocationStatus status,
-      UUID resultEntryId,
+      Long resultEntryId,
       Instant createdAt) {
     if (status != ModelInvocationStatus.READY && status != ModelInvocationStatus.CANCELLED) {
       throw new IllegalArgumentException("fixture supports READY and CANCELLED only");

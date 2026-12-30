@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.harness.builtin.runtime.processor;
 
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions.builtin;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreCallProbe.wrap;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -120,7 +121,7 @@ class ExecutionConcurrentDeletionTest {
   @Test
   void lateRemoteAcknowledgementAfterThreadDeletionNeitherFailsNorConfirms() throws Exception {
     // 测试意图：远端 ACK 晚于合法深删时与本地退出确认一致：事务不失败、不回写，缺失的 Thread 也不能伪造远端确认。
-    UUID remoteId = UUID.randomUUID();
+    Long remoteId = id(1001);
     ToolExecutionFixture fixture = toolExecutionFixture(false, remoteId);
     try (AutoCloseable awaitExit =
             () -> {
@@ -194,7 +195,7 @@ class ExecutionConcurrentDeletionTest {
    * 已审批的 READY Tool 链 + 进程内 execution；{@code armInBody} 决定是否在执行体内布置「终态事务前删除 Thread」，{@code
    * remoteInBody} 非空时执行体先登记这一次远端调用。
    */
-  private ToolExecutionFixture toolExecutionFixture(boolean armInBody, UUID remoteInBody) {
+  private ToolExecutionFixture toolExecutionFixture(boolean armInBody, Long remoteInBody) {
     ToolProcessorTestSupport.Fixture support = ToolProcessorTestSupport.fixture();
     schedulersToClose.add(support.scheduler);
     ClaimedWork claim =
@@ -233,7 +234,7 @@ class ExecutionConcurrentDeletionTest {
               if (remoteInBody != null
                   && !execution
                       .remoteExecutions()
-                      .tryStart(remoteInBody, EnvironmentId.of(UUID.randomUUID()), "fs.read")) {
+                      .tryStart(remoteInBody, EnvironmentId.of(id(1002)), "fs.read")) {
                 throw new IllegalStateException("remote registration must succeed");
               }
               if (armInBody) {
@@ -255,8 +256,8 @@ class ExecutionConcurrentDeletionTest {
   private record ToolExecutionFixture(
       InMemoryBuiltinHarnessStore rawStore,
       ToolProcessorTestSupport.RecordingSink sink,
-      UUID toolInvocationId,
-      UUID threadId,
+      Long toolInvocationId,
+      Long threadId,
       DeletionBeforeThreadLockStore store,
       ToolExecution execution,
       ToolProcessorTestSupport.FakeRun run,
@@ -283,12 +284,12 @@ class ExecutionConcurrentDeletionTest {
     schedulersToClose.add(scheduler);
     ThreadProcessorTestSupport.OpenTurnBaseline turn =
         ThreadProcessorTestSupport.seedOpenInputTurn(rawStore);
-    UUID threadId = turn.threadId();
-    UUID invocationId =
+    Long threadId = turn.threadId();
+    Long invocationId =
         rawStore.transaction(
             tx -> {
               tx.threads().lock(threadId);
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               builtin(rawStore, tx)
                   .insertModelInvocation(
                       new ModelInvocation(
@@ -336,8 +337,8 @@ class ExecutionConcurrentDeletionTest {
   private final class ModelExecutionFixture {
 
     final InMemoryBuiltinHarnessStore rawStore;
-    final UUID threadId;
-    final UUID invocationId;
+    final Long threadId;
+    final Long invocationId;
     final AtomicInteger releases = new AtomicInteger();
     final List<Object> events = new CopyOnWriteArrayList<>();
     final DeletionBeforeThreadLockStore store;
@@ -346,8 +347,8 @@ class ExecutionConcurrentDeletionTest {
     ModelExecutionFixture(
         InMemoryBuiltinHarnessStore rawStore,
         DeletionBeforeThreadLockStore store,
-        UUID threadId,
-        UUID invocationId,
+        Long threadId,
+        Long invocationId,
         ClaimedWork claim,
         ScheduledExecutorService scheduler) {
       this.rawStore = rawStore;
@@ -400,24 +401,24 @@ class ExecutionConcurrentDeletionTest {
     }
   }
 
-  private static long threadVersion(InMemoryBuiltinHarnessStore store, UUID threadId) {
+  private static long threadVersion(InMemoryBuiltinHarnessStore store, Long threadId) {
     return ToolProcessorTestSupport.thread(store, threadId).version();
   }
 
   private static ExecutionExitState executionState(
-      InMemoryBuiltinHarnessStore store, UUID executionId) {
+      InMemoryBuiltinHarnessStore store, Long executionId) {
     return store.transaction(tx -> tx.exits().find(executionId).orElseThrow().state());
   }
 
   private static ModelInvocationStatus modelStatus(
-      InMemoryBuiltinHarnessStore store, UUID invocationId) {
+      InMemoryBuiltinHarnessStore store, Long invocationId) {
     return store
         .transaction(tx -> builtin(store, tx).findModelInvocation(invocationId))
         .orElseThrow()
         .status();
   }
 
-  private static Object modelResult(InMemoryBuiltinHarnessStore store, UUID invocationId) {
+  private static Object modelResult(InMemoryBuiltinHarnessStore store, Long invocationId) {
     return store
         .transaction(tx -> builtin(store, tx).findModelInvocation(invocationId))
         .orElseThrow()
@@ -442,12 +443,12 @@ class ExecutionConcurrentDeletionTest {
   private static final class DeletionBeforeThreadLockStore implements HarnessStore {
 
     private final InMemoryBuiltinHarnessStore delegate;
-    private final UUID deletedThreadId;
+    private final Long deletedThreadId;
     private final AtomicInteger failedTransactions = new AtomicInteger();
     private boolean armed;
     private boolean deleted;
 
-    DeletionBeforeThreadLockStore(InMemoryBuiltinHarnessStore delegate, UUID deletedThreadId) {
+    DeletionBeforeThreadLockStore(InMemoryBuiltinHarnessStore delegate, Long deletedThreadId) {
       this.delegate = delegate;
       this.deletedThreadId = deletedThreadId;
     }
@@ -466,6 +467,11 @@ class ExecutionConcurrentDeletionTest {
     @Override
     public void afterCommit(Runnable action) {
       delegate.afterCommit(action);
+    }
+
+    @Override
+    public long nextId() {
+      return delegate.nextId();
     }
 
     @Override

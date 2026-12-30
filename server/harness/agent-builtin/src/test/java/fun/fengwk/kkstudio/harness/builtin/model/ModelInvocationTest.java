@@ -22,7 +22,6 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.UUID;
 import java.util.stream.IntStream;
 
 /** ModelInvocation 各 status 下持久化字段的不变式。 */
@@ -339,7 +338,7 @@ class ModelInvocationTest {
       StreamCheckpoint streamCheckpoint,
       ProviderResponse result,
       ModelInvocationError error,
-      UUID resultEntryId) {
+      Long resultEntryId) {
     return new ModelInvocation(
         id(1L),
         id(1L),
@@ -365,7 +364,7 @@ class ModelInvocationTest {
       StreamCheckpoint streamCheckpoint,
       ProviderResponse result,
       ModelInvocationError error,
-      UUID resultEntryId,
+      Long resultEntryId,
       List<ModelAttemptFailure> failedAttempts) {
     return new ModelInvocation(
         id(1L),

@@ -66,14 +66,12 @@ import fun.fengwk.kkstudio.harness.tool.ToolResult;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 
 /**
  * {@link ThreadContextClassifier} 纯单元测试：直接构造 ThreadState / EntryPath / ModelInvocation /
@@ -86,17 +84,17 @@ import java.util.UUID;
  */
 class ThreadContextClassifierTest {
 
-  private static final UUID THREAD_ID = id(1000);
-  private static final UUID SESSION_ID = id(100);
-  private static final UUID ROOT_ID = id(1);
-  private static final UUID TURN_START_ID = id(2);
-  private static final UUID OTHER_TURN_START_ID = id(22);
-  private static final UUID USER_ID = id(3);
-  private static final UUID ASSISTANT_ID = id(4);
-  private static final UUID ERROR_ID = id(5);
-  private static final UUID TURN_END_ID = id(6);
-  private static final UUID MODEL_ID = id(20);
-  private static final UUID OTHER_THREAD_ID = id(999);
+  private static final Long THREAD_ID = id(1000);
+  private static final Long SESSION_ID = id(100);
+  private static final Long ROOT_ID = id(1);
+  private static final Long TURN_START_ID = id(2);
+  private static final Long OTHER_TURN_START_ID = id(22);
+  private static final Long USER_ID = id(3);
+  private static final Long ASSISTANT_ID = id(4);
+  private static final Long ERROR_ID = id(5);
+  private static final Long TURN_END_ID = id(6);
+  private static final Long MODEL_ID = id(20);
+  private static final Long OTHER_THREAD_ID = id(999);
   private static final Instant NOW = Instant.parse("2026-07-01T00:00:00Z");
   private static final String CREATION_REQUEST_HASH =
       "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -196,7 +194,7 @@ class ThreadContextClassifierTest {
                 thread(TURN_END_ID),
                 closedTurnPath(false),
                 NO_DRIVER_STATE,
-                List.of(tool(id(0), "call-1", ToolInvocationStatus.READY))));
+                List.of(tool(id(301), "call-1", ToolInvocationStatus.READY))));
   }
 
   // -----------------------------------------------------------------------------------------------
@@ -222,7 +220,7 @@ class ThreadContextClassifierTest {
                 thread(USER_ID),
                 openUserPath(),
                 NO_DRIVER_STATE,
-                List.of(tool(id(0), "call-1", ToolInvocationStatus.READY))));
+                List.of(tool(id(301), "call-1", ToolInvocationStatus.READY))));
   }
 
   /**
@@ -314,7 +312,7 @@ class ThreadContextClassifierTest {
                 thread(USER_ID),
                 openUserPath(),
                 model(THREAD_ID, TURN_START_ID, USER_ID, ModelInvocationStatus.READY, null, null),
-                List.of(tool(id(0), "call-1", ToolInvocationStatus.READY))));
+                List.of(tool(id(301), "call-1", ToolInvocationStatus.READY))));
   }
 
   // -----------------------------------------------------------------------------------------------
@@ -388,7 +386,7 @@ class ThreadContextClassifierTest {
                     ModelInvocationStatus.SUCCEEDED,
                     response(List.of()),
                     null),
-                List.of(tool(id(0), "call-1", ToolInvocationStatus.READY))));
+                List.of(tool(id(301), "call-1", ToolInvocationStatus.READY))));
   }
 
   @Test
@@ -408,7 +406,7 @@ class ThreadContextClassifierTest {
                 thread(USER_ID),
                 openUserPath(),
                 pending,
-                List.of(tool(id(0), "call-1", ToolInvocationStatus.READY))));
+                List.of(tool(id(301), "call-1", ToolInvocationStatus.READY))));
 
     LockedDriverState active =
         model(THREAD_ID, TURN_START_ID, USER_ID, ModelInvocationStatus.RUNNING, null, null);
@@ -419,7 +417,7 @@ class ThreadContextClassifierTest {
                 thread(USER_ID),
                 openUserPath(),
                 active,
-                List.of(tool(id(0), "call-1", ToolInvocationStatus.READY))));
+                List.of(tool(id(301), "call-1", ToolInvocationStatus.READY))));
   }
 
   @Test
@@ -457,7 +455,7 @@ class ThreadContextClassifierTest {
                     ModelInvocationStatus.FAILED,
                     null,
                     ERROR_ID),
-                List.of(tool(id(0), "call-1", ToolInvocationStatus.READY))));
+                List.of(tool(id(301), "call-1", ToolInvocationStatus.READY))));
   }
 
   // -----------------------------------------------------------------------------------------------
@@ -527,7 +525,7 @@ class ThreadContextClassifierTest {
             thread(ASSISTANT_ID),
             assistantPath(List.of("call-1")),
             state,
-            List.of(tool(id(0), "call-1", ToolInvocationStatus.READY))));
+            List.of(tool(id(301), "call-1", ToolInvocationStatus.READY))));
   }
 
   @Test
@@ -545,7 +543,7 @@ class ThreadContextClassifierTest {
                     ModelInvocationStatus.SUCCEEDED,
                     response(List.of()),
                     ASSISTANT_ID),
-                List.of(tool(id(0), "call-1", ToolInvocationStatus.READY))));
+                List.of(tool(id(301), "call-1", ToolInvocationStatus.READY))));
   }
 
   @Test
@@ -581,7 +579,7 @@ class ThreadContextClassifierTest {
                     ModelInvocationStatus.SUCCEEDED,
                     response(List.of("call-1", "call-2")),
                     ASSISTANT_ID),
-                List.of(tool(id(0), "call-1", ToolInvocationStatus.READY))));
+                List.of(tool(id(301), "call-1", ToolInvocationStatus.READY))));
   }
 
   @Test
@@ -600,8 +598,8 @@ class ThreadContextClassifierTest {
                     response(List.of("call-1", "call-2")),
                     ASSISTANT_ID),
                 List.of(
-                    tool(id(0), "call-1", ToolInvocationStatus.READY),
-                    tool(id(2), "call-2", ToolInvocationStatus.READY))));
+                    tool(id(301), "call-1", ToolInvocationStatus.READY),
+                    tool(id(303), "call-2", ToolInvocationStatus.READY))));
   }
 
   @Test
@@ -638,10 +636,10 @@ class ThreadContextClassifierTest {
                     response(List.of("call-1", "call-2")),
                     ASSISTANT_ID),
                 List.of(
-                    tool(id(0), "call-1", ToolInvocationStatus.SUCCEEDED),
-                    tool(id(1), "call-2", ToolInvocationStatus.RUNNING))));
+                    tool(id(301), "call-1", ToolInvocationStatus.SUCCEEDED),
+                    tool(id(302), "call-2", ToolInvocationStatus.RUNNING))));
     assertEquals(ASSISTANT_ID, context.assistant().id());
-    assertEquals(List.of(id(0), id(1)), siblingIds(context.siblings()));
+    assertEquals(List.of(id(301), id(302)), siblingIds(context.siblings()));
   }
 
   @Test
@@ -654,10 +652,10 @@ class ThreadContextClassifierTest {
                 assistantPath(List.of("call-1", "call-2")),
                 NO_DRIVER_STATE,
                 List.of(
-                    tool(id(0), "call-1", ToolInvocationStatus.SUCCEEDED),
-                    tool(id(1), "call-2", ToolInvocationStatus.RUNNING))));
+                    tool(id(301), "call-1", ToolInvocationStatus.SUCCEEDED),
+                    tool(id(302), "call-2", ToolInvocationStatus.RUNNING))));
     assertEquals(ASSISTANT_ID, context.assistant().id());
-    assertEquals(List.of(id(0), id(1)), siblingIds(context.siblings()));
+    assertEquals(List.of(id(301), id(302)), siblingIds(context.siblings()));
   }
 
   @Test
@@ -676,11 +674,11 @@ class ThreadContextClassifierTest {
                     response(List.of("call-1", "call-2")),
                     ASSISTANT_ID),
                 List.of(
-                    tool(id(0), "call-1", ToolInvocationStatus.SUCCEEDED),
-                    tool(id(1), "call-2", ToolInvocationStatus.FAILED))));
+                    tool(id(301), "call-1", ToolInvocationStatus.SUCCEEDED),
+                    tool(id(302), "call-2", ToolInvocationStatus.FAILED))));
     assertEquals(ASSISTANT_ID, context.assistant().id());
     assertEquals(List.of("call-1", "call-2"), callIds(context.calls()));
-    assertEquals(List.of(id(0), id(1)), siblingIds(context.siblings()));
+    assertEquals(List.of(id(301), id(302)), siblingIds(context.siblings()));
   }
 
   // -----------------------------------------------------------------------------------------------
@@ -705,7 +703,7 @@ class ThreadContextClassifierTest {
   @Test
   void toolContextListsAreImmutableCopies() {
     List<ToolInvocation> mutableSiblings = new ArrayList<>();
-    mutableSiblings.add(tool(id(0), "call-1", ToolInvocationStatus.READY));
+    mutableSiblings.add(tool(id(301), "call-1", ToolInvocationStatus.READY));
     ThreadContext.ToolActive context =
         assertInstanceOf(
             ThreadContext.ToolActive.class,
@@ -721,11 +719,11 @@ class ThreadContextClassifierTest {
                     ASSISTANT_ID),
                 mutableSiblings));
     // 结果列表是独立不可变拷贝：修改输入不影响上下文。
-    mutableSiblings.add(tool(id(1), "call-2", ToolInvocationStatus.READY));
+    mutableSiblings.add(tool(id(302), "call-2", ToolInvocationStatus.READY));
     assertEquals(1, context.siblings().size());
     assertThrows(
         UnsupportedOperationException.class,
-        () -> context.siblings().add(tool(id(2), "call-3", ToolInvocationStatus.READY)));
+        () -> context.siblings().add(tool(id(303), "call-3", ToolInvocationStatus.READY)));
   }
 
   // -----------------------------------------------------------------------------------------------
@@ -748,7 +746,7 @@ class ThreadContextClassifierTest {
     return classifier.classify(thread, EntryCurrentState.from(path), driverState, toolSiblings);
   }
 
-  private static ThreadState thread(UUID headEntryId) {
+  private static ThreadState thread(Long headEntryId) {
     return new ThreadState(
         THREAD_ID,
         SESSION_ID,
@@ -768,7 +766,7 @@ class ThreadContextClassifierTest {
         NOW);
   }
 
-  private static Entry entry(UUID id, UUID parentId, EntryPayload payload) {
+  private static Entry entry(Long id, Long parentId, EntryPayload payload) {
     return new Entry(id, SESSION_ID, parentId, payload, NOW);
   }
 
@@ -781,7 +779,7 @@ class ThreadContextClassifierTest {
   }
 
   /** 指定 open turn 的同形 path：用于跨 turn 的负例（owner 仍是本 Thread）。 */
-  private static EntryPath openUserPath(UUID turnStartEntryId) {
+  private static EntryPath openUserPath(Long turnStartEntryId) {
     return new EntryPath(
         List.of(
             entry(ROOT_ID, null, new RootPayload(branchSettings())),
@@ -863,12 +861,12 @@ class ThreadContextClassifierTest {
    * TestLockedState#requireLockedFor}），因此跨 Thread/跨 turn 的模型永远到不了分类器。
    */
   private static LockedDriverState model(
-      UUID modelThreadId,
-      UUID modelTurnStartEntryId,
-      UUID requestHeadEntryId,
+      Long modelThreadId,
+      Long modelTurnStartEntryId,
+      Long requestHeadEntryId,
       ModelInvocationStatus status,
       ProviderResponse result,
-      UUID resultEntryId) {
+      Long resultEntryId) {
     int attempt = status == ModelInvocationStatus.READY ? 0 : 1;
     ModelInvocationError error =
         status == ModelInvocationStatus.FAILED
@@ -912,7 +910,7 @@ class ThreadContextClassifierTest {
      * @param openTurnStartEntryId 本次分类输入 path 的 open turn；没有 open turn 时为 {@code null}，此时只校验 Thread
      *     身份，“无 open turn 却带 Driver 状态”由分类器自身拒绝
      */
-    private void requireLockedFor(UUID threadId, UUID openTurnStartEntryId) {
+    private void requireLockedFor(Long threadId, Long openTurnStartEntryId) {
       if (!model.threadId().equals(threadId)) {
         throw new IllegalStateException(
             "driver state is locked for thread "
@@ -938,12 +936,12 @@ class ThreadContextClassifierTest {
     }
 
     @Override
-    public UUID requestHeadEntryId() {
+    public Long requestHeadEntryId() {
       return model.requestHeadEntryId();
     }
 
     @Override
-    public UUID resultEntryId() {
+    public Long resultEntryId() {
       return model.resultEntryId();
     }
 
@@ -953,7 +951,7 @@ class ThreadContextClassifierTest {
     }
 
     @Override
-    public UUID generationId() {
+    public Long generationId() {
       return model.id();
     }
   }
@@ -967,12 +965,12 @@ class ThreadContextClassifierTest {
     }
 
     @Override
-    public UUID requestHeadEntryId() {
+    public Long requestHeadEntryId() {
       return null;
     }
 
     @Override
-    public UUID resultEntryId() {
+    public Long resultEntryId() {
       return null;
     }
 
@@ -983,7 +981,7 @@ class ThreadContextClassifierTest {
   }
 
   private static ToolInvocation tool(
-      UUID invocationId, String callId, ToolInvocationStatus status) {
+      Long invocationId, String callId, ToolInvocationStatus status) {
     ToolApproval approval =
         status == ToolInvocationStatus.SUCCEEDED || status == ToolInvocationStatus.RUNNING
             ? ToolApproval.notRequired()
@@ -1001,7 +999,7 @@ class ThreadContextClassifierTest {
         THREAD_ID,
         TURN_START_ID,
         ASSISTANT_ID,
-        Math.toIntExact(invocationId.getLeastSignificantBits()),
+        Math.toIntExact(invocationId - 301L),
         new ToolCall(callId, "bash", "{}"),
         toolBinding(),
         status,
@@ -1016,7 +1014,7 @@ class ThreadContextClassifierTest {
   /** 属于另一 Thread 的 sibling（ownership 校验用）。 */
   private static ToolInvocation foreignTool(int callIndex, String callId) {
     return new ToolInvocation(
-        id(MODEL_ID.getLeastSignificantBits() * 100L + callIndex),
+        id(MODEL_ID * 100L + callIndex),
         OTHER_THREAD_ID,
         TURN_START_ID,
         ASSISTANT_ID,
@@ -1080,10 +1078,7 @@ class ThreadContextClassifierTest {
   }
 
   private static BranchSettings branchSettings() {
-    return new BranchSettings(
-        UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
-        BuiltinExecution.of(
-            UUID.nameUUIDFromBytes("model".getBytes(StandardCharsets.UTF_8)), "v1"));
+    return new BranchSettings(id(101), BuiltinExecution.of(id(102), "v1"));
   }
 
   private static List<String> callIds(List<ToolCallMessageContent> calls) {
@@ -1094,8 +1089,8 @@ class ThreadContextClassifierTest {
     return ids;
   }
 
-  private static List<UUID> siblingIds(List<ToolInvocation> siblings) {
-    List<UUID> ids = new ArrayList<>();
+  private static List<Long> siblingIds(List<ToolInvocation> siblings) {
+    List<Long> ids = new ArrayList<>();
     for (ToolInvocation sibling : siblings) {
       ids.add(sibling.id());
     }

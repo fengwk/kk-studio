@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.builtin.processor;
 
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.Mockito.mock;
@@ -39,27 +40,22 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverCommit;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 
 /**
  * Assistant result metadata must record the frozen variant effort used by the completed invocation.
  */
 class ModelOutcomeAppenderTest {
-  private static final UUID SESSION_ID = id(1);
-  private static final UUID THREAD_ID = id(2);
-  private static final UUID TURN_START_ID = id(3);
-  private static final UUID REQUEST_HEAD_ID = id(4);
+  private static final Long SESSION_ID = id(1);
+  private static final Long THREAD_ID = id(2);
+  private static final Long TURN_START_ID = id(3);
+  private static final Long REQUEST_HEAD_ID = id(4);
   private static final Instant NOW = Instant.parse("2026-08-01T00:00:00Z");
   private static final BranchSettings SETTINGS =
-      new BranchSettings(
-          UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
-          BuiltinExecution.of(
-              UUID.nameUUIDFromBytes("model".getBytes(StandardCharsets.UTF_8)), "default"));
+      new BranchSettings(id(101), BuiltinExecution.of(id(102), "default"));
 
   @Test
   void appendsEffortFromDurableGroupMemberAndStoresOffAsNull() {
@@ -182,9 +178,5 @@ class ModelOutcomeAppenderTest {
 
   private static ModelVariant variant(String id, String effort) {
     return new ModelVariant(id, effort, PromptCacheRetention.NONE, null);
-  }
-
-  private static UUID id(long value) {
-    return new UUID(0, value);
   }
 }

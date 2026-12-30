@@ -30,10 +30,8 @@ import java.util.Set;
 /** 严格 Invocation codec 测试间共享的小型完整测试值。 */
 public final class InvocationCodecTestFixtures {
 
-  public static final EnvironmentId ENVIRONMENT_ID =
-      EnvironmentId.parse("123e4567-e89b-12d3-a456-426614174000");
-  static final EnvironmentId OTHER_ENVIRONMENT_ID =
-      EnvironmentId.parse("123e4567-e89b-12d3-a456-426614174001");
+  public static final EnvironmentId ENVIRONMENT_ID = EnvironmentId.parse("1200");
+  static final EnvironmentId OTHER_ENVIRONMENT_ID = EnvironmentId.parse("1201");
   private static final SchemaJsonCodec SCHEMA_CODEC = new SchemaJsonCodec();
 
   private InvocationCodecTestFixtures() {}

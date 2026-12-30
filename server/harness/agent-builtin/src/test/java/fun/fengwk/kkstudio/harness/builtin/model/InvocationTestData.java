@@ -34,7 +34,7 @@ import java.util.Set;
 /** ModelInvocation 共享的测试 fixture。 */
 final class InvocationTestData {
 
-  static final EnvironmentId ENV_ID = EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+  static final EnvironmentId ENV_ID = EnvironmentId.parse("1101");
 
   private InvocationTestData() {}
 

@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.harness.builtin.processor;
 
 import static fun.fengwk.kkstudio.harness.builtin.ModelRequestSpecTestSupport.spec;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions.builtin;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -68,7 +69,6 @@ import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 
 import java.lang.reflect.Proxy;
-import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -915,7 +915,7 @@ class ModelExecutionStreamFlushTest {
         new ModelStreamConfig(Duration.ofMinutes(1), 1, 1024 * 1024, Duration.ofMinutes(10));
     RecordingStore store = new RecordingStore(new InMemoryBuiltinHarnessStore());
     Baseline baseline = seedBaseline(store.delegate(), NOW);
-    UUID invocationId = seedInvocation(store.delegate(), baseline, requestSpec(), NOW);
+    Long invocationId = seedInvocation(store.delegate(), baseline, requestSpec(), NOW);
     RecordingSink sink = new RecordingSink();
     ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
     executorsToClose.add(scheduler);
@@ -997,7 +997,7 @@ class ModelExecutionStreamFlushTest {
         new ModelStreamConfig(Duration.ofMinutes(1), 10, 1024 * 1024, Duration.ofMinutes(10));
     RecordingStore store = new RecordingStore(new InMemoryBuiltinHarnessStore());
     Baseline baseline = seedBaseline(store.delegate(), NOW);
-    UUID invocationId = seedInvocation(store.delegate(), baseline, requestSpec(), NOW);
+    Long invocationId = seedInvocation(store.delegate(), baseline, requestSpec(), NOW);
     RecordingSink sink = new RecordingSink();
     ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
     executorsToClose.add(scheduler);
@@ -1068,7 +1068,7 @@ class ModelExecutionStreamFlushTest {
         new ModelStreamConfig(Duration.ofMinutes(1), 10, 1024 * 1024, Duration.ofMinutes(10));
     RecordingStore store = new RecordingStore(new InMemoryBuiltinHarnessStore());
     Baseline baseline = seedBaseline(store.delegate(), NOW);
-    UUID invocationId = seedInvocation(store.delegate(), baseline, requestSpec(), NOW);
+    Long invocationId = seedInvocation(store.delegate(), baseline, requestSpec(), NOW);
     RecordingSink sink = new RecordingSink();
     ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
     executorsToClose.add(scheduler);
@@ -1258,7 +1258,7 @@ class ModelExecutionStreamFlushTest {
       AtomicReference<String> publishThreadRecord) {
     RecordingStore store = new RecordingStore(new InMemoryBuiltinHarnessStore(), dbThreadRecord);
     Baseline baseline = seedBaseline(store.delegate(), NOW);
-    UUID invocationId = seedInvocation(store.delegate(), baseline, requestSpec, NOW);
+    Long invocationId = seedInvocation(store.delegate(), baseline, requestSpec, NOW);
     RecordingSink sink = new RecordingSink(publishThreadRecord);
     ClaimedWork claim = claim(store.delegate());
     ModelExecution execution =
@@ -1298,7 +1298,7 @@ class ModelExecutionStreamFlushTest {
   private static final class Fixture {
     final RecordingStore store;
     final Baseline baseline;
-    final UUID invocationId;
+    final Long invocationId;
     final RecordingSink sink;
     final ModelExecution execution;
     final Driver driver;
@@ -1306,7 +1306,7 @@ class ModelExecutionStreamFlushTest {
     Fixture(
         RecordingStore store,
         Baseline baseline,
-        UUID invocationId,
+        Long invocationId,
         RecordingSink sink,
         ModelExecution execution) {
       this.store = store;
@@ -1499,14 +1499,14 @@ class ModelExecutionStreamFlushTest {
   private static Baseline seedBaseline(HarnessStore store, Instant now) {
     return store.transaction(
         tx -> {
-          UUID sessionId = tx.nextId();
-          UUID rootEntryId = tx.nextId();
-          UUID threadId = tx.nextId();
+          Long sessionId = tx.nextId();
+          Long rootEntryId = tx.nextId();
+          Long threadId = tx.nextId();
           tx.sessions().insert(new Session(sessionId, "session-" + sessionId, now));
           tx.entries()
               .insert(
                   new Entry(rootEntryId, sessionId, null, new RootPayload(branchSettings()), now));
-          UUID turnStartEntryId = tx.nextId();
+          Long turnStartEntryId = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -1515,7 +1515,7 @@ class ModelExecutionStreamFlushTest {
                       rootEntryId,
                       new TurnStartPayload(TurnStartReason.INPUT, branchSettings(), threadId, null),
                       now.plusMillis(1)));
-          UUID userId = tx.nextId();
+          Long userId = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -1536,12 +1536,12 @@ class ModelExecutionStreamFlushTest {
         });
   }
 
-  private static UUID seedInvocation(
+  private static Long seedInvocation(
       HarnessStore store, Baseline baseline, ModelRequestSpec requestSpec, Instant now) {
     return store.transaction(
         tx -> {
           tx.threads().lock(baseline.threadId());
-          UUID id = tx.nextId();
+          Long id = tx.nextId();
           builtin(store, tx)
               .insertModelInvocation(
                   new ModelInvocation(
@@ -1578,13 +1578,10 @@ class ModelExecutionStreamFlushTest {
   }
 
   private static BranchSettings branchSettings() {
-    return new BranchSettings(
-        UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
-        BuiltinExecution.of(
-            UUID.nameUUIDFromBytes("model".getBytes(StandardCharsets.UTF_8)), "v1"));
+    return new BranchSettings(id(101), BuiltinExecution.of(id(102), "v1"));
   }
 
-  private record Baseline(UUID sessionId, UUID rootEntryId, UUID turnStartEntryId, UUID threadId) {}
+  private record Baseline(Long sessionId, Long rootEntryId, Long turnStartEntryId, Long threadId) {}
 
   /**
    * 记录型 sink：既能统计单条 {@code append}，也能统计批量 {@link #appendAll} 的调用次数与每次批量大小，用于断言「N 个已提交 delta

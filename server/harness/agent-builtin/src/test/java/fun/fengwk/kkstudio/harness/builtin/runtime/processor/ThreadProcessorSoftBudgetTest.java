@@ -12,6 +12,7 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProces
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.thread;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.tooledRequest;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions.builtin;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -66,10 +67,8 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
 
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 /**
  * ThreadProcessor maxTurns 软预算持久化提醒与 Join 计数协调测试。
@@ -95,12 +94,12 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
     // 自动把 TaskBudget 提醒物化为确定性的 NOTIFICATION Entry、推进 join.reminderTurn；
     // 该提醒作为历史上下文进入后续 Turn，且不会在后续继续边界重复物化。
     Fixture fixture = fixture();
-    UUID sessionId = createSession(fixture.store);
-    UUID rootEntryId = createRootEntry(fixture.store, sessionId);
+    Long sessionId = createSession(fixture.store);
+    Long rootEntryId = createRootEntry(fixture.store, sessionId);
 
-    UUID parentId =
+    Long parentId =
         createThread(fixture.store, sessionId, null, rootEntryId, ThreadExecutionControl.RUNNABLE);
-    UUID childId =
+    Long childId =
         createThread(
             fixture.store, sessionId, parentId, rootEntryId, ThreadExecutionControl.RUNNABLE);
 
@@ -108,7 +107,7 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
         fixture.store, childId, new UserMessageCommandPayload(userMessage("task start")));
     requestThreadWork(fixture.store, childId);
 
-    UUID invocationId = UUID.randomUUID();
+    Long invocationId = id(1001);
     fixture.store.transaction(
         tx -> {
           tx.threads().lock(childId);
@@ -206,16 +205,16 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
   @Test
   void oneJoinMaterializesOnlyOneReminderAcrossLaterContinuationBoundaries() {
     Fixture fixture = fixture();
-    UUID sessionId = createSession(fixture.store);
-    UUID rootEntryId = createRootEntry(fixture.store, sessionId);
-    UUID parentId =
+    Long sessionId = createSession(fixture.store);
+    Long rootEntryId = createRootEntry(fixture.store, sessionId);
+    Long parentId =
         createThread(fixture.store, sessionId, null, rootEntryId, ThreadExecutionControl.RUNNABLE);
-    UUID childId =
+    Long childId =
         createThread(
             fixture.store, sessionId, parentId, rootEntryId, ThreadExecutionControl.RUNNABLE);
     seedChildCommand(fixture.store, childId, new UserMessageCommandPayload(userMessage("task")));
     requestThreadWork(fixture.store, childId);
-    UUID invocationId = UUID.randomUUID();
+    Long invocationId = id(1002);
     insertJoin(fixture, invocationId, parentId, childId, 1L, 1);
 
     driveToolBoundary(fixture, childId, "call-1");
@@ -247,12 +246,12 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
     // 测试意图：验证当模型直接完成且无需 continuation 时（哪怕达到或超过 maxTurns），
     // 绝不注入提醒命令，直接原子推进为 IDLE 并交付 Join。
     Fixture fixture = fixture();
-    UUID sessionId = createSession(fixture.store);
-    UUID rootEntryId = createRootEntry(fixture.store, sessionId);
+    Long sessionId = createSession(fixture.store);
+    Long rootEntryId = createRootEntry(fixture.store, sessionId);
 
-    UUID parentId =
+    Long parentId =
         createThread(fixture.store, sessionId, null, rootEntryId, ThreadExecutionControl.RUNNABLE);
-    UUID childId =
+    Long childId =
         createThread(
             fixture.store, sessionId, parentId, rootEntryId, ThreadExecutionControl.RUNNABLE);
 
@@ -260,7 +259,7 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
         fixture.store, childId, new UserMessageCommandPayload(userMessage("instant task")));
     requestThreadWork(fixture.store, childId);
 
-    UUID invocationId = UUID.randomUUID();
+    Long invocationId = id(1003);
     fixture.store.transaction(
         tx -> {
           tx.threads().lock(childId);
@@ -312,19 +311,19 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
     // 测试意图：验证在相同阈值下重复执行 remindSoftBudgetIfDue 时具有严格幂等性：不重复物化通知、不分配邮箱
     // sequence 且不倒退状态。
     Fixture fixture = fixture();
-    UUID sessionId = createSession(fixture.store);
-    UUID rootEntryId = createRootEntry(fixture.store, sessionId);
+    Long sessionId = createSession(fixture.store);
+    Long rootEntryId = createRootEntry(fixture.store, sessionId);
 
-    UUID parentId =
+    Long parentId =
         createThread(fixture.store, sessionId, null, rootEntryId, ThreadExecutionControl.RUNNABLE);
-    UUID childId =
+    Long childId =
         createThread(
             fixture.store, sessionId, parentId, rootEntryId, ThreadExecutionControl.RUNNABLE);
 
     seedChildCommand(fixture.store, childId, new UserMessageCommandPayload(userMessage("task")));
     requestThreadWork(fixture.store, childId);
 
-    UUID invocationId = UUID.randomUUID();
+    Long invocationId = id(1004);
     fixture.store.transaction(
         tx -> {
           tx.threads().lock(childId);
@@ -426,12 +425,12 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
   void multiInputSharedTurnCountsCorrectly() {
     // 测试意图：尚未应用的后续命令不提前计入；轮数从该 join 源命令实际所在的 TURN_START 开始。
     Fixture fixture = fixture();
-    UUID sessionId = createSession(fixture.store);
-    UUID rootEntryId = createRootEntry(fixture.store, sessionId);
+    Long sessionId = createSession(fixture.store);
+    Long rootEntryId = createRootEntry(fixture.store, sessionId);
 
-    UUID parentId =
+    Long parentId =
         createThread(fixture.store, sessionId, null, rootEntryId, ThreadExecutionControl.RUNNABLE);
-    UUID childId =
+    Long childId =
         createThread(
             fixture.store, sessionId, parentId, rootEntryId, ThreadExecutionControl.RUNNABLE);
 
@@ -440,7 +439,7 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
     seedChildCommand(fixture.store, childId, new UserMessageCommandPayload(userMessage("msg 2")));
     requestThreadWork(fixture.store, childId);
 
-    UUID invocationId = UUID.randomUUID();
+    Long invocationId = id(1005);
     fixture.store.transaction(
         tx -> {
           tx.threads().lock(childId);
@@ -487,15 +486,15 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
     // 测试意图：软预算提醒只取决于子线程自身的 continuation 与 Join，父线程执行控制不参与判定；
     // 即使父线程历史停在 STOPPED 终界，子线程达到预算仍会物化自己的 TaskBudget 提醒。
     Fixture fixture = fixture();
-    UUID sessionId = createSession(fixture.store);
-    UUID rootEntryId = createRootEntry(fixture.store, sessionId);
+    Long sessionId = createSession(fixture.store);
+    Long rootEntryId = createRootEntry(fixture.store, sessionId);
 
     // 创建处于 STOP 控制边界的父线程（无伪造 TURN_START/TURN_END）
-    UUID parentId =
+    Long parentId =
         fixture.store.transaction(
             tx -> {
-              UUID pid = tx.nextId();
-              UUID stopTurnEndId = tx.nextId();
+              Long pid = tx.nextId();
+              Long stopTurnEndId = tx.nextId();
               tx.entries()
                   .insert(
                       new Entry(
@@ -526,14 +525,14 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
               return pid;
             });
 
-    UUID childId =
+    Long childId =
         createThread(
             fixture.store, sessionId, parentId, rootEntryId, ThreadExecutionControl.RUNNABLE);
 
     seedChildCommand(fixture.store, childId, new UserMessageCommandPayload(userMessage("task")));
     requestThreadWork(fixture.store, childId);
 
-    UUID invocationId = UUID.randomUUID();
+    Long invocationId = id(1006);
     fixture.store.transaction(
         tx -> {
           tx.threads().lock(childId);
@@ -587,26 +586,26 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
   void compactionAndStopBoundaryDoNotCountTowardMaxTurns() {
     // 测试意图：验证 countActualTurns 严格排除 COMPACTION 与 STOP 控制边界，只计 INPUT 与 CONTINUATION。
     Fixture fixture = fixture();
-    UUID sessionId = createSession(fixture.store);
-    UUID rootEntryId = createRootEntry(fixture.store, sessionId);
+    Long sessionId = createSession(fixture.store);
+    Long rootEntryId = createRootEntry(fixture.store, sessionId);
 
-    UUID parentId =
+    Long parentId =
         createThread(fixture.store, sessionId, null, rootEntryId, ThreadExecutionControl.RUNNABLE);
-    UUID childId =
+    Long childId =
         createThread(
             fixture.store, sessionId, parentId, rootEntryId, ThreadExecutionControl.RUNNABLE);
 
-    UUID turnStart1 = UUID.randomUUID();
-    UUID userEntry = UUID.randomUUID();
-    UUID assistant1 = UUID.randomUUID();
-    UUID turnEnd1 = UUID.randomUUID();
-    UUID compactionTurnStart = UUID.randomUUID();
-    UUID compactionEntry = UUID.randomUUID();
-    UUID compactionTurnEnd = UUID.randomUUID();
-    UUID turnStart2 = UUID.randomUUID();
-    UUID assistant2 = UUID.randomUUID();
-    UUID turnEnd2 = UUID.randomUUID();
-    UUID stopBoundaryId = UUID.randomUUID();
+    Long turnStart1 = id(1007);
+    Long userEntry = id(1008);
+    Long assistant1 = id(1009);
+    Long turnEnd1 = id(1010);
+    Long compactionTurnStart = id(1011);
+    Long compactionEntry = id(1012);
+    Long compactionTurnEnd = id(1013);
+    Long turnStart2 = id(1014);
+    Long assistant2 = id(1015);
+    Long turnEnd2 = id(1016);
+    Long stopBoundaryId = id(1017);
 
     seedChildCommand(fixture.store, childId, new UserMessageCommandPayload(userMessage("initial")));
 
@@ -730,7 +729,7 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
 
     ThreadJoin join =
         new ThreadJoin(
-            UUID.randomUUID(),
+            id(1018),
             parentId,
             childId,
             1L,
@@ -760,19 +759,19 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
     // 测试意图：验证当模型生成触发 ModelResponsePlan.Continue 时，
     // 在达到 maxTurns 阈值时同样物化 TaskBudget 提醒并推进 reminderTurn。
     Fixture fixture = fixture();
-    UUID sessionId = createSession(fixture.store);
-    UUID rootEntryId = createRootEntry(fixture.store, sessionId);
+    Long sessionId = createSession(fixture.store);
+    Long rootEntryId = createRootEntry(fixture.store, sessionId);
 
-    UUID parentId =
+    Long parentId =
         createThread(fixture.store, sessionId, null, rootEntryId, ThreadExecutionControl.RUNNABLE);
-    UUID childId =
+    Long childId =
         createThread(
             fixture.store, sessionId, parentId, rootEntryId, ThreadExecutionControl.RUNNABLE);
 
     seedChildCommand(fixture.store, childId, new UserMessageCommandPayload(userMessage("task")));
     requestThreadWork(fixture.store, childId);
 
-    UUID invocationId = UUID.randomUUID();
+    Long invocationId = id(1019);
     fixture.store.transaction(
         tx -> {
           tx.threads().lock(childId);
@@ -822,16 +821,16 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
   @Test
   void resumedJoinCanRemindAgain() {
     Fixture fixture = fixture();
-    UUID sessionId = createSession(fixture.store);
-    UUID rootEntryId = createRootEntry(fixture.store, sessionId);
-    UUID parentId =
+    Long sessionId = createSession(fixture.store);
+    Long rootEntryId = createRootEntry(fixture.store, sessionId);
+    Long parentId =
         createThread(fixture.store, sessionId, null, rootEntryId, ThreadExecutionControl.RUNNABLE);
-    UUID childId =
+    Long childId =
         createThread(
             fixture.store, sessionId, parentId, rootEntryId, ThreadExecutionControl.RUNNABLE);
     seedChildCommand(fixture.store, childId, new UserMessageCommandPayload(userMessage("first")));
     requestThreadWork(fixture.store, childId);
-    UUID firstJoin = UUID.randomUUID();
+    Long firstJoin = id(1020);
     insertJoin(fixture, firstJoin, parentId, childId, 1L, 1);
     driveToolBoundary(fixture, childId, "call-1");
     assertEquals(1, countReminders(path(fixture.store, childId)));
@@ -851,7 +850,7 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
     long resumedSource = thread(fixture.store, childId).nextCommandSequence();
     seedChildCommand(fixture.store, childId, new UserMessageCommandPayload(userMessage("resume")));
     requestThreadWork(fixture.store, childId);
-    UUID resumedJoin = UUID.randomUUID();
+    Long resumedJoin = id(1021);
     insertJoin(fixture, resumedJoin, parentId, childId, resumedSource, 1);
 
     fixture.resolver.results.add(new TurnResolver.Resolved(tooledRequest(List.of("bash"))));
@@ -889,34 +888,34 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
 
   // --- Helper Methods ---
 
-  private UUID createSession(HarnessStore store) {
+  private Long createSession(HarnessStore store) {
     return store.transaction(
         tx -> {
-          UUID sessionId = tx.nextId();
+          Long sessionId = tx.nextId();
           tx.sessions().insert(new Session(sessionId, "session-" + sessionId, NOW));
           return sessionId;
         });
   }
 
-  private UUID createRootEntry(HarnessStore store, UUID sessionId) {
+  private Long createRootEntry(HarnessStore store, Long sessionId) {
     return store.transaction(
         tx -> {
-          UUID rootId = tx.nextId();
+          Long rootId = tx.nextId();
           tx.entries()
               .insert(new Entry(rootId, sessionId, null, new RootPayload(branchSettings()), NOW));
           return rootId;
         });
   }
 
-  private UUID createThread(
+  private Long createThread(
       HarnessStore store,
-      UUID sessionId,
-      UUID parentId,
-      UUID rootEntryId,
+      Long sessionId,
+      Long parentId,
+      Long rootEntryId,
       ThreadExecutionControl status) {
     return store.transaction(
         tx -> {
-          UUID threadId = tx.nextId();
+          Long threadId = tx.nextId();
           // 根线程使用独立开关；子线程的执行根即 fixture 的 parent。
           tx.threads()
               .insert(
@@ -941,12 +940,12 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
         });
   }
 
-  private ModelInvocation loadOpenModel(HarnessStore store, UUID threadId) {
+  private ModelInvocation loadOpenModel(HarnessStore store, Long threadId) {
     return store.transaction(
         tx -> {
           EntryPath path =
               tx.entries().loadPath(tx.threads().find(threadId).orElseThrow().headEntryId());
-          UUID turnStartId = path.openTurnStart().orElseThrow().id();
+          Long turnStartId = path.openTurnStart().orElseThrow().id();
           return builtin(store, tx).findModelInvocationByTurn(threadId, turnStartId).orElseThrow();
         });
   }
@@ -993,7 +992,7 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
         });
   }
 
-  private void succeedToolsByAssistant(InMemoryBuiltinHarnessStore store, UUID threadId) {
+  private void succeedToolsByAssistant(InMemoryBuiltinHarnessStore store, Long threadId) {
     List<ToolInvocation> tools =
         store.transaction(
             tx -> {
@@ -1010,9 +1009,9 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
 
   private void insertJoin(
       Fixture fixture,
-      UUID invocationId,
-      UUID parentId,
-      UUID childId,
+      Long invocationId,
+      Long parentId,
+      Long childId,
       long sourceSequence,
       Integer maxTurns) {
     fixture.store.transaction(
@@ -1040,8 +1039,8 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
   }
 
   /** 父线程完成消息也会占用全局 THREAD claim；测试只验证子线程时先移除父 work。 */
-  private static ThreadProcessResult claimChild(Fixture fixture, UUID childId) {
-    UUID parentId = thread(fixture.store, childId).parentThreadId();
+  private static ThreadProcessResult claimChild(Fixture fixture, Long childId) {
+    Long parentId = thread(fixture.store, childId).parentThreadId();
     fixture.store.transaction(
         tx -> {
           tx.threads().lock(parentId);
@@ -1051,11 +1050,11 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
     return fixture.nextClaim(childId);
   }
 
-  private ThreadJoin join(Fixture fixture, UUID invocationId) {
+  private ThreadJoin join(Fixture fixture, Long invocationId) {
     return fixture.store.transaction(tx -> tx.joins().find(invocationId).orElseThrow());
   }
 
-  private void driveToolBoundary(Fixture fixture, UUID childId, String callId) {
+  private void driveToolBoundary(Fixture fixture, Long childId, String callId) {
     fixture.resolver.results.add(new TurnResolver.Resolved(tooledRequest(List.of("bash"))));
     assertEquals(ThreadProcessResult.COMPLETED, fixture.nextClaim(childId));
     ModelInvocation model = loadOpenModel(fixture.store, childId);
@@ -1081,7 +1080,7 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
 
   /** 返回指定 Join 的 TaskBudget 提醒 payload；通知 ID 必须等于由 reminder tag + invocationId + turn 推导的确定性值。 */
   private static NotificationPayload taskBudgetReminder(
-      EntryPath path, UUID invocationId, int turn) {
+      EntryPath path, Long invocationId, int turn) {
     UUID expectedId =
         UUID.nameUUIDFromBytes(
             (ThreadLifecycleCoordinator.DEFAULT_MAX_TURNS_REMINDER_TAG
@@ -1112,7 +1111,7 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
         .orElseThrow();
   }
 
-  private List<ThreadCommand> loadQueuedCommands(HarnessStore store, UUID threadId) {
+  private List<ThreadCommand> loadQueuedCommands(HarnessStore store, Long threadId) {
     return store.transaction(
         tx -> {
           tx.threads().lock(threadId);

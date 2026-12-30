@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.local;
 
+import static fun.fengwk.kkstudio.harness.local.TestIds.id;
 import static org.junit.jupiter.api.Assertions.*;
 
 import org.junit.jupiter.api.Test;
@@ -33,20 +34,21 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
 class LocalPlatformPlanTest {
   @ParameterizedTest
   @CsvSource({"claude,false", "pi,false", "codebuddy,true", "devin,true"})
   void freezesPlatformAsSystemWithoutModifyingUserInput(String runtime, boolean prefix) {
-    UUID session = UUID.randomUUID();
-    UUID threadId = UUID.randomUUID();
-    UUID environment = UUID.randomUUID();
+    Long session = id(1001);
+    AtomicLong allocatedIds = new AtomicLong(2000);
+    Long threadId = id(1002);
+    Long environment = id(1003);
     var settings =
         new BranchSettings(
-            UUID.fromString("00000000-0000-0000-0000-0000000000a1"),
+            id(161),
             new ExecutionSelection("local", "{\"runtime\":\"" + runtime + "\",\"launchArgs\":[]}"));
     var preparation = HarnessJson.STRICT_DECIMAL.createObjectNode();
     var local = preparation.putObject("local");
@@ -72,25 +74,24 @@ class LocalPlatformPlanTest {
     String preparationJson = HarnessJson.STRICT_DECIMAL.writeValueAsString(preparation);
     var identity =
         new TurnIdentity(
-            UUID.randomUUID(),
-            UUID.randomUUID(),
-            new UUID(0L, 999L),
-            new TurnIdentity.AgentRef(settings.agentId(), UUID.randomUUID(), "local"),
-            new TurnIdentity.Placement(environment, new UUID(0L, 998L), "/work"),
+            id(1004),
+            id(1005),
+            id(999),
+            new TurnIdentity.AgentRef(settings.agentId(), id(1006), "local"),
+            new TurnIdentity.Placement(environment, id(998), "/work"),
             List.of(),
             0);
-    var root =
-        new Entry(UUID.randomUUID(), session, null, new RootPayload(settings), Instant.EPOCH);
+    var root = new Entry(id(1007), session, null, new RootPayload(settings), Instant.EPOCH);
     var start =
         new Entry(
-            UUID.randomUUID(),
+            id(1008),
             session,
             root.id(),
             new TurnStartPayload(TurnStartReason.INPUT, settings, threadId, identity),
             Instant.EPOCH);
     var input =
         new Entry(
-            UUID.randomUUID(),
+            id(1009),
             session,
             start.id(),
             new MessagePayload(AgentMessage.user("original input"), null, null),
@@ -139,7 +140,7 @@ class LocalPlatformPlanTest {
                 new Class<?>[] {DriverCommit.class},
                 (ignored, method, args) -> {
                   if (method.getName().equals("nextId")) {
-                    return UUID.randomUUID();
+                    return allocatedIds.incrementAndGet();
                   }
                   if (method.getName().equals("privateStorage")) {
                     return Proxy.newProxyInstance(
@@ -224,31 +225,30 @@ class LocalPlatformPlanTest {
 
   @Test
   void localDriverValidatesItsOwnPrivatePreparationContract() {
-    UUID session = UUID.randomUUID();
-    UUID threadId = UUID.randomUUID();
-    UUID environment = UUID.randomUUID();
-    var settings = new BranchSettings(UUID.randomUUID(), new ExecutionSelection("local", "{}"));
+    Long session = id(1011);
+    Long threadId = id(1012);
+    Long environment = id(1013);
+    var settings = new BranchSettings(id(1014), new ExecutionSelection("local", "{}"));
     var identity =
         new TurnIdentity(
-            UUID.randomUUID(),
-            UUID.randomUUID(),
-            UUID.randomUUID(),
-            new TurnIdentity.AgentRef(settings.agentId(), UUID.randomUUID(), "local"),
-            new TurnIdentity.Placement(environment, UUID.randomUUID(), "/work"),
+            id(1015),
+            id(1016),
+            id(1017),
+            new TurnIdentity.AgentRef(settings.agentId(), id(1018), "local"),
+            new TurnIdentity.Placement(environment, id(1019), "/work"),
             List.of(),
             0);
-    var root =
-        new Entry(UUID.randomUUID(), session, null, new RootPayload(settings), Instant.EPOCH);
+    var root = new Entry(id(1020), session, null, new RootPayload(settings), Instant.EPOCH);
     var start =
         new Entry(
-            UUID.randomUUID(),
+            id(1021),
             session,
             root.id(),
             new TurnStartPayload(TurnStartReason.INPUT, settings, threadId, identity),
             Instant.EPOCH);
     var input =
         new Entry(
-            UUID.randomUUID(),
+            id(1022),
             session,
             start.id(),
             new MessagePayload(AgentMessage.user("hi"), null, null),
@@ -275,7 +275,7 @@ class LocalPlatformPlanTest {
     LocalAgentDriver driver = newDriver();
 
     var wrongEnvironment =
-        localPreparation(UUID.randomUUID(), "frozen reminder", "{\"runtime\":\"claude\"}");
+        localPreparation(id(1023), "frozen reminder", "{\"runtime\":\"claude\"}");
     assertInstanceOf(
         TurnResolution.Rejected.class, driver.resolveTurn(session, thread, path, wrongEnvironment));
     var blankReminder = localPreparation(environment, " ", "{\"runtime\":\"claude\"}");
@@ -283,7 +283,7 @@ class LocalPlatformPlanTest {
         TurnResolution.Rejected.class, driver.resolveTurn(session, thread, path, blankReminder));
   }
 
-  private static String localPreparation(UUID environment, String reminder, String settingsJson) {
+  private static String localPreparation(Long environment, String reminder, String settingsJson) {
     var root = HarnessJson.STRICT_DECIMAL.createObjectNode();
     var local = root.putObject("local");
     local.put("environmentId", environment.toString());

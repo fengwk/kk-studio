@@ -3,6 +3,8 @@ package fun.fengwk.kkstudio.harness.builtin.runtime.processor;
 import static fun.fengwk.kkstudio.harness.builtin.ModelRequestSpecTestSupport.spec;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions.builtin;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreCallProbe.wrap;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.key;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import fun.fengwk.kkstudio.common.result.ResourceResultContent;
@@ -123,8 +125,8 @@ import java.util.function.Supplier;
 public final class ToolProcessorTestSupport {
 
   static final Instant NOW = Instant.parse("2026-07-01T00:00:00Z");
-  static final UUID OWNER_THREAD_ID = new UUID(0L, 1L);
-  static final EnvironmentId ENV_ID = EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+  static final Long OWNER_THREAD_ID = id(1);
+  static final EnvironmentId ENV_ID = EnvironmentId.parse("1101");
   static final ProcessorLeaseConfig LEASE_CONFIG =
       new ProcessorLeaseConfig(Duration.ofSeconds(30), Duration.ofSeconds(5));
   static final Duration PREFLIGHT_FAILURE_DELAY = Duration.ofSeconds(7);
@@ -152,18 +154,18 @@ public final class ToolProcessorTestSupport {
    * assistantEntryId} 为 null。
    */
   record Baseline(
-      UUID sessionId,
-      UUID rootEntryId,
-      UUID turnStartEntryId,
-      UUID userEntryId,
-      UUID assistantEntryId,
-      UUID threadId) {}
+      Long sessionId,
+      Long rootEntryId,
+      Long turnStartEntryId,
+      Long userEntryId,
+      Long assistantEntryId,
+      Long threadId) {}
 
   /** 普通 fixture 的模型和工具调用种子结果。 */
-  record Seeded(UUID modelInvocationId, UUID toolInvocationId) {}
+  record Seeded(Long modelInvocationId, Long toolInvocationId) {}
 
   /** 子代理叶子的种子结果：叶子 Baseline（head 是 assistant 结果，因此 assistantEntryId 非空）与 Tool invocation id。 */
-  record SeededChild(Baseline baseline, UUID toolInvocationId) {}
+  record SeededChild(Baseline baseline, Long toolInvocationId) {}
 
   /**
    * 一条 Tool 链的模型可见形状：工具名、冻结参数（assistant ToolCall 原文）、副作用与冻结 binding。
@@ -241,9 +243,9 @@ public final class ToolProcessorTestSupport {
     final Baseline baseline;
 
     /** 普通 fixture 的 terminal ModelInvocation id；子代理 fixture 的 Tool 没有 model parent，该 id 为 null。 */
-    final UUID modelInvocationId;
+    final Long modelInvocationId;
 
-    final UUID toolInvocationId;
+    final Long toolInvocationId;
     final ToolProcessor processor;
 
     Fixture(
@@ -374,7 +376,7 @@ public final class ToolProcessorTestSupport {
     return new Fixture(NO_RETRY, false, newScheduler(), askUserScenario(argumentsJson));
   }
 
-  static Fixture taskFixture(UUID childThreadId) {
+  static Fixture taskFixture(Long childThreadId) {
     String argumentsJson =
         "{\"title\":\"Review task\",\"subagent_type\":\"alpha\",\"prompt\":\"do the work\",\"thread_id\":\""
             + childThreadId
@@ -423,12 +425,12 @@ public final class ToolProcessorTestSupport {
       InMemoryBuiltinHarnessStore store, Instant now, boolean yoloEnabled, Scenario scenario) {
     return store.transaction(
         tx -> {
-          UUID sessionId = tx.nextId();
-          UUID rootEntryId = tx.nextId();
-          UUID turnStartEntryId = tx.nextId();
-          UUID userEntryId = tx.nextId();
-          UUID assistantEntryId = tx.nextId();
-          UUID threadId = tx.nextId();
+          Long sessionId = tx.nextId();
+          Long rootEntryId = tx.nextId();
+          Long turnStartEntryId = tx.nextId();
+          Long userEntryId = tx.nextId();
+          Long assistantEntryId = tx.nextId();
+          Long threadId = tx.nextId();
           // live attached tool baseline：assistant 由同一 frozen request + response 经 mapper 生成，与
           // seedTool 的
           // model request/successResponse 严格一致（renderer bash 来自 model request 的 bash binding）。
@@ -516,14 +518,14 @@ public final class ToolProcessorTestSupport {
     return store.transaction(
         tx -> {
           boolean root = parent == null;
-          UUID sessionId = tx.nextId();
-          UUID rootEntryId = tx.nextId();
-          UUID turnStartEntryId = tx.nextId();
-          UUID userEntryId = tx.nextId();
-          UUID assistantEntryId = request == null ? null : tx.nextId();
-          UUID toolId = request == null ? null : tx.nextId();
-          UUID threadId = tx.nextId();
-          UUID rootThreadId =
+          Long sessionId = tx.nextId();
+          Long rootEntryId = tx.nextId();
+          Long turnStartEntryId = tx.nextId();
+          Long userEntryId = tx.nextId();
+          Long assistantEntryId = request == null ? null : tx.nextId();
+          Long toolId = request == null ? null : tx.nextId();
+          Long threadId = tx.nextId();
+          Long rootThreadId =
               root ? threadId : tx.threads().find(parent.threadId()).orElseThrow().rootThreadId();
           ModelRequestSpec modelRequest = modelRequest(scenario);
           tx.sessions().insert(new Session(sessionId, "session-" + sessionId, now));
@@ -591,7 +593,7 @@ public final class ToolProcessorTestSupport {
           tx.threads().lock(threadId).orElseThrow();
           if (request != null) {
             ProviderResponse response = successResponse(scenario, request.call().id());
-            UUID modelId = tx.nextId();
+            Long modelId = tx.nextId();
             ModelInvocation model =
                 new ModelInvocation(
                     modelId,
@@ -695,8 +697,8 @@ public final class ToolProcessorTestSupport {
       Scenario scenario) {
     return store.transaction(
         tx -> {
-          UUID modelId = tx.nextId();
-          UUID toolId = tx.nextId();
+          Long modelId = tx.nextId();
+          Long toolId = tx.nextId();
           tx.threads().lock(baseline.threadId());
           ModelRequestSpec modelRequest = modelRequest(scenario);
           builtin(store, tx)
@@ -756,22 +758,22 @@ public final class ToolProcessorTestSupport {
         });
   }
 
-  static UUID token(UUID toolInvocationId) {
+  static UUID token(Long toolInvocationId) {
     return UUID.nameUUIDFromBytes(("tool-" + toolInvocationId).getBytes(StandardCharsets.UTF_8));
   }
 
-  static ClaimedWork claim(InMemoryBuiltinHarnessStore store, UUID toolInvocationId, Instant now) {
+  static ClaimedWork claim(InMemoryBuiltinHarnessStore store, Long toolInvocationId, Instant now) {
     return claim(store, toolInvocationId, now, token(toolInvocationId));
   }
 
   static ClaimedWork claim(
-      InMemoryBuiltinHarnessStore store, UUID toolInvocationId, Instant now, UUID token) {
+      InMemoryBuiltinHarnessStore store, Long toolInvocationId, Instant now, UUID token) {
     return claim(store, toolInvocationId, now, token, Duration.ofSeconds(60));
   }
 
   static ClaimedWork claim(
       InMemoryBuiltinHarnessStore store,
-      UUID toolInvocationId,
+      Long toolInvocationId,
       Instant now,
       UUID token,
       Duration leaseDuration) {
@@ -782,7 +784,7 @@ public final class ToolProcessorTestSupport {
 
   static void transition(
       InMemoryBuiltinHarnessStore store,
-      UUID toolInvocationId,
+      Long toolInvocationId,
       Function<ToolInvocation, ToolInvocation> transition) {
     store.transaction(
         tx -> {
@@ -796,27 +798,27 @@ public final class ToolProcessorTestSupport {
    * READY(null approval) -&gt; READY(not-required approval) 前置：approval 引入必须经过 READY -&gt; READY
    * 步骤。
    */
-  static void toApproved(InMemoryBuiltinHarnessStore store, UUID toolInvocationId, Instant now) {
+  static void toApproved(InMemoryBuiltinHarnessStore store, Long toolInvocationId, Instant now) {
     transition(store, toolInvocationId, tool -> tool.markApprovalNotRequired(now));
   }
 
   /** READY(null approval) -&gt; RUNNING(attempt 1) 前置：not-required -&gt; markRunning。 */
-  static void toRunning(InMemoryBuiltinHarnessStore store, UUID toolInvocationId, Instant now) {
+  static void toRunning(InMemoryBuiltinHarnessStore store, Long toolInvocationId, Instant now) {
     toApproved(store, toolInvocationId, now);
     transition(store, toolInvocationId, tool -> tool.markRunning(now));
   }
 
-  static ToolInvocation tool(InMemoryBuiltinHarnessStore store, UUID toolInvocationId) {
+  static ToolInvocation tool(InMemoryBuiltinHarnessStore store, Long toolInvocationId) {
     return store.transaction(tx -> tx.tools().find(toolInvocationId)).orElseThrow();
   }
 
-  static ModelInvocation model(InMemoryBuiltinHarnessStore store, UUID modelInvocationId) {
+  static ModelInvocation model(InMemoryBuiltinHarnessStore store, Long modelInvocationId) {
     return store
         .transaction(tx -> builtin(store, tx).findModelInvocation(modelInvocationId))
         .orElseThrow();
   }
 
-  static ThreadState thread(InMemoryBuiltinHarnessStore store, UUID threadId) {
+  static ThreadState thread(InMemoryBuiltinHarnessStore store, Long threadId) {
     return store.transaction(tx -> tx.threads().find(threadId)).orElseThrow();
   }
 
@@ -824,7 +826,7 @@ public final class ToolProcessorTestSupport {
     return store.transaction(tx -> tx.work().find(target)).orElse(null);
   }
 
-  static Work toolWork(InMemoryBuiltinHarnessStore store, UUID toolInvocationId) {
+  static Work toolWork(InMemoryBuiltinHarnessStore store, Long toolInvocationId) {
     return work(store, new WorkTarget(WorkTargetType.TOOL, toolInvocationId));
   }
 
@@ -857,7 +859,7 @@ public final class ToolProcessorTestSupport {
         });
   }
 
-  static Work threadWork(InMemoryBuiltinHarnessStore store, UUID threadId) {
+  static Work threadWork(InMemoryBuiltinHarnessStore store, Long threadId) {
     return work(store, new WorkTarget(WorkTargetType.THREAD, threadId));
   }
 
@@ -905,8 +907,8 @@ public final class ToolProcessorTestSupport {
 
   static ExecutionExitFact registerOldToolExit(
       InMemoryBuiltinHarnessStore store,
-      UUID threadId,
-      UUID invocationId,
+      Long threadId,
+      Long invocationId,
       int attempt,
       UUID ownerLeaseToken) {
     return store.transaction(
@@ -914,7 +916,7 @@ public final class ToolProcessorTestSupport {
           tx.threads().lock(threadId).orElseThrow();
           return ExecutionExitLedger.register(
               tx,
-              UUID.randomUUID(),
+              tx.nextId(),
               threadId,
               invocationId,
               attempt,
@@ -928,18 +930,18 @@ public final class ToolProcessorTestSupport {
 
   static ExecutionExitFact registerRemoteExit(
       InMemoryBuiltinHarnessStore store,
-      UUID threadId,
-      UUID invocationId,
+      Long threadId,
+      Long invocationId,
       int attempt,
       UUID ownerLeaseToken,
-      UUID parentExecutionId,
+      Long parentExecutionId,
       EnvironmentId environmentId) {
     return store.transaction(
         tx -> {
           tx.threads().lock(threadId).orElseThrow();
           return ExecutionExitLedger.registerCapability(
               tx,
-              UUID.randomUUID(),
+              tx.nextId(),
               threadId,
               invocationId,
               attempt,
@@ -996,10 +998,7 @@ public final class ToolProcessorTestSupport {
   }
 
   private static BranchSettings branchSettings() {
-    return new BranchSettings(
-        UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
-        BuiltinExecution.of(
-            UUID.nameUUIDFromBytes("model".getBytes(StandardCharsets.UTF_8)), "v1"));
+    return new BranchSettings(id(101), BuiltinExecution.of(id(102), "v1"));
   }
 
   private static EntryPayload userMessagePayload() {
@@ -1039,8 +1038,7 @@ public final class ToolProcessorTestSupport {
 
   /** 从 WAITING_APPROVAL 推进为 READY + ALLOWED decision（completed approval 前置）。 */
   static ToolInvocation decideAllowed(ToolInvocation tool, Instant now) {
-    return tool.decideApproval(
-        ToolApprovalDecision.ALLOWED, new UUID(0L, 1L), new UUID(0L, 2L), "ok", now, now);
+    return tool.decideApproval(ToolApprovalDecision.ALLOWED, key(1), id(2), "ok", now, now);
   }
 
   static ScheduledExecutorService newScheduler() {
@@ -1237,7 +1235,7 @@ public final class ToolProcessorTestSupport {
       (sessionId, toolName, result) -> {
         for (ResultContent content : result.contents()) {
           if (content instanceof ResourceResultContent resource
-              && resource.resource().sessionBlobId() == null) {
+              && resource.resource().fileToken() == null) {
             throw new ToolOutcomeMaterializationException(
                 "test materializer accepted only stable session resources");
           }
@@ -1297,6 +1295,11 @@ public final class ToolProcessorTestSupport {
     @Override
     public void afterCommit(Runnable action) {
       delegate.afterCommit(action);
+    }
+
+    @Override
+    public long nextId() {
+      return delegate.nextId();
     }
 
     @Override

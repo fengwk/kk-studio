@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.harness.builtin.runtime.history;
 
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.key;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -345,10 +346,10 @@ class HistoryPayloadMapperTest {
 
   @Test
   void toolResultPayloadSucceededMapsStableSessionResource() {
-    UUID blobId = new UUID(0L, 1L);
+    UUID fileToken = key(1);
     ResourceRef resource =
         new ResourceRef(
-            ResourceRef.sessionResourceUri(blobId),
+            ResourceRef.sessionResourceUri(fileToken),
             "text/plain",
             "report.txt",
             3L,
@@ -364,7 +365,7 @@ class HistoryPayloadMapperTest {
     ToolResultMessageContent result =
         (ToolResultMessageContent) payload.message().contents().getFirst();
     ResourceMessageContent mapped = (ResourceMessageContent) result.contents().getFirst();
-    assertEquals(blobId, mapped.blobId());
+    assertEquals(fileToken, mapped.fileToken());
     assertEquals("report.txt", mapped.name());
     assertEquals("complete preview", mapped.preview());
   }
@@ -373,7 +374,7 @@ class HistoryPayloadMapperTest {
   void toolResultPayloadRejectsTransientUploadResource() {
     ResourceRef resource =
         new ResourceRef(
-            ResourceRef.blobUploadUri(new UUID(0L, 2L)),
+            ResourceRef.blobUploadUri(id(2)),
             "text/plain",
             "report.txt",
             3L,
@@ -526,8 +527,7 @@ class HistoryPayloadMapperTest {
   @Test
   void answeredToolResultMigratesItsReceiptIntoMetadata() {
     ToolInputReceipt receipt =
-        new ToolInputReceipt(
-            new UUID(0L, 21L), new UUID(0L, 91L), Instant.parse("2026-09-27T00:00:00Z"));
+        new ToolInputReceipt(key(21), id(91), Instant.parse("2026-09-27T00:00:00Z"));
     ToolInvocation answered =
         new ToolInvocation(
             id(1L),

@@ -52,7 +52,6 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 /** 请求前预算触发的压缩规划：先压缩同一历史再重试，且压缩后的唯一重试失败即停止。 */
 class ThreadProcessorCompactionTriggerTest extends ThreadProcessorTestBase {
@@ -96,7 +95,7 @@ class ThreadProcessorCompactionTriggerTest extends ThreadProcessorTestBase {
     Fixture fixture = fixture();
     ClosedTurnBaseline baseline =
         seedCompactionReadyClosedTurn(fixture.store, overThresholdUsage());
-    UUID threadId = baseline.threadId();
+    Long threadId = baseline.threadId();
     int originalEntryCount = path(fixture.store, threadId).entries().size();
     UUID first =
         seedCommand(fixture.store, threadId, new UserMessageCommandPayload(userMessage("first")));
@@ -157,14 +156,14 @@ class ThreadProcessorCompactionTriggerTest extends ThreadProcessorTestBase {
   @Test
   void rejectedOverflowCompactionPreservesTheOriginalFailureAndWakesQueuedInput() {
     Fixture fixture = fixture();
-    UUID threadId = seedCompactionReadyClosedTurn(fixture.store, overThresholdUsage()).threadId();
+    Long threadId = seedCompactionReadyClosedTurn(fixture.store, overThresholdUsage()).threadId();
     seedCommand(fixture.store, threadId, new UserMessageCommandPayload(userMessage("overflow")));
     fixture.resolver.autoConsistent = true;
     assertEquals(ThreadProcessResult.COMPLETED, fixture.nextClaim(threadId));
     fixture.resolver.autoConsistent = false;
 
     Entry turnStart = path(fixture.store, threadId).openTurnStart().orElseThrow();
-    UUID modelId =
+    Long modelId =
         inTx(
             fixture,
             tx ->
@@ -229,7 +228,7 @@ class ThreadProcessorCompactionTriggerTest extends ThreadProcessorTestBase {
     Fixture fixture = fixture();
     ClosedTurnBaseline baseline =
         seedCompactionReadyClosedTurn(fixture.store, overThresholdUsage());
-    UUID threadId = baseline.threadId();
+    Long threadId = baseline.threadId();
     seedPostCompactionContinuation(fixture, baseline);
     requestThreadWork(fixture.store, threadId);
     fixture.resolver.results.add(new TurnResolver.CompactionRequired(CONTEXT_WINDOW));
@@ -253,7 +252,7 @@ class ThreadProcessorCompactionTriggerTest extends ThreadProcessorTestBase {
     Fixture fixture = fixture();
     ClosedTurnBaseline baseline =
         seedCompactionReadyClosedTurn(fixture.store, overThresholdUsage());
-    UUID threadId = baseline.threadId();
+    Long threadId = baseline.threadId();
     seedCommand(
         fixture.store, threadId, new UserMessageCommandPayload(userMessage("queued input")));
     requestThreadWork(fixture.store, threadId);
@@ -276,7 +275,7 @@ class ThreadProcessorCompactionTriggerTest extends ThreadProcessorTestBase {
     fixture.store.transaction(
         tx -> {
           ThreadState thread = tx.threads().lock(baseline.threadId()).orElseThrow();
-          UUID compactionStart = tx.nextId();
+          Long compactionStart = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -290,7 +289,7 @@ class ThreadProcessorCompactionTriggerTest extends ThreadProcessorTestBase {
                           thread.id(),
                           identity),
                       NOW));
-          UUID result = tx.nextId();
+          Long result = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -299,7 +298,7 @@ class ThreadProcessorCompactionTriggerTest extends ThreadProcessorTestBase {
                       compactionStart,
                       new CompactionPayload("summary", null),
                       NOW));
-          UUID compactionEnd = tx.nextId();
+          Long compactionEnd = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -309,7 +308,7 @@ class ThreadProcessorCompactionTriggerTest extends ThreadProcessorTestBase {
                       new CompactionEndPayload(
                           compactionStart, TurnEndOutcome.COMPLETED, true, null),
                       NOW));
-          UUID continuationStart = tx.nextId();
+          Long continuationStart = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -319,7 +318,7 @@ class ThreadProcessorCompactionTriggerTest extends ThreadProcessorTestBase {
                       new TurnStartPayload(
                           TurnStartReason.CONTINUATION, branchSettings(), thread.id(), identity),
                       NOW));
-          UUID assistant = tx.nextId();
+          Long assistant = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -328,7 +327,7 @@ class ThreadProcessorCompactionTriggerTest extends ThreadProcessorTestBase {
                       continuationStart,
                       assistantPayload(List.of()),
                       NOW));
-          UUID continuationEnd = tx.nextId();
+          Long continuationEnd = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(

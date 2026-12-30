@@ -66,14 +66,12 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ScriptedProvider;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 import java.util.stream.Stream;
 
 /** Anthropic 请求编码与 Runtime 历史投影的集成契约：历史诊断与缓存端点必须经过真实投影后再编码，不能只在手工 {@link ProviderMessage} 上成立。 */
@@ -405,12 +403,12 @@ class AnthropicRequestProjectionWireTest {
     assertEquals("tool_use", continuation.get(1).path("type").asString());
   }
 
-  private static Entry turnStart(UUID id, UUID parent, TurnStartReason reason) {
+  private static Entry turnStart(Long id, Long parent, TurnStartReason reason) {
     return new Entry(
         id, SESSION_ID, parent, new TurnStartPayload(reason, settings(), THREAD_ID), NOW);
   }
 
-  private static Entry turnEnd(UUID id, UUID parent, UUID start, boolean continueModel) {
+  private static Entry turnEnd(Long id, Long parent, Long start, boolean continueModel) {
     return new Entry(
         id,
         SESSION_ID,
@@ -488,16 +486,12 @@ class AnthropicRequestProjectionWireTest {
     return new ModelVariant("default", null, PromptCacheRetention.LONG, null);
   }
 
-  private static final UUID SESSION_ID = id(900);
-  private static final UUID THREAD_ID = id(901);
+  private static final Long SESSION_ID = id(900);
+  private static final Long THREAD_ID = id(901);
   private static final Instant NOW = Instant.parse("2026-08-01T00:00:00Z");
 
   private static BranchSettings settings() {
-    return new BranchSettings(
-        UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
-        BuiltinExecution.of(
-            UUID.nameUUIDFromBytes("claude-3-5-sonnet".getBytes(StandardCharsets.UTF_8)),
-            "default"));
+    return new BranchSettings(id(101), BuiltinExecution.of(id(108), "default"));
   }
 
   private static MessagePayload user(String text) {

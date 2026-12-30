@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.builtin.runtime.processor;
 
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -478,7 +479,7 @@ class ToolProcessorPreflightTest {
             tool.decideApproval(
                 ToolApprovalDecision.ALLOWED,
                 decisionId,
-                UUID.randomUUID(),
+                id(2201),
                 "looks good",
                 ToolProcessorTestSupport.NOW.plusSeconds(1),
                 ToolProcessorTestSupport.NOW.plusSeconds(2)));
@@ -1110,7 +1111,7 @@ class ToolProcessorPreflightTest {
   @Test
   void cancelDuringHeartbeatStartupInPreflightPathReschedules() {
     AtomicReference<ToolProcessor> processorRef = new AtomicReference<>();
-    AtomicReference<UUID> cancelId = new AtomicReference<>();
+    AtomicReference<Long> cancelId = new AtomicReference<>();
     ScheduledExecutorService base = ToolProcessorTestSupport.newScheduler();
     schedulers.add(base);
     ScheduledExecutorService hooked =
@@ -1218,7 +1219,7 @@ class ToolProcessorPreflightTest {
   @ValueSource(strings = {"ALLOW", "ASK", "DENY"})
   void preflightCommitFailureAbandonsExecutionAndHeartbeat(String resultKind) {
     ToolProcessorTestSupport.Fixture fixture = ToolProcessorTestSupport.fixture();
-    UUID toolInvocationId = fixture.toolInvocationId;
+    Long toolInvocationId = fixture.toolInvocationId;
     AtomicBoolean failNextTransaction = new AtomicBoolean();
     fixture.gateway.preflightHook = call -> failNextTransaction.set(true);
     switch (resultKind) {

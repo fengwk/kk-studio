@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.harness.builtin.model;
 
 import static fun.fengwk.kkstudio.harness.builtin.ModelRequestSpecTestSupport.spec;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.key;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -101,7 +102,6 @@ import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -111,29 +111,22 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.UUID;
 import java.util.stream.Stream;
 
 /** ModelRequestMaterializer 纯投影：相同 spec+path 可确定重放，编码体积与普通历史长度无关，压缩只使用 Entry IDs。 */
 class ModelRequestMaterializerTest {
-  private static final UUID OWNER = id(1L);
-  private static final UUID ACTOR_ID = id(4L);
-  private static final UUID ENVIRONMENT_ID = id(9L);
+  private static final Long OWNER = id(1L);
+  private static final Long ACTOR_ID = id(4L);
+  private static final Long ENVIRONMENT_ID = id(9L);
   private static final Instant T0 = Instant.parse("2026-08-01T00:00:00Z");
   private static final BranchSettings SETTINGS =
-      new BranchSettings(
-          UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
-          BuiltinExecution.of(
-              UUID.nameUUIDFromBytes("model".getBytes(StandardCharsets.UTF_8)), "v1"));
+      new BranchSettings(id(101), BuiltinExecution.of(id(102), "v1"));
   private static final ModelRequestMaterializer MATERIALIZER = new ModelRequestMaterializer();
   private static final ModelRequestSpecJsonCodec CODEC = new ModelRequestSpecJsonCodec();
 
   @Test
   void localCloudLocalBaselinesDoNotLeakIntoCloudRequests() {
-    var local =
-        new BranchSettings(
-            UUID.nameUUIDFromBytes("local".getBytes(StandardCharsets.UTF_8)),
-            new ExecutionSelection("local", "{}"));
+    var local = new BranchSettings(id(105), new ExecutionSelection("local", "{}"));
     List<Entry> entries = new ArrayList<>();
     entries.add(entry(1, 0, new RootPayload(local)));
     entries.add(
@@ -754,7 +747,7 @@ class ModelRequestMaterializerTest {
     entries.add(entry(2, 1, resolvedStart(TurnStartReason.INPUT, null)));
     entries.add(entry(3, 2, user("summarized user")));
     entries.add(entry(4, 3, assistantWithThinking("summarized assistant")));
-    UUID summarizedEnd = id(5L);
+    Long summarizedEnd = id(5L);
     entries.add(entry(5, 4, new TurnEndPayload(id(2L), TurnEndOutcome.COMPLETED, false, null)));
     // 保留段：切点之后的完整 turn（assistant 仍绑定旧前缀）。
     entries.add(entry(6, 5, resolvedStart(TurnStartReason.INPUT, null)));
@@ -951,11 +944,7 @@ class ModelRequestMaterializerTest {
             id(100L),
             id(5L),
             new SettingsPayload(
-                new BranchSettings(
-                    UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
-                    BuiltinExecution.of(
-                        UUID.nameUUIDFromBytes("model".getBytes(StandardCharsets.UTF_8)), "v1")),
-                OWNER),
+                new BranchSettings(id(101), BuiltinExecution.of(id(102), "v1")), OWNER),
             instructionAt));
     entries.add(
         new Entry(
@@ -1125,15 +1114,15 @@ class ModelRequestMaterializerTest {
     List<Entry> entries = new ArrayList<>();
     entries.add(entry(1, 0, new RootPayload(SETTINGS)));
     long nextId = 2L;
-    UUID parent = id(1L);
+    Long parent = id(1L);
     for (int i = 1; i <= closedTurns; i++) {
-      UUID start = id(nextId++);
+      Long start = id(nextId++);
       entries.add(entry(start, parent, resolvedStart(TurnStartReason.INPUT, null)));
-      UUID user = id(nextId++);
+      Long user = id(nextId++);
       entries.add(entry(user, start, user("user-" + i)));
-      UUID assistant = id(nextId++);
+      Long assistant = id(nextId++);
       entries.add(entry(assistant, user, assistant("reply-" + i)));
-      UUID end = id(nextId++);
+      Long end = id(nextId++);
       entries.add(
           entry(end, assistant, new TurnEndPayload(start, TurnEndOutcome.COMPLETED, false, null)));
       parent = end;
@@ -1164,15 +1153,15 @@ class ModelRequestMaterializerTest {
   private static TurnStartPayload start(
       TurnStartReason reason,
       BranchSettings settings,
-      UUID ownerThreadId,
+      Long ownerThreadId,
       CompactionStart ignored) {
     var identity =
         new TurnIdentity(
-            UUID.randomUUID(),
+            id(1001),
             ACTOR_ID,
-            new UUID(0L, 999L),
+            id(999),
             new TurnIdentity.AgentRef(settings.agentId(), OWNER, settings.execution().driver()),
-            new TurnIdentity.Placement(ENVIRONMENT_ID, new UUID(0L, 998L), "/work"),
+            new TurnIdentity.Placement(ENVIRONMENT_ID, id(998), "/work"),
             List.of(),
             0);
     return new TurnStartPayload(reason, settings, ownerThreadId, identity);
@@ -1247,7 +1236,7 @@ class ModelRequestMaterializerTest {
     return new Entry(id(id), id(100L), parent == 0L ? null : id(parent), payload, T0);
   }
 
-  private static Entry entry(UUID id, UUID parent, EntryPayload payload) {
+  private static Entry entry(Long id, Long parent, EntryPayload payload) {
     return new Entry(id, id(100L), parent, payload, T0);
   }
 
@@ -1284,7 +1273,7 @@ class ModelRequestMaterializerTest {
             null,
             null);
     var notification =
-        new NotificationPayload(id(99L), NotificationKind.JOB_RESULT, id(98L), receipt, null);
+        new NotificationPayload(key(99L), NotificationKind.JOB_RESULT, id(98L), receipt, null);
     Entry entry = entry(3L, 2L, notification);
     var path =
         new EntryPath(
@@ -1408,7 +1397,7 @@ class ModelRequestMaterializerTest {
             14,
             13,
             new NotificationPayload(
-                id(91L),
+                key(91L),
                 NotificationKind.JOB_RESULT,
                 id(92L),
                 new JobReceipt(

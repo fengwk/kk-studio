@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.builtin.driver;
 
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -25,7 +26,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 
 class BuiltinStateMediaCapabilitiesTest {
 
@@ -109,10 +109,10 @@ class BuiltinStateMediaCapabilitiesTest {
     Instant now = Instant.parse("2026-01-01T00:00:00Z");
     ModelInvocation invocation =
         new ModelInvocation(
-            UUID.randomUUID(),
-            UUID.randomUUID(),
-            UUID.randomUUID(),
-            UUID.randomUUID(),
+            id(1001),
+            id(1002),
+            id(1003),
+            id(1004),
             spec,
             ModelInvocationStatus.READY,
             0,

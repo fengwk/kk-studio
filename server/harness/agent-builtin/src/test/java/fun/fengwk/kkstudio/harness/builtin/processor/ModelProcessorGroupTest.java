@@ -38,7 +38,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
-import java.util.UUID;
 
 /** 模型组：冷却候选选择、fallback 冻结与成员推进、组预算和租约恢复的专用语义。 */
 class ModelProcessorGroupTest extends ModelProcessorTestSupport {
@@ -360,7 +359,7 @@ class ModelProcessorGroupTest extends ModelProcessorTestSupport {
         ProcessResult.STARTED,
         fixture.processor.process(claim(fixture.store, fixture.invocationId)));
     ControlledRun listener = fixture.gateway.controlled(fixture.invocationId);
-    UUID invocationId = fixture.invocationId;
+    Long invocationId = fixture.invocationId;
     fixture.store.transaction(
         tx -> {
           builtin(fixture.store, tx).lockModelInvocation(invocationId).orElseThrow();

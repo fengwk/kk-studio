@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.harness.builtin.store.testing;
 
-import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.common.time.MillisecondTime;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationAttempt;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
@@ -21,7 +20,6 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.UUID;
 
 /**
  * Builtin 私有模型视图的内存实现：与 Runtime 事务共享同一 driver row 快照、数据库时钟与锁阶梯。
@@ -43,18 +41,18 @@ final class InMemoryBuiltinModelStore implements BuiltinStore {
   }
 
   @Override
-  public Optional<ModelInvocation> findModelInvocation(UUID id) {
+  public Optional<ModelInvocation> findModelInvocation(Long id) {
     return find(id);
   }
 
   @Override
-  public Optional<ModelInvocation> lockModelInvocation(UUID id) {
+  public Optional<ModelInvocation> lockModelInvocation(Long id) {
     return lock(id);
   }
 
   @Override
   public Optional<GenerationAttempt> generationAttempt(
-      UUID threadId, UUID turnStartEntryId, UUID headEntryId) {
+      Long threadId, Long turnStartEntryId, Long headEntryId) {
     return findModelInvocationByTurn(threadId, turnStartEntryId)
         .filter(
             model ->
@@ -68,12 +66,12 @@ final class InMemoryBuiltinModelStore implements BuiltinStore {
   }
 
   @Override
-  public Optional<ModelInvocation> findModelInvocationByTurn(UUID threadId, UUID turnStartEntryId) {
+  public Optional<ModelInvocation> findModelInvocationByTurn(Long threadId, Long turnStartEntryId) {
     return findByTurn(threadId, turnStartEntryId);
   }
 
   @Override
-  public List<ModelInvocation> findModelInvocationsByThread(UUID threadId) {
+  public List<ModelInvocation> findModelInvocationsByThread(Long threadId) {
     return findByThread(threadId);
   }
 
@@ -88,19 +86,19 @@ final class InMemoryBuiltinModelStore implements BuiltinStore {
   }
 
   @Override
-  public void deleteModelInvocation(UUID modelInvocationId) {
+  public void deleteModelInvocation(Long modelInvocationId) {
     delete(modelInvocationId);
   }
 
-  Optional<ModelInvocation> find(UUID id) {
+  Optional<ModelInvocation> find(Long id) {
     return tx.findDriverRow(id).map(ModelInvocation.class::cast);
   }
 
-  Optional<ModelInvocation> lock(UUID id) {
+  Optional<ModelInvocation> lock(Long id) {
     return tx.lockDriverRow(id).map(ModelInvocation.class::cast);
   }
 
-  Optional<ModelInvocation> findByTurn(UUID threadId, UUID turnStartEntryId) {
+  Optional<ModelInvocation> findByTurn(Long threadId, Long turnStartEntryId) {
     for (Object row : tx.driverRows().values()) {
       if (row instanceof ModelInvocation invocation
           && invocation.threadId().equals(threadId)
@@ -174,7 +172,7 @@ final class InMemoryBuiltinModelStore implements BuiltinStore {
     tx.updateDriverRow(invocation.id(), invocation);
   }
 
-  void delete(UUID modelInvocationId) {
+  void delete(Long modelInvocationId) {
     ModelInvocation model =
         tx.findDriverRow(modelInvocationId)
             .map(ModelInvocation.class::cast)
@@ -199,11 +197,11 @@ final class InMemoryBuiltinModelStore implements BuiltinStore {
     tx.deleteDriverRow(modelInvocationId);
   }
 
-  /** 指定 Thread 的 model 行，按 UUID 升序。 */
-  List<ModelInvocation> findByThread(UUID threadId) {
+  /** 指定 Thread 的 model 行，按 Long 升序。 */
+  List<ModelInvocation> findByThread(Long threadId) {
     return rows().stream()
         .filter(model -> model.threadId().equals(threadId))
-        .sorted(Comparator.comparing(ModelInvocation::id, UuidOrder.COMPARATOR))
+        .sorted(Comparator.comparing(ModelInvocation::id))
         .toList();
   }
 
@@ -251,7 +249,7 @@ final class InMemoryBuiltinModelStore implements BuiltinStore {
   }
 
   private void requireValidModelResultEntry(ModelInvocation invocation) {
-    UUID resultEntryId = invocation.resultEntryId();
+    Long resultEntryId = invocation.resultEntryId();
     if (resultEntryId == null) {
       return;
     }

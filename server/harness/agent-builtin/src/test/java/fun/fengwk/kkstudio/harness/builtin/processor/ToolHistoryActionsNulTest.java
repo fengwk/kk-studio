@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.builtin.processor;
 
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -19,7 +20,6 @@ import fun.fengwk.kkstudio.harness.tool.builtin.environment.FileTool;
 
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 /** 渲染出的历史动作带入参数里的 NUL 时，冻结后的响应仍须通过响应校验。 */
 class ToolHistoryActionsNulTest {
@@ -31,7 +31,7 @@ class ToolHistoryActionsNulTest {
         new ToolBinding(
             new AgentToolDefinition(grep.descriptor(), ToolVisibility.SELECTABLE),
             EnvironmentSupport.REQUIRED,
-            EnvironmentId.of(UUID.randomUUID()),
+            EnvironmentId.of(id(1001)),
             "env",
             "/work");
     String arguments = "{\"pattern\":\"a\\" + "u0000b\",\"path\":\"/work\"}";

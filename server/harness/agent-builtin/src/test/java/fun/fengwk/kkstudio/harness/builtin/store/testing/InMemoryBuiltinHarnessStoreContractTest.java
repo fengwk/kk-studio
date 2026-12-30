@@ -33,7 +33,6 @@ import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.UUID;
 
 /** 内存 Gateway 与 Store 契约：冷却共享核心快照，model invocation 在语义校验前按原顺序检查行锁。 */
 class InMemoryBuiltinHarnessStoreContractTest {
@@ -186,7 +185,7 @@ class InMemoryBuiltinHarnessStoreContractTest {
   @Test
   void updateModelInvocationChecksModelLockBeforeExistence() {
     TurnBaseline baseline = seedTurnBaseline(store);
-    UUID missingModelId = TestIds.id(999);
+    Long missingModelId = TestIds.id(999);
     ModelInvocation invocation =
         modelInvocation(
             missingModelId,
@@ -213,12 +212,12 @@ class InMemoryBuiltinHarnessStoreContractTest {
   @Test
   void deleteModelInvocationChecksModelLockBeforeChildScan() {
     TurnBaseline baseline = seedTurnBaseline(store);
-    UUID userEntryId =
+    Long userEntryId =
         insertChildEntry(
             store, baseline.sessionId(), baseline.turnStartEntryId(), userMessagePayload());
-    UUID assistantEntryId =
+    Long assistantEntryId =
         insertChildEntry(store, baseline.sessionId(), userEntryId, assistantPayload("call-1"));
-    UUID modelId = TestIds.id(1);
+    Long modelId = TestIds.id(1);
     inTransaction(
         store,
         tx -> {
