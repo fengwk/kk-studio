@@ -98,7 +98,6 @@ abstract class IdeProductionChainSupport extends WebPostgresTestSupport {
   static final MediaType JSON = MediaType.parse("application/json; charset=utf-8");
 
   private static final Duration READY_TIMEOUT = Duration.ofSeconds(120);
-  private static final Duration FRAME_TIMEOUT = Duration.ofSeconds(20);
 
   @DynamicPropertySource
   static void clusterProperties(DynamicPropertyRegistry registry) {
@@ -427,10 +426,7 @@ abstract class IdeProductionChainSupport extends WebPostgresTestSupport {
     if (registered.openIntent() instanceof IdeOpenIntent.Create create) {
       assertEquals("create", mode, "action must match its frozen WebSocket intent");
       assertEquals(directory == null ? null : directory.toString(), create.directory());
-      body.append(",\"action\":\"create\"");
-      if (create.directory() != null) {
-        body.append(",\"directory\":\"").append(create.directory()).append('"');
-      }
+      body.append(',').append(IntentView.createFields(create.directory()));
     } else if (registered.openIntent() instanceof IdeOpenIntent.Resume resume) {
       assertEquals("resume", mode, "action must match its frozen WebSocket intent");
       if (expectedEpochOverride != null) {
@@ -594,8 +590,14 @@ abstract class IdeProductionChainSupport extends WebPostgresTestSupport {
                     .get()
                     .build())
             .execute();
-    try (response) {
-      assertTrue(response.code() >= 400, message + " (status " + response.code() + ")");
+    ViewRejection.check(response, message);
+  }
+
+  static final class ViewRejection {
+    static void check(Response response, String message) {
+      try (response) {
+        assertEquals(401, response.code(), message);
+      }
     }
   }
 
@@ -726,9 +728,9 @@ abstract class IdeProductionChainSupport extends WebPostgresTestSupport {
   private record IntentRevisionKey(
       String eventNodeId, String connectionId, UUID viewId, UUID claimId) {}
 
-  private record AcknowledgedIntent(long revision, IntentView view) {}
+  record AcknowledgedIntent(long revision, IntentView view) {}
 
-  private static final class IntentRevisions {
+  static final class IntentRevisions {
     private static final Map<IntentRevisionKey, AcknowledgedIntent> ACKNOWLEDGED =
         new ConcurrentHashMap<>();
 
@@ -750,7 +752,7 @@ abstract class IdeProductionChainSupport extends WebPostgresTestSupport {
       }
     }
 
-    private static AcknowledgedIntent require(EventIdentity identity, UUID viewId, UUID claimId) {
+    static AcknowledgedIntent require(EventIdentity identity, UUID viewId, UUID claimId) {
       AcknowledgedIntent acknowledged =
           ACKNOWLEDGED.get(
               new IntentRevisionKey(
@@ -775,6 +777,14 @@ abstract class IdeProductionChainSupport extends WebPostgresTestSupport {
           claimId,
           bindingEpoch,
           bindingEpoch == null ? new IdeOpenIntent.Create(null) : null);
+    }
+
+    private static final JsonMapper MAPPER = JsonMapper.builder().build();
+
+    static String createFields(String directory) {
+      return directory == null
+          ? "\"action\":\"create\""
+          : "\"action\":\"create\",\"directory\":" + MAPPER.writeValueAsString(directory);
     }
 
     static IntentView create(String environmentId, UUID viewId, UUID claimId, Path directory) {
@@ -803,14 +813,19 @@ abstract class IdeProductionChainSupport extends WebPostgresTestSupport {
 
   static final class EventChannel implements AutoCloseable {
     private final JsonMapper mapper = JsonMapper.builder().build();
-    private MuxWebSocketTestClient socket;
+    private static final Duration FRAME_TIMEOUT = Duration.ofSeconds(20);
+    private final MuxWebSocketTestClient socket;
+
+    EventChannel(MuxWebSocketTestClient socket) {
+      this.socket = socket;
+    }
+
     EventIdentity identity;
 
     static EventChannel connect(HttpClient client, String url, String cookie, String origin)
         throws Exception {
-      EventChannel channel = new EventChannel();
-      channel.socket = MuxWebSocketTestClient.connect(client, URI.create(url), cookie, origin);
-      return channel;
+      return new EventChannel(
+          MuxWebSocketTestClient.connect(client, URI.create(url), cookie, origin));
     }
 
     EventIdentity awaitConnected() throws Exception {
@@ -856,10 +871,7 @@ abstract class IdeProductionChainSupport extends WebPostgresTestSupport {
         if (view.bindingEpoch() != null) {
           builder.append(",\"bindingEpoch\":\"").append(view.bindingEpoch()).append('"');
         } else if (view.openIntent() instanceof IdeOpenIntent.Create create) {
-          builder.append(",\"action\":\"create\"");
-          if (create.directory() != null) {
-            builder.append(",\"directory\":\"").append(create.directory()).append('"');
-          }
+          builder.append(',').append(IntentView.createFields(create.directory()));
         } else if (view.openIntent() instanceof IdeOpenIntent.Resume resume) {
           builder
               .append(",\"action\":\"resume\",\"expectedDaemonInstanceId\":\"")
@@ -918,7 +930,13 @@ abstract class IdeProductionChainSupport extends WebPostgresTestSupport {
 
     @Override
     public void close() throws Exception {
-      socket.close();
+      try {
+        socket.close();
+      } finally {
+        if (identity != null) {
+          IntentRevisions.clear(identity);
+        }
+      }
     }
   }
 

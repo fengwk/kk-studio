@@ -66,6 +66,7 @@ import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 import fun.fengwk.kkstudio.web.WebTestApplication;
 import fun.fengwk.kkstudio.web.environment.DaemonBinary;
+import fun.fengwk.kkstudio.web.environment.ide.IdeProductionChainSupport.IntentView;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -434,9 +435,9 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
             + claim
             + "\",\"intentRevision\":\""
             + intent.path("intentRevision").asText()
-            + "\",\"action\":\"create\",\"directory\":\""
-            + daemon.workspaceDirectory()
-            + "\",\"chatSpaceId\":\""
+            + "\","
+            + IntentView.createFields(daemon.workspaceDirectory().toString())
+            + ",\"chatSpaceId\":\""
             + scope
             + "\"}";
     HttpResponse<String> response =
@@ -473,9 +474,9 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
             + view
             + "\",\"claimId\":\""
             + claim
-            + "\",\"action\":\"create\",\"directory\":\""
-            + daemon.workspaceDirectory()
-            + "\"}]}");
+            + "\","
+            + IntentView.createFields(daemon.workspaceDirectory().toString())
+            + "}]}");
     JsonNode event = JSON.readTree(events.nextText());
     while (!"ide-use-accepted".equals(event.path("type").asText())) {
       event = JSON.readTree(events.nextText());
@@ -775,21 +776,21 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
     }
   }
 
-  private static final class CarrierSwitch implements AutoCloseable {
+  static final class CarrierSwitch implements AutoCloseable {
     private final ServerSocket listener;
     private final AtomicReference<InetSocketAddress> destination;
     private final AtomicReference<Socket> active = new AtomicReference<>();
-    private final Thread acceptor;
+    final Thread acceptor;
     private volatile boolean closed;
 
-    private CarrierSwitch(InetSocketAddress destination) throws IOException {
+    CarrierSwitch(InetSocketAddress destination) throws IOException {
       this.destination = new AtomicReference<>(destination);
       listener = new ServerSocket();
       listener.bind(new InetSocketAddress("127.0.0.1", 0));
       acceptor = Thread.ofVirtual().name("r4-ide-carrier-switch").start(this::acceptLoop);
     }
 
-    private int port() {
+    int port() {
       return listener.getLocalPort();
     }
 
@@ -809,10 +810,18 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
         try {
           Socket incoming = listener.accept();
           Socket outgoing = new Socket();
-          outgoing.connect(destination.get(), 5000);
-          active.set(incoming);
-          Thread.ofVirtual().start(() -> pump(incoming, outgoing));
-          Thread.ofVirtual().start(() -> pump(outgoing, incoming));
+          try {
+            outgoing.connect(destination.get(), 5000);
+            active.set(incoming);
+            Thread.ofVirtual().start(() -> pump(incoming, outgoing));
+            Thread.ofVirtual().start(() -> pump(outgoing, incoming));
+          } catch (IOException | RuntimeException | Error failure) {
+            active.compareAndSet(incoming, null);
+            try (incoming;
+                outgoing) {
+              throw failure;
+            }
+          }
         } catch (IOException failure) {
           if (!closed) {
             throw new IllegalStateException("loopback carrier relay failed", failure);

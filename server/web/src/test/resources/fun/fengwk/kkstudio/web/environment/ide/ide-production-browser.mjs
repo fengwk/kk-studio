@@ -1138,7 +1138,7 @@ async function run(config, lines) {
       page.on('dialog', (dialog) => { void dialog.accept() })
       stage('reload-expired-view')
       const response = await page.reload({ waitUntil: 'domcontentloaded', timeout: WORKBENCH_TIMEOUT })
-      if (response === null || response.status() < 400) throw namedError('ExpiredViewAuthorized')
+      assertExpiredReload(response)
       stage('closing-browser')
       await browser.close()
       browser = null
@@ -1277,7 +1277,13 @@ async function main() {
   await run(parseConfig(first.value), lines)
 }
 
-main().then(
+export function assertExpiredReload(response) {
+  if (response === null) throw namedError('MissingReloadResponse')
+  const status = response.status()
+  if (status !== 401) throw new HttpStatusError(status)
+}
+
+if (import.meta.main) main().then(
   () => {
     process.exitCode = 0
   },
