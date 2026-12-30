@@ -76,6 +76,7 @@ Env:
   # Add --real-model ID to list only that provider's pair. All listed names must be non-empty.
   # Free modes never synchronize host credentials.
   JAVA_HOME_21=...
+  DISTRIBUTED_REQUIRE_PREBUILT=1  # require both images for clean HEAD; never rebuild
   E2E_MAVEN_OFFLINE=true  # opt into Maven -o; default is online
   E2E_WORK_DIR=...        # default: $REPO_ROOT/runtime/e2e
   E2E_REPORT_ROOT=...     # use a dedicated directory for results-only (default: $REPO_ROOT/reports/e2e)
@@ -141,28 +142,34 @@ fi
 DISTRIBUTED_RUNNER="$SCRIPT_DIR/distributed.sh"
 
 start_distributed() {
-  local revision worktree_status image image_revision
+  local revision worktree_status image image_revision reason=''
   local -a images=("${DISTRIBUTED_APP_IMAGE:-kk-studio-app:distributed}" "${DISTRIBUTED_DAEMON_IMAGE:-kk-cli:distributed}")
   revision=$(git -C "$REPO_ROOT" rev-parse HEAD)
   worktree_status=$(git -C "$REPO_ROOT" status --porcelain --untracked-files=normal)
   if [ -n "$worktree_status" ]; then
-    step "Building distributed images: worktree has uncommitted changes"
-    "$DISTRIBUTED_RUNNER" up
-    return
+    reason='worktree has uncommitted changes'
+  else
+    for image in "${images[@]}"; do
+      if ! image_revision=$(docker image inspect --format '{{with index .Config "Labels"}}{{index . "org.opencontainers.image.revision"}}{{end}}' "$image" 2>/dev/null); then
+        reason="$image could not be inspected"
+        break
+      elif [ "$image_revision" != "$revision" ]; then
+        reason="$image is not labeled for HEAD $revision"
+        break
+      fi
+    done
   fi
-  for image in "${images[@]}"; do
-    if ! image_revision=$(docker image inspect --format '{{with index .Config "Labels"}}{{index . "org.opencontainers.image.revision"}}{{end}}' "$image" 2>/dev/null); then
-      step "Building distributed images: $image could not be inspected"
-    elif [ "$image_revision" != "$revision" ]; then
-      step "Building distributed images: $image is not labeled for HEAD $revision"
-    else
-      continue
-    fi
+  if [ -z "$reason" ]; then
+    step "Reusing distributed images: both are labeled for clean HEAD $revision"
+    "$DISTRIBUTED_RUNNER" up --skip-build
+  elif [ "${DISTRIBUTED_REQUIRE_PREBUILT:-}" = 1 ]; then
+    # Distinguish preflight refusal from startup failure without exposing logs to CI.
+    printf 'ERROR: distributed image preflight failed: %s\n' "$reason" >&2
+    return 3
+  else
+    step "Building distributed images: $reason"
     "$DISTRIBUTED_RUNNER" up
-    return
-  done
-  step "Reusing distributed images: both are labeled for clean HEAD $revision"
-  "$DISTRIBUTED_RUNNER" up --skip-build
+  fi
 }
 
 # --distributed 是正交 capability：默认单实例路径完全不变；只有显式 --distributed

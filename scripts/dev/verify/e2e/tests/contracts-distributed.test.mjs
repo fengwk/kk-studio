@@ -94,7 +94,7 @@ step() { echo "$*"; }
   writeFileSync(path.join(dev, 'lib/repo-root.sh'), 'resolve_repo_root() { REPO_ROOT="$FAKE_SOURCE"; }\n')
   writeFileSync(path.join(dev, 'lib/compose-stack.sh'), `
 source "$COMPOSE_STACK_LIB"
-stack_require_docker() { :; }
+stack_require_docker() { echo 'stack invoked'; }
 stack_check_local_docker() { :; }
 stack_config_quiet() { [[ "\${COMPOSE[2]} \${COMPOSE[3]}" == '-p fixture-distributed' ]]; }
 stack_create_tls() { echo 'simulated startup failure' >&2; exit 41; }
@@ -108,7 +108,9 @@ case "$1 $2" in
     case "\${*: -1}" in
       fixture-app|fixture-daemon)
         [[ "$3 $4" == '--format {{with index .Config "Labels"}}{{index . "org.opencontainers.image.revision"}}{{end}}' ]]
-        if [[ "\${*: -1}" == fixture-app ]]; then echo "$FAKE_APP_REVISION"; else echo "$FAKE_DAEMON_REVISION"; fi
+        if [[ "\${*: -1}" == fixture-app ]]; then echo "$FAKE_APP_REVISION";
+        elif [[ "$FAKE_DAEMON_REVISION" == missing ]]; then exit 1;
+        else echo "$FAKE_DAEMON_REVISION"; fi
         ;;
       *) exit 99 ;;
     esac
@@ -124,7 +126,7 @@ case "$1 $2" in
 esac
 `, { mode: 0o755 })
 
-  const run = (daemonRevision = revision, buildExit = 0) => spawnSync('bash', [path.join(e2e, 'run.sh'), '--distributed'], {
+  const run = (daemonRevision = revision, buildExit = 0, prebuilt = false) => spawnSync('bash', [path.join(e2e, 'run.sh'), '--distributed'], {
     encoding: 'utf8',
     env: {
       PATH: `${root}${path.delimiter}${process.env.PATH}`,
@@ -133,6 +135,7 @@ esac
       FAKE_APP_REVISION: revision,
       FAKE_DAEMON_REVISION: daemonRevision,
       FAKE_BUILD_EXIT: String(buildExit),
+      ...(prebuilt ? { DISTRIBUTED_REQUIRE_PREBUILT: '1' } : {}),
       DISTRIBUTED_PROJECT_NAME: 'fixture-distributed',
       DISTRIBUTED_APP_IMAGE: 'fixture-app',
       DISTRIBUTED_DAEMON_IMAGE: 'fixture-daemon',
@@ -148,7 +151,21 @@ esac
   assert.equal(cached.status, 41)
   assert.deepEqual(builds(cached), [])
 
+  const prebuilt = run(revision, 0, true)
+  assert.equal(prebuilt.status, 41)
+  assert.match(prebuilt.stdout, /Reusing distributed images/)
+  assert.deepEqual(builds(prebuilt), [])
+  function refuse(label, reason) {
+    const result = run(label, 0, true)
+    assert.equal(result.status, 3)
+    assert.match(result.stderr, reason)
+    assert.doesNotMatch(result.stdout, /stack invoked/)
+    assert.deepEqual(builds(result), [])
+  }
+  refuse('missing', /fixture-daemon could not be inspected/)
+  assert.deepEqual(builds(run('missing')), expectedBuilds(revision))
   for (const staleLabel of ['', 'old-revision']) {
+    refuse(staleLabel, /fixture-daemon is not labeled for HEAD/)
     const stale = run(staleLabel)
     assert.match(stale.stdout, /fixture-daemon is not labeled for HEAD/)
     assert.equal(stale.status, 41)
@@ -159,6 +176,7 @@ esac
   assert.deepEqual(builds(buildFailed), expectedBuilds(revision).slice(0, 1))
 
   writeFileSync(path.join(source, 'untracked'), '')
+  refuse(revision, /worktree has uncommitted changes/)
   const dirty = run()
   assert.match(dirty.stdout, /worktree has uncommitted changes/)
   assert.equal(dirty.status, 41)
@@ -330,7 +348,7 @@ test('test intent: the distributed node:test file lives where CI Node discovery 
     readdirSync(PACKAGE_TESTS)
       .filter((name) => /^distributed.*\.test\.mjs$/.test(name))
       .sort(),
-    ['distributed.test.mjs'],
+    ['distributed-artifacts.test.mjs', 'distributed.test.mjs'],
   )
 })
 
