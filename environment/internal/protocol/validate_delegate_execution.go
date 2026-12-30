@@ -1,118 +1,138 @@
 package protocol
 
 import (
+	"encoding/json"
 	"strconv"
 	"strings"
 
+	"github.com/fengwk/kk-studio/environment/internal/executionipc"
 	"github.com/fengwk/kk-studio/environment/internal/id"
 )
 
-// validateDelegateExecutionArguments enforces the canonical --flag value grammar shared by
-// the execution-scoped delegation and workspace operations.
-func validateDelegateExecutionArguments(operation string, args []string) error {
-	flags, ok := executionFlagValues(args)
-	if !ok {
-		return invalid("executionCall.args must contain unique --flag value pairs")
+// ValidExecutionValue checks an operand without trimming or interpreting it as a different ID.
+func ValidExecutionValue(kind, value string) bool {
+	if !nonBlank(value) {
+		return false
 	}
-	has := func(name string) bool {
-		_, present := flags[name]
-		return present
-	}
-	require := func(names ...string) bool {
-		for _, name := range names {
-			if !has(name) {
+	switch kind {
+	case "ID", "LINE", "CHARACTER":
+		return id.Valid(value)
+	case "VERSION":
+		return nonNegativeInt64(value)
+	case "SPACE_TARGET":
+		return value == "topics" || value == "agents" || value == "environments" || value == "root" || id.Valid(value)
+	case "USER_TARGET":
+		return value == "agents" || value == "environments"
+	case "THREAD_SCOPE":
+		return value == "topics" || id.Valid(value)
+	case "PARENT":
+		return value == "root" || id.Valid(value)
+	case "UUID":
+		return canonicalUUID.MatchString(value)
+	case "LIMIT", "SECONDS":
+		n, err := strconv.Atoi(value)
+		if err != nil || !nonNegativeInt64(value) {
+			return false
+		}
+		if kind == "LIMIT" {
+			return n >= 1 && n <= 100
+		}
+		return n <= 15
+	case "MODE":
+		return value == "MANAGED" || value == "EXISTING"
+	case "TARGET":
+		return value == "CONTINUE" || value == "BRANCH" || value == "NEW_SESSION"
+	case "ABS_PATH":
+		return absolutePath(value)
+	case "BOOL":
+		return value == "true" || value == "false"
+	case "SWITCH":
+		return value == "true"
+	case "JSON":
+		return json.Valid([]byte(value)) && strings.HasPrefix(strings.TrimSpace(value), "{")
+	case "IDS":
+		for _, part := range strings.Split(value, ",") {
+			if !id.Valid(part) {
 				return false
 			}
 		}
-		return true
 	}
-	idFlag := func(name string) bool { return id.Valid(flags[name]) }
-	switch operation {
-	case "workspace.inspect":
-		if len(flags) != 1 || !require("--thread") || !idFlag("--thread") {
-			return invalid("workspace.inspect requires only positive decimal --thread ID")
-		}
-	case "workspace.checkpoint":
-		if len(flags) != 2 || !require("--thread", "--entry") || !idFlag("--thread") || !idFlag("--entry") {
-			return invalid("workspace.checkpoint requires only --thread and --entry IDs")
-		}
-	case "workspace.diff":
-		if len(flags) != 3 || !require("--thread", "--from", "--to") ||
-			!idFlag("--thread") || !idFlag("--from") || !idFlag("--to") {
-			return invalid("workspace.diff requires only --thread, --from and --to IDs")
-		}
-	case "session.create":
-		mode := flags["--workspace-mode"]
-		shape := (mode == "MANAGED" && len(flags) == 6 && !has("--cwd")) ||
-			(mode == "EXISTING" && len(flags) == 7 && has("--cwd") &&
-				flags["--cwd"] == strings.TrimSpace(flags["--cwd"]) && absolutePath(flags["--cwd"]))
-		if !shape ||
-			!require("--key", "--agent", "--environment", "--title", "--message", "--workspace-mode") ||
-			!canonicalUUID.MatchString(flags["--key"]) || !idFlag("--agent") || !idFlag("--environment") ||
-			!nonBlank(flags["--title"]) || !nonBlank(flags["--message"]) {
-			return invalid("session.create arguments are invalid")
-		}
-	case "thread.branch":
-		if len(flags) != 6 || !require("--key", "--thread", "--agent", "--title", "--message") ||
-			!canonicalUUID.MatchString(flags["--key"]) || !idFlag("--thread") || !idFlag("--agent") ||
-			!nonBlank(flags["--title"]) || !nonBlank(flags["--message"]) ||
-			!(has("--head") != has("--entry")) ||
-			(has("--head") && !idFlag("--head")) || (has("--entry") && !idFlag("--entry")) {
-			return invalid("thread.branch arguments are invalid")
-		}
-	case "thread.send":
-		control := has("--control")
-		head := has("--head")
-		agent := has("--agent")
-		if !require("--key", "--thread", "--message") ||
-			!canonicalUUID.MatchString(flags["--key"]) || !idFlag("--thread") || !nonBlank(flags["--message"]) ||
-			(control && (len(flags) != 4 || head || agent || !idFlag("--control"))) ||
-			(!control && (len(flags) != 5 || !head || !agent || !idFlag("--head") || !idFlag("--agent"))) {
-			return invalid("thread.send arguments are invalid")
-		}
-	case "thread.stop":
-		if len(flags) != 3 || !require("--key", "--thread", "--control") ||
-			!canonicalUUID.MatchString(flags["--key"]) || !idFlag("--thread") || !idFlag("--control") {
-			return invalid("thread.stop requires a UUID --key and positive decimal --thread and --control IDs")
-		}
-	case "thread.wait":
-		if (len(flags) != 2 && !(len(flags) == 3 && has("--timeout"))) || !require("--thread", "--sequence") ||
-			!idFlag("--thread") || !positiveInt64(flags["--sequence"]) ||
-			(has("--timeout") && !waitTimeoutSeconds(flags["--timeout"])) {
-			return invalid("thread.wait requires --thread ID, positive --sequence N and optional --timeout seconds 0..15")
-		}
-	}
-	return nil
+	return true
 }
 
-func executionFlagValues(args []string) (map[string]string, bool) {
+func validateStudioArguments(operation string, spec executionipc.ExecutionSyntax, args []string) error {
+	bad := invalid(operation + " arguments are invalid")
+	if spec.Subject != "" {
+		kind, optional := strings.CutSuffix(spec.Subject, "?")
+		if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+			if !ValidExecutionValue(kind, args[0]) {
+				return bad
+			}
+			args = args[1:]
+		} else if !optional {
+			return bad
+		}
+	}
 	if len(args)%2 != 0 {
-		return nil, false
+		return bad
 	}
 	flags := make(map[string]string, len(args)/2)
 	for i := 0; i < len(args); i += 2 {
-		name, value := args[i], args[i+1]
-		if !strings.HasPrefix(name, "--") || len(name) <= 2 || value == "" {
-			return nil, false
+		name, ok := strings.CutPrefix(args[i], "--")
+		if !ok || flags[name] != "" || args[i+1] == "" {
+			return bad
 		}
-		if _, exists := flags[name]; exists {
-			return nil, false
+		flags[name] = args[i+1]
+	}
+	matched := 0
+	for _, field := range strings.Fields(spec.Options) {
+		name, kind, _ := strings.Cut(field, ":")
+		kind, optional := strings.CutSuffix(kind, "?")
+		value, ok := flags[name]
+		if !ok {
+			// A write key is optional at the CLI, but mandatory on the wire.
+			if !optional || name == "key" {
+				return bad
+			}
+			continue
 		}
-		flags[name] = value
+		if !ValidExecutionValue(kind, value) {
+			return bad
+		}
+		matched++
 	}
-	return flags, true
-}
-
-func positiveInt64(value string) bool {
-	return value != "0" && nonNegativeInt64(value)
-}
-
-func waitTimeoutSeconds(value string) bool {
-	if !nonNegativeInt64(value) {
-		return false
+	if matched != len(flags) || (flags["before"] != "" && flags["after"] != "") ||
+		(operation == "thread.history" && flags["from"] != "" && flags["around"] != "") {
+		return bad
 	}
-	number, err := strconv.ParseUint(value, 10, 63)
-	return err == nil && number <= 15
+	if mode := flags["workspace-mode"]; (mode == "EXISTING") != (flags["cwd"] != "") {
+		return bad
+	}
+	switch operation {
+	case "thread.send":
+		if flags["control"] != "" {
+			if flags["head"] != "" || flags["agent"] != "" || flags["model"] != "" {
+				return bad
+			}
+		} else if flags["head"] == "" || flags["agent"] == "" {
+			return bad
+		}
+	case "thread.merge":
+		if flags["from"] == flags["to"] {
+			return bad
+		}
+	case "schedule.create", "schedule.modify":
+		if len(flags) == 1 {
+			return bad
+		}
+		target := flags["target"]
+		if (target == "CONTINUE" || target == "BRANCH") != (flags["thread"] != "") ||
+			(target == "NEW_SESSION" && (flags["environment"] == "" || flags["workspace-mode"] == "")) ||
+			(target != "NEW_SESSION" && (flags["parent"] != "" || flags["environment"] != "" || flags["workspace-mode"] != "")) {
+			return bad
+		}
+	}
+	return nil
 }
 
 func nonBlank(value string) bool {
@@ -130,11 +150,4 @@ func nonNegativeInt64(value string) bool {
 	}
 	_, err := strconv.ParseUint(value, 10, 63)
 	return err == nil
-}
-
-func delegateMultilineValue(operation string, flag string) bool {
-	if flag != "--message" {
-		return false
-	}
-	return operation == "session.create" || operation == "thread.branch" || operation == "thread.send"
 }

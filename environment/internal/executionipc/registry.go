@@ -14,21 +14,23 @@ import (
 type Operation string
 
 const (
-	SpaceInspect        Operation = "space.inspect"
+	SpaceShow           Operation = "space.show"
+	SpaceList           Operation = "space.list"
+	ThreadHistory       Operation = "thread.history"
+	ResourceDownload    Operation = "resource.download"
+	LSPList             Operation = "lsp.list"
+	LSPInstall          Operation = "lsp.install"
+	LSPUninstall        Operation = "lsp.uninstall"
 	WorkspaceInspect    Operation = "workspace.inspect"
 	WorkspaceCheckpoint Operation = "workspace.checkpoint"
 	WorkspaceDiff       Operation = "workspace.diff"
-	AgentList           Operation = "agent.list"
-	AgentInspect        Operation = "agent.inspect"
 	ThreadStatus        Operation = "thread.status"
-	SessionHistory      Operation = "session.history"
 	SessionExport       Operation = "session.export"
 	SessionCreate       Operation = "session.create"
 	ThreadBranch        Operation = "thread.branch"
 	ThreadSend          Operation = "thread.send"
 	ThreadStop          Operation = "thread.stop"
 	ThreadWait          Operation = "thread.wait"
-	EnvList             Operation = "env.list"
 	EnvCopy             Operation = "env.cp"
 	EnvExec             Operation = "env.exec"
 	MCPList             Operation = "mcp.list"
@@ -43,13 +45,12 @@ const (
 // callable reports whether the call endpoint serves the operation. env.exec streams from its own endpoint.
 func (op Operation) callable() bool {
 	switch op {
-	case SpaceInspect, AgentList, AgentInspect, ThreadStatus, WorkspaceInspect, WorkspaceCheckpoint,
-		WorkspaceDiff, SessionHistory, SessionExport, SessionCreate, ThreadBranch, ThreadSend, ThreadStop,
-		ThreadWait, EnvList, EnvCopy, MCPList, MCPCall, PluginList, PluginCall,
-		LSPGotoDefinition, LSPWorkspaceSymbols, LSPJavaDecompile:
+	case EnvCopy, MCPList, MCPCall, PluginList, PluginCall, ResourceDownload,
+		LSPList, LSPInstall, LSPUninstall, LSPGotoDefinition, LSPWorkspaceSymbols, LSPJavaDecompile:
 		return true
 	default:
-		return false
+		_, ok := StudioExecutionSyntax(string(op))
+		return ok
 	}
 }
 

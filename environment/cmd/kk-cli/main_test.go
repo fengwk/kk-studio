@@ -102,16 +102,11 @@ func TestExecutionCommands(t *testing.T) {
 		args []string
 		want executionipc.Request
 	}{
-		{[]string{"space", "inspect"}, executionipc.Request{Operation: executionipc.SpaceInspect, Args: []string{}}},
-		{[]string{"space", "inspect", "--cursor", "3"}, executionipc.Request{Operation: executionipc.SpaceInspect, Args: []string{"--cursor", "3"}}},
-		{[]string{"space", "inspect", "--cursor=3"}, executionipc.Request{Operation: executionipc.SpaceInspect, Args: []string{"--cursor", "3"}}},
-		{[]string{"agent", "list"}, executionipc.Request{Operation: executionipc.AgentList, Args: []string{}}},
-		{[]string{"agent", "list", "--cursor=c"}, executionipc.Request{Operation: executionipc.AgentList, Args: []string{"--cursor", "c"}}},
-		{[]string{"agent", "inspect", "a"}, executionipc.Request{Operation: executionipc.AgentInspect, Args: []string{"a"}}},
-		{[]string{"thread", "status"}, executionipc.Request{Operation: executionipc.ThreadStatus, Args: []string{}}},
-		{[]string{"thread", "status", "--thread=t"}, executionipc.Request{Operation: executionipc.ThreadStatus, Args: []string{"--thread", "t"}}},
-		{[]string{"session", "history", "--thread=t", "-cursor", "c"}, executionipc.Request{Operation: executionipc.SessionHistory, Args: []string{"--cursor", "c", "--thread", "t"}}},
-		{[]string{"session", "export", "s"}, executionipc.Request{Operation: executionipc.SessionExport, Args: []string{"s"}}},
+		{[]string{"--json", "space", "show"}, executionipc.Request{Operation: executionipc.SpaceShow, Args: []string{}}},
+		{[]string{"--json", "space", "list", "agents", "--from=3"}, executionipc.Request{Operation: executionipc.SpaceList, Args: []string{"agents", "--from", "3", "--limit", "20"}}},
+		{[]string{"--json", "thread", "status"}, executionipc.Request{Operation: executionipc.ThreadStatus, Args: []string{}}},
+		{[]string{"--json", "thread", "history", "33", "--limit", "1", "--detail"}, executionipc.Request{Operation: executionipc.ThreadHistory, Args: []string{"33", "--detail", "true", "--limit", "1"}}},
+		{[]string{"--json", "session", "export", "9223372036854775807"}, executionipc.Request{Operation: executionipc.SessionExport, Args: []string{"9223372036854775807"}}},
 	} {
 		var out bytes.Buffer
 		if err := run(ctx, tc.args, &out, nil); err != nil {
@@ -121,7 +116,7 @@ func TestExecutionCommands(t *testing.T) {
 			t.Fatalf("%v: forwarded %+v, want %+v; output %q", tc.args, got, tc.want, out.String())
 		}
 	}
-	for _, args := range [][]string{{"space", "inspect", "3"}, {"space", "inspect", "--thread", "t"}, {"session", "export", "-s"}, {"session", "export", "s", "s"}, {"env", "list", "all"}, {"agent", "list", "extra"}, {"agent", "inspect"}, {"agent", "inspect", "-a"}, {"agent", "inspect", "a", "b"}, {"thread", "status", "t"}, {"thread", "status", "--cursor", "c"}} {
+	for _, args := range [][]string{{"space", "show", "3"}, {"space", "show", "--execution-id", "3"}, {"session", "export", "-3"}, {"session", "export", "3", "4"}, {"thread", "status", "t"}, {"thread", "status", "--thread", "3"}, {"thread", "history", "--detail=true"}, {"thread", "history", "--from", "4", "--around", "3"}, {"thread", "history", "--limit", "101"}} {
 		if err := run(ctx, args, io.Discard, nil); err == nil || !strings.HasPrefix(err.Error(), "usage: kk-cli "+args[0]+" "+args[1]) {
 			t.Fatalf("%v: error = %v, want usage", args, err)
 		}
@@ -141,7 +136,7 @@ func TestExecutionCommands(t *testing.T) {
 		}
 	}
 	t.Setenv(executionipc.HandleEnv, "")
-	if err := run(ctx, []string{"space", "inspect"}, io.Discard, nil); !errors.Is(err, executionipc.ErrExecutionRequired) {
+	if err := run(ctx, []string{"space", "show"}, io.Discard, nil); !errors.Is(err, executionipc.ErrExecutionRequired) {
 		t.Fatalf("outside an execution: %v", err)
 	}
 }

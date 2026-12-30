@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"time"
 
 	"github.com/fengwk/kk-studio/environment/internal/executionipc"
@@ -29,12 +30,11 @@ type daemonCopyRuntime interface {
 }
 
 func parseCopy(args []string) (copyRequest, bool) {
-	flags := quietFlags()
-	from, to := flags.String("from", "", ""), flags.String("to", "", "")
-	if flags.Parse(args) != nil || flags.NArg() != 2 || !uuid.Canonical(*from) || !uuid.Canonical(*to) || *from == *to || flags.Arg(0) == "" || flags.Arg(1) == "" {
+	a, ok := parseOperands(localSyntax[string(executionipc.EnvCopy)], args)
+	if !ok || !slices.Equal(args, a.canonical()) || !validLocalOperands(executionipc.EnvCopy, a) {
 		return copyRequest{}, false
 	}
-	return copyRequest{*from, *to, flags.Arg(0), flags.Arg(1)}, true
+	return copyRequest{a.options["from"], a.options["to"], a.options["src"], a.options["dst"]}, true
 }
 
 func copyCLIResult(data json.RawMessage) error {

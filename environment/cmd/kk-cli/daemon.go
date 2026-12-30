@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"os"
 	"strings"
 	"sync"
@@ -107,12 +106,4 @@ func safeError(err error) string {
 		return "operation cancelled"
 	}
 	return strings.NewReplacer("\r", " ", "\n", " ", "\x00", " ").Replace(err.Error())
-}
-
-// runMaintenance dispatches top-level host administration commands shared with the CLI tests.
-func runMaintenance(ctx context.Context, args []string, stdout, stderr io.Writer) (bool, int) {
-	if handled, code := runLSPCLI(ctx, args, stdout, stderr); handled {
-		return true, code
-	}
-	return runIDERecoveryCLI(args, stdout, stderr)
 }

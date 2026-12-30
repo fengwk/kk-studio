@@ -21,7 +21,11 @@ func executionTools(forward executionipc.Handler, transfer pluginCallForward, ne
 		var err error
 		switch request.Operation {
 		case executionipc.LSPGotoDefinition, executionipc.LSPWorkspaceSymbols, executionipc.LSPJavaDecompile:
-			text, err := servers.Query(ctx, request.Operation, request.Args)
+			args, ok := nativeLSPQueryOperands(request.Operation, request.Args)
+			if !ok {
+				return nil, executionipc.ErrInvalidArguments
+			}
+			text, err := servers.Query(ctx, request.Operation, args)
 			if err != nil {
 				return nil, executionipc.Diagnostic(err.Error()) // Query writes its errors for the user.
 			}
@@ -33,19 +37,21 @@ func executionTools(forward executionipc.Handler, transfer pluginCallForward, ne
 				return nil, executionipc.ErrInvalidArguments
 			}
 			result, err = pluginCallWithTransfers(ctx, identity, request, forward, transfer, networks)
-		case executionipc.WorkspaceInspect, executionipc.WorkspaceCheckpoint, executionipc.WorkspaceDiff,
-			executionipc.SessionCreate, executionipc.ThreadBranch, executionipc.ThreadSend,
-			executionipc.ThreadStop, executionipc.ThreadWait:
-			if protocol.ValidateExecutionArguments(string(request.Operation), request.Args) != nil {
-				return nil, executionipc.ErrInvalidArguments
-			}
-			result, err = forward(ctx, identity, request)
 		case executionipc.PluginList:
 			if protocol.ValidateExecutionArguments(string(request.Operation), request.Args) != nil {
 				return nil, executionipc.ErrInvalidArguments
 			}
 			result, err = forward(ctx, identity, request)
+		case executionipc.LSPList, executionipc.LSPInstall, executionipc.LSPUninstall, executionipc.ResourceDownload:
+			// These operations need a daemon backend; never treat them as Studio calls.
+			return nil, executionipc.ErrUnavailable
 		default:
+			if _, studio := executionipc.StudioExecutionSyntax(string(request.Operation)); !studio {
+				return nil, executionipc.ErrUnavailable
+			}
+			if protocol.ValidateExecutionArguments(string(request.Operation), request.Args) != nil {
+				return nil, executionipc.ErrInvalidArguments
+			}
 			result, err = forward(ctx, identity, request)
 		}
 		if err != nil || (request.Operation != executionipc.MCPCall && request.Operation != executionipc.PluginCall) {

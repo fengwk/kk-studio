@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
+	"github.com/fengwk/kk-studio/environment/internal/executionipc"
 	"github.com/fengwk/kk-studio/environment/internal/id"
 )
 
@@ -305,11 +307,22 @@ func ValidateExecutionArguments(operation string, args []string) error {
 	if len(args) > 256 {
 		return invalid("executionCall.args exceeds its limit")
 	}
+	spec, studio := executionipc.StudioExecutionSyntax(operation)
+	offset := 0
+	if studio && spec.Subject != "" && len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		offset = 1
+	}
 	for i, arg := range args {
+		if !utf8.ValidString(arg) {
+			return invalid("executionCall.args contains an invalid argument")
+		}
 		if utf16Length(arg) > 4096 {
 			return invalid("executionCall.args exceeds its limit")
 		}
-		multiline := (operation == "plugin.call" && i > 0) || (i%2 == 1 && delegateMultilineValue(operation, args[i-1]))
+		multiline := operation == "plugin.call" && i > 0
+		if studio && i > offset && (i-offset)%2 == 1 && args[i-1] == "--message" {
+			multiline = true
+		}
 		for _, c := range arg {
 			if unicode.IsControl(c) && !(multiline && (c == '\r' || c == '\n' || c == '\t')) {
 				return invalid("executionCall.args contains an invalid argument")
@@ -323,8 +336,8 @@ func ValidateExecutionArguments(operation string, args []string) error {
 		}
 		switch args[0] {
 		case "start":
-			if len(args) != 4 || !id.Valid(args[1]) || !id.Valid(args[2]) || args[3] == "" {
-				return invalid("env.exec start requires operation, target and workdir")
+			if len(args) != 4 || !canonicalUUID.MatchString(args[1]) || !id.Valid(args[2]) || args[3] == "" {
+				return invalid("env.exec start requires an operation key, target ID and workdir")
 			}
 		case "status", "not-started":
 			if len(args) != 2 || !id.Valid(args[1]) {
@@ -339,7 +352,7 @@ func ValidateExecutionArguments(operation string, args []string) error {
 		}
 		switch args[0] {
 		case "start":
-			if len(args) != 6 || !id.Valid(args[1]) || !id.Valid(args[2]) || !id.Valid(args[3]) || args[4] == "" || args[5] == "" {
+			if len(args) != 6 || !canonicalUUID.MatchString(args[1]) || !id.Valid(args[2]) || !id.Valid(args[3]) || args[4] == "" || args[5] == "" {
 				return invalid("env.cp start requires operation, source, destination, source path and destination path")
 			}
 		case "status", "not-started", "publish-local":
@@ -349,9 +362,9 @@ func ValidateExecutionArguments(operation string, args []string) error {
 		default:
 			return invalid("env.cp command is not allowed")
 		}
-	case "workspace.inspect", "workspace.checkpoint", "workspace.diff", "session.create",
-		"thread.branch", "thread.send", "thread.stop", "thread.wait":
-		return validateDelegateExecutionArguments(operation, args)
+	}
+	if studio {
+		return validateStudioArguments(operation, spec, args)
 	}
 	return nil
 }
