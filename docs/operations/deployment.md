@@ -207,11 +207,14 @@ JAVA_HOME="$JAVA_HOME_21" ./scripts/dev/package-distribution.sh --clean
 在能直连数据库的维护机操作。[重置脚本](../../scripts/ops/reset-database.sh)不管理服务，也不负责阻止新连接。
 
 1. 断开目标库其他连接，全程禁止并发维护、自动重连或拉起服务。准备 Node、`psql`、`pg_dump`、`pg_restore` 和 `createdb`。使用能读取全部数据并有 `CREATEDB` 的库所有者或超级用户，维护库（默认 `postgres`）须与目标库不同。模板库、禁连库、有自定义数据库 ACL 或库级角色设置的库不能重置。
-2. 配置单主机连接。`--host`、`--port`、`--username`、`--database` 优先于对应 `VPS_POSTGRES_*` 变量，后者优先于 libpq 设置。用私有 `PGPASSFILE` 提供密码，工具不交互询问。解析后的 `PGHOST`、`PGHOSTADDR`、`PGPORT` 不得含逗号；使用 `PGSERVICE` 须自行检查服务文件。
-3. 从仓库根目录预演（先设置 `TARGET_DB` 为实际库名），核对计划后才去掉 `--dry-run`，按提示输入目标库名确认。
+2. **只选一种单主机连接方式。** `--host`、`--port`、`--username`、`--database` 优先于对应的 `VPS_POSTGRES_HOST`、`VPS_POSTGRES_PORT`、`VPS_POSTGRES_USERNAME`、`VPS_POSTGRES_DATABASE`。任一参数或非空覆盖变量都会取消整个 `PGSERVICE`，即使只指定了 `--database`。仅覆盖密码不会取消服务配置。用私有 `PGPASSFILE` 提供密码，工具不交互询问。
+
+   以下示例使用没有上述四个覆盖变量的终端，不传连接参数。直连时设置 `PGHOST`、`PGPORT`、`PGUSER` 和 `PGDATABASE`，不设 `PGSERVICE`；服务模式只设 `PGSERVICE` 选择已核实的服务条目。检查服务文件中的主机、库名及 TLS 设置。`PGHOST`、`PGHOSTADDR`、`PGPORT` 不得含逗号。
+3. 在同一终端、仓库根目录执行。先核对 `\conninfo` 显示的实际主机、端口、用户和库名，再预演。计划无误后才去掉 `--dry-run`，按提示输入目标库名确认。
 
    ```bash
-   ./scripts/ops/reset-database.sh --database "${TARGET_DB:?}" --dry-run
+   psql -X --no-password -c '\conninfo'
+   ./scripts/ops/reset-database.sh --dry-run
    ```
 
    预演显示 `Dry-run complete` 不代表已有备份。正式执行时脚本在仓库外的私有目录（可用 `--work-dir` 指定，至少预留数据库大小加 64 MiB）生成 custom 格式 `.dump` 和 `.dump.sha256`，检查 `pg_restore --list` 与摘要后才改库。旧库改名为 `<db>_pre_YYYYMMDDTHHMMSSZ` 并禁止连接，新库按原元数据用临时名创建后再改名。**切换不是单个事务**。仅在脚本以状态码 0 退出、看到 `Database reset complete.` 并核对备份、摘要和冻结快照位置后继续；失败时[核查库身份](#切换失败时核查身份)，不要直接重跑。
@@ -233,7 +236,9 @@ JAVA_HOME="$JAVA_HOME_21" ./scripts/dev/package-distribution.sh --clean
 **删除不可逆，范围包括最新一份。** 确认不再需要这些快照并获授权后，在维护机仓库根目录独占维护，先预演：
 
 ```bash
-./scripts/ops/reset-database.sh --database "${TARGET_DB:?}" --cleanup-snapshots --dry-run
+# 沿用上面核实过的同一组连接设置
+psql -X --no-password -c '\conninfo'
+./scripts/ops/reset-database.sh --cleanup-snapshots --dry-run
 ```
 
 脚本匹配该库带时间戳的禁连、非模板快照，排除目标库和维护库。须有快照所有权或超级用户权限，且无活动连接。去掉 `--dry-run` 会重新列出候选，逐项核对后才输入目标库名确认删除全部。脚本按当次列表固定名称和 OID，确认后整体复核，逐库删除前再查，不强断连接。失败即停，已删除的库不能回滚。再次预演应无匹配项；清理不删除备份文件或桶对象。

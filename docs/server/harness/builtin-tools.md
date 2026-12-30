@@ -44,7 +44,7 @@ flowchart TD
 
 [ToolArgumentCanonicalizer](../../../server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/tool/ToolArgumentCanonicalizer.java) 只生成执行副本，不改写历史。声明校验、权限、审批、同文件串行判断和重试共用此入口。
 
-1. Schema 声明 `path` 且参数缺少它时，仅在 `file`、`filePath`、`file_path` 恰好出现一个时采用该字段。未知字段仍拒绝。
+1. 只有内置 `read`、`write`、`edit`、`grep`、`find` 接受路径别名。缺少 `path` 且 `file`、`filePath`、`file_path` 恰好出现一个时，将该字段改为 `path`。混用或携带未知字段仍拒绝。插件按自己的 Schema 处理，例如 `file` 与 `path` 可以是两个独立参数。
 2. **先单独检查显式 `shell.timeout_seconds`**：只接受 1～86400 的 JSON 整数，数字字符串、小数和 `null` 均拒绝。再按 Schema 归一化和校验其他参数，接受指定的数字字符串，移除可缺省字段的显式 `null`。
 3. 校验 `read` 窗口或补齐 `shell` 默认值，再解析路径。插件路径不套用内置路径规则。
 

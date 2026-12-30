@@ -89,9 +89,11 @@ Connection (no password is ever taken from the command line):
   --database NAME  plain target database name; the database libpq connects to when omitted
 
   A flag wins over the matching VPS_POSTGRES_HOST, VPS_POSTGRES_PORT, VPS_POSTGRES_USERNAME or
-  VPS_POSTGRES_DATABASE variable; without any of them the standard libpq settings apply
-  (PGSERVICE + PGPASSFILE, or PGHOST/PGPORT/PGUSER/PGDATABASE and the TLS settings).  The
-  password only ever comes from VPS_POSTGRES_PASSWORD, PGPASSWORD or PGPASSFILE:
+  VPS_POSTGRES_DATABASE variable. Any of these four flags or nonempty overrides disables
+  PGSERVICE entirely, even --database alone. Missing fields then use direct libpq defaults.
+  To use a service, omit all four flags and overrides. Verify the actual host, port, user and
+  database before proceeding; a database name alone cannot identify the server.
+  A password override alone preserves PGSERVICE. Use VPS_POSTGRES_PASSWORD, PGPASSWORD or PGPASSFILE:
   psql/pg_dump/pg_restore/createdb always run with --no-password, so a missing credential fails
   instead of prompting.
 
