@@ -354,6 +354,12 @@ export function validateAnswerOracle(testCase, finalText) {
             ['createFindToolDefinition', /createFindToolDefinition/],
             ['src/find-tool.ts', /src\/find-tool\.ts/],
             ['--full-path', /--full-path/],
+            [
+              'escapedRoot calculation',
+              new RegExp(String.raw`\bescapedRoot\s*=\s*` + RegExp.escape(
+                String.raw`toPosixPath(searchPath).replace(/\/+$/, "").replace(/[\\*?[\]{}]/g, "\\$&")`,
+              )),
+            ],
             ['escapedRoot glob anchoring', /fdPattern\s*=\s*`\$\{escapedRoot\}\/\$\{glob\}`/],
             [
               'path.relative(searchPath, line)',

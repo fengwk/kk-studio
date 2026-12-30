@@ -30,9 +30,7 @@ export function main(argv = process.argv.slice(2)) {
     const testCase = byId.get(previous.id)
     if (!testCase) throw new Error(`archived result contains an unknown case id: ${previous.id}`)
     const trace = readJson(path.join(runDir, 'artifacts', previous.id, 'trace.json'))
-    const result = reassessResult(testCase, previous, trace)
-    writeCaseResult(runDir, result)
-    return result
+    return reassessResult(testCase, previous, trace)
   })
   const reassessment = {
     at: new Date().toISOString(),
@@ -57,6 +55,7 @@ export function main(argv = process.argv.slice(2)) {
     systemPromptMeta: previousSummary.configuration.systemPrompt,
     reassessment,
   })
+  for (const result of results) writeCaseResult(runDir, result)
   publishLatest(args.reportRoot, runDir, args.runId)
   console.log(
     `Offline reassessment complete: ${path.join(runDir, 'report.md')} `

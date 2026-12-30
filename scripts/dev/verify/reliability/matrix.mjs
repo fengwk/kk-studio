@@ -147,7 +147,7 @@ export function buildUserPrompt(testCase) {
       'This is a read-only investigation. Do not call shell and do not mutate files.',
       'Use find, then grep, then read as the first occurrences of those tools.',
       'Investigate how the find tool anchors relative path globs on Linux and how fd output is lexically relativized.',
-      'In the final answer, identify the factory and source path, explain --full-path and search root escaping, and quote the exact fd pattern assignment and path.relative expression used for output lines.',
+      'In the final answer, identify the factory and source path, explain --full-path and how glob metacharacters in the search root are treated literally, and quote the exact escapedRoot calculation, fdPattern assignment and path.relative expression used for output lines.',
     ].join('\n')
   }
 

@@ -703,12 +703,14 @@ test('investigation answer oracles require all frozen semantic facts', () => {
       'buildContextEntries in packages/coding-agent/src/core/session-manager.ts selects the latest compaction, uses firstKeptEntryId, then appends with for (let i = compactionIdx + 1; i < path.length; i++) { contextEntries.push(path[i]); }.',
     ),
   )
-  assert.doesNotThrow(() =>
-    validateAnswerOracle(
-      piBaseInvestigate,
-      'createFindToolDefinition in src/find-tool.ts uses --full-path and fdPattern = `${escapedRoot}/${glob}` for relative path globs, then path.relative(searchPath, line).',
-    ),
-  )
+  const anchoring = 'createFindToolDefinition in src/find-tool.ts uses --full-path and fdPattern = `${escapedRoot}/${glob}` for relative path globs, then path.relative(searchPath, line).'
+  const root = String.raw`const escapedRoot = toPosixPath(searchPath).replace(/\/+$/, "").replace(/[\\*?[\]{}]/g, "\\$&");`
+  assert.doesNotThrow(() => validateAnswerOracle(piBaseInvestigate, `${anchoring} Treat root glob characters literally: ${root}`))
+  assert.throws(() => validateAnswerOracle(piBaseInvestigate, anchoring), /escapedRoot calculation/)
+  assert.throws(() => validateAnswerOracle(piBaseInvestigate,
+    `${anchoring} ${root.slice(0, root.lastIndexOf('.replace'))}`), /escapedRoot calculation/)
+  assert.throws(() => validateAnswerOracle(piBaseInvestigate,
+    `${anchoring.replace('fdPattern = ', '')} ${root}`), /glob anchoring/)
   assert.throws(
     () => validateAnswerOracle(piInvestigate, 'buildContextEntries exists.'),
     /missing required facts/,
