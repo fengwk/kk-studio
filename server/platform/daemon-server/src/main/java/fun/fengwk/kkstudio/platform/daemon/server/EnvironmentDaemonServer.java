@@ -593,11 +593,14 @@ public final class EnvironmentDaemonServer
     if (!invocationTracker.retire(active)) {
       return;
     }
-    DaemonConnectionSession session = sessionOf(active.environmentId);
-    if (!admissions.isDraining() && session != null) {
-      active.deliverCancel(session);
+    try {
+      DaemonConnectionSession session = sessionOf(active.environmentId);
+      if (!admissions.isDraining() && session != null) {
+        active.deliverCancel(session);
+      }
+    } finally {
+      transferCoordinator.releaseAllTransfers(active, ticketService);
     }
-    transferCoordinator.releaseAllTransfers(active, ticketService);
   }
 
   public Optional<DaemonRuntimeSnapshot> runtimeStatus(EnvironmentId environmentId) {

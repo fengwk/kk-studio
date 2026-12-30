@@ -730,6 +730,7 @@ final class EnvironmentDaemonServerTestSupport {
 
     int heartbeatCount;
     boolean holdsReadyLease = true;
+    private final Map<EnvironmentId, UUID> readyLeaseTokens = new ConcurrentHashMap<>();
     EnvironmentId additionalEnvironmentId;
     boolean heartbeatResult = true;
     final Map<EnvironmentId, UUID> activeLeaseTokens = new ConcurrentHashMap<>();
@@ -804,7 +805,13 @@ final class EnvironmentDaemonServerTestSupport {
       if (databaseUnavailable) {
         throw new IllegalStateException("database unavailable");
       }
+      if (!leaseToken.equals(activeLeaseTokens.get(environmentId))) {
+        return false;
+      }
       this.readyMetadata = readyMetadata;
+      if (markReadyResult) {
+        readyLeaseTokens.put(environmentId, leaseToken);
+      }
       return markReadyResult;
     }
 
@@ -886,7 +893,10 @@ final class EnvironmentDaemonServerTestSupport {
       if (databaseUnavailable) {
         throw new IllegalStateException("database unavailable");
       }
-      boolean held = holdsReadyLease;
+      boolean held =
+          holdsReadyLease
+              && leaseToken.equals(activeLeaseTokens.get(environmentId))
+              && leaseToken.equals(readyLeaseTokens.get(environmentId));
       Runnable hook = holdsReadyLeaseHook;
       if (hook != null) {
         hook.run();
@@ -1039,6 +1049,7 @@ final class EnvironmentDaemonServerTestSupport {
 
     volatile boolean busyNextOffer;
     volatile boolean failNextOffer;
+    volatile IllegalStateException lastOfferFailure;
     volatile boolean holdNextOffer;
     volatile Runnable afterOffer;
     Throwable closeFailure;
@@ -1081,7 +1092,9 @@ final class EnvironmentDaemonServerTestSupport {
       }
       if (failNextOffer) {
         failNextOffer = false;
-        throw new IllegalStateException("transport send failed");
+        var failure = new IllegalStateException("transport send failed");
+        lastOfferFailure = failure;
+        throw failure;
       }
       envelopes.add(envelope);
       Runnable callback = afterOffer;

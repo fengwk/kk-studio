@@ -7,12 +7,16 @@ import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer
 import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.readyEnvelope;
 import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.registration;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import fun.fengwk.kkstudio.platform.daemon.DaemonCapabilityConfigurationStatus;
 import fun.fengwk.kkstudio.platform.daemon.DaemonRuntimeStatus;
@@ -128,8 +132,63 @@ class CapabilityConfigurationInteropTest {
             .directory(root.resolve("environment").toFile())
             .redirectErrorStream(true)
             .redirectOutput(output.toFile());
-    Process process = builder.start();
-    assertTrue(process.waitFor(90, TimeUnit.SECONDS), "Go interop peer compilation timed out");
+    awaitCompilation(builder.start(), output, 90);
+  }
+
+  static class BlockingCompiler {
+    public static void main(String[] args) throws IOException {
+      System.in.read();
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void failedCompilationStopsProcess(boolean interrupt) throws Exception {
+    Process process =
+        new ProcessBuilder(
+                Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "-cp",
+                System.getProperty("java.class.path"),
+                BlockingCompiler.class.getName())
+            .start();
+    try {
+      Path output = workdir.resolve("compiler.log");
+      if (interrupt) {
+        assertThrows(
+            InterruptedException.class,
+            () -> {
+              Thread.currentThread().interrupt();
+              awaitCompilation(process, output, 5);
+            });
+      } else {
+        var failure =
+            assertThrows(AssertionError.class, () -> awaitCompilation(process, output, 0));
+        assertTrue(failure.getMessage().contains("compilation timed out"));
+      }
+      assertFalse(process.isAlive());
+    } finally {
+      Thread.interrupted();
+      process.destroyForcibly().waitFor(5, TimeUnit.SECONDS);
+    }
+  }
+
+  private static void awaitCompilation(Process process, Path output, long seconds)
+      throws InterruptedException {
+    try {
+      assertTrue(
+          process.waitFor(seconds, TimeUnit.SECONDS), "Go interop peer compilation timed out");
+    } catch (InterruptedException | AssertionError failure) {
+      process.destroyForcibly();
+      try {
+        if (!process.waitFor(5, TimeUnit.SECONDS)) {
+          failure.addSuppressed(new IllegalStateException("Go compiler did not exit"));
+        }
+      } catch (InterruptedException interrupted) {
+        Thread.currentThread().interrupt();
+        failure.addSuppressed(interrupted);
+      }
+      throw failure;
+    }
     assertEquals(0, process.exitValue(), () -> read(output));
   }
 

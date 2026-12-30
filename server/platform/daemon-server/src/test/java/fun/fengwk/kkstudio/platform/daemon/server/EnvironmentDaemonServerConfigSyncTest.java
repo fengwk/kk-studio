@@ -14,7 +14,7 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /** 确定性任务队列回归：通知/查询期间只允许一个同步任务，拒绝提交保留 dirty 到下一条通知。 */
 class EnvironmentDaemonServerConfigSyncTest {
@@ -32,18 +32,18 @@ class EnvironmentDaemonServerConfigSyncTest {
     fixture.server.environmentChanged(ENVIRONMENT_ID);
     assertEquals(1, executor.size(), "notifications while queued must not create another task");
 
-    fixture.configs.put(
-        ENVIRONMENT_ID,
-        EnvironmentDaemonServerTestSupport.Fixture.configSnapshot(ENVIRONMENT_ID, 3L));
-    AtomicBoolean notifiedDuringQuery = new AtomicBoolean();
+    AtomicInteger queries = new AtomicInteger();
     fixture.configLookupHook =
         environmentId -> {
-          if (notifiedDuringQuery.compareAndSet(false, true)) {
+          if (queries.incrementAndGet() == 1) {
             fixture.server.environmentChanged(environmentId);
+          } else {
+            fixture.configs.put(environmentId, Fixture.configSnapshot(environmentId, 3L));
           }
         };
     executor.runNext();
     fixture.configLookupHook = null;
+    assertEquals(2, queries.get());
 
     assertEquals(2, channel.countOf(MessageType.ENVIRONMENT_CONFIG));
     assertEquals(3L, channel.lastEnvelope().getEnvironmentConfig().getVersion());

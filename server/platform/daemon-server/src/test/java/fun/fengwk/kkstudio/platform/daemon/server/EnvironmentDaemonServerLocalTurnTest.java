@@ -22,8 +22,10 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnStart;
 import fun.fengwk.kkstudio.platform.daemon.protocol.MessageType;
 
 import java.time.Duration;
-import java.util.concurrent.CompletionException;
+import java.util.Map;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 class EnvironmentDaemonServerLocalTurnTest {
   private static final Long CONTROL_ID = 9007199254740994L;
@@ -118,15 +120,19 @@ class EnvironmentDaemonServerLocalTurnTest {
                 .setProbe(LocalRuntimeProbe.getDefaultInstance())
                 .build(),
             Duration.ofMillis(20));
-    assertThrows(CompletionException.class, timeout::join);
+    var failure = assertThrows(ExecutionException.class, () -> timeout.get(1, TimeUnit.SECONDS));
+    assertTrue(failure.getCause() instanceof TimeoutException);
+    awaitRemoval(fixture.server, "req-timeout");
     var sameRequestAfterTimeout =
         client.exchange(
             LocalTurnControl.newBuilder()
                 .setRequestId("req-timeout")
                 .setProbe(LocalRuntimeProbe.getDefaultInstance())
                 .build(),
-            Duration.ofMillis(20));
-    assertThrows(CompletionException.class, sameRequestAfterTimeout::join);
+            Duration.ofSeconds(1));
+    Envelope reply = localTurnResult(null, "req-timeout");
+    fixture.receive(channel, reply);
+    assertEquals(reply.getLocalTurnResult(), sameRequestAfterTimeout.get(1, TimeUnit.SECONDS));
 
     var disconnected =
         client.exchange(
@@ -151,6 +157,30 @@ class EnvironmentDaemonServerLocalTurnTest {
                 Duration.ofSeconds(1));
     fixture.close(reconnected);
     assertTrue(sameRequestAfterDisconnect.isCompletedExceptionally());
+  }
+
+  // 原 future 完成时，whenComplete 的摘除动作可能仍在执行。
+  private static void awaitRemoval(EnvironmentDaemonServer server, String requestId)
+      throws ReflectiveOperationException {
+    var coordinator = EnvironmentDaemonServer.class.getDeclaredField("localTurnCoordinator");
+    coordinator.setAccessible(true);
+    var target = coordinator.get(server);
+    var lock = DaemonLocalTurnCoordinator.class.getDeclaredField("lock");
+    var pending = DaemonLocalTurnCoordinator.class.getDeclaredField("pending");
+    lock.setAccessible(true);
+    pending.setAccessible(true);
+    Object monitor = lock.get(target);
+    Map<?, ?> requests = (Map<?, ?>) pending.get(target);
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(1);
+    do {
+      synchronized (monitor) {
+        if (!requests.containsKey(requestId)) {
+          return;
+        }
+      }
+      Thread.onSpinWait();
+    } while (System.nanoTime() < deadline);
+    throw new AssertionError("timed out request still pending");
   }
 
   private static Envelope localTurnResult(Long runId, String requestId) {
