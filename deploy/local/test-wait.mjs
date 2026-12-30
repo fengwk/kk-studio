@@ -40,7 +40,15 @@ exec node -e 'require("node:http").createServer((req, res) => {
   const up = (seconds) => run('up', '--pull', 'never', '--no-build', '--wait', '--wait-timeout', seconds)
   const state = () => JSON.parse(execFileSync('docker', ['inspect', '--format', '{{json .State}}', run('ps', '-q', 'app').trim()]))
   try {
-    assert.throws(() => up('4'), /timeout|deadline exceeded/iu)
+    const waitSeconds = 4
+    const started = performance.now()
+    assert.throws(() => up(String(waitSeconds)), (error) => {
+      // execFileSync includes --wait-timeout in every error message, even on startup failure.
+      assert.equal(error.status, 1)
+      assert.match(error.stderr, new RegExp(`^application not healthy after ${waitSeconds}s$`, 'm'))
+      assert.ok(performance.now() - started >= waitSeconds * 1000, 'Compose exited before the wait deadline')
+      return true
+    })
     const pending = state()
     assert.equal(pending.Running, true)
     assert.equal(pending.Health.Status, 'starting')
