@@ -335,7 +335,14 @@ func TestManagerRediscoversExpiredHTTPSession(t *testing.T) {
 			initialized.Add(1)
 		}
 	}))
-	t.Cleanup(server.Close)
+	t.Cleanup(func() {
+		// The SDK flushes the initialize response before ServeHTTP returns.
+		// Join the handlers before checking the final response counts.
+		server.Close()
+		if initialized.Load() != 2 || rejected.Load() != 1 {
+			t.Errorf("initialized=%d, rejected=%d; want 2, 1", initialized.Load(), rejected.Load())
+		}
+	})
 	manager := newTestManager(t)
 	manager.SetAuthority(newTestAuthority(true).get)
 	t.Cleanup(manager.Close)
@@ -349,9 +356,6 @@ func TestManagerRediscoversExpiredHTTPSession(t *testing.T) {
 	expired.Store(true)
 	if _, err := manager.Handle(ctx, request); err != nil {
 		t.Fatal(err)
-	}
-	if initialized.Load() != 2 || rejected.Load() != 1 {
-		t.Fatalf("initialized=%d, rejected=%d; want 2, 1", initialized.Load(), rejected.Load())
 	}
 }
 
