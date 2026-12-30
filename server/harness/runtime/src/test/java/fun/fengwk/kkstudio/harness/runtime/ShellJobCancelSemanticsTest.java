@@ -156,7 +156,9 @@ class ShellJobCancelSemanticsTest {
     return store.transaction(
         tx ->
             tx.commands().listQueued(threadId).stream()
-                .filter(c -> jobId.equals(c.idempotencyKey()))
+                .filter(c -> c.keyKind() == CommandKeyKind.JOB_RESULT)
+                .filter(
+                    c -> CommandKeyKind.JOB_RESULT.forInvocation(jobId).equals(c.idempotencyKey()))
                 .toList());
   }
 

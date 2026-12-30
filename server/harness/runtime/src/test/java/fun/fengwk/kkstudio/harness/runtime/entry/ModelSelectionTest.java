@@ -26,10 +26,10 @@ class ModelSelectionTest {
 
   @Test
   void rejectsInvalidReferences() {
-    assertThrows(NullPointerException.class, () -> new ModelSelection(null, "variant"));
+    assertThrows(IllegalArgumentException.class, () -> new ModelSelection(null, "variant"));
     assertThrows(IllegalArgumentException.class, () -> new ModelSelection(0L, "variant"));
     assertThrows(IllegalArgumentException.class, () -> new ModelSelection(-1L, "variant"));
     assertThrows(IllegalArgumentException.class, () -> new ModelSelection(2L, "variant "));
-    assertThrows(IllegalArgumentException.class, () -> new ModelSelection(null, "variant"));
+    assertThrows(IllegalArgumentException.class, () -> new ModelSelection(2L, "p".repeat(129)));
   }
 }
