@@ -3254,10 +3254,7 @@ class ChatSpacePostgresIntegrationTest {
     Operation agentList = discoveryOperation("space.list");
     Operation agentInspect = discoveryOperation("space.info");
     Operation threadStatus = discoveryOperation("thread.status");
-    Operation personalList = discoveryOperation("user.list");
-    Operation personalFind = discoveryOperation("user.find");
-    Operation personalInspect = discoveryOperation("user.inspect");
-    Operation personalInfo = discoveryOperation("user.info");
+    Operation userShow = discoveryOperation("user.show");
     var environmentService = context.getBean(EnvironmentService.class);
     when(environmentService.onlineIds(any()))
         .thenAnswer(
@@ -3363,38 +3360,20 @@ class ChatSpacePostgresIntegrationTest {
           ExecutionErrorCode.EXECUTION_UNAVAILABLE,
           agentInspect.execute(admitted(execution, List.of(hidden.toString()))).getErrorCode());
     }
-    assertEquals(
-        ExecutionErrorCode.EXECUTION_UNAVAILABLE,
-        personalInspect.execute(admitted(execution, List.of(shared.toString()))).getErrorCode());
-    assertEquals(
-        ExecutionErrorCode.EXECUTION_UNAVAILABLE,
-        personalList
-            .execute(admitted(execution, List.of("agents", "--from", shared.toString())))
-            .getErrorCode());
-    var mine =
-        json.readTree(
-            personalFind
-                .execute(admitted(execution, List.of("OwNeD", "--in", "agents")))
-                .getResultJson());
-    assertEquals(1, mine.path("items").size());
-    assertEquals(owned.toString(), mine.path("items").get(0).path("id").asText());
-    assertFalse(mine.path("items").get(0).path("current").asBoolean());
-    var account =
-        json.readTree(personalInfo.execute(admitted(execution, List.of())).getResultJson());
+    var account = json.readTree(userShow.execute(admitted(execution, List.of())).getResultJson());
     assertEquals(member.toString(), account.path("user").path("id").asText());
+    assertEquals(1, account.size());
+    assertEquals(2, account.required("user").size());
+    assertEquals("discover-member-" + member, account.at("/user/username").asString());
     assertFalse(account.path("user").has("passwordHash"));
     assertEquals(
-        "{\"collections\":[\"agents\",\"environments\"]}",
-        personalList.execute(admitted(execution, List.of())).getResultJson());
-    var personalEnvs =
+        ownEnvironment.toString(),
         json.readTree(
-            personalList.execute(admitted(execution, List.of("environments"))).getResultJson());
-    assertEquals(2, personalEnvs.path("items").size());
-    assertTrue(
-        personalEnvs
-            .path("items")
-            .valueStream()
-            .anyMatch(i -> i.path("id").asText().equals(ownEnvironment.toString())));
+                agentInspect
+                    .execute(admitted(execution, List.of(ownEnvironment.toString())))
+                    .getResultJson())
+            .at("/item/id")
+            .asString());
     var environmentItem =
         json.readTree(
             agentInspect
@@ -3404,11 +3383,6 @@ class ChatSpacePostgresIntegrationTest {
     assertTrue(environmentItem.path("item").path("current").asBoolean());
     assertEquals(owner.toString(), environmentItem.path("ownerId").asText());
     assertTrue(environmentItem.path("shared").asBoolean());
-    assertEquals(
-        ExecutionErrorCode.EXECUTION_UNAVAILABLE,
-        personalInspect
-            .execute(admitted(execution, List.of(environment.toString())))
-            .getErrorCode());
 
     var status =
         json.readTree(threadStatus.execute(admitted(execution, List.of())).getResultJson());
@@ -3426,18 +3400,10 @@ class ChatSpacePostgresIntegrationTest {
     spaces.removeMember(owner, space, member);
     assertEquals(
         ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
-        personalList.execute(admitted(execution, List.of("topics"))).getErrorCode());
+        userShow.execute(admitted(execution, List.of(member.toString()))).getErrorCode());
     assertEquals(
-        ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
-        personalFind
-            .execute(admitted(execution, List.of("owned", "--in", session.toString())))
-            .getErrorCode());
-    assertEquals(
-        ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
-        personalInfo.execute(admitted(execution, List.of(member.toString()))).getErrorCode());
-    assertEquals(
-        ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
-        personalFind.execute(admitted(execution, List.of())).getErrorCode());
+        ExecutionErrorCode.EXECUTION_FORBIDDEN,
+        userShow.execute(admitted(execution, List.of())).getErrorCode());
     assertEquals(
         ExecutionErrorCode.EXECUTION_FORBIDDEN,
         agentList.execute(admitted(execution, List.of("agents"))).getErrorCode());

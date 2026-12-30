@@ -22,10 +22,7 @@ public final class ExecutionCallOperations {
           studio("space.list", "SPACE_TARGET?", "from:ID? limit:LIMIT?"),
           studio("space.info", "ID", ""),
           studio("space.find", "NAME", "in:SPACE_TARGET? from:ID? limit:LIMIT?"),
-          studio("user.info", "", ""),
-          studio("user.list", "USER_TARGET?", "from:ID? limit:LIMIT?"),
-          studio("user.inspect", "ID", ""),
-          studio("user.find", "NAME", "in:USER_TARGET? from:ID? limit:LIMIT?"),
+          studio("user.show", "", ""),
           studio("group.create", "", "name:NAME parent:PARENT?"),
           studio("group.rename", "ID", "name:NAME expect-name:NAME"),
           studio("group.move", "ID", "to:PARENT expect-parent:PARENT before:ID? after:ID?"),
@@ -148,7 +145,7 @@ public final class ExecutionCallOperations {
       return false;
     }
     int offset = syntax.subjectCount(args);
-    if (offset == 0 && (operation.equals("space.list") || operation.equals("user.list"))) {
+    if (offset == 0 && operation.equals("space.list")) {
       return args.isEmpty();
     }
     if ((args.size() - offset) % 2 != 0) {
@@ -228,7 +225,6 @@ public final class ExecutionCallOperations {
         case "topics", "agents", "environments" -> true;
         default -> positiveId(value);
       };
-      case "USER_TARGET" -> value.equals("agents") || value.equals("environments");
       case "THREAD_SCOPE" -> value.equals("topics") || positiveId(value);
       case "PARENT" -> value.equals("root") || positiveId(value);
       case "MODE" -> value.equals("MANAGED") || value.equals("EXISTING");

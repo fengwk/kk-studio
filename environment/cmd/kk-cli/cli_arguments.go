@@ -35,7 +35,7 @@ var localSyntax = map[string]executionipc.ExecutionSyntax{
 const help = `Usage: kk-cli [--json] GROUP COMMAND [SUBJECT] [OPTIONS]
 
   space      Locate yourself and find visible resources
-  user       Find your own agents and environments
+  user       Show the current execution user
   group      Organize session folders
   session    Create, organize, fork or export sessions
   trash      Manage removed sessions (space owners only)
@@ -100,14 +100,11 @@ func commandHelp(w io.Writer, op string, spec executionipc.ExecutionSyntax) erro
 	switch spec.Subject {
 	case "SPACE_TARGET?":
 		text += "\nTargets: topics, agents, environments or a visible group or session ID. Omit the target to list collections without pagination."
-	case "USER_TARGET?":
-		text += "\nTargets: agents or environments. Omit the target to list collections without pagination."
 	case "ID?":
 		text += "\nOmit the ID to use the current public object."
 	}
 	for _, field := range []struct{ match, help string }{
 		{" in:SPACE_TARGET?", "--in selects topics, agents, environments or a visible group or session ID."},
-		{" in:USER_TARGET?", "--in selects agents or environments."},
 		{" in:THREAD_SCOPE?", "--in selects a thread, session, group ID or topics."},
 		{" limit:LIMIT?", "Limit: 1–100 (default 20)."},
 		{" from:ID?", "For the next page, pass the last matching ID as --from."},
@@ -186,7 +183,7 @@ func parseOperands(spec executionipc.ExecutionSyntax, args []string) (operands, 
 		}
 	}
 	// Collection names have no item IDs and cannot be paged.
-	if a.subject == "" && (spec.Subject == "SPACE_TARGET?" || spec.Subject == "USER_TARGET?") {
+	if a.subject == "" && spec.Subject == "SPACE_TARGET?" {
 		return a, len(args) == 0
 	}
 	fields := make(map[string]string)
