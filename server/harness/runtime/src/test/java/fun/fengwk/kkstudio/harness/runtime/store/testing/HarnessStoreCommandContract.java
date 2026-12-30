@@ -734,6 +734,14 @@ public abstract class HarnessStoreCommandContract {
           ThreadCommand cancelled = withCancelledAt(queued, TestIds.key(1), T2);
           tx.commands().update(List.of(cancelled));
           tx.commands().update(List.of(cancelled));
+          assertThrows(
+              IllegalArgumentException.class,
+              () -> tx.commands().update(List.of(withCancelledAt(queued, TestIds.key(3), T2))));
+          assertEquals(
+              List.of(cancelled),
+              tx.commands().loadCancelledByRequest(baseline.threadId(), TestIds.key(1)));
+          assertTrue(
+              tx.commands().loadCancelledByRequest(baseline.threadId(), TestIds.key(3)).isEmpty());
         });
     assertEquals(
         ThreadCommandState.CANCELLED,
@@ -744,6 +752,36 @@ public abstract class HarnessStoreCommandContract {
                         .findByIdempotencyKey(baseline.threadId(), TestIds.key(2))
                         .orElseThrow())
             .state());
+  }
+
+  @Test
+  void conflictingBatchLeavesAllCommandsQueuedAndAllowsExactReplay() {
+    Long threadId = baseline.threadId();
+    inTransaction(
+        store,
+        tx -> {
+          tx.threads().lock(threadId).orElseThrow();
+          tx.commands()
+              .insert(
+                  List.of(
+                      command(threadId, 1, TestIds.key(1)), command(threadId, 2, TestIds.key(2))));
+          var queued = tx.commands().loadQueued(threadId);
+          var original = TestIds.key(3);
+          var other = TestIds.key(4);
+          var first = withCancelledAt(queued.getFirst(), original, T2);
+          var second = withCancelledAt(queued.getLast(), original, T2);
+          var conflict = withCancelledAt(queued.getLast(), other, T2);
+          assertThrows(
+              IllegalArgumentException.class,
+              () -> tx.commands().update(List.of(second, first, conflict)));
+          assertEquals(queued, tx.commands().loadQueued(threadId));
+          assertTrue(tx.commands().loadCancelledByRequest(threadId, original).isEmpty());
+          assertTrue(tx.commands().loadCancelledByRequest(threadId, other).isEmpty());
+          tx.commands()
+              .update(List.of(second, first, withCancelledAt(queued.getLast(), original, T2)));
+          assertEquals(
+              List.of(first, second), tx.commands().loadCancelledByRequest(threadId, original));
+        });
   }
 
   @Test

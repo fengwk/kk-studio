@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedThreadBaseline;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -74,6 +75,9 @@ class PostgresqlHarnessLockLedgerTest {
   void afterCommitReacquiresPhysicalLockAndCommitsIndependently() {
     var jdbc = new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource());
     var committed = new AtomicBoolean();
+    long before =
+        store.transaction(
+            tx -> tx.threads().find(first.threadId()).orElseThrow().nextCommandSequence());
     outer.executeWithoutResult(
         status ->
             store.transaction(
@@ -83,7 +87,7 @@ class PostgresqlHarnessLockLedgerTest {
                       () ->
                           store.transaction(
                               next -> {
-                                next.threads().lock(first.threadId()).orElseThrow();
+                                var thread = next.threads().lock(first.threadId()).orElseThrow();
                                 requiresNew.executeWithoutResult(
                                     probe ->
                                         assertTrue(
@@ -93,12 +97,18 @@ class PostgresqlHarnessLockLedgerTest {
                                                     first.threadId())
                                                 .isEmpty(),
                                             "the new transaction must hold the row lock"));
+                                next.threads()
+                                    .update(thread.reserveCommandSequences(1, next.now()));
                                 store.afterCommit(() -> committed.set(true));
                                 return null;
                               }));
                   return null;
                 }));
     assertTrue(committed.get());
+    long after =
+        store.transaction(
+            tx -> tx.threads().find(first.threadId()).orElseThrow().nextCommandSequence());
+    assertEquals(before + 1, after);
   }
 
   @Test

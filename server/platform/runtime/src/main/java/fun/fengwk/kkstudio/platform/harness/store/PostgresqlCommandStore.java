@@ -280,9 +280,16 @@ final class PostgresqlCommandStore implements CommandStore {
     tx.checkOpen();
     List<ThreadCommand> copied =
         List.copyOf(commands).stream()
+            .distinct()
             .sorted(PostgresqlHarnessTransaction.COMMAND_LOCK_ORDER)
             .toList();
+    ThreadCommand previous = null;
     for (ThreadCommand command : copied) {
+      if (previous != null
+          && PostgresqlHarnessTransaction.COMMAND_LOCK_ORDER.compare(previous, command) == 0) {
+        throw new IllegalArgumentException("conflicting updates for the same command");
+      }
+      previous = command;
       MillisecondTime.requireMillisecondPrecision(command.cancelledAt());
       MillisecondTime.requireMillisecondPrecision(command.createdAt());
       ThreadCommand stored =
