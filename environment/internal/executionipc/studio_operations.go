@@ -26,7 +26,7 @@ func buildStudioSyntax() map[string]ExecutionSyntax {
 		"user.skill-package.update": {"user skill-package update", "ID", "expect-version:VERSION", "Update your skill package to a fixed Git revision."},
 		"user.agent.share":          {"user agent share", "ID", "user:ID", "Share your agent with a user."},
 		"user.agent.unshare":        {"user agent unshare", "ID", "user:ID", "Revoke a user's access to your agent."},
-		"user.environment.share":    {"user environment share", "ID", "user:ID", "Share your environment with a user."},
+		"user.environment.share":    {"user environment share", "ID", "user:ID confirmation:UUID?", "Share your environment with a user."},
 		"user.environment.unshare":  {"user environment unshare", "ID", "user:ID", "Revoke a user's access to your environment."},
 		"user.environment.sync":     {"user environment sync", "ID", "", "Synchronize your environment configuration."},
 		"user.environment.logs":     {"user environment logs", "ID", "", "Read logs for your environment."},
@@ -41,12 +41,12 @@ func buildStudioSyntax() map[string]ExecutionSyntax {
 		"schedule.modify":           {"user schedule edit", "ID", "expect-version:VERSION title:TEXT? message:MESSAGE? trigger:JSON? time-zone:TEXT? agent:ID? target:TARGET? thread:ID? parent:PARENT? environment:ID? workspace-mode:MODE? cwd:ABS_PATH? space:ID?", "Update specified schedule settings if its version still matches."},
 		"schedule.enable":           {"user schedule enable", "ID", "expect-version:VERSION", "Enable a schedule if its version still matches."},
 		"schedule.disable":          {"user schedule disable", "ID", "expect-version:VERSION", "Disable a schedule if its version still matches."},
-		"schedule.remove":           {"user schedule delete", "ID", "expect-version:VERSION", "Remove a schedule if its version still matches."},
+		"schedule.remove":           {"user schedule delete", "ID", "expect-version:VERSION confirmation:UUID?", "Remove a schedule if its version still matches."},
 		"schedule.run":              {"user schedule run", "ID", "key:UUID", "Run a schedule using an explicit request key."},
 		"schedule.history":          {"user schedule history", "ID", "from:ID? limit:LIMIT?", "List runs of a schedule."},
 		"space.show":                {"space profile show", "ID?", "", "Show the current or specified space."},
 		"space.rename":              {"space profile rename", "ID", "name:NAME expect-version:VERSION", "Rename a space you own."},
-		"space.transfer":            {"space profile transfer", "ID", "user:ID expect-version:VERSION", "Transfer ownership to an enabled member."},
+		"space.transfer":            {"space profile transfer", "ID", "user:ID expect-version:VERSION confirmation:UUID?", "Transfer ownership to an enabled member."},
 		"space.delete":              {"space profile delete", "ID", "expect-version:VERSION confirmation:UUID?", "Preview deletion or submit a user confirmation."},
 		"space.member.list":         {"space member list", "", "space:ID?", "List members of the current or specified space."},
 		"space.member.add":          {"space member add", "ID", "space:ID?", "Add a user to the current or specified space."},
@@ -60,7 +60,7 @@ func buildStudioSyntax() map[string]ExecutionSyntax {
 		"session.create":            {"space session create", "", "title:TEXT agent:ID environment:ID workspace-mode:MODE cwd:ABS_PATH? parent:PARENT? key:UUID? space:ID?", "Create a session and its first branch without sending a message. Default parent: root."},
 		"session.rename":            {"space session rename", "ID", "title:TEXT expect-title:TEXT space:ID?", "Rename a session if its original title still matches."},
 		"session.move":              {"space session move", "ID", "to:PARENT expect-parent:PARENT before:ID? after:ID? space:ID?", "Move or reorder a session. Use at most one of --before and --after."},
-		"group.remove":              {"space folder delete", "ID", "space:ID?", "Remove an empty folder."},
+		"group.remove":              {"space folder delete", "ID", "space:ID? confirmation:UUID?", "Remove an empty folder."},
 		"thread.list":               {"thread branch list", "ID?", "", "List public branches of a session."},
 		"thread.status":             {"thread branch show", "ID?", "", "Show current status, history head and active control of a public thread."},
 		"thread.branch":             {"thread branch create", "ID", "at:ID name:NAME message:MESSAGE key:UUID?", "Create a public branch at an entry from branch history and send the first message."},
@@ -102,7 +102,7 @@ func buildStudioSyntax() map[string]ExecutionSyntax {
 		specs[op+"show"] = ExecutionSyntax{path + "show", "ID", "", "Show your " + resource + " configuration."}
 		specs[op+"create"] = ExecutionSyntax{path + "create", "", "data:JSON", "Create your " + resource + " configuration."}
 		specs[op+"edit"] = ExecutionSyntax{path + "edit", "ID", "data:JSON expect-version:VERSION", "Edit your " + resource + " configuration."}
-		specs[op+"delete"] = ExecutionSyntax{path + "delete", "ID", "expect-version:VERSION", "Delete your " + resource + " configuration."}
+		specs[op+"delete"] = ExecutionSyntax{path + "delete", "ID", "expect-version:VERSION confirmation:UUID?", "Delete your " + resource + " configuration."}
 	}
 	return specs
 }

@@ -214,6 +214,7 @@ final class ControlProtocolInvocationChecks {
           || key.length() == 2
           || key.contains("=")
           || key.equals("--tool")
+          || key.equals("--confirmation")
           || (key.equals("--args") && args.size() != 5)
           || seen.put(key, args.get(i + 1)) != null) {
         throw new ControlProtocolException("invalid MCP argument");

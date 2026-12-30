@@ -88,7 +88,7 @@ func validateStudioArguments(operation string, spec executionipc.ExecutionSyntax
 	flags := make(map[string]string, len(args)/2)
 	for i := 0; i < len(args); i += 2 {
 		name, ok := strings.CutPrefix(args[i], "--")
-		if !ok || flags[name] != "" || args[i+1] == "" {
+		if (name == "confirmation" && i+2 != len(args)) || !ok || flags[name] != "" || args[i+1] == "" {
 			return bad
 		}
 		flags[name] = args[i+1]

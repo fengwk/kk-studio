@@ -167,7 +167,7 @@ func Arguments(args []string, schema json.RawMessage, stdin io.Reader) (map[stri
 }
 
 func namedArgument(key string) bool {
-	return key != "" && key != "args" && key != "tool" && !strings.HasPrefix(key, "-") &&
+	return key != "" && key != "args" && key != "tool" && key != "confirmation" && !strings.HasPrefix(key, "-") &&
 		utf8.ValidString(key) && strings.IndexFunc(key, func(r rune) bool {
 		return unicode.IsSpace(r) || unicode.IsControl(r)
 	}) < 0

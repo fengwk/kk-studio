@@ -72,6 +72,8 @@ func TestDelegateExecutionContract(t *testing.T) {
 		{"thread.answer", []string{"thread", "interaction", "answer", "10", "--interaction", "11", "--answers", `{"answers":[]}`}, []string{"10", "--answers", `{"answers":[]}`, "--interaction", "11", "--key", "GENERATED"}, true},
 		{"thread.decline", []string{"thread", "interaction", "decline", "10", "--key", key, "--interaction", "11"}, []string{"10", "--interaction", "11", "--key", key}, false},
 		{"group.move", []string{"space", "folder", "move", "10", "--to", "root", "--expect-parent", "11", "--before", "12"}, []string{"10", "--before", "12", "--expect-parent", "11", "--to", "root"}, false},
+		{"space.transfer", strings.Fields("space profile transfer 10 --confirmation=" + key + " --user 3 --expect-version 0"), strings.Fields("10 --expect-version 0 --user 3 --confirmation " + key), false},
+		{"space.transfer", strings.Fields("space profile transfer 10 --user 3 --expect-version 0"), strings.Fields("10 --expect-version 0 --user 3"), false},
 		{"thread.delete", []string{"thread", "branch", "delete", "10", "--confirmation", key}, []string{"10", "--confirmation", key}, false},
 	} {
 		var out bytes.Buffer
@@ -121,8 +123,10 @@ func TestDelegateExecutionContract(t *testing.T) {
 		{"thread", "message", "send", "10", "--control", "2", "--message", "M", "--user", "3"},
 		{"space", "folder", "move", "10", "--to", "root", "--expect-parent", "11", "--before", "12", "--after", "13"},
 		{"thread", "branch", "delete", "10", "--confirm=true"},
+		{"user", "agent", "share", "10", "--user", "3", "--confirmation", key},
+		{"space", "folder", "delete", "10", "--confirmation", key, "--confirmation", key},
 	} {
-		if err := run(t.Context(), args, io.Discard, nil); err == nil || !strings.HasPrefix(err.Error(), "usage: kk-cli "+args[0]+" "+args[1]) {
+		if err := run(t.Context(), args, io.Discard, nil); err == nil || strings.Contains(err.Error(), key) || !strings.HasPrefix(err.Error(), "usage: kk-cli "+args[0]+" "+args[1]) {
 			t.Errorf("%v: expected usage error, got %v", args, err)
 		}
 	}
@@ -170,7 +174,7 @@ func TestCapabilityHelp(t *testing.T) {
 		if revoked.Load() {
 			return json.RawMessage(`{"operations":[]}`), nil
 		}
-		return json.RawMessage(`{"operations":["thread.status","environment.list","skill.list"]}`), nil
+		return json.RawMessage(`{"operations":["thread.status","environment.list","skill.list","user.environment.share"]}`), nil
 	}, nil, nil, nil, nil, nil), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -178,7 +182,7 @@ func TestCapabilityHelp(t *testing.T) {
 	defer server.Close()
 	t.Setenv(executionipc.AddressEnv, server.Addr())
 	t.Setenv(executionipc.HandleEnv, handle)
-	for path, want := range map[string]string{"": "environment\nskill\nthread", "skill list": "SKILL.md", "thread": "thread branch show", "thread branch": "thread branch show", "thread branch show": "Usage: kk-cli thread branch show", "environment": "environment list"} {
+	for path, want := range map[string]string{"": "environment\nskill\nthread\nuser", "user environment": "--user ID [--confirmation UUID]", "user environment share": "one-time UUID", "skill list": "SKILL.md", "thread": "thread branch show", "thread branch": "thread branch show", "thread branch show": "Usage: kk-cli thread branch show", "environment": "environment list"} {
 		var out bytes.Buffer
 		if err := run(t.Context(), append(strings.Fields(path), "--help"), &out, nil); err != nil || !strings.Contains(out.String(), want) || strings.Contains(out.String(), "delete") || strings.Contains(out.String(), "daemon") || strings.Contains(out.String(), "thread history") || strings.Contains(out.String(), "copy") {
 			t.Fatalf("%q: %q %v", path, out.String(), err)
@@ -196,7 +200,7 @@ func TestCapabilityHelp(t *testing.T) {
 		t.Fatalf("empty capabilities: %q %v", out.String(), err)
 	}
 	out.Reset()
-	for _, path := range []string{"thread", "thread branch", "thread branch show", "skill list"} {
+	for _, path := range []string{"thread", "thread branch", "thread branch show", "skill list", "user environment share"} {
 		if err := run(t.Context(), append(strings.Fields(path), "--help"), &out, nil); err != unknownCommand || out.Len() != 0 {
 			t.Fatalf("revoked %q: %q %v", path, out.String(), err)
 		}
