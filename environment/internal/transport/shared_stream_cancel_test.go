@@ -39,9 +39,12 @@ func runtimeStatusSampleEnvelope(revision int64) *protocol.Envelope {
 // the 256 KiB mux stream window so the next 4 KiB frame blocks mid-write.
 func fillControlWindow(t *testing.T, ctx context.Context, conn *ControlConnection) int {
 	t.Helper()
-	// Each 4000-byte ERROR envelope encodes to ~4050 bytes on the wire (4-byte length + protobuf).
-	// 64 frames = ~259,200 bytes (< 262,144), leaving ~2.9 KiB of stream credit so frame 65 splits mid-frame.
-	const prefillFrames = 64
+	const streamWindow = 256 << 10
+	frameSize := 4 + proto.Size(largeErrorEnvelope("prefill"))
+	prefillFrames := streamWindow / frameSize
+	if streamWindow%frameSize <= 4 {
+		t.Fatal("fixture must leave room for the length prefix and part of the payload")
+	}
 	for i := range prefillFrames {
 		if err := conn.SendManagement(ctx, largeErrorEnvelope("prefill")); err != nil {
 			t.Fatalf("prefill frame %d failed: %v", i, err)

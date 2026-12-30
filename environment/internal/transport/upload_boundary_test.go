@@ -112,7 +112,7 @@ func TestUploadBoundary_PreconditionFailureRequiresCommit(t *testing.T) {
 				commit: func(_ context.Context, _, transferID string, uploadID int64) (*protocol.ResourceUploadTicket, error) {
 					commitCount++
 					if tc.state == protocol.TicketState_TICKET_FAILED {
-						uploadID = ""
+						uploadID = 0
 					}
 					return uploadTicket(transferID, tc.state, uploadID), nil
 				},

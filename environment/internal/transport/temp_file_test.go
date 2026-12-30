@@ -23,7 +23,7 @@ func TestTempFileProtobufStream(t *testing.T) {
 	client, daemon := relayTestOuter(t, ctx, left, right)
 	defer client.Close()
 	defer daemon.Close()
-	manager, err := temp.Open(t.TempDir(), uuid.New())
+	manager, err := temp.Open(t.TempDir(), uuid.New(), productionEnvironmentID)
 	if err != nil {
 		t.Fatal(err)
 	}

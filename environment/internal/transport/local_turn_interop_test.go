@@ -103,7 +103,7 @@ func TestLocalTurnMuxInteropPeer(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := &ControlConnection{session: session, control: control, ctx: ctx, ready: make(chan struct{}), host: capHost,
-		business: make(chan *p.Envelope), environmentID: productionEnvironmentID,
+		business: make(chan *p.Envelope), environmentID: 9102,
 		instanceID: "22222222-2222-4222-8222-222222222222", generation: "33333333-3333-4333-8333-333333333333"}
 	c.BindLocalTurns(service)
 	close(c.ready)
