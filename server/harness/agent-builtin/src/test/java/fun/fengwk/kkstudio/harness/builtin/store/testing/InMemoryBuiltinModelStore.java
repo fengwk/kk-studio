@@ -185,14 +185,23 @@ final class InMemoryBuiltinModelStore implements BuiltinStore {
         tx.threads()
             .find(model.threadId())
             .orElseThrow(() -> new IllegalArgumentException("thread does not exist"));
-    for (Entry entry : tx.entries().loadPageBySession(thread.sessionId(), null, 1000)) {
-      for (ToolInvocation tool : tx.tools().loadByAssistantEntry(entry.id())) {
-        if (tool.threadId().equals(model.threadId())
-            && tool.turnStartEntryId().equals(model.turnStartEntryId())) {
-          throw new IllegalArgumentException(
-              "model invocation " + modelInvocationId + " has tool invocation children");
+    int pageSize = 1000;
+    Long cursor = null;
+    while (true) {
+      List<Entry> page = tx.entries().loadPageBySession(thread.sessionId(), cursor, pageSize);
+      for (Entry entry : page) {
+        for (ToolInvocation tool : tx.tools().loadByAssistantEntry(entry.id())) {
+          if (tool.threadId().equals(model.threadId())
+              && tool.turnStartEntryId().equals(model.turnStartEntryId())) {
+            throw new IllegalArgumentException(
+                "model invocation " + modelInvocationId + " has tool invocation children");
+          }
         }
       }
+      if (page.size() < pageSize) {
+        break;
+      }
+      cursor = page.getLast().id();
     }
     tx.deleteDriverRow(modelInvocationId);
   }

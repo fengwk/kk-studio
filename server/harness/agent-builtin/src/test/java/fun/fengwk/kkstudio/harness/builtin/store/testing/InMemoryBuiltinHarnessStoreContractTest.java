@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelGroupCooldowns;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
@@ -211,8 +212,23 @@ class InMemoryBuiltinHarnessStoreContractTest {
   }
 
   @Test
-  void deleteModelInvocationChecksModelLockBeforeChildScan() {
+  void deleteModelInvocationChecksLockThenProtectsChildBeyondFirstPage() {
     TurnBaseline baseline = seedTurnBaseline(store);
+    // root、turn start、997 条旁支和 user 恰好填满首页。
+    inTransaction(
+        store,
+        tx -> {
+          for (int i = 0; i < 997; i++) {
+            tx.entries()
+                .insert(
+                    new Entry(
+                        tx.nextId(),
+                        baseline.sessionId(),
+                        baseline.turnStartEntryId(),
+                        userMessagePayload(),
+                        T1));
+          }
+        });
     Long userEntryId =
         insertChildEntry(
             store, baseline.sessionId(), baseline.turnStartEntryId(), userMessagePayload());
@@ -256,6 +272,24 @@ class InMemoryBuiltinHarnessStoreContractTest {
             () -> inTransaction(store, tx -> builtin(store, tx).deleteModelInvocation(modelId)));
 
     assertEquals(notLocked("DRIVER", "driver:" + modelId), failure.getMessage());
+    inTransaction(
+        store,
+        tx -> {
+          var models = builtin(store, tx);
+          models.lockModelInvocation(modelId);
+          assertThrows(IllegalArgumentException.class, () -> models.deleteModelInvocation(modelId));
+          assertTrue(models.findModelInvocation(modelId).isPresent());
+          assertTrue(tx.tools().lock(id(10)).isPresent());
+          tx.tools().deleteByIds(List.of(id(10)));
+        });
+    inTransaction(
+        store,
+        tx -> {
+          var models = builtin(store, tx);
+          models.lockModelInvocation(modelId);
+          models.deleteModelInvocation(modelId);
+          assertTrue(models.findModelInvocation(modelId).isEmpty());
+        });
   }
 
   @Test

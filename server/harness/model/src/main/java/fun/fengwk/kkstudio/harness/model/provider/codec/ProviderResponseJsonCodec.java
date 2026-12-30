@@ -46,7 +46,7 @@ import java.util.Set;
  */
 public final class ProviderResponseJsonCodec {
 
-  private static final ObjectMapper OBJECT_MAPPER = HarnessJson.STRICT;
+  private static final ObjectMapper OBJECT_MAPPER = HarnessJson.STRICT_DECIMAL;
 
   private static final JsonNodeFactory NODES = JsonNodeFactory.instance;
 
