@@ -109,6 +109,8 @@ export function useChatTranscriptAutoScroll(
       }
     }
 
+    // 原生滑块可长按后才开始滚动，拖动期间浏览器不一定派发 pointermove。
+    let scrollbarPointer: number | null = null
     const onScroll = () => {
       const scrollTop = chatBody.scrollTop
       const previous = lastScrollTopRef.current
@@ -117,8 +119,8 @@ export function useChatTranscriptAutoScroll(
         return
       }
       const direction = Math.sign(scrollTop - previous)
-      if (!intent || performance.now() > intent.expiresAt
-        || (intent.direction !== 0 && intent.direction !== direction)) {
+      if (scrollbarPointer === null && (!intent || performance.now() > intent.expiresAt
+        || (intent.direction !== 0 && intent.direction !== direction))) {
         return
       }
       const nearBottom = distanceFromBottom(chatBody) <= FOLLOW_THRESHOLD_PX
@@ -153,7 +155,16 @@ export function useChatTranscriptAutoScroll(
     }
     const onPointerDown = (event: PointerEvent) => {
       if (isScrollbarPointer(chatBody, event)) {
-        markUserScrollIntent(0)
+        scrollbarPointer = event.pointerId
+        cancelPendingScroll()
+      }
+    }
+    const endDrag = () => { scrollbarPointer = null }
+    const onPointerEnd = (event: PointerEvent) => {
+      if (scrollbarPointer === event.pointerId) {
+        // 最后一次 scroll 事件可能晚于松开。
+        onScroll()
+        endDrag()
       }
     }
 
@@ -173,6 +184,9 @@ export function useChatTranscriptAutoScroll(
     chatBody.addEventListener('scrollend', onScrollEnd)
     chatBody.addEventListener('keydown', onKeyDown)
     chatBody.addEventListener('pointerdown', onPointerDown)
+    window.addEventListener('pointerup', onPointerEnd, true)
+    window.addEventListener('pointercancel', onPointerEnd, true)
+    window.addEventListener('blur', endDrag)
 
     // 几何信号：视口自身的尺寸变化（分屏、窗口缩放）与内容盒子的尺寸变化
     // （正文流式增长、卡片变高、媒体落地）都只表示「内容变了」，是否贴底由
@@ -218,6 +232,9 @@ export function useChatTranscriptAutoScroll(
       delete chatBody.dataset.following
       chatBody.removeEventListener('keydown', onKeyDown)
       chatBody.removeEventListener('pointerdown', onPointerDown)
+      window.removeEventListener('pointerup', onPointerEnd, true)
+      window.removeEventListener('pointercancel', onPointerEnd, true)
+      window.removeEventListener('blur', endDrag)
     }
   }, [bodyRef, initialScrollTop, resetKey])
 }

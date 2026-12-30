@@ -7,7 +7,7 @@ const WIDE_LAYOUT_MIN_WIDTH = 1100
  * Debug 视图的容器宽度判定。
  *
  * 必须测量容器而不是 window：同一 window 内多个 pane split 的宽度互不相同。
- * 没有 ResizeObserver 时保持默认宽模式，由 CSS 的响应式规则兜住。
+ * 缺少 ResizeObserver 时本 hook 保持默认宽模式；外层 PaneLayout 仍依赖该 API。
  */
 export function useDebugLayoutMode(
   containerRef: RefObject<HTMLElement | null>,

@@ -15,16 +15,8 @@
   .resource-grid {
     grid-auto-rows: 1fr;
   }
-}
 
-.resource-grid[data-columns='two'] {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-auto-rows: 1fr;
-}
-
-@media (max-width: 640px) {
   .resource-grid[data-columns='two'] {
-    grid-template-columns: minmax(0, 1fr);
-    grid-auto-rows: auto;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
