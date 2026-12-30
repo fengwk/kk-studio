@@ -340,11 +340,12 @@ final class OpenAiResponsesStreamAccumulator extends ProviderStreamState {
     if (explicitTerminalOutputProcessed) {
       return;
     }
+    boolean rebuildText = textBuffer.isEmpty();
     for (JsonNode item : outputItems.items()) {
       String itemType = item.path("type").asString("");
-      if ("message".equals(itemType)) {
+      if (rebuildText && "message".equals(itemType)) {
         JsonNode content = item.get("content");
-        if (content != null && textBuffer.isEmpty()) {
+        if (content != null) {
           appendMessageContent(content);
         }
       }
@@ -384,10 +385,13 @@ final class OpenAiResponsesStreamAccumulator extends ProviderStreamState {
         responseBlocks.addAll(blockBuilder.build(replayOutputArray, resolved.calls()));
       }
     }
-    if (responseBlocks.isEmpty()) {
-      if (!thinkingBuffer.isEmpty()) {
-        responseBlocks.add(new ProviderThinkingBlock(thinkingBuffer.toString()));
-      }
+    boolean semanticFallback = responseBlocks.isEmpty();
+    if (!thinkingBuffer.isEmpty()
+        && responseBlocks.stream().noneMatch(ProviderThinkingBlock.class::isInstance)) {
+      // 流式可见摘要独立保留，不改写终态原生 reasoning 或参与同协议回放。
+      responseBlocks.addFirst(new ProviderThinkingBlock(thinkingBuffer.toString()));
+    }
+    if (semanticFallback) {
       if (!textBuffer.isEmpty()) {
         responseBlocks.add(new ProviderTextBlock(textBuffer.toString()));
       }

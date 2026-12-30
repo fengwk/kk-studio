@@ -14,7 +14,6 @@ import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderJsonHelper;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 
 /**
  * 严格校验 Responses replay payload 的真实形状与 durable 语义一致性。
@@ -25,10 +24,6 @@ import java.util.Set;
  * 及未来新增成员）与未知官方 item 都作为原生事实原样保留，不影响校验结果。
  */
 final class OpenAiResponsesReplayValidator {
-
-  /** 可等价重建的 reasoning item 成员：超出这些成员的额外成员是 durable 语义无法表达的原生事实。 */
-  private static final Set<String> REASONING_ITEM_FIELDS =
-      Set.of("type", "id", "status", "summary");
 
   private OpenAiResponsesReplayValidator() {}
 
@@ -48,7 +43,7 @@ final class OpenAiResponsesReplayValidator {
     requireTextMatches(replay, durable);
     requireThinkingMatches(replay, durable);
     requireToolCallsMatch(replay.toolCalls, durable.toolCalls);
-    return replay.isEmptyPlaceholderOnly();
+    return !outputArray.isEmpty() && replay.emptyReasoningPlaceholderCount == outputArray.size();
   }
 
   private static ReplayFacts collectReplayFacts(ArrayNode outputArray) {
@@ -128,7 +123,8 @@ final class OpenAiResponsesReplayValidator {
     if (hasEncrypted) {
       facts.hasOpaqueReasoning = true;
     }
-    if (!hasEncrypted && !hasFieldOutside(item, REASONING_ITEM_FIELDS) && !hasUsableSummary) {
+    if (!hasUsableSummary
+        && OpenAiResponsesReplayItems.PLACEHOLDER_FIELDS.containsAll(item.propertyNames())) {
       // 无密文、无可用摘要文本、无额外成员：结构合法的空占位符（上游声明原生推理不可用），而不是损坏请求。
       facts.emptyReasoningPlaceholderCount++;
     }
@@ -238,7 +234,7 @@ final class OpenAiResponsesReplayValidator {
   }
 
   private static void requireThinkingMatches(ReplayFacts replay, DurableFacts durable) {
-    if (replay.isEmptyPlaceholderOnly()) {
+    if (replay.hasOnlyEmptyReasoning()) {
       return;
     }
     if (!durable.thinking.isEmpty()
@@ -279,16 +275,6 @@ final class OpenAiResponsesReplayValidator {
     }
   }
 
-  /** 节点是否携带给定白名单之外的成员：reasoning 额外成员都是 durable 语义无法表达的原生事实。 */
-  private static boolean hasFieldOutside(JsonNode node, Set<String> allowedFields) {
-    for (String field : node.propertyNames()) {
-      if (!allowedFields.contains(field)) {
-        return true;
-      }
-    }
-    return false;
-  }
-
   private static void requireOptionalNonBlankString(
       JsonNode item, String field, String errorMessage) {
     if (!item.has(field)) {
@@ -309,8 +295,8 @@ final class OpenAiResponsesReplayValidator {
     private int emptyReasoningPlaceholderCount = 0;
     private boolean hasOpaqueReasoning = false;
 
-    /** 只由空 reasoning 占位符构成：至少一个 reasoning，且每个都无密文、无任何非空摘要文本、无额外成员。 */
-    private boolean isEmptyPlaceholderOnly() {
+    /** 仅用于思考一致性校验：至少一个 reasoning，且每个都无密文、无任何非空摘要文本、无额外成员。 */
+    private boolean hasOnlyEmptyReasoning() {
       return reasoningItemCount > 0 && emptyReasoningPlaceholderCount == reasoningItemCount;
     }
   }

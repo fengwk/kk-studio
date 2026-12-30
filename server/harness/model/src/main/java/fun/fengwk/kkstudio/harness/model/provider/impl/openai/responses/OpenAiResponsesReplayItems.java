@@ -5,9 +5,12 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
+import java.util.Set;
+
 /** 把 Responses 权威输出项整理为可回放形态，保留不参与规范化的原生字段。 */
 final class OpenAiResponsesReplayItems {
 
+  static final Set<String> PLACEHOLDER_FIELDS = Set.of("type", "id", "status", "summary");
   private static final JsonNodeFactory NODES = JsonNodeFactory.instance;
 
   private OpenAiResponsesReplayItems() {}
@@ -106,17 +109,9 @@ final class OpenAiResponsesReplayItems {
 
   /** 仅包含无法承载推理事实的 reasoning 占位符时不冻结 replay。 */
   static boolean isEmptyPlaceholderOnly(ArrayNode replayOutputArray) {
-    boolean reasoningItemSeen = false;
     for (JsonNode item : replayOutputArray) {
-      if (!"reasoning".equals(item.path("type").asString(""))) {
-        continue;
-      }
-      reasoningItemSeen = true;
-      // content 是独立原生事实，即使无可读文本也不是空 reasoning 占位符。
-      if (item.has("content")) {
-        return false;
-      }
-      if (!item.path("encrypted_content").asString("").isBlank()) {
+      if (!"reasoning".equals(item.path("type").asString(""))
+          || !PLACEHOLDER_FIELDS.containsAll(item.propertyNames())) {
         return false;
       }
       JsonNode summary = item.get("summary");
@@ -128,6 +123,6 @@ final class OpenAiResponsesReplayItems {
         }
       }
     }
-    return reasoningItemSeen;
+    return !replayOutputArray.isEmpty();
   }
 }
