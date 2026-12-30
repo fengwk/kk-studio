@@ -1,13 +1,13 @@
 # 启动装配与停机排空规格
 
-这里列出 Server 启动条件、运行参数和停机顺序。执行内核（Harness）的排空时间从分发器停止后开始计算。等待自然结束、移交剩余工作和确认本机退出共用一个截止时间。**等待结束不代表进程已经退出**，是否写入退出记录取决于实际证据。
+节点能响应查询却没有领取任务时，先查后台工作开关；停机超时时，再区分排期等待和内核排空。执行内核（Harness）的排空时间从分发器停止后开始计算。等待自然结束、移交剩余工作和确认本机退出共用一个截止时间。**等待结束不代表进程已经退出**，是否写入退出记录取决于实际证据。
 
 ## 装配职责与缓存参数
 
 `prod` 不能与 `dev` 或 `e2e` 同时启用。数据库初始化后，[生产管理员初始化入口](../../../server/web/src/main/java/fun/fengwk/kkstudio/web/ProductionAdminBootstrap.java)调用账号服务，在管理员变更加锁后判断：
 
 - 已有启用的管理员时直接返回，不重设凭据；有账号却没有启用的管理员时启动失败。
-- 空库才使用 `KK_STUDIO_BOOTSTRAP_ADMIN_USERNAME` 和 `KK_STUDIO_BOOTSTRAP_ADMIN_PASSWORD` 创建首个管理员。密码必填、非空白、长度 8–128 且不能使用测试密码，校验不通过则启动失败。
+- 没有账号时才使用 `KK_STUDIO_BOOTSTRAP_ADMIN_USERNAME` 和 `KK_STUDIO_BOOTSTRAP_ADMIN_PASSWORD` 创建首个管理员。用户名未设置时默认 `kkstudio`，显式提供时必须合法。密码必填、非空白、长度 8–128 且不能使用测试密码，校验不通过则启动失败。
 
 | 装配域 | 职责与运行参数 |
 | --- | --- |
@@ -18,12 +18,20 @@
 
 ## 优雅停机排空契约
 
-- **生命周期相位**：Spring 按相位从大到小停止，启动顺序相反。空间排期调度为 `Integer.MAX_VALUE`，执行内核排空为 `Integer.MAX_VALUE - 1`，集群节点注册与数据库通知为 `Integer.MAX_VALUE - 2`。应用任务会向内核提交回合，必须先停；内核排空期间节点租约仍然有效，在线客户端仍能收到变更通知。
-- **排期停止**：调度器停止领取后最多等待 **10 秒**，到期仍未结束的任务被中断。这段时间不计入下表的截止时间。
-- **开关与幂等**：`workersEnabled = false` 时仍先恢复执行日志，保留控制与查询接口，但不启动分发器。执行日志恢复成功后 `isRunning()` 返回 `true`，节点仍参加 Spring 停机排空。`start` 和 `stop` 加锁串行，重复调用幂等。
-- **启停失败**：`dispatcher.start()` 失败时尝试停止分发器并复位运行态，回滚异常附在原异常上。正常停机时若 `dispatcher.stop()` 抛错，则保留运行态允许重试，尚未开始计算排空期限。
+### 谁先停止
 
-[执行生命周期](../../../server/web/src/main/java/fun/fengwk/kkstudio/web/runtime/HarnessRuntimeLifecycle.java)在停止认领后读取当前系统设置 `advanced.processorLeaseDurationMillis`，按单调时钟计算截止时间。总时限为 `kk-studio.harness.runtime.drain-timeout` 加处理器租约时长，默认 **60 秒 + 30 秒 = 90 秒**；分发器认领租约不计入这个预算。
+[应用配置](../../../server/web/src/main/resources/application.yml)将 `kk-studio.harness.runtime.workers-enabled` 绑定到 `KK_STUDIO_HARNESS_RUNTIME_WORKERS_ENABLED`，默认 `true`。只有该属性为 `true` 时才注册[空间排期生命周期](../../../server/apps/chat-space/src/main/java/fun/fengwk/kkstudio/chatspace/ChatSpaceScheduleDispatcherConfiguration.java)。
+
+- **生命周期相位**：Spring 按相位从大到小停止，启动顺序相反。空间排期调度为 `Integer.MAX_VALUE`，执行内核排空为 `Integer.MAX_VALUE - 1`，集群节点注册与数据库通知为 `Integer.MAX_VALUE - 2`。应用任务会向内核提交回合，必须先停；节点注册与通知服务留到内核排空后停止。
+- **排期停止**：调度器停止领取后最多等待 **10 秒**，到期或等待被中断时，[调度生命周期](../../../server/work/src/main/java/fun/fengwk/kkstudio/work/WorkDispatcherLifecycle.java)通过 `shutdownNow()` 请求中断，不能据此认定任务已结束。这段时间不计入下表的截止时间。
+- **开关与幂等**：`workersEnabled = false` 时仍先恢复执行日志，保留控制与查询接口，但不启动分发器。执行日志恢复成功后 `isRunning()` 返回 `true`，节点仍参加 Spring 停机排空。`start` 和 `stop` 加锁串行，重复调用幂等。
+- **启停失败**：`dispatcher.start()` 失败时尝试停止分发器并清除 `dispatcherRunning`，不清除已完成恢复的 `started`；回滚异常附在原异常上。正常停机时若 `dispatcher.stop()` 抛错，则保留运行态允许重试，尚未开始计算排空期限。
+
+`stop(Runnable)` 在 `finally` 调用 Spring 回调，即使已经停止或停止抛错也会调用。回调不能证明排空成功。
+
+### 一次排空的时间预算
+
+[执行生命周期](../../../server/web/src/main/java/fun/fengwk/kkstudio/web/runtime/HarnessRuntimeLifecycle.java)在停止认领后读取当前系统设置 `advanced.processorLeaseDurationMillis`，按单调时钟计算截止时间。总时限为 `kk-studio.harness.runtime.drain-timeout` 加处理器租约时长，默认 **60 秒 + 30 秒 = 90 秒**；分发器认领租约不计入这个预算。`KK_STUDIO_HARNESS_RUNTIME_DRAIN_TIMEOUT` 不能为负；设为零只跳过自然等待，移交和退出确认仍可使用租约时长。
 
 | 顺序 | 等待上限 | 动作和结束条件 |
 | --- | --- | --- |
@@ -33,13 +41,17 @@
 
 Spring 每个停机相位的等待配置 `SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_PHASE` 默认 100 秒，与上述内核截止时间分开计算。调大排空或处理器租约时长时一并核对停机相位和容器退出期限。`KK_STUDIO_EXIT_CONFIRMATION_DIRECTORY` 指向每个 Server 实例独占的持久目录。
 
+### 异常与未完成的连接
+
 等待自然结束抛错仍会尝试移交。移交线程内任一步骤向外抛错会跳过该线程的后续步骤；工具处理器内部对单个候选项的运行时异常则记录后继续。协调线程仍尝试再次等待本机执行并关闭生命周期，复位启动标记后抛出已记录的首个异常。等待移交被中断时保留协调线程的中断标记。
 
-排空期间，Daemon 服务端释放已通过准入但尚未打开控制会话的连接的路由租约并关闭其传输，拒绝这些连接打开控制会话且不发送 `SETTINGS`。
+[Daemon 服务端](../../../server/platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/server/EnvironmentDaemonServer.java)先进入排空状态，等待已进入准入流程的登记操作离开临界区，再清理待接入连接，最后排空活动会话。它释放已通过准入但尚未打开控制会话的连接的路由租约并关闭其传输，拒绝这些连接打开控制会话且不发送 `SETTINGS`。
 
 ## 验证与测试入口
 
 - [生产启动测试](../../../server/web/src/test/java/fun/fengwk/kkstudio/web/WebApplicationStartupSubprocessTest.java)：检查并发初始化和重启后的管理员登录。
+- [排期装配测试](../../../server/apps/chat-space/src/test/java/fun/fengwk/kkstudio/chatspace/ChatSpaceScheduleDispatcherConfigurationTest.java)：核对开关为真、假和属性未提供时的注册条件。
+- [数据库生命周期集成测试](../../../server/web/src/test/java/fun/fengwk/kkstudio/web/runtime/HarnessRuntimePostgresqlLifecycleIntegrationTest.java)：核对内核停止时 PostgreSQL 通知服务仍运行。
 - [执行生命周期测试](../../../server/web/src/test/java/fun/fengwk/kkstudio/web/runtime/HarnessRuntimeLifecycleTest.java)：检查启动恢复、排空顺序、超时与异常处理。
 
 ---
