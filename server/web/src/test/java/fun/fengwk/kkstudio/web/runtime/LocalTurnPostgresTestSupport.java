@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.web.runtime;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.AdditionalAnswers.delegatesTo;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -136,7 +137,10 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
   @Autowired DriverRegistry driverRegistry;
   @Autowired TempUploadReceiptService tempReceipts;
   @Autowired FakeEnvironmentLocalTurnClients localClients;
-  @MockitoBean EnvironmentDaemonServer daemon;
+
+  @MockitoBean(name = "environmentDaemonServer")
+  EnvironmentDaemonServer daemon;
+
   @MockitoBean ExecutionTempPublisher tempPublisher;
 
   @DynamicPropertySource
@@ -503,6 +507,19 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
 
   @TestConfiguration
   static class FakeEnvironmentConfiguration {
+    // Publish a fully stubbed server: IDE and grant workers must not call the mock being
+    // configured by the test between when(...) and thenReturn(...) / thenAnswer(...).
+    @Bean
+    @Primary
+    EnvironmentDaemonServer localTurnServer(
+        @Qualifier("environmentDaemonServer") EnvironmentDaemonServer probes) {
+      var server = mock(EnvironmentDaemonServer.class);
+      when(server.localTurn(any())).thenAnswer(delegatesTo(probes));
+      when(server.invokeOnReadyInstance(any(), any(), any(), any()))
+          .thenAnswer(delegatesTo(probes));
+      return server;
+    }
+
     @Bean
     @Primary
     EchoModelGateway platformContextGateway() {
