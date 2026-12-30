@@ -15,17 +15,15 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 
-import java.util.UUID;
-
 class ChatSpaceScheduleControllerTest {
   @Test
   void scheduleRoutesRequireCanonicalIdempotencyKeysAndVersions() {
     ChatSpaceSchedules service = mock(ChatSpaceSchedules.class);
     ChatSpaceScheduleDispatcher dispatcher = mock(ChatSpaceScheduleDispatcher.class);
     ChatSpaceScheduleController controller = new ChatSpaceScheduleController(service, dispatcher);
-    StudioPrincipal actor = new StudioPrincipal(UUID.randomUUID(), StudioRole.USER);
-    UUID spaceId = UUID.randomUUID();
-    UUID scheduleId = UUID.randomUUID();
+    StudioPrincipal actor = new StudioPrincipal(ChatSpaceTestIds.nextId(), StudioRole.USER);
+    Long spaceId = ChatSpaceTestIds.nextId();
+    Long scheduleId = ChatSpaceTestIds.nextId();
     ChatSpaceScheduleDraftDTO draft = null;
 
     DomainException badCreateKey =

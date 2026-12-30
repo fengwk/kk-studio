@@ -11,8 +11,8 @@ import fun.fengwk.kkstudio.chatspace.schedule.ScheduleTarget;
 import fun.fengwk.kkstudio.chatspace.schedule.ScheduleTargetType;
 import fun.fengwk.kkstudio.chatspace.schedule.ScheduleTrigger;
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.common.json.StrictJson;
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.work.DurableWorkQueries;
 
@@ -48,7 +48,7 @@ class ChatSpaceScheduleRepository {
     this.jdbc = jdbc;
   }
 
-  Optional<ScheduleDefinition> find(UUID spaceId, UUID scheduleId, boolean lock) {
+  Optional<ScheduleDefinition> find(Long spaceId, Long scheduleId, boolean lock) {
     return jdbc.sql(
             "select "
                 + SCHEDULE_COLUMNS
@@ -61,14 +61,14 @@ class ChatSpaceScheduleRepository {
         .optional();
   }
 
-  Optional<ScheduleDefinition> findById(UUID scheduleId) {
+  Optional<ScheduleDefinition> findById(Long scheduleId) {
     return jdbc.sql("select " + SCHEDULE_COLUMNS + SCHEDULE_FROM + " where s.id=:id")
         .param("id", scheduleId)
         .query(this::mapSchedule)
         .optional();
   }
 
-  List<ScheduleDefinition> list(UUID spaceId) {
+  List<ScheduleDefinition> list(Long spaceId) {
     return jdbc.sql(
             "select " + SCHEDULE_COLUMNS + SCHEDULE_FROM + " where s.space_id=:space order by s.id")
         .param("space", spaceId)
@@ -76,9 +76,9 @@ class ChatSpaceScheduleRepository {
         .list();
   }
 
-  record Creation(UUID scheduleId, String requestHash, boolean deleted) {}
+  record Creation(Long scheduleId, String requestHash, boolean deleted) {}
 
-  Optional<Creation> creation(UUID actor, UUID spaceId, UUID key) {
+  Optional<Creation> creation(Long actor, Long spaceId, UUID key) {
     return jdbc.sql(
             "select schedule_id,request_hash,deleted_at is not null as deleted"
                 + " from chat_space_schedule_creation where actor_user_id=:actor and space_id=:space and request_key=:key")
@@ -89,7 +89,7 @@ class ChatSpaceScheduleRepository {
         .optional();
   }
 
-  boolean reserve(UUID actor, UUID spaceId, UUID key, UUID id, String hash) {
+  boolean reserve(Long actor, Long spaceId, UUID key, Long id, String hash) {
     return jdbc.sql(
                 "insert into chat_space_schedule_creation(actor_user_id,space_id,request_key,schedule_id,request_hash)"
                     + " values(:actor,:space,:key,:id,:hash) on conflict (actor_user_id,space_id,request_key) do nothing")
@@ -102,7 +102,7 @@ class ChatSpaceScheduleRepository {
         == 1;
   }
 
-  void insert(ScheduleDefinition schedule, UUID sessionId) {
+  void insert(ScheduleDefinition schedule, Long sessionId) {
     jdbc.sql(
             "insert into chat_space_schedule(id,space_id,title,message,enabled,trigger,time_zone,"
                 + "owner_user_id,version,target_kind,agent_id,session_id,thread_id,group_id,environment_id,"
@@ -128,7 +128,7 @@ class ChatSpaceScheduleRepository {
         .update();
   }
 
-  void update(ScheduleDefinition schedule, UUID sessionId) {
+  void update(ScheduleDefinition schedule, Long sessionId) {
     int updated =
         jdbc.sql(
                 "update chat_space_schedule set updated_at = current_timestamp, title=:title,message=:message,enabled=:enabled,"
@@ -170,7 +170,7 @@ class ChatSpaceScheduleRepository {
     }
   }
 
-  void delete(UUID spaceId, UUID id) {
+  void delete(Long spaceId, Long id) {
     int deleted =
         jdbc.sql("delete from chat_space_schedule where space_id=:space and id=:id")
             .param("space", spaceId)
@@ -189,7 +189,7 @@ class ChatSpaceScheduleRepository {
   }
 
   /** A restored space only accepts occurrences after its most recent restoration. */
-  boolean spaceAccepts(UUID spaceId, Instant occurrence, boolean lock) {
+  boolean spaceAccepts(Long spaceId, Instant occurrence, boolean lock) {
     return jdbc.sql(
             "select archived_at is null and (unarchived_at is null or unarchived_at < :tick)"
                 + " from chat_space where id = :space"
@@ -208,7 +208,7 @@ class ChatSpaceScheduleRepository {
         .toInstant();
   }
 
-  Optional<ScheduleRun> findRun(UUID scheduleId, String key) {
+  Optional<ScheduleRun> findRun(Long scheduleId, String key) {
     return jdbc.sql(
             "select id,scheduled_at,started_at,actor_user_id,outcome,reason,output_thread_id"
                 + " from chat_space_schedule_run where schedule_id=:schedule and occurrence_key=:key")
@@ -218,9 +218,9 @@ class ChatSpaceScheduleRepository {
         .optional();
   }
 
-  ScheduleRunPage runs(UUID scheduleId, String before) {
+  ScheduleRunPage runs(Long scheduleId, String before) {
     Instant cursorAt = null;
-    UUID cursorId = null;
+    Long cursorId = null;
     if (before != null) {
       try {
         String decoded = new String(Base64.getUrlDecoder().decode(before), StandardCharsets.UTF_8);
@@ -229,7 +229,7 @@ class ChatSpaceScheduleRepository {
           throw new IllegalArgumentException();
         }
         cursorAt = Instant.ofEpochMilli(Long.parseLong(parts[1]));
-        cursorId = Uuids.parseCanonical(parts[2], "cursor");
+        cursorId = DecimalLongs.parsePositive(parts[2], "cursor");
       } catch (IllegalArgumentException error) {
         throw DomainException.validationReason("INVALID_ARGUMENT", "Invalid schedule run cursor");
       }
@@ -265,7 +265,7 @@ class ChatSpaceScheduleRepository {
   /**
    * Records a run and keeps only the most recently written {@value #RETAINED_RUNS} per schedule.
    */
-  void insertRun(UUID scheduleId, String occurrence, ScheduleRun run) {
+  void insertRun(Long scheduleId, String occurrence, ScheduleRun run) {
     jdbc.sql(
             "insert into chat_space_schedule_run(id,schedule_id,actor_user_id,occurrence_key,scheduled_at,"
                 + "started_at,outcome,reason,output_thread_id,created_at)"
@@ -291,21 +291,21 @@ class ChatSpaceScheduleRepository {
 
   private ScheduleDefinition mapSchedule(ResultSet result, int row) throws SQLException {
     return new ScheduleDefinition(
-        result.getObject("id", UUID.class),
-        result.getObject("space_id", UUID.class),
+        result.getObject("id", Long.class),
+        result.getObject("space_id", Long.class),
         result.getString("title"),
         result.getString("message"),
         result.getBoolean("enabled"),
         StrictJson.standard()
             .read(result.getString("trigger"), ScheduleTrigger.class, "schedule trigger"),
         result.getString("time_zone"),
-        result.getObject("owner_user_id", UUID.class),
-        result.getObject("agent_id", UUID.class),
+        result.getObject("owner_user_id", Long.class),
+        result.getObject("agent_id", Long.class),
         new ScheduleTarget(
             ScheduleTargetType.valueOf(result.getString("target_kind")),
-            result.getObject("thread_id", UUID.class),
-            result.getObject("group_id", UUID.class),
-            result.getObject("environment_id", UUID.class),
+            result.getObject("thread_id", Long.class),
+            result.getObject("group_id", Long.class),
+            result.getObject("environment_id", Long.class),
             result.getString("cwd"),
             mode(result.getString("workspace_mode"))),
         instant(result, "next_due_at"),
@@ -322,13 +322,13 @@ class ChatSpaceScheduleRepository {
 
   private ScheduleRun mapRun(ResultSet result, int row) throws SQLException {
     return new ScheduleRun(
-        result.getObject("id", UUID.class),
+        result.getObject("id", Long.class),
         instant(result, "scheduled_at"),
         instant(result, "started_at"),
-        result.getObject("actor_user_id", UUID.class),
+        result.getObject("actor_user_id", Long.class),
         ScheduleRunOutcome.valueOf(result.getString("outcome")),
         result.getString("reason"),
-        result.getObject("output_thread_id", UUID.class));
+        result.getObject("output_thread_id", Long.class));
   }
 
   private static Instant instant(ResultSet result, String column) throws SQLException {

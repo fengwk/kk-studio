@@ -2,8 +2,6 @@ package fun.fengwk.kkstudio.chatspace.dto;
 
 import org.jspecify.annotations.Nullable;
 
-import java.util.UUID;
-
 public record ChatSpaceSchedulePatchDTO(
     String expectedVersion,
     @Nullable String title,
@@ -11,5 +9,5 @@ public record ChatSpaceSchedulePatchDTO(
     @Nullable Boolean enabled,
     @Nullable ScheduleTriggerDTO trigger,
     @Nullable String timeZone,
-    @Nullable UUID agentId,
+    @Nullable Long agentId,
     @Nullable ChatSpaceScheduleTargetDTO target) {}
