@@ -378,7 +378,7 @@ exec "${realMv}" "$@"
   }
 
   function exitingLockHelper(fixture, fault) {
-    const afterPrepared = fault !== 'readiness'
+    const waitForSignal = fault !== 'readiness'
     const binary = path.join(fixture.root, 'exiting-helper')
     copyFileSync(path.join(fixture.envRoot, 'lib/kk-cli'), `${binary}.delegate`)
     writeExecutable(binary, `#!/bin/sh
@@ -392,13 +392,14 @@ case "$1" in
       exit 0
     fi
     echo locked
-    ${afterPrepared ? 'read -r signal && [ "$signal" = prepared ] || exit 1' : ':'} ;;
+    ${waitForSignal ? 'read -r signal && [ "$signal" = prepared ] || exit 1' : ':'} ;;
   *) exec "${binary}.delegate" "$@" ;;
 esac
 `)
     addUpdateRelease(fixture, binary)
     // Run these shims in the installer shell so wait can reap its own child.
     const shims = path.join(fixture.root, 'lock-shims.bash')
+    if (fault === 'mkdir') return { BASH_ENV: shims }
     writeFileSync(shims, ['prepared', 'candidate-pending'].includes(fault) ? `
 lose_lock() {
   echo prepared >&9 && wait "$HELPER_PID" || exit 2
@@ -407,7 +408,7 @@ lose_lock() {
 }
 trap lose_lock USR1
 sync() { :; }
-` : afterPrepared ? `
+` : waitForSignal ? `
 sync() {
   grep -q '^1|prepared|' "$FAKE_CARD_WORK/managed-transaction" || return 1
   echo prepared >&9 || return 1
@@ -422,6 +423,33 @@ grep() {
 sync() { return 1; }
 `)
     return { BASH_ENV: shims }
+  }
+
+  for (const [step, suffix, target] of [
+    ['archive copy', '', 'archive.tar.gz'],
+    ['archive extraction', '/lib', 'lib/kk-cli'],
+  ]) {
+    it(`preserves successor staging on lock loss before ${step}`, () =>
+      withUpgrade(({ fixture, update }) => {
+        const env = exitingLockHelper(fixture, 'mkdir')
+        writeFileSync(env.BASH_ENV, `
+mkdir() {
+  command mkdir "$@" || return 1
+  [ "\${3:-}" = "$FAKE_CARD_WORK${suffix}" ] || return 0
+  echo prepared >&9 && wait "$HELPER_PID" || exit 2
+  rm -rf "$FAKE_CARD_WORK"
+  command mkdir -p "$FAKE_CARD_WORK/lib"
+  cp "$DOWNLOADED_ARCHIVE" "$FAKE_CARD_WORK/archive.tar.gz"
+  echo successor > "$FAKE_CARD_WORK/${target}"
+}
+`)
+        const result = update(env)
+        assert.equal(result.status, 1, result.stderr)
+        assert.match(result.stderr, /安装操作锁已失效/)
+        assertReleased(fixture)
+        const staged = readFileSync(path.join(fixture.envRoot, '.work', target))
+        assert.ok(staged.equals(Buffer.from('successor\n')), `unexpected ${step}`)
+      }))
   }
 
   for (const phase of ['prepared', 'candidate-pending']) {

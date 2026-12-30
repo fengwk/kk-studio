@@ -799,10 +799,14 @@ stage_program() {
   rm -rf "$WORK_DIR" || fail "无法清理旧暂存区。"
   require_install_lock
   mkdir -m 0700 "$WORK_DIR" || fail "无法在卡片目录创建暂存区。"
+  # 仅在检查点确认锁助手存活，不能阻止命令执行途中失锁。
+  require_install_lock
   cp "$DOWNLOADED_ARCHIVE" "$WORK_DIR/archive.tar.gz" || fail "无法复制发行归档到暂存区。"
   require_install_lock
   chmod 0600 "$WORK_DIR/archive.tar.gz"
+  require_install_lock
   mkdir -m 0700 "$WORK_DIR/lib" || fail "无法创建暂存程序目录。"
+  require_install_lock
   tar -xzf "$WORK_DIR/archive.tar.gz" -C "$WORK_DIR/lib" ||
     fail "无法在卡片暂存区解包发行归档。"
   require_install_lock
