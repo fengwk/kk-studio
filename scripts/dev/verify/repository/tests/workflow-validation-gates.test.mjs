@@ -251,7 +251,7 @@ test('Docker pull requests reuse Java and Web gates without entering the publish
   }
   assert.match(validate, /path: runtime\/cache\/ide-static\n\s+key: ide-static-\$\{\{ hashFiles\('environment\/runtime-manifest\.json', 'scripts\/dev\/lib\/stage-ide-static\.mjs'\) \}\}/)
   assert.match(validate, /scripts\/dev\/package-distribution\.sh --all-modules/)
-  assert.match(validate, /jacoco:merge@merge-chat-space-coverage jacoco:check@check-chat-space-merged-coverage/)
+  assert.match(validate, /jacoco:merge@merge-studio-coverage jacoco:check@check-studio-merged-coverage/)
   assert.match(validate, /-Dtest=WebApplicationStartupSubprocessTest/)
   assert.match(validate, /name: Stage the verified distribution artifact\n        if: github\.event_name != 'pull_request'\n/)
   assert.match(validate, /name: Upload the verified distribution artifact\n        if: github\.event_name != 'pull_request'\n        uses: actions\/upload-artifact@/)
@@ -300,7 +300,7 @@ test('parallel Java gates merge all shards before handing the smoke-tested JAR t
   assert.match(shard, /-Dspotless\.check\.skip=true -Dcheckstyle\.skip=true -Djacoco\.haltOnFailure=false/)
   assert.match(validate, /permissions:\n      actions: read\n      contents: read/)
   assert.match(validate, /-Dtest=WebApplicationStartupSubprocessTest[^\n]*\n[^\n]*-Djacoco\.skip=true/)
-  assert.match(validate, /wait-java-shards\.mjs[\s\S]*pattern: java-shard-\*[\s\S]*merge-java-coverage\.mjs[\s\S]*jacoco:check@check-merged-line-coverage[\s\S]*jacoco:check@check-chat-space-merged-coverage[\s\S]*Upload the verified distribution artifact/)
+  assert.match(validate, /wait-java-shards\.mjs[\s\S]*pattern: java-shard-\*[\s\S]*merge-java-coverage\.mjs[\s\S]*jacoco:check@check-merged-line-coverage[\s\S]*jacoco:check@check-studio-merged-coverage[\s\S]*Upload the verified distribution artifact/)
   assert.doesNotMatch(validate, /jacoco:check@[^\n]*-Djacoco\.haltOnFailure=false/)
   assert.match(publish, /name: build and push image/)
   assert.match(publish, /needs:\n      - preflight\n      - repository_tests\n      - frontend_coverage\n      - validate\n      - java_shard\n      - validate_frontend\n      - frontend_browser\n      - daemon_ci/)

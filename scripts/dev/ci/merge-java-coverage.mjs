@@ -7,7 +7,7 @@ import { matchesSurefireName } from './plan-java-shards.mjs'
 
 const SCRIPT = fileURLToPath(import.meta.url)
 const SHARED_CHECK_ID = 'check-merged-line-coverage'
-const CHAT_SPACE_CHECK_ID = 'check-chat-space-merged-coverage'
+const STUDIO_CHECK_ID = 'check-studio-merged-coverage'
 const SHARD_NAMES = Array.from({ length: SHARD_COUNT }, (_, index) => `java-shard-${index + 1}`)
 
 function parseModules(pom) {
@@ -66,7 +66,7 @@ export function inspectReactor(root) {
     }
     const pom = readFileSync(pomPath, 'utf8').replace(/<!--[\s\S]*?-->/gu, '')
     for (const id of checkExecutionIds(pom)) {
-      if (normalized === 'studio' && id === CHAT_SPACE_CHECK_ID) {
+      if (normalized === 'studio' && id === STUDIO_CHECK_ID) {
         coverageChecks.push(normalized)
         continue
       }

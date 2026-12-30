@@ -6,6 +6,21 @@ import { spawnSync } from 'node:child_process'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { javaStringLiterals, stripJavaCommentsAndLiterals } from '../rules/support/java.mjs'
+import { tableOwner } from '../rules/tables.mjs'
+
+test('table ownership follows domain boundaries, not partial words', () => {
+  const studio = 'server/studio/src/main/java/fun/fengwk/kkstudio/studio'
+  const platform = 'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform'
+  for (const table of ['space', 'space_member', 'schedule', 'schedule_creation', 'schedule_run', 'workbench_tab']) {
+    assert.equal(tableOwner(table), studio, table)
+  }
+  assert.equal(tableOwner('spaceship'), undefined)
+  assert.equal(tableOwner('agent_share'), `${platform}/catalog/definition`)
+  assert.equal(tableOwner('skill_package'), `${platform}/catalog/skill`)
+  for (const table of ['environment_share', 'environment_skill_package', 'mcp_server']) {
+    assert.equal(tableOwner(table), `${platform}/environment`, table)
+  }
+})
 
 const CHECK_SCRIPT = fileURLToPath(new URL('../check.mjs', import.meta.url))
 
@@ -94,6 +109,20 @@ test('HTTP and execution entry points delegate persistence and transaction bound
   }
 })
 
+test('Studio and IDE reject peer dependencies even in test scope', () => {
+  const root = createRoot({
+    'server/studio/pom.xml': mavenPom('product', mavenDependencies('ide').replace('</dependency>', '<scope>test</scope></dependency>')),
+    'server/ide/pom.xml': mavenPom('ide', mavenDependencies('product').replace('</dependency>', '<scope>test</scope></dependency>')),
+  })
+  try {
+    const messages = diagnostics(root)
+    assert.ok(messages.includes('server/studio/pom.xml: server/studio must not depend on kk-studio-ide'))
+    assert.ok(messages.includes('server/ide/pom.xml: server/ide must not depend on kk-studio-product'))
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 const mavenGroup = 'fun.fengwk.kk-studio'
 const mavenArtifact = (name) => `<artifactId>kk-studio-${name}</artifactId>`
 const mavenParent = (name, relativePath = '') =>
@@ -107,8 +136,7 @@ test('Maven boundary checks project/profile declarations and declared parents, n
     'server/pom.xml': mavenPom('parent', `<groupId>${mavenGroup}</groupId><version>1.0.0</version><packaging>pom</packaging>
       <dependencyManagement>${mavenDependencies('harness-runtime')}</dependencyManagement>
       <profiles><profile><id>inherited</id>${mavenDependencies('common', 'schema', 'harness-model')}</profile></profiles>`),
-    'server/apps/pom.xml': mavenPom('apps', `${mavenParent('parent')}<packaging>pom</packaging>${mavenDependencies('ide')}`),
-    'server/studio/pom.xml': mavenPom('chat-space', `${mavenParent('parent', '<relativePath>../../pom.xml</relativePath>')}`),
+    'server/studio/pom.xml': mavenPom('product', mavenParent('parent', '<relativePath>../pom.xml</relativePath>')),
     'server/web/pom.xml': mavenPom('web', mavenParent('parent')),
     'server/web/src/main/java/example/Marker.java': 'package example; class Marker {}',
     'server/plugins/pom.xml': mavenPom('plugins', `${mavenParent('parent')}<packaging>pom</packaging>${mavenDependencies('mux')}`),
@@ -508,7 +536,7 @@ test('table ownership includes every production module, but not test fixtures', 
 })
 
 test('table ownership guard restricts durable_work direct reads to Platform L3 read models', () => {
-  // Test intent: only Platform L3 read models may join durable_work directly; L2/apps must use the work read contract.
+  // Test intent: only Platform L3 read models may join durable_work directly; L2/products must use the work read contract.
   const platformDir = 'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform'
   const root = createRoot({
     'server/schema/src/main/resources/db/migration/V1__schema.sql': schema,
@@ -566,7 +594,7 @@ class IdeWorkRead {
     assert.equal(
       messages.some((message) => message.includes('ChatSpaceWorkRead.java')),
       true,
-      'work-dependent apps must not read durable_work directly even for domain joins',
+      'work-dependent products must not read durable_work directly even for domain joins',
     )
     assert.equal(
       messages.some((message) =>

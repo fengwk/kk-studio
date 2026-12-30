@@ -30,7 +30,7 @@ Controller 与 Execution Operation 解析请求、传入受信身份并转换响
 Server 的 Maven 依赖从上层指向下层（L5 → L1），但不能仅凭层号添加依赖。先查[模块直接依赖清单](../../scripts/dev/verify/repository/rules/modules.mjs)，再查包级限制。
 
 - **Web 是唯一组合根**，负责把接口和实现装配在一起。Schema 和插件实现用 `runtime` 作用域。Web 生产代码不直接导入插件实现，不动态发现插件；只有[装配规则](../../scripts/dev/verify/repository/rules/composition.mjs)指定的文件可按类型导入指定 Harness 私有实现。全仓禁用 LangChain4j。
-- **Platform 不依赖应用模块**。例如，Platform 需要协作空间数据时，定义由外部实现的服务接口（SPI）并负责空间授权。ChatSpace 实现接口、存储关系，Web 装配两者。不要让 Platform 反向依赖 `server/apps/*`。
+- **Platform 不依赖应用模块**。例如，Platform 需要协作空间数据时，定义由外部实现的服务接口（SPI）并负责空间授权。Studio 实现接口、存储关系，Web 装配两者。[Studio](../../server/studio)（`kk-studio-product`）与 [IDE](../../server/ide)（`kk-studio-ide`）同层，生产与测试都不能相互依赖。
 - **插件在构建时接入**。工具和连接检查通过公开插件 SPI 提供。插件的仓库内依赖限于 `platform-plugin-api` 和 `common`，工具契约也从允许的包取得，不能另引 Harness Runtime 或 Platform Runtime。
 
 ### 在 Platform 或 Harness 中移动 Java 类

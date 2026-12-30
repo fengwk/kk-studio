@@ -405,11 +405,11 @@ jobs:
           set -euo pipefail
           projects="$(node scripts/dev/ci/merge-java-coverage.mjs "$RUNNER_TEMP/java-coverage")"
           env JAVA_HOME="$JAVA_HOME" mvn -f server/pom.xml -B -ntp -pl "$projects" jacoco:check@check-merged-line-coverage
-      - name: Check ChatSpace coverage including web integration tests
+      - name: Check Studio coverage including web integration tests
         run: |
           test -s server/web/target/jacoco.exec
           env JAVA_HOME="$JAVA_HOME" mvn -f server/pom.xml -B -ntp -pl studio \
-            jacoco:merge@merge-chat-space-coverage jacoco:check@check-chat-space-merged-coverage
+            jacoco:merge@merge-studio-coverage jacoco:check@check-studio-merged-coverage
       - name: Upload the verified distribution artifact
         if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

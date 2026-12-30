@@ -442,7 +442,7 @@ test('module boundary guard rejects a harness driver depending on the platform r
 })
 
 test('module boundary guard rejects platform depending on an app in isolation', () => {
-  // Test intent: platform never depends on apps; an app dependency must fail closed.
+  // Test intent: platform never depends on products; an app dependency must fail closed.
   const mirrorRoot = createRepositoryMirror()
   try {
     const mirrorPlatform = path.join(mirrorRoot, 'server/platform')
@@ -739,14 +739,16 @@ test('schema column and reference description guards fail closed on drift or bar
     // 1. Renaming a column in a documented SQL table fails with both missing and unknown column diagnostics.
     const dataModelPath = path.join(mirrorRoot, 'docs/server/chat-space/data-model.md')
     const original = readFileSync(dataModelPath, 'utf8')
-    const columnRow = /^\| `default_for_user_id` \| `bigint` \|/gmu
-    assert.equal([...original.matchAll(columnRow)].length, 1, 'expected exactly one space default-space user column')
-    const mutatedColumn = original.replace(columnRow, '| `default_for_user_id_typo` | `bigint` |')
+    const space = original.match(/^### `space`\n[\s\S]*?(?=^### )/mu)?.[0]
+    assert.ok(space, 'expected space table section')
+    const columnRow = /^\| `id` \| `bigint` \|/gmu
+    assert.equal([...space.matchAll(columnRow)].length, 1, 'expected exactly one space ID column')
+    const mutatedColumn = original.replace(space, space.replace(columnRow, '| `id_typo` | `bigint` |'))
     writeFileSync(dataModelPath, mutatedColumn)
     assert.throws(check, (error) => {
       assert.equal(error.status, 1)
-      assert.ok(error.stderr.includes("docs/server/chat-space/data-model.md: table 'space' missing columns from V1__schema.sql: default_for_user_id"))
-      assert.ok(error.stderr.includes("docs/server/chat-space/data-model.md: table 'space' lists unknown columns not in V1__schema.sql: default_for_user_id_typo"))
+      assert.ok(error.stderr.includes("docs/server/chat-space/data-model.md: table 'space' missing columns from V1__schema.sql: id"))
+      assert.ok(error.stderr.includes("docs/server/chat-space/data-model.md: table 'space' lists unknown columns not in V1__schema.sql: id_typo"))
       return true
     })
 

@@ -83,11 +83,11 @@
                 <groupId>org.jacoco</groupId>
                 <artifactId>jacoco-maven-plugin</artifactId>
                 <executions>
-                    <!-- ChatSpace verify runs before web tests. CI merges this module's execution data
+                    <!-- Studio verify runs before web tests. CI merges this module's execution data
                          with web's after the full reactor verify, so HTTP and cross-module session,
                          tree, share, schedule and revocation paths are gated with both test sets. -->
                     <execution>
-                        <id>merge-chat-space-coverage</id>
+                        <id>merge-studio-coverage</id>
                         <phase>none</phase>
                         <goals>
                             <goal>merge</goal>
@@ -106,7 +106,7 @@
                         </configuration>
                     </execution>
                     <execution>
-                        <id>check-chat-space-merged-coverage</id>
+                        <id>check-studio-merged-coverage</id>
                         <phase>none</phase>
                         <goals>
                             <goal>check</goal>

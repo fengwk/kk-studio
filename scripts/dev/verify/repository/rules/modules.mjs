@@ -5,9 +5,9 @@ import { internalMavenGroup, pomDependencies } from './support/maven.mjs'
 import { isWithin, relativeFromRoot, walkFiles } from './support/repository.mjs'
 
 /**
- * Maven 模块与分层：apps -> platform -> harness -> common。表中是每个模块允许声明的内部生产依赖（artifactId 去掉
+ * Maven 模块与分层：studio / ide -> platform -> harness -> common。表中是每个模块允许声明的内部生产依赖（artifactId 去掉
  * `kk-studio-` 前缀；产品之间在任何 scope 下均互不依赖，其余 test scope 依赖不受此表限制）；
- * platform 与 harness 不在生产中依赖 apps，platform-runtime 装配 agent-builtin，web 是唯一应用组合根（`null`）。
+ * platform 与 harness 不在生产中依赖产品模块，platform-runtime 装配 agent-builtin，web 是唯一应用组合根（`null`）。
  */
 const mavenRoot = 'server'
 export const moduleDependencies = {
@@ -142,8 +142,7 @@ export function checkModuleBoundaries(context) {
         continue
       }
       if (dependency.scope === 'test') {
-        const currentApp = modulePath.startsWith('server/apps/') ? modulePath.split('/')[2] : null
-        if (currentApp && name !== currentApp && Object.hasOwn(moduleDependencies, `server/apps/${name}`)) {
+        if ((modulePath === 'server/studio' && name === 'ide') || (modulePath === 'server/ide' && name === 'product')) {
           context.addError(`${dependency.pomPath}: ${modulePath} must not depend on ${dependency.artifactId}`)
         }
         continue

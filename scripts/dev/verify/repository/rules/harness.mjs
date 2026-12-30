@@ -4,7 +4,7 @@ import { javaImports, javaImportsForFile, mainJavaFiles } from './support/java.m
 import { fileLines, isWithin, relativeFromRoot, walkFiles } from './support/repository.mjs'
 
 /**
- * Harness 的内部实现不是上层契约：平台业务包、apps 与 plugins 只可使用 api/spi 与文档声明的公开包；
+ * Harness 的内部实现不是上层契约：平台业务包、studio、ide 与 plugins 只可使用 api/spi 与文档声明的公开包；
  * 存储端口只供平台引擎适配包与 web 组合根使用，Builtin 存储端口只供 platform.harness.builtin 使用。
  */
 const harnessPublicPrefixes = [
@@ -43,7 +43,7 @@ function harnessStoreAllowed(relativePath) {
 }
 
 export function checkHarnessPackageAccess(context) {
-  for (const relativePath of mainJavaFiles(context, ['server/apps', 'server/plugins', 'server/platform'])) {
+  for (const relativePath of mainJavaFiles(context, ['server/studio', 'server/ide', 'server/plugins', 'server/platform'])) {
     const isPlatform = relativePath.startsWith('server/platform/')
     const isPlatformHarness = isWithin(relativePath, platformHarnessRoot)
     const isBuiltinAdapter = isWithin(relativePath, platformHarnessBuiltinRoot)
