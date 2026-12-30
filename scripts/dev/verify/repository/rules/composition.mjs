@@ -1,8 +1,8 @@
 import { existsSync } from 'node:fs'
 import path from 'node:path'
-import { javaImports, mainJavaFiles } from './support/java.mjs'
-import { pomDependencies } from './support/maven.mjs'
-import { fileLines, relativeFromRoot, walkFiles, walkRepositoryFiles } from './support/repository.mjs'
+import { javaImports, mainJavaFiles, stripJavaCommentsAndLiterals } from './support/java.mjs'
+import { internalMavenGroup, pomDependencies } from './support/maven.mjs'
+import { fileLines, lineNumberAt, relativeFromRoot, walkFiles, walkRepositoryFiles } from './support/repository.mjs'
 
 /**
  * web 是唯一应用组合根：生产源码只可接触公开的 Harness 契约包与声明过的组合根类型；Plugin 实现必须保持 runtime 可选，
@@ -49,7 +49,8 @@ const webForbiddenImportPrefixes = [
 
 const webPluginImportPrefix = 'fun.fengwk.kkstudio.plugin.'
 const webControllerSourcePrefix = 'server/web/src/main/java/fun/fengwk/kkstudio/web/controller/'
-const webHarnessProcessorPrefix = 'fun.fengwk.kkstudio.harness.runtime.processor.'
+const restControllerAnnotation = /@\s*(?:org\.springframework\.web\.bind\.annotation\.)?RestController\b/u
+const webHarnessProcessorReference = /\bfun\s*\.\s*fengwk\s*\.\s*kkstudio\s*\.\s*harness\s*\.\s*runtime\s*\.\s*processor\s*\./gu
 const webForbiddenPomArtifacts = ['kk-studio-common']
 const webRequiredPomArtifacts = [
   'kk-studio-platform-plugin-api',
@@ -103,14 +104,17 @@ export function checkWebArchitecture(context) {
   if (!existsSync(path.join(context.root, pomPath))) {
     context.addError(`missing web pom: ${pomPath}`)
   } else {
-    const artifacts = new Set(pomDependencies(context, pomPath).map((dependency) => dependency.artifactId))
-    for (const artifact of webForbiddenPomArtifacts) {
-      if (artifacts.has(artifact)) {
-        context.addError(`${pomPath}: direct dependency ${artifact} is forbidden in any scope`)
+    const dependencies = pomDependencies(context, pomPath)
+    for (const dependency of dependencies) {
+      if (webForbiddenPomArtifacts.includes(dependency.artifactId)) {
+        context.addError(`${dependency.pomPath}: web dependency ${dependency.artifactId} is forbidden in any scope`)
       }
     }
+    const directArtifacts = new Set(dependencies
+      .filter((dependency) => dependency.pomPath === pomPath && !dependency.profiled && dependency.groupId === internalMavenGroup)
+      .map((dependency) => dependency.artifactId))
     for (const artifact of webRequiredPomArtifacts) {
-      if (!artifacts.has(artifact)) {
+      if (!directArtifacts.has(artifact)) {
         context.addError(`${pomPath}: composition root must declare direct dependency ${artifact}`)
       }
     }
@@ -136,13 +140,12 @@ export function checkWebArchitecture(context) {
         context.addError(`${relativePath}: must not discover plugins dynamically (${token})`)
       }
     }
-    if (relativePath.startsWith(webControllerSourcePrefix)) {
-      for (const [index, line] of source.split('\n').entries()) {
-        if (line.includes(webHarnessProcessorPrefix)) {
-          context.addError(
-            `${relativePath}:${index + 1}: controllers must not depend on Harness runtime processors`,
-          )
-        }
+    const code = stripJavaCommentsAndLiterals(source)
+    if (relativePath.startsWith(webControllerSourcePrefix) || restControllerAnnotation.test(code)) {
+      for (const match of code.matchAll(webHarnessProcessorReference)) {
+        context.addError(
+          `${relativePath}:${lineNumberAt(code, match.index)}: controllers must not depend on Harness runtime processors`,
+        )
       }
     }
     const sql = source.match(webBusinessSqlPattern)

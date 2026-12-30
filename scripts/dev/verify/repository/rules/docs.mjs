@@ -294,28 +294,7 @@ export function checkHeadings(context) {
 }
 
 export function checkLinks(context) {
-  for (const relativePath of markdownSurfaces.filter((candidate) => candidate.startsWith('docs/'))) {
-    const source = context.read(relativePath)
-    for (const destination of markdownLinks(source)) {
-      const absoluteTarget = localLinkPath(context, relativePath, destination)
-      if (absoluteTarget === false) {
-        context.addError(`${relativePath}: invalid relative link ${destination}`)
-      } else if (absoluteTarget !== null && !existsSync(absoluteTarget)) {
-        context.addError(`${relativePath}: broken relative link ${destination}`)
-      }
-    }
-  }
-
-  const topLevelLinkSurfaces = [
-    'README.md',
-    'scripts/README.md',
-    'docs/README.md',
-    ...devDocuments.map((name) => `docs/dev/${name}`),
-    'docs/operations/deployment.md',
-    'deploy/local/README.md',
-    'deploy/test/README.md',
-  ]
-  for (const relativePath of topLevelLinkSurfaces) {
+  for (const relativePath of markdownSurfaces) {
     const source = context.read(relativePath)
     for (const destination of markdownLinks(source)) {
       const absoluteTarget = localLinkPath(context, relativePath, destination)

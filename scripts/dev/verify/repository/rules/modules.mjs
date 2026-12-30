@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { javaImports } from './support/java.mjs'
-import { pomDependencies } from './support/maven.mjs'
+import { internalMavenGroup, pomDependencies } from './support/maven.mjs'
 import { isWithin, relativeFromRoot, walkFiles } from './support/repository.mjs'
 
 /**
@@ -131,25 +131,25 @@ export function checkModuleBoundaries(context) {
       continue
     }
     for (const dependency of pomDependencies(context, pomPath)) {
-      if (dependency.groupId !== 'fun.fengwk.kk-studio') {
+      if (dependency.groupId !== internalMavenGroup) {
         continue
       }
       const name = dependency.artifactId.replace(/^kk-studio-/u, '')
       if (allowed === null) {
         if ((name.startsWith('plugin-') || name === 'schema') && dependency.scope !== 'runtime') {
-          context.addError(`${pomPath}: ${dependency.artifactId} must use runtime scope`)
+          context.addError(`${dependency.pomPath}: ${dependency.artifactId} must use runtime scope for ${modulePath}`)
         }
         continue
       }
       if (dependency.scope === 'test') {
         const currentApp = modulePath.startsWith('server/apps/') ? modulePath.split('/')[2] : null
         if (currentApp && name !== currentApp && Object.hasOwn(moduleDependencies, `server/apps/${name}`)) {
-          context.addError(`${pomPath}: ${modulePath} must not depend on ${dependency.artifactId}`)
+          context.addError(`${dependency.pomPath}: ${modulePath} must not depend on ${dependency.artifactId}`)
         }
         continue
       }
       if (!allowed.includes(name)) {
-        context.addError(`${pomPath}: ${modulePath} must not depend on ${dependency.artifactId}`)
+        context.addError(`${dependency.pomPath}: ${modulePath} must not depend on ${dependency.artifactId}`)
       }
     }
   }
