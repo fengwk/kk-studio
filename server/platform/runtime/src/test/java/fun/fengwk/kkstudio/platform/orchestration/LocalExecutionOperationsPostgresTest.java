@@ -100,6 +100,7 @@ class LocalExecutionOperationsPostgresTest {
           });
       var operations =
           new ExecutionOperations(
+              ExecutionTestRequests.grants("READ"),
               id ->
                   store.readSnapshot(
                       tx -> {
@@ -123,12 +124,12 @@ class LocalExecutionOperationsPostgresTest {
                                         nextId(),
                                         environment.value(),
                                         "/fixture",
-                                        null));
+                                        active.turn().agent().agentId()));
                       }),
               List.of(
                   new ExecutionOperations.Operation() {
                     public String name() {
-                      return "space.inspect";
+                      return "space.show";
                     }
 
                     public ExecutionResult execute(ExecutionRequest request) {
@@ -139,7 +140,7 @@ class LocalExecutionOperationsPostgresTest {
                   }));
       var call =
           ExecutionCall.newBuilder()
-              .setOperation("space.inspect")
+              .setOperation("space.show")
               .setExecution(
                   ExecutionIdentity.newBuilder()
                       .setExecutionId(run)

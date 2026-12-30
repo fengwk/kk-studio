@@ -64,6 +64,27 @@ class DirectShareIntegrationTest {
   }
 
   @Test
+  void executionRequiresCurrentShellForBuiltinAndCurrentRecipientGrant() {
+    jdbc.sql("insert into provider(id,owner_user_id,name,kind) values (20,1,'p','openai')")
+        .update();
+    jdbc.sql(
+            "insert into model(id,owner_user_id,name,kind,provider_id,upstream_model_id,config) values (21,1,'m','MODEL',20,'up','{}')")
+        .update();
+    jdbc.sql(
+            "insert into agent(id,owner_user_id,name,driver,default_model_id,cli_permissions) values (12,1,'builtin','builtin',21,'{READ,SHARE}')")
+        .update();
+    tx.executeWithoutResult(status -> agents.share(1L, 12L, 2L));
+    assertThat(agents.effectiveCliPermissions(1L, 11L, true)).containsExactly("READ", "SHARE");
+    assertThat(agents.effectiveCliPermissions(2L, 12L)).containsExactly("READ");
+    assertThat(agents.effectiveCliPermissions(2L, 12L, true)).isEmpty();
+    jdbc.sql("update agent set tools = '{shell}' where id = 12").update();
+    assertThat(agents.effectiveCliPermissions(2L, 12L, true)).containsExactly("READ");
+    assertThat(agents.effectiveCliPermissions(3L, 12L, true)).isEmpty();
+    jdbc.sql("update agent set cli_permissions = '{SHARE}' where id = 12").update();
+    assertThat(agents.effectiveCliPermissions(2L, 12L, true)).isEmpty();
+  }
+
+  @Test
   void onlyRecipientCanChooseWithinLiveCeiling() {
     tx.executeWithoutResult(
         status -> {

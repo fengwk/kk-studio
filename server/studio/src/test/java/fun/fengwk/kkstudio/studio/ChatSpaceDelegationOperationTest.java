@@ -47,7 +47,7 @@ class ChatSpaceDelegationOperationTest {
 
   private final Execution execution =
       new Execution(
-          nextId(), nextId(), nextId(), nextId(), nextId(), nextId(), nextId(), "/work", null);
+          nextId(), nextId(), nextId(), nextId(), nextId(), nextId(), nextId(), "/work", nextId());
 
   private final ExecutionSessionForkOperation fork =
       new ExecutionSessionForkOperation(service, JSON);
@@ -285,7 +285,11 @@ class ChatSpaceDelegationOperationTest {
 
   @Test
   void rejectsPluginTransferBeforeDelegation() {
-    var handler = new ExecutionOperations(id -> Optional.of(execution), List.of(create));
+    var handler =
+        new ExecutionOperations(
+            ExecutionTestRequests.grants("COLLABORATE"),
+            id -> Optional.of(execution),
+            List.of(create));
     var call =
         ExecutionCall.newBuilder()
             .setOperation(create.name())

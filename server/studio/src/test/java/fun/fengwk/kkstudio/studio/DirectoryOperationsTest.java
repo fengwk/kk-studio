@@ -47,13 +47,14 @@ class DirectoryOperationsTest {
           ChatSpaceTestIds.nextId(),
           ChatSpaceTestIds.nextId(),
           "/work",
-          null);
+          ChatSpaceTestIds.nextId());
   private final DirectoryOperations operations =
       new DirectoryOperations(
           new ExecutionTransactions(manager, directory, sessions, mock(ChatSpaceSchedules.class)),
           json);
   private final ExecutionOperations handler =
       new ExecutionOperations(
+          ExecutionTestRequests.grants("ORGANIZE", "DELETE"),
           lookup,
           List.of(
               operations.sessionMove(),

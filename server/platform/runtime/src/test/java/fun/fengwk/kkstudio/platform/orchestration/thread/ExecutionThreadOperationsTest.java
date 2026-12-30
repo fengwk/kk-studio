@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.platform.orchestration.thread;
 import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
@@ -62,6 +61,7 @@ import fun.fengwk.kkstudio.platform.harness.store.HarnessThreadTreeActorQuery;
 import fun.fengwk.kkstudio.platform.harness.thread.query.EnvironmentWaitProjectionService;
 import fun.fengwk.kkstudio.platform.harness.thread.query.UsageCostProjectionService;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionTestRequests;
 
 import java.time.Instant;
 import java.util.Collections;
@@ -131,6 +131,7 @@ class ExecutionThreadOperationsTest {
     when(services.getObject()).thenReturn(threads);
     operations =
         new ExecutionOperations(
+            ExecutionTestRequests.grants("READ", "COLLABORATE"),
             executions,
             List.of(
                 new ExecutionThreadJobsOperation(services, scope, JSON),
@@ -148,13 +149,14 @@ class ExecutionThreadOperationsTest {
   @Test
   void rejectsNoncanonicalOperandsAndWrongShapeBeforeBusiness() {
     String thread = TARGET.toString();
-    invalid("settings", "--json");
+    assertForbidden(call("settings", "--json"));
     invalid("jobs", thread, "--detail", "true");
     invalid("compact", thread, "--head", "0" + HEAD);
     invalid("compact", "--head", HEAD.toString(), thread);
     invalid("abandon", thread, "--execution", HEAD.toString(), "--expect-version", "00");
-    invalid("yolo", thread, "--enabled", "FALSE", "--expect-version", "0");
-    invalid("yolo", thread, "--enabled", "false", "--expect-version", "9223372036854775808");
+    assertForbidden(call("yolo", thread, "--enabled", "FALSE", "--expect-version", "0"));
+    assertForbidden(
+        call("yolo", thread, "--enabled", "false", "--expect-version", "9223372036854775808"));
     invalid("cancel-job", thread, "--control", TARGET_CONTROL.toString(), "--job", "native:12");
     invalid(
         "cancel-job", thread, "--control", TARGET_CONTROL.toString(), "--control", JOB.toString());
@@ -320,25 +322,14 @@ class ExecutionThreadOperationsTest {
   }
 
   @Test
-  void yoloCannotEnableEvenOnAnotherAgentsBranchButCanDisableWithTargetCas() {
+  void yoloIsNotAPublicOperationEvenWhenAHandlerIsRegistered() {
     for (Long thread : List.of(SOURCE, TARGET)) {
-      var denied =
-          data(call("yolo", thread.toString(), "--enabled", "true", "--expect-version", "0"));
-      assertThat(denied.path("code").asString()).isEqualTo("YOLO_ENABLE_REQUIRES_USER");
-      assertThat(denied.path("outcome").asString()).isEqualTo("NOT_STARTED");
+      for (String enabled : List.of("true", "false")) {
+        assertForbidden(
+            call("yolo", thread.toString(), "--enabled", enabled, "--expect-version", "0"));
+      }
     }
     verifyNoInteractions(runtime, turnAuthorization);
-    var targetTurn = turn(ACTOR);
-    when(runtime.findActiveTurn(TARGET)).thenReturn(Optional.of(targetTurn));
-    when(runtime.setTurnYolo(TARGET, TARGET_CONTROL, ACTOR, false, 0L)).thenReturn(thread(null));
-    assertThat(
-            data(call("yolo", TARGET.toString(), "--expect-version", "0", "--enabled", "false"))
-                .path("yoloEnabled")
-                .asBoolean())
-        .isFalse();
-    verify(turnAuthorization).lockActive(ACTOR, TARGET, targetTurn);
-    verify(runtime).setTurnYolo(TARGET, TARGET_CONTROL, ACTOR, false, 0L);
-    verify(runtime, never()).setThreadYolo(any(), any(), eq(false), anyLong());
   }
 
   private void visible(Long id, Long session) {

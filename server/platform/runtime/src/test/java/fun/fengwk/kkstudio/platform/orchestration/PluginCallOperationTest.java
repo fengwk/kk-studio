@@ -240,6 +240,7 @@ class PluginCallOperationTest {
     Long executionId = 9_007_199_254_740_993L;
     var dispatch =
         new ExecutionOperations(
+            ExecutionTestRequests.grants("COLLABORATE"),
             id ->
                 executionId.equals(id) && authorized.get()
                     ? Optional.of(execution)
@@ -1018,6 +1019,6 @@ class PluginCallOperationTest {
 
   private ExecutionLookup.Execution execution(Long owner, Long turn) {
     return new ExecutionLookup.Execution(
-        turn, owner, session, session, nextId(), nextId(), nextId(), "/tmp", null);
+        turn, owner, session, session, nextId(), nextId(), nextId(), "/tmp", nextId());
   }
 }

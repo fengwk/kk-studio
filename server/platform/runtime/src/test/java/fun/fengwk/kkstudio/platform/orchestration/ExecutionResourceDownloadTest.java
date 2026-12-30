@@ -40,7 +40,7 @@ import java.util.UUID;
 import java.util.function.Function;
 
 class ExecutionResourceDownloadTest {
-  private final Execution execution = new Execution(2L, 3L, 4L, 5L, 6L, 7L, 8L, "/work", null);
+  private final Execution execution = new Execution(2L, 3L, 4L, 5L, 6L, 7L, 8L, "/work", 9L);
   private final UUID token = new UUID(0, 1234);
   private final StorageFileGrants grants = mock(StorageFileGrants.class);
   private final StorageBlobManager blobs = mock(StorageBlobManager.class);
@@ -52,6 +52,7 @@ class ExecutionResourceDownloadTest {
       new ResourceDownloadService(grants, blobs, contents, publisher);
   private final ExecutionOperations operations =
       new ExecutionOperations(
+          ExecutionTestRequests.grants("READ"),
           id -> id.equals(1L) ? active : Optional.empty(),
           List.of(new ExecutionResourceDownload(service, json)));
 

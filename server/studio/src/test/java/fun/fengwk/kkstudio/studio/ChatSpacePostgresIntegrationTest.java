@@ -2773,7 +2773,10 @@ class ChatSpacePostgresIntegrationTest {
     assertNotNull(agentInspect);
     assertNotNull(threadStatus);
     assertNotNull(
-        new ExecutionOperations(id -> Optional.empty(), List.copyOf(operations.values())));
+        new ExecutionOperations(
+            ExecutionTestRequests.grants(),
+            id -> Optional.empty(),
+            List.copyOf(operations.values())));
 
     ObjectMapper json = context.getBean(ObjectMapper.class);
     Execution execution =

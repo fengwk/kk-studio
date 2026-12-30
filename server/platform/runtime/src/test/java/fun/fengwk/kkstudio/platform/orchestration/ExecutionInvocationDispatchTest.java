@@ -38,7 +38,9 @@ class ExecutionInvocationDispatchTest {
         };
     ExecutionCallHandler handler =
         new ExecutionOperations(
-            id -> id.equals(1L) ? Optional.of(active) : Optional.empty(), List.of(operation));
+            ExecutionTestRequests.grants("COLLABORATE"),
+            id -> id.equals(1L) ? Optional.of(active) : Optional.empty(),
+            List.of(operation));
     var call =
         ExecutionCall.newBuilder()
             .setExecution(

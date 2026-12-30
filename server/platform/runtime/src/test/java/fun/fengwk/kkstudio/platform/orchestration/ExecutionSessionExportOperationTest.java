@@ -61,7 +61,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 class ExecutionSessionExportOperationTest {
-  private final Execution execution = new Execution(2L, 3L, 4L, 5L, 6L, 7L, 8L, "/work", null);
+  private final Execution execution = new Execution(2L, 3L, 4L, 5L, 6L, 7L, 8L, "/work", 9L);
   private final Long targetSession = 9L;
   private final ExecutionLookup lookup = mock(ExecutionLookup.class);
   private final ExecutionSessionHistory histories = mock(ExecutionSessionHistory.class);
@@ -81,7 +81,7 @@ class ExecutionSessionExportOperationTest {
                     .setCwd(execution.cwd()))
             .addAllArgs(List.of(args))
             .build();
-    return new ExecutionOperations(lookup, List.of(operation))
+    return new ExecutionOperations(ExecutionTestRequests.grants("READ"), lookup, List.of(operation))
         .handle(EnvironmentId.of(execution.environment()), call);
   }
 

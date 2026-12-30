@@ -220,7 +220,7 @@ class PluginCliDaemonPeerInteropTest {
             nextId(),
             ENVIRONMENT.value(),
             cwd,
-            null);
+            nextId());
     byte[] uploadContent = "uploaded input\n".getBytes(StandardCharsets.UTF_8);
     byte[] downloadContent = "downloaded artifact\n".getBytes(StandardCharsets.UTF_8);
     var uploadedContent = new AtomicReference<byte[]>();
@@ -305,6 +305,7 @@ class PluginCliDaemonPeerInteropTest {
               new PluginCallService(catalog, pluginRegistry, json, storage, ledger), json);
       ExecutionCallHandler calls =
           new ExecutionOperations(
+              ExecutionTestRequests.grants("READ", "COLLABORATE"),
               id -> EXECUTION_ID.equals(id) ? Optional.of(admittedExecution) : Optional.empty(),
               List.of(
                   new PluginListOperation(
