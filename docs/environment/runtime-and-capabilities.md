@@ -89,7 +89,7 @@ bridge 输出帧支持 `session`、`text`、`thinking`、`tool`、`step`、`job`
 
 `ended` 是唯一终止帧。Daemon 自身的启动或监管失败也用 `ended` 和 `outcome{kind: "failed", code, message}` 表示。终止事实与退出证据分别保留。
 
-追加输入的 `steer` 将控制请求的 `request_id` 原样传为 bridge 的 `requestId`。停止单个后台任务使用 `stop_job{jobId}`，任务 ID 非空且不超过 256 字节；只有原生会话报告 `stopJob` 能力时才发送，否则返回 `UNSUPPORTED_CAPABILITY`。审批决定使用 `approve{approvalId, decision, reason}`，要求会话报告 `approve` 能力；审批 ID 非空且不超过 256 字节，原因不超过 4 KiB。它不登记控制回执，可以重复发送。断线后可用同一请求 ID 只查回执，避免重复投递。校验和重试限制见[本地运行控制](spec.md#本地运行控制)。
+追加输入的 `steer` 将控制请求的 `request_id` 原样传为 bridge 的 `requestId`。停止单个后台任务使用 `stop_job{jobId}`，任务 ID 非空且不超过 256 字节；只有原生会话报告 `stopJob` 能力时才发送，否则返回 `UNSUPPORTED_CAPABILITY`。审批决定要求会话报告 `approve` 能力。Daemon 将控制协议的 `approvalId` 放入 bridge 命令 `approve{requestId, decision, reason}` 的 `requestId`。审批 ID 非空且不超过 256 字节，原因不超过 4 KiB。审批不登记控制回执，重复发送已关闭的请求不会再次执行决定。只有 `answer` 和 `steer` 可以在断线后用原请求 ID 只查回执。校验和重试限制见[本地运行控制](spec.md#本地运行控制)。
 
 启动计划的用户输入不包含平台提醒或历史交接。平台提醒及交接文件引用单独放在 `freshSessionPrefix`，由 bridge 仅在新建原生会话时拼接；恢复成功的会话不消费此前缀。运行时探测的 `permissionMode` 可以为空，不把未知权限方式推断成任何默认模式。
 

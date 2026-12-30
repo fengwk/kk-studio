@@ -15,7 +15,7 @@ block-beta
   Col["建表约定与字段文档检查"]
   S["构建期插件 SPI 隔离"]
   DAG["文档布局 / 链接与三角色 DAG<br>参考说明与源码路径"]
-  H["Harness 边界<br>包访问 / 分层 / Catalog<br>压缩 / 执行准入"]
+  H["Harness 边界<br>包访问 / 分层 / 压缩 / 执行准入<br>Driver 历史与提示模板归属"]
   W["Web 与 Platform 组合边界<br>唯一组合根 / 禁用 LangChain4j"]
   E["Environment Go 四层依赖检查"]:2
   Q["结构与代码卫生<br>包根 / package-info / 唯一包<br>虚拟线程 / 会话残留 / 发布守卫"]:2

@@ -336,7 +336,7 @@ block-beta
 | `relay_only` | `boolean` | `NOT NULL`，默认 `false` | 仅 Environment 所有者允许 P2P 连接；其他用户只能通过 relay |
 | `registration_token_hash` | `char(64)` | 可空 | Daemon 握手准入注册凭证的 SHA-256（小写十六进制）；明文只在创建、轮换与安装脚本中出现一次，不落库 |
 | `config` | `jsonb` | `NOT NULL` | 该卡片的完整 Daemon 配置（JSON object）；Studio 数据库是唯一权威 |
-| `bind_code_hash` | `char(64)` | 可空 | 一次性绑定 code 的 SHA-256；与 bind_code_expires_at 成对出现，兑换或配置变更后清空 |
+| `bind_code_hash` | `char(64)` | 可空 | 一次性绑定码的 SHA-256；与 bind_code_expires_at 成对出现，重新签发时替换，兑换成功或软删除时清空 |
 | `bind_code_expires_at` | `timestamptz(3)` | 可空 | 绑定 code 的数据库时间失效点（有效期 30 分钟） |
 | `deleted_at` | `timestamptz(3)` | 可空 | 软删除时间；为空表示活跃卡片。仍被其他记录引用或仍有待执行任务要求该环境时改为软删除，并释放名称唯一约束 |
 | `version` | `bigint` | `NOT NULL`，默认 `0` | CAS 乐观锁版本：非负，从 0 开始，每次显式更新 +1；同时是完整配置快照版本 |
