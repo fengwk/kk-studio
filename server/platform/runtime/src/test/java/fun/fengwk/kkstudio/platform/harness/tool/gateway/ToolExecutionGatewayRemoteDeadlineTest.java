@@ -193,7 +193,8 @@ class ToolExecutionGatewayRemoteDeadlineTest {
   /** invoke 内同步投递首帧，持续 partial 不得延长 deadline，到期仍收敛为 UNKNOWN。 */
   @Test
   void continuousPartialsDoNotExtendSingleAbsoluteDeadline() throws Exception {
-    HarnessCatalog catalog = catalog(Duration.ofSeconds(1));
+    Duration budget = Duration.ofSeconds(1);
+    HarnessCatalog catalog = catalog(budget);
     LatchingTransport transport = new LatchingTransport();
     transport.sendInitialPartial = true;
     transport.delegate.defaultTerminalDeliveryGrace = Duration.ZERO;
@@ -204,21 +205,25 @@ class ToolExecutionGatewayRemoteDeadlineTest {
     List<ToolResult> partials = new CopyOnWriteArrayList<>();
     AtomicReference<ToolGateway.Completion> completion = new AtomicReference<>();
     CountDownLatch delivered = new CountDownLatch(1);
-    Thread worker =
-        Thread.ofVirtual()
-            .start(
-                () ->
-                    completion.set(
-                        run.execute(
-                            partial -> {
-                              partials.add(partial);
-                              if (partial
-                                  .contents()
-                                  .equals(List.of(new TextResultContent("chunk-1")))) {
-                                assertTrue(completion.get() == null);
-                                delivered.countDown();
-                              }
-                            })));
+    var execution =
+        new FutureTask<>(
+            () -> {
+              long beforeExecution = System.nanoTime();
+              completion.set(
+                  run.execute(
+                      partial -> {
+                        partials.add(partial);
+                        if (partial.contents().equals(List.of(new TextResultContent("chunk-1")))) {
+                          assertNull(completion.get());
+                          delivered.countDown();
+                        }
+                      }));
+              long ended = System.nanoTime();
+              assertTrue(
+                  ended - beforeExecution >= budget.toNanos(), "timeout before budget expired");
+              return Duration.ofNanos(ended - transport.invokedAtNanos);
+            });
+    Thread worker = Thread.ofVirtual().start(execution);
 
     AtomicBoolean streaming = new AtomicBoolean(true);
     FutureTask<Void> sender = null;
@@ -229,6 +234,7 @@ class ToolExecutionGatewayRemoteDeadlineTest {
           transport.delegate.invocations.get(0).listener();
       String capabilityCallId = transport.delegate.invocations.get(0).request().call().id();
 
+      assertEquals(budget, transport.delegate.invocations.getFirst().request().timeout());
       assertFalse(partials.isEmpty(), "the first partial must be delivered synchronously");
 
       // 其余 partial 持续发送到调用结束，而不是固定次数
@@ -241,6 +247,11 @@ class ToolExecutionGatewayRemoteDeadlineTest {
       worker.join(5_000);
       assertFalse(
           worker.isAlive(), "continuous partials must not keep the call alive past the deadline");
+      // 计时只涵盖 invoke 到执行线程返回，不计首次调度、准入或 join 唤醒。容许调度延迟，但不能再等一份预算。
+      Duration elapsed = execution.get();
+      assertTrue(
+          elapsed.compareTo(budget.plusMillis(750)) <= 0,
+          () -> "partial stream extended " + budget + " to " + elapsed);
       assertTrue(streaming.get(), "partial stream must still be active when the call ends");
       assertTrue(partialSender.isAlive(), "partial stream must continue until the call ends");
 
@@ -659,12 +670,14 @@ class ToolExecutionGatewayRemoteDeadlineTest {
         new ToolGatewayTestSupport.FakeTransport();
     private final CountDownLatch invoked = new CountDownLatch(1);
     private boolean sendInitialPartial;
+    private long invokedAtNanos;
 
     @Override
     public EnvironmentCapabilityExecutionHandle invoke(
         EnvironmentId environmentId,
         EnvironmentCapabilityExecutionRequest request,
         EnvironmentCapabilityExecutionListener listener) {
+      invokedAtNanos = System.nanoTime();
       EnvironmentCapabilityExecutionHandle handle =
           delegate.invoke(environmentId, request, listener);
       if (sendInitialPartial) {
