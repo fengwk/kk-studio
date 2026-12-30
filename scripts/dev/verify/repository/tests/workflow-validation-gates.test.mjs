@@ -568,6 +568,7 @@ test('production IDE runs real lease expiry alongside the main chain in separate
   assert.ok(tests.includes('IdeSharedDocumentsProductionChainAcceptanceTest'))
   assert.ok(tests.includes('ChatSpaceCollaborationAcceptanceTest'))
   assert.ok(tests.includes('ChatSpaceDeploymentIsolationAcceptanceTest'))
+  assert.ok(tests.includes('ChatSpaceScheduleConflictAcceptanceTest'))
   assert.ok(args.includes('-Dkk-studio.it.ide.studio-ui=true'))
   assert.ok(args.includes('-Dkk-studio.it.ide.lease-expiry=true'))
   assert.ok(args.includes('-DforkCount=2'))

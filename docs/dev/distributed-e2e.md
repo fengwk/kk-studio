@@ -23,6 +23,7 @@
 | 同一目录，断开 B 上一个成员的 TCP 连接 | 先见旧连接关闭，再由 A 修改。另一成员会话保持在线。原地址改接 A 后继续改名 | 离线端未提前看到修改；在线端立即收到增量。恢复端不导航、不调用 HTTP `/tree`，新连接、新订阅的完整快照包含离线期变更，随后能继续收增量 |
 | 同一登录会话，HTTP 写 A，事件订阅在 B | 同一页面换回 B，再从该浏览器上下文直接对 A 提交带原值的改名请求；请求不跟随重定向 | 返回 204。原 B 连接收到对应增量，全部三个页面一致。这里用浏览器上下文发 HTTP 请求，不模拟负载均衡器 |
 | 成员分别接 A、B，所有者在 A 撤销成员资格 | 撤权前比较两种角色的垃圾箱入口和 HTTP 权限；撤权后所有者再写 | 只有所有者能查看垃圾箱，成员请求返回 `403 CHAT_SPACE_OWNER_REQUIRED`。两条成员会话均移除目录并提示失权，读树返回 `404 RESOURCE_NOT_FOUND`。收到不带资源 ID 的列表变更提示后，核对两边未收到后续私有改名帧 |
+| [排期编辑冲突](../../server/web/src/test/java/fun/fengwk/kkstudio/web/events/ChatSpaceScheduleConflictAcceptanceTest.java)：同账号独立登录 A、B | A 创建禁用的排期。B 在页面中编辑标题，A 通过 HTTP 先改名，B 再按旧版本保存 | B 收到 `409 version_conflict` 并提示冲突，保留草稿并刷新列表。取消后重新编辑看到 A 的标题，A 回读版本只增加一次，排期仍禁用 |
 | [部署隔离](../../server/web/src/test/java/fun/fengwk/kkstudio/web/events/ChatSpaceDeploymentIsolationAcceptanceTest.java)：两套数据库、不同部署 ID、相同用户号和空间号 | 同一 Chromium 上下文、同一源，A → B → A → B。每次关闭页面并断开旧连接、清除登录 Cookie，保留站点存储，使用目标部署新登录。通过键盘向不同方向调整侧栏 | 每次核对 `/api/auth/deployment` 与 `/api/auth/me`。B 首次不继承 A 的宽度，两次返回均还原各自保存的宽度。不同域名、预写期望缓存或复用另一部署的登录令牌均不构成证据 |
 
 **同一宿主的双部署卡片**：[Daemon 卡片隔离](../../server/web/src/test/java/fun/fengwk/kkstudio/web/events/DaemonCardDeploymentIsolationIntegrationTest.java)使用同一个临时用户目录和卡片根目录。两个部署各自签发绑定码，真实 `kk-cli daemon bind` 通过标准输入兑换。两张卡片同名同号，裸名、裸号必须报告歧义，完整选择器分别通过检查。先启动 B，只有 B 可用；再启动 A，两端同时 READY 且实例 ID 不同。停 A 后，B 必须在原代次成功探测新建目录，不能只检查缓存的 READY 状态。
@@ -40,6 +41,8 @@ env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -pl web -am test \
 - **同键发消息**：同一账号两次登录，两个客户端分别请求 A、B。持住同一执行根的锁，确认两个请求都在等待后再放行。模拟首个调用者未取得回执，换节点重放。回执的 Session、Thread、Control 与序号相同，只有一条命令、一个执行授权、一次受控模型执行和一组历史。换正文或换另一位有权限的成员复用原键，返回 `409 IDEMPOTENCY_KEY_REUSED`，不返回原控制号和序号。
 - **已准备、未接纳**：宿主真实创建 Git 工作区后丢弃回执，关闭准备节点，等待原认领失效。同键从另一节点接续，只能检查原代次的原目标，不能重复创建、另发写命令或移动目录。核对同一提交、同一工作树、一个会话放置。排期的认领、发生时间和版本另由 `ChatSpaceSchedulesPostgresIntegrationTest` 验证，不能从手动创建的成功推断。
 - **不同协议，同一业务**：[真实 CLI 进程](../../server/web/src/test/java/fun/fengwk/kkstudio/web/EnvironmentExecProcessIntegrationTest.java)通过执行 IPC 调用 Web 使用的目录、分支、排期和工作区服务。核对终端结果、Web 回读和实际文件。自批必须拒绝，允许的用户审批后才产生写入。目录与排期写入在执行失权时回滚；同一操作不能同时报告拒绝和留下新业务数据。事务回滚、历史读取权限和只读快照分别查 `DirectoryOperationsTest`、`ChatSpaceSchedulesPostgresIntegrationTest`、`ExecutionThreadQueryPostgresTest` 和 `HarnessRequestSummaryAuthorizationTest`。
+
+- **压缩后的撤权**：[自动压缩测试](../../server/web/src/test/java/fun/fengwk/kkstudio/web/runtime/AutomaticCompactionPostgresIntegrationTest.java)在溢出压缩完成、续写已认领但未执行时移除成员。提交后监听器必须停止该成员的待续写回合，记录 `ACCESS_REVOKED`；旧任务返回 `LOST_OWNERSHIP`，受控模型调用次数不增加。移除无关成员不影响续写，已结束的线程保持原状态。
 
 ## 容器故障与恢复
 
