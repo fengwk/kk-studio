@@ -183,6 +183,15 @@ public class EnvironmentService {
     return env.getName();
   }
 
+  public record SkillPackagesChanged(Long environmentId) {}
+
+  /** Called by the synchronous package update listener while the package row is locked. */
+  public void refreshSkillPackage(Long owner, Long packageId) {
+    for (Long id : repository.refreshSelected(owner, Asset.SKILL, packageId)) {
+      events.publishEvent(new SkillPackagesChanged(id));
+    }
+  }
+
   @Transactional
   public EnvironmentDTO update(Long owner, EnvironmentId id, EnvironmentUpdateDTO request) {
     if (request == null || request.getExpectedVersion() == null) {
@@ -199,8 +208,13 @@ public class EnvironmentService {
             request.getDaemonConfig(),
             DaemonConfigCodec.read(env.getConfigJson()),
             request.getVariables()));
+    boolean packagesChanged =
+        !repository.selectedIds(env.getId(), Asset.SKILL).equals(request.getSkillPackageIds());
     repository.updateById(env, version);
     saveSelections(env, mcp, skills);
+    if (packagesChanged) {
+      events.publishEvent(new SkillPackagesChanged(env.getId()));
+    }
     return get(owner, id);
   }
 

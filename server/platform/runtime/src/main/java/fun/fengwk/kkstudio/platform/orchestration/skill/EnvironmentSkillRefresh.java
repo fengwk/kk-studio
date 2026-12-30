@@ -1,44 +1,32 @@
 package fun.fengwk.kkstudio.platform.orchestration.skill;
 
 import jakarta.annotation.PreDestroy;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.core.annotation.Order;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.catalog.skill.SkillLibraryChanged;
-import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentService.SkillPackagesChanged;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostRoutes;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentSkillSync;
-import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 
-import java.util.Collection;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
-import java.util.function.Supplier;
 
-/** Best-effort hints only. A new turn always synchronizes its own selection. */
 @Component
+@RequiredArgsConstructor
 @Slf4j
 public class EnvironmentSkillRefresh {
-  public record SharingChanged(Long spaceId) {}
-
-  private final SpaceRelations spaces;
-  private final AgentAccessQuery agents;
-  private final EnvironmentRepository environments;
+  private final EnvironmentService environments;
   private final EnvironmentHostRoutes routes;
   private final EnvironmentSkillSync relay;
-  // Slow uploads must not block the access revocation dispatcher or the Mux reader.
   private final ExecutorService executor =
       new ThreadPoolExecutor(
           2,
@@ -48,127 +36,29 @@ public class EnvironmentSkillRefresh {
           new ArrayBlockingQueue<>(256),
           Thread.ofVirtual().name("skill-refresh-", 0).factory());
 
-  public EnvironmentSkillRefresh(
-      SpaceRelations spaces,
-      AgentAccessQuery agents,
-      EnvironmentRepository environments,
-      EnvironmentHostRoutes routes,
-      EnvironmentSkillSync relay) {
-    this.spaces = spaces;
-    this.agents = agents;
-    this.environments = environments;
-    this.routes = routes;
-    this.relay = relay;
-  }
-
-  public void online(EnvironmentId environment) {
-    schedule(Set.of(environment.value()), false);
-  }
-
-  @Order(10)
-  @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+  /** Version and configuration notification must commit or roll back with the package. */
+  @EventListener
   public void changed(SkillLibraryChanged event) {
-    resolve(
-        () -> {
-          var ids = new HashSet<>(ownedEnvironments(List.of(event.ownerUserId())));
-          ids.addAll(spaces.memberEnvironments(event.ownerUserId()));
-          ids.addAll(ownedEnvironments(spaces.sharedAgentSpaceMembers(event.ownerUserId())));
-          return ids;
-        },
-        event.refreshInstalled());
+    environments.refreshSkillPackage(event.ownerUserId(), event.packageId());
   }
 
-  @Order(10)
-  @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
-  public void sharing(SharingChanged event) {
-    resolve(() -> ownedEnvironments(spaces.spaceMembers(event.spaceId())), false);
+  @TransactionalEventListener
+  public void committed(SkillPackagesChanged event) {
+    online(EnvironmentId.of(event.environmentId()));
   }
 
-  @Order(10)
-  @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
-  public void revoked(PlatformAccessRevokedEvent event) {
-    switch (event) {
-      case PlatformAccessRevokedEvent.AssetUnavailable asset -> {
-        if (asset.type() == PlatformAccessRevokedEvent.AssetType.AGENT) {
-          resolve(
-              () -> {
-                var ids = new HashSet<>(ownedEnvironments(List.of(asset.ownerId())));
-                ids.addAll(spaces.memberEnvironments(asset.ownerId()));
-                for (Long spaceId : asset.sharedSpaceIds()) {
-                  ids.addAll(ownedEnvironments(spaces.spaceMembers(spaceId)));
-                }
-                return ids;
-              },
-              false);
-        }
-      }
-      case PlatformAccessRevokedEvent.AgentDelegationRemoved delegation -> resolve(
-          () ->
-              ownedEnvironments(
-                  spaces.agentShareSpaceMembers(
-                      agents.delegationAncestors(
-                          delegation.ownerId(), delegation.parentAgentId()))),
-          false);
-      case PlatformAccessRevokedEvent.UserDisabled user -> resolve(
-          () -> {
-            var owned = ownedEnvironments(List.of(user.userId()));
-            var ids = new HashSet<>(spaces.memberEnvironments(user.userId()));
-            ids.addAll(ownedEnvironments(spaces.sharedAgentSpaceMembers(user.userId())));
-            ids.removeAll(owned);
-            return ids;
-          },
-          false);
-      case PlatformAccessRevokedEvent.ScopeAccessChanged change -> resolve(
-          () -> {
-            var ids = new HashSet<>(ownedEnvironments(spaces.spaceMembers(change.scopeId())));
-            if (change.removedMemberId() != null) {
-              ids.addAll(ownedEnvironments(List.of(change.removedMemberId())));
-            }
-            return ids;
-          },
-          false);
-    }
-  }
-
-  private Set<Long> ownedEnvironments(Collection<Long> owners) {
-    if (owners.isEmpty()) {
-      return Set.of();
-    }
-    return new HashSet<>(environments.ownedActiveIds(owners));
-  }
-
-  /**
-   * Runs on the committing thread, before later listeners remove the shares that identify the
-   * affected environments.
-   */
-  private void resolve(Supplier<Set<Long>> affected, boolean refresh) {
-    Set<Long> ids;
-    try {
-      ids = affected.get();
-    } catch (RuntimeException failure) {
-      log.warn("Could not resolve environments for skill refresh", failure);
-      return;
-    }
-    if (!ids.isEmpty()) {
-      schedule(Set.copyOf(ids), refresh);
-    }
-  }
-
-  private void schedule(Set<Long> ids, boolean refresh) {
+  /** Best-effort hint only; reconnects and new turns reconcile the complete plan again. */
+  public void online(EnvironmentId environment) {
     try {
       executor.execute(
           () -> {
-            for (Long id : ids) {
-              try {
-                routes
-                    .ready(EnvironmentId.of(id))
-                    .ifPresent(stamp -> relay.sync(stamp, List.of(), refresh));
-              } catch (RuntimeException failure) {
-                log.warn(
-                    "Skill refresh failed for environment {}: {}",
-                    id,
-                    failure.getClass().getSimpleName());
-              }
+            try {
+              routes.ready(environment).ifPresent(relay::sync);
+            } catch (RuntimeException failure) {
+              log.warn(
+                  "Skill refresh failed for environment {}: {}",
+                  environment.value(),
+                  failure.getClass().getSimpleName());
             }
           });
     } catch (RejectedExecutionException busy) {

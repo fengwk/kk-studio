@@ -18,7 +18,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
-import java.util.Collection;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -54,18 +54,21 @@ public class EnvironmentRepository {
         .list();
   }
 
-  /** 配置同步同时读取软删除环境，仅用于识别仍绑定该环境的 Agent。 */
-  public List<Long> ownedActiveIds(Collection<Long> owners) {
-    if (owners.isEmpty()) {
-      return List.of();
-    }
+  public record SelectedPackage(Long id, String name, Long blobId) {}
+
+  public List<SelectedPackage> selectedPackages(Long environment, Long owner) {
     return jdbc.sql(
-            "select id from environment where owner_user_id in (:owners) and deleted_at is null")
-        .param("owners", owners)
-        .query(Long.class)
+            """
+        select p.id,p.name,p.blob_id from environment_skill_package r
+        join skill_package p on p.id=r.skill_package_id
+        where r.environment_id=? and p.owner_user_id=? order by r.position
+        """)
+        .params(environment, owner)
+        .query(SelectedPackage.class)
         .list();
   }
 
+  /** 配置同步同时读取软删除环境，仅用于识别仍绑定该环境的 Agent。 */
   public List<Environment> listIncludingDeleted(Long owner) {
     return jdbc.sql(SELECT + "where owner_user_id = :owner order by updated_at desc, id")
         .param("owner", owner)
@@ -183,26 +186,52 @@ public class EnvironmentRepository {
               servers.put(name, DaemonConfigCodec.readServer(name, rs.getString(2)));
             });
     config.setMcpServers(servers);
+    var variables = new LinkedHashMap<String, String>();
+    jdbc.sql(
+            """
+        select v.key,v.value from environment_skill_package r
+        join skill_package p on p.id=r.skill_package_id
+        cross join lateral jsonb_each_text(p.env) v
+        where r.environment_id=? and p.owner_user_id=? order by r.position,v.key
+        """)
+        .params(environment.getId(), environment.getOwnerUserId())
+        .query(
+            rs -> {
+              variables.put(rs.getString(1), rs.getString(2));
+            });
+    config.setSkillVariables(variables);
     return EnvironmentService.validateDaemonConfig(config);
   }
 
   void refreshMcp(Long owner, long server) {
+    refreshSelected(owner, Asset.MCP, server);
+  }
+
+  List<Long> refreshSelected(Long owner, Asset asset, long assetId) {
+    EnvironmentChangeNotifier.requireTransaction();
     var selected =
         jdbc.sql(
                 """
-      select e.id from environment e join environment_mcp_server r on e.id=r.environment_id
-      where e.owner_user_id=? and e.deleted_at is null and r.mcp_server_id=? order by e.id for update of e
-      """)
-            .params(owner, server)
+        select e.id from environment e join environment_%1$s r on e.id=r.environment_id
+        where e.owner_user_id=? and e.deleted_at is null and r.%1$s_id=? order by e.id for update of e
+        """
+                    .formatted(asset.table))
+            .params(owner, assetId)
             .query(Long.class)
             .list();
+    var refreshed = new ArrayList<Long>();
     for (Long id : selected) {
-      var env = findOwned(owner, id, false);
-      if (selectedIds(id, Asset.MCP).contains(Long.toString(server))) {
+      // A concurrent deselection may have committed while we waited for the Environment lock.
+      if (selectedIds(id, asset).contains(Long.toString(assetId))) {
+        var env = findOwned(owner, id, false);
         runtimeConfig(env);
-        updateById(env, env.getVersion());
+        if (!updateById(env, env.getVersion())) {
+          throw new IllegalStateException("Locked environment could not be updated");
+        }
+        refreshed.add(id);
       }
     }
+    return refreshed;
   }
 
   public boolean create(Environment environment) {

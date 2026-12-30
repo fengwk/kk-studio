@@ -156,7 +156,7 @@ public class SkillPackageService {
             uploads.delete(upload);
             if (current != null) {
               blobs.release(current.blobId());
-              events.publishEvent(new SkillLibraryChanged(owner, true));
+              events.publishEvent(new SkillLibraryChanged(owner, id));
             }
             return saved;
           });
@@ -182,7 +182,6 @@ public class SkillPackageService {
                 "SKILL_PACKAGE_IN_USE", "unbind the package before deleting it");
           }
           blobs.release(current.blobId());
-          events.publishEvent(new SkillLibraryChanged(owner, false));
         });
   }
 
