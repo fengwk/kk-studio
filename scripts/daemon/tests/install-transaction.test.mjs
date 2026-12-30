@@ -29,10 +29,10 @@ function waitForOperation(fixture, operationId) {
   throw new Error(`recovery did not publish its terminal diagnostic: ${file}`)
 }
 
-function addUpdateRelease(fixture) {
+function addUpdateRelease(fixture, binary = null) {
   const asset = `kk-cli-v1.2.0-${fixture.releaseOs}-${fixture.releaseArch}.tar.gz`
   const archive = path.join(fixture.httpDir, asset)
-  fixture.buildArchive(archive, null, '1.2.0')
+  fixture.buildArchive(archive, null, '1.2.0', binary)
   writeFileSync(`${archive}.sha256`, `${sha256Of(archive)}  ${asset}\n`)
 }
 
@@ -370,10 +370,59 @@ exec "${realMv}" "$@"
       }))
   }
 
+  for (const fault of ['lost lock', 'changed operation']) {
+    it(`preserves successor staging and diagnostics after prepared with ${fault}`, () =>
+      withUpgrade(({ fixture, update }) => {
+        const root = fixture.envRoot
+        const work = path.join(root, '.work')
+        const operation = '33333333-3333-4333-8333-333333333333'
+        const successor = '55555555-5555-4555-8555-555555555555'
+        if (fault === 'lost lock') {
+          const binary = path.join(fixture.root, 'early-exit-helper')
+          writeExecutable(binary, `#!/bin/sh
+case "$1" in
+  --version) echo 'kk-cli 1.2.0' ;;
+  install-lock) echo locked ;;
+  *) exec "${root}/lib/kk-cli" "$@" ;;
+esac
+`)
+          addUpdateRelease(fixture, binary)
+        }
+        writeExecutable(path.join(fixture.bindir, 'sync'), `#!/bin/sh
+set -e
+cd "$FAKE_CARD_WORK"
+grep -q '^1|prepared|' managed-transaction
+if [ '${fault}' = 'lost lock' ]; then
+  rm -rf managed-transaction lib rollback-state previous-lib
+  mkdir lib
+else
+  sed 's/${operation}/${successor}/' managed-transaction > replacement
+  mv replacement managed-transaction
+fi
+echo successor > lib/stage
+echo '{"operationId":"${successor}"}' > ../last-operation.json
+exit 1
+`)
+        const result = update({ KK_STUDIO_UPDATE_OPERATION_ID: operation })
+        assert.equal(result.status, 1, result.stderr)
+        assert.match(result.stderr, /无法持久化升级事务/)
+        assert.equal(readFileSync(path.join(root, 'last-operation.json'), 'utf8'), `{"operationId":"${successor}"}\n`)
+        assert.equal(readFileSync(path.join(work, 'lib/stage'), 'utf8'), 'successor\n')
+        const txn = path.join(work, 'managed-transaction')
+        if (fault === 'lost lock') {
+          assert.equal(existsSync(txn), false)
+        } else {
+          assert.equal(readFileSync(txn, 'utf8').split('|')[6], successor)
+          assert.ok(existsSync(path.join(work, 'previous-lib/kk-cli')))
+        }
+      }))
+  }
+
   for (const [initial, current] of [
     ['candidate-started', 'removed'],
     ['candidate-started', 'committed'],
     ['prepared', 'corrupt'],
+    ['prepared', 'truncated suffix'],
   ]) {
     it(`rechecks ${initial} at lock acquisition when transaction is ${current}`, () =>
       withUpgrade(({ fixture, update }) => {
@@ -393,6 +442,7 @@ if [ "$1" = install-lock ] && [ "$2" = hold ]; then
     removed) rm "${txn}" ;;
     committed) printf '%s' '${record.replace(initial, 'committed')}' > "${txn}" ;;
     corrupt) echo invalid > "${txn}" ;;
+    'truncated suffix') printf partial >> "${txn}" ;;
   esac
 fi
 exec "$0.real" "$@"
@@ -403,10 +453,11 @@ exec "$0.real" "$@"
             FAKE_SERVICE_STATE: fixture.state, TMPDIR: path.join(fixture.root, 'tmp'),
           },
         })
-        assert.equal(launch.status, current === 'corrupt' ? 1 : 0, launch.stderr)
+        const invalid = current === 'corrupt' || current === 'truncated suffix'
+        assert.equal(launch.status, invalid ? 1 : 0, launch.stderr)
         const events = readFileSync(path.join(fixture.state, 'events'), 'utf8')
-        if (current === 'corrupt') {
-          assert.equal(readFileSync(txn, 'utf8'), 'invalid\n')
+        if (invalid) {
+          assert.equal(readFileSync(txn, 'utf8'), current === 'corrupt' ? 'invalid\n' : `${record}partial`)
           assert.doesNotMatch(events, /daemon start/)
         } else {
           assert.equal(existsSync(txn), false)
@@ -475,6 +526,19 @@ exec "$0.real" "$@"
       `1.1.1 ${process.pid} fixture-generation-1 ${Math.floor(Date.now() / 1000)}\n`, { mode: 0o600 })
     return { seedMarker }
   }
+
+  it('rejects a rolled-back record with a truncated suffix before taking over', () =>
+    withUpgrade(({ fixture, update }) => {
+      seedRolledBackTransaction(fixture, '66666666-6666-4666-8666-666666666666').seedMarker()
+      const txn = path.join(fixture.envRoot, '.work/managed-transaction')
+      const damaged = `${readFileSync(txn, 'utf8')}partial`
+      writeFileSync(txn, damaged)
+      const result = update()
+      assert.equal(result.status, 1, result.stderr)
+      assert.match(result.stderr, /受管升级事务记录无效/)
+      assert.equal(readFileSync(txn, 'utf8'), damaged)
+      assert.equal(installedVersion(fixture), 'kk-cli 1.1.1')
+    }))
 
   it('continues a new update after an online rolled-back recovery without leaking the old identity', () =>
     withUpgrade(({ fixture, update }) => {
