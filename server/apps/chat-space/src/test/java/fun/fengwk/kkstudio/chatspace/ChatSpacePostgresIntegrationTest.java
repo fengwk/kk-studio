@@ -40,6 +40,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceBranchCreateDTO;
@@ -118,11 +119,13 @@ import fun.fengwk.kkstudio.platform.harness.local.LocalActiveRoots;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessExecutionEligibility;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessRevocationQuery;
 import fun.fengwk.kkstudio.platform.harness.store.LiveJobThreads;
+import fun.fengwk.kkstudio.platform.harness.store.PublicThreadHistoryQuery;
 import fun.fengwk.kkstudio.platform.harness.task.HarnessAccessRevocationListener;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.Operation;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionSessionHistory;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionThreadHistoryOperation;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionThreadStatusOperation;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
 import fun.fengwk.kkstudio.platform.orchestration.SessionDeletionOrchestrator;
@@ -214,7 +217,9 @@ class ChatSpacePostgresIntegrationTest {
         ThreadOperationAdmission.class,
         SessionDeletionOrchestrator.class,
         ExecutionSessionHistory.class,
-        ExecutionThreadStatusOperation.class);
+        ExecutionThreadStatusOperation.class,
+        ExecutionThreadHistoryOperation.class,
+        PublicThreadHistoryQuery.class);
     JdbcTransactionManager transactionManager = new JdbcTransactionManager(dataSource);
     context.registerBean(JdbcClient.class, () -> JdbcClient.create(dataSource));
     context.registerBean(ObjectMapper.class, () -> new ObjectMapper());
@@ -2882,7 +2887,7 @@ class ChatSpacePostgresIntegrationTest {
     for (UUID hidden : List.of(otherRoot, subThread)) {
       assertEquals(
           ExecutionErrorCode.EXECUTION_FORBIDDEN,
-          threadStatus.execute(execution, List.of("--thread", hidden.toString())).getErrorCode());
+          threadStatus.execute(execution, List.of(hidden.toString())).getErrorCode());
     }
 
     spaces.removeMember(owner, space, member);
@@ -2895,6 +2900,240 @@ class ChatSpacePostgresIntegrationTest {
     assertEquals(
         ExecutionErrorCode.EXECUTION_FORBIDDEN,
         threadStatus.execute(execution, List.of()).getErrorCode());
+  }
+
+  @Test
+  void threadQueriesBoundAndFilterRealPublicPaths() {
+    UUID owner = user("history-owner", false);
+    UUID member = user("history-member", false);
+    UUID space = spaces.create(owner, "History").id();
+    spaces.putMember(owner, space, member, Role.MEMBER);
+    UUID foreign = spaces.create(owner, "Other history").id();
+    UUID env = environment(owner, "history-env");
+    var parent =
+        directory.createGroup(owner, space, new ChatSpaceDirectory.CreateGroup(null, "Parent", 0));
+    UUID group = parent.group().id();
+    UUID child =
+        directory
+            .createGroup(
+                owner,
+                space,
+                new ChatSpaceDirectory.CreateGroup(group, "Child", parent.treeVersion()))
+            .group()
+            .id();
+    UUID session = UUID.randomUUID(), root = UUID.randomUUID(), base = UUID.randomUUID();
+    UUID foreignSession = UUID.randomUUID(),
+        foreignRoot = UUID.randomUUID(),
+        foreignBase = UUID.randomUUID();
+    seedHarnessRoot(session, base, root, branchSettings("history"));
+    seedHarnessRoot(foreignSession, foreignBase, foreignRoot, branchSettings("history-foreign"));
+    placeHistorySession(session, space, child, env, owner);
+    placeHistorySession(foreignSession, foreign, null, env, owner);
+
+    String userMessage =
+        "{\"role\":\"USER\",\"contents\":[{\"type\":\"text\",\"text\":\"退款 shared\"}]}";
+    UUID shared = entry(session, base, "MESSAGE", "{\"message\":" + userMessage + "}");
+    UUID launch = entry(session, shared, "NATIVE_LAUNCH", "{\"input\":[" + userMessage + "]}");
+    UUID turn = entry(session, launch, "TURN_START", "{}");
+    UUID nativeInput =
+        entry(
+            session,
+            turn,
+            "NATIVE_TERMINAL",
+            "{\"status\":\"FAILED\",\"unansweredInput\":[" + userMessage + "]}");
+    UUID system = entry(session, nativeInput, "SYSTEM", "{\"secret\":\"退款 hidden\"}");
+    UUID main =
+        entry(
+            session,
+            system,
+            "MESSAGE",
+            """
+        {"message":{"role":"ASSISTANT","contents":[{"type":"thinking","text":"secret"},
+        {"type":"text","text":"退款 main"},{"type":"tool_call","argumentsJson":"private"}]}}
+        """);
+    UUID branchEntry = entry(session, shared, "NATIVE_LAUNCH", "{\"input\":[" + userMessage + "]}");
+    UUID foreignEntry =
+        entry(foreignSession, foreignBase, "MESSAGE", "{\"message\":" + userMessage + "}");
+    jdbc.sql("update harness_thread set head_entry_id = :head where id = :id")
+        .param("head", foreignEntry)
+        .param("id", foreignRoot)
+        .update();
+    UUID branch = insertQueryThread(session, branchEntry, null);
+    UUID privateEntry = entry(session, shared, "MESSAGE", "{\"message\":" + userMessage + "}");
+    UUID privateThread = insertQueryThread(session, privateEntry, root);
+    jdbc.sql("update harness_thread set head_entry_id = :head where id = :id")
+        .param("head", main)
+        .param("id", root)
+        .update();
+    var execution =
+        new Execution(UUID.randomUUID(), member, session, session, root, space, env, "/work");
+    var history = context.getBean(ExecutionThreadHistoryOperation.class);
+    var search = context.getBean(ChatSpaceThreadSearch.class);
+
+    var recent = queryPage(history, execution, "--limit", "2");
+    assertEquals(List.of(nativeInput.toString(), main.toString()), queryIds(recent));
+    assertEquals(nativeInput.toString(), recent.path("nextFrom").asString());
+    assertEquals(
+        List.of(shared.toString(), turn.toString()),
+        queryIds(queryPage(history, execution, "--from", nativeInput.toString())));
+    assertEquals(
+        List.of(shared.toString(), turn.toString(), nativeInput.toString()),
+        queryIds(queryPage(history, execution, "--around", shared.toString(), "--limit", "3")));
+    for (UUID hidden : List.of(branchEntry, privateEntry, launch, system)) {
+      assertEquals(
+          ExecutionErrorCode.EXECUTION_FORBIDDEN,
+          history.execute(execution, List.of("--around", hidden.toString())).getErrorCode());
+    }
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
+        history.execute(execution, List.of("--detail", "false")).getErrorCode());
+
+    assertEquals(
+        List.of(main.toString(), nativeInput.toString(), shared.toString()),
+        queryIds(queryPage(search, execution, "退款")));
+    assertTrue(queryIds(queryPage(search, execution, "secret", "--in", "topics")).isEmpty());
+    assertTrue(queryIds(queryPage(search, execution, "private", "--in", "topics")).isEmpty());
+    assertEquals(
+        List.of(branchEntry.toString(), shared.toString()),
+        queryIds(queryPage(search, execution, "退款", "--in", branch.toString())));
+    for (String scope : List.of(session.toString(), group.toString(), "topics")) {
+      var page = queryPage(search, execution, "退款", "--in", scope, "--limit", "2");
+      assertEquals(List.of(branchEntry.toString(), main.toString()), queryIds(page));
+      assertEquals(branch.toString(), page.path("items").get(0).path("threadId").asString());
+      assertEquals(main.toString(), page.path("nextFrom").asString());
+      assertEquals(
+          List.of(nativeInput.toString(), shared.toString()),
+          queryIds(queryPage(search, execution, "退款", "--in", scope, "--from", main.toString())));
+    }
+    for (UUID hidden : List.of(privateThread, foreignRoot, foreignSession, UUID.randomUUID())) {
+      assertEquals(
+          ExecutionErrorCode.EXECUTION_FORBIDDEN,
+          search.execute(execution, List.of("退款", "--in", hidden.toString())).getErrorCode());
+    }
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_FORBIDDEN,
+        search.execute(execution, List.of("退款", "--from", branchEntry.toString())).getErrorCode());
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_FORBIDDEN,
+        search.execute(execution, List.of("no match", "--from", shared.toString())).getErrorCode());
+
+    UUID head = main;
+    String large =
+        "{\"message\":{\"role\":\"USER\",\"contents\":[{\"type\":\"text\",\"text\":\""
+            + "长".repeat(3000)
+            + "\"}]}}";
+    for (int i = 0; i < 10; i++) {
+      head = entry(session, head, "MESSAGE", large);
+    }
+    jdbc.sql("update harness_thread set head_entry_id = :head where id = :id")
+        .param("head", head)
+        .param("id", root)
+        .update();
+    var result = history.execute(execution, List.of("--detail", "true"));
+    assertTrue(result.getResultJson().getBytes(StandardCharsets.UTF_8).length <= 32 * 1024);
+    var bounded = context.getBean(ObjectMapper.class).readTree(result.getResultJson());
+    assertEquals("BYTE_LIMIT", bounded.path("omitted").asString());
+    assertTrue(bounded.path("items").get(0).path("truncated").asBoolean());
+    assertEquals(queryIds(bounded).getFirst(), bounded.path("nextFrom").asString());
+    assertFalse(
+        queryIds(queryPage(history, execution, "--from", bounded.path("nextFrom").asString()))
+            .isEmpty());
+
+    var deepHead =
+        jdbc.sql(
+                """
+        with nodes as materialized (select n, gen_random_uuid() as id from generate_series(1, 20001) n),
+        inserted as (
+          insert into harness_entry(id,session_id,parent_entry_id,kind,payload,path_turn_count,path_tool_call_count)
+          select id, :session, lag(id, 1, cast(:head as uuid)) over (order by n),
+                 'SYSTEM', '{}'::jsonb, 0, 0 from nodes order by n
+        ) select id from nodes where n = 20001
+        """)
+            .param("session", session)
+            .param("head", head)
+            .query(UUID.class)
+            .single();
+    UUID penultimate = entry(session, deepHead, "MESSAGE", "{\"message\":" + userMessage + "}");
+    UUID latest = entry(session, penultimate, "MESSAGE", "{\"message\":" + userMessage + "}");
+    jdbc.sql("update harness_thread set head_entry_id = :head where id = :id")
+        .param("head", latest)
+        .param("id", root)
+        .update();
+    assertEquals(
+        List.of(latest.toString()), queryIds(queryPage(history, execution, "--limit", "1")));
+    var scanLimited = queryPage(search, execution, "退款");
+    assertEquals("SCAN_LIMIT", scanLimited.path("omitted").asString());
+    assertTrue(queryIds(scanLimited).isEmpty());
+    assertTrue(scanLimited.path("nextFrom").isNull());
+
+    spaces.removeMember(owner, space, member);
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_FORBIDDEN,
+        search.execute(execution, List.of("退款", "--in", "topics")).getErrorCode());
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_FORBIDDEN,
+        history.execute(execution, List.of()).getErrorCode());
+  }
+
+  private JsonNode queryPage(Operation operation, Execution execution, String... args) {
+    var result = operation.execute(execution, List.of(args));
+    assertTrue(result.hasResultJson(), result::toString);
+    return context.getBean(ObjectMapper.class).readTree(result.getResultJson());
+  }
+
+  private static List<String> queryIds(JsonNode page) {
+    List<String> ids = new ArrayList<>();
+    for (var item : page.path("items")) {
+      ids.add(item.path("entryId").asString());
+    }
+    return ids;
+  }
+
+  private UUID entry(UUID session, UUID parent, String kind, String payload) {
+    return jdbc.sql(
+            """
+        insert into harness_entry(id,session_id,parent_entry_id,kind,payload,path_turn_count,path_tool_call_count)
+        values (gen_random_uuid(), :session, :parent, :kind, cast(:payload as jsonb), 0, 0) returning id
+        """)
+        .param("session", session)
+        .param("parent", parent)
+        .param("kind", kind)
+        .param("payload", payload)
+        .query(UUID.class)
+        .single();
+  }
+
+  private UUID insertQueryThread(UUID session, UUID head, UUID parent) {
+    UUID id = UUID.randomUUID();
+    jdbc.sql(
+            """
+        insert into harness_thread(id,session_id,parent_thread_id,head_entry_id,request_hash,name,
+                                   root_thread_id,kind,execution_control,next_command_sequence,version)
+        values (:id,:session,:parent,:head,:hash,'query fixture',:root,:kind,'RUNNABLE',1,0)
+        """)
+        .param("id", id)
+        .param("session", session)
+        .param("head", head)
+        .param("parent", parent)
+        .param("root", parent == null ? id : parent)
+        .param("kind", parent == null ? "USER" : "SUBAGENT")
+        .param("hash", parent == null ? "a".repeat(64) : null)
+        .update();
+    return id;
+  }
+
+  private void placeHistorySession(UUID session, UUID space, UUID group, UUID env, UUID owner) {
+    jdbc.sql(
+            """
+        insert into chat_space_session(workspace_mode,space_id,group_id,position,session_id,environment_id,cwd,created_by_user_id)
+        values ('EXISTING',:space,:group,0,:session,:env,'/work',:owner)
+        """)
+        .param("session", session)
+        .param("space", space)
+        .param("group", group)
+        .param("env", env)
+        .param("owner", owner)
+        .update();
   }
 
   private void shareAgent(UUID space, UUID owner, UUID agent) {

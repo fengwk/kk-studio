@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.platform.orchestration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -10,6 +11,7 @@ import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
@@ -44,7 +46,10 @@ class ExecutionThreadStatusOperationTest {
   private final SpaceAccess access = mock(SpaceAccess.class);
   private final ExecutionThreadStatusOperation operation =
       new ExecutionThreadStatusOperation(
-          new ExecutionSessionHistory(runtimes, access), runtimes, JSON);
+          new ExecutionSessionHistory(runtimes, access),
+          runtimes,
+          JSON,
+          mock(JdbcClient.class, RETURNS_DEEP_STUBS));
   private final Execution execution =
       new Execution(UUID.randomUUID(), ACTOR, SESSION, SESSION, ROOT, SPACE, ENV, "/work");
   private final Placement placement = new Placement(SPACE, ENV, "/work");
@@ -67,8 +72,11 @@ class ExecutionThreadStatusOperationTest {
 
     for (ThreadRuntimeStatus state : ThreadRuntimeStatus.values()) {
       when(runtime.getThreadStatuses(List.of(ROOT)))
-          .thenReturn(List.of(new ThreadStatus(thread, state, active)));
-      var result = operation.execute(execution, List.of("--thread", ROOT.toString()));
+          .thenReturn(
+              List.of(
+                  new ThreadStatus(
+                      thread, state, state == ThreadRuntimeStatus.WAITING ? null : active)));
+      var result = operation.execute(execution, List.of(ROOT.toString()));
 
       assertThat(result.hasResultJson()).isTrue();
       var node = JSON.readTree(result.getResultJson());
@@ -76,8 +84,16 @@ class ExecutionThreadStatusOperationTest {
       assertThat(node.path("sessionId").asString()).isEqualTo(SESSION.toString());
       assertThat(node.path("status").asString()).isEqualTo(state.name());
       assertThat(node.path("headEntryId").asString()).isEqualTo(HEAD.toString());
-      assertThat(node.path("activeControlId").asString()).isEqualTo(active.controlId().toString());
-      assertThat(node.path("activeControlId").asString()).isNotEqualTo(HEAD.toString());
+      if (state == ThreadRuntimeStatus.IDLE || state == ThreadRuntimeStatus.WAITING) {
+        assertThat(node.path("activeControlId").isNull()).isTrue();
+        assertThat(node.path("agent").isNull()).isTrue();
+        assertThat(node.path("waiting").isNull()).isTrue();
+      } else {
+        assertThat(node.path("activeControlId").asString())
+            .isEqualTo(active.controlId().toString());
+        assertThat(node.path("agent").path("id").asString())
+            .isEqualTo(active.agent().agentId().toString());
+      }
       assertThat(node.has("activeTurnId")).isFalse();
       assertThat(node.path("version").asLong()).isEqualTo(thread.version());
       assertThat(node.path("updatedAt").isString()).isTrue();
@@ -128,8 +144,7 @@ class ExecutionThreadStatusOperationTest {
             Optional.of(
                 thread(revoked, UUID.randomUUID(), null, ThreadKind.USER, UUID.randomUUID())));
     for (UUID hidden : List.of(subId, foreign, revoked, UUID.randomUUID())) {
-      assertThat(
-              operation.execute(execution, List.of("--thread", hidden.toString())).getErrorCode())
+      assertThat(operation.execute(execution, List.of(hidden.toString())).getErrorCode())
           .isEqualTo(ExecutionErrorCode.EXECUTION_FORBIDDEN);
       var response = history.execute(execution, List.of("--thread", hidden.toString()));
       assertThat(response.getErrorCode()).isEqualTo(ExecutionErrorCode.EXECUTION_FORBIDDEN);
@@ -155,7 +170,7 @@ class ExecutionThreadStatusOperationTest {
         List.of(
             List.of("--thread"),
             List.of("--thread", "not-a-uuid"),
-            List.of(ROOT.toString()),
+            List.of("--thread", ROOT.toString()),
             List.of("--cursor", UUID.randomUUID().toString()),
             List.of("--thread", ROOT.toString(), "--thread", ROOT.toString()))) {
       assertThat(operation.execute(execution, bad).getErrorCode())

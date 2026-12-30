@@ -32,7 +32,10 @@ public class ExecutionSessionHistory {
   /** Returns a USER Thread whose Session is currently placed in the execution's space. */
   public ThreadState requireVisibleThread(Execution execution, UUID threadId) {
     ThreadState thread = runtimes.getObject().findThreadState(threadId).orElse(null);
-    if (thread == null || thread.kind() != ThreadKind.USER) {
+    if (thread == null
+        || thread.kind() != ThreadKind.USER
+        || thread.parentThreadId() != null
+        || !threadId.equals(thread.rootThreadId())) {
       return null;
     }
     var placement = access.visiblePlacement(execution.actor(), thread.sessionId());
@@ -40,6 +43,13 @@ public class ExecutionSessionHistory {
       return null;
     }
     return thread;
+  }
+
+  /** Rechecks the caller's current scope as well as an explicit target. */
+  boolean canQueryThread(Execution execution, UUID target) {
+    return (target.equals(execution.rootThread())
+            || requireVisibleThread(execution, execution.rootThread()) != null)
+        && requireVisibleThread(execution, target) != null;
   }
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
