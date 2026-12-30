@@ -668,7 +668,7 @@ abstract class IdeProductionChainSupport extends WebPostgresTestSupport {
     return module;
   }
 
-  private Path explicitCodeServerRelease() {
+  Path explicitCodeServerRelease() {
     String configured = System.getProperty(CODE_SERVER_RELEASE_PROPERTY);
     assertNotNull(configured, "explicit code-server release path is required");
     Path release = Path.of(configured).toAbsolutePath().normalize();

@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
@@ -32,6 +33,9 @@ import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 /** A new production daemon serves persisted drafts without reopening the crashed IDE view. */
+@EnabledIfSystemProperty(
+    named = IdeProductionChainSupport.CODE_SERVER_RELEASE_PROPERTY,
+    matches = ".*")
 @EnabledOnOs({OS.LINUX, OS.MAC})
 class IdeRecoveryControlChainTest extends IdeProductionChainSupport {
   private static final JsonMapper JSON_MAPPER = JsonMapper.builder().build();
@@ -59,8 +63,9 @@ class IdeRecoveryControlChainTest extends IdeProductionChainSupport {
       grant(environment, actor);
       publishSnapshot(bound, actor);
       daemon =
-          ProductionDaemonFixture.startWithRecovery(
+          ProductionDaemonFixture.start(
               DaemonBinary.repositoryRoot(),
+              explicitCodeServerRelease(),
               bound,
               root.resolve("logs"),
               root.resolve("snapshot/ide/recovery"));

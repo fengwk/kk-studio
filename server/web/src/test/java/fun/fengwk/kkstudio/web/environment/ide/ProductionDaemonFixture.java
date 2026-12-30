@@ -108,13 +108,7 @@ final class ProductionDaemonFixture implements AutoCloseable {
     return start(repoRoot, codeServerRelease, card, recordsDir, null);
   }
 
-  static ProductionDaemonFixture startWithRecovery(
-      Path repoRoot, DaemonBinary.BoundCard card, Path recordsDir, Path recovery)
-      throws IOException {
-    return start(repoRoot, null, card, recordsDir, recovery);
-  }
-
-  private static ProductionDaemonFixture start(
+  static ProductionDaemonFixture start(
       Path repoRoot,
       Path codeServerRelease,
       DaemonBinary.BoundCard card,
@@ -142,9 +136,7 @@ final class ProductionDaemonFixture implements AutoCloseable {
       Path runtimeDir = distributionDir.resolve("runtime");
       Files.createDirectories(runtimeDir);
       restrictDirectory(runtimeDir);
-      if (recovery == null) {
-        Files.createSymbolicLink(runtimeDir.resolve("code-server"), codeServerRelease);
-      }
+      Files.createSymbolicLink(runtimeDir.resolve("code-server"), codeServerRelease);
 
       Path homeDir = Files.createDirectory(workspace.resolve("home"));
       restrictDirectory(homeDir);
