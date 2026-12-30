@@ -1,12 +1,14 @@
 /** Generic scripts/dev/app.sh behavior that the shared preview still depends on. */
 
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
+import { createServer } from 'node:http'
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
 
-import { functionBody, readText, runBash } from './support/shell.mjs'
+import { REPOSITORY_ROOT, functionBody, readText, runBash } from './support/shell.mjs'
 import { DEV_SCRIPT, cleanPreviewEnvironment, sourceDevScript, withTempDir } from './support/shared-preview.mjs'
 
 const output = (result) => result.stdout + result.stderr
@@ -241,6 +243,36 @@ test('test intent: credential sync failure stops Backend and preserves its exit 
     assert.throws(() => process.kill(backendPid, 0), { code: 'ESRCH' }, 'the started Backend must be stopped')
   })
 })
+
+for (const [seconds, pid, expected, limitMs] of [[2, '', 1, 2750], [5, '999999999', 2, 1750]]) {
+  test(`shared HTTP readiness bounds stalled requests (status ${expected})`, async (t) => {
+    let requests = 0
+    const server = createServer((_req, res) => {
+      requests++
+      const timer = setTimeout(() => res.end('late'), 3500)
+      res.on('close', () => clearTimeout(timer))
+    })
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    t.after(() => {
+      server.close()
+      server.closeAllConnections()
+    })
+    const url = `http://127.0.0.1:${server.address().port}/`
+    const start = performance.now()
+    const child = spawn('bash', ['-c', 'source scripts/dev/lib/http-wait.sh; poll_http "$@"', 'bash', url, String(seconds), pid], {
+      cwd: REPOSITORY_ROOT,
+      env: { PATH: process.env.PATH, TMPDIR: process.env.TMPDIR, CURL_HOME: REPOSITORY_ROOT },
+      timeout: 6000,
+    })
+    const [code] = await once(child, 'close')
+    const elapsed = performance.now() - start
+    assert.equal(code, expected)
+    assert.equal(requests, expected === 1 ? 2 : 1)
+    if (expected === 1) assert.ok(elapsed >= seconds * 1000 - 50, `timed out early at ${elapsed}ms`)
+    assert.ok(elapsed < limitMs, `waited ${elapsed}ms`)
+  })
+}
 
 test('shared HTTP readiness distinguishes eventual success, timeout and an exited child', () => {
   // Stub only curl/sleep so polling and its return codes run without a server or wall-clock delay.
