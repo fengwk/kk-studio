@@ -4,6 +4,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime.BranchDeletionScope;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime.DeletionScope;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
@@ -30,6 +31,13 @@ public class SessionDeletionOrchestrator {
     this.runtime = Objects.requireNonNull(runtime, "runtime");
     this.refManager = Objects.requireNonNull(refManager, "refManager");
     this.blobManager = Objects.requireNonNull(blobManager, "blobManager");
+  }
+
+  /** 调用方在同一事务中先锁放置，再在回调内核对名称与占用、清理产品关系。 */
+  @Transactional
+  public void deleteBranch(
+      Long sessionId, Long threadId, Consumer<BranchDeletionScope> beforeDelete) {
+    runtime.deleteBranch(sessionId, threadId, beforeDelete, this::releaseSessionBlobRefs);
   }
 
   @Transactional

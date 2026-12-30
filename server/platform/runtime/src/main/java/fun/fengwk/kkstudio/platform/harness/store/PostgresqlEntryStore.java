@@ -721,6 +721,35 @@ final class PostgresqlEntryStore implements EntryStore {
         invocationId.toString());
   }
 
+  @Override
+  public void pruneBranchHistory(Long sessionId, List<Long> deletedThreadIds) {
+    tx.checkOpen();
+    tx.entryPathCache().values().removeIf(path -> path.root().sessionId().equals(sessionId));
+    tx.updateJdbc(
+        """
+        with recursive kept(id) as (
+          select head_entry_id from harness_thread where session_id = ?
+          union
+          select e.parent_entry_id from harness_entry e join kept k on k.id = e.id
+          where e.parent_entry_id is not null
+        )
+        delete from harness_entry e where e.session_id = ?
+          and not exists (select 1 from kept where kept.id = e.id)
+        """,
+        sessionId,
+        sessionId);
+    // 控制快照随原 Thread 级联删除。共享历史仍保留原作者和内容，但不再是执行锚点。
+    tx.updateJdbc(
+        """
+        update harness_entry set payload = payload - 'identity'
+        where session_id = ? and kind in ('TURN_START','COMPACTION_START','NATIVE_LAUNCH','NATIVE_TERMINAL')
+          and payload ->> 'identity' is not null
+          and (payload ->> 'ownerThreadId')::bigint = any(cast(? as bigint[]))
+        """,
+        sessionId,
+        "{" + String.join(",", deletedThreadIds.stream().map(String::valueOf).toList()) + "}");
+  }
+
   /** 删除指定 Session 下的全部 Entry 节点，并同步驱逐事务内缓存。 */
   @Override
   public int delete(Long sessionId) {

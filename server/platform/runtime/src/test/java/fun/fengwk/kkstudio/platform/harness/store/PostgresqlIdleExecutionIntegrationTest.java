@@ -4,6 +4,7 @@ import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.branchSettings;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedThreadBaseline;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedTurnBaseline;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.siblingRoot;
 import static fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessStoreFixture.nextFixtureId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -19,7 +20,9 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.OpeningTurn;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
+import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
@@ -38,6 +41,8 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 class PostgresqlIdleExecutionIntegrationTest {
   private static final Long ACTOR = TestIds.id(10000L + 1);
@@ -104,6 +109,147 @@ class PostgresqlIdleExecutionIntegrationTest {
     List<Long> sourcePathIds = sourcePath.entries().stream().map(entry -> entry.id()).toList();
     List<Long> branchPathIds = branchPath.entries().stream().map(entry -> entry.id()).toList();
     assertEquals(sourcePathIds, branchPathIds.subList(0, sourcePathIds.size()));
+    var jdbc = new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource());
+    jdbc.update(
+        """
+        insert into workspace_checkpoint
+          (session_id, turn_end_entry_id, thread_id, environment_id, daemon_instance_id)
+        values (?, ?, ?, ?, ?)
+        """,
+        source.sessionId(),
+        cut,
+        source.threadId(),
+        nextFixtureId(),
+        UUID.randomUUID());
+    assertEquals(
+        "WORKSPACE_CHECKPOINT_PENDING",
+        assertThrows(
+                DomainException.class,
+                () ->
+                    runtime.deleteBranch(
+                        source.sessionId(),
+                        source.threadId(),
+                        scope -> {
+                          throw new AssertionError();
+                        },
+                        ids -> {}))
+            .reason());
+    jdbc.update(
+        "update workspace_checkpoint set commit_id = ? where turn_end_entry_id = ?",
+        "a".repeat(40),
+        cut);
+    assertEquals(
+        "OCCUPIED",
+        assertThrows(
+                DomainException.class,
+                () ->
+                    runtime.deleteBranch(
+                        source.sessionId(),
+                        source.threadId(),
+                        scope -> {
+                          throw DomainException.conflict("OCCUPIED", "Occupied branch");
+                        },
+                        ids -> {}))
+            .reason());
+    assertEquals(
+        source.threadId(),
+        jdbc.queryForObject(
+            "select thread_id from workspace_checkpoint where turn_end_entry_id = ?",
+            Long.class,
+            cut));
+    runtime.deleteBranch(
+        source.sessionId(),
+        source.threadId(),
+        scope -> {
+          assertFalse(scope.lastBranch());
+          assertEquals("main", scope.branchName());
+          assertEquals("session-" + source.sessionId(), scope.sessionName());
+        },
+        ids -> {
+          throw new AssertionError();
+        });
+    assertTrue(runtime.findThreadState(source.threadId()).isEmpty());
+    var expectedHistory =
+        branchPath.entries().stream()
+            .map(
+                entry -> {
+                  if (entry.payload() instanceof TurnStartPayload start
+                      && source.threadId().equals(start.ownerThreadId())) {
+                    return new Entry(
+                        entry.id(),
+                        entry.sessionId(),
+                        entry.parentEntryId(),
+                        new TurnStartPayload(
+                            start.reason(), start.settings(), start.ownerThreadId()),
+                        entry.createdAt());
+                  }
+                  return entry;
+                })
+            .toList();
+    assertEquals(
+        expectedHistory,
+        store.readSnapshot(tx -> tx.entries().loadPath(stoppedBranch.headEntryId()).entries()));
+    assertEquals(
+        branchId,
+        jdbc.queryForObject(
+            "select thread_id from workspace_checkpoint where turn_end_entry_id = ?",
+            Long.class,
+            cut));
+    runtime.deleteBranch(
+        source.sessionId(),
+        branchId,
+        scope -> {
+          assertTrue(scope.lastBranch());
+          assertEquals("branch", scope.branchName());
+        },
+        ids -> assertEquals(List.of(source.sessionId()), ids));
+    assertTrue(store.<Boolean>readSnapshot(tx -> tx.sessions().find(source.sessionId()).isEmpty()));
+    assertTrue(
+        store.<Boolean>readSnapshot(tx -> tx.entries().find(fork.headEntryId()).isPresent()));
+  }
+
+  @Test
+  void deletionRechecksLastBranchAfterWaitingForSiblingCreation() throws Exception {
+    HarnessStore store = PostgresqlHarnessStoreFixture.resetAndCreate();
+    var jdbc = new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource());
+    var runtime =
+        new HarnessRuntime(store, new DriverRegistry(new FakeAgentDriver("builtin")), () -> null);
+    var source = seedThreadBaseline(store);
+    Long privateHead = appendClosedInputTurn(store, source);
+    Long sibling = nextFixtureId();
+    try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+      var deletion =
+          store.transaction(
+              tx -> {
+                tx.sessions().lockForUpdate(source.sessionId()).orElseThrow();
+                var waiting =
+                    executor.submit(
+                        () ->
+                            runtime.deleteBranch(
+                                source.sessionId(),
+                                source.threadId(),
+                                scope -> assertFalse(scope.lastBranch()),
+                                ids -> {
+                                  throw new AssertionError();
+                                }));
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+                while (!jdbc.queryForObject(
+                    """
+            select exists(select 1 from pg_locks where not granted
+              and pg_backend_pid() = any(pg_blocking_pids(pid)))
+            """,
+                    Boolean.class)) {
+                  assertTrue(
+                      System.nanoTime() < deadline, "deletion must wait for the session lock");
+                }
+                tx.threads()
+                    .insert(siblingRoot(sibling, source.sessionId(), source.rootEntryId(), "new"));
+                return waiting;
+              });
+      deletion.get(10, TimeUnit.SECONDS);
+    }
+    assertTrue(runtime.findThreadState(sibling).isPresent());
+    assertTrue(store.<Boolean>readSnapshot(tx -> tx.entries().find(privateHead).isEmpty()));
   }
 
   @Test
@@ -224,6 +370,19 @@ class PostgresqlIdleExecutionIntegrationTest {
     HarnessRuntime runtime =
         new HarnessRuntime(store, new DriverRegistry(new FakeAgentDriver("builtin")), () -> null);
     var source = seedTurnBaseline(store);
+    assertEquals(
+        "EXECUTION_NOT_SETTLED",
+        assertThrows(
+                DomainException.class,
+                () ->
+                    runtime.deleteBranch(
+                        source.sessionId(),
+                        source.threadId(),
+                        scope -> {
+                          throw new AssertionError();
+                        },
+                        ids -> {}))
+            .reason());
     assertThrows(
         DomainException.class,
         () ->

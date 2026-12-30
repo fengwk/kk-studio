@@ -2,7 +2,9 @@ package fun.fengwk.kkstudio.harness.runtime;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime.BranchDeletionScope;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
 import fun.fengwk.kkstudio.harness.runtime.thread.ExecutionActivity;
@@ -21,6 +23,63 @@ import java.util.function.Consumer;
 /** 会话删除闭包与规范锁序；产品清理回调与 Driver 生命周期在同一事务内执行。 */
 final class SessionDeletion {
   private SessionDeletion() {}
+
+  static void deleteBranch(
+      HarnessStore.Transaction tx,
+      Long sessionId,
+      Long threadId,
+      Consumer<BranchDeletionScope> beforeDelete,
+      Consumer<List<Long>> releaseRefs,
+      DriverRegistry drivers) {
+    // 仅沿不可变执行根发现内部子树，绝不沿 Session 扩展到独立的公开根。
+    tx.threads().lockTree(threadId);
+    var tree = tx.threads().listByRoot(threadId);
+    var selected =
+        tree.stream()
+            .filter(
+                t ->
+                    t.id().equals(threadId)
+                        && t.kind() == ThreadKind.USER
+                        && t.sessionId().equals(sessionId))
+            .findFirst()
+            .orElseThrow(() -> DomainException.notFound("thread"));
+    Set<Long> targets = new HashSet<>();
+    var sessions = new TreeSet<Long>();
+    for (var thread : tree) {
+      targets.add(thread.id());
+      sessions.add(thread.sessionId());
+    }
+    for (Long id : sessions) {
+      tx.sessions().lockForUpdate(id).orElseThrow(() -> DomainException.notFound("session"));
+    }
+    var ordered = lockSettledThreads(tx, targets, drivers);
+    var root = tx.threads().find(selected.id()).orElseThrow();
+    var deleted = new ArrayList<Long>();
+    // 等待 Session 锁期间其他根可能已创建或删除，必须在锁内重新判定。
+    for (Long id : sessions) {
+      if (tx.threads().listBySession(id).stream().allMatch(t -> targets.contains(t.id()))) {
+        deleted.add(id);
+      }
+    }
+    tx.threads().prepareBranchDeletion(root);
+    var scope =
+        new BranchDeletionScope(
+            sessionId,
+            threadId,
+            tx.sessions().find(sessionId).orElseThrow().name(),
+            root.name(),
+            List.copyOf(deleted),
+            ordered);
+    beforeDelete.accept(scope);
+    deleteThreadsDeep(tx, ordered, drivers);
+    sessions.removeAll(deleted);
+    for (Long id : sessions) {
+      tx.entries().pruneBranchHistory(id, ordered);
+    }
+    if (!deleted.isEmpty()) {
+      deleteEmptySessions(tx, scope.deletedSessionIds(), releaseRefs);
+    }
+  }
 
   /** 删除闭包：Driver 私有行必须由显式生命周期在 Thread 行之前清理。 */
   static void delete(
@@ -42,8 +101,13 @@ final class SessionDeletion {
       DriverThreadDeletion driverDeletion) {
     deleteRelations.accept(scope.sessions());
     deleteThreadsDeep(tx, scope.threads(), driverDeletion);
-    releaseRefs.accept(scope.sessions());
-    for (Long sessionId : scope.sessions()) {
+    deleteEmptySessions(tx, scope.sessions(), releaseRefs);
+  }
+
+  private static void deleteEmptySessions(
+      HarnessStore.Transaction tx, List<Long> sessions, Consumer<List<Long>> releaseRefs) {
+    releaseRefs.accept(sessions);
+    for (Long sessionId : sessions) {
       tx.entries().delete(sessionId);
       tx.sessions().delete(sessionId);
     }

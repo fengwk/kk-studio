@@ -430,6 +430,37 @@ class SessionDeletionTest {
     assertEquals(0, store.transactionCount());
   }
 
+  @Test
+  void branchDeletionDoesNotFollowIndependentRootsInChildSession() {
+    var store = new InMemoryHarnessStore();
+    var runtime = HarnessRuntimeTestSupport.runtime(store, Clock.fixed(T0, ZoneOffset.UTC));
+    var root = HarnessRuntimeTestSupport.seedBaseline(store);
+    var child = seedChildThread(store, root.threadId());
+    var fork = seedRootThreadIn(store, child.sessionId(), child.rootEntryId(), "fork");
+    seedSettledCommandAndJoin(store, root.threadId(), child.threadId());
+    assertThrows(
+        DomainException.class,
+        () ->
+            runtime.deleteBranch(
+                child.sessionId(),
+                child.threadId(),
+                scope -> {
+                  throw new AssertionError();
+                },
+                ids -> {}));
+    runtime.deleteBranch(
+        root.sessionId(),
+        root.threadId(),
+        scope -> {
+          assertTrue(scope.lastBranch());
+          assertEquals(List.of(root.sessionId()), scope.deletedSessionIds());
+        },
+        ids -> assertEquals(List.of(root.sessionId()), ids));
+    assertTrue(runtime.findThreadState(child.threadId()).isEmpty());
+    assertTrue(runtime.findThreadState(fork.threadId()).isPresent());
+    assertTrue(store.<Boolean>transaction(tx -> tx.entries().find(fork.rootEntryId()).isPresent()));
+  }
+
   // ---------- fixtures ----------
 
   /** 同一执行树内的 Session + ROOT + Thread：子 Thread 位于独立 Session，父 Thread 指向 {@code parentThreadId}。 */
