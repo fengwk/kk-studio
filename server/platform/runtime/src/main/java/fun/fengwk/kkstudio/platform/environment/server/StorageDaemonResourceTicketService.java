@@ -54,7 +54,8 @@ public class StorageDaemonResourceTicketService implements DaemonResourceTicketS
     try {
       return toPendingTicket(uploadService.reserveStaged(reserve));
     } catch (RuntimeException error) {
-      log.warn("daemon resource ticket reserve failed errorType={}", error.getClass().getSimpleName());
+      log.warn(
+          "daemon resource ticket reserve failed errorType={}", error.getClass().getSimpleName());
       return failed();
     }
   }
