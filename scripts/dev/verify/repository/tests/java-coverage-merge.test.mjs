@@ -47,9 +47,9 @@ function addShardData(root, { missingShard, missingModule } = {}) {
 
 test('reactor checks accept the repository and reject non-shared JaCoCo check ids', () => {
   const realReactor = inspectReactor(ROOT)
-  assert.ok(realReactor.coverageModules.includes('apps/chat-space'))
+  assert.ok(realReactor.coverageModules.includes('studio'))
   assert.ok(realReactor.checkedModules.includes('mux'))
-  assert.ok(!realReactor.checkedModules.includes('apps/chat-space'))
+  assert.ok(!realReactor.checkedModules.includes('studio'))
 
   const fixture = createFixture()
   try {

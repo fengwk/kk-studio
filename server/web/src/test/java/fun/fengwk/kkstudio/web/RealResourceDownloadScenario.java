@@ -12,9 +12,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 
-import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
-import fun.fengwk.kkstudio.chatspace.ChatSpaceSessionCreation;
-import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreateDTO;
+import fun.fengwk.kkstudio.studio.ChatSpaceService;
+import fun.fengwk.kkstudio.studio.ChatSpaceSessionCreation;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.common.resource.ResourceRef;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;

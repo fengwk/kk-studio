@@ -34,7 +34,7 @@ public class PluginAuthAttemptRepository {
       select a.* from plugin_auth_attempt a join plugin_configuration c
         on a.owner_user_id = c.owner_user_id and a.plugin_id = c.plugin_id
        and a.config_version = c.version
-      join studio_user u on u.id = a.owner_user_id and u.disabled_at is null
+      join user_account u on u.id = a.owner_user_id and u.disabled_at is null
       where a.plugin_id = :pluginId and a.expires_at > statement_timestamp()
       """;
 
@@ -95,7 +95,7 @@ public class PluginAuthAttemptRepository {
         where owner_user_id = :owner and plugin_id = :plugin and nonce_hash = :nonceHash
           and config_version = :version and claim_hash is null and outcome is null
           and expires_at > statement_timestamp()
-          and exists (select 1 from studio_user u where u.id = :owner and u.disabled_at is null for share)
+          and exists (select 1 from user_account u where u.id = :owner and u.disabled_at is null for share)
         returning *
         """)
         .param("owner", attempt.ownerUserId())
@@ -115,7 +115,7 @@ public class PluginAuthAttemptRepository {
         where owner_user_id = :owner and plugin_id = :plugin and nonce_hash = :nonceHash
           and config_version = :version and claim_hash = :claimHash and outcome is null
           and expires_at > statement_timestamp()
-          and exists (select 1 from studio_user u where u.id = :owner and u.disabled_at is null for share)
+          and exists (select 1 from user_account u where u.id = :owner and u.disabled_at is null for share)
         """)
             .param("owner", claim.ownerUserId())
             .param("plugin", claim.pluginId())

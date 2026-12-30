@@ -141,13 +141,13 @@ class PluginPersistencePostgresIntegrationTest {
       PostgresSchemaSupport.applyBaseline(conn);
     }
     jdbc.sql(
-            "insert into studio_user (id, username, password_hash, role)"
+            "insert into user_account (id, username, password_hash, role)"
                 + " values (:id, :username, 'test', 'USER')")
         .param("id", OWNER_1)
         .param("username", "plugin-persistence-owner-1")
         .update();
     jdbc.sql(
-            "insert into studio_user (id, username, password_hash, role)"
+            "insert into user_account (id, username, password_hash, role)"
                 + " values (:id, :username, 'test', 'USER')")
         .param("id", OWNER_2)
         .param("username", "plugin-persistence-owner-2")
@@ -615,7 +615,7 @@ class PluginPersistencePostgresIntegrationTest {
     assertTrue(credentials.find(OWNER_1, PLUGIN).isEmpty());
     assertTrue(credentials.findConfigured(OWNER_1, PLUGIN).isEmpty());
 
-    jdbc.sql("update studio_user set disabled_at = null where id = ?").params(OWNER_1).update();
+    jdbc.sql("update user_account set disabled_at = null where id = ?").params(OWNER_1).update();
     assertEquals(original, credentials.find(OWNER_1, PLUGIN).orElseThrow());
     assertEquals(Optional.of(original.nextRefreshAt()), refresh.earliestRefreshAt());
   }
@@ -660,7 +660,7 @@ class PluginPersistencePostgresIntegrationTest {
   }
 
   private void disableOwner(Long ownerUserId) {
-    jdbc.sql("update studio_user set disabled_at = statement_timestamp() where id = ?")
+    jdbc.sql("update user_account set disabled_at = statement_timestamp() where id = ?")
         .params(ownerUserId)
         .update();
   }

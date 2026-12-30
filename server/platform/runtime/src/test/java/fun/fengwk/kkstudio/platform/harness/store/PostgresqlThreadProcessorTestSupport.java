@@ -203,7 +203,7 @@ final class PostgresqlThreadProcessorTestSupport {
     Long actorId = nextFixtureId();
     new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource())
         .update(
-            "insert into studio_user (id, username, password_hash, role) values (?, ?, 'test', 'USER')",
+            "insert into user_account (id, username, password_hash, role) values (?, ?, 'test', 'USER')",
             actorId,
             actorId.toString());
     TurnIdentity.AgentRef agent = new TurnIdentity.AgentRef(AGENT_ID, actorId, "builtin");

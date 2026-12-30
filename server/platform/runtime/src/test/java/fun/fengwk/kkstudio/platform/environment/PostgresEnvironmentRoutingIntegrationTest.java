@@ -150,7 +150,7 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
     EnvironmentChangeNotifier notifier = new EnvironmentChangeNotifier(mock(NotificationBus.class));
 
     jdbcTemplate.update(
-        "insert into studio_user(id, username, password_hash, role) values (?, 'routing-owner', 'test', 'USER')",
+        "insert into user_account(id, username, password_hash, role) values (?, 'routing-owner', 'test', 'USER')",
         OWNER_ID);
     // 播种稳定 environment 卡片
     jdbcTemplate.update(
@@ -347,7 +347,7 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
         LeaseBindResult.Rejected.class,
         tryAcquire(registryNode2, DEV, "wrong-token", LEASE_DURATION));
 
-    jdbcTemplate.update("update studio_user set disabled_at = null where id = ?", OWNER_ID);
+    jdbcTemplate.update("update user_account set disabled_at = null where id = ?", OWNER_ID);
     assertOwnerRouteInvalid(oldLeaseToken);
     EnvironmentConnection offline = registryNode1.find(DEV).orElseThrow();
     assertEquals(oldLeaseToken, offline.leaseToken());
@@ -376,7 +376,7 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
 
   private void disableOwner() {
     jdbcTemplate.update(
-        "update studio_user set disabled_at = clock_timestamp(), authorization_epoch = nextval('studio_authorization_epoch') where id = ?",
+        "update user_account set disabled_at = clock_timestamp(), authorization_epoch = nextval('studio_authorization_epoch') where id = ?",
         OWNER_ID);
   }
 

@@ -9,7 +9,7 @@ export const cases = []
 const registerCase = createCaseAdder(cases)
 
 registerCase({
-  id: 'crud.chat_space.directory_and_trash',
+  id: 'crud.space.directory_and_trash',
   level: 'L1',
   requires: ['tools'],
   title: 'ChatSpace 目录并发校验与 Trash 所有者确认',

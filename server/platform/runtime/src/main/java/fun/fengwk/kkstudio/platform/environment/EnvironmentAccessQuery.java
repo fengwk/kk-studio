@@ -45,7 +45,7 @@ public class EnvironmentAccessQuery {
                    e.deleted_at is not null as deleted,
                    u.disabled_at is null as owner_enabled
             from environment e
-            join studio_user u on u.id = e.owner_user_id
+            join user_account u on u.id = e.owner_user_id
             where e.id = :id
             """)
         .param("id", id)

@@ -408,7 +408,7 @@ jobs:
       - name: Check ChatSpace coverage including web integration tests
         run: |
           test -s server/web/target/jacoco.exec
-          env JAVA_HOME="$JAVA_HOME" mvn -f server/pom.xml -B -ntp -pl apps/chat-space \
+          env JAVA_HOME="$JAVA_HOME" mvn -f server/pom.xml -B -ntp -pl studio \
             jacoco:merge@merge-chat-space-coverage jacoco:check@check-chat-space-merged-coverage
       - name: Upload the verified distribution artifact
         if: github.event_name != 'pull_request'

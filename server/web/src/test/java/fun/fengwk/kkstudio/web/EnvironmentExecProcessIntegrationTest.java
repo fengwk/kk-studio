@@ -28,10 +28,10 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-import fun.fengwk.kkstudio.chatspace.ChatSpaceDirectory;
-import fun.fengwk.kkstudio.chatspace.ChatSpaceMerges;
-import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
-import fun.fengwk.kkstudio.chatspace.ChatSpaceSessions;
+import fun.fengwk.kkstudio.studio.ChatSpaceDirectory;
+import fun.fengwk.kkstudio.studio.ChatSpaceMerges;
+import fun.fengwk.kkstudio.studio.ChatSpaceService;
+import fun.fengwk.kkstudio.studio.ChatSpaceSessions;
 import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
@@ -2091,11 +2091,11 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
         1,
         jdbc.update(
             """
-            insert into chat_space_session (workspace_mode, group_id, space_id, session_id, position,
+            insert into space_session (workspace_mode, group_id, space_id, session_id, position,
                                             environment_id, cwd, created_by_user_id)
             select 'EXISTING', g.id, g.space_id, ?,
-                   (select count(*) from chat_space_session s where s.group_id = g.id), ?, ?, ?
-            from chat_space_group g where g.kind = 'ROOT' and g.space_id = ?
+                   (select count(*) from space_session s where s.group_id = g.id), ?, ?, ?
+            from space_folder g where g.kind = 'ROOT' and g.space_id = ?
             """,
             sessionId,
             environment,

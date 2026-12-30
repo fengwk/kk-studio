@@ -8,7 +8,7 @@ public final class EnvironmentRouteOwnerSql {
   public static String eligible(String routeAlias) {
     return """
         exists (
-            select 1 from environment e join studio_user u on u.id = e.owner_user_id
+            select 1 from environment e join user_account u on u.id = e.owner_user_id
             where e.id = %1$s.environment_id and e.deleted_at is null
               and u.disabled_at is null
               and u.authorization_epoch = %1$s.owner_authorization_epoch

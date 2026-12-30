@@ -74,7 +74,7 @@ class FrozenModelCachePostgresIntegrationTest extends HarnessPostgresSpringTestS
     Long modelId = nextTestId();
     Long agentId = nextTestId();
     jdbc.update(
-        "insert into studio_user (id, username, password_hash, role)"
+        "insert into user_account (id, username, password_hash, role)"
             + " values (?, ?, 'test', 'USER')",
         ownerUserId,
         "frozen-model-cache-" + ownerUserId);

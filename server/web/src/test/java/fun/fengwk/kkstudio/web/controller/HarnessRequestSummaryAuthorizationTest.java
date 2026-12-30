@@ -20,7 +20,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
+import fun.fengwk.kkstudio.studio.ChatSpaceService;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
@@ -124,10 +124,10 @@ class HarnessRequestSummaryAuthorizationTest extends WebPostgresTestSupport {
         placed ->
             jdbc.update(
                 """
-            insert into chat_space_session (workspace_mode, group_id, space_id, session_id,
+            insert into space_session (workspace_mode, group_id, space_id, session_id,
                 position, environment_id, cwd, created_by_user_id)
             select 'EXISTING', id, space_id, ?, 0, ?, '/workspace', ?
-            from chat_space_group where space_id = ? and kind = 'ROOT'
+            from space_folder where space_id = ? and kind = 'ROOT'
             """,
                 placed,
                 environment,

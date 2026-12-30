@@ -39,7 +39,7 @@ class PostgresqlThreadNameTest {
     var store = PostgresqlHarnessStoreFixture.resetAndCreate();
     new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource())
         .update(
-            "insert into studio_user (id, username, password_hash, role) values (?, 'actor', 'x', 'USER')",
+            "insert into user_account (id, username, password_hash, role) values (?, 'actor', 'x', 'USER')",
             ACTOR);
     var baseline = seedThreadBaseline(store);
     var runtime =

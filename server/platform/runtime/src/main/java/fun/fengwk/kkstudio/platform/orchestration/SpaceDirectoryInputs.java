@@ -24,7 +24,7 @@ public class SpaceDirectoryInputs {
 
   public List<User> enabledUsers() {
     return jdbc.sql(
-            "select id, username from studio_user where disabled_at is null order by username, id")
+            "select id, username from user_account where disabled_at is null order by username, id")
         .query(User.class)
         .list();
   }
@@ -34,7 +34,7 @@ public class SpaceDirectoryInputs {
     if (ids == null || ids.isEmpty()) {
       return List.of();
     }
-    return jdbc.sql("select id, username from studio_user where id in (:ids) order by username, id")
+    return jdbc.sql("select id, username from user_account where id in (:ids) order by username, id")
         .param("ids", ids)
         .query(User.class)
         .list();
@@ -43,7 +43,7 @@ public class SpaceDirectoryInputs {
   private static final String AVAILABLE_ENVIRONMENTS =
       """
       select e.id, e.name, e.owner_user_id as owner_id
-      from environment e join studio_user u on u.id = e.owner_user_id
+      from environment e join user_account u on u.id = e.owner_user_id
       where e.deleted_at is null and u.disabled_at is null
       """;
 
@@ -66,7 +66,7 @@ public class SpaceDirectoryInputs {
         jdbc.sql(
                 """
                 select a.id, a.owner_user_id as owner_id from agent a
-                join studio_user u on u.id = a.owner_user_id
+                join user_account u on u.id = a.owner_user_id
                 where a.deleted_at is null and u.disabled_at is null
                   and (a.owner_user_id = :actor
                 """

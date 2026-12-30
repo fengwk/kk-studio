@@ -1480,7 +1480,7 @@ class IdeProductionChainAcceptanceTest extends IdeProductionChainSupport {
   private Long defaultAgentId() {
     Long adminId =
         jdbc.queryForObject(
-            "select id from studio_user where username = ?",
+            "select id from user_account where username = ?",
             Long.class,
             WebAccountTestFixture.ADMIN_USERNAME);
     return jdbc.queryForObject(

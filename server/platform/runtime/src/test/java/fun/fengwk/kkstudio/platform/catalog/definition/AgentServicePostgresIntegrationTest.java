@@ -259,7 +259,7 @@ class AgentServicePostgresIntegrationTest {
         select e.id, gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),
           decode(repeat('01', 32), 'hex'), 'READY', now(), now() + interval '1 hour',
           u.authorization_epoch
-        from environment e join studio_user u on u.id = e.owner_user_id where e.id = :environment
+        from environment e join user_account u on u.id = e.owner_user_id where e.id = :environment
         """)
         .param("environment", otherOwnerEnvironment)
         .update();
@@ -512,7 +512,7 @@ class AgentServicePostgresIntegrationTest {
     Long spaceId = TestIds.next();
     Long envId = TestIds.next();
     jdbcClient
-        .sql("insert into chat_space(id,title) values (:id,'schedule-space')")
+        .sql("insert into space(id,title) values (:id,'schedule-space')")
         .param("id", spaceId)
         .update();
     jdbcClient
@@ -524,7 +524,7 @@ class AgentServicePostgresIntegrationTest {
         .update();
     jdbcClient
         .sql(
-            "insert into chat_space_schedule(id,space_id,title,message,enabled,trigger,"
+            "insert into schedule(id,space_id,title,message,enabled,trigger,"
                 + "time_zone,owner_user_id,version,target_kind,agent_id,"
                 + "environment_id,workspace_mode,cwd) values (:id,:space,'daily','ping',false,"
                 + "'{\"type\":\"REPEAT\",\"frequency\":\"DAILY\",\"time\":\"09:00\"}'::jsonb,"
@@ -1333,12 +1333,12 @@ class AgentServicePostgresIntegrationTest {
     assertThat(access.allowsDelegation(owner, created.getId())).isTrue();
 
     jdbcClient
-        .sql("update studio_user set disabled_at=statement_timestamp() where id=:id")
+        .sql("update user_account set disabled_at=statement_timestamp() where id=:id")
         .param("id", owner)
         .update();
     assertThat(access.allowsDelegation(owner, created.getId())).isFalse();
     jdbcClient
-        .sql("update studio_user set disabled_at=null where id=:id")
+        .sql("update user_account set disabled_at=null where id=:id")
         .param("id", owner)
         .update();
     assertThat(access.allowsDelegation(owner, created.getId())).isTrue();
@@ -1420,7 +1420,7 @@ class AgentServicePostgresIntegrationTest {
   private void insertUser(Long id, String username) {
     jdbcClient
         .sql(
-            "insert into studio_user(id,username,password_hash,role) values"
+            "insert into user_account(id,username,password_hash,role) values"
                 + " (:id,:name,'test-hash','USER')")
         .param("id", id)
         .param("name", username)

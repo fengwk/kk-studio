@@ -52,7 +52,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
-import fun.fengwk.kkstudio.chatspace.ChatSpaceScheduleDispatcher;
+import fun.fengwk.kkstudio.studio.ChatSpaceScheduleDispatcher;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.harness.builtin.port.ModelGateway;
@@ -244,7 +244,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
         jdbc.queryForObject(
             """
         select id from agent where name='default-assistant'
-          and owner_user_id=(select id from studio_user where username='kkstudio')
+          and owner_user_id=(select id from user_account where username='kkstudio')
         """,
             Long.class);
     UUID key = UUID.randomUUID();
@@ -271,7 +271,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
         1,
         jdbc.queryForObject(
             """
-        select count(*) from chat_space_creation
+        select count(*) from space_creation
         where space_id=? and kind='SESSION' and request_key=? and state='PREPARING'
           and session_id=? and thread_id=? and checkout_environment_id=?
           and checkout_daemon_instance_id=? and lease_until > clock_timestamp()
@@ -286,7 +286,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     assertEquals(
         0,
         jdbc.queryForObject(
-            "select count(*) from chat_space_session where session_id=?",
+            "select count(*) from space_session where session_id=?",
             Integer.class,
             target.sessionId()));
     assertEquals(
@@ -310,7 +310,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
         1,
         jdbc.update(
             """
-        update chat_space_creation set lease_until=clock_timestamp()-interval '1 second'
+        update space_creation set lease_until=clock_timestamp()-interval '1 second'
         where space_id=? and kind='SESSION' and request_key=? and state='PREPARING'
         """,
             Long.valueOf(space),
@@ -332,7 +332,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
         checkout.commit(),
         jdbc.queryForObject(
             """
-        select initial_commit from chat_space_thread_workspace where session_id=? and thread_id=? and cwd=?
+        select initial_commit from space_thread_workspace where session_id=? and thread_id=? and cwd=?
         """,
             String.class,
             target.sessionId(),
@@ -342,7 +342,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
         1,
         jdbc.queryForObject(
             """
-        select count(*) from chat_space_session where space_id=? and environment_id=?
+        select count(*) from space_session where space_id=? and environment_id=?
         """,
             Integer.class,
             Long.valueOf(space),
@@ -351,7 +351,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
         "ACCEPTED",
         jdbc.queryForObject(
             """
-        select state from chat_space_creation where space_id=? and kind='SESSION' and request_key=?
+        select state from space_creation where space_id=? and kind='SESSION' and request_key=?
         """,
             String.class,
             Long.valueOf(space),
@@ -427,7 +427,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
         404);
     Long agentId =
         jdbc.queryForObject(
-            "select id from agent where owner_user_id = (select id from studio_user where username='kkstudio') and name='default-assistant'",
+            "select id from agent where owner_user_id = (select id from user_account where username='kkstudio') and name='default-assistant'",
             Long.class);
     JsonNode localAgent =
         send(
@@ -481,7 +481,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     assertEquals(
         cwd.toAbsolutePath().toString(),
         jdbc.queryForObject(
-            "select cwd from chat_space_session where session_id=?", String.class, sessionId));
+            "select cwd from space_session where session_id=?", String.class, sessionId));
 
     String threadPath = "/api/harness/threads/" + threadId;
     JsonNode thread = send(secondClient, request(secondOrigin, threadPath).GET(), 200);
@@ -559,7 +559,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     assertEquals(
         cwd.toString(),
         jdbc.queryForObject(
-            "select cwd from chat_space_session where session_id=?",
+            "select cwd from space_session where session_id=?",
             String.class,
             Long.valueOf(fork.required("sessionId").asString())));
     assertEquals(

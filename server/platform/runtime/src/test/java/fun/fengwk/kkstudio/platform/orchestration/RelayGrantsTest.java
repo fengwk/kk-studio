@@ -542,7 +542,7 @@ class RelayGrantsTest {
         .disableUser(ACTOR);
     accountGrants(fixture);
 
-    hint(fixture, "chat_space_access").accept("access changed");
+    hint(fixture, "space_access").accept("access changed");
     try {
       assertTrue(readStarted.await(2, TimeUnit.SECONDS));
       hint(fixture, "studio_account_disabled").accept(ACTOR.toString());
@@ -604,7 +604,7 @@ class RelayGrantsTest {
         assertTrue(started.await(2, TimeUnit.SECONDS));
         notification.get(2, TimeUnit.SECONDS);
         listener
-            .submit(() -> hint(fixture, "chat_space_access").accept("access changed"))
+            .submit(() -> hint(fixture, "space_access").accept("access changed"))
             .get(2, TimeUnit.SECONDS);
         assertEquals(1, calls.get());
       } finally {

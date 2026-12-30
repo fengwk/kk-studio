@@ -14,8 +14,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
-import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
-import fun.fengwk.kkstudio.chatspace.ChatSpaceShares;
+import fun.fengwk.kkstudio.studio.ChatSpaceService;
+import fun.fengwk.kkstudio.studio.ChatSpaceShares;
 import fun.fengwk.kkstudio.ide.gateway.IdeGatewayOrigins;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;

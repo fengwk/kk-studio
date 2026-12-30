@@ -68,7 +68,7 @@ class ConfigSyncAgentLockPostgresIntegrationTest extends PostgresSpringTestSuppo
   void createCatalog() {
     owner = TestIds.next();
     jdbc.update(
-        "insert into studio_user (id, username, password_hash, role) values (?, ?, 'test', 'USER')",
+        "insert into user_account (id, username, password_hash, role) values (?, ?, 'test', 'USER')",
         owner,
         "configsync-lock-" + owner);
 

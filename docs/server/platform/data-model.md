@@ -4,7 +4,7 @@
 
 ## 持久化表分层总览
 
-表名决定谁可以写，外键不转移写权。下列路径相对 [Platform 源码](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform)，具体前缀见[归属规则](../../../scripts/dev/verify/repository/rules/tables.mjs)。跨包读表也要遵守分层依赖；`login_session`、`system_identity`、`snowflake_id_worker` 和两组驱动私有表禁止跨包读取。
+表名决定谁可以写，外键不转移写权。下列路径相对 [Platform 源码](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform)，具体前缀见[归属规则](../../../scripts/dev/verify/repository/rules/tables.mjs)。跨包读表也要遵守分层依赖；`user_login_session`、`system_identity`、`snowflake_id_worker` 和两组驱动私有表禁止跨包读取。
 
 - L1：节点由 `cluster` 写入，发号槽位归 `persistence/id`。
 - L2：账号归 `account`，设置与传输身份归 `settings`。个人目录按 `provider`、`model`、`agent`、`skill` 前缀分别归 `catalog/provider`、`catalog/model`、`catalog/definition`、`catalog/skill`。因此 `agent_skill` 由 Agent 一侧写入。
@@ -21,8 +21,8 @@ block-beta
 
   block:acct["L2 · 账号认证（2 表）"]
     columns 2
-    U["studio_user"]:::info
-    LS["login_session"]:::info
+    U["user_account"]:::info
+    LS["user_login_session"]:::info
   end
 
   SS["L2 · 设置与传输身份：system_setting、system_identity"]:::info
@@ -100,7 +100,7 @@ block-beta
 
 | 分层与归属域 | 表清单 | 关键约束与索引要点 |
 | --- | --- | --- |
-| **L2 账号**（2） | `studio_user`、`login_session` | 用户名归一化唯一；会话表只存 token SHA-256 摘要与过期时间；停用写 `disabled_at` |
+| **L2 账号**（2） | `user_account`、`user_login_session` | 用户名归一化唯一；会话表只存 token SHA-256 摘要与过期时间；停用写 `disabled_at` |
 | **L2 设置**（2） | `system_setting`、`system_identity` | 全局配置按版本更新；传输身份独立初始化，多个节点只认同一条记录 |
 | **L2 目录**（9） | `provider`、`model`、`model_group_member`、`model_group_cooldown`、`agent`、`agent_subagent`、`skill_repository`、`skill`、`agent_skill` | 除冷却行外均带非空 `owner_user_id`，复合外键限制同所有者关联；冷却行通过 `(group_model_id, member_model_id, variant)` 引用成员，删除成员时级联删除冷却；生成列锁定模型组成员类型；`uk_agent_owner_name` 在 `(owner_user_id, environment_id, name_key)` 上使用 `nulls not distinct` 部分唯一索引（`where deleted_at is null`）；子代理禁止自引用 |
 | **L2 环境**（2） | `environment`、`environment_connection` | `uk_environment_owner_name` 为部分唯一索引；约束保证软删行无凭据与绑定码；连接表维护 `cluster_node_id`、`lease_token`、`daemon_instance_id`、`route_generation` 与 Noise 公钥 |
@@ -120,7 +120,7 @@ PK 表示主键，FK 表示外键，CAS 表示比较预期版本后才写入。�
 
 登录名必须唯一且匹配 `^[a-z0-9][a-z0-9._-]{0,31}$`。会话有效期 30 天由应用在登录时计算并写入 `expires_at`，数据库没有为该列设置默认值。
 
-#### `studio_user`
+#### `user_account`
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
@@ -134,12 +134,12 @@ PK 表示主键，FK 表示外键，CAS 表示比较预期版本后才写入。�
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最近修改时间 |
 
-#### `login_session`
+#### `user_login_session`
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
 | `token_hash` | `char(64)` | PK，`NOT NULL` | 会话令牌 SHA-256 小写十六进制摘要，不保存明文令牌 |
-| `user_id` | `bigint` | `NOT NULL`，FK `studio_user`，正数 | 所属账号 ID |
+| `user_id` | `bigint` | `NOT NULL`，FK `user_account`，正数 | 所属账号 ID |
 | `expires_at` | `timestamptz(3)` | `NOT NULL` | 会话过期时刻（默认 30 天） |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 登录时间 |
 
@@ -173,7 +173,7 @@ PK 表示主键，FK 表示外键，CAS 表示比较预期版本后才写入。�
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
 | `id` | `bigint` | PK，`NOT NULL`，正数 | 模型提供商唯一标识 |
-| `owner_user_id` | `bigint` | `NOT NULL`，FK `studio_user`，正数 | 所有者账号 ID |
+| `owner_user_id` | `bigint` | `NOT NULL`，FK `user_account`，正数 | 所有者账号 ID |
 | `name` | `varchar(64)` | `NOT NULL` | 展示名称 |
 | `name_key` | `text` | 生成列（NFKC 小写） | 同用户内唯一名校验键 |
 | `description` | `text` | 可空 | 备注说明 |
@@ -192,7 +192,7 @@ PK 表示主键，FK 表示外键，CAS 表示比较预期版本后才写入。�
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
 | `id` | `bigint` | PK，`NOT NULL`，正数 | 模型或模型组唯一标识 |
-| `owner_user_id` | `bigint` | `NOT NULL`，FK `studio_user`，正数 | 所有者账号 ID |
+| `owner_user_id` | `bigint` | `NOT NULL`，FK `user_account`，正数 | 所有者账号 ID |
 | `name` | `varchar(128)` | `NOT NULL` | 所有者内的逻辑模型名；单 Model 与 Model Group 共用同一名称空间 |
 | `name_key` | `text` | 生成列（NFKC 小写） | 同用户内唯一名校验键 |
 | `kind` | `varchar(16)` | `NOT NULL` | MODEL 或 GROUP；决定提供商、上游模型标识与配置形状 |
@@ -236,7 +236,7 @@ PK 表示主键，FK 表示外键，CAS 表示比较预期版本后才写入。�
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
 | `id` | `bigint` | PK，`NOT NULL`，正数 | Agent 唯一标识 |
-| `owner_user_id` | `bigint` | `NOT NULL`，FK `studio_user`，正数 | 所有者账号 ID |
+| `owner_user_id` | `bigint` | `NOT NULL`，FK `user_account`，正数 | 所有者账号 ID |
 | `name` | `varchar(64)` | `NOT NULL` | 展示名称 |
 | `name_key` | `text` | 生成列（NFKC 小写） | 同用户同环境内活跃 Agent 唯一校验键 |
 | `description` | `text` | 可空 | 简介与适用说明 |
@@ -273,7 +273,7 @@ PK 表示主键，FK 表示外键，CAS 表示比较预期版本后才写入。�
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
 | `id` | `bigint` | PK，`NOT NULL`，正数 | 技能仓库唯一标识 |
-| `owner_user_id` | `bigint` | `NOT NULL`，FK `studio_user`，正数 | 所有者账号 ID |
+| `owner_user_id` | `bigint` | `NOT NULL`，FK `user_account`，正数 | 所有者账号 ID |
 | `repository` | `text` | `NOT NULL` | 规范化的 HTTPS 仓库地址，创建后不可修改 |
 | `branch` | `text` | `NOT NULL` | 读取的分支短名 |
 | `access_token` | `varchar(4096)` | 可空 | 私有仓库访问令牌（敏感，不回显）；匿名访问时为空 |
@@ -321,7 +321,7 @@ PK 表示主键，FK 表示外键，CAS 表示比较预期版本后才写入。�
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
 | `id` | `bigint` | PK，`NOT NULL`，正数 | Environment 的全局唯一 ID（服务端生成，永不变更） |
-| `owner_user_id` | `bigint` | `NOT NULL`，FK `studio_user`，正数 | 环境所有者的账号 ID |
+| `owner_user_id` | `bigint` | `NOT NULL`，FK `user_account`，正数 | 环境所有者的账号 ID |
 | `name` | `varchar(64)` | `NOT NULL` | Environment 显示名（非空、无首尾空白、不含斜杠、不超过 64 字符） |
 | `name_key` | `text` | 生成列 | 名称经 NFKC 规范化、去首尾空白并转为小写的唯一键 |
 | `description` | `varchar(512)` | 可空 | 卡片备注（最多 512 字符），保存后立即影响展示，不依赖 Daemon READY |
@@ -406,7 +406,7 @@ PK 表示主键，FK 表示外键，CAS 表示比较预期版本后才写入。�
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
 | `id` | `bigint` | PK，`NOT NULL`，正数 | 上传预约唯一标识 |
-| `owner_user_id` | `bigint` | 可空，FK `studio_user`，正数 | 预约人账号 ID；服务端发起的上传为空 |
+| `owner_user_id` | `bigint` | 可空，FK `user_account`，正数 | 预约人账号 ID；服务端发起的上传为空 |
 | `candidate_blob_id` | `bigint` | `NOT NULL`，正数 | 无外键：预分配 Blob 标识，完成上传时才创建对应记录 |
 | `blob_id` | `bigint` | 可空，FK `storage_blob`，正数 | 核验完成后绑定的正式 Blob ID |
 | `filename` | `varchar(512)` | `NOT NULL` | 原始文件名 |
@@ -463,7 +463,7 @@ PK 表示主键，FK 表示外键，CAS 表示比较预期版本后才写入。�
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `owner_user_id` | `bigint` | 复合 PK，FK `studio_user`，正数 | 配置所属用户 ID |
+| `owner_user_id` | `bigint` | 复合 PK，FK `user_account`，正数 | 配置所属用户 ID |
 | `plugin_id` | `varchar(64)` | 复合 PK | 无外键：插件安装身份存于 classpath，不存于 PostgreSQL |
 | `config` | `json` | `NOT NULL` | 按插件 Schema 归一化的普通配置 JSON 对象，文本表示不超过 64 KiB |
 | `version` | `bigint` | `NOT NULL` | 乐观锁与配置版本号（CAS） |
@@ -474,7 +474,7 @@ PK 表示主键，FK 表示外键，CAS 表示比较预期版本后才写入。�
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `owner_user_id` | `bigint` | 复合 PK，FK `studio_user`，正数 | 凭据所属用户 ID |
+| `owner_user_id` | `bigint` | 复合 PK，FK `user_account`，正数 | 凭据所属用户 ID |
 | `plugin_id` | `varchar(64)` | 复合 PK | 无外键：插件安装身份存于 classpath，不存于 PostgreSQL |
 | `payload` | `json` | `NOT NULL` | 凭据载荷 JSON 对象；与普通配置隔离存储，接口与日志绝不回显 |
 | `auth_kind` | `varchar(16)` | `NOT NULL` | 凭据认证策略种类：STATIC_KEY 静态密钥不刷新，INTERACTIVE 交互凭据按策略刷新 |
@@ -497,7 +497,7 @@ PK 表示主键，FK 表示外键，CAS 表示比较预期版本后才写入。�
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `owner_user_id` | `bigint` | 复合 PK，FK `studio_user`，正数 | 发起授权的用户 ID |
+| `owner_user_id` | `bigint` | 复合 PK，FK `user_account`，正数 | 发起授权的用户 ID |
 | `plugin_id` | `varchar(64)` | 复合 PK | 无外键：插件安装身份存于 classpath，不存于 PostgreSQL |
 | `nonce_hash` | `char(64)` | `NOT NULL`，64 位小写十六进制 | 管理面尝试句柄摘要 |
 | `claim_hash` | `char(64)` | 可空，非空时为 64 位小写十六进制 | 内部一次性认领句柄摘要 |
@@ -581,7 +581,7 @@ PK 表示主键，FK 表示外键，CAS 表示比较预期版本后才写入。�
 | `request_hash` | `char(64)` | 可空，仅 USER 非空 | USER Thread 初始创建请求的 64 位小写 SHA-256 身份键（创建后不可变，不对产品 DTO 暴露）；非 USER 为 null |
 | `name` | `varchar(256)` | `NOT NULL` | Thread 显示名称：应用保证非空、单行且至多 256 个 Unicode 码点，并由应用生成默认名或手动重命名（check 只防御空白串） |
 | `root_thread_id` | `bigint` | `NOT NULL`，FK `harness_thread`，正数 | 不可变执行根 ID（根 Thread 指向自身），供树锁与整树读取 |
-| `yolo_enabled_by_user_id` | `bigint` | 可空，FK `studio_user`，正数 | 启用执行根 YOLO 的用户 ID；null 表示关闭，子 Thread 恒为 null，有效值取自执行根 |
+| `yolo_enabled_by_user_id` | `bigint` | 可空，FK `user_account`，正数 | 启用执行根 YOLO 的用户 ID；null 表示关闭，子 Thread 恒为 null，有效值取自执行根 |
 | `kind` | `varchar(24)` | `NOT NULL` | 不可变 Thread 用途：USER / SUBAGENT / COMPACTION |
 | `max_output_tokens` | `integer` | 仅 COMPACTION 非空，其余 kind 为 NULL | 不可变输出 token 上限；仅 COMPACTION Thread 非空且大于 0，其余 kind 必须为 null |
 | `execution_control` | `varchar(16)` | `NOT NULL` | 持久执行控制状态（RUNNABLE/STOPPED） |
@@ -618,13 +618,13 @@ PK 表示主键，FK 表示外键，CAS 表示比较预期版本后才写入。�
 | `control_id` | `bigint` | PK，正数 | 无外键：现有控制目标 ID（Java TurnIdentity.controlId），作为控制授权快照主键一次性创建后不可变 |
 | `session_id` | `bigint` | `NOT NULL`，复合 FK `harness_thread`，正数 | 锚定原 Thread 所属 Session ID（与 thread_id 组成到 harness_thread(session_id,id) 的延迟外键，ON DELETE CASCADE） |
 | `thread_id` | `bigint` | `NOT NULL`，复合 FK `harness_thread`，正数 | 锚定原 Thread ID；同根压缩子 Thread 可复用该控制授权，跨 Session 或不同执行根不得借用 |
-| `actor_id` | `bigint` | `NOT NULL`，FK `studio_user`，正数 | 冻结的发起操作人账号 ID（外键引用 studio_user），历史归属不随账号状态或 Thread 当前用户改写 |
+| `actor_id` | `bigint` | `NOT NULL`，FK `user_account`，正数 | 冻结的发起操作人账号 ID（外键引用 user_account），历史归属不随账号状态或 Thread 当前用户改写 |
 | `space_id` | `bigint` | `NOT NULL`，正数 | 无外键：冻结的空间 ID；不随 Thread 当前空间配置改写 |
 | `agent_id` | `bigint` | `NOT NULL`，正数 | 无外键：冻结的执行 Agent ID；资产可物理删除，不以强外键阻塞资产清理 |
-| `agent_owner_id` | `bigint` | `NOT NULL`，FK `studio_user`，正数 | 冻结的 Agent 所有者账号 ID（外键引用 studio_user） |
+| `agent_owner_id` | `bigint` | `NOT NULL`，FK `user_account`，正数 | 冻结的 Agent 所有者账号 ID（外键引用 user_account） |
 | `driver_id` | `text` | `NOT NULL`，非空白 | 无外键：冻结的 Driver 标识，非外部表引用 |
 | `environment_id` | `bigint` | 可空，正数 | 无外键：冻结的有效目标 Environment ID；环境可删除或软删，由撤销校验而非外键拦截 |
-| `environment_owner_id` | `bigint` | 可空，FK `studio_user`，正数 | 冻结的环境所有者账号 ID（外键引用 studio_user）；与 environment_id 同时为空或同时非空 |
+| `environment_owner_id` | `bigint` | 可空，FK `user_account`，正数 | 冻结的环境所有者账号 ID（外键引用 user_account）；与 environment_id 同时为空或同时非空 |
 | `cwd` | `text` | 可空 | 冻结的有效工作目录；placement 三项同时为空或同时非空 |
 | `delegation_path` | `bigint[]` | `NOT NULL` | 从根 Agent 到父 Agent 的不可变委派链 BIGINT 数组（不含当前执行 Agent） |
 | `authorization_epoch` | `bigint` | `NOT NULL` | 冻结授权时的授权代次，只用于原有时点授权核验 |
@@ -637,7 +637,7 @@ PK 表示主键，FK 表示外键，CAS 表示比较预期版本后才写入。�
 | `thread_id` | `bigint` | 复合 PK，FK `harness_thread`，正数 | 所属 Thread |
 | `sequence` | `bigint` | 复合 PK，正数 | Thread 内单调递增序号（与身份一起构成主键） |
 | `kind` | `varchar(32)` | `NOT NULL` | Command payload 类型 |
-| `submitted_by_user_id` | `bigint` | 可空，FK `studio_user`，正数 | 用户提交者；纯内部命令可以为空 |
+| `submitted_by_user_id` | `bigint` | 可空，FK `user_account`，正数 | 用户提交者；纯内部命令可以为空 |
 | `payload` | `jsonb` | 可空 | 排队中或已取消时为 JSON 对象，已应用时必须为空；identity 字段只保存 harness_control_authorization.control_id 引用字符串 |
 | `key_kind` | `varchar(24)` | `NOT NULL`，默认 `'EXTERNAL'`；另允许 `SUBAGENT_INPUT`、`JOB_RESULT`、`SCHEDULE`、`MERGE` | 由服务端确定的幂等用途，外部请求不能指定内部用途 |
 | `idempotency_key` | `uuid` | `NOT NULL`，`(thread_id, key_kind, idempotency_key)` 唯一 | 同一 Thread 相同用途内唯一的幂等请求键 |
@@ -826,7 +826,7 @@ PK 表示主键，FK 表示外键，CAS 表示比较预期版本后才写入。�
 | --- | --- | --- | --- |
 | `thread_id` | `bigint` | PK，FK `harness_thread`，正数 | 关联执行线程 ID |
 | `session_id` | `bigint` | `NOT NULL`，复合 FK `harness_thread`、`harness_entry`，正数 | 所属会话 ID |
-| `actor_user_id` | `bigint` | `NOT NULL`，FK `studio_user`，正数 | 复用指纹：执行身份账号 ID |
+| `actor_user_id` | `bigint` | `NOT NULL`，FK `user_account`，正数 | 复用指纹：执行身份账号 ID |
 | `agent_id` | `bigint` | `NOT NULL`，FK `agent`，正数 | 复用指纹：Agent ID |
 | `environment_id` | `bigint` | `NOT NULL`，FK `environment`，正数 | 复用指纹：目标环境 ID |
 | `cwd` | `text` | `NOT NULL` | 复用指纹：绝对工作目录 |
@@ -906,7 +906,7 @@ PK 表示主键，FK 表示外键，CAS 表示比较预期版本后才写入。�
 | --- | --- | --- | --- |
 | `id` | `bigint` | PK，`NOT NULL`，正数 | Server 分配的上传回执号 |
 | `managed_entry_id` | `uuid` | `NOT NULL` | 无外键：宿主卡片内的原始临时文件句柄 |
-| `owner_user_id` | `bigint` | `NOT NULL`，FK `studio_user`，正数 | 上传者账号 ID |
+| `owner_user_id` | `bigint` | `NOT NULL`，FK `user_account`，正数 | 上传者账号 ID |
 | `space_id` | `bigint` | `NOT NULL`，正数 | 无外键：空间由应用存储，经空间 SPI 校验 |
 | `target_session_id` | `bigint` | 可空，复合 FK `harness_thread`，正数 | 原始目标公开根 Thread 所属 Session ID，与 target_thread_id 成对存在；创建预绑定时为空 |
 | `target_thread_id` | `bigint` | 可空，复合 FK `harness_thread`，正数 | 原始目标公开根 Thread ID（应用经 ThreadWorkspaces 核对），目标移除时级联清理回执但不动已归档引用 |

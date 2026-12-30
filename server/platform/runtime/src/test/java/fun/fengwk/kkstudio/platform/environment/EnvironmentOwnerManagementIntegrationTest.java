@@ -60,7 +60,7 @@ class EnvironmentOwnerManagementIntegrationTest extends EnvironmentNotificationT
   void crudIsDeniedAcrossOwners() {
     Long owner = createOwner("crud-owner");
     Long stranger = createOwner("crud-stranger");
-    jdbc.sql("update studio_user set role = 'ADMIN' where id = :id").param("id", stranger).update();
+    jdbc.sql("update user_account set role = 'ADMIN' where id = :id").param("id", stranger).update();
     EnvironmentDTO created = service.create(owner, create("private-env"));
     EnvironmentId id = EnvironmentId.parse(created.getId());
 
@@ -118,7 +118,7 @@ class EnvironmentOwnerManagementIntegrationTest extends EnvironmentNotificationT
     EnvironmentId disabledId = EnvironmentId.parse(disabledEnvironment.getId());
     EnvironmentBindCodeDTO disabledCode =
         service.issueBindCode(owner, disabledId, disabledEnvironment.getVersion());
-    jdbc.sql("update studio_user set disabled_at = current_timestamp where id = :id")
+    jdbc.sql("update user_account set disabled_at = current_timestamp where id = :id")
         .param("id", owner)
         .update();
     assertThat(service.redeemBindCode(disabledEnvironment.getId(), disabledCode.getCode()))
@@ -150,16 +150,16 @@ class EnvironmentOwnerManagementIntegrationTest extends EnvironmentNotificationT
           .isEqualTo(RegistrationTokens.hash(oldToken));
       EnvironmentBindCodeDTO code = service.issueBindCode(owner, id, created.getVersion());
       Long spaceId = TestIds.next();
-      jdbc.sql("insert into chat_space(id, title) values (:id, 'space')")
+      jdbc.sql("insert into space(id, title) values (:id, 'space')")
           .param("id", spaceId)
           .update();
       jdbc.sql(
-              "insert into chat_space_member(space_id, user_id, role) values (:space, :owner, 'OWNER')")
+              "insert into space_member(space_id, user_id, role) values (:space, :owner, 'OWNER')")
           .param("space", spaceId)
           .param("owner", owner)
           .update();
       jdbc.sql(
-              "insert into chat_space_environment(space_id, environment_id, shared_by_user_id) values (:space, :environment, :owner)")
+              "insert into space_environment(space_id, environment_id, shared_by_user_id) values (:space, :environment, :owner)")
           .param("space", spaceId)
           .param("environment", id.value())
           .param("owner", owner)
@@ -197,7 +197,7 @@ class EnvironmentOwnerManagementIntegrationTest extends EnvironmentNotificationT
                   .single())
           .isEqualTo(RegistrationTokens.hash(code.getCode()));
       assertThat(
-              jdbc.sql("select count(*) from chat_space_environment where environment_id = :id")
+              jdbc.sql("select count(*) from space_environment where environment_id = :id")
                   .param("id", id.value())
                   .query(Long.class)
                   .single())
@@ -268,7 +268,7 @@ class EnvironmentOwnerManagementIntegrationTest extends EnvironmentNotificationT
   private Long createOwner(String username) {
     Long id = TestIds.next();
     jdbc.sql(
-            "insert into studio_user(id, username, password_hash, role) values (:id, :username, 'test', 'USER')")
+            "insert into user_account(id, username, password_hash, role) values (:id, :username, 'test', 'USER')")
         .param("id", id)
         .param("username", username)
         .update();

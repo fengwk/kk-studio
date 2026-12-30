@@ -28,7 +28,7 @@ import org.springframework.web.context.WebApplicationContext;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
+import fun.fengwk.kkstudio.studio.ChatSpaceService;
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.schema.ArraySchema;
@@ -346,7 +346,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     var viewerPrincipal = accounts.authenticate(viewer.token()).orElseThrow();
     Long visible = bindChatSpace(viewerPrincipal, other.sessionId());
     jdbc.update(
-        "update chat_space set updated_at = current_timestamp, archived_at = now(), title = 'Archived interaction space' where id = ?",
+        "update space set updated_at = current_timestamp, archived_at = now(), title = 'Archived interaction space' where id = ?",
         archived);
 
     try (var client = HttpClient.newHttpClient()) {
@@ -411,7 +411,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     Long archivedSpace = bindChatSpace(archived.sessionId());
     chatSpaces.putMember(principal.userId(), archivedSpace, viewerId, Role.MEMBER);
     jdbc.update(
-        "update chat_space set updated_at = current_timestamp, archived_at = now() where id = ?",
+        "update space set updated_at = current_timestamp, archived_at = now() where id = ?",
         archivedSpace);
 
     var nonMember = seedStandaloneRoot(false, "{}", true, true, false);
@@ -431,10 +431,10 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
       candidates.add(seed);
       jdbc.update(
           """
-          insert into chat_space_session (workspace_mode, group_id,
+          insert into space_session (workspace_mode, group_id,
               space_id, session_id, position, environment_id, cwd, created_by_user_id
           ) select 'EXISTING', group_id, space_id, ?, ?, environment_id, cwd, created_by_user_id
-            from chat_space_session where session_id = ?
+            from space_session where session_id = ?
           """,
           seed.sessionId(),
           position,
@@ -473,7 +473,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     assertNull(cursor);
     assertEquals(expected, actual);
 
-    jdbc.update("update studio_user set disabled_at = now() where id = ?", viewerId);
+    jdbc.update("update user_account set disabled_at = now() where id = ?", viewerId);
     var disabled = queryService.listInteractions(viewer, null, null, 100);
     assertTrue(disabled.getItems().isEmpty());
     assertNull(disabled.getNextCursor());
@@ -1494,9 +1494,9 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     Long environmentId = bindEnvironment(principal.userId(), "space-env-" + UUID.randomUUID());
     jdbc.update(
         """
-        insert into chat_space_session (workspace_mode, group_id,
+        insert into space_session (workspace_mode, group_id,
             space_id, session_id, position, environment_id, cwd, created_by_user_id
-        ) values ('EXISTING',(select id from chat_space_group where kind='ROOT' and space_id=?),?, ?, 0, ?, '/work', ?)
+        ) values ('EXISTING',(select id from space_folder where kind='ROOT' and space_id=?),?, ?, 0, ?, '/work', ?)
         """,
         spaceId,
         spaceId,

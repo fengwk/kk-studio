@@ -143,7 +143,7 @@ class FlywayAutoConfigurationIntegrationTest {
           st.executeQuery(
               "select count(*) from information_schema.tables"
                   + " where table_schema = 'public' and table_type = 'BASE TABLE'"
-                  + " and table_name in ('cluster_node', 'chat_space_member')")) {
+                  + " and table_name in ('cluster_node', 'space_member')")) {
         assertTrue(tables.next());
         assertEquals(
             2L,

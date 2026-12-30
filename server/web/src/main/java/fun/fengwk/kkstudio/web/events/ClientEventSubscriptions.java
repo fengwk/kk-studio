@@ -2,7 +2,7 @@ package fun.fengwk.kkstudio.web.events;
 
 import lombok.extern.slf4j.Slf4j;
 
-import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceTreeDTO;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessVisibility;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;

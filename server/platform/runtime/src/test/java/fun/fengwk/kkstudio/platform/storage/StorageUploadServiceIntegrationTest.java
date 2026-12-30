@@ -2079,7 +2079,7 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
   private Long createUploadOwner() {
     Long userId = nextId();
     jdbc.update(
-        "insert into studio_user(id, username, password_hash, role) values (?, ?, 'x', 'USER')",
+        "insert into user_account(id, username, password_hash, role) values (?, ?, 'x', 'USER')",
         userId,
         "owner-" + userId);
     return userId;

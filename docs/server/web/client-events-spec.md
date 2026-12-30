@@ -97,7 +97,7 @@ sequenceDiagram
 
 ### 排队期间失权怎么办？
 
-每隔 59 秒检查登录和订阅权限。`chat_space_access` 通知与监听重连另触发复核，不推迟周期检查。查权抛出异常时以 `SEND_FAILED` 终止事件流，不等同于确认登录过期。
+每隔 59 秒检查登录和订阅权限。`space_access` 通知与监听重连另触发复核，不推迟周期检查。查权抛出异常时以 `SEND_FAILED` 终止事件流，不等同于确认登录过期。
 
 [发送器](../../../server/web/src/main/java/fun/fengwk/kkstudio/web/events/EventStreamSender.java)取出队首帧后，在写入前执行[订阅权限复核](../../../server/web/src/main/java/fun/fengwk/kkstudio/web/events/ClientEventSubscriptions.java)。查权和写入中的帧仍占队列配额。查权期间若订阅已替换则丢弃旧帧，权限修订号变化则重新检查；已交给传输的数据不能收回。
 

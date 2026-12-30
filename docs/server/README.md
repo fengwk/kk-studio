@@ -85,8 +85,8 @@ flowchart TD
 
 ## L4 · 产品应用与插件
 
-- **ChatSpace**（[`server/apps/chat-space`](../../server/apps/chat-space/pom.xml) · [成员、共享与目录](chat-space/README.md)）：管理成员角色、资产共享和会话目录，按定时任务发起回合。成员离开时撤销其共享，并停用依赖该成员资格或共享的定时任务。
-- **IDE**（[`server/apps/ide`](../../server/apps/ide/pom.xml) · [编辑器视图与隔离](ide/README.md)）：把浏览器视图绑定到宿主机上的编辑器，管理访问权限、跨节点转发和回收。
+- **ChatSpace**（[`server/studio`](../../server/studio/pom.xml) · [成员、共享与目录](chat-space/README.md)）：管理成员角色、资产共享和会话目录，按定时任务发起回合。成员离开时撤销其共享，并停用依赖该成员资格或共享的定时任务。
+- **IDE**（[`server/ide`](../../server/ide/pom.xml) · [编辑器视图与隔离](ide/README.md)）：把浏览器视图绑定到宿主机上的编辑器，管理访问权限、跨节点转发和回收。
 - **Plugins**（[`server/plugins`](../../server/plugins/pom.xml) · [内置插件](plugins.md)）：向 Agent 提供可调用的工具。发行包包含哪些插件由 Web 模块的运行时依赖决定。
 
 插件通过 Plugin API 接入，不依赖 Platform Runtime 或 Harness Runtime。

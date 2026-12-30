@@ -229,8 +229,8 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
     Long actor = scope.actor();
     jdbc.update(
         """
-        insert into chat_space_session(workspace_mode, group_id, space_id,position,session_id,created_by_user_id,environment_id,cwd)
-        values ('EXISTING',(select id from chat_space_group where kind='ROOT' and space_id=?),?,0,?,?,?,?)
+        insert into space_session(workspace_mode, group_id, space_id,position,session_id,created_by_user_id,environment_id,cwd)
+        values ('EXISTING',(select id from space_folder where kind='ROOT' and space_id=?),?,0,?,?,?,?)
         """,
         scope.space(),
         scope.space(),
@@ -377,8 +377,8 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
     Long managedSession = branchSource.sessionId();
     jdbc.update(
         """
-        insert into chat_space_session(workspace_mode, group_id, space_id,position,session_id,created_by_user_id,environment_id)
-        values ('MANAGED',(select id from chat_space_group where kind='ROOT' and space_id=?),?,1,?,?,?)
+        insert into space_session(workspace_mode, group_id, space_id,position,session_id,created_by_user_id,environment_id)
+        values ('MANAGED',(select id from space_folder where kind='ROOT' and space_id=?),?,1,?,?,?)
         """,
         scope.space(),
         scope.space(),
@@ -432,7 +432,7 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
     verifyNoInteractions(stager);
 
     jdbc.update(
-        "update chat_space_thread_workspace set cwd=? where thread_id=?", CWD, createdThread);
+        "update space_thread_workspace set cwd=? where thread_id=?", CWD, createdThread);
     assertArchiveAndReplay(scope, managedSession, branchReceipt);
     assertArchiveAndReplay(scope, root.sessionId(), receiptA);
   }
@@ -469,7 +469,7 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
 
   private void insertManagedWorkspace(Long session, Long thread, String cwd) {
     jdbc.update(
-        "insert into chat_space_thread_workspace(session_id,thread_id,cwd,initial_commit) values (?,?,?,?)",
+        "insert into space_thread_workspace(session_id,thread_id,cwd,initial_commit) values (?,?,?,?)",
         session,
         thread,
         cwd,
@@ -586,7 +586,7 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
 
   private void insertPlacement(Scope scope, Long session) {
     jdbc.update(
-        "insert into chat_space_session(workspace_mode, group_id, space_id,position,session_id,created_by_user_id,environment_id,cwd) values ('EXISTING',(select id from chat_space_group where kind='ROOT' and space_id=?),?,(select coalesce(max(position)+1,0) from chat_space_session where space_id=?),?,?,?,?)",
+        "insert into space_session(workspace_mode, group_id, space_id,position,session_id,created_by_user_id,environment_id,cwd) values ('EXISTING',(select id from space_folder where kind='ROOT' and space_id=?),?,(select coalesce(max(position)+1,0) from space_session where space_id=?),?,?,?,?)",
         scope.space(),
         scope.space(),
         scope.space(),
@@ -625,15 +625,15 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
   private Scope scope() {
     Long actor =
         jdbc.queryForObject(
-            "select id from studio_user where username = ?",
+            "select id from user_account where username = ?",
             Long.class,
             WebAccountTestFixture.ADMIN_USERNAME);
     Long space = nextId();
     Long environment = nextId();
-    jdbc.update("insert into chat_space(id, title) values (?, 'Temp send')", space);
+    jdbc.update("insert into space(id, title) values (?, 'Temp send')", space);
     WebTestIds.groups(jdbc, space);
     jdbc.update(
-        "insert into chat_space_member(space_id,user_id,role) values (?,?,'OWNER')", space, actor);
+        "insert into space_member(space_id,user_id,role) values (?,?,'OWNER')", space, actor);
     jdbc.update(
         "insert into environment(id, owner_user_id, name, config) values (?, ?, 'target', '{}'::jsonb)",
         environment,

@@ -8,7 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import tools.jackson.databind.JsonNode;
 
-import fun.fengwk.kkstudio.chatspace.ChatSpaceSessions;
+import fun.fengwk.kkstudio.studio.ChatSpaceSessions;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService.Login;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;

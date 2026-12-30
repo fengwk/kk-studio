@@ -201,7 +201,7 @@ public final class FileGrants {
         reconcileInterval.toMillis(),
         TimeUnit.MILLISECONDS);
     notifications.subscribe(
-        "chat_space_access", ignored -> requestRecheck(null), () -> requestRecheck(null));
+        "space_access", ignored -> requestRecheck(null), () -> requestRecheck(null));
     notifications.subscribe(
         "environment_deleted", this::recheckArchived, () -> requestRecheck(null));
   }

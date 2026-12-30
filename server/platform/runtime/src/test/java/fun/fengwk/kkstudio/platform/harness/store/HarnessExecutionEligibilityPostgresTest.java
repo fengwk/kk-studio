@@ -155,7 +155,7 @@ class HarnessExecutionEligibilityPostgresTest {
             TestIds.id(999)),
         AcceptancePreflight.IDENTITY);
     jdbc.update(
-        "update studio_user set disabled_at = statement_timestamp() where id = ?",
+        "update user_account set disabled_at = statement_timestamp() where id = ?",
         account(dependency));
 
     new HarnessExecutionEligibilitySweep(runtime, eligibility).sweep();
@@ -455,7 +455,7 @@ class HarnessExecutionEligibilityPostgresTest {
     var start = runtime.findThreadState(root).orElseThrow().headEntryId();
     Long otherActor = nextFixtureId();
     jdbc.update(
-        "insert into studio_user(id,username,password_hash,role) values (?,?,'test-hash','USER') on conflict (id) do nothing",
+        "insert into user_account(id,username,password_hash,role) values (?,?,'test-hash','USER') on conflict (id) do nothing",
         otherActor,
         "u" + otherActor.toString());
     jdbc.update(
@@ -787,12 +787,12 @@ class HarnessExecutionEligibilityPostgresTest {
   private void disableAndRestore(Long userId) {
     jdbc.update(
         """
-        update studio_user set disabled_at = '2025-01-02T00:00:00Z',
+        update user_account set disabled_at = '2025-01-02T00:00:00Z',
             authorization_epoch = nextval('studio_authorization_epoch') where id = ?
         """,
         userId);
     jdbc.update(
-        "update studio_user set reenabled_at = disabled_at, disabled_at = null where id = ?",
+        "update user_account set reenabled_at = disabled_at, disabled_at = null where id = ?",
         userId);
   }
 
@@ -1027,7 +1027,7 @@ class HarnessExecutionEligibilityPostgresTest {
   private Long user(String username) {
     var id = nextFixtureId();
     jdbc.update(
-        "insert into studio_user(id, username, password_hash, role) values (?, ?, 'test', 'USER')",
+        "insert into user_account(id, username, password_hash, role) values (?, ?, 'test', 'USER')",
         id,
         username);
     return id;

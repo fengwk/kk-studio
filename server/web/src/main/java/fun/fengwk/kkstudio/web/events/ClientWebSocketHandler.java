@@ -131,7 +131,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         chatSpaceTreeExecutor,
         Thread::startVirtualThread);
     this.fileGrants = fileGrants;
-    notifications.subscribe("chat_space_access", ignored -> accessChanged(), this::accessChanged);
+    notifications.subscribe("space_access", ignored -> accessChanged(), this::accessChanged);
   }
 
   ClientWebSocketHandler(

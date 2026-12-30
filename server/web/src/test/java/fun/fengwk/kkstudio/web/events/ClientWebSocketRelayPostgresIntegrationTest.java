@@ -12,7 +12,7 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import tools.jackson.databind.ObjectMapper;
 
-import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
+import fun.fengwk.kkstudio.studio.ChatSpaceService;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.mux.MuxSession;
 import fun.fengwk.kkstudio.mux.MuxStream;
@@ -89,9 +89,9 @@ class ClientWebSocketRelayPostgresIntegrationTest extends WebPostgresTestSupport
           .update();
       jdbc.sql(
               """
-          insert into chat_space_session(group_id,workspace_mode,
+          insert into space_session(group_id,workspace_mode,
               space_id, position, session_id, environment_id, cwd, created_by_user_id)
-          values ((select id from chat_space_group where space_id=:space and kind='ROOT'), 'EXISTING',:space, 0, :session, :environment, '/workspace', :actor)
+          values ((select id from space_folder where space_id=:space and kind='ROOT'), 'EXISTING',:space, 0, :session, :environment, '/workspace', :actor)
           """)
           .param("space", space)
           .param("session", sessionId)
@@ -202,9 +202,9 @@ class ClientWebSocketRelayPostgresIntegrationTest extends WebPostgresTestSupport
           .update();
       jdbc.sql(
               """
-          insert into chat_space_session(group_id,workspace_mode,
+          insert into space_session(group_id,workspace_mode,
               space_id, position, session_id, environment_id, cwd, created_by_user_id)
-          values ((select id from chat_space_group where space_id=:space and kind='ROOT'), 'EXISTING',:space, 0, :session, :environment, '/workspace', :actor)
+          values ((select id from space_folder where space_id=:space and kind='ROOT'), 'EXISTING',:space, 0, :session, :environment, '/workspace', :actor)
           """)
           .param("space", space)
           .param("session", sessionId)

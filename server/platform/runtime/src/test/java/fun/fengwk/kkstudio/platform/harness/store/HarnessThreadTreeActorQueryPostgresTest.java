@@ -42,7 +42,7 @@ class HarnessThreadTreeActorQueryPostgresTest {
     Long environment = id(80);
     Long agentId = id(81);
     jdbc.update(
-        "insert into studio_user(id,username,password_hash,role) values (?,'environment-owner','test-hash','USER')",
+        "insert into user_account(id,username,password_hash,role) values (?,'environment-owner','test-hash','USER')",
         TURN_ACTOR_ID);
     jdbc.update(
         "insert into environment(id,owner_user_id,name,config) values (?,?,'archlinux','{}'::jsonb)",

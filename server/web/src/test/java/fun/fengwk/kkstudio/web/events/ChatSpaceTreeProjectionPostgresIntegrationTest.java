@@ -26,11 +26,11 @@ import org.springframework.web.context.WebApplicationContext;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
-import fun.fengwk.kkstudio.chatspace.ChatSpaceDirectory;
-import fun.fengwk.kkstudio.chatspace.ChatSpaceDirectory.CreateGroup;
-import fun.fengwk.kkstudio.chatspace.ChatSpaceDirectory.Rename;
-import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
-import fun.fengwk.kkstudio.chatspace.ChatSpaceSessions;
+import fun.fengwk.kkstudio.studio.ChatSpaceDirectory;
+import fun.fengwk.kkstudio.studio.ChatSpaceDirectory.CreateGroup;
+import fun.fengwk.kkstudio.studio.ChatSpaceDirectory.Rename;
+import fun.fengwk.kkstudio.studio.ChatSpaceService;
+import fun.fengwk.kkstudio.studio.ChatSpaceSessions;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
@@ -283,9 +283,9 @@ class ChatSpaceTreeProjectionPostgresIntegrationTest extends StudioNodeTestSuppo
         placed ->
             jdbc.sql(
                     """
-            insert into chat_space_session (group_id, workspace_mode, space_id, session_id,
+            insert into space_session (group_id, workspace_mode, space_id, session_id,
                 position, environment_id, cwd, created_by_user_id)
-            values ((select id from chat_space_group where space_id = :space and kind = 'ROOT'),
+            values ((select id from space_folder where space_id = :space and kind = 'ROOT'),
                 'EXISTING', :space, :session, 0, :env, '/workspace', :owner)
             """)
                 .param("space", space)

@@ -29,7 +29,7 @@ class PostgresqlThreadYoloMappingTest {
     store = PostgresqlHarnessStoreFixture.resetAndCreate();
     new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource())
         .update(
-            "insert into studio_user (id, username, password_hash, role) values (?, 'yolo-owner', 'x', 'USER')",
+            "insert into user_account (id, username, password_hash, role) values (?, 'yolo-owner', 'x', 'USER')",
             USER_ID);
   }
 

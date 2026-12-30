@@ -150,11 +150,11 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
     assertEquals(
         1L,
         jdbc.queryForObject(
-            "select count(*) from chat_space_session where space_id = ?", Long.class, targetSpace));
+            "select count(*) from space_session where space_id = ?", Long.class, targetSpace));
     assertEquals(
         List.of(session),
         jdbc.queryForList(
-            "select session_id from chat_space_session where space_id = ?",
+            "select session_id from space_session where space_id = ?",
             Long.class,
             targetSpace));
     assertEquals(
@@ -225,14 +225,14 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
     assertEquals(
         1,
         jdbc.queryForObject(
-            "select count(*) from chat_space_session where space_id = ? and session_id = ?",
+            "select count(*) from space_session where space_id = ? and session_id = ?",
             Integer.class,
             targetSpace,
             forkSession));
     assertEquals(
         1,
         jdbc.queryForObject(
-            "select count(*) from chat_space_session where space_id = ? and environment_id = ? and cwd = ? and session_id = ? and group_id = (select id from chat_space_group g where g.space_id=chat_space_session.space_id and g.kind='ROOT') and position = 0",
+            "select count(*) from space_session where space_id = ? and environment_id = ? and cwd = ? and session_id = ? and group_id = (select id from space_folder g where g.space_id=space_session.space_id and g.kind='ROOT') and position = 0",
             Integer.class,
             targetSpace,
             targetEnvironment,
@@ -241,7 +241,7 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
     assertEquals(
         1L,
         jdbc.queryForObject(
-            "select count(*) from chat_space_session where space_id = ?", Long.class, targetSpace));
+            "select count(*) from space_session where space_id = ?", Long.class, targetSpace));
 
     assertEquals(
         "Forked history",
@@ -300,7 +300,7 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
     assertEquals(1L, blobAccess.requireActiveFile(fileToken).getRefCount());
     Long targetGroup = nextId();
     jdbc.update(
-        "insert into chat_space_group (id, space_id, parent_group_id, name, position) values (?, ?, (select id from chat_space_group where kind='ROOT' and space_id=?), 'Subfolder', 0)",
+        "insert into space_folder (id, space_id, parent_group_id, name, position) values (?, ?, (select id from space_folder where kind='ROOT' and space_id=?), 'Subfolder', 0)",
         targetGroup,
         targetSpace,
         targetSpace);
@@ -315,7 +315,7 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
     assertEquals(
         1,
         jdbc.queryForObject(
-            "select count(*) from chat_space_session where space_id = ? and group_id = ? and session_id = ? and position = 0",
+            "select count(*) from space_session where space_id = ? and group_id = ? and session_id = ? and position = 0",
             Integer.class,
             targetSpace,
             targetGroup,
@@ -330,7 +330,7 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
     assertEquals(
         2,
         jdbc.queryForObject(
-            "select count(*) from chat_space_session where space_id = ?",
+            "select count(*) from space_session where space_id = ?",
             Integer.class,
             targetSpace));
     assertEquals(2L, blobAccess.requireActiveFile(fileToken).getRefCount());
@@ -386,7 +386,7 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
         "insert into harness_session(id, title, created_at) values (?, 'Fork source session', current_timestamp)",
         session);
     jdbc.update(
-        "insert into chat_space_session(workspace_mode, group_id, space_id, position, session_id, environment_id, cwd, created_by_user_id) values ('EXISTING',(select id from chat_space_group where kind='ROOT' and space_id=?),?, 0, ?, ?, '/source/workspace', ?)",
+        "insert into space_session(workspace_mode, group_id, space_id, position, session_id, environment_id, cwd, created_by_user_id) values ('EXISTING',(select id from space_folder where kind='ROOT' and space_id=?),?, 0, ?, ?, '/source/workspace', ?)",
         sourceSpace,
         sourceSpace,
         session,

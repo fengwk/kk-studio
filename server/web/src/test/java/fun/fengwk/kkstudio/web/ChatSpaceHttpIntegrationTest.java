@@ -29,8 +29,8 @@ import org.springframework.web.context.WebApplicationContext;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
-import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
-import fun.fengwk.kkstudio.chatspace.ChatSpaceShares;
+import fun.fengwk.kkstudio.studio.ChatSpaceService;
+import fun.fengwk.kkstudio.studio.ChatSpaceShares;
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -199,10 +199,10 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
     jdbc.update("insert into harness_session(id, title) values (?, 'Original')", session);
     jdbc.update(
         """
-        insert into chat_space_session
+        insert into space_session
           (session_id, space_id, group_id, position, environment_id, workspace_mode, cwd, created_by_user_id)
         select ?, space_id, id, 0, ?, 'EXISTING', '/workspace', ?
-        from chat_space_group where space_id = ? and kind = 'ROOT'
+        from space_folder where space_id = ? and kind = 'ROOT'
         """,
         session,
         environmentId,
@@ -389,9 +389,9 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
         spaces.setArchived(aliceId, space, spaces.requireMember(aliceId, space).version(), true);
     assertEquals(List.of(own), plans.allowed(env).stream().map(SkillPlanSource.Asset::id).toList());
     spaces.setArchived(aliceId, space, archived.version(), false);
-    jdbc.update("update studio_user set disabled_at=current_timestamp where id=?", bobId);
+    jdbc.update("update user_account set disabled_at=current_timestamp where id=?", bobId);
     assertEquals(List.of(own), plans.allowed(env).stream().map(SkillPlanSource.Asset::id).toList());
-    jdbc.update("update studio_user set disabled_at=null where id=?", bobId);
+    jdbc.update("update user_account set disabled_at=null where id=?", bobId);
     assertEquals(2, plans.allowed(env).size());
     spaces.removeMember(aliceId, space, bobId);
     assertEquals(List.of(own), plans.allowed(env).stream().map(SkillPlanSource.Asset::id).toList());
@@ -664,7 +664,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
             write(put(BASE + "/" + spaceId + "/agents/" + disabledOwnerAgent), disabledOwner, ""))
         .andExpect(status().isOk());
     jdbc.update(
-        "update studio_user set disabled_at = current_timestamp where id = ?", disabledOwnerId);
+        "update user_account set disabled_at = current_timestamp where id = ?", disabledOwnerId);
 
     Long aliceAgent = 9007199254740993L;
     Long bobAgent = 9007199254740992L;
@@ -740,7 +740,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
     Long scheduleId = nextId();
     Long runId = nextId();
     jdbc.update(
-        "insert into chat_space_schedule(id,space_id,title,message,enabled,trigger,time_zone,owner_user_id,version,target_kind,agent_id,environment_id,workspace_mode,cwd) "
+        "insert into schedule(id,space_id,title,message,enabled,trigger,time_zone,owner_user_id,version,target_kind,agent_id,environment_id,workspace_mode,cwd) "
             + "values (?,?,?,'message',true,'{\"type\":\"REPEAT\",\"frequency\":\"DAILY\",\"localDate\":null,\"time\":\"09:00\",\"weekday\":null,\"minute\":null,\"cron\":null,\"catchUpMinutes\":10}'::jsonb,'UTC',?,1,'NEW_SESSION',?,?,'EXISTING','/')",
         scheduleId,
         Long.valueOf(spaceId),
@@ -753,7 +753,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
         scheduleId,
         environmentId);
     jdbc.update(
-        "insert into chat_space_schedule_run(id,schedule_id,actor_user_id,occurrence_key,scheduled_at,outcome) values (?,?,?,'history',current_timestamp,'SKIPPED')",
+        "insert into schedule_run(id,schedule_id,actor_user_id,occurrence_key,scheduled_at,outcome) values (?,?,?,'history',current_timestamp,'SKIPPED')",
         runId,
         scheduleId,
         aliceId);
@@ -766,7 +766,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
         .andExpect(status().isConflict());
     assertTrue(
         jdbc.queryForObject(
-            "select enabled from chat_space_schedule where id=?", Boolean.class, scheduleId));
+            "select enabled from schedule where id=?", Boolean.class, scheduleId));
     assertEquals(
         1,
         jdbc.queryForObject(
@@ -779,7 +779,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
     awaitPostCommitEffect(
         () ->
             !jdbc.queryForObject(
-                    "select enabled from chat_space_schedule where id=?", Boolean.class, scheduleId)
+                    "select enabled from schedule where id=?", Boolean.class, scheduleId)
                 && jdbc.queryForObject(
                         "select count(*) from durable_work where target_kind='SCHEDULE' and target_id=?",
                         Integer.class,
@@ -789,7 +789,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
 
     assertFalse(
         jdbc.queryForObject(
-            "select enabled from chat_space_schedule where id=?", Boolean.class, scheduleId));
+            "select enabled from schedule where id=?", Boolean.class, scheduleId));
     assertEquals(
         0,
         jdbc.queryForObject(
@@ -799,14 +799,14 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
     assertEquals(
         1,
         jdbc.queryForObject(
-            "select count(*) from chat_space_schedule_run where id=? and schedule_id=?",
+            "select count(*) from schedule_run where id=? and schedule_id=?",
             Integer.class,
             runId,
             scheduleId));
     assertEquals(
         0,
         jdbc.queryForObject(
-            "select count(*) from chat_space_environment where space_id=? and environment_id=?",
+            "select count(*) from space_environment where space_id=? and environment_id=?",
             Integer.class,
             Long.valueOf(spaceId),
             environmentId));
@@ -842,7 +842,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
     Long scheduleId = nextId();
     Long runId = nextId();
     jdbc.update(
-        "insert into chat_space_schedule(id,space_id,title,message,enabled,trigger,time_zone,owner_user_id,version,target_kind,agent_id,environment_id,workspace_mode,cwd) "
+        "insert into schedule(id,space_id,title,message,enabled,trigger,time_zone,owner_user_id,version,target_kind,agent_id,environment_id,workspace_mode,cwd) "
             + "values (?,?,?,'message',true,'{\"type\":\"REPEAT\",\"frequency\":\"DAILY\",\"localDate\":null,\"time\":\"09:00\",\"weekday\":null,\"minute\":null,\"cron\":null,\"catchUpMinutes\":10}'::jsonb,'UTC',?,1,'NEW_SESSION',?,?,'EXISTING','/')",
         scheduleId,
         Long.valueOf(spaceId),
@@ -857,7 +857,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
         "select available_at,wake_version from durable_work where target_kind='SCHEDULE' and target_id=?";
     var alarm = jdbc.queryForMap(alarmSql, scheduleId);
     jdbc.update(
-        "insert into chat_space_schedule_run(id,schedule_id,actor_user_id,occurrence_key,scheduled_at,outcome) values (?,?,?,'history',current_timestamp,'SKIPPED')",
+        "insert into schedule_run(id,schedule_id,actor_user_id,occurrence_key,scheduled_at,outcome) values (?,?,?,'history',current_timestamp,'SKIPPED')",
         runId,
         scheduleId,
         aliceId);
@@ -867,12 +867,12 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
     // Dispatch checks account eligibility when the alarm fires. Account changes leave it intact.
     assertTrue(
         jdbc.queryForObject(
-            "select enabled from chat_space_schedule where id=?", Boolean.class, scheduleId));
+            "select enabled from schedule where id=?", Boolean.class, scheduleId));
     assertEquals(alarm, jdbc.queryForMap(alarmSql, scheduleId));
     assertEquals(
         1,
         jdbc.queryForObject(
-            "select count(*) from chat_space_schedule_run where id=? and schedule_id=?",
+            "select count(*) from schedule_run where id=? and schedule_id=?",
             Integer.class,
             runId,
             scheduleId));
@@ -887,7 +887,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
     accounts.update(aliceId, null, null, null, true);
     assertTrue(
         jdbc.queryForObject(
-            "select enabled from chat_space_schedule where id=?", Boolean.class, scheduleId));
+            "select enabled from schedule where id=?", Boolean.class, scheduleId));
     assertEquals(alarm, jdbc.queryForMap(alarmSql, scheduleId));
   }
 

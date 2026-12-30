@@ -1931,7 +1931,7 @@ class PostgresqlLocalTurnStorageTest {
       JdbcTemplate jdbc, EnvironmentId env, UUID node, UUID daemon, UUID route) {
     Long owner = nextFixtureId();
     jdbc.update(
-        "insert into studio_user(id, username, password_hash, role) values (?, 'local-test', 'test', 'USER')",
+        "insert into user_account(id, username, password_hash, role) values (?, 'local-test', 'test', 'USER')",
         owner);
     jdbc.update(
         """

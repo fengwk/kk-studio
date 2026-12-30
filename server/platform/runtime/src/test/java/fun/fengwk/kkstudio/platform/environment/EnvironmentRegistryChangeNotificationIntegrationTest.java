@@ -86,7 +86,7 @@ class EnvironmentRegistryChangeNotificationIntegrationTest
   @BeforeEach
   void seedEnvironments() {
     jdbcTemplate.update(
-        "insert into studio_user(id, username, password_hash, role) values (?, 'notify-registry-owner', 'test', 'USER')",
+        "insert into user_account(id, username, password_hash, role) values (?, 'notify-registry-owner', 'test', 'USER')",
         OWNER_ID);
     insertEnvironment(DEV, "notify-registry-dev", DEV_TOKEN);
     insertEnvironment(STANDBY, "notify-registry-standby", STANDBY_TOKEN);

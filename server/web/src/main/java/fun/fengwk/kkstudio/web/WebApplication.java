@@ -7,7 +7,7 @@ import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 
-import fun.fengwk.kkstudio.chatspace.ChatSpaceConfiguration;
+import fun.fengwk.kkstudio.studio.ChatSpaceConfiguration;
 import fun.fengwk.kkstudio.ide.gateway.IdeGatewayFilter;
 import fun.fengwk.kkstudio.platform.environment.cluster.EnvironmentClusterConfiguration;
 import fun.fengwk.kkstudio.platform.orchestration.relay.DaemonRelayConfiguration;

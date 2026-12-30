@@ -22,8 +22,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
-import fun.fengwk.kkstudio.chatspace.ChatSpaceShares;
+import fun.fengwk.kkstudio.studio.ChatSpaceService;
+import fun.fengwk.kkstudio.studio.ChatSpaceShares;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.role.StudioRole;
@@ -367,7 +367,7 @@ class EnvironmentSkillRefreshPostgresIntegrationTest extends WebPostgresTestSupp
     dave = accounts.create("refresh-dave", "password-123", StudioRole.USER).id();
     frank = accounts.create("refresh-frank", "password-123", StudioRole.USER).id();
     erin = accounts.create("refresh-erin", "password-123", StudioRole.USER).id();
-    jdbc.update("update studio_user set disabled_at=current_timestamp where id=?", dave);
+    jdbc.update("update user_account set disabled_at=current_timestamp where id=?", dave);
 
     aliceHome = environment(alice, "alice-home", true);
     aliceExtra = environment(alice, "alice-extra", true);
@@ -428,7 +428,7 @@ class EnvironmentSkillRefreshPostgresIntegrationTest extends WebPostgresTestSupp
     space3 = chatSpaces.create(bob, "Refresh Archived").id();
     member(space3, erin);
     shareAgent(space3, agentB3, bob);
-    jdbc.update("update chat_space set archived_at=statement_timestamp() where id=?", space3);
+    jdbc.update("update space set archived_at=statement_timestamp() where id=?", space3);
   }
 
   private SkillRepositoryDTO createLibrary() {
@@ -554,12 +554,12 @@ class EnvironmentSkillRefreshPostgresIntegrationTest extends WebPostgresTestSupp
 
   private void member(Long space, Long user) {
     jdbc.update(
-        "insert into chat_space_member(space_id,user_id,role) values (?,?,'MEMBER')", space, user);
+        "insert into space_member(space_id,user_id,role) values (?,?,'MEMBER')", space, user);
   }
 
   private void shareEnvironment(Long space, Long environment, Long owner) {
     jdbc.update(
-        "insert into chat_space_environment(space_id,environment_id,shared_by_user_id)"
+        "insert into space_environment(space_id,environment_id,shared_by_user_id)"
             + " values (?,?,?)",
         space,
         environment,
@@ -568,7 +568,7 @@ class EnvironmentSkillRefreshPostgresIntegrationTest extends WebPostgresTestSupp
 
   private void shareAgent(Long space, Long agent, Long owner) {
     jdbc.update(
-        "insert into chat_space_agent(space_id,agent_id,shared_by_user_id) values (?,?,?)",
+        "insert into space_agent(space_id,agent_id,shared_by_user_id) values (?,?,?)",
         space,
         agent,
         owner);

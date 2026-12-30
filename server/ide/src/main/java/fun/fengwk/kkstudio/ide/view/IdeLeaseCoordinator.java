@@ -1,0 +1,293 @@
+package fun.fengwk.kkstudio.ide.view;
+
+import jakarta.annotation.PostConstruct;
+import jakarta.annotation.PreDestroy;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseAccess;
+import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
+import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore.Snapshot;
+import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore.View;
+import fun.fengwk.kkstudio.platform.daemon.DaemonConnectionIdentity;
+import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentChangeNotifier;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
+
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+
+/** Owner-side proof renewal and authorization revocation for the current IDE bindings. */
+public final class IdeLeaseCoordinator {
+
+  private static final Logger log = LoggerFactory.getLogger(IdeLeaseCoordinator.class);
+  private static final String CHAT_SPACE_ACCESS_TOPIC = "space_access";
+  private final ScheduledExecutorService proofReviewTimer =
+      Executors.newSingleThreadScheduledExecutor(
+          task -> Thread.ofPlatform().daemon().name("ide-proof-review").unstarted(task));
+
+  private final IdeViewService ideViewService;
+  private final IdeCommandTransport transport;
+  private final IdeBrowserUseAccess browserUse;
+  private final SpaceAccess chatSpaceAccess;
+  private final IdeDataGrantService ideDataGrants;
+  private final NotificationBus notifications;
+  private final Executor executor;
+  private final Set<RevocationKey> revocationsInFlight = ConcurrentHashMap.newKeySet();
+
+  public IdeLeaseCoordinator(
+      IdeViewService ideViewService,
+      IdeCommandTransport transport,
+      IdeBrowserUseAccess browserUse,
+      SpaceAccess chatSpaceAccess,
+      NotificationBus notifications,
+      Executor executor,
+      IdeDataGrantService ideDataGrants) {
+    this.ideViewService = Objects.requireNonNull(ideViewService, "ideViewService");
+    this.transport = Objects.requireNonNull(transport, "transport");
+    this.browserUse = Objects.requireNonNull(browserUse, "browserUse");
+    this.chatSpaceAccess = Objects.requireNonNull(chatSpaceAccess, "chatSpaceAccess");
+    this.ideDataGrants = Objects.requireNonNull(ideDataGrants, "ideDataGrants");
+    this.notifications = Objects.requireNonNull(notifications, "notifications");
+    this.executor = Objects.requireNonNull(executor, "executor");
+  }
+
+  @PostConstruct
+  void start() {
+    notifications.subscribe(
+        CHAT_SPACE_ACCESS_TOPIC, payload -> scheduleReview(null), this::scheduleReviewAll);
+    notifications.subscribe(
+        EnvironmentChangeNotifier.DELETED_TOPIC,
+        this::scheduleArchivedEnvironmentReview,
+        this::scheduleReviewAll);
+    proofReviewTimer.scheduleWithFixedDelay(this::scheduleReviewAll, 60, 60, TimeUnit.SECONDS);
+  }
+
+  @PreDestroy
+  void stop() {
+    proofReviewTimer.shutdownNow();
+  }
+
+  /** READY triggers an access review without waiting for a heartbeat. */
+  public void onEnvironmentReady(EnvironmentId environmentId) {
+    Objects.requireNonNull(environmentId, "environmentId");
+    scheduleReview(environmentId);
+  }
+
+  /**
+   * Remote proof precedes confirmation; confirmation and every side effect are fenced by current
+   * snapshot state.
+   */
+  private Long proveAndConfirm(
+      DaemonConnectionIdentity identity,
+      EnvironmentId environmentId,
+      View view,
+      Long knownUser,
+      IdeBrowserUseAccess.Proofs proofs) {
+    Long userId = proofs.userId();
+    if (knownUser != null && !knownUser.equals(userId)) {
+      return null;
+    }
+    if (!hasExactProof(proofs, environmentId, view, userId)) {
+      return null;
+    }
+    try {
+      View confirmed = ideViewService.confirmProvenUser(identity, view, userId);
+      return confirmed != null && isCurrentOpenBinding(identity, confirmed) ? userId : null;
+    } catch (RuntimeException error) {
+      log.warn(
+          "Unable to confirm IDE owner for environment {} view {}",
+          environmentId,
+          view.viewId(),
+          error);
+      return null;
+    }
+  }
+
+  private void scheduleArchivedEnvironmentReview(String payload) {
+    EnvironmentId environmentId;
+    try {
+      environmentId = EnvironmentId.parse(payload);
+    } catch (IllegalArgumentException error) {
+      log.warn("Ignoring malformed archived-environment notification", error);
+      return;
+    }
+    try {
+      ideViewService.discardDeletedEnvironmentSnapshot(environmentId);
+    } finally {
+      scheduleReview(environmentId);
+    }
+  }
+
+  private void scheduleReviewAll() {
+    scheduleReview(null);
+  }
+
+  private void scheduleReview(EnvironmentId environmentId) {
+    try {
+      executor.execute(() -> reviewReadyEnvironments(environmentId));
+    } catch (RejectedExecutionException error) {
+      log.warn("IDE access recheck rejected for environment {}", environmentId, error);
+    }
+  }
+
+  private void reviewReadyEnvironments(EnvironmentId environmentId) {
+    List<DaemonConnectionIdentity> identities;
+    try {
+      identities =
+          transport.readyIdeIdentities().stream()
+              .filter(
+                  identity ->
+                      environmentId == null || identity.environmentId().equals(environmentId))
+              .toList();
+    } catch (RuntimeException error) {
+      log.warn("Unable to enumerate READY IDE environments for access recheck", error);
+      return;
+    }
+    for (DaemonConnectionIdentity identity : identities) {
+      try {
+        reviewEnvironment(identity);
+      } catch (RuntimeException error) {
+        log.warn("IDE access recheck failed for environment {}", identity.environmentId(), error);
+      }
+    }
+  }
+
+  private void reviewEnvironment(DaemonConnectionIdentity identity) {
+    if (!isCurrent(identity)) {
+      return;
+    }
+    Snapshot snapshot = ideViewService.leaseSnapshot(identity);
+    for (View view : snapshot.views()) {
+      try {
+        if (view.state() != IdeViewState.OPEN || view.bindingReleased()) {
+          revokeExact(identity, view);
+        } else if (isCurrentOpenBinding(identity, view)) {
+          reviewBinding(identity, view);
+        }
+      } catch (RuntimeException error) {
+        log.warn(
+            "IDE access recheck failed for environment {} view {}",
+            identity.environmentId(),
+            view.viewId(),
+            error);
+      }
+    }
+  }
+
+  private void reviewBinding(DaemonConnectionIdentity identity, View view) {
+    Long knownUser = ideViewService.boundUser(identity, view.viewId(), view.bindingEpoch());
+    Optional<IdeBrowserUseAccess.Proofs> proofs;
+    try {
+      proofs =
+          browserUse.authenticatedBoundProofs(
+              view.eventNodeId(), view.connectionId(), view.browserSessionId());
+    } catch (RuntimeException error) {
+      log.warn(
+          "IDE access proof query failed for environment {} event node {}",
+          identity.environmentId(),
+          view.eventNodeId(),
+          error);
+      return;
+    }
+    if (proofs.isEmpty()) {
+      markHolderAbsent(identity, view);
+      return;
+    }
+    Long userId =
+        proveAndConfirm(identity, identity.environmentId(), view, knownUser, proofs.get());
+    if (userId == null || !isCurrentOpenBinding(identity, view)) {
+      markHolderAbsent(identity, view);
+      return;
+    }
+    final boolean authorized;
+    try {
+      authorized =
+          chatSpaceAccess.canUseEnv(userId, identity.environmentId().value(), view.chatSpaceId());
+    } catch (RuntimeException error) {
+      log.warn(
+          "IDE access authorization check failed for environment {} user {}",
+          identity.environmentId(),
+          userId,
+          error);
+      return;
+    }
+    if (!authorized) {
+      revokeExact(identity, view);
+      return;
+    }
+    if (isCurrentOpenBinding(identity, view)) {
+      ideDataGrants.issue(
+          identity,
+          userId,
+          proofs.get().loginSessionId(),
+          view.viewId(),
+          view.bindingEpoch(),
+          proofs.get().publicKey());
+    }
+  }
+
+  private void markHolderAbsent(DaemonConnectionIdentity identity, View view) {
+    if (isCurrentOpenBinding(identity, view)) {
+      ideDataGrants.markHolderAbsent(identity, view.viewId(), view.bindingEpoch());
+    }
+  }
+
+  private void revokeExact(DaemonConnectionIdentity identity, View view) {
+    RevocationKey key = new RevocationKey(identity, view.viewId(), view.bindingEpoch());
+    if (!revocationsInFlight.add(key)) {
+      return;
+    }
+    try {
+      if (view.state() != IdeViewState.OPEN || view.bindingReleased()) {
+        ideDataGrants.revokeView(identity, view.viewId(), view.bindingEpoch());
+      } else if (isCurrentOpenBinding(identity, view)) {
+        ideViewService.revokeAccess(identity, view);
+      }
+    } catch (RuntimeException error) {
+      log.warn(
+          "IDE access revocation failed for environment {} view {}",
+          identity.environmentId(),
+          view.viewId(),
+          error);
+    } finally {
+      revocationsInFlight.remove(key);
+    }
+  }
+
+  private boolean isCurrentOpenBinding(DaemonConnectionIdentity identity, View view) {
+    return isCurrent(identity)
+        && view.state() == IdeViewState.OPEN
+        && !view.bindingReleased()
+        && ideViewService.isCurrentOpenBinding(identity, view);
+  }
+
+  private boolean isCurrent(DaemonConnectionIdentity identity) {
+    return identity.equals(transport.connectionIdentity(identity.environmentId()).orElse(null));
+  }
+
+  private static boolean hasExactProof(
+      IdeBrowserUseAccess.Proofs proofs, EnvironmentId environmentId, View view, Long userId) {
+    return proofs.views().stream()
+        .anyMatch(
+            proof ->
+                proof.environmentId().equals(environmentId)
+                    && proof.viewId().equals(view.viewId())
+                    && proof.browserSessionId().equals(view.browserSessionId())
+                    && proof.bindingEpoch() == view.bindingEpoch()
+                    && userId.equals(proof.userId()));
+  }
+
+  private record RevocationKey(DaemonConnectionIdentity identity, UUID viewId, long bindingEpoch) {}
+}

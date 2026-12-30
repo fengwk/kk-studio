@@ -14,16 +14,16 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceBranchCreateDTO;
-import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleDraftDTO;
-import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleRunDTO;
-import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleTargetDTO;
-import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreateDTO;
-import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreatedDTO;
-import fun.fengwk.kkstudio.chatspace.dto.ScheduleTriggerDTO;
-import fun.fengwk.kkstudio.chatspace.schedule.ScheduleRunOutcome;
-import fun.fengwk.kkstudio.chatspace.schedule.ScheduleTargetType;
-import fun.fengwk.kkstudio.chatspace.schedule.ScheduleTriggerType;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceBranchCreateDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleDraftDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleRunDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleTargetDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreateDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreatedDTO;
+import fun.fengwk.kkstudio.studio.dto.ScheduleTriggerDTO;
+import fun.fengwk.kkstudio.studio.schedule.ScheduleRunOutcome;
+import fun.fengwk.kkstudio.studio.schedule.ScheduleTargetType;
+import fun.fengwk.kkstudio.studio.schedule.ScheduleTriggerType;
 import fun.fengwk.kkstudio.harness.api.TurnReceipt;
 import fun.fengwk.kkstudio.harness.api.history.HistoryStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
@@ -179,7 +179,7 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
     cloudRequest.setVariant("default");
     Long cloud = agents.createAgent(actor, cloudRequest).getId();
     jdbc.update(
-        "insert into chat_space_agent(space_id,agent_id,shared_by_user_id) values (?,?,?)",
+        "insert into space_agent(space_id,agent_id,shared_by_user_id) values (?,?,?)",
         space,
         cloud,
         actor);
@@ -421,7 +421,7 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
       Instant dueAt = Instant.now().truncatedTo(ChronoUnit.MINUTES).minus(Duration.ofMinutes(1));
       LocalDateTime scheduledLocal = LocalDateTime.ofInstant(dueAt, ZoneOffset.UTC);
       jdbc.update(
-          "update chat_space_schedule set updated_at = current_timestamp, trigger = jsonb_set(jsonb_set(trigger, '{localDate}', to_jsonb(?::text)), '{time}', to_jsonb(?::text)) where id = ?",
+          "update schedule set updated_at = current_timestamp, trigger = jsonb_set(jsonb_set(trigger, '{localDate}', to_jsonb(?::text)), '{time}', to_jsonb(?::text)) where id = ?",
           scheduledLocal.toLocalDate().toString(),
           scheduledLocal.toLocalTime().toString().substring(0, 5),
           schedule.id());

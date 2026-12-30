@@ -116,7 +116,7 @@ class EnvironmentRepositoryIntegrationTest {
     Long id = TestIds.next();
     jdbcClient
         .sql(
-            "insert into studio_user(id, username, password_hash, role) values (:id, :username, 'test', 'USER')")
+            "insert into user_account(id, username, password_hash, role) values (:id, :username, 'test', 'USER')")
         .param("id", id)
         .param("username", username)
         .update();

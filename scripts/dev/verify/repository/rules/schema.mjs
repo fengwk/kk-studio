@@ -17,8 +17,8 @@ const schemaModules = [
     doc: 'docs/server/platform/data-model.md',
   },
   {
-    root: 'server/apps/chat-space',
-    module: 'server/apps/chat-space',
+    root: 'server/studio',
+    module: 'server/studio',
     artifact: 'chat-space',
     doc: 'docs/server/chat-space/data-model.md',
   },

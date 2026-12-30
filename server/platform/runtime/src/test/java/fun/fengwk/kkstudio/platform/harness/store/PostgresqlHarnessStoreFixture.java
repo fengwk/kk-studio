@@ -43,7 +43,7 @@ final class PostgresqlHarnessStoreFixture {
     JdbcTemplate jdbc = new JdbcTemplate(DATA_SOURCE);
     Long owner = TestIds.id(384307168157543082L);
     jdbc.update(
-        "insert into studio_user(id, username, password_hash, role) values (?, 'exit-owner', 'x', 'USER') on conflict do nothing",
+        "insert into user_account(id, username, password_hash, role) values (?, 'exit-owner', 'x', 'USER') on conflict do nothing",
         owner);
     jdbc.update(
         "insert into environment(id, owner_user_id, name, config) values (?, ?, ?, '{}'::jsonb) on conflict do nothing",
@@ -124,7 +124,7 @@ final class PostgresqlHarnessStoreFixture {
     return DATA_SOURCE;
   }
 
-  /** 显式为合成控制身份补齐真实 studio_user 行；须在 Store 事务或 SQL 计数前调用。 */
+  /** 显式为合成控制身份补齐真实 user_account 行；须在 Store 事务或 SQL 计数前调用。 */
   static void seedAccounts(TurnIdentity... identities) {
     Set<Long> users = new LinkedHashSet<>();
     for (TurnIdentity identity : identities) {
@@ -148,7 +148,7 @@ final class PostgresqlHarnessStoreFixture {
     }
     new JdbcTemplate(DATA_SOURCE)
         .batchUpdate(
-            "insert into studio_user (id, username, password_hash, role) values (?, ?, 'test-hash', 'USER') on conflict (id) do nothing",
+            "insert into user_account (id, username, password_hash, role) values (?, ?, 'test-hash', 'USER') on conflict (id) do nothing",
             batch);
   }
 
@@ -179,7 +179,7 @@ final class PostgresqlHarnessStoreFixture {
             new DriverManagerDataSource(
                 databaseUrl(TEMPLATE_DATABASE), POSTGRES.getUsername(), POSTGRES.getPassword()))
         .batchUpdate(
-            "insert into studio_user (id, username, password_hash, role) values (?, ?, 'test-hash', 'USER')",
+            "insert into user_account (id, username, password_hash, role) values (?, ?, 'test-hash', 'USER')",
             accounts);
     // CREATE DATABASE ... TEMPLATE 只复制文件，不需要连接模板库；禁止连接可防止测试误写模板。
     executeAdmin("ALTER DATABASE " + template + " ALLOW_CONNECTIONS false");

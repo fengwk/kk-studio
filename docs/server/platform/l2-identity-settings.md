@@ -4,7 +4,7 @@
 
 ## 账号与浏览器会话（`account`）
 
-KK Studio 在 PostgreSQL 中维护内置账号（`studio_user`）与登录会话（`login_session`），不依赖外部账号系统：
+KK Studio 在 PostgreSQL 中维护内置账号（`user_account`）与登录会话（`user_login_session`），不依赖外部账号系统：
 
 - **首次管理员初始化**：空库首次启动通过 `KK_STUDIO_BOOTSTRAP_ADMIN_PASSWORD` 创建首个 `ADMIN`（默认用户名 `kkstudio`，密码 8–128 字符且禁止测试密码 `kkstudio`）。库内已有启用管理员时不覆盖；已有用户但无任何启用管理员时拒绝启动。
 - **登录**：`POST /api/auth/login` 凭据无效时返回 `401 INVALID_CREDENTIALS`。成功时以 `Set-Cookie` 签发有效期 30 天的随机令牌，数据库只存 SHA-256 摘要。HTTPS 使用 `__Host-studio_session`、HTTP 使用 `studio_session`，均设 `HttpOnly`、`SameSite=Strict`、`Path=/`。选中的 Cookie 名重复出现时按未登录处理。

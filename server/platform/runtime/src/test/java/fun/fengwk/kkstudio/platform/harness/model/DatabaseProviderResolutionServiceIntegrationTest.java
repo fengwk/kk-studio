@@ -55,7 +55,7 @@ class DatabaseProviderResolutionServiceIntegrationTest extends HarnessPostgresSp
   void createOwner() {
     ownerUserId = nextTestId();
     jdbc.update(
-        "insert into studio_user (id, username, password_hash, role) values (?, ?, 'test', 'USER')",
+        "insert into user_account (id, username, password_hash, role) values (?, ?, 'test', 'USER')",
         ownerUserId,
         "provider-resolution-" + ownerUserId);
   }
@@ -156,7 +156,7 @@ class DatabaseProviderResolutionServiceIntegrationTest extends HarnessPostgresSp
 
     Long otherOwner = nextTestId();
     jdbc.update(
-        "insert into studio_user (id, username, password_hash, role) values (?, ?, 'test', 'USER')",
+        "insert into user_account (id, username, password_hash, role) values (?, ?, 'test', 'USER')",
         otherOwner,
         "provider-resolution-b-" + otherOwner);
     ProviderDTO providerB =

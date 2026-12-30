@@ -46,7 +46,7 @@ flowchart TD
 
 ## 领域实体与数据归属
 
-从 [ChatSpaceController](../../../server/apps/chat-space/src/main/java/fun/fengwk/kkstudio/chatspace/http/ChatSpaceController.java) 的 `POST /api/chat-spaces/{spaceId}/sessions` 进入 [ChatSpaceSessionCreation](../../../server/apps/chat-space/src/main/java/fun/fengwk/kkstudio/chatspace/ChatSpaceSessionCreation.java)，跟踪预约目标、准备目录、接纳会话及可选首轮输入这三步。对照[空间集成测试](../../../server/apps/chat-space/src/test/java/fun/fengwk/kkstudio/chatspace/ChatSpacePostgresIntegrationTest.java)中的分组创建、跨空间 Fork 与共享撤回用例，检查哪些数据随事务一起改变。
+从 [ChatSpaceController](../../../server/studio/src/main/java/fun/fengwk/kkstudio/studio/http/ChatSpaceController.java) 的 `POST /api/chat-spaces/{spaceId}/sessions` 进入 [ChatSpaceSessionCreation](../../../server/studio/src/main/java/fun/fengwk/kkstudio/studio/ChatSpaceSessionCreation.java)，跟踪预约目标、准备目录、接纳会话及可选首轮输入这三步。对照[空间集成测试](../../../server/studio/src/test/java/fun/fengwk/kkstudio/studio/ChatSpacePostgresIntegrationTest.java)中的分组创建、跨空间 Fork 与共享撤回用例，检查哪些数据随事务一起改变。
 
 ChatSpace 保存成员、共享、会话放置、创建预约、工作区操作、委派派发与定时任务记录。表间引用和唯一约束见 [ChatSpace 数据模型](data-model.md)。
 

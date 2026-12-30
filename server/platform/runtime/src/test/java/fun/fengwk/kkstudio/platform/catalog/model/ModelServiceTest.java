@@ -245,7 +245,7 @@ class ModelServiceTest extends PostgresSpringTestSupport {
   private Long createOwner(String role) {
     Long ownerId = TestIds.next();
     jdbc.update(
-        "insert into studio_user (id, username, password_hash, role) values (?, ?, 'test', ?)",
+        "insert into user_account (id, username, password_hash, role) values (?, ?, 'test', ?)",
         ownerId,
         "model-test-" + ownerId,
         role);

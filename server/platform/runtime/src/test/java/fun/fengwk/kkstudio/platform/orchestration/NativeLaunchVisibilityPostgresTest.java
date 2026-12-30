@@ -60,7 +60,7 @@ class NativeLaunchVisibilityPostgresTest {
     var jdbc = LocalTurnStoreTestSupport.jdbc();
     Long userId = nextId();
     jdbc.update(
-        "insert into studio_user(id, username, password_hash, role) values (?, ?, 'test', 'USER')",
+        "insert into user_account(id, username, password_hash, role) values (?, ?, 'test', 'USER')",
         userId,
         userId.toString().replace("-", ""));
 
@@ -225,7 +225,7 @@ class NativeLaunchVisibilityPostgresTest {
           pg.updateJdbc("delete from harness_session where id = ?", sessionId);
           return null;
         });
-    jdbc.update("delete from studio_user where id = ?", userId);
+    jdbc.update("delete from user_account where id = ?", userId);
     assertEquals(0, countAuthRows(sessionId));
 
     EntryPath reloadedFork = store.readSnapshot(tx -> tx.entries().loadPath(fork.headEntryId()));

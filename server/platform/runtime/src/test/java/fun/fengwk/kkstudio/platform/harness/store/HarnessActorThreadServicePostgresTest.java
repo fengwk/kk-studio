@@ -312,14 +312,14 @@ class HarnessActorThreadServicePostgresTest {
                       assertEquals(
                           1,
                           jdbc.sql(
-                                  "delete from chat_space_member where space_id = :space and user_id = :actor")
+                                  "delete from space_member where space_id = :space and user_id = :actor")
                               .param("space", spaceId)
                               .param("actor", actor)
                               .update());
                       runtime.deleteSessions(
                           List.of(deleted.sessionId()),
                           ids ->
-                              jdbc.sql("delete from chat_space_session where session_id = :id")
+                              jdbc.sql("delete from space_session where session_id = :id")
                                   .param("id", deleted.sessionId())
                                   .update(),
                           ids -> {});
@@ -359,7 +359,7 @@ class HarnessActorThreadServicePostgresTest {
     assertTrue(json.has("chatSpaceName"));
     assertEquals(SPACE_TITLE, json.get("chatSpaceName").stringValue());
 
-    jdbc.sql("delete from chat_space_member where space_id = :space and user_id = :actor")
+    jdbc.sql("delete from space_member where space_id = :space and user_id = :actor")
         .param("space", spaceId)
         .param("actor", actor)
         .update();
@@ -420,7 +420,7 @@ class HarnessActorThreadServicePostgresTest {
       queue(root.id(), actor, id == 52 ? 2 : 1);
       if (id == 52) {
         jdbc.sql(
-                "update chat_space_session set updated_at = current_timestamp, space_id = :space, group_id = (select id from chat_space_group where space_id = :space and kind = 'ROOT') where session_id = :session")
+                "update space_session set updated_at = current_timestamp, space_id = :space, group_id = (select id from space_folder where space_id = :space and kind = 'ROOT') where session_id = :session")
             .param("space", hiddenSpace)
             .param("session", root.sessionId())
             .update();
@@ -514,9 +514,9 @@ class HarnessActorThreadServicePostgresTest {
             });
     jdbc.sql(
             """
-        insert into chat_space_session
+        insert into space_session
           (workspace_mode, space_id, group_id, position, session_id, environment_id, cwd, created_by_user_id)
-        values ('EXISTING',:space, (select id from chat_space_group where space_id = :space and kind = 'ROOT'), :position, :session, :environment, '/', :actor)
+        values ('EXISTING',:space, (select id from space_folder where space_id = :space and kind = 'ROOT'), :position, :session, :environment, '/', :actor)
         """)
         .param("space", spaceId)
         .param("position", nextSpacePosition++)
@@ -529,7 +529,7 @@ class HarnessActorThreadServicePostgresTest {
 
   private void insertUserAndSpace() {
     jdbc.sql(
-            "insert into studio_user (id, username, password_hash, role)"
+            "insert into user_account (id, username, password_hash, role)"
                 + " values (:id, :username, 'test', 'USER')")
         .param("id", actor)
         .param("username", actor.toString())
@@ -542,7 +542,7 @@ class HarnessActorThreadServicePostgresTest {
         .update();
     insertSpace(spaceId, SPACE_TITLE);
     jdbc.sql(
-            "insert into chat_space_member (space_id, user_id, role)"
+            "insert into space_member (space_id, user_id, role)"
                 + " values (:space, :actor, 'OWNER')")
         .param("space", spaceId)
         .param("actor", actor)
@@ -550,12 +550,12 @@ class HarnessActorThreadServicePostgresTest {
   }
 
   private void insertSpace(Long id, String title) {
-    jdbc.sql("insert into chat_space (id, title) values (:id, :title)")
+    jdbc.sql("insert into space (id, title) values (:id, :title)")
         .param("id", id)
         .param("title", title)
         .update();
     jdbc.sql(
-            "insert into chat_space_group (id, space_id, kind, name) values (?, ?, 'ROOT', 'Root')")
+            "insert into space_folder (id, space_id, kind, name) values (?, ?, 'ROOT', 'Root')")
         .params(nextFixtureId(), id)
         .update();
   }
@@ -566,7 +566,7 @@ class HarnessActorThreadServicePostgresTest {
     when(relations.title(any(Long.class)))
         .thenAnswer(
             invocation ->
-                jdbc.sql("select title from chat_space where id = :id")
+                jdbc.sql("select title from space where id = :id")
                     .param("id", invocation.<Long>getArgument(0))
                     .query(String.class)
                     .optional());
@@ -578,8 +578,8 @@ class HarnessActorThreadServicePostgresTest {
                   .sql(
                       """
                   select i.session_id, i.space_id, i.environment_id, i.cwd
-                  from chat_space_session i
-                  join chat_space_member m on m.space_id = i.space_id and m.user_id = :actor
+                  from space_session i
+                  join space_member m on m.space_id = i.space_id and m.user_id = :actor
                   where i.session_id in (:sessions)
                   """)
                   .param("actor", actor)

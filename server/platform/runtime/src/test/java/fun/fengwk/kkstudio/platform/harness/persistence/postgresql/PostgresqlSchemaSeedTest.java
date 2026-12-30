@@ -113,7 +113,7 @@ class PostgresqlSchemaSeedTest extends PostgresSchemaSupport {
           st.executeUpdate(
               "insert into provider (id, owner_user_id, name, kind)"
                   + " select 90001, id, 'post-seed-provider', 'openai'"
-                  + " from studio_user where username = 'kkstudio'"));
+                  + " from user_account where username = 'kkstudio'"));
     }
   }
 
@@ -506,7 +506,7 @@ class PostgresqlSchemaSeedTest extends PostgresSchemaSupport {
           st,
           """
           select json_agg(r order by r.source, r.id)::text from (
-            select 'studio_user' as source, id, authorization_epoch as version, created_at, updated_at from studio_user
+            select 'user_account' as source, id, authorization_epoch as version, created_at, updated_at from user_account
             union all select 'provider', id, version, created_at, updated_at from provider
             union all select 'model', id, version, created_at, updated_at from model
             union all select 'agent', id, version, created_at, updated_at from agent

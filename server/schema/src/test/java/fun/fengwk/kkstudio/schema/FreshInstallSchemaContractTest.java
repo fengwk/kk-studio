@@ -119,8 +119,8 @@ class FreshInstallSchemaContractTest {
       while (rows.next()) {
         String child = rows.getString("child_table");
         String parent = rows.getString("parent_table");
-        // studio_user 只停用、不物理删除，指向它的外键不要求索引。
-        if (parent.equals("studio_user")) {
+        // user_account 只停用、不物理删除，指向它的外键不要求索引。
+        if (parent.equals("user_account")) {
           continue;
         }
         if (!rows.getBoolean("covered")) {

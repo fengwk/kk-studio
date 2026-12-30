@@ -142,7 +142,7 @@
 
 - [账号过滤器测试](../../../server/web/src/test/java/fun/fengwk/kkstudio/web/StudioAccountFilterTest.java)：登录例外、旧标签页、管理员路径与禁止缓存
 - [断连集成测试](../../../server/web/src/test/java/fun/fengwk/kkstudio/web/advice/DisconnectedClientExceptionResolverIntegrationTest.java)：区分断连、已提交响应与本地 I/O 异常
-- [IDE 网关测试](../../../server/apps/ide/src/test/java/fun/fengwk/kkstudio/ide/gateway/IdeGatewayBoundaryJettyTest.java)：核对静态资源方法限制和 `Allow`
+- [IDE 网关测试](../../../server/ide/src/test/java/fun/fengwk/kkstudio/ide/gateway/IdeGatewayBoundaryJettyTest.java)：核对静态资源方法限制和 `Allow`
 - [Common](../common.md)：领域错误模型、严格 JSON 编解码与统一输入 Schema
 
 ---

@@ -39,7 +39,7 @@ class StudioAccountRepository {
     return jdbc.sql(
             """
         select %s
-        from studio_user
+        from user_account
         where username = :username
         """
                 .formatted(USER_COLUMNS))
@@ -52,7 +52,7 @@ class StudioAccountRepository {
     return jdbc.sql(
             """
         select %s
-        from studio_user
+        from user_account
         where id = :id
         for update
         """
@@ -66,7 +66,7 @@ class StudioAccountRepository {
     return jdbc.sql(
             """
         select %s
-        from studio_user
+        from user_account
         where id = :id
         """
                 .formatted(USER_COLUMNS))
@@ -79,7 +79,7 @@ class StudioAccountRepository {
     return jdbc.sql(
             """
         select %s
-        from studio_user
+        from user_account
         order by username
         """
                 .formatted(USER_COLUMNS))
@@ -102,14 +102,14 @@ class StudioAccountRepository {
   }
 
   boolean hasUsers() {
-    return jdbc.sql("select exists (select 1 from studio_user)").query(Boolean.class).single();
+    return jdbc.sql("select exists (select 1 from user_account)").query(Boolean.class).single();
   }
 
   long countEnabledAdmins() {
     return jdbc.sql(
             """
             select count(*)
-            from studio_user
+            from user_account
             where role = 'ADMIN' and disabled_at is null
             """)
         .query(Long.class)
@@ -119,7 +119,7 @@ class StudioAccountRepository {
   void create(Long id, String username, String hash, StudioRole role) {
     jdbc.sql(
             """
-            insert into studio_user (id, username, password_hash, role)
+            insert into user_account (id, username, password_hash, role)
             values (:id, :username, :hash, :role)
             """)
         .param("id", id)
@@ -132,7 +132,7 @@ class StudioAccountRepository {
   void save(Long id, String username, String hash, StudioRole role, Boolean enabled) {
     jdbc.sql(
             """
-            update studio_user
+            update user_account
             set username = :username,
                 password_hash = coalesce(:hash, password_hash),
                 role = :role,
@@ -157,7 +157,7 @@ class StudioAccountRepository {
   void session(byte[] tokenHash, Long userId) {
     jdbc.sql(
             """
-            insert into login_session (token_hash, user_id, expires_at)
+            insert into user_login_session (token_hash, user_id, expires_at)
             values (:hash, :user, current_timestamp + :ttlSeconds * interval '1 second')
             """)
         .param("hash", HexFormat.of().formatHex(tokenHash))
@@ -170,9 +170,9 @@ class StudioAccountRepository {
     return jdbc.sql(
             """
             select %s
-            from studio_user
+            from user_account
             where disabled_at is null
-              and id = (select user_id from login_session
+              and id = (select user_id from user_login_session
                         where token_hash = :hash and expires_at > current_timestamp)
             """
                 .formatted(USER_COLUMNS))
@@ -182,7 +182,7 @@ class StudioAccountRepository {
   }
 
   void deleteSession(byte[] hash) {
-    jdbc.sql("delete from login_session where token_hash = :hash")
+    jdbc.sql("delete from user_login_session where token_hash = :hash")
         .param("hash", HexFormat.of().formatHex(hash))
         .update();
   }
@@ -190,7 +190,7 @@ class StudioAccountRepository {
   List<byte[]> deleteSessionsExcept(Long userId, byte[] tokenHash) {
     return jdbc.sql(
             """
-            delete from login_session
+            delete from user_login_session
             where user_id = :user and token_hash <> :hash
             returning token_hash
             """)
@@ -201,7 +201,7 @@ class StudioAccountRepository {
   }
 
   List<byte[]> deleteSessions(Long userId) {
-    return jdbc.sql("delete from login_session where user_id = :user returning token_hash")
+    return jdbc.sql("delete from user_login_session where user_id = :user returning token_hash")
         .param("user", userId)
         .query((rs, row) -> decodeTokenHash(rs.getString("token_hash")))
         .list();
@@ -211,8 +211,8 @@ class StudioAccountRepository {
     return jdbc.sql(
             """
             select s.token_hash
-            from login_session s
-            join studio_user u on u.id = s.user_id
+            from user_login_session s
+            join user_account u on u.id = s.user_id
             where s.user_id = :user
               and s.expires_at > current_timestamp
               and u.disabled_at is null
@@ -235,8 +235,8 @@ class StudioAccountRepository {
     return jdbc.sql(
             """
         select u.id, u.disabled_at is null as enabled, s.token_hash
-        from studio_user u
-        left join login_session s on s.user_id = u.id
+        from user_account u
+        left join user_login_session s on s.user_id = u.id
           and s.user_id = any (:browserUsers) and s.expires_at > current_timestamp
           and u.disabled_at is null
         where u.id in (:users)
@@ -255,7 +255,7 @@ class StudioAccountRepository {
   void deleteExpired(Long userId) {
     jdbc.sql(
             """
-            delete from login_session
+            delete from user_login_session
             where user_id = :user and expires_at <= current_timestamp
             """)
         .param("user", userId)

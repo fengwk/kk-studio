@@ -14,7 +14,7 @@ class PostgresqlEntryTreeTest extends HarnessStoreEntryTreeContract {
     JdbcTemplate jdbc = new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource());
     for (long id : new long[] {3, 4}) {
       jdbc.update(
-          "insert into studio_user(id, username, password_hash, role) values (?, ?, 'x', 'USER')",
+          "insert into user_account(id, username, password_hash, role) values (?, ?, 'x', 'USER')",
           TestIds.id(id),
           "yolo-" + id);
     }

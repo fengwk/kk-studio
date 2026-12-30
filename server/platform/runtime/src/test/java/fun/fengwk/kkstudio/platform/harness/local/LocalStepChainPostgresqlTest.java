@@ -839,7 +839,7 @@ class LocalStepChainPostgresqlTest {
         });
     assertFalse(notWaiting(client, activeRoots, seed.threadId()));
     jdbc.update(
-        "update studio_user set disabled_at = current_timestamp where id = ?", seed.actor());
+        "update user_account set disabled_at = current_timestamp where id = ?", seed.actor());
     var drivers = List.of(new BuiltinActiveRoots(client), activeRoots);
     var liveJobs = new LiveJobThreads(drivers);
     var eligibility =

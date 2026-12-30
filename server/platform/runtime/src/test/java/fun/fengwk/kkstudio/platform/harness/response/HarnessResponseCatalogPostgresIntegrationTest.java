@@ -103,7 +103,7 @@ class HarnessResponseCatalogPostgresIntegrationTest {
     BranchView renamedView = new BranchView("builtin", "model-renamed", "default", null, 128000);
     assertEquals(renamedView, renamed.branch(branch));
 
-    jdbc.sql("update studio_user set disabled_at=current_timestamp where id=:id")
+    jdbc.sql("update user_account set disabled_at=current_timestamp where id=:id")
         .param("id", owner)
         .update();
     HarnessResponseCatalog.Lookup disabledOwner = lookup(branch);
@@ -177,7 +177,7 @@ class HarnessResponseCatalogPostgresIntegrationTest {
 
   private void insertUser(Long id) {
     jdbc.sql(
-            "insert into studio_user(id,username,password_hash,role) values"
+            "insert into user_account(id,username,password_hash,role) values"
                 + " (:id,:name,'test-hash','USER')")
         .param("id", id)
         .param("name", "user" + id)

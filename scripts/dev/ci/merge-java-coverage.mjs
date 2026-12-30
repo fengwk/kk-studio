@@ -66,7 +66,7 @@ export function inspectReactor(root) {
     }
     const pom = readFileSync(pomPath, 'utf8').replace(/<!--[\s\S]*?-->/gu, '')
     for (const id of checkExecutionIds(pom)) {
-      if (normalized === 'apps/chat-space' && id === CHAT_SPACE_CHECK_ID) {
+      if (normalized === 'studio' && id === CHAT_SPACE_CHECK_ID) {
         coverageChecks.push(normalized)
         continue
       }

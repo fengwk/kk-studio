@@ -46,7 +46,7 @@ class PostgresqlCancelledChildAgentNameTest {
     var jdbc = new JdbcTemplate(dataSource);
     Long actor = nextFixtureId();
     jdbc.update(
-        "insert into studio_user (id, username, password_hash, role) values (?, 'actor', 'x', 'USER')",
+        "insert into user_account (id, username, password_hash, role) values (?, 'actor', 'x', 'USER')",
         actor);
     Long environment = nextFixtureId();
     jdbc.update(

@@ -86,7 +86,7 @@ class StorageUploadLockReadyTest extends PostgresSpringTestSupport {
     Long first = nextId();
     Long second = nextId();
     jdbc.update(
-        "insert into studio_user(id, username, password_hash, role) values (?, ?, 'x', 'USER'), (?, ?, 'x', 'USER')",
+        "insert into user_account(id, username, password_hash, role) values (?, ?, 'x', 'USER'), (?, ?, 'x', 'USER')",
         first,
         "owner-" + first,
         second,

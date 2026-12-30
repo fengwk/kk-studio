@@ -31,7 +31,7 @@ function diagnostics(root) {
 }
 
 test('HTTP and execution entry points delegate persistence and transaction boundaries', () => {
-  const app = 'server/apps/chat-space/src/main/java/example'
+  const app = 'server/studio/src/main/java/example'
   const platform = 'server/platform/runtime/src/main/java/example'
   const root = createRoot({
     [`${app}/Members.java`]: `@RestController class Members {
@@ -108,7 +108,7 @@ test('Maven boundary checks project/profile declarations and declared parents, n
       <dependencyManagement>${mavenDependencies('harness-runtime')}</dependencyManagement>
       <profiles><profile><id>inherited</id>${mavenDependencies('common', 'schema', 'harness-model')}</profile></profiles>`),
     'server/apps/pom.xml': mavenPom('apps', `${mavenParent('parent')}<packaging>pom</packaging>${mavenDependencies('ide')}`),
-    'server/apps/chat-space/pom.xml': mavenPom('chat-space', `${mavenParent('parent', '<relativePath>../../pom.xml</relativePath>')}`),
+    'server/studio/pom.xml': mavenPom('chat-space', `${mavenParent('parent', '<relativePath>../../pom.xml</relativePath>')}`),
     'server/web/pom.xml': mavenPom('web', mavenParent('parent')),
     'server/web/src/main/java/example/Marker.java': 'package example; class Marker {}',
     'server/plugins/pom.xml': mavenPom('plugins', `${mavenParent('parent')}<packaging>pom</packaging>${mavenDependencies('mux')}`),
@@ -128,9 +128,9 @@ test('Maven boundary checks project/profile declarations and declared parents, n
       'server/pom.xml: server/plugins/opencli must not depend on kk-studio-schema',
       'server/pom.xml: server/plugins/opencli must not depend on kk-studio-harness-model',
     ])
-    assert.deepEqual(messages.filter((message) => message.includes('server/apps/chat-space must not depend on')), [
-      'server/pom.xml: server/apps/chat-space must not depend on kk-studio-schema',
-      'server/pom.xml: server/apps/chat-space must not depend on kk-studio-harness-model',
+    assert.deepEqual(messages.filter((message) => message.includes('server/studio must not depend on')), [
+      'server/pom.xml: server/studio must not depend on kk-studio-schema',
+      'server/pom.xml: server/studio must not depend on kk-studio-harness-model',
     ])
     assert.ok(messages.includes('server/pom.xml: kk-studio-schema must use runtime scope for server/web'))
     assert.ok(messages.includes('server/pom.xml: web dependency kk-studio-common is forbidden in any scope'))
@@ -361,8 +361,8 @@ import "${environmentModule}/internal/config"
 const schema = `
 create table harness_thread (id uuid primary key);
 create table durable_work (target_kind text, target_id uuid, available_at timestamptz, primary key (target_kind, target_id));
-create table chat_space_session (session_id uuid primary key);
-create table chat_space (id uuid primary key);
+create table space_session (session_id uuid primary key);
+create table space (id uuid primary key);
 `
 
 test('harness access guard rejects internal packages and restricted store ports', () => {
@@ -452,7 +452,7 @@ test('table ownership guard rejects cross-module SQL and accepts the owner table
   // Test intent: SQL is checked by the single table prefix map, not by file-local allowlists.
   const root = createRoot({
     'server/schema/src/main/resources/db/migration/V1__schema.sql': schema,
-    'server/apps/ide/src/main/java/fun/fengwk/kkstudio/ide/browser/IdeLeak.java':
+    'server/ide/src/main/java/fun/fengwk/kkstudio/ide/browser/IdeLeak.java':
       `package fun.fengwk.kkstudio.ide.browser;
 class IdeLeak {
   static final String SQL = """
@@ -460,11 +460,11 @@ class IdeLeak {
       """;
 }
 `,
-    'server/apps/chat-space/src/main/java/fun/fengwk/kkstudio/chatspace/ChatOwnTable.java':
-      `package fun.fengwk.kkstudio.chatspace;
+    'server/studio/src/main/java/fun/fengwk/kkstudio/studio/ChatOwnTable.java':
+      `package fun.fengwk.kkstudio.studio;
 class ChatOwnTable {
   static final String SQL = """
-      select * from chat_space
+      select * from space
       """;
 }
 `,
@@ -524,23 +524,23 @@ class EnvironmentWorkRead {
   static final String SQL = "select exists (select 1 from durable_work where route_key = :id)";
 }
 `,
-    'server/apps/chat-space/src/main/java/fun/fengwk/kkstudio/chatspace/infra/postgresql/ChatSpaceWorkRead.java':
-      `package fun.fengwk.kkstudio.chatspace.infra.postgresql;
+    'server/studio/src/main/java/fun/fengwk/kkstudio/studio/infra/postgresql/ChatSpaceWorkRead.java':
+      `package fun.fengwk.kkstudio.studio.infra.postgresql;
 class ChatSpaceWorkRead {
   static final String SQL = """
-      select 1 from durable_work w join chat_space_session s on s.session_id = w.target_id
+      select 1 from durable_work w join space_session s on s.session_id = w.target_id
       """;
 }
 `,
-    'server/apps/chat-space/src/main/java/fun/fengwk/kkstudio/chatspace/ChatSpaceWorkWrite.java':
-      `package fun.fengwk.kkstudio.chatspace;
+    'server/studio/src/main/java/fun/fengwk/kkstudio/studio/ChatSpaceWorkWrite.java':
+      `package fun.fengwk.kkstudio.studio;
 class ChatSpaceWorkWrite {
   static final String SQL = """
       update durable_work set available_at = statement_timestamp()
       """;
 }
 `,
-    'server/apps/ide/src/main/java/fun/fengwk/kkstudio/ide/browser/IdeWorkRead.java':
+    'server/ide/src/main/java/fun/fengwk/kkstudio/ide/browser/IdeWorkRead.java':
       `package fun.fengwk.kkstudio.ide.browser;
 class IdeWorkRead {
   static final String SQL = """
@@ -703,7 +703,7 @@ test('private tables reject cross-package reads while owners keep access', () =>
     'server/schema/src/main/resources/db/migration/V1__schema.sql': `
 create table builtin_model_invocation (id uuid primary key);
 create table local_execution (id uuid primary key);
-create table login_session (token_hash char(64) primary key);
+create table user_login_session (token_hash char(64) primary key);
 create table harness_thread (id uuid primary key);
 `,
     'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/builtin/store/OwnerPrivateRead.java': `package fun.fengwk.kkstudio.platform.harness.builtin.store;
@@ -719,7 +719,7 @@ class OwnerPrivateRead {
 `,
     'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/account/OwnerLoginRead.java': `package fun.fengwk.kkstudio.platform.account;
 class OwnerLoginRead {
-  static final String SQL = "select token_hash from login_session";
+  static final String SQL = "select token_hash from user_login_session";
 }
 `,
     'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/store/BuiltinPrivateLeak.java': `package fun.fengwk.kkstudio.platform.harness.store;
@@ -734,7 +734,7 @@ class LocalPrivateLeak {
 `,
     'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/model/LoginPrivateLeak.java': `package fun.fengwk.kkstudio.platform.catalog.model;
 class LoginPrivateLeak {
-  static final String SQL = "select token_hash from login_session";
+  static final String SQL = "select token_hash from user_login_session";
 }
 `,
     'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/local/BuiltinPrivateWriteLeak.java': `package fun.fengwk.kkstudio.platform.harness.local;
@@ -762,10 +762,10 @@ class BuiltinPrivateWriteLeak {
     )
     assert.equal(
       messages.includes(
-        `${owner}/catalog/model/LoginPrivateLeak.java:3: login_session is owned by ${owner}/account and cannot be used here (from)`,
+        `${owner}/catalog/model/LoginPrivateLeak.java:3: user_login_session is owned by ${owner}/account and cannot be used here (from)`,
       ),
       true,
-      'login_session must reject cross-package read',
+      'user_login_session must reject cross-package read',
     )
     assert.equal(
       messages.includes(
@@ -790,7 +790,7 @@ class BuiltinPrivateWriteLeak {
 test('table reads follow platform layering while writes stay inside the owner', () => {
   const root = createRoot({
     'server/schema/src/main/resources/db/migration/V1__schema.sql': `
-create table studio_user (id uuid primary key);
+create table user_account (id uuid primary key);
 create table environment (id uuid primary key);
 create table provider (id uuid primary key);
 create table skill (id uuid primary key);
@@ -809,7 +809,7 @@ class ModelReadsSkill {
 `,
     'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/access/AccessReadsAccount.java': `package fun.fengwk.kkstudio.platform.harness.access;
 class AccessReadsAccount {
-  static final String SQL = "select 1 from studio_user";
+  static final String SQL = "select 1 from user_account";
 }
 `,
     'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/access/AccessReadsThread.java': `package fun.fengwk.kkstudio.platform.harness.access;
@@ -827,7 +827,7 @@ class AccessWritesEnvironment {
   static final String SQL = "insert into environment (id) values (:id)";
 }
 `,
-    'server/apps/chat-space/src/main/java/fun/fengwk/kkstudio/chatspace/infra/postgresql/ChatSpaceReadsHarness.java': `package fun.fengwk.kkstudio.chatspace.infra.postgresql;
+    'server/studio/src/main/java/fun/fengwk/kkstudio/studio/infra/postgresql/ChatSpaceReadsHarness.java': `package fun.fengwk.kkstudio.studio.infra.postgresql;
 class ChatSpaceReadsHarness {
   static final String SQL = "select 1 from harness_thread";
 }
@@ -869,7 +869,7 @@ class ChatSpaceReadsHarness {
     )
     assert.equal(
       messages.includes(
-        'server/apps/chat-space/src/main/java/fun/fengwk/kkstudio/chatspace/infra/postgresql/ChatSpaceReadsHarness.java:3: harness_thread is owned by ' +
+        'server/studio/src/main/java/fun/fengwk/kkstudio/studio/infra/postgresql/ChatSpaceReadsHarness.java:3: harness_thread is owned by ' +
           `${owner}/harness/store and cannot be used here (from)`,
       ),
       true,
@@ -886,10 +886,10 @@ test('work SQL may not read any platform table', () => {
   const root = createRoot({
     'server/schema/src/main/resources/db/migration/V1__schema.sql': `${schema}\ncreate table environment_connection (id uuid);`,
     [`${dir}/DurableWorkStore.java`]: `class DurableWorkStore {
-  String affinity = "select 1 from environment_connection ec where exists (select 1 from environment e join studio_user u on u.id = e.owner_user_id where e.id = ec.environment_id)";
+  String affinity = "select 1 from environment_connection ec where exists (select 1 from environment e join user_account u on u.id = e.owner_user_id where e.id = ec.environment_id)";
   String write = "delete from environment_connection where id = ?";
   String unrelated = "select 1 from harness_thread";
-  String ownerWrite = "update studio_user set disabled_at = now()";
+  String ownerWrite = "update user_account set disabled_at = now()";
   String envWrite = "delete from environment where id = ?";
 }`,
     [`${dir}/OtherStore.java`]: `class OtherStore {
@@ -901,10 +901,10 @@ test('work SQL may not read any platform table', () => {
     assert.deepEqual(messages.map((message) => message.slice(dir.length + 1).split(' is owned by')[0]).sort(), [
       'DurableWorkStore.java:2: environment',
       'DurableWorkStore.java:2: environment_connection',
-      'DurableWorkStore.java:2: studio_user',
+      'DurableWorkStore.java:2: user_account',
       'DurableWorkStore.java:3: environment_connection',
       'DurableWorkStore.java:4: harness_thread',
-      'DurableWorkStore.java:5: studio_user',
+      'DurableWorkStore.java:5: user_account',
       'DurableWorkStore.java:6: environment',
       'OtherStore.java:2: environment_connection',
     ])
@@ -948,19 +948,19 @@ test('schema convention guard enforces references, deletion rules, timestamps, c
   // Test intent: one violation and one compliant counterpart for every V1 baseline convention.
   const schemaPath = 'server/schema/src/main/resources/db/migration/V1__schema.sql'
   const root = createRoot({
-    [schemaPath]: `create table studio_user (
+    [schemaPath]: `create table user_account (
     id uuid primary key,
     created_at timestamptz(3) not null default current_timestamp,
     updated_at timestamptz(3) not null default current_timestamp
 );
-comment on table studio_user is '账号';
-comment on column studio_user.id is '账号 ID';
-comment on column studio_user.created_at is '创建时间';
-comment on column studio_user.updated_at is '更新时间';
+comment on table user_account is '账号';
+comment on column user_account.id is '账号 ID';
+comment on column user_account.created_at is '创建时间';
+comment on column user_account.updated_at is '更新时间';
 
 create table environment (
     id uuid primary key,
-    owner_user_id uuid not null references studio_user (id) on delete restrict,
+    owner_user_id uuid not null references user_account (id) on delete restrict,
     parent_environment_id uuid,
     daemon_instance_id uuid,
     created_at timestamptz(3) not null default current_timestamp,
@@ -990,20 +990,20 @@ comment on column durable_work.target_id is '无外键：多态目标';
 comment on column durable_work.required_environment_id is '要求的 Environment';
 comment on column durable_work.created_at is '创建时间';
 
-create table chat_space (
+create table space (
     id uuid primary key,
     owner_user_id uuid not null,
     title text not null,
     created_at timestamptz(3) not null,
-    constraint fk_chat_space_owner foreign key (owner_user_id) references studio_user (id) on delete no action
+    constraint fk_space_owner foreign key (owner_user_id) references user_account (id) on delete no action
 );
-comment on column chat_space.id is '空间 ID';
-comment on column chat_space.owner_user_id is '所属账号 ID';
-comment on column chat_space.title is '标题';
-comment on column chat_space.created_at is '创建时间';
+comment on column space.id is '空间 ID';
+comment on column space.owner_user_id is '所属账号 ID';
+comment on column space.title is '标题';
+comment on column space.created_at is '创建时间';
 
 alter table environment
-    add constraint fk_environment_space foreign key (id) references chat_space (id) on delete cascade;
+    add constraint fk_environment_space foreign key (id) references space (id) on delete cascade;
 `,
     'docs/server/work.md': `# Work
 
@@ -1036,11 +1036,11 @@ class EnvironmentWrites {
       """;
 }
 `,
-    'server/apps/chat-space/src/main/java/fun/fengwk/kkstudio/chatspace/ChatSpaceWrites.java':
-      `package fun.fengwk.kkstudio.chatspace;
+    'server/studio/src/main/java/fun/fengwk/kkstudio/studio/ChatSpaceWrites.java':
+      `package fun.fengwk.kkstudio.studio;
 class ChatSpaceWrites {
   static final String UPSERT = """
-      insert into chat_space (id, owner_user_id, title) values (?, ?, ?)
+      insert into space (id, owner_user_id, title) values (?, ?, ?)
       on conflict (id) do update set title = excluded.title
       """;
 }
@@ -1056,19 +1056,19 @@ class ChatSpaceWrites {
     assert.deepEqual(messages.sort(), [
       'docs/server/work.md:7: durable_work.target_kind 类型 must be the SQL type `varchar(16)`',
       'docs/server/work.md:8: durable_work.target_id 说明 must equal the SQL column comment',
-      'server/apps/chat-space/src/main/java/fun/fengwk/kkstudio/chatspace/ChatSpaceWrites.java:4: updates chat_space in place, so chat_space must have updated_at',
+      'server/studio/src/main/java/fun/fengwk/kkstudio/studio/ChatSpaceWrites.java:4: updates space in place, so space must have updated_at',
       ...[11, 13, 4, 8, 9].map((line) =>
         `server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment/EnvironmentWrites.java:${line}: update of environment must set updated_at`),
       `${schemaPath}:13: environment.owner_user_id has a foreign key but its comment says 无外键`,
       `${schemaPath}:15: reference environment.daemon_instance_id needs a foreign key or a '无外键：' reason`,
-      `${schemaPath}:1: table studio_user is never updated in place, so it must not have updated_at`,
+      `${schemaPath}:1: table user_account is never updated in place, so it must not have updated_at`,
       `${schemaPath}:33: foreign key durable_work(required_environment_id) -> environment must declare on delete`,
       `${schemaPath}:33: foreign key durable_work(required_environment_id) -> environment points from server/work to server/platform/runtime against module dependencies`,
-      `${schemaPath}:47: chat_space.created_at must be timestamptz(3) not null default current_timestamp`,
+      `${schemaPath}:47: space.created_at must be timestamptz(3) not null default current_timestamp`,
       `${schemaPath}:48: on delete no action needs a preceding '-- 语句末检查：' reason`,
-      `${schemaPath}:43: table chat_space needs a Chinese comment`,
+      `${schemaPath}:43: table space needs a Chinese comment`,
       `${schemaPath}:15: column environment.daemon_instance_id needs a Chinese comment`,
-      `${schemaPath}:56: foreign key environment(id) -> chat_space points from server/platform/runtime to server/apps/chat-space against module dependencies`,
+      `${schemaPath}:56: foreign key environment(id) -> space points from server/platform/runtime to server/studio against module dependencies`,
     ].sort())
   } finally {
     rmSync(root, { recursive: true, force: true })
@@ -1095,7 +1095,7 @@ test('repository check turns file read failures into named check errors and exit
 test('architecture exemptions that never matched a real import no longer bypass gates', () => {
   // Retired entries must reject imports they used to let through.
   const root = createRoot({
-    'server/apps/ide/src/main/java/example/DriverRegistryProbe.java': `package example;
+    'server/ide/src/main/java/example/DriverRegistryProbe.java': `package example;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 class DriverRegistryProbe {}
 `,

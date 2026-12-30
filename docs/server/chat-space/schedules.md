@@ -2,7 +2,7 @@
 
 假设你用同事共享的环境安排每天 9 点巡检。任务以**定时任务创建者（`owner_user_id`）**的身份执行。同事的账号停用时，定时任务保留，停用期间的巡检不补跑；同事取消共享时，你的定时任务会关闭，重新共享后仍要你手动启用。
 
-判断一次巡检为什么没进会话，先按[触发时间计算](../../../server/apps/chat-space/src/main/java/fun/fengwk/kkstudio/chatspace/ScheduleTiming.java)找出应触发的时刻，再看[调度器](../../../server/apps/chat-space/src/main/java/fun/fengwk/kkstudio/chatspace/ChatSpaceScheduleDispatcher.java)是否接受这个时刻。
+判断一次巡检为什么没进会话，先按[触发时间计算](../../../server/studio/src/main/java/fun/fengwk/kkstudio/studio/ScheduleTiming.java)找出应触发的时刻，再看[调度器](../../../server/studio/src/main/java/fun/fengwk/kkstudio/studio/ChatSpaceScheduleDispatcher.java)是否接受这个时刻。
 
 ## 触发规则、时区与补偿窗口
 
@@ -60,7 +60,7 @@
 
 ### 准备期间权限发生变化
 
-例如 9:00 的巡检已经开始准备目录，9:01 共享者的账号停用又恢复。提交前账号虽然可用，9:00 仍不晚于最近恢复时间，因此这次不提交也不写运行记录。若准备期间改为取消共享，依赖它的定时任务则会关闭。见[定时任务集成测试](../../../server/apps/chat-space/src/test/java/fun/fengwk/kkstudio/chatspace/ChatSpaceSchedulesPostgresIntegrationTest.java)。
+例如 9:00 的巡检已经开始准备目录，9:01 共享者的账号停用又恢复。提交前账号虽然可用，9:00 仍不晚于最近恢复时间，因此这次不提交也不写运行记录。若准备期间改为取消共享，依赖它的定时任务则会关闭。见[定时任务集成测试](../../../server/studio/src/test/java/fun/fengwk/kkstudio/studio/ChatSpaceSchedulesPostgresIntegrationTest.java)。
 
 宿主探测在事务外执行。准备前与提交前分别复核，防止准备期间权限或配置发生变化。按账号 → 空间及成员 → 资产及共享 → 会话位置 → 定时任务的顺序加锁；提交、运行记录和本次认领的闹钟更新在同一事务中完成。一次性定时任务处理后没有下一次闹钟。
 
@@ -76,12 +76,12 @@
 
 ## 创建幂等与删除事实
 
-新建定时任务以请求头 `Idempotency-Key` 的规范小写 UUID 作为 `requestKey`，幂等范围是 `(actor_user_id, space_id, request_key)`。请求摘要是接纳后的草稿经严格 JSON 序列化得到的 SHA-256 十六进制，其中触发器补齐 `catchUpMinutes` 的默认值。定时任务定义表只保存当前定义；创建键、请求摘要、分配的定时任务 ID 和删除标记保存在创建事实表 `chat_space_schedule_creation` 中。创建事实不引用定时任务定义行，定时任务删除后仍保留，所以已删定时任务的创建键不会再次被使用；表结构、外键保留与索引见[ChatSpace 数据模型](data-model.md)。
+新建定时任务以请求头 `Idempotency-Key` 的规范小写 UUID 作为 `requestKey`，幂等范围是 `(actor_user_id, space_id, request_key)`。请求摘要是接纳后的草稿经严格 JSON 序列化得到的 SHA-256 十六进制，其中触发器补齐 `catchUpMinutes` 的默认值。定时任务定义表只保存当前定义；创建键、请求摘要、分配的定时任务 ID 和删除标记保存在创建事实表 `schedule_creation` 中。创建事实不引用定时任务定义行，定时任务删除后仍保留，所以已删定时任务的创建键不会再次被使用；表结构、外键保留与索引见[ChatSpace 数据模型](data-model.md)。
 
-[创建服务](../../../server/apps/chat-space/src/main/java/fun/fengwk/kkstudio/chatspace/ChatSpaceSchedules.java)在 `READ_COMMITTED` 事务内按以下顺序处理：
+[创建服务](../../../server/studio/src/main/java/fun/fengwk/kkstudio/studio/ChatSpaceSchedules.java)在 `READ_COMMITTED` 事务内按以下顺序处理：
 
 1. 先检查空间成员资格，再校验草稿、查询创建事实。若已存在且已标记删除，直接返回 `409 SCHEDULE_DELETED`，不重建也不返回旧对象。
-2. 接纳触发规则并解析目标。没有创建事实时先计算下次触发时间，重放时跳过这一步。复核成员、Agent 与目标权限后分配新的数字定时任务 `id`（JSON 为规范正十进制字符串），尝试插入创建事实占位。预约成功则在同一事务插入版本为 `1` 的定时任务定义、同步 `SCHEDULE` 闹钟并登记 `chat_space_changed` 通知；换用新创建键重建会得到新 `id` 与初始版本。
+2. 接纳触发规则并解析目标。没有创建事实时先计算下次触发时间，重放时跳过这一步。复核成员、Agent 与目标权限后分配新的数字定时任务 `id`（JSON 为规范正十进制字符串），尝试插入创建事实占位。预约成功则在同一事务插入版本为 `1` 的定时任务定义、同步 `SCHEDULE` 闹钟并登记 `space_changed` 通知；换用新创建键重建会得到新 `id` 与初始版本。
 3. 占位未插入说明并发同键已被抢先写入：另起一条语句读取已提交的胜出记录。已删除返回 `409 SCHEDULE_DELETED`（此分支不重复查成员）；草稿摘要不一致返回 `409 IDEMPOTENCY_KEY_REUSED`；摘要一致则按胜出 `schedule_id` 返回当前定时任务定义，若读取时已不存在同样返回 `409 SCHEDULE_DELETED`。
 
 删除在同一事务内先锁成员并核对管理资格与 `expectedVersion`，再删闹钟、定时任务定义行（运行记录由外键级联删除）并标记创建事实的删除时间，最后登记变更通知。标记删除数或删除行数不为 `1` 时整笔回滚并报服务器内部错误。迟到的编辑、暂停或再次删除若找不到原 `id` 的定时任务行，返回 `404 RESOURCE_NOT_FOUND`，不会命中其他定时任务。

@@ -19,8 +19,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
 
-import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
-import fun.fengwk.kkstudio.chatspace.ChatSpaceShares;
+import fun.fengwk.kkstudio.studio.ChatSpaceService;
+import fun.fengwk.kkstudio.studio.ChatSpaceShares;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseAccess;
 import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
@@ -130,8 +130,8 @@ class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
     createEnvironment(environmentId, first.userId());
     jdbc.update(
         """
-        insert into chat_space_session (workspace_mode, group_id, space_id, session_id, position, environment_id, cwd, created_by_user_id)
-        values ('EXISTING',(select id from chat_space_group where kind='ROOT' and space_id=?),?, ?, 0, ?, '/work', ?)
+        insert into space_session (workspace_mode, group_id, space_id, session_id, position, environment_id, cwd, created_by_user_id)
+        values ('EXISTING',(select id from space_folder where kind='ROOT' and space_id=?),?, ?, 0, ?, '/work', ?)
         """,
         space.id(),
         space.id(),

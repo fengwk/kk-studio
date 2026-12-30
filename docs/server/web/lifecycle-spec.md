@@ -20,7 +20,7 @@
 
 ### 谁先停止
 
-[应用配置](../../../server/web/src/main/resources/application.yml)将 `kk-studio.harness.runtime.workers-enabled` 绑定到 `KK_STUDIO_HARNESS_RUNTIME_WORKERS_ENABLED`，默认 `true`。只有该属性为 `true` 时才注册[空间定时任务生命周期](../../../server/apps/chat-space/src/main/java/fun/fengwk/kkstudio/chatspace/ChatSpaceScheduleDispatcherConfiguration.java)。
+[应用配置](../../../server/web/src/main/resources/application.yml)将 `kk-studio.harness.runtime.workers-enabled` 绑定到 `KK_STUDIO_HARNESS_RUNTIME_WORKERS_ENABLED`，默认 `true`。只有该属性为 `true` 时才注册[空间定时任务生命周期](../../../server/studio/src/main/java/fun/fengwk/kkstudio/studio/ChatSpaceScheduleDispatcherConfiguration.java)。
 
 - **生命周期相位**：Spring 按相位从大到小停止，启动顺序相反。空间定时任务调度为 `Integer.MAX_VALUE`，执行内核排空为 `Integer.MAX_VALUE - 1`，集群节点注册与数据库通知为 `Integer.MAX_VALUE - 2`。应用任务会向内核提交回合，必须先停；节点注册与通知服务留到内核排空后停止。
 - **定时任务停止**：调度器停止领取后最多等待 **10 秒**，到期或等待被中断时，[调度生命周期](../../../server/work/src/main/java/fun/fengwk/kkstudio/work/WorkDispatcherLifecycle.java)通过 `shutdownNow()` 请求中断，不能据此认定任务已结束。这段时间不计入下表的截止时间。
@@ -50,7 +50,7 @@ Spring 每个停机相位的等待配置 `SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_
 ## 验证与测试入口
 
 - [生产启动测试](../../../server/web/src/test/java/fun/fengwk/kkstudio/web/WebApplicationStartupSubprocessTest.java)：检查并发初始化和重启后的管理员登录。
-- [定时任务装配测试](../../../server/apps/chat-space/src/test/java/fun/fengwk/kkstudio/chatspace/ChatSpaceScheduleDispatcherConfigurationTest.java)：核对开关为真、假和属性未提供时的注册条件。
+- [定时任务装配测试](../../../server/studio/src/test/java/fun/fengwk/kkstudio/studio/ChatSpaceScheduleDispatcherConfigurationTest.java)：核对开关为真、假和属性未提供时的注册条件。
 - [数据库生命周期集成测试](../../../server/web/src/test/java/fun/fengwk/kkstudio/web/runtime/HarnessRuntimePostgresqlLifecycleIntegrationTest.java)：核对内核停止时 PostgreSQL 通知服务仍运行。
 - [执行生命周期测试](../../../server/web/src/test/java/fun/fengwk/kkstudio/web/runtime/HarnessRuntimeLifecycleTest.java)：检查启动恢复、排空顺序、超时与异常处理。
 

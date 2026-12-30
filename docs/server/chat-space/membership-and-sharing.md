@@ -43,7 +43,7 @@ flowchart TD
 
 降级、移出或退出前，Server 锁住空间并检查是否还剩其他 `OWNER`，否则返回 `409 LAST_OWNER`。这避免了两位所有者同时退出后无人管理。检查按角色记录计数，停用账号也算在内。
 
-[成员服务](../../../server/apps/chat-space/src/main/java/fun/fengwk/kkstudio/chatspace/ChatSpaceService.java)降级 `OWNER` 时还会删除该成员在此空间的垃圾箱删除确认。降级后仍能整理普通目录，但即使后来升回 `OWNER`，也要重新预览才能永久删除。
+[成员服务](../../../server/studio/src/main/java/fun/fengwk/kkstudio/studio/ChatSpaceService.java)降级 `OWNER` 时还会删除该成员在此空间的垃圾箱删除确认。降级后仍能整理普通目录，但即使后来升回 `OWNER`，也要重新预览才能永久删除。
 
 移除成员时先记下其共享的资产，再删除成员。共享记录随之级联删除，同一事务关闭此人创建的定时任务和其他成员依赖这些共享的定时任务。`ScopeAccessChanged` 事件在提交后触发运行资格复核。
 
@@ -51,7 +51,7 @@ flowchart TD
 
 - **仅共享环境与智能体**：成员只能把自己拥有且可用的 `Environment` 或 `Agent` 共享给所在空间（`PUT .../environments/{id}`、`PUT .../agents/{id}`）；`Provider`、`Model` 与 `Plugin` 始终归属个人，不支持共享。
 - **共享不等于就绪**：共享时不要求环境在线。资产不存在或不属本人返回 `404 RESOURCE_NOT_FOUND`；锁定后发现资产已删除或所有者不可用，返回 `409 ASSET_UNAVAILABLE`。重复共享不会替换已有授权。
-- **[取消共享](../../../server/apps/chat-space/src/main/java/fun/fengwk/kkstudio/chatspace/ChatSpaceShares.java)**：只删除本人在该空间建立的共享。没有匹配记录时不做变更；实际撤回时，同事务关闭他人依赖该资产的定时任务，并发出 `ScopeAccessChanged` 事件，提交后复核并停止失权运行。
+- **[取消共享](../../../server/studio/src/main/java/fun/fengwk/kkstudio/studio/ChatSpaceShares.java)**：只删除本人在该空间建立的共享。没有匹配记录时不做变更；实际撤回时，同事务关闭他人依赖该资产的定时任务，并发出 `ScopeAccessChanged` 事件，提交后复核并停止失权运行。
 - **脱敏目录投影**：
   - `GET /api/chat-spaces/{spaceId}/environments`：返回当前成员在本空间可用的未删除环境（自有 + 共享），包含标识、名称、归属、共享标记、连接状态、状态过期时间和能力列表，不含凭据或宿主配置。`status` 为 `READY` 表示连接就绪；能否使用某项能力还要看协商结果。
   - `GET /api/chat-spaces/{spaceId}/agents`：只投影脱敏字段（身份、所有者、是否已共享、名称、描述、Driver、运行时，以及绑定环境的 ID、名称和在线状态），绝不泄露模型配置、系统提示词或密钥。

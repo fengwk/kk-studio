@@ -41,9 +41,9 @@ import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
 import org.xml.sax.InputSource;
 
-import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
-import fun.fengwk.kkstudio.chatspace.ChatSpaceSessionCreation;
-import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreateDTO;
+import fun.fengwk.kkstudio.studio.ChatSpaceService;
+import fun.fengwk.kkstudio.studio.ChatSpaceSessionCreation;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.OpeningTurn;
 import fun.fengwk.kkstudio.harness.api.StopResult;
@@ -2260,9 +2260,9 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
             ignored ->
                 jdbc.update(
                     """
-                    insert into chat_space_session (workspace_mode, group_id,
+                    insert into space_session (workspace_mode, group_id,
                         space_id, session_id, position, environment_id, cwd, created_by_user_id)
-                    values ('EXISTING',(select id from chat_space_group where kind='ROOT' and space_id=?),?, ?, ?, ?, '/workspace', ?)
+                    values ('EXISTING',(select id from space_folder where kind='ROOT' and space_id=?),?, ?, ?, ?, '/workspace', ?)
                     """,
                     spaceId,
                     spaceId,

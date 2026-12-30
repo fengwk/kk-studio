@@ -46,7 +46,7 @@ Daemon quality job 运行 `node scripts/dev/verify/repository/deadcode.mjs`，�
 
 ```bash
 # ChatSpace 跨模块合并覆盖率门禁
-env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp -pl apps/chat-space \
+env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp -pl studio \
   jacoco:merge@merge-chat-space-coverage jacoco:check@check-chat-space-merged-coverage
 ```
 
@@ -143,7 +143,7 @@ KK_LOCALAGENT_TEST_BINARY=/tmp/localagent.test \
 ./scripts/dev/verify/e2e/run.sh                      # 默认：仅无费用 L1 API 用例（独立临时栈，退出清理）
 ./scripts/dev/verify/e2e/run.sh --list               # 列出全部 API 用例
 ./scripts/dev/verify/e2e/run.sh --docs               # 打印 API 矩阵的验收说明
-./scripts/dev/verify/e2e/run.sh --with-tools --only crud.chat_space.directory_and_trash
+./scripts/dev/verify/e2e/run.sh --with-tools --only crud.space.directory_and_trash
 ./scripts/dev/verify/e2e/run.sh --ui --only ui.environments.page_loads
 ```
 

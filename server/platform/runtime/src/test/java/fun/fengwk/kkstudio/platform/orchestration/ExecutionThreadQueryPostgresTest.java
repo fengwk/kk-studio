@@ -126,7 +126,7 @@ class ExecutionThreadQueryPostgresTest {
       assertThat(waiting.path("backgroundShells").asLong()).isEqualTo(1);
       assertThat(history.execute(admitted(execution, List.of())).hasResultJson()).isTrue();
 
-      jdbc.update("update studio_user set disabled_at = now() where id = ?", seed.actor());
+      jdbc.update("update user_account set disabled_at = now() where id = ?", seed.actor());
       assertThat(status.execute(admitted(execution, List.of())).getErrorCode())
           .isEqualTo(ExecutionErrorCode.EXECUTION_FORBIDDEN);
       assertThat(history.execute(admitted(execution, List.of())).getErrorCode())

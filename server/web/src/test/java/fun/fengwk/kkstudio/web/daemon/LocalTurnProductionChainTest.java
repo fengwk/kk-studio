@@ -32,8 +32,8 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 
-import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
-import fun.fengwk.kkstudio.chatspace.ChatSpaceShares;
+import fun.fengwk.kkstudio.studio.ChatSpaceService;
+import fun.fengwk.kkstudio.studio.ChatSpaceShares;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.realtime.RealtimeEvent.ModelDelta;
 import fun.fengwk.kkstudio.harness.builtin.store.testing.SingleModelGateway;
@@ -2638,14 +2638,14 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
 
   private void share(Long space, Long owner, Long user, Long environment, Long agent) {
     jdbc.update(
-        "insert into chat_space_member(space_id,user_id,role) values (?,?,'MEMBER')", space, user);
+        "insert into space_member(space_id,user_id,role) values (?,?,'MEMBER')", space, user);
     jdbc.update(
-        "insert into chat_space_environment(space_id,environment_id,shared_by_user_id) values (?,?,?)",
+        "insert into space_environment(space_id,environment_id,shared_by_user_id) values (?,?,?)",
         space,
         environment,
         owner);
     jdbc.update(
-        "insert into chat_space_agent(space_id,agent_id,shared_by_user_id) values (?,?,?)",
+        "insert into space_agent(space_id,agent_id,shared_by_user_id) values (?,?,?)",
         space,
         agent,
         owner);

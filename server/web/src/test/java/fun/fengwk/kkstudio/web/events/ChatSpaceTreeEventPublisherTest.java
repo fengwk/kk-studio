@@ -8,9 +8,9 @@ import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 
-import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO;
-import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO.Group;
-import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO.Session;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceTreeDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceTreeDTO.Group;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceTreeDTO.Session;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 
 import java.util.List;

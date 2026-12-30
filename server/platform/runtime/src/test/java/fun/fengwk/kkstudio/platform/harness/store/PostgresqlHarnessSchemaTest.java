@@ -270,7 +270,7 @@ class PostgresqlHarnessSchemaTest {
     // 2. REMOTE 可以以 DRIVER 执行代次为 parent_execution
     Long ownerUserId = nextFixtureId();
     jdbc.update(
-        "insert into studio_user (id, username, password_hash, role) values (?, ?, 'test', 'USER')",
+        "insert into user_account (id, username, password_hash, role) values (?, ?, 'test', 'USER')",
         ownerUserId,
         "harness-schema-" + ownerUserId.toString());
     Long envId = nextFixtureId();

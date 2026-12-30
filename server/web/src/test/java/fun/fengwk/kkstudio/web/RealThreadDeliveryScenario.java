@@ -12,7 +12,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
+import fun.fengwk.kkstudio.studio.ChatSpaceService;
 import fun.fengwk.kkstudio.harness.api.command.CommandKeyKind;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
@@ -400,7 +400,7 @@ final class RealThreadDeliveryScenario {
         1L,
         count(
             """
-        select count(*) from chat_space_delegation
+        select count(*) from space_delegation
         where source_control_id = ? and source_thread_id = ? and actor_user_id = ?
           and command_key = ? and target_thread_id = ? and target_sequence = ?
           and target_control_id = ? and starts_control
@@ -508,10 +508,10 @@ final class RealThreadDeliveryScenario {
             });
     jdbc.update(
         """
-        insert into chat_space_session
+        insert into space_session
           (workspace_mode, group_id, space_id, session_id, position, environment_id, cwd, created_by_user_id)
-        values ('EXISTING', (select id from chat_space_group where kind = 'ROOT' and space_id = ?),
-          ?, ?, (select coalesce(max(position) + 1, 0) from chat_space_session where space_id = ?), ?, ?, ?)
+        values ('EXISTING', (select id from space_folder where kind = 'ROOT' and space_id = ?),
+          ?, ?, (select coalesce(max(position) + 1, 0) from space_session where space_id = ?), ?, ?, ?)
         """,
         space,
         space,
@@ -595,7 +595,7 @@ final class RealThreadDeliveryScenario {
 
   private long dispatches(RealExecutionCli cli, String key) {
     return count(
-        "select count(*) from chat_space_delegation where source_control_id = ? and command_key = ?",
+        "select count(*) from space_delegation where source_control_id = ? and command_key = ?",
         cli.controlId(),
         UUID.fromString(key));
   }

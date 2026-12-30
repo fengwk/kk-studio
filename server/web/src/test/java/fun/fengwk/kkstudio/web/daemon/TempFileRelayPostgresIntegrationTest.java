@@ -99,7 +99,7 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
     Long otherSession = nextId();
     Long actor =
         jdbc.queryForObject(
-            "select id from studio_user where username = ?",
+            "select id from user_account where username = ?",
             Long.class,
             WebAccountTestFixture.ADMIN_USERNAME);
     String token = RegistrationTokens.generate();
@@ -399,7 +399,7 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
                       opening,
                       id ->
                           jdbc.update(
-                              "insert into chat_space_session(workspace_mode, group_id, space_id,position,session_id,created_by_user_id,environment_id,cwd) values ('EXISTING',(select id from chat_space_group where kind='ROOT' and space_id=?),?,1,?,?,?,?)",
+                              "insert into space_session(workspace_mode, group_id, space_id,position,session_id,created_by_user_id,environment_id,cwd) values ('EXISTING',(select id from space_folder where kind='ROOT' and space_id=?),?,1,?,?,?,?)",
                               space,
                               space,
                               id,
@@ -485,15 +485,15 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
   }
 
   private Long place(Long space, Long session, Long actor, Long environment, Path cwd) {
-    jdbc.update("insert into chat_space(id,title) values (?, 'Temp relay')", space);
+    jdbc.update("insert into space(id,title) values (?, 'Temp relay')", space);
     WebTestIds.groups(jdbc, space);
     jdbc.update(
-        "insert into chat_space_member(space_id,user_id,role) values (?,?,'OWNER')", space, actor);
+        "insert into space_member(space_id,user_id,role) values (?,?,'OWNER')", space, actor);
     jdbc.update(
         "insert into harness_session(id,title,created_at) values (?, 'Temp relay', now())",
         session);
     jdbc.update(
-        "insert into chat_space_session(workspace_mode, group_id, space_id,position,session_id,created_by_user_id,environment_id,cwd) values ('EXISTING',(select id from chat_space_group where kind='ROOT' and space_id=?),?,0,?,?,?,?)",
+        "insert into space_session(workspace_mode, group_id, space_id,position,session_id,created_by_user_id,environment_id,cwd) values ('EXISTING',(select id from space_folder where kind='ROOT' and space_id=?),?,0,?,?,?,?)",
         space,
         space,
         session,

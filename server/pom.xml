@@ -15,7 +15,8 @@
         <module>work</module>
         <module>harness</module>
         <module>platform</module>
-        <module>apps</module>
+        <module>studio</module>
+        <module>ide</module>
         <module>plugins</module>
         <module>web</module>
     </modules>
@@ -184,7 +185,7 @@
             </dependency>
             <dependency>
                 <groupId>fun.fengwk.kk-studio</groupId>
-                <artifactId>kk-studio-chat-space</artifactId>
+                <artifactId>kk-studio-product</artifactId>
                 <version>${kk-studio.version}</version>
             </dependency>
             <dependency>

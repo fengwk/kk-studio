@@ -40,7 +40,7 @@ class NativeTerminalRevocationPostgresTest {
     Long newActor = nextFixtureId();
     for (Long user : List.of(ownerUser, oldActor, newActor)) {
       jdbc.update(
-          "insert into studio_user(id, username, password_hash, role) values (?, ?, 'test', 'USER')",
+          "insert into user_account(id, username, password_hash, role) values (?, ?, 'test', 'USER')",
           user,
           user.toString());
     }

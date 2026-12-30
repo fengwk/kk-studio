@@ -77,9 +77,9 @@ class TempUploadReceiptPostgresIntegrationTest extends PostgresSpringTestSupport
   void createTarget() {
     tx = new TransactionTemplate(transactionManager);
     jdbc.update(
-        "insert into studio_user(id, username, password_hash, role) values (?, 'uploader', 'x', 'USER')",
+        "insert into user_account(id, username, password_hash, role) values (?, 'uploader', 'x', 'USER')",
         owner);
-    jdbc.update("insert into chat_space(id, title) values (?, 'Target')", space);
+    jdbc.update("insert into space(id, title) values (?, 'Target')", space);
     jdbc.update(
         "insert into environment(id, owner_user_id, name, config) values (?, ?, 'target', '{}'::jsonb)",
         env,
@@ -89,12 +89,12 @@ class TempUploadReceiptPostgresIntegrationTest extends PostgresSpringTestSupport
         session);
     Long group = nextId();
     jdbc.update(
-        "insert into chat_space_group(id,space_id,kind,name) values (?,?,'ROOT','Root')",
+        "insert into space_folder(id,space_id,kind,name) values (?,?,'ROOT','Root')",
         group,
         space);
     jdbc.update(
         """
-        insert into chat_space_session(workspace_mode, space_id, group_id, position, session_id, created_by_user_id, environment_id, cwd)
+        insert into space_session(workspace_mode, space_id, group_id, position, session_id, created_by_user_id, environment_id, cwd)
         values ('EXISTING',?, ?, 0, ?, ?, ?, ?)
         """,
         space,
@@ -368,7 +368,7 @@ class TempUploadReceiptPostgresIntegrationTest extends PostgresSpringTestSupport
           refManager.releaseRef(session, blob);
           jdbc.update("delete from harness_thread where session_id = ?", session);
           jdbc.update("delete from harness_entry where session_id = ?", session);
-          jdbc.update("delete from chat_space_session where session_id = ?", session);
+          jdbc.update("delete from space_session where session_id = ?", session);
           jdbc.update("delete from harness_session where id = ?", session);
         });
     assertTrue(receipts.find(idB).isEmpty());

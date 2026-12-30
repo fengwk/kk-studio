@@ -59,7 +59,7 @@ class PostgresqlSubagentJobsTest {
     PostgresqlHarnessStoreFixture.reset();
     new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource())
         .update(
-            "insert into studio_user (id, username, password_hash, role) values (?, 'owner', 'x', 'USER')",
+            "insert into user_account (id, username, password_hash, role) values (?, 'owner', 'x', 'USER')",
             owner);
     var counting =
         PostgresqlEntryPathCteCounter.countingDataSource(

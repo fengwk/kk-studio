@@ -1,6 +1,6 @@
 # IDE
 
-在工作台打开 IDE 时，浏览器显示的是执行环境里运行的 code-server。空间中每个 IDE 窗格对应一个独立的 VS Code Workbench，由 Environment Daemon 为其视图维护独立的 `.code-workspace`。同一浏览器标签页可以有多个视图，也可在新标签页直接打开一个新视图；打开同一目录时它们访问的是同一批宿主文件。Server 的 [IDE 模块](../../../server/apps/ide/pom.xml) 负责核验使用权，把请求送到正确的环境和视图。
+在工作台打开 IDE 时，浏览器显示的是执行环境里运行的 code-server。空间中每个 IDE 窗格对应一个独立的 VS Code Workbench，由 Environment Daemon 为其视图维护独立的 `.code-workspace`。同一浏览器标签页可以有多个视图，也可在新标签页直接打开一个新视图；打开同一目录时它们访问的是同一批宿主文件。Server 的 [IDE 模块](../../../server/ide/pom.xml) 负责核验使用权，把请求送到正确的环境和视图。
 
 切换目录和保存文件分别由谁完成？箭头表示请求交给谁处理。Owner 是持有目标环境在线连接的 Server 节点。
 

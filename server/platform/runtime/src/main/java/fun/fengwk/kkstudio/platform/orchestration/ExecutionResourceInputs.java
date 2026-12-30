@@ -17,7 +17,7 @@ public final class ExecutionResourceInputs {
         select a.id, a.name, a.owner_user_id, a.environment_id, a.driver, a.description, a.deleted_at
           from agent_shares s join agent a on (a.id, a.owner_user_id) = (s.id, s.owner_id)
           where s.owner_id <> :actor
-      ) a join studio_user u on u.id = a.owner_user_id
+      ) a join user_account u on u.id = a.owner_user_id
       where a.deleted_at is null and u.disabled_at is null
       """;
 
@@ -31,12 +31,12 @@ public final class ExecutionResourceInputs {
         select e.id, e.name, e.owner_user_id, e.deleted_at
           from environment_shares s join environment e on (e.id, e.owner_user_id) = (s.id, s.owner_id)
           where s.owner_id <> :actor
-      ) e join studio_user u on u.id = e.owner_user_id
+      ) e join user_account u on u.id = e.owner_user_id
       where e.deleted_at is null and u.disabled_at is null
       """;
 
   public static final String ACCOUNT =
       """
-      select id, username from studio_user where id = :actor and disabled_at is null
+      select id, username from user_account where id = :actor and disabled_at is null
       """;
 }

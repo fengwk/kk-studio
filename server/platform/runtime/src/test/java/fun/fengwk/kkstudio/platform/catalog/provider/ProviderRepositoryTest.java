@@ -37,7 +37,7 @@ public class ProviderRepositoryTest extends PostgresSpringTestSupport {
   @BeforeEach
   void insertOwnerFixture() {
     jdbc.update(
-        "insert into studio_user (id, username, password_hash, role) values (?, ?, ?, 'USER')",
+        "insert into user_account (id, username, password_hash, role) values (?, ?, ?, 'USER')",
         OWNER,
         "provider-test-" + OWNER,
         "unused");
@@ -87,7 +87,7 @@ public class ProviderRepositoryTest extends PostgresSpringTestSupport {
   public void shouldIsolateSameNameProvidersByOwner() {
     Long otherOwner = TestIds.next();
     jdbc.update(
-        "insert into studio_user (id, username, password_hash, role) values (?, ?, ?, 'ADMIN')",
+        "insert into user_account (id, username, password_hash, role) values (?, ?, ?, 'ADMIN')",
         otherOwner,
         "provider-owner-" + otherOwner,
         "unused");

@@ -169,7 +169,7 @@ class PostgresqlGroupCooldownTest {
   void cooldownRejectsCrossOwnerGroupMembers() {
     Long foreignModel = TestIds.id(153L);
     execute(
-        "insert into studio_user (id, username, password_hash, role)"
+        "insert into user_account (id, username, password_hash, role)"
             + " values (152, 'other-cooldown-owner', 'test', 'USER')",
         "insert into provider (id, owner_user_id, name, kind)"
             + " values (151, 152, 'other-provider', 'openai')",
@@ -348,7 +348,7 @@ class PostgresqlGroupCooldownTest {
 
   private static void seedCatalog() {
     execute(
-        "insert into studio_user (id, username, password_hash, role)"
+        "insert into user_account (id, username, password_hash, role)"
             + " values (1, 'cooldown-owner', 'test', 'USER')",
         "insert into provider (id, owner_user_id, name, kind)"
             + " values (2, 1, 'provider', 'openai')",

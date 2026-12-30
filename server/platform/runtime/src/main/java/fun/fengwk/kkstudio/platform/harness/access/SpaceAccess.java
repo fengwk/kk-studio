@@ -288,7 +288,7 @@ public class SpaceAccess {
   }
 
   private boolean enabled(Long user) {
-    return jdbc.sql("select disabled_at is null from studio_user where id = :id")
+    return jdbc.sql("select disabled_at is null from user_account where id = :id")
         .param("id", user)
         .query(Boolean.class)
         .optional()

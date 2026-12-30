@@ -338,7 +338,7 @@ class HarnessPlacementQueryPostgresTest {
   private void scopedAuthorization(
       Long control, Long session, Long anchor, Long actor, Long agent, String path) {
     jdbc.update(
-        "insert into studio_user(id,username,password_hash,role) values (?,?,'test-hash','USER') on conflict (id) do nothing",
+        "insert into user_account(id,username,password_hash,role) values (?,?,'test-hash','USER') on conflict (id) do nothing",
         actor,
         "u" + actor.toString());
     jdbc.update(
@@ -417,7 +417,7 @@ class HarnessPlacementQueryPostgresTest {
 
   private void authorization(Long controlId, Long session, Long threadId, Long actor) {
     jdbc.update(
-        "insert into studio_user(id,username,password_hash,role) values (?,?,'test-hash','USER') on conflict (id) do nothing",
+        "insert into user_account(id,username,password_hash,role) values (?,?,'test-hash','USER') on conflict (id) do nothing",
         actor,
         "u" + actor.toString());
     jdbc.update(

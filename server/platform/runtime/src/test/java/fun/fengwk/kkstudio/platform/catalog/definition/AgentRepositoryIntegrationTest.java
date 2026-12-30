@@ -282,7 +282,7 @@ class AgentRepositoryIntegrationTest {
   private void insertUser(Long id, String username) {
     jdbcClient
         .sql(
-            "insert into studio_user(id,username,password_hash,role) values"
+            "insert into user_account(id,username,password_hash,role) values"
                 + " (:id,:name,'test-hash','USER')")
         .param("id", id)
         .param("name", username)

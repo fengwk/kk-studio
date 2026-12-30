@@ -101,7 +101,7 @@ class EnvironmentRegistryTest extends PostgresSchemaSupport {
             new StudioUserLock(jdbcClient));
 
     jdbcTemplate.update(
-        "insert into studio_user(id, username, password_hash, role) values (?, 'registry-owner', 'test', 'USER')",
+        "insert into user_account(id, username, password_hash, role) values (?, 'registry-owner', 'test', 'USER')",
         OWNER_ID);
     // Environment rows require an owning account just like production rows.
     jdbcTemplate.update(

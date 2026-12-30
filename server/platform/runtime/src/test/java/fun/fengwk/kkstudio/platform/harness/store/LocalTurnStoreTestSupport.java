@@ -128,7 +128,7 @@ public final class LocalTurnStoreTestSupport {
         new BranchSettings(agent, new ExecutionSelection("local", "{\"runtime\":\"claude\"}"));
     var jdbc = new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource());
     jdbc.update(
-        "insert into studio_user(id, username, password_hash, role) values (?, ?, 'test', 'USER')",
+        "insert into user_account(id, username, password_hash, role) values (?, ?, 'test', 'USER')",
         actor,
         actor.toString());
     Long agentEnvironment = nextFixtureId();
@@ -241,7 +241,7 @@ public final class LocalTurnStoreTestSupport {
         new BranchSettings(agent, new ExecutionSelection("local", "{\"runtime\":\"claude\"}"));
     var jdbc = new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource());
     jdbc.update(
-        "insert into studio_user(id, username, password_hash, role) values (?, ?, 'test', 'USER')",
+        "insert into user_account(id, username, password_hash, role) values (?, ?, 'test', 'USER')",
         actor,
         actor.toString());
     Long agentEnvironment = nextFixtureId();

@@ -32,7 +32,7 @@ public class PluginCredentialRepository {
             and generation = :generation and refresh_lease_token = :leaseToken
             and version = :version
             and exists (
-                select 1 from studio_user u
+                select 1 from user_account u
                 where u.id = :ownerUserId and u.disabled_at is null for share)
           for no key update
       )
@@ -75,7 +75,7 @@ public class PluginCredentialRepository {
     return jdbc.sql(
             """
             select credential.* from plugin_credential credential
-            join studio_user u on u.id = credential.owner_user_id and u.disabled_at is null
+            join user_account u on u.id = credential.owner_user_id and u.disabled_at is null
             where credential.owner_user_id = :ownerUserId and credential.plugin_id = :pluginId
             """
                 + (lock ? "for update of credential" : ""))
@@ -91,7 +91,7 @@ public class PluginCredentialRepository {
             """
             select credential.*, configuration.config, configuration.version as config_version
             from plugin_credential credential
-            join studio_user u on u.id = credential.owner_user_id and u.disabled_at is null
+            join user_account u on u.id = credential.owner_user_id and u.disabled_at is null
             join plugin_configuration configuration
               on configuration.owner_user_id = credential.owner_user_id
              and configuration.plugin_id = credential.plugin_id
@@ -212,7 +212,7 @@ public class PluginCredentialRepository {
                   where configuration.owner_user_id = credential.owner_user_id
                     and configuration.plugin_id = credential.plugin_id)
               and exists (
-                  select 1 from studio_user u
+                  select 1 from user_account u
                   where u.id = credential.owner_user_id and u.disabled_at is null)
               and credential.auth_kind = 'INTERACTIVE'
               and credential.refresh_lease_token is not null
@@ -231,7 +231,7 @@ public class PluginCredentialRepository {
             with claimable as (
                 select credential.owner_user_id, credential.plugin_id
                 from plugin_credential credential
-                join studio_user u on u.id = credential.owner_user_id and u.disabled_at is null
+                join user_account u on u.id = credential.owner_user_id and u.disabled_at is null
                 join plugin_configuration configuration
                   on configuration.owner_user_id = credential.owner_user_id
                  and configuration.plugin_id = credential.plugin_id
@@ -332,7 +332,7 @@ public class PluginCredentialRepository {
                   and generation = :generation and refresh_lease_token = :leaseToken
                   and version = :version and refresh_lease_until > statement_timestamp()
                   and exists (
-                      select 1 from studio_user u
+                      select 1 from user_account u
                       where u.id = :ownerUserId and u.disabled_at is null)
                 """)
             .param("ownerUserId", claimed.ownerUserId())
@@ -351,7 +351,7 @@ public class PluginCredentialRepository {
         .sql(
             """
             select min(credential.next_refresh_at) from plugin_credential credential
-            join studio_user u on u.id = credential.owner_user_id and u.disabled_at is null
+            join user_account u on u.id = credential.owner_user_id and u.disabled_at is null
             join plugin_configuration configuration
               on configuration.owner_user_id = credential.owner_user_id
              and configuration.plugin_id = credential.plugin_id

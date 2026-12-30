@@ -121,7 +121,7 @@ class WebApplicationStartupSubprocessTest {
                 postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
         var statement = connection.createStatement();
         var result =
-            statement.executeQuery("select count(*) from studio_user where role = 'ADMIN'")) {
+            statement.executeQuery("select count(*) from user_account where role = 'ADMIN'")) {
       assertTrue(result.next());
       return result.getLong(1);
     }

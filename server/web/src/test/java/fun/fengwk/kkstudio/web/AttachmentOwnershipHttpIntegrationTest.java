@@ -37,9 +37,9 @@ import org.springframework.web.context.WebApplicationContext;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
-import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
-import fun.fengwk.kkstudio.chatspace.ChatSpaceShares;
-import fun.fengwk.kkstudio.chatspace.SessionCwdProbe;
+import fun.fengwk.kkstudio.studio.ChatSpaceService;
+import fun.fengwk.kkstudio.studio.ChatSpaceShares;
+import fun.fengwk.kkstudio.studio.SessionCwdProbe;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
@@ -424,7 +424,7 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
 
   private Long userId(String username) {
     return jdbc.queryForObject(
-        "select id from studio_user where username = ?", Long.class, username);
+        "select id from user_account where username = ?", Long.class, username);
   }
 
   private void addMember(String spaceId, Long userId) {

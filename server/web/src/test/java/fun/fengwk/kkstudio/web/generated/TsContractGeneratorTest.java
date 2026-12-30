@@ -15,7 +15,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 import tools.jackson.databind.json.JsonMapper;
 
-import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleDTO;
 import fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillRemovalDTO;
 import fun.fengwk.kkstudio.web.StrictHttpJsonMapperTestSupport;
 import fun.fengwk.kkstudio.web.generated.fixture.FixtureDTO;
@@ -176,7 +176,7 @@ class TsContractGeneratorTest {
                 StrictHttpJsonMapperTestSupport.get(),
                 List.of(
                     FIXTURE_PACKAGE,
-                    "fun.fengwk.kkstudio.chatspace",
+                    "fun.fengwk.kkstudio.studio",
                     "fun.fengwk.kkstudio.platform.harness.access",
                     "fun.fengwk.kkstudio.platform.catalog.skill.dto"),
                 List.of(ContractController.class),

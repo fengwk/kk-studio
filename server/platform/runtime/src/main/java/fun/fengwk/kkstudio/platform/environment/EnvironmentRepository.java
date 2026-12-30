@@ -214,7 +214,7 @@ public class EnvironmentRepository {
     Optional<Long> owner =
         jdbc.sql(
                 """
-        select u.id from studio_user u join environment e on e.owner_user_id = u.id
+        select u.id from user_account u join environment e on e.owner_user_id = u.id
         where e.id = :id and u.disabled_at is null for share of u
         """)
             .param("id", id)

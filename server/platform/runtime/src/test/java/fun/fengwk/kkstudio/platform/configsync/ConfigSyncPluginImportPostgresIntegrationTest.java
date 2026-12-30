@@ -97,7 +97,7 @@ class ConfigSyncPluginImportPostgresIntegrationTest {
       PostgresSchemaSupport.applyBaseline(connection);
     }
     jdbc.sql(
-            "insert into studio_user (id, username, password_hash, role)"
+            "insert into user_account (id, username, password_hash, role)"
                 + " values (:id, 'configsync-owner', 'test', 'USER')")
         .param("id", OWNER_USER_ID)
         .update();

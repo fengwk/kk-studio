@@ -25,7 +25,7 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
-import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
+import fun.fengwk.kkstudio.studio.ChatSpaceService;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
@@ -227,7 +227,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
   @BeforeEach
   void resolveAdminId() {
     adminId =
-        jdbc.sql("select id from studio_user where username = :username")
+        jdbc.sql("select id from user_account where username = :username")
             .param("username", WebAccountTestFixture.ADMIN_USERNAME)
             .query(Long.class)
             .single();
@@ -333,7 +333,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
       assertEquals("subscribed", MAPPER.readTree(collector.nextText()).path("type").asText());
       assertEquals("snapshot", MAPPER.readTree(collector.nextText()).path("name").asText());
 
-      // A Thread tree does not consume chat_space_changed. No client refresh or Thread update
+      // A Thread tree does not consume space_changed. No client refresh or Thread update
       // triggers the denial; only the committed access notification can beat the 59-second check.
       chatSpaces.removeMember(adminId, spaceId, memberId);
       JsonNode denied = MAPPER.readTree(collector.nextText());
@@ -379,7 +379,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
       // should observe it, rather than the independent notification review.
       assertEquals(
           1,
-          jdbc.sql("delete from chat_space_member where space_id = :space and user_id = :member")
+          jdbc.sql("delete from space_member where space_id = :space and user_id = :member")
               .param("space", spaceId)
               .param("member", memberId)
               .update());
@@ -622,7 +622,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
 
       blocker.setAutoCommit(false);
       try (var statement = blocker.createStatement()) {
-        statement.execute("lock table chat_space_group in access exclusive mode");
+        statement.execute("lock table space_folder in access exclusive mode");
         socket.sendText(
             """
             {"type":"subscribe","resource":{"kind":"chat-space-tree","id":"%s"},"subscriptionId":"%s"}
@@ -632,7 +632,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
             () ->
                 jdbc.sql(
                         """
-                    select exists(select 1 from pg_locks where relation = 'chat_space_group'::regclass
+                    select exists(select 1 from pg_locks where relation = 'space_folder'::regclass
                                  and mode = 'AccessShareLock' and not granted)
                     """)
                     .query(Boolean.class)
@@ -823,7 +823,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     assertEquals(200, spaceResponse.statusCode(), spaceResponse.body());
     Long space = Long.valueOf(MAPPER.readTree(spaceResponse.body()).path("id").asText());
     Long actor =
-        jdbc.sql("select user_id from chat_space_member where space_id = :space")
+        jdbc.sql("select user_id from space_member where space_id = :space")
             .param("space", space)
             .query(Long.class)
             .single();
@@ -842,8 +842,8 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
         .update();
     jdbc.sql(
             """
-        insert into chat_space_session(group_id,workspace_mode, space_id, position, session_id, environment_id, cwd, created_by_user_id)
-        values ((select id from chat_space_group where space_id=:space and kind='ROOT'), 'EXISTING',:space, 0, :session, :environment, '/history', :actor)
+        insert into space_session(group_id,workspace_mode, space_id, position, session_id, environment_id, cwd, created_by_user_id)
+        values ((select id from space_folder where space_id=:space and kind='ROOT'), 'EXISTING',:space, 0, :session, :environment, '/history', :actor)
         """)
         .param("space", space)
         .param("session", sessionId)
@@ -1412,10 +1412,10 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
         placedSessionId ->
             jdbc.sql(
                     """
-                    insert into chat_space_session (group_id,workspace_mode,
+                    insert into space_session (group_id,workspace_mode,
                         space_id, session_id, position, environment_id, cwd,
                         created_by_user_id)
-                    values ((select id from chat_space_group where space_id=:space and kind='ROOT'), 'EXISTING',:space, :session, 0, :environment, '/workspace', :creator)
+                    values ((select id from space_folder where space_id=:space and kind='ROOT'), 'EXISTING',:space, :session, 0, :environment, '/workspace', :creator)
                     """)
                 .param("space", spaceId)
                 .param("session", placedSessionId)

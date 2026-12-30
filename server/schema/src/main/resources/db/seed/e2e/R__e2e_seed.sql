@@ -7,7 +7,7 @@
 -- This file must never contain real secrets.
 
 -- Ensure this profile can run independently, before inserting account-owned rows.
-insert into studio_user (id, username, password_hash, role)
+insert into user_account (id, username, password_hash, role)
 values (
     1,
     'kkstudio',

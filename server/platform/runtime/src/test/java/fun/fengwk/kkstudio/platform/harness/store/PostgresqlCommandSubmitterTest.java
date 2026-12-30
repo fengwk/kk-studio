@@ -65,7 +65,7 @@ class PostgresqlCommandSubmitterTest {
     var jdbc = new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource());
     jdbc.update(
         """
-        insert into studio_user (id, username, password_hash, role)
+        insert into user_account (id, username, password_hash, role)
         values (?, 'actor', 'x', 'USER'), (?, 'other-actor', 'x', 'USER')
         """,
         ACTOR,

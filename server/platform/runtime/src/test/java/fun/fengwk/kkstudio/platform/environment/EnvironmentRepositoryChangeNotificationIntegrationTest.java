@@ -42,7 +42,7 @@ class EnvironmentRepositoryChangeNotificationIntegrationTest
   @BeforeEach
   void insertOwner() {
     jdbcTemplate.update(
-        "insert into studio_user(id, username, password_hash, role) values (?, 'notification-owner', 'test', 'USER')",
+        "insert into user_account(id, username, password_hash, role) values (?, 'notification-owner', 'test', 'USER')",
         OWNER_ID);
   }
 

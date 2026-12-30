@@ -1326,7 +1326,7 @@ class PostgresqlHarnessExecutionLookupTest {
     UUID generation = UUID.randomUUID();
     UUID node = UUID.randomUUID();
     jdbc.sql(
-            "insert into studio_user (id, username, password_hash, role) "
+            "insert into user_account (id, username, password_hash, role) "
                 + "values (:id, :name, 'test', 'USER')")
         .param("id", owner)
         .param("name", owner.toString())

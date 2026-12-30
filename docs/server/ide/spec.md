@@ -80,7 +80,7 @@
 ## 会话 Cookie、续期与在途复核
 
 - **宿主 HTTP 请求**：Owner 核验 Cookie 和访问权（失败 401）。非 GET/HEAD 必须精确匹配 IDE Origin。视图内路径须以 `/` 开头，禁止 `//`、反斜杠、点段及编码的点、斜杠、反斜杠或 NUL，违反返回 400；查询参数禁用 `folder`、`ew`，`workspace` 至多一次且须属于授权工作区，否则返回 403。无路由或隧道返回 503，隧道与授权对应的控制连接不一致返回 409。向 Daemon 转发时去除 Cookie、Authorization、Origin、Referer 和集群身份头，不向浏览器转发宿主的 Set-Cookie。
-- **跨节点复用流（Mux）**：网关只额外携带单个视图会话 Cookie，不复制浏览器原始 Cookie 头；两端按[请求头规则](../../../server/apps/ide/src/main/java/fun/fengwk/kkstudio/ide/gateway/IdeDataHeaderPolicy.java)校验。请求体按流的结束标记 FIN 定界，不以转发请求包装器的 HTTP 内容长度定界。Owner 已提交响应后若处理失败，取消流，不发正常 FIN，避免把截断响应当成完整内容。
+- **跨节点复用流（Mux）**：网关只额外携带单个视图会话 Cookie，不复制浏览器原始 Cookie 头；两端按[请求头规则](../../../server/ide/src/main/java/fun/fengwk/kkstudio/ide/gateway/IdeDataHeaderPolicy.java)校验。请求体按流的结束标记 FIN 定界，不以转发请求包装器的 HTTP 内容长度定界。Owner 已提交响应后若处理失败，取消流，不发正常 FIN，避免把截断响应当成完整内容。
 - **响应路径**：宿主返回的站内绝对路径 `Location` 改写到浏览器视图下；越界的 Service Worker 作用域收窄到视图根。
 - **Bootstrap 一次性跳转与 Cookie**：签发 **30 秒**一次性 HMAC 票据；`GET /ide/{env}/{view}/__ide/bootstrap?token=...` 核验后写入视图级 `kk_ide_session` Cookie（`Path=/ide/{env}/{view}/`、`Max-Age=43200` 即 12 小时、`HttpOnly; SameSite=Strict`，HTTPS 加 `Secure`）并 303 跳转工作区。票据由 Owner 本地保存；非 GET 返回 405，票据无效、已消费或过期返回 410。
 - **跨源探测与自动续期**（`GET / POST /ide/{env}/{view}/__ide/session`）：
@@ -145,22 +145,22 @@ Daemon 只读核对共享草稿是否仍为允许访问的同一路径、同一�
 
 | 目标 | 操作 | 请求上限 | 超时 |
 | --- | --- | --- | --- |
-| [Owner](../../../server/apps/ide/src/main/java/fun/fengwk/kkstudio/ide/cluster/IdeNodeRpc.java) | `ide.open-view`、`ide.change-directory` | 32 KiB | 30 秒 |
+| [Owner](../../../server/ide/src/main/java/fun/fengwk/kkstudio/ide/cluster/IdeNodeRpc.java) | `ide.open-view`、`ide.change-directory` | 32 KiB | 30 秒 |
 | Owner | `ide.collapse-mobile`、`ide.close-view` | 16 KiB | 30 秒 |
-| [事件节点](../../../server/apps/ide/src/main/java/fun/fengwk/kkstudio/ide/browser/IdeBrowserUseRpc.java) | `ide.browser-use.claim-open-intent` | 64 KiB | 5 秒 |
+| [事件节点](../../../server/ide/src/main/java/fun/fengwk/kkstudio/ide/browser/IdeBrowserUseRpc.java) | `ide.browser-use.claim-open-intent` | 64 KiB | 5 秒 |
 | 事件节点 | `ide.browser-use.find-exact-intent`、`ide.browser-use.active-bound-proofs` | 16 KiB | 5 秒 |
 
 开窗和切目录在 16 KiB 元数据之外预留 `4096 × 4` 字节给 UTF-8 路径。能通过 RPC 不代表目录合法：4097 码点仍须拒绝。视图 RPC 请求超限映射为参数错误，响应超限或无效为 `IDE_UNAVAILABLE`。
 
-[Owner 等待 Daemon](../../../server/apps/ide/src/main/java/fun/fengwk/kkstudio/ide/daemon/IdeCommandCaller.java)默认 30 秒，**普通关闭 `discard=false` 例外**：由 Daemon 决定何时结束，允许等待原生提示。跨节点关闭仍有 RPC 期限，普通关闭和强关超时均按是否已接纳区分：未接纳为 `IDE_UNAVAILABLE`，已接纳为 `IDE_OUTCOME_UNKNOWN`。跨节点 HTTP 转发另计建流 10 秒、请求期限 5 分钟。
+[Owner 等待 Daemon](../../../server/ide/src/main/java/fun/fengwk/kkstudio/ide/daemon/IdeCommandCaller.java)默认 30 秒，**普通关闭 `discard=false` 例外**：由 Daemon 决定何时结束，允许等待原生提示。跨节点关闭仍有 RPC 期限，普通关闭和强关超时均按是否已接纳区分：未接纳为 `IDE_UNAVAILABLE`，已接纳为 `IDE_OUTCOME_UNKNOWN`。跨节点 HTTP 转发另计建流 10 秒、请求期限 5 分钟。
 
 ### 按现象定位回归
 
-- **远端开窗失败**：先区分目录校验和传输预算。[集群客户端测试](../../../server/apps/ide/src/test/java/fun/fengwk/kkstudio/ide/cluster/IdeClusterClientTest.java)覆盖四字节字符构成的 4096 / 4097 码点目录与关闭超时。
-- **页面仍在但编辑中断**：分别检查会话探测和当前代次的使用证明。[租约测试](../../../server/apps/ide/src/test/java/fun/fengwk/kkstudio/ide/view/IdeLeaseCoordinatorTest.java)区分证明缺席和撤权失败；单视图失败不应跳过后续视图。
+- **远端开窗失败**：先区分目录校验和传输预算。[集群客户端测试](../../../server/ide/src/test/java/fun/fengwk/kkstudio/ide/cluster/IdeClusterClientTest.java)覆盖四字节字符构成的 4096 / 4097 码点目录与关闭超时。
+- **页面仍在但编辑中断**：分别检查会话探测和当前代次的使用证明。[租约测试](../../../server/ide/src/test/java/fun/fengwk/kkstudio/ide/view/IdeLeaseCoordinatorTest.java)区分证明缺席和撤权失败；单视图失败不应跳过后续视图。
 - **切目录时断线**：对照[连接释放与目录确认的两种顺序](../../../environment/internal/ide/service_close_regression_test.go)；重绑期间释放或撤权见[绑定生命周期测试](../../../environment/internal/ide/service_binding_lifecycle_test.go)。
 - **同伴看到修改但文件没变**：先确认是 `edit` 还是 `save`。[文档中心测试](../../../environment/internal/ide/documents/hub_test.go)覆盖并发版本竞争与外部改写；[真实工作台验收](../../../server/web/src/test/java/fun/fengwk/kkstudio/web/environment/ide/IdeSharedDocumentsProductionChainAcceptanceTest.java)验证同伴保存、重启恢复及重开不写盘；[回收测试](../../../environment/internal/ide/service_draft_recovery_test.go)验证撤权后读取备份证据。
-- **测试入口**：应用层测试位于 [`server/apps/ide/src/test`](../../../server/apps/ide/src/test/java/fun/fengwk/kkstudio/ide)，Web 控制器测试位于 [`server/web/src/test/.../web/ide`](../../../server/web/src/test/java/fun/fengwk/kkstudio/web/ide)，跨节点与真实 code-server 端到端验收位于 [`server/web/src/test/.../web/environment/ide`](../../../server/web/src/test/java/fun/fengwk/kkstudio/web/environment/ide)，扩展宿主测试见 [`extension.test.cjs`](../../../environment/ide-extension/extension.test.cjs)。
+- **测试入口**：应用层测试位于 [`server/ide/src/test`](../../../server/ide/src/test/java/fun/fengwk/kkstudio/ide)，Web 控制器测试位于 [`server/web/src/test/.../web/ide`](../../../server/web/src/test/java/fun/fengwk/kkstudio/web/ide)，跨节点与真实 code-server 端到端验收位于 [`server/web/src/test/.../web/environment/ide`](../../../server/web/src/test/java/fun/fengwk/kkstudio/web/environment/ide)，扩展宿主测试见 [`extension.test.cjs`](../../../environment/ide-extension/extension.test.cjs)。
 
 ## 参考文档
 

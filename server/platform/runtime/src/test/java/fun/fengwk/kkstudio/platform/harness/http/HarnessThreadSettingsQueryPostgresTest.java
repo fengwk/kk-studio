@@ -148,7 +148,7 @@ class HarnessThreadSettingsQueryPostgresTest {
   private static Long user(JdbcTemplate sql) {
     Long id = nextTestId();
     sql.update(
-        "insert into studio_user(id, username, password_hash, role) values (?, ?, 'test-hash', 'USER')",
+        "insert into user_account(id, username, password_hash, role) values (?, ?, 'test-hash', 'USER')",
         id,
         "user-" + id);
     return id;

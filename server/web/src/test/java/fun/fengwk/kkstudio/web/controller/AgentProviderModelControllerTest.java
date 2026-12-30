@@ -1028,7 +1028,7 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
                 .andReturn());
     Long agentId = Long.valueOf(agent.path("id").asText());
     Long ownerId =
-        jdbc.sql("select id from studio_user where username='kkstudio'").query(Long.class).single();
+        jdbc.sql("select id from user_account where username='kkstudio'").query(Long.class).single();
     Long activeSpace = insertSharedSpace(ownerId, agentId, false);
     insertSharedSpace(ownerId, agentId, true);
 
@@ -1049,7 +1049,7 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
 
     assertEquals(
         0,
-        jdbc.sql("select count(*) from chat_space_agent where space_id=:space")
+        jdbc.sql("select count(*) from space_agent where space_id=:space")
             .param("space", activeSpace)
             .query(Integer.class)
             .single());
@@ -1121,7 +1121,7 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
 
   private Long createAdminEnvironment(String prefix) {
     Long ownerId =
-        jdbc.sql("select id from studio_user where username='kkstudio'").query(Long.class).single();
+        jdbc.sql("select id from user_account where username='kkstudio'").query(Long.class).single();
     Long environmentId = nextId();
     jdbc.sql(
             "insert into environment(id,owner_user_id,name,config) values"
@@ -1136,18 +1136,18 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
   private Long insertSharedSpace(Long ownerId, Long agentId, boolean archived) {
     Long spaceId = nextId();
     jdbc.sql(
-            "insert into chat_space(id,title,archived_at)"
+            "insert into space(id,title,archived_at)"
                 + " values (:id,:title,case when :archived then current_timestamp end)")
         .param("id", spaceId)
         .param("title", "restore-test-" + spaceId)
         .param("archived", archived)
         .update();
-    jdbc.sql("insert into chat_space_member(space_id,user_id,role) values (:space,:owner,'OWNER')")
+    jdbc.sql("insert into space_member(space_id,user_id,role) values (:space,:owner,'OWNER')")
         .param("space", spaceId)
         .param("owner", ownerId)
         .update();
     jdbc.sql(
-            "insert into chat_space_agent(space_id,agent_id,shared_by_user_id)"
+            "insert into space_agent(space_id,agent_id,shared_by_user_id)"
                 + " values (:space,:agent,:owner)")
         .param("space", spaceId)
         .param("agent", agentId)

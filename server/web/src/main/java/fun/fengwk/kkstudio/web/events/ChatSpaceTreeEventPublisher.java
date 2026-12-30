@@ -2,10 +2,10 @@ package fun.fengwk.kkstudio.web.events;
 
 import org.springframework.stereotype.Component;
 
-import fun.fengwk.kkstudio.chatspace.ChatSpaceTreeProjection;
-import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO;
-import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO.Group;
-import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO.Session;
+import fun.fengwk.kkstudio.studio.ChatSpaceTreeProjection;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceTreeDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceTreeDTO.Group;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceTreeDTO.Session;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 
 import java.util.LinkedHashMap;

@@ -320,7 +320,7 @@ class StudioAccountHttpIntegrationTest extends WebPostgresTestSupport {
   void expiredSessionsAndPasswordChangeRevokeOtherSessions() throws Exception {
     MvcResult expiredLogin = login(ADMIN, PASSWORD);
     Cookie expiredCookie = expiredLogin.getResponse().getCookie("studio_session");
-    jdbc.sql("update login_session set expires_at = now() - interval '1 second'").update();
+    jdbc.sql("update user_login_session set expires_at = now() - interval '1 second'").update();
     mvc.perform(get("/api/auth/me").cookie(expiredCookie)).andExpect(status().isUnauthorized());
 
     MvcResult current = login(ADMIN, PASSWORD);
@@ -618,7 +618,7 @@ class StudioAccountHttpIntegrationTest extends WebPostgresTestSupport {
               () ->
                   concurrentDemote(
                       adminCookie,
-                      jdbc.sql("select id from studio_user where username = :username")
+                      jdbc.sql("select id from user_account where username = :username")
                           .param("username", ADMIN)
                           .query(Long.class)
                           .single()
@@ -636,7 +636,7 @@ class StudioAccountHttpIntegrationTest extends WebPostgresTestSupport {
       }
     }
     long admins =
-        jdbc.sql("select count(*) from studio_user where role = 'ADMIN' and disabled_at is null")
+        jdbc.sql("select count(*) from user_account where role = 'ADMIN' and disabled_at is null")
             .query(Long.class)
             .single();
     if (admins != 1) {

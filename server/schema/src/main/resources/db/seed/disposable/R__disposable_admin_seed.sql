@@ -2,7 +2,7 @@
 -- Disposable development and test profiles only; never add this location to prod.
 -- Fixed local credential: kkstudio / kkstudio. This repeatable seed deliberately
 -- restores the disposable administrator whenever Flyway reapplies this seed.
-insert into studio_user (id, username, password_hash, role)
+insert into user_account (id, username, password_hash, role)
 values (
     1,
     'kkstudio',

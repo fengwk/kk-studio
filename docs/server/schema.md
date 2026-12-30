@@ -27,11 +27,11 @@ flowchart TD
 
 | 分区 | 表清单 |
 | --- | --- |
-| **ChatSpace（16）** | `chat_space`、`chat_space_member`、`chat_space_environment`、`chat_space_agent`、`chat_space_group`、`chat_space_session`、`chat_space_creation`、`chat_space_trash_confirmation`、`chat_space_rebuild_confirmation`、`chat_space_schedule`、`chat_space_schedule_creation`、`chat_space_schedule_run`、`chat_space_thread_operation`、`chat_space_thread_workspace`、`chat_space_delegation`、`chat_space_merge` |
+| **ChatSpace（16）** | `space`、`space_member`、`space_environment`、`space_agent`、`space_folder`、`space_session`、`space_creation`、`space_trash_confirmation`、`space_rebuild_confirmation`、`schedule`、`schedule_creation`、`schedule_run`、`space_thread_operation`、`space_thread_workspace`、`space_delegation`、`space_merge` |
 | **Platform 的 Harness 适配（14）** | `harness_session`、`harness_entry`、`harness_thread`、`workspace_checkpoint`、`harness_control_authorization`、`realtime_subscription`、`harness_thread_command`、`harness_tool_invocation`、`harness_thread_join`、`harness_thread_stop_receipt`、`harness_execution_exit`、`harness_env_operation_exit`、`harness_shell_job`、`harness_job_wait` |
 | **Driver 私有（5）** | `builtin_model_invocation`、`local_thread_binding`、`local_execution`、`local_subagent`、`local_subagent_item` |
 | **临时上传（2）** | `temp_upload`、`temp_upload_archive`（`platform.temp` 写入） |
-| **账号认证（2）** | `studio_user`、`login_session` |
+| **账号认证（2）** | `user_account`、`user_login_session` |
 | **系统设置与传输身份（2）** | `system_setting`、`system_identity` |
 | **个人目录（9）** | `provider`、`model`、`model_group_member`、`model_group_cooldown`、`agent`、`agent_subagent`、`skill_repository`、`skill`、`agent_skill` |
 | **受管环境（2）** | `environment`、`environment_connection` |
@@ -58,7 +58,7 @@ flowchart TD
 3. **删除规则**：每个外键都写明 `on delete`，默认 `restrict`。`cascade` 只用于父行的组成部分，应用删除父行时不另行删除它们；`set null` 只用于有意保留的历史行，例如定时任务运行记录的产出分支；`no action` 只用于需要语句末检查的场景，即一条 DELETE 删除整棵自引用树，或同一语句级联删除引用行，定义前用 `-- 语句末检查：` 注释写明原因。同一关系只有一条删除路径：数据库级联或应用删除，二者不并存。
 4. **时间列**：每张表都有 `created_at timestamptz(3) not null default current_timestamp`，插入通常依赖默认值，台账等需要固定时刻的写入显式提供。原地更新（UPDATE 或 upsert）的表有同样定义的 `updated_at`，每条生产 UPDATE 都维护它；只插入的表没有 `updated_at`。业务判断使用语义时间列，不读取 `updated_at`；列表按最近更新排序除外。
 5. **命名**：同一含义在全库使用同一列名（见[命名词典](#命名词典)），列名不重复所在表名，`_id` 后缀只用于身份。JSON 一律使用 `jsonb`，列名不带 `_json` 后缀；SHA-256 摘要使用小写十六进制，类型和数据库格式检查以各列定义为准。
-6. **不存冗余**：不保存恒等于其他列或可由其他列、其他表推导的值。例外仅限生成的外键辅助列（如 `model_group_member.group_kind`）、规范化名称键 `name_key`、为有界读取物化的计数（`harness_entry.path_*_count`），以及来源会变化时冻结的快照（注释写明快照）。不可变快照与可变状态分列存放。每个索引服务于生产查询或外键引用侧，不保留重叠索引。父表行会被生产代码物理删除的外键必须有以该外键列开头的索引；可空列用 `where <列> is not null` 的部分索引，`studio_user` 只停用不删除，指向它的外键不要求；由查询 `pg_constraint` / `pg_index` 的测试保证，不维护手写清单。
+6. **不存冗余**：不保存恒等于其他列或可由其他列、其他表推导的值。例外仅限生成的外键辅助列（如 `model_group_member.group_kind`）、规范化名称键 `name_key`、为有界读取物化的计数（`harness_entry.path_*_count`），以及来源会变化时冻结的快照（注释写明快照）。不可变快照与可变状态分列存放。每个索引服务于生产查询或外键引用侧，不保留重叠索引。父表行会被生产代码物理删除的外键必须有以该外键列开头的索引；可空列用 `where <列> is not null` 的部分索引，`user_account` 只停用不删除，指向它的外键不要求；由查询 `pg_constraint` / `pg_index` 的测试保证，不维护手写清单。
 7. **注释与字段文档**：每张表和每一列都有中文注释。各模块字段表的「类型」与 SQL 类型一致，「说明」与列注释逐字一致。
 
 ### 命名词典
@@ -70,7 +70,7 @@ flowchart TD
 | 执行环境 | `environment_id`、`<角色>_environment_id` |
 | 集群节点（App 实例） | `cluster_node.id`；引用列 `cluster_node_id` |
 | Daemon 进程实例 | `daemon_instance_id`、`<角色>_daemon_instance_id` |
-| 协作空间（`chat_space.id`） | `space_id` |
+| 协作空间（`space.id`） | `space_id` |
 | 空间分组 | `group_id`、`parent_group_id` |
 | Blob、临时上传 | `blob_id`、`<角色>_blob_id`；`temp_upload_id` |
 | 模型、Provider、Agent | `<角色>_model_id`、`provider_id`、`agent_id`、`subagent_id`；上游模型标识 `upstream_model_id` |
@@ -99,15 +99,15 @@ flowchart TD
    - 在线环境、仍被活跃 Agent 引用的子代理不能删除。
    - [`EnvironmentRepository`](../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment/EnvironmentRepository.java) 先经 Work 检查 `durable_work.route_key`。该列没有外键，仍有待办依赖该环境时直接软删，不尝试物理删除。
    - 其余通过前置检查的环境和 [Agent](../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/definition/AgentRepository.java) 先建保存点（`SAVEPOINT`）尝试物理删除。遇外键冲突（`23503`）才回滚到保存点并软删，释放名称。环境还要清除注册令牌和绑定码，Agent 则解除默认模型和指向子代理的引用。
-6. **同级排序与全局单次放置**：支持同级重排的目录与分组表使用 `UNIQUE NULLS NOT DISTINCT ... DEFERRABLE INITIALLY DEFERRED` 延迟唯一约束，允许在单事务内无冲突交换顺序。`chat_space_session` 以 `session_id` 为主键，每个会话只能放在一个空间的一个分组中，根级放置也引用该空间的 `ROOT` 分组。
+6. **同级排序与全局单次放置**：支持同级重排的目录与分组表使用 `UNIQUE NULLS NOT DISTINCT ... DEFERRABLE INITIALLY DEFERRED` 延迟唯一约束，允许在单事务内无冲突交换顺序。`space_session` 以 `session_id` 为主键，每个会话只能放在一个空间的一个分组中，根级放置也引用该空间的 `ROOT` 分组。
 7. **路径隔离与只存摘要**：正式对象存储与宿主机临时上传回执分别保存在 `storage_upload` 和 `temp_upload`，按表隔离。登录会话令牌、环境注册令牌与一次性绑定码在库内只存 SHA-256 哈希摘要，绝不落明文。
 
 ### 授权关系与保留期限
 
-- `chat_space.default_for_user_id` 唯一，非空时 `archived_at` 必须为空。`version` 只记录空间配置变更。
-- `chat_space_schedule_creation` 记录定时任务创建事实，唯一键为 `(actor_user_id, space_id, request_key)`。它的 `schedule_id` 不设指向 `chat_space_schedule` 的外键，作为有意比定时任务定义保留更久的历史身份，在定时任务物理删除后仍保留并以 `deleted_at` 标记删除；指向 `chat_space` 的外键配有 `idx_chat_space_schedule_creation_space(space_id)`。
-- `chat_space_agent` 和 `chat_space_environment` 用两组复合外键同时验证共享者是空间成员且拥有该资产。物理删除成员关系或资产时，数据库级联删除对应共享。
-- `studio_authorization_epoch` 为账号停用、加入空间、建立共享和配置子代理关系分配序号。`studio_user.authorization_epoch` 初始为 0，只在启用转停用时更新。修改成员角色不改变加入序号；移除后重新加入、取消后重新共享都取得新序号。`environment_connection.owner_authorization_epoch` 与所有者当前值不符时，连接租约失效。
+- `space.default_for_user_id` 唯一，非空时 `archived_at` 必须为空。`version` 只记录空间配置变更。
+- `schedule_creation` 记录定时任务创建事实，唯一键为 `(actor_user_id, space_id, request_key)`。它的 `schedule_id` 不设指向 `schedule` 的外键，作为有意比定时任务定义保留更久的历史身份，在定时任务物理删除后仍保留并以 `deleted_at` 标记删除；指向 `space` 的外键配有 `idx_schedule_creation_space(space_id)`。
+- `space_agent` 和 `space_environment` 用两组复合外键同时验证共享者是空间成员且拥有该资产。物理删除成员关系或资产时，数据库级联删除对应共享。
+- `studio_authorization_epoch` 为账号停用、加入空间、建立共享和配置子代理关系分配序号。`user_account.authorization_epoch` 初始为 0，只在启用转停用时更新。修改成员角色不改变加入序号；移除后重新加入、取消后重新共享都取得新序号。`environment_connection.owner_authorization_epoch` 与所有者当前值不符时，连接租约失效。
 - `temp_upload_archive` 以 `(session_id, temp_upload_id)` 为主键，不引用有期限的 `temp_upload` 行。存档通过 `(session_id, blob_id)` 引用 `session_blob_ref`，随会话的 Blob 引用级联删除。
 
 ## 命令与历史约束

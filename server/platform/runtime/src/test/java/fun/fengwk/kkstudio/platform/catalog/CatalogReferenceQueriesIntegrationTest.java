@@ -42,7 +42,7 @@ class CatalogReferenceQueriesIntegrationTest {
     modelId = TestIds.next();
     fixture
         .sql(
-            "insert into studio_user (id, username, password_hash, role) values (:id, :username, 'test', 'USER')")
+            "insert into user_account (id, username, password_hash, role) values (:id, :username, 'test', 'USER')")
         .param("id", ownerId)
         .param("username", "catalog-query-" + ownerId)
         .update();

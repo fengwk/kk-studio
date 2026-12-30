@@ -10,12 +10,12 @@ import { schemaSqlPath } from './support/schema.mjs'
 const tableOwners = [
   ['temp_upload', `${platformRoot}/temp`],
   ['workspace_checkpoint', `${platformRoot}/harness/store`],
-  ['studio_user', `${platformRoot}/account`],
-  ['login_session', `${platformRoot}/account`],
+  ['user_account', `${platformRoot}/account`],
+  ['user_login_session', `${platformRoot}/account`],
   ['agent', `${platformRoot}/catalog/definition`],
   ['skill', `${platformRoot}/catalog/skill`],
   ['builtin_model_', `${platformRoot}/harness/builtin/store`],
-  ['chat_space', 'server/apps/chat-space/src/main/java/fun/fengwk/kkstudio/chatspace'],
+  ['space', 'server/studio/src/main/java/fun/fengwk/kkstudio/studio'],
   ['cluster_', `${platformRoot}/cluster`],
   ['durable_work', 'server/work/src/main/java/fun/fengwk/kkstudio/work'],
   ['environment', `${platformRoot}/environment`],
@@ -34,7 +34,7 @@ const tableOwners = [
 const privateTablePrefixes = [
   'builtin_model_',
   'local_',
-  'login_session',
+  'user_login_session',
   'snowflake_id_worker',
   'system_identity',
 ]

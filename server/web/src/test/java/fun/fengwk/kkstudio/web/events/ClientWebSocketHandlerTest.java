@@ -37,8 +37,8 @@ import org.springframework.web.socket.adapter.NativeWebSocketSession;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-import fun.fengwk.kkstudio.chatspace.ChatSpaceTreeProjection;
-import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO;
+import fun.fengwk.kkstudio.studio.ChatSpaceTreeProjection;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceTreeDTO;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.codec.RealtimeEventJsonCodec;
@@ -1197,7 +1197,7 @@ class ClientWebSocketHandlerTest {
               return null;
             })
         .when(bus)
-        .subscribe(eq("chat_space_trash_changed"), any(), any());
+        .subscribe(eq("space_trash_changed"), any(), any());
     chatSpaceNotifications.setNotificationBus(bus);
     chatSpaceNotifications.afterSingletonsInstantiated();
 

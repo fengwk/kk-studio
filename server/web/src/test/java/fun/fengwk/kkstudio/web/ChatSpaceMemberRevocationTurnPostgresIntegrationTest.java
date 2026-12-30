@@ -28,9 +28,9 @@ import org.springframework.web.context.WebApplicationContext;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
-import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
-import fun.fengwk.kkstudio.chatspace.ChatSpaceShares;
-import fun.fengwk.kkstudio.chatspace.SessionCwdProbe;
+import fun.fengwk.kkstudio.studio.ChatSpaceService;
+import fun.fengwk.kkstudio.studio.ChatSpaceShares;
+import fun.fengwk.kkstudio.studio.SessionCwdProbe;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
@@ -148,7 +148,7 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
                               .cookie(adminCookie)
                               .header("Origin", ORIGIN))
                       .andReturn());
-      awaitBlockedQuery("from chat_space where id =", commandPid);
+      awaitBlockedQuery("from space where id =", commandPid);
 
       threadBarrier.commit();
       assertEquals(
@@ -192,7 +192,7 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
       membershipBarrier.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
       try (PreparedStatement lock =
           membershipBarrier.prepareStatement(
-              "select user_id from chat_space_member where space_id = ? and user_id = ? for update")) {
+              "select user_id from space_member where space_id = ? and user_id = ? for update")) {
         lock.setObject(1, scenario.spaceId());
         lock.setObject(2, scenario.memberId());
         try (ResultSet result = lock.executeQuery()) {
@@ -208,7 +208,7 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
                               .cookie(adminCookie)
                               .header("Origin", ORIGIN))
                       .andReturn());
-      int revokePid = awaitBlockedQuery("delete from chat_space_member", membershipBarrierPid);
+      int revokePid = awaitBlockedQuery("delete from space_member", membershipBarrierPid);
 
       UUID idempotencyKey = UUID.randomUUID();
       command =
@@ -222,7 +222,7 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
                               .contentType("application/json")
                               .content(appendBody(scenario.controlId())))
                       .andReturn());
-      awaitBlockedQuery("from chat_space where id =", revokePid);
+      awaitBlockedQuery("from space where id =", revokePid);
 
       membershipBarrier.commit();
       assertEquals(
@@ -360,7 +360,7 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
     chatSpaces.setArchived(
         owner,
         old.spaceId(),
-        jdbc.queryForObject("select version from chat_space where id=?", Long.class, old.spaceId()),
+        jdbc.queryForObject("select version from space where id=?", Long.class, old.spaceId()),
         true);
     var before = threadState(old.threadId());
     assertEquals(1, pendingUserMessages(old.threadId()));
@@ -397,7 +397,7 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
     assertEquals(
         0,
         jdbc.queryForObject(
-            "select count(*) from chat_space_environment where space_id = ? and environment_id = ?",
+            "select count(*) from space_environment where space_id = ? and environment_id = ?",
             Integer.class,
             scenario.spaceId(),
             ENVIRONMENT_ID));
@@ -430,7 +430,7 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
     assertEquals(
         0,
         jdbc.queryForObject(
-            "select count(*) from chat_space_agent where space_id = ? and agent_id = ?",
+            "select count(*) from space_agent where space_id = ? and agent_id = ?",
             Integer.class,
             scenario.spaceId(),
             agentId));
@@ -483,7 +483,7 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
       membership.setAutoCommit(false);
       try (PreparedStatement lock =
           membership.prepareStatement(
-              "select role from chat_space_member where space_id = ? and user_id = ? for update")) {
+              "select role from space_member where space_id = ? and user_id = ? for update")) {
         lock.setLong(1, member.spaceId());
         lock.setLong(2, member.actorId());
         try (ResultSet row = lock.executeQuery()) {
@@ -501,7 +501,7 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
                               .content(
                                   "{\"source\":\"NATIVE\",\"jobId\":\"finished\",\"controlId\":\"1\"}"))
                       .andReturn());
-      awaitBlockedQuery("from chat_space_member where space_id", backendPid(membership));
+      awaitBlockedQuery("from space_member where space_id", backendPid(membership));
       membership.commit();
       MvcResult result = cancellation.get(REQUEST_TIMEOUT.toSeconds(), TimeUnit.SECONDS);
       assertEquals(404, result.getResponse().getStatus());
@@ -704,7 +704,7 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
     assertEquals(
         0,
         jdbc.queryForObject(
-            "select count(*) from chat_space_member where space_id = ? and user_id = ?",
+            "select count(*) from space_member where space_id = ? and user_id = ?",
             Integer.class,
             scenario.spaceId(),
             scenario.memberId()));

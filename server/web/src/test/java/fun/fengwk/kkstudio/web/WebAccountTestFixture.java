@@ -12,6 +12,6 @@ public final class WebAccountTestFixture {
   /** Returns the owner established by the web PostgreSQL fixture seed. */
   public static Long adminUserId(JdbcTemplate jdbc) {
     return jdbc.queryForObject(
-        "select id from studio_user where username = ?", Long.class, ADMIN_USERNAME);
+        "select id from user_account where username = ?", Long.class, ADMIN_USERNAME);
   }
 }

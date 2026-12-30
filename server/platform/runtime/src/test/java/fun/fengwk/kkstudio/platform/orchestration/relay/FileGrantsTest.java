@@ -213,7 +213,7 @@ class FileGrantsTest {
             invocation -> {
               String topic = invocation.getArgument(0);
               Consumer<String> listener = invocation.getArgument(1);
-              if (topic.equals("chat_space_access")) {
+              if (topic.equals("space_access")) {
                 chatAccess.set(listener);
               } else if (topic.equals("environment_deleted")) {
                 environmentArchived.set(listener);
@@ -276,7 +276,7 @@ class FileGrantsTest {
                 }
               });
       var hint = ArgumentCaptor.<Runnable>captor();
-      verify(f.bus).subscribe(eq("chat_space_access"), any(), hint.capture());
+      verify(f.bus).subscribe(eq("space_access"), any(), hint.capture());
       CompletableFuture.runAsync(hint.getValue()).get(2, TimeUnit.SECONDS);
       assertTrue(started.await(2, TimeUnit.SECONDS));
       for (int i = 0; i < 20; i++) {
@@ -554,7 +554,7 @@ class FileGrantsTest {
     var removed = new AtomicReference<DaemonGrantRegistry.Entry>();
     var hint = ArgumentCaptor.<Consumer<String>>captor();
     verify(f.bus)
-        .subscribe(eq(upload ? "chat_space_access" : "environment_deleted"), hint.capture(), any());
+        .subscribe(eq(upload ? "space_access" : "environment_deleted"), hint.capture(), any());
     when(f.registry.revoke(any(), any(), any()))
         .thenAnswer(
             call -> {
@@ -642,7 +642,7 @@ class FileGrantsTest {
     when(f.registry.revoke(any(), any(), any()))
         .thenReturn(CompletableFuture.failedFuture(new IllegalStateException("Queue full")));
     var hint = ArgumentCaptor.<Consumer<String>>captor();
-    verify(f.bus).subscribe(eq("chat_space_access"), hint.capture(), any());
+    verify(f.bus).subscribe(eq("space_access"), hint.capture(), any());
     hint.getValue().accept(f.space + ":member:" + f.source.userId());
     f.pending.remove().run();
     verify(f.registry).revoke(any(), any(), any());
@@ -733,7 +733,7 @@ class FileGrantsTest {
     verify(registry, never()).revoke(any(), any(), any());
 
     var recheck = ArgumentCaptor.<Runnable>captor();
-    verify(bus).subscribe(eq("chat_space_access"), any(), recheck.capture());
+    verify(bus).subscribe(eq("space_access"), any(), recheck.capture());
     for (long seconds : List.of(724L, 725L)) {
       when(grants.nowNanos()).thenReturn(Duration.ofSeconds(seconds).toNanos());
       grants.expireDormantHolders();

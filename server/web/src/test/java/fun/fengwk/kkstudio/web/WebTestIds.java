@@ -15,7 +15,7 @@ public final class WebTestIds {
 
   public static void groups(JdbcTemplate jdbc, Long spaceId) {
     jdbc.update(
-        "insert into chat_space_group(id,space_id,kind,name) values (?,?,'ROOT','Root'),(?,?,'TRASH','Trash')",
+        "insert into space_folder(id,space_id,kind,name) values (?,?,'ROOT','Root'),(?,?,'TRASH','Trash')",
         nextId(),
         spaceId,
         nextId(),

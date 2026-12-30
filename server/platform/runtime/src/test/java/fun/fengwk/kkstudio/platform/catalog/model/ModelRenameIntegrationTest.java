@@ -21,7 +21,7 @@ class ModelRenameIntegrationTest extends PostgresSpringTestSupport {
     Long owner = TestIds.next();
     Long providerId = TestIds.next();
     jdbc.update(
-        "insert into studio_user (id, username, password_hash, role) values (?, ?, 'test', 'USER')",
+        "insert into user_account (id, username, password_hash, role) values (?, ?, 'test', 'USER')",
         owner,
         "rename-test-" + owner);
     jdbc.update(

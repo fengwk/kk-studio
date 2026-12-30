@@ -6,8 +6,8 @@ import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 
-import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreateDTO;
-import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreatedDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreateDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreatedDTO;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
@@ -113,6 +113,6 @@ class LocalTurnPreparationPostgresIntegrationTest extends LocalTurnPostgresTestS
     assertEquals(
         0,
         jdbc.queryForObject(
-            "select count(*) from chat_space_agent where agent_id = ?", Integer.class, agent));
+            "select count(*) from space_agent where agent_id = ?", Integer.class, agent));
   }
 }

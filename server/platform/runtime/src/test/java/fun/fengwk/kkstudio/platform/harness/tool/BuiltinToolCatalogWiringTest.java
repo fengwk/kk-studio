@@ -72,11 +72,11 @@ class BuiltinToolCatalogWiringTest extends HarnessPostgresSpringTestSupport {
   @Test
   void catalogProjectsOnlyActorsEnabledDirectToolsFromCommittedConfiguration() {
     jdbc.update(
-        "insert into studio_user (id, username, password_hash, role) values (?, ?, 'test', 'USER')",
+        "insert into user_account (id, username, password_hash, role) values (?, ?, 'test', 'USER')",
         ACTOR,
         "catalog-actor");
     jdbc.update(
-        "insert into studio_user (id, username, password_hash, role) values (?, ?, 'test', 'USER')",
+        "insert into user_account (id, username, password_hash, role) values (?, ?, 'test', 'USER')",
         OTHER,
         "catalog-other");
     configs.insertIfMissing(ACTOR, PLUGIN, "{\"enabled\":true}");

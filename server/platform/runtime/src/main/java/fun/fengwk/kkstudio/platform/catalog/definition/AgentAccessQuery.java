@@ -29,7 +29,7 @@ public class AgentAccessQuery {
         .sql(
             """
         select s.id,s.name,s.blob_id from skill s
-        join studio_user u on u.id=s.owner_user_id and u.disabled_at is null
+        join user_account u on u.id=s.owner_user_id and u.disabled_at is null
         where s.owner_user_id in (:owners) and exists (
           select 1 from agent_skill r join agent a on a.id=r.agent_id
           where r.skill_id=s.id and a.deleted_at is null)
@@ -59,7 +59,7 @@ public class AgentAccessQuery {
         from reachable r
         join agent_skill rk on rk.agent_id = r.id
         join skill s on s.id = rk.skill_id
-        join studio_user u on u.id = s.owner_user_id and u.disabled_at is null
+        join user_account u on u.id = s.owner_user_id and u.disabled_at is null
         order by s.id
         """)
         .param("agents", agentIds)
@@ -140,7 +140,7 @@ public class AgentAccessQuery {
             """
             select exists (
               select 1 from agent a
-              join studio_user u on u.id = a.owner_user_id
+              join user_account u on u.id = a.owner_user_id
               where a.id = :agentId and a.owner_user_id = :actorId
                 and u.disabled_at is null and a.deleted_at is null and a.allow_delegation
             )
@@ -234,7 +234,7 @@ public class AgentAccessQuery {
                    a.deleted_at is not null as deleted,
                    u.disabled_at is null as owner_enabled
             from agent a
-            join studio_user u on u.id = a.owner_user_id
+            join user_account u on u.id = a.owner_user_id
             where a.id = :id
             """)
         .param("id", id)

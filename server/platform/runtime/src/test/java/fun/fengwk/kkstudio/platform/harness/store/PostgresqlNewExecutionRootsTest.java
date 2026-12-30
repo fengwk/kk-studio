@@ -51,7 +51,7 @@ class PostgresqlNewExecutionRootsTest {
     store = PostgresqlHarnessStoreFixture.resetAndCreate();
     jdbc = new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource());
     jdbc.update(
-        "insert into studio_user (id, username, password_hash, role) values (?, 'actor', 'x', 'USER')",
+        "insert into user_account (id, username, password_hash, role) values (?, 'actor', 'x', 'USER')",
         ACTOR);
     jdbc.execute(
         "create table test_session_placement (session_id bigint primary key references harness_session(id))");

@@ -24,12 +24,12 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import tools.jackson.databind.ObjectMapper;
 
-import fun.fengwk.kkstudio.chatspace.ChatSpaceScheduleDispatcher;
-import fun.fengwk.kkstudio.chatspace.ChatSpaceSchedules;
-import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
-import fun.fengwk.kkstudio.chatspace.ChatSpaceSessionCreation;
-import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreateDTO;
-import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreatedDTO;
+import fun.fengwk.kkstudio.studio.ChatSpaceScheduleDispatcher;
+import fun.fengwk.kkstudio.studio.ChatSpaceSchedules;
+import fun.fengwk.kkstudio.studio.ChatSpaceService;
+import fun.fengwk.kkstudio.studio.ChatSpaceSessionCreation;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreateDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreatedDTO;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.harness.api.history.HistoryStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
@@ -321,7 +321,7 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
 
   Long fixtureActor() {
     return jdbc.queryForObject(
-        "select id from studio_user where username = ?",
+        "select id from user_account where username = ?",
         Long.class,
         WebAccountTestFixture.ADMIN_USERNAME);
   }
@@ -487,17 +487,17 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
         node,
         daemon,
         generation);
-    jdbc.update("insert into chat_space(id,title) values (?, 'Turn preparation fixture')", space);
+    jdbc.update("insert into space(id,title) values (?, 'Turn preparation fixture')", space);
     WebTestIds.groups(jdbc, space);
     jdbc.update(
-        "insert into chat_space_member(space_id,user_id,role) values (?,?,'OWNER')", space, actor);
+        "insert into space_member(space_id,user_id,role) values (?,?,'OWNER')", space, actor);
     jdbc.update(
-        "insert into chat_space_environment(space_id,environment_id,shared_by_user_id) values (?,?,?)",
+        "insert into space_environment(space_id,environment_id,shared_by_user_id) values (?,?,?)",
         space,
         environment,
         actor);
     jdbc.update(
-        "insert into chat_space_agent(space_id,agent_id,shared_by_user_id) values (?,?,?)",
+        "insert into space_agent(space_id,agent_id,shared_by_user_id) values (?,?,?)",
         space,
         agent,
         actor);

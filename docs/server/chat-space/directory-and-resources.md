@@ -10,11 +10,11 @@
 
 同级分组和会话各自连续排序，界面先列分组。数据库延迟校验两套位置唯一约束，允许在一个事务里互换位置。同级分组名按 Unicode NFKC 规范化、去首尾空格并转小写后比较，创建、改名和跨组移动均不允许重名。
 
-[目录列表加锁](../../../server/apps/chat-space/src/main/java/fun/fengwk/kkstudio/chatspace/ChatSpaceDirectory.java)涉及根列表或跨父级移动分组时先锁根行，再按分组 ID 升序取得相关非根列表的事务级咨询锁。跨父级移动还要沿父链拒绝环（`409 GROUP_CYCLE`）。列表锁与列表中各项的行锁分开。
+[目录列表加锁](../../../server/studio/src/main/java/fun/fengwk/kkstudio/studio/ChatSpaceDirectory.java)涉及根列表或跨父级移动分组时先锁根行，再按分组 ID 升序取得相关非根列表的事务级咨询锁。跨父级移动还要沿父链拒绝环（`409 GROUP_CYCLE`）。列表锁与列表中各项的行锁分开。
 
 ### 目录实时同步
 
-目录没有全局写入版本。提交变更后发出 `chat_space_changed`。`chat-space-tree` 按 `subscriptionId` 隔离各次订阅，不携带目录版本或游标。正常情况下先发送 `{groups, sessions}` 快照，再相对于该订阅已入队的目录发送 `{groups, sessions, removedGroupIds, removedSessionIds}` 增量。
+目录没有全局写入版本。提交变更后发出 `space_changed`。`chat-space-tree` 按 `subscriptionId` 隔离各次订阅，不携带目录版本或游标。正常情况下先发送 `{groups, sessions}` 快照，再相对于该订阅已入队的目录发送 `{groups, sessions, removedGroupIds, removedSessionIds}` 增量。
 
 如果投影过大，Server 用 `snapshot-ref` 提示工作台通过 HTTP 回读。回读期间又有变更怎么办？
 
@@ -77,7 +77,7 @@ sequenceDiagram
 
 三种创建请求都带规范小写 UUID `Idempotency-Key`。服务端先在短事务预检资格并预约目标 ID，只有新预约持有者才可在提交后准备宿主。预约以空间、操作者、操作种类、作用域和请求键区分：Session、Fork 的作用域为目标空间，Branch 为源分支，定时任务派生创建为定时任务。创建分支时沿用原会话 ID，创建会话时分配独立 ID；新分支 ID 均由服务端分配，不从请求键推导。
 
-同一请求再次到达时，[预约服务](../../../server/apps/chat-space/src/main/java/fun/fengwk/kkstudio/chatspace/ChatSpaceCreations.java)在行锁内先比较请求摘要，再判断状态；并发插入未胜出时用新的 `READ_COMMITTED` 语句读取胜出行。
+同一请求再次到达时，[预约服务](../../../server/studio/src/main/java/fun/fengwk/kkstudio/studio/ChatSpaceCreations.java)在行锁内先比较请求摘要，再判断状态；并发插入未胜出时用新的 `READ_COMMITTED` 语句读取胜出行。
 
 - `PREPARING`：预约已提交，所有权凭据和租期由数据库校验，租期为两分钟。同键同请求在租期内返回 `409 CREATION_IN_PROGRESS`。租期届满不能证明宿主操作未执行；未记录托管目录准备意图的预约仍返回该错误。
 - `ACCEPTED`：同一事务复核预约所有权、权限和准备结果，提交会话或分支、可选首轮输入及目录变动。持有原键和原请求重放只取原结果，不再准备目录或发送消息；仍须满足当前资格，投入垃圾箱或已看不见的目标不返回结果。
@@ -85,7 +85,7 @@ sequenceDiagram
 
 托管目录 `PREPARE` 或 `FORK` 发出前，持有者在独立短事务内记录环境、Daemon 代次、适用的来源头、选定提交和是否使用当前文件。宿主调用不持数据库锁。响应丢失时，原持有者可立即核实结果；租期届满后，同键同请求的调用方通过资格检查后，可在行锁内换领两分钟的核实票据。旧票据不能再更新或接纳预约。
 
-[创建重放测试](../../../server/apps/chat-space/src/test/java/fun/fengwk/kkstudio/chatspace/ChatSpaceCreationReplayPostgresTest.java)覆盖了过期持有者与接管者并发、Fork 丢失回包和分支快照恢复。恢复时只能在原环境、原 Daemon 代次对原目标执行 `INSPECT`，不能重做快照、建目录或改选文件版本。必须确认目录可用、提交有效且与指定提交一致（若有）。没有查到目录也不能排除迟到的写入，结果不明时保留预约，不换键补建。核实成功后按原流程接纳，再次检查权限、宿主代次、来源头及有效租约；使用当前文件时还须确认来源仍空闲。
+[创建重放测试](../../../server/studio/src/test/java/fun/fengwk/kkstudio/studio/ChatSpaceCreationReplayPostgresTest.java)覆盖了过期持有者与接管者并发、Fork 丢失回包和分支快照恢复。恢复时只能在原环境、原 Daemon 代次对原目标执行 `INSPECT`，不能重做快照、建目录或改选文件版本。必须确认目录可用、提交有效且与指定提交一致（若有）。没有查到目录也不能排除迟到的写入，结果不明时保留预约，不换键补建。核实成功后按原流程接纳，再次检查权限、宿主代次、来源头及有效租约；使用当前文件时还须确认来源仍空闲。
 
 ## 查看文件版本与重建基线
 

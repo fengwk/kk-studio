@@ -135,7 +135,7 @@ class ToolSuccessSessionLockOrderPostgresTest extends PostgresSpringTestSupport 
             () -> new CompactionConfig(20_000));
     scheduler = Executors.newSingleThreadScheduledExecutor();
     jdbc.update(
-        "insert into studio_user (id, username, password_hash, role) values (?, 'actor', 'x', 'USER')",
+        "insert into user_account (id, username, password_hash, role) values (?, 'actor', 'x', 'USER')",
         actor);
     for (var fixed :
         List.of(
@@ -143,12 +143,12 @@ class ToolSuccessSessionLockOrderPostgresTest extends PostgresSpringTestSupport 
             TurnControlCommands.ACCOUNT_AGENT_OWNER,
             TurnControlCommands.ACCOUNT_ENV_OWNER)) {
       jdbc.update(
-          "insert into studio_user (id, username, password_hash, role) values (?, ?, 'x', 'USER') on conflict (id) do nothing",
+          "insert into user_account (id, username, password_hash, role) values (?, ?, 'x', 'USER') on conflict (id) do nothing",
           fixed,
           fixed.toString());
     }
     jdbc.update(
-        "insert into studio_user (id, username, password_hash, role) values (?, 'env-owner-one', 'x', 'USER') on conflict (id) do nothing",
+        "insert into user_account (id, username, password_hash, role) values (?, 'env-owner-one', 'x', 'USER') on conflict (id) do nothing",
         ENVIRONMENT.value());
     jdbc.update(
         "insert into environment (id, owner_user_id, name, config) values (?, ?, 'env', '{}'::jsonb)",

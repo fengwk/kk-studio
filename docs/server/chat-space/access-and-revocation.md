@@ -18,12 +18,12 @@
 回合接纳、Fork、新建会话、Temp 归档与定时任务提交按需锁定以下对象。统一顺序减少并发操作相互等待的风险。跨空间 Fork 同时检查两处成员资格，但只要求目标空间可写：
 
 ```text
-1. 参与账号（操作人与资产所有者，数字 ID 升序） → studio_user FOR SHARE，缺失或停用则拒绝
-2. 参与空间（Fork 时含源与目标，数字 ID 升序）  → chat_space + chat_space_member
+1. 参与账号（操作人与资产所有者，数字 ID 升序） → user_account FOR SHARE，缺失或停用则拒绝
+2. 参与空间（Fork 时含源与目标，数字 ID 升序）  → space + space_member
 3. 资产行（Environment / Agent，按类型与数字 ID 升序） → environment / agent FOR SHARE
 4. 子代理委派边（按 parentId + subagentId 升序） → agent_subagent FOR SHARE
-5. 共享关系行（仅 SHARED 来源） → chat_space_environment / chat_space_agent FOR SHARE
-6. 目录放置行（Fork 源 / 定时任务 / 归档） → chat_space_session
+5. 共享关系行（仅 SHARED 来源） → space_environment / space_agent FOR SHARE
+6. 目录放置行（Fork 源 / 定时任务 / 归档） → space_session
 7. 执行内核锁阶梯（由 Harness 存储层独立守护）
 8. 上传行，再到 Blob 行（各自按 ID 升序一次锁定） → storage_upload → storage_blob
 ```
@@ -47,7 +47,7 @@ sequenceDiagram
   R->>S: 删除共享并提交
 ```
 
-图中回合已经获准，[撤权处理](../../../server/apps/chat-space/src/main/java/fun/fengwk/kkstudio/chatspace/ChatSpaceRevocations.java)会触发执行期复核。反过来，若撤回先完成，提交时找不到共享记录，不能沿用预检结果。锁等待与已排队回合的停止分别见[空间并发测试](../../../server/apps/chat-space/src/test/java/fun/fengwk/kkstudio/chatspace/ChatSpacePostgresIntegrationTest.java)。
+图中回合已经获准，[撤权处理](../../../server/studio/src/main/java/fun/fengwk/kkstudio/studio/ChatSpaceRevocations.java)会触发执行期复核。反过来，若撤回先完成，提交时找不到共享记录，不能沿用预检结果。锁等待与已排队回合的停止分别见[空间并发测试](../../../server/studio/src/test/java/fun/fengwk/kkstudio/studio/ChatSpacePostgresIntegrationTest.java)。
 
 ## 执行期 CLI 与公开分支委派
 
@@ -67,24 +67,24 @@ sequenceDiagram
 
 | 触发源 | 源域短事务写入 | 领域事件与提交后清理 |
 | --- | --- | --- |
-| **账号停用 / 恢复** | 锁并更新账号状态（停用时更新授权代次并删除该账号的登录会话，恢复时写入 `reenabled_at`） | Environment 独立订阅账号停用通知并复核连接。停用发 `UserDisabled` → `@Order(20)` ChatSpace 通知刷新访问（保留定时任务和成员/共享行） → `@Order(40)` Harness 按相关账号状态和授权代次复核，仅停止失权的回合；恢复发 `PlatformAccountEnabledEvent` → ChatSpace 仅通知相关空间刷新（`chat_space_changed`）；两类账号事件均不修改闹钟 |
-| **空间归档 / 取消归档** | 更新 `chat_space.archived_at` 与版本，取消归档时记录 `unarchived_at` | 归档限制新增内容和执行，不撤销成员资格；仍可停止已有运行。定时任务到期时独立复核空间状态 |
+| **账号停用 / 恢复** | 锁并更新账号状态（停用时更新授权代次并删除该账号的登录会话，恢复时写入 `reenabled_at`） | Environment 独立订阅账号停用通知并复核连接。停用发 `UserDisabled` → `@Order(20)` ChatSpace 通知刷新访问（保留定时任务和成员/共享行） → `@Order(40)` Harness 按相关账号状态和授权代次复核，仅停止失权的回合；恢复发 `PlatformAccountEnabledEvent` → ChatSpace 仅通知相关空间刷新（`space_changed`）；两类账号事件均不修改闹钟 |
+| **空间归档 / 取消归档** | 更新 `space.archived_at` 与版本，取消归档时记录 `unarchived_at` | 归档限制新增内容和执行，不撤销成员资格；仍可停止已有运行。定时任务到期时独立复核空间状态 |
 | **Environment 删除** | 离线校验 + 物理删或软删清凭据 | 发 `AssetUnavailable(ENVIRONMENT)` → `@Order(20)` 删空间共享并关闭关联定时任务（`enabled=false`） → `@Order(40)` Harness 停回合与远端执行 |
 | **Agent 删除** | 入向子代理校验 + 物理删或软删清关联 | 发 `AssetUnavailable(AGENT)` → `@Order(20)` 删空间共享并关闭关联定时任务（`enabled=false`） → `@Order(40)` Harness 停回合 |
 | **移除子代理委派边** | 更新 `agent_subagent` | 发 `AgentDelegationRemoved` → `@Order(20)` 广播空间失效 → `@Order(40)` Harness 停依赖该边的运行 |
-| **移出成员 / 取消共享** | 锁单一 `chat_space`，删成员或共享边并关闭受影响定时任务 | 发 `ScopeAccessChanged` → `@Order(40)` Harness 停本空间失权回合、未应用命令与跨环境执行 |
+| **移出成员 / 取消共享** | 锁单一 `space`，删成员或共享边并关闭受影响定时任务 | 发 `ScopeAccessChanged` → `@Order(40)` Harness 停本空间失权回合、未应用命令与跨环境执行 |
 
 停用定时任务会移除对应的调度记录，保留定义和提交记录。即使重新取得使用资格，也要由定时任务创建者手动启用。
 
-**资产删除已提交，但节点在清理前退出怎么办？** 开启 `kk-studio.harness.runtime.workers-enabled` 的节点启动一分钟后开始[核对资产依赖](../../../server/apps/chat-space/src/main/java/fun/fengwk/kkstudio/chatspace/ChatSpaceAssetReconciliation.java)，每次结束后间隔一分钟再查。按 ID 分别取共享 Agent、共享环境、启用定时任务各最多 128 项，各自到末页后从头再查。续聊和分支定时任务检查会话绑定的环境。发现已软删除的资产时，逐个在短事务内删除残留共享、关闭相关定时任务并删除闹钟。其他节点已清理的无需再写；仅停用账号不会触发这种清理。完成一轮可能需要多次扫描。
+**资产删除已提交，但节点在清理前退出怎么办？** 开启 `kk-studio.harness.runtime.workers-enabled` 的节点启动一分钟后开始[核对资产依赖](../../../server/studio/src/main/java/fun/fengwk/kkstudio/studio/ChatSpaceAssetReconciliation.java)，每次结束后间隔一分钟再查。按 ID 分别取共享 Agent、共享环境、启用定时任务各最多 128 项，各自到末页后从头再查。续聊和分支定时任务检查会话绑定的环境。发现已软删除的资产时，逐个在短事务内删除残留共享、关闭相关定时任务并删除闹钟。其他节点已清理的无需再写；仅停用账号不会触发这种清理。完成一轮可能需要多次扫描。
 
 ## 实时失效通知
 
 新增成员、建立共享或切换归档状态时，ChatSpace 还会发出 `SharingChanged`。平台提交后据此安排成员环境的技能刷新。移出成员或撤回共享则通过 `ScopeAccessChanged` 触发刷新。两者都不同于下面用于提示重新读取状态的通知。
 
-- **`chat_space_access`**：撤权提交后经 `NotificationBus` 广播（载荷标明触发源，如 `disabled:<userId>`、`delete:environment:<id>`、`<spaceId>:member:<userId>`），提示中继授权服务复核、浏览器刷新访问状态。
-- **`chat_space_changed`**：目录、成员、共享与定时任务变动后以 `<spaceId>` 广播，驱动工作台更新。目录投影失去基线时重新订阅或通过 HTTP 取完整目录，不把提示当成顺序日志。
-- **`chat_space_trash_changed`**：移入垃圾箱、恢复或永久删除后提示空间 `OWNER` 刷新垃圾箱；收到提示不代表仍有资格，订阅与提取列表均检查当前角色。
+- **`space_access`**：撤权提交后经 `NotificationBus` 广播（载荷标明触发源，如 `disabled:<userId>`、`delete:environment:<id>`、`<spaceId>:member:<userId>`），提示中继授权服务复核、浏览器刷新访问状态。
+- **`space_changed`**：目录、成员、共享与定时任务变动后以 `<spaceId>` 广播，驱动工作台更新。目录投影失去基线时重新订阅或通过 HTTP 取完整目录，不把提示当成顺序日志。
+- **`space_trash_changed`**：移入垃圾箱、恢复或永久删除后提示空间 `OWNER` 刷新垃圾箱；收到提示不代表仍有资格，订阅与提取列表均检查当前角色。
 
 ## 参考文档
 

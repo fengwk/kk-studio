@@ -590,7 +590,7 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
         "update environment_connection set owner_authorization_epoch = 0 where environment_id = ?",
         env.value());
     jdbc.update(
-        "update studio_user set disabled_at = current_timestamp where id = (select owner_user_id from environment where id = ?)",
+        "update user_account set disabled_at = current_timestamp where id = (select owner_user_id from environment where id = ?)",
         env.value());
     assertTrue(
         store
@@ -598,7 +598,7 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
                 tx -> tx.work().claimNext(WorkTargetType.TOOL, UUID.randomUUID(), LEASE_30S, node1))
             .isEmpty());
     jdbc.update(
-        "update studio_user set disabled_at = null where id = (select owner_user_id from environment where id = ?)",
+        "update user_account set disabled_at = null where id = (select owner_user_id from environment where id = ?)",
         env.value());
 
     UUID leaseToken1 = UUID.randomUUID();

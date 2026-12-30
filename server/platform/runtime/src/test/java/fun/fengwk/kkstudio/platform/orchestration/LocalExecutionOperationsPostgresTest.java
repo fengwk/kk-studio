@@ -106,7 +106,7 @@ class LocalExecutionOperationsPostgresTest {
                         if (Boolean.TRUE.equals(
                             jdbc()
                                 .queryForObject(
-                                    "select disabled_at is not null from studio_user where id=?",
+                                    "select disabled_at is not null from user_account where id=?",
                                     Boolean.class,
                                     seed.actor()))) {
                           return Optional.empty();
@@ -162,11 +162,11 @@ class LocalExecutionOperationsPostgresTest {
                       .build())
               .getErrorCode());
       jdbc()
-          .update("update studio_user set disabled_at=current_timestamp where id=?", seed.actor());
+          .update("update user_account set disabled_at=current_timestamp where id=?", seed.actor());
       assertEquals(
           ExecutionErrorCode.EXECUTION_FORBIDDEN,
           operations.handle(environment, call).getErrorCode());
-      jdbc().update("update studio_user set disabled_at=null where id=?", seed.actor());
+      jdbc().update("update user_account set disabled_at=null where id=?", seed.actor());
       store.transaction(
           tx -> {
             tx.threads().lock(seed.threadId()).orElseThrow();

@@ -64,7 +64,7 @@ Server 的 Maven 依赖从上层指向下层（L5 → L1），但不能仅凭层
 | --- | --- |
 | 写入 | 只允许归属目录及其子目录。例如 `harness_*` 只由 `platform.harness.store` 写入 |
 | 跨包读取 Platform 表 | 读者也必须在 Platform 内，且读者层号 ≥ 归属层号。Work 和应用模块均不能直接读 Platform 表 |
-| 私有表 | 即使层号允许，也不得跨归属目录读 `builtin_model_*`、`local_*`、`login_session`、`snowflake_id_worker`、`system_identity` |
+| 私有表 | 即使层号允许，也不得跨归属目录读 `builtin_model_*`、`local_*`、`user_login_session`、`snowflake_id_worker`、`system_identity` |
 | 跨模块读取 `durable_work` | 只有 Platform L3 读模型可以直接关联，其他调用方走 Work 公开查询契约 |
 
 例如，认领后台任务时，由 Platform 在认领事务中查询本节点可服务的环境集合。Work 只按传入集合过滤任务的环境亲和性，不反查 Platform。

@@ -214,7 +214,7 @@ comment on column snowflake_id_worker.updated_at is '槽位创建或最近一次
 comment on column snowflake_id_worker.owner_token is '当前认领代次的随机 UUID，初始为空';
 comment on column snowflake_id_worker.until_ms is '发号时间窗的排他上界（Unix 毫秒），也是该槽下任最早可用毫秒';
 
-create table studio_user (
+create table user_account (
     id                   bigint          primary key check (id > 0),
     username             varchar(32)     not null unique,
     password_hash        varchar(256)    not null,
@@ -224,44 +224,44 @@ create table studio_user (
     authorization_epoch  bigint          not null default 0 check (authorization_epoch >= 0),
     created_at           timestamptz(3)  not null default current_timestamp,
     updated_at           timestamptz(3)  not null default current_timestamp,
-    constraint ck_studio_user_username check (username ~ '^[a-z0-9][a-z0-9._-]{0,31}$'),
-    constraint ck_studio_user_role check (role in ('ADMIN', 'USER'))
+    constraint ck_user_account_username check (username ~ '^[a-z0-9][a-z0-9._-]{0,31}$'),
+    constraint ck_user_account_role check (role in ('ADMIN', 'USER'))
 );
 
-comment on table studio_user is '账号凭据与授权状态';
-comment on column studio_user.id is '用户账号唯一标识';
-comment on column studio_user.username is '规范小写登录名';
-comment on column studio_user.password_hash is '加密后的口令哈希';
-comment on column studio_user.role is '系统角色：`ADMIN` 或 `USER`';
-comment on column studio_user.disabled_at is '停用时间（非空表示停用）';
-comment on column studio_user.reenabled_at is '最近一次从停用变为启用的时间，取数据库语句时间并截断到毫秒，仅用于判断定时任务触发点';
-comment on column studio_user.authorization_epoch is '最近一次从启用变为停用时分配的序号。恢复、重复停用和其他资料修改均保持原值';
-comment on column studio_user.created_at is '创建时间';
-comment on column studio_user.updated_at is '最近修改时间';
+comment on table user_account is '账号凭据与授权状态';
+comment on column user_account.id is '用户账号唯一标识';
+comment on column user_account.username is '规范小写登录名';
+comment on column user_account.password_hash is '加密后的口令哈希';
+comment on column user_account.role is '系统角色：`ADMIN` 或 `USER`';
+comment on column user_account.disabled_at is '停用时间（非空表示停用）';
+comment on column user_account.reenabled_at is '最近一次从停用变为启用的时间，取数据库语句时间并截断到毫秒，仅用于判断定时任务触发点';
+comment on column user_account.authorization_epoch is '最近一次从启用变为停用时分配的序号。恢复、重复停用和其他资料修改均保持原值';
+comment on column user_account.created_at is '创建时间';
+comment on column user_account.updated_at is '最近修改时间';
 
 alter table storage_upload
     add constraint fk_storage_upload_owner foreign key (owner_user_id)
-        references studio_user (id) on delete restrict;
+        references user_account (id) on delete restrict;
 
-create table login_session (
+create table user_login_session (
     token_hash  char(64)        primary key check (token_hash ~ '^[0-9a-f]{64}$'),
-    user_id     bigint          not null references studio_user (id) on delete restrict check (user_id > 0),
+    user_id     bigint          not null references user_account (id) on delete restrict check (user_id > 0),
     expires_at  timestamptz(3)  not null,
     created_at  timestamptz(3)  not null default current_timestamp
 );
 
-create index idx_login_session_user on login_session (user_id);
+create index idx_user_login_session_user on user_login_session (user_id);
 
-comment on table login_session is '账号登录令牌会话';
-comment on column login_session.token_hash is '会话令牌 SHA-256 小写十六进制摘要，不保存明文令牌';
-comment on column login_session.user_id is '所属账号 ID';
-comment on column login_session.expires_at is '会话过期时刻（默认 30 天）';
-comment on column login_session.created_at is '登录时间';
-comment on index idx_login_session_user is '按所属账号查找会话';
+comment on table user_login_session is '账号登录令牌会话';
+comment on column user_login_session.token_hash is '会话令牌 SHA-256 小写十六进制摘要，不保存明文令牌';
+comment on column user_login_session.user_id is '所属账号 ID';
+comment on column user_login_session.expires_at is '会话过期时刻（默认 30 天）';
+comment on column user_login_session.created_at is '登录时间';
+comment on index idx_user_login_session_user is '按所属账号查找会话';
 
 create table environment (
     id                       bigint          primary key check (id > 0),
-    owner_user_id            bigint          not null references studio_user (id) on delete restrict check (owner_user_id > 0),
+    owner_user_id            bigint          not null references user_account (id) on delete restrict check (owner_user_id > 0),
     name                     varchar(64)     not null,
     name_key                 text            generated always as (lower(btrim(normalize(name, NFKC)))) stored,
     description              varchar(512),
@@ -628,7 +628,7 @@ create table harness_thread (
         input_through_sequence < next_command_sequence
     ),
     constraint fk_harness_thread_yolo_user foreign key (yolo_enabled_by_user_id)
-        references studio_user (id) on delete restrict
+        references user_account (id) on delete restrict
 );
 
 create index idx_harness_thread_parent
@@ -691,7 +691,7 @@ create table harness_thread_command (
     thread_id             bigint          not null check (thread_id > 0),
     sequence              bigint          not null check (sequence > 0),
     kind                  varchar(32)     not null,
-    submitted_by_user_id  bigint          references studio_user (id) on delete restrict check (submitted_by_user_id > 0),
+    submitted_by_user_id  bigint          references user_account (id) on delete restrict check (submitted_by_user_id > 0),
     payload               jsonb           check (jsonb_typeof(payload) = 'object'),
     key_kind              varchar(24)     not null default 'EXTERNAL',
     idempotency_key       uuid            not null,
@@ -799,11 +799,11 @@ create table harness_control_authorization (
     constraint fk_harness_control_authorization_thread foreign key (session_id, thread_id)
         references harness_thread (session_id, id) on delete cascade deferrable initially deferred,
     constraint fk_harness_control_authorization_actor foreign key (actor_id)
-        references studio_user (id) on delete restrict,
+        references user_account (id) on delete restrict,
     constraint fk_harness_control_authorization_agent_owner foreign key (agent_owner_id)
-        references studio_user (id) on delete restrict,
+        references user_account (id) on delete restrict,
     constraint fk_harness_control_authorization_env_owner foreign key (environment_owner_id)
-        references studio_user (id) on delete restrict,
+        references user_account (id) on delete restrict,
     constraint ck_harness_control_authorization_delegation_path check (
         case when array_ndims(delegation_path) > 1 then false
             else array_position(delegation_path, null) is null and 0 < all (delegation_path)
@@ -835,13 +835,13 @@ comment on table harness_control_authorization is 'Platform 在接纳事务内�
 comment on column harness_control_authorization.control_id is '无外键：现有控制目标 ID（Java TurnIdentity.controlId），作为控制授权快照主键一次性创建后不可变';
 comment on column harness_control_authorization.session_id is '锚定原 Thread 所属 Session ID（与 thread_id 组成到 harness_thread(session_id,id) 的延迟外键，ON DELETE CASCADE）';
 comment on column harness_control_authorization.thread_id is '锚定原 Thread ID；同根压缩子 Thread 可复用该控制授权，跨 Session 或不同执行根不得借用';
-comment on column harness_control_authorization.actor_id is '冻结的发起操作人账号 ID（外键引用 studio_user），历史归属不随账号状态或 Thread 当前用户改写';
+comment on column harness_control_authorization.actor_id is '冻结的发起操作人账号 ID（外键引用 user_account），历史归属不随账号状态或 Thread 当前用户改写';
 comment on column harness_control_authorization.space_id is '无外键：冻结的空间 ID；不随 Thread 当前空间配置改写';
 comment on column harness_control_authorization.agent_id is '无外键：冻结的执行 Agent ID；资产可物理删除，不以强外键阻塞资产清理';
-comment on column harness_control_authorization.agent_owner_id is '冻结的 Agent 所有者账号 ID（外键引用 studio_user）';
+comment on column harness_control_authorization.agent_owner_id is '冻结的 Agent 所有者账号 ID（外键引用 user_account）';
 comment on column harness_control_authorization.driver_id is '无外键：冻结的 Driver 标识，非外部表引用';
 comment on column harness_control_authorization.environment_id is '无外键：冻结的有效目标 Environment ID；环境可删除或软删，由撤销校验而非外键拦截';
-comment on column harness_control_authorization.environment_owner_id is '冻结的环境所有者账号 ID（外键引用 studio_user）；与 environment_id 同时为空或同时非空';
+comment on column harness_control_authorization.environment_owner_id is '冻结的环境所有者账号 ID（外键引用 user_account）；与 environment_id 同时为空或同时非空';
 comment on column harness_control_authorization.cwd is '冻结的有效工作目录；placement 三项同时为空或同时非空';
 comment on column harness_control_authorization.delegation_path is '从根 Agent 到父 Agent 的不可变委派链 BIGINT 数组（不含当前执行 Agent）';
 comment on column harness_control_authorization.authorization_epoch is '冻结授权时的授权代次，只用于原有时点授权核验';
@@ -1417,7 +1417,7 @@ comment on index idx_session_blob_ref_blob is '按 blob 反向枚举持有它的
 create table temp_upload (
     id                   bigint          primary key check (id > 0),
     managed_entry_id     uuid            not null,
-    owner_user_id        bigint          not null references studio_user (id) on delete restrict check (owner_user_id > 0),
+    owner_user_id        bigint          not null references user_account (id) on delete restrict check (owner_user_id > 0),
     space_id             bigint          not null check (space_id > 0),
     target_session_id    bigint check (target_session_id > 0),
     target_thread_id     bigint check (target_thread_id > 0),
@@ -1500,7 +1500,7 @@ comment on index idx_temp_upload_archive_ref is '移除 Session Blob 引用时�
 
 create table provider (
     id                            bigint          primary key check (id > 0),
-    owner_user_id                 bigint          not null references studio_user (id) on delete restrict check (owner_user_id > 0),
+    owner_user_id                 bigint          not null references user_account (id) on delete restrict check (owner_user_id > 0),
     name                          varchar(64)     not null,
     name_key                      text            generated always as (lower(btrim(normalize(name, NFKC)))) stored,
     description                   text,
@@ -1553,7 +1553,7 @@ comment on column provider.updated_at is '最近修改时间';
 
 create table model (
     id                 bigint          primary key check (id > 0),
-    owner_user_id      bigint          not null references studio_user (id) on delete restrict check (owner_user_id > 0),
+    owner_user_id      bigint          not null references user_account (id) on delete restrict check (owner_user_id > 0),
     name               varchar(128)    not null,
     name_key           text            generated always as (lower(btrim(normalize(name, NFKC)))) stored,
     kind               varchar(16)     not null,
@@ -1643,7 +1643,7 @@ comment on column model_group_member.created_at is '创建时间';
 
 create table agent (
     id                bigint          primary key check (id > 0),
-    owner_user_id     bigint          not null references studio_user (id) on delete restrict check (owner_user_id > 0),
+    owner_user_id     bigint          not null references user_account (id) on delete restrict check (owner_user_id > 0),
     name              varchar(64)     not null,
     name_key          text            generated always as (lower(btrim(normalize(name, NFKC)))) stored,
     description       text,
@@ -1757,7 +1757,7 @@ comment on column agent_subagent.created_at is '创建时间';
 
 create table skill_repository (
     id             bigint          primary key check (id > 0),
-    owner_user_id  bigint          not null references studio_user (id) on delete restrict check (owner_user_id > 0),
+    owner_user_id  bigint          not null references user_account (id) on delete restrict check (owner_user_id > 0),
     repository     text            not null,
     branch         text            not null,
     access_token   varchar(4096),
@@ -1873,7 +1873,7 @@ comment on column model_group_cooldown.created_at is '创建时间';
 comment on column model_group_cooldown.updated_at is '最近更新时间';
 
 create table plugin_configuration (
-    owner_user_id  bigint          not null references studio_user (id) on delete restrict check (owner_user_id > 0),
+    owner_user_id  bigint          not null references user_account (id) on delete restrict check (owner_user_id > 0),
     plugin_id      varchar(64)     not null,
     config         json            not null,
     version        bigint          not null,
@@ -1902,7 +1902,7 @@ comment on column plugin_configuration.created_at is '创建时间';
 comment on column plugin_configuration.updated_at is '最近更新时间';
 
 create table plugin_credential (
-    owner_user_id        bigint          not null references studio_user (id) on delete restrict check (owner_user_id > 0),
+    owner_user_id        bigint          not null references user_account (id) on delete restrict check (owner_user_id > 0),
     plugin_id            varchar(64)     not null,
     payload              json            not null,
     auth_kind            varchar(16)     not null,
@@ -1981,7 +1981,7 @@ comment on column plugin_credential.created_at is '创建时间';
 comment on column plugin_credential.updated_at is '最近更新时间';
 
 create table plugin_auth_attempt (
-    owner_user_id   bigint          not null references studio_user (id) on delete restrict check (owner_user_id > 0),
+    owner_user_id   bigint          not null references user_account (id) on delete restrict check (owner_user_id > 0),
     plugin_id       varchar(64)     not null,
     nonce_hash      char(64)        not null,
     claim_hash      char(64),
@@ -2122,7 +2122,7 @@ create table local_thread_binding (
     created_at          timestamptz(3)  not null default current_timestamp,
     updated_at          timestamptz(3)  not null default current_timestamp,
     constraint fk_local_thread_binding_actor foreign key (actor_user_id)
-        references studio_user (id) on delete restrict,
+        references user_account (id) on delete restrict,
     constraint fk_local_thread_binding_agent foreign key (agent_id)
         references agent (id) on delete restrict,
     constraint fk_local_thread_binding_environment foreign key (environment_id)
@@ -2301,7 +2301,7 @@ comment on column local_subagent_item.updated_at is '最近更新时间';
 
 -- 5. Product tables: ChatSpace
 
-create table chat_space (
+create table space (
     id                   bigint          not null check (id > 0),
     title                varchar(256)    not null,
     default_for_user_id  bigint check (default_for_user_id > 0),
@@ -2310,99 +2310,99 @@ create table chat_space (
     version              bigint          not null default 0,
     created_at           timestamptz(3)  not null default current_timestamp,
     updated_at           timestamptz(3)  not null default current_timestamp,
-    constraint pk_chat_space primary key (id),
-    constraint uk_chat_space_default_user unique (default_for_user_id),
-    constraint fk_chat_space_default_user foreign key (default_for_user_id)
-        references studio_user (id) on delete restrict,
-    constraint ck_chat_space_title check (btrim(title) <> ''),
-    constraint ck_chat_space_version check (version >= 0),
-    constraint ck_chat_space_default_active check (default_for_user_id is null or archived_at is null)
+    constraint pk_space primary key (id),
+    constraint uk_space_default_user unique (default_for_user_id),
+    constraint fk_space_default_user foreign key (default_for_user_id)
+        references user_account (id) on delete restrict,
+    constraint ck_space_title check (btrim(title) <> ''),
+    constraint ck_space_version check (version >= 0),
+    constraint ck_space_default_active check (default_for_user_id is null or archived_at is null)
 );
 
-comment on table chat_space is 'ChatSpace 边界；归档不移除目录、资源或执行历史，默认空间不能归档';
-comment on column chat_space.id is 'ChatSpace ID，也是空间树的标识';
-comment on column chat_space.title is '空间名称';
-comment on column chat_space.default_for_user_id is '该用户唯一的默认空间；默认空间不可归档';
-comment on column chat_space.archived_at is '归档时间；为空表示活跃';
-comment on column chat_space.unarchived_at is '最近一次取消归档时间；从未取消归档时为空';
-comment on column chat_space.version is '空间配置版本，不因目录结构变化递增';
-comment on column chat_space.created_at is '创建时间';
-comment on column chat_space.updated_at is '更新时间';
+comment on table space is 'ChatSpace 边界；归档不移除目录、资源或执行历史，默认空间不能归档';
+comment on column space.id is 'ChatSpace ID，也是空间树的标识';
+comment on column space.title is '空间名称';
+comment on column space.default_for_user_id is '该用户唯一的默认空间；默认空间不可归档';
+comment on column space.archived_at is '归档时间；为空表示活跃';
+comment on column space.unarchived_at is '最近一次取消归档时间；从未取消归档时为空';
+comment on column space.version is '空间配置版本，不因目录结构变化递增';
+comment on column space.created_at is '创建时间';
+comment on column space.updated_at is '更新时间';
 
-create table chat_space_member (
+create table space_member (
     authorization_epoch bigint not null default nextval('studio_authorization_epoch'),
     space_id    bigint          not null check (space_id > 0),
     user_id     bigint          not null check (user_id > 0),
     role        varchar(16)     not null,
     created_at  timestamptz(3)  not null default current_timestamp,
     updated_at  timestamptz(3)  not null default current_timestamp,
-    constraint pk_chat_space_member primary key (space_id, user_id),
-    constraint fk_chat_space_member_space foreign key (space_id)
-        references chat_space (id) on delete restrict,
-    constraint fk_chat_space_member_user foreign key (user_id)
-        references studio_user (id) on delete restrict,
-    constraint ck_chat_space_member_role check (role in ('OWNER', 'MEMBER'))
+    constraint pk_space_member primary key (space_id, user_id),
+    constraint fk_space_member_space foreign key (space_id)
+        references space (id) on delete restrict,
+    constraint fk_space_member_user foreign key (user_id)
+        references user_account (id) on delete restrict,
+    constraint ck_space_member_role check (role in ('OWNER', 'MEMBER'))
 );
 
-create index idx_chat_space_member_user on chat_space_member (user_id, space_id);
+create index idx_space_member_user on space_member (user_id, space_id);
 
-comment on column chat_space_member.authorization_epoch is '本次加入时的授权序号，角色更新不改变序号';
-comment on table chat_space_member is 'ChatSpace 中的用户成员及角色；移除成员时级联清除该成员在空间中的分享关系';
-comment on column chat_space_member.space_id is '所属空间 ID';
-comment on column chat_space_member.user_id is '成员账号 ID';
-comment on column chat_space_member.role is '空间角色：`OWNER` 或 `MEMBER`';
-comment on column chat_space_member.created_at is '创建时间';
-comment on column chat_space_member.updated_at is '更新时间';
+comment on column space_member.authorization_epoch is '本次加入时的授权序号，角色更新不改变序号';
+comment on table space_member is 'ChatSpace 中的用户成员及角色；移除成员时级联清除该成员在空间中的分享关系';
+comment on column space_member.space_id is '所属空间 ID';
+comment on column space_member.user_id is '成员账号 ID';
+comment on column space_member.role is '空间角色：`OWNER` 或 `MEMBER`';
+comment on column space_member.created_at is '创建时间';
+comment on column space_member.updated_at is '更新时间';
 
-create table chat_space_environment (
+create table space_environment (
     authorization_epoch bigint not null default nextval('studio_authorization_epoch'),
     space_id           bigint          not null check (space_id > 0),
     environment_id     bigint          not null check (environment_id > 0),
     shared_by_user_id  bigint          not null check (shared_by_user_id > 0),
     created_at         timestamptz(3)  not null default current_timestamp,
-    constraint pk_chat_space_environment primary key (space_id, environment_id),
-    constraint fk_chat_space_environment_member foreign key (space_id, shared_by_user_id)
-        references chat_space_member (space_id, user_id) on delete cascade,
-    constraint fk_chat_space_environment_owner_asset foreign key (shared_by_user_id, environment_id)
+    constraint pk_space_environment primary key (space_id, environment_id),
+    constraint fk_space_environment_member foreign key (space_id, shared_by_user_id)
+        references space_member (space_id, user_id) on delete cascade,
+    constraint fk_space_environment_owner_asset foreign key (shared_by_user_id, environment_id)
         references environment (owner_user_id, id) on delete cascade
 );
 
-create index idx_chat_space_environment_asset
-    on chat_space_environment (environment_id, space_id);
-create index idx_chat_space_environment_sharer on chat_space_environment (space_id, shared_by_user_id);
+create index idx_space_environment_asset
+    on space_environment (environment_id, space_id);
+create index idx_space_environment_sharer on space_environment (space_id, shared_by_user_id);
 
-comment on column chat_space_environment.authorization_epoch is '本次环境共享建立时的授权序号';
-comment on table chat_space_environment is '空间成员向 ChatSpace 分享自有 Environment 的关系；取消分享、移除成员或资产归档及删除时清除';
-comment on column chat_space_environment.space_id is '共享目标空间 ID';
-comment on column chat_space_environment.environment_id is '被共享的 Environment ID';
-comment on column chat_space_environment.shared_by_user_id is '分享人账号 ID（复合外键同时校验成员身份与环境所有权）';
-comment on column chat_space_environment.created_at is '创建时间';
+comment on column space_environment.authorization_epoch is '本次环境共享建立时的授权序号';
+comment on table space_environment is '空间成员向 ChatSpace 分享自有 Environment 的关系；取消分享、移除成员或资产归档及删除时清除';
+comment on column space_environment.space_id is '共享目标空间 ID';
+comment on column space_environment.environment_id is '被共享的 Environment ID';
+comment on column space_environment.shared_by_user_id is '分享人账号 ID（复合外键同时校验成员身份与环境所有权）';
+comment on column space_environment.created_at is '创建时间';
 
-create table chat_space_agent (
+create table space_agent (
     authorization_epoch bigint not null default nextval('studio_authorization_epoch'),
     space_id           bigint          not null check (space_id > 0),
     agent_id           bigint          not null check (agent_id > 0),
     shared_by_user_id  bigint          not null check (shared_by_user_id > 0),
     created_at         timestamptz(3)  not null default current_timestamp,
-    constraint pk_chat_space_agent primary key (space_id, agent_id),
-    constraint fk_chat_space_agent_member foreign key (space_id, shared_by_user_id)
-        references chat_space_member (space_id, user_id) on delete cascade,
-    constraint fk_chat_space_agent_owner_asset foreign key (shared_by_user_id, agent_id)
+    constraint pk_space_agent primary key (space_id, agent_id),
+    constraint fk_space_agent_member foreign key (space_id, shared_by_user_id)
+        references space_member (space_id, user_id) on delete cascade,
+    constraint fk_space_agent_owner_asset foreign key (shared_by_user_id, agent_id)
         references agent (owner_user_id, id) on delete cascade
 );
 
-create index idx_chat_space_agent_asset on chat_space_agent (agent_id, space_id);
-create index idx_chat_space_agent_sharer on chat_space_agent (space_id, shared_by_user_id);
+create index idx_space_agent_asset on space_agent (agent_id, space_id);
+create index idx_space_agent_sharer on space_agent (space_id, shared_by_user_id);
 
-comment on column chat_space_agent.authorization_epoch is '本次 Agent 共享建立时的授权序号';
-comment on table chat_space_agent is '空间成员向 ChatSpace 分享自有 Agent 的关系；取消分享、移除成员或资产归档及删除时清除';
-comment on column chat_space_agent.space_id is '共享目标空间 ID';
-comment on column chat_space_agent.agent_id is '被共享的 Agent ID';
-comment on column chat_space_agent.shared_by_user_id is '分享人账号 ID（复合外键同时校验成员身份与 Agent 所有权）';
-comment on column chat_space_agent.created_at is '创建时间';
+comment on column space_agent.authorization_epoch is '本次 Agent 共享建立时的授权序号';
+comment on table space_agent is '空间成员向 ChatSpace 分享自有 Agent 的关系；取消分享、移除成员或资产归档及删除时清除';
+comment on column space_agent.space_id is '共享目标空间 ID';
+comment on column space_agent.agent_id is '被共享的 Agent ID';
+comment on column space_agent.shared_by_user_id is '分享人账号 ID（复合外键同时校验成员身份与 Agent 所有权）';
+comment on column space_agent.created_at is '创建时间';
 
 -- 公开根执行控制之间的显式委派关联：只记录控制标识与目标命令坐标，不新增 Run/Task 生命周期实体。
-create table chat_space_delegation (
+create table space_delegation (
     source_control_id  bigint          not null check (source_control_id > 0),
     command_key        uuid            not null,
     request_hash       char(64)        not null,
@@ -2415,38 +2415,38 @@ create table chat_space_delegation (
     starts_control     boolean         not null,
     created_at         timestamptz(3)  not null default current_timestamp,
     primary key (source_control_id, command_key),
-    constraint uk_chat_space_delegation_target_command unique (target_thread_id, target_sequence),
-    constraint ck_chat_space_delegation_request_hash check (request_hash ~ '^[0-9a-f]{64}$'),
-    constraint fk_chat_space_delegation_source_thread foreign key (source_thread_id)
+    constraint uk_space_delegation_target_command unique (target_thread_id, target_sequence),
+    constraint ck_space_delegation_request_hash check (request_hash ~ '^[0-9a-f]{64}$'),
+    constraint fk_space_delegation_source_thread foreign key (source_thread_id)
         references harness_thread (id) on delete set null,
-    constraint fk_chat_space_delegation_actor foreign key (actor_user_id)
-        references studio_user (id) on delete cascade,
-    constraint fk_chat_space_delegation_space foreign key (space_id)
-        references chat_space (id) on delete cascade,
-    constraint fk_chat_space_delegation_target_command foreign key (target_thread_id, target_sequence)
+    constraint fk_space_delegation_actor foreign key (actor_user_id)
+        references user_account (id) on delete cascade,
+    constraint fk_space_delegation_space foreign key (space_id)
+        references space (id) on delete cascade,
+    constraint fk_space_delegation_target_command foreign key (target_thread_id, target_sequence)
         references harness_thread_command (thread_id, sequence) on delete cascade,
-    constraint fk_chat_space_delegation_target_control foreign key (target_control_id)
+    constraint fk_space_delegation_target_control foreign key (target_control_id)
         references harness_control_authorization (control_id) on delete cascade
 );
 
-create index idx_chat_space_delegation_target_control on chat_space_delegation (target_control_id);
-create index idx_chat_space_delegation_source_thread on chat_space_delegation (source_thread_id);
-create index idx_chat_space_delegation_space on chat_space_delegation (space_id);
+create index idx_space_delegation_target_control on space_delegation (target_control_id);
+create index idx_space_delegation_source_thread on space_delegation (source_thread_id);
+create index idx_space_delegation_space on space_delegation (space_id);
 
-comment on table chat_space_delegation is '同空间公开根执行控制之间的显式委派控制关联（按来源控制标识关联目标命令与目标控制标识）';
-comment on column chat_space_delegation.source_control_id is '无外键：来源控制删除后仍须保留委派记录，防止目标继续派发';
-comment on column chat_space_delegation.command_key is '委派指令幂等键（--key），在同一来源控制内唯一';
-comment on column chat_space_delegation.request_hash is '委派请求参数哈希；精确重放要求与首次请求完全一致';
-comment on column chat_space_delegation.source_thread_id is '来源公开根 Thread ID；来源深删时置空并保留委派链记录，避免仍在运行的目标控制绕过递归限制';
-comment on column chat_space_delegation.actor_user_id is '发起委派并获授权的账号 ID';
-comment on column chat_space_delegation.space_id is '委派约束空间 ID（来源与目标必须同属该空间）';
-comment on column chat_space_delegation.target_thread_id is '目标公开根 Thread ID';
-comment on column chat_space_delegation.target_sequence is '已派发目标命令序号；与目标 Thread 共同唯一归属一条委派记录';
-comment on column chat_space_delegation.target_control_id is '目标命令所属控制标识';
-comment on column chat_space_delegation.starts_control is '本次指令是否新建目标执行控制；仅新建控制的派发授权停止该控制，append 不授权';
-comment on column chat_space_delegation.created_at is '创建时间';
+comment on table space_delegation is '同空间公开根执行控制之间的显式委派控制关联（按来源控制标识关联目标命令与目标控制标识）';
+comment on column space_delegation.source_control_id is '无外键：来源控制删除后仍须保留委派记录，防止目标继续派发';
+comment on column space_delegation.command_key is '委派指令幂等键（--key），在同一来源控制内唯一';
+comment on column space_delegation.request_hash is '委派请求参数哈希；精确重放要求与首次请求完全一致';
+comment on column space_delegation.source_thread_id is '来源公开根 Thread ID；来源深删时置空并保留委派链记录，避免仍在运行的目标控制绕过递归限制';
+comment on column space_delegation.actor_user_id is '发起委派并获授权的账号 ID';
+comment on column space_delegation.space_id is '委派约束空间 ID（来源与目标必须同属该空间）';
+comment on column space_delegation.target_thread_id is '目标公开根 Thread ID';
+comment on column space_delegation.target_sequence is '已派发目标命令序号；与目标 Thread 共同唯一归属一条委派记录';
+comment on column space_delegation.target_control_id is '目标命令所属控制标识';
+comment on column space_delegation.starts_control is '本次指令是否新建目标执行控制；仅新建控制的派发授权停止该控制，append 不授权';
+comment on column space_delegation.created_at is '创建时间';
 
-create table chat_space_group (
+create table space_folder (
     id               bigint          not null check (id > 0),
     space_id         bigint          not null check (space_id > 0),
     parent_group_id  bigint check (parent_group_id > 0),
@@ -2456,36 +2456,36 @@ create table chat_space_group (
     position         integer,
     created_at       timestamptz(3)  not null default current_timestamp,
     updated_at       timestamptz(3)  not null default current_timestamp,
-    constraint pk_chat_space_group primary key (id),
-    constraint uk_chat_space_group_space_id unique (space_id, id),
-    constraint fk_chat_space_group_space foreign key (space_id)
-        references chat_space (id) on delete restrict,
-    constraint fk_chat_space_group_parent foreign key (space_id, parent_group_id)
-        references chat_space_group (space_id, id) on delete restrict,
-    constraint uk_chat_space_group_name unique nulls not distinct
+    constraint pk_space_folder primary key (id),
+    constraint uk_space_folder_space_id unique (space_id, id),
+    constraint fk_space_folder_space foreign key (space_id)
+        references space (id) on delete restrict,
+    constraint fk_space_folder_parent foreign key (space_id, parent_group_id)
+        references space_folder (space_id, id) on delete restrict,
+    constraint uk_space_folder_name unique nulls not distinct
         (space_id, parent_group_id, kind, name_key),
-    constraint uk_chat_space_group_position unique nulls not distinct
+    constraint uk_space_folder_position unique nulls not distinct
         (space_id, parent_group_id, kind, position) deferrable initially deferred,
-    constraint ck_chat_space_group_parent check (parent_group_id is distinct from id),
-    constraint ck_chat_space_group_name check (btrim(name) <> '' and name_key <> ''),
-    constraint ck_chat_space_group_kind check (
+    constraint ck_space_folder_parent check (parent_group_id is distinct from id),
+    constraint ck_space_folder_name check (btrim(name) <> '' and name_key <> ''),
+    constraint ck_space_folder_kind check (
         (kind = 'NORMAL' and parent_group_id is not null and position is not null and position >= 0) or
         (kind in ('ROOT', 'TRASH') and parent_group_id is null and position is null)
     )
 );
 
-comment on table chat_space_group is '空间目录分组；跨空间父关系由复合外键禁止，跨父级移动持 ROOT 锁校验无环';
-comment on column chat_space_group.id is '分组 ID';
-comment on column chat_space_group.space_id is '所属 ChatSpace';
-comment on column chat_space_group.parent_group_id is '同一空间的父分组；仅 ROOT 和 TRASH 无父级';
-comment on column chat_space_group.kind is 'ROOT 普通目录根；TRASH 垃圾箱；NORMAL 普通分组';
-comment on column chat_space_group.name is '分组名称';
-comment on column chat_space_group.name_key is '同级名称键：lower(btrim(normalize(name, NFKC)))';
-comment on column chat_space_group.position is '同级分组中从零开始的顺序';
-comment on column chat_space_group.created_at is '创建时间';
-comment on column chat_space_group.updated_at is '更新时间';
+comment on table space_folder is '空间目录分组；跨空间父关系由复合外键禁止，跨父级移动持 ROOT 锁校验无环';
+comment on column space_folder.id is '分组 ID';
+comment on column space_folder.space_id is '所属 ChatSpace';
+comment on column space_folder.parent_group_id is '同一空间的父分组；仅 ROOT 和 TRASH 无父级';
+comment on column space_folder.kind is 'ROOT 普通目录根；TRASH 垃圾箱；NORMAL 普通分组';
+comment on column space_folder.name is '分组名称';
+comment on column space_folder.name_key is '同级名称键：lower(btrim(normalize(name, NFKC)))';
+comment on column space_folder.position is '同级分组中从零开始的顺序';
+comment on column space_folder.created_at is '创建时间';
+comment on column space_folder.updated_at is '更新时间';
 
-create table chat_space_creation (
+create table space_creation (
     space_id              bigint          not null check (space_id > 0),
     actor_user_id         bigint          not null check (actor_user_id > 0),
     kind                  varchar(16)     not null,
@@ -2504,16 +2504,16 @@ create table chat_space_creation (
     state                  varchar(16)     not null,
     created_at             timestamptz(3)  not null default current_timestamp,
     updated_at             timestamptz(3)  not null default current_timestamp,
-    constraint pk_chat_space_creation primary key (space_id, actor_user_id, kind, scope_id, request_key),
-    constraint uk_chat_space_creation_thread unique (thread_id),
-    constraint ck_chat_space_creation_kind check (kind in ('SESSION', 'FORK', 'BRANCH', 'SCHEDULE')),
-    constraint ck_chat_space_creation_scope check (kind not in ('SESSION', 'FORK') or scope_id = space_id),
-    constraint ck_chat_space_creation_state check (state in ('PREPARING', 'ACCEPTED', 'ABORTED', 'DELETED')),
-    constraint ck_chat_space_creation_lease check (
+    constraint pk_space_creation primary key (space_id, actor_user_id, kind, scope_id, request_key),
+    constraint uk_space_creation_thread unique (thread_id),
+    constraint ck_space_creation_kind check (kind in ('SESSION', 'FORK', 'BRANCH', 'SCHEDULE')),
+    constraint ck_space_creation_scope check (kind not in ('SESSION', 'FORK') or scope_id = space_id),
+    constraint ck_space_creation_state check (state in ('PREPARING', 'ACCEPTED', 'ABORTED', 'DELETED')),
+    constraint ck_space_creation_lease check (
         (state = 'PREPARING' and owner_token is not null and lease_until is not null) or
         (state <> 'PREPARING' and owner_token is null and lease_until is null)
     ),
-    constraint ck_chat_space_creation_checkout check (
+    constraint ck_space_creation_checkout check (
         (checkout_environment_id is null and checkout_daemon_instance_id is null and
          checkout_source_head is null and checkout_from_commit is null and checkout_current_files is null) or
         (state = 'PREPARING' and checkout_environment_id is not null and
@@ -2522,32 +2522,32 @@ create table chat_space_creation (
          (kind not in ('FORK', 'BRANCH') or checkout_source_head is not null) and
          (not checkout_current_files or checkout_source_head is not null and checkout_from_commit is not null))
     ),
-    constraint fk_chat_space_creation_actor foreign key (actor_user_id) references studio_user (id) on delete restrict,
-    constraint fk_chat_space_creation_space foreign key (space_id) references chat_space (id) on delete restrict
+    constraint fk_space_creation_actor foreign key (actor_user_id) references user_account (id) on delete restrict,
+    constraint fk_space_creation_space foreign key (space_id) references space (id) on delete restrict
 );
-create index idx_chat_space_creation_preparing_lease on chat_space_creation (lease_until) where state = 'PREPARING';
-create index idx_chat_space_creation_session on chat_space_creation (session_id) where state = 'ACCEPTED';
-comment on table chat_space_creation is '跨事务创建预约与结果墓碑；保留首次目标，重放不重新准备宿主';
-comment on column chat_space_creation.space_id is '目标空间';
-comment on column chat_space_creation.actor_user_id is '创建请求账号';
-comment on column chat_space_creation.kind is '会话、Fork、分支或定时任务';
-comment on column chat_space_creation.scope_id is '无外键：按创建种类指向目标空间、来源 Thread 或定时任务，来源删除后仍保留请求作用域';
-comment on column chat_space_creation.request_key is '作用域内请求键';
-comment on column chat_space_creation.request_hash is '规范请求 SHA-256 摘要';
-comment on column chat_space_creation.session_id is '无外键：接纳前预留或复用的 Session ID，永久删除后保留墓碑';
-comment on column chat_space_creation.thread_id is '无外键：接纳前首次预留的目标 Thread ID，永久删除后保留墓碑';
-comment on column chat_space_creation.owner_token is '准备持有者的随机票据';
-comment on column chat_space_creation.lease_until is '准备租期上界；过期不能自动重做';
-comment on column chat_space_creation.checkout_environment_id is '无外键：准备时托管目标环境，环境撤除后仍保留未知证据';
-comment on column chat_space_creation.checkout_daemon_instance_id is '无外键：准备时受信 Daemon 代次，只用于同代核实，不绑定连接行生命周期';
-comment on column chat_space_creation.checkout_source_head is '准备时来源头；无外键：保留历史证据，不绑定来源条目生命周期';
-comment on column chat_space_creation.checkout_from_commit is '发出托管 checkout 时选定的提交；非从版本分叉时为空';
-comment on column chat_space_creation.checkout_current_files is '是否按当前文件快照准备，接纳时仍需复核来源空闲';
-comment on column chat_space_creation.state is '准备中、已接纳、已终止、已永久删除';
-comment on column chat_space_creation.created_at is '预约时间';
-comment on column chat_space_creation.updated_at is '状态更新时间';
+create index idx_space_creation_preparing_lease on space_creation (lease_until) where state = 'PREPARING';
+create index idx_space_creation_session on space_creation (session_id) where state = 'ACCEPTED';
+comment on table space_creation is '跨事务创建预约与结果墓碑；保留首次目标，重放不重新准备宿主';
+comment on column space_creation.space_id is '目标空间';
+comment on column space_creation.actor_user_id is '创建请求账号';
+comment on column space_creation.kind is '会话、Fork、分支或定时任务';
+comment on column space_creation.scope_id is '无外键：按创建种类指向目标空间、来源 Thread 或定时任务，来源删除后仍保留请求作用域';
+comment on column space_creation.request_key is '作用域内请求键';
+comment on column space_creation.request_hash is '规范请求 SHA-256 摘要';
+comment on column space_creation.session_id is '无外键：接纳前预留或复用的 Session ID，永久删除后保留墓碑';
+comment on column space_creation.thread_id is '无外键：接纳前首次预留的目标 Thread ID，永久删除后保留墓碑';
+comment on column space_creation.owner_token is '准备持有者的随机票据';
+comment on column space_creation.lease_until is '准备租期上界；过期不能自动重做';
+comment on column space_creation.checkout_environment_id is '无外键：准备时托管目标环境，环境撤除后仍保留未知证据';
+comment on column space_creation.checkout_daemon_instance_id is '无外键：准备时受信 Daemon 代次，只用于同代核实，不绑定连接行生命周期';
+comment on column space_creation.checkout_source_head is '准备时来源头；无外键：保留历史证据，不绑定来源条目生命周期';
+comment on column space_creation.checkout_from_commit is '发出托管 checkout 时选定的提交；非从版本分叉时为空';
+comment on column space_creation.checkout_current_files is '是否按当前文件快照准备，接纳时仍需复核来源空闲';
+comment on column space_creation.state is '准备中、已接纳、已终止、已永久删除';
+comment on column space_creation.created_at is '预约时间';
+comment on column space_creation.updated_at is '状态更新时间';
 
-create table chat_space_session (
+create table space_session (
     session_id            bigint          not null check (session_id > 0),
     space_id              bigint          not null check (space_id > 0),
     group_id              bigint          not null check (group_id > 0),
@@ -2558,45 +2558,45 @@ create table chat_space_session (
     created_by_user_id    bigint          not null check (created_by_user_id > 0),
     created_at            timestamptz(3)  not null default current_timestamp,
     updated_at            timestamptz(3)  not null default current_timestamp,
-    constraint pk_chat_space_session primary key (session_id),
-    constraint uk_chat_space_session_space unique (space_id, session_id),
-    constraint uk_chat_space_session_mode unique (session_id, workspace_mode),
-    constraint fk_chat_space_session_space foreign key (space_id)
-        references chat_space (id) on delete restrict,
-    constraint fk_chat_space_session_group foreign key (space_id, group_id)
-        references chat_space_group (space_id, id) on delete restrict,
-    constraint fk_chat_space_session_session foreign key (session_id)
+    constraint pk_space_session primary key (session_id),
+    constraint uk_space_session_space unique (space_id, session_id),
+    constraint uk_space_session_mode unique (session_id, workspace_mode),
+    constraint fk_space_session_space foreign key (space_id)
+        references space (id) on delete restrict,
+    constraint fk_space_session_group foreign key (space_id, group_id)
+        references space_folder (space_id, id) on delete restrict,
+    constraint fk_space_session_session foreign key (session_id)
         references harness_session (id) on delete restrict,
-    constraint fk_chat_space_session_environment foreign key (environment_id)
+    constraint fk_space_session_environment foreign key (environment_id)
         references environment (id) on delete restrict,
-    constraint fk_chat_space_session_creator foreign key (created_by_user_id)
-        references studio_user (id) on delete restrict,
-    constraint uk_chat_space_session_position unique nulls not distinct
+    constraint fk_space_session_creator foreign key (created_by_user_id)
+        references user_account (id) on delete restrict,
+    constraint uk_space_session_position unique nulls not distinct
         (space_id, group_id, position) deferrable initially deferred,
-    constraint ck_chat_space_session_cwd check (
+    constraint ck_space_session_cwd check (
         (workspace_mode = 'MANAGED' and cwd is null) or
         (workspace_mode = 'EXISTING' and cwd is not null and btrim(cwd) <> '')
     ),
-    constraint ck_chat_space_session_workspace_mode check (workspace_mode in ('MANAGED', 'EXISTING')),
-    constraint ck_chat_space_session_position check (position >= 0)
+    constraint ck_space_session_workspace_mode check (workspace_mode in ('MANAGED', 'EXISTING')),
+    constraint ck_space_session_position check (position >= 0)
 );
 
-create index idx_chat_space_session_environment
-    on chat_space_session (environment_id, session_id);
+create index idx_space_session_environment
+    on space_session (environment_id, session_id);
 
-comment on table chat_space_session is 'Session 在空间中的唯一放置；标题保留在 Session';
-comment on column chat_space_session.session_id is '所属 Session ID';
-comment on column chat_space_session.space_id is '所属 ChatSpace';
-comment on column chat_space_session.group_id is '同一空间内的实际分组，根级指向 ROOT';
-comment on column chat_space_session.position is '分组内 Session 序列中从零开始的顺序';
-comment on column chat_space_session.environment_id is 'Session 创建时绑定的环境；删除被引用的环境受限';
-comment on column chat_space_session.cwd is 'EXISTING 绑定的共享工作目录；MANAGED 恒为 NULL，实际目录按公开 Thread 记录';
-comment on column chat_space_session.workspace_mode is '目录模式：MANAGED 托管分支目录，EXISTING 共享已有目录';
-comment on column chat_space_session.created_by_user_id is '创建该放置的账号';
-comment on column chat_space_session.created_at is '创建时间';
-comment on column chat_space_session.updated_at is '更新时间';
+comment on table space_session is 'Session 在空间中的唯一放置；标题保留在 Session';
+comment on column space_session.session_id is '所属 Session ID';
+comment on column space_session.space_id is '所属 ChatSpace';
+comment on column space_session.group_id is '同一空间内的实际分组，根级指向 ROOT';
+comment on column space_session.position is '分组内 Session 序列中从零开始的顺序';
+comment on column space_session.environment_id is 'Session 创建时绑定的环境；删除被引用的环境受限';
+comment on column space_session.cwd is 'EXISTING 绑定的共享工作目录；MANAGED 恒为 NULL，实际目录按公开 Thread 记录';
+comment on column space_session.workspace_mode is '目录模式：MANAGED 托管分支目录，EXISTING 共享已有目录';
+comment on column space_session.created_by_user_id is '创建该放置的账号';
+comment on column space_session.created_at is '创建时间';
+comment on column space_session.updated_at is '更新时间';
 
-create table chat_space_trash_confirmation (
+create table space_trash_confirmation (
     space_id             bigint    not null check (space_id > 0),
     session_id           bigint    not null check (session_id > 0),
     actor_id             bigint    not null check (actor_id > 0),
@@ -2605,24 +2605,24 @@ create table chat_space_trash_confirmation (
     placed_session_ids   bigint[]         not null check (cardinality(placed_session_ids) > 0 and 0 < all(placed_session_ids) and array_position(placed_session_ids, null) is null),
     created_at           timestamptz(3)   not null default current_timestamp,
     updated_at           timestamptz(3)   not null default current_timestamp,
-    constraint pk_chat_space_trash_confirmation primary key (space_id, actor_id, session_id),
-    constraint fk_chat_space_trash_confirmation_placement foreign key (space_id, session_id)
-        references chat_space_session (space_id, session_id) on delete cascade,
-    constraint fk_chat_space_trash_confirmation_member foreign key (space_id, actor_id)
-        references chat_space_member (space_id, user_id) on delete cascade
+    constraint pk_space_trash_confirmation primary key (space_id, actor_id, session_id),
+    constraint fk_space_trash_confirmation_placement foreign key (space_id, session_id)
+        references space_session (space_id, session_id) on delete cascade,
+    constraint fk_space_trash_confirmation_member foreign key (space_id, actor_id)
+        references space_member (space_id, user_id) on delete cascade
 );
 
-comment on table chat_space_trash_confirmation is 'Owner 对当前垃圾箱会话删除范围的待提交确认';
-comment on column chat_space_trash_confirmation.space_id is '所属 ChatSpace';
-comment on column chat_space_trash_confirmation.session_id is '待删除的主会话';
-comment on column chat_space_trash_confirmation.actor_id is '请求确认的空间 Owner';
-comment on column chat_space_trash_confirmation.token is '本次确认的随机令牌';
-comment on column chat_space_trash_confirmation.scope_hash is '待删除会话和执行分支的范围摘要';
-comment on column chat_space_trash_confirmation.placed_session_ids is '删除范围内独立放置的会话 ID，用于恢复时撤销确认';
-comment on column chat_space_trash_confirmation.created_at is '创建时间';
-comment on column chat_space_trash_confirmation.updated_at is '更新时间';
+comment on table space_trash_confirmation is 'Owner 对当前垃圾箱会话删除范围的待提交确认';
+comment on column space_trash_confirmation.space_id is '所属 ChatSpace';
+comment on column space_trash_confirmation.session_id is '待删除的主会话';
+comment on column space_trash_confirmation.actor_id is '请求确认的空间 Owner';
+comment on column space_trash_confirmation.token is '本次确认的随机令牌';
+comment on column space_trash_confirmation.scope_hash is '待删除会话和执行分支的范围摘要';
+comment on column space_trash_confirmation.placed_session_ids is '删除范围内独立放置的会话 ID，用于恢复时撤销确认';
+comment on column space_trash_confirmation.created_at is '创建时间';
+comment on column space_trash_confirmation.updated_at is '更新时间';
 
-create table chat_space_rebuild_confirmation (
+create table space_rebuild_confirmation (
     space_id    bigint not null check (space_id > 0),
     actor_id    bigint not null check (actor_id > 0),
     session_id  bigint not null check (session_id > 0),
@@ -2632,57 +2632,57 @@ create table chat_space_rebuild_confirmation (
     expires_at  timestamptz not null,
     created_at  timestamptz(3) not null default current_timestamp,
     updated_at  timestamptz(3) not null default current_timestamp,
-    constraint pk_chat_space_rebuild_confirmation primary key (space_id, actor_id, session_id),
-    constraint fk_chat_space_rebuild_confirmation_member foreign key (space_id, actor_id)
-        references chat_space_member (space_id, user_id) on delete cascade,
-    constraint fk_chat_space_rebuild_confirmation_thread foreign key (session_id, thread_id)
+    constraint pk_space_rebuild_confirmation primary key (space_id, actor_id, session_id),
+    constraint fk_space_rebuild_confirmation_member foreign key (space_id, actor_id)
+        references space_member (space_id, user_id) on delete cascade,
+    constraint fk_space_rebuild_confirmation_thread foreign key (session_id, thread_id)
         references harness_thread (session_id, id) on delete cascade
 );
 
-create index idx_chat_space_rebuild_confirmation_thread on chat_space_rebuild_confirmation (session_id, thread_id);
+create index idx_space_rebuild_confirmation_thread on space_rebuild_confirmation (session_id, thread_id);
 
-comment on table chat_space_rebuild_confirmation is 'Owner 对托管会话工作区重建的单次确认，每个会话仅保留该操作者最近一次预览';
-comment on column chat_space_rebuild_confirmation.space_id is '所属空间';
-comment on column chat_space_rebuild_confirmation.actor_id is '发起重建预览的 Owner';
-comment on column chat_space_rebuild_confirmation.session_id is '受重建影响的会话';
-comment on column chat_space_rebuild_confirmation.thread_id is '发起重建的目标分支';
-comment on column chat_space_rebuild_confirmation.token is '随机单次确认令牌';
-comment on column chat_space_rebuild_confirmation.scope_hash is '宿主、工作区状态与公开分支范围摘要';
-comment on column chat_space_rebuild_confirmation.expires_at is '数据库时钟计算的确认截止时间';
-comment on column chat_space_rebuild_confirmation.created_at is '创建时间';
-comment on column chat_space_rebuild_confirmation.updated_at is '最近一次预览更新时间';
+comment on table space_rebuild_confirmation is 'Owner 对托管会话工作区重建的单次确认，每个会话仅保留该操作者最近一次预览';
+comment on column space_rebuild_confirmation.space_id is '所属空间';
+comment on column space_rebuild_confirmation.actor_id is '发起重建预览的 Owner';
+comment on column space_rebuild_confirmation.session_id is '受重建影响的会话';
+comment on column space_rebuild_confirmation.thread_id is '发起重建的目标分支';
+comment on column space_rebuild_confirmation.token is '随机单次确认令牌';
+comment on column space_rebuild_confirmation.scope_hash is '宿主、工作区状态与公开分支范围摘要';
+comment on column space_rebuild_confirmation.expires_at is '数据库时钟计算的确认截止时间';
+comment on column space_rebuild_confirmation.created_at is '创建时间';
+comment on column space_rebuild_confirmation.updated_at is '最近一次预览更新时间';
 
-create table chat_space_thread_workspace (
+create table space_thread_workspace (
     session_id            bigint          not null check (session_id > 0),
     thread_id             bigint          not null check (thread_id > 0),
     cwd                   text            not null,
     initial_commit        text            not null,
     created_at            timestamptz(3)  not null default current_timestamp,
     workspace_mode        varchar(16)     generated always as ('MANAGED'::varchar(16)) stored,
-    constraint pk_chat_space_thread_workspace primary key (thread_id),
-    constraint fk_chat_space_thread_workspace_session foreign key (session_id, workspace_mode)
-        references chat_space_session (session_id, workspace_mode) on delete cascade,
+    constraint pk_space_thread_workspace primary key (thread_id),
+    constraint fk_space_thread_workspace_session foreign key (session_id, workspace_mode)
+        references space_session (session_id, workspace_mode) on delete cascade,
     -- 同 Session 复合引用并随 Harness Thread 深删清理
-    constraint fk_chat_space_thread_workspace_thread foreign key (session_id, thread_id)
+    constraint fk_space_thread_workspace_thread foreign key (session_id, thread_id)
         references harness_thread (session_id, id) on delete cascade,
-    constraint ck_chat_space_thread_workspace_cwd check (btrim(cwd) <> ''),
-    constraint ck_chat_space_thread_workspace_commit check (
+    constraint ck_space_thread_workspace_cwd check (btrim(cwd) <> ''),
+    constraint ck_space_thread_workspace_commit check (
         initial_commit ~ '^([0-9a-f]{40}|[0-9a-f]{64})$'
     )
 );
 
-create index idx_chat_space_thread_workspace_session
-    on chat_space_thread_workspace (session_id, thread_id);
+create index idx_space_thread_workspace_session
+    on space_thread_workspace (session_id, thread_id);
 
-comment on table chat_space_thread_workspace is 'MANAGED Session 各公开根 Thread 的实际托管工作目录与初始文件版本';
-comment on column chat_space_thread_workspace.session_id is '所属 Session ID；与 Thread 复合外键强制同 Session';
-comment on column chat_space_thread_workspace.thread_id is '公开根 Thread ID；每个 Thread 一棵托管工作树';
-comment on column chat_space_thread_workspace.cwd is 'Daemon 返回并冻结的实际绝对工作目录';
-comment on column chat_space_thread_workspace.initial_commit is '该公开 Thread 工作树准备完成时的初始 Git 提交 ID';
-comment on column chat_space_thread_workspace.created_at is '创建时间';
-comment on column chat_space_thread_workspace.workspace_mode is '固定为 MANAGED，复合外键只允许引用托管会话';
+comment on table space_thread_workspace is 'MANAGED Session 各公开根 Thread 的实际托管工作目录与初始文件版本';
+comment on column space_thread_workspace.session_id is '所属 Session ID；与 Thread 复合外键强制同 Session';
+comment on column space_thread_workspace.thread_id is '公开根 Thread ID；每个 Thread 一棵托管工作树';
+comment on column space_thread_workspace.cwd is 'Daemon 返回并冻结的实际绝对工作目录';
+comment on column space_thread_workspace.initial_commit is '该公开 Thread 工作树准备完成时的初始 Git 提交 ID';
+comment on column space_thread_workspace.created_at is '创建时间';
+comment on column space_thread_workspace.workspace_mode is '固定为 MANAGED，复合外键只允许引用托管会话';
 
-create table chat_space_schedule_creation (
+create table schedule_creation (
     schedule_id     bigint          not null check (schedule_id > 0),
     actor_user_id   bigint          not null check (actor_user_id > 0),
     space_id        bigint          not null check (space_id > 0),
@@ -2691,26 +2691,26 @@ create table chat_space_schedule_creation (
     deleted_at      timestamptz(3),
     created_at      timestamptz(3)  not null default current_timestamp,
     updated_at      timestamptz(3)  not null default current_timestamp,
-    constraint pk_chat_space_schedule_creation primary key (schedule_id),
-    constraint uk_chat_space_schedule_creation_request unique (actor_user_id, space_id, request_key),
-    constraint fk_chat_space_schedule_creation_actor foreign key (actor_user_id)
-        references studio_user (id) on delete restrict,
-    constraint fk_chat_space_schedule_creation_space foreign key (space_id)
-        references chat_space (id) on delete restrict,
-    constraint ck_chat_space_schedule_creation_hash check (request_hash ~ '^[0-9a-f]{64}$')
+    constraint pk_schedule_creation primary key (schedule_id),
+    constraint uk_schedule_creation_request unique (actor_user_id, space_id, request_key),
+    constraint fk_schedule_creation_actor foreign key (actor_user_id)
+        references user_account (id) on delete restrict,
+    constraint fk_schedule_creation_space foreign key (space_id)
+        references space (id) on delete restrict,
+    constraint ck_schedule_creation_hash check (request_hash ~ '^[0-9a-f]{64}$')
 );
-create index idx_chat_space_schedule_creation_space on chat_space_schedule_creation (space_id);
-comment on table chat_space_schedule_creation is '定时任务创建事实，定时任务删除后仍保留';
-comment on column chat_space_schedule_creation.schedule_id is '无外键：定时任务删除后仍需保留创建事实，拒绝原请求重放；首次创建分配的数字定时任务 ID';
-comment on column chat_space_schedule_creation.actor_user_id is '创建账号标识';
-comment on column chat_space_schedule_creation.space_id is '所属空间标识';
-comment on column chat_space_schedule_creation.request_key is '账号在空间内的创建幂等键';
-comment on column chat_space_schedule_creation.request_hash is '原始创建草稿序列化后的 SHA-256 十六进制摘要';
-comment on column chat_space_schedule_creation.deleted_at is '定时任务删除时间，空表示未删除';
-comment on column chat_space_schedule_creation.created_at is '创建时间';
-comment on column chat_space_schedule_creation.updated_at is '更新时间';
+create index idx_schedule_creation_space on schedule_creation (space_id);
+comment on table schedule_creation is '定时任务创建事实，定时任务删除后仍保留';
+comment on column schedule_creation.schedule_id is '无外键：定时任务删除后仍需保留创建事实，拒绝原请求重放；首次创建分配的数字定时任务 ID';
+comment on column schedule_creation.actor_user_id is '创建账号标识';
+comment on column schedule_creation.space_id is '所属空间标识';
+comment on column schedule_creation.request_key is '账号在空间内的创建幂等键';
+comment on column schedule_creation.request_hash is '原始创建草稿序列化后的 SHA-256 十六进制摘要';
+comment on column schedule_creation.deleted_at is '定时任务删除时间，空表示未删除';
+comment on column schedule_creation.created_at is '创建时间';
+comment on column schedule_creation.updated_at is '更新时间';
 
-create table chat_space_schedule (
+create table schedule (
     id              bigint          not null check (id > 0),
     space_id        bigint          not null check (space_id > 0),
     title           varchar(256)    not null,
@@ -2730,26 +2730,26 @@ create table chat_space_schedule (
     thread_id       bigint check (thread_id > 0),
     created_at      timestamptz(3)  not null default current_timestamp,
     updated_at      timestamptz(3)  not null default current_timestamp,
-    constraint pk_chat_space_schedule primary key (id),
-    constraint fk_chat_space_schedule_space foreign key (space_id)
-        references chat_space (id) on delete restrict,
-    constraint fk_chat_space_schedule_owner foreign key (owner_user_id)
-        references studio_user (id) on delete restrict,
-    constraint fk_chat_space_schedule_group foreign key (space_id, group_id)
-        references chat_space_group (space_id, id) on delete restrict,
-    constraint fk_chat_space_schedule_agent foreign key (agent_id)
+    constraint pk_schedule primary key (id),
+    constraint fk_schedule_space foreign key (space_id)
+        references space (id) on delete restrict,
+    constraint fk_schedule_owner foreign key (owner_user_id)
+        references user_account (id) on delete restrict,
+    constraint fk_schedule_group foreign key (space_id, group_id)
+        references space_folder (space_id, id) on delete restrict,
+    constraint fk_schedule_agent foreign key (agent_id)
         references agent (id) on delete restrict,
-    constraint fk_chat_space_schedule_environment foreign key (environment_id)
+    constraint fk_schedule_environment foreign key (environment_id)
         references environment (id) on delete restrict,
-    constraint fk_chat_space_schedule_session_placement foreign key (space_id, session_id)
-        references chat_space_session (space_id, session_id) on delete restrict,
-    constraint fk_chat_space_schedule_thread foreign key (session_id, thread_id)
+    constraint fk_schedule_session_placement foreign key (space_id, session_id)
+        references space_session (space_id, session_id) on delete restrict,
+    constraint fk_schedule_thread foreign key (session_id, thread_id)
         references harness_thread (session_id, id) on delete restrict,
-    constraint ck_chat_space_schedule_title check (btrim(title) <> ''),
-    constraint ck_chat_space_schedule_trigger_object check (jsonb_typeof(trigger) = 'object'),
-    constraint ck_chat_space_schedule_time_zone_nonblank check (btrim(time_zone) <> ''),
-    constraint ck_chat_space_schedule_version check (version > 0),
-    constraint ck_chat_space_schedule_target check (
+    constraint ck_schedule_title check (btrim(title) <> ''),
+    constraint ck_schedule_trigger_object check (jsonb_typeof(trigger) = 'object'),
+    constraint ck_schedule_time_zone_nonblank check (btrim(time_zone) <> ''),
+    constraint ck_schedule_version check (version > 0),
+    constraint ck_schedule_target check (
         (target_kind = 'NEW_SESSION' and workspace_mode is not null
             and environment_id is not null and session_id is null and thread_id is null
             and ((workspace_mode = 'MANAGED' and cwd is null)
@@ -2760,37 +2760,37 @@ create table chat_space_schedule (
     )
 );
 
-create index idx_chat_space_schedule_space on chat_space_schedule (space_id, id);
-create index idx_chat_space_schedule_enabled on chat_space_schedule (id) where enabled;
-create index idx_chat_space_schedule_owner on chat_space_schedule (owner_user_id, id);
-create index idx_chat_space_schedule_agent on chat_space_schedule (agent_id, id);
-create index idx_chat_space_schedule_environment on chat_space_schedule (environment_id, id);
-create index idx_chat_space_schedule_group on chat_space_schedule (space_id, group_id);
-create index idx_chat_space_schedule_source_session
-    on chat_space_schedule (session_id, space_id);
+create index idx_schedule_space on schedule (space_id, id);
+create index idx_schedule_enabled on schedule (id) where enabled;
+create index idx_schedule_owner on schedule (owner_user_id, id);
+create index idx_schedule_agent on schedule (agent_id, id);
+create index idx_schedule_environment on schedule (environment_id, id);
+create index idx_schedule_group on schedule (space_id, group_id);
+create index idx_schedule_source_session
+    on schedule (session_id, space_id);
 
-comment on table chat_space_schedule is '空间定时任务配置及自动执行身份';
-comment on column chat_space_schedule.id is '定时任务唯一标识';
-comment on column chat_space_schedule.space_id is '所属 ChatSpace';
-comment on column chat_space_schedule.title is '定时任务标题';
-comment on column chat_space_schedule.message is '触发时提交的指令正文';
-comment on column chat_space_schedule.enabled is '是否启用（空间归档或账号停用时不改此位）';
-comment on column chat_space_schedule.trigger is '一次性或重复触发规则';
-comment on column chat_space_schedule.time_zone is 'IANA 时区 ID';
-comment on column chat_space_schedule.owner_user_id is '创建者账号；不依赖成员关系，以便移除成员后暂停任务仍可保留';
-comment on column chat_space_schedule.version is '配置版本，从 1 开始';
-comment on column chat_space_schedule.target_kind is '目标类型：NEW_SESSION、BRANCH 或 CONTINUE';
-comment on column chat_space_schedule.group_id is '`NEW_SESSION` 目标分组（其余模式必空）';
-comment on column chat_space_schedule.agent_id is '执行所用的 Agent ID（三种模式均必填）';
-comment on column chat_space_schedule.environment_id is '`NEW_SESSION` 绑定环境（其余模式必空）';
-comment on column chat_space_schedule.workspace_mode is '`NEW_SESSION` 工作区模式：MANAGED 或 EXISTING（其余模式必空）';
-comment on column chat_space_schedule.cwd is '`NEW_SESSION` 且 `workspace_mode = EXISTING` 时的用户绝对目录（其余模式及 MANAGED 必空）';
-comment on column chat_space_schedule.session_id is '`CONTINUE` / `BRANCH` 目标会话 ID（`NEW_SESSION` 必空）';
-comment on column chat_space_schedule.thread_id is '`CONTINUE` / `BRANCH` 目标线程 ID（`NEW_SESSION` 必空）';
-comment on column chat_space_schedule.created_at is '创建时间';
-comment on column chat_space_schedule.updated_at is '更新时间';
+comment on table schedule is '空间定时任务配置及自动执行身份';
+comment on column schedule.id is '定时任务唯一标识';
+comment on column schedule.space_id is '所属 ChatSpace';
+comment on column schedule.title is '定时任务标题';
+comment on column schedule.message is '触发时提交的指令正文';
+comment on column schedule.enabled is '是否启用（空间归档或账号停用时不改此位）';
+comment on column schedule.trigger is '一次性或重复触发规则';
+comment on column schedule.time_zone is 'IANA 时区 ID';
+comment on column schedule.owner_user_id is '创建者账号；不依赖成员关系，以便移除成员后暂停任务仍可保留';
+comment on column schedule.version is '配置版本，从 1 开始';
+comment on column schedule.target_kind is '目标类型：NEW_SESSION、BRANCH 或 CONTINUE';
+comment on column schedule.group_id is '`NEW_SESSION` 目标分组（其余模式必空）';
+comment on column schedule.agent_id is '执行所用的 Agent ID（三种模式均必填）';
+comment on column schedule.environment_id is '`NEW_SESSION` 绑定环境（其余模式必空）';
+comment on column schedule.workspace_mode is '`NEW_SESSION` 工作区模式：MANAGED 或 EXISTING（其余模式必空）';
+comment on column schedule.cwd is '`NEW_SESSION` 且 `workspace_mode = EXISTING` 时的用户绝对目录（其余模式及 MANAGED 必空）';
+comment on column schedule.session_id is '`CONTINUE` / `BRANCH` 目标会话 ID（`NEW_SESSION` 必空）';
+comment on column schedule.thread_id is '`CONTINUE` / `BRANCH` 目标线程 ID（`NEW_SESSION` 必空）';
+comment on column schedule.created_at is '创建时间';
+comment on column schedule.updated_at is '更新时间';
 
-create table chat_space_schedule_run (
+create table schedule_run (
     id                bigint          not null check (id > 0),
     schedule_id       bigint          not null check (schedule_id > 0),
     actor_user_id     bigint          not null check (actor_user_id > 0),
@@ -2801,35 +2801,35 @@ create table chat_space_schedule_run (
     reason            text,
     output_thread_id  bigint check (output_thread_id > 0),
     created_at        timestamptz(3)  not null default current_timestamp,
-    constraint pk_chat_space_schedule_run primary key (id),
-    constraint uk_chat_space_schedule_run_occurrence unique (schedule_id, occurrence_key),
-    constraint fk_chat_space_schedule_run_schedule foreign key (schedule_id)
-        references chat_space_schedule (id) on delete cascade,
-    constraint fk_chat_space_schedule_run_actor foreign key (actor_user_id)
-        references studio_user (id) on delete restrict,
-    constraint fk_chat_space_schedule_run_output foreign key (output_thread_id)
+    constraint pk_schedule_run primary key (id),
+    constraint uk_schedule_run_occurrence unique (schedule_id, occurrence_key),
+    constraint fk_schedule_run_schedule foreign key (schedule_id)
+        references schedule (id) on delete cascade,
+    constraint fk_schedule_run_actor foreign key (actor_user_id)
+        references user_account (id) on delete restrict,
+    constraint fk_schedule_run_output foreign key (output_thread_id)
         references harness_thread (id) on delete set null,
-    constraint ck_chat_space_schedule_run_outcome check (outcome in ('SUBMITTED', 'SKIPPED', 'NOT_SUBMITTED'))
+    constraint ck_schedule_run_outcome check (outcome in ('SUBMITTED', 'SKIPPED', 'NOT_SUBMITTED'))
 );
 
-create index idx_chat_space_schedule_run_page
-    on chat_space_schedule_run (schedule_id, scheduled_at desc, id desc);
-create index idx_chat_space_schedule_run_output on chat_space_schedule_run (output_thread_id)
+create index idx_schedule_run_page
+    on schedule_run (schedule_id, scheduled_at desc, id desc);
+create index idx_schedule_run_output on schedule_run (output_thread_id)
     where output_thread_id is not null;
 
-comment on table chat_space_schedule_run is '定时任务触发记录；每个任务只保留最近写入的 100 条，任务删除时级联删除';
-comment on column chat_space_schedule_run.id is '单次运行记录唯一标识';
-comment on column chat_space_schedule_run.schedule_id is '删除定时任务时一并删除提交记录';
-comment on column chat_space_schedule_run.actor_user_id is '本次手动运行或定时触发的任务创建者账号';
-comment on column chat_space_schedule_run.occurrence_key is '自动触发按预定触发时刻去重；手动触发按发起账号和请求键去重';
-comment on column chat_space_schedule_run.scheduled_at is '计划触发时刻';
-comment on column chat_space_schedule_run.started_at is '实际开始处理时刻';
-comment on column chat_space_schedule_run.outcome is '提交结局：`SUBMITTED`、`SKIPPED` 或 `NOT_SUBMITTED`';
-comment on column chat_space_schedule_run.reason is '跳过或未提交的稳定原因码';
-comment on column chat_space_schedule_run.output_thread_id is '成功提交后可选的产出 Thread；删除产出时清空链接';
-comment on column chat_space_schedule_run.created_at is '创建时间';
+comment on table schedule_run is '定时任务触发记录；每个任务只保留最近写入的 100 条，任务删除时级联删除';
+comment on column schedule_run.id is '单次运行记录唯一标识';
+comment on column schedule_run.schedule_id is '删除定时任务时一并删除提交记录';
+comment on column schedule_run.actor_user_id is '本次手动运行或定时触发的任务创建者账号';
+comment on column schedule_run.occurrence_key is '自动触发按预定触发时刻去重；手动触发按发起账号和请求键去重';
+comment on column schedule_run.scheduled_at is '计划触发时刻';
+comment on column schedule_run.started_at is '实际开始处理时刻';
+comment on column schedule_run.outcome is '提交结局：`SUBMITTED`、`SKIPPED` 或 `NOT_SUBMITTED`';
+comment on column schedule_run.reason is '跳过或未提交的稳定原因码';
+comment on column schedule_run.output_thread_id is '成功提交后可选的产出 Thread；删除产出时清空链接';
+comment on column schedule_run.created_at is '创建时间';
 
-create table chat_space_thread_operation (
+create table space_thread_operation (
     thread_id     bigint         not null check (thread_id > 0),
     operation_id  bigint         not null check (operation_id > 0),
     space_id      bigint         not null check (space_id > 0),
@@ -2837,33 +2837,33 @@ create table chat_space_thread_operation (
     actor_user_id bigint         not null check (actor_user_id > 0),
     created_at    timestamptz(3) not null default current_timestamp,
     updated_at    timestamptz(3) not null default current_timestamp,
-    constraint pk_chat_space_thread_operation primary key (thread_id),
-    constraint fk_chat_space_thread_operation_thread foreign key (thread_id)
+    constraint pk_space_thread_operation primary key (thread_id),
+    constraint fk_space_thread_operation_thread foreign key (thread_id)
         references harness_thread (id) on delete cascade,
-    constraint fk_chat_space_thread_operation_space foreign key (space_id)
-        references chat_space (id) on delete cascade,
-    constraint fk_chat_space_thread_operation_actor foreign key (actor_user_id)
-        references studio_user (id) on delete restrict,
-    constraint ck_chat_space_thread_operation_kind check (
+    constraint fk_space_thread_operation_space foreign key (space_id)
+        references space (id) on delete cascade,
+    constraint fk_space_thread_operation_actor foreign key (actor_user_id)
+        references user_account (id) on delete restrict,
+    constraint ck_space_thread_operation_kind check (
         kind in ('WORKSPACE_REBUILD', 'WORKSPACE_MERGE')
     )
 );
 
-create index idx_chat_space_thread_operation_operation
-    on chat_space_thread_operation (operation_id);
-create index idx_chat_space_thread_operation_space on chat_space_thread_operation (space_id);
-comment on index idx_chat_space_thread_operation_space is '删除空间时查找占用行';
+create index idx_space_thread_operation_operation
+    on space_thread_operation (operation_id);
+create index idx_space_thread_operation_space on space_thread_operation (space_id);
+comment on index idx_space_thread_operation_space is '删除空间时查找占用行';
 
-comment on table chat_space_thread_operation is '公开 Thread 的持久操作占用：行存在即排他，跨事务宿主操作期间不持有数据库锁；多行共用 operation_id 支持后续合并同时占用来源与目标';
-comment on column chat_space_thread_operation.thread_id is '被占用的公开根 Thread ID；主键保证同一 Thread 同时只属于一个未释放操作';
-comment on column chat_space_thread_operation.operation_id is '无外键：一次操作实例的 ID，无独立操作父表；同次多目标占用共享该值并按其删除释放，无操作行即未占用';
-comment on column chat_space_thread_operation.space_id is '操作所属 ChatSpace；空间删除时释放残留占用';
-comment on column chat_space_thread_operation.kind is '占用操作类型：WORKSPACE_REBUILD 基线重建、WORKSPACE_MERGE 工作区合并';
-comment on column chat_space_thread_operation.actor_user_id is '发起并授权本次占用的账号 ID';
-comment on column chat_space_thread_operation.created_at is '占用创建时间（毫秒精度）';
-comment on column chat_space_thread_operation.updated_at is '占用最近一次创建或接管时间（毫秒精度）';
+comment on table space_thread_operation is '公开 Thread 的持久操作占用：行存在即排他，跨事务宿主操作期间不持有数据库锁；多行共用 operation_id 支持后续合并同时占用来源与目标';
+comment on column space_thread_operation.thread_id is '被占用的公开根 Thread ID；主键保证同一 Thread 同时只属于一个未释放操作';
+comment on column space_thread_operation.operation_id is '无外键：一次操作实例的 ID，无独立操作父表；同次多目标占用共享该值并按其删除释放，无操作行即未占用';
+comment on column space_thread_operation.space_id is '操作所属 ChatSpace；空间删除时释放残留占用';
+comment on column space_thread_operation.kind is '占用操作类型：WORKSPACE_REBUILD 基线重建、WORKSPACE_MERGE 工作区合并';
+comment on column space_thread_operation.actor_user_id is '发起并授权本次占用的账号 ID';
+comment on column space_thread_operation.created_at is '占用创建时间（毫秒精度）';
+comment on column space_thread_operation.updated_at is '占用最近一次创建或接管时间（毫秒精度）';
 
-create table chat_space_merge (
+create table space_merge (
     id                    bigint          not null check (id > 0),
     space_id              bigint          not null check (space_id > 0),
     session_id            bigint          not null check (session_id > 0),
@@ -2885,33 +2885,33 @@ create table chat_space_merge (
     reason                varchar(128),
     created_at            timestamptz(3)  not null default current_timestamp,
     updated_at            timestamptz(3)  not null default current_timestamp,
-    constraint pk_chat_space_merge primary key (id),
-    constraint uk_chat_space_merge_request unique (space_id, idempotency_key),
-    constraint fk_chat_space_merge_space foreign key (space_id)
-        references chat_space (id) on delete cascade,
-    constraint fk_chat_space_merge_actor foreign key (actor_user_id)
-        references studio_user (id) on delete restrict,
-    constraint fk_chat_space_merge_source_thread foreign key (session_id, source_thread_id)
+    constraint pk_space_merge primary key (id),
+    constraint uk_space_merge_request unique (space_id, idempotency_key),
+    constraint fk_space_merge_space foreign key (space_id)
+        references space (id) on delete cascade,
+    constraint fk_space_merge_actor foreign key (actor_user_id)
+        references user_account (id) on delete restrict,
+    constraint fk_space_merge_source_thread foreign key (session_id, source_thread_id)
         references harness_thread (session_id, id) on delete cascade,
-    constraint fk_chat_space_merge_target_thread foreign key (session_id, target_thread_id)
+    constraint fk_space_merge_target_thread foreign key (session_id, target_thread_id)
         references harness_thread (session_id, id) on delete cascade,
-    constraint ck_chat_space_merge_source_distinct check (source_thread_id <> target_thread_id),
-    constraint ck_chat_space_merge_request_hash check (request_hash ~ '^[0-9a-f]{64}$'),
-    constraint ck_chat_space_merge_source_sha check (
+    constraint ck_space_merge_source_distinct check (source_thread_id <> target_thread_id),
+    constraint ck_space_merge_request_hash check (request_hash ~ '^[0-9a-f]{64}$'),
+    constraint ck_space_merge_source_sha check (
         source_commit is null or source_commit ~ '^([0-9a-f]{40}|[0-9a-f]{64})$'
     ),
-    constraint ck_chat_space_merge_before_sha check (
+    constraint ck_space_merge_before_sha check (
         target_before is null or target_before ~ '^([0-9a-f]{40}|[0-9a-f]{64})$'
     ),
-    constraint ck_chat_space_merge_after_sha check (
+    constraint ck_space_merge_after_sha check (
         target_after is null or target_after ~ '^([0-9a-f]{40}|[0-9a-f]{64})$'
     ),
-    constraint ck_chat_space_merge_instructions check (btrim(instructions) <> ''),
-    constraint ck_chat_space_merge_attempt check (prepare_attempt >= 0),
-    constraint ck_chat_space_merge_reason_code check (
+    constraint ck_space_merge_instructions check (btrim(instructions) <> ''),
+    constraint ck_space_merge_attempt check (prepare_attempt >= 0),
+    constraint ck_space_merge_reason_code check (
         reason is null or reason ~ '^[A-Z0-9]+(_[A-Z0-9]+)*$'
     ),
-    constraint ck_chat_space_merge_status check (
+    constraint ck_space_merge_status check (
         (status = 'PREPARING' and control_id is null and target_after is null and reason is null)
         or (status = 'EXECUTING' and control_id is not null and source_commit is not null
             and target_before is not null and target_after is null and reason is null)
@@ -2921,30 +2921,30 @@ create table chat_space_merge (
     )
 );
 
-create index idx_chat_space_merge_session_source
-    on chat_space_merge (session_id, source_thread_id);
-create index idx_chat_space_merge_session_target
-    on chat_space_merge (session_id, target_thread_id);
+create index idx_space_merge_session_source
+    on space_merge (session_id, source_thread_id);
+create index idx_space_merge_session_target
+    on space_merge (session_id, target_thread_id);
 
-comment on table chat_space_merge is '托管会话内由目标 Agent 执行的工作区合并：固定用户起点、真实宿主快照版本、控制引用与执行结局；不表示来源已全部采纳';
-comment on column chat_space_merge.id is '合并操作 ID，同时作为 chat_space_thread_operation.operation_id';
-comment on column chat_space_merge.space_id is '所属 ChatSpace ID';
-comment on column chat_space_merge.session_id is '合并所属托管 Session ID；复合外键同时绑定来源与目标 Thread 所属 Session';
-comment on column chat_space_merge.actor_user_id is '发起合并的账号 ID';
-comment on column chat_space_merge.idempotency_key is '创建请求 Idempotency-Key UUID，同一空间内唯一';
-comment on column chat_space_merge.request_hash is '规范化合并请求参数的 64 位小写十六进制 SHA-256 摘要';
-comment on column chat_space_merge.source_thread_id is '来源公开根 Thread ID；与 session_id 组成外键，Thread 深删时级联清理本记录';
-comment on column chat_space_merge.target_thread_id is '目标公开根 Thread ID；与 session_id 组成外键，Thread 深删时级联清理本记录';
-comment on column chat_space_merge.source_head_entry_id is '无外键：用户确认的来源 head Entry ID，可为 TURN_END、STOP、SETTINGS、通知或 ROOT；固定材料历史切点';
-comment on column chat_space_merge.target_head_entry_id is '无外键：用户确认的目标 head Entry ID，可为非 TURN_END；首次派发必须匹配';
-comment on column chat_space_merge.source_commit is '准入后在事务外通过 HostWorkspace.snapshot 固定的来源真实文件提交';
-comment on column chat_space_merge.target_before is '准入后在事务外通过 HostWorkspace.snapshot 固定的目标合并前真实文件提交';
-comment on column chat_space_merge.target_after is '合并结束时目标自身路径末次可用检查点提交；无可靠提交时为空';
-comment on column chat_space_merge.agent_id is '无外键：准入锁内确认的目标分支选定 Agent ID；Agent 删除不抹除执行参数快照';
-comment on column chat_space_merge.instructions is '用户合并要求原文，非空白且最多 8192 UTF-16 字符';
-comment on column chat_space_merge.status is '执行状态：PREPARING、EXECUTING、COMPLETED、STOPPED 或 FAILED';
-comment on column chat_space_merge.control_id is '无外键：已接纳合并的控制引用 ID（跨续作回合保持不变），未派发时为空';
-comment on column chat_space_merge.prepare_attempt is 'PREPARING 阶段临时失败的已有次数；用于有界重试并在超限后落 FAILED';
-comment on column chat_space_merge.reason is '稳定大写结局原因码；STOPPED/FAILED 必填，不保存内部异常原文';
-comment on column chat_space_merge.created_at is '创建时间（毫秒精度）';
-comment on column chat_space_merge.updated_at is '最后更新时间（毫秒精度），原地更新时同步维护';
+comment on table space_merge is '托管会话内由目标 Agent 执行的工作区合并：固定用户起点、真实宿主快照版本、控制引用与执行结局；不表示来源已全部采纳';
+comment on column space_merge.id is '合并操作 ID，同时作为 space_thread_operation.operation_id';
+comment on column space_merge.space_id is '所属 ChatSpace ID';
+comment on column space_merge.session_id is '合并所属托管 Session ID；复合外键同时绑定来源与目标 Thread 所属 Session';
+comment on column space_merge.actor_user_id is '发起合并的账号 ID';
+comment on column space_merge.idempotency_key is '创建请求 Idempotency-Key UUID，同一空间内唯一';
+comment on column space_merge.request_hash is '规范化合并请求参数的 64 位小写十六进制 SHA-256 摘要';
+comment on column space_merge.source_thread_id is '来源公开根 Thread ID；与 session_id 组成外键，Thread 深删时级联清理本记录';
+comment on column space_merge.target_thread_id is '目标公开根 Thread ID；与 session_id 组成外键，Thread 深删时级联清理本记录';
+comment on column space_merge.source_head_entry_id is '无外键：用户确认的来源 head Entry ID，可为 TURN_END、STOP、SETTINGS、通知或 ROOT；固定材料历史切点';
+comment on column space_merge.target_head_entry_id is '无外键：用户确认的目标 head Entry ID，可为非 TURN_END；首次派发必须匹配';
+comment on column space_merge.source_commit is '准入后在事务外通过 HostWorkspace.snapshot 固定的来源真实文件提交';
+comment on column space_merge.target_before is '准入后在事务外通过 HostWorkspace.snapshot 固定的目标合并前真实文件提交';
+comment on column space_merge.target_after is '合并结束时目标自身路径末次可用检查点提交；无可靠提交时为空';
+comment on column space_merge.agent_id is '无外键：准入锁内确认的目标分支选定 Agent ID；Agent 删除不抹除执行参数快照';
+comment on column space_merge.instructions is '用户合并要求原文，非空白且最多 8192 UTF-16 字符';
+comment on column space_merge.status is '执行状态：PREPARING、EXECUTING、COMPLETED、STOPPED 或 FAILED';
+comment on column space_merge.control_id is '无外键：已接纳合并的控制引用 ID（跨续作回合保持不变），未派发时为空';
+comment on column space_merge.prepare_attempt is 'PREPARING 阶段临时失败的已有次数；用于有界重试并在超限后落 FAILED';
+comment on column space_merge.reason is '稳定大写结局原因码；STOPPED/FAILED 必填，不保存内部异常原文';
+comment on column space_merge.created_at is '创建时间（毫秒精度）';
+comment on column space_merge.updated_at is '最后更新时间（毫秒精度），原地更新时同步维护';

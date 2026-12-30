@@ -15,10 +15,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-import fun.fengwk.kkstudio.chatspace.ChatSpaceMerges;
-import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
-import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceMergeDTO;
-import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceMergeStatus;
+import fun.fengwk.kkstudio.studio.ChatSpaceMerges;
+import fun.fengwk.kkstudio.studio.ChatSpaceService;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceMergeDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceMergeStatus;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
@@ -278,7 +278,7 @@ final class RealManagedWorkspaceScenario {
           Set.of(source.thread(), target.thread()),
           Set.copyOf(
               jdbc.queryForList(
-                  "select thread_id from chat_space_thread_operation where operation_id = ?",
+                  "select thread_id from space_thread_operation where operation_id = ?",
                   Long.class,
                   id)));
       assertEquals(
@@ -367,7 +367,7 @@ final class RealManagedWorkspaceScenario {
             tool.toString());
         Long control =
             jdbc.queryForObject(
-                "select control_id from chat_space_merge where id = ?", Long.class, prepared.id());
+                "select control_id from space_merge where id = ?", Long.class, prepared.id());
         var approval =
             request(
                 cli,
@@ -447,7 +447,7 @@ final class RealManagedWorkspaceScenario {
     assertEquals(
         0,
         jdbc.queryForObject(
-            "select count(*) from chat_space_thread_operation where operation_id = ?",
+            "select count(*) from space_thread_operation where operation_id = ?",
             Integer.class,
             settled.id()));
   }
@@ -460,7 +460,7 @@ final class RealManagedWorkspaceScenario {
             """
             with recursive path as (
               select e.id, e.session_id, e.parent_entry_id, e.sequence, e.kind, e.payload, t.head_entry_id
-              from chat_space_merge m
+              from space_merge m
               join harness_thread t on t.id = m.target_thread_id and t.session_id = m.session_id
               join harness_entry e on e.id = t.head_entry_id and e.session_id = t.session_id
               where m.id = ?
@@ -470,7 +470,7 @@ final class RealManagedWorkspaceScenario {
                 on p.session_id = c.session_id and p.id = c.parent_entry_id and p.sequence < c.sequence
             )
             select e.id, e.head_entry_id, e.payload->>'outcome' as outcome, w.commit_id, w.unavailable_reason
-            from chat_space_merge m
+            from space_merge m
             join harness_thread_command c on c.thread_id = m.target_thread_id and c.key_kind = 'MERGE'
               and c.idempotency_key = ? and c.cancelled_at is null
             join path applied on applied.id = c.applied_entry_id
@@ -578,7 +578,7 @@ final class RealManagedWorkspaceScenario {
 
   private int mergeCount() {
     return jdbc.queryForObject(
-        "select count(*) from chat_space_merge where space_id = ?", Integer.class, space);
+        "select count(*) from space_merge where space_id = ?", Integer.class, space);
   }
 
   private static String[] mergeArgs(
@@ -650,7 +650,7 @@ final class RealManagedWorkspaceScenario {
 
   private Managed workspace(Long session, Long thread) {
     return jdbc.queryForObject(
-        "select cwd, initial_commit from chat_space_thread_workspace where session_id = ? and thread_id = ?",
+        "select cwd, initial_commit from space_thread_workspace where session_id = ? and thread_id = ?",
         (rs, row) ->
             new Managed(
                 session, thread, Path.of(rs.getString("cwd")), rs.getString("initial_commit")),
@@ -722,7 +722,7 @@ final class RealManagedWorkspaceScenario {
 
   private int sessionCount() {
     return jdbc.queryForObject(
-        "select count(*) from chat_space_session where space_id = ?", Integer.class, space);
+        "select count(*) from space_session where space_id = ?", Integer.class, space);
   }
 
   private List<String> messages(Long session) {

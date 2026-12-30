@@ -38,8 +38,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
-import fun.fengwk.kkstudio.chatspace.ChatSpaceShares;
+import fun.fengwk.kkstudio.studio.ChatSpaceService;
+import fun.fengwk.kkstudio.studio.ChatSpaceShares;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilitySendUncertainException;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseAccess;
@@ -719,7 +719,7 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
       assertEquals(
           1,
           jdbc.update(
-              "delete from chat_space_member where space_id = ? and user_id = ?",
+              "delete from space_member where space_id = ? and user_id = ?",
               space.id(),
               adminId));
       assertFalse(chatSpaceAccess.canUseEnv(adminId, environment.value(), space.id()));

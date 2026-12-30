@@ -1,6 +1,6 @@
 # ChatSpace 数据模型
 
-[ChatSpace](../../../server/apps/chat-space/pom.xml) 独占写入下列 16 张表。查谁能进入空间，看成员表；查能借用哪些资产，看共享表；查会话放在哪里，看会话放置表。定时任务定义、创建事实与提交记录分开保存。完整约束见 [`V1__schema.sql`](../../../server/schema/src/main/resources/db/migration/V1__schema.sql)。
+[ChatSpace](../../../server/studio/pom.xml) 独占写入下列 16 张表。查谁能进入空间，看成员表；查能借用哪些资产，看共享表；查会话放在哪里，看会话放置表。定时任务定义、创建事实与提交记录分开保存。完整约束见 [`V1__schema.sql`](../../../server/schema/src/main/resources/db/migration/V1__schema.sql)。
 
 ## 16 张表结构关系
 
@@ -26,28 +26,28 @@ flowchart TD
 
 | 表名 | 主键与唯一约束 | 外键与核心不变量 |
 | --- | --- | --- |
-| `chat_space` | `id`；`default_for_user_id` 唯一（可空） | 记录 `title`、`version`、`archived_at`；默认空间禁止归档 |
-| `chat_space_member` | `(space_id, user_id)` | `role` 限 `OWNER` / `MEMBER`；删成员时经复合外键级联清理该成员共享出的环境与 Agent |
-| `chat_space_environment` | `(space_id, environment_id)` | 复合外键同时校验分享人是空间成员且为环境所有者；环境物理删时级联清理 |
-| `chat_space_agent` | `(space_id, agent_id)` | 同上，校验分享人既是空间成员又是 Agent 所有者 |
-| `chat_space_group` | `id`；`(space_id, id)` 唯一；同父、同类型的归一化名唯一，`position` 延迟唯一 | 复合外键保证父子同空间；仅 `ROOT` 和 `TRASH` 无父级、无位置；数据库禁止以自身为父，应用持 `ROOT` 行锁沿父链排除间接环 |
-| `chat_space_thread_workspace` | `thread_id` 主键；`(session_id, thread_id)` 引用同会话分支，`(session_id, workspace_mode)` 引用托管会话 | 记录托管分支的实际工作目录和初始提交；删除分支或会话放置时级联删除 |
-| `chat_space_delegation` | `(source_control_id, command_key)` 主键，目标命令唯一 | 只记录公开分支间已接纳的委派；来源删除不解除目标的递归限制 |
-| `chat_space_merge` | `id` 主键，`(space_id, idempotency_key)` 唯一 | 同一托管会话的两个不同公开根，目标指令通过控制标识跟踪 |
-| `chat_space_thread_operation` | `thread_id` 主键；按 `operation_id` 释放 | 重建占用会话全部公开分支，合并同时占用来源与目标 |
-| `chat_space_session` | `session_id` 主键；`(space_id, session_id)` 和 `(session_id, workspace_mode)` 分别唯一，供定时任务和托管工作区引用；同级 `position` 延迟唯一 | 必填同空间的 `group_id`（根级指向 `ROOT`）、`environment_id`（`ON DELETE RESTRICT`）和 `workspace_mode`，仅已有目录填写 `cwd` |
-| `chat_space_creation` | `(space_id, actor_user_id, kind, scope_id, request_key)` 主键，`thread_id` 唯一 | 保存跨事务创建的请求摘要、首次预留目标与结果；仅 `PREPARING` 持有准备票据和租期。目标永久删除后保留墓碑 |
-| `chat_space_trash_confirmation` | `(space_id, actor_id, session_id)` 主键 | 保存 Owner 待提交的删除确认与范围；会话放置或成员关系删除时级联清理。外键只校验成员关系，Owner 资格由应用复核 |
-| `chat_space_rebuild_confirmation` | `(space_id, actor_id, session_id)` 主键，`token` 唯一 | 保留该 Owner 对同一会话最近一次重建预览；令牌单次使用，按数据库时钟校验期限。成员关系或对应分支删除时级联清理 |
-| `chat_space_schedule` | `id` | `owner_user_id` 引用 `studio_user`。账号停用不改 `enabled`，创建者退出空间则关闭定时任务并保留历史；按 `target_kind` 校验 `NEW_SESSION` / `CONTINUE` / `BRANCH` 必填列；`id` 是创建时分配的正整数，请求摘要保存在 `chat_space_schedule_creation` |
-| `chat_space_schedule_creation` | `schedule_id`；`(actor_user_id, space_id, request_key)` 唯一 | 保存创建草稿摘要、结果定时任务 ID 与可选 `deleted_at`；不引用 `chat_space_schedule`，定时任务删除后仍保留；`actor_user_id` 与 `space_id` 外键均为 `ON DELETE RESTRICT`；`request_hash` 限 64 位小写十六进制 |
-| `chat_space_schedule_run` | `id`；`(schedule_id, occurrence_key)` 唯一 | 记录 `actor_user_id`、`scheduled_at`、提交结果和可选的产出分支；保留本次写入及其余按 `(created_at, id)` 降序的前 99 条；查询则按 `(scheduled_at, id)` 降序。因归档或账号停用跳过的触发点不写行 |
+| `space` | `id`；`default_for_user_id` 唯一（可空） | 记录 `title`、`version`、`archived_at`；默认空间禁止归档 |
+| `space_member` | `(space_id, user_id)` | `role` 限 `OWNER` / `MEMBER`；删成员时经复合外键级联清理该成员共享出的环境与 Agent |
+| `space_environment` | `(space_id, environment_id)` | 复合外键同时校验分享人是空间成员且为环境所有者；环境物理删时级联清理 |
+| `space_agent` | `(space_id, agent_id)` | 同上，校验分享人既是空间成员又是 Agent 所有者 |
+| `space_folder` | `id`；`(space_id, id)` 唯一；同父、同类型的归一化名唯一，`position` 延迟唯一 | 复合外键保证父子同空间；仅 `ROOT` 和 `TRASH` 无父级、无位置；数据库禁止以自身为父，应用持 `ROOT` 行锁沿父链排除间接环 |
+| `space_thread_workspace` | `thread_id` 主键；`(session_id, thread_id)` 引用同会话分支，`(session_id, workspace_mode)` 引用托管会话 | 记录托管分支的实际工作目录和初始提交；删除分支或会话放置时级联删除 |
+| `space_delegation` | `(source_control_id, command_key)` 主键，目标命令唯一 | 只记录公开分支间已接纳的委派；来源删除不解除目标的递归限制 |
+| `space_merge` | `id` 主键，`(space_id, idempotency_key)` 唯一 | 同一托管会话的两个不同公开根，目标指令通过控制标识跟踪 |
+| `space_thread_operation` | `thread_id` 主键；按 `operation_id` 释放 | 重建占用会话全部公开分支，合并同时占用来源与目标 |
+| `space_session` | `session_id` 主键；`(space_id, session_id)` 和 `(session_id, workspace_mode)` 分别唯一，供定时任务和托管工作区引用；同级 `position` 延迟唯一 | 必填同空间的 `group_id`（根级指向 `ROOT`）、`environment_id`（`ON DELETE RESTRICT`）和 `workspace_mode`，仅已有目录填写 `cwd` |
+| `space_creation` | `(space_id, actor_user_id, kind, scope_id, request_key)` 主键，`thread_id` 唯一 | 保存跨事务创建的请求摘要、首次预留目标与结果；仅 `PREPARING` 持有准备票据和租期。目标永久删除后保留墓碑 |
+| `space_trash_confirmation` | `(space_id, actor_id, session_id)` 主键 | 保存 Owner 待提交的删除确认与范围；会话放置或成员关系删除时级联清理。外键只校验成员关系，Owner 资格由应用复核 |
+| `space_rebuild_confirmation` | `(space_id, actor_id, session_id)` 主键，`token` 唯一 | 保留该 Owner 对同一会话最近一次重建预览；令牌单次使用，按数据库时钟校验期限。成员关系或对应分支删除时级联清理 |
+| `schedule` | `id` | `owner_user_id` 引用 `user_account`。账号停用不改 `enabled`，创建者退出空间则关闭定时任务并保留历史；按 `target_kind` 校验 `NEW_SESSION` / `CONTINUE` / `BRANCH` 必填列；`id` 是创建时分配的正整数，请求摘要保存在 `schedule_creation` |
+| `schedule_creation` | `schedule_id`；`(actor_user_id, space_id, request_key)` 唯一 | 保存创建草稿摘要、结果定时任务 ID 与可选 `deleted_at`；不引用 `schedule`，定时任务删除后仍保留；`actor_user_id` 与 `space_id` 外键均为 `ON DELETE RESTRICT`；`request_hash` 限 64 位小写十六进制 |
+| `schedule_run` | `id`；`(schedule_id, occurrence_key)` 唯一 | 记录 `actor_user_id`、`scheduled_at`、提交结果和可选的产出分支；保留本次写入及其余按 `(created_at, id)` 降序的前 99 条；查询则按 `(scheduled_at, id)` 降序。因归档或账号停用跳过的触发点不写行 |
 
-查定时任务创建记录时，按请求键去重的约束是 `uk_chat_space_schedule_creation_request`，按空间查询的索引是 `idx_chat_space_schedule_creation_space`。
+查定时任务创建记录时，按请求键去重的约束是 `uk_schedule_creation_request`，按空间查询的索引是 `idx_schedule_creation_space`。
 
 普通分组和会话各自按非负 `position` 排序，连续编号由应用维护。分组名称和两类位置约束使用 `NULLS NOT DISTINCT`；位置约束延迟到提交时校验，允许在同一事务内交换位置。服务将根级放置映射到真实的 `ROOT` 分组；垃圾箱 `TRASH` 不在普通目录中展示。
 
-`idx_chat_space_schedule_enabled` 只索引启用定时任务的 `id`，供已删除资产的依赖检查按 ID 翻页。
+`idx_schedule_enabled` 只索引启用定时任务的 `id`，供已删除资产的依赖检查按 ID 翻页。
 
 定时任务的目标引用即使在 `enabled = false` 时也有效。`(space_id, group_id)` 和 `(space_id, session_id)` 分别引用本空间的分组和会话放置，`(session_id, thread_id)` 引用该会话的分支。三者均为 `ON DELETE RESTRICT`。这与运行记录的产出分支不同：删除产出只清空链接，不删除记录。
 
@@ -55,31 +55,31 @@ flowchart TD
 
 以下列出 ChatSpace 16 张表的全部列定义（与 `V1__schema.sql` 保持同步并受 `check.mjs` 自动校验）。
 
-### `chat_space`
+### `space`
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
 | `id` | `bigint` | PK，`NOT NULL`，正数 | ChatSpace ID，也是空间树的标识 |
 | `title` | `varchar(256)` | `NOT NULL` | 空间名称 |
-| `default_for_user_id` | `bigint` | 可空，唯一，FK `studio_user`，正数 | 该用户唯一的默认空间；默认空间不可归档 |
+| `default_for_user_id` | `bigint` | 可空，唯一，FK `user_account`，正数 | 该用户唯一的默认空间；默认空间不可归档 |
 | `archived_at` | `timestamptz(3)` | 可空 | 归档时间；为空表示活跃 |
 | `unarchived_at` | `timestamptz(3)` | 可空 | 最近一次取消归档时间；从未取消归档时为空 |
 | `version` | `bigint` | `NOT NULL`，默认 `0` | 空间配置版本，不因目录结构变化递增 |
 | `created_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 创建时间 |
 | `updated_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 更新时间 |
 
-### `chat_space_member`
+### `space_member`
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
 | `authorization_epoch` | `bigint` | `NOT NULL`，默认由 `studio_authorization_epoch` 分配新序号 | 本次加入时的授权序号，角色更新不改变序号 |
-| `space_id` | `bigint` | 复合 PK，FK `chat_space`，正数 | 所属空间 ID |
-| `user_id` | `bigint` | 复合 PK，FK `studio_user`，正数 | 成员账号 ID |
+| `space_id` | `bigint` | 复合 PK，FK `space`，正数 | 所属空间 ID |
+| `user_id` | `bigint` | 复合 PK，FK `user_account`，正数 | 成员账号 ID |
 | `role` | `varchar(16)` | `NOT NULL` | 空间角色：`OWNER` 或 `MEMBER` |
 | `created_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 创建时间 |
 | `updated_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 更新时间 |
 
-### `chat_space_environment`
+### `space_environment`
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
@@ -89,7 +89,7 @@ flowchart TD
 | `shared_by_user_id` | `bigint` | `NOT NULL`，正数 | 分享人账号 ID（复合外键同时校验成员身份与环境所有权） |
 | `created_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 创建时间 |
 
-### `chat_space_agent`
+### `space_agent`
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
@@ -99,12 +99,12 @@ flowchart TD
 | `shared_by_user_id` | `bigint` | `NOT NULL`，正数 | 分享人账号 ID（复合外键同时校验成员身份与 Agent 所有权） |
 | `created_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 创建时间 |
 
-### `chat_space_group`
+### `space_folder`
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
 | `id` | `bigint` | PK，`NOT NULL`，正数 | 分组 ID |
-| `space_id` | `bigint` | `NOT NULL`，FK `chat_space`，正数 | 所属 ChatSpace |
+| `space_id` | `bigint` | `NOT NULL`，FK `space`，正数 | 所属 ChatSpace |
 | `parent_group_id` | `bigint` | 可空，复合 FK 同空间分组，正数 | 同一空间的父分组；仅 ROOT 和 TRASH 无父级 |
 | `kind` | `varchar(16)` | `NOT NULL`，默认 `'NORMAL'`，限 `ROOT`、`TRASH`、`NORMAL` | ROOT 普通目录根；TRASH 垃圾箱；NORMAL 普通分组 |
 | `name` | `varchar(256)` | `NOT NULL` | 分组名称 |
@@ -113,9 +113,9 @@ flowchart TD
 | `created_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 创建时间 |
 | `updated_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 更新时间 |
 
-### `chat_space_creation`
+### `space_creation`
 
-`kind` 限 `SESSION`、`FORK`、`BRANCH`、`SCHEDULE`。前两种以目标空间为 `scope_id`，后两种分别以来源分支、定时任务为作用域。[预约判定](../../../server/apps/chat-space/src/main/java/fun/fengwk/kkstudio/chatspace/ChatSpaceCreations.java)在取得当前资格、锁定同键记录后先比摘要，不符返回 `409 IDEMPOTENCY_KEY_REUSED`。摘要一致才按状态处理：
+`kind` 限 `SESSION`、`FORK`、`BRANCH`、`SCHEDULE`。前两种以目标空间为 `scope_id`，后两种分别以来源分支、定时任务为作用域。[预约判定](../../../server/studio/src/main/java/fun/fengwk/kkstudio/studio/ChatSpaceCreations.java)在取得当前资格、锁定同键记录后先比摘要，不符返回 `409 IDEMPOTENCY_KEY_REUSED`。摘要一致才按状态处理：
 
 | 状态 | 同键请求的结果 |
 | --- | --- |
@@ -126,8 +126,8 @@ flowchart TD
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `space_id` | `bigint` | 复合 PK，FK `chat_space`，`ON DELETE RESTRICT`，正数 | 目标空间 |
-| `actor_user_id` | `bigint` | 复合 PK，FK `studio_user`，`ON DELETE RESTRICT`，正数 | 创建请求账号 |
+| `space_id` | `bigint` | 复合 PK，FK `space`，`ON DELETE RESTRICT`，正数 | 目标空间 |
+| `actor_user_id` | `bigint` | 复合 PK，FK `user_account`，`ON DELETE RESTRICT`，正数 | 创建请求账号 |
 | `kind` | `varchar(16)` | 复合 PK | 会话、Fork、分支或定时任务 |
 | `scope_id` | `bigint` | 复合 PK，正数 | 无外键：按创建种类指向目标空间、来源 Thread 或定时任务，来源删除后仍保留请求作用域 |
 | `request_key` | `uuid` | 复合 PK | 作用域内请求键 |
@@ -147,40 +147,40 @@ flowchart TD
 
 仅 `PREPARING` 持有成对的票据和租期。五个 `checkout_*` 字段全空表示没有记录托管目录准备意图；记录时必须处于 `PREPARING`，同时填写环境、宿主代次和当前文件标志。`SESSION` 不带来源头和选定提交；`FORK` 和 `BRANCH` 必须有来源头。使用当前文件快照时必须有来源头和选定提交。进入终态时清空全部准备字段。
 
-### `chat_space_session`
+### `space_session`
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
 | `session_id` | `bigint` | PK，FK `harness_session`，正数 | 所属 Session ID |
-| `space_id` | `bigint` | `NOT NULL`，FK `chat_space`，正数 | 所属 ChatSpace |
+| `space_id` | `bigint` | `NOT NULL`，FK `space`，正数 | 所属 ChatSpace |
 | `group_id` | `bigint` | `NOT NULL`，复合 FK 同空间分组，正数 | 同一空间内的实际分组，根级指向 ROOT |
 | `position` | `integer` | `NOT NULL` | 分组内 Session 序列中从零开始的顺序 |
 | `environment_id` | `bigint` | `NOT NULL`，FK `environment`，正数 | Session 创建时绑定的环境；删除被引用的环境受限 |
 | `cwd` | `text` | 可空 | EXISTING 绑定的共享工作目录；MANAGED 恒为 NULL，实际目录按公开 Thread 记录 |
 | `workspace_mode` | `varchar(16)` | `NOT NULL` | 目录模式：MANAGED 托管分支目录，EXISTING 共享已有目录 |
-| `created_by_user_id` | `bigint` | `NOT NULL`，FK `studio_user`，正数 | 创建该放置的账号 |
+| `created_by_user_id` | `bigint` | `NOT NULL`，FK `user_account`，正数 | 创建该放置的账号 |
 | `created_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 创建时间 |
 | `updated_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 更新时间 |
 
-### `chat_space_trash_confirmation`
+### `space_trash_confirmation`
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `space_id` | `bigint` | 复合 PK，复合 FK `chat_space_session`，`ON DELETE CASCADE`，复合 FK `chat_space_member`，`ON DELETE CASCADE`，正数 | 所属 ChatSpace |
-| `session_id` | `bigint` | 复合 PK，复合 FK `chat_space_session`，`ON DELETE CASCADE`，正数 | 待删除的主会话 |
-| `actor_id` | `bigint` | 复合 PK，复合 FK `chat_space_member`，`ON DELETE CASCADE`，正数 | 请求确认的空间 Owner |
+| `space_id` | `bigint` | 复合 PK，复合 FK `space_session`，`ON DELETE CASCADE`，复合 FK `space_member`，`ON DELETE CASCADE`，正数 | 所属 ChatSpace |
+| `session_id` | `bigint` | 复合 PK，复合 FK `space_session`，`ON DELETE CASCADE`，正数 | 待删除的主会话 |
+| `actor_id` | `bigint` | 复合 PK，复合 FK `space_member`，`ON DELETE CASCADE`，正数 | 请求确认的空间 Owner |
 | `token` | `uuid` | `NOT NULL` | 本次确认的随机令牌 |
 | `scope_hash` | `char(64)` | `NOT NULL` | 待删除会话和执行分支的范围摘要 |
 | `placed_session_ids` | `bigint[]` | `NOT NULL`，非空数组，元素必须是正数且不得为 `NULL` | 删除范围内独立放置的会话 ID，用于恢复时撤销确认 |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认 `current_timestamp` | 创建时间 |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认 `current_timestamp` | 更新时间 |
 
-### `chat_space_rebuild_confirmation`
+### `space_rebuild_confirmation`
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `space_id` | `bigint` | 复合 PK，复合 FK `chat_space_member`，`ON DELETE CASCADE`，正数 | 所属空间 |
-| `actor_id` | `bigint` | 复合 PK，复合 FK `chat_space_member`，`ON DELETE CASCADE`，正数 | 发起重建预览的 Owner |
+| `space_id` | `bigint` | 复合 PK，复合 FK `space_member`，`ON DELETE CASCADE`，正数 | 所属空间 |
+| `actor_id` | `bigint` | 复合 PK，复合 FK `space_member`，`ON DELETE CASCADE`，正数 | 发起重建预览的 Owner |
 | `session_id` | `bigint` | 复合 PK，复合 FK `harness_thread`，`ON DELETE CASCADE`，正数 | 受重建影响的会话 |
 | `thread_id` | `bigint` | `NOT NULL`，复合 FK `harness_thread`，`ON DELETE CASCADE`，正数 | 发起重建的目标分支 |
 | `token` | `uuid` | `NOT NULL`，唯一 | 随机单次确认令牌 |
@@ -189,18 +189,18 @@ flowchart TD
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认 `current_timestamp` | 创建时间 |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认 `current_timestamp` | 最近一次预览更新时间 |
 
-### `chat_space_thread_workspace`
+### `space_thread_workspace`
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `session_id` | `bigint` | `NOT NULL`，复合 FK `chat_space_session`、`harness_thread`，正数 | 所属 Session ID；与 Thread 复合外键强制同 Session |
+| `session_id` | `bigint` | `NOT NULL`，复合 FK `space_session`、`harness_thread`，正数 | 所属 Session ID；与 Thread 复合外键强制同 Session |
 | `thread_id` | `bigint` | PK，复合 FK `harness_thread`，正数 | 公开根 Thread ID；每个 Thread 一棵托管工作树 |
 | `cwd` | `text` | `NOT NULL`，非空白 | Daemon 返回并冻结的实际绝对工作目录 |
 | `initial_commit` | `text` | `NOT NULL`，40 或 64 位小写十六进制 | 该公开 Thread 工作树准备完成时的初始 Git 提交 ID |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
-| `workspace_mode` | `varchar(16)` | 生成列，复合 FK `chat_space_session`，有工作区时禁止把会话改为 `EXISTING` | 固定为 MANAGED，复合外键只允许引用托管会话 |
+| `workspace_mode` | `varchar(16)` | 生成列，复合 FK `space_session`，有工作区时禁止把会话改为 `EXISTING` | 固定为 MANAGED，复合外键只允许引用托管会话 |
 
-### `chat_space_delegation`
+### `space_delegation`
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
@@ -208,22 +208,22 @@ flowchart TD
 | `command_key` | `uuid` | 复合 PK | 委派指令幂等键（--key），在同一来源控制内唯一 |
 | `request_hash` | `char(64)` | `NOT NULL` | 委派请求参数哈希；精确重放要求与首次请求完全一致 |
 | `source_thread_id` | `bigint` | 可空，FK `harness_thread`，正数 | 来源公开根 Thread ID；来源深删时置空并保留委派链记录，避免仍在运行的目标控制绕过递归限制 |
-| `actor_user_id` | `bigint` | `NOT NULL`，FK `studio_user`，正数 | 发起委派并获授权的账号 ID |
-| `space_id` | `bigint` | `NOT NULL`，FK `chat_space`，正数 | 委派约束空间 ID（来源与目标必须同属该空间） |
+| `actor_user_id` | `bigint` | `NOT NULL`，FK `user_account`，正数 | 发起委派并获授权的账号 ID |
+| `space_id` | `bigint` | `NOT NULL`，FK `space`，正数 | 委派约束空间 ID（来源与目标必须同属该空间） |
 | `target_thread_id` | `bigint` | `NOT NULL`，复合 FK `harness_thread_command`，正数 | 目标公开根 Thread ID |
 | `target_sequence` | `bigint` | `NOT NULL`，复合 FK `harness_thread_command`，正数 | 已派发目标命令序号；与目标 Thread 共同唯一归属一条委派记录 |
 | `target_control_id` | `bigint` | `NOT NULL`，FK `harness_control_authorization`，正数 | 目标命令所属控制标识 |
 | `starts_control` | `boolean` | `NOT NULL` | 本次指令是否新建目标执行控制；仅新建控制的派发授权停止该控制，append 不授权 |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
 
-### `chat_space_merge`
+### `space_merge`
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `id` | `bigint` | PK，正数 | 合并操作 ID，同时作为 chat_space_thread_operation.operation_id |
-| `space_id` | `bigint` | `NOT NULL`，FK `chat_space`，正数 | 所属 ChatSpace ID |
+| `id` | `bigint` | PK，正数 | 合并操作 ID，同时作为 space_thread_operation.operation_id |
+| `space_id` | `bigint` | `NOT NULL`，FK `space`，正数 | 所属 ChatSpace ID |
 | `session_id` | `bigint` | `NOT NULL`，复合 FK `harness_thread`，正数 | 合并所属托管 Session ID；复合外键同时绑定来源与目标 Thread 所属 Session |
-| `actor_user_id` | `bigint` | `NOT NULL`，FK `studio_user`，正数 | 发起合并的账号 ID |
+| `actor_user_id` | `bigint` | `NOT NULL`，FK `user_account`，正数 | 发起合并的账号 ID |
 | `idempotency_key` | `uuid` | `NOT NULL` | 创建请求 Idempotency-Key UUID，同一空间内唯一 |
 | `request_hash` | `char(64)` | `NOT NULL` | 规范化合并请求参数的 64 位小写十六进制 SHA-256 摘要 |
 | `source_thread_id` | `bigint` | `NOT NULL`，复合 FK `harness_thread`，正数 | 来源公开根 Thread ID；与 session_id 组成外键，Thread 深删时级联清理本记录 |
@@ -242,32 +242,32 @@ flowchart TD
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间（毫秒精度） |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最后更新时间（毫秒精度），原地更新时同步维护 |
 
-### `chat_space_thread_operation`
+### `space_thread_operation`
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
 | `thread_id` | `bigint` | PK，FK `harness_thread`，正数 | 被占用的公开根 Thread ID；主键保证同一 Thread 同时只属于一个未释放操作 |
 | `operation_id` | `bigint` | `NOT NULL`，正数 | 无外键：一次操作实例的 ID，无独立操作父表；同次多目标占用共享该值并按其删除释放，无操作行即未占用 |
-| `space_id` | `bigint` | `NOT NULL`，FK `chat_space`，正数 | 操作所属 ChatSpace；空间删除时释放残留占用 |
+| `space_id` | `bigint` | `NOT NULL`，FK `space`，正数 | 操作所属 ChatSpace；空间删除时释放残留占用 |
 | `kind` | `varchar(32)` | `NOT NULL` | 占用操作类型：WORKSPACE_REBUILD 基线重建、WORKSPACE_MERGE 工作区合并 |
-| `actor_user_id` | `bigint` | `NOT NULL`，FK `studio_user`，正数 | 发起并授权本次占用的账号 ID |
+| `actor_user_id` | `bigint` | `NOT NULL`，FK `user_account`，正数 | 发起并授权本次占用的账号 ID |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 占用创建时间（毫秒精度） |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 占用最近一次创建或接管时间（毫秒精度） |
 
-### `chat_space_schedule`
+### `schedule`
 
-[触发时间计算](../../../server/apps/chat-space/src/main/java/fun/fengwk/kkstudio/chatspace/ScheduleTiming.java)用 Java 的 `ZoneId.of` 解析 `time_zone`。填写地区时区（如 `Asia/Shanghai`）时，按该地区的时区规则解释触发时刻。
+[触发时间计算](../../../server/studio/src/main/java/fun/fengwk/kkstudio/studio/ScheduleTiming.java)用 Java 的 `ZoneId.of` 解析 `time_zone`。填写地区时区（如 `Asia/Shanghai`）时，按该地区的时区规则解释触发时刻。
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
 | `id` | `bigint` | PK，`NOT NULL`，正数 | 定时任务唯一标识 |
-| `space_id` | `bigint` | `NOT NULL`，FK `chat_space`，正数 | 所属 ChatSpace |
+| `space_id` | `bigint` | `NOT NULL`，FK `space`，正数 | 所属 ChatSpace |
 | `title` | `varchar(256)` | `NOT NULL` | 定时任务标题 |
 | `message` | `text` | `NOT NULL` | 触发时提交的指令正文 |
 | `enabled` | `boolean` | `NOT NULL` | 是否启用（空间归档或账号停用时不改此位） |
 | `trigger` | `jsonb` | `NOT NULL`，必须是 JSON 对象 | 一次性或重复触发规则 |
 | `time_zone` | `text` | `NOT NULL`，非空白 | IANA 时区 ID |
-| `owner_user_id` | `bigint` | `NOT NULL`，FK `studio_user`，正数 | 创建者账号；不依赖成员关系，以便移除成员后暂停任务仍可保留 |
+| `owner_user_id` | `bigint` | `NOT NULL`，FK `user_account`，正数 | 创建者账号；不依赖成员关系，以便移除成员后暂停任务仍可保留 |
 | `version` | `bigint` | `NOT NULL`，默认 `1` | 配置版本，从 1 开始 |
 | `target_kind` | `varchar(16)` | `NOT NULL` | 目标类型：NEW_SESSION、BRANCH 或 CONTINUE |
 | `group_id` | `bigint` | 可空，复合 FK 同空间分组，正数 | `NEW_SESSION` 目标分组（其余模式必空） |
@@ -275,33 +275,33 @@ flowchart TD
 | `environment_id` | `bigint` | FK `environment`，`NEW_SESSION` 必填且为正数，否则必空 | `NEW_SESSION` 绑定环境（其余模式必空） |
 | `workspace_mode` | `varchar(16)` | `NEW_SESSION` 必填，否则必空 | `NEW_SESSION` 工作区模式：MANAGED 或 EXISTING（其余模式必空） |
 | `cwd` | `text` | 可空 | `NEW_SESSION` 且 `workspace_mode = EXISTING` 时的用户绝对目录（其余模式及 MANAGED 必空） |
-| `session_id` | `bigint` | 复合 FK `chat_space_session`、`harness_thread`；`CONTINUE` / `BRANCH` 必填且为正数 | `CONTINUE` / `BRANCH` 目标会话 ID（`NEW_SESSION` 必空） |
+| `session_id` | `bigint` | 复合 FK `space_session`、`harness_thread`；`CONTINUE` / `BRANCH` 必填且为正数 | `CONTINUE` / `BRANCH` 目标会话 ID（`NEW_SESSION` 必空） |
 | `thread_id` | `bigint` | 复合 FK `harness_thread`；`CONTINUE` / `BRANCH` 必填且为正数 | `CONTINUE` / `BRANCH` 目标线程 ID（`NEW_SESSION` 必空） |
 | `created_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 创建时间 |
 | `updated_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 更新时间 |
 
-### `chat_space_schedule_creation`
+### `schedule_creation`
 
-`schedule_id` 保存首次创建分配的数字定时任务 ID；客户端的 UUID 写入 `request_key`，用于在账号和空间范围内判定重放。[创建服务](../../../server/apps/chat-space/src/main/java/fun/fengwk/kkstudio/chatspace/ChatSpaceSchedules.java)对首次接纳的草稿计算 `request_hash`，不是对原始 HTTP 字节计算。省略 `catchUpMinutes` 和显式填写默认值 10 得到相同摘要；后续编辑不更新该摘要。
+`schedule_id` 保存首次创建分配的数字定时任务 ID；客户端的 UUID 写入 `request_key`，用于在账号和空间范围内判定重放。[创建服务](../../../server/studio/src/main/java/fun/fengwk/kkstudio/studio/ChatSpaceSchedules.java)对首次接纳的草稿计算 `request_hash`，不是对原始 HTTP 字节计算。省略 `catchUpMinutes` 和显式填写默认值 10 得到相同摘要；后续编辑不更新该摘要。
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
 | `schedule_id` | `bigint` | PK，`NOT NULL`，正数 | 无外键：定时任务删除后仍需保留创建事实，拒绝原请求重放；首次创建分配的数字定时任务 ID |
-| `actor_user_id` | `bigint` | `NOT NULL`，FK `studio_user`，`ON DELETE RESTRICT`，正数 | 创建账号标识 |
-| `space_id` | `bigint` | `NOT NULL`，FK `chat_space`，`ON DELETE RESTRICT`，正数 | 所属空间标识 |
+| `actor_user_id` | `bigint` | `NOT NULL`，FK `user_account`，`ON DELETE RESTRICT`，正数 | 创建账号标识 |
+| `space_id` | `bigint` | `NOT NULL`，FK `space`，`ON DELETE RESTRICT`，正数 | 所属空间标识 |
 | `request_key` | `uuid` | `NOT NULL` | 账号在空间内的创建幂等键 |
 | `request_hash` | `char(64)` | `NOT NULL`，64 位小写十六进制检查 | 原始创建草稿序列化后的 SHA-256 十六进制摘要 |
 | `deleted_at` | `timestamptz(3)` | 可空 | 定时任务删除时间，空表示未删除 |
 | `created_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 创建时间 |
 | `updated_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 更新时间 |
 
-### `chat_space_schedule_run`
+### `schedule_run`
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
 | `id` | `bigint` | PK，`NOT NULL`，正数 | 单次运行记录唯一标识 |
-| `schedule_id` | `bigint` | `NOT NULL`，FK `chat_space_schedule`，`ON DELETE CASCADE`，正数 | 删除定时任务时一并删除提交记录 |
-| `actor_user_id` | `bigint` | `NOT NULL`，FK `studio_user`，正数 | 本次手动运行或定时触发的任务创建者账号 |
+| `schedule_id` | `bigint` | `NOT NULL`，FK `schedule`，`ON DELETE CASCADE`，正数 | 删除定时任务时一并删除提交记录 |
+| `actor_user_id` | `bigint` | `NOT NULL`，FK `user_account`，正数 | 本次手动运行或定时触发的任务创建者账号 |
 | `occurrence_key` | `text` | `NOT NULL`，与 `schedule_id` 联合唯一 | 自动触发按预定触发时刻去重；手动触发按发起账号和请求键去重 |
 | `scheduled_at` | `timestamptz(3)` | `NOT NULL` | 计划触发时刻 |
 | `started_at` | `timestamptz(3)` | 可空 | 实际开始处理时刻 |

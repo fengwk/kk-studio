@@ -197,27 +197,27 @@ class PostgresqlStorageSchemaTest extends PostgresSchemaSupport {
           queryLong(
               conn,
               "select count(*) from pg_index i join pg_attribute a on a.attrelid = i.indrelid"
-                  + " and a.attnum = any(i.indkey) where i.indrelid = 'chat_space_session'::regclass"
+                  + " and a.attnum = any(i.indkey) where i.indrelid = 'space_session'::regclass"
                   + " and i.indisunique and a.attname = 'session_id'"));
       assertEquals(
           1L,
           queryLong(
               conn,
-              "select count(*) from pg_constraint where conrelid = 'chat_space_session'::regclass"
+              "select count(*) from pg_constraint where conrelid = 'space_session'::regclass"
                   + " and pg_get_constraintdef(oid) = 'PRIMARY KEY (session_id)'"));
       assertEquals(
           1L,
           queryLong(
               conn,
-              "select count(*) from pg_constraint where conrelid = 'chat_space_session'::regclass"
-                  + " and conname = 'uk_chat_space_session_space'"
+              "select count(*) from pg_constraint where conrelid = 'space_session'::regclass"
+                  + " and conname = 'uk_space_session_space'"
                   + " and pg_get_constraintdef(oid) = 'UNIQUE (space_id, session_id)'"));
       assertEquals(
           1L,
           queryLong(
               conn,
-              "select count(*) from pg_constraint where conrelid = 'chat_space_session'::regclass"
-                  + " and conname = 'uk_chat_space_session_mode'"
+              "select count(*) from pg_constraint where conrelid = 'space_session'::regclass"
+                  + " and conname = 'uk_space_session_mode'"
                   + " and pg_get_constraintdef(oid) = 'UNIQUE (session_id, workspace_mode)'"));
     }
   }

@@ -35,7 +35,7 @@ public class StudioUserLock {
     return jdbc.sql(
             "select count(*) <> :expected or bool_or(disabled_at is not null) as disabled,"
                 + " max(reenabled_at) as reenabled_at, max(authorization_epoch) as authorization_epoch from ("
-                + " select disabled_at, reenabled_at, authorization_epoch from studio_user where id in (:ids)"
+                + " select disabled_at, reenabled_at, authorization_epoch from user_account where id in (:ids)"
                 + " order by id"
                 + (lock ? " for share" : "")
                 + ") users")
@@ -53,7 +53,7 @@ public class StudioUserLock {
     return jdbc.sql(
             """
             select id, disabled_at is not null as disabled, reenabled_at, authorization_epoch
-            from studio_user where id = any(:ids)
+            from user_account where id = any(:ids)
             """)
         .param("ids", new SqlArrayValue("bigint", ids.toArray()))
         .query(
@@ -82,7 +82,7 @@ public class StudioUserLock {
 
   @Transactional(propagation = Propagation.MANDATORY)
   public boolean shareEnabled(Long userId) {
-    return jdbc.sql("select disabled_at is null from studio_user where id = :id for share")
+    return jdbc.sql("select disabled_at is null from user_account where id = :id for share")
         .param("id", userId)
         .query(Boolean.class)
         .optional()
@@ -92,7 +92,7 @@ public class StudioUserLock {
   @Transactional(propagation = Propagation.MANDATORY)
   public @Nullable Access shareAccess(Long userId) {
     return jdbc.sql(
-            "select disabled_at is null as enabled, authorization_epoch from studio_user where id = :id for share")
+            "select disabled_at is null as enabled, authorization_epoch from user_account where id = :id for share")
         .param("id", userId)
         .query((rs, row) -> new Access(rs.getBoolean("enabled"), rs.getLong("authorization_epoch")))
         .optional()

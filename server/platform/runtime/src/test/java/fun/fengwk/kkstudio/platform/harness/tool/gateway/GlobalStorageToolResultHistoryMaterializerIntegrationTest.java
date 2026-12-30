@@ -307,7 +307,7 @@ class GlobalStorageToolResultHistoryMaterializerIntegrationTest
     Long secondEnvironment = nextTestId();
     Long secondSession = nextTestId();
     jdbc.update(
-        "insert into studio_user(id, username, password_hash, role) values (?, ?, 'x', 'USER'), (?, ?, 'x', 'USER')",
+        "insert into user_account(id, username, password_hash, role) values (?, ?, 'x', 'USER'), (?, ?, 'x', 'USER')",
         firstUser,
         "first-" + firstUser,
         secondUser,
@@ -326,24 +326,24 @@ class GlobalStorageToolResultHistoryMaterializerIntegrationTest
         secondUser,
         "b".repeat(64));
     jdbc.update(
-        "insert into chat_space (id, title) values (?, 'First'), (?, 'Second')",
+        "insert into space (id, title) values (?, 'First'), (?, 'Second')",
         firstSpace,
         secondSpace);
     jdbc.update(
-        "insert into chat_space_member (space_id, user_id, role)"
+        "insert into space_member (space_id, user_id, role)"
             + " values (?, ?, 'OWNER'), (?, ?, 'OWNER')",
         firstSpace,
         firstUser,
         secondSpace,
         secondUser);
     jdbc.update(
-        "insert into chat_space_group (id, space_id, kind, name) values (?, ?, 'ROOT', 'Root'), (?, ?, 'ROOT', 'Root')",
+        "insert into space_folder (id, space_id, kind, name) values (?, ?, 'ROOT', 'Root'), (?, ?, 'ROOT', 'Root')",
         firstGroup,
         firstSpace,
         secondGroup,
         secondSpace);
     jdbc.update(
-        "insert into chat_space_session"
+        "insert into space_session"
             + " (workspace_mode, space_id, group_id, position, session_id, created_by_user_id, environment_id, cwd)"
             + " values ('EXISTING', ?, ?, 0, ?, ?, ?, '/workspace'), ('EXISTING', ?, ?, 0, ?, ?, ?, '/workspace')",
         firstSpace,
@@ -363,8 +363,8 @@ class GlobalStorageToolResultHistoryMaterializerIntegrationTest
 
   private Long spaceOwner(Long sessionId) {
     return jdbc.queryForObject(
-        "select m.user_id from chat_space_session i"
-            + " join chat_space_member m on m.space_id = i.space_id"
+        "select m.user_id from space_session i"
+            + " join space_member m on m.space_id = i.space_id"
             + " where i.session_id = ? and m.role = 'OWNER'",
         Long.class,
         sessionId);

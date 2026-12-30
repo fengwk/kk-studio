@@ -30,10 +30,10 @@ class ConfigSyncSnapshotPostgresTest extends PostgresSchemaSupport {
       applyBaseline(c);
       st.execute(
           """
-          insert into studio_user(id,username,password_hash,role) values (1,'alice','test','USER'),(2,'bob','test','USER');
-          insert into provider(id,owner_user_id,name,kind) select id,id,'p','openai' from studio_user;
+          insert into user_account(id,username,password_hash,role) values (1,'alice','test','USER'),(2,'bob','test','USER');
+          insert into provider(id,owner_user_id,name,kind) select id,id,'p','openai' from user_account;
           insert into model(id,owner_user_id,name,kind,provider_id,upstream_model_id,config)
-          select u.id*1000+i,u.id,'m'||i,'MODEL',u.id,'up','{}' from studio_user u cross join generate_series(1,128) i;
+          select u.id*1000+i,u.id,'m'||i,'MODEL',u.id,'up','{}' from user_account u cross join generate_series(1,128) i;
           """);
       c.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
       c.setAutoCommit(false);

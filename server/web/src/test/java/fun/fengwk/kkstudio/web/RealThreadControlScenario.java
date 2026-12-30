@@ -11,7 +11,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.JdbcTemplate;
 import tools.jackson.databind.JsonNode;
 
-import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
+import fun.fengwk.kkstudio.studio.ChatSpaceService;
 import fun.fengwk.kkstudio.common.result.JsonResultContent;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.harness.api.command.CommandKeyKind;
@@ -133,12 +133,12 @@ final class RealThreadControlScenario {
             sourceAgent));
     for (Long id : List.of(space, otherSpace)) {
       jdbc.update(
-          "insert into chat_space_member (space_id, user_id, role) values (?, ?, 'MEMBER')",
+          "insert into space_member (space_id, user_id, role) values (?, ?, 'MEMBER')",
           id,
           AGENT_OWNER);
       for (Long agent : List.of(sourceAgent, targetAgent)) {
         jdbc.update(
-            "insert into chat_space_agent (space_id, agent_id, shared_by_user_id) values (?, ?, ?)",
+            "insert into space_agent (space_id, agent_id, shared_by_user_id) values (?, ?, ?)",
             id,
             agent,
             AGENT_OWNER);
@@ -147,7 +147,7 @@ final class RealThreadControlScenario {
     try (var cli =
         open.open(temp, actor, space, sourceAgent, "thread-controls", "workspace", null)) {
       jdbc.update(
-          "insert into chat_space_environment (space_id, environment_id, shared_by_user_id) values (?, ?, ?)",
+          "insert into space_environment (space_id, environment_id, shared_by_user_id) values (?, ?, ?)",
           space,
           cli.environment().value(),
           actorId);
@@ -360,11 +360,11 @@ final class RealThreadControlScenario {
         AcceptancePreflight.IDENTITY);
     jdbc.update(
         """
-        insert into chat_space_session (workspace_mode, group_id, space_id, session_id, position,
+        insert into space_session (workspace_mode, group_id, space_id, session_id, position,
            environment_id, cwd, created_by_user_id)
         select 'EXISTING', g.id, g.space_id, ?,
-           (select coalesce(max(s.position)+1, 0) from chat_space_session s where s.group_id=g.id),
-           ?, ?, ? from chat_space_group g where g.space_id=? and g.kind='ROOT'
+           (select coalesce(max(s.position)+1, 0) from space_session s where s.group_id=g.id),
+           ?, ?, ? from space_folder g where g.space_id=? and g.kind='ROOT'
         """,
         session,
         cli.environment().value(),

@@ -90,7 +90,7 @@ class LocalTurnStartRejectionPostgresIntegrationTest extends WebPostgresTestSupp
     Long environment = nextId();
     Long actor =
         jdbc.queryForObject(
-            "select id from studio_user where username = ?",
+            "select id from user_account where username = ?",
             Long.class,
             WebAccountTestFixture.ADMIN_USERNAME);
     String token = RegistrationTokens.generate();
@@ -305,14 +305,14 @@ class LocalTurnStartRejectionPostgresIntegrationTest extends WebPostgresTestSupp
           return null;
         });
     Long spaceId = space;
-    jdbc.update("insert into chat_space(id,title) values (?, 'START rejection')", spaceId);
+    jdbc.update("insert into space(id,title) values (?, 'START rejection')", spaceId);
     WebTestIds.groups(jdbc, spaceId);
     jdbc.update(
-        "insert into chat_space_member(space_id,user_id,role) values (?,?,'OWNER')",
+        "insert into space_member(space_id,user_id,role) values (?,?,'OWNER')",
         spaceId,
         actor);
     jdbc.update(
-        "insert into chat_space_session(workspace_mode, group_id, space_id,position,session_id,created_by_user_id,environment_id,cwd) values ('EXISTING',(select id from chat_space_group where kind='ROOT' and space_id=?),?,0,?,?,?,?)",
+        "insert into space_session(workspace_mode, group_id, space_id,position,session_id,created_by_user_id,environment_id,cwd) values ('EXISTING',(select id from space_folder where kind='ROOT' and space_id=?),?,0,?,?,?,?)",
         spaceId,
         spaceId,
         session,

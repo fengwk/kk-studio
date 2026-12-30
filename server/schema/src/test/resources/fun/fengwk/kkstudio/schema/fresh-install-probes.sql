@@ -12,19 +12,19 @@ values ('no application routines or user-defined triggers',
 values ('exact V1 public table inventory',
     (select array_agg(tablename::text order by tablename::text collate "C") = array[
         'agent', 'agent_skill', 'agent_subagent', 'builtin_model_invocation',
-        'chat_space', 'chat_space_agent', 'chat_space_creation', 'chat_space_delegation', 'chat_space_environment', 'chat_space_group',
-        'chat_space_member', 'chat_space_merge', 'chat_space_rebuild_confirmation', 'chat_space_schedule', 'chat_space_schedule_creation',
-        'chat_space_schedule_run', 'chat_space_session', 'chat_space_thread_operation', 'chat_space_thread_workspace', 'chat_space_trash_confirmation',
+        'space', 'space_agent', 'space_creation', 'space_delegation', 'space_environment', 'space_folder',
+        'space_member', 'space_merge', 'space_rebuild_confirmation', 'schedule', 'schedule_creation',
+        'schedule_run', 'space_session', 'space_thread_operation', 'space_thread_workspace', 'space_trash_confirmation',
         'cluster_node', 'durable_work', 'environment',
         'environment_connection', 'harness_control_authorization', 'harness_entry', 'harness_env_operation_exit', 'harness_execution_exit',
         'harness_job_wait', 'harness_session', 'harness_shell_job', 'harness_thread', 'harness_thread_command',
         'harness_thread_join', 'harness_thread_stop_receipt', 'harness_tool_invocation',
         'local_execution', 'local_subagent', 'local_subagent_item', 'local_thread_binding',
-        'login_session', 'model',
+        'user_login_session', 'model',
         'model_group_cooldown', 'model_group_member', 'plugin_auth_attempt',
         'plugin_configuration', 'plugin_credential', 'provider', 'realtime_subscription',
         'session_blob_ref', 'skill', 'skill_repository', 'snowflake_id_worker', 'storage_blob', 'storage_file_grant', 'storage_image_model_view',
-        'storage_object_cleanup', 'storage_upload', 'studio_user', 'system_identity', 'system_setting', 'temp_upload', 'temp_upload_archive',
+        'storage_object_cleanup', 'storage_upload', 'user_account', 'system_identity', 'system_setting', 'temp_upload', 'temp_upload_archive',
         'workspace_checkpoint'
     ]::text[] from pg_tables where schemaname = 'public'
         and tablename::text <> 'flyway_schema_history'));
@@ -52,8 +52,8 @@ values ('worker slot is unique', $$insert into snowflake_id_worker(worker_id) va
 
 values ('only non-business references and the worker token retain UUID types',
     (select array_agg(table_name || '.' || column_name order by table_name collate "C", column_name collate "C") = array[
-        'chat_space_creation.checkout_daemon_instance_id', 'chat_space_creation.owner_token', 'chat_space_creation.request_key', 'chat_space_delegation.command_key', 'chat_space_merge.idempotency_key',
-        'chat_space_rebuild_confirmation.token', 'chat_space_schedule_creation.request_key', 'chat_space_trash_confirmation.token',
+        'space_creation.checkout_daemon_instance_id', 'space_creation.owner_token', 'space_creation.request_key', 'space_delegation.command_key', 'space_merge.idempotency_key',
+        'space_rebuild_confirmation.token', 'schedule_creation.request_key', 'space_trash_confirmation.token',
         'cluster_node.id', 'durable_work.lease_token',
         'environment_connection.cluster_node_id', 'environment_connection.daemon_instance_id',
         'environment_connection.lease_token', 'environment_connection.route_generation',
@@ -137,13 +137,13 @@ values ('authorization epochs are issued in order without cycling',
     (select seqcache = 1 and seqincrement = 1 and not seqcycle
      from pg_sequence where seqrelid = 'studio_authorization_epoch'::regclass));
 
-insert into studio_user (id, username, password_hash, role) values
+insert into user_account (id, username, password_hash, role) values
     (1, 'probe-owner', 'not-a-real-hash', 'USER'),
     (2, 'probe-other', 'not-a-real-hash', 'USER');
 insert into provider (id, owner_user_id, name, kind, base_url) values
     (10, 1, 'primary', 'openai', 'https://provider.invalid'),
     (11, 2, 'primary', 'openai', 'https://provider.invalid');
-values ('primary ID must be positive', $$update studio_user set id=0 where id=1$$, '23514');
+values ('primary ID must be positive', $$update user_account set id=0 where id=1$$, '23514');
 values ('foreign ID must be positive', $$update provider set owner_user_id=-1 where id=10$$, '23514');
 values ('provider generated normalized name key',
     (select name_key = 'primary' from provider where id = 10));
@@ -369,76 +369,76 @@ values ('plugin auth attempt expires after creation',
     '23514','ck_plugin_auth_attempt_expiry_order');
 
 -- A shared asset is valid only when its owner is the member recorded as sharer.
-insert into chat_space(id,title,default_for_user_id) values(50,'Probe space',1);
-insert into chat_space(id,title) values(52,'Second space');
-insert into chat_space_member(space_id,user_id,role) values
+insert into space(id,title,default_for_user_id) values(50,'Probe space',1);
+insert into space(id,title) values(52,'Second space');
+insert into space_member(space_id,user_id,role) values
     (50,1,'OWNER'), (50,2,'MEMBER'),
     (52,2,'OWNER');
-insert into chat_space_group(id,space_id,kind,name) values
+insert into space_folder(id,space_id,kind,name) values
     (65,50,'ROOT','root'), (66,50,'TRASH','trash'),
     (70,52,'ROOT','root'), (71,52,'TRASH','trash');
 values ('cannot add second trash',
-    $$insert into chat_space_group(id,space_id,kind,name)
+    $$insert into space_folder(id,space_id,kind,name)
       values(67,50,'TRASH','other trash')$$,
-    '23505', 'uk_chat_space_group_position');
+    '23505', 'uk_space_folder_position');
 values ('normal groups require a parent',
-    $$insert into chat_space_group(id,space_id,name,position)
+    $$insert into space_folder(id,space_id,name,position)
       values(67,50,'orphan',0)$$,
-    '23514', 'ck_chat_space_group_kind');
+    '23514', 'ck_space_folder_kind');
 values ('default space cannot be archived',
-    $$update chat_space set archived_at=now() where id=50$$,
-    '23514', 'ck_chat_space_default_active');
+    $$update space set archived_at=now() where id=50$$,
+    '23514', 'ck_space_default_active');
 values ('user can have only one default space',
-    $$insert into chat_space(id,title,default_for_user_id)
+    $$insert into space(id,title,default_for_user_id)
       values(51,'Duplicate default',1)$$,
-    '23505', 'uk_chat_space_default_user');
-insert into chat_space_environment(space_id,environment_id,shared_by_user_id)
+    '23505', 'uk_space_default_user');
+insert into space_environment(space_id,environment_id,shared_by_user_id)
     values(50,40,1);
-insert into chat_space_agent(space_id,agent_id,shared_by_user_id)
+insert into space_agent(space_id,agent_id,shared_by_user_id)
     values(50,30,1);
 values ('environment share must be by asset owner',
-    $$insert into chat_space_environment(space_id,environment_id,shared_by_user_id)
+    $$insert into space_environment(space_id,environment_id,shared_by_user_id)
       values(50,41,1)$$,
-    '23503', 'fk_chat_space_environment_owner_asset');
+    '23503', 'fk_space_environment_owner_asset');
 values ('agent share must be by asset owner',
-    $$insert into chat_space_agent(space_id,agent_id,shared_by_user_id)
+    $$insert into space_agent(space_id,agent_id,shared_by_user_id)
       values(50,32,1)$$,
-    '23503', 'fk_chat_space_agent_owner_asset');
+    '23503', 'fk_space_agent_owner_asset');
 values ('nonmember cannot share asset in another space',
-    $$insert into chat_space_environment(space_id,environment_id,shared_by_user_id)
+    $$insert into space_environment(space_id,environment_id,shared_by_user_id)
       values(52,40,1)$$,
-    '23503', 'fk_chat_space_environment_member');
-insert into chat_space_environment(space_id,environment_id,shared_by_user_id)
+    '23503', 'fk_space_environment_member');
+insert into space_environment(space_id,environment_id,shared_by_user_id)
     values(50,41,2);
-insert into chat_space_agent(space_id,agent_id,shared_by_user_id)
+insert into space_agent(space_id,agent_id,shared_by_user_id)
     values(50,32,2);
 
-insert into chat_space_group(id,space_id,parent_group_id,name,position) values
+insert into space_folder(id,space_id,parent_group_id,name,position) values
     (60,50,65,'root-a',0),
     (61,50,65,'root-b',1),
     (62,50,60,'child',0);
 values ('deferred group sibling position rejects duplicate',
-    $$insert into chat_space_group(id,space_id,parent_group_id,name,position)
+    $$insert into space_folder(id,space_id,parent_group_id,name,position)
       values(64,50,65,'duplicate-position',0)$$,
-    '23505', 'uk_chat_space_group_position');
+    '23505', 'uk_space_folder_position');
 values ('group parent must be in same space',
-    $$insert into chat_space_group(id,space_id,parent_group_id,name,position)
+    $$insert into space_folder(id,space_id,parent_group_id,name,position)
       values(63,50,70,'orphan',0)$$,
-    '23503', 'fk_chat_space_group_parent');
+    '23503', 'fk_space_folder_parent');
 set constraints all deferred;
-update chat_space_group set position = 1 where id = 60;
-update chat_space_group set position = 0 where id = 61;
+update space_folder set position = 1 where id = 60;
+update space_folder set position = 0 where id = 61;
 set constraints all immediate;
 values ('group sibling positions swap under ROOT',
     (select count(*) = 2
         and bool_and(position = case when id=60 then 1 else 0 end)
-     from chat_space_group where space_id=50 and parent_group_id=65));
+     from space_folder where space_id=50 and parent_group_id=65));
 
 insert into harness_session(id,title,created_at) values
     (70,'Session A',now()),(75,'Borrowed environment',now()),
     (72,'Session B',now()),(73,'Root session',now()),
     (74,'Spare session',now()),(76,'Session in second space',now());
-insert into chat_space_session(workspace_mode, space_id,group_id,position,session_id,created_by_user_id,
+insert into space_session(workspace_mode, space_id,group_id,position,session_id,created_by_user_id,
     environment_id,cwd) values
     ('EXISTING',50,60,0,70,1,40,'/work/a'),
     ('EXISTING',50,60,1,72,1,40,'/work/b'),
@@ -446,62 +446,62 @@ insert into chat_space_session(workspace_mode, space_id,group_id,position,sessio
     ('EXISTING',50,65,1,75,2,40,'/borrowed'),
     ('EXISTING',52,70,0,76,2,41,'/other');
 values ('deferred session position rejects duplicate',
-    $$insert into chat_space_session(workspace_mode, space_id,group_id,position,session_id,created_by_user_id,environment_id,cwd)
+    $$insert into space_session(workspace_mode, space_id,group_id,position,session_id,created_by_user_id,environment_id,cwd)
       values('EXISTING',50,60,0,74,1,40,'/work')$$,
-    '23505', 'uk_chat_space_session_position');
+    '23505', 'uk_space_session_position');
 values ('placement requires a session',
-    $$insert into chat_space_session(workspace_mode, space_id,group_id,position,created_by_user_id,environment_id,cwd)
+    $$insert into space_session(workspace_mode, space_id,group_id,position,created_by_user_id,environment_id,cwd)
       values('EXISTING',50,65,2,1,40,'/work')$$,
     '23502');
 values ('session requires environment',
-    $$update chat_space_session set environment_id=null where session_id=70$$,
+    $$update space_session set environment_id=null where session_id=70$$,
     '23502');
 values ('existing session requires nonblank cwd',
-    $$update chat_space_session set cwd=null where session_id=70$$,
-    '23514', 'ck_chat_space_session_cwd');
+    $$update space_session set cwd=null where session_id=70$$,
+    '23514', 'ck_space_session_cwd');
 values ('session requires workspace mode',
-    $$insert into chat_space_session(space_id,position,session_id,created_by_user_id,environment_id,cwd)
+    $$insert into space_session(space_id,position,session_id,created_by_user_id,environment_id,cwd)
       values(52,9,74,1,40,'/other')$$,
     '23502');
 values ('session rejects blank cwd',
-    $$update chat_space_session set cwd=' ' where session_id=70$$,
-    '23514', 'ck_chat_space_session_cwd');
+    $$update space_session set cwd=' ' where session_id=70$$,
+    '23514', 'ck_space_session_cwd');
 values ('session can only belong to one space',
-    $$insert into chat_space_session(workspace_mode, space_id,group_id,position,session_id,created_by_user_id,environment_id,cwd)
+    $$insert into space_session(workspace_mode, space_id,group_id,position,session_id,created_by_user_id,environment_id,cwd)
       values('EXISTING',52,70,0,70,2,41,'/other')$$,
-    '23505', 'pk_chat_space_session');
+    '23505', 'pk_space_session');
 values ('root session position rejects duplicate',
-    $$insert into chat_space_session(workspace_mode, space_id,group_id,position,session_id,created_by_user_id,environment_id,cwd)
+    $$insert into space_session(workspace_mode, space_id,group_id,position,session_id,created_by_user_id,environment_id,cwd)
       values('EXISTING',50,65,0,74,1,40,'/work')$$,
-    '23505', 'uk_chat_space_session_position');
+    '23505', 'uk_space_session_position');
 values ('session group must be in same space',
-    $$insert into chat_space_session(workspace_mode, space_id,group_id,position,session_id,created_by_user_id,environment_id,cwd)
+    $$insert into space_session(workspace_mode, space_id,group_id,position,session_id,created_by_user_id,environment_id,cwd)
       values('EXISTING',50,70,2,74,1,40,'/work')$$,
-    '23503', 'fk_chat_space_session_group');
+    '23503', 'fk_space_session_group');
 set constraints all deferred;
-update chat_space_session set position = 1 where session_id = 70;
-update chat_space_session set position = 0 where session_id = 72;
-update chat_space_session set position = 1 where session_id = 73;
-update chat_space_session set position = 0 where session_id = 75;
+update space_session set position = 1 where session_id = 70;
+update space_session set position = 0 where session_id = 72;
+update space_session set position = 1 where session_id = 73;
+update space_session set position = 0 where session_id = 75;
 set constraints all immediate;
 values ('group session positions swap together',
     (select count(*) = 2 and bool_and(position = case when session_id = 70 then 1 else 0 end)
-     from chat_space_session where space_id=50 and group_id=60));
+     from space_session where space_id=50 and group_id=60));
 values ('root session positions swap',
     (select count(*) = 2 and bool_and(position = case when session_id = 75 then 0 else 1 end)
-     from chat_space_session where space_id=50 and group_id=65));
+     from space_session where space_id=50 and group_id=65));
 values ('session group is required',
-    $$update chat_space_session set group_id=null where session_id=73$$,
+    $$update space_session set group_id=null where session_id=73$$,
     '23502');
 values ('space member can borrow a shared owner environment',
-    exists (select from chat_space_session i
-      join chat_space_member m on (m.space_id,m.user_id) = (i.space_id,i.created_by_user_id)
-      join chat_space_environment s on (s.space_id,s.environment_id) = (i.space_id,i.environment_id)
+    exists (select from space_session i
+      join space_member m on (m.space_id,m.user_id) = (i.space_id,i.created_by_user_id)
+      join space_environment s on (s.space_id,s.environment_id) = (i.space_id,i.environment_id)
       where i.session_id=75 and m.user_id=2
         and s.shared_by_user_id=1));
 values ('referenced environment cannot be deleted',
     $$delete from environment where id=40$$,
-    '23503', 'fk_chat_space_session_environment');
+    '23503', 'fk_space_session_environment');
 
 -- Both NEW_SESSION (explicit environment/cwd) and continuation (source session/thread)
 -- are constrained at the relational layer; agent is mandatory in either case.
@@ -527,44 +527,44 @@ values ('non-compaction thread rejects max output tokens',
     '23514', 'ck_harness_thread_max_output_tokens');
 
 insert into harness_session(id,title,created_at) values(901,'Managed session',now());
-insert into chat_space_session(space_id,group_id,position,session_id,created_by_user_id,
+insert into space_session(space_id,group_id,position,session_id,created_by_user_id,
     environment_id,cwd,workspace_mode)
     values(50,60,2,901,1,40,null,'MANAGED');
 values ('managed session rejects cwd',
-    $$update chat_space_session set cwd='/managed' where session_id=901$$,
-    '23514', 'ck_chat_space_session_cwd');
-insert into chat_space_creation(space_id,actor_user_id,kind,scope_id,request_key,request_hash,session_id,thread_id,owner_token,lease_until,state)
+    $$update space_session set cwd='/managed' where session_id=901$$,
+    '23514', 'ck_space_session_cwd');
+insert into space_creation(space_id,actor_user_id,kind,scope_id,request_key,request_hash,session_id,thread_id,owner_token,lease_until,state)
     values(50,1,'SESSION',50,:uuid(901),repeat('d',64),902,904,
            '00000000-0000-0000-0000-000000000902',current_timestamp + interval '1 minute','PREPARING');
 values ('creation reservation keeps its target',
-    (select session_id = 902 and thread_id = 904 from chat_space_creation
+    (select session_id = 902 and thread_id = 904 from space_creation
       where space_id=50 and actor_user_id=1 and kind='SESSION' and scope_id=50));
 values ('terminal creation cannot retain lease',
-    $$update chat_space_creation set state='ACCEPTED' where thread_id=904$$,
-    '23514', 'ck_chat_space_creation_lease');
+    $$update space_creation set state='ACCEPTED' where thread_id=904$$,
+    '23514', 'ck_space_creation_lease');
 values ('preparing creation needs an owner',
-    $$update chat_space_creation set owner_token=null where thread_id=904$$,
-    '23514', 'ck_chat_space_creation_lease');
+    $$update space_creation set owner_token=null where thread_id=904$$,
+    '23514', 'ck_space_creation_lease');
 values ('checkout intent must identify the host generation',
-    $$update chat_space_creation set checkout_environment_id=40 where thread_id=904$$,
-    '23514', 'ck_chat_space_creation_checkout');
-update chat_space_creation set checkout_environment_id=999999,
+    $$update space_creation set checkout_environment_id=40 where thread_id=904$$,
+    '23514', 'ck_space_creation_checkout');
+update space_creation set checkout_environment_id=999999,
     checkout_daemon_instance_id='00000000-0000-0000-0000-000000000904', checkout_current_files=false
     where thread_id=904;
 values ('terminal creation cannot retain checkout intent',
-    $$update chat_space_creation set state='ACCEPTED', owner_token=null, lease_until=null where thread_id=904$$,
-    '23514', 'ck_chat_space_creation_checkout');
+    $$update space_creation set state='ACCEPTED', owner_token=null, lease_until=null where thread_id=904$$,
+    '23514', 'ck_space_creation_checkout');
 values ('creation digest not duplicated on placement',
     not exists(select from information_schema.columns where table_schema='public'
-      and table_name='chat_space_session' and column_name='request_hash'));
+      and table_name='space_session' and column_name='request_hash'));
 values ('creation reservation rejects mismatched request hash',
-    $$insert into chat_space_creation(space_id,actor_user_id,kind,scope_id,request_key,request_hash,session_id,thread_id,owner_token,lease_until,state)
+    $$insert into space_creation(space_id,actor_user_id,kind,scope_id,request_key,request_hash,session_id,thread_id,owner_token,lease_until,state)
       values(50,1,'SESSION',50,:uuid(901),repeat('e',64),903,905,
              '00000000-0000-0000-0000-000000000903',current_timestamp + interval '1 minute','PREPARING')$$,
     '23505');
 values ('existing session rejects managed null cwd combination',
-    $$update chat_space_session set workspace_mode='MANAGED' where session_id=70$$,
-    '23514', 'ck_chat_space_session_cwd');
+    $$update space_session set workspace_mode='MANAGED' where session_id=70$$,
+    '23514', 'ck_space_session_cwd');
 insert into harness_entry(id,session_id,parent_entry_id,kind,payload,path_turn_count,
     path_tool_call_count,created_at) values
     (902,901,null,'ROOT','{}',0,0,now());
@@ -572,123 +572,123 @@ insert into harness_thread(id,session_id,parent_thread_id,head_entry_id,request_
     root_thread_id,yolo_enabled_by_user_id,kind,max_output_tokens,execution_control,next_command_sequence,version,created_at,updated_at)
     values(903,901,null,902,repeat('c',64),'managed-root',
         903,null,'USER',null,'RUNNABLE',1,0,now(),now());
-insert into chat_space_thread_workspace(session_id,thread_id,cwd,initial_commit)
+insert into space_thread_workspace(session_id,thread_id,cwd,initial_commit)
     values(901,903,'/managed/thread',repeat('a',40));
 values ('thread workspace requires real commit SHA',
-    $$insert into chat_space_thread_workspace(session_id,thread_id,cwd,initial_commit)
+    $$insert into space_thread_workspace(session_id,thread_id,cwd,initial_commit)
       values(901,903,'/managed/bad','not-a-sha')$$,
-    '23514', 'ck_chat_space_thread_workspace_commit');
+    '23514', 'ck_space_thread_workspace_commit');
 values ('thread workspace only belongs to MANAGED session',
-    $$insert into chat_space_thread_workspace(session_id,thread_id,cwd,initial_commit)
+    $$insert into space_thread_workspace(session_id,thread_id,cwd,initial_commit)
       values(70,81,'/work/a',repeat('b',40))$$,
-    '23503', 'fk_chat_space_thread_workspace_session');
+    '23503', 'fk_space_thread_workspace_session');
 values ('a session with a managed workspace cannot change mode',
-    $$update chat_space_session set workspace_mode='EXISTING',cwd='/existing' where session_id=901$$,
-    '23503', 'fk_chat_space_thread_workspace_session');
+    $$update space_session set workspace_mode='EXISTING',cwd='/existing' where session_id=901$$,
+    '23503', 'fk_space_thread_workspace_session');
 values ('a caller cannot override the managed mode on a workspace',
-    $$update chat_space_thread_workspace set workspace_mode='EXISTING' where thread_id=903$$,
+    $$update space_thread_workspace set workspace_mode='EXISTING' where thread_id=903$$,
     '428C9');
 values ('thread workspace rejects cross-session thread',
-    $$insert into chat_space_thread_workspace(session_id,thread_id,cwd,initial_commit)
+    $$insert into space_thread_workspace(session_id,thread_id,cwd,initial_commit)
       values(901,81,'/managed/other',repeat('c',40))$$,
-    '23503', 'fk_chat_space_thread_workspace_thread');
+    '23503', 'fk_space_thread_workspace_thread');
 delete from harness_thread where id=903;
 values ('thread workspace follows thread deletion',
-    not exists(select 1 from chat_space_thread_workspace where session_id=901));
-insert into chat_space_schedule_creation(schedule_id,actor_user_id,space_id,request_key,request_hash)
+    not exists(select 1 from space_thread_workspace where session_id=901));
+insert into schedule_creation(schedule_id,actor_user_id,space_id,request_key,request_hash)
     values(90,1,50,:uuid(91),repeat('d',64)),
           (94,2,50,:uuid(91),repeat('2',64)),
           (95,1,50,:uuid(92),repeat('3',64));
 values ('schedule creation keys are unique per actor and space',
-    $$insert into chat_space_schedule_creation(schedule_id,actor_user_id,space_id,request_key,request_hash)
+    $$insert into schedule_creation(schedule_id,actor_user_id,space_id,request_key,request_hash)
       values(96,1,50,:uuid(91),repeat('4',64))$$,
-    '23505', 'uk_chat_space_schedule_creation_request');
-insert into chat_space_schedule(space_id,id,title,message,enabled,trigger,time_zone,owner_user_id,
+    '23505', 'uk_schedule_creation_request');
+insert into schedule(space_id,id,title,message,enabled,trigger,time_zone,owner_user_id,
     target_kind,group_id,agent_id,environment_id,workspace_mode,cwd)
     values(50,90,'new session','hello',true,'{}','UTC',
         1,'NEW_SESSION',60,30,40,'EXISTING','/work');
-insert into chat_space_schedule(space_id,id,title,message,enabled,trigger,time_zone,owner_user_id,
+insert into schedule(space_id,id,title,message,enabled,trigger,time_zone,owner_user_id,
     target_kind,agent_id,session_id,thread_id)
     values(50,94,'continue session','continue',true,'{}','UTC',
         2,'CONTINUE',30,70,81);
-insert into chat_space_schedule(space_id,id,title,message,enabled,trigger,time_zone,
+insert into schedule(space_id,id,title,message,enabled,trigger,time_zone,
     owner_user_id,target_kind,agent_id,session_id,thread_id)
     values(50,95,'branch session','branch',true,'{}','UTC',
         1,'BRANCH',30,70,81);
-update chat_space_schedule set group_id = null where id = 90;
+update schedule set group_id = null where id = 90;
 values ('NEW_SESSION excludes source session and thread',
-    $$update chat_space_schedule set session_id=70, thread_id=81
-      where id=90$$, '23514', 'ck_chat_space_schedule_target');
+    $$update schedule set session_id=70, thread_id=81
+      where id=90$$, '23514', 'ck_schedule_target');
 values ('CONTINUE requires a source thread',
-    $$update chat_space_schedule set thread_id=null where id=94$$,
-    '23514', 'ck_chat_space_schedule_target');
+    $$update schedule set thread_id=null where id=94$$,
+    '23514', 'ck_schedule_target');
 values ('CONTINUE cannot override session binding',
-    $$update chat_space_schedule set environment_id=40, cwd='/work/a'
-      where id=94$$, '23514', 'ck_chat_space_schedule_target');
+    $$update schedule set environment_id=40, cwd='/work/a'
+      where id=94$$, '23514', 'ck_schedule_target');
 values ('BRANCH requires a source session',
-    $$update chat_space_schedule set session_id=null where id=95$$,
-    '23514', 'ck_chat_space_schedule_target');
+    $$update schedule set session_id=null where id=95$$,
+    '23514', 'ck_schedule_target');
 values ('schedule trigger must be an object',
-    $$update chat_space_schedule set trigger='[]'::jsonb where id=90$$,
-    '23514', 'ck_chat_space_schedule_trigger_object');
+    $$update schedule set trigger='[]'::jsonb where id=90$$,
+    '23514', 'ck_schedule_trigger_object');
 values ('schedule time zone must not be blank',
-    $$update chat_space_schedule set time_zone='   ' where id=90$$,
-    '23514', 'ck_chat_space_schedule_time_zone_nonblank');
+    $$update schedule set time_zone='   ' where id=90$$,
+    '23514', 'ck_schedule_time_zone_nonblank');
 values ('schedule requires an agent',
-    $$insert into chat_space_schedule(space_id,id,title,message,enabled,trigger,time_zone,
+    $$insert into schedule(space_id,id,title,message,enabled,trigger,time_zone,
       owner_user_id,target_kind,environment_id,cwd)
       values(50,91,'bad','hello',true,'{}','UTC',
         1,'NEW_SESSION',40,'/work')$$,
     '23502');
 values ('NEW_SESSION target requires environment and cwd',
-    $$insert into chat_space_schedule(space_id,id,title,message,enabled,trigger,time_zone,
+    $$insert into schedule(space_id,id,title,message,enabled,trigger,time_zone,
       owner_user_id,target_kind,agent_id)
       values(50,92,'bad','hello',true,'{}','UTC',
         1,'NEW_SESSION',30)$$,
-    '23514', 'ck_chat_space_schedule_target');
+    '23514', 'ck_schedule_target');
 values ('NEW_SESSION requires explicit workspace mode',
-    $$insert into chat_space_schedule(space_id,id,title,message,enabled,trigger,time_zone,
+    $$insert into schedule(space_id,id,title,message,enabled,trigger,time_zone,
       owner_user_id,target_kind,agent_id,environment_id,cwd)
       values(50,92,'bad','hello',true,'{}','UTC',
         1,'NEW_SESSION',30,40,'/work')$$,
-    '23514', 'ck_chat_space_schedule_target');
+    '23514', 'ck_schedule_target');
 values ('MANAGED NEW_SESSION rejects a user directory',
-    $$insert into chat_space_schedule(space_id,id,title,message,enabled,trigger,time_zone,
+    $$insert into schedule(space_id,id,title,message,enabled,trigger,time_zone,
       owner_user_id,target_kind,agent_id,environment_id,workspace_mode,cwd)
       values(50,92,'bad','hello',true,'{}','UTC',
         1,'NEW_SESSION',30,40,'MANAGED','/work')$$,
-    '23514', 'ck_chat_space_schedule_target');
-insert into chat_space_schedule(space_id,id,title,message,enabled,trigger,time_zone,
+    '23514', 'ck_schedule_target');
+insert into schedule(space_id,id,title,message,enabled,trigger,time_zone,
     owner_user_id,target_kind,agent_id,environment_id,workspace_mode,cwd)
     values(50,92,'managed new session','hello',true,'{}','UTC',
         1,'NEW_SESSION',30,40,'MANAGED',null);
 values ('CONTINUE rejects an explicit workspace mode',
-    $$update chat_space_schedule set workspace_mode='EXISTING' where id=94$$,
-    '23514', 'ck_chat_space_schedule_target');
+    $$update schedule set workspace_mode='EXISTING' where id=94$$,
+    '23514', 'ck_schedule_target');
 values ('BRANCH rejects a workspace mode and directory',
-    $$update chat_space_schedule set workspace_mode='MANAGED', cwd=null
-      where id=95$$, '23514', 'ck_chat_space_schedule_target');
-delete from chat_space_schedule where id=92;
+    $$update schedule set workspace_mode='MANAGED', cwd=null
+      where id=95$$, '23514', 'ck_schedule_target');
+delete from schedule where id=92;
 values ('schedule group must be in same space',
-    $$insert into chat_space_schedule(space_id,id,title,message,enabled,trigger,time_zone,
+    $$insert into schedule(space_id,id,title,message,enabled,trigger,time_zone,
       owner_user_id,target_kind,group_id,agent_id,environment_id,workspace_mode,cwd)
       values(50,93,'bad','hello',true,'{}','UTC',
         1,'NEW_SESSION',70,30,40,'EXISTING','/work')$$,
-    '23503', 'fk_chat_space_schedule_group');
+    '23503', 'fk_schedule_group');
 values ('BRANCH excludes environment, cwd, mode, and group',
-    $$insert into chat_space_schedule(space_id,id,title,message,enabled,trigger,time_zone,
+    $$insert into schedule(space_id,id,title,message,enabled,trigger,time_zone,
       owner_user_id,target_kind,group_id,agent_id,environment_id,workspace_mode,cwd,
       session_id,thread_id)
       values(50,96,'bad branch','branch',true,'{}','UTC',
         1,'BRANCH',60,30,40,
         'MANAGED','/work',70,81)$$,
-    '23514', 'ck_chat_space_schedule_target');
+    '23514', 'ck_schedule_target');
 values ('schedule session must be placed in the same space',
-    $$insert into chat_space_schedule(space_id,id,title,message,enabled,trigger,time_zone,
+    $$insert into schedule(space_id,id,title,message,enabled,trigger,time_zone,
       owner_user_id,target_kind,agent_id,session_id,thread_id)
       values(50,97,'wrong space','continue',true,'{}','UTC',
         1,'CONTINUE',30,76,87)$$,
-    '23503', 'fk_chat_space_schedule_session_placement');
+    '23503', 'fk_schedule_session_placement');
 values ('Entry turn path count must be nonnegative',
     $$update harness_entry set path_turn_count = -1 where id = 80$$,
     '23514', 'ck_harness_entry_path_counts_nonnegative');
@@ -696,21 +696,21 @@ values ('Entry tool path count must be nonnegative',
     $$update harness_entry set path_tool_call_count = -1 where id = 80$$,
     '23514', 'ck_harness_entry_path_counts_nonnegative');
 values ('schedule thread must belong to its target session',
-    $$insert into chat_space_schedule(space_id,id,title,message,enabled,trigger,time_zone,
+    $$insert into schedule(space_id,id,title,message,enabled,trigger,time_zone,
       owner_user_id,target_kind,agent_id,session_id,thread_id)
       values(50,98,'wrong session','continue',true,'{}','UTC',
         1,'CONTINUE',30,70,87)$$,
-    '23503', 'fk_chat_space_schedule_thread');
+    '23503', 'fk_schedule_thread');
 
-update chat_space_schedule set enabled=false where id=94;
-delete from chat_space_member where space_id=50 and user_id=2;
+update schedule set enabled=false where id=94;
+delete from space_member where space_id=50 and user_id=2;
 values ('removing sharer cascades only their shares',
     (select array_agg(environment_id) = array[40]::bigint[]
-     from chat_space_environment where space_id=50) and
+     from space_environment where space_id=50) and
     (select array_agg(agent_id) = array[30]::bigint[]
-     from chat_space_agent where space_id=50));
+     from space_agent where space_id=50));
 values ('paused schedule retains creator after membership removal',
-    (select owner_user_id=2 and not enabled from chat_space_schedule where id=94));
+    (select owner_user_id=2 and not enabled from schedule where id=94));
 
 -- BLOB uploads and independently expiring host receipts.
 insert into storage_upload(id,candidate_blob_id,filename,declared_media_type,declared_size_bytes,declared_sha256)

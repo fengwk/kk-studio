@@ -327,7 +327,7 @@ class LocalAppendPostgresqlTest {
     revokeMembership();
     jdbc()
         .update(
-            "insert into chat_space_member (space_id, user_id, role) values (?, ?, 'MEMBER')",
+            "insert into space_member (space_id, user_id, role) values (?, ?, 'MEMBER')",
             identity().spaceId(),
             seed.actor());
 
@@ -441,7 +441,7 @@ class LocalAppendPostgresqlTest {
   private void archive(boolean archived) {
     jdbc()
         .update(
-            "update chat_space set archived_at = "
+            "update space set archived_at = "
                 + (archived ? "statement_timestamp()" : "null")
                 + " where id = ?",
             identity().spaceId());
@@ -450,7 +450,7 @@ class LocalAppendPostgresqlTest {
   private void revokeMembership() {
     jdbc()
         .update(
-            "delete from chat_space_member where space_id = ? and user_id = ?",
+            "delete from space_member where space_id = ? and user_id = ?",
             identity().spaceId(),
             seed.actor());
   }
@@ -462,17 +462,17 @@ class LocalAppendPostgresqlTest {
     var owner = id.placement().environmentOwnerId();
     var session =
         store.readSnapshot(tx -> tx.threads().find(seed.threadId()).orElseThrow().sessionId());
-    jdbc().update("insert into chat_space (id, title) values (?, 'fixture')", space);
+    jdbc().update("insert into space (id, title) values (?, 'fixture')", space);
     jdbc()
         .update(
-            "insert into chat_space_member (space_id, user_id, role, authorization_epoch) values (?, ?, 'MEMBER', 0), (?, ?, 'OWNER', 0)",
+            "insert into space_member (space_id, user_id, role, authorization_epoch) values (?, ?, 'MEMBER', 0), (?, ?, 'OWNER', 0)",
             space,
             actor,
             space,
             owner);
     jdbc()
         .update(
-            "insert into chat_space_environment (space_id, environment_id, shared_by_user_id, authorization_epoch) values (?, ?, ?, 0)",
+            "insert into space_environment (space_id, environment_id, shared_by_user_id, authorization_epoch) values (?, ?, ?, 0)",
             space,
             environment.value(),
             owner);
@@ -483,14 +483,14 @@ class LocalAppendPostgresqlTest {
     when(relations.membership(space, actor))
         .thenAnswer(
             call ->
-                jdbc.sql("select role from chat_space_member where space_id = ? and user_id = ?")
+                jdbc.sql("select role from space_member where space_id = ? and user_id = ?")
                     .params(space, actor)
                     .query(SpaceRelations.Role.class)
                     .optional());
     when(relations.isActive(space))
         .thenAnswer(
             call ->
-                jdbc.sql("select archived_at is null from chat_space where id = ?")
+                jdbc.sql("select archived_at is null from space where id = ?")
                     .param(space)
                     .query(Boolean.class)
                     .single());
@@ -499,7 +499,7 @@ class LocalAppendPostgresqlTest {
             call ->
                 jdbc.sql(
                         """
-        select m.role, s.archived_at is not null from chat_space s join chat_space_member m on m.space_id = s.id
+        select m.role, s.archived_at is not null from space s join space_member m on m.space_id = s.id
         where s.id = ? and m.user_id = ? for share of s, m
         """)
                     .params(space, actor)
@@ -513,7 +513,7 @@ class LocalAppendPostgresqlTest {
         .thenAnswer(
             call ->
                 jdbc.sql(
-                        "select 1 from chat_space_environment where space_id = ? and environment_id = ? and shared_by_user_id = ? for share")
+                        "select 1 from space_environment where space_id = ? and environment_id = ? and shared_by_user_id = ? for share")
                     .params(space, environment.value(), owner)
                     .query(Integer.class)
                     .optional()
@@ -527,12 +527,12 @@ class LocalAppendPostgresqlTest {
                 var epoch =
                     switch (key.kind()) {
                       case MEMBER -> jdbc.sql(
-                              "select authorization_epoch from chat_space_member where space_id = ? and user_id = ?")
+                              "select authorization_epoch from space_member where space_id = ? and user_id = ?")
                           .params(key.space(), key.subject())
                           .query(Long.class)
                           .optional();
                       case ENVIRONMENT -> jdbc.sql(
-                              "select authorization_epoch from chat_space_environment where space_id = ? and environment_id = ?")
+                              "select authorization_epoch from space_environment where space_id = ? and environment_id = ?")
                           .params(key.space(), key.subject())
                           .query(Long.class)
                           .optional();
@@ -1393,7 +1393,7 @@ class LocalAppendPostgresqlTest {
     assertFalse(page.suspects().contains(seed.threadId()));
     jdbc()
         .update(
-            "update studio_user set disabled_at = current_timestamp where id = ?", seed.actor());
+            "update user_account set disabled_at = current_timestamp where id = ?", seed.actor());
     new HarnessExecutionEligibilitySweep(runtime, eligibility).sweep();
     assertEquals(
         "CANCELLED",

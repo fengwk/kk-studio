@@ -13,7 +13,7 @@ import java.util.function.Consumer;
 /** Routes committed ChatSpace ID hints to space subscribers and ID-free list subscribers. */
 @Component
 final class ChatSpaceNotifications implements SmartInitializingSingleton {
-  static final String CHANNEL = "chat_space_changed";
+  static final String CHANNEL = "space_changed";
 
   private final NotificationInvalidationHub trash = new NotificationInvalidationHub();
   private final NotificationInvalidationHub spaces = new NotificationInvalidationHub();
@@ -28,7 +28,7 @@ final class ChatSpaceNotifications implements SmartInitializingSingleton {
   @Override
   public void afterSingletonsInstantiated() {
     notificationBus.subscribe(
-        "chat_space_trash_changed", trash::onNotification, trash::broadcastResync);
+        "space_trash_changed", trash::onNotification, trash::broadcastResync);
     notificationBus.subscribe(CHANNEL, this::onNotification, this::onResync);
   }
 

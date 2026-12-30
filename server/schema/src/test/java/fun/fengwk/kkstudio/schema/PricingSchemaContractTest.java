@@ -43,7 +43,7 @@ class PricingSchemaContractTest {
         "disposable",
         """
         select username = 'kkstudio' and role = 'ADMIN' and disabled_at is null
-          from studio_user where id = 1
+          from user_account where id = 1
         """);
   }
 
@@ -53,12 +53,12 @@ class PricingSchemaContractTest {
         "e2e",
         """
         select exists (
-            select from agent a join studio_user u on u.id = a.owner_user_id
+            select from agent a join user_account u on u.id = a.owner_user_id
             join model m on (m.owner_user_id, m.id) = (u.id, a.default_model_id)
             where u.username = 'kkstudio' and a.name = 'default-assistant' and a.driver = 'builtin'
               and m.name = 'MiniMax-M2.7'
         ) and exists (
-            select from environment e join studio_user u on u.id = e.owner_user_id
+            select from environment e join user_account u on u.id = e.owner_user_id
             where u.username = 'kkstudio' and e.name = 'tool-e2e'
         ) and (config #> '{tool,permission,read}') = '[{"action":"ask","pattern":"*"}]'::jsonb
           from system_setting where id = 1
@@ -74,7 +74,7 @@ class PricingSchemaContractTest {
            and jsonb_typeof(m.config #> '{pricing,rules}') = 'array'
            and jsonb_typeof(m.config #> '{pricing,changes}') = 'array'
            and not ((m.config -> 'pricing') ?| array['overrides', 'multipliers'])
-          from model m join studio_user u on u.id = m.owner_user_id
+          from model m join user_account u on u.id = m.owner_user_id
           where m.name = 'acceptance-stub' and u.username = 'kkstudio'
         """);
   }

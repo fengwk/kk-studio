@@ -79,7 +79,7 @@ class ConfigSyncImportLockPostgresIntegrationTest {
     }
     jdbcClient
         .sql(
-            "insert into studio_user (id, username, password_hash, role)"
+            "insert into user_account (id, username, password_hash, role)"
                 + " values (:id, 'configsync-import-lock-owner', 'test', 'USER')")
         .param("id", ConfigSyncFixtures.OWNER_USER_ID)
         .update();

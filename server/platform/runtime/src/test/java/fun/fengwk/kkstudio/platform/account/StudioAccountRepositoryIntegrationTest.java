@@ -69,7 +69,7 @@ class StudioAccountRepositoryIntegrationTest {
     repository.session(activeHash, browser);
     repository.session(expiredHash, browser);
     jdbc.sql(
-            "update login_session set expires_at = current_timestamp - interval '1 day' where token_hash = :hash")
+            "update user_login_session set expires_at = current_timestamp - interval '1 day' where token_hash = :hash")
         .param("hash", HexFormat.of().formatHex(expiredHash))
         .update();
     repository.session(HexFormat.of().parseHex("ef".repeat(32)), disabled);
@@ -147,7 +147,7 @@ class StudioAccountRepositoryIntegrationTest {
 
     // Simulate clock rollback: even two restores in the same millisecond must fence old leases.
     var prior = restored.plusDays(1);
-    jdbc.sql("update studio_user set reenabled_at=:prior where id=:id")
+    jdbc.sql("update user_account set reenabled_at=:prior where id=:id")
         .param("prior", prior)
         .param("id", id)
         .update();
@@ -165,7 +165,7 @@ class StudioAccountRepositoryIntegrationTest {
   }
 
   private OffsetDateTime reenabledAt(Long id) {
-    return jdbc.sql("select reenabled_at from studio_user where id=:id")
+    return jdbc.sql("select reenabled_at from user_account where id=:id")
         .param("id", id)
         .query((rs, row) -> rs.getObject(1, OffsetDateTime.class))
         .list()
@@ -260,7 +260,7 @@ class StudioAccountRepositoryIntegrationTest {
     try (Connection connection = PostgresSchemaSupport.newConnection();
         var statement =
             connection.prepareStatement(
-                "update login_session set expires_at = current_timestamp - interval '1 second' where token_hash = ?")) {
+                "update user_login_session set expires_at = current_timestamp - interval '1 second' where token_hash = ?")) {
       statement.setString(1, HexFormat.of().formatHex(expiredHash));
       statement.executeUpdate();
     }
@@ -295,7 +295,7 @@ class StudioAccountRepositoryIntegrationTest {
     try (Connection connection = PostgresSchemaSupport.newConnection();
         var statement =
             connection.prepareStatement(
-                "update login_session set expires_at = current_timestamp - interval '1 second' where token_hash = ?")) {
+                "update user_login_session set expires_at = current_timestamp - interval '1 second' where token_hash = ?")) {
       for (byte[] hash : new byte[][] {expired, otherExpired}) {
         statement.setString(1, HexFormat.of().formatHex(hash));
         assertTrue(statement.executeUpdate() == 1);
@@ -310,7 +310,7 @@ class StudioAccountRepositoryIntegrationTest {
     try (Connection connection = PostgresSchemaSupport.newConnection();
         var statement =
             connection.prepareStatement(
-                "select exists(select 1 from login_session where token_hash = ?)")) {
+                "select exists(select 1 from user_login_session where token_hash = ?)")) {
       for (byte[] hash : new byte[][] {expired, active, otherExpired}) {
         statement.setString(1, HexFormat.of().formatHex(hash));
         try (var rows = statement.executeQuery()) {

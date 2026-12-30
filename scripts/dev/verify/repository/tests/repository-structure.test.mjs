@@ -451,7 +451,7 @@ test('module boundary guard rejects platform depending on an app in isolation', 
       pom,
       readFileSync(pom, 'utf8').replace(
         '</dependencies>',
-        '    <dependency><groupId>fun.fengwk.kk-studio</groupId><artifactId>kk-studio-chat-space</artifactId></dependency>\n    </dependencies>',
+        '    <dependency><groupId>fun.fengwk.kk-studio</groupId><artifactId>kk-studio-product</artifactId></dependency>\n    </dependencies>',
       ),
     )
     assert.throws(
@@ -461,7 +461,7 @@ test('module boundary guard rejects platform depending on an app in isolation', 
           encoding: 'utf8',
           stdio: ['ignore', 'pipe', 'pipe'],
         }),
-      (error) => (error.stderr || '').includes('server/platform/runtime must not depend on kk-studio-chat-space'),
+      (error) => (error.stderr || '').includes('server/platform/runtime must not depend on kk-studio-product'),
     )
   } finally {
     rmSync(mirrorRoot, { recursive: true, force: true })
@@ -740,13 +740,13 @@ test('schema column and reference description guards fail closed on drift or bar
     const dataModelPath = path.join(mirrorRoot, 'docs/server/chat-space/data-model.md')
     const original = readFileSync(dataModelPath, 'utf8')
     const columnRow = /^\| `default_for_user_id` \| `bigint` \|/gmu
-    assert.equal([...original.matchAll(columnRow)].length, 1, 'expected exactly one chat_space default-space user column')
+    assert.equal([...original.matchAll(columnRow)].length, 1, 'expected exactly one space default-space user column')
     const mutatedColumn = original.replace(columnRow, '| `default_for_user_id_typo` | `bigint` |')
     writeFileSync(dataModelPath, mutatedColumn)
     assert.throws(check, (error) => {
       assert.equal(error.status, 1)
-      assert.ok(error.stderr.includes("docs/server/chat-space/data-model.md: table 'chat_space' missing columns from V1__schema.sql: default_for_user_id"))
-      assert.ok(error.stderr.includes("docs/server/chat-space/data-model.md: table 'chat_space' lists unknown columns not in V1__schema.sql: default_for_user_id_typo"))
+      assert.ok(error.stderr.includes("docs/server/chat-space/data-model.md: table 'space' missing columns from V1__schema.sql: default_for_user_id"))
+      assert.ok(error.stderr.includes("docs/server/chat-space/data-model.md: table 'space' lists unknown columns not in V1__schema.sql: default_for_user_id_typo"))
       return true
     })
 

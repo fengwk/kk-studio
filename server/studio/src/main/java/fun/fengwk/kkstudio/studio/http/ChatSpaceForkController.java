@@ -1,0 +1,31 @@
+package fun.fengwk.kkstudio.studio.http;
+
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RestController;
+
+import fun.fengwk.kkstudio.studio.ChatSpaceForks;
+import fun.fengwk.kkstudio.studio.ChatSpaceForks.Created;
+import fun.fengwk.kkstudio.studio.ChatSpaceForks.Request;
+import fun.fengwk.kkstudio.studio.ChatSpaceInput;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+
+@RestController
+public class ChatSpaceForkController {
+  private final ChatSpaceForks forks;
+
+  public ChatSpaceForkController(ChatSpaceForks forks) {
+    this.forks = forks;
+  }
+
+  @PostMapping("/api/chat-spaces/{spaceId}/forks")
+  public Created fork(
+      StudioPrincipal actor,
+      @PathVariable Long spaceId,
+      @RequestHeader("Idempotency-Key") String key,
+      @RequestBody Request request) {
+    return forks.create(actor.userId(), spaceId, ChatSpaceInput.uuid(key), request);
+  }
+}

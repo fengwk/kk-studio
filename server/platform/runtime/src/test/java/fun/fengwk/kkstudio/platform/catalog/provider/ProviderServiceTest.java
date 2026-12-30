@@ -52,7 +52,7 @@ public class ProviderServiceTest extends PostgresSpringTestSupport {
   @BeforeEach
   void insertOwnerFixture() {
     jdbc.update(
-        "insert into studio_user (id, username, password_hash, role) values (?, ?, ?, 'USER')",
+        "insert into user_account (id, username, password_hash, role) values (?, ?, ?, 'USER')",
         OWNER,
         "provider-service-" + OWNER,
         "unused");
