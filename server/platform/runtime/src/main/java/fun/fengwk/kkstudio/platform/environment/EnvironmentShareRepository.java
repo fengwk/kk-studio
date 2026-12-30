@@ -51,6 +51,22 @@ public class EnvironmentShareRepository implements DirectShareRepository {
   }
 
   @Override
+  public List<Long> recipientIds(Long id) {
+    return jdbc.sql("select user_id from environment_share where environment_id = ?")
+        .param(id)
+        .query(Long.class)
+        .list();
+  }
+
+  @Override
+  public List<Long> removeAll(Long id) {
+    return jdbc.sql("delete from environment_share where environment_id = ? returning user_id")
+        .param(id)
+        .query(Long.class)
+        .list();
+  }
+
+  @Override
   public boolean insert(Long id, Long userId) {
     return jdbc.sql(
                 "insert into environment_share (environment_id,user_id) values (?,?) on conflict do nothing")

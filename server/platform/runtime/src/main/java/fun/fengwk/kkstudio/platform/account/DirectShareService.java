@@ -10,6 +10,7 @@ import fun.fengwk.kkstudio.platform.account.dto.ShareRecipientDTO;
 import fun.fengwk.kkstudio.platform.events.DirectShareRevoked;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent.AssetType;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -49,7 +50,7 @@ public abstract class DirectShareService {
     if (!repository.insert(id, userId)) {
       throw DomainException.conflict("ALREADY_SHARED", "Already shared with this user");
     }
-    changed(id);
+    changed(id, owner, userId);
   }
 
   @Transactional
@@ -96,10 +97,32 @@ public abstract class DirectShareService {
       throw DomainException.notFound("share");
     }
     events.publishEvent(new DirectShareRevoked(type, id, owner, userId));
-    changed(id);
+    changed(id, owner, userId);
   }
 
-  protected void changed(Long id) {
+  /** Caller holds the asset row; do not acquire participant locks after it. */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void assetChanged(Long owner, Long id) {
+    invalidate(id, owner, repository.recipientIds(id));
+  }
+
+  /** Remove grants before a physical cascade or soft delete, under the same asset lock. */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void beforeDelete(Long owner, Long id) {
+    invalidate(id, owner, repository.removeAll(id));
+  }
+
+  protected void changed(Long id, Long owner, Long userId) {
+    invalidate(id, owner, List.of(userId));
+  }
+
+  private void invalidate(Long id, Long owner, List<Long> recipients) {
+    var users = new ArrayList<String>(recipients.size() + 1);
+    users.add(owner.toString());
+    for (Long recipient : recipients) {
+      users.add(recipient.toString());
+    }
+    notifications.publishAll("assets", users);
     notifications.publish(
         "space_access", "share:" + type.name().toLowerCase(Locale.ROOT) + ":" + id);
   }

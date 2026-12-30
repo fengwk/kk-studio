@@ -3,6 +3,9 @@ package fun.fengwk.kkstudio.platform.catalog.definition;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -29,6 +32,7 @@ import java.util.Set;
 
 class DirectShareIntegrationTest {
   private final List<Object> events = new ArrayList<>();
+  private final NotificationBus notifications = mock(NotificationBus.class);
   private JdbcClient jdbc;
   private TransactionTemplate tx;
   private AgentShareService agents;
@@ -47,7 +51,6 @@ class DirectShareIntegrationTest {
     jdbc = JdbcClient.create(source);
     tx = new TransactionTemplate(new DataSourceTransactionManager(source));
     var users = new StudioUserLock(jdbc);
-    var notifications = mock(NotificationBus.class);
     agents =
         new AgentShareService(new AgentShareRepository(jdbc), users, events::add, notifications);
     environments =
@@ -82,6 +85,24 @@ class DirectShareIntegrationTest {
     assertThat(agents.effectiveCliPermissions(3L, 12L, true)).isEmpty();
     jdbc.sql("update agent set cli_permissions = '{SHARE}' where id = 12").update();
     assertThat(agents.effectiveCliPermissions(2L, 12L, true)).isEmpty();
+  }
+
+  @Test
+  void grantPermissionLeaveAndRevokeInvalidateOnlyParticipants() {
+    tx.executeWithoutResult(
+        status -> {
+          agents.share(1L, 11L, 2L);
+          denied(() -> agents.setCliPermissions(2L, 11L, List.of("DELETE")));
+          agents.setCliPermissions(2L, 11L, List.of("SHARE"));
+          agents.leave(2L, 11L);
+          environments.share(1L, 10L, 3L);
+          environments.unshare(1L, 10L, 3L);
+          verify(notifications, times(3)).publish("space_access", "share:agent:11");
+          verify(notifications, times(2)).publish("space_access", "share:environment:10");
+          verify(notifications, times(3)).publishAll("assets", List.of("1", "2"));
+          verify(notifications, times(2)).publishAll("assets", List.of("1", "3"));
+          verifyNoMoreInteractions(notifications);
+        });
   }
 
   @Test

@@ -59,6 +59,7 @@ public class AgentService {
   private final ApplicationEventPublisher events;
   private final EnvironmentRegistry environmentRegistry;
 
+  private final AgentShareService shares;
   private final IdGenerator idGenerator;
 
   public AgentService(
@@ -72,7 +73,9 @@ public class AgentService {
       EnvironmentRepository environments,
       EnvironmentRegistry environmentRegistry,
       ApplicationEventPublisher events,
+      AgentShareService shares,
       IdGenerator idGenerator) {
+    this.shares = shares;
     this.idGenerator = Objects.requireNonNull(idGenerator, "idGenerator");
     this.repository = Objects.requireNonNull(repository, "repository");
     this.references = Objects.requireNonNull(references, "references");
@@ -120,6 +123,7 @@ public class AgentService {
     } catch (DuplicateKeyException ex) {
       throw DomainException.duplicate(RESOURCE, "Agent name already exists", ex);
     }
+    shares.assetChanged(owner, agent.id());
     return toDto(repository.getById(owner, agent.id()));
   }
 
@@ -171,6 +175,7 @@ public class AgentService {
           new PlatformAccessRevokedEvent.AgentDelegationRemoved(
               owner, locked.id(), removedSubagentIds));
     }
+    shares.assetChanged(owner, updated.id());
     return toDto(repository.getById(owner, updated.id()));
   }
 
@@ -183,6 +188,7 @@ public class AgentService {
     ensureVersion(agent, expectedVersion);
     references.ensureNotReferencedAsSubagent(owner, agent.id());
     List<Long> sharedSpaceIds = sharedAssetUsage.sharedAgentSpaceIds(owner, agent.id());
+    shares.beforeDelete(owner, agent.id());
     if (!repository.deleteOrSoftDelete(owner, agent.id(), expectedVersion)) {
       Agent actual = repository.getById(owner, agent.id());
       if (actual == null || actual.deleted()) {

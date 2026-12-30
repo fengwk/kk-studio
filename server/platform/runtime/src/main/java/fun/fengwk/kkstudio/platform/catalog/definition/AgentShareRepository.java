@@ -51,6 +51,22 @@ public class AgentShareRepository implements DirectShareRepository {
   }
 
   @Override
+  public List<Long> recipientIds(Long id) {
+    return jdbc.sql("select user_id from agent_share where agent_id = ?")
+        .param(id)
+        .query(Long.class)
+        .list();
+  }
+
+  @Override
+  public List<Long> removeAll(Long id) {
+    return jdbc.sql("delete from agent_share where agent_id = ? returning user_id")
+        .param(id)
+        .query(Long.class)
+        .list();
+  }
+
+  @Override
   public boolean insert(Long id, Long userId) {
     return jdbc.sql(
                 "insert into agent_share (agent_id,user_id) values (?,?) on conflict do nothing")

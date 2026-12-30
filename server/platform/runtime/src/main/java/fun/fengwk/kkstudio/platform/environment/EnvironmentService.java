@@ -61,6 +61,7 @@ public class EnvironmentService {
   private final StudioNoiseKeys noiseKeys;
   private final ApplicationEventPublisher events;
 
+  private final EnvironmentShareService shares;
   private final IdGenerator idGenerator;
 
   public EnvironmentService(
@@ -69,7 +70,9 @@ public class EnvironmentService {
       Clock clock,
       StudioNoiseKeys noiseKeys,
       ApplicationEventPublisher events,
+      EnvironmentShareService shares,
       IdGenerator idGenerator) {
+    this.shares = shares;
     this.idGenerator = Objects.requireNonNull(idGenerator, "idGenerator");
     this.repository = repository;
     this.registry = registry;
@@ -97,6 +100,7 @@ public class EnvironmentService {
       throw DomainException.duplicate(RESOURCE, "environment name already exists", error);
     }
     saveSelections(env, mcp, skills);
+    shares.assetChanged(owner, env.getId());
     return get(owner, EnvironmentId.of(env.getId()));
   }
 
@@ -210,8 +214,11 @@ public class EnvironmentService {
             request.getVariables()));
     boolean packagesChanged =
         !repository.selectedIds(env.getId(), Asset.SKILL).equals(request.getSkillPackageIds());
-    repository.updateById(env, version);
+    if (!repository.updateById(env, version)) {
+      throw new IllegalStateException("Locked environment could not be updated");
+    }
     saveSelections(env, mcp, skills);
+    shares.assetChanged(owner, env.getId());
     if (packagesChanged) {
       events.publishEvent(new SkillPackagesChanged(env.getId()));
     }
@@ -273,7 +280,10 @@ public class EnvironmentService {
     }
     repository.replaceSelection(id.value(), Asset.MCP, List.of());
     repository.replaceSelection(id.value(), Asset.SKILL, List.of());
-    repository.deleteOrSoftDelete(owner, id.value(), expectedVersion);
+    shares.beforeDelete(owner, id.value());
+    if (!repository.deleteOrSoftDelete(owner, id.value(), expectedVersion)) {
+      throw new IllegalStateException("Locked environment could not be deleted");
+    }
     events.publishEvent(
         new PlatformAccessRevokedEvent.AssetUnavailable(AssetType.ENVIRONMENT, id.value(), owner));
   }

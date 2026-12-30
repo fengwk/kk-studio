@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -23,6 +24,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.tool.HarnessCatalog;
@@ -62,6 +64,7 @@ class AgentServicePostgresIntegrationTest {
   private Long ownerEnvironment;
   private Long otherOwnerEnvironment;
   private AgentRepository repository;
+  private final NotificationBus notifications = mock(NotificationBus.class);
   private AgentService service;
   private List<Long> revokedDelegations;
 
@@ -123,6 +126,11 @@ class AgentServicePostgresIntegrationTest {
                     revokedDelegations = List.copyOf(delegation.removedSubagentIds());
                   }
                 },
+            new AgentShareService(
+                new AgentShareRepository(jdbcClient),
+                new StudioUserLock(jdbcClient),
+                mock(ApplicationEventPublisher.class),
+                notifications),
             TestIds.generator());
   }
 
@@ -515,6 +523,10 @@ class AgentServicePostgresIntegrationTest {
         .param("agent", parent.getId())
         .param("env", envId)
         .update();
+    jdbcClient
+        .sql("insert into agent_share(agent_id,user_id) values (?,?)")
+        .params(parent.getId(), otherOwner)
+        .update();
 
     tx.executeWithoutResult(
         status ->
@@ -530,6 +542,8 @@ class AgentServicePostgresIntegrationTest {
     assertThat(service.listAgents(owner))
         .extracting(AgentDTO::getName)
         .containsExactly(child.getName());
+    verify(notifications).publishAll("assets", List.of(owner.toString(), otherOwner.toString()));
+    assertThat(new AgentShareRepository(jdbcClient).recipientIds(parent.getId())).isEmpty();
     Agent deletedRow = repository.getById(owner, parent.getId());
     assertThat(deletedRow).isNotNull();
     assertThat(deletedRow.deleted()).isTrue();
