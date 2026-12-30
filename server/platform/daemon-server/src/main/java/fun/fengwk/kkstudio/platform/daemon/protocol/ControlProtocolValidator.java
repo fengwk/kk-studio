@@ -1,8 +1,11 @@
 package fun.fengwk.kkstudio.platform.daemon.protocol;
 
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireNoUnknown;
+import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requirePositiveId;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireUuid;
 
+import fun.fengwk.kkstudio.common.id.Uuids;
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.harness.environment.LocalRuntimeIds;
 
 import java.util.Set;
@@ -121,6 +124,13 @@ public final class ControlProtocolValidator {
           MessageType.IDE_COMMAND,
           MessageType.IDE_RESULT);
 
+  private static final Set<MessageType> UUID_INVOCATION =
+      Set.of(
+          MessageType.EXECUTION_CALL,
+          MessageType.EXECUTION_RESULT,
+          MessageType.IDE_COMMAND,
+          MessageType.IDE_RESULT);
+
   private static final Set<MessageType> NO_INVOCATION =
       Set.of(
           MessageType.SETTINGS,
@@ -197,16 +207,38 @@ public final class ControlProtocolValidator {
 
   private static void validateScope(Envelope envelope, MessageType messageType) {
     if (BOUND.contains(messageType)) {
-      requireUuid(envelope.hasEnvironmentId(), envelope.getEnvironmentId(), "environmentId");
+      requirePositiveId(envelope.hasEnvironmentId(), envelope.getEnvironmentId(), "environmentId");
     } else if (envelope.hasEnvironmentId()) {
-      requireUuid(true, envelope.getEnvironmentId(), "environmentId");
+      requirePositiveId(true, envelope.getEnvironmentId(), "environmentId");
     }
-    if (INVOCATION.contains(messageType)) {
-      requireUuid(envelope.hasInvocationId(), envelope.getInvocationId(), "invocationId");
-    } else if (NO_INVOCATION.contains(messageType) && envelope.hasInvocationId()) {
+    if (NO_INVOCATION.contains(messageType) && envelope.hasInvocationId()) {
       throw new ControlProtocolException(messageType + " must not declare invocationId");
-    } else if (envelope.hasInvocationId()) {
-      requireUuid(true, envelope.getInvocationId(), "invocationId");
+    }
+    if (INVOCATION.contains(messageType) || envelope.hasInvocationId()) {
+      if (!envelope.hasInvocationId() || envelope.getInvocationId().isEmpty()) {
+        throw new ControlProtocolException("invocationId is required");
+      }
+      String invocationId = envelope.getInvocationId();
+      if (UUID_INVOCATION.contains(messageType)) {
+        requireUuid(envelope.hasInvocationId(), invocationId, "invocationId");
+      } else if (messageType == MessageType.INVOKE && envelope.getInvoke().hasExecution()) {
+        if (parseInvocationNumber(invocationId)
+            != envelope.getInvoke().getExecution().getExecutionId()) {
+          throw new ControlProtocolException(
+              "invocationId must match invoke.execution.executionId");
+        }
+      } else if (Uuids.parseCanonicalOrNull(invocationId) == null) {
+        parseInvocationNumber(invocationId);
+      }
+    }
+  }
+
+  private static long parseInvocationNumber(String value) {
+    try {
+      return DecimalLongs.parsePositive(value, "invocationId");
+    } catch (IllegalArgumentException error) {
+      throw new ControlProtocolException(
+          "invocationId must be a canonical positive decimal", error);
     }
   }
 }

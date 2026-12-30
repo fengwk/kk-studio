@@ -42,14 +42,13 @@ class DaemonMuxControlChannelLocalTurnTest {
         try {
           LocalTurnControl control =
               LocalTurnControl.newBuilder()
-                  .setRunId("turn-control")
                   .setRequestId("request-control")
                   .setProbe(LocalRuntimeProbe.newBuilder().addRuntimes("codex"))
                   .build();
           Envelope envelope =
               Envelope.newBuilder()
                   .setMessageType(MessageType.LOCAL_TURN_CONTROL)
-                  .setEnvironmentId("11111111-2222-3333-4444-555555555555")
+                  .setEnvironmentId(9101L)
                   .setLocalTurnControl(control)
                   .build();
           assertEquals(DaemonOfferResult.ACCEPTED, channel.offer(envelope));

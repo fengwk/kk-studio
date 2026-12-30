@@ -547,8 +547,8 @@ final class DaemonConnectionSession implements DaemonSession {
         Envelope.Builder envelope =
             Envelope.newBuilder()
                 .setMessageType(recover ? MessageType.RECOVER : MessageType.CANCEL)
-                .setEnvironmentId(environmentId.value().toString())
-                .setInvocationId(active.invocationId.toString());
+                .setEnvironmentId(environmentId.value())
+                .setInvocationId(active.invocationId);
         if (recover) {
           envelope.setRecover(Recover.getDefaultInstance());
         } else {
@@ -579,9 +579,9 @@ final class DaemonConnectionSession implements DaemonSession {
   }
 
   private void resendPendingExitConfirmations(Set<String> selected) {
-    List<UUID> pending =
+    List<String> pending =
         invocationTracker.pendingExitConfirmations(environmentId, daemonInstanceId, selected);
-    for (UUID invocationId : pending) {
+    for (String invocationId : pending) {
       DaemonOfferResult outcome;
       stateLock.lock();
       try {
@@ -591,8 +591,8 @@ final class DaemonConnectionSession implements DaemonSession {
         Envelope envelope =
             Envelope.newBuilder()
                 .setMessageType(MessageType.CANCEL)
-                .setEnvironmentId(environmentId.value().toString())
-                .setInvocationId(invocationId.toString())
+                .setEnvironmentId(environmentId.value())
+                .setInvocationId(invocationId)
                 .setCancel(Cancel.getDefaultInstance())
                 .build();
         try {
@@ -628,7 +628,7 @@ final class DaemonConnectionSession implements DaemonSession {
     var envelope =
         Envelope.newBuilder()
             .setMessageType(MessageType.ENV_OPERATION_RECEIPT_QUERY)
-            .setEnvironmentId(environmentId.value().toString())
+            .setEnvironmentId(environmentId.value())
             .setEnvOperationReceiptQuery(query)
             .build();
     ControlProtocolCodec.validateBinary(envelope);

@@ -34,6 +34,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.security.PrivateKey;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ScheduledExecutorService;
@@ -58,9 +59,11 @@ public final class DaemonMuxSession {
       ScheduledExecutorService timers,
       RelayConnections relays,
       RelayConnections.Incoming incoming,
-      BiFunction<Daemon, TempPublication, UUID> registerTemp,
-      BiConsumer<Daemon, P2pSignal> p2pSignal)
+      BiFunction<Daemon, TempPublication, Long> registerTemp,
+      BiConsumer<Daemon, P2pSignal> p2pSignal,
+      UUID deploymentId)
       throws IOException {
+    Objects.requireNonNull(deploymentId, "deploymentId");
     UUID expectedGeneration = sessions.routeGeneration(hintedEnvironment).orElse(null);
     var closed = new CountDownLatch(1);
     MuxSession mux = MuxSession.respondNoise(new CloseTrackingCarrier(carrier, closed), studioKey);
@@ -87,6 +90,7 @@ public final class DaemonMuxSession {
       mux.authenticate(
           RegisterAck.newBuilder()
               .setRouteGeneration(admitted.routeGeneration().toString())
+              .setDeploymentId(deploymentId.toString())
               .build()
               .toByteArray());
       mux.awaitReady();
@@ -123,7 +127,7 @@ public final class DaemonMuxSession {
       Register request = Register.parseFrom(auth.payload());
       if (request.getProtocolVersion() != ControlProtocolCodec.PROTOCOL_VERSION
           || !request.getUnknownFields().asMap().isEmpty()
-          || !hint.value().toString().equals(request.getEnvironmentId())) {
+          || !hint.value().equals(request.getEnvironmentId())) {
         return null;
       }
       UUID instance = Uuids.parseCanonicalOrNull(request.getDaemonInstanceId());
@@ -146,7 +150,7 @@ public final class DaemonMuxSession {
       Daemon relayIdentity,
       RelayConnections relays,
       RelayConnections.Incoming incoming,
-      BiFunction<Daemon, TempPublication, UUID> registerTemp,
+      BiFunction<Daemon, TempPublication, Long> registerTemp,
       BiConsumer<Daemon, P2pSignal> p2pSignal)
       throws IOException {
     var deadline = timers.schedule(mux::close, CONTROL_TIMEOUT_SECONDS, TimeUnit.SECONDS);
@@ -177,7 +181,7 @@ public final class DaemonMuxSession {
             signal ->
                 channel.offer(
                         Envelope.newBuilder()
-                            .setEnvironmentId(relayIdentity.environmentId().toString())
+                            .setEnvironmentId(relayIdentity.environmentId())
                             .setMessageType(MessageType.P2P_SIGNAL)
                             .setP2PSignal(signal)
                             .build())
@@ -197,7 +201,7 @@ public final class DaemonMuxSession {
         }
         if (envelope.getMessageType() == MessageType.P2P_SIGNAL) {
           if (!session.isReady()
-              || !relayIdentity.environmentId().toString().equals(envelope.getEnvironmentId())) {
+              || !relayIdentity.environmentId().equals(envelope.getEnvironmentId())) {
             throw new ControlProtocolException("P2P signal requires the bound READY route");
           }
           p2pSignal.accept(relayIdentity, envelope.getP2PSignal());
@@ -237,20 +241,20 @@ public final class DaemonMuxSession {
       DaemonSession session,
       DaemonMuxControlChannel channel,
       Daemon identity,
-      BiFunction<Daemon, TempPublication, UUID> registerTemp,
+      BiFunction<Daemon, TempPublication, Long> registerTemp,
       Envelope envelope) {
     if (envelope.getMessageType() == MessageType.TEMP_PUBLICATION) {
-      if (!identity.environmentId().toString().equals(envelope.getEnvironmentId())) {
+      if (!identity.environmentId().equals(envelope.getEnvironmentId())) {
         throw new ControlProtocolException("Temp report requires the bound READY route");
       }
       var report = envelope.getTempPublication();
-      UUID receipt =
+      Long receipt =
           EnvironmentCapabilityRegistry.supportsTempPublication(session::supports)
               ? registerTemp.apply(identity, report)
               : null;
       var response = TempPublicationResult.newBuilder().setRequestId(report.getRequestId());
       if (receipt != null) {
-        response.setReceiptId(receipt.toString());
+        response.setReceiptId(receipt);
       }
       if (channel.offer(
               Envelope.newBuilder()

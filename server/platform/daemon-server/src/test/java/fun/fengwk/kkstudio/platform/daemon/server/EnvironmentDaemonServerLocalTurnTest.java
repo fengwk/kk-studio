@@ -26,7 +26,7 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.TimeUnit;
 
 class EnvironmentDaemonServerLocalTurnTest {
-  private static final String CONTROL_ID = "turn-local";
+  private static final Long CONTROL_ID = 9007199254740994L;
 
   @Test
   void localTurnExchangeForwardsOriginalAuthorizationAndFencesCurrentRoute() throws Exception {
@@ -49,8 +49,8 @@ class EnvironmentDaemonServerLocalTurnTest {
                     .setPlan(LocalTurnPlan.getDefaultInstance())
                     .setAuthorization(
                         LocalLaunchAuthorization.newBuilder()
-                            .setControlId("66666666-6666-4666-8666-666666666666")
-                            .setExecutionId("55555555-5555-4555-8555-555555555555")
+                            .setControlId(9109L)
+                            .setExecutionId(9110L)
                             .setDaemonInstanceId("33333333-3333-4333-8333-333333333333")
                             .setRouteGeneration("44444444-4444-4444-8444-444444444444")
                             .setIssuedAtMillis(1L)))
@@ -67,7 +67,7 @@ class EnvironmentDaemonServerLocalTurnTest {
         client.subscribe(
             AgentTurnOpen.newBuilder()
                 .setRunId(CONTROL_ID)
-                .setExecutionId("55555555-5555-4555-8555-555555555555")
+                .setExecutionId(9110L)
                 .setStreamEpoch("epoch-local")
                 .setCommittedCursor(0)
                 .build())) {
@@ -76,17 +76,16 @@ class EnvironmentDaemonServerLocalTurnTest {
 
     LocalTurnControl control =
         LocalTurnControl.newBuilder()
-            .setRunId(CONTROL_ID)
             .setRequestId("req-local-1")
             .setProbe(LocalRuntimeProbe.newBuilder().addRuntimes("codex"))
             .build();
     var response = client.exchange(control, Duration.ofSeconds(1));
     assertEquals(MessageType.LOCAL_TURN_CONTROL, channel.lastEnvelope().getMessageType());
 
-    fixture.receive(channel, localTurnResult("wrong-turn", "req-local-1"));
+    fixture.receive(channel, localTurnResult(CONTROL_ID + 1, "req-local-1"));
     assertFalse(response.isDone());
-    fixture.receive(channel, localTurnResult(CONTROL_ID, "req-local-1"));
-    assertEquals(CONTROL_ID, response.get(1, TimeUnit.SECONDS).getRunId());
+    fixture.receive(channel, localTurnResult(null, "req-local-1"));
+    assertFalse(response.get(1, TimeUnit.SECONDS).hasRunId());
 
     var staleClient = client;
     fixture.close(channel);
@@ -101,7 +100,7 @@ class EnvironmentDaemonServerLocalTurnTest {
             staleClient.subscribe(
                 AgentTurnOpen.newBuilder()
                     .setRunId(CONTROL_ID)
-                    .setExecutionId("55555555-5555-4555-8555-555555555555")
+                    .setExecutionId(9110L)
                     .setStreamEpoch("epoch-local")
                     .build()));
   }
@@ -115,7 +114,6 @@ class EnvironmentDaemonServerLocalTurnTest {
     var timeout =
         client.exchange(
             LocalTurnControl.newBuilder()
-                .setRunId(CONTROL_ID)
                 .setRequestId("req-timeout")
                 .setProbe(LocalRuntimeProbe.getDefaultInstance())
                 .build(),
@@ -124,7 +122,6 @@ class EnvironmentDaemonServerLocalTurnTest {
     var sameRequestAfterTimeout =
         client.exchange(
             LocalTurnControl.newBuilder()
-                .setRunId(CONTROL_ID)
                 .setRequestId("req-timeout")
                 .setProbe(LocalRuntimeProbe.getDefaultInstance())
                 .build(),
@@ -134,7 +131,6 @@ class EnvironmentDaemonServerLocalTurnTest {
     var disconnected =
         client.exchange(
             LocalTurnControl.newBuilder()
-                .setRunId(CONTROL_ID)
                 .setRequestId("req-disconnect")
                 .setProbe(LocalRuntimeProbe.getDefaultInstance())
                 .build(),
@@ -149,7 +145,6 @@ class EnvironmentDaemonServerLocalTurnTest {
             .orElseThrow()
             .exchange(
                 LocalTurnControl.newBuilder()
-                    .setRunId(CONTROL_ID)
                     .setRequestId("req-disconnect")
                     .setProbe(LocalRuntimeProbe.getDefaultInstance())
                     .build(),
@@ -158,12 +153,15 @@ class EnvironmentDaemonServerLocalTurnTest {
     assertTrue(sameRequestAfterDisconnect.isCompletedExceptionally());
   }
 
-  private static Envelope localTurnResult(String runId, String requestId) {
+  private static Envelope localTurnResult(Long runId, String requestId) {
+    var result = LocalTurnResult.newBuilder().setRequestId(requestId);
+    if (runId != null) {
+      result.setRunId(runId);
+    }
     return Envelope.newBuilder()
         .setMessageType(MessageType.LOCAL_TURN_RESULT)
-        .setEnvironmentId(ENVIRONMENT_ID.value().toString())
-        .setLocalTurnResult(
-            LocalTurnResult.newBuilder().setRunId(runId).setRequestId(requestId).build())
+        .setEnvironmentId(ENVIRONMENT_ID.value())
+        .setLocalTurnResult(result)
         .build();
   }
 
@@ -183,7 +181,6 @@ class EnvironmentDaemonServerLocalTurnTest {
         () ->
             client.exchange(
                 LocalTurnControl.newBuilder()
-                    .setRunId(CONTROL_ID)
                     .setRequestId("req-lost-lease")
                     .setProbe(LocalRuntimeProbe.getDefaultInstance())
                     .build(),
@@ -194,7 +191,7 @@ class EnvironmentDaemonServerLocalTurnTest {
             client.subscribe(
                 AgentTurnOpen.newBuilder()
                     .setRunId(CONTROL_ID)
-                    .setExecutionId("55555555-5555-4555-8555-555555555555")
+                    .setExecutionId(9110L)
                     .setStreamEpoch("epoch-local")
                     .build()));
     fixture.close(channel);

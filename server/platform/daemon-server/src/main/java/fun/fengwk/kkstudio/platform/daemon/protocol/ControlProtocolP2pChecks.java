@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.platform.daemon.protocol;
 
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireNoUnknown;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requirePayload;
+import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requirePositiveId;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireText;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireUtf8Text;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireUuid;
@@ -23,10 +24,10 @@ final class ControlProtocolP2pChecks {
     switch (signal.getDescriptionCase()) {
       case OFFER -> {
         requireSdp(signal.getOffer(), "p2pSignal.offer");
-        boolean hasEnvironment = !signal.getEnvironmentId().isEmpty();
+        boolean hasEnvironment = signal.hasEnvironmentId();
         boolean hasInstance = !signal.getDaemonInstanceId().isEmpty();
         if (hasEnvironment || hasInstance) {
-          requireUuid(hasEnvironment, signal.getEnvironmentId(), "p2pSignal.environmentId");
+          requirePositiveId(hasEnvironment, signal.getEnvironmentId(), "p2pSignal.environmentId");
           requireUuid(hasInstance, signal.getDaemonInstanceId(), "p2pSignal.daemonInstanceId");
           if (!signal.getPeerKey().isEmpty() || signal.hasNetwork()) {
             throw new ControlProtocolException("Invalid P2P offer direction");
@@ -64,7 +65,7 @@ final class ControlProtocolP2pChecks {
   }
 
   private static void requireSignalReplyFieldsEmpty(P2pSignal signal) {
-    if (!signal.getEnvironmentId().isEmpty()
+    if (signal.hasEnvironmentId()
         || !signal.getDaemonInstanceId().isEmpty()
         || !signal.getPeerKey().isEmpty()
         || signal.hasNetwork()) {
