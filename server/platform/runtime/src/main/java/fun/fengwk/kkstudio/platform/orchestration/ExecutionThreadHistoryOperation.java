@@ -1,13 +1,10 @@
 package fun.fengwk.kkstudio.platform.orchestration;
 
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Isolation;
-import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
-import fun.fengwk.kkstudio.platform.harness.store.PublicThreadHistoryQuery;
 
 import java.util.List;
 import java.util.Set;
@@ -15,13 +12,10 @@ import java.util.Set;
 @Component
 public class ExecutionThreadHistoryOperation implements ExecutionOperations.Operation {
   private final ExecutionSessionHistory histories;
-  private final PublicThreadHistoryQuery query;
   private final ObjectMapper json;
 
-  public ExecutionThreadHistoryOperation(
-      ExecutionSessionHistory histories, PublicThreadHistoryQuery query, ObjectMapper json) {
+  public ExecutionThreadHistoryOperation(ExecutionSessionHistory histories, ObjectMapper json) {
     this.histories = histories;
-    this.query = query;
     this.json = json;
   }
 
@@ -31,7 +25,6 @@ public class ExecutionThreadHistoryOperation implements ExecutionOperations.Oper
   }
 
   @Override
-  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, timeout = 5)
   public ExecutionResult execute(Execution execution, List<String> args) {
     Long thread;
     Long anchor;
@@ -56,14 +49,10 @@ public class ExecutionThreadHistoryOperation implements ExecutionOperations.Oper
     } catch (IllegalArgumentException invalid) {
       return ExecutionOperations.invalid();
     }
-    if (!histories.canQueryThread(execution, thread)) {
-      return ExecutionOperations.forbidden();
-    }
-    return ExecutionThreadPage.render(
-        json,
-        query.history(
-            thread, anchor, around, limit, ExecutionThreadPage.historyChars(detail, around, limit)),
-        limit,
-        true);
+    int chars = ExecutionThreadPage.historyChars(detail, around, limit);
+    var rows = histories.history(execution, thread, anchor, around, limit, chars);
+    return rows == null
+        ? ExecutionOperations.forbidden()
+        : ExecutionThreadPage.render(json, rows, limit, true);
   }
 }
