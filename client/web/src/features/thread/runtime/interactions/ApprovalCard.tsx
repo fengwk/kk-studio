@@ -10,7 +10,6 @@ import { parseToolArguments, previewForToolCall } from '@/features/thread/runtim
 import { ToolCallPreview } from '@/features/thread/runtime/thread-panel/messages/ToolCallPreview'
 import { approvalTarget, useApprovalDecision } from '@/features/thread/runtime/interactions/useApprovalDecision'
 import { useRegisterApprovalReview } from '@/features/thread/runtime/interactions/approval-review-context'
-import './interaction-cards.css'
 import './interaction-card-content.css'
 
 export interface ApprovalCardProps {

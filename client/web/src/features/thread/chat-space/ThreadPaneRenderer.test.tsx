@@ -374,13 +374,26 @@ describe('ThreadPaneRenderer', () => {
     )
   })
 
-  it('leaves Debug on Escape and hands focus back to the composer', async () => {
+  it('leaves Debug on Escape and hands focus back to the composer with the draft and latest queue', async () => {
     // 没有选中事件时，Debug 里的 Esc 直接回到对话并可以立即继续输入；内层已处理的 Esc 不退出。
     const user = userEvent.setup()
-    renderThreadPane()
+    const snapshot = idleThreadWithSentMessage()
+    const queued = (sequence: string, text: string): HarnessThreadSnapshotDTO['queuedCommands'][number] => ({
+      threadId: THREAD, sequence, type: 'USER_MESSAGE', state: 'QUEUED', idempotencyKey: `input-${sequence}`,
+      payload: { message: { role: 'USER', contents: [{ type: 'text', text }] } }, cancelledAt: null, createdAt: 1,
+    })
+    snapshot.queuedCommands = [queued('1', 'old input')]
+    queryClient.setQueryData(queryKeys.threads.snapshot(THREAD), snapshot)
+    renderThreadPane({ seedSnapshot: false })
+    expect(screen.getByText('old input')).toBeVisible()
+    await user.type(screen.getByRole('textbox'), 'draft')
     await user.click(await screen.findByRole('button', { name: '打开命令表' }))
     await user.click(screen.getByRole('option', { name: /调试/ }))
     const close = await screen.findByRole('button', { name: '关闭 Debug' })
+    expect(screen.queryByRole('list', { name: '等待处理的消息' })).toBeNull()
+    act(() => queryClient.setQueryData(queryKeys.threads.snapshot(THREAD), {
+      ...snapshot, thread: { ...snapshot.thread, version: '2' }, queuedCommands: [queued('2', 'new input')],
+    }))
 
     const consumed = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
     consumed.preventDefault()
@@ -390,6 +403,9 @@ describe('ThreadPaneRenderer', () => {
     fireEvent.keyDown(close, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('button', { name: '关闭 Debug' })).toBeNull())
     await waitFor(() => expect(screen.getByRole('textbox')).toHaveFocus())
+    expect(screen.getByRole('textbox')).toHaveTextContent('draft')
+    await waitFor(() => expect(screen.getByRole('list', { name: '等待处理的消息' })).toHaveTextContent('new input'))
+    expect(screen.queryByText('old input')).toBeNull()
   })
 
   it('confirms unsent input before forking from TURN_END, then toggles debug and inspects a child thread', async () => {

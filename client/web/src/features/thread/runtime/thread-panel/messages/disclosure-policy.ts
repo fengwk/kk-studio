@@ -72,17 +72,15 @@ export function discloseText(
   for (const line of selected) {
     const separator = kept.length === 0 ? 0 : 1
     if (usedChars + separator > maxChars) {
-      truncated = true
       break
     }
     const available = maxChars - usedChars - separator
     const codePoints = Array.from(line)
     if (codePoints.length > available) {
-      const partial = codePoints.slice(0, Math.max(0, available)).join('')
-      if (partial !== '') {
-        kept.push(partial)
+      if (available > 0) {
+        kept.push(codePoints.slice(0, available).join(''))
+        truncated = true
       }
-      truncated = true
       break
     }
     kept.push(line)

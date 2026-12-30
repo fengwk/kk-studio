@@ -90,12 +90,15 @@ it('打开子 Agent 后仍能处理待审批的请求', async () => {
   vi.spyOn(localSubagentService, 'list').mockResolvedValue([subagent({ status: 'RUNNING' })])
   vi.spyOn(localSubagentService, 'content').mockResolvedValue(content({ subagent: subagent({ status: 'RUNNING' }) }))
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-    <LocalSubagentHost threadId="thread" version="1" messages={[launch]} jobs={[]} controls={<button>允许</button>}>
+    <LocalSubagentHost threadId="31" version="1" messages={[launch]} jobs={[]} controls={<button>允许</button>}>
       <MessageList messages={[launch]} />
     </LocalSubagentHost>
   </QueryClientProvider>)
   await user.click(await screen.findByRole('button', { name: '查看子 Agent 执行' }))
   expect(await screen.findByRole('button', { name: '允许' })).toBeVisible()
+  const log = await screen.findByRole('log', { busy: false })
+  expect(log).not.toHaveTextContent(/发送消息|Enter/)
+  expect(log).toHaveTextContent('暂无执行记录')
 })
 
 it('没有可能启动子 Agent 的调用时不查询', () => {

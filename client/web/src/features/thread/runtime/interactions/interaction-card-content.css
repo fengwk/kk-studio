@@ -100,6 +100,7 @@
 .interaction-recommended-tag { flex-shrink: 0; padding: 0 var(--space-1); border-radius: var(--radius-xs); background: var(--warning-soft); color: var(--warning); font-size: var(--font-size-xs); font-weight: 600; }
 .interaction-option-desc { margin-top: var(--space-1); padding-left: calc(16px + var(--space-2)); color: var(--fg-muted); font-size: var(--font-size-xs); overflow-wrap: anywhere; }
 .interaction-custom-input-wrap, .interaction-custom-input { width: 100%; }
+.interaction-actions-right:empty { display: none; }
 .interaction-actions-right { display: flex; align-items: center; gap: var(--space-2); }
 .interaction-questionnaire-badge { display: inline-flex; align-items: center; gap: var(--space-1); padding: var(--space-1) var(--space-2); border-radius: var(--radius-xs); font-size: var(--font-size-xs); font-weight: 600; }
 .interaction-questionnaire-badge.completed { background: var(--accent-soft); color: var(--accent); }

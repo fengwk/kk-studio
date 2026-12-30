@@ -32,6 +32,7 @@ export interface ThreadPanelTranscriptInput {
   error: unknown
   errorText?: string
   onRetry?: () => void
+  /** 只读视图提供专用空态，替代发送邀请和快捷键。 */
   emptyText?: string
   bodyRef: RefObject<HTMLDivElement | null>
   /** 重新进入 conversation 视图时恢复的 scrollTop；null 表示首次进入（贴底）。 */
@@ -42,7 +43,7 @@ export interface ThreadPanelTranscriptInput {
 
 /**
  * 主视图槽位：Conversation 与 Debug 互斥，只渲染一个主滚动区（不并排、无 tabs）。
- * 传入 debug 时替换 transcript 滚动区；Composer/queue/working 保持挂载，切换不丢状态。
+ * Debug 替换 transcript，不挂载活动区与 footer；controls 保持挂载，返回时按最新投影展示队列。
  */
 export interface ThreadPanelMainView {
   debug?: ReactNode

@@ -28,7 +28,6 @@ import {
   QuestionnaireErrorBanner,
   QuestionnaireInvalidView,
 } from './questionnaire-views'
-import './interaction-cards.css'
 import './interaction-card-content.css'
 import type { HarnessToolInputResultDTO, InteractionLocalQuestion } from '@/shared/api/generated/contracts'
 

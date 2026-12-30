@@ -96,7 +96,7 @@ export function ThreadWidgetStack({
                 {t('ai.runtime.thread.queuedCustomMessage')}
               </span>
               <span className="thread-input-queue-content">
-                {(message.contents ?? [{ type: 'text', text: message.text }]).map(renderQueuedContent)}
+                {message.contents.map(renderQueuedContent)}
               </span>
             </li>
           ))}

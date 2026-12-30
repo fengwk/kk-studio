@@ -13,7 +13,7 @@ function entry(
 ): HarnessSessionEntryDTO {
   return {
     entryId,
-    sessionId: 'session-1',
+    sessionId: '91',
     parentEntryId: null,
     entryType,
     payload,
@@ -96,6 +96,24 @@ describe('compaction branch projection', () => {
     expect(branch.inheritedContextTokens).toBeNull()
     expect(branch.modelCalls).toHaveLength(1)
     expect(branch.modelCalls[0]?.usage.input).toBeNull()
+  })
+
+  it('does not borrow later usage when the first native step has no counts', () => {
+    // 只有原生步骤允许 usage 为 null，云端助手必须携带用量。
+    const nativeCall = (id: string, usage: Record<string, unknown> | null) => entry(id, 'MESSAGE', {
+      message: { role: 'ASSISTANT', contents: [{ type: 'text', text: 'summary draft' }] },
+      assistantMetadata: { stopReason: 'COMPLETE', usage, nativeStep: { runtime: 'pi', truncated: false, gapBefore: false } },
+    })
+    const branch = projectCompactionBranch([
+      nativeCall('11', null),
+      nativeCall('12', {
+        inputTokens: 180, outputTokens: 30, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWriteByTtl: {},
+        reasoningTokens: 0, providerTotalTokens: 210,
+      }),
+    ])
+    expect(branch.modelCalls.map(call => [call.entryId, call.usage.contextInputTokens]))
+      .toEqual([['11', null], ['12', 180]])
+    expect(branch.inheritedContextTokens).toBeNull()
   })
 
   it('ignores non-error tool results and tolerates an empty branch', () => {

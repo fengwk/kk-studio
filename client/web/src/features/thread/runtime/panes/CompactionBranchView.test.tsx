@@ -155,6 +155,16 @@ describe('CompactionBranchView', () => {
     vi.mocked(harnessService.stopThread).mockReset()
   })
 
+  it('shows no sending instructions when the branch ends at the cut', async () => {
+    const branch = snapshot('IDLE')
+    branch.entries = branch.entries.slice(0, 2)
+    branch.thread.headEntryId = CUT_ID
+    vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(branch)
+    renderBranch(vi.fn(), { userId: '81' })
+    expect(await screen.findByText('暂无摘要输出')).toBeVisible()
+    expect(screen.getByRole('log')).not.toHaveTextContent(/发送消息|Enter/)
+  })
+
   it('projects entries after the cut from the shared full Thread snapshot', async () => {
     vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(snapshot('IDLE'))
 

@@ -1485,21 +1485,26 @@ describe('ToolMessageBlock per-tool bodies', () => {
           phase: 'result',
           toolName: 'ask_user',
           rendererKey: 'ask_user',
-          contents: [json({ answers: [['a', 'b'], ['y']], declined: false })],
+          contents: [json({ answers: [['a', 'b'], ['y']] })],
         })}
       />,
     )
 
     await user.click(expandButton()!)
     // json 结果里的规范答案按序物化，且没有任何提交入口。
-    const answerTags = Array.from(container.querySelectorAll('.interaction-answer-tag'))
-      .map((element) => element.textContent)
-    expect(answerTags).toEqual(['a', 'b', 'y'])
+    const records = Array.from(container.querySelectorAll('.ask-user-question-record'), record => ({
+      question: record.querySelector('.interaction-question-text')?.textContent,
+      answers: Array.from(record.querySelectorAll('.interaction-answer-tag'), tag => tag.textContent),
+    }))
+    expect(records).toEqual([
+      { question: 'Pick two', answers: ['a', 'b'] },
+      { question: 'Pick one', answers: ['y'] },
+    ])
     expect(container.querySelector('.interaction-questionnaire-badge')).toBeNull()
     expect(screen.queryByRole('button', { name: /提交|继续|confirm|submit/i })).not.toBeInTheDocument()
   })
 
-  it('marks a declined questionnaire without fabricating answers', async () => {
+  it.each([text(JSON.stringify({ declined: true })), json({ declined: true })])('marks a declined questionnaire without fabricating answers ($type)', async (content) => {
     const user = userEvent.setup()
     const { container } = render(
       <ToolMessageBlock
@@ -1516,7 +1521,7 @@ describe('ToolMessageBlock per-tool bodies', () => {
           phase: 'result',
           toolName: 'ask_user',
           rendererKey: 'ask_user',
-          contents: [text(JSON.stringify({ declined: true }))],
+          contents: [content],
         })}
       />,
     )

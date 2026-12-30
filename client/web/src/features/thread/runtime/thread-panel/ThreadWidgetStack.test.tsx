@@ -7,7 +7,7 @@ import { formatThreadStatusLabel } from '@/features/thread/runtime/thread-panel/
 import { buildThreadTimeline } from '@/features/thread/runtime/thread-timeline/thread-timeline-builder'
 import type { ApplicationEventManager } from '@/platform/app-events/manager'
 import { setLocale } from '@/shared/i18n'
-import type { QueuedCustomMessage } from '@/features/thread/runtime/state/queued-custom-messages'
+import { extractQueuedCustomMessages, type QueuedCustomMessage } from '@/features/thread/runtime/state/queued-custom-messages'
 
 describe('ThreadWidgetStack', () => {
   it('shows the generic working strip when working without custom retry copy', () => {
@@ -292,6 +292,26 @@ describe('ThreadWidgetStack', () => {
     )
     expect(container).toBeEmptyDOMElement()
     expect(screen.queryByText('等待异步结果')).not.toBeInTheDocument()
+  })
+
+  it('renders resource-only and mixed supplementary requirements in projection order', async () => {
+    const resource = { type: 'resource', fileToken: '00000000-0000-0000-0000-000000000001', name: 'asset.png', mediaType: 'image/png' }
+    const contents = [[resource], [{ type: 'text', text: 'before' }, resource, { type: 'text', text: 'after' }]]
+    const messages = extractQueuedCustomMessages(contents.map((parts, index) => ({
+      threadId: '21', sequence: String(index + 1), type: 'CUSTOM_MESSAGE', state: 'QUEUED',
+      idempotencyKey: `custom-${index}`, cancelledAt: null, createdAt: 1,
+      payload: { message: { role: 'USER', contents: parts } },
+    })))
+    render(
+      <ResourceBlobUrlContext.Provider value={async () => ({ original: 'blob:asset', preview: 'blob:preview', mediaType: 'image/png' })}>
+        <ThreadWidgetStack working={false} queuedCustomMessages={messages} />
+      </ResourceBlobUrlContext.Provider>,
+    )
+    await waitFor(() => expect(screen.getAllByRole('img', { name: 'asset.png' })).toHaveLength(2))
+    const list = screen.getByRole('list', { name: '待处理补充要求' })
+    const rows = list.querySelectorAll('.thread-input-queue-content')
+    expect(Array.from(rows, row => Array.from(row.children, part => part.querySelector('img')?.alt ?? part.textContent)))
+      .toEqual([['asset.png'], ['before', 'asset.png', 'after']])
   })
 
   it('展示只读待处理补充要求，支持中英 i18n 且无任何写/删重排操作入口', () => {
