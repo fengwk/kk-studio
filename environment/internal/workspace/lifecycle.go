@@ -34,6 +34,10 @@ func (m *Manager) inspectUnlocked(ctx context.Context, sessionID, threadID int64
 		status.Reason = m.bareFailureReason(ctx, sessionID, threadID, err)
 		return status
 	}
+	if err := m.requireIndexComplete(ctx, sessionID, threadID); err != nil {
+		status.Reason = "REPOSITORY_UNAVAILABLE"
+		return status
+	}
 	head, reason := m.verifyWorktree(ctx, sessionID, threadID)
 	status.Commit = head
 	status.Reason = reason
@@ -485,7 +489,7 @@ func (m *Manager) RebuildBaseline(ctx context.Context, sessionID, threadID int64
 				return SnapshotResult{}, fmt.Errorf("original index could not be validated; left in place: %w", err)
 			}
 		}
-		if err := m.updateRefCAS(ctx, sessionID, branchRef(threadID), commit, oldHead); err != nil {
+		if err := m.updateRefCAS(ctx, sessionID, threadID, commit, oldHead); err != nil {
 			return SnapshotResult{}, err
 		}
 		if missingIndex {
@@ -618,7 +622,7 @@ func (m *Manager) rebindWorktree(ctx context.Context, sessionID, threadID int64,
 			return fmt.Errorf("preserve old managed gitfile: %w", err)
 		}
 	}
-	if err := m.updateRefCAS(ctx, sessionID, branchRef(threadID), commit, oldHead); err != nil {
+	if err := m.updateRefCAS(ctx, sessionID, threadID, commit, oldHead); err != nil {
 		return err
 	}
 	if oldGit == nil {
@@ -649,17 +653,30 @@ func (m *Manager) rollbackRefs(ctx context.Context, sessionID, threadID int64, c
 	}
 	if opRef != "" {
 		input += "delete " + opRef + " " + commit + "\n"
+		input += "delete " + pendingIndexRef(threadID) + " " + commit + "\n"
 	}
 	if _, err := m.runGit(cleanupCtx, m.root, nil, strings.NewReader(input), 4096, m.bareArgs(sessionID, "update-ref", "--no-deref", "--stdin")...); err != nil {
-		return fmt.Errorf("workspace ref rollback failed for %s; recovery required: %w", commit, err)
+		return fmt.Errorf("%w: workspace ref rollback failed for %s; recovery required: %w", ErrWorkspaceUnhealthy, commit, err)
 	}
 	return nil
 }
 
-func (m *Manager) updateRefCAS(ctx context.Context, sessionID int64, ref, value, oldValue string) error {
-	args := []string{"update-ref", ref, value, oldValue}
-	if _, err := m.runGit(ctx, m.root, nil, nil, 4096, m.bareArgs(sessionID, args...)...); err != nil {
-		return fmt.Errorf("compare-and-swap workspace ref: %w", err)
+func (m *Manager) updateRefCAS(ctx context.Context, sessionID, threadID int64, value, oldValue string) error {
+	ref := branchRef(threadID)
+	_, err := m.runGit(ctx, m.root, nil, nil, 4096, m.bareArgs(sessionID, "update-ref", ref, value, oldValue)...)
+	if err == nil {
+		return nil
 	}
-	return nil
+	// The command may have committed before cancellation or a lost acknowledgement.
+	casErr := fmt.Errorf("compare-and-swap workspace ref: %w", err)
+	checkCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	current, _, readErr := m.optionalRef(checkCtx, sessionID, ref)
+	if readErr != nil || (current != value && current != oldValue) {
+		return errors.Join(casErr, readErr, fmt.Errorf("%w: rebuild ref outcome uncertain for %s; recovery required", ErrWorkspaceUnhealthy, value))
+	}
+	if current == value {
+		return errors.Join(casErr, m.rollbackRefs(ctx, sessionID, threadID, value, oldValue, ""))
+	}
+	return casErr
 }

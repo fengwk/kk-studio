@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -139,6 +140,175 @@ func TestRebuildPublicationFailure(t *testing.T) {
 				t.Fatal("lost user content")
 			}
 		})
+	}
+}
+
+func TestRebuildLostReceipt(t *testing.T) {
+	for _, mode := range []string{"reuse", "rebind", "foreign"} {
+		t.Run(mode, func(t *testing.T) {
+			m, root := testManager(t)
+			ctx := context.Background()
+			initial := prepareThread(t, m, sessionA, threadA)
+			wt := initial.Directory
+			writeFile(t, filepath.Join(wt, "file"), "user")
+			admin, err := m.managedAdminDir(sessionA, wt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			link := filepath.Join(wt, ".git")
+			if err := os.Remove(link); err != nil {
+				t.Fatal(err)
+			}
+			if mode == "rebind" {
+				if err := os.RemoveAll(admin); err != nil {
+					t.Fatal(err)
+				}
+			}
+			branch := branchRef(threadA)
+			repo := "--git-dir=" + m.repoDir(sessionA)
+			action := `"$git" "$@"; `
+			want := initial.Commit
+			if mode == "foreign" {
+				tree := gitRaw(t, "", repo, "rev-parse", want+"^{tree}")
+				want, err = m.commitTree(ctx, sessionA, tree, want, "another writer")
+				if err != nil {
+					t.Fatal(err)
+				}
+				action += fmt.Sprintf(`"$git" %q update-ref %q %q; `, repo, branch, want)
+			}
+			faulty := faultGit(t, root, "update-ref "+branch, action+"exit 42")
+			_, err = rebuildWithTicket(ctx, sessionA, threadA, faulty)
+			if err == nil || mode == "foreign" && !errors.Is(err, ErrWorkspaceUnhealthy) {
+				t.Errorf("unexpected receipt error: %v", err)
+			}
+			if gitRaw(t, "", repo, "rev-parse", branch) != want {
+				t.Error("lost receipt left wrong branch")
+			}
+			if _, err := os.Lstat(link); !errors.Is(err, os.ErrNotExist) || readFile(t, filepath.Join(wt, "file")) != "user" {
+				t.Fatal("changed worktree")
+			}
+			if mode != "foreign" {
+				if _, err := rebuildWithTicket(ctx, sessionA, threadA, m); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+func TestSnapshotPendingRecovery(t *testing.T) {
+	for _, mode := range []string{"lost receipt", "rollback blocked", "completion blocked"} {
+		t.Run(mode, func(t *testing.T) {
+			m, root := testManager(t)
+			ctx := context.Background()
+			wt := prepareThread(t, m, sessionA, threadA).Directory
+			writeFile(t, filepath.Join(wt, "clean"), "old")
+			mustSnapshot(t, m, sessionA, threadA, "base")
+			writeFile(t, filepath.Join(wt, "clean"), "new")
+			admin, err := m.managedAdminDir(sessionA, wt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			pending := fmt.Sprintf("refs/kk-studio/index-pending/%d", threadA)
+			lock := filepath.Join(admin, "index.lock")
+			branchLock := filepath.Join(m.repoDir(sessionA), branchRef(threadA)+".lock")
+			action := `"$git" "$@"; `
+			switch mode {
+			case "lost receipt":
+				action += "exit 42"
+			case "rollback blocked":
+				action += fmt.Sprintf(`rm %q; echo other > %q; echo held > %q; exit 0`, lock, lock, branchLock)
+			case "completion blocked":
+				p := filepath.Join(m.repoDir(sessionA), pending+".lock")
+				action += fmt.Sprintf(`mkdir -p %q; echo held > %q; exit 0`, filepath.Dir(p), p)
+			}
+			faulty := faultGit(t, root, "update-ref --stdin", action)
+			if _, err := faulty.Snapshot(ctx, sessionA, threadA, "retry"); !errors.Is(err, ErrWorkspaceUnhealthy) {
+				t.Errorf("expected recovery error: %v", err)
+			}
+			head := gitRaw(t, wt, "rev-parse", "HEAD")
+			if gitRaw(t, wt, "show", "HEAD:clean") != "new" || gitRaw(t, wt, "rev-parse", snapshotRef(threadA, "retry")) != head {
+				t.Fatal("fixture did not publish refs")
+			}
+			if got, ok, err := m.optionalRef(ctx, sessionA, pending); err != nil || !ok || got != head {
+				t.Error("no pending ref for published commit")
+			}
+			if mode == "rollback blocked" {
+				for _, p := range []string{lock, branchLock} {
+					if readFile(t, p) == "" {
+						t.Fatal("lost foreign lock")
+					}
+					if err := os.Remove(p); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			if mode == "completion blocked" {
+				p := filepath.Join(m.repoDir(sessionA), pending+".lock")
+				if readFile(t, p) != "held\n" {
+					t.Fatal("lost pending lock")
+				}
+				if err := os.Remove(p); err != nil {
+					t.Fatal(err)
+				}
+			}
+			want := "old"
+			if mode == "completion blocked" {
+				want = "new"
+			}
+			if gitRaw(t, wt, "show", ":clean") != want {
+				t.Fatal("unexpected index state")
+			}
+			writeFile(t, filepath.Join(wt, "clean"), "later staged")
+			gitRaw(t, wt, "add", "clean")
+			writeFile(t, filepath.Join(wt, "clean"), "later work")
+			restarted, err := NewManager(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, key := range []string{"retry", "different"} {
+				if _, err := restarted.Snapshot(ctx, sessionA, threadA, key); !errors.Is(err, ErrWorkspaceUnhealthy) {
+					t.Errorf("pending snapshot accepted after restart: %v", err)
+				}
+			}
+			if status, err := restarted.Inspect(ctx, sessionA, threadA); err != nil || status.Healthy || rebuildableInspectionStatus(status.Reason) {
+				t.Error("inspection allowed pending operation")
+			}
+			if gitRaw(t, wt, "show", ":clean") != "later staged" || readFile(t, filepath.Join(wt, "clean")) != "later work" || gitRaw(t, wt, "rev-parse", "HEAD") != head {
+				t.Fatal("retry changed user state")
+			}
+			// Operator verified the user's newer staging and explicitly accepts it.
+			input := fmt.Sprintf("verify %s %s\nverify %s %s\ndelete %s %s\n", branchRef(threadA), head, snapshotRef(threadA, "retry"), head, pending, head)
+			if _, err := m.runGit(ctx, m.root, nil, strings.NewReader(input), 4096, m.bareArgs(sessionA, "update-ref", "--no-deref", "--stdin")...); err != nil {
+				t.Fatal(err)
+			}
+			if result := mustSnapshot(t, restarted, sessionA, threadA, "retry"); !result.ReusedOperation || result.Commit != head || gitRaw(t, wt, "show", ":clean") != "later staged" {
+				t.Fatal("confirmed recovery changed staged content or operation")
+			}
+		})
+	}
+}
+
+func TestSnapshotReplayDuringRollback(t *testing.T) {
+	m, root := testManager(t)
+	ctx := context.Background()
+	wt := prepareThread(t, m, sessionA, threadA).Directory
+	base := gitRaw(t, wt, "rev-parse", "HEAD")
+	writeFile(t, filepath.Join(wt, "file"), "new")
+	lost := faultGit(t, root, "update-ref --stdin", `"$git" "$@"; exit 42`)
+	if _, err := lost.Snapshot(ctx, sessionA, threadA, "retry"); !errors.Is(err, ErrWorkspaceUnhealthy) {
+		t.Fatal(err)
+	}
+	op := snapshotRef(threadA, "retry")
+	commit := gitRaw(t, wt, "rev-parse", op)
+	input := fmt.Sprintf("update %s %s %s\ndelete %s %s\ndelete %s %s\n", branchRef(threadA), base, commit, op, commit, pendingIndexRef(threadA), commit)
+	// Finish another manager's rollback after the reader has observed opRef.
+	reader := faultGit(t, root, "--quiet "+op, fmt.Sprintf(`"$git" "$@"; printf '%%s' '%s' | "$git" %q update-ref --no-deref --stdin; exit 0`, input, "--git-dir="+m.repoDir(sessionA)))
+	if _, err := reader.Snapshot(ctx, sessionA, threadA, "retry"); err == nil {
+		t.Error("replayed a rolled-back operation")
+	}
+	if gitRaw(t, wt, "rev-parse", "HEAD") != base {
+		t.Fatal("rollback did not run")
 	}
 }
 
