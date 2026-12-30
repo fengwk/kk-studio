@@ -3527,6 +3527,7 @@ class EnvironmentDaemonServerTest {
   private static final IdeCommand OPEN_VIEW_COMMAND =
       IdeCommand.newBuilder()
           .setAction(IdeAction.OPEN_VIEW)
+          .setActorId(7L)
           .setMode(IdeOpenMode.CREATE)
           .setViewId("11111111-1111-1111-1111-111111111111")
           .setBrowserSessionId("22222222-2222-2222-2222-222222222222")

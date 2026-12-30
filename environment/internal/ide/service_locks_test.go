@@ -165,7 +165,7 @@ func TestReplayClaimAtomicWithConcurrentViewMutations(t *testing.T) {
 	resumeClaim := fmt.Sprintf("dddddddd-dddd-4ddd-8ddd-%012d", 1)
 	requireReplay(original, canonicalA, currentEpoch)
 	resume := &protocol.IdeCommand{
-		Action:                   protocol.IdeAction_OPEN_VIEW,
+		Action: protocol.IdeAction_OPEN_VIEW, ActorId: int64Pointer(7),
 		ViewId:                   stringPointer(viewID),
 		BrowserSessionId:         stringPointer("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
 		EventNodeId:              stringPointer("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"),

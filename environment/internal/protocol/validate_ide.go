@@ -10,14 +10,15 @@ func validateIDECommand(c *IdeCommand) error {
 	if c == nil {
 		return invalid("ideCommand.action is required")
 	}
-	if (c.Action == IdeAction_RECOVERY) != (c.Recovery != nil) || c.ActorId != nil && (c.GetActorId() <= 0 || c.Action != IdeAction_OPEN_VIEW && c.Action != IdeAction_RECOVERY) {
+	requiresActor := c.Action == IdeAction_OPEN_VIEW || c.Action == IdeAction_RECOVERY
+	if requiresActor != (c.ActorId != nil) || requiresActor && c.GetActorId() <= 0 {
+		return invalid("invalid IDE actorId")
+	}
+	if (c.Action == IdeAction_RECOVERY) != (c.Recovery != nil) {
 		return invalid("unexpected IDE recovery fields")
 	}
-	if c.Action == IdeAction_RECOVERY && (c.GetActorId() <= 0 || c.Recovery.Document < 0 || c.Recovery.Offset < 0 || len(c.Recovery.Key) > 64 || len(c.Recovery.Cursor) > 64 || len(c.Recovery.Version) > 36) {
+	if c.Action == IdeAction_RECOVERY && (c.Recovery.Document < 0 || c.Recovery.Offset < 0 || len(c.Recovery.Key) > 64 || len(c.Recovery.Cursor) > 64 || len(c.Recovery.Version) > 36) {
 		return invalid("invalid recovery request")
-	}
-	if c.ChatSpaceId != nil && c.Action != IdeAction_OPEN_VIEW {
-		return invalid("chatSpaceId is only valid for OPEN_VIEW")
 	}
 	switch c.Action {
 	case IdeAction_RELEASE_CONNECTION:
@@ -46,11 +47,6 @@ func validateReleaseConnection(c *IdeCommand) error {
 }
 
 func validateOpenViewCommand(c *IdeCommand) error {
-	if c.ChatSpaceId != nil {
-		if err := positiveID(c.GetChatSpaceId(), "ideCommand.chatSpaceId"); err != nil {
-			return err
-		}
-	}
 	for name, value := range map[string]string{"viewId": c.GetViewId(), "browserSessionId": c.GetBrowserSessionId(), "eventNodeId": c.GetEventNodeId(), "connectionId": c.GetConnectionId(), "claimId": c.GetClaimId(), "expectedDaemonInstanceId": c.GetExpectedDaemonInstanceId()} {
 		if err := uuid(value, "ideCommand."+name); err != nil {
 			return err
@@ -184,11 +180,6 @@ func validateSnapshotViews(views []*IdeViewSummary, revision int64) error {
 }
 
 func validateViewSummary(v *IdeViewSummary, path string) error {
-	if v.ChatSpaceId != nil {
-		if err := positiveID(v.GetChatSpaceId(), path+".chatSpaceId"); err != nil {
-			return err
-		}
-	}
 	for n, s := range map[string]string{"viewId": v.GetViewId(), "browserSessionId": v.GetBrowserSessionId(), "eventNodeId": v.GetEventNodeId(), "connectionId": v.GetConnectionId(), "claimId": v.GetClaimId()} {
 		if err := uuid(s, path+"."+n); err != nil {
 			return err

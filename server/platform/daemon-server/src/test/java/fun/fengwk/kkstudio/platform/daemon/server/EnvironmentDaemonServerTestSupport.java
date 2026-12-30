@@ -435,7 +435,11 @@ final class EnvironmentDaemonServerTestSupport {
   }
 
   static IdeCommand ideCommand(String viewId) {
-    return IdeCommand.newBuilder().setAction(IdeAction.OPEN_VIEW).setViewId(viewId).build();
+    return IdeCommand.newBuilder()
+        .setAction(IdeAction.OPEN_VIEW)
+        .setActorId(7L)
+        .setViewId(viewId)
+        .build();
   }
 
   static IdeResult ideResult(String viewId, long epoch, String dir, String workspace) {

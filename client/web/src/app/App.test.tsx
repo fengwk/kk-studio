@@ -587,7 +587,7 @@ describe('ChatSpace routes', () => {
     const browserSessionId = clientId(23)
     sessionStorage.setItem(sessionKey, JSON.stringify({
       browserSessionId,
-      recoveryByView: { [viewId]: { environmentId: envId, viewId, chatSpaceId: first, daemonInstanceId: daemonId, bindingEpoch: '1' } },
+      recoveryByView: { [viewId]: { environmentId: envId, viewId, daemonInstanceId: daemonId, bindingEpoch: '1' } },
     }))
     const pane = clientId(24)
     const groupId = id(25), sessionId = id(26)
@@ -615,7 +615,7 @@ describe('ChatSpace routes', () => {
       expect(sockets.channels).toHaveLength(1)
       expect(JSON.parse(sessionStorage.getItem(sessionKey) ?? 'null')).toMatchObject({
         browserSessionId,
-        recoveryByView: { [viewId]: { environmentId: envId, viewId, chatSpaceId: first, daemonInstanceId: daemonId, bindingEpoch: '1' } },
+        recoveryByView: { [viewId]: { environmentId: envId, viewId, daemonInstanceId: daemonId, bindingEpoch: '1' } },
       })
     } finally {
       sessionStorage.clear()
