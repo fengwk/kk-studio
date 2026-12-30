@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.web;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import tools.jackson.databind.JsonNode;
@@ -47,6 +48,72 @@ final class CliBusinessWorkflow {
         () -> assertForeignFolderIsNotVisible(otherSpace, foreignGroup),
         () -> sessionFlow(agent, folder.toString()),
         () -> readWebFixtures(agent, folder.toString()));
+  }
+
+  void verifySharedWrites(Long agent, CliBusinessWorkflow member, Long memberAgent)
+      throws Exception {
+    assertEquals(actor.user().id().toString(), cli.ok("user", "info").at("/user/id").asString());
+    assertEquals(
+        member.actor.user().id().toString(),
+        member.cli.ok("user", "info").at("/user/id").asString());
+    String key = UUID.randomUUID().toString();
+    String[] ownerRequest = draftArgs("Owner draft", agent, key);
+    String[] memberRequest = member.draftArgs("Member draft", memberAgent, key);
+    JsonNode first = cli.ok(ownerRequest);
+    JsonNode second = member.cli.ok(memberRequest);
+    String session = first.required("sessionId").asString();
+    assertNotEquals(session, second.required("sessionId").asString());
+    assertNotEquals(first.required("threadId").asString(), second.required("threadId").asString());
+    rejects("IDEMPOTENCY_KEY_REUSED", draftArgs("Changed draft", agent, key));
+    member.rejects("IDEMPOTENCY_KEY_REUSED", member.draftArgs("Changed draft", memberAgent, key));
+    assertEquals(first, cli.ok(ownerRequest));
+    assertEquals(second, member.cli.ok(memberRequest));
+
+    for (var reader : List.of(this, member)) {
+      JsonNode sessions = reader.get(spacePath + "/tree").required("sessions");
+      assertEquals(4, sessions.size());
+      item(sessions, "id", cli.sessionId().toString());
+      item(sessions, "id", member.cli.sessionId().toString());
+      assertDraft(sessions, first, "Owner draft");
+      member.assertDraft(sessions, second, "Member draft");
+    }
+
+    renameBefore(member, session, "Owner draft", "Owner review");
+    member.renameBefore(this, session, "Owner review", "Member review");
+  }
+
+  private String[] draftArgs(String title, Long agent, String key) {
+    return sessionArgs(title, "root", agent, cli.environment(), cli.workdir(), key);
+  }
+
+  private void assertDraft(JsonNode sessions, JsonNode receipt, String title) {
+    JsonNode row = item(sessions, "id", receipt.required("sessionId").asString());
+    assertEquals(title, row.required("title").asString());
+    assertEquals(actor.user().id().toString(), row.required("createdByUserId").asString());
+    assertEquals(cli.environment().toString(), row.required("environmentId").asString());
+    assertEquals(
+        List.of(receipt.required("threadId").asString()), ids(row.required("threads"), "id"));
+  }
+
+  private void renameBefore(
+      CliBusinessWorkflow other, String session, String expected, String title) throws Exception {
+    assertEquals(
+        session,
+        cli.ok("session", "rename", session, "--title", title, "--expect-title", expected)
+            .required("sessionId")
+            .asString());
+    other.rejects(
+        "DIRECTORY_CHANGED",
+        "session",
+        "rename",
+        session,
+        "--title",
+        "Stale edit",
+        "--expect-title",
+        expected);
+    for (var reader : List.of(this, other)) {
+      assertEquals(title, reader.treeItem("sessions", session).required("title").asString());
+    }
   }
 
   void verifyMemberTrash(Long agent, ChatSpaceSessions sessions, Long ownerId) throws Exception {
