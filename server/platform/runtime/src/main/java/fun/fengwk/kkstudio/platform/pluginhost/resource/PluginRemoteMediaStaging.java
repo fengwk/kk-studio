@@ -89,14 +89,19 @@ final class PluginRemoteMediaStaging {
   /**
    * 校验远端地址并流式落盘：返回权威 size、SHA-256、媒体类型与临时文件。
    *
-   * <p>GET 前检查宿主授权；总期限覆盖响应体读取，超时后关闭响应体并删除临时文件。
+   * <p>GET 前检查宿主授权；GET 与正文复制共享总期限，超时后取消请求或关闭响应体并删除临时文件。
    */
   private StagedMedia download(URI uri, PluginMediaFamily family, Runnable beforeRequest) {
     Duration timeout = properties.getResource().getRequestTimeout();
     long maxBytes = properties.getResource().getMaxBytes();
     long deadlineNanos = System.nanoTime() + timeout.toNanos();
     beforeRequest.run();
-    RemoteMediaTransport.MediaResponse response = transport.get(uri, timeout);
+    long remaining = deadlineNanos - System.nanoTime();
+    if (remaining <= 0L) {
+      throw new PluginResourceUnavailableException(
+          "remote media download exceeded the response deadline");
+    }
+    RemoteMediaTransport.MediaResponse response = transport.get(uri, Duration.ofNanos(remaining));
     if (response.status() != 200) {
       closeQuietly(response.body());
       throw new PluginResourceUnavailableException(
@@ -400,7 +405,7 @@ final class PluginRemoteMediaStaging {
                   "remote media download was interrupted", error));
           return;
         }
-        if (worker.isAlive()) {
+        if (worker.isAlive() || deadlineNanos - System.nanoTime() <= 0L) {
           fail(
               new PluginResourceUnavailableException(
                   "remote media download exceeded the response deadline"));

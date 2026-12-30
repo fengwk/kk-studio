@@ -35,6 +35,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
@@ -100,12 +101,54 @@ final class HttpRemoteMediaTransport implements RemoteMediaTransport {
    */
   @Override
   public MediaResponse get(URI uri, Duration timeout) {
+    long deadline = System.nanoTime() + timeout.toNanos();
     HttpGet request = new HttpGet(uri);
     request.setConfig(
         RequestConfig.custom()
             .setConnectionRequestTimeout(Timeout.of(timeout))
             .setResponseTimeout(Timeout.of(timeout))
+            .setHardCancellationEnabled(true)
             .build());
+    var result = new CompletableFuture<MediaResponse>();
+    Thread worker =
+        Thread.startVirtualThread(
+            () -> {
+              try {
+                result.complete(executeGet(request));
+              } catch (RuntimeException | Error failure) {
+                result.completeExceptionally(failure);
+              }
+            });
+    try {
+      return result.get(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
+    } catch (InterruptedException | TimeoutException error) {
+      request.cancel();
+      worker.interrupt();
+      // 与超时同时返回的响应没有调用方接管，仍须关闭。
+      result.thenAccept(
+          response -> {
+            try {
+              response.body().close();
+            } catch (IOException closeError) {
+              error.addSuppressed(closeError);
+            }
+          });
+      if (error instanceof InterruptedException) {
+        Thread.currentThread().interrupt();
+        throw new PluginResourceUnavailableException(
+            "remote media download was interrupted", error);
+      }
+      throw new PluginResourceUnavailableException(
+          "remote media download exceeded the response deadline", error);
+    } catch (ExecutionException error) {
+      if (error.getCause() instanceof Error fatal) {
+        throw fatal;
+      }
+      throw (RuntimeException) error.getCause();
+    }
+  }
+
+  private MediaResponse executeGet(HttpGet request) {
     CloseableHttpResponse response;
     try {
       response = transferClient.execute(request);
@@ -215,7 +258,7 @@ final class HttpRemoteMediaTransport implements RemoteMediaTransport {
    * <p>必须用 {@code CloseMode.IMMEDIATE}：排空路径会一直读到正文结束，服务端停顿时把调用线程一起阻塞住；IMMEDIATE 立刻断开底层连接， 中止仍在阻塞的
    * {@code read}——网关看门狗施加总期限时正依赖「关闭即中止」。正文已读完时连接已归还池，断开是空操作，不破坏复用。
    */
-  private static final class ResponseBodyStream extends FilterInputStream {
+  static final class ResponseBodyStream extends FilterInputStream {
 
     private final CloseableHttpResponse response;
 
