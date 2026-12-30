@@ -325,7 +325,7 @@ func (d *Discovery) RequireServer(path string) (ServerConfig, error) {
 		if d.local != nil {
 			return ServerConfig{}, &LspError{Message: "No LSP server supports this file"}
 		}
-		return ServerConfig{}, &LspError{Message: fmt.Sprintf("No LSP server configured for %s. Add the server to lsp.servers in the daemon configuration.", path)}
+		return ServerConfig{}, &LspError{Message: fmt.Sprintf("No LSP server configured for %s.", path)}
 	}
 	return s, nil
 }

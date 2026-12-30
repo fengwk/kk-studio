@@ -5,10 +5,51 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/fengwk/kk-studio/environment/internal/native"
 )
+
+type blockingResult struct {
+	entered, release chan struct{}
+	written          bool
+}
+
+func (r *blockingResult) UnmarshalJSON([]byte) error {
+	close(r.entered)
+	<-r.release
+	r.written = true
+	return nil
+}
+
+func TestClient_CancelDuringResultDecode(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		client, err := Launch(t.Context(), ServerConfig{ID: "jdtls", Command: []string{"jdtls"}}, t.TempDir(), "jdtls", &fakeSupervisor{}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer client.Stop(time.Second)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		result := &blockingResult{entered: make(chan struct{}), release: make(chan struct{})}
+		done := make(chan error, 1)
+		go func() { done <- client.Call(ctx, "java/classFileContents", nil, result) }()
+		<-result.entered
+		cancel()
+		synctest.Wait()
+		select {
+		case err := <-done:
+			close(result.release)
+			t.Fatalf("Call returned before result write completed: %v", err)
+		default:
+		}
+		close(result.release)
+		if err := <-done; err != nil || !result.written {
+			t.Fatalf("accepted response: error=%v written=%v", err, result.written)
+		}
+	})
+}
 
 // Verify launch exit and convergence error reporting.
 func TestProtocol_LaunchFailureStates(t *testing.T) {

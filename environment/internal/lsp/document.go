@@ -558,11 +558,7 @@ func fileURIPath(uri *url.URL) (string, error) {
 	if uri.Scheme != "file" || uri.Path == "" {
 		return "", errors.New("invalid file URI")
 	}
-	path, err := url.PathUnescape(uri.Path)
-	if err != nil {
-		return "", err
-	}
-	return localFilePath(path), nil
+	return localFilePath(uri.Path), nil
 }
 
 func localFilePath(path string) string {

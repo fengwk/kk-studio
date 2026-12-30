@@ -3,7 +3,9 @@ package lsp
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/fengwk/kk-studio/environment/internal/native"
@@ -11,7 +13,13 @@ import (
 
 // Rejects a stopped request promptly without abandoning managed cleanup.
 func TestProtocol_StopExitBarrier(t *testing.T) {
+	synctest.Test(t, testStopExitBarrier)
+}
+
+func testStopExitBarrier(t *testing.T) {
 	gate := make(chan struct{})
+	release := sync.OnceFunc(func() { close(gate) })
+	defer release()
 	supervisor := &fakeSupervisor{blockMethod: "slow/request", terminateGate: gate}
 	client, err := Launch(context.Background(), ServerConfig{ID: "fake", Command: []string{"fake"}}, t.TempDir(), "/fake", supervisor, nil)
 	if err != nil {
@@ -35,12 +43,25 @@ func TestProtocol_StopExitBarrier(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("stopped request did not settle")
 	}
+	// A request woken by Stop may not resume until after the server exits.
+	synctest.Wait()
+	select {
+	case <-client.exitSignal:
+	default:
+		t.Fatal("server exit was not observed during stop")
+	}
+	if got := supervisor.process.terminates.Load(); got != 1 {
+		t.Fatalf("managed termination calls = %d, want 1", got)
+	}
+	if err := client.exitFailure(t.Context()); err == nil || err.Error() != "LSP client stopped" {
+		t.Errorf("late request failure after explicit stop = %v", err)
+	}
 	select {
 	case err := <-stop:
 		t.Fatalf("stop returned before managed termination completed: %v", err)
 	default:
 	}
-	close(gate)
+	release()
 	if err := <-stop; err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +113,13 @@ func TestPool_ExitedServerRetirement(t *testing.T) {
 
 // Shares the failed termination result without retrying the stop.
 func TestProtocol_StopFailureNoRetry(t *testing.T) {
+	synctest.Test(t, testStopFailureNoRetry)
+}
+
+func testStopFailureNoRetry(t *testing.T) {
 	gate := make(chan struct{})
+	release := sync.OnceFunc(func() { close(gate) })
+	defer release()
 	terminateErr := errors.New("termination unavailable")
 	supervisor := &fakeSupervisor{blockMethod: "slow/request", terminateGate: gate, terminateErr: terminateErr}
 	client, err := Launch(context.Background(), ServerConfig{ID: "fake", Command: []string{"fake"}}, t.TempDir(), "/fake", supervisor, nil)
@@ -102,31 +129,47 @@ func TestProtocol_StopFailureNoRetry(t *testing.T) {
 	if err := client.Initialize(context.Background(), time.Second); err != nil {
 		t.Fatal(err)
 	}
-	request := make(chan error, 1)
-	go func() {
-		request <- client.Call(context.Background(), "slow/request", map[string]any{}, nil)
-	}()
-	waitForFakeRequest(t, supervisor.process, "slow/request")
+	requests := make(chan error, 2)
+	for range 2 {
+		go func() {
+			requests <- client.Call(t.Context(), "slow/request", map[string]any{}, nil)
+		}()
+		waitForFakeRequest(t, supervisor.process, "slow/request")
+	}
+	// Both calls must be waiting for the same process exit before it is published.
+	synctest.Wait()
 	supervisor.process.exitOnce.Do(func() { supervisor.process.done <- native.ProcessExit{Code: intPointer(13)} })
 	select {
 	case <-client.exitSignal:
 	case <-time.After(time.Second):
 		t.Fatal("process exit was not observed")
 	}
-	if err := <-request; err == nil {
-		t.Fatal("expected process exit error")
-	}
 	stop := make(chan error, 1)
 	go func() { stop <- client.Stop(time.Second) }()
-	stopDeadline := time.After(time.Second)
-	for supervisor.process.terminates.Load() == 0 {
+	synctest.Wait()
+	if supervisor.process.terminates.Load() != 1 {
+		t.Fatal("managed stop did not start exactly once")
+	}
+	const want = "LSP server 'fake' exited (exit code 13)"
+	for range 2 {
 		select {
-		case <-time.After(time.Millisecond):
-		case <-stopDeadline:
-			t.Fatal("managed stop did not start")
+		case err := <-requests:
+			if err == nil || err.Error() != want {
+				t.Errorf("request after external exit = %v, want %q", err, want)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("request did not observe external exit")
 		}
 	}
-	close(gate)
+	if err := client.exitFailure(t.Context()); err == nil || err.Error() != want {
+		t.Errorf("late request failure after external exit = %v, want %q", err, want)
+	}
+	select {
+	case err := <-stop:
+		t.Fatalf("stop returned before managed termination completed: %v", err)
+	default:
+	}
+	release()
 	first := <-stop
 	second := client.Stop(time.Second)
 	if first == nil || first != second || !errors.Is(first, terminateErr) || supervisor.process.terminates.Load() != 1 {

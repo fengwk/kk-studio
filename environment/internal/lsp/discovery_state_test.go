@@ -32,7 +32,7 @@ func TestDiscovery_SupportStates(t *testing.T) {
 			t.Errorf("Support(%q) language = %v, want %q", tc.path, got.Language, tc.language)
 		}
 	}
-	if _, err := discovery.RequireServer("/tmp/readme.md"); err == nil || err.Error() != "No LSP server configured for /tmp/readme.md. Add the server to lsp.servers in the daemon configuration." {
+	if _, err := discovery.RequireServer("/tmp/readme.md"); err == nil || err.Error() != "No LSP server configured for /tmp/readme.md." {
 		t.Fatalf("RequireServer error = %v", err)
 	}
 	if _, err := discovery.RequireExecutable(ServerConfig{ID: "missing", Command: []string{"not-installed-lsp"}}); err == nil || err.Error() != "LSP server 'missing' is not installed. Command 'not-installed-lsp' must be available on PATH or be an absolute executable path." {
