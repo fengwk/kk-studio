@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { isConflictReason } from '@/shared/api/client'
 import { dropDataOnRejection } from '@/shared/api/query-rejection'
@@ -36,6 +36,12 @@ export function SpaceMembersDialog({ space, userId, refreshSpaces, onLeft, close
   const [selection, setSelection] = useState('')
   const [renaming, setRenaming] = useState(false)
   const [confirm, setConfirm] = useState<{ kind: 'archive' | 'leave' } | { kind: 'remove'; member: ChatSpaceMemberDTO }>()
+  useEffect(() => {
+    if (archived) {
+      setRenaming(false)
+      setConfirm(undefined)
+    }
+  }, [archived])
   const change = useSpaceWrite(space.id)
   const candidates = users.data?.filter(user => !members.data?.some(member => member.userId === user.id)) ?? []
   const enabled = members.isSuccess && !members.isFetching && !change.pending
@@ -110,21 +116,21 @@ export function SpaceMembersDialog({ space, userId, refreshSpaces, onLeft, close
           onClick={() => { change.reset(); setConfirm({ kind: 'leave' }) }}>{t('chatSpace.leaveSpace')}</Button>
       </div>}
     </Dialog>
-    {owner && renaming && <SpaceNameDialog initialName={space.title} close={() => setRenaming(false)} save={async title => {
+    {owner && !archived && renaming && <SpaceNameDialog initialName={space.title} close={() => setRenaming(false)} save={async title => {
       try {
         await renameChatSpace(space.id, { title, expectedVersion: space.version })
       } finally {
         await refreshSpaces()
       }
     }} />}
-    <ConfirmActionModal pending={change.pending} confirmDisabled={!enabled} error={error} onClose={closeConfirm} modal={confirm && canConfirm ? {
+    <ConfirmActionModal pending={change.pending} confirmDisabled={!enabled} error={error} onClose={closeConfirm} modal={confirm && !archived && canConfirm ? {
       title: confirmTitle,
       description: t(confirm.kind === 'archive' ? 'chatSpace.archivePrompt'
         : confirm.kind === 'remove' ? 'chatSpace.removeMemberPrompt' : 'chatSpace.leavePrompt'),
       confirmLabel,
       icon: confirm.kind === 'archive' ? 'archive' : undefined,
       tone: 'danger', onConfirm: () => {
-        if (!enabled) return
+        if (!enabled || archived) return
         if (confirm.kind === 'archive') void change.run(() => setArchived(true), closeConfirm, chatSpaceKeys.members(space.id))
         else if (confirm.kind === 'remove') void change.run(() => removeChatSpaceMember(space.id, confirm.member.userId), closeConfirm)
         else void change.run(async () => { await leaveChatSpace(space.id); onLeft() })

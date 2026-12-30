@@ -575,9 +575,19 @@ describe('SchedulesPanel', () => {
       ownerUserId: userId, agentId, target: { type: 'NEW_SESSION', environmentId, workspaceMode: 'EXISTING', cwd: '/' }, version: '2',
     }
     let scheduleReads = 0
+    const patches: unknown[] = []
+    let finish!: () => void
+    const pending = new Promise<void>(resolve => { finish = resolve })
     const fetchMock = vi.fn<typeof fetch>(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input), 'http://localhost')
       if (url.pathname === `/api/chat-spaces/${spaceId}/schedules/${schedule.id}` && init?.method === 'PATCH') {
+        patches.push(JSON.parse(String(init.body)))
+        if (patches.length > 1) {
+          await pending
+          return new Response(null, { status: 204 })
+        }
+        schedule.version = '3'
+        schedule.title = 'Updated elsewhere'
         return new Response(JSON.stringify({ title: 'Conflict', code: 'version_conflict' }), { status: 409, headers: { 'Content-Type': 'application/problem+json' } })
       }
       if (url.pathname.endsWith('/workspace-capability')) return json({ available: true })
@@ -603,7 +613,25 @@ describe('SchedulesPanel', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Your edits are still here.')
     expect(screen.getAllByRole('alert')).toHaveLength(1)
     expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue('My unsaved edit')
+    expect(title).toBeEnabled()
     await waitFor(() => expect(scheduleReads).toBeGreaterThan(1))
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await screen.findByText('Updated elsewhere')
+    fireEvent.click(screen.getByRole('button', { name: 'Edit schedule' }))
+    const reopened = screen.getByRole('textbox', { name: 'Title' })
+    expect(reopened).toHaveValue('Updated elsewhere')
+    fireEvent.change(reopened, { target: { value: 'Reviewed' } })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(patches).toEqual([
+      expect.objectContaining({ expectedVersion: '2', title: 'My unsaved edit' }),
+      expect.objectContaining({ expectedVersion: '3', title: 'Reviewed' }),
+    ]))
+    expect(reopened).toBeDisabled()
+    expect(screen.getByRole('textbox', { name: 'Message' })).toBeDisabled()
+    expect(screen.getByRole('spinbutton')).toBeDisabled()
+    await act(async () => finish())
+    await waitFor(() => expect(reopened).not.toBeInTheDocument())
   })
 
   it('sends workspaceMode without cwd for managed NEW_SESSION schedules', async () => {
