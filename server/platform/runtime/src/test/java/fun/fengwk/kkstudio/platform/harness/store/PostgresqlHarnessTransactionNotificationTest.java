@@ -24,11 +24,18 @@ import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.userMessagePayload;
 import static fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessStoreFixture.nextFixtureId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.postgresql.PGConnection;
 import org.postgresql.PGNotification;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -101,6 +108,35 @@ class PostgresqlHarnessTransactionNotificationTest {
   private HarnessStore store;
   private DataSource dataSource;
   private HarnessRuntime runtime;
+
+  enum FailurePoint {
+    AUTO_COMMIT,
+    LISTEN,
+    UNWRAP
+  }
+
+  @ParameterizedTest
+  @EnumSource(FailurePoint.class)
+  void listenerInitializationClosesConnectionAndKeepsCause(FailurePoint point) throws SQLException {
+    DataSource source = mock(DataSource.class);
+    Connection connection = mock(Connection.class);
+    Statement statement = mock(Statement.class);
+    when(source.getConnection()).thenReturn(connection);
+    when(connection.createStatement()).thenReturn(statement);
+    SQLException failure = new SQLException(point.name());
+    SQLException close = new SQLException("close");
+    doThrow(close).when(connection).close();
+    switch (point) {
+      case AUTO_COMMIT -> doThrow(failure).when(connection).setAutoCommit(true);
+      case LISTEN -> when(statement.execute("LISTEN " + SNAPSHOT_CHANNEL)).thenThrow(failure);
+      case UNWRAP -> when(connection.unwrap(PGConnection.class)).thenThrow(failure);
+    }
+    SQLException thrown =
+        assertThrows(SQLException.class, () -> InvalidationListener.openThreadSnapshots(source));
+    verify(connection).close();
+    assertSame(failure, thrown);
+    assertEquals(List.of(close), List.of(thrown.getSuppressed()));
+  }
 
   @BeforeEach
   void setUp() {
@@ -1151,16 +1187,19 @@ class PostgresqlHarnessTransactionNotificationTest {
     private static InvalidationListener open(DataSource dataSource, List<String> channels)
         throws SQLException {
       Connection connection = dataSource.getConnection();
-      connection.setAutoCommit(true);
-      try (Statement statement = connection.createStatement()) {
-        for (String channel : channels) {
-          statement.execute("LISTEN " + channel);
+      try {
+        connection.setAutoCommit(true);
+        try (Statement statement = connection.createStatement()) {
+          for (String channel : channels) {
+            statement.execute("LISTEN " + channel);
+          }
         }
-      } catch (SQLException error) {
-        connection.close();
-        throw error;
+        return new InvalidationListener(connection, connection.unwrap(PGConnection.class));
+      } catch (Throwable error) {
+        try (connection) {
+          throw error;
+        }
       }
-      return new InvalidationListener(connection, connection.unwrap(PGConnection.class));
     }
 
     /** 断言收到且只收到给定通知集合（顺序无关）。 */

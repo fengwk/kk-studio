@@ -42,6 +42,19 @@ public class ModelRepository {
               PostgresJdbcTypes.toInstant(rs.getObject("updated_at", OffsetDateTime.class)),
               List.of());
 
+  private static final String GROUP_MEMBERS =
+      """
+      select gm.group_model_id, m.id model_id, m.name model_name, gm.variant from model_group_member gm
+      join model m on m.owner_user_id = gm.owner_user_id and m.id = gm.member_model_id
+      where gm.owner_user_id = :owner
+      """;
+  private static final RowMapper<ModelGroupMember> MEMBER_MAPPER =
+      (rs, row) ->
+          new ModelGroupMember(
+              rs.getObject("model_id", Long.class),
+              rs.getString("model_name"),
+              rs.getString("variant"));
+
   private final JdbcClient jdbcClient;
   private final BuiltinModelReferences builtinReferences;
 
@@ -311,21 +324,24 @@ public class ModelRepository {
   /** 按 {@code position} 读取不可变成员关系事实；展示 DTO 映射由上层负责。 */
   public List<ModelGroupMember> listGroupMembers(Long ownerUserId, Long groupId) {
     return jdbcClient
-        .sql(
-            """
-        select m.id model_id, m.name model_name, gm.variant from model_group_member gm
-        join model m on m.owner_user_id = gm.owner_user_id and m.id = gm.member_model_id
-        where gm.owner_user_id = :owner and gm.group_model_id = :group order by gm.position
-        """)
+        .sql(GROUP_MEMBERS + " and gm.group_model_id = :group order by gm.position")
         .param("owner", ownerUserId)
         .param("group", groupId)
-        .query(
-            (rs, row) ->
-                new ModelGroupMember(
-                    rs.getObject("model_id", Long.class),
-                    rs.getString("model_name"),
-                    rs.getString("variant")))
+        .query(MEMBER_MAPPER)
         .list();
+  }
+
+  /** 一次读取用户的全部成员关系；空组在结果中没有键。 */
+  public Map<Long, List<ModelGroupMember>> listAllGroupMembers(Long ownerUserId) {
+    return jdbcClient
+        .sql(GROUP_MEMBERS + " order by gm.group_model_id, gm.position")
+        .param("owner", ownerUserId)
+        .query((rs, row) -> Map.entry(rs.getLong("group_model_id"), MEMBER_MAPPER.mapRow(rs, row)))
+        .list()
+        .stream()
+        .collect(
+            Collectors.groupingBy(
+                Map.Entry::getKey, Collectors.mapping(Map.Entry::getValue, Collectors.toList())));
   }
 
   public boolean hasAgents(Long ownerUserId, Long modelId) {

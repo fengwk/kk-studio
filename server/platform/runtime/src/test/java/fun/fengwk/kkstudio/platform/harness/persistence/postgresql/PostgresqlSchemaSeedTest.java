@@ -2,7 +2,12 @@ package fun.fengwk.kkstudio.platform.harness.persistence.postgresql;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -53,12 +58,12 @@ class PostgresqlSchemaSeedTest extends PostgresSchemaSupport {
     applyAndAssertFixtureSeed();
     // 快照确定性列。
     String fixtureFingerprintBefore = fixtureSeedFingerprint();
-    long maxVersionBefore = maxVersionAcrossAgentTables();
+    String revisions = fixtureRevisions();
     // 重新执行：行内容必须保持一致（无版本变化、无时间戳变化）。
     applyAndAssertFixtureSeed();
     assertEquals(
         fixtureFingerprintBefore, fixtureSeedFingerprint(), "fixture seed must be idempotent");
-    assertEquals(maxVersionBefore, maxVersionAcrossAgentTables(), "version must stay 0");
+    assertEquals(revisions, fixtureRevisions());
   }
 
   @Test
@@ -494,20 +499,20 @@ class PostgresqlSchemaSeedTest extends PostgresSchemaSupport {
     return sb.toString();
   }
 
-  private static long maxVersionAcrossAgentTables() throws Exception {
-    long max = 0L;
+  private static String fixtureRevisions() throws Exception {
     try (Connection conn = newConnection();
-        Statement st = conn.createStatement();
-        ResultSet rs =
-            st.executeQuery(
-                "select greatest("
-                    + "(select coalesce(max(version), 0) from provider),"
-                    + "(select coalesce(max(version), 0) from model),"
-                    + "(select coalesce(max(version), 0) from agent))")) {
-      assertTrue(rs.next());
-      max = rs.getLong(1);
+        Statement st = conn.createStatement()) {
+      return singleString(
+          st,
+          """
+          select json_agg(r order by r.source, r.id)::text from (
+            select 'studio_user' as source, id, authorization_epoch as version, created_at, updated_at from studio_user
+            union all select 'provider', id, version, created_at, updated_at from provider
+            union all select 'model', id, version, created_at, updated_at from model
+            union all select 'agent', id, version, created_at, updated_at from agent
+          ) r
+          """);
     }
-    return max;
   }
 
   private static String e2eFingerprint() throws Exception {
@@ -556,11 +561,32 @@ class PostgresqlSchemaSeedTest extends PostgresSchemaSupport {
   }
 
   private static String readResource(String path) throws Exception {
-    return new String(
+    return readResource(
         Objects.requireNonNull(
-                PostgresqlSchemaSeedTest.class.getClassLoader().getResourceAsStream(path), path)
-            .readAllBytes(),
-        StandardCharsets.UTF_8);
+            PostgresqlSchemaSeedTest.class.getClassLoader().getResourceAsStream(path), path));
+  }
+
+  private static String readResource(InputStream input) throws IOException {
+    try (input) {
+      return new String(input.readAllBytes(), StandardCharsets.UTF_8);
+    }
+  }
+
+  @Test
+  void closesMigrationStreamAfterRead() throws IOException {
+    InputStream stream = mock(InputStream.class);
+    when(stream.readAllBytes()).thenReturn("迁移".getBytes(StandardCharsets.UTF_8));
+    assertEquals("迁移", readResource(stream));
+    verify(stream).close();
+  }
+
+  @Test
+  void closesMigrationStreamOnReadFailure() throws IOException {
+    InputStream stream = mock(InputStream.class);
+    IOException failure = new IOException("read");
+    when(stream.readAllBytes()).thenThrow(failure);
+    assertSame(failure, assertThrows(IOException.class, () -> readResource(stream)));
+    verify(stream).close();
   }
 
   private static void assertSingleLong(Connection conn, String sql, long expected)
