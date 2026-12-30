@@ -93,11 +93,15 @@ exports.activate = async () => {
     if (payload === published) {
       return
     }
-    published = payload
     const target = path.join(folder.uri.fsPath, 'config-probe.json')
     const staging = `${target}.tmp`
-    fs.writeFileSync(staging, payload)
-    fs.renameSync(staging, target)
+    try {
+      fs.writeFileSync(staging, payload)
+      fs.renameSync(staging, target)
+      published = payload
+    } catch {
+      console.error('Configuration probe publish failed')
+    }
   }
   const refreshRequests = ['visible', 'hidden'].map((phase) =>
     path.join(folder.uri.fsPath, '.git', `kk-refresh-${phase}`),
