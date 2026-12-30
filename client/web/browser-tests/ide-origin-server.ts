@@ -27,7 +27,8 @@ export async function startIdeTestServer(
       response.writeHead(204).end()
       return
     }
-    void Promise.resolve(handle(new URL(request.url ?? '/', 'http://127.0.0.1'), request.method ?? 'GET'))
+    void Promise.resolve()
+      .then(() => handle(new URL(request.url ?? '/', 'http://127.0.0.1'), request.method ?? 'GET'))
       .then(result => {
         response.writeHead(result.status ?? 200, { 'Content-Type': result.contentType ?? 'text/plain; charset=utf-8' })
         response.end(result.body)

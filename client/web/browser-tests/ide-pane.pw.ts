@@ -1,8 +1,7 @@
 import { TEST_DEPLOYMENT } from '@/test-support/deployment-fixture'
 import { expect, test, type Page } from './fixture'
 import { networkInterfaces } from 'node:os'
-import { spawn } from 'node:child_process'
-import { setTimeout as delay } from 'node:timers/promises'
+import { withLanPreview } from './ide-lan-preview'
 import type { ChatSpaceEnvironmentDTO } from '@/shared/api/generated/contracts'
 import { ideSessionStorageKey } from '@/features/environment/ide/ide-session-state'
 import { APPLICATION_EVENTS_WEBSOCKET_URL, createApplicationEventsMuxPeer } from './application-events-mux'
@@ -336,37 +335,6 @@ function nonLoopbackIpv4(): string {
   throw new Error('Browser IDE LAN regression requires a non-loopback IPv4 interface')
 }
 
-async function startLanPreview(address: string) {
-  const port = process.env.KK_BROWSER_PORT ?? '5174'
-  const child = spawn(process.execPath, [
-    `${process.cwd()}/node_modules/vite/bin/vite.js`,
-    'preview', '--config', 'vite.browser.config.ts', '--host', address, '--port', port, '--strictPort',
-  ], { cwd: process.cwd(), env: process.env, stdio: 'ignore' })
-  let exit: { code: number | null; signal: NodeJS.Signals | null } | undefined
-  child.once('exit', (code, signal) => { exit = { code, signal } })
-  const origin = `http://${address}:${port}`
-  const deadline = Date.now() + 15_000
-  while (Date.now() < deadline) {
-    if (exit) throw new Error(`LAN Vite preview exited before readiness (${exit.code ?? exit.signal})`)
-    try {
-      const response = await fetch(`${origin}${URL}`, { signal: AbortSignal.timeout(1000) })
-      if (response.ok) return { child, origin }
-    } catch {
-      // The preview server is still binding the requested interface.
-    }
-    await delay(100)
-  }
-  child.kill('SIGTERM')
-  throw new Error(`LAN Vite preview did not become ready at ${origin}`)
-}
-
-async function stopLanPreview(child: ReturnType<typeof spawn>) {
-  if (child.exitCode != null || child.signalCode != null) return
-  const exited = new Promise<void>(resolve => child.once('exit', () => resolve()))
-  child.kill('SIGTERM')
-  await Promise.race([exited, delay(5000)])
-}
-
 async function openIde(page: Page) {
   await page.goto(URL)
   await page.getByRole('button', { name: '在 local-node 打开 VS Code' }).click()
@@ -465,9 +433,7 @@ test('explains that the IDE address is not configured when the open request is r
 test('opens, resumes the same view, and closes over a real non-loopback insecure HTTP origin', async ({ page }) => {
   test.setTimeout(60_000)
   const address = nonLoopbackIpv4()
-  const { child, origin } = await startLanPreview(address)
-  const mock = await mockIde(page, { studioOrigin: origin })
-  try {
+  await withLanPreview(address, URL, studioOrigin => mockIde(page, { studioOrigin }), async (origin, mock) => {
     await page.goto(`${origin}${URL}`)
     expect(await page.evaluate(() => ({
       secureContext: window.isSecureContext,
@@ -496,9 +462,7 @@ test('opens, resumes the same view, and closes over a real non-loopback insecure
     await closed
     await expect(page.getByTestId('ide-iframe')).toHaveCount(0)
     expect(mock.closes).toEqual([false])
-  } finally {
-    await stopLanPreview(child)
-  }
+  })
 })
 
 test('hides unloaded iframe behind surface loading overlay without white flash and truncates long pane titles', async ({ page }) => {
