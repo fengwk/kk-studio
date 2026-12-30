@@ -502,7 +502,18 @@ for (const locale of locales) {
       const resize = page.getByRole('separator')
       for (const width of mobile ? [0] : [264, 328, 424, 440]) {
         if (!mobile) {
-          while (Number(await resize.getAttribute('aria-valuenow')) < width) await resize.press('ArrowRight')
+          const max = Number(await resize.getAttribute('aria-valuemax'))
+          let current = Number(await resize.getAttribute('aria-valuenow'))
+          const target = `sidebar target=${width}, max=${max}`
+          expect(max, target).toBeGreaterThanOrEqual(width)
+          const steps = Math.ceil((width - current) / 16)
+          for (let i = 0; i < steps && current < width; i++) {
+            await resize.press('ArrowRight')
+            const next = Number(await resize.getAttribute('aria-valuenow'))
+            expect(next, target).toBeGreaterThan(current)
+            current = next
+          }
+          expect(current, target).toBeGreaterThanOrEqual(width)
         }
         const actual = await tabs.first().evaluate(el => el.closest('aside')!.clientWidth)
         const shown = await tabs.evaluateAll(items => items.filter(item => item.querySelector('span > span')!.clientWidth > 1).length)

@@ -344,7 +344,7 @@ test.describe('Model, Model Group and catalog real browser acceptance', () => {
       await discard.getByRole('button', { name: '放弃修改', exact: true }).click()
       await expect(page.getByRole('dialog')).toHaveCount(0)
 
-      if (viewport.width === 1280) {
+      if (viewport.width > 1000) {
         // 编辑已有资源直接进入对应表单，不显示类型 Tab。
         await page.getByRole('button', { name: '编辑 main', exact: true }).click()
         dialog = page.getByRole('dialog')
@@ -366,7 +366,7 @@ test.describe('Model, Model Group and catalog real browser acceptance', () => {
     }
 
     expect(calls).not.toContain('POST /api/platform/models')
-    expect(calls).not.toContain('PUT /api/platform/models/main')
+    expect(calls.filter(call => call.startsWith('PUT /api/platform/models/'))).toEqual([])
   })
 
   test('switching to an automatic-cache model preserves the chosen retention until the user accepts the default', async ({

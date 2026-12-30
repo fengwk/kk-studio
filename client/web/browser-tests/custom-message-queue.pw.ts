@@ -48,6 +48,8 @@ test.describe('Subagent custom message queue observability', () => {
     // 5. 验证此时历史消息中仅有初始任务，尚无补充要求的持久条目
     const transcriptMessages = page.locator('.thread-block-user')
     await expect(transcriptMessages).toContainText([INITIAL_TASK_TEXT])
+    const matchedHistory = transcriptMessages.filter({ hasText: SUPPLEMENTARY_TEXT })
+    await expect(matchedHistory).toHaveCount(0)
 
     // 6. 模拟应用：点击“应用补充要求”
     const applyBtn = page.getByTestId('apply-button')
@@ -58,7 +60,6 @@ test.describe('Subagent custom message queue observability', () => {
     await expect(page.getByText('待处理补充要求')).toHaveCount(0)
 
     // 8. history 一次：历史消息区域准确出现该补充要求，且恰好只出现一次（不另复制）
-    const matchedHistory = page.locator('.thread-block-user', { hasText: SUPPLEMENTARY_TEXT })
     await expect(matchedHistory).toHaveCount(1)
   })
 })

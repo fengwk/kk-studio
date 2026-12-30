@@ -351,7 +351,7 @@ test('settings back uses the shared confirmation and can return to the original 
   await expect(page).toHaveURL(/#\/\?draft=1$/)
 })
 
-test('capture login and user settings at acceptance widths', async ({ page }) => {
+test('capture login and user settings at acceptance widths', async ({ page }, info) => {
   await mockServer(page, null)
   for (const width of [1440, 390, 320]) {
     await page.setViewportSize({ width, height: width === 320 ? 720 : 900 })
@@ -365,11 +365,11 @@ test('capture login and user settings at acceptance widths', async ({ page }) =>
       await page.goto(`${harness}#/settings/users`)
     }
     await expect(page.getByRole('button', { name: '登录', exact: true })).toBeVisible()
-    await page.screenshot({ path: `../../reports/r130-settings/login-${width}.png` })
+    await page.screenshot({ path: info.outputPath(`login-${width}.png`) })
     await login(page, admin.username)
     await expect(page.getByRole('button', { name: '编辑 kkstudio' })).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
     if (width < 640) expect((await page.getByRole('button', { name: '返回' }).boundingBox())?.width).toBe(44)
-    await page.screenshot({ path: `../../reports/r130-settings/users-${width}.png` })
+    await page.screenshot({ path: info.outputPath(`users-${width}.png`) })
   }
 })

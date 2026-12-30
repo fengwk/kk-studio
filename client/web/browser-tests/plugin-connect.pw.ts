@@ -208,16 +208,15 @@ async function transport(
       requests.push(path)
       const postData = route.request().postDataJSON() as { valuesJson: string }
       configurationUpdates.push(postData)
-      await route.fulfill({
-        status: 200,
-        json: {
-          ...deepLinkPlugin,
-          configuration: {
-            ...deepLinkPlugin.configuration,
-            valuesJson: postData.valuesJson,
-          },
-        },
-      })
+      const pluginId = decodeURIComponent(path.split('/')[4] ?? '')
+      const plugin = pluginsList.find(item => item.pluginId === pluginId)
+      if (!plugin) throw new Error(`Unexpected plugin update: ${path}`)
+      const updated = {
+        ...plugin,
+        configuration: { ...plugin.configuration, valuesJson: postData.valuesJson },
+      }
+      pluginsList = pluginsList.map(item => item === plugin ? updated : item)
+      await route.fulfill({ json: updated })
     } else {
       throw new Error(`Unexpected offline request: ${path}`)
     }
@@ -378,7 +377,7 @@ test('changing a credential target requires consent and submits the confirmation
     ...staticKeyPlugin,
     configuration: { ...staticKeyPlugin.configuration, credentialContextFields: ['timeout'] },
   }
-  const network = await transport(page, [plugin])
+  const network = await transport(page, [deepLinkPlugin, plugin])
   await page.goto('/browser-tests/resource-card-harness.html?plugins')
   await page.getByRole('button', { name: '配置 Offline StaticKey Plugin' }).click()
 
@@ -393,8 +392,31 @@ test('changing a credential target requires consent and submits the confirmation
 
   await consent.locator('..').click()
   await expect(save).toBeEnabled()
+  const responses: import('@playwright/test').Response[] = []
+  const events: string[] = []
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname
+    if (path.startsWith('/api/me/plugins')) events.push(`${request.method()} ${path}`)
+  })
+  page.on('response', response => {
+    if (new URL(response.url()).pathname.startsWith('/api/me/plugins')) {
+      events.push(`${response.request().method()} ${response.status()}`)
+      responses.push(response)
+    }
+  })
   await save.click()
-  await expect.poll(() => network.configurationUpdates.length).toBe(1)
+  await expect(dialog).toHaveCount(0)
+  await expect.poll(() => responses.length).toBe(2)
+  expect(events).toEqual([
+    `PUT /api/me/plugins/${plugin.pluginId}/configuration`, 'PUT 200',
+    'GET /api/me/plugins', 'GET 200',
+  ])
+  const saved = { pluginId: plugin.pluginId, configuration: { valuesJson: '{"timeout":45}' } }
+  expect(await responses[0].json()).toMatchObject(saved)
+  expect(await responses[1].json()).toMatchObject([deepLinkPlugin, saved])
+  await page.getByRole('button', { name: '配置 Offline StaticKey Plugin' }).click()
+  await expect(dialog.getByRole('textbox', { name: 'timeout' })).toHaveValue('45')
+  expect(network.configurationUpdates).toHaveLength(1)
   expect(network.configurationUpdates[0]).toEqual({
     expectedVersion: '2',
     valuesJson: '{"timeout":45}',
