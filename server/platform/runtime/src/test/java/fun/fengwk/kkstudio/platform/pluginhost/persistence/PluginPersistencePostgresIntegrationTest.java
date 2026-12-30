@@ -1093,6 +1093,11 @@ class PluginPersistencePostgresIntegrationTest {
 
   @Test
   void oauthAutoAndManualShareOneClaimAndLostExchangeDoesNotReplaceCredential() throws Exception {
+    jdbc.sql("delete from plugin_configuration where owner_user_id = ? and plugin_id = ?")
+        .params(OWNER_1, PLUGIN)
+        .update();
+    assertTrue(configurations.find(OWNER_1, PLUGIN).isEmpty());
+
     URI callback = URI.create("https://studio.example.invalid/plugin-auth/" + PLUGIN + "/callback");
     PluginHttpClient transport = mock(PluginHttpClient.class);
     var provider =
@@ -1111,6 +1116,7 @@ class PluginPersistencePostgresIntegrationTest {
         .thenAnswer(
             invocation -> {
               assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
+              assertFalse(authAttemptHasVerifier());
               sent.countDown();
               await(release);
               return new PluginHttpClient.Response(
@@ -1124,6 +1130,10 @@ class PluginPersistencePostgresIntegrationTest {
     try (AuthFixture auth = new AuthFixture(provider, List.of());
         var workers = Executors.newVirtualThreadPerTaskExecutor()) {
       var prepared = auth.service.prepareAuth(OWNER_1, PLUGIN, null);
+      assertEquals(
+          new PluginConfigurationRow(PLUGIN, 1L, "{}"),
+          configurations.find(OWNER_1, PLUGIN).orElseThrow());
+      assertTrue(authAttemptHasVerifier());
       String id = prepared.getAuthAttemptId();
       String state = oauthState(prepared.getLoginUrl());
       assertNotEquals(id, state);
@@ -1150,6 +1160,7 @@ class PluginPersistencePostgresIntegrationTest {
       assertEquals(PluginAuthStatus.SUCCEEDED, auth.service.authStatus(OWNER_1, PLUGIN, id));
       assertEquals(PluginAuthStatus.SUCCEEDED, auth.service.completeAuth(OWNER_1, PLUGIN, id, url));
       verify(transport, times(1)).send(any(), any());
+      assertEquals(2L, configurations.find(OWNER_1, PLUGIN).orElseThrow().version());
       var credential = credentials.find(OWNER_1, PLUGIN).orElseThrow();
       assertNull(credential.region());
       assertEquals(at(90), credential.expiresAt());
@@ -1523,6 +1534,14 @@ class PluginPersistencePostgresIntegrationTest {
           auth.service.completeAuth(
               OWNER_1, PLUGIN, newHandle == null ? auth.prepare() : newHandle, "app://new"));
     }
+  }
+
+  private static boolean authAttemptHasVerifier() {
+    return jdbc.sql(
+            "select verifier is not null from plugin_auth_attempt where owner_user_id = ? and plugin_id = ?")
+        .params(OWNER_1, PLUGIN)
+        .query(Boolean.class)
+        .single();
   }
 
   private static void assertInvalidAuth(
