@@ -44,7 +44,7 @@ public class HarnessThreadExecutionAccess {
     }
 
     public Long space() {
-      return source.space();
+      return requireCurrent().spaceId();
     }
 
     public Long threadId() {
@@ -69,7 +69,7 @@ public class HarnessThreadExecutionAccess {
       if (current.filter(source::equals).isEmpty()) {
         throw HarnessVisibility.notFound();
       }
-      return visibility.requirePublicPlacement(actor(), threadId, space());
+      return visibility.requirePublicPlacement(actor(), threadId);
     }
   }
 }

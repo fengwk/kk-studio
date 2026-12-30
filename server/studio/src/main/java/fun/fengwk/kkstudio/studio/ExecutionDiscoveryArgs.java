@@ -3,92 +3,43 @@ package fun.fengwk.kkstudio.studio;
 import org.jspecify.annotations.Nullable;
 
 import fun.fengwk.kkstudio.common.number.DecimalLongs;
-import fun.fengwk.kkstudio.studio.ExecutionDiscovery.Browse;
-import fun.fengwk.kkstudio.studio.ExecutionDiscovery.Inspect;
-import fun.fengwk.kkstudio.studio.ExecutionDiscovery.Request;
-import fun.fengwk.kkstudio.studio.ExecutionDiscovery.Summary;
-import fun.fengwk.kkstudio.studio.ExecutionDiscoveryQuery.Scope;
-import fun.fengwk.kkstudio.studio.ExecutionDiscoveryQuery.Target;
 
-import java.util.HashMap;
 import java.util.List;
+import java.util.Set;
 
 record ExecutionDiscoveryArgs(
-    @Nullable String subject, @Nullable String in, @Nullable Long from, int limit) {
-  enum Action {
-    SHOW,
-    LIST,
-    INFO,
-    FIND,
-    ACCOUNT
-  }
-
-  static Request request(Action action, List<String> raw) {
-    var args = parse(action, raw);
-    return switch (action) {
-      case SHOW, ACCOUNT -> {
-        if (!raw.isEmpty()) {
+    @Nullable Long id, @Nullable Long space, @Nullable Long from, int limit) {
+  static ExecutionDiscoveryArgs parse(String name, List<String> args) {
+    boolean subject = !args.isEmpty() && !args.getFirst().startsWith("--");
+    switch (name) {
+      case "space.list", "space.show", "thread.list" -> {}
+      case "folder.show", "session.show", "environment.show" -> {
+        if (!subject) {
           throw new IllegalArgumentException();
         }
-        yield action == Action.SHOW ? Summary.SPACE : Summary.ACCOUNT;
       }
-      case INFO -> new Inspect(id(args.subject));
-      case LIST -> args.subject == null
-          ? Summary.COLLECTIONS
-          : new Browse(target(args.subject), null, args.from, args.limit);
-      case FIND -> {
-        if (args.subject == null) {
+      default -> {
+        if (subject) {
           throw new IllegalArgumentException();
         }
-        yield new Browse(target(args.in), args.subject, args.from, args.limit);
-      }
-    };
-  }
-
-  private static Target target(@Nullable String value) {
-    return switch (value) {
-      case null -> new Target(Scope.ALL, null);
-      case "topics" -> new Target(Scope.TOPICS, null);
-      default -> new Target(Scope.CONTAINERS, id(value));
-      case "agents" -> new Target(Scope.AGENTS, null);
-      case "environments" -> new Target(Scope.ENVIRONMENTS, null);
-    };
-  }
-
-  static ExecutionDiscoveryArgs parse(Action action, List<String> args) {
-    String subject = args.size() % 2 == 0 ? null : args.getFirst();
-    if (subject != null && (subject.isBlank() || subject.indexOf('\0') >= 0)) {
-      throw new IllegalArgumentException();
-    }
-    var options = new HashMap<String, String>();
-    int start = subject == null ? 0 : 1;
-    for (int i = start; i < args.size(); i += 2) {
-      String key = args.get(i);
-      String value = args.get(i + 1);
-      boolean allowed =
-          switch (key) {
-            case "--in" -> action == Action.FIND;
-            case "--from", "--limit" -> action == Action.FIND
-                || (action == Action.LIST && subject != null);
-            default -> false;
-          };
-      if (!allowed || value.isBlank() || options.putIfAbsent(key, value) != null) {
-        throw new IllegalArgumentException();
       }
     }
-    String rawLimit = options.getOrDefault("--limit", "20");
-    if (!rawLimit.matches("[1-9][0-9]{0,2}") || Integer.parseInt(rawLimit) > 100) {
+    Set<String> optional =
+        switch (name) {
+          case "space.list" -> Set.of("--space", "--from", "--limit");
+          case "folder.show", "session.show", "space.member.list" -> Set.of("--space");
+          default -> Set.of();
+        };
+    var flags =
+        DelegationFlags.parse(subject ? args.subList(1, args.size()) : args, Set.of(), optional);
+    long limit = DecimalLongs.parsePositive(flags.getOrDefault("--limit", "20"), "limit");
+    if (limit > 100) {
       throw new IllegalArgumentException();
     }
-    String from = options.get("--from");
     return new ExecutionDiscoveryArgs(
-        subject, options.get("--in"), from == null ? null : id(from), Integer.parseInt(rawLimit));
-  }
-
-  static Long id(@Nullable String value) {
-    if (value == null) {
-      throw new IllegalArgumentException();
-    }
-    return DecimalLongs.parsePositive(value, "id");
+        subject ? DecimalLongs.parsePositive(args.getFirst(), "id") : null,
+        DelegationFlags.optionalId(flags, "--space"),
+        DelegationFlags.optionalId(flags, "--from"),
+        (int) limit);
   }
 }

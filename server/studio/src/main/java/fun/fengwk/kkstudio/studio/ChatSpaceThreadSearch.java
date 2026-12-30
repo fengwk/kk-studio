@@ -48,7 +48,10 @@ class ChatSpaceThreadSearch {
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, timeout = 5)
   public Optional<Rows> search(
       Execution execution, Scope scope, String query, @Nullable Long anchor, int limit) {
-    if (!visibleSession(execution, execution.rootSession())) {
+    if (access
+        .visiblePlacement(execution.actor(), execution.rootSession())
+        .filter(p -> execution.space().equals(p.spaceId()))
+        .isEmpty()) {
       return Optional.empty();
     }
     Long target =
@@ -76,7 +79,19 @@ class ChatSpaceThreadSearch {
     } else {
       List<Long> sessions;
       try {
-        sessions = directorySessions(execution.space(), target);
+        Long space = execution.space();
+        if (target != null) {
+          space =
+              jdbc.sql("select space_id from space_folder where id = :id")
+                  .param("id", target)
+                  .query(Long.class)
+                  .optional()
+                  .orElse(null);
+          if (space == null || !access.isMember(execution.actor(), space)) {
+            return Optional.empty();
+          }
+        }
+        sessions = directorySessions(space, target);
       } catch (ScopeLimit exceeded) {
         return scanLimit();
       }
@@ -87,14 +102,7 @@ class ChatSpaceThreadSearch {
         return scanLimit();
       }
       var placements = access.visiblePlacements(execution.actor(), sessions);
-      threads =
-          history.publicThreads(
-              sessions.stream()
-                  .filter(
-                      id ->
-                          placements.containsKey(id)
-                              && execution.space().equals(placements.get(id).spaceId()))
-                  .toList());
+      threads = history.publicThreads(sessions.stream().filter(placements::containsKey).toList());
     }
     if (threads.size() > SCOPE_LIMIT) {
       return scanLimit();
@@ -103,10 +111,7 @@ class ChatSpaceThreadSearch {
   }
 
   private boolean visibleSession(Execution execution, Long session) {
-    return access
-        .visiblePlacement(execution.actor(), session)
-        .filter(p -> execution.space().equals(p.spaceId()))
-        .isPresent();
+    return access.visiblePlacement(execution.actor(), session).isPresent();
   }
 
   private @Nullable List<Long> directorySessions(Long space, @Nullable Long group) {

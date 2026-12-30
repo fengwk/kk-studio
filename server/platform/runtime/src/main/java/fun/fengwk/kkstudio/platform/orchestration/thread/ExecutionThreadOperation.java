@@ -19,7 +19,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Wire grammar and bounded responses for the six public Thread control/settings adapters. */
+/** Wire grammar and bounded responses for public Thread adapters. */
 abstract class ExecutionThreadOperation implements ExecutionOperations.Operation {
   static final int MAX_RESULT_BYTES = 64 * 1024;
   private final String name;
@@ -46,7 +46,6 @@ abstract class ExecutionThreadOperation implements ExecutionOperations.Operation
     EXECUTION("--execution"),
     CONTROL("--control"),
     JOB("--job"),
-    ENABLED("--enabled"),
     EXPECT_VERSION("--expect-version");
 
     private final String flag;
@@ -57,11 +56,6 @@ abstract class ExecutionThreadOperation implements ExecutionOperations.Operation
 
     void validate(String text) {
       switch (this) {
-        case ENABLED -> {
-          if (!"true".equals(text) && !"false".equals(text)) {
-            throw new IllegalArgumentException("invalid boolean");
-          }
-        }
         case EXPECT_VERSION -> DecimalLongs.parseNonNegative(text, flag);
         default -> DecimalLongs.parsePositive(text, flag);
       }
@@ -71,10 +65,6 @@ abstract class ExecutionThreadOperation implements ExecutionOperations.Operation
   record Arguments(Long threadId, Map<Option, String> options) {
     Long number(Option option) {
       return Long.valueOf(options.get(option));
-    }
-
-    boolean enabled() {
-      return "true".equals(options.get(Option.ENABLED));
     }
   }
 
@@ -110,10 +100,6 @@ abstract class ExecutionThreadOperation implements ExecutionOperations.Operation
       }
       return result;
     } catch (DomainException failure) {
-      if ("YOLO_ENABLE_REQUIRES_USER".equals(failure.reason())) {
-        return ExecutionOperations.diagnostic(
-            "YOLO_ENABLE_REQUIRES_USER", "NOT_STARTED", "Enable YOLO from the Web UI", args);
-      }
       if ("TURN_AUTHORIZATION_CHANGED".equals(failure.reason())) {
         return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
       }

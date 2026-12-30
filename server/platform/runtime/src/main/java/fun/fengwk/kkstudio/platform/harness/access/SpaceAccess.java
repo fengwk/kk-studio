@@ -128,6 +128,15 @@ public class SpaceAccess {
     return lockUse(actor, space, assets, exclusiveSpace, delegations, null, true);
   }
 
+  List<Qualification> lockInteraction(
+      Long actor,
+      Long sourceSpace,
+      Long targetSpace,
+      Collection<Asset> assets,
+      List<Delegation> edges) {
+    return lockUse(actor, targetSpace, assets, false, edges, sourceSpace, false);
+  }
+
   /** Locks both memberships before target assets and the source placement. */
   @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
   public void lockFork(

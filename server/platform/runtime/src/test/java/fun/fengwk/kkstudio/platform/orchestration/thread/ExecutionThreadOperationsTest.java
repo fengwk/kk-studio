@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.platform.orchestration.thread;
 import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
@@ -52,6 +51,7 @@ import fun.fengwk.kkstudio.platform.harness.access.HarnessVisibility;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationAdmission;
+import fun.fengwk.kkstudio.platform.harness.dto.HarnessBranchSettingsDTO;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessThreadService;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessThreadSettingsQuery;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessTurnSubmissionService;
@@ -103,6 +103,7 @@ class ExecutionThreadOperationsTest {
   private final HarnessRuntime runtime = mock(HarnessRuntime.class);
   private final HarnessTurnSubmissionService submission = mock(HarnessTurnSubmissionService.class);
   private ExecutionOperations operations;
+  private final HarnessThreadSettingsQuery query = mock(HarnessThreadSettingsQuery.class);
 
   @BeforeEach
   void setup() {
@@ -129,15 +130,19 @@ class ExecutionThreadOperationsTest {
     ObjectProvider<HarnessThreadService> services = mock(ObjectProvider.class);
     ObjectProvider<HarnessThreadSettingsQuery> settings = mock(ObjectProvider.class);
     when(services.getObject()).thenReturn(threads);
+    when(settings.getObject()).thenReturn(query);
+    var selection = new ExecutionThreadSelectionOperations(services, settings, scope, JSON);
     operations =
         new ExecutionOperations(
             executions,
             List.of(
                 new ExecutionThreadJobsOperation(services, scope, JSON),
-                new ExecutionThreadSettingsOperation(services, settings, scope, JSON),
+                selection.threadAgents(),
+                selection.threadAgent(),
+                selection.threadModels(),
+                selection.threadModel(),
                 new ExecutionThreadCompactOperation(services, scope, JSON),
                 new ExecutionThreadAbandonOperation(services, scope, JSON),
-                new ExecutionThreadYoloOperation(services, scope, JSON),
                 new ExecutionThreadCancelJobOperation(services, scope, JSON)));
     when(executions.find(SOURCE_EXECUTION)).thenReturn(Optional.of(execution));
     when(executions.findInAdmission(SOURCE_EXECUTION)).thenReturn(Optional.of(execution));
@@ -146,15 +151,35 @@ class ExecutionThreadOperationsTest {
   }
 
   @Test
+  void selectionSeparatesCurrentBranchFromAvailableChoices() {
+    var branch = new HarnessBranchSettingsDTO();
+    branch.setAgentId(TARGET_AGENT.toString());
+    branch.setModelName("chosen");
+    var snapshot = mock(HarnessThreadSettingsQuery.Settings.class);
+    when(snapshot.threadId()).thenReturn(TARGET.toString());
+    when(snapshot.branchSettings()).thenReturn(branch);
+    when(query.get(any())).thenReturn(snapshot);
+    var agent = data(call("agent", TARGET.toString()));
+    assertThat(agent.path("agentId").asString()).isEqualTo(TARGET_AGENT.toString());
+    assertThat(agent.has("modelName")).isFalse();
+    var model = data(call("model", TARGET.toString()));
+    assertThat(model.path("modelName").asString()).isEqualTo("chosen");
+    assertThat(model.has("agentId")).isFalse();
+    for (String op : List.of("agents", "models")) {
+      var offered = data(call(op, TARGET.toString()));
+      assertThat(offered.path("items").isArray()).isTrue();
+      assertThat(offered.has("branchSettings")).isFalse();
+    }
+  }
+
+  @Test
   void rejectsNoncanonicalOperandsAndWrongShapeBeforeBusiness() {
     String thread = TARGET.toString();
-    invalid("settings", "--json");
+    invalid("agents", "--json");
     invalid("jobs", thread, "--detail", "true");
     invalid("compact", thread, "--head", "0" + HEAD);
     invalid("compact", "--head", HEAD.toString(), thread);
     invalid("abandon", thread, "--execution", HEAD.toString(), "--expect-version", "00");
-    invalid("yolo", thread, "--enabled", "FALSE", "--expect-version", "0");
-    invalid("yolo", thread, "--enabled", "false", "--expect-version", "9223372036854775808");
     invalid("cancel-job", thread, "--control", TARGET_CONTROL.toString(), "--job", "native:12");
     invalid(
         "cancel-job", thread, "--control", TARGET_CONTROL.toString(), "--control", JOB.toString());
@@ -162,24 +187,27 @@ class ExecutionThreadOperationsTest {
   }
 
   @Test
-  void rejectsPrivateTrashAndCrossSpaceTargetsEvenWhenActorIsAReaderThere() {
+  void rejectsPrivateAndInvisibleTargetsButAllowsAnotherMembership() {
     Long child = nextTestId();
-    Long trashedSession = nextTestId();
-    Long trash = nextTestId();
+    Long hiddenSession = nextTestId();
+    Long invisible = nextTestId();
     Long foreignSession = nextTestId();
     Long foreign = nextTestId();
     when(placements.threadRoots(List.of(child)))
         .thenReturn(List.of(new ThreadRoot(child, SOURCE, ROOT_SESSION, ThreadKind.USER)));
-    visible(trash, trashedSession);
-    when(spaceAccess.visiblePlacement(ACTOR, trashedSession)).thenReturn(Optional.empty());
+    visible(invisible, hiddenSession);
+    when(spaceAccess.visiblePlacement(ACTOR, hiddenSession)).thenReturn(Optional.empty());
     visible(foreign, foreignSession);
     when(spaceAccess.visiblePlacement(ACTOR, foreignSession))
         .thenReturn(Optional.of(new Placement(nextTestId(), ENV, "/foreign")));
-    for (Long hidden : List.of(child, trash, foreign, nextTestId())) {
+    for (Long hidden : List.of(child, invisible, nextTestId())) {
       assertForbidden(call("jobs", hidden.toString()));
       assertForbidden(call("compact", hidden.toString(), "--head", HEAD.toString()));
     }
     verifyNoInteractions(runtime, turnAuthorization, admission, submission);
+    snapshot(foreign, null, List.of());
+    assertThat(data(call("jobs", foreign.toString())).path("threadId").asString())
+        .isEqualTo(foreign.toString());
   }
 
   @Test
@@ -317,28 +345,6 @@ class ExecutionThreadOperationsTest {
                 .asString())
         .isEqualTo("STALE_VERSION");
     verify(runtime, never()).getThreadSnapshot(any(), any());
-  }
-
-  @Test
-  void yoloCannotEnableEvenOnAnotherAgentsBranchButCanDisableWithTargetCas() {
-    for (Long thread : List.of(SOURCE, TARGET)) {
-      var denied =
-          data(call("yolo", thread.toString(), "--enabled", "true", "--expect-version", "0"));
-      assertThat(denied.path("code").asString()).isEqualTo("YOLO_ENABLE_REQUIRES_USER");
-      assertThat(denied.path("outcome").asString()).isEqualTo("NOT_STARTED");
-    }
-    verifyNoInteractions(runtime, turnAuthorization);
-    var targetTurn = turn(ACTOR);
-    when(runtime.findActiveTurn(TARGET)).thenReturn(Optional.of(targetTurn));
-    when(runtime.setTurnYolo(TARGET, TARGET_CONTROL, ACTOR, false, 0L)).thenReturn(thread(null));
-    assertThat(
-            data(call("yolo", TARGET.toString(), "--expect-version", "0", "--enabled", "false"))
-                .path("yoloEnabled")
-                .asBoolean())
-        .isFalse();
-    verify(turnAuthorization).lockActive(ACTOR, TARGET, targetTurn);
-    verify(runtime).setTurnYolo(TARGET, TARGET_CONTROL, ACTOR, false, 0L);
-    verify(runtime, never()).setThreadYolo(any(), any(), eq(false), anyLong());
   }
 
   private void visible(Long id, Long session) {

@@ -205,7 +205,13 @@ class ExecutionInteractionPostgresTest {
     var source = localTurn(fixture, fixture.agent(), fixture.actor());
     var anotherTurnOfSameAgent = localTurn(fixture, fixture.agent(), fixture.actor());
     var foreign = builtinWait(fixture, OWNER, false);
-    var question = builtinWait(fixture, fixture.actor(), true);
+    Long other = nextId();
+    addSpace(other, fixture.actor());
+    var question =
+        builtinWait(
+            new Fixture(fixture.actor(), other, fixture.env(), fixture.builtin(), fixture.agent()),
+            fixture.actor(),
+            true);
     var key = UUID.randomUUID();
 
     assertTrue(ok(call(fixture, source, "thread.interactions", List.of())).path("items").isEmpty());
@@ -279,7 +285,7 @@ class ExecutionInteractionPostgresTest {
   void resumesLocalApprovalsAfterTheMergedQuestionAndApprovalPage() {
     var fixture = fixture();
     var source = localTurn(fixture, fixture.agent(), fixture.actor());
-    var target = localTurn(fixture, localAgent(fixture.space(), fixture.env()), fixture.actor());
+    var target = localTurn(fixture, localAgent(fixture.actor(), fixture.env()), fixture.actor());
     var expected =
         store.transaction(
             tx -> {
@@ -322,7 +328,7 @@ class ExecutionInteractionPostgresTest {
   void localAnswerReplayIsBoundToThePlatformQuestionNotARecycledNativeId() {
     var fixture = fixture();
     var source = localTurn(fixture, fixture.agent(), fixture.actor());
-    var target = localTurn(fixture, localAgent(fixture.space(), fixture.env()), fixture.actor());
+    var target = localTurn(fixture, localAgent(fixture.actor(), fixture.env()), fixture.actor());
     var pending =
         ok(call(fixture, source, "thread.interactions", List.of(target.root().toString())));
     assertEquals(
@@ -440,8 +446,8 @@ class ExecutionInteractionPostgresTest {
     assertEquals(
         1,
         jdbc.update(
-            "delete from space_agent where space_id = ? and agent_id = ?",
-            fixture.space(),
+            "delete from agent_share where user_id=? and agent_id=?",
+            fixture.actor(),
             fixture.builtin()));
     assertTrue(executions.find(source.run()).isPresent());
     assertEquals(
@@ -457,21 +463,19 @@ class ExecutionInteractionPostgresTest {
                         UUID.randomUUID(),
                         ToolApprovalDecision.ALLOWED))
             .reason());
-    shareAgent(fixture.space(), fixture.builtin());
-    assertEquals(
-        "TURN_AUTHORIZATION_CHANGED",
-        assertThrows(
-                DomainException.class,
-                () ->
-                    interactions.decide(
-                        admitted,
-                        source.run(),
-                        target.root(),
-                        target.interaction(),
-                        UUID.randomUUID(),
-                        ToolApprovalDecision.ALLOWED))
-            .reason());
     assertEquals(ToolInvocationStatus.WAITING_APPROVAL, tool(target).status());
+    shareAgent(fixture.actor(), fixture.builtin());
+    assertEquals(
+        "ACCEPTED",
+        ok(write(
+                fixture,
+                source,
+                "thread.approve",
+                target.root(),
+                target.interaction(),
+                UUID.randomUUID()))
+            .path("status")
+            .asString());
   }
 
   @Test
@@ -561,6 +565,15 @@ class ExecutionInteractionPostgresTest {
     assertEquals(before + 1, version(target.root()));
   }
 
+  private void addSpace(Long space, Long actor) {
+    jdbc.update(
+        "with added as (insert into space(id,title,owner_user_id) values (?, 'Interaction test',?) returning id) insert into space_member(space_id,user_id) select added.id,u.id from added cross join user_account u where u.id in (?,?)",
+        space,
+        OWNER,
+        OWNER,
+        actor);
+  }
+
   private Fixture fixture() {
     Long actor = nextId();
     Long space = nextId();
@@ -568,39 +581,25 @@ class ExecutionInteractionPostgresTest {
         "insert into user_account (id, username, password_hash, role) values (?, ?, 'fixture', 'USER')",
         actor,
         "member-" + actor);
-    jdbc.update("insert into space (id, title) values (?, 'Interaction test')", space);
-    jdbc.update(
-        "insert into space_folder (id, space_id, kind, name) values (?, ?, 'ROOT', 'Root')",
-        nextId(),
-        space);
-    jdbc.update(
-        "insert into space_member (space_id, user_id, role) values (?, ?, 'OWNER'), (?, ?, 'MEMBER')",
-        space,
-        OWNER,
-        space,
-        actor);
+    addSpace(space, actor);
     Long env = nextId();
     jdbc.update(
         "insert into environment (id, owner_user_id, name, config) values (?, ?, ?, '{}'::jsonb)",
         env,
         OWNER,
         "interaction-" + env);
-    jdbc.update(
-        "insert into space_environment (space_id, environment_id, shared_by_user_id) values (?, ?, ?)",
-        space,
-        env,
-        OWNER);
+    jdbc.update("insert into environment_share(user_id,environment_id) values (?,?)", actor, env);
     Long builtin =
         jdbc.queryForObject(
             "select id from agent where owner_user_id=? and name='default-assistant'",
             Long.class,
             OWNER);
-    shareAgent(space, builtin);
+    shareAgent(actor, builtin);
     var environment = EnvironmentId.of(env);
-    return new Fixture(actor, space, environment, builtin, localAgent(space, environment));
+    return new Fixture(actor, space, environment, builtin, localAgent(actor, environment));
   }
 
-  private Long localAgent(Long space, EnvironmentId environment) {
+  private Long localAgent(Long actor, EnvironmentId environment) {
     Long agent = nextId();
     jdbc.update(
         "insert into agent (id, owner_user_id, name, driver, environment_id, runtime) values (?, ?, ?, 'local', ?, 'claude')",
@@ -608,16 +607,12 @@ class ExecutionInteractionPostgresTest {
         OWNER,
         "native-" + agent,
         environment.value());
-    shareAgent(space, agent);
+    shareAgent(actor, agent);
     return agent;
   }
 
-  private void shareAgent(Long space, Long agent) {
-    jdbc.update(
-        "insert into space_agent (space_id, agent_id, shared_by_user_id) values (?, ?, ?)",
-        space,
-        agent,
-        OWNER);
+  private void shareAgent(Long actor, Long agent) {
+    jdbc.update("insert into agent_share(user_id,agent_id) values (?,?)", actor, agent);
   }
 
   private Long root(Fixture fixture, Long actor, BranchSettings settings) {
@@ -627,10 +622,10 @@ class ExecutionInteractionPostgresTest {
         session, root, "Review", settings, null, ignored -> {}, AcceptancePreflight.IDENTITY);
     jdbc.update(
         """
-        insert into space_session (workspace_mode, group_id, space_id, session_id, position, environment_id, cwd, created_by_user_id)
-        select 'EXISTING', g.id, g.space_id, ?,
-          (select coalesce(max(i.position)+1, 0) from space_session i where i.group_id=g.id),
-          ?, ?, ? from space_folder g where g.space_id = ? and g.kind = 'ROOT'
+        insert into space_session (workspace_mode, folder_id, space_id, session_id, position, environment_id, cwd, created_by_user_id)
+        select 'EXISTING', null, g.id, ?,
+          (select coalesce(max(i.position)+1, 0) from space_session i where i.space_id=g.id),
+          ?, ?, ? from space g where g.id = ?
         """,
         session,
         fixture.env().value(),

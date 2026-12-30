@@ -62,7 +62,7 @@ import java.util.UUID;
 
 class ExecutionSessionExportOperationTest {
   private final Execution execution = new Execution(2L, 3L, 4L, 5L, 6L, 7L, 8L, "/work", null);
-  private final Long targetSession = 9L;
+  private final Long targetThread = 9L;
   private final ExecutionLookup lookup = mock(ExecutionLookup.class);
   private final ExecutionSessionHistory histories = mock(ExecutionSessionHistory.class);
   private final ExecutionTempPublisher temp = mock(ExecutionTempPublisher.class);
@@ -97,28 +97,36 @@ class ExecutionSessionExportOperationTest {
     verifyNoInteractions(histories, temp);
   }
 
+  private FixedThreadHistory captured() {
+    var thread = mock(ThreadState.class);
+    when(thread.id()).thenReturn(targetThread);
+    when(thread.name()).thenReturn("target");
+    return new FixedThreadHistory(thread, List.of());
+  }
+
   @Test
   void lostExecutionAfterCaptureDoesNotOpenTemp() {
     when(lookup.find(1L)).thenReturn(Optional.of(execution));
-    when(histories.fixedSessionHistories(execution, targetSession))
+    when(histories.fixedThreadHistory(execution, targetThread))
         .thenAnswer(
             inv -> {
               when(lookup.find(1L)).thenReturn(Optional.empty());
-              return List.of();
+              return captured();
             });
-    when(histories.visibleSession(execution, targetSession)).thenReturn(true);
+    when(histories.canQueryThread(execution, targetThread)).thenReturn(true);
     assertThat(export(temp, "9").getErrorCode()).isEqualTo(ExecutionErrorCode.EXECUTION_FORBIDDEN);
-    verify(histories).fixedSessionHistories(execution, targetSession);
+    verify(histories).fixedThreadHistory(execution, targetThread);
     verifyNoInteractions(temp);
   }
 
   @Test
   void hiddenTargetAfterCaptureDoesNotOpenTemp() {
     when(lookup.find(1L)).thenReturn(Optional.of(execution));
-    when(histories.fixedSessionHistories(execution, targetSession)).thenReturn(List.of());
-    when(histories.visibleSession(execution, targetSession)).thenReturn(false);
+    var snapshot = captured();
+    when(histories.fixedThreadHistory(execution, targetThread)).thenReturn(snapshot);
+    when(histories.canQueryThread(execution, targetThread)).thenReturn(false);
     assertThat(export(temp, "9").getErrorCode()).isEqualTo(ExecutionErrorCode.EXECUTION_FORBIDDEN);
-    verify(histories).visibleSession(execution, targetSession);
+    verify(histories).canQueryThread(execution, targetThread);
     verifyNoInteractions(temp);
   }
 
@@ -126,10 +134,11 @@ class ExecutionSessionExportOperationTest {
   @ValueSource(booleans = {true, false})
   void losingExecutionOrTargetAtEofAbortsBeforeCommitWithoutRetry(boolean loseExecution) {
     when(lookup.find(1L)).thenReturn(Optional.of(execution));
-    when(histories.fixedSessionHistories(execution, targetSession)).thenReturn(List.of());
-    when(histories.visibleSession(execution, targetSession)).thenReturn(true);
+    var snapshot = captured();
+    when(histories.fixedThreadHistory(execution, targetThread)).thenReturn(snapshot);
+    when(histories.canQueryThread(execution, targetThread)).thenReturn(true);
     when(temp.publish(
-            eq(execution.tempTarget()), eq("session-9-history.md"), any(), anyLong(), any(), any()))
+            eq(execution.tempTarget()), eq("thread-9-history.md"), any(), anyLong(), any(), any()))
         .thenAnswer(
             inv -> {
               InputStream stream = inv.getArgument(2);
@@ -138,7 +147,7 @@ class ExecutionSessionExportOperationTest {
               if (loseExecution) {
                 when(lookup.find(1L)).thenReturn(Optional.empty());
               } else {
-                when(histories.visibleSession(execution, targetSession)).thenReturn(false);
+                when(histories.canQueryThread(execution, targetThread)).thenReturn(false);
               }
               throw assertThrows(DomainException.class, stream::read);
             });
@@ -230,11 +239,10 @@ class ExecutionSessionExportOperationTest {
             Instant.EPOCH);
 
     when(lookup.find(1L)).thenReturn(Optional.of(execution));
-    when(histories.visibleSession(execution, session)).thenReturn(true);
-    when(histories.fixedSessionHistories(execution, session))
+    when(histories.canQueryThread(execution, threadId)).thenReturn(true);
+    when(histories.fixedThreadHistory(execution, threadId))
         .thenReturn(
-            List.of(
-                new FixedThreadHistory(thread, List.of(root, system, user, assistant, toolEntry))));
+            new FixedThreadHistory(thread, List.of(root, system, user, assistant, toolEntry)));
     String path = "/work/managed/history.md";
     var target =
         new TempExecutionTarget(
@@ -247,7 +255,7 @@ class ExecutionSessionExportOperationTest {
     ExecutionTempPublisher publisher =
         (placement, name, content, size, sha256, mediaType) -> {
           assertThat(placement).isEqualTo(target);
-          assertThat(name).isEqualTo("session-" + session + "-history.md");
+          assertThat(name).isEqualTo("thread-" + threadId + "-history.md");
           byte[] bytes = readAll(content);
           assertThat(size).isEqualTo(bytes.length);
           assertThat(sha256).isEqualTo(Sha256.hex(bytes));

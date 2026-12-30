@@ -29,14 +29,14 @@ final class ExecutionSessionExportOperation implements ExecutionOperations.Opera
     if (args.size() > 1) {
       return ExecutionOperations.invalid();
     }
-    Long sessionId =
+    Long threadId =
         args.isEmpty()
-            ? input.execution().rootSession()
+            ? input.execution().rootThread()
             : ExecutionOperations.parseId(args.getFirst());
-    if (sessionId == null) {
+    if (threadId == null) {
       return ExecutionOperations.invalid();
     }
-    var path = service.export(input.execution(), sessionId, input.authorized());
+    var path = service.export(input.execution(), threadId, input.authorized());
     return path == null
         ? ExecutionOperations.forbidden()
         : ExecutionOperations.success(json, Map.of("path", path));

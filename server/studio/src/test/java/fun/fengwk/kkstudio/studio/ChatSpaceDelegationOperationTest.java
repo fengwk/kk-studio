@@ -161,6 +161,8 @@ class ChatSpaceDelegationOperationTest {
 
     List<String> validCreate =
         List.of(
+            "--space",
+            "31",
             "--key",
             key.toString(),
             "--agent",
@@ -181,7 +183,7 @@ class ChatSpaceDelegationOperationTest {
             eq(execution),
             eq(
                 new ChatSpaceDelegationService.SessionCreate(
-                    key, agent, env, "Title", 12L, WorkspaceMode.EXISTING, "/abs/path")),
+                    key, agent, env, "Title", 12L, WorkspaceMode.EXISTING, "/abs/path", 31L)),
             any());
     when(service.threadSend(any(), any(), any())).thenReturn(Map.of("ok", true));
     assertTrue(

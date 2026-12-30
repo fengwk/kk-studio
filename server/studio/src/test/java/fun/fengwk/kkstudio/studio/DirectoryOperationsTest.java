@@ -8,6 +8,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
@@ -102,6 +103,45 @@ class DirectoryOperationsTest {
             execution.space(),
             new ChatSpaceDirectory.Move(sessionId, group, null, null, anchor));
     assertEquals("{\"sessionId\":\"" + sessionId + "\"}", result.getResultJson());
+  }
+
+  @Test
+  void spaceOwnershipNeverLetsTheCliConfirmDeletionOrTransfer() {
+    var spaces = mock(ChatSpaceService.class);
+    when(spaces.requireMember(execution.actor(), 91L))
+        .thenReturn(new ChatSpaceService.Space(91L, "A", execution.actor(), 3));
+    var ops =
+        new ExecutionDiscoveryOperations(
+            json, mock(ExecutionDiscovery.class), spaces, mock(ExecutionTransactions.class));
+    var deletion =
+        ops.executionSpaceDelete()
+            .execute(
+                ExecutionTestRequests.admitted(
+                    execution,
+                    List.of(
+                        "91",
+                        "--expect-version",
+                        "3",
+                        "--confirmation",
+                        "030ffd47-e844-4be3-88d5-112287a53c40")));
+    var transfer =
+        ops.executionSpaceTransfer()
+            .execute(
+                ExecutionTestRequests.admitted(
+                    execution, List.of("91", "--expect-version", "3", "--user", "92")));
+    for (var result : List.of(deletion, transfer)) {
+      var diagnostic = json.readTree(result.getResultJson());
+      assertEquals("USER_CONFIRMATION_REQUIRED", diagnostic.path("code").asString());
+      assertEquals("NOT_STARTED", diagnostic.path("outcome").asString());
+    }
+    verify(spaces, times(2)).requireMember(execution.actor(), 91L);
+    verifyNoMoreInteractions(spaces);
+  }
+
+  @Test
+  void explicitSpaceNeverOverridesActor() {
+    dispatch("group.remove", List.of(group.toString(), "--space", "91"));
+    verify(directory).deleteGroup(execution.actor(), 91L, group);
   }
 
   @Test

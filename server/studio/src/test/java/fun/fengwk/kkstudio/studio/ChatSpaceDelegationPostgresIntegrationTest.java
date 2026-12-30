@@ -210,7 +210,6 @@ class ChatSpaceDelegationPostgresIntegrationTest {
             provider(threadService),
             relations,
             access,
-            agents,
             placements,
             ledger,
             transactionManager,
@@ -290,51 +289,36 @@ class ChatSpaceDelegationPostgresIntegrationTest {
             agent));
   }
 
-  @Test
-  void agentCollaborationSqlRequiresExplicitOwnerOptIn() {
-    Long owner = user();
-    Long member = user();
-    Long space = space(owner);
-    addMember(space, member);
-    Long env = environment(owner);
-    Long agent = agent(owner, env, false);
-    shareAgent(space, owner, agent);
+  private boolean collaborate(Source source) {
+    return jdbc.sql("select 'COLLABORATE'=any(cli_permissions) from agent where id=:agent")
+        .param("agent", source.agent())
+        .query(Boolean.class)
+        .single();
+  }
 
-    assertFalse(agents.allowsDelegation(owner, agent));
-    jdbc.sql("update agent set cli_permissions = '{READ,COLLABORATE}' where id = :id")
-        .param("id", agent)
-        .update();
-    assertTrue(agents.allowsDelegation(owner, agent));
-    assertFalse(agents.allowsDelegation(member, agent));
-
-    jdbc.sql("update user_account set disabled_at = current_timestamp where id = :id")
-        .param("id", owner)
-        .update();
-    assertFalse(agents.allowsDelegation(owner, agent));
+  private ExecutionRequest checked(Source source, List<String> args) {
+    return new ExecutionRequest(
+        source.execution(), nextId(), args, "op", null, () -> collaborate(source));
   }
 
   @Test
-  void unqualifiedOrCrossSpaceSelfInternalRequestsNeverEnterPreparation() {
+  void unqualifiedOrInvisibleSelfInternalRequestsNeverEnterPreparation() {
     Source denied = source(false);
     RootFixture t1 = targetRoot(denied.space(), denied.actor(), denied.env());
     long before = commandCount(t1.threadId());
 
-    assertForbidden(create.execute(admitted(denied.execution(), createArgs(denied, t1))));
+    assertForbidden(create.execute(checked(denied, createArgs(denied, t1))));
     assertForbidden(
-        branch.execute(
-            admitted(denied.execution(), branchArgs(denied, t1.threadId(), denied.head()))));
-    assertForbidden(send.execute(admitted(denied.execution(), sendArgs(denied, t1.threadId()))));
+        branch.execute(checked(denied, branchArgs(denied, t1.threadId(), denied.head()))));
+    assertForbidden(send.execute(checked(denied, sendArgs(denied, t1.threadId()))));
     assertForbidden(
-        stop.execute(
-            admitted(denied.execution(), stopArgs(UUID.randomUUID(), t1.threadId(), nextId()))));
+        stop.execute(checked(denied, stopArgs(UUID.randomUUID(), t1.threadId(), nextId()))));
     assertEquals(0, ledger.listBySourceControl(denied.control()).size());
     assertEquals(before, commandCount(t1.threadId()), "Business target write must roll back");
 
     Source s = source(true);
     Long otherOwner = user();
     Long foreignSpace = space(otherOwner);
-    // The request is still out of scope when the Actor belongs to both spaces.
-    addMember(foreignSpace, s.actor());
     RootFixture foreign = targetRoot(foreignSpace, otherOwner, environment(otherOwner));
     assertForbidden(send.execute(admitted(s.execution(), sendArgs(s, foreign.threadId()))));
     assertForbidden(
@@ -521,9 +505,8 @@ class ChatSpaceDelegationPostgresIntegrationTest {
     Long envOwner = user();
     addMember(s.space(), envOwner);
     Long env = environment(envOwner);
-    jdbc.sql(
-            "insert into space_environment(space_id, environment_id, shared_by_user_id) values (?, ?, ?)")
-        .params(s.space(), env, envOwner)
+    jdbc.sql("insert into environment_share(user_id,environment_id) values (?,?)")
+        .params(s.actor(), env)
         .update();
     RootFixture sourceBranch =
         seedRootFixture(s.space(), s.actor(), env, s.agent(), s.actor(), true, List.of());
@@ -621,8 +604,8 @@ class ChatSpaceDelegationPostgresIntegrationTest {
     var replay = op.execute(admitted(s.execution(), args));
     assertSuccess(replay);
     assertEquals(first.getResultJson(), replay.getResultJson());
-    jdbc.sql("delete from space_environment where space_id = ? and environment_id = ?")
-        .params(s.space(), env)
+    jdbc.sql("delete from environment_share where user_id=? and environment_id=?")
+        .params(s.actor(), env)
         .update();
     assertForbidden(op.execute(admitted(s.execution(), args)));
     var target = ArgumentCaptor.forClass(HostWorkspace.Target.class);
@@ -680,7 +663,7 @@ class ChatSpaceDelegationPostgresIntegrationTest {
           .when(turnSubmissions)
           .submit(any(), any(), any(), any());
 
-      assertForbidden(send.execute(admitted(s.execution(), sendArgs(s, target.threadId()))));
+      assertForbidden(send.execute(checked(s, sendArgs(s, target.threadId()))));
       assertEquals(0, ledger.listBySourceControl(s.control()).size());
       assertEquals(targetBefore, commandCount(target.threadId()));
     }
@@ -1119,12 +1102,29 @@ class ChatSpaceDelegationPostgresIntegrationTest {
     assertForbidden(wait.execute(admitted(otherExec, waitArgs)));
 
     // Removing membership blocks wait even when authorized() is true.
+    Long successor = user();
+    addMember(s.space(), successor);
+    jdbc.sql("update space set owner_user_id=? where id=?").params(successor, s.space()).update();
     jdbc.sql("delete from space_member where space_id = :space and user_id = :user")
         .param("space", s.space())
         .param("user", s.actor())
         .update();
     assertForbidden(wait.execute(admitted(s.execution(), waitArgs)));
     assertFalse(wait.execute(admitted(s.execution(), waitArgs)).hasResultJson());
+  }
+
+  @Test
+  void sendAcrossSpacesRequiresCurrentTargetMembership() {
+    Source s = source(true);
+    Long space = space(user());
+    addMember(space, s.actor());
+    var target = targetRoot(space, s.actor(), s.env());
+    var args = sendArgs(s, target.threadId());
+    assertSuccess(send.execute(admitted(s.execution(), args)));
+    jdbc.sql("delete from space_member where space_id=? and user_id=?")
+        .params(space, s.actor())
+        .update();
+    assertForbidden(send.execute(admitted(s.execution(), args)));
   }
 
   @Test
@@ -1135,9 +1135,8 @@ class ChatSpaceDelegationPostgresIntegrationTest {
         send.execute(
             admitted(s.execution(), sendArgsWithKey(s, target.threadId(), UUID.randomUUID()))));
     ChatSpaceDelegationLedger.Entry row = ledger.listBySourceControl(s.control()).getFirst();
-    Long anotherSpace = space(s.actor()); // Actor is a member, but not the execution's space.
-    jdbc.sql(
-            "update space_session set space_id = :other, group_id=(select id from space_folder where space_id=:other and kind='ROOT') where session_id = :session")
+    Long anotherSpace = space(user());
+    jdbc.sql("update space_session set space_id=:other,folder_id=null where session_id=:session")
         .param("other", anotherSpace)
         .param("session", target.session())
         .update();
@@ -1182,7 +1181,6 @@ class ChatSpaceDelegationPostgresIntegrationTest {
             provider(threadService),
             relations,
             access,
-            agents,
             observing,
             ledger,
             transactionManager,
@@ -1698,7 +1696,6 @@ class ChatSpaceDelegationPostgresIntegrationTest {
             provider(threadService),
             relations,
             access,
-            agents,
             placements,
             ledger,
             transactionManager,
@@ -1819,10 +1816,11 @@ class ChatSpaceDelegationPostgresIntegrationTest {
                       // snapshot.
                       () ->
                           harnessRuntime()
-                                  .getThreadStatuses(List.of(s.thread()))
-                                  .getFirst()
-                                  .runtimeStatus()
-                              == ThreadRuntimeStatus.RUNNING));
+                                      .getThreadStatuses(List.of(s.thread()))
+                                      .getFirst()
+                                      .runtimeStatus()
+                                  == ThreadRuntimeStatus.RUNNING
+                              && collaborate(s)));
       if (revoke) {
         assertForbidden(result);
         assertEquals(0, ledger.listBySourceControl(s.control()).size());
@@ -1867,6 +1865,7 @@ class ChatSpaceDelegationPostgresIntegrationTest {
             access,
             mock(ChatSpaceRevocations.class),
             mock(NotificationBus.class),
+            event -> {},
             ChatSpaceTestIds::nextId);
     var workspaces = new ChatSpaceThreadWorkspaces(jdbc, placements);
     var agentRuntimes = mock(AgentRuntimeReader.class);
@@ -1920,7 +1919,6 @@ class ChatSpaceDelegationPostgresIntegrationTest {
         provider(threadService),
         relations,
         access,
-        agents,
         placements,
         ledger,
         transactionManager,
@@ -2292,34 +2290,21 @@ class ChatSpaceDelegationPostgresIntegrationTest {
 
   private Long space(Long owner) {
     Long id = nextId();
-    jdbc.sql("insert into space(id,title) values (:id,'Space')").param("id", id).update();
-    jdbc.sql("insert into space_member(space_id,user_id,role) values (:space,:user,'OWNER')")
-        .param("space", id)
-        .param("user", owner)
-        .update();
-    for (String kind : List.of("ROOT", "TRASH")) {
-      jdbc.sql("insert into space_folder (id,space_id,kind,name) values (:id,:space,:kind,:kind)")
-          .param("id", nextId())
-          .param("space", id)
-          .param("kind", kind)
-          .update();
-    }
+    admissionTx.executeWithoutResult(
+        status -> {
+          jdbc.sql("insert into space(id,title,owner_user_id) values (:id,'Space',:owner)")
+              .param("id", id)
+              .param("owner", owner)
+              .update();
+          addMember(id, owner);
+        });
     return id;
   }
 
   private void addMember(Long space, Long user) {
-    jdbc.sql("insert into space_member(space_id,user_id,role) values (:space,:user,'MEMBER')")
+    jdbc.sql("insert into space_member(space_id,user_id) values (:space,:user)")
         .param("space", space)
         .param("user", user)
-        .update();
-  }
-
-  private void shareAgent(Long space, Long owner, Long agent) {
-    jdbc.sql(
-            "insert into space_agent(space_id,agent_id,shared_by_user_id) values (:space,:agent,:owner)")
-        .param("space", space)
-        .param("agent", agent)
-        .param("owner", owner)
         .update();
   }
 
@@ -2464,8 +2449,8 @@ class ChatSpaceDelegationPostgresIntegrationTest {
 
   private void insertPlacement(Long space, Long session, Long env, Long actor, String cwd) {
     jdbc.sql(
-            "insert into space_session (space_id, group_id, position, session_id, environment_id, cwd, workspace_mode, created_by_user_id)"
-                + " select :space,(select id from space_folder where space_id=:space and kind='ROOT'), coalesce(max(position) + 1, 0), :session, :env, :cwd, 'EXISTING', :actor"
+            "insert into space_session (space_id, folder_id, position, session_id, environment_id, cwd, workspace_mode, created_by_user_id)"
+                + " select :space,null, coalesce(max(position) + 1, 0), :session, :env, :cwd, 'EXISTING', :actor"
                 + " from space_session where space_id = :space")
         .param("space", space)
         .param("session", session)

@@ -5,35 +5,41 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
 
-import fun.fengwk.kkstudio.studio.ExecutionDiscoveryArgs.Action;
-
 import java.util.List;
 
 class ExecutionDiscoveryArgsTest {
   @Test
-  void acceptsOnlySubjectThenUniqueKeyValuePairs() {
+  void treeOnlyAcceptsOptionalFolderAndUniqueBoundedOptions() {
     Long from = 9007199254740993L;
-    var args =
+    assertEquals(
+        new ExecutionDiscoveryArgs(12L, 23L, from, 100),
         ExecutionDiscoveryArgs.parse(
-            Action.FIND,
-            List.of("123/%", "--limit", "100", "--from", from.toString(), "--in", "topics"));
-    assertEquals(new ExecutionDiscoveryArgs("123/%", "topics", from, 100), args);
-    assertEquals(20, ExecutionDiscoveryArgs.parse(Action.LIST, List.of("topics")).limit());
+            "space.list",
+            List.of("12", "--limit", "100", "--from", from.toString(), "--space", "23")));
+    assertEquals(
+        new ExecutionDiscoveryArgs(null, null, null, 20),
+        ExecutionDiscoveryArgs.parse("space.list", List.of()));
     for (var bad :
         List.of(
-            List.of("--limit", "1"),
-            List.of("topics", "--limit", "0"),
-            List.of("topics", "--limit", "101"),
-            List.of("topics", "--limit", "1", "--limit", "2"),
-            List.of("topics", "--from", "0-0-0-0-1"),
-            List.of("topics", "--limit"),
-            List.of("topics", "--in", "agents"),
-            List.of("topics", "--cursor", from.toString()))) {
+            List.of("topics"),
+            List.of("0"),
+            List.of("01"),
+            List.of("+1"),
+            List.of("9223372036854775808"),
+            List.of("--space", "0"),
+            List.of("--limit", "0"),
+            List.of("--limit", "101"),
+            List.of("--limit", "1", "--limit", "2"),
+            List.of("--from"),
+            List.of("--in", "agents"))) {
       assertThrows(
-          IllegalArgumentException.class, () -> ExecutionDiscoveryArgs.parse(Action.LIST, bad));
+          IllegalArgumentException.class, () -> ExecutionDiscoveryArgs.parse("space.list", bad));
     }
-    for (String invalid : List.of("agents", "0", "01", "-1", "+1", "9223372036854775808")) {
-      assertThrows(IllegalArgumentException.class, () -> ExecutionDiscoveryArgs.id(invalid));
-    }
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> ExecutionDiscoveryArgs.parse("folder.show", List.of()));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> ExecutionDiscoveryArgs.parse("environment.show", List.of("2", "--space", "3")));
   }
 }

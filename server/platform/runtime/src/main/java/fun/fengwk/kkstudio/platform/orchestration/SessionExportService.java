@@ -10,6 +10,7 @@ import fun.fengwk.kkstudio.platform.harness.history.HistoryTempMaterializer.Sect
 import fun.fengwk.kkstudio.platform.temp.ExecutionTempPublisher;
 
 import java.io.ByteArrayInputStream;
+import java.util.List;
 import java.util.function.BooleanSupplier;
 
 /** Captures a single read snapshot, then renders and publishes outside that transaction. */
@@ -23,32 +24,28 @@ final class SessionExportService {
     this.temp = temp;
   }
 
-  @Nullable String export(Execution execution, Long sessionId, BooleanSupplier authorized) {
+  @Nullable String export(Execution execution, Long threadId, BooleanSupplier authorized) {
     if (!authorized.getAsBoolean()) {
       return null;
     }
-    var threads = histories.fixedSessionHistories(execution, sessionId);
-    if (threads == null) {
+    var thread = histories.fixedThreadHistory(execution, threadId);
+    if (thread == null) {
       return null;
     }
     var sections =
-        threads.stream()
-            .map(
-                thread ->
-                    new Section(
-                        thread.thread().name() + " (`" + thread.thread().id() + "`)",
-                        thread.entries()))
-            .toList();
+        List.of(
+            new Section(
+                thread.thread().name() + " (`" + thread.thread().id() + "`)", thread.entries()));
     byte[] content = HistoryTempMaterializer.render(sections);
     String sha256 = Sha256.hex(content);
     BooleanSupplier valid =
-        () -> authorized.getAsBoolean() && histories.visibleSession(execution, sessionId);
+        () -> authorized.getAsBoolean() && histories.canQueryThread(execution, threadId);
     if (!valid.getAsBoolean()) {
       return null;
     }
     return temp.publish(
             execution.tempTarget(),
-            "session-" + sessionId + "-history.md",
+            "thread-" + threadId + "-history.md",
             new CheckedTempInputStream(new ByteArrayInputStream(content), valid),
             content.length,
             sha256,

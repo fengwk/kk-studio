@@ -102,7 +102,6 @@ public class ExecutionInteractionService {
     return query.listForExecution(
         principal(execution),
         root,
-        execution.space(),
         cursor,
         new InteractionQueryService.ExecutionFilter(
             (thread, interaction) ->
@@ -230,7 +229,7 @@ public class ExecutionInteractionService {
         snapshots.execute(
             status -> {
               var source = targets.requireSource(execution, executionId);
-              query.requireVisiblePublicRoot(principal(execution), root, execution.space());
+              query.requireVisiblePublicRoot(principal(execution), root);
               var target = findTarget(root, interactionId, key, approval);
               if (target == null || !canHandle(execution, target.turn())) {
                 throw HarnessVisibility.notFound();
@@ -270,7 +269,6 @@ public class ExecutionInteractionService {
 
   private static boolean canHandle(Execution source, TurnIdentity target) {
     return source.actor().equals(target.actorId())
-        && source.space().equals(target.spaceId())
         && source.agent() != null
         && !source.agent().equals(target.agent().agentId())
         && !source.controlId().equals(target.controlId());

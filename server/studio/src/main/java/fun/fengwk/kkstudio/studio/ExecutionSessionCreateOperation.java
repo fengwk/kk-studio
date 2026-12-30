@@ -16,7 +16,7 @@ import java.util.function.BooleanSupplier;
 public class ExecutionSessionCreateOperation extends ChatSpaceDelegationOperation {
   private static final Set<String> REQUIRED =
       Set.of("--key", "--agent", "--environment", "--title", "--workspace-mode");
-  private static final Set<String> OPTIONAL = Set.of("--cwd", "--parent");
+  private static final Set<String> OPTIONAL = Set.of("--cwd", "--parent", "--space");
 
   ExecutionSessionCreateOperation(ChatSpaceDelegationService delegations, ObjectMapper json) {
     super(delegations, json);
@@ -41,7 +41,8 @@ public class ExecutionSessionCreateOperation extends ChatSpaceDelegationOperatio
             DelegationFlags.text(flags, "--title"),
             DelegationFlags.parent(flags),
             mode,
-            cwd),
+            cwd,
+            DelegationFlags.optionalId(flags, "--space")),
         authorized);
   }
 }
