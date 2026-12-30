@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
@@ -75,10 +75,17 @@ test('prepare-release stages native theme assets into reproducible archives and 
     'lib/vscode/out/vs/code/browser/workbench/workbench.js',
     `${ripgrep}/package.json`, `${ripgrep}/lib/index.js`, `${ripgrep}/bin/win32-x64/rg.exe`,
   ]
-  writeTarGz(runtime, runtimeFiles.map(file => ({
-    name: `code-server/${file}`,
-    content: file === 'package.json' ? '{"version":"fixture"}' : `fixture ${file}\n`,
-  })))
+  writeTarGz(runtime, [
+    ...runtimeFiles.map(file => ({
+      name: `code-server/${file}`,
+      content: file === 'package.json' ? '{"version":"fixture"}' : `fixture ${file}\n`,
+    })),
+    {
+      name: 'code-server/lib/node',
+      mode: 0o755,
+      content: '#!/usr/bin/env bash\n[ "$1" = --version ] || exit 2\nprintf "%s\\n" "$FIXTURE_NODE_VERSION"\n',
+    },
+  ])
   write('LICENSE', 'fixture license\n')
   write('environment/THIRD_PARTY_NOTICES', 'fixture notices\n')
   write('environment/ide-extension/extension.cjs', 'fixture extension\n')
@@ -94,11 +101,19 @@ test('prepare-release stages native theme assets into reproducible archives and 
     licenseUrl: 'https://raw.githubusercontent.com/nodejs/node/v24.22.1/LICENSE',
   }
   write('node-LICENSE', nodeLicense)
-  write('environment/runtime-manifest.json', JSON.stringify({ codeServerVersion: 'fixture', codeServer: { 'windows-amd64': asset }, localAgentNode }))
+  write('environment/runtime-manifest.json', JSON.stringify({
+    codeServerVersion: 'fixture',
+    codeServer: { 'windows-amd64': asset, 'macos-arm64': asset, 'macos-amd64': asset, 'linux-arm64': asset },
+    localAgentNode,
+  }))
   for (const file of ['package.json', 'package-lock.json', 'main.mjs']) write(`environment/localagent-bridge/${file}`, 'fixture\n')
   write('bin/npm', '#!/usr/bin/env bash\nset -eu\ncase "$1" in ci) test "$2" = --ignore-scripts;; run) test "$2" = build; mkdir dist; printf fixture > dist/bridge.mjs; printf fixture > dist/bottega.cjs;; *) exit 1;; esac\n', { mode: 0o755 })
   // Fake the overlay CLI to check ordering and failure propagation with a synthetic tarball.
-  write('bin/go', '#!/usr/bin/env bash\nset -eu\nwhile [ "$1" != -o ]; do shift; done\nprintf fixture > "$2"\nchmod +x "$2"\n', { mode: 0o755 })
+  write('bin/fixture-cli', '#!/usr/bin/env bash\n[ "$1" = --version ] || exit 2\nprintf "%s\\n" "$FIXTURE_CLI_VERSION"\n', { mode: 0o755 })
+  write('bin/go', '#!/usr/bin/env bash\nset -eu\nwhile [ "$1" != -o ]; do shift; done\ncp "$KK_STUDIO_REPO_ROOT/bin/fixture-cli" "$2"\n', { mode: 0o755 })
+  write('bin/uname', '#!/usr/bin/env bash\ncase "$1" in -s) echo Darwin;; -m) echo arm64;; *) exit 2;; esac\n', { mode: 0o755 })
+  const nodeBin = path.join(fixture, 'bin/node with spaces')
+  symlinkSync(process.execPath, nodeBin)
   write('bin/curl', '#!/usr/bin/env bash\nset -eu\nwhile [ "$1" != --output ]; do shift; done\ncase "$3" in https://raw.githubusercontent.com/*) cp "$FIXTURE_NODE_LICENSE" "$2";; *) cp "$FIXTURE_RUNTIME" "$2";; esac\n', { mode: 0o755 })
   write('bin/python3', `#!/usr/bin/env bash
 set -eu
@@ -112,15 +127,17 @@ printf '{"name":"KK Studio Dark","type":"dark","colors":{"editor.background":"#1
 printf '{"codeServerVersion":"fixture","vscodeVersion":"fixture","stagedFiles":{"lib/vscode/extensions/theme-defaults/package.json":"fixture","lib/vscode/extensions/theme-defaults/themes/kk-studio-dark.json":"fixture"}}\\n'
 `, { mode: 0o755 })
   write('invalid-runtime.tar.gz', 'not the pinned runtime\n')
-  const build = (env = {}) => run([`v${version}`, 'windows', 'amd64'], {
+  const build = (env = {}, target = ['windows', 'amd64']) => run([`v${version}`, ...target], {
     KK_STUDIO_REPO_ROOT: fixture,
     GIT_DIR: git.stdout.trim(),
     GO_BIN: '', // Use the fixture compiler through the default PATH lookup.
-    NODE_BIN: process.execPath,
+    NODE_BIN: nodeBin,
     PATH: `${path.join(fixture, 'bin')}${path.delimiter}${process.env.PATH}`,
     FIXTURE_RUNTIME: runtime,
     FIXTURE_NODE_LICENSE: path.join(fixture, 'node-LICENSE'),
     FIXTURE_OVERLAY_FAIL: 'no',
+    FIXTURE_CLI_VERSION: `kk-cli ${version}`,
+    FIXTURE_NODE_VERSION: `v${localAgentNode.version}`,
     ...env,
   })
   const badInput = build({ FIXTURE_RUNTIME: path.join(fixture, 'invalid-runtime.tar.gz') })
@@ -132,6 +149,23 @@ printf '{"codeServerVersion":"fixture","vscodeVersion":"fixture","stagedFiles":{
   const failedOverlay = build({ FIXTURE_OVERLAY_FAIL: 'yes' })
   assert.equal(failedOverlay.status, 42)
   assert.match(failedOverlay.stderr, /fixture overlay failed/)
+  await t.test('native macOS rejects wrong versions from kk-cli and bundled Node', () => {
+    const badCli = build({ FIXTURE_CLI_VERSION: 'wrong' }, ['macos', 'arm64'])
+    assert.equal(badCli.status, 1, badCli.stderr)
+    assert.match(badCli.stderr, /^ERROR: --version mismatch$/m)
+
+    const badNode = build({ FIXTURE_NODE_VERSION: 'wrong' }, ['macos', 'arm64'])
+    assert.equal(badNode.status, 1, badNode.stderr)
+    assert.match(badNode.stderr, /^ERROR: bundled Node version mismatch$/m)
+  })
+
+  await t.test('macOS skips executing binaries when either OS or architecture differs', () => {
+    for (const target of [['linux', 'arm64'], ['macos', 'amd64']]) {
+      const result = build({ FIXTURE_CLI_VERSION: 'wrong', FIXTURE_NODE_VERSION: 'wrong', FIXTURE_NODE_LICENSE: runtime }, target)
+      assert.equal(result.status, 1, result.stderr)
+      assert.match(result.stderr, /^ERROR: Node license SHA256 mismatch$/m)
+    }
+  })
   const daemon = path.join(fixture, 'environment')
   assert.equal(existsSync(path.join(daemon, 'release')), false)
   assert.ok(readdirSync(daemon).every((entry) => !entry.startsWith('.kk-cli-stage.')))

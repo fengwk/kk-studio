@@ -47,10 +47,10 @@ main() {
   version=$(sed -n 's/^var DaemonVersion = "\([^"]*\)"$/\1/p' "$DAEMON_DIR/internal/config/version.go")
   [ -n "$version" ] || die 'cannot read the daemon version'
   [ "$tag" = "v$version" ] || die "release tag must equal the daemon version v$version"
-  platform=$($NODE_BIN -e 'const m=require(process.argv[1]);const k=process.argv[2];const a=m.codeServer?.[k];if(!a)process.exit(2);process.stdout.write(JSON.stringify(a))' "$MANIFEST" "$release_key") || die "runtime manifest has no asset for $release_key"
+  platform=$("$NODE_BIN" -e 'const m=require(process.argv[1]);const k=process.argv[2];const a=m.codeServer?.[k];if(!a)process.exit(2);process.stdout.write(JSON.stringify(a))' "$MANIFEST" "$release_key") || die "runtime manifest has no asset for $release_key"
   local runtime_url runtime_sha server_version
-  runtime_url=$(printf '%s' "$platform" | $NODE_BIN -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).url))')
-  runtime_sha=$(printf '%s' "$platform" | $NODE_BIN -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).sha256))')
+  runtime_url=$(printf '%s' "$platform" | "$NODE_BIN" -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).url))')
+  runtime_sha=$(printf '%s' "$platform" | "$NODE_BIN" -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).sha256))')
   server_version=$("$NODE_BIN" -e 'process.stdout.write(String(JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).codeServerVersion))' "$MANIFEST")
   [[ $runtime_url =~ ^https://github\.com/fengwk/code-server/releases/download/ ]] || die 'runtime URL is not an approved code-server release asset'
   [[ $runtime_sha =~ ^[0-9a-f]{64}$ ]] || die 'runtime SHA256 is not pinned'
@@ -68,12 +68,17 @@ main() {
   checksum="$artifact.sha256"
   metadata="kk-cli-${tag}-${os}-${arch}.json"
   if [ "$os" = windows ]; then bin_name=kk-cli.exe; node_name=node.exe; else bin_name=kk-cli; node_name=node; fi
+  local host_goos= host_arch native=false
+  case "$(uname -s)" in Linux) host_goos=linux ;; Darwin) host_goos=darwin ;; esac
+  host_arch=$(uname -m)
+  case "$host_arch" in x86_64) host_arch=amd64 ;; aarch64) host_arch=arm64 ;; esac
+  if [ "$goos" = "$host_goos" ] && [ "$arch" = "$host_arch" ]; then native=true; fi
   WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/kk-cli-release.XXXXXX")
   STAGING_DIR=$(mktemp -d "$(dirname "$RELEASE_ROOT")/.kk-cli-stage.XXXXXX")
   mkdir -p "$STAGING_DIR/runtime/code-server" "$STAGING_DIR/runtime/localagent" "$STAGING_DIR/ide-extension"
   (cd "$DAEMON_DIR" && GOOS="$goos" GOARCH="$arch" CGO_ENABLED=0 "$GO_BIN" build -trimpath -ldflags "-X github.com/fengwk/kk-studio/environment/internal/config.DaemonVersion=$version" -o "$WORK_DIR/$bin_name" ./cmd/kk-cli)
   [ -x "$WORK_DIR/$bin_name" ] || die 'daemon build is not executable'
-  if [ "$goos" = "linux" ] && [ "$arch" = "$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')" ]; then
+  if [ "$native" = true ]; then
     [ "$("$WORK_DIR/$bin_name" --version)" = "kk-cli $version" ] || die '--version mismatch'
   fi
   local runtime_archive
@@ -87,7 +92,7 @@ main() {
     --staged-runtime "$STAGING_DIR/runtime/code-server" >"$WORK_DIR/runtime-overlay.json"
   local bundled_node="$STAGING_DIR/runtime/code-server/lib/$node_name"
   [ -f "$bundled_node" ] || die 'missing code-server Node runtime'
-  if [ "$goos" = "linux" ] && [ "$arch" = "$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')" ]; then
+  if [ "$native" = true ]; then
     [ "$(env -u NODE_OPTIONS -u NODE_PATH "$bundled_node" --version)" = "v$node_version" ] || die 'bundled Node version mismatch'
   fi
   curl -q --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --output "$WORK_DIR/node-LICENSE" "$node_license_url"
