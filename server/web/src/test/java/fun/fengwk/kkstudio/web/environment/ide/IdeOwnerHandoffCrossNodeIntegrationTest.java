@@ -66,6 +66,7 @@ import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 import fun.fengwk.kkstudio.web.WebTestApplication;
 import fun.fengwk.kkstudio.web.environment.DaemonBinary;
+import fun.fengwk.kkstudio.web.environment.ide.IdeProductionChainSupport.IntentView;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -434,9 +435,9 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
             + claim
             + "\",\"intentRevision\":\""
             + intent.path("intentRevision").asText()
-            + "\",\"action\":\"create\",\"directory\":\""
-            + daemon.workspaceDirectory()
-            + "\",\"chatSpaceId\":\""
+            + "\","
+            + IntentView.createFields(daemon.workspaceDirectory().toString())
+            + ",\"chatSpaceId\":\""
             + scope
             + "\"}";
     HttpResponse<String> response =
@@ -473,9 +474,9 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
             + view
             + "\",\"claimId\":\""
             + claim
-            + "\",\"action\":\"create\",\"directory\":\""
-            + daemon.workspaceDirectory()
-            + "\"}]}");
+            + "\","
+            + IntentView.createFields(daemon.workspaceDirectory().toString())
+            + "}]}");
     JsonNode event = JSON.readTree(events.nextText());
     while (!"ide-use-accepted".equals(event.path("type").asText())) {
       event = JSON.readTree(events.nextText());

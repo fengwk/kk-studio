@@ -13,9 +13,11 @@ import okhttp3.Response;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.springframework.context.ConfigurableApplicationContext;
 import tools.jackson.databind.json.JsonMapper;
 
+import fun.fengwk.kkstudio.ide.browser.IdeOpenIntent;
 import fun.fengwk.kkstudio.web.MuxWebSocketTestClient;
 import fun.fengwk.kkstudio.web.environment.ide.IdeConnectionEndedCrossNodeIntegrationTest.EventIdentity;
 import fun.fengwk.kkstudio.web.environment.ide.IdeConnectionEndedCrossNodeIntegrationTest.Fixtures;
@@ -74,6 +76,22 @@ class IdeCrossNodeFixtureTest {
     for (var action : List.of(frame.path("views").get(0), put)) {
       assertEquals("create", action.path("action").asText());
       assertEquals(directory, action.path("directory").asText());
+    }
+  }
+
+  @Test
+  void frozenCreateIntentPreservesDirectoryOnTheWire() throws Exception {
+    String directory = "C:\\test\\\"folder\"";
+    var view =
+        new IntentView(
+            "1", UUID.randomUUID(), UUID.randomUUID(), null, new IdeOpenIntent.Create(directory));
+    var socket = mock(MuxWebSocketTestClient.class);
+    try (var events = acknowledged(socket, UUID.randomUUID(), view, 1)) {
+      var frame = ArgumentCaptor.forClass(String.class);
+      verify(socket).sendText(frame.capture());
+      var sent = JsonMapper.builder().build().readTree(frame.getValue()).path("views").get(0);
+      assertEquals("create", sent.path("action").asText());
+      assertEquals(directory, sent.path("directory").asText());
     }
   }
 

@@ -426,10 +426,7 @@ abstract class IdeProductionChainSupport extends WebPostgresTestSupport {
     if (registered.openIntent() instanceof IdeOpenIntent.Create create) {
       assertEquals("create", mode, "action must match its frozen WebSocket intent");
       assertEquals(directory == null ? null : directory.toString(), create.directory());
-      body.append(",\"action\":\"create\"");
-      if (create.directory() != null) {
-        body.append(",\"directory\":\"").append(create.directory()).append('"');
-      }
+      body.append(',').append(IntentView.createFields(create.directory()));
     } else if (registered.openIntent() instanceof IdeOpenIntent.Resume resume) {
       assertEquals("resume", mode, "action must match its frozen WebSocket intent");
       if (expectedEpochOverride != null) {
@@ -782,6 +779,14 @@ abstract class IdeProductionChainSupport extends WebPostgresTestSupport {
           bindingEpoch == null ? new IdeOpenIntent.Create(null) : null);
     }
 
+    private static final JsonMapper MAPPER = JsonMapper.builder().build();
+
+    static String createFields(String directory) {
+      return directory == null
+          ? "\"action\":\"create\""
+          : "\"action\":\"create\",\"directory\":" + MAPPER.writeValueAsString(directory);
+    }
+
     static IntentView create(String environmentId, UUID viewId, UUID claimId, Path directory) {
       return new IntentView(
           environmentId,
@@ -866,10 +871,7 @@ abstract class IdeProductionChainSupport extends WebPostgresTestSupport {
         if (view.bindingEpoch() != null) {
           builder.append(",\"bindingEpoch\":\"").append(view.bindingEpoch()).append('"');
         } else if (view.openIntent() instanceof IdeOpenIntent.Create create) {
-          builder.append(",\"action\":\"create\"");
-          if (create.directory() != null) {
-            builder.append(",\"directory\":\"").append(create.directory()).append('"');
-          }
+          builder.append(',').append(IntentView.createFields(create.directory()));
         } else if (view.openIntent() instanceof IdeOpenIntent.Resume resume) {
           builder
               .append(",\"action\":\"resume\",\"expectedDaemonInstanceId\":\"")
