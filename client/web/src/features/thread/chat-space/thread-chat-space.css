@@ -71,41 +71,10 @@
 }
 
 .thread-merge-panel {
-  display: grid;
-  gap: var(--space-1);
-  padding: var(--space-2) var(--space-4) 0;
-  font-size: var(--font-size-sm);
-  flex-shrink: 0;
-}
-
-.thread-merge-bar,
-.thread-merge-summary,
-.thread-merge-last {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.thread-merge-bar {
-  justify-content: space-between;
-}
-
-.thread-merge-summary strong,
-.thread-merge-summary strong svg,
-.thread-merge-bar button {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-}
-
-.thread-merge-hint {
-  color: var(--fg-muted);
-  font-size: var(--font-size-xs);
-}
-
-.thread-merge-reason {
-  font-size: var(--font-size-xs);
+  justify-content: flex-end;
+  padding: var(--space-2) var(--space-4) 0;
+  flex-shrink: 0;
 }
 
 .thread-merge-cuts {
@@ -115,20 +84,9 @@
 }
 
 .thread-merge-head {
+  display: block;
   overflow-wrap: anywhere;
   font-size: var(--font-size-xs);
-}
-
-.thread-merge-target {
-  margin: 0;
-}
-
-.thread-merge-source-error {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  color: var(--danger);
-  font-size: var(--font-size-sm);
 }
 
 @media (max-width: 640px) {
