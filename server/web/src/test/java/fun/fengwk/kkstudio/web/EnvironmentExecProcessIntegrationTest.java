@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web;
 
+import static fun.fengwk.kkstudio.web.WebTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -26,9 +27,11 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
-import fun.fengwk.kkstudio.chatspace.ChatSpaceShares;
+import fun.fengwk.kkstudio.common.hash.Sha256;
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
+import fun.fengwk.kkstudio.harness.api.command.CommandKeyKind;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
@@ -41,6 +44,7 @@ import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
+import fun.fengwk.kkstudio.harness.api.job.JobSource;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.job.ShellJob;
 import fun.fengwk.kkstudio.harness.api.job.ShellJobStatus;
@@ -110,13 +114,12 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionCall;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.harness.store.EnvOperationExitQueries;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations;
 import fun.fengwk.kkstudio.platform.orchestration.RelayGrants;
+import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
 import fun.fengwk.kkstudio.web.environment.DaemonBinary;
-import fun.fengwk.kkstudio.web.environment.FakeLanguageServer;
 
 import java.io.File;
 import java.io.IOException;
@@ -171,9 +174,9 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
 
   @Autowired private JdbcTemplate jdbc;
   @Autowired private ChatSpaceService chatSpaces;
-  @Autowired private ChatSpaceShares chatSpaceShares;
   @Autowired private StudioAccountService accounts;
   @Autowired private JsonMapper mapper;
+  @Autowired private StudioNoiseKeys studioIdentity;
 
   @TestConfiguration(proxyBeanMethods = false)
   static class HookConfiguration {
@@ -196,17 +199,10 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
     var admin = accounts.login("kkstudio", PASSWORD);
     var environment = createEnvironment(http, studio, admin.token(), "shell-jobs");
     Long space = chatSpaces.create(ADMIN_ID, "shell-jobs").id();
-    Long agent =
-        jdbc.queryForObject(
-            "select id from agent where owner_user_id = ? and name = 'default-assistant'",
-            Long.class,
-            ADMIN_ID);
-    chatSpaceShares.share(ADMIN_ID, space, AssetKind.ENVIRONMENT, environment.id().value());
-    chatSpaceShares.share(ADMIN_ID, space, AssetKind.AGENT, agent);
     Path binary = DaemonBinary.build(DaemonBinary.repositoryRoot(), temp.resolve("kk-cli"));
     Path workdir = Files.createDirectory(temp.resolve("workspace"));
     Path cards = temp.resolve("cards");
-    DaemonBinary.provisionCard(cards, bind(http, studio, admin.token(), environment));
+    bind(http, studio, admin.token(), environment, binary, cards, workdir);
     var disconnect = new AtomicReference<Runnable>();
     hooks.onAdmission.set((registration, close) -> disconnect.set(close));
     try (var daemon = startDaemon(binary, environment, cards, workdir)) {
@@ -267,22 +263,22 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       var terminals = new CountDownLatch(64);
       try {
         for (int i = 0; i < 64; i++) {
-          final int index = i;
+          Long executionId = nextId();
           handles.add(
               capabilityTransport.invoke(
                   environment.id(),
                   new EnvironmentCapabilityExecutionRequest(
                       EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.PROCESS_EXEC),
                       new EnvironmentCapabilityCall(
-                          UUID.randomUUID().toString(),
+                          executionId.toString(),
                           mapper.writeValueAsString(
                               Map.of(
                                   "command",
-                                  "touch slot-" + index + "; sleep 40",
+                                  "touch slot-" + i + "; sleep 40",
                                   "workdir",
                                   workdir.toString()))),
                       Duration.ofSeconds(45),
-                      new Execution(nextId(), seed.controlId(), seed.cwd())),
+                      new Execution(executionId, seed.controlId(), seed.cwd())),
                   new EnvironmentCapabilityExecutionListener() {
                     public void onComplete(EnvironmentCapabilityResult value) {
                       terminals.countDown();
@@ -342,7 +338,9 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
                       now.plusSeconds(seconds)));
               return jobId;
             });
-    shellJobProcessor.process(claimShellJob());
+    var claim = claimShellJob();
+    assertEquals(id, claim.target().id());
+    shellJobProcessor.process(claim);
     return id;
   }
 
@@ -350,7 +348,8 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
     return store.transaction(
         tx ->
             tx.work()
-                .claimNext(WorkTargetType.JOB, nextId(), Duration.ofSeconds(30), nodeInstanceId)
+                .claimNext(
+                    WorkTargetType.JOB, UUID.randomUUID(), Duration.ofSeconds(30), nodeInstanceId)
                 .orElseThrow());
   }
 
@@ -358,6 +357,8 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
   private JobReceipt awaitReceipt(Long id, JobStatus status) throws Exception {
     assertEventually(() -> receipt(id).isPresent(), "shell job did not deliver its result");
     JobReceipt receipt = receipt(id).orElseThrow();
+    assertEquals(id.toString(), receipt.jobId());
+    assertEquals(JobSource.KK, receipt.source());
     assertEquals(status, receipt.status(), receipt.toString());
     return receipt;
   }
@@ -369,10 +370,10 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
             select (case when c.applied_entry_id is null then c.payload else e.payload end) ->> 'job'
             from harness_thread_command c
             left join harness_entry e on e.id = c.applied_entry_id
-            where c.idempotency_key = ? and c.kind = 'NOTIFICATION'
+            where c.key_kind = 'JOB_RESULT' and c.idempotency_key = ? and c.kind = 'NOTIFICATION'
             """,
             String.class,
-            id)
+            CommandKeyKind.JOB_RESULT.forInvocation(id))
         .stream()
         .findFirst()
         .map(json -> mapper.readValue(json, JobReceipt.class));
@@ -393,15 +394,13 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
             Long.class,
             ADMIN_ID);
     Long space = chatSpaces.create(ADMIN_ID, "exit-retention-" + UUID.randomUUID()).id();
-    chatSpaceShares.share(ADMIN_ID, space, AssetKind.ENVIRONMENT, source.id().value());
-    chatSpaceShares.share(ADMIN_ID, space, AssetKind.AGENT, agentId);
 
     Path binary =
         DaemonBinary.build(
             DaemonBinary.repositoryRoot(), temp.resolve("kk-cli" + (isWindows() ? ".exe" : "")));
     Path sourceWorkdir = Files.createDirectory(temp.resolve("source-workspace"));
     Path cardRoot = temp.resolve("cards");
-    DaemonBinary.provisionCard(cardRoot, bind(http, studio, admin.token(), source));
+    bind(http, studio, admin.token(), source, binary, cardRoot, sourceWorkdir);
 
     try (DaemonProcess sourceDaemon = startDaemon(binary, source, cardRoot, sourceWorkdir)) {
       awaitReady(source.id());
@@ -418,24 +417,33 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
                               "title",
                               "Exit retention",
                               "environmentId",
-                              source.id().value(),
+                              source.id().toString(),
                               "cwd",
                               sourceWorkdir.toString(),
                               "workspaceMode",
                               "EXISTING",
                               "agentId",
-                              agentId,
+                              agentId.toString(),
                               "contents",
                               List.of(
                                   Map.of(
                                       "type", "TEXT", "text", "Keep this accepted turn open."))))));
+      HttpRequest createSession = sessionRequest.build();
       HttpResponse<String> sessionResponse =
-          http.send(sessionRequest.build(), HttpResponse.BodyHandlers.ofString());
+          http.send(createSession, HttpResponse.BodyHandlers.ofString());
       assertEquals(200, sessionResponse.statusCode(), sessionResponse.body());
       var sessionJson = mapper.readTree(sessionResponse.body());
-      Long sessionId = Long.valueOf(sessionJson.path("sessionId").asText());
-      Long threadId = Long.valueOf(sessionJson.path("threadId").asText());
-      assertFalse(sessionJson.path("initialCommandId").isNull());
+      Long sessionId = responseId(sessionJson, "sessionId");
+      Long threadId = responseId(sessionJson, "threadId");
+      var replay = http.send(createSession, HttpResponse.BodyHandlers.ofString());
+      assertEquals(200, replay.statusCode(), replay.body());
+      assertEquals(sessionJson, mapper.readTree(replay.body()));
+      assertEquals(
+          1,
+          jdbc.queryForObject(
+              "select count(*) from harness_thread_command where thread_id = ? and kind = 'USER_MESSAGE'",
+              Integer.class,
+              threadId));
 
       UUID sourceNode =
           jdbc.queryForObject(
@@ -611,10 +619,10 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
     Path targetWorkdir = Files.createDirectory(temp.resolve("target-workspace"));
     Path crossSpaceWorkdir = Files.createDirectory(temp.resolve("private-workspace"));
     Path cardRoot = temp.resolve("cards");
-    DaemonBinary.provisionCard(cardRoot, bind(http, studio, admin.token(), fixtureSource));
-    DaemonBinary.provisionCard(cardRoot, bind(http, studio, admin.token(), fixtureTarget));
-    DaemonBinary.provisionCard(
-        cardRoot, bind(http, studio, outsiderLogin.token(), crossSpaceTarget));
+    bind(http, studio, admin.token(), fixtureSource, binary, cardRoot, sourceWorkdir);
+    bind(http, studio, admin.token(), fixtureTarget, binary, cardRoot, targetWorkdir);
+    bind(
+        http, studio, outsiderLogin.token(), crossSpaceTarget, binary, cardRoot, crossSpaceWorkdir);
 
     var targetDisconnect = new AtomicReference<Runnable>();
     assertSame(hooks.daemonServer(), daemonServer);
@@ -644,9 +652,8 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       awaitReady(crossSpaceTarget.id());
 
       Long space = chatSpaces.create(ADMIN_ID, "env-exec-" + UUID.randomUUID()).id();
-      Seed seed = seedRunningShell(fixtureSource.id().value(), space);
+      Seed seed = seedRunningShell(fixtureSource.id().value(), space, sourceWorkdir.toString());
       claimToolWork(seed, fixtureSource.id().value());
-      registerExecution(seed, fixtureSource.id().value());
 
       var preStartReplies = new ConcurrentLinkedQueue<ReceiptReply>();
       captureReceiptReplies(fixtureTarget.id(), preStartReplies);
@@ -656,22 +663,19 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
               call -> {
                 Long executionId = call.getArgument(0);
                 Long targetId = call.getArgument(1);
-                if (seed.remoteId().equals(executionId)
-                    && fixtureTarget.id().value().equals(targetId)
+                if (fixtureTarget.id().value().equals(targetId)
                     && receiptReconciliationRan.compareAndSet(false, true)) {
                   Long operationId = call.getArgument(2);
-                  assertTrue(
-                      envOperationLedger.find(operationId).isPresent(),
-                      "the exec operation must be registered before reconciliation");
+                  var operation = envOperationLedger.find(operationId).orElseThrow();
+                  assertEquals(executionId.longValue(), operation.key().getSourceExecutionId());
+                  assertEquals(seed.controlId().longValue(), operation.key().getControlId());
                   new EnvOperationExitQueries(
                           nodeInstanceId, envOperationLedger, daemonServer, Runnable::run)
                       .reconcile(fixtureTarget.id());
                   ReceiptReply reply =
-                      awaitReceiptReply(
-                          preStartReplies, operationId.toString(), EnvOperationReceipt::hasExec);
+                      awaitReceiptReply(preStartReplies, operationId, EnvOperationReceipt::hasExec);
                   assertEquals(ExecOutcome.State.UNKNOWN, reply.receipt().getExec().getState());
-                  assertFalse(
-                      reply.query().getSettleOperationIdsList().contains(operationId.toString()));
+                  assertFalse(reply.query().getSettleOperationIdsList().contains(operationId));
                 }
                 return call.callRealMethod();
               })
@@ -696,16 +700,16 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       String output = execution.text();
       assertTrue(output.contains("target-stdout"), output);
       assertTrue(output.contains("target-stderr"), output);
-      assertTrue(output.contains("7"), output);
+      assertTrue(output.contains("[Command exited with code 7.]"), output);
       assertEquals(List.of("ran"), Files.readAllLines(failureMarker));
       assertEquals(fixtureTarget.id().value(), awaitRelayOpen(relayOpens).environmentId());
       assertRemoteExit(seed, fixtureTarget.id(), ExecutionExitState.REMOTE_ACKNOWLEDGED);
       assertEquals(
           7L,
           jdbc.queryForObject(
-              "select exit_code from harness_env_operation_exit where source_execution_id = ? and kind = 'EXEC'",
+              "select exit_code from harness_env_operation_exit where execution_id = ?",
               Long.class,
-              seed.remoteId()));
+              awaitEnvironmentOperationId(seed, "EXEC", fixtureTarget.id())));
 
       CapabilityOutcome success =
           invokeProcessExec(
@@ -723,9 +727,9 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
           "Studio did not settle both exec receipts");
 
       Long stopSpace = chatSpaces.create(ADMIN_ID, "env-exec-stop-" + UUID.randomUUID()).id();
-      Seed stopSeed = seedRunningShell(fixtureSource.id().value(), stopSpace);
+      Seed stopSeed =
+          seedRunningShell(fixtureSource.id().value(), stopSpace, sourceWorkdir.toString());
       claimToolWork(stopSeed, fixtureSource.id().value());
-      registerExecution(stopSeed, fixtureSource.id().value());
       // Capture replies only after the production READY control exchange returns from the real
       // target daemon.
       var receiptReplies = new ConcurrentLinkedQueue<ReceiptReply>();
@@ -748,7 +752,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       Long startOperationId = awaitEnvironmentOperationId(stopSeed, "EXEC", fixtureTarget.id());
       awaitReceiptReply(
           receiptReplies,
-          startOperationId.toString(),
+          startOperationId,
           receipt -> receipt.hasExec() && receipt.getExec().getState().name().equals("RUNNING"));
       assertEquals(
           ExecutionExitState.UNCONFIRMED,
@@ -771,19 +775,18 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       ReceiptReply execReceipt =
           awaitReceiptReply(
               receiptReplies,
-              startOperationId.toString(),
+              startOperationId,
               receipt ->
                   receipt.hasExec() && receipt.getExec().getState().name().equals("TERMINATED"));
       assertTrue(
           execReceipt.query().getOperationsList().stream()
               .anyMatch(
                   key ->
-                      startOperationId.toString().equals(key.getOperationId())
-                          && stopSeed.remoteId().toString().equals(key.getSourceExecutionId())
-                          && stopSeed.controlId().toString().equals(key.getControlId())));
+                      startOperationId.equals(key.getOperationId())
+                          && operationSource(startOperationId).equals(key.getSourceExecutionId())
+                          && stopSeed.controlId().equals(key.getControlId())));
       assertEquals(execReceipt.query().getRequestId(), execReceipt.result().getRequestId());
-      assertEquals(
-          startOperationId.toString(), execReceipt.receipt().getOperation().getOperationId());
+      assertEquals(startOperationId, execReceipt.receipt().getOperation().getOperationId());
       assertFalse(execReceipt.receipt().getExec().hasExitCode());
       assertEventually(
           () ->
@@ -806,6 +809,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
           store.readSnapshot(
               tx -> tx.threads().find(stopSeed.threadId()).orElseThrow().executionControl()));
 
+      long remoteCountBeforeDenied = remoteFactCount(seed);
       CapabilityOutcome denied =
           invokeProcessExec(
               fixtureSource.id(),
@@ -817,7 +821,9 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
               "printf 'must-not-run\\n'");
       assertTrue(denied.error(), "Studio must reject a target outside the source channel access");
       denied.assertCapabilityFailure();
+      assertTrue(denied.text().contains("not permitted"), denied.text());
       assertFalse(denied.text().contains("must-not-run"));
+      assertEquals(remoteCountBeforeDenied, remoteFactCount(seed));
       assertFalse(
           hasAcknowledgedRemote(seed, crossSpaceTarget.id()),
           "an inaccessible target must never report a remote execution exit");
@@ -852,9 +858,9 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       assertFalse(copied.error(), copied.text());
       JsonNode receipt = mapper.readTree(copied.text());
       assertEquals(2, receipt.size(), copied.text());
-      String operationId = receipt.path("operationId").asText();
-      assertEquals(operationId, Long.valueOf(operationId).toString());
+      Long operationId = responseId(receipt, "operationId");
       assertEquals("COMPLETE", receipt.path("status").asText(), copied.text());
+      assertCopyAcknowledged(seed, fixtureTarget.id(), operationId);
       assertEquals("copied through kk-cli\n", Files.readString(targetFile));
       assertEventually(
           () -> acknowledgedRemoteCount(seed, fixtureTarget.id()) == acknowledgedBeforeCopy + 1,
@@ -874,14 +880,14 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
               localDestination,
               seed);
       assertFalse(localPublish.error(), localPublish.text());
-      String localOperationId = mapper.readTree(localPublish.text()).path("operationId").asText();
+      Long localOperationId = responseId(mapper.readTree(localPublish.text()), "operationId");
       assertCopyAcknowledged(seed, fixtureSource.id(), localOperationId);
       assertEquals(
           fixtureSource.id().value(),
           jdbc.queryForObject(
               "select receipt_environment_id from harness_env_operation_exit where execution_id = ?",
               Long.class,
-              Long.valueOf(localOperationId)));
+              localOperationId));
       assertEquals("copied through kk-cli\n", Files.readString(localDestination));
 
       Files.writeString(sourceFile, "replacement must not be copied\n");
@@ -919,6 +925,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
           remoteFactCount(seed),
           "cross-space copy must be denied before registering a remote execution fact");
 
+      Long inactivePeer = registerProcessPeer(seed, fixtureSource.id());
       long remoteCountBeforeInactive = remoteFactCount(seed);
       long inactiveThreadVersion =
           store.readSnapshot(tx -> tx.threads().find(seed.threadId()).orElseThrow().version());
@@ -926,14 +933,15 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
           TurnControlCommands.stop(
               runtime, new StopCommand(seed.threadId(), UUID.randomUUID(), inactiveThreadVersion)));
       CapabilityOutcome inactive =
-          invokeProcessExec(
-              fixtureSource.id(),
-              binary,
-              sourceWorkdir,
-              fixtureTarget.id(),
-              targetWorkdir,
-              seed,
-              "printf 'inactive-must-not-run\\n'");
+          invokeCliProcessExecAsync(
+                  fixtureSource.id(),
+                  binary,
+                  sourceWorkdir,
+                  seed,
+                  inactivePeer,
+                  envExecArgs(
+                      fixtureTarget.id(), targetWorkdir, "printf 'inactive-must-not-run\\n'"))
+              .get(100, TimeUnit.SECONDS);
       assertTrue(inactive.error(), "a stopped source execution must no longer be authorized");
       inactive.assertCapabilityFailure();
       assertFalse(inactive.text().contains("inactive-must-not-run"));
@@ -945,9 +953,9 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       // A completed local publish remains complete, while Stop races a later publish's final
       // authorization after the real preliminary execution lookup has already succeeded.
       Long publishSpace = chatSpaces.create(ADMIN_ID, "env-exec-publish-" + UUID.randomUUID()).id();
-      Seed publishSeed = seedRunningShell(fixtureSource.id().value(), publishSpace);
+      Seed publishSeed =
+          seedRunningShell(fixtureSource.id().value(), publishSpace, sourceWorkdir.toString());
       claimToolWork(publishSeed, fixtureSource.id().value());
-      registerExecution(publishSeed, fixtureSource.id().value());
       Path publishedCopy = sourceWorkdir.resolve("published-before-stop.txt");
       CapabilityOutcome published =
           invokeEnvironmentCopy(
@@ -960,14 +968,14 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
               publishedCopy,
               publishSeed);
       assertFalse(published.error(), published.text());
-      String publishedOperationId = mapper.readTree(published.text()).path("operationId").asText();
+      Long publishedOperationId = responseId(mapper.readTree(published.text()), "operationId");
       assertCopyAcknowledged(publishSeed, fixtureSource.id(), publishedOperationId);
       assertEquals(
           "COMPLETE",
           jdbc.queryForObject(
               "select outcome from harness_env_operation_exit where execution_id = ?",
               String.class,
-              Long.valueOf(publishedOperationId)));
+              publishedOperationId));
 
       var publishLocalCall = new ThreadLocal<Boolean>();
       var preliminaryAuthorization = new AtomicReference<Optional<ExecutionLookup.Execution>>();
@@ -982,9 +990,8 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
                         && executionCall.getArgsCount() == 2
                         && "publish-local".equals(executionCall.getArgs(0))
                         && publishSeed
-                            .remoteId()
-                            .toString()
-                            .equals(executionCall.getExecution().getExecutionId());
+                            .controlId()
+                            .equals(executionCall.getExecution().getControlId());
                 if (!publishLocal) {
                   return call.callRealMethod();
                 }
@@ -1055,7 +1062,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
           jdbc.queryForObject(
               "select outcome from harness_env_operation_exit where execution_id = ?",
               String.class,
-              Long.valueOf(publishedOperationId)),
+              publishedOperationId),
           "Stop must not revoke or rewrite an earlier published COMPLETE copy");
       assertTrue(
           racedPublishResult.error(),
@@ -1085,9 +1092,9 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
                       .filter(generation -> !targetGeneration.equals(generation))
                       .isPresent());
       Long revokedSpace = chatSpaces.create(ADMIN_ID, "env-exec-revoked-" + UUID.randomUUID()).id();
-      Seed revokedSeed = seedRunningShell(fixtureSource.id().value(), revokedSpace);
+      Seed revokedSeed =
+          seedRunningShell(fixtureSource.id().value(), revokedSpace, sourceWorkdir.toString());
       claimToolWork(revokedSeed, fixtureSource.id().value());
-      registerExecution(revokedSeed, fixtureSource.id().value());
       Path revokedMarker = targetWorkdir.resolve("exec-revoked.marker");
       invokeProcessExecAsync(
           fixtureSource.id(),
@@ -1100,7 +1107,6 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       awaitMarker(revokedMarker);
       int relayOpenCountBeforeRevoked = relayOpens.size();
       Long revokedOperation = awaitEnvironmentOperationId(revokedSeed, "EXEC", fixtureTarget.id());
-      String revokedId = revokedOperation.toString();
       runtime.stopRevokedTurns(
           List.of(revokedSeed.threadId()),
           turn -> false,
@@ -1127,7 +1133,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
               fixtureTarget.id().value()));
       awaitReceiptReply(
           receiptReplies,
-          revokedId,
+          revokedOperation,
           value -> value.hasExec() && value.getExec().getState().name().equals("TERMINATED"));
       assertEventually(
           () ->
@@ -1152,7 +1158,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
     String privateMarker = "PRIVATE-SESSION-EXPORT-CWD-" + UUID.randomUUID();
     Path workdir = Files.createDirectory(temp.resolve("session-export-" + privateMarker));
     Path cardRoot = temp.resolve("cards");
-    DaemonBinary.provisionCard(cardRoot, bind(http, studio, admin.token(), environment));
+    bind(http, studio, admin.token(), environment, binary, cardRoot, workdir);
 
     try (DaemonProcess daemon = startDaemon(binary, environment, cardRoot, workdir)) {
       awaitReady(environment.id());
@@ -1161,7 +1167,6 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       Seed seed =
           seedRunningShell(environment.id().value(), space, workdir.toString(), privateMarker);
       claimToolWork(seed, environment.id().value());
-      registerExecution(seed, environment.id().value());
 
       Long otherSpace =
           chatSpaces.create(ADMIN_ID, "session-export-other-" + UUID.randomUUID()).id();
@@ -1169,14 +1174,17 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
           seedRunningShell(environment.id().value(), otherSpace, workdir.toString());
       CapabilityOutcome exported =
           invokeCliProcessExec(
-              environment.id(), binary, workdir, seed, "session export " + seed.sessionId());
+              environment.id(), binary, workdir, seed, "--json session export " + seed.sessionId());
       assertFalse(exported.error(), exported.text());
       JsonNode receipt = mapper.readTree(exported.text());
       String returnedPath = receipt.path("path").asText();
       assertFalse(returnedPath.isBlank(), exported.text());
       Path exportPath = Path.of(returnedPath).toAbsolutePath().normalize();
       Path managedTemp =
-          workdir.resolve(".kk-studio/temp").resolve(environment.id().value().toString());
+          workdir
+              .resolve(".kk-studio/temp")
+              .resolve(studioIdentity.deploymentId().toString())
+              .resolve(environment.id().toString());
       assertEquals(managedTemp, exportPath.getParent().getParent(), returnedPath);
       UUID managedEntryId = UUID.fromString(exportPath.getParent().getFileName().toString());
       assertEquals(managedEntryId.toString(), exportPath.getParent().getFileName().toString());
@@ -1197,7 +1205,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
               binary,
               workdir,
               seed,
-              "session export " + otherSpaceSeed.sessionId());
+              "--json session export " + otherSpaceSeed.sessionId());
       assertTrue(denied.error(), "a session in another Chat Space must be rejected");
       denied.assertCapabilityFailure();
       assertEquals(publishedReceipts, countDirectories(managedTemp));
@@ -1213,30 +1221,73 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
     Path workdir = Files.createDirectory(temp.resolve("workspace"));
     Path source =
         Files.writeString(workdir.resolve("Sample.java"), "class Sample {\n  int a;\n}\n");
-    var languageServer = new FakeLanguageServer(temp, nodeExecutable());
-    Environment environment =
-        createEnvironment(http, studio, admin.token(), "shell-lsp", languageServer.daemonConfig());
-    Path binary =
-        DaemonBinary.build(
-            DaemonBinary.repositoryRoot(), temp.resolve("kk-cli" + (isWindows() ? ".exe" : "")));
+    Files.writeString(workdir.resolve("pom.xml"), "<project/>\n");
+    Path queries = temp.resolve("queries");
+    Path script = temp.resolve("fake-language-server.mjs");
+    try (var resource = getClass().getResourceAsStream("environment/fake-language-server.mjs")) {
+      assertNotNull(resource);
+      Files.copy(resource, script);
+    }
+    Path launcher =
+        Files.writeString(
+            temp.resolve("jdtls"),
+            "#!/bin/sh\nexec "
+                + shellQuote(nodeExecutable().toString())
+                + " "
+                + shellQuote(script.toString())
+                + " "
+                + shellQuote(queries.toString())
+                + "\n");
+    assertTrue(launcher.toFile().setExecutable(true, true));
+    Path binary = buildLspFixtureDaemon(temp, launcher);
+    Environment environment = createEnvironment(http, studio, admin.token(), "shell-lsp");
     Path cardRoot = temp.resolve("cards");
-    DaemonBinary.provisionCard(cardRoot, bind(http, studio, admin.token(), environment));
+    bind(http, studio, admin.token(), environment, binary, cardRoot, workdir);
 
     try (DaemonProcess daemon = startDaemon(binary, environment, cardRoot, workdir)) {
       awaitCapabilities(environment.id(), EnvironmentCapabilityIds.PROCESS_EXEC.value(), "lsp");
       Long space = chatSpaces.create(ADMIN_ID, "shell-lsp-" + UUID.randomUUID()).id();
       Seed seed = seedRunningShell(environment.id().value(), space, workdir.toString());
       claimToolWork(seed, environment.id().value());
-      registerExecution(seed, environment.id().value());
 
       CapabilityOutcome outcome =
           invokeCliProcessExec(
-              environment.id(), binary, workdir, seed, "lsp goto-definition Sample.java 2 7");
+              environment.id(),
+              binary,
+              workdir,
+              seed,
+              "lsp goto-definition Sample.java --line 2 --character 7");
 
       assertFalse(outcome.error(), outcome.text());
       assertEquals(source.toRealPath() + ":2:7", outcome.text().strip());
-      assertEquals(List.of("1:6"), languageServer.queries());
+      assertEquals(List.of("1:6"), Files.readAllLines(queries));
     }
+  }
+
+  private Path buildLspFixtureDaemon(Path temp, Path launcher) throws IOException {
+    // Supply the fixture through the native catalog's local system approval, not Studio config.
+    Path repo = DaemonBinary.repositoryRoot();
+    Path source = repo.resolve("environment/cmd/kk-cli/production.go");
+    String production = Files.readString(source);
+    String catalog = "lsp.NewLocalService(lsp.LocalOptions{";
+    assertEquals(1, production.split(Pattern.quote(catalog), -1).length - 1);
+    Path replacement =
+        Files.writeString(
+            temp.resolve("production.go"),
+            production.replace(
+                catalog,
+                catalog
+                    + "\nSystem: map[string]lsp.SystemVersion{\"jdtls\":{Path:"
+                    + mapper.writeValueAsString(launcher.toRealPath().toString())
+                    + ", Version:\"test\", SHA256:\""
+                    + Sha256.hex(Files.readAllBytes(launcher))
+                    + "\"}},"));
+    Path overlay =
+        Files.writeString(
+            temp.resolve("lsp-overlay.json"),
+            mapper.writeValueAsString(
+                Map.of("Replace", Map.of(source.toString(), replacement.toString()))));
+    return DaemonBinary.build(repo, temp.resolve("kk-cli"), overlay);
   }
 
   private static Path nodeExecutable() {
@@ -1262,8 +1313,8 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
     Path sourceWorkdir = Files.createDirectory(temp.resolve("source-workspace"));
     Path targetWorkdir = Files.createDirectory(temp.resolve("target-workspace"));
     Path cardRoot = temp.resolve("cards");
-    DaemonBinary.provisionCard(cardRoot, bind(http, studio, admin.token(), source));
-    DaemonBinary.provisionCard(cardRoot, bind(http, studio, admin.token(), target));
+    bind(http, studio, admin.token(), source, binary, cardRoot, sourceWorkdir);
+    bind(http, studio, admin.token(), target, targetBinary, cardRoot, targetWorkdir);
 
     var receiptReplies = new ConcurrentLinkedQueue<ReceiptReply>();
     captureReceiptReplies(target.id(), receiptReplies);
@@ -1273,9 +1324,8 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       awaitReady(source.id());
       awaitReady(target.id());
       Long space = chatSpaces.create(ADMIN_ID, "env-copy-fault-" + UUID.randomUUID()).id();
-      Seed seed = seedRunningShell(source.id().value(), space);
+      Seed seed = seedRunningShell(source.id().value(), space, sourceWorkdir.toString());
       claimToolWork(seed, source.id().value());
-      registerExecution(seed, source.id().value());
       String contents = "the original source bytes\n";
       Path sourceFile = Files.writeString(sourceWorkdir.resolve("source.bin"), contents);
 
@@ -1299,7 +1349,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       assertEquals(contents, Files.readString(sourceFile));
       Long rejectedOperation =
           awaitNewEnvironmentOperationId(seed, "COPY", target.id(), priorOperations);
-      assertCopyAcknowledged(seed, target.id(), rejectedOperation.toString());
+      assertCopyAcknowledged(seed, target.id(), rejectedOperation);
 
       // The target suppresses only the original terminal response, after publication.
       Set<Long> rejectedAndPriorOperations = environmentOperationIds(seed, "COPY");
@@ -1316,13 +1366,11 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
               seed);
       assertFalse(recovery.error(), recovery.text());
       JsonNode receipt = mapper.readTree(recovery.text());
-      String operationId = receipt.path("operationId").asText();
-      assertEquals(operationId, Long.valueOf(operationId).toString());
+      Long operationId = responseId(receipt, "operationId");
       assertEquals("COMPLETE", receipt.path("status").asText());
       assertEquals(
           operationId,
-          awaitNewEnvironmentOperationId(seed, "COPY", target.id(), rejectedAndPriorOperations)
-              .toString());
+          awaitNewEnvironmentOperationId(seed, "COPY", target.id(), rejectedAndPriorOperations));
       awaitReceiptReply(
           receiptReplies,
           operationId,
@@ -1337,8 +1385,8 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
               .anyMatch(
                   key ->
                       operationId.equals(key.getOperationId())
-                          && seed.remoteId().toString().equals(key.getSourceExecutionId())
-                          && seed.controlId().toString().equals(key.getControlId())));
+                          && operationSource(operationId).equals(key.getSourceExecutionId())
+                          && seed.controlId().equals(key.getControlId())));
       assertEquals(copyReceipt.query().getRequestId(), copyReceipt.result().getRequestId());
       assertEquals(operationId, copyReceipt.receipt().getOperation().getOperationId());
       assertEquals(EnvOperationKey.Kind.COPY, copyReceipt.receipt().getOperation().getKind());
@@ -1347,11 +1395,11 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
               jdbc.queryForObject(
                       "select outcome from harness_env_operation_exit where execution_id = ?",
                       String.class,
-                      Long.valueOf(operationId))
+                      operationId)
                   .equals("COMPLETE"),
           "Studio did not settle the target COMPLETE copy receipt");
       assertEquals(
-          List.of(operationId),
+          List.of(operationId.toString()),
           Files.readAllLines(targetWorkdir.resolve("lost-receipt.bin.publications")));
       assertEquals(contents, Files.readString(published));
       assertEquals(contents, Files.readString(sourceFile));
@@ -1361,20 +1409,19 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
           jdbc.queryForObject(
               "select receipt_environment_id from harness_env_operation_exit where execution_id = ?",
               Long.class,
-              Long.valueOf(operationId)));
+              operationId));
       assertCopyAcknowledged(seed, target.id(), operationId);
     }
   }
 
-  private void assertCopyAcknowledged(Seed seed, EnvironmentId target, String operationId)
+  private void assertCopyAcknowledged(Seed seed, EnvironmentId target, Long operationId)
       throws Exception {
-    Long id = Long.valueOf(operationId);
     assertEventually(
         () ->
-            store.readSnapshot(tx -> tx.exits().find(id).orElseThrow().state())
+            store.readSnapshot(tx -> tx.exits().find(operationId).orElseThrow().state())
                 == ExecutionExitState.REMOTE_ACKNOWLEDGED,
         "Studio did not settle copy " + operationId);
-    var fact = store.readSnapshot(tx -> tx.exits().find(id).orElseThrow());
+    var fact = store.readSnapshot(tx -> tx.exits().find(operationId).orElseThrow());
     assertEquals(seed.parentExecutionId(), fact.parentExecutionId());
     assertEquals(target, fact.environmentId());
     assertEquals(ExecutionExitState.REMOTE_ACKNOWLEDGED, fact.state());
@@ -1409,7 +1456,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
                 .replace(
                     finished,
                     finished
-                        + "\n\t\tif copyFaultBeforeResult(grant.GetWritePath(), reference, stream, status) { return }"));
+                        + "\n\t\tif copyFaultBeforeResult(grant.GetWritePath(), strconv.FormatInt(reference, 10), stream, status) { return }"));
     Path controlFile = transport.resolve("env_operation_receipt.go");
     String controlSource = Files.readString(controlFile);
     String controlOutcome = "EnvOperationReceipt_Copy{Copy: outcome}";
@@ -1420,9 +1467,11 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
     Path controlReplacement =
         Files.writeString(
             temp.resolve("env_operation_receipt.go"),
-            controlSource.replace(
-                controlOutcome,
-                "EnvOperationReceipt_Copy{Copy: copyFaultControlOutcome(operation.OperationId, outcome)}"));
+            controlSource
+                .replace("\"log/slog\"", "\"log/slog\"\n\t\"strconv\"")
+                .replace(
+                    controlOutcome,
+                    "EnvOperationReceipt_Copy{Copy: copyFaultControlOutcome(strconv.FormatInt(reference, 10), outcome)}"));
     Path injector = temp.resolve("copy_fault.go");
     try (var resource = getClass().getResourceAsStream("environment/copy_fault.go.txt")) {
       assertNotNull(resource);
@@ -1441,14 +1490,15 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
     return DaemonBinary.build(repo, temp.resolve("fault-target").resolve(executable), overlay);
   }
 
-  private Environment createEnvironment(HttpClient http, URI studio, String token, String name)
-      throws Exception {
-    return createEnvironment(http, studio, token, name, Map.of());
+  private static Long responseId(JsonNode response, String field) {
+    JsonNode value = response.path(field);
+    assertTrue(value.isString(), response.toString());
+    return DecimalLongs.parsePositive(value.asText(), field);
   }
 
-  private Environment createEnvironment(
-      HttpClient http, URI studio, String token, String name, Map<String, Object> daemonConfig)
+  private Environment createEnvironment(HttpClient http, URI studio, String token, String name)
       throws Exception {
+
     HttpRequest request =
         HttpRequest.newBuilder(studio.resolve("/api/platform/environments"))
             .timeout(Duration.ofSeconds(15))
@@ -1457,42 +1507,85 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
             .header("Content-Type", "application/json")
             .POST(
                 HttpRequest.BodyPublishers.ofString(
-                    mapper.writeValueAsString(Map.of("name", name, "daemonConfig", daemonConfig))))
+                    mapper.writeValueAsString(Map.of("name", name, "daemonConfig", Map.of()))))
             .build();
     HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
     assertEquals(201, response.statusCode(), response.body());
     var json = mapper.readTree(response.body());
-    return new Environment(
-        EnvironmentId.parse(json.path("id").asText()), json.path("version").asText());
+    return new Environment(EnvironmentId.of(responseId(json, "id")), json.path("version").asText());
   }
 
-  private DaemonBinary.BoundCard bind(
-      HttpClient http, URI studio, String token, Environment environment) throws Exception {
-    return DaemonBinary.bind(
-        http,
-        studio,
-        StudioBrowserSession.COOKIE + "=" + token,
-        environment.id().value().toString(),
-        environment.version());
+  private void bind(
+      HttpClient http,
+      URI studio,
+      String token,
+      Environment environment,
+      Path binary,
+      Path cardRoot,
+      Path workdir)
+      throws Exception {
+    var request =
+        HttpRequest.newBuilder(
+                studio.resolve("/api/platform/environments/" + environment.id() + "/bind-codes"))
+            .timeout(Duration.ofSeconds(15))
+            .header("Origin", studio.toString())
+            .header("Cookie", StudioBrowserSession.COOKIE + "=" + token)
+            .header("Content-Type", "application/json")
+            .POST(
+                HttpRequest.BodyPublishers.ofString(
+                    mapper.writeValueAsString(Map.of("expectedVersion", environment.version()))))
+            .build();
+    var response = http.send(request, HttpResponse.BodyHandlers.ofString());
+    assertEquals(200, response.statusCode(), "Studio did not issue a binding code");
+    String code = mapper.readTree(response.body()).path("code").asText();
+    assertFalse(code.isBlank(), "Studio returned an empty binding code");
+    var builder =
+        daemonCommand(
+            workdir,
+            "bind.log",
+            binary.toString(),
+            "daemon",
+            "bind",
+            "--studio",
+            studio.toString(),
+            "--env",
+            selector(environment),
+            "--card-root",
+            cardRoot.toString());
+    try (var binding = new DaemonProcess(builder.start())) {
+      try (var input = binding.process().getOutputStream()) {
+        input.write((code + "\n").getBytes(StandardCharsets.UTF_8));
+      }
+      assertTrue(binding.process().waitFor(15, TimeUnit.SECONDS), "kk-cli daemon bind timed out");
+      assertEquals(0, binding.process().exitValue(), "kk-cli daemon bind failed");
+    }
+  }
+
+  private String selector(Environment environment) {
+    return studioIdentity.deploymentId() + "." + environment.id();
   }
 
   private DaemonProcess startDaemon(
       Path binary, Environment environment, Path cardRoot, Path workdir) throws IOException {
-    ProcessBuilder builder =
-        new ProcessBuilder(
-            binary.toString(),
-            "daemon",
-            "start",
-            environment.id().value().toString(),
-            "--card-root",
-            cardRoot.toAbsolutePath().toString());
-    builder.directory(workdir.toFile());
+    return new DaemonProcess(
+        daemonCommand(
+                workdir,
+                "daemon.log",
+                binary.toString(),
+                "daemon",
+                "start",
+                selector(environment),
+                "--card-root",
+                cardRoot.toString())
+            .start());
+  }
+
+  private static ProcessBuilder daemonCommand(Path workdir, String log, String... command) {
+    ProcessBuilder builder = new ProcessBuilder(command).directory(workdir.toFile());
     builder.environment().put("HOME", workdir.toString());
     builder.environment().put("USERPROFILE", workdir.toString());
     builder.environment().remove("GODEBUG");
-    Path log = workdir.resolve("daemon.log");
-    builder.redirectErrorStream(true).redirectOutput(log.toFile());
-    return new DaemonProcess(builder.start());
+    return builder.redirectErrorStream(true).redirectOutput(workdir.resolve(log).toFile());
   }
 
   private void awaitReady(EnvironmentId environment) throws Exception {
@@ -1525,10 +1618,6 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
             + environment);
   }
 
-  private Seed seedRunningShell(Long environment, Long space) {
-    return seedRunningShell(environment, space, "/workspace");
-  }
-
   private Seed seedRunningShell(Long environment, Long space, String cwd) {
     return seedRunningShell(environment, space, cwd, null);
   }
@@ -1544,7 +1633,6 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
     Long invocationId = nextId();
     Long controlId = nextId();
     Long parentExecutionId = nextId();
-    Long remoteId = nextId();
     Long agentId =
         jdbc.queryForObject(
             "select id from agent where owner_user_id = ? and name = 'default-assistant'",
@@ -1554,7 +1642,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
         jdbc.queryForObject("select owner_user_id from agent where id = ?", Long.class, agentId);
     var defaultSettings = StoreTestSupport.branchSettings();
     var settings = new BranchSettings(agentId, defaultSettings.execution());
-    var binding = shellBinding(environment);
+    var binding = shellBinding(environment, cwd);
     var now = StoreTestSupport.T1;
     var invocation =
         new ToolInvocation(
@@ -1571,7 +1659,8 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
             null,
             null,
             now,
-            now);
+            now,
+            null);
     UUID ownerLease = UUID.randomUUID();
     store.transaction(
         tx -> {
@@ -1607,13 +1696,13 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
                   null,
                   null);
           tx.entries().insert(new Entry(userEntryId, sessionId, turnStartId, userPayload, now));
-          String modelName = UUID.randomUUID().toString();
+          Long modelRef = nextId();
           ModelRequestSpec requestSpec =
               ModelRequestSpecTestSupport.spec(
                   ProviderType.OPENAI,
                   new ModelDescriptor(
-                      UUID.randomUUID().toString(),
-                      modelName,
+                      nextId(),
+                      modelRef,
                       "test-model",
                       Set.of(ModelInputModality.TEXT),
                       true,
@@ -1641,7 +1730,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
                   .assistantPayload(
                       response,
                       requestSpec.toolBindings(),
-                      ModelSelection.model(modelName, "default"),
+                      ModelSelection.model(modelRef, "default"),
                       now,
                       null);
           tx.entries()
@@ -1652,7 +1741,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
                       threadId, sessionId, userEntryId, 1, 0, StoreTestSupport.T0, now));
           ModelInvocation model =
               new ModelInvocation(
-                  UUID.randomUUID(),
+                  nextId(),
                   threadId,
                   turnStartId,
                   userEntryId,
@@ -1695,7 +1784,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
         cwd,
         ADMIN_ID);
     return new Seed(
-        sessionId, threadId, invocationId, controlId, parentExecutionId, remoteId, ownerLease, cwd);
+        sessionId, threadId, invocationId, controlId, parentExecutionId, ownerLease, cwd);
   }
 
   private void claimToolWork(Seed seed, Long environment) {
@@ -1738,17 +1827,26 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
               null,
               null,
               tx.tools().find(seed.invocationId()).orElseThrow().turnStartEntryId());
-          ExecutionExitLedger.register(
-              tx,
-              seed.remoteId(),
-              seed.threadId(),
-              seed.invocationId(),
-              1,
-              claim.leaseToken(),
-              ExecutionExitKind.REMOTE,
-              seed.parentExecutionId(),
-              EnvironmentId.of(environment));
           return null;
+        });
+  }
+
+  private Long registerProcessPeer(Seed seed, EnvironmentId source) {
+    // A new process needs a new execution ID; repeating an INVOKE ID replays its terminal frame.
+    return store.transaction(
+        tx -> {
+          tx.threads().lock(seed.threadId()).orElseThrow();
+          return ExecutionExitLedger.registerCapability(
+                  tx,
+                  nextId(),
+                  seed.threadId(),
+                  seed.invocationId(),
+                  1,
+                  seed.ownerLease(),
+                  seed.parentExecutionId(),
+                  source,
+                  EnvironmentCapabilityIds.PROCESS_EXEC.value())
+              .executionId();
         });
   }
 
@@ -1774,55 +1872,44 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       Seed seed,
       String command)
       throws Exception {
-    var execution = new Execution(seed.remoteId(), seed.controlId(), seed.cwd());
-    var request =
-        new EnvironmentCapabilityExecutionRequest(
-            EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.PROCESS_EXEC),
-            new EnvironmentCapabilityCall(
-                UUID.randomUUID().toString(),
-                mapper.writeValueAsString(
-                    Map.of(
-                        "command",
-                        shellQuote(binary.toAbsolutePath().toString())
-                            + " env exec "
-                            + target.value()
-                            + " --cwd "
-                            + shellQuote(workdir.toString())
-                            + " -- sh -c "
-                            + shellQuote(command),
-                        "workdir",
-                        sourceWorkdir.toAbsolutePath().toString()))),
-            Duration.ofSeconds(90),
-            execution);
-    var done = new CompletableFuture<CapabilityOutcome>();
-    daemonServer.invoke(
+    return invokeCliProcessExecAsync(
         source,
-        request,
-        new EnvironmentCapabilityExecutionListener() {
-          @Override
-          public void onComplete(EnvironmentCapabilityResult result) {
-            done.complete(new CapabilityOutcome(result, null));
-          }
+        binary,
+        sourceWorkdir,
+        seed,
+        registerProcessPeer(seed, source),
+        envExecArgs(target, workdir, command));
+  }
 
-          @Override
-          public void onError(Throwable error) {
-            done.complete(new CapabilityOutcome(null, error));
-          }
-
-          @Override
-          public void onExitConfirmed() {}
-        });
-    return done;
+  private static String envExecArgs(EnvironmentId target, Path workdir, String command) {
+    return "env exec "
+        + target
+        + " --cwd "
+        + shellQuote(workdir.toString())
+        + " -- sh -c "
+        + shellQuote(command);
   }
 
   private CapabilityOutcome invokeCliProcessExec(
       EnvironmentId environment, Path binary, Path workdir, Seed seed, String args)
       throws Exception {
+    return invokeCliProcessExecAsync(
+            environment, binary, workdir, seed, registerProcessPeer(seed, environment), args)
+        .get(100, TimeUnit.SECONDS);
+  }
+
+  private CompletableFuture<CapabilityOutcome> invokeCliProcessExecAsync(
+      EnvironmentId environment,
+      Path binary,
+      Path workdir,
+      Seed seed,
+      Long executionId,
+      String args) {
     var request =
         new EnvironmentCapabilityExecutionRequest(
             EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.PROCESS_EXEC),
             new EnvironmentCapabilityCall(
-                UUID.randomUUID().toString(),
+                executionId.toString(),
                 mapper.writeValueAsString(
                     Map.of(
                         "command",
@@ -1830,7 +1917,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
                         "workdir",
                         workdir.toAbsolutePath().toString()))),
             Duration.ofSeconds(90),
-            new Execution(seed.remoteId(), seed.controlId(), seed.cwd()));
+            new Execution(executionId, seed.controlId(), seed.cwd()));
     var done = new CompletableFuture<CapabilityOutcome>();
     daemonServer.invoke(
         environment,
@@ -1849,7 +1936,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
           @Override
           public void onExitConfirmed() {}
         });
-    return done.get(100, TimeUnit.SECONDS);
+    return done;
   }
 
   private long countDirectories(Path path) throws IOException {
@@ -1868,9 +1955,8 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       Path targetFile,
       Seed seed)
       throws Exception {
-    String command =
-        shellQuote(binary.toAbsolutePath().toString())
-            + " --json env cp --from "
+    String args =
+        "--json env cp --from "
             + from.value()
             + " --to "
             + to.value()
@@ -1878,36 +1964,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
             + shellQuote(sourceFile.toAbsolutePath().toString())
             + " --dst "
             + shellQuote(targetFile.toAbsolutePath().toString());
-    var execution = new Execution(seed.remoteId(), seed.controlId(), seed.cwd());
-    var request =
-        new EnvironmentCapabilityExecutionRequest(
-            EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.PROCESS_EXEC),
-            new EnvironmentCapabilityCall(
-                UUID.randomUUID().toString(),
-                mapper.writeValueAsString(
-                    Map.of(
-                        "command", command, "workdir", sourceWorkdir.toAbsolutePath().toString()))),
-            Duration.ofSeconds(90),
-            execution);
-    var done = new CompletableFuture<CapabilityOutcome>();
-    daemonServer.invoke(
-        source,
-        request,
-        new EnvironmentCapabilityExecutionListener() {
-          @Override
-          public void onComplete(EnvironmentCapabilityResult result) {
-            done.complete(new CapabilityOutcome(result, null));
-          }
-
-          @Override
-          public void onError(Throwable error) {
-            done.complete(new CapabilityOutcome(null, error));
-          }
-
-          @Override
-          public void onExitConfirmed() {}
-        });
-    return done.get(100, TimeUnit.SECONDS);
+    return invokeCliProcessExec(source, binary, sourceWorkdir, seed, args);
   }
 
   private void awaitMarker(Path marker) throws Exception {
@@ -1963,9 +2020,13 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
   private Set<Long> environmentOperationIds(Seed seed, String kind) {
     return Set.copyOf(
         jdbc.query(
-            "select execution_id from harness_env_operation_exit where source_execution_id = ? and kind = ?",
+            """
+            select o.execution_id from harness_env_operation_exit o
+            join harness_execution_exit f on f.execution_id = o.execution_id
+            where f.parent_execution_id = ? and o.kind = ?
+            """,
             (rs, rowNum) -> rs.getObject("execution_id", Long.class),
-            seed.remoteId(),
+            seed.parentExecutionId(),
             kind));
   }
 
@@ -2000,7 +2061,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
 
   private ReceiptReply awaitReceiptReply(
       ConcurrentLinkedQueue<ReceiptReply> replies,
-      String operationId,
+      Long operationId,
       Predicate<EnvOperationReceipt> outcomePredicate)
       throws Exception {
     long deadline = System.nanoTime() + Duration.ofSeconds(20).toNanos();
@@ -2033,6 +2094,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
     return store.readSnapshot(
         tx ->
             tx.exits().loadRemote(seed.invocationId(), 1).stream()
+                .filter(fact -> fact.capability() == null)
                 .filter(fact -> environment.equals(fact.environmentId()))
                 .filter(fact -> fact.state() == ExecutionExitState.REMOTE_ACKNOWLEDGED)
                 .count());
@@ -2062,7 +2124,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
     }
   }
 
-  private ToolBinding shellBinding(Long environment) {
+  private ToolBinding shellBinding(Long environment, String cwd) {
     var descriptor =
         new ToolDescriptor(
             "shell",
@@ -2076,7 +2138,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
         EnvironmentSupport.REQUIRED,
         EnvironmentId.of(environment),
         "source",
-        (EnvironmentId.of(environment)) == null ? null : "/workspace");
+        cwd);
   }
 
   private boolean hasAcknowledgedRemote(Seed seed, EnvironmentId environment) {
@@ -2090,7 +2152,11 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
   }
 
   private long remoteFactCount(Seed seed) {
-    return store.readSnapshot(tx -> tx.exits().loadRemote(seed.invocationId(), 1).size());
+    return store.readSnapshot(
+        tx ->
+            tx.exits().loadRemote(seed.invocationId(), 1).stream()
+                .filter(fact -> fact.capability() == null)
+                .count());
   }
 
   private void assertRemoteExit(Seed seed, EnvironmentId environment, ExecutionExitState expected)
@@ -2107,10 +2173,8 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
         "expected " + expected + " receipt for target " + environment);
   }
 
-  private void registerExecution(Seed seed, Long environment) {
-    var fact = store.readSnapshot(tx -> tx.exits().find(seed.remoteId()).orElseThrow());
-    assertEquals(environment, fact.environmentId().value());
-    assertEquals(seed.parentExecutionId(), fact.parentExecutionId());
+  private Long operationSource(Long operationId) {
+    return envOperationLedger.find(operationId).orElseThrow().key().getSourceExecutionId();
   }
 
   private static String shellQuote(String value) {
@@ -2129,7 +2193,6 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       Long invocationId,
       Long controlId,
       Long parentExecutionId,
-      Long remoteId,
       UUID ownerLease,
       String cwd) {}
 
