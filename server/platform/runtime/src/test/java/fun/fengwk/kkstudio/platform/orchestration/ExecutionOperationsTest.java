@@ -5,13 +5,21 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.transaction.PlatformTransactionManager;
 import tools.jackson.databind.ObjectMapper;
@@ -31,6 +39,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.PluginTransfer;
 import fun.fengwk.kkstudio.platform.daemon.protocol.PluginTransferPhase;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessExecutionLookup;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
@@ -44,6 +53,7 @@ import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.ExecutionRequest;
 
 import java.time.Clock;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -317,6 +327,105 @@ class ExecutionOperationsTest {
 
     assertTrue(result.hasResultJson());
     assertEquals(ENVIRONMENT + ":" + EXECUTION + ":" + TURN + ":not-started", observed.get());
+  }
+
+  @ParameterizedTest
+  @CsvSource({"EXEC,EXITED,17,exec", "COPY,NOT_STARTED,,file"})
+  void statusKeepsFailureReceiptWhenGrantRevocationsFail(
+      Kind kind, String outcome, Long exitCode, String stream) {
+    var execution = lookup.find(EXECUTION).orElseThrow();
+    var ledger = mock(PostgresqlEnvOperationLedger.class);
+    var grants = mock(RelayGrants.class);
+    var service =
+        new EnvironmentExecutionService(
+            ledger,
+            grants,
+            json,
+            access,
+            Clock.systemUTC(),
+            mock(EnvironmentRegistry.class),
+            mock(PlatformTransactionManager.class));
+    Long id = nextId();
+    Long host = nextId();
+    Long reader = kind == Kind.COPY ? nextId() : null;
+    var instance = new UUID(0, 1);
+    var key =
+        EnvOperationKey.newBuilder()
+            .setOperationId(id)
+            .setKind(kind)
+            .setSourceExecutionId(EXECUTION)
+            .setControlId(TURN)
+            .build();
+    var reference = new EnvironmentExecutionService.Reference(id, null);
+    when(ledger.visible(id))
+        .thenReturn(
+            Optional.of(
+                new PostgresqlEnvOperationLedger.Operation(
+                    key, ENVIRONMENT, reader, host, instance, null, null, "hash")));
+    assertEquals(
+        new EnvironmentExecutionService.Status(id, null, null),
+        service.status(kind, execution, EXECUTION, reference));
+    when(ledger.visible(id))
+        .thenReturn(
+            Optional.of(
+                new PostgresqlEnvOperationLedger.Operation(
+                    key, ENVIRONMENT, reader, host, instance, outcome, exitCode, "hash")));
+    assertEquals(
+        EnvironmentExecutionService.Rejection.FORBIDDEN,
+        service.status(kind, execution, nextId(), reference));
+    verifyNoInteractions(grants);
+
+    var writer = mock(Daemon.class);
+    when(writer.instanceId()).thenReturn(instance);
+    when(grants.readyDaemon(host)).thenReturn(writer);
+    doThrow(DomainException.unavailable("DAEMON_GRANT_UNAVAILABLE", "writer-detail-marker"))
+        .when(grants)
+        .revokeOperation(host, instance, EXECUTION, id, stream);
+    var readerInstance = new UUID(0, 2);
+    if (reader != null) {
+      var daemon = mock(Daemon.class);
+      when(daemon.instanceId()).thenReturn(readerInstance);
+      when(daemon.environmentId()).thenReturn(reader);
+      when(grants.readyDaemon(reader)).thenReturn(daemon);
+      doThrow(DomainException.unavailable("DAEMON_GRANT_UNAVAILABLE", "reader-detail-marker"))
+          .when(grants)
+          .revokeOperation(reader, readerInstance, EXECUTION, id, stream);
+    }
+    var logger = (Logger) LoggerFactory.getLogger(EnvironmentExecutionService.class);
+    var logs = new ListAppender<ILoggingEvent>();
+    logs.start();
+    logger.addAppender(logs);
+    try {
+      assertEquals(
+          new EnvironmentExecutionService.Status(id, outcome, exitCode),
+          service.status(kind, execution, EXECUTION, reference));
+    } finally {
+      logger.detachAppender(logs);
+      logs.stop();
+    }
+    var endpoints = new HashSet<String>();
+    endpoints.add("environmentId=" + host);
+    if (reader != null) {
+      endpoints.add("environmentId=" + reader);
+    }
+    var warnings = logs.list.stream().filter(event -> event.getLevel() == Level.WARN).toList();
+    assertEquals(endpoints.size(), warnings.size());
+    for (var warning : warnings) {
+      assertTrue(warning.getThrowableProxy() == null);
+      var message = warning.getFormattedMessage();
+      assertFalse(message.contains("detail-marker"));
+      var fields = List.of(message.split("\\s+"));
+      assertTrue(fields.contains("operationId=" + id));
+      assertTrue(fields.contains("reason=DAEMON_GRANT_UNAVAILABLE"));
+      var environments =
+          fields.stream().filter(field -> field.startsWith("environmentId=")).toList();
+      assertEquals(1, environments.size());
+      assertTrue(endpoints.remove(environments.getFirst()));
+    }
+    verify(grants).revokeOperation(host, instance, EXECUTION, id, stream);
+    if (reader != null) {
+      verify(grants).revokeOperation(reader, readerInstance, EXECUTION, id, stream);
+    }
   }
 
   @Test
