@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.studio;
 
 import static fun.fengwk.kkstudio.studio.ChatSpaceTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -31,15 +32,6 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.ObjectMapper;
 
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceBranchCreateDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleDraftDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleRunDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleTargetDTO;
-import fun.fengwk.kkstudio.studio.dto.ScheduleTriggerDTO;
-import fun.fengwk.kkstudio.studio.schedule.ScheduleRunOutcome;
-import fun.fengwk.kkstudio.studio.schedule.ScheduleTargetType;
-import fun.fengwk.kkstudio.studio.schedule.ScheduleTriggerFrequency;
-import fun.fengwk.kkstudio.studio.schedule.ScheduleTriggerType;
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.id.IdGenerator;
@@ -90,7 +82,6 @@ import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationAdmission;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationGuard;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMergeRuntimeQuery;
@@ -112,12 +103,20 @@ import fun.fengwk.kkstudio.platform.harness.store.PublicThreadHistoryQuery;
 import fun.fengwk.kkstudio.platform.harness.task.HarnessAccessRevocationListener;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
-import fun.fengwk.kkstudio.platform.orchestration.SessionDeletionOrchestrator;
 import fun.fengwk.kkstudio.platform.orchestration.SessionDirectoryProbe;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceDirectoryInputs;
 import fun.fengwk.kkstudio.platform.orchestration.WorkspaceMergeMaterials;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceBranchCreateDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleDraftDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleRunDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleTargetDTO;
+import fun.fengwk.kkstudio.studio.dto.ScheduleTriggerDTO;
+import fun.fengwk.kkstudio.studio.schedule.ScheduleRunOutcome;
+import fun.fengwk.kkstudio.studio.schedule.ScheduleTargetType;
+import fun.fengwk.kkstudio.studio.schedule.ScheduleTriggerFrequency;
+import fun.fengwk.kkstudio.studio.schedule.ScheduleTriggerType;
 import fun.fengwk.kkstudio.work.DurableWorkStore;
 
 import java.sql.Connection;
@@ -194,8 +193,7 @@ class ChatSpaceOperationAdmissionPostgresTest {
         HarnessTurnAuthorization.class,
         TurnStartProbe.class,
         ThreadOperationAdmission.class,
-        WorkspaceMergeRuntimeQuery.class,
-        SessionDeletionOrchestrator.class);
+        WorkspaceMergeRuntimeQuery.class);
     JdbcTransactionManager transactionManager = new JdbcTransactionManager(dataSource);
     context.registerBean(ExecutionLookup.class, () -> mock(ExecutionLookup.class));
     context.registerBean(IdGenerator.class, () -> ChatSpaceTestIds::nextId);
@@ -397,7 +395,7 @@ class ChatSpaceOperationAdmissionPostgresTest {
     assertEquals(0, guard.calls.get());
 
     Long member = user("guard-member");
-    spaces.putMember(f.actor(), f.spaceId(), member, Role.MEMBER);
+    spaces.putMember(f.actor(), f.spaceId(), member);
     DomainException unsharedAgentError =
         assertThrows(
             DomainException.class,
@@ -547,7 +545,7 @@ class ChatSpaceOperationAdmissionPostgresTest {
   }
 
   @Test
-  void occupiedTargetBlocksScheduledRunAndSessionDeletionUntilReleased() {
+  void occupiedTargetBlocksNewScheduledRunButAllowsReplay() {
     Fixture f = fixture("schedule-delete");
     var draft =
         new ChatSpaceScheduleDraftDTO(
@@ -568,16 +566,6 @@ class ChatSpaceOperationAdmissionPostgresTest {
             new ChatSpaceScheduleTargetDTO(
                 ScheduleTargetType.CONTINUE, f.threadId(), null, null, null, null));
     var schedule = schedules().create(f.actor(), f.spaceId(), UUID.randomUUID(), draft);
-    var scheduledSessions = context.getBean(ChatSpaceSessions.class);
-    assertEquals(
-        "SESSION_SCHEDULE_TARGET",
-        assertThrows(
-                DomainException.class,
-                () ->
-                    scheduledSessions.remove(
-                        f.actor(), f.spaceId(), new ChatSpaceSessions.Remove(f.sessionId(), null)))
-            .reason());
-
     var dispatcher = context.getBean(ChatSpaceScheduleDispatcher.class);
     UUID runKey = UUID.randomUUID();
     ChatSpaceScheduleRunDTO acceptedRun =
@@ -592,34 +580,11 @@ class ChatSpaceOperationAdmissionPostgresTest {
     assertEquals(ScheduleRunOutcome.NOT_SUBMITTED, rejectedRun.result());
     assertEquals(OCCUPANCY_REASON, rejectedRun.reason());
     assertEquals(commandsBefore, commandCount(f.threadId()));
-
-    Fixture other = fixture("delete");
-    guard.occupied.add(other.threadId());
-    var sessions = context.getBean(ChatSpaceSessions.class);
-    DomainException deleteConflict =
-        assertThrows(
-            DomainException.class,
-            () ->
-                sessions.remove(
-                    other.actor(),
-                    other.spaceId(),
-                    new ChatSpaceSessions.Remove(other.sessionId(), null)));
-    assertEquals(OCCUPANCY_REASON, deleteConflict.reason());
-    assertTrue(placementExists(other.sessionId()));
-
-    guard.occupied.remove(other.threadId());
-    sessions.remove(
-        other.actor(), other.spaceId(), new ChatSpaceSessions.Remove(other.sessionId(), null));
-    assertTrue(placementExists(other.sessionId()));
-    assertTrue(
-        sessions.trash(other.actor(), other.spaceId(), null, 20).stream()
-            .anyMatch(item -> item.sessionId().equals(other.sessionId())));
   }
 
   @Test
-  void pendingTrashMoveExcludesKnownThreadAdmissionOnAnotherConnection() throws Exception {
-    var f = fixture("trash-race");
-    var sessions = context.getBean(ChatSpaceSessions.class);
+  void pendingPlacementDeletionExcludesKnownThreadAdmissionOnAnotherConnection() throws Exception {
+    var f = fixture("placement-race");
     var moved = new CompletableFuture<Integer>();
     var commit = new CountDownLatch(1);
     try (var pool = Executors.newFixedThreadPool(2)) {
@@ -628,10 +593,9 @@ class ChatSpaceOperationAdmissionPostgresTest {
               () ->
                   tx.executeWithoutResult(
                       status -> {
-                        sessions.remove(
-                            f.actor(),
-                            f.spaceId(),
-                            new ChatSpaceSessions.Remove(f.sessionId(), null));
+                        jdbc.sql("delete from space_session where session_id = ?")
+                            .param(f.sessionId())
+                            .update();
                         moved.complete(
                             jdbc.sql("select pg_backend_pid()").query(Integer.class).single());
                         await(commit);
@@ -653,6 +617,7 @@ class ChatSpaceOperationAdmissionPostgresTest {
         removal.get(10, TimeUnit.SECONDS);
         var denied = assertInstanceOf(DomainException.class, start.get(10, TimeUnit.SECONDS));
         assertEquals("RESOURCE_NOT_FOUND", denied.reason());
+        assertFalse(placementExists(f.sessionId()));
       } finally {
         commit.countDown();
       }
@@ -778,11 +743,10 @@ class ChatSpaceOperationAdmissionPostgresTest {
     jdbc.sql(
             """
             insert into space_session
-              (space_id, group_id, position, session_id, environment_id, workspace_mode, cwd, created_by_user_id)
-            values (:space, :group, 0, :session, :environment, 'EXISTING', '/pinned', :actor)
+              (space_id, folder_id, position, session_id, environment_id, workspace_mode, cwd, created_by_user_id)
+            values (:space, null, 0, :session, :environment, 'EXISTING', '/pinned', :actor)
             """)
         .param("space", spaceId)
-        .param("group", ChatSpaceGroups.root(jdbc, spaceId))
         .param("session", sessionId)
         .param("environment", environmentId)
         .param("actor", actor)

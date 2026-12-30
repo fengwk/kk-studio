@@ -39,18 +39,6 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
-import fun.fengwk.kkstudio.studio.ChatSpaceCreations.CheckoutIntent;
-import fun.fengwk.kkstudio.studio.ChatSpaceCreations.Kind;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceBranchCreateDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleDraftDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleTargetDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreateDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreatedDTO;
-import fun.fengwk.kkstudio.studio.dto.ScheduleTriggerDTO;
-import fun.fengwk.kkstudio.studio.schedule.ScheduleRunOutcome;
-import fun.fengwk.kkstudio.studio.schedule.ScheduleTargetType;
-import fun.fengwk.kkstudio.studio.schedule.ScheduleTriggerFrequency;
-import fun.fengwk.kkstudio.studio.schedule.ScheduleTriggerType;
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.id.IdGenerator;
@@ -115,7 +103,6 @@ import fun.fengwk.kkstudio.platform.harness.local.LocalTurnPreparation;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlWorkspaceVersions;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
-import fun.fengwk.kkstudio.platform.orchestration.SessionDeletionOrchestrator;
 import fun.fengwk.kkstudio.platform.orchestration.SessionDirectoryProbe;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceDirectoryInputs;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsChangeNotifier;
@@ -134,6 +121,18 @@ import fun.fengwk.kkstudio.platform.storage.service.StorageFileGrants;
 import fun.fengwk.kkstudio.platform.storage.service.StorageObjectCleanupService;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceiptService;
+import fun.fengwk.kkstudio.studio.ChatSpaceCreations.CheckoutIntent;
+import fun.fengwk.kkstudio.studio.ChatSpaceCreations.Kind;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceBranchCreateDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleDraftDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleTargetDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreateDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreatedDTO;
+import fun.fengwk.kkstudio.studio.dto.ScheduleTriggerDTO;
+import fun.fengwk.kkstudio.studio.schedule.ScheduleRunOutcome;
+import fun.fengwk.kkstudio.studio.schedule.ScheduleTargetType;
+import fun.fengwk.kkstudio.studio.schedule.ScheduleTriggerFrequency;
+import fun.fengwk.kkstudio.studio.schedule.ScheduleTriggerType;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -268,7 +267,6 @@ class ChatSpaceCreationReplayPostgresTest {
         SessionCwdProbe.class,
         SessionDirectoryProbe.class,
         HarnessCommandAcceptanceOrchestrator.class,
-        SessionDeletionOrchestrator.class,
         StorageBlobRepository.class,
         StorageFileGrantRepository.class,
         StorageFileGrants.class,
@@ -361,10 +359,6 @@ class ChatSpaceCreationReplayPostgresTest {
         finish.countDown();
       }
       var created = first.get(10, TimeUnit.SECONDS);
-      var trash = context.getBean(ChatSpaceSessions.class);
-      trash.removeCurrent(actor, space, created.sessionId());
-      assertNotFound(() -> sessions.create(actor, space, key, request));
-      trash.restore(actor, space, new ChatSpaceSessions.Restore(created.sessionId(), null));
       var replay = sessions.create(actor, space, key, request);
       assertEquals(created, replay);
       var reserved = target(key, "ACCEPTED");
@@ -535,7 +529,7 @@ class ChatSpaceCreationReplayPostgresTest {
   }
 
   @Test
-  void forkRecoversLostHostReplyRetainsFormalFileAndHonorsTrashAndTombstone() {
+  void forkRecoversLostHostReplyRetainsFormalFileAndHonorsTombstone() {
     var source = sourceWithFile(WorkspaceMode.EXISTING);
     Long destination = context.getBean(ChatSpaceService.class).create(actor, "Destination").id();
     var key = UUID.randomUUID();
@@ -567,24 +561,14 @@ class ChatSpaceCreationReplayPostgresTest {
         List.of(source.created().sessionId(), created.sessionId()), fileHolders(source.blob()));
     assertEquals(2, blobCount(source.blob()));
     assertIdle(created.threadId());
-    var trash = context.getBean(ChatSpaceSessions.class);
-    trash.removeCurrent(actor, destination, created.sessionId());
     assertEquals(reserved, target(key, "ACCEPTED"));
-    assertNotFound(() -> forks.create(actor, destination, key, request));
-    trash.restore(actor, destination, new ChatSpaceSessions.Restore(created.sessionId(), null));
     assertEquals(created, forks.create(actor, destination, key, request));
     assertEquals(2, blobCount(source.blob()));
-    trash.removeCurrent(actor, destination, created.sessionId());
-    var confirmation = trash.prepareDelete(actor, destination, created.sessionId()).confirmation();
-    trash.deletePermanently(
-        actor,
-        destination,
-        new ChatSpaceSessions.ConfirmedDelete(created.sessionId(), confirmation));
+    tx.executeWithoutResult(
+        status ->
+            context.getBean(ChatSpaceCreations.class).markDeleted(List.of(created.sessionId())));
     assertEquals(reserved, target(key, "DELETED"));
     assertNotFound(() -> forks.create(actor, destination, key, request));
-    assertNoPlacement(reserved);
-    assertEquals(List.of(source.created().sessionId()), fileHolders(source.blob()));
-    assertEquals(1, blobCount(source.blob()));
     assertEquals(
         Optional.of(source.blob()),
         context.getBean(StorageFileGrants.class).resolve(source.token()));
@@ -802,10 +786,6 @@ class ChatSpaceCreationReplayPostgresTest {
     assertEquals(List.of(source.created().sessionId()), fileHolders(source.blob()));
     assertEquals(1, blobCount(source.blob()));
     harness.stopRoot(receipt.threadId());
-    var trash = context.getBean(ChatSpaceSessions.class);
-    trash.removeCurrent(actor, space, receipt.sessionId());
-    assertNotFound(() -> sessions.branch(actor, space, source.created().threadId(), key, request));
-    trash.restore(actor, space, new ChatSpaceSessions.Restore(receipt.sessionId(), null));
     assertEquals(receipt, sessions.branch(actor, space, source.created().threadId(), key, request));
     assertTrue(harness.getThreadSnapshot(receipt.threadId()).queuedCommands().isEmpty());
     verify(workspace).fork(unresolved, COMMIT);
@@ -872,8 +852,7 @@ class ChatSpaceCreationReplayPostgresTest {
         () -> sessions.branch(actor, space, source.created().threadId(), key, request));
     var reserved = target(key, "PREPARING");
     assertTrue(
-        jdbc.sql(
-                "select checkout_environment_id is null from space_creation where thread_id=?")
+        jdbc.sql("select checkout_environment_id is null from space_creation where thread_id=?")
             .param(reserved.threadId())
             .query(Boolean.class)
             .single());
@@ -1026,9 +1005,7 @@ class ChatSpaceCreationReplayPostgresTest {
         () -> dispatcher.run(actor, space, schedule.id(), request));
     var reserved = target(key, "PREPARING");
     expire(key);
-    jdbc.sql("update schedule set version=version+1 where id=?")
-        .param(schedule.id())
-        .update();
+    jdbc.sql("update schedule set version=version+1 where id=?").param(schedule.id()).update();
     try (var peer = newNode()) {
       assertReason(
           "IDEMPOTENCY_KEY_REUSED",
@@ -1290,14 +1267,11 @@ class ChatSpaceCreationReplayPostgresTest {
     assertEquals(
         0, countRows("select count(*) from harness_session where id=?", target.sessionId()));
     assertEquals(
-        0,
-        countRows(
-            "select count(*) from space_session where session_id=?", target.sessionId()));
+        0, countRows("select count(*) from space_session where session_id=?", target.sessionId()));
     assertEquals(
         0,
         countRows(
-            "select count(*) from space_thread_workspace where thread_id=?",
-            target.threadId()));
+            "select count(*) from space_thread_workspace where thread_id=?", target.threadId()));
   }
 
   private void assertIdle(Long threadId) {

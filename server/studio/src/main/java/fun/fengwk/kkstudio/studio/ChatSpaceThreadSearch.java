@@ -114,7 +114,6 @@ class ChatSpaceThreadSearch {
       return jdbc.sql(
               """
           select i.session_id from space_session i
-          join space_folder g on g.id = i.group_id and g.kind <> 'TRASH'
           where i.space_id = :space limit :max
           """)
           .param("space", space)
@@ -126,10 +125,10 @@ class ChatSpaceThreadSearch {
         jdbc.sql(
                 """
         with recursive subtree as (
-          select id from space_folder where id = :group and space_id = :space and kind = 'NORMAL'
+          select id from space_folder where id = :group and space_id = :space
           union all
-          select g.id from subtree s join space_folder g on g.parent_group_id = s.id
-          where g.space_id = :space and g.kind = 'NORMAL'
+          select g.id from subtree s join space_folder g on g.parent_id = s.id
+          where g.space_id = :space
         )
         select id from subtree limit :max
         """)
@@ -147,7 +146,7 @@ class ChatSpaceThreadSearch {
     }
     return jdbc.sql(
             """
-        select session_id from space_session where space_id = :space and group_id in (:groups)
+        select session_id from space_session where space_id = :space and folder_id in (:groups)
         limit :max
         """)
         .param("space", space)

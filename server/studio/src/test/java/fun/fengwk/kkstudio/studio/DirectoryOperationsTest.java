@@ -58,10 +58,8 @@ class DirectoryOperationsTest {
           List.of(
               operations.sessionMove(),
               operations.groupMove(),
-              operations.trashList(),
               operations.groupCreate(),
-              operations.groupRemove(),
-              operations.trashDelete()));
+              operations.groupRemove()));
   private final EnvironmentId source = EnvironmentId.of(execution.environment());
 
   private ExecutionResult dispatch(String name, List<String> args) {
@@ -124,7 +122,7 @@ class DirectoryOperationsTest {
   }
 
   @Test
-  void missingExecutionPrecedesSyntaxAndRevokedSnapshotNeverReadsTrash() {
+  void missingExecutionPrecedesSyntaxAndRevokedSnapshotNeverMutatesDirectory() {
     assertEquals(
         ExecutionErrorCode.EXECUTION_FORBIDDEN,
         handler
@@ -133,7 +131,8 @@ class DirectoryOperationsTest {
     verifyNoInteractions(lookup);
     when(lookup.find(executionId)).thenReturn(Optional.of(execution)).thenReturn(Optional.empty());
     assertEquals(
-        ExecutionErrorCode.EXECUTION_FORBIDDEN, dispatch("trash.list", List.of()).getErrorCode());
+        ExecutionErrorCode.EXECUTION_FORBIDDEN,
+        dispatch("group.remove", List.of(group.toString())).getErrorCode());
     verify(lookup, times(2)).find(executionId);
     verifyNoInteractions(directory, sessions);
   }
@@ -162,15 +161,5 @@ class DirectoryOperationsTest {
     assertEquals(ExecutionErrorCode.EXECUTION_FORBIDDEN, failed.getErrorCode());
     verify(directory).deleteGroup(execution.actor(), execution.space(), group);
     assertTrue(status.isRollbackOnly());
-  }
-
-  @Test
-  void noTokenOnlyInspectsAndCannotMintAConfirmation() {
-    when(sessions.inspectDelete(execution.actor(), execution.space(), sessionId))
-        .thenReturn(new ChatSpaceSessions.DeleteScope(List.of(), List.of()));
-    var reply = dispatch("trash.delete", List.of(sessionId.toString()));
-    var node = json.readTree(reply.getResultJson());
-    assertTrue(node.get("confirmationRequired").asBoolean());
-    assertTrue(node.get("confirmation") == null);
   }
 }

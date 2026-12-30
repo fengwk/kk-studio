@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.studio;
 
 import org.jspecify.annotations.Nullable;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.SqlArrayValue;
@@ -16,7 +17,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Objects;
-import java.util.stream.Stream;
 
 /** Reads and mutates the raw ChatSpace directory without consulting Harness state. */
 @Service
@@ -26,10 +26,13 @@ public class ChatSpaceDirectory {
   private static final String SESSION_RESOURCE = "session";
 
   private final ChatSpaceService spaces;
+  private final ApplicationEventPublisher events;
   private final IdGenerator ids;
   private final JdbcClient jdbc;
 
-  public ChatSpaceDirectory(ChatSpaceService spaces, JdbcClient jdbc, IdGenerator ids) {
+  public ChatSpaceDirectory(
+      ChatSpaceService spaces, JdbcClient jdbc, IdGenerator ids, ApplicationEventPublisher events) {
+    this.events = events;
     this.spaces = spaces;
     this.jdbc = jdbc;
     this.ids = ids;
@@ -62,38 +65,14 @@ public class ChatSpaceDirectory {
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public Directory list(Long actor, Long spaceId) {
     spaces.requireMember(actor, spaceId);
-    Long root = ChatSpaceGroups.root(jdbc, spaceId);
-    return new Directory(
-        groups(spaceId).stream()
-            .map(
-                group ->
-                    root.equals(group.parentId())
-                        ? new Group(group.id(), null, group.name(), group.position())
-                        : group)
-            .toList(),
-        sessions(spaceId).stream()
-            .map(
-                session ->
-                    root.equals(session.groupId())
-                        ? new Session(
-                            session.id(),
-                            null,
-                            session.position(),
-                            session.environmentId(),
-                            session.workspaceMode(),
-                            session.cwd(),
-                            session.createdByUserId())
-                        : session)
-            .toList());
+    return new Directory(groups(spaceId), sessions(spaceId));
   }
 
   @Transactional(isolation = Isolation.READ_COMMITTED)
   public Group createGroup(Long actor, Long spaceId, CreateGroup request) {
-    spaces.lockDirectoryMember(actor, spaceId);
+    spaces.lockMember(actor, spaceId);
     requireRequest(request);
     Long parent = ChatSpaceGroups.resolve(jdbc, spaceId, request.parentId());
-    lockParents(spaceId, parent, parent, false);
-    ChatSpaceGroups.resolve(jdbc, spaceId, request.parentId());
     var allGroups = groups(spaceId);
     String name = validName(request.name());
     Long id = ids.nextId();
@@ -101,7 +80,7 @@ public class ChatSpaceDirectory {
     try {
       jdbc.sql(
               """
-              insert into space_folder (id, space_id, parent_group_id, name, position)
+              insert into space_folder (id, space_id, parent_id, name, position)
               values (:id, :space, :parent, :name, :position)
               """)
           .param("id", id)
@@ -119,12 +98,11 @@ public class ChatSpaceDirectory {
 
   @Transactional(isolation = Isolation.READ_COMMITTED)
   public void renameGroup(Long actor, Long spaceId, Rename command) {
-    spaces.lockDirectoryMember(actor, spaceId);
+    spaces.lockMember(actor, spaceId);
     Long groupId = command.id();
     if (command.expectedValue() == null) {
       throw DomainException.validation("expectedName", "Original name is required");
     }
-    lockGroups(spaceId, List.of(groupId));
     Group group = requireGroup(groups(spaceId), groupId);
     String name = validName(command.value());
     if (group.name().equals(name)) {
@@ -146,13 +124,11 @@ public class ChatSpaceDirectory {
 
   @Transactional(isolation = Isolation.READ_COMMITTED)
   public void moveGroup(Long actor, Long spaceId, Move command) {
-    spaces.lockDirectoryMember(actor, spaceId);
+    spaces.lockMember(actor, spaceId);
     Long groupId = command.id();
     Long expected = ChatSpaceGroups.resolve(jdbc, spaceId, command.expectedParentId());
     Long parentId = ChatSpaceGroups.resolve(jdbc, spaceId, command.parentId());
-    boolean sameParent = expected.equals(parentId);
-    lockParents(spaceId, expected, parentId, !sameParent);
-    ChatSpaceGroups.resolve(jdbc, spaceId, command.parentId());
+    boolean sameParent = Objects.equals(expected, parentId);
     var allGroups = groups(spaceId);
     Group source = requireGroup(allGroups, groupId);
     requireOriginal(source.parentId(), expected);
@@ -170,7 +146,7 @@ public class ChatSpaceDirectory {
     if (!sameParent) {
       try {
         jdbc.sql(
-                "update space_folder set updated_at = current_timestamp, parent_group_id = :parent where space_id = :space and id = :id")
+                "update space_folder set updated_at = current_timestamp, parent_id = :parent where space_id = :space and id = :id")
             .param("parent", parentId)
             .param("space", spaceId)
             .param("id", groupId)
@@ -186,31 +162,22 @@ public class ChatSpaceDirectory {
 
   @Transactional(isolation = Isolation.READ_COMMITTED)
   public void deleteGroup(Long actor, Long spaceId, Long groupId) {
-    spaces.lockDirectoryMember(actor, spaceId);
-    Group observed = requireGroup(groups(spaceId), groupId);
-    lockParents(spaceId, observed.parentId(), groupId, false);
+    spaces.lockMember(actor, spaceId);
     var allGroups = groups(spaceId);
     Group group = requireGroup(allGroups, groupId);
-    requireOriginal(group.parentId(), observed.parentId());
     boolean hasChildren = allGroups.stream().anyMatch(child -> groupId.equals(child.parentId()));
     boolean hasSessions =
         jdbc.sql(
-                "select exists(select 1 from space_session where space_id = :space and group_id = :group)")
+                "select exists(select 1 from space_session where space_id = :space and folder_id = :group)")
             .param("space", spaceId)
             .param("group", groupId)
             .query(Boolean.class)
             .single();
-    boolean hasSchedules =
-        jdbc.sql(
-                "select exists(select 1 from schedule where space_id = :space and group_id = :group)")
-            .param("space", spaceId)
-            .param("group", groupId)
-            .query(Boolean.class)
-            .single();
-    if (hasChildren || hasSessions || hasSchedules) {
+    if (hasChildren || hasSessions) {
       throw DomainException.conflict(
-          "GROUP_NOT_EMPTY", "The group still contains directory entries or schedule targets");
+          "GROUP_NOT_EMPTY", "The group still contains directory entries");
     }
+    events.publishEvent(new SpaceTargetDeleting(spaceId, groupId));
     var siblings = siblingGroups(allGroups, group.parentId());
     jdbc.sql("delete from space_folder where space_id = :space and id = :id")
         .param("space", spaceId)
@@ -224,16 +191,14 @@ public class ChatSpaceDirectory {
   /** Moves an existing placement without changing any session, environment, or cwd data. */
   @Transactional(isolation = Isolation.READ_COMMITTED)
   public void moveSession(Long actor, Long spaceId, Move command) {
-    spaces.lockDirectoryMember(actor, spaceId);
+    spaces.lockMember(actor, spaceId);
     Long sessionId = command.id();
     Long expected = ChatSpaceGroups.resolve(jdbc, spaceId, command.expectedParentId());
     Long groupId = ChatSpaceGroups.resolve(jdbc, spaceId, command.parentId());
-    lockParents(spaceId, expected, groupId, false);
-    ChatSpaceGroups.resolve(jdbc, spaceId, command.parentId());
     var allSessions = sessions(spaceId);
     Session source = requireSession(allSessions, sessionId);
     requireOriginal(source.groupId(), expected);
-    boolean sameGroup = expected.equals(groupId);
+    boolean sameGroup = Objects.equals(expected, groupId);
     var sourceSessions = siblingSessions(allSessions, expected);
     var destinationSessions = sameGroup ? sourceSessions : siblingSessions(allSessions, groupId);
     sourceSessions.remove(sessionId);
@@ -241,11 +206,10 @@ public class ChatSpaceDirectory {
     if (sameGroup && source.position() == position) {
       return;
     }
-    lockPlacements(spaceId, sessionId, sourceSessions, destinationSessions);
     destinationSessions.add(position, sessionId);
     if (!sameGroup) {
       jdbc.sql(
-              "update space_session set updated_at = current_timestamp, group_id = :group where space_id = :space and session_id = :id")
+              "update space_session set updated_at = current_timestamp, folder_id = :group where space_id = :space and session_id = :id")
           .param("group", groupId)
           .param("space", spaceId)
           .param("id", sessionId)
@@ -258,14 +222,13 @@ public class ChatSpaceDirectory {
 
   private List<Group> groups(Long spaceId) {
     return jdbc.sql(
-            "select id, parent_group_id, name, position from space_folder where space_id = :space and kind = 'NORMAL' order by (parent_group_id = :root) desc, parent_group_id, position, id")
-        .param("root", ChatSpaceGroups.root(jdbc, spaceId))
+            "select id, parent_id, name, position from space_folder where space_id = :space order by parent_id nulls first, position, id")
         .param("space", spaceId)
         .query(
             (rs, row) ->
                 new Group(
                     rs.getObject("id", Long.class),
-                    rs.getObject("parent_group_id", Long.class),
+                    rs.getObject("parent_id", Long.class),
                     rs.getString("name"),
                     rs.getInt("position")))
         .list();
@@ -274,19 +237,17 @@ public class ChatSpaceDirectory {
   private List<Session> sessions(Long spaceId) {
     return jdbc.sql(
             """
-            select session_id, group_id, position, environment_id, workspace_mode, cwd,
+            select session_id, folder_id, position, environment_id, workspace_mode, cwd,
                    created_by_user_id
-            from space_session where space_id = :space and group_id <> :trash
-            order by (group_id = :root) desc, group_id, position, session_id
+            from space_session where space_id = :space
+            order by folder_id nulls first, position, session_id
             """)
-        .param("root", ChatSpaceGroups.root(jdbc, spaceId))
-        .param("trash", ChatSpaceGroups.trash(jdbc, spaceId))
         .param("space", spaceId)
         .query(
             (rs, row) ->
                 new Session(
                     rs.getObject("session_id", Long.class),
-                    rs.getObject("group_id", Long.class),
+                    rs.getObject("folder_id", Long.class),
                     rs.getInt("position"),
                     rs.getObject("environment_id", Long.class),
                     WorkspaceMode.valueOf(rs.getString("workspace_mode")),
@@ -341,15 +302,6 @@ public class ChatSpaceDirectory {
     return ids;
   }
 
-  private void lockGroups(Long spaceId, List<Long> ids) {
-    jdbc.sql(
-            "select id from space_folder where space_id = :space and id in (:ids) order by id for update")
-        .param("space", spaceId)
-        .param("ids", ids)
-        .query(Long.class)
-        .list();
-  }
-
   private void reorderGroups(Long spaceId, @Nullable Long parentId, List<Long> ids) {
     if (ids.isEmpty()) {
       return;
@@ -358,7 +310,7 @@ public class ChatSpaceDirectory {
             """
             update space_folder g set updated_at = current_timestamp, position = o.ordinal - 1
             from unnest(:ids::bigint[]) with ordinality as o(id, ordinal)
-            where g.space_id = :space and g.parent_group_id is not distinct from :parent
+            where g.space_id = :space and g.parent_id is not distinct from :parent
                 and g.id = o.id and g.position <> o.ordinal - 1
             """)
         .param("space", spaceId)
@@ -375,7 +327,7 @@ public class ChatSpaceDirectory {
             """
             update space_session i set updated_at = current_timestamp, position = o.ordinal - 1
             from unnest(:ids::bigint[]) with ordinality as o(id, ordinal)
-            where i.space_id = :space and i.group_id is not distinct from :group
+            where i.space_id = :space and i.folder_id is not distinct from :group
                 and i.session_id = o.id and i.position <> o.ordinal - 1
             """)
         .param("space", spaceId)
@@ -407,40 +359,6 @@ public class ChatSpaceDirectory {
           "DIRECTORY_ANCHOR_CHANGED", "Anchor is not a destination sibling");
     }
     return command.beforeId() == null ? index + 1 : index;
-  }
-
-  void lockParents(Long spaceId, Long first, Long second, boolean cycleGuard) {
-    Long root = ChatSpaceGroups.root(jdbc, spaceId);
-    if (cycleGuard || root.equals(first) || root.equals(second)) {
-      lockGroups(spaceId, List.of(root));
-    }
-    // List locks are separate from their member rows: renaming, or updating the
-    // position of a group that owns another list, does not take that list's lock.
-    for (Long id : Stream.of(first, second).distinct().sorted().toList()) {
-      if (!id.equals(root)) {
-        jdbc.sql(
-                "select true from pg_advisory_xact_lock(hashtextextended('directory-list:' || cast(:id as text), 0))")
-            .param("id", id)
-            .query(Boolean.class)
-            .single();
-      }
-    }
-  }
-
-  private void lockPlacements(
-      Long spaceId, Long moving, List<Long> source, List<Long> destination) {
-    var ids = new ArrayList<Long>();
-    ids.add(moving);
-    ids.addAll(source);
-    if (source != destination) {
-      ids.addAll(destination);
-    }
-    jdbc.sql(
-            "select session_id from space_session where space_id = :space and session_id in (:ids) order by session_id for update")
-        .param("space", spaceId)
-        .param("ids", ids)
-        .query(Long.class)
-        .list();
   }
 
   private static String validName(String requested) {

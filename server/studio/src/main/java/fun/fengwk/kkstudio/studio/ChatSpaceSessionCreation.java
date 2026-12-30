@@ -8,13 +8,6 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import fun.fengwk.kkstudio.studio.ChatSpaceCreations.CheckoutIntent;
-import fun.fengwk.kkstudio.studio.ChatSpaceCreations.Kind;
-import fun.fengwk.kkstudio.studio.ChatSpaceCreations.Reservation;
-import fun.fengwk.kkstudio.studio.ChatSpaceCreations.State;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceBranchCreateDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreateDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreatedDTO;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.common.json.StrictJson;
@@ -52,6 +45,13 @@ import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation.Purpose;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation.Target;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
+import fun.fengwk.kkstudio.studio.ChatSpaceCreations.CheckoutIntent;
+import fun.fengwk.kkstudio.studio.ChatSpaceCreations.Kind;
+import fun.fengwk.kkstudio.studio.ChatSpaceCreations.Reservation;
+import fun.fengwk.kkstudio.studio.ChatSpaceCreations.State;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceBranchCreateDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreateDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreatedDTO;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -843,7 +843,7 @@ public class ChatSpaceSessionCreation {
         jdbc.sql(
                 """
         select coalesce(max(position) + 1, 0) from space_session
-        where space_id = :space and group_id = :group
+        where space_id = :space and folder_id is not distinct from :group
         """)
             .param("space", space)
             .param("group", targetGroup)
@@ -859,7 +859,7 @@ public class ChatSpaceSessionCreation {
         id ->
             jdbc.sql(
                     """
-            insert into space_session (space_id, group_id, position, session_id,
+            insert into space_session (space_id, folder_id, position, session_id,
               environment_id, cwd, workspace_mode, created_by_user_id)
             values (:space,:group,:position,:session,:environment,:cwd,:mode,:actor)
             """)

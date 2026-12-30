@@ -8,8 +8,6 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import fun.fengwk.kkstudio.studio.ChatSpaceCreations.Reservation;
-import fun.fengwk.kkstudio.studio.ChatSpaceCreations.State;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
@@ -27,6 +25,8 @@ import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationAdmission;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
 import fun.fengwk.kkstudio.platform.orchestration.SessionDirectoryProbe;
+import fun.fengwk.kkstudio.studio.ChatSpaceCreations.Reservation;
+import fun.fengwk.kkstudio.studio.ChatSpaceCreations.State;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Objects;
@@ -227,11 +227,11 @@ public class ChatSpaceForks {
                 id ->
                     jdbc.sql(
                             """
-              insert into space_session (space_id, group_id, position, session_id,
+              insert into space_session (space_id, folder_id, position, session_id,
                   environment_id, cwd, workspace_mode, created_by_user_id)
               select :space, :group, coalesce(max(position) + 1, 0), :session, :environment,
                   :cwd, :mode, :actor
-              from space_session where space_id = :space and group_id = :group
+              from space_session where space_id = :space and folder_id is not distinct from :group
               """)
                         .param("space", target)
                         .param("group", group)

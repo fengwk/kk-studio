@@ -5,7 +5,6 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import tools.jackson.databind.ObjectMapper;
 
-import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
@@ -18,7 +17,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -61,26 +59,6 @@ class DirectoryOperations {
   @Bean
   Operation sessionMove() {
     return operation("session.move");
-  }
-
-  @Bean
-  Operation sessionRemove() {
-    return operation("session.remove");
-  }
-
-  @Bean
-  Operation trashList() {
-    return operation("trash.list");
-  }
-
-  @Bean
-  Operation trashRestore() {
-    return operation("trash.restore");
-  }
-
-  @Bean
-  Operation trashDelete() {
-    return operation("trash.delete");
   }
 
   private Operation operation(String name) {
@@ -126,34 +104,6 @@ class DirectoryOperations {
               parent(options.getOrDefault("--parent", "root")), required(options, "--name"));
       return () -> scope.createGroup(command, receipt);
     }
-    if (name.equals("trash.list")) {
-      var options = options(args, Set.of("--from", "--limit"));
-      Long from = optionalId(options.get("--from"));
-      long limit = DecimalLongs.parsePositive(options.getOrDefault("--limit", "20"), "limit");
-      if (limit > 100) {
-        throw new IllegalArgumentException();
-      }
-      return () ->
-          scope.trash(
-              from,
-              (int) limit,
-              items ->
-                  ExecutionOperations.success(
-                      json,
-                      Map.of(
-                          "sessions",
-                          items.stream()
-                              .map(
-                                  item ->
-                                      Map.of(
-                                          "sessionId",
-                                          item.sessionId().toString(),
-                                          "title",
-                                          item.title(),
-                                          "position",
-                                          item.position()))
-                              .toList())));
-    }
     if (args.isEmpty()) {
       throw new IllegalArgumentException();
     }
@@ -182,56 +132,14 @@ class DirectoryOperations {
                 optionalId(values.get("--after")));
         return () -> scope.move(group, command, receipt);
       }
-      case "group.remove", "session.remove" -> {
+      case "group.remove" -> {
         if (!flags.isEmpty()) {
           throw new IllegalArgumentException();
         }
-        return () -> scope.remove(group, id, receipt);
-      }
-      case "trash.restore" -> {
-        var values = options(flags, Set.of("--to"));
-        var command = new ChatSpaceSessions.Restore(id, parent(required(values, "--to")));
-        return () -> scope.restore(command, receipt);
-      }
-      case "trash.delete" -> {
-        if (flags.isEmpty()) {
-          return () ->
-              scope.inspectDelete(id, value -> ExecutionOperations.success(json, preview(value)));
-        }
-        UUID token =
-            Uuids.parseCanonicalOrNull(
-                required(options(flags, Set.of("--confirmation")), "--confirmation"));
-        if (token == null) {
-          throw new IllegalArgumentException();
-        }
-        return () -> scope.delete(new ChatSpaceSessions.ConfirmedDelete(id, token), receipt);
+        return () -> scope.removeGroup(id, receipt);
       }
       default -> throw new IllegalArgumentException();
     }
-  }
-
-  private static Object preview(ChatSpaceSessions.DeleteScope preview) {
-    return Map.of(
-        "confirmationRequired",
-        true,
-        "sessions",
-        preview.sessions().stream()
-            .map(s -> Map.of("id", s.id().toString(), "title", s.title()))
-            .toList(),
-        "threads",
-        preview.threads().stream()
-            .map(
-                t ->
-                    Map.of(
-                        "id",
-                        t.id().toString(),
-                        "sessionId",
-                        t.sessionId().toString(),
-                        "rootId",
-                        t.rootId().toString(),
-                        "headId",
-                        t.headId().toString()))
-            .toList());
   }
 
   private static Map<String, String> options(List<String> flags, Set<String> allowed) {

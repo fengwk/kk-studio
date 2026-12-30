@@ -39,6 +39,7 @@ class StudioAccountServiceTest {
   private static final Long USER_ID = TestIds.next();
   private static final Instant CREATED = Instant.parse("2025-01-01T00:00:00Z");
 
+  private final ApplicationEventPublisher publisher = mock(ApplicationEventPublisher.class);
   private StudioAccountRepository repository;
   private StudioAccountService service;
   private PasswordHasher hasher;
@@ -47,11 +48,7 @@ class StudioAccountServiceTest {
   void setUp() {
     repository = mock(StudioAccountRepository.class);
     service =
-        new StudioAccountService(
-            repository,
-            mock(NotificationBus.class),
-            mock(ApplicationEventPublisher.class),
-            TestIds.generator());
+        new StudioAccountService(repository, mock(NotificationBus.class), publisher, () -> USER_ID);
     hasher = new PasswordHasher();
   }
 
@@ -224,7 +221,9 @@ class StudioAccountServiceTest {
     // A canonical username is saved exactly as configured, including allowed punctuation.
     service.bootstrapAdmin("studio.ops-admin_1", "approved-bootstrap-password");
 
-    verify(repository).create(any(), eq("studio.ops-admin_1"), anyString(), eq(StudioRole.ADMIN));
+    verify(repository)
+        .create(eq(USER_ID), eq("studio.ops-admin_1"), anyString(), eq(StudioRole.ADMIN));
+    verify(publisher).publishEvent(new PlatformAccountCreatedEvent(USER_ID));
   }
 
   @Test
@@ -295,7 +294,8 @@ class StudioAccountServiceTest {
     assertEquals("alice", service.create("alice", "long-password", StudioRole.USER).username());
     assertEquals("alice", service.list().get(0).username());
     verify(repository).lockAdminMutations();
-    verify(repository).create(any(), eq("alice"), anyString(), eq(StudioRole.USER));
+    verify(repository).create(eq(USER_ID), eq("alice"), anyString(), eq(StudioRole.USER));
+    verify(publisher).publishEvent(new PlatformAccountCreatedEvent(USER_ID));
   }
 
   @Test

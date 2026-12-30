@@ -4,13 +4,13 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceAgentDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceEnvironmentDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceMemberDTO;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceDirectoryInputs;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceAgentDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceEnvironmentDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceMemberDTO;
 
 import java.util.List;
 import java.util.Map;
@@ -50,10 +50,7 @@ public class ChatSpaceResourceProjection {
                 Collectors.toMap(
                     SpaceDirectoryInputs.User::id, SpaceDirectoryInputs.User::username));
     return members.stream()
-        .map(
-            member ->
-                new ChatSpaceMemberDTO(
-                    member.userId(), member.role(), usernames.get(member.userId())))
+        .map(member -> new ChatSpaceMemberDTO(member.userId(), usernames.get(member.userId())))
         .toList();
   }
 

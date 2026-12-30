@@ -6,10 +6,10 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleDTO;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleDraftDTO;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceSchedulePatchDTO;
-import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 
 import java.util.List;
 import java.util.Optional;
@@ -70,11 +70,6 @@ final class ExecutionTransactions {
       this.authorized = authorized;
     }
 
-    <T> Optional<T> trash(
-        @Nullable Long from, int limit, Function<List<ChatSpaceSessions.TrashItem>, T> result) {
-      return read(authorized, () -> result.apply(sessions.trash(actor, space, from, limit)));
-    }
-
     <T> Optional<T> createGroup(ChatSpaceDirectory.CreateGroup command, Function<Long, T> result) {
       return write(
           authorized, () -> result.apply(directory.createGroup(actor, space, command).id()));
@@ -107,38 +102,12 @@ final class ExecutionTransactions {
           });
     }
 
-    <T> Optional<T> remove(boolean group, Long id, Function<Long, T> result) {
+    <T> Optional<T> removeGroup(Long id, Function<Long, T> result) {
       return write(
           authorized,
           () -> {
-            if (group) {
-              directory.deleteGroup(actor, space, id);
-            } else {
-              sessions.removeCurrent(actor, space, id);
-            }
+            directory.deleteGroup(actor, space, id);
             return result.apply(id);
-          });
-    }
-
-    <T> Optional<T> restore(ChatSpaceSessions.Restore command, Function<Long, T> result) {
-      return write(
-          authorized,
-          () -> {
-            sessions.restore(actor, space, command);
-            return result.apply(command.sessionId());
-          });
-    }
-
-    <T> Optional<T> inspectDelete(Long id, Function<ChatSpaceSessions.DeleteScope, T> result) {
-      return write(authorized, () -> result.apply(sessions.inspectDelete(actor, space, id)));
-    }
-
-    <T> Optional<T> delete(ChatSpaceSessions.ConfirmedDelete command, Function<Long, T> result) {
-      return write(
-          authorized,
-          () -> {
-            sessions.deletePermanently(actor, space, command);
-            return result.apply(command.sessionId());
           });
     }
   }

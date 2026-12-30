@@ -18,11 +18,11 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
+import fun.fengwk.kkstudio.common.error.DomainErrorCode;
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.studio.ChatSpaceCreations.Kind;
 import fun.fengwk.kkstudio.studio.ChatSpaceCreations.Reservation;
 import fun.fengwk.kkstudio.studio.ChatSpaceCreations.State;
-import fun.fengwk.kkstudio.common.error.DomainErrorCode;
-import fun.fengwk.kkstudio.common.error.DomainException;
 
 import java.util.List;
 import java.util.UUID;
@@ -59,11 +59,11 @@ class ChatSpaceCreationsPostgresTest {
     jdbc.sql(
             "insert into environment(id,owner_user_id,name,registration_token_hash,config) values(40,1,'dev',null,'{}')")
         .update();
-    jdbc.sql("insert into space(id,title) values(50,'space')").update();
-    jdbc.sql("insert into space_member(space_id,user_id,role) values(50,1,'OWNER')").update();
-    jdbc.sql(
-            "insert into space_folder(id,space_id,kind,name) values(65,50,'ROOT','root'),(66,50,'TRASH','trash')")
-        .update();
+    tx.executeWithoutResult(
+        status -> {
+          jdbc.sql("insert into space(id,title,owner_user_id) values(50,'space',1)").update();
+          jdbc.sql("insert into space_member(space_id,user_id) values(50,1)").update();
+        });
   }
 
   private Reservation session(UUID key, String hash) {
@@ -104,7 +104,7 @@ class ChatSpaceCreationsPostgresTest {
   }
 
   @Test
-  void lostResponseReplaysOriginalTargetUntilHiddenOrPermanentlyDeleted() {
+  void lostResponseReplaysOriginalTargetUntilUnplacedOrPermanentlyDeleted() {
     var key = new UUID(0, 2);
     var original = session(key, HASH);
     tx.executeWithoutResult(
@@ -114,8 +114,8 @@ class ChatSpaceCreationsPostgresTest {
               .update();
           jdbc.sql(
                   """
-        insert into space_session(space_id,group_id,position,session_id,created_by_user_id,environment_id,cwd,workspace_mode)
-        values(50,65,0,?,1,40,null,'MANAGED')
+        insert into space_session(space_id,folder_id,position,session_id,created_by_user_id,environment_id,cwd,workspace_mode)
+        values(50,null,0,?,1,40,null,'MANAGED')
         """)
               .param(original.sessionId())
               .update();
@@ -131,20 +131,12 @@ class ChatSpaceCreationsPostgresTest {
     assertEquals(
         "IDEMPOTENCY_KEY_REUSED",
         assertThrows(DomainException.class, () -> session(key, "b".repeat(64))).reason());
-    jdbc.sql("update space_session set group_id=66 where session_id=?")
-        .param(original.sessionId())
-        .update();
+    jdbc.sql("delete from space_session where session_id=?").param(original.sessionId()).update();
     assertEquals(
         DomainErrorCode.NOT_FOUND,
         assertThrows(DomainException.class, () -> session(key, HASH)).code());
     assertEquals("ACCEPTED", state(original));
-    tx.executeWithoutResult(
-        status -> {
-          creations.markDeleted(List.of(original.sessionId()));
-          jdbc.sql("delete from space_session where session_id=?")
-              .param(original.sessionId())
-              .update();
-        });
+    tx.executeWithoutResult(status -> creations.markDeleted(List.of(original.sessionId())));
     assertEquals("DELETED", state(original));
     assertEquals(
         DomainErrorCode.NOT_FOUND,
