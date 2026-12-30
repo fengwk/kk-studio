@@ -25,13 +25,21 @@ function deferred<T>() {
 
 function carrier() {
   const draining = deferred<void>()
+  const closed = deferred<MuxError>()
   const streams: Array<() => void> = []
+  function finish() {
+    draining.resolve()
+    for (const end of streams) end()
+    closed.resolve(new MuxError(ErrorCode.STREAM_CLOSED, 'Transport closed'))
+  }
   return {
     draining: draining.promise,
     /** The Daemon announces GOAWAY; earlier streams keep running. */
     retire: draining.resolve,
-    goAway: vi.fn(),
-    close: vi.fn(draining.resolve),
+    goAway: vi.fn(() => draining.resolve()),
+    closed: closed.promise,
+    finish,
+    close: vi.fn(finish),
     openStream: vi.fn(() => {
       const { promise, resolve } = deferred<void>()
       streams.push(resolve)
@@ -105,6 +113,39 @@ it('uses relay for new streams when a fresh grant no longer permits P2P', async 
   expect(direct.openStream).not.toHaveBeenCalled()
   await vi.advanceTimersByTimeAsync(300_000)
   expect(upgrade).toHaveBeenCalledOnce()
+})
+
+it('closeAll ends draining P2P streams once after reverting to relay', async () => {
+  vi.useFakeTimers()
+  const first = carrier()
+  const direct = carrier()
+  const replacement = carrier()
+  const connect = vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(replacement)
+  const connections = new DaemonConnections(connect, async () => direct, () => true)
+  await connections.openStream(target, 'file', params, 2, undefined, events)
+  await vi.advanceTimersByTimeAsync(0)
+  const lease = await connections.openStream(target, 'file', params, 2, undefined, events)
+  expect(lease.route).toBe('P2P')
+  const ended = vi.fn()
+  const result = direct.openStream.mock.results[0]
+  if (result.type !== 'return') throw new Error('Expected a direct stream')
+  void result.value.closed.then(ended)
+  first.finish()
+  const next = await connections.openStream({ ...target, p2p: null }, 'file', params, 2, undefined, events)
+  expect(next.route).toBe('Relay')
+  expect(direct.goAway).toHaveBeenCalledWith(ErrorCode.NO_ERROR, '', Infinity)
+  next.stream.reset()
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(connections.getRoute(target.environmentId)).toBe('Relay')
+  expect(ended).not.toHaveBeenCalled()
+
+  connections.closeAll()
+  connections.closeAll()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(ended).toHaveBeenCalledOnce()
+  expect(direct.close).toHaveBeenCalledOnce()
+  expect(replacement.close).toHaveBeenCalledOnce()
+  expect(first.close).not.toHaveBeenCalled()
 })
 
 it.each(['the last stream ended', 'a fresh grant forbids P2P'])('closes a direct session that arrives after %s', async reason => {

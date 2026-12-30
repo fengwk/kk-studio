@@ -22,7 +22,7 @@ export interface DaemonEvents {
   exchangeP2pOffer(target: DaemonTarget, offer: string, signal?: AbortSignal): Promise<string>
 }
 
-type Carrier = Pick<MuxSession, 'draining' | 'goAway' | 'openStream' | 'close'>
+type Carrier = Pick<MuxSession, 'draining' | 'closed' | 'goAway' | 'openStream' | 'close'>
 type Connect = (target: DaemonTarget, events: DaemonEvents, signal: AbortSignal) => Promise<Carrier>
 
 const connectRelay: Connect = async (target, events, signal) => {
@@ -106,6 +106,8 @@ function untilAborted<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> 
 }
 
 export class DaemonConnections {
+  // Draining sessions can outlive both their route and their entry.
+  private readonly sessions = new Set<Carrier>()
   private readonly entries = new Map<string, Entry>()
   private readonly environments = new Map<string, string>()
   private readonly listeners = new Set<() => void>()
@@ -125,7 +127,9 @@ export class DaemonConnections {
   }
 
   closeAll = () => {
-    if (this.entries.size === 0 && this.environments.size === 0) return
+    if (this.entries.size === 0 && this.environments.size === 0 && this.sessions.size === 0) return
+    const sessions = [...this.sessions]
+    this.sessions.clear()
     const entries = [...this.entries.values()]
     this.entries.clear()
     this.environments.clear()
@@ -135,10 +139,9 @@ export class DaemonConnections {
       clearTimeout(entry.retry)
       entry.retry = undefined
       entry.controller.abort(new Error('Daemon connections closed'))
-      const current = entry.current
       entry.current = undefined
-      current?.session.close()
     }
+    for (const session of sessions) session.close()
     this.emit()
   }
 
@@ -263,6 +266,8 @@ export class DaemonConnections {
       session.close()
       return
     }
+    this.sessions.add(session)
+    void session.closed.then(() => this.sessions.delete(session))
     const previous = entry.current
     entry.current = { session, route }
     if (previous) previous.session.goAway(ErrorCode.NO_ERROR, '', Infinity)
