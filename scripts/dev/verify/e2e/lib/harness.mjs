@@ -339,6 +339,15 @@ export async function createChatSpaceBranch(ctx, spaceId, sourceThreadId, {
  */
 export function assertEntryUsageCost(entry) {
   assert(Object.hasOwn(entry, 'usageCost'), `entry must expose usageCost: ${JSON.stringify(entry)}`)
+  function hasCostField(value) {
+    return value !== null && typeof value === 'object'
+      && (Object.hasOwn(value, 'usageCost') || Object.values(value).some(hasCostField))
+  }
+  assert(
+    entry.payload != null && typeof entry.payload === 'object' && !Array.isArray(entry.payload)
+      && !hasCostField(entry.payload),
+    `usageCost must not be persisted inside payload: ${JSON.stringify(entry)}`,
+  )
   const cost = entry.usageCost
   if (cost == null) {
     return null
@@ -349,11 +358,6 @@ export function assertEntryUsageCost(entry) {
   assert(
     typeof cost.amount === 'string' && /^\d+(\.\d+)?$/.test(cost.amount),
     `usageCost.amount must be a non-negative decimal string (never a number): ${JSON.stringify(cost)}`,
-  )
-  assert(
-    entry.payload != null && typeof entry.payload === 'object' && !Array.isArray(entry.payload)
-      && !JSON.stringify(entry.payload).includes('usageCost'),
-    `usageCost must not be persisted inside payload: ${JSON.stringify(entry)}`,
   )
   return cost
 }

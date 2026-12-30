@@ -517,14 +517,14 @@ registerCase({
         sessionId,
         threadId,
       })
-      primaryError ??= cleanupError
+      primaryError ??= mock.failure ?? cleanupError
     }
     if (primaryError != null) throw primaryError
   },
 })
 
 /** 只在本 case 生命周期内监听 127.0.0.1 的 OpenAI chat-completions SSE mock：先回 ask_user ToolCall，再回终态文本。 */
-class AskUserMock {
+export class AskUserMock {
   constructor({ marker, questionnaire, finalText }) {
     this.marker = marker
     this.questionnaire = questionnaire
@@ -532,7 +532,12 @@ class AskUserMock {
     this.requests = []
     this.sockets = new Set()
     this.server = createServer((request, response) => {
-      void this.handle(request, response)
+      this.handle(request, response).catch((cause) => {
+        this.failure ??= new Error('ask_user mock request failed', { cause })
+        if (response.destroyed) return
+        if (response.headersSent) response.destroy()
+        else response.writeHead(400, { Connection: 'close' }).end()
+      })
     })
     this.server.on('connection', (socket) => {
       this.sockets.add(socket)

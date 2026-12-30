@@ -216,7 +216,11 @@ registerCase({
     } catch (error) {
       primaryError = error
     } finally {
-      rmSync(fixturePath, { force: true })
+      try {
+        rmSync(fixturePath, { force: true })
+      } catch (error) {
+        primaryError ??= error
+      }
       const cleanupError = await cleanupMockCatalog(ctx, catalog, {
         spaceId,
         sessionId: held?.sessionId,

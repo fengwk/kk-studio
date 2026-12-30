@@ -559,6 +559,9 @@ test('queryDistributedEnvironmentOwners propagates query failures and parses own
   const unowned = queryDistributedEnvironmentOwners({ exec: () => `${ENV_A_ID}|node-a|READY` })
   assert.equal(unowned.envCOwner, null)
   assert.equal(unowned.statusC, null)
+  const unmatched = queryDistributedEnvironmentOwners({ exec: () => output.replace(`${ENV_B_ID}|node-b|READY`, '') })
+  assert.equal(unmatched.statusC, 'READY')
+  assert.equal(unmatched.envCOwner, null)
 })
 
 test('distributed route proof uses the live registered App origin and shared deployment identity', async () => {

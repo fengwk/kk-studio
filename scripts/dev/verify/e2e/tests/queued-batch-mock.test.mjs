@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { sleep } from '../lib/http.mjs'
 import { ControlledCompletionsMock } from '../cases/thread-queued-batch.mjs'
 
 const MARKERS = {
@@ -27,12 +26,11 @@ async function post(mock, body) {
 /** 只把 request#1 保持 open 的 mock 起好，并确认首个请求处于 held 且 fetch 未完成。 */
 async function holdFirst(mock) {
   await mock.start()
-  const held = post(mock, messages(MARKERS.initialMarker))
-  const settlement = await Promise.race([
-    held.then(() => 'settled'),
-    sleep(150).then(() => 'pending'),
-  ])
-  assert.equal(settlement, 'pending', 'first request must stay open until releaseFirst')
+  const arrived = mock.waitForRequests(1, { timeoutMs: 5000 })
+  let settled = false
+  const held = post(mock, messages(MARKERS.initialMarker)).finally(() => { settled = true })
+  await Promise.race([arrived, held])
+  assert.equal(settled, false, 'first request must stay open until releaseFirst')
   assert.equal(mock.requests.length, 1)
   assert.equal(mock.requests[0].state, 'held')
   // mock 只记录 {index, body, state}，绝不保留 headers/token 等敏感材料。

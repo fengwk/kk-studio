@@ -305,29 +305,30 @@ if [ ${#UI_ONLY_ARGS[@]} -gt 0 ] && [ "$API_ONLY_COUNT" -eq 0 ]; then
 fi
 
 step "Running matrix"
-set +e
-node "$SCRIPT_DIR/run-matrix.mjs" "${MATRIX_ARGS[@]}"
-MATRIX_RC=$?
-set -e
-
-# 选择/启动错误不会生成新报告，不能把 UI 结果附加到上一次运行。
-if [ "$MATRIX_RC" -eq 2 ]; then
-  exit "$MATRIX_RC"
-fi
-
 REPORT_ROOT=${E2E_REPORT_ROOT:-"$REPO_ROOT/reports/e2e"}
-# UI E2E 复用 latest 报告目录
+UI_RUN_FILE=''
 if [ "$WITH_UI" = "true" ] && { [ ${#ONLY_ARGS[@]} -eq 0 ] || [ ${#UI_ONLY_ARGS[@]} -gt 0 ]; }; then
-  LATEST_DIR="$REPORT_ROOT/latest"
-  if [ ! -d "$LATEST_DIR" ]; then
-    die "matrix report latest dir missing; cannot attach UI artifacts"
+  mkdir -p "$REPORT_ROOT"
+  UI_RUN_FILE=$(mktemp "$REPORT_ROOT/.ui-run.XXXXXXXX")
+fi
+MATRIX_RC=0
+E2E_UI_RUN_FILE="$UI_RUN_FILE" node "$SCRIPT_DIR/run-matrix.mjs" "${MATRIX_ARGS[@]}" || MATRIX_RC=$?
+if [ -n "$UI_RUN_FILE" ]; then
+  RUN_DIR=$(cat "$UI_RUN_FILE")
+  rm -f "$UI_RUN_FILE"
+fi
+if [ "$MATRIX_RC" -eq 2 ]; then exit "$MATRIX_RC"; fi
+
+if [ -n "$UI_RUN_FILE" ]; then
+  if [ ! -d "$RUN_DIR" ]; then
+    die "matrix run dir missing; cannot attach UI artifacts"
   fi
-  if [ "$RESULTS_ONLY" = "true" ]; then step "Running UI E2E"; else step "Running UI E2E into $LATEST_DIR"; fi
+  if [ "$RESULTS_ONLY" = "true" ]; then step "Running UI E2E"; else step "Running UI E2E into $RUN_DIR"; fi
   set +e
   UI_ARGS=(
     --base-url "$FRONTEND_URL"
     --backend-url "$BACKEND_URL"
-    --report-dir "$LATEST_DIR"
+    --report-dir "$RUN_DIR"
     --daemon-env "$DAEMON_ENV_NAME"
   )
   if [ "$REAL" = "true" ]; then
@@ -341,21 +342,24 @@ if [ "$WITH_UI" = "true" ] && { [ ${#ONLY_ARGS[@]} -eq 0 ] || [ ${#UI_ONLY_ARGS[
   UI_RC=$?
   set -e
   # 将 UI 结果附加进 report.md
-  if [ -f "$LATEST_DIR/ui-report.md" ]; then
+  if [ -f "$RUN_DIR/ui-report.md" ]; then
     {
       echo ""
       echo "---"
       echo ""
-      cat "$LATEST_DIR/ui-report.md"
-    } >> "$LATEST_DIR/report.md"
+      cat "$RUN_DIR/ui-report.md"
+    } >> "$RUN_DIR/report.md"
   fi
-  # 同步回 timestamped run 目录（latest 是 copy）
-  if [ -f "$REPORT_ROOT/LATEST_RUN.txt" ]; then
-    RUN_DIR=$(head -n1 "$REPORT_ROOT/LATEST_RUN.txt")
-    if [ -n "$RUN_DIR" ] && [ -d "$RUN_DIR" ] && [ "$RUN_DIR" != "$LATEST_DIR" ]; then
-      cp -a "$LATEST_DIR/." "$RUN_DIR/" 2>/dev/null || true
-    fi
-  fi
+  node --input-type=module -e '
+    import { pathToFileURL } from "node:url"
+    const { publishLatest } = await import(pathToFileURL(process.argv[1]))
+    try {
+      publishLatest(process.argv[2])
+    } catch {
+      console.error("E2E report publication failed")
+      process.exitCode = 2
+    }
+  ' "$SCRIPT_DIR/run-matrix.mjs" "$RUN_DIR"
 else
   UI_RC=0
 fi

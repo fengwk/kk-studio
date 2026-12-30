@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
+import { publishLatest } from '../run-matrix.mjs'
 import { REPOSITORY_ROOT } from '../../../tests/support/shell.mjs'
 
 // 在隔离的 shell fixture 中记录两个 runner 的实参，不启动服务或触碰真实报告。
@@ -13,6 +14,7 @@ function runEntry(args, matrixExit = 0, syncExit = 0, customRoot = false) {
   try {
     const entry = path.join(root, 'run.sh')
     copyFileSync(path.join(REPOSITORY_ROOT, 'scripts/dev/verify/e2e/run.sh'), entry)
+    symlinkSync(path.join(REPOSITORY_ROOT, 'scripts/dev/verify/e2e/run-matrix.mjs'), path.join(root, 'run-matrix.mjs'))
     writeFileSync(path.join(root, 'lib.sh'), `
 REPO_ROOT="$STUB_ROOT"
 BACKEND_URL=http://backend
@@ -47,6 +49,13 @@ node() {
       echo old > "$STUB_ROOT/reports/e2e/latest/report.md"
       echo "$reports/run" > "$reports/LATEST_RUN.txt"
       echo API > "$reports/latest/report.md"
+      echo API > "$reports/run/report.md"
+      if [[ -n "\${E2E_UI_RUN_FILE:-}" ]]; then echo "$reports/run" > "$E2E_UI_RUN_FILE"; fi
+      # B finishes after A generated its API report but before A starts UI.
+      mkdir -p "$reports/other"
+      echo B > "$reports/other/report.md"
+      echo B > "$reports/latest/report.md"
+      echo "$reports/other" > "$reports/LATEST_RUN.txt"
       return "$STUB_MATRIX_EXIT"
       ;;
     */lib/json-probe.mjs)
@@ -60,6 +69,7 @@ node() {
       while [[ $1 != --report-dir ]]; do shift || return 1; done
       echo UI > "$2/ui-report.md"
       ;;
+    --input-type=module) command node "$script" "$@" ;;
     *) return 1 ;;
   esac
 }
@@ -79,6 +89,9 @@ node() {
     }
     if (customRoot) {
       assert.deepEqual(readArgs('reports/e2e/latest/report.md'), ['old'])
+      assert.deepEqual(readArgs('custom reports/other/report.md'), ['B'])
+      assert.deepEqual(readArgs('custom reports/latest/report.md'), ['API', '', '---', '', 'UI'])
+      assert.equal(readArgs('custom reports/LATEST_RUN.txt')[0], path.join(root, 'custom reports/run'))
       assert.deepEqual(readArgs('custom reports/run/report.md'), ['API', '', '---', '', 'UI'])
     }
     return { ...result, api: readArgs('api-args'), ui: readArgs('ui-args'), sync: readArgs('sync-args'), probe: readArgs('probe-args') }
@@ -86,6 +99,21 @@ node() {
     rmSync(root, { recursive: true, force: true })
   }
 }
+
+test('a competing publisher cannot replace latest or the pointer under an active lock', t => {
+  const root = mkdtempSync(path.join(tmpdir(), 'e2e-publish-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  for (const id of ['a', 'b']) {
+    mkdirSync(path.join(root, id))
+    writeFileSync(path.join(root, id, 'report.md'), id)
+  }
+  publishLatest(path.join(root, 'a'))
+  mkdirSync(path.join(root, '.publishing'))
+  assert.throws(() => publishLatest(path.join(root, 'b')), { code: 'EEXIST' })
+  assert.equal(readFileSync(path.join(root, 'latest/report.md'), 'utf8'), 'a')
+  assert.equal(readFileSync(path.join(root, 'LATEST_RUN.txt'), 'utf8').split('\n')[0], path.join(root, 'a'))
+  assert.ok(existsSync(path.join(root, '.publishing')))
+})
 
 test('ordinary UI attaches only to the custom matrix report', () => {
   const result = runEntry(['--ui'], 0, 0, true)

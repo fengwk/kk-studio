@@ -1679,8 +1679,9 @@ registerCase({
     const model = await requireBuiltinModel(ctx)
     const modelChoice = builtinModelChoice(model)
     const suffix = cid().slice(0, 8)
+    const agentName = `e2e-tool-agent-${suffix}`
     const { json: agentJson } = await ctx.call('POST', '/api/platform/agents', {
-      name: `e2e-tool-agent-${suffix}`,
+      name: agentName,
       description: 'Temporary E2E agent with the daemon read tool.',
       systemPrompt:
         'You are an E2E tool agent. For every user request, call the read tool exactly once before answering. '
@@ -1695,23 +1696,23 @@ registerCase({
       subagentIds: [],
       launchArgs: [],
     })
-    const toolAgent = agentJson
-    assert(toolAgent?.name, safeDiagnosticJson(agentJson))
-    // Environment 不是 Agent 的字段：请求体或响应出现 environmentId 都说明契约漂移。
-    assertExactFields(
-      toolAgent,
-      [
-        'id', 'name', 'driver', 'tools', 'skillIds', 'useProjectSkills', 'allowDelegation', 'subagentIds', 'launchArgs',
-        'sharedSpaceCount', 'version', 'createdAt', 'updatedAt',
-        ...['description', 'systemPrompt', 'defaultModelId', 'variant', 'runtime', 'model', 'effort', 'nativeAgent']
-          .filter((key) => Object.hasOwn(toolAgent, key)),
-      ],
-      'AgentDTO',
-    )
     let space = null
     let sessionId = null
     let tid = null
     try {
+      const toolAgent = agentJson
+      assert(toolAgent?.name, safeDiagnosticJson(agentJson))
+      // Environment 不是 Agent 的字段：请求体或响应出现 environmentId 都说明契约漂移。
+      assertExactFields(
+        toolAgent,
+        [
+          'id', 'name', 'driver', 'tools', 'skillIds', 'useProjectSkills', 'allowDelegation', 'subagentIds', 'launchArgs',
+          'sharedSpaceCount', 'version', 'createdAt', 'updatedAt',
+          ...['description', 'systemPrompt', 'defaultModelId', 'variant', 'runtime', 'model', 'effort', 'nativeAgent']
+            .filter((key) => Object.hasOwn(toolAgent, key)),
+        ],
+        'AgentDTO',
+      )
       assert(
         JSON.stringify(toolAgent.tools) === JSON.stringify(['read'])
           && JSON.stringify(toolAgent.skillIds) === JSON.stringify([])
@@ -1944,7 +1945,7 @@ registerCase({
       throw error
     } finally {
       await cleanupChatSpaceSession(ctx, space?.id, sessionId)
-      await cleanupAgent(ctx, toolAgent)
+      await cleanupAgent(ctx, { name: agentName })
     }
   },
 })
@@ -2149,7 +2150,11 @@ async function captureThreadFailureDiagnostics(ctx, threadId, label, extra = {})
       ),
     )
   } catch (error) {
-    ctx.writeArtifact(`${label}-failure.txt`, String(error?.message || error))
+    try {
+      ctx.writeArtifact(`${label}-failure.txt`, String(error?.message || error))
+    } catch {
+      // Both diagnostic paths are best-effort; the caller rethrows the case failure.
+    }
   }
 }
 
