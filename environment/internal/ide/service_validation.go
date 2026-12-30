@@ -126,10 +126,14 @@ func (s *Service) rememberClaimLocked(claimID string, record claimRecord) {
 }
 
 func (s *Service) commitRevisionLocked() (int64, error) {
-	if s.revision == math.MaxInt64 {
+	return s.commitRevisionsLocked(1)
+}
+
+func (s *Service) commitRevisionsLocked(count int) (int64, error) {
+	if s.revision > math.MaxInt64-int64(count) {
 		return 0, NewError("IDE revision space is exhausted", "BUSY")
 	}
-	s.revision++
+	s.revision += int64(count)
 	return s.revision, nil
 }
 

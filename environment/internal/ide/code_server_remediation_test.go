@@ -86,6 +86,72 @@ func (m *blockingManagementManager) ListViews(ctx context.Context) ([]ManagedVie
 	return m.fakeCodeServerManager.ListViews(ctx)
 }
 
+type drainingManager struct {
+	fakeCodeServerManager
+	entered, cancelled, release chan struct{}
+	closes                      int
+}
+
+func (m *drainingManager) Stop(ctx context.Context) error {
+	close(m.entered)
+	<-ctx.Done()
+	close(m.cancelled)
+	<-m.release
+	return ctx.Err()
+}
+
+func (m *drainingManager) Close(ctx context.Context) error {
+	m.closes++
+	return ctx.Err()
+}
+
+func TestFirstCloseOwnsIdleStopDrain(t *testing.T) {
+	manager := &drainingManager{entered: make(chan struct{}), cancelled: make(chan struct{}), release: make(chan struct{})}
+	bridge, err := NewBridge()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bridge.Close(context.Background())
+	s, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, ServiceOptions{
+		DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close(context.Background())
+	release := sync.OnceFunc(func() { close(manager.release) })
+	defer release()
+	go s.idleTimerFired()
+	select {
+	case <-manager.entered:
+	case <-time.After(time.Second):
+		t.Fatal("idle stop did not start")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	first := make(chan error, 1)
+	go func() { first <- s.Close(ctx) }()
+	select {
+	case <-manager.cancelled:
+	case <-time.After(time.Second):
+		t.Fatal("Close did not cancel idle stop")
+	}
+	cancel()
+	if err := s.Close(ctx); err != ErrCancelled {
+		t.Fatalf("cancelled waiter=%v", err)
+	}
+	select {
+	case err := <-first:
+		t.Fatalf("owner returned before drain: %v", err)
+	default:
+	}
+	release()
+	err = <-first
+	if !errors.Is(err, context.Canceled) || s.Close(context.Background()) != err || manager.closes != 1 {
+		t.Fatalf("owner error=%v manager closes=%d", err, manager.closes)
+	}
+}
+
 // Verifies failed registration cleanup CloseView and resume ListViews derive bounded lifetime contexts.
 func TestCleanupPathsHonorServiceLifetimeAndBudget(t *testing.T) {
 	t.Run("registerOpenView CloseView cancels on Service.Close", func(t *testing.T) {
@@ -318,6 +384,10 @@ func TestCloseDuringLoginAbandonsSessionAndJoinsWatchExit(t *testing.T) {
 	supervisor := &loginHookSupervisor{loginEntered: loginEntered, releaseLogin: releaseLogin}
 	manager := NewCodeServerManager(fakeIDEConfig(root), supervisor, BridgeCredentials{})
 
+	defer manager.Close(context.Background())
+	release := sync.OnceFunc(func() { close(releaseLogin) })
+	defer release()
+
 	startRes := make(chan struct {
 		session *CodeServerSession
 		err     error
@@ -339,7 +409,7 @@ func TestCloseDuringLoginAbandonsSessionAndJoinsWatchExit(t *testing.T) {
 	closeDone := make(chan error, 1)
 	go func() { closeDone <- manager.Close(context.Background()) }()
 	deadline := time.Now().Add(time.Second)
-	for time.Now().Before(deadline) {
+	for {
 		m := manager.(*codeServerManager)
 		m.mu.Lock()
 		closed := m.closed
@@ -347,9 +417,12 @@ func TestCloseDuringLoginAbandonsSessionAndJoinsWatchExit(t *testing.T) {
 		if closed {
 			break
 		}
+		if !time.Now().Before(deadline) {
+			t.Fatal("Close did not start during login")
+		}
 		time.Sleep(time.Millisecond)
 	}
-	close(releaseLogin)
+	release()
 
 	if err := <-closeDone; err != nil {
 		t.Fatalf("Close failed: %v", err)
@@ -403,13 +476,16 @@ func TestWatchExitGenericWaitErrorTriggersRecoveryNotCleanExit(t *testing.T) {
 
 	// Wait for background recovery attempt to settle (it fails because terminateErr is set).
 	deadline := time.Now().Add(time.Second)
-	for time.Now().Before(deadline) {
+	for {
 		service.mu.Lock()
 		unconverged := service.crashUnconverged
 		recovering := service.crashRecovery != nil
 		service.mu.Unlock()
 		if unconverged && !recovering {
 			break
+		}
+		if !time.Now().Before(deadline) {
+			t.Fatal("failed recovery did not settle")
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
@@ -436,20 +512,15 @@ type loginHookSupervisor struct {
 }
 
 func (s *loginHookSupervisor) Start(ctx context.Context, spec native.ProcessSpec) (native.ManagedProcess, error) {
-	raw, err := s.base.Start(ctx, spec)
-	if err != nil {
-		return nil, err
-	}
-	fp := raw.(*fakeProcess)
-	orig := fp.server.Handler
-	fp.server.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/login" {
-			s.once.Do(func() { close(s.loginEntered) })
-			<-s.releaseLogin
-		}
-		orig.ServeHTTP(w, r)
+	return s.base.start(ctx, spec, func(orig http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/login" {
+				s.once.Do(func() { close(s.loginEntered) })
+				<-s.releaseLogin
+			}
+			orig.ServeHTTP(w, r)
+		})
 	})
-	return fp, nil
 }
 
 func (s *loginHookSupervisor) Close(ctx context.Context) error { return s.base.Close(ctx) }
@@ -525,14 +596,11 @@ func (s *waitErrorSupervisor) setTerminateErr(err error) {
 }
 
 func (s *waitErrorSupervisor) Start(ctx context.Context, spec native.ProcessSpec) (native.ManagedProcess, error) {
-	raw, err := s.base.Start(ctx, spec)
+	raw, err := s.base.start(ctx, spec, wrapWithFakeManagement)
 	if err != nil {
 		return nil, err
 	}
 	fp := raw.(*fakeProcess)
-	// Replace HTTP handler to also serve the view management API so HandleCommand(OPEN_VIEW) succeeds.
-	oldHandler := fp.server.Handler
-	fp.server.Handler = wrapWithFakeManagement(oldHandler)
 	s.mu.Lock()
 	proc := &waitErrorProcess{fakeProcess: fp, waitErr: s.waitErr, terminateErr: s.terminateErr}
 	s.proc = proc

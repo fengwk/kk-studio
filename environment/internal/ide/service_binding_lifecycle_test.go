@@ -2,6 +2,7 @@ package ide
 
 import (
 	"context"
+	"math"
 	"os"
 	"strconv"
 	"testing"
@@ -11,6 +12,65 @@ import (
 	"github.com/fengwk/kk-studio/environment/internal/protocol"
 	"github.com/fengwk/kk-studio/environment/internal/transport"
 )
+
+func TestReleaseConnectionRevisionCapacity(t *testing.T) {
+	for _, remaining := range []int64{1, 2} {
+		t.Run(strconv.FormatInt(remaining, 10), func(t *testing.T) {
+			ctx := context.Background()
+			first := openCommandForTest(t.TempDir(), "11111111-1111-4111-8111-111111111111", "dddddddd-dddd-4ddd-8ddd-dddddddddddd")
+			second := openCommandForTest(t.TempDir(), "22222222-2222-4222-8222-222222222222", "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee")
+			bridge, err := NewBridge()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer bridge.Close(ctx)
+			s, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, ServiceOptions{
+				DaemonInstanceID: first.GetExpectedDaemonInstanceId(), Bridge: bridge, Manager: &fakeCodeServerManager{}, MaxViews: 2,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close(ctx)
+			streams := make(map[string]context.Context)
+			for _, cmd := range []*protocol.IdeCommand{first, second} {
+				opened := s.HandleCommand(ctx, cmd)
+				if !opened.GetOk() {
+					t.Fatal(opened)
+				}
+				upstream, err := s.ResolveView(ctx, testViewRequest(cmd.GetViewId(), opened.GetBindingEpoch()))
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer upstream.Release()
+				streams[cmd.GetViewId()] = upstream.Context
+			}
+			s.mu.Lock()
+			s.revision = math.MaxInt64 - remaining
+			s.mu.Unlock()
+			result := s.HandleCommand(ctx, &protocol.IdeCommand{Action: protocol.IdeAction_RELEASE_CONNECTION,
+				EventNodeId: first.EventNodeId, ConnectionId: first.ConnectionId, ExpectedDaemonInstanceId: first.ExpectedDaemonInstanceId})
+			wantRelease := remaining == 2
+			if result.GetOk() != wantRelease || (!wantRelease && result.GetCode() != "BUSY") {
+				t.Fatal(result)
+			}
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			for id, stream := range streams {
+				view := s.views[id]
+				if view == nil || view.state != viewOpen || view.bindingReleased != wantRelease || (stream.Err() != nil) != wantRelease {
+					t.Errorf("view %s: want released=%v, stream err=%v", id, wantRelease, stream.Err())
+				}
+			}
+			wantRevision := math.MaxInt64 - remaining
+			if wantRelease {
+				wantRevision += 2
+			}
+			if s.revision != wantRevision {
+				t.Errorf("revision=%d want %d", s.revision, wantRevision)
+			}
+		})
+	}
+}
 
 // A connection release revokes only its old epoch and preserves the managed view for same-scope RESUME.
 func TestReleaseConnectionPreservesViewAndAllowsSameScopeResume(t *testing.T) {
