@@ -1,6 +1,8 @@
 package documentstore
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 )
@@ -10,6 +12,14 @@ import (
 type fileID struct {
 	Volume, Number           uint64
 	BirthSeconds, BirthNanos int64
+}
+
+func stageName() (string, error) {
+	var nonce [16]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return "", err
+	}
+	return ".kk-document-" + hex.EncodeToString(nonce[:]), nil
 }
 
 type diskFile struct {

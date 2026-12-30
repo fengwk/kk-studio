@@ -2,6 +2,7 @@ package documentstore
 
 import (
 	"os"
+	"strings"
 	"syscall"
 
 	"golang.org/x/sys/windows"
@@ -15,12 +16,22 @@ func private(os.FileInfo) bool { return true }
 // MoveFileEx uses write-through publication; there is no portable directory fsync on Windows.
 func syncDir(string) error { return nil }
 
+func windowsPath(path string) string {
+	if strings.HasPrefix(path, `\\?\`) {
+		return path
+	}
+	if strings.HasPrefix(path, `\\`) {
+		return `\\?\UNC\` + path[2:]
+	}
+	return `\\?\` + path
+}
+
 func publishState(from, to string) error {
-	src, err := windows.UTF16PtrFromString(from)
+	src, err := windows.UTF16PtrFromString(windowsPath(from))
 	if err != nil {
 		return err
 	}
-	dst, err := windows.UTF16PtrFromString(to)
+	dst, err := windows.UTF16PtrFromString(windowsPath(to))
 	if err != nil {
 		return err
 	}

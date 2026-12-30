@@ -3,11 +3,13 @@
 // per environment. Callers authorize paths and resolve workspace containment
 // before opening them. No view, workspace or editor owns a draft.
 //
-// Linux publishes content-changing saves by same-directory rename, only for
-// writable, single-link regular files with preservable permissions. macOS and
-// Windows support drafts and conflict checks but refuse content-changing saves.
-// The Windows state directory must inherit a private DACL from its parent. Use
-// a local filesystem with reliable file IDs, atomic replacement and durability.
+// Content-changing saves use same-directory replacement on Linux, macOS and
+// Windows (NTFS), only for writable, single-link regular files with preservable
+// permissions. macOS rejects ACLs, flags and xattrs; Windows verifies owner,
+// group, DACL and access-control labels on the staged file and rejects extra
+// data streams and extended attributes. Windows does not promise to copy
+// audit-only SACL entries. The Windows state directory must inherit a private
+// DACL. Use a local filesystem with reliable file IDs and atomic replacement.
 //
 // The final disk check and rename are not an OS compare-and-swap. Uncoordinated
 // processes can race checks and publication, including edits through already
@@ -17,7 +19,7 @@
 // Disk publication precedes draft cleanup. Interrupted saves can leave both
 // the published disk bytes and the old draft; do not retry blindly. Inspect both
 // versions and use Revert to confirm the disk bytes, or retain/export the draft.
-// A process crash during Linux staging can leave a .kk-document-* sibling;
+// A process crash during staging can leave a .kk-document-* sibling;
 // only clean these up after confirming no save is active.
 package documentstore
 
