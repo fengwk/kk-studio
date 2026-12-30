@@ -85,6 +85,10 @@ final class PricingCompiler {
       if (!rates.differsFrom(base)) {
         continue;
       }
+      if (base.getCacheWrite() != null && rates.cacheWrite() == null) {
+        // A null range rate inherits the base scalar instead of removing it.
+        throw unsupportedRules("TTL override cannot clear the base cache write rate");
+      }
       rules.add(new InputRange(start, end, rates));
     }
   }
@@ -278,7 +282,7 @@ final class PricingCompiler {
           override.input() && override.price() != null ? override.price() : input,
           !override.input() && override.price() != null ? override.price() : output,
           override.cacheRead() == null ? cacheRead : override.cacheRead(),
-          override.cacheWrite() == null ? cacheWrite : override.cacheWrite(),
+          override.cacheWriteByTtlSpecified() ? override.cacheWrite() : cacheWrite,
           override.cacheWriteByTtlSpecified() ? override.cacheWriteByTtl() : cacheWriteByTtl,
           override.reasoningSpecified() ? override.reasoning() : reasoning);
     }
