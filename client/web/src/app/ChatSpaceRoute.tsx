@@ -1,7 +1,6 @@
-import { isCanonicalPositiveSigned64 } from '@/shared/lib/decimal'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router'
+import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { AccountMenu } from '@/features/account/AccountMenu'
 import { useAccount } from '@/features/account/account-context'
 import { SpaceEnvironments } from '@/features/environment/SpaceEnvironments'
@@ -17,12 +16,10 @@ import { ThreadPaneRenderer } from '@/features/thread/chat-space'
 import { StatusPanel } from '@/features/thread/chat-space/StatusPanel'
 import { ChatSpaceShell, type ChatSpaceShellProps } from '@/features/chat-space/ChatSpaceShell'
 import type { PaneRenderers } from '@/features/chat-space/pane-target'
-import { discardClonedPaneLayouts } from '@/features/chat-space/panes/usePaneState'
 import { SpaceNameDialog } from '@/features/chat-space/SpaceNameDialog'
 import { Dialog } from '@/shared/ui/overlays/Dialog'
 import { chatSpaceKeys, chatSpacesQuery } from '@/features/chat-space/queries'
 import { createChatSpace } from '@/features/chat-space/chat-space-api'
-import type { ChatSpaceDTO } from '@/shared/api/generated/contracts'
 import { useResourceSync } from '@/platform/app-events/useResourceSync'
 import { useI18n } from '@/shared/i18n'
 import { Button } from '@/shared/ui/controls/Button'
@@ -47,7 +44,7 @@ function ChatSpacePage(props: Omit<ChatSpaceShellProps, 'renderers' | 'account' 
   const [initialTab] = useState(() => {
     const intent = parseIdeTabIntent(location.hash)
     if (!intent) return undefined
-    const target: VsCodeTarget = { kind: 'vscode', environmentId: intent.environmentId, viewId: createUuid() }
+    const target: VsCodeTarget = { kind: 'vscode', environmentId: intent.environmentId, viewId: createUuid(), ...(intent.directory ? { directory: intent.directory } : {}) }
     return { target, directory: intent.directory, hash: location.hash }
   })
   const consume = useCallback(() => {
@@ -56,14 +53,34 @@ function ChatSpacePage(props: Omit<ChatSpaceShellProps, 'renderers' | 'account' 
   const initialIdePane = initialTab && initialTab.hash === location.hash ? { target: initialTab.target, consume } : undefined
   const parent = useQueryClient()
   // All pane queries (including domain-scoped snapshots and signed URLs) share this lifetime.
-  // A late result can never populate the next account/ChatSpace's client.
+  // Space-scoped caches survive directory navigation, but never revocation.
   const [client] = useState(() => new QueryClient({ defaultOptions: parent.getDefaultOptions() }))
-  useLayoutEffect(() => () => client.clear(), [client])
+  const [clients] = useState(() => new Map<string, QueryClient>())
+  const spaceClient = (id: string) => {
+    let scoped = clients.get(id)
+    if (!scoped) {
+      scoped = new QueryClient({ defaultOptions: parent.getDefaultOptions() })
+      clients.set(id, scoped)
+    }
+    return scoped
+  }
+  useLayoutEffect(() => {
+    for (const [id, scoped] of clients) {
+      if (!props.spaces.some(space => space.id === id)) {
+        scoped.clear()
+        clients.delete(id)
+      }
+    }
+  }, [clients, props.spaces])
+  useLayoutEffect(() => () => {
+    client.clear()
+    clients.forEach(scoped => scoped.clear())
+  }, [client, clients])
   const [guards] = useState(() => new Map<string, () => Promise<boolean>>())
   const closeView = (id: string) => guards.get(id)?.() ?? Promise.resolve(false)
   return <QueryClientProvider client={client}>
-    <IdeWorkspaceProvider userId={props.userId} chatSpaceId={props.space.id} verifyingAccess={props.verifyingAccess} initialTab={initialTab}>
-      <ChatSpaceShell {...props} initialIdePane={initialIdePane} renderers={renderers} account={account} status={StatusPanel} environments={SpaceEnvironments} closeView={closeView}
+    <IdeWorkspaceProvider userId={props.userId} verifyingAccess={props.verifyingAccess} initialTab={initialTab}>
+      <ChatSpaceShell {...props} spaceClient={spaceClient} initialIdePane={initialIdePane} renderers={renderers} account={account} status={StatusPanel} environments={SpaceEnvironments} closeView={closeView}
         wrapPanes={(content, remove) => <IdePaneScope guards={guards} remove={remove}>{content}</IdePaneScope>} />
     </IdeWorkspaceProvider>
   </QueryClientProvider>
@@ -71,7 +88,7 @@ function ChatSpacePage(props: Omit<ChatSpaceShellProps, 'renderers' | 'account' 
 
 export function ChatSpaceRoute() {
   const { user, expired } = useAccount()
-  return user && <IdeBrowserSessionProvider key={user.id} userId={user.id} onClone={() => discardClonedPaneLayouts(user.id)}>
+  return user && <IdeBrowserSessionProvider key={user.id} userId={user.id}>
     <ChatSpaceAccess userId={user.id} expired={Boolean(expired)} />
   </IdeBrowserSessionProvider>
 }
@@ -81,13 +98,13 @@ function ChatSpaceAccess({ userId, expired }: { userId: string; expired: boolean
   const { spaceId } = useParams()
   const location = useLocation()
   const navigate = useNavigate()
-  const notice = (location.state as { spaceNotice?: 'chatSpace.accessLost' | 'chatSpace.spaceArchived' } | null)?.spaceNotice
+  const notice = (location.state as { spaceNotice?: 'chatSpace.accessLost' } | null)?.spaceNotice
   const [creating, setCreating] = useState(false)
   const query = useQueryClient()
   const { data: spaces, refetch } = useQuery({ ...chatSpacesQuery(userId), enabled: false })
   // Verification status also tracks visibility and expiry gates that the query cache does not model.
+  const [verified, setVerified] = useState(false)
   const [status, setStatus] = useState<'checking' | 'ready' | 'failed'>('checking')
-  const [showArchived, setShowArchived] = useState(false)
   const sequence = useRef(0)
   const refreshMembership = useCallback(async () => {
     if (expired) return
@@ -100,6 +117,7 @@ function ChatSpaceAccess({ userId, expired }: { userId: string; expired: boolean
     try {
       const { data } = await refetch({ throwOnError: true })
       if (check === sequence.current && data) {
+        if (document.visibilityState === 'visible') setVerified(true)
         setStatus(document.visibilityState === 'visible' ? 'ready' : 'checking')
       }
     } catch {
@@ -111,7 +129,6 @@ function ChatSpaceAccess({ userId, expired }: { userId: string; expired: boolean
   useLayoutEffect(() => {
     sequence.current += 1
     if (expired) {
-      setShowArchived(false)
       setStatus('checking')
       void query.cancelQueries({ queryKey: chatSpaceKeys.spaces(userId), exact: true })
       return () => { sequence.current += 1 }
@@ -137,70 +154,36 @@ function ChatSpaceAccess({ userId, expired }: { userId: string; expired: boolean
       {!spaces && settings}
     </>} />
     : <PageLoading label={t('chatSpace.loading')} />
-  function content() {
-    if (!spaces) return verification
-    if (spaceId) {
-      return <>{checking && verification}<ChatSpaceSelection key={spaceId} id={spaceId} userId={userId} storageKey={storageKey}
-        spaces={spaces} onAccessLost={refreshMembership} verifyingAccess={checking} openCreate={() => setCreating(true)}
-        unavailable={<StateBlock tone="danger" title={t('chatSpace.unavailable')} action={<Link to="/">{t('chatSpace.spaces')}</Link>} />} /></>
+  const current = spaces?.find(space => space.id === spaceId)
+  const last = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    if (checking || !spaces) return
+    if (current) {
+      last.current = current.id
+      try { localStorage.setItem(storageKey, current.id) } catch { /* Storage may be unavailable. */ }
+      return
     }
-    if (checking) return verification
-    const active = spaces.filter(space => space.archivedAt == null)
     let recent: string | null = null
     try { recent = localStorage.getItem(storageKey) } catch { /* Storage may be unavailable. */ }
-    const next = active.find(space => space.id === recent) ?? active[0]
-    if (next) return <Navigate to={pathToSpace(next.id)} replace state={location.state} />
-    return <StateBlock title={t(spaces.length ? 'chatSpace.noActive' : 'chatSpace.noSpace')} action={<>
-      <AccountMenu hasUnsentContent={false} />
-      <Button onClick={() => setCreating(true)}>{t('chatSpace.newSpace')}</Button>
-      {settings}
-      {spaces.length > 0 && <Button aria-expanded={showArchived} onClick={() => setShowArchived(!showArchived)}>{t('chatSpace.archived')}</Button>}
-      {showArchived && spaces.map(space => <Link key={space.id} to={pathToSpace(space.id)}>{space.title}</Link>)}
-    </>} />
-  }
-  return <>{content()}
+    const next = spaces.find(space => space.id === recent) ?? spaces[0]
+    if (!next && !spaceId) return
+    const lost = spaceId && last.current === spaceId
+    last.current = undefined
+    void navigate({ pathname: next ? pathToSpace(next.id) : '/', hash: location.hash,
+      search: spaceId ? '' : location.search }, { replace: true, state: lost ? { spaceNotice: 'chatSpace.accessLost' } : null })
+  }, [checking, current, location.hash, location.search, navigate, spaceId, spaces, storageKey])
+  return <>{checking && verification}
+    {verified && spaces && <ChatSpacePage userId={userId} space={current} spaces={spaces} verifyingAccess={checking}
+      onAccessLost={refreshMembership} openCreateSpace={() => setCreating(true)} refreshSpaces={refreshMembership}
+      selectSpace={id => { void navigate(pathToSpace(id)) }}
+      goToSettings={() => { void navigate('/settings/preferences', { state: { from: `${location.pathname}${location.search}${location.hash}` } }) }}
+      link={{ search: location.search, consume: () => { void navigate({ pathname: location.pathname, hash: location.hash }, { replace: true }) } }} />}
     {!expired && creating && <SpaceNameDialog close={() => setCreating(false)} save={async title => {
       const space = await createChatSpace({ title })
       await refreshMembership()
       void navigate(pathToSpace(space.id))
     }} />}
-    {!checking && notice && (spaceId || !spaces?.some(space => space.archivedAt == null)) &&
+    {!checking && notice &&
       <Dialog title={t(notice)} onClose={() => { void navigate(location.pathname, { replace: true, state: null }) }}>{null}</Dialog>}
   </>
-}
-
-function ChatSpaceSelection({ id, userId, storageKey, spaces, unavailable, verifyingAccess, onAccessLost, openCreate }: {
-  id: string; userId: string; storageKey: string; spaces: ChatSpaceDTO[]; unavailable: ReactNode
-  verifyingAccess: boolean; onAccessLost: () => Promise<void>; openCreate: () => void
-}) {
-  const location = useLocation()
-  const navigate = useNavigate()
-  const current = isCanonicalPositiveSigned64(id) ? spaces.find(space => space.id === id) : undefined
-  const [listed, setListed] = useState<'active' | 'archived'>()
-  if (current && !verifyingAccess && (!listed || (listed === 'archived' && current.archivedAt == null))) {
-    setListed(current.archivedAt == null ? 'active' : 'archived')
-  }
-  const [rejected, setRejected] = useState(false)
-  const lost = useCallback(() => { setRejected(true); void onAccessLost() }, [onAccessLost])
-  useEffect(() => {
-    if (current && current.archivedAt == null && !verifyingAccess && !rejected) {
-      try { localStorage.setItem(storageKey, current.id) } catch { /* Storage may be unavailable. */ }
-    }
-  }, [current, rejected, storageKey, verifyingAccess])
-  // A space this account cannot open falls back to its own default space, which cannot be archived.
-  const home = spaces.find(space => space.defaultForUserId === userId)
-  const fallback = home && home.id !== id ? pathToSpace(home.id) : '/'
-  if (!verifyingAccess && !current) {
-    return <Navigate to={fallback} replace state={listed ? { spaceNotice: 'chatSpace.accessLost' } : null} />
-  }
-  if (!verifyingAccess && listed === 'active' && current?.archivedAt != null) {
-    return <Navigate to={fallback} replace state={{ spaceNotice: 'chatSpace.spaceArchived' }} />
-  }
-  if (verifyingAccess && (!listed || rejected)) return null
-  if (!current || rejected) return unavailable
-  return <ChatSpacePage userId={userId} space={current} spaces={spaces} verifyingAccess={verifyingAccess} onAccessLost={lost}
-    openCreateSpace={openCreate} refreshSpaces={onAccessLost}
-    selectSpace={id => { void navigate(pathToSpace(id)) }}
-    goToSettings={() => { void navigate('/settings/preferences', { state: { from: `${location.pathname}${location.search}${location.hash}` } }) }}
-    link={{ search: location.search, consume: () => { void navigate({ pathname: location.pathname, hash: location.hash }, { replace: true }) } }} />
 }

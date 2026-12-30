@@ -1,3 +1,5 @@
+import * as workbenchApi from '@/features/chat-space/workbench/api'
+import { mockTabs } from '@/test-support/workbench'
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -7,7 +9,6 @@ import App from '@/app/App'
 import { AppProviders } from '@/app/providers'
 import { ChatSpaceRoute } from '@/app/ChatSpaceRoute'
 import { AccountContext } from '@/features/account/account-context'
-import { serializePaneState } from '@/features/chat-space/panes/usePaneState'
 import { chatSpaceKeys } from '@/features/chat-space/queries'
 import type { ChatSpaceDTO, ChatSpaceTreeDTO } from '@/shared/api/generated/contracts'
 import { sessionExpiry } from '@/shared/api/session-expiry'
@@ -28,7 +29,6 @@ const chatSpaceResource = { kind: 'chat-space', id: first } as const
 const chatSpaceTreeResource = { kind: 'chat-space-tree', id: first } as const
 const emptyTree: ChatSpaceTreeDTO = { groups: [], sessions: [] }
 const lastActiveSpaceKey = `kk-studio:${TEST_DEPLOYMENT}:chat-space-last-active:11`
-const savedPanesKey = `kk-studio:${TEST_DEPLOYMENT}:chat-space-panes:${JSON.stringify(['11', first])}`
 let tree: ChatSpaceTreeDTO
 let scopedClient: QueryClient | undefined
 vi.mock('@/features/thread/chat-space', () => ({ ThreadPaneRenderer: function Probe() {
@@ -39,7 +39,7 @@ vi.mock('@/features/thread/chat-space', () => ({ ThreadPaneRenderer: function Pr
 } }))
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } })
-const summary = (id: string, title: string): ChatSpaceDTO => ({ id, title, version: '0', defaultForUserId: null })
+const summary = (id: string, title: string): ChatSpaceDTO => ({ id, title, version: '0' })
 
 function renderApp(path: string, channels = fakeChannels(), beforeConnect?: (socket: FakeApplicationEventChannel) => void) {
   const router = createMemoryRouter([{
@@ -104,7 +104,11 @@ describe('ChatSpace routes', () => {
   let role: 'ADMIN' | 'USER'
   beforeEach(() => {
     localStorage.clear()
+    mockTabs()
     sessionStorage.clear()
+    vi.spyOn(workbenchApi, 'resolveThread').mockImplementation(async threadId => ({
+      spaceId: first, sessionId: tree.sessions.find(session => session.threads.some(item => item.id === threadId))?.id ?? '1',
+    }))
     setLocale('en-US')
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
     scopedClient = undefined
@@ -145,17 +149,15 @@ describe('ChatSpace routes', () => {
     expect(vi.mocked(fetch).mock.calls.every(([, init]) => !init?.method || init.method === 'GET')).toBe(true)
   })
 
-  // A stale or foreign link is not a waiting state: it opens the account's own default space.
-  it('replaces an unavailable space link with the default space without a notice', async () => {
-    spaces = [summary(first, 'First'), { ...summary(recent, 'Home'), defaultForUserId: '11' }]
+  it('replaces an unavailable space link with the first assigned space without a notice', async () => {
     const router = renderApp(`/spaces/${id(20)}`)
-    await screen.findByRole('button', { name: 'Home' })
-    expect(router.state.location.pathname).toBe(`/spaces/${recent}`)
+    await screen.findByRole('button', { name: 'First' })
+    expect(router.state.location.pathname).toBe(`/spaces/${first}`)
     expect(router.state.historyAction).toBe('REPLACE')
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
-  it('syncs assignments, rename and archive without reloading the active tree', async () => {
+  it('syncs assignments, rename and removal without reloading the active tree', async () => {
     spaces = []
     const sockets = fakeChannels()
     const router = renderApp(`/spaces/${first}`, sockets)
@@ -182,15 +184,15 @@ describe('ChatSpace routes', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Renamed elsewhere' }))
     expect(screen.getByRole('menuitem', { name: 'Another space' })).toBeInTheDocument()
 
-    spaces = [spaces[0], { ...spaces[1], archivedAt: 123, version: '1' }]
+    spaces = [spaces[0]]
     act(changes)
-    await screen.findByRole('menuitem', { name: 'Archived' })
-    expect(screen.queryByRole('menuitem', { name: 'Another space' })).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('menuitem', { name: 'Another space' })).not.toBeInTheDocument())
     expect(countTreeGets()).toBe(baseline)
     expect(sockets.channels).toHaveLength(1)
   })
 
-  it('creates, renames, archives and restores a space with the current metadata version', async () => {
+  it('creates the first space from an empty workbench and renames it with the current metadata version', async () => {
+    spaces = []
     const created = id(12)
     const defaultFetch = vi.mocked(fetch).getMockImplementation()!
     vi.mocked(fetch).mockImplementation(async (path, init) => {
@@ -201,19 +203,18 @@ describe('ChatSpace routes', () => {
       }
       if (path === `/api/chat-spaces/${created}/tree`) return json(tree)
       if (path === `/api/chat-spaces/${created}/members`) return json([{ userId: '11', role: 'OWNER', username: 'member' }])
-      if (path === `/api/chat-spaces/${created}` || path === `/api/chat-spaces/${created}/archive`) {
+      if (path === `/api/chat-spaces/${created}`) {
         const body = JSON.parse(String(init?.body))
         const space = spaces.find(item => item.id === created)!
         expect(body.expectedVersion).toBe(space.version)
-        const next = { ...space, title: body.title ?? space.title, version: String(Number(space.version) + 1), archivedAt: body.archived ? 123 : null }
+        const next = { ...space, title: body.title ?? space.title, version: String(Number(space.version) + 1) }
         spaces = spaces.map(item => item.id === created ? next : item)
         return json(next)
       }
       return defaultFetch(path, init)
     })
-    const router = renderApp(`/spaces/${first}`)
-    fireEvent.click(await screen.findByRole('button', { name: 'First' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: 'New space' }))
+    const router = renderApp('/')
+    fireEvent.click(await screen.findByRole('button', { name: 'New space' }))
     const create = within(screen.getByRole('dialog', { name: 'New space' }))
     fireEvent.change(create.getByRole('textbox', { name: 'Name' }), { target: { value: 'Ideas' } })
     fireEvent.click(create.getByRole('button', { name: 'Save' }))
@@ -229,39 +230,7 @@ describe('ChatSpace routes', () => {
     fireEvent.change(rename.getByRole('textbox', { name: 'Name' }), { target: { value: 'Workshop' } })
     fireEvent.click(rename.getByRole('button', { name: 'Save' }))
     await screen.findByRole('button', { name: 'Workshop' })
-    fireEvent.click(await members.findByRole('button', { name: 'Archive space' }))
-    const archive = within(screen.getByRole('alertdialog', { name: 'Archive space' }))
-    expect(archive.getByText(/The space moves to Archived/)).toBeVisible()
-    expect(archive.getByRole('button', { name: 'Archive space' })).toBeEnabled()
-    fireEvent.click(archive.getByRole('button', { name: 'Archive space' }))
-    const notice = await screen.findByRole('dialog', { name: 'This space was archived.' })
-    fireEvent.click(within(notice).getByRole('button', { name: 'Close' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'First' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Archived' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Workshop' }))
-    const archived = await openMembers('Workshop')
-    fireEvent.click(await archived.findByRole('button', { name: 'Restore space' }))
-    expect(await archived.findByRole('button', { name: 'Archive space' })).toBeVisible()
     expect(router.state.location.pathname).toBe(`/spaces/${created}`)
-  })
-
-  // A live space becoming archived is different from choosing an archived space explicitly.
-  it('switches away from the current space on archive and allows reopening from Archived', async () => {
-    const sockets = fakeChannels()
-    const router = renderApp(`/spaces/${first}`, sockets)
-    await screen.findByRole('button', { name: 'First' })
-    const socket = sockets.latest!
-    connect(socket)
-    spaces = [{ ...spaces[0]!, archivedAt: 123, version: '1' }, spaces[1]!]
-    act(() => socket.emitServer(listChanged))
-    const notice = await screen.findByRole('dialog', { name: 'This space was archived.' })
-    expect(router.state.location.pathname).toBe(`/spaces/${recent}`)
-    fireEvent.click(within(notice).getByRole('button', { name: 'Close' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Recent' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Archived' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: 'First' }))
-    await screen.findByRole('button', { name: 'First' })
-    expect(router.state.location.pathname).toBe(`/spaces/${first}`)
   })
 
   it.each(['/interactions', `/chat-spaces/${first}`])('does not mount the old route %s', async path => {
@@ -289,18 +258,6 @@ describe('ChatSpace routes', () => {
     expect(screen.getByRole('menuitem', { name: 'Sign out' })).toBeVisible()
   })
 
-  it('opens an archived assignment explicitly without making it the default', async () => {
-    spaces = [{ ...spaces[0], archivedAt: 123 }]
-    const router = await renderSpaceList()
-    expect(await screen.findByText('No active spaces')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Archived' }))
-    fireEvent.click(screen.getByRole('link', { name: 'First' }))
-    await screen.findByRole('button', { name: 'First' })
-    expect(router.state.location.pathname).toBe(`/spaces/${first}`)
-    expect(localStorage.getItem(lastActiveSpaceKey)).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'member' }))
-    expect(screen.getByRole('menuitem', { name: 'Change password' })).toBeVisible()
-  })
 
   it.each(['per-space error', 'membership list'])('purges Thread pane queries on ChatSpace revocation by %s', async source => {
     const sockets = fakeChannels()
@@ -308,10 +265,10 @@ describe('ChatSpace routes', () => {
     tree = { groups: [{ id: groupId, parentId: null, name: 'Root', position: 0 }], sessions: [
       { workspaceMode: 'EXISTING', id: sessionId, groupId, position: 0, title: 'Session', threads: [{ id: thread, title: 'Main', cwd: '/work' }], environmentId: id(90), cwd: '/work', createdByUserId: id(11) },
     ] }
-    sessionStorage.setItem(savedPanesKey, serializePaneState({
-      layout: { paneId: pane }, focusedPaneId: pane,
+    mockTabs({
+      layout: { paneId: pane },
       bindings: { [pane]: { kind: 'thread', threadId: thread } },
-    }))
+    })
     const router = renderApp(`/spaces/${first}`, sockets)
     expect(await screen.findByText('Old thread contentOld entries')).toBeInTheDocument()
     const oldClient = scopedClient!
@@ -371,9 +328,9 @@ describe('ChatSpace routes', () => {
     const env = id(6), pane = clientId(8)
     const ideOrigin = `${window.location.protocol}//ide.example.test`
     let view = ''
-    sessionStorage.setItem(savedPanesKey, serializePaneState({
-      layout: { paneId: pane }, focusedPaneId: pane, bindings: {},
-    }))
+    mockTabs({
+      layout: { paneId: pane }, bindings: { [pane]: { kind: 'empty' } },
+    })
     const baseFetch = vi.mocked(fetch).getMockImplementation()!
     vi.mocked(fetch).mockImplementation(async (path, init) => {
       const url = String(path)
@@ -426,7 +383,7 @@ describe('ChatSpace routes', () => {
     } }
   }
 
-  // Keep the actual IDE frame through Activity hiding and a pending read, but not a confirmed revocation.
+  // IDE access is independent of the selected directory and of space membership.
   it.each(['revoked', 'retained'] as const)('rechecks membership before revealing the same IDE iframe (%s)', async outcome => {
     const { iframe, workbenchReady, setVisibility } = await openSpaceIde()
     if (outcome === 'revoked') {
@@ -447,7 +404,7 @@ describe('ChatSpace routes', () => {
     expect(iframe).not.toBeVisible()
     expect(iframe).toHaveAttribute('inert')
     expect(iframe).not.toHaveFocus()
-    // The retained view may finish bootstrapping while Activity has paused its effects.
+    // The retained view may finish bootstrapping while membership is being verified.
     if (outcome === 'retained') workbenchReady()
     setVisibility('visible')
     await waitFor(() => expect(finish).toBeDefined())
@@ -462,8 +419,8 @@ describe('ChatSpace routes', () => {
       expect(iframe).toHaveAttribute('data-ready', 'true')
       expect(iframe).not.toHaveAttribute('inert')
     } else {
-      expect(await screen.findByText('No spaces assigned')).toBeVisible()
-      expect(iframe).not.toBeInTheDocument()
+      expect(await screen.findByRole('button', { name: 'New space' })).toBeVisible()
+      expect(screen.getByTestId('ide-iframe')).toBe(iframe)
     }
   })
 
@@ -495,9 +452,9 @@ describe('ChatSpace routes', () => {
     tree = { groups: [{ id: groupId, parentId: null, name: 'Root', position: 0 }], sessions: [
       { workspaceMode: 'EXISTING', id: sessionId, groupId, position: 0, title: 'Session', threads: [{ id: thread, title: 'Main', cwd: '/work' }], environmentId: id(90), cwd: '/work', createdByUserId: id(63) },
     ] }
-    sessionStorage.setItem(savedPanesKey, serializePaneState({
-      layout: { paneId: pane }, focusedPaneId: pane, bindings: { [pane]: { kind: 'thread', threadId: thread } },
-    }))
+    mockTabs({
+      layout: { paneId: pane }, bindings: { [pane]: { kind: 'thread', threadId: thread } },
+    })
     renderApp(`/spaces/${first}`, sockets)
     const threadView = await screen.findByText('Old thread contentOld entries')
     connect(sockets.latest!)
@@ -536,8 +493,7 @@ describe('ChatSpace routes', () => {
     vi.mocked(fetch).mockClear()
     view.rerender(wrap('unassigned'))
     expect(screen.queryByRole('button', { name: 'First' })).not.toBeInTheDocument()
-    // Without a default space of its own, the account leaves the link for the space index.
-    await waitFor(() => expect(router.state.location.pathname).toBe('/'))
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/spaces/${recent}`))
     expect(vi.mocked(fetch).mock.calls.map(([path]) => path)).toEqual(['/api/chat-spaces'])
   })
 
@@ -549,9 +505,9 @@ describe('ChatSpace routes', () => {
     tree = { groups: [{ id: groupId, parentId: null, name: 'Root', position: 0 }], sessions: [
       { workspaceMode: 'EXISTING', id: sessionId, groupId, position: 0, title: 'Session', threads: [{ id: thread, title: 'Main', cwd: '/work' }], environmentId: id(90), cwd: '/work', createdByUserId: id(9) },
     ] }
-    sessionStorage.setItem(savedPanesKey, serializePaneState({
-      layout: { paneId: pane }, focusedPaneId: pane, bindings: { [pane]: { kind: 'thread', threadId: thread } },
-    }))
+    mockTabs({
+      layout: { paneId: pane }, bindings: { [pane]: { kind: 'thread', threadId: thread } },
+    })
     const router = renderApp(`/spaces/${first}`, sockets)
     const threadView = await screen.findByText('Old thread contentOld entries')
     const oldClient = scopedClient!
@@ -602,7 +558,6 @@ describe('ChatSpace routes', () => {
     }
   })
 
-  // 意图：SpaceMenu 切换工作区触发 keyed ChatSpaceSelection 重挂载时，保持同一 WS 与同一 browserSessionId/恢复记录并隔离旧工作区 QueryClient。
   it('preserves browserSessionId, recovery state and single WS across SpaceMenu ChatSpace switches', async () => {
     const user = userEvent.setup()
     const sockets = fakeChannels()
@@ -617,13 +572,13 @@ describe('ChatSpace routes', () => {
     tree = { groups: [{ id: groupId, parentId: null, name: 'Root', position: 0 }], sessions: [
       { workspaceMode: 'EXISTING', id: sessionId, groupId, position: 0, title: 'Session', threads: [{ id: thread, title: 'Main', cwd: '/work' }], environmentId: id(90), cwd: '/work', createdByUserId: id(27) },
     ] }
-    sessionStorage.setItem(savedPanesKey, serializePaneState({
-      layout: { paneId: pane }, focusedPaneId: pane, bindings: { [pane]: { kind: 'thread', threadId: thread } },
-    }))
+    mockTabs({
+      layout: { paneId: pane }, bindings: { [pane]: { kind: 'thread', threadId: thread } },
+    })
 
     try {
       const router = renderApp(`/spaces/${first}`, sockets)
-      await screen.findByText('Old thread contentOld entries')
+      const threadPane = await screen.findByText('Old thread contentOld entries')
       const oldClient = scopedClient!
       await waitFor(() => expect(sockets.channels).toHaveLength(1))
       connect(sockets.latest!)
@@ -633,7 +588,8 @@ describe('ChatSpace routes', () => {
       await screen.findByRole('button', { name: 'Recent' })
 
       expect(router.state.location.pathname).toBe(`/spaces/${recent}`)
-      expect(oldClient.getQueryCache().getAll()).toEqual([])
+      expect(threadPane).toBeVisible()
+      expect(scopedClient).toBe(oldClient)
       expect(sockets.channels).toHaveLength(1)
       expect(JSON.parse(sessionStorage.getItem(sessionKey) ?? 'null')).toMatchObject({
         browserSessionId,

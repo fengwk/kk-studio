@@ -3,19 +3,20 @@ import { useChatSpacePanes } from '@/features/chat-space/useChatSpacePanes'
 import { ApplicationEventProvider } from '@/platform/app-events'
 import { createRoot } from 'react-dom/client'
 import { useState } from 'react'
-import { PaneLayout, usePaneState } from '@/features/chat-space/panes'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { initialPaneState } from '@/features/chat-space/panes/model'
+import { PaneLayout } from '@/features/chat-space/panes'
 import { Button } from '@/shared/ui/controls/Button'
 import { setLocale } from '@/shared/i18n'
 import '@/styles.css'
 
 setLocale('en-US')
 type Target = { title: string }
-const isTarget = (value: unknown): value is Target =>
-  typeof value === 'object' && value !== null && 'title' in value && typeof value.title === 'string'
+const client = new QueryClient()
 
 export function Harness() {
   const [spaceId, setSpaceId] = useState('first')
-  const [state, setState] = usePaneState('r130-browser-user', spaceId, isTarget)
+  const [state, setState] = useState(initialPaneState<Target>)
   const [fullscreen, setFullscreen] = useState(false)
   const [pending, setPending] = useState<Target>()
   const [drafts, setDrafts] = useState<Record<string, string>>({})
@@ -27,7 +28,7 @@ export function Harness() {
     if (!state.bindings[id] && !drafts[id]) bind(id, target)
     else setPending(target)
   }
-  return <div className="harness">
+  return <div className="harness" data-space={spaceId}>
     <nav aria-label="Space actions">
       <Button variant="secondary" onClick={() => open('Alpha')}>Open Alpha</Button>
       <Button variant="secondary" onClick={() => open('Beta')}>Open Beta</Button>
@@ -50,12 +51,12 @@ export function Harness() {
 export function WorkbenchHarness() {
   const [notice, report] = useState('')
   const panes = useChatSpacePanes({
-    userId: '101', space: { id: '1', title: 'Fixture', version: '1' }, rows: new Map(),
+    userId: '101', spaces: [{ id: '1', title: 'Fixture', version: '1' }],
     renderers: {}, closeView: async () => true, report,
   })
   return <>{notice && <div role="alert">{notice}</div>}{panes.render(null)}{panes.confirmation}</>
 }
 
 createRoot(document.getElementById('root')!).render(location.search === '?tabs'
-  ? <ApplicationEventProvider enabled={false}><WorkbenchHarness /></ApplicationEventProvider>
+  ? <ApplicationEventProvider enabled={false}><QueryClientProvider client={client}><WorkbenchHarness /></QueryClientProvider></ApplicationEventProvider>
   : <Harness />)

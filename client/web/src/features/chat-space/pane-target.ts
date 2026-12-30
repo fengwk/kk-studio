@@ -43,8 +43,9 @@ export type PaneFocusIntent = {
 }
 
 /** What the ChatSpace gives the component that renders one pane target. */
-export type PaneRendererProps<T extends PaneTarget> = {
-  space: ChatSpaceDTO
+export type PaneRendererProps<T extends PaneTarget> = PaneControls<T> & (T extends { kind: 'thread' } ? { space: ChatSpaceDTO } : object)
+
+export type PaneControls<T extends PaneTarget> = {
   target: T
   /** The pane is the focused pane. */
   active: boolean

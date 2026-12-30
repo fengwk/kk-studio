@@ -1,16 +1,18 @@
 import { PanelsTopLeft } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from 'react'
 import type { ChatSpaceDTO } from '@/shared/api/generated/contracts'
+import { isNotFoundError } from '@/shared/api/client'
 import { useI18n } from '@/shared/i18n'
 import { ConfirmActionModal } from '@/shared/ui/overlays/ConfirmActionModal'
-import type { TreeRow } from './resource-tree'
+import { QueryClientProvider, useQueries, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { BoundThread } from './workbench/BoundThread'
 import { bindBeside, bindPane, canOpenDirectly, newEmpty, reconcileBindings, sameTarget } from './pane-bindings'
 import { useResourceSync } from '@/platform/app-events/useResourceSync'
-import { tabApi } from './workbench/api'
+import { resolveThread, tabApi } from './workbench/api'
 import { Workbench, single } from './workbench/store'
 import type { Tab } from './workbench/model'
 import { TabBar } from './workbench/TabBar'
-import { type OpenTarget, type PaneFocusIntent, type PaneOpenTarget, type PaneRendererProps, type PaneRenderers, type PaneTarget } from './pane-target'
+import { type OpenTarget, type PaneFocusIntent, type PaneOpenTarget, type PaneControls, type PaneRenderers, type PaneTarget } from './pane-target'
 import { closePane, paneIds, PaneLayout, type PaneState, type Rect } from './panes'
 
 type Bindings = PaneState<PaneTarget>
@@ -32,8 +34,8 @@ function targetKey(target: PaneTarget) {
 
 export function useChatSpacePanes({
   userId,
-  space,
-  rows,
+  spaces,
+  spaceClient,
   renderers,
   closeView,
   report,
@@ -41,8 +43,8 @@ export function useChatSpacePanes({
   initialIdePane,
 }: {
   userId: string
-  space: ChatSpaceDTO
-  rows: ReadonlyMap<string, TreeRow>
+  spaces: ChatSpaceDTO[]
+  spaceClient?: (id: string) => QueryClient
   renderers: Partial<PaneRenderers>
   closeView: (viewId: string) => Promise<boolean>
   report: (message: string) => void
@@ -62,6 +64,16 @@ export function useChatSpacePanes({
     void workbench.create(initialIdePane.target)
     initialIdePane.consume()
   }, [initialIdePane, workbench, loaded, busy])
+  const parent = useQueryClient()
+  const mounted = tabs.filter(tab => workbench.visited.has(tab.id)).sort((a, b) => a.id.localeCompare(b.id))
+  const threadIds = [...new Set(mounted.flatMap(tab => Object.values(tab.state.bindings)
+    .flatMap(target => target?.kind === 'thread' ? [target.threadId] : [])))]
+  const locations = useQueries({ queries: threadIds.map(threadId => ({
+    queryKey: ['workbench-thread', userId, threadId],
+    queryFn: ({ signal }: { signal: AbortSignal }) => resolveThread(threadId, signal),
+    retry: false,
+  })) })
+  const boundSpaces = new Set(locations.flatMap(result => result.data ? [result.data.spaceId] : []))
   const active = tabs.find(tab => tab.id === selected)
   const [empty] = useState(() => single())
   const state = active?.state ?? empty
@@ -203,12 +215,11 @@ export function useChatSpacePanes({
     const localId = `${tab.id}:${id}`
     if (!target) return { title: '', content: null }
     const key = targetKey(target)
-    const props: Omit<PaneRendererProps<PaneTarget>, 'target'> = {
-      space,
+    const props: Omit<PaneControls<PaneTarget>, 'target'> = {
       active: tab === active && id === state.focusedPaneId,
       // Resource replacement is authorized before this callback is invoked.
       replace: next => tab === active && transition(id, previous => bindPane(previous, id, next, newEmpty), next, true),
-      open,
+      open: (next, anchor) => { if (tab === active) open(next, anchor) },
       openBeside: next => tab === active && openBeside(id, next),
       focusTree,
       focusIntent: tab === active && focusIntent?.paneId === id ? { token: focusIntent.token } : undefined,
@@ -235,10 +246,17 @@ export function useChatSpacePanes({
     }
     switch (target.kind) {
       case 'thread': {
-        const thread = rows.get(target.threadId)
+        const location = locations[threadIds.indexOf(target.threadId)]
+        const binding = isNotFoundError(location?.error) ? undefined : location?.data
+        const space = spaces.find(item => item.id === binding?.spaceId)
+        const fallback = t(location?.isPending ? 'chatSpace.loading' : 'chatSpace.unavailable')
         return {
-          title: thread?.kind === 'thread' ? thread.name : t('chatSpace.unavailable'),
-          content: renderers.thread && <renderers.thread key={key} {...props} target={target} />,
+          title: space && titles[localId]?.key === key ? titles[localId].title : fallback,
+          content: binding && space && renderers.thread
+            ? <QueryClientProvider key={key} client={spaceClient?.(space.id) ?? parent}>
+                <BoundThread Renderer={renderers.thread} {...props} space={space} sessionId={binding.sessionId} target={target} />
+              </QueryClientProvider>
+            : <div className="ws-empty-pane">{fallback}</div>,
         }
       }
       case 'vscode': return {
@@ -267,7 +285,7 @@ export function useChatSpacePanes({
       },
   }
   return {
-    open, exitFullscreen, layoutProps,
+    open, exitFullscreen, layoutProps, boundSpaces, ready: loaded && !busy,
     focusedBinding: active?.state.bindings[state.focusedPaneId],
     hasUnsentContent: tabs.some(tab => paneIds(tab.state.layout).some(id => dirty(tab, id))),
     removeView: (viewId: string) => {
@@ -279,12 +297,13 @@ export function useChatSpacePanes({
         if (id) workbench.update(tab, previous => closeBinding(previous, id))
       }
     },
-    render: (leading: React.ReactNode) => <div className="ws-workbench">
+    render: (leading: React.ReactNode, emptyContent?: React.ReactNode) => <div className="ws-workbench">
       {!fullscreen && <div className="ws-tab-bar">{leading}<TabBar store={workbench}
         close={items => guard(items, () => items[0]?.blocked ? workbench.release(items[0]) : workbench.remove(items))}
         move={destination => active && guard([active], () => workbench.move(active, state.focusedPaneId, destination), state.focusedPaneId)} />
       </div>}
-      {tabs.filter(tab => workbench.visited.has(tab.id)).sort((a, b) => a.id.localeCompare(b.id)).map(tab =>
+      {emptyContent}
+      {mounted.map(tab =>
         <div className="ws-tab-body" key={tab.id} hidden={tab !== active}>
           <PaneLayout {...layoutProps} state={tab.state} fullscreen={tab === active && fullscreen}
             picker={tab === active ? layoutProps.picker : undefined} onSizeChange={tab === active ? onSizeChange : undefined}

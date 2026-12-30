@@ -1,3 +1,5 @@
+import * as workbenchApi from '@/features/chat-space/workbench/api'
+import { mockTabs } from '@/test-support/workbench'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -70,7 +72,7 @@ function setup(fetchImpl: typeof fetch = vi.fn(async () => json(tree)), search =
   const consume = vi.fn()
   const selectSpace = vi.fn()
   const renderers: Partial<PaneRenderers> = {
-    thread: ({ target, openBeside }) => <div data-testid={`thread-${target.threadId}`}>Thread view
+    thread: ({ target, openBeside, space }) => <div data-space={space.id} data-testid={`thread-${target.threadId}`}>Thread view
       <button type="button" onClick={() => openBeside({ kind: 'vscode', environmentId: id(40), viewId: clientId(42) })}>Open VS Code beside</button>
     </div>,
     vscode: ({ target }) => <div data-testid={`vscode-${target.viewId}`}>VS Code view</div>,
@@ -108,7 +110,15 @@ function setup(fetchImpl: typeof fetch = vi.fn(async () => json(tree)), search =
 }
 
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
-beforeEach(() => { localStorage.clear(); sessionStorage.clear(); setLocale('en-US') })
+beforeEach(() => {
+  localStorage.clear()
+  sessionStorage.clear()
+  setLocale('en-US')
+  mockTabs()
+  vi.spyOn(workbenchApi, 'resolveThread').mockImplementation(async threadId => ({
+    spaceId, sessionId: publicThreadsTree.sessions.find(session => session.threads.some(item => item.id === threadId))?.id ?? '1',
+  }))
+})
 
 describe('ChatSpaceShell with ChatSpace data', () => {
   it.each(['retry', 'account', 'space', '401', '403', '404'])('isolates unsaved schedule edits during snapshot failure: %s', async scenario => {
@@ -205,7 +215,7 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     expect(screen.getByRole('tab', { name: 'Status' })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: 'Schedules' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Schedules' })).not.toBeInTheDocument()
-    expect(screen.getByRole('banner', { name: 'Empty pane' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'New tab' })).toBeEnabled()
   })
 
   it('creates a session from the root action, retries the identical request, refreshes the directory, and opens its thread', async () => {
@@ -244,6 +254,7 @@ describe('ChatSpaceShell with ChatSpace data', () => {
           environmentId, cwd: '/project', createdByUserId: id(1),
         }] }
         publish(current)
+        vi.mocked(workbenchApi.resolveThread).mockResolvedValue({ spaceId, sessionId })
         return json({ sessionId, threadId }, 201)
       }
       return json({}, 404)
@@ -369,38 +380,75 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     expect(await screen.findByTestId(`vscode-${clientId(41)}`)).toBeInTheDocument()
   })
 
-  // Exercise restoration via the shell's storage boundary, not just the pane target decoder.
+  it('resolves each pane of a restored split against its own space', async () => {
+    const other = { ...space, id: '99', title: 'Other' }
+    const a = clientId(70), b = clientId(71)
+    mockTabs({
+      layout: { splitId: clientId(72), axis: 'X', ratio: 0.5, first: { paneId: a }, second: { paneId: b } },
+      bindings: { [a]: { kind: 'thread', threadId: architectureThreadId }, [b]: { kind: 'thread', threadId: reviewThreadId } },
+    })
+    vi.mocked(workbenchApi.resolveThread).mockImplementation(async threadId => threadId === reviewThreadId
+      ? { spaceId: other.id, sessionId } : { spaceId, sessionId: architectureId })
+    const { updateSpace } = setup(undefined, '', [space, other], publicThreadsTree)
+    const first = await screen.findByTestId(`thread-${architectureThreadId}`)
+    const second = await screen.findByTestId(`thread-${reviewThreadId}`)
+    updateSpace(other)
+    expect(first).toHaveAttribute('data-space', spaceId)
+    expect(second).toHaveAttribute('data-space', other.id)
+    expect(first).toBeInTheDocument()
+    expect(second).toBeInTheDocument()
+  })
+
+  it('keeps restored panes mounted across directory and tab switches without rewriting bindings', async () => {
+    const other = { ...space, id: '99', title: 'Other' }
+    const paneId = clientId(34)
+    const tabs = mockTabs({ layout: { paneId }, bindings: { [paneId]: { kind: 'thread', threadId: architectureThreadId } } },
+      { layout: { paneId }, bindings: { [paneId]: { kind: 'vscode', environmentId: '40', directory: '/project' } } })
+    const { updateSpace } = setup(undefined, '', [space, other])
+    const thread = await screen.findByTestId(`thread-${architectureThreadId}`)
+    updateSpace(other)
+    expect(thread).toBeVisible()
+    expect(thread).toHaveAttribute('data-space', spaceId)
+    const buttons = screen.getAllByRole('tab', { name: /^Tab / })
+    fireEvent.click(buttons[1]!)
+    const ide = await screen.findByText('VS Code view')
+    expect(thread).not.toBeVisible()
+    fireEvent.click(buttons[0]!)
+    expect(ide).toBeInTheDocument()
+    expect(thread).toBeVisible()
+    expect(tabs.map(tab => tab.version)).toEqual(['0', '0'])
+  })
   it('restores a saved Thread pane and resolves its title by Thread ID', async () => {
     const paneId = clientId(34)
-    sessionStorage.setItem(`kk-studio:abc00000-0000-4000-8000-000000000001:chat-space-panes:${JSON.stringify([id(1), spaceId])}`, JSON.stringify({
-      version: 2, layout: { paneId }, focusedPaneId: paneId,
+    mockTabs({
+      layout: { paneId },
       bindings: { [paneId]: { kind: 'thread', threadId: reviewThreadId } },
-    }))
+    })
     setup(undefined, '', undefined, publicThreadsTree)
     expect(await screen.findByTestId(`thread-${reviewThreadId}`)).toBeVisible()
     expect(screen.getByRole('banner', { name: 'Review' })).toBeVisible()
   })
 
-  it('restores one IDE renderer for a duplicated view ID and retains the focused slot', async () => {
+  it('restores independent local IDE views for repeated environment bindings', async () => {
     const first = clientId(34)
     const focused = clientId(35)
-    const target = { kind: 'vscode', environmentId: id(40), viewId: clientId(41) }
-    sessionStorage.setItem(`kk-studio:abc00000-0000-4000-8000-000000000001:chat-space-panes:${JSON.stringify([id(1), spaceId])}`, JSON.stringify({
-      version: 2, layout: { splitId: clientId(36), axis: 'X', ratio: 0.5, first: { paneId: first }, second: { paneId: focused } },
-      focusedPaneId: focused, bindings: { [first]: target, [focused]: target },
-    }))
+    const target = { kind: 'vscode' as const, environmentId: id(40) }
+    mockTabs({
+      layout: { splitId: clientId(36), axis: 'X', ratio: 0.5, first: { paneId: first }, second: { paneId: focused } },
+      bindings: { [first]: target, [focused]: target },
+    })
     setup()
-    expect((await screen.findByTestId(`vscode-${clientId(41)}`)).closest('[data-pane-id]')).toHaveAttribute('data-pane-id', focused)
-    expect(screen.getAllByTestId(`vscode-${clientId(41)}`)).toHaveLength(1)
+    const views = await screen.findAllByText('VS Code view')
+    expect(new Set(views.map(view => view.dataset.testid)).size).toBe(2)
   })
 
   // A stale binding keeps its slot and uses an unavailable header instead of a generic title.
   it('renders an unavailable pane for a saved Thread absent from this space', async () => {
     const paneId = clientId(34)
-    sessionStorage.setItem(`kk-studio:abc00000-0000-4000-8000-000000000001:chat-space-panes:${JSON.stringify([id(1), spaceId])}`, JSON.stringify({
-      version: 2, layout: { paneId }, focusedPaneId: paneId,
+    mockTabs({
+      layout: { paneId },
       bindings: { [paneId]: { kind: 'thread', threadId: reviewThreadId } },
-    }))
+    })
     setup()
     expect(await screen.findByRole('banner', { name: 'Resource unavailable' })).toBeVisible()
   })
@@ -937,18 +985,17 @@ describe('ChatSpaceShell with ChatSpace data', () => {
   // 意图：验证空窗格不渲染「浏览目录」按钮，且在分屏 B 选择与窗格 A 相同的 Thread 时保留窗格 A 不变。
   it('hides Browse directory on empty panes and allows opening the same Thread in two panes', async () => {
     const first = clientId(71), second = clientId(72)
-    sessionStorage.setItem(`kk-studio:abc00000-0000-4000-8000-000000000001:chat-space-panes:${JSON.stringify([id(1), spaceId])}`, JSON.stringify({
-      version: 2,
+    mockTabs({
       layout: { splitId: clientId(73), axis: 'X', ratio: 0.5, first: { paneId: first }, second: { paneId: second } },
-      focusedPaneId: second,
+
       bindings: { [first]: { kind: 'thread', threadId: initialThreadId }, [second]: { kind: 'empty' } },
-    }))
+    })
     setup(vi.fn(async () => json(publicThreadsTree)), '', [space], publicThreadsTree)
     const directory = await screen.findByRole('tree', { name: 'Directory' })
     expect(screen.queryByRole('button', { name: 'Browse directory' })).not.toBeInTheDocument()
-    expect(screen.getAllByTestId(`thread-${initialThreadId}`)).toHaveLength(1)
+    expect(await screen.findAllByTestId(`thread-${initialThreadId}`)).toHaveLength(1)
+    fireEvent.pointerDown(document.querySelector(`[data-pane-id="${second}"] [data-pane-content]`)!)
 
-    fireEvent.click(within(directory).getByRole('treeitem', { name: 'Planning' }))
     fireEvent.click(within(directory).getAllByRole('treeitem', { name: 'Planning' })[1]!)
     await waitFor(() => expect(screen.getAllByTestId(`thread-${initialThreadId}`)).toHaveLength(2))
   })

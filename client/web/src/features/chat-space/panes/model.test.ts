@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { canSplit, closePane, initialPaneState, minimumSize, needsSinglePane, paneIds, paneLetter, projectLayout, resizeSplit, splitPane, swapPanes, type Split } from './model'
-import { deserializePaneState, serializePaneState } from './usePaneState'
 
-const isText = (value: unknown): value is string => typeof value === 'string'
 const box = (width: number, height: number) => ({ x: 0, y: 0, width, height })
 
 describe('pane layout', () => {
@@ -56,22 +54,4 @@ describe('pane layout', () => {
     expect((resizeSplit(state, root, 1).layout as Split).ratio).toBe(0.68)
   })
 
-  it('restores valid layout and focus, drops invalid bindings and rejects damaged trees', () => {
-    const initial = initialPaneState<string>(), a = initial.focusedPaneId
-    const state = splitPane(initial, a, 'X')
-    state.bindings[a] = 'resource'
-    const raw = serializePaneState(state)
-    expect(deserializePaneState(raw, isText)).toEqual(state)
-    const stored = JSON.parse(raw)
-    stored.bindings[a] = { unknown: true }
-    expect(deserializePaneState(JSON.stringify(stored), isText)).toEqual({ ...state, bindings: {} })
-    for (const invalid of ['{', JSON.stringify({ ...stored, version: 1 }),
-      JSON.stringify({ ...stored, focusedPaneId: 'missing' }),
-      JSON.stringify({ ...stored, layout: { ...stored.layout, second: stored.layout.first } }),
-      JSON.stringify({ ...stored, layout: { ...stored.layout, ratio: 2 } })]) {
-      const restored = deserializePaneState(invalid, isText)
-      expect(paneIds(restored.layout)).toEqual([restored.focusedPaneId])
-      expect(restored.bindings).toEqual({})
-    }
-  })
 })
