@@ -1,272 +1,237 @@
 # kk-cli 命令参考
 
-`kk-cli` 是 Environment Daemon 的 Go 可执行文件（源码入口 [`environment/cmd/kk-cli/main.go`](../../environment/cmd/kk-cli/main.go)），随每张 Environment 卡片安装于 `~/.kk-studio/environments/<uuid>/lib/kk-cli`（Windows 为 `%USERPROFILE%\.kk-studio\environments\<uuid>\lib\kk-cli.exe`）。
-
-在主机终端绑定或离线检查卡片，直接查第二节「宿主机守护与运维命令簇」。第一节的 `space`、`session`、`env`、`mcp`、`plugin` 和 `lsp` 需要 Daemon 给子进程注入的短期 IPC 句柄，普通终端没有这个句柄。第三节仅供官方安装脚本、Daemon 或 LSP 管理命令内部调用。
+`kk-cli` 随 Environment 卡片安装在 `~/.kk-studio/environments/<deploymentUUID>.<environmentId>/lib/kk-cli`（Windows 为 `%USERPROFILE%\.kk-studio\environments\<deploymentUUID>.<environmentId>\lib\kk-cli.exe`）。卡片选择器含部署 UUID；第一节命令的环境 ID 则只写当前部署内的数字 ID。
 
 ## 命令树总览
 
-不带参数或传 `--help` / `-h` 打印顶层用法。`daemon` 和六个执行期命令组单独输入时列出子命令，子命令后仅传帮助选项时打印用法，无需执行句柄。除下文单列的工具错误、远程退出和内部命令外，这些命令成功退出 `0`，失败向 stderr 写入 `kk-cli:` 开头的诊断并退出 `1`。
-
 ```text
-kk-cli
-├── 1. Agent 执行期命令簇（仅活跃回合内有效，经本机 Execution IPC 鉴权）
-│   ├── space
-│   │   └── inspect [--cursor <cursor>]                  # 分页查看当前空间的分组、会话与公开分支
-│   ├── agent
-│   │   ├── list [--cursor <cursor>]                     # 查看可用 Agent
-│   │   └── inspect <agent-id>                           # 查看可共享的 Agent 信息
-│   ├── thread
-│   │   ├── branch / send / wait / stop                  # 派发和跟踪公开分支上的工作
-│   │   └── status [--thread <id>]                       # 查看公开分支当前状态
-│   ├── workspace
-│   │   ├── inspect --thread <uuid>                      # 检查分支目录与文件版本
-│   │   ├── checkpoint --thread <uuid> --entry <uuid>    # 查询回合结束时的文件版本
-│   │   └── diff --thread <uuid> --from <uuid> --to <uuid>
-│   ├── session
-│   │   ├── create                                      # 在当前空间创建会话并发送首条消息
-│   │   ├── history [--thread <id>] [--cursor <cursor>]  # 分页读取当前或同空间可见 Thread 的消息历史（JSON）
-│   │   └── export [<session-id>]                        # 将会话全部可见用户分支导出为 Markdown 到受管 Temp
-│   ├── env
-│   │   ├── list                                         # 列出本空间当前可用 Environment 及在线状态
-│   │   ├── cp --from <env> --to <env> <src> <dst>       # 在两个不同 Environment 之间经端到端通道复制文件
-│   │   └── exec --env <env> --workdir <dir> -- <cmd...> # 在目标 Environment 远程执行命令并实时转发输出与退出码
-│   ├── mcp
-│   │   ├── list [<server>] [--all-parameters]           # 列出宿主已启用 MCP 服务的工具签名与参数说明
-│   │   └── call <server>.<tool> [args...]               # 调用本机宿主 MCP 工具（由 Daemon 直接执行）
-│   ├── plugin
-│   │   ├── list [<plugin>] [--all-parameters]           # 列出当前执行 Actor 可用的 Studio 插件工具清单
-│   │   └── call <plugin>.<tool> [args...]               # 调用 Studio 侧插件工具（支持文件流式上传与产物回传）
-│   └── lsp
-│       ├── goto-definition <path> <line> [<character>] # 查找定义
-│       ├── workspace-symbols <path> <query> [<limit>]   # 查找工作区符号
-│       └── java-decompile <path> <target>               # 通过 JDTLS 查看 Java 类
-│
-├── 2. 宿主机守护与运维命令簇（宿主机直接调用或由 OS 服务托管）
-│   ├── daemon
-│   │   ├── bind --studio <origin> --env <uuid> [--card-root <dir>]
-│   │   │                                                # 从 stdin 读一次性绑定码并兑换注册凭据写入本地卡片
-│   │   ├── start <name|uuid> [--card-root <dir>] [--runtime-dir <dir>]
-│   │   │                                                # 持 daemon.lock 启动常驻 Daemon 并接管本机能力与 IDE
-│   │   └── check <name|uuid> [--card-root <dir>]        # 离线校验卡片元数据、凭据与基础配置完整性
-│   ├── ide-recovery
-│   │   ├── list --data-dir <dir>                        # 列出托管 IDE 草稿恢复备份摘要（含 .prior，不回显正文）
-│   │   ├── export <viewId>[.prior] <out.json> --data-dir <dir>
-│   │   │                                                # 独占 0600 导出恢复记录到目录外路径（Linux/macOS）
-│   │   └── archive <viewId>[.prior] <out.json> --data-dir <dir>
-│   │                                                    # 离线持 daemon.lock 落盘归档并移除源记录（Linux/macOS）
-│   ├── --lsp-profiles                                   # 列出内置支持的语言服务器 Profile（当前为 typescript-language-server-4.3.4_typescript-5.8.3）
-│   ├── --install-lsp <profile> <dir>                    # 在指定绝对目录安装语言服务器运行库
-│   ├── --lsp-config <profile> <dir>                     # 输出可直接粘贴到环境卡片的 LSP JSON 配置片段
-│   ├── --help, -h                                       # 打印顶层、命令组或子命令的用法
-│   └── --version                                        # 打印当前 kk-cli 发行版本号
-│
-└── 3. 内部辅助命令簇（供安装脚本、Daemon 或 LSP 管理命令内部调用，非交互接口）
-    ├── install-lock hold <dir> | wait <dir> <sec>       # 官方安装脚本使用的跨平台目录锁与运行锁等待辅助
-    ├── __native-helper <abs-state-dir>                  # 原生进程监管器拉起的 POSIX / Windows 进程树隔离与回收器
-    └── __login-environment <nonce>                      # 在非交互登录 Bash 中采样宿主环境变量并按 nonce 定界输出
+kk-cli [--json] GROUP COMMAND [SUBJECT] [OPTIONS]
+├── Agent 执行期：space, user, group, session, trash, thread, workspace,
+│                 schedule, env, resource, lsp, mcp
+├── 宿主机运维：daemon (bind, start, check, ide-recovery), --version
+└── 内部辅助：install-lock, __native-helper, __login-environment
 ```
 
-```mermaid
----
-title: 命令路由
----
-flowchart TD
-  subgraph Exec["Agent 执行期"]
-    CLI1["space · session · env<br>mcp · plugin · lsp"]
-  end
-
-  subgraph Daemon["宿主 Daemon"]
-    IPC["Execution IPC"]
-    Local["宿主 MCP · LSP"]
-    E2E["file / exec 对等流"]
-  end
-
-  subgraph Studio["Studio 服务端"]
-    API["ExecutionOperations"]
-  end
-
-  subgraph Host["宿主机运维"]
-    CLI2["daemon · ide-recovery<br>--lsp-*"]
-    Disk["卡片 · 恢复目录 · LSP"]
-  end
-
-  CLI1 -- "Bearer" --> IPC
-  IPC -- "mcp.* / lsp.*" --> Local
-  IPC -- "直连 / 中继" --> E2E
-  IPC -- "转发" --> API
-  CLI2 --> Disk
-```
-
----
+无参数、`--help` 或 `-h` 显示总帮助；`kk-cli GROUP` 或 `kk-cli GROUP --help` 列出组内用法，`kk-cli GROUP COMMAND --help` 显示单条命令帮助，均无需执行句柄。参数表中的命令均省略前缀 `kk-cli`；方括号表示可省略。通用解析要求位置主体在首位，其余选项用 `--name value` 或 `--name=value`，选项不可重复；值以 `--` 开头时用等号形式。无值开关只写开关名。含空格的值作为单个 Shell 参数传入。`mcp` 和 `env exec` 的特殊语法见各节。
 
 ## 一、Agent 执行期命令簇
 
-Builtin `shell` 工具与 Local Agent 回合共用这套命令面。Daemon 在拉起子进程前会在内存中签发随机 256 位句柄并注入环境变量，在 Bash 登录初始化后将 `kk-cli` 所在目录置于 `PATH` 首位：
+在 Builtin 回合的 `shell` 或 Local Agent 执行内，Daemon 注入 `KK_IPC_ADDR`、`KK_EXECUTION_HANDLE` 并把 CLI 目录加入 `PATH`。普通终端没有句柄。CLI 以短期内存 Bearer 调用回环 `POST /v1/call`，其中 `env exec` 走 `POST /v1/exec` 流。句柄绑定当前执行、控制目标、冻结的分支 `cwd` 及本机环境所有者标记；执行结束、取消、超时或撤销后失效，不跨 Daemon 重启。正在处理的本机请求也受执行上下文取消约束；取消不等于撤回服务端已接纳的操作。
 
-- **鉴权与作用域**：常规命令向 `KK_IPC_ADDR` 指定的回环地址发送 `POST /v1/call`（`env exec` 走 `POST /v1/exec` 流式通道），以 `KK_EXECUTION_HANDLE` 作为 Bearer。句柄绑定当前执行 ID、控制目标 ID 与冻结的分支 `cwd`，不限定具体操作：本机操作取决于对应能力是否启用，转发给 Studio 的操作由 Studio 逐次复核。**所属执行结束、取消、超时或本机撤销句柄后，句柄失效**，且不随 Daemon 重启恢复。
-- **二次复核与不重放**：`mcp` 与 `lsp` 由本机 Daemon 执行。`space`、`agent`、`thread`、`workspace`、`session`、`env` 与 `plugin` 涉及的 Studio 请求走当前 `READY` 连接的 `capabilities` 流（不转发本机 Bearer）；Studio 独立复核执行状态与当前成员和资产权限。连接中断导致结果未知时绝不自动重放。
+- Studio 操作经当前 `READY` 连接的 `capabilities` 流发送 `EXECUTION_CALL`，不转发本机 Bearer。Studio 按来源环境、执行 ID、控制 ID、冻结目录重新查找执行，再按**实际执行用户**、有效空间、资源可见性及业务权限检查操作。Builtin `process.exec` / Local `local-agent` 并不是提升身份或访问其他空间的授权。
+- LSP 由 Daemon 本机处理；宿主 MCP 协议调用在本机执行、受 Studio 授权约束，`user:` 工具在 Studio 执行。复制、远程执行和原件下载另查 `file` / `exec` 能力与授权。受管 Temp 产物位于 `<cwd>/.kk-studio/temp/<deploymentUUID>/<environmentId>/<tempId>/`；路径属于执行环境所在宿主，不是浏览器或 Studio 的本地路径。
+- 常规 IPC `args` 为可选主体加成对的 `--name`、`value`；CLI 把通用选项按名称排序，开关传 `true`。Studio 转发的 `args` 最多 256 项，每项最多 4096 个 UTF-16 代码单元；必须是有效 UTF-8，控制字符通常拒绝，`--message` 值及 MCP 参数值可含 CR、LF、Tab。IPC 请求上限 1 MiB，`/v1/call` 响应上限 4 MiB，向 Studio 同时最多 64 个待完成调用。
+- 业务 ID（空间、用户、Agent、环境、分支、会话、Entry、执行、控制、附件、Job、交互、排期等）使用完整规范正十进制（不带正号或前导零，上限 `9223372036854775807`）。`--expect-version` 是允许 `0` 的规范非负十进制。`--key` 则是规范小写带连字符 UUID，不是业务 ID；下表标为 `[--key K]` 的命令由 CLI 补生成，在线路上必传。确认令牌、原件引用中的令牌和部署 UUID 也不是业务 ID。
+
+### 输出、错误与重放
+
+全局 `--json` 只能放在命令组之前，不发往 Studio；不支持 `daemon`、`env exec` 或 `--version`。一般成功退出 `0`、结果输出到 stdout（默认紧凑文本，JSON 模式输出单行 JSON）；失败退出 `1`、诊断输出到 stderr。`env exec`、Daemon 注册拒绝及内部命令的退出码另见对应节。不要仅凭退出码判断异步业务已经完成；也要检查各命令的状态和业务字段。
+
+| 诊断 | 处理 |
+| --- | --- |
+| `INVALID_ARGUMENTS`、`EXECUTION_REQUIRED`、`FORBIDDEN`、`UNAVAILABLE`，`outcome=NOT_STARTED` | 分别核对语法、在活跃回合运行、检查当前权限和目标可见性、检查能力或可用性。不可见、跨空间和部分不存在的资源都可能表现为拒绝。 |
+| 业务诊断 `{code,outcome,message[,key]}` | `NOT_STARTED` 表示已明确拒绝；按 `code` 重新读取目标状态，更正请求前核对冲突。`FAILED` 表示已知失败，不等同于没执行。 |
+| `outcome=UNKNOWN`（例如 `OUTCOME_UNKNOWN` 或没有明确语义的 `CONFLICT`） | 缺少可靠回执。先查目录、目标状态、历史或回执，不自动补发。包含 `key` 时保留它和原始参数。 |
+
+Daemon 不会在断连重连后重放 Studio 调用。只有提供幂等键并有对应回执语义的命令才能按原作用域、原键、原参数核对或请求重放；重新省略 `--key` 会生成新键，不是重试。相同键不得改目标、消息、版本前置条件或其他实际请求参数；旧回执不绕过当前权限。没有键的写入、确认操作、工具调用和跨环境操作不应在结果未知时直接重跑。创建请求若收到 `CREATION_IN_PROGRESS` / `CREATION_LEASE_LOST`，原结果尚不能确认；`CREATION_ABORTED` 表示原创建已终止。不为试探状态另发新键。
 
 ### 1.1 `space` — 查看当前协作空间目录
 
-| 命令 | 说明与契约 |
+| 命令 | 作用域与结果 |
 | --- | --- |
-| `kk-cli space inspect [--cursor <cursor>]` | 分页（每页 100 条）只读查看当前会话所在 ChatSpace 的目录元数据，后端实现见 [`ChatSpaceInspect`](../../server/apps/chat-space/src/main/java/fun/fengwk/kkstudio/chatspace/ChatSpaceInspect.java)。 |
+| `space show` | 查看当前空间、公开分支所在目录及 Agent、环境的定位窗口、当前工作区模式和路径。窗口带省略计数，不是完整列表。 |
+| `space list [TARGET] [--from ID] [--limit N]` | 列出显式指定的集合或可见分组、会话的直接条目。`topics` 从目录顶部开始，会话下列公开分支。环境列表含在线状态。不带 `TARGET` 会因 CLI 补入的分页参数被服务端拒绝；可用 `space show` 查看集合。 |
+| `space info ID` | 按 `list` / `find` 返回的 ID 查看当前空间内可见资源详情；Agent、环境可包含所有者和共享信息，不返回凭据。 |
+| `space find NAME [--in TARGET] [--from ID] [--limit N]` | 按名称做不区分大小写的子串匹配；不传 `--in` 时搜索本空间目录和可见资产，指定分组则搜索其子树。 |
 
-- **返回结构**：JSON 包含 `space`（`{id, title}`）、当前冻结的 `environmentId` 与 `cwd`、`parentId`、`entries` 与 `nextCursor`。
-- **资源排序与钻取**：
-  - 目录视图按 `GROUP → SESSION` 顺序返回（各 `Entry` 含 `kind`、`id`、`title`、`position` 与 `childrenCursor`）。
-  - `GROUP` 与 `SESSION` 带 `childrenCursor`：传入 `--cursor <childrenCursor>` 可进入子分组，或查看目标 `SESSION` 下的公开分支（`kind = "THREAD"`）。分支条目的 `position` 与 `childrenCursor` 均为 `null`。
-- **游标与防越权**：游标格式为 `<spaceId>:<scope>:<parentId>:<afterKind>:<afterId>`（空位用 `-`），长度不超过 128 字符。游标只是分页偏移，不能访问当前空间之外的资源。
+`TARGET` 可用 `topics`、`agents`、`environments`，或同空间可见分组、会话的数字 ID。帮助列出的 `root` 在 `space list` / `space find --in` 会被服务端拒绝，查目录顶部用 `topics`。分页默认 20，范围 1–100；继续使用响应的 `nextFrom`，不要换搜索词或范围。锚点须仍匹配原查询，否则返回 `UNAVAILABLE`。页大小还受 64 KiB 上限约束，响应的 `budgetLimited` 表明按字节缩短。
 
-### 1.2 `agent` 与 `thread` — 发现可用 Agent 和查看进度
+### 1.2 `user` — 查看个人资产
 
 | 命令 | 结果 |
 | --- | --- |
-| `kk-cli agent list [--cursor <cursor>]` | `items` 每页至多 100 个，合并本人和当前空间共享的可用 Agent，按 UUID 排序。不可见项可能使当前页不足 100 个；继续使用 `nextCursor`，直到它为空 |
-| `kk-cli agent inspect <agent-id>` | 查看单个可用 Agent 的 ID、所有者、名称、说明、驱动及绑定环境和运行时信息，不返回提示词、凭据或工具授权 |
-| `kk-cli thread status [--thread <id>]` | 默认查看当前执行树的公开根。指定 ID 时只允许当前空间内可见的公开 Thread。返回所属会话、名称、历史头、版本、更新时间、活动控制目标 `activeControlId`（无目标时为空）和 `RUNNING`、`WAITING`、`EXIT_PENDING` 或 `IDLE` 状态 |
+| `user info` | 当前执行用户的账号信息。 |
+| `user list [TARGET] [--from ID] [--limit N]` | 指定 `agents` 或 `environments` 列本人所有的该类资产。不带主体会因 CLI 补入的分页参数被服务端拒绝。 |
+| `user inspect ID` | 查看本人所有的指定 Agent 或环境，不读取他人共享的资产。 |
+| `user find NAME [--in TARGET] [--from ID] [--limit N]` | 按名称查找本人资产，缺省搜索两类；分页同 `space`。 |
 
-列表游标只用于同一空间内翻页。能读取其他会话的状态，不代表可以向其中写入或停止任务。
+在空间中发现可见的 Agent 或环境不保证可以用它提交回合、设置排期或跨机操作。个人资产查询也不允许跨部署或失去当前空间执行资格后继续调用。
 
-### 1.3 `session` — 读取与导出会话历史
+### 1.3 `group`、`session` 与 `trash` — 管理会话目录
 
-| 命令 | 说明与契约 |
+`PARENT` 为 `root` 或当前空间内普通分组 ID。能查看目录不代表能修改；写入按当前空间和目标业务规则复核。移动或排序须指定旧父级和新父级；`--before`、`--after` 二选一，参照必须仍在目标父级且为同类兄弟，均省略时追加到末尾。旧名称或父级改变时读回再决定（`DIRECTORY_CHANGED`）；参照改变为 `DIRECTORY_ANCHOR_CHANGED`。
+
+| 命令 | 行为与前置条件 |
 | --- | --- |
-| `kk-cli session history [--thread <id>] [--cursor <cursor>]` | 按页（每页 100 条）读取目标用户 `Thread` 的完整可见消息路径。实现见 [`ExecutionSessionHistoryOperation`](../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration/ExecutionSessionHistoryOperation.java)。 |
-| `kk-cli session export [<session-id>]` | 将目标 `Session` 内所有可见用户分支的当前快照渲染为 Markdown 文件写入受管 Temp。实现见 [`ExecutionSessionExportOperation`](../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration/ExecutionSessionExportOperation.java)。 |
+| `group create --name NAME [--parent PARENT]` | 在指定父级创建分组，默认 `root`。 |
+| `group rename G --name NAME --expect-name OLD` | 原名称仍匹配才改名。 |
+| `group move G --to PARENT --expect-parent OLD_PARENT [--before G2] [--after G2]` | 移动或重排，不准把分组移到自身或后代下（`GROUP_CYCLE`）。 |
+| `group remove G` | 只删除空分组（否则 `GROUP_NOT_EMPTY`）。 |
+| `session create --title TITLE --agent A --environment E --workspace-mode MODE [--cwd PATH] [--parent PARENT] [--key K]` | 创建会话和 `main`，不发消息；默认父级 `root`。Agent 与目标环境须允许使用且匹配绑定环境。 |
+| `session rename S --title TITLE --expect-title OLD` | 原标题仍匹配才改名。 |
+| `session move S --to PARENT --expect-parent OLD_PARENT [--before S2] [--after S2]` | 移动或重排会话。 |
+| `session remove S` | 移入回收站，不删除宿主文件；有活动执行、工作区操作、排期引用或不允许的关联会话删除范围时拒绝。 |
+| `session fork T --at ENTRY --title TITLE --environment E --workspace-mode MODE [--cwd PATH] [--parent PARENT] [--key K]` | 从同空间可见公开分支 `T` 的历史切点派生新会话，不发送消息。切点须是源路径上的 `TURN_END`；需要托管历史版本时不以当前文件代替缺失的版本。 |
+| `session export [S]` | 默认当前公开会话；可指定同空间可见会话。固定各用户分支的当前历史头，将 `session-<sessionId>-history.md` 发布到来源执行冻结目录下的受管 Temp，返回 `{path}`（宿主绝对路径）。 |
+| `trash list [--from S] [--limit N]` | 按回收站位置分页，默认 20，范围 1–100；返回 `sessions`（`sessionId`、`title`、`position`），无独立游标字段，续页传末项 ID，该项必须仍在回收站。 |
+| `trash restore S --to PARENT` | 从回收站恢复到指定位置，相关旧删除确认失效。 |
+| `trash delete S [--confirmation TOKEN]` | 缺省只返回 `confirmationRequired:true` 和将受影响的 `sessions`、`threads`，**不签发令牌**。带令牌才请求永久删除。 |
 
-- **`session history` 参数与输出**：
-  - `--thread <uuid>` 缺省为当前执行所属的根 `Thread`；也可传入同空间内其他可见用户 `Thread` 的规范 UUID。
-  - `--cursor <entryId>` 为上一页最后一条 `Entry` 的 UUID；若该条目已不在目标分支当前路径中，返回参数错误。末页 `nextCursor` 为 `null`。返回 `{threadId, items, nextCursor}`，`items` 为标准 `HarnessSessionEntryDTO` 列表。
-- **`session export` 参数与输出**：
-  - `<session-id>` 缺省为当前 `Session`；指定同空间其他可见 `Session` UUID 时按同一权限复核。
-  - 文件以 `session-<sessionId>-history.md` 原子发布到冻结会话工作区的受管 Temp 目录（`<cwd>/.kk-studio/temp/<environmentId>/<entryId>/`），stdout 返回 `{"path":"<宿主绝对路径>"}`，供 Agent 按需用 `read` 或 `grep` 分段检索。
+`MODE` 为 `MANAGED` 或 `EXISTING`。`MANAGED` 禁传 `--cwd`，由服务安排托管目录；`EXISTING` 必须传符合目标宿主系统的已有绝对目录，不能把 CLI 机器上的相对路径带过去。`session create`、`session fork` 另要求来源执行满足 [委派准入](#18-跨会话派发与跟踪)，成功返回 `sessionId`、`threadId`、`threadName`（`main`）、`key`，不是派发回执。
 
-### 1.4 `env` — 跨环境发现、文件复制与远程命令执行
+回收站只对当前空间 **Owner** 开放，包括预览和恢复。永久删除必须由同一用户在 Web 回收站核对当前删除范围并取得该请求的确认令牌（`POST /api/chat-spaces/{spaceId}/trash/{id}/delete-confirmation`）；CLI 预览、Shell 批准、Agent 自行判断均不代替用户确认。令牌绑定用户、空间、目标及当前关联会话和分支范围；重做 Web 预览替换令牌，范围变化时须重新确认（`TRASH_CONFIRMATION_REQUIRED`）。有关联会话不在回收站、执行未结清或仍有排期引用时拒绝删除。确认提交后丢失回执，先查回收站，不重复删除。
 
-| 命令 | 说明与契约 |
+### 1.4 `env` — 跨环境文件复制与远程执行
+
+用 `space list environments` 发现当前空间内可用的环境 ID 和在线状态。两种操作都由 Studio 按实际执行用户核对源、目标权限和当前连接；路径使用对应宿主的绝对路径。Daemon 生成内部请求键、仅提交一次 start；只有新准入返回的授权可开对等数据流。连接可复用，新建时先走中继，条件允许时再升级到 P2P。结果丢失仅按原请求键或数字 `operationId` 查询（最多 20 秒，调用取消或查询失败可提前结束），不重发操作或重新开流。CLI 不提供用于复用该键的选项。
+
+| 命令 | 行为与结果 |
 | --- | --- |
-| `kk-cli env list` | 列出当前空间内该执行 Actor 可用（自有 + 共享）且未删除的 Environment 清单，输出 `{"environments":[{"id","name","ownerId","online"}]}`，不暴露任何配置或凭据。 |
-| `kk-cli env cp --from <env> --to <env> <src> <dst>` | 在两个不同 Environment UUID 之间复制单个文件（`--from` 与 `--to` 须为不同规范 UUID）。实现见 [`env_copy.go`](../../environment/cmd/kk-cli/env_copy.go)。 |
-| `kk-cli env exec --env <env> --workdir <dir> -- <cmd...>` | 在目标 Environment 指定的绝对 `workdir` 下执行外部命令，实时转发 `stdout` / `stderr`，并按下方退出语义退出。实现见 [`env_exec_cli.go`](../../environment/cmd/kk-cli/env_exec_cli.go)。 |
+| `env cp --from E1 --to E2 --src ABS_PATH --dst ABS_PATH` | 两个不同环境须就绪，可有一端是本机。只复制普通文件，源末段不能是符号链接。目标父目录须已存在且支持硬链接；暂存、校验长度和 SHA-256，再凭发布授权原子发布。复制最多 30 分钟。仅 `COMPLETE` 成功，JSON 为 `{operationId,status}`；`DESTINATION_EXISTS` 表示目标已存在且不覆盖，`SIZE_MISMATCH` / `DIGEST_MISMATCH` 表示校验失败，`NOT_STARTED` / `FAILED` / `UNKNOWN` 区分未开始、已知失败和未知。非 `COMPLETE` 向 stderr 诊断并退出 `1`。 |
+| `env exec E --cwd ABS_PATH -- COMMAND [ARG ...]` | 目标必须是另一张已就绪且有权使用的卡片。`--` 后为完整非空 `argv`，不拼装成 Shell 命令；不转发 stdin，原样流式转发 stdout、stderr，不支持 `--json`。 |
 
-- **`env cp` 传输与原子性**：
-  - 两端都须就绪。`src` 和 `dst` 分别按各自主机系统填写绝对路径。源须为普通文件，末段不能是符号链接。目标父目录须已存在且支持硬链接。Daemon 在目标目录暂存并校验长度、SHA-256 和发布授权后用硬链接发布，目标已存在时返回 `DESTINATION_EXISTS`，不覆盖。
-  - Studio 校验源和目标的权限并签发端到端授权。Daemon 可复用已有对等连接；新建连接时先走中继，条件允许时再尝试 P2P。源与目标之一为本机时走本地读取或本地原子发布（`publish-local`）。
-  - 成功时向 stdout 输出 `{"operationId":"<uuid>","status":"COMPLETE"}` 并返回退出码 `0`；非 `COMPLETE`（如 `FAILED`、`UNKNOWN`）时向 stderr 输出含 `operationId` 与状态的错误文本并以 `1` 退出。
-- **`env exec` 退出语义**：
-  - `--env` 为另一张已就绪且当前执行者有权使用的环境卡片 UUID，指定当前环境会被拒绝。工作目录和参数不能含 NUL。序列化后的 `ExecOpen` 最多 8 KiB。源端每 2 秒发送心跳，目标端租约 5 秒，执行最长 24 小时。
-  - `--` 之后为完整 `argv`（不允许空命令），远端子进程从空 stdin 读取，CLI 不转发自己的 stdin。目标端返回 0–255 的退出码时 CLI 以该数值退出；非 Windows 上大于 255 的退出码输出 `remote command exited with status <code>` 并以 `1` 退出（Windows 原样传出）。远端未启动（`ExecNotStarted`，如 `TARGET_CHANGED` 拒绝或未发出 OPEN 的连接失败）、被终止无退出码或结果未知（`ExecUnknown`）时，CLI 输出带 `operationId` 的诊断并以 `1` 退出。执行请求发出后连接异常时，Daemon 不重发命令，只在最多 20 秒内查询操作状态，仍无法确认时按状态未知处理。
+`env exec` 的目录和参数不能含 NUL，`ExecOpen` 最多 8 KiB；源端每 2 秒发心跳，目标端租约 5 秒，执行最长 24 小时。收到退出码时按远端退出码退出：Windows 原样传递，其他平台大于 255 时诊断并退出 `1`。未启动、被终止但没有退出码或结果未知同样退出 `1`，可知时附数字 `operationId`；若准入回执丢失且未查到操作 ID，可能只带内部请求键。远端退出 `1` 本身不代表 CLI 拒绝请求。
 
-### 1.5 `mcp` 与 `plugin` — 工具发现与调用
+### 1.5 `mcp` 与 `resource` — 工具和文件原件
 
-| 命令 | 说明与契约 |
+| 命令 | 行为 |
 | --- | --- |
-| `kk-cli mcp list [<server>] [--all-parameters]` | 列出宿主已启用 MCP 服务的工具（可按服务 ID 筛选）。 |
-| `kk-cli mcp call <server>.<tool> [args...]` | 调用宿主机本地配置的 MCP 工具（在 Daemon 进程内执行，Studio 仅作准入授权）。 |
-| `kk-cli plugin list [<plugin>] [--all-parameters]` | 列出当前执行 Actor 租约内可用的 Studio 插件工具（可按插件名筛选）。 |
-| `kk-cli plugin call <plugin>.<tool> [args...]` | 经 Studio 转发执行插件工具，支持二进制文件参数签名直传与下载产物自动落盘。 |
+| `mcp list [SERVER] [--all-parameters]` | 无主体列可用服务名称及说明（宿主服务和当前用户的 `user:` 服务）；传服务名才列其工具签名。`--all-parameters` 只可用一次且须指定服务，展开工具签名中默认折叠的可选参数（超过 2 个时折叠）。 |
+| `mcp call SERVER --tool TOOL [--FIELD VALUE ...]` | 用列表中的完整服务名和精确工具名。普通服务名调用宿主 MCP，`user:` 前缀调用当前用户在 Studio 的个人工具。`SERVER --tool TOOL` 三项顺序固定。 |
+| `mcp call SERVER --tool TOOL --args JSON` | 用一个 JSON 对象提供所有参数，可用 `--args -` 从 stdin 读取；不与键值参数混用。 |
+| `resource download resource://files/UUID` | 必须传完整原件链接；Studio 校验当前执行和有效读取凭据，文件须仍为活跃存储对象。该 UUID 是可分享的读取凭据，不是会话或文件业务 ID；不要将链接写入公开日志。单个文件最多 2 GiB，读取限时 3 分钟，还受受管 Temp 配额限制。成功原子发布到来源执行的 Temp，返回 `path`（宿主绝对路径）、`mediaType`、`sizeBytes`。 |
 
-两类工具命令共用 [`environment/internal/toolcli`](../../environment/internal/toolcli/args.go) 的统一参数解析与渲染规则：
+键值还接受 `--key=value`；字段名不可重复，保留名或不能作为选项的字段用 `--args`。可根据工具 Schema 推断明确的标量类型，有歧义或需要字面 `@` 开头的值时用显式 JSON。`--key @path` 读取本机普通文件。宿主工具读取有界 UTF-8 文本；个人工具依 Schema 读取文本或通过签名 PUT 上传文件并改用该操作的原件引用（最多 32 文件，总量不超过 2 GiB）。文本读取和 stdin JSON 各有 1 MiB 上限，还须满足 IPC / 转发参数的更小限制。
 
-- **列表展示**：按服务/插件名与工具名排序，以 TypeScript 风格输出签名与说明；可选参数超过 2 个时默认折叠，传 `--all-parameters` 展开全部参数；该选项只能出现一次，最多指定一个目标过滤条件。
-- **调用标识符**：`<target>.<tool>` 按最长匹配前缀识别包含点号的服务/插件 ID。
-- **参数形式（二选一）**：
-  - 键值形式：`key=value`、`--key value`、`--key=value`。传 `--key @path` 读取本地路径：`mcp` 按有界 ≤ 1 MiB UTF-8 文本读入，`plugin` 按目标参数 Schema 自动区分文本读取或对文件参数经 Studio 签名 PUT 流式直传，并改写为操作级 `resource://files/<id>` 引用。插件文件参数最多 32 个，总量不超过受管 Temp 的 2 GiB 配额。
-  - 整体 JSON 形式：`--args '<json-object>'` 或 `--args -`（从 stdin 读入 ≤ 1 MiB UTF-8 JSON 对象）；使用 `--args` 时不得混用其他键值参数。
-- **输出与错误格式**：
-  - 短文本直接打印至 stdout；内联图片/音频/二进制、超过 64 KiB 的文本及插件下载物原子落盘到 `<cwd>/.kk-studio/temp/<environmentId>/<entryId>/` 并输出绝对路径。
-  - 工具调用失败与参数错误统一输出结构化 JSON `{"target":"...","tool":"...","issue":"..."}` 至 stdout 并以退出码 `1` 退出。`issue` 是工具或 Studio 给出的失败说明（工具正文为空时为 `tool execution failed`，调用发出后断连无法确认结果时为 `tool result is unknown; call was not retried`）；失败结果中超过 64 KiB 的文本与二进制同样写入 Temp 并输出绝对路径。
+宿主工具在发现和实际调用前须通过 Studio 授权；已进入本机工具执行的请求在就绪连接断开后最多有 15 秒的授权宽限，断连期间不允许靠宽限跳过新调用的授权。短工具文本直接显示。内联媒体、二进制、超过 64 KiB 的文本和插件产物可写入受管 Temp 并返回宿主路径；写入失败不重新调用工具。工具参数、授权和执行错误在 stderr 输出；JSON 模式为 `{target,tool,issue}`，无法确定是否执行时另有 `outcome:"UNKNOWN"`。个人工具上传失败时不调用工具；已发出调用后若结果丢失，文件传输流程只能查同一操作状态，不能再次调用。
 
 ### 1.6 `lsp` — 定义、工作区符号与 Java 类
 
 | 命令 | 参数与结果 |
 | --- | --- |
-| `kk-cli lsp goto-definition <path> <line> [<character>]` | 行和字符均从 1 开始；字符按 Unicode 码点计数，默认 1。Daemon 按与语言服务器协商的位置编码转换。逐行返回定义的位置，有行列时格式为 `路径或 URI:行:列`；未找到时输出 `No results found`。 |
-| `kk-cli lsp workspace-symbols <path> <query> [<limit>]` | 用文件定位工作区并搜索符号。`query` 不能为空白；含空格时作为一个 Shell 参数传入。`limit` 为 0–500 的整数，默认 50。每行格式为 `名称 (种类) - URI`；0 或无结果时输出 `No symbols found`。 |
-| `kk-cli lsp java-decompile <path> <target>` | `path` 须属于配置了 JDTLS 的工作区。`target` 可以是 `jdt://` URI、包含该 URI 的查询结果行、`file://` URI 或本机类文件路径。含空格的 URI 或结果行须作为一个参数传入。返回类的文本内容。 |
+| `lsp list` | 列本机语言服务器、来源、版本、文件扩展名、可用状态和不可用原因。服务 ID 为 `clangd`、`gopls`、`jdtls`、`pyright`、`rust-analyzer`、`typescript-language-server`；能列出不代表当前平台可安装。 |
+| `lsp install SERVER` | 安装列表中可安装的 Daemon 固定版本，由当前环境使用者发起；已可用时不重复安装。缺少对应平台资产、运行时或下载条件时失败。 |
+| `lsp uninstall SERVER` | 仅本机环境所有者可卸载受管安装；不删除宿主自行安装的语言服务器，仍在使用时拒绝。安装和卸载返回 `{info,changed}`。 |
+| `lsp goto-definition PATH --line LINE [--character CHAR]` | 行、字符从 1 开始；默认字符 1，按 Unicode 码点计数并转换成语言服务器的位置编码。结果按行显示位置（可用时为 `路径或 URI:行:列`），无结果显示 `No results found`。 |
+| `lsp workspace-symbols PATH --query QUERY [--limit N]` | 按文件定位工作区，搜索非空白查询。CLI 范围 1–100，默认 20；每行 `名称 (种类) - URI`，无结果显示 `No symbols found`。 |
+| `lsp java-decompile PATH --target TARGET` | `PATH` 所在工作区须有 JDTLS。`TARGET` 是本机类文件路径、`jdt://` URI 或含该 URI 的查询结果行。含空格时传为一个参数。返回类文本。 |
 
-- **本机路径**：`path` 是当前 Daemon 主机上工作区内的现有文件，用于选择语言服务器和项目根。CLI 按自身进程的工作目录将相对 `path` 和本机文件形式的 `target` 转为绝对路径；URI 和包含 `jdt://` URI 的结果行保留原样。路径不是相对浏览器或 Studio Server 解析，也不以 `path` 的父目录解析 `target`。
-- **调用与授权**：Builtin 通过 `shell` 调用，Local Agent 使用本次运行已有的执行句柄。Daemon 校验执行仍活跃且 `lsp` 能力已启用；与 Studio 断连期间不接受新查询，已开始的查询照常完成。查询只在该 Daemon 上执行，不经 Studio RPC，不能指定其他环境。每项查询内部限时 180 秒，受所属执行和调用方的较短时限及取消约束；例如 Builtin 前台 `shell` 默认只有 120 秒。
-- **IPC 与退出**：操作分别为 `lsp.goto-definition`、`lsp.workspace-symbols`、`lsp.java-decompile`；`Request.Args` 仅按顺序携带位置参数，不含组名或子命令；Daemon 校验数量和值。成功向 stdout 输出文本；参数无效、无可用语言服务、授权失效或结果放入 IPC 响应后超过 4 MiB 时，以非零状态退出并给出诊断，不泄漏底层敏感错误，也不静默截断结果。
-
----
+这些命令只访问当前 Daemon 的语言服务，须启用 `lsp`，不能填写目标环境，也不走 Studio 执行 RPC。`PATH` 是现有文件；相对路径及类文件目标按调用 CLI 进程的工作目录转为绝对路径，不以浏览器、Server 或 `PATH` 的父目录解析。查询的 IPC 参数是绝对路径主体和成对选项，Daemon 复核后才转换为内部位置参数。查询时限 180 秒，也受上层 `shell` 或所属执行的更短时限约束；响应过大或没有可用语言服务时给诊断，不静默截断。
 
 ### 1.7 `workspace` — 核对分支文件版本
 
-指定同空间可见的公开分支，调用者还须有权使用对应环境。以下历史位置均为该分支路径上的 `TURN_END` Entry ID，不是 Git 提交 ID，也不是执行控制标识。
+未指定 `T` 时使用当前公开根分支；指定 `T` 须为同空间可见的公开分支，同时有权使用其环境。历史位置使用该分支路径上的 `TURN_END` Entry ID，不是 Git 提交 ID 或执行控制 ID。
 
-| 命令 | 结果 |
+| 命令 | 行为 |
 | --- | --- |
-| `kk-cli workspace inspect --thread <uuid>` | 目录方式、实际工作路径，以及当前提交或不可用原因 |
-| `kk-cli workspace checkpoint --thread <uuid> --entry <uuid>` | 对应的文件提交或缺失原因。已有目录不会产生托管版本 |
-| `kk-cli workspace diff --thread <uuid> --from <uuid> --to <uuid>` | 从起始位置到结束位置的文件变化。任一版本不可用时不以当前文件代替 |
+| `workspace inspect [T]` | 返回实际目录模式、目录和当前版本状态。 |
+| `workspace checkpoint [T] --entry ENTRY` | 查已有文件版本或缺失原因，不拍摄快照。已有目录不产生托管版本。 |
+| `workspace diff [T] --from ENTRY --to ENTRY` | 比较两个历史文件版本；切点无效、版本不可用或环境无法提供差异时拒绝，不用当前文件替代。 |
+| `workspace rebuild T [--confirmation TOKEN]` | 空闲且基线已失效的托管会话才可重建，须当前空间 Owner、可用环境及明确用户确认。省略令牌返回预览；确认后以宿主**当前文件**重建基线，不是恢复历史版本。 |
+
+重建预览返回 `confirmation`、`threadId`、`sessionId`、`environmentId`、`cwd`、`reason`、`threads`；向用户说明会影响的分支后取得明确确认，才提交预览的原令牌。该规范 UUID 有效期 5 分钟，绑定用户、空间、会话与目标分支、环境实例、工作目录、失效原因和各公开根历史头；重新预览替换旧令牌，变更、过期或已消耗时报 `WORKSPACE_CONFIRMATION_REQUIRED` 或当前状态冲突。Shell 批准不代替业务确认。若结果未知，先检查工作区状态和环境，不能用新令牌盲目再做一次。
 
 ### 1.8 跨会话派发与跟踪
 
-仅 Agent 所有者本人使用已显式开启委派的 Agent 时，可从当前公开分支向同空间的其他公开分支派发。每个来源控制目标最多派发 8 条命令，同时最多占用 4 个目标控制。被派发的控制目标不能继续派发。停止来源不会级联停止已经接纳的公开工作。
+`session create`、`session fork`、`thread branch`、`thread send`、`thread stop` 的来源必须是同空间的活跃公开根控制、委派深度为 0，且当前执行用户是来源 Agent 所有者并显式开启委派。`branch` / `send` 使用派发账本：每个来源控制最多接纳 8 条，同时占用最多 4 个目标控制，被委派控制不能再向外派发。`send` / `stop` 禁止以来源分支为目标；`branch` 可以从来源自己的历史分叉，实际派发到新分支。来源停止不会级联停止已接纳的公开工作。
 
-| 命令（均以 `kk-cli` 开头） | 行为 |
+| 命令 | 行为与结果 |
 | --- | --- |
-| `session create --key K --agent A --environment E --title T --message M --workspace-mode MODE` | `MANAGED` 禁止传目录，`EXISTING` 必须加 `--cwd` 和宿主绝对路径 |
-| `thread branch --key K --thread B --agent A --title T --message M` | 另加 `--head H` 或 `--entry H`。历史文件版本缺失时不能替用户选择当前文件 |
-| `thread send --key K --thread B --message M` | 另加 `--head H --agent A` 开始新工作，或 `--control C` 追加消息 |
-| `thread wait --thread B --sequence N` | 查询本人本次派发的命令，`--timeout` 为 0 至 15 秒，默认 10 秒。`APPLIED` 仅表示命令已应用，结果另查分支状态和历史 |
-| `thread stop --key K --thread B --control C` | 只能停止当前来源控制亲自启动的目标控制；追加消息不授予停止权 |
+| `thread branch T --at ENTRY --name NAME --message MESSAGE [--key K]` | 在目标公开分支所在会话，按指定历史切点建新公开分支，用来源 Agent 发首条消息。切点须是源路径上的 `TURN_END`；需要托管历史版本时不以当前文件代替缺失的版本。 |
+| `thread send T --message MESSAGE [--attachments IDS] [--key K] --head ENTRY --agent A [--model MODEL]` | 在其他公开分支以匹配的历史头开启工作。`--model` 为纯数字时选择 Builtin 模型 ID，否则为 Local 模型名；仍按目标设置验证。`IDS` 是逗号分隔的附件 ID，无空格，不绕过附件授权。 |
+| `thread send T --message MESSAGE [--attachments IDS] [--key K] --control C` | 追加给指定的活动控制；不得同时传 `--head`、`--agent` 或 `--model`。 |
+| `thread wait T --key K [--timeout SEC]` | 按键核对当前来源控制、实际用户、空间派发到 `T` 的命令。默认 10 秒，范围 0–15；`0` 只查一次。返回 `threadId`、`key`、`status`、`controlId`、`appliedEntryId`、`timedOut`。超时仍可返回 `QUEUED`；`APPLIED` 表示命令已应用，不是 Agent 回复。 |
+| `thread stop T --control C [--key K]` | 对同空间另一公开分支的指定控制提交停止请求，目标控制须同一实际用户，且通过当前授权和状态校验，不要求来源亲自派发。回执含 `threadId`、`controlId`、`status`、`key`；`STOPPED` 已写停止边界，`REPLAYED` 表示同键精确重放，不保证进程已退出。 |
 
-`K` 是幂等键；`A`、`E`、`B`、`H`、`C` 分别为 Agent、环境、分支、历史位置和控制目标的 UUID。`T` 是标题，`M` 是消息。创建、分叉和发送成功时返回 `sessionId`、`threadId`、`commandSequence`、`controlId` 和 `key`。用其中的 `commandSequence` 作为 `N`。重试须使用原键和原参数。
+`branch` 和 `send` 返回 `sessionId`、**实际目标** `threadId`、`commandSequence`、`controlId`、`key`。以目标和原键执行 `thread wait`，不要传序号或用原分叉源 ID 查询。派发重放按来源控制、用户、空间、源/目标和请求内容核对，键冲突返回 `IDEMPOTENCY_KEY_REUSED`；达到配额为 `DELEGATION_LIMIT_EXCEEDED` 或 `DELEGATION_CONCURRENCY_EXCEEDED`。`HEAD_CHANGED` 或 `TURN_TARGET_INACTIVE` 时先重读目标状态；换历史头或控制属于新请求。
+
+### 1.9 `thread` — 历史、状态与控制
+
+省略 `T` 的读取以当前执行树的公开根为目标；其他目标必须是同空间可见的公开分支，不接受内部子 Agent 分支。`thread status` 只向同一实际用户、同一空间披露活动控制、Agent 和等待细节。
+
+| 命令 | 行为 |
+| --- | --- |
+| `thread status [T]` | 返回 `threadId`、`sessionId`、`name`、`status`（`RUNNING`、`WAITING`、`EXIT_PENDING` 或 `IDLE`）、`headEntryId`、`version`、`updatedAt`，以及有权查看时的 `activeControlId`、`agent`、`waiting`。 |
+| `thread history [T] [--from ENTRY] [--around ENTRY] [--limit N] [--detail]` | 默认查最近可见消息，页内从旧到新。`--from` 向前翻页、`--around` 查锚点附近，两者互斥；锚点须在当前可见历史中。摘要最多 160 字符，`--detail` 常规最多 2048 字符，窗口大时可进一步缩短。 |
+| `thread search QUERY [--in SCOPE] [--from ENTRY] [--limit N]` | 按消息文本搜索，查询最多 1024 UTF-8 字节。缺省当前公开分支；`SCOPE` 可为公开分支、会话、分组（含子树）ID 或 `topics`（本空间目录）。明确指定不可见目标时不回退到更广范围。 |
+| `thread settings [T]` | 查看目标分支可用 Agent 和模型设置，用于选择送入下一回合的设置。 |
+| `thread jobs [T]` | 查询可见作业及当前控制，供 `cancel-job` 使用。 |
+| `thread interactions [T]` | 列出可代办的待审批和待回答交互，供下列交互命令使用。 |
+| `thread merge --from T1 --to T2 --from-head H1 --to-head H2 --message MESSAGE [--key K]` | 同一托管会话的两个不同公开分支。按两侧历史头核对，可能启动模型工作；返回 `key` 和 `merge`，不等于合并工作已完成。 |
+| `thread compact T --head ENTRY` | 对空闲分支按匹配的历史头请求压缩，须允许手动压缩，可能调用模型。 |
+| `thread abandon T --execution X --expect-version V` | 对匹配的待确认退出执行停止等待；不代表执行进程已退出。 |
+| `thread yolo T --enabled BOOL --expect-version V` | `BOOL` 是 `true` 或 `false`。按预期版本修改；CLI 不能开启 YOLO，开启须由用户从 Web 操作（`YOLO_ENABLE_REQUIRES_USER`）。YOLO 不授予额外权限。 |
+| `thread cancel-job T --control C --job J` | 仅向匹配的目标控制和 Job 请求取消，不等于进程已退出。 |
+| `thread approve T --interaction I [--key K]` / `thread deny T --interaction I [--key K]` | 批准或拒绝适用的工具审批。 |
+| `thread answer T --interaction I --answers JSON [--key K]` / `thread decline T --interaction I [--key K]` | 回答或拒答问卷。JSON 仅包含 `answers`：Builtin 用按问题顺序排列的字符串二维数组，Local 用以问题 ID 为键的对象，值按题目规则提供 `text`（字符串）或 `selected`（选择项数组）。 |
+
+历史和搜索返回 `{items,nextFrom,omitted}`，默认 20，范围 1–100；续页使用 `nextFrom`，不是自行选页末（历史页显示顺序和翻页方向相反）。最多 32 KiB，`BYTE_LIMIT` 表示按响应体积截页；范围过大或历史扫描超限返回 `SCAN_LIMIT`，应缩小查询范围。搜索最多覆盖 128 个候选分支；目录范围还受分组和会话个数限制。
+
+交互代办要求来源与目标属于同一个实际用户、同空间、不同 Agent 且不同控制，禁止自批、自答；不能凭看得到会话去处理其他用户的交互。重放仍核对目标、交互状态和请求键。结果中的决定或命令状态不等同于工具已经成功执行。`compact`、`abandon`、`yolo`、`cancel-job` 等线程操作可能以 stdout 的 `{code,message[,disabledReason]}` 报告业务拒绝，此时 CLI 可退出 `0`；自动化须同时检查 `code`，不能把这些响应当成功回执。
+
+### 1.10 `schedule` — 当前空间排期
+
+| 命令 | 行为 |
+| --- | --- |
+| `schedule list [--from ID] [--limit N]` | 按 ID 升序列当前空间排期，默认 20，范围 1–100，返回 `items` 和可选 `nextFrom`。 |
+| `schedule info ID` | 查看排期设置和当前版本。 |
+| `schedule create --title TITLE --message MESSAGE --trigger JSON --time-zone TZ --agent A --target TARGET [--enabled BOOL] [--thread T] [--parent PARENT] [--environment E] [--workspace-mode MODE] [--cwd PATH] [--key K]` | 以实际执行用户创建排期，默认 `--enabled true`。同键重放必须是同一创建请求。 |
+| `schedule modify ID --expect-version V [--title TITLE] [--message MESSAGE] [--trigger JSON] [--time-zone TZ] [--agent A] [--target TARGET] [--thread T] [--parent PARENT] [--environment E] [--workspace-mode MODE] [--cwd PATH]` | 至少修改一个字段；目标参数须和 `--target` 成组传入，不传则保留目标。 |
+| `schedule enable ID --expect-version V` / `schedule disable ID --expect-version V` / `schedule remove ID --expect-version V` | 按预期版本启用、停用或删除排期。版本冲突时读回设置，不用新版本盲试。 |
+
+`CONTINUE`、`BRANCH` 要求 `--thread` 指向允许该操作的公开分支，禁止父级、环境和工作区参数；`NEW_SESSION` 禁止 `--thread`，要求 `--environment` 和 `--workspace-mode`，可选 `--parent`（默认 `root`），目录参数规则同 `session create`。排期继续使用创建者身份，不因稍后的空间共享或成员变化扩权；服务按目标、Agent 和环境资格复核。编辑和启用只限排期所有者；停用或删除也允许空间 Owner。标题去除首尾空白后至多 256 个 UTF-16 代码单元，不含控制字符，消息不得空白。重放已删除的排期创建键返回 `SCHEDULE_DELETED`，不会恢复旧排期。
+
+`--time-zone` 是服务端可识别的区域时区（如 `Asia/Shanghai`）。`--trigger` 是 JSON 对象：
+
+| `type` | `frequency` | 其他必填字段 |
+| --- | --- | --- |
+| `ONCE` | 不传 | `localDate`（如 `2030-01-31`）、`time`（`HH:mm`） |
+| `REPEAT` | `HOURLY` | `minute`（0–59） |
+| `REPEAT` | `DAILY` / `WEEKDAYS` | `time` |
+| `REPEAT` | `WEEKLY` | `time`、`weekday`（如 `MONDAY`） |
+| `REPEAT` | `CRON` | `cron`（不含秒的五字段表达式） |
+
+不要传与触发类型无关的字段。可选 `catchUpMinutes` 为 0–1440，缺省 10，`0` 不补跑早于当前分钟的触发。夏令时缺失的本地分钟跳过，重复分钟只取较早的时刻。有需要计算下一次触发但已无有效时刻时，请调整触发条件。
 
 ## 二、宿主机守护与运维命令簇
 
-本组命令无需活跃 Agent 回合，直接操作本机卡片目录、IDE 恢复存储或语言服务器库。
-
 ### 2.1 `daemon` — 卡片绑定、检查与常驻启动
 
-| 命令 | 关键参数与行为 |
+| 命令 | 行为 |
 | --- | --- |
-| `kk-cli daemon bind --studio <origin> --env <uuid> [--card-root <dir>]` | 从 stdin 读取一行非空一次性绑定码，最多 4 KiB（交互终端自动关闭回显），向 `<origin>/api/daemon/bind` 兑换凭据；仅接受受信 HTTPS 或回环 HTTP 且不跟随重定向，HTTP 请求超时 20 秒。成功写入 `daemon.json` 与 `daemon.token`（POSIX 目录 `0700`，两个文件均为 `0600`），并输出 `Environment card bound.`。拒绝覆盖正在运行的卡片（检查 `daemon.lock`）。 |
-| `kk-cli daemon start <name\|uuid> [--card-root <dir>] [--runtime-dir <dir>]` | 按规范 UUID 或精确名称选择卡片（重名须用 UUID；可选参数跟在选择器后，`--runtime-dir` 必须为绝对路径）。独占取得 `daemon.lock`、启动本机 Execution IPC 并注册到 Studio。若 Studio 明确拒绝注册（如卡片失效或协议版本不兼容），向 stderr 输出停止说明并以 **`0`** 正常退出，阻止 systemd / launchd 无限重启。 |
-| `kk-cli daemon check <name\|uuid> [--card-root <dir>]` | 离线检查卡片元数据与凭据，并读取本地基础配置缓存，不修改卡片文件、不发起网络连接，成功时 stdout 无输出。 |
+| `daemon bind --studio ORIGIN --env DEPLOYMENT_UUID.ENVIRONMENT_ID [--card-root ABS_PATH]` | 从 stdin 读取一行一次性绑定码（最多 4 KiB，交互终端关闭回显）。只接受受信 HTTPS 或回环 HTTP，不跟随重定向，兑换超时 20 秒。校验返回的卡片归属并写入 `daemon.json` 和 `daemon.token`（POSIX 私有目录 `0700`，文件 `0600`）；成功显示 `Environment card bound.`。不能替换正在运行的卡片。 |
+| `daemon start CARD [--card-root ABS_PATH] [--runtime-dir ABS_PATH]` | 以 `daemon.lock` 独占打开卡片，启动本机 IPC 和 Studio 注册。`--runtime-dir` 为程序发行目录，不是状态目录；默认取可执行文件所在目录。Studio 明确拒绝注册时输出停止说明并以 `0` 退出，先按诊断重绑或升级再启动，不让服务管理器无限重启。 |
+| `daemon check CARD [--card-root ABS_PATH]` | 离线校验卡片元数据、凭据文件与基础配置缓存，不发网络请求、不修改卡片，成功无输出。 |
+| `--version` | 输出 `kk-cli <version>`。 |
 
-- **默认卡片根与锁策略**：卡片根目录默认为 `~/.kk-studio/environments/`，每张卡片使用其下的 `<uuid>/`。可用 `--card-root <绝对路径>` 覆盖根目录（不能是文件系统根，目录及直接父目录须对当前用户私有）。同一根目录下各卡片的安装、更新、绑定与卸载由单一外层锁 `<card-root>/install.lock` 串行保护（官方安装器已持锁时，调用 `daemon bind` 传入内部标志 `--install-lock-held` 以复用外层锁，运行锁 `daemon.lock` 仍独立检查）。
+`CARD` 首选完整 `DEPLOYMENT_UUID.ENVIRONMENT_ID`；也接受能唯一定位的精确卡片名或单独数字环境 ID。跨部署重名或重号时须用完整选择器；`bind --env` 始终须用完整选择器。默认卡片根为 `~/.kk-studio/environments/`，`--card-root` 必须是绝对路径且不能是文件系统根，目录及直接父目录都须对当前用户私有。安装、更新、绑定和卸载使用同一根目录的 `install.lock`；官方安装器已持锁时用内部 `--install-lock-held`，仍须独立检查卡片的运行锁。
 
 ### 2.2 `ide-recovery` — 本地 IDE 草稿恢复
 
-实现位于 [`ide_recovery_cli.go`](../../environment/cmd/kk-cli/ide_recovery_cli.go)。仅读取 `--data-dir <绝对路径>` 下的持久化恢复记录（`<data-dir>/ide/recovery/`），**绝不加载卡片配置或凭据**，也不跟随符号链接、FIFO 或超过 16 MiB 配额的异常文件。
+`--data-dir` 是绝对卡片数据目录，只在 `<data-dir>/ide/recovery/` 读取已持久化恢复记录，不加载卡片配置或凭据。异常文件（如符号链接、FIFO、超出 16 MiB）不作为可恢复记录读取。`HANDLE` 用列表中的 `viewId`，查看上一份记录用 `<viewId>.prior`。
 
-| 命令 | 平台支持与行为 |
+| 命令 | 行为 |
 | --- | --- |
-| `kk-cli ide-recovery list --data-dir <dir>` | 输出 JSON `{"backups":[...]}`，每项都有 `viewId`。仅上一版本 `.prior` 输出 `prior: true`；目录项为普通文件且能读取其元数据时才输出 `bytes`。成功读取记录且时间戳有效时输出 `createdAt` 和 `complete`；读取出错或时间戳无效时输出 `problem`。永不输出草稿正文或文档路径。 |
-| `kk-cli ide-recovery export <viewId>[.prior] <out.json> --data-dir <dir>` | 仅 Linux/macOS。独占（`O_EXCL`）以 `0600` 权限将校验通过的恢复 JSON 写出到恢复目录之外的新绝对路径，保留源记录；成功后 stdout 输出 `Exported IDE recovery` 摘要。 |
-| `kk-cli ide-recovery archive <viewId>[.prior] <out.json> --data-dir <dir>` | 仅 Linux/macOS。先获取 `daemon.lock`（Daemon 运行中返回忙错误），落盘 `fsync` 输出文件与目标目录后，再删除源记录并同步恢复目录；成功后 stdout 输出 `Archived IDE recovery` 摘要。 |
-
-### 2.3 LSP 管理与版本查询
-
-实现位于 [`lsp_cli.go`](../../environment/cmd/kk-cli/lsp_cli.go)。
-
-| 命令 | 说明 |
-| --- | --- |
-| `kk-cli --lsp-profiles` | 打印内置支持的语言服务器 Profile 列表（当前提供 `typescript-language-server-4.3.4_typescript-5.8.3`，仅 Linux/amd64；安装需要 `npm`，运行需要 Node.js 18 或更高版本）。 |
-| `kk-cli --install-lsp <profile> <absolute-dir>` | 采样宿主登录 Bash 环境，将指定 Profile 的语言服务器安装到给定绝对目录，成功后 stdout 输出 `Installed <profile> at <installed-path>`。 |
-| `kk-cli --lsp-config <profile> <absolute-dir>` | 校验已安装目录并打印标准 JSON `{"servers":{...}}`（含 `command`、`extensions`、`rootMarkers`、`firstMatchMarkers`），可直接填入 Studio 环境卡片的 LSP 配置。 |
-| `kk-cli --version` | 输出 `kk-cli <version>`（对应当前发行版本）。 |
+| `daemon ide-recovery list --data-dir ABS_PATH` | 输出 `{"backups":[...]}`；每项含 `viewId`，上一份另有 `prior:true`；可读取元数据的普通文件有 `bytes`，有效记录有 `createdAt`、`complete`，有问题时用 `problem`。不显示正文或文档路径。 |
+| `daemon ide-recovery export --data-dir ABS_PATH --draft HANDLE --output ABS_PATH` | Linux/macOS。校验记录后，以独占创建和 `0600` 写入恢复目录外的新绝对路径，保留源记录；成功显示 `Exported IDE recovery`。 |
+| `daemon ide-recovery archive --data-dir ABS_PATH --draft HANDLE --output ABS_PATH` | Linux/macOS。Daemon 停机后取得同一 `daemon.lock`，先持久化目标文件和父目录，再删除源记录并同步恢复目录。忙时先停服务或等待归档结束；若提示输出已持久化但源删除或同步失败，保留并检查两边，不覆盖已有输出。 |
 
 ## 三、内部辅助命令簇
 
-以下子命令在 `main.go` 入口最先分派（不出现在 `--help` 中），仅供官方安装脚本、Daemon 运行时或 LSP 管理命令内部调用：
+这些命令由入口单独分派，不出现在帮助中，不是 Agent 或宿主用户的交互接口。
 
-| 内部命令 | 调用方 | 职责与退出码约定 |
-| --- | --- | --- |
-| `kk-cli install-lock hold <abs-dir>` | `install.sh` / `install.ps1` | 独占获取 `<abs-dir>/install.lock`，向 stdout 打印 `locked` 后阻塞等待 stdin EOF 再释放退出；读取 stdin 出错时先释放锁并向 stderr 报告，与取得、写出或释放锁失败一样退出 **`77`**；锁忙退出 **`75`**，参数错误退出 **`2`**。 |
-| `kk-cli install-lock wait <abs-dir> <sec>` | `install.sh` / `install.ps1` | 等待 `<abs-dir>/daemon.lock` 释放（超时 `0–3600` 秒），用于重装或卸载前确认 Daemon 已完全退出；超时退出 **`76`**，I/O 失败退出 **`77`**，参数错误退出 **`2`**。 |
-| `kk-cli __native-helper <abs-state-dir>` | [`environment/internal/native`](../../environment/internal/native) | 接收父进程创建的绝对私有状态目录，作为受管子进程（Shell / LocalAgent / 探针）的隔离启动器与进程树回收器：Linux 使用 subreaper，macOS 采样 session 与后代进程，Windows 使用 Job Object，向父 Daemon 报告权威进程退出证据。 |
-| `kk-cli __login-environment <nonce>` | Daemon、`--install-lsp`、`--lsp-config`（[`login_environment.go`](../../environment/cmd/kk-cli/login_environment.go)） | 在 `bash -lc` 登录 Shell 中通过 `exec` 启动，将完整环境变量按 `\x00kk-studio-login-env:<nonce>\x00` 定界写入 stdout。采样侧对 stdout（4 MiB）和 stderr（1 MiB）执行有界读取，并过滤临时变量（`PWD`/`OLDPWD`/`SHLVL`/`_`/`KK_STUDIO_PROCESS_SCOPE`）；Daemon 用其解析 LSP、宿主 MCP 与本地 Agent 进程的环境，LSP 管理命令据此安装或生成配置。 |
+| 命令 | 职责与退出码 |
+| --- | --- |
+| `install-lock hold ABS_DIR` | 官方安装器独占 `<ABS_DIR>/install.lock`，打印 `locked`，读至 stdin EOF 后释放。忙为 `75`，参数错误 `2`，读写或加解锁失败 `77`。 |
+| `install-lock wait ABS_DIR SEC` | 等待 `<ABS_DIR>/daemon.lock` 释放，`SEC` 可为 0–3600 秒，超时 `76`，参数错误 `2`，I/O 失败 `77`。 |
+| `__native-helper ABS_STATE_DIR` | 使用父进程建立的私有状态目录隔离和回收受管子进程树，并向 Daemon 提交进程退出证据。 |
+| `__login-environment NONCE` | 在非交互登录 Bash 中采样环境，按 nonce 定界输出；采样端 stdout 最多 4 MiB、stderr 最多 1 MiB，过滤 `PWD`、`OLDPWD`、`SHLVL`、`_`、`KK_STUDIO_PROCESS_SCOPE`。 |
 
 ## 参考文档
 
-- [Daemon 规格契约](spec.md#授权调用与恢复)：本机 IPC 请求、状态码与结果交付规则
-- [Mux](../mux.md)：双向多路复用线协议、Noise IK 加密与三层流控规则
+- [Daemon IPC 规格](spec.md#授权调用与恢复)：本机 HTTP 接口、状态码和调用恢复。
+- [Go 命令入口](../../environment/cmd/kk-cli/main.go)：参数分派、运行入口和输出规则。
+- [Studio 命令语法](../../environment/internal/executionipc/studio_operations.go)：Studio 命令的完整操作名和参数定义。
 
 ---
 
