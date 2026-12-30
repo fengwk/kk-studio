@@ -156,6 +156,8 @@ public final class RelayRouter {
       RelayBridge.run(stream, peer);
       if (peer instanceof RelayTarget.AdmissionResult local) {
         local.release().run();
+      } else if (peer instanceof RelayNodeClient.Hop hop) {
+        hop.complete();
       }
       bridgeEnded = true;
     } catch (MuxException rejected) {

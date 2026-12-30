@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.platform.orchestration.relay;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.mux.MuxException;
-import fun.fengwk.kkstudio.mux.MuxStream;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.NodeMuxConnections;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayBridge;
@@ -24,14 +23,13 @@ final class NodeRelayIngress {
   }
 
   private void serve(UUID authenticatedPeer, NodeMuxConnections.Stream stream) throws IOException {
-    var mux = stream.mux();
-    byte[] parameters = mux.parameters();
-    var admissionOpen = RelayNodeClient.decodeAdmission(parameters);
-    serveAdmission(admissionOpen.admission(), mux);
+    var admissionOpen = RelayNodeClient.decodeAdmission(stream.mux().parameters());
+    serveAdmission(admissionOpen.admission(), stream);
   }
 
-  private void serveAdmission(RelayTarget.RelayAdmission admission, MuxStream mux)
-      throws IOException {
+  private void serveAdmission(
+      RelayTarget.RelayAdmission admission, NodeMuxConnections.Stream stream) throws IOException {
+    var mux = stream.mux();
     var environment = new EnvironmentId(admission.environmentId());
     if (nodes.route(environment).filter(ClusterOwnerRoute::local).isEmpty()) {
       mux.reset(MuxException.REFUSED_STREAM, RelayNodeClient.NOT_OWNER);
@@ -46,9 +44,19 @@ final class NodeRelayIngress {
       }
       return;
     }
-    try (result) {
+    var hop = new RelayNodeClient.Hop(stream);
+    boolean bridgeEnded = false;
+    try {
       mux.acknowledge(new byte[0]);
-      RelayBridge.run(result, mux);
+      RelayBridge.run(result, hop);
+      // On failure the bridge already closed both sides; complete() then leaves the reset intact.
+      result.release().run();
+      hop.complete();
+      bridgeEnded = true;
+    } finally {
+      if (!bridgeEnded) {
+        RelayBridge.close(result);
+      }
     }
   }
 }

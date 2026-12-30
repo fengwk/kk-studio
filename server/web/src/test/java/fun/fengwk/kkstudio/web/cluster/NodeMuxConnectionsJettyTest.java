@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web.cluster;
 
+import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -13,6 +14,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.util.ReflectionTestUtils.getField;
 
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.ServletException;
@@ -133,6 +135,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.ReentrantLock;
 
 class NodeMuxConnectionsJettyTest {
   private static final String SECRET = "cluster-mux-test-secret-0123456789";
@@ -342,8 +345,32 @@ class NodeMuxConnectionsJettyTest {
   @Test
   @Timeout(35)
   void relayUsesAuthenticatedWssAndOpensOnlyTheLocalCurrentTarget() throws Exception {
-    NodeRelayWssAssertions.exchange(a.connections, b.connections, ClusterOwnerRoute.remote(NODE_B));
-    assertTrue(b.servlet.upgrades.get() > 0);
+    b.connections.register("rpc", NodeMuxConnectionsJettyTest::echo);
+    // Keep the carrier open while checking both counters: one idle peer could otherwise close it
+    // and hide a leaked relay lease on the other peer.
+    try (var held = a.connections.open(NODE_B, "rpc", 1, new byte[0], OPEN_TIMEOUT)) {
+      held.mux().awaitAcknowledgment();
+      NodeRelayWssAssertions.exchange(
+          a.connections, b.connections, ClusterOwnerRoute.remote(NODE_B));
+      await()
+          .atMost(Duration.ofSeconds(5))
+          .untilAsserted(
+              () -> {
+                assertEquals(
+                    1, retainedStreams(a.connections, NODE_B), "only the probe at the origin");
+                assertEquals(
+                    1, retainedStreams(b.connections, NODE_A), "only the probe at the owner");
+              });
+      assertExchange(held, "release", "reply:release");
+    }
+    await()
+        .atMost(Duration.ofSeconds(5))
+        .untilAsserted(
+            () -> {
+              assertNull(retainedStreams(a.connections, NODE_B));
+              assertNull(retainedStreams(b.connections, NODE_A));
+            });
+    assertEquals(1, b.servlet.upgrades.get());
     assertEquals(b.servlet.requests.get(), b.servlet.secureRequests.get());
   }
 
@@ -774,6 +801,17 @@ class NodeMuxConnectionsJettyTest {
             stream.mux().output().close();
             stream.mux().input().read();
           });
+    }
+  }
+
+  private static Integer retainedStreams(NodeMuxConnections connections, UUID peer) {
+    var lock = (ReentrantLock) getField(connections, "lock");
+    lock.lock();
+    try {
+      var pair = ((Map<?, ?>) getField(connections, "pairs")).get(peer);
+      return pair == null ? null : (Integer) getField(pair, "streams");
+    } finally {
+      lock.unlock();
     }
   }
 
