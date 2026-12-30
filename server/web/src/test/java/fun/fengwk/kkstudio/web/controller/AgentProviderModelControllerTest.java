@@ -28,6 +28,8 @@ import tools.jackson.databind.node.ObjectNode;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
+import fun.fengwk.kkstudio.platform.account.StudioAccountService;
+import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentUpdateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelAbilitiesDTO;
@@ -65,6 +67,7 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
   @Autowired private MockMvc mockMvc;
   @Autowired private ObjectMapper objectMapper;
   @Autowired private JdbcClient jdbc;
+  @Autowired private StudioAccountService accounts;
 
   /** 远端模型发现：成功返回排序 id，缺少 baseUrl 为 400，上游非 2xx 为 502。 */
   @Test
@@ -1001,9 +1004,8 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
     }
   }
 
-  /** Direct delete checks version, clears shared edges, and counts active shared spaces. */
   @Test
-  void shouldDeleteDirectlyAtCurrentVersionAndCountVisibleActiveSharedSpaces() throws Exception {
+  void shouldDeleteDirectlyAtCurrentVersionAndClearDirectShares() throws Exception {
     String name = "delete-" + System.nanoTime();
     Long environmentId = createAdminEnvironment("delete-env");
     AgentCreateDTO create = new AgentCreateDTO();
@@ -1019,20 +1021,13 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(create)))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.sharedSpaceCount").value(0))
                 .andReturn());
     Long agentId = Long.valueOf(agent.path("id").asText());
-    Long ownerId =
-        jdbc.sql("select id from user_account where username='kkstudio'")
-            .query(Long.class)
-            .single();
-    Long activeSpace = insertSharedSpace(ownerId, agentId, false);
-    insertSharedSpace(ownerId, agentId, true);
-
-    JsonNode listedAgents =
-        data(mockMvc.perform(get("/api/platform/agents")).andExpect(status().isOk()).andReturn());
-    JsonNode listed = findAgent(listedAgents, name);
-    assertEquals(1, listed.path("sharedSpaceCount").asInt());
+    Long recipient =
+        accounts.create("agent-recipient", "share-test-password", StudioRole.USER).id();
+    String shares = "/api/platform/agents/" + agentId + "/shares";
+    mockMvc.perform(get(shares)).andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
+    mockMvc.perform(put(shares + "/" + recipient)).andExpect(status().isNoContent());
     mockMvc
         .perform(
             delete("/api/platform/agents/{id}", agentIdForName(name))
@@ -1040,14 +1035,19 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.code").value("version_conflict"));
     mockMvc
+        .perform(get(shares))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.length()").value(1))
+        .andExpect(jsonPath("$[0].userId").value(recipient.toString()));
+    mockMvc
         .perform(
             delete("/api/platform/agents/{id}", agentIdForName(name)).param("expectedVersion", "0"))
         .andExpect(status().isNoContent());
 
     assertEquals(
         0,
-        jdbc.sql("select count(*) from space_agent where space_id=:space")
-            .param("space", activeSpace)
+        jdbc.sql("select count(*) from agent_share where agent_id=:agent")
+            .param("agent", agentId)
             .query(Integer.class)
             .single());
   }
@@ -1132,29 +1132,6 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
         .param("name", prefix + "-" + environmentId.toString().substring(0, 8))
         .update();
     return environmentId;
-  }
-
-  private Long insertSharedSpace(Long ownerId, Long agentId, boolean archived) {
-    Long spaceId = nextId();
-    jdbc.sql(
-            "insert into space(id,title,archived_at)"
-                + " values (:id,:title,case when :archived then current_timestamp end)")
-        .param("id", spaceId)
-        .param("title", "restore-test-" + spaceId)
-        .param("archived", archived)
-        .update();
-    jdbc.sql("insert into space_member(space_id,user_id,role) values (:space,:owner,'OWNER')")
-        .param("space", spaceId)
-        .param("owner", ownerId)
-        .update();
-    jdbc.sql(
-            "insert into space_agent(space_id,agent_id,shared_by_user_id)"
-                + " values (:space,:agent,:owner)")
-        .param("space", spaceId)
-        .param("agent", agentId)
-        .param("owner", ownerId)
-        .update();
-    return spaceId;
   }
 
   private JsonNode data(MvcResult result) throws Exception {

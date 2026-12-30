@@ -229,10 +229,9 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
     Long actor = scope.actor();
     jdbc.update(
         """
-        insert into space_session(workspace_mode, group_id, space_id,position,session_id,created_by_user_id,environment_id,cwd)
-        values ('EXISTING',(select id from space_folder where kind='ROOT' and space_id=?),?,0,?,?,?,?)
+        insert into space_session(workspace_mode, folder_id, space_id,position,session_id,created_by_user_id,environment_id,cwd)
+        values ('EXISTING',null,?,0,?,?,?,?)
         """,
-        scope.space(),
         scope.space(),
         root.sessionId(),
         actor,
@@ -377,10 +376,9 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
     Long managedSession = branchSource.sessionId();
     jdbc.update(
         """
-        insert into space_session(workspace_mode, group_id, space_id,position,session_id,created_by_user_id,environment_id)
-        values ('MANAGED',(select id from space_folder where kind='ROOT' and space_id=?),?,1,?,?,?)
+        insert into space_session(workspace_mode, folder_id, space_id,position,session_id,created_by_user_id,environment_id)
+        values ('MANAGED',null,?,1,?,?,?)
         """,
-        scope.space(),
         scope.space(),
         managedSession,
         actor,
@@ -584,8 +582,7 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
 
   private void insertPlacement(Scope scope, Long session) {
     jdbc.update(
-        "insert into space_session(workspace_mode, group_id, space_id,position,session_id,created_by_user_id,environment_id,cwd) values ('EXISTING',(select id from space_folder where kind='ROOT' and space_id=?),?,(select coalesce(max(position)+1,0) from space_session where space_id=?),?,?,?,?)",
-        scope.space(),
+        "insert into space_session(workspace_mode, folder_id, space_id,position,session_id,created_by_user_id,environment_id,cwd) values ('EXISTING',null,?,(select coalesce(max(position)+1,0) from space_session where space_id=?),?,?,?,?)",
         scope.space(),
         scope.space(),
         session,
@@ -628,10 +625,7 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
             WebAccountTestFixture.ADMIN_USERNAME);
     Long space = nextId();
     Long environment = nextId();
-    jdbc.update("insert into space(id, title) values (?, 'Temp send')", space);
-    WebTestIds.groups(jdbc, space);
-    jdbc.update(
-        "insert into space_member(space_id,user_id,role) values (?,?,'OWNER')", space, actor);
+    WebTestIds.insertSpace(jdbc, space, actor, "Temp send");
     jdbc.update(
         "insert into environment(id, owner_user_id, name, config) values (?, ?, 'target', '{}'::jsonb)",
         environment,

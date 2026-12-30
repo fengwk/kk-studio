@@ -63,12 +63,12 @@ import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.role.StudioRole;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentShareService;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentShareService;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.RuntimeProbe;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
@@ -79,7 +79,6 @@ import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsService;
 import fun.fengwk.kkstudio.studio.ChatSpaceService;
 import fun.fengwk.kkstudio.studio.ChatSpaceSessionCreation;
-import fun.fengwk.kkstudio.studio.ChatSpaceShares;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.web.StudioAccountFilter;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
@@ -127,7 +126,8 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
   @Autowired private ThreadProcessor threadProcessor;
   @Autowired private ToolProcessor toolProcessor;
   @Autowired private ModelProcessor modelProcessor;
-  @Autowired private ChatSpaceShares chatSpaceShares;
+  @Autowired private EnvironmentShareService environmentShares;
+  @Autowired private AgentShareService agentShares;
   @Autowired private SystemSettingsService settings;
   @MockitoSpyBean private TurnPreparation turnPreparation;
   @Autowired private EnvironmentHostQueries hostQueries;
@@ -209,14 +209,14 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
   @Test
   void revocationUsesOpenStoppedCompactionIdentityFromProductionAdmission() throws Exception {
     var space = chatSpaces.create(actorId, "stopped compaction revocation " + UUID.randomUUID());
-    chatSpaceShares.share(actorId, space.id(), AssetKind.ENVIRONMENT, environmentId);
     String username = "compact-" + UUID.randomUUID().toString().substring(0, 8);
     var member = accounts.create(username, WebAccountTestFixture.ADMIN_PASSWORD, StudioRole.USER);
     var memberCookie =
         new Cookie(
             "studio_session",
             accounts.login(username, WebAccountTestFixture.ADMIN_PASSWORD).token());
-    chatSpaces.putMember(actorId, space.id(), member.id(), Role.MEMBER);
+    chatSpaces.putMember(actorId, space.id(), member.id());
+    environmentShares.share(actorId, environmentId, member.id());
     var session =
         sessionCreation.create(
             actorId,
@@ -257,7 +257,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
     assertEquals(expectedHeadEntryId, threadHead(threadId));
     assertEquals(beforeRejection, persistedFacts(threadId));
 
-    chatSpaceShares.share(actorId, space.id(), AssetKind.AGENT, agentId);
+    agentShares.share(actorId, agentId, member.id());
     mvc.perform(
             get("/api/harness/threads/{threadId}/compaction-availability", threadId)
                 .cookie(memberCookie))
@@ -330,15 +330,15 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
   @Test
   void manualCompactionRunsBuiltinSummaryWithRequestActorAndNoParentHostIo() throws Exception {
     var space = chatSpaces.create(actorId, "manual compaction " + UUID.randomUUID());
-    chatSpaceShares.share(actorId, space.id(), AssetKind.ENVIRONMENT, environmentId);
-    chatSpaceShares.share(actorId, space.id(), AssetKind.AGENT, agentId);
     String username = "manual-" + UUID.randomUUID().toString().substring(0, 8);
     var member = accounts.create(username, WebAccountTestFixture.ADMIN_PASSWORD, StudioRole.USER);
     var memberCookie =
         new Cookie(
             "studio_session",
             accounts.login(username, WebAccountTestFixture.ADMIN_PASSWORD).token());
-    chatSpaces.putMember(actorId, space.id(), member.id(), Role.MEMBER);
+    chatSpaces.putMember(actorId, space.id(), member.id());
+    environmentShares.share(actorId, environmentId, member.id());
+    agentShares.share(actorId, agentId, member.id());
     Long threadId =
         sessionCreation
             .create(
@@ -435,8 +435,6 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
         "branch override model",
         validConfig);
     var space = chatSpaces.create(actorId, "manual override " + UUID.randomUUID());
-    chatSpaceShares.share(actorId, space.id(), AssetKind.ENVIRONMENT, environmentId);
-    chatSpaceShares.share(actorId, space.id(), AssetKind.AGENT, agentId);
     Long threadId =
         sessionCreation
             .create(
@@ -484,15 +482,15 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
   void concurrentTurnAfterCompactionSelectionRejectsFreezeWithoutRollingBackOtherActor()
       throws Exception {
     var space = chatSpaces.create(actorId, "compaction interleave " + UUID.randomUUID());
-    chatSpaceShares.share(actorId, space.id(), AssetKind.ENVIRONMENT, environmentId);
-    chatSpaceShares.share(actorId, space.id(), AssetKind.AGENT, agentId);
     String username = "interleave-" + UUID.randomUUID().toString().substring(0, 8);
     var member = accounts.create(username, WebAccountTestFixture.ADMIN_PASSWORD, StudioRole.USER);
     var memberCookie =
         new Cookie(
             "studio_session",
             accounts.login(username, WebAccountTestFixture.ADMIN_PASSWORD).token());
-    chatSpaces.putMember(actorId, space.id(), member.id(), Role.MEMBER);
+    chatSpaces.putMember(actorId, space.id(), member.id());
+    environmentShares.share(actorId, environmentId, member.id());
+    agentShares.share(actorId, agentId, member.id());
     Long threadId =
         sessionCreation
             .create(
@@ -573,15 +571,15 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
   @Test
   void revokedAgentShareAfterCompactionSelectionReturnsNotFoundWithoutWrites() throws Exception {
     var space = chatSpaces.create(actorId, "compaction revocation interleave " + UUID.randomUUID());
-    chatSpaceShares.share(actorId, space.id(), AssetKind.ENVIRONMENT, environmentId);
-    chatSpaceShares.share(actorId, space.id(), AssetKind.AGENT, agentId);
     String username = "revoke-" + UUID.randomUUID().toString().substring(0, 8);
     var member = accounts.create(username, WebAccountTestFixture.ADMIN_PASSWORD, StudioRole.USER);
     var memberCookie =
         new Cookie(
             "studio_session",
             accounts.login(username, WebAccountTestFixture.ADMIN_PASSWORD).token());
-    chatSpaces.putMember(actorId, space.id(), member.id(), Role.MEMBER);
+    chatSpaces.putMember(actorId, space.id(), member.id());
+    environmentShares.share(actorId, environmentId, member.id());
+    agentShares.share(actorId, agentId, member.id());
     Long threadId =
         sessionCreation
             .create(
@@ -637,10 +635,10 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
       assertTrue(
           selected.await(PHASE_B_AWAIT_SECONDS, TimeUnit.SECONDS), "phase B must reach prepare");
       mvc.perform(
-              delete("/api/chat-spaces/{spaceId}/agents/{agentId}", space.id(), agentId)
+              delete("/api/platform/agents/{id}/shares/{userId}", agentId, member.id())
                   .cookie(actorCookie)
                   .header("Origin", ORIGIN))
-          .andExpect(status().isOk());
+          .andExpect(status().isNoContent());
       var afterRevocation = persistedFacts(threadId);
       Long unchangedHead = threadHead(threadId);
       proceed.countDown();

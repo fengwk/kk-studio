@@ -63,7 +63,6 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnState;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnTerminal;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
@@ -190,7 +189,7 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
             session);
     String user = "platform-section-reader";
     Long member = accounts.create(user, "test-password", StudioRole.USER).id();
-    spaces.putMember(actor, space, member, Role.MEMBER);
+    spaces.putMember(actor, space, member);
     String cookie =
         StudioBrowserSession.COOKIE + "=" + accounts.login(user, "test-password").token();
     String url =
@@ -472,20 +471,7 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
         node,
         daemon,
         generation);
-    jdbc.update("insert into space(id,title) values (?, 'Turn preparation fixture')", space);
-    WebTestIds.groups(jdbc, space);
-    jdbc.update(
-        "insert into space_member(space_id,user_id,role) values (?,?,'OWNER')", space, actor);
-    jdbc.update(
-        "insert into space_environment(space_id,environment_id,shared_by_user_id) values (?,?,?)",
-        space,
-        environment,
-        actor);
-    jdbc.update(
-        "insert into space_agent(space_id,agent_id,shared_by_user_id) values (?,?,?)",
-        space,
-        agent,
-        actor);
+    WebTestIds.insertSpace(jdbc, space, actor, "Turn preparation fixture");
   }
 
   // The host owner answers every directory probe (session creation, Fork, turn) for /work.

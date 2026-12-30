@@ -55,12 +55,10 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.IdeResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewSummary;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentShareService;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
 import fun.fengwk.kkstudio.studio.ChatSpaceService;
-import fun.fengwk.kkstudio.studio.ChatSpaceShares;
 import fun.fengwk.kkstudio.web.MuxWebSocketTestClient;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
@@ -137,7 +135,7 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
   @Autowired private JdbcTemplate jdbc;
   @Autowired private StudioAccountService accounts;
   @Autowired private ChatSpaceService chatSpaces;
-  @Autowired private ChatSpaceShares shares;
+  @Autowired private EnvironmentShareService environmentShares;
   @Autowired private SpaceAccess access;
   @Autowired private EnvironmentOwnerRoutes nodes;
   @Autowired private JdbcClusterNodeRegistry localNodes;
@@ -170,6 +168,7 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
     String environmentId = createEnvironmentAndDaemonCard();
     EnvironmentId environment = EnvironmentId.parse(environmentId);
 
+    environmentShares.share(adminId, environment.value(), actorId);
     Space deniedSpace = foreignSharedSpace(adminId, actorId, environmentId, "denied");
     Space allowedSpace = foreignSharedSpace(adminId, actorId, environmentId, "allowed");
     UUID deniedSession = UUID.randomUUID();
@@ -406,9 +405,8 @@ class IdeOwnerHandoffCrossNodeIntegrationTest extends WebPostgresTestSupport {
     var space = chatSpaces.create(owner.id(), "r4-ide-owner-" + suffix + " " + UUID.randomUUID());
     // Sharing requires the Environment owner to be a member; the browser actor is a separate
     // member.
-    chatSpaces.putMember(owner.id(), space.id(), adminId, Role.MEMBER);
-    chatSpaces.putMember(owner.id(), space.id(), actorId, Role.MEMBER);
-    shares.share(adminId, space.id(), AssetKind.ENVIRONMENT, Long.valueOf(environmentId));
+    chatSpaces.putMember(owner.id(), space.id(), adminId);
+    chatSpaces.putMember(owner.id(), space.id(), actorId);
     assertTrue(access.canUseEnv(actorId, Long.valueOf(environmentId), space.id()));
     return new Space(owner.id(), space.id());
   }

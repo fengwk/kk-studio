@@ -131,16 +131,12 @@ abstract class LocalProductionChainSupport extends WebPostgresTestSupport {
                       now));
           return null;
         });
-    jdbc.update("insert into space(id,title) values (?, 'Local fixture')", space);
-    WebTestIds.groups(jdbc, space);
-    jdbc.update(
-        "insert into space_member(space_id,user_id,role) values (?,?,'OWNER')", space, actor);
+    WebTestIds.insertSpace(jdbc, space, actor, "Local fixture");
     jdbc.update(
         """
-        insert into space_session(workspace_mode, group_id, space_id,position,session_id,created_by_user_id,environment_id,cwd)
-        values ('EXISTING',(select id from space_folder where kind='ROOT' and space_id=?),?,0,?,?,?,?)
+        insert into space_session(workspace_mode, folder_id, space_id,position,session_id,created_by_user_id,environment_id,cwd)
+        values ('EXISTING',null,?,0,?,?,?,?)
         """,
-        space,
         space,
         session,
         actor,

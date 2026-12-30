@@ -117,7 +117,6 @@ import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.store.EnvOperationExitQueries;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
@@ -129,7 +128,6 @@ import fun.fengwk.kkstudio.platform.settings.SystemSettingsService;
 import fun.fengwk.kkstudio.studio.ChatSpaceDirectory;
 import fun.fengwk.kkstudio.studio.ChatSpaceMerges;
 import fun.fengwk.kkstudio.studio.ChatSpaceService;
-import fun.fengwk.kkstudio.studio.ChatSpaceSessions;
 import fun.fengwk.kkstudio.web.environment.DaemonBinary;
 import fun.fengwk.kkstudio.web.environment.LspInteropFixture;
 import fun.fengwk.kkstudio.web.storage.WebStorageS3TestConfiguration;
@@ -195,7 +193,6 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
   @Autowired private JdbcTemplate jdbc;
   @Autowired private ChatSpaceService chatSpaces;
   @Autowired private ChatSpaceDirectory directory;
-  @Autowired private ChatSpaceSessions chatSessions;
   @Autowired private StudioAccountService accounts;
   @Autowired private JsonMapper mapper;
   @Autowired private StudioNoiseKeys studioIdentity;
@@ -1358,7 +1355,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
     var owner = accounts.login("cli-shared-owner", PASSWORD);
     var member = accounts.login("cli-shared-member", PASSWORD);
     Long space = chatSpaces.create(owner.user().id(), "Shared CLI space").id();
-    chatSpaces.putMember(owner.user().id(), space, member.user().id(), Role.MEMBER);
+    chatSpaces.putMember(owner.user().id(), space, member.user().id());
     Long ownerAgent = createWorkflowAgent(owner.user().id());
     Long memberAgent = createWorkflowAgent(member.user().id());
     try (var first = openRealCli(ownerHome, owner, space, ownerAgent, "owner-host", "work", null);
@@ -1371,18 +1368,17 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
   }
 
   @Test
-  void realCliOrdinarySpaceMemberCannotManageTrashEvenWithOwnerConfirmation(@TempDir Path temp)
-      throws Exception {
+  void realCliMemberCannotSelfConfirmBranchDeletion(@TempDir Path temp) throws Exception {
     String username = "cli-workflow-member";
     accounts.create(username, PASSWORD, StudioRole.USER);
     var member = accounts.login(username, PASSWORD);
     assertEquals(StudioRole.USER, member.user().role());
     Long actor = member.user().id();
     Long space = chatSpaces.create(ADMIN_ID, "Member CLI space").id();
-    chatSpaces.putMember(ADMIN_ID, space, actor, Role.MEMBER);
+    chatSpaces.putMember(ADMIN_ID, space, actor);
     Long agent = createWorkflowAgent(actor);
     try (var cli = openRealCli(temp, member, space, agent, "member-host", "workspace", null)) {
-      new CliBusinessWorkflow(cli, member, space).verifyMemberTrash(agent, chatSessions, ADMIN_ID);
+      new CliBusinessWorkflow(cli, member, space).verifyMemberDeletePreview(agent);
     }
   }
 
@@ -1404,7 +1400,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
               returning id, owner_user_id
             )
             insert into agent (id, owner_user_id, name, driver, default_model_id, variant, cli_permissions)
-            select ?, owner_user_id, 'workflow-agent', 'builtin', id, 'default', '{READ,COLLABORATE}' from owned_model
+            select ?, owner_user_id, 'workflow-agent', 'builtin', id, 'default', '{READ,COLLABORATE,ORGANIZE,MANAGE_SCHEDULE,DELETE}' from owned_model
             """,
             nextId(),
             actor,
@@ -2090,11 +2086,11 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
         1,
         jdbc.update(
             """
-            insert into space_session (workspace_mode, group_id, space_id, session_id, position,
+            insert into space_session (workspace_mode, folder_id, space_id, session_id, position,
                                             environment_id, cwd, created_by_user_id)
-            select 'EXISTING', g.id, g.space_id, ?,
-                   (select count(*) from space_session s where s.group_id = g.id), ?, ?, ?
-            from space_folder g where g.kind = 'ROOT' and g.space_id = ?
+            select 'EXISTING', null, g.id, ?,
+                   (select count(*) from space_session s where s.space_id = g.id and s.folder_id is null), ?, ?, ?
+            from space g where g.id = ?
             """,
             sessionId,
             environment,

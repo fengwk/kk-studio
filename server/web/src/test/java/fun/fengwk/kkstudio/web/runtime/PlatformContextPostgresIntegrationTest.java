@@ -140,11 +140,6 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
             "select id from model where owner_user_id=? limit 1", Long.class, actor));
     cloudRequest.setVariant("default");
     Long cloud = agents.createAgent(actor, cloudRequest).getId();
-    jdbc.update(
-        "insert into space_agent(space_id,agent_id,shared_by_user_id) values (?,?,?)",
-        space,
-        cloud,
-        actor);
     try (TestDispatcher dispatcher = new TestDispatcher(true)) {
       dispatcher.start();
       var created = createOpening(actor, space, environment, agent, "local before switch");
@@ -370,12 +365,13 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
               agent,
               new ChatSpaceScheduleTargetDTO(
                   ScheduleTargetType.NEW_SESSION,
+                  space,
                   null,
                   null,
                   environment,
                   "/work",
                   WorkspaceMode.EXISTING));
-      var schedule = schedules.create(actor, space, UUID.randomUUID(), draft);
+      var schedule = schedules.create(actor, UUID.randomUUID(), draft);
       Instant dueAt = Instant.now().truncatedTo(ChronoUnit.MINUTES).minus(Duration.ofMinutes(1));
       LocalDateTime scheduledLocal = LocalDateTime.ofInstant(dueAt, ZoneOffset.UTC);
       jdbc.update(
@@ -389,7 +385,7 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
           schedule.id());
       scheduleDispatcher.dispatch(scheduleDispatcher.claim().orElseThrow());
       ChatSpaceScheduleRunDTO scheduled =
-          schedules.runs(actor, space, schedule.id(), null).items().getFirst();
+          schedules.runs(actor, schedule.id(), null).items().getFirst();
       assertEquals(ScheduleRunOutcome.SUBMITTED, scheduled.result());
       assertTrue(scheduled.outputThreadId() != null);
       Long scheduledThread = scheduled.outputThreadId();

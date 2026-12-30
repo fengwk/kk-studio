@@ -18,11 +18,9 @@ import fun.fengwk.kkstudio.ide.gateway.IdeGatewayOrigins;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.role.StudioRole;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentShareService;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
 import fun.fengwk.kkstudio.studio.ChatSpaceService;
-import fun.fengwk.kkstudio.studio.ChatSpaceShares;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.events.ClientWebSocketHandler;
 
@@ -49,7 +47,7 @@ class IdeSharedDocumentsProductionChainAcceptanceTest extends IdeWorkbenchCluste
   @Autowired private IdeGatewayOrigins origins;
   @Autowired private StudioAccountService accounts;
   @Autowired private ChatSpaceService spaces;
-  @Autowired private ChatSpaceShares shares;
+  @Autowired private EnvironmentShareService environmentShares;
   @Autowired private SpaceAccess spaceAccess;
   @Autowired private JdbcTemplate jdbc;
 
@@ -80,10 +78,10 @@ class IdeSharedDocumentsProductionChainAcceptanceTest extends IdeWorkbenchCluste
     var member = accounts.create(username, password, StudioRole.USER);
     assertNotEquals(ownerId, member.id());
     Long spaceId = spaces.create(ownerId, "Shared Workbench acceptance").id();
-    spaces.putMember(ownerId, spaceId, member.id(), Role.MEMBER);
+    spaces.putMember(ownerId, spaceId, member.id());
     Long environment = Long.valueOf(environmentId);
     assertFalse(spaceAccess.canUseEnv(member.id(), environment, spaceId));
-    shares.share(ownerId, spaceId, AssetKind.ENVIRONMENT, environment);
+    environmentShares.share(ownerId, environment, member.id());
     assertTrue(spaceAccess.canUseEnv(member.id(), environment, spaceId));
     assertFalse(spaceAccess.canUseEnv(member.id(), environment, null));
     // B authenticates the member and holds their open intent. Both PUTs and the browser's

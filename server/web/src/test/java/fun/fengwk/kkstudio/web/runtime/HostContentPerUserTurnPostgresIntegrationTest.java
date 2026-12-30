@@ -68,7 +68,6 @@ import fun.fengwk.kkstudio.platform.catalog.dto.AgentCreateDTO;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
@@ -76,7 +75,6 @@ import fun.fengwk.kkstudio.platform.settings.SystemSettingsService;
 import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsUpdateDTO;
 import fun.fengwk.kkstudio.studio.ChatSpaceService;
 import fun.fengwk.kkstudio.studio.ChatSpaceSessionCreation;
-import fun.fengwk.kkstudio.studio.ChatSpaceShares;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.web.StudioAccountFilter;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
@@ -121,7 +119,6 @@ class HostContentPerUserTurnPostgresIntegrationTest extends WebPostgresTestSuppo
   @Autowired private JdbcTemplate jdbc;
   @Autowired private ChatSpaceService chatSpaces;
   @Autowired private ChatSpaceSessionCreation sessionCreation;
-  @Autowired private ChatSpaceShares chatSpaceShares;
   @Autowired private StudioAccountService accounts;
   @Autowired private HarnessStore store;
   @Autowired private HarnessRuntime runtime;
@@ -263,8 +260,6 @@ class HostContentPerUserTurnPostgresIntegrationTest extends WebPostgresTestSuppo
 
   private Long createThread(Long agentId) throws Exception {
     var space = chatSpaces.create(actorId, "host content " + UUID.randomUUID());
-    chatSpaceShares.share(actorId, space.id(), AssetKind.ENVIRONMENT, environmentId);
-    chatSpaceShares.share(actorId, space.id(), AssetKind.AGENT, agentId);
     var result =
         sessionCreation.create(
             actorId,

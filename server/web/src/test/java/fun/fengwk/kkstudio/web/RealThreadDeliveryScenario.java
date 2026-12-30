@@ -508,11 +508,10 @@ final class RealThreadDeliveryScenario {
     jdbc.update(
         """
         insert into space_session
-          (workspace_mode, group_id, space_id, session_id, position, environment_id, cwd, created_by_user_id)
-        values ('EXISTING', (select id from space_folder where kind = 'ROOT' and space_id = ?),
+          (workspace_mode, folder_id, space_id, session_id, position, environment_id, cwd, created_by_user_id)
+        values ('EXISTING', null,
           ?, ?, (select coalesce(max(position) + 1, 0) from space_session where space_id = ?), ?, ?, ?)
         """,
-        space,
         space,
         target.session(),
         space,

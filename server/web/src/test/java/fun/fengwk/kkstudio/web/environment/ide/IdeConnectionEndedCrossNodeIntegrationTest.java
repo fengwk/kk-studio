@@ -63,12 +63,10 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.IdeOpenMode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentShareService;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
 import fun.fengwk.kkstudio.studio.ChatSpaceService;
-import fun.fengwk.kkstudio.studio.ChatSpaceShares;
 import fun.fengwk.kkstudio.web.MuxWebSocketTestClient;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
@@ -180,7 +178,7 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
 
   @Autowired private ChatSpaceService chatSpaces;
 
-  @Autowired private ChatSpaceShares chatSpaceShares;
+  @Autowired private EnvironmentShareService environmentShares;
 
   @Autowired private SpaceAccess chatSpaceAccess;
 
@@ -236,8 +234,8 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
             "ide-lost-receipt-test-password",
             StudioRole.USER);
     var space = chatSpaces.create(spaceOwner.id(), "IDE lost receipt " + UUID.randomUUID());
-    chatSpaces.putMember(spaceOwner.id(), space.id(), adminId, Role.MEMBER);
-    chatSpaceShares.share(adminId, space.id(), AssetKind.ENVIRONMENT, environment.value());
+    chatSpaces.putMember(spaceOwner.id(), space.id(), adminId);
+    environmentShares.share(adminId, environment.value(), spaceOwner.id());
     assertTrue(chatSpaceAccess.canUseEnv(adminId, environment.value(), space.id()));
     UUID sessionId = UUID.randomUUID();
     UUID viewId = UUID.randomUUID();
@@ -409,7 +407,7 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
           "ide-lost-receipt-wrong-" + UUID.randomUUID().toString().substring(0, 8);
       String wrongPassword = "ide-lost-receipt-wrong-password";
       var wrongUser = accounts.create(wrongUsername, wrongPassword, StudioRole.USER);
-      chatSpaces.putMember(spaceOwner.id(), space.id(), wrongUser.id(), Role.MEMBER);
+      chatSpaces.putMember(spaceOwner.id(), space.id(), wrongUser.id());
       assertTrue(chatSpaceAccess.canUseEnv(wrongUser.id(), environment.value(), space.id()));
       String wrongCookie =
           StudioBrowserSession.COOKIE + "=" + accounts.login(wrongUsername, wrongPassword).token();
@@ -667,8 +665,8 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
             "ide-lease-integration-test-password",
             StudioRole.USER);
     var space = chatSpaces.create(spaceOwner.id(), "IDE lease " + UUID.randomUUID());
-    chatSpaces.putMember(spaceOwner.id(), space.id(), adminId, Role.MEMBER);
-    chatSpaceShares.share(adminId, space.id(), AssetKind.ENVIRONMENT, environment.value());
+    chatSpaces.putMember(spaceOwner.id(), space.id(), adminId);
+    environmentShares.share(adminId, environment.value(), spaceOwner.id());
     assertTrue(chatSpaceAccess.canUseEnv(adminId, environment.value(), space.id()));
 
     UUID browserSessionId = UUID.randomUUID();
@@ -739,8 +737,8 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
             "ide-acl-integration-test-password",
             StudioRole.USER);
     var space = chatSpaces.create(spaceOwner.id(), "IDE ACL " + UUID.randomUUID());
-    chatSpaces.putMember(spaceOwner.id(), space.id(), adminId, Role.MEMBER);
-    chatSpaceShares.share(adminId, space.id(), AssetKind.ENVIRONMENT, environment);
+    chatSpaces.putMember(spaceOwner.id(), space.id(), adminId);
+    environmentShares.share(adminId, environment, spaceOwner.id());
     assertTrue(chatSpaceAccess.canUseEnv(adminId, environment, space.id()));
 
     UUID browserSessionId = UUID.randomUUID();

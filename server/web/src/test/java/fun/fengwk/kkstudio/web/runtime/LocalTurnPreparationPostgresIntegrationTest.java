@@ -8,7 +8,6 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.role.StudioRole;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO.TextDTO;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreateDTO;
@@ -39,7 +38,10 @@ class LocalTurnPreparationPostgresIntegrationTest extends LocalTurnPostgresTestS
     String username = "local-archive-member";
     String password = "test-password";
     Long member = accounts.create(username, password, StudioRole.USER).id();
-    spaces.putMember(actor, space, member, Role.MEMBER);
+    spaces.putMember(actor, space, member);
+    jdbc.update(
+        "insert into environment_share(environment_id,user_id) values (?,?)", environment, member);
+    jdbc.update("insert into agent_share(agent_id,user_id) values (?,?)", agent, member);
     String cookie = StudioBrowserSession.COOKIE + "=" + accounts.login(username, password).token();
     var openRequest =
         HttpRequest.newBuilder(URI.create(origin() + "/api/chat-spaces/" + space + "/sessions"))
@@ -113,6 +115,6 @@ class LocalTurnPreparationPostgresIntegrationTest extends LocalTurnPostgresTestS
     assertEquals(
         0,
         jdbc.queryForObject(
-            "select count(*) from space_agent where agent_id = ?", Integer.class, agent));
+            "select count(*) from agent_share where agent_id = ?", Integer.class, agent));
   }
 }
