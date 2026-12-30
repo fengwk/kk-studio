@@ -49,8 +49,8 @@ export function useThreadDraftRecord({
   const submissionRef = useRef<{ key: string; revision: number; local: boolean } | null>(null)
   // 挂载时的初始草稿（面板当前一律传空）；重绑时用它清空，避免上一 Thread 的草稿泄漏。
   const initialPartsRef = useRef(initialParts)
-  // 合并失败、尚未恢复的回执；仅由可见的手动重试再次投递，不做自动无限重试。
-  const failedReceiptsRef = useRef<HarnessStoppedThreadReceiptDTO[]>([])
+  // Stop 响应与快照可交错到达；每次合并只能移除同一分支、同一请求的失败回执。
+  const failedReceiptsRef = useRef(new Map<string, HarnessStoppedThreadReceiptDTO>())
   // 只记录编辑区实际采纳过的回执，同时用于重复投递去重和整稿写入的 generation 判定。
   const observedStopRequestIdsRef = useRef<readonly string[]>([])
   // 每个字段各自的「最新写入 token + 是否未落盘」：旧 completion 既不得把新编辑标成已保存，也不得清掉尚未落盘的编辑。
@@ -70,7 +70,7 @@ export function useThreadDraftRecord({
       setDraftState(initialPartsRef.current)
       draftRevisionRef.current = 0
       submissionRef.current = null
-      failedReceiptsRef.current = []
+      failedReceiptsRef.current.clear()
       observedStopRequestIdsRef.current = []
       partsWriteRef.current = { token: 0, dirty: false }
       attemptedReceiptSignatureRef.current = null
@@ -234,15 +234,18 @@ export function useThreadDraftRecord({
     epoch: number,
     targetUserId = userId,
   ): Promise<boolean> {
-    const failed: HarnessStoppedThreadReceiptDTO[] = []
+    let allApplied = true
     for (const receipt of receipts) {
+      const key = `${receipt.threadId}:${receipt.stopRequestId}`
       const revisionBefore = draftRevisionRef.current
       try {
         const record = await applyStopReceipt(targetUserId, receipt)
         // await 之后重新校验绑定身份：旧 Thread 的合并结果绝不写进新 Thread 的编辑区。
-        if (receipt.threadId !== boundThreadId
-          || boundThreadIdRef.current !== boundThreadId
-          || bindingEpochRef.current !== epoch) {
+        if (!isStillBound(boundThreadId, epoch)) {
+          continue
+        }
+        failedReceiptsRef.current.delete(key)
+        if (receipt.threadId !== boundThreadId) {
           continue
         }
         if (observedStopRequestIdsRef.current.includes(receipt.stopRequestId)) {
@@ -268,24 +271,21 @@ export function useThreadDraftRecord({
           setWriteConflict(false)
         }
       } catch {
-        failed.push(receipt)
+        if (isStillBound(boundThreadId, epoch)) {
+          // 等待事务时另一通道可能已恢复当前分支；同请求号的后代仍需独立恢复。
+          if (receipt.threadId === boundThreadId && observedStopRequestIdsRef.current.includes(receipt.stopRequestId)) {
+            failedReceiptsRef.current.delete(key)
+            continue
+          }
+          failedReceiptsRef.current.set(key, receipt)
+        }
+        allApplied = false
       }
     }
-    if (!isStillBound(boundThreadId, epoch)) {
-      // 旧 Thread 晚到的回执收尾不得污染新 Thread 的重试状态与提示。
-      return failed.length === 0
+    if (isStillBound(boundThreadId, epoch)) {
+      setDraftRestoreError(failedReceiptsRef.current.size > 0 ? t('ai.runtime.action.draftRestoreFailed') : null)
     }
-    if (failed.length > 0) {
-      // 未恢复的回执不视为已处理：保留原回执，明确提示，等待可见的手动重试。
-      failedReceiptsRef.current = failed
-      setDraftRestoreError(t('ai.runtime.action.draftRestoreFailed'))
-      return false
-    }
-    failedReceiptsRef.current = []
-    if (receipts.length > 0) {
-      setDraftRestoreError(null)
-    }
-    return true
+    return allApplied
   }
 
   /**
@@ -305,8 +305,8 @@ export function useThreadDraftRecord({
 
   /** 可见的手动重试：优先重投失败过的回执，否则用当前快照回执；不做自动无限重试。 */
   function retryDraftRestore(): void {
-    const receipts = failedReceiptsRef.current.length > 0
-      ? failedReceiptsRef.current
+    const receipts = failedReceiptsRef.current.size > 0
+      ? [...failedReceiptsRef.current.values()]
       : stopReceipts
     if (receipts.length === 0) {
       // 没有可重投的回执：保留提示，等待快照带来回执后再重试。

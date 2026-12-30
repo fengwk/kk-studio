@@ -4,6 +4,7 @@ import { Activity, type ReactNode } from 'react'
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { AccountContext } from '@/features/account/account-context'
 import { useAgentThreadController } from '@/features/thread/runtime/controllers/useAgentThreadController'
+import { useThreadDraftRecord } from '@/features/thread/runtime/thread-draft/useThreadDraftRecord'
 import { retireStaleStopPending } from '@/features/thread/runtime/thread-draft/useThreadStopOperation'
 import { useThreadProjection, type ThreadProjection } from '@/features/thread/runtime/useThreadProjection'
 import {
@@ -3264,6 +3265,106 @@ describe('useAgentThreadController draft restore', () => {
     const text = draftText(result.current.draft)
     expect(text).toBe('cancelled\n\ndraft before stop\n\nnewer edit')
     expect(text.match(/cancelled/g) ?? []).toHaveLength(1)
+  })
+
+  it('counts a late failed duplicate as restored only on the observed branch', async () => {
+    const parent = stopReceipt(THREAD_ID, WIRE_STOP_REQUEST_ID, [cancelledUserMessage(1, 'parent')])
+    const child = stopReceipt(THREAD_ID_2, parent.stopRequestId, [])
+    const input = {
+      userId: TEST_USER_ID, threadId: THREAD_ID, initialParts: [], stopReceipts: [],
+      boundThreadIdRef: { current: THREAD_ID }, bindingEpochRef: { current: 1 },
+      isStillBound: () => true, setActionError: vi.fn(),
+    }
+    const { result } = renderHook(() => useThreadDraftRecord(input))
+    const gate = deferred<StopReceiptMergeResult>()
+    applyStopReceiptMock.mockReturnValueOnce(gate.promise)
+    await act(async () => {
+      const late = result.current.applyStopReceipts([parent], THREAD_ID, 1)
+      expect(await result.current.applyStopReceipts([parent], THREAD_ID, 1)).toBe(true)
+      gate.reject(new Error('late transaction failed'))
+      expect(await late).toBe(true)
+    })
+    expect(result.current.draftRestoreError).toBeNull()
+    expect(draftText(result.current.draft).trim()).toBe('parent')
+    applyStopReceiptMock.mockRejectedValueOnce(new Error('child transaction failed'))
+    await act(async () => {
+      expect(await result.current.applyStopReceipts([child], THREAD_ID, 1)).toBe(false)
+    })
+    expect(result.current.draftRestoreError).toBe(t('ai.runtime.action.draftRestoreFailed'))
+  })
+
+  it.each([
+    { parentFailed: true, snapshotFailed: false },
+    { parentFailed: false, snapshotFailed: false },
+    { parentFailed: false, snapshotFailed: true },
+  ])('keeps a failed child across parent snapshot compensation %o', async ({ parentFailed, snapshotFailed }) => {
+    const parent = stopReceipt(THREAD_ID, WIRE_STOP_REQUEST_ID, [cancelledUserMessage(1, 'parent')])
+    const child = stopReceipt(THREAD_ID_2, parent.stopRequestId, [cancelledUserMessage(2, 'child')])
+    const store = await vi.importActual<typeof import('@/features/thread/runtime/state/thread-draft-store')>(
+      '@/features/thread/runtime/state/thread-draft-store',
+    )
+    const compensated = deferred<void>()
+    if (parentFailed) {
+      applyStopReceiptMock.mockRejectedValueOnce(new Error('parent transaction failed'))
+    } else {
+      applyStopReceiptMock.mockImplementationOnce(store.applyStopReceipt)
+    }
+    applyStopReceiptMock.mockRejectedValueOnce(new Error('child transaction failed'))
+      .mockImplementationOnce(async (userId, receipt) => {
+        if (snapshotFailed) {
+          compensated.resolve()
+          throw new Error('duplicate snapshot transaction failed')
+        }
+        const record = await store.applyStopReceipt(userId, receipt)
+        compensated.resolve()
+        return record
+      })
+    vi.mocked(harnessService.stopThread).mockResolvedValueOnce({
+      status: 'STOPPED', thread: threadFixture(), stoppedThreads: [parent, child],
+    } as HarnessThreadStopResultDTO)
+    const { result } = renderHook(() => useTestController(THREAD_ID), { wrapper: clientWrapper(testClient()) })
+    await waitFor(() => expect(result.current.disabled).toBe(false))
+    await act(async () => { await result.current.stopThread() })
+    const failure = t('ai.runtime.action.draftRestoreFailed')
+    expect(result.current.draftRestoreError).toBe(failure)
+    await deliverReceipt(parent, THREAD_ID)
+    await waitFor(() => expect(applyStopReceiptMock).toHaveBeenCalledTimes(3))
+    await act(async () => { await compensated.promise })
+    expect(draftText(result.current.draft).trim()).toBe('parent')
+    expect(result.current.draftRestoreError).toBe(failure)
+    expect(await readDraftText(THREAD_ID_2)).toBe('')
+
+    act(() => result.current.retryDraftRestore())
+    await waitFor(() => expect(result.current.draftRestoreError).toBeNull())
+    expect(applyStopReceiptMock).toHaveBeenCalledTimes(4)
+    expect(applyStopReceiptMock).toHaveBeenLastCalledWith(TEST_USER_ID, child)
+    expect((await readDraftText(THREAD_ID_2)).trim()).toBe('child')
+    expect(draftText(result.current.draft).trim()).toBe('parent')
+  })
+
+  it('retains failures from distinct Stop requests only until rebind', async () => {
+    const first = stopReceipt(THREAD_ID, 'stop-first', [cancelledUserMessage(1, 'first')])
+    const second = stopReceipt(THREAD_ID, WIRE_STOP_REQUEST_ID, [cancelledUserMessage(2, 'second')])
+    applyStopReceiptMock.mockRejectedValue(new Error('transaction failed'))
+    vi.mocked(harnessService.stopThread).mockResolvedValueOnce({
+      status: 'STOPPED', thread: threadFixture(), stoppedThreads: [first],
+    } as HarnessThreadStopResultDTO)
+    const { result, rerender } = renderHook(
+      ({ threadId }) => useTestController(threadId),
+      { initialProps: { threadId: THREAD_ID }, wrapper: clientWrapper(testClient()) },
+    )
+    await waitFor(() => expect(result.current.disabled).toBe(false))
+    await act(async () => { await result.current.stopThread() })
+    await deliverReceipt(second, THREAD_ID)
+    await waitFor(() => expect(applyStopReceiptMock).toHaveBeenCalledTimes(2))
+    await act(async () => { result.current.retryDraftRestore() })
+    expect(applyStopReceiptMock.mock.calls.slice(2)).toEqual([[TEST_USER_ID, first], [TEST_USER_ID, second]])
+    expect(result.current.draftRestoreError).toBe(t('ai.runtime.action.draftRestoreFailed'))
+
+    rerender({ threadId: THREAD_ID_2 })
+    expect(result.current.draftRestoreError).toBeNull()
+    await act(async () => { result.current.retryDraftRestore() })
+    expect(applyStopReceiptMock).toHaveBeenCalledTimes(4)
   })
 
   it('surfaces a failed receipt merge, keeps the receipt, and restores it on manual retry', async () => {
