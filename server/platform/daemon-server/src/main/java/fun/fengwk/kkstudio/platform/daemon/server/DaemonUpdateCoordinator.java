@@ -19,7 +19,10 @@ import java.util.Objects;
 final class DaemonUpdateCoordinator {
 
   private final Object lock = new Object();
-  private final Map<EnvironmentId, String> updatingByEnvironment = new HashMap<>();
+
+  private record Admission(String operationId, DaemonConnectionSession session) {}
+
+  private final Map<EnvironmentId, Admission> updatingByEnvironment = new HashMap<>();
 
   void beginUpdate(
       EnvironmentId environmentId,
@@ -36,9 +39,9 @@ final class DaemonUpdateCoordinator {
         throw new EnvironmentCapabilityUnavailableException(
             environmentId + " is not ready for update");
       }
-      String existing = updatingByEnvironment.get(environmentId);
+      Admission existing = updatingByEnvironment.get(environmentId);
       if (existing != null) {
-        if (existing.equals(operationId)) {
+        if (existing.operationId().equals(operationId) && existing.session() == session) {
           return;
         }
         throw new EnvironmentCapabilityBusyException(
@@ -48,7 +51,7 @@ final class DaemonUpdateCoordinator {
         throw new EnvironmentCapabilityBusyException(
             "environment " + environmentId + " has " + inFlightCount + " in-flight invocations");
       }
-      updatingByEnvironment.put(environmentId, operationId);
+      updatingByEnvironment.put(environmentId, new Admission(operationId, session));
     }
   }
 
@@ -56,8 +59,8 @@ final class DaemonUpdateCoordinator {
     Objects.requireNonNull(environmentId, "environmentId");
     Objects.requireNonNull(operationId, "operationId");
     synchronized (lock) {
-      String existing = updatingByEnvironment.get(environmentId);
-      if (operationId.equals(existing)) {
+      Admission existing = updatingByEnvironment.get(environmentId);
+      if (existing != null && operationId.equals(existing.operationId())) {
         updatingByEnvironment.remove(environmentId);
       }
     }
@@ -74,15 +77,15 @@ final class DaemonUpdateCoordinator {
     Objects.requireNonNull(environmentId, "environmentId");
     Objects.requireNonNull(command, "command");
     synchronized (lock) {
-      String updating = updatingByEnvironment.get(environmentId);
-      if (!command.operationId().equals(updating)) {
+      Admission updating = updatingByEnvironment.get(environmentId);
+      if (updating == null || !command.operationId().equals(updating.operationId())) {
         throw new EnvironmentCapabilityBusyException(
             "environment " + environmentId + " is not in update " + command.operationId());
       }
-    }
-    if (session == null || !session.isReady()) {
-      throw new EnvironmentCapabilityUnavailableException(
-          environmentId + " is not ready for update");
+      if (updating.session() != session || !session.isReady()) {
+        throw new EnvironmentCapabilityUnavailableException(
+            environmentId + " is not ready for update");
+      }
     }
     Update updateMessage =
         Update.newBuilder()
@@ -95,17 +98,7 @@ final class DaemonUpdateCoordinator {
             .setEnvironmentId(environmentId.value())
             .setUpdate(updateMessage)
             .build();
-    DaemonOfferResult outcome;
-    session.stateLock().lock();
-    try {
-      if (!session.isReady()) {
-        throw new EnvironmentCapabilityUnavailableException(
-            environmentId + " is not ready for update");
-      }
-      outcome = session.offerResult(envelope);
-    } finally {
-      session.stateLock().unlock();
-    }
+    DaemonOfferResult outcome = session.offerResult(envelope);
     if (outcome == DaemonOfferResult.ACCEPTED) {
       return;
     }

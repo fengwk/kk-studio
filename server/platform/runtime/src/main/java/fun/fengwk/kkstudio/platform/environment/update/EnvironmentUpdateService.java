@@ -103,7 +103,10 @@ public class EnvironmentUpdateService implements EnvironmentUpdateListener {
       throw DomainException.notFound(RESOURCE);
     }
     EnvironmentConnection connection = requireReadyConnection(environmentId);
-    EnvironmentRuntimeStatusDTO current = runtimeStatus(environmentId);
+    UUID leaseToken = connection.leaseToken();
+    server
+        .updateSnapshot(environmentId, leaseToken)
+        .orElseThrow(EnvironmentUpdateService::unavailable);
 
     DaemonHostInfo host = connection.readyMetadata().hostInfo();
     DaemonOperatingSystem operatingSystem = host.operatingSystem();
@@ -124,6 +127,12 @@ public class EnvironmentUpdateService implements EnvironmentUpdateListener {
                     DomainException.inUse(
                         RESOURCE, "the official daemon release is not available"));
 
+    // 发布探测可能阻塞；只依据原 READY 租约下最新的快照作决定。
+    EnvironmentRuntimeStatusDTO current =
+        server
+            .updateSnapshot(environmentId, leaseToken)
+            .map(EnvironmentUpdateService::toDto)
+            .orElseThrow(EnvironmentUpdateService::unavailable);
     if (target.targetVersion().equals(current.getStatus().getDaemonVersion())) {
       return startResult(EnvironmentUpdateCommandStatus.CURRENT, current);
     }
@@ -145,7 +154,7 @@ public class EnvironmentUpdateService implements EnvironmentUpdateListener {
 
     String operationId = UUID.randomUUID().toString();
     try {
-      server.beginUpdate(environmentId, operationId);
+      server.beginUpdate(environmentId, leaseToken, operationId);
     } catch (EnvironmentCapabilityBusyException error) {
       throw DomainException.inUse(
           RESOURCE, "an update is already in progress for this environment");
@@ -156,7 +165,8 @@ public class EnvironmentUpdateService implements EnvironmentUpdateListener {
       server.sendUpdate(
           environmentId, new DaemonUpdateCommand(operationId, target.targetVersion()));
       return startResult(
-          EnvironmentUpdateCommandStatus.SENT_UNCONFIRMED, runtimeStatusOr(environmentId, current));
+          EnvironmentUpdateCommandStatus.SENT_UNCONFIRMED,
+          runtimeStatusOr(environmentId, leaseToken, current));
     } catch (EnvironmentCapabilityBusyException error) {
       recordUpdateFailure(environmentId);
       throw DomainException.inUse(RESOURCE, "daemon is not ready to accept the update command");
@@ -192,9 +202,9 @@ public class EnvironmentUpdateService implements EnvironmentUpdateListener {
   }
 
   private EnvironmentRuntimeStatusDTO runtimeStatusOr(
-      EnvironmentId environmentId, EnvironmentRuntimeStatusDTO fallback) {
+      EnvironmentId environmentId, UUID leaseToken, EnvironmentRuntimeStatusDTO fallback) {
     return server
-        .runtimeStatus(environmentId)
+        .updateSnapshot(environmentId, leaseToken)
         .map(EnvironmentUpdateService::toDto)
         .orElse(fallback);
   }

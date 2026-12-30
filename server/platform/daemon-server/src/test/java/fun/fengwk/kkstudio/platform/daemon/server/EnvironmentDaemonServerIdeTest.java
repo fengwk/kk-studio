@@ -141,7 +141,10 @@ class EnvironmentDaemonServerIdeTest {
     EnvironmentDaemonServerTestSupport.Fixture fixture =
         new EnvironmentDaemonServerTestSupport.Fixture();
     fixture.connectReady("c1");
-    fixture.server.beginUpdate(ENVIRONMENT_ID, "11111111-1111-1111-1111-111111111111");
+    fixture.server.beginUpdate(
+        ENVIRONMENT_ID,
+        fixture.leaseStore.activeLeaseTokens.get(ENVIRONMENT_ID),
+        "11111111-1111-1111-1111-111111111111");
 
     assertThrows(
         EnvironmentCapabilityBusyException.class,
