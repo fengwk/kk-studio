@@ -143,8 +143,7 @@ public class ChatSpaceWorkspaces {
   }
 
   private void requireOwner(Long actor, Long spaceId) {
-    if (relations.membership(spaceId, actor).orElseThrow(ChatSpaceWorkspaces::notFound)
-        != SpaceRelations.Role.OWNER) {
+    if (!relations.isOwner(spaceId, actor)) {
       throw DomainException.forbidden(
           "OWNER_REQUIRED", "Workspace rebuild requires space ownership");
     }
@@ -343,7 +342,7 @@ public class ChatSpaceWorkspaces {
         status.commit(),
         status.unavailableReason(),
         invalidated(status)
-            && relations.membership(spaceId, actor).orElse(null) == SpaceRelations.Role.OWNER);
+            && relations.isOwner(spaceId, actor));
   }
 
   ChatSpaceWorkspaceCheckpointDTO checkpointOf(Resolved target, Long entryId) {
