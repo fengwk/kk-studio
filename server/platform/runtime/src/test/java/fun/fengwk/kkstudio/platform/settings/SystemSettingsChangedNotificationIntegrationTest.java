@@ -22,6 +22,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -260,6 +261,7 @@ class SystemSettingsChangedNotificationIntegrationTest extends PostgresSpringTes
       this.bus =
           new PostgresNotificationBus(
               dataSource,
+              Set.of(),
               () -> LOOP_POLL_INTERVAL,
               () -> LOOP_RECONNECT_BACKOFF,
               checkInterval,

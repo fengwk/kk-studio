@@ -25,6 +25,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicReference;
@@ -91,7 +92,10 @@ class RealtimeSubscriptionNotificationIntegrationTest extends PostgresSchemaSupp
             new PostgresqlRealtimeEventSource(),
             new PostgresqlRealtimeEventSink(
                 new PostgresNotificationBus(
-                    jdbcTemplate, () -> Duration.ofMillis(100), () -> Duration.ofSeconds(1)),
+                    jdbcTemplate,
+                    Set.of(),
+                    () -> Duration.ofMillis(100),
+                    () -> Duration.ofSeconds(1)),
                 codec,
                 NODE_A,
                 payloadBuffer),

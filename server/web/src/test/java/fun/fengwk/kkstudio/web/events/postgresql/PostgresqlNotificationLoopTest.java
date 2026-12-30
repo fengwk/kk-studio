@@ -20,6 +20,7 @@ import java.sql.SQLFeatureNotSupportedException;
 import java.sql.Statement;
 import java.time.Duration;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -44,7 +45,10 @@ class PostgresqlNotificationLoopTest {
     CountDownLatch failureResync = new CountDownLatch(1);
     PostgresNotificationBus bus =
         new PostgresNotificationBus(
-            new JdbcTemplate(dataSource), () -> Duration.ofMillis(20), () -> Duration.ofMillis(1));
+            new JdbcTemplate(dataSource),
+            Set.of(),
+            () -> Duration.ofMillis(20),
+            () -> Duration.ofMillis(1));
     bus.subscribe(
         TOPIC,
         ignored -> {

@@ -40,6 +40,7 @@ import fun.fengwk.kkstudio.platform.temp.TempArchiveStager;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.util.Set;
 
 /**
  * Platform 模块的 Spring Boot 测试入口。
@@ -145,7 +146,7 @@ public class PlatformTestApplication {
   @Bean
   PostgresNotificationBus testNotificationBus(JdbcTemplate jdbc) {
     return new PostgresNotificationBus(
-        jdbc, () -> Duration.ofMillis(100), () -> Duration.ofMillis(100));
+        jdbc, Set.of(), () -> Duration.ofMillis(100), () -> Duration.ofMillis(100));
   }
 
   @Bean
