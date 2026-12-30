@@ -36,6 +36,7 @@ import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Stop 控制面竞态：Thread 加锁与 version CAS 在 Approval 和 branch mutation 之间只允许一种线性化，而确定性的赢家顺序测试保留 Approval
@@ -199,8 +200,8 @@ class HarnessRuntimeStopConcurrencyTest {
                   () ->
                       runtime.decideTurnToolApproval(
                           TurnControlCommands.approval(runtime, allow(baseline)))));
-      Attempt stopAttempt = stop.get();
-      Attempt approvalAttempt = approval.get();
+      Attempt stopAttempt = stop.get(10, TimeUnit.SECONDS);
+      Attempt approvalAttempt = approval.get(10, TimeUnit.SECONDS);
       assertEquals(1, successCount(stopAttempt, approvalAttempt));
 
       if (stopAttempt.error() == null) {
@@ -239,7 +240,7 @@ class HarnessRuntimeStopConcurrencyTest {
 
   private static Callable<Attempt> attempt(CyclicBarrier barrier, Callable<?> action) {
     return () -> {
-      barrier.await();
+      barrier.await(10, TimeUnit.SECONDS);
       try {
         return new Attempt(action.call(), null);
       } catch (Throwable error) {

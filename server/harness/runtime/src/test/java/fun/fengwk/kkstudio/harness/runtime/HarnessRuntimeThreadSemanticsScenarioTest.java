@@ -254,9 +254,9 @@ class HarnessRuntimeThreadSemanticsScenarioTest {
         });
   }
 
-  /** S3：父已 STOPPED 时子结果物化入历史；新实例重启后仍在且只有一条，绝不唤醒已停止模型。 */
+  /** S3：父停止时子结果仅物化一次，停止前的待调度工作不再可领取。 */
   @Test
-  void childResultMaterializedIntoStoppedParentSurvivesRestartWithoutDuplicate() {
+  void childResultMaterializedOnceIntoStoppedParentLeavesNoClaimableWork() {
     HarnessRuntimeTestSupport.Baseline root = seedBaseline(store);
     Long child =
         createChildThread(root.threadId(), root.threadId(), root.sessionId(), root.rootEntryId());
@@ -264,6 +264,7 @@ class HarnessRuntimeThreadSemanticsScenarioTest {
     seedQueuedCommand(store, child, 1L, userMessagePayload("task"), TestIds.key(22));
     insertJoin(joinId, root.threadId(), child, 1L);
 
+    HarnessRuntimeTestSupport.seedThreadWork(store, root.threadId());
     runtime.stopRoot(root.threadId());
 
     ThreadJoin join = findJoin(store, joinId).orElseThrow();
@@ -271,9 +272,19 @@ class HarnessRuntimeThreadSemanticsScenarioTest {
     assertNotNull(join.deliveryCommandSequence());
     assertEquals(1, notificationCount(root.threadId()));
 
-    // 新实例（模拟重启）复用同一 store：历史与停止事实不变，且没有再次交付。
-    runtime(store, CLOCK);
-    assertNotNull(findJoin(store, joinId).orElseThrow().terminalEntryId());
+    assertNotNull(join.terminalEntryId());
+    store.transaction(
+        tx -> {
+          assertTrue(
+              tx.work()
+                  .claimNext(WorkTargetType.THREAD, TestIds.key(25), Duration.ofMinutes(1), null)
+                  .isEmpty());
+          assertTrue(
+              tx.work().find(new WorkTarget(WorkTargetType.THREAD, root.threadId())).isEmpty());
+          return null;
+        });
+    assertEquals(ThreadExecutionControl.STOPPED, executionControl(root.threadId()));
+    assertEquals(join, findJoin(store, joinId).orElseThrow());
     assertEquals(1, notificationCount(root.threadId()));
     boolean noQueuedCommands =
         store.transaction(

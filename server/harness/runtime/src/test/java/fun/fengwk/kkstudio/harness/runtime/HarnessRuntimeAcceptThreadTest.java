@@ -210,7 +210,7 @@ class HarnessRuntimeAcceptThreadTest {
   }
 
   @Test
-  void siblingThreadsInSameSessionDoNotSerializeEachOther() throws Exception {
+  void siblingThreadsInSameSessionAllocateIndependentCommandSequences() throws Exception {
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
     Long sibling = seedThreadAt(store, baseline.rootEntryId());
     CyclicBarrier barrier = new CyclicBarrier(2);

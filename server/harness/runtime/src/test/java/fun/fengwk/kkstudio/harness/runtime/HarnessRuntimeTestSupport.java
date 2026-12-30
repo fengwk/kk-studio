@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.runtime;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -927,6 +928,7 @@ public final class HarnessRuntimeTestSupport {
   /** Stop 结果为 STOPPED（非 replay，且返回了请求目标自己的持久回执）。 */
   static void assertStopped(StopResult result) {
     assertFalse(result.replayed());
+    assertEquals(ThreadExecutionControl.STOPPED, result.thread().executionControl());
     assertNotNull(targetReceipt(result));
   }
 

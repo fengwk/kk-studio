@@ -37,6 +37,7 @@ import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 /** decideToolApproval：allow/deny、精确 replay 幂等性、适用性与 Work 目标。 */
 class HarnessRuntimeApprovalTest {
@@ -374,7 +375,7 @@ class HarnessRuntimeApprovalTest {
       Future<ToolInvocation> first =
           pool.submit(
               () -> {
-                barrier.await();
+                barrier.await(10, TimeUnit.SECONDS);
                 return runtime.decideTurnToolApproval(
                     TurnControlCommands.approval(
                         runtime, allow(baseline.threadId(), baseline.toolId())));
@@ -382,13 +383,13 @@ class HarnessRuntimeApprovalTest {
       Future<ToolInvocation> second =
           pool.submit(
               () -> {
-                barrier.await();
+                barrier.await(10, TimeUnit.SECONDS);
                 return runtime.decideTurnToolApproval(
                     TurnControlCommands.approval(
                         runtime, allow(baseline.threadId(), baseline.toolId())));
               });
-      ToolInvocation a = first.get();
-      ToolInvocation b = second.get();
+      ToolInvocation a = first.get(10, TimeUnit.SECONDS);
+      ToolInvocation b = second.get(10, TimeUnit.SECONDS);
       assertEquals(a, b);
       assertEquals(ToolInvocationStatus.READY, a.status());
       assertEquals(ToolApprovalDecision.ALLOWED, a.approval().decision());
