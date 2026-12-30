@@ -61,10 +61,6 @@ public sealed interface LocalStepAction {
 
   record WriteCompaction(LocalStepFrame.Compaction frame) implements LocalStepAction {}
 
-  record EnterWaiting() implements LocalStepAction {}
-
-  record Resume() implements LocalStepAction {}
-
   record Finish(LocalStepFrame.Outcome outcome, List<String> unansweredRequestIds)
       implements LocalStepAction {
     public Finish(LocalStepFrame.Outcome outcome) {
