@@ -1,9 +1,11 @@
 package fun.fengwk.kkstudio.platform.orchestration.personal;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -15,6 +17,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.SimpleTransactionStatus;
 import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
@@ -54,6 +58,7 @@ class PersonalOperationsTest {
   private final SkillPackageService packages = mock();
   private final EnvironmentHostQueries hosts = mock();
   private final EnvironmentSkillSync sync = mock();
+  private final PlatformTransactionManager transactions = mock();
   private final AgentService agents = mock();
   private final ProviderService providers = mock();
   private final ModelService models = mock();
@@ -76,8 +81,8 @@ class PersonalOperationsTest {
     factory.registerSingleton("environments", environments);
     factory.registerSingleton("plugins", plugins);
     factory.registerSingleton("json", JsonMapper.builder().build());
-    factory.registerSingleton("transactions", mock(PlatformTransactionManager.class));
-    context.register(PersonalOperations.class);
+    factory.registerSingleton("transactions", transactions);
+    context.register(PersonalOperations.class, PersonalCatalogService.class);
     context.refresh();
     operations =
         context.getBeansOfType(Operation.class).values().stream()
@@ -254,6 +259,29 @@ class PersonalOperationsTest {
             call("model-group.edit", "5", "--data", "{\"group\":{}}", "--expect-version", "2")
                 .getResultJson())
         .contains("VERSION_CONFLICT");
+  }
+
+  @Test
+  void providerLookupAndCasRunInOneRepeatableReadSnapshot() {
+    var status = new SimpleTransactionStatus();
+    when(transactions.getTransaction(any())).thenReturn(status);
+    var provider = new ProviderDTO();
+    provider.setId(7L);
+    provider.setName("demo");
+    provider.setCredential(SecretConfiguredDTO.of(false));
+    when(providers.listProviders(42L)).thenReturn(List.of(provider));
+    call("provider.edit", "7", "--data", "{\"description\":\"updated\"}", "--expect-version", "2");
+    var order = inOrder(transactions, providers);
+    order
+        .verify(transactions)
+        .getTransaction(
+            argThat(
+                tx -> tx.getIsolationLevel() == TransactionDefinition.ISOLATION_REPEATABLE_READ));
+    order.verify(providers).listProviders(42L);
+    order
+        .verify(providers)
+        .updateProvider(eq(42L), eq("demo"), argThat(dto -> dto.getExpectedVersion() == 2L));
+    order.verify(transactions).commit(status);
   }
 
   @Test

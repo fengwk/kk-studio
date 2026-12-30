@@ -1,12 +1,10 @@
 package fun.fengwk.kkstudio.platform.orchestration.personal;
 
+import static fun.fengwk.kkstudio.platform.orchestration.personal.PersonalCatalogService.owned;
 import static fun.fengwk.kkstudio.platform.orchestration.personal.PersonalCommand.require;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.TransactionDefinition;
-import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
@@ -19,7 +17,6 @@ import fun.fengwk.kkstudio.platform.catalog.dto.AgentDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentUpdateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelDTO;
-import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelUpdateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ProviderCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ProviderDTO;
@@ -42,7 +39,6 @@ import fun.fengwk.kkstudio.platform.pluginhost.service.PluginManagementService;
 
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.function.Function;
 
 @Component
@@ -57,7 +53,7 @@ final class PersonalOperations {
   private final ProviderService providers;
   private final ModelService models;
   private final PluginManagementService plugins;
-  private final TransactionTemplate snapshot;
+  private final PersonalCatalogService catalog;
 
   PersonalOperations(
       ObjectMapper json,
@@ -70,7 +66,7 @@ final class PersonalOperations {
       ProviderService providers,
       ModelService models,
       PluginManagementService plugins,
-      PlatformTransactionManager transactions) {
+      PersonalCatalogService catalog) {
     this.json = json;
     this.agents = agents;
     this.packages = packages;
@@ -81,9 +77,7 @@ final class PersonalOperations {
     this.providers = providers;
     this.models = models;
     this.plugins = plugins;
-    // Resolve numeric IDs and perform name-based CAS against the same catalog snapshot.
-    snapshot = new TransactionTemplate(transactions);
-    snapshot.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+    this.catalog = catalog;
   }
 
   private Operation command(String name, Function<Input, Object> action) {
@@ -306,7 +300,7 @@ final class PersonalOperations {
   }
 
   private ProviderDTO provider(Input input) {
-    return owned(providers.listProviders(input.owner()), ProviderDTO::getId, input.id());
+    return catalog.provider(input.owner(), input.id());
   }
 
   @Bean
@@ -336,21 +330,9 @@ final class PersonalOperations {
   Operation personalProviderEdit() {
     return command(
         "provider.edit",
-        i -> {
-          var update = i.update(ProviderUpdateDTO.class);
-          return snapshot.execute(
-              status -> {
-                var current = provider(i);
-                // Never redirect a retained credential to a CLI-supplied endpoint.
-                if (!i.data().has("baseUrl")) {
-                  update.setBaseUrl(current.getBaseUrl());
-                }
-                require(
-                    !current.getCredential().configured()
-                        || Objects.equals(current.getBaseUrl(), update.getBaseUrl()));
-                return providers.updateProvider(i.owner(), current.getName(), update);
-              });
-        });
+        i ->
+            catalog.editProvider(
+                i.owner(), i.id(), i.update(ProviderUpdateDTO.class), i.data().has("baseUrl")));
   }
 
   @Bean
@@ -409,13 +391,11 @@ final class PersonalOperations {
   }
 
   private List<ModelDTO> list(Input input, boolean group) {
-    return models.listModels(input.owner()).stream()
-        .filter(m -> (m instanceof ModelGroupDTO) == group)
-        .toList();
+    return catalog.list(input.owner(), group);
   }
 
   private ModelDTO model(Input input, boolean group) {
-    return owned(list(input, group), ModelDTO::getId, input.id());
+    return catalog.model(input.owner(), input.id(), group);
   }
 
   private ModelDTO createModel(Input input, boolean group) {
@@ -426,8 +406,7 @@ final class PersonalOperations {
   private ModelDTO editModel(Input input, boolean group) {
     input.modelType(group ? "GROUP" : "MODEL");
     var update = input.update(ModelUpdateDTO.class);
-    return snapshot.execute(
-        status -> models.updateModel(input.owner(), model(input, group).getName(), update));
+    return catalog.editModel(input.owner(), input.id(), group, update);
   }
 
   @Bean
@@ -450,13 +429,6 @@ final class PersonalOperations {
           return plugins.updateConfiguration(
               i.owner(), i.subject(), i.version(), JsonValues.write(values), Map.of(), false);
         });
-  }
-
-  private static <T> T owned(List<T> rows, Function<T, Long> key, Long id) {
-    return rows.stream()
-        .filter(row -> id.equals(key.apply(row)))
-        .findFirst()
-        .orElseThrow(() -> DomainException.notFound("resource"));
   }
 
   private static Map<String, String> confirmation(Input input) {
