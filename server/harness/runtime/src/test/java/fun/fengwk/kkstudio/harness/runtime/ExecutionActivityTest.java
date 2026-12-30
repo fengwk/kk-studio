@@ -9,6 +9,7 @@ import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.sett
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.userMessageEntry;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.userMessagePayload;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -365,6 +366,48 @@ class ExecutionActivityTest {
     assertProjection(runtime, f.baseline.threadId(), ThreadRuntimeStatus.EXIT_PENDING, null);
   }
 
+  @Test
+  void statusListAndTreeReadEachHeadOncePerSnapshot() {
+    var store = new ActivityReadStore();
+    var f = new Fixture(store);
+    f.start(true);
+    f.close(false);
+    f.child();
+    var runtime =
+        new HarnessRuntime(store, f.drivers, HarnessRuntimeTestSupport.DEFAULT_COMPACTION_PROVIDER);
+    var root = f.baseline.threadId();
+    var nodes = store.transaction(tx -> tx.threads().listByRoot(root));
+    var expected = nodes.stream().map(ThreadState::headEntryId).sorted().toList();
+    store.heads.clear();
+    runtime.getThreadStatuses(nodes.stream().map(ThreadState::id).toList());
+    var listHeads = store.heads.stream().sorted().toList();
+    store.heads.clear();
+    runtime.getThreadTree(root);
+    assertEquals(
+        List.of(expected, expected), List.of(listHeads, store.heads.stream().sorted().toList()));
+  }
+
+  @Test
+  void revocationReadsExitPendingOnceWithoutRewritingClosedTurn() {
+    var store = new ActivityReadStore();
+    var f = new Fixture(store);
+    var identity = f.start(true);
+    f.close(false);
+    f.exit(TestIds.id(25007L), null, ExecutionExitKind.LOCAL_EXECUTION);
+    var runtime =
+        new HarnessRuntime(store, f.drivers, HarnessRuntimeTestSupport.DEFAULT_COMPACTION_PROVIDER);
+    var root = f.baseline.threadId();
+    var before = runtime.findThreadState(root).orElseThrow();
+    assertEquals(ThreadRuntimeStatus.EXIT_PENDING, f.read().status());
+    store.heads.clear();
+    store.queues = 0;
+    runtime.stopRevokedTurns(List.of(root), identity::equals, (turn, fact) -> false);
+    assertEquals(List.of(1, 1), List.of(store.heads.size(), store.queues));
+    assertEquals(before, runtime.findThreadState(root).orElseThrow());
+    assertNotNull(
+        store.transaction(tx -> tx.exits().loadUnconfirmed(root).getFirst().accessRevokedAt()));
+  }
+
   private static void assertProjection(
       HarnessRuntime runtime, Long threadId, ThreadRuntimeStatus expected, TurnIdentity identity) {
     var snapshot = runtime.getThreadSnapshot(threadId);
@@ -456,7 +499,7 @@ class ExecutionActivityTest {
   }
 
   private static class Fixture {
-    final InMemoryHarnessStore store = new InMemoryHarnessStore();
+    final InMemoryHarnessStore store;
     final Baseline baseline;
 
     Fixture() {
@@ -464,6 +507,15 @@ class ExecutionActivityTest {
     }
 
     Fixture(ThreadKind kind) {
+      this(new InMemoryHarnessStore(), kind);
+    }
+
+    Fixture(ActivityReadStore store) {
+      this(store, ThreadKind.USER);
+    }
+
+    Fixture(InMemoryHarnessStore store, ThreadKind kind) {
+      this.store = store;
       var root = seedBaseline(store);
       baseline =
           kind == ThreadKind.USER

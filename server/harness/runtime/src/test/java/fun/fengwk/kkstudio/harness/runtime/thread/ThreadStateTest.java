@@ -630,21 +630,14 @@ class ThreadStateTest {
                     3L,
                     7L,
                     CREATED.plusSeconds(1))));
-    // status 改变但 version 未 bump 时拒绝
+    // executionControl 改变但 version 未 bump 时拒绝
     assertThrows(
         IllegalArgumentException.class,
         () ->
             ThreadState.validateTransition(
                 stored,
                 state(
-                    id(7),
-                    null,
-                    id(42),
-                    false,
-                    ThreadExecutionControl.RUNNABLE,
-                    3L,
-                    5L,
-                    CREATED.plusSeconds(1))));
+                    id(7), null, id(42), false, ThreadExecutionControl.STOPPED, 3L, 5L, CREATED)));
     // 即便仅修改 updatedAt，仍必须 bump version
     assertThrows(
         IllegalArgumentException.class,
@@ -660,18 +653,9 @@ class ThreadStateTest {
                     3L,
                     5L,
                     CREATED.plusSeconds(1))));
-    // status 改变且 version 严格 +1 允许通过
+    // executionControl 改变且 version 严格 +1 允许通过
     ThreadState.validateTransition(
-        stored,
-        state(
-            id(7),
-            null,
-            id(42),
-            false,
-            ThreadExecutionControl.RUNNABLE,
-            3L,
-            6L,
-            CREATED.plusSeconds(1)));
+        stored, state(id(7), null, id(42), false, ThreadExecutionControl.STOPPED, 3L, 6L, CREATED));
     ThreadState.validateTransition(
         stored,
         state(

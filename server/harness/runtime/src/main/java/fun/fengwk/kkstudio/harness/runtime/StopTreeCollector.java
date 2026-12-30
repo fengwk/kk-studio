@@ -6,11 +6,10 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -61,25 +60,18 @@ final class StopTreeCollector {
   static Tree collect(HarnessStore.Transaction tx, ThreadState targetThread, UUID stopRequestId) {
     // 收集目标线程及其所有永久后代线程，并派生确定的子 stopRequestId
     List<Candidate> candidates = new ArrayList<>();
-    candidates.add(new Candidate(targetThread, stopRequestId));
-    Map<Long, UUID> stopRequestIds = new HashMap<>();
-    stopRequestIds.put(targetThread.id(), stopRequestId);
-
-    List<Long> frontier = new ArrayList<>();
-    frontier.add(targetThread.id());
+    var frontier = new ArrayDeque<Candidate>();
+    frontier.addLast(new Candidate(targetThread, stopRequestId));
     Set<Long> visited = new HashSet<>();
     visited.add(targetThread.id());
 
     while (!frontier.isEmpty()) {
-      Long parentId = frontier.remove(0);
-      UUID parentStopId = stopRequestIds.get(parentId);
-      List<ThreadState> children = tx.threads().listChildren(parentId);
-      for (ThreadState child : children) {
+      Candidate parent = frontier.removeFirst();
+      candidates.add(parent);
+      for (ThreadState child : tx.threads().listChildren(parent.thread().id())) {
         if (visited.add(child.id())) {
-          UUID childStopId = deriveChildStopRequestId(parentStopId, child.id());
-          stopRequestIds.put(child.id(), childStopId);
-          candidates.add(new Candidate(child, childStopId));
-          frontier.add(child.id());
+          UUID childStopId = deriveChildStopRequestId(parent.stopRequestId(), child.id());
+          frontier.addLast(new Candidate(child, childStopId));
         }
       }
     }
