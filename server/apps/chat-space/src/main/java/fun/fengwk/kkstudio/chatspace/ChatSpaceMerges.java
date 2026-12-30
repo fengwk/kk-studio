@@ -17,6 +17,7 @@ import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceMergeStatus;
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.hash.Sha256;
+import fun.fengwk.kkstudio.common.id.IdGenerator;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.api.TurnReceipt;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
@@ -98,6 +99,8 @@ public class ChatSpaceMerges {
   private final DurableWorkStore work;
   private final TransactionTemplate writes;
 
+  private final IdGenerator ids;
+
   public ChatSpaceMerges(
       JdbcClient jdbc,
       PlatformTransactionManager transactions,
@@ -114,7 +117,9 @@ public class ChatSpaceMerges {
       ThreadOperationAdmission threadOperations,
       ChatSpaceThreadOperations operations,
       ChatSpaceMergeStore store,
-      WorkspaceMergeRuntimeQuery threadQuery) {
+      WorkspaceMergeRuntimeQuery threadQuery,
+      IdGenerator ids) {
+    this.ids = ids;
     this.access = Objects.requireNonNull(access, "access");
     this.authorization = Objects.requireNonNull(authorization, "authorization");
     this.runtime = Objects.requireNonNull(runtime, "runtime");
@@ -137,7 +142,17 @@ public class ChatSpaceMerges {
 
   /** Idempotently admits a merge and returns PREPARING while durable work fixes snapshots. */
   public ChatSpaceMergeDTO start(
-      UUID actor, UUID spaceId, UUID targetThreadId, UUID key, ChatSpaceMergeCreateDTO request) {
+      Long actor, Long spaceId, Long targetThreadId, UUID key, ChatSpaceMergeCreateDTO request) {
+    return start(actor, spaceId, targetThreadId, key, request, () -> {});
+  }
+
+  ChatSpaceMergeDTO start(
+      Long actor,
+      Long spaceId,
+      Long targetThreadId,
+      UUID key,
+      ChatSpaceMergeCreateDTO request,
+      Runnable authorize) {
     validateRequest(actor, spaceId, targetThreadId, key, request);
     Directory initialTarget = directory(targetThreadId);
     requireWorkspaceAccess(actor, spaceId, initialTarget);
@@ -148,23 +163,24 @@ public class ChatSpaceMerges {
     }
 
     Directory initialSource = directory(request.sourceThreadId());
-    UUID sessionId = initialTarget.sessionId();
+    Long sessionId = initialTarget.sessionId();
     if (!sessionId.equals(initialSource.sessionId())
         || request.sourceThreadId().equals(targetThreadId)) {
       throw unsupported();
     }
-    UUID agentId =
+    Long agentId =
         runtime
             .findCurrentSettings(targetThreadId)
             .orElseThrow(() -> DomainException.notFound("thread"))
             .agentId();
-    UUID mergeId = UUID.randomUUID();
+    Long mergeId = ids.nextId();
     try {
       Row inserted =
           Objects.requireNonNull(
               writes.execute(
                   status -> {
                     Grant grant = authorization.lockStart(actor, targetThreadId, agentId, spaceId);
+                    authorize.run();
                     if (!spaceId.equals(grant.spaceId())) {
                       throw unsupported();
                     }
@@ -179,7 +195,7 @@ public class ChatSpaceMerges {
                     }
                     threadOperations.lockOwnedThreads(
                         List.of(request.sourceThreadId(), targetThreadId));
-                    Map<UUID, MergeThread> threads =
+                    Map<Long, MergeThread> threads =
                         byId(
                             threadQuery.findThreads(
                                 List.of(request.sourceThreadId(), targetThreadId)));
@@ -189,7 +205,7 @@ public class ChatSpaceMerges {
                         request.sourceHeadEntryId());
                     requirePublicThread(
                         threads.get(targetThreadId), sessionId, request.targetHeadEntryId());
-                    UUID currentAgent =
+                    Long currentAgent =
                         runtime
                             .findCurrentSettings(targetThreadId)
                             .orElseThrow(() -> DomainException.notFound("thread"))
@@ -247,7 +263,7 @@ public class ChatSpaceMerges {
   }
 
   /** Returns latest active and latest ended merge for either side of a visible Thread. */
-  public ChatSpaceMergeStateDTO status(UUID actor, UUID spaceId, UUID threadId) {
+  public ChatSpaceMergeStateDTO status(Long actor, Long spaceId, Long threadId) {
     Objects.requireNonNull(threadId, "threadId");
     Directory directory = directory(threadId);
     requireWorkspaceAccess(actor, spaceId, directory);
@@ -278,7 +294,7 @@ public class ChatSpaceMerges {
 
   /** Reconciles one claimed merge; only the exact live lease owner may write or release. */
   public void dispatch(WorkClaim claim) {
-    UUID id = claim.targetId();
+    Long id = claim.targetId();
     Row current = store.findById(id).orElse(null);
     try {
       if (current == null || current.status().isTerminal()) {
@@ -435,7 +451,7 @@ public class ChatSpaceMerges {
   }
 
   private void checkLockedPreparationFacts(Row locked, boolean requireCommits) {
-    Map<UUID, MergeThread> threads =
+    Map<Long, MergeThread> threads =
         byId(threadQuery.findThreads(List.of(locked.sourceThreadId(), locked.targetThreadId())));
     requirePublicThread(
         threads.get(locked.sourceThreadId()), locked.sessionId(), locked.sourceHeadEntryId());
@@ -449,7 +465,7 @@ public class ChatSpaceMerges {
         .visiblePlacement(locked.actor(), locked.sessionId())
         .filter(placement -> locked.spaceId().equals(placement.spaceId()))
         .orElseThrow(() -> DomainException.notFound("session"));
-    UUID selectedAgent =
+    Long selectedAgent =
         runtime
             .findCurrentSettings(locked.targetThreadId())
             .orElseThrow(() -> DomainException.notFound("thread"))
@@ -643,7 +659,7 @@ public class ChatSpaceMerges {
     work.complete(claim);
   }
 
-  private String checkpointAfter(Row locked, @Nullable UUID checkpointEntryId) {
+  private String checkpointAfter(Row locked, @Nullable Long checkpointEntryId) {
     if (checkpointEntryId == null) {
       return locked.targetBefore();
     }
@@ -735,7 +751,7 @@ public class ChatSpaceMerges {
     return Boolean.TRUE.equals(writes.execute(tx -> work.lockClaimed(claim).isPresent()));
   }
 
-  private Row requireReplay(Row row, UUID actor, String requestHash) {
+  private Row requireReplay(Row row, Long actor, String requestHash) {
     if (!row.actor().equals(actor) || !row.requestHash().equals(requestHash)) {
       throw DomainException.conflict(
           "IDEMPOTENCY_KEY_REUSED", "Idempotency key was already used for another request");
@@ -748,7 +764,7 @@ public class ChatSpaceMerges {
   }
 
   private Directory requireManagedDirectory(
-      UUID actor, UUID spaceId, UUID threadId, UUID expectedSession) {
+      Long actor, Long spaceId, Long threadId, Long expectedSession) {
     Directory directory = requireDirectory(threadId, expectedSession);
     requireWorkspaceAccess(actor, spaceId, directory);
     if (directory.mode() != WorkspaceMode.MANAGED) {
@@ -757,7 +773,7 @@ public class ChatSpaceMerges {
     return directory;
   }
 
-  private void requireWorkspaceAccess(UUID actor, UUID spaceId, Directory directory) {
+  private void requireWorkspaceAccess(Long actor, Long spaceId, Directory directory) {
     var placement =
         access
             .visiblePlacement(actor, directory.sessionId())
@@ -769,7 +785,7 @@ public class ChatSpaceMerges {
     }
   }
 
-  private Directory requireDirectory(UUID threadId, UUID expectedSession) {
+  private Directory requireDirectory(Long threadId, Long expectedSession) {
     Directory directory = directory(threadId);
     if (!expectedSession.equals(directory.sessionId())) {
       throw unsupported();
@@ -804,7 +820,7 @@ public class ChatSpaceMerges {
   }
 
   private static void requirePublicThread(
-      @Nullable MergeThread thread, UUID sessionId, UUID expectedHead) {
+      @Nullable MergeThread thread, Long sessionId, Long expectedHead) {
     if (thread == null) {
       throw DomainException.notFound("thread");
     }
@@ -816,16 +832,16 @@ public class ChatSpaceMerges {
     }
   }
 
-  private boolean isIdle(UUID threadId) {
+  private boolean isIdle(Long threadId) {
     return runtime.isTreeConverged(threadId) && !versions.isPending(threadId);
   }
 
-  private Directory directory(UUID threadId) {
+  private Directory directory(Long threadId) {
     return workspaces.find(threadId).orElseThrow(() -> DomainException.notFound("thread"));
   }
 
-  private static Map<UUID, MergeThread> byId(List<MergeThread> threads) {
-    Map<UUID, MergeThread> map = new HashMap<>();
+  private static Map<Long, MergeThread> byId(List<MergeThread> threads) {
+    Map<Long, MergeThread> map = new HashMap<>();
     for (MergeThread thread : threads) {
       map.put(thread.id(), thread);
     }
@@ -865,23 +881,23 @@ public class ChatSpaceMerges {
         : fallback;
   }
 
-  private static void logFault(String event, UUID mergeId, @Nullable RuntimeException failure) {
+  private static void logFault(String event, Long mergeId, @Nullable RuntimeException failure) {
     String suffix = failure == null ? "" : ", type=" + failure.getClass().getName();
     LOGGER.log(System.Logger.Level.WARNING, "workspace merge " + event + " id=" + mergeId + suffix);
   }
 
-  static UUID commandKeyForMerge(UUID mergeId) {
+  static UUID commandKeyForMerge(Long mergeId) {
     return UUID.nameUUIDFromBytes(
         ("workspace-merge-turn:" + mergeId).getBytes(StandardCharsets.UTF_8));
   }
 
-  private static UUID snapshotKey(String side, UUID mergeId) {
+  private static UUID snapshotKey(String side, Long mergeId) {
     return UUID.nameUUIDFromBytes(
         ("workspace-merge-snapshot:" + side + ":" + mergeId).getBytes(StandardCharsets.UTF_8));
   }
 
   private static String requestHash(
-      UUID actor, UUID spaceId, UUID targetThreadId, ChatSpaceMergeCreateDTO request) {
+      Long actor, Long spaceId, Long targetThreadId, ChatSpaceMergeCreateDTO request) {
     String canonical =
         actor
             + "\n"
@@ -900,9 +916,9 @@ public class ChatSpaceMerges {
   }
 
   private static void validateRequest(
-      UUID actor,
-      UUID spaceId,
-      UUID targetThreadId,
+      Long actor,
+      Long spaceId,
+      Long targetThreadId,
       UUID key,
       @Nullable ChatSpaceMergeCreateDTO request) {
     if (actor == null
@@ -913,9 +929,13 @@ public class ChatSpaceMerges {
       throw DomainException.validationReason(
           "INVALID_ARGUMENT", "Merge request fields are required");
     }
-    if (request.sourceThreadId() == null
+    if (targetThreadId <= 0
+        || request.sourceThreadId() == null
+        || request.sourceThreadId() <= 0
         || request.sourceHeadEntryId() == null
-        || request.targetHeadEntryId() == null) {
+        || request.sourceHeadEntryId() <= 0
+        || request.targetHeadEntryId() == null
+        || request.targetHeadEntryId() <= 0) {
       throw DomainException.validationReason(
           "INVALID_ARGUMENT", "Source thread and both expected heads are required");
     }

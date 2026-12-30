@@ -9,9 +9,8 @@ import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations;
 
 import java.util.List;
-import java.util.UUID;
 
-/** workspace.inspect --thread UUID */
+/** workspace.inspect [THREAD_ID] */
 @Component
 class WorkspaceInspectOperation implements ExecutionOperations.Operation {
   private final ChatSpaceWorkspaces workspaces;
@@ -34,8 +33,8 @@ class WorkspaceInspectOperation implements ExecutionOperations.Operation {
 
   @Override
   public ExecutionResult execute(
-      Execution execution, UUID executionId, List<String> args, String invocationId) {
-    UUID threadId = WorkspaceOperationArgs.inspect(args);
+      Execution execution, Long executionId, List<String> args, String invocationId) {
+    Long threadId = WorkspaceOperationArgs.inspect(args, execution.rootThread());
     if (threadId == null) {
       return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS);
     }

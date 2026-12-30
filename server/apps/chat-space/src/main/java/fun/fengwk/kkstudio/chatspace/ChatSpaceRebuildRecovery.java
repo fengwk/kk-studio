@@ -7,6 +7,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.id.IdGenerator;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
@@ -45,7 +46,7 @@ public class ChatSpaceRebuildRecovery {
   static final Duration RETRY_DELAY = Duration.ofMinutes(1);
   static final Duration LEASE_DURATION = Duration.ofMinutes(5);
 
-  private record FencedGeneration(UUID newOperationId, UUID sessionId, UUID environmentId) {}
+  private record FencedGeneration(Long newOperationId, Long sessionId, Long environmentId) {}
 
   private final ChatSpaceThreadOperations threadOperations;
   private final ThreadWorkspaces workspaces;
@@ -54,6 +55,8 @@ public class ChatSpaceRebuildRecovery {
   private final DurableWorkStore work;
   private final TransactionTemplate transactions;
 
+  private final IdGenerator ids;
+
   public ChatSpaceRebuildRecovery(
       JdbcClient jdbc,
       PlatformTransactionManager transactionManager,
@@ -61,7 +64,9 @@ public class ChatSpaceRebuildRecovery {
       ChatSpaceThreadOperations threadOperations,
       ThreadWorkspaces workspaces,
       EnvironmentHostQueries hosts,
-      HostWorkspace hostWorkspace) {
+      HostWorkspace hostWorkspace,
+      IdGenerator ids) {
+    this.ids = ids;
     this.threadOperations = threadOperations;
     this.workspaces = workspaces;
     this.hosts = hosts;
@@ -76,7 +81,7 @@ public class ChatSpaceRebuildRecovery {
   }
 
   /** Registers the 2-minute recovery deadline in the caller's occupancy transaction. */
-  public void register(UUID threadId) {
+  public void register(Long threadId) {
     Objects.requireNonNull(threadId, "threadId");
     if (!TransactionSynchronizationManager.isActualTransactionActive()) {
       throw new IllegalStateException(
@@ -87,7 +92,7 @@ public class ChatSpaceRebuildRecovery {
   }
 
   /** Releases occupancy and its recovery Work atomically only while operationId still owns rows. */
-  public void releaseOwned(UUID threadId, UUID operationId) {
+  public void releaseOwned(Long threadId, Long operationId) {
     Objects.requireNonNull(threadId, "threadId");
     Objects.requireNonNull(operationId, "operationId");
     transactions.executeWithoutResult(
@@ -149,7 +154,7 @@ public class ChatSpaceRebuildRecovery {
       work.release(claim);
       return null;
     }
-    UUID oldOperationId = threadOperations.rebuildOperationAt(claim.targetId());
+    Long oldOperationId = threadOperations.rebuildOperationAt(claim.targetId());
     if (oldOperationId == null) {
       work.finishUnchangedClaim(claim, null);
       return null;
@@ -161,7 +166,7 @@ public class ChatSpaceRebuildRecovery {
       work.reschedule(claim, RETRY_DELAY);
       return null;
     }
-    UUID newOperationId = UUID.randomUUID();
+    Long newOperationId = ids.nextId();
     if (threadOperations.reassign(oldOperationId, newOperationId) == 0) {
       work.reschedule(claim, RETRY_DELAY);
       return null;

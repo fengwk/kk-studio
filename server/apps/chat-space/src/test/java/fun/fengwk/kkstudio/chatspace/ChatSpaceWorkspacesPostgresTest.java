@@ -66,13 +66,13 @@ class ChatSpaceWorkspacesPostgresTest {
   @Container
   private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
 
-  private static final UUID ACTOR = UUID.randomUUID();
-  private static final UUID SPACE = UUID.randomUUID();
-  private static final UUID ENV = UUID.randomUUID();
-  private static final UUID SESSION = UUID.randomUUID();
-  private static final UUID THREAD = UUID.randomUUID();
-  private static final UUID THREAD_B = UUID.randomUUID();
-  private static final UUID ROOT_ENTRY = UUID.randomUUID();
+  private static final Long ACTOR = ChatSpaceTestIds.nextId();
+  private static final Long SPACE = ChatSpaceTestIds.nextId();
+  private static final Long ENV = ChatSpaceTestIds.nextId();
+  private static final Long SESSION = ChatSpaceTestIds.nextId();
+  private static final Long THREAD = ChatSpaceTestIds.nextId();
+  private static final Long THREAD_B = ChatSpaceTestIds.nextId();
+  private static final Long ROOT_ENTRY = ChatSpaceTestIds.nextId();
   private static final String CWD = "/managed/thread";
 
   private AnnotationConfigApplicationContext context;
@@ -140,7 +140,8 @@ class ChatSpaceWorkspacesPostgresTest {
             threadOperations,
             workspaces,
             hosts,
-            hostWorkspace);
+            hostWorkspace,
+            ChatSpaceTestIds::nextId);
 
     when(access.canUseEnv(ACTOR, ENV, SPACE)).thenReturn(true);
     when(access.visiblePlacement(ACTOR, SESSION))
@@ -203,7 +204,7 @@ class ChatSpaceWorkspacesPostgresTest {
                       values (:t, :o, :s, 'WORKSPACE_REBUILD', :a)
                       """)
                   .param("t", THREAD)
-                  .param("o", UUID.randomUUID())
+                  .param("o", ChatSpaceTestIds.nextId())
                   .param("s", SPACE)
                   .param("a", ACTOR)
                   .update());
@@ -241,10 +242,10 @@ class ChatSpaceWorkspacesPostgresTest {
   }
 
   @Test
-  void threadOperationsAcquireInUuidOrderRollbackConflictsAndReleaseByOperationId() {
+  void threadOperationsAcquireInNumericOrderRollbackConflictsAndReleaseByOperationId() {
     assertDoesNotThrow(() -> threadOperations.requireFree(THREAD));
-    UUID mergeOperation = UUID.randomUUID();
-    // WORKSPACE_MERGE is accepted and occupies both threads (inserted in UUID order internally).
+    Long mergeOperation = ChatSpaceTestIds.nextId();
+    // WORKSPACE_MERGE is accepted and occupies both threads (inserted in numeric order internally).
     threadOperations.acquire(
         ACTOR,
         SPACE,
@@ -261,16 +262,16 @@ class ChatSpaceWorkspacesPostgresTest {
             threadOperations.acquire(
                 ACTOR,
                 SPACE,
-                UUID.randomUUID(),
+                ChatSpaceTestIds.nextId(),
                 ChatSpaceThreadOperations.KIND_WORKSPACE_REBUILD,
                 List.of(THREAD)));
     assertEquals(2L, operationCount());
 
     // A two-target acquisition with one occupied target must roll back its other new row
     // atomically.
-    UUID freeThread = UUID.randomUUID();
+    Long freeThread = ChatSpaceTestIds.nextId();
     seedThread(freeThread, "branch-free");
-    UUID conflictingOperation = UUID.randomUUID();
+    Long conflictingOperation = ChatSpaceTestIds.nextId();
     assertThrows(
         DomainException.class,
         () ->
@@ -308,7 +309,8 @@ class ChatSpaceWorkspacesPostgresTest {
         transactions,
         runtimes,
         relations,
-        recovery);
+        recovery,
+        ChatSpaceTestIds::nextId);
   }
 
   private void seedPlacementRows() {
@@ -341,7 +343,7 @@ class ChatSpaceWorkspacesPostgresTest {
     seedThread(THREAD_B, "branch-b");
   }
 
-  private void seedThread(UUID threadId, String name) {
+  private void seedThread(Long threadId, String name) {
     jdbc.sql(
             """
             insert into harness_thread

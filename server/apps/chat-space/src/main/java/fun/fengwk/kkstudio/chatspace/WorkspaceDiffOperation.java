@@ -11,9 +11,8 @@ import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations;
 
 import java.util.List;
-import java.util.UUID;
 
-/** workspace.diff --thread UUID --from UUID --to UUID; from/to are historical turn-end nodes. */
+/** workspace.diff [THREAD_ID] --from ENTRY --to ENTRY; from/to are historical turn-end nodes. */
 @Component
 class WorkspaceDiffOperation implements ExecutionOperations.Operation {
   private final ChatSpaceWorkspaces workspaces;
@@ -38,8 +37,8 @@ class WorkspaceDiffOperation implements ExecutionOperations.Operation {
 
   @Override
   public ExecutionResult execute(
-      Execution execution, UUID executionId, List<String> args, String invocationId) {
-    var parsed = WorkspaceOperationArgs.diff(args);
+      Execution execution, Long executionId, List<String> args, String invocationId) {
+    var parsed = WorkspaceOperationArgs.diff(args, execution.rootThread());
     if (parsed == null) {
       return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS);
     }

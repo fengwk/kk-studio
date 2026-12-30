@@ -12,7 +12,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.stream.Collectors;
 
 /** Resolves persisted ChatSpace placement to the actual public-root working directory. */
@@ -27,8 +26,8 @@ public class ChatSpaceThreadWorkspaces implements ThreadWorkspaces {
   }
 
   @Override
-  public Optional<Directory> find(UUID rootThreadId) {
-    List<UUID> roots =
+  public Optional<Directory> find(Long rootThreadId) {
+    List<Long> roots =
         harness.threadRoots(List.of(rootThreadId)).stream()
             .filter(
                 root ->
@@ -40,7 +39,7 @@ public class ChatSpaceThreadWorkspaces implements ThreadWorkspaces {
     if (roots.size() != 1) {
       return Optional.empty();
     }
-    UUID sessionId = roots.getFirst();
+    Long sessionId = roots.getFirst();
     return jdbc.sql(
             """
         select s.session_id, s.environment_id, s.workspace_mode,
@@ -56,8 +55,8 @@ public class ChatSpaceThreadWorkspaces implements ThreadWorkspaces {
             (rs, row) -> {
               String cwd = rs.getString("resolved_cwd");
               return new Directory(
-                  rs.getObject("session_id", UUID.class),
-                  rs.getObject("environment_id", UUID.class),
+                  rs.getObject("session_id", Long.class),
+                  rs.getObject("environment_id", Long.class),
                   WorkspaceMode.valueOf(rs.getString("workspace_mode")),
                   Objects.requireNonNull(cwd, "persisted workspace directory"));
             })
@@ -65,7 +64,7 @@ public class ChatSpaceThreadWorkspaces implements ThreadWorkspaces {
   }
 
   /** One bounded space-scoped read for tree projection; never collects an unbounded IN list. */
-  public Map<UUID, String> findManagedCwds(UUID spaceId) {
+  public Map<Long, String> findManagedCwds(Long spaceId) {
     return jdbc
         .sql(
             """
@@ -75,7 +74,7 @@ public class ChatSpaceThreadWorkspaces implements ThreadWorkspaces {
         where s.space_id = :space
         """)
         .param("space", spaceId)
-        .query((rs, row) -> Map.entry(rs.getObject("thread_id", UUID.class), rs.getString("cwd")))
+        .query((rs, row) -> Map.entry(rs.getObject("thread_id", Long.class), rs.getString("cwd")))
         .list()
         .stream()
         .collect(Collectors.toUnmodifiableMap(Map.Entry::getKey, Map.Entry::getValue));
