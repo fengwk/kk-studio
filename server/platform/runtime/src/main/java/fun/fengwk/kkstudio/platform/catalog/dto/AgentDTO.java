@@ -28,7 +28,6 @@ public class AgentDTO {
   private @Nullable String effort;
   private @Nullable String nativeAgent;
   private List<String> launchArgs = List.of();
-  private int sharedSpaceCount;
   private Long version;
   private Instant createdAt;
   private Instant updatedAt;

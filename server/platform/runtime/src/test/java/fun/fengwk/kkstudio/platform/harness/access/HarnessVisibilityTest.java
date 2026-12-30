@@ -63,7 +63,8 @@ class HarnessVisibilityTest {
     var jdbc = mock(JdbcClient.class, RETURNS_DEEP_STUBS);
     var relations = mock(SpaceRelations.class);
     var visibility =
-        new HarnessVisibility(new SpaceAccess(relations, null, jdbc, null, null), harness);
+        new HarnessVisibility(
+            new SpaceAccess(relations, null, jdbc, null, null, null, null), harness);
     when(jdbc.sql(anyString()).param("id", ACTOR).query(Boolean.class).optional())
         .thenReturn(Optional.of(true));
     var roots =

@@ -95,13 +95,13 @@ public class HarnessTurnAuthorization {
   /** Locks the thread-scoped start requirements before an Agent is selected for a turn. */
   @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
   public void lockStart(Long actorId, Long threadId) {
-    lockStartPlacement(actorId, threadId, null, null, List.of(), false, false);
+    lockStartPlacement(actorId, threadId, null, null, List.of(), false);
   }
 
   /** Like thread-scoped start, but the target must still be in the caller's execution space. */
   @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
   public void lockStartInSpace(Long actorId, Long threadId, Long expectedSpace) {
-    lockStartPlacement(actorId, threadId, null, expectedSpace, List.of(), false, false);
+    lockStartPlacement(actorId, threadId, null, expectedSpace, List.of(), false);
   }
 
   private Grant lockStart(
@@ -111,21 +111,8 @@ public class HarnessTurnAuthorization {
       @Nullable Long expectedSpace,
       List<Delegation> edges,
       boolean exclusiveSpace) {
-    return lockStart(actorId, threadId, agentId, expectedSpace, edges, exclusiveSpace, false);
-  }
-
-  private Grant lockStart(
-      Long actorId,
-      Long threadId,
-      Long agentId,
-      @Nullable Long expectedSpace,
-      List<Delegation> edges,
-      boolean exclusiveSpace,
-      boolean allowArchivedSpace) {
     Asset agent = new Asset(AssetKind.AGENT, agentId);
-    var locked =
-        lockStartPlacement(
-            actorId, threadId, agent, expectedSpace, edges, exclusiveSpace, allowArchivedSpace);
+    var locked = lockStartPlacement(actorId, threadId, agent, expectedSpace, edges, exclusiveSpace);
     return grant(
         locked.space(), locked.cwd(), locked.qualifications(), agent, locked.environment());
   }
@@ -139,8 +126,7 @@ public class HarnessTurnAuthorization {
       @Nullable Asset agent,
       @Nullable Long expectedSpace,
       List<Delegation> edges,
-      boolean exclusiveSpace,
-      boolean allowArchivedSpace) {
+      boolean exclusiveSpace) {
     var root =
         harness.threadRoots(List.of(threadId)).stream()
             .filter(thread -> thread.threadId().equals(thread.rootId()))
@@ -154,11 +140,9 @@ public class HarnessTurnAuthorization {
     Asset environment = new Asset(AssetKind.ENVIRONMENT, discovered.environmentId());
     List<Asset> directAssets = agent == null ? List.of(environment) : List.of(environment, agent);
     List<Qualification> grants =
-        allowArchivedSpace
-            ? access.lockUseAllowingArchived(actorId, space, directAssets, exclusiveSpace, edges)
-            : edges.isEmpty()
-                ? access.lockUse(actorId, space, directAssets, exclusiveSpace)
-                : access.lockUse(actorId, space, directAssets, exclusiveSpace, edges);
+        edges.isEmpty()
+            ? access.lockUse(actorId, space, directAssets, exclusiveSpace)
+            : access.lockUse(actorId, space, directAssets, exclusiveSpace, edges);
     var placement =
         relations.lockPlacement(space, root.sessionId()).orElseThrow(HarnessVisibility::notFound);
     if (!discovered.equals(placement)) {
@@ -191,29 +175,17 @@ public class HarnessTurnAuthorization {
   /** Rechecks the very same authorization dependencies; does not infer a replacement grant. */
   @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
   public void lockActive(Long actorId, Long rootThreadId, TurnIdentity target) {
-    lockActive(actorId, rootThreadId, target, false, true);
+    lockActive(actorId, rootThreadId, target, true);
   }
 
-  /** Allows stopping an already-active turn even if its space was archived. */
+  /** Stop still locks the current assets and checks the frozen placement. */
   @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
   public void lockActiveForStop(Long actorId, Long rootThreadId, TurnIdentity target) {
-    lockActive(actorId, rootThreadId, target, true, false);
-  }
-
-  /** Locks the original execution grant and reports whether new work may enter the space. */
-  @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
-  public boolean lockLocalExecution(Long rootThreadId, TurnIdentity target) {
-    lockActive(target.actorId(), rootThreadId, target, true, true);
-    // lockStart holds the space row until the caller commits its reservation.
-    return relations.isActive(target.spaceId());
+    lockActive(actorId, rootThreadId, target, false);
   }
 
   private void lockActive(
-      Long actorId,
-      Long rootThreadId,
-      TurnIdentity target,
-      boolean allowArchivedSpace,
-      boolean checkOriginalGrant) {
+      Long actorId, Long rootThreadId, TurnIdentity target, boolean checkOriginalGrant) {
     if (!target.actorId().equals(actorId)) {
       throw HarnessVisibility.notFound();
     }
@@ -226,16 +198,8 @@ public class HarnessTurnAuthorization {
                 rootAgentId(target),
                 target.spaceId(),
                 delegationEdges(target),
-                false,
-                allowArchivedSpace)
-            : lockStart(
-                actorId,
-                rootThreadId,
-                target.agent().agentId(),
-                null,
-                List.of(),
-                false,
-                allowArchivedSpace);
+                false)
+            : lockStart(actorId, rootThreadId, target.agent().agentId(), null, List.of(), false);
     requireCurrentGrant(target, current, checkOriginalGrant);
   }
 

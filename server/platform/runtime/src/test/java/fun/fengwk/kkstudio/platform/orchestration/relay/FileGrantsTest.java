@@ -920,7 +920,7 @@ class FileGrantsTest {
         DomainException.unauthorized("NOT_AUTHENTICATED", "Login required"),
         DomainException.notFoundReason("TEMP_RECEIPT_EXPIRED", "Receipt expired"),
         DomainException.notFoundReason("RESOURCE_NOT_FOUND", "Resource deleted"),
-        DomainException.conflict("SPACE_ARCHIVED", "ChatSpace archived"),
+        DomainException.conflict("ASSET_OWNER_CHANGED", "Asset ownership changed"),
         DomainException.conflict("TEMP_RECEIPT_CONSUMED", "Receipt consumed"),
         DomainException.validation("cwd", "Expected an absolute host directory"),
         DomainException.inUse("environment", "Environment is not READY"));

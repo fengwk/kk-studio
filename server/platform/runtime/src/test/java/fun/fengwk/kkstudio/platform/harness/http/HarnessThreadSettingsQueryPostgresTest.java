@@ -18,6 +18,8 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadStatus;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentShareRepository;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentShareService;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelGroupConfigCodec;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
@@ -34,8 +36,6 @@ import fun.fengwk.kkstudio.platform.harness.dto.HarnessBranchSettingsDTO;
 import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport;
 
 import java.time.Instant;
-import java.util.List;
-import java.util.Optional;
 
 class HarnessThreadSettingsQueryPostgresTest {
   private static final String MODEL_CONFIG =
@@ -66,16 +66,20 @@ class HarnessThreadSettingsQueryPostgresTest {
       local(sql, actor, environment(sql, actor), "wrong-host");
 
       var relations = mock(SpaceRelations.class);
-      when(relations.sharedAgentIdsInSpace(space)).thenReturn(List.of(owned, shared));
-      when(relations.isActive(space)).thenReturn(true);
-      when(relations.membership(space, actor)).thenReturn(Optional.of(SpaceRelations.Role.OWNER));
+      sql.update("insert into agent_share(agent_id,user_id) values (?,?)", shared, actor);
+      var shares =
+          new AgentShareService(
+              new AgentShareRepository(jdbc), new StudioUserLock(jdbc), null, null);
+      when(relations.membership(space, actor)).thenReturn(true);
       var access =
           new SpaceAccess(
               relations,
               new StudioUserLock(jdbc),
               jdbc,
               new EnvironmentAccessQuery(jdbc),
-              new AgentAccessQuery(jdbc));
+              new AgentAccessQuery(jdbc),
+              null,
+              shares);
       var json = JsonMapper.builder().build();
       var models =
           new ModelService(
@@ -117,7 +121,7 @@ class HarnessThreadSettingsQueryPostgresTest {
           .thenReturn(
               new HarnessThreadService.PublicSettings(
                   new ThreadStatus(thread, ThreadRuntimeStatus.IDLE, null), branch));
-      var query = new HarnessThreadSettingsQuery(threads, access, relations, models, jdbc);
+      var query = new HarnessThreadSettingsQuery(threads, access, shares, models, jdbc);
 
       var settings = query.get(target);
       assertThat(settings.branchSettings().getModelName()).isEqualTo("native-default");
@@ -137,11 +141,11 @@ class HarnessThreadSettingsQueryPostgresTest {
           .isEqualTo("LOCAL_MODEL_CATALOG_REQUIRES_WEB");
       assertThat(settings.truncated()).isFalse();
 
-      when(relations.isActive(space)).thenReturn(false);
-      var archived = query.get(target);
-      assertThat(archived.selectionUnavailableReason()).isEqualTo("SPACE_ARCHIVED");
-      assertThat(archived.agents()).isEmpty();
-      assertThat(archived.builtinModels()).isEmpty();
+      when(relations.membership(space, actor)).thenReturn(false);
+      var unavailable = query.get(target);
+      assertThat(unavailable.selectionUnavailableReason()).isEqualTo("ENVIRONMENT_UNAVAILABLE");
+      assertThat(unavailable.agents()).isEmpty();
+      assertThat(unavailable.builtinModels()).isEmpty();
     }
   }
 

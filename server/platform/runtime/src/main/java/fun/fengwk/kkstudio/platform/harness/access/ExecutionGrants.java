@@ -1,12 +1,14 @@
 package fun.fengwk.kkstudio.platform.harness.access;
 
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
+import fun.fengwk.kkstudio.platform.account.DirectShareRepository.Grant;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery.Edge;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentShareService;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.GrantKey;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.GrantKind;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentShareService;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Member;
 
 import java.util.Collection;
 import java.util.HashMap;
@@ -15,7 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** Lock-free observations for one page or a locked execution. Archive is not revocation. */
+/** Lock-free observations for one page or a locked execution. */
 public final class ExecutionGrants {
   public record Check(TurnIdentity turn, List<Long> remote) {
     public Check(TurnIdentity turn, Long target, Long source) {
@@ -32,19 +34,25 @@ public final class ExecutionGrants {
   private final Map<Long, StudioUserLock.Availability> accounts;
   private final Map<TurnIdentity, List<Edge>> chains = new HashMap<>();
   private final Set<Edge> edges;
-  private final Set<GrantKey> grants;
+  private final Set<Member> members;
+  private final Set<Grant> agentGrants;
+  private final Set<Grant> environmentGrants;
 
   ExecutionGrants(
       Collection<Check> checks,
       SpaceRelations relations,
       StudioUserLock users,
       EnvironmentAccessQuery environmentQuery,
-      AgentAccessQuery agents) {
+      AgentAccessQuery agents,
+      EnvironmentShareService environmentShares,
+      AgentShareService agentShares) {
     Set<Edge> requested = new HashSet<>();
     Set<Long> agentIds = new HashSet<>();
     Set<Long> environments = new HashSet<>();
     Set<Long> usersNeeded = new HashSet<>();
-    Set<GrantKey> keys = new HashSet<>();
+    Set<Member> membershipKeys = new HashSet<>();
+    Set<Grant> agentKeys = new HashSet<>();
+    Set<Grant> environmentKeys = new HashSet<>();
     for (var check : checks) {
       var turn = check.turn();
       agentIds.addAll(turn.delegationPath());
@@ -52,20 +60,17 @@ public final class ExecutionGrants {
       agentIds.add(turn.agent().agentId());
       usersNeeded.add(turn.actorId());
       usersNeeded.add(turn.agent().ownerId());
-      keys.add(new GrantKey(GrantKind.MEMBER, turn.spaceId(), turn.actorId()));
+      membershipKeys.add(new Member(turn.spaceId(), turn.actorId()));
       if (!turn.actorId().equals(turn.agent().ownerId())) {
-        keys.add(
-            new GrantKey(
-                GrantKind.AGENT, turn.spaceId(), HarnessTurnAuthorization.rootAgentId(turn)));
+        agentKeys.add(new Grant(turn.actorId(), HarnessTurnAuthorization.rootAgentId(turn)));
       }
       if (turn.placement() != null) {
         environments.add(turn.placement().environmentId());
-        keys.add(
-            new GrantKey(GrantKind.ENVIRONMENT, turn.spaceId(), turn.placement().environmentId()));
+        environmentKeys.add(new Grant(turn.actorId(), turn.placement().environmentId()));
       }
       for (var environment : check.remote()) {
         environments.add(environment);
-        keys.add(new GrantKey(GrantKind.ENVIRONMENT, turn.spaceId(), environment));
+        environmentKeys.add(new Grant(turn.actorId(), environment));
       }
     }
     agentOwners = agents.activeOwners(agentIds);
@@ -73,7 +78,10 @@ public final class ExecutionGrants {
     environmentOwners = environmentQuery.activeOwners(environments);
     usersNeeded.addAll(environmentOwners.values());
     accounts = users.availabilityByUser(usersNeeded);
-    grants = relations.grants(keys);
+    members = relations.memberships(membershipKeys);
+    environmentKeys.removeIf(key -> key.userId().equals(environmentOwners.get(key.assetId())));
+    agentGrants = agentShares.currentGrants(agentKeys);
+    environmentGrants = environmentShares.currentGrants(environmentKeys);
   }
 
   private static List<Edge> chain(TurnIdentity turn) {
@@ -87,14 +95,11 @@ public final class ExecutionGrants {
     Long owner = turn.agent().ownerId();
     if (accountRevoked(turn.actorId())
         || accountRevoked(owner)
-        || !grants.contains(new GrantKey(GrantKind.MEMBER, turn.spaceId(), turn.actorId()))
+        || !members.contains(new Member(turn.spaceId(), turn.actorId()))
         || !owner.equals(agentOwners.get(turn.agent().agentId()))
         || (!turn.actorId().equals(owner)
-            && !grants.contains(
-                new GrantKey(
-                    GrantKind.AGENT,
-                    turn.spaceId(),
-                    HarnessTurnAuthorization.rootAgentId(turn))))) {
+            && !agentGrants.contains(
+                new Grant(turn.actorId(), HarnessTurnAuthorization.rootAgentId(turn))))) {
       return true;
     }
     var chain = chains.get(turn);
@@ -120,7 +125,7 @@ public final class ExecutionGrants {
     return owner == null
         || accountRevoked(owner)
         || (!owner.equals(turn.actorId())
-            && !grants.contains(new GrantKey(GrantKind.ENVIRONMENT, turn.spaceId(), id)));
+            && !environmentGrants.contains(new Grant(turn.actorId(), id)));
   }
 
   private boolean accountRevoked(Long id) {

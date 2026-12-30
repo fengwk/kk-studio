@@ -106,7 +106,7 @@ class HarnessActorThreadServicePostgresTest {
             () -> null);
     insertUserAndSpace();
     var spaces = databaseRelations();
-    var access = new SpaceAccess(spaces, null, jdbc, null, null);
+    var access = new SpaceAccess(spaces, null, jdbc, null, null, null, null);
     visibility = new HarnessVisibility(access, placement);
     service = new HarnessActorThreadService(runtime, placement, visibility, spaces);
     reads = new TransactionTemplate(new DataSourceTransactionManager(dataSource));

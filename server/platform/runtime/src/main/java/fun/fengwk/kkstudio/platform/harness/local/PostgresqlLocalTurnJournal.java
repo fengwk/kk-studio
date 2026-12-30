@@ -72,10 +72,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
 
     Prepared<Input> input(Execution execution, List<LocalTurnPlan.Input> inputs);
 
-    /** Locks the original grant and returns whether its space is archived. */
-    default boolean lockAuthorization(TurnIdentity identity, Long rootThreadId) {
-      return false;
-    }
+    default void lockAuthorization(TurnIdentity identity, Long rootThreadId) {}
 
     default boolean authorizedReferences(Execution execution, List<LocalTurnPlan.Input> inputs) {
       return true;
@@ -754,7 +751,6 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
           if (!initial.environmentId().equals(claim.requiredEnvironmentId().value())) {
             throw new ClaimLostSignal();
           }
-          String blocked = denied;
           if (options.admission() != Admission.NONE
               && initial.terminalEntryId() == null
               && (options.admission() != Admission.PREPARE_START
@@ -764,9 +760,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
                 (HistoryStartPayload)
                     tx.entries().find(initial.launchEntryId()).orElseThrow().payload();
             try {
-              if (preparation.lockAuthorization(start.identity(), owner.rootThreadId())) {
-                blocked = "SPACE_ARCHIVED";
-              }
+              preparation.lockAuthorization(start.identity(), owner.rootThreadId());
             } catch (DomainException failure) {
               switch (failure.reason()) {
                 case "RESOURCE_NOT_FOUND",
@@ -791,7 +785,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
           var turn = local.lock(initial.id()).orElseThrow(ClaimLostSignal::new);
           T result =
               mutation.apply(
-                  new LocalTurnWork(tx, store, local, turn, thread, queue, drivers), blocked);
+                  new LocalTurnWork(tx, store, local, turn, thread, queue, drivers), denied);
           if (options.finalFence()) {
             fence(tx, claim);
           }

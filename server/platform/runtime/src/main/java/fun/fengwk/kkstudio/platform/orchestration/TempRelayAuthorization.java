@@ -236,7 +236,7 @@ public class TempRelayAuthorization {
     Long receipt =
         writes.execute(
             status -> {
-              // Publication can arrive after a space was archived or a share was revoked.
+              // Publication can arrive after membership or a direct grant was revoked.
               Binding binding = registration.binding();
               access.lockUse(
                   binding.userId(),

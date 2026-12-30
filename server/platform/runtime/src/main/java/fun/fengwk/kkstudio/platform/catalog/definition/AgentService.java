@@ -54,7 +54,6 @@ public class AgentService {
   private final ModelRuntimeConfigParser modelConfigParser;
   private final AgentConfigValidator configValidator;
   private final AgentAccessQuery access;
-  private final SharedAssetUsageQuery sharedAssetUsage;
   private final EnvironmentRepository environments;
   private final ApplicationEventPublisher events;
   private final EnvironmentRegistry environmentRegistry;
@@ -68,7 +67,6 @@ public class AgentService {
       ModelRuntimeConfigParser modelConfigParser,
       AgentConfigValidator configValidator,
       AgentAccessQuery access,
-      SharedAssetUsageQuery sharedAssetUsage,
       EnvironmentRepository environments,
       EnvironmentRegistry environmentRegistry,
       ApplicationEventPublisher events,
@@ -80,7 +78,6 @@ public class AgentService {
     this.modelConfigParser = Objects.requireNonNull(modelConfigParser, "modelConfigParser");
     this.configValidator = Objects.requireNonNull(configValidator, "configValidator");
     this.access = Objects.requireNonNull(access, "access");
-    this.sharedAssetUsage = Objects.requireNonNull(sharedAssetUsage, "sharedAssetUsage");
     this.environments = Objects.requireNonNull(environments, "environments");
     this.environmentRegistry = Objects.requireNonNull(environmentRegistry, "environmentRegistry");
     this.events = Objects.requireNonNull(events, "events");
@@ -182,7 +179,6 @@ public class AgentService {
     }
     ensureVersion(agent, expectedVersion);
     references.ensureNotReferencedAsSubagent(owner, agent.id());
-    List<Long> sharedSpaceIds = sharedAssetUsage.sharedAgentSpaceIds(owner, agent.id());
     if (!repository.deleteOrSoftDelete(owner, agent.id(), expectedVersion)) {
       Agent actual = repository.getById(owner, agent.id());
       if (actual == null || actual.deleted()) {
@@ -191,8 +187,7 @@ public class AgentService {
       throw DomainException.versionConflict(RESOURCE, expectedVersion, actual.version());
     }
     events.publishEvent(
-        new PlatformAccessRevokedEvent.AssetUnavailable(
-            AssetType.AGENT, agent.id(), owner, sharedSpaceIds));
+        new PlatformAccessRevokedEvent.AssetUnavailable(AssetType.AGENT, agent.id(), owner));
   }
 
   /** Resolves the current Agent tools and active subagents without resolving its model. */
@@ -433,10 +428,6 @@ public class AgentService {
     }
     dto.setCliPermissions(agent.cliPermissions());
     dto.setSubagentIds(agent.subagentIds());
-    if (!agent.deleted()) {
-      dto.setSharedSpaceCount(
-          sharedAssetUsage.visibleSharedAgentCount(agent.ownerUserId(), agent.id()));
-    }
     dto.setVersion(agent.version());
     dto.setCreatedAt(agent.createdAt());
     dto.setUpdatedAt(agent.updatedAt());

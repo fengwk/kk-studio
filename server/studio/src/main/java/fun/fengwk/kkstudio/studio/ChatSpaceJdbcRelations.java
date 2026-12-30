@@ -32,38 +32,21 @@ class ChatSpaceJdbcRelations implements SpaceRelations {
   }
 
   @Override
-  public Set<GrantKey> grants(Set<GrantKey> keys) {
+  public Set<Member> memberships(Set<Member> keys) {
+    if (keys.isEmpty()) {
+      return Set.of();
+    }
     var requested = List.copyOf(keys);
     return jdbc
         .sql(
             """
-        with requested as (
-          select * from unnest(:kinds, :spaces, :subjects) as k(kind, space, subject)
-        )
-        select k.* from requested k join space_member m
-          on k.kind='MEMBER' and (m.space_id,m.user_id)=(k.space,k.subject)
-        union all
-        select k.* from requested k join space_agent a
-          on k.kind='AGENT' and (a.space_id,a.agent_id)=(k.space,k.subject)
-        union all
-        select k.* from requested k join space_environment e
-          on k.kind='ENVIRONMENT' and (e.space_id,e.environment_id)=(k.space,k.subject)
+        select m.space_id, m.user_id from space_member m
+        join unnest(?, ?) k(space_id,user_id) using(space_id,user_id)
         """)
-        .param(
-            "kinds",
-            new SqlArrayValue("text", requested.stream().map(k -> k.kind().name()).toArray()))
-        .param(
-            "spaces",
-            new SqlArrayValue("bigint", requested.stream().map(GrantKey::space).toArray()))
-        .param(
-            "subjects",
-            new SqlArrayValue("bigint", requested.stream().map(GrantKey::subject).toArray()))
-        .query(
-            (rs, row) ->
-                new GrantKey(
-                    GrantKind.valueOf(rs.getString(1)),
-                    rs.getObject(2, Long.class),
-                    rs.getObject(3, Long.class)))
+        .params(
+            new SqlArrayValue("bigint", requested.stream().map(Member::space).toArray()),
+            new SqlArrayValue("bigint", requested.stream().map(Member::user).toArray()))
+        .query((rs, row) -> new Member(rs.getLong(1), rs.getLong(2)))
         .list()
         .stream()
         .collect(Collectors.toSet());
@@ -99,143 +82,12 @@ class ChatSpaceJdbcRelations implements SpaceRelations {
   }
 
   @Override
-  public boolean shared(Long spaceId, AssetKind kind, Long assetId, Long ownerId) {
-    return share(spaceId, kind, assetId, ownerId, "");
-  }
-
-  @Override
-  public List<Long> environmentMembers(Long environmentId) {
-    return jdbc.sql(
-            """
-        select distinct m.user_id from space_environment e
-        join space s on s.id=e.space_id and s.archived_at is null
-        join space_member m on m.space_id=e.space_id
-        where e.environment_id=:environment
-        """)
-        .param("environment", environmentId)
-        .query(Long.class)
-        .list();
-  }
-
-  @Override
-  public List<Long> memberEnvironments(Long memberId) {
-    return jdbc.sql(
-            """
-        select distinct e.environment_id from space_environment e
-        join space s on s.id=e.space_id and s.archived_at is null
-        join space_member m on m.space_id=e.space_id where m.user_id=:member
-        """)
-        .param("member", memberId)
-        .query(Long.class)
-        .list();
-  }
-
-  @Override
-  public List<Long> spaceMembers(Long spaceId) {
-    return jdbc.sql("select user_id from space_member where space_id=:space")
-        .param("space", spaceId)
-        .query(Long.class)
-        .list();
-  }
-
-  @Override
-  public List<Long> sharedAgentIds(Long memberId) {
-    return jdbc.sql(
-            """
-        select distinct a.agent_id from space_agent a
-        join space s on s.id=a.space_id and s.archived_at is null
-        join space_member m on m.space_id=a.space_id
-        where m.user_id=:member order by a.agent_id
-        """)
-        .param("member", memberId)
-        .query(Long.class)
-        .list();
-  }
-
-  @Override
-  public List<Long> sharedAgentIdsInSpace(Long spaceId) {
-    return jdbc.sql("select agent_id from space_agent where space_id = :space order by agent_id")
-        .param("space", spaceId)
-        .query(Long.class)
-        .list();
-  }
-
-  @Override
-  public List<Long> sharedAgentSpaceMembers(Long ownerId) {
-    return jdbc.sql(
-            """
-        select distinct m.user_id from space_agent a
-        join space s on s.id=a.space_id and s.archived_at is null
-        join space_member m on m.space_id=a.space_id
-        where a.shared_by_user_id=:owner order by m.user_id
-        """)
-        .param("owner", ownerId)
-        .query(Long.class)
-        .list();
-  }
-
-  @Override
-  public List<Long> agentShareSpaceMembers(Collection<Long> agentIds) {
-    if (agentIds.isEmpty()) {
-      return List.of();
-    }
-    return jdbc.sql(
-            """
-        select distinct m.user_id from space_agent a
-        join space s on s.id=a.space_id and s.archived_at is null
-        join space_member m on m.space_id=a.space_id
-        where a.agent_id in (:agents) order by m.user_id
-        """)
-        .param("agents", agentIds)
-        .query(Long.class)
-        .list();
-  }
-
-  @Override
-  public int visibleSharedAgentCount(Long userId, Long agentId) {
-    return jdbc.sql(
-            "select count(distinct s.id)::int from space_agent a"
-                + " join space s on s.id = a.space_id and s.archived_at is null"
-                + " join space_member m on m.space_id = s.id and m.user_id = :user"
-                + " where a.agent_id = :agent and a.shared_by_user_id = :user")
-        .param("user", userId)
-        .param("agent", agentId)
-        .query(Integer.class)
-        .single();
-  }
-
-  @Override
-  public List<Long> sharedAgentSpaceIds(Long userId, Long agentId) {
-    return jdbc.sql(
-            "select distinct a.space_id from space_agent a"
-                + " join space s on s.id = a.space_id and s.archived_at is null"
-                + " where a.agent_id = :agent and a.shared_by_user_id = :user order by a.space_id")
-        .param("user", userId)
-        .param("agent", agentId)
-        .query(Long.class)
-        .list();
-  }
-
-  @Override
-  @Transactional(propagation = Propagation.MANDATORY)
-  public boolean lockShare(Long spaceId, AssetKind kind, Long assetId, Long ownerId) {
-    return share(spaceId, kind, assetId, ownerId, " for share");
-  }
-
-  private boolean share(Long spaceId, AssetKind kind, Long assetId, Long ownerId, String lock) {
-    return jdbc.sql(
-            "select shared_by_user_id from "
-                + shareTable(kind)
-                + " where space_id = :space and "
-                + assetColumn(kind)
-                + " = :asset and shared_by_user_id = :owner"
-                + lock)
-        .param("space", spaceId)
-        .param("asset", assetId)
-        .param("owner", ownerId)
-        .query(Long.class)
+  public boolean isOwner(Long spaceId, Long userId) {
+    return jdbc.sql("select owner_user_id = ? from space where id = ?")
+        .params(userId, spaceId)
+        .query(Boolean.class)
         .optional()
-        .isPresent();
+        .orElse(false);
   }
 
   @Override
@@ -287,18 +139,4 @@ class ChatSpaceJdbcRelations implements SpaceRelations {
       select i.space_id, i.environment_id, i.cwd from space_session i
       where i.session_id = :session
       """;
-
-  static String shareTable(AssetKind kind) {
-    return switch (kind) {
-      case ENVIRONMENT -> "space_environment";
-      case AGENT -> "space_agent";
-    };
-  }
-
-  static String assetColumn(AssetKind kind) {
-    return switch (kind) {
-      case ENVIRONMENT -> "environment_id";
-      case AGENT -> "agent_id";
-    };
-  }
 }

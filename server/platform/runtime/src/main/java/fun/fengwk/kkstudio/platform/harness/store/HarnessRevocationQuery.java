@@ -14,7 +14,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.stream.Stream;
 
 /** Bulk read of current authorization anchors, without querying product placements. */
 @Repository
@@ -195,17 +194,12 @@ public class HarnessRevocationQuery {
           .delegation(
               delegation.ownerId(), delegation.parentAgentId(), delegation.removedSubagentIds());
       case PlatformAccessRevokedEvent.ScopeAccessChanged scope -> RevokedDependencies.space(
-          scope.scopeId(),
-          scope.removedMemberId(),
-          scope.assetOwnerId(),
-          scope.revokedAgentIds(),
-          scope.revokedEnvironmentIds());
+          scope.scopeId(), scope.removedMemberId());
     };
   }
 
   public Selection select(RevokedDependencies dependencies) {
-    List<Long> environments =
-        both(dependencies.environmentAssets(), dependencies.environmentShares());
+    List<Long> environments = dependencies.environmentAssets();
     List<String> filters = new ArrayList<>();
     Map<String, Object> parameters = new HashMap<>();
     parameters.put("remoteIds", new SqlArrayValue("bigint", environments.toArray()));
@@ -217,8 +211,7 @@ public class HarnessRevocationQuery {
       filters.add("space_id = :space");
       parameters.put("space", dependencies.space());
     }
-    List<Long> agentIds =
-        new ArrayList<>(both(dependencies.agentAssets(), dependencies.agentShares()));
+    List<Long> agentIds = new ArrayList<>(dependencies.agentAssets());
     for (var edge : dependencies.edges()) {
       if (!agentIds.contains(edge.subagentId())) {
         agentIds.add(edge.subagentId());
@@ -271,9 +264,5 @@ public class HarnessRevocationQuery {
       }
     }
     return new Selection(Set.copyOf(roots), Set.copyOf(remoteExecutions));
-  }
-
-  private static List<Long> both(List<Long> first, List<Long> second) {
-    return Stream.concat(first.stream(), second.stream()).distinct().toList();
   }
 }

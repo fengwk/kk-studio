@@ -66,7 +66,9 @@ import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
+import fun.fengwk.kkstudio.platform.events.DirectShareRevoked;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent;
+import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent.AssetType;
 import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
 import fun.fengwk.kkstudio.platform.harness.access.RevokedDependencies;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.BuiltinActiveRoots;
@@ -607,8 +609,9 @@ class HarnessExecutionEligibilityPostgresTest {
     var dependencies =
         switch (kind) {
           case "ACTOR" -> RevokedDependencies.account(actor, List.of());
-          case "AGENT_SHARE" -> RevokedDependencies.space(
-              space, null, agentOwner, List.of(identity.agent().agentId()), List.of());
+          case "AGENT_SHARE" -> RevokedDependencies.share(
+              new DirectShareRevoked(
+                  AssetType.AGENT, identity.agent().agentId(), agentOwner, actor));
           case "ENVIRONMENT" -> RevokedDependencies.asset(true, environment);
           default -> throw new IllegalArgumentException(kind);
         };
@@ -682,12 +685,12 @@ class HarnessExecutionEligibilityPostgresTest {
                   agentOwner, parentAgent, List.of(agent.agentId()));
               case EARLIER_DELEGATION -> RevokedDependencies.delegation(
                   agentOwner, rootAgent, List.of(parentAgent));
-              case SPACE_MEMBER -> RevokedDependencies.space(
-                  space, actor, agentOwner, List.of(), List.of());
-              case SHARED_ROOT_AGENT -> RevokedDependencies.space(
-                  space, null, agentOwner, List.of(rootAgent), List.of());
-              case SHARED_ENVIRONMENT -> RevokedDependencies.space(
-                  space, null, environmentOwner, List.of(), List.of(environment));
+              case SPACE_MEMBER -> RevokedDependencies.space(space, actor);
+              case SHARED_ROOT_AGENT -> RevokedDependencies.share(
+                  new DirectShareRevoked(AssetType.AGENT, rootAgent, agentOwner, actor));
+              case SHARED_ENVIRONMENT -> RevokedDependencies.share(
+                  new DirectShareRevoked(
+                      AssetType.ENVIRONMENT, environment, environmentOwner, actor));
             });
 
     assertEquals(new HarnessRevocationQuery.Selection(Set.of(root), Set.of()), selection);
