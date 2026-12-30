@@ -14,6 +14,7 @@ import static org.mockito.Mockito.doAnswer;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -124,6 +125,7 @@ import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations;
 import fun.fengwk.kkstudio.platform.orchestration.RelayGrants;
 import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
 import fun.fengwk.kkstudio.web.environment.DaemonBinary;
+import fun.fengwk.kkstudio.web.environment.LspInteropFixture;
 
 import java.io.File;
 import java.io.IOException;
@@ -1399,55 +1401,80 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
         .verify(temp, this::openRealCli);
   }
 
-  // A model reaches language servers through kk-cli in its shell.
+  // Default probe: a shell's authorized kk-cli reaches an explicitly approved offline peer.
   @Test
-  void shellQueriesTheConfiguredLanguageServer(@TempDir Path temp) throws Exception {
-    URI studio = URI.create("http://127.0.0.1:" + port);
-    HttpClient http = HttpClient.newHttpClient();
-    var admin = accounts.login("kkstudio", PASSWORD);
+  void shellQueriesTheTrustedLocalLanguageServer(@TempDir Path temp) throws Exception {
     Path workdir = Files.createDirectory(temp.resolve("workspace"));
     Path source =
         Files.writeString(workdir.resolve("Sample.java"), "class Sample {\n  int a;\n}\n");
     Files.writeString(workdir.resolve("pom.xml"), "<project/>\n");
     Path queries = temp.resolve("queries");
-    Path script = temp.resolve("fake-language-server.mjs");
-    try (var resource = getClass().getResourceAsStream("environment/fake-language-server.mjs")) {
-      assertNotNull(resource);
-      Files.copy(resource, script);
-    }
-    Path launcher =
-        Files.writeString(
-            temp.resolve("jdtls"),
-            "#!/bin/sh\nexec "
-                + shellQuote(nodeExecutable().toString())
-                + " "
-                + shellQuote(script.toString())
-                + " "
-                + shellQuote(queries.toString())
-                + "\n");
-    assertTrue(launcher.toFile().setExecutable(true, true));
-    Path binary = buildLspFixtureDaemon(temp, launcher);
-    Environment environment = createEnvironment(http, studio, admin.token(), "shell-lsp");
-    Path cardRoot = temp.resolve("cards");
-    bind(http, studio, admin.token(), environment, binary, cardRoot, workdir);
+    Path launcher = offlineLspLauncher(temp, queries);
+    exerciseShellLsp(
+        temp,
+        workdir,
+        buildLspFixtureDaemon(temp, launcher),
+        null,
+        cli -> {
+          LspInteropFixture.assertServerStatus(cli, "jdtls", "SYSTEM");
+          assertEquals(
+              source.toRealPath() + ":2:7",
+              cli.run("lsp", "goto-definition", "Sample.java", "--line", "2", "--character", "7")
+                  .strip());
+          assertEquals(List.of("1:6"), Files.readAllLines(queries));
+        });
+  }
 
-    try (DaemonProcess daemon = startDaemon(binary, environment, cardRoot, workdir)) {
-      awaitCapabilities(environment.id(), EnvironmentCapabilityIds.PROCESS_EXEC.value(), "lsp");
-      Long space = chatSpaces.create(ADMIN_ID, "shell-lsp-" + UUID.randomUUID()).id();
-      Seed seed = seedRunningShell(environment.id().value(), space, workdir.toString());
-      claimToolWork(seed, environment.id().value());
+  @Test
+  @EnabledIfEnvironmentVariable(named = "KK_LOCALAGENT_PRODUCTION_TEST", matches = "1")
+  void shellQueriesTheManagedLanguageServer(@TempDir Path temp) throws Exception {
+    Path workdir = Files.createDirectory(temp.resolve("workspace"));
+    Path definition = LspInteropFixture.typeScriptWorkspace(workdir);
+    String nodePath = System.getenv("KK_LOCALAGENT_TEST_NODE");
+    assertNotNull(nodePath, "KK_LOCALAGENT_TEST_NODE is required for the managed runtime");
+    Path node = LspInteropFixture.bundleNode(temp, Path.of(nodePath));
+    Path binary = DaemonBinary.build(DaemonBinary.repositoryRoot(), temp.resolve("kk-cli"));
+    exerciseShellLsp(
+        temp,
+        workdir,
+        binary,
+        node,
+        cli -> LspInteropFixture.assertManagedTypeScript(definition, cli));
+  }
 
-      CapabilityOutcome outcome =
-          invokeCliProcessExec(
-              environment.id(),
-              binary,
-              workdir,
-              seed,
-              "lsp goto-definition Sample.java --line 2 --character 7");
+  @FunctionalInterface
+  private interface LspProbe {
+    void run(LspInteropFixture.AuthorizedCli cli) throws Exception;
+  }
 
-      assertFalse(outcome.error(), outcome.text());
-      assertEquals(source.toRealPath() + ":2:7", outcome.text().strip());
-      assertEquals(List.of("1:6"), Files.readAllLines(queries));
+  private void exerciseShellLsp(Path temp, Path workdir, Path binary, Path node, LspProbe probe)
+      throws Exception {
+    URI studio = URI.create("http://127.0.0.1:" + port);
+    try (HttpClient http = HttpClient.newHttpClient()) {
+      var admin = accounts.login("kkstudio", PASSWORD);
+      Environment environment = createEnvironment(http, studio, admin.token(), "shell-lsp");
+      Path cardRoot = temp.resolve("cards");
+      bind(http, studio, admin.token(), environment, binary, cardRoot, workdir);
+      if (node != null) {
+        LspInteropFixture.stageTypeScriptPackage(
+            DaemonBinary.repositoryRoot(), temp, cardRoot.resolve(selector(environment)), node);
+      }
+      try (DaemonProcess daemon = startDaemon(binary, environment, cardRoot, workdir)) {
+        awaitCapabilities(environment.id(), EnvironmentCapabilityIds.PROCESS_EXEC.value());
+        Long space = chatSpaces.create(ADMIN_ID, "shell-lsp-" + UUID.randomUUID()).id();
+        Seed seed = seedRunningShell(environment.id().value(), space, workdir.toString());
+        claimToolWork(seed, environment.id().value());
+        probe.run(
+            args -> {
+              String command =
+                  Arrays.stream(args)
+                      .map(EnvironmentExecProcessIntegrationTest::shellQuote)
+                      .collect(Collectors.joining(" "));
+              var outcome = invokeCliProcessExec(environment.id(), binary, workdir, seed, command);
+              assertFalse(outcome.error(), outcome.text());
+              return outcome.text();
+            });
+      }
     }
   }
 
@@ -1477,12 +1504,26 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
     return DaemonBinary.build(repo, temp.resolve("kk-cli"), overlay);
   }
 
-  private static Path nodeExecutable() {
-    return Arrays.stream(System.getenv("PATH").split(File.pathSeparator))
-        .map(directory -> Path.of(directory, "node"))
-        .filter(Files::isExecutable)
-        .findFirst()
-        .orElseThrow(() -> new IllegalStateException("node must be on PATH"));
+  private static Path offlineLspLauncher(Path temp, Path queries) throws IOException {
+    Path java = Path.of(System.getProperty("java.home"), "bin", "java").toRealPath();
+    String classpath =
+        Arrays.stream(System.getProperty("java.class.path").split(File.pathSeparator))
+            .map(entry -> Path.of(entry).toAbsolutePath().toString())
+            .collect(Collectors.joining(File.pathSeparator));
+    Path launcher =
+        Files.writeString(
+            temp.resolve("jdtls"),
+            "#!/bin/sh\nexec "
+                + shellQuote(java.toString())
+                + " -cp "
+                + shellQuote(classpath)
+                + " "
+                + LspInteropFixture.class.getName()
+                + " "
+                + shellQuote(queries.toString())
+                + "\n");
+    assertTrue(launcher.toFile().setExecutable(true, true));
+    return launcher;
   }
 
   @Test

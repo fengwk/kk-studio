@@ -73,6 +73,7 @@ import fun.fengwk.kkstudio.web.CopyStagingFiles;
 import fun.fengwk.kkstudio.web.MuxWebSocketTestClient;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.environment.DaemonBinary;
+import fun.fengwk.kkstudio.web.environment.LspInteropFixture;
 import fun.fengwk.kkstudio.web.events.ClientWebSocketHandler;
 import fun.fengwk.kkstudio.web.storage.StorageUploadTestSupport;
 import fun.fengwk.kkstudio.web.storage.WebStorageS3TestConfiguration;
@@ -84,7 +85,6 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.sql.Timestamp;
@@ -336,19 +336,15 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
   @Test
   void localTurnQueriesTheManagedLanguageServer(@TempDir Path files) throws Exception {
     Path workdir = Files.createDirectory(files.resolve("work"));
-    Files.writeString(workdir.resolve("tsconfig.json"), "{\"include\":[\"*.ts\"]}");
-    Path definition =
-        Files.writeString(
-            workdir.resolve("price.ts"), "export function price() { return 42; }\nprice();\n");
-    Path runtime = Files.createDirectories(files.resolve("distribution/runtime/code-server/lib"));
-    Files.copy(localAgentTestNode(), runtime.resolve("node"), StandardCopyOption.COPY_ATTRIBUTES);
+    Path definition = LspInteropFixture.typeScriptWorkspace(workdir);
+    Path node = LspInteropFixture.bundleNode(files.resolve("distribution"), localAgentTestNode());
     var fixture = registerLocalFixture("lsp-fixture");
     Long environment = fixture.environment();
     Path log = daemonLog(recordsDir(files), environment);
     Path repo = DaemonBinary.repositoryRoot();
     ProcessBuilder builder =
         prepareDaemon(repo, files, environment, fixture.token(), log, origin());
-    stageTypeScriptPackage(repo, files, daemonCard(files, environment), runtime.resolve("node"));
+    LspInteropFixture.stageTypeScriptPackage(repo, files, daemonCard(files, environment), node);
     Process daemon = builder.start();
     try {
       awaitReady(daemon, environment, log, "local-agent");
@@ -360,20 +356,13 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
       Path cli = files.resolve("distribution/kk-cli");
       Path authorization =
           workdir.resolve("fixture-cli-auth-" + activeNativeSession(turn) + ".json");
-      var listed = runAuthorizedCli(cli, workdir, authorization, "--json", "lsp", "list");
-      assertEquals(0, listed.exitCode());
-      var server =
-          json.readTree(listed.output())
-              .valueStream()
-              .filter(item -> "typescript-language-server".equals(item.required("ID").asString()))
-              .findFirst()
-              .orElseThrow();
-      assertEquals("MANAGED", server.required("Source").asString());
-      assertEquals("AVAILABLE", server.required("Status").asString());
-      var result =
-          runAuthorizedCli(
-              cli, workdir, authorization, "lsp", "goto-definition", "price.ts", "--line", "2");
-      assertEquals(new CliResult(0, definition.toRealPath() + ":1:17\n"), result);
+      LspInteropFixture.assertManagedTypeScript(
+          definition,
+          args -> {
+            var result = runAuthorizedCli(cli, workdir, authorization, args);
+            assertEquals(0, result.exitCode());
+            return result.output();
+          });
     } finally {
       workers.stop();
       stopDaemon(daemon);
@@ -2426,36 +2415,6 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
                     "log=" + log.toAbsolutePath()))
             + System.lineSeparator(),
         StandardCharsets.UTF_8);
-  }
-
-  private static void stageTypeScriptPackage(Path repo, Path files, Path card, Path node)
-      throws Exception {
-    var builder =
-        new ProcessBuilder(
-                System.getProperty("go.bin", "go"),
-                "test",
-                "-count=1",
-                "-timeout=5m",
-                "-run",
-                "^TestStageTypeScriptForLocalTurn$",
-                "./internal/lsp",
-                "-args",
-                "-lsp-local-turn-data-dir",
-                card.toString())
-            .directory(repo.resolve("environment").toFile())
-            .redirectErrorStream(true)
-            .redirectOutput(files.resolve("lsp-package.log").toFile());
-    builder.environment().put("KK_LSP_TEST_NODE", node.toString());
-    Process stage = builder.start();
-    try {
-      assertTrue(
-          stage.waitFor(6, TimeUnit.MINUTES), "managed TypeScript package staging timed out");
-      assertEquals(0, stage.exitValue(), "managed TypeScript package staging failed");
-    } finally {
-      if (stage.isAlive()) {
-        stage.destroyForcibly();
-      }
-    }
   }
 
   private Process launchDaemon(
