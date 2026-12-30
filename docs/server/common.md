@@ -1,6 +1,6 @@
 # Common
 
-[Common](../../server/common/pom.xml) 定义 Server 各模块共用的格式和校验规则。例如，资源引用格式正确只说明它能被解析；会话是否持有该文件、当前用户能否下载，仍由业务模块判断。Common 只依赖 JDK 和 Jackson 3，不保存业务状态。
+[Common](../../server/common/pom.xml) 定义 Server 各模块共用的格式和校验规则。例如，资源引用格式正确只说明它能被解析；文件凭据是否有效、当前请求能否下载，仍由业务模块判断。Common 只依赖 JDK 和 Jackson 3，不保存业务状态。
 
 ## 基础值类型与编码
 
@@ -8,8 +8,8 @@
 
 | 包 | 用途 | 核心契约 |
 | --- | --- | --- |
-| `id` | 统一 UUID 文本规范 | 只接受规范小写 UUID；`UuidOrder` 按大端无符号字节序比较，与 PostgreSQL 的锁定顺序一致 |
-| `number` | 避免前端 64 位整数精度丢失 | 规范无符号、无前导零的十进制 `long` 字符串解析与校验 |
+| `id` | 分配业务 ID，校验 UUID | `IdGenerator.nextId()` 返回正 `long`；请求键等 UUID 只接受规范小写文本，`UuidOrder` 按大端无符号字节序比较，与 PostgreSQL 的锁定顺序一致 |
+| `number` | 避免前端 64 位整数精度丢失 | 实体 ID 只接受 `1` 到 `9223372036854775807` 的规范十进制字符串，不带符号、空白和前导零；允许从零开始的版本、计数另行校验 |
 | `hash` | 校验内容摘要 | SHA-256 摘要必须是 64 个小写十六进制字符 |
 | `time` | 统一全仓时间精度 | 强制毫秒精度时钟与时间戳截断，与数据库 `timestamptz(3)` 一致 |
 | `uri` | 防止 URL 编码歧义 | 按 RFC 3986 unreserved 规则编码（空格编为 `%20`），同时安全用于路径段与查询参数 |
@@ -31,11 +31,11 @@
 
 - `mediaType` 必填，限 255 个 ASCII 字节，必须是无参数的小写 `type/subtype`，两部分均匹配 `[a-z0-9!#$&^_.+-]+`。
 - `name` 可省略；提供时不得为空白或含 ISO 控制字符，最多 512 个 UTF-8 字节。`size` 为非负 `long`，`sha256` 为 64 个小写十六进制字符，是否必填见下表。
-- `uri` 必填，限 128 KiB 的规范 ASCII，拒绝相对路径、大写 scheme、控制字符和反斜杠。百分号转义必须使用大写十六进制，不得编码 NUL、斜杠、反斜杠或 RFC 3986 非保留字符。文件与上传 ID 均为规范小写 UUID。
+- `uri` 必填，限 128 KiB 的规范 ASCII，拒绝相对路径、大写 scheme、控制字符和反斜杠。百分号转义必须使用大写十六进制，不得编码 NUL、斜杠、反斜杠或 RFC 3986 非保留字符。`fileToken` 为随机小写 UUID，`uploadId` 为正十进制业务 ID。
 
 | Scheme | 必填校验 | 语义与权限边界 |
 | --- | --- | --- |
-| `resource://files/<uuid>` | `size` + `sha256` | 对象存储中的正式持久 Blob；仅作定位标识，读取前须校验会话持有权限 |
+| `resource://files/<fileToken>` | `size` + `sha256` | 正式文件的读取凭据，不是 Blob ID。已登录用户或有效执行持完整链接可读，不依赖原会话权限；最后一条正式引用释放后凭据失效 |
 | `blob-upload:<uploadId>` | `size` + `sha256` | Daemon 直传对象存储后的瞬时上传引用，须经上传确认契约转为会话持有 |
 | `data` | `size` + `sha256`（解码 ≤ **64 KiB**） | 内联小数据；须以 `data:<mediaType>,` 或 `data:<mediaType>;base64,` 开头，解码后核对长度和摘要。非 Base64 正文仅允许非保留字符和 `/` 原样出现，其余字节须规范转义 |
 | `http` / `https` | `size` 与 `sha256` 可空 | host 非空且小写；显式端口限 1–65535 且不能是默认端口。禁止 userinfo、query、fragment 与 `.` / `..` 路径段。格式校验不提供 SSRF 防护 |

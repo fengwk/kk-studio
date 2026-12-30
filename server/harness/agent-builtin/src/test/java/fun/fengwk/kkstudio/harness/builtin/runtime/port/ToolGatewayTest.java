@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.tool.ToolApproval;
 import fun.fengwk.kkstudio.harness.api.tool.ToolApprovalDecision;
 import fun.fengwk.kkstudio.harness.api.tool.ToolEditReview;
@@ -27,6 +28,7 @@ import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.function.Consumer;
 
 /** ToolGateway public contract：preflight outcomes、admission certainty 与 value validation。 */
@@ -244,7 +246,19 @@ class ToolGatewayTest {
   /** 测试用的冻结上下文事实：Harness 在 admission 前随执行描述传入。 */
   private static ToolGateway.ExecutionScope scope(Long threadId) {
     return new ToolGateway.ExecutionScope(
-        threadId, id(195), TurnMediaCapabilities.NONE, null, id(197), ImageInputTier.P1080);
+        threadId,
+        id(195),
+        TurnMediaCapabilities.NONE,
+        new TurnIdentity(
+            id(196),
+            id(201),
+            id(202),
+            new TurnIdentity.AgentRef(id(203), id(201), "builtin"),
+            null,
+            List.of(),
+            0),
+        id(197),
+        ImageInputTier.P1080);
   }
 
   /** 测试显式提供的观察者，不代替生产登记实现。 */

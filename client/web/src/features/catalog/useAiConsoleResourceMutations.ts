@@ -1,56 +1,51 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { agentService } from '@/shared/api/agent-service'
 import { queryKeys } from '@/shared/lib/query-keys'
 import { useInvalidateMutation } from '@/shared/lib/useInvalidateMutation'
-import type {
-  AgentCreateDTO,
-  AgentUpdateDTO,
-  ModelCreateDTO,
-  ModelUpdateDTO,
-  ProviderCreateDTO,
-  ProviderUpdateDTO,
-} from '@/shared/api/generated/contracts'
+import type { ResourceSubmitPlan } from '@/features/catalog/ai-resource-editor-plan-types'
+
+async function saveResource(plan: ResourceSubmitPlan) {
+  switch (plan.kind) {
+    case 'provider':
+      return plan.mode === 'edit' ? agentService.updateProvider(plan.name, plan.data) : agentService.createProvider(plan.data)
+    case 'model':
+      return plan.mode === 'edit' ? agentService.updateModel(plan.name, plan.data) : agentService.createModel(plan.data)
+    case 'agent':
+      return plan.mode === 'edit' ? agentService.updateAgent(plan.id, plan.data) : agentService.createAgent(plan.data)
+  }
+}
+
+function savedResourceQueryKeys({ kind, mode }: ResourceSubmitPlan) {
+  switch (kind) {
+    case 'provider':
+      return mode === 'edit' ? [queryKeys.providers.list, queryKeys.models.list, queryKeys.agents.list] : [queryKeys.providers.list]
+    case 'model':
+      return mode === 'edit' ? [queryKeys.models.list, queryKeys.agents.list] : [queryKeys.models.list]
+    case 'agent':
+      return mode === 'edit' ? [queryKeys.agents.list, queryKeys.threads.all] : [queryKeys.agents.list]
+  }
+}
 
 export function useAiConsoleResourceMutations({
-  onResourceSaved,
   onDeleteCompleted,
   onDeleteError,
 }: {
-  onResourceSaved: () => void
   onDeleteCompleted: () => void
   onDeleteError: (error: unknown) => void
 }) {
-  const createProviderMutation = useInvalidateMutation({
-    mutationFn: (provider: ProviderCreateDTO) => agentService.createProvider(provider),
-    invalidateQueryKeys: [queryKeys.providers.list],
-    onSuccess: onResourceSaved,
-  })
-  const updateProviderMutation = useInvalidateMutation({
-    mutationFn: ({ name, data }: { name: string; data: ProviderUpdateDTO }) =>
-      agentService.updateProvider(name, data),
-    invalidateQueryKeys: [queryKeys.providers.list, queryKeys.models.list, queryKeys.agents.list],
-    onSuccess: onResourceSaved,
+  const queryClient = useQueryClient()
+  const saveMutation = useMutation({
+    mutationFn: saveResource,
+    // 即使编辑器已离开，已成功的写入仍需刷新目录。
+    onSuccess: async (_data, plan) => {
+      await Promise.all(savedResourceQueryKeys(plan).map((queryKey) => queryClient.invalidateQueries({ queryKey })))
+    },
   })
   const deleteProviderMutation = useInvalidateMutation({
     mutationFn: ({ name, expectedVersion }: { name: string; expectedVersion: string }) =>
       agentService.deleteProvider(name, expectedVersion),
     invalidateQueryKeys: [queryKeys.providers.list, queryKeys.models.list, queryKeys.agents.list],
     onSuccess: onDeleteCompleted,
-  })
-  const createModelMutation = useInvalidateMutation({
-    mutationFn: (model: ModelCreateDTO) => agentService.createModel(model),
-    invalidateQueryKeys: [queryKeys.models.list],
-    onSuccess: onResourceSaved,
-  })
-  const updateModelMutation = useInvalidateMutation({
-    mutationFn: ({
-      name,
-      data,
-    }: {
-      name: string
-      data: ModelUpdateDTO
-    }) => agentService.updateModel(name, data),
-    invalidateQueryKeys: [queryKeys.models.list, queryKeys.agents.list],
-    onSuccess: onResourceSaved,
   })
   const deleteModelMutation = useInvalidateMutation({
     mutationFn: ({
@@ -63,17 +58,6 @@ export function useAiConsoleResourceMutations({
     invalidateQueryKeys: [queryKeys.models.list, queryKeys.agents.list],
     onSuccess: onDeleteCompleted,
   })
-  const createAgentMutation = useInvalidateMutation({
-    mutationFn: (agent: AgentCreateDTO) => agentService.createAgent(agent),
-    invalidateQueryKeys: [queryKeys.agents.list],
-    onSuccess: onResourceSaved,
-  })
-  const updateAgentMutation = useInvalidateMutation({
-    mutationFn: ({ id, data }: { id: string; data: AgentUpdateDTO }) =>
-      agentService.updateAgent(id, data),
-    invalidateQueryKeys: [queryKeys.agents.list, queryKeys.threads.all],
-    onSuccess: onResourceSaved,
-  })
   const deleteAgentMutation = useInvalidateMutation({
     mutationFn: ({ id, expectedVersion }: { id: string; expectedVersion: string }) =>
       agentService.deleteAgent(id, expectedVersion),
@@ -82,31 +66,18 @@ export function useAiConsoleResourceMutations({
   })
 
   return {
-    resourceMutationError:
-      createProviderMutation.error || updateProviderMutation.error ||
-      createModelMutation.error || updateModelMutation.error ||
-      createAgentMutation.error || updateAgentMutation.error,
     providerDeletePending: deleteProviderMutation.isPending,
     modelDeletePending: deleteModelMutation.isPending,
     agentDeletePending: deleteAgentMutation.isPending,
-    resourceEditorPending:
-      createProviderMutation.isPending || updateProviderMutation.isPending ||
-      createModelMutation.isPending || updateModelMutation.isPending ||
-      createAgentMutation.isPending || updateAgentMutation.isPending,
+    resourceEditorPending: saveMutation.isPending,
     deleteConfirmPending: deleteProviderMutation.isPending || deleteModelMutation.isPending || deleteAgentMutation.isPending,
-    createProvider: (data: ProviderCreateDTO) => createProviderMutation.mutate(data),
-    updateProvider: (name: string, data: ProviderUpdateDTO) =>
-      updateProviderMutation.mutate({ name, data }),
+    saveResource: saveMutation.mutate,
+    // 切换编辑器只解除观察，不取消写入。旧写入不再触发本次调用的界面回调。
+    detachResourceSave: saveMutation.reset,
     deleteProvider: (name: string, expectedVersion: string) =>
       deleteProviderMutation.mutate({ name, expectedVersion }, { onError: onDeleteError }),
-    createModel: (data: ModelCreateDTO) => createModelMutation.mutate(data),
-    updateModel: (name: string, data: ModelUpdateDTO) =>
-      updateModelMutation.mutate({ name, data }),
     deleteModel: (name: string, expectedVersion: string) =>
       deleteModelMutation.mutate({ name, expectedVersion }, { onError: onDeleteError }),
-    createAgent: (data: AgentCreateDTO) => createAgentMutation.mutate(data),
-    updateAgent: (id: string, data: AgentUpdateDTO) =>
-      updateAgentMutation.mutate({ id, data }),
     deleteAgent: (id: string, expectedVersion: string) =>
       deleteAgentMutation.mutate({ id, expectedVersion }, { onError: onDeleteError }),
   }

@@ -118,6 +118,9 @@ class LocalTurnStartRejectionPostgresIntegrationTest extends WebPostgresTestSupp
     peerBuilder.redirectErrorStream(true).redirectOutput(peerLog.toFile());
     peerBuilder
         .environment()
+        .put("DAEMON_REGISTRATION_DEPLOYMENT_ID", noise.deploymentId().toString());
+    peerBuilder
+        .environment()
         .putAll(
             Map.of(
                 "DAEMON_REGISTRATION_TEST_MODE", mode,

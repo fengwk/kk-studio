@@ -43,11 +43,12 @@ func TestExecutionControlPeer(t *testing.T) {
 	if err := native.EnsurePrivateDirectory(data); err != nil {
 		t.Fatal(err)
 	}
-	initial, err := config.LoadCardConfig(data, distribution, environment, e2eDeploymentID, "https://studio.example", "studio-test-key")
+	deployment := os.Getenv("KK_EXECUTION_TEST_DEPLOYMENT_ID")
+	initial, err := config.LoadCardConfig(data, distribution, environment, deployment, "https://studio.example", "studio-test-key")
 	if err != nil {
 		t.Fatal(err)
 	}
-	storage, err := temp.Open(data, e2eDeploymentID, environment)
+	storage, err := temp.Open(data, deployment, environment)
 	if err != nil {
 		t.Fatal(err)
 	}

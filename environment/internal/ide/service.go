@@ -133,7 +133,9 @@ func NewService(cfg config.DaemonConfig, processes native.Supervisor, options Se
 	}
 	manager := options.Manager
 	if manager == nil {
-		manager = NewCodeServerManager(cfg, processes, BridgeCredentials{URL: bridge.URL, Token: bridge.Secret})
+		manager = NewCodeServerManager(cfg, processes, BridgeCredentials{
+			URL: bridge.URL, Token: bridge.Secret, DocumentsToken: bridge.documentsSecret,
+		})
 	}
 	scheduler := options.Scheduler
 	if scheduler == nil {

@@ -65,14 +65,21 @@ class LocalProjectionScaleTest {
       for (int i = 0; i < 10; i++) {
         tool(step, i, 256 * 1024);
       }
+      boolean continues = step < 200;
       accept(
-          new LocalStepFrame.Step("e", ++seq, step, true, null, null, null, null, null, null, null),
+          new LocalStepFrame.Step(
+              "e", ++seq, step, continues, null, null, null, null, null, null, null),
           256 * 1024);
-      assertNull(checkpoint.openStep());
+      if (continues) {
+        assertNull(checkpoint.openStep());
+      } else {
+        assertNotNull(checkpoint.pendingClose());
+      }
     }
     accept(
         new LocalStepFrame.Ended("e", ++seq, new LocalStepFrame.Outcome("completed", null, null)),
         256 * 1024);
+    assertNull(checkpoint.openStep());
     assertEquals(401, actions);
     assertEquals(2000, tools);
     assertTrue(checkpoint.toJson().toString().length() < 2048);

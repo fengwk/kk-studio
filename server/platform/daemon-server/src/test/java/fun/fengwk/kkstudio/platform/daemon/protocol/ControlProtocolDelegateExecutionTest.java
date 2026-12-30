@@ -1,6 +1,6 @@
 package fun.fengwk.kkstudio.platform.daemon.protocol;
 
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
@@ -8,443 +8,318 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 
 class ControlProtocolDelegateExecutionTest {
-  private static final String ID1 = "11111111-1111-4111-8111-111111111111";
-  private static final String ID2 = "22222222-2222-4222-8222-222222222222";
-  private static final String ID3 = "33333333-3333-4333-8333-333333333333";
-  private static final String ID4 = "44444444-4444-4444-8444-444444444444";
+  private static final String ID = "9007199254740993";
+  private static final String OTHER = "9223372036854775807";
+  private static final String KEY = "11111111-1111-4111-8111-111111111111";
 
   @Test
-  void acceptsCanonicalDelegateAndWorkspaceArguments() {
-    assertValid("workspace.inspect", "--thread", ID1);
-    assertValid("workspace.checkpoint", "--entry", ID2, "--thread", ID1);
-    assertValid("workspace.diff", "--thread", ID1, "--from", ID2, "--to", ID3);
-    assertValid(
-        "session.create",
-        "--key",
-        ID1,
-        "--agent",
-        ID2,
-        "--environment",
-        ID3,
-        "--title",
-        "Task",
-        "--message",
-        "line one\nline two",
-        "--workspace-mode",
-        "MANAGED");
-    assertValid(
-        "session.create",
-        "--key",
-        ID1,
-        "--agent",
-        ID2,
-        "--environment",
-        ID3,
-        "--title",
-        "Task",
-        "--message",
-        "body",
-        "--workspace-mode",
-        "EXISTING",
-        "--cwd",
-        "C:\\work");
-    assertValid(
-        "session.create",
-        "--key",
-        ID1,
-        "--agent",
-        ID2,
-        "--environment",
-        ID3,
-        "--title",
-        "Task",
-        "--message",
-        "body",
-        "--cwd",
-        "/work",
-        "--workspace-mode",
-        "EXISTING");
-    assertValid(
-        "thread.branch",
-        "--key",
-        ID1,
-        "--thread",
-        ID2,
-        "--agent",
-        ID3,
-        "--title",
-        "T",
-        "--message",
-        "M",
-        "--head",
-        ID4);
-    assertValid(
-        "thread.branch",
-        "--key",
-        ID1,
-        "--thread",
-        ID2,
-        "--agent",
-        ID3,
-        "--title",
-        "T",
-        "--message",
-        "M",
-        "--entry",
-        ID4);
-    assertValid(
-        "thread.send",
-        "--key",
-        ID1,
-        "--thread",
-        ID2,
-        "--message",
-        "M",
-        "--head",
-        ID3,
-        "--agent",
-        ID4);
-    assertValid("thread.send", "--key", ID1, "--thread", ID2, "--message", "M", "--control", ID3);
-    assertValid("thread.stop", "--key", ID1, "--thread", ID2, "--control", ID3);
-    assertValid("thread.wait", "--thread", ID1, "--sequence", "1");
-    assertValid("thread.wait", "--thread", ID1, "--sequence", "4", "--timeout", "0");
-    assertValid("thread.wait", "--thread", ID1, "--sequence", "4", "--timeout", "15");
-    assertValid(
-        "thread.send", "--key", ID1, "--thread", ID2, "--message", "a\r\n\tb\n", "--control", ID3);
+  void acceptsSubjectFirstArgumentsAndWriteKeys() {
+    var invocations =
+        List.of(
+            call("workspace.inspect"),
+            call("workspace.inspect", ID),
+            call("workspace.checkpoint", "--entry", OTHER),
+            call("workspace.diff", ID, "--to", OTHER, "--from", "4"),
+            call(
+                "session.create",
+                "--agent",
+                ID,
+                "--environment",
+                "4",
+                "--key",
+                KEY,
+                "--title",
+                "Title",
+                "--workspace-mode",
+                "MANAGED",
+                "--parent",
+                "root"),
+            call(
+                "session.fork",
+                ID,
+                "--at",
+                OTHER,
+                "--environment",
+                "4",
+                "--key",
+                KEY,
+                "--title",
+                "Title",
+                "--workspace-mode",
+                "EXISTING",
+                "--cwd",
+                "C:\\work"),
+            call(
+                "thread.branch",
+                ID,
+                "--at",
+                OTHER,
+                "--name",
+                "Alternative",
+                "--key",
+                KEY,
+                "--message",
+                "a\r\nb\tc"),
+            call("thread.send", ID, "--key", KEY, "--message", "--literal", "--control", OTHER),
+            call(
+                "thread.send",
+                ID,
+                "--key",
+                KEY,
+                "--message",
+                "a\nb",
+                "--head",
+                OTHER,
+                "--agent",
+                "4",
+                "--attachments",
+                "1,2"),
+            call("thread.stop", ID, "--key", KEY, "--control", OTHER),
+            call("thread.wait", ID, "--key", KEY, "--timeout", "0"),
+            call("thread.wait", ID, "--key", KEY, "--timeout", "15"),
+            call("thread.approve", ID, "--interaction", OTHER, "--key", KEY),
+            call(
+                "thread.answer",
+                ID,
+                "--interaction",
+                OTHER,
+                "--key",
+                KEY,
+                "--answers",
+                "{\"answers\":[]}"),
+            call(
+                "thread.answer",
+                ID,
+                "--answers",
+                "{\"answers\":{}}",
+                "--key",
+                KEY,
+                "--interaction",
+                OTHER),
+            call("schedule.modify", ID, "--expect-version", "0", "--message", "a\nb"));
+    for (Envelope envelope : invocations) {
+      assertEquals(
+          envelope, ControlProtocolCodec.decodeBinary(ControlProtocolCodec.encodeBinary(envelope)));
+    }
   }
 
   @Test
-  void rejectsMalformedOrAmbiguousDelegateArguments() {
-    List<List<String>> invalid =
+  void rejectsLegacyNamesAndMalformedOrAmbiguousArguments() {
+    var invocations =
         List.of(
-            List.of("workspace.inspect", "--thread", "bad"),
-            List.of("workspace.inspect", "--thread", ID1, "--thread", ID1),
-            List.of("workspace.checkpoint", "--thread", ID1),
-            List.of("workspace.diff", "--thread", ID1, "--from", ID2),
-            List.of(
+            call("env.list"),
+            call("session.history"),
+            call("thread.execute-unregistered"),
+            call("space.show", "--json"),
+            call("workspace.inspect", "--thread", ID),
+            call("workspace.inspect", KEY),
+            call("workspace.inspect", "01"),
+            call("workspace.inspect", "9223372036854775808"),
+            call("workspace.checkpoint", ID, "--entry", OTHER, "--entry", "4"),
+            call("workspace.checkpoint", ID),
+            call("workspace.diff", ID, "--from", OTHER),
+            call("workspace.diff", ID, "--from", OTHER, "--to", "4", "extra"),
+            call(
                 "session.create",
-                "--key",
-                ID1,
                 "--agent",
-                ID2,
+                ID,
                 "--environment",
-                ID3,
+                "4",
                 "--title",
                 "T",
-                "--message",
-                "M"),
-            List.of(
-                "session.create",
-                "--key",
-                ID1,
-                "--agent",
-                ID2,
-                "--environment",
-                ID3,
-                "--title",
-                "T",
-                "--message",
-                "M",
-                "--cwd",
-                "/work"),
-            List.of(
-                "session.create",
-                "--key",
-                ID1,
-                "--agent",
-                ID2,
-                "--environment",
-                ID3,
-                "--title",
-                "T",
-                "--message",
-                "M",
                 "--workspace-mode",
-                "managed"),
-            List.of(
+                "MANAGED"),
+            call(
                 "session.create",
-                "--key",
-                ID1,
                 "--agent",
-                ID2,
+                KEY,
                 "--environment",
-                ID3,
+                "4",
+                "--key",
+                KEY,
                 "--title",
                 "T",
-                "--message",
-                "M",
                 "--workspace-mode",
-                "OTHER"),
-            List.of(
+                "MANAGED"),
+            call(
                 "session.create",
-                "--key",
-                ID1,
                 "--agent",
-                ID2,
+                ID,
                 "--environment",
-                ID3,
+                "4",
+                "--key",
+                KEY,
                 "--title",
-                "T",
-                "--message",
-                "M",
+                " ",
                 "--workspace-mode",
-                ""),
-            List.of(
+                "MANAGED"),
+            call(
                 "session.create",
-                "--key",
-                ID1,
                 "--agent",
-                ID2,
+                ID,
                 "--environment",
-                ID3,
+                "4",
+                "--key",
+                KEY,
                 "--title",
                 "T",
+                "--workspace-mode",
+                "MANAGED",
                 "--message",
-                "M",
+                "legacy"),
+            call(
+                "session.create",
+                "--agent",
+                ID,
+                "--environment",
+                "4",
+                "--key",
+                KEY,
+                "--title",
+                "T",
                 "--workspace-mode",
                 "MANAGED",
                 "--cwd",
                 "/work"),
-            List.of(
+            call(
                 "session.create",
-                "--key",
-                ID1,
                 "--agent",
-                ID2,
+                ID,
                 "--environment",
-                ID3,
+                "4",
+                "--key",
+                KEY,
                 "--title",
                 "T",
-                "--message",
-                "M",
-                "--workspace-mode",
-                "MANAGED",
-                "--cwd",
-                ""),
-            List.of(
-                "session.create",
-                "--key",
-                ID1,
-                "--agent",
-                ID2,
-                "--environment",
-                ID3,
-                "--title",
-                "T",
-                "--message",
-                "M",
                 "--workspace-mode",
                 "EXISTING"),
-            List.of(
+            call(
                 "session.create",
-                "--key",
-                ID1,
                 "--agent",
-                ID2,
+                ID,
                 "--environment",
-                ID3,
+                "4",
+                "--key",
+                KEY,
                 "--title",
                 "T",
-                "--message",
-                "M",
                 "--workspace-mode",
                 "EXISTING",
                 "--cwd",
                 "relative"),
-            List.of(
-                "session.create",
-                "--key",
-                ID1,
-                "--agent",
-                ID2,
-                "--environment",
-                ID3,
-                "--title",
-                " ",
-                "--message",
-                "M",
-                "--workspace-mode",
-                "MANAGED"),
-            List.of(
-                "session.create",
-                "--key",
-                ID1,
-                "--agent",
-                ID2,
-                "--environment",
-                ID3,
-                "--title",
-                "T",
-                "--message",
-                "M",
-                "--workspace-mode",
-                "MANAGED",
-                "--head",
-                ID4),
-            List.of(
+            call("thread.branch", ID, "--at", OTHER, "--name", "Name", "--key", KEY),
+            call(
                 "thread.branch",
-                "--key",
-                ID1,
-                "--thread",
-                ID2,
-                "--agent",
-                ID3,
-                "--title",
-                "T",
-                "--message",
-                "M",
-                "--head",
-                ID4,
-                "--use-current-files",
-                "true"),
-            List.of(
-                "thread.branch",
-                "--key",
-                ID1,
-                "--thread",
-                ID2,
-                "--agent",
-                ID3,
-                "--title",
-                "T",
-                "--message",
-                "M",
+                ID,
                 "--entry",
-                ID4,
-                "--use-current-files",
-                "true"),
-            List.of(
-                "thread.branch",
+                OTHER,
+                "--name",
+                "Name",
                 "--key",
-                ID1,
-                "--thread",
-                ID2,
-                "--agent",
-                ID3,
-                "--title",
-                "T",
+                KEY,
                 "--message",
-                "M",
-                "--head",
-                ID4,
-                "--use-current-files",
-                "false"),
-            List.of(
-                "thread.branch",
-                "--key",
-                ID1,
-                "--thread",
-                ID2,
-                "--agent",
-                ID3,
-                "--title",
-                "T",
-                "--message",
-                "M",
-                "--use-current-files",
-                "true"),
-            List.of(
-                "thread.branch",
-                "--key",
-                ID1,
-                "--thread",
-                ID2,
-                "--agent",
-                ID3,
-                "--title",
-                "T",
-                "--message",
-                "M",
-                "--head",
-                ID4,
-                "--use-current-files"),
-            List.of(
-                "thread.branch",
-                "--key",
-                ID1,
-                "--thread",
-                ID2,
-                "--agent",
-                ID3,
-                "--title",
-                "T",
-                "--message",
-                "M",
-                "--head",
-                ID1,
-                "--entry",
-                ID2),
-            List.of("thread.send", "--key", ID1, "--thread", ID2, "--message", "M", "--head", ID3),
-            List.of(
+                "M"),
+            call("thread.send", ID, "--key", KEY, "--message", "M", "--head", OTHER),
+            call(
                 "thread.send",
+                ID,
                 "--key",
-                ID1,
-                "--thread",
-                ID2,
-                "--message",
-                "M",
-                "--control",
-                ID3,
-                "--agent",
-                ID4),
-            List.of("thread.stop", "--key", ID1, "--thread", ID2),
-            List.of("thread.wait", "--thread", ID1, "--sequence", "-1"),
-            List.of("thread.wait", "--thread", ID1, "--sequence", "0"),
-            List.of("thread.wait", "--thread", ID1, "--sequence", "1", "--timeout", "16"),
-            List.of("thread.wait", "--thread", ID1, "--sequence", "1", "--timeout", "-1"),
-            List.of(
-                "session.create",
-                "--key",
-                ID1,
-                "--agent",
-                ID2,
-                "--environment",
-                ID3,
-                "--title",
-                "a\nb",
-                "--message",
-                "M",
-                "--workspace-mode",
-                "MANAGED"),
-            List.of(
-                "thread.branch",
-                "--key",
-                ID1,
-                "--thread",
-                ID2,
-                "--agent",
-                ID3,
-                "--title",
-                "T",
+                KEY,
                 "--message",
                 "M",
                 "--head",
-                ID4 + "\t"),
-            List.of("thread.wait", "--thread", ID1, "--sequence", "1", "--entry", ID2));
-    for (List<String> entry : invalid) {
-      String operation = entry.getFirst();
-      String[] args = entry.subList(1, entry.size()).toArray(String[]::new);
-      Envelope envelope = call(operation, args);
+                OTHER,
+                "--agent",
+                "4",
+                "--control",
+                OTHER),
+            call("thread.send", ID, "--key", KEY, "--message", "a\nb\u0000c", "--control", OTHER),
+            call("thread.stop", ID, "--key", KEY),
+            call("thread.wait", "--thread", ID, "--sequence", "1"),
+            call("thread.wait", ID, "--key", KEY, "--timeout", "-1"),
+            call("thread.wait", ID, "--key", KEY, "--timeout", "16"),
+            call("thread.history", "--from", ID, "--around", OTHER),
+            call("thread.history", "--detail", "false"),
+            call("thread.history", "--limit", "101"),
+            call(
+                "group.move",
+                ID,
+                "--to",
+                "root",
+                "--expect-parent",
+                OTHER,
+                "--before",
+                "4",
+                "--after",
+                "5"),
+            call("thread.approve", ID, "--interaction", OTHER),
+            call("thread.deny", ID, "--interaction", OTHER, "--key", ID),
+            call("thread.decline", ID, "--interaction", OTHER),
+            call("thread.answer", ID, "--interaction", OTHER, "--answers", "{\"answers\":[]}"),
+            call(
+                "thread.answer",
+                ID,
+                "--interaction",
+                OTHER,
+                "--key",
+                KEY,
+                "--answers",
+                "{\"a\":1,\"a\":2}"),
+            call(
+                "thread.answer",
+                ID,
+                "--interaction",
+                OTHER,
+                "--key",
+                KEY,
+                "--answers",
+                "{\"answers\":null}"),
+            call("schedule.modify", ID, "--expect-version", "0"),
+            call("schedule.modify", ID, "--expect-version", "0", "--target", "CONTINUE"));
+    for (Envelope envelope : invocations) {
       assertThrows(
           ControlProtocolException.class,
           () -> ControlProtocolValidator.validate(envelope),
-          operation + " " + entry);
+          () -> envelope.getExecutionCall().toString());
     }
   }
 
-  private static void assertValid(String operation, String... args) {
-    Envelope envelope = call(operation, args);
-    assertDoesNotThrow(
-        () ->
-            ControlProtocolValidator.validate(
-                ControlProtocolCodec.decodeBinary(ControlProtocolCodec.encodeBinary(envelope))));
+  @Test
+  void preservesEnvironmentReceiptAndResourceUriShapes() {
+    String uri = "resource://files/" + KEY;
+    for (Envelope envelope :
+        List.of(
+            call("env.exec", "start", KEY, ID, "C:\\work"),
+            call("env.exec", "status", ID),
+            call("env.exec", "not-started", KEY),
+            call("env.cp", "start", KEY, ID, OTHER, "/from", "/to"),
+            call("env.cp", "status", KEY),
+            call("env.cp", "publish-local", OTHER),
+            call("resource.download", uri))) {
+      assertEquals(
+          envelope, ControlProtocolCodec.decodeBinary(ControlProtocolCodec.encodeBinary(envelope)));
+    }
+    for (Envelope envelope :
+        List.of(
+            call("env.exec", "start", ID, OTHER, "/work"),
+            call("env.exec", "start", KEY, ID, "relative"),
+            call("env.exec", "status", "0"),
+            call("env.exec", "relocate", ID),
+            call("env.exec", "publish-local", ID),
+            call("env.cp", "start", KEY, ID, ID, "/from", "/to"),
+            call("env.cp", "not-started", KEY, "extra"),
+            call("env.cp", "publish-local", KEY),
+            call("resource.download", "resource://files/" + ID),
+            call("resource.download", uri + "/extra"))) {
+      assertThrows(
+          ControlProtocolException.class,
+          () -> ControlProtocolValidator.validate(envelope),
+          () -> envelope.getExecutionCall().toString());
+    }
   }
 
   private static Envelope call(String operation, String... args) {
-    return Envelope.newBuilder()
-        .setMessageType(MessageType.EXECUTION_CALL)
-        .setEnvironmentId(ControlProtocolFixtures.ENVIRONMENT_ID)
-        .setInvocationId(ControlProtocolFixtures.INVOCATION_ID)
+    return ControlProtocolFixtures.executionCallEnvelope().toBuilder()
         .setExecutionCall(
             ExecutionCall.newBuilder()
                 .setExecution(

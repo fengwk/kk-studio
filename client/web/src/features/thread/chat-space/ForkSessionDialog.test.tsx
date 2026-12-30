@@ -10,11 +10,10 @@ import { setLocale } from '@/shared/i18n'
 import { ForkSessionDialog } from './ForkSessionDialog'
 
 const userId = '1'
-const sourceSpace: ChatSpaceDTO = { id: 'source', title: 'Source', version: '1', treeVersion: '1' }
+const sourceSpace: ChatSpaceDTO = { id: 'source', title: 'Source', version: '1' }
 const parentGroupId = '16'
 const nestedGroupId = '17'
 const spaceTree: ChatSpaceTreeDTO = {
-  treeVersion: '1',
   groups: [
     { id: parentGroupId, parentId: null, name: 'Work', position: 0 },
     { id: nestedGroupId, parentId: parentGroupId, name: 'Specs', position: 0 },
@@ -33,10 +32,9 @@ const spaceTree: ChatSpaceTreeDTO = {
     },
   ],
 }
-/** The event stream is one version ahead of the HTTP tree: another member just created a folder. */
+/** The live directory includes a folder that is missing from the older HTTP snapshot. */
 const streamedTree: ChatSpaceTreeDTO = {
   ...spaceTree,
-  treeVersion: '2',
   groups: [...spaceTree.groups, { id: '18', parentId: null, name: 'Fresh', position: 1 }],
 }
 const offlineEnvironment = testChatSpaceEnvironment({
@@ -68,7 +66,7 @@ function renderDialog(cwd = '/work/source', environmentId = offlineEnvironment.i
     if (url.pathname.endsWith('/workspace-capability')) return Response.json({ available: true })
     if (url.pathname === `/api/chat-spaces/${sourceSpace.id}/forks` && init?.method === 'POST') {
       submittedBodies.push(JSON.parse(String(init.body)))
-      return Response.json({ sessionId: 'created-session', threadId: 'created-thread', treeVersion: '2' })
+      return Response.json({ sessionId: 'created-session', threadId: 'created-thread' })
     }
     throw new Error(`Unexpected request: ${init?.method ?? 'GET'} ${url.pathname}`)
   })

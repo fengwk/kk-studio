@@ -8,6 +8,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
@@ -26,7 +27,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
-import fun.fengwk.kkstudio.platform.harness.response.HarnessResponseCatalog;
+import fun.fengwk.kkstudio.platform.harness.store.PublicThreadHistoryQuery;
 
 import java.time.Instant;
 import java.util.List;
@@ -134,23 +135,23 @@ class ExecutionThreadStatusOperationTest {
     when(access.visiblePlacement(ACTOR, other.sessionId()))
         .thenReturn(Optional.of(new Placement(nextId(), ENV, "/work")));
 
-    var catalog = mock(HarnessResponseCatalog.class);
+    var query = mock(PublicThreadHistoryQuery.class);
     var history =
-        new ExecutionSessionHistoryOperation(
-            new ExecutionSessionHistory(runtimes, access), catalog, JSON);
+        new ExecutionThreadHistoryOperation(
+            new ExecutionSessionHistory(runtimes, access), query, JSON);
     Long revoked = nextId();
     when(runtime.findThreadState(revoked))
         .thenReturn(Optional.of(thread(revoked, nextId(), null, ThreadKind.USER, nextId())));
     for (Long hidden : List.of(subId, foreign, revoked, nextId())) {
       assertThat(operation.execute(execution, List.of(hidden.toString())).getErrorCode())
           .isEqualTo(ExecutionErrorCode.EXECUTION_FORBIDDEN);
-      var response = history.execute(execution, List.of("--thread", hidden.toString()));
+      var response = history.execute(execution, List.of(hidden.toString()));
       assertThat(response.getErrorCode()).isEqualTo(ExecutionErrorCode.EXECUTION_FORBIDDEN);
       assertThat(response.hasResultJson()).isFalse();
     }
     verify(runtime, never()).getThreadStatuses(any());
     verify(runtime, never()).getThreadHistory(any());
-    verify(catalog, never()).lookup(any(), any(), any());
+    verifyNoInteractions(query);
   }
 
   @Test

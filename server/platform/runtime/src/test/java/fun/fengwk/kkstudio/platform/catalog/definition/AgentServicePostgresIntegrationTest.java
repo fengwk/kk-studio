@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.catalog.definition;
 
+import static fun.fengwk.kkstudio.platform.testing.TestDirectTools.noPlugins;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -106,7 +107,8 @@ class AgentServicePostgresIntegrationTest {
             new AgentReferenceResolver(repository),
             new ModelRepository(jdbcClient),
             new ModelRuntimeConfigParser(mapper),
-            new AgentConfigValidator(new HarnessCatalog(List.of())),
+            new AgentConfigValidator(
+                new HarnessCatalog(List.of()), noPlugins(new HarnessCatalog(List.of()))),
             new AgentAccessQuery(jdbcClient),
             mock(SharedAssetUsageQuery.class),
             new EnvironmentRepository(jdbcClient, mock(EnvironmentChangeNotifier.class)),

@@ -41,7 +41,7 @@ class LexicalTargetPathTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"C:foo", "C:", "\\foo", ""})
+  @ValueSource(strings = {"C:foo", "C:two\nlines", "C:", "\\foo", ""})
   void rejectsAmbiguousOrEmptyPaths(String path) {
     assertThrows(IllegalArgumentException.class, () -> LexicalTargetPath.resolve("C:/repo", path));
   }
@@ -99,6 +99,15 @@ class LexicalTargetPathTest {
     String path = LexicalTargetPath.resolve("/demo", "draft\\notes/./title\\");
     assertEquals("/demo/draft\\notes/title\\", path);
     assertEquals("demo/draft\\notes/title\\", LexicalTargetPath.permissionCoordinate(path));
+  }
+
+  @Test
+  void repeatedUnixRootSlashesPreserveTheResolvedPermissionTarget() {
+    String raw = "///demo/draft\\notes/./";
+    String resolved = LexicalTargetPath.resolve("/workspace", raw);
+    assertEquals("/demo/draft\\notes/", resolved);
+    assertEquals(
+        LexicalTargetPath.permissionTarget(resolved), LexicalTargetPath.permissionTarget(raw));
   }
 
   @Test

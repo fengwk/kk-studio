@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.task;
 
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
@@ -18,7 +17,7 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import java.util.Objects;
 import java.util.Optional;
 
-/** Rechecks a tool call against the current Agent's allowed tools in the prepare transaction. */
+/** Rechecks execution access and the current Agent's allowed tools. */
 @Component
 public class CatalogToolExecutionAuthorization implements ToolExecutionAuthorization {
 
@@ -32,7 +31,7 @@ public class CatalogToolExecutionAuthorization implements ToolExecutionAuthoriza
   }
 
   @Override
-  @Transactional(propagation = Propagation.MANDATORY, readOnly = true)
+  @Transactional(readOnly = true)
   public Optional<ToolInvocationError> check(TurnIdentity identity, ToolInvocationRequest request) {
     if (spaceAccess.revoked(identity)) {
       return Optional.of(denied(request));

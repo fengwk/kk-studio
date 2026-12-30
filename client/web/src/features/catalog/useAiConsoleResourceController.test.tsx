@@ -279,9 +279,9 @@ describe('useAiConsoleResourceController', () => {
     )
   })
 
-  it('keeps existing field errors when a later API failure maps to the general field', async () => {
+  it('keeps newer validation and field feedback when a save of the previous draft fails', async () => {
     const user = userEvent.setup()
-    renderHarness()
+    const { queryClient } = renderHarness()
     await ready()
 
     let rejectUpdate!: (reason?: unknown) => void
@@ -307,10 +307,8 @@ describe('useAiConsoleResourceController', () => {
     act(() => {
       rejectUpdate(new ApiError('Conflict', 409, 'duplicate', undefined, undefined, 'provider name already exists: p'))
     })
-    await waitFor(() => {
-      expect(screen.getByTestId('form-error')).toHaveTextContent('提供商名称已存在')
-    })
-    // 在途 API 失败只更新总错误，不覆盖刚产生的 name 字段错误。
+    await waitFor(() => expect(queryClient.isMutating()).toBe(0))
+    expect(screen.getByTestId('form-error')).toHaveTextContent('请填写提供商名称')
     expect(screen.getByTestId('field-error')).toHaveTextContent('请填写名称')
   })
 
@@ -343,7 +341,7 @@ describe('useAiConsoleResourceController', () => {
     })
   })
 
-  it('maps a rejected Error and restores it when the resource modal reopens', async () => {
+  it('shows a network failure only until the resource editor closes', async () => {
     const user = userEvent.setup()
     renderHarness()
     await ready()
@@ -359,10 +357,75 @@ describe('useAiConsoleResourceController', () => {
 
     await user.click(screen.getByRole('button', { name: 'close-resource' }))
     expect(screen.getByTestId('modal-open')).toHaveTextContent('closed')
+    expect(screen.getByTestId('form-error')).toBeEmptyDOMElement()
     await user.click(screen.getByRole('button', { name: 'open-provider' }))
-    await waitFor(() => {
-      expect(screen.getByTestId('form-error')).toHaveTextContent('网络异常')
-    })
+    expect(screen.getByTestId('form-error')).toBeEmptyDOMElement()
+  })
+
+  it('ignores a late failure from the closed editor even after a different resource has failed', async () => {
+    const user = userEvent.setup()
+    const { queryClient } = renderHarness()
+    await ready()
+
+    let rejectUpdate!: (reason: unknown) => void
+    vi.mocked(agentService.updateProvider).mockImplementationOnce(() => new Promise((_resolve, reject) => {
+      rejectUpdate = reject
+    }))
+    await user.click(screen.getByRole('button', { name: 'open-provider' }))
+    await user.click(screen.getByRole('button', { name: 'submit' }))
+    await waitFor(() => expect(agentService.updateProvider).toHaveBeenCalled())
+
+    await user.click(screen.getByRole('button', { name: 'close-resource' }))
+    await user.click(screen.getByRole('button', { name: 'open-model' }))
+    await user.type(screen.getByTestId('model-name'), '-new-draft')
+    expect(screen.getByTestId('save-pending')).toHaveTextContent('idle')
+    vi.mocked(agentService.updateModel).mockRejectedValueOnce('model write rejected')
+    await user.click(screen.getByRole('button', { name: 'submit' }))
+    await waitFor(() => expect(screen.getByTestId('form-error')).toHaveTextContent('保存失败，请检查表单后重试'))
+
+    act(() => rejectUpdate(new ApiError('Failed to fetch', undefined, 'network_error')))
+    await waitFor(() => expect(queryClient.isMutating()).toBe(0))
+    expect(screen.getByTestId('form-error')).toHaveTextContent('保存失败，请检查表单后重试')
+    expect(screen.getByTestId('model-name')).toHaveValue('acceptance-stub-new-draft')
+  })
+
+  it.each(['switch tab', 'edit draft'] as const)('keeps newer input on a late save success: %s', async (change) => {
+    const user = userEvent.setup()
+    const { queryClient } = renderHarness()
+    await ready()
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
+
+    let resolveCreate!: (value: SingleModelDTO) => void
+    vi.mocked(agentService.createModel).mockImplementationOnce(() => new Promise((resolve) => {
+      resolveCreate = resolve
+    }))
+    await user.click(screen.getByRole('button', { name: 'create-model' }))
+    if (change === 'switch tab') {
+      await user.click(screen.getByRole('button', { name: 'switch-model-group' }))
+      await user.type(screen.getByTestId('model-group-name'), 'group-draft')
+      await user.click(screen.getByRole('button', { name: 'switch-model' }))
+    }
+    await user.type(screen.getByTestId('model-name'), 'pending-model')
+    await user.type(screen.getByTestId('model-id'), 'pending-id')
+    await user.click(screen.getByRole('button', { name: 'select-standard-cache' }))
+    await user.click(screen.getByRole('button', { name: 'submit' }))
+    await waitFor(() => expect(agentService.createModel).toHaveBeenCalled())
+
+    if (change === 'switch tab') {
+      await user.click(screen.getByRole('button', { name: 'switch-model-group' }))
+    } else {
+      await user.type(screen.getByTestId('model-name'), '-new-edit')
+    }
+
+    act(() => resolveCreate(currentModel))
+    await waitFor(() => expect(queryClient.isMutating()).toBe(0))
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.models.list })
+    expect(screen.getByTestId('modal-open')).toHaveTextContent('open')
+    if (change === 'switch tab') {
+      expect(screen.getByTestId('model-group-name')).toHaveValue('group-draft')
+    } else {
+      expect(screen.getByTestId('model-name')).toHaveValue('pending-model-new-edit')
+    }
   })
 
   it('maps a rejected string to the generic form error', async () => {
@@ -533,6 +596,7 @@ function ResourceControllerHarness() {
     <div>
       <div data-testid="ready">{ready ? 'ready' : 'loading'}</div>
       <div data-testid="modal-open">{modal ? 'open' : 'closed'}</div>
+      <div data-testid="save-pending">{editor.pending ? 'pending' : 'idle'}</div>
       <div data-testid="form-error">{formError}</div>
       <div data-testid="field-error">{errorField}</div>
       <button type="button" onClick={() => editor.onClose()}>

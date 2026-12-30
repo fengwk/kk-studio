@@ -354,8 +354,8 @@ class AgentMutationBetweenModelCallsPostgresIntegrationTest extends WebPostgresT
         threadId);
     assertLastTurnEnd(threadId, TurnEndOutcome.COMPLETED);
     assertEquals(5, gateway.calls());
-    String large = modelId.toString();
-    String small = smallModelId.toString();
+    Long large = modelId;
+    Long small = smallModelId;
     assertEquals(
         List.of(large, large, large, large, small),
         gateway.requests().stream().map(request -> request.model().modelRef()).toList());
@@ -420,8 +420,8 @@ class AgentMutationBetweenModelCallsPostgresIntegrationTest extends WebPostgresT
     assertLastTurnEnd(threadId, TurnEndOutcome.COMPLETED);
     assertEquals(3, gateway.calls());
     List<ProviderRequest> requests = gateway.requests();
-    String large = modelId.toString();
-    String small = smallModelId.toString();
+    Long large = modelId;
+    Long small = smallModelId;
     assertEquals(large, requests.get(0).model().modelRef());
     assertTrue(requests.get(0).systemInstruction().contains("initial prompt"));
     assertEquals(large, requests.get(1).model().modelRef());

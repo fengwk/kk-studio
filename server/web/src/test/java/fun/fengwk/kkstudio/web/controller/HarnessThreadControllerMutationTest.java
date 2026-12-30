@@ -20,6 +20,7 @@ import fun.fengwk.kkstudio.harness.api.StopResult;
 import fun.fengwk.kkstudio.harness.api.TurnStopCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobCancelReason;
+import fun.fengwk.kkstudio.harness.api.job.JobSource;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.thread.CancelledThreadInput;
 import fun.fengwk.kkstudio.harness.api.thread.StoppedThreadReceipt;
@@ -28,9 +29,12 @@ import fun.fengwk.kkstudio.platformtest.harness.HarnessRuntimeTestFixtures;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 /** Thread 人工写端点：abandon、compact、yolo、stop 与执行根守卫。 */
 class HarnessThreadControllerMutationTest extends HarnessThreadControllerTestSupport {
+
+  private static final UUID STOP_REQUEST_ID = new UUID(0, 9);
 
   /** 意图：放弃执行确认严格解析字符串版本并返回最新快照，不限制目标必须为执行根。 */
   @Test
@@ -234,40 +238,53 @@ class HarnessThreadControllerMutationTest extends HarnessThreadControllerTestSup
   }
 
   @Test
-  void cancelJobAcceptsOnlyCanonicalControlId() throws Exception {
+  void cancelNativeJobRequiresSourceAndCanonicalControlId() throws Exception {
     String controlId = "9007199254740993";
     String path = "/api/harness/threads/" + idText(1) + "/jobs/job-1/cancel";
     for (String invalid :
-        List.of("null", "\"not-a-uuid\"", "\"" + controlId.toUpperCase() + "\"")) {
+        List.of("null", controlId, "\"not-a-number\"", "\"0" + controlId + "\"")) {
       mockMvc
           .perform(
               post(path)
                   .contentType(MediaType.APPLICATION_JSON)
-                  .content("{\"controlId\":" + invalid + "}"))
+                  .content("{\"source\":\"NATIVE\",\"controlId\":" + invalid + "}"))
           .andExpect(status().isBadRequest());
     }
-    verifyNoInteractions(runtime);
-
     mockMvc
         .perform(
             post(path)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"controlId\":\"" + controlId + "\"}"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.detail").value("source must not be null"));
+    verifyNoInteractions(runtime, visibility);
+
+    mockMvc
+        .perform(
+            post(path)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"source\":\"NATIVE\",\"controlId\":\"" + controlId + "\"}"))
         .andExpect(status().isNoContent());
 
-    verify(runtime).cancelJob(id(1), "job-1", PRINCIPAL.userId(), Long.valueOf(controlId));
+    var order = inOrder(visibility, runtime);
+    order.verify(visibility).requireThread(PRINCIPAL, id(1));
+    order
+        .verify(runtime)
+        .cancelJob(id(1), JobSource.NATIVE, "job-1", PRINCIPAL.userId(), Long.valueOf(controlId));
   }
 
   /** Thread control writes require the active turn's current Chat Space authorization. */
   @Test
   void yoloAndStopAreRejectedWhenTurnAuthorizationIsRevoked() throws Exception {
     Long child = id(7);
+    Long root = id(1);
+    when(runtime.findRootThreadId(child)).thenReturn(Optional.of(root));
     doThrow(DomainException.conflict("TURN_AUTHORIZATION_CHANGED", "revoked"))
         .when(turnAuthorization)
         .lockActive(PRINCIPAL.userId(), child, activeTurn);
     doThrow(DomainException.conflict("TURN_AUTHORIZATION_CHANGED", "revoked"))
         .when(turnAuthorization)
-        .lockActiveForStop(PRINCIPAL.userId(), child, activeTurn);
+        .lockActiveForStop(PRINCIPAL.userId(), root, activeTurn);
 
     mockMvc
         .perform(
@@ -283,12 +300,12 @@ class HarnessThreadControllerMutationTest extends HarnessThreadControllerTestSup
                     "{\"controlId\":\""
                         + idText(500)
                         + "\",\"stopRequestId\":\""
-                        + idText(9)
+                        + STOP_REQUEST_ID
                         + "\",\"expectedVersion\":\"3\"}"))
         .andExpect(status().isConflict());
 
     verify(turnAuthorization).lockActive(PRINCIPAL.userId(), child, activeTurn);
-    verify(turnAuthorization).lockActiveForStop(PRINCIPAL.userId(), child, activeTurn);
+    verify(turnAuthorization).lockActiveForStop(PRINCIPAL.userId(), root, activeTurn);
     verify(runtime, never()).setTurnYolo(child, id(500), PRINCIPAL.userId(), true);
     verify(runtime, never()).stopTurn(any(TurnStopCommand.class));
   }
@@ -313,7 +330,7 @@ class HarnessThreadControllerMutationTest extends HarnessThreadControllerTestSup
                   .content(
                       prefix
                           + ",\"stopRequestId\":\""
-                          + idText(9)
+                          + STOP_REQUEST_ID
                           + "\",\"expectedVersion\":\"3\"}"))
           .andExpect(status().isBadRequest());
       mockMvc
@@ -326,7 +343,7 @@ class HarnessThreadControllerMutationTest extends HarnessThreadControllerTestSup
           .perform(
               post("/api/harness/threads/" + idText(1) + "/jobs/job-1/cancel")
                   .contentType(MediaType.APPLICATION_JSON)
-                  .content(prefix + "}"))
+                  .content(prefix + ",\"source\":\"NATIVE\"}"))
           .andExpect(status().isBadRequest());
       mockMvc
           .perform(
@@ -337,7 +354,10 @@ class HarnessThreadControllerMutationTest extends HarnessThreadControllerTestSup
                       + "/approval")
                   .contentType(MediaType.APPLICATION_JSON)
                   .content(
-                      prefix + ",\"decision\":\"ALLOW\",\"decisionId\":\"" + idText(8) + "\"}"))
+                      prefix
+                          + ",\"decision\":\"ALLOW\",\"decisionId\":\""
+                          + new UUID(0, 8)
+                          + "\"}"))
           .andExpect(status().isBadRequest());
     }
 
@@ -347,6 +367,8 @@ class HarnessThreadControllerMutationTest extends HarnessThreadControllerTestSup
   /** 意图：验证 POST stop 返回聚合回执与可恢复草稿，且回读权威快照。 */
   @Test
   void stopReturnsAggregatedReceiptAndCancelledInputs() throws Exception {
+    UUID inputKey = new UUID(0, 50);
+    when(runtime.findRootThreadId(id(1))).thenReturn(Optional.of(id(1)));
     when(runtime.stopTurn(any(TurnStopCommand.class)))
         .thenReturn(
             new StopResult(
@@ -355,17 +377,17 @@ class HarnessThreadControllerMutationTest extends HarnessThreadControllerTestSup
                 List.of(
                     new StoppedThreadReceipt(
                         id(1),
-                        id(9),
+                        STOP_REQUEST_ID,
                         id(6),
                         2,
                         List.of(
                             new CancelledThreadInput(
                                 1L,
-                                id(50),
+                                inputKey,
                                 new UserMessageCommandPayload(AgentMessage.user("hello")))),
                         JobCancelReason.USER,
-                        null,
-                        null))));
+                        PRINCIPAL.userId(),
+                        id(500)))));
     when(runtime.getCurrentThreadSnapshot(id(1)))
         .thenReturn(HarnessRuntimeTestFixtures.idleSnapshot());
     mockMvc
@@ -376,22 +398,24 @@ class HarnessThreadControllerMutationTest extends HarnessThreadControllerTestSup
                     "{\"controlId\":\""
                         + idText(500)
                         + "\",\"stopRequestId\":\""
-                        + idText(9)
+                        + STOP_REQUEST_ID
                         + "\",\"expectedVersion\":\"3\"}"))
         .andExpect(status().isAccepted())
         .andExpect(jsonPath("$.status").value("STOPPED"))
         .andExpect(jsonPath("$.stoppedThreads[0].threadId").value(idText(1)))
-        .andExpect(jsonPath("$.stoppedThreads[0].stopRequestId").value(idText(9)))
+        .andExpect(jsonPath("$.stoppedThreads[0].stopRequestId").value(STOP_REQUEST_ID.toString()))
         .andExpect(jsonPath("$.stoppedThreads[0].stopBoundaryEntryId").value(idText(6)))
         .andExpect(jsonPath("$.stoppedThreads[0].cancelledCommandCount").value(2))
         .andExpect(jsonPath("$.stoppedThreads[0].cancelledInputs[0].sequence").value("1"))
         .andExpect(
-            jsonPath("$.stoppedThreads[0].cancelledInputs[0].idempotencyKey").value(idText(50)))
+            jsonPath("$.stoppedThreads[0].cancelledInputs[0].idempotencyKey")
+                .value(inputKey.toString()))
         .andExpect(jsonPath("$.stoppedThreads[0].cancelledInputs[0].type").value("USER_MESSAGE"))
         .andExpect(
             jsonPath("$.stoppedThreads[0].cancelledInputs[0].payload.message.contents[0].text")
                 .value("hello"));
     verify(turnAuthorization).lockActiveForStop(PRINCIPAL.userId(), id(1), activeTurn);
-    verify(runtime).stopTurn(any(TurnStopCommand.class));
+    verify(runtime)
+        .stopTurn(new TurnStopCommand(id(1), PRINCIPAL.userId(), id(500), STOP_REQUEST_ID, 3L));
   }
 }

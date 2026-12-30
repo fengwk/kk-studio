@@ -18,6 +18,7 @@ import fun.fengwk.kkstudio.harness.tool.ToolContribution;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
+import fun.fengwk.kkstudio.platform.catalog.tool.DirectPluginToolCatalog;
 import fun.fengwk.kkstudio.platform.environment.Environment;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
@@ -46,14 +47,17 @@ public final class DatabaseAgentTurnContextResolver {
   private final HarnessCatalog harnessCatalog;
   private final AgentPromptComposer promptComposer;
   private final EnvironmentRepository environments;
+  private final DirectPluginToolCatalog directTools;
 
   public DatabaseAgentTurnContextResolver(
       HarnessCatalog harnessCatalog,
       AgentPromptComposer promptComposer,
-      EnvironmentRepository environments) {
+      EnvironmentRepository environments,
+      DirectPluginToolCatalog directTools) {
     this.harnessCatalog = Objects.requireNonNull(harnessCatalog, "harnessCatalog");
     this.promptComposer = Objects.requireNonNull(promptComposer, "promptComposer");
     this.environments = Objects.requireNonNull(environments, "environments");
+    this.directTools = Objects.requireNonNull(directTools, "directTools");
   }
 
   public AgentTurnContext resolve(
@@ -95,7 +99,8 @@ public final class DatabaseAgentTurnContextResolver {
                 environment, prepared.collaboration().architecture(), placement.cwd());
     HostAgentContext hostContext = prepared == null ? HostAgentContext.EMPTY : prepared.host();
     List<ToolBinding> toolBindings =
-        planTools(agent.tools(), !subagentBindings.isEmpty(), environment, placement);
+        planTools(
+            identity.actorId(), agent.tools(), !subagentBindings.isEmpty(), environment, placement);
     Map<String, String> systemSections =
         composeSections(
             new AgentPromptInput(
@@ -219,11 +224,13 @@ public final class DatabaseAgentTurnContextResolver {
   }
 
   private List<ToolBinding> planTools(
+      Long actor,
       List<String> tools,
       boolean hasSubagents,
       CurrentEnvironmentContext environment,
       TurnIdentity.Placement placement) {
     List<String> names = AgentTools.withDerived(tools, hasSubagents);
+    var direct = directTools.select(actor, names);
     var seen = new HashSet<String>();
     List<ToolBinding> bindings = new ArrayList<>(names.size());
     EnvironmentId environmentId =
@@ -233,16 +240,24 @@ public final class DatabaseAgentTurnContextResolver {
       if (toolName == null || toolName.isBlank()) {
         throw rejection("invalid agent tool name: " + toolName);
       }
+      if (!seen.add(toolName)) {
+        throw rejection("duplicate agent tool name: " + toolName);
+      }
       ToolContribution contribution = harnessCatalog.findTool(toolName).orElse(null);
       if (contribution == null) {
-        throw rejection("tool not found: " + toolName);
+        if (direct.conflicts().contains(toolName)) {
+          throw rejection("ambiguous direct tool: " + toolName);
+        }
+        var entry = direct.tools().get(toolName);
+        if (entry == null) {
+          throw rejection("tool not found: " + toolName);
+        }
+        bindings.add(entry.binding());
+        continue;
       }
       if (contribution.definition().visibility() != ToolVisibility.SELECTABLE
           && tools.contains(toolName)) {
         throw rejection("internal tool cannot be selected by an Agent: " + toolName);
-      }
-      if (!seen.add(toolName)) {
-        throw rejection("duplicate agent tool name: " + toolName);
       }
       EnvironmentSupport environmentSupport =
           contribution.tool().requirements().environmentSupport();

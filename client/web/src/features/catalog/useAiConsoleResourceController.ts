@@ -1,5 +1,5 @@
 import { formatAgentLabel } from '@/shared/lib/agent-label'
-import type { FormEventHandler } from 'react'
+import { useRef, type FormEventHandler } from 'react'
 import { buildResourceSubmitPlan } from '@/features/catalog/ai-resource-editor-submit-plans'
 import { validateResourceDraft } from '@/features/catalog/ai-resource-form-validation'
 import { useAiConsoleResourceMutations } from '@/features/catalog/useAiConsoleResourceMutations'
@@ -8,7 +8,6 @@ import {
   type AiConsoleResourceQueryEnabled,
 } from '@/features/catalog/useAiConsoleResourceQueries'
 import { useResourceDeleteConfirm, useResourceFormErrors } from '@/features/catalog/ai-resource-editor-state'
-import { useResourceMutationError } from '@/features/catalog/useResourceMutationError'
 import { selectedDefaultVariant } from '@/features/catalog/ai-model-form-rules'
 import { useI18n } from '@/shared/i18n'
 import { useResourceEditorNavigation } from '@/features/catalog/useResourceEditorNavigation'
@@ -50,16 +49,18 @@ export function useAiConsoleResourceController(
     skills: capabilityDirectory(queries.skills),
   }
 
-  const navigation = useResourceEditorNavigation()
-  const { resourceModal, drafts, closeResourceModal } = navigation
-  const errors = useResourceFormErrors(resourceModal)
+  const errors = useResourceFormErrors()
+  const draftRevision = useRef(0)
   const deleteConfirmState = useResourceDeleteConfirm()
-
   const mutations = useAiConsoleResourceMutations({
-    onResourceSaved: closeResourceModal,
     onDeleteCompleted: deleteConfirmState.closeDeleteConfirm,
     onDeleteError: deleteConfirmState.failDelete,
   })
+  const navigation = useResourceEditorNavigation(() => {
+    mutations.detachResourceSave()
+    errors.clear()
+  })
+  const { resourceModal, drafts, closeResourceModal } = navigation
 
   // A directory that arrives late can supply a default, but never replaces a draft identity.
   const modelDraft = {
@@ -71,46 +72,16 @@ export function useAiConsoleResourceController(
     ? { ...drafts.agentDraft, defaultModelId: models[0]?.id ?? '' }
     : drafts.agentDraft
 
-  useResourceMutationError({
-    modal: resourceModal,
-    mutationError: mutations.resourceMutationError,
-    showFailure: errors.showFailure,
-  })
-
-  function submitPlan(plan: ReturnType<typeof buildResourceSubmitPlan>) {
-    if (plan.kind === 'provider') {
-      if (plan.mode === 'edit') {
-        mutations.updateProvider(plan.name, plan.data)
-      } else {
-        mutations.createProvider(plan.data)
-      }
-      return
-    }
-    if (plan.kind === 'model') {
-      if (plan.mode === 'edit') {
-        mutations.updateModel(plan.name, plan.data)
-      } else {
-        mutations.createModel(plan.data)
-      }
-      return
-    }
-    if (plan.mode === 'edit') {
-      mutations.updateAgent(plan.id, plan.data)
-    } else {
-      mutations.createAgent(plan.data)
-    }
-  }
-
   const submitResource: FormEventHandler<HTMLFormElement> = (event) => {
     event.preventDefault()
     if (!resourceModal) {
       return
     }
+    const revision = ++draftRevision.current
     const effectiveDrafts = { providerDraft: drafts.providerDraft, modelDraft, modelGroupDraft: drafts.modelGroupDraft, agentDraft }
     const validation = validateResourceDraft(resourceModal, effectiveDrafts, agents)
     if (!validation.ok) {
-      errors.setFormError(validation.message)
-      errors.setFieldErrors(validation.fields)
+      errors.setFeedback({ message: validation.message, fields: validation.fields })
       return
     }
     if (resourceModal.mode === 'create') {
@@ -120,18 +91,30 @@ export function useAiConsoleResourceController(
           !models.some(model => model.id === agentDraft.defaultModelId) ? 'defaultModelId' : undefined
       if (missingField) {
         const message = t(missingField === 'providerName' ? 'ai.catalog.validation.provider' : 'ai.catalog.validation.agentModel')
-        errors.setFormError(message)
-        errors.setFieldErrors({ [missingField]: message })
+        errors.setFeedback({ message, fields: { [missingField]: message } })
         return
       }
     }
     errors.clear()
-    submitPlan(buildResourceSubmitPlan(resourceModal, effectiveDrafts))
+    mutations.saveResource(buildResourceSubmitPlan(resourceModal, effectiveDrafts), {
+      // 表单在保存期间仍可编辑；响应只能更新它所提交的草稿。
+      onSuccess: () => {
+        if (draftRevision.current === revision) {
+          closeResourceModal()
+        }
+      },
+      onError: (error) => {
+        if (draftRevision.current === revision) {
+          errors.setFeedback({ error })
+        }
+      },
+    })
   }
 
   /** 编辑草稿时清空上一条校验错误：错误只在提交后成立。 */
   function draftChangeHandler<T>(apply: (draft: T) => void) {
     return (draft: T) => {
+      draftRevision.current++
       errors.clear()
       apply(draft)
     }
@@ -170,7 +153,6 @@ export function useAiConsoleResourceController(
   return {
     queries,
     resources,
-    resourceMutationError: mutations.resourceMutationError,
     deletePending: {
       provider: mutations.providerDeletePending,
       model: mutations.modelDeletePending,

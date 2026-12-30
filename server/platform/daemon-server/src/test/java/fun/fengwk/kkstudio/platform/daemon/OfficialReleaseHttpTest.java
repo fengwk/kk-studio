@@ -6,10 +6,33 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /** 意图：官方发布传输只接受 HTTPS 官方 GitHub 主机，其它方案/主机（含形似 githubusercontent 的伪造域）必须被拒绝， 避免受管更新被重定向到任意地址。 */
 class OfficialReleaseHttpTest {
+
+  @Test
+  void closesNonOkBodyWithoutReadingIt() throws IOException {
+    AtomicBoolean closed = new AtomicBoolean();
+    InputStream body =
+        new InputStream() {
+          @Override
+          public int read() {
+            throw new AssertionError("non-200 body must not be read");
+          }
+
+          @Override
+          public void close() {
+            closed.set(true);
+          }
+        };
+
+    assertTrue(OfficialReleaseHttp.readResponse(404, body, 1024).isEmpty());
+    assertTrue(closed.get());
+  }
 
   @Test
   void allowsOfficialHttpsHosts() {

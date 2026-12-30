@@ -40,7 +40,7 @@ func dialDocuments(t *testing.T, b *Bridge, opened *protocol.IdeResult) *websock
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	conn, _, err := websocket.Dial(ctx, documentURL(b, opened.GetViewId(), opened.GetBindingEpoch()), &websocket.DialOptions{
-		HTTPHeader: http.Header{"Authorization": {"Bearer " + b.Secret}},
+		HTTPHeader: http.Header{"Authorization": {"Bearer " + b.documentsSecret}},
 	})
 	if err != nil {
 		t.Fatal("could not connect to managed documents")
@@ -101,8 +101,31 @@ func TestDocumentBridgeHandshakeAndFrameBoundaries(t *testing.T) {
 	f := newExpiryFixture(t)
 	opened, _ := f.openRoot()
 	endpoint := documentURL(f.bridge, opened.GetViewId(), opened.GetBindingEpoch())
-	auth := http.Header{"Authorization": {"Bearer " + f.bridge.Secret}}
+	auth := http.Header{"Authorization": {"Bearer " + f.bridge.documentsSecret}}
 	requireDocumentHandshake(t, endpoint, nil, http.StatusUnauthorized)
+	requireDocumentHandshake(t, endpoint, http.Header{"Authorization": {"Bearer " + f.bridge.Secret}}, http.StatusUnauthorized)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for _, route := range []struct{ method, path string }{
+		{http.MethodGet, "/bridge/stream"},
+		{http.MethodPost, "/bridge/result"},
+		{http.MethodPost, "/bridge/documents"},
+		{http.MethodGet, "/missing"},
+	} {
+		req, err := http.NewRequestWithContext(ctx, route.method, f.bridge.URL+route.path, nil)
+		if err != nil {
+			t.Fatal("could not construct Bridge route test request")
+		}
+		req.Header = auth.Clone()
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal("could not reach the loopback Bridge")
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("document credential was not rejected by %s %s: HTTP %d", route.method, route.path, resp.StatusCode)
+		}
+	}
 	requireDocumentHandshake(t, endpoint+"&bindingEpoch=1", auth, http.StatusBadRequest)
 	requireDocumentHandshake(t, endpoint, http.Header{"Authorization": auth["Authorization"], "Origin": {f.bridge.URL}}, http.StatusForbidden)
 	// Bridge assignment alone (for the legacy host stream) is not Service authorization.
@@ -180,7 +203,7 @@ func TestDocumentBridgeSharesDraftAcrossViewsAndFencesReleasedEpoch(t *testing.T
 	}
 	requireDocumentDisconnected(t, old)
 	requireDocumentDisconnected(t, parallel)
-	auth := http.Header{"Authorization": {"Bearer " + f.bridge.Secret}}
+	auth := http.Header{"Authorization": {"Bearer " + f.bridge.documentsSecret}}
 	requireDocumentHandshake(t, documentURL(f.bridge, opened.GetViewId(), opened.GetBindingEpoch()), auth, http.StatusGone)
 	if list := documentRoundTrip(t, other, map[string]any{"id": "list", "op": "list"}); !list.OK || len(list.Paths) != 1 || list.Paths[0] != edit.Document.Path {
 		t.Fatal("old binding release affected the sibling or discarded the draft")
@@ -228,7 +251,7 @@ func TestDocumentBridgeFencesLiveSocketsWhileRebinding(t *testing.T) {
 		}
 		requireDocumentDisconnected(t, old)
 		requireDocumentHandshake(t, documentURL(f.bridge, opened.GetViewId(), opened.GetBindingEpoch()),
-			http.Header{"Authorization": {"Bearer " + f.bridge.Secret}}, http.StatusGone)
+			http.Header{"Authorization": {"Bearer " + f.bridge.documentsSecret}}, http.StatusGone)
 	}()
 	select {
 	case rebound := <-result:
@@ -262,7 +285,7 @@ func TestDocumentBridgeRevocationDoesNotWaitForViewCleanup(t *testing.T) {
 		}()
 		requireDocumentDisconnected(t, conn)
 		requireDocumentHandshake(t, documentURL(f.bridge, opened.GetViewId(), opened.GetBindingEpoch()),
-			http.Header{"Authorization": {"Bearer " + f.bridge.Secret}}, http.StatusGone)
+			http.Header{"Authorization": {"Bearer " + f.bridge.documentsSecret}}, http.StatusGone)
 	}()
 	select {
 	case reply := <-result:
@@ -291,7 +314,7 @@ func TestDocumentBridgeBindingExpiresBeforeDeferredCleanup(t *testing.T) {
 	if f.service.GetViewState(opened.GetViewId()).GetState() != protocol.IdeViewState_OPEN {
 		t.Fatal("authority deadline also closed the deferred view")
 	}
-	requireDocumentHandshake(t, documentURL(f.bridge, opened.GetViewId(), opened.GetBindingEpoch()), http.Header{"Authorization": {"Bearer " + f.bridge.Secret}}, http.StatusGone)
+	requireDocumentHandshake(t, documentURL(f.bridge, opened.GetViewId(), opened.GetBindingEpoch()), http.Header{"Authorization": {"Bearer " + f.bridge.documentsSecret}}, http.StatusGone)
 }
 
 func TestDocumentBridgeProtectsPrivatePathsAndAllowsManagedWorktree(t *testing.T) {

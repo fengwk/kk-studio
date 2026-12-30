@@ -377,7 +377,7 @@ class EnvironmentSkillRefreshPostgresIntegrationTest extends WebPostgresTestSupp
     erinHome = environment(erin, "erin-home", true);
 
     Long providerId = nextId();
-    bobModel = UUID.randomUUID();
+    bobModel = nextId();
     jdbc.update(
         "insert into provider(id,owner_user_id,name,kind)"
             + " values (?,?,'bob-provider','openai')",

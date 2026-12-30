@@ -28,7 +28,7 @@ vi.mock('@/features/thread/runtime/interactions/InteractionCardBody', () => ({
 }))
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } })
-const space = { id: 'other-space', title: 'Other space', version: '1', treeVersion: '1' }
+const space = { id: 'other-space', title: 'Other space', version: '1' }
 const thread = (threadId: string, status: string, outcome: 'COMPLETED' | 'FAILED' | 'STOPPED' | 'CANCELLED' | null = null) => ({
   threadId, name: threadId, status,
   chatSpaceId: space.id, chatSpaceName: space.title,

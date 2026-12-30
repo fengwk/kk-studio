@@ -92,7 +92,9 @@ class SnowflakeIdConfigurationTest {
             CREATE TABLE snowflake_id_worker (
                 worker_id smallint PRIMARY KEY CHECK (worker_id BETWEEN 0 AND 255),
                 owner_token uuid,
-                until_ms bigint NOT NULL DEFAULT 0 CHECK (until_ms >= 0)
+                until_ms bigint NOT NULL DEFAULT 0 CHECK (until_ms >= 0),
+                created_at timestamptz(3) NOT NULL DEFAULT current_timestamp,
+                updated_at timestamptz(3) NOT NULL DEFAULT current_timestamp
             )
             """);
         statement.execute("INSERT INTO snowflake_id_worker(worker_id) VALUES (0)");

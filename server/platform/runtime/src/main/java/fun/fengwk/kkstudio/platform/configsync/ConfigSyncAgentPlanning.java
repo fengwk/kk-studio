@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.platform.configsync;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.tool.HarnessCatalog;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
+import fun.fengwk.kkstudio.platform.catalog.tool.DirectPluginToolCatalog.Discovery;
 import fun.fengwk.kkstudio.platform.configsync.BuiltinConfigSyncAdapter.VariantIssue;
 import fun.fengwk.kkstudio.platform.configsync.ConfigSyncParser.AgentSpec;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
@@ -26,11 +27,10 @@ final class ConfigSyncAgentPlanning {
       Set<String> availableModelKeys,
       Set<String> availableEnvironmentNames,
       HarnessCatalog toolCatalog,
+      Discovery directTools,
       List<ConfigSyncSkipped> skipped,
       List<ConfigSyncRef> imported) {
-    Set<String> skippedAgents = new LinkedHashSet<>();
-    ConfigSyncSkippedNames.of(skipped, ConfigSyncKind.AGENTS)
-        .forEach(key -> skippedAgents.add(ConfigSyncRefs.nameKey(ConfigSyncKind.AGENTS, key)));
+    Set<String> skippedAgents = ConfigSyncSkippedNames.keys(skipped, ConfigSyncKind.AGENTS);
     Set<String> agentPool = new LinkedHashSet<>();
     for (var agent : snapshot.agents()) {
       if (snapshot.agentAvailable(agent)
@@ -42,7 +42,8 @@ final class ConfigSyncAgentPlanning {
     candidates.forEach(
         spec -> agentPool.add(ConfigSyncRefs.nameKey(ConfigSyncKind.AGENTS, spec.key())));
     AgentDependencies dependencies =
-        new AgentDependencies(availableModelKeys, availableEnvironmentNames, toolCatalog);
+        new AgentDependencies(
+            availableModelKeys, availableEnvironmentNames, toolCatalog, directTools);
     boolean agentPoolChanged = true;
     while (agentPoolChanged) {
       agentPoolChanged = false;
@@ -93,7 +94,8 @@ final class ConfigSyncAgentPlanning {
       if (selection == null) {
         continue;
       }
-      ConfigSyncModelPlanning.ModelAvailability model = availableModels.get(selection.modelName());
+      ConfigSyncModelPlanning.ModelAvailability model =
+          availableModels.get(ConfigSyncRefs.modelKey(selection.modelName()));
       if (model == null) {
         continue;
       }
@@ -113,13 +115,14 @@ final class ConfigSyncAgentPlanning {
   private record AgentDependencies(
       Set<String> availableModelKeys,
       Set<String> availableEnvironmentNames,
-      HarnessCatalog toolCatalog) {
+      HarnessCatalog toolCatalog,
+      Discovery directTools) {
 
     String unsatisfiedReason(Set<String> agentPool, AgentSpec spec) {
       var selection = spec.builtinModel();
-      String modelKey = selection == null ? null : selection.modelName();
-      if (modelKey != null && !availableModelKeys.contains(modelKey)) {
-        return "missing model: " + modelKey;
+      if (selection != null
+          && !availableModelKeys.contains(ConfigSyncRefs.modelKey(selection.modelName()))) {
+        return "missing model: " + selection.modelName();
       }
       if ("local".equals(spec.properties().getDriver())) {
         String environmentName = spec.environmentName();
@@ -134,6 +137,9 @@ final class ConfigSyncAgentPlanning {
       }
       if (spec.properties().getTools() != null) {
         for (String tool : spec.properties().getTools()) {
+          if (directTools.conflicts().contains(tool)) {
+            return "ambiguous direct agent tool: " + tool;
+          }
           if (!toolAvailable(tool)) {
             return "unsupported or unknown agent tool: " + tool;
           }
@@ -146,7 +152,7 @@ final class ConfigSyncAgentPlanning {
       return toolCatalog
           .findTool(toolName)
           .map(contribution -> contribution.definition().visibility() == ToolVisibility.SELECTABLE)
-          .orElse(false);
+          .orElseGet(() -> directTools.tools().containsKey(toolName));
     }
   }
 }

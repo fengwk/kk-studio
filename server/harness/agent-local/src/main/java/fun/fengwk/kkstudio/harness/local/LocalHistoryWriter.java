@@ -25,12 +25,14 @@ import fun.fengwk.kkstudio.harness.api.history.ToolResultMetadata;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
 import fun.fengwk.kkstudio.harness.api.session.NativeStepMetadata;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverCommits;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverCommit;
@@ -38,6 +40,7 @@ import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Function;
@@ -47,6 +50,9 @@ import java.util.function.Function;
  * the updated run journal in that same transaction.
  */
 public final class LocalHistoryWriter {
+  private static final String COMPACTION_RECEIPTS = "compactionReceipts";
+  private static final String COMPACTION_INPUTS = "compactionInputs";
+
   public record Result(ThreadState thread) {}
 
   private static Long toolResultId(
@@ -92,10 +98,22 @@ public final class LocalHistoryWriter {
     var writer = new Batch(tx, run, thread, runtime);
     for (var action : actions) {
       if (action instanceof LocalStepAction.OpenStep open) {
-        if (!writer.compactSpan) {
+        if (writer.compactSpan) {
+          if (open.opening() instanceof LocalStepAction.Opening.SteerInputs steer) {
+            var deferred = journal.withArray(COMPACTION_INPUTS);
+            steer.requestIds().forEach(deferred::add);
+          }
+        } else {
           if (writer.start == null) {
-            boolean firstTurn = writer.lastEnd == null;
-            boolean continuation = open.opening() instanceof LocalStepAction.Opening.Continuation;
+            List<AgentMessage> launchInput =
+                writer.lastEnd == null && writer.first instanceof NativeLaunchPayload launch
+                    ? launch.input()
+                    : List.of();
+            // A gap can skip the first native step, but the first stored turn still owns the launch
+            // input.
+            boolean continuation =
+                launchInput.isEmpty()
+                    && open.opening() instanceof LocalStepAction.Opening.Continuation;
             writer.start =
                 writer.add(
                     new TurnStartPayload(
@@ -103,10 +121,8 @@ public final class LocalHistoryWriter {
                         writer.first.settings(),
                         writer.first.ownerThreadId(),
                         writer.first.identity()));
-            if (firstTurn && !continuation && writer.first instanceof NativeLaunchPayload launch) {
-              for (AgentMessage message : launch.input()) {
-                writer.add(new MessagePayload(message, null, null));
-              }
+            for (AgentMessage message : launchInput) {
+              writer.add(new MessagePayload(message, null, null));
             }
           }
           if (open.opening() instanceof LocalStepAction.Opening.SteerInputs steer) {
@@ -119,21 +135,7 @@ public final class LocalHistoryWriter {
           }
         }
       } else if (action instanceof LocalStepAction.CloseStep close) {
-        if (writer.compactSpan) {
-          if (close.outcome() == LocalStepAction.StepOutcome.COMPLETED) {
-            writer.ensureNativeResult();
-            writer.closeCompaction(TurnEndOutcome.COMPLETED, null);
-          } else if (close.outcome() == LocalStepAction.StepOutcome.STOPPED) {
-            writer.endStoppedCompaction(closeRequestId, stopReason);
-          } else {
-            if (writer.canAppendResult()) {
-              writer.add(
-                  new AssistantErrorPayload(
-                      new AssistantError(close.errorCode(), close.errorMessage()), null));
-            }
-            writer.closeCompaction(TurnEndOutcome.FAILED, TurnEndReason.TURN_FAILED);
-          }
-        } else {
+        if (!writer.compactSpan) {
           if (close.outcome() == LocalStepAction.StepOutcome.FAILED) {
             writer.add(
                 new AssistantErrorPayload(
@@ -175,30 +177,32 @@ public final class LocalHistoryWriter {
           }
         }
       } else if (action instanceof LocalStepAction.WriteReceipt receipt) {
-        writer.add(
-            new NotificationPayload(
-                UUID.nameUUIDFromBytes(
-                    ("local-job-result:" + run.id() + ":" + receipt.receipt().jobId())
-                        .getBytes(StandardCharsets.UTF_8)),
-                NotificationKind.JOB_RESULT,
-                thread.id(),
-                receipt.receipt(),
-                null));
+        if (writer.compactSpan && !writer.compactionClosed) {
+          // The caller commits this journal alongside the history head and event cursor.
+          journal
+              .withArray(COMPACTION_RECEIPTS)
+              .add(HarnessJson.STRICT_DECIMAL.valueToTree(receipt.receipt()));
+        } else {
+          writer.writeReceipt(receipt.receipt());
+        }
       } else if (action instanceof LocalStepAction.WriteCompaction compact) {
-        writer.compacted = true;
-        var f = compact.frame();
-        writer.add(
-            new NativeCompactionPayload(
-                f.trigger(), f.preTokens(), f.postTokens(), null, f.durationMs()));
+        if (!writer.compactSpan || writer.canAppendResult()) {
+          var f = compact.frame();
+          writer.add(
+              new NativeCompactionPayload(
+                  f.trigger(), f.preTokens(), f.postTokens(), null, f.durationMs()));
+        }
       } else if (action instanceof LocalStepAction.Finish finish) {
         String kind = finish.outcome().kind();
         if (writer.compactSpan) {
           if (!writer.compactionClosed) {
             if (kind.equals("completed")) {
-              writer.ensureNativeResult();
+              if (writer.canAppendResult()) {
+                writer.add(new NativeCompactionPayload("manual", null, null, null, null));
+              }
               writer.closeCompaction(TurnEndOutcome.COMPLETED, null);
             } else if (kind.equals("aborted")) {
-              if (writer.canAppendResult() && closeRequestId != null && !writer.compacted) {
+              if (writer.canAppendResult() && closeRequestId != null) {
                 writer.add(
                     new AssistantErrorPayload(
                         new AssistantError(
@@ -219,6 +223,10 @@ public final class LocalHistoryWriter {
               writer.closeCompaction(TurnEndOutcome.FAILED, TurnEndReason.TURN_FAILED);
             }
           }
+          for (var receipt : journal.path(COMPACTION_RECEIPTS)) {
+            writer.writeReceipt(HarnessJson.STRICT_DECIMAL.treeToValue(receipt, JobReceipt.class));
+          }
+          journal.remove(COMPACTION_RECEIPTS);
         } else if (writer.start != null) {
           if (kind.equals("completed")) {
             writer.add(
@@ -255,16 +263,26 @@ public final class LocalHistoryWriter {
               case "aborted" -> "CANCELLED";
               default -> "FAILED";
             };
-        if (writer.lastEnd == null) {
+        var unansweredIds = new LinkedHashSet<String>();
+        if (writer.compactSpan) {
+          for (var request : journal.path(COMPACTION_INPUTS)) {
+            unansweredIds.add(request.asString());
+          }
+          journal.remove(COMPACTION_INPUTS);
+        }
+        unansweredIds.addAll(finish.unansweredRequestIds());
+        // Compaction does not materialize model turns, so any input it accepted needs a terminal
+        // fact of its own after the span, even when the compaction itself succeeded.
+        if (writer.lastEnd == null || !unansweredIds.isEmpty()) {
           NativeTerminalStatus terminalStatus =
               kind.equals("aborted")
                   ? NativeTerminalStatus.CANCELLED
-                  : !finish.unansweredRequestIds().isEmpty()
+                  : !unansweredIds.isEmpty()
                       ? NativeTerminalStatus.FAILED
                       : NativeTerminalStatus.valueOf(writer.status);
           List<AgentMessage> unanswered = new ArrayList<>();
           List<ThreadCommand> applied = new ArrayList<>();
-          for (String requestId : finish.unansweredRequestIds()) {
+          for (String requestId : unansweredIds) {
             ThreadCommand command = steerCommands.apply(requestId);
             var userInput = (UserMessageCommandPayload) command.payload();
             unanswered.add(userInput.message());
@@ -274,6 +292,12 @@ public final class LocalHistoryWriter {
           if (terminalStatus == NativeTerminalStatus.FAILED) {
             String code = finish.outcome().code();
             String message = finish.outcome().message();
+            if (writer.compactSpan
+                && !unansweredIds.isEmpty()
+                && !"LOCAL_INPUT_UNCERTAIN".equals(code)) {
+              code = "LOCAL_INPUT_UNANSWERED";
+              message = "The local runtime accepted this message but ended before replying.";
+            }
             error =
                 new AssistantError(
                     code == null || code.isBlank() ? "LOCAL_EXECUTION_FAILED" : code,
@@ -319,7 +343,6 @@ public final class LocalHistoryWriter {
     Long lastEnd;
     String status;
     String runtime;
-    boolean compacted;
     boolean spanHasResult;
     boolean compactionClosed;
 
@@ -338,30 +361,45 @@ public final class LocalHistoryWriter {
       this.compactionAnchorId = compactSpan ? startEntry.id() : null;
       this.runtime = runtime == null ? LocalAgentDriver.decodePlan(run.plan()).runtime() : runtime;
       head = thread.headEntryId();
+      lastEnd = run.lastTurnEndEntryId();
       if (compactSpan) {
         var path = tx.entries().loadPath(head).entries();
         boolean current = false;
         for (var entry : path) {
           current |= entry.id().equals(compactionAnchorId);
-          compacted |= current && entry.payload() instanceof NativeCompactionPayload;
+          if (current) {
+            if (entry.payload() instanceof CompactionEndPayload end
+                && end.compactionStartEntryId().equals(compactionAnchorId)) {
+              compactionClosed = true;
+              lastEnd = entry.id();
+              break;
+            }
+            spanHasResult |=
+                entry.payload() instanceof NativeCompactionPayload
+                    || entry.payload() instanceof AssistantErrorPayload;
+          }
         }
         start = null;
       } else {
         var open = tx.entries().loadCurrent(head).openTurnStartEntry();
         start = open == null ? null : open.id();
       }
-      lastEnd = run.lastTurnEndEntryId();
     }
 
     boolean canAppendResult() {
       return !compactionClosed && !spanHasResult;
     }
 
-    void ensureNativeResult() {
-      if (!compacted) {
-        add(new NativeCompactionPayload("manual", null, null, null, null));
-        compacted = true;
-      }
+    void writeReceipt(JobReceipt receipt) {
+      add(
+          new NotificationPayload(
+              UUID.nameUUIDFromBytes(
+                  ("local-job-result:" + run.id() + ":" + receipt.jobId())
+                      .getBytes(StandardCharsets.UTF_8)),
+              NotificationKind.JOB_RESULT,
+              run.threadId(),
+              receipt,
+              null));
     }
 
     void endStoppedCompaction(UUID request, TurnEndReason reason) {

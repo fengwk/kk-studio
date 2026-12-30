@@ -159,7 +159,8 @@ class PluginCatalogWiringTest {
 
               try (PluginCatalogRuntime.Lease lease = runtime.acquire(OWNER_USER_ID)) {
                 assertEquals(1, lease.snapshot().configuredPlugins().size());
-                assertEquals(15, lease.snapshot().pluginTools("minimax-mavis").size());
+                assertEquals(
+                    15, lease.snapshot().mcpService("minimax-mavis").orElseThrow().tools().size());
               }
               assertEquals(0, requests.get());
               verify(credentials.store(), atLeastOnce())

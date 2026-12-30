@@ -94,10 +94,11 @@ func (start *preparedStart) processSpec(paths IDEPaths, bridge BridgeCredentials
 	return native.ProcessSpec{
 		Executable: start.launch.Executable, Args: args, Directory: paths.CodeServerDir,
 		Env: mergeEnvironment(os.Environ(), map[string]string{
-			"KK_STUDIO_IDE_BRIDGE_URL":       bridge.URL,
-			"KK_STUDIO_IDE_BRIDGE_TOKEN":     bridge.Token,
-			"KK_STUDIO_IDE_MANAGEMENT_TOKEN": start.managementToken,
-			"KK_STUDIO_CODE_SERVER_DATA_DIR": paths.RuntimeDir,
+			"KK_STUDIO_IDE_BRIDGE_URL":             bridge.URL,
+			"KK_STUDIO_IDE_BRIDGE_TOKEN":           bridge.Token,
+			"KK_STUDIO_IDE_BRIDGE_DOCUMENTS_TOKEN": bridge.DocumentsToken,
+			"KK_STUDIO_IDE_MANAGEMENT_TOKEN":       start.managementToken,
+			"KK_STUDIO_CODE_SERVER_DATA_DIR":       paths.RuntimeDir,
 		}),
 	}
 }

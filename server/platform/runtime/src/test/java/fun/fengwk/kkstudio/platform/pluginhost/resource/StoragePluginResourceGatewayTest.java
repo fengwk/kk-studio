@@ -1126,6 +1126,53 @@ class StoragePluginResourceGatewayTest {
     assertTempDirClean();
   }
 
+  @Test
+  void stageRemoteMediaDoesNotSniffZeroPaddingAsPartOfShortHeader() throws IOException {
+    byte[] shortHeader = {'B', 'M', 0, 0};
+    transport.setGetResponse(200, Map.of(), shortHeader);
+
+    PluginResourceUnavailableException failure =
+        assertThrows(
+            PluginResourceUnavailableException.class,
+            () ->
+                stageRemoteMedia(
+                    URI.create("https://media.example.com/pic"), PluginMediaFamily.IMAGE, "pic"));
+
+    assertTrue(failure.getMessage().contains("cannot determine remote media type"));
+    verify(storageUploadService, never()).reserveStaged(any());
+    assertEquals(0, transport.getPutCallCount());
+    assertTempDirClean();
+  }
+
+  @Test
+  void stageRemoteMediaDoesNotUploadPartialBodyAfterUncheckedReadFailure() throws IOException {
+    IllegalStateException readFailure = new IllegalStateException("stream closed during download");
+    TrackedInputStream body =
+        new TrackedInputStream(createPngData(64)) {
+          @Override
+          public int read(byte[] bytes, int offset, int length) {
+            if (available() == 0) {
+              throw readFailure;
+            }
+            return super.read(bytes, offset, length);
+          }
+        };
+    transport.setGetResponse(200, Map.of(), body);
+
+    PluginResourceUnavailableException failure =
+        assertThrows(
+            PluginResourceUnavailableException.class,
+            () ->
+                stageRemoteMedia(
+                    URI.create("https://media.example.com/pic"), PluginMediaFamily.IMAGE, "pic"));
+
+    assertEquals(readFailure, failure.getCause());
+    assertTrue(body.isClosed());
+    verify(storageUploadService, never()).reserveStaged(any());
+    assertEquals(0, transport.getPutCallCount());
+    assertTempDirClean();
+  }
+
   /** 预签名 PUT 目标缺失（空白 URL）时必须在出网前拒绝并清理已 reserve 上传。 */
   @Test
   void stageRemoteMediaPutRejectsMissingPresignedTarget() throws IOException {

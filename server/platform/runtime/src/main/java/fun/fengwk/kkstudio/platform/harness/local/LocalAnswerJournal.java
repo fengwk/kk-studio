@@ -104,6 +104,14 @@ final class LocalAnswerJournal {
     return true;
   }
 
+  boolean rejectPending(Answer answer, String code) {
+    if (!current(answer) || status(current()) != Status.PENDING) {
+      return false;
+    }
+    finish((ObjectNode) current(), Status.REJECTED, code);
+    return true;
+  }
+
   private boolean current(Answer answer) {
     return answer.requestId().toString().equals(journal.path(CURRENT).asString())
         && answer.questionId().equals(journal.path("question").path("requestId").asString());

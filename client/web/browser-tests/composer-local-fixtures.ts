@@ -10,7 +10,6 @@ export const LOCAL_COMPOSER_SPACE: ChatSpaceDTO = {
   id: '257',
   title: 'Local source space',
   version: '1',
-  treeVersion: '1',
 }
 export const LOCAL_COMPOSER_ENVIRONMENT_ID = '259'
 export const LOCAL_COMPOSER_TARGET_ENVIRONMENT_ID = '260'

@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.catalog.definition;
 
+import static fun.fengwk.kkstudio.platform.testing.TestDirectTools.noPlugins;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -33,17 +34,22 @@ class AgentConfigValidatorTest {
   /** job_list 是内置 INTERNAL 工具：task 已是可选工具，Agent 不能在配置阶段选择 job_list。 */
   private static final String INTERNAL_TOOL_NAME = "job_list";
 
-  private final AgentConfigValidator validator = new AgentConfigValidator(catalog());
+  private final HarnessCatalog builtins = catalog();
+  private final AgentConfigValidator validator =
+      new AgentConfigValidator(builtins, noPlugins(builtins));
 
   @Test
   void acceptsSelectableBuiltinTools() {
-    assertDoesNotThrow(() -> validator.validate(List.of(ENVIRONMENT_TOOL_NAME, "task")));
+    assertDoesNotThrow(
+        () -> validator.validateAvailableTools(201L, List.of(ENVIRONMENT_TOOL_NAME, "task")));
   }
 
   @Test
   void rejectsUnknownToolName() {
     assertTrue(
-        assertThrows(DomainException.class, () -> validator.validate(List.of("missing_tool")))
+        assertThrows(
+                DomainException.class,
+                () -> validator.validateAvailableTools(201L, List.of("missing_tool")))
             .getMessage()
             .contains("unknown agent tool: missing_tool"));
   }
@@ -51,7 +57,9 @@ class AgentConfigValidatorTest {
   @Test
   void rejectsInternalToolSelection() {
     DomainException error =
-        assertThrows(DomainException.class, () -> validator.validate(List.of(INTERNAL_TOOL_NAME)));
+        assertThrows(
+            DomainException.class,
+            () -> validator.validateAvailableTools(201L, List.of(INTERNAL_TOOL_NAME)));
     assertTrue(error.getMessage().contains("internal tool"));
   }
 
@@ -59,16 +67,21 @@ class AgentConfigValidatorTest {
   void rejectsMissingAndMalformedToolLists() {
     assertEquals(
         "agent config tools is required",
-        assertThrows(DomainException.class, () -> validator.validate(null)).getMessage());
+        assertThrows(DomainException.class, () -> validator.validateAvailableTools(201L, null))
+            .getMessage());
     assertEquals(
         "agent config tools must contain valid model-visible tool names:  read ",
-        assertThrows(DomainException.class, () -> validator.validate(List.of(" read ")))
+        assertThrows(
+                DomainException.class,
+                () -> validator.validateAvailableTools(201L, List.of(" read ")))
             .getMessage());
     assertEquals(
         "agent config tools must not contain duplicates: read",
         assertThrows(
                 DomainException.class,
-                () -> validator.validate(List.of(ENVIRONMENT_TOOL_NAME, ENVIRONMENT_TOOL_NAME)))
+                () ->
+                    validator.validateAvailableTools(
+                        201L, List.of(ENVIRONMENT_TOOL_NAME, ENVIRONMENT_TOOL_NAME)))
             .getMessage());
   }
 
@@ -80,7 +93,7 @@ class AgentConfigValidatorTest {
     builtinForeign.setRuntime("claude");
     assertEquals(
         "builtin Agent cannot define local runtime fields",
-        assertThrows(DomainException.class, () -> validator.from(builtinForeign, false))
+        assertThrows(DomainException.class, () -> validator.from(201L, builtinForeign, false))
             .getMessage());
 
     var localForeign = new AgentCreateDTO();
@@ -90,7 +103,7 @@ class AgentConfigValidatorTest {
     localForeign.setDefaultModelId(TestIds.next());
     assertEquals(
         "local Agent cannot define builtin fields",
-        assertThrows(DomainException.class, () -> validator.from(localForeign, false))
+        assertThrows(DomainException.class, () -> validator.from(201L, localForeign, false))
             .getMessage());
 
     localForeign.setDefaultModelId(null);
@@ -104,13 +117,14 @@ class AgentConfigValidatorTest {
     assertEquals(
         new AgentConfig.Local(
             localForeign.getEnvironmentId(), "claude", "sonnet", "high", null, List.of()),
-        validator.from(localForeign, false));
+        validator.from(201L, localForeign, false));
 
     var unknown = new AgentCreateDTO();
     unknown.setDriver("remote");
     assertEquals(
         "driver must be builtin or local",
-        assertThrows(DomainException.class, () -> validator.from(unknown, false)).getMessage());
+        assertThrows(DomainException.class, () -> validator.from(201L, unknown, false))
+            .getMessage());
   }
 
   private static HarnessCatalog catalog() {

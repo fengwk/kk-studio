@@ -49,6 +49,7 @@ import fun.fengwk.kkstudio.harness.api.OpeningTurn;
 import fun.fengwk.kkstudio.harness.api.StopResult;
 import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.TurnStopCommand;
+import fun.fengwk.kkstudio.harness.api.command.CommandKeyKind;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandState;
@@ -656,7 +657,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     List<ThreadCommand> delivered = resultCommands(parentThreadId);
     assertEquals(1, delivered.size(), "stopped parent receives exactly one materialized result");
     ThreadCommand delivery = delivered.getFirst();
-    assertEquals(invocationId, delivery.idempotencyKey());
+    assertEquals(CommandKeyKind.JOB_RESULT.forInvocation(invocationId), delivery.idempotencyKey());
     assertEquals(ThreadCommandState.APPLIED, delivery.state());
     assertNotNull(delivery.appliedEntryId());
     String deliveredText = resultMessageText(delivery);
@@ -944,10 +945,12 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     assertNotNull(finalAnswerEntryId, "a completed join freezes its final answer entry");
     assertNotNull(matched.deliveryCommandSequence());
 
-    // 交付结果同样是父线程上的一条真实命令，且 idempotencyKey 就是 invocation 身份。
+    // 交付结果是父线程上的真实命令，幂等键由 invocation 身份派生。
     List<ThreadCommand> delivered = resultCommands(parentThreadId);
     assertEquals(1, delivered.size());
-    assertEquals(invocationId, delivered.getFirst().idempotencyKey());
+    assertEquals(
+        CommandKeyKind.JOB_RESULT.forInvocation(invocationId),
+        delivered.getFirst().idempotencyKey());
     assertTrue(resultMessageText(delivered.getFirst()).contains("ACK:child work"));
 
     // 子 Thread 已收敛后经真实续用入口继续：创建新 Job，但旧 Join 与冻结 receipt 不被改写。
@@ -1089,7 +1092,9 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     assertSubagentDelivery(rootDelivery, rootThreadId, childThreadId, childInvocationId);
     // 祖先只收直接 child 的 first-final：target/source/keys 都不带孙身份。
     NotificationPayload rootPayload = notificationOf(rootDelivery);
-    assertNotEquals(grandChildInvocationId, rootDelivery.idempotencyKey());
+    assertNotEquals(
+        CommandKeyKind.JOB_RESULT.forInvocation(grandChildInvocationId),
+        rootDelivery.idempotencyKey());
     assertNotEquals(grandChildThreadId, rootPayload.sourceThreadId());
     assertNotEquals(
         ThreadJoinCompletion.notificationId(grandChildInvocationId), rootPayload.notificationId());
@@ -1149,7 +1154,9 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     // R 只收 A/B 的直接结果：没有 C 的 idempotencyKey、没有 C 的 source、也没有 C 派生的 notificationId。
     List<ThreadCommand> deliveriesToRoot = resultCommands(rootThreadId);
     assertEquals(
-        Set.of(invocationA, invocationB),
+        Set.of(
+            CommandKeyKind.JOB_RESULT.forInvocation(invocationA),
+            CommandKeyKind.JOB_RESULT.forInvocation(invocationB)),
         deliveriesToRoot.stream().map(ThreadCommand::idempotencyKey).collect(Collectors.toSet()));
     for (ThreadCommand delivery : deliveriesToRoot) {
       assertEquals(rootThreadId, delivery.threadId());
@@ -2547,16 +2554,20 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
 
   /**
    * 断言一条 join 结果交付命令的 typed 身份：target 是 {@code command.threadId()}，source 与 notificationId 在
-   * payload， idempotencyKey 恒为 invocationId，kind 恒为 JOB_RESULT，requestHash 与 payload 一致。
+   * payload，JOB_RESULT 命名空间的幂等键由 invocationId 派生，requestHash 与 payload 一致。
    */
   private void assertSubagentDelivery(
       ThreadCommand command, Long expectedTarget, Long expectedSource, Long expectedInvocationId) {
     assertEquals(expectedTarget, command.threadId(), "result command target");
     assertEquals(ThreadCommandType.NOTIFICATION, command.type());
     assertEquals(
-        expectedInvocationId, command.idempotencyKey(), "idempotencyKey must be the invocationId");
+        CommandKeyKind.JOB_RESULT.forInvocation(expectedInvocationId),
+        command.idempotencyKey(),
+        "idempotencyKey must be derived from the invocationId");
     NotificationPayload payload = notificationOf(command);
     assertEquals(NotificationKind.JOB_RESULT, payload.kind());
+    assertEquals(expectedInvocationId.toString(), payload.job().jobId());
+    assertEquals(JobSource.KK, payload.job().source());
     assertEquals(expectedSource, payload.sourceThreadId(), "result command source");
     assertEquals(
         ThreadJoinCompletion.notificationId(expectedInvocationId),

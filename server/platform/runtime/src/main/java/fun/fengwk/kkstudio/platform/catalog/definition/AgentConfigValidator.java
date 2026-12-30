@@ -10,6 +10,7 @@ import fun.fengwk.kkstudio.harness.tool.ToolContribution;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentEditablePropertiesDTO;
+import fun.fengwk.kkstudio.platform.catalog.tool.DirectPluginToolCatalog;
 
 import java.util.HashSet;
 import java.util.List;
@@ -26,22 +27,27 @@ public final class AgentConfigValidator {
 
   private static final String RESOURCE = "agent";
   private final HarnessCatalog harnessCatalog;
+  private final DirectPluginToolCatalog directTools;
 
-  public AgentConfigValidator(HarnessCatalog harnessCatalog) {
+  public AgentConfigValidator(HarnessCatalog harnessCatalog, DirectPluginToolCatalog directTools) {
     this.harnessCatalog = Objects.requireNonNull(harnessCatalog, "harnessCatalog");
+    this.directTools = Objects.requireNonNull(directTools, "directTools");
   }
 
   /** Parses the flat management contract once and rejects fields owned by the other driver. */
-  public AgentConfig from(AgentEditablePropertiesDTO properties, boolean hasSkills) {
-    return from(properties, hasSkills, false);
+  public AgentConfig from(Long owner, AgentEditablePropertiesDTO properties, boolean hasSkills) {
+    return from(Objects.requireNonNull(owner, "owner"), properties, hasSkills, false);
   }
 
   public AgentConfig fromImport(AgentEditablePropertiesDTO properties, boolean hasSkills) {
-    return from(properties, hasSkills, true);
+    return from(null, properties, hasSkills, true);
   }
 
   private AgentConfig from(
-      AgentEditablePropertiesDTO properties, boolean hasSkills, boolean importing) {
+      @Nullable Long owner,
+      AgentEditablePropertiesDTO properties,
+      boolean hasSkills,
+      boolean importing) {
     if (properties == null) {
       throw DomainException.validation(RESOURCE, "Agent body is required");
     }
@@ -66,7 +72,7 @@ public final class AgentConfigValidator {
               trim(properties.getSystemPrompt()),
               trim(properties.getVariant()),
               tools);
-      validate(config, properties.isUseProjectSkills(), hasSkills, !importing);
+      validate(config, properties.isUseProjectSkills(), hasSkills, !importing, owner);
       return config;
     }
     if ("local".equals(driver)) {
@@ -85,7 +91,7 @@ public final class AgentConfigValidator {
               trim(properties.getEffort()),
               trim(properties.getNativeAgent()),
               launchArgs);
-      validate(config, properties.isUseProjectSkills(), hasSkills, !importing);
+      validate(config, properties.isUseProjectSkills(), hasSkills, !importing, null);
       return config;
     }
     throw DomainException.validation(RESOURCE, "driver must be builtin or local");
@@ -95,15 +101,16 @@ public final class AgentConfigValidator {
     if (!agent.subagentIds().isEmpty() && agent.config() instanceof AgentConfig.Local) {
       throw DomainException.validation(RESOURCE, "local Agent cannot define builtin fields");
     }
-    validate(agent.config(), agent.useProjectSkills(), !agent.skillIds().isEmpty());
-  }
-
-  public void validate(AgentConfig config, boolean useProjectSkills, boolean hasSkills) {
-    validate(config, useProjectSkills, hasSkills, true);
+    // A shared Agent's Direct tool availability belongs to the execution actor, not the owner.
+    validate(agent.config(), agent.useProjectSkills(), !agent.skillIds().isEmpty(), true, null);
   }
 
   private void validate(
-      AgentConfig config, boolean useProjectSkills, boolean hasSkills, boolean requireReferences) {
+      AgentConfig config,
+      boolean useProjectSkills,
+      boolean hasSkills,
+      boolean requireReferences,
+      @Nullable Long selectionOwner) {
     if (config instanceof AgentConfig.Builtin builtin) {
       if (requireReferences && builtin.defaultModelId() == null) {
         throw DomainException.validation(RESOURCE, "defaultModelId is required for builtin Agents");
@@ -112,7 +119,11 @@ public final class AgentConfigValidator {
         throw DomainException.validation(RESOURCE, "defaultModelId must be positive");
       }
       if (requireReferences) {
-        validateToolNames(builtin.tools());
+        if (selectionOwner == null) {
+          validateToolNames(builtin.tools());
+        } else {
+          validateAvailableTools(selectionOwner, builtin.tools());
+        }
       }
       return;
     }
@@ -130,8 +141,17 @@ public final class AgentConfigValidator {
     throw DomainException.validation(RESOURCE, "driver must be builtin or local");
   }
 
-  public void validate(@Nullable List<String> tools) {
+  void validateAvailableTools(Long owner, @Nullable List<String> tools) {
     validateToolNames(tools);
+    var available = directTools.select(owner, tools);
+    for (String name : tools) {
+      if (available.conflicts().contains(name)) {
+        throw DomainException.validation(RESOURCE, "ambiguous direct agent tool: " + name);
+      }
+      if (harnessCatalog.findTool(name).isEmpty() && !available.tools().containsKey(name)) {
+        throw DomainException.validation(RESOURCE, "unknown agent tool: " + name);
+      }
+    }
   }
 
   private static void validateLocalRuntime(
@@ -178,10 +198,8 @@ public final class AgentConfigValidator {
     }
     for (String toolName : values) {
       ToolContribution contribution = harnessCatalog.findTool(toolName).orElse(null);
-      if (contribution == null) {
-        throw DomainException.validation(RESOURCE, "unknown agent tool: " + toolName);
-      }
-      if (contribution.definition().visibility() != ToolVisibility.SELECTABLE) {
+      if (contribution != null
+          && contribution.definition().visibility() != ToolVisibility.SELECTABLE) {
         throw DomainException.validation(
             RESOURCE, "internal tool cannot be selected by an Agent: " + toolName);
       }

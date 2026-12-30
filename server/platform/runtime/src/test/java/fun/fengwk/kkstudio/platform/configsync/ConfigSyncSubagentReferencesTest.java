@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.configsync;
 
+import static fun.fengwk.kkstudio.platform.testing.TestDirectTools.noPlugins;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
@@ -26,11 +27,13 @@ class ConfigSyncSubagentReferencesTest {
 
   private final ConfigSyncYaml yaml = new ConfigSyncYaml();
   private final ConfigSyncParser parser = ConfigSyncFixtures.parser(yaml);
+  private final HarnessCatalog toolCatalog = mock(HarnessCatalog.class);
   private final ConfigSyncPlanner planner =
       new ConfigSyncPlanner(
-          mock(HarnessCatalog.class),
+          toolCatalog,
           ConfigSyncFixtures.MODEL_CONFIG_PARSER,
-          ConfigSyncFixtures.GROUP_CONFIG_CODEC);
+          ConfigSyncFixtures.GROUP_CONFIG_CODEC,
+          noPlugins(toolCatalog));
 
   @Test
   void bareSubagentReferenceToEnvironmentBoundAgentIsRejected() {

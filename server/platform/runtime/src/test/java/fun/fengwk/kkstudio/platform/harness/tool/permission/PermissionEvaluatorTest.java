@@ -209,6 +209,42 @@ class PermissionEvaluatorTest {
   }
 
   @Test
+  void unquotedNewlinesRequireApprovalAndKeepSegmentDenials() {
+    ToolSettings allow =
+        settings(Map.of(SHELL, List.of(new PermissionRule("*", PermissionAction.ALLOW))));
+    ToolSettings deny =
+        settings(
+            Map.of(
+                "*",
+                List.of(new PermissionRule("printf done", PermissionAction.DENY)),
+                SHELL,
+                List.of(new PermissionRule("*", PermissionAction.ALLOW))));
+    for (String command : List.of("echo ready\nprintf done", "echo ready # comment\nprintf done")) {
+      assertEquals(PermissionAction.ASK, shellAction(command, allow), command);
+      assertEquals(PermissionAction.DENY, shellAction(command, deny), command);
+    }
+    assertEquals(PermissionAction.ALLOW, shellAction("echo ready; printf done", allow));
+  }
+
+  @Test
+  void conditionalBoundariesDoNotGrantAndKeepRawDenials() {
+    String command = "[[ ready == ready ]]; printf done";
+    ToolSettings allow =
+        settings(Map.of(SHELL, List.of(new PermissionRule("*", PermissionAction.ALLOW))));
+    ToolSettings deny =
+        settings(
+            Map.of(
+                "*",
+                List.of(new PermissionRule(command, PermissionAction.DENY)),
+                SHELL,
+                List.of(new PermissionRule("*", PermissionAction.ALLOW))));
+    assertEquals(PermissionAction.ASK, shellAction(command, allow));
+    assertEquals(PermissionAction.DENY, shellAction(command, deny));
+    assertEquals(PermissionAction.ASK, shellAction("[[ ready ==", allow));
+    assertEquals(PermissionAction.ALLOW, shellAction("echo '[['; printf done", allow));
+  }
+
+  @Test
   void unixPathRulesPreserveLiteralBackslashesAndCase() {
     ToolSettings rules =
         settings(
@@ -240,7 +276,7 @@ class PermissionEvaluatorTest {
                 List.of(
                     new PermissionRule("*", PermissionAction.ALLOW),
                     new PermissionRule("secret/**", PermissionAction.DENY))));
-    for (String path : List.of("/public/../secret/a", "/secret/./a", "/secret/a/")) {
+    for (String path : List.of("/public/../secret/a", "/secret/./a", "/secret/a/", "///secret/a")) {
       assertEquals(
           PermissionAction.DENY, evaluateRaw(WRITE, "{\"path\":\"" + path + "\"}", rules), path);
     }

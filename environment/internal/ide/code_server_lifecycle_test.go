@@ -3,6 +3,7 @@ package ide
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -20,9 +21,16 @@ func TestLaunchEnvironment(t *testing.T) {
 	root := t.TempDir()
 	installFakeDistribution(t, root)
 	t.Setenv("http_proxy", "http://host.invalid:1")
+	const documentsEnv = "KK_STUDIO_IDE_BRIDGE_DOCUMENTS_TOKEN"
+	t.Setenv(documentsEnv, "inherited-test-value")
 	supervisor := &fakeSupervisor{}
 	cfg := fakeIDEConfig(root)
-	manager := NewCodeServerManager(cfg, supervisor, BridgeCredentials{URL: "http://127.0.0.1:9000/bridge", Token: "bridge-secret"})
+	service, err := NewService(cfg, supervisor, ServiceOptions{DaemonInstanceID: "11111111-1111-4111-8111-111111111111"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = service.Close(context.Background()) })
+	manager := service.manager
 	if _, err := manager.EnsureStarted(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -46,12 +54,20 @@ func TestLaunchEnvironment(t *testing.T) {
 				environment[key] = value
 			}
 		}
-		if environment["http_proxy"] != "http://host.invalid:1" || environment["KK_STUDIO_IDE_BRIDGE_URL"] != "http://127.0.0.1:9000/bridge" || environment["KK_STUDIO_IDE_BRIDGE_TOKEN"] != "bridge-secret" || environment["KK_STUDIO_IDE_MANAGEMENT_TOKEN"] == "" || environment["KK_STUDIO_CODE_SERVER_DATA_DIR"] != IDEPathsFor(cfg).RuntimeDir {
-			t.Fatalf("launch %d environment missing inherited or bridge values: %#v", index, environment)
+		legacy := environment["KK_STUDIO_IDE_BRIDGE_TOKEN"]
+		documents := environment[documentsEnv]
+		management := environment["KK_STUDIO_IDE_MANAGEMENT_TOKEN"]
+		if environment["http_proxy"] != "http://host.invalid:1" || environment["KK_STUDIO_IDE_BRIDGE_URL"] != service.bridge.URL ||
+			legacy != service.bridge.Secret || documents == "" || documents != service.bridge.documentsSecret || management == "" ||
+			environment["KK_STUDIO_CODE_SERVER_DATA_DIR"] != IDEPathsFor(cfg).RuntimeDir {
+			t.Fatalf("launch %d environment missing inherited or bridge values", index)
 		}
-		if environment["KK_STUDIO_IDE_MANAGEMENT_TOKEN"] == environment["KK_STUDIO_IDE_BRIDGE_TOKEN"] {
-			t.Fatalf("launch %d reused bridge token as management token", index)
+		if legacy == documents || management == legacy || management == documents || strings.Contains(strings.Join(spec.Args, "\x00"), documents) {
+			t.Fatalf("launch %d did not isolate the document credential to its environment variable", index)
 		}
+	}
+	if os.Getenv(documentsEnv) != "inherited-test-value" {
+		t.Fatal("managed launch changed the Daemon environment")
 	}
 	// prepareStart enforces owner-only ACLs through EnsurePrivateDirectory; POSIX mode bits are checked only where they represent that contract.
 	info, err := os.Lstat(IDEPathsFor(cfg).RuntimeDir)
@@ -61,8 +77,17 @@ func TestLaunchEnvironment(t *testing.T) {
 	if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
 		t.Fatalf("managed runtime data directory permissions: info=%v", info)
 	}
-	if err := manager.Close(context.Background()); err != nil {
+	if err := service.Close(context.Background()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestLaunchDiagnosticsRedactDocumentCredentialAcrossReads(t *testing.T) {
+	const secret = "synthetic-documents-credential"
+	manager := &codeServerManager{bridge: BridgeCredentials{DocumentsToken: secret}}
+	manager.drain(io.MultiReader(strings.NewReader("startup "+secret[:12]), strings.NewReader(secret[12:]+" ready")))
+	if manager.Diagnostics() != "startup [REDACTED] ready" {
+		t.Fatal("code-server diagnostics did not redact the document credential")
 	}
 }
 

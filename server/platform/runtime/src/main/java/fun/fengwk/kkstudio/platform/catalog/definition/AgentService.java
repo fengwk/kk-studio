@@ -98,7 +98,7 @@ public class AgentService {
     if (dto == null) {
       throw DomainException.validation(RESOURCE, "Agent body is required");
     }
-    AgentConfig config = configValidator.from(dto, hasSkills(dto.getSkillIds()));
+    AgentConfig config = configValidator.from(owner, dto, hasSkills(dto.getSkillIds()));
     List<Long> skillIds = skillIds(dto.getSkillIds());
     List<Long> subagentIds = subagentIds(dto.getSubagentIds());
     Long modelId = config instanceof AgentConfig.Builtin b ? b.defaultModelId() : null;
@@ -136,7 +136,7 @@ public class AgentService {
     }
     Agent current = references.requireAgent(owner, agentId);
     ensureVersion(current, dto.getExpectedVersion());
-    AgentConfig config = configValidator.from(dto, hasSkills(dto.getSkillIds()));
+    AgentConfig config = configValidator.from(owner, dto, hasSkills(dto.getSkillIds()));
     List<Long> skillIds = skillIds(dto.getSkillIds());
     List<Long> subagentIds = subagentIds(dto.getSubagentIds());
     Long modelId = config instanceof AgentConfig.Builtin b ? b.defaultModelId() : null;

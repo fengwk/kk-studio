@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.platform.harness.local;
 
+import static fun.fengwk.kkstudio.platform.harness.http.request.HarnessRequestIds.parseId;
+
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -14,7 +16,6 @@ import tools.jackson.databind.JsonNode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessToolApprovalDTO;
-import fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeRequestMapper;
 
 import java.util.UUID;
 
@@ -34,8 +35,8 @@ public class LocalInteractionController {
       @PathVariable("runId") String runIdText,
       @RequestBody AnswerRequest request,
       StudioPrincipal actor) {
-    Long threadId = HarnessRuntimeRequestMapper.parseId(threadIdText, "threadId");
-    Long runId = HarnessRuntimeRequestMapper.parseId(runIdText, "runId");
+    Long threadId = parseId(threadIdText, "threadId");
+    Long runId = parseId(runIdText, "runId");
     return service.answer(
         actor, threadId, runId, request.requestId(), request.questionId(), request.answer());
   }
@@ -48,8 +49,8 @@ public class LocalInteractionController {
       @PathVariable String approvalId,
       @RequestBody DecisionRequest request,
       StudioPrincipal actor) {
-    Long threadId = HarnessRuntimeRequestMapper.parseId(threadIdText, "threadId");
-    Long runId = HarnessRuntimeRequestMapper.parseId(runIdText, "runId");
+    Long threadId = parseId(threadIdText, "threadId");
+    Long runId = parseId(runIdText, "runId");
     if (request.decision() == null) {
       throw DomainException.validation("decision", "decision is required");
     }

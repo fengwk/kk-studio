@@ -196,13 +196,17 @@ create sequence studio_authorization_epoch cache 1;
 create table snowflake_id_worker (
     worker_id   smallint primary key check (worker_id between 0 and 255),
     owner_token uuid,
-    until_ms    bigint not null default 0 check (until_ms >= 0)
+    until_ms    bigint not null default 0 check (until_ms >= 0),
+    created_at  timestamptz(3) not null default current_timestamp,
+    updated_at  timestamptz(3) not null default current_timestamp
 );
 
 insert into snowflake_id_worker (worker_id) select generate_series(0, 255);
 
 comment on table snowflake_id_worker is 'Snowflake 发号资格：预置 256 个槽位，认领和续期由 Server 在事务中完成';
 comment on column snowflake_id_worker.worker_id is '无外键：Snowflake 发号槽位的固定编号（0–255），不是集群节点引用';
+comment on column snowflake_id_worker.created_at is '槽位初始化时间';
+comment on column snowflake_id_worker.updated_at is '槽位创建或最近一次成功认领、续期的时间';
 comment on column snowflake_id_worker.owner_token is '当前认领代次的随机 UUID，初始为空';
 comment on column snowflake_id_worker.until_ms is '发号时间窗的排他上界（Unix 毫秒），也是该槽下任最早可用毫秒';
 
@@ -2514,11 +2518,11 @@ comment on table chat_space_creation is '跨事务创建预约与结果墓碑；
 comment on column chat_space_creation.space_id is '目标空间';
 comment on column chat_space_creation.actor_user_id is '创建请求账号';
 comment on column chat_space_creation.kind is '会话、Fork、分支或排期';
-comment on column chat_space_creation.scope_id is '目标空间、来源 Thread 或排期 ID';
+comment on column chat_space_creation.scope_id is '无外键：按创建种类指向目标空间、来源 Thread 或排期，来源删除后仍保留请求作用域';
 comment on column chat_space_creation.request_key is '作用域内请求键';
 comment on column chat_space_creation.request_hash is '规范请求 SHA-256 摘要';
-comment on column chat_space_creation.session_id is '预留或复用的 Session ID';
-comment on column chat_space_creation.thread_id is '首次预留的目标 Thread ID';
+comment on column chat_space_creation.session_id is '无外键：接纳前预留或复用的 Session ID，永久删除后保留墓碑';
+comment on column chat_space_creation.thread_id is '无外键：接纳前首次预留的目标 Thread ID，永久删除后保留墓碑';
 comment on column chat_space_creation.owner_token is '准备持有者的随机票据';
 comment on column chat_space_creation.lease_until is '准备租期上界；过期不能自动重做';
 comment on column chat_space_creation.state is '准备中、已接纳、已终止、已永久删除';

@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.harness.spi;
 
 import fun.fengwk.kkstudio.common.time.MillisecondTime;
 import fun.fengwk.kkstudio.harness.api.entry.CanonicalNames;
+import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.tool.ToolApproval;
 import fun.fengwk.kkstudio.harness.api.tool.ToolEditReview;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
@@ -77,7 +78,7 @@ public interface ToolGateway {
       Long threadId,
       Long rootSessionId,
       TurnMediaCapabilities mediaCapabilities,
-      Long controlId,
+      TurnIdentity identity,
       Long turnStartEntryId,
       ImageInputTier imageInputTier) {
 
@@ -85,8 +86,13 @@ public interface ToolGateway {
       Objects.requireNonNull(threadId, "threadId");
       Objects.requireNonNull(rootSessionId, "rootSessionId");
       mediaCapabilities = Objects.requireNonNull(mediaCapabilities, "mediaCapabilities");
+      Objects.requireNonNull(identity, "identity");
       Objects.requireNonNull(turnStartEntryId, "turnStartEntryId");
       imageInputTier = Objects.requireNonNull(imageInputTier, "imageInputTier");
+    }
+
+    public Long controlId() {
+      return identity.controlId();
     }
   }
 

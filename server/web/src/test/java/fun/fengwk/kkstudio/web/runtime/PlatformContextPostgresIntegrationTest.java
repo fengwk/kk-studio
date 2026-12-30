@@ -76,8 +76,7 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
       assertBaseline(created.threadId(), 1);
       Long reused = submitIdle(created.threadId(), agent, "unaltered user input");
       awaitConfirmedExit(reused);
-      assertEquals(
-          NATIVE_SESSION_ID, localClients.plans.get(reused.toString()).getNativeSessionId());
+      assertEquals(NATIVE_SESSION_ID, localClients.plans.get(reused).getNativeSessionId());
       assertBaseline(created.threadId(), 1);
       jdbc.update(
           "update agent set native_agent=?, version=version+1 where id=?",
@@ -85,7 +84,7 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
           agent);
       Long changed = submitIdle(created.threadId(), agent, "after native binding change");
       awaitConfirmedExit(changed);
-      assertEquals("", localClients.plans.get(changed.toString()).getNativeSessionId());
+      assertEquals("", localClients.plans.get(changed).getNativeSessionId());
       assertBaseline(created.threadId(), 2);
       // Host skill metadata can change without changing the Agent version.
       doReturn(
@@ -96,11 +95,11 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
           .skills(any(), anyString(), any(), eq(false));
       Long skilled = submitIdle(created.threadId(), agent, "host skill added");
       awaitConfirmedExit(skilled);
-      assertEquals("", localClients.plans.get(skilled.toString()).getNativeSessionId());
+      assertEquals("", localClients.plans.get(skilled).getNativeSessionId());
       assertTrue(
           localClients
               .plans
-              .get(skilled.toString())
+              .get(skilled)
               .getAppendSystemPrompt()
               .contains("first skill description"));
       assertBaseline(created.threadId(), 3);
@@ -112,7 +111,7 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
           .skills(any(), anyString(), any(), eq(false));
       Long skillChanged = submitIdle(created.threadId(), agent, "host skill changed");
       awaitConfirmedExit(skillChanged);
-      assertEquals("", localClients.plans.get(skillChanged.toString()).getNativeSessionId());
+      assertEquals("", localClients.plans.get(skillChanged).getNativeSessionId());
       assertBaseline(created.threadId(), 4);
       assertPrivateSections(actor, space, created.sessionId(), created.threadId());
     }
@@ -138,10 +137,10 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
       awaitRuntimeEvidence(created.threadId());
       Long run = latestTurn(created.threadId());
       awaitConfirmedExit(run);
-      var plan = localClients.plans.get(run.toString());
+      var plan = localClients.plans.get(run);
       assertEquals("literal user input", plan.getInput());
       assertEquals("", plan.getAppendSystemPrompt());
-      assertTrue(plan.getFreshSessionPrefix().contains("You are working in a shared ChatSpace"));
+      assertPlatformPrompt(plan.getFreshSessionPrefix());
       assertBaseline(created.threadId(), 1);
     }
   }
@@ -205,18 +204,18 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
                 > 0);
       }
       for (String context : gateway.systemInstructions()) {
-        assertFalse(context.contains("You are working in a shared ChatSpace"));
+        assertFalse(context.contains(LOCAL_TRUST_BOUNDARY));
         assertFalse(context.contains("private local skill description"));
         assertFalse(context.contains("/skills/private/SKILL.md"));
       }
       for (String context : gateway.contexts()) {
-        assertFalse(context.contains("You are working in a shared ChatSpace"));
+        assertFalse(context.contains(LOCAL_TRUST_BOUNDARY));
         assertFalse(context.contains("private local skill description"));
         assertFalse(context.contains("/skills/private/SKILL.md"));
       }
       Long returned = submitIdle(created.threadId(), agent, "local after switch");
       awaitConfirmedExit(returned);
-      var plan = localClients.plans.get(returned.toString());
+      var plan = localClients.plans.get(returned);
       assertEquals("", plan.getNativeSessionId());
       if (!compact) {
         assertTrue(plan.getFreshSessionPrefix().contains("local before switch"));
@@ -257,15 +256,14 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
       awaitRuntimeEvidence(created.threadId());
       Long previousTurn = latestTurn(created.threadId());
       awaitConfirmedExit(previousTurn);
-      var firstPlan = localClients.plans.get(previousTurn.toString());
-      assertTrue(
-          firstPlan.getAppendSystemPrompt().contains("You are working in a shared ChatSpace"));
+      var firstPlan = localClients.plans.get(previousTurn);
+      assertPlatformPrompt(firstPlan.getAppendSystemPrompt());
       assertEquals("", firstPlan.getFreshSessionPrefix());
       assertFalse(firstPlan.getAppendSystemPrompt().contains("Turn preparation fixture"));
 
       Long secondTurn = submitIdle(created.threadId(), agent, "second turn");
       awaitConfirmedExit(secondTurn);
-      var resumed = localClients.plans.get(secondTurn.toString());
+      var resumed = localClients.plans.get(secondTurn);
       assertEquals(NATIVE_SESSION_ID, resumed.getNativeSessionId());
       assertEquals(firstPlan.getAppendSystemPrompt(), resumed.getAppendSystemPrompt());
       assertTrue(resumed.getFreshSessionPrefix().contains("new session opening"));
@@ -286,7 +284,7 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
           environment);
       Long renamedTurn = submitIdle(created.threadId(), agent, "after rename");
       awaitConfirmedExit(renamedTurn);
-      var renamedPlan = localClients.plans.get(renamedTurn.toString());
+      var renamedPlan = localClients.plans.get(renamedTurn);
       assertEquals(NATIVE_SESSION_ID, renamedPlan.getNativeSessionId());
       assertEquals(firstPlan.getAppendSystemPrompt(), renamedPlan.getAppendSystemPrompt());
       assertEquals(
@@ -303,7 +301,7 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
           submitIdle(
               created.threadId(), agent, "new effort", "{\"type\":\"LOCAL\",\"effort\":\"high\"}");
       awaitConfirmedExit(overrideTurn);
-      var overriddenPlan = localClients.plans.get(overrideTurn.toString());
+      var overriddenPlan = localClients.plans.get(overrideTurn);
       assertEquals("high", overriddenPlan.getEffort());
       assertEquals("", overriddenPlan.getNativeSessionId());
       assertEquals(
@@ -361,7 +359,7 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
           "Branch opening must freeze the probed Local runtime version before dispatch");
       Long branchFirstTurn = latestTurn(branch.threadId());
       awaitConfirmedExit(branchFirstTurn);
-      assertEquals("", localClients.plans.get(branchFirstTurn.toString()).getNativeSessionId());
+      assertEquals("", localClients.plans.get(branchFirstTurn).getNativeSessionId());
       // Shared path includes the source baseline; the newest one belongs to the branch.
       var branchPath =
           store.transaction(
@@ -382,12 +380,12 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
       var branchSystem =
           (SystemPayload)
               branchPath.entries().get(branchPath.entries().indexOf(ownStart) - 1).payload();
-      assertTrue(branchSystem.sections().get("platform").contains(branch.threadId().toString()));
+      String branchPlatform = branchSystem.sections().get("platform");
+      assertPlatformPrompt(branchPlatform);
+      assertFalse(branchPlatform.contains(branch.threadId().toString()));
       Long sourceFollowup = submitIdle(sourceSession.threadId(), agent, "source after branch");
       awaitConfirmedExit(sourceFollowup);
-      assertEquals(
-          NATIVE_SESSION_ID,
-          localClients.plans.get(sourceFollowup.toString()).getNativeSessionId());
+      assertEquals(NATIVE_SESSION_ID, localClients.plans.get(sourceFollowup).getNativeSessionId());
 
       var draft =
           new ChatSpaceScheduleDraftDTO(
@@ -439,15 +437,12 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
 
       Long branchFollowup = submitIdle(branch.threadId(), agent, "branch follow-up");
       awaitConfirmedExit(branchFollowup);
-      assertEquals(
-          NATIVE_SESSION_ID,
-          localClients.plans.get(branchFollowup.toString()).getNativeSessionId());
+      assertEquals(NATIVE_SESSION_ID, localClients.plans.get(branchFollowup).getNativeSessionId());
 
       Long scheduledFollowup = submitIdle(scheduledThread, agent, "schedule follow-up");
       awaitConfirmedExit(scheduledFollowup);
       assertEquals(
-          NATIVE_SESSION_ID,
-          localClients.plans.get(scheduledFollowup.toString()).getNativeSessionId());
+          NATIVE_SESSION_ID, localClients.plans.get(scheduledFollowup).getNativeSessionId());
 
       assertEquals(6, localClients.probeCount.get());
       assertFalse(localClients.probedInsideTransaction.get());
@@ -471,23 +466,24 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
             new Publication(UUID.randomUUID(), "history.txt", "/tmp/kkstudio-test-history.txt"));
 
     UUID creationKey = UUID.randomUUID();
-    Long receiptId = nextId();
-    tempReceipts.register(
-        new Registration(
-            new Binding(
-                actor,
-                space,
-                null,
-                null,
-                TempRelayAuthorization.creationKeyHash(actor, space, creationKey),
-                environment,
-                "/work"),
-            receiptId,
-            "notes.txt",
-            "text/plain",
-            14,
-            "a".repeat(64),
-            Instant.now().plus(Duration.ofHours(1))));
+    UUID managedEntryId = UUID.randomUUID();
+    Long receiptId =
+        tempReceipts.register(
+            new Registration(
+                new Binding(
+                    actor,
+                    space,
+                    null,
+                    null,
+                    TempRelayAuthorization.creationKeyHash(actor, space, creationKey),
+                    environment,
+                    "/work"),
+                managedEntryId,
+                "notes.txt",
+                "text/plain",
+                14,
+                "a".repeat(64),
+                Instant.now().plus(Duration.ofHours(1))));
 
     try (TestDispatcher dispatcher = new TestDispatcher(true)) {
       dispatcher.start();
@@ -509,9 +505,9 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
       awaitConfirmedExit(sourceTurn);
       Long sourceCut = awaitTurnEnd(source.threadId());
 
-      var sourcePlan = localClients.plans.get(sourceTurn.toString());
+      var sourcePlan = localClients.plans.get(sourceTurn);
       assertEquals(1, sourcePlan.getTempEntriesCount());
-      assertEquals(receiptId.toString(), sourcePlan.getTempEntries(0).getEntryId());
+      assertEquals(managedEntryId.toString(), sourcePlan.getTempEntries(0).getEntryId());
 
       String forkBody =
           "{\"sourceSessionId\":\"%s\",\"sourceThreadId\":\"%s\","
@@ -551,11 +547,11 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
       Long forkTurn = submitIdle(forkThread, agent, "continue fork");
       awaitConfirmedExit(forkTurn);
       assertBaseline(forkThread, 1);
-      var forkPlan = localClients.plans.get(forkTurn.toString());
+      var forkPlan = localClients.plans.get(forkTurn);
       assertEquals("", forkPlan.getNativeSessionId());
       assertTrue(
           forkPlan.getHandoffTempEntriesList().stream()
-              .noneMatch(entry -> receiptId.toString().equals(entry.getEntryId())));
+              .noneMatch(entry -> managedEntryId.toString().equals(entry.getEntryId())));
       assertTrue(
           forkPlan
               .getFreshSessionPrefix()

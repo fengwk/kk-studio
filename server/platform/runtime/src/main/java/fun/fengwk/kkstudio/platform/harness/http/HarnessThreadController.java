@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.platform.harness.http;
 
+import static fun.fengwk.kkstudio.platform.harness.http.request.HarnessRequestIds.parseId;
+
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -64,7 +66,7 @@ public class HarnessThreadController {
   @GetMapping("/{threadId}/tree")
   public List<HarnessThreadTreeNodeDTO> getTree(
       @PathVariable("threadId") String threadIdText, StudioPrincipal principal) {
-    Long threadId = HarnessRuntimeRequestMapper.parseId(threadIdText, "threadId");
+    Long threadId = parseId(threadIdText, "threadId");
     return threadService.getTree(principal, threadId);
   }
 
@@ -79,11 +81,8 @@ public class HarnessThreadController {
       @PathVariable("threadId") String threadIdText,
       @RequestParam(name = "afterEntryId", required = false) String afterEntryIdText,
       StudioPrincipal principal) {
-    Long threadId = HarnessRuntimeRequestMapper.parseId(threadIdText, "threadId");
-    Long afterEntryId =
-        afterEntryIdText == null
-            ? null
-            : HarnessRuntimeRequestMapper.parseId(afterEntryIdText, "afterEntryId");
+    Long threadId = parseId(threadIdText, "threadId");
+    Long afterEntryId = afterEntryIdText == null ? null : parseId(afterEntryIdText, "afterEntryId");
     return threadService.getSnapshot(principal, threadId, afterEntryId);
   }
 
@@ -93,7 +92,7 @@ public class HarnessThreadController {
   @GetMapping("/{threadId}/local-subagents")
   public List<LocalSubagentDTO> getLocalSubagents(
       @PathVariable("threadId") String threadIdText, StudioPrincipal principal) {
-    Long threadId = HarnessRuntimeRequestMapper.parseId(threadIdText, "threadId");
+    Long threadId = parseId(threadIdText, "threadId");
     return threadService.getLocalSubagents(principal, threadId);
   }
 
@@ -105,8 +104,8 @@ public class HarnessThreadController {
       @RequestParam(name = "subagentId") String subagentId,
       @RequestParam(name = "afterRevision", defaultValue = "0") long afterRevision,
       StudioPrincipal principal) {
-    Long threadId = HarnessRuntimeRequestMapper.parseId(threadIdText, "threadId");
-    Long runId = HarnessRuntimeRequestMapper.parseId(runIdText, "runId");
+    Long threadId = parseId(threadIdText, "threadId");
+    Long runId = parseId(runIdText, "runId");
     return threadService.getLocalSubagentContent(
         principal, threadId, runId, subagentId, afterRevision);
   }
@@ -116,8 +115,8 @@ public class HarnessThreadController {
       @PathVariable("threadId") String threadIdText,
       @RequestParam(name = "agentId") String agentIdText,
       StudioPrincipal principal) {
-    Long threadId = HarnessRuntimeRequestMapper.parseId(threadIdText, "threadId");
-    Long agentId = HarnessRuntimeRequestMapper.parseId(agentIdText, "agentId");
+    Long threadId = parseId(threadIdText, "threadId");
+    Long agentId = parseId(agentIdText, "agentId");
     return threadService.getLocalModels(principal, threadId, agentId);
   }
 
@@ -129,7 +128,7 @@ public class HarnessThreadController {
   @GetMapping("/{threadId}/compaction-availability")
   public HarnessManualCompactionDTO getCompactionAvailability(
       @PathVariable("threadId") String threadIdText, StudioPrincipal principal) {
-    Long threadId = HarnessRuntimeRequestMapper.parseId(threadIdText, "threadId");
+    Long threadId = parseId(threadIdText, "threadId");
     return threadService.getCompactionAvailability(principal, threadId);
   }
 
@@ -192,7 +191,7 @@ public class HarnessThreadController {
       @PathVariable String jobId,
       @RequestBody HarnessJobCancelDTO request,
       StudioPrincipal principal) {
-    Long threadId = HarnessRuntimeRequestMapper.parseId(threadIdText, "threadId");
+    Long threadId = parseId(threadIdText, "threadId");
     threadService.cancelJob(
         principal,
         threadId,

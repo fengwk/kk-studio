@@ -40,26 +40,26 @@ cd kk-studio
 docker compose -f deploy/local/compose.yaml up -d --build --wait
 ```
 
-打开 <http://localhost:8080/>。首次登录、构建前提、健康检查与日志见[本地一键启动栈](deploy/local/README.md)。
+打开 <http://127.0.0.1:8080/>。本地 HTTP 模式下，主站与 IDE 必须使用相同主机名和不同端口。首次登录、构建前提、健康检查与日志见[本地一键启动栈](deploy/local/README.md)。
 
 ## 完成第一次对话
 
-界面默认英文。以下步骤使用中文名称，可先到 [Settings → Preferences](http://localhost:8080/settings/preferences) 切换语言。
+界面默认英文。以下步骤使用中文名称，可先到 [Settings → Preferences](http://127.0.0.1:8080/settings/preferences) 切换语言。
 
 登录后进入默认空间，或选择团队邀请你加入的空间。Studio 管理员身份不代替空间成员资格。已有可用的共享 Agent 和就绪环境，可以直接跳到[创建会话](#创建会话)。以下以在本机配置内置 Agent 为例。
 
 ### 准备 Agent
 
-1. 打开设置中的 [Provider](http://localhost:8080/settings/providers)，新建 Provider。
+1. 打开设置中的 [Provider](http://127.0.0.1:8080/settings/providers)，新建 Provider。
    - 选择上游实际使用的协议：`openai`、`openai_responses`、`anthropic` 或 `google`。
    - 填写 Base URL；上游需要认证时再填写 API Key。保存后的密钥不会在 UI 中回显。
-2. 打开 [Model](http://localhost:8080/settings/models)，新建 Model。
+2. 打开 [Model](http://127.0.0.1:8080/settings/models)，新建 Model。
    - 选择刚创建的 Provider。
    - `Name` 在自己的模型和模型组中唯一；`Model ID` 必须是上游接口接受的真实模型标识，可先点击
      “从提供商拉取模型”再选择。
    - 按上游能力填写上下文、最大输出、输入类型、Tools、Reasoning、Variant 与价格；
      “目录默认参数”可为常见模型一键填入这些值。
-3. 打开 [Agent](http://localhost:8080/settings/agents)，新建 Agent。
+3. 打开 [Agent](http://127.0.0.1:8080/settings/agents)，新建 Agent。
    - 选择 Model，填写系统提示词。
    - 第一次对话可以先不配置 Tools、Agent Skills 或 Subagents。
 
@@ -69,7 +69,7 @@ docker compose -f deploy/local/compose.yaml up -d --build --wait
 
 先确认服务账号的权限。**Daemon 以启动账号的权限访问主机，不提供文件系统沙箱。** 工作目录不限制访问范围，只向可信成员共享环境。同机试用可用本机地址。连接另一台电脑时，请通过目标机可访问的 HTTPS 地址打开 Studio。
 
-1. 在设置的[环境页面](http://localhost:8080/settings/environments)创建卡片，按需填写备注、Bash、LSP 和代理配置。在线 Daemon 会尝试应用新配置，无需重装。保存后请核对卡片上的配置状态。
+1. 在设置的[环境页面](http://127.0.0.1:8080/settings/environments)创建卡片，按需填写备注、Bash 和代理配置。在线 Daemon 会尝试应用新配置，无需重装。保存后请核对卡片上的配置状态。
 2. 打开卡片的安装弹窗，选择目标操作系统，点击**“复制安装命令”**。
 3. 在目标电脑的 Bash（Linux/macOS）或 PowerShell（Windows）中粘贴并运行。请在 30 分钟内使用命令，不要分享。
 4. 等待安装弹窗显示「已连接」。若需调用文件、命令或代码检索工具，在内置 Agent 的配置里启用相应工具。

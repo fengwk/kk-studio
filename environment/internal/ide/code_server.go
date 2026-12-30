@@ -43,10 +43,12 @@ type CodeServerSession struct {
 	ManagementToken string
 }
 
-// BridgeCredentials are available only to the supervised extension host.
+// BridgeCredentials are passed only to the managed code-server launch. The
+// documents credential is consumed by Node before spawning extension hosts.
 type BridgeCredentials struct {
-	URL   string
-	Token string
+	URL            string
+	Token          string
+	DocumentsToken string
 }
 
 // CodeServerManager owns one private code-server process and its management API.
@@ -549,10 +551,27 @@ func (m *codeServerManager) drain(reader io.Reader) {
 		return
 	}
 	buffer := make([]byte, 1024)
+	secret := m.bridge.DocumentsToken
+	var partial string
 	for {
 		n, err := reader.Read(buffer)
-		if n > 0 {
-			m.diagnostics.push(string(buffer[:n]))
+		text := partial + string(buffer[:n])
+		partial = ""
+		if secret != "" {
+			text = strings.ReplaceAll(text, secret, "[REDACTED]")
+			if err == nil {
+				// Redact before bounding the diagnostic tail, even when a read
+				// boundary splits the credential.
+				for i := min(len(text), len(secret)-1); i > 0; i-- {
+					if strings.HasSuffix(text, secret[:i]) {
+						text, partial = text[:len(text)-i], text[len(text)-i:]
+						break
+					}
+				}
+			}
+		}
+		if text != "" {
+			m.diagnostics.push(text)
 		}
 		if err != nil {
 			return

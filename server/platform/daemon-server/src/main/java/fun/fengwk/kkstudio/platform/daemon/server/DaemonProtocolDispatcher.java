@@ -6,6 +6,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolCodec;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolException;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Envelope;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionCall;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionCallOperations;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionExitAck;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
@@ -252,7 +253,8 @@ final class DaemonProtocolDispatcher {
     return switch (operation) {
       case "env.cp", "resource.download" -> session.supports("file");
       case "env.exec" -> session.supports("exec");
-      default -> session.supports("process.exec") || session.supports("exec");
+      default -> ExecutionCallOperations.usesStudioExecutionCapability(operation)
+          && (session.supports("process.exec") || session.supports("local-agent"));
     };
   }
 

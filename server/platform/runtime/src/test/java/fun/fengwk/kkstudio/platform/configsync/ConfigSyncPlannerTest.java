@@ -5,6 +5,7 @@ import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.provide
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.providerAndModelYaml;
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.snapshot;
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.snapshotWithPlugins;
+import static fun.fengwk.kkstudio.platform.testing.TestDirectTools.noPlugins;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -47,7 +48,8 @@ class ConfigSyncPlannerTest {
       new ConfigSyncPlanner(
           toolCatalog,
           ConfigSyncFixtures.MODEL_CONFIG_PARSER,
-          ConfigSyncFixtures.GROUP_CONFIG_CODEC);
+          ConfigSyncFixtures.GROUP_CONFIG_CODEC,
+          noPlugins(toolCatalog));
 
   private ConfigSyncSnapshot emptySnapshot() {
     return snapshot(List.of(), List.of(), List.of(), List.of());
@@ -222,6 +224,58 @@ class ConfigSyncPlannerTest {
     assertTrue(plan.imported().contains(new ConfigSyncRef(ConfigSyncKind.ENVIRONMENTS, "env")));
   }
 
+  @Test
+  void resolvesEquivalentReferencesToActualNamesInWritePlan() {
+    when(snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID))
+        .thenReturn(
+            snapshot(
+                List.of(provider("P")), List.of(model("P", "Existing")), List.of(), List.of()));
+    String yamlText =
+        ConfigSyncFixtures.resourceYaml("model-entry.yaml")
+                .replace("providerName: p", "providerName: ｐ")
+            + """
+                - name: Group
+                  kind: GROUP
+                  group:
+                    members:
+                      - modelName: Ｍ
+                        variant: default
+                      - modelName: EXISTING
+                        variant: default
+                    fallbackStatusCodes: []
+                    cooldownSeconds: 0
+              agents:
+              """
+            + agent("uses_group", "ＧＲＯＵＰ", agentConfigLines());
+
+    ConfigSyncPlan plan = plan(yamlText);
+
+    assertTrue(plan.skipped().isEmpty());
+    assertEquals("P", plan.models().getFirst().providerName());
+    assertEquals(
+        List.of("m", "Existing"),
+        plan.models().getLast().group().getMembers().stream()
+            .map(member -> member.getModelName())
+            .toList());
+    assertEquals("Group", plan.agents().getFirst().builtinModel().modelName());
+  }
+
+  @Test
+  void skippedEquivalentModelDoesNotSatisfyAnAgent() {
+    when(snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID))
+        .thenReturn(
+            snapshot(List.of(provider("p")), List.of(model("p", "M")), List.of(), List.of()));
+    ConfigSyncPlan plan =
+        plan(
+            ConfigSyncFixtures.resourceYaml("model-entry.yaml")
+                    .replace("name: m", "name: ｍ\n    unknownField: true")
+                + "agents:\n"
+                + agent("a", "M", agentConfigLines()));
+
+    assertEquals("missing model: M", reason(plan.skipped(), "agents", "a"));
+    assertTrue(plan.imported().isEmpty());
+  }
+
   /**
    * 快照中的组按成员事实被移出模型池，每种成因带自己的原因；能解析到单 MODEL 成员的组留在池中并进入写入计划。
    *
@@ -267,7 +321,7 @@ class ConfigSyncPlannerTest {
 
     String yamlText =
         "providers:\n"
-            + "  - name: p\n"
+            + "  - name: Ｐ\n"
             + "    providerType: unsupported_protocol\n"
             + ConfigSyncFixtures.resourceYaml("model-entry.yaml")
             + "agents:\n"
@@ -306,7 +360,7 @@ class ConfigSyncPlannerTest {
             snapshot(List.of(provider("p")), List.of(model("p", "m")), List.of(), List.of()));
 
     Map<String, Object> unknown =
-        document(agent("a", "m", "raw-variant-xyz", List.of(), List.of()));
+        document(agent("a", "Ｍ", "raw-variant-xyz", List.of(), List.of()));
     DomainException error =
         assertThrows(DomainException.class, () -> plan(ConfigSyncFixtures.documentYaml(unknown)));
     assertTrue(error.getMessage().contains("unknown model variant"));

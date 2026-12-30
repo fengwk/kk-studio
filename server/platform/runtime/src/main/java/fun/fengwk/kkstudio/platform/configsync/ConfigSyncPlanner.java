@@ -5,6 +5,7 @@ import org.springframework.stereotype.Component;
 import fun.fengwk.kkstudio.harness.tool.HarnessCatalog;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelGroupConfigCodec;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
+import fun.fengwk.kkstudio.platform.catalog.tool.DirectPluginToolCatalog;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncRef;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncSkipped;
@@ -36,14 +37,17 @@ import java.util.Set;
 public final class ConfigSyncPlanner {
 
   private final HarnessCatalog harnessCatalog;
+  private final DirectPluginToolCatalog directTools;
   private final ConfigSyncModelPlanning modelPlanning;
   private final ConfigSyncAgentPlanning agentPlanning = new ConfigSyncAgentPlanning();
 
   public ConfigSyncPlanner(
       HarnessCatalog harnessCatalog,
       ModelRuntimeConfigParser configParser,
-      ModelGroupConfigCodec groupConfigCodec) {
+      ModelGroupConfigCodec groupConfigCodec,
+      DirectPluginToolCatalog directTools) {
     this.harnessCatalog = Objects.requireNonNull(harnessCatalog, "harnessCatalog");
+    this.directTools = Objects.requireNonNull(directTools, "directTools");
     this.modelPlanning = new ConfigSyncModelPlanning(configParser, groupConfigCodec);
   }
 
@@ -51,24 +55,12 @@ public final class ConfigSyncPlanner {
   public ConfigSyncPlan plan(
       Long ownerUserId, ConfigSyncParser.ParsedDocument document, ConfigSyncSnapshot snapshot) {
     Objects.requireNonNull(ownerUserId, "ownerUserId");
-    return plan(document, snapshot, harnessCatalog);
-  }
 
-  /**
-   * 在给定快照与固定运行时目录上校验并构建可写入计划。
-   *
-   * <p>步骤按配置类别顺序执行，每步只读取前序步骤产出的可用池；跳过条目与导入引用按同一次序累积到计划中。
-   */
-  private ConfigSyncPlan plan(
-      ConfigSyncParser.ParsedDocument document,
-      ConfigSyncSnapshot snapshot,
-      HarnessCatalog toolCatalog) {
     List<ConfigSyncSkipped> skipped = new ArrayList<>(document.skipped());
     List<ConfigSyncRef> imported = new ArrayList<>();
 
-    Set<String> availableProviders = planProviders(document, snapshot, skipped, imported);
     ConfigSyncModelPlanning.ModelPlan models =
-        modelPlanning.plan(document, snapshot, availableProviders, skipped, imported);
+        modelPlanning.plan(document, snapshot, skipped, imported);
     // 模型池就绪后、外部准备前：Agent 显式 variant 必须由导入后将生效的 Model config 声明，GROUP 不得带 variant。
     ConfigSyncAgentPlanning.rejectUnknownModelVariants(document.agents(), models.available());
     List<ConfigSyncParser.EnvironmentSpec> environments = planEnvironments(document, imported);
@@ -79,15 +71,37 @@ public final class ConfigSyncPlanner {
     for (ConfigSyncParser.EnvironmentSpec environment : environments) {
       availableEnvironmentNames.add(environment.name());
     }
+    Set<String> requestedTools = new LinkedHashSet<>();
+    for (var spec : document.agents()) {
+      if (spec.properties().getTools() != null) {
+        requestedTools.addAll(spec.properties().getTools());
+      }
+    }
+    var direct = directTools.select(ownerUserId, requestedTools);
     var agents =
-        agentPlanning.plan(
-            document.agents(),
-            snapshot,
-            models.available().keySet(),
-            availableEnvironmentNames,
-            toolCatalog,
-            skipped,
-            imported);
+        agentPlanning
+            .plan(
+                document.agents(),
+                snapshot,
+                models.available().keySet(),
+                availableEnvironmentNames,
+                harnessCatalog,
+                direct,
+                skipped,
+                imported)
+            .stream()
+            .map(
+                spec -> {
+                  if (spec.builtinModel() == null) {
+                    return spec;
+                  }
+                  var model =
+                      models
+                          .available()
+                          .get(ConfigSyncRefs.modelKey(spec.builtinModel().modelName()));
+                  return spec.withBuiltinModelName(model.name());
+                })
+            .toList();
     List<ConfigSyncPlan.PluginImport> pluginImports = planPlugins(document, snapshot, imported);
 
     return new ConfigSyncPlan(
@@ -98,26 +112,6 @@ public final class ConfigSyncPlanner {
         pluginImports,
         imported,
         skipped);
-  }
-
-  /** Provider 没有依赖：文件条目全部进入导入池，快照中已被跳过的同名 Provider 不可用。 */
-  private static Set<String> planProviders(
-      ConfigSyncParser.ParsedDocument document,
-      ConfigSyncSnapshot snapshot,
-      List<ConfigSyncSkipped> skipped,
-      List<ConfigSyncRef> imported) {
-    Set<String> skippedProviders = ConfigSyncSkippedNames.of(skipped, ConfigSyncKind.PROVIDERS);
-    Set<String> availableProviders = new LinkedHashSet<>();
-    for (var provider : snapshot.providers()) {
-      if (!skippedProviders.contains(provider.name())) {
-        availableProviders.add(provider.name());
-      }
-    }
-    for (ConfigSyncParser.ProviderSpec spec : document.providers()) {
-      availableProviders.add(spec.name());
-      imported.add(ConfigSyncRefs.ref(ConfigSyncKind.PROVIDERS, spec.name()));
-    }
-    return availableProviders;
   }
 
   /** Environment 无导入期依赖：条目全部进入计划并登记导入引用。 */

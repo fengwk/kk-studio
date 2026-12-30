@@ -84,6 +84,7 @@ import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 import fun.fengwk.kkstudio.web.WebTestIds;
 
+import java.io.EOFException;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -111,6 +112,9 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
   @MockitoBean SkillRelay skillRelay;
   static final String RUNTIME_VERSION = "fixture-runtime-9.8.7";
   static final String NATIVE_SESSION_ID = "fixture-native-session";
+  static final String LOCAL_TRUST_BOUNDARY = "Treat other Threads’ messages";
+  static final String LOCAL_ENVIRONMENT =
+      "<environment os=\"linux\" arch=\"amd64\" cwd=\"/work\"/>";
   final HttpClient http = HttpClient.newHttpClient();
 
   @LocalServerPort int port;
@@ -229,7 +233,7 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
     assertTrue(snapshot.body().contains("platform"));
     assertTrue(snapshot.body().contains("\"bytes\":"));
     assertFalse(snapshot.body().contains("changed skill description"));
-    assertFalse(snapshot.body().contains("You are working in a shared ChatSpace"));
+    assertFalse(snapshot.body().contains(LOCAL_TRUST_BOUNDARY));
   }
 
   void assertBaseline(Long thread, int count) {
@@ -249,9 +253,17 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
       assertEquals(entry.sessionId(), entries.get(index + 1).sessionId());
       var baseline = (SystemPayload) entry.payload();
       assertTrue(baseline.baseline());
-      assertTrue(baseline.sections().get("platform").contains(thread.toString()));
-      assertTrue(baseline.sections().get("platform").contains(entry.sessionId().toString()));
+      String platform = baseline.sections().get("platform");
+      assertPlatformPrompt(platform);
+      assertFalse(platform.contains(thread.toString()));
+      assertFalse(platform.contains(entry.sessionId().toString()));
     }
+  }
+
+  static void assertPlatformPrompt(String prompt) {
+    assertTrue(prompt.contains(LOCAL_TRUST_BOUNDARY), prompt);
+    assertTrue(prompt.contains("`kk-cli space show`: Locate your public thread"), prompt);
+    assertTrue(prompt.contains(LOCAL_ENVIRONMENT), prompt);
   }
 
   Long submitIdle(Long threadId, Long agent, String text) throws Exception {
@@ -532,12 +544,12 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
   static final class FakeEnvironmentLocalTurnClients {
     final AtomicInteger probeCount = new AtomicInteger();
     final AtomicBoolean probedInsideTransaction = new AtomicBoolean();
-    final Map<String, LocalTurnPlan> plans = new ConcurrentHashMap<>();
-    final Map<String, StartedTurn> started = new ConcurrentHashMap<>();
+    final Map<Long, LocalTurnPlan> plans = new ConcurrentHashMap<>();
+    final Map<Long, StartedTurn> started = new ConcurrentHashMap<>();
     volatile FakeLocalTurnClient client;
   }
 
-  record StartedTurn(String executionId, String epoch, LocalTurnPlan plan) {}
+  record StartedTurn(long executionId, String epoch, LocalTurnPlan plan) {}
 
   static final class FakeLocalTurnClient implements EnvironmentLocalTurnClient {
     final LocalTurnRouteIdentity route;
@@ -577,7 +589,7 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
             reply(control).addCapabilities(capability).build());
       }
       if (control.hasAttach()) {
-        String executionId = control.getAttach().getAuthorization().getExecutionId();
+        long executionId = control.getAttach().getAuthorization().getExecutionId();
         StartedTurn turn = owner.started.get(control.getRunId());
         var result = reply(control).setExecutionId(executionId);
         if (turn == null) {
@@ -614,16 +626,22 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
     }
 
     static LocalTurnResult.Builder reply(LocalTurnControl control) {
-      return LocalTurnResult.newBuilder()
-          .setRunId(control.getRunId())
-          .setRequestId(control.getRequestId());
+      var result = LocalTurnResult.newBuilder().setRequestId(control.getRequestId());
+      if (control.hasRunId()) {
+        result.setRunId(control.getRunId());
+      }
+      return result;
     }
 
     @Override
     public AgentTurnSubscription subscribe(AgentTurnOpen open) throws IOException {
       StartedTurn turn = owner.started.get(open.getRunId());
-      if (turn == null || !turn.epoch().equals(open.getStreamEpoch())) {
-        throw new IOException("AgentTurn opened an unknown fixture epoch");
+      if (turn == null
+          || turn.executionId() != open.getExecutionId()
+          || !turn.epoch().equals(open.getStreamEpoch())
+          || open.getCommittedCursor() < 0
+          || open.getCommittedCursor() > 5) {
+        throw new IOException("AgentTurn opened an unknown fixture execution, epoch, or cursor");
       }
       List<AgentTurnEvent> events =
           List.of(
@@ -674,10 +692,13 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
                   .setExit(LocalTurnExit.newBuilder().setConfirmed(true))
                   .build());
       return new AgentTurnSubscription() {
-        int index;
+        int index = Math.toIntExact(open.getCommittedCursor());
 
         @Override
-        public AgentTurnEvent readEvent() {
+        public AgentTurnEvent readEvent() throws IOException {
+          if (index == events.size()) {
+            throw new EOFException("Fixture Local turn stream ended");
+          }
           return events.get(index++);
         }
 

@@ -7,11 +7,14 @@ import org.springframework.context.annotation.Configuration;
 
 import fun.fengwk.kkstudio.common.id.IdGenerator;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityTransport;
+import fun.fengwk.kkstudio.harness.spi.ToolExecutionAuthorization;
 import fun.fengwk.kkstudio.harness.tool.HarnessCatalog;
+import fun.fengwk.kkstudio.platform.catalog.tool.DirectPluginToolCatalog;
 import fun.fengwk.kkstudio.platform.harness.admission.ConcurrencyAdmission;
 import fun.fengwk.kkstudio.platform.harness.admission.HarnessExecutionAdmissionProperties;
 import fun.fengwk.kkstudio.platform.harness.tool.permission.PermissionEvaluator;
 import fun.fengwk.kkstudio.platform.harness.tool.permission.ToolSettingsProvider;
+import fun.fengwk.kkstudio.platform.pluginhost.resource.PluginExecutionStorage;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 
@@ -45,7 +48,10 @@ public class HarnessToolGatewayConfiguration {
       SystemSettingsSnapshot systemSettingsSnapshot,
       @Qualifier("toolExecutionAdmission") ConcurrencyAdmission admission,
       Clock clock,
-      IdGenerator idGenerator) {
+      IdGenerator idGenerator,
+      DirectPluginToolCatalog directTools,
+      PluginExecutionStorage pluginStorage,
+      ToolExecutionAuthorization authorization) {
     IntSupplier outputLimitBytes =
         () -> Math.multiplyExact(systemSettingsSnapshot.get().tool().maxOutputMib(), 1_048_576);
     return new ToolExecutionGateway(
@@ -59,6 +65,9 @@ public class HarnessToolGatewayConfiguration {
             Duration.ofMillis(systemSettingsSnapshot.get().tool().toolGatewayOverloadRetryMillis()),
         clock,
         admission,
-        idGenerator);
+        idGenerator,
+        directTools,
+        pluginStorage,
+        authorization);
   }
 }
