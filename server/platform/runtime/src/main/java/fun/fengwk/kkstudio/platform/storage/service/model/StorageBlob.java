@@ -3,14 +3,13 @@ package fun.fengwk.kkstudio.platform.storage.service.model;
 import lombok.Data;
 
 import java.time.Instant;
-import java.util.UUID;
 
 /** {@code storage_blob} 行映射：去重后的不可变内容地址及其引用生命周期。 */
 @Data
 public class StorageBlob {
 
-  /** 业务主键（uuid，应用生成）。 */
-  private UUID id;
+  /** 业务主键（数字，应用生成）。 */
+  private Long id;
 
   /** 小写十六进制 SHA-256（64 字符）。 */
   private String sha256;

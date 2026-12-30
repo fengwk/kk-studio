@@ -3,8 +3,6 @@ package fun.fengwk.kkstudio.platform.storage.dto;
 import lombok.Data;
 import org.jspecify.annotations.Nullable;
 
-import java.util.UUID;
-
 /**
  * 全局 Blob 存储上传预约请求体。
  *
@@ -29,7 +27,7 @@ public class StorageUploadReserveRequestDTO {
   private String sha256;
 
   /** 可选免传证明：当前用户持有的有效 READY 上传 ID；不能复用时仍需 PUT。 */
-  private @Nullable UUID reuseUploadId;
+  private @Nullable String reuseUploadId;
 
   /** 图像缩放前的原始像素宽度；非图片为空。 */
   private @Nullable Integer originalWidth;

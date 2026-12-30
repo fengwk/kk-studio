@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.temp;
 
+import static fun.fengwk.kkstudio.platform.storage.TestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
@@ -11,35 +12,29 @@ import static org.mockito.Mockito.when;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.platform.storage.TestIds;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Binding;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Registration;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Snapshot;
 
 import java.time.Instant;
 import java.util.Optional;
-import java.util.UUID;
 
 class TempUploadReceiptServiceTest {
   @Test
   void readsOnceAndEvaluatesValidityAndArchiveTargetOnTheReturnedSnapshot() {
     TempUploadReceiptRepository repository = mock(TempUploadReceiptRepository.class);
-    var service = new TempUploadReceiptService(repository);
-    UUID receiptId = UUID.randomUUID();
-    UUID environment = UUID.randomUUID();
-    UUID session = UUID.randomUUID();
-    UUID root = UUID.randomUUID();
+    var service = new TempUploadReceiptService(repository, TestIds::nextId);
+    Long receiptId = nextId();
+    Long environment = nextId();
+    Long session = nextId();
+    Long root = nextId();
     var receipt =
         new TempUploadReceipt(
+            receiptId,
             new Registration(
-                new Binding(
-                    UUID.randomUUID(),
-                    UUID.randomUUID(),
-                    session,
-                    root,
-                    null,
-                    environment,
-                    "/work"),
-                receiptId,
+                new Binding(nextId(), nextId(), session, root, null, environment, "/work"),
+                TestIds.key(1),
                 "a.txt",
                 "text/plain",
                 1,
@@ -58,7 +53,7 @@ class TempUploadReceiptServiceTest {
     assertEquals(root, source.rootThreadId());
     assertEquals(
         "TEMP_ARCHIVE_SCOPE",
-        assertThrows(DomainException.class, () -> service.archiveSource(active, UUID.randomUUID()))
+        assertThrows(DomainException.class, () -> service.archiveSource(active, nextId()))
             .reason());
 
     Snapshot expired = service.requireSnapshot(receiptId);

@@ -9,7 +9,7 @@ import java.util.regex.Pattern;
 
 /** Immutable publication facts and the Session that accepted the receipt, if consumed. */
 public record TempUploadReceipt(
-    Registration registration, UUID consumedBySessionId, UUID consumedByThreadId) {
+    Long id, Registration registration, Long consumedBySessionId, Long consumedByThreadId) {
   private static final Pattern SHA256 = Pattern.compile("[0-9a-f]{64}");
 
   public boolean consumed() {
@@ -18,17 +18,23 @@ public record TempUploadReceipt(
 
   /** Original upload scope, independently derived again from the Actor and send target. */
   public record Binding(
-      UUID userId,
-      UUID spaceId,
-      UUID targetSessionId,
-      UUID targetThreadId,
+      Long userId,
+      Long spaceId,
+      Long targetSessionId,
+      Long targetThreadId,
       String creationKeyHash,
-      UUID environmentId,
+      Long environmentId,
       String cwd) {
     public Binding {
-      Objects.requireNonNull(userId, "userId");
-      Objects.requireNonNull(spaceId, "spaceId");
-      Objects.requireNonNull(environmentId, "environmentId");
+      requirePositive(userId, "userId");
+      requirePositive(spaceId, "spaceId");
+      requirePositive(environmentId, "environmentId");
+      if (targetSessionId != null) {
+        requirePositive(targetSessionId, "targetSessionId");
+      }
+      if (targetThreadId != null) {
+        requirePositive(targetThreadId, "targetThreadId");
+      }
       if ((targetSessionId == null) != (targetThreadId == null)
           || (targetSessionId != null) == (creationKeyHash != null)) {
         throw new IllegalArgumentException(
@@ -88,7 +94,7 @@ public record TempUploadReceipt(
 
   public record Reference(
       UUID managedEntryId,
-      UUID environmentId,
+      Long environmentId,
       String cwd,
       String relativePath,
       String filename,
@@ -99,7 +105,13 @@ public record TempUploadReceipt(
   /** One database read paired with its SQL-sampled validity marker. */
   public record Snapshot(TempUploadReceipt receipt, boolean active) {}
 
-  public record ArchiveSource(Reference reference, UUID rootThreadId) {}
+  public record ArchiveSource(Reference reference, Long rootThreadId) {}
+
+  private static void requirePositive(Long id, String field) {
+    if (Objects.requireNonNull(id, field) <= 0) {
+      throw new IllegalArgumentException(field + " must be positive");
+    }
+  }
 
   private static void requireHash(String value) {
     if (value == null || !SHA256.matcher(value).matches()) {
