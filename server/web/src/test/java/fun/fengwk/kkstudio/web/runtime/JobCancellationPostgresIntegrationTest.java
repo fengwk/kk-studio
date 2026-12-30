@@ -34,6 +34,7 @@ import fun.fengwk.kkstudio.harness.api.command.ThreadCommandState;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
+import fun.fengwk.kkstudio.harness.api.job.JobSource;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinOutcome;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
@@ -245,29 +246,38 @@ class JobCancellationPostgresIntegrationTest extends WebPostgresTestSupport {
       var identity = TurnControlCommands.identity(runtime, parentId);
       assertThrows(
           DomainException.class,
-          () -> runtime.cancelJob(parentId, jobId.toString(), nextId(), identity.controlId()));
+          () ->
+              runtime.cancelJob(
+                  parentId, JobSource.KK, jobId.toString(), nextId(), identity.controlId()));
       assertThrows(
           DomainException.class,
-          () -> runtime.cancelJob(parentId, jobId.toString(), owner, nextId()));
+          () -> runtime.cancelJob(parentId, JobSource.KK, jobId.toString(), owner, nextId()));
       assertThrows(
           DomainException.class,
           () ->
               runtime.cancelJob(
-                  job.childThreadId(), jobId.toString(), owner, identity.controlId()));
+                  job.childThreadId(),
+                  JobSource.KK,
+                  jobId.toString(),
+                  owner,
+                  identity.controlId()));
       if (mode.equals("COMPLETED")) {
         echoGateway.release(heldPrompt);
         awaitTrue(() -> requireJoin(store, jobId).matched(), "completion wins");
       }
       int calls = echoGateway.calls();
       if (mode.equals("SINGLE")) {
+        String control = "\"controlId\":\"" + identity.controlId() + "\"";
+        cancelHttp(parentId, "opaque-native-id", "{\"source\":\"NATIVE\"," + control + "}", 404);
+        cancelHttp(parentId, jobId.toString(), "{\"source\":\"NATIVE\"," + control + "}", 404);
+        cancelHttp(parentId, "opaque-native-id", "{\"source\":\"KK\"," + control + "}", 400);
+        cancelHttp(parentId, jobId.toString(), "{" + control + "}", 400);
+        cancelHttp(parentId, jobId.toString(), "{\"source\":\"KK\"}", 400);
         cancelHttp(
-            parentId, "native-not-a-uuid", "{\"controlId\":\"" + identity.controlId() + "\"}", 404);
-        cancelHttp(parentId, jobId.toString(), "{}", 400);
-        cancelHttp(parentId, jobId.toString(), "{\"controlId\":\"invalid\"}", 400);
-        cancelHttp(
-            parentId, jobId.toString(), "{\"controlId\":\"" + identity.controlId() + "\"}", 204);
+            parentId, jobId.toString(), "{\"source\":\"KK\",\"controlId\":\"invalid\"}", 400);
+        cancelHttp(parentId, jobId.toString(), "{\"source\":\"KK\"," + control + "}", 204);
       } else {
-        runtime.cancelJob(parentId, jobId.toString(), owner, identity.controlId());
+        runtime.cancelJob(parentId, JobSource.KK, jobId.toString(), owner, identity.controlId());
       }
       if (!mode.equals("COMPLETED")) {
         assertTrue(threadState(job.childThreadId()).executionControl().isStopped());
@@ -280,12 +290,12 @@ class JobCancellationPostgresIntegrationTest extends WebPostgresTestSupport {
       assertEquals(ThreadExecutionControl.RUNNABLE, threadState(parentId).executionControl());
       long version = threadState(job.childThreadId()).version();
       Long head = headEntryId(job.childThreadId());
-      runtime.cancelJob(parentId, jobId.toString(), owner, nextId());
+      runtime.cancelJob(parentId, JobSource.KK, jobId.toString(), owner, nextId());
       assertEquals(version, threadState(job.childThreadId()).version());
       assertEquals(head, headEntryId(job.childThreadId()));
       assertThrows(
           DomainException.class,
-          () -> runtime.cancelJob(parentId, jobId.toString(), nextId(), nextId()));
+          () -> runtime.cancelJob(parentId, JobSource.KK, jobId.toString(), nextId(), nextId()));
       if (mode.equals("RUNNING")) {
         assertEquals(ThreadCommandState.QUEUED, resultCommands(parentId).getFirst().state());
         echoGateway.release("reply:" + rootPrompt);
@@ -316,7 +326,7 @@ class JobCancellationPostgresIntegrationTest extends WebPostgresTestSupport {
           },
           "the receipt is recorded before replay is compared");
       var parentBefore = threadState(parentId);
-      runtime.cancelJob(parentId, jobId.toString(), owner, nextId());
+      runtime.cancelJob(parentId, JobSource.KK, jobId.toString(), owner, nextId());
       assertEquals(parentBefore, threadState(parentId));
       if (mode.equals("NESTED")) {
         Long leafId =

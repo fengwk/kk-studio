@@ -243,8 +243,9 @@ class JobToolsPostgresIntegrationTest extends WebPostgresTestSupport {
                 .map(ProviderTextBlock.class::cast)
                 .map(ProviderTextBlock::text)
                 .collect(Collectors.joining("\n"));
-        var matcher = Pattern.compile("Job ID: ([0-9a-f-]{36})").matcher(history);
-        assertTrue(matcher.find(), history);
+        var matcher =
+            Pattern.compile("(?m)^([1-9][0-9]*) \\| SUBAGENT \\| held-one \\|").matcher(listed);
+        assertTrue(matcher.find(), listed);
         calls.add(
             new ProviderToolCall(
                 "cancel", "job_cancel", "{\"ids\":[\"" + matcher.group(1) + "\"]}"));

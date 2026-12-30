@@ -45,6 +45,7 @@ import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
+import fun.fengwk.kkstudio.harness.api.job.JobSource;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -326,7 +327,7 @@ class HostContentPerUserTurnPostgresIntegrationTest extends WebPostgresTestSuppo
           ThreadState thread = tx.threads().lock(threadId).orElseThrow();
           JobReceipt receipt =
               new JobReceipt(
-                  "job-" + UUID.randomUUID(),
+                  Long.toString(tx.nextId()),
                   JobKind.SHELL,
                   JobStatus.COMPLETED,
                   "notification job",
@@ -334,7 +335,8 @@ class HostContentPerUserTurnPostgresIntegrationTest extends WebPostgresTestSuppo
                   null,
                   text,
                   null,
-                  null);
+                  null,
+                  JobSource.KK);
           NotificationCommandPayload payload =
               new NotificationCommandPayload(
                   new NotificationPayload(
