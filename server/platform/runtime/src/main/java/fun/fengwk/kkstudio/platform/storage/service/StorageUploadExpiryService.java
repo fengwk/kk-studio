@@ -15,6 +15,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.CancellationException;
 
 /**
  * 过期或已请求清理的 upload 回收。
@@ -90,17 +91,16 @@ final class StorageUploadExpiryService {
         if (handle == null) {
           continue;
         }
-        try {
-          if (cleanupClaimedUpload(uploadId, cleanupToken)) {
-            finalized++;
-          }
-        } catch (RuntimeException error) {
-          // 对象或 finalize 失败时保留 lease；过期后由任意节点幂等重试。
-          log.warn(
-              "storage expiry failed for upload {}: {}",
-              uploadId,
-              error.getClass().getSimpleName());
+        if (cleanupClaimedUpload(uploadId, cleanupToken)) {
+          finalized++;
         }
+      } catch (RuntimeException error) {
+        if (error instanceof CancellationException || Thread.currentThread().isInterrupted()) {
+          throw error;
+        }
+        // 锁会话失败也只影响本行；已 claim 的 lease 到期后可幂等重试。
+        log.warn(
+            "storage expiry failed for upload {}: {}", uploadId, error.getClass().getSimpleName());
       }
     }
     return finalized;

@@ -218,6 +218,11 @@ public record SystemSettings(
     public StorageMedia {
       SystemSettingsValidation.requirePositive(
           uploadExpiresSeconds, "storageMedia.uploadExpiresSeconds");
+      // 限制为正 32 位秒数，确保上传到期时间和数据库清扫下界均可表示。
+      if (uploadExpiresSeconds > Integer.MAX_VALUE) {
+        throw new IllegalArgumentException(
+            "storageMedia.uploadExpiresSeconds must not exceed " + Integer.MAX_VALUE);
+      }
       SystemSettingsValidation.requirePositive(
           s3PresignDefaultExpiresSeconds, "storageMedia.s3PresignDefaultExpiresSeconds");
       SystemSettingsValidation.requirePositive(

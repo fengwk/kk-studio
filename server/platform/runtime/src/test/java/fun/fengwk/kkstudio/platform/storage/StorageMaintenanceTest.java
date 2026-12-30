@@ -347,6 +347,37 @@ class StorageMaintenanceTest {
   }
 
   @Test
+  void discardedQueuedWakeDoesNotBlockRestart() throws Exception {
+    StorageUploadService uploads = mock(StorageUploadService.class);
+    try (StorageMaintenance maintenance =
+        new StorageMaintenance(
+            uploads,
+            mock(StorageBlobManager.class),
+            mock(StorageObjectCleanupService.class),
+            tempReceipts,
+            properties(Duration.ofHours(1)))) {
+      maintenance.start();
+      ScheduledExecutorService first = executor(maintenance);
+      CountDownLatch blocked = new CountDownLatch(1);
+      CountDownLatch release = new CountDownLatch(1);
+      first.submit(
+          () -> {
+            blocked.countDown();
+            release.await();
+            return null;
+          });
+      assertTrue(blocked.await(5, TimeUnit.SECONDS));
+      maintenance.wake();
+      maintenance.stop();
+      release.countDown();
+      verify(uploads).expireOnce();
+      maintenance.start();
+      executor(maintenance).submit(() -> {}).get(5, TimeUnit.SECONDS);
+      verify(uploads, times(2)).expireOnce();
+    }
+  }
+
+  @Test
   void rejectsInvalidPollDurations() {
     StorageUploadService uploads = mock(StorageUploadService.class);
     StorageBlobManager blobs = mock(StorageBlobManager.class);

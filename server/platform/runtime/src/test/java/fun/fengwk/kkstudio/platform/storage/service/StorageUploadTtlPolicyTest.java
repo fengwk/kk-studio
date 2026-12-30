@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.storage.service;
 
 import static fun.fengwk.kkstudio.platform.storage.TestIds.nextId;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -19,6 +20,13 @@ import java.util.UUID;
 class StorageUploadTtlPolicyTest {
 
   private static final Instant CREATED = Instant.parse("2026-10-09T00:00:00Z");
+
+  @Test
+  void maximumUploadTtlRoundTripsThroughExpiryAndCutoff() {
+    Instant expiry = StorageUploadService.expiresAt(CREATED, Integer.MAX_VALUE);
+    assertTrue(expiry.isAfter(CREATED));
+    assertEquals(CREATED, StorageUploadExpiryService.expiryCutoff(expiry, Integer.MAX_VALUE));
+  }
 
   /** 过期权威事实：同一 created_at，缩短 TTL 立即让存量过期，延长 TTL 立即恢复未 claim 存量。 */
   @Test
