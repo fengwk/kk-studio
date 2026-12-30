@@ -20,8 +20,7 @@ source "$SCRIPT_DIR/../../lib/compose-stack.sh"
 source "$SCRIPT_DIR/lib/studio-auth.sh"
 source "$SCRIPT_DIR/lib/stack-bind.sh"
 # Compose 与运行时资产属于 deploy/；本脚本只做宿主生命周期编排。
-PROJECT_NAME=${DISTRIBUTED_PROJECT_NAME:-z0-distributed-stack}
-stack_tls_path
+PROJECT_NAME=${DISTRIBUTED_PROJECT_NAME-z0-distributed-stack}
 COMPOSE_FILE="$REPO_ROOT/deploy/distributed/compose.yaml"
 COMPOSE=(docker compose -p "$PROJECT_NAME" -f "$COMPOSE_FILE" -f "$SCRIPT_DIR/distributed-fixtures.yaml")
 
@@ -83,17 +82,7 @@ die() {
   exit 1
 }
 
-refuse_existing_project_resources() {
-  local resource
-  for resource in \
-    "$(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT_NAME")" \
-    "$(docker volume ls -q --filter "label=com.docker.compose.project=$PROJECT_NAME")" \
-    "$(docker network ls -q --filter "label=com.docker.compose.project=$PROJECT_NAME")"; do
-    if [ -n "$resource" ]; then
-      die "Compose project $PROJECT_NAME already has resources; inspect or explicitly tear it down before starting a new run"
-    fi
-  done
-}
+LC_ALL=C stack_tls_path
 
 cleanup_failed_up() {
   local status=$1
@@ -171,12 +160,13 @@ cmd_up() {
   fi
   stack_require_docker
   stack_check_local_docker
-  refuse_existing_project_resources
+  stack_require_empty_project "$PROJECT_NAME"
   step "Validating Compose configuration"
   stack_config_quiet
 
   if [ "$skip_build" = "false" ]; then
     build_images
+    stack_require_empty_project "$PROJECT_NAME"
   else
     step "Skipping app/daemon image builds (--skip-build)"
   fi

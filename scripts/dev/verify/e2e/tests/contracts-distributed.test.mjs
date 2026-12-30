@@ -93,6 +93,7 @@ step() { echo "$*"; }
 `)
   writeFileSync(path.join(dev, 'lib/repo-root.sh'), 'resolve_repo_root() { REPO_ROOT="$FAKE_SOURCE"; }\n')
   writeFileSync(path.join(dev, 'lib/compose-stack.sh'), `
+source "$COMPOSE_STACK_LIB"
 stack_require_docker() { :; }
 stack_check_local_docker() { :; }
 stack_config_quiet() { [[ "\${COMPOSE[2]} \${COMPOSE[3]}" == '-p fixture-distributed' ]]; }
@@ -128,6 +129,7 @@ esac
     env: {
       PATH: `${root}${path.delimiter}${process.env.PATH}`,
       FAKE_SOURCE: source,
+      COMPOSE_STACK_LIB: path.join(REPOSITORY_ROOT, 'scripts/dev/lib/compose-stack.sh'),
       FAKE_APP_REVISION: revision,
       FAKE_DAEMON_REVISION: daemonRevision,
       FAKE_BUILD_EXIT: String(buildExit),

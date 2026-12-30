@@ -6,7 +6,7 @@
 #   `COMPOSE`，不重新拼装项目名、profile 或 compose 文件。
 # - 本库只收敛各栈逐字相同的启动前检查、健康等待、失败诊断与 down。各栈的构建
 #   策略、业务检查和销毁时机仍留在自己的入口：
-#   * smoke/performance 的 offline-test 栈每次运行前后都删卷；不带 app 的 smoke
+#   * smoke 只启动空项目，退出时删卷；performance 在运行前后删卷。不带 app 的 smoke
 #     只等待常驻依赖并单独执行一次性 minio-init，因此不使用 stack_up_wait；
 #   * reliability 是长期手工栈，用 `compose up --build` 构建 app/daemon，只在显式
 #     `down` 时销毁，并在 up 前检查展开后的 config 不含凭据或 bind mount；
@@ -23,6 +23,20 @@ stack_require_docker() {
   command -v docker >/dev/null 2>&1 || die "docker is required"
   docker info >/dev/null 2>&1 || die "Docker daemon is not available"
   docker compose version >/dev/null 2>&1 || die "docker compose is required"
+}
+
+# 仅用于新建一次性栈。在接管清理前，必须能确认同名项目没有资源（包括已停止容器）。
+stack_require_empty_project() {
+  local LC_ALL=C
+  local project=$1 containers volumes networks
+  [[ "$project" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || die 'invalid Compose project name'
+  local filter="label=com.docker.compose.project=$project"
+  containers=$(docker ps -aq --filter "$filter" 2>/dev/null) || die 'cannot check Compose project containers'
+  volumes=$(docker volume ls -q --filter "$filter" 2>/dev/null) || die 'cannot check Compose project volumes'
+  networks=$(docker network ls -q --filter "$filter" 2>/dev/null) || die 'cannot check Compose project networks'
+  if [[ -n "$containers" || -n "$volumes" || -n "$networks" ]]; then
+    die 'Compose project already has resources; choose an unused project name'
+  fi
 }
 
 # 校验 compose 配置；额外的全局参数（如 --profile app）在子命令前透传。

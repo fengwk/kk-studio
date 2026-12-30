@@ -8,7 +8,8 @@ source "$SCRIPT_DIR/../../lib/compose-stack.sh"
 # Compose、Dockerfile 与 mock 运行时资产属于 deploy/；本脚本只做宿主 smoke 编排。
 COMPOSE_FILE="$REPO_ROOT/deploy/test/compose.yaml"
 export COMPOSE_PROFILES=offline-test
-COMPOSE=(docker compose --project-name "${OFFLINE_TEST_PROJECT_NAME:-kk-studio-offline-test}" -f "$COMPOSE_FILE")
+PROJECT_NAME=${OFFLINE_TEST_PROJECT_NAME-kk-studio-offline-test}
+COMPOSE=(docker compose --project-name "$PROJECT_NAME" -f "$COMPOSE_FILE")
 APP_IMAGE=${OFFLINE_TEST_APP_IMAGE:-kk-studio-app:offline-test}
 WITH_APP=false
 SESSION_ARGS=()
@@ -17,9 +18,10 @@ usage() {
   cat <<'EOF'
 Usage: scripts/dev/verify/smoke/offline-workspace.sh [--with-app] [--with-session]
 
-Builds the current application image, starts the isolated test dependencies,
-waits for health checks, verifies the media tools and dependency reachability,
-then always removes containers, networks, and volumes.
+Requires an unused Compose project. Builds the current application image,
+starts the isolated test dependencies, waits for health checks, and verifies
+the media tools and dependency reachability. Removes this run's containers,
+networks, and volumes on exit.
 
 Options:
   --with-app      Also start the application service and wait for its healthcheck.
@@ -100,6 +102,7 @@ while (($#)); do
 done
 
 stack_require_docker
+stack_require_empty_project "$PROJECT_NAME"
 if [[ "$WITH_APP" == "true" ]]; then
   command -v node >/dev/null 2>&1 || die "node is required for the offline API smoke"
 fi
@@ -115,14 +118,10 @@ cleanup() {
   step "Cleaning isolated test stack"
   cleanup_compose_stack "$status" true --profile app
 }
-trap cleanup EXIT
 
 step "Validating Compose configuration"
 stack_config_quiet
 stack_config_quiet --profile app
-
-step "Resetting isolated test stack"
-stack_down true --profile app
 
 step "Building the current application Dockerfile"
 docker build \
@@ -136,6 +135,9 @@ docker build \
   --build-arg "KK_STUDIO_MAVEN_BUILD_OPTS=${OFFLINE_TEST_BUILD_MAVEN_OPTS:-}" \
   "$REPO_ROOT"
 
+# 镜像构建期间项目可能已被占用，确认仍为空才接管清理。
+stack_require_empty_project "$PROJECT_NAME"
+trap cleanup EXIT
 step "Starting isolated dependencies and waiting for health checks"
 if [[ "$WITH_APP" == "true" ]]; then
   # app 以 service_completed_successfully 等待一次性的 minio-init，因此 --wait 能收敛。
