@@ -277,7 +277,7 @@ describe('ThreadComposer and commands', () => {
     click.mockRestore()
   })
 
-  it('blocks send when draft is blank or pending', () => {
+  it('blocks send when the draft is blank or is a slash command', () => {
     const { rerender } = render(
       <ThreadComposer
         parts={[createTextPart('   ')]}
@@ -1086,18 +1086,66 @@ describe('ThreadComposer interactions', () => {
     expect(trailing.toString()).toBe('')
   })
 
-  it('keeps send enabled while a previous mutation is still pending', () => {
-    render(
-      <ThreadComposer
-        parts={[createTextPart('hello')]}
-        pending
-        disabled={false}
-        onPartsChange={vi.fn()}
-        onSubmit={vi.fn()}
-        onCommand={vi.fn()}
-      />,
+  it('holds detached uploads until settlement and leaves the next draft editable and unsent', async () => {
+    const user = userEvent.setup()
+    const { tempUpload } = fakeTempUpload()
+    const onPartsChange = vi.fn<(parts: ComposerPart[]) => void>()
+    const onSubmit = vi.fn()
+    const view = (parts: ComposerPart[], pending: boolean) => (
+      <ThreadComposer parts={parts} pending={pending} disabled={false}
+        onPartsChange={onPartsChange} onSubmit={onSubmit} onCommand={vi.fn()} tempUpload={tempUpload} />
     )
-    expect(screen.getByRole('button', { name: '发送消息' })).toBeEnabled()
+    const { rerender } = render(view([], false))
+    const editor = screen.getByLabelText('给 AI 发送消息')
+    const send = screen.getByRole('button', { name: '发送消息' })
+    await user.upload(document.querySelector<HTMLInputElement>('input[type="file"]')!, fileOf('first.txt', 'text/plain'))
+    const [first] = onPartsChange.mock.lastCall!
+    rerender(view(first, false))
+    await waitFor(() => expect(send).toBeEnabled())
+    act(() => {
+      fireEvent.click(send)
+      rerender(view(first, true))
+    })
+    const signal = tempUpload.mock.calls[0]![3]
+
+    // 控制器认领第一条请求并清空其草稿，直到结果确定前持有原附件。
+    rerender(view([], true))
+    expect(screen.queryByRole('listitem')).not.toBeInTheDocument()
+    await user.type(editor, 'next draft')
+    const [next] = onPartsChange.mock.lastCall!
+    rerender(view(next, true))
+    await user.keyboard('{Enter}')
+    expect(signal?.aborted).toBe(false)
+    expect(send).toBeDisabled()
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+    expect(editor).toHaveFocus()
+    expect(editor).toHaveTextContent('next draft')
+
+    rerender(view(next, false))
+    expect(signal?.aborted).toBe(true)
+    // 按住 Enter 跨过结算边界不是再次发送的明确操作。
+    fireEvent.keyDown(editor, { key: 'Enter', repeat: true })
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+    expect(editor).toHaveTextContent('next draft')
+    await user.click(send)
+    expect(onSubmit).toHaveBeenCalledTimes(2)
+    expect(partsToMessageContents(onSubmit.mock.calls[1]![0])).toEqual([{ type: 'TEXT', text: 'next draft' }])
+  })
+
+  it('ignores a same-frame second submit without locking out a later attempt that never went pending', () => {
+    const onSubmit = vi.fn()
+    render(<InteractionComposer initial={[createTextPart('keep draft')]} onSubmit={onSubmit} onCommand={vi.fn()} />)
+    const editor = screen.getByLabelText('给 AI 发送消息')
+    const send = screen.getByRole('button', { name: '发送消息' })
+
+    act(() => {
+      fireEvent.keyDown(editor, { key: 'Enter' })
+      fireEvent.click(send)
+    })
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+    expect(editor).toHaveTextContent('keep draft')
+    fireEvent.click(send)
+    expect(onSubmit).toHaveBeenCalledTimes(2)
   })
 
   it('cancels delayed focus work when the composer unmounts', () => {
@@ -2562,21 +2610,25 @@ describe('ThreadComposer attachment pills', () => {
   it('restores the local-id draft after a failed send with an attachment', async () => {
     const user = userEvent.setup()
     const { tempUpload } = fakeTempUpload()
+    let rejectSend!: () => void
     function Controlled() {
       const [parts, setParts] = useState<ComposerPart[]>([])
+      const [pending, setPending] = useState(false)
       return (
         <div>
           <ThreadComposer
             parts={parts}
-            pending={false}
+            pending={pending}
             disabled={false}
             onPartsChange={setParts}
             onSubmit={(_payload, localDraft) => {
-              // 模拟 controller：payload 用于构建提交请求，localDraft 用于恢复。
+              // 模拟 controller：先进入在途，再恢复 localDraft 并结束在途。
+              setPending(true)
               setParts([])
-              setTimeout(() => {
+              rejectSend = () => {
                 setParts(localDraft)
-              }, 10)
+                setPending(false)
+              }
             }}
             onCommand={vi.fn()}
             tempUpload={tempUpload}
@@ -2592,6 +2644,8 @@ describe('ThreadComposer attachment pills', () => {
     const localId = partsSnapshot()[1]?.localId
     await waitForIdleUploads()
     await user.keyboard('{Enter}')
+    expect(editor).toBeEmptyDOMElement()
+    act(() => rejectSend())
     // 恢复后 pill 与附件条目都在。
     await waitFor(() => expect(document.querySelectorAll('.composer-pill')).toHaveLength(1))
     await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(1))

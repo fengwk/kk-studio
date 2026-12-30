@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
@@ -605,7 +605,53 @@ describe('ThreadComposerControls Agent default model option', () => {
   })
 })
 
+describe('ThreadComposerControls menu lifecycle', () => {
+  it('keeps the model query, cursor and focus on equivalent parent renders', () => {
+    vi.useFakeTimers()
+    try {
+      const view = () => <Harness menu="model" settings={createSettings({
+        models: MODELS.map((model) => ({ ...model })),
+        onUseAgentDefault: vi.fn(),
+      })} />
+      const { rerender } = render(view())
+      const search = screen.getByRole('searchbox')
+      act(() => vi.runOnlyPendingTimers())
+      expect(search).toHaveFocus()
+      fireEvent.change(search, { target: { value: 'gpt' } })
+      const option = screen.getByRole('option', { name: 'gpt' })
+      option.focus()
+      fireEvent.keyDown(option, { key: 'End' })
+
+      rerender(view())
+      act(() => vi.runOnlyPendingTimers())
+      expect(search).toHaveValue('gpt')
+      expect(option).toHaveAttribute('aria-selected', 'true')
+      expect(option).toHaveFocus()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
 describe('ThreadComposerControls Local model keyboard', () => {
+  it('keeps the navigated effort when the parent rebuilds Local settings', async () => {
+    const user = userEvent.setup()
+    const onChange = vi.fn()
+    const view = () => <Harness menu="model" settings={createSettings({
+      isLocal: true,
+      localModel: localModel({ data: localModels }, onChange),
+    })} />
+    const { rerender } = render(view())
+    await waitFor(() => expect(screen.getByRole('listbox')).toHaveFocus())
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(screen.getByRole('listbox', { name: '推理强度选项' })).toHaveFocus())
+    await user.keyboard('{ArrowUp}')
+
+    rerender(view())
+    await user.keyboard('{Enter}')
+    expect(onChange).toHaveBeenCalledExactlyOnceWith('local/alpha', 'low')
+  })
+
   // Local 菜单没有搜索框，打开后列表必须接收焦点，键盘才能选择和关闭。
   it('focuses the list and selects with the arrow keys', async () => {
     const user = userEvent.setup()

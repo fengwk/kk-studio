@@ -25,6 +25,8 @@ export interface ComposerFocusOptions {
   restoreOnActivate?: boolean
   /** 提交在途标记：true -> false 且可编辑时自动恢复键入焦点。 */
   pending: boolean
+  /** 打开的设置菜单拥有焦点，提交完成时由菜单自行归还。 */
+  controlMenuOpen?: boolean
   /**
    * 关闭当前覆盖层（palette/control menu）；无覆盖层时为 no-op。
    * 若上层 control menu 优先处理了 Esc，返回 true 阻止外部进一步 blur。
@@ -67,6 +69,7 @@ export function useComposerFocus({
   focusOnEscape,
   restoreOnActivate = true,
   pending,
+  controlMenuOpen = false,
   closeOverlay,
   onLeaveRegion,
 }: ComposerFocusOptions): ComposerFocus {
@@ -239,11 +242,9 @@ export function useComposerFocus({
     blurComposer()
   }, [active, blurComposer, disabled, editorRef, focusComposer])
 
-  // 发送完成后（pending true -> false）：无条件标 restoreFocusRef。
-  // 若当前已 active 且可编辑，立即消费并恢复键入焦点；若 disabled 暂为 true
-  // 或处于 inactive，保留 restoreFocusRef，由 active/disabled effect 在恢复可编辑时消费一次。
+  // 没有设置菜单接管焦点时，发送完成后恢复键入焦点；暂不可编辑时保留恢复意图。
   useEffect(() => {
-    if (wasPendingRef.current && !pending) {
+    if (wasPendingRef.current && !pending && !controlMenuOpen) {
       restoreFocusRef.current = true
       if (active && !disabled && restoreOnActivate) {
         restoreFocusRef.current = false
@@ -253,7 +254,7 @@ export function useComposerFocus({
       }
     }
     wasPendingRef.current = pending
-  }, [active, disabled, editorRef, focusComposer, pending, restoreOnActivate])
+  }, [active, controlMenuOpen, disabled, editorRef, focusComposer, pending, restoreOnActivate])
 
   // 停用时取消定时器并保留焦点恢复请求；重新
   // active 且可编辑时恢复焦点到编辑器末尾。pending 降沿若遭遇 disabled 暂为 true，

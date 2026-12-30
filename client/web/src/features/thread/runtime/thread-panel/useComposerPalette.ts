@@ -182,14 +182,13 @@ export function useComposerPalette({
       event.preventDefault()
       if (paletteOpen) {
         confirmActiveCommand()
-      } else {
+      } else if (!event.repeat) {
         onSubmit()
-        focusComposer()
       }
       return true
     }
     return false
-  }, [confirmActiveCommand, filteredCommands, focusComposer, onSubmit, paletteOpen])
+  }, [confirmActiveCommand, filteredCommands, onSubmit, paletteOpen])
 
   return {
     paletteOpen,
