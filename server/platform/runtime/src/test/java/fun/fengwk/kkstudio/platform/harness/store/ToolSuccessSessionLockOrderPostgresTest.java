@@ -66,6 +66,7 @@ import fun.fengwk.kkstudio.platform.harness.tool.gateway.GlobalStorageToolResult
 import fun.fengwk.kkstudio.platform.notification.PostgresNotificationBus;
 import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
 import fun.fengwk.kkstudio.platform.storage.InMemoryS3StorageService;
+import fun.fengwk.kkstudio.platform.storage.service.StorageFileGrants;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 
 import javax.sql.DataSource;
@@ -103,6 +104,7 @@ class ToolSuccessSessionLockOrderPostgresTest extends PostgresSpringTestSupport 
 
   @Autowired private GlobalStorageToolResultHistoryMaterializer materializer;
   @Autowired private StorageUploadService uploads;
+  @Autowired private StorageFileGrants grants;
   @Autowired private InMemoryS3StorageService s3Storage;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private DataSource dataSource;
@@ -259,7 +261,8 @@ class ToolSuccessSessionLockOrderPostgresTest extends PostgresSpringTestSupport 
     assertEquals(ToolInvocationStatus.SUCCEEDED, stored.status());
     ResourceResultContent content =
         assertInstanceOf(ResourceResultContent.class, stored.result().contents().getFirst());
-    assertEquals(tool.upload().blobId(), content.resource().sessionBlobId());
+    assertEquals(
+        tool.upload().blobId(), grants.resolve(content.resource().fileToken()).orElseThrow());
     assertEquals(
         1,
         jdbc.queryForObject(

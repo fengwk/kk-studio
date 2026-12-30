@@ -238,12 +238,18 @@ class PostgresqlHarnessExecutionLookupTest {
                 mock(StorageUploadService.class),
                 SystemSettingsTestFixture.snapshot(SystemSettingsTestFixture.DEFAULT),
                 new ConcurrencyAdmission(1),
-                Clock.systemUTC());
+                Clock.systemUTC(),
+                PostgresqlHarnessStoreFixture.idGenerator());
     ToolGateway.Run run =
         ((ToolGateway.Admitted)
                 gateway.admit(
                     new ToolGateway.Execution(
-                        seed.invocationId(), scope, request, ToolApproval.notRequired(), observer)))
+                        seed.invocationId(),
+                        scope,
+                        request,
+                        ToolApproval.notRequired(),
+                        observer,
+                        null)))
             .run();
 
     try {
@@ -1412,7 +1418,7 @@ class PostgresqlHarnessExecutionLookupTest {
               thread,
               turn,
               1,
-              tx.nextId(),
+              UUID.randomUUID(),
               ExecutionExitKind.LOCAL_EXECUTION,
               null,
               ENVIRONMENT,

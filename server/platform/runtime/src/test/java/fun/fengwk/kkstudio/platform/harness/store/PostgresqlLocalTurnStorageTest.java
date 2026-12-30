@@ -448,7 +448,7 @@ class PostgresqlLocalTurnStorageTest {
             new TurnCommand.Append(
                 seed.threadId(),
                 seed.actor(),
-                nextFixtureId(),
+                UUID.randomUUID(),
                 controlId,
                 AgentMessage.user("second step")),
             AcceptancePreflight.IDENTITY);
@@ -822,7 +822,7 @@ class PostgresqlLocalTurnStorageTest {
         DomainErrorCode.NOT_FOUND,
         assertThrows(
                 DomainException.class,
-                () -> runtime.abandonExecution(threadId, runId, UUID.randomUUID(), target, stopped))
+                () -> runtime.abandonExecution(threadId, runId, nextFixtureId(), target, stopped))
             .code());
     assertEquals(
         DomainErrorCode.NOT_FOUND,
@@ -1390,8 +1390,8 @@ class PostgresqlLocalTurnStorageTest {
         set local session_replication_role = replica;
         insert into harness_thread_join (invocation_id, parent_thread_id,
             child_thread_id, source_command_sequence, title, delivery, terminal_entry_id)
-        select 900001, '%s', 900002, 1, 'finished',
-            'NOTIFY_PARENT', 900003
+        select 900000 + generate_series, '%s', 1900000 + generate_series, 1, 'finished',
+            'NOTIFY_PARENT', 2900000 + generate_series
         from generate_series(1, %d);
         commit;
         analyze harness_thread_join;

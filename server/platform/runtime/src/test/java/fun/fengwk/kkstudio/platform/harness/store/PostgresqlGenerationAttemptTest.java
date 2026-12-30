@@ -112,7 +112,7 @@ class PostgresqlGenerationAttemptTest {
                   1L,
                   "partial",
                   "",
-                  ModelSelection.model("model", "v1"),
+                  ModelSelection.model(101L, "v1"),
                   T1,
                   new ModelInvocationError(ProviderErrorKind.TRANSIENT, "transient"),
                   T2,
