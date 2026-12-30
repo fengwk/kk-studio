@@ -259,7 +259,7 @@ describe('HTTP client', () => {
     await expect(executeFetch('/api/blob', { responseType: 'blob' })).resolves.toBeUndefined()
     await expect(executeFetch('/api/blob', { responseType: 'blob' })).resolves.toBeUndefined()
     await expect(request('PUT /api/chat-spaces/{spaceId}/members/{userId}', {
-      path: { spaceId: 's', userId: 'u' }, body: { role: 'MEMBER' },
+      path: { spaceId: 's', userId: 'u' },
     })).resolves.toBeUndefined()
   })
 

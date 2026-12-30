@@ -25,7 +25,6 @@ export function testChatSpaceEnvironment(
     id: 'env-1',
     name: 'env',
     ownerId: 'user-1',
-    sharedInSpace: false,
     status: 'READY',
     statusExpiresAt: null,
     capabilities: [],
