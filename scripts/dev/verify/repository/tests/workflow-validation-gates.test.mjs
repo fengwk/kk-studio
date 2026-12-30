@@ -530,6 +530,12 @@ test('npm audit gates publishing on every branch independently of heavy gates', 
   assert.doesNotMatch(condition, /needs\.npm_audit\.result == 'skipped'/u)
 })
 
+test('production interop exercises managed language servers through both real execution paths', () => {
+  const script = readFileSync(`${root}/scripts/dev/verify/production-interop.sh`, 'utf8')
+  assert.match(script, /^export KK_LOCALAGENT_PRODUCTION_TEST=1$/mu)
+  assert.match(script, /-Dtest=[^\n]*EnvironmentExecProcessIntegrationTest#shellQueriesTheManagedLanguageServer,LocalTurnProductionChainTest,/u)
+})
+
 test('production IDE runs real lease expiry alongside the main chain in separate JVMs', () => {
   const script = readFileSync(`${root}/scripts/dev/verify/production-interop.sh`, 'utf8')
   const command = script.replaceAll('\\\n', ' ').split('\n')
