@@ -34,18 +34,18 @@ test('test gates require assignments, not mentions; reachable scripts and child 
   }
 })
 test('Go skip instructions do not enable a gate without a reachable CI assignment', () => {
-  const file = 'environment/internal/lsp/typescript_library_test.go'
+  const file = 'environment/internal/lsp/releases_test.go'
   const files = {
-    [file]: `if os.Getenv("KK_STUDIO_TEST_TS_LSP") != "1" {
-      t.Skip("set KK_STUDIO_TEST_TS_LSP=1 to install pinned npm packages and run the real server")
+    [file]: `if os.Getenv("KK_LSP_TEST_ARCHIVES") == "" {
+      t.Skip("set KK_LSP_TEST_ARCHIVES=archives to run the pinned servers")
     }`,
-    'scripts/dev/verify/production-interop.sh': '(cd environment && KK_STUDIO_TEST_TS_LSP=1 go test -count=1 ./internal/localagent ./internal/skillstore ./internal/lsp)',
+    'scripts/dev/verify/linux-lsp-interop.sh': '(cd environment && KK_LSP_TEST_ARCHIVES=archives go test -count=1 ./internal/lsp)',
   }
-  const error = `${file}: test gate KK_STUDIO_TEST_TS_LSP has no CI or child-process assignment`
+  const error = `${file}: test gate KK_LSP_TEST_ARCHIVES has no CI or child-process assignment`
   assert.deepEqual(check(files), [error])
   const workflow = '.github/workflows/test.yml'
-  assert.deepEqual(check({ ...files, [workflow]: '# run: scripts/dev/verify/production-interop.sh\nrun: echo KK_STUDIO_TEST_TS_LSP=1' }), [error])
-  assert.deepEqual(check({ ...files, [workflow]: 'run: scripts/dev/verify/production-interop.sh' }), [])
+  assert.deepEqual(check({ ...files, [workflow]: '# run: scripts/dev/verify/linux-lsp-interop.sh\nrun: echo KK_LSP_TEST_ARCHIVES=archives' }), [error])
+  assert.deepEqual(check({ ...files, [workflow]: 'run: scripts/dev/verify/linux-lsp-interop.sh' }), [])
 })
 test('CI assignments must precede the command, not appear in its arguments', () => {
   const files = { 'server/ProbeTest.java': '@EnabledIfEnvironmentVariable(named = "PROBE", matches = "1")' }

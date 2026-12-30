@@ -110,7 +110,7 @@ stateDiagram-v2
 ## 4. 注册、心跳与受管升级
 
 - **注册就绪**：Daemon 连 `/ws/daemon` 完成 Noise IK 握手并在 `AUTH` 发 `REGISTER` → Server 回 `AUTH_ACK(RegisterAck)` → Daemon 核对部署后开 `control` 流 → Server 下发基础配置 `ENVIRONMENT_CONFIG` → Daemon 上报 `READY`。
-- **注册与路由身份**：`Register.environment_id`、`RelayOpen.environment_id` 及存在时的 `Envelope.environment_id` 在 Protobuf 中为正 `int64`，浏览器和 HTTP 中的业务 ID 使用规范正十进制字符串，不作为浮点数解析。`RegisterAck` 必须包含规范 UUID `route_generation` 与 `deployment_id`；后者来自 `system_identity.deployment_id`，用于隔离不同部署的同号对象，不是凭据。Daemon 拒绝与绑定卡片部署不一致的确认。`daemon_instance_id` 是进程 UUID，`route_generation` 是连接代次 UUID；注册凭据与 Noise 握手确认的公钥不由这些 ID 替代。
+- **注册与路由身份**：`Register.environment_id`、`RelayOpen.environment_id` 及存在时的 `Envelope.environment_id` 在 Protobuf 中为正 `int64`，浏览器和 HTTP 中的业务 ID 使用规范正十进制字符串，不作为浮点数解析。`RegisterAck` 必须包含规范 UUID `route_generation` 与 `deployment_id`；后者来自 `system_identity.deployment_id`，用于隔离不同部署的同号对象，不是凭据。Daemon 拒绝含未知字段的确认，也拒绝与绑定卡片部署不一致的确认。`daemon_instance_id` 是进程 UUID，`route_generation` 是连接代次 UUID；注册凭据与 Noise 握手确认的公钥不由这些 ID 替代。
 - **控制连接重建**：普通连接故障默认从 **1 秒**开始退避，逐次翻倍至 **30 秒**，已发过 `READY` 的连接断开后重置退避。优雅 `GOAWAY` 或需切换连接的配置变化触发立即重连。注册被拒则停止重连。新连接重新注册并协商能力，旧授权表不沿用。
 - **双层心跳**：Mux 层连续 **15 秒**无帧发 `PING`、**45 秒**无收帧断连；应用层 Daemon 每 **15 秒**在 `control` 流发 `HEARTBEAT`。
 - **一键在线升级**：Daemon 下载官方脚本交由独立 OS 任务备份替换重启；新版本须在 **2 分钟内 READY** 且后续 **60 秒持续在线无重启**才算成功，否则自动回滚。存在在途调用或活动 IDE 视图时拒绝启动升级。
