@@ -260,10 +260,12 @@ public class ProviderServiceUnitTest {
     Provider cleared = updated(existing("initial-secret"), update(SecretUpdate.clear()));
     assertNull(cleared.credential());
 
+    String credentialAtLimit = "𐐀".repeat(512);
     Provider set =
         updated(
-            existing(null), update(new SecretUpdate(SecretUpdate.Operation.SET, "next-secret")));
-    assertEquals("next-secret", set.credential());
+            existing(null),
+            update(new SecretUpdate(SecretUpdate.Operation.SET, credentialAtLimit)));
+    assertEquals(credentialAtLimit, set.credential());
   }
 
   @Test

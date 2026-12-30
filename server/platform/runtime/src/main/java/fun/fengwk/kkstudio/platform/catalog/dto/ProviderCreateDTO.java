@@ -29,7 +29,7 @@ public class ProviderCreateDTO {
   private @Nullable String baseUrl;
 
   /**
-   * 可空凭据（API key 等）：创建只接受 {@code SET}，null 表示无凭据；KEEP/CLEAR 是更新语义，创建时拒绝。
+   * 可空凭据（API key 等）：创建只接受 {@code SET}（最多 512 字符），null 表示无凭据；KEEP/CLEAR 是更新语义，创建时拒绝。
    *
    * <p>永不通过公开 DTO 回读；{@link SecretUpdate} 自身保证值不回显、有界且非遮罩占位符。
    */
