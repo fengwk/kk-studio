@@ -1345,6 +1345,26 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
   }
 
   @Test
+  void realCliIsolatesCreationKeysByActorAndRejectsStaleSharedRenames(
+      @TempDir Path ownerHome, @TempDir Path memberHome) throws Exception {
+    accounts.create("cli-shared-owner", PASSWORD, StudioRole.USER);
+    accounts.create("cli-shared-member", PASSWORD, StudioRole.USER);
+    var owner = accounts.login("cli-shared-owner", PASSWORD);
+    var member = accounts.login("cli-shared-member", PASSWORD);
+    Long space = chatSpaces.create(owner.user().id(), "Shared CLI space").id();
+    chatSpaces.putMember(owner.user().id(), space, member.user().id(), Role.MEMBER);
+    Long ownerAgent = createWorkflowAgent(owner.user().id());
+    Long memberAgent = createWorkflowAgent(member.user().id());
+    try (var first = openRealCli(ownerHome, owner, space, ownerAgent, "owner-host", "work", null);
+        var second =
+            openRealCli(memberHome, member, space, memberAgent, "member-host", "work", null)) {
+      new CliBusinessWorkflow(first, owner, space)
+          .verifySharedWrites(
+              ownerAgent, new CliBusinessWorkflow(second, member, space), memberAgent);
+    }
+  }
+
+  @Test
   void realCliOrdinarySpaceMemberCannotManageTrashEvenWithOwnerConfirmation(@TempDir Path temp)
       throws Exception {
     String username = "cli-workflow-member";
@@ -2061,14 +2081,21 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
                   new WorkTarget(WorkTargetType.TOOL, invocationId), EnvironmentId.of(environment));
           return null;
         });
-    jdbc.update(
-        "insert into chat_space_session (workspace_mode, group_id, space_id, session_id, position, environment_id, cwd, created_by_user_id) values ('EXISTING',(select id from chat_space_group where kind='ROOT' and space_id=?),?, ?, 0, ?, ?, ?)",
-        space,
-        space,
-        sessionId,
-        environment,
-        cwd,
-        actor);
+    assertEquals(
+        1,
+        jdbc.update(
+            """
+            insert into chat_space_session (workspace_mode, group_id, space_id, session_id, position,
+                                            environment_id, cwd, created_by_user_id)
+            select 'EXISTING', g.id, g.space_id, ?,
+                   (select count(*) from chat_space_session s where s.group_id = g.id), ?, ?, ?
+            from chat_space_group g where g.kind = 'ROOT' and g.space_id = ?
+            """,
+            sessionId,
+            environment,
+            cwd,
+            actor,
+            space));
     return new Seed(
         sessionId, threadId, invocationId, controlId, parentExecutionId, ownerLease, cwd);
   }
