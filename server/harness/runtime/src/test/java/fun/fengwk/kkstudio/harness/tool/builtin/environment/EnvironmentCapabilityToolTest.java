@@ -1,7 +1,5 @@
 package fun.fengwk.kkstudio.harness.tool.builtin.environment;
 
-import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -17,6 +15,7 @@ import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityCatalog;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityDescriptor;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityIds;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.tool.BoundEnvironment;
 import fun.fengwk.kkstudio.harness.tool.TestToolContexts;
 import fun.fengwk.kkstudio.harness.tool.ToolCall;
@@ -253,7 +252,8 @@ class EnvironmentCapabilityToolTest {
             TestIds.id(25003L),
             Instant.now(),
             TurnMediaCapabilities.NONE,
-            Optional.of(boundEnv));
+            Optional.of(boundEnv),
+            null);
 
     ToolExecutionRequest request =
         new ToolExecutionRequest(

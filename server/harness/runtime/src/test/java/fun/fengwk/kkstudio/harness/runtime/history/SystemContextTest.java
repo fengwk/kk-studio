@@ -1,7 +1,5 @@
 package fun.fengwk.kkstudio.harness.runtime.history;
 
-import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -12,6 +10,7 @@ import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.SystemContext;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolDefinition;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -138,6 +137,10 @@ class SystemContextTest {
 
   private static Entry entry(long sequence, SystemPayload payload) {
     return new Entry(
-        TestIds.id(sequence), TestIds.id(1000L), sequence == 1 ? null : TestIds.id(sequence - 1), payload, Instant.EPOCH);
+        TestIds.id(sequence),
+        TestIds.id(1000L),
+        sequence == 1 ? null : TestIds.id(sequence - 1),
+        payload,
+        Instant.EPOCH);
   }
 }

@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.harness.api.command.CommandKeyKind;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
@@ -100,13 +101,23 @@ class ExecutionExitResumeTest {
     assertEquals(stopped, runtime.findThreadState(childId).orElseThrow());
     var queued = store.transaction(tx -> tx.commands().listQueued(childId));
     assertEquals(1, queued.size());
-    assertEquals(request.invocationId(), queued.getFirst().idempotencyKey());
+    assertEquals(
+        CommandKeyKind.SUBAGENT_INPUT.forInvocation(request.invocationId()),
+        queued.getFirst().idempotencyKey());
   }
 
   private static SubagentTaskRequest resume(
       Long childId, Long parentId, Long invocationId, String prompt) {
     return new SubagentTaskRequest(
-        invocationId, parentId, prompt, null, null, childId, "Child resume", null);
+        invocationId,
+        parentId,
+        prompt,
+        null,
+        null,
+        childId,
+        "Child resume",
+        null,
+        childId == null ? TestIds.id(100_000L + (invocationId)) : null);
   }
 
   private static SubagentTaskStart start(SubagentTaskRequest request, HarnessRuntime runtime) {

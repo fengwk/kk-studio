@@ -1,7 +1,5 @@
 package fun.fengwk.kkstudio.harness.api.history;
 
-import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -12,9 +10,10 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.harness.api.job.JobCancelReason;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
+import fun.fengwk.kkstudio.harness.api.job.JobSource;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
-
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 
 /** 非 Local 取消回执唤醒矩阵：取消来源 × 结果状态 × 直接接收方 Thread 用途。 */
 class NotificationPayloadWakesModelTest {
@@ -77,6 +76,15 @@ class NotificationPayloadWakesModelTest {
 
   private static JobReceipt receipt(JobStatus status, JobCancelReason reason) {
     return new JobReceipt(
-        "job-1", JobKind.SUBAGENT, status, "task", null, TestIds.id(25005L), null, null, reason);
+        "job-1",
+        JobKind.SUBAGENT,
+        status,
+        "task",
+        null,
+        TestIds.id(25005L),
+        null,
+        null,
+        reason,
+        JobSource.NATIVE);
   }
 }

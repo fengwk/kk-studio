@@ -1,7 +1,5 @@
 package fun.fengwk.kkstudio.harness.runtime;
 
-import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
-
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.CREATION_REQUEST_HASH;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.T0;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.T1;
@@ -39,6 +37,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobCancelReason;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
+import fun.fengwk.kkstudio.harness.api.job.JobSource;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.job.JobView;
 import fun.fengwk.kkstudio.harness.api.job.ShellJob;
@@ -56,6 +55,7 @@ import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitFixtures;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.runtime.thread.ExecutionActivity;
@@ -272,7 +272,8 @@ class ExecutionActivityTest {
                 T1,
                 null,
                 null,
-                false));
+                false,
+                JobSource.NATIVE));
     doReturn(Optional.of(new DriverExecution(run, runStart.id(), true, jobs)))
         .when(f.driver)
         .liveExecution(any(), any());
@@ -436,7 +437,7 @@ class ExecutionActivityTest {
                         new TurnCommand.Append(
                             f.baseline.threadId(),
                             identity.actorId(),
-                            TestIds.id(25008L),
+                            TestIds.key(25008L),
                             identity.controlId(),
                             AgentMessage.user("append")),
                         AcceptancePreflight.IDENTITY))
@@ -662,7 +663,7 @@ class ExecutionActivityTest {
                         anchor.id(),
                         invocation,
                         1,
-                        thread.id(),
+                        TestIds.key(29001L),
                         kind,
                         parent,
                         EnvironmentId.of(thread.id()),

@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.harness.runtime;
 
-
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.CREATION_REQUEST_HASH;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.T0;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.T1;
@@ -26,6 +25,7 @@ import fun.fengwk.kkstudio.harness.api.history.TaskBudget;
 import fun.fengwk.kkstudio.harness.api.job.JobCancelReason;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
+import fun.fengwk.kkstudio.harness.api.job.JobSource;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.thread.CancelledThreadInput;
@@ -61,7 +61,8 @@ class StopReceiptsTest {
                         null,
                         null,
                         null,
-                        null),
+                        null,
+                        JobSource.NATIVE),
                     null)));
     ThreadCommand budgetNotification =
         command(
@@ -140,8 +141,7 @@ class StopReceiptsTest {
 
   @Test
   void receiptOrderFollowsNumericIdOrder() {
-    List<Long> sortedIds =
-        List.of(id(71L), id(72L), id(73L)).stream().sorted().toList();
+    List<Long> sortedIds = List.of(id(71L), id(72L), id(73L)).stream().sorted().toList();
     assertEquals(
         sortedIds,
         StopReceipts.commit(

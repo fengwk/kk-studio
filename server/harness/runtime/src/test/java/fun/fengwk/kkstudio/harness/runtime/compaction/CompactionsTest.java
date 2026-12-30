@@ -1,7 +1,5 @@
 package fun.fengwk.kkstudio.harness.runtime.compaction;
 
-import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
-
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -20,6 +18,7 @@ import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 
 import java.time.Instant;
 import java.util.List;
@@ -28,9 +27,7 @@ import java.util.List;
 class CompactionsTest {
 
   private static final BranchSettings SETTINGS =
-      new BranchSettings(
-          TestIds.id(900L),
-          new ExecutionSelection("fake", "{}"));
+      new BranchSettings(TestIds.id(900L), new ExecutionSelection("fake", "{}"));
   private static final Instant NOW = Instant.EPOCH;
 
   @Test

@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.harness.api.command;
 
-
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.key;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -108,7 +107,7 @@ class ThreadCommandTest {
                 payload(),
                 key(99L),
                 HASH,
-                key(88),
+                id(88),
                 null,
                 null,
                 CREATED,

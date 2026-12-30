@@ -23,8 +23,7 @@ import java.util.Set;
 /** 严格的 ToolBinding wire JSON 编解码测试。 */
 class ToolBindingJsonCodecTest {
 
-  private static final EnvironmentId ENVIRONMENT_ID =
-      EnvironmentId.parse("901");
+  private static final EnvironmentId ENVIRONMENT_ID = EnvironmentId.parse("901");
 
   private final ToolBindingJsonCodec codec = new ToolBindingJsonCodec();
   private final AgentToolDefinitionJsonCodec definitionCodec = new AgentToolDefinitionJsonCodec();
@@ -121,9 +120,7 @@ class ToolBindingJsonCodecTest {
   void rejectsNullDuplicateTrailingAndNonObjectDocuments() {
     String json = codec.encode(binding(EnvironmentSupport.NONE));
     String duplicate =
-        json.replace(
-            "\"environmentId\":null",
-            "\"environmentId\":null,\"environmentId\":\"902\"");
+        json.replace("\"environmentId\":null", "\"environmentId\":null,\"environmentId\":\"902\"");
 
     assertThrows(NullPointerException.class, () -> codec.encode(null));
     assertThrows(NullPointerException.class, () -> codec.decode(null));

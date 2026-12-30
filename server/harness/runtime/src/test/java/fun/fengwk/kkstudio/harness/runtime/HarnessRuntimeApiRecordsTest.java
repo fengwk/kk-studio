@@ -158,7 +158,8 @@ class HarnessRuntimeApiRecordsTest {
     assertEquals(TestIds.key(7), input.idempotencyKey());
     assertEquals(payload, input.payload());
     assertThrows(
-        IllegalArgumentException.class, () -> new CancelledThreadInput(0L, TestIds.key(7), payload));
+        IllegalArgumentException.class,
+        () -> new CancelledThreadInput(0L, TestIds.key(7), payload));
     assertThrows(NullPointerException.class, () -> new CancelledThreadInput(1L, null, payload));
     assertThrows(
         NullPointerException.class, () -> new CancelledThreadInput(1L, TestIds.key(7), null));
@@ -192,7 +193,14 @@ class HarnessRuntimeApiRecordsTest {
         IllegalArgumentException.class,
         () ->
             new StoppedThreadReceipt(
-                thread.id(), TestIds.key(2), null, -1, List.of(), JobCancelReason.USER, null, null));
+                thread.id(),
+                TestIds.key(2),
+                null,
+                -1,
+                List.of(),
+                JobCancelReason.USER,
+                null,
+                null));
     // cancelledInputs 必须 sequence 严格递增（不变量拒绝乱序/非单调）。
     assertThrows(
         IllegalArgumentException.class,

@@ -27,7 +27,8 @@ class JobViewTest {
         Instant.EPOCH,
         null,
         null,
-        true);
+        true,
+        JobSource.NATIVE);
   }
 
   @Test

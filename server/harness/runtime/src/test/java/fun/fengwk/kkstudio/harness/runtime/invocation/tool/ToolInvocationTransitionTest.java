@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.harness.runtime.invocation.tool;
 
-
 import static fun.fengwk.kkstudio.harness.runtime.invocation.tool.ToolInvocationTestData.CALL_ID;
 import static fun.fengwk.kkstudio.harness.runtime.invocation.tool.ToolInvocationTestData.call;
 import static fun.fengwk.kkstudio.harness.runtime.invocation.tool.ToolInvocationTestData.host;
@@ -74,7 +73,8 @@ class ToolInvocationTransitionTest {
         result,
         error,
         CREATED,
-        CREATED);
+        CREATED,
+        null);
   }
 
   private static ToolApproval undecided() {
@@ -396,7 +396,8 @@ class ToolInvocationTransitionTest {
             new ToolResult(CALL_ID, List.of(new TextResultContent("different")), false, "{}"),
             succeeded.error(),
             succeeded.createdAt(),
-            T1);
+            T1,
+            null);
     assertThrows(
         IllegalArgumentException.class,
         () -> ToolInvocation.validateTransition(succeeded, changedResult));
@@ -417,7 +418,8 @@ class ToolInvocationTransitionTest {
         source.result(),
         source.error(),
         source.createdAt(),
-        T1);
+        T1,
+        null);
   }
 
   private static ToolInvocation withChangedCall(ToolInvocation source) {
@@ -435,7 +437,8 @@ class ToolInvocationTransitionTest {
         source.result(),
         source.error(),
         source.createdAt(),
-        T1);
+        T1,
+        null);
   }
 
   private static ToolInvocation withCreatedAt(ToolInvocation source) {
@@ -453,7 +456,8 @@ class ToolInvocationTransitionTest {
         source.result(),
         source.error(),
         T1,
-        T1);
+        T1,
+        null);
   }
 
   private static ToolInvocation withApproval(ToolInvocation source, ToolApproval approval) {
@@ -471,7 +475,8 @@ class ToolInvocationTransitionTest {
         source.result(),
         source.error(),
         source.createdAt(),
-        T1);
+        T1,
+        null);
   }
 
   private static ToolInvocation withUpdatedAt(ToolInvocation source, Instant updatedAt) {
@@ -489,6 +494,7 @@ class ToolInvocationTransitionTest {
         source.result(),
         source.error(),
         source.createdAt(),
-        updatedAt);
+        updatedAt,
+        null);
   }
 }

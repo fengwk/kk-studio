@@ -1,7 +1,5 @@
 package fun.fengwk.kkstudio.harness.runtime.processor;
 
-import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
-
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
@@ -18,6 +16,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.time.Instant;
@@ -89,9 +88,7 @@ final class TurnPlanTestSupport {
   }
 
   private static BranchSettings settings() {
-    return new BranchSettings(
-        TestIds.id(900L),
-        new ExecutionSelection("fake", "{}"));
+    return new BranchSettings(TestIds.id(900L), new ExecutionSelection("fake", "{}"));
   }
 
   private static ThreadState threadState(Long threadId, Long sessionId, Long headEntryId) {

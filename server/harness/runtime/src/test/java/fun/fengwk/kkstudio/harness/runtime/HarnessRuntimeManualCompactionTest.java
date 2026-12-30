@@ -1,7 +1,5 @@
 package fun.fengwk.kkstudio.harness.runtime;
 
-import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
-
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.loadCommandsByThread;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -31,6 +29,7 @@ import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability;
 import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability.DisabledReason;
 import fun.fengwk.kkstudio.harness.api.OpeningTurn;
 import fun.fengwk.kkstudio.harness.api.TurnCommand;
+import fun.fengwk.kkstudio.harness.api.command.CommandKeyKind;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
@@ -87,6 +86,7 @@ import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessorConfig;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.SessionFirstThreadLockStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.runtime.thread.ThreadLifecycleCoordinator;
@@ -1622,7 +1622,17 @@ class HarnessRuntimeManualCompactionTest {
               .insert(
                   List.of(
                       new ThreadCommand(
-                          threadId, 1L, payload, commandId, requestHash, null, null, null, NOW)));
+                          threadId,
+                          1L,
+                          payload,
+                          CommandKeyKind.SUBAGENT_INPUT.forInvocation(commandId),
+                          requestHash,
+                          null,
+                          null,
+                          null,
+                          NOW,
+                          null,
+                          CommandKeyKind.SUBAGENT_INPUT)));
           ThreadJoin join =
               new ThreadJoin(
                   commandId,

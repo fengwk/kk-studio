@@ -1,10 +1,7 @@
 package fun.fengwk.kkstudio.harness.runtime.history;
 
-import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.key;
-
-import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
-
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.key;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -38,6 +35,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
+import fun.fengwk.kkstudio.harness.api.job.JobSource;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
@@ -46,6 +44,7 @@ import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 
 import java.time.Instant;
 import java.util.List;
@@ -292,7 +291,8 @@ class EntryCurrentStateTest {
                 null,
                 null,
                 null,
-                null),
+                null,
+                JobSource.NATIVE),
             null),
         BASE.plusSeconds(entryId));
   }
@@ -302,8 +302,6 @@ class EntryCurrentStateTest {
   }
 
   private static BranchSettings settings(String agent) {
-    return new BranchSettings(
-        TestIds.id(904L),
-        new ExecutionSelection("fake", "{}"));
+    return new BranchSettings(TestIds.id(904L), new ExecutionSelection("fake", "{}"));
   }
 }

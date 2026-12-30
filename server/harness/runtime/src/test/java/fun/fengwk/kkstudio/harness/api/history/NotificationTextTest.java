@@ -1,7 +1,5 @@
 package fun.fengwk.kkstudio.harness.api.history;
 
-import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -11,7 +9,9 @@ import org.xml.sax.InputSource;
 
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
+import fun.fengwk.kkstudio.harness.api.job.JobSource;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 
 import javax.xml.parsers.DocumentBuilderFactory;
 
@@ -22,8 +22,7 @@ import java.util.List;
 /** 子任务与 shell 共用的结构化完成消息渲染契约。 */
 class NotificationTextTest {
 
-  private static final Long CHILD_THREAD_ID =
-      TestIds.id(170L);
+  private static final Long CHILD_THREAD_ID = TestIds.id(170L);
 
   private static JobReceipt receipt(JobStatus status, String report, String error) {
     return new JobReceipt(
@@ -35,7 +34,8 @@ class NotificationTextTest {
         CHILD_THREAD_ID,
         report,
         error,
-        null);
+        null,
+        JobSource.NATIVE);
   }
 
   @Test
@@ -102,7 +102,8 @@ class NotificationTextTest {
                 null,
                 "output",
                 null,
-                null)));
+                null,
+                JobSource.NATIVE)));
     assertEquals(
         """
         <job_result id="shell-2" kind="SHELL" status="FAILED">
@@ -124,7 +125,8 @@ class NotificationTextTest {
                 null,
                 "partial output",
                 "exited with code 1",
-                null)));
+                null,
+                JobSource.NATIVE)));
   }
 
   @Test
@@ -172,7 +174,8 @@ class NotificationTextTest {
               CHILD_THREAD_ID,
               report,
               error,
-              null);
+              null,
+              JobSource.NATIVE);
       String xml = NotificationText.render(job);
       var root = parser.parse(new InputSource(new StringReader(xml))).getDocumentElement();
       assertEquals(special, root.getAttribute("id"));

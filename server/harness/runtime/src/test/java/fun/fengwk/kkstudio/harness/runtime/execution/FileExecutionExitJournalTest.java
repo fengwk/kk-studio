@@ -1,7 +1,5 @@
 package fun.fengwk.kkstudio.harness.runtime.execution;
 
-import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -16,6 +14,7 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionIdentity;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -199,7 +198,11 @@ class FileExecutionExitJournalTest {
     Long healthyId = TestIds.id(25021L);
     ExecutionExitJournalRecord healthy =
         record(
-            healthyId, TestIds.id(25022L), TestIds.id(25023L), ExecutionExitState.STUDIO_EXITED, T0);
+            healthyId,
+            TestIds.id(25022L),
+            TestIds.id(25023L),
+            ExecutionExitState.STUDIO_EXITED,
+            T0);
     Path corrupt = directory.resolve(UUID.randomUUID() + ".json");
     Files.writeString(corrupt, "{\"executionId\":\"not-a-uuid\"}");
     try (FileExecutionExitJournal journal = new FileExecutionExitJournal(directory)) {
@@ -246,7 +249,11 @@ class FileExecutionExitJournalTest {
     Long healthyId = TestIds.id(25027L);
     ExecutionExitJournalRecord healthy =
         record(
-            healthyId, TestIds.id(25028L), TestIds.id(25029L), ExecutionExitState.STUDIO_EXITED, T0);
+            healthyId,
+            TestIds.id(25028L),
+            TestIds.id(25029L),
+            ExecutionExitState.STUDIO_EXITED,
+            T0);
     Path target = directory.resolve("outside.tmp");
     Files.writeString(target, "{}");
     Path entry = directory.resolve(UUID.randomUUID() + ".json");
@@ -779,7 +786,11 @@ class FileExecutionExitJournalTest {
     Long healthyId = TestIds.id(25094L);
     ExecutionExitJournalRecord healthy =
         record(
-            healthyId, TestIds.id(25095L), TestIds.id(25096L), ExecutionExitState.STUDIO_EXITED, T0);
+            healthyId,
+            TestIds.id(25095L),
+            TestIds.id(25096L),
+            ExecutionExitState.STUDIO_EXITED,
+            T0);
     Path entry = directory.resolve(UUID.randomUUID() + ".json");
     Files.writeString(entry, "{}");
     Files.setPosixFilePermissions(entry, PosixFilePermissions.fromString("---------"));
@@ -1206,12 +1217,7 @@ class FileExecutionExitJournalTest {
 
   private static ExecutionIdentity identity(Long executionId) {
     return ExecutionExitFixtures.localIdentity(
-        executionId,
-        TestIds.id(1002L),
-        TestIds.id(1003L),
-        1,
-        LEASE_ID,
-        ExecutionExitKind.TOOL);
+        executionId, TestIds.id(1002L), TestIds.id(1003L), 1, LEASE_ID, ExecutionExitKind.TOOL);
   }
 
   private static ExecutionExitFact fact(Long executionId) {

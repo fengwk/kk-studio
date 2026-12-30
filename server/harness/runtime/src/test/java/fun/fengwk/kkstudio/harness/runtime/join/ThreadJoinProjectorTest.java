@@ -1,7 +1,5 @@
 package fun.fengwk.kkstudio.harness.runtime.join;
 
-import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
-
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.key;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -37,6 +35,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
+import fun.fengwk.kkstudio.harness.api.job.JobSource;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
@@ -54,6 +53,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.time.Instant;
@@ -81,9 +81,7 @@ class ThreadJoinProjectorTest {
   private static final String VALID_HASH =
       "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
   private static final BranchSettings SETTINGS =
-      new BranchSettings(
-          TestIds.id(901L),
-          new ExecutionSelection("fake", "{}"));
+      new BranchSettings(TestIds.id(901L), new ExecutionSelection("fake", "{}"));
   private static final Instant T0 = Instant.parse("2026-01-01T00:00:00Z");
   private static final Instant T1 = Instant.parse("2026-01-01T00:00:01Z");
   private static final Instant T2 = Instant.parse("2026-01-01T00:00:02Z");
@@ -458,7 +456,8 @@ class ThreadJoinProjectorTest {
                       receipt.childThreadId(),
                       receipt.report(),
                       receipt.error(),
-                      null));
+                      null,
+                      JobSource.KK));
           assertTrue(xml.contains("status=\"COMPLETED\""), xml);
           assertTrue(xml.contains("<result>\nfinal solution\n</result>"), xml);
           return null;
@@ -780,7 +779,8 @@ class ThreadJoinProjectorTest {
                       receipt.childThreadId(),
                       receipt.partialResult(),
                       receipt.error(),
-                      null));
+                      null,
+                      JobSource.KK));
           assertFalse(xml.contains(longError), "model-visible error must be bounded");
           assertTrue(xml.contains("错".repeat(988) + NotificationText.TRUNCATION_MARKER), xml);
           return null;

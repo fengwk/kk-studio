@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.harness.tool.builtin.subagent;
 
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -20,6 +19,7 @@ import fun.fengwk.kkstudio.harness.api.join.SubagentQuotaExceededException;
 import fun.fengwk.kkstudio.harness.api.join.SubagentTaskReceipt;
 import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRejectedException;
 import fun.fengwk.kkstudio.harness.api.tool.BuiltinTools;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.tool.ToolCall;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolExecutionContext;
@@ -33,7 +33,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
 class TaskToolTest {
@@ -294,7 +293,8 @@ class TaskToolTest {
             PARENT_SESSION_ID,
             Instant.EPOCH,
             TurnMediaCapabilities.NONE,
-            Optional.empty());
+            Optional.empty(),
+            CHILD_THREAD_ID);
     return new ToolExecutionRequest(
         tool.descriptor(),
         new ToolCall("call-task", BuiltinTools.TASK, arguments),
@@ -313,6 +313,6 @@ class TaskToolTest {
   }
 
   private static Long id(long value) {
-    return UUID.fromString("00000000-0000-0000-0000-%012d".formatted(value));
+    return TestIds.id(value);
   }
 }

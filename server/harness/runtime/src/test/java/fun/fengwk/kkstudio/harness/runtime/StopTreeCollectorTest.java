@@ -1,7 +1,5 @@
 package fun.fengwk.kkstudio.harness.runtime;
 
-import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
-
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.T0;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.seedBaseline;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
@@ -22,6 +20,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 
 import java.util.List;
 import java.util.UUID;
@@ -52,18 +51,14 @@ class StopTreeCollectorTest {
 
     assertEquals(
         List.of(child, grandChild).stream().sorted().toList(),
-        tree.candidates().stream()
-            .map(candidate -> candidate.thread().id())
-            .sorted()
-            .toList());
+        tree.candidates().stream().map(candidate -> candidate.thread().id()).sorted().toList());
     assertEquals(stopRequestId, candidate(tree, child).stopRequestId());
     assertEquals(
         StopTreeCollector.deriveChildStopRequestId(stopRequestId, grandChild),
         candidate(tree, grandChild).stopRequestId());
     assertEquals(List.of(root.sessionId()), tree.sessionIds());
     assertEquals(
-        List.of(root.threadId(), child, grandChild).stream().sorted().toList(),
-        tree.threadIds());
+        List.of(root.threadId(), child, grandChild).stream().sorted().toList(), tree.threadIds());
     assertFalse(tree.threadIds().contains(unrelatedSibling));
   }
 

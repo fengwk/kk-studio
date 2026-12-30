@@ -1,7 +1,5 @@
 package fun.fengwk.kkstudio.harness.codec;
 
-import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -14,6 +12,7 @@ import tools.jackson.databind.node.ObjectNode;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.harness.api.realtime.RealtimeEvent;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
 
 import java.time.Instant;
@@ -38,12 +37,7 @@ class RealtimeEventJsonCodecTest {
     Instant now = Instant.parse("2026-01-01T00:00:00Z");
     RealtimeEvent.ModelDelta event =
         new RealtimeEvent.ModelDelta(
-            TestIds.id(7L),
-            TestIds.id(42L),
-            3,
-            5L,
-            new ProviderStreamEvent.TextDelta("hi"),
-            now);
+            TestIds.id(7L), TestIds.id(42L), 3, 5L, new ProviderStreamEvent.TextDelta("hi"), now);
     String canonical =
         "{\"threadId\":\"7\","
             + "\"subjectKind\":\"MODEL_INVOCATION\","
@@ -83,13 +77,7 @@ class RealtimeEventJsonCodecTest {
     ProviderStreamEvent.ToolCallDelta delta =
         new ProviderStreamEvent.ToolCallDelta(0, null, null, "{\"a\":");
     RealtimeEvent.ModelDelta event =
-        new RealtimeEvent.ModelDelta(
-            TestIds.id(10L),
-            TestIds.id(11L),
-            1,
-            1L,
-            delta,
-            now);
+        new RealtimeEvent.ModelDelta(TestIds.id(10L), TestIds.id(11L), 1, 1L, delta, now);
     String canonical =
         "{\"threadId\":\"10\","
             + "\"subjectKind\":\"MODEL_INVOCATION\","
@@ -110,13 +98,7 @@ class RealtimeEventJsonCodecTest {
     ProviderStreamEvent.ToolCallDelta delta =
         new ProviderStreamEvent.ToolCallDelta(2, "call-1", "read", rawFragment);
     RealtimeEvent.ModelDelta event =
-        new RealtimeEvent.ModelDelta(
-            TestIds.id(1L),
-            TestIds.id(2L),
-            1,
-            1L,
-            delta,
-            now);
+        new RealtimeEvent.ModelDelta(TestIds.id(1L), TestIds.id(2L), 1, 1L, delta, now);
     String encoded = codec.encode(event);
     assertEquals(event, codec.decode(encoded));
     RealtimeEvent.ModelDelta decoded = (RealtimeEvent.ModelDelta) codec.decode(encoded);
@@ -203,12 +185,7 @@ class RealtimeEventJsonCodecTest {
         new ProviderStreamEvent.ToolCallDelta(0, "c", null, null);
     RealtimeEvent.ModelDelta event =
         new RealtimeEvent.ModelDelta(
-            TestIds.id(1L),
-            TestIds.id(2L),
-            1,
-            1L,
-            valid,
-            Instant.parse("2026-01-04T01:00:00Z"));
+            TestIds.id(1L), TestIds.id(2L), 1, 1L, valid, Instant.parse("2026-01-04T01:00:00Z"));
     assertEquals(event, codec.decode(codec.encode(event)));
   }
 
@@ -442,12 +419,7 @@ class RealtimeEventJsonCodecTest {
   void modelCheckpointRoundTripsWithoutPayload() {
     Instant now = Instant.parse("2026-02-01T00:00:00Z");
     RealtimeEvent.ModelCheckpoint event =
-        new RealtimeEvent.ModelCheckpoint(
-            TestIds.id(7L),
-            TestIds.id(42L),
-            3,
-            5L,
-            now);
+        new RealtimeEvent.ModelCheckpoint(TestIds.id(7L), TestIds.id(42L), 3, 5L, now);
 
     assertEquals(checkpointJson(), codec.encode(event));
     assertEquals(event, codec.decode(checkpointJson()));
@@ -507,12 +479,7 @@ class RealtimeEventJsonCodecTest {
     Instant now = Instant.parse("2026-01-01T00:00:00Z");
     RealtimeEvent.ModelDelta event =
         new RealtimeEvent.ModelDelta(
-            TestIds.id(1L),
-            TestIds.id(2L),
-            1,
-            1L,
-            new ProviderStreamEvent.TextDelta("hello"),
-            now);
+            TestIds.id(1L), TestIds.id(2L), 1, 1L, new ProviderStreamEvent.TextDelta("hello"), now);
     assertEquals(codec.encode(event), codec.encode(event));
   }
 

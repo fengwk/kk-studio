@@ -1,7 +1,5 @@
 package fun.fengwk.kkstudio.harness.runtime;
 
-import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
-
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.T0;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.seedBaseline;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.branchSettings;
@@ -27,6 +25,7 @@ import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitAbandonment.Target;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitFixtures;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 
 import java.time.Clock;
@@ -130,7 +129,8 @@ class HarnessRuntimeAbandonExitTest {
         assertThrows(
             DomainException.class,
             () ->
-                runtime.abandonExecution(TestIds.id(25001L), TestIds.id(25002L), ACTOR, unused, 0L));
+                runtime.abandonExecution(
+                    TestIds.id(25001L), TestIds.id(25002L), ACTOR, unused, 0L));
     assertEquals("thread", missingThread.resource());
     var missingExecution =
         assertThrows(

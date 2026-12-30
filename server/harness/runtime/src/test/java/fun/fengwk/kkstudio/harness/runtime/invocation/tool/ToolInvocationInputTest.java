@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.harness.runtime.invocation.tool;
 
-
 import static fun.fengwk.kkstudio.harness.runtime.invocation.tool.ToolInvocationTestData.call;
 import static fun.fengwk.kkstudio.harness.runtime.invocation.tool.ToolInvocationTestData.descriptor;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
@@ -75,7 +74,8 @@ class ToolInvocationInputTest {
         error,
         CREATED,
         CREATED,
-        receipt);
+        receipt,
+        null);
   }
 
   private static ToolBinding askUserBinding() {
@@ -227,7 +227,8 @@ class ToolInvocationInputTest {
         IllegalArgumentException.class,
         () ->
             ToolInvocation.validateTransition(
-                answered, answered(answered.status(), new ToolInputReceipt(key(10L), id(92L), T2))));
+                answered,
+                answered(answered.status(), new ToolInputReceipt(key(10L), id(92L), T2))));
     assertThrows(
         IllegalArgumentException.class,
         () ->
@@ -267,7 +268,8 @@ class ToolInvocationInputTest {
                     null,
                     null,
                     T2,
-                    T2)));
+                    T2,
+                    null)));
   }
 
   /** 回答结果必须精确对应被回答的 ToolCall（与执行成功同一约束）。 */

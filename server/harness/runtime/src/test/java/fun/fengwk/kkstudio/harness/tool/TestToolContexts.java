@@ -18,6 +18,7 @@ public final class TestToolContexts {
         TestIds.id(25003L),
         Instant.EPOCH,
         TurnMediaCapabilities.NONE,
-        Optional.empty());
+        Optional.empty(),
+        null);
   }
 }

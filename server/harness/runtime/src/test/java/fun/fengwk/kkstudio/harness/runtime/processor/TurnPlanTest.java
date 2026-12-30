@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.common.id.IdGenerator;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
@@ -31,6 +32,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
+import fun.fengwk.kkstudio.harness.api.job.JobSource;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
@@ -41,7 +43,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.function.Supplier;
 
 /** TurnPlan 不可变快照校验：positive id、非负 cutoff、非空引用与 deferred user demand 推导。 */
 class TurnPlanTest {
@@ -79,7 +80,7 @@ class TurnPlanTest {
   void hasDeferredUserMessagesDerivesFromPlannedMinusConsumed() {
     InMemoryHarnessStore store = new InMemoryHarnessStore();
     var baseline = seedBaseline(store);
-    Long messageCommandId =
+    UUID messageCommandId =
         seedCommand(
             store,
             baseline.threadId(),
@@ -391,13 +392,14 @@ class TurnPlanTest {
                     null,
                     null,
                     null,
-                    null),
+                    null,
+                    JobSource.NATIVE),
                 null));
     return command(store, threadId, seedCommand(store, threadId, payload));
   }
 
   /** 确定性 id 分配器：planner 为 TURN_START 与每个冻结 Entry 各取一个新 id。 */
-  private static Supplier<Long> ids(long base) {
+  private static IdGenerator ids(long base) {
     AtomicLong sequence = new AtomicLong();
     return () -> TestIds.id(base + sequence.incrementAndGet());
   }

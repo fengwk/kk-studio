@@ -2,8 +2,6 @@ package fun.fengwk.kkstudio.harness.runtime.testing;
 
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 
-import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
-
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationAttempt;
@@ -18,6 +16,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverActivity;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverApplied;
@@ -300,7 +299,7 @@ public final class FakeAgentDriver implements AgentDriver {
     }
 
     @Override
-    public UUID generationId() {
+    public Long generationId() {
       return projection == null ? null : projection.generationId();
     }
   }

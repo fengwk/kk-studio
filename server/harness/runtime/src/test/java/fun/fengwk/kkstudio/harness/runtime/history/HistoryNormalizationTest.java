@@ -1,12 +1,11 @@
 package fun.fengwk.kkstudio.harness.runtime.history;
 
-import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.common.id.IdGenerator;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
@@ -39,13 +38,13 @@ import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.runtime.history.HistoryNormalization.StopClose;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.function.Supplier;
 
 /**
  * open Turn 前缀的两条判定：history cut suffix 的形状，以及该前缀能否按 STOPPED 关闭。
@@ -206,9 +205,7 @@ class HistoryNormalizationTest {
   }
 
   private static BranchSettings settings() {
-    return new BranchSettings(
-        TestIds.id(901L),
-        new ExecutionSelection("fake", "{}"));
+    return new BranchSettings(TestIds.id(901L), new ExecutionSelection("fake", "{}"));
   }
 
   /** 逐条追加 Entry 的 builder：保证 Session / 父链 / id 唯一性与 EntryPath 不变式一致。 */
@@ -217,7 +214,7 @@ class HistoryNormalizationTest {
     private final List<Entry> entries = new ArrayList<>();
     private final AtomicLong sequence = new AtomicLong(100L);
 
-    Supplier<Long> ids() {
+    IdGenerator ids() {
       return () -> TestIds.id(sequence.incrementAndGet());
     }
 

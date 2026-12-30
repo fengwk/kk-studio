@@ -1,7 +1,5 @@
 package fun.fengwk.kkstudio.harness.runtime.compaction;
 
-import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
-
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -41,6 +39,7 @@ import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -50,9 +49,7 @@ import java.util.Map;
 class CompactionPlannerTest {
 
   private static final BranchSettings SETTINGS =
-      new BranchSettings(
-          TestIds.id(900L),
-          new ExecutionSelection("fake", "{}"));
+      new BranchSettings(TestIds.id(900L), new ExecutionSelection("fake", "{}"));
   private static final Instant NOW = Instant.ofEpochSecond(1000L);
   private static final long CONTEXT_WINDOW = 200L;
 
@@ -263,11 +260,11 @@ class CompactionPlannerTest {
 
   @Test
   void estimatesStructuredAndMediaContentsDeterministically() {
-    AgentMessageContent image = ResourceMessageContent.media(id(201L), "image.png");
-    AgentMessageContent audio = ResourceMessageContent.media(id(202L), "audio.mp3");
-    AgentMessageContent video = ResourceMessageContent.media(id(203L), "video.mp4");
+    AgentMessageContent image = ResourceMessageContent.media(TestIds.key(201L), "image.png");
+    AgentMessageContent audio = ResourceMessageContent.media(TestIds.key(202L), "audio.mp3");
+    AgentMessageContent video = ResourceMessageContent.media(TestIds.key(203L), "video.mp4");
     AgentMessageContent resource =
-        ResourceMessageContent.media(id(200L), "resource.bin", "preview", null);
+        ResourceMessageContent.media(TestIds.key(200L), "resource.bin", "preview", null);
     Entry assistant =
         new Entry(
             id(2L),

@@ -1,7 +1,5 @@
 package fun.fengwk.kkstudio.harness.runtime.invocation.tool;
 
-import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -15,6 +13,7 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolFileMutationOrder;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.tool.AgentToolDefinition;
 import fun.fengwk.kkstudio.harness.tool.EnvironmentSupport;
 import fun.fengwk.kkstudio.harness.tool.ToolCall;
@@ -29,8 +28,7 @@ import java.util.Set;
 
 class ToolFileMutationOrderTest {
 
-  private static final EnvironmentId ENVIRONMENT =
-      EnvironmentId.parse("901");
+  private static final EnvironmentId ENVIRONMENT = EnvironmentId.parse("901");
   private static final Instant NOW = Instant.parse("2026-01-01T00:00:00Z");
 
   @Test
@@ -111,6 +109,7 @@ class ToolFileMutationOrderTest {
         null,
         null,
         NOW,
-        NOW);
+        NOW,
+        null);
   }
 }

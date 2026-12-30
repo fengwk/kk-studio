@@ -125,7 +125,8 @@ class HarnessRuntimeStopContinuationTest {
     HarnessRuntimeTestSupport.ContinuationBaseline chain = seedContinuationChain(store, true);
     StopResult result =
         runtime.stopTurn(
-            TurnControlCommands.stop(runtime, new StopCommand(chain.threadId(), TestIds.key(1), 1)));
+            TurnControlCommands.stop(
+                runtime, new StopCommand(chain.threadId(), TestIds.key(1), 1)));
     assertStopped(result);
     assertEquals(0, targetReceipt(result).cancelledCommandCount());
     ThreadState stored = store.transaction(tx -> tx.threads().lock(chain.threadId()).orElseThrow());

@@ -26,6 +26,7 @@ import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
+import fun.fengwk.kkstudio.harness.api.job.JobSource;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
@@ -211,8 +212,7 @@ class ThreadLifecycleCoordinatorJoinTest {
     store.transaction(
         tx -> {
           ThreadTreeLocks.lockForThread(tx, childId);
-          for (Long id :
-              List.of(root.threadId(), childId).stream().sorted().toList()) {
+          for (Long id : List.of(root.threadId(), childId).stream().sorted().toList()) {
             tx.threads().lock(id);
           }
           var stale = tx.threads().find(childId).orElseThrow();
@@ -259,8 +259,7 @@ class ThreadLifecycleCoordinatorJoinTest {
     store.transaction(
         tx -> {
           ThreadTreeLocks.lockForThread(tx, grandChildId);
-          for (Long threadId :
-              List.of(grandChildId, childId).stream().sorted().toList()) {
+          for (Long threadId : List.of(grandChildId, childId).stream().sorted().toList()) {
             tx.threads().lock(threadId);
           }
           ThreadLifecycleCoordinator.matchAndDeliverTerminalJoins(
@@ -293,8 +292,7 @@ class ThreadLifecycleCoordinatorJoinTest {
     store.transaction(
         tx -> {
           ThreadTreeLocks.lockForThread(tx, childId);
-          for (Long threadId :
-              List.of(childId, root.threadId()).stream().sorted().toList()) {
+          for (Long threadId : List.of(childId, root.threadId()).stream().sorted().toList()) {
             tx.threads().lock(threadId);
           }
           JoinStore joins =
@@ -510,7 +508,8 @@ class ThreadLifecycleCoordinatorJoinTest {
                           null,
                           null,
                           null,
-                          null),
+                          null,
+                          JobSource.NATIVE),
                       null));
           tx.commands()
               .insert(
@@ -572,7 +571,8 @@ class ThreadLifecycleCoordinatorJoinTest {
                           null,
                           null,
                           null,
-                          null),
+                          null,
+                          JobSource.NATIVE),
                       null));
           tx.commands()
               .insert(
@@ -613,7 +613,8 @@ class ThreadLifecycleCoordinatorJoinTest {
                           null,
                           null,
                           null,
-                          null),
+                          null,
+                          JobSource.NATIVE),
                       null));
           ThreadCommand command =
               new ThreadCommand(
@@ -647,7 +648,8 @@ class ThreadLifecycleCoordinatorJoinTest {
                               null,
                               null,
                               null,
-                              null),
+                              null,
+                              JobSource.NATIVE),
                           null),
                       T1));
           tx.commands().update(List.of(command.markApplied(entryId)));
@@ -660,8 +662,7 @@ class ThreadLifecycleCoordinatorJoinTest {
     store.transaction(
         tx -> {
           ThreadTreeLocks.lockForThread(tx, childId);
-          for (Long threadId :
-              List.of(childId, root.threadId()).stream().sorted().toList()) {
+          for (Long threadId : List.of(childId, root.threadId()).stream().sorted().toList()) {
             tx.threads().lock(threadId);
           }
           ThreadState child = tx.threads().find(childId).orElseThrow();
@@ -741,9 +742,7 @@ class ThreadLifecycleCoordinatorJoinTest {
         tx -> {
           ThreadTreeLocks.lockForThread(tx, compactionChildId);
           for (Long threadId :
-              List.of(compactionChildId, root.threadId()).stream()
-                  .sorted()
-                  .toList()) {
+              List.of(compactionChildId, root.threadId()).stream().sorted().toList()) {
             tx.threads().lock(threadId);
           }
           ThreadState compactionChild = tx.threads().find(compactionChildId).orElseThrow();

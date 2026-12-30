@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.harness.runtime.invocation.tool;
 
-
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.key;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -236,7 +235,8 @@ class ToolApprovalTest {
         () -> decided.decide(ToolApprovalDecision.ALLOWED, key(1L), id(51L), null, DECIDED));
     assertThrows(
         IllegalArgumentException.class,
-        () -> decided.decide(ToolApprovalDecision.ALLOWED, key(1L), id(50L), "new reason", DECIDED));
+        () ->
+            decided.decide(ToolApprovalDecision.ALLOWED, key(1L), id(50L), "new reason", DECIDED));
     // 已存在但不同的 decision 即使使用新 decisionId 仍视为冲突
     assertThrows(
         IllegalArgumentException.class,

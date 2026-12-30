@@ -1,7 +1,5 @@
 package fun.fengwk.kkstudio.harness.codec;
 
-import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -30,6 +28,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderBlockData;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderReplayAffinity;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderReplayFormat;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 
 import java.util.List;
 import java.util.Objects;
@@ -61,7 +60,8 @@ class AgentMessageJsonCodecTest {
     return MAPPER.writeValueAsString(new AgentMessageJsonCodec().encodeNode(message));
   }
 
-  private static final UUID TIER_FILE_TOKEN = UUID.fromString("0fb32eb4-2635-46ed-8e2e-4a4c3f5e1d01");
+  private static final UUID TIER_FILE_TOKEN =
+      UUID.fromString("0fb32eb4-2635-46ed-8e2e-4a4c3f5e1d01");
 
   @Test
   void roundTripsAllContentTypes() {

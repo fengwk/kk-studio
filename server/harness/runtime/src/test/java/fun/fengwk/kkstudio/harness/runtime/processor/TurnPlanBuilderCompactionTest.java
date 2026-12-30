@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.common.id.IdGenerator;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
@@ -31,6 +32,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
+import fun.fengwk.kkstudio.harness.api.job.JobSource;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
@@ -39,7 +41,6 @@ import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.function.Supplier;
 
 /**
  * {@link TurnPlanBuilder} 的压缩相关分支：preparation 与 reason 必须成对、压缩回合不消费任何 Command、压缩分支首轮只消费内部指令。
@@ -149,10 +150,7 @@ class TurnPlanBuilderCompactionTest {
     var store = new InMemoryHarnessStore();
     var baseline = seedBaseline(store);
     var source = path(store, baseline.threadId());
-    var settings =
-        new BranchSettings(
-            TestIds.id(900L),
-            new ExecutionSelection("fake", "{}"));
+    var settings = new BranchSettings(TestIds.id(900L), new ExecutionSelection("fake", "{}"));
     ThreadCommand user =
         command(
             store,
@@ -191,7 +189,8 @@ class TurnPlanBuilderCompactionTest {
                             null,
                             null,
                             null,
-                            null),
+                            null,
+                            JobSource.NATIVE),
                         null))));
     TurnPlan notificationInput =
         build(baseline.threadId(), source, TurnStartReason.INPUT, List.of(notification));
@@ -203,10 +202,7 @@ class TurnPlanBuilderCompactionTest {
     var store = new InMemoryHarnessStore();
     var baseline = seedBaseline(store);
     var source = path(store, baseline.threadId());
-    var settings =
-        new BranchSettings(
-            TestIds.id(900L),
-            new ExecutionSelection("fake", "{}"));
+    var settings = new BranchSettings(TestIds.id(900L), new ExecutionSelection("fake", "{}"));
     var identity =
         new TurnIdentity(
             TestIds.id(900),
@@ -243,7 +239,8 @@ class TurnPlanBuilderCompactionTest {
                         null,
                         null,
                         null,
-                        null),
+                        null,
+                        JobSource.NATIVE),
                     null)),
             new UserMessageCommandPayload(userMessage("another execution"), other, null, null));
     var commands =
@@ -313,7 +310,7 @@ class TurnPlanBuilderCompactionTest {
   }
 
   /** 确定性 id 分配器：planner 为 TURN_START 与每个冻结 Entry 各取一个新 id。 */
-  private static Supplier<Long> ids(long base) {
+  private static IdGenerator ids(long base) {
     AtomicLong sequence = new AtomicLong();
     return () -> TestIds.id(base + sequence.incrementAndGet());
   }

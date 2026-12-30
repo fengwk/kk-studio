@@ -273,7 +273,7 @@ class ThreadSnapshotTest {
     Long offPath = TestIds.id(25002L);
     GenerationProjection generation =
         new GenerationProjection(
-            TestIds.key(700),
+            TestIds.id(700),
             baseline.turnStartEntryId(),
             offPath,
             GenerationStatus.RUNNING,
@@ -303,7 +303,7 @@ class ThreadSnapshotTest {
     Long offPath = TestIds.id(25003L);
     GenerationProjection generation =
         new GenerationProjection(
-            TestIds.key(700),
+            TestIds.id(700),
             baseline.turnStartEntryId(),
             baseline.turnStartEntryId(),
             GenerationStatus.RUNNING,
@@ -419,7 +419,7 @@ class ThreadSnapshotTest {
   private HarnessRuntime runtimeWithGeneration(HarnessRuntimeTestSupport.TurnBaseline baseline) {
     GenerationProjection generation =
         new GenerationProjection(
-            TestIds.key(700),
+            TestIds.id(700),
             baseline.turnStartEntryId(),
             baseline.turnStartEntryId(),
             GenerationStatus.RUNNING,

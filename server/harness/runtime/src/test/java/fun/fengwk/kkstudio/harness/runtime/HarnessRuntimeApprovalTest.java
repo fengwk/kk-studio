@@ -414,7 +414,8 @@ class HarnessRuntimeApprovalTest {
     assertThrows(
         NullPointerException.class,
         () ->
-            new ToolApprovalCommand(baseline.threadId(), TestIds.id(1), null, TestIds.key(1), null));
+            new ToolApprovalCommand(
+                baseline.threadId(), TestIds.id(1), null, TestIds.key(1), null));
     assertThrows(
         NullPointerException.class,
         () ->

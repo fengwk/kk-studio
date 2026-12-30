@@ -34,6 +34,7 @@ import fun.fengwk.kkstudio.harness.api.history.TaskBudget;
 import fun.fengwk.kkstudio.harness.api.job.JobCancelReason;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
+import fun.fengwk.kkstudio.harness.api.job.JobSource;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
@@ -398,13 +399,14 @@ public abstract class HarnessStoreCommandContract {
                 stored.threadId(),
                 stored.sequence(),
                 stored.payload(),
-                CommandKeyKind.SUBAGENT_INPUT,
                 stored.idempotencyKey(),
                 stored.requestHash(),
                 null,
                 null,
                 null,
-                stored.createdAt()),
+                stored.createdAt(),
+                null,
+                CommandKeyKind.SUBAGENT_INPUT),
             new ThreadCommand(
                 stored.threadId(),
                 stored.sequence(),
@@ -1382,7 +1384,8 @@ public abstract class HarnessStoreCommandContract {
                     baseline.threadId(),
                     null,
                     "cancelled",
-                    null),
+                    null,
+                    JobSource.NATIVE),
                 null));
     inTransaction(
         store,
@@ -1393,13 +1396,14 @@ public abstract class HarnessStoreCommandContract {
                   thread.id(),
                   2,
                   payload,
-                  CommandKeyKind.JOB_RESULT,
                   TestIds.key(802),
                   ThreadCommandPayloadJsonCodec.requestHash(payload),
                   null,
                   null,
                   null,
-                  T0);
+                  T0,
+                  null,
+                  CommandKeyKind.JOB_RESULT);
           tx.commands().insert(List.of(command(thread.id(), 1, TestIds.key(803)), cancellation));
           Long entryId = tx.nextId();
           tx.entries()
@@ -1445,7 +1449,8 @@ public abstract class HarnessStoreCommandContract {
                     baseline.threadId(),
                     null,
                     "failed",
-                    null),
+                    null,
+                    JobSource.NATIVE),
                 null));
     inTransaction(
         store,
@@ -1456,13 +1461,14 @@ public abstract class HarnessStoreCommandContract {
                   thread.id(),
                   1,
                   payload,
-                  CommandKeyKind.JOB_RESULT,
                   TestIds.key(902),
                   ThreadCommandPayloadJsonCodec.requestHash(payload),
                   null,
                   null,
                   null,
-                  T0);
+                  T0,
+                  null,
+                  CommandKeyKind.JOB_RESULT);
           tx.commands().insert(List.of(command));
           Long entryId = tx.nextId();
           tx.entries()
@@ -1576,15 +1582,16 @@ public abstract class HarnessStoreCommandContract {
                       recipientId,
                       sequence,
                       cmdPayload,
-                      samples.get(i).kind() == NotificationKind.JOB_RESULT
-                          ? CommandKeyKind.JOB_RESULT
-                          : CommandKeyKind.EXTERNAL,
                       TestIds.key(sequence),
                       ThreadCommandPayloadJsonCodec.requestHash(cmdPayload),
                       null,
                       null,
                       null,
-                      T0));
+                      T0,
+                      null,
+                      samples.get(i).kind() == NotificationKind.JOB_RESULT
+                          ? CommandKeyKind.JOB_RESULT
+                          : CommandKeyKind.EXTERNAL));
             }
             tx.commands().insert(commands);
 
@@ -1680,7 +1687,8 @@ public abstract class HarnessStoreCommandContract {
             null,
             null,
             null,
-            reason),
+            reason,
+            JobSource.NATIVE),
         null);
   }
 }

@@ -1,7 +1,5 @@
 package fun.fengwk.kkstudio.harness.codec;
 
-import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
-
 import static org.junit.jupiter.api.Assertions.*;
 
 import org.junit.jupiter.api.Test;
@@ -11,6 +9,8 @@ import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
 import fun.fengwk.kkstudio.harness.api.history.*;
 import fun.fengwk.kkstudio.harness.api.job.*;
+import fun.fengwk.kkstudio.harness.api.job.JobSource;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 
 import java.util.*;
 
@@ -27,7 +27,8 @@ class JobReceiptJsonCodecTest {
             TestIds.id(25001L),
             "partial",
             "error",
-            null);
+            null,
+            JobSource.NATIVE);
     assertEquals(job, JobReceiptJsonCodec.decode(JobReceiptJsonCodec.encode(job)));
     var payload =
         new NotificationCommandPayload(

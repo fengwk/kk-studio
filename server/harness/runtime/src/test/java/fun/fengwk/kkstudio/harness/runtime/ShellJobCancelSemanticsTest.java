@@ -1,7 +1,5 @@
 package fun.fengwk.kkstudio.harness.runtime;
 
-import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
-
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedTurnBaseline;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -13,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.harness.api.command.CommandKeyKind;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
@@ -24,6 +23,7 @@ import fun.fengwk.kkstudio.harness.api.job.ShellJobStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.time.Instant;
@@ -145,7 +145,10 @@ class ShellJobCancelSemanticsTest {
   }
 
   private static ThreadCommand commandFor(HarnessStore.Transaction tx, Long threadId, Long jobId) {
-    return tx.commands().findByIdempotencyKey(threadId, jobId).orElseThrow();
+    return tx.commands()
+        .findByIdempotencyKey(
+            threadId, CommandKeyKind.JOB_RESULT, CommandKeyKind.JOB_RESULT.forInvocation(jobId))
+        .orElseThrow();
   }
 
   private static List<ThreadCommand> resultCommands(

@@ -117,7 +117,7 @@ class HarnessRuntimeAcceptThreadTest {
             new AgentMessage(
                 AgentMessageRole.USER,
                 List.of(
-                    ResourceMessageContent.media(TestIds.id(88), "photo.png"),
+                    ResourceMessageContent.media(TestIds.key(88), "photo.png"),
                     new TextMessageContent("please summarize")));
 
     TurnReceipt first = runtime.submitTurn(turn, materialize);
@@ -226,7 +226,8 @@ class HarnessRuntimeAcceptThreadTest {
           pool.submit(
               () -> {
                 barrier.await(10, TimeUnit.SECONDS);
-                return submitUserTurn(runtime, sibling, baseline.rootEntryId(), TestIds.key(2), "b");
+                return submitUserTurn(
+                    runtime, sibling, baseline.rootEntryId(), TestIds.key(2), "b");
               });
       assertEquals(1L, first.get(10, TimeUnit.SECONDS).commandSequence());
       assertEquals(1L, second.get(10, TimeUnit.SECONDS).commandSequence());
@@ -287,7 +288,8 @@ class HarnessRuntimeAcceptThreadTest {
         assertThrows(
             DomainException.class,
             () ->
-                submitUserTurn(runtime, baseline.threadId(), TestIds.id(9002), TestIds.key(5), "x"));
+                submitUserTurn(
+                    runtime, baseline.threadId(), TestIds.id(9002), TestIds.key(5), "x"));
     assertConflict(HarnessConflictReason.TURN_HEAD_CHANGED, stale);
   }
 
@@ -321,7 +323,7 @@ class HarnessRuntimeAcceptThreadTest {
                     new TurnCommand.Append(
                         baseline.threadId(),
                         actor,
-                        TestIds.id(3),
+                        TestIds.key(3),
                         TestIds.id(9999),
                         AgentMessage.user("append")),
                     AcceptancePreflight.IDENTITY));
@@ -331,7 +333,7 @@ class HarnessRuntimeAcceptThreadTest {
         new TurnCommand.Append(
             baseline.threadId(),
             actor,
-            TestIds.id(4),
+            TestIds.key(4),
             active.controlId(),
             AgentMessage.user("append"));
     TurnReceipt appendReceipt = runtime.submitTurn(valid, AcceptancePreflight.IDENTITY);
@@ -346,7 +348,7 @@ class HarnessRuntimeAcceptThreadTest {
                 new TurnCommand.Append(
                     baseline.threadId(),
                     actor,
-                    TestIds.id(4),
+                    TestIds.key(4),
                     TestIds.id(9998),
                     AgentMessage.user("append")))
             .isEmpty());
@@ -360,7 +362,7 @@ class HarnessRuntimeAcceptThreadTest {
                     new TurnCommand.Append(
                         baseline.threadId(),
                         actor,
-                        TestIds.id(4),
+                        TestIds.key(4),
                         active.controlId(),
                         AgentMessage.user("other"))));
     assertConflict(HarnessConflictReason.IDEMPOTENCY_KEY_REUSED, reused);

@@ -1,7 +1,5 @@
 package fun.fengwk.kkstudio.harness.codec;
 
-import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
-
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -56,6 +54,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
+import fun.fengwk.kkstudio.harness.api.job.JobSource;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
@@ -70,6 +69,7 @@ import fun.fengwk.kkstudio.harness.model.ModelFailureMetadata;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolDefinition;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.tool.AgentToolDefinition;
 import fun.fengwk.kkstudio.harness.tool.EnvironmentSupport;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
@@ -98,7 +98,7 @@ class HistoryEntryPayloadJsonCodecTest {
   @Test
   void attemptFailurePayloadNamesInvalidTimestamp() {
     ModelAttemptSnapshot attempt = new ModelAttemptSnapshot(1, 7, "partial", "thinking");
-    ModelSelection model = ModelSelection.model("model", "v1");
+    ModelSelection model = ModelSelection.model(21L, "v1");
     AssistantError error = new AssistantError("TRANSIENT", "down");
     Instant time = Instant.parse("2026-01-01T00:00:02Z");
     IllegalArgumentException requestedError =
@@ -170,8 +170,7 @@ class HistoryEntryPayloadJsonCodecTest {
                 AgentMessageRole.USER,
                 List.of(
                     new TextMessageContent("hello"),
-                    ResourceMessageContent.media(
-                        TestIds.id(1000L), "reference.mp4"))),
+                    ResourceMessageContent.media(TestIds.key(1000L), "reference.mp4"))),
             null,
             null);
     EntryPayload assistant =
@@ -186,7 +185,7 @@ class HistoryEntryPayloadJsonCodecTest {
     EntryPayload attemptFailure =
         new ModelAttemptFailurePayload(
             new ModelAttemptSnapshot(1, 7, "partial", "thinking"),
-            ModelSelection.model("model", "v1"),
+            ModelSelection.model(21L, "v1"),
             null,
             new AssistantError("TRANSIENT", "down"),
             Instant.parse("2026-01-01T00:00:02Z"));
@@ -326,7 +325,7 @@ class HistoryEntryPayloadJsonCodecTest {
             GenerationStopReason.COMPLETE,
             new ModelUsage(1L, 2L, 0L, 0L, Map.of(), 0L, 3L),
             null,
-            ModelSelection.model("actual-model", "high"),
+            ModelSelection.model(22L, "high"),
             Instant.parse("2026-01-01T00:00:05Z"),
             "priority",
             "high",
@@ -557,14 +556,14 @@ class HistoryEntryPayloadJsonCodecTest {
         CODEC.encode(new MessagePayload(user("hi"), null, null)));
     assertEquals(
         "{\"attempt\":{\"attempt\":1,\"sequence\":7,\"text\":\"partial\",\"thinking\":\"\"},"
-            + "\"model\":{\"modelRef\":\"model\",\"variant\":\"v1\"},"
+            + "\"model\":{\"modelRef\":\"21\",\"variant\":\"v1\"},"
             + "\"requestedAt\":null,"
             + "\"error\":{\"code\":\"TRANSIENT\",\"message\":\"down\"},"
             + "\"retryAt\":\"2026-01-01T00:00:02Z\"}",
         CODEC.encode(
             new ModelAttemptFailurePayload(
                 new ModelAttemptSnapshot(1, 7, "partial", ""),
-                ModelSelection.model("model", "v1"),
+                ModelSelection.model(21L, "v1"),
                 null,
                 new AssistantError("TRANSIENT", "down"),
                 Instant.parse("2026-01-01T00:00:02Z"))));
@@ -1293,7 +1292,8 @@ class HistoryEntryPayloadJsonCodecTest {
                 null,
                 null,
                 null,
-                null),
+                null,
+                JobSource.NATIVE),
             null);
     String json = CODEC.encode(payload);
     assertEquals(

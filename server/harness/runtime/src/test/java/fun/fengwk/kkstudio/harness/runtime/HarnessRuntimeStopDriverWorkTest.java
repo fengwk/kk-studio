@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.harness.runtime;
 
-
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.DEFAULT_COMPACTION_PROVIDER;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.T1;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.T5;

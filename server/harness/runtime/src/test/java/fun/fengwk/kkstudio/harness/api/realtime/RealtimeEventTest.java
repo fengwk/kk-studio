@@ -1,7 +1,5 @@
 package fun.fengwk.kkstudio.harness.api.realtime;
 
-import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -9,6 +7,7 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
 
 import java.time.Instant;
@@ -31,8 +30,7 @@ class RealtimeEventTest {
             createdAt);
 
     assertEquals(TestIds.id(1L), event.threadId());
-    assertEquals(
-        TestIds.id(2L), event.modelInvocationId());
+    assertEquals(TestIds.id(2L), event.modelInvocationId());
     assertEquals(3, event.attempt());
     assertEquals(4L, event.sequence());
     assertEquals(createdAt, event.createdAt());
@@ -45,69 +43,30 @@ class RealtimeEventTest {
 
     assertThrows(
         IllegalArgumentException.class,
-        () ->
-            new RealtimeEvent.ModelDelta(
-                TestIds.id(1L),
-                TestIds.id(2L),
-                0,
-                1L,
-                delta,
-                now));
+        () -> new RealtimeEvent.ModelDelta(TestIds.id(1L), TestIds.id(2L), 0, 1L, delta, now));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new RealtimeEvent.ModelDelta(TestIds.id(1L), TestIds.id(2L), 1, 0L, delta, now));
+    assertThrows(
+        NullPointerException.class,
+        () -> new RealtimeEvent.ModelDelta(TestIds.id(1L), TestIds.id(2L), 1, 1L, null, now));
+    assertThrows(
+        NullPointerException.class,
+        () -> new RealtimeEvent.ModelDelta(TestIds.id(1L), TestIds.id(2L), 1, 1L, delta, null));
     assertThrows(
         IllegalArgumentException.class,
         () ->
             new RealtimeEvent.ModelDelta(
-                TestIds.id(1L),
-                TestIds.id(2L),
-                1,
-                0L,
-                delta,
-                now));
-    assertThrows(
-        NullPointerException.class,
-        () ->
-            new RealtimeEvent.ModelDelta(
-                TestIds.id(1L),
-                TestIds.id(2L),
-                1,
-                1L,
-                null,
-                now));
-    assertThrows(
-        NullPointerException.class,
-        () ->
-            new RealtimeEvent.ModelDelta(
-                TestIds.id(1L),
-                TestIds.id(2L),
-                1,
-                1L,
-                delta,
-                null));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new RealtimeEvent.ModelDelta(
-                TestIds.id(1L),
-                TestIds.id(2L),
-                1,
-                1L,
-                delta,
-                now.plusNanos(1)));
+                TestIds.id(1L), TestIds.id(2L), 1, 1L, delta, now.plusNanos(1)));
   }
 
   @Test
   void modelCheckpointExposesInvocationAttemptAndSequence() {
     Instant createdAt = Instant.parse("2026-07-23T00:00:00Z");
     RealtimeEvent.ModelCheckpoint event =
-        new RealtimeEvent.ModelCheckpoint(
-            TestIds.id(1L),
-            TestIds.id(2L),
-            3,
-            9L,
-            createdAt);
+        new RealtimeEvent.ModelCheckpoint(TestIds.id(1L), TestIds.id(2L), 3, 9L, createdAt);
 
-    assertEquals(
-        TestIds.id(2L), event.modelInvocationId());
+    assertEquals(TestIds.id(2L), event.modelInvocationId());
     assertEquals(3, event.attempt());
     assertEquals(9L, event.sequence());
     assertEquals(createdAt, event.createdAt());
@@ -146,13 +105,7 @@ class RealtimeEventTest {
     ToolResult partial =
         new ToolResult("call-1", List.of(new TextResultContent("partial")), false, "{}");
     RealtimeEvent.ToolPartial event =
-        new RealtimeEvent.ToolPartial(
-            TestIds.id(1L),
-            TestIds.id(2L),
-            3,
-            eventId,
-            partial,
-            now);
+        new RealtimeEvent.ToolPartial(TestIds.id(1L), TestIds.id(2L), 3, eventId, partial, now);
 
     assertEquals(TestIds.id(2L), event.toolInvocationId());
     assertEquals(eventId, event.eventId());
@@ -161,52 +114,23 @@ class RealtimeEventTest {
         IllegalArgumentException.class,
         () ->
             new RealtimeEvent.ToolPartial(
-                TestIds.id(1L),
-                TestIds.id(2L),
-                0,
-                eventId,
-                partial,
-                now));
+                TestIds.id(1L), TestIds.id(2L), 0, eventId, partial, now));
     // eventId 是投影事件自身的 identity：缺失即拒绝。
     assertThrows(
         NullPointerException.class,
-        () ->
-            new RealtimeEvent.ToolPartial(
-                TestIds.id(1L),
-                TestIds.id(2L),
-                1,
-                null,
-                partial,
-                now));
+        () -> new RealtimeEvent.ToolPartial(TestIds.id(1L), TestIds.id(2L), 1, null, partial, now));
+    assertThrows(
+        NullPointerException.class,
+        () -> new RealtimeEvent.ToolPartial(TestIds.id(1L), TestIds.id(2L), 1, eventId, null, now));
     assertThrows(
         NullPointerException.class,
         () ->
             new RealtimeEvent.ToolPartial(
-                TestIds.id(1L),
-                TestIds.id(2L),
-                1,
-                eventId,
-                null,
-                now));
-    assertThrows(
-        NullPointerException.class,
-        () ->
-            new RealtimeEvent.ToolPartial(
-                TestIds.id(1L),
-                TestIds.id(2L),
-                1,
-                eventId,
-                partial,
-                null));
+                TestIds.id(1L), TestIds.id(2L), 1, eventId, partial, null));
     assertThrows(
         IllegalArgumentException.class,
         () ->
             new RealtimeEvent.ToolPartial(
-                TestIds.id(1L),
-                TestIds.id(2L),
-                1,
-                eventId,
-                partial,
-                now.plusNanos(1)));
+                TestIds.id(1L), TestIds.id(2L), 1, eventId, partial, now.plusNanos(1)));
   }
 }

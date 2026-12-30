@@ -8,7 +8,6 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationProjection;
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 
-
 /** Shared image-input-tier requirement on locked Driver state. */
 class LockedDriverStateTest {
 

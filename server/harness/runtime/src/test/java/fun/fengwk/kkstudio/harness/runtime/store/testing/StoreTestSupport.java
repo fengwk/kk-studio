@@ -27,6 +27,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
+import fun.fengwk.kkstudio.harness.api.job.JobSource;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.job.ShellJob;
 import fun.fengwk.kkstudio.harness.api.job.ShellJobLimits;
@@ -571,13 +572,14 @@ public final class StoreTestSupport {
         threadId,
         sequence,
         payload,
-        CommandKeyKind.JOB_RESULT,
         idempotencyKey,
         ThreadCommandPayloadJsonCodec.requestHash(payload),
         null,
         null,
         null,
-        T0);
+        T0,
+        null,
+        CommandKeyKind.JOB_RESULT);
   }
 
   /** TASK_BUDGET 携带固定步数预算；同一来源的命令与 Entry 得到相同预算。 */
@@ -599,7 +601,8 @@ public final class StoreTestSupport {
         sourceThreadId,
         null,
         null,
-        null);
+        null,
+        JobSource.KK);
   }
 
   /** 物化到历史的 NOTIFICATION Entry。 */
@@ -636,13 +639,14 @@ public final class StoreTestSupport {
         command.threadId(),
         command.sequence(),
         command.payload(),
-        command.keyKind(),
         command.idempotencyKey(),
         command.requestHash(),
         null,
         stopRequestId,
         cancelledAt,
-        command.createdAt());
+        command.createdAt(),
+        null,
+        command.keyKind());
   }
 
   /** READY（非 terminal）或 CANCELLED（terminal）的 tool invocation。 */
@@ -673,7 +677,8 @@ public final class StoreTestSupport {
         null,
         error,
         createdAt,
-        createdAt);
+        createdAt,
+        null);
   }
 
   /** 复制 invocation，仅替换冻结 binding 的 rendererKey。 */
@@ -709,7 +714,8 @@ public final class StoreTestSupport {
         invocation.result(),
         invocation.error(),
         invocation.createdAt(),
-        invocation.updatedAt());
+        invocation.updatedAt(),
+        null);
   }
 
   public static ExecutionSelection executionSelection() {

@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.harness.runtime.join;
 
-
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;

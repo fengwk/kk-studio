@@ -47,13 +47,29 @@ class SubagentTasksTest {
 
   private static SubagentTaskRequest newRequest(Long invocation, Long parentId, String prompt) {
     return new SubagentTaskRequest(
-        invocation, parentId, prompt, "agent", null, null, "delegated task", "call-1");
+        invocation,
+        parentId,
+        prompt,
+        "agent",
+        null,
+        null,
+        "delegated task",
+        "call-1",
+        TestIds.id(100_000L + (invocation)));
   }
 
   private static SubagentTaskRequest resumeRequest(
       Long invocation, Long parentId, String prompt, Integer maxTurns, Long childId) {
     return new SubagentTaskRequest(
-        invocation, parentId, prompt, null, maxTurns, childId, null, "call-resume");
+        invocation,
+        parentId,
+        prompt,
+        null,
+        maxTurns,
+        childId,
+        null,
+        "call-resume",
+        childId == null ? TestIds.id(100_000L + (invocation)) : null);
   }
 
   private SubagentTaskStart start(
@@ -158,7 +174,8 @@ class SubagentTasksTest {
                 null,
                 childId,
                 "continued title",
-                null),
+                null,
+                childId == null ? TestIds.id(100_000L + (TestIds.id(301))) : null),
             parent.rootEntryId(),
             HarnessRuntimeTestSupport.settings().agentId(),
             7,
@@ -203,7 +220,15 @@ class SubagentTasksTest {
     assertThrows(SubagentTaskRejectedException.class, () -> runtime.startSubagentTask(wrongHead));
     Long derived1 =
         new SubagentTaskRequest(
-                inv1, parent.threadId(), "task", "agent", null, null, "delegated task", null)
+                inv1,
+                parent.threadId(),
+                "task",
+                "agent",
+                null,
+                null,
+                "delegated task",
+                null,
+                TestIds.id(100_000L + (inv1)))
             .childThreadId();
     assertTrue(runtime.findThreadState(derived1).isEmpty());
     assertTrue(findJoin(store, inv1).isEmpty());

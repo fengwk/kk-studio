@@ -1,7 +1,5 @@
 package fun.fengwk.kkstudio.harness.tool.builtin.environment;
 
-import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -21,6 +19,7 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolArgumentCanonicalizer;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityCatalog;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityDescriptor;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityIds;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.spi.ResourceReadGateway;
 import fun.fengwk.kkstudio.harness.tool.BoundEnvironment;
 import fun.fengwk.kkstudio.harness.tool.EnvironmentSupport;
@@ -37,7 +36,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 
 /**
  * {@link FileTool} 的逐调用路由契约。
@@ -50,8 +48,7 @@ class FileToolTest {
   private static final EnvironmentCapabilityDescriptor FS_READ =
       EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.FS_READ);
 
-  private static final UUID ROOT_SESSION_ID =
-      UUID.fromString("11111111-2222-3333-4444-555555555555");
+  private static final Long ROOT_SESSION_ID = TestIds.id(28001L);
 
   @Test
   void descriptorReusesCapabilitySchemaAndDeclaresOperationEnvironmentSupport() {
@@ -205,7 +202,8 @@ class FileToolTest {
             ROOT_SESSION_ID,
             Instant.now(),
             TurnMediaCapabilities.NONE,
-            Optional.ofNullable(environment));
+            Optional.ofNullable(environment),
+            null);
     return new ToolExecutionRequest(
         tool.descriptor(),
         new ToolCall("c1", tool.descriptor().name(), argumentsJson),

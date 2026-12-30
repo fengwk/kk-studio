@@ -1,7 +1,5 @@
 package fun.fengwk.kkstudio.harness.api.command;
 
-import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -15,6 +13,7 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
 import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 
 import java.util.List;
 
@@ -58,12 +57,8 @@ class ThreadCommandPayloadTest {
             controlId,
             actorId,
             TestIds.id(999L),
-            new TurnIdentity.AgentRef(
-                TestIds.id(3L), actorId, "builtin"),
-            new TurnIdentity.Placement(
-                TestIds.id(4L),
-                TestIds.id(998L),
-                "/work"),
+            new TurnIdentity.AgentRef(TestIds.id(3L), actorId, "builtin"),
+            new TurnIdentity.Placement(TestIds.id(4L), TestIds.id(998L), "/work"),
             List.of(),
             0L);
     var append = new UserMessageCommandPayload(user("append"), identity, null, null);

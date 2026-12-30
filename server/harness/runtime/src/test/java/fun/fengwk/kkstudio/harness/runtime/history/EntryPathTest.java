@@ -1,10 +1,7 @@
 package fun.fengwk.kkstudio.harness.runtime.history;
 
-import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.key;
-
-import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
-
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.key;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -55,6 +52,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
+import fun.fengwk.kkstudio.harness.api.job.JobSource;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
@@ -68,6 +66,7 @@ import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionBranchPrompts;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -83,10 +82,7 @@ class EntryPathTest {
   @ParameterizedTest
   @CsvSource({"local,builtin", "builtin,local"})
   void systemBaselineBelongsToTheFollowingTurnDriver(String owner, String other) {
-    var settings =
-        new BranchSettings(
-            TestIds.id(900L),
-            new ExecutionSelection(owner, "{}"));
+    var settings = new BranchSettings(TestIds.id(900L), new ExecutionSelection(owner, "{}"));
     Entry root = root(settings);
     Entry baseline =
         new Entry(
@@ -306,7 +302,7 @@ class EntryPathTest {
                     AgentMessageRole.USER,
                     List.of(
                         new TextMessageContent("animate this"),
-                        ResourceMessageContent.media(id(9L), "reference.mp4"))),
+                        ResourceMessageContent.media(TestIds.key(9L), "reference.mp4"))),
                 null,
                 null),
             time(id(3L)));
@@ -1363,7 +1359,8 @@ class EntryPathTest {
                 null,
                 null,
                 null,
-                null),
+                null,
+                JobSource.NATIVE),
             null),
         time(id));
   }
@@ -1579,7 +1576,7 @@ class EntryPathTest {
         parentId,
         new ModelAttemptFailurePayload(
             new ModelAttemptSnapshot(attempt, attempt, "partial-" + attempt, ""),
-            ModelSelection.model("model", "v1"),
+            ModelSelection.model(21L, "v1"),
             null,
             new AssistantError("TRANSIENT", "down-" + attempt),
             failedAt.plusSeconds(1)),
@@ -1690,8 +1687,6 @@ class EntryPathTest {
   }
 
   private static BranchSettings settings(String agentName) {
-    return new BranchSettings(
-        TestIds.id(904L),
-        new ExecutionSelection("fake", "{}"));
+    return new BranchSettings(TestIds.id(904L), new ExecutionSelection("fake", "{}"));
   }
 }

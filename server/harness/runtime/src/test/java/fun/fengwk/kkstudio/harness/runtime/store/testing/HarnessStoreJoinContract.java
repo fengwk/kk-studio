@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.harness.api.command.CommandKeyKind;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
@@ -2306,7 +2307,9 @@ public abstract class HarnessStoreJoinContract {
           tx.threads().lock(childId);
           tx.commands()
               .insert(
-                  List.of(command(childId, 1L, tx.nextId()), command(childId, 2L, tx.nextId())));
+                  List.of(
+                      command(childId, 1L, TestIds.key(tx.nextId())),
+                      command(childId, 2L, TestIds.key(tx.nextId()))));
           tx.joins().insert(initialJoin(inv1, rootId, childId, 1L));
           tx.joins().insert(initialJoin(inv2, rootId, childId, 2L));
         });
@@ -2613,7 +2616,7 @@ public abstract class HarnessStoreJoinContract {
 
   private void addNotifyJoinOn(Long parentId, Long invocationId) {
     Long grandchild = createChildThread(parentId, baseline.sessionId(), baseline.rootEntryId());
-    insertCommand(grandchild, 1L, invocationId);
+    insertCommand(grandchild, 1L, CommandKeyKind.SUBAGENT_INPUT.forInvocation(invocationId));
     inTransaction(
         store,
         tx -> {

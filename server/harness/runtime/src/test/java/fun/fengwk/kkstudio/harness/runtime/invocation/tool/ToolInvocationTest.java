@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.harness.runtime.invocation.tool;
 
-
 import static fun.fengwk.kkstudio.harness.runtime.invocation.tool.ToolInvocationTestData.CALL_ID;
 import static fun.fengwk.kkstudio.harness.runtime.invocation.tool.ToolInvocationTestData.call;
 import static fun.fengwk.kkstudio.harness.runtime.invocation.tool.ToolInvocationTestData.host;
@@ -154,7 +153,8 @@ class ToolInvocationTest {
                 null,
                 null,
                 CREATED,
-                UPDATED));
+                UPDATED,
+                null));
     assertThrows(
         IllegalArgumentException.class,
         () ->
@@ -172,7 +172,8 @@ class ToolInvocationTest {
                 null,
                 null,
                 CREATED,
-                UPDATED));
+                UPDATED,
+                null));
     assertThrows(
         NullPointerException.class,
         () ->
@@ -190,7 +191,8 @@ class ToolInvocationTest {
                 null,
                 null,
                 CREATED,
-                UPDATED));
+                UPDATED,
+                null));
     assertThrows(
         IllegalArgumentException.class,
         () ->
@@ -208,7 +210,8 @@ class ToolInvocationTest {
                 null,
                 null,
                 CREATED,
-                UPDATED));
+                UPDATED,
+                null));
   }
 
   @Test
@@ -322,7 +325,8 @@ class ToolInvocationTest {
                 null,
                 null,
                 CREATED,
-                UPDATED));
+                UPDATED,
+                null));
     assertThrows(
         IllegalArgumentException.class,
         () ->
@@ -340,7 +344,8 @@ class ToolInvocationTest {
                 result(),
                 null,
                 CREATED,
-                UPDATED));
+                UPDATED,
+                null));
   }
 
   /** 值对象只守住 binding 名称身份：arguments 与冻结 schema 的兼容性由声明规划器在写入前校验，构造与状态转换不重复做 schema 检查。 */
@@ -361,7 +366,8 @@ class ToolInvocationTest {
             null,
             null,
             CREATED,
-            UPDATED);
+            UPDATED,
+            null);
     assertEquals(ToolInvocationStatus.READY, executable.status());
 
     // 名称身份仍是 durable 不变量：binding descriptor 与 call toolName 不一致必须拒绝。
@@ -382,7 +388,8 @@ class ToolInvocationTest {
                 null,
                 null,
                 CREATED,
-                UPDATED));
+                UPDATED,
+                null));
   }
 
   /**
@@ -406,7 +413,8 @@ class ToolInvocationTest {
             null,
             error(),
             CREATED,
-            UPDATED);
+            UPDATED,
+            null);
     assertEquals(ToolInvocationStatus.FAILED, schemaInvalid.status());
     assertEquals(0, schemaInvalid.attempt());
 
@@ -425,7 +433,8 @@ class ToolInvocationTest {
             null,
             error(),
             CREATED,
-            UPDATED);
+            UPDATED,
+            null);
     assertNull(unbound.binding());
     // 非 immediate FAILED（attempt>0）不允许 null binding。
     assertThrows(
@@ -445,7 +454,8 @@ class ToolInvocationTest {
                 null,
                 error(),
                 CREATED,
-                UPDATED));
+                UPDATED,
+                null));
   }
 
   private static ToolInvocation invocation(
@@ -468,7 +478,8 @@ class ToolInvocationTest {
         result,
         error,
         CREATED,
-        UPDATED);
+        UPDATED,
+        null);
   }
 
   private static ToolApproval requiredUndecided() {

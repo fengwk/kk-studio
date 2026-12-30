@@ -1,7 +1,5 @@
 package fun.fengwk.kkstudio.harness.codec;
 
-import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -22,6 +20,7 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 
 import java.util.List;
 import java.util.Map;
@@ -165,20 +164,13 @@ class ThreadCommandPayloadJsonCodecTest {
   }
 
   private static TurnIdentity identity() {
-    var agent =
-        new TurnIdentity.AgentRef(
-            TestIds.id(1L),
-            TestIds.id(2L),
-            "builtin");
+    var agent = new TurnIdentity.AgentRef(TestIds.id(1L), TestIds.id(2L), "builtin");
     return new TurnIdentity(
         TestIds.id(3L),
         TestIds.id(4L),
         TestIds.id(6L),
         agent,
-        new TurnIdentity.Placement(
-            TestIds.id(7L),
-            TestIds.id(8L),
-            "/work"),
+        new TurnIdentity.Placement(TestIds.id(7L), TestIds.id(8L), "/work"),
         List.of(),
         0);
   }

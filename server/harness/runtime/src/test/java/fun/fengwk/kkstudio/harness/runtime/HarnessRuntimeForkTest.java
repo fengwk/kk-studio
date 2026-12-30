@@ -588,11 +588,7 @@ class HarnessRuntimeForkTest {
           Long startA = appendTurnStart(tx, path, settings, owner, null, sourceSession);
           append(tx, path, sourceSession, userMessagePayload());
           Long assistantA = append(tx, path, sourceSession, assistantPayload("call-a"));
-          append(
-              tx,
-              path,
-              sourceSession,
-              toolResultPayload(tx.nextId(), assistantA, 0, "call-a"));
+          append(tx, path, sourceSession, toolResultPayload(tx.nextId(), assistantA, 0, "call-a"));
           Long endA =
               appendEnd(tx, path, sourceSession, startA, TurnEndOutcome.COMPLETED, false, null);
 
@@ -602,11 +598,7 @@ class HarnessRuntimeForkTest {
           Long startB = appendTurnStart(tx, path, settings, owner, null, sourceSession);
           append(tx, path, sourceSession, userMessagePayload());
           Long assistantB = append(tx, path, sourceSession, assistantPayload("call-b"));
-          append(
-              tx,
-              path,
-              sourceSession,
-              toolResultPayload(tx.nextId(), assistantB, 0, "call-b"));
+          append(tx, path, sourceSession, toolResultPayload(tx.nextId(), assistantB, 0, "call-b"));
           appendEnd(tx, path, sourceSession, startB, TurnEndOutcome.COMPLETED, false, null);
 
           // 第一次摘要压缩 C1：切点为 A 的 TURN_END。
@@ -636,11 +628,7 @@ class HarnessRuntimeForkTest {
           Long startC = appendTurnStart(tx, path, settings, owner, null, sourceSession);
           append(tx, path, sourceSession, userMessagePayload());
           Long assistantC = append(tx, path, sourceSession, assistantPayload("call-c"));
-          append(
-              tx,
-              path,
-              sourceSession,
-              toolResultPayload(tx.nextId(), assistantC, 0, "call-c"));
+          append(tx, path, sourceSession, toolResultPayload(tx.nextId(), assistantC, 0, "call-c"));
           Long endC =
               appendEnd(tx, path, sourceSession, startC, TurnEndOutcome.COMPLETED, false, null);
           forkCuts.add(endC);
@@ -681,11 +669,7 @@ class HarnessRuntimeForkTest {
           Long startD = appendTurnStart(tx, path, settings, owner, null, sourceSession);
           append(tx, path, sourceSession, userMessagePayload());
           Long assistantD = append(tx, path, sourceSession, assistantPayload("call-d"));
-          append(
-              tx,
-              path,
-              sourceSession,
-              toolResultPayload(tx.nextId(), assistantD, 0, "call-d"));
+          append(tx, path, sourceSession, toolResultPayload(tx.nextId(), assistantD, 0, "call-d"));
           Long endD =
               appendEnd(tx, path, sourceSession, startD, TurnEndOutcome.COMPLETED, false, null);
           forkCuts.add(endD);

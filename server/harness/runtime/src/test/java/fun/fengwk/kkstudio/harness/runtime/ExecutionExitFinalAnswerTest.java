@@ -1,7 +1,5 @@
 package fun.fengwk.kkstudio.harness.runtime;
 
-import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
-
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.T0;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.T1;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.seedBaseline;
@@ -47,6 +45,7 @@ import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
 import fun.fengwk.kkstudio.harness.runtime.join.ThreadJoinProjector;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.runtime.thread.ThreadTreeLocks;
@@ -209,8 +208,7 @@ class ExecutionExitFinalAnswerTest {
       HarnessStore.Transaction tx, HarnessRuntimeTestSupport.Baseline root, Long childId) {
     ThreadTreeLocks.lockForThread(tx, childId);
     tx.sessions().lockForKeyShare(root.sessionId());
-    for (Long threadId :
-        List.of(childId, root.threadId()).stream().sorted().toList()) {
+    for (Long threadId : List.of(childId, root.threadId()).stream().sorted().toList()) {
       tx.threads().lock(threadId);
     }
   }

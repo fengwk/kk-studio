@@ -34,7 +34,8 @@ class ResourceMessageContentTest {
   @Test
   void externalizedTextFactoryCreatesValidResource() {
     ResourceMessageContent content =
-        ResourceMessageContent.externalizedText(FILE_TOKEN, "result.txt", 1024L, 50L, "preview text");
+        ResourceMessageContent.externalizedText(
+            FILE_TOKEN, "result.txt", 1024L, 50L, "preview text");
     assertEquals(FILE_TOKEN, content.fileToken());
     assertEquals("result.txt", content.name());
     assertEquals(1024L, content.totalBytes());
@@ -79,7 +80,8 @@ class ResourceMessageContentTest {
     assertThrows(
         NullPointerException.class, () -> ResourceMessageContent.media(null, "a.txt", "x", null));
     assertThrows(
-        IllegalArgumentException.class, () -> ResourceMessageContent.media(FILE_TOKEN, "", "x", null));
+        IllegalArgumentException.class,
+        () -> ResourceMessageContent.media(FILE_TOKEN, "", "x", null));
     assertThrows(
         IllegalArgumentException.class,
         () -> ResourceMessageContent.media(FILE_TOKEN, " ", "x", null));

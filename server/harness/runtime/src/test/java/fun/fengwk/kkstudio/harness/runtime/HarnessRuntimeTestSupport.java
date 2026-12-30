@@ -1,7 +1,5 @@
 package fun.fengwk.kkstudio.harness.runtime;
 
-import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
-
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -49,6 +47,7 @@ import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
@@ -143,7 +142,8 @@ public final class HarnessRuntimeTestSupport {
 
   public static TurnCommand.Start turnStart(
       Long threadId, Long expectedHead, Long actorId, UUID key, String text) {
-    TurnIdentity frozen = TurnControlCommands.identity(key, threadId, expectedHead, settings());
+    TurnIdentity frozen =
+        TurnControlCommands.identity(expectedHead, threadId, expectedHead, settings());
     return new TurnCommand.Start(
         threadId,
         actorId,
@@ -175,7 +175,7 @@ public final class HarnessRuntimeTestSupport {
   static OpeningTurn branchOpeningTurn(Long threadId) {
     return new OpeningTurn(
         threadId,
-        threadId,
+        TestIds.key(threadId),
         null,
         AgentMessage.user("branch first turn"),
         new TurnIdentity.AgentRef(AGENT_ID, threadId, "fake"),
@@ -659,7 +659,7 @@ public final class HarnessRuntimeTestSupport {
                   ? new UserMessageCommandPayload(
                       message.message(),
                       TurnControlCommands.identity(
-                          idempotencyKey, threadId, thread.headEntryId(), settings()),
+                          tx.nextId(), threadId, thread.headEntryId(), settings()),
                       null,
                       null)
                   : payload;
@@ -868,7 +868,8 @@ public final class HarnessRuntimeTestSupport {
         null,
         null,
         createdAt,
-        createdAt);
+        createdAt,
+        null);
   }
 
   static ExecutionSelection executionSelection() {
@@ -893,7 +894,7 @@ public final class HarnessRuntimeTestSupport {
 
   private static ModelDescriptor modelDescriptor() {
     return new ModelDescriptor(
-        "provider", "model", "model", Set.of(ModelInputModality.TEXT), true, true, false, false);
+        21L, 22L, "model", Set.of(ModelInputModality.TEXT), true, true, false, false);
   }
 
   static ToolBinding hostBinding() {

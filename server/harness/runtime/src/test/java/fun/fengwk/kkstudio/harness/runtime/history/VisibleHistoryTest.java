@@ -1,7 +1,5 @@
 package fun.fengwk.kkstudio.harness.runtime.history;
 
-import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -48,6 +46,7 @@ import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.model.provider.OutboundProxyConflictException;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolDefinition;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -62,9 +61,7 @@ class VisibleHistoryTest {
           TestIds.id(900L),
           new ExecutionSelection("builtin", "{\"modelId\":\"model\",\"variant\":null}"));
   private static final BranchSettings LOCAL =
-      new BranchSettings(
-          TestIds.id(902L),
-          new ExecutionSelection("local", "{}"));
+      new BranchSettings(TestIds.id(902L), new ExecutionSelection("local", "{}"));
 
   @Test
   void sharedNativeToolDetailsRemainVisibleWithoutPrivateReasoning() {
@@ -303,7 +300,7 @@ class VisibleHistoryTest {
                 0,
                 ToolResultStatus.SUCCEEDED,
                 null,
-                new ToolInputReceipt(uuid(2), uuid(99), Instant.EPOCH)));
+                new ToolInputReceipt(TestIds.key(2), uuid(99), Instant.EPOCH)));
     var publicPayload = VisibleHistory.publicPayload(source);
     var projected = publicPayload.toString();
     assertTrue(projected.contains("shared result"));
