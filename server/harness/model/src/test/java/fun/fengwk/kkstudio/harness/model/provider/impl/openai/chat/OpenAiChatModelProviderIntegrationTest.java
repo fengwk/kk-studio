@@ -57,6 +57,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -402,36 +403,48 @@ class OpenAiChatModelProviderIntegrationTest {
 
   /**
    * 测试意图：上游 should_cancel_streaming 与 cancelling-subscription-mid-stream 的协议级等价——客户端在首个事件回调里中断调用
-   * 线程后真实 HTTP 流立即关闭；服务端随后到达的帧与结束信号都不得再交付任何增量或终态。
+   * 线程后，服务端再尝试写入后续帧；客户端不得再交付任何增量或终态。
    */
   @Test
   void clientCancellationMidStreamStopsDelivery() throws Exception {
     CountDownLatch clientCancelled = new CountDownLatch(1);
-    CountDownLatch serverAttemptedLateFrames = new CountDownLatch(1);
+    CompletableFuture<Void> lateWrite = new CompletableFuture<>();
     server.createContext(
         "/chat/completions",
         exchange -> {
-          exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
-          exchange.sendResponseHeaders(200, 0);
-          try (OutputStream os = exchange.getResponseBody()) {
-            os.write(
-                "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"first\"}}]}\n\n"
-                    .getBytes(StandardCharsets.UTF_8));
-            os.flush();
+          boolean attempted = false;
+          try (exchange) {
+            exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
+            exchange.sendResponseHeaders(200, 0);
+            try (OutputStream os = exchange.getResponseBody()) {
+              os.write(
+                  "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"first\"}}]}\n\n"
+                      .getBytes(StandardCharsets.UTF_8));
+              os.flush();
 
-            // 等服务端确认客户端已取消，再补发后续帧：这些帧必须被静默丢弃
-            clientCancelled.await(5, TimeUnit.SECONDS);
-            os.write(
-                "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"second\"},\"finish_reason\":\"stop\"}]}\n\n"
-                    .getBytes(StandardCharsets.UTF_8));
-            os.flush();
-            os.write("data: [DONE]\n\n".getBytes(StandardCharsets.UTF_8));
-            os.flush();
-          } catch (Exception ignored) {
-            // 取消导致连接提前断开属于预期行为
-          } finally {
-            serverAttemptedLateFrames.countDown();
+              // 等服务端确认客户端已取消，再补发后续帧：这些帧必须被静默丢弃
+              if (!clientCancelled.await(5, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("client did not cancel");
+              }
+              attempted = true;
+              os.write(
+                  "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"second\"},\"finish_reason\":\"stop\"}]}\n\n"
+                      .getBytes(StandardCharsets.UTF_8));
+              os.flush();
+              os.write("data: [DONE]\n\n".getBytes(StandardCharsets.UTF_8));
+              os.flush();
+            }
+          } catch (IOException failure) {
+            // 只有取消后迟写时断连才是预期结果。
+            if (!attempted) {
+              lateWrite.completeExceptionally(failure);
+              return;
+            }
+          } catch (Exception failure) {
+            lateWrite.completeExceptionally(failure);
+            return;
           }
+          lateWrite.complete(null);
         });
 
     List<ProviderStreamEvent> deltas = new ArrayList<>();
@@ -461,9 +474,7 @@ class OpenAiChatModelProviderIntegrationTest {
 
     assertTrue(Thread.interrupted(), "cancellation must leave the interrupt flag for the caller");
     assertTrue(clientCancelled.await(5, TimeUnit.SECONDS));
-    assertTrue(
-        serverAttemptedLateFrames.await(5, TimeUnit.SECONDS),
-        "server must have attempted to deliver frames after cancel");
+    lateWrite.get(5, TimeUnit.SECONDS);
     assertEquals(1, deltas.size());
     assertEquals("first", ((ProviderStreamEvent.TextDelta) deltas.get(0)).text());
     assertEquals(0, terminals.get());

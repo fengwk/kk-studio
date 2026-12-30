@@ -461,13 +461,22 @@ class OpenAiProviderGoldenTest {
                 ProviderCacheControl.none())));
   }
 
-  /** assistant 回放与 durable 矛盾时仍拒绝：错误文案与判断顺序被逐字守护。 */
+  /** 同亲和时拒绝与 durable 矛盾的回放，失配时仅使用语义正文。 */
   @Test
   void chatAssistantReplayMismatch() {
+    assertGolden(
+        "chat-assistant-replay-mismatch", chatFailure(conflictingReplay(CHAT_MODEL.modelId())));
+    var fallback = MAPPER.readTree(chatEncoding(conflictingReplay("other-model")));
+    assertEquals(
+        MAPPER.readTree("{\"role\":\"assistant\",\"content\":\"answer\"}"),
+        fallback.path("messages").get(2));
+  }
+
+  private ProviderRequest conflictingReplay(String modelId) {
     ProviderBlockData affinityData =
         new ProviderBlockData(
             ProviderReplayFormat.OPENAI_CHAT,
-            CHAT_DESCRIPTOR.affinity(CHAT_MODEL.modelId()),
+            CHAT_DESCRIPTOR.affinity(modelId),
             MAPPER.createObjectNode());
     ProviderMessage assistant =
         new ProviderMessage(
@@ -478,16 +487,10 @@ class OpenAiProviderGoldenTest {
                     "openai_chat_message",
                     new ProviderBlockData(
                         ProviderReplayFormat.OPENAI_CHAT,
-                        CHAT_DESCRIPTOR.affinity(CHAT_MODEL.modelId()),
+                        CHAT_DESCRIPTOR.affinity(modelId),
                         MAPPER.readTree("{\"refusal\":\"extra\"}")))));
-    assertGolden(
-        "chat-assistant-replay-mismatch",
-        chatFailure(
-            chatRequest(
-                plainVariant(),
-                List.of(user("Hello"), assistant),
-                List.of(),
-                ProviderCacheControl.none())));
+    return chatRequest(
+        plainVariant(), List.of(user("Hello"), assistant), List.of(), ProviderCacheControl.none());
   }
 
   /** 用户/工具消息的角色约束与非法块：错误文案与判断顺序被逐字守护。 */
@@ -1010,21 +1013,48 @@ class OpenAiProviderGoldenTest {
   /** hosted 工具保留、runtime 工具追加，缓存档位写入 cache 字段。 */
   @Test
   void responsesToolsWithHostedAndCache() {
-    assertThrows(
-        ProviderException.class,
-        () ->
+    ModelVariant options =
+        variant(
+            "native",
+            null,
+            PromptCacheRetention.NONE,
+            "{\"tools\":[{\"type\":\"web_search\"},"
+                + "{\"type\":\"mcp\",\"require_approval\":\"never\",\"server_label\":\"s\"}],"
+                + "\"background\":false,\"temperature\":0.4}");
+    var messages = List.of(user("Hello"));
+    var tools = List.of(tool("lookup"));
+    var body =
+        MAPPER.readTree(
             responsesEncoding(
                 responsesRequest(
-                    variant(
-                        "native",
-                        null,
-                        PromptCacheRetention.NONE,
-                        "{\"tools\":[{\"type\":\"web_search\"},"
-                            + "{\"type\":\"mcp\",\"require_approval\":\"never\",\"server_label\":\"s\"}],"
-                            + "\"background\":false,\"temperature\":0.4}"),
-                    List.of(user("Hello")),
-                    List.of(tool("lookup")),
-                    ProviderCacheControl.session(PromptCacheRetention.LONG, 9007199254741031L))));
+                    options,
+                    messages,
+                    tools,
+                    ProviderCacheControl.session(PromptCacheRetention.SHORT, 9007199254741031L))));
+    assertEquals("9007199254741031", body.path("prompt_cache_key").stringValue());
+    assertEquals(
+        MAPPER.readTree(
+            """
+        [{"type":"web_search"},{"type":"mcp","require_approval":"never","server_label":"s"},
+         {"type":"function","name":"lookup","description":"Look things up.",
+          "strict":true,"parameters":{"type":"object","properties":{"q":{"type":"string"}},
+          "required":["q"],"additionalProperties":false}}]
+        """),
+        body.path("tools"));
+    ProviderException error =
+        assertThrows(
+            ProviderException.class,
+            () ->
+                responsesEncoding(
+                    responsesRequest(
+                        options,
+                        messages,
+                        tools,
+                        ProviderCacheControl.session(
+                            PromptCacheRetention.LONG, 9007199254741031L))));
+    assertEquals(ProviderErrorKind.INVALID_REQUEST, error.kind());
+    assertEquals(
+        "prompt cache retention LONG is unsupported for this provider model", error.getMessage());
     assertGolden(
         "responses-cache-short",
         responsesEncoding(

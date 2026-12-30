@@ -936,6 +936,31 @@ class OpenAiChatStreamAccumulatorTest {
   }
 
   @Test
+  void lengthKeepsCompleteCallAlongsideDiagnostic() throws Exception {
+    var accumulator = new OpenAiChatStreamAccumulator(request, descriptor, bridge);
+    accumulator.handleData(
+        """
+        {"choices":[{"index":0,"delta":{"tool_calls":[
+          {"index":0,"type":"function","id":"call_ok","function":{"name":"search","arguments":"{\\"n\\":1}"}},
+          {"index":1,"type":"function","id":"call_cut","function":{"name":"search","arguments":"{\\"n\\":"}}
+        ]},"finish_reason":"length"}]}
+        """);
+    accumulator.handleData(
+        "{\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":5,\"total_tokens\":15}}");
+    accumulator.handleData("[DONE]");
+    var response = accumulator.finish().response();
+    assertEquals(GenerationStopReason.LENGTH, response.stopReason());
+    var call = new ProviderToolCall("call_ok", "search", "{\"n\":1}");
+    assertEquals(List.of(call), response.toolCalls());
+    assertEquals(List.of(new ProviderToolCallBlock(call)), response.blocks());
+    assertEquals(1, response.toolCallDiagnostics().size());
+    var diagnostic = response.toolCallDiagnostics().getFirst();
+    assertEquals(1, diagnostic.callIndex());
+    assertEquals("call_cut", diagnostic.id());
+    assertEquals("{\"n\":", diagnostic.partialArguments());
+  }
+
+  @Test
   @DisplayName("FILTERED 终态：清空 toolCalls，不存 replay")
   void testContentFilterFinalState() {
     OpenAiChatStreamAccumulator accumulator =
