@@ -79,10 +79,13 @@ class LocalTurnStartRejectionPostgresIntegrationTest extends WebPostgresTestSupp
 
   private void verifyNoStart(Path files, String mode, String error, List<String> expectedControls)
       throws Exception {
-    Path rootPath = repositoryRoot();
-    Path peerBinary = files.resolve("transport.test");
+    String configured = System.getenv("IDE_MUX_TEST_PEER");
+    assertTrue(configured != null && !configured.isBlank(), "IDE_MUX_TEST_PEER is required");
+    Path peerBinary = Path.of(configured).toAbsolutePath();
+    assertTrue(
+        Files.isRegularFile(peerBinary) && Files.isExecutable(peerBinary),
+        "IDE_MUX_TEST_PEER must point to the prebuilt Go transport test executable");
     Path peerLog = files.resolve("peer.log");
-    compileInteropPeer(rootPath, peerBinary, peerLog);
 
     Long environment = nextId();
     Long actor =
@@ -214,17 +217,6 @@ class LocalTurnStartRejectionPostgresIntegrationTest extends WebPostgresTestSupp
     }
   }
 
-  private void compileInteropPeer(Path root, Path binary, Path log) throws Exception {
-    ProcessBuilder builder =
-        new ProcessBuilder("go", "test", "-c", "-o", binary.toString(), "./internal/transport")
-            .directory(root.resolve("environment").toFile())
-            .redirectErrorStream(true)
-            .redirectOutput(log.toFile());
-    Process process = builder.start();
-    assertTrue(process.waitFor(90, TimeUnit.SECONDS), "Go interop peer compilation timed out");
-    assertEquals(0, process.exitValue(), () -> "Go interop peer compilation failed: " + read(log));
-  }
-
   private boolean isReady(Long environment) {
     return Boolean.TRUE.equals(
         jdbc.queryForObject(
@@ -347,17 +339,6 @@ class LocalTurnStartRejectionPostgresIntegrationTest extends WebPostgresTestSupp
 
   private String origin() {
     return "http://127.0.0.1:" + port;
-  }
-
-  private Path repositoryRoot() {
-    Path current = Path.of("").toAbsolutePath();
-    while (current != null && !Files.isDirectory(current.resolve("environment"))) {
-      current = current.getParent();
-    }
-    if (current == null) {
-      throw new IllegalStateException("cannot locate repository root from working directory");
-    }
-    return current;
   }
 
   private static String read(Path file) {

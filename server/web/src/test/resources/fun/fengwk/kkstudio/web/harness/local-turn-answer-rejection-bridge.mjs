@@ -13,6 +13,7 @@ const bridge = spawn(
   { cwd: process.cwd(), env: process.env, stdio: ['pipe', 'pipe', 'inherit'] },
 );
 const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
+const heldAnswers = new Set();
 let fixtureCwd = process.cwd();
 bridge.stdout.pipe(process.stdout, { end: false });
 
@@ -31,6 +32,13 @@ input.on('line', line => {
       appendFileSync(join(fixtureCwd, 'fixture-compact-plan'), JSON.stringify({ type: command.type, model, effort, nativeSessionId }));
     }
   }
+  if (command.type === 'steer' && command.input === 'fixture unknown steer') {
+    appendFileSync(join(fixtureCwd, 'fixture-steer-fault'), 'unknown\n');
+    process.stdout.write(`${JSON.stringify({
+      type: 'result', id: command.id, outcome: { kind: 'unknown' },
+    })}\n`);
+    return;
+  }
   if (command.type === 'answer') {
     const rejectOnce = join(fixtureCwd, 'fixture-reject-next-native-answer');
     const holdOnce = join(fixtureCwd, 'fixture-hold-next-native-answer');
@@ -45,9 +53,11 @@ input.on('line', line => {
         }
         unlinkSync(releaseHeld);
         clearInterval(release);
+        heldAnswers.delete(release);
         appendFileSync(answerCalls, `forwarded:${command.requestId}\n`);
         bridge.stdin.write(`${line}\n`);
       }, 10);
+      heldAnswers.add(release);
       return;
     }
     const result = existsSync(rejectOnce) ? 'rejected' : 'forwarded';
@@ -73,6 +83,8 @@ bridge.on('error', error => {
   process.exitCode = 1;
 });
 bridge.on('close', code => {
+  for (const timer of heldAnswers) clearInterval(timer);
+  heldAnswers.clear();
   input.close();
   process.stdin.destroy();
   process.exitCode = code ?? 1;
