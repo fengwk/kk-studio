@@ -17,6 +17,7 @@ import fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillPackagePreviewDTO;
 import fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillPackagePreviewRequestDTO;
 import fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillPackageSaveRequestDTO;
 import fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillPreviewDTO;
+import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigProtocolMapper;
 import fun.fengwk.kkstudio.platform.secret.SecretUpdate;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
@@ -165,6 +166,9 @@ public class SkillPackageService {
 
   private static void validateMetadata(SkillPackageSaveRequestDTO request) {
     String name = request.name();
+    if ("builtin".equalsIgnoreCase(name)) {
+      throw DomainException.validation("name", "builtin is reserved");
+    }
     try {
       AgentSkillNames.require(name);
     } catch (IllegalArgumentException e) {
@@ -331,8 +335,10 @@ public class SkillPackageService {
             }
           });
     }
-    if (env.size() > 128) {
-      throw DomainException.validation("env", "at most 128 environment variables");
+    try {
+      DaemonConfigProtocolMapper.validateProcessVariables(env);
+    } catch (IllegalArgumentException invalid) {
+      throw DomainException.validation("env", invalid.getMessage());
     }
     return env;
   }

@@ -374,6 +374,7 @@ public final class DaemonConfigCodec {
           validated.setIncludeTools(toolNames(server.getIncludeTools(), path + ".includeTools"));
           validated.setExcludeTools(toolNames(server.getExcludeTools(), path + ".excludeTools"));
           validated.setEnv(secretMap(server.getEnv(), path + ".env"));
+          DaemonConfigProtocolMapper.validateProcessVariables(validated.getEnv());
           validated.setHeaders(secretMap(server.getHeaders(), path + ".headers"));
           result.put(id, validated);
         });

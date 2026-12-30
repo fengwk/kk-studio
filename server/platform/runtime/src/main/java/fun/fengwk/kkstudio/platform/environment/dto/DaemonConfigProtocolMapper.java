@@ -101,6 +101,11 @@ public final class DaemonConfigProtocolMapper {
               + "PATHEXT|SHELL|SHELLOPTS|ENV|IFS|CDPATH|NODE_OPTIONS|NODE_PATH|PYTHONPATH|"
               + "PYTHONHOME|JAVA_TOOL_OPTIONS|_JAVA_OPTIONS|JDK_JAVA_OPTIONS|RUBYOPT|PERL5OPT)");
 
+  /** Validate a standalone asset even before it is enabled or selected by an environment. */
+  public static void validateProcessVariables(Map<String, String> values) {
+    variables(Map.of(), values);
+  }
+
   private static Map<String, String> variables(
       Map<String, String> base, Map<String, String> extra) {
     Map<String, String> result = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);

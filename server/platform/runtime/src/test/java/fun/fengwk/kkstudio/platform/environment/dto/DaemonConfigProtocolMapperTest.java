@@ -23,6 +23,17 @@ import java.util.Set;
 class DaemonConfigProtocolMapperTest {
 
   @Test
+  void rejectsProtectedVariablesEvenOnDisabledServers() {
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            DaemonConfigCodec.read(
+                """
+        {"mcpServers":{"a":{"type":"stdio","command":"mcp","enabled":false,"env":{"KK_PRIVATE":"x"}}}}
+        """));
+  }
+
+  @Test
   void isolatesProcessVariablesFromMcpAndFoundation() throws Exception {
     var config =
         DaemonConfigCodec.read(

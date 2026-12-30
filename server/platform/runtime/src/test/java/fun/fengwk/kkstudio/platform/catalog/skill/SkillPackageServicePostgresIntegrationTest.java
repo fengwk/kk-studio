@@ -18,6 +18,10 @@ import fun.fengwk.kkstudio.platform.catalog.skill.SkillSource.SourceFile;
 import fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillPackagePreviewRequestDTO;
 import fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillPackageSaveRequestDTO;
 import fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillPreviewDTO;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
+import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
+import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCreateDTO;
 import fun.fengwk.kkstudio.platform.orchestration.StorageMaintenance;
 import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
 import fun.fengwk.kkstudio.platform.secret.SecretUpdate;
@@ -32,9 +36,75 @@ class SkillPackageServicePostgresIntegrationTest extends PostgresSpringTestSuppo
   private static final String FIRST = "1".repeat(40);
   private static final String SECOND = "2".repeat(40);
   @Autowired private SkillPackageService service;
+  @Autowired private EnvironmentService environments;
+  @Autowired private EnvironmentRepository repository;
   @Autowired private FixtureSkillSource source;
   @Autowired private JdbcTemplate jdbc;
   @MockitoBean private StorageMaintenance maintenance;
+
+  @Test
+  void rejectsReservedInputsBeforeReadingRepository() {
+    source.reset();
+    Long owner = StorageIntegrationSupport.createOwner(jdbc);
+    source.publish(REPO, FIRST, skill("alpha"));
+    for (String key : List.of("kK_PRIVATE", "Path", "LD_PRELOAD", "VALID")) {
+      var request =
+          new SkillPackageSaveRequestDTO(
+              null,
+              REPO,
+              null,
+              null,
+              null,
+              key.equals("VALID") ? "builtin" : "tools",
+              "",
+              FIRST,
+              null,
+              Map.of(key, new SecretUpdate(SecretUpdate.Operation.SET, "fixture")));
+      assertThatThrownBy(() -> service.save(owner, request)).isInstanceOf(DomainException.class);
+    }
+    assertThat(source.reads).isEmpty();
+  }
+
+  @Test
+  void environmentProjectsOnlyOwnedPackagesInSelectionOrder() {
+    source.reset();
+    Long owner = StorageIntegrationSupport.createOwner(jdbc);
+    Long other = StorageIntegrationSupport.createOwner(jdbc);
+    var first = createPackage(owner, "alpha");
+    var second = createPackage(owner, "beta");
+    var request = new EnvironmentCreateDTO();
+    request.setName("ordered");
+    request.setDaemonConfig(new DaemonConfigDTO());
+    request.setSkillPackageIds(List.of(first, first));
+    assertThatThrownBy(() -> environments.create(owner, request))
+        .isInstanceOf(DomainException.class);
+    request.setSkillPackageIds(List.of(second, first));
+    assertThatThrownBy(() -> environments.create(other, request))
+        .isInstanceOf(DomainException.class);
+    var card = environments.create(owner, request);
+    assertThat(card.getSkillPackageIds()).containsExactly(second, first);
+    var effective = repository.runtimeConfig(repository.getById(Long.valueOf(card.getId())));
+    assertThat(effective.getSkillVariables()).containsExactlyEntriesOf(Map.of("TOOL", "alpha"));
+    assertThat(card.getVariables()).isEmpty();
+  }
+
+  private String createPackage(Long owner, String name) {
+    String repo = "https://git.example.com/team/" + name + ".git";
+    source.publish(repo, FIRST, skill(name));
+    var request =
+        new SkillPackageSaveRequestDTO(
+            null,
+            repo,
+            null,
+            null,
+            null,
+            name,
+            "",
+            FIRST,
+            null,
+            Map.of("TOOL", new SecretUpdate(SecretUpdate.Operation.SET, name)));
+    return service.save(owner, request).id().toString();
+  }
 
   @Test
   void previewUpdateAndDeleteOneOwnerPackage() {
