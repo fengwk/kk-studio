@@ -132,27 +132,27 @@ func releaseAll(releases []func()) {
 	}
 }
 
-func (s *Service) installHolds(nativeExecutionID, owner string, releases []func()) {
+func (s *Service) installHolds(runID int64, owner string, releases []func()) {
 	if len(releases) == 0 {
 		return
 	}
-	if s.tempHolds[nativeExecutionID] == nil {
-		s.tempHolds[nativeExecutionID] = make(map[string][]func())
+	if s.tempHolds[runID] == nil {
+		s.tempHolds[runID] = make(map[string][]func())
 	}
-	s.tempHolds[nativeExecutionID][owner] = releases
+	s.tempHolds[runID][owner] = releases
 }
 
-func (s *Service) releaseOwnerLocked(nativeExecutionID, owner string) {
-	releaseAll(s.tempHolds[nativeExecutionID][owner])
-	delete(s.tempHolds[nativeExecutionID], owner)
-	if len(s.tempHolds[nativeExecutionID]) == 0 {
-		delete(s.tempHolds, nativeExecutionID)
+func (s *Service) releaseOwnerLocked(runID int64, owner string) {
+	releaseAll(s.tempHolds[runID][owner])
+	delete(s.tempHolds[runID], owner)
+	if len(s.tempHolds[runID]) == 0 {
+		delete(s.tempHolds, runID)
 	}
 }
 
-func (s *Service) releaseHoldsLocked(nativeExecutionID string) {
-	for owner := range s.tempHolds[nativeExecutionID] {
-		s.releaseOwnerLocked(nativeExecutionID, owner)
+func (s *Service) releaseHoldsLocked(runID int64) {
+	for owner := range s.tempHolds[runID] {
+		s.releaseOwnerLocked(runID, owner)
 	}
 }
 
@@ -173,7 +173,7 @@ func (s *Service) recoverHolds() (err error) {
 				release, ok := s.temp.RestoreExecutionHold(key)
 				if !ok {
 					changed = true
-					slog.Warn("Local Temp hold not restorable from manifest; dropped", "nativeExecutionId", id, "owner", owner, "entryId", key.EntryID)
+					slog.Warn("Local Temp hold not restorable from manifest; dropped", "runId", id, "owner", owner, "entryId", key.EntryID)
 					continue
 				}
 				keep = append(keep, key)
@@ -183,7 +183,7 @@ func (s *Service) recoverHolds() (err error) {
 			return keep
 		}
 		if s.temp == nil && r.hasHolds() {
-			return fmt.Errorf("local turn %s: Temp manager missing for journaled holds", id)
+			return fmt.Errorf("local turn %d: Temp manager missing for journaled holds", id)
 		}
 		r.HeldTempEntries = restore("start", r.HeldTempEntries)
 		for requestID, req := range r.Requests {

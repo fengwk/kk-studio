@@ -301,7 +301,12 @@ export function serve(open, options = {}) {
     try {
       command = JSON.parse(line);
       if (!Number.isSafeInteger(command?.id) || command.id < 1) throw new Error('invalid command');
-      if (!started && (!['start', 'compact'].includes(command.type) || !command.plan || !command.streamEpoch)) throw new Error('expected start or compact with plan');
+      if (!started) {
+        if (!['start', 'compact'].includes(command.type) || !command.plan || !command.streamEpoch) throw new Error('expected start or compact with plan');
+        const { runId } = command.plan;
+        if (typeof runId !== 'string' || !/^[1-9]/.test(runId) || /[^0-9]/.test(runId) ||
+            runId.length > 19 || BigInt(runId) > 9223372036854775807n) throw new Error('invalid runId');
+      }
       if (commands.has(command.id)) { finish({ kind: 'failed', code: 'duplicate_command_id' }); return; }
       commands.add(command.id);
     } catch (error) { finish({ kind: 'failed', code: 'invalid_command', message: errorMessage(error, 'invalid command') }); return; }

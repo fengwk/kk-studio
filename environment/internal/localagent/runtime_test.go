@@ -64,15 +64,15 @@ func (h *runtimeTestHost) Compact(ctx context.Context, plan Plan, observe func(E
 	return h.StartTurn(ctx, plan, observe)
 }
 
-func (*runtimeTestHost) Abort(context.Context, string) (ControlResult, error) {
+func (*runtimeTestHost) Abort(context.Context, int64) (ControlResult, error) {
 	return ControlResult{}, ErrNotActive
 }
 
-func (*runtimeTestHost) Answer(context.Context, string, string, QuestionAnswer) (ControlResult, error) {
+func (*runtimeTestHost) Answer(context.Context, int64, string, QuestionAnswer) (ControlResult, error) {
 	return ControlResult{}, ErrNotActive
 }
 
-func (*runtimeTestHost) Steer(context.Context, string, string, string) (ControlResult, error) {
+func (*runtimeTestHost) Steer(context.Context, int64, string, string) (ControlResult, error) {
 	return ControlResult{Kind: "accepted"}, nil
 }
 
@@ -223,7 +223,7 @@ func TestStartRejectsUnsupportedRuntimeOptions(t *testing.T) {
 		func(plan *p.LocalTurnPlan) { plan.Runtime, plan.AppendSystemPrompt = "devin", "SKILLS" },
 	}
 	for _, configure := range rejected {
-		q := startRequest(uuid.New(), cwd, route, time.Now(), false)
+		q := startRequest(nextTestID(), cwd, route, time.Now(), false)
 		configure(q.GetStart().Plan)
 		result := service.Control(t.Context(), route, q, true)
 		if result.State != notStarted || result.ErrorCode != "INVALID_PLAN" || result.NoStartEvidence != p.LocalNoStartEvidence_LOCAL_NO_START_DEFINITIVE_REJECTION {
@@ -240,7 +240,7 @@ func TestStartWithAppendSystemPromptProbesAndForwardsPlan(t *testing.T) {
 	host := &runtimeTestHost{startPlan: make(chan Plan, 1)}
 	service := startTestService(t, host, 2)
 	route := Route{uuid.New(), uuid.New()}
-	q := startRequest(uuid.New(), cwd, route, time.Now(), false)
+	q := startRequest(nextTestID(), cwd, route, time.Now(), false)
 	q.GetStart().Plan.AppendSystemPrompt = "FROZEN SKILLS"
 	result := service.Control(t.Context(), route, q, true)
 	if result.State != accepted {
@@ -256,7 +256,7 @@ func TestStartWithAppendSystemPromptProbesAndForwardsPlan(t *testing.T) {
 
 	ordinaryHost := &runtimeTestHost{startPlan: make(chan Plan, 1)}
 	ordinaryService := startTestService(t, ordinaryHost, 1)
-	ordinary := startRequest(uuid.New(), cwd, route, time.Now(), false)
+	ordinary := startRequest(nextTestID(), cwd, route, time.Now(), false)
 	if got := ordinaryService.Control(t.Context(), route, ordinary, true); got.State != accepted {
 		t.Fatalf("ordinary start rejected: %v", got)
 	}
@@ -273,7 +273,7 @@ func TestStartWithAppendSystemPromptRejectsUnsupportedProbe(t *testing.T) {
 	}}
 	service := startTestService(t, host, 1)
 	route := Route{uuid.New(), uuid.New()}
-	q := startRequest(uuid.New(), cwd, route, time.Now(), false)
+	q := startRequest(nextTestID(), cwd, route, time.Now(), false)
 	q.GetStart().Plan.AppendSystemPrompt = "FROZEN SKILLS"
 	result := service.Control(t.Context(), route, q, true)
 	if result.ErrorCode != "UNSUPPORTED_CAPABILITY" || result.State != notStarted {
@@ -296,9 +296,9 @@ func TestResolvePlanInputsCarriesAppendSystemPrompt(t *testing.T) {
 	}
 }
 
-func (*runtimeTestHost) StopJob(context.Context, string, string) (ControlResult, error) {
+func (*runtimeTestHost) StopJob(context.Context, int64, string) (ControlResult, error) {
 	return ControlResult{}, ErrUnsupported
 }
-func (*runtimeTestHost) Approve(context.Context, string, string, string, string) (ControlResult, error) {
+func (*runtimeTestHost) Approve(context.Context, int64, string, string, string) (ControlResult, error) {
 	return ControlResult{}, errors.New("unexpected approve")
 }

@@ -8,7 +8,7 @@ import (
 	"github.com/fengwk/kk-studio/environment/internal/executionipc"
 	"github.com/fengwk/kk-studio/environment/internal/native"
 	p "github.com/fengwk/kk-studio/environment/internal/protocol"
-	"github.com/fengwk/kk-studio/environment/internal/uuid"
+
 	"google.golang.org/protobuf/proto"
 	"reflect"
 	"strings"
@@ -107,8 +107,8 @@ func TestDaemonReportedEndIsARegularFrame(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { s.StopAdmission(); s.Wait() })
-		id := uuid.New()
-		r := &journalRecord{Authorization: &p.LocalLaunchAuthorization{ControlId: uuid.New(), ExecutionId: uuid.New()}, State: running, Requests: map[string]requestReceipt{}, Expires: time.Now().Add(journalWindow)}
+		id := nextTestID()
+		r := &journalRecord{Authorization: &p.LocalLaunchAuthorization{ControlId: nextTestID(), ExecutionId: nextTestID()}, State: running, Requests: map[string]requestReceipt{}, Expires: time.Now().Add(journalWindow)}
 		s.records[id] = r
 		for seq := uint64(1); seq <= last; seq++ {
 			raw := fmt.Sprintf(`{"type":"text","streamEpoch":"epoch","seq":%d,"step":1,"text":"x"}`, seq)
@@ -141,8 +141,8 @@ func TestJournalAndSubscriptionPreserveFrames(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { s.StopAdmission(); s.Wait() }()
-	id, execution := uuid.New(), uuid.New()
-	r := &journalRecord{Authorization: &p.LocalLaunchAuthorization{ControlId: "66666666-6666-4666-8666-666666666666", ExecutionId: execution}, State: running, Epoch: "epoch", Expires: time.Now().Add(journalWindow), Requests: make(map[string]requestReceipt)}
+	id, execution := nextTestID(), nextTestID()
+	r := &journalRecord{Authorization: &p.LocalLaunchAuthorization{ControlId: nextTestID(), ExecutionId: execution}, State: running, Epoch: "epoch", Expires: time.Now().Add(journalWindow), Requests: make(map[string]requestReceipt)}
 	s.records[id] = r
 	sub, err := s.Subscribe(&p.AgentTurnOpen{RunId: id, ExecutionId: execution, StreamEpoch: "epoch"})
 	if err != nil {
@@ -183,7 +183,7 @@ func TestLiveRunSurvivesClockAdvance(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { s.StopAdmission(); s.Wait() }()
-	id := uuid.New()
+	id := nextTestID()
 	start := time.Now()
 	s.mu.Lock()
 	s.now = func() time.Time { return start.Add(25 * time.Hour) }
@@ -205,16 +205,16 @@ func TestSteerRequestAndStopJobCommands(t *testing.T) {
 			turn := newTurn([32]byte{})
 			turn.state.Capabilities = Capabilities{Steer: true, StopJob: true}
 			close(turn.ready)
-			h := &host{turns: map[string]*Turn{"run": turn}}
+			h := &host{turns: map[int64]*Turn{1: turn}}
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			done := make(chan struct{})
 			go func() {
 				defer close(done)
 				if kind == "steer" {
-					_, _ = h.Steer(ctx, "run", "request-identity", "original input")
+					_, _ = h.Steer(ctx, 1, "request-identity", "original input")
 				} else {
-					_, _ = h.StopJob(ctx, "run", "job-identity")
+					_, _ = h.StopJob(ctx, 1, "job-identity")
 				}
 			}()
 			var cmd command
@@ -243,8 +243,8 @@ func TestInvalidTerminalOutcomeIsRecordedAsFailure(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer func() { s.StopAdmission(); s.Wait() }()
-			id := uuid.New()
-			r := &journalRecord{Authorization: &p.LocalLaunchAuthorization{ControlId: "66666666-6666-4666-8666-666666666666", ExecutionId: uuid.New()}, State: running, Epoch: "epoch", Expires: time.Now().Add(journalWindow), Requests: make(map[string]requestReceipt)}
+			id := nextTestID()
+			r := &journalRecord{Authorization: &p.LocalLaunchAuthorization{ControlId: nextTestID(), ExecutionId: nextTestID()}, State: running, Epoch: "epoch", Expires: time.Now().Add(journalWindow), Requests: make(map[string]requestReceipt)}
 			s.records[id] = r
 			raw := fmt.Sprintf(`{"type":"ended","streamEpoch":"epoch","seq":1,"outcome":%s}`, outcome)
 			s.observe(id, r, Event{Type: "ended", StreamEpoch: "epoch", Seq: 1, Raw: json.RawMessage(raw)})
