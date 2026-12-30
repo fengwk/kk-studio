@@ -1,13 +1,11 @@
 package fun.fengwk.kkstudio.studio;
 
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceMergeCreateDTO;
 import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.common.number.DecimalLongs;
 
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 
 final class WorkspaceOperationArgs {
@@ -19,7 +17,7 @@ final class WorkspaceOperationArgs {
 
   record Rebuild(Long thread, UUID confirmation) {}
 
-  record Merge(Long target, UUID key, ChatSpaceMergeCreateDTO request) {}
+  record Compare(Long source, Long head) {}
 
   private static Long id(String value) {
     try {
@@ -76,32 +74,13 @@ final class WorkspaceOperationArgs {
         : null;
   }
 
-  static Merge merge(List<String> args) {
-    if (args.size() != 12) {
+  static Compare compare(List<String> args) {
+    if (args.size() != 3 || !"--head".equals(args.get(1))) {
       return null;
     }
-    var flags = pairs(args);
-    if (!flags
-        .keySet()
-        .equals(Set.of("--from", "--to", "--from-head", "--to-head", "--message", "--key"))) {
-      return null;
-    }
-    Long from = id(flags.get("--from"));
-    Long to = id(flags.get("--to"));
-    Long sourceHead = id(flags.get("--from-head"));
-    Long targetHead = id(flags.get("--to-head"));
-    UUID key = Uuids.parseCanonicalOrNull(flags.get("--key"));
-    String message = flags.get("--message");
-    if (from == null
-        || to == null
-        || from.equals(to)
-        || sourceHead == null
-        || targetHead == null
-        || key == null
-        || message.isBlank()) {
-      return null;
-    }
-    return new Merge(to, key, new ChatSpaceMergeCreateDTO(from, sourceHead, targetHead, message));
+    Long source = id(args.getFirst());
+    Long head = id(args.getLast());
+    return source == null || head == null ? null : new Compare(source, head);
   }
 
   private static Map<String, String> pairs(List<String> args) {

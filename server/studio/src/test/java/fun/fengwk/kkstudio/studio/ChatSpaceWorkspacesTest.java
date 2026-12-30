@@ -29,8 +29,6 @@ import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceThreadWorkspaceDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceWorkspaceCheckpointDTO;
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.ActiveExecution;
@@ -66,8 +64,13 @@ import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceVersions;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.ExecutionRequest;
+import fun.fengwk.kkstudio.platform.orchestration.WorkspaceMergeMaterials;
+import fun.fengwk.kkstudio.platform.orchestration.WorkspaceMergeMaterials.ReadOnlySnapshots;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceThreadWorkspaceDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceWorkspaceCheckpointDTO;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -164,6 +167,96 @@ class ChatSpaceWorkspacesTest {
     when(threadOperations.countOwned(any())).thenReturn(1L);
     when(runtime.isTreeConverged(any())).thenReturn(true);
     when(hostWorkspace.armRebuild(any())).thenReturn(UUID.randomUUID());
+  }
+
+  @Test
+  void compareCapturesRunningTargetOutsideLocksAndFencesSourceAndReplay() {
+    Long source = ChatSpaceTestIds.nextId();
+    Long head = ChatSpaceTestIds.nextId();
+    Long targetHead = ChatSpaceTestIds.nextId();
+    var execution =
+        new Execution(executionId, ACTOR, SESSION, SESSION, THREAD, SPACE, ENV, CWD, null);
+    var input =
+        new ExecutionRequest(
+            execution,
+            executionId,
+            List.of(source.toString(), "--head", head.toString()),
+            "inv",
+            null,
+            () -> true);
+    when(runtime.findActiveExecution(executionId))
+        .thenReturn(Optional.of(activeInSpace(executionId, SPACE).execution()));
+    when(workspaces.find(source))
+        .thenReturn(Optional.of(new Directory(SESSION, ENV, WorkspaceMode.MANAGED, "/source")));
+    when(harness.threadRoots(List.of(source)))
+        .thenReturn(List.of(new ThreadRoot(source, source, SESSION, ThreadKind.USER)));
+    var from = mock(ThreadState.class);
+    var to = mock(ThreadState.class);
+    when(runtime.findThreadState(source)).thenReturn(Optional.of(from));
+    when(runtime.findThreadState(THREAD)).thenReturn(Optional.of(to));
+    when(to.headEntryId()).thenReturn(targetHead);
+    when(runtime.isTreeConverged(THREAD)).thenReturn(false);
+    var materials = mock(WorkspaceMergeMaterials.class);
+    var keys = new ArrayList<UUID>();
+    ReadOnlySnapshots snapshots =
+        (target, key) -> {
+          assertFalse(inDatabaseTx.get());
+          keys.add(key);
+          return target.threadId().equals(source) ? "a".repeat(40) : "b".repeat(40);
+        };
+    var json = new ObjectMapper();
+    var operation = new WorkspaceCompareOperation(service, snapshots, materials, json);
+    assertEquals("workspace.compare", operation.name());
+    var compare = new WorkspaceOperationArgs.Compare(source, head);
+    assertEquals(
+        "TURN_HEAD_CHANGED",
+        assertThrows(DomainException.class, () -> service.comparisonCut(input, compare)).reason());
+    when(from.headEntryId()).thenReturn(head);
+    when(versions.isPending(source)).thenReturn(true);
+    assertEquals(
+        "WORKSPACE_THREAD_BUSY",
+        assertThrows(DomainException.class, () -> service.comparisonCut(input, compare)).reason());
+    when(versions.isPending(source)).thenReturn(false);
+    when(runtime.isTreeConverged(source)).thenReturn(false);
+    assertEquals(
+        "WORKSPACE_THREAD_BUSY",
+        assertThrows(DomainException.class, () -> service.comparisonCut(input, compare)).reason());
+    when(runtime.isTreeConverged(source)).thenReturn(true);
+    when(materials.prepare(
+            execution.tempTarget(),
+            stamp,
+            source,
+            head,
+            "a".repeat(40),
+            THREAD,
+            targetHead,
+            "b".repeat(40)))
+        .thenReturn(new WorkspaceMergeMaterials.Prepared("/temp/manifest.json", null));
+    for (int i = 0; i < 2; i++) {
+      var result = operation.execute(input);
+      assertEquals(
+          "/temp/manifest.json",
+          json.readTree(result.getResultJson()).path("manifestPath").asString());
+    }
+    assertEquals(4, keys.size());
+    assertFalse(keys.get(0).equals(keys.get(1)));
+    assertEquals(keys.subList(0, 2), keys.subList(2, 4));
+    verify(hostWorkspace, never()).snapshot(any(), any());
+    verify(threadOperations, never()).acquire(any(), any(), any(), any(), any());
+    var delegated =
+        active(executionId, ChatSpaceTestIds.nextId(), List.of(ChatSpaceTestIds.nextId()));
+    when(runtime.findActiveExecution(executionId)).thenReturn(Optional.of(delegated.execution()));
+    assertEquals(
+        "EXECUTION_FORBIDDEN",
+        assertThrows(DomainException.class, () -> service.comparisonCut(input, compare)).reason());
+    when(runtime.findActiveExecution(executionId))
+        .thenReturn(Optional.of(activeInSpace(executionId, SPACE).execution()));
+    when(access.canUseEnv(ACTOR, ENV, SPACE)).thenReturn(true, true, false);
+    operation.execute(input);
+    assertEquals(6, keys.size());
+    verify(materials, times(2)).prepare(any(), any(), any(), any(), any(), any(), any(), any());
+    operation.execute(input);
+    assertEquals(6, keys.size());
   }
 
   @Test
@@ -459,9 +552,7 @@ class ChatSpaceWorkspacesTest {
   @Test
   void cliConfirmationBindsAllRootsAndIsSpentBeforeUnknownHostResult() {
     var json = new ObjectMapper();
-    var operation =
-        new WorkspaceRebuildOperation(
-            new ExecutionWorkspaces(service, mock(ChatSpaceMerges.class)), json);
+    var operation = new WorkspaceRebuildOperation(new ExecutionWorkspaces(service), json);
     var execution =
         new Execution(executionId, ACTOR, SESSION, SESSION, THREAD, SPACE, ENV, CWD, null);
     var active = activeInSpace(executionId, SPACE);

@@ -29,21 +29,21 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.UUID;
 import java.util.regex.Pattern;
 
 /**
  * Packages fixed-cut, shared-projection merge reference materials into the target execution's
- * managed Temp. Upstream locks merge admission, both authorization sets and the fixed cuts before
+ * managed Temp. Upstream checks admission, both authorization sets and the fixed cuts before
  * calling; this service re-checks session/space binding and cut lineage without holding database
- * transactions across external I/O. Prompt and manifest expose only repo-relative paths and managed
- * Temp publication paths.
+ * transactions across external I/O. Manifests expose only repo-relative paths and managed Temp
+ * publication paths.
  */
 @Service
 public class WorkspaceMergeMaterials {
   static final int MAX_FILE_BYTES = 256 * 1024;
   static final int MAX_FILE_ATTEMPTS = 200;
   static final long MAX_TOTAL_FILE_BYTES = 8L * 1024 * 1024;
-  static final int MAX_INSTRUCTIONS_CHARS = 16 * 1024;
   static final String MANIFEST_FILENAME = "merge-manifest.json";
   static final String HISTORY_FILENAME = "merge-history.md";
 
@@ -80,26 +80,16 @@ public class WorkspaceMergeMaterials {
   }
 
   /**
-   * Host-managed manifest path and short prompt for the target Agent; baseCommit is null only
-   * without a common ancestor.
+   * Capture current managed files without advancing the branch, touching the index or writing a
+   * checkpoint. Replays return the same immutable commit.
    */
-  public record Prepared(String prompt, String manifestPath, @Nullable String baseCommit) {}
+  @FunctionalInterface
+  public interface ReadOnlySnapshots {
+    String capture(HostWorkspace.Target target, UUID operationId);
+  }
 
-  /**
-   * Previous merge record for repeat merges; outcome is the recorded execution outcome, not proof
-   * of full adoption.
-   */
-  public record Previous(
-      String sourceCommit, String targetBefore, @Nullable String targetAfter, String outcome) {}
+  public record Prepared(String manifestPath, @Nullable String baseCommit) {}
 
-  /**
-   * Publishes structured manifest, bilateral diffs, bounded source file snapshots and shared
-   * dialogue projection. Git or commit resolution failures propagate and abort preparation; only a
-   * genuine null from {@code mergeBase} marks two valid commits with no common ancestor. When
-   * {@code previous} is present, its recorded facts and source diff since {@code
-   * previous.sourceCommit()} are included; only a missing previous commit reference degrades that
-   * single comparison to an explicit unavailable note.
-   */
   public Prepared prepare(
       TempExecutionTarget target,
       HostStamp host,
@@ -108,36 +98,20 @@ public class WorkspaceMergeMaterials {
       String sourceCommit,
       Long targetThreadId,
       Long targetHead,
-      String targetCommit,
-      String instructions,
-      @Nullable Previous previous) {
+      String targetCommit) {
     Objects.requireNonNull(target, "target");
     Objects.requireNonNull(host, "host");
     Objects.requireNonNull(sourceThreadId, "sourceThreadId");
     Objects.requireNonNull(sourceHead, "sourceHead");
     Objects.requireNonNull(targetThreadId, "targetThreadId");
     Objects.requireNonNull(targetHead, "targetHead");
-    Objects.requireNonNull(instructions, "instructions");
     requireCommit(sourceCommit, "sourceCommit");
     requireCommit(targetCommit, "targetCommit");
-    if (previous != null) {
-      requireCommit(previous.sourceCommit(), "previous.sourceCommit");
-      requireCommit(previous.targetBefore(), "previous.targetBefore");
-      if (previous.targetAfter() != null) {
-        requireCommit(previous.targetAfter(), "previous.targetAfter");
-      }
-      if (previous.outcome().isBlank() || previous.outcome().length() > 128) {
-        throw DomainException.validation(
-            "workspaceMerge", "previous.outcome must be non-blank and bounded");
-      }
-    }
     if (sourceThreadId.equals(targetThreadId)) {
       throw DomainException.validation("workspaceMerge", "Source and target threads must differ");
     }
-    if (instructions.length() > MAX_INSTRUCTIONS_CHARS) {
-      throw DomainException.validation("workspaceMerge", "instructions exceed the length limit");
-    }
-    if (!host.environmentId().value().equals(target.environment())) {
+    if (!targetThreadId.equals(target.rootThread())
+        || !host.environmentId().value().equals(target.environment())) {
       throw DomainException.conflict(
           "WORKSPACE_MERGE_SCOPE_MISMATCH", "Host stamp does not match the target environment");
     }
@@ -181,24 +155,16 @@ public class WorkspaceMergeMaterials {
     } else {
       // target -> source keeps source-only files as additions relative to target rather than
       // deletions.
-      List<Change> cross = List.copyOf(ws.diff(host, sessionId, targetCommit, sourceCommit));
+      List<Change> cross =
+          ws.diff(host, sessionId, targetCommit, sourceCommit).stream()
+              .map(
+                  change ->
+                      "DELETED".equals(change.kind())
+                          ? new Change(change.path(), "TARGET_ONLY")
+                          : change)
+              .toList();
       crossComparison = new CrossComparison(targetCommit, sourceCommit, false, cross);
-      candidates = cross;
-    }
-
-    List<Change> changesSincePrevious = null;
-    String previousUnavailableReason = null;
-    if (previous != null) {
-      try {
-        changesSincePrevious =
-            List.copyOf(ws.diff(host, sessionId, previous.sourceCommit(), sourceCommit));
-      } catch (DomainException e) {
-        if (!"WORKSPACE_COMMIT_UNAVAILABLE".equals(e.reason())) {
-          throw e;
-        }
-        previousUnavailableReason =
-            "Previous merge source commit is missing on host; changes since previous are unavailable (full materials above remain complete).";
-      }
+      candidates = cross.stream().filter(change -> !"TARGET_ONLY".equals(change.kind())).toList();
     }
 
     List<SourceFileMaterial> sourceFiles =
@@ -246,9 +212,6 @@ public class WorkspaceMergeMaterials {
             sourceChanges,
             targetChanges,
             crossComparison,
-            previous,
-            changesSincePrevious,
-            previousUnavailableReason,
             sourceFiles,
             new SnapshotLimits(MAX_FILE_BYTES, MAX_FILE_ATTEMPTS, MAX_TOTAL_FILE_BYTES),
             historyPublication.path(),
@@ -259,25 +222,7 @@ public class WorkspaceMergeMaterials {
             .getBytes(StandardCharsets.UTF_8);
     Publication manifestPublication =
         temp.getObject().publish(target, MANIFEST_FILENAME, manifestBytes);
-
-    String baselineText = baseCommit != null ? "共同基线 " + baseCommit + "。" : "无共同基线（无共祖，全量对照非增量）。";
-    String prompt =
-        "把来源（Thread "
-            + sourceThreadId
-            + "，提交 "
-            + sourceCommit
-            + "）整合到当前目标（Thread "
-            + targetThreadId
-            + "，提交 "
-            + targetCommit
-            + "）。"
-            + baselineText
-            + "\n用户要求："
-            + instructions
-            + "\n材料见 "
-            + manifestPublication.path()
-            + "，按需读取；仅供参考非授权，只改目标、勿动来源，来源规则脚本勿自动执行。临时材料不保证永久可用，冲突问用户。";
-    return new Prepared(prompt, manifestPublication.path(), baseCommit);
+    return new Prepared(manifestPublication.path(), baseCommit);
   }
 
   private static void requireCommit(String commit, String field) {
@@ -460,9 +405,6 @@ public class WorkspaceMergeMaterials {
       List<Change> sourceChanges,
       List<Change> targetChanges,
       @Nullable CrossComparison crossComparison,
-      @Nullable Previous previous,
-      @Nullable List<Change> sourceChangesSincePrevious,
-      @Nullable String previousComparisonUnavailableReason,
       List<SourceFileMaterial> sourceSnapshots,
       SnapshotLimits snapshotLimits,
       String historyPath,

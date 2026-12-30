@@ -37,7 +37,6 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceThreadWorkspaceDTO;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
@@ -58,6 +57,7 @@ import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces.Directory;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMergeRuntimeQuery;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceVersions;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceThreadWorkspaceDTO;
 import fun.fengwk.kkstudio.work.WorkClaim;
 
 import java.util.List;
@@ -297,18 +297,18 @@ class ChatSpaceRebuildRecoveryPostgresTest {
     assertEquals(0L, operationCount());
 
     when(versions.isPending(SIBLING)).thenReturn(false);
-    Long mergeOp = ChatSpaceTestIds.nextId();
+    Long otherOp = ChatSpaceTestIds.nextId();
     threadOperations.acquire(
-        ACTOR, SPACE, mergeOp, ChatSpaceThreadOperations.KIND_WORKSPACE_MERGE, List.of(SIBLING));
+        ACTOR, SPACE, otherOp, ChatSpaceThreadOperations.KIND_WORKSPACE_REBUILD, List.of(SIBLING));
     assertEquals(
         ChatSpaceThreadOperations.CONFLICT_REASON,
         assertThrows(
                 DomainException.class,
                 () -> service.rebuild(ACTOR, SPACE, THREAD, UUID.randomUUID()))
             .reason());
-    assertEquals(1L, threadOperations.countOwned(mergeOp));
+    assertEquals(1L, threadOperations.countOwned(otherOp));
     assertEquals(0L, workCount());
-    threadOperations.release(mergeOp);
+    threadOperations.release(otherOp);
   }
 
   @Test
@@ -601,9 +601,7 @@ class ChatSpaceRebuildRecoveryPostgresTest {
         .param("id", ACTOR)
         .param("name", "u" + ACTOR.toString().substring(0, 12))
         .update();
-    jdbc.sql("insert into space(id,title) values (:id,'Recovery')")
-        .param("id", SPACE)
-        .update();
+    jdbc.sql("insert into space(id,title) values (:id,'Recovery')").param("id", SPACE).update();
     jdbc.sql("insert into space_member(space_id,user_id,role) values (:s,:a,'OWNER')")
         .param("s", SPACE)
         .param("a", ACTOR)

@@ -48,9 +48,6 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceBranchCreateDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceMergeCreateDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.id.IdGenerator;
@@ -131,6 +128,7 @@ import fun.fengwk.kkstudio.platform.harness.store.PublicThreadHistoryQuery;
 import fun.fengwk.kkstudio.platform.harness.task.HarnessAccessRevocationListener;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.ExecutionRequest;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.Operation;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionSessionHistory;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionThreadHistoryOperation;
@@ -142,6 +140,8 @@ import fun.fengwk.kkstudio.platform.orchestration.SpaceDirectoryInputs;
 import fun.fengwk.kkstudio.platform.orchestration.WorkspaceMergeMaterials;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceBranchCreateDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.work.DurableWorkStore;
 
 import java.nio.charset.StandardCharsets;
@@ -271,6 +271,9 @@ class ChatSpacePostgresIntegrationTest {
     context.registerBean(AgentService.class, () -> mock(AgentService.class));
     context.registerBean(EnvironmentService.class, () -> mock(EnvironmentService.class));
     context.registerBean(DurableWorkStore.class, () -> mock(DurableWorkStore.class));
+    context.registerBean(
+        WorkspaceMergeMaterials.ReadOnlySnapshots.class,
+        () -> mock(WorkspaceMergeMaterials.ReadOnlySnapshots.class));
     context.registerBean(WorkspaceMergeMaterials.class, () -> mock(WorkspaceMergeMaterials.class));
     context.registerBean(
         HarnessTurnSubmissionService.class, () -> mock(HarnessTurnSubmissionService.class));
@@ -1083,7 +1086,7 @@ class ChatSpacePostgresIntegrationTest {
   }
 
   @Test
-  void mergeAdmissionRequiresSourceInRequestedSpaceBeforeComparingSessions() {
+  void comparisonRequiresSourceInRequestedSpaceBeforeComparingSessions() {
     var target = managedFixture("merge-target");
     Long otherSpace = spaces.create(target.actor(), "Other merge space").id();
     var request =
@@ -1098,34 +1101,37 @@ class ChatSpacePostgresIntegrationTest {
     var foreign = sessionCreation.create(target.actor(), otherSpace, UUID.randomUUID(), request);
     var sameSpace =
         sessionCreation.create(target.actor(), target.space(), UUID.randomUUID(), request);
-    var merges = context.getBean(ChatSpaceMerges.class);
-    Long targetHead = harness().findThreadState(target.threadId()).orElseThrow().headEntryId();
-    Long foreignHead = harness().findThreadState(foreign.threadId()).orElseThrow().headEntryId();
-    Long sameSpaceHead =
-        harness().findThreadState(sameSpace.threadId()).orElseThrow().headEntryId();
-
+    var workspaces = context.getBean(ChatSpaceWorkspaces.class);
+    var execution =
+        new Execution(
+            ChatSpaceTestIds.nextId(),
+            target.actor(),
+            target.sessionId(),
+            target.sessionId(),
+            target.threadId(),
+            target.space(),
+            target.environment(),
+            workspaces.requireVisible(target.actor(), target.space(), target.threadId()).cwd(),
+            target.agent());
+    var input =
+        new ExecutionRequest(
+            execution, ChatSpaceTestIds.nextId(), List.of(), "inv", null, () -> true);
     assertDomainFailure(
         DomainErrorCode.NOT_FOUND,
-        "thread",
+        null,
         () ->
-            merges.start(
-                target.actor(),
-                target.space(),
-                target.threadId(),
-                UUID.randomUUID(),
-                new ChatSpaceMergeCreateDTO(foreign.threadId(), foreignHead, targetHead, "Merge")));
+            workspaces.comparisonCut(
+                input,
+                new WorkspaceOperationArgs.Compare(foreign.threadId(), ChatSpaceTestIds.nextId())));
     var differentSession =
         assertThrows(
             DomainException.class,
             () ->
-                merges.start(
-                    target.actor(),
-                    target.space(),
-                    target.threadId(),
-                    UUID.randomUUID(),
-                    new ChatSpaceMergeCreateDTO(
-                        sameSpace.threadId(), sameSpaceHead, targetHead, "Merge")));
-    assertEquals("WORKSPACE_MERGE_UNSUPPORTED", differentSession.reason());
+                workspaces.comparisonCut(
+                    input,
+                    new WorkspaceOperationArgs.Compare(
+                        sameSpace.threadId(), ChatSpaceTestIds.nextId())));
+    assertEquals("WORKSPACE_COMPARE_UNSUPPORTED", differentSession.reason());
   }
 
   private record ManagedFixture(
@@ -2320,15 +2326,13 @@ class ChatSpacePostgresIntegrationTest {
     assertTrue(hasSession(siblingSession));
     assertEquals(
         List.of(siblingSession),
-        jdbc.sql(
-                "select session_id from space_session where space_id=:space order by position")
+        jdbc.sql("select session_id from space_session where space_id=:space order by position")
             .param("space", space)
             .query(Long.class)
             .list());
     assertEquals(
         0,
-        jdbc.sql(
-                "select position from space_session where space_id=:space and session_id=:session")
+        jdbc.sql("select position from space_session where space_id=:space and session_id=:session")
             .param("space", space)
             .param("session", siblingSession)
             .query(Integer.class)

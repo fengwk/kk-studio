@@ -11,7 +11,6 @@ import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationGuard;
 
 import java.util.List;
 import java.util.Objects;
-import java.util.Set;
 import java.util.TreeSet;
 
 /**
@@ -21,10 +20,7 @@ import java.util.TreeSet;
 @Component
 public class ChatSpaceThreadOperations implements ThreadOperationGuard {
   public static final String KIND_WORKSPACE_REBUILD = "WORKSPACE_REBUILD";
-  public static final String KIND_WORKSPACE_MERGE = "WORKSPACE_MERGE";
   public static final String CONFLICT_REASON = "THREAD_OPERATION_CONFLICT";
-  private static final Set<String> ALLOWED_KINDS =
-      Set.of(KIND_WORKSPACE_REBUILD, KIND_WORKSPACE_MERGE);
 
   private final JdbcClient jdbc;
 
@@ -57,7 +53,7 @@ public class ChatSpaceThreadOperations implements ThreadOperationGuard {
     Objects.requireNonNull(actor, "actor");
     Objects.requireNonNull(spaceId, "spaceId");
     Objects.requireNonNull(operationId, "operationId");
-    if (kind == null || !ALLOWED_KINDS.contains(kind) || threads == null || threads.isEmpty()) {
+    if (!KIND_WORKSPACE_REBUILD.equals(kind) || threads == null || threads.isEmpty()) {
       throw new IllegalArgumentException("Invalid thread operation occupancy request");
     }
     var ordered = new TreeSet<Long>();
@@ -94,8 +90,7 @@ public class ChatSpaceThreadOperations implements ThreadOperationGuard {
   @Transactional(readOnly = true, isolation = Isolation.READ_COMMITTED)
   public long countOwned(Long operationId) {
     Objects.requireNonNull(operationId, "operationId");
-    return jdbc.sql(
-            "select count(*) from space_thread_operation where operation_id = :operation")
+    return jdbc.sql("select count(*) from space_thread_operation where operation_id = :operation")
         .param("operation", operationId)
         .query(Long.class)
         .single();
