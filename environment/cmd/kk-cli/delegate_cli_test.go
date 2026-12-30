@@ -216,6 +216,21 @@ func TestCapabilityHelp(t *testing.T) {
 	}
 }
 
+func TestRemovedIDERecoveryCommand(t *testing.T) {
+	t.Setenv(executionipc.AddressEnv, "")
+	t.Setenv(executionipc.HandleEnv, "")
+	for _, args := range [][]string{
+		{"ide-recovery", "list"},
+		{"daemon", "ide-recovery", "--help"},
+		{"daemon", "ide-recovery", "list", "--data-dir", t.TempDir()},
+	} {
+		var out bytes.Buffer
+		if err := run(t.Context(), args, &out, nil); err != unknownCommand || out.Len() != 0 {
+			t.Errorf("%v: got %q, err=%v", args, out.String(), err)
+		}
+	}
+}
+
 func TestOfflineCLIHelp(t *testing.T) {
 	t.Setenv(executionipc.AddressEnv, "")
 	t.Setenv(executionipc.HandleEnv, "")
@@ -230,11 +245,11 @@ func TestOfflineCLIHelp(t *testing.T) {
 		{[]string{"--json", "thread", "--help"}, "kk-cli thread history"},
 		{[]string{"thread", "history", "list", "--help"}, "Limit: 1–100 (default 20)"},
 		{[]string{"thread", "interaction", "list", "--help"}, "--cursor CURSOR"},
-		{[]string{"daemon", "ide-recovery", "--help"}, "--output ABS_PATH"},
+		{[]string{"daemon", "--help"}, "kk-cli daemon check"},
 		{[]string{"mcp", "call", "--help"}, "--tool TOOL"},
 	} {
 		var out bytes.Buffer
-		if err := run(t.Context(), tc.args, &out, nil); err != nil || !strings.Contains(out.String(), tc.want) {
+		if err := run(t.Context(), tc.args, &out, nil); err != nil || !strings.Contains(out.String(), tc.want) || strings.Contains(out.String(), "ide-recovery") || strings.Contains(out.String(), "recover IDE drafts") {
 			t.Fatalf("help %v: got %q, err=%v", tc.args, out.String(), err)
 		}
 	}

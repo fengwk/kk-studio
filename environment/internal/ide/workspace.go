@@ -383,11 +383,6 @@ func ReadRecoveryBackup(config config.DaemonConfig, viewID string, quota int64) 
 	return readRecoveryBackup(config, viewID, quota, false)
 }
 
-// ReadPriorRecoveryBackup reads a retained rollback record without modifying either copy.
-func ReadPriorRecoveryBackup(config config.DaemonConfig, viewID string, quota int64) (*RecoveryBackup, error) {
-	return readRecoveryBackup(config, viewID, quota, true)
-}
-
 func readRecoveryBackup(config config.DaemonConfig, viewID string, quota int64, prior bool) (*RecoveryBackup, error) {
 	if quota <= 0 {
 		return nil, &RecoveryQuotaError{message: "recovery quota is invalid"}

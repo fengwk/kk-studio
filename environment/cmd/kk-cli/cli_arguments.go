@@ -22,7 +22,6 @@ var localSyntax = map[string]executionipc.ExecutionSyntax{
 	"daemon.bind":           {Subject: "", Options: "studio:ORIGIN env:DEPLOYMENT_UUID.ENVIRONMENT_ID card-root:ABS_PATH? install-lock-held:SWITCH?", Summary: "Bind a host card using a Studio binding code."},
 	"daemon.start":          {Subject: "CARD", Options: "card-root:ABS_PATH? runtime-dir:ABS_PATH?", Summary: "Start the selected host card by name or DEPLOYMENT_UUID.ENVIRONMENT_ID."},
 	"daemon.check":          {Subject: "CARD", Options: "card-root:ABS_PATH?", Summary: "Check the selected host card by name or DEPLOYMENT_UUID.ENVIRONMENT_ID."},
-	"daemon.ide-recovery":   {Subject: "ACTION", Options: "data-dir:ABS_PATH draft:HANDLE? output:ABS_PATH?", Summary: "Inspect, export or archive local IDE drafts. ACTION is list, export or archive; export and archive require --draft and --output."},
 	"env.cp":                {Path: "environment copy", Options: "from:ID to:ID src:ABS_PATH dst:ABS_PATH", Summary: "Copy one file between distinct environments without overwriting."},
 	"env.exec":              {Path: "environment exec", Subject: "ID", Options: "cwd:ABS_PATH", Summary: "Run a command on another environment. Arguments and streams pass through unchanged. No --json."},
 	"resource.download":     {Subject: "URI", Summary: "Download the original file using a complete resource://files/UUID link."},
@@ -128,7 +127,7 @@ func showHelp(ctx context.Context, w io.Writer, path []string) error {
 		}
 		text := "Usage: kk-cli [--json] GROUP [RESOURCE] COMMAND [SUBJECT] [OPTIONS]\n\n" + strings.Join(lines, "\n")
 		if handle == "" {
-			text += "\n\ndaemon: bind, start or check a host daemon; recover IDE drafts\n--version: print the installed version\nNon-daemon commands require an active execution."
+			text += "\n\ndaemon: bind, start or check a host daemon\n--version: print the installed version\nNon-daemon commands require an active execution."
 		}
 		_, err := fmt.Fprintln(w, text+"\nHelp: kk-cli GROUP [RESOURCE] [COMMAND] --help")
 		return err
@@ -220,7 +219,6 @@ var commandExamples = map[string]string{
 	"thread.send":         "41363177550914048 --control 41363177550914049 --message 'Include refund cases.'",
 	"workspace.diff":      "--from 41363177550914048 --to 41363177550914049",
 	"lsp.goto-definition": "src/Main.java --line 42",
-	"daemon.ide-recovery": "list --data-dir /var/lib/kk-studio",
 }
 
 type operands struct {

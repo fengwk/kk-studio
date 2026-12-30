@@ -452,7 +452,7 @@ func TestDurableRecoverySyncFailureRestoresPrevious(t *testing.T) {
 			if err != nil || current == nil || current.Documents[0].Text != "replacement" {
 				t.Fatal("ancestor flush did not follow publication of the replacement")
 			}
-			prior, err := ReadPriorRecoveryBackup(cfg, viewID, 4096)
+			prior, err := readRecoveryBackup(cfg, viewID, 4096, true)
 			if err != nil || prior == nil || prior.Documents[0].Text != "previous" {
 				t.Fatal("ancestor flush did not retain the rollback copy")
 			}
@@ -562,7 +562,7 @@ func TestDurableRecoveryCountsAmbiguousPrior(t *testing.T) {
 	if _, err := writeDurableRecoveryBackup(cfg, backup, 4096); err == nil || err.Error() != "recovery backup is unavailable" {
 		t.Fatalf("ambiguous prior not rejected: %v", err)
 	}
-	if got, err := ReadPriorRecoveryBackup(cfg, viewID, 4096); err != nil || got == nil || got.Documents[0].Text != "earlier" {
+	if got, err := readRecoveryBackup(cfg, viewID, 4096, true); err != nil || got == nil || got.Documents[0].Text != "earlier" {
 		t.Fatalf("prior after refused publication = %#v, %v", got, err)
 	}
 }
