@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.chatspace;
 
+import org.jspecify.annotations.Nullable;
+
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleRunDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleRunPageDTO;
@@ -10,6 +12,8 @@ import fun.fengwk.kkstudio.chatspace.schedule.ScheduleRun;
 import fun.fengwk.kkstudio.chatspace.schedule.ScheduleRunPage;
 import fun.fengwk.kkstudio.chatspace.schedule.ScheduleTarget;
 import fun.fengwk.kkstudio.chatspace.schedule.ScheduleTrigger;
+
+import java.util.Set;
 
 /** Web 排期 DTO 与排期领域模型之间的映射；输入默认值只在接纳边界应用一次。 */
 final class ScheduleMappings {
@@ -85,6 +89,10 @@ final class ScheduleMappings {
   }
 
   static ChatSpaceScheduleRunDTO toDto(ScheduleRun run) {
+    return toDto(run, run.outputThreadId());
+  }
+
+  private static ChatSpaceScheduleRunDTO toDto(ScheduleRun run, @Nullable Long outputThreadId) {
     return new ChatSpaceScheduleRunDTO(
         run.id(),
         run.scheduledAt(),
@@ -92,11 +100,19 @@ final class ScheduleMappings {
         run.actorUserId(),
         run.outcome(),
         run.reason(),
-        run.outputThreadId());
+        outputThreadId);
   }
 
-  static ChatSpaceScheduleRunPageDTO toDto(ScheduleRunPage page) {
+  static ChatSpaceScheduleRunPageDTO toDto(ScheduleRunPage page, Set<Long> visibleOutputs) {
     return new ChatSpaceScheduleRunPageDTO(
-        page.items().stream().map(ScheduleMappings::toDto).toList(), page.olderCursor());
+        page.items().stream()
+            .map(
+                run -> {
+                  Long output = run.outputThreadId();
+                  return toDto(
+                      run, output != null && visibleOutputs.contains(output) ? output : null);
+                })
+            .toList(),
+        page.olderCursor());
   }
 }

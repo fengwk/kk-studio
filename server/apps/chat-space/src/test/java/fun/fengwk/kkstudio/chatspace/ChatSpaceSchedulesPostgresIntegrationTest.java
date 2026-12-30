@@ -27,9 +27,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
-import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.context.annotation.FilterType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.support.JdbcTransactionManager;
@@ -59,7 +57,6 @@ import fun.fengwk.kkstudio.chatspace.schedule.ScheduleTriggerType;
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.id.IdGenerator;
-import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.common.json.StrictJson;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.api.OpeningTurn;
@@ -101,11 +98,9 @@ import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
-import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelImageCountLimitResolver;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
-import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostWorkspace;
@@ -115,33 +110,27 @@ import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationAdmission;
-import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMergeRuntimeQuery;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceVersions;
-import fun.fengwk.kkstudio.platform.harness.builtin.store.BuiltinActiveRoots;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO;
-import fun.fengwk.kkstudio.platform.harness.http.HarnessTurnSubmissionService;
-import fun.fengwk.kkstudio.platform.harness.local.LocalActiveRoots;
-import fun.fengwk.kkstudio.platform.harness.store.HarnessRevocationQuery;
-import fun.fengwk.kkstudio.platform.harness.store.LiveJobThreads;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlWorkspaceVersions;
-import fun.fengwk.kkstudio.platform.harness.store.PublicThreadHistoryQuery;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
 import fun.fengwk.kkstudio.platform.orchestration.SessionDeletionOrchestrator;
-import fun.fengwk.kkstudio.platform.orchestration.SessionDirectoryProbe;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceDirectoryInputs;
-import fun.fengwk.kkstudio.platform.orchestration.WorkspaceMergeMaterials;
 import fun.fengwk.kkstudio.work.DurableWorkStore;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -205,13 +194,21 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
         SpaceDirectoryInputs.class,
         SpaceAccess.class,
         HarnessPlacementQuery.class,
-        PublicThreadHistoryQuery.class,
+        ChatSpaceCreations.class,
+        ChatSpaceDirectory.class,
+        ChatSpaceJdbcRelations.class,
+        ChatSpaceRevocations.class,
+        ChatSpaceScheduleDispatcher.class,
+        ChatSpaceSchedules.class,
+        ChatSpaceScheduleTargets.class,
+        ChatSpaceService.class,
+        ChatSpaceSessionCreation.class,
+        ChatSpaceSessions.class,
+        ChatSpaceShares.class,
+        ChatSpaceThreadOperations.class,
         ChatSpaceThreadWorkspaces.class,
-        WorkspaceMergeRuntimeQuery.class,
-        BuiltinActiveRoots.class,
-        LocalActiveRoots.class,
-        LiveJobThreads.class,
-        HarnessRevocationQuery.class,
+        ChatSpaceTreeProjection.class,
+        ExecutionScheduleOperations.class,
         HarnessTurnAuthorization.class,
         ThreadOperationAdmission.class);
     JdbcTransactionManager transactions = new JdbcTransactionManager(dataSource);
@@ -227,13 +224,11 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
                         .addSerializer(Long.TYPE, new ToStringSerializer(Long.TYPE)))
                 .build());
     context.registerBean(JdbcTransactionManager.class, () -> transactions);
-    context.registerBean(TransactionTemplate.class, () -> new TransactionTemplate(transactions));
     context.registerBean(
         WorkspaceVersions.class,
         () -> new PostgresqlWorkspaceVersions(JdbcClient.create(dataSource)));
     // Control only schedule decisions; work claims and leases still use PostgreSQL time.
     context.registerBean(
-        "timedRepository",
         ChatSpaceScheduleRepository.class,
         () ->
             new ChatSpaceScheduleRepository(JdbcClient.create(dataSource)) {
@@ -241,8 +236,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
               Instant now() {
                 return scheduleNow == null ? super.now() : scheduleNow;
               }
-            },
-        definition -> definition.setPrimary(true));
+            });
     context.registerBean(NotificationBus.class, () -> mock(NotificationBus.class));
     harnessStore =
         new PostgresqlBuiltinHarnessStore(
@@ -258,13 +252,6 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     context.registerBean(HarnessRuntime.class, () -> harness);
     context.registerBean(
         SessionDeletionOrchestrator.class, () -> mock(SessionDeletionOrchestrator.class));
-    context.registerBean(HarnessStore.class, () -> harnessStore);
-    context.registerBean(AgentService.class, () -> mock(AgentService.class));
-    context.registerBean(EnvironmentService.class, () -> mock(EnvironmentService.class));
-    context.registerBean(DurableWorkStore.class, () -> mock(DurableWorkStore.class));
-    context.registerBean(WorkspaceMergeMaterials.class, () -> mock(WorkspaceMergeMaterials.class));
-    context.registerBean(
-        HarnessTurnSubmissionService.class, () -> mock(HarnessTurnSubmissionService.class));
     context.registerBean(
         SessionCwdProbe.class,
         () -> {
@@ -279,8 +266,6 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
                   });
           return probe;
         });
-    context.registerBean(SessionDirectoryProbe.class, () -> mock(SessionDirectoryProbe.class));
-    // The package scan includes the host directory browser; schedules never browse host folders.
     hostQueries = mock(EnvironmentHostQueries.class);
     context.registerBean(EnvironmentHostQueries.class, () -> hostQueries);
     hostWorkspace = mock(HostWorkspace.class);
@@ -361,15 +346,27 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     var response = cli.scheduleCreate().execute(execution, create);
     var row = schedules.list(actor, space).getFirst();
     String id = row.id().toString();
-    assertTrue(response.getResultJson().contains("\"id\":\"" + id + "\""));
+    var json = context.getBean(ObjectMapper.class);
+    var created = json.readTree(response.getResultJson());
+    assertEquals(id, created.path("id").stringValue());
+    assertEquals(space.toString(), created.path("chatSpaceId").stringValue());
+    assertEquals(actor.toString(), created.path("ownerUserId").stringValue());
+    assertEquals(agent.toString(), created.path("agentId").stringValue());
+    assertEquals(thread.toString(), created.path("target").path("threadId").stringValue());
     assertEquals(actor, row.ownerUserId());
     assertEquals(response, cli.scheduleCreate().execute(execution, create));
+    assertEquals(List.of(row), schedules.list(actor, space));
     assertEquals(response, cli.scheduleInfo().execute(execution, List.of(id)));
-    assertTrue(
-        cli.scheduleList()
-            .execute(execution, List.of("--limit", "1"))
-            .getResultJson()
-            .contains(response.getResultJson()));
+    var other = create(once("2099-01-01"));
+    var page =
+        json.readTree(
+            cli.scheduleList().execute(execution, List.of("--limit", "1")).getResultJson());
+    assertEquals(created, page.path("items").path(0));
+    assertEquals(id, page.path("nextFrom").stringValue());
+    var next =
+        json.readTree(cli.scheduleList().execute(execution, List.of("--from", id)).getResultJson());
+    assertEquals(other.id().toString(), next.path("items").path(0).path("id").stringValue());
+    schedules.delete(actor, space, other.id(), other.version());
     assertEquals(
         ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
         cli.scheduleInfo().execute(execution, List.of("0" + id)).getErrorCode());
@@ -551,22 +548,35 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
                 ScheduleTargetType.CONTINUE, thread, null, null, null, null));
     var schedule = schedules.create(actor, space, UUID.randomUUID(), draft);
 
-    jdbc.sql(
-            "update durable_work set available_at=date_trunc('minute',statement_timestamp()) - interval '1 minute'"
-                + " where target_kind='SCHEDULE' and target_id=:schedule")
-        .param("schedule", schedule.id())
-        .update();
-    var claim = dispatcher.claim().orElseThrow();
-    dispatcher.dispatch(claim);
+    Instant tick = previousMinute();
+    scheduleNow = tick.plusSeconds(30);
+    setWorkDue(schedule.id(), tick);
+    dispatcher.dispatch(dispatcher.claim().orElseThrow());
     var submitted = schedules.runs(actor, space, schedule.id(), null).items().getFirst();
+    setWorkDue(schedule.id(), tick);
+    dispatcher.dispatch(dispatcher.claim().orElseThrow());
+    assertEquals(List.of(submitted), schedules.runs(actor, space, schedule.id(), null).items());
     var busy = dispatcher.run(actor, space, schedule.id(), UUID.randomUUID());
 
     assertEquals(
         ScheduleRunOutcome.SUBMITTED,
         submitted.result(),
         () -> "first run reason=" + submitted.reason());
+    assertEquals(tick, submitted.scheduledAt());
     assertEquals(thread, submitted.outputThreadId());
     assertEquals(actor, submitted.actorUserId());
+    UUID expectedKey =
+        UUID.nameUUIDFromBytes((schedule.id() + ":auto:" + tick).getBytes(StandardCharsets.UTF_8));
+    var command =
+        jdbc.sql(
+                "select idempotency_key, key_kind from harness_thread_command where thread_id=:thread")
+            .param("thread", thread)
+            .query(
+                (rs, row) ->
+                    Map.entry(
+                        rs.getObject("idempotency_key", UUID.class), rs.getString("key_kind")))
+            .single();
+    assertEquals(Map.entry(expectedKey, "SCHEDULE"), command);
     assertEquals(ScheduleRunOutcome.SKIPPED, busy.result());
     assertEquals("BUSY", busy.reason());
     assertEquals(actor, busy.actorUserId());
@@ -576,14 +586,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
             .param("schedule", schedule.id())
             .query(Long.class)
             .single());
-    assertEquals(
-        1L,
-        jdbc.sql("select count(*) from harness_thread_command where thread_id=:thread")
-            .param("thread", thread)
-            .query(Long.class)
-            .single());
-    // The manual run can cross a minute boundary after the automatic submission.
-    assertNotNull(submitted.startedAt());
+    assertEquals(scheduleNow, submitted.startedAt());
     assertEquals(
         submitted.startedAt().truncatedTo(ChronoUnit.MINUTES).plus(1, ChronoUnit.MINUTES),
         jdbc.sql(
@@ -752,6 +755,43 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     assertFalse(manual.threadId().equals(run.outputThreadId()));
     assertFalse(manual.sessionId().equals(state.sessionId()));
     assertEquals(run, dispatcher.run(actor, space, schedule.id(), key));
+  }
+
+  @Test
+  void trashedOccurrenceOutputIsNotVisibleOrReplayableUntilRestored() {
+    var target =
+        new ChatSpaceScheduleTargetDTO(
+            ScheduleTargetType.NEW_SESSION,
+            null,
+            null,
+            environment,
+            "/schedule-work",
+            WorkspaceMode.EXISTING);
+    var schedule =
+        schedules.create(
+            actor, space, UUID.randomUUID(), draft("new session", once("2099-01-01"), target));
+    UUID key = UUID.randomUUID();
+    var run = dispatcher.run(actor, space, schedule.id(), key);
+    assertEquals(ScheduleRunOutcome.SUBMITTED, run.result(), run::reason);
+    var session = harness.findThreadState(run.outputThreadId()).orElseThrow().sessionId();
+    harness.stopRoot(run.outputThreadId());
+    var sessions = context.getBean(ChatSpaceSessions.class);
+    sessions.removeCurrent(actor, space, session);
+
+    Long member = addMember("MEMBER");
+    var hidden = schedules.runs(member, space, schedule.id(), null).items().getFirst();
+    assertEquals(run.id(), hidden.id());
+    assertEquals(ScheduleRunOutcome.SUBMITTED, hidden.result());
+    assertNull(hidden.outputThreadId());
+    assertEquals(
+        DomainErrorCode.NOT_FOUND,
+        assertThrows(DomainException.class, () -> dispatcher.run(actor, space, schedule.id(), key))
+            .code());
+
+    sessions.restore(actor, space, new ChatSpaceSessions.Restore(session, null));
+    assertEquals(List.of(run), schedules.runs(member, space, schedule.id(), null).items());
+    assertEquals(run, dispatcher.run(actor, space, schedule.id(), key));
+    verify(context.getBean(SessionCwdProbe.class), times(1)).probe(any(), any());
   }
 
   @Test
@@ -1574,7 +1614,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     var runIds =
         IntStream.range(0, 6)
             .mapToObj(i -> dispatcher.run(actor, space, created.id(), UUID.randomUUID()).id())
-            .sorted(UuidOrder.COMPARATOR.reversed())
+            .sorted(Comparator.reverseOrder())
             .toList();
     jdbc.sql("update chat_space_schedule_run set scheduled_at = :at where schedule_id=:id")
         .param("at", databaseNow().atOffset(ZoneOffset.UTC))
@@ -1688,14 +1728,27 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
   void deleteRemovesRunsAndWorkEvenWithAnOutstandingClaim() {
     var created = create(everyMinute());
     dispatcher.run(actor, space, created.id(), UUID.randomUUID());
-    setWorkDue(created.id(), databaseNow().minus(Duration.ofMinutes(1)));
+    Instant due = databaseNow().minus(Duration.ofMinutes(1));
+    setWorkDue(created.id(), due);
+    var unrelatedWork =
+        new DurableWorkStore(
+            "TURN",
+            jdbc,
+            context.getBean(JdbcTransactionManager.class),
+            context.getBean(NotificationBus.class));
+    Instant unrelatedDue = due.minusSeconds(60);
+    unrelatedWork.requestAt(created.id(), unrelatedDue);
+    assertEquals(due, schedules.info(actor, space, created.id()).nextDueAt());
     var claim = dispatcher.claim().orElseThrow();
+    assertEquals(created.id(), claim.targetId());
 
     schedules.delete(actor, space, created.id(), created.version());
     dispatcher.dispatch(claim);
 
     assertTrue(schedules.list(actor, space).isEmpty());
     assertNull(workDue(created.id()));
+    assertTrue(dispatcher.claim().isEmpty());
+    assertEquals(unrelatedDue, unrelatedWork.find(created.id()).orElseThrow().availableAt());
     assertEquals(
         0L,
         jdbc.sql("select count(*) from chat_space_schedule_run where schedule_id=:id")
@@ -1909,15 +1962,25 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     assertNoTurn();
   }
 
-  @Test
-  void permanentLossDuringPreparationDisablesWithoutRecordingARun() {
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void permanentLossDuringPreparationDisablesWithoutRecordingARun(boolean unshare) {
+    Long owner = addMember("MEMBER");
+    agent = agent(owner);
+    var shares = context.getBean(ChatSpaceShares.class);
+    shares.share(owner, space, AssetKind.AGENT, agent);
     Instant tick = previousMinute();
     var created = create(dailyAt(tick));
     setWorkDue(created.id(), tick);
     when(context.getBean(TurnPreparation.class).prepare(any()))
         .thenAnswer(
             invocation -> {
-              deleteAgent();
+              assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
+              if (unshare) {
+                shares.unshare(owner, space, AssetKind.AGENT, agent);
+              } else {
+                deleteAgent();
+              }
               return mock(TurnPreparation.Prepared.class);
             });
 
@@ -2855,16 +2918,5 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
 
   @Configuration(proxyBeanMethods = false)
   @EnableTransactionManagement(proxyTargetClass = true)
-  @ComponentScan(
-      basePackages = "fun.fengwk.kkstudio.chatspace",
-      excludeFilters =
-          @ComponentScan.Filter(
-              type = FilterType.ASSIGNABLE_TYPE,
-              classes = {
-                ChatSpaceConfiguration.class,
-                SessionCwdProbe.class,
-                ChatSpacePostgresIntegrationTest.TestConfiguration.class,
-                ScheduleTestConfiguration.class
-              }))
   static class ScheduleTestConfiguration {}
 }

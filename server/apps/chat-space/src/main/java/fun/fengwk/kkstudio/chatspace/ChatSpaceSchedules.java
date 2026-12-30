@@ -12,6 +12,7 @@ import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleDraftDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSchedulePatchDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleRunPageDTO;
 import fun.fengwk.kkstudio.chatspace.schedule.ScheduleDefinition;
+import fun.fengwk.kkstudio.chatspace.schedule.ScheduleRun;
 import fun.fengwk.kkstudio.chatspace.schedule.ScheduleTarget;
 import fun.fengwk.kkstudio.chatspace.schedule.ScheduleTrigger;
 import fun.fengwk.kkstudio.common.error.DomainException;
@@ -19,13 +20,18 @@ import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.common.id.IdGenerator;
 import fun.fengwk.kkstudio.common.json.StrictJson;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.ThreadRoot;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
 import fun.fengwk.kkstudio.work.DurableWorkStore;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /** Schedule definition management; scheduled input is always submitted as its creator. */
 @Service
@@ -37,6 +43,7 @@ public class ChatSpaceSchedules {
   private final DurableWorkStore work;
   private final NotificationBus notifications;
   private final IdGenerator ids;
+  private final HarnessPlacementQuery harness;
 
   public ChatSpaceSchedules(
       ChatSpaceScheduleRepository repository,
@@ -46,8 +53,10 @@ public class ChatSpaceSchedules {
       JdbcClient jdbc,
       PlatformTransactionManager transactions,
       NotificationBus notifications,
-      IdGenerator ids) {
+      IdGenerator ids,
+      HarnessPlacementQuery harness) {
     this.ids = ids;
+    this.harness = harness;
     this.repository = repository;
     this.spaces = spaces;
     this.relations = relations;
@@ -248,7 +257,28 @@ public class ChatSpaceSchedules {
   public ChatSpaceScheduleRunPageDTO runs(Long actor, Long spaceId, Long id, String before) {
     spaces.requireMember(actor, spaceId);
     repository.find(spaceId, id, false).orElseThrow(ChatSpaceScheduleRules::notFound);
-    return ScheduleMappings.toDto(repository.runs(id, before));
+    var page = repository.runs(id, before);
+    return ScheduleMappings.toDto(page, visibleOutputs(actor, spaceId, page.items()));
+  }
+
+  private Set<Long> visibleOutputs(Long actor, Long spaceId, List<ScheduleRun> runs) {
+    var roots =
+        harness.threadRoots(
+            runs.stream().map(ScheduleRun::outputThreadId).filter(Objects::nonNull).toList());
+    if (roots.isEmpty()) {
+      return Set.of();
+    }
+    var placements =
+        relations.visiblePlacements(
+            actor, roots.stream().map(ThreadRoot::sessionId).distinct().toList());
+    return roots.stream()
+        .filter(
+            root -> {
+              var placement = placements.get(root.sessionId());
+              return placement != null && spaceId.equals(placement.spaceId());
+            })
+        .map(ThreadRoot::threadId)
+        .collect(Collectors.toSet());
   }
 
   private static DomainException deletedSchedule() {
