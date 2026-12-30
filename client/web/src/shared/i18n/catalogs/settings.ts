@@ -126,8 +126,8 @@ export const settingsCatalog = {
     'zh-CN': '断开连接',
   },
   'plugins.disconnectConfirm': {
-    'en-US': 'Are you sure you want to disconnect plugin "{name}"? Active credentials will be deleted.',
-    'zh-CN': '确认断开插件 “{name}” 的连接？当前凭据将被删除。',
+    'en-US': 'Are you sure you want to disconnect plugin "{{name}}"? Active credentials will be deleted.',
+    'zh-CN': '确认断开插件 “{{name}}” 的连接？当前凭据将被删除。',
   },
   'plugins.status.NOT_CONNECTED': {
     'en-US': 'Not Connected',
@@ -847,8 +847,8 @@ export const settingsCatalog = {
 
   // --- Tools & Permissions ---
   'settings.section.tool.description': {
-    'en-US': 'Tool permission rules, default YOLO and gateway/skill loading budgets.',
-    'zh-CN': '工具权限规则、默认 YOLO 与网关/技能加载预算。',
+    'en-US': 'Tool permission rules, output limits, and gateway retry budgets.',
+    'zh-CN': '工具权限规则、输出限制与网关重试预算。',
   },
   'settings.section.tool.permission.title': {
     'en-US': 'Permission rules',
@@ -863,8 +863,8 @@ export const settingsCatalog = {
     'zh-CN': 'Shell 的 allow 匹配去掉静态描述符复制及字面 /dev/null 重定向后的完整命令段；附加参数须用通配符。ask/deny 也匹配原文。其他重定向须审批。复合命令按 deny > ask > allow 合并。',
   },
   'settings.section.tool.gateway.title': {
-    'en-US': 'Tool gateway & skill loading',
-    'zh-CN': '工具网关与技能加载',
+    'en-US': 'Tool gateway',
+    'zh-CN': '工具网关',
   },
   'settings.section.tool.gateway.description': {
     'en-US': 'Tool output size and retry budgets.',

@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { agentService } from '@/shared/api/agent-service'
@@ -53,6 +53,25 @@ describe('RemoteModelIdPicker', () => {
     )
   })
 
+  it.each(['result', 'failure'])('ignores a stale provider %s after switching', async (outcome) => {
+    let settleOld!: () => void
+    const old = new Promise<string[]>((resolve, reject) => {
+      settleOld = outcome === 'result' ? () => resolve(['old-model']) : () => reject(new Error('old failure'))
+    })
+    vi.spyOn(agentService, 'listRemoteModels').mockReturnValueOnce(old).mockResolvedValueOnce(['current-model'])
+    const { container, rerender } = render(<RemoteModelIdPicker listId="ids" providerName="a" />)
+    const fetch = () => userEvent.click(screen.getByRole('button', { name: 'Fetch models from Provider' }))
+    await fetch()
+
+    rerender(<RemoteModelIdPicker listId="ids" providerName="b" />)
+    await fetch()
+    expect(await screen.findByRole('status')).toHaveTextContent('1 model found')
+    await act(async () => settleOld())
+
+    expect(container.querySelector('datalist option')).toHaveValue('current-model')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
   it('drops results that belong to a previously selected provider', async () => {
     vi.spyOn(agentService, 'listRemoteModels').mockResolvedValue([])
     const { rerender } = render(<RemoteModelIdPicker listId="ids" providerName="a" />)
@@ -61,5 +80,7 @@ describe('RemoteModelIdPicker', () => {
 
     rerender(<RemoteModelIdPicker listId="ids" providerName="b" />)
     await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument())
+    rerender(<RemoteModelIdPicker listId="ids" providerName="a" />)
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
   })
 })

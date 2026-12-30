@@ -1,3 +1,4 @@
+import { useId } from 'react'
 import { requireTranslationKey, useI18n } from '@/shared/i18n'
 import { HelpHint } from '@/shared/ui/controls/HelpHint'
 import {
@@ -72,6 +73,7 @@ function SchemaField({
   onChange: (next: SystemSettingsSectionsDraft) => void
 }) {
   const { t } = useI18n()
+  const permissionErrorId = useId()
   const value = getDraftValue(draft, field.path)
   const label = t(requireTranslationKey(field.labelKey))
   const hint = field.hintKey == null ? undefined : t(requireTranslationKey(field.hintKey))
@@ -119,6 +121,7 @@ function SchemaField({
             label: t(requireTranslationKey(option.labelKey)),
           }))}
           hint={hint}
+          error={error}
           onChange={update}
         />
       )
@@ -126,6 +129,9 @@ function SchemaField({
       return (
         <div
           className="settings-field"
+          role="group"
+          aria-label={label}
+          aria-describedby={error ? permissionErrorId : undefined}
           data-settings-field-path={field.path}
           data-settings-nullable={field.nullable}
         >
@@ -135,6 +141,11 @@ function SchemaField({
             options={field.options ?? []}
             onChange={update}
           />
+          {error ? (
+            <span id={permissionErrorId} className="settings-field-error" role="alert">
+              {error}
+            </span>
+          ) : null}
         </div>
       )
     case 'TEXT_LIST':
@@ -160,6 +171,7 @@ function SchemaField({
           min={field.min ?? undefined}
           max={field.max ?? undefined}
           hint={hint}
+          error={error}
           onChange={update}
         />
       )

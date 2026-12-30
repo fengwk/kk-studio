@@ -8,9 +8,9 @@ import './ai-remote-model-id-picker.css'
 
 type LoadState =
   | { status: 'idle' }
-  | { status: 'loading'; providerName: string }
-  | { status: 'loaded'; providerName: string; ids: string[] }
-  | { status: 'failed'; providerName: string; message: string }
+  | { status: 'loading' }
+  | { status: 'loaded'; ids: string[] }
+  | { status: 'failed'; message: string }
 
 function failureMessage(error: unknown): string {
   if (error instanceof ApiError) {
@@ -24,25 +24,21 @@ function failureMessage(error: unknown): string {
  * 从已保存的 Provider 拉取上游模型 ID，填充给 Model ID 输入框关联的 datalist。
  * 结果只属于拉取时的 Provider；切换 Provider 后需要重新拉取。
  */
-export function RemoteModelIdPicker({
-  listId,
-  providerName,
-}: {
-  listId: string
-  providerName: string
-}) {
+export function RemoteModelIdPicker(props: { listId: string; providerName: string }) {
+  return <ProviderModelIds key={props.providerName} {...props} />
+}
+
+function ProviderModelIds({ listId, providerName }: { listId: string; providerName: string }) {
   const { t } = useI18n()
-  const [state, setState] = useState<LoadState>({ status: 'idle' })
-  const current = state.status !== 'idle' && state.providerName === providerName ? state : null
+  const [current, setState] = useState<LoadState>({ status: 'idle' })
 
   async function fetchIds() {
-    const target = providerName
-    setState({ status: 'loading', providerName: target })
+    setState({ status: 'loading' })
     try {
-      const ids = await agentService.listRemoteModels(target)
-      setState({ status: 'loaded', providerName: target, ids })
+      const ids = await agentService.listRemoteModels(providerName)
+      setState({ status: 'loaded', ids })
     } catch (error) {
-      setState({ status: 'failed', providerName: target, message: failureMessage(error) })
+      setState({ status: 'failed', message: failureMessage(error) })
     }
   }
 
@@ -50,14 +46,14 @@ export function RemoteModelIdPicker({
     <div className="remote-model-ids">
       <Button
         variant="secondary"
-        disabled={!providerName || current?.status === 'loading'}
+        disabled={!providerName || current.status === 'loading'}
         onClick={() => void fetchIds()}
       >
-        {current?.status === 'loading'
+        {current.status === 'loading'
           ? t('ai.catalog.form.remoteModelsLoading')
           : t('ai.catalog.form.remoteModelsFetch')}
       </Button>
-      {current?.status === 'loaded' ? (
+      {current.status === 'loaded' ? (
         <span className="inline-hint" role="status">
           {current.ids.length === 0
             ? t('ai.catalog.form.remoteModelsEmpty')
@@ -69,13 +65,13 @@ export function RemoteModelIdPicker({
             )}
         </span>
       ) : null}
-      {current?.status === 'failed' ? (
+      {current.status === 'failed' ? (
         <span className="field-error" role="alert">
           {current.message}
         </span>
       ) : null}
       <datalist id={listId}>
-        {current?.status === 'loaded'
+        {current.status === 'loaded'
           ? current.ids.map((id) => <option key={id} value={id} />)
           : null}
       </datalist>

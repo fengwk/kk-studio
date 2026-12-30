@@ -164,6 +164,7 @@ export function SettingsSelectField({
   hint,
   fieldPath,
   nullable = false,
+  error,
 }: {
   label: string
   value: string
@@ -175,9 +176,11 @@ export function SettingsSelectField({
   hint?: string
   fieldPath?: string
   nullable?: boolean
+  error?: string
 }) {
   const fieldId = useId()
   const text = description ?? hint
+  const errorId = `${fieldId}-error`
   return (
     <div
       className="settings-field"
@@ -192,8 +195,15 @@ export function SettingsSelectField({
         options={options}
         disabled={disabled}
         placeholder={placeholder}
+        aria-invalid={Boolean(error)}
+        aria-describedby={error ? errorId : undefined}
         onChange={onChange}
       />
+      {error ? (
+        <span id={errorId} className="settings-field-error" role="alert">
+          {error}
+        </span>
+      ) : null}
     </div>
   )
 }
@@ -261,6 +271,7 @@ export function SettingsIntegerListField({
   placeholder,
   fieldPath,
   nullable = false,
+  error,
 }: {
   label: string
   value: (number | string)[]
@@ -273,9 +284,11 @@ export function SettingsIntegerListField({
   placeholder?: string
   fieldPath?: string
   nullable?: boolean
+  error?: string
 }) {
   const fieldId = useId()
   const text = description ?? hint
+  const errorId = `${fieldId}-settings-error`
 
   return (
     <div
@@ -295,7 +308,14 @@ export function SettingsIntegerListField({
         placeholder={placeholder}
         disabled={disabled}
         ariaLabel={label}
+        invalid={Boolean(error)}
+        describedBy={error ? errorId : undefined}
       />
+      {error ? (
+        <span id={errorId} className="settings-field-error" role="alert">
+          {error}
+        </span>
+      ) : null}
     </div>
   )
 }

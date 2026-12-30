@@ -1,6 +1,6 @@
 import type { DaemonConfigDTO, DaemonMcpServerConfiguration } from '@/shared/api/generated/contracts'
 import { formatCommandLine, splitCommandLine } from './command-line'
-import { EnvironmentConfigValidationError, type McpSecretDraft } from './environment-config-codec'
+import { EnvironmentConfigValidationError, mcpSecretFieldPath, mcpServerFieldPath, type McpSecretDraft } from './environment-config-codec'
 
 export type Credential = Pick<McpSecretDraft, 'id' | 'kind' | 'key' | 'value'> & { configured?: boolean }
 
@@ -42,7 +42,7 @@ export function serverConfig(drafts: ServerDrafts, baseline?: DaemonConfigDTO) {
   const mcpServers: Record<string, DaemonMcpServerConfiguration> = Object.create(null)
   const secretRows: McpSecretDraft[] = []
   for (const { name, saved, type, command, url, credentials, savedKeys, enabled, description, cwd, timeoutSeconds, includeTools, excludeTools } of drafts.mcp) {
-    const path = `daemonConfig.mcpServers.${encodeURIComponent(name)}`
+    const path = mcpServerFieldPath(name)
     if (Object.hasOwn(mcpServers, name)) throw new EnvironmentConfigValidationError(path)
     const options = {
       enabled, description: description.trim() ? description : null,
@@ -59,7 +59,7 @@ export function serverConfig(drafts: ServerDrafts, baseline?: DaemonConfigDTO) {
     const active = credentials.filter((row) => row.kind === kind)
     const keys = new Set<string>()
     for (const { id, key, value, configured } of active) {
-      if (keys.has(key.trim())) throw new EnvironmentConfigValidationError(`mcpSecretPatch.${name}.${id}`)
+      if (keys.has(key.trim())) throw new EnvironmentConfigValidationError(mcpSecretFieldPath(name, id))
       keys.add(key.trim())
       if (configured === undefined || value !== '') secretRows.push({ id, server: name, kind, key, value, clear: false })
     }

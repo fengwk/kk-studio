@@ -160,6 +160,39 @@ describe('system settings schema renderer', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('minimum is 30000 ms')
   })
 
+  it('associates validation errors with enum, integer-list and permission fields', () => {
+    const schema = makeSettingsSchema()
+    const draft = settingsSectionsToDraft(makeSettingsDto())
+    const { container } = renderRenderer(
+      <SystemSettingsSchemaRenderer
+        schema={{ sections: [renderSection(schema, 'aiRuntime'), renderSection(schema, 'tool')] }}
+        draft={draft}
+        fieldErrors={{
+          'aiRuntime.retryBackoffStrategy': 'invalid backoff policy',
+          'aiRuntime.modelHttpRetryStatusCodes': 'invalid status code',
+          'tool.permission': 'invalid permission rules',
+        }}
+        onChange={() => {}}
+      />,
+    )
+    const enumField = within(container.querySelector<HTMLElement>('[data-settings-field-path="aiRuntime.retryBackoffStrategy"]')!)
+    const choice = enumField.getByRole('button', { name: '退避策略' })
+    expect(choice).toHaveAttribute('aria-invalid', 'true')
+    expect(choice).toHaveAccessibleDescription('invalid backoff policy')
+    expect(enumField.getByRole('alert')).toHaveTextContent('invalid backoff policy')
+
+    const listField = within(container.querySelector<HTMLElement>('[data-settings-field-path="aiRuntime.modelHttpRetryStatusCodes"]')!)
+    const list = listField.getByRole('textbox')
+    expect(list).toHaveAttribute('aria-invalid', 'true')
+    expect(list).toHaveAccessibleDescription('invalid status code')
+    expect(listField.getByRole('alert')).toHaveTextContent('invalid status code')
+
+    const permissions = screen.getByRole('group', { name: '权限规则' })
+    expect(permissions).toHaveAccessibleDescription('invalid permission rules')
+    expect(within(permissions).getByRole('alert')).toHaveTextContent('invalid permission rules')
+    expect(screen.getByRole('heading', { name: '工具网关' })).toBeInTheDocument()
+  })
+
   it('renders a single section pane when given only that section', () => {
     const schema = makeSettingsSchema()
     const draft = settingsSectionsToDraft(makeSettingsDto())
