@@ -1,9 +1,12 @@
 package fun.fengwk.kkstudio.harness.builtin.port;
 
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
+import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
+import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
 
 import java.util.Objects;
@@ -25,7 +28,8 @@ import java.util.OptionalInt;
  * <p>{@code preparationJson} 是被消费用户输入携带的 Driver 解释准备结果。父 Thread 的 SUMMARY 压缩协调走 {@link
  * #resolveCompaction(EntryPath)}（candidate path 开放 COMPACTION_START，非 TURN_START）：按当前 Agent
  * 的模型解析摘要预算，且不把摘要输入写入 spec。{@code threadKind=COMPACTION} 表示压缩分支自身的请求：它继承切点处的 SYSTEM 基线与工具定义，不重新解析
- * Agent。普通请求在冻结前估算输入；预计加保留量超过冻结执行模型的上下文窗口时返回 {@link CompactionRequired}，由调用方先压缩再重试同一请求。YOLO 不进入本端口。
+ * Agent 上下文；resolver 仍按冻结身份授权并读取当前模型。普通请求在冻结前估算输入；预计加保留量超过冻结执行模型的上下文窗口时返回 {@link
+ * CompactionRequired}，由调用方先压缩再重试同一请求。YOLO 不进入本端口。
  */
 public interface TurnResolver {
 
@@ -57,9 +61,34 @@ public interface TurnResolver {
           TurnResolver.CompactionRequired {}
 
   /** 本次调用的冻结请求；上限与模型选择已由规划事务按当前 Agent 解析进 spec。 */
-  record Resolved(ModelRequestSpec spec) implements Result {
+  record Resolved(ModelRequestSpec spec, CompactionFallback compactionFallback) implements Result {
+    public Resolved(ModelRequestSpec spec) {
+      this(spec, null);
+    }
+
     public Resolved {
       spec = Objects.requireNonNull(spec, "spec");
+    }
+  }
+
+  /** Resolver 在当前模型放不下、且历史模型通过授权与预算检查后签发的事务内选择依据。 */
+  record CompactionFallback(ModelSelection original, ModelSelection selected) {
+    public CompactionFallback {
+      Objects.requireNonNull(original, "original");
+      Objects.requireNonNull(selected, "selected");
+    }
+
+    /** 当前路径上最后一条带模型执行事实的助手消息；没有事实时不可回退。 */
+    public static ModelSelection latestAssistantSelection(EntryPath path) {
+      for (var entry : path.entries().reversed()) {
+        if (entry.payload() instanceof MessagePayload message
+            && message.message().role() == AgentMessageRole.ASSISTANT
+            && message.assistantMetadata() != null
+            && message.assistantMetadata().model() != null) {
+          return message.assistantMetadata().model();
+        }
+      }
+      return null;
     }
   }
 
