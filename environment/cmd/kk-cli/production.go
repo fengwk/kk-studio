@@ -167,6 +167,7 @@ func cleanupInterruptedRun(ctx context.Context, initial config.DaemonConfig) {
 	}{
 		{"process state", native.CleanupProcessState(ctx, initial.Selector(), initial.DataDir)},
 		{"IDE", ide.CleanupLeftovers(initial)},
+		{"LSP", lsp.CleanupLeftovers(initial.DataDir)},
 		{"update job", update.CleanupJobDirectories(os.TempDir(), initial.Selector(), initial.DataDir)},
 	} {
 		if step.err != nil {

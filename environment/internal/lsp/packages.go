@@ -23,6 +23,9 @@ const (
 	managedSource = "MANAGED"
 	systemSource  = "SYSTEM"
 	maxDownload   = 1 << 30
+
+	installPrefix   = ".install-"
+	uninstallPrefix = ".uninstall-"
 )
 
 // ErrInUse indicates that a query or startup prevents uninstall (LSP_IN_USE).
@@ -238,7 +241,7 @@ func (s *Service) Install(ctx context.Context, id string) (info ServerInfo, chan
 			return info, false, err
 		}
 	}
-	stage, err := os.MkdirTemp(c.root, ".install-")
+	stage, err := os.MkdirTemp(c.root, installPrefix)
 	if err != nil {
 		return info, false, err
 	}
@@ -376,7 +379,7 @@ func (s *Service) Uninstall(ctx context.Context, id string) (info ServerInfo, ch
 	if err = s.current.service.Pool.stopServer(ctx, id); err != nil {
 		return info, false, err
 	}
-	trash, err := os.MkdirTemp(c.root, ".uninstall-")
+	trash, err := os.MkdirTemp(c.root, uninstallPrefix)
 	if err != nil {
 		return info, false, err
 	}
