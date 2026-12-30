@@ -210,8 +210,7 @@ class TurnPlanBuilderCompactionTest {
             TestIds.id(999L),
             new TurnIdentity.AgentRef(settings.agentId(), TestIds.id(901), "fake"),
             null,
-            List.of(),
-            1);
+            List.of());
     var other =
         new TurnIdentity(
             TestIds.id(903),
@@ -219,8 +218,7 @@ class TurnPlanBuilderCompactionTest {
             TestIds.id(999L),
             identity.agent(),
             null,
-            List.of(),
-            1);
+            List.of());
     var payloads =
         List.of(
             new UserMessageCommandPayload(userMessage("start"), identity, null, null),

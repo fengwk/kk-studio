@@ -184,8 +184,7 @@ class HistoryEntryPayloadTest {
             TestIds.id(999L),
             new TurnIdentity.AgentRef(TestIds.id(25003L), TestIds.id(25004L), "builtin"),
             null,
-            List.of(),
-            0);
+            List.of());
     assertThrows(
         IllegalArgumentException.class,
         () -> new TurnStartPayload(TurnStartReason.INPUT, SETTINGS, OWNER_THREAD_ID, mismatch));

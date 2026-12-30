@@ -107,8 +107,7 @@ class EntryPathTest {
                     TestIds.id(999L),
                     new TurnIdentity.AgentRef(settings.agentId(), id(904L), owner),
                     null,
-                    List.of(),
-                    0)),
+                    List.of())),
             time(id(901L)));
     var path = new EntryPath(List.of(root, baseline, start));
     assertTrue(path.systemContext(owner).isPresent());
@@ -639,8 +638,7 @@ class EntryPathTest {
             id(52L),
             new TurnIdentity.AgentRef(launchSettings.agentId(), id(51L), "local"),
             null,
-            List.of(),
-            1L);
+            List.of());
     var launch =
         new NativeLaunchPayload(
             identity, launchSettings, OWNER_THREAD_ID, List.of(AgentMessage.user("input")));

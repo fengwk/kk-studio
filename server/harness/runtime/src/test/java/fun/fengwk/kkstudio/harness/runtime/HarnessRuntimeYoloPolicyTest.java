@@ -139,7 +139,7 @@ class HarnessRuntimeYoloPolicyTest {
         5,
         5,
         5,
-        (thread, epoch) ->
+        thread ->
             new UserMessageCommandPayload(
                 AgentMessage.user(request.prompt()),
                 TurnControlCommands.identity(

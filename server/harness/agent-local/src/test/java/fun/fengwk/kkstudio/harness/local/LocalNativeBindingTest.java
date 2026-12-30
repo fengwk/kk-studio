@@ -203,8 +203,7 @@ class LocalNativeBindingTest {
             id(999),
             new TurnIdentity.AgentRef(id(5), id(6), "local"),
             new TurnIdentity.Placement(id(8), id(998), "/work"),
-            List.of(),
-            0);
+            List.of());
     for (String runtime : LocalRuntimeIds.ALL) {
       String preparation = preparation(id(8), runtime, "", List.of(), "platform text", "");
       LocalAgentDriver driver = driver();
@@ -331,8 +330,7 @@ class LocalNativeBindingTest {
             id(999),
             agent,
             new TurnIdentity.Placement(id(8), id(998), "/work"),
-            List.of(),
-            0);
+            List.of());
     String preparation = preparation(id(8), "claude", null, List.of(), "platform text", "");
     String configHash = LocalAgentDriver.configHash(preparation, settings.execution());
     Binding previous =
@@ -442,8 +440,7 @@ class LocalNativeBindingTest {
             id(999),
             agent,
             new TurnIdentity.Placement(id(8), id(998), "/work"),
-            List.of(),
-            0);
+            List.of());
     String preparation = preparation(id(8), "claude", null, List.of(), reminder, appendPrompt);
     return new Binding(
         threadId,

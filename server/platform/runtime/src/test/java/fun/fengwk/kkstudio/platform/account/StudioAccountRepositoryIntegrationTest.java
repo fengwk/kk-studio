@@ -127,9 +127,9 @@ class StudioAccountRepositoryIntegrationTest {
     repository.create(id, "alice", "hash", StudioRole.USER);
     repository.save(id, "alice", null, StudioRole.USER, true);
     assertNull(reenabledAt(id));
-    assertEquals(0, userLock.availability(Set.of(id), false).authorizationEpoch());
+    assertEquals(0, userLock.shareAccess(id).authorizationEpoch());
     repository.save(id, "alice", null, StudioRole.USER, false);
-    long first = userLock.availability(Set.of(id), false).authorizationEpoch();
+    long first = userLock.shareAccess(id).authorizationEpoch();
     assertTrue(first > 0);
     assertNull(reenabledAt(id));
 
@@ -152,15 +152,15 @@ class StudioAccountRepositoryIntegrationTest {
         .param("id", id)
         .update();
     repository.save(id, "alice-renamed", null, StudioRole.USER, true);
-    assertEquals(first, userLock.availability(Set.of(id), false).authorizationEpoch());
+    assertEquals(first, userLock.shareAccess(id).authorizationEpoch());
     repository.save(id, "alice-renamed", null, StudioRole.USER, false);
-    long second = userLock.availability(Set.of(id), false).authorizationEpoch();
+    long second = userLock.shareAccess(id).authorizationEpoch();
     assertTrue(second > first);
     repository.save(id, "alice-renamed", null, StudioRole.USER, false);
     assertEquals(prior, reenabledAt(id));
     repository.save(id, "alice-renamed", null, StudioRole.USER, true);
     assertTrue(repository.byId(id).orElseThrow().enabled());
-    assertEquals(second, userLock.availability(Set.of(id), false).authorizationEpoch());
+    assertEquals(second, userLock.shareAccess(id).authorizationEpoch());
     assertTrue(reenabledAt(id).isBefore(prior));
   }
 
@@ -187,10 +187,9 @@ class StudioAccountRepositoryIntegrationTest {
     assertFalse(userLock.shareEnabled(disabledId));
     assertFalse(userLock.shareEnabled(TestIds.next()));
     assertEquals(new StudioUserLock.Access(true, 0), userLock.shareAccess(enabledId));
-    assertEquals(
-        new StudioUserLock.Access(
-            false, userLock.availability(Set.of(disabledId), false).authorizationEpoch()),
-        userLock.shareAccess(disabledId));
+    var disabled = userLock.shareAccess(disabledId);
+    assertFalse(disabled.enabled());
+    assertTrue(disabled.authorizationEpoch() > 0);
     assertNull(userLock.shareAccess(TestIds.next()));
   }
 

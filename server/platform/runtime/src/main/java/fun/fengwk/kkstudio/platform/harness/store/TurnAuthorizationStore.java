@@ -51,8 +51,7 @@ final class TurnAuthorizationStore {
           "environment_id",
           "environment_owner_id",
           "cwd",
-          "delegation_path",
-          "authorization_epoch");
+          "delegation_path");
 
   private static final Set<String> IDENTITY_ENTRY_KINDS =
       Set.of("TURN_START", "COMPACTION_START", "NATIVE_LAUNCH", "NATIVE_TERMINAL");
@@ -61,8 +60,8 @@ final class TurnAuthorizationStore {
       """
       insert into harness_control_authorization (
           control_id, session_id, thread_id, actor_id, space_id, agent_id, agent_owner_id, driver_id,
-          environment_id, environment_owner_id, cwd, delegation_path, authorization_epoch
-      ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, cast(? as bigint[]), ?)
+          environment_id, environment_owner_id, cwd, delegation_path
+      ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, cast(? as bigint[]))
       on conflict (control_id) do nothing
       """;
 
@@ -144,8 +143,7 @@ final class TurnAuthorizationStore {
             rs.getObject(prefix + "agent_owner_id", Long.class),
             rs.getString(prefix + "driver_id")),
         placement,
-        delegationPath,
-        rs.getLong(prefix + "authorization_epoch"));
+        delegationPath);
   }
 
   static @Nullable TurnIdentity identityOf(ThreadCommandPayload payload) {
@@ -188,8 +186,7 @@ final class TurnAuthorizationStore {
                     identity.placement() == null ? null : identity.placement().environmentId(),
                     identity.placement() == null ? null : identity.placement().environmentOwnerId(),
                     identity.placement() == null ? null : identity.placement().cwd(),
-                    arrayLiteral(identity.delegationPath()),
-                    identity.authorizationEpoch()
+                    arrayLiteral(identity.delegationPath())
                   };
                 })
             .toList();

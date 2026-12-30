@@ -177,13 +177,7 @@ final class ManualCompactionControl {
     var idle = plan.intent();
     var identity =
         new TurnIdentity(
-            tx.nextId(),
-            idle.actorId(),
-            idle.spaceId(),
-            idle.agent(),
-            idle.placement(),
-            List.of(),
-            tx.freezeAuthorizationEpoch());
+            tx.nextId(), idle.actorId(), idle.spaceId(), idle.agent(), idle.placement(), List.of());
     Entry candidate =
         new Entry(
             tx.nextId(),

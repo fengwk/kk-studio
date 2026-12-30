@@ -483,8 +483,7 @@ class HarnessRuntimeStopReplayTest {
             identityA.spaceId(),
             identityA.agent(),
             identityA.placement(),
-            identityA.delegationPath(),
-            0);
+            identityA.delegationPath());
 
     // 历史已有 A 的闭合 TURN_START/TURN_END；随后排队启动 B 被纯停止。
     store.transaction(

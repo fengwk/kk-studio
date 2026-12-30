@@ -86,8 +86,7 @@ class DatabaseProviderResolutionServiceTest {
           Long.valueOf(12L),
           new TurnIdentity.AgentRef(Long.valueOf(13L), OWNER_ID, "builtin"),
           null,
-          List.of(),
-          0L);
+          List.of());
 
   @BeforeEach
   void stubOwnedModel() {

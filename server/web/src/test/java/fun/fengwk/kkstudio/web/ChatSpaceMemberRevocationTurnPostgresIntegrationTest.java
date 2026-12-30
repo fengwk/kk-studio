@@ -28,9 +28,6 @@ import org.springframework.web.context.WebApplicationContext;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
-import fun.fengwk.kkstudio.studio.ChatSpaceService;
-import fun.fengwk.kkstudio.studio.ChatSpaceShares;
-import fun.fengwk.kkstudio.studio.SessionCwdProbe;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
@@ -45,6 +42,9 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessExecutionEligibility;
 import fun.fengwk.kkstudio.platform.harness.task.HarnessExecutionEligibilitySweep;
 import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
+import fun.fengwk.kkstudio.studio.ChatSpaceService;
+import fun.fengwk.kkstudio.studio.ChatSpaceShares;
+import fun.fengwk.kkstudio.studio.SessionCwdProbe;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -261,11 +261,10 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
     ENVIRONMENT_SHARE
   }
 
-  // A delayed revocation stops only work admitted before the access was restored.
   @ParameterizedTest
   @EnumSource(ScopeRevocation.class)
   @Timeout(value = 60, unit = TimeUnit.SECONDS)
-  void delayedScopeRevocationDoesNotStopTurnAcceptedAfterRestoration(ScopeRevocation revocation)
+  void delayedScopeRevocationKeepsBothTurnsAfterRestoration(ScopeRevocation revocation)
       throws Exception {
     Scenario oldTurn = createScenario();
     ThreadState oldBefore = threadState(oldTurn.threadId());
@@ -299,8 +298,8 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
     }
     assertTrue(drained.await(10, TimeUnit.SECONDS), "Dispatcher did not drain member revocation");
 
-    assertRevocationStoppedTurn(oldBefore, threadState(oldTurn.threadId()));
-    assertEquals(0, pendingUserMessages(oldTurn.threadId()), "Old command must not remain pending");
+    assertEquals(oldBefore, threadState(oldTurn.threadId()));
+    assertEquals(1, pendingUserMessages(oldTurn.threadId()));
     assertAll(
         () -> assertEquals(newBefore, threadState(newTurn.threadId()), "New thread must not stop"),
         () ->
@@ -365,8 +364,8 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
     var before = threadState(old.threadId());
     assertEquals(1, pendingUserMessages(old.threadId()));
     new HarnessExecutionEligibilitySweep(runtime, eligibility).sweep();
-    assertRevocationStoppedTurn(before, threadState(old.threadId()));
-    assertEquals(0, pendingUserMessages(old.threadId()));
+    assertEquals(before, threadState(old.threadId()));
+    assertEquals(1, pendingUserMessages(old.threadId()));
     assertEquals(1, pendingUserMessages(fresh.threadId()));
   }
 
@@ -403,6 +402,10 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
             ENVIRONMENT_ID));
     ThreadState after = awaitRevocationStoppedTurn(scenario.threadId(), before, 1);
     assertRevocationStoppedTurn(before, after);
+    chatSpaceShares.share(
+        administratorId, scenario.spaceId(), AssetKind.ENVIRONMENT, ENVIRONMENT_ID);
+    new HarnessExecutionEligibilitySweep(runtime, eligibility).sweep();
+    assertEquals(after, threadState(scenario.threadId()));
   }
 
   // Deleting the active Agent must not revoke access; real HTTP archive stops the accepted turn.

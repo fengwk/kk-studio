@@ -79,8 +79,7 @@ class LocalPlatformPlanTest {
             id(999),
             new TurnIdentity.AgentRef(settings.agentId(), id(1006), "local"),
             new TurnIdentity.Placement(environment, id(998), "/work"),
-            List.of(),
-            0);
+            List.of());
     var root = new Entry(id(1007), session, null, new RootPayload(settings), Instant.EPOCH);
     var start =
         new Entry(
@@ -236,8 +235,7 @@ class LocalPlatformPlanTest {
             id(1017),
             new TurnIdentity.AgentRef(settings.agentId(), id(1018), "local"),
             new TurnIdentity.Placement(environment, id(1019), "/work"),
-            List.of(),
-            0);
+            List.of());
     var root = new Entry(id(1020), session, null, new RootPayload(settings), Instant.EPOCH);
     var start =
         new Entry(

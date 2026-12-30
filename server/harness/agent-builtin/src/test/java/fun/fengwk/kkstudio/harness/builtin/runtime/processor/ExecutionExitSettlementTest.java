@@ -401,7 +401,7 @@ class ExecutionExitSettlementTest {
               5,
               5,
               5,
-              (thread, epoch) -> new UserMessageCommandPayload(AgentMessage.user("resume")));
+              thread -> new UserMessageCommandPayload(AgentMessage.user("resume")));
       assertThrows(SubagentTaskRejectedException.class, () -> runtime.startSubagentTask(start));
       assertEquals(
           ThreadExecutionControl.STOPPED,

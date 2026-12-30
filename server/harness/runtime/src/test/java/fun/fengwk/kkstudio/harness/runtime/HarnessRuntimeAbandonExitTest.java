@@ -173,8 +173,7 @@ class HarnessRuntimeAbandonExitTest {
                   new TurnIdentity.AgentRef(
                       settings.agentId(), actor, settings.execution().driver()),
                   null,
-                  List.of(),
-                  0);
+                  List.of());
           tx.entries()
               .insert(
                   new Entry(

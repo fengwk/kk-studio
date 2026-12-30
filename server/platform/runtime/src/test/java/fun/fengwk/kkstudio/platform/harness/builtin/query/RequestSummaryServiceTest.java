@@ -79,8 +79,7 @@ class RequestSummaryServiceTest {
             Long.valueOf(999L),
             new TurnIdentity.AgentRef(settings.agentId(), owner, "builtin"),
             null,
-            List.of(),
-            0);
+            List.of());
     var start =
         new Entry(
             id(148),
@@ -128,8 +127,7 @@ class RequestSummaryServiceTest {
             Long.valueOf(999L),
             new TurnIdentity.AgentRef(settings.agentId(), owner, "builtin"),
             null,
-            List.of(),
-            0);
+            List.of());
     var start =
         new Entry(
             id(148),
@@ -194,8 +192,7 @@ class RequestSummaryServiceTest {
             Long.valueOf(999L),
             new TurnIdentity.AgentRef(settings.agentId(), compactionOwner, "builtin"),
             null,
-            List.of(),
-            0);
+            List.of());
     var compactionStart =
         new Entry(
             id(151),
@@ -280,8 +277,7 @@ class RequestSummaryServiceTest {
             Long.valueOf(999L),
             new TurnIdentity.AgentRef(settings.agentId(), owner, "builtin"),
             null,
-            List.of(),
-            0);
+            List.of());
     var system =
         new Entry(
             id(48),
@@ -329,8 +325,7 @@ class RequestSummaryServiceTest {
             Long.valueOf(999L),
             new TurnIdentity.AgentRef(settings.agentId(), owner, "builtin"),
             null,
-            List.of(),
-            0);
+            List.of());
     var start =
         new Entry(
             id(65),

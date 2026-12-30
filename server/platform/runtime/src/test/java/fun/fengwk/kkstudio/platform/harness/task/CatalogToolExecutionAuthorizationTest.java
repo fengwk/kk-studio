@@ -38,8 +38,7 @@ class CatalogToolExecutionAuthorizationTest {
           Long.valueOf(999L),
           new TurnIdentity.AgentRef(AGENT_ID, OWNER_ID, "builtin"),
           new TurnIdentity.Placement(ENVIRONMENT_ID, Long.valueOf(998L), "/work"),
-          List.of(),
-          0);
+          List.of());
 
   @Test
   void rechecksConfiguredAndDerivedToolsWithoutResolvingModel() {

@@ -1014,8 +1014,7 @@ public final class HarnessRuntimeTestSupport {
             input.spaceId(),
             input.agent(),
             input.placement(),
-            List.of(),
-            0));
+            List.of()));
   }
 
   static Entry userMessageEntry(Long id, Long sessionId, Long parentId, Instant createdAt) {

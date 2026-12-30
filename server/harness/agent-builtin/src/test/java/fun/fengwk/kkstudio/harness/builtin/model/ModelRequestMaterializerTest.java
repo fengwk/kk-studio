@@ -1252,8 +1252,7 @@ class ModelRequestMaterializerTest {
             id(999),
             new TurnIdentity.AgentRef(settings.agentId(), OWNER, settings.execution().driver()),
             new TurnIdentity.Placement(ENVIRONMENT_ID, id(998), "/work"),
-            List.of(),
-            0);
+            List.of());
     return new TurnStartPayload(reason, settings, ownerThreadId, identity);
   }
 

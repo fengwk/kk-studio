@@ -286,7 +286,7 @@ class ProviderImageModelViewServiceDownloadTest {
             ProviderCacheControl.none());
     var identity =
         new TurnIdentity(
-            41L, 21L, 40L, new TurnIdentity.AgentRef(43L, 21L, "builtin"), null, List.of(), 0L);
+            41L, 21L, 40L, new TurnIdentity.AgentRef(43L, 21L, "builtin"), null, List.of());
     var execution = new ModelGateway.Execution(42L, 1, ProviderType.OPENAI, request, identity);
 
     try (var held = capacity.tryAcquire().orElseThrow()) {

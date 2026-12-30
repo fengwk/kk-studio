@@ -28,7 +28,6 @@ import org.springframework.web.context.WebApplicationContext;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-import fun.fengwk.kkstudio.studio.ChatSpaceService;
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.schema.ArraySchema;
@@ -115,6 +114,7 @@ import fun.fengwk.kkstudio.platform.harness.http.HarnessThreadService;
 import fun.fengwk.kkstudio.platform.harness.notification.HarnessNotificationChannel;
 import fun.fengwk.kkstudio.platform.interaction.InteractionQueryService;
 import fun.fengwk.kkstudio.platform.interaction.InteractionService;
+import fun.fengwk.kkstudio.studio.ChatSpaceService;
 import fun.fengwk.kkstudio.web.MuxWebSocketTestClient;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
@@ -1462,7 +1462,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
                 MAX_DEPTH,
                 MAX_CONCURRENT_CHILDREN,
                 MAX_CONCURRENT_THREADS,
-                (thread, epoch) ->
+                thread ->
                     new UserMessageCommandPayload(
                         AgentMessage.user(prompt),
                         new TurnIdentity(
@@ -1471,8 +1471,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
                             parent.spaceId(),
                             parent.agent(),
                             parent.placement(),
-                            parent.delegationPath(),
-                            epoch),
+                            parent.delegationPath()),
                         settings,
                         null)))
         .threadId();
@@ -1623,8 +1622,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
                   grant == null ? nextId() : grant.spaceId(),
                   agentRef(grant == null ? principal.userId() : grant.agentOwnerId()),
                   grant == null ? null : grant.placement(),
-                  List.of(),
-                  tx.freezeAuthorizationEpoch());
+                  List.of());
           Long invocationId =
               attachWaiting(
                   tx,

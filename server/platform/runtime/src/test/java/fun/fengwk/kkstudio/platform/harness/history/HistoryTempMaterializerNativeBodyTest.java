@@ -46,8 +46,7 @@ class HistoryTempMaterializerNativeBodyTest {
             nextTestId(),
             new TurnIdentity.AgentRef(settings.agentId(), nextTestId(), "local"),
             null,
-            List.of(),
-            0);
+            List.of());
     List<Entry> entries =
         List.of(new Entry(nextTestId(), sessionId, null, new RootPayload(settings), Instant.EPOCH));
     List<Entry> full = new ArrayList<>(entries);

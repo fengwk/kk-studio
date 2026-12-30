@@ -49,8 +49,7 @@ class SpaceAccessTest {
             space,
             new TurnIdentity.AgentRef(middle, owner, "builtin"),
             null,
-            List.of(root),
-            1);
+            List.of(root));
     var child =
         new TurnIdentity(
             nextTestId(),
@@ -58,21 +57,20 @@ class SpaceAccessTest {
             space,
             new TurnIdentity.AgentRef(leaf, owner, "builtin"),
             null,
-            List.of(root, middle),
-            1);
+            List.of(root, middle));
 
     access.executionGrants(
         List.of(new ExecutionGrants.Check(parent), new ExecutionGrants.Check(child)));
 
     verify(agents).activeOwners(Set.of(root, middle, leaf));
-    verify(agents).delegationEpochs(Set.of(new Edge(root, middle), new Edge(middle, leaf)));
+    verify(agents).delegations(Set.of(new Edge(root, middle), new Edge(middle, leaf)));
     verifyNoMoreInteractions(agents);
   }
 
   @Test
   void emptyDelegationBatchDoesNotQuery() {
     var jdbc = mock(JdbcClient.class);
-    assertTrue(new AgentAccessQuery(jdbc).delegationEpochs(Set.of()).isEmpty());
+    assertTrue(new AgentAccessQuery(jdbc).delegations(Set.of()).isEmpty());
     verifyNoInteractions(jdbc);
   }
 

@@ -17,13 +17,13 @@ import java.util.Set;
 
 /** Lock-free observations for one page or a locked execution. Archive is not revocation. */
 public final class ExecutionGrants {
-  public record Check(TurnIdentity turn, List<Long> remote, long operationEpoch) {
-    public Check(TurnIdentity turn, Long target, Long source, long epoch) {
-      this(turn, source == null ? List.of(target) : List.of(target, source), epoch);
+  public record Check(TurnIdentity turn, List<Long> remote) {
+    public Check(TurnIdentity turn, Long target, Long source) {
+      this(turn, source == null ? List.of(target) : List.of(target, source));
     }
 
     public Check(TurnIdentity turn) {
-      this(turn, List.of(), turn.authorizationEpoch());
+      this(turn, List.of());
     }
   }
 
@@ -31,8 +31,8 @@ public final class ExecutionGrants {
   private final Map<Long, Long> environmentOwners;
   private final Map<Long, StudioUserLock.Availability> accounts;
   private final Map<TurnIdentity, List<Edge>> chains = new HashMap<>();
-  private final Map<Edge, Long> edges;
-  private final Map<GrantKey, Long> grants;
+  private final Set<Edge> edges;
+  private final Set<GrantKey> grants;
 
   ExecutionGrants(
       Collection<Check> checks,
@@ -69,11 +69,11 @@ public final class ExecutionGrants {
       }
     }
     agentOwners = agents.activeOwners(agentIds);
-    edges = agents.delegationEpochs(requested);
+    edges = agents.delegations(requested);
     environmentOwners = environmentQuery.activeOwners(environments);
     usersNeeded.addAll(environmentOwners.values());
     accounts = users.availabilityByUser(usersNeeded);
-    grants = relations.grantEpochs(keys);
+    grants = relations.grants(keys);
   }
 
   private static List<Edge> chain(TurnIdentity turn) {
@@ -84,17 +84,17 @@ public final class ExecutionGrants {
 
   public boolean revoked(Check check) {
     var turn = check.turn();
-    long epoch = turn.authorizationEpoch();
     Long owner = turn.agent().ownerId();
-    if (accountRevoked(turn.actorId(), epoch)
-        || accountRevoked(owner, epoch)
-        || missing(new GrantKey(GrantKind.MEMBER, turn.spaceId(), turn.actorId()), epoch)
+    if (accountRevoked(turn.actorId())
+        || accountRevoked(owner)
+        || !grants.contains(new GrantKey(GrantKind.MEMBER, turn.spaceId(), turn.actorId()))
         || !owner.equals(agentOwners.get(turn.agent().agentId()))
         || (!turn.actorId().equals(owner)
-            && missing(
+            && !grants.contains(
                 new GrantKey(
-                    GrantKind.AGENT, turn.spaceId(), HarnessTurnAuthorization.rootAgentId(turn)),
-                epoch))) {
+                    GrantKind.AGENT,
+                    turn.spaceId(),
+                    HarnessTurnAuthorization.rootAgentId(turn))))) {
       return true;
     }
     var chain = chains.get(turn);
@@ -102,8 +102,7 @@ public final class ExecutionGrants {
       return true;
     }
     for (var edge : chain) {
-      Long since = edges.get(edge);
-      if (!owner.equals(agentOwners.get(edge.parent())) || since == null || since > epoch) {
+      if (!owner.equals(agentOwners.get(edge.parent())) || !edges.contains(edge)) {
         return true;
       }
     }
@@ -112,26 +111,20 @@ public final class ExecutionGrants {
             && (!placement
                     .environmentOwnerId()
                     .equals(environmentOwners.get(placement.environmentId()))
-                || environmentRevoked(turn, placement.environmentId(), epoch)))
-        || check.remote().stream()
-            .anyMatch(id -> environmentRevoked(turn, id, check.operationEpoch()));
+                || environmentRevoked(turn, placement.environmentId())))
+        || check.remote().stream().anyMatch(id -> environmentRevoked(turn, id));
   }
 
-  private boolean environmentRevoked(TurnIdentity turn, Long id, long epoch) {
+  private boolean environmentRevoked(TurnIdentity turn, Long id) {
     var owner = environmentOwners.get(id);
     return owner == null
-        || accountRevoked(owner, epoch)
+        || accountRevoked(owner)
         || (!owner.equals(turn.actorId())
-            && missing(new GrantKey(GrantKind.ENVIRONMENT, turn.spaceId(), id), epoch));
+            && !grants.contains(new GrantKey(GrantKind.ENVIRONMENT, turn.spaceId(), id)));
   }
 
-  private boolean missing(GrantKey key, long epoch) {
-    Long since = grants.get(key);
-    return since == null || since > epoch;
-  }
-
-  private boolean accountRevoked(Long id, long epoch) {
+  private boolean accountRevoked(Long id) {
     var account = accounts.get(id);
-    return account == null || account.revokes(epoch);
+    return account == null || account.disabled();
   }
 }

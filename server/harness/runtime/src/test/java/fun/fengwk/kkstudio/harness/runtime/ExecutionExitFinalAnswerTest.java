@@ -244,8 +244,7 @@ class ExecutionExitFinalAnswerTest {
                   new TurnIdentity.AgentRef(
                       base.agent().agentId(), base.agent().ownerId(), driverId),
                   base.placement(),
-                  base.delegationPath(),
-                  base.authorizationEpoch());
+                  base.delegationPath());
           Entry turnStart =
               new Entry(
                   turnStartId,

@@ -32,7 +32,7 @@ class ChatSpaceJdbcRelations implements SpaceRelations {
   }
 
   @Override
-  public Map<GrantKey, Long> grantEpochs(Set<GrantKey> keys) {
+  public Set<GrantKey> grants(Set<GrantKey> keys) {
     var requested = List.copyOf(keys);
     return jdbc
         .sql(
@@ -40,13 +40,13 @@ class ChatSpaceJdbcRelations implements SpaceRelations {
         with requested as (
           select * from unnest(:kinds, :spaces, :subjects) as k(kind, space, subject)
         )
-        select k.*, m.authorization_epoch from requested k join space_member m
+        select k.* from requested k join space_member m
           on k.kind='MEMBER' and (m.space_id,m.user_id)=(k.space,k.subject)
         union all
-        select k.*, a.authorization_epoch from requested k join space_agent a
+        select k.* from requested k join space_agent a
           on k.kind='AGENT' and (a.space_id,a.agent_id)=(k.space,k.subject)
         union all
-        select k.*, e.authorization_epoch from requested k join space_environment e
+        select k.* from requested k join space_environment e
           on k.kind='ENVIRONMENT' and (e.space_id,e.environment_id)=(k.space,k.subject)
         """)
         .param(
@@ -60,15 +60,13 @@ class ChatSpaceJdbcRelations implements SpaceRelations {
             new SqlArrayValue("bigint", requested.stream().map(GrantKey::subject).toArray()))
         .query(
             (rs, row) ->
-                Map.entry(
-                    new GrantKey(
-                        GrantKind.valueOf(rs.getString(1)),
-                        rs.getObject(2, Long.class),
-                        rs.getObject(3, Long.class)),
-                    rs.getLong(4)))
+                new GrantKey(
+                    GrantKind.valueOf(rs.getString(1)),
+                    rs.getObject(2, Long.class),
+                    rs.getObject(3, Long.class)))
         .list()
         .stream()
-        .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+        .collect(Collectors.toSet());
   }
 
   @Override
@@ -166,8 +164,7 @@ class ChatSpaceJdbcRelations implements SpaceRelations {
 
   @Override
   public List<Long> sharedAgentIdsInSpace(Long spaceId) {
-    return jdbc.sql(
-            "select agent_id from space_agent where space_id = :space order by agent_id")
+    return jdbc.sql("select agent_id from space_agent where space_id = :space order by agent_id")
         .param("space", spaceId)
         .query(Long.class)
         .list();

@@ -159,8 +159,7 @@ class ThreadCommandPayloadJsonCodecTest {
         base.spaceId(),
         base.agent(),
         base.placement(),
-        base.delegationPath(),
-        base.authorizationEpoch());
+        base.delegationPath());
   }
 
   private static TurnIdentity identity() {
@@ -171,8 +170,7 @@ class ThreadCommandPayloadJsonCodecTest {
         TestIds.id(6L),
         agent,
         new TurnIdentity.Placement(TestIds.id(7L), TestIds.id(8L), "/work"),
-        List.of(),
-        0);
+        List.of());
   }
 
   private static AgentMessage user(String text) {

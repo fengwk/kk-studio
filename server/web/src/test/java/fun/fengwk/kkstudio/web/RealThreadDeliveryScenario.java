@@ -12,7 +12,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-import fun.fengwk.kkstudio.studio.ChatSpaceService;
 import fun.fengwk.kkstudio.harness.api.command.CommandKeyKind;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
@@ -43,6 +42,7 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.role.StudioRole;
+import fun.fengwk.kkstudio.studio.ChatSpaceService;
 
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -446,8 +446,7 @@ final class RealThreadDeliveryScenario {
                         new TurnIdentity.AgentRef(catalog.agent(), actor, "builtin"),
                         new TurnIdentity.Placement(
                             cli.environment().value(), actor, cli.workdir().toString()),
-                        List.of(),
-                        tx.freezeAuthorizationEpoch());
+                        List.of());
                 Long start = tx.nextId();
                 tx.entries()
                     .insert(

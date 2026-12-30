@@ -20,7 +20,6 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-import fun.fengwk.kkstudio.studio.ChatSpaceService;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
@@ -37,6 +36,7 @@ import fun.fengwk.kkstudio.platform.harness.access.HarnessVisibility;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
 import fun.fengwk.kkstudio.platform.harness.builtin.query.RequestSummaryService;
 import fun.fengwk.kkstudio.platformtest.harness.HarnessRuntimeTestFixtures;
+import fun.fengwk.kkstudio.studio.ChatSpaceService;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 
@@ -144,8 +144,7 @@ class HarnessRequestSummaryAuthorizationTest extends WebPostgresTestSupport {
                   space,
                   new TurnIdentity.AgentRef(settings.agentId(), agentOwner, "builtin"),
                   new TurnIdentity.Placement(environment, owner, "/workspace"),
-                  List.of(),
-                  tx.freezeAuthorizationEpoch());
+                  List.of());
           var now = tx.now();
           Long start = tx.nextId();
           Long user = tx.nextId();

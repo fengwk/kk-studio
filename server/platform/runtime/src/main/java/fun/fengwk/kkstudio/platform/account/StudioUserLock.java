@@ -19,12 +19,7 @@ import java.util.Set;
 public class StudioUserLock {
   public record Access(boolean enabled, long authorizationEpoch) {}
 
-  public record Availability(
-      boolean disabled, @Nullable Instant reenabledAt, long authorizationEpoch) {
-    public boolean revokes(long admittedEpoch) {
-      return disabled || authorizationEpoch > admittedEpoch;
-    }
-
+  public record Availability(boolean disabled, @Nullable Instant reenabledAt) {
     public boolean excludes(Instant occurrence) {
       return disabled || reenabledAt != null && !occurrence.isAfter(reenabledAt);
     }
@@ -34,8 +29,8 @@ public class StudioUserLock {
   public Availability availability(Set<Long> ids, boolean lock) {
     return jdbc.sql(
             "select count(*) <> :expected or bool_or(disabled_at is not null) as disabled,"
-                + " max(reenabled_at) as reenabled_at, max(authorization_epoch) as authorization_epoch from ("
-                + " select disabled_at, reenabled_at, authorization_epoch from user_account where id in (:ids)"
+                + " max(reenabled_at) as reenabled_at from ("
+                + " select disabled_at, reenabled_at from user_account where id in (:ids)"
                 + " order by id"
                 + (lock ? " for share" : "")
                 + ") users")
@@ -52,7 +47,7 @@ public class StudioUserLock {
     }
     return jdbc.sql(
             """
-            select id, disabled_at is not null as disabled, reenabled_at, authorization_epoch
+            select id, disabled_at is not null as disabled, reenabled_at
             from user_account where id = any(:ids)
             """)
         .param("ids", new SqlArrayValue("bigint", ids.toArray()))
@@ -69,9 +64,7 @@ public class StudioUserLock {
   private static Availability availability(ResultSet rs) throws SQLException {
     var recovered = rs.getTimestamp("reenabled_at");
     return new Availability(
-        rs.getBoolean("disabled"),
-        recovered == null ? null : recovered.toInstant(),
-        rs.getLong("authorization_epoch"));
+        rs.getBoolean("disabled"), recovered == null ? null : recovered.toInstant());
   }
 
   private final JdbcClient jdbc;

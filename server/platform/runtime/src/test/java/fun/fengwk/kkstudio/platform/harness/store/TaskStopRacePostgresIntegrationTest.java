@@ -109,8 +109,7 @@ class TaskStopRacePostgresIntegrationTest {
                   identity.spaceId(),
                   identity.agent(),
                   identity.placement(),
-                  identity.delegationPath(),
-                  identity.authorizationEpoch());
+                  identity.delegationPath());
 
           Long childThreadId = tx.nextId();
           Long turnStartId = tx.nextId();

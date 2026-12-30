@@ -153,15 +153,15 @@ public class AgentAccessQuery {
 
   public record Edge(Long parent, Long child) {}
 
-  public Map<Edge, Long> delegationEpochs(Set<Edge> edges) {
+  public Set<Edge> delegations(Set<Edge> edges) {
     if (edges.isEmpty()) {
-      return Map.of();
+      return Set.of();
     }
     var requested = List.copyOf(edges);
     return jdbcClient
         .sql(
             """
-            select agent_id, subagent_id, authorization_epoch
+            select agent_id, subagent_id
             from unnest(:parents, :children) as requested(agent_id, subagent_id)
             join agent_subagent using (agent_id, subagent_id)
             """)
@@ -169,14 +169,10 @@ public class AgentAccessQuery {
             "parents", new SqlArrayValue("bigint", requested.stream().map(Edge::parent).toArray()))
         .param(
             "children", new SqlArrayValue("bigint", requested.stream().map(Edge::child).toArray()))
-        .query(
-            (rs, row) ->
-                Map.entry(
-                    new Edge(rs.getObject(1, Long.class), rs.getObject(2, Long.class)),
-                    rs.getLong(3)))
+        .query((rs, row) -> new Edge(rs.getObject(1, Long.class), rs.getObject(2, Long.class)))
         .list()
         .stream()
-        .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+        .collect(Collectors.toSet());
   }
 
   /** Check the exact owner-scoped edge; locking callers already hold both Agent rows. */

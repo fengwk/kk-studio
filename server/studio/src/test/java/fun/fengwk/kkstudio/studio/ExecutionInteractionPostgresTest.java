@@ -831,8 +831,7 @@ class ExecutionInteractionPostgresTest {
         fixture.space(),
         new TurnIdentity.AgentRef(agent, OWNER, driver),
         new TurnIdentity.Placement(fixture.env().value(), OWNER, CWD),
-        List.of(),
-        tx.freezeAuthorizationEpoch());
+        List.of());
   }
 
   private void materialize(Wait question) {

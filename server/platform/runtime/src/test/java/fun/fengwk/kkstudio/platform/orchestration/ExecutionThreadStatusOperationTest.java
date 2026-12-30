@@ -71,8 +71,7 @@ class ExecutionThreadStatusOperationTest {
             SPACE,
             new TurnIdentity.AgentRef(nextId(), ACTOR, "builtin"),
             new TurnIdentity.Placement(ENV, ACTOR, "/work"),
-            List.of(),
-            1L);
+            List.of());
 
     for (ThreadRuntimeStatus state : ThreadRuntimeStatus.values()) {
       when(runtime.getThreadStatuses(List.of(ROOT)))
@@ -217,8 +216,7 @@ class ExecutionThreadStatusOperationTest {
               actor.equals(ACTOR) ? nextId() : SPACE,
               new TurnIdentity.AgentRef(nextId(), ACTOR, "builtin"),
               new TurnIdentity.Placement(ENV, ACTOR, "/work"),
-              List.of(),
-              1L);
+              List.of());
       when(runtime.getThreadStatuses(List.of(ROOT)))
           .thenReturn(List.of(new ThreadStatus(root, ThreadRuntimeStatus.WAITING, active)));
       var status = JSON.readTree(operation.execute(admitted(execution, List.of())).getResultJson());

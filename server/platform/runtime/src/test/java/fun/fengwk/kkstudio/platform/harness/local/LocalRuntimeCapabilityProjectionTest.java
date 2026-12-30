@@ -128,7 +128,6 @@ class LocalRuntimeCapabilityProjectionTest {
         new TurnIdentity.AgentRef(
             HarnessRuntimeTestFixtures.DEFAULT_AGENT_ID, nextTestId(), driver),
         null,
-        List.of(),
-        1L);
+        List.of());
   }
 }

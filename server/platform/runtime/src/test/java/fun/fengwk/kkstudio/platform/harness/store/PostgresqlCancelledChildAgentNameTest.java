@@ -71,8 +71,7 @@ class PostgresqlCancelledChildAgentNameTest {
             TestIds.id(999),
             new TurnIdentity.AgentRef(AGENT_ID, actor, "builtin"),
             null,
-            List.of(),
-            0);
+            List.of());
     var prompt =
         new UserMessageCommandPayload(AgentMessage.user("child work"), identity, null, null);
     Long invocation = nextFixtureId();

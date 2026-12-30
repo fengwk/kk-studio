@@ -128,7 +128,7 @@ class ExecutionExitResumeTest {
         5,
         5,
         5,
-        (thread, epoch) -> new UserMessageCommandPayload(AgentMessage.user(request.prompt())));
+        thread -> new UserMessageCommandPayload(AgentMessage.user(request.prompt())));
   }
 
   private static Long seedChild(

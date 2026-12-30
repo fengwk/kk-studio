@@ -17,8 +17,7 @@ public record TurnIdentity(
     Long spaceId,
     AgentRef agent,
     @Nullable Placement placement,
-    List<Long> delegationPath,
-    long authorizationEpoch) {
+    List<Long> delegationPath) {
 
   public TurnIdentity {
     if (controlId != null && controlId <= 0) {

@@ -309,8 +309,7 @@ class TurnPlanTest {
             TestIds.id(999L),
             agent,
             new TurnIdentity.Placement(TestIds.id(105), TestIds.id(998L), "/dispatch"),
-            List.of(),
-            7);
+            List.of());
     var history = new ArrayList<>(source.entries());
     var previousStart = TestIds.id(112);
     history.add(
@@ -340,8 +339,7 @@ class TurnPlanTest {
               TestIds.id(999L),
               agent,
               original.placement(),
-              List.of(),
-              7);
+              List.of());
       int sequence = 115;
       for (var launch :
           List.of(
@@ -391,10 +389,10 @@ class TurnPlanTest {
     var agent = new TurnIdentity.AgentRef(source.baseSettings().agentId(), TestIds.id(202), "fake");
     var oldIdentity =
         new TurnIdentity(
-            TestIds.id(203), TestIds.id(202), TestIds.id(999L), agent, null, List.of(), 1);
+            TestIds.id(203), TestIds.id(202), TestIds.id(999L), agent, null, List.of());
     var newIdentity =
         new TurnIdentity(
-            TestIds.id(204), TestIds.id(202), TestIds.id(999L), agent, null, List.of(), 1);
+            TestIds.id(204), TestIds.id(202), TestIds.id(999L), agent, null, List.of());
     var oldNotification = notification(store, baseline.threadId(), 205);
     var user =
         command(

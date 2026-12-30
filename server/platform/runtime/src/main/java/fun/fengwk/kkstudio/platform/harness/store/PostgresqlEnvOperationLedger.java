@@ -241,8 +241,7 @@ public final class PostgresqlEnvOperationLedger {
                 throw new IllegalStateException("operation turn authorization snapshot is missing");
               }
               TurnIdentity turn = TurnAuthorizationStore.mapRow(rs, "auth_");
-              return new Candidate(
-                  op, new Check(turn, op.host(), op.copyFrom(), rs.getLong("authorization_epoch")));
+              return new Candidate(op, new Check(turn, op.host(), op.copyFrom()));
             })
         .optional()
         .filter(candidate -> !access.revoked(candidate.check()))

@@ -11,7 +11,6 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.JdbcTemplate;
 import tools.jackson.databind.JsonNode;
 
-import fun.fengwk.kkstudio.studio.ChatSpaceService;
 import fun.fengwk.kkstudio.common.result.JsonResultContent;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.harness.api.command.CommandKeyKind;
@@ -54,6 +53,7 @@ import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.role.StudioRole;
+import fun.fengwk.kkstudio.studio.ChatSpaceService;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -382,8 +382,7 @@ final class RealThreadControlScenario {
                   new TurnIdentity.AgentRef(agent, AGENT_OWNER, "builtin"),
                   new TurnIdentity.Placement(
                       cli.environment().value(), fixture.actor(), cli.workdir().toString()),
-                  List.of(),
-                  tx.freezeAuthorizationEpoch());
+                  List.of());
           var now = tx.now();
           Long start = tx.nextId();
           Long user = tx.nextId();

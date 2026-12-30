@@ -158,8 +158,7 @@ public final class LocalTurnStoreTestSupport {
                   TestIds.id(999),
                   new TurnIdentity.AgentRef(agent, actor, "local"),
                   new TurnIdentity.Placement(env.value(), environmentOwner, "/fixture"),
-                  List.of(),
-                  0);
+                  List.of());
           tx.sessions().insert(session(sessionId));
           tx.entries()
               .insert(new Entry(root, sessionId, null, new RootPayload(settings), tx.now()));
@@ -270,8 +269,7 @@ public final class LocalTurnStoreTestSupport {
                   TestIds.id(999),
                   new TurnIdentity.AgentRef(agent, actor, "local"),
                   new TurnIdentity.Placement(env.value(), environmentOwner, "/fixture"),
-                  List.of(),
-                  0);
+                  List.of());
           tx.sessions().insert(session(sessionId));
           tx.entries()
               .insert(new Entry(root, sessionId, null, new RootPayload(settings), tx.now()));

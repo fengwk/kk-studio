@@ -236,8 +236,7 @@ class JobWaitRemindersTest {
             store.nextId(),
             new TurnIdentity.AgentRef(settings.agentId(), store.nextId(), "local"),
             null,
-            List.of(),
-            1);
+            List.of());
     SpawnTestSupport.acceptAndJoin(
         new HarnessRuntime(
             store,

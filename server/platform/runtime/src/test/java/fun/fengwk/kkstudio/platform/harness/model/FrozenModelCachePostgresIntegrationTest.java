@@ -47,7 +47,6 @@ import fun.fengwk.kkstudio.platform.notification.PostgresNotificationBus;
 import javax.sql.DataSource;
 
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -107,8 +106,7 @@ class FrozenModelCachePostgresIntegrationTest extends HarnessPostgresSpringTestS
             () -> new CompactionConfig(20_000));
     // The Platform test host supplies the ChatSpace relation port, not the ChatSpace application.
     var member = new GrantKey(GrantKind.MEMBER, SPACE, ownerUserId);
-    long epoch = jdbc.queryForObject("select nextval('studio_authorization_epoch')", Long.class);
-    when(relations.grantEpochs(Set.of(member))).thenReturn(Map.of(member, epoch));
+    when(relations.grants(Set.of(member))).thenReturn(Set.of(member));
     EntryPath path = admit(runtime, store, session, thread, agentId, ownerUserId);
     ModelRequestSpec frozen =
         store.transaction(
@@ -168,7 +166,7 @@ class FrozenModelCachePostgresIntegrationTest extends HarnessPostgresSpringTestS
         new ModelRequestMaterializer().materialize(nextPath, next).cacheControl());
 
     // A frozen model configuration does not confer permission to plan another call.
-    when(relations.grantEpochs(Set.of(member))).thenReturn(Map.of());
+    when(relations.grants(Set.of(member))).thenReturn(Set.of());
     var denied = store.transaction(tx -> resolver.resolve(nextThread, nextSession, nextPath, null));
     assertEquals(
         "Turn authorization revoked",

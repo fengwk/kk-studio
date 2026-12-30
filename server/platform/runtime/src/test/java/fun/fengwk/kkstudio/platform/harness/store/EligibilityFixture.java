@@ -14,8 +14,6 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 
 import java.util.Collection;
-import java.util.LinkedHashMap;
-import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -23,19 +21,18 @@ public final class EligibilityFixture {
   private EligibilityFixture() {}
 
   public static SpaceAccess access(JdbcClient client, AgentAccessQuery agents) {
-    return access(client, agents, Map.of());
+    return access(client, agents, Set.of());
   }
 
-  static SpaceAccess access(
-      JdbcClient client, AgentAccessQuery agents, Map<Long, Long> epochsBySubject) {
+  static SpaceAccess access(JdbcClient client, AgentAccessQuery agents, Set<Long> revoked) {
     var relations = mock(SpaceRelations.class);
-    when(relations.grantEpochs(anySet()))
+    when(relations.grants(anySet()))
         .thenAnswer(
             invocation -> {
               Set<SpaceRelations.GrantKey> keys = invocation.getArgument(0);
-              var epochs = new LinkedHashMap<SpaceRelations.GrantKey, Long>();
-              keys.forEach(key -> epochs.put(key, epochsBySubject.getOrDefault(key.subject(), 0L)));
-              return epochs;
+              return keys.stream()
+                  .filter(key -> !revoked.contains(key.subject()))
+                  .collect(Collectors.toSet());
             });
 
     return new SpaceAccess(

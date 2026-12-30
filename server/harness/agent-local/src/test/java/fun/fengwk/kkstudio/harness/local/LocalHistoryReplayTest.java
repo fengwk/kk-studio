@@ -251,8 +251,7 @@ class LocalHistoryReplayTest {
                     tx.nextId(),
                     new TurnIdentity.AgentRef(settings.agentId(), 1L, LocalAgentDriver.ID),
                     null,
-                    List.of(),
-                    0);
+                    List.of());
             tx.sessions().insert(new Session(session, "session", tx.now()));
             tx.entries()
                 .insert(new Entry(root, session, null, new RootPayload(settings), tx.now()));

@@ -431,8 +431,7 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
     assertArchiveDirectoryDenied(scope, managedSession, branchReceipt);
     verifyNoInteractions(stager);
 
-    jdbc.update(
-        "update space_thread_workspace set cwd=? where thread_id=?", CWD, createdThread);
+    jdbc.update("update space_thread_workspace set cwd=? where thread_id=?", CWD, createdThread);
     assertArchiveAndReplay(scope, managedSession, branchReceipt);
     assertArchiveAndReplay(scope, root.sessionId(), receiptA);
   }
@@ -496,8 +495,7 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
                   scope.space(),
                   agent,
                   new TurnIdentity.Placement(scope.environment(), scope.actor(), CWD),
-                  List.of(),
-                  0L);
+                  List.of());
           tx.entries()
               .insert(
                   new Entry(

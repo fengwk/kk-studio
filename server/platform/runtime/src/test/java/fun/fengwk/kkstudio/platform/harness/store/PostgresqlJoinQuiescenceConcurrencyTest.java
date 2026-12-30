@@ -145,8 +145,7 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
                   identity.spaceId(),
                   identity.agent(),
                   identity.placement(),
-                  identity.delegationPath(),
-                  identity.authorizationEpoch());
+                  identity.delegationPath());
           TurnIdentity childCIdentity =
               new TurnIdentity(
                   tx.nextId(),
@@ -154,8 +153,7 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
                   identity.spaceId(),
                   identity.agent(),
                   identity.placement(),
-                  identity.delegationPath(),
-                  identity.authorizationEpoch());
+                  identity.delegationPath());
           Long threadB = tx.nextId();
           Long threadC = tx.nextId();
 

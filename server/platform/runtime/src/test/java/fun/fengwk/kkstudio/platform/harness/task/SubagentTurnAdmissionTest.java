@@ -40,8 +40,7 @@ class SubagentTurnAdmissionTest {
             space,
             new TurnIdentity.AgentRef(nextTestId(), owner, "builtin"),
             null,
-            List.of(),
-            0);
+            List.of());
     var child =
         new AgentRuntime(
             Agent.builder()

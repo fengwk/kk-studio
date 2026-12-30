@@ -33,7 +33,6 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceThreadWorkspaceDTO;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.id.IdGenerator;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
@@ -55,6 +54,7 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationAdmission;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMergeRuntimeQuery;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlWorkspaceVersions;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceThreadWorkspaceDTO;
 
 import java.util.List;
 import java.util.Optional;
@@ -170,10 +170,7 @@ class ChatSpaceWorkspacesPostgresTest {
               SPACE,
               new TurnIdentity.AgentRef(agent, OTHER_OWNER, "local"),
               new TurnIdentity.Placement(ENV, OTHER_OWNER, cwd(THREAD)),
-              List.of(),
-              jdbc.sql("select last_value from studio_authorization_epoch")
-                  .query(Long.class)
-                  .single());
+              List.of());
       var active = new ActiveExecution(turn, SESSION, THREAD, EnvironmentId.of(ENV));
       when(runtime.findActiveExecution(executionId))
           .thenAnswer(
@@ -537,9 +534,7 @@ class ChatSpaceWorkspacesPostgresTest {
           .param("name", "u" + user)
           .update();
     }
-    jdbc.sql("insert into space(id,title) values (:id,'Workspace')")
-        .param("id", SPACE)
-        .update();
+    jdbc.sql("insert into space(id,title) values (:id,'Workspace')").param("id", SPACE).update();
     jdbc.sql(
             "insert into space_member(space_id,user_id,role) values (:s,:a,'OWNER'),(:s,:b,'OWNER')")
         .param("s", SPACE)

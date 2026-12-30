@@ -24,7 +24,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.function.BiFunction;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
@@ -135,14 +135,14 @@ public class SubagentTaskRunner implements SubagentRunner {
   private record SelectedTask(
       TurnPreparation.Selection selection, Optional<SubagentTaskReceipt> appended) {}
 
-  private BiFunction<ThreadState, Long, UserMessageCommandPayload> input(
+  private Function<ThreadState, UserMessageCommandPayload> input(
       SubagentTaskRequest request,
       TurnIdentity parentIdentity,
       AgentRuntime snapshot,
       String preparationJson) {
     List<Long> delegationPath = new ArrayList<>(parentIdentity.delegationPath());
     delegationPath.add(parentIdentity.agent().agentId());
-    return (thread, authorizationEpoch) ->
+    return thread ->
         new UserMessageCommandPayload(
             AgentMessage.user(request.prompt()),
             new TurnIdentity(
@@ -151,8 +151,7 @@ public class SubagentTaskRunner implements SubagentRunner {
                 parentIdentity.spaceId(),
                 AgentRuntimeAdapter.ref(snapshot),
                 parentIdentity.placement(),
-                delegationPath,
-                authorizationEpoch),
+                delegationPath),
             new BranchSettings(snapshot.agentId(), null),
             preparationJson);
   }

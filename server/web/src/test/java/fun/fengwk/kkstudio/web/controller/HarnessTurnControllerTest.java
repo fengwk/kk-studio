@@ -254,8 +254,7 @@ class HarnessTurnControllerTest {
         999L,
         new TurnIdentity.AgentRef(id(22), ACTOR_ID, "builtin"),
         new TurnIdentity.Placement(id(23), 998L, "/workspace"),
-        List.of(),
-        0);
+        List.of());
   }
 
   private static Long id(long value) {

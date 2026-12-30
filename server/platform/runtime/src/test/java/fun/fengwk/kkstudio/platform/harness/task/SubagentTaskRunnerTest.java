@@ -80,8 +80,7 @@ class SubagentTaskRunnerTest {
             parentSpaceId,
             new TurnIdentity.AgentRef(parentAgentId, OWNER_ID, "builtin"),
             parentPlacement,
-            List.of(),
-            5L);
+            List.of());
     when(runtime.findSubagentTask(any())).thenReturn(Optional.empty());
     when(runtime.findRunningToolCall(invocationId))
         .thenReturn(
@@ -349,9 +348,8 @@ class SubagentTaskRunnerTest {
     assertEquals(Integer.MAX_VALUE, start.maxConcurrentThreads());
 
     ThreadState locked = threadState(childId, nextTestId(), nextTestId());
-    UserMessageCommandPayload payload = start.input().apply(locked, 9L);
+    UserMessageCommandPayload payload = start.input().apply(locked);
     assertEquals(parentActorId, payload.identity().actorId());
-    assertEquals(9L, payload.identity().authorizationEpoch());
     assertEquals(List.of(parentAgentId), payload.identity().delegationPath());
     assertEquals("{}", payload.preparationJson());
     assertEquals(TARGET_AGENT_ID, payload.settings().agentId());
@@ -379,8 +377,7 @@ class SubagentTaskRunnerTest {
     verify(runtime).startSubagentTask(captor.capture());
     SubagentTaskStart start = captor.getValue();
     assertEquals(TARGET_AGENT_ID, start.agentId());
-    var payload =
-        start.input().apply(threadState(newChildThreadId, parentThreadId, nextTestId()), 9L);
+    var payload = start.input().apply(threadState(newChildThreadId, parentThreadId, nextTestId()));
     assertEquals(
         new TurnIdentity.AgentRef(TARGET_AGENT_ID, OWNER_ID, "local"), payload.identity().agent());
     assertEquals(parentPlacement, payload.identity().placement());

@@ -29,8 +29,6 @@ import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceThreadWorkspaceDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceWorkspaceCheckpointDTO;
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.ActiveExecution;
@@ -66,6 +64,8 @@ import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceVersions;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.ExecutionRequest;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceThreadWorkspaceDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceWorkspaceCheckpointDTO;
 
 import java.time.Instant;
 import java.util.List;
@@ -570,8 +570,7 @@ class ChatSpaceWorkspacesTest {
             SPACE,
             new TurnIdentity.AgentRef(agent, ACTOR, "builtin"),
             null,
-            path,
-            1L);
+            path);
     return new ActiveSpec(new ActiveExecution(turn, SESSION, THREAD, EnvironmentId.of(ENV)), turn);
   }
 
@@ -583,8 +582,7 @@ class ChatSpaceWorkspacesTest {
             space,
             new TurnIdentity.AgentRef(ChatSpaceTestIds.nextId(), ACTOR, "builtin"),
             null,
-            List.of(),
-            1L);
+            List.of());
     return new ActiveSpec(new ActiveExecution(turn, SESSION, THREAD, EnvironmentId.of(ENV)), turn);
   }
 

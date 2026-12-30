@@ -304,8 +304,7 @@ class ResolvedRequestValidatorTest {
             id(999),
             new TurnIdentity.AgentRef(settings.agentId(), OWNER_ID, "builtin"),
             null,
-            List.of(),
-            0);
+            List.of());
     return TurnStartPayload.execution(reason, settings, owner, identity);
   }
 

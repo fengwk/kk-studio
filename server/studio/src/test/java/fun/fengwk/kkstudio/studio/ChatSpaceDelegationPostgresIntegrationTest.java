@@ -37,9 +37,6 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceBranchCreateDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreateDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreatedDTO;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.api.OpeningTurn;
@@ -112,6 +109,9 @@ import fun.fengwk.kkstudio.platform.harness.http.TurnStartProbe;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.ExecutionRequest;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceBranchCreateDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreateDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreatedDTO;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -875,9 +875,9 @@ class ChatSpaceDelegationPostgresIntegrationTest {
             """
         insert into harness_control_authorization
         (control_id, session_id, thread_id, actor_id, space_id, agent_id, agent_owner_id, driver_id,
-         environment_id, environment_owner_id, cwd, delegation_path, authorization_epoch)
+         environment_id, environment_owner_id, cwd, delegation_path)
         select :c, session_id, thread_id, actor_id, space_id, agent_id, agent_owner_id, driver_id,
-         environment_id, environment_owner_id, cwd, delegation_path, authorization_epoch
+         environment_id, environment_owner_id, cwd, delegation_path
         from harness_control_authorization where control_id = cast((select payload ->> 'identity' from harness_entry where id = :head) as bigint)
         """)
         .param("c", newControl)
@@ -2051,7 +2051,7 @@ class ChatSpaceDelegationPostgresIntegrationTest {
     Long space = relations.placement(session).map(SpaceRelations.Placement::spaceId).orElse(null);
     return jdbc.sql(
             "select actor_id, space_id, agent_id, agent_owner_id, driver_id, environment_id,"
-                + " environment_owner_id, cwd, delegation_path, authorization_epoch"
+                + " environment_owner_id, cwd, delegation_path"
                 + " from harness_control_authorization where control_id = :c")
         .param("c", controlId)
         .query(
@@ -2073,8 +2073,7 @@ class ChatSpaceDelegationPostgresIntegrationTest {
                           env,
                           rs.getObject("environment_owner_id", Long.class),
                           rs.getString("cwd")),
-                  delegation,
-                  rs.getLong("authorization_epoch"));
+                  delegation);
             })
         .optional()
         .orElseGet(
@@ -2085,8 +2084,7 @@ class ChatSpaceDelegationPostgresIntegrationTest {
                     space,
                     new TurnIdentity.AgentRef(nextId(), actor, "builtin"),
                     null,
-                    List.of(),
-                    currentEpoch()));
+                    List.of()));
   }
 
   private void insertCommandInternal(Long thread, long seq, UUID key, Long controlId, Long actor) {
@@ -2279,12 +2277,6 @@ class ChatSpaceDelegationPostgresIntegrationTest {
         .single();
   }
 
-  private long currentEpoch() {
-    return jdbc.sql("select coalesce(pg_sequence_last_value('studio_authorization_epoch'), 1)")
-        .query(Long.class)
-        .single();
-  }
-
   private Long user() {
     Long id = nextId();
     jdbc.sql(
@@ -2303,8 +2295,7 @@ class ChatSpaceDelegationPostgresIntegrationTest {
         .param("user", owner)
         .update();
     for (String kind : List.of("ROOT", "TRASH")) {
-      jdbc.sql(
-              "insert into space_folder (id,space_id,kind,name) values (:id,:space,:kind,:kind)")
+      jdbc.sql("insert into space_folder (id,space_id,kind,name) values (:id,:space,:kind,:kind)")
           .param("id", nextId())
           .param("space", id)
           .param("kind", kind)
@@ -2380,8 +2371,7 @@ class ChatSpaceDelegationPostgresIntegrationTest {
                 space,
                 new TurnIdentity.AgentRef(agent, agentOwner, "builtin"),
                 new TurnIdentity.Placement(env, envOwnerOf(env), CWD),
-                delegationPath,
-                currentEpoch())
+                delegationPath)
             : null;
     harnessStore.transaction(
         tx -> {

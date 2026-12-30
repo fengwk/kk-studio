@@ -119,8 +119,7 @@ public abstract class ShellJobProcessorTest {
                       TurnControlCommands.ACCOUNT_AGENT_OWNER,
                       "builtin"),
                   new TurnIdentity.Placement(ENV.value(), TestIds.id(998L), "/tmp"),
-                  List.of(),
-                  1);
+                  List.of());
           tx.entries()
               .insert(
                   new Entry(

@@ -31,8 +31,7 @@ public final class TurnControlCommands {
             ACCOUNT_AGENT_OWNER,
             settings.execution() == null ? "fake" : settings.execution().driver()),
         new TurnIdentity.Placement(threadId, ACCOUNT_ENV_OWNER, "/"),
-        List.of(),
-        0);
+        List.of());
   }
 
   public static TurnIdentity identity(HarnessRuntime runtime, Long threadId) {

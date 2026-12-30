@@ -431,8 +431,7 @@ class PostgresqlHarnessExecutionLookupTest {
             TestIds.id(999),
             new TurnIdentity.AgentRef(childAgent, nextFixtureId(), "builtin"),
             new TurnIdentity.Placement(ENVIRONMENT.value(), nextFixtureId(), "/workspace"),
-            List.of(parentAgent),
-            0);
+            List.of(parentAgent));
     var request =
         new SubagentTaskRequest(
             nextFixtureId(),
@@ -444,7 +443,6 @@ class PostgresqlHarnessExecutionLookupTest {
             null,
             nextFixtureId());
     PostgresqlHarnessStoreFixture.seedAccounts(identity);
-    AtomicReference<TurnIdentity> childIdentity = new AtomicReference<>();
     runtime.startSubagentTask(
         new SubagentTaskStart(
             request,
@@ -453,21 +451,17 @@ class PostgresqlHarnessExecutionLookupTest {
             10,
             10,
             10,
-            (thread, epoch) -> {
-              TurnIdentity actual = withEpoch(identity, epoch);
-              childIdentity.set(actual);
-              return new UserMessageCommandPayload(
-                  AgentMessage.user("child task"),
-                  actual,
-                  new BranchSettings(childAgent, null),
-                  null);
-            }));
+            thread ->
+                new UserMessageCommandPayload(
+                    AgentMessage.user("child task"),
+                    identity,
+                    new BranchSettings(childAgent, null),
+                    null)));
     ThreadState child =
         store.readSnapshot(tx -> tx.threads().find(request.childThreadId()).orElseThrow());
     assertFalse(child.sessionId().equals(baseline.sessionId()));
 
-    Seed seed =
-        store.transaction(tx -> registerShellTurn(tx, child, childIdentity.get(), "child-shell"));
+    Seed seed = store.transaction(tx -> registerShellTurn(tx, child, identity, "child-shell"));
     var active = runtime.findActiveExecution(seed.remoteId()).orElseThrow();
     assertEquals(child.sessionId(), active.sessionId());
     assertEquals(baseline.threadId(), active.rootThreadId());
@@ -560,7 +554,7 @@ class PostgresqlHarnessExecutionLookupTest {
                 10,
                 10,
                 10,
-                (thread, epoch) -> new UserMessageCommandPayload(AgentMessage.user("child"))));
+                thread -> new UserMessageCommandPayload(AgentMessage.user("child"))));
     ThreadState nonUserRoot =
         store.readSnapshot(tx -> tx.threads().find(realChildReceipt.threadId()).orElseThrow());
 
@@ -610,17 +604,6 @@ class PostgresqlHarnessExecutionLookupTest {
         IllegalStateException.class, () -> runtime.findActiveExecution(ownerMismatch.remoteId()));
   }
 
-  private static TurnIdentity withEpoch(TurnIdentity identity, long epoch) {
-    return new TurnIdentity(
-        identity.controlId(),
-        identity.actorId(),
-        identity.spaceId(),
-        identity.agent(),
-        identity.placement(),
-        identity.delegationPath(),
-        epoch);
-  }
-
   private static TurnIdentity shellIdentity(List<Long> path) {
     return new TurnIdentity(
         nextFixtureId(),
@@ -628,8 +611,7 @@ class PostgresqlHarnessExecutionLookupTest {
         TestIds.id(999),
         new TurnIdentity.AgentRef(nextFixtureId(), nextFixtureId(), "builtin"),
         new TurnIdentity.Placement(ENVIRONMENT.value(), nextFixtureId(), "/workspace"),
-        path,
-        0);
+        path);
   }
 
   private static ThreadState subagentState(
@@ -1398,8 +1380,7 @@ class PostgresqlHarnessExecutionLookupTest {
                   TestIds.id(999),
                   new TurnIdentity.AgentRef(agent, agentOwnerId, "local"),
                   new TurnIdentity.Placement(ENVIRONMENT.value(), environmentOwnerId, "/workspace"),
-                  List.of(),
-                  0);
+                  List.of());
           tx.sessions().insert(StoreTestSupport.session(session));
           tx.entries().insert(StoreTestSupport.rootEntry(root, session));
           tx.entries()
@@ -1481,8 +1462,7 @@ class PostgresqlHarnessExecutionLookupTest {
             TestIds.id(999),
             new TurnIdentity.AgentRef(agent, agentOwner, "builtin"),
             new TurnIdentity.Placement(environment, TestIds.id(998), "/workspace"),
-            List.of(),
-            0);
+            List.of());
     PostgresqlHarnessStoreFixture.seedAccounts(identity);
     var turnStart = new TurnStartPayload(TurnStartReason.INPUT, settings, threadId, identity);
     var now = StoreTestSupport.T1;

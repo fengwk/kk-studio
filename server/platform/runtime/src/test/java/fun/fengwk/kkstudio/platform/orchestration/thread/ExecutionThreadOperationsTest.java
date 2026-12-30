@@ -383,8 +383,7 @@ class ExecutionThreadOperationsTest {
         SPACE,
         new TurnIdentity.AgentRef(TARGET_AGENT, ACTOR, "builtin"),
         new TurnIdentity.Placement(ENV, ACTOR, "/target"),
-        List.of(),
-        1L);
+        List.of());
   }
 
   private static ThreadState thread(Long yolo) {

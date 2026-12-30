@@ -96,8 +96,7 @@ class DatabaseAgentTurnContextResolverTest {
             direct.spaceId(),
             direct.agent(),
             direct.placement(),
-            List.of(nextTestId()),
-            direct.authorizationEpoch());
+            List.of(nextTestId()));
     for (var identity : List.of(direct, delegated)) {
       for (var tools : List.of(List.<String>of(), List.of("ask_user"))) {
         var context =
@@ -130,8 +129,7 @@ class DatabaseAgentTurnContextResolverTest {
             direct.spaceId(),
             direct.agent(),
             direct.placement(),
-            List.of(nextTestId()),
-            direct.authorizationEpoch());
+            List.of(nextTestId()));
     String report = "Only your final reply goes to the delegating agent as the task report";
 
     assertFalse(
@@ -419,8 +417,7 @@ class DatabaseAgentTurnContextResolverTest {
         Long.valueOf(999L),
         new TurnIdentity.AgentRef(AGENT_ID, OWNER_ID, "builtin"),
         new TurnIdentity.Placement(ENVIRONMENT_NUMBER, Long.valueOf(998L), CWD),
-        List.of(),
-        0);
+        List.of());
   }
 
   private static AgentRuntime runtime(

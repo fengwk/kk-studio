@@ -554,8 +554,7 @@ class HarnessActorThreadServicePostgresTest {
         .param("id", id)
         .param("title", title)
         .update();
-    jdbc.sql(
-            "insert into space_folder (id, space_id, kind, name) values (?, ?, 'ROOT', 'Root')")
+    jdbc.sql("insert into space_folder (id, space_id, kind, name) values (?, ?, 'ROOT', 'Root')")
         .params(nextFixtureId(), id)
         .update();
   }
@@ -776,7 +775,6 @@ class HarnessActorThreadServicePostgresTest {
         TestIds.id(999),
         new TurnIdentity.AgentRef(branchSettings().agentId(), user, "builtin"),
         null,
-        List.of(),
-        0);
+        List.of());
   }
 }

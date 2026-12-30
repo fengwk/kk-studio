@@ -52,9 +52,8 @@ class HarnessThreadTreeActorQueryPostgresTest {
         """
         insert into harness_control_authorization (
           control_id, session_id, thread_id, actor_id, space_id, agent_id, agent_owner_id, driver_id,
-          environment_id, environment_owner_id, cwd, delegation_path,
-          authorization_epoch)
-        values (?, ?, ?, ?, ?, ?, ?, 'local', ?, ?, '/work', '{}'::bigint[], 1)
+          environment_id, environment_owner_id, cwd, delegation_path)
+        values (?, ?, ?, ?, ?, ?, ?, 'local', ?, ?, '/work', '{}'::bigint[])
         """,
         TURN_AUTH_ID,
         SESSION_ID,

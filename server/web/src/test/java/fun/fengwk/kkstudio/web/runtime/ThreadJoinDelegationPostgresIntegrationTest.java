@@ -41,9 +41,6 @@ import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
 import org.xml.sax.InputSource;
 
-import fun.fengwk.kkstudio.studio.ChatSpaceService;
-import fun.fengwk.kkstudio.studio.ChatSpaceSessionCreation;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.OpeningTurn;
 import fun.fengwk.kkstudio.harness.api.StopResult;
@@ -136,6 +133,9 @@ import fun.fengwk.kkstudio.platform.harness.task.HarnessExecutionEligibilitySwee
 import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsService;
 import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsUpdateDTO;
+import fun.fengwk.kkstudio.studio.ChatSpaceService;
+import fun.fengwk.kkstudio.studio.ChatSpaceSessionCreation;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 
 import javax.xml.parsers.DocumentBuilderFactory;
@@ -308,7 +308,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
   }
 
   @Test
-  void delegationEpochsExcludeShortcutsAndUnrelatedChildren() {
+  void delegationsExcludeShortcutsAndUnrelatedChildren() {
     Long owner = frozenAgent.ownerId();
     Long leaf = agents.createAgent(owner, builtinAgent("edge-leaf", List.of())).getId();
     Long other = agents.createAgent(owner, builtinAgent("edge-other", List.of())).getId();
@@ -318,17 +318,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     Edge first = new Edge(root, middle);
     Edge second = new Edge(middle, leaf);
 
-    assertEquals(
-        Map.of(first, delegationEpoch(first), second, delegationEpoch(second)),
-        agentAccess.delegationEpochs(Set.of(first, second)));
-  }
-
-  private long delegationEpoch(Edge edge) {
-    return jdbc.queryForObject(
-        "select authorization_epoch from agent_subagent where agent_id = ? and subagent_id = ?",
-        Long.class,
-        edge.parent(),
-        edge.child());
+    assertEquals(Set.of(first, second), agentAccess.delegations(Set.of(first, second)));
   }
 
   // Revoking a parent delegation stops its affected subtree without reviving it on regrant.
@@ -410,6 +400,10 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                   ownerId,
                   parentAgent.getId(),
                   builtinAgentUpdate(parentAgent.getVersion(), List.of()));
+          assertTrue(eligibility.revoked(childIdentity));
+          assertThrows(
+              DomainException.class,
+              () -> lockDelegation(parentThreadId, childIdentity, grandchildAgent.getId()));
           agents.updateAgent(
               ownerId,
               parentAgent.getId(),
@@ -417,11 +411,9 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
         } finally {
           postCommitDispatcher.start();
         }
-        assertTrue(eligibility.revoked(childIdentity));
+        assertFalse(eligibility.revoked(childIdentity));
         assertFalse(eligibility.revoked(parentTurn));
-        assertThrows(
-            DomainException.class,
-            () -> lockDelegation(parentThreadId, childIdentity, grandchildAgent.getId()));
+        lockDelegation(parentThreadId, childIdentity, grandchildAgent.getId());
         lockDelegation(parentThreadId, parentTurn, childAgent.getId());
         Long invocation = nextId();
         startPlacedChild(parentThreadId, invocation, childSnapshot, parentTurn);
@@ -436,6 +428,20 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
           ownerId, parentAgent.getId(), parentAgent.getVersion());
     }
 
+    if (restoredChild != null) {
+      for (var id :
+          List.of(
+              parentThreadId,
+              childThreadId,
+              grandchildThreadId,
+              restoredChild,
+              unrelatedThreadId)) {
+        assertEquals(ThreadExecutionControl.RUNNABLE, threadState(id).executionControl());
+        assertEquals(ThreadCommandState.QUEUED, commandsOf(id).getFirst().state());
+        assertTrue(hasWork(WorkTargetType.THREAD, id));
+      }
+      return;
+    }
     boolean stopParent = revocation == DelegationRevocation.DELETE_PARENT;
     awaitTrue(
         () ->
@@ -491,11 +497,6 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
         ThreadExecutionControl.STOPPED, threadState(grandchildThreadId).executionControl());
     assertEquals(grandchildHead, headEntryId(grandchildThreadId));
     assertEquals(ThreadCommandState.CANCELLED, commandsOf(grandchildThreadId).getFirst().state());
-    if (restoredChild != null) {
-      assertEquals(ThreadExecutionControl.RUNNABLE, threadState(restoredChild).executionControl());
-      assertEquals(ThreadCommandState.QUEUED, commandsOf(restoredChild).getFirst().state());
-      assertTrue(hasWork(WorkTargetType.THREAD, restoredChild));
-    }
   }
 
   // Hold the real dispatcher until the restored edge admits a child of a fresh root.
@@ -558,7 +559,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
             MAX_DEPTH,
             MAX_CONCURRENT_CHILDREN,
             MAX_CONCURRENT_THREADS,
-            (thread, epoch) ->
+            thread ->
                 new UserMessageCommandPayload(
                     AgentMessage.user("delegated work"),
                     new TurnIdentity(
@@ -567,8 +568,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                         parent.spaceId(),
                         AgentRuntimeAdapter.ref(child),
                         parent.placement(),
-                        childDelegationPath(parent),
-                        epoch),
+                        childDelegationPath(parent)),
                     new BranchSettings(child.agentId(), child.executionOverride()),
                     null)));
   }
@@ -766,7 +766,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
             MAX_DEPTH,
             MAX_CONCURRENT_CHILDREN,
             MAX_CONCURRENT_THREADS,
-            (thread, epoch) -> new UserMessageCommandPayload(AgentMessage.user("child work")));
+            thread -> new UserMessageCommandPayload(AgentMessage.user("child work")));
     assertEquals(replay, runtime.startSubagentTask(replayByJoinOnly));
     assertEquals(1, count("harness_thread_join", "invocation_id", invocationId));
   }
@@ -2210,10 +2210,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                       grant.spaceId(),
                       AgentRuntimeAdapter.ref(agent),
                       grant.placement(),
-                      List.of(),
-                      jdbc.queryForObject(
-                          "select coalesce(pg_sequence_last_value('studio_authorization_epoch'), 0)",
-                          Long.class));
+                      List.of());
                 }));
   }
 
@@ -2368,7 +2365,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
         maxDepth,
         MAX_CONCURRENT_CHILDREN,
         MAX_CONCURRENT_THREADS,
-        (thread, epoch) -> childInput(thread, prompt, invocationId, epoch));
+        thread -> childInput(thread, prompt, invocationId));
   }
 
   private SubagentTaskStart resumeTaskStart(
@@ -2387,11 +2384,11 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
         MAX_DEPTH,
         MAX_CONCURRENT_CHILDREN,
         MAX_CONCURRENT_THREADS,
-        (thread, epoch) -> childInput(thread, prompt, invocationId, epoch));
+        thread -> childInput(thread, prompt, invocationId));
   }
 
   private UserMessageCommandPayload childInput(
-      ThreadState thread, String prompt, Long invocationId, long epoch) {
+      ThreadState thread, String prompt, Long invocationId) {
     var identity =
         new TurnIdentity(
             invocationId,
@@ -2399,8 +2396,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
             unplacedSpaceId,
             AgentRuntimeAdapter.ref(frozenAgent),
             null,
-            List.of(),
-            epoch);
+            List.of());
     return new UserMessageCommandPayload(
         AgentMessage.user(prompt),
         identity,

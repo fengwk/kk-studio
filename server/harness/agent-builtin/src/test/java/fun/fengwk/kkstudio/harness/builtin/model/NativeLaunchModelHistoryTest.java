@@ -252,8 +252,7 @@ class NativeLaunchModelHistoryTest {
         id(1016),
         new TurnIdentity.AgentRef(agentId, id(1017), driver),
         null,
-        List.of(),
-        0);
+        List.of());
   }
 
   private static final class PathBuilder {

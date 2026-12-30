@@ -76,9 +76,8 @@ import fun.fengwk.kkstudio.platform.harness.task.HarnessExecutionEligibilitySwee
 
 import java.time.Duration;
 import java.time.Instant;
-import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -168,10 +167,9 @@ class HarnessExecutionEligibilityPostgresTest {
 
   @ParameterizedTest
   @EnumSource(Dependency.class)
-  void stopsOldLeasedTurnButPreservesAdmissionInRecoveryMillisecond(Dependency dependency) {
+  void stopsLeasedTurnOnlyWhileDisabledAndDoesNotReviveIt(Dependency dependency) {
     var old = openTurn();
-    disableAndRestore(account(dependency));
-    var restored = openTurn();
+    disable(account(dependency));
     var healthyCheck = mock(HarnessRuntime.class);
     new HarnessExecutionEligibilitySweep(healthyCheck, eligibility).sweep();
     verify(healthyCheck).stopRevokedTurns(eq(List.of(old)), any(), any());
@@ -199,12 +197,16 @@ class HarnessExecutionEligibilityPostgresTest {
                 ((StopPayload) tx.entries().find(stopped.headEntryId()).orElseThrow().payload())
                     .reason()));
     assertTrue(store.<Boolean>transaction(tx -> tx.work().lockClaimed(claim).isEmpty()));
+    restore(account(dependency));
+    var restored = openTurn();
+    new HarnessExecutionEligibilitySweep(runtime, eligibility).sweep();
+    assertTrue(runtime.findThreadState(old).orElseThrow().executionControl().isStopped());
     assertFalse(runtime.findThreadState(restored).orElseThrow().executionControl().isStopped());
   }
 
   // Capture the async callback so direct invocation still observes revoked-turn behavior.
   @Test
-  void delayedDisableEventStopsOldTurnButNotNewTurn() {
+  void delayedDisableEventKeepsBothTurnsAfterRecovery() {
     var old = openTurn();
     disableAndRestore(actor);
     var root = openTurn();
@@ -221,7 +223,7 @@ class HarnessExecutionEligibilityPostgresTest {
 
     listener.onAccessRevoked(new PlatformAccessRevokedEvent.UserDisabled(actor));
 
-    assertTrue(runtime.findThreadState(old).orElseThrow().executionControl().isStopped());
+    assertFalse(runtime.findThreadState(old).orElseThrow().executionControl().isStopped());
     assertFalse(runtime.findThreadState(root).orElseThrow().executionControl().isStopped());
   }
 
@@ -236,11 +238,11 @@ class HarnessExecutionEligibilityPostgresTest {
 
   @ParameterizedTest
   @ValueSource(booleans = {true, false})
-  void regrantFencesOldCopyBeforeSweepAndKeepsNewCopyOnSameTurn(boolean source) {
+  void copyUsesCurrentShareUntilRevocationIsRecorded(boolean source) {
     var client = JdbcClient.create(jdbc);
-    Map<Long, Long> grants = new HashMap<>();
+    var revoked = new HashSet<Long>();
     var access =
-        EligibilityFixture.access(client, EligibilityFixture.builtinAgents(agentOwner), grants);
+        EligibilityFixture.access(client, EligibilityFixture.builtinAgents(agentOwner), revoked);
     var eligibility = new HarnessExecutionEligibility(client, access, drivers, liveJobs);
     var ledger =
         new PostgresqlEnvOperationLedger(
@@ -251,21 +253,24 @@ class HarnessExecutionEligibilityPostgresTest {
     Long root = openTurn(false);
     var old = registerCopy(root, to, from);
     assertTrue(ledger.authorized(old.executionId()).isPresent());
-    grants.put(
-        extra, jdbc.queryForObject("select nextval('studio_authorization_epoch')", Long.class));
-    var fresh = registerCopy(root, to, from);
-    assertTrue(
-        ledger.authorized(old.executionId()).isEmpty(),
-        "a restored share must not renew the old grant");
+    revoked.add(extra);
+    assertTrue(ledger.authorized(old.executionId()).isEmpty());
     assertTrue(ledger.visible(old.executionId()).isEmpty());
-    assertTrue(ledger.authorized(fresh.executionId()).isPresent());
-    assertTrue(ledger.visible(fresh.executionId()).isPresent());
+    revoked.remove(extra);
+    new HarnessExecutionEligibilitySweep(runtime, eligibility).sweep();
+    assertTrue(ledger.authorized(old.executionId()).isPresent());
+    assertTrue(ledger.visible(old.executionId()).isPresent());
+    revoked.add(extra);
     new HarnessExecutionEligibilitySweep(runtime, eligibility).sweep();
     assertNotNull(
         store
             .readSnapshot(tx -> tx.exits().find(old.executionId()).orElseThrow())
             .accessRevokedAt());
+    revoked.remove(extra);
+    assertTrue(ledger.authorized(old.executionId()).isEmpty());
+    var fresh = registerCopy(root, to, from);
     assertTrue(ledger.authorized(fresh.executionId()).isPresent());
+    assertTrue(ledger.visible(fresh.executionId()).isPresent());
     assertFalse(runtime.findThreadState(root).orElseThrow().executionControl().isStopped());
   }
 
@@ -283,7 +288,7 @@ class HarnessExecutionEligibilityPostgresTest {
           }
           return null;
         });
-    disableAndRestore(copyOwner);
+    disable(copyOwner);
 
     new HarnessExecutionEligibilitySweep(runtime, eligibility).sweep();
 
@@ -374,8 +379,7 @@ class HarnessExecutionEligibilityPostgresTest {
                         identity.spaceId(),
                         identity.agent(),
                         identity.placement(),
-                        identity.delegationPath(),
-                        identity.authorizationEpoch());
+                        identity.delegationPath());
             tx.commands()
                 .insert(
                     List.of(
@@ -462,10 +466,10 @@ class HarnessExecutionEligibilityPostgresTest {
         """
         insert into harness_control_authorization (
             control_id, session_id, thread_id, actor_id, space_id, agent_id, agent_owner_id, driver_id,
-            environment_id, environment_owner_id, cwd, delegation_path, authorization_epoch)
+            environment_id, environment_owner_id, cwd, delegation_path)
         select 900000 + row_number() over (), a.session_id, a.thread_id, cast(? as bigint), a.space_id, a.agent_id,
             a.agent_owner_id, a.driver_id, a.environment_id, a.environment_owner_id, a.cwd,
-            a.delegation_path, a.authorization_epoch
+            a.delegation_path
         from harness_control_authorization a cross join generate_series(1, 4000)
         limit 4000
         """,
@@ -566,8 +570,7 @@ class HarnessExecutionEligibilityPostgresTest {
                       identity.spaceId(),
                       identity.agent(),
                       identity.placement(),
-                      identity.delegationPath(),
-                      identity.authorizationEpoch());
+                      identity.delegationPath());
               tx.commands()
                   .insert(
                       List.of(
@@ -785,12 +788,20 @@ class HarnessExecutionEligibilityPostgresTest {
   }
 
   private void disableAndRestore(Long userId) {
+    disable(userId);
+    restore(userId);
+  }
+
+  private void disable(Long userId) {
     jdbc.update(
         """
         update user_account set disabled_at = '2025-01-02T00:00:00Z',
             authorization_epoch = nextval('studio_authorization_epoch') where id = ?
         """,
         userId);
+  }
+
+  private void restore(Long userId) {
     jdbc.update(
         "update user_account set reenabled_at = disabled_at, disabled_at = null where id = ?",
         userId);
@@ -836,14 +847,7 @@ class HarnessExecutionEligibilityPostgresTest {
       List<Long> delegationPath) {
     var thread = tx.threads().lock(root).orElseThrow();
     var identity =
-        new TurnIdentity(
-            tx.nextId(),
-            turnActor,
-            space,
-            agent,
-            placement,
-            delegationPath,
-            tx.freezeAuthorizationEpoch());
+        new TurnIdentity(tx.nextId(), turnActor, space, agent, placement, delegationPath);
     var start =
         new Entry(
             tx.nextId(),

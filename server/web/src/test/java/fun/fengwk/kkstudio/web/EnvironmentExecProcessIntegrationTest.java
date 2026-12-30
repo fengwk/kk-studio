@@ -28,10 +28,6 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-import fun.fengwk.kkstudio.studio.ChatSpaceDirectory;
-import fun.fengwk.kkstudio.studio.ChatSpaceMerges;
-import fun.fengwk.kkstudio.studio.ChatSpaceService;
-import fun.fengwk.kkstudio.studio.ChatSpaceSessions;
 import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
@@ -130,6 +126,10 @@ import fun.fengwk.kkstudio.platform.orchestration.RelayGrants;
 import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
 import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsService;
+import fun.fengwk.kkstudio.studio.ChatSpaceDirectory;
+import fun.fengwk.kkstudio.studio.ChatSpaceMerges;
+import fun.fengwk.kkstudio.studio.ChatSpaceService;
+import fun.fengwk.kkstudio.studio.ChatSpaceSessions;
 import fun.fengwk.kkstudio.web.environment.DaemonBinary;
 import fun.fengwk.kkstudio.web.environment.LspInteropFixture;
 import fun.fengwk.kkstudio.web.storage.WebStorageS3TestConfiguration;
@@ -1998,8 +1998,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
                   space,
                   new TurnIdentity.AgentRef(agentId, agentOwnerId, "builtin"),
                   new TurnIdentity.Placement(environment, actor, cwd),
-                  List.of(),
-                  tx.freezeAuthorizationEpoch());
+                  List.of());
           var turnStart = new TurnStartPayload(TurnStartReason.INPUT, settings, threadId, identity);
           tx.entries().insert(new Entry(turnStartId, sessionId, turnStartParentId, turnStart, now));
           var userPayload =

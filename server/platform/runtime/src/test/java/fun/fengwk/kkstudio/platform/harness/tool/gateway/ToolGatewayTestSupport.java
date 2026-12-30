@@ -89,13 +89,7 @@ final class ToolGatewayTestSupport {
         ROOT_SESSION_ID,
         TurnMediaCapabilities.NONE,
         new TurnIdentity(
-            TURN_ID,
-            201L,
-            202L,
-            new TurnIdentity.AgentRef(203L, 201L, "builtin"),
-            null,
-            List.of(),
-            0),
+            TURN_ID, 201L, 202L, new TurnIdentity.AgentRef(203L, 201L, "builtin"), null, List.of()),
         TURN_START_ENTRY_ID,
         ImageInputTier.P1080);
   }
