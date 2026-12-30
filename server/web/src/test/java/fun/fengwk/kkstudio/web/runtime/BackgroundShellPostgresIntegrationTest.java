@@ -43,6 +43,7 @@ import fun.fengwk.kkstudio.harness.api.history.ToolResultStatus;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
+import fun.fengwk.kkstudio.harness.api.job.JobSource;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
@@ -163,6 +164,7 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
     assertEquals(1, transport.launches());
     var jobView = runtime.getThreadSnapshot(parentId).jobs().getFirst();
     assertEquals(jobId.toString(), jobView.jobId());
+    assertEquals(JobSource.KK, jobView.source());
     assertEquals("SHELL", jobView.kind().name());
     assertTrue(jobView.stoppable());
     assertNotNull(jobView.deadlineAt());
@@ -193,6 +195,7 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
     awaitIdleWith(1);
     JobReceipt receipt = receipts().getFirst();
     assertEquals(JobStatus.COMPLETED, receipt.status());
+    assertEquals(JobSource.KK, receipt.source());
     assertEquals("BUILD OK", receipt.report());
     assertNull(receipt.error());
     assertEquals("bg-0", receipt.toolCallId());
@@ -450,12 +453,17 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
     int calls = echoGateway.calls();
     assertThrows(
         DomainException.class,
-        () -> runtime.cancelJob(parentId, first.toString(), nextId(), identity.controlId()));
+        () ->
+            runtime.cancelJob(
+                parentId, JobSource.KK, first.toString(), nextId(), identity.controlId()));
     assertThrows(
         DomainException.class,
-        () -> runtime.cancelJob(parentId, first.toString(), identity.actorId(), nextId()));
-    runtime.cancelJob(parentId, first.toString(), identity.actorId(), identity.controlId());
-    runtime.cancelJob(parentId, first.toString(), identity.actorId(), nextId());
+        () ->
+            runtime.cancelJob(
+                parentId, JobSource.KK, first.toString(), identity.actorId(), nextId()));
+    runtime.cancelJob(
+        parentId, JobSource.KK, first.toString(), identity.actorId(), identity.controlId());
+    runtime.cancelJob(parentId, JobSource.KK, first.toString(), identity.actorId(), nextId());
     assertTrue(transport.cancelled(first));
     assertFalse(transport.cancelled(second));
     assertEquals(ThreadRuntimeStatus.WAITING, runtime.getThreadSnapshot(parentId).runtimeStatus());
@@ -463,13 +471,13 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
     awaitTrue(
         () -> receipts().size() == 1, "cancelled receipt is materialized without model input");
     assertEquals(calls, echoGateway.calls());
-    runtime.cancelJob(parentId, first.toString(), identity.actorId(), nextId());
+    runtime.cancelJob(parentId, JobSource.KK, first.toString(), identity.actorId(), nextId());
     assertThrows(
         DomainException.class,
-        () -> runtime.cancelJob(parentId, first.toString(), nextId(), nextId()));
+        () -> runtime.cancelJob(parentId, JobSource.KK, first.toString(), nextId(), nextId()));
     transport.exit(second, 0, "done");
     awaitIdleWith(2);
-    runtime.cancelJob(parentId, first.toString(), identity.actorId(), nextId());
+    runtime.cancelJob(parentId, JobSource.KK, first.toString(), identity.actorId(), nextId());
     assertEquals(1, receipts().stream().filter(r -> r.jobId().equals(first.toString())).count());
     var response =
         HttpClient.newHttpClient()
@@ -486,7 +494,7 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
                     .header("Content-Type", "application/json")
                     .POST(
                         HttpRequest.BodyPublishers.ofString(
-                            "{\"controlId\":\"" + UUID.randomUUID() + "\"}"))
+                            "{\"source\":\"KK\",\"controlId\":\"" + nextId() + "\"}"))
                     .build(),
                 HttpResponse.BodyHandlers.ofString());
     assertEquals(204, response.statusCode(), response.body());
