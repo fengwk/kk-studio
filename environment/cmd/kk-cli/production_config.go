@@ -5,13 +5,10 @@ import (
 	"errors"
 	"sync"
 	"sync/atomic"
-	"time"
 
 	"github.com/fengwk/kk-studio/environment/internal/config"
 	"github.com/fengwk/kk-studio/environment/internal/hostmcp"
-	"github.com/fengwk/kk-studio/environment/internal/lsp"
 	"github.com/fengwk/kk-studio/environment/internal/protocol"
-	daemonruntime "github.com/fengwk/kk-studio/environment/internal/runtime"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -40,97 +37,6 @@ func (a *capabilityConfigurationApplier) apply(ctx context.Context, capability s
 	}
 	a.accepted[capability] = proto.Clone(configuration)
 	return "", ""
-}
-
-type lspConfigurationState struct {
-	mu      sync.Mutex
-	servers []lsp.ServerConfig
-}
-
-type lspStatePrepared struct {
-	prepared daemonruntime.PreparedConfiguration
-	state    *lspConfigurationState
-	once     sync.Once
-}
-
-func (p *lspStatePrepared) Config() config.DaemonConfig { return p.prepared.Config() }
-func (p *lspStatePrepared) unlock()                     { p.once.Do(p.state.mu.Unlock) }
-func (p *lspStatePrepared) Publish() (func() error, error) {
-	defer p.unlock()
-	return p.prepared.Publish()
-}
-func (p *lspStatePrepared) Retire() error {
-	defer p.unlock()
-	return p.prepared.Retire()
-}
-
-func cloneLSPServers(input []lsp.ServerConfig) []lsp.ServerConfig {
-	result := make([]lsp.ServerConfig, len(input))
-	for i, server := range input {
-		var env map[string]string
-		if server.Env != nil {
-			env = make(map[string]string, len(server.Env))
-			for key, value := range server.Env {
-				env[key] = value
-			}
-		}
-		result[i] = lsp.ServerConfig{
-			ID:                server.ID,
-			Command:           append([]string(nil), server.Command...),
-			Extensions:        append([]string(nil), server.Extensions...),
-			RootMarkers:       append([]string(nil), server.RootMarkers...),
-			FirstMatchMarkers: append([]string(nil), server.FirstMatchMarkers...),
-			Env:               env,
-		}
-	}
-	return result
-}
-
-const lspFoundationWaitTimeout = 10 * time.Second
-
-func configureLSP(ctx context.Context, version int64, payload []byte, applier *capabilityConfigurationApplier, state *lspConfigurationState,
-	facade *lsp.Facade, awaitFoundation func(context.Context, int64) (config.DaemonConfig, error), load loginEnvironmentLoader, loginPath *localAgentPath) (string, string) {
-	var wire protocol.LspConfiguration
-	if err := proto.Unmarshal(payload, &wire); err != nil {
-		return "VALIDATION_FAILED", "lsp"
-	}
-	waitCtx, cancel := context.WithTimeout(ctx, lspFoundationWaitTimeout)
-	current, err := awaitFoundation(waitCtx, version)
-	cancel()
-	if err != nil {
-		return "CONFIGURATION_FAILED", "environment"
-	}
-	return applier.apply(ctx, "lsp", &wire, func() (string, string) {
-		state.mu.Lock()
-		defer state.mu.Unlock()
-		servers, err := config.BuildLSPConfiguration(&wire)
-		if err != nil {
-			return "VALIDATION_FAILED", configurationField(err, "lsp")
-		}
-		environment, err := prepareLoginEnvironment(ctx, &current, load)
-		if err != nil {
-			return "CONFIGURATION_FAILED", "bashExecutable"
-		}
-		baseOptions := lsp.ResolverOptionsForEnvironment(environment)
-		baseResolver := lsp.NewExecutableResolver(baseOptions)
-		for _, server := range servers {
-			resolver := baseResolver
-			if len(server.Env) > 0 {
-				resolver = lsp.NewExecutableResolver(lsp.ResolverOptionsWithEnvironment(baseOptions, server.Env))
-			}
-			if _, ok := resolver.Resolve(server.Command[0]); !ok {
-				return "VALIDATION_FAILED", "lsp.servers." + server.ID + ".command"
-			}
-		}
-		prepared, err := facade.Prepare(servers, environment)
-		if err != nil {
-			return "VALIDATION_FAILED", "lsp"
-		}
-		prepared.Publish()
-		state.servers = cloneLSPServers(servers)
-		loginPath.publish(lsp.ResolverOptionsForEnvironment(environment).Path)
-		return "", ""
-	})
 }
 
 func configureLocalAgent(ctx context.Context, payload []byte, applier *capabilityConfigurationApplier, sessions *atomic.Int64) (string, string) {

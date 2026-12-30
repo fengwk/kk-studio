@@ -14,7 +14,7 @@ import (
 func TestLocalOperationsRequireTheirCapability(t *testing.T) {
 	families := map[string][]executionipc.Operation{
 		"mcp":  {executionipc.MCPList, executionipc.MCPCall},
-		"lsp":  {executionipc.LSPGotoDefinition, executionipc.LSPWorkspaceSymbols, executionipc.LSPJavaDecompile},
+		"lsp":  {executionipc.LSPList, executionipc.LSPInstall, executionipc.LSPUninstall, executionipc.LSPGotoDefinition, executionipc.LSPWorkspaceSymbols, executionipc.LSPJavaDecompile},
 		"file": {executionipc.EnvCopy, executionipc.ResourceDownload},
 	}
 	for enabled := range families {

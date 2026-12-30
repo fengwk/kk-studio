@@ -10,7 +10,6 @@ import (
 
 	"github.com/fengwk/kk-studio/environment/internal/config"
 	"github.com/fengwk/kk-studio/environment/internal/hostmcp"
-	"github.com/fengwk/kk-studio/environment/internal/lsp"
 	"github.com/fengwk/kk-studio/environment/internal/native"
 	"github.com/fengwk/kk-studio/environment/internal/protocol"
 	daemonruntime "github.com/fengwk/kk-studio/environment/internal/runtime"
@@ -72,22 +71,27 @@ func TestFoundationConfigurationRestartRestoresProxyWithoutCapabilitySettings(t 
 			t.Error(err)
 		}
 	}()
-	facade := lsp.NewFacade(processes, lsp.PoolOptions{})
-	defer func() {
-		if err := facade.Close(); err != nil {
-			t.Error(err)
-		}
-	}()
 	applier := &capabilityConfigurationApplier{}
-	settings := &lspConfigurationState{}
 	loginPath := &localAgentPath{}
 	load := func(context.Context, string) ([]string, error) { return []string{"PATH=" + filepath.Dir(bash)}, nil }
-	lspPayload, err := proto.Marshal(&protocol.LspConfiguration{Servers: []*protocol.LspServer{{Id: "test", Command: []string{bash}, Extensions: []string{".test"}}}})
+	var runErr error
+	networks, closeNetworks, err := startNetworks(reloaded, &runErr)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if code, field := configureLSP(context.Background(), reloaded.ConfigVersion, lspPayload, applier, settings, facade, func(context.Context, int64) (config.DaemonConfig, error) { return reloaded, nil }, load, loginPath); code != "" || field != "" {
-		t.Fatalf("LSP capability application = %q %q", code, field)
+	defer func() {
+		closeNetworks()
+		if runErr != nil {
+			t.Error(runErr)
+		}
+	}()
+	servers, closeServers, err := startLanguageServers(t.Context(), &reloaded, processes, load, loginPath, &runErr, nil, networks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeServers()
+	if !servers.Support("example.go").Supported || servers.Support("example.test").Supported || loginPath.load() != filepath.Dir(bash) {
+		t.Fatal("restart did not restore local LSP and login path")
 	}
 	var sessions atomic.Int64
 	localPayload, err := proto.Marshal(&protocol.LocalAgentConfiguration{MaxConcurrentSessions: proto.Uint32(8)})

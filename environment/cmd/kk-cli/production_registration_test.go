@@ -147,10 +147,13 @@ func TestProductionRuntimeStopsOnRegistrationRejectionAfterReady(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer configuration.Close()
-	facade := lsp.NewFacade(nil, lsp.PoolOptions{})
-	defer facade.Close()
+	service, err := lsp.NewLocalService(lsp.LocalOptions{DataDir: initial.DataDir}, nil, lsp.PoolOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer service.Close()
 	production := productionRuntime{studioOrigin: studio.URL, studioKey: base64.StdEncoding.EncodeToString(studioKey.Public), token: "test-registration-credential"}
-	core, _, err := production.assembleRuntime(initial, productionAssembly{environmentConfig: configuration, lspFacade: facade, instanceID: "323e4567-e89b-42d3-a456-426614174000"})
+	core, _, err := production.assembleRuntime(initial, productionAssembly{environmentConfig: configuration, lspService: service, instanceID: "323e4567-e89b-42d3-a456-426614174000"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -155,14 +155,14 @@ printf '{"type":"ended","streamEpoch":"%%s","seq":2,"outcome":{"kind":"completed
 	load := func(ctx context.Context, bash string) ([]string, error) {
 		return loadLoginEnvironment(ctx, supervisor, bash)
 	}
-	facade, closeLSP, err := startLanguageServers(ctx, &initial, supervisor, load, &loginPath, &cleanupErr, nil)
+	servers, closeLSP, err := startLanguageServers(ctx, &initial, supervisor, load, &loginPath, &cleanupErr, nil, networks)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer closeLSP()
 	mcpServers := hostmcp.New(ctx, networks, supervisor)
 	defer mcpServers.Close()
-	environmentConfig, err := startEnvironmentConfig(initial, facade, networks, load, &loginPath, &lspConfigurationState{}, mcpServers)
+	environmentConfig, err := startEnvironmentConfig(initial, servers, networks, load, &loginPath, mcpServers)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +196,7 @@ printf '{"type":"ended","streamEpoch":"%%s","seq":2,"outcome":{"kind":"completed
 	}
 	// Production's shared helper uses this exact attachment path and wraps it with daemon copy/exec.
 	production := productionRuntime{executionForwarder: forwarder}
-	production.attachExecutionTools(runtimeCore, networks, mcpServers, facade, storage, environmentID)
+	production.attachExecutionTools(runtimeCore, networks, mcpServers, servers, storage, environmentID)
 	runtimeDone := make(chan error, 1)
 	go func() { runtimeDone <- runtimeCore.Run(ctx) }()
 	waitForLocalCwd(t, ctx, func() bool { return runtimeCore.AuthorityStatus().Ready })
@@ -243,7 +243,7 @@ printf '{"type":"ended","streamEpoch":"%%s","seq":2,"outcome":{"kind":"completed
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(diagnostics) != "kk-cli: LSP is not configured for this environment\n" {
+	if string(diagnostics) != "kk-cli: LSP server 'gopls' is unavailable: NO_INSTALL_PLAN\n" {
 		t.Fatalf("Local LSP diagnostic = %q", diagnostics)
 	}
 	stdout, err := os.ReadFile(outputFile)

@@ -20,8 +20,6 @@ import (
 	"github.com/fengwk/kk-studio/environment/internal/config"
 	"github.com/fengwk/kk-studio/environment/internal/lsp"
 	"github.com/fengwk/kk-studio/environment/internal/native"
-	"github.com/fengwk/kk-studio/environment/internal/protocol"
-	"google.golang.org/protobuf/proto"
 )
 
 // A login startup file exposing a tool must affect both Bash and LSP discovery.
@@ -43,9 +41,12 @@ func TestLoginEnvironmentAlignsBashAndLSP(t *testing.T) {
 		t.Fatal(err)
 	}
 	processes := loginTestSupervisor(t)
-	facade := lsp.NewFacade(processes, lsp.PoolOptions{})
+	servers, err := lsp.NewLocalService(lsp.LocalOptions{DataDir: t.TempDir()}, processes, lsp.PoolOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() {
-		if err := facade.Close(); err != nil {
+		if err := servers.Close(); err != nil {
 			t.Error(err)
 		}
 	})
@@ -53,8 +54,7 @@ func TestLoginEnvironmentAlignsBashAndLSP(t *testing.T) {
 		return loadLoginEnvironment(ctx, processes, bash)
 	}
 	var loginPath localAgentPath
-	lspSettings := &lspConfigurationState{servers: []lsp.ServerConfig{{ID: "fixture", Command: []string{tool}, Extensions: []string{".fixture"}}}}
-	prepare := prepareProductionEnvironment(facade, nil, load, &loginPath, lspSettings, nil)
+	prepare := prepareProductionEnvironment(servers, nil, load, &loginPath, nil)
 	candidate := config.DaemonConfig{BashExecutable: &bash}
 	previous := candidate // Same proxy policy: no network resources are needed by this test.
 	prepared, err := prepare(context.Background(), candidate, &previous)
@@ -67,8 +67,8 @@ func TestLoginEnvironmentAlignsBashAndLSP(t *testing.T) {
 	if _, err := prepared.Publish(); err != nil {
 		t.Fatal(err)
 	}
-	if !facade.Support("example.fixture").Available {
-		t.Fatal("Bash found the login-only tool but LSP did not")
+	if !servers.Support("example.go").Supported || servers.Support("example.fixture").Supported {
+		t.Fatal("login PATH changed local manifest")
 	}
 	// A tool exposed by the real login profile also reaches LocalAgent.
 	appliedPath := loginPath.load()
@@ -78,22 +78,31 @@ func TestLoginEnvironmentAlignsBashAndLSP(t *testing.T) {
 	// A later application cannot substitute the daemon PATH when login startup no longer finds the tool.
 	t.Setenv("PATH", bin)
 	setLoginTestProfile(t, `export PATH=`)
-	invalidLSP, err := proto.Marshal(&protocol.LspConfiguration{Servers: []*protocol.LspServer{{
-		Id: "fixture", Command: []string{tool}, Extensions: []string{".fixture"},
-	}}})
+	resolved, ok := lsp.NewExecutableResolver(lsp.ResolverOptions{Path: appliedPath}).Resolve(tool)
+	if !ok || resolved != filepath.Join(bin, tool) {
+		t.Fatalf("login executable = %q", resolved)
+	}
+	next, err := prepare(t.Context(), candidate, &previous)
 	if err != nil {
 		t.Fatal(err)
 	}
-	code, field := configureLSP(context.Background(), 1, invalidLSP, &capabilityConfigurationApplier{},
-		&lspConfigurationState{}, facade, func(context.Context, int64) (config.DaemonConfig, error) {
-			return candidate, nil
-		}, load, &loginPath)
-	if code != "VALIDATION_FAILED" || field != "lsp.servers.fixture.command" {
-		t.Fatalf("missing login executable: code=%q field=%q", code, field)
+	if err := next.Retire(); err != nil {
+		t.Fatal(err)
 	}
-	if !facade.Support("example.fixture").Available || loginPath.load() != appliedPath {
-		t.Fatal("failed application changed the current generation")
+	if !servers.Support("example.go").Supported || loginPath.load() != appliedPath {
+		t.Fatal("retired sample changed current generation")
 	}
+	next, err = prepare(t.Context(), candidate, &previous)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := next.Publish(); err != nil {
+		t.Fatal(err)
+	}
+	if loginPath.load() != "" || servers.Support("example.fixture").Supported {
+		t.Fatal("resample substituted daemon PATH")
+	}
+
 }
 
 // Noise and values containing newlines and equals signs must not affect framing.

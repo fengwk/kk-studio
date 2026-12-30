@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fengwk/kk-studio/environment/internal/executionipc"
 	"github.com/fengwk/kk-studio/environment/internal/native"
 	"github.com/sourcegraph/jsonrpc2"
 )
@@ -170,7 +171,7 @@ func TestLocalInstallSerialAndVerified(t *testing.T) {
 	if !s.Support("Example.java").Available {
 		t.Fatal("published version not discovered after restart")
 	}
-	c, e, _ := s.lookup("jdtls")
+	c, e, _ := s.current.service.lookup("jdtls")
 	writeFixture(t, filepath.Join(c.packageDir(e), "payload", "bin", "jdtls.exe"), []byte("modified"))
 	if info, updated, err := s.Install(t.Context(), "jdtls"); err == nil || updated || info.Reason != "INTEGRITY_FAILED" || gets.Load() != 1 {
 		t.Fatalf("repair = %+v %t %v", info, updated, err)
@@ -257,7 +258,7 @@ func TestLocalUninstallKeepsFilesOnUnconfirmedExit(t *testing.T) {
 	if _, _, err := s.Install(ctx, "jdtls"); err != nil {
 		t.Fatal(err)
 	}
-	lease, err := s.Pool.Lease(ctx, filepath.Join(t.TempDir(), "Example.java"))
+	lease, err := s.current.service.Pool.Lease(ctx, filepath.Join(t.TempDir(), "Example.java"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -288,7 +289,7 @@ func TestLocalQueryUninstallInterlock(t *testing.T) {
 	writeFixture(t, filepath.Join(root, "pom.xml"), nil)
 	path := filepath.Join(root, "src", "Example.java")
 	writeFixture(t, path, []byte("class Example {}\n"))
-	if _, err := s.GotoDefinition(ctx, path, 1, 1); err == nil {
+	if _, err := s.Query(ctx, executionipc.LSPGotoDefinition, []string{path, "1", "1"}); err == nil {
 		t.Fatal("missing package permitted query")
 	}
 	if _, _, err := s.Install(ctx, "jdtls"); err != nil {
@@ -299,7 +300,7 @@ func TestLocalQueryUninstallInterlock(t *testing.T) {
 		err   error
 	}
 	leased := make(chan leaseResult, 1)
-	go func() { l, err := s.Pool.Lease(ctx, path); leased <- leaseResult{l, err} }()
+	go func() { l, err := s.current.service.Pool.Lease(ctx, path); leased <- leaseResult{l, err} }()
 	select {
 	case <-entered:
 	case <-ctx.Done():
@@ -317,13 +318,13 @@ func TestLocalQueryUninstallInterlock(t *testing.T) {
 	if _, _, err := s.Uninstall(ctx, "jdtls"); !errors.Is(err, ErrInUse) {
 		t.Fatalf("in-flight uninstall = %v", err)
 	}
-	defined, err := s.GotoDefinition(ctx, path, 1, 1)
+	defined, err := s.Query(ctx, executionipc.LSPGotoDefinition, []string{path, "1", "1"})
 	if err != nil || !strings.HasSuffix(defined, "target.go:3:5") {
 		t.Fatalf("definition = %q %v", defined, err)
 	}
 	other := filepath.Join(t.TempDir(), "Other.java")
 	writeFixture(t, other, []byte("class Other {}\n"))
-	another, err := s.Pool.Lease(ctx, other)
+	another, err := s.current.service.Pool.Lease(ctx, other)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -333,10 +334,10 @@ func TestLocalQueryUninstallInterlock(t *testing.T) {
 	}
 	params := json.RawMessage(`{"type":"Error","message":"Failed to import projects: untrusted detail"}`)
 	result.lease.Client.handleRequest(ctx, nil, &jsonrpc2.Request{Method: "language/status", Notif: true, Params: &params})
-	if text, err := s.WorkspaceSymbols(ctx, path, "Example", 50); text != "" || err == nil || err.Error() != "LSP project import failed" {
+	if text, err := s.Query(ctx, executionipc.LSPWorkspaceSymbols, []string{path, "Example", "50"}); text != "" || err == nil || err.Error() != "LSP project import failed" {
 		t.Fatalf("project import query = %q %v", text, err)
 	}
-	if text, err := s.WorkspaceSymbols(ctx, other, "Example", 50); err != nil || text != "No symbols found" {
+	if text, err := s.Query(ctx, executionipc.LSPWorkspaceSymbols, []string{other, "Example", "50"}); err != nil || text != "No symbols found" {
 		t.Fatalf("independent empty query = %q %v", text, err)
 	}
 	result.lease.Release()

@@ -15,12 +15,15 @@ import (
 	"github.com/fengwk/kk-studio/environment/internal/toolcli"
 )
 
-func executionTools(forward executionipc.Handler, transfer pluginCallForward, networks *networkRuntimeStore, mcp *hostmcp.Manager, servers *lsp.Facade, local *lsp.Service, storage *temp.Manager) executionipc.Handler {
+func executionTools(forward executionipc.Handler, transfer pluginCallForward, networks *networkRuntimeStore, mcp *hostmcp.Manager, servers *lsp.Service, storage *temp.Manager) executionipc.Handler {
 	return func(ctx context.Context, identity executionipc.Identity, request executionipc.Request) (json.RawMessage, error) {
 		var result json.RawMessage
 		var err error
 		switch request.Operation {
 		case executionipc.LSPGotoDefinition, executionipc.LSPWorkspaceSymbols, executionipc.LSPJavaDecompile:
+			if servers == nil {
+				return nil, executionipc.ErrUnavailable
+			}
 			args, ok := nativeLSPQueryOperands(request.Operation, request.Args)
 			if !ok {
 				return nil, executionipc.ErrInvalidArguments
@@ -49,7 +52,7 @@ func executionTools(forward executionipc.Handler, transfer pluginCallForward, ne
 			// Studio streams the file back over the authenticated managed Temp relay.
 			return forward(ctx, identity, request)
 		case executionipc.LSPList, executionipc.LSPInstall, executionipc.LSPUninstall:
-			if local == nil {
+			if servers == nil {
 				return nil, executionipc.ErrUnavailable
 			}
 			if request.Operation == executionipc.LSPUninstall && !identity.EnvironmentOwner {
@@ -59,7 +62,7 @@ func executionTools(forward executionipc.Handler, transfer pluginCallForward, ne
 				if len(request.Args) != 0 {
 					return nil, executionipc.ErrInvalidArguments
 				}
-				items, err := local.List(ctx)
+				items, err := servers.List(ctx)
 				if err != nil {
 					return nil, executionipc.Diagnostic(err.Error())
 				}
@@ -72,12 +75,18 @@ func executionTools(forward executionipc.Handler, transfer pluginCallForward, ne
 			var changed bool
 			var err error
 			if request.Operation == executionipc.LSPInstall {
-				item, changed, err = local.Install(ctx, request.Args[0])
+				item, changed, err = servers.Install(ctx, request.Args[0])
 			} else {
-				item, changed, err = local.Uninstall(ctx, request.Args[0])
+				item, changed, err = servers.Uninstall(ctx, request.Args[0])
 			}
 			if err != nil {
-				return nil, executionipc.Diagnostic(err.Error())
+				if errors.Is(err, lsp.ErrInUse) {
+					return nil, executionipc.Diagnostic(lsp.ErrInUse.Error())
+				}
+				if item.Reason != "" {
+					return nil, executionipc.Diagnostic("LSP server unavailable: " + item.Reason)
+				}
+				return nil, executionipc.Diagnostic("LSP server management failed")
 			}
 			return json.Marshal(struct {
 				Info    lsp.ServerInfo `json:"info"`

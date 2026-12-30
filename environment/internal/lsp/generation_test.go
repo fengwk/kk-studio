@@ -3,6 +3,7 @@ package lsp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,14 +11,67 @@ import (
 	"testing"
 	"time"
 
-
 	"github.com/fengwk/kk-studio/environment/internal/executionipc"
+	"github.com/fengwk/kk-studio/environment/internal/native"
 )
 
-// publishServers installs one configuration generation through the production entrypoints.
-func publishServers(t *testing.T, facade *Facade, servers []ServerConfig) error {
+func TestLocalLoginPublishProtectsRetiringQueries(t *testing.T) {
+	service := testLocal(t, LocalOptions{DataDir: t.TempDir(), Environment: []string{"PATH=first"}}, nil, localManifest())
+	old := service.current
+	active, release := old.acquire()
+	defer func() {
+		if release != nil {
+			release()
+		}
+	}()
+	env := []string{"PATH=second"}
+	next, err := service.PrepareEnvironment(env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env[0] = "PATH=mutated"
+	next.Publish()
+	if active.Discovery.environment[0] != "PATH=first" || service.current.service.Discovery.environment[0] != "PATH=second" {
+		t.Fatal("login generations were not isolated")
+	}
+	server, ok := service.current.service.Discovery.Server("source.go")
+	if !ok || server.Env["PATH"] != "second" || server.Env["GOTOOLCHAIN"] != "local" {
+		t.Fatal("catalog lost login PATH or trusted overrides")
+	}
+	if _, changed, err := service.Uninstall(t.Context(), "gopls"); changed || !errors.Is(err, ErrInUse) {
+		t.Fatalf("uninstall during retirement: %v %v", changed, err)
+	}
+	release()
+	release = nil
+	select {
+	case <-old.done:
+	case <-time.After(time.Second):
+		t.Fatal("old service still running")
+	}
+	if _, changed, err := service.Uninstall(t.Context(), "gopls"); changed || err != nil {
+		t.Fatalf("uninstall after retirement: %v %v", changed, err)
+	}
+}
+
+// Synthetic servers exercise protocol and lifecycle paths without installing packages.
+func testService(processes native.Supervisor, options PoolOptions) *Service {
+	return &Service{current: newGeneration(nil), processes: processes, options: options}
+}
+func prepareTestServers(owner *Service, servers []ServerConfig, environment []string) (*PreparedGeneration, error) {
+	d, err := NewDiscovery(servers, ResolverOptionsForEnvironment(environment))
+	if err != nil {
+		return nil, err
+	}
+	d.environment = append([]string{}, environment...)
+	var active *session
+	if len(servers) > 0 {
+		active = newSession(d, owner.processes, owner.options)
+	}
+	return &PreparedGeneration{owner: owner, generation: newGeneration(active)}, nil
+}
+func publishServers(t *testing.T, owner *Service, servers []ServerConfig) error {
 	t.Helper()
-	prepared, err := facade.Prepare(servers, nil)
+	prepared, err := prepareTestServers(owner, servers, nil)
 	if err != nil {
 		return err
 	}
@@ -26,7 +80,7 @@ func publishServers(t *testing.T, facade *Facade, servers []ServerConfig) error 
 }
 
 // The pool overlays its generation's immutable environment on each server launch.
-func TestFacadeLaunchUsesLoginEnvironment(t *testing.T) {
+func TestServiceLaunchUsesLoginEnvironment(t *testing.T) {
 	executable, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -37,16 +91,16 @@ func TestFacadeLaunchUsesLoginEnvironment(t *testing.T) {
 		t.Fatal(err)
 	}
 	supervisor := &fakeSupervisor{}
-	facade := NewFacade(supervisor, PoolOptions{})
-	defer facade.Close()
+	owner := testService(supervisor, PoolOptions{})
+	defer owner.Close()
 	environment := []string{"KK_LOGIN_GENERATION=one"}
-	prepared, err := facade.Prepare([]ServerConfig{{ID: "go", Command: []string{executable}, Extensions: []string{".go"}, Env: map[string]string{"KK_LOGIN_GENERATION": "server", "A_OVERRIDE": "a", "Z_OVERRIDE": "z"}}}, environment)
+	prepared, err := prepareTestServers(owner, []ServerConfig{{ID: "go", Command: []string{executable}, Extensions: []string{".go"}, Env: map[string]string{"KK_LOGIN_GENERATION": "server", "A_OVERRIDE": "a", "Z_OVERRIDE": "z"}}}, environment)
 	if err != nil {
 		t.Fatal(err)
 	}
 	environment[0] = "KK_LOGIN_GENERATION=two"
 	prepared.Publish()
-	service, release := facade.currentService()
+	service, release := owner.currentService()
 	defer release()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
@@ -69,8 +123,8 @@ func TestQuery_Unconfigured(t *testing.T) {
 	if err := os.WriteFile(source, []byte("package source\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	facade := NewFacade(&fakeSupervisor{}, PoolOptions{})
-	output, err := facade.Query(t.Context(), executionipc.LSPGotoDefinition, []string{source, "1"})
+	owner := testService(&fakeSupervisor{}, PoolOptions{})
+	output, err := owner.Query(t.Context(), executionipc.LSPGotoDefinition, []string{source, "1"})
 	if output != "" || err == nil || err.Error() != "LSP is not configured for this environment" {
 		t.Fatalf("unconfigured output=%q error=%v", output, err)
 	}
@@ -92,8 +146,8 @@ func TestQuery_SharedClient(t *testing.T) {
 		t.Fatal(err)
 	}
 	supervisor := &fakeSupervisor{events: make(chan fakeRequest, 32), symbolCount: 501}
-	facade := NewFacade(supervisor, PoolOptions{IdleTimeout: time.Hour})
-	if err := publishServers(t, facade, []ServerConfig{{ID: "jdtls", Command: []string{binary}, Extensions: []string{".java"}}}); err != nil {
+	owner := testService(supervisor, PoolOptions{IdleTimeout: time.Hour})
+	if err := publishServers(t, owner, []ServerConfig{{ID: "jdtls", Command: []string{binary}, Extensions: []string{".java"}}}); err != nil {
 		t.Fatal(err)
 	}
 	calls := []struct {
@@ -109,9 +163,9 @@ func TestQuery_SharedClient(t *testing.T) {
 	}
 	for _, item := range calls {
 		if item.op == executionipc.LSPWorkspaceSymbols {
-			facade.FileChanged(source)
+			owner.FileChanged(source)
 		}
-		output, err := facade.Query(t.Context(), item.op, item.args)
+		output, err := owner.Query(t.Context(), item.op, item.args)
 		if err != nil || output != item.want {
 			t.Errorf("%s output=%q error=%v, want %q", item.op, output, err, item.want)
 		}
@@ -123,7 +177,7 @@ func TestQuery_SharedClient(t *testing.T) {
 		{[]string{source, "Source"}, 50},
 		{[]string{source, "Source", "500"}, 500},
 	} {
-		output, err := facade.Query(t.Context(), executionipc.LSPWorkspaceSymbols, tc.args)
+		output, err := owner.Query(t.Context(), executionipc.LSPWorkspaceSymbols, tc.args)
 		if got := strings.Count(output, "\n") + 1; err != nil || got != tc.want {
 			t.Errorf("symbol count=%d error=%v, want %d", got, err, tc.want)
 		}
@@ -158,10 +212,10 @@ func TestQuery_SharedClient(t *testing.T) {
 	if !gotJDTTarget {
 		t.Fatal("definition result did not select the JDT URI")
 	}
-	if supervisor.starts != 1 || facade.current.service.Pool.ActiveClientCount() != 1 {
-		t.Fatalf("starts=%d clients=%d", supervisor.starts, facade.current.service.Pool.ActiveClientCount())
+	if supervisor.starts != 1 || owner.current.service.Pool.ActiveClientCount() != 1 {
+		t.Fatalf("starts=%d clients=%d", supervisor.starts, owner.current.service.Pool.ActiveClientCount())
 	}
-	if err := facade.Close(); err != nil {
+	if err := owner.Close(); err != nil {
 		t.Fatal(err)
 	}
 }
