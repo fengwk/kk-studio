@@ -629,9 +629,10 @@ class OpenAiChatNativeReplayTest {
     ObjectNode refusalPayload = MAPPER.createObjectNode();
     refusalPayload.put("role", "assistant");
     refusalPayload.put("refusal", "I cannot help");
-    JsonNode refusalAsst =
-        assistantNode(
-            wire(user, List.of(new ProviderTextBlock("I cannot help")), other, refusalPayload));
+    List<ProviderContentBlock> refusal = List.of(new ProviderTextBlock("I cannot help"));
+    JsonNode nativeRefusal = assistantNode(wire(user, refusal, modelAffinity(), refusalPayload));
+    assertEquals("I cannot help", nativeRefusal.path("refusal").asString(""));
+    JsonNode refusalAsst = assistantNode(wire(user, refusal, other, refusalPayload));
     assertEquals("I cannot help", refusalAsst.path("content").asString(""));
     assertFalse(refusalAsst.has("refusal"));
 
@@ -799,8 +800,9 @@ class OpenAiChatNativeReplayTest {
             break;
           }
         }
-      } else if (block instanceof ProviderTextBlock) {
-        refusal = payload.path("refusal").asBoolean(false);
+      } else if (block instanceof ProviderTextBlock text) {
+        JsonNode value = payload.path("refusal");
+        refusal = value.isString() && text.text().equals(value.stringValue());
       }
       ProviderBlockData data =
           new ProviderBlockData(
