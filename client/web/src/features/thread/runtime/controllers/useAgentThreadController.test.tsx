@@ -613,7 +613,7 @@ describe('useAgentThreadController', () => {
     await waitFor(() => expect(result.current.disabled).toBe(false))
 
     const localPart = createAttachmentPart('local-1', 'a.png')
-    const resolvedPart = { ...localPart, tempReceiptId: 'receipt-1' }
+    const resolvedPart = { ...localPart, tempReceiptId: '1' }
     const textPart = createTextPart('hello')
     act(() => result.current.setDraft([textPart, localPart]))
     await act(async () => {
@@ -630,7 +630,7 @@ describe('useAgentThreadController', () => {
     const turnRequest = vi.mocked(harnessService.sendThreadTurn).mock.calls[0]?.[1]
     expect(turnRequest?.contents).toEqual([
       { type: 'TEXT', text: 'hello' },
-      { type: 'TEMP_ATTACHMENT', receiptId: 'receipt-1' },
+      { type: 'TEMP_ATTACHMENT', receiptId: '1' },
     ])
     vi.mocked(harnessService.sendThreadTurn)
       .mockRejectedValueOnce(new Error('still unknown'))
@@ -653,7 +653,7 @@ describe('useAgentThreadController', () => {
     const attachment = createAttachmentPart('local-1', 'a.png')
     act(() => result.current.setDraft([attachment]))
     vi.mocked(harnessService.sendThreadTurn).mockRejectedValueOnce(new ApiError('rejected', 400))
-    await act(() => result.current.submitMessage([createAttachmentPart('local-1', 'a.png', 'receipt-1')], [attachment]))
+    await act(() => result.current.submitMessage([createAttachmentPart('local-1', 'a.png', '1')], [attachment]))
     expect(result.current.actionError).toBe('rejected')
     expect(result.current.draft).toEqual([attachment])
     expect((await loadThreadDraft(TEST_USER_ID, THREAD_ID))?.parts).toEqual([])
@@ -668,7 +668,7 @@ describe('useAgentThreadController', () => {
     const request = {
       expectedHeadEntryId: thread.headEntryId,
       agentId: ASSISTANT_AGENT_ID,
-      contents: partsToMessageContents([...text, createAttachmentPart('previous-panel', 'a.png', 'receipt-1')]),
+      contents: partsToMessageContents([...text, createAttachmentPart('previous-panel', 'a.png', '1')]),
     }
     // 刷新时第一次请求在途：编辑区已清空，持久草稿仍归该请求所有。
     await saveThreadDraftParts(TEST_USER_ID, THREAD_ID, [], [], key)
@@ -684,7 +684,7 @@ describe('useAgentThreadController', () => {
     expect(result.current.draft).toEqual(text)
     expect(result.current.actionError).toBe('offline')
     expect(result.current.pendingMessage?.turnRequest).toEqual(request)
-    expect(request.contents).toContainEqual({ type: 'TEMP_ATTACHMENT', receiptId: 'receipt-1' })
+    expect(request.contents).toContainEqual({ type: 'TEMP_ATTACHMENT', receiptId: '1' })
     const expected = scenario === 'edited' ? [createTextPart('keep this edit')] : text
     if (scenario === 'edited') act(() => result.current.setDraft(expected))
     await act(() => result.current.retryPendingMessage())
@@ -1147,7 +1147,7 @@ describe('useAgentThreadController', () => {
                     role: 'USER',
                     contents: [{
                       type: 'resource',
-                      blobId: '1',
+                      fileToken: '00000000-0000-0000-0000-000000000001',
                       name: 'a.txt',
                       preview: 'p',
                     }],
@@ -1174,7 +1174,7 @@ describe('useAgentThreadController', () => {
       { type: 'TEXT', text: 'cancelled\n\n' },
       {
         type: 'RESOURCE',
-        blobId: '1',
+        fileToken: '00000000-0000-0000-0000-000000000001',
         name: 'a.txt',
         preview: 'p',
       },

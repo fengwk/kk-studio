@@ -1,8 +1,7 @@
-import { useContext, useEffect, useRef, useState } from 'react'
-import { fetchSessionResource } from '@/shared/api/resource-service'
+import { useEffect, useRef, useState } from 'react'
+import { fetchFile } from '@/shared/api/resource-service'
 import { useI18n } from '@/shared/i18n'
 import { LoadingSpinner } from '@/shared/ui/feedback/LoadingSpinner'
-import { ResourceSessionContext } from '@/shared/ui/markdown/ResourceUriContext'
 
 const FILE_RESOURCE_URI = /^resource:\/\/files\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/
 
@@ -12,24 +11,25 @@ export function ResourceUri({ uri, label, image = false }: {
   label?: string
   image?: boolean
 }) {
-  const sessionId = useContext(ResourceSessionContext)
   const { t } = useI18n()
   const match = FILE_RESOURCE_URI.exec(uri)
-  const resourceId = match?.[1]
-  if (resourceId == null || !sessionId) {
-    return <span className="md-resource-unavailable">{label ?? uri} — {t('ai.resource.unavailable')}</span>
+  const fileToken = match?.[1]
+  const displayLabel = label && !label.includes('resource://') && !(fileToken && label.includes(fileToken))
+    ? label
+    : t(image ? 'ai.resource.image' : 'ai.runtime.message.binaryPayload')
+  if (fileToken == null) {
+    return <span className="md-resource-unavailable">{displayLabel} — {t('ai.resource.unavailable')}</span>
   }
   return image
-    ? <ResourceImage key={`${sessionId}:${resourceId}`} sessionId={sessionId} resourceId={resourceId} label={label ?? t('ai.resource.image')} />
+    ? <ResourceImage key={fileToken} fileToken={fileToken} label={displayLabel} />
     : <ResourceLink
-        key={`${sessionId}:${resourceId}`}
-        sessionId={sessionId}
-        resourceId={resourceId}
-        label={label ?? uri}
+        key={fileToken}
+        fileToken={fileToken}
+        label={displayLabel}
       />
 }
 
-function ResourceImage({ sessionId, resourceId, label }: { sessionId: string; resourceId: string; label: string }) {
+function ResourceImage({ fileToken, label }: { fileToken: string; label: string }) {
   const { t } = useI18n()
   const [src, setSrc] = useState<string | null>(null)
   const [failed, setFailed] = useState(false)
@@ -37,7 +37,7 @@ function ResourceImage({ sessionId, resourceId, label }: { sessionId: string; re
     let active = true
     let objectUrl: string | null = null
     const controller = new AbortController()
-    void fetchSessionResource(sessionId, resourceId, false, controller.signal).then((blob) => {
+    void fetchFile(fileToken, false, controller.signal).then((blob) => {
       if (active) {
         objectUrl = URL.createObjectURL(blob)
         setSrc(objectUrl)
@@ -50,16 +50,15 @@ function ResourceImage({ sessionId, resourceId, label }: { sessionId: string; re
       controller.abort()
       if (objectUrl != null) URL.revokeObjectURL(objectUrl)
     }
-  }, [sessionId, resourceId])
+  }, [fileToken])
   if (failed) return <span role="status">{t('ai.resource.previewFailed')}</span>
   return src == null
     ? <LoadingSpinner label={t('ai.resource.loading')} />
     : <img src={src} alt={label} />
 }
 
-function ResourceLink({ sessionId, resourceId, label }: {
-  sessionId: string
-  resourceId: string
+function ResourceLink({ fileToken, label }: {
+  fileToken: string
   label: string
 }) {
   const { t } = useI18n()
@@ -85,7 +84,7 @@ function ResourceLink({ sessionId, resourceId, label }: {
     setError(false)
     if (!download) setPreview(null)
     try {
-      const blob = await fetchSessionResource(sessionId, resourceId, download, controller.signal)
+      const blob = await fetchFile(fileToken, download, controller.signal)
       if (controller.signal.aborted) return
       if (!download) {
         setPreview(blob)

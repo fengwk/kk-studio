@@ -572,7 +572,7 @@ describe('ThreadComposer and commands', () => {
       await user.click(screen.getByRole('button', { name: '发送消息' }))
       expect(onSubmit).toHaveBeenCalledTimes(1)
       expect(partsToMessageContents(onSubmit.mock.calls[0]![0] as ComposerPart[])).toEqual([
-        { type: 'TEMP_ATTACHMENT', receiptId: 'receipt-1' },
+        { type: 'TEMP_ATTACHMENT', receiptId: '1' },
       ])
     })
 
@@ -795,12 +795,12 @@ describe('ThreadComposer interactions', () => {
   it('recalls a queued resource-only message and resubmits its stable resource identity', async () => {
     const user = userEvent.setup()
     const onSubmit = vi.fn()
-    const blobId = '4060086272000000001'
+    const fileToken = '00000000-0000-0000-0000-000000000001'
     render(
       <InteractionComposer
         queuedUserMessages={[{
           text: '',
-          parts: [createResourcePart(blobId, 'queued.png')],
+          parts: [createResourcePart(fileToken, 'queued.png')],
         }]}
         onSubmit={onSubmit}
         onCommand={vi.fn()}
@@ -815,7 +815,7 @@ describe('ThreadComposer interactions', () => {
     await waitFor(() => expect(onSubmit).toHaveBeenCalled())
     const submitted = onSubmit.mock.calls[0]?.[0] as ComposerPart[]
     expect(partsToMessageContents(submitted)).toEqual([
-      { type: 'RESOURCE', blobId, name: 'queued.png' },
+      { type: 'RESOURCE', fileToken, name: 'queued.png' },
     ])
   })
 
@@ -1800,7 +1800,7 @@ describe('ThreadComposer edge interactions', () => {
     const onRemove = vi.fn()
     const upload: AttachmentUpload = {
       localId: 'local-1',
-      receiptId: 'receipt-1',
+      receiptId: '1',
       filename: 'orphan.txt',
       mediaType: 'text/plain',
       sizeBytes: 128,
@@ -1895,11 +1895,11 @@ describe('ThreadComposer edge interactions', () => {
     const payload = onSubmit.mock.calls[0]?.[0] as ComposerPart[]
     expect(payload[0]).toEqual(expect.objectContaining({ type: 'text', text: 'with file' }))
     expect(payload[1]).toEqual(
-      expect.objectContaining({ type: 'attachment', tempReceiptId: 'receipt-1', filename: 'b.txt' }),
+      expect.objectContaining({ type: 'attachment', tempReceiptId: '1', filename: 'b.txt' }),
     )
     expect(partsToMessageContents(payload)).toEqual([
       { type: 'TEXT', text: 'with file' },
-      { type: 'TEMP_ATTACHMENT', receiptId: 'receipt-1' },
+      { type: 'TEMP_ATTACHMENT', receiptId: '1' },
     ])
   })
 
@@ -2212,7 +2212,7 @@ describe('ThreadComposer attachment pills', () => {
     await waitFor(() => expect(onSubmit).toHaveBeenCalled())
     const sent = onSubmit.mock.calls[0]?.[0] as ComposerPart[]
     const receiptIds = sent.map((part) => (part.type === 'attachment' ? part.tempReceiptId : ''))
-    expect(receiptIds).toEqual(['receipt-1', 'receipt-2'])
+    expect(receiptIds).toEqual(['1', '2'])
   })
 
   it('gives identical-metadata files distinct handles without client dedup', async () => {
@@ -2265,7 +2265,7 @@ describe('ThreadComposer attachment pills', () => {
         onRoute?.('P2P')
         onProgress(0.42)
         await uploadGate
-        return { receiptId: 'temp-receipt-1', route: 'P2P' }
+        return { receiptId: '101', route: 'P2P' }
       },
     })
     render(<PillHarness tempUpload={tempUpload} onSubmit={onSubmit} />)
@@ -2284,10 +2284,10 @@ describe('ThreadComposer attachment pills', () => {
     expect(onSubmit).toHaveBeenCalled()
     const sent = onSubmit.mock.calls[0]?.[0] as ComposerPart[]
     expect(sent[0]).toEqual(expect.objectContaining({ type: 'text', text: 'look' }))
-    expect(sent[1]).toEqual(expect.objectContaining({ type: 'attachment', tempReceiptId: 'temp-receipt-1' }))
+    expect(sent[1]).toEqual(expect.objectContaining({ type: 'attachment', tempReceiptId: '101' }))
     expect(partsToMessageContents(sent)).toEqual([
       { type: 'TEXT', text: 'look' },
-      { type: 'TEMP_ATTACHMENT', receiptId: 'temp-receipt-1' },
+      { type: 'TEMP_ATTACHMENT', receiptId: '101' },
     ])
   })
 

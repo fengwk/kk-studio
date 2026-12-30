@@ -1,6 +1,6 @@
 import { cancelJob } from '@/shared/api/job-service'
 import { ToolWorkdirContext } from '../thread-panel/messages/ToolWorkdirContext'
-import { useCallback, useContext, type ReactNode } from 'react'
+import { useContext, type ReactNode } from 'react'
 import { ArchivedSpaceContext } from '../archived-space-context'
 import { AccountContext } from '@/features/account/account-context'
 import {
@@ -12,13 +12,11 @@ import {
 } from '@/features/thread/runtime/thread-panel'
 import {
   ResourceBlobUrlContext,
-  type ResourceBlobUrls,
 } from '@/features/thread/runtime/thread-panel/messages/ResourceBlobUrlContext'
-import { ResourceSessionContext } from '@/shared/ui/markdown/ResourceUriContext'
 import { LocalSubagentHost } from '@/features/thread/runtime/local-subagents/LocalSubagentHost'
 import { UnconfirmedExecutionsPanel } from '@/features/thread/runtime/panes/UnconfirmedExecutionsPanel'
 import type { ThreadProjection } from '@/features/thread/runtime/useThreadProjection'
-import { resolveSessionBlobUrls } from '@/shared/api/resource-service'
+import { resolveFileUrls } from '@/shared/api/resource-service'
 import { useI18n } from '@/shared/i18n'
 import { Button } from '@/shared/ui/controls/Button'
 import { type EnvironmentStatusIdentity } from '@/features/thread/runtime/thread-panel/thread-status-format'
@@ -190,11 +188,8 @@ export function ThreadPane({
     actionError: activity.actionError ?? null,
     onDismissActionError: activity.onDismissActionError,
   }
-  const sessionId = projection.sessionId || null
-  const resolveBlobUrls = useBlobUrlResolver(sessionId)
   return (
-    <ResourceSessionContext.Provider value={sessionId}>
-      <ResourceBlobUrlContext.Provider value={resolveBlobUrls}>
+    <ResourceBlobUrlContext.Provider value={resolveFileUrls}>
         <ToolWorkdirContext.Provider value={environment?.cwd}>
         <ToolCapabilityUpgradeContext.Provider value={environment?.capabilityEnvironments ?? []}>
         <LocalSubagentHost threadId={projection.threadId} version={projection.thread?.version}
@@ -223,17 +218,6 @@ export function ThreadPane({
         </LocalSubagentHost>
         </ToolCapabilityUpgradeContext.Provider>
         </ToolWorkdirContext.Provider>
-      </ResourceBlobUrlContext.Provider>
-    </ResourceSessionContext.Provider>
+    </ResourceBlobUrlContext.Provider>
   )
-}
-
-/** 面板保持 API 无关：RESOURCE blob URL 由本适配层在渲染期经当前 Session 解析。 */
-function useBlobUrlResolver(sessionId: string | null) {
-  return useCallback(async (blobId: string): Promise<ResourceBlobUrls> => {
-    if (!sessionId) {
-      throw new Error('session is not available')
-    }
-    return resolveSessionBlobUrls(sessionId, blobId)
-  }, [sessionId])
 }

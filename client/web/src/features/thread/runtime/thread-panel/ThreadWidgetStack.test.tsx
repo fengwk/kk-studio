@@ -29,7 +29,7 @@ describe('ThreadWidgetStack', () => {
   })
 
   it('renders pure and mixed queued resources in their original order', async () => {
-    const blobId = '4060086272000000001'
+    const fileToken = '00000000-0000-0000-0000-000000000001'
     const timeline = buildThreadTimeline(
       [],
       [{
@@ -45,7 +45,7 @@ describe('ThreadWidgetStack', () => {
               { type: 'text', text: 'before' },
               {
                 type: 'resource',
-                blobId,
+                fileToken,
                 name: 'asset.png',
                 mediaType: 'image/png',
               },
@@ -71,7 +71,7 @@ describe('ThreadWidgetStack', () => {
 
     expect(await screen.findByRole('img', { name: 'asset.png' })).toHaveAttribute(
       'src',
-      `https://media.test/preview/${blobId}`,
+      `https://media.test/preview/${fileToken}`,
     )
     expect(screen.queryByText('资源不可用')).toBeNull()
     const content = screen.getByText('排队中').closest('li')?.querySelector('.thread-input-queue-content')

@@ -194,8 +194,8 @@ describe('HTTP client', () => {
     expect(await request('GET /api/platform/environments/{environmentId}/uninstall-script' as never, {
       path: { environmentId: 'env-1' }, query: { os: 'linux' },
     } as never)).toBe('script')
-    const blob = await request('GET /api/harness/sessions/{sessionId}/resources/{resourceId}', {
-      path: { sessionId: 's', resourceId: 'r' }, query: { download: true },
+    const blob = await request('GET /api/harness/files', {
+      query: { fileToken: '12345678-1234-1234-1234-123456789abc', download: true },
     })
     expect(await blob.text()).toBe('bytes')
   })
@@ -230,8 +230,8 @@ describe('HTTP client', () => {
       .mockResolvedValueOnce(new Response(null, { status: 205 }))
       .mockResolvedValueOnce(new Response(null, { status: 200, headers: { 'Content-Length': '0' } }))
     vi.stubGlobal('fetch', transport)
-    const blob = await request('GET /api/chat-spaces/{spaceId}/sessions/{sessionId}/blobs/{blobId}/download', {
-      path: { spaceId: 's', sessionId: 't', blobId: 'b' },
+    const blob = await request('GET /api/chat-spaces/{spaceId}/sessions/{sessionId}/temp-attachments/{receiptId}/archive/download', {
+      path: { spaceId: '1', sessionId: '2', receiptId: '3' },
     })
     expect(blob).toBeInstanceOf(Blob)
     expect(blob.size).toBe(0)

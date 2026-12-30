@@ -12,7 +12,7 @@ import { daemonConnections, RegrantRequiredError } from '@/platform/mux/daemon-c
 import type { MuxStream } from '@/platform/mux/session'
 
 const text = (value: string) => ({ type: 'text' as const, text: value })
-const image = (name: string) => ({ type: 'resource' as const, blobId: name, name, mediaType: 'image/png' })
+const image = (name: string) => ({ type: 'resource' as const, fileToken: '00000000-0000-0000-0000-000000000001', name, mediaType: 'image/png' })
 
 function message(contents: Record<string, unknown>[]) {
   const timeline = buildThreadTimeline([{
@@ -32,6 +32,15 @@ function message(contents: Record<string, unknown>[]) {
 }
 
 describe('UserMessageBlock ordered contents', () => {
+  it('offers actions for a shared file in plain user text without the source session', () => {
+    const token = '12345678-1234-1234-1234-123456789abc'
+    const { container } = render(<UserMessageBlock message={message([text(`查看 resource://files/${token}。`)])} />)
+    expect(screen.getByRole('button', { name: '预览' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '下载' })).toBeEnabled()
+    expect(container).not.toHaveTextContent(token)
+    expect(container).toHaveTextContent('。')
+  })
+
   // 从持久消息投影到实际 DOM，确保不是只在组件 mock 中保留顺序。
   it.each([
     [text('这是啥'), image('a.png'), text('老鼠么')],
@@ -42,9 +51,9 @@ describe('UserMessageBlock ordered contents', () => {
   ])('preserves content order for %j', async (...contents) => {
     const projected = message(contents)
     const { container, unmount } = render(
-      <ResourceBlobUrlContext.Provider value={async (blobId) => ({
-        original: `https://media.test/${blobId}`,
-        preview: `https://media.test/preview/${blobId}`,
+      <ResourceBlobUrlContext.Provider value={async (fileToken) => ({
+        original: `https://media.test/${fileToken}`,
+        preview: `https://media.test/preview/${fileToken}`,
         mediaType: 'image/png',
       })}>
         <UserMessageBlock message={projected} />

@@ -36,7 +36,7 @@ import { hasMessageContent } from '@/features/thread/composer/composer-parts'
 import type { PaneRendererProps } from '@/features/chat-space/pane-target'
 import { chatSpaceTreeQuery } from '@/features/chat-space/chat-space-tree-query'
 import { chatSpaceEnvironmentsQuery, chatSpaceKeys, threadMergeQuery, threadWorkspaceQuery } from '@/features/chat-space/queries'
-import { ApiError, isNotFoundError, request } from '@/shared/api/client'
+import { ApiError, executeFetch, isNotFoundError, request, url } from '@/shared/api/client'
 import type { ChatSpaceTreeDTO } from '@/shared/api/generated/contracts'
 import { threadEnvironmentCapabilityState } from '@/features/thread/runtime/thread-environment-capabilities'
 import { useApplicationEvents } from '@/platform/app-events'
@@ -86,8 +86,10 @@ function LoadedPane(props: Props) {
     async readArchive(receiptId: string, signal: AbortSignal) {
       const { blobId } = await request('GET /api/chat-spaces/{spaceId}/sessions/{sessionId}/temp-attachments/{receiptId}/archive',
         { path: { spaceId: chatSpaceId, sessionId, receiptId } }, { signal })
-      return blobId ? request('GET /api/chat-spaces/{spaceId}/sessions/{sessionId}/blobs/{blobId}/download',
-        { path: { spaceId: chatSpaceId, sessionId, blobId } }, { signal }) : null
+      if (!blobId) return null
+      const download = url('GET /api/chat-spaces/{spaceId}/sessions/{sessionId}/temp-attachments/{receiptId}/archive/download',
+        { path: { spaceId: chatSpaceId, sessionId, receiptId } })
+      return executeFetch<Blob>(download, { signal, responseType: 'blob' })
     },
   } : null, [events, chatSpaceId, sessionId])
   const rootRef = useRef<HTMLDivElement>(null)

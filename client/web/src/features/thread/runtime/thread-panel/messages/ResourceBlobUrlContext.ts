@@ -16,5 +16,5 @@ export interface ResourceBlobUrls {
  * 原件解析失败时 reject，由消费方显示不可用提示。
  */
 export const ResourceBlobUrlContext = createContext<
-  ((blobId: string) => Promise<ResourceBlobUrls>) | null
+  ((fileToken: string, options: { signal: AbortSignal }) => Promise<ResourceBlobUrls>) | null
 >(null)
