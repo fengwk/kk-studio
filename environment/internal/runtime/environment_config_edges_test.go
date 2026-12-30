@@ -18,14 +18,21 @@ func TestEnvironmentConfigConstructorAndSubmitEdges(t *testing.T) {
 	if _, err := NewEnvironmentConfigRuntime(EnvironmentConfigOptions{Initial: initial}); err == nil {
 		t.Fatal("constructor accepted missing preparer")
 	}
+	missingID := initial
+	missingID.EnvironmentID = 0
+	if _, err := NewEnvironmentConfigRuntime(EnvironmentConfigOptions{Initial: missingID, Prepare: (&testConfigurationPreparer{}).prepare}); err == nil {
+		t.Fatal("constructor accepted zero environment ID")
+	}
 	missingPath := initial
-	missingPath.EnvironmentID = 0
+	missingPath.ConfigPath = ""
 	if _, err := NewEnvironmentConfigRuntime(EnvironmentConfigOptions{Initial: missingPath, Prepare: (&testConfigurationPreparer{}).prepare}); err == nil {
 		t.Fatal("constructor accepted missing cache path")
 	}
 	// Hold the worker in Prepare so a cancelled caller cannot also observe a settled result.
 	preparer := &testConfigurationPreparer{release: make(chan struct{})}
 	manager := newTestEnvironmentConfigRuntime(t, initial, preparer.prepare, &testCacheWriter{})
+	defer manager.Close()
+	defer close(preparer.release)
 	if result, err := manager.Submit(context.Background(), 2, nil); err != nil || result.Kind != ConfigFailed || result.Field != "config" {
 		t.Fatalf("nil configuration result = %+v, %v", result, err)
 	}
@@ -37,8 +44,6 @@ func TestEnvironmentConfigConstructorAndSubmitEdges(t *testing.T) {
 	if _, err := manager.Submit(ctx, 1, initial.ProtocolConfiguration()); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled submission error = %v", err)
 	}
-	close(preparer.release)
-	manager.Close()
 }
 
 // Rejects an unresolved cached Bash executable before online resource preparation.

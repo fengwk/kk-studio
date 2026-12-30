@@ -15,6 +15,8 @@ func TestRuntimeIDECommandInFlightLimit(t *testing.T) {
 	options := runtimeOptionsForTest(t)
 	options.IDE = ide
 	r, connection := newReadyRuntimeForTest(t, options)
+	defer r.ideWG.Wait()
+	defer close(ide.release)
 	for index := 1; index <= maxInFlightIDECommands; index++ {
 		if err := r.handle(context.Background(), ideCommandFrame(index, protocol.IdeAction_LIST_VIEWS, nil)); err != nil {
 			t.Fatalf("accept IDE command %d: %v", index, err)
@@ -27,22 +29,22 @@ func TestRuntimeIDECommandInFlightLimit(t *testing.T) {
 			t.Fatal("admitted IDE commands did not start")
 		}
 	}
-	if err := r.handle(context.Background(), ideCommandFrame(maxInFlightIDECommands+1, protocol.IdeAction_LIST_VIEWS, nil)); err != nil {
+	overflow := ideCommandFrame(maxInFlightIDECommands+1, protocol.IdeAction_LIST_VIEWS, nil)
+	if err := r.handle(context.Background(), overflow); err != nil {
 		t.Fatal(err)
 	}
-	connection.waitFor(t, func(frames []*protocol.Envelope) bool {
-		for _, frame := range frames {
-			if frame.MessageType == protocol.MessageType_IDE_RESULT && frame.GetIdeResult().GetCode() == "BUSY" && frame.GetIdeResult().GetMessage() == "too many in-flight IDE commands" {
-				return true
-			}
+	frames := connection.frames()
+	if countFrames(frames, protocol.MessageType_IDE_RESULT) != 1 {
+		t.Fatalf("expected only one IDE result while admitted commands are blocked: %v", frames)
+	}
+	for _, frame := range frames {
+		if frame.MessageType == protocol.MessageType_IDE_RESULT && (frame.GetInvocationId() != overflow.GetInvocationId() || frame.GetIdeResult().GetCode() != "BUSY" || frame.GetIdeResult().GetMessage() != "too many in-flight IDE commands") {
+			t.Fatalf("unexpected overflow receipt: %v", frame)
 		}
-		return false
-	})
+	}
 	if got := ide.calls.Load(); got != maxInFlightIDECommands {
 		t.Fatalf("executed commands at capacity = %d, want %d", got, maxInFlightIDECommands)
 	}
-	close(ide.release)
-	r.ideWG.Wait()
 }
 
 // RELEASE_CONNECTION ingress waits for every earlier OPEN on the same physical event connection.

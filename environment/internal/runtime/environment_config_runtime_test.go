@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/fengwk/kk-studio/environment/internal/config"
@@ -25,9 +26,7 @@ func TestEnvironmentConfigInitialVersionZeroReplacesFreshBaseline(t *testing.T) 
 		t.Fatal(err)
 	}
 	defer manager.Close()
-	waitCtx, cancelWait := context.WithTimeout(context.Background(), 10*time.Millisecond)
-	defer cancelWait()
-	if _, err := manager.AwaitSettled(waitCtx, 0); err == nil {
+	if manager.HasAppliedConfiguration() {
 		t.Fatal("local baseline was mistaken for a settled control revision")
 	}
 
@@ -41,61 +40,55 @@ func TestEnvironmentConfigInitialVersionZeroReplacesFreshBaseline(t *testing.T) 
 	if !manager.HasAppliedConfiguration() || manager.Current().ConfigVersion != 0 {
 		t.Fatalf("version-zero snapshot was not initialized: %+v", manager.Current())
 	}
-	if current, err := manager.AwaitSettled(context.Background(), 0); err != nil || current.ConfigVersion != 0 {
-		t.Fatalf("settled version zero configuration = %+v, %v", current, err)
-	}
 	if len(manager.Current().ProtocolConfiguration().ProtoReflect().GetUnknown()) != 0 {
 		t.Fatal("applied foundation configuration contains unknown state")
 	}
 }
 
-func TestEnvironmentConfigAwaitSettledWaitsForApplyAndUsesPreviousOnFailure(t *testing.T) {
-	initial := initialRuntimeConfig(t)
-	preparer := &testConfigurationPreparer{started: make(chan struct{}), release: make(chan struct{})}
-	manager := newTestEnvironmentConfigRuntime(t, initial, preparer.prepare)
-	defer manager.Close()
-	wire := initial.ProtocolConfiguration()
-	wire.ProxyUrl = stringPtr("http://new-proxy.example:8080")
-	submitted := make(chan error, 1)
-	go func() {
-		_, err := manager.Submit(context.Background(), 2, wire)
-		submitted <- err
-	}()
-	<-preparer.started
-	awaited := make(chan config.DaemonConfig, 1)
-	go func() {
-		current, err := manager.AwaitSettled(context.Background(), 2)
-		if err != nil {
-			awaited <- config.DaemonConfig{}
-			return
+func TestEnvironmentConfigCoalescesConcurrentSubmissions(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		initial := initialRuntimeConfig(t)
+		preparer := &testConfigurationPreparer{release: make(chan struct{})}
+		manager := newTestEnvironmentConfigRuntime(t, initial, preparer.prepare)
+		defer manager.Close()
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		wire := initial.ProtocolConfiguration()
+		wire.ProxyUrl = stringPtr("http://new-proxy.example:8080")
+		results := make(chan ConfigApplyResult, 2)
+		for range 2 {
+			go func() {
+				result, err := manager.Submit(ctx, 2, wire)
+				if err != nil {
+					t.Error(err)
+				}
+				results <- result
+			}()
+			synctest.Wait()
 		}
-		awaited <- current
-	}()
-	select {
-	case current := <-awaited:
-		t.Fatalf("await returned before foundation settlement: %+v", current)
-	case <-time.After(20 * time.Millisecond):
-	}
-	close(preparer.release)
-	if err := <-submitted; err != nil {
-		t.Fatal(err)
-	}
-	if current := <-awaited; current.ConfigVersion != 2 || current.ProxyURL == nil || *current.ProxyURL != "http://new-proxy.example:8080" {
-		t.Fatalf("awaited accepted configuration = %+v", current)
-	}
-
-	failed := initial.ProtocolConfiguration()
-	failed.BashExecutable = stringPtr(" ")
-	if _, err := manager.Submit(context.Background(), 3, failed); err != nil {
-		t.Fatal(err)
-	}
-	current, err := manager.AwaitSettled(context.Background(), 3)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if current.ConfigVersion != 2 || current.ProxyURL == nil || *current.ProxyURL != "http://new-proxy.example:8080" {
-		t.Fatalf("failed foundation did not retain previous accepted configuration: %+v", current)
-	}
+		prepared, early := len(preparer.previous), len(results)
+		close(preparer.release)
+		synctest.Wait()
+		if prepared != 1 || early != 0 || len(preparer.previous) != 1 || len(results) != 2 {
+			t.Fatalf("prepare=%d -> %d results=%d -> %d", prepared, len(preparer.previous), early, len(results))
+		}
+		for range 2 {
+			result := <-results
+			if result.Kind != ConfigApplied || result.Config.ConfigVersion != 2 || result.Config.ProxyURL == nil || *result.Config.ProxyURL != wire.GetProxyUrl() {
+				t.Fatalf("submission result=%+v", result)
+			}
+		}
+		accepted := manager.Current()
+		failed := accepted.ProtocolConfiguration()
+		failed.BashExecutable = stringPtr(" ")
+		if result, err := manager.Submit(ctx, 3, failed); err != nil || result.Kind != ConfigFailed {
+			t.Fatalf("failed submission=%+v, %v", result, err)
+		}
+		current := manager.Current()
+		if current.ConfigVersion != 2 || current.ProxyURL == nil || *current.ProxyURL != "http://new-proxy.example:8080" {
+			t.Fatalf("failed foundation did not retain previous accepted configuration: %+v", current)
+		}
+	})
 }
 
 // Keeps the session CONNECTING after initial validation failure and becomes READY after a repaired snapshot.
