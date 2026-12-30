@@ -79,7 +79,14 @@ const INVENTORY: ConfigSyncItem[] = [
   { kind: 'plugins', name: 'offline-alpha', dependencies: [] },
 ]
 
-configSyncService.getInventory = async () => ({ items: INVENTORY })
+let failNextInventory = new URLSearchParams(window.location.search).has('failInventory')
+configSyncService.getInventory = async () => {
+  if (failNextInventory) {
+    failNextInventory = false
+    throw new Error('test inventory is unavailable')
+  }
+  return { items: INVENTORY }
+}
 configSyncService.exportConfig = async (items) => {
   window.__syncExportRequest = items
   return { yaml: 'format: kk-studio-user-config-v1\nproviders: []\n' }

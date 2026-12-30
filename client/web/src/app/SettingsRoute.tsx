@@ -92,7 +92,7 @@ export function SettingsRoute({ reloadPage = () => window.location.reload() }: {
   else if (section === 'users') content = <UsersPage />
   else if (section === 'plugins') content = <PluginsTab />
   else if (section === 'sync') content = <SyncTab />
-  else if (error) content = <div className="settings-error-state"><StateBlock title={error} tone="danger" /><Button onClick={editor.retryLoad}>{t('settings.retry')}</Button></div>
+  else if (error) content = <StateBlock title={error} tone="danger" action={<Button onClick={editor.retryLoad}>{t('settings.retry')}</Button>} />
   else if (section === 'general') content = <section className="settings-card settings-deployment">
     <header className="settings-card-header"><h2>{t('settings.about.title')}</h2></header>
     <dl><div><dt>{t('settings.about.version')}</dt><dd>{version}</dd></div>
@@ -125,7 +125,7 @@ export function SettingsRoute({ reloadPage = () => window.location.reload() }: {
     <section key={section} className="settings-route-content" aria-label={t('settings.content')}>
       <div className="settings-page-frame" data-inventory={(hasResourceHeading || section === 'plugins' || section === 'users') || undefined}>
         {!hasResourceHeading && current && <PageHeading title={current.label} />}
-        {section === 'preferences' && admin && error && <div className="settings-error-state"><StateBlock title={error} tone="danger" /><Button onClick={editor.retryLoad}>{t('settings.retry')}</Button></div>}
+        {section === 'preferences' && admin && error && <StateBlock title={error} tone="danger" action={<Button onClick={editor.retryLoad}>{t('settings.retry')}</Button>} />}
         {content}
       </div>
     </section>

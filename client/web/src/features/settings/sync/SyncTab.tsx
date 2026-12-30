@@ -151,17 +151,20 @@ export function SyncTab() {
         <LoadingIndicator label={t('settings.sync.loading')} />
       ) : null}
       {inventoryQuery.isError ? (
-        <div className="settings-error-state">
-          <StateBlock title={t('settings.sync.loadFailed')} tone="danger" />
-          <Button
-            variant="secondary"
-            onClick={() => {
-              void inventoryQuery.refetch()
-            }}
-          >
-            {t('settings.sync.retry')}
-          </Button>
-        </div>
+        <StateBlock
+          title={t('settings.sync.loadFailed')}
+          tone="danger"
+          action={(
+            <Button
+              variant="secondary"
+              onClick={() => {
+                void inventoryQuery.refetch()
+              }}
+            >
+              {t('settings.sync.retry')}
+            </Button>
+          )}
+        />
       ) : null}
 
       {exportOpen ? (

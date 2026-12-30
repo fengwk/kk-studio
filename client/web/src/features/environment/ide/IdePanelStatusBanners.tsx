@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { IDE_CAPABILITY_DISABLED } from './ide-failure'
+import { IDE_CAPABILITY_DISABLED, ideErrorMessageKey } from './ide-failure'
 import { Button } from '@/shared/ui/controls/Button'
 import { useI18n, type TranslationKey } from '@/shared/i18n'
 import type { ApplicationEventConnectionState } from '@/platform/app-events/connection'
@@ -82,10 +82,12 @@ export function IdePanelStatusBanners({
 }: IdePanelStatusBannersProps) {
   const { t } = useI18n()
   const capabilityDisabled = claimError === IDE_CAPABILITY_DISABLED
+  const claimErrorKey = ideErrorMessageKey(claimError)
+  const storageClaimError = selectedView?.status === 'error' && claimErrorKey === 'ai.ide.storageUnavailable'
 
   return (
     <>
-      {storageUnavailable ? (
+      {storageUnavailable && !storageClaimError ? (
         <div className="ide-panel-warning-banner" role="status" data-testid="ide-storage-unavailable">
           {t('ai.ide.storageUnavailable')}
         </div>
@@ -140,13 +142,9 @@ export function IdePanelStatusBanners({
       {capabilityDisabled || selectedView?.status === 'error' ? (
         <div className="ide-panel-error-banner" role="alert" data-testid={capabilityDisabled ? 'ide-capability-disabled' : 'ide-error-banner'}>
           <span>
-            {capabilityDisabled ? t(capabilityAction == null ? 'ai.ide.capabilityDisabledShared' : 'ai.ide.capabilityDisabled') : claimError === 'IDE_CLOSING'
-              ? t('ai.ide.cleanupPending')
-              : claimError === 'CHAT_SPACE_ACCESS_REVOKED'
-                  ? t('ai.ide.chatSpaceAccessRevoked')
-                  : claimError === 'IDE_ORIGIN_UNAVAILABLE'
-                    ? t('ai.ide.originUnavailable')
-                    : claimError || t('ai.ide.error')}
+            {capabilityDisabled
+              ? t(capabilityAction == null ? 'ai.ide.capabilityDisabledShared' : 'ai.ide.capabilityDisabled')
+              : claimErrorKey ? t(claimErrorKey) : claimError}
           </span>
           {capabilityDisabled ? capabilityAction : (
             <Button

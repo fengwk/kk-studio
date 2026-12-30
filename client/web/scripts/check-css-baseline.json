@@ -1,7 +1,4 @@
 {
-  "src/features/catalog/ai-console-resource-editor.css": {
-    "spacing": 2
-  },
   "src/features/catalog/ai-model-catalog-picker.css": {
     "spacing": 9
   },
@@ -12,27 +9,21 @@
     "spacing": 2
   },
   "src/features/catalog/ai-pricing.css": {
-    "spacing": 9
+    "spacing": 2
   },
   "src/features/catalog/capability-picker.css": {
-    "spacing": 15,
+    "spacing": 6,
     "box-shadow": 1
   },
   "src/features/catalog/catalog-form-layout.css": {
-    "spacing": 10,
+    "spacing": 5,
     "box-shadow": 1
-  },
-  "src/features/environment/environment-config.css": {
-    "spacing": 1
-  },
-  "src/features/environment/environment-install.css": {
-    "spacing": 2
   },
   "src/features/environment/environment-management.css": {
     "spacing": 18
   },
   "src/features/environment/environment-page.css": {
-    "spacing": 4
+    "spacing": 3
   },
   "src/features/extensions/plugin-config.css": {
     "spacing": 1
@@ -44,15 +35,13 @@
     "spacing": 9
   },
   "src/features/settings/settings.css": {
-    "spacing": 35
+    "spacing": 23
   },
   "src/features/thread/composer/attachment-strip.css": {
     "spacing": 6
   },
   "src/features/thread/runtime/interactions/interaction-card-content.css": {
-    "spacing": 30,
-    "box-shadow": 1,
-    "outline": 1
+    "spacing": 15
   },
   "src/features/thread/runtime/interactions/interaction-owner-source.css": {
     "spacing": 1,
@@ -68,10 +57,6 @@
   "src/features/thread/runtime/panes/root-thread-control-area.css": {
     "spacing": 10
   },
-  "src/features/thread/runtime/panes/subagent-tree-panel.css": {
-    "spacing": 3,
-    "outline": 2
-  },
   "src/features/thread/runtime/panes/unconfirmed-executions.css": {
     "spacing": 7
   },
@@ -79,7 +64,7 @@
     "spacing": 3
   },
   "src/features/thread/runtime/thread-panel/messages/message-blocks.css": {
-    "spacing": 5,
+    "spacing": 3,
     "important": 4
   },
   "src/features/thread/runtime/thread-panel/messages/resource-attachments.css": {
@@ -94,14 +79,14 @@
     "outline": 4
   },
   "src/features/thread/runtime/thread-panel/messages/tool-card.css": {
-    "spacing": 25,
+    "spacing": 24,
     "outline": 10
   },
   "src/features/thread/runtime/thread-panel/thread-command-palette.css": {
     "spacing": 6
   },
   "src/features/thread/runtime/thread-panel/thread-composer-controls.css": {
-    "spacing": 10,
+    "spacing": 8,
     "outline": 1
   },
   "src/features/thread/runtime/thread-panel/thread-composer.css": {
@@ -109,18 +94,12 @@
     "important": 1
   },
   "src/features/thread/runtime/thread-panel/thread-conversation.css": {
-    "spacing": 50,
+    "spacing": 30,
     "outline": 1,
     "transition-all": 1
   },
   "src/features/thread/runtime/thread-panel/thread-error-panel.css": {
     "spacing": 4
-  },
-  "src/features/thread/runtime/thread-panel/thread-interaction-panel.css": {
-    "spacing": 6
-  },
-  "src/features/thread/runtime/thread-panel/thread-shortcuts-panel.css": {
-    "spacing": 2
   },
   "src/features/thread/runtime/thread-panel/thread-status-footer.css": {
     "spacing": 1
@@ -135,13 +114,10 @@
     "spacing": 2
   },
   "src/shared/ui/cards/cards.css": {
-    "spacing": 10
+    "spacing": 8
   },
   "src/shared/ui/feedback/feedback.css": {
     "spacing": 4
-  },
-  "src/shared/ui/layout/layout.css": {
-    "spacing": 1
   },
   "src/shared/ui/markdown/code-block.css": {
     "spacing": 2,
@@ -157,11 +133,11 @@
     "spacing": 2
   },
   "src/shared/ui/overlays/overlays.css": {
-    "spacing": 10
+    "spacing": 5
   },
   "src/styles.css": {
-    "spacing": 29,
-    "box-shadow": 2,
+    "spacing": 18,
+    "box-shadow": 1,
     "important": 2
   }
 }
