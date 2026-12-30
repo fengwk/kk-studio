@@ -5,21 +5,21 @@ import path from 'node:path'
 import test from 'node:test'
 
 import { CASES, WRITE_PROOF_META, WRITE_PROOF_PATH } from '../matrix.mjs'
+import { extractDurableTrace } from '../policy.mjs'
 import { main, reassessResult } from '../reassess-agent-run.mjs'
+import { assessCompletedAnswer } from '../run-agent-matrix.mjs'
 
 const repair = CASES.find((testCase) => testCase.id === 'm27-pi-repair')
 
-test('offline reassessment accepts an intact case-local absolute write path', () => {
-  const previous = {
-    status: 'fail',
-    failureCategory: 'model',
-    error: 'prior result rejected the write path',
-    errorDetails: null,
-    turnStarted: true,
-    tests: { precheck: 'expected-fail-confirmed', postcheck: 'pass', diffCheck: 'pass' },
-  }
+const acceptedAnswer = 'Fixed duplicate compaction handling; test/session-manager/build-context.test.ts passed.'
+const priorFailure = (error, failureCategory = 'model') => ({
+  status: 'fail', failureCategory, error, errorDetails: null, turnStarted: true,
+  tests: { precheck: 'expected-fail-confirmed', postcheck: 'pass', diffCheck: 'pass' },
+})
+
+function repairTrace(finalText) {
   const toolNames = ['find', 'grep', 'read', 'edit', 'shell', 'write']
-  const trace = {
+  return {
     events: [
       ...toolNames.map((toolName, index) => ({
         kind: 'tool_call',
@@ -41,15 +41,46 @@ test('offline reassessment accepts an intact case-local absolute write path', ()
         result: { error: false },
       },
     ],
-    finalText:
-      'Fixed duplicate compaction handling; test/session-manager/build-context.test.ts passed.',
+    finalText,
   }
+}
 
-  const reassessed = reassessResult(repair, previous, trace)
+test('offline reassessment accepts an intact case-local write and retains facts beyond the text preview', () => {
+  const entries = [{ entryId: '1', entryType: 'MESSAGE', payload: { message: {
+    role: 'ASSISTANT', contents: [{ type: 'text', text: `${'Context. '.repeat(160)}${acceptedAnswer}` }],
+  } } }]
+  const { finalText, finalTextSummary } = extractDurableTrace(entries)
+  assert.doesNotMatch(finalTextSummary, /build-context\.test\.ts/)
+  const trace = repairTrace(finalTextSummary)
+  trace.answerOracle = assessCompletedAnswer(repair, entries, finalText)
+
+  const reassessed = reassessResult(repair, priorFailure('prior result rejected the write path'), trace)
 
   assert.equal(reassessed.status, 'pass')
   assert.equal(reassessed.failureCategory, null)
   assert.equal(reassessed.error, null)
+})
+
+test('a passing-looking trace cannot replace assistant errors, timeouts, or a legacy verdict', () => {
+  const assistantError = 'synthetic assistant failure'
+  assert.throws(() => assessCompletedAnswer(repair, [
+    { entryType: 'ASSISTANT_ERROR', payload: { error: { message: assistantError } } },
+  ], acceptedAnswer), { category: 'model', message: assistantError })
+  const trace = repairTrace(acceptedAnswer)
+  for (const previous of [priorFailure(assistantError), priorFailure('model turn did not become quiescent')]) {
+    assert.deepEqual(reassessResult(repair, previous, trace), previous)
+  }
+  const legacyPass = { ...priorFailure(null), status: 'pass', failureCategory: null }
+  assert.deepEqual(reassessResult(repair, legacyPass, repairTrace('truncated preview')), legacyPass)
+})
+
+test('offline reassessment preserves a negative full-answer verdict', () => {
+  const trace = repairTrace('The change is ready.')
+  trace.answerOracle = assessCompletedAnswer(repair, [], trace.finalText)
+  const result = reassessResult(repair, priorFailure('prior tool policy failed'), trace)
+  assert.equal(result.status, 'fail')
+  assert.equal(result.failureCategory, 'oracle')
+  assert.match(result.error, /missing required facts/)
 })
 
 test('offline reassessment exits nonzero when the reassessed matrix still fails', () => {
@@ -105,6 +136,7 @@ test('offline reassessment exits nonzero when the reassessed matrix still fails'
       events: [],
       writeDiagnostics: [],
       finalText: '',
+      answerOracle: assessCompletedAnswer(repair, [], ''),
     })
 
     assert.equal(main([runId, '--report-root', reportRoot]), 1)

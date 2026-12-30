@@ -200,7 +200,8 @@ if [ "$DISTRIBUTED" = "true" ]; then
   }
   trap cleanup_distributed EXIT
   NODE_EXTRA_CA_CERTS=$("$DISTRIBUTED_RUNNER" tls-ca)
-  export NODE_EXTRA_CA_CERTS
+  STACK_TLS_DIR=${NODE_EXTRA_CA_CERTS%/*}
+  export NODE_EXTRA_CA_CERTS STACK_TLS_DIR
 fi
 
 RESULTS_ARGS=()

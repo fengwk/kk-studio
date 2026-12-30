@@ -98,7 +98,8 @@ stack_check_local_docker() { :; }
 stack_config_quiet() { :; }
 stack_create_tls() { echo 'simulated startup failure' >&2; exit 41; }
 `)
-  for (const name of ['studio-auth.sh', 'stack-bind.sh']) writeFileSync(path.join(e2e, 'lib', name), '')
+  writeFileSync(path.join(e2e, 'lib/studio-auth.sh'), '')
+  writeFileSync(path.join(e2e, 'lib/stack-bind.sh'), 'stack_tls_path() { export STACK_TLS_DIR="$FAKE_SOURCE/tls"; }\n')
   writeFileSync(path.join(root, 'docker'), `#!/usr/bin/env bash
 set -eu
 case "$1 $2" in
@@ -226,10 +227,46 @@ test('test intent: apps share the database and storage and use separate internal
   assert.ok(!COMPOSE.includes('app-b-db'))
 })
 
-test('test intent: each daemon has only its private workspace and mounted CA trust', () => {
+test('distributed TLS binds require an explicit directory and never create missing sources', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'distributed-tls-config-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const env = {
+    PATH: process.env.PATH,
+    HOME: root,
+    DOCKER_CONFIG: root,
+    DOCKER_HOST: `unix://${root}/unused.sock`,
+  }
+  if (spawnSync('docker', ['compose', 'version'], { env }).status !== 0) {
+    return t.skip('docker compose is not available')
+  }
+  const args = ['compose', '--env-file', '/dev/null', '-f',
+    path.join(REPOSITORY_ROOT, 'deploy/distributed/compose.yaml'), 'config', '--format', 'json']
+  const config = (vars) => spawnSync('docker', args, { env: { ...env, ...vars }, encoding: 'utf8' })
+  for (const vars of [{}, { STACK_TLS_DIR: '' }]) {
+    const missing = config(vars)
+    assert.notEqual(missing.status, 0)
+    assert.match(missing.stderr, /required variable STACK_TLS_DIR/)
+  }
+  const tlsDir = path.join(root, 'tls')
+  const configured = config({ STACK_TLS_DIR: tlsDir })
+  assert.equal(configured.status, 0, configured.stderr)
+  const { services } = JSON.parse(configured.stdout)
+  for (const [service, files] of Object.entries({
+    'app-a': ['truststore.p12'], 'app-b': ['truststore.p12'],
+    'daemon-a': ['ca.crt'], 'daemon-b': ['ca.crt'], 'daemon-c': ['ca.crt'],
+    'daemon-ingress': ['server.crt', 'server.key'],
+  })) {
+    const mounts = services[service].volumes.filter(({ target }) => target.startsWith('/tls/'))
+    assert.deepEqual(mounts, files.map((file) => ({
+      type: 'bind', source: path.join(tlsDir, file), target: `/tls/${file}`, read_only: true,
+      bind: { create_host_path: false },
+    })), service)
+  }
+})
+
+test('test intent: each daemon has only its private workspace and configured CA trust', () => {
   for (const suffix of ['a', 'b', 'c']) {
     assert.ok(COMPOSE.includes(`daemon-workspace-${suffix}:/workspace`))
-    assert.ok(COMPOSE.includes(':/tls/ca.crt:ro'))
   }
   assert.ok(COMPOSE.includes('chmod 700 /workspace-a/.kk-studio /workspace-b/.kk-studio /workspace-c/.kk-studio'))
   assert.ok(COMPOSE.includes('${DISTRIBUTED_DAEMON_UID:-10001}:${DISTRIBUTED_DAEMON_GID:-10001}'))

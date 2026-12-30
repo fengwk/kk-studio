@@ -347,9 +347,12 @@ async function executeCase({ ctx, docker, runDir, testCase, agent, daemonEnv, en
         result.toolCounts = countTools(result.toolOrder)
 
         if (!primaryError) {
-          assertNoAssistantError(latestSnapshot.entries)
+          const answerOracle = assessCompletedAnswer(testCase, latestSnapshot.entries, traceData.finalText)
+          artifacts.trace.answerOracle = answerOracle
           validateToolPolicy(testCase, traceData)
-          validateAnswerOracle(testCase, traceData.finalText)
+          if (answerOracle.status === 'fail') {
+            throw new ReliabilityError(answerOracle.category, answerOracle.message)
+          }
         }
       } catch (error) {
         primaryError ??= normalizeError(error, 'oracle')
@@ -648,6 +651,18 @@ export function assertThreadSettings(thread, threadId, testCase, agent) {
       === 'agentId,agentName,driver,execution,modelName,variant',
     `Thread branch settings shape mismatch: ${JSON.stringify(thread.branchSettings)}`,
   )
+}
+
+// Preserve only the oracle verdict on the full answer, not the full model output.
+export function assessCompletedAnswer(testCase, entries, finalText) {
+  assertNoAssistantError(entries)
+  try {
+    validateAnswerOracle(testCase, finalText)
+    return { status: 'pass' }
+  } catch (error) {
+    if (!(error instanceof ReliabilityError)) throw error
+    return { status: 'fail', category: error.category, message: error.message }
+  }
 }
 
 function assertNoAssistantError(entries) {
