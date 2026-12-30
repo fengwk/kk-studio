@@ -81,7 +81,6 @@ class EnvironmentDaemonServerRoutingTest {
     UUID old = store.activeLeaseTokens.get(ENVIRONMENT_ID);
     assertFalse(store.holdsReadyLease(ENVIRONMENT_ID, old));
     fixture.receive(first, readyEnvelope(1L, new DaemonRuntimeStatus(DAEMON_VERSION, null)));
-    fixture.sessions.get(first).applyCapabilities(first, Fixture.enabledCapabilities());
     assertTrue(fixture.server.localTurn(ENVIRONMENT_ID.value()).isPresent());
     assertTrue(store.holdsReadyLease(ENVIRONMENT_ID, old));
     assertFalse(store.holdsReadyLease(OTHER_ENVIRONMENT_ID, old));

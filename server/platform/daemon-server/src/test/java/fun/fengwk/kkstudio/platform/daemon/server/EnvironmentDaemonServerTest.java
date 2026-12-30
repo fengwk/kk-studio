@@ -2131,6 +2131,39 @@ class EnvironmentDaemonServerTest {
   }
 
   @Test
+  void throwingCancelPreservesSendFailureWhenCloseDiagnosticsFail() {
+    Fixture fixture = new Fixture();
+    FakeControlChannel channel = fixture.connectReady("cancel-diagnostics");
+    var handle =
+        fixture.server.invoke(ENVIRONMENT_ID, capabilityRequest(CALL_ONE), new RecordingListener());
+    channel.failNextOffer = true;
+    channel.closeFailure = new IllegalStateException("close failed");
+    var diagnostic = new IllegalStateException("diagnostics failed");
+    try (ThrowingLogHandler logs = new ThrowingLogHandler(diagnostic)) {
+      var thrown = assertThrows(IllegalStateException.class, handle::cancel);
+      assertSame(channel.lastOfferFailure, thrown);
+      assertArrayEquals(new Throwable[] {diagnostic}, thrown.getSuppressed());
+    }
+    assertTrue(channel.closed());
+    assertTrue(fixture.server.connectionIdentity(ENVIRONMENT_ID).isEmpty());
+  }
+
+  @Test
+  void throwingCancelPromotesFatalCloseFailure() {
+    Fixture fixture = new Fixture();
+    FakeControlChannel channel = fixture.connectReady("cancel-fatal-close");
+    var handle =
+        fixture.server.invoke(ENVIRONMENT_ID, capabilityRequest(CALL_ONE), new RecordingListener());
+    channel.failNextOffer = true;
+    channel.closeFailure = new AssertionError("fatal close");
+    try (CoreLogCapture logs = new CoreLogCapture()) {
+      var thrown = assertThrows(AssertionError.class, handle::cancel);
+      assertSame(channel.closeFailure, thrown);
+      assertArrayEquals(new Throwable[] {channel.lastOfferFailure}, thrown.getSuppressed());
+    }
+  }
+
+  @Test
   void throwingExpireReleasesUploadExactlyOnce() {
     Fixture fixture = new Fixture();
     FakeControlChannel channel = fixture.connectReady("expire-throw");

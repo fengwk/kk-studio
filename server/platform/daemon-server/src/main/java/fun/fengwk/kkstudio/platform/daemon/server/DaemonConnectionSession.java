@@ -343,6 +343,7 @@ final class DaemonConnectionSession implements DaemonSession {
 
   DaemonOfferResult offerResult(Envelope envelope) {
     boolean closeOnExit = false;
+    Throwable sendFailure = null;
     stateLock.lock();
     try {
       if (cleaned) {
@@ -360,10 +361,30 @@ final class DaemonConnectionSession implements DaemonSession {
       DaemonOfferResult outcome = channel.offer(envelope);
       closeOnExit &= outcome == DaemonOfferResult.BUSY || outcome == DaemonOfferResult.CLOSED;
       return outcome;
+    } catch (RuntimeException | Error failure) {
+      sendFailure = failure;
+      throw failure;
     } finally {
       stateLock.unlock();
       if (closeOnExit) {
-        close();
+        closeAfterFailedCancel(sendFailure);
+      }
+    }
+  }
+
+  private void closeAfterFailedCancel(Throwable sendFailure) {
+    try {
+      close();
+    } catch (RuntimeException | Error closeFailure) {
+      if (sendFailure == null) {
+        throw closeFailure;
+      }
+      if (closeFailure instanceof Error && !(sendFailure instanceof Error)) {
+        closeFailure.addSuppressed(sendFailure);
+        throw closeFailure;
+      }
+      if (sendFailure != closeFailure) {
+        sendFailure.addSuppressed(closeFailure);
       }
     }
   }

@@ -1049,6 +1049,7 @@ final class EnvironmentDaemonServerTestSupport {
 
     volatile boolean busyNextOffer;
     volatile boolean failNextOffer;
+    volatile IllegalStateException lastOfferFailure;
     volatile boolean holdNextOffer;
     volatile Runnable afterOffer;
     Throwable closeFailure;
@@ -1091,7 +1092,9 @@ final class EnvironmentDaemonServerTestSupport {
       }
       if (failNextOffer) {
         failNextOffer = false;
-        throw new IllegalStateException("transport send failed");
+        var failure = new IllegalStateException("transport send failed");
+        lastOfferFailure = failure;
+        throw failure;
       }
       envelopes.add(envelope);
       Runnable callback = afterOffer;
