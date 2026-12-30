@@ -201,8 +201,15 @@ func TestLockCommand_InternalSubcommandProcessCompatibility(t *testing.T) {
 	if err := command.Wait(); err != nil {
 		t.Fatalf("hold process exit = %v", err)
 	}
+	installLock, err := AcquireDirectoryLock(dir, InstallLockFileName)
+	if err != nil {
+		t.Fatalf("reacquire install lock after hold exit: %v", err)
+	}
+	if err := installLock.Close(); err != nil {
+		t.Fatal(err)
+	}
 	if output, err := exec.Command(os.Args[0], "__lock-helper", "wait", dir, "0").CombinedOutput(); err != nil || len(output) != 0 {
-		t.Fatalf("released wait process = %v, output %q", err, output)
+		t.Fatalf("idle daemon wait process = %v, output %q", err, output)
 	}
 
 	lock, err := AcquireDirectoryLock(dir, DaemonLockFileName)
