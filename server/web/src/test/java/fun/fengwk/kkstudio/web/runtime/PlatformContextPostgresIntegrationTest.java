@@ -140,7 +140,7 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
       var plan = localClients.plans.get(run);
       assertEquals("literal user input", plan.getInput());
       assertEquals("", plan.getAppendSystemPrompt());
-      assertTrue(plan.getFreshSessionPrefix().contains("You are working in a shared ChatSpace"));
+      assertPlatformPrompt(plan.getFreshSessionPrefix());
       assertBaseline(created.threadId(), 1);
     }
   }
@@ -204,12 +204,12 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
                 > 0);
       }
       for (String context : gateway.systemInstructions()) {
-        assertFalse(context.contains("You are working in a shared ChatSpace"));
+        assertFalse(context.contains(LOCAL_TRUST_BOUNDARY));
         assertFalse(context.contains("private local skill description"));
         assertFalse(context.contains("/skills/private/SKILL.md"));
       }
       for (String context : gateway.contexts()) {
-        assertFalse(context.contains("You are working in a shared ChatSpace"));
+        assertFalse(context.contains(LOCAL_TRUST_BOUNDARY));
         assertFalse(context.contains("private local skill description"));
         assertFalse(context.contains("/skills/private/SKILL.md"));
       }
@@ -257,8 +257,7 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
       Long previousTurn = latestTurn(created.threadId());
       awaitConfirmedExit(previousTurn);
       var firstPlan = localClients.plans.get(previousTurn);
-      assertTrue(
-          firstPlan.getAppendSystemPrompt().contains("You are working in a shared ChatSpace"));
+      assertPlatformPrompt(firstPlan.getAppendSystemPrompt());
       assertEquals("", firstPlan.getFreshSessionPrefix());
       assertFalse(firstPlan.getAppendSystemPrompt().contains("Turn preparation fixture"));
 
@@ -381,7 +380,9 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
       var branchSystem =
           (SystemPayload)
               branchPath.entries().get(branchPath.entries().indexOf(ownStart) - 1).payload();
-      assertTrue(branchSystem.sections().get("platform").contains(branch.threadId().toString()));
+      String branchPlatform = branchSystem.sections().get("platform");
+      assertPlatformPrompt(branchPlatform);
+      assertFalse(branchPlatform.contains(branch.threadId().toString()));
       Long sourceFollowup = submitIdle(sourceSession.threadId(), agent, "source after branch");
       awaitConfirmedExit(sourceFollowup);
       assertEquals(NATIVE_SESSION_ID, localClients.plans.get(sourceFollowup).getNativeSessionId());

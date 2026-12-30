@@ -170,7 +170,7 @@ class PluginCatalogMavisPostgresIntegrationTest {
 
   private static int toolCount(PluginCatalogRuntime runtime, Long ownerUserId) {
     try (PluginCatalogRuntime.Lease lease = runtime.acquire(ownerUserId)) {
-      return lease.snapshot().pluginTools(MAVIS).size();
+      return lease.snapshot().mcpService(MAVIS).map(service -> service.tools().size()).orElse(0);
     }
   }
 
