@@ -20,8 +20,6 @@ import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
 import fun.fengwk.kkstudio.platform.environment.config.DaemonConfigCodec;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
 
-import java.util.UUID;
-
 class PostgresqlJdbcClientIntegrationTest extends WebPostgresTestSupport {
 
   @Autowired private ConfigurableApplicationContext context;
@@ -37,7 +35,7 @@ class PostgresqlJdbcClientIntegrationTest extends WebPostgresTestSupport {
     assertSame(context.getBean(SQLExceptionTranslator.class), template.getExceptionTranslator());
 
     Environment row = new Environment();
-    row.setId(UUID.randomUUID());
+    row.setId(WebTestIds.nextId());
     row.setOwnerUserId(WebAccountTestFixture.adminUserId(template));
     row.setName("jdbc-client-test");
     row.setRegistrationTokenHash("0".repeat(64));
