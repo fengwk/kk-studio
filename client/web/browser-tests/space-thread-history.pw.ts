@@ -145,6 +145,11 @@ async function mockHistorySpace(context: BrowserContext) {
     const json = (value: unknown) => route.fulfill({ json: value })
 
     if (path.startsWith('/api/workbench/tabs')) return tabs(route)
+    const location = path.match(/^\/api\/workbench\/threads\/(\d+)$/)
+    if (location && method === 'GET') {
+      const sessionId = snapshots.get(location[1]!)?.thread.sessionId
+      return sessionId ? json({ spaceId: SPACE_ID, sessionId }) : route.fulfill({ status: 404 })
+    }
     if (path === '/api/auth/deployment') return route.fulfill({ json: { deploymentId: TEST_DEPLOYMENT } })
     if (path === '/api/auth/me' && method === 'GET') return json({ id: USER_ID, username: 'tester', role: 'USER' })
     if (path === '/api/spaces' && method === 'GET') return json([
@@ -165,7 +170,7 @@ async function mockHistorySpace(context: BrowserContext) {
       return json(environments)
     }
     if (path === '/api/workbench/agents' && method === 'GET') return json([
-      { id: AGENT_ID, name: 'assistant', driver: 'builtin', description: null, runtime: null, ownerId: USER_ID, cliPermissions: ['READ'] },
+      { id: AGENT_ID, name: 'assistant', driver: 'builtin', description: null, runtime: null, ownerId: USER_ID, cliAvailable: true, cliPermissions: ['READ'] },
     ])
     if (path === '/api/platform/models' && method === 'GET') return json([
       {
