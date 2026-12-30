@@ -68,6 +68,7 @@ func TestValidateDelegateExecutionArguments(t *testing.T) {
 		{"group.move", []string{"--to", "root", "--expect-parent", "2", "1"}},
 		{"trash.delete", []string{"1", "--confirm", "true"}},
 		{"schedule.modify", []string{"1", "--expect-version", "3"}},
+		{"thread.answer", []string{"1", "--interaction", "2", "--answers", `{"a":1,"a":2}`}},
 	} {
 		if err := ValidateExecutionArguments(tc.op, tc.args); err == nil {
 			t.Errorf("accepted %s %q", tc.op, tc.args)

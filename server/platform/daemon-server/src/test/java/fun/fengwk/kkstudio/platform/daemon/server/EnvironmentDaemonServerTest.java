@@ -333,7 +333,7 @@ class EnvironmentDaemonServerTest {
             Clock.systemUTC(),
             (environmentId, call) -> {
               assertEquals(ENVIRONMENT_ID, environmentId);
-              assertEquals("env.list", call.getOperation());
+              assertEquals("space.show", call.getOperation());
               handled.countDown();
               return ExecutionResult.newBuilder().setResultJson("{}").build();
             });
@@ -376,6 +376,30 @@ class EnvironmentDaemonServerTest {
             .orElseThrow();
     assertEquals(
         ExecutionErrorCode.EXECUTION_UNAVAILABLE, result.getExecutionResult().getErrorCode());
+  }
+
+  @Test
+  void execCapabilityDoesNotAuthorizeStudioCalls() throws Exception {
+    var fixture =
+        new Fixture(
+            Runnable::run,
+            Clock.systemUTC(),
+            (environmentId, call) -> ExecutionResult.newBuilder().setResultJson("{}").build());
+    var channel = fixture.openSession("only-exec");
+    var session = fixture.sessionOf(channel);
+    session.receive(readyEnvelope(1L, new DaemonRuntimeStatus(DAEMON_VERSION, null)));
+    assertTrue(session.applyCapabilities(channel, Set.of("exec")));
+    var sent = new CountDownLatch(1);
+    channel.afterOffer = sent::countDown;
+
+    session.receive(executionCallEnvelope(CALL_ONE.toString()));
+
+    assertTrue(sent.await(2, TimeUnit.SECONDS));
+    var response = channel.lastEnvelope();
+    assertEquals(MessageType.EXECUTION_RESULT, response.getMessageType());
+    assertEquals(CALL_ONE.toString(), response.getInvocationId());
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_UNAVAILABLE, response.getExecutionResult().getErrorCode());
   }
 
   /** 测试意图：旧连接中的阻塞处理器完成后不得向已接管 Environment 的新连接发布结果。 */
@@ -423,7 +447,7 @@ class EnvironmentDaemonServerTest {
                         .setExecutionId(9126L)
                         .setControlId(9127L)
                         .setCwd("/srv/repo"))
-                .setOperation("env.list"))
+                .setOperation("space.show"))
         .build();
   }
 

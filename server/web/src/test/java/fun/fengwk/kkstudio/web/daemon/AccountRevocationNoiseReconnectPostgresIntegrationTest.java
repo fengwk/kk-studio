@@ -118,6 +118,7 @@ class AccountRevocationNoiseReconnectPostgresIntegrationTest extends WebPostgres
     builder.environment().put("DAEMON_REGISTRATION_TEST_MODE", mode);
     builder.environment().put("DAEMON_REGISTRATION_STUDIO_URL", "http://127.0.0.1:" + port);
     builder.environment().put("DAEMON_REGISTRATION_ENVIRONMENT_ID", environmentId);
+    builder.environment().put("DAEMON_REGISTRATION_DEPLOYMENT_ID", noise.deploymentId().toString());
     builder.environment().put("DAEMON_REGISTRATION_INSTANCE_ID", UUID.randomUUID().toString());
     builder.environment().put("DAEMON_REGISTRATION_TOKEN", token);
     builder

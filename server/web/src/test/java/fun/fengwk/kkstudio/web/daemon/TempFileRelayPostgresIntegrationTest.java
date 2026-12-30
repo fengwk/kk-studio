@@ -125,6 +125,7 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
             Map.of(
                 "DAEMON_REGISTRATION_TEST_MODE", "temp",
                 "DAEMON_REGISTRATION_ENVIRONMENT_ID", environment.toString(),
+                "DAEMON_REGISTRATION_DEPLOYMENT_ID", noise.deploymentId().toString(),
                 "DAEMON_REGISTRATION_STUDIO_URL", origin,
                 "DAEMON_REGISTRATION_INSTANCE_ID", UUID.randomUUID().toString(),
                 "DAEMON_REGISTRATION_TOKEN", token,

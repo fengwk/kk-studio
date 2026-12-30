@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.platform.orchestration;
 
-import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.harness.api.history.Entry;
@@ -16,7 +15,6 @@ import java.util.List;
 import java.util.Map;
 
 /** Paged visible history for the current or another visible user Thread. */
-@Component
 class ExecutionSessionHistoryOperation implements ExecutionOperations.Operation {
   private static final int PAGE_SIZE = 100;
   private final ExecutionSessionHistory histories;

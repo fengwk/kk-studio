@@ -29,7 +29,7 @@ func TestValidateExecutionArgumentsCommands(t *testing.T) {
 		{"env.cp", []string{"not-started", executionArgumentID}},
 		{"env.cp", []string{"publish-local", executionArgumentID}},
 		{"mcp.call", []string{"user:tool", "--tool", "name", "--text", "line one\nline two"}},
-		{"env.list", []string{"some free-form text"}},
+		{"resource.download", []string{"resource://files/" + testUUID}},
 	}
 	for _, tc := range valid {
 		t.Run(tc.operation+"/"+tc.args[0], func(t *testing.T) {
@@ -49,6 +49,7 @@ func TestValidateExecutionArgumentsCommands(t *testing.T) {
 		{"env.exec", []string{"start", "bad-id", executionArgumentTarget, "/work"}},
 		{"env.exec", []string{"start", testUUID, "bad-target", "/work"}},
 		{"env.exec", []string{"start", testUUID, executionArgumentTarget, ""}},
+		{"env.exec", []string{"start", testUUID, executionArgumentTarget, "relative"}},
 		{"env.exec", []string{"status"}},
 		{"env.exec", []string{"status", "not-a-key"}},
 		{"env.cp", []string{"publish-local", testUUID}},
@@ -63,11 +64,18 @@ func TestValidateExecutionArgumentsCommands(t *testing.T) {
 		{"env.cp", []string{"start", testUUID, executionArgumentFrom, executionArgumentTarget, "/src"}},
 		{"env.cp", []string{"start", testUUID, "bad-source", executionArgumentTarget, "/src", "/dst"}},
 		{"env.cp", []string{"start", testUUID, executionArgumentFrom, executionArgumentTarget, "", "/dst"}},
+		{"env.cp", []string{"start", testUUID, executionArgumentFrom, executionArgumentFrom, "/src", "/dst"}},
 		{"env.cp", []string{"status", "bad-id"}},
 		{"env.cp", []string{"not-started", executionArgumentID, "extra"}},
 		{"env.cp", []string{"publish-local"}},
 		{"env.cp", []string{"relocate", "ticket-ref"}},
 		{"env.cp", []string{"unknown", executionArgumentID}},
+		{"resource.download", []string{"resource://files/" + executionArgumentID}},
+		{"resource.download", []string{"resource://files/" + testUUID + "/extra"}},
+		{"resource.download", []string{"resource://files/" + testUUID, "extra"}},
+		{"env.list", nil},
+		{"session.history", nil},
+		{"thread.execute-unregistered", nil},
 	}
 	for _, tc := range invalid {
 		t.Run(tc.operation+"/"+strings.Join(tc.args, ","), func(t *testing.T) {

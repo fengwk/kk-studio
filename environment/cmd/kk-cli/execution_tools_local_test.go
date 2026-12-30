@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -93,11 +94,11 @@ printf '{"type":"ended","streamEpoch":"%%s","seq":2,"outcome":{"kind":"completed
 	const deployment = "00000000-0000-4000-8000-000000000005"
 	const executionID int64 = 9007199254740993
 	const controlID int64 = 9007199254740994
-	storage, err := temp.Open(cardDir, e2eDeploymentID, environmentID)
+	storage, err := temp.Open(cardDir, deployment, environmentID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	initial, err := config.LoadCardConfig(cardDir, t.TempDir(), environmentID, e2eDeploymentID, "https://studio.example", "studio-test-key")
+	initial, err := config.LoadCardConfig(cardDir, t.TempDir(), environmentID, deployment, "https://studio.example", "studio-test-key")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,7 +252,7 @@ printf '{"type":"ended","streamEpoch":"%%s","seq":2,"outcome":{"kind":"completed
 		t.Fatal(err)
 	}
 	resultPath := strings.TrimSpace(string(stdout))
-	root := filepath.Join(frozenCWD, ".kk-studio", "temp", e2eDeploymentID, environmentIDText)
+	root := filepath.Join(frozenCWD, ".kk-studio", "temp", deployment, strconv.FormatInt(environmentID, 10))
 	if relative, err := filepath.Rel(root, resultPath); !filepath.IsAbs(resultPath) || err != nil || !filepath.IsLocal(relative) || len(strings.Split(relative, string(os.PathSeparator))) != 2 {
 		t.Fatalf("materialized MCP result path = %q, want absolute path in entry under %q", resultPath, root)
 	}
