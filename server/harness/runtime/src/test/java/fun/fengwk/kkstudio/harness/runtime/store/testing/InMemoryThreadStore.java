@@ -273,12 +273,30 @@ final class InMemoryThreadStore implements ThreadStore {
       locks.lockTool(tool);
     }
 
+    Set<Long> jobIds = new HashSet<>();
+    var jobs =
+        state.shellJobs.values().stream()
+            .filter(job -> threadIdSet.contains(job.threadId()))
+            .sorted(Comparator.comparing(job -> job.id()))
+            .toList();
+    for (var job : jobs) {
+      locks.lock(InMemoryHarnessLocks.LockKey.shellJob(job.id()));
+      if (!job.status().terminal()) {
+        throw new IllegalStateException(
+            "cannot delete thread while unfinished shell job " + job.id() + " still exists");
+      }
+      jobIds.add(job.id());
+    }
+
     List<WorkTarget> workTargets =
         state.works.keySet().stream()
             .filter(
                 target ->
-                    (WorkTargetType.THREAD.equals(target.type())
+                    ((WorkTargetType.THREAD.equals(target.type())
+                                || WorkTargetType.JOB_WAIT.equals(target.type()))
                             && threadIdSet.contains(target.id()))
+                        || (WorkTargetType.JOB.equals(target.type())
+                            && jobIds.contains(target.id()))
                         || driverTargetIds.contains(target.id())
                         || (WorkTargetType.TOOL.equals(target.type())
                             && toolIds.contains(target.id())))
@@ -286,6 +304,10 @@ final class InMemoryThreadStore implements ThreadStore {
             .toList();
     for (WorkTarget target : workTargets) {
       locks.recordWorkLock(target);
+      if (WorkTargetType.JOB.equals(target.type())) {
+        throw new IllegalStateException(
+            "cannot delete thread while active JOB work " + target.id() + " still exists");
+      }
     }
 
     for (WorkTarget target : workTargets) {
@@ -301,7 +323,9 @@ final class InMemoryThreadStore implements ThreadStore {
     for (Long threadId : copied) {
       state.threads.remove(threadId);
     }
-    state.shellJobs.values().removeIf(job -> copied.contains(job.threadId()));
+    jobIds.forEach(state.shellJobs::remove);
+    threadIdSet.forEach(state.jobWaits::remove);
+    state.stopReceipts.keySet().removeIf(key -> threadIdSet.contains(key.threadId()));
     state.executions.values().removeIf(fact -> copied.contains(fact.threadId()));
     return copied.size();
   }

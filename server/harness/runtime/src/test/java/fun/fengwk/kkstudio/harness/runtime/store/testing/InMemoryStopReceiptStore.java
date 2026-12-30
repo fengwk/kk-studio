@@ -9,10 +9,11 @@ import fun.fengwk.kkstudio.harness.api.thread.StoppedThreadReceipt;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.spi.store.StopReceiptStore;
 
-import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -45,14 +46,14 @@ final class InMemoryStopReceiptStore implements StopReceiptStore {
       throw new IllegalArgumentException("stop receipts must not be empty");
     }
     InMemoryState.StopRootKey root = new InMemoryState.StopRootKey(rootThreadId, rootStopRequestId);
-    List<InMemoryState.StopReceiptKey> keys = new ArrayList<>(receipts.size());
+    Map<InMemoryState.StopReceiptKey, InMemoryState.StoredStopReceipt> batch = new HashMap<>();
     Set<Long> boundaries = new HashSet<>();
     boolean rootReceiptPresent = false;
     for (StoppedThreadReceipt receipt : receipts) {
       tx.locks().requireLocked(InMemoryHarnessLocks.LockKey.thread(receipt.threadId()));
       InMemoryState.StopReceiptKey key =
           new InMemoryState.StopReceiptKey(receipt.threadId(), receipt.stopRequestId());
-      if (state.stopReceipts.containsKey(key)) {
+      if (state.stopReceipts.containsKey(key) || batch.containsKey(key)) {
         throw new IllegalArgumentException("stop receipt already exists: " + key);
       }
       requireThreadInStopSubtree(receipt.threadId(), rootThreadId);
@@ -77,17 +78,13 @@ final class InMemoryStopReceiptStore implements StopReceiptStore {
                   + receipt.stopBoundaryEntryId());
         }
       }
-      keys.add(key);
+      batch.put(key, new InMemoryState.StoredStopReceipt(receipt, root, tx.now()));
     }
     if (!rootReceiptPresent) {
       throw new IllegalArgumentException(
           "stop receipt set must contain the root thread receipt " + rootThreadId);
     }
-    for (int i = 0; i < receipts.size(); i++) {
-      state.stopReceipts.put(
-          keys.get(i), new InMemoryState.StoredStopReceipt(receipts.get(i), root));
-    }
-    state.stopReceiptsByRoot.computeIfAbsent(root, ignored -> new ArrayList<>()).addAll(keys);
+    state.stopReceipts.putAll(batch);
   }
 
   /** 回执所属 Thread 必须位于 rootThreadId 的停止子树内（rootThreadId 是其祖先或自身）。 */
@@ -156,8 +153,12 @@ final class InMemoryStopReceiptStore implements StopReceiptStore {
     tx.checkOpen();
     Objects.requireNonNull(threadId, "threadId");
     return state.stopReceipts.values().stream()
+        .filter(stored -> stored.receipt().threadId().equals(threadId))
+        // PostgreSQL 同毫秒按 UUID 无符号字节序排序，与规范字符串顺序一致。
+        .sorted(
+            Comparator.comparing(InMemoryState.StoredStopReceipt::createdAt)
+                .thenComparing(stored -> stored.receipt().stopRequestId().toString()))
         .map(InMemoryState.StoredStopReceipt::receipt)
-        .filter(receipt -> receipt.threadId().equals(threadId))
         .toList();
   }
 
@@ -166,14 +167,9 @@ final class InMemoryStopReceiptStore implements StopReceiptStore {
     tx.checkOpen();
     Objects.requireNonNull(rootThreadId, "rootThreadId");
     Objects.requireNonNull(rootStopRequestId, "rootStopRequestId");
-    List<InMemoryState.StopReceiptKey> keys =
-        state.stopReceiptsByRoot.get(
-            new InMemoryState.StopRootKey(rootThreadId, rootStopRequestId));
-    if (keys == null) {
-      return List.of();
-    }
-    return keys.stream()
-        .map(state.stopReceipts::get)
+    var root = new InMemoryState.StopRootKey(rootThreadId, rootStopRequestId);
+    return state.stopReceipts.values().stream()
+        .filter(stored -> stored.root().equals(root))
         .map(InMemoryState.StoredStopReceipt::receipt)
         .sorted(Comparator.comparing(StoppedThreadReceipt::threadId))
         .toList();
