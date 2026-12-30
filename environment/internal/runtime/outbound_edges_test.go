@@ -15,8 +15,8 @@ import (
 func TestRuntimeOutboundFrameReadinessClasses(t *testing.T) {
 	connection := newTestConnection()
 	runtime, err := NewRuntime(RuntimeOptions{
-		EnvironmentID: "env", Connections: fixedConnectionFactory{connection: connection},
-		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, "env"),
+		EnvironmentID: testEnvironmentID, Connections: fixedConnectionFactory{connection: connection},
+		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, testEnvironmentID),
 		HeartbeatInterval: 5 * time.Millisecond,
 	})
 	if err != nil {
@@ -30,7 +30,7 @@ func TestRuntimeOutboundFrameReadinessClasses(t *testing.T) {
 	if err := runtime.sendStarted("call", false); err == nil {
 		t.Fatal("STARTED was sent before the environment was bound")
 	}
-	settings := &protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}}
+	settings := &protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: int64Ptr(testEnvironmentID), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}}
 	if err := runtime.handleSettings(settings); err != nil {
 		t.Fatal(err)
 	}
@@ -85,8 +85,8 @@ func TestRuntimeOutboundFrameReadinessClasses(t *testing.T) {
 func TestRuntimeHandlesInFlightCancelBeforeReady(t *testing.T) {
 	connection := newTestConnection()
 	runtime, err := NewRuntime(RuntimeOptions{
-		EnvironmentID: "env", Connections: fixedConnectionFactory{connection: connection},
-		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, "env"),
+		EnvironmentID: testEnvironmentID, Connections: fixedConnectionFactory{connection: connection},
+		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, testEnvironmentID),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -149,9 +149,9 @@ func TestRuntimeHandlesInFlightCancelBeforeReady(t *testing.T) {
 func TestRuntimeRequireBoundAndReadyReturnUnboundBeforeBindAndAfterDisconnect(t *testing.T) {
 	connection := newTestConnection()
 	runtime, err := NewRuntime(RuntimeOptions{
-		EnvironmentID:     "env",
+		EnvironmentID:     testEnvironmentID,
 		Connections:       fixedConnectionFactory{connection: connection},
-		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, "env"),
+		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, testEnvironmentID),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -173,7 +173,7 @@ func TestRuntimeRequireBoundAndReadyReturnUnboundBeforeBindAndAfterDisconnect(t 
 
 	settings := &protocol.Envelope{
 		MessageType:   protocol.MessageType_SETTINGS,
-		EnvironmentId: stringPtr("env"),
+		EnvironmentId: int64Ptr(testEnvironmentID),
 		Payload:       &protocol.Envelope_Settings{Settings: &protocol.Settings{}},
 	}
 	if err := runtime.handleSettings(settings); err != nil {

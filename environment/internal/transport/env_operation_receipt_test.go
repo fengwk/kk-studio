@@ -15,7 +15,7 @@ func TestExecReceiptObserveAndSettle(t *testing.T) {
 	for _, settle := range []bool{false, true} {
 		t.Run(map[bool]string{false: "observe", true: "settle"}[settle], func(t *testing.T) {
 			target := NewExecTarget(nil)
-			execution, turn, operation := uuid.New(), uuid.New(), uuid.New()
+			execution, turn, operation := nextNumericTestID(), nextNumericTestID(), nextNumericTestID()
 			key := execKey{execution, turn, operation}
 			query := &protocol.EnvOperationKey{Kind: protocol.EnvOperationKey_EXEC, SourceExecutionId: execution, ControlId: turn, OperationId: operation}
 			got := receiptForOperation(target, nil, query, settle).GetExec()
@@ -40,7 +40,7 @@ func TestExecReceiptObserveAndSettle(t *testing.T) {
 
 // Checks that an instance without an exec target only observes absent exec, and settles it as NOT_STARTED.
 func TestExecReceiptWithoutExecTarget(t *testing.T) {
-	query := &protocol.EnvOperationKey{Kind: protocol.EnvOperationKey_EXEC, SourceExecutionId: uuid.New(), ControlId: uuid.New(), OperationId: uuid.New()}
+	query := &protocol.EnvOperationKey{Kind: protocol.EnvOperationKey_EXEC, SourceExecutionId: nextNumericTestID(), ControlId: nextNumericTestID(), OperationId: nextNumericTestID()}
 	if got := receiptForOperation(nil, nil, query, false).GetExec().GetState(); got != protocol.ExecOutcome_UNKNOWN {
 		t.Fatalf("observed exec without target = %s; want UNKNOWN", got)
 	}
@@ -54,7 +54,7 @@ func TestExecReceiptPreservesEvidence(t *testing.T) {
 	for _, settle := range []bool{false, true} {
 		t.Run(map[bool]string{false: "observe", true: "settle"}[settle], func(t *testing.T) {
 			target := NewExecTarget(nil)
-			execution, turn, operation := uuid.New(), uuid.New(), uuid.New()
+			execution, turn, operation := nextNumericTestID(), nextNumericTestID(), nextNumericTestID()
 			key := execKey{execution, turn, operation}
 			if admitted, _ := target.reserve(key, time.Now()); !admitted || !target.record(key, &protocol.ExecOutcome{State: protocol.ExecOutcome_EXITED}) {
 				t.Fatal("failed to create completed reference")
@@ -66,7 +66,7 @@ func TestExecReceiptPreservesEvidence(t *testing.T) {
 			if got := receiptForOperation(expired, nil, query, settle).GetExec(); got.GetState() != protocol.ExecOutcome_UNKNOWN {
 				t.Fatalf("expired receipt = %s; want UNKNOWN", got.GetState())
 			}
-			otherScope := &protocol.EnvOperationKey{Kind: protocol.EnvOperationKey_EXEC, SourceExecutionId: uuid.New(), ControlId: turn, OperationId: operation}
+			otherScope := &protocol.EnvOperationKey{Kind: protocol.EnvOperationKey_EXEC, SourceExecutionId: nextNumericTestID(), ControlId: turn, OperationId: operation}
 			if got := receiptForOperation(target, nil, otherScope, settle).GetExec(); got.GetState() != protocol.ExecOutcome_UNKNOWN {
 				t.Fatalf("same reference under another scope = %s; want UNKNOWN", got.GetState())
 			}
@@ -94,14 +94,14 @@ func TestExecReceiptPreservesEvidence(t *testing.T) {
 			history := NewExecTarget(nil)
 			history.mu.Lock()
 			for i := range execCapacity {
-				history.rememberReferenceLocked(string(rune(i + 1)))
+				history.rememberReferenceLocked(int64(i + 1))
 			}
 			history.mu.Unlock()
-			missing := &protocol.EnvOperationKey{Kind: protocol.EnvOperationKey_EXEC, SourceExecutionId: uuid.New(), ControlId: uuid.New(), OperationId: uuid.New()}
+			missing := &protocol.EnvOperationKey{Kind: protocol.EnvOperationKey_EXEC, SourceExecutionId: nextNumericTestID(), ControlId: nextNumericTestID(), OperationId: nextNumericTestID()}
 			if got := receiptForOperation(history, nil, missing, true).GetExec(); got.GetState() != protocol.ExecOutcome_UNKNOWN || !history.historyIncomplete {
 				t.Fatalf("overflow receipt = %s, incomplete=%t; want UNKNOWN and incomplete history", got.GetState(), history.historyIncomplete)
 			}
-			if got := receiptForOperation(history, nil, &protocol.EnvOperationKey{Kind: protocol.EnvOperationKey_EXEC, SourceExecutionId: uuid.New(), ControlId: uuid.New(), OperationId: uuid.New()}, true).GetExec(); got.GetState() != protocol.ExecOutcome_UNKNOWN {
+			if got := receiptForOperation(history, nil, &protocol.EnvOperationKey{Kind: protocol.EnvOperationKey_EXEC, SourceExecutionId: nextNumericTestID(), ControlId: nextNumericTestID(), OperationId: nextNumericTestID()}, true).GetExec(); got.GetState() != protocol.ExecOutcome_UNKNOWN {
 				t.Fatalf("subsequent receipt with incomplete history = %s; want UNKNOWN", got.GetState())
 			}
 		})
@@ -113,7 +113,7 @@ func TestExecReceiptBeforeHandler(t *testing.T) {
 	for _, settle := range []bool{false, true} {
 		t.Run(map[bool]string{false: "observe", true: "settle"}[settle], func(t *testing.T) {
 			exec := NewExecTarget(nil)
-			key := execKey{uuid.New(), uuid.New(), uuid.New()}
+			key := execKey{nextNumericTestID(), nextNumericTestID(), nextNumericTestID()}
 			if !exec.markAdmitted(key) {
 				t.Fatal("failed to record admission")
 			}
@@ -137,7 +137,7 @@ func TestCopyReceiptObserveAndSettleAdmission(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				execution, turn, operation := uuid.New(), uuid.New(), uuid.New()
+				execution, turn, operation := nextNumericTestID(), nextNumericTestID(), nextNumericTestID()
 				query := &protocol.EnvOperationKey{Kind: protocol.EnvOperationKey_COPY, SourceExecutionId: execution, ControlId: turn, OperationId: operation}
 				got := receiptForOperation(nil, manager, query, settle).GetCopy()
 				want := protocol.EnvOperationReceipt_UNKNOWN
@@ -172,7 +172,7 @@ func TestCopyReceiptPreservesKnownStates(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				execution, turn, operation := uuid.New(), uuid.New(), uuid.New()
+				execution, turn, operation := nextNumericTestID(), nextNumericTestID(), nextNumericTestID()
 				if state == temp.CopyNotStarted {
 					manager.ReconcileCopyAbsent(execution, turn, operation)
 				} else {
@@ -202,7 +202,7 @@ func TestCopyReceiptBeforeHandler(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			execution, turn, operation := uuid.New(), uuid.New(), uuid.New()
+			execution, turn, operation := nextNumericTestID(), nextNumericTestID(), nextNumericTestID()
 			if !manager.MarkCopyAdmitted(execution, turn, operation) {
 				t.Fatal("failed to record pre-handler admission")
 			}
@@ -225,10 +225,10 @@ func TestSettledAbsenceWithInstalledGrant(t *testing.T) {
 	defer cancel()
 	defer peer.Close()
 
-	execution, turn := uuid.New(), uuid.New()
-	copyOperation, execOperation := uuid.New(), uuid.New()
-	copyKey := &protocol.GrantKey{SubjectKey: subject.Public, StreamType: "file", Reference: copyOperation}
-	execGrantKey := &protocol.GrantKey{SubjectKey: subject.Public, StreamType: "exec", Reference: execOperation}
+	execution, turn := nextNumericTestID(), nextNumericTestID()
+	copyOperation, execOperation := nextNumericTestID(), nextNumericTestID()
+	copyKey := &protocol.GrantKey{SubjectKey: subject.Public, StreamType: "file", Reference: decimalReference(copyOperation)}
+	execGrantKey := &protocol.GrantKey{SubjectKey: subject.Public, StreamType: "exec", Reference: decimalReference(execOperation)}
 	scope, err := proto.Marshal(&protocol.ExecStreamGrant{ExecutionId: execution, ControlId: turn})
 	if err != nil {
 		t.Fatal(err)
@@ -248,7 +248,7 @@ func TestSettledAbsenceWithInstalledGrant(t *testing.T) {
 	if got := receiptForOperation(exec, manager, execQuery, true).GetExec().GetState(); got != protocol.ExecOutcome_NOT_STARTED {
 		t.Fatalf("settled exec receipt = %s; want NOT_STARTED", got)
 	}
-	if _, err := grantTestOpen(t, peer, "file", copyOperation, 0, nil); err != nil {
+	if _, err := grantTestOpen(t, peer, "file", decimalReference(copyOperation), 0, nil); err != nil {
 		t.Fatalf("installed file grant refused OPEN: %v", err)
 	}
 	assertPeerStreamEvent(t, events, "file", copyOperation)
@@ -258,11 +258,11 @@ func TestSettledAbsenceWithInstalledGrant(t *testing.T) {
 	if status, started := manager.BeginCopy(execution, turn, copyOperation); started || status != temp.CopyNotStarted {
 		t.Fatalf("BeginCopy after active grant OPEN = %s, %t; want NOT_STARTED, false", status, started)
 	}
-	if _, err := grantTestOpen(t, peer, "exec", execOperation, 0, nil); err != nil {
+	if _, err := grantTestOpen(t, peer, "exec", decimalReference(execOperation), 0, nil); err != nil {
 		t.Fatalf("installed exec grant refused OPEN: %v", err)
 	}
 	assertPeerStreamEvent(t, events, "exec", execOperation)
-	if !exec.RecordPeerAdmission(execOperation, scope) {
+	if !exec.RecordPeerAdmission(decimalReference(execOperation), scope) {
 		t.Fatal("active exec grant admission was refused")
 	}
 	if admitted, _ := exec.reserve(execKey{execution, turn, execOperation}, time.Now()); admitted {

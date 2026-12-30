@@ -16,22 +16,22 @@ import (
 )
 
 func TestStartupIgnoresUnrecognizedCacheAndFreshConfigReplacesIt(t *testing.T) {
-	const environmentID = "123e4567-e89b-42d3-a456-426614174000"
+	const environmentID = testEnvironmentID
 	const origin, key = "https://studio.example", "key"
 	dataDir, distribution := t.TempDir(), t.TempDir()
 	if err := native.EnsurePrivateDirectory(dataDir); err != nil {
 		t.Fatal(err)
 	}
-	initial, err := config.LoadCardConfig(dataDir, distribution, environmentID, origin, key)
+	initial, err := config.LoadCardConfig(dataDir, distribution, environmentID, testDeploymentID, origin, key)
 	if err != nil {
 		t.Fatal(err)
 	}
-	unrecognized := `{"environmentId":"` + environmentID + `","version":"7","configuration":{"proxyUrl":"http://cached-proxy.example:8080"},"daemonConfig":{"lsp":{}},"mcpServers":[{"command":"must-not-be-loaded"}]}`
+	unrecognized := `{"environmentId":"9007199254740993","deploymentId":"123e4567-e89b-42d3-a456-426614174000","version":"7","configuration":{"proxyUrl":"http://cached-proxy.example:8080"},"daemonConfig":{"lsp":{}},"mcpServers":[{"command":"must-not-be-loaded"}]}`
 	if err := native.WritePrivateFile(initial.ConfigPath, []byte(unrecognized)); err != nil {
 		t.Fatal(err)
 	}
 
-	startup, err := config.LoadCardConfig(dataDir, distribution, environmentID, origin, key)
+	startup, err := config.LoadCardConfig(dataDir, distribution, environmentID, testDeploymentID, origin, key)
 	if err != nil || startup.ConfigVersion != -1 || startup.ProxyURL != nil {
 		t.Fatalf("unrecognized cache was not ignored at startup: %+v, %v", startup, err)
 	}
@@ -64,20 +64,20 @@ func TestStartupIgnoresUnrecognizedCacheAndFreshConfigReplacesIt(t *testing.T) {
 	if err := native.VerifyPrivateFile(startup.ConfigPath); err != nil {
 		t.Fatalf("replacement cache lost private-file protections: %v", err)
 	}
-	reloaded, err := config.LoadCardConfig(dataDir, distribution, environmentID, origin, key)
+	reloaded, err := config.LoadCardConfig(dataDir, distribution, environmentID, testDeploymentID, origin, key)
 	if err != nil || reloaded.ConfigVersion != 0 || reloaded.ProxyURL == nil || *reloaded.ProxyURL != proxy {
 		t.Fatalf("fresh cache did not load after restart: %+v, %v", reloaded, err)
 	}
 }
 
 func TestUnsafeCachePathDoesNotBlockConfigurationApply(t *testing.T) {
-	const environmentID = "123e4567-e89b-42d3-a456-426614174000"
+	const environmentID = testEnvironmentID
 	const origin, key = "https://studio.example", "key"
 	dataDir, distribution := t.TempDir(), t.TempDir()
 	if err := native.EnsurePrivateDirectory(dataDir); err != nil {
 		t.Fatal(err)
 	}
-	base, err := config.LoadCardConfig(dataDir, distribution, environmentID, origin, key)
+	base, err := config.LoadCardConfig(dataDir, distribution, environmentID, testDeploymentID, origin, key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func TestUnsafeCachePathDoesNotBlockConfigurationApply(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	initial, err := config.LoadCardConfig(dataDir, distribution, environmentID, origin, key)
+	initial, err := config.LoadCardConfig(dataDir, distribution, environmentID, testDeploymentID, origin, key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +136,7 @@ func TestEnvironmentConfigCachePersistsFoundationAndRestoresProxyOnRestart(t *te
 	if err := native.EnsurePrivateDirectory(dataDir); err != nil {
 		t.Fatal(err)
 	}
-	base, err := config.LoadCardConfig(dataDir, distribution, "123e4567-e89b-42d3-a456-426614174000", "https://studio.example", "key")
+	base, err := config.LoadCardConfig(dataDir, distribution, testEnvironmentID, testDeploymentID, "https://studio.example", "key")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +163,7 @@ func TestEnvironmentConfigCachePersistsFoundationAndRestoresProxyOnRestart(t *te
 	if strings.Contains(string(cache), "mcp") || strings.Contains(string(cache), "lsp") || strings.Contains(string(cache), "localAgent") {
 		t.Fatalf("capability configuration was persisted: %s", cache)
 	}
-	reloaded, err := config.LoadCardConfig(dataDir, distribution, "123e4567-e89b-42d3-a456-426614174000", "https://studio.example", "key")
+	reloaded, err := config.LoadCardConfig(dataDir, distribution, testEnvironmentID, testDeploymentID, "https://studio.example", "key")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +177,7 @@ func TestEnvironmentConfigPersistenceFailureDoesNotPublish(t *testing.T) {
 	if err := native.EnsurePrivateDirectory(dataDir); err != nil {
 		t.Fatal(err)
 	}
-	base, err := config.LoadCardConfig(dataDir, t.TempDir(), "123e4567-e89b-42d3-a456-426614174000", "https://studio.example", "key")
+	base, err := config.LoadCardConfig(dataDir, t.TempDir(), testEnvironmentID, testDeploymentID, "https://studio.example", "key")
 	if err != nil {
 		t.Fatal(err)
 	}

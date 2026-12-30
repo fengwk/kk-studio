@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"sync"
 
+	"github.com/fengwk/kk-studio/environment/internal/id"
 	"github.com/fengwk/kk-studio/environment/internal/mux"
 	"github.com/fengwk/kk-studio/environment/internal/protocol"
 	"github.com/fengwk/kk-studio/environment/internal/temp"
@@ -25,7 +26,14 @@ func RecordFilePeerAdmission(manager *temp.Manager) func(string, []byte) bool {
 			return true
 		}
 		copyGrant := grant.GetCopy()
-		return copyGrant.GetWritePath() == "" || manager.MarkCopyAdmitted(copyGrant.GetExecutionId(), copyGrant.GetControlId(), reference)
+		if copyGrant == nil {
+			return true
+		}
+		operationID, err := id.Parse(reference)
+		if err != nil || copyGrant.GetExecutionId() <= 0 || copyGrant.GetControlId() <= 0 {
+			return false
+		}
+		return copyGrant.GetWritePath() == "" || manager.MarkCopyAdmitted(copyGrant.GetExecutionId(), copyGrant.GetControlId(), operationID)
 	}
 }
 
@@ -39,11 +47,16 @@ func (c *ControlConnection) ServeFilePeer(ctx context.Context, stream *mux.Strea
 	releaseCopy := func() {}
 	if c.temporary != nil && len(grant.ProtoReflect().GetUnknown()) == 0 {
 		if copyGrant := grant.GetCopy(); copyGrant != nil && copyGrant.GetWritePath() != "" {
+			operationID, err := id.Parse(reference)
+			if err != nil {
+				_ = stream.Reset(mux.Unauthorized)
+				return
+			}
 			execID, controlID := copyGrant.GetExecutionId(), copyGrant.GetControlId()
 			var once sync.Once
 			releaseCopy = func() {
 				once.Do(func() {
-					c.temporary.ReleaseCopyAdmitted(execID, controlID, reference)
+					c.temporary.ReleaseCopyAdmitted(execID, controlID, operationID)
 				})
 			}
 		}
@@ -60,7 +73,7 @@ func (c *ControlConnection) ServeFilePeer(ctx context.Context, stream *mux.Strea
 }
 
 func (c *ControlConnection) serveFileGrantWithCopyHooks(ctx context.Context, stream *mux.Stream, reference string, params []byte, grant *protocol.FileStreamGrant, onBeginCopy, onReleaseCopy func()) {
-	if !uuid.Canonical(reference) || len(params) == 0 || len(params) > 2048 {
+	if len(params) == 0 || len(params) > 2048 {
 		_ = stream.Reset(mux.Unauthorized)
 		return
 	}
@@ -71,6 +84,10 @@ func (c *ControlConnection) serveFileGrantWithCopyHooks(ctx context.Context, str
 	}
 	if stream.Type() != "file" || stream.Priority() != 2 {
 		_ = stream.Reset(mux.RefusedStream)
+		return
+	}
+	if grant.GetCopy() == nil && !uuid.Canonical(reference) {
+		_ = stream.Reset(mux.Unauthorized)
 		return
 	}
 	if skill := grant.GetSkill(); skill != nil {
@@ -98,7 +115,7 @@ func (c *ControlConnection) serveFileGrantWithCopyHooks(ctx context.Context, str
 			_ = stream.Reset(mux.Unauthorized)
 			return
 		}
-		report := func(ctx context.Context, receipt temp.Receipt, name, media string) (string, error) {
+		report := func(ctx context.Context, receipt temp.Receipt, name, media string) (int64, error) {
 			return c.reportTempPublication(ctx, &protocol.TempPublication{
 				RequestId: uuid.New(), OperationId: reference, ManagedEntryId: receipt.EntryID,
 				Filename: name, MediaType: media, SizeBytes: &receipt.Size, Sha256: receipt.SHA256,
@@ -117,12 +134,12 @@ func (c *ControlConnection) serveFileGrantWithCopyHooks(ctx context.Context, str
 		return
 	}
 	if copyGrant := grant.GetCopy(); copyGrant != nil {
-		if copyGrant.GetExecutionId() == "" || copyGrant.GetControlId() == "" ||
-			!uuid.Canonical(copyGrant.GetExecutionId()) || !uuid.Canonical(copyGrant.GetControlId()) {
+		operationID, err := id.Parse(reference)
+		if err != nil || copyGrant.GetExecutionId() <= 0 || copyGrant.GetControlId() <= 0 {
 			_ = stream.Reset(mux.Unauthorized)
 			return
 		}
-		serveCopyFileGrant(ctx, stream, reference, open, copyGrant, c.temporary, onBeginCopy, onReleaseCopy)
+		serveCopyFileGrant(ctx, stream, operationID, open, copyGrant, c.temporary, onBeginCopy, onReleaseCopy)
 		return
 	}
 	_ = stream.Reset(mux.Unauthorized)
@@ -134,7 +151,7 @@ type tempFileGrant struct {
 	entryID               string
 }
 
-type tempPublicationReporter func(context.Context, temp.Receipt, string, string) (string, error)
+type tempPublicationReporter func(context.Context, temp.Receipt, string, string) (int64, error)
 
 func validTempFileOpen(open *protocol.FileOpen) bool {
 	if open == nil {
@@ -243,8 +260,8 @@ func finishTempFile(ctx context.Context, stream *mux.Stream, manager *temp.Manag
 	message := &protocol.FileReply{Status: tempFileStatus(err)}
 	if err == nil {
 		receipt.RelativePath = filepath.ToSlash(receipt.RelativePath)
-		if id, reportErr := report(ctx, receipt, name, media); reportErr == nil && uuid.Canonical(id) {
-			message = &protocol.FileReply{Status: "COMPLETE", ReceiptId: id}
+		if id, reportErr := report(ctx, receipt, name, media); reportErr == nil && id > 0 {
+			message = &protocol.FileReply{Status: "COMPLETE", ReceiptId: &id}
 		} else {
 			message.Status = "REPORT_UNAVAILABLE"
 		}

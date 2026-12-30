@@ -30,7 +30,7 @@ func (r *Runtime) handleWithIDEContext(ctx, ideCtx context.Context, active *acti
 	case protocol.MessageType_EXECUTION_EXIT_ACK:
 		return r.handleExecutionExitAck(ideCtx, e)
 	case protocol.MessageType_UPDATE:
-		if !ready || e.EnvironmentId == nil || *e.EnvironmentId == "" {
+		if !ready || e.EnvironmentId == nil || *e.EnvironmentId <= 0 {
 			return r.sendBoundError(e.InvocationId, "UPDATE requires a READY bound connection")
 		}
 		return r.handleUpdate(ctx, e)

@@ -37,7 +37,7 @@ func TestDetectHostInfoReportsJavaZoneIDWhenTZUnset(t *testing.T) {
 		if got == "Local" || got == "" {
 			t.Fatalf("host time zone with TZ unset = %q, want an IANA name or a UTC offset", got)
 		}
-		if err := protocol.ValidateEnvelope(&protocol.Envelope{MessageType: protocol.MessageType_READY, EnvironmentId: stringPtr("123e4567-e89b-42d3-a456-426614174000"), Payload: &protocol.Envelope_Ready{Ready: &protocol.Ready{DaemonVersion: stringPtr("1.0.0"), HostInfo: info, RuntimeStatus: &protocol.RuntimeSnapshot{Revision: int64Ptr(1), Status: &protocol.RuntimeBody{DaemonVersion: stringPtr("1.0.0"), Configuration: &protocol.ConfigurationStatus{AppliedVersion: int64Ptr(1)}}}}}}); err != nil {
+		if err := protocol.ValidateEnvelope(&protocol.Envelope{MessageType: protocol.MessageType_READY, EnvironmentId: int64Ptr(testEnvironmentID), Payload: &protocol.Envelope_Ready{Ready: &protocol.Ready{DaemonVersion: stringPtr("1.0.0"), HostInfo: info, RuntimeStatus: &protocol.RuntimeSnapshot{Revision: int64Ptr(1), Status: &protocol.RuntimeBody{DaemonVersion: stringPtr("1.0.0"), Configuration: &protocol.ConfigurationStatus{AppliedVersion: int64Ptr(1)}}}}}}); err != nil {
 			t.Fatalf("host time zone %q failed READY validation: %v", got, err)
 		}
 		return

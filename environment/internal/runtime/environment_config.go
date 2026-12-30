@@ -83,7 +83,7 @@ type EnvironmentConfigRuntime struct {
 }
 
 func NewEnvironmentConfigRuntime(options EnvironmentConfigOptions) (*EnvironmentConfigRuntime, error) {
-	if options.Initial.EnvironmentID == "" || options.Initial.ConfigPath == "" || options.Prepare == nil {
+	if options.Initial.EnvironmentID <= 0 || options.Initial.ConfigPath == "" || options.Prepare == nil {
 		return nil, errors.New("environment config runtime requires initial paths and a preparer")
 	}
 	if options.Cache == nil {
@@ -370,7 +370,7 @@ func (r *EnvironmentConfigRuntime) apply(request *configRequest) ConfigApplyResu
 		return r.failed(request.version, err)
 	}
 	next := prepared.Config()
-	if next.ConfigVersion != request.version || next.EnvironmentID != current.EnvironmentID {
+	if next.ConfigVersion != request.version || next.EnvironmentID != current.EnvironmentID || next.DeploymentID != current.DeploymentID {
 		r.abort(previous, candidate, prepared)
 		return r.failed(request.version, &config.EnvironmentConfigError{Code: "VALIDATION_FAILED"})
 	}
@@ -388,7 +388,7 @@ func (r *EnvironmentConfigRuntime) persistAndPublish(request *configRequest, pre
 	}
 	var err error
 	if !candidate.SkipConfigCacheWrites {
-		data, encodeErr := config.EncodeConfigurationCache(candidate.EnvironmentID, request.version, request.wire)
+		data, encodeErr := config.EncodeConfigurationCache(candidate.EnvironmentID, candidate.DeploymentID, request.version, request.wire)
 		err = encodeErr
 		if err == nil {
 			err = r.options.Cache.WritePrivateAtomic(context.Background(), candidate.ConfigPath, data)

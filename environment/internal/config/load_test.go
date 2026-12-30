@@ -17,7 +17,7 @@ func loadTestFoundationCache(t *testing.T, document string) (DaemonConfig, error
 		t.Fatal(err)
 	}
 	origin, key := "https://studio.example", "card-key"
-	base, err := LoadCardConfig(dataDir, t.TempDir(), cardConfigTestEnvironmentID, origin, key)
+	base, err := LoadCardConfig(dataDir, t.TempDir(), cardConfigTestEnvironmentID, testDeploymentID, origin, key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +33,7 @@ func TestLoadConfigurationCacheRestoresFoundationSnapshot(t *testing.T) {
 	proxy := "HTTP://proxy.example:8080"
 	bashJSON, _ := json.Marshal(bash)
 	proxyJSON, _ := json.Marshal(proxy)
-	document := `{"environmentId":"123e4567-e89b-42d3-a456-426614174000","version":"4","configuration":{"bashExecutable":` + string(bashJSON) + `,"proxyUrl":` + string(proxyJSON) + `}}`
+	document := `{"environmentId":"9007199254740993","deploymentId":"123e4567-e89b-42d3-a456-426614174000","version":"4","configuration":{"bashExecutable":` + string(bashJSON) + `,"proxyUrl":` + string(proxyJSON) + `}}`
 	got, err := loadTestFoundationCache(t, document)
 	if err != nil {
 		t.Fatal(err)
@@ -48,7 +48,7 @@ func TestLoadConfigurationCacheRestoresFoundationSnapshot(t *testing.T) {
 
 // Cache loading validates and applies configuration without creating daemon runtime resources.
 func TestLoadConfigurationCacheIsReadOnly(t *testing.T) {
-	got, err := loadTestFoundationCache(t, `{"environmentId":"123e4567-e89b-42d3-a456-426614174000","version":"0","configuration":{"proxyUrl":"http://proxy.example:8080"}}`)
+	got, err := loadTestFoundationCache(t, `{"environmentId":"9007199254740993","deploymentId":"123e4567-e89b-42d3-a456-426614174000","version":"0","configuration":{"proxyUrl":"http://proxy.example:8080"}}`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestLoadConfigurationCacheIsReadOnly(t *testing.T) {
 
 // Invalid envelopes and foundation snapshots are rejected before they become applied state.
 func TestLoadConfigurationCacheRejectsInvalidDocuments(t *testing.T) {
-	base := `{"environmentId":"123e4567-e89b-42d3-a456-426614174000","version":"0","configuration":{"proxyUrl":"http://proxy.example:8080"}}`
+	base := `{"environmentId":"9007199254740993","deploymentId":"123e4567-e89b-42d3-a456-426614174000","version":"0","configuration":{"proxyUrl":"http://proxy.example:8080"}}`
 	const (
 		invalidCache     = "configuration cache is invalid"
 		wrongEnvironment = "configuration cache belongs to a different environment"
@@ -70,11 +70,13 @@ func TestLoadConfigurationCacheRejectsInvalidDocuments(t *testing.T) {
 	cases := []struct{ name, document, want string }{
 		{"non-object envelope", `[]`, invalidCache},
 		{"non-canonical version", strings.Replace(base, `"version":"0"`, `"version":"01"`, 1), "configuration cache version is invalid"},
-		{"invalid environment", strings.Replace(base, `"environmentId":"123e4567-e89b-42d3-a456-426614174000"`, `"environmentId":"INVALID"`, 1), wrongEnvironment},
-		{"different environment", strings.Replace(base, `"environmentId":"123e4567-e89b-42d3-a456-426614174000"`, `"environmentId":"123e4567-e89b-42d3-a456-426614174001"`, 1), wrongEnvironment},
+		{"invalid environment", strings.Replace(base, `"environmentId":"9007199254740993","deploymentId":"123e4567-e89b-42d3-a456-426614174000"`, `"environmentId":"INVALID"`, 1), wrongEnvironment},
+		{"different environment", strings.Replace(base, `"9007199254740993"`, `"9007199254740994"`, 1), wrongEnvironment},
+		{"different deployment", strings.Replace(base, testDeploymentID, "123e4567-e89b-42d3-a456-426614174001", 1), wrongEnvironment},
+		{"noncanonical environment", strings.Replace(base, `"9007199254740993"`, `"09007199254740993"`, 1), wrongEnvironment},
 		{"missing configuration", strings.Replace(base, `,"configuration":{"proxyUrl":"http://proxy.example:8080"}`, "", 1), invalidSnapshot},
 		{"unknown envelope member", strings.TrimSuffix(base, `}`) + `,"extra":true}`, invalidCache},
-		{"duplicate environment", strings.Replace(base, `"environmentId":"123e4567-e89b-42d3-a456-426614174000",`, `"environmentId":"123e4567-e89b-42d3-a456-426614174000","environmentId":"123e4567-e89b-42d3-a456-426614174000",`, 1), invalidCache},
+		{"duplicate environment", strings.Replace(base, `"environmentId":"9007199254740993","deploymentId":"123e4567-e89b-42d3-a456-426614174000",`, `"environmentId":"9007199254740993","deploymentId":"123e4567-e89b-42d3-a456-426614174000","environmentId":"9007199254740993","deploymentId":"123e4567-e89b-42d3-a456-426614174000",`, 1), invalidCache},
 		{"invalid proxy snapshot", strings.Replace(base, `http://proxy.example:8080`, `https://proxy.example:8080`, 1), "proxyUrl is invalid"},
 		{"unknown snapshot member", strings.Replace(base, `"proxyUrl":"http://proxy.example:8080"`, `"unexpected":true`, 1), invalidSnapshot},
 	}

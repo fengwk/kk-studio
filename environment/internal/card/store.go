@@ -10,7 +10,10 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+
+	"github.com/fengwk/kk-studio/environment/internal/id"
 	"sync"
 	"unicode"
 	"unicode/utf8"
@@ -28,14 +31,15 @@ const (
 
 var (
 	ErrNotFound  = errors.New("environment card not found; bind it first")
-	ErrAmbiguous = errors.New("environment card name is ambiguous; use its UUID")
+	ErrAmbiguous = errors.New("environment card selector is ambiguous; use deploymentId.environmentId")
 	ErrRunning   = errors.New("this environment card already has a running daemon")
 )
 
 // Metadata is the local card identity and its Studio trust anchor. It contains no token.
 type Metadata struct {
 	StudioOrigin    string `json:"studioOrigin"`
-	EnvironmentID   string `json:"environmentId"`
+	EnvironmentID   int64  `json:"environmentId,string"`
+	DeploymentID    string `json:"deploymentId"`
 	EnvironmentName string `json:"environmentName"`
 	StudioPublicKey string `json:"studioPublicKey"`
 }
@@ -105,7 +109,7 @@ func (s Store) root(create bool) (string, error) {
 	return root, nil
 }
 
-// Open resolves an exact name or canonical UUID and locks the card before reading its token.
+// Open resolves an exact name, numeric ID, or deployment-qualified ID and locks the card before reading its token.
 func (s Store) Open(selector string) (*Running, error) {
 	root, err := s.root(false)
 	if err != nil {
@@ -151,8 +155,8 @@ func (s Store) Replace(existing *Running, replacement Metadata, token string) (e
 	if existing.closed || existing.lock == nil {
 		return errors.New("an open, locked environment card is required")
 	}
-	id := existing.Metadata.EnvironmentID
-	if !uuid.Canonical(id) {
+	id := existing.Metadata.Selector()
+	if existing.Metadata.EnvironmentID <= 0 || !uuid.Canonical(existing.Metadata.DeploymentID) {
 		return errors.New("invalid existing environment card")
 	}
 	root, err := s.root(false)
@@ -268,7 +272,7 @@ func (s Store) Check(selector string) (Metadata, string, error) {
 	if err != nil {
 		return Metadata{}, "", err
 	}
-	if !uuid.Canonical(strings.ToLower(selector)) && metadata.EnvironmentName != selector {
+	if metadata.Selector() != selector && strconv.FormatInt(metadata.EnvironmentID, 10) != selector && metadata.EnvironmentName != selector {
 		return Metadata{}, "", ErrNotFound
 	}
 	return metadata, dir, nil
@@ -296,33 +300,53 @@ func verifyCardDirectory(dir string) error {
 	return nil
 }
 
+// Selector identifies the card even when multiple deployments use the same number.
+func (m Metadata) Selector() string {
+	return m.DeploymentID + "." + strconv.FormatInt(m.EnvironmentID, 10)
+}
+
+func validSelector(selector string) bool {
+	deployment, number, ok := strings.Cut(selector, ".")
+	return ok && uuid.Canonical(deployment) && id.Valid(number)
+}
+
 func resolve(root, selector string) (string, error) {
-	if id := strings.ToLower(selector); uuid.Canonical(id) {
-		return id, nil
+	if validSelector(selector) {
+		return selector, nil
 	}
+	number, parseErr := id.Parse(selector)
+	return findCard(root, func(m Metadata) bool {
+		if parseErr == nil {
+			return m.EnvironmentID == number
+		}
+		return m.EnvironmentName == selector
+	})
+}
+
+func findCard(root string, matches func(Metadata) bool) (string, error) {
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		return "", fmt.Errorf("list environment cards: %w", err)
 	}
 	var match string
 	for _, entry := range entries {
-		id := entry.Name()
-		if !uuid.Canonical(id) {
+		key := entry.Name()
+		if !validSelector(key) {
 			continue
 		}
-		dir := filepath.Join(root, id)
+		dir := filepath.Join(root, key)
 		if err := verifyPrivate(dir, true); err != nil {
 			return "", fmt.Errorf("card directory: %w", err)
 		}
-		metadata, err := readMetadata(dir, id)
+		metadata, err := readMetadata(dir, key)
 		if err != nil {
 			return "", err
 		}
-		if metadata.EnvironmentName == selector {
+		if matches(metadata) {
 			if match != "" {
 				return "", ErrAmbiguous
 			}
-			match = id
+			match = key
 		}
 	}
 	if match == "" {
@@ -400,11 +424,15 @@ func readMetadata(dir, id string) (Metadata, error) {
 
 func decodeMetadata(data []byte, id string) (Metadata, error) {
 	var out Metadata
+	var number string
 	if !decodeFields(data, map[string]*string{
-		"studioOrigin": &out.StudioOrigin, "environmentId": &out.EnvironmentID,
+		"studioOrigin": &out.StudioOrigin, "environmentId": &number, "deploymentId": &out.DeploymentID,
 		"environmentName": &out.EnvironmentName, "studioPublicKey": &out.StudioPublicKey,
 	}) {
 		return Metadata{}, errors.New("daemon.json: invalid card metadata JSON")
+	}
+	if !out.parseEnvironmentID(number) {
+		return Metadata{}, errors.New("daemon.json: invalid environmentId")
 	}
 	if err := out.validate(id); err != nil {
 		return Metadata{}, fmt.Errorf("daemon.json: %w", err)
@@ -412,9 +440,18 @@ func decodeMetadata(data []byte, id string) (Metadata, error) {
 	return out, nil
 }
 
+func (m *Metadata) parseEnvironmentID(value string) bool {
+	number, err := id.Parse(value)
+	if err != nil {
+		return false
+	}
+	m.EnvironmentID = number
+	return true
+}
+
 func (m Metadata) validate(id string) error {
-	if m.EnvironmentID != id {
-		return errors.New("environmentId does not match the card directory")
+	if m.EnvironmentID <= 0 || !uuid.Canonical(m.DeploymentID) || m.Selector() != id {
+		return errors.New("card scope does not match the card directory")
 	}
 	if origin, err := trustedOrigin(m.StudioOrigin); err != nil || origin.String() != m.StudioOrigin {
 		return errors.New("invalid Studio origin; a trusted channel is required")

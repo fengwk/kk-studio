@@ -4,7 +4,8 @@ import "github.com/fengwk/kk-studio/environment/internal/protocol"
 
 // DaemonConfig is the immutable foundation configuration shared with the runtime.
 type DaemonConfig struct {
-	EnvironmentID string
+	EnvironmentID int64
+	DeploymentID  string
 	ConfigVersion int64
 	DataDir       string
 	ConfigPath    string

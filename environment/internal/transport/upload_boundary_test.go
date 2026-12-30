@@ -61,7 +61,7 @@ func TestUploadBoundary_ExpiredTicketRefreshesSameBinding(t *testing.T) {
 			ticket.PresignedPut = &protocol.PresignedPut{Method: proto.String(http.MethodPut), Url: proto.String(url), ExpiresAtEpochMs: &expires}
 			return ticket, nil
 		},
-		commit: func(_ context.Context, _, transferID, uploadID string) (*protocol.ResourceUploadTicket, error) {
+		commit: func(_ context.Context, _, transferID string, uploadID int64) (*protocol.ResourceUploadTicket, error) {
 			commitCount++
 			return uploadTicket(transferID, protocol.TicketState_TICKET_READY, uploadID), nil
 		},
@@ -109,7 +109,7 @@ func TestUploadBoundary_PreconditionFailureRequiresCommit(t *testing.T) {
 					ticket.PresignedPut = &protocol.PresignedPut{Method: proto.String(http.MethodPut), Url: proto.String(server.URL), ExpiresAtEpochMs: futureUploadExpiry()}
 					return ticket, nil
 				},
-				commit: func(_ context.Context, _, transferID, uploadID string) (*protocol.ResourceUploadTicket, error) {
+				commit: func(_ context.Context, _, transferID string, uploadID int64) (*protocol.ResourceUploadTicket, error) {
 					commitCount++
 					if tc.state == protocol.TicketState_TICKET_FAILED {
 						uploadID = ""
@@ -125,7 +125,7 @@ func TestUploadBoundary_PreconditionFailureRequiresCommit(t *testing.T) {
 				}
 			} else {
 				var uploadErr *runtimeapi.ResourceUploadError
-				if !errors.As(err, &uploadErr) || uploadErr.Stage != "commit" || uploadErr.Category != tc.category || got.UploadID != "" {
+				if !errors.As(err, &uploadErr) || uploadErr.Stage != "commit" || uploadErr.Category != tc.category || got.UploadID != 0 {
 					t.Fatalf("upload=%+v error=%v", got, err)
 				}
 			}
@@ -145,7 +145,7 @@ func TestUploadBoundary_TemporaryHTTPRetryIsBounded(t *testing.T) {
 			ticket.PresignedPut = &protocol.PresignedPut{Method: proto.String(http.MethodPut), Url: proto.String("http://storage.example/file"), ExpiresAtEpochMs: futureUploadExpiry()}
 			return ticket, nil
 		},
-		commit: func(context.Context, string, string, string) (*protocol.ResourceUploadTicket, error) {
+		commit: func(context.Context, string, string, int64) (*protocol.ResourceUploadTicket, error) {
 			commitCount++
 			return nil, nil
 		},
@@ -175,7 +175,7 @@ func TestUploadBoundary_PermanentHTTPFailuresAreNotReplayed(t *testing.T) {
 					ticket.PresignedPut = &protocol.PresignedPut{Method: proto.String(http.MethodPut), Url: proto.String("http://storage.example/file"), ExpiresAtEpochMs: futureUploadExpiry()}
 					return ticket, nil
 				},
-				commit: func(context.Context, string, string, string) (*protocol.ResourceUploadTicket, error) {
+				commit: func(context.Context, string, string, int64) (*protocol.ResourceUploadTicket, error) {
 					commitCount++
 					return nil, nil
 				},
@@ -202,7 +202,7 @@ func TestUploadBoundary_Success(t *testing.T) {
 		request: func(_ context.Context, _ string, request *protocol.ResourceUploadRequest) (*protocol.ResourceUploadTicket, error) {
 			return uploadTicket(request.GetTransferId(), protocol.TicketState_TICKET_READY, testUploadID), nil
 		},
-		commit: func(context.Context, string, string, string) (*protocol.ResourceUploadTicket, error) {
+		commit: func(context.Context, string, string, int64) (*protocol.ResourceUploadTicket, error) {
 			t.Fatal("unexpected commit")
 			return nil, nil
 		},

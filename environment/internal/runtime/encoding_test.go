@@ -13,10 +13,10 @@ type testUploader struct{ calls int }
 
 func (u *testUploader) Upload(_ context.Context, _ string, content ResultContent) (ResultContent, error) {
 	u.calls++
-	return ResultContent{Type: "resource", UploadID: "upload-1", MediaType: content.MediaType, Name: content.Name, Size: int64(len(content.Bytes)), SHA256: "abc"}, nil
+	return ResultContent{Type: "resource", UploadID: 9007199254740993, MediaType: content.MediaType, Name: content.Name, Size: int64(len(content.Bytes)), SHA256: "abc"}, nil
 }
 
-func managedRuntimeEnvironmentConfigForTest(t *testing.T, environmentID string) *EnvironmentConfigRuntime {
+func managedRuntimeEnvironmentConfigForTest(t *testing.T, environmentID int64) *EnvironmentConfigRuntime {
 	t.Helper()
 	manager, err := NewEnvironmentConfigRuntime(EnvironmentConfigOptions{
 		Initial: freshRuntimeConfigForTest(t, environmentID),
@@ -34,7 +34,7 @@ func managedRuntimeEnvironmentConfigForTest(t *testing.T, environmentID string) 
 
 func newEncodingRuntime(t *testing.T, uploader ResourceUploader) *Runtime {
 	t.Helper()
-	r, err := NewRuntime(RuntimeOptions{EnvironmentID: "env", Connections: fixedConnectionFactory{connection: newTestConnection()}, Resources: uploader, EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, "env")})
+	r, err := NewRuntime(RuntimeOptions{EnvironmentID: testEnvironmentID, Connections: fixedConnectionFactory{connection: newTestConnection()}, Resources: uploader, EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, testEnvironmentID)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,7 +49,7 @@ func TestRuntimeEncodesUploadedBinaryResult(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if uploader.calls != 1 || len(got.Contents) != 1 || got.Contents[0].GetResource().GetUploadId() != "upload-1" {
+	if uploader.calls != 1 || len(got.Contents) != 1 || got.Contents[0].GetResource().GetUploadId() != 9007199254740993 {
 		t.Fatalf("unexpected upload result: calls=%d result=%+v", uploader.calls, got)
 	}
 }

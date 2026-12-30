@@ -19,7 +19,7 @@ func TestEnvironmentConfigConstructorAndSubmitEdges(t *testing.T) {
 		t.Fatal("constructor accepted missing preparer")
 	}
 	missingPath := initial
-	missingPath.EnvironmentID = ""
+	missingPath.EnvironmentID = 0
 	if _, err := NewEnvironmentConfigRuntime(EnvironmentConfigOptions{Initial: missingPath, Prepare: (&testConfigurationPreparer{}).prepare}); err == nil {
 		t.Fatal("constructor accepted missing cache path")
 	}
