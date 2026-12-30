@@ -107,6 +107,35 @@ class SpaceAccessTest {
   }
 
   @Test
+  void forkLocksSpacesByIdBeforeTargetAssetsAndRechecksSourceMembership() {
+    var relations = mock(SpaceRelations.class);
+    var users = mock(StudioUserLock.class);
+    var jdbc = mock(JdbcClient.class, RETURNS_DEEP_STUBS);
+    var environments = mock(EnvironmentAccessQuery.class);
+    var access = new SpaceAccess(relations, users, jdbc, environments, null, null, null);
+    when(jdbc.sql(anyString()).param("id", 2L).query(Boolean.class).optional())
+        .thenReturn(Optional.of(true));
+    when(users.availability(Set.of(2L), true))
+        .thenReturn(new StudioUserLock.Availability(false, null));
+    when(relations.membership(4L, 2L)).thenReturn(true);
+    when(relations.lockMembership(4L, 2L, true)).thenReturn(true);
+    when(relations.lockMembership(9L, 2L, false)).thenReturn(true, false);
+    var host = Optional.of(new AssetAccessState(2L, false, true));
+    when(environments.find(7L)).thenReturn(host);
+    when(environments.lock(7L)).thenReturn(host);
+    when(relations.lockPlacement(9L, 8L))
+        .thenReturn(Optional.of(new SpaceRelations.Placement(9L, 7L, "/source")));
+    access.lockFork(2L, 9L, 8L, 4L, 7L);
+    var order = inOrder(relations, environments);
+    order.verify(relations).lockMembership(4L, 2L, true);
+    order.verify(relations).lockMembership(9L, 2L, false);
+    order.verify(environments).lock(7L);
+    order.verify(relations).lockPlacement(9L, 8L);
+    assertThrows(DomainException.class, () -> access.lockFork(2L, 9L, 8L, 4L, 7L));
+    verify(environments).lock(7L);
+  }
+
+  @Test
   void actorAloneNeedsMembershipAndOnlyRootAndEnvironmentNeedDirectGrants() {
     var relations = mock(SpaceRelations.class);
     var users = mock(StudioUserLock.class);
