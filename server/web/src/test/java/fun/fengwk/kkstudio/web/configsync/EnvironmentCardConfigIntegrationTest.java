@@ -32,6 +32,9 @@ class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
           "note",
           "relayOnly",
           "daemonConfig",
+          "mcpServerIds",
+          "skillPackageIds",
+          "variables",
           "status",
           "statusExpiresAt",
           "configurationProblems",
@@ -113,14 +116,14 @@ class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
 
     for (String json :
         List.of(
-            "{\"expectedVersion\":\"0\",\"relayOnly\":false}",
-            "{\"expectedVersion\":\"0\",\"relayOnly\":false,\"daemonConfig\":null}",
-            "{\"expectedVersion\":\"0\",\"relayOnly\":false,\"daemonConfig\":{\"unexpected\":\"x\"}}",
-            "{\"expectedVersion\":\"0\",\"relayOnly\":false,\"daemonConfig\":{\"lsp\":{\"servers\":[]}}}",
-            "{\"expectedVersion\":\"0\",\"relayOnly\":false,\"daemonConfig\":{},\"unexpected\":\"x\"}",
-            "{\"expectedVersion\":\" 0\",\"relayOnly\":false,\"daemonConfig\":{}}",
-            "{\"relayOnly\":false,\"daemonConfig\":{}}",
-            "{\"expectedVersion\":\"0\",\"relayOnly\":false,\"note\":\"bad\\u0000note\",\"daemonConfig\":{}}")) {
+            "{\"expectedVersion\":\"0\",\"relayOnly\":false,\"mcpServerIds\":[],\"skillPackageIds\":[]}",
+            "{\"expectedVersion\":\"0\",\"relayOnly\":false,\"mcpServerIds\":[],\"skillPackageIds\":[],\"daemonConfig\":null}",
+            "{\"expectedVersion\":\"0\",\"relayOnly\":false,\"mcpServerIds\":[],\"skillPackageIds\":[],\"daemonConfig\":{\"unexpected\":\"x\"}}",
+            "{\"expectedVersion\":\"0\",\"relayOnly\":false,\"mcpServerIds\":[],\"skillPackageIds\":[],\"daemonConfig\":{\"lsp\":{\"servers\":[]}}}",
+            "{\"expectedVersion\":\"0\",\"relayOnly\":false,\"mcpServerIds\":[],\"skillPackageIds\":[],\"daemonConfig\":{},\"unexpected\":\"x\"}",
+            "{\"expectedVersion\":\" 0\",\"relayOnly\":false,\"mcpServerIds\":[],\"skillPackageIds\":[],\"daemonConfig\":{}}",
+            "{\"relayOnly\":false,\"mcpServerIds\":[],\"skillPackageIds\":[],\"daemonConfig\":{}}",
+            "{\"expectedVersion\":\"0\",\"relayOnly\":false,\"mcpServerIds\":[],\"skillPackageIds\":[],\"note\":\"bad\\u0000note\",\"daemonConfig\":{}}")) {
       perform(put(path).contentType(MediaType.APPLICATION_JSON).content(json), 400);
     }
 
@@ -129,7 +132,7 @@ class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
             put(path)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
-                    "{\"expectedVersion\":\"0\",\"relayOnly\":false,\"daemonConfig\":{\"lsp\":null}}"))
+                    "{\"expectedVersion\":\"0\",\"relayOnly\":false,\"mcpServerIds\":[],\"skillPackageIds\":[],\"daemonConfig\":{\"lsp\":null}}"))
         .andExpect(status().isBadRequest())
         .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
         .andExpect(jsonPath("$.type").value("about:blank"))
@@ -142,6 +145,8 @@ class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
     for (String json :
         List.of(
             "{\"name\":\"invalid-create\"}",
+            "{\"name\":\"invalid-create\",\"daemonConfig\":{\"mcpServers\":{}}}",
+            "{\"name\":\"invalid-create\",\"daemonConfig\":{},\"mcpSecretPatch\":{}}",
             "{\"name\":\"invalid-create\",\"daemonConfig\":{\"unexpected\":\"x\"}}",
             "{\"name\":\"invalid-create\",\"daemonConfig\":{},\"unexpected\":\"x\"}")) {
       perform(
@@ -153,7 +158,8 @@ class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
         .perform(
             put(path)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"expectedVersion\":\"0\",\"daemonConfig\":{}}"))
+                .content(
+                    "{\"expectedVersion\":\"0\",\"mcpServerIds\":[],\"skillPackageIds\":[],\"daemonConfig\":{}}"))
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.detail").value("relayOnly is required"));
 
@@ -218,6 +224,8 @@ class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
     Map<String, Object> body = new LinkedHashMap<>();
     body.put("expectedVersion", version);
     body.put("relayOnly", false);
+    body.put("mcpServerIds", List.of());
+    body.put("skillPackageIds", List.of());
     if (note != null) {
       body.put("note", note);
     }

@@ -348,6 +348,7 @@ class ConfigSyncRoundTripIntegrationTest extends ConfigSyncTestSupport {
     assertTrue(file.contains("mcp-test"));
     assertFalse(file.contains(secret));
     assertFalse(file.contains("PRIVATE_VALUE"));
+    assertFalse(file.contains(serverId));
     assertFalse(file.contains(sourceId));
     JsonNode result = importYaml(target.cookie(), file, false);
     assertTrue(named(result.path("imported"), name));
@@ -357,7 +358,10 @@ class ConfigSyncRoundTripIntegrationTest extends ConfigSyncTestSupport {
     assertTrue(named(result.path("credentialsRequired"), serverName));
     var server = find(get("/api/platform/mcp-servers"), target.cookie(), serverName);
     assertNotEquals(serverId, server.path("id").asText());
+    assertEquals(1, imported.path("mcpServerIds").size());
     assertEquals(server.path("id"), imported.at("/mcpServerIds/0"));
+    assertFalse(imported.path("daemonConfig").has("mcpServers"));
+    assertEquals(objectMapper.createObjectNode(), server.path("secretConfigured"));
     assertEquals("mcp-test", server.at("/config/command").asText());
   }
 

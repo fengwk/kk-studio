@@ -134,7 +134,8 @@ class EnvironmentControllerTest {
             post("/api/platform/environments")
                 .requestAttr(StudioBrowserSession.PRINCIPAL_ATTRIBUTE, principal())
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"name\":\"new\",\"daemonConfig\":{\"bashExecutable\":\"/bin/bash\"}}"))
+                .content(
+                    "{\"name\":\"new\",\"mcpServerIds\":[\"92\",\"91\"],\"daemonConfig\":{\"bashExecutable\":\"/bin/bash\"}}"))
         .andExpect(status().isCreated())
         .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"));
     mockMvc
@@ -143,7 +144,7 @@ class EnvironmentControllerTest {
                 .requestAttr(StudioBrowserSession.PRINCIPAL_ATTRIBUTE, principal())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
-                    "{\"expectedVersion\":\"6\",\"relayOnly\":true,\"daemonConfig\":{\"bashExecutable\":\"/usr/bin/bash\"}}"))
+                    "{\"expectedVersion\":\"6\",\"relayOnly\":true,\"skillPackageIds\":[],\"mcpServerIds\":[\"91\"],\"daemonConfig\":{\"bashExecutable\":\"/usr/bin/bash\"}}"))
         .andExpect(status().isOk());
     mockMvc
         .perform(
@@ -155,11 +156,13 @@ class EnvironmentControllerTest {
     var created = ArgumentCaptor.forClass(EnvironmentCreateDTO.class);
     verify(environmentService).create(eq(OWNER), created.capture());
     assertEquals("new", created.getValue().getName());
+    assertEquals(List.of("92", "91"), created.getValue().getMcpServerIds());
     assertEquals("/bin/bash", created.getValue().getDaemonConfig().getBashExecutable());
     var updated = ArgumentCaptor.forClass(EnvironmentUpdateDTO.class);
     verify(environmentService).update(eq(OWNER), eq(EnvironmentId.of(ENV_ID)), updated.capture());
     assertEquals(6L, updated.getValue().getExpectedVersion());
     assertTrue(updated.getValue().isRelayOnly());
+    assertEquals(List.of("91"), updated.getValue().getMcpServerIds());
     assertEquals("/usr/bin/bash", updated.getValue().getDaemonConfig().getBashExecutable());
     verify(environmentService).delete(OWNER, EnvironmentId.of(ENV_ID), 7L);
   }

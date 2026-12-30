@@ -23,6 +23,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.mock.web.MockCookie;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
@@ -433,129 +434,129 @@ class StudioAccountHttpIntegrationTest extends WebPostgresTestSupport {
     Cookie ownerCookie = login(username, "password-123").getResponse().getCookie("studio_session");
     String environmentSecret = "mcp-env-secret-" + suffix;
     String headerSecret = "mcp-header-secret-" + suffix;
-    String configJson =
-        mapper.writeValueAsString(
-            Map.of(
-                "mcpServers",
-                Map.of(
-                    "local", Map.of("type", "stdio", "command", "mcp-server"),
-                    "remote", Map.of("type", "http", "url", "https://mcp.example.test/mcp"))));
-    String createJson =
-        mapper.writeValueAsString(
-            Map.of(
-                "name",
-                "mcp-env-" + suffix,
-                "daemonConfig",
-                mapper.readTree(configJson),
-                "mcpSecretPatch",
-                Map.of(
-                    "local",
-                    Map.of(
-                        "env",
-                        Map.of(
-                            "API_TOKEN", Map.of("operation", "SET", "value", environmentSecret))),
-                    "remote",
-                    Map.of(
-                        "headers",
-                        Map.of(
-                            "Authorization", Map.of("operation", "SET", "value", headerSecret))))));
-    MvcResult createdResult =
-        mvc.perform(
-                post("/api/platform/environments")
-                    .with(origin())
-                    .cookie(ownerCookie)
-                    .contentType("application/json")
-                    .content(createJson))
-            .andExpect(status().isCreated())
-            .andReturn();
-    String createdBody = createdResult.getResponse().getContentAsString();
-    assertMcpValuesNotReturned(createdBody, environmentSecret, headerSecret);
-    JsonNode created = mapper.readTree(createdBody);
-    String id = created.path("id").asText();
-    String path = "/api/platform/environments/" + id;
-    assertEquals(0, created.path("version").asInt());
-    assertEquals(
-        "https://mcp.example.test/mcp", created.at("/daemonConfig/mcpServers/remote/url").asText());
-    assertTrue(
-        created.at("/daemonConfig/mcpServers/local/secretConfigured/env.API_TOKEN").asBoolean());
-    assertTrue(
-        created
-            .at("/daemonConfig/mcpServers/remote/secretConfigured/headers.Authorization")
-            .asBoolean());
+    String[] secrets = {environmentSecret, headerSecret};
+    String servers = "/api/platform/mcp-servers";
+    var localConfig = Map.of("type", "stdio", "command", "mcp-server");
+    var remoteConfig = Map.of("type", "http", "url", "https://mcp.example.test/mcp");
+    var localPatch =
+        Map.of("env", Map.of("API_TOKEN", Map.of("operation", "SET", "value", environmentSecret)));
+    var remotePatch =
+        Map.of(
+            "headers", Map.of("Authorization", Map.of("operation", "SET", "value", headerSecret)));
+    JsonNode local =
+        mcpResponse(
+            post(servers).cookie(ownerCookie),
+            201,
+            Map.of("name", "local", "config", localConfig, "secretPatch", localPatch),
+            secrets);
+    JsonNode remote =
+        mcpResponse(
+            post(servers).cookie(ownerCookie),
+            201,
+            Map.of("name", "remote", "config", remoteConfig, "secretPatch", remotePatch),
+            secrets);
+    assertTrue(local.at("/secretConfigured/env.API_TOKEN").asBoolean());
+    assertTrue(remote.at("/secretConfigured/headers.Authorization").asBoolean());
+    assertEquals(remoteConfig.get("url"), remote.at("/config/url").asText());
+    String localId = local.path("id").asText();
+    String remoteId = remote.path("id").asText();
+    String localPath = servers + "/" + localId;
+    String remotePath = servers + "/" + remoteId;
+    for (JsonNode server : List.of(local, remote)) {
+      String path = servers + "/" + server.path("id").asText();
+      assertEquals("0", server.path("version").asText());
+      assertEquals(server, mcpResponse(get(path).cookie(ownerCookie), 200, null, secrets));
+      mcpResponse(get(path).cookie(adminCookie), 404, null, secrets);
+    }
+    assertTrue(storedMcpConfig(localId).contains(environmentSecret));
+    assertTrue(storedMcpConfig(remoteId).contains(headerSecret));
 
-    MvcResult readResult =
-        mvc.perform(get(path).cookie(ownerCookie)).andExpect(status().isOk()).andReturn();
-    String readBody = readResult.getResponse().getContentAsString();
-    assertMcpValuesNotReturned(readBody, environmentSecret, headerSecret);
-    JsonNode read = mapper.readTree(readBody);
+    String environments = "/api/platform/environments";
+    var ids = List.of(remoteId, localId);
+    var install =
+        Map.of("name", "mcp-env-" + suffix, "daemonConfig", Map.of(), "mcpServerIds", ids);
+    mcpResponse(post(environments).cookie(adminCookie), 404, install, secrets);
+    JsonNode created = mcpResponse(post(environments).cookie(ownerCookie), 201, install, secrets);
+    String path = environments + "/" + created.path("id").asText();
+    assertEquals("0", created.path("version").asText());
+    assertEquals(mapper.valueToTree(ids), created.path("mcpServerIds"));
+    assertFalse(created.path("daemonConfig").has("mcpServers"));
+    JsonNode read = mcpResponse(get(path).cookie(ownerCookie), 200, null, secrets);
     assertEquals(created.path("daemonConfig"), read.path("daemonConfig"));
-    MvcResult adminRead =
-        mvc.perform(get(path).cookie(adminCookie)).andExpect(status().isNotFound()).andReturn();
-    assertMcpValuesNotReturned(
-        adminRead.getResponse().getContentAsString(), environmentSecret, headerSecret);
-    String persistedBeforeClear =
+    assertEquals(created.path("mcpServerIds"), read.path("mcpServerIds"));
+    mcpResponse(get(path).cookie(adminCookie), 404, null, secrets);
+    String stored =
         jdbc.sql("select config::text from environment where id = :id")
-            .param("id", Long.valueOf(id))
+            .param("id", created.path("id").asLong())
             .query(String.class)
             .single();
-    assertTrue(persistedBeforeClear.contains(environmentSecret));
-    assertTrue(persistedBeforeClear.contains(headerSecret));
+    assertMcpValuesNotReturned(stored, secrets);
 
-    String clearJson =
-        mapper.writeValueAsString(
-            Map.of(
-                "expectedVersion",
-                "0",
-                "relayOnly",
-                false,
-                "daemonConfig",
-                mapper.readTree(configJson),
-                "mcpSecretPatch",
-                Map.of(
-                    "remote",
-                    Map.of("headers", Map.of("Authorization", Map.of("operation", "CLEAR"))))));
-    MvcResult clearedResult =
-        mvc.perform(
-                put(path)
-                    .with(origin())
-                    .cookie(ownerCookie)
-                    .contentType("application/json")
-                    .content(clearJson))
-            .andExpect(status().isOk())
-            .andReturn();
-    String clearedBody = clearedResult.getResponse().getContentAsString();
-    assertMcpValuesNotReturned(clearedBody, environmentSecret, headerSecret);
-    JsonNode cleared = mapper.readTree(clearedBody);
-    assertEquals(1, cleared.path("version").asInt());
-    assertTrue(
-        cleared.at("/daemonConfig/mcpServers/local/secretConfigured/env.API_TOKEN").asBoolean());
-    assertTrue(cleared.at("/daemonConfig/mcpServers/remote/secretConfigured").isEmpty());
+    var keep = Map.of("name", "local", "config", localConfig, "expectedVersion", "0");
+    JsonNode retained = mcpResponse(put(localPath).cookie(ownerCookie), 200, keep, secrets);
+    assertEquals("1", retained.path("version").asText());
+    assertTrue(retained.at("/secretConfigured/env.API_TOKEN").asBoolean());
+    var clearPatch = Map.of("headers", Map.of("Authorization", Map.of("operation", "CLEAR")));
+    var clear =
+        Map.of(
+            "name",
+            "remote",
+            "config",
+            remoteConfig,
+            "expectedVersion",
+            "0",
+            "secretPatch",
+            clearPatch);
+    mcpResponse(put(remotePath).cookie(adminCookie), 404, clear, secrets);
+    JsonNode cleared = mcpResponse(put(remotePath).cookie(ownerCookie), 200, clear, secrets);
+    assertEquals("1", cleared.path("version").asText());
+    assertEquals(mapper.createObjectNode(), cleared.path("secretConfigured"));
+    var stale =
+        Map.of(
+            "name",
+            "remote",
+            "config",
+            remoteConfig,
+            "expectedVersion",
+            "0",
+            "secretPatch",
+            remotePatch);
+    mcpResponse(put(remotePath).cookie(ownerCookie), 409, stale, secrets);
+    assertTrue(storedMcpConfig(localId).contains(environmentSecret));
+    assertFalse(storedMcpConfig(remoteId).contains(headerSecret));
+    assertEquals(cleared, mcpResponse(get(remotePath).cookie(ownerCookie), 200, null, secrets));
+    assertEquals(retained, mcpResponse(get(localPath).cookie(ownerCookie), 200, null, secrets));
+    JsonNode afterStale = mcpResponse(get(path).cookie(ownerCookie), 200, null, secrets);
+    // 两次成功的个人 MCP 更新各刷新一次已安装的环境，越权和过期更新均不得刷新。
+    assertEquals("2", afterStale.path("version").asText());
+    assertEquals(created.path("mcpServerIds"), afterStale.path("mcpServerIds"));
+    assertEquals(created.path("daemonConfig"), afterStale.path("daemonConfig"));
+  }
 
-    MvcResult staleResult =
-        mvc.perform(
-                put(path)
-                    .with(origin())
-                    .cookie(ownerCookie)
-                    .contentType("application/json")
-                    .content(clearJson))
-            .andExpect(status().isConflict())
-            .andReturn();
-    assertMcpValuesNotReturned(
-        staleResult.getResponse().getContentAsString(), environmentSecret, headerSecret);
-    String persisted =
-        jdbc.sql("select config::text from environment where id = :id")
-            .param("id", Long.valueOf(id))
-            .query(String.class)
-            .single();
-    assertTrue(persisted.contains(environmentSecret));
-    assertFalse(persisted.contains(headerSecret));
-    MvcResult afterStale =
-        mvc.perform(get(path).cookie(ownerCookie)).andExpect(status().isOk()).andReturn();
-    String afterStaleBody = afterStale.getResponse().getContentAsString();
-    assertMcpValuesNotReturned(afterStaleBody, environmentSecret, headerSecret);
-    assertEquals(cleared.path("version"), mapper.readTree(afterStaleBody).path("version"));
-    assertEquals(
-        cleared.path("daemonConfig"), mapper.readTree(afterStaleBody).path("daemonConfig"));
+  private String storedMcpConfig(String id) {
+    return jdbc.sql("select config::text from mcp_server where id = :id")
+        .param("id", Long.valueOf(id))
+        .query(String.class)
+        .single();
+  }
+
+  private JsonNode mcpResponse(
+      MockHttpServletRequestBuilder request,
+      int expectedStatus,
+      Map<String, ?> body,
+      String[] secrets)
+      throws Exception {
+    if (body != null) {
+      request
+          .with(origin())
+          .contentType("application/json")
+          .content(mapper.writeValueAsString(body));
+    }
+    var response = mvc.perform(request).andReturn().getResponse();
+    String content = response.getContentAsString();
+    assertMcpValuesNotReturned(content, secrets);
+    assertEquals(expectedStatus, response.getStatus());
+    return mapper.readTree(content);
   }
 
   /** 真实服务器上，路径与查询参数中的 NUL 在进入控制器前被拒绝，不会到达 PostgreSQL。 */
