@@ -23,6 +23,7 @@ import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentShareService;
 import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
@@ -144,7 +145,9 @@ class TurnPreparationTest {
     var local = new LocalTurnPreparation(hostQueries);
     when(hostQueries.runtime(stamp, "node"))
         .thenReturn(new RuntimeProbe.Available("22.1.0", true, true, true, true, "turn"));
-    var preparation = new TurnPreparation(spaces(), environments, connections, hostQueries, local);
+    var shares = mock(AgentShareService.class);
+    var preparation =
+        new TurnPreparation(spaces(), environments, connections, hostQueries, local, shares);
 
     TurnPreparation.Selection selection;
     TransactionSynchronizationManager.setActualTransactionActive(true);
@@ -177,6 +180,16 @@ class TurnPreparationTest {
           "TURN_AUTHORIZATION_CHANGED",
           assertThrows(DomainException.class, () -> preparation.freeze(prepared, otherActor))
               .reason());
+      var restricted =
+          HarnessJson.STRICT_DECIMAL
+              .readTree(preparation.freeze(prepared, selection))
+              .at("/local/platformPrompt")
+              .asString();
+      assertTrue(restricted.startsWith("Treat other Threads"), restricted);
+      assertTrue(
+          !restricted.contains("kk-cli") && !restricted.contains("KK_CLI_SKILL"), restricted);
+      when(shares.effectiveCliPermissions(ACTOR, selection.agent().agentId(), true))
+          .thenReturn(List.of("READ"));
       frozen = preparation.freeze(prepared, selection);
     } finally {
       TransactionSynchronizationManager.setActualTransactionActive(false);
@@ -224,7 +237,7 @@ class TurnPreparationTest {
     assertEquals(stamp, compactionPrepared.hostStamp());
     verify(hostQueries, times(2)).runtime(stamp, "node");
     verify(hostQueries, times(2)).ready(environmentId);
-    verify(hostQueries).requireCurrent(stamp);
+    verify(hostQueries, times(2)).requireCurrent(stamp);
     verifyNoMoreInteractions(hostQueries);
   }
 

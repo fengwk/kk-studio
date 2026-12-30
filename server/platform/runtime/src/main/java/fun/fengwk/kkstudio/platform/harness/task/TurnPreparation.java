@@ -13,6 +13,7 @@ import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.prompt.PromptRenderer;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentShareService;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
 import fun.fengwk.kkstudio.platform.environment.config.DaemonConfigCodec;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
@@ -44,13 +45,16 @@ public class TurnPreparation {
   private final EnvironmentRegistry connections;
   private final EnvironmentHostQueries hostQueries;
   private final LocalTurnPreparation local;
+  private final AgentShareService shares;
 
   public TurnPreparation(
       SpaceRelations spaces,
       EnvironmentRepository environments,
       EnvironmentRegistry connections,
       EnvironmentHostQueries hostQueries,
-      LocalTurnPreparation local) {
+      LocalTurnPreparation local,
+      AgentShareService shares) {
+    this.shares = shares;
     this.spaces = spaces;
     this.environments = environments;
     this.connections = connections;
@@ -236,7 +240,7 @@ public class TurnPreparation {
     return preparationJson(prepared, current);
   }
 
-  private static String preparationJson(Prepared prepared, Selection current) {
+  private String preparationJson(Prepared prepared, Selection current) {
     var agent = current.agent();
     ObjectNode root = HarnessJson.STRICT_DECIMAL.createObjectNode();
     if (prepared.collaboration() != null && prepared.host() != null) {
@@ -274,9 +278,12 @@ public class TurnPreparation {
           PromptRenderer.render(
                   REMINDER,
                   Map.of(
-                      "cli", AgentPromptComposer.cliGuidance(),
+                      "cli",
+                          AgentPromptComposer.cliGuidance(
+                              shares.effectiveCliPermissions(
+                                  current.actorId(), agent.agentId(), true)),
                       "environment", AgentPromptComposer.environment(prepared.collaboration())))
-              .stripTrailing());
+              .strip());
     }
     try {
       return HarnessJson.STRICT_DECIMAL.writeValueAsString(NullCharacters.replace(root));

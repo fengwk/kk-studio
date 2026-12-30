@@ -21,6 +21,7 @@ import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentShareService;
 import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
@@ -231,7 +232,12 @@ class BuiltinHostPreparationTest {
 
     return new Fixture(
         new TurnPreparation(
-            spaces, environments, connections, queries, mock(LocalTurnPreparation.class)),
+            spaces,
+            environments,
+            connections,
+            queries,
+            mock(LocalTurnPreparation.class),
+            mock(AgentShareService.class)),
         environments,
         connections,
         queries,

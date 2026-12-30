@@ -15,6 +15,7 @@ public record AgentPromptInput(
     String agentInstructions,
     boolean delegated,
     List<String> toolNames,
+    List<String> cliPermissions,
     List<SubagentBinding> subagents,
     CollaborationContext collaboration,
     HostAgentContext hostContext) {
@@ -22,6 +23,7 @@ public record AgentPromptInput(
   public AgentPromptInput {
     collaboration = Objects.requireNonNull(collaboration, "collaboration");
     toolNames = List.copyOf(Objects.requireNonNull(toolNames, "toolNames"));
+    cliPermissions = List.copyOf(cliPermissions);
     subagents = List.copyOf(Objects.requireNonNull(subagents, "subagents"));
     hostContext = Objects.requireNonNull(hostContext, "hostContext");
   }

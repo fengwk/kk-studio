@@ -31,6 +31,7 @@ import fun.fengwk.kkstudio.harness.tool.builtin.BuiltinToolCatalog;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentShareService;
 import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.environment.Environment;
@@ -282,6 +283,35 @@ class DatabaseAgentTurnContextResolverTest {
   }
 
   @Test
+  void shellRequiresPlacementAndTheExecutingActorsOwnGrant() {
+    var resolver = resolver(builtinCatalog());
+    var owner = identity();
+    var shared =
+        new TurnIdentity(
+            owner.controlId(),
+            nextTestId(),
+            owner.spaceId(),
+            owner.agent(),
+            owner.placement(),
+            List.of());
+    var unbound =
+        new TurnIdentity(
+            owner.controlId(), owner.actorId(), owner.spaceId(), owner.agent(), null, List.of());
+    for (var turn : List.of(shared, unbound)) {
+      var context =
+          resolver.resolve(
+              THREAD_ID,
+              ROOT_SESSION_ID,
+              mock(EntryPath.class),
+              turn,
+              runtime(List.of("shell"), List.of()),
+              null);
+      assertEquals("shell", context.toolBindings().getFirst().descriptor().name());
+      assertFalse(prompt(context).contains("kk-cli"));
+    }
+  }
+
+  @Test
   void rendersDiscoveryEntrypointsWithoutLocationIdentifiers() {
     DatabaseAgentTurnContextResolver resolver = resolver(builtinCatalog());
     var context =
@@ -406,8 +436,10 @@ class DatabaseAgentTurnContextResolverTest {
     Environment environment = mock(Environment.class);
     when(environment.getName()).thenReturn("Work environment");
     when(environments.getById(ENVIRONMENT_NUMBER)).thenReturn(environment);
+    var shares = mock(AgentShareService.class);
+    when(shares.effectiveCliPermissions(OWNER_ID, AGENT_ID, true)).thenReturn(List.of("READ"));
     return new DatabaseAgentTurnContextResolver(
-        catalog, new AgentPromptComposer(), environments, noPlugins(catalog));
+        catalog, new AgentPromptComposer(), environments, noPlugins(catalog), shares);
   }
 
   private static TurnIdentity identity() {

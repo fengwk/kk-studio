@@ -9,6 +9,7 @@ import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.SubagentBinding;
 import fun.fengwk.kkstudio.harness.api.history.SystemContext;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.tool.BuiltinTools;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
@@ -18,6 +19,7 @@ import fun.fengwk.kkstudio.harness.tool.ToolContribution;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentShareService;
 import fun.fengwk.kkstudio.platform.catalog.tool.DirectPluginToolCatalog;
 import fun.fengwk.kkstudio.platform.environment.Environment;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
@@ -48,12 +50,15 @@ public final class DatabaseAgentTurnContextResolver {
   private final AgentPromptComposer promptComposer;
   private final EnvironmentRepository environments;
   private final DirectPluginToolCatalog directTools;
+  private final AgentShareService shares;
 
   public DatabaseAgentTurnContextResolver(
       HarnessCatalog harnessCatalog,
       AgentPromptComposer promptComposer,
       EnvironmentRepository environments,
-      DirectPluginToolCatalog directTools) {
+      DirectPluginToolCatalog directTools,
+      AgentShareService shares) {
+    this.shares = shares;
     this.harnessCatalog = Objects.requireNonNull(harnessCatalog, "harnessCatalog");
     this.promptComposer = Objects.requireNonNull(promptComposer, "promptComposer");
     this.environments = Objects.requireNonNull(environments, "environments");
@@ -101,12 +106,22 @@ public final class DatabaseAgentTurnContextResolver {
     List<ToolBinding> toolBindings =
         planTools(
             identity.actorId(), agent.tools(), !subagentBindings.isEmpty(), environment, placement);
+    boolean boundShell =
+        toolBindings.stream()
+            .anyMatch(
+                binding ->
+                    BuiltinTools.SHELL.equals(binding.descriptor().name())
+                        && binding.externalSource() == null
+                        && binding.environmentId() != null);
     Map<String, String> systemSections =
         composeSections(
             new AgentPromptInput(
                 agent.systemPrompt(),
                 !identity.delegationPath().isEmpty(),
                 toolBindings.stream().map(binding -> binding.descriptor().name()).toList(),
+                boundShell
+                    ? shares.effectiveCliPermissions(identity.actorId(), runtime.agentId(), true)
+                    : List.of(),
                 subagentBindings,
                 collaboration,
                 hostContext),

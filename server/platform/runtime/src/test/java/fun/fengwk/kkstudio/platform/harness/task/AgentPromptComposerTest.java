@@ -29,6 +29,7 @@ class AgentPromptComposerTest {
             "  You are a helpful agent.\n  ",
             false,
             List.of("shell", "read", "task"),
+            List.of("READ"),
             List.of(new SubagentBinding("explorer", "Read-only exploration.")),
             new CollaborationContext(environment(), "x86_64", "/workspace/project"),
             new HostAgentContext(
@@ -83,6 +84,7 @@ class AgentPromptComposerTest {
             "Role",
             false,
             List.of("read", "shell"),
+            List.of("READ"),
             List.of(),
             INTERNAL,
             new HostAgentContext(
@@ -102,6 +104,7 @@ class AgentPromptComposerTest {
             "Role",
             false,
             List.of("shell"),
+            List.of("READ"),
             List.of(),
             INTERNAL,
             new HostAgentContext(
@@ -112,6 +115,7 @@ class AgentPromptComposerTest {
             "Role",
             false,
             List.of("read"),
+            List.of("READ"),
             List.of(),
             input.collaboration(),
             HostAgentContext.EMPTY);
@@ -119,11 +123,40 @@ class AgentPromptComposerTest {
   }
 
   @Test
+  void shellNameWithoutPlacementDoesNotAdvertiseCli() {
+    var input =
+        new AgentPromptInput(
+            null,
+            false,
+            List.of("shell"),
+            List.of("READ"),
+            List.of(),
+            INTERNAL,
+            HostAgentContext.EMPTY);
+    assertFalse(composer.composeSections(input).get("2-harness").contains("kk-cli"));
+  }
+
+  @Test
+  void guidanceRequiresAPublicCommandAndOnlyListsGrantedEntrypoints() {
+    assertEquals("", AgentPromptComposer.cliGuidance(List.of()));
+    assertEquals("", AgentPromptComposer.cliGuidance(List.of("DELETE")));
+    String writeOnly = AgentPromptComposer.cliGuidance(List.of("COLLABORATE"));
+    assertTrue(writeOnly.contains("kk-cli --help"));
+    assertFalse(writeOnly.contains("kk-cli skill list"));
+  }
+
+  @Test
   void cliGuidanceUsesCurrentCommandsAndRequiresShell() {
     var sections =
         composer.composeSections(
             new AgentPromptInput(
-                null, false, List.of("shell"), List.of(), INTERNAL, HostAgentContext.EMPTY));
+                null,
+                false,
+                List.of("shell"),
+                List.of("READ"),
+                List.of(),
+                new CollaborationContext(environment(), null, "/work"),
+                HostAgentContext.EMPTY));
     String harness = sections.get("2-harness");
     for (String entrypoint : List.of("kk-cli --help", "kk-cli skill list", "$KK_CLI_SKILL")) {
       assertTrue(harness.contains(entrypoint), harness);
@@ -144,8 +177,9 @@ class AgentPromptComposerTest {
                 null,
                 false,
                 List.of(),
+                List.of("READ"),
                 List.of(new SubagentBinding("review", "review")),
-                INTERNAL,
+                new CollaborationContext(environment(), null, "/work"),
                 HostAgentContext.EMPTY));
     assertFalse(withoutShell.get("2-harness").contains("kk-cli"));
     assertFalse(withoutShell.containsKey("5-subagents"));
@@ -158,6 +192,7 @@ class AgentPromptComposerTest {
             "Use <&> literally.",
             false,
             List.of("shell", "read", "task"),
+            List.of("READ"),
             List.of(new SubagentBinding("agent<&>", "sub & desc")),
             new CollaborationContext(environment(), "arm&64", "/work/<project>&"),
             new HostAgentContext(
@@ -181,7 +216,8 @@ class AgentPromptComposerTest {
   void inputCopiesCollectionsAndRejectsNullRequiredContext() {
     List<String> tools = new ArrayList<>(List.of("read"));
     AgentPromptInput input =
-        new AgentPromptInput("Role", false, tools, List.of(), INTERNAL, HostAgentContext.EMPTY);
+        new AgentPromptInput(
+            "Role", false, tools, List.of("READ"), List.of(), INTERNAL, HostAgentContext.EMPTY);
     tools.add("shell");
     assertEquals(List.of("read"), input.toolNames());
 
@@ -195,7 +231,9 @@ class AgentPromptComposerTest {
         () -> hostContext.skills().add(new HostAgentContext.Skill("other", "desc", "/other")));
     assertThrows(
         NullPointerException.class,
-        () -> new AgentPromptInput("Role", false, List.of(), List.of(), INTERNAL, null));
+        () ->
+            new AgentPromptInput(
+                "Role", false, List.of(), List.of("READ"), List.of(), INTERNAL, null));
     assertThrows(NullPointerException.class, () -> composer.composeSections(null));
   }
 
@@ -239,7 +277,13 @@ class AgentPromptComposerTest {
     return composer
         .composeSections(
             new AgentPromptInput(
-                null, delegated, tools, List.of(), INTERNAL, HostAgentContext.EMPTY))
+                null,
+                delegated,
+                tools,
+                List.of("READ"),
+                List.of(),
+                INTERNAL,
+                HostAgentContext.EMPTY))
         .get("7-rules");
   }
 
