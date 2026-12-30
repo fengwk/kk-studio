@@ -43,6 +43,8 @@ env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -pl web -am test \
 
 ## 容器故障与恢复
 
+本地复验制品时，把 `RUNNER_TEMP` 指向当前用户独占、路径短且 Docker 可直接挂载的真实临时目录。过长的路径会使 Chromium 无法创建 Unix socket；`/proc/<pid>/cwd` 一类进程路径不能用作容器的 TLS 挂载路径。
+
 完整 CI 由[制品验收脚本](../../scripts/dev/ci/distributed-e2e.sh)启用 `DISTRIBUTED_REQUIRE_PREBUILT=1`。工作树不干净、任一镜像缺失或提交标签与 HEAD 不符时，启动前即报错，不回退到源码构建。脚本按默认双节点选择规则核对报告；每个选入用例必须恰好有一次通过结果。
 
 以下用例 ID 均带 `distributed.` 前缀。A、B 表示不同应用实例，Daemon 的连接归属以数据库当前 READY 租约为准，不能从容器名推断。故障注入只作用于本次测试栈。
