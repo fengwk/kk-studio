@@ -54,7 +54,7 @@ func validateResourceContent(r *ResourceContent, path string) error {
 	if r == nil {
 		return invalid(path + " is required")
 	}
-	if err := uuid(r.GetUploadId(), path+".uploadId"); err != nil {
+	if err := positiveID(r.GetUploadId(), path+".uploadId"); err != nil {
 		return err
 	}
 	if err := mediaType(r.GetMediaType(), path+".mediaType"); err != nil {

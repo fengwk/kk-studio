@@ -3,6 +3,8 @@ package protocol
 import (
 	"strconv"
 	"strings"
+
+	"github.com/fengwk/kk-studio/environment/internal/id"
 )
 
 // validateDelegateExecutionArguments enforces the canonical --flag value grammar shared by
@@ -24,23 +26,20 @@ func validateDelegateExecutionArguments(operation string, args []string) error {
 		}
 		return true
 	}
-	uuidFlag := func(name string) bool {
-		value, present := flags[name]
-		return present && canonicalUUID.MatchString(value)
-	}
+	idFlag := func(name string) bool { return id.Valid(flags[name]) }
 	switch operation {
 	case "workspace.inspect":
-		if len(flags) != 1 || !require("--thread") || !uuidFlag("--thread") {
-			return invalid("workspace.inspect requires only --thread UUID")
+		if len(flags) != 1 || !require("--thread") || !idFlag("--thread") {
+			return invalid("workspace.inspect requires only positive decimal --thread ID")
 		}
 	case "workspace.checkpoint":
-		if len(flags) != 2 || !require("--thread", "--entry") || !uuidFlag("--thread") || !uuidFlag("--entry") {
-			return invalid("workspace.checkpoint requires only --thread and --entry UUIDs")
+		if len(flags) != 2 || !require("--thread", "--entry") || !idFlag("--thread") || !idFlag("--entry") {
+			return invalid("workspace.checkpoint requires only --thread and --entry IDs")
 		}
 	case "workspace.diff":
 		if len(flags) != 3 || !require("--thread", "--from", "--to") ||
-			!uuidFlag("--thread") || !uuidFlag("--from") || !uuidFlag("--to") {
-			return invalid("workspace.diff requires only --thread, --from and --to UUIDs")
+			!idFlag("--thread") || !idFlag("--from") || !idFlag("--to") {
+			return invalid("workspace.diff requires only --thread, --from and --to IDs")
 		}
 	case "session.create":
 		mode := flags["--workspace-mode"]
@@ -49,16 +48,16 @@ func validateDelegateExecutionArguments(operation string, args []string) error {
 				flags["--cwd"] == strings.TrimSpace(flags["--cwd"]) && absolutePath(flags["--cwd"]))
 		if !shape ||
 			!require("--key", "--agent", "--environment", "--title", "--message", "--workspace-mode") ||
-			!uuidFlag("--key") || !uuidFlag("--agent") || !uuidFlag("--environment") ||
+			!canonicalUUID.MatchString(flags["--key"]) || !idFlag("--agent") || !idFlag("--environment") ||
 			!nonBlank(flags["--title"]) || !nonBlank(flags["--message"]) {
 			return invalid("session.create arguments are invalid")
 		}
 	case "thread.branch":
 		if len(flags) != 6 || !require("--key", "--thread", "--agent", "--title", "--message") ||
-			!uuidFlag("--key") || !uuidFlag("--thread") || !uuidFlag("--agent") ||
+			!canonicalUUID.MatchString(flags["--key"]) || !idFlag("--thread") || !idFlag("--agent") ||
 			!nonBlank(flags["--title"]) || !nonBlank(flags["--message"]) ||
 			!(has("--head") != has("--entry")) ||
-			(has("--head") && !uuidFlag("--head")) || (has("--entry") && !uuidFlag("--entry")) {
+			(has("--head") && !idFlag("--head")) || (has("--entry") && !idFlag("--entry")) {
 			return invalid("thread.branch arguments are invalid")
 		}
 	case "thread.send":
@@ -66,21 +65,21 @@ func validateDelegateExecutionArguments(operation string, args []string) error {
 		head := has("--head")
 		agent := has("--agent")
 		if !require("--key", "--thread", "--message") ||
-			!uuidFlag("--key") || !uuidFlag("--thread") || !nonBlank(flags["--message"]) ||
-			(control && (len(flags) != 4 || head || agent || !uuidFlag("--control"))) ||
-			(!control && (len(flags) != 5 || !head || !agent || !uuidFlag("--head") || !uuidFlag("--agent"))) {
+			!canonicalUUID.MatchString(flags["--key"]) || !idFlag("--thread") || !nonBlank(flags["--message"]) ||
+			(control && (len(flags) != 4 || head || agent || !idFlag("--control"))) ||
+			(!control && (len(flags) != 5 || !head || !agent || !idFlag("--head") || !idFlag("--agent"))) {
 			return invalid("thread.send arguments are invalid")
 		}
 	case "thread.stop":
 		if len(flags) != 3 || !require("--key", "--thread", "--control") ||
-			!uuidFlag("--key") || !uuidFlag("--thread") || !uuidFlag("--control") {
-			return invalid("thread.stop requires --key, --thread and --control UUIDs")
+			!canonicalUUID.MatchString(flags["--key"]) || !idFlag("--thread") || !idFlag("--control") {
+			return invalid("thread.stop requires a UUID --key and positive decimal --thread and --control IDs")
 		}
 	case "thread.wait":
 		if (len(flags) != 2 && !(len(flags) == 3 && has("--timeout"))) || !require("--thread", "--sequence") ||
-			!uuidFlag("--thread") || !positiveInt64(flags["--sequence"]) ||
+			!idFlag("--thread") || !positiveInt64(flags["--sequence"]) ||
 			(has("--timeout") && !waitTimeoutSeconds(flags["--timeout"])) {
-			return invalid("thread.wait requires --thread UUID, positive --sequence N and optional --timeout seconds 0..15")
+			return invalid("thread.wait requires --thread ID, positive --sequence N and optional --timeout seconds 0..15")
 		}
 	}
 	return nil

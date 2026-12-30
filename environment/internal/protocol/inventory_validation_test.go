@@ -3,6 +3,8 @@ package protocol
 import (
 	"strings"
 	"testing"
+
+	"google.golang.org/protobuf/proto"
 )
 
 func TestLocalInventoryQueryValidation(t *testing.T) {
@@ -10,11 +12,11 @@ func TestLocalInventoryQueryValidation(t *testing.T) {
 	if err := validateMessage(&Envelope{Payload: &Envelope_LocalTurnControl{LocalTurnControl: query}}); err != nil {
 		t.Fatalf("inventory query rejected: %v", err)
 	}
-	query.RunId = "turn"
+	query.RunId = proto.Int64(0)
 	if err := validateMessage(&Envelope{Payload: &Envelope_LocalTurnControl{LocalTurnControl: query}}); err == nil {
 		t.Fatal("inventory query accepted a turn ID")
 	}
-	query.RunId = ""
+	query.RunId = nil
 	for _, invalid := range []*LocalInventoryQuery{
 		{Runtime: "claude", Cwd: "relative", Kind: "skills"},
 		{Runtime: "claude", Cwd: "/workspace\n", Kind: "skills"},
@@ -38,11 +40,11 @@ func TestLocalInventoryResultValidation(t *testing.T) {
 	if err := validateMessage(&Envelope{Payload: &Envelope_LocalTurnResult{LocalTurnResult: result}}); err != nil {
 		t.Fatalf("inventory result rejected: %v", err)
 	}
-	result.RunId = "turn"
+	result.RunId = proto.Int64(0)
 	if err := validateMessage(&Envelope{Payload: &Envelope_LocalTurnResult{LocalTurnResult: result}}); err == nil {
 		t.Fatal("inventory result accepted a turn ID")
 	}
-	result.RunId = ""
+	result.RunId = nil
 	for _, invalid := range []*LocalInventoryResult{
 		{Kind: LocalInventoryResult_KIND_UNSPECIFIED},
 		{Kind: LocalInventoryResult_UNSUPPORTED, Items: []*LocalInventoryItem{{Name: "leak"}}},

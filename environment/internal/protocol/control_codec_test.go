@@ -7,12 +7,13 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-const testEnvironmentID = "123e4567-e89b-12d3-a456-426614174000"
+const testEnvironmentID = 9007199254740993
+const testUUID = "123e4567-e89b-12d3-a456-426614174000"
 const testInvocationID = "runtime-call-1"
 const testSHA256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
 func testEnvelope(kind MessageType, invocation string, payload isEnvelope_Payload) *Envelope {
-	e := &Envelope{MessageType: kind, EnvironmentId: proto.String(testEnvironmentID), Payload: payload}
+	e := &Envelope{MessageType: kind, EnvironmentId: proto.Int64(testEnvironmentID), Payload: payload}
 	if invocation != "" {
 		e.InvocationId = proto.String(invocation)
 	}
@@ -227,7 +228,7 @@ func TestCodec_InvokeStarted(t *testing.T) {
 }
 
 func TestCodec_Upload(t *testing.T) {
-	e := testEnvelope(MessageType_RESOURCE_UPLOAD_REQUEST, testInvocationID, &Envelope_ResourceUploadRequest{ResourceUploadRequest: &ResourceUploadRequest{TransferId: proto.String(testEnvironmentID), MediaType: proto.String("application/zip"), Name: proto.String("result.zip"), Size: proto.Int64(1), Sha256: proto.String(testSHA256)}})
+	e := testEnvelope(MessageType_RESOURCE_UPLOAD_REQUEST, testInvocationID, &Envelope_ResourceUploadRequest{ResourceUploadRequest: &ResourceUploadRequest{TransferId: proto.String(testUUID), MediaType: proto.String("application/zip"), Name: proto.String("result.zip"), Size: proto.Int64(1), Sha256: proto.String(testSHA256)}})
 	if _, err := MarshalEnvelope(e); err != nil {
 		t.Fatalf("valid upload request rejected: %v", err)
 	}
