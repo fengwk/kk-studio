@@ -37,10 +37,10 @@ for (const anchor of ['pi', 'pi-base']) {
     : 'createFindToolDefinition native fd path > preserves trailing spaces in matched file names'
   const diff = pi
     ? '[\n  "6",\n  "4",\n  "5",\n+ "6",\n  "7",\n  "8",\n]'
-    : '[\n  "--",\n- "/fixture/work/pkg/src/*.ts",\n+ "*/src/*.ts",\n  "/fixture/work/pkg",\n]'
+    : '[\n  "--",\n- "/fixture/work/pkg/src/*.ts",\n+ "/fixture/work/pkg/*/src/*.ts",\n  "/fixture/work/pkg",\n]'
   const otherDiff = pi
     ? '[\n  "compactionSummary",\n+ "compactionSummary",\n  "user",\n  "assistant",\n]'
-    : '[\n  "--",\n- "/fixture/work/pkg/src/*.ts",\n+ "src/*.ts",\n  "/fixture/work/pkg",\n]'
+    : '[\n  "--",\n- "/fixture/work/pkg/src/*.ts",\n+ "*/src/*.ts",\n  "/fixture/work/pkg",\n]'
   const assertion = `AssertionError: expected arrays to deeply equal\n\n- Expected\n+ Received\n\n${diff}\n\n ❯ ${target}:42:3`
   const failed = { ...ok, code: 1, stderr: ` FAIL  ${target} > ${title}\n${assertion}` }
   function docker(result, baseline = ok) {

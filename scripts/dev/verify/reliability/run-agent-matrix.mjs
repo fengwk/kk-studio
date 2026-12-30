@@ -459,7 +459,7 @@ function matchesSeedDiff(anchor, lines) {
   }
   const root = values[3]?.match(/^"(\/.+\/pkg)"$/)?.[1]
   return anchor === 'pi-base' && values.length === 4 && root !== undefined
-    && values[0] === '"--"' && values[1] === `-"${root}/src/*.ts"` && values[2] === '+"*/src/*.ts"'
+    && values[0] === '"--"' && values[1] === `-"${root}/src/*.ts"` && values[2] === `+"${root}/*/src/*.ts"`
 }
 
 export async function prepareCase(docker, testCase) {

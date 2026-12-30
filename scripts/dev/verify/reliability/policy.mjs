@@ -346,14 +346,15 @@ export function validateAnswerOracle(testCase, finalText) {
           ],
           ['latest compaction', /latest compaction|last compaction|最新.*compaction/i],
           ['firstKeptEntryId', /firstKeptEntryId/],
-          ['post-compaction suffix', /path\.slice\(\s*compactionIdx\s*\+\s*1\s*\)/],
+          ['post-compaction loop', /for\s*\(\s*let\s+i\s*=\s*compactionIdx\s*\+\s*1\s*;\s*i\s*<\s*path\.length\s*;\s*i\+\+\s*\)/],
+          ['suffix append', /contextEntries\.push\(\s*path\[i\]\s*\)/],
         ]
       : testCase.oracle === 'pi-base-investigate'
         ? [
             ['createFindToolDefinition', /createFindToolDefinition/],
             ['src/find-tool.ts', /src\/find-tool\.ts/],
             ['--full-path', /--full-path/],
-            ['**/ prefix', /\*\*\//],
+            ['escapedRoot glob anchoring', /fdPattern\s*=\s*`\$\{escapedRoot\}\/\$\{glob\}`/],
             [
               'path.relative(searchPath, line)',
               /path\.relative\(\s*searchPath\s*,\s*line\s*\)/,

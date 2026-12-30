@@ -689,17 +689,24 @@ test('providerTotalTokens is independent and not forced to match sum of inputs/o
   assert.notEqual(trace.usage.providerTotalTokens, trace.usage.inputTokens + trace.usage.outputTokens)
 })
 
+test('investigation oracles reject obsolete suffix and glob explanations', () => {
+  assert.throws(() => validateAnswerOracle(piInvestigate,
+    'buildContextEntries in packages/coding-agent/src/core/session-manager.ts selects the latest compaction, uses firstKeptEntryId, then appends path.slice(compactionIdx + 1).'), /post-compaction/)
+  assert.throws(() => validateAnswerOracle(piBaseInvestigate,
+    'createFindToolDefinition in src/find-tool.ts uses --full-path and an **/ prefix, then path.relative(searchPath, line).'), /escapedRoot/)
+})
+
 test('investigation answer oracles require all frozen semantic facts', () => {
   assert.doesNotThrow(() =>
     validateAnswerOracle(
       piInvestigate,
-      'buildContextEntries in packages/coding-agent/src/core/session-manager.ts selects the latest compaction, uses firstKeptEntryId, then appends path.slice(compactionIdx + 1).',
+      'buildContextEntries in packages/coding-agent/src/core/session-manager.ts selects the latest compaction, uses firstKeptEntryId, then appends with for (let i = compactionIdx + 1; i < path.length; i++) { contextEntries.push(path[i]); }.',
     ),
   )
   assert.doesNotThrow(() =>
     validateAnswerOracle(
       piBaseInvestigate,
-      'createFindToolDefinition in src/find-tool.ts uses --full-path and an **/ prefix, then path.relative(searchPath, line).',
+      'createFindToolDefinition in src/find-tool.ts uses --full-path and fdPattern = `${escapedRoot}/${glob}` for relative path globs, then path.relative(searchPath, line).',
     ),
   )
   assert.throws(
