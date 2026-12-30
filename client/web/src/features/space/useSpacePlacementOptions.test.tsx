@@ -43,7 +43,7 @@ it('uses the Agent owner ID from the workbench catalog', async () => {
   ])
   const { result } = setup()
   await waitFor(() => expect(result.current.agents.status).toBe('success'))
-  expect(result.current.agents.options).toEqual([{ value: 'new', label: 'Coder', triggerLabel: 'Coder', folder: { id: 'builtin', label: '内置', ready: null } }])
+  expect(result.current.agents.options).toEqual([{ value: 'new', label: 'Coder', triggerLabel: 'Coder', group: { id: 'builtin', label: '内置', ready: null } }])
 })
 
 it('maps Local Agents to their pinned Environment and Builtin Agents to null', async () => {

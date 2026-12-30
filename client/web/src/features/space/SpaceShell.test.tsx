@@ -26,7 +26,7 @@ const tree: SpaceTreeDTO = {
 const initialThreadId = id(51), reviewThreadId = id(52), sessionId = id(53)
 const publicThreadsTree: SpaceTreeDTO = { ...tree, sessions: [...tree.sessions, {
   workspaceMode: 'EXISTING' as const,
-  id: sessionId, environmentId: id(90), cwd: '/work', folderId, position: 1, createdByUserId: id(1), title: 'Planning', threads: [{ id: initialThreadId, title: '', cwd: '/work', headEntryId: '', canCompare: false }, { id: reviewThreadId, title: 'Review', cwd: '/work', headEntryId: '102', canCompare: true }],
+  id: sessionId, environmentId: id(90), cwd: '/work', folderId, position: 1, createdByUserId: id(1), title: 'Planning', threads: [{ id: initialThreadId, title: '', cwd: '/work', headEntryId: '103', canCompare: false }, { id: reviewThreadId, title: 'Review', cwd: '/work', headEntryId: '102', canCompare: true }],
 }] }
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 
@@ -234,7 +234,7 @@ describe('SpaceShell with Space data', () => {
         if (sessionAttempts === 1) return json({ code: 'unavailable' }, 503)
         current = { ...tree, sessions: [...tree.sessions, {
       workspaceMode: 'EXISTING' as const,
-          id: sessionId, folderId: null, position: 0, title: 'Planning', threads: [{ id: threadId, title: 'Main', cwd: '/project', headEntryId: '', canCompare: false }],
+          id: sessionId, folderId: null, position: 0, title: 'Planning', threads: [{ id: threadId, title: 'Main', cwd: '/project', headEntryId: '104', canCompare: false }],
           environmentId, cwd: '/project', createdByUserId: id(1),
         }] }
         publish(current)
@@ -1017,7 +1017,7 @@ describe('SpaceShell with Space data', () => {
     remove()
     expect(screen.getByRole('alertdialog')).toBeVisible()
     const session = tree.sessions[0]!
-    publishSnapshot({ ...tree, sessions: [{ ...session, threads: [...session.threads, { id: '82', title: 'New', cwd: '/work', headEntryId: '', canCompare: false }] }] })
+    publishSnapshot({ ...tree, sessions: [{ ...session, threads: [...session.threads, { id: '82', title: 'New', cwd: '/work', headEntryId: '105', canCompare: false }] }] })
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
     remove()
     expect(screen.getByRole('alertdialog')).toBeVisible()

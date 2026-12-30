@@ -233,7 +233,7 @@ describe('Space routes', () => {
     expect(router.state.location.pathname).toBe(`/spaces/${created}`)
   })
 
-  it.each(['/interactions', `/spaces/${first}`])('does not mount the old route %s', async path => {
+  it.each(['/interactions', `/chat-spaces/${first}`])('does not mount the old route %s', async path => {
     renderApp(path)
     expect(await screen.findByRole('alert')).toHaveTextContent('Resource unavailable')
     expect(fetch).not.toHaveBeenCalledWith('/api/spaces', expect.anything())
