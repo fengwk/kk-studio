@@ -11,6 +11,7 @@ import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.json.JsonValues;
 
+import java.io.IOException;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
@@ -38,16 +39,20 @@ class EnvironmentCapabilityRegistryTest {
         UnsupportedOperationException.class, () -> EnvironmentCapabilityRegistry.names().add("x"));
   }
 
+  private static ObjectNode readVersions() throws IOException {
+    try (var input =
+        EnvironmentCapabilityRegistry.class.getResourceAsStream("/capability-versions.json")) {
+      return (ObjectNode)
+          JsonValues.readTree(new String(input.readAllBytes(), StandardCharsets.UTF_8));
+    }
+  }
+
   @Test
   void missingIdeVersionRemovesBuildAndStreamMetadata(@TempDir Path root) throws Exception {
     Class<?> registry = EnvironmentCapabilityRegistry.class;
-    try (var input = registry.getResourceAsStream("/capability-versions.json")) {
-      var versions =
-          (ObjectNode)
-              JsonValues.readTree(new String(input.readAllBytes(), StandardCharsets.UTF_8));
-      versions.remove("ide");
-      Files.writeString(root.resolve("capability-versions.json"), versions.toString());
-    }
+    var versions = readVersions();
+    versions.remove("ide");
+    Files.writeString(root.resolve("capability-versions.json"), versions.toString());
     URL classes = registry.getProtectionDomain().getCodeSource().getLocation();
     // Isolate the static registry and its resource without replacing application-wide state.
     try (var loader =
@@ -81,9 +86,10 @@ class EnvironmentCapabilityRegistryTest {
   }
 
   @Test
-  void negotiationRequiresRegisteredVersionAndExactIdeBuild() {
-    int mcpVersion = 4;
-    int ideVersion = 6;
+  void negotiationRequiresRegisteredVersionAndExactIdeBuild() throws IOException {
+    var versions = readVersions();
+    int mcpVersion = versions.get("mcp").get("version").intValue();
+    int ideVersion = versions.get("ide").get("version").intValue();
 
     assertTrue(EnvironmentCapabilityRegistry.matches(mcpVersion, "mcp", null, "trusted-build"));
     assertFalse(
