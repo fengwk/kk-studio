@@ -8,31 +8,24 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.SpringApplication;
 import org.springframework.boot.web.server.servlet.context.ServletWebServerApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.TestPropertySource;
 import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
-import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
-import fun.fengwk.kkstudio.web.WebTestApplication;
 
 import java.nio.file.Path;
-import java.sql.SQLException;
 import java.util.Map;
 
 /** One browser origin alternates between two independently initialized Studio deployments. */
 @EnabledIfSystemProperty(named = "kk-studio.it.ide.studio-ui", matches = "true")
-@TestPropertySource(properties = "server.address=127.0.0.1")
-class ChatSpaceDeploymentIsolationAcceptanceTest extends WebPostgresTestSupport {
+class ChatSpaceDeploymentIsolationAcceptanceTest extends IsolatedDeploymentTestSupport {
   private static final long SPACE = 50L;
   private static final String TITLE = "Sidebar isolation";
 
-  @Autowired private ServletWebServerApplicationContext first;
   @Autowired private ObjectMapper mapper;
 
   @Test
@@ -54,23 +47,6 @@ class ChatSpaceDeploymentIsolationAcceptanceTest extends WebPostgresTestSupport 
               "a", a,
               "b", b));
     }
-  }
-
-  private static ServletWebServerApplicationContext startDeployment() throws SQLException {
-    String url;
-    try (var connection = createIsolatedDatabase().getConnection()) {
-      url = connection.getMetaData().getURL();
-    }
-    return (ServletWebServerApplicationContext)
-        new SpringApplication(WebTestApplication.class)
-            .run(
-                "--spring.datasource.url=" + url,
-                "--spring.datasource.username=" + sharedJdbcUsername(),
-                "--spring.datasource.password=" + sharedJdbcPassword(),
-                "--spring.flyway.enabled=false",
-                "--kk-studio.harness.runtime.workers-enabled=false",
-                "--server.port=0",
-                "--server.address=127.0.0.1");
   }
 
   private static Map<String, String> prepare(ServletWebServerApplicationContext deployment) {
