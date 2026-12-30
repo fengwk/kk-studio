@@ -57,16 +57,15 @@ public class AgentRepository {
   }
 
   public List<Agent> listAll(Long owner) {
-    return jdbcClient
-        .sql(
-            SELECT_COLUMNS
-                + "where a.owner_user_id=:owner and a.deleted_at is null order by a.name_key")
-        .param("owner", owner)
-        .query(ROW_MAPPER)
-        .list()
-        .stream()
-        .map(this::withReferences)
-        .toList();
+    List<Agent> agents =
+        jdbcClient
+            .sql(
+                SELECT_COLUMNS
+                    + "where a.owner_user_id=:owner and a.deleted_at is null order by a.name_key")
+            .param("owner", owner)
+            .query(ROW_MAPPER)
+            .list();
+    return withReferences(owner, agents);
   }
 
   public Agent getByReference(Long owner, AgentNameReference reference) {
@@ -416,30 +415,51 @@ public class AgentRepository {
   }
 
   private Agent withReferences(Agent agent) {
-    List<Long> ids =
-        jdbcClient
-            .sql(
-                "select subagent_id from agent_subagent where owner_user_id=:owner and agent_id=:id"
-                    + " order by subagent_id")
-            .param("owner", agent.ownerUserId())
-            .param("id", agent.id())
-            .query(Long.class)
-            .list();
-    List<Long> skillIds = new ArrayList<>();
-    List<String> skillNames = new ArrayList<>();
+    return withReferences(agent.ownerUserId(), List.of(agent)).getFirst();
+  }
+
+  private List<Agent> withReferences(Long owner, List<Agent> agents) {
+    if (agents.isEmpty()) {
+      return List.of();
+    }
+    record References(List<Long> children, List<Long> skills, List<String> names) {}
+    Map<Long, References> refs = new HashMap<>();
+    for (Agent agent : agents) {
+      refs.put(agent.id(), new References(new ArrayList<>(), new ArrayList<>(), new ArrayList<>()));
+    }
     jdbcClient
         .sql(
-            "select s.id,s.name from agent_skill r join skill s on"
-                + " s.owner_user_id=r.owner_user_id and s.id=r.skill_id where"
-                + " r.owner_user_id=:owner and r.agent_id=:id order by r.position")
-        .param("owner", agent.ownerUserId())
-        .param("id", agent.id())
+            "select agent_id, subagent_id from agent_subagent where owner_user_id=:owner and agent_id=any(:ids) order by agent_id, subagent_id")
+        .param("owner", owner)
+        .param("ids", idArray(refs.keySet()))
         .query(
             rs -> {
-              skillIds.add(rs.getObject("id", Long.class));
-              skillNames.add(rs.getString("name"));
+              refs.get(rs.getLong("agent_id")).children().add(rs.getLong("subagent_id"));
             });
-    return agent.toBuilder().subagentIds(ids).skillIds(skillIds).skillNames(skillNames).build();
+    jdbcClient
+        .sql(
+            "select r.agent_id,s.id,s.name from agent_skill r join skill s on"
+                + " s.owner_user_id=r.owner_user_id and s.id=r.skill_id where"
+                + " r.owner_user_id=:owner and r.agent_id=any(:ids) order by r.agent_id,r.position")
+        .param("owner", owner)
+        .param("ids", idArray(refs.keySet()))
+        .query(
+            rs -> {
+              var ref = refs.get(rs.getLong("agent_id"));
+              ref.skills().add(rs.getLong("id"));
+              ref.names().add(rs.getString("name"));
+            });
+    return agents.stream()
+        .map(
+            agent -> {
+              var ref = refs.get(agent.id());
+              return agent.toBuilder()
+                  .subagentIds(ref.children())
+                  .skillIds(ref.skills())
+                  .skillNames(ref.names())
+                  .build();
+            })
+        .toList();
   }
 
   private void insertSubagents(Agent agent, List<Long> subagentIds) {

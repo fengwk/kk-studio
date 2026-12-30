@@ -12,6 +12,7 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 import org.slf4j.LoggerFactory;
 
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelCatalogCandidateDTO;
@@ -23,6 +24,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -85,14 +87,72 @@ class ModelCatalogServiceTest {
     try {
       Future<ModelCatalogPageDTO> first = executor.submit(() -> service.page(null, null, 20));
       assertTrue(entered.await(5, TimeUnit.SECONDS));
-      Future<ModelCatalogPageDTO> second = executor.submit(() -> service.page(null, null, 20));
-      Thread.sleep(150);
+      var second = waitingPage(service, executor);
+      assertFalse(first.isDone());
       assertEquals(1, calls.get(), "concurrent loads must share one fetch");
       release.countDown();
 
-      assertEquals(5, first.get(5, TimeUnit.SECONDS).getItems().size());
-      assertEquals(5, second.get(5, TimeUnit.SECONDS).getItems().size());
+      var page = first.get(5, TimeUnit.SECONDS);
+      assertEquals(5, page.getItems().size());
+      assertEquals(page, second.get(5, TimeUnit.SECONDS));
       assertEquals(1, calls.get());
+    } finally {
+      release.countDown();
+      executor.shutdownNow();
+    }
+  }
+
+  private static Future<ModelCatalogPageDTO> waitingPage(
+      ModelCatalogService service, ExecutorService executor) {
+    var reader = new AtomicReference<Thread>();
+    var page =
+        executor.submit(
+            () -> {
+              reader.set(Thread.currentThread());
+              return service.page(null, null, 20);
+            });
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+    while (reader.get() == null
+        || reader.get().getState() != Thread.State.WAITING
+        || Arrays.stream(reader.get().getStackTrace())
+            .noneMatch(
+                frame ->
+                    frame.getClassName().equals(ModelCatalogService.class.getName())
+                        && frame.getMethodName().equals("page"))) {
+      assertFalse(page.isDone());
+      assertTrue(System.nanoTime() < deadline, "page reader did not wait for loading");
+      Thread.onSpinWait();
+    }
+    assertFalse(page.isDone());
+    return page;
+  }
+
+  @Test
+  void pageWaitsForManualRefreshParsingAndRetainsSnapshotOnFailure() throws Exception {
+    var entered = new CountDownLatch(1);
+    var release = new CountDownLatch(1);
+    var controlled = Mockito.spy(parser);
+    var service = new ModelCatalogService(() -> SERVICE_JSON, controlled, clock);
+    var first = service.page(null, null, 20);
+    Mockito.doAnswer(
+            call -> {
+              entered.countDown();
+              await(release);
+              throw new CatalogPriceException("bad catalog");
+            })
+        .when(controlled)
+        .parse(SERVICE_JSON);
+    var executor = Executors.newSingleThreadExecutor();
+    try {
+      assertTrue(service.refresh().isLoading());
+      assertTrue(entered.await(5, TimeUnit.SECONDS));
+      var page = waitingPage(service, executor);
+      release.countDown();
+      var failed = page.get(5, TimeUnit.SECONDS);
+      assertFalse(failed.isLoading());
+      assertNotNull(failed.getError());
+      assertEquals(first.getItems(), failed.getItems());
+      Mockito.verify(controlled, Mockito.times(2)).parse(SERVICE_JSON);
     } finally {
       release.countDown();
       executor.shutdownNow();

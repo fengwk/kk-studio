@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
@@ -103,13 +104,13 @@ class ConfigSyncGraphTest {
 
   @Test
   void expandExpandsClosureAndDeduplicates() {
-    ConfigSyncGraph.Graph prepared = graph.graph(richSnapshot());
-    List<ConfigSyncRef> expanded =
-        graph.expand(prepared, List.of(new ConfigSyncRef(ConfigSyncKind.AGENTS, "a")));
-
-    assertTrue(expanded.contains(new ConfigSyncRef(ConfigSyncKind.AGENTS, "a")));
-    assertTrue(expanded.contains(new ConfigSyncRef(ConfigSyncKind.PROVIDERS, "p")));
-    assertEquals(expanded.size(), expanded.stream().distinct().count());
+    var prepared = Mockito.spy(graph.graph(richSnapshot()));
+    var a = new ConfigSyncRef(ConfigSyncKind.AGENTS, "a");
+    var b = new ConfigSyncRef(ConfigSyncKind.AGENTS, "b");
+    var model = new ConfigSyncRef(ConfigSyncKind.MODELS, "m");
+    var provider = new ConfigSyncRef(ConfigSyncKind.PROVIDERS, "p");
+    assertEquals(List.of(a, model, b, provider), graph.expand(prepared, List.of(a, b)));
+    Mockito.verify(prepared, Mockito.never()).exportableRefs();
   }
 
   /** subagent 不在快照中即视为缺失依赖，导出必须拒绝。 */

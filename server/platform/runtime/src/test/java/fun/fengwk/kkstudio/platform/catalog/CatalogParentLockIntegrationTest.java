@@ -50,13 +50,14 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
 
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 
 /** 父行锁串行化子行创建与父行删除。 */
 class CatalogParentLockIntegrationTest extends PostgresSpringTestSupport {
@@ -89,49 +90,14 @@ class CatalogParentLockIntegrationTest extends PostgresSpringTestSupport {
     ProviderDTO provider =
         providerService.createProvider(ownerId, provider("lock-provider-" + suffix));
     ModelCreateDTO modelCreate = model(provider.getName(), "lock-model-" + suffix);
-    AtomicReference<ModelDTO> createdModel = new AtomicReference<>();
-    CountDownLatch childCreated = new CountDownLatch(1);
-    CountDownLatch releaseChildTransaction = new CountDownLatch(1);
-    CountDownLatch deleteStarted = new CountDownLatch(1);
-    ExecutorService executor = Executors.newFixedThreadPool(2);
-    try {
-      TransactionTemplate transaction = new TransactionTemplate(transactionManager);
-      Future<?> modelCreation =
-          executor.submit(
-              () ->
-                  transaction.executeWithoutResult(
-                      status -> {
-                        assertNotNull(
-                            providerRepository.getByNameForUpdate(ownerId, provider.getName()));
-                        createdModel.set(modelService.createModel(ownerId, modelCreate));
-                        childCreated.countDown();
-                        await(releaseChildTransaction);
-                      }));
-      assertTrue(childCreated.await(5, TimeUnit.SECONDS));
-
-      Future<?> providerDeletion =
-          executor.submit(
-              () -> {
-                deleteStarted.countDown();
-                assertThrows(
-                    DomainException.class,
-                    () ->
-                        providerService.deleteProvider(
-                            ownerId, provider.getName(), provider.getVersion()));
-                return null;
-              });
-      assertTrue(deleteStarted.await(5, TimeUnit.SECONDS));
-      releaseChildTransaction.countDown();
-
-      modelCreation.get(5, TimeUnit.SECONDS);
-      providerDeletion.get(5, TimeUnit.SECONDS);
-      assertNotNull(modelRepository.getByName(ownerId, modelCreate.getName()));
-      assertNotNull(providerRepository.getByName(ownerId, provider.getName()));
-    } finally {
-      releaseChildTransaction.countDown();
-      executor.shutdownNow();
-    }
-    ModelDTO model = createdModel.get();
+    ModelDTO model =
+        createWhileDeleting(
+            "lock table model in share mode",
+            () -> modelService.createModel(ownerId, modelCreate),
+            () ->
+                providerService.deleteProvider(ownerId, provider.getName(), provider.getVersion()));
+    assertNotNull(modelRepository.getByName(ownerId, modelCreate.getName()));
+    assertNotNull(providerRepository.getByName(ownerId, provider.getName()));
     modelService.deleteModel(ownerId, model.getName(), model.getVersion());
     providerService.deleteProvider(ownerId, provider.getName(), provider.getVersion());
   }
@@ -144,50 +110,94 @@ class CatalogParentLockIntegrationTest extends PostgresSpringTestSupport {
     ModelDTO model =
         modelService.createModel(ownerId, model(provider.getName(), "lock-agent-model-" + suffix));
     AgentCreateDTO agentCreate = agent(model.getName(), "lock-agent-" + suffix);
-    AtomicReference<AgentDTO> createdAgent = new AtomicReference<>();
-    CountDownLatch childCreated = new CountDownLatch(1);
-    CountDownLatch releaseChildTransaction = new CountDownLatch(1);
-    CountDownLatch deleteStarted = new CountDownLatch(1);
-    ExecutorService executor = Executors.newFixedThreadPool(2);
-    try {
-      TransactionTemplate transaction = new TransactionTemplate(transactionManager);
-      Future<?> agentCreation =
-          executor.submit(
-              () ->
-                  transaction.executeWithoutResult(
-                      status -> {
-                        assertNotNull(modelRepository.getByNameForUpdate(ownerId, model.getName()));
-                        createdAgent.set(agentService.createAgent(ownerId, agentCreate));
-                        childCreated.countDown();
-                        await(releaseChildTransaction);
-                      }));
-      assertTrue(childCreated.await(5, TimeUnit.SECONDS));
-
-      Future<?> modelDeletion =
-          executor.submit(
-              () -> {
-                deleteStarted.countDown();
-                assertThrows(
-                    DomainException.class,
-                    () -> modelService.deleteModel(ownerId, model.getName(), model.getVersion()));
-                return null;
-              });
-      assertTrue(deleteStarted.await(5, TimeUnit.SECONDS));
-      releaseChildTransaction.countDown();
-
-      agentCreation.get(5, TimeUnit.SECONDS);
-      modelDeletion.get(5, TimeUnit.SECONDS);
-      assertNotNull(
-          agentRepository.getByReference(
-              ownerId, new AgentNameReference(createdAgent.get().getName(), null)));
-      assertNotNull(modelRepository.getByName(ownerId, model.getName()));
-    } finally {
-      releaseChildTransaction.countDown();
-      executor.shutdownNow();
-    }
-    agentService.deleteAgent(ownerId, createdAgent.get().getId(), createdAgent.get().getVersion());
+    AgentDTO createdAgent =
+        createWhileDeleting(
+            "lock table agent in share mode",
+            () -> agentService.createAgent(ownerId, agentCreate),
+            () -> modelService.deleteModel(ownerId, model.getName(), model.getVersion()));
+    assertNotNull(
+        agentRepository.getByReference(
+            ownerId, new AgentNameReference(createdAgent.getName(), null)));
+    assertNotNull(modelRepository.getByName(ownerId, model.getName()));
+    agentService.deleteAgent(ownerId, createdAgent.getId(), createdAgent.getVersion());
     modelService.deleteModel(ownerId, model.getName(), model.getVersion());
     providerService.deleteProvider(ownerId, provider.getName(), provider.getVersion());
+  }
+
+  // SHARE 仅挡住子表写入，创建事务尚未执行外键检查时删除就必须等待父行锁。
+  private <T> T createWhileDeleting(String childLock, Supplier<T> create, Runnable delete)
+      throws Exception {
+    var transaction = new TransactionTemplate(transactionManager);
+    var creator = new CompletableFuture<Integer>();
+    var deleter = new CompletableFuture<Integer>();
+    try (var executor = Executors.newFixedThreadPool(2)) {
+      var tasks =
+          transaction.execute(
+              status -> {
+                jdbc.execute(childLock);
+                int holder = backend();
+                Future<T> creation =
+                    executor.submit(
+                        () ->
+                            transaction.execute(
+                                tx -> {
+                                  creator.complete(backend());
+                                  return create.get();
+                                }));
+                int parentHolder = awaitBlocked(creator, holder);
+                Future<?> deletion =
+                    executor.submit(
+                        () -> {
+                          DomainException rejected =
+                              assertThrows(
+                                  DomainException.class,
+                                  () ->
+                                      transaction.executeWithoutResult(
+                                          tx -> {
+                                            deleter.complete(backend());
+                                            delete.run();
+                                          }));
+                          assertEquals(DomainErrorCode.IN_USE, rejected.code());
+                        });
+                awaitBlocked(deleter, parentHolder);
+                return new Tasks<>(creation, deletion);
+              });
+      T result = tasks.creation().get(5, TimeUnit.SECONDS);
+      tasks.deletion().get(5, TimeUnit.SECONDS);
+      return result;
+    }
+  }
+
+  private record Tasks<T>(Future<T> creation, Future<?> deletion) {}
+
+  private int backend() {
+    return jdbc.queryForObject("select pg_backend_pid()", Integer.class);
+  }
+
+  private int awaitBlocked(CompletableFuture<Integer> pid, int blocker) {
+    int waiter = pid.orTimeout(5, TimeUnit.SECONDS).join();
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+    while (!jdbc.queryForObject(
+        "select ? = any(pg_blocking_pids(?))", Boolean.class, blocker, waiter)) {
+      assertTrue(
+          System.nanoTime() < deadline, "expected backend " + waiter + " blocked by " + blocker);
+    }
+    return waiter;
+  }
+
+  @Test
+  void sameModelNameIsScopedToOwner() {
+    Long first = ownerId;
+    createOwner();
+    Long second = ownerId;
+    var one = providerService.createProvider(first, provider("first-provider"));
+    var two = providerService.createProvider(second, provider("second-provider"));
+    var a = modelService.createModel(first, model(one.getName(), "same-model"));
+    var b = modelService.createModel(second, model(two.getName(), "same-model"));
+    assertEquals(
+        List.of(a.getId()), modelService.listModels(first).stream().map(ModelDTO::getId).toList());
+    assertEquals(
+        List.of(b.getId()), modelService.listModels(second).stream().map(ModelDTO::getId).toList());
   }
 
   @Test

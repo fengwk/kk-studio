@@ -68,7 +68,7 @@ public class ClusterProperties {
   }
 
   /** 校验内部 origin：必须是裸 https origin，不含 path/query/fragment/userinfo。 */
-  private static URI httpsOrigin(String raw) {
+  static URI httpsOrigin(String raw) {
     URI uri;
     try {
       uri = new URI(raw);

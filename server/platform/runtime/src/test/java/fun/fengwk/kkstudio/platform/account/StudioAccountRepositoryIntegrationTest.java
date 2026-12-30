@@ -287,6 +287,8 @@ class StudioAccountRepositoryIntegrationTest {
     byte[] expired = tokenHash(new byte[] {10});
     byte[] active = tokenHash(new byte[] {11});
     byte[] other = tokenHash(new byte[] {12});
+    byte[] otherExpired = tokenHash(new byte[] {13});
+    repository.session(otherExpired, otherId);
     repository.session(expired, userId);
     repository.session(active, userId);
     repository.session(other, otherId);
@@ -294,8 +296,10 @@ class StudioAccountRepositoryIntegrationTest {
         var statement =
             connection.prepareStatement(
                 "update login_session set expires_at = current_timestamp - interval '1 second' where token_hash = ?")) {
-      statement.setString(1, HexFormat.of().formatHex(expired));
-      statement.executeUpdate();
+      for (byte[] hash : new byte[][] {expired, otherExpired}) {
+        statement.setString(1, HexFormat.of().formatHex(hash));
+        assertTrue(statement.executeUpdate() == 1);
+      }
     }
 
     repository.deleteExpired(userId);
@@ -303,5 +307,17 @@ class StudioAccountRepositoryIntegrationTest {
     assertTrue(repository.sessionPrincipal(expired).isEmpty());
     assertTrue(repository.sessionPrincipal(active).isPresent());
     assertTrue(repository.sessionPrincipal(other).isPresent());
+    try (Connection connection = PostgresSchemaSupport.newConnection();
+        var statement =
+            connection.prepareStatement(
+                "select exists(select 1 from login_session where token_hash = ?)")) {
+      for (byte[] hash : new byte[][] {expired, active, otherExpired}) {
+        statement.setString(1, HexFormat.of().formatHex(hash));
+        try (var rows = statement.executeQuery()) {
+          assertTrue(rows.next());
+          assertTrue(rows.getBoolean(1) == (hash != expired));
+        }
+      }
+    }
   }
 }

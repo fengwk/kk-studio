@@ -71,6 +71,31 @@ class ModelsDevCatalogParserTest {
   }
 
   @Test
+  void keepsValidLimitsWhenOneFieldIsInvalid() {
+    String json =
+        """
+        {"p":{"id":"p","name":"P","models":{"m":{"id":"m","name":"M",
+        "cost":{"text":{"input":{"price":1},"output":{"price":2}}},
+        "limit":{%s}}}}}
+        """;
+    assertNull(index(parser.parse(json.formatted(""))).get("p/m").getLimit());
+    for (String field : List.of("input", "output", "context")) {
+      String values =
+          "\"context\":100,\"input\":80,\"output\":20"
+              .replace("\"" + field + "\":", "\"" + field + "\":-");
+      var candidate = index(parser.parse(json.formatted(values))).get("p/m");
+      assertEquals(
+          List.of("limit." + field + " must be a non-negative integer"),
+          candidate.getSupportIssues());
+      var limit = candidate.getLimit();
+      assertNotNull(limit);
+      assertEquals(field.equals("context") ? null : Integer.valueOf(100), limit.getContext());
+      assertEquals(field.equals("input") ? null : Integer.valueOf(80), limit.getInput());
+      assertEquals(field.equals("output") ? null : Integer.valueOf(20), limit.getOutput());
+    }
+  }
+
+  @Test
   void mapsContextRangesTierTimeAndPerItemDecimalFactorsExactly() {
     Map<String, ModelCatalogCandidateDTO> candidates =
         index(parser.parse(resource("models-dev-pricing-exact.json")));

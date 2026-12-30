@@ -28,7 +28,9 @@ class ClusterPropertiesTest {
   @Test
   void acceptsHttpsOriginAndNormalizesIt() {
     ClusterProperties properties = new ClusterProperties();
-    properties.setInternalUrl("  https://node-a.internal:8443/  ");
+    String origin = "HTTPS://node-a.internal:8443/";
+    properties.setInternalUrl("  " + origin + "  ");
+    assertEquals(properties.internalOrigin(), ClusterOwnerRoute.parseInternalOrigin(origin));
     properties.setSecret(SECRET);
 
     assertEquals("https://node-a.internal:8443", properties.getInternalUrl());
@@ -72,6 +74,8 @@ class ClusterPropertiesTest {
 
     for (String invalid :
         new String[] {
+          "http://node-a.internal:8443",
+          "https://invalid host",
           "https://node-a.internal:8443/api",
           "https://user@node-a.internal:8443",
           "https://node-a.internal:8443?probe=1",
@@ -81,6 +85,7 @@ class ClusterPropertiesTest {
           IllegalArgumentException.class,
           () -> properties.setInternalUrl(invalid),
           "must reject " + invalid);
+      assertTrue(ClusterOwnerRoute.parseInternalOrigin(invalid).isEmpty());
     }
   }
 

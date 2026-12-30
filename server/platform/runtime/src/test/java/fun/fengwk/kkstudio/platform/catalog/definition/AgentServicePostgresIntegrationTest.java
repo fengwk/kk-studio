@@ -296,6 +296,45 @@ class AgentServicePostgresIntegrationTest {
   }
 
   @Test
+  void localRejectsEvenSameEnvironmentSubagent() {
+    var child = service.createAgent(owner, local("child", "pi", null, List.of()));
+    var parent = local("parent", "pi", null, List.of());
+    parent.setSubagentIds(List.of(child.getId()));
+    assertThatThrownBy(() -> service.createAgent(owner, parent))
+        .isInstanceOf(DomainException.class)
+        .hasMessageContaining("local Agent cannot define builtin fields");
+  }
+
+  @Test
+  void personalListBatchesOrderedReferences() {
+    var empty = service.createAgent(owner, local("empty", "pi", null, List.of())).getId();
+    jdbcTemplate.queries.set(0);
+    assertThat(repository.listAll(owner)).hasSize(1);
+    assertThat(jdbcTemplate.queries.get()).isEqualTo(3);
+    Long a = insertSkill(owner, "a");
+    Long b = insertSkill(owner, "b");
+    var skilled = service.createAgent(owner, localWithSkills("claude", List.of(b, a))).getId();
+    var parent = createBuiltinParent("parent", insertBuiltinModel(), List.of(skilled, empty));
+    jdbcTemplate.queries.set(0);
+    var rows = repository.listAll(owner);
+    assertThat(jdbcTemplate.queries.get()).isEqualTo(3);
+    assertThat(rows)
+        .hasSize(3)
+        .allSatisfy(
+            row -> {
+              assertThat(row.skillIds())
+                  .isEqualTo(row.id().equals(skilled) ? List.of(b, a) : List.of());
+              assertThat(row.skillNames())
+                  .isEqualTo(row.id().equals(skilled) ? List.of("b", "a") : List.of());
+              assertThat(row.subagentIds())
+                  .isEqualTo(
+                      row.id().equals(parent.getId())
+                          ? List.of(skilled, empty).stream().sorted().toList()
+                          : List.of());
+            });
+  }
+
+  @Test
   void rejectsDeletedSubagentWhenResolvingRuntime() {
     var child = service.createAgent(owner, local("child-for-runtime", "pi", null, List.of()));
     var parent =

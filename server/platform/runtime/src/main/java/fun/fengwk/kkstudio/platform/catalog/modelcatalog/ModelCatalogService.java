@@ -55,7 +55,7 @@ public class ModelCatalogService {
     this.clock = Objects.requireNonNull(clock, "clock");
   }
 
-  /** 按需加载后返回有界候选页；首次加载最多等待一次下载超时。 */
+  /** 按需加载后返回有界候选页；若有加载任务则等待其完成，下载超时不涵盖排队和解析。 */
   public ModelCatalogPageDTO page(String query, String cursor, int pageSize) {
     Load load = null;
     synchronized (lock) {

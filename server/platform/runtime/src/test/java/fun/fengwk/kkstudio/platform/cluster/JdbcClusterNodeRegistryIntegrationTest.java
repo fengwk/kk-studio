@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -24,6 +25,15 @@ class JdbcClusterNodeRegistryIntegrationTest extends PostgresSchemaSupport {
   private static final String SECRET = "test-cluster-secret-0123456789abcdef";
 
   private JdbcClient jdbcClient;
+  private Connection physical;
+
+  @AfterEach
+  void releaseConnection() throws SQLException {
+    if (physical != null) {
+      physical.close();
+      assertTrue(physical.isClosed());
+    }
+  }
 
   @BeforeEach
   void setUp() throws SQLException {
@@ -31,9 +41,8 @@ class JdbcClusterNodeRegistryIntegrationTest extends PostgresSchemaSupport {
       resetDatabase(conn);
       applyBaseline(conn);
     }
-    SingleConnectionDataSource dataSource =
-        new SingleConnectionDataSource(
-            POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword(), true);
+    physical = newConnection();
+    SingleConnectionDataSource dataSource = new SingleConnectionDataSource(physical, true);
     this.jdbcClient = JdbcClient.create(dataSource);
   }
 

@@ -22,9 +22,9 @@ final class ModelsDevModelFields {
     }
     try {
       JsonNode object = CatalogJson.requireObject(node, "limit");
-      Integer context = CatalogJson.nonNegativeInt(object.get("context"), "limit.context");
-      Integer input = CatalogJson.nonNegativeInt(object.get("input"), "limit.input");
-      Integer output = CatalogJson.nonNegativeInt(object.get("output"), "limit.output");
+      Integer context = limitField(object, "context", issues);
+      Integer input = limitField(object, "input", issues);
+      Integer output = limitField(object, "output", issues);
       if (context == null && input == null && output == null) {
         return null;
       }
@@ -33,6 +33,15 @@ final class ModelsDevModelFields {
       limit.setInput(input);
       limit.setOutput(output);
       return limit;
+    } catch (CatalogPriceException error) {
+      issues.add(error.getMessage());
+      return null;
+    }
+  }
+
+  private static Integer limitField(JsonNode object, String name, List<String> issues) {
+    try {
+      return CatalogJson.nonNegativeInt(object.get(name), "limit." + name);
     } catch (CatalogPriceException error) {
       issues.add(error.getMessage());
       return null;

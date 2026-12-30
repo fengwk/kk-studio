@@ -111,7 +111,7 @@ public final class ConfigSyncGraph {
       if (ref != null && graph.requiresRebind(ref)) {
         throw ConfigSyncSnapshot.environmentUnavailable();
       }
-      if (ref == null || !graph.exportableRefs().contains(ref)) {
+      if (ref == null || !graph.edges().containsKey(ref)) {
         throw DomainException.validation(RESOURCE, "export references an unknown config item");
       }
       ordered.add(ref);
@@ -129,7 +129,7 @@ public final class ConfigSyncGraph {
     while (!queue.isEmpty()) {
       ConfigSyncRef current = queue.poll();
       for (ConfigSyncRef dependency : graph.edges().getOrDefault(current, List.of())) {
-        if (!graph.exportableRefs().contains(dependency)) {
+        if (!graph.edges().containsKey(dependency) || graph.requiresRebind(dependency)) {
           if (strict) {
             throw DomainException.validation(
                 RESOURCE, "export item has a missing dependency: " + dependency.getName());
