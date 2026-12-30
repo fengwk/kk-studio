@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.configsync;
 
+import static fun.fengwk.kkstudio.platform.testing.TestDirectTools.noPlugins;
 import static org.mockito.Mockito.mock;
 
 import org.springframework.context.ApplicationEventPublisher;
@@ -114,7 +115,8 @@ final class ConfigSyncFixtures {
           mock(AgentReferenceResolver.class),
           mock(ModelRepository.class),
           MODEL_CONFIG_PARSER,
-          new AgentConfigValidator(new HarnessCatalog(List.of())),
+          new AgentConfigValidator(
+              new HarnessCatalog(List.of()), noPlugins(new HarnessCatalog(List.of()))),
           mock(AgentAccessQuery.class),
           mock(SharedAssetUsageQuery.class),
           mock(EnvironmentRepository.class),

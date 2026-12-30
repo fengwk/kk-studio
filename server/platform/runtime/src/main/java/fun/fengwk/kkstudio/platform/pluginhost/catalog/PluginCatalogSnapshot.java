@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.platform.pluginhost.catalog;
 import lombok.extern.slf4j.Slf4j;
 
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
+import fun.fengwk.kkstudio.platform.plugin.PluginCapability;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
 import fun.fengwk.kkstudio.platform.plugin.PluginContext;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialAccess;
@@ -82,11 +83,16 @@ public final class PluginCatalogSnapshot implements AutoCloseable {
             new ConfiguredPlugin(plugin.descriptor(), config, instance, context.credentialAccess());
         configured.add(entry);
         stage = "collect-tools";
-        List<PluginTool> tools = List.copyOf(instance.tools());
+        List<PluginCapability> capabilities = List.copyOf(instance.capabilities());
+        List<PluginTool> tools =
+            capabilities.stream()
+                .filter(PluginTool.class::isInstance)
+                .map(PluginTool.class::cast)
+                .toList();
         Set<String> names = new LinkedHashSet<>();
         collectToolNames(tools, names);
         toolsByPlugin.put(activeId, tools);
-        for (var capability : instance.capabilities()) {
+        for (var capability : capabilities) {
           if (capability instanceof PluginMcpServer server) {
             var service = new McpService(server.description(), server.tools());
             collectToolNames(service.tools(), names);

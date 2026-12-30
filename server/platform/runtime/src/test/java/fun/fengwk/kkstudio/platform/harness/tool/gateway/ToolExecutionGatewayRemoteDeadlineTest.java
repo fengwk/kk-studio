@@ -1,12 +1,14 @@
 package fun.fengwk.kkstudio.platform.harness.tool.gateway;
 
 import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
+import static fun.fengwk.kkstudio.platform.testing.TestDirectTools.noPlugins;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
 
 import org.junit.jupiter.api.Test;
 
@@ -24,6 +26,7 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityI
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityResult;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityTerminationCause;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityTransport;
+import fun.fengwk.kkstudio.harness.spi.ToolExecutionAuthorization;
 import fun.fengwk.kkstudio.harness.spi.ToolGateway;
 import fun.fengwk.kkstudio.harness.spi.ToolInvocationRequest;
 import fun.fengwk.kkstudio.harness.tool.EnvironmentSupport;
@@ -38,6 +41,7 @@ import fun.fengwk.kkstudio.harness.tool.builtin.environment.EnvironmentCapabilit
 import fun.fengwk.kkstudio.platform.harness.admission.ConcurrencyAdmission;
 import fun.fengwk.kkstudio.platform.harness.tool.permission.BashSurfaceAnalyzer;
 import fun.fengwk.kkstudio.platform.harness.tool.permission.PermissionEvaluator;
+import fun.fengwk.kkstudio.platform.pluginhost.resource.PluginExecutionStorage;
 import fun.fengwk.kkstudio.platform.settings.permission.PermissionAction;
 
 import java.time.Duration;
@@ -588,7 +592,10 @@ class ToolExecutionGatewayRemoteDeadlineTest {
         ToolGatewayTestSupport.OVERLOAD_RETRY_DELAY,
         ToolGatewayTestSupport.TEST_CLOCK,
         new ConcurrencyAdmission(Integer.MAX_VALUE),
-        () -> nextTestId());
+        () -> nextTestId(),
+        noPlugins(catalog),
+        mock(PluginExecutionStorage.class),
+        mock(ToolExecutionAuthorization.class));
   }
 
   private static HarnessCatalog catalog() {

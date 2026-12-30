@@ -5,6 +5,7 @@ import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.provide
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.providerAndModelYaml;
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.snapshot;
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.snapshotWithPlugins;
+import static fun.fengwk.kkstudio.platform.testing.TestDirectTools.noPlugins;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -47,7 +48,8 @@ class ConfigSyncPlannerTest {
       new ConfigSyncPlanner(
           toolCatalog,
           ConfigSyncFixtures.MODEL_CONFIG_PARSER,
-          ConfigSyncFixtures.GROUP_CONFIG_CODEC);
+          ConfigSyncFixtures.GROUP_CONFIG_CODEC,
+          noPlugins(toolCatalog));
 
   private ConfigSyncSnapshot emptySnapshot() {
     return snapshot(List.of(), List.of(), List.of(), List.of());

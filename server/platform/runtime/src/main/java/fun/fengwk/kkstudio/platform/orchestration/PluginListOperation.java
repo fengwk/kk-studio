@@ -102,7 +102,7 @@ final class PluginListOperation implements ExecutionOperations.Operation {
         var snapshot = lease.snapshot();
         var service = snapshot.mcpService(id);
         if (service.isPresent()) {
-          runtime.requireMcpAccess(execution.actor(), snapshot.configuredPlugins().getFirst());
+          runtime.requireAccess(execution.actor(), snapshot.configuredPlugins().getFirst());
           String name = USER_PREFIX + id;
           services.put(name, serviceEntry(name, service.orElseThrow().description()));
         }
@@ -147,7 +147,7 @@ final class PluginListOperation implements ExecutionOperations.Operation {
       if (service.isEmpty()) {
         return ExecutionOperations.unavailable();
       }
-      runtime.requireMcpAccess(execution.actor(), snapshot.configuredPlugins().getFirst());
+      runtime.requireAccess(execution.actor(), snapshot.configuredPlugins().getFirst());
       var tools =
           service.orElseThrow().tools().stream()
               .map(tool -> tool.definition())
