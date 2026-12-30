@@ -82,10 +82,10 @@ class HarnessActorThreadServicePostgresTest {
   private static final Instant T0 = Instant.parse("2026-01-01T00:00:00Z");
   private static final String SPACE_TITLE = "Authorized Space";
   private static final String HASH = "a".repeat(64);
-  private final Long actor = nextFixtureId();
-  private final Long other = nextFixtureId();
-  private final Long spaceId = nextFixtureId();
-  private final Long environmentId = nextFixtureId();
+  private Long actor;
+  private Long other;
+  private Long spaceId;
+  private Long environmentId;
   private HarnessStore store;
   private JdbcClient jdbc;
   private HarnessRuntime runtime;
@@ -97,6 +97,11 @@ class HarnessActorThreadServicePostgresTest {
   @BeforeEach
   void setUp() {
     store = PostgresqlHarnessStoreFixture.resetAndCreate();
+    // The database reset also restarts the fixture ID sequence used by insertSpace.
+    actor = nextFixtureId();
+    other = nextFixtureId();
+    spaceId = nextFixtureId();
+    environmentId = nextFixtureId();
     var dataSource = PostgresqlHarnessStoreFixture.dataSource();
     jdbc = JdbcClient.create(dataSource);
     var placement = new HarnessPlacementQuery(jdbc);
