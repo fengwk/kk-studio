@@ -257,6 +257,116 @@ class ModelRequestMaterializerTest {
     assertEquals(2, request.messages().size());
   }
 
+  @Test
+  void geminiSendsLatestCompleteSystemInstructionAcrossContinuationAndLaterInput() {
+    ModelRequestSpec spec =
+        spec(
+            ProviderType.GOOGLE,
+            new ModelDescriptor(
+                id(303),
+                id(102),
+                "gemini-2.5-flash",
+                Set.of(ModelInputModality.TEXT),
+                false,
+                true,
+                false,
+                false),
+            variant(),
+            1024,
+            "Frozen fallback",
+            List.of(),
+            List.of());
+    ProviderDescriptor provider =
+        new ProviderDescriptor(
+            "gemini", ProviderType.GOOGLE, "http://127.0.0.1", ModelCallTimeoutPolicy.DEFAULT);
+    // Gemini replays a turn that paused on Anthropic; Gemini itself does not emit CONTINUE.
+    Long anthropicModel = id(103);
+    var anthropicSettings =
+        new BranchSettings(SETTINGS.agentId(), BuiltinExecution.of(anthropicModel, "v1"));
+    List<Entry> entries = new ArrayList<>();
+    appendHistory(entries, new RootPayload(anthropicSettings));
+    appendHistory(
+        entries,
+        new SystemPayload(
+            Map.of("agent", "Original role", "harness", "Stable rules", "workspace", "Old path"),
+            List.of(),
+            List.of(),
+            true));
+    appendHistory(entries, start(TurnStartReason.INPUT, anthropicSettings, OWNER, null));
+    Long input = entries.getLast().id();
+    appendHistory(entries, user("Inspect the project"));
+    appendHistory(
+        entries,
+        new MessagePayload(
+            assistant("Checking").message(),
+            new AssistantMessageMetadata(
+                GenerationStopReason.CONTINUE,
+                new ModelUsage(1L, 2L, 0L, 0L, Map.of(), 0L, 3L),
+                null,
+                ModelSelection.model(anthropicModel, "v1"),
+                T0,
+                null),
+            null));
+    appendHistory(entries, new TurnEndPayload(input, TurnEndOutcome.COMPLETED, true, null));
+    appendHistory(entries, new SettingsPayload(SETTINGS, OWNER));
+    appendHistory(
+        entries, new SystemPayload(Map.of("agent", "Updated role"), List.of(), List.of(), false));
+    appendHistory(entries, resolvedStart(TurnStartReason.CONTINUATION, null));
+    Long continuation = entries.getLast().id();
+
+    var json = HarnessJson.STRICT_DECIMAL;
+    JsonNode continuationWire =
+        json.readTree(
+            ScriptedProvider.requestBody(
+                provider, MATERIALIZER.materialize(new EntryPath(entries), spec)));
+    assertEquals(
+        json.readTree(
+            """
+        {"parts":[{"text":"Updated role\\n\\nStable rules\\n\\nOld path"}]}
+        """),
+        continuationWire.path("systemInstruction"));
+    assertEquals(
+        json.readTree(
+            """
+        [{"role":"user","parts":[{"text":"Inspect the project"}]},
+         {"role":"model","parts":[{"text":"Checking"}]}]
+        """),
+        continuationWire.path("contents"));
+
+    appendHistory(entries, assistant("Inspection complete"));
+    appendHistory(entries, new TurnEndPayload(continuation, TurnEndOutcome.COMPLETED, false, null));
+    appendHistory(
+        entries,
+        new SystemPayload(
+            Map.of("agent", "Final role"),
+            List.of("workspace"),
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of(),
+            false));
+    appendHistory(entries, resolvedStart(TurnStartReason.INPUT, null));
+    appendHistory(entries, user("Summarize the result"));
+
+    JsonNode replayWire =
+        json.readTree(
+            ScriptedProvider.requestBody(
+                provider, MATERIALIZER.materialize(new EntryPath(entries), spec)));
+    assertEquals(
+        json.readTree("""
+        {"parts":[{"text":"Final role\\n\\nStable rules"}]}
+        """),
+        replayWire.path("systemInstruction"));
+    assertEquals(
+        json.readTree(
+            """
+        [{"role":"user","parts":[{"text":"Inspect the project"}]},
+         {"role":"model","parts":[{"text":"Checking"},{"text":"Inspection complete"}]},
+         {"role":"user","parts":[{"text":"Summarize the result"}]}]
+        """),
+        replayWire.path("contents"));
+  }
+
   /** Repeated stored SYSTEM deltas must leave the real wire prefix and prior messages intact. */
   @Test
   void repeatedSystemHistoryKeepsAnthropicWirePrefixStable() {
