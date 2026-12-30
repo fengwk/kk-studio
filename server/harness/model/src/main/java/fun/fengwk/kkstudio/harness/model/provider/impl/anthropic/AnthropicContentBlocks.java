@@ -75,7 +75,7 @@ final class AnthropicContentBlocks {
       throw new ProviderException(
           ProviderErrorKind.INVALID_RESPONSE, "content_block_start missing content_block object");
     }
-    if (!blockNode.has("type") || !blockNode.get("type").isString()) {
+    if (!blockNode.path("type").isString() || blockNode.path("type").stringValue().isBlank()) {
       throw new ProviderException(ProviderErrorKind.INVALID_RESPONSE, "content_block missing type");
     }
 
@@ -145,13 +145,12 @@ final class AnthropicContentBlocks {
 
   /** redacted_thinking start 一次携带完整不可读内容。 */
   private void startRedactedThinking(JsonNode blockNode, AnthropicWireBlock accumulator) {
-    if (blockNode.has("data")) {
-      if (!blockNode.get("data").isString()) {
-        throw new ProviderException(
-            ProviderErrorKind.INVALID_RESPONSE, "redacted_thinking data must be string");
-      }
-      accumulator.redactedData = blockNode.get("data").stringValue();
+    JsonNode data = blockNode.path("data");
+    if (!data.isString() || data.stringValue().isBlank()) {
+      throw new ProviderException(
+          ProviderErrorKind.INVALID_RESPONSE, "redacted_thinking data must be a non-blank string");
     }
+    accumulator.redactedData = data.stringValue();
   }
 
   /** tool_use start 分配 ordinal 并发布首个 ToolCallDelta；非空 input 视为参数已定稿。 */

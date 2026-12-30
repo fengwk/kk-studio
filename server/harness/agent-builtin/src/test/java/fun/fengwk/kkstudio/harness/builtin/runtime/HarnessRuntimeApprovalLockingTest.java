@@ -40,7 +40,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.function.Function;
 
 /** decideToolApproval 加锁：规范加锁顺序、锁定的行基准与锁漂移不变量。 */
@@ -57,9 +56,9 @@ class HarnessRuntimeApprovalLockingTest {
     runtime = HarnessRuntimeTestSupport.runtime(store, clock);
   }
 
-  private ToolApprovalCommand allow(UUID threadId, UUID toolId) {
+  private ToolApprovalCommand allow(Long threadId, Long toolId) {
     return new ToolApprovalCommand(
-        threadId, toolId, ToolApprovalDecision.ALLOWED, TestIds.id(1), null);
+        threadId, toolId, ToolApprovalDecision.ALLOWED, TestIds.key(1), null);
   }
 
   /**
@@ -183,7 +182,7 @@ class HarnessRuntimeApprovalLockingTest {
             new ToolApproval(
                 true,
                 ToolApprovalDecision.ALLOWED,
-                TestIds.id(1),
+                TestIds.key(1),
                 TestIds.id(1),
                 null,
                 current.approval().requestedAt(),
@@ -394,7 +393,7 @@ class HarnessRuntimeApprovalLockingTest {
             baseline.threadId(),
             baseline.toolId(),
             ToolApprovalDecision.ALLOWED,
-            TestIds.id(999),
+            TestIds.key(999),
             null);
 
     DomainException error =
@@ -417,7 +416,7 @@ class HarnessRuntimeApprovalLockingTest {
             baseline.threadId(),
             baseline.toolId(),
             ToolApprovalDecision.DENIED,
-            TestIds.id(2),
+            TestIds.key(2),
             "not permitted");
 
     ToolInvocation denied =

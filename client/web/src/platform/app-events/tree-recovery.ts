@@ -46,6 +46,7 @@ export function reduceTreeMessage(
   }
   if (message.type === 'resync') {
     if (message.resource.kind !== 'thread-tree') {
+      state.recovering = false
       return { type: 'forward' }
     }
     if (!state.recovering) {

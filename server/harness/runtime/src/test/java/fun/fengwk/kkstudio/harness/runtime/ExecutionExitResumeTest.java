@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.harness.api.command.CommandKeyKind;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
@@ -36,7 +37,7 @@ class ExecutionExitResumeTest {
     HarnessRuntime runtime =
         HarnessRuntimeTestSupport.runtime(store, Clock.fixed(T0, ZoneOffset.UTC));
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
-    UUID childId = seedChild(store, baseline);
+    Long childId = seedChild(store, baseline);
     setStopped(store, childId);
     registerUnconfirmed(store, childId, TestIds.id(2));
 
@@ -65,7 +66,7 @@ class ExecutionExitResumeTest {
     HarnessRuntime runtime =
         HarnessRuntimeTestSupport.runtime(store, Clock.fixed(T0, ZoneOffset.UTC));
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
-    UUID childId = seedChild(store, baseline);
+    Long childId = seedChild(store, baseline);
     setStopped(store, childId);
     registerUnconfirmed(store, childId, TestIds.id(2));
 
@@ -86,7 +87,7 @@ class ExecutionExitResumeTest {
     HarnessRuntime runtime =
         HarnessRuntimeTestSupport.runtime(store, Clock.fixed(T0, ZoneOffset.UTC));
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
-    UUID childId = seedChild(store, baseline);
+    Long childId = seedChild(store, baseline);
     SubagentTaskRequest request =
         resume(childId, baseline.threadId(), TestIds.id(32), "custom steer");
     SubagentTaskReceipt accepted = runtime.startSubagentTask(start(request, runtime));
@@ -100,17 +101,27 @@ class ExecutionExitResumeTest {
     assertEquals(stopped, runtime.findThreadState(childId).orElseThrow());
     var queued = store.transaction(tx -> tx.commands().listQueued(childId));
     assertEquals(1, queued.size());
-    assertEquals(request.invocationId(), queued.getFirst().idempotencyKey());
+    assertEquals(
+        CommandKeyKind.SUBAGENT_INPUT.forInvocation(request.invocationId()),
+        queued.getFirst().idempotencyKey());
   }
 
   private static SubagentTaskRequest resume(
-      UUID childId, UUID parentId, UUID invocationId, String prompt) {
+      Long childId, Long parentId, Long invocationId, String prompt) {
     return new SubagentTaskRequest(
-        invocationId, parentId, prompt, null, null, childId, "Child resume", null);
+        invocationId,
+        parentId,
+        prompt,
+        null,
+        null,
+        childId,
+        "Child resume",
+        null,
+        childId == null ? TestIds.id(100_000L + (invocationId)) : null);
   }
 
   private static SubagentTaskStart start(SubagentTaskRequest request, HarnessRuntime runtime) {
-    UUID parentHead = runtime.findThreadState(request.parentThreadId()).orElseThrow().headEntryId();
+    Long parentHead = runtime.findThreadState(request.parentThreadId()).orElseThrow().headEntryId();
     return new SubagentTaskStart(
         request,
         parentHead,
@@ -122,12 +133,12 @@ class ExecutionExitResumeTest {
         (thread, epoch) -> new UserMessageCommandPayload(AgentMessage.user(request.prompt())));
   }
 
-  private static UUID seedChild(
+  private static Long seedChild(
       InMemoryHarnessStore store, HarnessRuntimeTestSupport.Baseline parent) {
     return store.transaction(
         tx -> {
-          UUID sessionId = parent.sessionId();
-          UUID childId = UUID.randomUUID();
+          Long sessionId = parent.sessionId();
+          Long childId = TestIds.id(25001L);
           tx.threads()
               .insert(
                   new ThreadState(
@@ -151,7 +162,7 @@ class ExecutionExitResumeTest {
         });
   }
 
-  private static void setStopped(InMemoryHarnessStore store, UUID childId) {
+  private static void setStopped(InMemoryHarnessStore store, Long childId) {
     store.transaction(
         tx -> {
           ThreadState current = tx.threads().lock(childId).orElseThrow();
@@ -179,7 +190,7 @@ class ExecutionExitResumeTest {
   }
 
   private static void registerUnconfirmed(
-      InMemoryHarnessStore store, UUID threadId, UUID executionId) {
+      InMemoryHarnessStore store, Long threadId, Long executionId) {
     store.transaction(
         tx -> {
           tx.threads().lock(threadId);

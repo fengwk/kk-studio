@@ -17,13 +17,13 @@ import fun.fengwk.kkstudio.harness.tool.Tool;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.builtin.BuiltinToolCatalog;
+import fun.fengwk.kkstudio.platform.account.TestIds;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentCreateDTO;
 
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 
 /** Agent 配置的校验：工具名语法、存在性与可见性、去重。 */
 class AgentConfigValidatorTest {
@@ -76,7 +76,7 @@ class AgentConfigValidatorTest {
   void driverBranchesRejectForeignFieldsAndNormalizeLocalSelections() {
     var builtinForeign = new AgentCreateDTO();
     builtinForeign.setDriver("builtin");
-    builtinForeign.setDefaultModelId(UUID.randomUUID());
+    builtinForeign.setDefaultModelId(TestIds.next());
     builtinForeign.setRuntime("claude");
     assertEquals(
         "builtin Agent cannot define local runtime fields",
@@ -85,9 +85,9 @@ class AgentConfigValidatorTest {
 
     var localForeign = new AgentCreateDTO();
     localForeign.setDriver("local");
-    localForeign.setEnvironmentId(UUID.randomUUID());
+    localForeign.setEnvironmentId(TestIds.next());
     localForeign.setRuntime("claude");
-    localForeign.setDefaultModelId(UUID.randomUUID());
+    localForeign.setDefaultModelId(TestIds.next());
     assertEquals(
         "local Agent cannot define builtin fields",
         assertThrows(DomainException.class, () -> validator.from(localForeign, false))

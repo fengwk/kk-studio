@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.harness.runtime;
 import lombok.extern.slf4j.Slf4j;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.harness.api.ActiveExecution;
 import fun.fengwk.kkstudio.harness.api.CompactThreadResult;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
@@ -17,6 +18,7 @@ import fun.fengwk.kkstudio.harness.api.TurnReceipt;
 import fun.fengwk.kkstudio.harness.api.TurnStopCommand;
 import fun.fengwk.kkstudio.harness.api.TurnToolApprovalCommand;
 import fun.fengwk.kkstudio.harness.api.TurnToolInputSubmissionCommand;
+import fun.fengwk.kkstudio.harness.api.command.CommandKeyKind;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationAttempt;
@@ -30,6 +32,7 @@ import fun.fengwk.kkstudio.harness.api.interaction.EnvironmentToolWait;
 import fun.fengwk.kkstudio.harness.api.interaction.PendingEnvironmentWaitPage;
 import fun.fengwk.kkstudio.harness.api.interaction.PendingInteractionPage;
 import fun.fengwk.kkstudio.harness.api.job.JobOperations;
+import fun.fengwk.kkstudio.harness.api.job.JobSource;
 import fun.fengwk.kkstudio.harness.api.job.JobView;
 import fun.fengwk.kkstudio.harness.api.join.RunningToolCall;
 import fun.fengwk.kkstudio.harness.api.join.SubagentTaskReceipt;
@@ -68,6 +71,7 @@ import java.util.UUID;
 import java.util.function.BiConsumer;
 import java.util.function.BiPredicate;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
@@ -89,7 +93,7 @@ import java.util.stream.Collectors;
 @Slf4j
 public final class HarnessRuntime implements JobOperations {
 
-  private static final Consumer<UUID> NO_OP_CANCELLER = ignored -> {};
+  private static final Consumer<Long> NO_OP_CANCELLER = ignored -> {};
 
   private final HarnessStore store;
   private final DriverRegistry driverRegistry;
@@ -101,8 +105,8 @@ public final class HarnessRuntime implements JobOperations {
   private final ThreadStatusReader statusReader;
   private final ExecutionExitAbandonment exitAbandonment;
   private final InteractionPages interactionPages;
-  private final Consumer<UUID> driverExecutionCanceller;
-  private final Consumer<UUID> toolExecutionCanceller;
+  private final Consumer<Long> driverExecutionCanceller;
+  private final Consumer<Long> toolExecutionCanceller;
 
   /** 创建仅含 control 面的 Runtime，不承载本地 Driver/Tool execution。 */
   public HarnessRuntime(
@@ -123,9 +127,9 @@ public final class HarnessRuntime implements JobOperations {
       HarnessStore store,
       DriverRegistry driverRegistry,
       CompactionConfigProvider compactionConfigProvider,
-      Consumer<UUID> driverExecutionCanceller,
-      Consumer<UUID> toolExecutionCanceller,
-      Consumer<UUID> shellExecutionCanceller) {
+      Consumer<Long> driverExecutionCanceller,
+      Consumer<Long> toolExecutionCanceller,
+      Consumer<Long> shellExecutionCanceller) {
     Objects.requireNonNull(shellExecutionCanceller, "shellExecutionCanceller");
     this.store = Objects.requireNonNull(store, "store");
     this.driverRegistry = Objects.requireNonNull(driverRegistry, "driverRegistry");
@@ -156,7 +160,7 @@ public final class HarnessRuntime implements JobOperations {
     return store.transaction(tx -> TurnAdmission.submit(tx, command, preflight, driverRegistry));
   }
 
-  public Optional<TurnIdentity> findActiveTurn(UUID rootThreadId) {
+  public Optional<TurnIdentity> findActiveTurn(Long rootThreadId) {
     return store.readSnapshot(
         tx ->
             tx.threads()
@@ -169,7 +173,7 @@ public final class HarnessRuntime implements JobOperations {
   }
 
   /** Reads the active identity of the exact tool-owning Thread, including delegated children. */
-  public Optional<TurnIdentity> findActiveThreadTurn(UUID threadId) {
+  public Optional<TurnIdentity> findActiveThreadTurn(Long threadId) {
     return store.readSnapshot(
         tx ->
             tx.threads()
@@ -181,7 +185,7 @@ public final class HarnessRuntime implements JobOperations {
   }
 
   /** 为授权预读精确 Thread 的回合身份；仅重放时查找当前分支上由该 Thread 发起的回合。 */
-  public TurnIdentity requireThreadTurnIdentity(UUID threadId, UUID controlId) {
+  public TurnIdentity requireThreadTurnIdentity(Long threadId, Long controlId) {
     Objects.requireNonNull(threadId, "threadId");
     Objects.requireNonNull(controlId, "controlId");
     return store.readSnapshot(
@@ -238,7 +242,7 @@ public final class HarnessRuntime implements JobOperations {
   /**
    * Reads the open turn settings or current branch settings without opening a snapshot transaction.
    */
-  public Optional<BranchSettings> findCurrentSettings(UUID threadId) {
+  public Optional<BranchSettings> findCurrentSettings(Long threadId) {
     Objects.requireNonNull(threadId, "threadId");
     return store.transaction(
         tx ->
@@ -271,7 +275,7 @@ public final class HarnessRuntime implements JobOperations {
   }
 
   /** 整棵执行树无活动义务，且邮箱中没有排队命令，才允许定时输入。 */
-  public boolean isTreeConverged(UUID rootThreadId) {
+  public boolean isTreeConverged(Long rootThreadId) {
     return store.transaction(
         tx -> {
           var target =
@@ -285,7 +289,7 @@ public final class HarnessRuntime implements JobOperations {
   }
 
   /** Resolves one registered live host command source before product authorization. */
-  public Optional<ActiveExecution> findActiveExecution(UUID executionId) {
+  public Optional<ActiveExecution> findActiveExecution(Long executionId) {
     return store.readSnapshot(tx -> ActiveExecutionQuery.find(tx, executionId, driverRegistry));
   }
 
@@ -303,7 +307,7 @@ public final class HarnessRuntime implements JobOperations {
     }
     return store.transaction(
         tx -> {
-          Map<UUID, ThreadState> locked =
+          Map<Long, ThreadState> locked =
               ThreadTreeLocking.lockTreeAndAncestors(tx, request.resumeThreadId());
           return SubagentTasks.append(tx, request, locked, driverRegistry);
         });
@@ -315,23 +319,23 @@ public final class HarnessRuntime implements JobOperations {
     return store.transaction(
         tx -> {
           tx.joins().lockAdmission();
-          UUID anchor =
+          Long anchor =
               start.request().resumeThreadId() != null
                   ? start.request().resumeThreadId()
                   : start.request().parentThreadId();
-          Map<UUID, ThreadState> locked = ThreadTreeLocking.lockTreeAndAncestors(tx, anchor);
+          Map<Long, ThreadState> locked = ThreadTreeLocking.lockTreeAndAncestors(tx, anchor);
           return SubagentTasks.start(tx, start, locked, driverRegistry);
         });
   }
 
   /** 窄查询仍在 RUNNING 且所属 Thread 未停止的工具调用所属 Thread 与冻结身份。 */
-  public Optional<RunningToolCall> findRunningToolCall(UUID invocationId) {
+  public Optional<RunningToolCall> findRunningToolCall(Long invocationId) {
     Objects.requireNonNull(invocationId, "invocationId");
     return store.readSnapshot(tx -> tx.tools().findRunningToolCall(invocationId));
   }
 
   /** 窄查询本父的 SUBAGENT 当前分支设置里的 Agent ID；不满足归属或 kind 时返回空。 */
-  public Optional<UUID> findSubagentBranchAgentId(UUID threadId, UUID parentThreadId) {
+  public Optional<Long> findSubagentBranchAgentId(Long threadId, Long parentThreadId) {
     Objects.requireNonNull(threadId, "threadId");
     Objects.requireNonNull(parentThreadId, "parentThreadId");
     return store.readSnapshot(
@@ -351,12 +355,12 @@ public final class HarnessRuntime implements JobOperations {
    * preflight. Neither hook runs on replay. No head CAS is needed for the new root.
    */
   public Optional<TurnReceipt> createSession(
-      UUID sessionId,
-      UUID threadId,
+      Long sessionId,
+      Long threadId,
       String sessionName,
       BranchSettings initialSettings,
       OpeningTurn firstTurn,
-      Consumer<UUID> insertPlacement,
+      Consumer<Long> insertPlacement,
       AcceptancePreflight preflight) {
     return store.transaction(
         tx ->
@@ -377,13 +381,13 @@ public final class HarnessRuntime implements JobOperations {
    * for a new session, after its row exists and before copied entries are retained.
    */
   public ThreadState createForkedSession(
-      UUID sessionId,
-      UUID threadId,
+      Long sessionId,
+      Long threadId,
       String sessionName,
-      UUID sourceThreadId,
-      UUID turnEndEntryId,
-      Consumer<UUID> insertPlacement,
-      BiConsumer<UUID, List<Entry>> retainCopied) {
+      Long sourceThreadId,
+      Long turnEndEntryId,
+      Consumer<Long> insertPlacement,
+      BiConsumer<Long, List<Entry>> retainCopied) {
     Objects.requireNonNull(insertPlacement, "insertPlacement");
     Objects.requireNonNull(retainCopied, "retainCopied");
     return store.transaction(
@@ -402,10 +406,10 @@ public final class HarnessRuntime implements JobOperations {
 
   /** Creates a same-session execution root at the specified cut and accepts its first turn. */
   public TurnReceipt createExecutionBranch(
-      UUID sourceThreadId,
-      UUID expectedHeadEntryId,
-      UUID turnEndEntryId,
-      UUID threadId,
+      Long sourceThreadId,
+      Long expectedHeadEntryId,
+      Long turnEndEntryId,
+      Long threadId,
       String threadName,
       OpeningTurn firstTurn,
       AcceptancePreflight preflight) {
@@ -422,10 +426,10 @@ public final class HarnessRuntime implements JobOperations {
 
   /** Uses the product's complete branch intent digest as the durable creation identity. */
   public TurnReceipt createExecutionBranch(
-      UUID sourceThreadId,
-      UUID expectedHeadEntryId,
-      UUID turnEndEntryId,
-      UUID threadId,
+      Long sourceThreadId,
+      Long expectedHeadEntryId,
+      Long turnEndEntryId,
+      Long threadId,
       String threadName,
       OpeningTurn firstTurn,
       AcceptancePreflight preflight,
@@ -446,12 +450,19 @@ public final class HarnessRuntime implements JobOperations {
   }
 
   /** Finds an already accepted command's immutable receipt without creating or advancing work. */
-  public Optional<TurnReceipt> findTurnReceipt(UUID threadId, UUID idempotencyKey) {
+  public Optional<TurnReceipt> findTurnReceipt(Long threadId, UUID idempotencyKey) {
+    return findTurnReceipt(threadId, CommandKeyKind.EXTERNAL, idempotencyKey);
+  }
+
+  public Optional<TurnReceipt> findTurnReceipt(
+      Long threadId, CommandKeyKind keyKind, UUID idempotencyKey) {
     Objects.requireNonNull(threadId, "threadId");
     Objects.requireNonNull(idempotencyKey, "idempotencyKey");
+    Objects.requireNonNull(keyKind, "keyKind");
     return store.transaction(
         tx -> {
-          var command = tx.commands().findByIdempotencyKey(threadId, idempotencyKey).orElse(null);
+          var command =
+              tx.commands().findByIdempotencyKey(threadId, keyKind, idempotencyKey).orElse(null);
           var thread = tx.threads().find(threadId).orElse(null);
           return command == null || thread == null
               ? Optional.empty()
@@ -460,7 +471,7 @@ public final class HarnessRuntime implements JobOperations {
   }
 
   /** Checks the immutable Entry cut without requiring a history-wide read snapshot. */
-  public boolean isTurnEndOnPath(UUID threadId, UUID cutId) {
+  public boolean isTurnEndOnPath(Long threadId, Long cutId) {
     Objects.requireNonNull(threadId, "threadId");
     Objects.requireNonNull(cutId, "cutId");
     return store.transaction(
@@ -481,19 +492,19 @@ public final class HarnessRuntime implements JobOperations {
   }
 
   /** Thread 的不可变执行根；Thread 不存在时为空。 */
-  public Optional<UUID> findRootThreadId(UUID threadId) {
+  public Optional<Long> findRootThreadId(Long threadId) {
     Objects.requireNonNull(threadId, "threadId");
     return store.transaction(tx -> tx.threads().find(threadId).map(ThreadState::rootThreadId));
   }
 
   /** 查询 Thread 的不可变 Session 归属；Thread 不存在时为空。 */
-  public Optional<UUID> findThreadSessionId(UUID threadId) {
+  public Optional<Long> findThreadSessionId(Long threadId) {
     Objects.requireNonNull(threadId, "threadId");
     return store.transaction(tx -> tx.threads().find(threadId).map(ThreadState::sessionId));
   }
 
   /** 查询 Thread 的当前 durable state；Thread 不存在时为空。 */
-  public Optional<ThreadState> findThreadState(UUID threadId) {
+  public Optional<ThreadState> findThreadState(Long threadId) {
     Objects.requireNonNull(threadId, "threadId");
     return store.transaction(tx -> tx.threads().find(threadId));
   }
@@ -503,10 +514,10 @@ public final class HarnessRuntime implements JobOperations {
    * 删除前，接收不可变的现存 Session ID 列表。 任一失败均向调用方传播并回滚事务；空输入不打开事务或调用回调。
    */
   public void deleteSessions(
-      List<UUID> sessionIds,
-      Consumer<List<UUID>> deleteRelations,
-      Consumer<List<UUID>> releaseRefs) {
-    List<UUID> ids = List.copyOf(sessionIds);
+      List<Long> sessionIds,
+      Consumer<List<Long>> deleteRelations,
+      Consumer<List<Long>> releaseRefs) {
+    List<Long> ids = List.copyOf(sessionIds);
     Objects.requireNonNull(deleteRelations, "deleteRelations");
     Objects.requireNonNull(releaseRefs, "releaseRefs");
     if (ids.isEmpty()) {
@@ -520,21 +531,59 @@ public final class HarnessRuntime implements JobOperations {
         });
   }
 
+  public record DeletionThread(Long id, Long sessionId, Long rootId, Long headId) {}
+
+  public record DeletionScope(List<Long> sessions, List<DeletionThread> threads) {}
+
+  /** The product holds its placement locks. The callback runs under execution tree locks. */
+  public <T> T withSettledSessionDeletionScope(Long sessionId, Function<DeletionScope, T> inspect) {
+    return store.transaction(
+        tx -> {
+          var locked = SessionDeletion.lockSettledScope(tx, List.of(sessionId), driverRegistry);
+          return inspect.apply(deletionScope(tx, locked));
+        });
+  }
+
+  /** Checks the exact current deletion closure before invoking either deletion callback. */
+  public void deleteSession(
+      Long sessionId,
+      Consumer<DeletionScope> confirm,
+      Consumer<List<Long>> removePlacement,
+      Consumer<List<Long>> releaseRefs) {
+    store.transaction(
+        tx -> {
+          var locked = SessionDeletion.lockSettledScope(tx, List.of(sessionId), driverRegistry);
+          confirm.accept(deletionScope(tx, locked));
+          SessionDeletion.checkAndDelete(tx, locked, removePlacement, releaseRefs, driverRegistry);
+          return null;
+        });
+  }
+
+  private static DeletionScope deletionScope(
+      HarnessStore.Transaction tx, SessionDeletion.LockedScope scope) {
+    return new DeletionScope(
+        scope.sessions(),
+        scope.threads().stream()
+            .map(id -> tx.threads().find(id).orElseThrow())
+            .map(t -> new DeletionThread(t.id(), t.sessionId(), t.rootThreadId(), t.headEntryId()))
+            .toList());
+  }
+
   /** 用同一个不取领域锁的只读快照，读取目标 Thread 所属执行树的窄摘要。 */
-  public List<ThreadTreeNode> getThreadTree(UUID threadId) {
+  public List<ThreadTreeNode> getThreadTree(Long threadId) {
     return treeProjector.project(threadId);
   }
 
   /** Reads the named Threads in order and in one read snapshot, without locks or history slices. */
-  public List<ThreadStatus> getThreadStatuses(Collection<UUID> threadIds) {
-    List<UUID> ids = List.copyOf(threadIds);
+  public List<ThreadStatus> getThreadStatuses(Collection<Long> threadIds) {
+    List<Long> ids = List.copyOf(threadIds);
     if (ids.isEmpty()) {
       return List.of();
     }
     return store.readSnapshot(
         tx -> {
           List<ThreadStatus> statuses = new ArrayList<>(ids.size());
-          for (UUID id : ids) {
+          for (Long id : ids) {
             ThreadState thread =
                 tx.threads()
                     .find(id)
@@ -551,7 +600,7 @@ public final class HarnessRuntime implements JobOperations {
   }
 
   /** Batch admission check that joins the caller's write transaction. */
-  public Set<UUID> busyControlIds(Collection<UUID> threadIds) {
+  public Set<Long> busyControlIds(Collection<Long> threadIds) {
     return store.transaction(
         tx -> ExecutionActivity.busyControls(tx, tx.threads().findAll(threadIds), driverRegistry));
   }
@@ -588,7 +637,7 @@ public final class HarnessRuntime implements JobOperations {
    * check with turn admission; active or queued work conflicts. Only the root row is changed, and
    * an unchanged value remains a no-op without touching its version or scheduling work.
    */
-  public ThreadState setThreadYolo(UUID threadId, UUID actorId, boolean enabled) {
+  public ThreadState setThreadYolo(Long threadId, Long actorId, boolean enabled) {
     return updateThreadYolo(
         new SetThreadYoloCommand(threadId, enabled),
         null,
@@ -596,14 +645,14 @@ public final class HarnessRuntime implements JobOperations {
   }
 
   /** Sets the root switch only while the caller owns the specified accepted turn. */
-  public ThreadState setTurnYolo(UUID threadId, UUID controlId, UUID actorId, boolean enabled) {
+  public ThreadState setTurnYolo(Long threadId, Long controlId, Long actorId, boolean enabled) {
     return updateThreadYolo(
         new SetThreadYoloCommand(threadId, enabled),
         Objects.requireNonNull(controlId, "controlId"),
         Objects.requireNonNull(actorId, "actorId"));
   }
 
-  private ThreadState updateThreadYolo(SetThreadYoloCommand command, UUID controlId, UUID actorId) {
+  private ThreadState updateThreadYolo(SetThreadYoloCommand command, Long controlId, Long actorId) {
     Objects.requireNonNull(command, "command");
     return store.transaction(
         tx -> {
@@ -642,13 +691,13 @@ public final class HarnessRuntime implements JobOperations {
   }
 
   /** Discovers the prior Agent to authorize; the caller must still validate the target head. */
-  public Optional<UUID> getManualCompactionAgentId(UUID threadId) {
+  public Optional<Long> getManualCompactionAgentId(Long threadId) {
     return ManualCompactionControl.priorAgent(getThreadHistory(threadId).path(), threadId);
   }
 
   /** Checks the submitted head and Agent anchor without probing driver capabilities. */
   public void checkManualCompactionStart(
-      UUID threadId, UUID expectedHead, TurnIdentity.AgentRef agent) {
+      Long threadId, Long expectedHead, TurnIdentity.AgentRef agent) {
     manualCompactionControl.checkStart(threadId, expectedHead, agent);
   }
 
@@ -662,33 +711,48 @@ public final class HarnessRuntime implements JobOperations {
     return manualCompactionControl.compactThread(command);
   }
 
-  public List<JobView> listOwnJobs(UUID threadId) {
+  public List<JobView> listOwnJobs(Long threadId) {
     return store.readSnapshot(
         tx -> {
           ThreadState thread = tx.threads().find(threadId).orElseThrow();
           return LiveJobs.read(
-              tx, thread, ExecutionActivity.read(tx, thread, driverRegistry), driverRegistry);
+                  tx, thread, ExecutionActivity.read(tx, thread, driverRegistry), driverRegistry)
+              .stream()
+              .filter(job -> job.source() == JobSource.KK)
+              .toList();
         });
   }
 
-  public String cancelOwnJob(UUID threadId, String jobId) {
+  public String cancelOwnJob(Long threadId, String jobId) {
     return stopControl.cancelOwnJob(
-        threadId, UUID.fromString(jobId), this::cancelStoppedExecutions);
+        threadId, DecimalLongs.parsePositive(jobId, "jobId"), this::cancelStoppedExecutions);
   }
 
   /** Cancels a cloud or native Job without stopping its owner or siblings. */
-  public void cancelJob(UUID threadId, String jobId, UUID actorId, UUID controlId) {
+  public void cancelJob(
+      Long threadId, JobSource source, String jobId, Long actorId, Long controlId) {
+    Objects.requireNonNull(source, "source");
     Objects.requireNonNull(threadId, "threadId");
     Objects.requireNonNull(actorId, "actorId");
     Objects.requireNonNull(controlId, "controlId");
     if (jobId == null || jobId.isBlank() || jobId.getBytes(StandardCharsets.UTF_8).length > 256) {
       throw DomainException.validation("jobId", "jobId must contain 1 to 256 UTF-8 bytes");
     }
-    stopControl.cancelJob(threadId, jobId, actorId, controlId, this::cancelStoppedExecutions);
+    Long invocationId = null;
+    if (source == JobSource.KK) {
+      try {
+        invocationId = DecimalLongs.parsePositive(jobId, "jobId");
+      } catch (IllegalArgumentException invalid) {
+        throw DomainException.validation(
+            "jobId", "KK jobId must be a canonical positive decimal string");
+      }
+    }
+    stopControl.cancelJob(
+        threadId, source, jobId, invocationId, actorId, controlId, this::cancelStoppedExecutions);
   }
 
   /** Stops an execution root at its locked version; a missing root is a no-op. */
-  public void stopRoot(UUID rootThreadId) {
+  public void stopRoot(Long rootThreadId) {
     Objects.requireNonNull(rootThreadId, "rootThreadId");
     stopControl.stopRoot(rootThreadId, this::cancelStoppedExecutions);
   }
@@ -700,7 +764,7 @@ public final class HarnessRuntime implements JobOperations {
    * invalidate the whole turn.
    */
   public void stopRevokedTurns(
-      Collection<UUID> rootThreadIds,
+      Collection<Long> rootThreadIds,
       Predicate<TurnIdentity> revoked,
       BiPredicate<TurnIdentity, ExecutionExitFact> revokedExecution) {
     if (!rootThreadIds.isEmpty()) {
@@ -724,9 +788,9 @@ public final class HarnessRuntime implements JobOperations {
    * 失败；执行不属于目标 Thread、Thread 仍 RUNNABLE 或版本过期均拒绝。Thread 深删后不存在可放弃事实。
    */
   public void abandonExecution(
-      UUID threadId,
-      UUID executionId,
-      UUID actorId,
+      Long threadId,
+      Long executionId,
+      Long actorId,
       ExecutionExitAbandonment.Target authorized,
       long expectedVersion) {
     Objects.requireNonNull(threadId, "threadId");
@@ -744,7 +808,7 @@ public final class HarnessRuntime implements JobOperations {
 
   /** Pre-read before taking product locks; the mutation rechecks the same bound turn. */
   public Optional<ExecutionExitAbandonment.Target> findExecutionAbandonmentTarget(
-      UUID threadId, UUID executionId) {
+      Long threadId, Long executionId) {
     return exitAbandonment.findTarget(threadId, executionId);
   }
 
@@ -757,7 +821,7 @@ public final class HarnessRuntime implements JobOperations {
    * Count unfinished edit/write siblings after the requested invocation that target the same file.
    * This read-only query does not lock the Thread or load its Entry history.
    */
-  public int countQueuedSameFileMutationsAfter(UUID invocationId) {
+  public int countQueuedSameFileMutationsAfter(Long invocationId) {
     Objects.requireNonNull(invocationId, "invocationId");
     return store.transaction(
         tx -> {
@@ -787,13 +851,13 @@ public final class HarnessRuntime implements JobOperations {
    * 稳定升序的 keyset 游标分页。
    */
   public PendingInteractionPage listPendingInteractions(
-      Instant afterCreatedAt, UUID afterId, int limit) {
+      Instant afterCreatedAt, Long afterId, int limit) {
     return interactionPages.pendingInteractions(afterCreatedAt, afterId, limit);
   }
 
   /** 读取冻结环境的待领取调用候选，按根 + 环境聚合后按代表键分页。 */
   public PendingEnvironmentWaitPage listEnvironmentWaitCandidates(
-      Instant afterRepresentativeCreatedAt, UUID afterRepresentativeInvocationId, int limit) {
+      Instant afterRepresentativeCreatedAt, Long afterRepresentativeInvocationId, int limit) {
     return interactionPages.environmentWaitCandidates(
         afterRepresentativeCreatedAt, afterRepresentativeInvocationId, limit);
   }
@@ -803,12 +867,12 @@ public final class HarnessRuntime implements JobOperations {
    *
    * <p>它与 {@link #listEnvironmentWaitCandidates} 读同一 Work 事实、同一权威时间域，不做根+环境聚合。
    */
-  public List<EnvironmentToolWait> listEnvironmentToolWaits(Collection<UUID> invocationIds) {
+  public List<EnvironmentToolWait> listEnvironmentToolWaits(Collection<Long> invocationIds) {
     Objects.requireNonNull(invocationIds, "invocationIds");
     if (invocationIds.isEmpty()) {
       return List.of();
     }
-    List<UUID> ids = List.copyOf(invocationIds);
+    List<Long> ids = List.copyOf(invocationIds);
     return store.transaction(tx -> List.copyOf(tx.tools().listEnvironmentWaits(ids)));
   }
 
@@ -822,7 +886,7 @@ public final class HarnessRuntime implements JobOperations {
    *
    * <p>Thread 不存在时按领域 NOT_FOUND 拒绝。
    */
-  public ThreadHistory getThreadHistory(UUID threadId) {
+  public ThreadHistory getThreadHistory(Long threadId) {
     Objects.requireNonNull(threadId, "threadId");
     return store.readSnapshot(
         tx -> {
@@ -843,7 +907,7 @@ public final class HarnessRuntime implements JobOperations {
    *
    * <p>只读一致性快照允许返回并发提交前的完整旧态。checkpoint 可以独立推进，不能以 Thread version 缓存快照。
    */
-  public ThreadSnapshot getThreadSnapshot(UUID threadId) {
+  public ThreadSnapshot getThreadSnapshot(Long threadId) {
     return getThreadSnapshot(threadId, null);
   }
 
@@ -853,10 +917,10 @@ public final class HarnessRuntime implements JobOperations {
    * <p>结果与 {@code afterEntryIds} 等长且顺序一致。元素为 null 时返回完整历史；head 游标返回空增量并保留当前状态；未知或非祖先游标回退为完整历史。
    * 空游标列表返回空列表。
    */
-  public List<ThreadSnapshot> getThreadSnapshots(UUID threadId, List<UUID> afterEntryIds) {
+  public List<ThreadSnapshot> getThreadSnapshots(Long threadId, List<Long> afterEntryIds) {
     Objects.requireNonNull(threadId, "threadId");
     Objects.requireNonNull(afterEntryIds, "afterEntryIds");
-    List<UUID> cursors = new ArrayList<>(afterEntryIds);
+    List<Long> cursors = new ArrayList<>(afterEntryIds);
     if (cursors.isEmpty()) {
       return List.of();
     }
@@ -865,12 +929,12 @@ public final class HarnessRuntime implements JobOperations {
   }
 
   /** 返回指定游标后的历史，null 或非祖先游标返回完整历史。 */
-  public ThreadSnapshot getThreadSnapshot(UUID threadId, UUID afterEntryId) {
+  public ThreadSnapshot getThreadSnapshot(Long threadId, Long afterEntryId) {
     return getThreadSnapshots(threadId, Collections.singletonList(afterEntryId)).getFirst();
   }
 
   /** 追帧是准入操作：在可见性锁之后锁定 Thread，按自有 open Turn 和当前 head 核对尝试。 */
-  public Optional<GenerationAttempt> generationAttempt(UUID threadId) {
+  public Optional<GenerationAttempt> generationAttempt(Long threadId) {
     Objects.requireNonNull(threadId, "threadId");
     return store.transaction(
         tx -> {
@@ -895,7 +959,7 @@ public final class HarnessRuntime implements JobOperations {
   }
 
   /** 控制命令回读：仅投影当前状态，不返回历史。 */
-  public ThreadSnapshot getCurrentThreadSnapshot(UUID threadId) {
+  public ThreadSnapshot getCurrentThreadSnapshot(Long threadId) {
     Objects.requireNonNull(threadId, "threadId");
     return store.readSnapshot(
         tx -> {
@@ -904,7 +968,7 @@ public final class HarnessRuntime implements JobOperations {
         });
   }
 
-  private static ThreadState snapshotThread(HarnessStore.Transaction tx, UUID threadId) {
+  private static ThreadState snapshotThread(HarnessStore.Transaction tx, Long threadId) {
     return tx.threads()
         .find(threadId)
         .orElseThrow(
@@ -912,7 +976,7 @@ public final class HarnessRuntime implements JobOperations {
   }
 
   /** Reads an immutable prefix, rejecting an Entry from a different Session before loading it. */
-  public EntryPath getSessionEntryPath(UUID sessionId, UUID entryId) {
+  public EntryPath getSessionEntryPath(Long sessionId, Long entryId) {
     Objects.requireNonNull(sessionId, "sessionId");
     Objects.requireNonNull(entryId, "entryId");
     return store.transaction(
@@ -928,7 +992,7 @@ public final class HarnessRuntime implements JobOperations {
   }
 
   /** 读取 Session 的全部 Thread（当前 projection），按确定性 id 序；Session 不存在抛 NotFound。 */
-  public List<ThreadState> listThreadsBySession(UUID sessionId) {
+  public List<ThreadState> listThreadsBySession(Long sessionId) {
     Objects.requireNonNull(sessionId, "sessionId");
     return store.transaction(
         tx -> {
@@ -946,14 +1010,14 @@ public final class HarnessRuntime implements JobOperations {
   }
 
   private static void cancelLocalExecutions(
-      Consumer<UUID> canceller, String executionType, List<UUID> invocationIds) {
-    for (UUID invocationId : invocationIds) {
+      Consumer<Long> canceller, String executionType, List<Long> invocationIds) {
+    for (Long invocationId : invocationIds) {
       cancelLocalExecution(canceller, executionType, invocationId);
     }
   }
 
   private static void cancelLocalExecution(
-      Consumer<UUID> canceller, String executionType, UUID invocationId) {
+      Consumer<Long> canceller, String executionType, Long invocationId) {
     try {
       canceller.accept(invocationId);
     } catch (RuntimeException error) {

@@ -10,5 +10,4 @@ public record ChatSpaceDTO(
     String title,
     @Nullable UUID defaultForUserId,
     @Nullable Instant archivedAt,
-    String version,
-    String treeVersion) {}
+    String version) {}

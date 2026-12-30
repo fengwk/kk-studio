@@ -11,6 +11,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.PlatformTransactionManager;
 
+import fun.fengwk.kkstudio.common.id.IdGenerator;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.api.ActiveExecution;
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinAgentDriver;
@@ -114,14 +115,15 @@ public class HarnessRuntimeConfiguration {
       PlatformTransactionManager transactionManager,
       NotificationBus notificationBus,
       List<PostgresqlDriverStorageFactory> driverFactories,
-      WorkspaceCheckpointHook checkpointHook) {
+      WorkspaceCheckpointHook checkpointHook,
+      IdGenerator idGenerator) {
     return new PostgresqlBuiltinHarnessStore(
         dataSource,
         transactionManager,
-        UUID::randomUUID,
         notificationBus,
         driverFactories,
-        checkpointHook);
+        checkpointHook,
+        idGenerator);
   }
 
   /**
@@ -146,6 +148,7 @@ public class HarnessRuntimeConfiguration {
       RealtimeEventSink realtime,
       LocalLaunchPreparation preparation,
       EnvironmentDaemonServer daemon,
+      HarnessExecutionLookup ownership,
       ObjectProvider<DriverRegistry> drivers,
       Supplier<ProcessorLeaseConfig> processorLeaseConfigProvider,
       @Qualifier("harnessProcessorScheduler") ScheduledExecutorService scheduler,
@@ -154,7 +157,7 @@ public class HarnessRuntimeConfiguration {
         store,
         nodeInstanceId,
         realtime,
-        new DaemonLocalTurnGateway(daemon::localTurn),
+        new DaemonLocalTurnGateway(daemon::localTurn, ownership),
         preparation,
         drivers::getObject,
         processorLeaseConfigProvider,

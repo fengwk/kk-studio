@@ -14,17 +14,16 @@ import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO.Session;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 
 import java.util.List;
-import java.util.UUID;
 
 class ChatSpaceTreeEventPublisherTest {
-  private static final UUID ACTOR = UUID.fromString("11111111-1111-1111-1111-111111111111");
-  private static final UUID GROUP = UUID.fromString("44444444-4444-4444-4444-444444444444");
-  private static final UUID ADDED_GROUP = UUID.fromString("55555555-5555-5555-5555-555555555555");
-  private static final UUID REMOVED_GROUP = UUID.fromString("66666666-6666-6666-6666-666666666666");
+  private static final Long ACTOR = 18764998447377L;
+  private static final Long GROUP = 75059993789508L;
+  private static final Long ADDED_GROUP = 93824992236885L;
+  private static final Long REMOVED_GROUP = 112589990684262L;
 
   @Test
   void emitsOnlyChangedGroupsAndRemovedIds() {
-    var unchanged = group(new UUID(0, 9), "Unchanged");
+    var unchanged = group(9L, "Unchanged");
     var before =
         tree(
             List.of(group(GROUP, "Before"), group(REMOVED_GROUP, "Removed"), unchanged), List.of());
@@ -39,18 +38,10 @@ class ChatSpaceTreeEventPublisherTest {
 
   @Test
   void deltaIdentifiesChangedAndRemovedSessionsBySessionId() {
-    UUID environment = new UUID(0, 1);
+    Long environment = 1L;
     Session before =
         new Session(
-            new UUID(0, 2),
-            null,
-            0,
-            "Before",
-            List.of(),
-            environment,
-            WorkspaceMode.EXISTING,
-            "/work",
-            ACTOR);
+            2L, null, 0, "Before", List.of(), environment, WorkspaceMode.EXISTING, "/work", ACTOR);
     Session changed =
         new Session(
             before.id(),
@@ -64,15 +55,7 @@ class ChatSpaceTreeEventPublisherTest {
             ACTOR);
     Session removed =
         new Session(
-            new UUID(0, 3),
-            null,
-            1,
-            "Removed",
-            List.of(),
-            environment,
-            WorkspaceMode.EXISTING,
-            "/work",
-            ACTOR);
+            3L, null, 1, "Removed", List.of(), environment, WorkspaceMode.EXISTING, "/work", ACTOR);
     var delta =
         ChatSpaceTreeEventPublisher.diff(
             tree(List.of(), List.of(before, removed)), tree(List.of(), List.of(changed)));
@@ -82,11 +65,11 @@ class ChatSpaceTreeEventPublisherTest {
 
   @Test
   void deltaIncludesSessionsWhosePublicThreadsChanged() {
-    UUID environment = new UUID(0, 1);
-    UUID threadId = new UUID(0, 4);
+    Long environment = 1L;
+    Long threadId = 4L;
     Session before =
         new Session(
-            new UUID(0, 2),
+            2L,
             null,
             0,
             "Session",
@@ -113,7 +96,7 @@ class ChatSpaceTreeEventPublisherTest {
             .sessions());
   }
 
-  private static Group group(UUID id, String name) {
+  private static Group group(Long id, String name) {
     return new Group(id, null, name, 0);
   }
 

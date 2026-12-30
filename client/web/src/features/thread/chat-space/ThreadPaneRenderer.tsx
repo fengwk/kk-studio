@@ -151,11 +151,11 @@ function LoadedPane(props: Props) {
         fileCapabilityUnavailable={fileCapabilityUnavailable}
         localAgentCapabilityUnavailable={localAgentCapabilityUnavailable}
         isEnvironmentOwner={isEnvironmentOwner} rootRef={rootRef} />
-      : <ReadOnlyPane projection={projection} environment={environment} spaceId={chatSpaceId} threadId={props.target.threadId} onUnsentChange={props.onUnsentChange} />}
+      : <ReadOnlyPane projection={projection} environment={environment} spaceId={chatSpaceId} threadId={props.target.threadId} onUnsentChange={props.onUnsentChange} open={props.open} openBeside={props.openBeside} />}
   </TempAttachmentContext.Provider>
 }
 
-function ReadOnlyPane({ projection, environment, spaceId, threadId, onUnsentChange }: {
+function ReadOnlyPane({ projection, environment, spaceId, threadId, onUnsentChange, open, openBeside }: Pick<Props, 'open' | 'openBeside'> & {
   projection: ThreadProjection
   environment: ThreadPaneEnvironment
   spaceId: string
@@ -165,7 +165,8 @@ function ReadOnlyPane({ projection, environment, spaceId, threadId, onUnsentChan
   useLayoutEffect(() => { onUnsentChange(false) }, [onUnsentChange])
   const unavailable = projection.unavailable || isNotFoundError(projection.snapshotQuery.error)
   return <ThreadPane projection={{ ...projection, unavailable }} environment={environment} activity={{}}
-    heading={<WorkspacePanel spaceId={spaceId} threadId={threadId} fallbackCwd={environment?.cwd} canRebuild={false} />}
+    heading={<WorkspacePanel spaceId={spaceId} threadId={threadId} fallbackCwd={environment?.cwd} canRebuild={false}
+       ide={environment ? { environmentId: environment.environmentId, open, openBeside } : undefined} />}
     views={{ initialConversationScrollTop: null }} />
 }
 
@@ -183,6 +184,7 @@ function RootPane({
   onConsumeFocusIntent,
   focusTree,
   replace,
+  open,
   openBeside,
   rootRef,
 }: Props & {
@@ -411,7 +413,8 @@ function RootPane({
             )}
             <ThreadPane projection={projection} environment={environment} views={views}
               heading={<>
-                <WorkspacePanel spaceId={space.id} threadId={threadId} fallbackCwd={threadCwd} canRebuild={!archived && canStart && !mergeLocked} />
+                <WorkspacePanel spaceId={space.id} threadId={threadId} fallbackCwd={threadCwd} canRebuild={!archived && canStart && !mergeLocked}
+                   ide={environment ? { environmentId: environment.environmentId, open, openBeside } : undefined} />
                 {archived ? undefined : <ThreadMergePanel
                 spaceId={space.id}
                 targetThreadId={threadId}

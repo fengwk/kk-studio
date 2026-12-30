@@ -245,13 +245,13 @@ class MuxIdeCrossLanguageTest {
     Envelope envelope =
         Envelope.newBuilder()
             .setMessageType(MessageType.GRANT_UPDATE)
-            .setEnvironmentId(VIEW_ID)
+            .setEnvironmentId(9501L)
             .setGrantUpdate(update)
             .build();
     control.output().write(ControlProtocolCodec.encodeFrame(envelope));
     Envelope ack = readControlFrame(control.input());
     assertEquals(MessageType.GRANT_ACK, ack.getMessageType());
-    assertEquals(VIEW_ID, ack.getEnvironmentId());
+    assertEquals(9501L, ack.getEnvironmentId());
     assertEquals(sequence, ack.getGrantAck().getSequence());
   }
 

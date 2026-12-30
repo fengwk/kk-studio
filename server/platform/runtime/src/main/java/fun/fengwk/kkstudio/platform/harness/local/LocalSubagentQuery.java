@@ -18,7 +18,6 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 
 /**
  * Reads what native subagents did. Branches of a session share its history, so they also share the
@@ -33,7 +32,7 @@ public class LocalSubagentQuery {
     this.jdbc = jdbc;
   }
 
-  public List<LocalSubagentDTO> list(UUID threadId) {
+  public List<LocalSubagentDTO> list(Long threadId) {
     return jdbc.query(
         """
         select s.* from local_subagent s
@@ -45,7 +44,7 @@ public class LocalSubagentQuery {
   }
 
   public Optional<LocalSubagentContentDTO> content(
-      UUID threadId, UUID runId, String subagentId, long afterRevision) {
+      Long threadId, Long runId, String subagentId, long afterRevision) {
     return jdbc
         .query(
             """
@@ -63,7 +62,7 @@ public class LocalSubagentQuery {
   }
 
   private LocalSubagentContentDTO content(
-      LocalSubagentDTO subagent, UUID runId, long afterRevision) {
+      LocalSubagentDTO subagent, Long runId, long afterRevision) {
     var latest = new long[] {afterRevision};
     var items =
         jdbc.query(

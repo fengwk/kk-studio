@@ -35,7 +35,6 @@ type BridgeDocument struct {
 type BridgeCommand struct {
 	Op        string `json:"op"`
 	Directory string `json:"directory,omitempty"`
-	Discard   bool   `json:"discard,omitempty"`
 	MaxBytes  int64  `json:"maxBytes,omitempty"`
 }
 
@@ -171,8 +170,8 @@ func (b *Bridge) Revoke(viewID string, expectedEpoch int64) {
 	delete(b.views, viewID)
 }
 
-// ReleaseBinding revokes one connection's bridge access while retaining the committed directory
-// and pending directory reconciliation needed to resume the same managed view.
+// ReleaseBinding fences user commands, not the authenticated local host. The host
+// still supplies directory reconciliation and draft proof for safe expiry.
 func (b *Bridge) ReleaseBinding(viewID string, expectedEpoch int64) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -181,15 +180,14 @@ func (b *Bridge) ReleaseBinding(viewID string, expectedEpoch int64) {
 		return
 	}
 	view.released = true
-	view.retireHost(view.hostID)
-	view.hostID = ""
-	if view.stream != nil {
-		view.stream.close(false)
-		view.stream = nil
-	}
 	b.rejectWaitersLocked(viewID, NewError("IDE binding was released", "STALE_BINDING"))
 	for id, pending := range b.pending {
-		if pending.viewID == viewID && pending.epoch == expectedEpoch && pending.op != "changeDirectory" {
+		if pending.viewID != viewID || pending.epoch != expectedEpoch || pending.op == "snapshot" {
+			continue
+		}
+		if pending.op == "changeDirectory" {
+			b.markUnknownLocked(id, "binding_released")
+		} else {
 			b.resolvePendingLocked(id, BridgeResult{Code: "VIEW_GONE", Message: "IDE binding was released"})
 		}
 	}
@@ -296,6 +294,10 @@ func (b *Bridge) Request(ctx context.Context, viewID string, command BridgeComma
 		b.mu.Unlock()
 		return BridgeResult{}, NewError("ide window is not connected", "UNAVAILABLE")
 	}
+	if view.released && command.Op != "snapshot" {
+		b.mu.Unlock()
+		return BridgeResult{}, NewError("IDE binding was released", "STALE_BINDING")
+	}
 	if options.ExpectedEpoch > 0 && view.epoch != options.ExpectedEpoch {
 		b.mu.Unlock()
 		return BridgeResult{}, NewError("view binding changed", "VIEW_GONE")
@@ -343,6 +345,11 @@ func (b *Bridge) Request(ctx context.Context, viewID string, command BridgeComma
 	case stream.messages <- append(encoded, '\n'):
 		delivered = true
 		slog.Info("IDE bridge command sent", "viewId", viewID, "bindingEpoch", pending.epoch, "hostId", pending.hostID, "action", command.Op, "operationId", id)
+	case result := <-pending.result:
+		// The binding was fenced before this frame could be queued. There is
+		// no native operation left to reconcile.
+		b.resolvePending(id, result)
+		return result, nil
 	case <-stream.retired:
 		b.resolvePending(id, BridgeResult{Code: "VIEW_GONE", Message: "ide window was closed"})
 	case <-ctx.Done():
@@ -355,7 +362,7 @@ func (b *Bridge) Request(ctx context.Context, viewID string, command BridgeComma
 	if !delivered {
 		return <-pending.result, nil
 	}
-	if command.Op != "closeView" || command.Discard {
+	if command.Op != "closeView" {
 		b.mu.Lock()
 		if b.pending[id] == pending {
 			pending.timer = time.AfterFunc(b.commandTimeout, func() {
@@ -458,17 +465,8 @@ func (b *Bridge) admitStream(viewID string, epoch int64, hostID string, folders 
 		slog.Warn("IDE bridge rejected retired binding", "viewId", viewID, "bindingEpoch", epoch, "hostId", hostID, "reason", "stale_epoch")
 		return nil, http.StatusGone, "view binding is retired"
 	}
-	if view.released {
-		return nil, http.StatusGone, "view binding is released"
-	}
 	if slices.Contains(view.retiredHosts, hostID) {
 		return nil, http.StatusGone, "workspace host is retired"
-	}
-	for id, pending := range b.pending {
-		if pending.viewID == viewID && pending.op == "changeDirectory" && pending.hostID == hostID {
-			b.resolvePendingLocked(id, BridgeResult{Message: "directory change was not applied"})
-			return nil, http.StatusGone, "workspace host is retired"
-		}
 	}
 	targetID, targetDirectory := b.reclaimDirectoryChangeLocked(viewID, view.epoch, hostID, folders)
 	if !matchesBridgeDirectory(folders, view.directory) && targetID == "" {
@@ -516,6 +514,11 @@ func (b *Bridge) installStreamLocked(viewID string, view *bridgeView, stream *br
 		if pending.viewID == viewID && pending.stream != stream && id != targetID {
 			message := "ide window closed"
 			if pending.op == "changeDirectory" {
+				if pending.hostID == hostID {
+					// A control-stream reconnect does not end the host's native prompt.
+					pending.stream = stream
+					continue
+				}
 				message = "directory change was not applied"
 			}
 			b.resolvePendingLocked(id, BridgeResult{Message: message})
@@ -533,12 +536,16 @@ func (b *Bridge) installStreamLocked(viewID string, view *bridgeView, stream *br
 func (b *Bridge) markUnknown(id, reason string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	b.markUnknownLocked(id, reason)
+}
+
+func (b *Bridge) markUnknownLocked(id, reason string) {
 	pending := b.pending[id]
 	if pending == nil || pending.notified {
 		return
 	}
 	pending.notified = true
-	if reason == "caller_cancelled" {
+	if reason == "caller_cancelled" || reason == "binding_released" {
 		slog.Info("IDE bridge command outcome unknown", "viewId", pending.viewID, "bindingEpoch", pending.epoch, "hostId", pending.hostID, "action", pending.op, "reason", reason, "operationId", id)
 	} else {
 		slog.Warn("IDE bridge command timed out", "viewId", pending.viewID, "bindingEpoch", pending.epoch, "hostId", pending.hostID, "action", pending.op, "reason", reason, "operationId", id)

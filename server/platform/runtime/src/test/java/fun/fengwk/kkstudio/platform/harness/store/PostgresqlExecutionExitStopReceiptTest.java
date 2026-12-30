@@ -34,6 +34,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
@@ -45,7 +46,7 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * 真实 PostgreSQL 下迟到退出确认必须按当前历史停止边界结算，而不是按回执时间/UUID 排序选择旧 Stop。
+ * 真实 PostgreSQL 下迟到退出确认必须按当前历史停止边界结算，而不是按回执时间/Long 排序选择旧 Stop。
  *
  * <p>场景：目标 Thread 有一个指向父 Thread 的 NOTIFY_PARENT Join，以及一个已登记但从未进入 body 的执行代次；该事实让两次 Stop 都无法提前结算
  * Join。第二次 Stop 后 head 的最近控制边界是新的 STOPPED TurnEnd，即使两条回执的 created_at 相同且 UUID
@@ -54,11 +55,9 @@ import java.util.UUID;
 class PostgresqlExecutionExitStopReceiptTest {
 
   /** 第一次 Stop 使用较大 UUID，第二次使用较小 UUID；PG 按 UUID 升序排序时旧回执会排在后面。 */
-  private static final UUID FIRST_STOP_REQUEST_ID =
-      UUID.fromString("ffffffff-ffff-4fff-8fff-ffffffffffff");
+  private static final UUID FIRST_STOP_REQUEST_ID = TestIds.key(201);
 
-  private static final UUID SECOND_STOP_REQUEST_ID =
-      UUID.fromString("00000000-0000-4000-8000-000000000001");
+  private static final UUID SECOND_STOP_REQUEST_ID = TestIds.key(101);
 
   private static final Instant SAME_RECEIPT_CREATED_AT = Instant.ofEpochMilli(1_700_000_000_123L);
 
@@ -104,11 +103,11 @@ class PostgresqlExecutionExitStopReceiptTest {
 
   @Test
   void lateExitSettlementUsesCurrentHeadStopReceiptEvenWhenOldReceiptSortsLast() {
-    // 测试意图：同一 Thread 两个 STOPPED 边界夹具的回执时间被固定为相同毫秒、UUID 顺序与发生顺序相反；
+    // 测试意图：同一 Thread 两个 STOPPED 边界夹具的回执时间被固定为相同毫秒、Long 顺序与发生顺序相反；
     // 迟到 NOT_STARTED 确认必须结算第二次 Stop 的当前 head 边界，通知恰一次，重复确认不改变结果。
     Tree tree = seedJoinAndUnconfirmedExecution();
-    UUID firstBoundary = stopAndBoundary(tree.targetThreadId(), FIRST_STOP_REQUEST_ID);
-    UUID secondBoundary = stopAndBoundary(tree.targetThreadId(), SECOND_STOP_REQUEST_ID);
+    Long firstBoundary = stopAndBoundary(tree.targetThreadId(), FIRST_STOP_REQUEST_ID);
+    Long secondBoundary = stopAndBoundary(tree.targetThreadId(), SECOND_STOP_REQUEST_ID);
     assertNotEquals(firstBoundary, secondBoundary);
 
     StoppedThreadReceipt firstReceipt = findReceipt(tree.targetThreadId(), FIRST_STOP_REQUEST_ID);
@@ -195,16 +194,16 @@ class PostgresqlExecutionExitStopReceiptTest {
   }
 
   private record Tree(
-      UUID sessionId, UUID parentThreadId, UUID targetThreadId, UUID joinId, UUID executionId) {}
+      Long sessionId, Long parentThreadId, Long targetThreadId, Long joinId, Long executionId) {}
 
   /** 父 Thread + 目标 Thread；目标持有一条 NOTIFY_PARENT Join 和一个未进入 body 的执行代次。 */
   private Tree seedJoinAndUnconfirmedExecution() {
     return store.transaction(
         tx -> {
-          UUID sessionId = tx.nextId();
-          UUID rootEntryId = tx.nextId();
-          UUID parentThreadId = tx.nextId();
-          UUID targetThreadId = tx.nextId();
+          Long sessionId = tx.nextId();
+          Long rootEntryId = tx.nextId();
+          Long parentThreadId = tx.nextId();
+          Long targetThreadId = tx.nextId();
           tx.sessions().insert(StoreTestSupport.session(sessionId));
           tx.entries().insert(StoreTestSupport.rootEntry(rootEntryId, sessionId));
           tx.threads()
@@ -221,9 +220,10 @@ class PostgresqlExecutionExitStopReceiptTest {
                       rootEntryId,
                       "target",
                       2));
-          ThreadCommand source = StoreTestSupport.command(targetThreadId, 1L, tx.nextId());
+          ThreadCommand source =
+              StoreTestSupport.command(targetThreadId, 1L, TestIds.key(tx.nextId()));
           tx.commands().insert(List.of(source));
-          UUID joinId = tx.nextId();
+          Long joinId = tx.nextId();
           tx.joins()
               .insert(
                   new ThreadJoin(
@@ -241,7 +241,7 @@ class PostgresqlExecutionExitStopReceiptTest {
                       JoinDelivery.NOTIFY_PARENT,
                       "Agent task",
                       null));
-          UUID executionId = tx.nextId();
+          Long executionId = tx.nextId();
           ExecutionExitLedger.register(
               tx,
               executionId,
@@ -257,11 +257,11 @@ class PostgresqlExecutionExitStopReceiptTest {
   }
 
   private static ThreadState thread(
-      UUID id,
-      UUID sessionId,
-      UUID parentThreadId,
-      UUID rootThreadId,
-      UUID headEntryId,
+      Long id,
+      Long sessionId,
+      Long parentThreadId,
+      Long rootThreadId,
+      Long headEntryId,
       String name,
       long nextCommandSequence) {
     return new ThreadState(
@@ -285,11 +285,11 @@ class PostgresqlExecutionExitStopReceiptTest {
         T0);
   }
 
-  private UUID stopAndBoundary(UUID threadId, UUID stopRequestId) {
+  private Long stopAndBoundary(Long threadId, UUID stopRequestId) {
     return store.transaction(
         tx -> {
           var thread = tx.threads().lock(threadId).orElseThrow();
-          UUID stopEntryId = tx.nextId();
+          Long stopEntryId = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -351,7 +351,7 @@ class PostgresqlExecutionExitStopReceiptTest {
     store.transaction(
         tx -> {
           ThreadState target = tx.threads().lock(tree.targetThreadId()).orElseThrow();
-          UUID settingsId = tx.nextId();
+          Long settingsId = tx.nextId();
           Instant now = tx.now();
           tx.entries()
               .insert(
@@ -366,7 +366,7 @@ class PostgresqlExecutionExitStopReceiptTest {
         });
   }
 
-  private boolean confirmNotStarted(UUID threadId, ExecutionExitFact expected) {
+  private boolean confirmNotStarted(Long threadId, ExecutionExitFact expected) {
     return store.transaction(
         tx -> {
           ExecutionExitLedger.lockAncestorChain(tx, threadId);
@@ -383,29 +383,29 @@ class PostgresqlExecutionExitStopReceiptTest {
         });
   }
 
-  private StoppedThreadReceipt findReceipt(UUID threadId, UUID stopRequestId) {
+  private StoppedThreadReceipt findReceipt(Long threadId, UUID stopRequestId) {
     return store.transaction(tx -> tx.stops().findReceipt(threadId, stopRequestId)).orElseThrow();
   }
 
-  private ThreadState findThread(UUID threadId) {
+  private ThreadState findThread(Long threadId) {
     return store.transaction(tx -> tx.threads().find(threadId)).orElseThrow();
   }
 
-  private ExecutionExitFact findExecution(UUID executionId) {
+  private ExecutionExitFact findExecution(Long executionId) {
     return store.transaction(tx -> tx.exits().find(executionId)).orElseThrow();
   }
 
-  private ThreadJoin findJoin(UUID joinId) {
+  private ThreadJoin findJoin(Long joinId) {
     return store.transaction(tx -> tx.joins().find(joinId)).orElseThrow();
   }
 
-  private long notificationCount(UUID parentThreadId) {
+  private long notificationCount(Long parentThreadId) {
     return store.transaction(tx -> loadCommandsByThread(tx, parentThreadId)).stream()
         .filter(command -> command.type().isNotification())
         .count();
   }
 
-  private boolean hasThreadWork(UUID threadId) {
+  private boolean hasThreadWork(Long threadId) {
     return store
         .transaction(tx -> tx.work().find(new WorkTarget(WorkTargetType.THREAD, threadId)))
         .isPresent();

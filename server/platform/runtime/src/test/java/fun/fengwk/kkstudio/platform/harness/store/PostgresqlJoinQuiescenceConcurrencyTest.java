@@ -26,6 +26,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import fun.fengwk.kkstudio.harness.api.command.CommandKeyKind;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandState;
@@ -54,6 +55,7 @@ import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessResult;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessorConfig;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.runtime.thread.ThreadLifecycleCoordinator;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
@@ -109,13 +111,13 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
   }
 
   private record Tree(
-      UUID sessionId,
-      UUID rootEntryId,
-      UUID threadA,
-      UUID threadB,
-      UUID threadC,
-      UUID joinAB,
-      UUID joinBC) {}
+      Long sessionId,
+      Long rootEntryId,
+      Long threadA,
+      Long threadB,
+      Long threadC,
+      Long joinAB,
+      Long joinBC) {}
 
   /**
    * A(root) -&gt; B(已闭合终态、IDLE、上游 Join 未匹配) -&gt; C(打开 turn 且 terminal Model 已提交)。 C 的 THREAD claim
@@ -132,9 +134,9 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
     PostgresqlThreadProcessorTestSupport.closeAdmittedRoot(store, admitted);
     return store.transaction(
         tx -> {
-          UUID sessionId = admitted.sessionId();
-          UUID rootEntryId = admitted.rootEntryId();
-          UUID threadA = admitted.threadId();
+          Long sessionId = admitted.sessionId();
+          Long rootEntryId = admitted.rootEntryId();
+          Long threadA = admitted.threadId();
           var identity = admitted.identity();
           TurnIdentity childBIdentity =
               new TurnIdentity(
@@ -154,14 +156,14 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
                   identity.placement(),
                   identity.delegationPath(),
                   identity.authorizationEpoch());
-          UUID threadB = tx.nextId();
-          UUID threadC = tx.nextId();
+          Long threadB = tx.nextId();
+          Long threadC = tx.nextId();
 
           // B 的上游 Join A->B 尚未冻结；按调度场景保留待应用模型或闭合终态。
-          UUID bStart = tx.nextId();
-          UUID bUser = tx.nextId();
-          UUID bAssistant = tx.nextId();
-          UUID bEnd = tx.nextId();
+          Long bStart = tx.nextId();
+          Long bUser = tx.nextId();
+          Long bAssistant = tx.nextId();
+          Long bEnd = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -185,8 +187,8 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
           }
 
           // C：打开的 turn，terminal Model 已提交（GenerationTerminalPending）。
-          UUID cStart = tx.nextId();
-          UUID cUser = tx.nextId();
+          Long cStart = tx.nextId();
+          Long cUser = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -241,20 +243,20 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
 
           ThreadCommand bCommand =
               PostgresqlThreadProcessorTestSupport.withPayload(
-                  command(threadB, 1L, tx.nextId()),
+                  command(threadB, 1L, TestIds.key(tx.nextId())),
                   new UserMessageCommandPayload(
                       AgentMessage.user("message 1"), childBIdentity, null, null));
           tx.commands().insert(List.of(bCommand));
           tx.commands().update(List.of(withConsumedTurnStart(bCommand, bStart)));
           ThreadCommand cCommand =
               PostgresqlThreadProcessorTestSupport.withPayload(
-                  command(threadC, 1L, tx.nextId()),
+                  command(threadC, 1L, TestIds.key(tx.nextId())),
                   new UserMessageCommandPayload(
                       AgentMessage.user("message 1"), childCIdentity, null, null));
           tx.commands().insert(List.of(cCommand));
           tx.commands().update(List.of(withConsumedTurnStart(cCommand, cStart)));
 
-          UUID joinAB = tx.nextId();
+          Long joinAB = tx.nextId();
           tx.joins()
               .insert(
                   new ThreadJoin(
@@ -272,7 +274,7 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
                       JoinDelivery.NOTIFY_PARENT,
                       "Agent task",
                       null));
-          UUID joinBC = tx.nextId();
+          Long joinBC = tx.nextId();
           tx.joins()
               .insert(
                   new ThreadJoin(
@@ -325,7 +327,7 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
   }
 
   private void insertSucceededModel(
-      HarnessStore.Transaction tx, UUID threadId, UUID turnStart, UUID requestHead, Instant now) {
+      HarnessStore.Transaction tx, Long threadId, Long turnStart, Long requestHead, Instant now) {
     ModelInvocation model =
         new ModelInvocation(
             tx.nextId(),
@@ -357,11 +359,11 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
   }
 
   /** 不调用外部 Gateway，沿真实模型状态转换提交响应，再让 Processor 应用终态。 */
-  private void completeReadyModel(UUID threadId, Instant now) {
+  private void completeReadyModel(Long threadId, Instant now) {
     store.transaction(
         tx -> {
           ThreadState thread = ThreadLifecycleCoordinator.lockThreadWithParent(tx, threadId);
-          UUID start =
+          Long start =
               tx.entries().loadPath(thread.headEntryId()).openTurnStart().orElseThrow().id();
           ModelInvocation model =
               builtin(store, tx).findModelInvocationByTurn(threadId, start).orElseThrow();
@@ -403,7 +405,7 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
         assertEquals(1, queuedOf(tree.threadB()).size());
         assertEquals(ThreadProcessResult.COMPLETED, processor.process(bClaim));
       }
-      UUID earlyFinal = runtime.getThreadSnapshot(tree.threadB()).thread().headEntryId();
+      Long earlyFinal = runtime.getThreadSnapshot(tree.threadB()).thread().headEntryId();
       assertFalse(
           requireJoin(store, tree.joinAB()).matched(),
           "a local final is not delegation quiescence");
@@ -573,7 +575,10 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
       ThreadCommand bDelivery = bQueued.getFirst();
       assertEquals(ThreadCommandType.NOTIFICATION, bDelivery.type());
       assertEquals(ThreadCommandState.QUEUED, bDelivery.state());
-      assertEquals(joinBC.invocationId(), bDelivery.idempotencyKey());
+      assertEquals(CommandKeyKind.JOB_RESULT, bDelivery.keyKind());
+      assertEquals(
+          CommandKeyKind.JOB_RESULT.forInvocation(joinBC.invocationId()),
+          bDelivery.idempotencyKey());
       NotificationCommandPayload payload = (NotificationCommandPayload) bDelivery.payload();
       assertEquals(tree.threadC(), payload.notification().sourceThreadId());
       assertTrue(hasThreadWork(tree.threadB()), "B must be woken to consume the report");
@@ -593,7 +598,10 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
       assertNotNull(settledAB.deliveryCommandSequence());
       List<ThreadCommand> aDeliveries = notificationsOf(tree.threadA());
       assertEquals(1, aDeliveries.size(), "A must receive exactly one receipt");
-      assertEquals(settledAB.invocationId(), aDeliveries.getFirst().idempotencyKey());
+      assertEquals(CommandKeyKind.JOB_RESULT, aDeliveries.getFirst().keyKind());
+      assertEquals(
+          CommandKeyKind.JOB_RESULT.forInvocation(settledAB.invocationId()),
+          aDeliveries.getFirst().idempotencyKey());
     } finally {
       scheduler.shutdownNow();
     }
@@ -674,17 +682,17 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
         .orElseThrow();
   }
 
-  private List<ThreadCommand> commandsOf(UUID threadId) {
+  private List<ThreadCommand> commandsOf(Long threadId) {
     return store.transaction(tx -> loadCommandsByThread(tx, threadId));
   }
 
-  private List<ThreadCommand> notificationsOf(UUID threadId) {
+  private List<ThreadCommand> notificationsOf(Long threadId) {
     return commandsOf(threadId).stream()
         .filter(command -> command.type() == ThreadCommandType.NOTIFICATION)
         .toList();
   }
 
-  private List<ThreadCommand> queuedOf(UUID threadId) {
+  private List<ThreadCommand> queuedOf(Long threadId) {
     return store.transaction(
         tx -> {
           tx.threads().lock(threadId);
@@ -692,12 +700,12 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
         });
   }
 
-  private boolean hasThreadWork(UUID threadId) {
+  private boolean hasThreadWork(Long threadId) {
     return store.<Boolean>transaction(
         tx -> tx.work().find(new WorkTarget(WorkTargetType.THREAD, threadId)).isPresent());
   }
 
-  private int count(String table, String column, UUID value) {
+  private int count(String table, String column, Long value) {
     Integer count =
         jdbc.queryForObject(
             "select count(*) from " + table + " where " + column + " = ?", Integer.class, value);

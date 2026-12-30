@@ -93,6 +93,16 @@ describe('ModelAttemptFailureMessageBlock', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
+  it('ticks at the deadline boundaries instead of freezing at a wall-clock tick', () => {
+    const now = Date.now() + 900
+    vi.setSystemTime(now)
+    render(<ModelAttemptFailureMessageBlock message={message({ retryAt: now + 1600 })} />)
+    act(() => vi.advanceTimersByTime(600))
+    expect(screen.getByText(/1 秒/u)).toBeInTheDocument()
+    act(() => vi.advanceTimersByTime(1000))
+    expect(screen.getByText('正在重试（请求 #2）')).toBeInTheDocument()
+  })
+
   it('does not schedule a timer for terminal failures', () => {
     render(
       <ModelAttemptFailureMessageBlock

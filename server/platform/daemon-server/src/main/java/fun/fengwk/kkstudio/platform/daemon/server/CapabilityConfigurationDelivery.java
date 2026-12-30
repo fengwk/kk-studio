@@ -132,7 +132,7 @@ final class CapabilityConfigurationDelivery {
       Envelope update =
           Envelope.newBuilder()
               .setMessageType(MessageType.ENVIRONMENT_CONFIG)
-              .setEnvironmentId(environmentId.value().toString())
+              .setEnvironmentId(environmentId.value())
               .setEnvironmentConfig(
                   EnvironmentConfig.newBuilder()
                       .setVersion(snapshot.version())
@@ -213,7 +213,7 @@ final class CapabilityConfigurationDelivery {
         Envelope envelope =
             Envelope.newBuilder()
                 .setMessageType(MessageType.CAPABILITY_CONFIG)
-                .setEnvironmentId(environmentId.value().toString())
+                .setEnvironmentId(environmentId.value())
                 .setCapabilityConfig(
                     CapabilityConfig.newBuilder()
                         .setCapability(capability)
@@ -273,7 +273,7 @@ final class CapabilityConfigurationDelivery {
     Envelope.Builder builder =
         Envelope.newBuilder()
             .setMessageType(MessageType.ERROR)
-            .setEnvironmentId(environmentId.value().toString());
+            .setEnvironmentId(environmentId.value());
     builder.getErrorBuilder().setMessage("environment configuration not found");
     boolean flushed = false;
     try {

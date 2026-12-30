@@ -214,22 +214,19 @@ function createHostActions(host) {
   }
 
   const closeView = async (message) => {
-    // Explicit discard/expiry follows the daemon's backup attempt and cannot await an interactive window.
-    if (message.discard !== true) {
-      // Let the workbench handle dirty and custom editors, including save, discard and cancel.
-      const settled = await settleEditors()
-      if (settled === 'abandoned') {
-        return
-      }
-      // A hidden dirty document or a newly opened tab must not be destroyed with the view.
-      if (settled !== 'settled') {
-        await reply(message.id, {
-          ok: false,
-          code: 'CANCELLED',
-          message: 'closing the view was cancelled or editors remain open',
-        })
-        return
-      }
+    // Only normal close reaches the workbench. The daemon owns forced cleanup.
+    const settled = await settleEditors()
+    if (settled === 'abandoned') {
+      return
+    }
+    // A hidden dirty document or a newly opened tab must not be destroyed with the view.
+    if (settled !== 'settled') {
+      await reply(message.id, {
+        ok: false,
+        code: 'CANCELLED',
+        message: 'closing the view was cancelled or editors remain open',
+      })
+      return
     }
     await reply(message.id, { ok: true })
   }

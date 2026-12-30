@@ -16,7 +16,7 @@ import { setLocale } from '@/shared/i18n'
 import type { ModelCapabilitiesDTO, ProviderDTO } from '@/shared/api/generated/contracts'
 
 const cacheProvider: ProviderDTO = {
-  id: '00000000-0000-4000-8000-000000000001',
+  id: '1',
   name: 'cache-provider', providerType: 'anthropic',
   credential: { configured: true }, version: '1', createdAt: 1, updatedAt: 1,
   modelCallTimeoutMillis: '1800000', modelCallIdleTimeoutMillis: '120000', modelHttpRetryStatusCodes: null,
@@ -94,7 +94,7 @@ describe('AiResourceForms', () => {
       ],
     }
     const providers: ProviderDTO[] = [{
-      id: '00000000-0000-4000-8000-000000000002',
+      id: '2',
       name: 'no-cache',
       description: null,
       providerType: 'openai',
@@ -153,7 +153,7 @@ describe('AiResourceForms', () => {
       ],
     }
     const providers: ProviderDTO[] = [{
-      id: '00000000-0000-4000-8000-000000000003',
+      id: '3',
       name: 'auto-cache',
       description: null,
       providerType: 'openai',
@@ -535,7 +535,7 @@ describe('AiResourceForms', () => {
           mode="edit"
           providers={[
             {
-              id: '00000000-0000-4000-8000-000000000004',
+              id: '4',
               name: 'loaded-provider',
               description: null,
               providerType: 'openai',
@@ -661,7 +661,7 @@ describe('AiResourceForms', () => {
           mode="create"
           providers={[
             {
-              id: '00000000-0000-4000-8000-000000000005',
+              id: '5',
               name: 'minimax',
               description: null,
               providerType: 'openai',
@@ -771,7 +771,7 @@ describe('AiResourceForms', () => {
   it('keeps every other model draft field when the default preset changes', async () => {
     const user = userEvent.setup()
     const providers: ProviderDTO[] = [{
-      id: '00000000-0000-4000-8000-000000000005',
+      id: '5',
       name: 'minimax',
       description: null,
       providerType: 'openai',
@@ -834,7 +834,7 @@ describe('AiResourceForms', () => {
         mode="create"
         providers={[
           {
-            id: '00000000-0000-4000-8000-000000000005',
+            id: '5',
             name: 'minimax',
             description: null,
             providerType: 'openai',
@@ -894,9 +894,9 @@ describe('AiResourceForms', () => {
     render(<AgentFormHarness />)
 
     await selectFormOption(user, '默认模型', 'MiniMax-M2.7')
-    expect(screen.getByLabelText('默认模型')).toHaveAttribute('data-value', '00000000-0000-4000-8000-000000000001')
+    expect(screen.getByLabelText('默认模型')).toHaveAttribute('data-value', '1')
     await selectFormOption(user, '默认模型', 'Claude-Sonnet-4.5')
-    expect(screen.getByLabelText('默认模型')).toHaveAttribute('data-value', '00000000-0000-4000-8000-000000000002')
+    expect(screen.getByLabelText('默认模型')).toHaveAttribute('data-value', '2')
     expect(screen.getByLabelText('模型预设覆盖')).toHaveAttribute('data-value', '')
     // 能力区默认收起：先展开 Tools 面板再确认空目录文案。
     expect(screen.getByText('目录还没有工具')).toBeInTheDocument()
@@ -948,7 +948,7 @@ function ModelFormHarness() {
       mode="create"
       providers={[
         {
-          id: '00000000-0000-4000-8000-000000000005',
+          id: '5',
           name: 'minimax',
           description: null,
           providerType: 'openai',
@@ -980,7 +980,7 @@ function EditModelFormHarness() {
       mode="edit"
       providers={[
         {
-          id: '00000000-0000-4000-8000-000000000005',
+          id: '5',
           name: 'minimax',
           description: null,
           providerType: 'openai',
@@ -1012,7 +1012,7 @@ function AgentFormHarness() {
       draft={draft}
       models={[
         {
-          id: '00000000-0000-4000-8000-000000000001',
+          id: '1',
           providerName: 'minimax',
           type: 'MODEL',
           name: 'MiniMax-M2.7',
@@ -1034,7 +1034,7 @@ function AgentFormHarness() {
           updatedAt: 1781920800,
         },
         {
-          id: '00000000-0000-4000-8000-000000000002',
+          id: '2',
           providerName: 'anthropic',
           type: 'MODEL',
           name: 'Claude-Sonnet-4.5',

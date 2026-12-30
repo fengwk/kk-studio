@@ -4,7 +4,6 @@ import fun.fengwk.kkstudio.common.resource.ResourceRef;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolException;
 
 import java.util.Objects;
-import java.util.UUID;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
@@ -18,7 +17,7 @@ final class TransferBinding {
   final ReentrantLock lock = new ReentrantLock();
 
   /** 本次传输当前拥有的全局上传 id；申请或提交成功后固化，释放后不回执。 */
-  UUID currentUploadId;
+  Long currentUploadId;
 
   /** 申请票据；只在非 FAILED 时缓存，FAILED 必须允许后续重试再次触达票据服务。 */
   DaemonResourceTicketService.Ticket reserveTicket;

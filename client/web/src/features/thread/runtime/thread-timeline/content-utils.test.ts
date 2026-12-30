@@ -34,7 +34,7 @@ describe('toResourceAttachment', () => {
     expect(
       toResourceAttachment({
         type: 'resource',
-        blobId: '0fb32eb4-2635-46ed-8e2e-4a4c3f5e1d01',
+        blobId: '263482831341102337',
         name: 'result.txt',
         preview: 'excerpt',
       }),
@@ -44,7 +44,7 @@ describe('toResourceAttachment', () => {
         name: 'result.txt',
         mime: '',
         data: '',
-        blobId: '0fb32eb4-2635-46ed-8e2e-4a4c3f5e1d01',
+        blobId: '263482831341102337',
         preview: 'excerpt',
         size: null,
       },
@@ -78,7 +78,7 @@ describe('toResourceAttachment', () => {
     expect(
       toResourceAttachment({
         type: 'resource',
-        blobId: '0fb32eb4-2635-46ed-8e2e-4a4c3f5e1d01',
+        blobId: '263482831341102337',
         name: '',
       }),
     ).toEqual([])

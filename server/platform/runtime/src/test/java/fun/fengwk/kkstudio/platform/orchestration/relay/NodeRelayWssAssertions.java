@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.orchestration.relay;
 
+import static fun.fengwk.kkstudio.platform.orchestration.OrchestrationTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -58,23 +59,23 @@ import java.util.function.Predicate;
  * Exercises target-owner relay admission and byte transport over the cluster's real WSS carrier.
  */
 public final class NodeRelayWssAssertions {
-  private static final UUID USER = UUID.randomUUID();
+  private static final Long USER = nextId();
 
   private NodeRelayWssAssertions() {}
 
   public static void issueExecGrantBeforeRelay(
       NodeMuxConnections origin, NodeMuxConnections owner, ClusterOwnerRoute ownerRoute)
       throws Exception {
-    UUID actor = UUID.randomUUID();
-    UUID sourceEnvironmentId = UUID.randomUUID();
-    UUID targetEnvironmentId = UUID.randomUUID();
+    Long actor = nextId();
+    Long sourceEnvironmentId = nextId();
+    Long targetEnvironmentId = nextId();
     UUID sourceInstanceId = UUID.randomUUID();
     UUID targetInstanceId = UUID.randomUUID();
     UUID generationId = UUID.randomUUID();
-    UUID executionId = UUID.randomUUID();
-    UUID controlId = UUID.randomUUID();
-    UUID spaceId = UUID.randomUUID();
-    UUID operationId = UUID.randomUUID();
+    Long executionId = nextId();
+    Long controlId = nextId();
+    Long spaceId = nextId();
+    Long operationId = nextId();
     var sourceDaemon = daemon(sourceEnvironmentId, sourceInstanceId, generationId);
     var targetDaemon = daemon(targetEnvironmentId, targetInstanceId, generationId);
     var route = mock(EnvironmentOwnerRoutes.class);
@@ -151,9 +152,9 @@ public final class NodeRelayWssAssertions {
     var operationKey =
         EnvOperationKey.newBuilder()
             .setKind(EnvOperationKey.Kind.EXEC)
-            .setOperationId(operationId.toString())
-            .setSourceExecutionId(executionId.toString())
-            .setControlId(controlId.toString())
+            .setOperationId(operationId)
+            .setSourceExecutionId(executionId)
+            .setControlId(controlId)
             .build();
     var operation =
         new PostgresqlEnvOperationLedger.Operation(
@@ -249,14 +250,14 @@ public final class NodeRelayWssAssertions {
     var destination = new RelayTarget(connections, grants, null, ownerServer, environments);
     new NodeRelayIngress(owner, nodes, destination);
     var client = new RelayNodeClient(origin);
-    var environment = new EnvironmentId(UUID.randomUUID());
+    var environment = new EnvironmentId(nextId());
     var key = RelayTypes.encodePublicKey(new byte[32]);
     var daemon = new Daemon(environment.value(), UUID.randomUUID(), UUID.randomUUID(), key);
     var sourceGrant =
         new DaemonGrantRegistry.Entry(
             environment,
             daemon.instanceId().toString(),
-            new DaemonGrantRegistry.Owner(USER, UUID.randomUUID(), UUID.randomUUID()),
+            new DaemonGrantRegistry.Owner(USER, nextId(), UUID.randomUUID()),
             Grant.newBuilder()
                 .setKey(
                     GrantKey.newBuilder().setSubjectKey(ByteString.copyFrom(new byte[32])).build())
@@ -269,7 +270,7 @@ public final class NodeRelayWssAssertions {
                     : Optional.empty());
     when(grants.readyDaemon(environment.value())).thenReturn(daemon);
     Environment targetEnvironment = new Environment();
-    targetEnvironment.setOwnerUserId(UUID.randomUUID());
+    targetEnvironment.setOwnerUserId(nextId());
     when(environments.getById(environment.value())).thenReturn(targetEnvironment);
     var admission =
         new RelayTarget.RelayAdmission(environment.value(), daemon.instanceId(), USER, null, null);
@@ -289,7 +290,7 @@ public final class NodeRelayWssAssertions {
 
     var unauthorized =
         new RelayTarget.RelayAdmission(
-            environment.value(), daemon.instanceId(), UUID.randomUUID(), null, null);
+            environment.value(), daemon.instanceId(), nextId(), null, null);
     MuxException unauthorizedFailure =
         assertThrows(MuxException.class, () -> client.openAdmission(ownerRoute, unauthorized));
     assertEquals(MuxException.UNAUTHORIZED, unauthorizedFailure.code());
@@ -318,7 +319,7 @@ public final class NodeRelayWssAssertions {
     }
   }
 
-  private static JdbcClient jdbcFor(Map<UUID, Daemon> daemons) {
+  private static JdbcClient jdbcFor(Map<Long, Daemon> daemons) {
     JdbcClient jdbc = mock(JdbcClient.class);
     when(jdbc.sql(any(String.class)))
         .thenAnswer(
@@ -327,7 +328,7 @@ public final class NodeRelayWssAssertions {
               when(statement.param(eq("id"), any()))
                   .thenAnswer(
                       parameter -> {
-                        UUID environment = parameter.getArgument(1);
+                        Long environment = parameter.getArgument(1);
                         JdbcClient.StatementSpec bound = mock(JdbcClient.StatementSpec.class);
                         JdbcClient.MappedQuerySpec<Daemon> query =
                             mock(JdbcClient.MappedQuerySpec.class);
@@ -341,7 +342,7 @@ public final class NodeRelayWssAssertions {
     return jdbc;
   }
 
-  private static Daemon daemon(UUID environment, UUID instance, UUID generation) {
+  private static Daemon daemon(Long environment, UUID instance, UUID generation) {
     return new Daemon(environment, instance, generation, RelayTypes.encodePublicKey(new byte[32]));
   }
 }

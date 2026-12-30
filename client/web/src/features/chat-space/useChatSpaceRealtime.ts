@@ -41,7 +41,7 @@ export function useChatSpaceRealtime(spaceId: string, onAccessLost?: () => void)
 
   const invalidateMetadata = () => query.invalidateQueries({
     queryKey: chatSpaceKeys.space(spaceId),
-    predicate: ({ queryKey }) => queryKey.length !== chatSpaceKeys.tree(spaceId).length || queryKey[3] !== 'tree',
+    predicate: ({ queryKey }) => queryKey[3] !== 'trash' && queryKey[3] !== 'tree',
   })
   useResourceSync({ kind: 'chat-space', id: spaceId }, {
     sync: invalidateMetadata,
@@ -132,4 +132,21 @@ export function useChatSpaceRealtime(spaceId: string, onAccessLost?: () => void)
     retrySnapshotRecovery,
     restartTree,
   }
+}
+
+/** Mount only for the open Owner trash panel. Its cache must not outlive access. */
+export function useChatSpaceTrashRealtime(spaceId: string, enabled: boolean, onAccessLost: () => void) {
+  const query = useQueryClient()
+  useEffect(() => {
+    if (!enabled) return
+    return () => query.removeQueries({ queryKey: [...chatSpaceKeys.space(spaceId), 'trash'] })
+  }, [enabled, query, spaceId])
+  useResourceSync(enabled ? { kind: 'chat-space-trash', id: spaceId } : null, {
+    sync: () => query.invalidateQueries({ queryKey: [...chatSpaceKeys.space(spaceId), 'trash'] }),
+    syncOn: name => name === 'changed',
+    onError: () => {
+      query.removeQueries({ queryKey: [...chatSpaceKeys.space(spaceId), 'trash'] })
+      onAccessLost()
+    },
+  })
 }

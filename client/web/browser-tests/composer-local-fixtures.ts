@@ -7,21 +7,21 @@ import type {
 } from '@/shared/api/generated/contracts'
 
 export const LOCAL_COMPOSER_SPACE: ChatSpaceDTO = {
-  id: '00000000-0000-4000-8000-000000000101',
+  id: '257',
   title: 'Local source space',
   version: '1',
   treeVersion: '1',
 }
-export const LOCAL_COMPOSER_ENVIRONMENT_ID = '00000000-0000-4000-8000-000000000103'
-export const LOCAL_COMPOSER_TARGET_ENVIRONMENT_ID = '00000000-0000-4000-8000-000000000104'
-export const LOCAL_COMPOSER_THREAD_ID = '00000000-0000-4000-8000-000000000105'
-export const LOCAL_COMPOSER_SESSION_ID = '00000000-0000-4000-8000-000000000106'
-const LOCAL_COMPOSER_TURN_START_ID = '00000000-0000-4000-8000-000000000107'
-const LOCAL_COMPOSER_ACTIVE_TURN_START_ID = '00000000-0000-4000-8000-000000000108'
-const LOCAL_COMPOSER_ACTIVE_CONTROL_ID = '00000000-0000-4000-8000-000000000115'
-export const LOCAL_COMPOSER_TURN_END_ID = '00000000-0000-4000-8000-000000000109'
-export const LOCAL_COMPOSER_GENERATION_ID = '00000000-0000-4000-8000-000000000110'
-const LOCAL_COMPOSER_AGENT_ID = '00000000-0000-4000-8000-000000000114'
+export const LOCAL_COMPOSER_ENVIRONMENT_ID = '259'
+export const LOCAL_COMPOSER_TARGET_ENVIRONMENT_ID = '260'
+export const LOCAL_COMPOSER_THREAD_ID = '261'
+export const LOCAL_COMPOSER_SESSION_ID = '262'
+const LOCAL_COMPOSER_TURN_START_ID = '263'
+const LOCAL_COMPOSER_ACTIVE_TURN_START_ID = '264'
+const LOCAL_COMPOSER_ACTIVE_CONTROL_ID = '277'
+export const LOCAL_COMPOSER_TURN_END_ID = '265'
+export const LOCAL_COMPOSER_GENERATION_ID = '272'
+const LOCAL_COMPOSER_AGENT_ID = '276'
 
 const LOCAL_COMPOSER_BRANCH_SETTINGS: HarnessBranchSettingsDTO = {
   agentId: LOCAL_COMPOSER_AGENT_ID,
@@ -66,7 +66,7 @@ export const LOCAL_COMPOSER_SNAPSHOT: HarnessThreadSnapshotDTO = {
     parentThreadId: null,
     name: 'Local composer example',
     sessionId: LOCAL_COMPOSER_SESSION_ID,
-    headEntryId: '00000000-0000-4000-8000-000000000113',
+    headEntryId: '275',
     rootThreadId: LOCAL_COMPOSER_THREAD_ID,
     yoloEnabled: false,
     version: '3',
@@ -83,10 +83,10 @@ export const LOCAL_COMPOSER_SNAPSHOT: HarnessThreadSnapshotDTO = {
       settings: LOCAL_COMPOSER_ENTRY_SETTINGS,
       ownerThreadId: LOCAL_COMPOSER_THREAD_ID,
     }, null),
-    entry('00000000-0000-4000-8000-000000000111', 'MESSAGE', {
+    entry('273', 'MESSAGE', {
       message: { role: 'USER', contents: [{ type: 'text', text: 'Completed request before the active local turn.' }] },
     }, LOCAL_COMPOSER_TURN_START_ID),
-    entry('00000000-0000-4000-8000-000000000112', 'MESSAGE', {
+    entry('274', 'MESSAGE', {
       message: { role: 'ASSISTANT', contents: [{ type: 'text', text: 'The previous turn is complete and ready to fork.' }] },
       assistantMetadata: {
         stopReason: 'COMPLETE',
@@ -99,18 +99,18 @@ export const LOCAL_COMPOSER_SNAPSHOT: HarnessThreadSnapshotDTO = {
           providerTotalTokens: 42,
         },
       },
-    }, '00000000-0000-4000-8000-000000000111'),
+    }, '273'),
     entry(LOCAL_COMPOSER_TURN_END_ID, 'TURN_END', {
       turnStartEntryId: LOCAL_COMPOSER_TURN_START_ID,
       outcome: 'COMPLETED',
       continueModel: true,
-    }, '00000000-0000-4000-8000-000000000112'),
+    }, '274'),
     entry(LOCAL_COMPOSER_ACTIVE_TURN_START_ID, 'TURN_START', {
       reason: 'INPUT',
       settings: LOCAL_COMPOSER_ENTRY_SETTINGS,
       ownerThreadId: LOCAL_COMPOSER_THREAD_ID,
     }, LOCAL_COMPOSER_TURN_END_ID),
-    entry('00000000-0000-4000-8000-000000000113', 'MESSAGE', {
+    entry('275', 'MESSAGE', {
       message: { role: 'USER', contents: [{ type: 'text', text: 'Show the active Local assistant output.' }] },
     }, LOCAL_COMPOSER_ACTIVE_TURN_START_ID),
   ],
@@ -118,7 +118,7 @@ export const LOCAL_COMPOSER_SNAPSHOT: HarnessThreadSnapshotDTO = {
   activeAssistantOutput: {
     generationId: LOCAL_COMPOSER_GENERATION_ID,
     turnStartEntryId: LOCAL_COMPOSER_ACTIVE_TURN_START_ID,
-    requestHeadEntryId: '00000000-0000-4000-8000-000000000113',
+    requestHeadEntryId: '275',
     status: 'RUNNING',
     attempt: 1,
     sequence: '1',

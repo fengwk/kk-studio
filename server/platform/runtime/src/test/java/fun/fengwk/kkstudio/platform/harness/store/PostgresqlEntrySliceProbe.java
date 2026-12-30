@@ -9,7 +9,6 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.util.Locale;
-import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -67,7 +66,7 @@ final class PostgresqlEntrySliceProbe {
       String sql,
       AtomicReference<String> plan,
       int parameterCount) {
-    UUID[] bound = new UUID[parameterCount];
+    Long[] bound = new Long[parameterCount];
     return (PreparedStatement)
         Proxy.newProxyInstance(
             target.getClass().getClassLoader(),
@@ -80,7 +79,7 @@ final class PostgresqlEntrySliceProbe {
                   && index >= 1
                   && index <= bound.length
                   && args[1] != null) {
-                bound[index - 1] = UUID.fromString(args[1].toString());
+                bound[index - 1] = Long.valueOf(args[1].toString());
               }
               if (method.getName().startsWith("execute")) {
                 plan.set(explain(connection, sql, bound));
@@ -89,7 +88,7 @@ final class PostgresqlEntrySliceProbe {
             });
   }
 
-  private static String explain(Connection connection, String sql, UUID[] bound) throws Exception {
+  private static String explain(Connection connection, String sql, Long[] bound) throws Exception {
     String probe = "explain (analyze, format text) " + withoutTrailingSemicolon(sql);
     try (PreparedStatement explain = connection.prepareStatement(probe)) {
       for (int i = 0; i < bound.length; i++) {

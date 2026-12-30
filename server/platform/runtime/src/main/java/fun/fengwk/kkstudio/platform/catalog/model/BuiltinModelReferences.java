@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.platform.catalog.model;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 import java.util.Objects;
-import java.util.UUID;
 
 /** Owner-scoped reference checks for Builtin Agent default models and variants. */
 public final class BuiltinModelReferences {
@@ -14,7 +13,7 @@ public final class BuiltinModelReferences {
     this.jdbcClient = Objects.requireNonNull(jdbcClient, "jdbcClient");
   }
 
-  public boolean hasAgents(UUID ownerUserId, UUID modelId) {
+  public boolean hasAgents(Long ownerUserId, Long modelId) {
     return jdbcClient
         .sql(
             "select exists(select 1 from agent where owner_user_id = :owner and default_model_id = :id)")
@@ -24,7 +23,7 @@ public final class BuiltinModelReferences {
         .single();
   }
 
-  public boolean hasVariant(UUID ownerUserId, UUID modelId, String variant) {
+  public boolean hasVariant(Long ownerUserId, Long modelId, String variant) {
     return jdbcClient
         .sql(
             """

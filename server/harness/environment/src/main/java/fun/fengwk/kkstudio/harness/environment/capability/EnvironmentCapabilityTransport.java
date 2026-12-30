@@ -2,8 +2,6 @@ package fun.fengwk.kkstudio.harness.environment.capability;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 
-import java.util.UUID;
-
 /**
  * Environment Capability 的调用侧传输窄端口。
  *
@@ -68,7 +66,7 @@ public interface EnvironmentCapabilityTransport {
    */
   EnvironmentCapabilityExecutionHandle attach(
       EnvironmentId environmentId,
-      UUID invocationId,
+      Long invocationId,
       String capability,
       EnvironmentCapabilityExecutionListener listener);
 }

@@ -16,7 +16,9 @@ import (
 	"github.com/fengwk/kk-studio/environment/internal/config"
 )
 
-const installerTestEnvironmentID = "123e4567-e89b-42d3-a456-426614174000"
+const installerTestDeploymentID = "123e4567-e89b-42d3-a456-426614174001"
+const installerTestSelector = installerTestDeploymentID + ".9007199254740993"
+const installerTestOperationID = "123e4567-e89b-42d3-a456-426614174000"
 
 // Downloads the official installer, reports measured bytes, and hands off a gated OS job.
 func TestInstallerRunnerPreparesAndGatesOfficialJob(t *testing.T) {
@@ -48,7 +50,7 @@ func TestInstallerRunnerPreparesAndGatesOfficialJob(t *testing.T) {
 		},
 	})
 	var progress []Progress
-	outcome, err := runner.HandleUpdate(context.Background(), Command{OperationID: installerTestEnvironmentID, TargetVersion: "1.2.3-rc.1"}, installerConfig(home), func(value Progress) { progress = append(progress, value) })
+	outcome, err := runner.HandleUpdate(context.Background(), Command{OperationID: installerTestOperationID, TargetVersion: "1.2.3-rc.1"}, installerConfig(home), func(value Progress) { progress = append(progress, value) })
 	if err != nil || outcome.Phase != PhasePrepared || outcome.ReleasePermit == nil || outcome.WatchFailure == nil {
 		t.Fatalf("prepared outcome=%+v, err=%v", outcome, err)
 	}
@@ -60,7 +62,7 @@ func TestInstallerRunnerPreparesAndGatesOfficialJob(t *testing.T) {
 	if len(progress) == 0 || progress[len(progress)-1].DownloadedBytes != int64(len(body)) || progress[len(progress)-1].TotalBytes == nil || *progress[len(progress)-1].TotalBytes != int64(len(body)) {
 		t.Fatalf("download progress=%+v", progress)
 	}
-	if launcher.executable != "systemd-run" || !containsArg(launcher.args, "--user") || !containsArg(launcher.args, "--unit=kk-cli-update-"+installerTestEnvironmentID) || !containsArg(launcher.args, "KK_STUDIO_UPDATE_OPERATION_ID="+installerTestEnvironmentID) {
+	if launcher.executable != "systemd-run" || !containsArg(launcher.args, "--user") || !containsArg(launcher.args, "--unit=kk-cli-update-"+installerTestOperationID) || !containsArg(launcher.args, "KK_STUDIO_UPDATE_OPERATION_ID="+installerTestOperationID) {
 		t.Fatalf("OS job launch=%+v", launcher)
 	}
 	for _, arg := range launcher.args {
@@ -94,7 +96,7 @@ func TestInstallerRunnerPreparesAndGatesOfficialJob(t *testing.T) {
 	failurePath := filepath.Join(root, "last-operation.json")
 	failed := make(chan string, 1)
 	stop := outcome.WatchFailure(func(message string) { failed <- message })
-	if err := os.WriteFile(failurePath, []byte(`{"operationId":"`+installerTestEnvironmentID+`","result":"failed"}`), 0600); err != nil {
+	if err := os.WriteFile(failurePath, []byte(`{"operationId":"`+installerTestOperationID+`","result":"failed"}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -119,11 +121,11 @@ func TestInstallerRunnerRejectsUnsupportedAndUnmanagedUpdate(t *testing.T) {
 		arch string
 	}{
 		{"invalid operation", Command{OperationID: "bad", TargetVersion: "1.2.3"}, installerConfig(home), "linux", "amd64"},
-		{"invalid environment", Command{OperationID: installerTestEnvironmentID, TargetVersion: "1.2.3"}, config.DaemonConfig{EnvironmentID: "BAD"}, "linux", "amd64"},
-		{"unsupported OS", Command{OperationID: installerTestEnvironmentID, TargetVersion: "1.2.3"}, installerConfig(home), "plan9", "amd64"},
-		{"unsupported architecture", Command{OperationID: installerTestEnvironmentID, TargetVersion: "1.2.3"}, installerConfig(home), "linux", "386"},
-		{"unpublished Windows ARM", Command{OperationID: installerTestEnvironmentID, TargetVersion: "1.2.3"}, installerConfig(home), "windows", "arm64"},
-		{"unmanaged card state", Command{OperationID: installerTestEnvironmentID, TargetVersion: "1.2.3"}, func() config.DaemonConfig {
+		{"invalid environment", Command{OperationID: installerTestOperationID, TargetVersion: "1.2.3"}, config.DaemonConfig{DeploymentID: "BAD", EnvironmentID: 1}, "linux", "amd64"},
+		{"unsupported OS", Command{OperationID: installerTestOperationID, TargetVersion: "1.2.3"}, installerConfig(home), "plan9", "amd64"},
+		{"unsupported architecture", Command{OperationID: installerTestOperationID, TargetVersion: "1.2.3"}, installerConfig(home), "linux", "386"},
+		{"unpublished Windows ARM", Command{OperationID: installerTestOperationID, TargetVersion: "1.2.3"}, installerConfig(home), "windows", "arm64"},
+		{"unmanaged card state", Command{OperationID: installerTestOperationID, TargetVersion: "1.2.3"}, func() config.DaemonConfig {
 			cfg := installerConfig(home)
 			cfg.DataDir = filepath.Join(home, "unmanaged")
 			return cfg
@@ -162,7 +164,7 @@ func TestInstallerRunnerRejectsUnsafeDownloads(t *testing.T) {
 			runner := NewInstallerRunner(InstallerRunnerOptions{Platform: "linux", Architecture: "amd64", Home: home, TempDir: temp, HTTPClient: client, Launch: func(context.Context, string, []string) error { t.Fatal("unsafe installer was launched"); return nil }})
 			var logs []string
 			runner.options.Log = func(message string) { logs = append(logs, message) }
-			outcome, err := runner.HandleUpdate(context.Background(), Command{OperationID: installerTestEnvironmentID, TargetVersion: "1.2.3"}, installerConfig(home), nil)
+			outcome, err := runner.HandleUpdate(context.Background(), Command{OperationID: installerTestOperationID, TargetVersion: "1.2.3"}, installerConfig(home), nil)
 			if err != nil || outcome.Phase != PhaseFailed || outcome.Message != "official installer preparation failed; check daemon logs and network" {
 				t.Fatalf("failure outcome=%+v err=%v", outcome, err)
 			}
@@ -180,11 +182,11 @@ func TestInstallerRunnerRejectsUnsafeDownloads(t *testing.T) {
 // Verifies Unix and Windows handoff arguments never carry inherited secrets.
 func TestInstallerJobArgumentConstruction(t *testing.T) {
 	proxy := "http://proxy.example:8080"
-	value := InstallerConfig{EnvironmentID: installerTestEnvironmentID, ProxyURL: &proxy}
-	args := unixInvocation("/tmp/work", "/tmp/work/install.sh", "/home/user/.kk-studio/environments/env", value, "2.0.0", installerTestEnvironmentID, "/home/user", map[string]string{
+	value := InstallerConfig{Selector: installerTestSelector, ProxyURL: &proxy}
+	args := unixInvocation("/tmp/work", "/tmp/work/install.sh", "/home/user/.kk-studio/environments/env", value, "2.0.0", installerTestOperationID, "/home/user", map[string]string{
 		"PATH": "/bin", "XDG_RUNTIME_DIR": "/run/user/1", "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/1/bus", "SECRET": "not forwarded",
 	})
-	for _, expected := range []string{"env", "-i", "https_proxy=" + proxy, "HTTP_PROXY=" + proxy, "no_proxy=", "NO_PROXY=", "XDG_RUNTIME_DIR=/run/user/1", "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1/bus", "120", "update", "--env", installerTestEnvironmentID, "--version", "2.0.0"} {
+	for _, expected := range []string{"env", "-i", "https_proxy=" + proxy, "HTTP_PROXY=" + proxy, "no_proxy=", "NO_PROXY=", "XDG_RUNTIME_DIR=/run/user/1", "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1/bus", "120", "update", "--env", installerTestSelector, "--version", "2.0.0"} {
 		if !containsArg(args, expected) {
 			t.Errorf("Unix invocation omitted %q: %v", expected, args)
 		}
@@ -197,9 +199,9 @@ func TestInstallerJobArgumentConstruction(t *testing.T) {
 	if !strings.Contains(psQuote("a'b"), "a''b") || encodePowerShell("abc") == "" {
 		t.Fatal("PowerShell quoting or UTF-16 encoding was empty")
 	}
-	unit := "kk-cli-update-" + installerTestEnvironmentID
-	action := windowsActionScript(`C:\work`, `C:\work\install.ps1`, `C:\home\.kk-studio\environments\env`, value, "2.0.0", installerTestEnvironmentID, unit)
-	for _, expected := range []string{"HTTP_PROXY", "NO_PROXY = ''", "update receipt permit timed out", "AddSeconds(120)", "[string]$PID", "last-operation.json", "$result = Join-Path $root '" + jobFailureName(installerTestEnvironmentID) + "'", "[IO.File]::Move($tmp, $result)", "[IO.File]::Delete($tmp)", "install.ps1' update -Env", "-Version '2.0.0'", unit} {
+	unit := "kk-cli-update-" + installerTestOperationID
+	action := windowsActionScript(`C:\work`, `C:\work\install.ps1`, `C:\home\.kk-studio\environments\env`, value, "2.0.0", installerTestOperationID, unit)
+	for _, expected := range []string{"HTTP_PROXY", "NO_PROXY = ''", "update receipt permit timed out", "AddSeconds(120)", "[string]$PID", "last-operation.json", "$result = Join-Path $root '" + jobFailureName(installerTestOperationID) + "'", "[IO.File]::Move($tmp, $result)", "[IO.File]::Delete($tmp)", "install.ps1' update -Env", "-Version '2.0.0'", unit} {
 		if !strings.Contains(action, expected) {
 			t.Errorf("Windows updater action omitted %q", expected)
 		}
@@ -211,8 +213,8 @@ func TestInstallerJobArgumentConstruction(t *testing.T) {
 }
 
 func TestWindowsFallbackJobFailureWritesStderr(t *testing.T) {
-	value := InstallerConfig{EnvironmentID: installerTestEnvironmentID}
-	action := windowsActionScript(`C:\work`, `C:\work\install.ps1`, `C:\home\.kk-studio\environments\env`, value, "2.0.0", installerTestEnvironmentID, "kk-cli-update")
+	value := InstallerConfig{Selector: installerTestSelector}
+	action := windowsActionScript(`C:\work`, `C:\work\install.ps1`, `C:\home\.kk-studio\environments\env`, value, "2.0.0", installerTestOperationID, "kk-cli-update")
 	catchIndex := strings.LastIndex(action, "} catch {")
 	if catchIndex < 0 {
 		t.Fatal("Windows fallback write block has no catch")
@@ -231,7 +233,7 @@ func TestWindowsFallbackJobFailureWritesStderr(t *testing.T) {
 func installerFixture(t *testing.T) (string, string, string) {
 	t.Helper()
 	home := t.TempDir()
-	root := filepath.Join(home, ".kk-studio", "environments", installerTestEnvironmentID)
+	root := filepath.Join(home, ".kk-studio", "environments", installerTestSelector)
 	if err := os.MkdirAll(filepath.Join(root, "lib"), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -239,8 +241,8 @@ func installerFixture(t *testing.T) (string, string, string) {
 }
 
 func installerConfig(home string) config.DaemonConfig {
-	root := filepath.Join(home, ".kk-studio", "environments", installerTestEnvironmentID)
-	return config.DaemonConfig{EnvironmentID: installerTestEnvironmentID, DataDir: root, DistributionDir: filepath.Join(root, "lib")}
+	root := filepath.Join(home, ".kk-studio", "environments", installerTestSelector)
+	return config.DaemonConfig{DeploymentID: installerTestDeploymentID, EnvironmentID: 9007199254740993, DataDir: root, DistributionDir: filepath.Join(root, "lib")}
 }
 
 type executableCall struct {

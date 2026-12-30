@@ -8,13 +8,13 @@ import type { MuxStream } from '@/platform/mux/session'
 import { bindTempAttachmentUpload } from './temp-attachments'
 
 const target = {
-  environmentId: '11111111-1111-4111-8111-111111111111',
+  environmentId: '286349917998447377',
   daemonInstanceId: '22222222-2222-4222-8222-222222222222',
   daemonPublicKey: 'A'.repeat(43),
   p2p: null,
 }
 const operationId = '33333333-3333-4333-8333-333333333333'
-const receiptId = '44444444-4444-4444-8444-444444444444'
+const receiptId = '1145399671993789508'
 
 function delimited(bytes: Uint8Array): Uint8Array {
   const result = new Uint8Array(bytes.length + 4)
@@ -25,7 +25,7 @@ function delimited(bytes: Uint8Array): Uint8Array {
 
 function testStream(): MuxStream {
   const ack = toBinary(FileReplySchema, create(FileReplySchema, { status: 'RESULT' }))
-  const final = delimited(toBinary(FileReplySchema, create(FileReplySchema, { status: 'COMPLETE', receiptId })))
+  const final = delimited(toBinary(FileReplySchema, create(FileReplySchema, { status: 'COMPLETE', receiptId: BigInt(receiptId) })))
   return {
     id: 1, type: 'file', priority: 2, accepted: Promise.resolve(ack),
     write: vi.fn(async () => {}), closeWrite: vi.fn(async () => {}), reset: vi.fn(),
@@ -41,9 +41,9 @@ describe('temp attachment file grants', () => {
     const stream = testStream()
     const openStream = vi.spyOn(daemonConnections, 'openStream').mockResolvedValue({ stream, route: 'P2P' })
     const intent = {
-      mode: 'upload' as const, chatSpaceId: '55555555-5555-4555-8555-555555555555',
-      environmentId: target.environmentId, cwd: '/workspace', sessionId: '66666666-6666-4666-8666-666666666666',
-      threadId: '77777777-7777-4777-8777-777777777777',
+      mode: 'upload' as const, chatSpaceId: '1431749589992236885',
+      environmentId: target.environmentId, cwd: '/workspace', sessionId: '1718099507990684262',
+      threadId: '2004449425989131639',
     }
     const events = {
       requestFileGrant: vi.fn().mockResolvedValue(target),
@@ -76,9 +76,9 @@ describe('temp attachment file grants', () => {
       .mockRejectedValueOnce(new RegrantRequiredError('Daemon instance changed'))
       .mockResolvedValueOnce({ stream: testStream(), route: 'Relay' })
     const intent = {
-      chatSpaceId: '55555555-5555-4555-8555-555555555555',
-      environmentId: target.environmentId, cwd: '/workspace', sessionId: '66666666-6666-4666-8666-666666666666',
-      threadId: '77777777-7777-4777-8777-777777777777',
+      chatSpaceId: '1431749589992236885',
+      environmentId: target.environmentId, cwd: '/workspace', sessionId: '1718099507990684262',
+      threadId: '2004449425989131639',
     }
     const upload = bindTempAttachmentUpload(events, intent)
 
@@ -103,9 +103,9 @@ describe('temp attachment file grants', () => {
     const targetChanged = new TargetChangedError('Daemon instance changed')
     const openStream = vi.spyOn(daemonConnections, 'openStream').mockRejectedValue(targetChanged)
     const upload = bindTempAttachmentUpload(events, {
-      chatSpaceId: '55555555-5555-4555-8555-555555555555',
-      environmentId: target.environmentId, cwd: '/workspace', sessionId: '66666666-6666-4666-8666-666666666666',
-      threadId: '77777777-7777-4777-8777-777777777777',
+      chatSpaceId: '1431749589992236885',
+      environmentId: target.environmentId, cwd: '/workspace', sessionId: '1718099507990684262',
+      threadId: '2004449425989131639',
     })
 
     await expect(upload(operationId, new File(['data'], 'data.txt'), vi.fn(), new AbortController().signal, false))
@@ -129,9 +129,9 @@ describe('temp attachment file grants', () => {
       throw new RegrantRequiredError('Daemon instance changed')
     })
     const upload = bindTempAttachmentUpload(events, {
-      chatSpaceId: '55555555-5555-4555-8555-555555555555',
-      environmentId: target.environmentId, cwd: '/workspace', sessionId: '66666666-6666-4666-8666-666666666666',
-      threadId: '77777777-7777-4777-8777-777777777777',
+      chatSpaceId: '1431749589992236885',
+      environmentId: target.environmentId, cwd: '/workspace', sessionId: '1718099507990684262',
+      threadId: '2004449425989131639',
     })
 
     await expect(upload(operationId, new File(['data'], 'data.txt'), vi.fn(), controller.signal, false))
@@ -149,9 +149,9 @@ describe('temp attachment file grants', () => {
       maintainFileGrant: vi.fn(),
     } as unknown as ApplicationEventManager
     const upload = bindTempAttachmentUpload(events, {
-      chatSpaceId: '55555555-5555-4555-8555-555555555555',
-      environmentId: target.environmentId, cwd: '/workspace', sessionId: '66666666-6666-4666-8666-666666666666',
-      threadId: '77777777-7777-4777-8777-777777777777',
+      chatSpaceId: '1431749589992236885',
+      environmentId: target.environmentId, cwd: '/workspace', sessionId: '1718099507990684262',
+      threadId: '2004449425989131639',
     })
     await expect(upload(operationId, new File(['data'], 'data.txt'), vi.fn(), new AbortController().signal, false))
       .rejects.toMatchObject({ status: 'OFFLINE' })

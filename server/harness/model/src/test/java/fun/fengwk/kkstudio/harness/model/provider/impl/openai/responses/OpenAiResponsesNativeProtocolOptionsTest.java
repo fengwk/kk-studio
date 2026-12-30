@@ -57,8 +57,8 @@ class OpenAiResponsesNativeProtocolOptionsTest {
 
   private ModelDescriptor createModel() {
     return new ModelDescriptor(
-        "openai_test",
-        "gpt-5.4-mini",
+        9007199254741021L,
+        9007199254741012L,
         "gpt-5.4-mini",
         Set.of(ModelInputModality.TEXT),
         true,

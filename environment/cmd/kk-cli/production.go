@@ -53,7 +53,7 @@ func (r productionRuntime) run(ctx context.Context, initial config.DaemonConfig,
 		slog.Info("Possible IDE orphan descriptors retained", "resource", "ide/views", "reason", "previous process exit and draft safety are not proven")
 	}
 	cleanupInterruptedRun(ctx, initial)
-	temporaryResources, err := temp.Open(initial.DataDir, initial.EnvironmentID)
+	temporaryResources, err := temp.Open(initial.DataDir, initial.DeploymentID, initial.EnvironmentID)
 	if err != nil {
 		return productionFailure("temporary resource storage is unavailable", err)
 	}
@@ -93,6 +93,11 @@ func (r productionRuntime) run(ctx context.Context, initial config.DaemonConfig,
 		return err
 	}
 	defer cleanupNetworks()
+	localLSP, err := lsp.NewLocalService(lsp.LocalOptions{DataDir: initial.DataDir}, processes, lsp.PoolOptions{})
+	if err != nil {
+		return productionFailure("local language-server catalog is unavailable", err)
+	}
+	defer func() { recordCleanupFailure(&runErr, "local language-server shutdown failed", localLSP.Close()) }()
 	mcpServers := hostmcp.New(ctx, networks, processes)
 	defer mcpServers.Close()
 	instanceID := uuid.New()
@@ -152,7 +157,7 @@ func (r productionRuntime) run(ctx context.Context, initial config.DaemonConfig,
 		return err
 	}
 	resourceControl.runtime = core
-	r.attachExecutionTools(core, networks, mcpServers, lspFacade, temporaryResources, initial.EnvironmentID)
+	r.attachExecutionTools(core, networks, mcpServers, lspFacade, localLSP, temporaryResources, initial.EnvironmentID)
 	if err := core.Run(ctx); err != nil {
 		return productionFailure("daemon runtime execution failed", err)
 	}
@@ -167,9 +172,9 @@ func cleanupInterruptedRun(ctx context.Context, initial config.DaemonConfig) {
 		resource string
 		err      error
 	}{
-		{"process state", native.CleanupProcessState(ctx, initial.EnvironmentID, initial.DataDir)},
+		{"process state", native.CleanupProcessState(ctx, initial.Selector(), initial.DataDir)},
 		{"IDE", ide.CleanupLeftovers(initial)},
-		{"update job", update.CleanupJobDirectories(os.TempDir(), initial.EnvironmentID, initial.DataDir)},
+		{"update job", update.CleanupJobDirectories(os.TempDir(), initial.Selector(), initial.DataDir)},
 	} {
 		if step.err != nil {
 			slog.Warn("Leftover temporary directories could not be removed", "resource", step.resource, "error", step.err)
@@ -179,7 +184,7 @@ func cleanupInterruptedRun(ctx context.Context, initial config.DaemonConfig) {
 
 // startProcessSupervision owns the OS process tree for the daemon's lifetime.
 func startProcessSupervision(initial config.DaemonConfig, runErr *error) (native.UpdateSupervisor, func(), error) {
-	processes, err := native.NewEnvironmentSupervisor(initial.EnvironmentID, initial.DataDir)
+	processes, err := native.NewEnvironmentSupervisor(initial.Selector(), initial.DataDir)
 	if err != nil {
 		return nil, nil, productionFailure("native process supervision is unavailable", err)
 	}
@@ -203,7 +208,7 @@ func startNetworks(initial config.DaemonConfig, runErr *error) (*networkRuntimeS
 func startLanguageServers(ctx context.Context, initial *config.DaemonConfig, processes native.Supervisor, load loginEnvironmentLoader, loginPath *localAgentPath, runErr *error, mcpManager *hostmcp.Manager) (*lsp.Facade, func(), error) {
 	environment, err := prepareLoginEnvironment(ctx, initial, load)
 	loginEnvironmentSampled := err == nil
-	var servers []config.LSPServerConfig
+	var servers []lsp.ServerConfig
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
 			if errors.Is(err, errLoginEnvironmentCleanup) {
@@ -464,7 +469,7 @@ func (c *runtimeResourceControl) RequestTicket(ctx context.Context, invocationID
 	}
 	return c.runtime.RequestTicket(ctx, invocationID, request)
 }
-func (c *runtimeResourceControl) Commit(ctx context.Context, invocationID, transferID, uploadID string) (*protocol.ResourceUploadTicket, error) {
+func (c *runtimeResourceControl) Commit(ctx context.Context, invocationID, transferID string, uploadID int64) (*protocol.ResourceUploadTicket, error) {
 	if c.runtime == nil {
 		return nil, errors.New("resource control is unavailable")
 	}

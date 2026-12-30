@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.harness.runtime.join;
 
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.key;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -34,6 +35,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
+import fun.fengwk.kkstudio.harness.api.job.JobSource;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
@@ -51,9 +53,9 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -79,17 +81,15 @@ class ThreadJoinProjectorTest {
   private static final String VALID_HASH =
       "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
   private static final BranchSettings SETTINGS =
-      new BranchSettings(
-          UUID.nameUUIDFromBytes("assistant".getBytes(StandardCharsets.UTF_8)),
-          new ExecutionSelection("fake", "{}"));
+      new BranchSettings(TestIds.id(901L), new ExecutionSelection("fake", "{}"));
   private static final Instant T0 = Instant.parse("2026-01-01T00:00:00Z");
   private static final Instant T1 = Instant.parse("2026-01-01T00:00:01Z");
   private static final Instant T2 = Instant.parse("2026-01-01T00:00:02Z");
 
   private InMemoryHarnessStore store;
-  private UUID sessionId;
-  private UUID childThreadId;
-  private UUID rootEntryId;
+  private Long sessionId;
+  private Long childThreadId;
+  private Long rootEntryId;
 
   @BeforeEach
   void setUp() {
@@ -185,10 +185,10 @@ class ThreadJoinProjectorTest {
   @Test
   void cancelledBeforeExecutionProducesCancelledOutcomeWithoutOlderAssistant() {
     // 测试意图：验证在执行前被取消的命令投影为 CANCELLED 终态，且绝不误取更早轮次的历史助手回复。
-    UUID turnStart1 = id(100);
-    UUID user1 = id(101);
-    UUID assistant1 = id(102);
-    UUID turnEnd1 = id(103);
+    Long turnStart1 = id(100);
+    Long user1 = id(101);
+    Long assistant1 = id(102);
+    Long turnEnd1 = id(103);
 
     store.transaction(
         tx -> {
@@ -217,7 +217,7 @@ class ThreadJoinProjectorTest {
 
           // 命令 1（已应用）与 命令 2（执行前已取消）
           seedAppliedCommand(tx, childThreadId, 1L, "first prompt", turnStart1);
-          seedCancelledCommand(tx, childThreadId, 2L, "second prompt", id(999));
+          seedCancelledCommand(tx, childThreadId, 2L, "second prompt", key(999));
           return null;
         });
 
@@ -292,10 +292,10 @@ class ThreadJoinProjectorTest {
   void appliedTurnStartMissingFromHeadPathThrowsIllegalStateException() {
     // 测试意图：验证当 appliedEntryId 不在 terminalEntryId 路径上时判定为不变量破损，抛出
     // IllegalStateException（不伪造 CANCELLED）。
-    UUID turnStartOrphan = id(200);
-    UUID userOrphan = id(201);
-    UUID assistantOrphan = id(202);
-    UUID turnEndOrphan = id(203);
+    Long turnStartOrphan = id(200);
+    Long userOrphan = id(201);
+    Long assistantOrphan = id(202);
+    Long turnEndOrphan = id(203);
 
     store.transaction(
         tx -> {
@@ -357,13 +357,13 @@ class ThreadJoinProjectorTest {
   @Test
   void completedTurnProducesCompletedOutcomeWithLastReport() {
     // 测试意图：验证正常 COMPLETED 的 Turn 提取切片内最后一段助手文本作为 report，partialResult 与 error 为 null。
-    UUID turnStart1 = id(300);
-    UUID user = id(301);
-    UUID draftAssistant = id(302);
-    UUID turnEnd1 = id(303);
-    UUID turnStartContinuation = id(304);
-    UUID finalAssistant = id(305);
-    UUID turnEnd2 = id(306);
+    Long turnStart1 = id(300);
+    Long user = id(301);
+    Long draftAssistant = id(302);
+    Long turnEnd1 = id(303);
+    Long turnStartContinuation = id(304);
+    Long finalAssistant = id(305);
+    Long turnEnd2 = id(306);
 
     store.transaction(
         tx -> {
@@ -456,7 +456,8 @@ class ThreadJoinProjectorTest {
                       receipt.childThreadId(),
                       receipt.report(),
                       receipt.error(),
-                      null));
+                      null,
+                      JobSource.KK));
           assertTrue(xml.contains("status=\"COMPLETED\""), xml);
           assertTrue(xml.contains("<result>\nfinal solution\n</result>"), xml);
           return null;
@@ -466,10 +467,10 @@ class ThreadJoinProjectorTest {
   /** 测试意图：COMPLETED 但 join 未冻结 finalAnswerEntryId 时 report 必须为 null，不借用切片内更早的助手文本。 */
   @Test
   void completedWithoutFrozenFinalAnswerDoesNotBorrowEarlierAssistantText() {
-    UUID turnStart = id(320);
-    UUID user = id(321);
-    UUID draftAssistant = id(322);
-    UUID turnEnd = id(323);
+    Long turnStart = id(320);
+    Long user = id(321);
+    Long draftAssistant = id(322);
+    Long turnEnd = id(323);
 
     store.transaction(
         tx -> {
@@ -532,13 +533,13 @@ class ThreadJoinProjectorTest {
   void failedTurnWithAssistantTextAndErrorPayloadSeparatesPartialResultAndError() {
     // 测试意图：验证 FAILED 终态保留 partial assistant 文本作为 partialResult，且 error 携带 AssistantErrorPayload
     // 中的错误信息（助手文本不被 AssistantErrorEntry 覆盖）。
-    UUID turnStart1 = id(400);
-    UUID user1 = id(401);
-    UUID assistant1 = id(402);
-    UUID turnEnd1 = id(403);
-    UUID turnStart2 = id(404);
-    UUID assistantError = id(405);
-    UUID turnEnd2 = id(406);
+    Long turnStart1 = id(400);
+    Long user1 = id(401);
+    Long assistant1 = id(402);
+    Long turnEnd1 = id(403);
+    Long turnStart2 = id(404);
+    Long assistantError = id(405);
+    Long turnEnd2 = id(406);
 
     store.transaction(
         tx -> {
@@ -632,10 +633,10 @@ class ThreadJoinProjectorTest {
   @Test
   void failedTurnWithErrorPayloadOnlyProducesNullPartialResultAndDurableError() {
     // 测试意图：验证在无助手文本产出的 FAILED 终态下，partialResult 为 null，error 正确承载 AssistantErrorPayload 中的错误信息。
-    UUID turnStart = id(410);
-    UUID user = id(411);
-    UUID assistantError = id(412);
-    UUID turnEnd = id(413);
+    Long turnStart = id(410);
+    Long user = id(411);
+    Long assistantError = id(412);
+    Long turnEnd = id(413);
 
     store.transaction(
         tx -> {
@@ -706,10 +707,10 @@ class ThreadJoinProjectorTest {
   void longDurableErrorStaysCompleteInReceiptWhileRenderedPreviewIsBounded() {
     // 测试意图：持久化 AssistantError 正文在投影凭据中逐字完整（源错误不变），仅渲染出的模型可见 XML 被有界截断。
     String longError = "错".repeat(1_500);
-    UUID turnStart = id(490);
-    UUID user = id(491);
-    UUID assistantError = id(492);
-    UUID turnEnd = id(493);
+    Long turnStart = id(490);
+    Long user = id(491);
+    Long assistantError = id(492);
+    Long turnEnd = id(493);
 
     store.transaction(
         tx -> {
@@ -778,7 +779,8 @@ class ThreadJoinProjectorTest {
                       receipt.childThreadId(),
                       receipt.partialResult(),
                       receipt.error(),
-                      null));
+                      null,
+                      JobSource.KK));
           assertFalse(xml.contains(longError), "model-visible error must be bounded");
           assertTrue(xml.contains("错".repeat(988) + NotificationText.TRUNCATION_MARKER), xml);
           return null;
@@ -788,10 +790,10 @@ class ThreadJoinProjectorTest {
   @Test
   void failedTurnWithoutErrorPayloadFallsBackToSynthesizedReason() {
     // 测试意图：验证在缺少 AssistantErrorPayload 时，FAILED 终态的 error 回退至合成为 subagent turn failed: <reason>。
-    UUID turnStart = id(420);
-    UUID user = id(421);
-    UUID assistant = id(422);
-    UUID turnEnd = id(423);
+    Long turnStart = id(420);
+    Long user = id(421);
+    Long assistant = id(422);
+    Long turnEnd = id(423);
 
     store.transaction(
         tx -> {
@@ -860,10 +862,10 @@ class ThreadJoinProjectorTest {
   @Test
   void stoppedTurnProducesCancelledOutcomeWithPartialReport() {
     // 测试意图：验证 STOPPED 终态（USER_STOP）映射为 CANCELLED，保留 AssistantAbortedPayload 文本为 partialResult。
-    UUID turnStart = id(500);
-    UUID user = id(501);
-    UUID aborted = id(502);
-    UUID turnEnd = id(503);
+    Long turnStart = id(500);
+    Long user = id(501);
+    Long aborted = id(502);
+    Long turnEnd = id(503);
 
     store.transaction(
         tx -> {
@@ -935,13 +937,13 @@ class ThreadJoinProjectorTest {
   @Test
   void stoppedTurnWithErrorPayloadUsesDurableErrorMessage() {
     // 测试意图：验证带有 AssistantErrorPayload 的 STOPPED 终态优先使用持久化错误信息。
-    UUID turnStart1 = id(510);
-    UUID user1 = id(511);
-    UUID assistant1 = id(512);
-    UUID turnEnd1 = id(513);
-    UUID turnStart2 = id(514);
-    UUID assistantError = id(515);
-    UUID turnEnd2 = id(516);
+    Long turnStart1 = id(510);
+    Long user1 = id(511);
+    Long assistant1 = id(512);
+    Long turnEnd1 = id(513);
+    Long turnStart2 = id(514);
+    Long assistantError = id(515);
+    Long turnEnd2 = id(516);
 
     store.transaction(
         tx -> {
@@ -1029,13 +1031,13 @@ class ThreadJoinProjectorTest {
 
   @Test
   void pureStopBoundaryStillResolvesWhenNotificationsAndSettingsFollowOnThreadHead() {
-    UUID turnStart = id(1800);
-    UUID user = id(1801);
-    UUID assistant = id(1802);
-    UUID cutEnd = id(1803);
-    UUID stopBoundary = id(1804);
-    UUID trailingNotification = id(1805);
-    UUID trailingSettings = id(1806);
+    Long turnStart = id(1800);
+    Long user = id(1801);
+    Long assistant = id(1802);
+    Long cutEnd = id(1803);
+    Long stopBoundary = id(1804);
+    Long trailingNotification = id(1805);
+    Long trailingSettings = id(1806);
 
     store.transaction(
         tx -> {
@@ -1076,7 +1078,7 @@ class ThreadJoinProjectorTest {
                       sessionId,
                       stopBoundary,
                       new NotificationPayload(
-                          id(1807),
+                          key(1807),
                           NotificationKind.TASK_BUDGET,
                           childThreadId,
                           null,
@@ -1125,10 +1127,10 @@ class ThreadJoinProjectorTest {
   @Test
   void cancelledTurnProducesCancelledOutcomeWithPartialReport() {
     // 测试意图：验证 CANCELLED 终态映射为 CANCELLED，错误信息为 Cancelled before completion.。
-    UUID turnStart = id(600);
-    UUID user = id(601);
-    UUID assistant = id(602);
-    UUID turnEnd = id(603);
+    Long turnStart = id(600);
+    Long user = id(601);
+    Long assistant = id(602);
+    Long turnEnd = id(603);
 
     store.transaction(
         tx -> {
@@ -1191,15 +1193,15 @@ class ThreadJoinProjectorTest {
   @Test
   void sourceRangeSlicingIgnoresOlderTurns() {
     // 测试意图：验证同一子线程多轮执行时，第 2 轮 Join 仅切片第 2 轮条目，完全隔离第 1 轮助手回复。
-    UUID turnStart1 = id(700);
-    UUID user1 = id(701);
-    UUID assistant1 = id(702);
-    UUID turnEnd1 = id(703);
+    Long turnStart1 = id(700);
+    Long user1 = id(701);
+    Long assistant1 = id(702);
+    Long turnEnd1 = id(703);
 
-    UUID turnStart2 = id(704);
-    UUID user2 = id(705);
-    UUID assistant2 = id(706);
-    UUID turnEnd2 = id(707);
+    Long turnStart2 = id(704);
+    Long user2 = id(705);
+    Long assistant2 = id(706);
+    Long turnEnd2 = id(707);
 
     store.transaction(
         tx -> {
@@ -1283,15 +1285,15 @@ class ThreadJoinProjectorTest {
   @Test
   void fixedHeadSnapshotIgnoresSubsequentTurns() {
     // 测试意图：验证 Join 冻结的 terminalEntryId 在子线程后续推进产生新轮次时保持固定，投影结果不受未来轮次影响。
-    UUID turnStart1 = id(800);
-    UUID user1 = id(801);
-    UUID assistant1 = id(802);
-    UUID turnEnd1 = id(803);
+    Long turnStart1 = id(800);
+    Long user1 = id(801);
+    Long assistant1 = id(802);
+    Long turnEnd1 = id(803);
 
-    UUID turnStart2 = id(804);
-    UUID user2 = id(805);
-    UUID assistant2 = id(806);
-    UUID turnEnd2 = id(807);
+    Long turnStart2 = id(804);
+    Long user2 = id(805);
+    Long assistant2 = id(806);
+    Long turnEnd2 = id(807);
 
     store.transaction(
         tx -> {
@@ -1378,10 +1380,10 @@ class ThreadJoinProjectorTest {
   @Test
   void handlesMultiInputAndCustomCommandPayloads() {
     // 测试意图：验证 UserMessage、CustomMessage 与多段 contents（Text + Json）的结果投影。
-    UUID turnStart = id(900);
-    UUID user = id(901);
-    UUID assistant = id(902);
-    UUID turnEnd = id(903);
+    Long turnStart = id(900);
+    Long user = id(901);
+    Long assistant = id(902);
+    Long turnEnd = id(903);
 
     store.transaction(
         tx -> {
@@ -1444,7 +1446,7 @@ class ThreadJoinProjectorTest {
                           List.of(
                               new TextMessageContent("multi text "),
                               new JsonMessageContent("{\"input\":1}")))),
-                  id(910),
+                  key(910),
                   VALID_HASH,
                   null,
                   null,
@@ -1458,7 +1460,7 @@ class ThreadJoinProjectorTest {
                       new AgentMessage(
                           AgentMessageRole.USER,
                           List.of(new TextMessageContent("custom instruction")))),
-                  id(911),
+                  key(911),
                   VALID_HASH,
                   null,
                   null,
@@ -1520,10 +1522,10 @@ class ThreadJoinProjectorTest {
   @Test
   void projectsTheFrozenReportIndependentlyOfCommandType() {
     // 已应用命令无正文，投影应只读取冻结的最终回答。
-    UUID turnStart = id(960);
-    UUID user = id(961);
-    UUID assistant = id(962);
-    UUID turnEnd = id(963);
+    Long turnStart = id(960);
+    Long user = id(961);
+    Long assistant = id(962);
+    Long turnEnd = id(963);
 
     store.transaction(
         tx -> {
@@ -1555,7 +1557,7 @@ class ThreadJoinProjectorTest {
                   childThreadId,
                   1L,
                   new CustomMessageCommandPayload(AgentMessage.user("custom command")),
-                  id(965),
+                  key(965),
                   VALID_HASH,
                   null,
                   null,
@@ -1595,9 +1597,9 @@ class ThreadJoinProjectorTest {
   @Test
   void nonTurnEndHeadThrowsIllegalStateException() {
     // 测试意图：验证如果 terminalEntryId 指向非 TurnEndPayload 的条目，抛出 IllegalStateException。
-    UUID turnStart = id(950);
-    UUID user = id(951);
-    UUID assistant = id(952);
+    Long turnStart = id(950);
+    Long user = id(951);
+    Long assistant = id(952);
 
     store.transaction(
         tx -> {
@@ -1658,7 +1660,7 @@ class ThreadJoinProjectorTest {
   }
 
   private static Entry userEntry(
-      UUID id, UUID sessionId, UUID parentEntryId, String text, Instant createdAt) {
+      Long id, Long sessionId, Long parentEntryId, String text, Instant createdAt) {
     return new Entry(
         id,
         sessionId,
@@ -1671,7 +1673,7 @@ class ThreadJoinProjectorTest {
   }
 
   private static void seedAppliedCommand(
-      HarnessStore.Transaction tx, UUID threadId, long sequence, String prompt, UUID turnStartId) {
+      HarnessStore.Transaction tx, Long threadId, long sequence, String prompt, Long turnStartId) {
     tx.threads().lock(threadId);
     ThreadCommand queued =
         new ThreadCommand(
@@ -1679,7 +1681,7 @@ class ThreadJoinProjectorTest {
             sequence,
             new UserMessageCommandPayload(
                 new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent(prompt)))),
-            id(sequence * 100),
+            key(sequence * 100),
             VALID_HASH,
             null,
             null,
@@ -1690,7 +1692,7 @@ class ThreadJoinProjectorTest {
   }
 
   private static void seedQueuedCommand(
-      HarnessStore.Transaction tx, UUID threadId, long sequence, String prompt) {
+      HarnessStore.Transaction tx, Long threadId, long sequence, String prompt) {
     tx.threads().lock(threadId);
     ThreadCommand queued =
         new ThreadCommand(
@@ -1698,7 +1700,7 @@ class ThreadJoinProjectorTest {
             sequence,
             new UserMessageCommandPayload(
                 new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent(prompt)))),
-            id(sequence * 100),
+            key(sequence * 100),
             VALID_HASH,
             null,
             null,
@@ -1709,7 +1711,7 @@ class ThreadJoinProjectorTest {
 
   private static void seedCancelledCommand(
       HarnessStore.Transaction tx,
-      UUID threadId,
+      Long threadId,
       long sequence,
       String prompt,
       UUID stopRequestId) {
@@ -1720,7 +1722,7 @@ class ThreadJoinProjectorTest {
             sequence,
             new UserMessageCommandPayload(
                 new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent(prompt)))),
-            id(sequence * 100),
+            key(sequence * 100),
             VALID_HASH,
             null,
             null,
@@ -1750,7 +1752,7 @@ class ThreadJoinProjectorTest {
         null);
   }
 
-  private ThreadJoin initialJoin(UUID invocationId, UUID parentThreadId, UUID childThreadId) {
+  private ThreadJoin initialJoin(Long invocationId, Long parentThreadId, Long childThreadId) {
     return new ThreadJoin(
         invocationId,
         parentThreadId,

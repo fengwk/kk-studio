@@ -86,7 +86,7 @@ class DaemonGrantVirtualThreadPinningTest {
       session.receive(
           readyEnvelope(ENVIRONMENT_ID, 1L, new DaemonRuntimeStatus(DAEMON_VERSION, null)));
 
-      var owner = new DaemonGrantRegistry.Owner(UUID.randomUUID(), null, UUID.randomUUID());
+      var owner = new DaemonGrantRegistry.Owner(10883L, null, UUID.randomUUID());
       String existingReference = UUID.randomUUID().toString();
       Grant existing = grant("ide-data", existingReference, new byte[32]);
       registry.upsert(ENVIRONMENT_ID, INSTANCE_ID, owner, existing);
@@ -97,7 +97,7 @@ class DaemonGrantVirtualThreadPinningTest {
               .orElseThrow();
       session.receive(
           Envelope.newBuilder()
-              .setEnvironmentId(ENVIRONMENT_ID.value().toString())
+              .setEnvironmentId(ENVIRONMENT_ID.value())
               .setMessageType(MessageType.GRANT_ACK)
               .setGrantAck(GrantAck.newBuilder().setSequence(upsert.getGrantUpdate().getSequence()))
               .build());
@@ -136,7 +136,7 @@ class DaemonGrantVirtualThreadPinningTest {
                 registry.upsert(
                     ENVIRONMENT_ID,
                     INSTANCE_ID,
-                    new DaemonGrantRegistry.Owner(UUID.randomUUID(), null, UUID.randomUUID()),
+                    new DaemonGrantRegistry.Owner(12996L, null, UUID.randomUUID()),
                     grant("ide-data", UUID.randomUUID().toString(), new byte[32]));
                 issueDone.countDown();
               });

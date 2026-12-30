@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.platform.daemon.protocol;
 
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireNoUnknown;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requirePayload;
+import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requirePositiveId;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireUuid;
 
 import java.util.HashSet;
@@ -48,17 +49,17 @@ final class EnvOperationReceiptChecks {
     }
   }
 
-  private static Set<String> validateKeys(String request, List<EnvOperationKey> keys) {
+  private static Set<Long> validateKeys(String request, List<EnvOperationKey> keys) {
     requireUuid(true, request, "envOperation.requestId");
     if (keys.isEmpty() || keys.size() > 32) {
       throw new ControlProtocolException("invalid env operation receipt batch size");
     }
-    var seen = new HashSet<String>();
+    var seen = new HashSet<Long>();
     for (var key : keys) {
       requireNoUnknown(key, "envOperationKey");
-      requireUuid(true, key.getOperationId(), "envOperation.operationId");
-      requireUuid(true, key.getSourceExecutionId(), "envOperation.sourceExecutionId");
-      requireUuid(true, key.getControlId(), "envOperation.controlId");
+      requirePositiveId(true, key.getOperationId(), "envOperation.operationId");
+      requirePositiveId(true, key.getSourceExecutionId(), "envOperation.sourceExecutionId");
+      requirePositiveId(true, key.getControlId(), "envOperation.controlId");
       if ((key.getKind() != EnvOperationKey.Kind.EXEC && key.getKind() != EnvOperationKey.Kind.COPY)
           || !seen.add(key.getOperationId())) {
         throw new ControlProtocolException("invalid or duplicate env operation key");

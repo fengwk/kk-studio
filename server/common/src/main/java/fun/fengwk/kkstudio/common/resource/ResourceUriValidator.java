@@ -1,7 +1,7 @@
 package fun.fengwk.kkstudio.common.resource;
 
 import fun.fengwk.kkstudio.common.hash.Sha256;
-import fun.fengwk.kkstudio.common.id.Uuids;
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
 
 import java.io.ByteArrayOutputStream;
 import java.net.URI;
@@ -161,7 +161,7 @@ final class ResourceUriValidator {
   }
 
   /**
-   * blob-upload URI：精确 {@code blob-upload:<canonical-uuid>} 的 opaque URI，无
+   * blob-upload URI：精确 {@code blob-upload:<positive-decimal>} 的 opaque URI，无
    * authority/query/fragment，必须携带 非空 size/sha。
    *
    * <p>该 scheme 只表示「字节已由 Daemon 直传对象存储、Platform 持有全局 Blob 上传行」这一瞬态引用；它不是可解引用的取数地址， 消费方只允许通过全局 Blob
@@ -179,16 +179,17 @@ final class ResourceUriValidator {
     }
     String uploadId = parsed.getRawSchemeSpecificPart();
     try {
-      Uuids.parseCanonical(uploadId, "blob-upload");
+      DecimalLongs.parsePositive(uploadId, "blob-upload");
     } catch (IllegalArgumentException error) {
-      throw new IllegalArgumentException("blob-upload uri must carry a canonical UUID", error);
+      throw new IllegalArgumentException(
+          "blob-upload uri must carry a canonical positive decimal", error);
     }
   }
 
   /**
    * Session 资源 URI：精确 {@code resource://files/<canonical-uuid>}，无 query/fragment，必须携带非空 size/sha。
    *
-   * <p>资源 ID 不是权限凭据；消费方必须根据 Session 持有关系授权。
+   * <p>文件 token 不是 Blob 主键；消费方必须根据 Session 持有关系授权。
    */
   private static void validateSessionResource(URI parsed, Long size, String sha256) {
     requireSizeAndSha(size, sha256, "resource");

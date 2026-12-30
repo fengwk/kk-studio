@@ -7,9 +7,9 @@ import (
 	"io"
 	"os"
 	"runtime"
-	"slices"
 
 	"github.com/fengwk/kk-studio/environment/internal/executionipc"
+	"github.com/fengwk/kk-studio/environment/internal/id"
 )
 
 type remoteExitError struct {
@@ -20,19 +20,11 @@ func (e *remoteExitError) Error() string {
 	return fmt.Sprintf("remote command exited with status %d", e.code)
 }
 
-func runEnvExec(ctx context.Context, args []string, stdout, stderr io.Writer) error {
-	separator := slices.Index(args, "--")
-	if separator < 0 || separator+1 >= len(args) || args[separator+1] == "" {
-		return errors.New("usage: kk-cli env exec --env <env> --workdir <dir> -- <cmd...>")
+func streamEnvExec(ctx context.Context, request executionipc.ExecRequest, stdout, stderr io.Writer) error {
+	result, err := executionipc.CallExec(ctx, os.Getenv(executionipc.AddressEnv), os.Getenv(executionipc.HandleEnv), request, stdout, stderr)
+	if result.OperationID != "" && !id.Valid(result.OperationID) {
+		return errors.New("invalid remote operation ID; command outcome is unknown")
 	}
-	flags := quietFlags()
-	target := flags.String("env", "", "")
-	workdir := flags.String("workdir", "", "")
-	if err := flags.Parse(args[:separator]); err != nil || flags.NArg() != 0 || *target == "" || *workdir == "" {
-		return errors.New("usage: kk-cli env exec --env <env> --workdir <dir> -- <cmd...>")
-	}
-	result, err := executionipc.CallExec(ctx, os.Getenv(executionipc.AddressEnv), os.Getenv(executionipc.HandleEnv),
-		executionipc.ExecRequest{Target: *target, Workdir: *workdir, Argv: args[separator+1:]}, stdout, stderr)
 	if err == nil {
 		switch result.Status {
 		case executionipc.ExecExited, executionipc.ExecTerminated:

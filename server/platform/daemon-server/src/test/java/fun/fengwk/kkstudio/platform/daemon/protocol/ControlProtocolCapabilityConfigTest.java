@@ -89,40 +89,9 @@ class ControlProtocolCapabilityConfigTest {
   }
 
   @Test
-  void acceptsLspEnvironmentAndRejectsInvalidFields() {
-    LspServer validServer = LspServer.newBuilder().putEnv("_A9", "value").build();
-    assertDoesNotThrow(
-        () ->
-            ControlProtocolValidator.validate(
-                envelope(
-                    "lsp",
-                    LspConfiguration.newBuilder().addServers(validServer).build().toByteString())));
-
-    assertRejected(
-        "lsp",
-        LspConfiguration.newBuilder()
-            .addServers(LspServer.newBuilder().putEnv("9INVALID", "value"))
-            .build()
-            .toByteString());
-    assertRejected(
-        "lsp",
-        LspConfiguration.newBuilder()
-            .addServers(LspServer.newBuilder().putEnv("TOKEN", "bad\nvalue"))
-            .build()
-            .toByteString());
-    assertRejected(
-        "lsp",
-        LspConfiguration.newBuilder()
-            .addServers(LspServer.newBuilder().putEnv("TOKEN", "v".repeat(4097)))
-            .build()
-            .toByteString());
-    LspServer.Builder tooManyEnvironmentEntries = LspServer.newBuilder();
-    for (int index = 0; index <= 64; index++) {
-      tooManyEnvironmentEntries.putEnv("KEY_" + index, "value");
-    }
-    assertRejected(
-        "lsp",
-        LspConfiguration.newBuilder().addServers(tooManyEnvironmentEntries).build().toByteString());
+  void rejectsRetiredLspCapabilityConfiguration() {
+    assertRejected("lsp", ByteString.EMPTY);
+    assertRejected("lsp", ByteString.copyFromUtf8("legacy payload"));
   }
 
   @Test

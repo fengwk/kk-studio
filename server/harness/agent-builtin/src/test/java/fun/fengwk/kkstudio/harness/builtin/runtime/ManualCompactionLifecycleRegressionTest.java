@@ -41,7 +41,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalInt;
-import java.util.UUID;
 
 /** 存储生命周期回归：用现有 fake resolver fixture 验证手动压缩提交的树结构、版本与祖先隔离；不证明生产模型压缩链。 */
 class ManualCompactionLifecycleRegressionTest {
@@ -170,13 +169,13 @@ class ManualCompactionLifecycleRegressionTest {
 
   // --- 测试脚手架与数据初始化 ---
 
-  private record TwoLevelBaseline(UUID rootThreadId, UUID childThreadId, UUID childHeadEntryId) {}
+  private record TwoLevelBaseline(Long rootThreadId, Long childThreadId, Long childHeadEntryId) {}
 
   private record ThreeLevelBaseline(
-      UUID rootThreadId, UUID middleThreadId, UUID leafThreadId, UUID leafHeadEntryId) {}
+      Long rootThreadId, Long middleThreadId, Long leafThreadId, Long leafHeadEntryId) {}
 
   private static CompactThreadCommand.Idle manualCommand(
-      InMemoryBuiltinHarnessStore store, UUID threadId) {
+      InMemoryBuiltinHarnessStore store, Long threadId) {
     ThreadState thread = thread(store, threadId);
     return HarnessRuntimeTestSupport.manualCompactionCommand(threadId, thread.headEntryId());
   }
@@ -184,10 +183,10 @@ class ManualCompactionLifecycleRegressionTest {
   private static TwoLevelBaseline seedTwoLevelTree(InMemoryBuiltinHarnessStore store) {
     return store.transaction(
         tx -> {
-          UUID sessionId = tx.nextId();
-          UUID rootEntryId = tx.nextId();
-          UUID rootThreadId = tx.nextId();
-          UUID childThreadId = tx.nextId();
+          Long sessionId = tx.nextId();
+          Long rootEntryId = tx.nextId();
+          Long rootThreadId = tx.nextId();
+          Long childThreadId = tx.nextId();
 
           tx.sessions().insert(new Session(sessionId, "session-" + sessionId, NOW));
           tx.entries()
@@ -221,7 +220,7 @@ class ManualCompactionLifecycleRegressionTest {
                       NOW));
 
           // 为 Child 线程种子满足压缩条件的两个已完成 Turn（历史 token 足够）
-          UUID headEntryId = seedCompactionHistory(tx, sessionId, rootEntryId, childThreadId);
+          Long headEntryId = seedCompactionHistory(tx, sessionId, rootEntryId, childThreadId);
 
           // 插入 Child 线程（IDLE，parent 指向 rootThreadId）
           tx.threads()
@@ -251,11 +250,11 @@ class ManualCompactionLifecycleRegressionTest {
   private static ThreeLevelBaseline seedThreeLevelTree(InMemoryBuiltinHarnessStore store) {
     return store.transaction(
         tx -> {
-          UUID sessionId = tx.nextId();
-          UUID rootEntryId = tx.nextId();
-          UUID rootThreadId = tx.nextId();
-          UUID middleThreadId = tx.nextId();
-          UUID leafThreadId = tx.nextId();
+          Long sessionId = tx.nextId();
+          Long rootEntryId = tx.nextId();
+          Long rootThreadId = tx.nextId();
+          Long middleThreadId = tx.nextId();
+          Long leafThreadId = tx.nextId();
 
           tx.sessions().insert(new Session(sessionId, "session-" + sessionId, NOW));
           tx.entries()
@@ -307,7 +306,7 @@ class ManualCompactionLifecycleRegressionTest {
                       NOW,
                       NOW));
 
-          UUID leafHeadEntryId = seedCompactionHistory(tx, sessionId, rootEntryId, leafThreadId);
+          Long leafHeadEntryId = seedCompactionHistory(tx, sessionId, rootEntryId, leafThreadId);
 
           tx.threads()
               .insert(
@@ -334,16 +333,16 @@ class ManualCompactionLifecycleRegressionTest {
         });
   }
 
-  private static UUID seedCompactionHistory(
-      HarnessStore.Transaction tx, UUID sessionId, UUID initialParentId, UUID threadId) {
-    UUID firstStartId = tx.nextId();
-    UUID firstUserId = tx.nextId();
-    UUID firstAssistantId = tx.nextId();
-    UUID firstEndId = tx.nextId();
-    UUID secondStartId = tx.nextId();
-    UUID secondUserId = tx.nextId();
-    UUID secondAssistantId = tx.nextId();
-    UUID secondEndId = tx.nextId();
+  private static Long seedCompactionHistory(
+      HarnessStore.Transaction tx, Long sessionId, Long initialParentId, Long threadId) {
+    Long firstStartId = tx.nextId();
+    Long firstUserId = tx.nextId();
+    Long firstAssistantId = tx.nextId();
+    Long firstEndId = tx.nextId();
+    Long secondStartId = tx.nextId();
+    Long secondUserId = tx.nextId();
+    Long secondAssistantId = tx.nextId();
+    Long secondEndId = tx.nextId();
 
     tx.entries().insert(turnStart(firstStartId, sessionId, initialParentId, threadId, tx.nextId()));
     tx.entries()
@@ -387,7 +386,7 @@ class ManualCompactionLifecycleRegressionTest {
   }
 
   private static Entry turnStart(
-      UUID id, UUID sessionId, UUID parentId, UUID threadId, UUID controlId) {
+      Long id, Long sessionId, Long parentId, Long threadId, Long controlId) {
     return new Entry(
         id,
         sessionId,
@@ -397,7 +396,7 @@ class ManualCompactionLifecycleRegressionTest {
         NOW);
   }
 
-  private static Entry turnEnd(UUID id, UUID sessionId, UUID parentId, UUID turnStartEntryId) {
+  private static Entry turnEnd(Long id, Long sessionId, Long parentId, Long turnStartEntryId) {
     return new Entry(
         id,
         sessionId,
@@ -407,9 +406,9 @@ class ManualCompactionLifecycleRegressionTest {
   }
 
   private static Entry message(
-      UUID id,
-      UUID sessionId,
-      UUID parentId,
+      Long id,
+      Long sessionId,
+      Long parentId,
       AgentMessage message,
       AssistantMessageMetadata metadata) {
     return new Entry(id, sessionId, parentId, new MessagePayload(message, metadata, null), NOW);
@@ -427,7 +426,7 @@ class ManualCompactionLifecycleRegressionTest {
     return new AssistantMessageMetadata(GenerationStopReason.COMPLETE, USAGE);
   }
 
-  private static ThreadState thread(InMemoryBuiltinHarnessStore store, UUID threadId) {
+  private static ThreadState thread(InMemoryBuiltinHarnessStore store, Long threadId) {
     return store.transaction(tx -> tx.threads().find(threadId).orElseThrow());
   }
 
@@ -444,7 +443,7 @@ class ManualCompactionLifecycleRegressionTest {
 
     @Override
     public Result resolve(
-        UUID threadId, UUID rootSessionId, EntryPath path, String preparationJson) {
+        Long threadId, Long rootSessionId, EntryPath path, String preparationJson) {
       return new CompactionResolved(4096);
     }
 

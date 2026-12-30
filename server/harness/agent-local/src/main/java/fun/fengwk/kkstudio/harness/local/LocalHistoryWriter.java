@@ -1,5 +1,8 @@
 package fun.fengwk.kkstudio.harness.local;
 
+import tools.jackson.databind.node.ObjectNode;
+
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
@@ -33,24 +36,34 @@ import fun.fengwk.kkstudio.harness.runtime.driver.DriverCommits;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverCommit;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Function;
 
-/** Writes projected facts in the caller's transaction; never schedules work. */
+/**
+ * Writes projected facts in the caller's transaction; never schedules work. The caller must save
+ * the updated run journal in that same transaction.
+ */
 public final class LocalHistoryWriter {
   public record Result(ThreadState thread) {}
 
-  public Result write(
-      HarnessStore.Transaction tx,
-      LocalExecutionStore.Execution run,
-      ThreadState thread,
-      List<LocalStepAction> actions,
-      Function<String, ThreadCommand> steerCommands,
-      UUID closeRequestId,
-      TurnEndReason stopReason) {
-    return write(tx, run, thread, actions, steerCommands, closeRequestId, stopReason, null);
+  private static Long toolResultId(
+      DriverCommit commit, ObjectNode journal, LocalStepAction.ToolOutcome result) {
+    // The journal belongs to one run. Frame coordinates distinguish reused native call IDs.
+    var calls =
+        journal
+            .withObjectProperty("toolResultIds")
+            .withObjectProperty(result.sequence() + ":" + result.streamEpoch());
+    String callId = result.content().toolCallId();
+    var existing = calls.get(callId);
+    if (existing != null) {
+      return DecimalLongs.parsePositive(existing.asText(), "toolResultId");
+    }
+    Long id = commit.nextId();
+    calls.put(callId, id.toString());
+    return id;
   }
 
   public Result write(
@@ -61,7 +74,21 @@ public final class LocalHistoryWriter {
       Function<String, ThreadCommand> steerCommands,
       UUID closeRequestId,
       TurnEndReason stopReason,
-      String runtime) {
+      ObjectNode journal) {
+    return write(
+        tx, run, thread, actions, steerCommands, closeRequestId, stopReason, null, journal);
+  }
+
+  public Result write(
+      HarnessStore.Transaction tx,
+      LocalExecutionStore.Execution run,
+      ThreadState thread,
+      List<LocalStepAction> actions,
+      Function<String, ThreadCommand> steerCommands,
+      UUID closeRequestId,
+      TurnEndReason stopReason,
+      String runtime,
+      ObjectNode journal) {
     var writer = new Batch(tx, run, thread, runtime);
     for (var action : actions) {
       if (action instanceof LocalStepAction.OpenStep open) {
@@ -112,7 +139,7 @@ public final class LocalHistoryWriter {
                 new AssistantErrorPayload(
                     new AssistantError(close.errorCode(), close.errorMessage()), null));
           } else {
-            UUID assistant =
+            Long assistant =
                 writer.add(
                     new MessagePayload(
                         new AgentMessage(AgentMessageRole.ASSISTANT, close.contents()),
@@ -133,7 +160,12 @@ public final class LocalHistoryWriter {
                       new AgentMessage(AgentMessageRole.TOOL, List.of(result.content())),
                       null,
                       new ToolResultMetadata(
-                          result.invocationId(), assistant, index++, result.status(), null, null)));
+                          toolResultId(writer.commit, journal, result),
+                          assistant,
+                          index++,
+                          result.status(),
+                          null,
+                          null)));
             }
           }
           switch (close.outcome()) {
@@ -145,7 +177,9 @@ public final class LocalHistoryWriter {
       } else if (action instanceof LocalStepAction.WriteReceipt receipt) {
         writer.add(
             new NotificationPayload(
-                writer.commit.nextId(),
+                UUID.nameUUIDFromBytes(
+                    ("local-job-result:" + run.id() + ":" + receipt.receipt().jobId())
+                        .getBytes(StandardCharsets.UTF_8)),
                 NotificationKind.JOB_RESULT,
                 thread.id(),
                 receipt.receipt(),
@@ -247,7 +281,7 @@ public final class LocalHistoryWriter {
                         ? "The Local native execution ended before a model turn."
                         : message);
           }
-          UUID terminalFactId =
+          Long terminalFactId =
               writer.add(
                   NativeTerminalPayload.execution(
                       writer.first.identity(),
@@ -279,10 +313,10 @@ public final class LocalHistoryWriter {
     final LocalExecutionStore local;
     final HistoryStartPayload first;
     final boolean compactSpan;
-    final UUID compactionAnchorId;
-    UUID head;
-    UUID start;
-    UUID lastEnd;
+    final Long compactionAnchorId;
+    Long head;
+    Long start;
+    Long lastEnd;
     String status;
     String runtime;
     boolean compacted;
@@ -346,13 +380,13 @@ public final class LocalHistoryWriter {
       }
     }
 
-    UUID add(EntryPayload payload) {
+    Long add(EntryPayload payload) {
       if (compactSpan
           && (payload instanceof NativeCompactionPayload
               || payload instanceof AssistantErrorPayload)) {
         spanHasResult = true;
       }
-      UUID id = commit.nextId();
+      Long id = commit.nextId();
       commit.insertEntry(new Entry(id, run.sessionId(), head, payload, commit.now()));
       head = id;
       return id;

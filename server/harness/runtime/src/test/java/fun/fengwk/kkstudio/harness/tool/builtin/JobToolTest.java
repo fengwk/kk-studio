@@ -12,9 +12,11 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
+import fun.fengwk.kkstudio.harness.api.job.JobSource;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.job.JobView;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.tool.ToolCall;
 import fun.fengwk.kkstudio.harness.tool.ToolExecutionContext;
 import fun.fengwk.kkstudio.harness.tool.ToolExecutionRequest;
@@ -24,11 +26,10 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 
 /** 参数与输出契约参考 pi-base job_list/job_cancel，执行范围为 KK 当前线程。 */
 class JobToolTest {
-  private final UUID thread = UUID.randomUUID();
+  private final Long thread = TestIds.id(25001L);
   private final HarnessRuntime runtime = mock(HarnessRuntime.class);
   private final Instant now = Instant.parse("2026-01-01T00:00:30Z");
 
@@ -36,7 +37,13 @@ class JobToolTest {
     var tool = new JobTool(cancel, () -> runtime);
     var context =
         new ToolExecutionContext(
-            UUID.randomUUID(), thread, thread, now, TurnMediaCapabilities.NONE, Optional.empty());
+            TestIds.id(25002L),
+            thread,
+            thread,
+            now,
+            TurnMediaCapabilities.NONE,
+            Optional.empty(),
+            null);
     var result =
         tool.execute(
                 new ToolExecutionRequest(
@@ -71,7 +78,8 @@ class JobToolTest {
                     now.minusSeconds(30),
                     now.plusSeconds(60),
                     null,
-                    true)));
+                    true,
+                    JobSource.NATIVE)));
     assertEquals(
         "job | SUBAGENT | Review | RUNNING | elapsed=30s | read: file | waiting=2 | deadline=2026-01-01T00:01:30Z",
         execute(false, "{}"));

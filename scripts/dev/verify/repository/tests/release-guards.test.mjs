@@ -78,6 +78,10 @@ test('protocol docs and Go must match Java, stale claims fail', () => {
     assert.equal(check({ ...base, 'docs/protocol.md': claim + '7)' }).length, 1)
   }
   assert.equal(check({ ...base, 'environment/internal/protocol/codec.go': 'ControlProtocolVersion = 7' }).length, 1)
+  const register = 'server/platform/daemon-server/src/main/protocol/golden/register/register.textproto'
+  assert.deepEqual(check({ ...base, [register]: 'protocol_version: 9\n' }), [])
+  assert.equal(check({ ...base, [register]: 'protocol_version: 7\n' }).length, 1)
+  assert.equal(check({ ...base, [register]: '' }).length, 1)
 })
 test('deadcode accepts only the exact reflection exception; seeded unused function fails', () => {
   assert.deepEqual(unexpectedFindings('internal/lsp/protocol.go:274:25: unreachable func: SymbolKind.UnmarshalJSON\n'), [])

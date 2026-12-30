@@ -22,11 +22,10 @@ class IdeBrowserUseAccessTest {
 
   private static final UUID LOCAL_NODE = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
   private static final UUID CONNECTION = UUID.fromString("cccccccc-cccc-cccc-cccc-cccccccccccc");
-  private static final UUID USER = UUID.fromString("88888888-8888-8888-8888-888888888888");
+  private static final Long USER = 9007199254740993L;
   private static final UUID LOGIN_SESSION = UUID.fromString("99999999-9999-4999-8999-999999999999");
   private static final UUID DOCUMENT = UUID.fromString("11111111-1111-1111-1111-111111111111");
-  private static final EnvironmentId ENV =
-      EnvironmentId.parse("22222222-2222-2222-2222-222222222222");
+  private static final EnvironmentId ENV = EnvironmentId.parse("9007199254740994");
   private static final UUID VIEW = UUID.fromString("33333333-3333-3333-3333-333333333333");
   private static final UUID CLAIM = UUID.fromString("44444444-4444-4444-4444-444444444444");
   private static final UUID UNBOUND_VIEW = UUID.fromString("55555555-5555-5555-5555-555555555555");

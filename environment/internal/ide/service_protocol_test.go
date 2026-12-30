@@ -152,7 +152,7 @@ func validateLiveIDEReply(t *testing.T, reply *protocol.IdeResult, snapshotRequi
 	}
 	envelope := &protocol.Envelope{
 		MessageType:   protocol.MessageType_IDE_RESULT,
-		EnvironmentId: stringPointer("99999999-9999-4999-8999-999999999999"),
+		EnvironmentId: int64Pointer(9007199254740993),
 		InvocationId:  stringPointer("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
 		Payload:       &protocol.Envelope_IdeResult{IdeResult: reply},
 	}

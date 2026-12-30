@@ -9,14 +9,14 @@ import type { IdeBrowserSessionState } from '@/features/environment/ide/ide-brow
 const closeIdeView = vi.hoisted(() => vi.fn())
 vi.mock('@/features/environment/ide/environment-ide-service', () => ({ closeIdeView }))
 
-const ENVIRONMENT_ID = 'a1000000-0000-4000-8000-000000000001'
+const ENVIRONMENT_ID = '2701131776000000001'
 const VIEW_ID = 'c1000000-0000-4000-8000-000000000001'
 const VIEW_ID_B = 'c2000000-0000-4000-8000-000000000002'
 const DAEMON_ID = 'd1000000-0000-4000-8000-000000000001'
 const DAEMON_ID_B = 'd2000000-0000-4000-8000-000000000002'
 const CLAIM_ID = 'e1000000-0000-4000-8000-000000000001'
 const CLAIM_ID_B = 'e2000000-0000-4000-8000-000000000002'
-const CHAT_SPACE = 'aa000000-0000-4000-8000-000000000001'
+const CHAT_SPACE = '2852126720000000001'
 
 function readyView(viewId = VIEW_ID, daemonInstanceId = DAEMON_ID, claimId = CLAIM_ID): IdeViewState {
   return {

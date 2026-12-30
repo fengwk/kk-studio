@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fetchSessionResource } from '@/shared/api/resource-service'
 import { MarkdownRenderer } from '@/shared/ui/markdown/MarkdownRenderer'
@@ -12,7 +12,7 @@ vi.mock('@/shared/api/resource-service', () => ({
 
 const RESOURCE_ID = '12345678-1234-1234-1234-123456789abc'
 const RESOURCE_URI = `resource://files/${RESOURCE_ID}`
-const SESSION_ID = '11111111-2222-3333-4444-555555555555'
+const SESSION_ID = '286424977992236885'
 
 beforeEach(() => {
   setLocale('en-US')
@@ -47,15 +47,44 @@ describe('resource URI markdown', () => {
     expect(screen.queryByRole('link')).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Preview' }))
     expect(await screen.findByText('preview')).toBeInTheDocument()
-    expect(fetchSessionResource).toHaveBeenCalledWith(SESSION_ID, RESOURCE_ID, false)
+    expect(fetchSessionResource).toHaveBeenCalledWith(SESSION_ID, RESOURCE_ID, false, expect.any(AbortSignal))
 
     fireEvent.click(screen.getByRole('button', { name: 'Download' }))
     await waitFor(() => expect(clickSpy).toHaveBeenCalledOnce())
-    expect(fetchSessionResource).toHaveBeenNthCalledWith(2, SESSION_ID, RESOURCE_ID, true)
+    expect(fetchSessionResource).toHaveBeenNthCalledWith(2, SESSION_ID, RESOURCE_ID, true, expect.any(AbortSignal))
     const anchor = clickSpy.mock.instances[0] as HTMLAnchorElement
     expect(anchor.href).toBe('blob:resource-download')
     expect(anchor.download).toBe('notes')
-    expect(revokeObjectURL).toHaveBeenCalledWith('blob:resource-download')
+    await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledWith('blob:resource-download'))
+  })
+
+  it('shows loading until text decoding settles, then reports a decoding failure', async () => {
+    const blob = new Blob([], { type: 'text/plain' })
+    let reject!: (error: Error) => void
+    vi.spyOn(blob, 'text').mockReturnValue(new Promise((_resolve, fail) => { reject = fail }))
+    vi.mocked(fetchSessionResource).mockResolvedValue(blob)
+    render(<ResourceSessionContext.Provider value={SESSION_ID}>
+      <MarkdownRenderer content={`[notes](${RESOURCE_URI})`} />
+    </ResourceSessionContext.Provider>)
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Preview' })) })
+    expect(screen.getByRole('status')).toHaveTextContent('Loading resource')
+    await act(async () => reject(new Error('Read failed')))
+    expect(screen.getByRole('status')).toHaveTextContent('Resource could not be loaded')
+  })
+
+  it('aborts a pending download on unmount without opening the late result', async () => {
+    let resolve!: (blob: Blob) => void
+    vi.mocked(fetchSessionResource).mockReturnValue(new Promise(settle => { resolve = settle }))
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    const view = render(<ResourceSessionContext.Provider value={SESSION_ID}>
+      <MarkdownRenderer content={`[notes](${RESOURCE_URI})`} />
+    </ResourceSessionContext.Provider>)
+    fireEvent.click(screen.getByRole('button', { name: 'Download' }))
+    const signal = vi.mocked(fetchSessionResource).mock.calls[0]?.[3]
+    view.unmount()
+    expect(signal?.aborted).toBe(true)
+    await act(async () => resolve(new Blob(['late'])))
+    expect(click).not.toHaveBeenCalled()
   })
 
   it('resolves resource references embedded in tool output while preserving the URI text', async () => {
@@ -70,7 +99,7 @@ describe('resource URI markdown', () => {
     expect(screen.queryByRole('link')).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Preview' }))
     expect(await screen.findByText('tool output')).toBeInTheDocument()
-    expect(fetchSessionResource).toHaveBeenCalledWith(SESSION_ID, RESOURCE_ID, false)
+    expect(fetchSessionResource).toHaveBeenCalledWith(SESSION_ID, RESOURCE_ID, false, expect.any(AbortSignal))
   })
 
   it('revokes an inline image object URL when its markdown is unmounted', async () => {

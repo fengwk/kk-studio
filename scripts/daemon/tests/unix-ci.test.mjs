@@ -44,7 +44,7 @@ test('release tag gate accepts the installer version alphabet and length limit',
 test('Unix installer help distinguishes the Linux journal from macOS log files', () => {
   const result = spawnSync('bash', [path.join(ROOT, 'scripts/daemon/install.sh'), 'help'], { encoding: 'utf8' })
   assert.equal(result.status, 0, result.stderr)
-  assert.match(result.stdout, /Service logs on Linux: journalctl --user -u kk-cli-<environment-id>\.service/)
+  assert.match(result.stdout, /Service logs on Linux: journalctl --user -u kk-cli-<selector>\.service/)
   assert.match(result.stdout, /Service logs on macOS: daemon\.stdout\.log and daemon\.stderr\.log in the environment directory/)
 })
 

@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.daemon.server;
 
 import fun.fengwk.kkstudio.common.id.Uuids;
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityBusyException;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityCatalog;
@@ -64,6 +65,7 @@ public final class EnvironmentDaemonServer
   private final EnvironmentConfigSource configSource;
   private final Executor configExecutor;
   private final ExecutionExitReceiptLookup exitReceiptLookup;
+  private final ExecutionOwnership ownership;
   private final ExecutionCallHandler executionCallHandler;
   private final ThreadPoolExecutor executionExecutor;
 
@@ -91,7 +93,9 @@ public final class EnvironmentDaemonServer
       Executor configExecutor,
       ExecutionExitReceiptLookup exitReceiptLookup,
       Clock clock,
-      ExecutionCallHandler executionCallHandler) {
+      ExecutionCallHandler executionCallHandler,
+      ExecutionOwnership ownership) {
+    this.ownership = Objects.requireNonNull(ownership, "ownership");
     this.transferCoordinator =
         new DaemonTransferCoordinator(Objects.requireNonNull(clock, "clock"));
     this.leaseStore = Objects.requireNonNull(leaseStore, "leaseStore");
@@ -158,7 +162,7 @@ public final class EnvironmentDaemonServer
     Envelope settingsEnvelope =
         Envelope.newBuilder()
             .setMessageType(MessageType.SETTINGS)
-            .setEnvironmentId(environmentId.value().toString())
+            .setEnvironmentId(environmentId.value())
             .setSettings(Settings.getDefaultInstance())
             .build();
     if (!session.offer(settingsEnvelope)) {
@@ -287,9 +291,9 @@ public final class EnvironmentDaemonServer
 
   /** Resolves a local-turn client bound to the current READY identity and route generation. */
   @Override
-  public Optional<EnvironmentLocalTurnClient> localTurn(UUID environmentUuid) {
+  public Optional<EnvironmentLocalTurnClient> localTurn(Long environmentNumber) {
     EnvironmentId environmentId =
-        EnvironmentId.of(Objects.requireNonNull(environmentUuid, "environmentId"));
+        EnvironmentId.of(Objects.requireNonNull(environmentNumber, "environmentId"));
     DaemonConnectionSession session = sessionOf(environmentId);
     if (session == null
         || !session.supports("local-agent")
@@ -314,7 +318,7 @@ public final class EnvironmentDaemonServer
    */
   private ActiveInvocation newActiveInvocation(
       EnvironmentId environmentId,
-      UUID invocationId,
+      String invocationId,
       String capability,
       EnvironmentCapabilityExecutionListener listener,
       DaemonConnectionSession session) {
@@ -399,7 +403,10 @@ public final class EnvironmentDaemonServer
       throw new IllegalArgumentException(
           "capability descriptor does not match EnvironmentCapabilityCatalog: " + descriptor.id());
     }
-    UUID invocationId = Uuids.parseCanonical(request.call().id(), "call.id");
+    String invocationId = request.call().id();
+    if (Uuids.parseCanonicalOrNull(invocationId) == null) {
+      DecimalLongs.parsePositive(invocationId, "call.id");
+    }
 
     if (updateCoordinator.isUpdating(environmentId)) {
       throw new EnvironmentCapabilityBusyException(
@@ -446,7 +453,8 @@ public final class EnvironmentDaemonServer
       }
       // 确定未发出的本地协议组装与合法性校验必须在登记在途调用之前完成，避免本地拒绝误关健康连接或残留幽灵调用。
       Envelope invokeEnvelope =
-          DaemonProtoMapping.invokeEnvelope(environmentId, invocationId, request, settings());
+          DaemonProtoMapping.invokeEnvelope(
+              environmentId, invocationId, request, settings(), ownership);
       ControlProtocolCodec.validateBinary(invokeEnvelope);
       invocationTracker.register(active);
 
@@ -481,11 +489,14 @@ public final class EnvironmentDaemonServer
   @Override
   public EnvironmentCapabilityExecutionHandle attach(
       EnvironmentId environmentId,
-      UUID invocationId,
+      Long invocationId,
       String capability,
       EnvironmentCapabilityExecutionListener listener) {
     Objects.requireNonNull(environmentId, "environmentId");
     Objects.requireNonNull(invocationId, "invocationId");
+    if (invocationId <= 0) {
+      throw new IllegalArgumentException("invocationId must be positive");
+    }
     Objects.requireNonNull(listener, "listener");
 
     EnvironmentCapabilityCatalog.require(new EnvironmentCapabilityId(capability));
@@ -498,7 +509,7 @@ public final class EnvironmentDaemonServer
     requireHeldLease(environmentId, leaseToken, "invocation " + invocationId);
 
     ActiveInvocation active =
-        newActiveInvocation(environmentId, invocationId, capability, listener, session);
+        newActiveInvocation(environmentId, invocationId.toString(), capability, listener, session);
 
     DaemonOfferResult outcome = null;
     RuntimeException sendFailure = null;
@@ -512,7 +523,7 @@ public final class EnvironmentDaemonServer
       Envelope recoverEnvelope =
           Envelope.newBuilder()
               .setMessageType(MessageType.RECOVER)
-              .setEnvironmentId(environmentId.value().toString())
+              .setEnvironmentId(environmentId.value())
               .setInvocationId(invocationId.toString())
               .setRecover(Recover.getDefaultInstance())
               .build();

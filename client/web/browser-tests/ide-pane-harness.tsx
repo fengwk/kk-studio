@@ -18,6 +18,7 @@ import { IdePaneCloseContext } from '@/features/environment/ide/ide-pane-close'
 import { EnvironmentList } from '@/features/environment/ide/EnvironmentList'
 import '@/styles.css'
 
+const CHAT_SPACE_ID = '268435456000000001'
 setLocale('zh-CN')
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
 
@@ -93,7 +94,7 @@ function PaneHarness() {
   return <IdePaneCloseContext.Provider value={closeContext}>
     <main className="ide-harness">
       <aside className="ide-harness-sidebar">
-        <EnvironmentList environments={environments} userId="u-harness" open={open} />
+        <EnvironmentList spaceId={CHAT_SPACE_ID} environments={environments} userId="u-harness" open={open} />
       </aside>
       <div className="ide-harness-stage">
         <PaneLayout
@@ -160,7 +161,7 @@ createRoot(document.getElementById('root')!).render(
     <AccountContext.Provider value={{ user: { id: 'u-harness', username: 'harness', role: 'USER' }, refresh: async () => {}, signOut: async () => {} }}>
       <ApplicationEventProvider>
         <IdeBrowserSessionProvider userId="u-harness">
-          <IdeWorkspaceProvider userId="u-harness" chatSpaceId="10000000-0000-4000-8000-000000000001"><PaneHarness /></IdeWorkspaceProvider>
+          <IdeWorkspaceProvider userId="u-harness" chatSpaceId={CHAT_SPACE_ID}><PaneHarness /></IdeWorkspaceProvider>
         </IdeBrowserSessionProvider>
       </ApplicationEventProvider>
     </AccountContext.Provider>

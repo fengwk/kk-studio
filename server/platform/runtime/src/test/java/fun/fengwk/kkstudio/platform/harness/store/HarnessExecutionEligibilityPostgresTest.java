@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedThreadBaseline;
+import static fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessStoreFixture.nextFixtureId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -56,6 +57,7 @@ import fun.fengwk.kkstudio.harness.runtime.RevocationIdentityTestAccess;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
@@ -86,10 +88,10 @@ class HarnessExecutionEligibilityPostgresTest {
   private HarnessRevocationQuery revocations;
   private List<DriverActivity> drivers;
   private LiveJobThreads liveJobs;
-  private UUID actor;
-  private UUID agentOwner;
-  private UUID environmentOwner;
-  private UUID environment;
+  private Long actor;
+  private Long agentOwner;
+  private Long environmentOwner;
+  private Long environment;
 
   enum Dependency {
     ACTOR,
@@ -119,8 +121,8 @@ class HarnessExecutionEligibilityPostgresTest {
             liveJobs);
   }
 
-  private UUID environment(UUID owner) {
-    var id = UUID.randomUUID();
+  private Long environment(Long owner) {
+    var id = nextFixtureId();
     jdbc.update(
         """
         insert into environment (id, owner_user_id, name, registration_token_hash, config)
@@ -147,7 +149,7 @@ class HarnessExecutionEligibilityPostgresTest {
             AgentMessage.user("hello"),
             agent,
             new TurnIdentity.Placement(environment, environmentOwner, "/work"),
-            new UUID(0L, 999L)),
+            TestIds.id(999)),
         AcceptancePreflight.IDENTITY);
     jdbc.update(
         "update studio_user set disabled_at = statement_timestamp() where id = ?",
@@ -179,7 +181,7 @@ class HarnessExecutionEligibilityPostgresTest {
                         WorkTargetType.THREAD,
                         UUID.randomUUID(),
                         Duration.ofMinutes(1),
-                        UUID.randomUUID())
+                        nextFixtureId())
                     .orElseThrow());
     assertEquals(old, claim.target().id());
 
@@ -233,17 +235,17 @@ class HarnessExecutionEligibilityPostgresTest {
   @ValueSource(booleans = {true, false})
   void regrantFencesOldCopyBeforeSweepAndKeepsNewCopyOnSameTurn(boolean source) {
     var client = JdbcClient.create(jdbc);
-    Map<UUID, Long> grants = new HashMap<>();
+    Map<Long, Long> grants = new HashMap<>();
     var access =
         EligibilityFixture.access(client, EligibilityFixture.builtinAgents(agentOwner), grants);
     var eligibility = new HarnessExecutionEligibility(client, access, drivers, liveJobs);
     var ledger =
         new PostgresqlEnvOperationLedger(
             store, client, () -> new DriverRegistry(new FakeAgentDriver("builtin")), access);
-    UUID extra = environment(user("other_endpoint"));
-    UUID from = source ? extra : environment;
-    UUID to = source ? environment : extra;
-    UUID root = openTurn(false);
+    Long extra = environment(user("other_endpoint"));
+    Long from = source ? extra : environment;
+    Long to = source ? environment : extra;
+    Long root = openTurn(false);
     var old = registerCopy(root, to, from);
     assertTrue(ledger.authorized(old.executionId()).isPresent());
     grants.put(
@@ -266,14 +268,14 @@ class HarnessExecutionEligibilityPostgresTest {
 
   @Test
   void marksSurvivingCopyWithoutStoppingAuthorizedTurn() {
-    UUID copyOwner = user("copy_source");
-    UUID copySource = environment(copyOwner);
-    UUID root = openTurn(false);
+    Long copyOwner = user("copy_source");
+    Long copySource = environment(copyOwner);
+    Long root = openTurn(false);
     var copy = registerCopy(root, environment, copySource);
     store.transaction(
         tx -> {
           tx.threads().lock(root).orElseThrow();
-          for (UUID execution : List.of(copy.parentExecutionId(), copy.executionId())) {
+          for (Long execution : List.of(copy.parentExecutionId(), copy.executionId())) {
             tx.exits().abandon(tx.exits().find(execution).orElseThrow(), tx.now()).orElseThrow();
           }
           return null;
@@ -424,7 +426,7 @@ class HarnessExecutionEligibilityPostgresTest {
                     "select "
                         + TurnAuthorizationStore.selectColumns("", "")
                         + " from harness_control_authorization where control_id = :id")
-                .param("id", UUID.fromString(actualRef))
+                .param("id", Long.valueOf(actualRef))
                 .query(TurnAuthorizationStore.ROW)
                 .optional()
                 .orElseThrow();
@@ -448,17 +450,17 @@ class HarnessExecutionEligibilityPostgresTest {
   void revocationShortlistUsesAuthorizationAndReferenceIndexes() {
     var root = openTurn(false);
     var start = runtime.findThreadState(root).orElseThrow().headEntryId();
-    UUID otherActor = UUID.randomUUID();
+    Long otherActor = nextFixtureId();
     jdbc.update(
         "insert into studio_user(id,username,password_hash,role) values (?,?,'test-hash','USER') on conflict (id) do nothing",
         otherActor,
-        "u" + otherActor.toString().replace("-", "").substring(0, 31));
+        "u" + otherActor.toString());
     jdbc.update(
         """
         insert into harness_control_authorization (
             control_id, session_id, thread_id, actor_id, space_id, agent_id, agent_owner_id, driver_id,
             environment_id, environment_owner_id, cwd, delegation_path, authorization_epoch)
-        select gen_random_uuid(), a.session_id, a.thread_id, cast(? as uuid), a.space_id, a.agent_id,
+        select 900001, a.session_id, a.thread_id, cast(? as bigint), a.space_id, a.agent_id,
             a.agent_owner_id, a.driver_id, a.environment_id, a.environment_owner_id, a.cwd,
             a.delegation_path, a.authorization_epoch
         from harness_control_authorization a cross join generate_series(1, 4000)
@@ -468,8 +470,8 @@ class HarnessExecutionEligibilityPostgresTest {
     jdbc.update(
         """
         insert into harness_entry(id, session_id, parent_entry_id, kind, payload, path_turn_count, path_tool_call_count)
-        select gen_random_uuid(), session_id, parent_entry_id, kind,
-            jsonb_set(payload, '{identity}', to_jsonb(gen_random_uuid()::text)), path_turn_count, path_tool_call_count
+        select 900002, session_id, parent_entry_id, kind,
+            jsonb_set(payload, '{identity}', to_jsonb('900003'::text)), path_turn_count, path_tool_call_count
         from harness_entry cross join generate_series(1, 4000) where id = ?
         """,
         start);
@@ -478,8 +480,8 @@ class HarnessExecutionEligibilityPostgresTest {
     var query =
         revocations
             .select
-            .replace(":shortlist", "(actor_id = '" + actor + "'::uuid)")
-            .replace(":remoteIds", "'{}'::uuid[]");
+            .replace(":shortlist", "(actor_id = '" + actor + "'::bigint)")
+            .replace(":remoteIds", "'{}'::bigint[]");
     var plan =
         store.transaction(
             tx -> {
@@ -496,8 +498,8 @@ class HarnessExecutionEligibilityPostgresTest {
     jdbc.update(
         """
         insert into harness_entry(id, session_id, parent_entry_id, kind, payload, path_turn_count, path_tool_call_count)
-        select gen_random_uuid(), session_id, id, 'TURN_END',
-            jsonb_build_object('turnStartEntryId', gen_random_uuid(), 'reason', 'COMPLETED', 'continueModel', false),
+        select 900004, session_id, id, 'TURN_END',
+            jsonb_build_object('turnStartEntryId', '900005', 'reason', 'COMPLETED', 'continueModel', false),
             path_turn_count, path_tool_call_count
         from harness_entry cross join generate_series(1, 4000) where id = ?
         """,
@@ -506,8 +508,8 @@ class HarnessExecutionEligibilityPostgresTest {
     var query =
         revocations
             .select
-            .replace(":shortlist", "(actor_id = '" + actor + "'::uuid)")
-            .replace(":remoteIds", "'{}'::uuid[]");
+            .replace(":shortlist", "(actor_id = '" + actor + "'::bigint)")
+            .replace(":remoteIds", "'{}'::bigint[]");
     var plan =
         store.transaction(
             tx -> {
@@ -521,7 +523,7 @@ class HarnessExecutionEligibilityPostgresTest {
   @ParameterizedTest
   @ValueSource(strings = {"ACTOR", "AGENT_SHARE", "ENVIRONMENT"})
   void revokingWaitingExecutionStopsItsChild(String kind) {
-    var space = UUID.randomUUID();
+    var space = nextFixtureId();
     var root = openTurn(false, space);
     var identity = runtime.findActiveThreadTurn(root).orElseThrow();
     var child =
@@ -630,10 +632,10 @@ class HarnessExecutionEligibilityPostgresTest {
   @ParameterizedTest
   @EnumSource(FrozenDependency.class)
   void selectsOpenTurnThroughEveryFrozenDependency(FrozenDependency dependency) {
-    var space = UUID.randomUUID();
-    var rootAgent = UUID.randomUUID();
-    var parentAgent = UUID.randomUUID();
-    var agent = new TurnIdentity.AgentRef(UUID.randomUUID(), agentOwner, "builtin");
+    var space = nextFixtureId();
+    var rootAgent = nextFixtureId();
+    var parentAgent = nextFixtureId();
+    var agent = new TurnIdentity.AgentRef(nextFixtureId(), agentOwner, "builtin");
     var root = seedThreadBaseline(store).threadId();
     var unrelated = seedThreadBaseline(store).threadId();
     var other = user("other");
@@ -657,8 +659,8 @@ class HarnessExecutionEligibilityPostgresTest {
               tx,
               unrelated,
               other,
-              UUID.randomUUID(),
-              new TurnIdentity.AgentRef(UUID.randomUUID(), other, "builtin"),
+              nextFixtureId(),
+              new TurnIdentity.AgentRef(nextFixtureId(), other, "builtin"),
               null,
               List.of());
           return null;
@@ -690,7 +692,7 @@ class HarnessExecutionEligibilityPostgresTest {
   /** 已放弃等待的执行可能仍在运行；即使同一会话已由他人开始新回合，原回合失权时仍要选中它。 */
   @Test
   void selectsAbandonedExecutionOutlivingItsTurn() {
-    var space = UUID.randomUUID();
+    var space = nextFixtureId();
     var root = openTurn(false, space);
     var next = user("next");
     store.transaction(
@@ -715,7 +717,7 @@ class HarnessExecutionEligibilityPostgresTest {
               root,
               next,
               space,
-              new TurnIdentity.AgentRef(UUID.randomUUID(), next, "builtin"),
+              new TurnIdentity.AgentRef(nextFixtureId(), next, "builtin"),
               null,
               List.of());
           return null;
@@ -729,7 +731,7 @@ class HarnessExecutionEligibilityPostgresTest {
   /** 受管复制依赖目标与来源两个环境；回合本身未使用它们时，只选中这次操作。 */
   @Test
   void selectsRemoteCopyByDestinationAndSource() {
-    var space = UUID.randomUUID();
+    var space = nextFixtureId();
     var root = openTurn(false, space);
     var destination = environment(user("destination"));
     var source = environment(user("source"));
@@ -740,10 +742,10 @@ class HarnessExecutionEligibilityPostgresTest {
     assertEquals(selected, revocations.select(RevokedDependencies.asset(true, source)));
     assertEquals(
         new HarnessRevocationQuery.Selection(Set.of(), Set.of()),
-        revocations.select(RevokedDependencies.asset(true, UUID.randomUUID())));
+        revocations.select(RevokedDependencies.asset(true, nextFixtureId())));
   }
 
-  private void disableAndRestore(UUID userId) {
+  private void disableAndRestore(Long userId) {
     jdbc.update(
         """
         update studio_user set disabled_at = '2025-01-02T00:00:00Z',
@@ -755,15 +757,15 @@ class HarnessExecutionEligibilityPostgresTest {
         userId);
   }
 
-  private UUID openTurn() {
+  private Long openTurn() {
     return openTurn(true);
   }
 
-  private UUID openTurn(boolean work) {
+  private Long openTurn(boolean work) {
     return openTurn(work, null);
   }
 
-  private UUID openTurn(boolean work, UUID space) {
+  private Long openTurn(boolean work, Long space) {
     var root = seedThreadBaseline(store);
     var agent = agent();
     store.transaction(
@@ -773,7 +775,7 @@ class HarnessExecutionEligibilityPostgresTest {
               tx,
               root.threadId(),
               actor,
-              space == null ? new UUID(0L, 999L) : space,
+              space == null ? TestIds.id(999) : space,
               agent,
               new TurnIdentity.Placement(environment, environmentOwner, "/work"),
               List.of());
@@ -787,12 +789,12 @@ class HarnessExecutionEligibilityPostgresTest {
 
   private static void startTurn(
       HarnessStore.Transaction tx,
-      UUID root,
-      UUID turnActor,
-      UUID space,
+      Long root,
+      Long turnActor,
+      Long space,
       TurnIdentity.AgentRef agent,
       TurnIdentity.Placement placement,
-      List<UUID> delegationPath) {
+      List<Long> delegationPath) {
     var thread = tx.threads().lock(root).orElseThrow();
     var identity =
         new TurnIdentity(
@@ -817,12 +819,12 @@ class HarnessExecutionEligibilityPostgresTest {
 
   /** 追加未进入模型回合的原生启动；FORK 状态模拟复制历史中不带身份、属于其他 Thread 的终止事实。 */
   private void appendNative(
-      HarnessStore.Transaction tx, UUID root, TurnIdentity identity, String state) {
+      HarnessStore.Transaction tx, Long root, TurnIdentity identity, String state) {
     var thread = tx.threads().lock(root).orElseThrow();
     boolean fork = state.equals("NATIVE_FORK_QUEUED");
-    UUID owner = fork ? tx.nextId() : root;
+    Long owner = fork ? tx.nextId() : root;
     TurnIdentity anchor = fork ? null : identity;
-    UUID launch = tx.nextId();
+    Long launch = tx.nextId();
     tx.entries()
         .insert(
             new Entry(
@@ -835,7 +837,7 @@ class HarnessExecutionEligibilityPostgresTest {
                     owner,
                     List.of(AgentMessage.user("native input"))),
                 tx.now()));
-    UUID head = launch;
+    Long head = launch;
     if (!state.equals("NATIVE_LAUNCH")) {
       head = tx.nextId();
       tx.entries()
@@ -866,12 +868,12 @@ class HarnessExecutionEligibilityPostgresTest {
   /** 在已闭合回合之后追加压缩区间；可选择只打开、或以给定续写义务闭合。 */
   private static void appendCompaction(
       HarnessStore.Transaction tx,
-      UUID root,
+      Long root,
       TurnIdentity identity,
       boolean closed,
       boolean continueModel) {
     var thread = tx.threads().lock(root).orElseThrow();
-    UUID start = tx.nextId();
+    Long start = tx.nextId();
     var trigger = continueModel ? CompactionTrigger.THRESHOLD : CompactionTrigger.USER_REQUEST;
     tx.entries()
         .insert(
@@ -885,9 +887,9 @@ class HarnessExecutionEligibilityPostgresTest {
                     root,
                     identity),
                 tx.now()));
-    UUID head = start;
+    Long head = start;
     if (closed) {
-      UUID summary = tx.nextId();
+      Long summary = tx.nextId();
       tx.entries()
           .insert(
               new Entry(
@@ -910,16 +912,16 @@ class HarnessExecutionEligibilityPostgresTest {
   }
 
   /** 以一条输入和一条回复结束当前回合，返回该回合的 TURN_START。 */
-  private static UUID endTurn(HarnessStore.Transaction tx, UUID root, boolean continueModel) {
+  private static Long endTurn(HarnessStore.Transaction tx, Long root, boolean continueModel) {
     var thread = tx.threads().lock(root).orElseThrow();
-    UUID start = thread.headEntryId();
-    UUID parent = start;
+    Long start = thread.headEntryId();
+    Long parent = start;
     for (EntryPayload payload :
         List.of(
             StoreTestSupport.userMessagePayload(),
             StoreTestSupport.assistantPayload(),
             new TurnEndPayload(start, TurnEndOutcome.COMPLETED, continueModel, null))) {
-      UUID entry = tx.nextId();
+      Long entry = tx.nextId();
       tx.entries().insert(new Entry(entry, thread.sessionId(), parent, payload, tx.now()));
       parent = entry;
     }
@@ -928,11 +930,11 @@ class HarnessExecutionEligibilityPostgresTest {
   }
 
   /** 登记开放回合发起的一次受管复制，返回其 REMOTE 执行。 */
-  private ExecutionExitFact registerCopy(UUID root, UUID destination, UUID copySource) {
+  private ExecutionExitFact registerCopy(Long root, Long destination, Long copySource) {
     var copy =
         store.transaction(
             tx -> {
-              UUID start = tx.threads().lock(root).orElseThrow().headEntryId();
+              Long start = tx.threads().lock(root).orElseThrow().headEntryId();
               var source =
                   ExecutionExitLedger.register(
                       tx,
@@ -961,12 +963,12 @@ class HarnessExecutionEligibilityPostgresTest {
         """
         insert into harness_env_operation_exit(execution_id, kind, source_execution_id,
             control_id, copy_from_environment_id, receipt_environment_id,
-            receipt_daemon_instance_id, probe_until, next_probe_at)
-        values (?, 'COPY', ?, ?, ?, ?, ?, now(), now())
+            receipt_daemon_instance_id, probe_until, next_probe_at, request_key, request_hash)
+        values (?, 'COPY', ?, ?, ?, ?, ?, now(), now(), gen_random_uuid(), repeat('a',64))
         """,
         copy.executionId(),
         copy.parentExecutionId(),
-        store.<UUID>readSnapshot(
+        store.<Long>readSnapshot(
             tx ->
                 ((TurnStartPayload)
                         tx.entries().find(copy.turnStartEntryId()).orElseThrow().payload())
@@ -980,11 +982,11 @@ class HarnessExecutionEligibilityPostgresTest {
 
   private TurnIdentity.AgentRef agent() {
     return store.transaction(
-        tx -> new TurnIdentity.AgentRef(UUID.randomUUID(), agentOwner, "builtin"));
+        tx -> new TurnIdentity.AgentRef(nextFixtureId(), agentOwner, "builtin"));
   }
 
-  private UUID user(String username) {
-    var id = UUID.randomUUID();
+  private Long user(String username) {
+    var id = nextFixtureId();
     jdbc.update(
         "insert into studio_user(id, username, password_hash, role) values (?, ?, 'test', 'USER')",
         id,
@@ -992,7 +994,7 @@ class HarnessExecutionEligibilityPostgresTest {
     return id;
   }
 
-  private UUID account(Dependency dependency) {
+  private Long account(Dependency dependency) {
     return switch (dependency) {
       case ACTOR -> actor;
       case AGENT_OWNER -> agentOwner;

@@ -48,21 +48,21 @@ public final class RealtimeBus implements RealtimeEventSink, RealtimeEventSource
   private final RealtimeNotificationCodec notificationCodec;
   private final PostgresqlRealtimeEventSource localSource;
   private final RealtimeEventSink remoteSink;
-  private final Predicate<UUID> remoteThreadSubscription;
+  private final Predicate<Long> remoteThreadSubscription;
   private final RealtimePayloadFetcher payloadFetcher;
   private final RealtimePayloadBuffer payloadBuffer;
   private final ExecutorService referenceResolver;
   private final AtomicBoolean closed = new AtomicBoolean();
 
   /** 正在回拉 REFERENCE 的 Thread 及其后续排队通知；存在即表示该 Thread 的通道忙。 */
-  private final Map<UUID, ArrayDeque<RealtimeNotificationCodec.Envelope>> lanes = new HashMap<>();
+  private final Map<Long, ArrayDeque<RealtimeNotificationCodec.Envelope>> lanes = new HashMap<>();
 
   public RealtimeBus(
       UUID originNodeId,
       RealtimeNotificationCodec notificationCodec,
       PostgresqlRealtimeEventSource localSource,
       RealtimeEventSink remoteSink,
-      Predicate<UUID> remoteThreadSubscription,
+      Predicate<Long> remoteThreadSubscription,
       RealtimePayloadFetcher payloadFetcher,
       RealtimePayloadBuffer payloadBuffer,
       ExecutorService referenceResolver) {
@@ -106,7 +106,7 @@ public final class RealtimeBus implements RealtimeEventSink, RealtimeEventSource
     if (closed.get()) {
       return;
     }
-    Map<UUID, Boolean> remoteByThread = new HashMap<>();
+    Map<Long, Boolean> remoteByThread = new HashMap<>();
     List<RealtimeEvent> remoteEvents = new ArrayList<>(events.size());
     for (RealtimeEvent event : events) {
       if (remoteByThread.computeIfAbsent(event.threadId(), remoteThreadSubscription::test)) {
@@ -121,7 +121,7 @@ public final class RealtimeBus implements RealtimeEventSink, RealtimeEventSource
 
   @Override
   public AutoCloseable subscribe(
-      UUID threadId, Consumer<RealtimeEvent> onEvent, Runnable onResync) {
+      Long threadId, Consumer<RealtimeEvent> onEvent, Runnable onResync) {
     return localSource.subscribe(threadId, onEvent, onResync);
   }
 
@@ -145,7 +145,7 @@ public final class RealtimeBus implements RealtimeEventSink, RealtimeEventSource
       // PostgreSQL 会把 NOTIFY 投递给包括发布者在内的所有监听连接；本节点已在 append 时本地投递。
       return;
     }
-    UUID threadId = threadId(envelope);
+    Long threadId = threadId(envelope);
     synchronized (lanes) {
       ArrayDeque<RealtimeNotificationCodec.Envelope> lane = lanes.get(threadId);
       if (lane != null) {
@@ -169,7 +169,7 @@ public final class RealtimeBus implements RealtimeEventSink, RealtimeEventSource
       RealtimeNotificationCodec.Envelope envelope) {
     if (lane.size() >= MAX_PENDING_PER_THREAD) {
       RealtimeNotificationCodec.Envelope head = lane.peekFirst();
-      UUID threadId = threadId(envelope);
+      Long threadId = threadId(envelope);
       log.warn("realtime reference lane overflow threadId={}; requesting resync", threadId);
       lane.clear();
       // 队首是正在回拉的 REFERENCE，保留它以维持通道语义；积压由一条 RESYNC 代替。
@@ -182,7 +182,7 @@ public final class RealtimeBus implements RealtimeEventSink, RealtimeEventSource
   }
 
   private void startDrain(RealtimeNotificationCodec.Envelope.Reference reference) {
-    UUID threadId = reference.threadId();
+    Long threadId = reference.threadId();
     try {
       referenceResolver.execute(() -> drain(threadId));
     } catch (RejectedExecutionException rejected) {
@@ -204,7 +204,7 @@ public final class RealtimeBus implements RealtimeEventSink, RealtimeEventSource
   }
 
   /** 依次处理通道：队首 REFERENCE 回拉投递后，按到达顺序投递其后的通知，遇到新的 REFERENCE 同样就地回拉。 */
-  private void drain(UUID threadId) {
+  private void drain(Long threadId) {
     while (true) {
       RealtimeNotificationCodec.Envelope next;
       synchronized (lanes) {
@@ -230,7 +230,7 @@ public final class RealtimeBus implements RealtimeEventSink, RealtimeEventSource
     }
   }
 
-  private static UUID threadId(RealtimeNotificationCodec.Envelope envelope) {
+  private static Long threadId(RealtimeNotificationCodec.Envelope envelope) {
     return switch (envelope) {
       case RealtimeNotificationCodec.Envelope.Event event -> event.event().threadId();
       case RealtimeNotificationCodec.Envelope.Reference reference -> reference.threadId();

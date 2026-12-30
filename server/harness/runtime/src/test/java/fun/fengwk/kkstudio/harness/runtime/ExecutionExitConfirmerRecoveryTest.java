@@ -102,7 +102,7 @@ class ExecutionExitConfirmerRecoveryTest {
             baseline.threadId(),
             TestIds.id(14),
             1,
-            TestIds.id(15),
+            TestIds.key(15),
             ExecutionExitKind.TOOL);
     journal.write(ExecutionExitJournalRecord.prepared(identity));
     ExecutionExitConfirmer confirmer = confirmer(store, journal, fixedClock());
@@ -127,7 +127,7 @@ class ExecutionExitConfirmerRecoveryTest {
             baseline.threadId(),
             TestIds.id(17),
             1,
-            TestIds.id(18),
+            TestIds.key(18),
             ExecutionExitKind.TOOL);
     journal.write(ExecutionExitJournalRecord.prepared(identity));
     store.transaction(
@@ -330,7 +330,7 @@ class ExecutionExitConfirmerRecoveryTest {
     }
 
     @Override
-    public void delete(UUID executionId) {
+    public void delete(Long executionId) {
       if (failDelete) {
         throw new ExecutionExitJournalException("cleanup unavailable");
       }
@@ -387,7 +387,7 @@ class ExecutionExitConfirmerRecoveryTest {
   }
 
   private static ExecutionExitFact register(
-      InMemoryHarnessStore store, UUID threadId, UUID invocationId) {
+      InMemoryHarnessStore store, Long threadId, Long invocationId) {
     return store.transaction(
         tx -> {
           tx.threads().lock(threadId);
@@ -398,7 +398,7 @@ class ExecutionExitConfirmerRecoveryTest {
                       threadId,
                       invocationId,
                       1,
-                      tx.nextId(),
+                      TestIds.key(tx.nextId()),
                       ExecutionExitKind.TOOL,
                       null,
                       null,
@@ -409,7 +409,7 @@ class ExecutionExitConfirmerRecoveryTest {
         });
   }
 
-  private static ExecutionExitFact stored(HarnessStore store, UUID executionId) {
+  private static ExecutionExitFact stored(HarnessStore store, Long executionId) {
     return store.transaction(tx -> tx.exits().find(executionId)).orElseThrow();
   }
 

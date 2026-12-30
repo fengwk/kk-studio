@@ -239,7 +239,6 @@ export function useThreadDraftRecord({
     for (const receipt of receipts) {
       const revisionBefore = draftRevisionRef.current
       const key = `${receipt.threadId}:${receipt.stopRequestId}`
-      const appliedInThisTab = appliedReceiptKeysRef.current.has(key)
       try {
         const record = await applyStopReceipt(targetUserId, receipt)
         // await 之后重新校验绑定身份：旧 Thread 的合并结果绝不写进新 Thread 的编辑区。
@@ -248,13 +247,13 @@ export function useThreadDraftRecord({
           || bindingEpochRef.current !== epoch) {
           continue
         }
-        appliedReceiptKeysRef.current.add(key)
-        // 恢复内容已进入记录：本 UI 由此观察到这条回执的 generation。
-        observedStopRequestIdsRef.current = record.appliedStopRequestIds
-        if (appliedInThisTab) {
+        if (appliedReceiptKeysRef.current.has(key)) {
           // 本标签页此前已把这条回执写进编辑区：再次投递既不重复追加，也不回退用户随后的编辑。
           continue
         }
+        appliedReceiptKeysRef.current.add(key)
+        // 恢复内容已进入记录：本 UI 由此观察到这条回执的 generation。
+        observedStopRequestIdsRef.current = record.appliedStopRequestIds
         if (!hasUnsavedDraft() && draftRevisionRef.current === revisionBefore) {
           // 编辑区没有未落盘的输入：无论是本次事务合并还是别的标签页已合并，记录都是权威结果。
           applyRecordToEditor(record)

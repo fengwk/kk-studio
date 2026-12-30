@@ -91,7 +91,7 @@ class PostgresqlHarnessStoreConcurrencyTest {
       return store.transaction(
           tx -> {
             tx.sessions().lockForKeyShare(baseline.sessionId()).orElseThrow();
-            UUID threadId = tx.nextId();
+            Long threadId = tx.nextId();
             ready.countDown();
             await(start);
             tx.threads()
@@ -139,10 +139,10 @@ class PostgresqlHarnessStoreConcurrencyTest {
   @Test
   void skipLockedClaimsTheNextDueTargetWithoutWaiting() throws Exception {
     Baseline baseline = seedThreadBaseline(store);
-    UUID secondThreadId =
+    Long secondThreadId =
         store.transaction(
             tx -> {
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               tx.threads()
                   .insert(
                       StoreTestSupport.siblingRoot(
@@ -203,10 +203,10 @@ class PostgresqlHarnessStoreConcurrencyTest {
   @Test
   void reversedThreadLocksAreRejectedBeforePostgresqlCanDeadlock() throws Exception {
     Baseline baseline = seedThreadBaseline(store);
-    UUID higherThreadId =
+    Long higherThreadId =
         store.transaction(
             tx -> {
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               tx.threads()
                   .insert(
                       StoreTestSupport.siblingRoot(
@@ -236,10 +236,10 @@ class PostgresqlHarnessStoreConcurrencyTest {
   @Test
   void siblingThreadsKeyShareTheSameSessionAndLockTheirOwnThreadsConcurrently() throws Exception {
     Baseline baseline = seedThreadBaseline(store);
-    UUID siblingId =
+    Long siblingId =
         store.transaction(
             tx -> {
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               tx.threads()
                   .insert(
                       StoreTestSupport.siblingRoot(
@@ -290,12 +290,12 @@ class PostgresqlHarnessStoreConcurrencyTest {
     CountDownLatch bothAcquired = new CountDownLatch(2);
     CountDownLatch releaseBoth = new CountDownLatch(1);
     try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
-      Future<UUID> first =
+      Future<Long> first =
           executor.submit(
               () ->
                   createNewThread(
                       baseline.sessionId(), baseline.rootEntryId(), bothAcquired, releaseBoth));
-      Future<UUID> second =
+      Future<Long> second =
           executor.submit(
               () ->
                   createNewThread(
@@ -311,13 +311,13 @@ class PostgresqlHarnessStoreConcurrencyTest {
         3, store.transaction(tx -> tx.threads().listBySession(baseline.sessionId())).size());
   }
 
-  private UUID createNewThread(
-      UUID sessionId, UUID rootEntryId, CountDownLatch bothAcquired, CountDownLatch releaseBoth) {
+  private Long createNewThread(
+      Long sessionId, Long rootEntryId, CountDownLatch bothAcquired, CountDownLatch releaseBoth) {
     return store.transaction(
         tx -> {
           // NEW_THREAD 路径：KEY SHARE Session（不 FOR UPDATE），新 Thread 直接指向既有 Entry（不复制 Entry）。
           tx.sessions().lockForKeyShare(sessionId).orElseThrow();
-          UUID threadId = tx.nextId();
+          Long threadId = tx.nextId();
           tx.threads()
               .insert(
                   StoreTestSupport.siblingRoot(
@@ -446,7 +446,7 @@ class PostgresqlHarnessStoreConcurrencyTest {
   void deepDeleteWaitsForModelCallbackBeforeLockingItsWork() throws Exception {
     // Model callback 的规范锁序是 Model -> Work；深删必须先等 Model，再锁 Work，不能反向形成数据库死锁。
     TurnBaseline baseline = seedTurnBaseline(store);
-    UUID modelId = id(100L);
+    Long modelId = id(100L);
     WorkTarget target = new WorkTarget(BuiltinWorkType.MODEL, modelId);
     inTransaction(
         store,
@@ -525,10 +525,10 @@ class PostgresqlHarnessStoreConcurrencyTest {
     // 请求带 bash binding，使 assistant ToolCall renderer 与 ToolInvocation binding 全等。
     var request = succeededRequest();
     var response = assistantResponse("call-1", "call-2");
-    UUID userEntryId =
+    Long userEntryId =
         insertChildEntry(
             store, baseline.sessionId(), baseline.turnStartEntryId(), userMessagePayload());
-    UUID assistantEntryId =
+    Long assistantEntryId =
         insertChildEntry(
             store, baseline.sessionId(), userEntryId, mappedAssistant(request, response, T1));
     inTransaction(
@@ -617,7 +617,7 @@ class PostgresqlHarnessStoreConcurrencyTest {
   }
 
   private boolean lockThreadPair(
-      UUID firstThreadId, UUID secondThreadId, CountDownLatch firstLocks) {
+      Long firstThreadId, Long secondThreadId, CountDownLatch firstLocks) {
     try {
       store.transaction(
           tx -> {

@@ -156,7 +156,7 @@ final class DaemonGrantAggregator {
     Envelope envelope =
         Envelope.newBuilder()
             .setMessageType(MessageType.GRANT_UPDATE)
-            .setEnvironmentId(environmentId.value().toString())
+            .setEnvironmentId(environmentId.value())
             .build();
     return envelope.getSerializedSize() + varintSize((130 << 3) | 2);
   }

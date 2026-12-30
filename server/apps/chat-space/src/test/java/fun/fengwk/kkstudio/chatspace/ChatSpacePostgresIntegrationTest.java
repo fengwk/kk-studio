@@ -382,10 +382,10 @@ class ChatSpacePostgresIntegrationTest {
     UUID environment = environment(actor, "session-create-env");
     UUID agent = agent(actor, "session-create-agent");
     var group =
-        directory.createGroup(actor, space, new ChatSpaceDirectory.CreateGroup(null, "Local", 0));
+        directory.createGroup(actor, space, new ChatSpaceDirectory.CreateGroup(null, "Local"));
     var foreignGroup =
         directory.createGroup(
-            foreignOwner, foreignSpace, new ChatSpaceDirectory.CreateGroup(null, "Foreign", 0));
+            foreignOwner, foreignSpace, new ChatSpaceDirectory.CreateGroup(null, "Foreign"));
 
     when(acceptance.createSession(any(), any(), any(), any(), any(), any(), any(), any()))
         .thenAnswer(
@@ -400,20 +400,12 @@ class ChatSpacePostgresIntegrationTest {
                         invocation.getArgument(5),
                         AcceptancePreflight.IDENTITY));
 
-    long treeVersion = spaces.requireMember(actor, space).treeVersion();
     UUID key = UUID.randomUUID();
     var request =
         new ChatSpaceSessionCreateDTO(
-            "Session",
-            group.group().id(),
-            environment,
-            "/work",
-            WorkspaceMode.EXISTING,
-            agent,
-            null);
+            "Session", group.id(), environment, "/work", WorkspaceMode.EXISTING, agent, null);
     mockCwdResponse(true, true);
     var created = sessionCreation.create(actor, space, key, request);
-    assertEquals(treeVersion + 1, Long.parseLong(created.treeVersion()));
     assertTrue(hasSession(created.sessionId()));
     assertNull(created.initialCommandId());
     verify(cwdQueries).directory(any(), any(), eq(DirectoryUse.SESSION_CREATE));
@@ -433,14 +425,13 @@ class ChatSpacePostgresIntegrationTest {
                         key,
                         new ChatSpaceSessionCreateDTO(
                             "Different",
-                            group.group().id(),
+                            group.id(),
                             environment,
                             "/work",
                             WorkspaceMode.EXISTING,
                             agent,
                             null)))
             .reason());
-    assertEquals(treeVersion + 1, spaces.requireMember(actor, space).treeVersion());
     assertEquals(
         1L,
         jdbc.sql("select count(*) from chat_space_session where space_id=:space")
@@ -448,7 +439,7 @@ class ChatSpacePostgresIntegrationTest {
             .query(Long.class)
             .single());
     assertEquals(
-        group.group().id(),
+        group.id(),
         jdbc.sql("select group_id from chat_space_session where session_id=:session")
             .param("session", created.sessionId())
             .query(UUID.class)
@@ -466,19 +457,22 @@ class ChatSpacePostgresIntegrationTest {
                 UUID.randomUUID(),
                 new ChatSpaceSessionCreateDTO(
                     "Foreign group",
-                    foreignGroup.group().id(),
+                    foreignGroup.id(),
                     environment,
                     "/work",
                     WorkspaceMode.EXISTING,
                     agent,
                     null)));
-    assertEquals(treeVersion + 1, spaces.requireMember(actor, space).treeVersion());
     assertEquals(
         1L,
         jdbc.sql("select count(*) from chat_space_session where space_id=:space")
             .param("space", space)
             .query(Long.class)
             .single());
+    var sessions = context.getBean(ChatSpaceSessions.class);
+    sessions.remove(actor, space, new ChatSpaceSessions.Remove(created.sessionId(), group.id()));
+    assertDomainFailure(
+        DomainErrorCode.NOT_FOUND, null, () -> sessionCreation.create(actor, space, key, request));
     verify(acceptance).createSession(any(), any(), any(), any(), any(), any(), any(), any());
   }
 
@@ -582,8 +576,13 @@ class ChatSpacePostgresIntegrationTest {
                         .placement()
                         .cwd());
     assertEquals(directoryInfo.cwd(), lockedCwd);
-    long version = spaces.requireMember(actor, space).treeVersion();
-    context.getBean(ChatSpaceSessions.class).delete(actor, space, created.sessionId(), version);
+    var sessions = context.getBean(ChatSpaceSessions.class);
+    sessions.remove(actor, space, new ChatSpaceSessions.Remove(created.sessionId(), null));
+    var preview = sessions.prepareDelete(actor, space, created.sessionId());
+    sessions.deletePermanently(
+        actor,
+        space,
+        new ChatSpaceSessions.ConfirmedDelete(created.sessionId(), preview.confirmation()));
     assertFalse(hasSession(created.sessionId()));
     assertEquals(
         0L,
@@ -1010,12 +1009,7 @@ class ChatSpacePostgresIntegrationTest {
 
     var group =
         directory.createGroup(
-            fixture.actor(),
-            fixture.space(),
-            new ChatSpaceDirectory.CreateGroup(
-                null,
-                "Forks",
-                spaces.requireMember(fixture.actor(), fixture.space()).treeVersion()));
+            fixture.actor(), fixture.space(), new ChatSpaceDirectory.CreateGroup(null, "Forks"));
     var valid =
         new ChatSpaceForks.Request(
             fixture.sessionId(),
@@ -1025,7 +1019,7 @@ class ChatSpacePostgresIntegrationTest {
             base.environmentId(),
             null,
             WorkspaceMode.MANAGED,
-            group.group().id());
+            group.id());
     when(acceptance.createForkedSession(any(), any(), any(), any(), any(), any(), any()))
         .thenAnswer(
             call ->
@@ -1160,6 +1154,17 @@ class ChatSpacePostgresIntegrationTest {
     assertEquals(
         forked,
         context.getBean(ChatSpaceForks.class).create(fixture.actor(), targetSpace, key, request));
+    context
+        .getBean(ChatSpaceSessions.class)
+        .remove(
+            fixture.actor(), targetSpace, new ChatSpaceSessions.Remove(forked.sessionId(), null));
+    assertDomainFailure(
+        DomainErrorCode.NOT_FOUND,
+        null,
+        () ->
+            context
+                .getBean(ChatSpaceForks.class)
+                .create(fixture.actor(), targetSpace, key, request));
     verify(hostWorkspace, times(2)).prepare(any());
     verify(hostWorkspace, never()).fork(any(), any());
   }
@@ -1407,6 +1412,12 @@ class ChatSpacePostgresIntegrationTest {
       assertEquals(1, a.size());
       assertEquals(a.getFirst().id(), b.getFirst().id());
       assertEquals(actor, a.getFirst().defaultForUserId());
+      assertEquals(
+          List.of("ROOT", "TRASH"),
+          jdbc.sql("select kind from chat_space_group where space_id=:space order by kind")
+              .param("space", a.getFirst().id())
+              .query(String.class)
+              .list());
       assertEquals(
           "DEFAULT_SPACE",
           assertThrows(
@@ -1890,7 +1901,7 @@ class ChatSpacePostgresIntegrationTest {
                 DomainException.class,
                 () ->
                     directory.createGroup(
-                        owner, space, new ChatSpaceDirectory.CreateGroup(null, "Folder", 0)))
+                        owner, space, new ChatSpaceDirectory.CreateGroup(null, "Folder")))
             .reason());
     assertTrue(
         jdbc.sql("select enabled from chat_space_schedule where id=:id")
@@ -1955,22 +1966,19 @@ class ChatSpacePostgresIntegrationTest {
     UUID thread = UUID.randomUUID();
     var settings = branchSettings("session-agent");
     seedHarnessRoot(session, head, thread, settings);
-    jdbc.sql(
-            """
-        insert into chat_space_session (workspace_mode, space_id, position, session_id, environment_id, cwd, created_by_user_id)
-        values ('EXISTING',:space, 0, :session, :environment, '/pinned', :actor)
-        """)
-        .param("space", space)
-        .param("session", session)
-        .param("environment", environment)
-        .param("actor", actor)
+    insertSessionPlacement(space, actor, environment, session, 0);
+    jdbc.sql("update harness_session set title = 'Test' where id = :id")
+        .param("id", session)
         .update();
     var sessions = context.getBean(ChatSpaceSessions.class);
-    assertEquals(1, sessions.rename(actor, space, session, "Renamed", 0));
+    sessions.rename(actor, space, new ChatSpaceDirectory.Rename(session, "Renamed", "Test"));
     assertEquals(
         "Renamed",
         harnessStore().transaction(tx -> tx.sessions().find(session).orElseThrow().name()));
-    assertThrows(DomainException.class, () -> sessions.delete(actor, space, session, 0));
+    assertThrows(
+        DomainException.class,
+        () ->
+            sessions.rename(actor, space, new ChatSpaceDirectory.Rename(session, "Stale", "Test")));
 
     var tx = new TransactionTemplate(context.getBean(PlatformTransactionManager.class));
     tx.executeWithoutResult(
@@ -1991,9 +1999,11 @@ class ChatSpacePostgresIntegrationTest {
                       grant.spaceId()),
                   AcceptancePreflight.IDENTITY);
         });
-    var busy = assertThrows(DomainException.class, () -> sessions.delete(actor, space, session, 1));
+    var busy =
+        assertThrows(
+            DomainException.class,
+            () -> sessions.remove(actor, space, new ChatSpaceSessions.Remove(session, null)));
     assertEquals("EXECUTION_NOT_SETTLED", busy.reason());
-    assertEquals(1, directory.list(actor, space).treeVersion());
     assertEquals("/pinned", directory.list(actor, space).sessions().getFirst().cwd());
   }
 
@@ -2019,7 +2029,35 @@ class ChatSpacePostgresIntegrationTest {
     insertSessionPlacement(space, actor, environment, placedChildSession, 1);
     insertSessionPlacement(space, actor, environment, siblingSession, 2);
 
-    assertEquals(1, context.getBean(ChatSpaceSessions.class).delete(actor, space, rootSession, 0));
+    var sessions = context.getBean(ChatSpaceSessions.class);
+    var remove = new ChatSpaceSessions.Remove(rootSession, null);
+    assertEquals(
+        "SESSION_DELETION_SCOPE",
+        assertThrows(DomainException.class, () -> sessions.remove(actor, space, remove)).reason());
+    UUID trash = ChatSpaceGroups.trash(jdbc, space);
+    jdbc.sql("update chat_space_session set group_id = :trash where session_id = :session")
+        .param("trash", trash)
+        .param("session", rootSession)
+        .update();
+    assertEquals(
+        "SESSION_DELETION_SCOPE",
+        assertThrows(DomainException.class, () -> sessions.prepareDelete(actor, space, rootSession))
+            .reason());
+    jdbc.sql("update chat_space_session set group_id = :trash where session_id = :session")
+        .param("trash", trash)
+        .param("session", placedChildSession)
+        .update();
+    jdbc.sql("update chat_space_session set position = 0 where session_id = :session")
+        .param("session", siblingSession)
+        .update();
+    var preview = sessions.prepareDelete(actor, space, rootSession);
+    assertEquals(
+        Set.of(rootSession, placedChildSession, unplacedChildSession),
+        preview.sessions().stream()
+            .map(HarnessPlacementQuery.SessionTitle::id)
+            .collect(Collectors.toSet()));
+    sessions.deletePermanently(
+        actor, space, new ChatSpaceSessions.ConfirmedDelete(rootSession, preview.confirmation()));
 
     assertFalse(hasSession(rootSession));
     assertFalse(hasSession(placedChildSession));
@@ -2174,23 +2212,20 @@ class ChatSpacePostgresIntegrationTest {
   }
 
   @Test
-  void directoryOrdersSiblingsRejectsCyclesAndStaleVersionsAndPreservesSessionBindings() {
+  void directoryOrdersSiblingsRejectsCyclesAndStaleParentsAndPreservesSessionBindings() {
     UUID owner = user("directory-owner", false);
     UUID member = user("directory-member", false);
     UUID space = spaces.create(owner, "Directory").id();
     spaces.putMember(owner, space, member, Role.MEMBER);
     var first =
-        directory.createGroup(owner, space, new ChatSpaceDirectory.CreateGroup(null, "First", 0));
+        directory.createGroup(owner, space, new ChatSpaceDirectory.CreateGroup(null, "First"));
     var second =
-        directory.createGroup(
-            owner, space, new ChatSpaceDirectory.CreateGroup(null, "Second", first.treeVersion()));
+        directory.createGroup(owner, space, new ChatSpaceDirectory.CreateGroup(null, "Second"));
     var child =
         directory.createGroup(
-            owner,
-            space,
-            new ChatSpaceDirectory.CreateGroup(first.group().id(), "Child", second.treeVersion()));
+            owner, space, new ChatSpaceDirectory.CreateGroup(first.id(), "Child"));
     assertEquals(
-        List.of(first.group().id(), second.group().id()),
+        List.of(first.id(), second.id()),
         directory.list(member, space).groups().stream()
             .filter(group -> group.parentId() == null)
             .map(ChatSpaceDirectory.Group::id)
@@ -2200,25 +2235,17 @@ class ChatSpacePostgresIntegrationTest {
             DomainException.class,
             () ->
                 directory.moveGroup(
-                    owner, space, first.group().id(), child.group().id(), 0, child.treeVersion()));
+                    owner,
+                    space,
+                    new ChatSpaceDirectory.Move(first.id(), child.id(), null, null, null)));
     assertEquals("GROUP_CYCLE", cycle.reason());
-    assertEquals(child.treeVersion(), directory.list(owner, space).treeVersion());
-    assertEquals(first.group().id(), directory.list(owner, space).groups().getFirst().id());
-    DomainException stale =
-        assertThrows(
-            DomainException.class,
-            () ->
-                directory.createGroup(
-                    owner, space, new ChatSpaceDirectory.CreateGroup(null, "Stale", 0)));
-    assertEquals("version_conflict", stale.code().code());
-    assertEquals(child.treeVersion(), directory.list(owner, space).treeVersion());
-
-    long reordered =
-        directory.moveGroup(owner, space, second.group().id(), null, 0, child.treeVersion());
+    assertEquals(first.id(), directory.list(owner, space).groups().getFirst().id());
+    directory.moveGroup(
+        owner, space, new ChatSpaceDirectory.Move(second.id(), null, null, first.id(), null));
     assertEquals(
         List.of(
-            new ChatSpaceDirectory.Group(second.group().id(), null, "Second", 0),
-            new ChatSpaceDirectory.Group(first.group().id(), null, "First", 1)),
+            new ChatSpaceDirectory.Group(second.id(), null, "Second", 0),
+            new ChatSpaceDirectory.Group(first.id(), null, "First", 1)),
         directory.list(member, space).groups().stream()
             .filter(group -> group.parentId() == null)
             .toList());
@@ -2235,7 +2262,7 @@ class ChatSpacePostgresIntegrationTest {
         values ('EXISTING',:space,:group,0,:session,:env,'/preserved',:owner)
         """)
         .param("space", space)
-        .param("group", first.group().id())
+        .param("group", first.id())
         .param("session", session)
         .param("env", env)
         .param("owner", owner)
@@ -2244,18 +2271,18 @@ class ChatSpacePostgresIntegrationTest {
     assertEquals(env, original.environmentId());
     assertEquals("/preserved", original.cwd());
     assertFalse(access.canUseEnv(member, env, space));
-    long moved = directory.moveSession(owner, space, session, second.group().id(), 0, reordered);
-    assertEquals(
-        second.group().id(), directory.list(member, space).sessions().getFirst().groupId());
+    directory.moveSession(
+        owner, space, new ChatSpaceDirectory.Move(session, second.id(), first.id(), null, null));
+    assertEquals(second.id(), directory.list(member, space).sessions().getFirst().groupId());
     assertEquals(original, access.visiblePlacement(member, session).orElseThrow());
-    assertEquals(moved, directory.list(member, space).treeVersion());
 
-    directory.moveGroup(owner, space, second.group().id(), first.group().id(), 1, moved);
+    directory.moveGroup(
+        owner, space, new ChatSpaceDirectory.Move(second.id(), first.id(), null, null, child.id()));
     assertEquals(
         List.of(
-            new ChatSpaceDirectory.Group(first.group().id(), null, "First", 0),
-            new ChatSpaceDirectory.Group(child.group().id(), first.group().id(), "Child", 0),
-            new ChatSpaceDirectory.Group(second.group().id(), first.group().id(), "Second", 1)),
+            new ChatSpaceDirectory.Group(first.id(), null, "First", 0),
+            new ChatSpaceDirectory.Group(child.id(), first.id(), "Child", 0),
+            new ChatSpaceDirectory.Group(second.id(), first.id(), "Second", 1)),
         directory.list(member, space).groups());
   }
 
@@ -2265,35 +2292,176 @@ class ChatSpacePostgresIntegrationTest {
     UUID owner = user("session-order-owner", false);
     UUID space = spaces.create(owner, "Session order").id();
     var group =
-        directory.createGroup(owner, space, new ChatSpaceDirectory.CreateGroup(null, "Group", 0));
-    UUID groupId = group.group().id();
+        directory.createGroup(owner, space, new ChatSpaceDirectory.CreateGroup(null, "Group"));
+    UUID groupId = group.id();
     UUID env = environment(owner, "order-env");
     UUID a = placeSession(space, owner, env, null, 0);
     UUID b = placeSession(space, owner, env, null, 1);
     UUID c = placeSession(space, owner, env, null, 2);
     UUID d = placeSession(space, owner, env, groupId, 0);
 
-    long head = directory.moveSession(owner, space, c, null, 0, group.treeVersion());
+    directory.moveSession(owner, space, new ChatSpaceDirectory.Move(c, null, null, a, null));
     assertEquals(
         List.of(Map.entry(c, 0), Map.entry(a, 1), Map.entry(b, 2)),
         sessionPositions(directory.list(owner, space), null));
-    long tail = directory.moveSession(owner, space, c, null, 2, head);
+    directory.moveSession(owner, space, new ChatSpaceDirectory.Move(c, null, null, null, b));
     assertEquals(
         List.of(Map.entry(a, 0), Map.entry(b, 1), Map.entry(c, 2)),
         sessionPositions(directory.list(owner, space), null));
 
-    long moved = directory.moveSession(owner, space, a, groupId, 1, tail);
+    directory.moveSession(owner, space, new ChatSpaceDirectory.Move(a, groupId, null, null, d));
     var tree = directory.list(owner, space);
-    assertEquals(tail + 1, moved);
-    assertEquals(moved, tree.treeVersion());
     assertEquals(List.of(Map.entry(b, 0), Map.entry(c, 1)), sessionPositions(tree, null));
     assertEquals(List.of(Map.entry(d, 0), Map.entry(a, 1)), sessionPositions(tree, groupId));
 
     var stale =
         assertThrows(
-            DomainException.class, () -> directory.moveSession(owner, space, a, null, 0, tail));
-    assertEquals(DomainErrorCode.VERSION_CONFLICT, stale.code());
+            DomainException.class,
+            () ->
+                directory.moveSession(
+                    owner, space, new ChatSpaceDirectory.Move(a, null, null, null, null)));
+    assertEquals("DIRECTORY_CHANGED", stale.reason());
     assertEquals(tree, directory.list(owner, space));
+  }
+
+  @Test
+  void directoryRejectsConcurrentlyFormedCycleAcrossDisjointParents() throws Exception {
+    UUID owner = user("cycle-owner", false);
+    UUID member = user("cycle-member", false);
+    UUID space = spaces.create(owner, "Cycle").id();
+    spaces.putMember(owner, space, member, Role.MEMBER);
+    UUID p =
+        directory.createGroup(owner, space, new ChatSpaceDirectory.CreateGroup(null, "P")).id();
+    UUID q =
+        directory.createGroup(owner, space, new ChatSpaceDirectory.CreateGroup(null, "Q")).id();
+    UUID a = directory.createGroup(owner, space, new ChatSpaceDirectory.CreateGroup(p, "A")).id();
+    UUID b = directory.createGroup(owner, space, new ChatSpaceDirectory.CreateGroup(a, "B")).id();
+    UUID c = directory.createGroup(owner, space, new ChatSpaceDirectory.CreateGroup(q, "C")).id();
+    UUID d = directory.createGroup(owner, space, new ChatSpaceDirectory.CreateGroup(c, "D")).id();
+    var barrier = new CyclicBarrier(2);
+    try (var pool = Executors.newFixedThreadPool(2)) {
+      var first =
+          pool.submit(
+              () ->
+                  attemptDirectoryMove(
+                      barrier, owner, space, new ChatSpaceDirectory.Move(a, d, p, null, null)));
+      var second =
+          pool.submit(
+              () ->
+                  attemptDirectoryMove(
+                      barrier, member, space, new ChatSpaceDirectory.Move(c, b, q, null, null)));
+      assertEquals(
+          Set.of("moved", "GROUP_CYCLE"),
+          Set.of(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS)));
+    }
+  }
+
+  private String attemptDirectoryMove(
+      CyclicBarrier barrier, UUID actor, UUID space, ChatSpaceDirectory.Move command)
+      throws Exception {
+    barrier.await(5, TimeUnit.SECONDS);
+    try {
+      directory.moveGroup(actor, space, command);
+      return "moved";
+    } catch (DomainException rejected) {
+      return rejected.reason();
+    }
+  }
+
+  @Test
+  void trashListIsOwnerOnlyAndRestoreKeepsTheOriginalPlacementIdentity() {
+    UUID owner = user("trash-owner", false);
+    UUID member = user("trash-member", false, "ADMIN");
+    UUID space = spaces.create(owner, "Trash").id();
+    spaces.putMember(owner, space, member, Role.MEMBER);
+    UUID target =
+        directory
+            .createGroup(owner, space, new ChatSpaceDirectory.CreateGroup(null, "Target"))
+            .id();
+    UUID env = environment(owner, "trash-env");
+    UUID existing = placeSession(space, owner, env, target, 0);
+    UUID first = placeSession(space, owner, env, null, 0);
+    UUID second = placeSession(space, owner, env, null, 1);
+    var sessions = context.getBean(ChatSpaceSessions.class);
+    sessions.remove(member, space, new ChatSpaceSessions.Remove(first, null));
+    sessions.remove(member, space, new ChatSpaceSessions.Remove(second, null));
+    assertEquals(
+        List.of(first, second),
+        sessions.trash(owner, space, null, 20).stream()
+            .map(ChatSpaceSessions.TrashItem::sessionId)
+            .toList());
+    assertEquals(second, sessions.trash(owner, space, first, 1).getFirst().sessionId());
+    assertEquals(
+        "CHAT_SPACE_OWNER_REQUIRED",
+        assertThrows(DomainException.class, () -> sessions.trash(member, space, null, 20))
+            .reason());
+    var restore = new ChatSpaceSessions.Restore(first, target);
+    assertEquals(
+        "CHAT_SPACE_OWNER_REQUIRED",
+        assertThrows(DomainException.class, () -> sessions.restore(member, space, restore))
+            .reason());
+    assertTrue(access.visiblePlacement(owner, first).isEmpty());
+    assertEquals(
+        List.of(Map.entry(existing, 0)), sessionPositions(directory.list(owner, space), target));
+    var stale = sessions.prepareDelete(owner, space, first);
+    sessions.restore(owner, space, restore);
+    assertEquals(
+        List.of(Map.entry(existing, 0), Map.entry(first, 1)),
+        sessionPositions(directory.list(owner, space), target));
+    assertEquals(second, sessions.trash(owner, space, null, 20).getFirst().sessionId());
+    assertEquals(0, sessions.trash(owner, space, null, 20).getFirst().position());
+    assertTrue(access.visiblePlacement(owner, first).isPresent());
+    assertThrows(DomainException.class, () -> sessions.restore(owner, space, restore));
+    sessions.remove(member, space, new ChatSpaceSessions.Remove(first, target));
+    assertEquals(
+        "TRASH_CONFIRMATION_REQUIRED",
+        assertThrows(
+                DomainException.class,
+                () ->
+                    sessions.deletePermanently(
+                        owner,
+                        space,
+                        new ChatSpaceSessions.ConfirmedDelete(first, stale.confirmation())))
+            .reason());
+    assertTrue(hasSession(first));
+  }
+
+  @Test
+  void trashConfirmationRejectsChangedTitleAndOwnerDemotion() {
+    UUID owner = user("confirmation-owner", false);
+    UUID other = user("confirmation-other", false);
+    UUID space = spaces.create(owner, "Confirmation").id();
+    spaces.putMember(owner, space, other, Role.OWNER);
+    UUID session = placeSession(space, owner, environment(owner, "confirmation-env"), null, 0);
+    var sessions = context.getBean(ChatSpaceSessions.class);
+    sessions.remove(owner, space, new ChatSpaceSessions.Remove(session, null));
+    var preview = sessions.prepareDelete(owner, space, session);
+    var initial = new ChatSpaceSessions.ConfirmedDelete(session, preview.confirmation());
+    assertEquals(
+        "TRASH_CONFIRMATION_REQUIRED",
+        assertThrows(DomainException.class, () -> sessions.deletePermanently(other, space, initial))
+            .reason());
+    jdbc.sql("update harness_session set title = 'Changed' where id = :id")
+        .param("id", session)
+        .update();
+    assertEquals(
+        "TRASH_CONFIRMATION_REQUIRED",
+        assertThrows(DomainException.class, () -> sessions.deletePermanently(owner, space, initial))
+            .reason());
+    var next =
+        new ChatSpaceSessions.ConfirmedDelete(
+            session, sessions.prepareDelete(owner, space, session).confirmation());
+    spaces.putMember(other, space, owner, Role.MEMBER);
+    assertEquals(
+        "CHAT_SPACE_OWNER_REQUIRED",
+        assertThrows(DomainException.class, () -> sessions.deletePermanently(owner, space, next))
+            .reason());
+    spaces.putMember(other, space, owner, Role.OWNER);
+    assertEquals(
+        "TRASH_CONFIRMATION_REQUIRED",
+        assertThrows(DomainException.class, () -> sessions.deletePermanently(owner, space, next))
+            .reason());
+    assertTrue(hasSession(session));
   }
 
   private static List<Map.Entry<UUID, Integer>> sessionPositions(
@@ -2315,21 +2483,16 @@ class ChatSpacePostgresIntegrationTest {
     spaces.putMember(owner, space, member, Role.MEMBER);
 
     var root =
-        directory.createGroup(owner, space, new ChatSpaceDirectory.CreateGroup(null, "Root", 0));
-    long unchangedVersion =
-        directory.renameGroup(owner, space, root.group().id(), "Root", root.treeVersion());
-    assertEquals(root.treeVersion(), unchangedVersion);
-    long rootVersion =
-        directory.renameGroup(owner, space, root.group().id(), "Renamed root", unchangedVersion);
+        directory.createGroup(owner, space, new ChatSpaceDirectory.CreateGroup(null, "Root"));
+    directory.renameGroup(owner, space, new ChatSpaceDirectory.Rename(root.id(), "Root", "Root"));
+    directory.renameGroup(
+        owner, space, new ChatSpaceDirectory.Rename(root.id(), "Renamed root", "Root"));
     var child =
         directory.createGroup(
-            member,
-            space,
-            new ChatSpaceDirectory.CreateGroup(root.group().id(), "Child", rootVersion));
+            member, space, new ChatSpaceDirectory.CreateGroup(root.id(), "Child"));
     var foreign =
         directory.createGroup(
-            owner, foreignSpace, new ChatSpaceDirectory.CreateGroup(null, "Foreign", 0));
-    long treeVersion = child.treeVersion();
+            owner, foreignSpace, new ChatSpaceDirectory.CreateGroup(null, "Foreign"));
 
     for (String invalidName : List.of(" ", "bad\nname", "x".repeat(257))) {
       assertDomainFailure(
@@ -2337,83 +2500,78 @@ class ChatSpacePostgresIntegrationTest {
           "name",
           () ->
               directory.createGroup(
-                  owner,
-                  space,
-                  new ChatSpaceDirectory.CreateGroup(null, invalidName, treeVersion)));
+                  owner, space, new ChatSpaceDirectory.CreateGroup(null, invalidName)));
     }
     assertDomainFailure(
         DomainErrorCode.DUPLICATE,
         "chat-space-group",
         () ->
             directory.createGroup(
-                owner,
-                space,
-                new ChatSpaceDirectory.CreateGroup(root.group().id(), "Child", treeVersion)));
+                owner, space, new ChatSpaceDirectory.CreateGroup(root.id(), "Child")));
     for (Executable foreignPath :
         List.<Executable>of(
             () ->
                 directory.createGroup(
-                    owner,
-                    space,
-                    new ChatSpaceDirectory.CreateGroup(
-                        foreign.group().id(), "Invalid", treeVersion)),
+                    owner, space, new ChatSpaceDirectory.CreateGroup(foreign.id(), "Invalid")),
             () ->
                 directory.moveGroup(
-                    owner, space, child.group().id(), foreign.group().id(), 0, treeVersion))) {
+                    owner,
+                    space,
+                    new ChatSpaceDirectory.Move(
+                        child.id(), foreign.id(), root.id(), null, null)))) {
       assertDomainFailure(DomainErrorCode.NOT_FOUND, "chat-space-group", foreignPath);
     }
 
     DomainException stale =
         assertDomainFailure(
-            DomainErrorCode.VERSION_CONFLICT,
-            "chat-space-tree",
-            () -> directory.renameGroup(owner, space, root.group().id(), "Stale", 0));
-    assertEquals(0L, stale.expectedVersion());
-    assertEquals(treeVersion, stale.actualVersion());
+            DomainErrorCode.CONFLICT,
+            null,
+            () ->
+                directory.renameGroup(
+                    owner, space, new ChatSpaceDirectory.Rename(root.id(), "Stale", "Root")));
+    assertEquals("DIRECTORY_CHANGED", stale.reason());
     DomainException strangerDenied =
         assertDomainFailure(
             DomainErrorCode.NOT_FOUND,
             null,
             () ->
                 directory.createGroup(
-                    stranger,
-                    space,
-                    new ChatSpaceDirectory.CreateGroup(null, "Denied", treeVersion)));
+                    stranger, space, new ChatSpaceDirectory.CreateGroup(null, "Denied")));
     assertEquals("RESOURCE_NOT_FOUND", strangerDenied.reason());
-    assertEquals(treeVersion, spaces.requireMember(owner, space).treeVersion());
     assertEquals(2, directory.list(owner, space).groups().size());
 
     DomainException parentNotEmpty =
         assertDomainFailure(
-            DomainErrorCode.CONFLICT,
-            null,
-            () -> directory.deleteGroup(owner, space, root.group().id(), treeVersion));
+            DomainErrorCode.CONFLICT, null, () -> directory.deleteGroup(owner, space, root.id()));
     assertEquals("GROUP_NOT_EMPTY", parentNotEmpty.reason());
-    assertEquals(treeVersion, spaces.requireMember(owner, space).treeVersion());
 
-    UUID placed =
-        placeSession(space, owner, environment(owner, "scope-env"), child.group().id(), 0);
+    UUID placed = placeSession(space, owner, environment(owner, "scope-env"), child.id(), 0);
     DomainException childNotEmpty =
         assertDomainFailure(
-            DomainErrorCode.CONFLICT,
-            null,
-            () -> directory.deleteGroup(owner, space, child.group().id(), treeVersion));
+            DomainErrorCode.CONFLICT, null, () -> directory.deleteGroup(owner, space, child.id()));
     assertEquals("GROUP_NOT_EMPTY", childNotEmpty.reason());
-    assertEquals(treeVersion, spaces.requireMember(owner, space).treeVersion());
     assertDomainFailure(
         DomainErrorCode.NOT_FOUND,
         "chat-space-group",
-        () -> directory.moveSession(owner, space, placed, foreign.group().id(), 0, treeVersion));
+        () ->
+            directory.moveSession(
+                owner,
+                space,
+                new ChatSpaceDirectory.Move(placed, foreign.id(), child.id(), null, null)));
     assertDomainFailure(
-        DomainErrorCode.VALIDATION,
-        "position",
-        () -> directory.moveSession(owner, space, placed, root.group().id(), 2, treeVersion));
-    assertEquals(treeVersion, spaces.requireMember(owner, space).treeVersion());
-    assertEquals(child.group().id(), directory.list(owner, space).sessions().getFirst().groupId());
+        DomainErrorCode.CONFLICT,
+        null,
+        () ->
+            directory.moveSession(
+                owner,
+                space,
+                new ChatSpaceDirectory.Move(placed, root.id(), child.id(), placed, null)));
+    assertEquals(child.id(), directory.list(owner, space).sessions().getFirst().groupId());
 
-    long moved = directory.moveSession(owner, space, placed, root.group().id(), 0, treeVersion);
-    assertEquals(moved + 1, directory.deleteGroup(owner, space, child.group().id(), moved));
-    assertEquals(root.group().id(), directory.list(member, space).groups().getFirst().id());
+    directory.moveSession(
+        owner, space, new ChatSpaceDirectory.Move(placed, root.id(), child.id(), null, null));
+    directory.deleteGroup(owner, space, child.id());
+    assertEquals(root.id(), directory.list(member, space).groups().getFirst().id());
   }
 
   private static DomainException assertDomainFailure(
@@ -2481,7 +2639,7 @@ class ChatSpacePostgresIntegrationTest {
         values ('EXISTING',:space, :position, :session, :environment, '/pinned', :actor, :group)
         """)
         .param("space", space)
-        .param("group", group)
+        .param("group", ChatSpaceGroups.resolve(jdbc, space, group))
         .param("position", position)
         .param("session", session)
         .param("environment", environment)

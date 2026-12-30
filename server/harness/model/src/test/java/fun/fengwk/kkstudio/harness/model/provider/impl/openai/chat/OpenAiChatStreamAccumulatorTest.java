@@ -36,6 +36,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamHandler;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderThinkingBlock;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCall;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCallBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderStreamBridge;
@@ -74,8 +75,8 @@ class OpenAiChatStreamAccumulatorTest {
             new ModelCallTimeoutPolicy(Duration.ofSeconds(30), Duration.ofSeconds(10)));
     modelDesc =
         new ModelDescriptor(
-            "openai",
-            "gpt-4o",
+            9007199254740997L,
+            9007199254741011L,
             "gpt-4o",
             Set.of(ModelInputModality.TEXT),
             true,
@@ -708,6 +709,39 @@ class OpenAiChatStreamAccumulatorTest {
     assertEquals("fn_1", completion.response().toolCalls().get(0).id());
     assertEquals(
         "fn_1", ((ProviderToolCallBlock) completion.response().blocks().get(0)).toolCall().id());
+  }
+
+  @Test
+  void repeatsToolTypeWithoutDuplicatingOrDroppingFragments() {
+    OpenAiChatStreamAccumulator accumulator =
+        new OpenAiChatStreamAccumulator(request, descriptor, bridge);
+    accumulator.handleData(
+        """
+        {"id":"response_1","service_tier":"default","choices":[{"delta":{"tool_calls":[
+        {"index":3,"id":"call_","type":"function","function":{"name":"look","arguments":"{"}},
+        {"index":3,"id":"1","type":"function","function":{"name":"up","arguments":" "}}
+        ]}}]}
+        """);
+    accumulator.handleData(
+        """
+        {"id":" ","service_tier":"","choices":[{"delta":{"tool_calls":[
+        {"index":3,"type":"function","function":{"arguments":"}"}}
+        ]},"finish_reason":"tool_calls"}]}
+        """);
+    accumulator.handleData(
+        "{\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":5,\"total_tokens\":15}}");
+    accumulator.handleData("[DONE]");
+
+    var response = accumulator.finish().response();
+    assertEquals("response_1", response.requestId());
+    assertEquals("default", response.serviceTier());
+    assertEquals(List.of(new ProviderToolCall("call_1", "lookup", "{ }")), response.toolCalls());
+    assertEquals(
+        List.of(
+            new ProviderStreamEvent.ToolCallDelta(0, "call_", "look", "{"),
+            new ProviderStreamEvent.ToolCallDelta(0, "call_1", "lookup", " "),
+            new ProviderStreamEvent.ToolCallDelta(0, null, null, "}")),
+        recordedEvents);
   }
 
   /** 测试意图：builder 建立后的 identity-only 片段只累积 id，不得因缺少 function 触发 NPE；明确 null 与标量 function 则是非法响应。 */
@@ -1427,7 +1461,14 @@ class OpenAiChatStreamAccumulatorTest {
             new ModelCallTimeoutPolicy(Duration.ofSeconds(30), Duration.ofSeconds(10)));
     ModelDescriptor cacheModel =
         new ModelDescriptor(
-            "openai", modelId, modelId, Set.of(ModelInputModality.TEXT), true, true, false, false);
+            9007199254740997L,
+            9007199254741009L,
+            modelId,
+            Set.of(ModelInputModality.TEXT),
+            true,
+            true,
+            false,
+            false);
     ProviderRequest cacheRequest =
         new ProviderRequest(
             cacheModel,
@@ -1440,7 +1481,7 @@ class OpenAiChatStreamAccumulatorTest {
             List.of(),
             retention == PromptCacheRetention.NONE
                 ? ProviderCacheControl.none()
-                : ProviderCacheControl.session(retention, "session-key"));
+                : ProviderCacheControl.session(retention, 9007199254741042L));
     OpenAiChatStreamAccumulator accumulator =
         new OpenAiChatStreamAccumulator(cacheRequest, cacheDescriptor, bridge);
     accumulator.handleData("{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}");

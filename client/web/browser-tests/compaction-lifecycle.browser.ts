@@ -4,12 +4,12 @@ import { routeApplicationEvents } from './application-events-mux'
 import { expect, test } from './fixture'
 
 const HARNESS_URL = '/browser-tests/compaction-lifecycle-harness.html'
-const CHILD_ID = '00000000-0000-4000-8000-000000000010'
-const CUT_ID = '00000000-0000-4000-8000-000000000011'
-const ROOT_ID = '00000000-0000-4000-8000-000000000001'
-const SESSION_ID = '00000000-0000-4000-8000-000000000099'
-const TURN_START_ID = '00000000-0000-4000-8000-00000000000a'
-const CONTROL_ID = '00000000-0000-4000-8000-00000000000b'
+const CHILD_ID = '16'
+const CUT_ID = '17'
+const ROOT_ID = '1'
+const SESSION_ID = '153'
+const TURN_START_ID = '10'
+const CONTROL_ID = '11'
 
 function isChildThreadResource(resource: unknown): resource is { kind: 'thread'; id: string } {
   return resource != null
@@ -49,19 +49,19 @@ function branchSnapshot(stopped = false, updated = false): HarnessThreadSnapshot
       parentThreadId: ROOT_ID,
       name: 'main',
       sessionId: SESSION_ID,
-      headEntryId: stopped ? '00000000-0000-4000-8000-000000000018' : '00000000-0000-4000-8000-000000000017',
+      headEntryId: stopped ? '24' : '23',
       rootThreadId: ROOT_ID,
       yoloEnabled: false,
       version: stopped ? '8' : '7',
       status: stopped ? 'IDLE' : 'RUNNING',
       executionControl: stopped ? 'STOPPED' : 'RUNNABLE',
       branchSettings: {
-        agentId: '22222222-2222-4222-8222-222222222222',
+        agentId: '572699835996894754',
         agentName: 'coder',
         driver: 'builtin',
         execution: {
           driver: 'builtin',
-          settings: { modelId: '11111111-1111-4111-8111-111111111111', variant: 'high' },
+          settings: { modelId: '286349917998447377', variant: 'high' },
           modelName: 'gpt',
         },
         modelName: 'gpt',
@@ -72,23 +72,23 @@ function branchSnapshot(stopped = false, updated = false): HarnessThreadSnapshot
       updatedAt: 1767225600000,
     },
     entries: [
-      entry('00000000-0000-4000-8000-000000000012', 'TURN_START', { reason: 'INPUT' }, null),
-      entry('00000000-0000-4000-8000-000000000013', 'MESSAGE', {
+      entry('18', 'TURN_START', { reason: 'INPUT' }, null),
+      entry('19', 'MESSAGE', {
         message: { role: 'USER', contents: [{ type: 'text', text: 'Earlier context' }] },
-      }, '00000000-0000-4000-8000-000000000012'),
+      }, '18'),
       entry(CUT_ID, 'TURN_END', {
-        turnStartEntryId: '00000000-0000-4000-8000-000000000012',
+        turnStartEntryId: '18',
         outcome: 'COMPLETED',
         continueModel: true,
-      }, '00000000-0000-4000-8000-000000000013'),
+      }, '19'),
       entry(TURN_START_ID, 'TURN_START', { reason: 'COMPACTION_BRANCH_INPUT', controlId: CONTROL_ID }, CUT_ID),
-      entry('00000000-0000-4000-8000-000000000015', 'CUSTOM_MESSAGE', {
+      entry('21', 'CUSTOM_MESSAGE', {
         message: {
           role: 'USER',
           contents: [{ type: 'text', text: '[Compaction mode]\nSummarize the conversation.' }],
         },
       }, TURN_START_ID),
-      entry('00000000-0000-4000-8000-000000000016', 'MESSAGE', {
+      entry('22', 'MESSAGE', {
         message: { role: 'ASSISTANT', contents: [{ type: 'text', text: 'draft' }] },
         assistantMetadata: {
           stopReason: 'COMPLETE',
@@ -101,8 +101,8 @@ function branchSnapshot(stopped = false, updated = false): HarnessThreadSnapshot
             providerTotalTokens: 120,
           },
         },
-      }, '00000000-0000-4000-8000-000000000015', { currency: 'USD', amount: '0.0042', estimated: false }),
-      entry('00000000-0000-4000-8000-000000000017', 'MESSAGE', {
+      }, '21', { currency: 'USD', amount: '0.0042', estimated: false }),
+      entry('23', 'MESSAGE', {
         message: {
           role: 'TOOL',
           contents: [{
@@ -114,19 +114,19 @@ function branchSnapshot(stopped = false, updated = false): HarnessThreadSnapshot
             contents: [{ type: 'text', text: 'Tools are disabled in compaction mode.' }],
           }],
         },
-      }, '00000000-0000-4000-8000-000000000016'),
-      ...(stopped ? [entry('00000000-0000-4000-8000-000000000018', 'TURN_END', {
+      }, '22'),
+      ...(stopped ? [entry('24', 'TURN_END', {
         turnStartEntryId: TURN_START_ID,
         outcome: 'STOPPED',
         continueModel: false,
         reason: 'USER_STOP',
-      }, '00000000-0000-4000-8000-000000000017')] : []),
+      }, '23')] : []),
     ],
     queuedCommands: [],
     activeAssistantOutput: stopped ? null : {
-      generationId: '00000000-0000-4000-8000-000000000019',
+      generationId: '25',
       turnStartEntryId: TURN_START_ID,
-      requestHeadEntryId: '00000000-0000-4000-8000-000000000017',
+      requestHeadEntryId: '23',
       status: 'RUNNING',
       attempt: 1,
       sequence: updated ? '2' : '1',

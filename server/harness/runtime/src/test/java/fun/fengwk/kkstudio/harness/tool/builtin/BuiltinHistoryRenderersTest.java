@@ -65,7 +65,7 @@ class BuiltinHistoryRenderersTest {
         renderer.render(
             request(
                 "task",
-                "{\"title\":\"Review task\",\"subagent_type\":\"coder\",\"prompt\":\"fix bug\",\"maxTurns\":5,\"session_id\":\"00000000-0000-0000-0000-000000000000\"}")));
+                "{\"title\":\"Review task\",\"subagent_type\":\"coder\",\"prompt\":\"fix bug\",\"maxTurns\":5,\"session_id\":\"1\"}")));
 
     // subagent_type 缺失、空白、非文本
     assertEquals(Optional.empty(), renderer.render(request("task", "{}")));

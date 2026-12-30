@@ -15,7 +15,7 @@ async function mockServer(page: Page, initial: typeof admin | null = admin) {
   let writes = 0
   const providers: ProviderDTO[] = []
   const agents: AgentDTO[] = []
-  const environments: EnvironmentDTO[] = [testEnvironment({ id: '00000000-0000-4000-8000-000000000003', name: 'Build host', status: 'READY' })]
+  const environments: EnvironmentDTO[] = [testEnvironment({ id: '3', name: 'Build host', status: 'READY' })]
   const sockets: WebSocketRoute[] = []
   await page.addInitScript(() => localStorage.setItem('kk-studio.locale', 'zh-CN'))
   await page.routeWebSocket(APPLICATION_EVENTS_WEBSOCKET_URL, (socket) => {
@@ -42,7 +42,7 @@ async function mockServer(page: Page, initial: typeof admin | null = admin) {
       if (req.method() === 'GET') return route.fulfill({ json: providers })
       const body = req.postDataJSON() as ProviderCreateDTO
       const provider: ProviderDTO = { ...body, credential: { configured: body.credential?.operation === 'SET' },
-        id: '00000000-0000-4000-8000-000000000001', version: '1', createdAt: 0, updatedAt: 0,
+        id: '1', version: '1', createdAt: 0, updatedAt: 0,
         modelHttpRetryStatusCodes: body.modelHttpRetryStatusCodes ?? null,
         modelCallTimeoutMillis: '1800000', modelCallIdleTimeoutMillis: '120000' }
       providers.push(provider)
@@ -52,14 +52,14 @@ async function mockServer(page: Page, initial: typeof admin | null = admin) {
     if (path === '/api/platform/agents') {
       if (req.method() === 'GET') return route.fulfill({ json: agents })
       const body = req.postDataJSON() as AgentCreateDTO
-      const agent: AgentDTO = { ...body, id: '00000000-0000-4000-8000-000000000002', sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0 }
+      const agent: AgentDTO = { ...body, id: '2', sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0 }
       agents.push(agent)
       return route.fulfill({ json: agent })
     }
     if (path === '/api/platform/environments') {
       if (req.method() === 'GET') return route.fulfill({ json: environments })
       const body = req.postDataJSON() as EnvironmentCreateDTO
-      const card = testEnvironment({ id: '00000000-0000-4000-8000-000000000004', name: body.name, note: body.note,
+      const card = testEnvironment({ id: '4', name: body.name, note: body.note,
         daemonConfig: body.daemonConfig, status: 'OFFLINE' })
       environments.push(card)
       return route.fulfill({ json: card })

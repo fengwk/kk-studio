@@ -2,14 +2,10 @@ package fun.fengwk.kkstudio.ide.cluster;
 
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeChangeDirectoryDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeCloseViewDTO;
-import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeManagedWindowDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewBindingDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
-
-import java.util.List;
-import java.util.UUID;
 
 /** Typed IDE commands carried by authenticated node RPC. */
 public final class IdeNodeRpc {
@@ -31,13 +27,6 @@ public final class IdeNodeRpc {
           EnvironmentIdeViewDTO.class,
           METADATA_REQUEST_BYTES,
           METADATA_RESPONSE_BYTES);
-  public static final NodeRpc.Procedure<ListWindows, WindowList> LIST_WINDOWS =
-      new NodeRpc.Procedure<>(
-          "ide.list-windows",
-          ListWindows.class,
-          WindowList.class,
-          METADATA_REQUEST_BYTES,
-          METADATA_RESPONSE_BYTES);
   public static final NodeRpc.Procedure<BindingCommand, Empty> COLLAPSE_MOBILE =
       new NodeRpc.Procedure<>(
           "ide.collapse-mobile",
@@ -56,26 +45,22 @@ public final class IdeNodeRpc {
   private IdeNodeRpc() {}
 
   public record OpenView(
-      UUID environmentId, String viewId, IdeOpenViewCommand command, StudioPrincipal principal) {}
+      Long environmentId, String viewId, IdeOpenViewCommand command, StudioPrincipal principal) {}
 
   public record ChangeDirectory(
-      UUID environmentId,
+      Long environmentId,
       String viewId,
       EnvironmentIdeChangeDirectoryDTO command,
       StudioPrincipal principal) {}
 
-  public record ListWindows(UUID environmentId, UUID principalUserId) {}
-
-  public record WindowList(List<EnvironmentIdeManagedWindowDTO> windows) {}
-
   public record BindingCommand(
-      UUID environmentId,
+      Long environmentId,
       String viewId,
       EnvironmentIdeViewBindingDTO command,
       StudioPrincipal principal) {}
 
   public record CloseView(
-      UUID environmentId,
+      Long environmentId,
       String viewId,
       EnvironmentIdeCloseViewDTO command,
       StudioPrincipal principal) {}

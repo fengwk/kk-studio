@@ -128,10 +128,10 @@ func TestProductionEnvironmentPreparationUsesResourceDeltas(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := config.LSPServerConfig{ID: "text", Command: []string{executable}, Extensions: []string{".txt"}}
+	server := lsp.ServerConfig{ID: "text", Command: []string{executable}, Extensions: []string{".txt"}}
 	proxyA, proxyB := "http://127.0.0.1:8081", "http://127.0.0.1:8082"
 	previous := config.DaemonConfig{BashExecutable: &executable, ProxyURL: &proxyA}
-	lspSettings := &lspConfigurationState{servers: []config.LSPServerConfig{server}}
+	lspSettings := &lspConfigurationState{servers: []lsp.ServerConfig{server}}
 	environment := []string{"KK_SAMPLE=initial"}
 	load := func(context.Context, string) ([]string, error) { return environment, nil }
 	if _, err := prepareLoginEnvironment(context.Background(), &previous, load); err != nil {
@@ -211,7 +211,7 @@ func TestProductionEnvironmentPreparationUsesResourceDeltas(t *testing.T) {
 	// Capability changes are independent from foundation resource preparation.
 	candidate = cloneProductionConfig(previous)
 	lspSettings.mu.Lock()
-	lspSettings.servers = []config.LSPServerConfig{{ID: "text", Command: []string{executable}, Extensions: []string{".md"}}}
+	lspSettings.servers = []lsp.ServerConfig{{ID: "text", Command: []string{executable}, Extensions: []string{".md"}}}
 	lspSettings.mu.Unlock()
 	prepared, err = prepare(context.Background(), candidate, &previous)
 	if err != nil {

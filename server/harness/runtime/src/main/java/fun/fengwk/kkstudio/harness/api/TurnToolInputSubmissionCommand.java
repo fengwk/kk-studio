@@ -7,22 +7,34 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * An immutable answer scoped to the single trusted UUID actorId and turn; {@code questionId} is the
- * tool invocation UUID. A declined submission must not carry answers. Questionnaire coverage is
+ * An immutable answer scoped to the single trusted numeric actorId and turn; {@code questionId} is
+ * the tool invocation ID. A declined submission must not carry answers. Questionnaire coverage is
  * only checked by the runtime against the frozen questionnaire; null inner lists are preserved for
  * unanswered questions. Retries with the same {@code submissionId} and {@code actorId} must carry
  * the same answers.
  */
 public record TurnToolInputSubmissionCommand(
-    UUID threadId,
-    UUID actorId,
-    UUID controlId,
-    UUID questionId,
+    Long threadId,
+    Long actorId,
+    Long controlId,
+    Long questionId,
     UUID submissionId,
     boolean declined,
     List<List<String>> answers) {
 
   public TurnToolInputSubmissionCommand {
+    if (threadId != null && threadId <= 0) {
+      throw new IllegalArgumentException("threadId must be positive");
+    }
+    if (actorId != null && actorId <= 0) {
+      throw new IllegalArgumentException("actorId must be positive");
+    }
+    if (controlId != null && controlId <= 0) {
+      throw new IllegalArgumentException("controlId must be positive");
+    }
+    if (questionId != null && questionId <= 0) {
+      throw new IllegalArgumentException("questionId must be positive");
+    }
     Objects.requireNonNull(threadId, "threadId");
     Objects.requireNonNull(actorId, "actorId");
     Objects.requireNonNull(controlId, "controlId");

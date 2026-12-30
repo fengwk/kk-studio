@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { EntryType } from '@/shared/api/contracts/ai-runtime'
 import { createBuiltinExecution } from '@/shared/api/contracts/ai-runtime'
 
-const MODEL_ID = '11111111-1111-4111-8111-111111111111'
+const MODEL_ID = '286349917998447377'
 import { setLocale } from '@/shared/i18n'
 import { buildThreadTimeline, overlayThreadTimeline, prepareThreadTimeline } from '@/features/thread/runtime/thread-timeline/thread-timeline-builder'
 import { parseApproval } from '@/features/thread/runtime/thread-timeline/approval-parsing'
@@ -70,7 +70,7 @@ describe('thread timeline edge branches', () => {
                 },
                 {
                   type: 'resource',
-                  uri: 'blob-upload:00000000-0000-4000-8000-000000000001',
+                  uri: 'blob-upload:1',
                   mediaType: 'application/pdf',
                   name: 'a.pdf',
                 },
@@ -227,7 +227,7 @@ describe('thread timeline edge branches', () => {
   })
 
   it('preserves pure and mixed resource order from queued commands to durable dialogue contents', () => {
-    const blobId = '00a00000-0000-4000-8000-000000000001'
+    const blobId = '10485760000000001'
     const contents = [
       { type: 'text', text: 'before' },
       { type: 'resource', blobId, name: 'asset.png', mediaType: 'image/png' },
@@ -254,7 +254,7 @@ describe('thread timeline edge branches', () => {
   })
 
   it('preserves pure and mixed temp_file order from queued commands to durable dialogue contents', () => {
-    const receiptId = '00a00000-0000-4000-8000-000000000001'
+    const receiptId = '10485760000000001'
     const contents = [
       { type: 'text', text: 'before' },
       { type: 'temp_file', receiptId, name: 'asset.png', relativePath: '.kk-studio/temp/a/asset.png' },
@@ -281,7 +281,7 @@ describe('thread timeline edge branches', () => {
   })
 
   it('projects durable blob resources from lowercase runtime message contents', () => {
-    const blobId = '0fb32eb4-2635-46ed-8e2e-4a4c3f5e1d01'
+    const blobId = '263482831341102337'
     const timeline = buildThreadTimeline(
       [
         entry(

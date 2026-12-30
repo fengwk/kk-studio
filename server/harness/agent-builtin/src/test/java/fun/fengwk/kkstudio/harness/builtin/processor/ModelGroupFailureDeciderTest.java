@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.builtin.processor;
 
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import org.junit.jupiter.api.Test;
@@ -22,14 +23,14 @@ class ModelGroupFailureDeciderTest {
 
   private static final ModelGroupExecution GROUP =
       new ModelGroupExecution(
-          "group",
+          id(201),
           1L,
           List.of(
               new ModelGroupMemberExecution(
                   ProviderType.OPENAI,
                   new ModelDescriptor(
-                      "provider",
-                      "model",
+                      id(301),
+                      id(102),
                       "model",
                       Set.of(ModelInputModality.TEXT),
                       true,

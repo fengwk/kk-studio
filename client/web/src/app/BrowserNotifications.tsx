@@ -17,7 +17,8 @@ export function BrowserNotifications() {
     if (!user || expired) return
     let interactionsGen = 0
     let interactionsBaselineReady = false
-    let since = Infinity
+    let since = 0
+    let cursor: string | null = null
     let seen = new Set<string>()
     let queue = Promise.resolve()
     let executionsGen = 0
@@ -38,7 +39,8 @@ export function BrowserNotifications() {
     const invalidateInteractions = () => {
       interactionsGen++
       interactionsBaselineReady = false
-      since = Infinity
+      since = 0
+      cursor = null
       seen = new Set()
     }
     const invalidateExecutions = () => {
@@ -80,23 +82,30 @@ export function BrowserNotifications() {
       queue = queue.then(async () => {
         if (epoch !== interactionsGen || !notificationEnabled(user.id)) return
         const isBaseline = baseline || !interactionsBaselineReady
-        const [page, threads] = await Promise.all([
-          interactionService.listInteractions(null, null, 100),
-          threadsRead(),
+        const active = () => epoch === interactionsGen && notificationEnabled(user.id)
+        const [firstPage, threads] = await Promise.all([
+          interactionService.listInteractions(null, cursor, 100), threadsRead(),
         ])
-        if (epoch !== interactionsGen || !notificationEnabled(user.id)) return
-        const fresh = isBaseline ? [] : newNotificationInteractions(seen, page.items, threads, user.id, since)
-        if (isBaseline) {
-          since = page.nextCursor ? Infinity : Math.max(0, ...page.items.map(item => item.createdAt))
-          interactionsBaselineReady = true
+        let page = firstPage
+        // The server returns oldest first. Retain the last full-page cursor so
+        // later events reread only the tail, not the entire pending backlog.
+        while (active()) {
+          const fresh = isBaseline ? [] : newNotificationInteractions(seen, page.items, threads, user.id, since)
+          if (isBaseline) since = Math.max(since, ...page.items.map(item => item.createdAt))
+          page.items.forEach(item => seen.add(interactionIdentity(item)))
+          for (const { item, thread } of fresh) {
+            if (!active()) return
+            await showBrowserNotification(user.id, interactionIdentity(item), thread.name,
+              item.type === 'APPROVAL' ? `${t('settings.notifications.approval')}: ${item.toolName}` : t('settings.notifications.question'),
+              () => { void navigate(`/spaces/${encodeURIComponent(thread.chatSpaceId)}?thread=${encodeURIComponent(thread.threadId)}`) })
+          }
+          if (!active()) return
+          if (!page.nextCursor || page.nextCursor === cursor) break
+          cursor = page.nextCursor
+          seen.clear()
+          page = await interactionService.listInteractions(null, cursor, 100)
         }
-        page.items.forEach(item => seen.add(interactionIdentity(item)))
-        for (const { item, thread } of fresh) {
-          if (epoch !== interactionsGen || !notificationEnabled(user.id)) return
-          await showBrowserNotification(user.id, interactionIdentity(item), thread.name,
-            item.type === 'APPROVAL' ? `${t('settings.notifications.approval')}: ${item.toolName}` : t('settings.notifications.question'),
-            () => { void navigate(`/spaces/${encodeURIComponent(thread.chatSpaceId)}?thread=${encodeURIComponent(thread.threadId)}`) })
-        }
+        if (active()) interactionsBaselineReady = true
       }).catch(error => {
         if (epoch === interactionsGen) invalidateInteractions()
         console.error('Browser notification refresh failed', error)

@@ -13,17 +13,17 @@
  * <p>客户端帧（严格 JSON，字段集精确）：
  *
  * <pre>{@code
- * {"type":"subscribe","resource":{"kind":"thread"|"thread-tree"|"chat-space","id":"<canonical UUID>"}}
- * {"type":"subscribe","resource":{"kind":"thread","id":"<canonical UUID>"},"afterEntryId":"<canonical UUID>"}
- * {"type":"subscribe","resource":{"kind":"chat-space-tree","id":"<canonical UUID>"},"subscriptionId":"<canonical decimal>"}
- * {"type":"subscribe","resource":{"kind":"thread-tree","id":"<canonical UUID>"},"afterTreeCursor":"<lowercase SHA-256 hex>"}
+ * {"type":"subscribe","resource":{"kind":"thread"|"thread-tree"|"chat-space"|"chat-space-trash","id":"<positive decimal>"}}
+ * {"type":"subscribe","resource":{"kind":"thread","id":"<positive decimal>"},"afterEntryId":"<positive decimal>"}
+ * {"type":"subscribe","resource":{"kind":"chat-space-tree","id":"<positive decimal>"},"subscriptionId":"<canonical UUID>"}
+ * {"type":"subscribe","resource":{"kind":"thread-tree","id":"<positive decimal>"},"afterTreeCursor":"<lowercase SHA-256 hex>"}
  * {"type":"subscribe","resource":{"kind":"actor-threads"|"interactions"|"environments"|"chat-spaces"}}
  * {"type":"unsubscribe","resource":{...}}
- * {"type":"refresh","resource":{"kind":"thread"|"thread-tree","id":"<canonical UUID>"}}
- * {"type":"ide-use","browserSessionId":"<canonical UUID>","revision":"<positive decimal>","publicKey":"<base64url>","views":[{"environmentId":"<canonical UUID>","viewId":"<canonical UUID>","claimId":"<canonical UUID>","bindingEpoch":"<positive decimal>"}]}
- * {"type":"file-grant","mode":"upload","requestId":"<canonical UUID>","chatSpaceId":"<canonical UUID>","publicKey":"<base64url>","environmentId":"<canonical UUID>","cwd":"<string>","operationId":"<canonical UUID>","sessionId":"<canonical UUID>","threadId":"<canonical UUID>"}
- * {"type":"file-grant","mode":"read","requestId":"<canonical UUID>","chatSpaceId":"<canonical UUID>","publicKey":"<base64url>","operationId":"<canonical UUID>","receiptId":"<canonical UUID>"}
- * {"type":"p2p-offer","signalId":"<canonical UUID>","environmentId":"<canonical UUID>","daemonInstanceId":"<canonical UUID>","publicKey":"<base64url>","offer":"<SDP>"}
+ * {"type":"refresh","resource":{"kind":"thread"|"thread-tree","id":"<positive decimal>"}}
+ * {"type":"ide-use","browserSessionId":"<canonical UUID>","revision":"<positive decimal>","publicKey":"<base64url>","views":[{"environmentId":"<positive decimal>","viewId":"<canonical UUID>","claimId":"<canonical UUID>","bindingEpoch":"<positive decimal>"}]}
+ * {"type":"file-grant","mode":"upload","requestId":"<canonical UUID>","chatSpaceId":"<positive decimal>","publicKey":"<base64url>","environmentId":"<positive decimal>","cwd":"<string>","operationId":"<canonical UUID>","sessionId":"<positive decimal>","threadId":"<positive decimal>"}
+ * {"type":"file-grant","mode":"read","requestId":"<canonical UUID>","chatSpaceId":"<positive decimal>","publicKey":"<base64url>","operationId":"<canonical UUID>","receiptId":"<positive decimal>"}
+ * {"type":"p2p-offer","signalId":"<canonical UUID>","environmentId":"<positive decimal>","daemonInstanceId":"<canonical UUID>","publicKey":"<base64url>","offer":"<SDP>"}
  * }</pre>
  *
  * <p>{@code ide-use} 至多 64 项，viewId 唯一。已绑定项精确包含示例中的四个字段；pending 项把 bindingEpoch 换成 action 与该动作的输入：
@@ -41,11 +41,11 @@
  * {"type":"subscribed","resource":{...},"cursor":"<resource cursor>"}
  * {"type":"event","resource":{...},"name":"snapshot"|"delta"|"realtime"|"changed","data":{...},"cursor"?:"<thread-tree cursor>"}
  * {"type":"resync","resource":{...}}
- * {"type":"snapshot-ref","resource":{"kind":"thread","id":"<canonical UUID>"},"version":"<canonical decimal>"}
- * {"type":"snapshot-ref","resource":{"kind":"thread-tree","id":"<canonical UUID>"}}
+ * {"type":"snapshot-ref","resource":{"kind":"thread","id":"<positive decimal>"},"version":"<canonical decimal>"}
+ * {"type":"snapshot-ref","resource":{"kind":"thread-tree","id":"<positive decimal>"}}
  * {"type":"heartbeat"}
  * {"type":"ide-use-accepted","revision":"<positive decimal>","intents":[{"viewId":"<canonical UUID>","claimId":"<canonical UUID>","intentRevision":"<positive decimal>"}]}
- * {"type":"file-grant-result","requestId":"<canonical UUID>","grant":{"environmentId":"<canonical UUID>","daemonInstanceId":"<string>","daemonPublicKey":"<base64url>","p2p":null|{"stunUrls":["<string>"]}}}
+ * {"type":"file-grant-result","requestId":"<canonical UUID>","grant":{"environmentId":"<positive decimal>","daemonInstanceId":"<string>","daemonPublicKey":"<base64url>","p2p":null|{"stunUrls":["<string>"]}}}
  * {"type":"file-grant-result","requestId":"<canonical UUID>","status":"DENIED"|"OFFLINE"|"EXPIRED"|"UNAVAILABLE"|"INVALID_METADATA"|"FAILED"}
  * {"type":"p2p-answer","signalId":"<canonical UUID>","answer":"<SDP>"}
  * {"type":"p2p-answer","signalId":"<canonical UUID>","failure":"<string>"}
@@ -56,12 +56,14 @@
  * environments、chat-space、chat-spaces）固定为 {@code 0}；thread-tree cursor 是 actor-visible 完整 DTO 列表的
  * canonical JSON SHA-256 lowercase hex。Thread 为 snapshot|realtime，提示型资源为 changed，两种树为
  * snapshot|delta。 仅 thread-tree 的事件携带 cursor。actor-threads、environments、chat-space、chat-spaces 的
- * changed data 为 {@code {}}， interactions 的 changed data 为 {@code {"rootThreadId":"<canonical
- * UUID>"}}。
+ * changed data 为 {@code {}}， interactions 的 changed data 为 {@code {"rootThreadId":"<positive
+ * decimal>"}}。
  *
  * <p>thread-tree 的缓存恢复从同一 actor/资源的精确基线派生聚合 delta；未知或已淘汰的基线返回 {@code resync}。 snapshot data 为
  * {@code {nodes:[HarnessThreadTreeNodeDTO]}}；delta data 为 {@code
  * {fromCursor,nodes,removedThreadIds}}。
+ *
+ * <p>chat-space-trash 仅允许当前 Owner 订阅，changed 只提示回读，不带条目；失去资格返回 RESOURCE_NOT_FOUND。
  *
  * <p>chat-space-tree 的 subscribe 必带本地订阅身份 {@code subscriptionId}，服务端的
  * subscribed、event、snapshot-ref、 resync 和订阅错误原样回传该身份，不带 cursor。每次订阅先注册监听，再读当前快照 {@code

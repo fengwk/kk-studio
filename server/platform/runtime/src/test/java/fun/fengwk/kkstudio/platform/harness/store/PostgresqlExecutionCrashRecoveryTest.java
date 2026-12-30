@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
+import static fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessStoreFixture.nextFixtureId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -68,11 +69,11 @@ class PostgresqlExecutionCrashRecoveryTest {
   void sigkilledOwnerIsRecoveredBySecondJvmAndRemoteStaysUnconfirmed() throws Exception {
     HarnessStore store = PostgresqlHarnessStoreFixture.resetAndCreate();
     StoreTestSupport.TurnBaseline turn = StoreTestSupport.seedTurnBaseline(store);
-    UUID executionId = UUID.randomUUID();
-    UUID remoteExecutionId = UUID.randomUUID();
-    UUID invocationId = UUID.randomUUID();
+    Long executionId = nextFixtureId();
+    Long remoteExecutionId = nextFixtureId();
+    Long invocationId = nextFixtureId();
     UUID ownerLeaseToken = UUID.randomUUID();
-    UUID environmentId = UUID.randomUUID();
+    Long environmentId = nextFixtureId();
     Path journalDirectory = tempDirectory.resolve("execution-journal");
     Path readyFile = tempDirectory.resolve("writer.ready");
     Path configFile =
@@ -183,7 +184,7 @@ class PostgresqlExecutionCrashRecoveryTest {
 
   /** writer 崩溃前可观察的状态：PREPARED 已落盘、退出事实已提交且未确认，且只有本地执行写过 journal。 */
   private static void assertCrashedPreState(
-      HarnessStore store, UUID executionId, UUID threadId, Path journalDirectory)
+      HarnessStore store, Long executionId, Long threadId, Path journalDirectory)
       throws IOException {
     ExecutionExitFact registered = fact(store, executionId);
     assertEquals(ExecutionExitState.UNCONFIRMED, registered.state());
@@ -200,10 +201,10 @@ class PostgresqlExecutionCrashRecoveryTest {
   /** REMOTE 只登记数据库事实：同 Thread / invocation / attempt / lease 的精确身份，且绝不写 PREPARED。 */
   private static void registerRemote(
       HarnessStore store,
-      UUID remoteExecutionId,
-      UUID parentExecutionId,
-      UUID threadId,
-      UUID invocationId,
+      Long remoteExecutionId,
+      Long parentExecutionId,
+      Long threadId,
+      Long invocationId,
       UUID ownerLeaseToken,
       EnvironmentId environmentId) {
     PostgresqlHarnessStoreFixture.seedEnvironment(environmentId.value());
@@ -329,10 +330,10 @@ class PostgresqlExecutionCrashRecoveryTest {
   }
 
   private Path writeConfig(
-      UUID executionId,
-      UUID remoteExecutionId,
-      UUID threadId,
-      UUID invocationId,
+      Long executionId,
+      Long remoteExecutionId,
+      Long threadId,
+      Long invocationId,
       UUID ownerLeaseToken,
       Path journalDirectory)
       throws IOException {
@@ -361,10 +362,10 @@ class PostgresqlExecutionCrashRecoveryTest {
   /** 凭据只写进 0600 文件：子进程的命令行与日志里只有这个文件路径。 */
   private String configuration(
       DriverManagerDataSource dataSource,
-      UUID executionId,
-      UUID remoteExecutionId,
-      UUID threadId,
-      UUID invocationId,
+      Long executionId,
+      Long remoteExecutionId,
+      Long threadId,
+      Long invocationId,
       UUID ownerLeaseToken,
       Path journalDirectory) {
     StringBuilder config = new StringBuilder();
@@ -396,13 +397,13 @@ class PostgresqlExecutionCrashRecoveryTest {
     return classpath;
   }
 
-  private static ExecutionExitFact fact(HarnessStore store, UUID executionId) {
+  private static ExecutionExitFact fact(HarnessStore store, Long executionId) {
     return store
         .transaction(tx -> tx.exits().find(executionId))
         .orElseThrow(() -> new AssertionError("execution fact is missing: " + executionId));
   }
 
-  private static List<UUID> unconfirmedExecutions(HarnessStore store, UUID threadId) {
+  private static List<Long> unconfirmedExecutions(HarnessStore store, Long threadId) {
     return store.transaction(tx -> tx.exits().loadUnconfirmed(threadId)).stream()
         .map(ExecutionExitFact::executionId)
         .toList();

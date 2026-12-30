@@ -8,14 +8,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fengwk/kk-studio/environment/internal/config"
 	"github.com/fengwk/kk-studio/environment/internal/executionipc"
 )
 
 // Keeps an acquired generation alive until its calls release it.
 func TestFacade_GenerationSwap(t *testing.T) {
 	facade := NewFacade(&fakeSupervisor{}, PoolOptions{})
-	prepared, err := facade.Prepare([]config.LSPServerConfig{{ID: "go", Command: []string{"missing"}, Extensions: []string{".go"}}}, nil)
+	prepared, err := facade.Prepare([]ServerConfig{{ID: "go", Command: []string{"missing"}, Extensions: []string{".go"}}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +53,7 @@ func TestFacade_GenerationSwap(t *testing.T) {
 // Verifies publish swaps subsequent generation acquisitions while an old lease stays alive.
 func TestFacade_PublishRoutesGenerations(t *testing.T) {
 	facade := NewFacade(&fakeSupervisor{}, PoolOptions{})
-	first, err := facade.Prepare([]config.LSPServerConfig{{ID: "go", Command: []string{"missing-go"}, Extensions: []string{".go"}}}, nil)
+	first, err := facade.Prepare([]ServerConfig{{ID: "go", Command: []string{"missing-go"}, Extensions: []string{".go"}}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +63,7 @@ func TestFacade_PublishRoutesGenerations(t *testing.T) {
 	if oldLease != old.service || oldLease == nil {
 		t.Fatal("old generation did not provide its service")
 	}
-	second, err := facade.Prepare([]config.LSPServerConfig{{ID: "java", Command: []string{"missing-java"}, Extensions: []string{".java"}}}, nil)
+	second, err := facade.Prepare([]ServerConfig{{ID: "java", Command: []string{"missing-java"}, Extensions: []string{".java"}}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +103,7 @@ func TestQuery_CancelDuringGenerationRetirement(t *testing.T) {
 	defer openGate()
 	supervisor := &fakeSupervisor{blockMethod: "textDocument/definition", terminateGate: gate}
 	facade := NewFacade(supervisor, PoolOptions{ShutdownGrace: time.Millisecond})
-	if err := publishServers(t, facade, []config.LSPServerConfig{{ID: "go", Command: []string{executable}, Extensions: []string{".go"}}}); err != nil {
+	if err := publishServers(t, facade, []ServerConfig{{ID: "go", Command: []string{executable}, Extensions: []string{".go"}}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := facade.Query(t.Context(), executionipc.LSPWorkspaceSymbols, []string{source, "main"}); err != nil {
@@ -150,7 +149,7 @@ func TestQuery_CancelDuringGenerationRetirement(t *testing.T) {
 // Validates prepared-generation retirement and rejects duplicate configurations.
 func TestFacade_PreparedGenerationLifecycle(t *testing.T) {
 	facade := NewFacade(&fakeSupervisor{}, PoolOptions{})
-	if err := publishServers(t, facade, []config.LSPServerConfig{{ID: "same", Command: []string{"a"}}, {ID: "same", Command: []string{"b"}}}); err == nil || err.Error() != "duplicate lsp server id: same" {
+	if err := publishServers(t, facade, []ServerConfig{{ID: "same", Command: []string{"a"}}, {ID: "same", Command: []string{"b"}}}); err == nil || err.Error() != "duplicate lsp server id: same" {
 		t.Fatalf("duplicate configuration error = %v", err)
 	}
 	prepared, err := facade.Prepare(nil, nil)

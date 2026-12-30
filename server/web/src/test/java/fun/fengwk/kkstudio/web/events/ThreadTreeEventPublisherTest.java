@@ -17,13 +17,11 @@ import fun.fengwk.kkstudio.platform.harness.http.HarnessThreadService;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.UUID;
 
 class ThreadTreeEventPublisherTest {
-  private static final UUID ACTOR_ID = UUID.fromString("11111111-1111-1111-1111-111111111111");
-  private static final UUID OTHER_ACTOR_ID =
-      UUID.fromString("22222222-2222-2222-2222-222222222222");
-  private static final UUID ROOT = UUID.fromString("33333333-3333-3333-3333-333333333333");
+  private static final Long ACTOR_ID = 18764998447377L;
+  private static final Long OTHER_ACTOR_ID = 37529996894754L;
+  private static final Long ROOT = 56294995342131L;
   private static final StudioPrincipal ACTOR = new StudioPrincipal(ACTOR_ID, StudioRole.USER);
   private static final StudioPrincipal OTHER_ACTOR =
       new StudioPrincipal(OTHER_ACTOR_ID, StudioRole.USER);

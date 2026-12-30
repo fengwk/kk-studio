@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.tool.LexicalTargetPath;
+import fun.fengwk.kkstudio.harness.tool.LexicalTargetPath.PermissionTarget;
 import fun.fengwk.kkstudio.platform.settings.permission.PermissionAction;
 import fun.fengwk.kkstudio.platform.settings.permission.PermissionRule;
 
@@ -208,6 +209,29 @@ class PermissionEvaluatorTest {
   }
 
   @Test
+  void unixPathRulesPreserveLiteralBackslashesAndCase() {
+    ToolSettings rules =
+        settings(
+            Map.of(
+                WRITE,
+                List.of(
+                    new PermissionRule("/demo/labels\\\\draft/", PermissionAction.DENY),
+                    new PermissionRule("/C:/demo/Note.txt", PermissionAction.DENY))));
+    assertEquals(
+        PermissionAction.DENY, evaluateRaw(WRITE, "{\"path\":\"/demo/labels\\\\draft/\"}", rules));
+    assertEquals(
+        PermissionAction.ALLOW, evaluateRaw(WRITE, "{\"path\":\"/demo/labels/draft/\"}", rules));
+    assertEquals(
+        PermissionAction.ALLOW, evaluateRaw(WRITE, "{\"path\":\"/C:/demo/note.txt\"}", rules));
+    assertEquals(
+        new PermissionTarget("demo/labels\\", false, false),
+        evaluator.describePathTarget("/demo/labels\\"));
+    assertEquals(
+        new PermissionTarget("C:/demo/labels", true, true),
+        evaluator.describePathTarget("C:\\demo\\labels\\"));
+  }
+
+  @Test
   void absolutePathRulesUseFoldedCoordinatesAndWindowsCase() {
     ToolSettings rules =
         settings(
@@ -387,26 +411,26 @@ class PermissionEvaluatorTest {
   @Test
   void describesAbsolutePathTargetLexically() {
     assertEquals(
-        new PermissionEvaluator.PathTarget("tmp/permission-environment/repo/src/Main.java", false),
+        new PermissionTarget("tmp/permission-environment/repo/src/Main.java", false, false),
         evaluator.describePathTarget("/tmp/permission-environment/repo/src/Main.java"));
     assertEquals(
-        new PermissionEvaluator.PathTarget("tmp/permission-environment/repo/src/Main.java", false),
+        new PermissionTarget("tmp/permission-environment/repo/src/Main.java", false, false),
         evaluator.describePathTarget("/tmp/permission-environment/repo/src/./sub/../Main.java"));
     assertEquals(
-        new PermissionEvaluator.PathTarget("srv/repo/docs", true),
+        new PermissionTarget("srv/repo/docs", true, false),
         evaluator.describePathTarget("/srv/repo/docs/"));
-    assertEquals(
-        new PermissionEvaluator.PathTarget("srv/repo/docs", true),
-        evaluator.describePathTarget("\\srv\\repo\\docs\\"));
+    assertFalse(LexicalTargetPath.isAbsolute("\\srv\\repo\\docs\\"));
+    assertThrows(
+        IllegalArgumentException.class, () -> evaluator.describePathTarget("\\srv\\repo\\docs\\"));
     // Windows drive/UNC 保留 root-qualified 形态，不受 Backend OS 影响。
     assertEquals(
-        new PermissionEvaluator.PathTarget("C:/repo/src/Main.java", false),
+        new PermissionTarget("C:/repo/src/Main.java", false, true),
         evaluator.describePathTarget("C:\\repo\\src\\Main.java"));
     assertEquals(
-        new PermissionEvaluator.PathTarget("D:/other/a.txt", false),
+        new PermissionTarget("D:/other/a.txt", false, true),
         evaluator.describePathTarget("D:\\other\\a.txt"));
     assertEquals(
-        new PermissionEvaluator.PathTarget("//server/share/repo/src/Main.java", false),
+        new PermissionTarget("//server/share/repo/src/Main.java", false, true),
         evaluator.describePathTarget("\\\\server\\share\\repo\\src\\Main.java"));
     // 非绝对形态不是路径坐标：相对文本、URI scheme、drive-relative 都返回 false 并拒绝描述。
     assertFalse(LexicalTargetPath.isAbsolute("src/Main.java"));

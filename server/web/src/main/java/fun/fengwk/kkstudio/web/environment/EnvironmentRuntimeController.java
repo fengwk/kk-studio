@@ -13,8 +13,6 @@ import fun.fengwk.kkstudio.platform.environment.cluster.EnvironmentRuntimeRoutin
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentRuntimeStatusDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentUpdateStartDTO;
 
-import java.util.UUID;
-
 /**
  * Environment 运行状态与受管更新的公开入口：按当前 READY owner 在本地读取/执行，或经内部 HMAC 单跳到 owner。
  *
@@ -30,7 +28,7 @@ public class EnvironmentRuntimeController {
   /** 读取当前 READY owner 的运行快照；没有本代快照时返回明确的 unavailable 错误，绝不伪造 update=null。 */
   @GetMapping("/api/platform/environments/{environmentId}/runtime")
   public EnvironmentRuntimeStatusDTO getEnvironmentRuntime(
-      @PathVariable UUID environmentId, StudioPrincipal principal) {
+      @PathVariable Long environmentId, StudioPrincipal principal) {
     EnvironmentOwnership.require(access, environmentId, principal);
     return environmentRuntimeRoutingService.runtimeStatus(EnvironmentId.of(environmentId));
   }
@@ -42,7 +40,7 @@ public class EnvironmentRuntimeController {
    */
   @PostMapping("/api/platform/environments/{environmentId}/update-daemon")
   public EnvironmentUpdateStartDTO startEnvironmentUpdate(
-      @PathVariable UUID environmentId, StudioPrincipal principal) {
+      @PathVariable Long environmentId, StudioPrincipal principal) {
     EnvironmentOwnership.require(access, environmentId, principal);
     return environmentRuntimeRoutingService.startUpdate(EnvironmentId.of(environmentId));
   }

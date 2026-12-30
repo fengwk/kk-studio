@@ -11,7 +11,7 @@ import type {
 } from '@/shared/api/generated/contracts'
 
 function agent(name: string, description: string | null): AgentDTO {
-  const id = name === 'helper' ? '00000000-0000-4000-8000-000000000001' : '00000000-0000-4000-8000-000000000002'
+  const id = name === 'helper' ? '1' : '2'
   return {
     id, name, description, driver: 'builtin', systemPrompt: null, defaultModelId: null,
     variant: null, tools: [], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [], runtime: null, model: null,
@@ -67,8 +67,8 @@ describe('agent-capability-candidates', () => {
         agent('  ', 'blank name'),
       ]),
     ).toEqual([
-      { value: '00000000-0000-4000-8000-000000000001', name: 'helper', description: 'runs isolated tasks' },
-      { value: '00000000-0000-4000-8000-000000000002', name: 'writer', description: null },
+      { value: '1', name: 'helper', description: 'runs isolated tasks' },
+      { value: '2', name: 'writer', description: null },
     ])
   })
 

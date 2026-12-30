@@ -12,7 +12,6 @@ export function testDaemonConfig(overrides: Partial<DaemonConfigDTO> = {}): Daem
   return {
     bashExecutable: null,
     builtinAgentsMdPaths: ['~/.agents/AGENTS.md'],
-    lsp: null,
     proxyUrl: null,
     ...overrides,
   }

@@ -4,6 +4,7 @@ import com.google.protobuf.ByteString;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.id.Uuids;
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.DaemonGrantRpc;
@@ -29,7 +30,6 @@ import fun.fengwk.kkstudio.platform.environment.update.EnvironmentUpdateService;
 
 import java.io.IOException;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -239,8 +239,8 @@ final class EnvironmentNodeRpcHandler {
         () -> {
           requireRequest(request);
           if (request.owner() == null
-              || request.owner().userId() == null
-              || request.owner().holderId() == null
+              || (request.owner().userId() == null || request.owner().userId() <= 0)
+              || request.owner().loginSessionId() != null
               || Uuids.parseCanonicalOrNull(request.daemonInstanceId()) == null) {
             throw DomainException.validation("request", "Execution grant holder is invalid");
           }
@@ -297,7 +297,7 @@ final class EnvironmentNodeRpcHandler {
               || Uuids.parseCanonicalOrNull(request.daemonInstanceId()) == null
               || request.streamType() == null
               || (!request.streamType().equals("file") && !request.streamType().equals("exec"))
-              || Uuids.parseCanonicalOrNull(request.reference()) == null) {
+              || !validGrantReference(request.streamType(), request.reference())) {
             throw DomainException.validation("request", "Grant revocation is incomplete");
           }
           EnvironmentId environment = requireEnvironment(request.environmentId());
@@ -332,20 +332,35 @@ final class EnvironmentNodeRpcHandler {
     if (request.environmentId() == null
         || Uuids.parseCanonicalOrNull(request.daemonInstanceId()) == null
         || request.owner() == null
-        || request.owner().holderId() == null
+        || request.owner().userId() == null
+        || request.owner().userId() <= 0
         || request.subjectKey() == null
         || request.subjectKey().length != 32
         || request.streamType() == null
         || (!request.streamType().equals("file") && !request.streamType().equals("exec"))
-        || Uuids.parseCanonicalOrNull(request.reference()) == null
+        || !validGrantReference(request.streamType(), request.reference())
         || request.params() == null
         || request.params().length > 40_000) {
       throw DomainException.validation("request", "Grant upsert is incomplete or out of bounds");
     }
   }
 
-  private static EnvironmentId requireEnvironment(UUID environmentId) {
-    if (environmentId == null) {
+  private static boolean validGrantReference(String streamType, String value) {
+    return isPositiveId(value)
+        || ("file".equals(streamType) && Uuids.parseCanonicalOrNull(value) != null);
+  }
+
+  private static boolean isPositiveId(String value) {
+    try {
+      DecimalLongs.parsePositive(value, "reference");
+      return true;
+    } catch (IllegalArgumentException invalid) {
+      return false;
+    }
+  }
+
+  private static EnvironmentId requireEnvironment(Long environmentId) {
+    if (environmentId == null || environmentId <= 0) {
       throw DomainException.validation("request", "Environment ID is required");
     }
     return EnvironmentId.of(environmentId);
@@ -364,13 +379,13 @@ final class EnvironmentNodeRpcHandler {
   }
 
   private static void validateContext(
-      String cwd, List<UUID> skillIds, List<String> builtinAgentsMdPaths) {
+      String cwd, List<Long> skillIds, List<String> builtinAgentsMdPaths) {
     if (cwd == null
         || cwd.isBlank()
         || cwd.length() > 8192
         || skillIds == null
         || skillIds.size() > MAX_CONTEXT_SKILLS
-        || skillIds.stream().anyMatch(Objects::isNull)
+        || skillIds.stream().anyMatch(id -> id == null || id <= 0)
         || builtinAgentsMdPaths == null
         || builtinAgentsMdPaths.size() > 256
         || builtinAgentsMdPaths.stream()
@@ -380,7 +395,7 @@ final class EnvironmentNodeRpcHandler {
     }
   }
 
-  private HostStamp requireHost(UUID environmentId, UUID daemonInstanceId) {
+  private HostStamp requireHost(Long environmentId, UUID daemonInstanceId) {
     if (daemonInstanceId == null) {
       throw DomainException.validation("request", "Daemon instance ID is required");
     }

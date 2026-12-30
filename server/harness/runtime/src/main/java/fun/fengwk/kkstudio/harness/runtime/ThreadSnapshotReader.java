@@ -18,7 +18,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * Thread snapshot 的装配：在同一只读快照内读取 queued Commands、Driver 私有状态、Tool siblings 与 收敛事实。
@@ -36,7 +35,7 @@ final class ThreadSnapshotReader {
 
   /** 同一事务内共享当前状态投影，仅按请求游标分别裁剪 Entry。 */
   List<ThreadSnapshot> readAll(
-      HarnessStore.Transaction tx, ThreadState thread, List<UUID> afterEntryIds) {
+      HarnessStore.Transaction tx, ThreadState thread, List<Long> afterEntryIds) {
     List<ThreadCommand> queued = tx.commands().listQueued(thread.id());
     var state = tx.entries().loadCurrent(thread.headEntryId());
     var context = new ThreadContextProbe(driverRegistry).probe(tx, thread, state);
@@ -51,9 +50,9 @@ final class ThreadSnapshotReader {
             .map(exit -> ExecutionExitAbandonment.summarize(tx, thread, exit))
             .toList();
 
-    Map<UUID, EntrySlice> slicesByCursor = new HashMap<>();
+    Map<Long, EntrySlice> slicesByCursor = new HashMap<>();
     List<ThreadSnapshot> snapshots = new ArrayList<>(afterEntryIds.size());
-    for (UUID afterEntryId : afterEntryIds) {
+    for (Long afterEntryId : afterEntryIds) {
       EntrySlice slice =
           slicesByCursor.computeIfAbsent(
               afterEntryId,

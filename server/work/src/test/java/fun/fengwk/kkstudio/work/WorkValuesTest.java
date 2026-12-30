@@ -16,8 +16,8 @@ class WorkValuesTest {
 
   @Test
   void snapshotExposesTheSharedStateWithoutLosingRouteKey() {
-    UUID target = UUID.randomUUID();
-    UUID environment = UUID.randomUUID();
+    Long target = 1001L;
+    Long environment = 1002L;
     Instant now = Instant.parse("2026-10-31T00:00:00Z");
     UUID owner = UUID.randomUUID();
     WorkState state = WorkState.initial(now, environment).claim(now, owner, now.plusSeconds(30));
@@ -32,7 +32,7 @@ class WorkValuesTest {
 
   @Test
   void claimRejectsANonPositiveWakeVersionAndKeepsOptionalRouteKey() {
-    UUID target = UUID.randomUUID();
+    Long target = 1003L;
     Instant until = Instant.parse("2026-10-31T00:00:30Z");
     UUID owner = UUID.randomUUID();
     assertThrows(IllegalArgumentException.class, () -> new WorkClaim(target, 0, owner, until));

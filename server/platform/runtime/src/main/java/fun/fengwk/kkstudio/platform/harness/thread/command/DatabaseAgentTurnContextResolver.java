@@ -4,6 +4,7 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 
 import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.SubagentBinding;
 import fun.fengwk.kkstudio.harness.api.history.SystemContext;
@@ -33,7 +34,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
-import java.util.UUID;
 
 /**
  * Builtin planning context: current Agent runtime, placement Environment, Subagent bindings, tool
@@ -57,8 +57,8 @@ public final class DatabaseAgentTurnContextResolver {
   }
 
   public AgentTurnContext resolve(
-      UUID threadId,
-      UUID rootSessionId,
+      Long threadId,
+      Long rootSessionId,
       EntryPath requestPath,
       TurnIdentity identity,
       AgentRuntime runtime,
@@ -82,7 +82,8 @@ public final class DatabaseAgentTurnContextResolver {
     CurrentEnvironmentContext environment = environment(placement, prepared);
     if (placement != null
         && (prepared == null
-            || !EnvironmentId.of(placement.environmentId())
+            || !placement
+                .environmentId()
                 .equals(prepared.collaboration().environment().environmentId()))) {
       prepared = null;
     }
@@ -117,8 +118,7 @@ public final class DatabaseAgentTurnContextResolver {
       throw rejection("placement environment is unavailable");
     }
     CurrentEnvironmentContext selected =
-        new CurrentEnvironmentContext(
-            EnvironmentId.of(placement.environmentId()), environment.getName(), null);
+        new CurrentEnvironmentContext(placement.environmentId(), environment.getName(), null);
     if (prepared == null) {
       return selected;
     }
@@ -185,9 +185,18 @@ public final class DatabaseAgentTurnContextResolver {
       throw rejection("turn preparation host context is invalid");
     }
     try {
+      JsonNode context = builtin.get("collaboration");
+      requiredId(context, "sessionId");
+      requiredId(context, "threadId");
+      if (context.hasNonNull("spaceId")) {
+        requiredId(context, "spaceId");
+      }
+      JsonNode environment = context.path("environment");
+      if (environment.hasNonNull("environmentId")) {
+        requiredId(environment, "environmentId");
+      }
       CollaborationContext collaboration =
-          HarnessJson.STRICT_DECIMAL.treeToValue(
-              builtin.get("collaboration"), CollaborationContext.class);
+          HarnessJson.STRICT_DECIMAL.treeToValue(context, CollaborationContext.class);
       HostAgentContext host =
           HarnessJson.STRICT_DECIMAL.treeToValue(builtin.get("host"), HostAgentContext.class);
       return new BuiltinPreparation(collaboration, host);
@@ -196,9 +205,15 @@ public final class DatabaseAgentTurnContextResolver {
     }
   }
 
+  private static void requiredId(JsonNode object, String field) {
+    JsonNode value = object.get(field);
+    DecimalLongs.parsePositive(
+        value != null && value.isString() ? value.stringValue() : null, field);
+  }
+
   private static CollaborationContext forPlanThread(
       CollaborationContext frozen,
-      UUID threadId,
+      Long threadId,
       CurrentEnvironmentContext environment,
       String cwd) {
     return new CollaborationContext(
@@ -234,7 +249,8 @@ public final class DatabaseAgentTurnContextResolver {
     List<String> names = AgentTools.withDerived(tools, hasSubagents);
     var seen = new HashSet<String>();
     List<ToolBinding> bindings = new ArrayList<>(names.size());
-    EnvironmentId environmentId = environment.environmentId();
+    EnvironmentId environmentId =
+        environment.environmentId() == null ? null : EnvironmentId.of(environment.environmentId());
     String environmentName = environment.environmentName();
     for (String toolName : names) {
       if (toolName == null || toolName.isBlank()) {

@@ -378,7 +378,7 @@ const toolCardHarness = {
   task() {
     const argumentsValue = JSON.stringify({
       subagent_type: 'Explorer', max_turns: 4,
-      thread_id: '00000000-0000-4000-8000-000000000004',
+      thread_id: '4',
       prompt: 'Keep this user text: Thread ID user-owned-marker',
     })
     publish({
@@ -393,7 +393,7 @@ const toolCardHarness = {
           details: {
             kind: 'job.started', jobId: 'job-1', jobKind: 'SUBAGENT', title: 'Inspect',
 
-            threadId: '00000000-0000-4000-8000-000000000005',
+            threadId: '5',
           },
           contents: [{ type: 'text', text: 'Subagent report.' }],
         },

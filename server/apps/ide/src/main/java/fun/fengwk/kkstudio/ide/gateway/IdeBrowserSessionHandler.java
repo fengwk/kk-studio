@@ -186,7 +186,7 @@ public final class IdeBrowserSessionHandler {
       response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
       return;
     }
-    UUID userId = binding.userId();
+    Long userId = binding.userId();
     IdeViewSnapshotStore.View view = currentView(binding, viewId).orElse(null);
     if (view == null) {
       response.setStatus(HttpServletResponse.SC_CONFLICT);

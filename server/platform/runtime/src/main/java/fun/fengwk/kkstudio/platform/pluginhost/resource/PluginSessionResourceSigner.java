@@ -2,60 +2,57 @@ package fun.fengwk.kkstudio.platform.pluginhost.resource;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.resource.ResourceRef;
 import fun.fengwk.kkstudio.platform.plugin.PluginResourceUnavailableException;
 import fun.fengwk.kkstudio.platform.plugin.resource.SessionResourceUri;
 import fun.fengwk.kkstudio.platform.storage.dto.StoragePresignedUrlDTO;
-import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
+import fun.fengwk.kkstudio.platform.storage.service.StorageFileGrants;
+import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 
 import java.net.URI;
 import java.util.UUID;
 
-/**
- * Session Resource 的授权下载地址签发。
- *
- * <p>URI 必须是规范的 {@code resource://files/<blobId>}，且调用方显式传入执行上下文冻结的 sessionId：只有该 Session 的 {@code
- * session_blob_ref} 确实引用该 blob 时才签发短期预签名 GET。没有 sessionId 时确定性失败，绝不退化成「未鉴权下载」， 也不查询 Harness 存储。
- */
-final class PluginSessionResourceSigner {
+/** Resolve a file grant or a previously verified upload in this invocation, never a raw Blob ID. */
+record PluginSessionResourceSigner(
+    StorageFileGrants fileGrants, StorageBlobManager blobs, StorageUploadService uploads) {
 
-  private final SessionBlobRefManager sessionBlobRefManager;
-  private final StorageBlobManager storageBlobManager;
-
-  PluginSessionResourceSigner(
-      SessionBlobRefManager sessionBlobRefManager, StorageBlobManager storageBlobManager) {
-    this.sessionBlobRefManager = sessionBlobRefManager;
-    this.storageBlobManager = storageBlobManager;
-  }
-
-  URI resolve(UUID sessionId, String resourceUri) {
-    UUID blobId =
-        SessionResourceUri.parse(resourceUri)
-            .orElseThrow(
-                () ->
-                    new PluginResourceUnavailableException(
-                        "session resource uri must be resource://files/<blobId>"));
-    if (sessionId == null) {
+  URI resolve(Long sessionId, String resourceUri) {
+    if (sessionId == null || sessionId <= 0) {
       throw new PluginResourceUnavailableException(
           "session resource access requires an invocation session id");
     }
-    boolean verifiedInput = PluginResourceScope.isVerifiedInput(sessionId, blobId);
-    boolean authorized = verifiedInput;
-    if (!verifiedInput) {
-      try {
-        authorized = sessionBlobRefManager.contains(sessionId, blobId);
-      } catch (RuntimeException error) {
-        throw new PluginResourceUnavailableException(
-            "cannot verify session resource ownership", error);
+    Long uploadId = ResourceRef.blobUploadId(resourceUri);
+    boolean verified = PluginResourceScope.isVerifiedInput(sessionId, uploadId);
+    Long blobId;
+    if (uploadId != null) {
+      if (!verified) {
+        throw new PluginResourceUnavailableException("upload not authorized for this invocation");
       }
-    }
-    if (!authorized) {
-      throw new PluginResourceUnavailableException(
-          "the invocation session does not reference this resource");
+      try {
+        blobId = uploads.lockReady(uploadId).blobId();
+      } catch (RuntimeException error) {
+        throw new PluginResourceUnavailableException("cannot resolve verified upload", error);
+      }
+    } else {
+      UUID token =
+          SessionResourceUri.parse(resourceUri)
+              .orElseThrow(
+                  () ->
+                      new PluginResourceUnavailableException(
+                          "session resource uri must be resource://files/<fileToken>"));
+      try {
+        blobId = fileGrants.resolve(token).orElse(null);
+      } catch (RuntimeException error) {
+        throw new PluginResourceUnavailableException("cannot verify file grant", error);
+      }
+      if (blobId == null) {
+        throw new PluginResourceUnavailableException("file grant is not active");
+      }
     }
     StoragePresignedUrlDTO presigned;
     try {
-      presigned = storageBlobManager.presignOriginalUrl(blobId);
+      presigned = blobs.presignOriginalUrl(blobId);
     } catch (DomainException error) {
       if (error.code() != DomainErrorCode.NOT_FOUND || !"blob".equals(error.resource())) {
         throw error;

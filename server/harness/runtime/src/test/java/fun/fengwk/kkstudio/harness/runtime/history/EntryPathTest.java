@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.harness.runtime.history;
 
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.key;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -51,6 +52,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
+import fun.fengwk.kkstudio.harness.api.job.JobSource;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
@@ -64,27 +66,23 @@ import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionBranchPrompts;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 /** EntryPath 链的不变量：同一 head 的 settings、turn 顺序、tool 前缀与结局。 */
 class EntryPathTest {
-  private static final UUID OWNER_THREAD_ID = new UUID(0L, 1L);
+  private static final Long OWNER_THREAD_ID = TestIds.id(1L);
 
   private static final Instant BASE = Instant.ofEpochSecond(1000L);
 
   @ParameterizedTest
   @CsvSource({"local,builtin", "builtin,local"})
   void systemBaselineBelongsToTheFollowingTurnDriver(String owner, String other) {
-    var settings =
-        new BranchSettings(
-            UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
-            new ExecutionSelection(owner, "{}"));
+    var settings = new BranchSettings(TestIds.id(900L), new ExecutionSelection(owner, "{}"));
     Entry root = root(settings);
     Entry baseline =
         new Entry(
@@ -106,7 +104,7 @@ class EntryPathTest {
                 new TurnIdentity(
                     id(902L),
                     id(903L),
-                    new UUID(0L, 999L),
+                    TestIds.id(999L),
                     new TurnIdentity.AgentRef(settings.agentId(), id(904L), owner),
                     null,
                     List.of(),
@@ -304,7 +302,7 @@ class EntryPathTest {
                     AgentMessageRole.USER,
                     List.of(
                         new TextMessageContent("animate this"),
-                        ResourceMessageContent.media(id(9L), "reference.mp4"))),
+                        ResourceMessageContent.media(TestIds.key(9L), "reference.mp4"))),
                 null,
                 null),
             time(id(3L)));
@@ -888,7 +886,7 @@ class EntryPathTest {
   @Test
   void continuationRejectsAllMessagesIncludingCoreReminders() {
     Entry root = root(settings("root"));
-    UUID threadId = id(9L);
+    Long threadId = id(9L);
     Entry start =
         new Entry(
             id(2L),
@@ -1264,7 +1262,7 @@ class EntryPathTest {
         () -> new EntryPath(List.of(root, compaction, modelAttemptFailure(id(3L), id(2L), 1))));
   }
 
-  private static final UUID SESSION_ID = id(1L);
+  private static final Long SESSION_ID = id(1L);
 
   /**
    * N1：回合之间的系统通知是「待下一 INPUT 接纳」的输入来源，因此 notification-only 的 INPUT 无需再写 USER 消息即可规划；该 pending
@@ -1343,13 +1341,13 @@ class EntryPathTest {
         () -> new EntryPath(List.of(root, start, user, reply, afterAssistant)));
   }
 
-  private static Entry notification(UUID id, UUID parentId) {
+  private static Entry notification(Long id, Long parentId) {
     return new Entry(
         id,
         SESSION_ID,
         parentId,
         new NotificationPayload(
-            id(900L),
+            key(900L),
             NotificationKind.JOB_RESULT,
             id(901L),
             new JobReceipt(
@@ -1361,7 +1359,8 @@ class EntryPathTest {
                 null,
                 null,
                 null,
-                null),
+                null,
+                JobSource.NATIVE),
             null),
         time(id));
   }
@@ -1370,7 +1369,7 @@ class EntryPathTest {
     return new Entry(id(1L), SESSION_ID, null, new RootPayload(settings), BASE);
   }
 
-  private static Entry compactionInstruction(UUID entryId, UUID parentId) {
+  private static Entry compactionInstruction(Long entryId, Long parentId) {
     return new Entry(
         entryId,
         SESSION_ID,
@@ -1383,9 +1382,9 @@ class EntryPathTest {
   }
 
   private static Entry compactionToolError(
-      UUID entryId,
-      UUID parentId,
-      UUID assistantEntryId,
+      Long entryId,
+      Long parentId,
+      Long assistantEntryId,
       String callId,
       String toolName,
       int callIndex) {
@@ -1416,7 +1415,7 @@ class EntryPathTest {
   }
 
   private static Entry turnStart(
-      UUID id, UUID parentId, TurnStartReason reason, BranchSettings settings) {
+      Long id, Long parentId, TurnStartReason reason, BranchSettings settings) {
     return new Entry(
         id,
         SESSION_ID,
@@ -1426,14 +1425,14 @@ class EntryPathTest {
   }
 
   private static Entry turnEnd(
-      UUID id, UUID parentId, UUID turnStartEntryId, TurnEndOutcome outcome, TurnEndReason reason) {
+      Long id, Long parentId, Long turnStartEntryId, TurnEndOutcome outcome, TurnEndReason reason) {
     return turnEnd(id, parentId, turnStartEntryId, outcome, false, reason);
   }
 
   private static Entry turnEnd(
-      UUID id,
-      UUID parentId,
-      UUID turnStartEntryId,
+      Long id,
+      Long parentId,
+      Long turnStartEntryId,
       TurnEndOutcome outcome,
       boolean continueModel,
       TurnEndReason reason) {
@@ -1445,7 +1444,7 @@ class EntryPathTest {
         time(id));
   }
 
-  private static Entry userMessage(UUID id, UUID parentId) {
+  private static Entry userMessage(Long id, Long parentId) {
     return new Entry(
         id,
         SESSION_ID,
@@ -1457,7 +1456,7 @@ class EntryPathTest {
         time(id));
   }
 
-  private static Entry customMessage(UUID id, UUID parentId) {
+  private static Entry customMessage(Long id, Long parentId) {
     return new Entry(
         id,
         SESSION_ID,
@@ -1468,7 +1467,7 @@ class EntryPathTest {
   }
 
   /** 形状合法的 core {@code <system-reminder>} CUSTOM_MESSAGE。 */
-  private static Entry runtimeReminder(UUID id, UUID parentId, String text) {
+  private static Entry runtimeReminder(Long id, Long parentId, String text) {
     return new Entry(
         id,
         SESSION_ID,
@@ -1477,7 +1476,7 @@ class EntryPathTest {
         time(id));
   }
 
-  private static Entry assistantMessage(UUID id, UUID parentId, String... toolCalls) {
+  private static Entry assistantMessage(Long id, Long parentId, String... toolCalls) {
     List<AgentMessageContent> contents = new ArrayList<>();
     for (String toolCall : toolCalls) {
       int separator = toolCall.indexOf(':');
@@ -1503,10 +1502,10 @@ class EntryPathTest {
   }
 
   private static Entry toolResult(
-      UUID id,
-      UUID parentId,
+      Long id,
+      Long parentId,
       int callIndex,
-      UUID assistantEntryId,
+      Long assistantEntryId,
       String toolCallId,
       String toolName) {
     return new Entry(
@@ -1530,12 +1529,12 @@ class EntryPathTest {
         time(id));
   }
 
-  private static Entry compactionStart(UUID id, UUID parentId, BranchSettings settings) {
+  private static Entry compactionStart(Long id, Long parentId, BranchSettings settings) {
     return compactionStart(id, parentId, settings, CompactionTrigger.THRESHOLD);
   }
 
   private static Entry compactionStart(
-      UUID id, UUID parentId, BranchSettings settings, CompactionTrigger trigger) {
+      Long id, Long parentId, BranchSettings settings, CompactionTrigger trigger) {
     return new Entry(
         id,
         SESSION_ID,
@@ -1545,16 +1544,16 @@ class EntryPathTest {
         time(id));
   }
 
-  private static Entry compactionResult(UUID id, UUID parentId) {
+  private static Entry compactionResult(Long id, Long parentId) {
     return new Entry(id, SESSION_ID, parentId, new CompactionPayload("summary", null), time(id));
   }
 
-  private static Entry assistantError(UUID id, UUID parentId) {
+  private static Entry assistantError(Long id, Long parentId) {
     return assistantErrorWithMessage(id, parentId, "MODEL_FAILED", "down");
   }
 
   private static Entry assistantErrorWithMessage(
-      UUID id, UUID parentId, String code, String message) {
+      Long id, Long parentId, String code, String message) {
     return new Entry(
         id,
         SESSION_ID,
@@ -1564,12 +1563,12 @@ class EntryPathTest {
   }
 
   /** STOP barrier：稳定 CANCELLED code 的 ASSISTANT_ERROR。 */
-  private static Entry cancelBarrier(UUID id, UUID parentId) {
+  private static Entry cancelBarrier(Long id, Long parentId) {
     return assistantErrorWithMessage(
         id, parentId, AssistantError.CANCELLED_CODE, "Cancelled by user");
   }
 
-  private static Entry modelAttemptFailure(UUID id, UUID parentId, int attempt) {
+  private static Entry modelAttemptFailure(Long id, Long parentId, int attempt) {
     Instant failedAt = time(id);
     return new Entry(
         id,
@@ -1577,14 +1576,14 @@ class EntryPathTest {
         parentId,
         new ModelAttemptFailurePayload(
             new ModelAttemptSnapshot(attempt, attempt, "partial-" + attempt, ""),
-            ModelSelection.model("model", "v1"),
+            ModelSelection.model(21L, "v1"),
             null,
             new AssistantError("TRANSIENT", "down-" + attempt),
             failedAt.plusSeconds(1)),
         failedAt);
   }
 
-  private static Entry assistantAborted(UUID id, UUID parentId) {
+  private static Entry assistantAborted(Long id, Long parentId) {
     return new Entry(
         id,
         SESSION_ID,
@@ -1659,7 +1658,7 @@ class EntryPathTest {
         () -> new EntryPath(List.of(root, start, compactionResult(id(3L), id(2L)))));
   }
 
-  private static Entry nativeCompactionStart(UUID id, UUID parentId) {
+  private static Entry nativeCompactionStart(Long id, Long parentId) {
     return new Entry(
         id,
         SESSION_ID,
@@ -1669,7 +1668,7 @@ class EntryPathTest {
         time(id));
   }
 
-  private static Entry nativeCompaction(UUID id, UUID parentId) {
+  private static Entry nativeCompaction(Long id, Long parentId) {
     return new Entry(
         id,
         SESSION_ID,
@@ -1683,13 +1682,11 @@ class EntryPathTest {
     return new AssistantMessageMetadata(reason, usage);
   }
 
-  private static Instant time(UUID id) {
-    return BASE.plusSeconds(id.getLeastSignificantBits());
+  private static Instant time(Long id) {
+    return BASE.plusSeconds(id);
   }
 
   private static BranchSettings settings(String agentName) {
-    return new BranchSettings(
-        UUID.nameUUIDFromBytes(agentName.getBytes(StandardCharsets.UTF_8)),
-        new ExecutionSelection("fake", "{}"));
+    return new BranchSettings(TestIds.id(904L), new ExecutionSelection("fake", "{}"));
   }
 }

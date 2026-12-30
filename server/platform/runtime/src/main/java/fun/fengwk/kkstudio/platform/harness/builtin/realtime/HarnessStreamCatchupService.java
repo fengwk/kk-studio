@@ -61,13 +61,13 @@ public final class HarnessStreamCatchupService {
   }
 
   /**
-   * 请求追帧；事前只信任目标 Thread 的 durable 快照，不信任客户端 UUID 或 head 事实。
+   * 请求追帧；事前只信任目标 Thread 的 durable 快照，不信任客户端 ID 或 head 事实。
    *
    * <p>只有 durable 状态仍为 {@code RUNNING} 且 attempt 精确匹配时才请求 checkpoint；终态、过期 attempt 或不匹配关联都是
    * no-op，不创建 Entry / Command / Work，也不推进 Thread version。不存在或未授权的 Thread 由 {@link
    * HarnessVisibility} 返回 404；数据库查询或跨节点发布失败直接向上传播，不伪造成功。
    */
-  public void catchUp(StudioPrincipal principal, UUID threadId, UUID invocationId, int attempt) {
+  public void catchUp(StudioPrincipal principal, Long threadId, Long invocationId, int attempt) {
     Objects.requireNonNull(principal, "principal");
     Objects.requireNonNull(threadId, "threadId");
     Objects.requireNonNull(invocationId, "invocationId");
@@ -120,7 +120,7 @@ public final class HarnessStreamCatchupService {
     checkpointRequester.requestCheckpoint(envelope.invocationId(), envelope.attempt());
   }
 
-  private void publishToOtherNodes(UUID threadId, UUID invocationId, int attempt) {
+  private void publishToOtherNodes(Long threadId, Long invocationId, int attempt) {
     String payload =
         notificationCodec.encode(
             new HarnessStreamCatchupNotificationCodec.Envelope(

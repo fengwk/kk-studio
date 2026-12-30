@@ -2,8 +2,6 @@ package fun.fengwk.kkstudio.harness.spi.driver;
 
 import fun.fengwk.kkstudio.harness.api.generation.GenerationProjection;
 
-import java.util.UUID;
-
 /** Neutral locked state for a Thread without a Driver-owned open turn. */
 public final class NoDriverState implements LockedDriverState {
 
@@ -17,12 +15,12 @@ public final class NoDriverState implements LockedDriverState {
   }
 
   @Override
-  public UUID requestHeadEntryId() {
+  public Long requestHeadEntryId() {
     return null;
   }
 
   @Override
-  public UUID resultEntryId() {
+  public Long resultEntryId() {
     return null;
   }
 

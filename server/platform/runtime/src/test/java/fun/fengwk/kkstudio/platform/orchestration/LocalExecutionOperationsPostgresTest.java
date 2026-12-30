@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.orchestration;
 
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.*;
+import static fun.fengwk.kkstudio.platform.orchestration.OrchestrationTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.mock;
 
@@ -30,7 +31,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.UUID;
 
 /** Real PG liveness and execution routing; the operation exposes its authorized context. */
 class LocalExecutionOperationsPostgresTest {
@@ -38,10 +38,10 @@ class LocalExecutionOperationsPostgresTest {
   void resolvesRunAndTurnSeparatelyWhileRunningAndWaitingAndRejectsInvalidSources() {
     for (boolean waiting : List.of(false, true)) {
       var store = resetStore();
-      var environment = EnvironmentId.of(UUID.randomUUID());
+      var environment = EnvironmentId.of(nextId());
       seedEnvironment(environment.value());
-      UUID run = UUID.randomUUID();
-      UUID turn = UUID.randomUUID();
+      Long run = nextId();
+      Long turn = nextId();
       var seed = seedLocalTurn(store, environment, run, "{}", turn);
       assertNotEquals(run, turn);
       var drivers = new DriverRegistry(new LocalAgentDriver(mock(LocalTurnWorker.class)));
@@ -55,7 +55,7 @@ class LocalExecutionOperationsPostgresTest {
                 seed.threadId(),
                 run,
                 1,
-                UUID.randomUUID(),
+                nextId(),
                 ExecutionExitKind.LOCAL_EXECUTION,
                 null,
                 environment,
@@ -117,7 +117,7 @@ class LocalExecutionOperationsPostgresTest {
                                         active.sessionId(),
                                         active.sessionId(),
                                         active.rootThreadId(),
-                                        UUID.randomUUID(),
+                                        nextId(),
                                         environment.value(),
                                         "/fixture"));
                       }),
@@ -139,8 +139,8 @@ class LocalExecutionOperationsPostgresTest {
               .setOperation("space.inspect")
               .setExecution(
                   ExecutionIdentity.newBuilder()
-                      .setExecutionId(run.toString())
-                      .setControlId(turn.toString())
+                      .setExecutionId(run)
+                      .setControlId(turn)
                       .setCwd("/fixture"))
               .build();
       assertEquals(
@@ -155,9 +155,7 @@ class LocalExecutionOperationsPostgresTest {
               .handle(
                   environment,
                   call.toBuilder()
-                      .setExecution(
-                          call.getExecution().toBuilder()
-                              .setControlId(UUID.randomUUID().toString()))
+                      .setExecution(call.getExecution().toBuilder().setControlId(nextId()))
                       .build())
               .getErrorCode());
       jdbc()

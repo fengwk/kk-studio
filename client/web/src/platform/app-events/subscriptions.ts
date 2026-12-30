@@ -1,3 +1,4 @@
+import { createUuid } from '@/shared/lib/uuid'
 import type {
   ApplicationEventClientMessage,
   ApplicationEventName,
@@ -11,6 +12,8 @@ import {
   resetTreeRecoveryOnConnect,
   type TreeRecoveryState,
 } from '@/platform/app-events/tree-recovery'
+
+import { isCanonicalPositiveSigned64 } from '@/shared/lib/decimal'
 
 export interface ApplicationEventListener {
   /** Thread subscribe/reconnect 用当前缓存的真实 Entry head 续接。 */
@@ -57,7 +60,6 @@ function isTreeResource(resource: ApplicationEventResource): resource is TreeRes
  * 同一资源首 ref 发 subscribe、末 ref 发 unsubscribe；监听器回调异常逐个隔离，不影响同资源其他消费者。
  */
 export class SubscriptionRegistry {
-  private nextDirectoryId = 0
   private readonly entries = new Map<string, SubscriptionEntry>()
   private readonly threadResubscribeAttempts = new Set<string>()
 
@@ -67,6 +69,9 @@ export class SubscriptionRegistry {
   ) {}
 
   subscribe(resource: ApplicationEventResource, listener: ApplicationEventListener): () => void {
+    if ('id' in resource && !isCanonicalPositiveSigned64(resource.id)) {
+      throw new Error('Invalid event subscription resource ID')
+    }
     const key = resourceKey(resource)
     let entry = this.entries.get(key)
     if (entry == null) {
@@ -176,8 +181,10 @@ export class SubscriptionRegistry {
     if (entry == null || !this.isReady()) {
       return
     }
-    this.send({ type: 'unsubscribe', resource })
-    this.sendSubscribe(entry)
+    this.resetDirectory(entry)
+    if (!this.send({ type: 'unsubscribe', resource }) || !this.sendSubscribe(entry)) {
+      this.notifyListeners(entry, listener => listener.onError?.('TREE_SNAPSHOT_FAILED', 'Directory subscribe failed'))
+    }
   }
 
   /** 连接代次切换：作废游标、在途树恢复与自动重订尝试；open 时立即重订全部未暂停资源。 */
@@ -285,14 +292,14 @@ export class SubscriptionRegistry {
     entry.subscribedCursor = null
     if (entry.resource.kind === 'chat-space-tree') {
       this.resetDirectory(entry)
-      entry.directoryId = String(++this.nextDirectoryId)
+      entry.directoryId = createUuid()
       if (this.send({ type: 'subscribe', resource: entry.resource, subscriptionId: entry.directoryId })) return true
       this.resetDirectory(entry)
       return false
     }
     const candidates = [...entry.refs.keys()]
     const afterEntryId = entry.resource.kind === 'thread'
-      ? candidates.map((listener) => listener.getAfterEntryId?.()).find(Boolean)
+      ? candidates.map((listener) => listener.getAfterEntryId?.()).find(isCanonicalPositiveSigned64)
       : undefined
     return this.send({
       type: 'subscribe',

@@ -7,6 +7,7 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupp
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.setWaitingApproval;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions.builtin;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreCallProbe.wrap;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -68,7 +69,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
-import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 
@@ -109,14 +109,14 @@ class HarnessRuntimeTreeLockTest {
   void lockForThreadOnChildAndGrandchildThreadAcquiresLockOnRootThread() {
     // 测试意图：验证 ThreadTreeLocks.lockForThread 在子线程和孙子线程上加锁时，正确追溯 ancestor chain 并锁定执行树的根线程 ID。
     Baseline baseline = seedBaseline(store);
-    UUID childId =
+    Long childId =
         createChildThread(
             store,
             baseline.threadId(),
             baseline.sessionId(),
             baseline.rootEntryId(),
             baseline.threadId());
-    UUID grandChildId =
+    Long grandChildId =
         createChildThread(
             store, childId, baseline.sessionId(), baseline.rootEntryId(), baseline.threadId());
 
@@ -142,7 +142,7 @@ class HarnessRuntimeTreeLockTest {
   @Test
   void lockForThreadOnNonExistentThreadLocksTargetId() {
     // 测试意图：验证 ThreadTreeLocks.lockForThread 在不存在的线程 ID 上加锁时，回退到目标 ID 自身加锁，并返回空表示合法缺失。
-    UUID nonExistentId = TestIds.id(999);
+    Long nonExistentId = TestIds.id(999);
     List<String> locks = new ArrayList<>();
     HarnessStore recording = recordingStore(store, locks);
 
@@ -182,7 +182,7 @@ class HarnessRuntimeTreeLockTest {
   void lockThreadWithParentReturnsNullWhenThreadDeletedWhileAcquiringTreeLock() {
     // 测试意图：取得树锁后 Thread 已被并发删除时协调器返回 null，而不是抛异常。
     Baseline baseline = seedBaseline(store);
-    UUID childId =
+    Long childId =
         createChildThread(
             store,
             baseline.threadId(),
@@ -250,7 +250,7 @@ class HarnessRuntimeTreeLockTest {
             baseline.threadId(),
             baseline.toolId(),
             ToolApprovalDecision.ALLOWED,
-            TestIds.id(1),
+            TestIds.key(1),
             null);
     ToolInvocation decided =
         recordingRuntime.decideTurnToolApproval(
@@ -268,7 +268,7 @@ class HarnessRuntimeTreeLockTest {
   void getThreadSnapshotAcquiresNoLocks() {
     // 测试意图：展示快照在只读事务中装配，不取 tree、thread 或 invocation 锁。
     Baseline baseline = seedBaseline(store);
-    UUID childId =
+    Long childId =
         createChildThread(
             store,
             baseline.threadId(),
@@ -288,7 +288,7 @@ class HarnessRuntimeTreeLockTest {
   @Test
   void manualCompactionAvailabilityDoesNotAcquireWriteLocks() {
     Baseline baseline = seedBaseline(store);
-    UUID childId =
+    Long childId =
         createChildThread(
             store,
             baseline.threadId(),
@@ -299,11 +299,11 @@ class HarnessRuntimeTreeLockTest {
     store.transaction(
         tx -> {
           ThreadState child = tx.threads().lock(childId).orElseThrow();
-          UUID sessionId = child.sessionId();
-          UUID start = tx.nextId();
-          UUID user = tx.nextId();
-          UUID assistant = tx.nextId();
-          UUID end = tx.nextId();
+          Long sessionId = child.sessionId();
+          Long start = tx.nextId();
+          Long user = tx.nextId();
+          Long assistant = tx.nextId();
+          Long end = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -423,13 +423,13 @@ class HarnessRuntimeTreeLockTest {
         "failed tree-lock plan must not create the compaction child");
   }
 
-  private static UUID createChildThread(
+  private static Long createChildThread(
       InMemoryBuiltinHarnessStore store,
-      UUID parentThreadId,
-      UUID sessionId,
-      UUID headEntryId,
-      UUID rootThreadId) {
-    UUID childId = UUID.randomUUID();
+      Long parentThreadId,
+      Long sessionId,
+      Long headEntryId,
+      Long rootThreadId) {
+    Long childId = id(1001);
     Instant now = T0;
     store.transaction(
         tx -> {
@@ -458,7 +458,7 @@ class HarnessRuntimeTreeLockTest {
   }
 
   private static CompactThreadCommand.Idle manualCommand(
-      InMemoryBuiltinHarnessStore store, UUID threadId) {
+      InMemoryBuiltinHarnessStore store, Long threadId) {
     ThreadState thread = store.transaction(tx -> tx.threads().find(threadId).orElseThrow());
     return HarnessRuntimeTestSupport.manualCompactionCommand(threadId, thread.headEntryId());
   }
@@ -500,7 +500,7 @@ class HarnessRuntimeTreeLockTest {
   }
 
   /** 目标 Thread 第一次读取可见，取得树锁后的重读返回空；记录所有 lock* 与 findThread 调用。 */
-  private HarnessStore firstFindVisibleThenMissingStore(UUID threadId, List<String> operations) {
+  private HarnessStore firstFindVisibleThenMissingStore(Long threadId, List<String> operations) {
     AtomicBoolean firstRead = new AtomicBoolean(true);
     return (HarnessStore)
         Proxy.newProxyInstance(
@@ -582,7 +582,7 @@ class HarnessRuntimeTreeLockTest {
 
           @Override
           public Result resolve(
-              UUID threadId, UUID rootSessionId, EntryPath path, String preparationJson) {
+              Long threadId, Long rootSessionId, EntryPath path, String preparationJson) {
             return new TurnResolver.Resolved(HarnessRuntimeTestSupport.modelRequest());
           }
 
@@ -601,23 +601,23 @@ class HarnessRuntimeTreeLockTest {
       TurnResolver resolver,
       CompactionConfigProvider compactionConfigProvider) {}
 
-  private record ClosedTurnBaseline(UUID sessionId, UUID threadId, UUID turnEndId) {}
+  private record ClosedTurnBaseline(Long sessionId, Long threadId, Long turnEndId) {}
 
   private static ClosedTurnBaseline seedCompactionEligibleTurn(InMemoryBuiltinHarnessStore store) {
     Instant now = T0;
     return store.transaction(
         tx -> {
-          UUID sessionId = tx.nextId();
-          UUID threadId = tx.nextId();
-          UUID rootEntryId = tx.nextId();
-          UUID firstStartId = tx.nextId();
-          UUID firstUserId = tx.nextId();
-          UUID firstAssistantId = tx.nextId();
-          UUID firstEndId = tx.nextId();
-          UUID secondStartId = tx.nextId();
-          UUID secondUserId = tx.nextId();
-          UUID secondAssistantId = tx.nextId();
-          UUID secondEndId = tx.nextId();
+          Long sessionId = tx.nextId();
+          Long threadId = tx.nextId();
+          Long rootEntryId = tx.nextId();
+          Long firstStartId = tx.nextId();
+          Long firstUserId = tx.nextId();
+          Long firstAssistantId = tx.nextId();
+          Long firstEndId = tx.nextId();
+          Long secondStartId = tx.nextId();
+          Long secondUserId = tx.nextId();
+          Long secondAssistantId = tx.nextId();
+          Long secondEndId = tx.nextId();
           tx.sessions().insert(new Session(sessionId, "main", now));
           tx.entries()
               .insert(

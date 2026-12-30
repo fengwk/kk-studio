@@ -7,24 +7,24 @@ import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-ch
 import type { HarnessThreadSnapshotDTO } from '@/shared/api/generated/contracts'
 
 const URL = 'ws://test/ws/client'
-const THREAD_A = { kind: 'thread', id: 'aaaaaaaa-0000-4000-8000-000000000001' } as const
-const THREAD_B = { kind: 'thread', id: 'bbbbbbbb-0000-4000-8000-000000000002' } as const
-const TREE_A = { kind: 'thread-tree', id: 'aaaaaaaa-0000-4000-8000-000000000001' } as const
-const CHAT_SPACE_TREE_A = { kind: 'chat-space-tree', id: 'aaaaaaaa-0000-4000-8000-000000000001' } as const
+const THREAD_A = { kind: 'thread', id: '9007199254740992' } as const
+const THREAD_B = { kind: 'thread', id: '9007199254740993' } as const
+const TREE_A = { kind: 'thread-tree', id: '9007199254740992' } as const
+const CHAT_SPACE_TREE_A = { kind: 'chat-space-tree', id: '9007199254740992' } as const
 const EVENT_NODE_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const EVENT_NODE_B = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaab'
 const CONNECTION_A = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
 const CONNECTION_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbc'
 const BROWSER_SESSION_A = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
 const BROWSER_SESSION_B = 'dddddddd-dddd-4ddd-8ddd-ddddddddddde'
-const ENVIRONMENT_A = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'
+const ENVIRONMENT_A = '4008898851978263278'
 const VIEW_A = 'ffffffff-ffff-4fff-8fff-ffffffffffff'
 const CLAIM_A = '99999999-9999-4999-8999-999999999999'
 const CLAIM_B = '99999999-9999-4999-8999-999999999998'
 const DAEMON_A = 'd1000000-0000-4000-8000-000000000001'
-const SNAPSHOT_HEAD = 'eeeeeeee-0000-4000-8000-000000000001'
-const SNAPSHOT_SESSION = 'eeeeeeee-0000-4000-8000-000000000002'
-const SNAPSHOT_NEXT_HEAD = 'eeeeeeee-0000-4000-8000-000000000003'
+const SNAPSHOT_HEAD = '4008636142000000001'
+const SNAPSHOT_SESSION = '4008636142000000002'
+const SNAPSHOT_NEXT_HEAD = '4008636142000000003'
 
 function threadSnapshot(threadId: string, version = '1'): HarnessThreadSnapshotDTO {
   return {
@@ -34,7 +34,7 @@ function threadSnapshot(threadId: string, version = '1'): HarnessThreadSnapshotD
       parentThreadId: null, headEntryId: SNAPSHOT_HEAD, version, yoloEnabled: false,
       status: 'IDLE', executionControl: 'RUNNABLE',
       branchSettings: {
-        agentId: '11111111-0000-4000-8000-000000000001',
+        agentId: '286331153000000001',
         agentName: 'agent',
         driver: 'builtin',
         execution: null,
@@ -68,6 +68,12 @@ function usage(browserSessionId = BROWSER_SESSION_A, claimId = CLAIM_ID_DEFAULT)
 
 const CLAIM_ID_DEFAULT = CLAIM_A
 
+function directoryId(socket: ReturnType<FakeApplicationEventChannelHarness['openLatest']>) {
+  const frame = socket.sentMessages().filter(message => message.type === 'subscribe' && message.resource.kind === 'chat-space-tree').at(-1)
+  if (frame?.type !== 'subscribe' || !frame.subscriptionId) throw new Error('missing subscription')
+  return frame.subscriptionId
+}
+
 function setup() {
   const harness = new FakeApplicationEventChannelHarness()
   const manager = new ApplicationEventManager({ url: URL, channelFactory: harness.factory })
@@ -85,7 +91,7 @@ describe('ApplicationEventManager', () => {
     vi.restoreAllMocks()
   })
 
-  const intent = { mode: 'upload', environmentId: ENVIRONMENT_A, chatSpaceId: VIEW_A, cwd: '/repo', operationId: CLAIM_A, sessionId: DAEMON_A, threadId: CLAIM_B } as const
+  const intent = { mode: 'upload', environmentId: ENVIRONMENT_A, chatSpaceId: '53', cwd: '/repo', operationId: CLAIM_A, sessionId: '54', threadId: THREAD_B.id } as const
 
   const daemonTarget = { environmentId: ENVIRONMENT_A, daemonInstanceId: DAEMON_A, daemonPublicKey: relayPublicKey, p2p: null } as const
 
@@ -112,9 +118,9 @@ describe('ApplicationEventManager', () => {
       .rejects.toMatchObject({ name: 'FileGrantError', status: 'INVALID_METADATA' })
     await expect(manager.requestFileGrant({ ...intent, threadId: undefined } as never))
       .rejects.toMatchObject({ name: 'FileGrantError', status: 'INVALID_METADATA' })
-    await expect(manager.requestFileGrant({ mode: 'read', chatSpaceId: VIEW_A, receiptId: CLAIM_A } as never))
+    await expect(manager.requestFileGrant({ mode: 'read', chatSpaceId: '53', receiptId: '55' } as never))
       .rejects.toMatchObject({ name: 'FileGrantError', status: 'INVALID_METADATA' })
-    const read = manager.requestFileGrant({ mode: 'read', chatSpaceId: VIEW_A, operationId: CLAIM_B, receiptId: CLAIM_A })
+    const read = manager.requestFileGrant({ mode: 'read', chatSpaceId: '53', operationId: CLAIM_B, receiptId: '55' })
     const readRequest = channel.sentMessages().at(-1)
     expect(readRequest).toMatchObject({ type: 'file-grant', mode: 'read', operationId: CLAIM_B })
     if (readRequest?.type !== 'file-grant') throw new Error('expected read file-grant request')
@@ -133,7 +139,7 @@ describe('ApplicationEventManager', () => {
     await Promise.resolve()
     const mismatchRequest = channel.sentMessages().at(-1)
     if (mismatchRequest?.type !== 'file-grant') throw new Error('expected file-grant request')
-    channel.emitServer({ type: 'file-grant-result', requestId: mismatchRequest.requestId, grant: { ...daemonTarget, environmentId: DAEMON_A } })
+    channel.emitServer({ type: 'file-grant-result', requestId: mismatchRequest.requestId, grant: { ...daemonTarget, environmentId: '56' } })
     await expect(mismatched).rejects.toThrow('file grant target did not match the request')
     manager.disconnect()
   })
@@ -269,6 +275,16 @@ describe('ApplicationEventManager', () => {
     })
   })
 
+  it('rejects a noncanonical subscription ID and omits an invalid cached head', () => {
+    const { manager, harness } = setup()
+    const socket = harness.openLatest()
+    expect(() => manager.subscribe({ ...THREAD_A, id: `0${THREAD_A.id}` }, {})).toThrow('Invalid event subscription resource ID')
+    expect(socket.sentMessages()).toEqual([])
+
+    manager.subscribe(THREAD_A, { getAfterEntryId: () => '9223372036854775808' })
+    expect(socket.sentMessages()).toEqual([{ type: 'subscribe', resource: THREAD_A }])
+  })
+
   it('shares the latest execution tree with a new listener without a wire refresh', () => {
     const { manager, harness } = setup()
     const socket = harness.openLatest()
@@ -299,7 +315,7 @@ describe('ApplicationEventManager', () => {
     const next = 'b'.repeat(64)
     const node = {
       threadId: TREE_A.id, kind: 'USER', parentThreadId: null, name: 'Main',
-      agentId: '11111111-0000-4000-8000-000000000001', agentName: 'Agent', driver: 'builtin',
+      agentId: '286331153000000001', agentName: 'Agent', driver: 'builtin',
       execution: null, modelName: 'model', variant: null,
       status: 'IDLE', executionControl: 'RUNNABLE',
       turnCount: 1, toolCallCount: 0, outcome: null, updatedAt: 1,
@@ -392,14 +408,15 @@ describe('ApplicationEventManager', () => {
     const first = harness.openLatest()
     connectLatest(first)
     const release = manager.subscribe(CHAT_SPACE_TREE_A, {})
-    expect(first.sentMessages()).toContainEqual({ type: 'subscribe', resource: CHAT_SPACE_TREE_A, subscriptionId: '1' })
+    expect(first.sentMessages()).toContainEqual({ type: 'subscribe', resource: CHAT_SPACE_TREE_A, subscriptionId: directoryId(first) })
     first.fail()
     vi.advanceTimersByTime(250)
     const reconnected = harness.openLatest()
     connectLatest(reconnected, EVENT_NODE_B, CONNECTION_B)
     expect(reconnected.sentMessages()).toContainEqual({
-      type: 'subscribe', resource: CHAT_SPACE_TREE_A, subscriptionId: '2',
+      type: 'subscribe', resource: CHAT_SPACE_TREE_A, subscriptionId: directoryId(reconnected),
     })
+    expect(directoryId(reconnected)).not.toBe(directoryId(first))
     release()
   })
 
@@ -416,8 +433,8 @@ describe('ApplicationEventManager', () => {
     const releaseThread1 = manager.subscribe(THREAD_A, firstThread)
     const releaseTree1 = manager.subscribe(TREE_A, firstTree)
 
-    socket.emitServer({ type: 'subscribed', resource: CHAT_SPACE_TREE_A, subscriptionId: '1' })
-    socket.emitServer({ type: 'event', resource: CHAT_SPACE_TREE_A, name: 'snapshot', data: { groups: [], sessions: [] }, subscriptionId: '1' })
+    socket.emitServer({ type: 'subscribed', resource: CHAT_SPACE_TREE_A, subscriptionId: directoryId(socket) })
+    socket.emitServer({ type: 'event', resource: CHAT_SPACE_TREE_A, name: 'snapshot', data: { groups: [], sessions: [] }, subscriptionId: directoryId(socket) })
     socket.emitServer({ type: 'subscribed', resource: THREAD_A, cursor: '0' })
     socket.emitServer({ type: 'subscribed', resource: TREE_A, cursor: 'a'.repeat(64) })
 
@@ -480,7 +497,7 @@ describe('ApplicationEventManager', () => {
 
     vi.advanceTimersByTime(250)
     const reconnected = harness.openLatest()
-    reconnected.emitServer({ type: 'subscribed', resource: CHAT_SPACE_TREE_A, subscriptionId: '2' })
+    reconnected.emitServer({ type: 'subscribed', resource: CHAT_SPACE_TREE_A, subscriptionId: directoryId(reconnected) })
     expect(whileClosed.onDirectorySubscribed).toHaveBeenCalledWith()
 
     releaseDirectory1()
@@ -517,7 +534,7 @@ describe('ApplicationEventManager', () => {
     harness.openLatest()
     expect(harness.latest?.sentMessages()).toEqual([
       {  type: 'subscribe', resource: THREAD_A },
-      {  type: 'subscribe', resource: CHAT_SPACE_TREE_A, subscriptionId: '2' },
+      {  type: 'subscribe', resource: CHAT_SPACE_TREE_A, subscriptionId: expect.any(String) },
     ])
 
     // 断线重连：新 socket open 后再次重发。
@@ -527,7 +544,7 @@ describe('ApplicationEventManager', () => {
     harness.openLatest()
     expect(harness.latest?.sentMessages()).toEqual([
       {  type: 'subscribe', resource: THREAD_A },
-      {  type: 'subscribe', resource: CHAT_SPACE_TREE_A, subscriptionId: '3' },
+      {  type: 'subscribe', resource: CHAT_SPACE_TREE_A, subscriptionId: expect.any(String) },
     ])
   })
 
@@ -845,8 +862,8 @@ describe('ApplicationEventManager', () => {
     expect(onError).toHaveBeenCalledWith('THREAD_SNAPSHOT_FAILED', 'boom')
 
     // 其他资源的事件不派发给 threadA。
-    socket.emitServer({ type: 'subscribed', resource: CHAT_SPACE_TREE_A, subscriptionId: '1' })
-    socket.emitServer({ type: 'event', resource: CHAT_SPACE_TREE_A, name: 'snapshot', data: { groups: [], sessions: [] }, subscriptionId: '1' })
+    socket.emitServer({ type: 'subscribed', resource: CHAT_SPACE_TREE_A, subscriptionId: directoryId(socket) })
+    socket.emitServer({ type: 'event', resource: CHAT_SPACE_TREE_A, name: 'snapshot', data: { groups: [], sessions: [] }, subscriptionId: directoryId(socket) })
     expect(onEvent).toHaveBeenCalledTimes(2)
     expect(otherOnEvent).toHaveBeenCalledWith('snapshot', { groups: [], sessions: [] }, undefined)
     // 未订阅资源与无资源 error 一律丢弃。

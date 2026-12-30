@@ -226,7 +226,7 @@ describe('PaneLayout / PaneHeader / PanePicker / usePaneState', () => {
     act(() => {
       result.current[1]((prev) => ({ ...prev, bindings: { [firstId]: 'hello' } }))
     })
-    expect(localStorage.getItem('chat-space-panes:["u1","s1"]')).toContain('hello')
+    expect(sessionStorage.getItem('chat-space-panes:["u1","s1"]')).toContain('hello')
 
     // Switching space resets state to the new key
     rerender({ userId: 'u1', spaceId: 's2' })

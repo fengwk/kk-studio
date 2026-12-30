@@ -48,6 +48,7 @@ type Client struct {
 	capabilities         ServerCapabilities
 	positionEncoding     string
 	jdtls                bool
+	projectImportFailed  atomic.Bool
 	documents            map[string]document
 }
 type document struct {
@@ -83,7 +84,7 @@ func Launch(ctx context.Context, server ServerConfig, root, executable string, p
 	if err != nil {
 		return nil, &LspBootstrapError{Message: fmt.Sprintf("LSP server '%s' cannot be started: %s", server.ID, executable), Converged: !errors.Is(err, native.ErrScopeNotConverged), Cause: err}
 	}
-	c := &Client{server: server, root: root, process: process, exited: make(chan native.ProcessExit, 1), exitErr: make(chan error, 1), stopDone: make(chan struct{}), stopStarted: make(chan struct{}), exitSignal: make(chan struct{}), transportDone: make(chan struct{}), positionEncoding: "utf-16", documents: map[string]document{}, jdtls: isJDTLS(server.Command)}
+	c := &Client{server: server, root: root, process: process, exited: make(chan native.ProcessExit, 1), exitErr: make(chan error, 1), stopDone: make(chan struct{}), stopStarted: make(chan struct{}), exitSignal: make(chan struct{}), transportDone: make(chan struct{}), positionEncoding: "utf-16", documents: map[string]document{}, jdtls: server.ID == "jdtls" || isJDTLS(server.Command)}
 	go func() {
 		defer close(c.exitSignal)
 		result, e := process.Wait(context.Background())
@@ -151,7 +152,17 @@ func (c *Client) handleRequest(ctx context.Context, conn *jsonrpc2.Conn, req *js
 		result = WorkspaceApplyEditResult{}
 	case "window/showMessageRequest", "client/registerCapability", "client/unregisterCapability", "window/workDoneProgress/create":
 		result = nil
-	case "window/showMessage", "window/logMessage", "telemetry/event", "textDocument/publishDiagnostics":
+	case "language/status", "window/showMessage":
+		if c.jdtls && req.Notif && req.Params != nil {
+			var status struct {
+				Message string `json:"message"`
+			}
+			if json.Unmarshal(*req.Params, &status) == nil && strings.Contains(status.Message, "Failed to import projects") {
+				c.projectImportFailed.Store(true)
+			}
+		}
+		return
+	case "window/logMessage", "telemetry/event", "textDocument/publishDiagnostics":
 		return
 	default:
 		result = nil
@@ -245,6 +256,12 @@ func (c *Client) Initialize(ctx context.Context, timeout time.Duration) error {
 	if c.jdtls {
 		params.InitializationOptions = &InitializationClientCapabilities{
 			ExtendedClientCapabilities: ExtendedClientCapabilities{ClassFileContentsSupport: true},
+		}
+	} else if c.server.ID == "rust-analyzer" && c.server.Env["CARGO_NET_OFFLINE"] == "true" {
+		params.InitializationOptions = map[string]any{
+			"cargo":       map[string]any{"buildScripts": map[string]bool{"enable": false}},
+			"procMacro":   map[string]bool{"enable": false},
+			"checkOnSave": false,
 		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)

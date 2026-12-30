@@ -18,13 +18,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.UUID;
 
 /** Locks the product facts of a user execution before Harness takes any of its locks. */
 @Service
 public class HarnessTurnAuthorization {
 
-  public record Grant(UUID agentOwnerId, Placement placement, UUID spaceId) {
+  public record Grant(Long agentOwnerId, Placement placement, Long spaceId) {
     public Grant {
       Objects.requireNonNull(placement, "placement");
     }
@@ -48,7 +47,7 @@ public class HarnessTurnAuthorization {
 
   /** Advisory qualification from a consistent read snapshot; does not grant execution. */
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  public Optional<Grant> readStartGrant(UUID actorId, UUID threadId, UUID agentId) {
+  public Optional<Grant> readStartGrant(Long actorId, Long threadId, Long agentId) {
     var root =
         harness.threadRoots(List.of(threadId)).stream()
             .filter(thread -> thread.threadId().equals(thread.rootId()))
@@ -56,8 +55,8 @@ public class HarnessTurnAuthorization {
             .orElseThrow(HarnessVisibility::notFound);
     var placement = relations.placement(root.sessionId()).orElseThrow(HarnessVisibility::notFound);
     String resolvedCwd = directoryCwd(placement, root.rootId(), root.sessionId());
-    UUID space = placement.spaceId();
-    UUID environmentId = placement.environmentId();
+    Long space = placement.spaceId();
+    Long environmentId = placement.environmentId();
     Asset agent = new Asset(AssetKind.AGENT, agentId);
     var qualification = access.readQualification(actorId, agent, space);
     if (qualification.isEmpty()) {
@@ -76,42 +75,42 @@ public class HarnessTurnAuthorization {
 
   /** Resolves membership and locks both assets and their shares before locking the placement. */
   @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
-  public Grant lockStart(UUID actorId, UUID threadId, UUID agentId) {
+  public Grant lockStart(Long actorId, Long threadId, Long agentId) {
     return lockStart(actorId, threadId, agentId, null, List.of(), false);
   }
 
   @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
-  public Grant lockStart(UUID actorId, UUID threadId, UUID agentId, UUID expectedSpace) {
+  public Grant lockStart(Long actorId, Long threadId, Long agentId, Long expectedSpace) {
     return lockStart(actorId, threadId, agentId, expectedSpace, List.of(), false);
   }
 
   /** Acquires the exclusive space tree guard before authorizing a same-session branch. */
   @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
-  public Grant lockBranchStart(UUID actorId, UUID threadId, UUID agentId, UUID expectedSpace) {
+  public Grant lockBranchStart(Long actorId, Long threadId, Long agentId, Long expectedSpace) {
     return lockStart(actorId, threadId, agentId, expectedSpace, List.of(), true);
   }
 
   /** Locks the thread-scoped start requirements before an Agent is selected for a turn. */
   @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
-  public void lockStart(UUID actorId, UUID threadId) {
+  public void lockStart(Long actorId, Long threadId) {
     lockStartPlacement(actorId, threadId, null, null, List.of(), false, false);
   }
 
   private Grant lockStart(
-      UUID actorId,
-      UUID threadId,
-      UUID agentId,
-      @Nullable UUID expectedSpace,
+      Long actorId,
+      Long threadId,
+      Long agentId,
+      @Nullable Long expectedSpace,
       List<Delegation> edges,
       boolean exclusiveSpace) {
     return lockStart(actorId, threadId, agentId, expectedSpace, edges, exclusiveSpace, false);
   }
 
   private Grant lockStart(
-      UUID actorId,
-      UUID threadId,
-      UUID agentId,
-      @Nullable UUID expectedSpace,
+      Long actorId,
+      Long threadId,
+      Long agentId,
+      @Nullable Long expectedSpace,
       List<Delegation> edges,
       boolean exclusiveSpace,
       boolean allowArchivedSpace) {
@@ -124,13 +123,13 @@ public class HarnessTurnAuthorization {
   }
 
   private record LockedStartPlacement(
-      UUID space, Asset environment, String cwd, List<Qualification> qualifications) {}
+      Long space, Asset environment, String cwd, List<Qualification> qualifications) {}
 
   private LockedStartPlacement lockStartPlacement(
-      UUID actorId,
-      UUID threadId,
+      Long actorId,
+      Long threadId,
       @Nullable Asset agent,
-      @Nullable UUID expectedSpace,
+      @Nullable Long expectedSpace,
       List<Delegation> edges,
       boolean exclusiveSpace,
       boolean allowArchivedSpace) {
@@ -140,7 +139,7 @@ public class HarnessTurnAuthorization {
             .findFirst()
             .orElseThrow(HarnessVisibility::notFound);
     var discovered = relations.placement(root.sessionId()).orElseThrow(HarnessVisibility::notFound);
-    UUID space = discovered.spaceId();
+    Long space = discovered.spaceId();
     if (expectedSpace != null && !expectedSpace.equals(space)) {
       throw HarnessVisibility.notFound();
     }
@@ -164,7 +163,7 @@ public class HarnessTurnAuthorization {
   /** Acquires all assets and the exclusive tree guard before inserting a new placement. */
   @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
   public Grant lockNewSession(
-      UUID actor, UUID space, UUID environmentId, String cwd, UUID agentId) {
+      Long actor, Long space, Long environmentId, String cwd, Long agentId) {
     var environment = new Asset(AssetKind.ENVIRONMENT, environmentId);
     var agent = new Asset(AssetKind.AGENT, agentId);
     var grants = access.lockUse(actor, space, List.of(environment, agent), true);
@@ -172,7 +171,7 @@ public class HarnessTurnAuthorization {
   }
 
   private static Grant grant(
-      UUID space, String cwd, List<Qualification> grants, Asset agent, Asset environment) {
+      Long space, String cwd, List<Qualification> grants, Asset agent, Asset environment) {
     Qualification agentGrant = qualification(grants, agent);
     Qualification environmentGrant = qualification(grants, environment);
     return new Grant(
@@ -183,18 +182,30 @@ public class HarnessTurnAuthorization {
 
   /** Rechecks the very same authorization dependencies; does not infer a replacement grant. */
   @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
-  public void lockActive(UUID actorId, UUID rootThreadId, TurnIdentity target) {
-    lockActive(actorId, rootThreadId, target, false);
+  public void lockActive(Long actorId, Long rootThreadId, TurnIdentity target) {
+    lockActive(actorId, rootThreadId, target, false, true);
   }
 
   /** Allows stopping an already-active turn even if its space was archived. */
   @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
-  public void lockActiveForStop(UUID actorId, UUID rootThreadId, TurnIdentity target) {
-    lockActive(actorId, rootThreadId, target, true);
+  public void lockActiveForStop(Long actorId, Long rootThreadId, TurnIdentity target) {
+    lockActive(actorId, rootThreadId, target, true, false);
+  }
+
+  /** Locks the original execution grant and reports whether new work may enter the space. */
+  @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
+  public boolean lockLocalExecution(Long rootThreadId, TurnIdentity target) {
+    lockActive(target.actorId(), rootThreadId, target, true, true);
+    // lockStart holds the space row until the caller commits its reservation.
+    return relations.isActive(target.spaceId());
   }
 
   private void lockActive(
-      UUID actorId, UUID rootThreadId, TurnIdentity target, boolean allowArchivedSpace) {
+      Long actorId,
+      Long rootThreadId,
+      TurnIdentity target,
+      boolean allowArchivedSpace,
+      boolean checkOriginalGrant) {
     if (!target.actorId().equals(actorId)) {
       throw HarnessVisibility.notFound();
     }
@@ -217,7 +228,7 @@ public class HarnessTurnAuthorization {
                 List.of(),
                 false,
                 allowArchivedSpace);
-    if ((!allowArchivedSpace && access.revoked(target))
+    if ((checkOriginalGrant && access.revoked(target))
         || !current.spaceId().equals(target.spaceId())
         || !current.agentOwnerId().equals(target.agent().ownerId())
         || !Objects.equals(current.placement(), target.placement())) {
@@ -227,7 +238,7 @@ public class HarnessTurnAuthorization {
 
   /** Locks the inherited direct grants and every concrete edge before entering the kernel. */
   @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
-  public void lockDelegation(UUID rootThreadId, TurnIdentity parent, UUID childAgentId) {
+  public void lockDelegation(Long rootThreadId, TurnIdentity parent, Long childAgentId) {
     var edges = new ArrayList<Delegation>(delegationEdges(parent));
     edges.add(new Delegation(parent.agent().ownerId(), parent.agent().agentId(), childAgentId));
     Grant current =
@@ -241,7 +252,7 @@ public class HarnessTurnAuthorization {
     }
   }
 
-  static UUID rootAgentId(TurnIdentity identity) {
+  static Long rootAgentId(TurnIdentity identity) {
     return identity.delegationPath().isEmpty()
         ? identity.agent().agentId()
         : identity.delegationPath().getFirst();
@@ -252,7 +263,7 @@ public class HarnessTurnAuthorization {
     if (path.isEmpty()) {
       return List.of();
     }
-    var chain = new ArrayList<UUID>(path.size() + 1);
+    var chain = new ArrayList<Long>(path.size() + 1);
     chain.addAll(path);
     chain.add(identity.agent().agentId());
     var edges = new ArrayList<Delegation>(path.size());
@@ -262,7 +273,7 @@ public class HarnessTurnAuthorization {
     return List.copyOf(edges);
   }
 
-  private String directoryCwd(SpaceRelations.Placement placement, UUID rootId, UUID sessionId) {
+  private String directoryCwd(SpaceRelations.Placement placement, Long rootId, Long sessionId) {
     var directory =
         workspaces
             .find(rootId)

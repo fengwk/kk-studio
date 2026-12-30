@@ -23,7 +23,7 @@ vi.mock('@/features/catalog/AgentSpaceSharingDialog', () => ({
 
 function model(overrides: Partial<SingleModelDTO> = {}): SingleModelDTO {
   return {
-    id: '00000000-0000-4000-8000-000000000020',
+    id: '32',
     providerName: 'minimax',
     type: 'MODEL',
     name: 'MiniMax',
@@ -54,17 +54,17 @@ function model(overrides: Partial<SingleModelDTO> = {}): SingleModelDTO {
 
 function agent(overrides: Partial<AgentDTO> = {}): AgentDTO {
   return {
-    id: '00000000-0000-4000-8000-000000000010',
+    id: '16',
     name: 'assistant',
     description: 'agent description',
     driver: 'builtin',
     systemPrompt: 'prompt',
-    defaultModelId: '00000000-0000-4000-8000-000000000020',
+    defaultModelId: '32',
     variant: 'quality',
     tools: ['read', 'shell', 'grep'],
     skillIds: ['skill-dev'],
     useProjectSkills: false, allowDelegation: false,
-    subagentIds: ['00000000-0000-4000-8000-000000000030'],
+    subagentIds: ['48'],
     runtime: null,
     model: null,
     effort: null,
@@ -80,7 +80,7 @@ function agent(overrides: Partial<AgentDTO> = {}): AgentDTO {
 
 function provider(overrides: Partial<ProviderDTO> = {}): ProviderDTO {
   return {
-    id: '00000000-0000-4000-8000-000000000040',
+    id: '64',
     name: 'minimax',
     description: null,
     providerType: 'openai',
@@ -124,7 +124,7 @@ describe('AI resource cards', () => {
   it('uses parentheses for inherited variants and explicit overrides on unresolved models', () => {
     const { rerender } = render(
       <AgentResourceCard
-        agent={agent({ defaultModelId: '00000000-0000-4000-8000-000000000020', variant: null })}
+        agent={agent({ defaultModelId: '32', variant: null })}
         models={[model()]}
         onEdit={vi.fn()}
         onDelete={vi.fn()}

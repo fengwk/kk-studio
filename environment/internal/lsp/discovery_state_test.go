@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/fengwk/kk-studio/environment/internal/config"
 )
 
 // Verifies support states distinguish unsupported, unavailable, and installed servers.
@@ -15,7 +14,7 @@ func TestDiscovery_SupportStates(t *testing.T) {
 	if err := os.WriteFile(binary, []byte("x"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	discovery, err := NewDiscovery([]config.LSPServerConfig{{ID: "ready", Command: []string{binary}, Extensions: []string{".go"}}, {ID: "missing", Command: []string{"not-installed-lsp"}, Extensions: []string{".java"}}}, ResolverOptions{Path: "", PathSet: true})
+	discovery, err := NewDiscovery([]ServerConfig{{ID: "ready", Command: []string{binary}, Extensions: []string{".go"}}, {ID: "missing", Command: []string{"not-installed-lsp"}, Extensions: []string{".java"}}}, ResolverOptions{Path: "", PathSet: true})
 	if err != nil {
 		t.Fatal(err)
 	}

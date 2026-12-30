@@ -308,6 +308,11 @@ class ToolProcessorExecutionScopeTest {
     }
 
     @Override
+    public long nextId() {
+      return delegate.nextId();
+    }
+
+    @Override
     public <T> T transaction(Function<Transaction, T> callback) {
       return delegate.transaction(
           tx -> {

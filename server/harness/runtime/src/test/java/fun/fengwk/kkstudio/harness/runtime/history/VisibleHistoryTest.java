@@ -46,25 +46,22 @@ import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.model.provider.OutboundProxyConflictException;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolDefinition;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 import java.util.function.Function;
 
 class VisibleHistoryTest {
   private static final BranchSettings BUILTIN =
       new BranchSettings(
-          UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
+          TestIds.id(900L),
           new ExecutionSelection("builtin", "{\"modelId\":\"model\",\"variant\":null}"));
   private static final BranchSettings LOCAL =
-      new BranchSettings(
-          UUID.nameUUIDFromBytes("local".getBytes(StandardCharsets.UTF_8)),
-          new ExecutionSelection("local", "{}"));
+      new BranchSettings(TestIds.id(902L), new ExecutionSelection("local", "{}"));
 
   @Test
   void sharedNativeToolDetailsRemainVisibleWithoutPrivateReasoning() {
@@ -303,7 +300,7 @@ class VisibleHistoryTest {
                 0,
                 ToolResultStatus.SUCCEEDED,
                 null,
-                new ToolInputReceipt(uuid(2), uuid(99), Instant.EPOCH)));
+                new ToolInputReceipt(TestIds.key(2), uuid(99), Instant.EPOCH)));
     var publicPayload = VisibleHistory.publicPayload(source);
     var projected = publicPayload.toString();
     assertTrue(projected.contains("shared result"));
@@ -467,7 +464,7 @@ class VisibleHistoryTest {
         identity);
   }
 
-  private static TurnIdentity delegatedIdentity(UUID controlId) {
+  private static TurnIdentity delegatedIdentity(Long controlId) {
     return new TurnIdentity(
         controlId,
         uuid(1),
@@ -501,7 +498,7 @@ class VisibleHistoryTest {
     return entry;
   }
 
-  private static UUID uuid(int n) {
-    return new UUID(0, n);
+  private static Long uuid(int n) {
+    return TestIds.id(n);
   }
 }

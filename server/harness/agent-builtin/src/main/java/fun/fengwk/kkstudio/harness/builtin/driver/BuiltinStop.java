@@ -26,7 +26,6 @@ import fun.fengwk.kkstudio.harness.spi.driver.DriverStopResult;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
 
 /**
  * Stop 对 Builtin generation 的收敛：中断 activity 中的调用并以结果 Entry 关闭，或清理已 attached 的临时行。
@@ -55,10 +54,10 @@ final class BuiltinStop {
     String cancellationMessage = cancellationMessage(reason);
     ModelInvocationError error =
         new ModelInvocationError(ProviderErrorKind.CANCELLED, cancellationMessage);
-    UUID parentId =
+    Long parentId =
         ModelAttemptFailureAppender.append(
             commit, path.root().sessionId(), path.head().id(), model);
-    UUID barrierId = commit.nextId();
+    Long barrierId = commit.nextId();
     commit.insertEntry(
         new Entry(
             barrierId,

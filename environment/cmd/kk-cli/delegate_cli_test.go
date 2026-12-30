@@ -5,159 +5,146 @@ import (
 	"context"
 	"encoding/json"
 	"io"
-	"reflect"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/fengwk/kk-studio/environment/internal/executionipc"
+	"github.com/fengwk/kk-studio/environment/internal/uuid"
 )
 
-func TestDelegateExecutionCommandsForwardCanonicalFlagPairs(t *testing.T) {
-	const id1 = "11111111-1111-4111-8111-111111111111"
-	const id2 = "22222222-2222-4222-8222-222222222222"
-	const id3 = "33333333-3333-4333-8333-333333333333"
-	const id4 = "44444444-4444-4444-8444-444444444444"
-	cwd := t.TempDir()
+func TestDelegateExecutionContract(t *testing.T) {
+	const key = "11111111-1111-4111-8111-111111111111"
+	const rejected = `{"code":"HEAD_CHANGED","outcome":"NOT_STARTED","message":"Read status again.","details":{"head":"9007199254740993"}}`
 	registry := new(executionipc.Registry)
-	handle, _, err := registry.Issue(t.Context(), executionipc.Identity{ExecutionID: id1, ControlID: id2, CWD: cwd})
+	identity := executionipc.Identity{ExecutionID: 9007199254740993, ControlID: 9007199254740994, CWD: t.TempDir()}
+	handle, revoke, err := registry.Issue(t.Context(), identity)
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer revoke()
 	var calls atomic.Int32
 	requests := make(chan executionipc.Request, 32)
-	server, err := executionipc.Listen(registry, func(_ context.Context, _ executionipc.Identity, req executionipc.Request) (json.RawMessage, error) {
+	handler := executionTools(func(_ context.Context, id executionipc.Identity, req executionipc.Request) (json.RawMessage, error) {
+		if id != identity {
+			t.Error("execution identity did not come from the IPC grant")
+		}
 		calls.Add(1)
 		requests <- req
-		return json.RawMessage(`{"accepted":true}`), nil
-	}, nil)
+		switch req.Operation {
+		case executionipc.ThreadSend:
+			return json.RawMessage(rejected), nil
+		case executionipc.ThreadStop:
+			return nil, io.ErrUnexpectedEOF
+		default:
+			return json.RawMessage(`{"accepted":true}`), nil
+		}
+	}, nil, nil, nil, nil, nil, nil)
+	server, err := executionipc.Listen(registry, handler, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer server.Close()
 	t.Setenv(executionipc.AddressEnv, server.Addr())
 	t.Setenv(executionipc.HandleEnv, handle)
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
 
-	cases := []struct {
-		args []string
-		want executionipc.Request
+	for _, tc := range []struct {
+		args, want []string
+		generated  bool
 	}{
-		{[]string{"workspace", "inspect", "--thread", id1}, executionipc.Request{Operation: executionipc.WorkspaceInspect, Args: []string{"--thread", id1}}},
-		{[]string{"workspace", "inspect", "--thread=" + id1}, executionipc.Request{Operation: executionipc.WorkspaceInspect, Args: []string{"--thread", id1}}},
-		{[]string{"workspace", "checkpoint", "--entry", id2, "--thread", id1}, executionipc.Request{Operation: executionipc.WorkspaceCheckpoint, Args: []string{"--entry", id2, "--thread", id1}}},
-		{[]string{"workspace", "diff", "--to", id3, "--thread", id1, "--from", id2}, executionipc.Request{Operation: executionipc.WorkspaceDiff, Args: []string{"--from", id2, "--thread", id1, "--to", id3}}},
-		{[]string{"session", "create", "--key", id1, "--agent", id2, "--environment", id3, "--title", "Task", "--message", "line 1\nline 2", "--workspace-mode", "MANAGED"}, executionipc.Request{Operation: executionipc.SessionCreate, Args: []string{"--agent", id2, "--environment", id3, "--key", id1, "--message", "line 1\nline 2", "--title", "Task", "--workspace-mode", "MANAGED"}}},
-		{[]string{"session", "create", "--key", id1, "--agent", id2, "--environment", id3, "--title", "Task", "--message", "M", "--workspace-mode", "EXISTING", "--cwd", cwd}, executionipc.Request{Operation: executionipc.SessionCreate, Args: []string{"--agent", id2, "--cwd", cwd, "--environment", id3, "--key", id1, "--message", "M", "--title", "Task", "--workspace-mode", "EXISTING"}}},
-		{[]string{"thread", "branch", "--key", id1, "--thread", id2, "--agent", id3, "--title", "T", "--message", "M", "--head", id4}, executionipc.Request{Operation: executionipc.ThreadBranch, Args: []string{"--agent", id3, "--head", id4, "--key", id1, "--message", "M", "--thread", id2, "--title", "T"}}},
-		{[]string{"thread", "branch", "--key", id1, "--thread", id2, "--agent", id3, "--title", "T", "--message", "M", "--entry", id4}, executionipc.Request{Operation: executionipc.ThreadBranch, Args: []string{"--agent", id3, "--entry", id4, "--key", id1, "--message", "M", "--thread", id2, "--title", "T"}}},
-		{[]string{"thread", "send", "--key", id1, "--thread", id2, "--message", "M", "--head", id3, "--agent", id4}, executionipc.Request{Operation: executionipc.ThreadSend, Args: []string{"--agent", id4, "--head", id3, "--key", id1, "--message", "M", "--thread", id2}}},
-		{[]string{"thread", "send", "--key", id1, "--thread", id2, "--message", "M", "--control", id3}, executionipc.Request{Operation: executionipc.ThreadSend, Args: []string{"--control", id3, "--key", id1, "--message", "M", "--thread", id2}}},
-		{[]string{"thread", "stop", "--key", id1, "--thread", id2, "--control", id3}, executionipc.Request{Operation: executionipc.ThreadStop, Args: []string{"--control", id3, "--key", id1, "--thread", id2}}},
-		{[]string{"thread", "send", "--key", id1, "--thread", id2, "--message", "line1\r\n\tline2", "--control", id3}, executionipc.Request{Operation: executionipc.ThreadSend, Args: []string{"--control", id3, "--key", id1, "--message", "line1\r\n\tline2", "--thread", id2}}},
-		{[]string{"thread", "wait", "--thread", id1, "--sequence", "7", "--timeout", "15"}, executionipc.Request{Operation: executionipc.ThreadWait, Args: []string{"--sequence", "7", "--thread", id1, "--timeout", "15"}}},
-		{[]string{"thread", "status", "--thread", id1}, executionipc.Request{Operation: executionipc.ThreadStatus, Args: []string{"--thread", id1}}},
-		{[]string{"agent", "list", "--cursor", "c"}, executionipc.Request{Operation: executionipc.AgentList, Args: []string{"--cursor", "c"}}},
-	}
-	for _, tc := range cases {
+		{[]string{"workspace", "inspect"}, nil, false},
+		{[]string{"workspace", "checkpoint", "10", "--entry=11"}, []string{"10", "--entry", "11"}, false},
+		{[]string{"workspace", "diff", "--to", "12", "--from", "11"}, []string{"--from", "11", "--to", "12"}, false},
+		{[]string{"session", "create", "--title", "New session", "--workspace-mode", "MANAGED", "--agent", "1", "--environment", "2"}, []string{"--agent", "1", "--environment", "2", "--key", "GENERATED", "--title", "New session", "--workspace-mode", "MANAGED"}, true},
+		{[]string{"session", "fork", "4", "--at", "6", "--title", "Fork", "--environment", "2", "--workspace-mode", "EXISTING", "--cwd", identity.CWD, "--key", key}, []string{"4", "--at", "6", "--cwd", identity.CWD, "--environment", "2", "--key", key, "--title", "Fork", "--workspace-mode", "EXISTING"}, false},
+		{[]string{"thread", "branch", "10", "--at", "11", "--name", "Alternative", "--message", "one\r\n\ttwo", "--key", key}, []string{"10", "--at", "11", "--key", key, "--message", "one\r\n\ttwo", "--name", "Alternative"}, false},
+		{[]string{"thread", "wait", "10", "--key", key, "--timeout", "0"}, []string{"10", "--key", key, "--timeout", "0"}, false},
+		{[]string{"group", "move", "10", "--to", "root", "--expect-parent", "11", "--before", "12"}, []string{"10", "--before", "12", "--expect-parent", "11", "--to", "root"}, false},
+		{[]string{"trash", "delete", "10", "--confirmation", "server-token"}, []string{"10", "--confirmation", "server-token"}, false},
+	} {
 		var out bytes.Buffer
-		if err := run(ctx, tc.args, &out, nil); err != nil {
+		if err := run(t.Context(), tc.args, &out, nil); err != nil {
 			t.Fatalf("%v: %v", tc.args, err)
 		}
-		got := <-requests
-		if !reflect.DeepEqual(got, tc.want) || out.String() != "{\"accepted\":true}\n" {
-			t.Errorf("%v: forwarded %+v, want %+v; output %q", tc.args, got, tc.want, out.String())
-		}
-	}
-	if calls.Load() != int32(len(cases)) {
-		t.Fatalf("calls = %d, want one per valid command", calls.Load())
-	}
-
-	invalid := [][]string{
-		{"workspace", "inspect"},
-		{"workspace", "inspect", "--thread", "bad"},
-		{"workspace", "inspect", "--thread", id1, "--thread", id1},
-		{"workspace", "checkpoint", "--thread", id1},
-		{"workspace", "diff", "--thread", id1, "--from", id2},
-		{"session", "create", "--key", id1, "--agent", id2, "--environment", id3, "--title", "T", "--message", "M"},
-		{"session", "create", "--key", id1, "--agent", id2, "--environment", id3, "--title", "T", "--message", "M", "--cwd", cwd},
-		{"session", "create", "--key", id1, "--agent", id2, "--environment", id3, "--title", "T", "--message", "M", "--workspace-mode", "managed"},
-		{"session", "create", "--key", id1, "--agent", id2, "--environment", id3, "--title", "T", "--message", "M", "--workspace-mode", "MANAGED", "--cwd", cwd},
-		{"session", "create", "--key", id1, "--agent", id2, "--environment", id3, "--title", "T", "--message", "M", "--workspace-mode", "MANAGED", "--cwd", ""},
-		{"session", "create", "--key", id1, "--agent", id2, "--environment", id3, "--title", "T", "--message", "M", "--workspace-mode=MANAGED", "--cwd="},
-		{"session", "create", "--key", id1, "--agent", id2, "--environment", id3, "--title", "T", "--message", "M", "--workspace-mode", "EXISTING"},
-		{"session", "create", "--key", id1, "--agent", id2, "--environment", id3, "--title", "T", "--message", "M", "--workspace-mode", "EXISTING", "--cwd", "relative"},
-		{"session", "create", "--key", id1, "--agent", id2, "--environment", id3, "--title", "T", "--message"},
-		{"thread", "branch", "--key", id1, "--thread", id2, "--agent", id3, "--title", "T", "--message", "M", "--head", id4, "--use-current-files", "true"},
-		{"thread", "branch", "--key", id1, "--thread", id2, "--agent", id3, "--title", "T", "--message", "M", "--use-current-files", "true"},
-		{"thread", "branch", "--key", id1, "--thread", id2, "--agent", id3, "--title", "T", "--message", "M", "--head", id1, "--entry", id4},
-		{"thread", "send", "--key", id1, "--thread", id2, "--message", "M", "--head", id3},
-		{"thread", "send", "--key", id1, "--thread", id2, "--message", "M", "--control", id3, "--agent", id4},
-		{"thread", "stop", "--key", id1, "--thread", id2},
-		{"thread", "wait", "--thread", id1, "--sequence", "-1"},
-		{"thread", "wait", "--thread", id1, "--sequence", "0"},
-		{"thread", "wait", "--thread", id1, "--sequence", "1", "--timeout", "16"},
-		{"thread", "send", "--key", id1, "--thread", id2, "--title\nX", "M"},
-		{"thread", "wait", "--thread", id1, "--sequence", "1", "--shell", "echo hi"},
-		{"thread", "send", "--key", id1, "--thread", id2, "--message", "--control"},
-	}
-	beforeInvalid := calls.Load()
-	for _, args := range invalid {
-		err := run(ctx, args, io.Discard, nil)
-		if err == nil || !strings.HasPrefix(err.Error(), "usage: kk-cli "+args[0]+" "+args[1]) {
-			t.Errorf("%v: error = %v, want usage", args, err)
-		}
-	}
-	if got := calls.Load() - beforeInvalid; got != 0 {
-		t.Fatalf("invalid arguments reached IPC handler %d times", got)
-	}
-
-	var topHelp bytes.Buffer
-	if err := run(ctx, []string{"--help"}, &topHelp, nil); err != nil || !strings.Contains(topHelp.String(), "workspace") || !strings.Contains(topHelp.String(), "agent") || !strings.Contains(topHelp.String(), "thread") {
-		t.Fatalf("top help = %q, err = %v", topHelp.String(), err)
-	}
-	for _, group := range []string{"agent", "workspace", "session", "thread"} {
-		var groupHelp bytes.Buffer
-		if err := run(ctx, []string{group, "--help"}, &groupHelp, nil); err != nil || !strings.Contains(groupHelp.String(), "kk-cli "+group+" ") {
-			t.Fatalf("%s help = %q, err = %v", group, groupHelp.String(), err)
-		}
-		if group == "thread" {
-			for _, action := range []string{"status", "branch", "send", "stop", "wait"} {
-				if !strings.Contains(groupHelp.String(), "kk-cli thread "+action+" ") {
-					t.Errorf("thread help missing %s: %q", action, groupHelp.String())
-				}
+		req := <-requests
+		if tc.generated {
+			if pos := slices.Index(tc.want, "GENERATED"); len(req.Args) <= pos || !uuid.Canonical(req.Args[pos]) {
+				t.Fatalf("missing generated key: %v", req.Args)
+			} else {
+				tc.want[pos] = req.Args[pos]
 			}
 		}
+		if req.Operation != executionipc.Operation(tc.args[0]+"."+tc.args[1]) || !slices.Equal(req.Args, tc.want) || out.String() != "accepted=true\n" {
+			t.Fatalf("%v: request=%+v, want args %v; stdout=%q", tc.args, req, tc.want, out.String())
+		}
 	}
-	var agentHelp bytes.Buffer
-	if err := run(ctx, []string{"agent", "--help"}, &agentHelp, nil); err != nil || !strings.Contains(agentHelp.String(), "kk-cli agent list ") || !strings.Contains(agentHelp.String(), "kk-cli agent inspect ") {
-		t.Fatalf("agent help = %q, err = %v", agentHelp.String(), err)
+
+	before := calls.Load()
+	for _, args := range [][]string{
+		{"workspace", "inspect", "0"}, {"workspace", "inspect", "01"}, {"workspace", "inspect", "+1"},
+		{"workspace", "inspect", "9223372036854775808"}, {"workspace", "inspect", " 1"},
+		{"workspace", "inspect", key}, {"workspace", "checkpoint", "10"},
+		{"session", "create", "--agent", "1", "--environment", "2", "--title", "T", "--workspace-mode", "EXISTING"},
+		{"session", "create", "--agent", "1", "--environment", "2", "--title", "T", "--workspace-mode", "MANAGED", "--cwd", identity.CWD},
+		{"thread", "wait", "10", "--key", key, "--timeout", "16"},
+		{"thread", "send", "10", "--control", "2", "--head", "3", "--message", "M"},
+		{"thread", "send", "10", "--control", "2", "--message", "\x00"},
+		{"thread", "send", "10", "--control", "2", "--message", "--key"},
+		{"thread", "send", "10", "--control", "2", "--message", "M", "--message=M"},
+		{"thread", "send", "10", "--control", "2", "--message", "M", "--user", "3"},
+		{"group", "move", "10", "--to", "root", "--expect-parent", "11", "--before", "12", "--after", "13"},
+		{"trash", "delete", "10", "--confirm=true"},
+	} {
+		if err := run(t.Context(), args, io.Discard, nil); err == nil || !strings.HasPrefix(err.Error(), "usage: kk-cli "+args[0]+" "+args[1]) {
+			t.Errorf("%v: expected usage error, got %v", args, err)
+		}
+	}
+	if calls.Load() != before {
+		t.Fatal("invalid commands reached the handler")
+	}
+
+	var out, stderr bytes.Buffer
+	err = run(t.Context(), []string{"--json", "thread", "send", "10", "--control", "2", "--message", "M"}, &out, nil)
+	if err == nil || out.Len() != 0 {
+		t.Fatalf("rejected call: stdout %q, error %v", out.String(), err)
+	}
+	writeCLIError(&stderr, true, err)
+	if stderr.String() != rejected+"\n" {
+		t.Fatalf("JSON error lost business details: %s", &stderr)
+	}
+	stderr.Reset()
+	writeCLIError(&stderr, false, err)
+	if !strings.Contains(stderr.String(), `code="HEAD_CHANGED"`) || !strings.Contains(stderr.String(), `message="Read status again."`) {
+		t.Fatalf("text error lost business details: %s", &stderr)
+	}
+	err = run(t.Context(), []string{"thread", "stop", "10", "--key", key, "--control", "2"}, io.Discard, nil)
+	stderr.Reset()
+	if err == nil {
+		t.Fatal("expected unknown outcome after failed write")
+	}
+	writeCLIError(&stderr, true, err)
+	if got := stderr.String(); !strings.Contains(got, `"outcome":"UNKNOWN"`) || !strings.Contains(got, key) || calls.Load() != before+2 {
+		t.Fatalf("failed write replayed or lost original key: %s; calls=%d", got, calls.Load()-before)
 	}
 }
 
-func TestDelegateExecutionDoesNotReplayOnFailure(t *testing.T) {
-	registry := new(executionipc.Registry)
-	handle, _, err := registry.Issue(t.Context(), executionipc.Identity{ExecutionID: "e", ControlID: "t", CWD: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var calls atomic.Int32
-	server, err := executionipc.Listen(registry, func(context.Context, executionipc.Identity, executionipc.Request) (json.RawMessage, error) {
-		calls.Add(1)
-		return nil, io.ErrUnexpectedEOF
-	}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer server.Close()
-	t.Setenv(executionipc.AddressEnv, server.Addr())
-	t.Setenv(executionipc.HandleEnv, handle)
-	if err := run(t.Context(), []string{"thread", "stop", "--key", "11111111-1111-4111-8111-111111111111", "--thread", "22222222-2222-4222-8222-222222222222", "--control", "33333333-3333-4333-8333-333333333333"}, io.Discard, nil); err == nil {
-		t.Fatal("expected failed write to report an error")
-	}
-	if got := calls.Load(); got != 1 {
-		t.Fatalf("failed write handler attempts = %d, want exactly 1", got)
+func TestOfflineCLIHelp(t *testing.T) {
+	t.Setenv(executionipc.AddressEnv, "")
+	t.Setenv(executionipc.HandleEnv, "")
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{nil, "Start here: kk-cli space show"},
+		{[]string{"--json", "thread", "--help"}, "kk-cli thread history"},
+		{[]string{"thread", "history", "--help"}, "Limit: 1–100 (default 20)"},
+		{[]string{"daemon", "ide-recovery", "--help"}, "--output ABS_PATH"},
+		{[]string{"mcp", "call", "--help"}, "--tool TOOL"},
+	} {
+		var out bytes.Buffer
+		if err := run(t.Context(), tc.args, &out, nil); err != nil || !strings.Contains(out.String(), tc.want) {
+			t.Fatalf("help %v: got %q, err=%v", tc.args, out.String(), err)
+		}
 	}
 }

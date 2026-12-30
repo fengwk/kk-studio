@@ -1,7 +1,7 @@
 import type { ChatSpaceTreeDTO } from '@/shared/api/generated/contracts'
 import { hasOnlyFields, isRecord } from '@/shared/lib/value'
-import { isCanonicalUuid } from '@/shared/lib/uuid'
-import { hasExactFields, isUuidList } from './protocol-fields'
+import { isCanonicalPositiveSigned64 } from '@/shared/lib/decimal'
+import { hasExactFields, isBusinessIdList } from './protocol-fields'
 
 export type ChatSpaceTreeSnapshot = Pick<ChatSpaceTreeDTO, 'groups' | 'sessions'>
 export type ChatSpaceTreeDelta = ChatSpaceTreeSnapshot & {
@@ -13,8 +13,8 @@ export function isChatSpaceTreeDelta(data: unknown): data is ChatSpaceTreeDelta 
   return isRecord(data)
     && hasExactFields(data, ['groups', 'sessions', 'removedGroupIds', 'removedSessionIds'])
     && isChatSpaceTreeSnapshot({ groups: data.groups, sessions: data.sessions })
-    && isUuidList(data.removedGroupIds)
-    && isUuidList(data.removedSessionIds)
+    && isBusinessIdList(data.removedGroupIds)
+    && isBusinessIdList(data.removedSessionIds)
 }
 
 export function isChatSpaceTreeSnapshot(value: unknown): value is ChatSpaceTreeSnapshot {
@@ -24,21 +24,21 @@ export function isChatSpaceTreeSnapshot(value: unknown): value is ChatSpaceTreeS
   }
   return value.groups.every(group => isRecord(group)
     && hasOnlyFields(group, ['id', 'parentId', 'name', 'position'])
-    && isCanonicalUuid(group.id)
-    && (group.parentId == null || isCanonicalUuid(group.parentId))
+    && isCanonicalPositiveSigned64(group.id)
+    && (group.parentId == null || isCanonicalPositiveSigned64(group.parentId))
     && typeof group.name === 'string'
     && Number.isSafeInteger(group.position))
     && value.sessions.every(item => isRecord(item)
       && hasOnlyFields(item, ['id', 'groupId', 'position', 'title', 'threads', 'environmentId', 'workspaceMode', 'cwd', 'createdByUserId'])
-      && isCanonicalUuid(item.id)
-      && (item.groupId == null || isCanonicalUuid(item.groupId))
+      && isCanonicalPositiveSigned64(item.id)
+      && (item.groupId == null || isCanonicalPositiveSigned64(item.groupId))
       && Number.isSafeInteger(item.position)
       && typeof item.title === 'string'
       && (Array.isArray(item.threads) && item.threads.every(thread =>
         isRecord(thread) && hasExactFields(thread, ['id', 'title', 'cwd'])
-          && isCanonicalUuid(thread.id) && typeof thread.title === 'string' && typeof thread.cwd === 'string'))
-      && isCanonicalUuid(item.environmentId)
+          && isCanonicalPositiveSigned64(thread.id) && typeof thread.title === 'string' && typeof thread.cwd === 'string'))
+      && isCanonicalPositiveSigned64(item.environmentId)
       && ((item.workspaceMode === 'MANAGED' && item.cwd == null)
         || (item.workspaceMode === 'EXISTING' && typeof item.cwd === 'string' && item.cwd.length > 0))
-      && isCanonicalUuid(item.createdByUserId))
+      && isCanonicalPositiveSigned64(item.createdByUserId))
 }

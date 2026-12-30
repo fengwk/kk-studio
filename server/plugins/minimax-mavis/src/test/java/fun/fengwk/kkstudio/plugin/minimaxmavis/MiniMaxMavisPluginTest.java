@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.plugin.minimaxmavis;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
@@ -59,12 +60,11 @@ class MiniMaxMavisPluginTest {
   /** 认证声明是固定 CN/EN deep-link，且与存在的交互式 authHandler 强一致。 */
   @Test
   void authenticationSpecIsFrozenDeepLink() {
-    assertEquals(new PluginAuthSpec.DeepLink(List.of("CN", "EN")), plugin.authenticationSpec());
+    assertEquals(
+        List.of("CN", "EN"), ((PluginAuthSpec.Interactive) plugin.authenticationSpec()).regions());
     assertEquals(MiniMaxMavisPlugin.REGIONS, List.of("CN", "EN"));
 
-    // 一致性校验不抛异常即说明 authenticationSpec 与 authHandler 存在性匹配。
-    plugin.authenticationSpec().requireConsistentWith(plugin.authHandler());
-    assertTrue(plugin.authHandler().isPresent(), "Auth handler must be provided");
+    assertNull(((PluginAuthSpec.Interactive) plugin.authenticationSpec()).provider().callbackUri());
     assertTrue(plugin.refresher().isPresent(), "Refresher must be provided");
   }
 
@@ -85,16 +85,16 @@ class MiniMaxMavisPluginTest {
   /** 验证 CN 与 EN 返回固定的官方登录重定向地址。 */
   @Test
   void loginUrlReturnsFixedOfficialOrigins() {
-    var authHandler = plugin.authHandler().orElseThrow();
+    var authHandler = ((PluginAuthSpec.Interactive) plugin.authenticationSpec()).provider();
 
     assertEquals(
         "https://agent.minimaxi.com/login?sso=1&download_source=default",
-        authHandler.loginUrl("CN"),
+        authHandler.startLogin("CN", null, null),
         "CN login URL must point to agent.minimaxi.com with official login path");
 
     assertEquals(
         "https://agent.minimax.io/login?sso=1&download_source=default",
-        authHandler.loginUrl("EN"),
+        authHandler.startLogin("EN", null, null),
         "EN login URL must point to agent.minimax.io with official login path");
   }
 
@@ -102,17 +102,17 @@ class MiniMaxMavisPluginTest {
   @ParameterizedTest
   @ValueSource(strings = {"US", "JP", "unknown", "", " "})
   void loginUrlRejectsUnknownOrNonCanonicalRegions(String invalidRegion) {
-    var authHandler = plugin.authHandler().orElseThrow();
+    var authHandler = ((PluginAuthSpec.Interactive) plugin.authenticationSpec()).provider();
     assertThrows(
         MavisValidationException.class,
-        () -> authHandler.loginUrl(invalidRegion),
+        () -> authHandler.startLogin(invalidRegion, null, null),
         () -> "loginUrl must reject unrecognized region: " + invalidRegion);
   }
 
   /** null region 同样必须抛出异常。 */
   @Test
   void loginUrlRejectsNullRegion() {
-    var authHandler = plugin.authHandler().orElseThrow();
-    assertThrows(MavisValidationException.class, () -> authHandler.loginUrl(null));
+    var authHandler = ((PluginAuthSpec.Interactive) plugin.authenticationSpec()).provider();
+    assertThrows(MavisValidationException.class, () -> authHandler.startLogin(null, null, null));
   }
 }

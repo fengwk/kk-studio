@@ -6,7 +6,6 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
-import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
@@ -16,7 +15,6 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.UUID;
 import java.util.stream.Stream;
 
 /** Execution checks against the current committed state. These reads take no product locks. */
@@ -40,21 +38,21 @@ public class HarnessExecutionEligibility {
     this.activeRootsSql = ACTIVE_ROOTS_SQL.formatted(liveJobs.sql());
   }
 
-  public record Page(List<UUID> roots, Set<UUID> suspects) {}
+  public record Page(List<Long> roots, Set<Long> suspects) {}
 
   /** The shortlist and grant observations share a snapshot; no application locks are taken. */
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  public Page pageAfter(UUID after, int limit) {
+  public Page pageAfter(Long after, int limit) {
     var roots = activeRootsAfter(after, limit);
     if (roots.isEmpty()) {
       return new Page(roots, Set.of());
     }
     var dependencies =
         jdbc.sql(pageDependenciesSql)
-            .param("roots", new SqlArrayValue("uuid", roots.toArray(UUID[]::new)))
+            .param("roots", new SqlArrayValue("bigint", roots.toArray()))
             .query(
                 (rs, row) -> {
-                  if (rs.getObject("auth_control_id", UUID.class) == null) {
+                  if (rs.getObject("auth_control_id", Long.class) == null) {
                     throw new IllegalStateException(
                         "eligibility turn authorization snapshot is missing");
                   }
@@ -63,11 +61,11 @@ public class HarnessExecutionEligibility {
                         "eligibility control authorization source is invalid or cross-root");
                   }
                   return new Dependency(
-                      rs.getObject("root_thread_id", UUID.class),
+                      rs.getObject("root_thread_id", Long.class),
                       check(
                           TurnAuthorizationStore.mapRow(rs, "auth_"),
-                          rs.getObject("destination_id", UUID.class),
-                          rs.getObject("source_id", UUID.class),
+                          rs.getObject("destination_id", Long.class),
+                          rs.getObject("source_id", Long.class),
                           rs.getObject("epoch", Long.class)));
                 })
             .list();
@@ -75,7 +73,7 @@ public class HarnessExecutionEligibility {
       return new Page(roots, Set.of());
     }
     var grants = access.executionGrants(dependencies.stream().map(Dependency::check).toList());
-    Set<UUID> suspects = new HashSet<>();
+    Set<Long> suspects = new HashSet<>();
     for (var dependency : dependencies) {
       if (grants.revoked(dependency.check())) {
         suspects.add(dependency.root());
@@ -84,9 +82,9 @@ public class HarnessExecutionEligibility {
     return new Page(roots, Set.copyOf(suspects));
   }
 
-  private record Dependency(UUID root, Check check) {}
+  private record Dependency(Long root, Check check) {}
 
-  private static Check check(TurnIdentity turn, UUID destination, UUID source, Long epoch) {
+  private static Check check(TurnIdentity turn, Long destination, Long source, Long epoch) {
     return destination == null
         ? new Check(turn)
         : new Check(turn, destination, source, epoch == null ? turn.authorizationEpoch() : epoch);
@@ -100,10 +98,10 @@ public class HarnessExecutionEligibility {
           select id, session_id, root_thread_id, head_entry_id, execution_control
           from harness_thread where root_thread_id = any(:roots)
       ), %s, identities as (
-          select root_thread_id, source_thread_id, turn_ref, null::uuid as destination_id, null::uuid as source_id, null::bigint as epoch
+          select root_thread_id, source_thread_id, turn_ref, null::bigint as destination_id, null::bigint as source_id, null::bigint as epoch
           from active
           union all
-          select t.root_thread_id, t.id, cast(e.payload ->> 'identity' as uuid),
+          select t.root_thread_id, t.id, cast(e.payload ->> 'identity' as bigint),
                  case when x.kind = 'REMOTE' then x.environment_id end, o.copy_from_environment_id, o.authorization_epoch
           from candidate_threads t join harness_execution_exit x on x.thread_id = t.id
           join harness_entry e on e.id = x.turn_start_entry_id and e.kind in ('TURN_START','COMPACTION_START','NATIVE_LAUNCH')
@@ -152,19 +150,19 @@ public class HarnessExecutionEligibility {
         """;
 
   /** Selects a page of roots from live scheduler, waiting, and exit evidence, not turn history. */
-  private List<UUID> activeRootsAfter(UUID after, int limit) {
-    List<UUID> sharedRoots =
+  private List<Long> activeRootsAfter(Long after, int limit) {
+    List<Long> sharedRoots =
         jdbc.sql(activeRootsSql)
             .param("after", after)
             .param("limit", limit)
-            .query(UUID.class)
+            .query(Long.class)
             .list();
     return Stream.concat(
             Stream.of(sharedRoots),
             drivers.stream().map(driver -> driver.activeRootsAfter(after, limit)))
         .flatMap(List::stream)
         .distinct()
-        .sorted(UuidOrder.COMPARATOR)
+        .sorted()
         .limit(limit)
         .toList();
   }
@@ -183,7 +181,7 @@ public class HarnessExecutionEligibility {
                 "select copy_from_environment_id, authorization_epoch from harness_env_operation_exit where execution_id=:id")
             .param("id", fact.executionId())
             .query(
-                (rs, row) -> check(turn, destination, rs.getObject(1, UUID.class), rs.getLong(2)))
+                (rs, row) -> check(turn, destination, rs.getObject(1, Long.class), rs.getLong(2)))
             .optional()
             .orElseGet(() -> check(turn, destination, null, null));
     return access.revoked(check);

@@ -217,7 +217,6 @@ export function useThreadStopOperation({
         if (!isCurrentBound()) {
           // 导航门控正常情况下不会发生；若宿主强制重绑，保留旧 Thread sidecar，
           // 让用户返回后用同一 id replay，并从快照回执恢复草稿。
-          decrementInFlight(operationBindingKey)
           await requestThreadSnapshotRefresh(queryClient, applicationEvents, operationThreadId)
           return
         }
@@ -237,7 +236,6 @@ export function useThreadStopOperation({
           if (discardPendingMessage) {
             await discardPendingMessage()
             if (!isCurrentBound()) {
-              decrementInFlight(operationBindingKey)
               await requestThreadSnapshotRefresh(queryClient, applicationEvents, operationThreadId)
               return
             }
@@ -257,13 +255,11 @@ export function useThreadStopOperation({
           } else {
             setAcceptedStop((current) => (current?.key === operationBindingKey ? null : current))
           }
-          decrementInFlight(operationBindingKey)
         }
         await requestThreadSnapshotRefresh(queryClient, applicationEvents, operationThreadId)
       })
       .catch((error: unknown) => {
         const stillBound = isCurrentBound()
-        decrementInFlight(operationBindingKey)
         if (stillBound) {
           setAcceptedStop((current) => (current?.key === operationBindingKey ? null : current))
         }
@@ -281,6 +277,7 @@ export function useThreadStopOperation({
           reportMutationError(error, 'ai.runtime.action.stopFailed', operationThreadId)
         }
       })
+      .finally(() => decrementInFlight(operationBindingKey))
   }
 
   // 权威 snapshot 的 basis 协调：当存在含混的 Stop 操作时，一旦 snapshot 证明其 basis

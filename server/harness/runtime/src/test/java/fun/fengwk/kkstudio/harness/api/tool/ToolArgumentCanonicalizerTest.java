@@ -58,7 +58,7 @@ class ToolArgumentCanonicalizerTest {
                 tool, "tool", tool, schema, ToolSideEffect.READ_ONLY, Duration.ofSeconds(10)),
             ToolVisibility.SELECTABLE),
         EnvironmentSupport.REQUIRED,
-        EnvironmentId.parse("11111111-1111-1111-1111-111111111111"),
+        EnvironmentId.parse("901"),
         "dev",
         "/repo/src");
   }
@@ -319,7 +319,7 @@ class ToolArgumentCanonicalizerTest {
                     Duration.ofSeconds(120)),
                 ToolVisibility.SELECTABLE),
             EnvironmentSupport.REQUIRED,
-            EnvironmentId.parse("11111111-1111-1111-1111-111111111111"),
+            EnvironmentId.parse("901"),
             "dev",
             "/repo/src");
 

@@ -6,7 +6,6 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery.SelectedSkill;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
@@ -18,7 +17,6 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.UUID;
 
 /**
  * Read one consistent set of eligible packages only after the Daemon has acquired its sync lock.
@@ -33,7 +31,7 @@ public class EnvironmentSkillPlan implements SkillPlanSource {
 
   @Override
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  public List<Asset> allowed(UUID environmentId) {
+  public List<Asset> allowed(Long environmentId) {
     var environment =
         environments
             .find(environmentId)
@@ -41,7 +39,7 @@ public class EnvironmentSkillPlan implements SkillPlanSource {
             .orElseThrow(() -> DomainException.notFound("environment"));
     var owners = new HashSet<>(spaces.environmentMembers(environmentId));
     owners.add(environment.ownerUserId());
-    var selected = new LinkedHashMap<UUID, SelectedSkill>();
+    var selected = new LinkedHashMap<Long, SelectedSkill>();
     agents.selectedSkills(owners).forEach(skill -> selected.putIfAbsent(skill.id(), skill));
     agents
         .sharedAgentSkills(spaces.sharedAgentIds(environment.ownerUserId()))
@@ -49,7 +47,7 @@ public class EnvironmentSkillPlan implements SkillPlanSource {
     var packages =
         blobs.getByIds(selected.values().stream().map(SelectedSkill::blobId).distinct().toList());
     return selected.values().stream()
-        .sorted(Comparator.comparing(SelectedSkill::id, UuidOrder.COMPARATOR))
+        .sorted(Comparator.comparing(SelectedSkill::id))
         .map(
             skill -> {
               var blob = packages.get(skill.blobId());

@@ -9,16 +9,19 @@ import { IdeBrowserContext, IdeWorkspaceContext, type VsCodeTarget } from './ide
 import { loadIdeSession } from './ide-session-state'
 import { useIdeClaimReconciliation } from './useIdeClaimReconciliation'
 
-type WorkspaceProps = PropsWithChildren<{ userId: string; chatSpaceId: string; verifyingAccess?: boolean }>
+type WorkspaceProps = PropsWithChildren<{
+  userId: string; chatSpaceId: string; verifyingAccess?: boolean
+  initialTab?: { target: VsCodeTarget; directory?: string }
+}>
 
 export function IdeWorkspaceProvider(props: WorkspaceProps) {
   const browser = useContext(IdeBrowserContext)
   if (browser == null) throw new Error('IdeBrowserSessionProvider is required')
   if (browser.session.status === 'initializing') return null
-  return <SpaceIdeWorkspace {...props} browser={browser} />
+  return <SpaceIdeWorkspace key={browser.session.browserSessionId} {...props} browser={browser} />
 }
 
-function SpaceIdeWorkspace({ children, userId, chatSpaceId, verifyingAccess = false, browser }: WorkspaceProps & {
+function SpaceIdeWorkspace({ children, userId, chatSpaceId, verifyingAccess = false, browser, initialTab }: WorkspaceProps & {
   browser: NonNullable<React.ContextType<typeof IdeBrowserContext>>
 }) {
   const { session, storage, observeLifecycle } = browser
@@ -35,7 +38,9 @@ function SpaceIdeWorkspace({ children, userId, chatSpaceId, verifyingAccess = fa
   const queryClient = useQueryClient()
   const connectionState = useApplicationEventConnectionState()
   const [storageUnavailable, setStorageUnavailable] = useState(false)
-  const [newTargets] = useState(() => new WeakMap<VsCodeTarget, { directory?: string }>())
+  const [newTargets] = useState(() => new WeakMap<VsCodeTarget, { directory?: string }>(
+    initialTab ? [[initialTab.target, { directory: initialTab.directory }]] : [],
+  ))
   const callbacks = useRef<{
     reconcileEnvironments: (available: Set<string>) => void
     suspend: () => void

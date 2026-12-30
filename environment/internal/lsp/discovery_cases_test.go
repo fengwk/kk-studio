@@ -5,12 +5,11 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/fengwk/kk-studio/environment/internal/config"
 )
 
 // Covers extension case folding, multi-extension matches, and extensionless files.
 func TestDiscovery_ExtensionCases(t *testing.T) {
-	discovery, err := NewDiscovery([]config.LSPServerConfig{
+	discovery, err := NewDiscovery([]ServerConfig{
 		{ID: "ts", Command: []string{"missing-ts"}, Extensions: []string{".ts", ".tsx"}},
 		{ID: "java", Command: []string{"missing-java"}, Extensions: []string{".java"}},
 	}, ResolverOptions{})

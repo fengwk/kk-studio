@@ -48,7 +48,7 @@ public class ChatSpaceThreadWorkspaces implements ThreadWorkspaces {
         from chat_space_session s
         left join chat_space_thread_workspace w
           on w.session_id = s.session_id and w.thread_id = :thread
-        where s.session_id = :session
+        where s.session_id = :session and (s.workspace_mode <> 'MANAGED' or w.cwd is not null)
         """)
         .param("session", sessionId)
         .param("thread", rootThreadId)

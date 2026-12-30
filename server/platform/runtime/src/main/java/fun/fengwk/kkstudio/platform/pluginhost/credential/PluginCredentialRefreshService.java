@@ -104,14 +104,14 @@ public final class PluginCredentialRefreshService {
     return registry.plugins().stream()
         .filter(
             plugin ->
-                plugin.authenticationSpec() instanceof PluginAuthSpec.DeepLink
+                plugin.authenticationSpec() instanceof PluginAuthSpec.Interactive
                     && plugin.refresher().isPresent())
         .map(plugin -> plugin.descriptor().pluginId())
         .toList();
   }
 
   private boolean refreshClaimed(PluginCredentialRow row) {
-    if (row.authKind() != PluginCredentialKind.DEEP_LINK) {
+    if (row.authKind() != PluginCredentialKind.INTERACTIVE) {
       return false;
     }
     Plugin plugin = registry.find(row.pluginId()).orElseThrow();

@@ -71,7 +71,6 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
-import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -97,7 +96,7 @@ public abstract class HarnessRuntimeThreadTreeContract {
 
   @Test
   protected void anyNodeReturnsTheSameParentClosureAndExcludesUnrelatedSessionRoots() {
-    // 父、子、孙分属不同 Session；同 Session 的另一个根和更晚创建但 UUID 更小的兄弟必须按永久关系取舍。
+    // 父、子、孙分属不同 Session；同 Session 的另一个根和更晚创建但 Long 更小的兄弟必须按永久关系取舍。
     TreeFixture tree = seedCrossSessionTree(store);
 
     List<ThreadTreeNode> fromGrandchild = runtime.getThreadTree(tree.grandchildId());
@@ -141,7 +140,7 @@ public abstract class HarnessRuntimeThreadTreeContract {
   @Test
   protected void countsIgnoreCompactionAndStopBoundaryAndResumeKeepsAccumulating() {
     // STOP 控制边界/COMPACTION 不是模型工作轮；resume 后新的 INPUT 继续累加，离开当前 head 的分支不计入。
-    UUID threadId = seedCountedHistory(store);
+    Long threadId = seedCountedHistory(store);
 
     ThreadTreeNode snapshot = runtime.getThreadTree(threadId).get(0);
 
@@ -154,10 +153,10 @@ public abstract class HarnessRuntimeThreadTreeContract {
 
   @Test
   protected void treeQueryRetainsCompactionForHttpBoundaryFiltering() {
-    UUID sessionId = TestIds.id(60);
-    UUID rootId = TestIds.id(61);
-    UUID compactionId = TestIds.id(62);
-    UUID rootEntryId = store.transaction(tx -> insertRoot(tx, sessionId));
+    Long sessionId = TestIds.id(60);
+    Long rootId = TestIds.id(61);
+    Long compactionId = TestIds.id(62);
+    Long rootEntryId = store.transaction(tx -> insertRoot(tx, sessionId));
     store.transaction(
         tx -> {
           tx.threads()
@@ -237,7 +236,7 @@ public abstract class HarnessRuntimeThreadTreeContract {
                           early.id(),
                           early.nextCommandSequence(),
                           new UserMessageCommandPayload(AgentMessage.user("queued")),
-                          TestIds.id(90),
+                          TestIds.key(90),
                           "a".repeat(64),
                           null,
                           null,
@@ -290,7 +289,7 @@ public abstract class HarnessRuntimeThreadTreeContract {
   protected void treeReadsTwoActiveBuiltinModelsWithoutPrivateLocks() {
     // 两个不同节点的真实活动 Model 必须在同一树快照读取，不取 Driver 私有锁。
     TreeFixture tree = seedCrossSessionTree(store);
-    UUID secondThread = TestIds.id(60);
+    Long secondThread = TestIds.id(60);
     store.transaction(
         tx ->
             insertRunningModel(
@@ -302,7 +301,7 @@ public abstract class HarnessRuntimeThreadTreeContract {
 
     List<ThreadTreeNode> snapshots = recording.getThreadTree(tree.rootId());
 
-    for (UUID id : List.of(tree.childId(), secondThread)) {
+    for (Long id : List.of(tree.childId(), secondThread)) {
       ThreadTreeNode snapshot =
           snapshots.stream()
               .filter(item -> item.thread().id().equals(id))
@@ -366,19 +365,19 @@ public abstract class HarnessRuntimeThreadTreeContract {
   }
 
   private static TreeFixture seedCrossSessionTree(HarnessStore store) {
-    // 低 UUID 的兄弟后创建，验证顺序是 createdAt 再 UUID，而不是插入顺序。
-    UUID rootSession = TestIds.id(1);
-    UUID childSession = TestIds.id(2);
-    UUID grandchildSession = TestIds.id(3);
-    UUID rootId = TestIds.id(40);
-    UUID childId = TestIds.id(20);
-    UUID grandchildId = TestIds.id(30);
-    UUID earlySiblingId = TestIds.id(10);
-    UUID unrelatedId = TestIds.id(50);
-    UUID rootEntryId =
+    // 低 Long 的兄弟后创建，验证顺序是 createdAt 再 Long，而不是插入顺序。
+    Long rootSession = TestIds.id(1);
+    Long childSession = TestIds.id(2);
+    Long grandchildSession = TestIds.id(3);
+    Long rootId = TestIds.id(40);
+    Long childId = TestIds.id(20);
+    Long grandchildId = TestIds.id(30);
+    Long earlySiblingId = TestIds.id(10);
+    Long unrelatedId = TestIds.id(50);
+    Long rootEntryId =
         store.transaction(
             tx -> {
-              UUID rootEntry = insertRoot(tx, rootSession);
+              Long rootEntry = insertRoot(tx, rootSession);
               tx.threads()
                   .insert(
                       thread(
@@ -403,10 +402,10 @@ public abstract class HarnessRuntimeThreadTreeContract {
                           null));
               return rootEntry;
             });
-    UUID earlyEndId =
+    Long earlyEndId =
         store.transaction(
             tx -> {
-              UUID end = insertFailedTurn(tx, rootSession, rootEntryId, earlySiblingId);
+              Long end = insertFailedTurn(tx, rootSession, rootEntryId, earlySiblingId);
               tx.threads()
                   .insert(
                       thread(
@@ -427,21 +426,21 @@ public abstract class HarnessRuntimeThreadTreeContract {
     return new TreeFixture(rootId, childId, grandchildId, earlySiblingId, unrelatedId, earlyEndId);
   }
 
-  private static UUID insertRoot(HarnessStore.Transaction tx, UUID sessionId) {
+  private static Long insertRoot(HarnessStore.Transaction tx, Long sessionId) {
     if (tx.sessions().find(sessionId).isEmpty()) {
       tx.sessions().insert(session(sessionId));
     }
-    UUID rootId = tx.nextId();
+    Long rootId = tx.nextId();
     tx.entries().insert(rootEntry(rootId, sessionId));
     return rootId;
   }
 
-  private static UUID insertFailedTurn(
-      HarnessStore.Transaction tx, UUID sessionId, UUID rootEntryId, UUID ownerId) {
-    UUID startId = tx.nextId();
-    UUID userId = tx.nextId();
-    UUID errorId = tx.nextId();
-    UUID endId = tx.nextId();
+  private static Long insertFailedTurn(
+      HarnessStore.Transaction tx, Long sessionId, Long rootEntryId, Long ownerId) {
+    Long startId = tx.nextId();
+    Long userId = tx.nextId();
+    Long errorId = tx.nextId();
+    Long endId = tx.nextId();
     tx.entries()
         .insert(
             turn(startId, sessionId, rootEntryId, T1, TurnStartReason.INPUT, settings(), ownerId));
@@ -459,15 +458,15 @@ public abstract class HarnessRuntimeThreadTreeContract {
     return endId;
   }
 
-  private static UUID insertRunningModel(
+  private static Long insertRunningModel(
       HarnessStore store,
       HarnessStore.Transaction tx,
-      UUID sessionId,
-      UUID threadId,
-      UUID parentId,
-      UUID rootThreadId) {
-    UUID rootId = insertRoot(tx, sessionId);
-    UUID startId = tx.nextId();
+      Long sessionId,
+      Long threadId,
+      Long parentId,
+      Long rootThreadId) {
+    Long rootId = insertRoot(tx, sessionId);
+    Long startId = tx.nextId();
     tx.entries().insert(turnStartEntry(startId, sessionId, rootId, T1, threadId));
     tx.threads()
         .insert(
@@ -480,24 +479,24 @@ public abstract class HarnessRuntimeThreadTreeContract {
                 T1,
                 ThreadExecutionControl.RUNNABLE,
                 rootThreadId));
-    UUID modelId = tx.nextId();
+    Long modelId = tx.nextId();
     ModelInvocation model = modelInvocation(modelId, threadId, startId, startId, T1);
     builtin(store, tx).insertModelInvocation(model);
     builtin(store, tx).updateModelInvocation(model.markRunning(T2));
     return startId;
   }
 
-  private static UUID insertWaitingApproval(
+  private static Long insertWaitingApproval(
       HarnessStore store,
       HarnessStore.Transaction tx,
-      UUID sessionId,
-      UUID threadId,
-      UUID parentId,
-      UUID rootThreadId) {
-    UUID rootId = insertRoot(tx, sessionId);
-    UUID startId = tx.nextId();
-    UUID userId = tx.nextId();
-    UUID assistantId = tx.nextId();
+      Long sessionId,
+      Long threadId,
+      Long parentId,
+      Long rootThreadId) {
+    Long rootId = insertRoot(tx, sessionId);
+    Long startId = tx.nextId();
+    Long userId = tx.nextId();
+    Long assistantId = tx.nextId();
     tx.entries().insert(turnStartEntry(startId, sessionId, rootId, T1, threadId));
     tx.entries().insert(userMessageEntry(userId, sessionId, startId, T1));
     ModelRequestSpec request = tooledModelRequest(List.of("bash"));
@@ -515,7 +514,7 @@ public abstract class HarnessRuntimeThreadTreeContract {
             ThreadExecutionControl.RUNNABLE,
             rootThreadId);
     tx.threads().insert(thread);
-    UUID modelId = tx.nextId();
+    Long modelId = tx.nextId();
     ModelInvocation model =
         modelInvocationWithRequest(modelId, threadId, startId, startId, request, T1);
     builtin(store, tx).insertModelInvocation(model);
@@ -523,7 +522,7 @@ public abstract class HarnessRuntimeThreadTreeContract {
     builtin(store, tx).updateModelInvocation(model.markRunning(T2));
     builtin(store, tx).updateModelInvocation(succeeded);
     builtin(store, tx).updateModelInvocation(succeeded.attachResultEntry(assistantId, T2));
-    UUID toolId = tx.nextId();
+    Long toolId = tx.nextId();
     ToolInvocation ready = toolInvocation(toolId, threadId, startId, assistantId, 0, "call-1", T1);
     tx.tools().insert(List.of(ready));
     tx.tools().update(List.of(ready.requestApproval("need approval", null, T2)));
@@ -531,28 +530,28 @@ public abstract class HarnessRuntimeThreadTreeContract {
     return assistantId;
   }
 
-  private static UUID seedCountedHistory(HarnessStore store) {
-    UUID sessionId = TestIds.id(1);
-    UUID threadId = TestIds.id(2);
-    UUID rootId = TestIds.id(3);
-    UUID inputStart = TestIds.id(4);
-    UUID userId = TestIds.id(5);
-    UUID assistantId = TestIds.id(6);
-    UUID firstResult = TestIds.id(23);
-    UUID secondResult = TestIds.id(24);
-    UUID inputEnd = TestIds.id(7);
-    UUID abandonedStart = TestIds.id(8);
-    UUID continuationStart = TestIds.id(9);
-    UUID continuationAssistant = TestIds.id(10);
-    UUID continuationEnd = TestIds.id(11);
-    UUID compactionStart = TestIds.id(12);
-    UUID compactionBody = TestIds.id(13);
-    UUID compactionEnd = TestIds.id(14);
-    UUID stopEnd = TestIds.id(17);
-    UUID resumeStart = TestIds.id(18);
-    UUID resumeUser = TestIds.id(19);
-    UUID resumeAssistant = TestIds.id(25);
-    UUID resumeEnd = TestIds.id(21);
+  private static Long seedCountedHistory(HarnessStore store) {
+    Long sessionId = TestIds.id(1);
+    Long threadId = TestIds.id(2);
+    Long rootId = TestIds.id(3);
+    Long inputStart = TestIds.id(4);
+    Long userId = TestIds.id(5);
+    Long assistantId = TestIds.id(6);
+    Long firstResult = TestIds.id(23);
+    Long secondResult = TestIds.id(24);
+    Long inputEnd = TestIds.id(7);
+    Long abandonedStart = TestIds.id(8);
+    Long continuationStart = TestIds.id(9);
+    Long continuationAssistant = TestIds.id(10);
+    Long continuationEnd = TestIds.id(11);
+    Long compactionStart = TestIds.id(12);
+    Long compactionBody = TestIds.id(13);
+    Long compactionEnd = TestIds.id(14);
+    Long stopEnd = TestIds.id(17);
+    Long resumeStart = TestIds.id(18);
+    Long resumeUser = TestIds.id(19);
+    Long resumeAssistant = TestIds.id(25);
+    Long resumeEnd = TestIds.id(21);
     store.transaction(
         tx -> {
           tx.sessions().insert(session(sessionId));
@@ -667,7 +666,7 @@ public abstract class HarnessRuntimeThreadTreeContract {
     return threadId;
   }
 
-  private static Entry error(UUID id, UUID sessionId, UUID parentId, Instant createdAt) {
+  private static Entry error(Long id, Long sessionId, Long parentId, Instant createdAt) {
     return new Entry(
         id,
         sessionId,
@@ -677,7 +676,7 @@ public abstract class HarnessRuntimeThreadTreeContract {
   }
 
   private static Entry toolResult(
-      UUID id, UUID sessionId, UUID parentId, UUID assistantId, int callIndex, String toolCallId) {
+      Long id, Long sessionId, Long parentId, Long assistantId, int callIndex, String toolCallId) {
     ToolResultMessageContent content =
         new ToolResultMessageContent(
             toolCallId, "bash", "bash", List.of(new TextMessageContent("ok")), false, "{}");
@@ -699,12 +698,12 @@ public abstract class HarnessRuntimeThreadTreeContract {
   }
 
   private static Entry compactionTurn(
-      UUID id,
-      UUID sessionId,
-      UUID parentId,
+      Long id,
+      Long sessionId,
+      Long parentId,
       Instant createdAt,
-      UUID ownerThreadId,
-      UUID cutEntryId) {
+      Long ownerThreadId,
+      Long cutEntryId) {
     return new Entry(
         id,
         sessionId,
@@ -718,13 +717,13 @@ public abstract class HarnessRuntimeThreadTreeContract {
   }
 
   private static Entry turn(
-      UUID id,
-      UUID sessionId,
-      UUID parentId,
+      Long id,
+      Long sessionId,
+      Long parentId,
       Instant createdAt,
       TurnStartReason reason,
       BranchSettings branchSettings,
-      UUID ownerThreadId) {
+      Long ownerThreadId) {
     return new Entry(
         id,
         sessionId,
@@ -733,7 +732,7 @@ public abstract class HarnessRuntimeThreadTreeContract {
         createdAt);
   }
 
-  private static Entry user(UUID id, UUID sessionId, UUID parentId, Instant createdAt) {
+  private static Entry user(Long id, Long sessionId, Long parentId, Instant createdAt) {
     return new Entry(
         id,
         sessionId,
@@ -746,20 +745,20 @@ public abstract class HarnessRuntimeThreadTreeContract {
   }
 
   private static ThreadState idle(
-      UUID id, UUID sessionId, UUID parentId, UUID headId, String name, Instant createdAt) {
+      Long id, Long sessionId, Long parentId, Long headId, String name, Instant createdAt) {
     return thread(
         id, sessionId, parentId, headId, name, createdAt, ThreadExecutionControl.RUNNABLE, null);
   }
 
   private static ThreadState thread(
-      UUID id,
-      UUID sessionId,
-      UUID parentId,
-      UUID headId,
+      Long id,
+      Long sessionId,
+      Long parentId,
+      Long headId,
       String name,
       Instant createdAt,
       ThreadExecutionControl executionControl,
-      UUID rootThreadId) {
+      Long rootThreadId) {
     return new ThreadState(
         id,
         sessionId,
@@ -779,15 +778,15 @@ public abstract class HarnessRuntimeThreadTreeContract {
         createdAt);
   }
 
-  private static List<UUID> ids(List<ThreadTreeNode> snapshots) {
+  private static List<Long> ids(List<ThreadTreeNode> snapshots) {
     return snapshots.stream().map(snapshot -> snapshot.thread().id()).toList();
   }
 
   private record TreeFixture(
-      UUID rootId,
-      UUID childId,
-      UUID grandchildId,
-      UUID earlySiblingId,
-      UUID unrelatedId,
-      UUID earlyHeadId) {}
+      Long rootId,
+      Long childId,
+      Long grandchildId,
+      Long earlySiblingId,
+      Long unrelatedId,
+      Long earlyHeadId) {}
 }

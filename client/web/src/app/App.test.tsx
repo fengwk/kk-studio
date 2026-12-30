@@ -18,7 +18,8 @@ import { queryKeys } from '@/shared/lib/query-keys'
 import { FakeApplicationEventChannel, FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
 import { testChatSpaceEnvironment } from '@/test-support/environment-test-fixtures'
 
-const id = (n: number) => `780cbbd3-a765-45df-aec6-${String(n).padStart(12, '0')}`
+const id = String
+const clientId = (n: number) => `780cbbd3-a765-45df-aec6-${String(n).padStart(12, '0')}`
 const first = id(1), recent = id(2), thread = id(3)
 const listResource = { kind: 'chat-spaces' } as const
 const listChanged = { type: 'event', resource: listResource, name: 'changed', data: {} } as const
@@ -62,7 +63,7 @@ function eventChannelFactory(channels: FakeApplicationEventChannelHarness, befor
   }
 }
 
-function connect(socket: FakeApplicationEventChannel, connectionId = recent) {
+function connect(socket: FakeApplicationEventChannel, connectionId = clientId(2)) {
   if (connectedSockets.has(socket)) return
   connectedSockets.add(socket)
   // Buffer replies until the connected frame: it is always the first server frame on the wire.
@@ -89,7 +90,7 @@ function connect(socket: FakeApplicationEventChannel, connectionId = recent) {
   }
   act(() => {
     socket.open()
-    socket.emitServer({ type: 'connected', eventNodeId: first, connectionId, heartbeatIntervalMillis: '60000' })
+    socket.emitServer({ type: 'connected', eventNodeId: clientId(1), connectionId, heartbeatIntervalMillis: '60000' })
     handshaken = true
     socket.sentMessages().forEach(replyToSubscription)
   })
@@ -100,6 +101,7 @@ describe('ChatSpace routes', () => {
   let role: 'ADMIN' | 'USER'
   beforeEach(() => {
     localStorage.clear()
+    sessionStorage.clear()
     setLocale('en-US')
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
     scopedClient = undefined
@@ -298,11 +300,11 @@ describe('ChatSpace routes', () => {
 
   it.each(['per-space error', 'membership list'])('purges Thread pane queries on ChatSpace revocation by %s', async source => {
     const sockets = fakeChannels()
-    const groupId = id(6), sessionId = id(7), pane = id(8)
+    const groupId = id(6), sessionId = id(7), pane = clientId(8)
     tree = { treeVersion: '1', groups: [{ id: groupId, parentId: null, name: 'Root', position: 0 }], sessions: [
       { workspaceMode: 'EXISTING', id: sessionId, groupId, position: 0, title: 'Session', threads: [{ id: thread, title: 'Main', cwd: '/work' }], environmentId: id(90), cwd: '/work', createdByUserId: id(11) },
     ] }
-    localStorage.setItem(`chat-space-panes:${JSON.stringify(['member', first])}`, serializePaneState({
+    sessionStorage.setItem(`chat-space-panes:${JSON.stringify(['member', first])}`, serializePaneState({
       layout: { paneId: pane }, focusedPaneId: pane,
       bindings: { [pane]: { kind: 'thread', threadId: thread } },
     }))
@@ -362,10 +364,10 @@ describe('ChatSpace routes', () => {
       request: async (name: string, _options: LockOptions, callback: LockGrantedCallback) => callback({ name, mode: 'exclusive' }),
     } }))
     const sockets = fakeChannels()
-    const env = id(6), pane = id(8)
+    const env = id(6), pane = clientId(8)
     const ideOrigin = `${window.location.protocol}//ide.example.test`
     let view = ''
-    localStorage.setItem(`chat-space-panes:${JSON.stringify(['member', first])}`, serializePaneState({
+    sessionStorage.setItem(`chat-space-panes:${JSON.stringify(['member', first])}`, serializePaneState({
       layout: { paneId: pane }, focusedPaneId: pane, bindings: {},
     }))
     const baseFetch = vi.mocked(fetch).getMockImplementation()!
@@ -376,7 +378,7 @@ describe('ChatSpace routes', () => {
         view = url.slice(`/api/ide/environments/${env}/views/`.length)
         const claim = JSON.parse(String(init?.body))
         if (revalidateClaim && claim.action !== 'create') return revalidateClaim()
-        return json({ ...claim, environmentId: env, viewId: view, daemonInstanceId: id(9),
+        return json({ ...claim, environmentId: env, viewId: view, daemonInstanceId: clientId(9),
           daemonPublicKey: null, p2p: null,
           bindingEpoch: '1', directory: null, workspacePath: '/workspace.code-workspace', state: 'OPEN', requiresResume: false,
           entryUrl: `${ideOrigin}/ide/${env}/${view}/__ide/bootstrap?token=test` })
@@ -395,7 +397,7 @@ describe('ChatSpace routes', () => {
     await screen.findByRole('button', { name: 'First' })
     fireEvent.click(await screen.findByRole('tab', { name: 'Environments' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Open VS Code in Dev' }))
-    const connectIde = (socket: FakeApplicationEventChannel, connectionId = recent) => {
+    const connectIde = (socket: FakeApplicationEventChannel, connectionId = clientId(2)) => {
       respondToIdeUse(socket)
       connect(socket, connectionId)
     }
@@ -416,7 +418,7 @@ describe('ChatSpace routes', () => {
         window.dispatchEvent(new Event('online'))
       })
       await waitFor(() => expect(sockets.channels).toHaveLength(2))
-      connectIde(sockets.openLatest(), id(10))
+      connectIde(sockets.openLatest(), clientId(10))
     } }
   }
 
@@ -485,11 +487,11 @@ describe('ChatSpace routes', () => {
   // A failed background membership check masks protected Thread content until the user retries.
   it('keeps the ChatSpace Thread mounted but hidden until membership can be reverified', async () => {
     const sockets = fakeChannels()
-    const groupId = id(60), sessionId = id(61), pane = id(62)
+    const groupId = id(60), sessionId = id(61), pane = clientId(62)
     tree = { treeVersion: '1', groups: [{ id: groupId, parentId: null, name: 'Root', position: 0 }], sessions: [
       { workspaceMode: 'EXISTING', id: sessionId, groupId, position: 0, title: 'Session', threads: [{ id: thread, title: 'Main', cwd: '/work' }], environmentId: id(90), cwd: '/work', createdByUserId: id(63) },
     ] }
-    localStorage.setItem(`chat-space-panes:${JSON.stringify(['member', first])}`, serializePaneState({
+    sessionStorage.setItem(`chat-space-panes:${JSON.stringify(['member', first])}`, serializePaneState({
       layout: { paneId: pane }, focusedPaneId: pane, bindings: { [pane]: { kind: 'thread', threadId: thread } },
     }))
     renderApp(`/spaces/${first}`, sockets)
@@ -539,11 +541,11 @@ describe('ChatSpace routes', () => {
   it.each(['revoked', 'retained'] as const)('gates ChatSpace Thread during expiry and re-verifies membership (%s)', async outcome => {
     const user = userEvent.setup()
     const sockets = fakeChannels()
-    const groupId = id(6), sessionId = id(7), pane = id(8)
+    const groupId = id(6), sessionId = id(7), pane = clientId(8)
     tree = { treeVersion: '1', groups: [{ id: groupId, parentId: null, name: 'Root', position: 0 }], sessions: [
       { workspaceMode: 'EXISTING', id: sessionId, groupId, position: 0, title: 'Session', threads: [{ id: thread, title: 'Main', cwd: '/work' }], environmentId: id(90), cwd: '/work', createdByUserId: id(9) },
     ] }
-    localStorage.setItem(`chat-space-panes:${JSON.stringify(['member', first])}`, serializePaneState({
+    sessionStorage.setItem(`chat-space-panes:${JSON.stringify(['member', first])}`, serializePaneState({
       layout: { paneId: pane }, focusedPaneId: pane, bindings: { [pane]: { kind: 'thread', threadId: thread } },
     }))
     const router = renderApp(`/spaces/${first}`, sockets)
@@ -600,18 +602,18 @@ describe('ChatSpace routes', () => {
   it('preserves browserSessionId, recovery state and single WS across SpaceMenu ChatSpace switches', async () => {
     const user = userEvent.setup()
     const sockets = fakeChannels()
-    const envId = id(20), viewId = id(21), daemonId = id(22), sessionKey = ideSessionStorageKey('member')
-    const browserSessionId = id(23)
+    const envId = id(20), viewId = clientId(21), daemonId = clientId(22), sessionKey = ideSessionStorageKey('member')
+    const browserSessionId = clientId(23)
     sessionStorage.setItem(sessionKey, JSON.stringify({
       browserSessionId,
       recoveryByView: { [viewId]: { environmentId: envId, viewId, chatSpaceId: first, daemonInstanceId: daemonId, bindingEpoch: '1' } },
     }))
-    const pane = id(24)
+    const pane = clientId(24)
     const groupId = id(25), sessionId = id(26)
     tree = { treeVersion: '1', groups: [{ id: groupId, parentId: null, name: 'Root', position: 0 }], sessions: [
       { workspaceMode: 'EXISTING', id: sessionId, groupId, position: 0, title: 'Session', threads: [{ id: thread, title: 'Main', cwd: '/work' }], environmentId: id(90), cwd: '/work', createdByUserId: id(27) },
     ] }
-    localStorage.setItem(`chat-space-panes:${JSON.stringify(['member', first])}`, serializePaneState({
+    sessionStorage.setItem(`chat-space-panes:${JSON.stringify(['member', first])}`, serializePaneState({
       layout: { paneId: pane }, focusedPaneId: pane, bindings: { [pane]: { kind: 'thread', threadId: thread } },
     }))
 

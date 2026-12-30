@@ -54,8 +54,7 @@ public record IdeBrowserUse(
       canonical.add(view);
     }
     canonical.sort(
-        Comparator.comparing(
-                (IdeBrowserUseView view) -> view.environmentId().value(), UuidOrder.COMPARATOR)
+        Comparator.comparing((IdeBrowserUseView view) -> view.environmentId().value())
             .thenComparing(IdeBrowserUseView::viewId, UuidOrder.COMPARATOR));
     views = List.copyOf(canonical);
   }

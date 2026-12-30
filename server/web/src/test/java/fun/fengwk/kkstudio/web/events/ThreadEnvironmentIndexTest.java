@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web.events;
 
+import static fun.fengwk.kkstudio.web.events.EventTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.*;
 
 import org.junit.jupiter.api.Test;
@@ -14,7 +15,6 @@ import fun.fengwk.kkstudio.platform.notification.NotificationInvalidationSource.
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -24,7 +24,7 @@ import java.util.function.Consumer;
 
 class ThreadEnvironmentIndexTest {
 
-  private static HarnessThreadSnapshotDTO snapshot(UUID env, UUID session) {
+  private static HarnessThreadSnapshotDTO snapshot(Long env, Long session) {
     HarnessThreadDTO thread = new HarnessThreadDTO();
     thread.setSessionId(session.toString());
     ToolInvocationDTO tool = new ToolInvocationDTO();
@@ -38,20 +38,20 @@ class ThreadEnvironmentIndexTest {
   @Test
   void tracksPlacementSessionAndToolDependenciesAndReleasesUpstreamOnLastClose() {
     NotificationInvalidationHub source = new NotificationInvalidationHub();
-    UUID old = UUID.randomUUID(), session = UUID.randomUUID(), env = UUID.randomUUID();
-    AtomicReference<Set<UUID>> placement = new AtomicReference<>(Set.of(old));
+    Long old = nextId(), session = nextId(), env = nextId();
+    AtomicReference<Set<Long>> placement = new AtomicReference<>(Set.of(old));
     var index = new ThreadEnvironmentIndex(source, (id, s) -> placement.get());
     List<Integer> fired = new ArrayList<>();
     var w1 = index.watch(() -> fired.add(1));
     w1.begin();
-    w1.update(UUID.randomUUID(), List.of(snapshot(env, session)));
+    w1.update(nextId(), List.of(snapshot(env, session)));
     placement.set(Set.of());
     w1.begin();
-    w1.update(UUID.randomUUID(), List.of(snapshot(env, session)));
-    UUID shared = UUID.randomUUID();
+    w1.update(nextId(), List.of(snapshot(env, session)));
+    Long shared = nextId();
     var w2 = index.watch(() -> fired.add(2));
     w2.begin();
-    w2.update(UUID.randomUUID(), List.of(snapshot(shared, session)));
+    w2.update(nextId(), List.of(snapshot(shared, session)));
 
     source.onNotification(old.toString()); // removed after switch; unknown id does not fire
     assertTrue(fired.isEmpty());
@@ -71,10 +71,10 @@ class ThreadEnvironmentIndexTest {
   @Test
   void failedProjectionKeepsEnvironmentRecoveryUntilNextSuccessfulIndex() {
     NotificationInvalidationHub source = new NotificationInvalidationHub();
-    UUID first = UUID.randomUUID(), missed = UUID.randomUUID(), next = UUID.randomUUID();
+    Long first = nextId(), missed = nextId(), next = nextId();
     var index = new ThreadEnvironmentIndex(source, (id, s) -> Set.of());
-    List<UUID> requests = new ArrayList<>();
-    var watch = index.watch(() -> requests.add(UUID.randomUUID()));
+    List<Long> requests = new ArrayList<>();
+    var watch = index.watch(() -> requests.add(nextId()));
 
     // No successful index exists yet: an environment hint must still reach the failed watch.
     watch.begin();
@@ -84,7 +84,7 @@ class ThreadEnvironmentIndexTest {
 
     // Once indexed to first, a hint for an unindexed environment during a failed read must retry.
     watch.begin();
-    watch.update(UUID.randomUUID(), List.of(snapshot(first, UUID.randomUUID())));
+    watch.update(nextId(), List.of(snapshot(first, nextId())));
     source.onNotification(next.toString());
     assertEquals(1, requests.size());
     watch.begin();
@@ -102,7 +102,7 @@ class ThreadEnvironmentIndexTest {
     source.onNotification(missed.toString());
     assertEquals(3, requests.size());
     watch.begin();
-    watch.update(UUID.randomUUID(), List.of(snapshot(next, UUID.randomUUID())));
+    watch.update(nextId(), List.of(snapshot(next, nextId())));
     source.onNotification(first.toString());
     assertEquals(3, requests.size());
     source.onNotification(next.toString());
@@ -117,7 +117,7 @@ class ThreadEnvironmentIndexTest {
     NotificationInvalidationSource source =
         new NotificationInvalidationSource() {
           @Override
-          public Runnable subscribe(UUID key, Consumer<Event> consumer) {
+          public Runnable subscribe(Long key, Consumer<Event> consumer) {
             subscribed.incrementAndGet();
             Runnable upstream = delegate.subscribe(key, consumer);
             return () -> {
@@ -134,7 +134,7 @@ class ThreadEnvironmentIndexTest {
 
     var second = index.watch(() -> fired.add(2));
     second.begin();
-    second.update(UUID.randomUUID(), List.of(snapshot(null, UUID.randomUUID())));
+    second.update(nextId(), List.of(snapshot(null, nextId())));
     assertEquals(2, subscribed.get());
     assertEquals(1, released.get(), "resubscribing must not release the new upstream");
     delegate.broadcastResync();
@@ -146,7 +146,7 @@ class ThreadEnvironmentIndexTest {
   @Test
   void concurrentCloseDuringHintFanoutDoesNotInvokeClosedWatch() throws Exception {
     NotificationInvalidationHub source = new NotificationInvalidationHub();
-    UUID env = UUID.randomUUID();
+    Long env = nextId();
     var index = new ThreadEnvironmentIndex(source, (id, s) -> Set.of(env));
     List<Thread> threads = new ArrayList<>();
     List<ThreadEnvironmentIndex.Watch> watches = new ArrayList<>();
@@ -155,7 +155,7 @@ class ThreadEnvironmentIndexTest {
     }
     for (var w : watches) {
       w.begin();
-      w.update(UUID.randomUUID(), List.of(snapshot(env, UUID.randomUUID())));
+      w.update(nextId(), List.of(snapshot(env, nextId())));
     }
     CountDownLatch start = new CountDownLatch(1);
     for (var w : watches) {
@@ -181,7 +181,7 @@ class ThreadEnvironmentIndexTest {
     AtomicReference<ThreadEnvironmentIndex.Watch> self = new AtomicReference<>();
     self.set(index.watch(() -> self.get().close()));
     self.get().begin();
-    self.get().update(UUID.randomUUID(), List.of(snapshot(env, UUID.randomUUID())));
+    self.get().update(nextId(), List.of(snapshot(env, nextId())));
     source.onNotification(env.toString());
     assertTrue(true);
   }
@@ -191,7 +191,7 @@ class ThreadEnvironmentIndexTest {
     var executor = Executors.newSingleThreadExecutor();
     try {
       NotificationInvalidationHub source = new NotificationInvalidationHub();
-      UUID env = UUID.randomUUID();
+      Long env = nextId();
       CountDownLatch inPlacement = new CountDownLatch(1);
       CountDownLatch unblock = new CountDownLatch(1);
       var index =
@@ -211,11 +211,11 @@ class ThreadEnvironmentIndexTest {
           executor.submit(
               () -> {
                 w.begin();
-                w.update(UUID.randomUUID(), List.of(snapshot(env, UUID.randomUUID())));
+                w.update(nextId(), List.of(snapshot(env, nextId())));
               });
       assertTrue(inPlacement.await(1, TimeUnit.SECONDS));
       // Computing placement outside monitor keeps index responsive to publish/close.
-      source.onNotification(UUID.randomUUID().toString());
+      source.onNotification(nextId().toString());
       unblock.countDown();
       future.get(2, TimeUnit.SECONDS);
       w.close();

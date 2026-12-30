@@ -41,7 +41,6 @@ class ChatSpaceTreeProjectionTest {
     when(directory.list(actor, space))
         .thenReturn(
             new ChatSpaceDirectory.Directory(
-                42,
                 List.of(new ChatSpaceDirectory.Group(group, null, "Project", 0)),
                 List.of(
                     new ChatSpaceDirectory.Session(
@@ -75,7 +74,6 @@ class ChatSpaceTreeProjectionTest {
 
     var tree = new ChatSpaceTreeProjection(directory, harness, workspaces).project(actor, space);
 
-    assertEquals("42", tree.treeVersion());
     assertEquals(List.of(new ChatSpaceTreeDTO.Group(group, null, "Project", 0)), tree.groups());
     assertEquals(
         List.of(

@@ -17,6 +17,7 @@ import fun.fengwk.kkstudio.platform.storage.error.StorageReadTimeoutException;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
+import fun.fengwk.kkstudio.platform.storage.service.StorageFileGrants;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobState;
 import fun.fengwk.kkstudio.platform.temp.ExecutionTempPublisher;
@@ -28,7 +29,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.UUID;
 
 /** Resolves accepted local-turn inputs into text and execution-managed Temp entries. */
 @Component
@@ -41,17 +41,20 @@ public final class LocalInputMaterializer {
   private final ExecutionTempPublisher temp;
   private final SessionBlobRefManager refs;
   private final TempUploadReceiptRepository tempReceipts;
+  private final StorageFileGrants fileGrants;
 
   public LocalInputMaterializer(
       StorageBlobManager blobs,
       StorageBlobContentService blobContents,
       ExecutionTempPublisher temp,
       SessionBlobRefManager refs,
-      TempUploadReceiptRepository tempReceipts) {
+      TempUploadReceiptRepository tempReceipts,
+      StorageFileGrants fileGrants) {
     this.blobs = Objects.requireNonNull(blobs, "blobs");
     this.blobContents = Objects.requireNonNull(blobContents, "blobContents");
     this.temp = Objects.requireNonNull(temp, "temp");
     this.refs = Objects.requireNonNull(refs, "refs");
+    this.fileGrants = Objects.requireNonNull(fileGrants, "fileGrants");
     this.tempReceipts = Objects.requireNonNull(tempReceipts, "tempReceipts");
   }
 
@@ -102,8 +105,8 @@ public final class LocalInputMaterializer {
       switch (input.type()) {
         case TEXT -> {}
         case RESOURCE -> {
-          UUID blobId = input.id();
-          if (!refs.contains(execution.session(), blobId)) {
+          Long blobId = fileGrants.resolve(input.fileToken()).orElse(null);
+          if (blobId == null || !refs.contains(execution.session(), blobId)) {
             return false;
           }
           StorageBlob blob = blobs.getBlob(blobId);
@@ -126,15 +129,15 @@ public final class LocalInputMaterializer {
       Input input,
       List<String> textParts,
       List<LocalTurnGateway.Temp> entries) {
-    UUID blobId = input.id();
+    Long blobId = fileGrants.resolve(input.fileToken()).orElse(null);
     // Check ownership before looking up global blob metadata to avoid probing arbitrary blob IDs.
-    if (!refs.contains(execution.session(), blobId)) {
-      unavailable(textParts, "resource " + blobId);
+    if (blobId == null || !refs.contains(execution.session(), blobId)) {
+      unavailable(textParts, "resource " + input.value());
       return;
     }
     StorageBlob blob = blobs.getBlob(blobId);
     if (!active(blob) || blob.getSizeBytes() > MAX_BLOB_BYTES) {
-      unavailable(textParts, "resource " + blobId);
+      unavailable(textParts, "resource " + input.value());
       return;
     }
     String filename = "resource-" + blobId;
@@ -158,17 +161,17 @@ public final class LocalInputMaterializer {
                     blob.getMediaType());
               });
       if (publication == null) {
-        unavailable(textParts, "resource " + blobId);
+        unavailable(textParts, "resource " + input.value());
         return;
       }
       entries.add(new LocalTurnGateway.Temp(publication.entryId(), publication.filename()));
       textParts.add("Attached file: " + publication.filename());
     } catch (NoSuchKeyException | StorageReadTimeoutException unavailable) {
-      unavailable(textParts, "resource " + blobId);
+      unavailable(textParts, "resource " + input.value());
     } catch (DomainException error) {
       if ("TEMP_PUBLISH_REJECTED".equals(error.reason())
           || error.code() == DomainErrorCode.NOT_FOUND && "blob".equals(error.resource())) {
-        unavailable(textParts, "resource " + blobId);
+        unavailable(textParts, "resource " + input.value());
         return;
       }
       throw error;
@@ -188,7 +191,7 @@ public final class LocalInputMaterializer {
       List<LocalTurnGateway.Temp> entries) {
     Optional<TempUploadReceipt> receipt = acceptedTemp(execution, input);
     if (receipt.isEmpty()) {
-      unavailable(textParts, "attachment " + input.id());
+      unavailable(textParts, "attachment " + input.receiptId());
       return;
     }
     TempUploadReceipt.Registration registration = receipt.get().registration();
@@ -198,11 +201,11 @@ public final class LocalInputMaterializer {
   }
 
   private Optional<TempUploadReceipt> acceptedTemp(Execution execution, Input input) {
-    if (input.type() != InputType.TEMP || input.id() == null) {
+    if (input.type() != InputType.TEMP || input.receiptId() == null) {
       return Optional.empty();
     }
     // The caller supplies an accepted user input or history snapshot, not a client receipt ID.
-    Optional<TempUploadReceipt> active = tempReceipts.findActive(input.id());
+    Optional<TempUploadReceipt> active = tempReceipts.findActive(input.receiptId());
     if (active.isEmpty()) {
       return Optional.empty();
     }

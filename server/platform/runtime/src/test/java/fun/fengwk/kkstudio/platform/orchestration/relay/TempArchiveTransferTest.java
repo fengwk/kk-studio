@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.orchestration.relay;
 
+import static fun.fengwk.kkstudio.platform.orchestration.OrchestrationTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
@@ -43,10 +44,10 @@ import java.util.concurrent.TimeUnit;
 class TempArchiveTransferTest {
   @Test
   void readsPublishedFileWithGrantBackedEndToEndOpen() throws Exception {
-    UUID actor = UUID.randomUUID();
-    UUID space = UUID.randomUUID();
-    UUID environment = UUID.randomUUID();
-    UUID receiptId = UUID.randomUUID();
+    Long actor = nextId();
+    Long space = nextId();
+    Long environment = nextId();
+    Long receiptId = nextId();
     UUID entryId = UUID.randomUUID();
     byte[] content = "archive attachment".getBytes(StandardCharsets.UTF_8);
     String sha256 = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(content));

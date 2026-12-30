@@ -118,7 +118,7 @@ function pluginFixture(pluginId: string, name: string): PluginDTO {
     pluginId,
     name,
     pluginVersion: '1.0.0',
-    authKind: { type: 'DEEP_LINK', regionCandidates: ['CN', 'EN'] },
+    authKind: { type: 'INTERACTIVE', automaticCallback: false, regionCandidates: ['CN', 'EN'] },
     status: 'NOT_CONNECTED',
     region: null,
     expiresAt: null,

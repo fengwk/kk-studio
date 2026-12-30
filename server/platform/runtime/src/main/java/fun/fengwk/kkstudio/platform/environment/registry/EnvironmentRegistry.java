@@ -4,6 +4,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.support.SqlArrayValue;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -124,16 +125,24 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
       """
           .formatted(OWNER_ELIGIBLE);
 
+  private static final String READY_ROUTE_PREDICATE =
+      "status = 'READY' and lease_until > statement_timestamp() and " + OWNER_ELIGIBLE;
+
   private static final String FIND_READY_ROUTE_SQL =
       """
       select daemon_instance_id, daemon_public_key
       from environment_connection
-      where environment_id = :environmentId
-        and status = 'READY'
-        and lease_until > statement_timestamp()
-        and %s
+      where environment_id = :environmentId and %s
       """
-          .formatted(OWNER_ELIGIBLE);
+          .formatted(READY_ROUTE_PREDICATE);
+
+  private static final String FIND_READY_ENVIRONMENT_IDS_SQL =
+      """
+      select environment_id
+      from environment_connection
+      where environment_id = any(:environmentIds::bigint[]) and %s
+      """
+          .formatted(READY_ROUTE_PREDICATE);
 
   private static final String SUPPORTS_READY_CAPABILITY_SQL =
       """
@@ -526,6 +535,19 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
                     rs.getObject("daemon_instance_id", UUID.class),
                     rs.getBytes("daemon_public_key")))
         .optional();
+  }
+
+  /** Returns the requested environments with a current READY route in one database read. */
+  public Set<EnvironmentId> findReadyEnvironmentIds(Set<EnvironmentId> environmentIds) {
+    if (environmentIds.isEmpty()) {
+      return Set.of();
+    }
+    Long[] ids = environmentIds.stream().map(EnvironmentId::value).toArray(Long[]::new);
+    return jdbcClient
+        .sql(FIND_READY_ENVIRONMENT_IDS_SQL)
+        .param("environmentIds", new SqlArrayValue("bigint", ids))
+        .query((rs, row) -> EnvironmentId.of(rs.getObject("environment_id", Long.class)))
+        .set();
   }
 
   /**

@@ -28,7 +28,7 @@ final class ClientEventSubscriptions {
   private static final class ActiveSubscription {
     private final ResourceKey resource;
     private Subscription handle;
-    private final String subscriptionId;
+    private final UUID subscriptionId;
     private final long accessRevision;
     // Under closeLock. Null directory after overflow means HTTP invalidation-only mode.
     private ChatSpaceTreeDTO directory;
@@ -37,7 +37,7 @@ final class ClientEventSubscriptions {
     private ThreadTreeEventPublisher.State threadTree;
     private String overflowFingerprint;
 
-    private ActiveSubscription(ResourceKey resource, String subscriptionId, long accessRevision) {
+    private ActiveSubscription(ResourceKey resource, UUID subscriptionId, long accessRevision) {
       this.resource = resource;
       this.subscriptionId = subscriptionId;
       this.accessRevision = accessRevision;
@@ -47,7 +47,7 @@ final class ClientEventSubscriptions {
   private final ApplicationEventHub hub;
   private final EventFrameCodec codec;
   private final EventStreamSender sender;
-  private final UUID userId;
+  private final Long userId;
   private final AtomicLong accessRevision;
   private final SpaceAccess chatSpaces;
   private final HarnessVisibility harnessVisibility;
@@ -61,7 +61,7 @@ final class ClientEventSubscriptions {
       ApplicationEventHub hub,
       EventFrameCodec codec,
       EventStreamSender sender,
-      UUID userId,
+      Long userId,
       AtomicLong accessRevision,
       SpaceAccess chatSpaces,
       HarnessVisibility harnessVisibility,
@@ -81,14 +81,14 @@ final class ClientEventSubscriptions {
   }
 
   void subscribe(
-      ResourceKey resource, UUID afterEntryId, String subscriptionId, String afterTreeCursor) {
+      ResourceKey resource, Long afterEntryId, UUID subscriptionId, String afterTreeCursor) {
     while (!connection.isClosed()) {
       long revision = accessRevision.get();
       StudioPrincipal actor = connection.recheckAuthentication();
       if (actor == null) {
         return;
       }
-      final UUID treeRootId;
+      final Long treeRootId;
       final boolean readable;
       try {
         boolean threadTree = resource.kind() == ResourceKind.THREAD_TREE;
@@ -128,9 +128,9 @@ final class ClientEventSubscriptions {
   /** The Hub may read/write its upstream lease here; do not hold the connection lock. */
   private boolean installSubscription(
       ResourceKey resource,
-      UUID treeRootId,
-      UUID afterEntryId,
-      String subscriptionId,
+      Long treeRootId,
+      Long afterEntryId,
+      UUID subscriptionId,
       String afterTreeCursor,
       long revision) {
     ResourceKey routeResource =
@@ -161,7 +161,7 @@ final class ClientEventSubscriptions {
         return true;
       }
       if (resource.kind() == ResourceKind.THREAD_TREE) {
-        UUID authorizedRoot;
+        Long authorizedRoot;
         try {
           authorizedRoot = visibleThreadRoot(treeActor, resource.id());
         } catch (RuntimeException error) {
@@ -524,7 +524,7 @@ final class ClientEventSubscriptions {
     resourceNotFound(resource, null);
   }
 
-  private void resourceNotFound(ResourceKey resource, String subscriptionId) {
+  private void resourceNotFound(ResourceKey resource, UUID subscriptionId) {
     enqueueResourceError(
         EventFrameCodec.RESOURCE_NOT_FOUND, "Resource not found", resource, subscriptionId);
   }
@@ -546,7 +546,7 @@ final class ClientEventSubscriptions {
   }
 
   private void enqueueResourceError(
-      String code, String message, ResourceKey resource, String subscriptionId) {
+      String code, String message, ResourceKey resource, UUID subscriptionId) {
     switch (sender.enqueue(codec.error(code, message, resource, subscriptionId))) {
       case ACCEPTED, CLOSED -> {}
       case BACKPRESSURE, TOO_LARGE -> connection.failBackpressure();
@@ -683,7 +683,7 @@ final class ClientEventSubscriptions {
 
   private BooleanSupplier admission(ActiveSubscription subscription, Signal signal) {
     return switch (subscription.resource.kind()) {
-      case THREAD, THREAD_TREE, CHAT_SPACE, CHAT_SPACE_TREE -> new FrameAdmission(
+      case THREAD, THREAD_TREE, CHAT_SPACE, CHAT_SPACE_TREE, CHAT_SPACE_TRASH -> new FrameAdmission(
           subscription, null);
       case ACTOR_THREADS -> new FrameAdmission(
           subscription,
@@ -697,9 +697,9 @@ final class ClientEventSubscriptions {
 
   private final class FrameAdmission implements BooleanSupplier {
     private final ActiveSubscription subscription;
-    private final UUID eventRoot;
+    private final Long eventRoot;
 
-    private FrameAdmission(ActiveSubscription subscription, UUID eventRoot) {
+    private FrameAdmission(ActiveSubscription subscription, Long eventRoot) {
       this.subscription = subscription;
       this.eventRoot = eventRoot;
     }
@@ -741,7 +741,7 @@ final class ClientEventSubscriptions {
     }
   }
 
-  private UUID visibleThreadRoot(StudioPrincipal actor, UUID threadId) {
+  private Long visibleThreadRoot(StudioPrincipal actor, Long threadId) {
     HarnessVisibility.VisibleThread visible =
         harnessVisibility.visibleThreads(actor, List.of(threadId)).get(threadId);
     return visible == null ? null : visible.root().rootId();
@@ -752,6 +752,8 @@ final class ClientEventSubscriptions {
       case THREAD, THREAD_TREE -> harnessVisibility
           .visibleThreads(actor, List.of(resource.id()))
           .containsKey(resource.id());
+      case CHAT_SPACE_TRASH -> chatSpaces.isMember(actor.userId(), resource.id())
+          && chatSpaceTreePublisher.isOwner(actor.userId(), resource.id());
       case CHAT_SPACE, CHAT_SPACE_TREE -> chatSpaces.isMember(actor.userId(), resource.id());
       case CHAT_SPACES, ACTOR_THREADS, INTERACTIONS, ENVIRONMENTS -> true;
     };

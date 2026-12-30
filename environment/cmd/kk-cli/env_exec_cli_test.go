@@ -16,7 +16,7 @@ import (
 
 func TestEnvExecStreamsAndReturnsRemoteExit(t *testing.T) {
 	registry := new(executionipc.Registry)
-	handle, _, err := registry.Issue(t.Context(), executionipc.Identity{ExecutionID: "execution", ControlID: "turn", CWD: t.TempDir()})
+	handle, _, err := registry.Issue(t.Context(), executionipc.Identity{ExecutionID: 11, ControlID: 12, CWD: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -24,13 +24,13 @@ func TestEnvExecStreamsAndReturnsRemoteExit(t *testing.T) {
 		t.Fatal("env exec must use the streaming handler")
 		return nil, nil
 	}, func(_ context.Context, _ executionipc.Identity, request executionipc.ExecRequest, stdout, stderr io.Writer) (executionipc.ExecResult, error) {
-		if request.Target != "target" || request.Workdir != "/workspace" || !reflect.DeepEqual(request.Argv, []string{"tool", "--flag", "value"}) {
+		if request.Target != "123" || request.Workdir != "/workspace" || !reflect.DeepEqual(request.Argv, []string{"tool", "--flag", "value"}) {
 			t.Errorf("unexpected exec request: %+v", request)
 		}
 		_, _ = io.WriteString(stdout, "stdout\n")
 		_, _ = io.WriteString(stderr, "stderr\n")
 		code := uint32(7)
-		return executionipc.ExecResult{OperationID: "operation-7", Status: executionipc.ExecExited, ExitCode: &code}, nil
+		return executionipc.ExecResult{OperationID: "7", Status: executionipc.ExecExited, ExitCode: &code}, nil
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -41,7 +41,7 @@ func TestEnvExecStreamsAndReturnsRemoteExit(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	var stdout, stderr bytes.Buffer
-	err = runEnvExec(ctx, []string{"--env", "target", "--workdir", "/workspace", "--", "tool", "--flag", "value"}, &stdout, &stderr)
+	err = runCommand(ctx, []string{"env", "exec", "123", "--cwd", "/workspace", "--", "tool", "--flag", "value"}, false, &stdout, &stderr, nil)
 	var exitErr *remoteExitError
 	if !errors.As(err, &exitErr) || exitErr.code != 7 {
 		t.Fatalf("error=%v, want remote exit 7", err)
@@ -54,13 +54,13 @@ func TestEnvExecStreamsAndReturnsRemoteExit(t *testing.T) {
 // A POSIX exit status keeps only the low 8 bits, so passing on code 256 would report success.
 func TestEnvExecReportsExitCodeThatLocalStatusCannotHold(t *testing.T) {
 	registry := new(executionipc.Registry)
-	handle, _, err := registry.Issue(t.Context(), executionipc.Identity{ExecutionID: "execution", ControlID: "turn", CWD: t.TempDir()})
+	handle, _, err := registry.Issue(t.Context(), executionipc.Identity{ExecutionID: 11, ControlID: 12, CWD: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
 	code := uint32(0)
 	server, err := executionipc.Listen(registry, nil, func(context.Context, executionipc.Identity, executionipc.ExecRequest, io.Writer, io.Writer) (executionipc.ExecResult, error) {
-		return executionipc.ExecResult{OperationID: "operation-8", Status: executionipc.ExecExited, ExitCode: &code}, nil
+		return executionipc.ExecResult{OperationID: "8", Status: executionipc.ExecExited, ExitCode: &code}, nil
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -73,11 +73,11 @@ func TestEnvExecReportsExitCodeThatLocalStatusCannotHold(t *testing.T) {
 		message string
 	}{
 		{code: 255},
-		{code: 256, message: "remote command exited with status 256 (operationId operation-8)"},
-		{code: 3221225477, message: "remote command exited with status 3221225477 (operationId operation-8)"},
+		{code: 256, message: "remote command exited with status 256 (operationId 8)"},
+		{code: 3221225477, message: "remote command exited with status 3221225477 (operationId 8)"},
 	} {
 		code = tc.code
-		err := runEnvExec(t.Context(), []string{"--env", "target", "--workdir", "/workspace", "--", "tool"}, io.Discard, io.Discard)
+		err := runCommand(t.Context(), []string{"env", "exec", "123", "--cwd", "/workspace", "--", "tool"}, false, io.Discard, io.Discard, nil)
 		var exitErr *remoteExitError
 		if tc.message == "" || runtime.GOOS == "windows" {
 			if !errors.As(err, &exitErr) || exitErr.code != tc.code {
@@ -92,7 +92,7 @@ func TestEnvExecReportsExitCodeThatLocalStatusCannotHold(t *testing.T) {
 }
 
 func TestEnvExecRejectsMissingCommand(t *testing.T) {
-	err := runEnvExec(context.Background(), []string{"--env", "target", "--workdir", "/workspace", "--"}, io.Discard, io.Discard)
+	err := runCommand(context.Background(), []string{"env", "exec", "123", "--cwd", "/workspace", "--"}, false, io.Discard, io.Discard, nil)
 	if err == nil {
 		t.Fatal("missing command was accepted")
 	}

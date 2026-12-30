@@ -13,16 +13,16 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipalArgumentResolver;
+import fun.fengwk.kkstudio.platform.account.TestIds;
 import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 import fun.fengwk.kkstudio.platform.catalog.ProviderService;
 
 import java.util.List;
-import java.util.UUID;
 
 /** Confirms provider HTTP requests are scoped by the authenticated principal. */
 class ProviderControllerTest {
 
-  private final UUID ownerUserId = UUID.randomUUID();
+  private final Long ownerUserId = TestIds.next();
   private final StudioPrincipal principal = new StudioPrincipal(ownerUserId, StudioRole.USER);
   private final ProviderService providerService = mock(ProviderService.class);
   private final MockMvc mvc =

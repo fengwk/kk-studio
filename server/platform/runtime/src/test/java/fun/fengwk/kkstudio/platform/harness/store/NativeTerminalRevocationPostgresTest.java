@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.platform.harness.store;
 
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.session;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.threadState;
+import static fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessStoreFixture.nextFixtureId;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -34,36 +35,36 @@ class NativeTerminalRevocationPostgresTest {
   void endedLaunchIsIdleUntilANewCommandQueues() {
     HarnessStore store = PostgresqlHarnessStoreFixture.resetAndCreate();
     var jdbc = new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource());
-    UUID ownerUser = UUID.randomUUID();
-    UUID oldActor = UUID.randomUUID();
-    UUID newActor = UUID.randomUUID();
-    for (UUID user : List.of(ownerUser, oldActor, newActor)) {
+    Long ownerUser = nextFixtureId();
+    Long oldActor = nextFixtureId();
+    Long newActor = nextFixtureId();
+    for (Long user : List.of(ownerUser, oldActor, newActor)) {
       jdbc.update(
           "insert into studio_user(id, username, password_hash, role) values (?, ?, 'test', 'USER')",
           user,
-          user.toString().replace("-", ""));
+          user.toString());
     }
 
-    UUID sessionId = UUID.randomUUID();
-    UUID threadId = UUID.randomUUID();
-    UUID rootId = UUID.randomUUID();
-    UUID launchId = UUID.randomUUID();
-    UUID terminalId = UUID.randomUUID();
-    UUID runId = UUID.randomUUID();
-    UUID oldControlId = UUID.randomUUID();
-    UUID newControlId = UUID.randomUUID();
+    Long sessionId = nextFixtureId();
+    Long threadId = nextFixtureId();
+    Long rootId = nextFixtureId();
+    Long launchId = nextFixtureId();
+    Long terminalId = nextFixtureId();
+    Long runId = nextFixtureId();
+    Long oldControlId = nextFixtureId();
+    Long newControlId = nextFixtureId();
     assertFalse(runId.equals(oldControlId));
     assertFalse(runId.equals(newControlId));
     assertFalse(oldControlId.equals(newControlId));
 
     var settings =
         new BranchSettings(
-            UUID.randomUUID(), new ExecutionSelection("local", "{\"runtime\":\"claude\"}"));
+            nextFixtureId(), new ExecutionSelection("local", "{\"runtime\":\"claude\"}"));
     var oldIdentity =
         new TurnIdentity(
             oldControlId,
             oldActor,
-            UUID.randomUUID(),
+            nextFixtureId(),
             new TurnIdentity.AgentRef(settings.agentId(), ownerUser, "local"),
             null,
             List.of(),
@@ -72,7 +73,7 @@ class NativeTerminalRevocationPostgresTest {
         new TurnIdentity(
             newControlId,
             newActor,
-            UUID.randomUUID(),
+            nextFixtureId(),
             new TurnIdentity.AgentRef(settings.agentId(), ownerUser, "local"),
             null,
             List.of(),

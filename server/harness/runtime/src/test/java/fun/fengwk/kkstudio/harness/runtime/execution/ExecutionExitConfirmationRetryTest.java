@@ -21,7 +21,6 @@ import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 
 import java.time.Clock;
 import java.util.List;
-import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -206,7 +205,7 @@ class ExecutionExitConfirmationRetryTest {
     }
 
     @Override
-    public void delete(UUID executionId) {}
+    public void delete(Long executionId) {}
 
     @Override
     public ExecutionExitJournalSnapshot loadAll() {

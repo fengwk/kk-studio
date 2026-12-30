@@ -2,6 +2,7 @@ package lsp
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/fengwk/kk-studio/environment/internal/native"
@@ -37,6 +38,9 @@ func (s *Service) GotoDefinition(ctx context.Context, path string, line, charact
 }
 
 func (s *Service) WorkspaceSymbols(ctx context.Context, path, query string, limit int) (string, error) {
+	if strings.TrimSpace(query) == "" || limit < 0 || limit > 500 {
+		return "", errors.New("workspace symbols require a non-blank query and a limit between 0 and 500")
+	}
 	lease, err := s.Pool.Lease(ctx, path)
 	if err != nil {
 		return "", err
@@ -44,6 +48,19 @@ func (s *Service) WorkspaceSymbols(ctx context.Context, path, query string, limi
 	defer lease.Release()
 	items, err := lease.Client.WorkspaceSymbols(ctx, query, limit)
 	return strings.Join(items, "\n"), err
+}
+
+// Decompile validates a Java source path and a local class path or jdt:// target.
+func (s *Service) Decompile(ctx context.Context, path, target string) (string, error) {
+	server, ok := s.Discovery.Server(path)
+	if !ok || server.ID != "jdtls" {
+		return "", errors.New("decompile requires a Java source path")
+	}
+	parsed, err := parseClassTarget(target)
+	if err != nil {
+		return "", err
+	}
+	return s.JavaDecompile(ctx, path, parsed)
 }
 
 func (s *Service) JavaDecompile(ctx context.Context, path string, target classTarget) (string, error) {

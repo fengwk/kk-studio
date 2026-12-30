@@ -33,6 +33,8 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProces
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.transitionTool;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.work;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions.builtin;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.key;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -122,7 +124,7 @@ class ThreadProcessorToolBatchTest extends ThreadProcessorTestBase {
     Fixture fixture = fixture();
     MutationBatch batch =
         seedMutationBatch(fixture, List.of("/a/b", "/a/./b", "/a/x/../b", "/other"));
-    List<UUID> invocationIds = batch.invocationIds();
+    List<Long> invocationIds = batch.invocationIds();
 
     requestThreadWork(fixture.store, batch.threadId());
     assertEquals(ThreadProcessResult.COMPLETED, fixture.nextClaim(batch.threadId()));
@@ -158,8 +160,8 @@ class ThreadProcessorToolBatchTest extends ThreadProcessorTestBase {
   void successorEditPreflightObservesPreviousWrite() throws InterruptedException {
     Fixture fixture = fixture();
     MutationBatch batch = seedMutationBatch(fixture, List.of("/a/file", "/a/./file"));
-    UUID firstId = batch.invocationIds().getFirst();
-    UUID secondId = batch.invocationIds().get(1);
+    Long firstId = batch.invocationIds().getFirst();
+    Long secondId = batch.invocationIds().get(1);
     requestThreadWork(fixture.store, batch.threadId());
     assertEquals(ThreadProcessResult.COMPLETED, fixture.nextClaim(batch.threadId()));
 
@@ -222,7 +224,7 @@ class ThreadProcessorToolBatchTest extends ThreadProcessorTestBase {
     for (MutationOutcome outcome : MutationOutcome.values()) {
       Fixture fixture = fixture();
       MutationBatch batch = seedMutationBatch(fixture, List.of("/a/file", "/a/./file"));
-      UUID firstId = batch.invocationIds().getFirst();
+      Long firstId = batch.invocationIds().getFirst();
       switch (outcome) {
         case SUCCESS -> {
           transitionTool(fixture.store, firstId, tool -> tool.markApprovalNotRequired(NOW));
@@ -252,7 +254,7 @@ class ThreadProcessorToolBatchTest extends ThreadProcessorTestBase {
                   tool.decideApproval(
                       ToolApprovalDecision.DENIED,
                       UUID.randomUUID(),
-                      UUID.randomUUID(),
+                      id(2201),
                       "rejected",
                       NOW,
                       NOW));
@@ -293,7 +295,7 @@ class ThreadProcessorToolBatchTest extends ThreadProcessorTestBase {
                 thread(fixture.store, batch.threadId()).version())));
 
     assertNull(work(fixture.store, new WorkTarget(WorkTargetType.THREAD, batch.threadId())));
-    for (UUID invocationId : batch.invocationIds()) {
+    for (Long invocationId : batch.invocationIds()) {
       assertNull(work(fixture.store, new WorkTarget(WorkTargetType.TOOL, invocationId)));
       assertTrue(fixture.store.transaction(tx -> tx.tools().find(invocationId)).isEmpty());
     }
@@ -415,7 +417,7 @@ class ThreadProcessorToolBatchTest extends ThreadProcessorTestBase {
                       approved.decideApproval(
                           ToolApprovalDecision.ALLOWED,
                           UUID.randomUUID(),
-                          UUID.randomUUID(),
+                          id(2202),
                           null,
                           NOW,
                           NOW)));
@@ -473,7 +475,7 @@ class ThreadProcessorToolBatchTest extends ThreadProcessorTestBase {
             baseResponse.serviceTier(),
             List.of(),
             null);
-    UUID modelId =
+    Long modelId =
         seedModelInvocation(
             fixture.store,
             turn.threadId(),
@@ -483,11 +485,11 @@ class ThreadProcessorToolBatchTest extends ThreadProcessorTestBase {
             requestSpec,
             response,
             null);
-    UUID assistantId =
+    Long assistantId =
         fixture.store.transaction(
             tx -> {
               var thread = tx.threads().lock(turn.threadId()).orElseThrow();
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               ModelSelection selection =
                   ModelSelection.model(requestSpec.model().modelRef(), requestSpec.variant().id());
               tx.entries()
@@ -556,10 +558,10 @@ class ThreadProcessorToolBatchTest extends ThreadProcessorTestBase {
             List.of("call-1"),
             ModelInvocationStatus.SUCCEEDED,
             List.of(ToolInvocationStatus.READY));
-    UUID blobId = new UUID(0L, 1L);
+    UUID fileToken = key(1);
     ResourceRef resource =
         new ResourceRef(
-            ResourceRef.sessionResourceUri(blobId),
+            ResourceRef.sessionResourceUri(fileToken),
             "text/plain",
             "report.txt",
             3L,
@@ -584,7 +586,7 @@ class ThreadProcessorToolBatchTest extends ThreadProcessorTestBase {
         (ToolResultMessageContent) payload.message().contents().getFirst();
     ResourceMessageContent mapped =
         assertInstanceOf(ResourceMessageContent.class, result.contents().getFirst());
-    assertEquals(blobId, mapped.blobId());
+    assertEquals(fileToken, mapped.fileToken());
     assertEquals("report.txt", mapped.name());
     assertEquals("complete preview", mapped.preview());
     assertInstanceOf(TurnEndPayload.class, entries.get(5).payload());
@@ -715,8 +717,8 @@ class ThreadProcessorToolBatchTest extends ThreadProcessorTestBase {
     Fixture fixture = fixture();
     var baseline = seedOpenInputTurn(fixture.store, tooledRequest(List.of("bash")).toolBindings());
     var seeded = seedSucceededToolPhase(fixture.store, baseline, List.of("call-1", "call-2"));
-    UUID assistantId = seeded.assistantEntryId();
-    UUID toolId =
+    Long assistantId = seeded.assistantEntryId();
+    Long toolId =
         seedToolInvocation(
             fixture.store,
             baseline.threadId(),
@@ -739,8 +741,8 @@ class ThreadProcessorToolBatchTest extends ThreadProcessorTestBase {
     Fixture fixture = fixture();
     var baseline = seedOpenInputTurn(fixture.store, tooledRequest(List.of("bash")).toolBindings());
     var seeded = seedSucceededToolPhase(fixture.store, baseline, List.of("call-1", "call-2"));
-    UUID assistantId = seeded.assistantEntryId();
-    UUID toolId =
+    Long assistantId = seeded.assistantEntryId();
+    Long toolId =
         seedToolInvocation(
             fixture.store,
             baseline.threadId(),
@@ -763,7 +765,7 @@ class ThreadProcessorToolBatchTest extends ThreadProcessorTestBase {
     Fixture fixture = fixture();
     var baseline = seedOpenInputTurn(fixture.store, tooledRequest(List.of("bash")).toolBindings());
     var seeded = seedSucceededToolPhase(fixture.store, baseline, List.of("call-1", "call-2"));
-    UUID assistantId = seeded.assistantEntryId();
+    Long assistantId = seeded.assistantEntryId();
     // 即使已有 queued USER，空 siblings 仍是不变量违反。
     seedCommandWithIdentity(
         fixture.store,
@@ -789,7 +791,7 @@ class ThreadProcessorToolBatchTest extends ThreadProcessorTestBase {
       Fixture fixture = fixture();
       var baseline =
           seedOpenInputTurn(fixture.store, tooledRequest(List.of("bash")).toolBindings());
-      UUID modelId =
+      Long modelId =
           seedModelInvocation(
               fixture.store,
               baseline.threadId(),
@@ -799,7 +801,7 @@ class ThreadProcessorToolBatchTest extends ThreadProcessorTestBase {
               tooledRequest(List.of("bash")),
               null,
               new ModelInvocationError(ProviderErrorKind.TRANSIENT, "boom"));
-      UUID assistantId = insertAssistantWithCalls(fixture.store, baseline, List.of("call-1"));
+      Long assistantId = insertAssistantWithCalls(fixture.store, baseline, List.of("call-1"));
 
       // Store 在 result attach 边界即拒绝非 SUCCEEDED model 指向普通 Assistant MESSAGE。
       assertThrows(
@@ -819,7 +821,7 @@ class ThreadProcessorToolBatchTest extends ThreadProcessorTestBase {
     var baseline = seedOpenInputTurn(fixture.store, tooledRequest(List.of("bash")).toolBindings());
     ModelRequestSpec requestSpec = tooledRequest(List.of("bash"));
     ProviderResponse response = successResponse(List.of("call-1", "call-2"), "bash");
-    UUID modelId =
+    Long modelId =
         seedModelInvocation(
             fixture.store,
             baseline.threadId(),
@@ -830,7 +832,7 @@ class ThreadProcessorToolBatchTest extends ThreadProcessorTestBase {
             response,
             null);
     // assistant 与 response 不一致（第二个 call id 不同）：strict attach 校验要求完整 payload 全等，首附即拒。
-    UUID assistantId =
+    Long assistantId =
         insertAssistantPayload(
             fixture.store,
             baseline,
@@ -888,7 +890,7 @@ class ThreadProcessorToolBatchTest extends ThreadProcessorTestBase {
             .toList();
     ProviderResponse response = successResponse(calls);
     var turn = seedOpenInputTurn(fixture.store, requestSpec.toolBindings());
-    UUID modelId =
+    Long modelId =
         seedModelInvocation(
             fixture.store,
             turn.threadId(),
@@ -898,7 +900,7 @@ class ThreadProcessorToolBatchTest extends ThreadProcessorTestBase {
             requestSpec,
             response,
             null);
-    UUID assistantEntryId =
+    Long assistantEntryId =
         insertAssistantPayload(
             fixture.store,
             turn,
@@ -912,7 +914,7 @@ class ThreadProcessorToolBatchTest extends ThreadProcessorTestBase {
                     null));
     transitionModel(
         fixture.store, modelId, model -> model.attachResultEntry(assistantEntryId, NOW));
-    List<UUID> invocationIds =
+    List<Long> invocationIds =
         IntStream.range(0, calls.size())
             .mapToObj(
                 index -> {
@@ -937,5 +939,5 @@ class ThreadProcessorToolBatchTest extends ThreadProcessorTestBase {
     CANCELLATION
   }
 
-  private record MutationBatch(UUID threadId, UUID assistantEntryId, List<UUID> invocationIds) {}
+  private record MutationBatch(Long threadId, Long assistantEntryId, List<Long> invocationIds) {}
 }

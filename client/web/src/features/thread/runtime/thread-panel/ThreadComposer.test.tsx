@@ -795,7 +795,7 @@ describe('ThreadComposer interactions', () => {
   it('recalls a queued resource-only message and resubmits its stable resource identity', async () => {
     const user = userEvent.setup()
     const onSubmit = vi.fn()
-    const blobId = 'f2000000-0000-4000-8000-000000000001'
+    const blobId = '4060086272000000001'
     render(
       <InteractionComposer
         queuedUserMessages={[{

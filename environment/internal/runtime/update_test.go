@@ -348,11 +348,11 @@ func (r *testUpdateRunner) HandleUpdate(_ context.Context, _ update.Command, _ c
 func newUpdateTestRuntime(t *testing.T, connection *testConnection, runner update.Runner) *Runtime {
 	t.Helper()
 	runtime, err := NewRuntime(RuntimeOptions{
-		EnvironmentID:     "env",
+		EnvironmentID:     testEnvironmentID,
 		DaemonVersion:     "1.0.0",
 		Connections:       fixedConnectionFactory{connection: connection},
 		Update:            runner,
-		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, "env"),
+		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, testEnvironmentID),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -361,7 +361,7 @@ func newUpdateTestRuntime(t *testing.T, connection *testConnection, runner updat
 }
 
 func updateEnvelope(operationID, targetVersion string) *protocol.Envelope {
-	return &protocol.Envelope{MessageType: protocol.MessageType_UPDATE, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Update{Update: &protocol.Update{OperationId: stringPtr(operationID), TargetVersion: stringPtr(targetVersion)}}}
+	return &protocol.Envelope{MessageType: protocol.MessageType_UPDATE, EnvironmentId: int64Ptr(testEnvironmentID), Payload: &protocol.Envelope_Update{Update: &protocol.Update{OperationId: stringPtr(operationID), TargetVersion: stringPtr(targetVersion)}}}
 }
 
 func countUpdateResults(frames []*protocol.Envelope) int {

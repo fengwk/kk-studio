@@ -57,7 +57,7 @@ export function buildPermissionToolCandidates(
 /**
  * 构建当前全局 Agent catalog 的 subagent 候选。
  *
- * 候选来自未归档的全局 Agent 定义；引用使用稳定 UUID，名称仅用于展示。
+ * 候选来自未归档的全局 Agent 定义；引用使用稳定 ID，名称仅用于展示。
  */
 export function buildSubagentCandidates(agents: AgentDTO[]): CapabilityOption[] {
   const options: CapabilityOption[] = []

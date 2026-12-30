@@ -23,15 +23,15 @@ func TestDaemonStartupCleansOwnLeftoversUnderDaemonLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	cardRoot := filepath.Join(home, ".kk-studio", "environments")
-	dataDir := filepath.Join(cardRoot, e2eEnvironmentID)
+	dataDir := filepath.Join(cardRoot, e2eSelector)
 	store, err := card.NewStoreAt(cardRoot)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var own, foreign []string
 	for _, kind := range []string{"kk-cli-process-scope-", "kk-studio-update-"} {
-		own = append(own, filepath.Join(temp, native.EnvironmentTempPrefix(kind, e2eEnvironmentID, dataDir)+"1"))
-		foreign = append(foreign, filepath.Join(temp, native.EnvironmentTempPrefix(kind, "123e4567-e89b-42d3-a456-426614174001", dataDir)+"1"))
+		own = append(own, filepath.Join(temp, native.EnvironmentTempPrefix(kind, e2eSelector, dataDir)+"1"))
+		foreign = append(foreign, filepath.Join(temp, native.EnvironmentTempPrefix(kind, "123e4567-e89b-42d3-a456-426614174001."+e2eEnvironmentNumber, dataDir)+"1"))
 	}
 	own = append(own, filepath.Join(dataDir, "ide", "code-server", "extensions", "kk-studio-ide-bridge.staging-1"))
 	for _, path := range append(append([]string(nil), own...), foreign...) {

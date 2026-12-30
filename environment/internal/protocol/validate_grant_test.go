@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+
+	"google.golang.org/protobuf/proto"
 )
 
 const (
 	grantReference = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+	grantOperation = "9007199254740994"
 	grantSignalID  = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
 )
 
@@ -18,18 +21,39 @@ func connectionGrant(fill byte) *Grant {
 }
 
 func streamGrant(kind string, epoch int64, params []byte) *Grant {
-	return &Grant{Key: &GrantKey{SubjectKey: subjectKey(1), StreamType: kind, Reference: grantReference}, BindingEpoch: epoch, Params: params}
+	reference := grantReference
+	if kind == "exec" {
+		reference = grantOperation
+	}
+	return &Grant{Key: &GrantKey{SubjectKey: subjectKey(1), StreamType: kind, Reference: reference}, BindingEpoch: epoch, Params: params}
 }
 
-// Base validation accepts each grant shape the contract defines and rejects malformed structure;
-// capability params stay opaque to the base.
+// Base validation checks each grant shape, inspecting file scope to distinguish the reference type.
 func TestValidateGrantUpdate(t *testing.T) {
+	marshal := func(m proto.Message) []byte {
+		t.Helper()
+		params, err := proto.Marshal(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return params
+	}
+	skillParams := marshal(&FileStreamGrant{Kind: &FileStreamGrant_Skill{Skill: &FileSkillGrant{}}})
+	copyParams := marshal(&FileStreamGrant{Kind: &FileStreamGrant_Copy{Copy: &FileCopyGrant{ExecutionId: 9007199254740995, ControlId: 9007199254740996}}})
+	execParams := marshal(&ExecStreamGrant{ExecutionId: 9007199254740995, ControlId: 9007199254740996})
+	fileGrant := func(reference string, params []byte) *Grant {
+		g := streamGrant("file", 0, params)
+		g.Key.Reference = reference
+		return g
+	}
 	valid := []*GrantUpdate{
 		{Sequence: 1, Grants: []*Grant{connectionGrant(1), connectionGrant(2)}},
 		{Sequence: 2, Grants: []*Grant{streamGrant("ide-data", 3, nil)}},
-		{Sequence: 3, Grants: []*Grant{streamGrant("file", 0, []byte{1})}},
-		{Sequence: 4, Grants: []*Grant{streamGrant("exec", 0, []byte{1})}},
+		{Sequence: 3, Grants: []*Grant{streamGrant("file", 0, skillParams)}},
+		{Sequence: 4, Grants: []*Grant{streamGrant("exec", 0, execParams)}},
 		{Sequence: 5, Revoked: []*GrantKey{{SubjectKey: subjectKey(1)}, {SubjectKey: subjectKey(1), StreamType: "file", Reference: grantReference}}},
+		{Sequence: 6, Grants: []*Grant{fileGrant(grantOperation, copyParams)}},
+		{Sequence: 7, Revoked: []*GrantKey{{SubjectKey: subjectKey(1), StreamType: "file", Reference: grantOperation}}},
 	}
 	for _, update := range valid {
 		if err := validateGrantUpdate(update); err != nil {
@@ -37,6 +61,9 @@ func TestValidateGrantUpdate(t *testing.T) {
 		}
 	}
 	invalid := map[string]*GrantUpdate{
+		"UUID copy reference":             {Sequence: 1, Grants: []*Grant{fileGrant(grantReference, copyParams)}},
+		"decimal skill reference":         {Sequence: 1, Grants: []*Grant{fileGrant(grantOperation, skillParams)}},
+		"zero exec control ID":            {Sequence: 1, Grants: []*Grant{streamGrant("exec", 0, marshal(&ExecStreamGrant{ExecutionId: 1}))}},
 		"zero sequence":                   {Grants: []*Grant{connectionGrant(1)}},
 		"empty update":                    {Sequence: 1},
 		"short subject key":               {Sequence: 1, Grants: []*Grant{{Key: &GrantKey{SubjectKey: make([]byte, 31)}}}},
@@ -47,11 +74,12 @@ func TestValidateGrantUpdate(t *testing.T) {
 		"ide-data without epoch":          {Sequence: 1, Grants: []*Grant{streamGrant("ide-data", 0, nil)}},
 		"ide-data with params":            {Sequence: 1, Grants: []*Grant{streamGrant("ide-data", 1, []byte{1})}},
 		"file without params":             {Sequence: 1, Grants: []*Grant{streamGrant("file", 0, nil)}},
-		"exec with epoch":                 {Sequence: 1, Grants: []*Grant{streamGrant("exec", 2, []byte{1})}},
+		"exec with epoch":                 {Sequence: 1, Grants: []*Grant{streamGrant("exec", 2, execParams)}},
 		"unknown stream type":             {Sequence: 1, Grants: []*Grant{streamGrant("relay", 0, []byte{1})}},
 		"oversized params":                {Sequence: 1, Grants: []*Grant{streamGrant("file", 0, make([]byte, maxGrantParamsBytes+1))}},
 		"granted and revoked":             {Sequence: 1, Grants: []*Grant{connectionGrant(1)}, Revoked: []*GrantKey{{SubjectKey: subjectKey(1)}}},
-		"uppercase revoked reference":     {Sequence: 1, Revoked: []*GrantKey{{SubjectKey: subjectKey(1), StreamType: "exec", Reference: strings.ToUpper(grantReference)}}},
+		"uppercase revoked reference":     {Sequence: 1, Revoked: []*GrantKey{{SubjectKey: subjectKey(1), StreamType: "file", Reference: strings.ToUpper(grantReference)}}},
+		"UUID exec reference":             {Sequence: 1, Revoked: []*GrantKey{{SubjectKey: subjectKey(1), StreamType: "exec", Reference: grantReference}}},
 	}
 	for name, update := range invalid {
 		if err := validateGrantUpdate(update); err == nil {
@@ -74,7 +102,7 @@ func TestValidateGrantAck(t *testing.T) {
 // fields are checked when present.
 func TestValidateP2PSignal(t *testing.T) {
 	valid := []*P2PSignal{
-		{SignalId: grantSignalID, Description: &P2PSignal_Offer{Offer: "v=0"}, EnvironmentId: grantReference, DaemonInstanceId: grantReference},
+		{SignalId: grantSignalID, Description: &P2PSignal_Offer{Offer: "v=0"}, EnvironmentId: proto.Int64(testEnvironmentID), DaemonInstanceId: grantReference},
 		{SignalId: grantSignalID, Description: &P2PSignal_Offer{Offer: "v=0"}, PeerKey: subjectKey(4), Network: &P2PNetwork{StunUrls: []string{"stun:lan:3478"}, DaemonUdpPort: 41641}},
 		{SignalId: grantSignalID, Description: &P2PSignal_Answer{Answer: "v=0"}},
 		{SignalId: grantSignalID, Description: &P2PSignal_Failure{Failure: "RELAY_ONLY"}},
@@ -85,12 +113,13 @@ func TestValidateP2PSignal(t *testing.T) {
 		}
 	}
 	invalid := map[string]*P2PSignal{
-		"missing description": {SignalId: grantSignalID},
-		"bad signal id":       {SignalId: "s", Description: &P2PSignal_Answer{Answer: "v=0"}},
-		"oversized offer":     {SignalId: grantSignalID, Description: &P2PSignal_Offer{Offer: strings.Repeat("a", maxSDPBytes+1)}},
-		"short peer key":      {SignalId: grantSignalID, Description: &P2PSignal_Offer{Offer: "v=0"}, PeerKey: make([]byte, 8)},
-		"port out of range":   {SignalId: grantSignalID, Description: &P2PSignal_Offer{Offer: "v=0"}, Network: &P2PNetwork{DaemonUdpPort: 70000}},
-		"empty STUN URL":      {SignalId: grantSignalID, Description: &P2PSignal_Offer{Offer: "v=0"}, Network: &P2PNetwork{StunUrls: []string{""}}},
+		"present zero environment": {SignalId: grantSignalID, Description: &P2PSignal_Answer{Answer: "v=0"}, EnvironmentId: proto.Int64(0)},
+		"missing description":      {SignalId: grantSignalID},
+		"bad signal id":            {SignalId: "s", Description: &P2PSignal_Answer{Answer: "v=0"}},
+		"oversized offer":          {SignalId: grantSignalID, Description: &P2PSignal_Offer{Offer: strings.Repeat("a", maxSDPBytes+1)}},
+		"short peer key":           {SignalId: grantSignalID, Description: &P2PSignal_Offer{Offer: "v=0"}, PeerKey: make([]byte, 8)},
+		"port out of range":        {SignalId: grantSignalID, Description: &P2PSignal_Offer{Offer: "v=0"}, Network: &P2PNetwork{DaemonUdpPort: 70000}},
+		"empty STUN URL":           {SignalId: grantSignalID, Description: &P2PSignal_Offer{Offer: "v=0"}, Network: &P2PNetwork{StunUrls: []string{""}}},
 	}
 	for name, signal := range invalid {
 		if err := validateP2PSignal(signal); err == nil {

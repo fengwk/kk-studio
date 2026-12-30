@@ -15,9 +15,11 @@ import (
 	"github.com/fengwk/kk-studio/environment/internal/native"
 )
 
-const testEnvironmentID = "123e4567-e89b-12d3-a456-426614174000"
-const testEnvironmentID2 = "123e4567-e89b-12d3-a456-426614174001"
-const testEnvironmentID3 = "123e4567-e89b-12d3-a456-426614174002"
+const testSelector = testDeploymentID + "." + testEnvironmentID
+const testEnvironmentID = "9007199254740993"
+const testEnvironmentID2 = "9007199254740994"
+const testEnvironmentID3 = "9007199254740995"
+const testDeploymentID = "123e4567-e89b-12d3-a456-426614174000"
 const testBindToken = "daemon-token-for-tests"
 const testPublicKey = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 
@@ -32,7 +34,7 @@ func newTestStore(t *testing.T) Store {
 
 func bindResponse(id, name, token string) []byte {
 	data, _ := json.Marshal(map[string]string{
-		"environmentId": id, "environmentName": name,
+		"environmentId": id, "deploymentId": testDeploymentID, "environmentName": name,
 		"daemonToken": token, "studioPublicKey": testPublicKey,
 	})
 	return data
@@ -51,7 +53,7 @@ func TestBindPostsTrustedRequestAndCreatesCard(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Errorf("decode bind request: %v", err)
 		}
-		if body["environmentId"] != testEnvironmentID || body["bindCode"] != "one-time-code" {
+		if len(body) != 2 || body["environmentId"] != testEnvironmentID || body["bindCode"] != "one-time-code" {
 			t.Errorf("request body = %#v", body)
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -60,7 +62,7 @@ func TestBindPostsTrustedRequestAndCreatesCard(t *testing.T) {
 	defer server.Close()
 
 	readCodeCalls := 0
-	err := store.Bind(context.Background(), server.URL, testEnvironmentID, func() (string, error) {
+	err := store.Bind(context.Background(), server.URL, testSelector, func() (string, error) {
 		readCodeCalls++
 		return "one-time-code", nil
 	})
@@ -81,7 +83,7 @@ func TestBindPostsTrustedRequestAndCreatesCard(t *testing.T) {
 	if running.Token() != testBindToken {
 		t.Error("card did not persist the issued token")
 	}
-	if err := store.Bind(context.Background(), server.URL, testEnvironmentID, func() (string, error) {
+	if err := store.Bind(context.Background(), server.URL, testSelector, func() (string, error) {
 		t.Fatal("must not redeem a binding code for a running card")
 		return "", nil
 	}); !errors.Is(err, ErrRunning) || !strings.Contains(err.Error(), "stop the daemon") {
@@ -103,7 +105,7 @@ func TestBindPostsTrustedRequestAndCreatesCard(t *testing.T) {
 		_, _ = w.Write(bindResponse(testEnvironmentID, "Renamed", replacement))
 	}))
 	defer issuer.Close()
-	if err := store.Bind(context.Background(), issuer.URL, testEnvironmentID, func() (string, error) { return "invalid", nil }); !errors.Is(err, ErrBindCodeInvalid) {
+	if err := store.Bind(context.Background(), issuer.URL, testSelector, func() (string, error) { return "invalid", nil }); !errors.Is(err, ErrBindCodeInvalid) {
 		t.Fatalf("expected invalid-code error, got %v", err)
 	}
 	unchanged, err := store.Open("Production")
@@ -116,7 +118,7 @@ func TestBindPostsTrustedRequestAndCreatesCard(t *testing.T) {
 	if err := unchanged.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Bind(context.Background(), issuer.URL, testEnvironmentID, func() (string, error) { return "new-bind-code", nil }); err != nil {
+	if err := store.Bind(context.Background(), issuer.URL, testSelector, func() (string, error) { return "new-bind-code", nil }); err != nil {
 		t.Fatal(err)
 	}
 	rebound, err := store.Open("Renamed")
@@ -132,7 +134,7 @@ func TestBindPostsTrustedRequestAndCreatesCard(t *testing.T) {
 func TestBindRejectsUntrustedHTTPBeforeReadingCode(t *testing.T) {
 	store := newTestStore(t)
 	called := false
-	err := store.Bind(context.Background(), "http://studio.example.test", testEnvironmentID, func() (string, error) {
+	err := store.Bind(context.Background(), "http://studio.example.test", testSelector, func() (string, error) {
 		called = true
 		return "should-not-be-read", nil
 	})
@@ -148,7 +150,7 @@ func TestBindUnauthorizedIsSanitized(t *testing.T) {
 		_, _ = w.Write([]byte("peer-secret-response"))
 	}))
 	defer server.Close()
-	err := store.Bind(context.Background(), server.URL, testEnvironmentID, func() (string, error) { return "code", nil })
+	err := store.Bind(context.Background(), server.URL, testSelector, func() (string, error) { return "code", nil })
 	if !errors.Is(err, ErrBindCodeInvalid) || strings.Contains(err.Error(), "peer-secret-response") {
 		t.Fatalf("Bind() error = %v, want sanitized ErrBindCodeInvalid", err)
 	}
@@ -167,7 +169,7 @@ func TestBindDoesNotFollowCrossOriginRedirect(t *testing.T) {
 	}))
 	defer source.Close()
 	store := newTestStore(t)
-	err := store.Bind(context.Background(), source.URL, testEnvironmentID, func() (string, error) { return "code", nil })
+	err := store.Bind(context.Background(), source.URL, testSelector, func() (string, error) { return "code", nil })
 	if err == nil || !strings.Contains(err.Error(), "redirects are not followed") {
 		t.Fatalf("Bind() error = %v, want redirect rejection", err)
 	}
@@ -183,7 +185,7 @@ func TestBindMalformedSuccessIsSanitizedAndAtomic(t *testing.T) {
 		_, _ = w.Write([]byte(`{"environmentId":"` + testEnvironmentID + `","daemonToken":"peer-secret`))
 	}))
 	defer server.Close()
-	err := store.Bind(context.Background(), server.URL, testEnvironmentID, func() (string, error) { return "code", nil })
+	err := store.Bind(context.Background(), server.URL, testSelector, func() (string, error) { return "code", nil })
 	if err == nil || strings.Contains(err.Error(), "peer-secret") {
 		t.Fatalf("Bind() error = %v, want sanitized malformed-response error", err)
 	}
@@ -207,14 +209,14 @@ func TestBindUnderInstallLockReusesOuterLockAndStillRejectsRunningCard(t *testin
 	}
 	defer lock.Close()
 
-	if err := store.Bind(context.Background(), server.URL, testEnvironmentID, func() (string, error) {
+	if err := store.Bind(context.Background(), server.URL, testSelector, func() (string, error) {
 		t.Fatal("Bind must fail before reading code when outer install.lock is held")
 		return "", nil
 	}); err == nil || !strings.Contains(err.Error(), "another local environment binding is in progress") {
 		t.Fatalf("Bind() under held install.lock = %v, want busy error", err)
 	}
 
-	if err := store.BindUnderInstallLock(context.Background(), server.URL, testEnvironmentID, func() (string, error) {
+	if err := store.BindUnderInstallLock(context.Background(), server.URL, testSelector, func() (string, error) {
 		return "one-time-code", nil
 	}); err != nil {
 		t.Fatalf("BindUnderInstallLock() error = %v", err)
@@ -225,11 +227,46 @@ func TestBindUnderInstallLockReusesOuterLockAndStillRejectsRunningCard(t *testin
 		t.Fatal(err)
 	}
 	defer running.Close()
-	if err := store.BindUnderInstallLock(context.Background(), server.URL, testEnvironmentID, func() (string, error) {
+	if err := store.BindUnderInstallLock(context.Background(), server.URL, testSelector, func() (string, error) {
 		t.Fatal("BindUnderInstallLock must still reject a running card")
 		return "", nil
 	}); !errors.Is(err, ErrRunning) {
 		t.Fatalf("BindUnderInstallLock() on running card = %v, want ErrRunning", err)
+	}
+}
+
+func TestBindKeepsSameEnvironmentNumberInSeparateDeployments(t *testing.T) {
+	const otherDeploymentID = "123e4567-e89b-12d3-a456-426614174099"
+	store := newTestStore(t)
+	var binding atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		response := bindResponse(testEnvironmentID, "Worker", testBindToken)
+		if binding.Add(1) == 2 {
+			response = []byte(strings.Replace(string(response), testDeploymentID, otherDeploymentID, 1))
+		}
+		_, _ = w.Write(response)
+	}))
+	defer server.Close()
+	for _, deployment := range []string{testDeploymentID, otherDeploymentID} {
+		if err := store.Bind(context.Background(), server.URL, deployment+"."+testEnvironmentID, func() (string, error) { return "one-time-code", nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err := store.Check(testEnvironmentID); !errors.Is(err, ErrAmbiguous) {
+		t.Fatalf("same-number selector: %v, want ErrAmbiguous", err)
+	}
+	first, err := store.Open(testDeploymentID + "." + testEnvironmentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close()
+	second, err := store.Open(otherDeploymentID + "." + testEnvironmentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+	if first.DataDir == second.DataDir || second.Metadata.DeploymentID != otherDeploymentID {
+		t.Fatal("same-number cards shared a persistent scope")
 	}
 }
 
@@ -242,7 +279,29 @@ func assertCardAbsent(t *testing.T, store Store, id string) {
 		}
 		t.Fatalf("card storage: %v", err)
 	}
-	if _, err := os.Lstat(filepath.Join(root, id)); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Lstat(filepath.Join(root, testDeploymentID+"."+id)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("card destination exists or could not be checked: %v", err)
+	}
+}
+
+func TestBindRequiresExactSelector(t *testing.T) {
+	store := newTestStore(t)
+	for _, selector := range []string{testEnvironmentID, testDeploymentID, testDeploymentID + ".01", testDeploymentID + ".9223372036854775808"} {
+		if err := store.Bind(context.Background(), "https://studio.example", selector, func() (string, error) {
+			t.Fatal("invalid selector consumed code")
+			return "", nil
+		}); err == nil {
+			t.Fatalf("accepted %q", selector)
+		}
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(bindResponse(testEnvironmentID, "Worker", testBindToken))
+	}))
+	defer server.Close()
+	for _, selector := range []string{testDeploymentID + "." + testEnvironmentID2, "123e4567-e89b-12d3-a456-426614174099." + testEnvironmentID} {
+		if err := store.Bind(context.Background(), server.URL, selector, func() (string, error) { return "code", nil }); err == nil {
+			t.Fatalf("accepted mismatched response for %q", selector)
+		}
+		assertCardAbsent(t, store, testEnvironmentID)
 	}
 }

@@ -77,7 +77,7 @@ final class StorageUploadExpiryService {
   int expireOnce() {
     long scanTtl = settingsSnapshot.get().storageMedia().uploadExpiresSeconds();
     UUID cleanupToken = UUID.randomUUID();
-    List<UUID> candidates =
+    List<Long> candidates =
         transactionTemplate.execute(
             status -> {
               Instant now = clock.instant();
@@ -85,7 +85,7 @@ final class StorageUploadExpiryService {
                   MAX_EXPIRY_BATCH, now, expiryCutoff(now, scanTtl));
             });
     int finalized = 0;
-    for (UUID uploadId : candidates) {
+    for (Long uploadId : candidates) {
       try (StorageUploadOperationLock.Handle handle = operationLock.tryAcquire(uploadId)) {
         if (handle == null) {
           continue;
@@ -111,7 +111,7 @@ final class StorageUploadExpiryService {
    *
    * <p>这里现读一份 TTL 快照：扫描之后、claim 之前发生的 extend 会让本行尚未过期从而被跳过（不误删）；已请求清理或已 claim 的行不受 TTL 影响，只用于把清理续完。
    */
-  private boolean cleanupClaimedUpload(UUID uploadId, UUID cleanupToken) {
+  private boolean cleanupClaimedUpload(Long uploadId, UUID cleanupToken) {
     Instant claimNow = clock.instant();
     long uploadTtl = settingsSnapshot.get().storageMedia().uploadExpiresSeconds();
     StorageUpload claimed =
@@ -154,7 +154,7 @@ final class StorageUploadExpiryService {
     } else {
       objectCleanupService.enqueueAfterDelay(tempKey, serverWriteRetireDelay);
     }
-    UUID candidateBlobId = upload.getCandidateBlobId();
+    Long candidateBlobId = upload.getCandidateBlobId();
     if (candidateBlobId != null && !candidateBlobId.equals(upload.getBlobId())) {
       objectCleanupService.enqueueAfterDelay(
           StorageObjectKeys.blobPreview(candidateBlobId), serverWriteRetireDelay);
@@ -211,12 +211,12 @@ final class StorageUploadExpiryService {
   }
 
   /** 幂等清理候选对象的预览与原始内容：预览先于原始，与两阶段删除顺序一致。 */
-  void cleanupCandidateObjects(UUID candidateBlobId) {
+  void cleanupCandidateObjects(Long candidateBlobId) {
     s3StorageService.deleteObjectIfExists(StorageObjectKeys.blobPreview(candidateBlobId));
     s3StorageService.deleteObjectIfExists(StorageObjectKeys.blobOriginal(candidateBlobId));
   }
 
-  void cleanupCandidateObjectsBestEffort(UUID candidateBlobId) {
+  void cleanupCandidateObjectsBestEffort(Long candidateBlobId) {
     deleteObjectBestEffort(StorageObjectKeys.blobPreview(candidateBlobId));
     deleteObjectBestEffort(StorageObjectKeys.blobOriginal(candidateBlobId));
   }

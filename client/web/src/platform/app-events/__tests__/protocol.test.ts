@@ -5,25 +5,25 @@ import {
   INVALID_EVENT_PAYLOAD,
 } from '@/platform/app-events/protocol'
 
-const THREAD_ID = '11111111-2222-4333-8444-555555555555'
+const THREAD_ID = '9007199254740993'
 const threadResource = { kind: 'thread', id: THREAD_ID } as const
 const treeResource = { kind: 'thread-tree', id: THREAD_ID } as const
 const interactionsResource = { kind: 'interactions' } as const
 const environmentsResource = { kind: 'environments' } as const
 const chatSpaceResource = { kind: 'chat-space', id: THREAD_ID } as const
 const chatSpaceTreeResource = { kind: 'chat-space-tree', id: THREAD_ID } as const
-const directory = { resource: chatSpaceTreeResource, subscriptionId: '7' }
+const directory = { resource: chatSpaceTreeResource, subscriptionId: '00000000-0000-4000-8000-000000000007' }
 const chatSpacesResource = { kind: 'chat-spaces' } as const
 const EVENT_NODE_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const CONNECTION_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
 const BROWSER_SESSION_ID = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
-const ENVIRONMENT_ID = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'
+const ENVIRONMENT_ID = '4008898851978263278'
 const VIEW_ID = 'ffffffff-ffff-4fff-8fff-ffffffffffff'
 const CLAIM_ID = '99999999-9999-4999-8999-999999999999'
-const HEAD_ID = '11111111-2222-4333-8444-555555555556'
-const SESSION_ID = '11111111-2222-4333-8444-555555555557'
-const AGENT_ID = '11111111-2222-4333-8444-555555555558'
-const MODEL_ID = '11111111-2222-4333-8444-555555555559'
+const HEAD_ID = '286424977992236886'
+const SESSION_ID = '286424977992236887'
+const AGENT_ID = '286424977992236888'
+const MODEL_ID = '286424977992236889'
 
 function threadSnapshot(version = '43') {
   return {
@@ -35,7 +35,7 @@ function threadSnapshot(version = '43') {
         agentId: AGENT_ID, agentName: 'agent', driver: 'builtin', execution: null, modelName: null, variant: null,
       }, contextWindow: 200_000, createdAt: 0, updatedAt: 0,
     },
-    activeControlId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    activeControlId: '9007199254740993',
     baseEntryId: null, entries: [], queuedCommands: [], activeAssistantOutput: null,
     jobs: [], generationFailures: [], toolInvocations: [], stopReceipts: [], unconfirmedExecutions: [],
   }
@@ -248,7 +248,7 @@ describe('connection identity and ide-use', () => {
       publicKey: 'A'.repeat(43),
       views: [
         { environmentId: ENVIRONMENT_ID, viewId: VIEW_ID, claimId: CLAIM_ID, bindingEpoch: '3' },
-        { environmentId: ENVIRONMENT_ID, viewId: THREAD_ID, claimId: CLAIM_ID, action: 'create' as const, directory: '/srv/app' },
+        { environmentId: ENVIRONMENT_ID, viewId: CONNECTION_ID, claimId: CLAIM_ID, action: 'create' as const, directory: '/srv/app' },
       ],
     }
     expect(JSON.parse(encodeClientMessage(frame))).toEqual(frame)
@@ -364,18 +364,18 @@ describe('decodeServerMessage', () => {
     ]) {
       expect(decodeServerMessage(JSON.stringify({
         type: 'event', ...directory, name: 'snapshot', data: { ...data, sessions },
-      }))).toEqual({ ...invalidPayload(chatSpaceTreeResource, 'chat-space-tree', 'snapshot'), subscriptionId: '7' })
+      }))).toEqual({ ...invalidPayload(chatSpaceTreeResource, 'chat-space-tree', 'snapshot'), subscriptionId: '00000000-0000-4000-8000-000000000007' })
     }
     const frame = (sessions: unknown[]) => JSON.stringify({
       type: 'event', ...directory, name: 'snapshot',
       data: { ...data, sessions },
     })
     expect(decodeServerMessage(frame([{ ...data.sessions[0], workspaceMode: 'UNKNOWN' }])))
-      .toEqual({ ...invalidPayload(chatSpaceTreeResource, 'chat-space-tree', 'snapshot'), subscriptionId: '7' })
+      .toEqual({ ...invalidPayload(chatSpaceTreeResource, 'chat-space-tree', 'snapshot'), subscriptionId: '00000000-0000-4000-8000-000000000007' })
     expect(decodeServerMessage(frame([{
       ...data.sessions[0], workspaceMode: 'MANAGED', cwd: null,
       threads: [{ id: THREAD_ID, title: 'Main' }],
-    }]))).toEqual({ ...invalidPayload(chatSpaceTreeResource, 'chat-space-tree', 'snapshot'), subscriptionId: '7' })
+    }]))).toEqual({ ...invalidPayload(chatSpaceTreeResource, 'chat-space-tree', 'snapshot'), subscriptionId: '00000000-0000-4000-8000-000000000007' })
     expect(decodeServerMessage(frame([{
       ...data.sessions[0], workspaceMode: 'MANAGED', cwd: null,
       threads: [{ id: THREAD_ID, title: 'Main', cwd: '/managed/worktree' }],
@@ -386,7 +386,7 @@ describe('decodeServerMessage', () => {
     }
     expect(decodeServerMessage(JSON.stringify({
       type: 'event', ...directory, name: 'snapshot', data: legacyBranches,
-    }))).toEqual({ ...invalidPayload(chatSpaceTreeResource, 'chat-space-tree', 'snapshot'), subscriptionId: '7' })
+    }))).toEqual({ ...invalidPayload(chatSpaceTreeResource, 'chat-space-tree', 'snapshot'), subscriptionId: '00000000-0000-4000-8000-000000000007' })
   })
 
   it('decodes execution-tree baselines and deltas with opaque cursors', () => {
@@ -616,8 +616,8 @@ describe('decodeServerMessage', () => {
 
   it('decodes only the public unconfirmed execution summary', () => {
     const summary = {
-      executionId: CLAIM_ID, kind: 'TOOL', registeredAt: 0,
-      controlId: EVENT_NODE_ID, actorId: CONNECTION_ID, expectedVersion: '43',
+      executionId: '14', kind: 'TOOL', registeredAt: 0,
+      controlId: '12', actorId: '13', expectedVersion: '43',
     }
     const frame = {
       type: 'event', resource: threadResource, name: 'snapshot',
@@ -716,15 +716,10 @@ describe('decodeServerMessage', () => {
     ).toBeNull()
   })
 
-  it('rejects non-canonical UUID resource ids', () => {
+  it('rejects non-canonical business resource IDs', () => {
     for (const id of [
-      '', // 空
-      'thread-1', // 非 UUID
-      '11111111-2222-4333-8444-55555555555', // 长度不足
-      '11111111-2222-4333-8444-5555555555555', // 长度超长
-      '11111111-2222-4333-8444-55555555555G', // 非十六进制
-      '11111111-2222-4333-8444-55555555555  ', // 空白
-      '11111111-2222-4333-8444-55555555555\n', // 换行
+      '', '0', '01', '+1', '-1', '1.0', '1e3', '１', ' 1', '1 ', '1\n',
+      '9223372036854775808', '11111111-2222-4333-8444-555555555555', 9007199254740992,
     ]) {
       expect(
         decodeServerMessage(
@@ -1041,7 +1036,7 @@ describe('backend wire samples', () => {
 
   it('decodes the backend thread realtime event frame (MODEL_DELTA object data)', () => {
     const raw =
-      `{"type":"event","resource":{"kind":"thread","id":"${THREAD_ID}"},"name":"realtime","data":{"threadId":"${THREAD_ID}","subjectKind":"MODEL_INVOCATION","subjectId":"11111111-2222-4333-8444-555555555556","attempt":1,"sequence":2,"type":"MODEL_DELTA","payload":{"kind":"TEXT_DELTA","text":"hello"},"createdAt":"2026-01-01T00:00:00Z"}}`
+      `{"type":"event","resource":{"kind":"thread","id":"${THREAD_ID}"},"name":"realtime","data":{"threadId":"${THREAD_ID}","subjectKind":"MODEL_INVOCATION","subjectId":"286424977992236886","attempt":1,"sequence":2,"type":"MODEL_DELTA","payload":{"kind":"TEXT_DELTA","text":"hello"},"createdAt":"2026-01-01T00:00:00Z"}}`
     expect(decodeServerMessage(raw)).toEqual({
       type: 'event',
       resource: { kind: 'thread', id: THREAD_ID },
@@ -1049,7 +1044,7 @@ describe('backend wire samples', () => {
       data: {
         threadId: THREAD_ID,
         subjectKind: 'MODEL_INVOCATION',
-        subjectId: '11111111-2222-4333-8444-555555555556',
+        subjectId: '286424977992236886',
         attempt: 1,
         sequence: 2,
         type: 'MODEL_DELTA',
@@ -1061,7 +1056,7 @@ describe('backend wire samples', () => {
 
   it('decodes the backend resync frame', () => {
     const raw =
-      `{"type":"resync","resource":{"kind":"chat-space-tree","id":"${THREAD_ID}"},"subscriptionId":"7"}`
+      `{"type":"resync","resource":{"kind":"chat-space-tree","id":"${THREAD_ID}"},"subscriptionId":"00000000-0000-4000-8000-000000000007"}`
     expect(decodeServerMessage(raw)).toEqual({
       type: 'resync',
       ...directory,
@@ -1114,9 +1109,9 @@ describe('backend wire samples', () => {
 })
 
 describe('compaction coordination boundary protocol', () => {
-  const COMPACTION_START_ID = '22222222-2222-4222-8222-222222222221'
-  const COMPACTION_END_ID = '22222222-2222-4222-8222-222222222222'
-  const CONTROL_ID = '22222222-2222-4222-8222-222222222223'
+  const COMPACTION_START_ID = '61'
+  const COMPACTION_END_ID = '62'
+  const CONTROL_ID = '572699835996894755'
   const frame = (entries: unknown[]) => ({
     type: 'event', resource: threadResource, name: 'snapshot',
     data: {

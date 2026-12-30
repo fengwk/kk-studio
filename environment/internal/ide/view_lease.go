@@ -65,6 +65,7 @@ func (s *Service) expireView(view *viewRecord, epoch int64, generation uint64) {
 	current := !s.closed && s.views[view.viewID] == view && !view.cleanupFailed
 	s.mu.Unlock()
 	if current {
+		view.recoveryConfirmed = true
 		ctx, cancel := context.WithTimeout(s.lifetime, closeOperationTimeout)
 		defer cancel()
 		_, _ = s.finishClose(ctx, view, ManagedViewCloseExpired)

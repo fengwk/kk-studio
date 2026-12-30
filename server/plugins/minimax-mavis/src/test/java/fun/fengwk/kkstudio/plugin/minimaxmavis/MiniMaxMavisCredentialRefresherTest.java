@@ -52,7 +52,7 @@ class MiniMaxMavisCredentialRefresherTest {
         new PluginCredentialSnapshot(
             UUID.randomUUID(),
             MiniMaxMavisPlugin.PLUGIN_ID,
-            PluginCredentialKind.DEEP_LINK,
+            PluginCredentialKind.INTERACTIVE,
             "CN",
             FIXED_NOW.plusSeconds(3600),
             0L,
@@ -179,7 +179,7 @@ class MiniMaxMavisCredentialRefresherTest {
         new PluginCredentialSnapshot(
             UUID.randomUUID(),
             MiniMaxMavisPlugin.PLUGIN_ID,
-            PluginCredentialKind.DEEP_LINK,
+            PluginCredentialKind.INTERACTIVE,
             "UNKNOWN_REGION",
             FIXED_NOW.plusSeconds(3600),
             0L,

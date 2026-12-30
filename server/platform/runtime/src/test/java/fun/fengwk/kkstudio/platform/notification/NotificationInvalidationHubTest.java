@@ -6,23 +6,22 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.platform.account.TestIds;
 import fun.fengwk.kkstudio.platform.notification.NotificationInvalidationSource.Event;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
-import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * NotificationInvalidationHub：canonical UUID payload 按 key 定点失效，全局订阅收全部；畸形 payload 与重连退化为 resync。
+ * NotificationInvalidationHub：canonical Long payload 按 key 定点失效，全局订阅收全部；畸形 payload 与重连退化为 resync。
  *
  * <p>生产方（Project / Environment / Harness）只定义各自 channel 与订阅入口，本测试固定通用 fan-out 语义。
  */
 class NotificationInvalidationHubTest {
 
-  private static final UUID KEY_A = new UUID(0L, 1L);
-  private static final UUID KEY_B = new UUID(0L, 2L);
+  private static final Long KEY_A = TestIds.id(9007199254740992L);
+  private static final Long KEY_B = TestIds.id(9007199254740993L);
 
   @Test
   void dispatchesCanonicalKeyAndReleasesSubscription() {
@@ -65,12 +64,11 @@ class NotificationInvalidationHubTest {
           }
         });
 
-    UUID hexKey = new UUID(0xabcdef0L, 1L);
     hub.onNotification(null);
     hub.onNotification("");
     hub.onNotification("not-a-key");
-    hub.onNotification(hexKey.toString().toUpperCase(Locale.ROOT));
-    hub.onNotification(hexKey.toString().replace("-", ""));
+    hub.onNotification("01");
+    hub.onNotification("9223372036854775808");
     hub.broadcastResync();
 
     assertEquals(6, resyncs.get());
@@ -86,7 +84,7 @@ class NotificationInvalidationHubTest {
         });
     List<Event> healthy = new ArrayList<>();
     hub.subscribe(KEY_A, healthy::add);
-    UUID key = KEY_A;
+    Long key = KEY_A;
 
     hub.onNotification(key.toString());
     hub.broadcastResync();

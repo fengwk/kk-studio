@@ -9,10 +9,10 @@ import { startIdeTestServer, type IdeTestServer } from './ide-origin-server'
 import { testChatSpaceEnvironment } from '@/test-support/environment-test-fixtures'
 
 const URL = '/browser-tests/ide-pane-harness.html'
-const ENV = 'a1000000-0000-4000-8000-000000000001'
+const ENV = '2701131776000000001'
 const NODE = 'e1000000-0000-4000-8000-000000000001'
 const DAEMON = 'd1000000-0000-4000-8000-000000000001'
-const CHAT_SPACE_ID = '10000000-0000-4000-8000-000000000001'
+const CHAT_SPACE_ID = '268435456000000001'
 const ideTestServers: IdeTestServer[] = []
 
 test.afterEach(async () => {
@@ -31,6 +31,7 @@ async function mockIde(page: Page, options: {
   previousWindowActive?: () => boolean
   studioOrigin?: string
   capabilities?: ChatSpaceEnvironmentDTO['capabilities']
+  allTabs?: boolean
 } = {}) {
   const envName = options.environmentName ?? 'local-node'
   const views = new Map<string, Record<string, unknown>>()
@@ -42,6 +43,7 @@ async function mockIde(page: Page, options: {
     claimId: string
     intentRevision: string
     connectionId: string
+    browserSessionId: string
     directory?: string | null
     chatSpaceId?: string
     originalClaimId?: string
@@ -55,8 +57,9 @@ async function mockIde(page: Page, options: {
   const closeResults: Array<'cancel' | 'discard' | 'unavailable'> = []
   let epoch = 10
   let connections = 0
-  let usage: Record<string, unknown>[] = []
-  let pendingIntents = new Map<string, { viewId: string; claimId: string; intentRevision: string; raw: Record<string, unknown> }>()
+  const usages = new Map<string, Record<string, unknown>[]>()
+  const intentsByConnection = new Map<string, Map<string, { viewId: string; claimId: string; intentRevision: string; raw: Record<string, unknown> }>>()
+  const routes = options.allTabs ? page.context() : page
   let activeSend: ((frame: unknown) => void) | null = null
   const adminRequests: string[] = []
   let nextPutFailure = options.failNextPut
@@ -114,15 +117,11 @@ async function mockIde(page: Page, options: {
       if (${JSON.stringify(!options.deferWorkbenchReady || emitReady)}) window.__emitWorkbenchReady();
       </script></body></html>` }
   }
-  await page.routeWebSocket(APPLICATION_EVENTS_WEBSOCKET_URL, socket => {
+  await routes.routeWebSocket(APPLICATION_EVENTS_WEBSOCKET_URL, socket => {
     const connectionId = `f1000000-0000-4000-8000-${String(++connections).padStart(12, '0')}`
-    let initialized = false
+    let pendingIntents = new Map<string, { viewId: string; claimId: string; intentRevision: string; raw: Record<string, unknown> }>()
     createApplicationEventsMuxPeer(socket, (message, send) => {
       activeSend = send
-      if (!initialized) {
-        initialized = true
-        pendingIntents = new Map()
-      }
       if (message.type === 'subscribe') {
         const resource = message.resource as { kind?: string }
         const cursor = resource.kind === 'chat-space-tree' ? '1' : '0'
@@ -133,10 +132,10 @@ async function mockIde(page: Page, options: {
       } else if (message.type === 'ide-use') {
         const incomingUsage = message.views as Record<string, unknown>[]
         wsSpaceFields.push('chatSpaceId' in message || incomingUsage.some(item => 'chatSpaceId' in item))
-        usage = incomingUsage
+        usages.set(connectionId, incomingUsage)
         const nextPending = new Map<string, { viewId: string; claimId: string; intentRevision: string; raw: Record<string, unknown> }>()
         const intents: Array<{ viewId: string; claimId: string; intentRevision: string }> = []
-        for (const item of usage) {
+        for (const item of incomingUsage) {
           if (typeof item.action === 'string') {
             const viewId = String(item.viewId)
             const claimId = String(item.claimId)
@@ -148,11 +147,12 @@ async function mockIde(page: Page, options: {
           }
         }
         pendingIntents = nextPending
+        intentsByConnection.set(connectionId, nextPending)
         send({ type: 'ide-use-accepted', revision: message.revision, intents })
       }
     }, { eventNodeId: NODE, connectionId })
   })
-  await page.route('**/api/**', async (route) => {
+  await routes.route('**/api/**', async (route) => {
     const request = route.request()
     const url = new globalThis.URL(request.url())
     if (url.pathname === '/api/platform/environments') {
@@ -170,14 +170,14 @@ async function mockIde(page: Page, options: {
           sharedInSpace: options.sharedInSpace ?? false,
           capabilities: options.capabilities ?? [],
         }),
-        testChatSpaceEnvironment({ id: 'a1000000-0000-4000-8000-000000000002', name: 'remote-node', ownerId: 'u-harness', status: 'CONNECTING' }),
-        testChatSpaceEnvironment({ id: 'a1000000-0000-4000-8000-000000000003', name: 'spare-node', ownerId: 'u-harness', status: 'OFFLINE' }),
+        testChatSpaceEnvironment({ id: '2701131776000000002', name: 'remote-node', ownerId: 'u-harness', status: 'CONNECTING' }),
+        testChatSpaceEnvironment({ id: '2701131776000000003', name: 'spare-node', ownerId: 'u-harness', status: 'OFFLINE' }),
       ]
       await route.fulfill({ json: environments })
       return
     }
     const path = `/api/ide/environments/${ENV}/views`
-    if (request.method() === 'GET' && url.pathname.startsWith(`${path}/`)) {
+    if (request.method() === 'GET' && (url.pathname === path || url.pathname.startsWith(`${path}/`))) {
       preReads.push(url.pathname)
       await route.fulfill({ status: 500, contentType: 'application/problem+json', json: { status: 500, detail: 'unexpected pre-GET' } })
       return
@@ -185,7 +185,7 @@ async function mockIde(page: Page, options: {
     if (request.method() === 'PUT' && url.pathname.startsWith(`${path}/`) && !url.pathname.endsWith('/directory')) {
       const id = url.pathname.slice(path.length + 1)
       const body = request.postDataJSON() as Record<string, unknown>
-      const storedPending = await page.evaluate(([key, viewId]) => {
+      const storedPending = await request.frame().page().evaluate(([key, viewId]) => {
         const pending = JSON.parse(sessionStorage.getItem(key) ?? '{}').recoveryByView?.[viewId]?.pending
         return { claimId: pending?.claimId, intentRevision: pending?.intentRevision }
       }, [ideSessionStorageKey('u-harness'), id] as const)
@@ -197,17 +197,18 @@ async function mockIde(page: Page, options: {
         pendingClaim: storedPending.claimId,
         pendingIntentRevision: storedPending.intentRevision,
         connectionId: String(body.connectionId),
+        browserSessionId: String(body.browserSessionId),
         directory: (body.directory as string | null | undefined) ?? null,
         ...(body.chatSpaceId == null ? {} : { chatSpaceId: String(body.chatSpaceId) }),
         ...(body.originalClaimId == null ? {} : { originalClaimId: String(body.originalClaimId) }),
       })
-      const admitted = usage.find((item) => (
+      const admitted = usages.get(String(body.connectionId))?.find((item) => (
         item.environmentId === ENV
         && item.viewId === id
         && item.claimId === body.claimId
         && item.action === body.action
       ))
-      const recordedIntent = pendingIntents.get(id)
+      const recordedIntent = intentsByConnection.get(String(body.connectionId))?.get(id)
       if (!admitted || !recordedIntent || recordedIntent.claimId !== body.claimId || recordedIntent.intentRevision !== body.intentRevision) {
         await route.fulfill({ status: 409, contentType: 'application/problem+json', json: { status: 409, reason: 'STALE_BINDING' } })
         return
@@ -569,6 +570,79 @@ test('keeps the iframe Document across split, swap, fullscreen, narrow hiding, a
   await check()
 })
 
+test('opens independent IDE panes and browser tabs, then restores only the reloaded tab', { tag: '@chat-space-pane' }, async ({ page, context }) => {
+  const path = `/spaces/${CHAT_SPACE_ID}`
+  await context.route('**/spaces/*', async route => {
+    const entry = await route.fetch({ url: new globalThis.URL('/browser-tests/chat-space-route.html', route.request().url()).toString() })
+    await route.fulfill({ response: entry })
+  })
+  const mock = await mockIde(page, { allTabs: true })
+  await context.route('**/api/auth/me', route => route.fulfill({ json: { id: 'u-harness', username: 'tester', role: 'USER', profile: {} } }))
+  await context.route('**/api/harness/interactions**', route => route.fulfill({ json: { items: [], nextCursor: null } }))
+  await context.route('**/api/chat-spaces', route => route.fulfill({ json: [{ id: CHAT_SPACE_ID, title: 'IDE space', version: '1', treeVersion: '1' }] }))
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto(path)
+  await page.getByRole('tab', { name: /^(Environments|环境)$/ }).click()
+  await page.getByRole('button', { name: /Open VS Code in local-node|在 local-node 打开 VS Code/ }).click()
+  const frames = page.getByTestId('ide-iframe')
+  await expect(frames).toHaveAttribute('data-ready', 'true')
+  await frames.contentFrame().getByRole('textbox').fill('keep this draft')
+  const firstView = await frames.getAttribute('data-ide-view')
+  const originalFrame = page.locator(`[data-ide-view="${firstView}"]`)
+  const original = originalFrame.contentFrame().getByRole('textbox')
+  await page.getByRole('button', { name: /Open in new pane|在新窗格打开/ }).click()
+  await expect(frames.and(page.locator('[data-ready=true]'))).toHaveCount(2)
+  const originalPane = page.locator('[data-pane-id]').filter({ has: originalFrame })
+  const otherPane = page.locator('[data-pane-id]').filter({ hasNot: originalFrame })
+  await originalPane.locator('[data-pane-grip]').dragTo(otherPane.locator('[data-pane-header]'))
+  await expect(originalPane.locator('[data-pane-grip]')).toHaveText('B')
+  await expect(original).toHaveValue('keep this draft')
+
+  const opened = page.waitForEvent('popup')
+  await page.getByRole('button', { name: /Open in new browser tab|在新浏览器标签页打开/ }).click()
+  const tab = await opened
+  expect(await tab.evaluate(() => window.opener === null)).toBe(true)
+  const tabFrame = tab.getByTestId('ide-iframe')
+  await expect(tabFrame).toHaveAttribute('data-ready', 'true')
+  await expect(tab).toHaveURL(new RegExp(`${path}$`))
+  const tabView = await tabFrame.getAttribute('data-ide-view')
+  await tab.reload()
+  await expect(tabFrame).toHaveAttribute('data-ready', 'true')
+  await expect(tabFrame).toHaveAttribute('data-ide-view', tabView!)
+  expect(mock.opens.map(open => open.action)).toEqual(['create', 'create', 'create', 'resume'])
+  expect(new Set(mock.opens.map(open => open.viewId)).size).toBe(3)
+  expect(mock.opens[0]?.browserSessionId).toBe(mock.opens[1]?.browserSessionId)
+  expect(mock.opens[2]?.browserSessionId).not.toBe(mock.opens[0]?.browserSessionId)
+  expect(mock.opens[3]?.browserSessionId).toBe(mock.opens[2]?.browserSessionId)
+  await page.bringToFront()
+  await expect(original).toHaveValue('keep this draft')
+  expect(mock.preReads).toEqual([])
+  expect(mock.closes).toEqual([])
+
+  // Model Chromium's Duplicate Tab by seeding only the two copied tab-local records.
+  const copied = await page.evaluate(({ paneKey, sessionKey }) => [
+    [paneKey, sessionStorage.getItem(paneKey)], [sessionKey, sessionStorage.getItem(sessionKey)],
+  ], { paneKey: `chat-space-panes:${JSON.stringify(['u-harness', CHAT_SPACE_ID])}`, sessionKey: ideSessionStorageKey('u-harness') })
+  const duplicate = await context.newPage()
+  await duplicate.addInitScript(records => {
+    for (const [key, value] of records) if (key && value) sessionStorage.setItem(key, value)
+  }, copied)
+  await duplicate.goto(path)
+  await expect(duplicate.locator('[data-pane-id]')).toHaveCount(1)
+  await expect(duplicate.getByTestId('ide-iframe')).toHaveCount(0)
+  expect(mock.opens).toHaveLength(4)
+  await duplicate.close()
+
+  // Closing the only IDE pane clears its binding but leaves the space usable.
+  await tab.bringToFront()
+  await tab.getByRole('button', { name: /^(Close pane|关闭窗格)$/ }).click()
+  await expect(tabFrame).toHaveCount(0)
+  expect(mock.closes).toEqual([false])
+  await tab.reload()
+  await expect(tab.locator('[data-pane-id]')).toHaveCount(1)
+  await expect(tabFrame).toHaveCount(0)
+})
+
 test('blocks editor input during membership recheck without reloading the iframe', { tag: '@chat-space-pane' }, async ({ page, context }) => {
   const space = { id: CHAT_SPACE_ID, title: 'IDE space', version: '1', treeVersion: '1' }
   await context.route('**/spaces/*', async route => {
@@ -745,6 +819,7 @@ test('reconnect and refresh claim the same view ID against the new connection wi
   ])
   expect(new Set(mock.opens.map(({ connectionId }) => connectionId)).size).toBe(3)
   expect(mock.preReads).toEqual([])
+  expect(mock.closes).toEqual([])
   for (const open of mock.opens) {
     expect(open.pendingIntentRevision).toBe(open.intentRevision)
   }

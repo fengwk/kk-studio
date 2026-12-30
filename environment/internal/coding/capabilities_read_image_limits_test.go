@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	imagescaler "github.com/fengwk/kk-studio/environment/internal/coding/image"
 	"github.com/fengwk/kk-studio/environment/internal/runtime"
 )
 
@@ -68,6 +69,33 @@ func TestReadImageLimitsAtProductionBoundary(t *testing.T) {
 	result, err = Provider{}.Capabilities()["fs.read"](context.Background(), call, runtime.CapabilityContext{})
 	if err != nil || !result.Error || !strings.Contains(result.Contents[0].Text, "input byte limit") {
 		t.Fatalf("oversized image input was not rejected: result=%#v err=%v", result, err)
+	}
+}
+
+func TestReadImageReportsScalingFailures(t *testing.T) {
+	var pngBytes bytes.Buffer
+	if err := png.Encode(&pngBytes, image.NewNRGBA(image.Rect(0, 0, 2, 2))); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	for _, tc := range []struct {
+		name          string
+		ctx           context.Context
+		data          []byte
+		code, message string
+	}{
+		{"budget", context.Background(), pngBytes.Bytes(), "INVALID_ARGUMENT", "tool output size limit"},
+		{"malformed", context.Background(), []byte("\x89PNG\r\n\x1a\n"), "INVALID_ARGUMENT", "cannot parse image"},
+		{"cancelled", ctx, pngBytes.Bytes(), "CANCELLED", "Operation cancelled"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			call := runtime.CapabilityCall{InvocationID: "image", MaxOutputBytes: 1}
+			result, err := readImage(tc.ctx, call, "image/png", imagescaler.P720, tc.data)
+			if err != nil || !result.Error || !strings.Contains(string(result.Details), `"code":"`+tc.code+`"`) || !strings.Contains(result.Contents[0].Text, tc.message) {
+				t.Fatalf("result=%#v err=%v", result, err)
+			}
+		})
 	}
 }
 

@@ -4,6 +4,7 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinT
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.AGENT_ID;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.branchSettings;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedThreadBaseline;
+import static fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessStoreFixture.nextFixtureId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.Mockito.mock;
@@ -23,6 +24,7 @@ import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport.Child;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport.Ticket;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
@@ -33,7 +35,6 @@ import fun.fengwk.kkstudio.platform.harness.response.HarnessRuntimeResponseMappe
 
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 /** A subagent cancelled before its first turn has no turn identity but still names its Agent. */
 class PostgresqlCancelledChildAgentNameTest {
@@ -43,11 +44,11 @@ class PostgresqlCancelledChildAgentNameTest {
     HarnessStore store = PostgresqlHarnessStoreFixture.resetAndCreate();
     var dataSource = PostgresqlHarnessStoreFixture.dataSource();
     var jdbc = new JdbcTemplate(dataSource);
-    UUID actor = UUID.randomUUID();
+    Long actor = nextFixtureId();
     jdbc.update(
         "insert into studio_user (id, username, password_hash, role) values (?, 'actor', 'x', 'USER')",
         actor);
-    UUID environment = UUID.randomUUID();
+    Long environment = nextFixtureId();
     jdbc.update(
         "insert into environment (id, owner_user_id, name, config) values (?, ?, 'host', '{}'::jsonb)",
         environment,
@@ -65,20 +66,20 @@ class PostgresqlCancelledChildAgentNameTest {
     var parent = seedThreadBaseline(store);
     var identity =
         new TurnIdentity(
-            UUID.randomUUID(),
+            nextFixtureId(),
             actor,
-            new UUID(0L, 999L),
+            TestIds.id(999),
             new TurnIdentity.AgentRef(AGENT_ID, actor, "builtin"),
             null,
             List.of(),
             0);
     var prompt =
         new UserMessageCommandPayload(AgentMessage.user("child work"), identity, null, null);
-    UUID invocation = UUID.randomUUID();
-    UUID childThread = SpawnTestSupport.childThreadIdOf(invocation);
+    Long invocation = nextFixtureId();
+    Long childThread = nextFixtureId();
     SpawnTestSupport.acceptAndJoin(
         runtime,
-        new Child(UUID.randomUUID(), childThread, parent.threadId(), prompt),
+        new Child(nextFixtureId(), childThread, parent.threadId(), prompt),
         branchSettings(),
         Ticket.task(
             invocation,

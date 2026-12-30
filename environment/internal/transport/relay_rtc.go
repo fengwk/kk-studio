@@ -3,12 +3,14 @@ package transport
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
 	"sync"
 	"time"
 
+	"github.com/fengwk/kk-studio/environment/internal/id"
 	"github.com/fengwk/kk-studio/environment/internal/mux"
 	"github.com/fengwk/kk-studio/environment/internal/protocol"
 	"github.com/fengwk/kk-studio/environment/internal/uuid"
@@ -25,10 +27,28 @@ type PeerNetwork struct {
 
 // PeerTarget identifies one pinned Daemon instance.
 type PeerTarget struct {
-	EnvironmentID    string
+	EnvironmentID    int64 `json:"environmentId,string"`
 	DaemonInstanceID string
 	PublicKey        string
 	P2P              *PeerNetwork
+}
+
+func (target *PeerTarget) UnmarshalJSON(data []byte) error {
+	type fields PeerTarget
+	var wire struct {
+		fields
+		EnvironmentID string `json:"environmentId"`
+	}
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return err
+	}
+	number, err := id.Parse(wire.EnvironmentID)
+	if err != nil {
+		return errors.New("invalid peer target environment ID")
+	}
+	*target = PeerTarget(wire.fields)
+	target.EnvironmentID = number
+	return nil
 }
 
 func (target PeerTarget) key() ([]byte, error) {
@@ -90,7 +110,7 @@ func (c *ControlConnection) handleP2PSignal(signal *protocol.P2PSignal) {
 	}
 	switch signal.GetDescription().(type) {
 	case *protocol.P2PSignal_Answer, *protocol.P2PSignal_Failure:
-		if signal.GetEnvironmentId() != "" || signal.GetDaemonInstanceId() != "" ||
+		if signal.EnvironmentId != nil || signal.GetDaemonInstanceId() != "" ||
 			len(signal.GetPeerKey()) != 0 || signal.GetNetwork() != nil {
 			return
 		}
@@ -106,7 +126,7 @@ func (c *ControlConnection) handleP2PSignal(signal *protocol.P2PSignal) {
 }
 
 func (c *ControlConnection) answerP2POffer(signal *protocol.P2PSignal) {
-	if signal.GetEnvironmentId() != "" || signal.GetDaemonInstanceId() != "" {
+	if signal.EnvironmentId != nil || signal.GetDaemonInstanceId() != "" {
 		return
 	}
 	peerKey := append([]byte(nil), signal.GetPeerKey()...)
@@ -171,14 +191,14 @@ func (c *ControlConnection) dialP2P(ctx context.Context, target PeerTarget) (*mu
 	if err != nil {
 		return nil, err
 	}
-	if target.P2P == nil || !uuid.Canonical(target.EnvironmentID) || !uuid.Canonical(target.DaemonInstanceID) {
+	if target.P2P == nil || target.EnvironmentID <= 0 || !uuid.Canonical(target.DaemonInstanceID) {
 		return nil, errors.New("invalid P2P target")
 	}
 	network := &protocol.P2PNetwork{StunUrls: target.P2P.StunUrls, DaemonUdpPort: target.P2P.DaemonUDPPort}
 	if protocol.ValidateEnvelope(&protocol.Envelope{
 		EnvironmentId: &c.environmentID, MessageType: protocol.MessageType_P2P_SIGNAL,
 		Payload: &protocol.Envelope_P2PSignal{P2PSignal: &protocol.P2PSignal{
-			SignalId: uuid.New(), EnvironmentId: target.EnvironmentID, DaemonInstanceId: target.DaemonInstanceID,
+			SignalId: uuid.New(), EnvironmentId: &target.EnvironmentID, DaemonInstanceId: target.DaemonInstanceID,
 			Description: &protocol.P2PSignal_Offer{Offer: "offer"}, Network: network,
 		}},
 	}) != nil {
@@ -215,7 +235,7 @@ func (c *ControlConnection) dialP2P(ctx context.Context, target PeerTarget) (*mu
 	}
 	carrier, err := offerWebRTCWithUDPMux(ctx, target.P2P.StunUrls, func(ctx context.Context, offer string) (string, error) {
 		if err := c.sendP2PSignal(ctx, &protocol.P2PSignal{
-			SignalId: signalID, EnvironmentId: target.EnvironmentID,
+			SignalId: signalID, EnvironmentId: &target.EnvironmentID,
 			DaemonInstanceId: target.DaemonInstanceID,
 			Description:      &protocol.P2PSignal_Offer{Offer: offer},
 		}); err != nil {

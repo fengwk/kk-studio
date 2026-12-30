@@ -54,7 +54,7 @@ class LocalRecordedScenariosTest {
   }
 
   static LocalStepProjector.Projection project(String runtime, List<LocalStepFrame> frames) {
-    var projector = new LocalStepProjector(new UUID(0, 1), runtime);
+    var projector = new LocalStepProjector(runtime);
     var a = LocalStepCheckpoint.initial();
     var b = a;
     var actions = new ArrayList<LocalStepAction>();
@@ -173,7 +173,7 @@ class LocalRecordedScenariosTest {
     assertEquals(
         "Yes\uFFFD",
         questionJson.path("questions").get(0).path("options").get(0).path("label").asString());
-    var projector = new LocalStepProjector(new UUID(0, 1), "codex");
+    var projector = new LocalStepProjector("codex");
     var checkpoint = LocalStepCheckpoint.initial();
     for (var frame : frames) {
       checkpoint = projector.apply(checkpoint, frame).checkpoint();

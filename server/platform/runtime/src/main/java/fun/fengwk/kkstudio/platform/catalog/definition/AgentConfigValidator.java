@@ -108,6 +108,9 @@ public final class AgentConfigValidator {
       if (requireReferences && builtin.defaultModelId() == null) {
         throw DomainException.validation(RESOURCE, "defaultModelId is required for builtin Agents");
       }
+      if (builtin.defaultModelId() != null && builtin.defaultModelId() <= 0) {
+        throw DomainException.validation(RESOURCE, "defaultModelId must be positive");
+      }
       if (requireReferences) {
         validateToolNames(builtin.tools());
       }
@@ -116,6 +119,9 @@ public final class AgentConfigValidator {
     if (config instanceof AgentConfig.Local local) {
       if (requireReferences && local.environmentId() == null) {
         throw DomainException.validation(RESOURCE, "environmentId is required for local Agents");
+      }
+      if (local.environmentId() != null && local.environmentId() <= 0) {
+        throw DomainException.validation(RESOURCE, "environmentId must be positive");
       }
       validateLocalRuntime(
           local.runtime(), local.nativeAgent(), local.launchArgs(), hasSkills || useProjectSkills);

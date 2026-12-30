@@ -63,7 +63,7 @@ function toolInvocation(
 
 describe('task canonical details projection', () => {
   it('projects durable detailsJson into canonical details and matches parseJobStarted', () => {
-    const threadId = '00000000-0000-4000-8000-000000000001'
+    const threadId = '1'
     const timeline = buildThreadTimeline(
       [
         entry('asst-entry', 'ASSISTANT', [
@@ -157,7 +157,7 @@ describe('task canonical details projection', () => {
   })
 
   it('projects live invocation result with details into transient result', () => {
-    const threadId = '00000000-0000-4000-8000-000000000002'
+    const threadId = '2'
     const invocation = toolInvocation('inv-1', 'asst-live', {
       status: 'SUCCEEDED',
       result: {

@@ -12,7 +12,6 @@ import fun.fengwk.kkstudio.harness.spi.work.ProcessorExceptions;
 
 import java.time.Instant;
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * Model 流式 checkpoint 的唯一落库点：在调用方事务内锁定 claimed MODEL Work 与 ModelInvocation，重校验 RUNNING + attempt
@@ -26,11 +25,11 @@ final class ModelCheckpointCommitter {
 
   private final DriverWorkCommits commits;
   private final ClaimedWork claim;
-  private final UUID invocationId;
+  private final Long invocationId;
   private final int attempt;
 
   ModelCheckpointCommitter(
-      DriverWorkCommits commits, ClaimedWork claim, UUID invocationId, int attempt) {
+      DriverWorkCommits commits, ClaimedWork claim, Long invocationId, int attempt) {
     this.commits = Objects.requireNonNull(commits, "commits");
     this.claim = Objects.requireNonNull(claim, "claim");
     this.invocationId = Objects.requireNonNull(invocationId, "invocationId");

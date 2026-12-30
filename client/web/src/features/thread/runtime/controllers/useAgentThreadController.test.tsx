@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
-import type { ReactNode } from 'react'
+import { Activity, type ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AccountContext } from '@/features/account/account-context'
 import { useAgentThreadController } from '@/features/thread/runtime/controllers/useAgentThreadController'
@@ -66,12 +66,12 @@ import type {
 } from '@/shared/api/generated/contracts'
 
 /** 控制器 Thread id：资源订阅经严格 codec，必须是 canonical UUID。 */
-const THREAD_ID = '11111111-2222-4333-8444-555555555555'
-const THREAD_ID_2 = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'
-const WIRE_HEAD_ID = '11111111-2222-4333-8444-555555555556'
-const WIRE_ACTIVE_CONTROL_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
-const ASSISTANT_AGENT_ID = '11111111-2222-4333-8444-555555555558'
-const MODEL_ID = '11111111-2222-4333-8444-555555555559'
+const THREAD_ID = '286424977992236885'
+const THREAD_ID_2 = '2863574239978263278'
+const WIRE_HEAD_ID = '286424977992236886'
+const WIRE_ACTIVE_CONTROL_ID = '3149849097982921147'
+const ASSISTANT_AGENT_ID = '286424977992236888'
+const MODEL_ID = '286424977992236889'
 
 vi.mock('@/shared/api/agent-service', () => ({
   agentService: {
@@ -134,7 +134,7 @@ function threadFixture(
     name: 'thread-name',
     threadId: THREAD_ID,
     sessionId: 's1',
-    headEntryId: 'h1',
+    headEntryId: '101',
     parentThreadId: null,
     rootThreadId: THREAD_ID, yoloEnabled,
     version: '0',
@@ -154,7 +154,7 @@ function snapshotOf(
 ): HarnessThreadSnapshotDTO {
   return {
     jobs: [],
-    activeControlId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    activeControlId: '2863499179984473770',
     thread: currentThread,
     baseEntryId: null,
     entries: [],
@@ -174,7 +174,7 @@ function wireSnapshotOf(
 ): HarnessThreadSnapshotDTO {
   const wireThread = {
     ...currentThread,
-    sessionId: '11111111-2222-4333-8444-555555555557',
+    sessionId: '286424977992236887',
     headEntryId: WIRE_HEAD_ID,
     rootThreadId: THREAD_ID,
   }
@@ -198,7 +198,7 @@ function acceptedResponse(currentThread = threadFixture()): HarnessTurnReceiptDT
     sessionId: currentThread.sessionId,
     threadId: currentThread.threadId,
     commandSequence: '1',
-    controlId: 'turn-1',
+    controlId: '103',
   }
 }
 
@@ -206,7 +206,7 @@ function toolInvocationFixture(overrides: Partial<ToolInvocationDTO> = {}): Tool
   return {
     id: 'tool-1',
     threadId: 'thread-1',
-    turnStartEntryId: 'turn-1',
+    turnStartEntryId: '103',
     assistantEntryId: 'a1',
     callIndex: 0,
     status: 'READY',
@@ -325,7 +325,7 @@ function stopReceipt(
   return {
     threadId: forThreadId,
     stopRequestId,
-    stopBoundaryEntryId: '99999999-9999-4999-8999-999999999999',
+    stopBoundaryEntryId: '2577149261986026393',
     cancelledCommandCount: cancelledInputs.length,
     cancelledInputs,
   }
@@ -428,7 +428,7 @@ async function resetControllerTestEnvironment() {
   )
   vi.mocked(harnessService.compactThread).mockResolvedValue({
     thread: threadFixture({ version: '1' }),
-    controlId: 'manual-compact-turn',
+    controlId: '104',
     compactionStartEntryId: 't1',
     childThreadId: null,
   })
@@ -492,7 +492,7 @@ describe('useAgentThreadController', () => {
       return
     }
     expect(batchArg).toMatchObject({
-      expectedHeadEntryId: 'h1',
+      expectedHeadEntryId: '101',
       agentId: ASSISTANT_AGENT_ID,
       modelOverride: { type: 'BUILTIN', modelId: MODEL_ID, variant: 'thinking' },
       contents: [{ type: 'TEXT', text: 'hello world' }],
@@ -567,7 +567,7 @@ describe('useAgentThreadController', () => {
     const [sentThreadId, request, idempotencyKey] = vi.mocked(harnessService.sendThreadTurn).mock.calls[0]!
     expect(sentThreadId).toBe(THREAD_ID)
     expect(request).toMatchObject({
-      expectedHeadEntryId: 'h1',
+      expectedHeadEntryId: '101',
       agentId: ASSISTANT_AGENT_ID,
       contents: [{ type: 'TEXT', text: 'cursorless' }],
     })
@@ -585,7 +585,7 @@ describe('useAgentThreadController', () => {
       createCommandId: () => 'turn-idempotency',
     })
     expect(plan.turnRequest).toEqual({
-      expectedHeadEntryId: 'h1',
+      expectedHeadEntryId: '101',
       agentId: ASSISTANT_AGENT_ID,
       modelOverride: { type: 'BUILTIN', modelId: MODEL_ID, variant: 'thinking' },
       contents: [{ type: 'TEXT', text: 'hello' }],
@@ -1147,7 +1147,7 @@ describe('useAgentThreadController', () => {
                     role: 'USER',
                     contents: [{
                       type: 'resource',
-                      blobId: '00000000-0000-0000-0000-000000000001',
+                      blobId: '1',
                       name: 'a.txt',
                       preview: 'p',
                     }],
@@ -1174,7 +1174,7 @@ describe('useAgentThreadController', () => {
       { type: 'TEXT', text: 'cancelled\n\n' },
       {
         type: 'RESOURCE',
-        blobId: '00000000-0000-0000-0000-000000000001',
+        blobId: '1',
         name: 'a.txt',
         preview: 'p',
       },
@@ -1357,24 +1357,24 @@ describe('useAgentThreadController', () => {
     const pending = {
       stopRequestId: 's-1',
       expectedVersion: '0',
-      controlId: 'turn-1',
-      requestHeadEntryId: 'h1',
+      controlId: '103',
+      requestHeadEntryId: '101',
       basisVersion: '0',
     }
     // basis 匹配时：精确重试继续生效。
     expect(
-      retireStaleStopPending(pending, { headEntryId: 'h1', version: '0' }),
+      retireStaleStopPending(pending, { headEntryId: '101', version: '0' }),
     ).toBe(pending)
     // head 已移动（旧 Turn 已结束）：操作被失效。
     expect(
-      retireStaleStopPending(pending, { headEntryId: 'h2', version: '0' }),
+      retireStaleStopPending(pending, { headEntryId: '102', version: '0' }),
     ).toBeNull()
     // version 已移动（Thread 已前进）：操作被失效。
     expect(
-      retireStaleStopPending(pending, { headEntryId: 'h1', version: '1' }),
+      retireStaleStopPending(pending, { headEntryId: '101', version: '1' }),
     ).toBeNull()
     // 无 pending 操作或无已加载的 Thread：no-op。
-    expect(retireStaleStopPending(null, { headEntryId: 'h1', version: '0' })).toBeNull()
+    expect(retireStaleStopPending(null, { headEntryId: '101', version: '0' })).toBeNull()
     expect(retireStaleStopPending(pending, null)).toBe(pending)
   })
 
@@ -1485,7 +1485,7 @@ describe('useAgentThreadController', () => {
     })
     await waitFor(() => expect(result.current.disabled).toBe(false))
     expect(result.current.contextWindow).toBe(128000)
-    expect(result.current.thread?.headEntryId).toBe('h1')
+    expect(result.current.thread?.headEntryId).toBe('101')
   })
 
   it('derives Branch Usage from the current snapshot entries and their read-time cost projection', async () => {
@@ -1506,7 +1506,7 @@ describe('useAgentThreadController', () => {
     vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(
       snapshotOf(currentThread, {
         entries: [
-          entry('turn-1', 'TURN_START', { reason: 'USER_MESSAGE' }),
+          entry('103', 'TURN_START', { reason: 'USER_MESSAGE' }),
           {
             ...entry('assistant-1', 'MESSAGE', {
               message: { role: 'ASSISTANT', contents: [{ type: 'text', text: 'done' }] },
@@ -1575,7 +1575,7 @@ describe('useAgentThreadController', () => {
     expect(calls).toHaveLength(2)
     const second = calls[1]?.[1]
     expect(second).toEqual({
-      expectedHeadEntryId: 'h1',
+      expectedHeadEntryId: '101',
       agentId: ASSISTANT_AGENT_ID,
       modelOverride: { type: 'BUILTIN', modelId: MODEL_ID, variant: 'default' },
       contents: [{ type: 'TEXT', text: 'retry me' }],
@@ -1898,7 +1898,7 @@ describe('useAgentThreadController', () => {
 
     expect(result.current.pendingMessage?.unknownOutcome).toBe(true)
     expect(result.current.pendingMessage?.turnRequest).toMatchObject({
-      expectedHeadEntryId: 'h1',
+      expectedHeadEntryId: '101',
       contents: [{ type: 'TEXT', text: 'unknown request' }],
     })
   })
@@ -1952,7 +1952,7 @@ describe('useAgentThreadController', () => {
     expect(harnessService.sendThreadTurn).toHaveBeenCalledExactlyOnceWith(
       THREAD_ID,
       expect.objectContaining({
-        expectedHeadEntryId: 'h1',
+        expectedHeadEntryId: '101',
         contents: [{ type: 'TEXT', text: 'independent draft' }],
       }),
       expect.any(String),
@@ -2189,7 +2189,7 @@ describe('useAgentThreadController', () => {
     expect(messagePlan.turnRequest).not.toHaveProperty('owner')
     expect(messagePlan.turnRequest).not.toHaveProperty('target')
     expect(messagePlan.turnRequest).toEqual({
-      expectedHeadEntryId: 'h1',
+      expectedHeadEntryId: '101',
       agentId: currentThread.branchSettings!.agentId,
       modelOverride: { type: 'BUILTIN', modelId: MODEL_ID, variant: 'default' },
       contents: [{ type: 'TEXT', text: 'hello' }],
@@ -2226,13 +2226,13 @@ describe('useAgentThreadController', () => {
     expect(result.current.compactPending).toBe(true)
     await waitFor(() => expect(harnessService.compactThread).toHaveBeenCalledTimes(1))
     expect(harnessService.compactThread).toHaveBeenCalledWith(THREAD_ID, {
-      expectedHeadEntryId: 'h1',
+      expectedHeadEntryId: '101',
     })
 
     await act(async () => {
       resolveCompact({
         thread: threadFixture({ version: '8' }),
-        controlId: 'turn-id-8',
+        controlId: '108',
         compactionStartEntryId: 'turn-8',
         childThreadId: null,
       })
@@ -2650,7 +2650,7 @@ describe('useAgentThreadController', () => {
   })
 
   it('deferred send without cursor: switching to thread B never triggers an automatic retry', async () => {
-    const threadA = threadFixture({ threadId: THREAD_ID, headEntryId: 'h1' })
+    const threadA = threadFixture({ threadId: THREAD_ID, headEntryId: '101' })
     const threadB = threadFixture({ threadId: THREAD_ID_2 })
     vi.mocked(harnessService.getThreadSnapshot).mockImplementation(async (tid) =>
       snapshotOf(tid === THREAD_ID_2 ? threadB : threadA))
@@ -2682,7 +2682,7 @@ describe('useAgentThreadController', () => {
     })
 
     expect(harnessService.sendThreadTurn).toHaveBeenCalledTimes(1)
-    expect(vi.mocked(harnessService.sendThreadTurn).mock.calls[0]?.[1]).toHaveProperty('expectedHeadEntryId', 'h1')
+    expect(vi.mocked(harnessService.sendThreadTurn).mock.calls[0]?.[1]).toHaveProperty('expectedHeadEntryId', '101')
   })
 
   it('A -> B -> A switching: stale operation from epoch 0 does not clear or overwrite new state in epoch 2', async () => {
@@ -2916,7 +2916,7 @@ describe('useAgentThreadController', () => {
     await act(async () => {
       resolveCompactEpoch0({
         thread: threadFixture({ threadId: THREAD_ID, version: '1' }),
-        controlId: 'manual-compact-turn',
+        controlId: '104',
         compactionStartEntryId: 't1',
         childThreadId: null,
       })
@@ -3059,6 +3059,58 @@ describe('useAgentThreadController draft restore', () => {
     await waitFor(async () => {
       expect(await readDraftText(THREAD_ID)).toBe('cancelled\n\nnewer user edit')
     })
+  })
+
+  it('merges concurrent HTTP and snapshot deliveries once when the editor has newer input', async () => {
+    const gate = deferred<StopReceiptMergeResult>()
+    const receipt = stopReceipt(THREAD_ID, WIRE_STOP_REQUEST_ID, [cancelledUserMessage(1, 'cancelled')])
+    applyStopReceiptMock.mockReturnValue(gate.promise)
+    vi.mocked(harnessService.stopThread).mockResolvedValue({
+      status: 'STOPPED', thread: threadFixture(), stoppedThreads: [receipt],
+    } as HarnessThreadStopResultDTO)
+    const { result } = renderHook(() => useTestController(THREAD_ID), { wrapper })
+    await waitFor(() => expect(result.current.disabled).toBe(false))
+
+    let stopping: Promise<void> | undefined
+    act(() => { stopping = result.current.stopThread() })
+    await waitFor(() => expect(applyStopReceiptMock).toHaveBeenCalledTimes(1))
+    await deliverReceipt(receipt, THREAD_ID)
+    await waitFor(() => expect(applyStopReceiptMock).toHaveBeenCalledTimes(2))
+    act(() => result.current.setDraft([createTextPart('new edit')]))
+    await act(async () => {
+      gate.resolve(recordOf(THREAD_ID, [createTextPart('cancelled')], [receipt.stopRequestId]))
+      await stopping
+    })
+    expect(draftText(result.current.draft)).toBe('cancelled\n\nnew edit')
+  })
+
+  it('settles an in-flight Stop after its Activity hides during receipt application', async () => {
+    const gate = deferred<StopReceiptMergeResult>()
+    const receipt = stopReceipt(THREAD_ID, WIRE_STOP_REQUEST_ID, [])
+    applyStopReceiptMock.mockReturnValue(gate.promise)
+    vi.mocked(harnessService.stopThread).mockResolvedValue({
+      status: 'STOPPED', thread: threadFixture(), stoppedThreads: [receipt],
+    } as HarnessThreadStopResultDTO)
+    let mode: 'visible' | 'hidden' = 'visible'
+    const { result, rerender } = renderHook(() => useTestController(THREAD_ID), {
+      wrapper: ({ children }) => wrapper({ children: <Activity mode={mode}>{children}</Activity> }),
+    })
+    await waitFor(() => expect(result.current.disabled).toBe(false))
+
+    let stopping: Promise<void> | undefined
+    act(() => { stopping = result.current.stopThread() })
+    await waitFor(() => expect(applyStopReceiptMock).toHaveBeenCalledTimes(1))
+    expect(result.current.stopPhase).toBe('requesting')
+    mode = 'hidden'
+    rerender()
+    await act(async () => {
+      gate.resolve(recordOf(THREAD_ID, [], [receipt.stopRequestId]))
+      await stopping
+    })
+    mode = 'visible'
+    rerender()
+    await waitFor(() => expect(result.current.stopPhase).toBe('idle'))
+    expect(result.current.stopPending).toBe(false)
   })
 
   it('aligns the editor with the record of a receipt already merged by another tab', async () => {

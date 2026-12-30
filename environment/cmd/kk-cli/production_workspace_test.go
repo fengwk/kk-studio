@@ -33,10 +33,10 @@ func TestOpenWorkspaceManagerPersistentEnvironmentIsolatedRoot(t *testing.T) {
 	dataDir := shortTempDir(t)
 	distributionA := t.TempDir()
 	distributionB := t.TempDir()
-	const envA = "123e4567-e89b-42d3-a456-426614174000"
-	const envB = "123e4567-e89b-42d3-a456-426614174001"
-	const sessionID = "11111111-2222-4333-8444-555555555555"
-	const threadID = "66666666-7777-4888-8999-000000000000"
+	const envA int64 = 101
+	const envB int64 = 102
+	const sessionID int64 = 201
+	const threadID int64 = 202
 
 	mA, err := openWorkspaceManager(config.DaemonConfig{
 		DataDir: dataDir, DistributionDir: distributionA, EnvironmentID: envA,
@@ -88,10 +88,10 @@ func TestOpenWorkspaceManagerPersistentEnvironmentIsolatedRoot(t *testing.T) {
 		t.Fatal("host.workspace missing from production capabilities")
 	}
 	wire, _ := json.Marshal(map[string]any{
-		"op": "INSPECT", "sessionId": sessionID, "threadId": threadID,
+		"op": "INSPECT", "sessionId": "201", "threadId": "202",
 	})
 	result, err := executors["host.workspace"](ctx, runtime.CapabilityCall{
-		InvocationID: "ws-persist", Arguments: wire, MaxOutputBytes: 1 << 20,
+		InvocationID: "305", Arguments: wire, MaxOutputBytes: 1 << 20,
 	}, runtime.CapabilityContext{})
 	if err != nil || result.Error {
 		t.Fatalf("production host.workspace INSPECT failed: %v %s", err, result.Details)
@@ -114,7 +114,7 @@ func invokeHostWorkspaceEnvelope(t *testing.T, underTest *productionRuntimeUnder
 		t.Fatal(err)
 	}
 	underTest.connection.send(&protocol.Envelope{
-		MessageType: protocol.MessageType_INVOKE, EnvironmentId: proto.String(e2eEnvironmentID), InvocationId: proto.String(invocation),
+		MessageType: protocol.MessageType_INVOKE, EnvironmentId: proto.Int64(e2eEnvironmentID), InvocationId: proto.String(invocation),
 		Payload: &protocol.Envelope_Invoke{Invoke: &protocol.Invoke{
 			CapabilityId: proto.String("host.workspace"), ArgumentsJson: proto.String(string(wire)),
 			TimeoutMillis: proto.Int64(0), MaxOutputBytes: proto.Int64(budget),
@@ -142,10 +142,10 @@ func invokeHostWorkspaceEnvelope(t *testing.T, underTest *productionRuntimeUnder
 // Drive real daemon INVOKE decoding, budget checks and protocol result encoding (1 MiB details cap).
 func TestHostWorkspaceThroughProductionRuntimeEnvelope(t *testing.T) {
 	underTest := newProductionRuntimeUnderTest(t)
-	sessionID := "77777777-8888-4999-8aaa-bbbbbbbbbbbb"
-	threadID := "88888888-9999-4aaa-8bbb-cccccccccccc"
+	sessionID := "9007199254740993"
+	threadID := "9007199254740994"
 
-	prepared := invokeHostWorkspaceEnvelope(t, underTest, "ws-prep", 1<<20, map[string]any{
+	prepared := invokeHostWorkspaceEnvelope(t, underTest, "306", 1<<20, map[string]any{
 		"op": "PREPARE", "sessionId": sessionID, "threadId": threadID,
 	})
 	if prepared.GetError() {
@@ -165,7 +165,7 @@ func TestHostWorkspaceThroughProductionRuntimeEnvelope(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(checkout.Directory, "large.bin"), large, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	snap := invokeHostWorkspaceEnvelope(t, underTest, "ws-snap", 1<<20, map[string]any{
+	snap := invokeHostWorkspaceEnvelope(t, underTest, "307", 1<<20, map[string]any{
 		"op": "SNAPSHOT", "sessionId": sessionID, "threadId": threadID, "operationId": "99999999-aaaa-4bbb-8ccc-dddddddddddd",
 	})
 	if snap.GetError() {
@@ -178,14 +178,14 @@ func TestHostWorkspaceThroughProductionRuntimeEnvelope(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	emptyRead := invokeHostWorkspaceEnvelope(t, underTest, "ws-read-empty", 1<<20, map[string]any{
+	emptyRead := invokeHostWorkspaceEnvelope(t, underTest, "308", 1<<20, map[string]any{
 		"op": "READ", "sessionId": sessionID, "commit": snapView.Commit, "filePath": "empty.txt", "maxBytes": 1024,
 	})
 	if emptyRead.GetError() || !strings.Contains(emptyRead.GetDetailsJson(), `"data":""`) {
 		t.Fatalf("zero-byte READ envelope mismatch: %s", emptyRead.GetDetailsJson())
 	}
 
-	largeRead := invokeHostWorkspaceEnvelope(t, underTest, "ws-read-large", 2<<20, map[string]any{
+	largeRead := invokeHostWorkspaceEnvelope(t, underTest, "309", 2<<20, map[string]any{
 		"op": "READ", "sessionId": sessionID, "commit": snapView.Commit, "filePath": "large.bin", "maxBytes": 512 * 1024,
 	})
 	if largeRead.GetError() || len(largeRead.GetDetailsJson()) > 1<<20 {
@@ -203,7 +203,7 @@ func TestHostWorkspaceThroughProductionRuntimeEnvelope(t *testing.T) {
 		t.Fatalf("large READ payload mismatch: size=%d err=%v", largeView.Size, err)
 	}
 
-	tinyBudget := invokeHostWorkspaceEnvelope(t, underTest, "ws-budget", 64, map[string]any{
+	tinyBudget := invokeHostWorkspaceEnvelope(t, underTest, "310", 64, map[string]any{
 		"op": "INSPECT", "sessionId": sessionID, "threadId": threadID,
 	})
 	if !tinyBudget.GetError() || !strings.Contains(tinyBudget.GetDetailsJson(), "WORKSPACE_TOO_LARGE") {

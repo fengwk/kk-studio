@@ -8,7 +8,6 @@ import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.time.Instant;
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * 把一个 terminal Tool invocation 的稳定 durable outcome 原子追加到 branch。
@@ -25,8 +24,8 @@ public final class ToolOutcomeAppender {
 
   public static Applied append(
       HarnessStore.Transaction tx,
-      UUID sessionId,
-      UUID parentEntryId,
+      Long sessionId,
+      Long parentEntryId,
       ToolInvocation invocation,
       ImageInputTier imageInputTier,
       Instant now) {
@@ -39,13 +38,13 @@ public final class ToolOutcomeAppender {
       throw new IllegalArgumentException("tool outcome append requires a terminal invocation");
     }
     MessagePayload payload = PAYLOAD_MAPPER.toolResultPayload(invocation, imageInputTier);
-    UUID headEntryId = tx.nextId();
+    Long headEntryId = tx.nextId();
     tx.entries().insert(new Entry(headEntryId, sessionId, parentEntryId, payload, now));
     return new Applied(headEntryId);
   }
 
   /** append 操作的返回值：包含追加后最新的 head entry id。 */
-  public record Applied(UUID headEntryId) {
+  public record Applied(Long headEntryId) {
     public Applied {
       Objects.requireNonNull(headEntryId, "headEntryId");
     }

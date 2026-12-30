@@ -559,7 +559,6 @@ export interface CreateStudioUserRequestDTO {
 /** Java：fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO */
 export interface DaemonConfigDTO {
   bashExecutable?: string | null
-  lsp?: DaemonLspConfiguration | null
   proxyUrl?: string | null
   mcpServers?: Record<string, DaemonMcpServerConfiguration> | null
   builtinAgentsMdPaths: string[]
@@ -569,21 +568,6 @@ export interface DaemonConfigDTO {
 /** Java：fun.fengwk.kkstudio.platform.environment.dto.DaemonLocalAgentConfiguration */
 export interface DaemonLocalAgentConfiguration {
   maxConcurrentSessions: number
-}
-
-/** Java：fun.fengwk.kkstudio.platform.environment.dto.DaemonLspConfiguration */
-export interface DaemonLspConfiguration {
-  servers: Record<string, DaemonLspServerConfiguration>
-}
-
-/** Java：fun.fengwk.kkstudio.platform.environment.dto.DaemonLspServerConfiguration */
-export interface DaemonLspServerConfiguration {
-  enabled: boolean
-  command: string[]
-  extensions?: string[] | null
-  rootMarkers?: string[] | null
-  firstMatchMarkers?: string[] | null
-  env: Record<string, string>
 }
 
 /** Java：fun.fengwk.kkstudio.platform.environment.dto.DaemonMcpServerConfiguration */
@@ -2081,10 +2065,11 @@ export interface PluginAuthCompleteRequestDTO {
   callbackUrl: string
 }
 
-/** Java：fun.fengwk.kkstudio.platform.pluginhost.dto.PluginAuthKindDTO.DeepLink */
-export interface PluginAuthKindDeepLink {
-  type: 'DEEP_LINK'
+/** Java：fun.fengwk.kkstudio.platform.pluginhost.dto.PluginAuthKindDTO.Interactive */
+export interface PluginAuthKindInteractive {
+  type: 'INTERACTIVE'
   regionCandidates: string[]
+  automaticCallback: boolean
 }
 
 /** Java：fun.fengwk.kkstudio.platform.pluginhost.dto.PluginAuthKindDTO.StaticKey */
@@ -2095,7 +2080,7 @@ export interface PluginAuthKindStaticKey {
 
 /** Java：fun.fengwk.kkstudio.platform.pluginhost.dto.PluginAuthKindDTO */
 export type PluginAuthKindDTO =
-  | PluginAuthKindDeepLink
+  | PluginAuthKindInteractive
   | PluginAuthKindStaticKey
 
 /** Java：fun.fengwk.kkstudio.platform.pluginhost.dto.PluginAuthPrepareDTO */
@@ -2106,7 +2091,35 @@ export interface PluginAuthPrepareDTO {
 
 /** Java：fun.fengwk.kkstudio.platform.pluginhost.dto.PluginAuthPrepareRequestDTO */
 export interface PluginAuthPrepareRequestDTO {
-  region: string
+  region?: string | null
+}
+
+/** Java：fun.fengwk.kkstudio.platform.pluginhost.dto.PluginAuthStatus */
+export type PluginAuthStatus =
+  | 'PENDING'
+  | 'PROCESSING'
+  | 'SUCCEEDED'
+  | 'FAILED'
+  | 'UNCERTAIN'
+  | 'INACTIVE'
+
+export const PLUGIN_AUTH_STATUS_VALUES: readonly PluginAuthStatus[] = [
+  'PENDING',
+  'PROCESSING',
+  'SUCCEEDED',
+  'FAILED',
+  'UNCERTAIN',
+  'INACTIVE',
+]
+
+/** Java：fun.fengwk.kkstudio.platform.pluginhost.dto.PluginAuthStatusDTO */
+export interface PluginAuthStatusDTO {
+  status: PluginAuthStatus
+}
+
+/** Java：fun.fengwk.kkstudio.platform.pluginhost.dto.PluginAuthStatusRequestDTO */
+export interface PluginAuthStatusRequestDTO {
+  authAttemptId: string
 }
 
 /** Java：fun.fengwk.kkstudio.platform.pluginhost.dto.PluginConfigurationDTO */
@@ -3293,12 +3306,17 @@ export interface ApiRoutes {
   'POST /api/me/plugins/{pluginId}/auth/complete': {
     path: { pluginId: string }
     body: PluginAuthCompleteRequestDTO
-    response: PluginDTO
+    response: PluginAuthStatusDTO
   }
   'POST /api/me/plugins/{pluginId}/auth/prepare': {
     path: { pluginId: string }
     body: PluginAuthPrepareRequestDTO
     response: PluginAuthPrepareDTO
+  }
+  'POST /api/me/plugins/{pluginId}/auth/status': {
+    path: { pluginId: string }
+    body: PluginAuthStatusRequestDTO
+    response: PluginAuthStatusDTO
   }
   'POST /api/me/plugins/{pluginId}/check-connection': {
     path: { pluginId: string }

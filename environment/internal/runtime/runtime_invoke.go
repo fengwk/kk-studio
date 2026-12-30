@@ -92,7 +92,7 @@ func (r *Runtime) admitInvoke(id string, e *protocol.Envelope) (CapabilityCall, 
 		return CapabilityCall{}, nil, false, r.rejectCall(id, "arguments must be a JSON object")
 	}
 	identity := request.GetExecution()
-	call := CapabilityCall{InvocationID: id, CapabilityID: capabilityID, Arguments: arguments, TimeoutMillis: request.GetTimeoutMillis(), MaxOutputBytes: budget, ImageInputTier: tier, Execution: ExecutionIdentity{ExecutionID: identity.GetExecutionId(), ControlID: identity.GetControlId(), CWD: identity.GetCwd()}}
+	call := CapabilityCall{InvocationID: id, CapabilityID: capabilityID, Arguments: arguments, TimeoutMillis: request.GetTimeoutMillis(), MaxOutputBytes: budget, ImageInputTier: tier, Execution: ExecutionIdentity{ExecutionID: identity.GetExecutionId(), ControlID: identity.GetControlId(), EnvironmentOwner: identity.GetEnvironmentOwner(), CWD: identity.GetCwd()}}
 	if f := request.ExpectedFile; f != nil {
 		call.ExpectedFile = &ExpectedFile{Path: f.GetPath(), SHA256: f.GetSha256()}
 	}
@@ -322,7 +322,7 @@ func (r *Runtime) encodeContent(ctx context.Context, id string, content ResultCo
 	case "binary":
 		return r.uploadContent(ctx, id, content, progress)
 	case "resource":
-		return &protocol.Content{Body: &protocol.Content_Resource{Resource: &protocol.ResourceContent{UploadId: stringPtr(content.UploadID), MediaType: stringPtr(content.MediaType), Name: content.Name, Size: int64Ptr(content.Size), Sha256: stringPtr(content.SHA256), Preview: stringPtr(content.Preview)}}}, nil
+		return &protocol.Content{Body: &protocol.Content_Resource{Resource: &protocol.ResourceContent{UploadId: int64Ptr(content.UploadID), MediaType: stringPtr(content.MediaType), Name: content.Name, Size: int64Ptr(content.Size), Sha256: stringPtr(content.SHA256), Preview: stringPtr(content.Preview)}}}, nil
 	default:
 		return nil, errors.New("capability result content type is invalid")
 	}
@@ -341,7 +341,7 @@ func (r *Runtime) uploadContent(ctx context.Context, id string, content ResultCo
 		cleanupConfirmed := errors.As(err, &uploadErr) && uploadErr.CleanupConfirmed
 		return nil, &resourceUploadFailure{cleanupConfirmed: cleanupConfirmed}
 	}
-	return &protocol.Content{Body: &protocol.Content_Resource{Resource: &protocol.ResourceContent{UploadId: stringPtr(uploaded.UploadID), MediaType: stringPtr(uploaded.MediaType), Name: uploaded.Name, Size: int64Ptr(uploaded.Size), Sha256: stringPtr(uploaded.SHA256), Preview: stringPtr(uploaded.Preview)}}}, nil
+	return &protocol.Content{Body: &protocol.Content_Resource{Resource: &protocol.ResourceContent{UploadId: int64Ptr(uploaded.UploadID), MediaType: stringPtr(uploaded.MediaType), Name: uploaded.Name, Size: int64Ptr(uploaded.Size), Sha256: stringPtr(uploaded.SHA256), Preview: stringPtr(uploaded.Preview)}}}, nil
 }
 
 // ctx carries the business generation; known invocations require their original capability.
@@ -455,7 +455,7 @@ func (r *Runtime) replay(entry JournalEntry) error {
 }
 
 func (r *Runtime) rejectCall(id, msg string) error {
-	frame := &protocol.Envelope{MessageType: protocol.MessageType_FAILED, EnvironmentId: stringPtr(r.options.EnvironmentID), InvocationId: stringPtr(id), Payload: &protocol.Envelope_Failed{Failed: &protocol.Failed{Message: stringPtr(msg)}}}
+	frame := &protocol.Envelope{MessageType: protocol.MessageType_FAILED, EnvironmentId: int64Ptr(r.options.EnvironmentID), InvocationId: stringPtr(id), Payload: &protocol.Envelope_Failed{Failed: &protocol.Failed{Message: stringPtr(msg)}}}
 	data, err := proto.Marshal(frame)
 	if err != nil {
 		return err
@@ -479,7 +479,7 @@ func (r *Runtime) finish(id string, kind protocol.MessageType, payload any, stat
 	r.callsMu.Lock()
 	delete(r.calls, id)
 	r.callsMu.Unlock()
-	frame := &protocol.Envelope{MessageType: kind, EnvironmentId: stringPtr(r.options.EnvironmentID), InvocationId: stringPtr(id)}
+	frame := &protocol.Envelope{MessageType: kind, EnvironmentId: int64Ptr(r.options.EnvironmentID), InvocationId: stringPtr(id)}
 	switch value := payload.(type) {
 	case *protocol.Envelope_Failed:
 		frame.Payload = value

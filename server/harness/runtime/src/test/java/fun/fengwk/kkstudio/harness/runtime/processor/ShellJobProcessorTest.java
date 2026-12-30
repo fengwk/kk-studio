@@ -30,6 +30,7 @@ import fun.fengwk.kkstudio.harness.runtime.ShellJobs;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.*;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.runtime.thread.ThreadTreeLocks;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionDrain;
@@ -58,12 +59,12 @@ import java.util.stream.Stream;
 
 /** The same durable execution scenarios also run against PostgreSQL. */
 public abstract class ShellJobProcessorTest {
-  protected static final EnvironmentId ENV = EnvironmentId.of(new UUID(0, 901));
+  protected static final EnvironmentId ENV = EnvironmentId.of(TestIds.id(901));
   protected HarnessStore store;
-  private UUID nodeId = new UUID(0, 902);
+  private UUID nodeId = TestIds.key(902);
 
   protected UUID replacementNode() {
-    return UUID.randomUUID();
+    return TestIds.key(25001L);
   }
 
   protected ScheduledExecutorService scheduler;
@@ -73,8 +74,8 @@ public abstract class ShellJobProcessorTest {
   protected final AtomicBoolean failNextAttachBody = new AtomicBoolean();
   protected volatile Runnable afterPrepareBeforeAttach = () -> {};
   private volatile boolean authorized = true;
-  private UUID threadId;
-  protected UUID jobId;
+  private Long threadId;
+  protected Long jobId;
 
   protected abstract HarnessStore createStore();
 
@@ -103,18 +104,18 @@ public abstract class ShellJobProcessorTest {
           threadId = b.threadId();
           tx.sessions().insert(session(b.sessionId()));
           tx.entries().insert(rootEntry(b.rootEntryId(), b.sessionId()));
-          UUID start = tx.nextId();
+          Long start = tx.nextId();
           TurnStartPayload template = (TurnStartPayload) resolvedTurnStartPayload(threadId);
           TurnIdentity identity =
               new TurnIdentity(
-                  UUID.randomUUID(),
+                  TestIds.id(25002L),
                   TurnControlCommands.ACCOUNT_ACTOR,
-                  new UUID(0L, 999L),
+                  TestIds.id(999L),
                   new TurnIdentity.AgentRef(
                       template.settings().agentId(),
                       TurnControlCommands.ACCOUNT_AGENT_OWNER,
                       "builtin"),
-                  new TurnIdentity.Placement(ENV.value(), new UUID(0L, 998L), "/tmp"),
+                  new TurnIdentity.Placement(ENV.value(), TestIds.id(998L), "/tmp"),
                   List.of(),
                   1);
           tx.entries()
@@ -962,7 +963,7 @@ public abstract class ShellJobProcessorTest {
 
     public EnvironmentCapabilityExecutionHandle attach(
         EnvironmentId env,
-        UUID id,
+        Long id,
         String capability,
         EnvironmentCapabilityExecutionListener listener) {
       attaches++;

@@ -7,15 +7,15 @@ import java.util.UUID;
 
 /** Connection to an authenticated, currently READY Local execution host. */
 public interface LocalTurnGateway {
-  Optional<Connection> connect(UUID environmentId);
+  Optional<Connection> connect(Long environmentId);
 
   interface Connection {
     Route route();
 
-    Snapshot exchange(UUID runId, String requestId, UUID executionId, Control control)
+    Snapshot exchange(Long runId, String requestId, Long executionId, Control control)
         throws IOException, InterruptedException;
 
-    Stream subscribe(UUID runId, UUID executionId, String epoch, long cursor) throws IOException;
+    Stream subscribe(Long runId, Long executionId, String epoch, long cursor) throws IOException;
   }
 
   interface Stream extends AutoCloseable {
@@ -29,10 +29,10 @@ public interface LocalTurnGateway {
     void close() throws IOException;
   }
 
-  record Route(UUID environmentId, UUID instance, UUID generation) {}
+  record Route(Long environmentId, UUID instance, UUID generation) {}
 
   record Authorization(
-      UUID executionId, UUID controlId, UUID instance, UUID generation, long issuedAtMillis) {
+      Long executionId, Long controlId, UUID instance, UUID generation, long issuedAtMillis) {
     public boolean original(Route route) {
       return instance.equals(route.instance()) && generation.equals(route.generation());
     }
@@ -127,5 +127,5 @@ public interface LocalTurnGateway {
   }
 
   record Event(
-      UUID runId, String epoch, long cursor, EventKind kind, String json, boolean exited) {}
+      Long runId, String epoch, long cursor, EventKind kind, String json, boolean exited) {}
 }

@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.runtime;
 
+import fun.fengwk.kkstudio.harness.api.command.CommandKeyKind;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -21,9 +22,10 @@ final class ThreadInputs {
       HarnessStore.Transaction tx,
       ThreadState thread,
       ThreadCommandPayload payload,
+      CommandKeyKind keyKind,
       UUID idempotencyKey,
       String requestHash,
-      UUID submittedBy,
+      Long submittedBy,
       boolean clearYolo,
       Instant now) {
     ThreadCommand command =
@@ -37,7 +39,8 @@ final class ThreadInputs {
             null,
             null,
             now,
-            submittedBy);
+            submittedBy,
+            keyKind);
     tx.commands().insert(List.of(command));
     tx.threads().update(thread.acceptInput(clearYolo, now));
     tx.work().request(new WorkTarget(WorkTargetType.THREAD, thread.id()));

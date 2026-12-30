@@ -6,7 +6,6 @@ import org.springframework.stereotype.Repository;
 import fun.fengwk.kkstudio.platform.harness.store.DriverActivity;
 
 import java.util.List;
-import java.util.UUID;
 
 @Repository
 public class LocalActiveRoots implements DriverActivity {
@@ -17,7 +16,7 @@ public class LocalActiveRoots implements DriverActivity {
   }
 
   @Override
-  public List<UUID> activeRootsAfter(UUID after, int limit) {
+  public List<Long> activeRootsAfter(Long after, int limit) {
     return jdbc.sql(
             """
         select distinct t.root_thread_id from local_execution x
@@ -27,7 +26,7 @@ public class LocalActiveRoots implements DriverActivity {
         """)
         .param("after", after)
         .param("limit", limit)
-        .query(UUID.class)
+        .query(Long.class)
         .list();
   }
 

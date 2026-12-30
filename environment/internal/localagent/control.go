@@ -12,7 +12,7 @@ import (
 
 // interactAction is one parsed control request together with its host invocation.
 type interactAction struct {
-	execution string
+	execution int64
 	question  string
 	input     string
 	steer     *p.LocalTurnSteer
@@ -82,28 +82,30 @@ func (s *Service) parseInteractionAction(q *p.LocalTurnControl, out *p.LocalTurn
 	switch a := q.Action.(type) {
 	case *p.LocalTurnControl_Abort:
 		action.execution = a.Abort.GetExecutionId()
-		action.invoke = func(ctx context.Context) (ControlResult, error) { return s.host.Abort(ctx, q.RunId) }
+		action.invoke = func(ctx context.Context) (ControlResult, error) { return s.host.Abort(ctx, q.GetRunId()) }
 	case *p.LocalTurnControl_Answer:
 		answer := a.Answer
 		action.execution, action.question = answer.GetExecutionId(), answer.GetQuestionId()
 		action.invoke = func(ctx context.Context) (ControlResult, error) {
-			return s.host.Answer(ctx, q.RunId, answer.QuestionId, *action.answer)
+			return s.host.Answer(ctx, q.GetRunId(), answer.QuestionId, *action.answer)
 		}
 	case *p.LocalTurnControl_Steer:
 		action.steer = a.Steer
 		action.execution, action.input = a.Steer.GetExecutionId(), a.Steer.GetInput()
 		action.invoke = func(ctx context.Context) (ControlResult, error) {
-			return s.host.Steer(ctx, q.RunId, q.RequestId, action.input)
+			return s.host.Steer(ctx, q.GetRunId(), q.RequestId, action.input)
 		}
 	case *p.LocalTurnControl_StopJob:
 		job := a.StopJob
 		action.execution = job.GetExecutionId()
-		action.invoke = func(ctx context.Context) (ControlResult, error) { return s.host.StopJob(ctx, q.RunId, job.JobId) }
+		action.invoke = func(ctx context.Context) (ControlResult, error) { return s.host.StopJob(ctx, q.GetRunId(), job.JobId) }
 	default:
 		out.ErrorCode = "INVALID_REQUEST"
 		return nil, false
 	}
-	out.ExecutionId = action.execution
+	if executionID := action.execution; executionID > 0 {
+		out.ExecutionId = proto.Int64(executionID)
+	}
 	return action, true
 }
 
@@ -133,7 +135,7 @@ func (s *Service) validateInteractionAction(q *p.LocalTurnControl, action *inter
 
 // resolveInteractionTarget checks execution ownership and snapshots the record before any delivery.
 func (s *Service) resolveInteractionTarget(q *p.LocalTurnControl, action *interactAction, out *p.LocalTurnResult) (*journalRecord, bool) {
-	r := s.records[q.RunId]
+	r := s.records[q.GetRunId()]
 	if r == nil || action.execution != r.Authorization.ExecutionId {
 		out.ErrorCode = "UNKNOWN_EXECUTION"
 		return nil, false
@@ -162,7 +164,7 @@ func (s *Service) replayInteractionReceipt(r *journalRecord, q *p.LocalTurnContr
 		}
 		return nil, true
 	}
-	live := s.live[q.RunId]
+	live := s.live[q.GetRunId()]
 	if live != nil {
 		if digest, ok := live.preparing[q.RequestId]; ok {
 			if digest != hash {
@@ -231,13 +233,13 @@ func (s *Service) settlePreparedInteraction(live *liveTurn, r *journalRecord, q 
 		out.ErrorCode = "JOURNAL_UNAVAILABLE"
 		return true
 	}
-	if s.records[q.RunId] != r {
+	if s.records[q.GetRunId()] != r {
 		out.ErrorCode = "NOT_ACTIVE"
 		return true
 	}
 	rejection := ""
 	switch {
-	case s.live[q.RunId] != live || r.Terminal != nil:
+	case s.live[q.GetRunId()] != live || r.Terminal != nil:
 		rejection = "NOT_ACTIVE"
 	case len(action.input) > 16<<10:
 		rejection = "INVALID_INPUT"
@@ -246,7 +248,7 @@ func (s *Service) settlePreparedInteraction(live *liveTurn, r *journalRecord, q 
 		return false
 	}
 	r.Requests[q.RequestId] = requestReceipt{Digest: prepared.hash, Error: rejection}
-	if !s.save(q.RunId, r) {
+	if !s.save(q.GetRunId(), r) {
 		out.ErrorCode = "JOURNAL_UNAVAILABLE"
 		return true
 	}
@@ -259,11 +261,11 @@ func (s *Service) settlePreparedInteraction(live *liveTurn, r *journalRecord, q 
 // again once committed, including after a crash.
 func (s *Service) persistInteractionIntent(q *p.LocalTurnControl, r *journalRecord, action *interactAction, prepared *interactionState, live *liveTurn, out *p.LocalTurnResult) bool {
 	r.Requests[q.RequestId] = requestReceipt{Digest: prepared.hash, Question: action.question, Error: "DELIVERY_UNKNOWN", HeldTempEntries: prepared.resolved.keys(), inFlight: true}
-	if !s.save(q.RunId, r) {
+	if !s.save(q.GetRunId(), r) {
 		out.ErrorCode = "JOURNAL_UNAVAILABLE"
 		return false
 	}
-	s.installHolds(q.RunId, prepared.owner, prepared.releases)
+	s.installHolds(q.GetRunId(), prepared.owner, prepared.releases)
 	prepared.releases = nil
 	if q.GetAbort() != nil {
 		live.revoke()
@@ -291,7 +293,7 @@ func executeInteraction(ctx context.Context, action *interactAction, live *liveT
 // recordInteractionResultLocked stores the classified native result in the request receipt.
 func (s *Service) recordInteractionResultLocked(q *p.LocalTurnControl, r *journalRecord, action *interactAction, class controlDisposition, code string, result ControlResult, owner string, out *p.LocalTurnResult) {
 	s.snapshot(out, r)
-	if s.records[q.RunId] != r {
+	if s.records[q.GetRunId()] != r {
 		out.ErrorCode = "JOURNAL_UNAVAILABLE"
 		return
 	}
@@ -315,12 +317,12 @@ func (s *Service) recordInteractionResultLocked(q *p.LocalTurnControl, r *journa
 		update.HeldTempEntries = nil
 	}
 	r.Requests[q.RequestId] = update
-	if !s.save(q.RunId, r) {
+	if !s.save(q.GetRunId(), r) {
 		out.ErrorCode = "JOURNAL_UNAVAILABLE"
 		return
 	}
 	if class == controlRejected && action.steer != nil {
-		s.releaseOwnerLocked(q.RunId, owner)
+		s.releaseOwnerLocked(q.GetRunId(), owner)
 	}
 	s.snapshot(out, r)
 	out.ErrorCode, out.ControlReceiptJson = update.Error, update.Result

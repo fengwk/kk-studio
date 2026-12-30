@@ -20,7 +20,6 @@ import java.io.ByteArrayInputStream;
 import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
-import java.util.UUID;
 
 /** Creates and reuses the durable model-sized image blob for a source image and tier. */
 @Component
@@ -59,7 +58,7 @@ public final class ProviderImageModelViewService {
    * model-view blob.
    */
   public ModelView resolve(
-      UUID sourceBlobId, String mediaType, long sizeBytes, ImageInputTier tier) {
+      Long sourceBlobId, String mediaType, long sizeBytes, ImageInputTier tier) {
     Objects.requireNonNull(sourceBlobId, "sourceBlobId");
     Objects.requireNonNull(mediaType, "mediaType");
     Objects.requireNonNull(tier, "tier");
@@ -110,7 +109,7 @@ public final class ProviderImageModelViewService {
   }
 
   private ProviderImageScaler.Scaled scaleSource(
-      UUID sourceBlobId, String mediaType, long sizeBytes, ImageInputTier tier) {
+      Long sourceBlobId, String mediaType, long sizeBytes, ImageInputTier tier) {
     StorageBlobContent content =
         contentService.readBlobContent(
             sourceBlobId, maxBlobBytes, ReadDeadline.after(Duration.ofSeconds(30)));
@@ -124,7 +123,7 @@ public final class ProviderImageModelViewService {
   }
 
   private ModelView registerOrReuse(
-      UUID sourceBlobId,
+      Long sourceBlobId,
       ImageInputTier tier,
       ProviderImageScaler.Scaled scaled,
       StorageUploadService.StagedUpload staged) {
@@ -172,16 +171,16 @@ public final class ProviderImageModelViewService {
         true);
   }
 
-  private static String filename(UUID sourceBlobId, ImageInputTier tier, String mediaType) {
+  private static String filename(Long sourceBlobId, ImageInputTier tier, String mediaType) {
     String extension = "image/jpeg".equals(mediaType) ? ".jpg" : ".png";
     return IMAGE_VIEW_NAME_PREFIX + sourceBlobId + "-" + tier.wireName() + extension;
   }
 
   private record UnscaledKey(
-      UUID sourceBlobId, String mediaType, long sizeBytes, ImageInputTier tier) {}
+      Long sourceBlobId, String mediaType, long sizeBytes, ImageInputTier tier) {}
 
   public record ModelView(
-      UUID blobId,
+      Long blobId,
       String mediaType,
       long sizeBytes,
       int originalWidth,

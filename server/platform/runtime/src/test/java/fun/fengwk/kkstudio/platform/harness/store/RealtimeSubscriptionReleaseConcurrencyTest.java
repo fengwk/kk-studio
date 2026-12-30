@@ -15,6 +15,7 @@ import fun.fengwk.kkstudio.harness.builtin.processor.ModelProcessor;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.platform.cluster.ClusterProperties;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeSubscriptionService;
@@ -29,7 +30,7 @@ import java.util.concurrent.TimeUnit;
 
 /** 节点退出清理订阅时不等待正在删除会话的事务，否则两者按相反顺序锁多行会死锁。 */
 class RealtimeSubscriptionReleaseConcurrencyTest {
-  private static final UUID SECOND = UUID.fromString("ffffffff-0000-0000-0000-000000000001");
+  private static final Long SECOND = TestIds.id(576460752169205761L);
 
   @Test
   void nodeReleaseSkipsRowsLockedBySessionDeletion() throws Exception {
@@ -37,7 +38,7 @@ class RealtimeSubscriptionReleaseConcurrencyTest {
     var dataSource = PostgresqlHarnessStoreFixture.dataSource();
     var jdbc = new JdbcTemplate(dataSource);
     var baseline = StoreTestSupport.seedThreadBaseline(store);
-    UUID first = baseline.threadId();
+    Long first = baseline.threadId();
     jdbc.update(
         """
         insert into harness_thread select (jsonb_populate_record(t,
@@ -81,7 +82,7 @@ class RealtimeSubscriptionReleaseConcurrencyTest {
           List.of(first),
           jdbc.queryForList(
               "select thread_id from realtime_subscription where cluster_node_id = ?",
-              UUID.class,
+              Long.class,
               nodeA));
 
       gate.rollback();

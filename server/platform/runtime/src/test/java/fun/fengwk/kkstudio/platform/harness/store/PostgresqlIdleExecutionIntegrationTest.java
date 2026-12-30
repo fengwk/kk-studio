@@ -4,6 +4,7 @@ import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.branchSettings;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedThreadBaseline;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedTurnBaseline;
+import static fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessStoreFixture.nextFixtureId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -26,6 +27,7 @@ import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitFixtures;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
@@ -38,7 +40,7 @@ import java.util.List;
 import java.util.UUID;
 
 class PostgresqlIdleExecutionIntegrationTest {
-  private static final UUID ACTOR = new UUID(1, 1);
+  private static final Long ACTOR = TestIds.id(10000L + 1);
 
   @Test
   void branchSharesCutForkCopiesItAndDeletingSourcePreservesSurvivors() {
@@ -50,7 +52,7 @@ class PostgresqlIdleExecutionIntegrationTest {
     HarnessRuntime runtime =
         new HarnessRuntime(store, new DriverRegistry(new FakeAgentDriver("builtin")), () -> null);
     var source = seedThreadBaseline(store);
-    UUID cut = appendClosedInputTurn(store, source);
+    Long cut = appendClosedInputTurn(store, source);
     assertThrows(
         DomainException.class,
         () ->
@@ -58,11 +60,11 @@ class PostgresqlIdleExecutionIntegrationTest {
                 source.threadId(),
                 null,
                 source.rootEntryId(),
-                UUID.randomUUID(),
+                nextFixtureId(),
                 "invalid",
                 opening("invalid"),
                 AcceptancePreflight.IDENTITY));
-    UUID branchId = UUID.randomUUID();
+    Long branchId = nextFixtureId();
     var branchReceipt =
         runtime.createExecutionBranch(
             source.threadId(),
@@ -80,8 +82,8 @@ class PostgresqlIdleExecutionIntegrationTest {
     int expectedCopied = store.readSnapshot(tx -> tx.entries().loadPath(cut).entries().size() - 1);
     var fork =
         runtime.createForkedSession(
-            UUID.randomUUID(),
-            UUID.randomUUID(),
+            nextFixtureId(),
+            nextFixtureId(),
             "fork",
             source.threadId(),
             cut,
@@ -99,8 +101,8 @@ class PostgresqlIdleExecutionIntegrationTest {
     assertNotEquals(cut, stoppedBranch.headEntryId());
     var sourcePath = store.transaction(tx -> tx.entries().loadPath(cut));
     var branchPath = store.transaction(tx -> tx.entries().loadPath(stoppedBranch.headEntryId()));
-    List<UUID> sourcePathIds = sourcePath.entries().stream().map(entry -> entry.id()).toList();
-    List<UUID> branchPathIds = branchPath.entries().stream().map(entry -> entry.id()).toList();
+    List<Long> sourcePathIds = sourcePath.entries().stream().map(entry -> entry.id()).toList();
+    List<Long> branchPathIds = branchPath.entries().stream().map(entry -> entry.id()).toList();
     assertEquals(sourcePathIds, branchPathIds.subList(0, sourcePathIds.size()));
   }
 
@@ -110,9 +112,9 @@ class PostgresqlIdleExecutionIntegrationTest {
     HarnessRuntime runtime =
         new HarnessRuntime(store, new DriverRegistry(new FakeAgentDriver("builtin")), () -> null);
     var source = seedThreadBaseline(store);
-    UUID cut = appendClosedInputTurn(store, source);
-    UUID forkId = UUID.randomUUID();
-    UUID forkSession = UUID.randomUUID();
+    Long cut = appendClosedInputTurn(store, source);
+    Long forkId = nextFixtureId();
+    Long forkSession = nextFixtureId();
     var fork =
         runtime.createForkedSession(
             forkSession, forkId, "fork", source.threadId(), cut, id -> {}, (id, entries) -> {});
@@ -123,7 +125,7 @@ class PostgresqlIdleExecutionIntegrationTest {
                 () ->
                     runtime.createForkedSession(
                         forkSession,
-                        UUID.randomUUID(),
+                        nextFixtureId(),
                         "fork",
                         source.threadId(),
                         cut,
@@ -171,8 +173,8 @@ class PostgresqlIdleExecutionIntegrationTest {
     HarnessRuntime runtime =
         new HarnessRuntime(store, new DriverRegistry(new FakeAgentDriver("builtin")), () -> null);
     var source = seedThreadBaseline(store);
-    UUID cut = appendClosedInputTurn(store, source);
-    UUID branchId = UUID.randomUUID();
+    Long cut = appendClosedInputTurn(store, source);
+    Long branchId = nextFixtureId();
     var branchReceipt =
         runtime.createExecutionBranch(
             source.threadId(),
@@ -187,17 +189,17 @@ class PostgresqlIdleExecutionIntegrationTest {
         TurnControlCommands.stop(
             runtime,
             new StopCommand(branchReceipt.threadId(), UUID.randomUUID(), branch.version())));
-    UUID forkSessionId = UUID.randomUUID();
+    Long forkSessionId = nextFixtureId();
     var fork =
         runtime.createForkedSession(
             forkSessionId,
-            UUID.randomUUID(),
+            nextFixtureId(),
             "fork",
             source.threadId(),
             cut,
             id -> {},
             (id, entries) -> {});
-    UUID forkHeadId = fork.headEntryId();
+    Long forkHeadId = fork.headEntryId();
     var survivor = seedThreadBaseline(store);
 
     runtime.deleteSessions(List.of(source.sessionId(), forkSessionId), ids -> {}, ids -> {});
@@ -249,9 +251,9 @@ class PostgresqlIdleExecutionIntegrationTest {
               return tx.exits()
                   .register(
                       ExecutionExitFixtures.fact(
-                          UUID.randomUUID(),
+                          nextFixtureId(),
                           root.threadId(),
-                          UUID.randomUUID(),
+                          nextFixtureId(),
                           1,
                           UUID.randomUUID(),
                           ExecutionExitKind.DRIVER,
@@ -288,9 +290,9 @@ class PostgresqlIdleExecutionIntegrationTest {
                   tx.exits()
                       .register(
                           ExecutionExitFixtures.fact(
-                              UUID.randomUUID(),
+                              nextFixtureId(),
                               root.threadId(),
-                              UUID.randomUUID(),
+                              nextFixtureId(),
                               1,
                               UUID.randomUUID(),
                               ExecutionExitKind.DRIVER,
@@ -373,7 +375,7 @@ class PostgresqlIdleExecutionIntegrationTest {
         null,
         message,
         agent,
-        new TurnIdentity.Placement(new UUID(4, 2), new UUID(0L, 998L), "/test"),
-        new UUID(0L, 999L));
+        new TurnIdentity.Placement(TestIds.id(40002), TestIds.id(998), "/test"),
+        TestIds.id(999));
   }
 }

@@ -11,7 +11,6 @@ import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import java.util.UUID;
 
 /** Resolves provider image-count limits from the current Agent model selection. */
 @Component
@@ -26,7 +25,7 @@ public class ModelImageCountLimitResolver {
     this.models = Objects.requireNonNull(models, "models");
   }
 
-  public Integer resolve(UUID ownerId, @Nullable Model model) {
+  public Integer resolve(Long ownerId, @Nullable Model model) {
     Objects.requireNonNull(ownerId, "ownerId");
     if (model == null) {
       return null;
@@ -47,7 +46,7 @@ public class ModelImageCountLimitResolver {
     return limits.stream().min(Integer::compareTo).orElse(null);
   }
 
-  private Integer resolveModelLimit(UUID ownerId, UUID providerId) {
+  private Integer resolveModelLimit(Long ownerId, Long providerId) {
     if (providerId == null) {
       return null;
     }

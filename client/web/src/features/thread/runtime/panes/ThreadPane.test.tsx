@@ -14,9 +14,9 @@ vi.mock('@/shared/api/client', async (importOriginal) => {
 })
 
 const apiRequest = vi.mocked(request)
-const SESSION_ID = '11111111-2222-3333-4444-555555555555'
-const BLOB_ID = '22222222-3333-4444-5555-666666666666'
-const THREAD_ID = '33333333-4444-5555-6666-777777777777'
+const SESSION_ID = '286424977992236885'
+const BLOB_ID = '572774895990684262'
+const THREAD_ID = '859124813989131639'
 
 describe('ThreadPane session blob URL resolution', () => {
   beforeEach(() => {

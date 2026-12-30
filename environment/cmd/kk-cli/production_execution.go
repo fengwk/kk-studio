@@ -12,7 +12,7 @@ import (
 	"github.com/fengwk/kk-studio/environment/internal/temp"
 )
 
-func (r productionRuntime) attachExecutionTools(core *runtime.Runtime, networks *networkRuntimeStore, mcpServers *hostmcp.Manager, lspFacade *lsp.Facade, storage *temp.Manager, environmentID string) {
+func (r productionRuntime) attachExecutionTools(core *runtime.Runtime, networks *networkRuntimeStore, mcpServers *hostmcp.Manager, lspFacade *lsp.Facade, localLSP *lsp.Service, storage *temp.Manager, environmentID int64) {
 	mcpServers.SetAuthority(func() hostmcp.AuthorityStatus {
 		status := core.AuthorityStatus()
 		return hostmcp.AuthorityStatus{Ready: status.Ready, DisconnectedAt: status.DisconnectedAt, Epoch: status.Epoch, Changed: status.Changed}
@@ -20,7 +20,7 @@ func (r productionRuntime) attachExecutionTools(core *runtime.Runtime, networks 
 	if r.executionForwarder == nil {
 		return
 	}
-	tools := executionTools(core.ForwardExecution, core.ForwardPluginTransfer, networks, mcpServers, lspFacade, storage)
+	tools := executionTools(core.ForwardExecution, core.ForwardPluginTransfer, networks, mcpServers, lspFacade, localLSP, storage)
 	tools = withDaemonCopy(tools, core, environmentID)
 	tools = requireCapabilities(tools, core.CapabilityEnabled)
 	exec := withExecCapability(daemonExec(core), core.CapabilityEnabled)
@@ -34,9 +34,9 @@ func requireCapabilities(next executionipc.Handler, enabled func(string) bool) e
 		switch request.Operation {
 		case executionipc.MCPList, executionipc.MCPCall:
 			capability = "mcp"
-		case executionipc.LSPGotoDefinition, executionipc.LSPWorkspaceSymbols, executionipc.LSPJavaDecompile:
+		case executionipc.LSPList, executionipc.LSPInstall, executionipc.LSPUninstall, executionipc.LSPGotoDefinition, executionipc.LSPWorkspaceSymbols, executionipc.LSPJavaDecompile:
 			capability = "lsp"
-		case executionipc.EnvCopy:
+		case executionipc.EnvCopy, executionipc.ResourceDownload:
 			capability = "file"
 		}
 		if capability != "" && !enabled(capability) {

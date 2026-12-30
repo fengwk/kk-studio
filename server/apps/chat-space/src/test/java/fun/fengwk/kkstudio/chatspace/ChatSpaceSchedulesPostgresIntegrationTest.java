@@ -693,13 +693,10 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
                 agent,
                 new ChatSpaceScheduleTargetDTO(
                     ScheduleTargetType.BRANCH, thread, null, null, null, null)));
-    long treeVersion = spaces.requireMember(actor, space).treeVersion();
     UUID requestKey = UUID.randomUUID();
     var run = dispatcher.run(actor, space, schedule.id(), requestKey);
     assertEquals(ScheduleRunOutcome.SUBMITTED, run.result(), run::reason);
-    assertEquals(treeVersion + 1, spaces.requireMember(actor, space).treeVersion());
     assertEquals(run, dispatcher.run(actor, space, schedule.id(), requestKey));
-    assertEquals(treeVersion + 1, spaces.requireMember(actor, space).treeVersion());
     var source = harness.findThreadState(thread).orElseThrow();
     var branch = harness.findThreadState(run.outputThreadId()).orElseThrow();
     assertEquals(source.sessionId(), branch.sessionId());
@@ -708,7 +705,6 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     assertEquals(branch.id(), branch.rootThreadId());
 
     var sessionCreation = context.getBean(ChatSpaceSessionCreation.class);
-    long beforeManualBranch = spaces.requireMember(actor, space).treeVersion();
     UUID manualKey = UUID.randomUUID();
     var request =
         new ChatSpaceBranchCreateDTO(
@@ -719,9 +715,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
             List.of(new HarnessUserMessageContentDTO.TextDTO("manual input")),
             false);
     var manual = sessionCreation.branch(actor, space, thread, manualKey, request);
-    assertEquals(beforeManualBranch + 1, spaces.requireMember(actor, space).treeVersion());
     assertEquals(manual, sessionCreation.branch(actor, space, thread, manualKey, request));
-    assertEquals(beforeManualBranch + 1, spaces.requireMember(actor, space).treeVersion());
   }
 
   /** Reject incompatible placements before a schedule can enqueue future work. */

@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.builtin.runtime.processor;
 
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -52,7 +53,7 @@ import java.util.function.Function;
  */
 class ToolProcessorDrainTest {
 
-  private static final EnvironmentId TEST_ENV = EnvironmentId.of(UUID.randomUUID());
+  private static final EnvironmentId TEST_ENV = EnvironmentId.of(id(1001));
 
   private static Fixture approvedFixture() {
     Fixture fixture =
@@ -79,7 +80,7 @@ class ToolProcessorDrainTest {
   @Test
   void drainHandsOverAwaitingRemoteExecutionAndReleasesClaim() throws Exception {
     Fixture fixture = approvedFixture();
-    UUID remoteExecutionId = UUID.randomUUID();
+    Long remoteExecutionId = id(1002);
     CountDownLatch remoteStartedLatch = new CountDownLatch(1);
     CountDownLatch waitInterruptedLatch = new CountDownLatch(1);
 
@@ -208,7 +209,7 @@ class ToolProcessorDrainTest {
   @Test
   void drainHandsOverEvenIfThreadJoinTimesOutAndLeavesFactUnconfirmed() throws Exception {
     Fixture fixture = approvedFixture();
-    UUID remoteExecutionId = UUID.randomUUID();
+    Long remoteExecutionId = id(1003);
     CountDownLatch remoteStartedLatch = new CountDownLatch(1);
     AtomicBoolean stopLoop = new AtomicBoolean();
 
@@ -309,12 +310,17 @@ class ToolProcessorDrainTest {
     ToolProcessorTestSupport.toApproved(
         fixture.store, seeded2.toolInvocationId(), ToolProcessorTestSupport.NOW);
 
-    UUID failingInvocationId = fixture.toolInvocationId;
-    UUID successInvocationId = seeded2.toolInvocationId();
+    Long failingInvocationId = fixture.toolInvocationId;
+    Long successInvocationId = seeded2.toolInvocationId();
 
     AtomicBoolean shouldFailRelease = new AtomicBoolean(false);
     HarnessStore delegatingStore =
         new HarnessStore() {
+          @Override
+          public long nextId() {
+            return fixture.store.nextId();
+          }
+
           @Override
           public <T> T transaction(Function<Transaction, T> callback) {
             return fixture.store.transaction(
@@ -383,8 +389,8 @@ class ToolProcessorDrainTest {
     CountDownLatch r1Interrupted = new CountDownLatch(1);
     CountDownLatch r2Interrupted = new CountDownLatch(1);
 
-    UUID r1RemoteId = UUID.randomUUID();
-    UUID r2RemoteId = UUID.randomUUID();
+    Long r1RemoteId = id(1004);
+    Long r2RemoteId = id(1005);
 
     FakeRun run1 =
         fixture.gateway.queueRun(

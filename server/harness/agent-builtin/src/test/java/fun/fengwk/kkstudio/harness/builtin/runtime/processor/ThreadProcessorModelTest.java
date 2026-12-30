@@ -77,7 +77,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 
 /**
  * ThreadProcessor terminal Model apply：每个 claim 恰执行一个动作的成功 / 错误 / blocker / 非 applicable head /
@@ -89,7 +88,7 @@ class ThreadProcessorModelTest extends ThreadProcessorTestBase {
   void modelSuccessWithoutToolsAppliesAssistantAndClosesTurnInOneClaim() {
     Fixture fixture = fixture();
     var baseline = seedOpenInputTurn(fixture.store, tooledRequest(List.of("bash")).toolBindings());
-    UUID modelId =
+    Long modelId =
         seedModelInvocation(
             fixture.store,
             baseline.threadId(),
@@ -222,7 +221,7 @@ class ThreadProcessorModelTest extends ThreadProcessorTestBase {
   void modelSuccessWithToolCallsMaterializesAllToolInvocationsAndRequestsToolWorkInOneClaim() {
     Fixture fixture = fixture();
     var baseline = seedOpenInputTurn(fixture.store, tooledRequest(List.of("bash")).toolBindings());
-    UUID modelId =
+    Long modelId =
         seedModelInvocation(
             fixture.store,
             baseline.threadId(),
@@ -288,7 +287,7 @@ class ThreadProcessorModelTest extends ThreadProcessorTestBase {
             false);
     ToolBinding binding = hostBindingWithSchema("read", schema);
     String rawArguments = "{\"path\":null,\"offset\":\"10\"}";
-    UUID modelId =
+    Long modelId =
         seedModelInvocation(
             fixture.store,
             baseline.threadId(),
@@ -339,7 +338,7 @@ class ThreadProcessorModelTest extends ThreadProcessorTestBase {
           status == ModelInvocationStatus.CANCELLED
               ? new ModelInvocationError(ProviderErrorKind.CANCELLED, "cancelled")
               : new ModelInvocationError(ProviderErrorKind.TRANSIENT, "model boom");
-      UUID modelId =
+      Long modelId =
           seedModelInvocation(
               fixture.store,
               baseline.threadId(),
@@ -387,7 +386,7 @@ class ThreadProcessorModelTest extends ThreadProcessorTestBase {
     String message = "HTTP 404\n" + body;
     ModelInvocationError error =
         new ModelInvocationError(ProviderErrorKind.INVALID_REQUEST, message);
-    UUID modelId =
+    Long modelId =
         seedModelInvocation(
             fixture.store,
             baseline.threadId(),
@@ -436,7 +435,7 @@ class ThreadProcessorModelTest extends ThreadProcessorTestBase {
   void modelTerminalWithBasisOffCurrentBranchIsNotApplied() {
     Fixture fixture = fixture();
     var baseline = seedOpenInputTurn(fixture.store, tooledRequest(List.of("bash")).toolBindings());
-    UUID modelId =
+    Long modelId =
         seedModelInvocation(
             fixture.store,
             baseline.threadId(),
@@ -467,7 +466,7 @@ class ThreadProcessorModelTest extends ThreadProcessorTestBase {
   void descendantHeadStaleTerminalModelIsNotAppliedAndNormalizes() {
     Fixture fixture = fixture();
     var baseline = seedOpenInputTurn(fixture.store, tooledRequest(List.of("bash")).toolBindings());
-    UUID modelId =
+    Long modelId =
         seedModelInvocation(
             fixture.store,
             baseline.threadId(),
@@ -503,7 +502,7 @@ class ThreadProcessorModelTest extends ThreadProcessorTestBase {
   void nonterminalModelBlocksAndCompletesWorkInOneClaim() {
     Fixture fixture = fixture();
     var baseline = seedOpenInputTurn(fixture.store, tooledRequest(List.of("bash")).toolBindings());
-    UUID modelId =
+    Long modelId =
         seedModelInvocation(
             fixture.store,
             baseline.threadId(),
@@ -531,7 +530,7 @@ class ThreadProcessorModelTest extends ThreadProcessorTestBase {
   void unknownToolCallMaterializesImmediateFailedInvocationAndFeedsBackToModel() {
     Fixture fixture = fixture();
     var baseline = seedOpenInputTurn(fixture.store, tooledRequest(List.of("bash")).toolBindings());
-    UUID modelId =
+    Long modelId =
         seedModelInvocation(
             fixture.store,
             baseline.threadId(),
@@ -657,7 +656,7 @@ class ThreadProcessorModelTest extends ThreadProcessorTestBase {
     // READY 槽位使 batch 非全部 terminal：一个 claim 只 materialize + 请求 TOOL Work，不写 TURN_END、不自唤醒 THREAD。
     assertEquals(ThreadProcessResult.COMPLETED, fixture.nextClaim(baseline.threadId()));
 
-    UUID assistantId = thread(fixture.store, baseline.threadId()).headEntryId();
+    Long assistantId = thread(fixture.store, baseline.threadId()).headEntryId();
     List<ToolInvocation> tools = toolsByAssistant(fixture.store, assistantId);
     assertEquals(3, tools.size());
     assertEquals(ToolInvocationStatus.READY, tools.get(0).status());
@@ -678,7 +677,7 @@ class ThreadProcessorModelTest extends ThreadProcessorTestBase {
   void lengthWithoutCallsClosesFailedTurnWithOutputTruncated() {
     Fixture fixture = fixture();
     var baseline = seedOpenInputTurn(fixture.store, tooledRequest(List.of("bash")).toolBindings());
-    UUID modelId =
+    Long modelId =
         seedModelInvocation(
             fixture.store,
             baseline.threadId(),
@@ -716,7 +715,7 @@ class ThreadProcessorModelTest extends ThreadProcessorTestBase {
   void filteredResponseClosesFailedTurnWithContentFiltered() {
     Fixture fixture = fixture();
     var baseline = seedOpenInputTurn(fixture.store, tooledRequest(List.of("bash")).toolBindings());
-    UUID modelId =
+    Long modelId =
         seedModelInvocation(
             fixture.store,
             baseline.threadId(),
@@ -754,7 +753,7 @@ class ThreadProcessorModelTest extends ThreadProcessorTestBase {
   void continuationResponseClosesCompletedTurnAndStartsNextModelOnFollowingClaim() {
     Fixture fixture = fixture();
     var baseline = seedOpenInputTurn(fixture.store, tooledRequest(List.of("bash")).toolBindings());
-    UUID modelId =
+    Long modelId =
         seedModelInvocation(
             fixture.store,
             baseline.threadId(),
@@ -869,7 +868,7 @@ class ThreadProcessorModelTest extends ThreadProcessorTestBase {
     InMemoryBuiltinHarnessStore real = new InMemoryBuiltinHarnessStore();
     Fixture fixture = fixture(claimLosingStore(real, 2));
     var baseline = seedOpenInputTurn(real, tooledRequest(List.of("bash")).toolBindings());
-    UUID modelId =
+    Long modelId =
         seedModelInvocation(
             real,
             baseline.threadId(),

@@ -25,7 +25,7 @@ const (
 )
 
 type RuntimeOptions struct {
-	EnvironmentID            string
+	EnvironmentID            int64
 	DaemonVersion            string
 	Connections              ConnectionFactory
 	OnReadySent              func() // called only after a READY frame is written on the authenticated connection
@@ -98,7 +98,7 @@ type Runtime struct {
 
 // NewRuntime validates required boundaries and creates a runtime with an optional durable invocation journal.
 func NewRuntime(options RuntimeOptions) (*Runtime, error) {
-	if options.EnvironmentID == "" || options.Connections == nil || options.EnvironmentConfig == nil {
+	if options.EnvironmentID <= 0 || options.Connections == nil || options.EnvironmentConfig == nil {
 		return nil, errors.New("runtime requires environmentId, connection factory, and environment configuration runtime")
 	}
 	if err := applyOptionDefaults(&options); err != nil {

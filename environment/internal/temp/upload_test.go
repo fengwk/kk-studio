@@ -13,7 +13,7 @@ import (
 // Only a verified publication survives replacement of the connection or Manager.
 func TestUploadOperationReplayAndReadLease(t *testing.T) {
 	m, dataDir, cwd := newTestManager(t)
-	content := []byte("attachment bytes")
+	content := []byte("BM25 attachment text")
 	u := Upload{Key: digestHex([]byte("trusted operation scope")), SHA256: digestHex(content), MediaType: "text/plain", Size: int64(len(content))}
 	w, _, err := m.ReserveUpload(cwd, "file.txt", u)
 	if err != nil {
@@ -40,7 +40,7 @@ func TestUploadOperationReplayAndReadLease(t *testing.T) {
 		t.Fatalf("staging name after publication: %v", err)
 	}
 	clock := m.now
-	m, err = Open(dataDir, testEnvironment)
+	m, err = Open(dataDir, testDeployment, testEnvironment)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestUploadOperationReplayAndReadLease(t *testing.T) {
 	if _, err := os.Stat(final); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("expired file survived cleanup: %v", err)
 	}
-	m, err = Open(dataDir, testEnvironment)
+	m, err = Open(dataDir, testDeployment, testEnvironment)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +116,7 @@ func TestRemovedUploadTombstoneExpiresAtBoundedWindow(t *testing.T) {
 		t.Fatal(err)
 	}
 	currentTime = currentTime.Add(tombstoneTTL - time.Nanosecond)
-	m, err = Open(dataDir, testEnvironment)
+	m, err = Open(dataDir, testDeployment, testEnvironment)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +132,7 @@ func TestRemovedUploadTombstoneExpiresAtBoundedWindow(t *testing.T) {
 	if err := m.Sweep(); err != nil {
 		t.Fatal(err)
 	}
-	m, err = Open(dataDir, testEnvironment)
+	m, err = Open(dataDir, testDeployment, testEnvironment)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,6 +158,8 @@ func TestUploadValidationAbortsStaging(t *testing.T) {
 	}{
 		{"text/plain", []byte("xyz"), []byte("abc"), ErrUploadDigest},
 		{"image/png", []byte("abc"), []byte("abc"), ErrUploadMedia},
+		// A 65535x65535 GIF header exceeds the pixel budget even as a generic attachment.
+		{"application/octet-stream", []byte("GIF89a\xff\xff\xff\xff\x00\x00\x00"), []byte("GIF89a\xff\xff\xff\xff\x00\x00\x00"), ErrUploadMedia},
 	} {
 		t.Run(tc.media, func(t *testing.T) {
 			m, _, cwd := newTestManager(t)

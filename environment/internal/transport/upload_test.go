@@ -17,7 +17,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-const testUploadID = "123e4567-e89b-12d3-a456-426614174001"
+const testUploadID int64 = 9007199254740993
 
 type failingBody struct{}
 
@@ -47,7 +47,7 @@ func (s *uploadControlStub) RequestTicket(_ context.Context, invocation string, 
 	if invocation != "123e4567-e89b-12d3-a456-426614174000" {
 		return nil, fmt.Errorf("wrong invocation")
 	}
-	ticket := &protocol.ResourceUploadTicket{TransferId: proto.String(request.GetTransferId()), State: s.requestState, UploadId: proto.String(testUploadID)}
+	ticket := &protocol.ResourceUploadTicket{TransferId: proto.String(request.GetTransferId()), State: s.requestState, UploadId: proto.Int64(testUploadID)}
 	if s.requestState == protocol.TicketState_TICKET_PENDING {
 		ticket.PresignedPut = &protocol.PresignedPut{Method: proto.String(http.MethodPut), Url: proto.String(s.putURL), Headers: map[string]string{"X-Upload": "signed"}, ExpiresAtEpochMs: futureUploadExpiry()}
 	}
@@ -56,7 +56,7 @@ func (s *uploadControlStub) RequestTicket(_ context.Context, invocation string, 
 	}
 	return ticket, nil
 }
-func (s *uploadControlStub) Commit(_ context.Context, _ string, transferID, uploadID string) (*protocol.ResourceUploadTicket, error) {
+func (s *uploadControlStub) Commit(_ context.Context, _ string, transferID string, uploadID int64) (*protocol.ResourceUploadTicket, error) {
 	s.commitCount++
 	if s.commitErrors > 0 {
 		s.commitErrors--
@@ -65,7 +65,7 @@ func (s *uploadControlStub) Commit(_ context.Context, _ string, transferID, uplo
 	if uploadID != testUploadID {
 		return nil, fmt.Errorf("wrong upload id")
 	}
-	return &protocol.ResourceUploadTicket{TransferId: proto.String(transferID), State: s.commitState, UploadId: proto.String(uploadID)}, nil
+	return &protocol.ResourceUploadTicket{TransferId: proto.String(transferID), State: s.commitState, UploadId: proto.Int64(uploadID)}, nil
 }
 
 func TestUpload_RequestPutCommitAndReplaceBytes(t *testing.T) {

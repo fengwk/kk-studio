@@ -22,7 +22,7 @@ public interface Plugin {
   /** 受控配置契约：普通值 schema、默认值声明与秘密字段说明。 */
   PluginConfigSchema configurationSchema();
 
-  /** 安装期认证交互声明，必须与 {@link #authHandler()} 一致。 */
+  /** 安装期认证交互声明。 */
   PluginAuthSpec authenticationSpec();
 
   /** 按一次配置装配一个由本 Plugin 拥有、可关闭的运行期实例，不得执行网络 I/O。 */
@@ -39,13 +39,12 @@ public interface Plugin {
     return Set.of();
   }
 
-  /** 交互式认证能力；不提供时管理面不开放任何 auth 动作。 */
-  default Optional<PluginAuthHandler> authHandler() {
-    return Optional.empty();
-  }
-
-  /** 凭据自动刷新能力；不提供时该 Plugin 的凭据只由人工重新登录更新。 */
+  /** A provider can supply refresh itself, or the plugin can declare a separate refresher. */
   default Optional<PluginCredentialRefresher> refresher() {
+    if (authenticationSpec() instanceof PluginAuthSpec.Interactive interactive
+        && interactive.provider() instanceof PluginCredentialRefresher refresher) {
+      return Optional.of(refresher);
+    }
     return Optional.empty();
   }
 }

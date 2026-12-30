@@ -177,9 +177,9 @@ final class EnvironmentHostWorkspaceAdapter {
         body -> null);
   }
 
-  @Nullable String mergeBase(HostStamp host, UUID sessionId, String source, String target) {
+  @Nullable String mergeBase(HostStamp host, Long sessionId, String source, String target) {
     requireStamp(host);
-    requireUuid(sessionId);
+    requireId(sessionId);
     requireCommit(source);
     requireCommit(target);
     ObjectNode args =
@@ -202,9 +202,9 @@ final class EnvironmentHostWorkspaceAdapter {
         });
   }
 
-  List<HostWorkspace.Change> diff(HostStamp host, UUID sessionId, String from, String to) {
+  List<HostWorkspace.Change> diff(HostStamp host, Long sessionId, String from, String to) {
     requireStamp(host);
-    requireUuid(sessionId);
+    requireId(sessionId);
     requireCommit(from);
     requireCommit(to);
     ObjectNode args =
@@ -233,9 +233,9 @@ final class EnvironmentHostWorkspaceAdapter {
             }));
   }
 
-  byte[] read(HostStamp host, UUID sessionId, String commit, String path, int maxBytes) {
+  byte[] read(HostStamp host, Long sessionId, String commit, String path, int maxBytes) {
     requireStamp(host);
-    requireUuid(sessionId);
+    requireId(sessionId);
     requireCommit(commit);
     requireRead(path, maxBytes);
     ObjectNode args =
@@ -382,8 +382,17 @@ final class EnvironmentHostWorkspaceAdapter {
         || target.threadId() == null) {
       throw DomainException.validation("target", "Workspace session and thread are required");
     }
+    requireId(target.sessionId());
+    requireId(target.threadId());
     requireStamp(target.host());
     return target;
+  }
+
+  static Long requireId(Long value) {
+    if (value == null || value <= 0) {
+      throw DomainException.validation("id", "A positive ID is required");
+    }
+    return value;
   }
 
   static UUID requireUuid(UUID value) {

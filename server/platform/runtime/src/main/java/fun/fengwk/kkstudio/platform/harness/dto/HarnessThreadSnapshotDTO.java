@@ -26,7 +26,7 @@ public class HarnessThreadSnapshotDTO {
   /** Frozen Local runtime evidence; live controls also require an opened session. */
   private @Nullable HarnessLocalRuntimeCapabilitiesDTO localRuntimeCapabilities;
 
-  /** 命中祖先时的请求游标：canonical UUID string，entries 不含该游标。完整读取或游标不在当前链上时为 null，且必须显式出现在 wire 上。 */
+  /** 命中祖先时的请求游标：规范正十进制字符串，entries 不含该游标。完整读取或游标不在当前链上时为 null，且必须显式出现在 wire 上。 */
   @JsonInclude(JsonInclude.Include.ALWAYS)
   private @Nullable String baseEntryId;
 

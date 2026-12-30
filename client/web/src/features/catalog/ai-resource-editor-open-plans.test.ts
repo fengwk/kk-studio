@@ -47,7 +47,7 @@ function provider(id: string, name: string): ProviderDTO {
 
 function model(id: string, providerName: string): ModelDTO {
   return {
-    id: '00000000-0000-4000-8000-000000000001',
+    id: '1',
     providerName,
     type: 'MODEL',
     name: id,
@@ -62,12 +62,12 @@ function model(id: string, providerName: string): ModelDTO {
 
 function agent(name: string, modelName: string): AgentDTO {
   return {
-    id: '00000000-0000-4000-8000-000000000002',
+    id: '2',
     name,
     description: null,
     driver: 'builtin',
     systemPrompt: null,
-    defaultModelId: modelName === 'MiniMax' ? '00000000-0000-4000-8000-000000000001' : '00000000-0000-4000-8000-000000000003',
+    defaultModelId: modelName === 'MiniMax' ? '1' : '3',
     variant: 'default',
     tools: [], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [], runtime: null, model: null, effort: null, nativeAgent: null,
     launchArgs: [], sharedSpaceCount: 0,
@@ -126,7 +126,7 @@ describe('ai-resource-editor-open-plans', () => {
 
     expect(plan).not.toBeNull()
     if (!plan) return
-    expect(plan.agentDraft.defaultModelId).toBe('00000000-0000-4000-8000-000000000003')
+    expect(plan.agentDraft.defaultModelId).toBe('3')
     expect(plan.modal).toMatchObject({ mode: 'edit' })
   })
 

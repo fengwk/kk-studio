@@ -1,6 +1,5 @@
 import { hasExactKeys, isRecord } from '@/shared/lib/value'
-import { isCanonicalUuid } from '@/shared/lib/uuid'
-import { isCanonicalDecimal } from '@/shared/lib/decimal'
+import { isCanonicalPositiveSigned64, isCanonicalDecimal } from '@/shared/lib/decimal'
 
 export function hasExactFields(value: unknown, fields: readonly string[]): boolean {
   return (
@@ -8,8 +7,8 @@ export function hasExactFields(value: unknown, fields: readonly string[]): boole
   )
 }
 
-export function isUuidList(value: unknown): value is string[] {
-  return Array.isArray(value) && value.every(isCanonicalUuid) && new Set(value).size === value.length
+export function isBusinessIdList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every(isCanonicalPositiveSigned64) && new Set(value).size === value.length
 }
 
 export function isTreeCursor(value: unknown): value is string {

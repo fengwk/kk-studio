@@ -19,8 +19,7 @@ import java.util.Map;
 import java.util.UUID;
 
 class IdeMuxHttpServletRequestTest {
-  private static final EnvironmentId ENV =
-      EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+  private static final EnvironmentId ENV = EnvironmentId.parse("9007199254740993");
   private static final UUID VIEW = UUID.fromString("22222222-2222-4222-8222-222222222222");
 
   @Test
@@ -46,7 +45,8 @@ class IdeMuxHttpServletRequestTest {
     assertTrue(request.isSecure());
     assertFalse(request.isAsyncStarted());
     assertEquals(0, request.getRemotePort());
-    assertEquals(0L, request.getContentLengthLong());
+    assertEquals(-1, request.getContentLength());
+    assertEquals(-1L, request.getContentLengthLong());
     assertEquals("/files", request.getRequestURI());
     assertEquals("/files", request.getServletPath());
     assertEquals("", request.getContextPath());
@@ -58,7 +58,7 @@ class IdeMuxHttpServletRequestTest {
     assertEquals("", request.getParameter("flag"));
     assertNull(request.getParameter("absent"));
     assertNull(request.getParameterValues("absent"));
-    assertEquals(List.of("chunked"), enumeration(request.getHeaders("Transfer-Encoding")));
+    assertFalse(request.getHeaders("Transfer-Encoding").hasMoreElements());
     assertEquals(List.of("one", "two"), enumeration(request.getHeaders("x-test")));
     assertTrue(enumeration(request.getHeaderNames()).contains("Origin"));
     assertEquals("https://ide.test", request.getHeader("origin"));

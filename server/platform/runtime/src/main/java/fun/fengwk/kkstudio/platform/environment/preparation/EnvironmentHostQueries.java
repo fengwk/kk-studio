@@ -62,7 +62,7 @@ public interface EnvironmentHostQueries {
   HostAgentContext agentContext(
       HostStamp stamp,
       String cwd,
-      List<UUID> skillIds,
+      List<Long> skillIds,
       List<String> builtinAgentsMdPaths,
       boolean skillsOnly,
       boolean useProjectSkills);

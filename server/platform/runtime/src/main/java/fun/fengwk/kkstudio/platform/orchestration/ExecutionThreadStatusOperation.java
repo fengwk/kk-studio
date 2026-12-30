@@ -7,7 +7,6 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
 
-import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
@@ -17,7 +16,6 @@ import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.UUID;
 
 /** Current four-state and head projection for a visible public Thread. */
 @Component
@@ -36,14 +34,14 @@ public class ExecutionThreadStatusOperation implements ExecutionOperations.Opera
   }
 
   private record Response(
-      UUID threadId,
-      UUID sessionId,
+      Long threadId,
+      Long sessionId,
       String name,
       ThreadRuntimeStatus status,
-      UUID headEntryId,
+      Long headEntryId,
       long version,
       Instant updatedAt,
-      @Nullable UUID activeControlId) {}
+      @Nullable Long activeControlId) {}
 
   @Override
   public String name() {
@@ -53,11 +51,11 @@ public class ExecutionThreadStatusOperation implements ExecutionOperations.Opera
   @Override
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public ExecutionResult execute(Execution execution, List<String> args) {
-    UUID target;
+    Long target;
     if (args.isEmpty()) {
       target = execution.rootThread();
     } else if (args.size() == 2 && "--thread".equals(args.get(0))) {
-      UUID parsed = Uuids.parseCanonicalOrNull(args.get(1));
+      Long parsed = ExecutionOperations.parseId(args.get(1));
       if (parsed == null) {
         return invalid();
       }

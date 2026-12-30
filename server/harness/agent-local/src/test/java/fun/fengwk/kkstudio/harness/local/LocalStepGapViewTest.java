@@ -10,7 +10,7 @@ import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import java.util.*;
 
 class LocalStepGapViewTest {
-  static final LocalStepProjector P = new LocalStepProjector(new UUID(0, 1), "pi");
+  static final LocalStepProjector P = new LocalStepProjector("pi");
   static final String QUESTION_JSON =
       "{\"questions\":[{\"id\":\"q\",\"question\":\"choose\",\"allowOther\":true,\"multiSelect\":false,\"secret\":false}]}";
 

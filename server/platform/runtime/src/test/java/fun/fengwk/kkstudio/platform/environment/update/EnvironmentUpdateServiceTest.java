@@ -59,8 +59,7 @@ import java.util.UUID;
 /** 意图：验证更新路径只依赖当前 runtimeStatus，不持久任务；发送窗口结束后释放准入，回执失败只产生有界事件，目标版本 READY 才是最终事实。 */
 class EnvironmentUpdateServiceTest {
 
-  private static final EnvironmentId ENV =
-      EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+  private static final EnvironmentId ENV = EnvironmentId.parse("1");
 
   private static final Instant NOW = Instant.parse("2026-01-01T00:00:00Z");
   private static final Clock CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);

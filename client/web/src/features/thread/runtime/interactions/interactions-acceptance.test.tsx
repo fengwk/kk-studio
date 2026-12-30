@@ -58,7 +58,7 @@ describe('Interactions Acceptance Suite (Spec §5)', () => {
       threadId: 'th-1',
       toolInvocationId: interactionId,
       submissionId: 'sub-1',
-      actorId: '00000000-0000-4000-8000-000000000001',
+      actorId: '1',
       acceptedAt: 1790467200000,
       materialized: false,
     })
@@ -137,7 +137,7 @@ describe('Interactions Acceptance Suite (Spec §5)', () => {
           threadId,
           toolInvocationId,
           submissionId: body.submissionId,
-          actorId: '00000000-0000-4000-8000-000000000001',
+          actorId: '1',
           acceptedAt: 1790467200000,
           materialized: false,
         }
@@ -354,7 +354,7 @@ describe('Interactions Acceptance Suite (Spec §5)', () => {
           threadId,
           toolInvocationId,
           submissionId: body.submissionId,
-          actorId: '00000000-0000-4000-8000-000000000001',
+          actorId: '1',
           acceptedAt: 1790467200000,
           materialized: false,
         }

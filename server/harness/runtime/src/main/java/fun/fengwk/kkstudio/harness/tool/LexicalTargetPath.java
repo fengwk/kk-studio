@@ -53,20 +53,25 @@ public final class LexicalTargetPath {
 
   private static Root resolutionRoot(String value) {
     // Unix filenames may contain literal backslashes; a second canonicalization must preserve them.
+    if (value.startsWith("\\") && !value.startsWith("\\\\")) {
+      return null;
+    }
     return Root.detect(value.startsWith("/") && !value.startsWith("//") ? value : unify(value));
   }
 
   private static String withDirectoryHint(String resolved, String original, boolean windows) {
-    boolean directory = original.endsWith("/") || (windows && original.endsWith("\\"));
-    return directory && !resolved.endsWith("/") ? resolved + "/" : resolved;
+    return hasDirectoryHint(original, windows) && !resolved.endsWith("/")
+        ? resolved + "/"
+        : resolved;
+  }
+
+  private static boolean hasDirectoryHint(String value, boolean windows) {
+    return value.endsWith("/") || (windows && value.endsWith("\\"));
   }
 
   /** 该文本是否是受支持的绝对文件路径形态（Unix root、Windows drive 或 UNC）。 */
   public static boolean isAbsolute(String value) {
-    if (value == null || value.isBlank()) {
-      return false;
-    }
-    return Root.detect(unify(value)) != null;
+    return value != null && value.indexOf('\0') < 0 && resolutionRoot(value) != null;
   }
 
   /**
@@ -76,18 +81,23 @@ public final class LexicalTargetPath {
    * @throws IllegalArgumentException 输入为空白或不是绝对路径
    */
   public static String permissionCoordinate(String value) {
-    if (value == null || value.isBlank()) {
-      throw new IllegalArgumentException("path must not be blank");
-    }
-    String unified = unify(value);
-    Root root = Root.detect(unified);
+    return permissionTarget(value).coordinate();
+  }
+
+  /** 从与执行路径相同的 root 解析中同时提取匹配坐标、目录提示和平台。 */
+  public static PermissionTarget permissionTarget(String value) {
+    Root root = value == null || value.indexOf('\0') >= 0 ? null : resolutionRoot(value);
     if (root == null) {
       throw new IllegalArgumentException("path must be an absolute path: " + value);
     }
     String folded = fold(root.rest());
     // Unix 只有一个 root：坐标相对 filesystem root。Windows drive/UNC 有多个 root：保留 root-qualified 前缀以免丢失盘符/主机。
-    return "/".equals(root.prefix()) ? folded : root.prefix() + folded;
+    boolean windows = !"/".equals(root.prefix());
+    return new PermissionTarget(
+        windows ? root.prefix() + folded : folded, hasDirectoryHint(value, windows), windows);
   }
+
+  public record PermissionTarget(String coordinate, boolean directory, boolean windows) {}
 
   private static String unify(String value) {
     return value.indexOf('\\') < 0 ? value : value.replace('\\', '/');

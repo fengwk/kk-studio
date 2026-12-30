@@ -16,7 +16,6 @@ import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 
 import java.time.Instant;
-import java.util.UUID;
 
 /** ThreadJoin 不可变记录、状态机跃迁与 validateTransition 约束测试。 */
 class ThreadJoinTest {
@@ -26,7 +25,7 @@ class ThreadJoinTest {
   private static final Instant T2 = Instant.parse("2026-01-01T00:00:02Z");
   private static final Instant T3 = Instant.parse("2026-01-01T00:00:03Z");
 
-  private ThreadJoin initialJoin(UUID invocationId, UUID parentThreadId, UUID childThreadId) {
+  private ThreadJoin initialJoin(Long invocationId, Long parentThreadId, Long childThreadId) {
     return new ThreadJoin(
         invocationId,
         parentThreadId,
@@ -47,9 +46,9 @@ class ThreadJoinTest {
   @Test
   void acceptsValidInitialTaskJoin() {
     // 测试意图：验证带 parentThreadId 的初始未匹配 ThreadJoin 正确记录所有字段并判定 matched 为 false。
-    UUID invocationId = id(1);
-    UUID parentId = id(2);
-    UUID childId = id(3);
+    Long invocationId = id(1);
+    Long parentId = id(2);
+    Long childId = id(3);
     ThreadJoin join = initialJoin(invocationId, parentId, childId);
 
     assertEquals(invocationId, join.invocationId());
@@ -69,11 +68,11 @@ class ThreadJoinTest {
   @Test
   void acceptsValidMatchedAndDeliveredJoin() {
     // 测试意图：验证已匹配且已投递的完整状态 ThreadJoin 构造及 matched 判定为 true。
-    UUID invocationId = id(20);
-    UUID parentId = id(21);
-    UUID childId = id(22);
-    UUID resultHead = id(23);
-    UUID finalAnswer = id(24);
+    Long invocationId = id(20);
+    Long parentId = id(21);
+    Long childId = id(22);
+    Long resultHead = id(23);
+    Long finalAnswer = id(24);
 
     ThreadJoin delivered =
         new ThreadJoin(
@@ -222,7 +221,7 @@ class ThreadJoinTest {
   @Test
   void rejectsParentSameAsChild() {
     // 测试意图：验证 parentThreadId 与 childThreadId 相同（自引用）时抛出 IllegalArgumentException。
-    UUID sameThreadId = id(100);
+    Long sameThreadId = id(100);
     IllegalArgumentException ex =
         assertThrows(
             IllegalArgumentException.class,
@@ -444,7 +443,7 @@ class ThreadJoinTest {
     // 测试意图：验证 match 方法正常冻结 terminal/final answer，以及重复 match 与 null terminal 的校验拦截。
     ThreadJoin join = initialJoin(id(1), id(2), id(3));
 
-    UUID resultHead = id(50);
+    Long resultHead = id(50);
     ThreadJoin matched = join.match(resultHead, null, T1);
 
     assertTrue(matched.matched());
@@ -472,7 +471,7 @@ class ThreadJoinTest {
     // 测试意图：验证 delivered 方法在已 match 状态下正常更新 deliveryCommandSequence 与 updatedAt，并在未 match 或已
     // delivered 时抛出异常。
     ThreadJoin initial = initialJoin(id(1), id(2), id(3));
-    UUID resultHead = id(50);
+    Long resultHead = id(50);
     ThreadJoin matched = initial.match(resultHead, null, T1);
 
     // 未 match 时直接 delivered 抛出异常
@@ -882,7 +881,7 @@ class ThreadJoinTest {
     // 测试意图：验证已匹配（matched）后的 terminalEntryId 与 finalAnswerEntryId 冻结不可变、matched 状态下不能再推进
     // reminderTurn、以及已投递的 deliveryCommandSequence 不可被篡改。
     ThreadJoin old = initialJoin(id(1), id(2), id(3));
-    UUID resultHead = id(50);
+    Long resultHead = id(50);
     ThreadJoin matched = old.match(resultHead, null, T1).delivered(10L, T1);
     assertDoesNotThrow(() -> ThreadJoin.validateTransition(old, matched));
 
@@ -1032,7 +1031,7 @@ class ThreadJoinTest {
         JoinDelivery.SETTLE_OWNER_TURN, join(id(2), JoinDelivery.SETTLE_OWNER_TURN).delivery());
   }
 
-  private static ThreadJoin join(UUID parent, JoinDelivery delivery) {
+  private static ThreadJoin join(Long parent, JoinDelivery delivery) {
     return new ThreadJoin(
         id(1), parent, id(3), 1L, 10, 0L, null, null, null, T0, T0, delivery, "Agent task", null);
   }

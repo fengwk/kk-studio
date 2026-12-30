@@ -13,7 +13,8 @@ import type { TreeRow } from './resource-tree'
 import { deleteTreeRow, moveTreeRow } from './chat-space-api'
 import { ChatSpaceShell } from './ChatSpaceShell'
 
-const id = (n: number) => `10000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+const id = String
+const clientId = (n: number) => `10000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const spaceId = id(2), groupId = id(10), architectureId = id(30), architectureThreadId = id(31)
 const space: ChatSpaceDTO = { id: spaceId, title: 'Studio', version: '0', treeVersion: '1' }
 const tree: ChatSpaceTreeDTO = {
@@ -52,18 +53,17 @@ function setup(fetchImpl: typeof fetch = vi.fn(async () => json(tree)), search =
   const selectSpace = vi.fn()
   const renderers: Partial<PaneRenderers> = {
     thread: ({ target, openBeside }) => <div data-testid={`thread-${target.threadId}`}>Thread view
-      <button type="button" onClick={() => openBeside({ kind: 'vscode', environmentId: id(40), viewId: id(42) })}>Open VS Code beside</button>
+      <button type="button" onClick={() => openBeside({ kind: 'vscode', environmentId: id(40), viewId: clientId(42) })}>Open VS Code beside</button>
     </div>,
     vscode: ({ target }) => <div data-testid={`vscode-${target.viewId}`}>VS Code view</div>,
   }
   const shell = (current: ChatSpaceDTO) => <QueryClientProvider client={query}><ApplicationEventProvider channelFactory={sockets.factory}><MemoryRouter>
     <ChatSpaceShell userId={id(1)} space={current} spaces={spaces} selectSpace={selectSpace}
       goToSettings={vi.fn()} renderers={renderers} account={() => null} status={() => null} closeView={async () => true}
-      environments={({ open, paneLocation }) => <>
-        <button type="button" onClick={() => open({ kind: 'vscode', environmentId: id(40), viewId: id(41) })}>Open VS Code</button>
-        <button type="button" onClick={() => open({ kind: 'vscode', environmentId: id(40), viewId: id(42) })}>Open another VS Code</button>
-        <button type="button" onClick={() => open({ kind: 'vscode', environmentId: id(40), viewId: id(42) })}>Open existing VS Code</button>
-        <output aria-label="Existing VS Code location">{paneLocation(id(40), id(42)) ?? 'none'}</output>
+      environments={({ open }) => <>
+        <button type="button" onClick={() => open({ kind: 'vscode', environmentId: id(40), viewId: clientId(41) })}>Open VS Code</button>
+        <button type="button" onClick={() => open({ kind: 'vscode', environmentId: id(40), viewId: clientId(42) })}>Open another VS Code</button>
+        <button type="button" onClick={() => open({ kind: 'vscode', environmentId: id(40), viewId: clientId(42) })}>Open existing VS Code</button>
       </>}
       wrapPanes={content => content} link={{ search, consume }} />
   </MemoryRouter></ApplicationEventProvider></QueryClientProvider>
@@ -72,7 +72,7 @@ function setup(fetchImpl: typeof fetch = vi.fn(async () => json(tree)), search =
   const socket = sockets.latest!
   act(() => {
     socket.open()
-    socket.emitServer({ type: 'connected', eventNodeId: id(8), connectionId: id(9), heartbeatIntervalMillis: '60000' })
+    socket.emitServer({ type: 'connected', eventNodeId: clientId(8), connectionId: clientId(9), heartbeatIntervalMillis: '60000' })
     socket.emitServer({ type: 'subscribed', resource: { kind: 'chat-space', id: spaceId }, cursor: '0' })
     socket.emitServer({ type: 'subscribed', resource: { kind: 'chat-space-tree', id: spaceId }, cursor: snapshot.treeVersion })
     socket.emitServer({ type: 'event', resource: { kind: 'chat-space-tree', id: spaceId }, name: 'snapshot', cursor: snapshot.treeVersion, data: snapshot })
@@ -84,7 +84,7 @@ function setup(fetchImpl: typeof fetch = vi.fn(async () => json(tree)), search =
 }
 
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
-beforeEach(() => { localStorage.clear(); setLocale('en-US') })
+beforeEach(() => { localStorage.clear(); sessionStorage.clear(); setLocale('en-US') })
 
 describe('ChatSpaceShell with ChatSpace data', () => {
   it.each(['F2', 'Delete', 'ContextMenu'])('revokes open directory actions on archive (%s) without blocking navigation', async key => {
@@ -152,8 +152,8 @@ describe('ChatSpaceShell with ChatSpace data', () => {
   it('validates persisted empty, Thread, and VS Code pane target shapes', () => {
     // Unbound panes hold no draft identity; session creation uses the dialog instead.
     expect(isPaneTarget({ kind: 'empty' })).toBe(true)
-    expect(isPaneTarget({ kind: 'draft', draftId: id(43) })).toBe(false)
-    expect(isPaneTarget({ kind: 'vscode', environmentId: id(40), viewId: id(41) })).toBe(true)
+    expect(isPaneTarget({ kind: 'draft', draftId: clientId(43) })).toBe(false)
+    expect(isPaneTarget({ kind: 'vscode', environmentId: id(40), viewId: clientId(41) })).toBe(true)
     expect(isPaneTarget({ kind: 'thread', threadId: id(42) })).toBe(true)
     expect(isPaneTarget({ kind: 'thread', threadId: 'invalid' })).toBe(false)
   })
@@ -306,7 +306,7 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     fireEvent.click(within(directory).getByRole('treeitem', { name: 'Design' }))
     expect(await screen.findByTestId(`thread-${architectureThreadId}`)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Open VS Code beside' }))
-    expect(await screen.findByTestId(`vscode-${id(42)}`)).toBeInTheDocument()
+    expect(await screen.findByTestId(`vscode-${clientId(42)}`)).toBeInTheDocument()
     expect(screen.getByTestId(`thread-${architectureThreadId}`)).toBeInTheDocument()
   })
 
@@ -317,17 +317,14 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     fireEvent.click(within(directory).getByRole('treeitem', { name: 'Design' }))
     const threadPane = await screen.findByTestId(`thread-${architectureThreadId}`)
     fireEvent.click(screen.getByRole('button', { name: 'Open VS Code beside' }))
-    expect(await screen.findByTestId(`vscode-${id(42)}`)).toBeInTheDocument()
+    expect(await screen.findByTestId(`vscode-${clientId(42)}`)).toBeInTheDocument()
     fireEvent.pointerDown(threadPane)
 
     fireEvent.click(screen.getByRole('tab', { name: 'Environments' }))
-    const location = await screen.findByRole('status', { name: 'Existing VS Code location' })
-    expect(location).toHaveTextContent('other')
 
     fireEvent.click(screen.getByRole('button', { name: 'Open existing VS Code' }))
-    expect(location).toHaveTextContent('current')
     expect(document.querySelector('dialog.ws-pane-picker')).toBeNull()
-    expect(screen.getAllByTestId(`vscode-${id(42)}`)).toHaveLength(1)
+    expect(screen.getAllByTestId(`vscode-${clientId(42)}`)).toHaveLength(1)
     expect(screen.getByTestId(`thread-${architectureThreadId}`)).toBeInTheDocument()
   })
 
@@ -335,14 +332,14 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     setup()
     fireEvent.click(await screen.findByRole('tab', { name: 'Environments' }))
     fireEvent.click(screen.getByRole('button', { name: 'Open VS Code' }))
-    const first = await screen.findByTestId(`vscode-${id(41)}`)
+    const first = await screen.findByTestId(`vscode-${clientId(41)}`)
     const firstPane = first.closest<HTMLElement>('section[data-pane-id]')!
     fireEvent.click(within(firstPane).getByRole('button', { name: 'Split right' }))
     const emptyPane = document.querySelector<HTMLElement>('section[data-pane-active]')!
     expect(emptyPane.querySelector('.ws-empty-pane')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Open another VS Code' }))
-    const second = await screen.findByTestId(`vscode-${id(42)}`)
+    const second = await screen.findByTestId(`vscode-${clientId(42)}`)
     expect(first).toBeInTheDocument()
     expect(second.closest('section[data-pane-id]')).toHaveAttribute('data-pane-active', 'true')
     expect(first.closest('section[data-pane-id]')).not.toHaveAttribute('data-pane-active')
@@ -353,14 +350,14 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     setup()
     fireEvent.click(await screen.findByRole('tab', { name: 'Environments' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Open VS Code' }))
-    expect(await screen.findByTestId(`vscode-${id(41)}`)).toBeInTheDocument()
+    expect(await screen.findByTestId(`vscode-${clientId(41)}`)).toBeInTheDocument()
   })
 
   // Exercise restoration via the shell's storage boundary, not just the pane target decoder.
   it('restores a saved Thread pane and resolves its title by Thread ID', async () => {
-    const paneId = id(34)
-    localStorage.setItem(`chat-space-panes:${JSON.stringify([id(1), spaceId])}`, JSON.stringify({
-      version: 1, layout: { paneId }, focusedPaneId: paneId,
+    const paneId = clientId(34)
+    sessionStorage.setItem(`chat-space-panes:${JSON.stringify([id(1), spaceId])}`, JSON.stringify({
+      version: 2, layout: { paneId }, focusedPaneId: paneId,
       bindings: { [paneId]: { kind: 'thread', threadId: reviewThreadId } },
     }))
     setup(undefined, '', undefined, publicThreadsTree)
@@ -368,11 +365,24 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     expect(screen.getByRole('banner', { name: 'Review' })).toBeVisible()
   })
 
+  it('restores one IDE renderer for a duplicated view ID and retains the focused slot', async () => {
+    const first = clientId(34)
+    const focused = clientId(35)
+    const target = { kind: 'vscode', environmentId: id(40), viewId: id(41) }
+    sessionStorage.setItem(`chat-space-panes:${JSON.stringify([id(1), spaceId])}`, JSON.stringify({
+      version: 2, layout: { splitId: clientId(36), axis: 'X', ratio: 0.5, first: { paneId: first }, second: { paneId: focused } },
+      focusedPaneId: focused, bindings: { [first]: target, [focused]: target },
+    }))
+    setup()
+    expect((await screen.findByTestId(`vscode-${id(41)}`)).closest('[data-pane-id]')).toHaveAttribute('data-pane-id', focused)
+    expect(screen.getAllByTestId(`vscode-${id(41)}`)).toHaveLength(1)
+  })
+
   // A stale binding keeps its slot and uses an unavailable header instead of a generic title.
   it('renders an unavailable pane for a saved Thread absent from this space', async () => {
-    const paneId = id(34)
-    localStorage.setItem(`chat-space-panes:${JSON.stringify([id(1), spaceId])}`, JSON.stringify({
-      version: 1, layout: { paneId }, focusedPaneId: paneId,
+    const paneId = clientId(34)
+    sessionStorage.setItem(`chat-space-panes:${JSON.stringify([id(1), spaceId])}`, JSON.stringify({
+      version: 2, layout: { paneId }, focusedPaneId: paneId,
       bindings: { [paneId]: { kind: 'thread', threadId: reviewThreadId } },
     }))
     setup()
@@ -641,6 +651,55 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     }
   })
 
+  it.each([
+    ['unrelated', null],
+    ['source removed', 'the dragged item is no longer available'],
+    ['source moved', 'the dragged item has already moved'],
+    ['target removed', 'the drop target is no longer available'],
+    ['target moved', 'the drop target has moved'],
+    ['reordered', 'the order around the dragged item or drop target changed'],
+  ] as const)('revalidates a marked drop after a %s snapshot', async (change, message) => {
+    const fetchMock = vi.fn<typeof fetch>(async () => json({ treeVersion: '3' }))
+    const { publishSnapshot } = setup(fetchMock, '', [space], publicThreadsTree)
+    const directory = await screen.findByRole('tree')
+    const source = within(directory).getByRole('treeitem', { name: 'Planning' })
+    const target = within(directory).getByRole('treeitem', { name: 'Architecture' })
+    let hit: HTMLElement = target
+    const hitTest = Object.getOwnPropertyDescriptor(document, 'elementFromPoint')
+    Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: () => hit })
+    const drag = (element: HTMLElement, type: string) => fireEvent(element, Object.assign(new Event(type, { bubbles: true, cancelable: true }), {
+      clientX: 10, clientY: 10, dataTransfer: { setData: vi.fn() },
+    }))
+    try {
+      vi.spyOn(target, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 200, 40))
+      drag(source, 'dragstart')
+      drag(target, 'dragover')
+      expect(target).toHaveAttribute('data-tree-drop', 'before')
+      publishSnapshot({ ...publicThreadsTree, treeVersion: '2',
+        groups: [...tree.groups, { id: id(88), name: 'Added folder', parentId: null, position: 1 }],
+        sessions: publicThreadsTree.sessions.filter(item => !(change === 'source removed' && item.id === sessionId)
+          && !(change === 'target removed' && item.id === architectureId)).map(item =>
+          (change === 'source moved' && item.id === sessionId) || (change === 'target moved' && item.id === architectureId)
+            ? { ...item, groupId: null } : change === 'reordered' ? { ...item, position: 1 - item.position } : item),
+      })
+      hit = await within(directory).findByRole('treeitem', { name: 'Added folder' })
+      vi.spyOn(hit, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 200, 40))
+      if (message) {
+        expect(await screen.findByRole('dialog', { name: `Move canceled: ${message}.` })).toBeInTheDocument()
+        expect(source).not.toHaveAttribute('data-tree-dragging')
+      } else expect(target).toHaveAttribute('data-tree-drop', 'before')
+      drag(hit, 'drop')
+      if (message) expect(fetchMock).not.toHaveBeenCalled()
+      else {
+        expect(fetchMock).toHaveBeenCalledTimes(1)
+        expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({ groupId, position: 0, expectedTreeVersion: '2' })
+      }
+    } finally {
+      if (hitTest) Object.defineProperty(document, 'elementFromPoint', hitTest)
+      else Reflect.deleteProperty(document, 'elementFromPoint')
+    }
+  })
+
   it('keeps ChatSpace metadata events separate from the pushed directory tree', () => {
     const fetchMock = vi.fn(async () => json(tree))
     const { sockets, query } = setup(fetchMock)
@@ -741,10 +800,10 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     expect(patchVersions).toEqual(['1', '2'])
   })
 
-  // 意图：冲突后同一目标已被改名或删除时不重试；已是所需名称则直接完成。
+  // 冲突后同一目标已被改名或删除时不重试；已是所需名称则在弹窗内说明。
   it.each([
     { currentName: 'Other', message: 'This item was renamed to “Other”.' },
-    { currentName: null, message: 'Resource unavailable' },
+    { currentName: null, message: 'This item is no longer available. You can still copy your draft.' },
     { currentName: 'Recovered', message: null },
   ])('does not retry after a conflict when the target name is $currentName', async ({ currentName, message }) => {
     const latest: ChatSpaceTreeDTO = currentName === null
@@ -766,16 +825,15 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
 
     if (message) expect(await within(dialog).findByRole('alert')).toHaveTextContent(message)
-    else await waitFor(() => expect(dialog).not.toBeInTheDocument())
+    else expect(await within(dialog).findByRole('status')).toHaveTextContent('The current name is already “Recovered”.')
     expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'PATCH')).toHaveLength(1)
     if (currentName === null) {
       expect(sockets.latest!.sent).toContainEqual({ type: 'unsubscribe', resource: { kind: 'chat-space-tree', id: spaceId } })
     }
   })
 
-  // 意图：弹窗打开期间收到实时改名，提交时显示当前名称且不发出 PATCH。
-  it('does not PATCH when realtime renames the target before submission', async () => {
-    const fetchMock = vi.fn<typeof fetch>(async () => json({}, 404))
+  it.each(['use', 'keep'])('requires a choice to %s the draft after a live rename', async choice => {
+    const fetchMock = vi.fn<typeof fetch>(async () => json({ treeVersion: '3' }))
     const { publishSnapshot } = setup(fetchMock)
     const directory = await screen.findByRole('tree', { name: 'Directory' })
 
@@ -784,18 +842,89 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     fireEvent.change(within(dialog).getByRole('textbox', { name: 'Name' }), { target: { value: 'Recovered' } })
     publishSnapshot({ ...tree, treeVersion: '2', sessions: [{ ...tree.sessions[0]!, title: 'Other' }] })
     expect(await within(directory).findByRole('treeitem', { name: 'Other' })).toBeInTheDocument()
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
-
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('This item was renamed to “Other”.')
+    const save = within(dialog).getByRole('button', { name: 'Save' })
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('This item was renamed to “Other”.')
+    expect(save).toBeDisabled()
     expect(fetchMock).not.toHaveBeenCalled()
+    fireEvent.click(within(dialog).getByRole('button', { name: choice === 'keep' ? 'Keep my draft' : 'Use current name' }))
+    expect(within(dialog).getByRole('textbox')).toHaveValue(choice === 'keep' ? 'Recovered' : 'Other')
+    fireEvent.click(save)
+    await waitFor(() => expect(dialog).not.toBeInTheDocument())
+    if (choice === 'keep') {
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({ title: 'Recovered', expectedTreeVersion: '2' })
+    } else expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it.each(['unrelated', 'moved', 'removed'])('preserves the composing rename draft through a %s snapshot', async change => {
+    const fetchMock = vi.fn<typeof fetch>(async () => json({ treeVersion: '3' }))
+    const { publishSnapshot } = setup(fetchMock)
+    const directory = await screen.findByRole('tree')
+    fireEvent.keyDown(within(directory).getByRole('treeitem', { name: 'Architecture' }), { key: 'F2' })
+    const dialog = screen.getByRole('dialog', { name: 'Rename Architecture' })
+    const input = within(dialog).getByRole<HTMLInputElement>('textbox')
+    const save = within(dialog).getByRole('button', { name: 'Save' })
+    fireEvent.compositionStart(input)
+    fireEvent.input(input, { target: { value: '中文名称草稿' } })
+    input.setSelectionRange(1, 4)
+    publishSnapshot({ ...tree, treeVersion: '2', groups: [{ ...tree.groups[0]!, name: 'Updated folder' }],
+      sessions: change === 'removed' ? [] : [{ ...tree.sessions[0]!, groupId: change === 'moved' ? null : groupId }],
+    })
+    await within(directory).findByRole('treeitem', { name: 'Updated folder' })
+    expect(within(dialog).getByRole('textbox')).toBe(input)
+    expect(input).toHaveValue('中文名称草稿')
+    expect(input).toHaveFocus()
+    expect([input.selectionStart, input.selectionEnd]).toEqual([1, 4])
+    expect(save).toBeDisabled()
+    fireEvent.compositionEnd(input)
+    if (change === 'removed') {
+      expect(within(dialog).getByRole('alert')).toHaveTextContent('You can still copy your draft.')
+      expect(input).toHaveAttribute('readonly')
+      expect(save).toBeDisabled()
+      expect(fetchMock).not.toHaveBeenCalled()
+    } else {
+      expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument()
+      fireEvent.click(save)
+      await waitFor(() => expect(dialog).not.toBeInTheDocument())
+      expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({ title: '中文名称草稿', expectedTreeVersion: '2' })
+    }
+  })
+
+  it.each(['unrelated', 'moved', 'removed', 'contents'])('keeps deletion confirmation precise after a %s change', async change => {
+    const fetchMock = vi.fn<typeof fetch>(async () => json({ treeVersion: '3' }))
+    const { publishSnapshot } = setup(fetchMock)
+    const directory = await screen.findByRole('tree')
+    fireEvent.keyDown(within(directory).getByRole('treeitem', { name: 'Architecture' }), { key: 'Delete' })
+    const dialog = screen.getByRole('alertdialog', { name: 'Delete Architecture?' })
+    publishSnapshot({ ...tree, treeVersion: '2', groups: [{ ...tree.groups[0]!, name: 'Updated folder' }],
+      sessions: change === 'removed' ? [] : [{ ...tree.sessions[0]!, groupId: change === 'moved' ? null : groupId,
+        threads: change === 'contents' ? [] : tree.sessions[0]!.threads }],
+    })
+    await within(directory).findByRole('treeitem', { name: 'Updated folder' })
+    expect(screen.getByRole('alertdialog')).toBe(dialog)
+    if (change === 'removed') {
+      expect(within(dialog).getByRole('alert')).toHaveTextContent('This item is no longer available.')
+      expect(within(dialog).getByRole('button', { name: 'Confirm' })).toBeDisabled()
+      expect(fetchMock).not.toHaveBeenCalled()
+      return
+    }
+    if (change !== 'unrelated') {
+      expect(within(dialog).getByRole('alert')).toHaveTextContent(change === 'moved' ? 'This item has moved' : 'contents affected by this deletion have changed')
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Review changes' }))
+      expect(fetchMock).not.toHaveBeenCalled()
+    } else expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }))
+    await waitFor(() => expect(dialog).not.toBeInTheDocument())
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(`/api/chat-spaces/${spaceId}/sessions/${architectureId}?expectedTreeVersion=2`,
+      expect.objectContaining({ method: 'DELETE' }))
   })
 
   // 意图：验证空窗格不渲染「浏览目录」按钮，且在分屏 B 选择与窗格 A 相同的 Thread 时保留窗格 A 不变。
   it('hides Browse directory on empty panes and allows opening the same Thread in two panes', async () => {
-    const first = id(71), second = id(72)
-    localStorage.setItem(`chat-space-panes:${JSON.stringify([id(1), spaceId])}`, JSON.stringify({
-      version: 1,
-      layout: { splitId: id(73), axis: 'X', ratio: 0.5, first: { paneId: first }, second: { paneId: second } },
+    const first = clientId(71), second = clientId(72)
+    sessionStorage.setItem(`chat-space-panes:${JSON.stringify([id(1), spaceId])}`, JSON.stringify({
+      version: 2,
+      layout: { splitId: clientId(73), axis: 'X', ratio: 0.5, first: { paneId: first }, second: { paneId: second } },
       focusedPaneId: second,
       bindings: { [first]: { kind: 'thread', threadId: initialThreadId }, [second]: { kind: 'empty' } },
     }))

@@ -98,6 +98,7 @@ class DaemonWebSocketEndpointTest {
   void setUp() throws Exception {
     var keyPair = KeyPairGenerator.getInstance("X25519").generateKeyPair();
     StudioNoiseKeys noiseKeys = mock(StudioNoiseKeys.class);
+    when(noiseKeys.deploymentId()).thenReturn(UUID.randomUUID());
     when(noiseKeys.privateKey()).thenReturn(keyPair.getPrivate());
     studioPublicKey = Base64.getEncoder().encodeToString(rawX25519PublicKey(keyPair.getPublic()));
 
@@ -125,7 +126,8 @@ class DaemonWebSocketEndpointTest {
             configExecutor,
             receiptLookup,
             Clock.systemUTC(),
-            null);
+            null,
+            (execution, control, environment) -> false);
 
     timers = Executors.newSingleThreadScheduledExecutor();
     controller =

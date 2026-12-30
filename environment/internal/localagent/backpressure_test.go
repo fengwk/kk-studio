@@ -12,7 +12,6 @@ import (
 
 	"github.com/fengwk/kk-studio/environment/internal/executionipc"
 	p "github.com/fengwk/kk-studio/environment/internal/protocol"
-	"github.com/fengwk/kk-studio/environment/internal/uuid"
 )
 
 // The fake clock only advances while the producer waits, so slow disks cannot look like a second wait.
@@ -23,8 +22,8 @@ func TestOfflineBackpressureWaitsOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer func() { s.StopAdmission(); s.Wait() }()
-		id := uuid.New()
-		r := &journalRecord{Authorization: &p.LocalLaunchAuthorization{ControlId: "66666666-6666-4666-8666-666666666666", ExecutionId: uuid.New()}, State: running, Epoch: "epoch", Requests: map[string]requestReceipt{}, Expires: time.Now().Add(journalWindow)}
+		id := nextTestID()
+		r := &journalRecord{Authorization: &p.LocalLaunchAuthorization{ControlId: nextTestID(), ExecutionId: nextTestID()}, State: running, Epoch: "epoch", Requests: map[string]requestReceipt{}, Expires: time.Now().Add(journalWindow)}
 		s.records[id] = r
 		raw := json.RawMessage(`{"type":"text","text":"` + strings.Repeat("x", bodyBudget/2) + `"}`)
 		start := time.Now()
@@ -56,8 +55,8 @@ func TestSustainedFrames(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer func() { s.StopAdmission(); s.Wait() }()
-			id, execution := uuid.New(), uuid.New()
-			r := &journalRecord{Authorization: &p.LocalLaunchAuthorization{ControlId: "66666666-6666-4666-8666-666666666666", ExecutionId: execution}, State: running, Epoch: "epoch", Requests: map[string]requestReceipt{}, Expires: time.Now().Add(journalWindow)}
+			id, execution := nextTestID(), nextTestID()
+			r := &journalRecord{Authorization: &p.LocalLaunchAuthorization{ControlId: nextTestID(), ExecutionId: execution}, State: running, Epoch: "epoch", Requests: map[string]requestReceipt{}, Expires: time.Now().Add(journalWindow)}
 			s.records[id] = r
 			sub, err := s.Subscribe(&p.AgentTurnOpen{RunId: id, ExecutionId: execution, StreamEpoch: "epoch"})
 			if err != nil {
@@ -94,7 +93,7 @@ func TestSustainedFrames(t *testing.T) {
 				if !r.backpressureUsed || r.backpressureAck != 0 {
 					t.Fatal("expected one offline stall")
 				}
-				out := &p.LocalTurnResult{RunId: id}
+				out := &p.LocalTurnResult{RunId: proto.Int64(id)}
 				s.snapshot(out, r)
 				if out.History != trimmed || out.Terminal == nil {
 					t.Fatal("missing trimmed history or terminal")
@@ -147,11 +146,11 @@ func TestConcurrentJournalSubscriptionAndControl(t *testing.T) {
 		}
 	}()
 	for i := uint64(2); i < 102; i++ {
-		runtime.service.observe(tr.start.RunId, tr.stream.record, Event{Type: "text", StreamEpoch: tr.epoch, Seq: i, Raw: json.RawMessage(`{"type":"text","text":"content"}`)})
+		runtime.service.observe(tr.start.GetRunId(), tr.stream.record, Event{Type: "text", StreamEpoch: tr.epoch, Seq: i, Raw: json.RawMessage(`{"type":"text","text":"content"}`)})
 		if _, err := tr.stream.Next(runtime.ctx, i-1); err != nil {
 			t.Fatal(err)
 		}
-		if err := tr.stream.Ack(&p.AgentTurnAck{RunId: tr.start.RunId, StreamEpoch: tr.epoch, CommittedCursor: i}, i); err != nil {
+		if err := tr.stream.Ack(&p.AgentTurnAck{RunId: tr.start.GetRunId(), StreamEpoch: tr.epoch, CommittedCursor: i}, i); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -164,8 +163,8 @@ func TestSubagentContentYieldsToConversationEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { s.StopAdmission(); s.Wait() }()
-	id := uuid.New()
-	r := &journalRecord{Authorization: &p.LocalLaunchAuthorization{ControlId: uuid.New(), ExecutionId: uuid.New()}, State: running, Epoch: "epoch", Requests: map[string]requestReceipt{}, Expires: time.Now().Add(journalWindow)}
+	id := nextTestID()
+	r := &journalRecord{Authorization: &p.LocalLaunchAuthorization{ControlId: nextTestID(), ExecutionId: nextTestID()}, State: running, Epoch: "epoch", Requests: map[string]requestReceipt{}, Expires: time.Now().Add(journalWindow)}
 	s.records[id] = r
 	observe := func(kind, fields string) {
 		raw := json.RawMessage(fmt.Sprintf(`{"type":%q,"streamEpoch":"epoch","seq":%d,%s}`, kind, r.Last+1, fields))

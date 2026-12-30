@@ -36,7 +36,6 @@ import fun.fengwk.kkstudio.harness.tool.ToolResult;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * 工具人工控制：接受 {@code ask_user} 回答，并决策一次必需的 Tool approval。
@@ -124,8 +123,8 @@ final class ToolInputControl {
   ToolInvocation decideApproval(TurnToolApprovalCommand command) {
     Objects.requireNonNull(command, "command");
     ToolApprovalCommand approval = command.approval();
-    UUID actorId = command.actorId();
-    UUID controlId = command.controlId();
+    Long actorId = command.actorId();
+    Long controlId = command.controlId();
     return store.transaction(
         tx -> {
           ThreadState thread = lockForControl(tx, approval.threadId());
@@ -158,13 +157,13 @@ final class ToolInputControl {
         });
   }
 
-  private static ThreadState lockForControl(HarnessStore.Transaction tx, UUID threadId) {
+  private static ThreadState lockForControl(HarnessStore.Transaction tx, Long threadId) {
     ThreadTreeLocks.lockForThread(tx, threadId);
     return tx.threads().lock(threadId).orElse(null);
   }
 
   private static void requireTurnAnchor(
-      HarnessStore.Transaction tx, UUID anchorId, UUID actorId, UUID controlId) {
+      HarnessStore.Transaction tx, Long anchorId, Long actorId, Long controlId) {
     var entry = tx.entries().find(anchorId).orElseThrow();
     if (!(entry.payload() instanceof TurnStartPayload start)
         || start.identity() == null
@@ -230,7 +229,7 @@ final class ToolInputControl {
    * 持久化不变量被破坏，绝不猜测问卷。
    */
   private static HumanInputQuestionnaire materializedQuestionnaire(
-      HarnessStore.Transaction tx, UUID assistantEntryId, String toolCallId) {
+      HarnessStore.Transaction tx, Long assistantEntryId, String toolCallId) {
     Entry assistant =
         tx.entries()
             .find(assistantEntryId)
@@ -334,7 +333,7 @@ final class ToolInputControl {
       HarnessStore.Transaction tx,
       ToolInvocation probe,
       ToolApprovalCommand command,
-      UUID actorId) {
+      Long actorId) {
     ToolInvocation tool =
         tx.tools()
             .lock(probe.id())
@@ -379,7 +378,7 @@ final class ToolInputControl {
       ThreadState thread,
       ToolInvocation probe,
       ToolApprovalCommand command,
-      UUID actorId) {
+      Long actorId) {
     LockedThreadContext locked = ThreadContextLock.loadTools(tx, thread);
     if (!(locked.context() instanceof ThreadContext.ToolActive active)) {
       throw approvalNotApplicable(

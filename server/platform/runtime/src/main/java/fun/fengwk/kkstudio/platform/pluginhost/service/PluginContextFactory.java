@@ -8,7 +8,6 @@ import fun.fengwk.kkstudio.platform.plugin.PluginCredentialStore;
 import fun.fengwk.kkstudio.platform.plugin.PluginResourceGateway;
 
 import java.util.Objects;
-import java.util.UUID;
 
 /** 按 pluginId 装配 scoped {@link PluginContext}：凭据访问只看得到本插件。 */
 public final class PluginContextFactory {
@@ -22,7 +21,7 @@ public final class PluginContextFactory {
     this.resourceGateway = Objects.requireNonNull(resourceGateway, "resourceGateway");
   }
 
-  public PluginContext create(UUID ownerUserId, Plugin plugin, PluginConfig config) {
+  public PluginContext create(Long ownerUserId, Plugin plugin, PluginConfig config) {
     return create(credentialStore.scope(ownerUserId, plugin, config));
   }
 

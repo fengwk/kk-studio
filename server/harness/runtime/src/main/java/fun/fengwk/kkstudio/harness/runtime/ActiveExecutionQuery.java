@@ -17,21 +17,20 @@ import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 
 /** Resolves a live host command source; current product permissions are checked by the caller. */
 public final class ActiveExecutionQuery {
   private ActiveExecutionQuery() {}
 
   public static Optional<ActiveExecution> find(
-      HarnessStore.Transaction tx, UUID executionId, DriverRegistry drivers) {
+      HarnessStore.Transaction tx, Long executionId, DriverRegistry drivers) {
     var source = tx.exits().find(executionId).orElse(null);
     if (!live(source)) {
       return Optional.empty();
     }
     boolean local = source.kind() == ExecutionExitKind.LOCAL_EXECUTION;
     boolean job = source.kind() == ExecutionExitKind.JOB;
-    UUID startId =
+    Long startId =
         local ? source.turnStartEntryId() : job ? jobStart(tx, source) : shellStart(tx, source);
     if (startId == null) {
       return Optional.empty();
@@ -93,7 +92,7 @@ public final class ActiveExecutionQuery {
     if (thread.id().equals(root.id())) {
       return thread.sessionId().equals(root.sessionId());
     }
-    List<UUID> ids = tx.threads().findAncestorChain(thread.id());
+    List<Long> ids = tx.threads().findAncestorChain(thread.id());
     if (ids.size() < 2 || !ids.getFirst().equals(thread.id()) || !ids.getLast().equals(root.id())) {
       return false;
     }
@@ -122,7 +121,7 @@ public final class ActiveExecutionQuery {
     return true;
   }
 
-  private static UUID jobStart(HarnessStore.Transaction tx, ExecutionExitFact source) {
+  private static Long jobStart(HarnessStore.Transaction tx, ExecutionExitFact source) {
     return tx.shellJobs()
         .find(source.executionId())
         .filter(
@@ -135,7 +134,7 @@ public final class ActiveExecutionQuery {
         .orElse(null);
   }
 
-  private static UUID shellStart(HarnessStore.Transaction tx, ExecutionExitFact source) {
+  private static Long shellStart(HarnessStore.Transaction tx, ExecutionExitFact source) {
     if (source.kind() != ExecutionExitKind.REMOTE) {
       return null;
     }

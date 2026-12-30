@@ -11,14 +11,14 @@ import java.util.function.Supplier;
 /** 把宿主唯一的 {@link PluginCredentialStore} 收窄成单个 Plugin 的访问视图：没有 pluginId 参数，拒绝别的 Plugin 的快照。 */
 public final class ScopedPluginCredentialAccess implements PluginCredentialAccess {
 
-  private final UUID ownerUserId;
+  private final Long ownerUserId;
   private final String pluginId;
   private final UUID generation;
   private final PluginCredentialStore store;
   private final Supplier<PluginCredentialSnapshot> resolve;
 
   public ScopedPluginCredentialAccess(
-      UUID ownerUserId,
+      Long ownerUserId,
       String pluginId,
       UUID generation,
       PluginCredentialStore store,

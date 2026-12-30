@@ -162,9 +162,6 @@ final class IdeMuxHttpServletRequest extends HttpServletRequestWrapper {
         return entry.getValue();
       }
     }
-    if ("transfer-encoding".equalsIgnoreCase(name)) {
-      return List.of("chunked");
-    }
     return List.of();
   }
 
@@ -189,6 +186,17 @@ final class IdeMuxHttpServletRequest extends HttpServletRequestWrapper {
       }
     }
     return new Cookie[0];
+  }
+
+  // Mux carries no HTTP length; its output FIN delimits even an empty body.
+  @Override
+  public int getContentLength() {
+    return -1;
+  }
+
+  @Override
+  public long getContentLengthLong() {
+    return -1L;
   }
 
   @Override

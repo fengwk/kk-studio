@@ -1,8 +1,7 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { EnvironmentList } from './EnvironmentList'
-import { useIdeWorkspace } from './ide-workspace-context'
-import { listEnvironmentIdeViews } from './ide-views-inventory'
+import { useOptionalIdeWorkspace } from './ide-workspace-context'
 import type { ChatSpaceEnvironmentDTO } from '@/shared/api/generated/contracts'
 
 const connectionRoutes = vi.hoisted(() => {
@@ -19,40 +18,43 @@ const connectionRoutes = vi.hoisted(() => {
 })
 
 vi.mock('@/platform/mux/daemon-connections', () => ({ daemonConnections: connectionRoutes }))
-vi.mock('./ide-workspace-context', () => ({ useIdeWorkspace: vi.fn() }))
-vi.mock('./ide-views-inventory', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('./ide-views-inventory')>()
-  return {
-    ...actual,
-    listEnvironmentIdeViews: vi.fn(),
-  }
-})
+vi.mock('./ide-workspace-context', () => ({ useOptionalIdeWorkspace: vi.fn() }))
 
 const environment = (overrides: Partial<ChatSpaceEnvironmentDTO> = {}): ChatSpaceEnvironmentDTO => ({
-  id: 'env-1', name: 'Dev', status: 'READY', ownerId: 'me', sharedInSpace: false, capabilities: [], ...overrides,
+  id: 'a1000000-0000-4000-8000-000000000001', name: 'Dev', status: 'READY', ownerId: 'me', sharedInSpace: false, capabilities: [], ...overrides,
 })
 
-describe('EnvironmentList', () => {
-  beforeEach(() => {
-    vi.mocked(listEnvironmentIdeViews).mockReset()
-    connectionRoutes.setRoute('Idle')
-  })
+beforeEach(() => {
+  connectionRoutes.setRoute('Idle')
+  vi.mocked(useOptionalIdeWorkspace).mockReturnValue(null)
+})
+afterEach(() => vi.restoreAllMocks())
 
-  it('shows the connection route and opens a resolved target when the server says ready after the client deadline', () => {
-    const target = { kind: 'vscode', environmentId: 'env-1', viewId: 'view-1' } as const
-    const resolveTarget = vi.fn(() => target)
-    vi.mocked(useIdeWorkspace).mockReturnValue({ resolveTarget } as never)
+describe('EnvironmentList', () => {
+  it('opens independent targets and passes only the environment in an opener-free browser tab', () => {
+    const env = environment({ statusExpiresAt: 1 })
+    const target = { kind: 'vscode', environmentId: env.id, viewId: 'view-1' } as const
+    const second = { ...target, viewId: 'view-2' } as const
+    const resolveTarget = vi.fn().mockReturnValueOnce(target).mockReturnValueOnce(second)
+    vi.mocked(useOptionalIdeWorkspace).mockReturnValue({ environments: [env], resolveTarget } as never)
     const open = vi.fn()
-    render(<EnvironmentList userId="me" environments={[environment({ statusExpiresAt: 1 })]} open={open} />)
+    const openWindow = vi.spyOn(window, 'open').mockImplementation(() => null)
+    render(<EnvironmentList spaceId="space" userId="me" environments={[env]} open={open} />)
     expect(screen.getByText('连接 · 空闲')).toBeVisible()
     const button = screen.getByRole('button', { name: '在 Dev 打开 VS Code' })
     fireEvent.click(button)
-    expect(resolveTarget).toHaveBeenCalledWith('env-1')
     expect(open).toHaveBeenCalledWith(target, button)
+    const beside = screen.getByRole('button', { name: '在新窗格打开' })
+    fireEvent.click(beside)
+    expect(open).toHaveBeenLastCalledWith(second, beside, 'beside')
+    fireEvent.click(screen.getByRole('button', { name: '在新浏览器标签页打开' }))
+    expect(openWindow).toHaveBeenCalledWith(`/spaces/space#ide=${env.id}`, '_blank', 'noopener,noreferrer')
+    expect(resolveTarget.mock.calls).toEqual([[env.id, undefined], [env.id, undefined]])
+    expect(screen.queryByRole('button', { name: 'IDE 窗口' })).toBeNull()
   })
 
   it('shows and updates the environment connection route', async () => {
-    render(<EnvironmentList userId="me" environments={[environment()]} open={vi.fn()} />)
+    render(<EnvironmentList spaceId="space" userId="me" environments={[environment()]} />)
     expect(screen.getByText('连接 · 空闲')).toBeVisible()
     connectionRoutes.setRoute('Connecting')
     expect(await screen.findByText('连接 · 连接中')).toBeVisible()
@@ -61,58 +63,15 @@ describe('EnvironmentList', () => {
   })
 
   it('shows a shared warning spinner while the environment is connecting', () => {
-    render(<EnvironmentList userId="me" environments={[environment({ status: 'CONNECTING' })]} open={vi.fn()} />)
+    render(<EnvironmentList spaceId="space" userId="me" environments={[environment({ status: 'CONNECTING' })]} open={vi.fn()} />)
     const status = screen.getByRole('img', { name: '连接中' })
     expect(status).toHaveClass('ui-list-row-running')
     expect(status.querySelector('.ui-loading-spinner-icon')).toBeInTheDocument()
   })
 
   it('shows no connection route when the environment is offline', () => {
-    render(<EnvironmentList userId="me" environments={[environment({ status: 'OFFLINE' })]} open={vi.fn()} />)
+    render(<EnvironmentList spaceId="space" userId="me" environments={[environment({ status: 'OFFLINE' })]} open={vi.fn()} />)
     expect(screen.queryByRole('button')).toBeNull()
     expect(screen.queryByTestId('environment-connection-route')).toBeNull()
-  })
-
-  // 意图：验证挂载 EnvironmentList 不预读窗口清单；仅在点击“IDE 窗口”后读取，且恢复操作复用既有 viewId 而不新建窗口。
-  it('reads IDE views only when opened and resumes an existing view without calling resolveTarget', async () => {
-    const resolveTarget = vi.fn()
-    const open = vi.fn()
-    vi.mocked(useIdeWorkspace).mockReturnValue({
-      environments: [environment()],
-      resolveTarget,
-      views: {
-        'view-existing': {
-          environmentId: 'env-1',
-          viewId: 'view-existing',
-          mode: 'resume',
-          status: 'reconciling',
-          claimId: 'claim-1',
-          attempt: 0,
-          daemonInstanceId: 'daemon-1',
-          bindingEpoch: '2',
-          iframeLoaded: false,
-        },
-      },
-    } as never)
-    vi.mocked(listEnvironmentIdeViews).mockResolvedValueOnce([
-      { viewId: 'view-existing', directoryName: 'my-repo', state: 'OPEN', releaseDeferred: false },
-    ])
-
-    render(<EnvironmentList userId="me" environments={[environment()]} open={open} />)
-    expect(listEnvironmentIdeViews).not.toHaveBeenCalled()
-
-    const trigger = screen.getByRole('button', { name: 'IDE 窗口' })
-    fireEvent.click(trigger)
-
-    await waitFor(() => expect(listEnvironmentIdeViews).toHaveBeenCalledWith('env-1', expect.any(AbortSignal)))
-    expect(await screen.findByText('my-repo')).toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole('button', { name: '恢复' }))
-    expect(open).toHaveBeenCalledWith(
-      { kind: 'vscode', environmentId: 'env-1', viewId: 'view-existing' },
-      trigger,
-    )
-    expect(resolveTarget).not.toHaveBeenCalled()
-    expect(screen.queryByRole('dialog')).toBeNull()
   })
 })

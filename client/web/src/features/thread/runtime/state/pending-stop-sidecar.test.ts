@@ -40,9 +40,9 @@ describe('pending Stop sidecar', () => {
     const operation = {
       stopRequestId: 'stop-1',
       expectedVersion: '7',
-      requestHeadEntryId: 'head-1',
+      requestHeadEntryId: '9007199254740992',
       basisVersion: '7',
-      controlId: 'turn-1',
+      controlId: '9007199254740993',
     }
 
     storePendingStop('u-1', 'thread-1', operation, storage)
@@ -75,7 +75,7 @@ describe('pending Stop sidecar', () => {
     const base = {
       stopRequestId: 'stop-1',
       expectedVersion: '7',
-      requestHeadEntryId: 'head-1',
+      requestHeadEntryId: '9007199254740992',
       basisVersion: '7',
     }
     for (const legacy of [{ ...base, turnId: 'turn-1' }, { ...base, turnId: 'turn-1', controlId: 'control-1' }]) {

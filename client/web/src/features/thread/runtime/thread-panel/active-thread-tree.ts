@@ -1,3 +1,4 @@
+import { compareDecimal } from '@/shared/lib/decimal'
 import type { HarnessThreadTreeNodeDTO } from '@/shared/api/generated/contracts'
 
 const THREAD_OUTCOMES = ['COMPLETED', 'FAILED', 'STOPPED', 'CANCELLED'] as const
@@ -66,7 +67,7 @@ export function projectThreadTree(nodes: readonly ActiveThreadTreeNode[]) {
   for (const siblings of children.values()) {
     siblings.sort((a, b) => Number(b.status !== 'IDLE') - Number(a.status !== 'IDLE')
       || timeValue(b.updatedAt) - timeValue(a.updatedAt)
-      || a.threadId.localeCompare(b.threadId))
+      || compareDecimal(a.threadId, b.threadId))
   }
   const visible = new Set<string>()
   for (const node of unique) {

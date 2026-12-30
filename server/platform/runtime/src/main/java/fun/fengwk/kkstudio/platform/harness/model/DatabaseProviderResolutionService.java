@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.platform.harness.model;
 
 import org.springframework.stereotype.Component;
 
-import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.model.provider.ModelCallTimeoutPolicy;
 import fun.fengwk.kkstudio.harness.model.provider.ModelProviderFactory;
@@ -17,7 +16,6 @@ import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * 按当前 {@code provider} 与 {@code model} 行解析每次 Model attempt 的资源。
@@ -58,9 +56,9 @@ public final class DatabaseProviderResolutionService implements ProviderResoluti
     if (spaceAccess.revoked(turnIdentity)) {
       throw new IllegalArgumentException("turn authorization revoked");
     }
-    UUID ownerUserId = turnIdentity.agent().ownerId();
-    UUID providerId = Uuids.parseCanonical(request.model().providerRef(), "providerRef");
-    UUID modelId = Uuids.parseCanonical(request.model().modelRef(), "modelRef");
+    Long ownerUserId = turnIdentity.agent().ownerId();
+    Long providerId = request.model().providerRef();
+    Long modelId = request.model().modelRef();
     // Owner-scoped reads ensure foreign provider credentials are never loaded.
     Provider provider = providerRepository.getById(ownerUserId, providerId);
     if (provider == null) {

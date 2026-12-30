@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fengwk/kk-studio/environment/internal/config"
 	"github.com/fengwk/kk-studio/environment/internal/executionipc"
 	"github.com/fengwk/kk-studio/environment/internal/native"
 )
@@ -440,9 +439,9 @@ func TestTypeScriptProfile_TwoWorkspaceSessionsStayIsolated(t *testing.T) {
 	secondEnvironment := NewFacade(nil, PoolOptions{})
 	defer firstEnvironment.Close()
 	defer secondEnvironment.Close()
-	declaration := config.LSPServerConfig{ID: profile.ID, Command: profile.Command, Extensions: profile.Extensions, RootMarkers: profile.RootMarkers, FirstMatchMarkers: profile.FirstMatchMarkers}
+	declaration := ServerConfig{ID: profile.ID, Command: profile.Command, Extensions: profile.Extensions, RootMarkers: profile.RootMarkers, FirstMatchMarkers: profile.FirstMatchMarkers}
 	for _, facade := range []*Facade{firstEnvironment, secondEnvironment} {
-		prepared, err := facade.Prepare([]config.LSPServerConfig{declaration}, nil)
+		prepared, err := facade.Prepare([]ServerConfig{declaration}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -467,8 +466,8 @@ func TestTypeScriptProfile_TwoWorkspaceSessionsStayIsolated(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(workspace, "index.ts"), []byte("export const value = 1;"), 0600); err != nil {
 			t.Fatal(err)
 		}
-		declaration := config.LSPServerConfig{ID: profile.ID, Command: profile.Command, Extensions: profile.Extensions, RootMarkers: profile.RootMarkers, FirstMatchMarkers: profile.FirstMatchMarkers}
-		discovery, err := NewDiscovery([]config.LSPServerConfig{declaration}, ResolverOptions{})
+		declaration := ServerConfig{ID: profile.ID, Command: profile.Command, Extensions: profile.Extensions, RootMarkers: profile.RootMarkers, FirstMatchMarkers: profile.FirstMatchMarkers}
+		discovery, err := NewDiscovery([]ServerConfig{declaration}, ResolverOptions{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -526,7 +525,7 @@ func TestTypeScriptProfile_RealInstallQueryAndExit(t *testing.T) {
 			}
 		}
 	}()
-	prepared, err := facade.Prepare([]config.LSPServerConfig{profile}, nil)
+	prepared, err := facade.Prepare([]ServerConfig{profile}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

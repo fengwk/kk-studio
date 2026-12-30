@@ -3,19 +3,19 @@ package transport
 import (
 	"context"
 	"io"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/fengwk/kk-studio/environment/internal/mux"
 	"github.com/fengwk/kk-studio/environment/internal/protocol"
-	"github.com/fengwk/kk-studio/environment/internal/uuid"
 	"google.golang.org/protobuf/proto"
 )
 
 // ValidateExecStart checks the wire budget before Studio registers the operation.
 // The target, not the source OS, checks the workdir's path semantics.
-func ValidateExecStart(operationID string, start *protocol.ExecStart) error {
-	if start == nil || len(start.Argv) == 0 || start.Argv[0] == "" || !uuid.Canonical(operationID) {
+func ValidateExecStart(operationID int64, start *protocol.ExecStart) error {
+	if start == nil || len(start.Argv) == 0 || start.Argv[0] == "" || operationID <= 0 {
 		return errExecWire
 	}
 	for _, arg := range start.Argv {
@@ -36,7 +36,7 @@ func ValidateExecStart(operationID string, start *protocol.ExecStart) error {
 
 // StartExec sends one start over a session authenticated with a Studio exec start
 // grant. An error is not exit evidence; never call StartExec again to recover a result.
-func StartExec(ctx context.Context, session *mux.Session, operationID string, start *protocol.ExecStart, stdout, stderr io.Writer) (*protocol.ExecOutcome, error) {
+func StartExec(ctx context.Context, session *mux.Session, operationID int64, start *protocol.ExecStart, stdout, stderr io.Writer) (*protocol.ExecOutcome, error) {
 	if err := ValidateExecStart(operationID, start); err != nil {
 		return nil, err
 	}
@@ -48,7 +48,7 @@ func StartExec(ctx context.Context, session *mux.Session, operationID string, st
 	if err != nil {
 		return nil, errExecWire
 	}
-	endToEndOpen, err := proto.Marshal(&protocol.EndToEndOpen{Reference: operationID, Params: params})
+	endToEndOpen, err := proto.Marshal(&protocol.EndToEndOpen{Reference: strconv.FormatInt(operationID, 10), Params: params})
 	if err != nil {
 		return nil, errExecWire
 	}

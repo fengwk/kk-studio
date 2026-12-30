@@ -29,7 +29,7 @@ const baseConfig: ModelConfigDTO = {
 
 function modelWithProvider(): ModelDTO {
   return {
-    id: '00000000-0000-4000-8000-000000000001',
+    id: '1',
     providerName: 'minimax',
     type: 'MODEL',
     name: 'MiniMax',
@@ -54,9 +54,9 @@ describe('AiConsolePanels', () => {
         <AgentsPanel
           agents={[
             {
-              id: '00000000-0000-4000-8000-000000000002',
+              id: '2',
               name: 'assistant', description: 'd', driver: 'builtin', systemPrompt: null,
-              defaultModelId: '00000000-0000-4000-8000-000000000001', variant: 'default',
+              defaultModelId: '1', variant: 'default',
               tools: ['shell'], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [], runtime: null, model: null,
               effort: null, nativeAgent: null, launchArgs: [],
               sharedSpaceCount: 2,
@@ -81,7 +81,7 @@ describe('AiConsolePanels', () => {
         <ProvidersPanel
           providers={[
             {
-              id: '00000000-0000-4000-8000-000000000003',
+              id: '3',
               name: 'minimax',
               description: null,
               providerType: 'openai',

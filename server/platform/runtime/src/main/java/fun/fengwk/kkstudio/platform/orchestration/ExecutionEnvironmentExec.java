@@ -64,7 +64,7 @@ final class ExecutionEnvironmentExec implements ExecutionOperations.Operation {
 
   @Override
   public ExecutionResult execute(
-      Execution execution, UUID source, List<String> args, String invocationId) {
+      Execution execution, Long source, List<String> args, String invocationId) {
     if (args.isEmpty()) {
       return ExecutionOperations.invalid();
     }
@@ -77,26 +77,32 @@ final class ExecutionEnvironmentExec implements ExecutionOperations.Operation {
 
   @Override
   public ExecutionResult receipt(
-      EnvironmentId environment, UUID source, UUID turn, List<String> args) {
-    UUID id = ExecutionOperations.operationId(args);
+      EnvironmentId environment, Long source, Long turn, List<String> args) {
+    Long id = ExecutionOperations.resolveOperationId(ledger, source, args);
     return id != null && ledger.notStarted(id, Kind.EXEC, source, environment.value(), turn)
         ? ExecutionOperations.success(json, Map.of("confirmed", true))
         : ExecutionOperations.forbidden();
   }
 
-  private ExecutionResult start(Execution execution, UUID source, List<String> args) {
+  private ExecutionResult start(Execution execution, Long source, List<String> args) {
     if (args.size() != 4) {
       return ExecutionOperations.invalid();
     }
-    UUID id = Uuids.parseCanonicalOrNull(args.get(1));
-    UUID target = Uuids.parseCanonicalOrNull(args.get(2));
+    UUID key = Uuids.parseCanonicalOrNull(args.get(1));
+    Long target = ExecutionOperations.parseId(args.get(2));
     String workdir = args.get(3);
-    if (id == null || target == null) {
+    if (key == null || target == null) {
       return ExecutionOperations.invalid();
     }
     if (target.equals(execution.environment())
         || !access.canUseEnv(execution.actor(), target, execution.space())) {
       return ExecutionOperations.forbidden();
+    }
+    String requestHash = ExecutionOperations.requestHash(json, "EXEC", args);
+    var existing = ledger.findByRequest(source, key).orElse(null);
+    if (existing != null) {
+      return ExecutionOperations.replay(
+          json, ledger, existing, Kind.EXEC, source, execution, requestHash);
     }
     var metadata = registry.find(EnvironmentId.of(target)).orElse(null);
     var host = grants.readyDaemon(target);
@@ -109,8 +115,9 @@ final class ExecutionEnvironmentExec implements ExecutionOperations.Operation {
     } catch (IllegalArgumentException invalid) {
       return ExecutionOperations.invalid();
     }
+    PostgresqlEnvOperationLedger.Admission admission;
     try {
-      if (!Boolean.TRUE.equals(
+      admission =
           transactions.execute(
               tx -> {
                 access.lockUse(
@@ -120,23 +127,36 @@ final class ExecutionEnvironmentExec implements ExecutionOperations.Operation {
                     false);
                 return ledger.register(
                     new Registration(
-                        id, source, execution.environment(), execution.controlId(), host, null));
-              }))) {
-        return ExecutionOperations.forbidden();
-      }
+                        key,
+                        requestHash,
+                        source,
+                        execution.environment(),
+                        execution.controlId(),
+                        host,
+                        null));
+              });
     } catch (DomainException denied) {
       return ExecutionOperations.forbidden();
     }
+    if (admission == null) {
+      return ExecutionOperations.forbidden();
+    }
+    if (!admission.created()) {
+      return ExecutionOperations.replay(
+          json, ledger, admission.operation(), Kind.EXEC, source, execution, requestHash);
+    }
+    Long id = admission.operation().key().getOperationId();
     var issued = grants.issueExec(source, target, id, workdir);
     if (issued == null) {
       ledger.notStarted(id, Kind.EXEC, source, execution.environment(), execution.controlId());
       return ExecutionOperations.unavailable();
     }
-    return ExecutionOperations.success(json, Map.of("target", issued));
+    return ExecutionOperations.success(
+        json, Map.of("operationId", id.toString(), "target", issued));
   }
 
-  private ExecutionResult status(Execution execution, UUID source, List<String> args) {
-    UUID id = ExecutionOperations.operationId(args);
+  private ExecutionResult status(Execution execution, Long source, List<String> args) {
+    Long id = ExecutionOperations.resolveOperationId(ledger, source, args);
     if (id == null) {
       return ExecutionOperations.invalid();
     }

@@ -1,7 +1,5 @@
 package fun.fengwk.kkstudio.harness.runtime.execution;
 
-import java.util.UUID;
-
 /**
  * 执行日志的最小端口：PREPARED / EXIT_PROOF 两阶段，一个独占目录，一个内核文件锁。
  *
@@ -19,7 +17,7 @@ public interface ExecutionExitJournal extends AutoCloseable {
   ExecutionExitJournalRecord write(ExecutionExitJournalRecord record);
 
   /** 删除一条已完成的记录；不存在时幂等成功。 */
-  void delete(UUID executionId);
+  void delete(Long executionId);
 
   /** 读取健康记录与逐文件失败；目录无法枚举或 journal 已关闭时抛 {@link ExecutionExitJournalException}。 */
   ExecutionExitJournalSnapshot loadAll();

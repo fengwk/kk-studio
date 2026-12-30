@@ -60,7 +60,7 @@ func TestProductionExecutionOperationRegistration(t *testing.T) {
 			t.Errorf("%s advertised version = %d, want registered %d", name, got, version)
 		}
 	}
-	for _, operation := range []string{"agent.list", "agent.inspect", "thread.status"} {
+	for _, operation := range []string{"space.list", "user.inspect", "thread.status"} {
 		for _, name := range []string{"local-agent", "process.exec"} {
 			if !slices.Contains(byName[name].Operations, operation) {
 				t.Errorf("%s must register %s", name, operation)
@@ -77,14 +77,14 @@ func TestProductionExecutionOperationRegistration(t *testing.T) {
 // A real Studio peer first reaches READY, loses the carrier and then rejects registration.
 // The production connection factory must not discard the rejection after earlier success.
 func TestProductionRuntimeStopsOnRegistrationRejectionAfterReady(t *testing.T) {
-	const environment = "123e4567-e89b-42d3-a456-426614174000"
+	const environment = e2eEnvironmentID
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
 	defer cancel()
 	studioKey, err := noise.DH25519.GenerateKeypair(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ack, err := proto.Marshal(&protocol.RegisterAck{RouteGeneration: environment})
+	ack, err := proto.Marshal(&protocol.RegisterAck{RouteGeneration: "223e4567-e89b-42d3-a456-426614174000", DeploymentId: e2eDeploymentID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +136,7 @@ func TestProductionRuntimeStopsOnRegistrationRejectionAfterReady(t *testing.T) {
 	}))
 	defer studio.Close()
 
-	initial := config.DaemonConfig{EnvironmentID: environment, ConfigVersion: -1, DataDir: dataDir, ConfigPath: filepath.Join(dataDir, "configuration.json")}
+	initial := config.DaemonConfig{EnvironmentID: environment, DeploymentID: e2eDeploymentID, ConfigVersion: -1, DataDir: dataDir, ConfigPath: filepath.Join(dataDir, "configuration.json")}
 	configuration, err := daemonruntime.NewEnvironmentConfigRuntime(daemonruntime.EnvironmentConfigOptions{
 		Initial: initial,
 		Prepare: func(_ context.Context, candidate config.DaemonConfig, _ *config.DaemonConfig) (daemonruntime.PreparedConfiguration, error) {
@@ -150,7 +150,7 @@ func TestProductionRuntimeStopsOnRegistrationRejectionAfterReady(t *testing.T) {
 	facade := lsp.NewFacade(nil, lsp.PoolOptions{})
 	defer facade.Close()
 	production := productionRuntime{studioOrigin: studio.URL, studioKey: base64.StdEncoding.EncodeToString(studioKey.Public), token: "test-registration-credential"}
-	core, _, err := production.assembleRuntime(initial, productionAssembly{environmentConfig: configuration, lspFacade: facade, instanceID: environment})
+	core, _, err := production.assembleRuntime(initial, productionAssembly{environmentConfig: configuration, lspFacade: facade, instanceID: "323e4567-e89b-42d3-a456-426614174000"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +177,7 @@ func TestDaemonStartStopsWithoutFailureOnRegistrationRejection(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	const environment = e2eEnvironmentID
+	const environment = e2eSelector
 	root := filepath.Join(home, ".kk-studio", "environments")
 	ctx, cancel := context.WithTimeout(context.Background(), productionLifecycleTimeout)
 	defer cancel()
@@ -251,7 +251,7 @@ func awaitInstallReceipt(ctx context.Context, receipt string) error {
 	}
 }
 
-func studioWaitForDaemonReady(ctx context.Context, session *mux.Session, environment string) error {
+func studioWaitForDaemonReady(ctx context.Context, session *mux.Session, environment int64) error {
 	control, err := session.AcceptStream(ctx)
 	if err != nil {
 		return err

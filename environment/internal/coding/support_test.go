@@ -18,7 +18,7 @@ import (
 
 func testProvider(t *testing.T) Provider {
 	t.Helper()
-	manager, err := temp.Open(t.TempDir(), "00000000-0000-4000-8000-000000000000")
+	manager, err := temp.Open(t.TempDir(), "00000000-0000-4000-8000-000000000000", 101)
 	if err != nil {
 		t.Fatal(err)
 	}

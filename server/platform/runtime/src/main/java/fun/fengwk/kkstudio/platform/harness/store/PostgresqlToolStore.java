@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
-import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.common.time.MillisecondTime;
 import fun.fengwk.kkstudio.harness.api.interaction.EnvironmentToolWait;
 import fun.fengwk.kkstudio.harness.api.interaction.PendingEnvironmentWait;
@@ -17,10 +16,8 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 
 /**
  * ToolInvocation 聚合的 PostgreSQL 实现。
@@ -34,7 +31,7 @@ final class PostgresqlToolStore implements ToolStore {
   private final PostgresqlEnvironmentToolWaits environmentWaits;
   private final PostgresqlToolInvocationValidation validation;
 
-  private record ToolCallIndexKey(UUID assistantEntryId, int callIndex) {}
+  private record ToolCallIndexKey(Long assistantEntryId, int callIndex) {}
 
   PostgresqlToolStore(PostgresqlHarnessTransaction tx) {
     this.tx = tx;
@@ -43,7 +40,7 @@ final class PostgresqlToolStore implements ToolStore {
   }
 
   @Override
-  public Optional<ToolInvocation> find(UUID id) {
+  public Optional<ToolInvocation> find(Long id) {
     tx.checkOpen();
     return tx.queryOne(
         "select * from harness_tool_invocation where id = ?",
@@ -52,7 +49,7 @@ final class PostgresqlToolStore implements ToolStore {
   }
 
   @Override
-  public Optional<RunningToolCall> findRunningToolCall(UUID id) {
+  public Optional<RunningToolCall> findRunningToolCall(Long id) {
     tx.checkOpen();
     return tx.queryOne(
         """
@@ -60,26 +57,26 @@ final class PostgresqlToolStore implements ToolStore {
         from harness_tool_invocation ti
         join harness_thread t on t.id = ti.thread_id
         join harness_entry e on e.id = ti.turn_start_entry_id
-        left join harness_control_authorization a on a.control_id = cast(e.payload ->> 'identity' as uuid)
+        left join harness_control_authorization a on a.control_id = cast(e.payload ->> 'identity' as bigint)
           and a.session_id = t.session_id and e.session_id = t.session_id
-          and a.thread_id = ti.thread_id and a.thread_id = cast(e.payload ->> 'ownerThreadId' as uuid)
+          and a.thread_id = ti.thread_id and a.thread_id = cast(e.payload ->> 'ownerThreadId' as bigint)
         where ti.id = ? and ti.status = 'RUNNING' and t.execution_control <> 'STOPPED'
         """
             .formatted(TurnAuthorizationStore.selectColumns("a", "auth_")),
         (row, rowNumber) -> {
-          if (row.getObject("auth_control_id", UUID.class) == null) {
+          if (row.getObject("auth_control_id", Long.class) == null) {
             throw new IllegalStateException("running tool turn authorization snapshot is missing");
           }
           return new RunningToolCall(
-              PostgresqlHarnessRows.uuid(row, "root_thread_id"),
-              PostgresqlHarnessRows.uuid(row, "head_entry_id"),
+              PostgresqlHarnessRows.id(row, "root_thread_id"),
+              PostgresqlHarnessRows.id(row, "head_entry_id"),
               TurnAuthorizationStore.mapRow(row, "auth_"));
         },
         id);
   }
 
   @Override
-  public Optional<ToolInvocation> lock(UUID id) {
+  public Optional<ToolInvocation> lock(Long id) {
     tx.checkOpen();
     Optional<ToolInvocation> current = tx.tools().find(id);
     if (current.isEmpty()) {
@@ -96,7 +93,7 @@ final class PostgresqlToolStore implements ToolStore {
   }
 
   @Override
-  public List<ToolInvocation> loadByAssistantEntry(UUID assistantEntryId) {
+  public List<ToolInvocation> loadByAssistantEntry(Long assistantEntryId) {
     tx.checkOpen();
     return tx.queryList(
         """
@@ -110,7 +107,7 @@ final class PostgresqlToolStore implements ToolStore {
   }
 
   @Override
-  public List<ToolInvocation> lockByAssistantEntry(UUID assistantEntryId) {
+  public List<ToolInvocation> lockByAssistantEntry(Long assistantEntryId) {
     tx.checkOpen();
     // Work-stage reentry requires every current sibling to be already locked.
     List<ToolInvocation> current = tx.tools().loadByAssistantEntry(assistantEntryId);
@@ -134,10 +131,9 @@ final class PostgresqlToolStore implements ToolStore {
 
   @Override
   public List<PendingToolInvocationRow> listPending(
-      Instant afterCreatedAt, UUID afterId, int limit) {
+      Instant afterCreatedAt, Long afterId, int limit) {
     tx.checkOpen();
-    Objects.requireNonNull(afterCreatedAt, "afterCreatedAt");
-    Objects.requireNonNull(afterId, "afterId");
+    requirePageCursor(afterCreatedAt, afterId);
     if (limit <= 0) {
       throw new IllegalArgumentException("limit must be positive");
     }
@@ -147,25 +143,32 @@ final class PostgresqlToolStore implements ToolStore {
         from harness_tool_invocation t
         join harness_thread th on th.id = t.thread_id
         where t.status in ('WAITING_APPROVAL', 'WAITING_INPUT')
-          and (t.created_at, t.id) > (?, ?)
+          and (cast(? as bigint) is null or (t.created_at, t.id) > (?, ?))
         order by t.created_at, t.id
         limit ?
         """,
         PostgresqlHarnessRows.PENDING_TOOL_INVOCATION,
+        afterId,
         PostgresqlHarnessRows.timestamp(afterCreatedAt),
         afterId,
         limit);
   }
 
+  static void requirePageCursor(Instant time, Long id) {
+    if ((time == null) != (id == null) || (id != null && id <= 0)) {
+      throw new IllegalArgumentException("cursor requires both timestamp and positive ID");
+    }
+  }
+
   @Override
   public List<PendingEnvironmentWait> listEnvironmentWaitCandidates(
-      Instant afterRepresentativeCreatedAt, UUID afterRepresentativeInvocationId, int limit) {
+      Instant afterRepresentativeCreatedAt, Long afterRepresentativeInvocationId, int limit) {
     return environmentWaits.listCandidates(
         afterRepresentativeCreatedAt, afterRepresentativeInvocationId, limit);
   }
 
   @Override
-  public List<EnvironmentToolWait> listEnvironmentWaits(Collection<UUID> invocationIds) {
+  public List<EnvironmentToolWait> listEnvironmentWaits(Collection<Long> invocationIds) {
     return environmentWaits.listWaits(invocationIds);
   }
 
@@ -176,7 +179,7 @@ final class PostgresqlToolStore implements ToolStore {
         List.copyOf(invocations).stream()
             .sorted(PostgresqlHarnessTransaction.TOOL_LOCK_ORDER)
             .toList();
-    Set<UUID> ids = new HashSet<>();
+    Set<Long> ids = new HashSet<>();
     Set<ToolCallIndexKey> callIndexes = new HashSet<>();
     for (ToolInvocation invocation : copied) {
       MillisecondTime.requireMillisecondPrecision(invocation.createdAt());
@@ -212,10 +215,10 @@ final class PostgresqlToolStore implements ToolStore {
           """
           insert into harness_tool_invocation (
               id, thread_id, turn_start_entry_id, assistant_entry_id, call_index, call, binding, status, attempt,
-              approval, result, error, created_at, updated_at, input_receipt
+              approval, result, error, created_at, updated_at, input_receipt, task_child_thread_id
           ) values (
               ?, ?, ?, ?, ?, cast(? as jsonb), cast(? as jsonb), ?, ?, cast(? as jsonb),
-              cast(? as jsonb), cast(? as jsonb), ?, ?, cast(? as jsonb)
+              cast(? as jsonb), cast(? as jsonb), ?, ?, cast(? as jsonb), ?
           )
           """,
           invocation.id(),
@@ -232,7 +235,8 @@ final class PostgresqlToolStore implements ToolStore {
           PostgresqlToolInvocationValidation.encodeError(invocation),
           PostgresqlHarnessRows.timestamp(invocation.createdAt()),
           PostgresqlHarnessRows.timestamp(invocation.updatedAt()),
-          PostgresqlToolInvocationValidation.encodeInputReceipt(invocation));
+          PostgresqlToolInvocationValidation.encodeInputReceipt(invocation),
+          invocation.taskChildThreadId());
       tx.lockTool(invocation);
       notifyToolSnapshot(invocation.threadId());
     }
@@ -245,10 +249,10 @@ final class PostgresqlToolStore implements ToolStore {
         List.copyOf(invocations).stream()
             .sorted(PostgresqlHarnessTransaction.TOOL_LOCK_ORDER)
             .toList();
-    Set<UUID> ids = new HashSet<>();
-    Set<UUID> interactionIds = new LinkedHashSet<>();
-    Set<UUID> snapshotThreadIds = new LinkedHashSet<>();
-    Set<UUID> treeRootIds = new LinkedHashSet<>();
+    Set<Long> ids = new HashSet<>();
+    Set<Long> interactionIds = new LinkedHashSet<>();
+    Set<Long> snapshotThreadIds = new LinkedHashSet<>();
+    Set<Long> treeRootIds = new LinkedHashSet<>();
     for (ToolInvocation invocation : copied) {
       MillisecondTime.requireMillisecondPrecision(invocation.createdAt());
       MillisecondTime.requireMillisecondPrecision(invocation.updatedAt());
@@ -300,22 +304,21 @@ final class PostgresqlToolStore implements ToolStore {
               invocation.id());
       tx.requireSingleUpdate(updated, "tool invocation", invocation.id());
     }
-    for (UUID threadId : snapshotThreadIds) {
+    for (Long threadId : snapshotThreadIds) {
       notifyToolSnapshot(threadId);
     }
-    for (UUID interactionId : interactionIds) {
+    for (Long interactionId : interactionIds) {
       tx.notifyToolInteraction(tx.executionRootOfToolInvocation(interactionId));
     }
-    for (UUID rootThreadId : treeRootIds) {
+    for (Long rootThreadId : treeRootIds) {
       tx.notifyExecutionTree(rootThreadId);
     }
   }
 
   @Override
-  public int deleteByIds(List<UUID> toolInvocationIds) {
+  public int deleteByIds(List<Long> toolInvocationIds) {
     tx.checkOpen();
-    List<UUID> copied =
-        List.copyOf(toolInvocationIds).stream().sorted(UuidOrder.COMPARATOR).toList();
+    List<Long> copied = List.copyOf(toolInvocationIds).stream().sorted().toList();
     for (int i = 1; i < copied.size(); i++) {
       if (copied.get(i).equals(copied.get(i - 1))) {
         throw new IllegalArgumentException(
@@ -323,9 +326,9 @@ final class PostgresqlToolStore implements ToolStore {
       }
     }
     // 删除等待调用前先沿不可变祖先链取得真实执行根：事实一旦删除便无法再解析根身份（不做删除后回寻）。
-    List<UUID> interactionRoots = new ArrayList<>();
-    Set<UUID> snapshotThreadIds = new LinkedHashSet<>();
-    for (UUID toolInvocationId : copied) {
+    List<Long> interactionRoots = new ArrayList<>();
+    Set<Long> snapshotThreadIds = new LinkedHashSet<>();
+    for (Long toolInvocationId : copied) {
       ToolInvocation stored =
           tx.tools()
               .find(toolInvocationId)
@@ -339,22 +342,22 @@ final class PostgresqlToolStore implements ToolStore {
         interactionRoots.add(tx.executionRootOfToolInvocation(toolInvocationId));
       }
     }
-    for (UUID toolInvocationId : copied) {
+    for (Long toolInvocationId : copied) {
       int deleted =
           tx.updateJdbc("delete from harness_tool_invocation where id = ?", toolInvocationId);
       tx.requireSingleUpdate(deleted, "tool invocation", toolInvocationId);
     }
-    for (UUID threadId : snapshotThreadIds) {
+    for (Long threadId : snapshotThreadIds) {
       notifyToolSnapshot(threadId);
     }
-    for (UUID interactionRoot : interactionRoots) {
+    for (Long interactionRoot : interactionRoots) {
       tx.notifyToolInteraction(interactionRoot);
     }
     return copied.size();
   }
 
   /** 工具边界只失效父快照，不增加父 version；模型流式片段不经过工具存储。 */
-  private void notifyToolSnapshot(UUID threadId) {
+  private void notifyToolSnapshot(Long threadId) {
     tx.notifyThreadSnapshotChanged(threadId);
     var thread = tx.threads().find(threadId).orElseThrow();
     if (thread.parentThreadId() != null) {

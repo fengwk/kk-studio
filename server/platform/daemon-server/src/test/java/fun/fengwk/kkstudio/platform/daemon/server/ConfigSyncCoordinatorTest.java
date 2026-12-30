@@ -22,8 +22,7 @@ import java.util.concurrent.Future;
 /** 配置同步单飞状态机的确定性回归：dirty 再读、拒绝保留与旧 worker 不得影响新 state。 */
 class ConfigSyncCoordinatorTest {
 
-  private static final EnvironmentId ENVIRONMENT_ID =
-      EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+  private static final EnvironmentId ENVIRONMENT_ID = EnvironmentId.of(9108L);
 
   @Test
   void scheduleAndFinishConsumeDirtyInsideOneAtomicBoundary() {

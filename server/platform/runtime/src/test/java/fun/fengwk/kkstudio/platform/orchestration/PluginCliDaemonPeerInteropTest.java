@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.orchestration;
 
+import static fun.fengwk.kkstudio.platform.orchestration.OrchestrationTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -112,11 +113,12 @@ import java.util.regex.Pattern;
 class PluginCliDaemonPeerInteropTest {
   private static final EnvironmentId ENVIRONMENT =
       EnvironmentId.parse("11111111-1111-4111-8111-111111111111");
+  private static final UUID FILE_TOKEN = UUID.randomUUID();
   private static final UUID INSTANCE = UUID.fromString("33333333-3333-4333-8333-333333333333");
-  private static final UUID ACTOR = UUID.fromString("44444444-4444-4444-8444-444444444444");
-  private static final UUID OTHER_ACTOR = UUID.fromString("55555555-5555-4555-8555-555555555555");
-  private static final UUID EXECUTION_ID = UUID.fromString("66666666-6666-4666-8666-666666666666");
-  private static final UUID TURN_ID = UUID.fromString("77777777-7777-4777-8777-777777777777");
+  private static final Long ACTOR = 468L;
+  private static final Long OTHER_ACTOR = 585L;
+  private static final Long EXECUTION_ID = 702L;
+  private static final Long TURN_ID = 819L;
   private static final String REGISTRATION_TOKEN = "interop-registration-token";
 
   @TempDir Path workdir;
@@ -154,24 +156,17 @@ class PluginCliDaemonPeerInteropTest {
         .thenReturn(
             new PluginTool.Result(List.of(new TextResultContent("other-owner-result")), false));
 
-    UUID sessionId = UUID.fromString("88888888-8888-4888-8888-888888888888");
+    Long sessionId = 936L;
     String cwd = workdir.toRealPath().toString();
     var admittedExecution =
         new ExecutionLookup.Execution(
-            TURN_ID,
-            ACTOR,
-            sessionId,
-            sessionId,
-            UUID.randomUUID(),
-            UUID.randomUUID(),
-            ENVIRONMENT.value(),
-            cwd);
+            TURN_ID, ACTOR, sessionId, sessionId, nextId(), nextId(), ENVIRONMENT.value(), cwd);
     byte[] uploadContent = "uploaded input\n".getBytes(StandardCharsets.UTF_8);
     byte[] downloadContent = "downloaded artifact\n".getBytes(StandardCharsets.UTF_8);
     var uploadedContent = new AtomicReference<byte[]>();
-    var uploadId = UUID.fromString("99999999-9999-4999-8999-999999999999");
-    var failingUploadId = UUID.fromString("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb");
-    var blobId = UUID.fromString("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
+    var uploadId = nextId();
+    var failingUploadId = nextId();
+    var blobId = nextId();
     HttpServer storageServer = createObjectStorage(uploadedContent, downloadContent);
     String storageUrl = "http://127.0.0.1:" + storageServer.getAddress().getPort();
     String uploadDigest = sha256(uploadContent);
@@ -221,7 +216,7 @@ class PluginCliDaemonPeerInteropTest {
               throw new IllegalStateException("verification failed");
             });
     when(blobs.getBlob(blobId)).thenReturn(blob(blobId, uploadContent, uploadDigest));
-    var outputId = UUID.randomUUID();
+    var outputId = nextId();
     when(refs.contains(sessionId, outputId)).thenReturn(true);
     when(blobs.getBlob(outputId)).thenReturn(blob(outputId, downloadContent, downloadDigest));
     when(blobs.presignOriginalUrl(outputId))
@@ -233,7 +228,7 @@ class PluginCliDaemonPeerInteropTest {
                     new TextResultContent("owner-plugin-result"),
                     new ResourceResultContent(
                         new ResourceRef(
-                            ResourceRef.sessionResourceUri(outputId),
+                            ResourceRef.sessionResourceUri(FILE_TOKEN),
                             "text/plain",
                             "output.txt",
                             (long) downloadContent.length,
@@ -351,7 +346,8 @@ class PluginCliDaemonPeerInteropTest {
           verify(failingTool).execute(any());
           var requestArguments = json.readTree(request.getValue().argumentsJson());
           assertEquals("hello\nworld\n", requestArguments.get("value").asText());
-          assertEquals("resource://files/" + blobId, requestArguments.get("files").get(0).asText());
+          assertEquals(
+              ResourceRef.blobUploadUri(uploadId), requestArguments.get("files").get(0).asText());
           assertFalse(output.contains(storageUrl), output);
           verify(uploads).delete(uploadId);
           verify(uploads).complete(uploadId);
@@ -401,7 +397,8 @@ class PluginCliDaemonPeerInteropTest {
         Runnable::run,
         (environmentId, invocationId) -> false,
         Clock.systemUTC(),
-        calls);
+        calls,
+        (execution, control, environment) -> false);
   }
 
   private Path buildGoArtifact(String name, List<String> goCommand)
@@ -517,7 +514,7 @@ class PluginCliDaemonPeerInteropTest {
     return server;
   }
 
-  private static StorageBlob blob(UUID id, byte[] bytes, String digest) {
+  private static StorageBlob blob(Long id, byte[] bytes, String digest) {
     var blob = new StorageBlob();
     blob.setId(id);
     blob.setSizeBytes(bytes.length);

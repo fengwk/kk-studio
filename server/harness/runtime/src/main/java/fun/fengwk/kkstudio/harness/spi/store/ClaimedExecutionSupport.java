@@ -8,7 +8,6 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
 import java.util.List;
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * 已认领执行骨架：Target Processor 组合复用的最小进程内执行治理。
@@ -72,7 +71,7 @@ public final class ClaimedExecutionSupport<E extends ClaimAdmissionGuard.Guarded
   }
 
   /** 定位仍登记为 active 的本地 execution；已 superseded 或不存在时返回 {@code null}。 */
-  public E execution(UUID invocationId) {
+  public E execution(Long invocationId) {
     return guard.getExecution(invocationId);
   }
 
@@ -82,7 +81,7 @@ public final class ClaimedExecutionSupport<E extends ClaimAdmissionGuard.Guarded
   }
 
   /** 取消一个进程内本地 execution；结果不反写任何 durable 状态。 */
-  public boolean cancel(UUID invocationId) {
+  public boolean cancel(Long invocationId) {
     Objects.requireNonNull(invocationId, "invocationId");
     return guard.cancel(invocationId);
   }

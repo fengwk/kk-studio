@@ -4,7 +4,6 @@ import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.common.schema.BooleanSchema;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
-import fun.fengwk.kkstudio.platform.plugin.PluginAuthHandler;
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfigSchema;
@@ -57,10 +56,8 @@ public final class MiniMaxMavisPlugin implements Plugin {
           "{\"enabled\":true}",
           Map.of());
 
-  private static final PluginAuthSpec AUTHENTICATION_SPEC = new PluginAuthSpec.DeepLink(REGIONS);
-
   private final MavisClient client;
-  private final MiniMaxMavisAuthHandler authHandler;
+  private final PluginAuthSpec authenticationSpec;
   private final MiniMaxMavisCredentialRefresher refresher;
 
   public MiniMaxMavisPlugin(
@@ -68,7 +65,7 @@ public final class MiniMaxMavisPlugin implements Plugin {
       MiniMaxMavisAuthHandler authHandler,
       MiniMaxMavisCredentialRefresher refresher) {
     this.client = Objects.requireNonNull(client, "client");
-    this.authHandler = Objects.requireNonNull(authHandler, "authHandler");
+    this.authenticationSpec = new PluginAuthSpec.Interactive(REGIONS, authHandler);
     this.refresher = Objects.requireNonNull(refresher, "refresher");
   }
 
@@ -84,7 +81,7 @@ public final class MiniMaxMavisPlugin implements Plugin {
 
   @Override
   public PluginAuthSpec authenticationSpec() {
-    return AUTHENTICATION_SPEC;
+    return authenticationSpec;
   }
 
   /**
@@ -102,11 +99,6 @@ public final class MiniMaxMavisPlugin implements Plugin {
     return enabled
         ? MiniMaxMavisInstance.enabled(client, context)
         : MiniMaxMavisInstance.disabled();
-  }
-
-  @Override
-  public Optional<PluginAuthHandler> authHandler() {
-    return Optional.of(authHandler);
   }
 
   @Override

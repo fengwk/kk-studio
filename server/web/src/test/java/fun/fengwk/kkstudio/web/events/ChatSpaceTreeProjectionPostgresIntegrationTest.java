@@ -25,7 +25,6 @@ import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 import fun.fengwk.kkstudio.web.StudioAccountFilter;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 
-import java.util.UUID;
 
 /** Verifies the directory event projection against the PostgreSQL-backed HTTP tree. */
 class ChatSpaceTreeProjectionPostgresIntegrationTest extends WebPostgresTestSupport {
@@ -61,7 +60,7 @@ class ChatSpaceTreeProjectionPostgresIntegrationTest extends WebPostgresTestSupp
                 .header("Origin", ORIGIN)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"title\":\"Tree projection space\"}"));
-    UUID spaceId = UUID.fromString(createdSpace.get("id").asText());
+    Long spaceId = Long.valueOf(createdSpace.get("id").asText());
     String treePath = BASE + "/" + spaceId + "/tree";
     JsonNode httpBaseline = requestJson(get(treePath).cookie(actorCookie));
     var baseline = publisher.project(actor.userId(), spaceId);
@@ -74,9 +73,7 @@ class ChatSpaceTreeProjectionPostgresIntegrationTest extends WebPostgresTestSupp
                 .header("Origin", ORIGIN)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
-                    "{\"parentId\":null,\"name\":\"Resumed group\",\"expectedTreeVersion\":\""
-                        + httpBaseline.get("treeVersion").asText()
-                        + "\"}"));
+                    "{\"parentId\":null,\"name\":\"Resumed group\"}"));
     JsonNode currentHttpTree = requestJson(get(treePath).cookie(actorCookie));
     var current = publisher.project(actor.userId(), spaceId);
     var delta = ChatSpaceTreeEventPublisher.diff(baseline, current);

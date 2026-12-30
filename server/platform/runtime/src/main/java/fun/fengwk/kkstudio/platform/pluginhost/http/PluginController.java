@@ -20,6 +20,8 @@ import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginAuthCompleteRequestDTO;
 import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginAuthPrepareDTO;
 import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginAuthPrepareRequestDTO;
+import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginAuthStatusDTO;
+import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginAuthStatusRequestDTO;
 import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginConfigurationUpdateRequestDTO;
 import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginConnectionCheckDTO;
 import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginConnectionCheckRequestDTO;
@@ -111,14 +113,29 @@ public class PluginController {
   }
 
   @PostMapping("/{pluginId}/auth/complete")
-  public ResponseEntity<PluginDTO> completeAuth(
+  public ResponseEntity<PluginAuthStatusDTO> completeAuth(
       @RequestAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE) StudioPrincipal principal,
       @PathVariable("pluginId") String pluginId,
       @RequestBody PluginAuthCompleteRequestDTO request) {
-    PluginDTO plugin =
+    var status =
         pluginManagementService.completeAuth(
             principal.userId(), pluginId, request.getAuthAttemptId(), request.getCallbackUrl());
-    return ResponseEntity.ok().header(HttpHeaders.CACHE_CONTROL, NO_STORE).body(plugin);
+    return ResponseEntity.ok()
+        .header(HttpHeaders.CACHE_CONTROL, NO_STORE)
+        .body(new PluginAuthStatusDTO(status));
+  }
+
+  @PostMapping("/{pluginId}/auth/status")
+  public ResponseEntity<PluginAuthStatusDTO> authStatus(
+      @RequestAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE) StudioPrincipal principal,
+      @PathVariable("pluginId") String pluginId,
+      @RequestBody PluginAuthStatusRequestDTO request) {
+    var status =
+        pluginManagementService.authStatus(
+            principal.userId(), pluginId, request.getAuthAttemptId());
+    return ResponseEntity.ok()
+        .header(HttpHeaders.CACHE_CONTROL, NO_STORE)
+        .body(new PluginAuthStatusDTO(status));
   }
 
   @DeleteMapping("/{pluginId}/auth")

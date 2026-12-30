@@ -19,14 +19,14 @@ public final class ExecutionExitFixtures {
   private ExecutionExitFixtures() {}
 
   public static ExecutionIdentity identity(
-      UUID executionId,
-      UUID threadId,
-      UUID turnStartEntryId,
-      UUID invocationId,
+      Long executionId,
+      Long threadId,
+      Long turnStartEntryId,
+      Long invocationId,
       int attempt,
       UUID ownerLeaseToken,
       ExecutionExitKind kind,
-      UUID parentExecutionId,
+      Long parentExecutionId,
       EnvironmentId environmentId,
       String capability) {
     return new ExecutionIdentity(
@@ -44,9 +44,9 @@ public final class ExecutionExitFixtures {
 
   /** 不带 TURN_START 关联的本地 DRIVER/TOOL 身份。 */
   public static ExecutionIdentity localIdentity(
-      UUID executionId,
-      UUID threadId,
-      UUID invocationId,
+      Long executionId,
+      Long threadId,
+      Long invocationId,
       int attempt,
       UUID ownerLeaseToken,
       ExecutionExitKind kind) {
@@ -65,10 +65,10 @@ public final class ExecutionExitFixtures {
 
   /** 带 TURN_START 关联的本地 DRIVER/TOOL 身份。 */
   public static ExecutionIdentity localIdentity(
-      UUID executionId,
-      UUID threadId,
-      UUID turnStartEntryId,
-      UUID invocationId,
+      Long executionId,
+      Long threadId,
+      Long turnStartEntryId,
+      Long invocationId,
       int attempt,
       UUID ownerLeaseToken,
       ExecutionExitKind kind) {
@@ -86,14 +86,14 @@ public final class ExecutionExitFixtures {
   }
 
   public static ExecutionExitFact fact(
-      UUID executionId,
-      UUID threadId,
-      UUID turnStartEntryId,
-      UUID invocationId,
+      Long executionId,
+      Long threadId,
+      Long turnStartEntryId,
+      Long invocationId,
       int attempt,
       UUID ownerLeaseToken,
       ExecutionExitKind kind,
-      UUID parentExecutionId,
+      Long parentExecutionId,
       EnvironmentId environmentId,
       String capability,
       ExecutionExitState state,
@@ -121,14 +121,14 @@ public final class ExecutionExitFixtures {
   }
 
   public static ExecutionExitFact fact(
-      UUID executionId,
-      UUID threadId,
-      UUID turnStartEntryId,
-      UUID invocationId,
+      Long executionId,
+      Long threadId,
+      Long turnStartEntryId,
+      Long invocationId,
       int attempt,
       UUID ownerLeaseToken,
       ExecutionExitKind kind,
-      UUID parentExecutionId,
+      Long parentExecutionId,
       EnvironmentId environmentId,
       ExecutionExitState state,
       Instant registeredAt,
@@ -154,14 +154,14 @@ public final class ExecutionExitFixtures {
   }
 
   public static ExecutionExitFact fact(
-      UUID executionId,
-      UUID threadId,
-      UUID turnStartEntryId,
-      UUID invocationId,
+      Long executionId,
+      Long threadId,
+      Long turnStartEntryId,
+      Long invocationId,
       int attempt,
       UUID ownerLeaseToken,
       ExecutionExitKind kind,
-      UUID parentExecutionId,
+      Long parentExecutionId,
       EnvironmentId environmentId,
       ExecutionExitState state,
       Instant registeredAt,
@@ -186,13 +186,13 @@ public final class ExecutionExitFixtures {
   }
 
   public static ExecutionExitFact fact(
-      UUID executionId,
-      UUID threadId,
-      UUID invocationId,
+      Long executionId,
+      Long threadId,
+      Long invocationId,
       int attempt,
       UUID ownerLeaseToken,
       ExecutionExitKind kind,
-      UUID parentExecutionId,
+      Long parentExecutionId,
       EnvironmentId environmentId,
       ExecutionExitState state,
       Instant registeredAt,
@@ -217,14 +217,14 @@ public final class ExecutionExitFixtures {
   }
 
   public static ExecutionExitJournalRecord journalRecord(
-      UUID executionId,
-      UUID threadId,
-      UUID turnStartEntryId,
-      UUID invocationId,
+      Long executionId,
+      Long threadId,
+      Long turnStartEntryId,
+      Long invocationId,
       int attempt,
       UUID ownerLeaseToken,
       ExecutionExitKind kind,
-      UUID parentExecutionId,
+      Long parentExecutionId,
       EnvironmentId environmentId,
       String capability,
       ExecutionExitJournalStage stage,
@@ -248,13 +248,13 @@ public final class ExecutionExitFixtures {
   }
 
   public static ExecutionExitJournalRecord journalRecord(
-      UUID executionId,
-      UUID threadId,
-      UUID invocationId,
+      Long executionId,
+      Long threadId,
+      Long invocationId,
       int attempt,
       UUID ownerLeaseToken,
       ExecutionExitKind kind,
-      UUID parentExecutionId,
+      Long parentExecutionId,
       EnvironmentId environmentId,
       ExecutionExitJournalStage stage,
       ExecutionExitState targetState,

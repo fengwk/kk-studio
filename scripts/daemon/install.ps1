@@ -5,7 +5,7 @@ Installs, updates, inspects or removes the kk-studio Environment Daemon of exact
 card for the current Windows user.
 
 .DESCRIPTION
-The canonical environment UUID scopes the installation directory, the daemon and recovery tasks,
+The canonical environment selector scopes the installation directory, the daemon and recovery tasks,
 the operation lock and the staged work directory; two cards of the same user never share a service,
 a program directory or an operation lock. The daemon runs as a per-user Scheduled Task while the
 installing user is logged in. Its daemon task executes the bundled Daemon executable directly: no
@@ -42,7 +42,7 @@ foreach ($key in $PSBoundParameters.Keys) {
 $script:ManagedBy = "scripts/daemon/install.ps1"
 $script:InstallParameterNames = @("EnvironmentId", "Version", "Studio")
 $script:UpdateParameterNames = @("EnvironmentId", "Version")
-$script:EnvironmentIdPattern = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+$script:UuidPattern = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z"
 $script:VersionPattern = "^[0-9A-Za-z._+-]{1,64}$"
 $script:VerifyTimeoutSeconds = 30
 $script:VerifyStableSeconds = 3
@@ -69,7 +69,7 @@ $script:InstalledDaemon = $null
 $script:WorkDirectory = $null
 $script:LastOperation = $null
 $script:CurrentSid = $null
-$script:TargetEnvironmentId = $null
+$script:TargetSelector = $null
 $script:TargetVersion = $null
 $script:StudioOrigin = $null
 $script:TaskName = $null
@@ -97,28 +97,28 @@ $script:LockReleaseFailed = $false
 $script:SuccessOutput = $null
 function Write-Usage {
     @'
-Usage: .\install.ps1 install -Env <UUID> -Version <version> -Studio <origin>
-       .\install.ps1 update -Env <UUID> -Version <version>
-       .\install.ps1 status -Env <UUID>
-       .\install.ps1 uninstall -Env <UUID> [-DeleteCardData]
-       .\install.ps1 recover -Env <UUID>
+Usage: .\install.ps1 install -Env <deploymentUUID>.<environmentId> -Version <version> -Studio <origin>
+       .\install.ps1 update -Env <deploymentUUID>.<environmentId> -Version <version>
+       .\install.ps1 status -Env <deploymentUUID>.<environmentId>
+       .\install.ps1 uninstall -Env <deploymentUUID>.<environmentId> [-DeleteCardData]
+       .\install.ps1 recover -Env <deploymentUUID>.<environmentId>
        .\install.ps1 help
 
-One Studio card is one installation. The canonical -EnvironmentId UUID scopes the task and
+One Studio card is one installation. The canonical -Env (-EnvironmentId) selector scopes the task and
 the program directory; two cards of the same user stay independent. All local installation,
 update, binding and uninstall operations are serialized by a single outer lock
 (%USERPROFILE%\.kk-studio\environments\install.lock).
 
 install binds this card to -Studio using KK_STUDIO_BIND_CODE before installing the program and task.
-update replaces only the program and task definition after `kk-cli daemon check <UUID>` validates the card.
+update replaces only the program and task definition after `kk-cli daemon check <deploymentUUID>.<environmentId>` validates the card.
 The binding code is read once from the environment and passed to kk-cli only through standard input.
 The official release must be named explicitly by -Version; no mutable "latest" release is resolved.
 
 Fixed layout under %USERPROFILE%\.kk-studio\environments:
   install.lock (shared local operation lock)
-  <environment-id>\: daemon.json, daemon.token, daemon.lock, lib, ide, .work,
+  <selector>\: daemon.json, daemon.token, daemon.lock, lib, ide, .work,
   last-operation.json
-Task: kk-cli-<current-user-SID>-<environment-id>
+Task: kk-cli-<current-user-SID>-<selector>
 
 By default the already-bound card files remain in place; no credentials enter task arguments or environment variables.
 The release archive bundles kk-cli and the code-server runtime.
@@ -133,7 +133,7 @@ separate per-user logon task runs recover for interrupted updates before the dis
 it refuses a busy operation lock and lets Task Scheduler retry. A completed rollback records whether
 old-code READY was proven online in the single bounded last-operation.json diagnostic record.
 
-The task executes kk-cli.exe daemon start <UUID> --runtime-dir <absolute distribution directory>.
+The task executes kk-cli.exe daemon start <deploymentUUID>.<environmentId> --runtime-dir <absolute distribution directory>.
 Its working directory is the distribution directory for the bundled runtime resources. It uses AtLogOn, Interactive logon and Limited run level: only while this user is logged in.
 Task Scheduler does not capture daemon stdout/stderr; task state is not connection health.
 RestartCount/RestartInterval are best effort settings, not Windows Service/systemd supervision.
@@ -182,10 +182,13 @@ function Assert-RequiredValue {
 function Assert-EnvironmentId {
     param([AllowEmptyString()][string] $Value)
     Assert-RequiredValue -Value $Value -Name "-EnvironmentId"
-    if ($Value -cnotmatch $script:EnvironmentIdPattern) {
-        Throw-Failure "-EnvironmentId must be a canonical lowercase UUID (value not echoed)"
+    $parts = $Value.Split('.')
+    $number = 0L
+    if ($parts.Length -ne 2 -or $parts[0] -cnotmatch $script:UuidPattern -or
+        $parts[1] -cnotmatch '^[1-9][0-9]{0,18}\z' -or -not [long]::TryParse($parts[1], [ref] $number)) {
+        Throw-Failure "-EnvironmentId must be a canonical lowercase UUID followed by a dot and positive int64 environmentId (value not echoed)"
     }
-    $script:TargetEnvironmentId = $Value
+    $script:TargetSelector = $Value
 }
 
 function Assert-ReleaseTag {
@@ -234,7 +237,8 @@ function Assert-PrivateFile {
         [AllowEmptyString()][string] $Path,
         [Parameter(Mandatory = $true)][string] $ExpectedOwnerSid,
         [string] $Name = "managed file",
-        [long] $MaximumBytes = 536870912
+        [long] $MaximumBytes = 536870912,
+        [switch] $ProgramChild
     )
     Assert-AbsoluteWindowsPath -Value $Path -Name "$Name"
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
@@ -246,7 +250,7 @@ function Assert-PrivateFile {
     if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
         Throw-Failure "$Name must not be a reparse point"
     }
-    if ($item.Length -le 0 -or $item.Length -gt $MaximumBytes) {
+    if ((-not $ProgramChild -and $item.Length -eq 0) -or $item.Length -gt $MaximumBytes) {
         Throw-Failure "$Name must be nonempty and bounded"
     }
 
@@ -256,7 +260,7 @@ function Assert-PrivateFile {
     if ($ownerSid -ne $ExpectedOwnerSid) {
         Throw-Failure "$Name must be owned by the current user"
     }
-    if (-not $acl.AreAccessRulesProtected) {
+    if (-not $ProgramChild -and -not $acl.AreAccessRulesProtected) {
         Throw-Failure "$Name ACL inheritance must be disabled"
     }
 
@@ -331,14 +335,14 @@ function New-PrivateAcl {
 }
 
 function Assert-PrivateDirectory {
-    param([Parameter(Mandatory = $true)][string] $Path)
+    param([Parameter(Mandatory = $true)][string] $Path, [switch] $ProgramChild)
     Assert-NoReparseAncestors -Path $Path
     if (-not (Test-Path -LiteralPath $Path -PathType Container)) {
         Throw-Failure "managed storage must be a directory"
     }
     $acl = Get-Acl -LiteralPath $Path
     if ((Convert-AccountNameToSid -AccountName $acl.Owner) -ne $script:CurrentSid -or
-        -not $acl.AreAccessRulesProtected) {
+        (-not $ProgramChild -and -not $acl.AreAccessRulesProtected)) {
         Throw-Failure "managed directory must be current-user owned with protected ACL inheritance"
     }
     $canWrite = $false
@@ -475,24 +479,24 @@ function Initialize-HostContext {
     # 非法值忽略，人工命令始终使用本地生成的身份。
     $script:OperationId = [Guid]::NewGuid().ToString()
     if (-not [string]::IsNullOrEmpty($env:KK_STUDIO_UPDATE_OPERATION_ID) -and
-        $env:KK_STUDIO_UPDATE_OPERATION_ID -cmatch $script:EnvironmentIdPattern) {
+        $env:KK_STUDIO_UPDATE_OPERATION_ID -cmatch $script:UuidPattern) {
         $script:OperationId = $env:KK_STUDIO_UPDATE_OPERATION_ID
     }
     $script:TaskName =
-        "kk-cli-$($script:CurrentSid)-$($script:TargetEnvironmentId)"
+        "kk-cli-$($script:CurrentSid)-$($script:TargetSelector)"
     $script:TaskDescription =
-        "Managed by $($script:ManagedBy); ownerSid=$($script:CurrentSid); environmentId=$($script:TargetEnvironmentId)"
+        "Managed by $($script:ManagedBy); ownerSid=$($script:CurrentSid); selector=$($script:TargetSelector)"
     $script:RecoveryTaskName =
-        "kk-cli-upgrade-recovery-$($script:CurrentSid)-$($script:TargetEnvironmentId)"
+        "kk-cli-upgrade-recovery-$($script:CurrentSid)-$($script:TargetSelector)"
     $script:RecoveryTaskDescription =
-        "Managed by $($script:ManagedBy) recovery; ownerSid=$($script:CurrentSid); environmentId=$($script:TargetEnvironmentId)"
+        "Managed by $($script:ManagedBy) recovery; ownerSid=$($script:CurrentSid); selector=$($script:TargetSelector)"
 
     $script:HomePath =
         [Environment]::GetFolderPath([Environment+SpecialFolder]::UserProfile)
     Assert-AbsoluteWindowsPath -Value $script:HomePath -Name "current user profile"
     $script:InstallRoot = Join-Path $script:HomePath ".kk-studio"
     $script:EnvironmentsRoot = Join-Path $script:InstallRoot "environments"
-    $script:EnvironmentRoot = Join-Path $script:EnvironmentsRoot $script:TargetEnvironmentId
+    $script:EnvironmentRoot = Join-Path $script:EnvironmentsRoot $script:TargetSelector
     $script:InstalledLib = Join-Path $script:EnvironmentRoot "lib"
     $script:InstalledDaemon = Join-Path $script:InstalledLib "kk-cli.exe"
     $script:WorkDirectory = Join-Path $script:EnvironmentRoot ".work"
@@ -612,7 +616,7 @@ function ConvertTo-WindowsCommandLine {
 
 function New-DaemonArgumentList {
     # The daemon resolves the existing bound card and its runtime resources from an explicit distribution path.
-    return @("daemon", "start", $script:TargetEnvironmentId, "--runtime-dir", $script:InstalledLib)
+    return @("daemon", "start", $script:TargetSelector, "--runtime-dir", $script:InstalledLib)
 }
 
 function New-DaemonScheduledTaskDefinition {
@@ -653,7 +657,7 @@ function Find-DaemonTask {
 
 function Assert-ManagedTask {
     param([Parameter(Mandatory = $true)] $Task)
-    # 所有权同时核对当前用户、卡片 UUID（精确描述）与本卡片的受管程序/配置路径；
+    # 所有权同时核对当前用户、卡片选择器（精确描述）与本卡片的受管程序/配置路径；
     # 同名但指向其它程序的任务一律拒绝，且绝不改写它。真实 CIM 任务只有 Actions 数组，
     # 必须恰好一项，Principal.UserId 也必须解析为当前用户 SID。
     $actions = @()
@@ -892,10 +896,10 @@ function Invoke-DaemonCheck {
     param([Parameter(Mandatory = $true)][string] $StagedLib)
     $daemon = Join-Path $StagedLib "kk-cli.exe"
     $result = Invoke-NativeProcess -Executable $daemon `
-        -Arguments @("daemon", "check", $script:TargetEnvironmentId) `
+        -Arguments @("daemon", "check", $script:TargetSelector) `
         -WorkingDirectory $StagedLib
     if ($result.ExitCode -ne 0) {
-        Throw-Failure "kk-cli daemon check $($script:TargetEnvironmentId) failed; the existing service and program are unchanged."
+        Throw-Failure "kk-cli daemon check $($script:TargetSelector) failed; the existing service and program are unchanged."
     }
 }
 
@@ -918,7 +922,7 @@ function Invoke-DaemonBind {
     $daemon = Join-Path $StagedLib "kk-cli.exe"
     $bindArgs = @(
         "daemon", "bind", "--studio", $script:StudioOrigin,
-        "--env", $script:TargetEnvironmentId)
+        "--env", $script:TargetSelector)
     if ($script:HelperHeld) {
         $bindArgs += "--install-lock-held"
     }
@@ -1377,7 +1381,8 @@ function Get-ManagedCodeStatePaths {
     $metadataPath = Join-Path $script:EnvironmentRoot "daemon.json"
     $null = Assert-PrivateFile -Path $metadataPath -ExpectedOwnerSid $script:CurrentSid
     $metadata = Get-Content -LiteralPath $metadataPath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
-    if ($metadata.environmentId -cne $script:TargetEnvironmentId -or
+    if ($metadata.deploymentId -isnot [string] -or $metadata.environmentId -isnot [string] -or
+        "$($metadata.deploymentId).$($metadata.environmentId)" -cne $script:TargetSelector -or
         [string]::IsNullOrEmpty([string]$metadata.studioOrigin) -or
         [string]::IsNullOrEmpty([string]$metadata.studioPublicKey)) {
         Throw-Failure "受管卡片元数据无效；未准备更新事务。"
@@ -1413,6 +1418,11 @@ function Find-RecoveryTask {
         Select-Object -First 1
 }
 
+function Get-RecoveryPowerShell {
+    # The recovery action always uses Windows PowerShell, even if update was invoked in pwsh.
+    return Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
+}
+
 function Assert-ManagedRecoveryTask {
     param([Parameter(Mandatory = $true)] $Task)
     if ($Task.TaskName -cne $script:RecoveryTaskName -or
@@ -1420,11 +1430,11 @@ function Assert-ManagedRecoveryTask {
         Throw-Failure "拒绝操作同名但非受管的更新恢复任务。"
     }
     $actions = @($Task.Actions)
-    $expectedExecutable = Join-Path $PSHOME "powershell.exe"
+    $expectedExecutable = Get-RecoveryPowerShell
     $expectedScript = Join-Path $script:WorkDirectory "managed-recovery.ps1"
     $expectedArguments = ConvertTo-WindowsCommandLine -Arguments @(
         "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", $expectedScript,
-        "-Command", "recover", "-EnvironmentId", $script:TargetEnvironmentId)
+        "-Command", "recover", "-EnvironmentId", $script:TargetSelector)
     if ($actions.Count -ne 1 -or
         -not ([string]$actions[0].Execute).Equals($expectedExecutable, [StringComparison]::OrdinalIgnoreCase) -or
         -not ([string]$actions[0].Arguments).Equals($expectedArguments, [StringComparison]::Ordinal) -or
@@ -1450,10 +1460,10 @@ function Register-UpgradeRecoveryTask {
         Throw-Failure "独立更新恢复程序缺失。"
     }
     $null = Assert-PrivateFile -Path $scriptPath -ExpectedOwnerSid $script:CurrentSid
-    $powerShell = Join-Path $PSHOME "powershell.exe"
+    $powerShell = Get-RecoveryPowerShell
     $arguments = ConvertTo-WindowsCommandLine -Arguments @(
         "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", $scriptPath,
-        "-Command", "recover", "-EnvironmentId", $script:TargetEnvironmentId)
+        "-Command", "recover", "-EnvironmentId", $script:TargetSelector)
     $action = New-ScheduledTaskAction -Execute $powerShell -Argument $arguments `
         -WorkingDirectory $script:WorkDirectory
     $logon = New-ScheduledTaskTrigger -AtLogOn -User $script:CurrentSid
@@ -1502,8 +1512,19 @@ function Flush-ManagedProgram {
                 $pending.Push($item.FullName)
             }
             else {
-                $stream = [IO.File]::Open($item.FullName, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::Read)
-                try { $stream.Flush($true) } finally { $stream.Dispose() }
+                # Windows requires a writable handle to flush file buffers. Preserve the archive's attributes.
+                $attributes = $item.Attributes
+                $readOnly = ($attributes -band [IO.FileAttributes]::ReadOnly) -ne 0
+                if ($readOnly) {
+                    [IO.File]::SetAttributes($item.FullName, ($attributes -band (-bnot [IO.FileAttributes]::ReadOnly)))
+                }
+                try {
+                    $stream = [IO.File]::Open($item.FullName, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::Read)
+                    try { $stream.Flush($true) } finally { $stream.Dispose() }
+                }
+                finally {
+                    if ($readOnly) { [IO.File]::SetAttributes($item.FullName, $attributes) }
+                }
             }
         }
     }
@@ -1525,11 +1546,11 @@ function Assert-BoundedManagedProgram {
             $entryCount++
             if ($entryCount -gt 100000) { Throw-Failure "受管程序文件数量超出快照上限。" }
             if ($item.PSIsContainer) {
-                Assert-PrivateDirectory -Path $item.FullName
+                Assert-PrivateDirectory -Path $item.FullName -ProgramChild
                 $pending.Push($item.FullName)
             }
             else {
-                $null = Assert-PrivateFile -Path $item.FullName -ExpectedOwnerSid $script:CurrentSid
+                $null = Assert-PrivateFile -Path $item.FullName -ExpectedOwnerSid $script:CurrentSid -ProgramChild
                 $totalBytes += [long]$item.Length
                 if ($totalBytes -gt 1073741824) { Throw-Failure "旧程序超过更新事务的 1 GiB 快照上限。" }
             }
@@ -1799,7 +1820,7 @@ function Read-UpgradeRecoveryJournal {
     if ($record.state -notin @("prepared", "old-moved", "published", "committed") -or
         $record.version -cnotmatch $script:VersionPattern -or
         $record.oldVersion -cnotmatch $script:VersionPattern -or
-        $record.operationId -cnotmatch $script:EnvironmentIdPattern -or
+        $record.operationId -cnotmatch $script:UuidPattern -or
         $record.stateDirectory -notin @("previous-state", "final-state")) {
         Throw-Failure "更新恢复记录无效；原子任务与事务文件均予以保留。"
     }

@@ -167,7 +167,7 @@ func TestConfigureLSPPublishesSettingsOnceAndRejectsInvalidConfiguration(t *test
 			t.Error(err)
 		}
 	}()
-	initial := config.DaemonConfig{EnvironmentID: "env", ConfigVersion: 1}
+	initial := config.DaemonConfig{EnvironmentID: e2eEnvironmentID, DeploymentID: e2eDeploymentID, ConfigVersion: 1}
 	var loginSamples atomic.Int32
 	load := func(context.Context, string) ([]string, error) {
 		loginSamples.Add(1)
@@ -229,7 +229,7 @@ func TestConfigureLSPOverlaysServerEnvForResolutionAndPreservesEnvAcrossReload(t
 		}
 	}()
 	baseDir := t.TempDir()
-	initial := config.DaemonConfig{EnvironmentID: "env", ConfigVersion: 1}
+	initial := config.DaemonConfig{EnvironmentID: e2eEnvironmentID, DeploymentID: e2eDeploymentID, ConfigVersion: 1}
 	load := func(context.Context, string) ([]string, error) {
 		return []string{"PATH=" + baseDir}, nil
 	}

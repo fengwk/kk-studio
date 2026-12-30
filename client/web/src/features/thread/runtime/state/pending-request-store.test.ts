@@ -27,7 +27,7 @@ const next: BoundPendingMessage = {
   ...pending, idempotencyKey: 'second',
   turnRequest: {
     expectedHeadEntryId: 'head-1', agentId: 'agent-1', contents: pending.turnRequest.contents,
-    modelOverride: { type: 'BUILTIN', modelId: '11111111-1111-4111-8111-111111111111', variant: 'high' },
+    modelOverride: { type: 'BUILTIN', modelId: '286349917998447377', variant: 'high' },
   },
 }
 

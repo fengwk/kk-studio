@@ -5,11 +5,13 @@ import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.inTransaction;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedThreadBaseline;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import fun.fengwk.kkstudio.harness.api.command.CommandKeyKind;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
@@ -22,13 +24,52 @@ import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.UUID;
 
 class PostgresqlCommandTest extends HarnessStoreCommandContract {
 
   @Override
   protected HarnessStore createStore() {
     return PostgresqlHarnessStoreFixture.resetAndCreate();
+  }
+
+  @Test
+  void commandKeyKindScopesReplayAndUniqueness() {
+    HarnessStore store = createStore();
+    Long threadId = seedThreadBaseline(store).threadId();
+    var key = TestIds.key(101);
+    var external = command(threadId, 1, key);
+    var queued = command(threadId, 2, key);
+    var internal =
+        new ThreadCommand(
+            threadId,
+            queued.sequence(),
+            queued.type(),
+            queued.payload(),
+            key,
+            queued.requestHash(),
+            null,
+            null,
+            null,
+            queued.createdAt(),
+            null,
+            CommandKeyKind.MERGE);
+    inTransaction(
+        store,
+        tx -> {
+          tx.threads().lock(threadId);
+          tx.commands().insert(List.of(external, internal));
+          assertEquals(external, tx.commands().findByIdempotencyKey(threadId, key).orElseThrow());
+          assertEquals(
+              internal,
+              tx.commands()
+                  .findByIdempotencyKey(threadId, CommandKeyKind.MERGE, key)
+                  .orElseThrow());
+          assertTrue(
+              tx.commands().findByIdempotencyKey(threadId, CommandKeyKind.SCHEDULE, key).isEmpty());
+          assertThrows(
+              IllegalArgumentException.class,
+              () -> tx.commands().insert(List.of(command(threadId, 3, key))));
+        });
   }
 
   @Test
@@ -39,12 +80,12 @@ class PostgresqlCommandTest extends HarnessStoreCommandContract {
         store,
         tx -> {
           tx.threads().lock(baseline.threadId());
-          tx.commands().insert(List.of(command(baseline.threadId(), 1, TestIds.id(1))));
+          tx.commands().insert(List.of(command(baseline.threadId(), 1, TestIds.key(1))));
         });
-    UUID turnStartEntryId =
+    Long turnStartEntryId =
         store.transaction(
             tx -> {
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               tx.entries()
                   .insert(
                       new Entry(
@@ -69,7 +110,7 @@ class PostgresqlCommandTest extends HarnessStoreCommandContract {
         store.transaction(
             tx ->
                 tx.commands()
-                    .findByIdempotencyKey(baseline.threadId(), TestIds.id(1))
+                    .findByIdempotencyKey(baseline.threadId(), TestIds.key(1))
                     .orElseThrow()
                     .type()));
     assertTrue(

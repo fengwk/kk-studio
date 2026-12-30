@@ -8,7 +8,6 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionIdentity;
 
 import java.time.Instant;
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * 执行日志记录：冻结完整执行身份，并只携带当前阶段的证据。
@@ -78,7 +77,7 @@ public record ExecutionExitJournalRecord(
   }
 
   /** 执行在日志中的身份键；同一 execution 的所有阶段与证据共用一个文件。 */
-  public UUID executionId() {
+  public Long executionId() {
     return identity.executionId();
   }
 }

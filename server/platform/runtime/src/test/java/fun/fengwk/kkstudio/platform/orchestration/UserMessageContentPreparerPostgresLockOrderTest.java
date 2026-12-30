@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.orchestration;
 
+import static fun.fengwk.kkstudio.platform.orchestration.OrchestrationTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -26,6 +27,7 @@ import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadReadyDTO;
 import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadReserveRequestDTO;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
+import fun.fengwk.kkstudio.platform.storage.service.StorageFileGrants;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 
 import java.nio.charset.StandardCharsets;
@@ -33,7 +35,6 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.util.List;
-import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -46,6 +47,7 @@ class UserMessageContentPreparerPostgresLockOrderTest extends PostgresSpringTest
 
   @Autowired private StorageUploadService uploadService;
   @Autowired private StorageBlobManager blobManager;
+  @Autowired private StorageFileGrants grants;
   @Autowired private SessionBlobRefManager refManager;
   @Autowired private InMemoryS3StorageService s3Storage;
   @Autowired private JdbcTemplate jdbc;
@@ -61,17 +63,17 @@ class UserMessageContentPreparerPostgresLockOrderTest extends PostgresSpringTest
     transactions = new TransactionTemplate(transactionManager);
     preparer =
         new UserMessageContentPreparer(
-            refManager, blobManager, uploadService, () -> ImageInputTier.P720, () -> 20);
+            refManager, blobManager, uploadService, () -> ImageInputTier.P720, () -> 20, grants);
   }
 
   /** 两条附件顺序相反的消息并发消费同一对去重 Blob，不得以相反顺序持有行锁。 */
   @Test
   @Timeout(value = 120, unit = TimeUnit.SECONDS)
   void reversedAttachmentOrderDoesNotDeadlock() throws Exception {
-    UUID userA = StorageIntegrationSupport.createOwner(jdbc);
-    UUID userB = StorageIntegrationSupport.createOwner(jdbc);
-    UUID sessionA = seedSession();
-    UUID sessionB = seedSession();
+    Long userA = StorageIntegrationSupport.createOwner(jdbc);
+    Long userB = StorageIntegrationSupport.createOwner(jdbc);
+    Long sessionA = seedSession();
+    Long sessionB = seedSession();
     byte[] firstContent = "first-image".getBytes(StandardCharsets.UTF_8);
     byte[] secondContent = "second-image".getBytes(StandardCharsets.UTF_8);
     UploadRef a1 = readyUpload(userA, "a1.bin", firstContent);
@@ -130,7 +132,7 @@ class UserMessageContentPreparerPostgresLockOrderTest extends PostgresSpringTest
     return message.contents();
   }
 
-  private static AgentMessage message(UUID firstUpload, UUID secondUpload) {
+  private static AgentMessage message(Long firstUpload, Long secondUpload) {
     return new AgentMessage(
         AgentMessageRole.USER,
         List.of(
@@ -138,8 +140,8 @@ class UserMessageContentPreparerPostgresLockOrderTest extends PostgresSpringTest
             new AttachmentMessageContent(secondUpload, null)));
   }
 
-  private UUID seedSession() {
-    UUID sessionId = UUID.randomUUID();
+  private Long seedSession() {
+    Long sessionId = nextId();
     jdbc.update(
         "insert into harness_session (id, title, created_at) values (?, ?, current_timestamp)",
         sessionId,
@@ -147,21 +149,21 @@ class UserMessageContentPreparerPostgresLockOrderTest extends PostgresSpringTest
     return sessionId;
   }
 
-  private UploadRef readyUpload(UUID owner, String filename, byte[] content) {
+  private UploadRef readyUpload(Long owner, String filename, byte[] content) {
     StorageUploadReserveRequestDTO request = new StorageUploadReserveRequestDTO();
     request.setFilename(filename);
     request.setMediaType("application/octet-stream");
     request.setSizeBytes((long) content.length);
     request.setSha256(Sha256.hex(content));
     StorageUploadDTO pending = uploadService.reserve(request, owner);
-    UUID uploadId = UUID.fromString(pending.getId());
+    Long uploadId = Long.valueOf(pending.getId());
     s3Storage.putDirect(
         StorageObjectKeys.uploadOriginal(uploadId), content, "application/octet-stream");
     StorageUploadReadyDTO ready = (StorageUploadReadyDTO) uploadService.complete(uploadId, owner);
-    return new UploadRef(uploadId, UUID.fromString(ready.getBlobId()));
+    return new UploadRef(uploadId, Long.valueOf(ready.getBlobId()));
   }
 
-  private long refCount(UUID blobId) {
+  private long refCount(Long blobId) {
     return jdbc.queryForObject(
         "select ref_count from storage_blob where id = ?", Long.class, blobId);
   }
@@ -172,7 +174,7 @@ class UserMessageContentPreparerPostgresLockOrderTest extends PostgresSpringTest
     return connection;
   }
 
-  private static void lockRow(Connection connection, String sql, UUID id) throws Exception {
+  private static void lockRow(Connection connection, String sql, Long id) throws Exception {
     try (PreparedStatement statement = connection.prepareStatement(sql)) {
       statement.setObject(1, id);
       try (ResultSet ignored = statement.executeQuery()) {
@@ -240,5 +242,5 @@ class UserMessageContentPreparerPostgresLockOrderTest extends PostgresSpringTest
         "no query containing '" + queryFragment + "' blocked by backend " + blockerPid);
   }
 
-  private record UploadRef(UUID uploadId, UUID blobId) {}
+  private record UploadRef(Long uploadId, Long blobId) {}
 }

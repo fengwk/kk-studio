@@ -17,15 +17,15 @@ import type {
 } from '@/shared/api/generated/contracts'
 import { MERGE_INSTRUCTIONS_MAX, ThreadMergePanel } from './ThreadMergePanel'
 
-const SPACE = '10000000-0000-4000-8000-000000000001'
+const SPACE = '268435456000000001'
 const TARGET = '10000000-0000-4000-8000-00000000000a'
 const SOURCE = '10000000-0000-4000-8000-00000000000b'
 const OTHER = '10000000-0000-4000-8000-00000000000c'
 const SECOND_TARGET = '10000000-0000-4000-8000-00000000000d'
-const TARGET_HEAD = '20000000-0000-4000-8000-00000000000a'
-const SOURCE_HEAD = '20000000-0000-4000-8000-00000000000b'
-const OTHER_HEAD = '20000000-0000-4000-8000-00000000000c'
-const SECOND_TARGET_HEAD = '20000000-0000-4000-8000-00000000000d'
+const TARGET_HEAD = '536870912000000010'
+const SOURCE_HEAD = '536870912000000011'
+const OTHER_HEAD = '536870912000000012'
+const SECOND_TARGET_HEAD = '536870912000000013'
 
 const THREADS = [
   { id: TARGET, title: 'Main A' },
@@ -329,11 +329,14 @@ describe('ThreadMergePanel', () => {
 
     second.unmount()
     api.setMergeState({ active: null, last: null })
-    renderHarness({ targetId: TARGET, threads: THREADS })
+    api.failSource(SOURCE, true)
+    renderHarness({ targetId: TARGET, threads: THREADS.filter(thread => thread.id === TARGET) })
     expect(await screen.findByText(/Unresolved merge request saved/)).toBeVisible()
     const reopened = await openDialog()
     const reopenedTextarea = within(reopened.dialog).getByRole('textbox', { name: 'Merge instructions' })
     await waitFor(() => expect(reopenedTextarea).toHaveValue('Keep A instruction'))
+    expect(within(reopened.dialog).getByText(SOURCE_HEAD)).toBeVisible()
+    expect(within(reopened.dialog).getByText(TARGET_HEAD)).toBeVisible()
     api.setMergeState({ active: null, last: null })
     await waitFor(() => expect(within(reopened.dialog).getByRole('button', { name: 'Check and retry' })).toBeEnabled())
     await reopened.user.click(within(reopened.dialog).getByRole('button', { name: 'Check and retry' }))

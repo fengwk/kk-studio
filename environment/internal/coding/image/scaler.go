@@ -14,8 +14,6 @@ import (
 	"math"
 
 	"github.com/disintegration/imaging"
-	_ "golang.org/x/image/bmp"
-	_ "golang.org/x/image/tiff"
 	_ "golang.org/x/image/webp"
 )
 
@@ -26,7 +24,17 @@ const (
 
 var scalingSlots = make(chan struct{}, 2)
 
-// ScaleContext bounds concurrent resize work and permits cancellation while waiting.
+// OutputLimitError reports the byte size of an image that exceeded the output budget.
+type OutputLimitError struct {
+	ActualBytes int64
+	LimitBytes  int64
+}
+
+func (e *OutputLimitError) Error() string {
+	return fmt.Sprintf("image output exceeds output size limit of %d bytes (%d bytes)", e.LimitBytes, e.ActualBytes)
+}
+
+// ScaleContext bounds concurrent resize work and observes cancellation between synchronous stages.
 func ScaleContext(ctx context.Context, mediaType string, data []byte, tier Tier, maxOutputBytes int64) (Result, error) {
 	select {
 	case scalingSlots <- struct{}{}:
@@ -34,12 +42,18 @@ func ScaleContext(ctx context.Context, mediaType string, data []byte, tier Tier,
 	case <-ctx.Done():
 		return Result{}, ctx.Err()
 	}
-	result, err := scale(mediaType, data, tier)
+	if err := ctx.Err(); err != nil {
+		return Result{}, err
+	}
+	result, err := scale(ctx, mediaType, data, tier)
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return Result{}, ctxErr
+	}
 	if err != nil {
 		return Result{}, err
 	}
 	if maxOutputBytes > 0 && int64(len(result.Bytes)) > maxOutputBytes {
-		return Result{}, fmt.Errorf("image output exceeds output size limit of %d bytes (%d bytes)", maxOutputBytes, len(result.Bytes))
+		return Result{}, &OutputLimitError{ActualBytes: int64(len(result.Bytes)), LimitBytes: maxOutputBytes}
 	}
 	return result, nil
 }
@@ -102,7 +116,7 @@ func tierBox(t Tier, w, h int) (box, error) {
 
 // scale validates the container metadata before any pixel is allocated and returns the encoded
 // bytes unchanged unless the requested tier needs a smaller raster.
-func scale(mediaType string, data []byte, tier Tier) (Result, error) {
+func scale(ctx context.Context, mediaType string, data []byte, tier Tier) (Result, error) {
 	source, err := inspectImage(mediaType, data)
 	if err != nil {
 		return Result{}, err
@@ -118,8 +132,14 @@ func scale(mediaType string, data []byte, tier Tier) (Result, error) {
 	if source.animated {
 		return Result{}, errors.New("animated or multi-frame image cannot be resized")
 	}
-	resized, err := resizeToBox(data, source, bounds)
+	if err := ctx.Err(); err != nil {
+		return Result{}, err
+	}
+	resized, err := resizeToBox(ctx, data, source, bounds)
 	if err != nil {
+		return Result{}, err
+	}
+	if err := ctx.Err(); err != nil {
 		return Result{}, err
 	}
 	encoded, outType, err := encodeResized(mediaType, resized)
@@ -175,13 +195,16 @@ func fitsWithin(metadata Result, bounds box) bool {
 }
 
 // resizeToBox decodes the pixels and scales them into the tier box, honouring EXIF orientation.
-func resizeToBox(data []byte, source container, bounds box) (image.Image, error) {
+func resizeToBox(ctx context.Context, data []byte, source container, bounds box) (image.Image, error) {
 	decoded, format, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
 		return nil, fmt.Errorf("cannot decode image: %w", err)
 	}
 	if format != source.format || decoded.Bounds().Dx() != source.metadata.OriginalWidth || decoded.Bounds().Dy() != source.metadata.OriginalHeight {
 		return nil, errors.New("decoded dimensions do not match declaration")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	width, height := fitDimensions(source.metadata.DisplayWidth, source.metadata.DisplayHeight, bounds)
 	return imaging.Resize(oriented{src: decoded, orientation: source.orientation}, width, height, imaging.Lanczos), nil
@@ -224,10 +247,6 @@ func formatMatches(mediaType, format string) bool {
 		return format == "gif"
 	case "image/webp":
 		return format == "webp"
-	case "image/bmp":
-		return format == "bmp"
-	case "image/tiff":
-		return format == "tiff"
 	default:
 		return false
 	}

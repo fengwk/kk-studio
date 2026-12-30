@@ -12,8 +12,8 @@ import java.util.UUID;
 /**
  * 无法内联时 Resource 的确定性文本渲染：回退说明、图片尺寸标签、外部化文本声明与「媒体已移到 USER 消息」的 tool result 说明。
  *
- * <p>这些文本是 durable-safe 的，只描述资源身份与元数据，绝不包含实际内容；URI 一律由 {@link SessionResourceUri#format} 从 blobId
- * 派生，只暴露规范的 {@code resource://files/<blobId>}，不含 S3 object key、上传 id 或宿主路径。
+ * <p>这些文本是 durable-safe 的，只描述资源身份与元数据，绝不包含实际内容；URI 一律由 {@link SessionResourceUri#format} 从
+ * fileToken 派生，只暴露规范的 {@code resource://files/<fileToken>}，不含 S3 object key、上传 id 或宿主路径。
  */
 final class ProviderResourceTextFormat {
 
@@ -30,7 +30,7 @@ final class ProviderResourceTextFormat {
         PromptRenderer.render(
             "fun/fengwk/kkstudio/platform/prompts/messages/output-externalized.md",
             Map.of(
-                "uri", SessionResourceUri.format(resource.blobId()),
+                "uri", SessionResourceUri.format(resource.fileToken()),
                 "name", resource.name(),
                 "bytes", resource.totalBytes(),
                 "lines", resource.totalLines(),
@@ -41,11 +41,11 @@ final class ProviderResourceTextFormat {
 
   /** 内联图片的模型可读标签：资源 URI、原图尺寸、实际提供给模型的显示尺寸，以及缩小后坐标换算提示。 */
   static String imageLabel(
-      UUID blobId, ProviderInlineBlobReader.ImageDimensions dimensions, String toolCallId) {
+      UUID fileToken, ProviderInlineBlobReader.ImageDimensions dimensions, String toolCallId) {
     String prefix = toolCallId == null ? "Image: " : "Tool call " + toolCallId + " image: ";
     StringBuilder label =
         new StringBuilder(prefix)
-            .append(SessionResourceUri.format(blobId))
+            .append(SessionResourceUri.format(fileToken))
             .append("\nOriginal size: ")
             .append(dimensions.originalWidth())
             .append(" x ")
@@ -74,7 +74,7 @@ final class ProviderResourceTextFormat {
    */
   static String fallback(ProviderResourceBlock resource, StorageBlob blob) {
     StringBuilder text = new StringBuilder("[Resource: ").append(resource.name()).append("]");
-    text.append("\nuri: ").append(SessionResourceUri.format(resource.blobId()));
+    text.append("\nuri: ").append(SessionResourceUri.format(resource.fileToken()));
     if (blob != null && blob.getState() == StorageBlobState.ACTIVE) {
       if (blob.getMediaType() != null && !blob.getMediaType().isBlank()) {
         text.append("\nmediaType: ").append(blob.getMediaType());

@@ -44,7 +44,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -52,11 +51,13 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 
 /** PluginCatalogRuntime 的用户隔离、缓存边界与实例退役契约。 */
 class PluginCatalogRuntimeTest {
+  private final AtomicLong ids = new AtomicLong(700);
 
   private static final String PLUGIN_ID = "alpha.plugin";
   private static final Duration IDLE_TIMEOUT = Duration.ofMinutes(5);
@@ -65,7 +66,7 @@ class PluginCatalogRuntimeTest {
   private final PluginConfigurationRepository repository =
       mock(PluginConfigurationRepository.class);
   private final Map<ConfigKey, PluginConfigurationRow> configurations = new HashMap<>();
-  private final List<UUID> contextOwners = new ArrayList<>();
+  private final List<Long> contextOwners = new ArrayList<>();
   private final MutableClock clock = new MutableClock(INITIAL_TIME);
 
   private TestPlugin plugin;
@@ -93,8 +94,8 @@ class PluginCatalogRuntimeTest {
   /** 同一配置修订在不同 owner 下仍产生独立实例和各自的 credential context。 */
   @Test
   void sameConfigurationRevisionIsCachedIndependentlyForEachOwner() {
-    UUID firstOwner = UUID.randomUUID();
-    UUID secondOwner = UUID.randomUUID();
+    Long firstOwner = ids.incrementAndGet();
+    Long secondOwner = ids.incrementAndGet();
     stored(firstOwner, PLUGIN_ID, 7L);
     stored(secondOwner, PLUGIN_ID, 7L);
 
@@ -123,7 +124,7 @@ class PluginCatalogRuntimeTest {
   /** 聚合租用为指定 owner 装配全部已安装插件，且目录只包含该 owner 的实例。 */
   @Test
   void aggregateAcquireBuildsAnOwnersInstalledPluginCatalog() {
-    UUID owner = UUID.randomUUID();
+    Long owner = ids.incrementAndGet();
     TestPlugin secondPlugin = new TestPlugin("beta.plugin");
     runtime.close();
     runtime = runtime(List.of(plugin, secondPlugin), 4);
@@ -150,7 +151,7 @@ class PluginCatalogRuntimeTest {
   /** 定向租用仅装配所请求的插件，不会构造其他已安装插件的上下文。 */
   @Test
   void targetedAcquireDoesNotConfigureOtherInstalledPlugins() {
-    UUID owner = UUID.randomUUID();
+    Long owner = ids.incrementAndGet();
     TestPlugin secondPlugin = new TestPlugin("beta.plugin");
     runtime.close();
     runtime = runtime(List.of(plugin, secondPlugin), 4);
@@ -173,7 +174,7 @@ class PluginCatalogRuntimeTest {
   void inFlightGenerationRetirementCountsAgainstStrictCacheBound() {
     runtime.close();
     runtime = runtime(List.of(plugin), 1);
-    UUID owner = UUID.randomUUID();
+    Long owner = ids.incrementAndGet();
     stored(owner, PLUGIN_ID, 1L);
     PluginCatalogRuntime.Lease oldLease = runtime.acquire(owner, PLUGIN_ID);
     PluginCatalogSnapshot oldSnapshot = oldLease.snapshot();
@@ -204,7 +205,7 @@ class PluginCatalogRuntimeTest {
   /** 空闲达到超时边界时被确定性回收，下次租用按当前配置重新装配。 */
   @Test
   void idleEntriesAreSweptAtTheTimeoutBoundary() {
-    UUID owner = UUID.randomUUID();
+    Long owner = ids.incrementAndGet();
     stored(owner, PLUGIN_ID, 1L);
     PluginCatalogSnapshot cached;
     try (PluginCatalogRuntime.Lease lease = runtime.acquire(owner, PLUGIN_ID)) {
@@ -225,7 +226,7 @@ class PluginCatalogRuntimeTest {
   /** 配置在实例构建期间变化时拒绝发布并回收候选实例；重试使用稳定版本成功。 */
   @Test
   void configurationChangeDuringBuildDiscardsCandidate() {
-    UUID owner = UUID.randomUUID();
+    Long owner = ids.incrementAndGet();
     stored(owner, PLUGIN_ID, 1L);
     AtomicBoolean changeDuringContextCreation = new AtomicBoolean(true);
     runtime.close();
@@ -262,7 +263,7 @@ class PluginCatalogRuntimeTest {
   /** 读取工具失败会回收候选实例，不影响后续同一配置的重试。 */
   @Test
   void toolReadFailureDiscardsCandidate() {
-    UUID owner = UUID.randomUUID();
+    Long owner = ids.incrementAndGet();
     stored(owner, PLUGIN_ID, 1L);
     plugin.failTools = true;
 
@@ -282,7 +283,7 @@ class PluginCatalogRuntimeTest {
   /** 构建校验失败回收本次候选；未知插件和关闭后的 runtime 不会授予租用。 */
   @Test
   void failedBuildUnknownPluginAndClosedRuntimeDoNotLeakInstances() {
-    UUID owner = UUID.randomUUID();
+    Long owner = ids.incrementAndGet();
     plugin.failure = new IllegalStateException("configure failed");
     DomainException failedBuild =
         assertThrows(DomainException.class, () -> runtime.acquire(owner, PLUGIN_ID));
@@ -305,8 +306,8 @@ class PluginCatalogRuntimeTest {
   /** 一个用户的目录构建阻塞时，另一用户仍能取得目录。 */
   @Test
   void blockedBuildDoesNotDelayAnotherOwner() throws Exception {
-    UUID owner = UUID.randomUUID();
-    UUID otherOwner = UUID.randomUUID();
+    Long owner = ids.incrementAndGet();
+    Long otherOwner = ids.incrementAndGet();
     BuildGate gate = new BuildGate();
     runtime.close();
     runtime =
@@ -343,7 +344,7 @@ class PluginCatalogRuntimeTest {
   /** 同键并发构建复用先安装的快照，关闭多余实例，且不占用第二个缓存名额。 */
   @Test
   void concurrentSameKeyBuildsKeepOnlyTheFirstInstalledSnapshot() throws Exception {
-    UUID owner = UUID.randomUUID();
+    Long owner = ids.incrementAndGet();
     BuildGate gate = new BuildGate();
     AtomicBoolean firstBuild = new AtomicBoolean(true);
     runtime.close();
@@ -377,7 +378,7 @@ class PluginCatalogRuntimeTest {
   /** 关闭不等待正在构建的候选；完成构建后不发布候选且关闭其实例。 */
   @Test
   void closeDuringBuildDiscardsCandidate() throws Exception {
-    UUID owner = UUID.randomUUID();
+    Long owner = ids.incrementAndGet();
     BuildGate gate = new BuildGate();
     runtime.close();
     runtime =
@@ -409,7 +410,7 @@ class PluginCatalogRuntimeTest {
   /** 同键并发获取最终共享一个快照，所有持有者释放后引用计数归零且实例只关闭一次。 */
   @Test
   void concurrentAcquireReusesOneEntryAndReleasesAllHolders() throws Exception {
-    UUID owner = UUID.randomUUID();
+    Long owner = ids.incrementAndGet();
     stored(owner, PLUGIN_ID, 1L);
     int workers = 8;
     List<PluginCatalogRuntime.Lease> leases = new ArrayList<>();
@@ -462,14 +463,14 @@ class PluginCatalogRuntimeTest {
               }
               return context();
             });
-    UUID owner = UUID.randomUUID();
+    Long owner = ids.incrementAndGet();
     ThreadLocal<Long> revision = ThreadLocal.withInitial(() -> 1L);
     doAnswer(
             invocation ->
                 Optional.of(
                     new PluginConfigurationRow(invocation.getArgument(1), revision.get(), "{}")))
         .when(repository)
-        .find(any(UUID.class), anyString());
+        .find(any(Long.class), anyString());
 
     try (var executor = Executors.newFixedThreadPool(2)) {
       var stale =
@@ -510,8 +511,8 @@ class PluginCatalogRuntimeTest {
     TestPlugin throwing = new TestPlugin("throwing.plugin");
     throwing.closeFailure = new AssertionError("close failed");
     runtime = runtime(List.of(throwing, plugin), 4);
-    UUID throwingOwner = UUID.randomUUID();
-    UUID normalOwner = UUID.randomUUID();
+    Long throwingOwner = ids.incrementAndGet();
+    Long normalOwner = ids.incrementAndGet();
     stored(throwingOwner, "throwing.plugin", 1L);
     stored(normalOwner, PLUGIN_ID, 1L);
 
@@ -530,7 +531,7 @@ class PluginCatalogRuntimeTest {
   /** 聚合租用中途失败时归还已取得的实例：它回到空闲缓存，可复用，也能按空闲时间回收。 */
   @Test
   void aggregateAcquireReturnsAlreadyAcquiredEntriesWhenALaterPluginFails() {
-    UUID owner = UUID.randomUUID();
+    Long owner = ids.incrementAndGet();
     TestPlugin failing = new TestPlugin("beta.plugin");
     failing.failure = new IllegalStateException("configure failed");
     runtime.close();
@@ -554,14 +555,14 @@ class PluginCatalogRuntimeTest {
   void fullCacheEvictsTheLeastRecentlyUsedIdleEntry() {
     runtime.close();
     runtime = runtime(List.of(plugin), 3);
-    UUID leasedOwner = UUID.randomUUID();
-    UUID staleOwner = UUID.randomUUID();
-    UUID recentOwner = UUID.randomUUID();
+    Long leasedOwner = ids.incrementAndGet();
+    Long staleOwner = ids.incrementAndGet();
+    Long recentOwner = ids.incrementAndGet();
 
     try (PluginCatalogRuntime.Lease leased = runtime.acquire(leasedOwner, PLUGIN_ID)) {
       snapshotFor(staleOwner);
       PluginCatalogSnapshot recent = snapshotFor(recentOwner);
-      snapshotFor(UUID.randomUUID());
+      snapshotFor(ids.incrementAndGet());
 
       assertEquals(
           List.of(0, 1, 0, 0), plugin.instances.stream().map(it -> it.closeCount).toList());
@@ -574,9 +575,9 @@ class PluginCatalogRuntimeTest {
   /** 清空缓存立即关闭空闲实例；仍被租用的实例等最后一个租用释放后关闭。 */
   @Test
   void clearClosesIdleEntriesNowAndLeasedEntriesOnRelease() {
-    UUID leasedOwner = UUID.randomUUID();
+    Long leasedOwner = ids.incrementAndGet();
     PluginCatalogRuntime.Lease leased = runtime.acquire(leasedOwner, PLUGIN_ID);
-    snapshotFor(UUID.randomUUID());
+    snapshotFor(ids.incrementAndGet());
 
     runtime.clear();
 
@@ -590,7 +591,7 @@ class PluginCatalogRuntimeTest {
   /** 多余候选关闭时抛致命错误，已取得的共享实例必须归还，否则会永久占用缓存名额。 */
   @Test
   void fatalCandidateCloseReturnsTheSharedEntry() throws Exception {
-    UUID owner = UUID.randomUUID();
+    Long owner = ids.incrementAndGet();
     BuildGate gate = new BuildGate();
     AtomicBoolean firstBuild = new AtomicBoolean(true);
     runtime.close();
@@ -666,7 +667,7 @@ class PluginCatalogRuntimeTest {
     }
   }
 
-  private PluginCatalogSnapshot snapshotFor(UUID owner) {
+  private PluginCatalogSnapshot snapshotFor(Long owner) {
     try (var lease = runtime.acquire(owner, PLUGIN_ID)) {
       return lease.snapshot();
     }
@@ -698,7 +699,7 @@ class PluginCatalogRuntimeTest {
                     configurations.get(
                         new ConfigKey(invocation.getArgument(0), invocation.getArgument(1)))))
         .when(repository)
-        .find(any(UUID.class), anyString());
+        .find(any(Long.class), anyString());
   }
 
   private PluginCatalogRuntime runtime(List<Plugin> plugins, int maxEntries) {
@@ -717,7 +718,7 @@ class PluginCatalogRuntimeTest {
         registry, repository, this::createContext, maxEntries, idleTimeout, clock);
   }
 
-  private PluginContext createContext(UUID ownerUserId, Plugin definition, PluginConfig config) {
+  private PluginContext createContext(Long ownerUserId, Plugin definition, PluginConfig config) {
     contextOwners.add(ownerUserId);
     return context();
   }
@@ -726,12 +727,12 @@ class PluginCatalogRuntimeTest {
     return new PluginContext(mock(PluginCredentialAccess.class), mock(PluginResourceGateway.class));
   }
 
-  private void stored(UUID owner, String pluginId, long revision) {
+  private void stored(Long owner, String pluginId, long revision) {
     configurations.put(
         new ConfigKey(owner, pluginId), new PluginConfigurationRow(pluginId, revision, "{}"));
   }
 
-  private record ConfigKey(UUID ownerUserId, String pluginId) {}
+  private record ConfigKey(Long ownerUserId, String pluginId) {}
 
   private static final class TestPlugin implements Plugin {
     private final String pluginId;

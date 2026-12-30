@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.builtin.runtime.invocation;
 
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -61,21 +62,20 @@ class InvocationValueJsonTest {
   }
 
   @Test
-  void toolInputReceiptSerializesUuidActorId() {
+  void toolInputReceiptSerializesDecimalActorId() {
     ToolInputReceipt receipt =
         new ToolInputReceipt(
             UUID.fromString("11111111-1111-1111-1111-111111111111"),
-            UUID.fromString("22222222-2222-2222-2222-222222222222"),
+            id(8738),
             Instant.parse("2026-09-27T00:00:00Z"));
     String json =
         "{\"submissionId\":\"11111111-1111-1111-1111-111111111111\","
-            + "\"actorId\":\"22222222-2222-2222-2222-222222222222\","
+            + "\"actorId\":\"8738\","
             + "\"acceptedAt\":\"2026-09-27T00:00:00Z\"}";
 
     assertEquals(json, JSON.write(receipt, "toolInputReceipt"));
     assertEquals(receipt, JSON.read(json, ToolInputReceipt.class, "toolInputReceipt"));
-    assertRejected(
-        json.replace("22222222-2222-2222-2222-222222222222", "not-a-uuid"), ToolInputReceipt.class);
+    assertRejected(json.replace("8738", "not-an-id"), ToolInputReceipt.class);
     assertRejected(
         json.replace("11111111-1111-1111-1111-111111111111", "not-a-uuid"), ToolInputReceipt.class);
   }
@@ -141,14 +141,14 @@ class InvocationValueJsonTest {
             7,
             "partial",
             "thinking",
-            ModelSelection.model("model", "v1"),
+            ModelSelection.model(id(102), "v1"),
             null,
             new ModelInvocationError(ProviderErrorKind.TRANSIENT, "provider unavailable"),
             Instant.parse("2026-01-01T00:00:00.123Z"),
             Instant.parse("2026-01-01T00:00:02.123Z"));
     String json =
         "[{\"attempt\":1,\"sequence\":7,\"text\":\"partial\",\"thinking\":\"thinking\","
-            + "\"model\":{\"modelRef\":\"model\",\"variant\":\"v1\"},\"requestedAt\":null,"
+            + "\"model\":{\"modelRef\":\"102\",\"variant\":\"v1\"},\"requestedAt\":null,"
             + "\"error\":{\"kind\":\"TRANSIENT\",\"message\":\"provider unavailable\","
             + "\"httpStatus\":null,\"metadata\":null},"
             + "\"failedAt\":\"2026-01-01T00:00:00.123Z\","

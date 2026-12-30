@@ -40,7 +40,7 @@ import java.util.UUID;
 /** 事件通道帧的严格 JSON 契约：客户端帧精确字段集、canonical UUID；服务端帧确定性编码。 */
 class EventFrameCodecTest {
 
-  private static final UUID THREAD = new UUID(0L, 1L);
+  private static final Long THREAD = 1L;
   private static final UUID CONNECTION_ID = new UUID(0L, 2L);
   private static final ResourceKey THREAD_KEY = new ResourceKey(ResourceKind.THREAD, THREAD);
   private static final ResourceKey THREAD_TREE_KEY =
@@ -53,16 +53,16 @@ class EventFrameCodecTest {
       new ResourceKey(ResourceKind.INTERACTIONS, null);
   private static final ResourceKey ENVIRONMENTS_KEY =
       new ResourceKey(ResourceKind.ENVIRONMENTS, null);
-  private static final UUID CHAT_SPACE = UUID.fromString("77777777-7777-7777-7777-777777777777");
+  private static final Long CHAT_SPACE = 131354989131639L;
   private static final ResourceKey CHAT_SPACE_KEY =
       new ResourceKey(ResourceKind.CHAT_SPACE, CHAT_SPACE);
   private static final ResourceKey CHAT_SPACE_TREE_KEY =
       new ResourceKey(ResourceKind.CHAT_SPACE_TREE, CHAT_SPACE);
-  private static final UUID CHAT_GROUP = UUID.fromString("88888888-8888-8888-8888-888888888888");
+  private static final Long CHAT_GROUP = 150119987579016L;
   private static final ResourceKey CHAT_SPACES_KEY =
       new ResourceKey(ResourceKind.CHAT_SPACES, null);
   private static final EventFrameCodec CODEC = newCodec();
-  private static final UUID ENVIRONMENT = UUID.fromString("33333333-3333-3333-3333-333333333333");
+  private static final Long ENVIRONMENT = 56294995342131L;
   private static final UUID DOCUMENT = UUID.fromString("44444444-4444-4444-4444-444444444444");
   private static final UUID VIEW = UUID.fromString("55555555-5555-5555-5555-555555555555");
   private static final UUID CLAIM = UUID.fromString("66666666-6666-6666-6666-666666666666");
@@ -72,7 +72,7 @@ class EventFrameCodecTest {
     return event(key, signal, null);
   }
 
-  private static String event(ResourceKey key, Signal signal, String subscriptionId) {
+  private static String event(ResourceKey key, Signal signal, UUID subscriptionId) {
     return new String(
         EventFrameBuffer.encode(Integer.MAX_VALUE, CODEC.event(key, signal, subscriptionId))
             .orElseThrow(),
@@ -143,11 +143,11 @@ class EventFrameCodecTest {
   void directoryDeltaCarriesOnlyItsSubscriptionIdentity() {
     assertEquals(
         new EventFrameCodec.SubscriptionFrame(
-            EventFrameCodec.SubscriptionType.SUBSCRIBE, CHAT_SPACE_TREE_KEY, null, "17", null),
+            EventFrameCodec.SubscriptionType.SUBSCRIBE, CHAT_SPACE_TREE_KEY, null, DOCUMENT, null),
         CODEC.decode(
             "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"chat-space-tree\",\"id\":\""
                 + CHAT_SPACE
-                + "\"},\"subscriptionId\":\"17\"}"));
+                + "\"},\"subscriptionId\":\"44444444-4444-4444-4444-444444444444\"}"));
     assertThrows(
         IllegalArgumentException.class,
         () ->
@@ -158,7 +158,7 @@ class EventFrameCodecTest {
     assertEquals(
         "{\"type\":\"event\",\"resource\":{\"kind\":\"chat-space-tree\",\"id\":\""
             + CHAT_SPACE
-            + "\"},\"name\":\"delta\",\"subscriptionId\":\"17\",\"data\":{\"groups\":[],\"sessions\":[],\"removedGroupIds\":[\""
+            + "\"},\"name\":\"delta\",\"subscriptionId\":\"44444444-4444-4444-4444-444444444444\",\"data\":{\"groups\":[],\"sessions\":[],\"removedGroupIds\":[\""
             + CHAT_GROUP
             + "\"],\"removedSessionIds\":[]}}",
         event(
@@ -166,7 +166,7 @@ class EventFrameCodecTest {
             new Signal.ChatSpaceTreeDelta(
                 new ChatSpaceTreeEventPublisher.Delta(
                     List.of(), List.of(), List.of(CHAT_GROUP), List.of())),
-            "17"));
+            DOCUMENT));
   }
 
   @Test
@@ -180,15 +180,11 @@ class EventFrameCodecTest {
                 + "\"}}"));
     assertEquals(
         new EventFrameCodec.SubscriptionFrame(
-            EventFrameCodec.SubscriptionType.SUBSCRIBE,
-            THREAD_KEY,
-            UUID.fromString("00000000-0000-0000-0000-000000000007"),
-            null,
-            null),
+            EventFrameCodec.SubscriptionType.SUBSCRIBE, THREAD_KEY, 7L, null, null),
         CODEC.decode(
             "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"thread\",\"id\":\""
                 + THREAD
-                + "\"},\"afterEntryId\":\"00000000-0000-0000-0000-000000000007\"}"));
+                + "\"},\"afterEntryId\":\"7\"}"));
     assertEquals(
         new EventFrameCodec.SubscriptionFrame(
             EventFrameCodec.SubscriptionType.UNSUBSCRIBE, CHAT_SPACE_KEY),
@@ -262,10 +258,10 @@ class EventFrameCodecTest {
   void fileUploadGrantUsesCreateKeyInsteadOfTrustedCreateRequestHash() {
     UUID createKey = UUID.fromString("00000000-0000-0000-0000-000000000007");
     UUID operationId = UUID.fromString("00000000-0000-0000-0000-000000000008");
-    UUID environmentId = UUID.fromString("00000000-0000-0000-0000-000000000009");
+    Long environmentId = 9L;
     String prefix =
         "{\"type\":\"file-grant\",\"mode\":\"upload\",\"requestId\":\""
-            + THREAD
+            + DOCUMENT
             + "\",\"chatSpaceId\":\""
             + CHAT_SPACE
             + "\",\"publicKey\":\"key\",\"environmentId\":\""
@@ -281,7 +277,7 @@ class EventFrameCodecTest {
     assertEquals(operationId, frame.operationId());
     assertNull(frame.sessionId());
     assertNull(frame.threadId());
-    UUID threadId = UUID.fromString("00000000-0000-0000-0000-000000000012");
+    Long threadId = 18L;
     var existing =
         assertInstanceOf(
             EventFrameCodec.FileGrantFrame.class,
@@ -329,10 +325,10 @@ class EventFrameCodecTest {
   @Test
   void fileReadGrantRequiresBrowserOperationAndReceiptIds() {
     UUID operationId = UUID.fromString("00000000-0000-0000-0000-000000000010");
-    UUID receiptId = UUID.fromString("00000000-0000-0000-0000-000000000011");
+    Long receiptId = 17L;
     String frame =
         "{\"type\":\"file-grant\",\"mode\":\"read\",\"requestId\":\""
-            + THREAD
+            + DOCUMENT
             + "\",\"chatSpaceId\":\""
             + CHAT_SPACE
             + "\",\"publicKey\":\"key\",\"operationId\":\""
@@ -396,8 +392,8 @@ class EventFrameCodecTest {
     assertEquals(
         "{\"type\":\"subscribed\",\"resource\":{\"kind\":\"chat-space-tree\",\"id\":\""
             + CHAT_SPACE
-            + "\"},\"subscriptionId\":\"3\"}",
-        CODEC.directorySubscribed(CHAT_SPACE_TREE_KEY, "3"));
+            + "\"},\"subscriptionId\":\"44444444-4444-4444-4444-444444444444\"}",
+        CODEC.directorySubscribed(CHAT_SPACE_TREE_KEY, DOCUMENT));
   }
 
   @Test
@@ -439,7 +435,7 @@ class EventFrameCodecTest {
             CODEC.decode(
                 "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"chat-space\",\"id\":\""
                     + CHAT_SPACE
-                    + "\"},\"afterEntryId\":\"00000000-0000-0000-0000-000000000007\"}"));
+                    + "\"},\"afterEntryId\":\"7\"}"));
     assertThrows(
         IllegalArgumentException.class,
         () ->
@@ -456,7 +452,8 @@ class EventFrameCodecTest {
         assertThrows(
             IllegalArgumentException.class,
             () -> CODEC.decode(prefix + "{\"kind\":\"thread\",\"id\":\"not-a-uuid\"}}"));
-    assertEquals("frame.resource.id must be a canonical UUID", invalidId.getMessage());
+    assertEquals(
+        "frame.resource.id must be a canonical positive decimal string", invalidId.getMessage());
     assertNull(invalidId.getCause());
     assertThrows(
         IllegalArgumentException.class,
@@ -546,7 +543,7 @@ class EventFrameCodecTest {
     RealtimeEvent.ModelDelta delta =
         new RealtimeEvent.ModelDelta(
             THREAD,
-            new UUID(0L, 9L),
+            9L,
             1,
             1L,
             new ProviderStreamEvent.TextDelta("hi"),
@@ -615,7 +612,7 @@ class EventFrameCodecTest {
   @Test
   void encodesAuthoritativeTreeSnapshotWithOpaqueCursor() {
     HarnessThreadTreeNodeDTO treeNode = new HarnessThreadTreeNodeDTO();
-    treeNode.setThreadId("00000000-0000-0000-0000-000000000001");
+    treeNode.setThreadId("1");
     treeNode.setName("root");
     treeNode.setUpdatedAt(Instant.parse("2026-08-05T00:00:00Z"));
 
@@ -717,13 +714,13 @@ class EventFrameCodecTest {
   void encodesConnectedAndIdeUseAcceptedFrames() {
     assertEquals(
         "{\"type\":\"connected\",\"eventNodeId\":\""
-            + THREAD
+            + DOCUMENT
             + "\",\"connectionId\":\""
             + CONNECTION_ID
             + "\",\"heartbeatIntervalMillis\":\"20000\"}",
-        CODEC.connected(THREAD, CONNECTION_ID, 20_000L));
+        CODEC.connected(DOCUMENT, CONNECTION_ID, 20_000L));
     // heartbeat 间隔声明的是服务端实际配置，非正数直接拒绝，防止客户端推导出无效失联预算。
-    assertThrows(IllegalArgumentException.class, () -> CODEC.connected(THREAD, CONNECTION_ID, 0));
+    assertThrows(IllegalArgumentException.class, () -> CODEC.connected(DOCUMENT, CONNECTION_ID, 0));
     assertEquals(
         "{\"type\":\"ide-use-accepted\",\"revision\":\"9223372036854775807\",\"intents\":[]}",
         CODEC.ideUseAccepted(Long.MAX_VALUE, List.of()));
@@ -740,7 +737,14 @@ class EventFrameCodecTest {
         ]}
         """
             .formatted(
-                DOCUMENT, PUBLIC_KEY, ENVIRONMENT, VIEW, CLAIM, ENVIRONMENT, THREAD, CONNECTION_ID);
+                DOCUMENT,
+                PUBLIC_KEY,
+                ENVIRONMENT,
+                VIEW,
+                CLAIM,
+                ENVIRONMENT,
+                DOCUMENT,
+                CONNECTION_ID);
     EventFrameCodec.IdeUseFrame frame = (EventFrameCodec.IdeUseFrame) CODEC.decode(json);
     assertEquals(
         new IdeBrowserUse(
@@ -748,7 +752,7 @@ class EventFrameCodecTest {
             3,
             List.of(
                 new IdeBrowserUseView(
-                    EnvironmentId.of(ENVIRONMENT), THREAD, CONNECTION_ID, Long.MAX_VALUE),
+                    EnvironmentId.of(ENVIRONMENT), DOCUMENT, CONNECTION_ID, Long.MAX_VALUE),
                 new IdeBrowserUseView(
                     EnvironmentId.of(ENVIRONMENT),
                     VIEW,
@@ -766,7 +770,7 @@ class EventFrameCodecTest {
   void decodesOnlyExactCreateResumeAndRecoverShape() {
     String expected =
         "\"expectedDaemonInstanceId\":\""
-            + THREAD
+            + DOCUMENT
             + "\",\"expectedBindingEpoch\":\""
             + Long.MAX_VALUE
             + "\"";
@@ -774,23 +778,23 @@ class EventFrameCodecTest {
         "\"originalClaimId\":\""
             + CLAIM
             + "\",\"originalEventNodeId\":\""
-            + THREAD
+            + DOCUMENT
             + "\",\"originalConnectionId\":\""
             + CONNECTION_ID
             + "\"";
     String resume = ",\"action\":\"resume\",";
     String recover = ",\"action\":\"recover\"," + original;
     assertEquals(
-        new IdeOpenIntent.Resume(THREAD, Long.MAX_VALUE), decodeOpenIntent(resume + expected));
-    var originalConnection = new ConnectionIdentity(THREAD, CONNECTION_ID);
+        new IdeOpenIntent.Resume(DOCUMENT, Long.MAX_VALUE), decodeOpenIntent(resume + expected));
+    var originalConnection = new ConnectionIdentity(DOCUMENT, CONNECTION_ID);
     assertEquals(
         new IdeOpenIntent.Recover(CLAIM, originalConnection, null, null),
         decodeOpenIntent(recover));
     assertEquals(
-        new IdeOpenIntent.Recover(CLAIM, originalConnection, THREAD, null),
-        decodeOpenIntent(recover + ",\"expectedDaemonInstanceId\":\"" + THREAD + "\""));
+        new IdeOpenIntent.Recover(CLAIM, originalConnection, DOCUMENT, null),
+        decodeOpenIntent(recover + ",\"expectedDaemonInstanceId\":\"" + DOCUMENT + "\""));
     assertEquals(
-        new IdeOpenIntent.Recover(CLAIM, originalConnection, THREAD, Long.MAX_VALUE),
+        new IdeOpenIntent.Recover(CLAIM, originalConnection, DOCUMENT, Long.MAX_VALUE),
         decodeOpenIntent(recover + "," + expected));
     assertEquals(
         new IdeOpenIntent.Create(null),
@@ -814,7 +818,7 @@ class EventFrameCodecTest {
             recover + ",\"expectedBindingEpoch\":null",
             recover
                 + ",\"expectedDaemonInstanceId\":\""
-                + THREAD
+                + DOCUMENT
                 + "\",\"expectedBindingEpoch\":null",
             recover + ",\"expectedDaemonInstanceId\":null,\"expectedBindingEpoch\":\"1\"",
             recover + ",\"expectedDaemonInstanceId\":null,\"expectedBindingEpoch\":null",
@@ -1017,7 +1021,7 @@ class EventFrameCodecTest {
     RealtimeEvent.ToolPartial partial =
         new RealtimeEvent.ToolPartial(
             THREAD,
-            new UUID(0L, 7L),
+            7L,
             1,
             new UUID(0L, 9L),
             new ToolResult("call-1", List.of(new TextResultContent("partial")), false, "{}"),

@@ -13,7 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
+
 	"runtime"
 	"sort"
 	"strconv"
@@ -24,6 +24,7 @@ import (
 
 	"github.com/fengwk/kk-studio/environment/internal/config"
 	"github.com/fengwk/kk-studio/environment/internal/native"
+	"github.com/fengwk/kk-studio/environment/internal/uuid"
 )
 
 const (
@@ -35,8 +36,7 @@ const (
 )
 
 var (
-	canonicalEnvironmentID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
-	errInstallerCleanup    = errors.New("installer preparation cleanup failed")
+	errInstallerCleanup = errors.New("installer preparation cleanup failed")
 )
 
 // JobLauncher registers an operating-system job that outlives the daemon service process.
@@ -109,14 +109,14 @@ func (r *InstallerRunner) prepare(ctx context.Context, command Command, daemonCo
 	if err := ValidateCommand(command); err != nil {
 		return Outcome{}, err
 	}
-	if !canonicalEnvironmentID.MatchString(daemonConfig.EnvironmentID) {
+	if !uuid.Canonical(daemonConfig.DeploymentID) || daemonConfig.EnvironmentID <= 0 {
 		return Outcome{}, errors.New("the daemon configuration has no canonical environment identity")
 	}
 	if _, err := config.ReleaseKey(r.options.Platform, r.options.Architecture); err != nil {
 		return Outcome{}, err
 	}
 	installerConfig := InstallerConfig{
-		EnvironmentID:   daemonConfig.EnvironmentID,
+		Selector:        daemonConfig.Selector(),
 		ProxyURL:        daemonConfig.ProxyURL,
 		DataDir:         daemonConfig.DataDir,
 		DistributionDir: daemonConfig.DistributionDir,
@@ -130,7 +130,7 @@ func (r *InstallerRunner) prepare(ctx context.Context, command Command, daemonCo
 	if err := pruneJobFailureFiles(installerConfig.DataDir, maxRetainedJobFailures); err != nil && r.options.Log != nil {
 		r.options.Log("stale outer update job diagnostics could not be fully pruned")
 	}
-	work, cleanupWork, err := prepareJobDirectory(r.options.TempDir, jobPrefix(installerConfig.EnvironmentID, installerConfig.DataDir))
+	work, cleanupWork, err := prepareJobDirectory(r.options.TempDir, jobPrefix(installerConfig.Selector, installerConfig.DataDir))
 	if err != nil {
 		return Outcome{}, err
 	}
@@ -257,15 +257,15 @@ func preparedOutcome(work, environmentRoot string, command Command) Outcome {
 	}
 }
 
-func managedEnvironmentRoot(home, environmentID string) string {
-	return filepath.Join(home, ".kk-studio", "environments", environmentID)
+func managedEnvironmentRoot(home, selector string) string {
+	return filepath.Join(home, ".kk-studio", "environments", selector)
 }
 
 func requireManagedInstallation(value InstallerConfig, home, platform string) error {
 	if !filepath.IsAbs(home) {
 		return errors.New("online update requires the official managed installation")
 	}
-	root := managedEnvironmentRoot(home, value.EnvironmentID)
+	root := managedEnvironmentRoot(home, value.Selector)
 	if !equalPath(platform, value.DataDir, root) ||
 		!equalPath(platform, value.DistributionDir, filepath.Join(root, "lib")) {
 		return errors.New("online update requires the official managed installation")
@@ -477,7 +477,7 @@ func pruneJobFailureFiles(environmentRoot string, keep int) error {
 		if !info.Mode().IsRegular() {
 			continue
 		}
-		if strings.HasSuffix(name, ".json") && canonicalEnvironmentID.MatchString(strings.TrimSuffix(strings.TrimPrefix(name, ".update-job-"), ".json")) {
+		if strings.HasSuffix(name, ".json") && uuid.Canonical(strings.TrimSuffix(strings.TrimPrefix(name, ".update-job-"), ".json")) {
 			retained = append(retained, candidate{name: name, modTime: info.ModTime()})
 		} else if strings.Contains(name, ".json.tmp.") && now.Sub(info.ModTime()) > 24*time.Hour {
 			if removeErr := os.Remove(filepath.Join(environmentRoot, name)); removeErr != nil {
@@ -558,7 +558,7 @@ func unixInvocation(work, installer, environmentRoot string, value InstallerConf
 			args = append(args, name+"="+environment[name])
 		}
 	}
-	return append(args, "bash", filepath.Join(work, "run.sh"), work, installer, environmentRoot, operationID, targetVersion, strconv.Itoa(permitTimeoutSeconds), "update", "--env", value.EnvironmentID, "--version", targetVersion)
+	return append(args, "bash", filepath.Join(work, "run.sh"), work, installer, environmentRoot, operationID, targetVersion, strconv.Itoa(permitTimeoutSeconds), "update", "--env", value.Selector, "--version", targetVersion)
 }
 
 const unixRunner = `#!/bin/bash
@@ -570,7 +570,15 @@ record_failure() {
   [[ "$targetVersion" =~ ^[0-9A-Za-z._+-]{1,64}$ ]] || return 0
   [ -d "$envRoot" ] || return 0
   [ ! -L "$envRoot" ] || return 0
-  if [ -e "$envRoot/.work/managed-transaction" ]; then return 0; fi
+  txn="$envRoot/.work/managed-transaction"
+  if [ -e "$txn" ] || [ -L "$txn" ]; then
+    [ ! -L "$envRoot/.work" ] && [ -f "$txn" ] && [ ! -L "$txn" ] || return 0
+    # An abandoned transaction is a retained diagnostic, not an active recovery.
+    # Do not suppress the separate job record for a subsequent operation.
+    body=$(head -c 385 "$txn") || return 0
+    [[ "$body" =~ ^1\|abandoned\|[0-9A-Za-z._+-]{1,64}\|[0-9A-Za-z._+-]{1,64}\|[0-9]+\|[A-Za-z0-9-]+\|([0-9a-f-]{36})\|[0-9]+$ ]] || return 0
+    [ "${BASH_REMATCH[1]}" != "$operationId" ] || return 0
+  fi
   current="$envRoot/last-operation.json"
   if [ -f "$current" ] && grep -Fq '"operationId":"'"$operationId"'"' "$current" 2>/dev/null; then return 0; fi
   time=$(( $(date +%s) * 1000 ))
@@ -654,7 +662,7 @@ try {
   }
   Unregister-ScheduledTask -TaskName %s -Confirm:$false -ErrorAction Continue
   Remove-Item -LiteralPath %s -Recurse -Force -ErrorAction Continue
-}`, psQuote(proxy), psQuote(proxy), psQuote(operationID), ready, permitTimeoutSeconds, permit, psQuote(installer), psQuote(value.EnvironmentID), psQuote(targetVersion), psQuote(environmentRoot), psQuote(operationID), operationID, targetVersion, psQuote(jobFailureName(operationID)), psQuote(unit), psQuote(work))
+}`, psQuote(proxy), psQuote(proxy), psQuote(operationID), ready, permitTimeoutSeconds, permit, psQuote(installer), psQuote(value.Selector), psQuote(targetVersion), psQuote(environmentRoot), psQuote(operationID), operationID, targetVersion, psQuote(jobFailureName(operationID)), psQuote(unit), psQuote(work))
 }
 
 func windowsRegistrationScript(action, unit string) string {
@@ -687,7 +695,7 @@ func environmentMap(values []string) map[string]string {
 
 // InstallerConfig is the minimal frozen local context required to verify official update ownership.
 type InstallerConfig struct {
-	EnvironmentID   string
+	Selector        string
 	ProxyURL        *string
 	DataDir         string
 	DistributionDir string

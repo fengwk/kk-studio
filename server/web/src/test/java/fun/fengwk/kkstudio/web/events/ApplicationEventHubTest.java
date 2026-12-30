@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web.events;
 
+import static fun.fengwk.kkstudio.web.events.EventTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -42,7 +43,6 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -57,8 +57,8 @@ import java.util.function.Consumer;
 /** ApplicationEventHub：资源上游 refcount 生命周期、激活前缓冲与 fan-out 过滤。 */
 class ApplicationEventHubTest {
 
-  private static final UUID THREAD = new UUID(0L, 1L);
-  private static final UUID CHAT_SPACE = new UUID(0L, 2L);
+  private static final Long THREAD = 1L;
+  private static final Long CHAT_SPACE = 2L;
   private static final ResourceKey THREAD_KEY = new ResourceKey(ResourceKind.THREAD, THREAD);
   private static final ResourceKey CHAT_SPACE_KEY =
       new ResourceKey(ResourceKind.CHAT_SPACE, CHAT_SPACE);
@@ -156,8 +156,8 @@ class ApplicationEventHubTest {
     Subscription subscription = hub.subscribe(THREAD_KEY, sink(), null);
 
     assertEquals(THREAD_KEY, subscription.resource());
-    verify(threadSnapshotSource).subscribe(any(UUID.class), any());
-    verify(realtimeSource).subscribe(any(UUID.class), any(), any());
+    verify(threadSnapshotSource).subscribe(any(Long.class), any());
+    verify(realtimeSource).subscribe(any(Long.class), any(), any());
   }
 
   @Test
@@ -187,7 +187,7 @@ class ApplicationEventHubTest {
   /** Hub close 必须释放所有仍存活的 Thread 订阅登记，而不只是关闭本地上游。 */
   @Test
   void closingHubUnregistersEveryLiveThreadSubscription() {
-    UUID otherThread = new UUID(0L, 9L);
+    Long otherThread = 9L;
     hub.subscribe(THREAD_KEY, sink(), null);
     hub.subscribe(new ResourceKey(ResourceKind.THREAD, otherThread), sink(), null);
 
@@ -393,16 +393,14 @@ class ApplicationEventHubTest {
     assertThrows(NullPointerException.class, () -> new ResourceKey(ResourceKind.THREAD, null));
     assertThrows(NullPointerException.class, () -> new ResourceKey(ResourceKind.THREAD_TREE, null));
     assertThrows(
-        IllegalArgumentException.class,
-        () -> new ResourceKey(ResourceKind.ENVIRONMENTS, UUID.randomUUID()));
+        IllegalArgumentException.class, () -> new ResourceKey(ResourceKind.ENVIRONMENTS, nextId()));
     assertThrows(
-        IllegalArgumentException.class,
-        () -> new ResourceKey(ResourceKind.INTERACTIONS, UUID.randomUUID()));
+        IllegalArgumentException.class, () -> new ResourceKey(ResourceKind.INTERACTIONS, nextId()));
   }
 
   @Test
   void threadTreeChangesAreRootScopedAndSynchronousHintsWaitForActivation() {
-    AtomicReference<UUID> subscribedKey = new AtomicReference<>();
+    AtomicReference<Long> subscribedKey = new AtomicReference<>();
     AtomicReference<Consumer<NotificationInvalidationSource.Event>> consumer =
         new AtomicReference<>();
     when(executionTreeChangeSource.subscribe(any(), any()))
@@ -447,7 +445,7 @@ class ApplicationEventHubTest {
   void interactionsAndEnvironmentsFanOutAsGlobalHintResources() {
     List<Signal> interactionSignals = new ArrayList<>();
     List<Signal> environmentSignals = new ArrayList<>();
-    UUID related = UUID.randomUUID();
+    Long related = nextId();
     hub =
         new ApplicationEventHub(
             harnessChanges,
@@ -501,8 +499,8 @@ class ApplicationEventHubTest {
     interactionsSub.activate();
     environmentsSub.activate();
 
-    UUID rootThreadId = UUID.randomUUID();
-    UUID env = UUID.randomUUID();
+    Long rootThreadId = nextId();
+    Long env = nextId();
     realInteractions.onNotification(rootThreadId.toString());
     realEnvironments.onNotification(env.toString());
     realEnvironments.broadcastResync();
@@ -518,9 +516,9 @@ class ApplicationEventHubTest {
 
   @Test
   void environmentRootBurstCollapsesToOneInteractionResync() {
-    List<UUID> roots = new ArrayList<>();
+    List<Long> roots = new ArrayList<>();
     for (int i = 0; i < 100; i++) {
-      roots.add(UUID.randomUUID());
+      roots.add(nextId());
     }
     AtomicReference<Consumer<NotificationInvalidationSource.Event>> environmentConsumer =
         new AtomicReference<>();
@@ -548,9 +546,7 @@ class ApplicationEventHubTest {
         hub.subscribe(new ResourceKey(ResourceKind.INTERACTIONS, null), signals::add, null);
     subscription.activate();
 
-    environmentConsumer
-        .get()
-        .accept(new NotificationInvalidationSource.Event.Changed(UUID.randomUUID()));
+    environmentConsumer.get().accept(new NotificationInvalidationSource.Event.Changed(nextId()));
 
     assertEquals(List.of(new Signal.Resync()), signals);
     subscription.close();
@@ -567,7 +563,7 @@ class ApplicationEventHubTest {
               environmentConsumer.set(inv.getArgument(1));
               return (Runnable) () -> {};
             });
-    UUID root = UUID.randomUUID();
+    Long root = nextId();
     var delayedResolver = new EnvironmentInteractionResolver(tasks::add, id -> List.of(root));
     var rejectingResolver =
         new EnvironmentInteractionResolver(
@@ -624,7 +620,7 @@ class ApplicationEventHubTest {
 
   @Test
   void chatSpaceNotificationsInvalidateSpaceAndListsWithoutExposingListIds() {
-    UUID spaceId = UUID.randomUUID();
+    Long spaceId = nextId();
     ChatSpaceNotifications notifications = new ChatSpaceNotifications();
     ApplicationEventHub chatSpaceHub =
         new ApplicationEventHub(
@@ -646,7 +642,7 @@ class ApplicationEventHubTest {
             new ResourceKey(ResourceKind.CHAT_SPACE, spaceId), spaceSignals::add, null);
     Subscription list =
         chatSpaceHub.subscribe(
-            new ResourceKey(ResourceKind.CHAT_SPACES, UUID.randomUUID()), listSignals::add, null);
+            new ResourceKey(ResourceKind.CHAT_SPACES, nextId()), listSignals::add, null);
     Subscription tree =
         chatSpaceHub.subscribe(
             new ResourceKey(ResourceKind.CHAT_SPACE_TREE, spaceId), treeSignals::add, null);
@@ -968,7 +964,7 @@ class ApplicationEventHubTest {
     List<Subscription> accepted = Collections.synchronizedList(new ArrayList<>());
     try {
       for (int i = 0; i < workers; i++) {
-        ResourceKey key = new ResourceKey(ResourceKind.THREAD, new UUID(0L, 100L + i));
+        ResourceKey key = new ResourceKey(ResourceKind.THREAD, 100L + i);
         tasks.add(
             executor.submit(
                 () -> {
@@ -1137,7 +1133,7 @@ class ApplicationEventHubTest {
   private static RealtimeEvent modelDelta(String text) {
     return new RealtimeEvent.ModelDelta(
         THREAD,
-        new UUID(0L, 9L),
+        9L,
         1,
         1L,
         new ProviderStreamEvent.TextDelta(text),

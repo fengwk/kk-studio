@@ -50,11 +50,9 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.Baseline;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
 
 /** Session / Entry tree / Thread schema 约束，root-to-head path 与 branch settings 的窄读取。 */
 public abstract class HarnessStoreEntryTreeContract {
@@ -72,7 +70,7 @@ public abstract class HarnessStoreEntryTreeContract {
   @Test
   void rootNameConflictRollsBackTheInsert() {
     Baseline baseline = seedThreadBaseline(store);
-    UUID duplicateId = TestIds.id(101);
+    Long duplicateId = TestIds.id(101);
     DomainException insert =
         assertThrows(
             DomainException.class,
@@ -109,7 +107,7 @@ public abstract class HarnessStoreEntryTreeContract {
     Baseline second = seedThreadBaseline(store);
     assertEquals(
         "main", store.transaction(tx -> tx.threads().find(second.threadId()).orElseThrow()).name());
-    UUID childId = TestIds.id(101);
+    Long childId = TestIds.id(101);
     ThreadState root = thread(childId, first.sessionId(), first.rootEntryId());
     ThreadState child =
         new ThreadState(
@@ -153,7 +151,7 @@ public abstract class HarnessStoreEntryTreeContract {
 
   @Test
   void sessionRoundTripPreservesCreatedAt() {
-    UUID sessionId = TestIds.id(1);
+    Long sessionId = TestIds.id(1);
     Session session = session(sessionId);
     inTransaction(store, tx -> tx.sessions().insert(session));
     assertEquals(session, store.transaction(tx -> tx.sessions().find(sessionId).orElseThrow()));
@@ -163,7 +161,7 @@ public abstract class HarnessStoreEntryTreeContract {
   void updateSessionReplacesOnlyNameUnderLockAndValidatesTransition() {
     // 测试意图：updateSession 是唯一受支持的 Session 行变更——锁内仅替换 name，id/createdAt 不可变；
     // 未锁、行不存在、身份改变都抛对应异常且行不被改动。
-    UUID sessionId = TestIds.id(10);
+    Long sessionId = TestIds.id(10);
     inTransaction(store, tx -> tx.sessions().insert(session(sessionId)));
     Session stored = store.transaction(tx -> tx.sessions().find(sessionId)).orElseThrow();
     Session renamed = new Session(sessionId, "renamed session", stored.createdAt());
@@ -182,7 +180,7 @@ public abstract class HarnessStoreEntryTreeContract {
     assertEquals(renamed, store.transaction(tx -> tx.sessions().find(sessionId)).orElseThrow());
 
     // 行不存在：lock 返回 empty（不产生锁），未锁定更新抛 IllegalStateException。
-    UUID ghostId = TestIds.id(11);
+    Long ghostId = TestIds.id(11);
     assertThrows(
         IllegalStateException.class,
         () ->
@@ -212,7 +210,7 @@ public abstract class HarnessStoreEntryTreeContract {
   @Test
   void updateSessionAcceptsExactReplayAndForUpdateLock() {
     // 测试意图：updateSession 支持 lockSessionForUpdate（rename 控制面用）且 exact replay 是合法迁移。
-    UUID sessionId = TestIds.id(13);
+    Long sessionId = TestIds.id(13);
     inTransaction(store, tx -> tx.sessions().insert(session(sessionId)));
     Session stored = store.transaction(tx -> tx.sessions().find(sessionId)).orElseThrow();
     inTransaction(
@@ -226,7 +224,7 @@ public abstract class HarnessStoreEntryTreeContract {
 
   @Test
   void sessionEntryAndThreadTimestampsRejectSubMillisecondPrecision() {
-    UUID sessionId = TestIds.id(1);
+    Long sessionId = TestIds.id(1);
     Session session = new Session(sessionId, "session-" + sessionId, T0.plusNanos(1));
     assertThrows(
         IllegalArgumentException.class,
@@ -263,7 +261,7 @@ public abstract class HarnessStoreEntryTreeContract {
 
   @Test
   void duplicateSessionIdIsRejected() {
-    UUID sessionId = TestIds.id(1);
+    Long sessionId = TestIds.id(1);
     inTransaction(store, tx -> tx.sessions().insert(session(sessionId)));
     assertThrows(
         IllegalArgumentException.class,
@@ -298,7 +296,7 @@ public abstract class HarnessStoreEntryTreeContract {
             inTransaction(
                 store,
                 tx -> {
-                  UUID sessionId = tx.nextId();
+                  Long sessionId = tx.nextId();
                   tx.sessions().insert(session(sessionId));
                   tx.entries().insert(turnStartEntry(TestIds.id(5), sessionId, TestIds.id(1), T1));
                 }));
@@ -325,8 +323,8 @@ public abstract class HarnessStoreEntryTreeContract {
             inTransaction(
                 store,
                 tx -> {
-                  UUID otherSession = tx.nextId();
-                  UUID otherRoot = tx.nextId();
+                  Long otherSession = tx.nextId();
+                  Long otherRoot = tx.nextId();
                   tx.sessions().insert(session(otherSession));
                   tx.entries().insert(rootEntry(otherRoot, otherSession));
                   tx.entries()
@@ -337,10 +335,10 @@ public abstract class HarnessStoreEntryTreeContract {
   @Test
   void loadEntryPathWalksFromHeadToRoot() {
     Baseline baseline = seedThreadBaseline(store);
-    UUID turnStartEntryId =
+    Long turnStartEntryId =
         store.transaction(
             tx -> {
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               tx.entries()
                   .insert(turnStartEntry(id, baseline.sessionId(), baseline.rootEntryId(), T1));
               return id;
@@ -372,7 +370,7 @@ public abstract class HarnessStoreEntryTreeContract {
     EntryPath reloaded =
         store.transaction(
             tx -> {
-              UUID stopId = tx.nextId();
+              Long stopId = tx.nextId();
               tx.entries()
                   .insert(
                       new Entry(
@@ -395,20 +393,20 @@ public abstract class HarnessStoreEntryTreeContract {
   @Test
   void loadEntryPathWalksDeepChainFromHeadToRoot() {
     Baseline baseline = seedThreadBaseline(store);
-    List<UUID> expectedIds = new ArrayList<>();
+    List<Long> expectedIds = new ArrayList<>();
     expectedIds.add(baseline.rootEntryId());
-    UUID currentParentId = baseline.rootEntryId();
+    Long currentParentId = baseline.rootEntryId();
     Instant time = T1;
     for (int i = 0; i < 20; i++) {
-      UUID parentId = currentParentId;
+      Long parentId = currentParentId;
       Instant turnTime = time;
-      UUID[] turnIds =
+      Long[] turnIds =
           store.transaction(
               tx -> {
-                UUID turnStartId = tx.nextId();
-                UUID userId = tx.nextId();
-                UUID assistantId = tx.nextId();
-                UUID turnEndId = tx.nextId();
+                Long turnStartId = tx.nextId();
+                Long userId = tx.nextId();
+                Long assistantId = tx.nextId();
+                Long turnEndId = tx.nextId();
                 tx.entries()
                     .insert(turnStartEntry(turnStartId, baseline.sessionId(), parentId, turnTime));
                 tx.entries()
@@ -435,7 +433,7 @@ public abstract class HarnessStoreEntryTreeContract {
                             assistantId,
                             new TurnEndPayload(turnStartId, TurnEndOutcome.COMPLETED, false, null),
                             turnTime));
-                return new UUID[] {turnStartId, userId, assistantId, turnEndId};
+                return new Long[] {turnStartId, userId, assistantId, turnEndId};
               });
       expectedIds.add(turnIds[0]);
       expectedIds.add(turnIds[1]);
@@ -444,7 +442,7 @@ public abstract class HarnessStoreEntryTreeContract {
       currentParentId = turnIds[3];
       time = time.plusSeconds(1);
     }
-    UUID deepHeadId = currentParentId;
+    Long deepHeadId = currentParentId;
     store.transaction(
         tx -> {
           EntryPath path = tx.entries().loadPath(deepHeadId);
@@ -459,9 +457,9 @@ public abstract class HarnessStoreEntryTreeContract {
   @Test
   void loadSliceReturnsStrictSuffixAfterAncestorAndEmptySliceAtHead() {
     Baseline baseline = seedThreadBaseline(store);
-    UUID turnEnd =
+    Long turnEnd =
         insertClosedInputTurn(baseline.sessionId(), baseline.rootEntryId(), T1, branchSettings());
-    UUID head =
+    Long head =
         insertChildEntry(
             store,
             baseline.sessionId(),
@@ -471,7 +469,7 @@ public abstract class HarnessStoreEntryTreeContract {
     store.transaction(
         tx -> {
           EntrySlice afterRoot = tx.entries().loadSlice(head, baseline.rootEntryId());
-          List<UUID> full = tx.entries().loadPath(head).entries().stream().map(Entry::id).toList();
+          List<Long> full = tx.entries().loadPath(head).entries().stream().map(Entry::id).toList();
           assertEquals(baseline.rootEntryId(), afterRoot.baseEntryId());
           assertEquals(
               full.subList(1, full.size()), afterRoot.entries().stream().map(Entry::id).toList());
@@ -491,9 +489,9 @@ public abstract class HarnessStoreEntryTreeContract {
   @Test
   void loadSliceKeepsCompactionNodesAfterTheRequestedAncestor() {
     Baseline baseline = seedThreadBaseline(store);
-    UUID inputTurnEnd =
+    Long inputTurnEnd =
         insertClosedInputTurn(baseline.sessionId(), baseline.rootEntryId(), T1, branchSettings());
-    UUID compactionEnd = insertClosedCompactionTurn(baseline.sessionId(), inputTurnEnd, T2);
+    Long compactionEnd = insertClosedCompactionTurn(baseline.sessionId(), inputTurnEnd, T2);
 
     store.transaction(
         tx -> {
@@ -511,15 +509,15 @@ public abstract class HarnessStoreEntryTreeContract {
   @Test
   void loadSliceReturnsFullPathForNonAncestorOtherSessionAndUnknownCursor() {
     Baseline baseline = seedThreadBaseline(store);
-    UUID branchA =
+    Long branchA =
         insertClosedInputTurn(baseline.sessionId(), baseline.rootEntryId(), T1, branchSettings());
-    UUID branchB =
+    Long branchB =
         insertClosedInputTurn(baseline.sessionId(), baseline.rootEntryId(), T2, branchSettings());
-    UUID otherHead =
+    Long otherHead =
         store.transaction(
             tx -> {
-              UUID sessionId = tx.nextId();
-              UUID rootId = tx.nextId();
+              Long sessionId = tx.nextId();
+              Long rootId = tx.nextId();
               tx.sessions().insert(session(sessionId));
               tx.entries().insert(rootEntry(rootId, sessionId));
               return rootId;
@@ -527,7 +525,7 @@ public abstract class HarnessStoreEntryTreeContract {
 
     store.transaction(
         tx -> {
-          List<UUID> full =
+          List<Long> full =
               tx.entries().loadPath(branchA).entries().stream().map(Entry::id).toList();
           EntrySlice sibling = tx.entries().loadSlice(branchA, branchB);
           EntrySlice otherSession = tx.entries().loadSlice(branchA, otherHead);
@@ -563,21 +561,21 @@ public abstract class HarnessStoreEntryTreeContract {
   @Test
   void loadEntriesBySessionIdReturnsImmutableStableOrderAndRejectsMissingSession() {
     Baseline baseline = seedThreadBaseline(store);
-    UUID otherSessionId =
+    Long otherSessionId =
         store.transaction(
             tx -> {
-              UUID sessionId = tx.nextId();
-              UUID rootId = tx.nextId();
+              Long sessionId = tx.nextId();
+              Long rootId = tx.nextId();
               tx.sessions().insert(session(sessionId));
               tx.entries().insert(rootEntry(rootId, sessionId));
               return sessionId;
             });
-    UUID sameTimeLarge = new UUID(0x8000000000000000L, 2L);
-    UUID sameTimeSmall = new UUID(0x8000000000000000L, 1L);
-    UUID laterTurnStartId =
+    Long sameTimeLarge = TestIds.id(202);
+    Long sameTimeSmall = TestIds.id(201);
+    Long laterTurnStartId =
         store.transaction(
             tx -> {
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               tx.entries()
                   .insert(turnStartEntry(id, baseline.sessionId(), baseline.rootEntryId(), T1));
               return id;
@@ -585,7 +583,7 @@ public abstract class HarnessStoreEntryTreeContract {
     inTransaction(
         store,
         tx -> {
-          // 同 createdAt 先写入较大 UUID，再写入较小 UUID，证明顺序按追加先后而不是 UUID。
+          // 同 createdAt 先写入较大 Long，再写入较小 Long，证明顺序按追加先后而不是 Long。
           tx.entries()
               .insert(
                   new Entry(
@@ -627,19 +625,19 @@ public abstract class HarnessStoreEntryTreeContract {
   @Test
   void loadPageBySessionUsesCreationKeysetAndNeverPutsChildBeforeParent() {
     Baseline baseline = seedThreadBaseline(store);
-    UUID otherSessionId =
+    Long otherSessionId =
         store.transaction(
             tx -> {
-              UUID sessionId = tx.nextId();
-              UUID rootId = tx.nextId();
+              Long sessionId = tx.nextId();
+              Long rootId = tx.nextId();
               tx.sessions().insert(session(sessionId));
               tx.entries().insert(rootEntry(rootId, sessionId));
               return sessionId;
             });
-    // 父 Entry 的 UUID 大于子 Entry，且两者 createdAt 相同：只有按追加序号读取才能保证父先出现。
-    UUID parentId = new UUID(0x8000000000000000L, 2L);
-    UUID childId = new UUID(0x8000000000000000L, 1L);
-    UUID replyId = new UUID(0x8000000000000000L, 3L);
+    // 父 Entry 的 Long 大于子 Entry，且两者 createdAt 相同：只有按追加序号读取才能保证父先出现。
+    Long parentId = TestIds.id(202);
+    Long childId = TestIds.id(201);
+    Long replyId = TestIds.id(203);
     inTransaction(
         store,
         tx -> {
@@ -686,7 +684,7 @@ public abstract class HarnessStoreEntryTreeContract {
             inTransaction(
                 store,
                 tx -> tx.entries().loadPageBySession(baseline.sessionId(), TestIds.id(999), 2)));
-    UUID otherRootId =
+    Long otherRootId =
         store.transaction(tx -> tx.entries().findRoot(otherSessionId).orElseThrow().id());
     assertThrows(
         IllegalArgumentException.class,
@@ -737,7 +735,7 @@ public abstract class HarnessStoreEntryTreeContract {
 
   @Test
   void findAndLockThreadReturnEmptyForMissingIds() {
-    UUID missingId = TestIds.id(1);
+    Long missingId = TestIds.id(1);
     assertTrue(store.<Boolean>transaction(tx -> tx.threads().find(missingId).isEmpty()));
     assertTrue(store.<Boolean>transaction(tx -> tx.threads().lock(missingId).isEmpty()));
   }
@@ -838,10 +836,10 @@ public abstract class HarnessStoreEntryTreeContract {
   @Test
   void insertThenUpdateInTheSameTransactionIsAllowed() {
     Baseline baseline = seedThreadBaseline(store);
-    UUID threadId =
+    Long threadId =
         store.transaction(
             tx -> {
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               tx.threads()
                   .insert(
                       StoreTestSupport.siblingRoot(
@@ -875,7 +873,7 @@ public abstract class HarnessStoreEntryTreeContract {
             inTransaction(
                 store,
                 tx -> {
-                  UUID id = tx.nextId();
+                  Long id = tx.nextId();
                   tx.entries()
                       .insert(
                           new Entry(
@@ -892,12 +890,12 @@ public abstract class HarnessStoreEntryTreeContract {
             inTransaction(
                 store,
                 tx -> {
-                  UUID turnStartId = tx.nextId();
+                  Long turnStartId = tx.nextId();
                   tx.entries()
                       .insert(
                           turnStartEntry(
                               turnStartId, baseline.sessionId(), baseline.rootEntryId(), T1));
-                  UUID assistantId = tx.nextId();
+                  Long assistantId = tx.nextId();
                   tx.entries()
                       .insert(
                           new Entry(
@@ -908,12 +906,12 @@ public abstract class HarnessStoreEntryTreeContract {
                               T1));
                 }));
     // 合法的 TURN_START -> USER -> ASSISTANT 链会被接受并以 path 形式读出
-    UUID[] ids =
+    Long[] ids =
         store.transaction(
             tx -> {
-              UUID turnStartId = tx.nextId();
-              UUID userId = tx.nextId();
-              UUID assistantId = tx.nextId();
+              Long turnStartId = tx.nextId();
+              Long userId = tx.nextId();
+              Long assistantId = tx.nextId();
               tx.entries()
                   .insert(
                       turnStartEntry(
@@ -925,7 +923,7 @@ public abstract class HarnessStoreEntryTreeContract {
               tx.entries()
                   .insert(
                       new Entry(assistantId, baseline.sessionId(), userId, assistantPayload(), T1));
-              return new UUID[] {turnStartId, userId, assistantId};
+              return new Long[] {turnStartId, userId, assistantId};
             });
     store.transaction(
         tx -> {
@@ -960,10 +958,10 @@ public abstract class HarnessStoreEntryTreeContract {
                               T2));
                 }));
     // 将 head 迁移到一个已存在 entry 是允许的
-    UUID turnStartEntryId =
+    Long turnStartEntryId =
         store.transaction(
             tx -> {
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               tx.entries()
                   .insert(turnStartEntry(id, baseline.sessionId(), baseline.rootEntryId(), T1));
               return id;
@@ -977,7 +975,7 @@ public abstract class HarnessStoreEntryTreeContract {
                   StoreTestSupport.threadState(
                       baseline.threadId(), baseline.sessionId(), turnStartEntryId, 1, 1, T0, T2));
         });
-    UUID committedHead =
+    Long committedHead =
         store.transaction(tx -> tx.threads().find(baseline.threadId()).orElseThrow().headEntryId());
     assertEquals(turnStartEntryId, committedHead);
   }
@@ -999,7 +997,7 @@ public abstract class HarnessStoreEntryTreeContract {
   /** 测试意图：仅创建 Session 但未插入 ROOT Entry 时，findRootEntry 返回 empty。 */
   @Test
   void findRootEntryReturnsEmptyWhenSessionHasNoRoot() {
-    UUID sessionId = TestIds.id(1);
+    Long sessionId = TestIds.id(1);
     store.transaction(
         tx -> {
           tx.sessions().insert(session(sessionId));
@@ -1011,7 +1009,7 @@ public abstract class HarnessStoreEntryTreeContract {
   /** 测试意图：对不存在的未知 Session，findRootEntry 返回 empty。 */
   @Test
   void findRootEntryReturnsEmptyForUnknownSession() {
-    UUID unknownSessionId = TestIds.id(999);
+    Long unknownSessionId = TestIds.id(999);
     store.transaction(
         tx -> {
           assertTrue(tx.entries().findRoot(unknownSessionId).isEmpty());
@@ -1037,9 +1035,9 @@ public abstract class HarnessStoreEntryTreeContract {
         store.transaction(tx -> tx.entries().loadBranchSettings(baseline.rootEntryId()));
     assertEquals(branchSettings(), root);
 
-    UUID firstTurnEnd =
+    Long firstTurnEnd =
         insertClosedInputTurn(baseline.sessionId(), baseline.rootEntryId(), T1, branchSettings());
-    UUID secondTurnEnd =
+    Long secondTurnEnd =
         insertClosedInputTurn(baseline.sessionId(), firstTurnEnd, T2, branchSettings());
 
     store.transaction(
@@ -1055,14 +1053,14 @@ public abstract class HarnessStoreEntryTreeContract {
   @Test
   void loadBranchSettingsSkipsCompactionTurnStart() {
     Baseline baseline = seedThreadBaseline(store);
-    UUID inputTurnEnd =
+    Long inputTurnEnd =
         insertClosedInputTurn(baseline.sessionId(), baseline.rootEntryId(), T1, branchSettings());
 
-    UUID compactionTurnStart =
+    Long compactionTurnStart =
         store.transaction(
             tx -> {
-              UUID id = tx.nextId();
-              BranchSettings compactionSettings = agentSettings("compaction-agent");
+              Long id = tx.nextId();
+              BranchSettings compactionSettings = agentSettings(913);
               tx.entries()
                   .insert(
                       new Entry(
@@ -1089,17 +1087,15 @@ public abstract class HarnessStoreEntryTreeContract {
   @Test
   void loadBranchSettingsIsScopedToTheHeadBranch() {
     Baseline baseline = seedThreadBaseline(store);
-    UUID branchAEnd =
-        insertClosedInputTurn(
-            baseline.sessionId(), baseline.rootEntryId(), T1, agentSettings("agent-a"));
-    UUID branchBEnd =
-        insertClosedInputTurn(
-            baseline.sessionId(), baseline.rootEntryId(), T2, agentSettings("agent-b"));
+    Long branchAEnd =
+        insertClosedInputTurn(baseline.sessionId(), baseline.rootEntryId(), T1, agentSettings(911));
+    Long branchBEnd =
+        insertClosedInputTurn(baseline.sessionId(), baseline.rootEntryId(), T2, agentSettings(912));
 
     store.transaction(
         tx -> {
-          assertEquals(agentSettings("agent-a"), tx.entries().loadBranchSettings(branchAEnd));
-          assertEquals(agentSettings("agent-b"), tx.entries().loadBranchSettings(branchBEnd));
+          assertEquals(agentSettings(911), tx.entries().loadBranchSettings(branchAEnd));
+          assertEquals(agentSettings(912), tx.entries().loadBranchSettings(branchBEnd));
           return null;
         });
   }
@@ -1108,10 +1104,10 @@ public abstract class HarnessStoreEntryTreeContract {
   @Test
   void loadBranchSettingsAppliesOpenTurnStartImmediately() {
     Baseline baseline = seedThreadBaseline(store);
-    UUID openTurnStart =
+    Long openTurnStart =
         store.transaction(
             tx -> {
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               tx.entries()
                   .insert(
                       new Entry(
@@ -1120,7 +1116,7 @@ public abstract class HarnessStoreEntryTreeContract {
                           baseline.rootEntryId(),
                           new TurnStartPayload(
                               TurnStartReason.INPUT,
-                              agentSettings("open-turn"),
+                              agentSettings(914),
                               StoreTestSupport.OWNER_THREAD_ID),
                           T1));
               return id;
@@ -1128,7 +1124,7 @@ public abstract class HarnessStoreEntryTreeContract {
 
     store.transaction(
         tx -> {
-          assertEquals(agentSettings("open-turn"), tx.entries().loadBranchSettings(openTurnStart));
+          assertEquals(agentSettings(914), tx.entries().loadBranchSettings(openTurnStart));
           return null;
         });
   }
@@ -1145,12 +1141,12 @@ public abstract class HarnessStoreEntryTreeContract {
   }
 
   /** 插入一个已关闭的 COMPACTION turn，返回其 TURN_END Entry id。 */
-  private UUID insertClosedCompactionTurn(UUID sessionId, UUID parentId, Instant createdAt) {
+  private Long insertClosedCompactionTurn(Long sessionId, Long parentId, Instant createdAt) {
     return store.transaction(
         tx -> {
-          UUID turnStartId = tx.nextId();
-          UUID summaryId = tx.nextId();
-          UUID turnEndId = tx.nextId();
+          Long turnStartId = tx.nextId();
+          Long summaryId = tx.nextId();
+          Long turnEndId = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -1184,14 +1180,14 @@ public abstract class HarnessStoreEntryTreeContract {
   }
 
   /** 插入一个已关闭的 INPUT turn（TURN_START -> USER -> ASSISTANT -> TURN_END），返回其 TURN_END Entry id。 */
-  private UUID insertClosedInputTurn(
-      UUID sessionId, UUID parentId, Instant createdAt, BranchSettings settings) {
+  private Long insertClosedInputTurn(
+      Long sessionId, Long parentId, Instant createdAt, BranchSettings settings) {
     return store.transaction(
         tx -> {
-          UUID turnStartId = tx.nextId();
-          UUID userId = tx.nextId();
-          UUID assistantId = tx.nextId();
-          UUID turnEndId = tx.nextId();
+          Long turnStartId = tx.nextId();
+          Long userId = tx.nextId();
+          Long assistantId = tx.nextId();
+          Long turnEndId = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -1218,9 +1214,7 @@ public abstract class HarnessStoreEntryTreeContract {
   }
 
   /** 带指定 agent 名的 branch settings 快照，用于区分 sibling fork 的 settings。 */
-  private static BranchSettings agentSettings(String agentName) {
-    return new BranchSettings(
-        UUID.nameUUIDFromBytes(agentName.getBytes(StandardCharsets.UTF_8)),
-        branchSettings().execution());
+  private static BranchSettings agentSettings(long agentId) {
+    return new BranchSettings(TestIds.id(agentId), branchSettings().execution());
   }
 }

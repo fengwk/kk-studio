@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.local;
 
+import static fun.fengwk.kkstudio.harness.local.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -53,10 +54,9 @@ import java.util.function.Function;
 
 class LocalTurnWorkerTest {
 
-  private static final UUID ENVIRONMENT_ID =
-      UUID.fromString("51b65f0e-7bba-4b4b-a490-3a15c6bead1c");
-  private static final UUID TURN_ID = UUID.fromString("7bb4d385-7052-4b9a-8c44-14273d2248fc");
-  private static final UUID EXECUTION_ID = UUID.fromString("02a84d0f-8d8c-43e5-b243-2e16c7fdc78b");
+  private static final Long ENVIRONMENT_ID = id(201);
+  private static final Long TURN_ID = id(202);
+  private static final Long EXECUTION_ID = id(203);
   private static final String EPOCH = "2af6949b-d318-4bef-982d-53708583a6f8";
   private static final UUID ORIGINAL_INSTANCE =
       UUID.fromString("00640457-7011-4962-af4a-836c01589d62");
@@ -64,11 +64,7 @@ class LocalTurnWorkerTest {
       UUID.fromString("d14aa232-4a95-4a2a-bf6d-4570cb5f258e");
   private static final Authorization AUTHORIZATION =
       new Authorization(
-          EXECUTION_ID,
-          UUID.randomUUID(),
-          ORIGINAL_INSTANCE,
-          ORIGINAL_GENERATION,
-          1_700_000_000_000L);
+          EXECUTION_ID, id(2201), ORIGINAL_INSTANCE, ORIGINAL_GENERATION, 1_700_000_000_000L);
   private static final PreparedPlan PLAN =
       new PreparedPlan(
           new LocalTurnPlan(
@@ -1025,7 +1021,7 @@ class LocalTurnWorkerTest {
     }
 
     @Override
-    public Snapshot exchange(UUID runId, String requestId, UUID executionId, Control control)
+    public Snapshot exchange(Long runId, String requestId, Long executionId, Control control)
         throws IOException, InterruptedException {
       controls.add(new Call(requestId, control));
       if (control instanceof Attach) {
@@ -1066,7 +1062,7 @@ class LocalTurnWorkerTest {
 
     @Override
     public LocalTurnGateway.Stream subscribe(
-        UUID runId, UUID executionId, String epoch, long cursor) {
+        Long runId, Long executionId, String epoch, long cursor) {
       openCount++;
       openCursor = cursor;
       return new LocalTurnGateway.Stream() {

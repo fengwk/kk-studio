@@ -5,30 +5,27 @@ import static org.junit.jupiter.api.Assertions.*;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
-import java.util.UUID;
 
 class LocalStepProtocolTest {
   @Test
-  void invocationIdentityIsStableAndExecutionScoped() {
-    UUID execution = new UUID(0, 1);
-    assertEquals(
-        LocalStepProtocol.invocationId(execution, "a:b"),
-        LocalStepProtocol.invocationId(execution, "a:b"));
-    assertNotEquals(
-        LocalStepProtocol.invocationId(execution, "a"),
-        LocalStepProtocol.invocationId(execution, "b"));
-    assertNotEquals(
-        LocalStepProtocol.invocationId(execution, "a"),
-        LocalStepProtocol.invocationId(new UUID(0, 2), "a"));
-    assertDoesNotThrow(() -> LocalStepProtocol.invocationId(execution, "a".repeat(256)));
-    assertDoesNotThrow(() -> LocalStepProtocol.invocationId(execution, "界".repeat(85)));
-    for (String callId : new String[] {null, "", " ", "界".repeat(86)}) {
-      assertThrows(
-          LocalStepProtocol.ProtocolException.class,
-          () -> LocalStepProtocol.invocationId(execution, callId));
+  void nativeCallIdentityIsPreservedAndValidated() {
+    assertEquals("a:b", decodeCallId("\"a:b\""));
+    assertEquals("a", decodeCallId("\"a\""));
+    assertNotEquals(decodeCallId("\"a\""), decodeCallId("\"b\""));
+    assertEquals("a".repeat(256), decodeCallId("\"" + "a".repeat(256) + "\""));
+    assertEquals("界".repeat(85), decodeCallId("\"" + "界".repeat(85) + "\""));
+    for (String callId : List.of("null", "\"\"", "\" \"", "\"" + "界".repeat(86) + "\"")) {
+      assertThrows(LocalStepProtocol.ProtocolException.class, () -> decodeCallId(callId));
     }
-    assertThrows(
-        LocalStepProtocol.ProtocolException.class, () -> LocalStepProtocol.invocationId(null, "a"));
+  }
+
+  private static String decodeCallId(String literal) {
+    return ((LocalStepFrame.Tool)
+            LocalStepProtocol.decode(
+                "{\"streamEpoch\":\"e\",\"seq\":2,\"type\":\"tool\",\"step\":1,\"callId\":"
+                    + literal
+                    + ",\"tool\":\"t\",\"state\":\"started\",\"action\":{\"kind\":\"other\"}}"))
+        .callId();
   }
 
   @Test

@@ -87,7 +87,7 @@ class PostgresqlModelLeaseRecoveryTest {
   @Test
   void expiredRunningModelRecoveryKeepsDurableBudgetUntilInstanceExhaustsIt() {
     StoreTestSupport.TurnBaseline turn = StoreTestSupport.seedTurnBaseline(store);
-    UUID modelId = seedRunningModel(turn);
+    Long modelId = seedRunningModel(turn);
     WorkTarget modelTarget = new WorkTarget(BuiltinWorkType.MODEL, modelId);
     WorkTarget threadTarget = new WorkTarget(WorkTargetType.THREAD, turn.threadId());
     requestWork(modelTarget, turn.threadId());
@@ -147,11 +147,11 @@ class PostgresqlModelLeaseRecoveryTest {
   @Test
   void committedModelResultIsReusedOnRestartWithoutDuplicateEntry() {
     StoreTestSupport.TurnBaseline turn = StoreTestSupport.seedTurnBaseline(store);
-    UUID modelId = seedSucceededMaterializedModel(turn);
+    Long modelId = seedSucceededMaterializedModel(turn);
     WorkTarget modelTarget = new WorkTarget(BuiltinWorkType.MODEL, modelId);
     requestWork(modelTarget, turn.threadId());
 
-    UUID headBefore =
+    Long headBefore =
         store.transaction(tx -> tx.threads().find(turn.threadId()).orElseThrow().headEntryId());
     EntryPath before = loadPath(headBefore);
     long entriesBefore = before.entries().size();
@@ -208,6 +208,11 @@ class PostgresqlModelLeaseRecoveryTest {
   private static HarnessStore forwardingHarnessStore(HarnessStore delegate) {
     return new HarnessStore() {
       @Override
+      public long nextId() {
+        return delegate.nextId();
+      }
+
+      @Override
       public <T> T transaction(Function<HarnessStore.Transaction, T> callback) {
         return delegate.transaction(callback);
       }
@@ -220,11 +225,11 @@ class PostgresqlModelLeaseRecoveryTest {
   }
 
   /** 在开放 TURN_START 之后追加 USER Entry 并推进 Thread head。 */
-  private UUID seedUserEntry(StoreTestSupport.TurnBaseline turn) {
+  private Long seedUserEntry(StoreTestSupport.TurnBaseline turn) {
     return store.transaction(
         tx -> {
           var thread = tx.threads().lock(turn.threadId()).orElseThrow();
-          UUID id = tx.nextId();
+          Long id = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -238,11 +243,11 @@ class PostgresqlModelLeaseRecoveryTest {
         });
   }
 
-  private UUID seedReadyModel(StoreTestSupport.TurnBaseline turn, UUID requestHeadEntryId) {
+  private Long seedReadyModel(StoreTestSupport.TurnBaseline turn, Long requestHeadEntryId) {
     return store.transaction(
         tx -> {
           tx.threads().lock(turn.threadId()).orElseThrow();
-          UUID id = tx.nextId();
+          Long id = tx.nextId();
           builtin(store, tx)
               .insertModelInvocation(
                   new ModelInvocation(
@@ -266,8 +271,8 @@ class PostgresqlModelLeaseRecoveryTest {
         });
   }
 
-  private UUID seedRunningModel(StoreTestSupport.TurnBaseline turn) {
-    UUID modelId = seedReadyModel(turn, seedUserEntry(turn));
+  private Long seedRunningModel(StoreTestSupport.TurnBaseline turn) {
+    Long modelId = seedReadyModel(turn, seedUserEntry(turn));
     store.transaction(
         tx -> {
           tx.threads().lock(turn.threadId()).orElseThrow();
@@ -280,8 +285,8 @@ class PostgresqlModelLeaseRecoveryTest {
   }
 
   /** SUCCEEDED + resultEntryId 已链接的终态模型，其 assistant Entry 已物化进历史。 */
-  private UUID seedSucceededMaterializedModel(StoreTestSupport.TurnBaseline turn) {
-    UUID modelId = seedReadyModel(turn, seedUserEntry(turn));
+  private Long seedSucceededMaterializedModel(StoreTestSupport.TurnBaseline turn) {
+    Long modelId = seedReadyModel(turn, seedUserEntry(turn));
     store.transaction(
         tx -> {
           var thread = tx.threads().lock(turn.threadId()).orElseThrow();
@@ -295,7 +300,7 @@ class PostgresqlModelLeaseRecoveryTest {
                       .lockModelInvocation(modelId)
                       .orElseThrow()
                       .succeed(response, null, T3));
-          UUID assistantId = tx.nextId();
+          Long assistantId = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -317,7 +322,7 @@ class PostgresqlModelLeaseRecoveryTest {
   }
 
   /** READY -&gt; RUNNING(attempt + 1)，模拟恢复后实例真正发起的下一次尝试。 */
-  private void markModelRunning(StoreTestSupport.TurnBaseline turn, UUID modelId) {
+  private void markModelRunning(StoreTestSupport.TurnBaseline turn, Long modelId) {
     store.transaction(
         tx -> {
           tx.threads().lock(turn.threadId()).orElseThrow();
@@ -328,7 +333,7 @@ class PostgresqlModelLeaseRecoveryTest {
         });
   }
 
-  private void requestWork(WorkTarget target, UUID ownerThreadId) {
+  private void requestWork(WorkTarget target, Long ownerThreadId) {
     store.transaction(
         tx -> {
           tx.threads().lock(ownerThreadId).orElseThrow();
@@ -341,7 +346,7 @@ class PostgresqlModelLeaseRecoveryTest {
     return store.transaction(tx -> tx.work().claimNext(BuiltinWorkType.MODEL, token, LEASE, null));
   }
 
-  private ModelInvocation findModel(UUID modelId) {
+  private ModelInvocation findModel(Long modelId) {
     return store.transaction(tx -> builtin(store, tx).findModelInvocation(modelId)).orElseThrow();
   }
 
@@ -349,7 +354,7 @@ class PostgresqlModelLeaseRecoveryTest {
     return store.transaction(tx -> tx.work().find(target));
   }
 
-  private EntryPath loadPath(UUID headEntryId) {
+  private EntryPath loadPath(Long headEntryId) {
     return store.transaction(tx -> tx.entries().loadPath(headEntryId));
   }
 

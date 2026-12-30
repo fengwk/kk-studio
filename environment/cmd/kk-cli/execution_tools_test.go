@@ -24,7 +24,6 @@ import (
 	"github.com/fengwk/kk-studio/environment/internal/temp"
 	"github.com/fengwk/kk-studio/environment/internal/toolcli"
 	"github.com/fengwk/kk-studio/environment/internal/transport"
-	"github.com/fengwk/kk-studio/environment/internal/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -53,7 +52,7 @@ func TestExecutionToolsAuthorizesMCPAndMaterializesManagedResults(t *testing.T) 
 	manager.Publish([]*protocol.McpServer{{Id: "local", Transport: &protocol.McpServer_Http{Http: &protocol.McpHttp{Url: server.URL}}}})
 	workspace := t.TempDir()
 	cardDir := t.TempDir()
-	storage, err := temp.Open(cardDir, uuid.New())
+	storage, err := temp.Open(cardDir, e2eDeploymentID, e2eEnvironmentID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,10 +60,10 @@ func TestExecutionToolsAuthorizesMCPAndMaterializesManagedResults(t *testing.T) 
 	handler := executionTools(func(context.Context, executionipc.Identity, executionipc.Request) (json.RawMessage, error) {
 		forwarded.Add(1)
 		return json.RawMessage(`{"forwarded":true}`), nil
-	}, nil, nil, manager, nil, storage)
+	}, nil, nil, manager, nil, nil, storage)
 
 	registry := &executionipc.Registry{}
-	identity := executionipc.Identity{ExecutionID: "execution", ControlID: "turn", CWD: workspace}
+	identity := executionipc.Identity{ExecutionID: 9007199254740993, ControlID: 9007199254740994, CWD: workspace}
 	handle, _, err := registry.Issue(t.Context(), identity)
 	if err != nil {
 		t.Fatal(err)
@@ -146,7 +145,7 @@ func TestExecutionToolsTransportsMCPAuthorityFailureThroughIPC(t *testing.T) {
 	manager.SetAuthority(bus.Status)
 	handler := executionTools(nil, nil, nil, manager, nil, nil)
 	registry := &executionipc.Registry{}
-	handle, _, err := registry.Issue(t.Context(), executionipc.Identity{ExecutionID: "execution", ControlID: "turn", CWD: t.TempDir()})
+	handle, _, err := registry.Issue(t.Context(), executionipc.Identity{ExecutionID: 9007199254740993, ControlID: 9007199254740994, CWD: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,7 +238,7 @@ func TestExecutionToolsReportsPluginDownloadFailureAsIssue(t *testing.T) {
 	}
 	networks := newNetworkRuntimeStore(transport.NewNetworkRuntime(policy))
 	defer networks.close()
-	storage, err := temp.Open(t.TempDir(), uuid.New())
+	storage, err := temp.Open(t.TempDir(), e2eDeploymentID, e2eEnvironmentID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -249,7 +248,7 @@ func TestExecutionToolsReportsPluginDownloadFailureAsIssue(t *testing.T) {
 	}, nil, networks, nil, nil, storage)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	result, err := handler(ctx, executionipc.Identity{ExecutionID: "execution", ControlID: "turn", CWD: t.TempDir()}, executionipc.Request{Operation: executionipc.PluginCall, Args: []string{"demo.run"}})
+	result, err := handler(ctx, executionipc.Identity{ExecutionID: 9007199254740993, ControlID: 9007199254740994, CWD: t.TempDir()}, executionipc.Request{Operation: executionipc.PluginCall, Args: []string{"demo.run"}})
 	if err != nil || string(result) != `{"issue":"the tool finished, but its result could not be saved; the call was not retried"}` {
 		t.Fatalf("download failure result = %s, %v", result, err)
 	}

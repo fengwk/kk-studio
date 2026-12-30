@@ -95,7 +95,7 @@ class ExecutionTreeLockRegressionTest {
 
     ThreadProcessorTestSupport.OpenTurnBaseline openTurn =
         ThreadProcessorTestSupport.seedOpenInputTurn(store);
-    UUID invocationId =
+    Long invocationId =
         ThreadProcessorTestSupport.seedModelInvocation(
             store,
             openTurn.threadId(),
@@ -209,7 +209,7 @@ class ExecutionTreeLockRegressionTest {
 
     ThreadProcessorTestSupport.OpenTurnBaseline openTurn =
         ThreadProcessorTestSupport.seedOpenInputTurn(store);
-    UUID invocationId =
+    Long invocationId =
         ThreadProcessorTestSupport.seedModelInvocation(
             store,
             openTurn.threadId(),
@@ -400,6 +400,11 @@ class ExecutionTreeLockRegressionTest {
     @Override
     public void afterCommit(Runnable action) {
       delegate.afterCommit(action);
+    }
+
+    @Override
+    public long nextId() {
+      return delegate.nextId();
     }
 
     @Override

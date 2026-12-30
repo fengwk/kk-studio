@@ -1,17 +1,7 @@
-import type { DaemonConfigDTO, DaemonLspServerConfiguration, DaemonMcpServerConfiguration } from '@/shared/api/generated/contracts'
+import type { DaemonConfigDTO, DaemonMcpServerConfiguration } from '@/shared/api/generated/contracts'
 import { formatCommandLine, splitCommandLine } from './command-line'
 import { EnvironmentConfigValidationError, type McpSecretDraft } from './environment-config-codec'
 
-export function lspDraft(uid: number, name = '', server?: DaemonLspServerConfiguration) {
-  return {
-    uid, name, command: formatCommandLine(server?.command ?? []),
-    extensions: server?.extensions ?? [], rootMarkers: server?.rootMarkers ?? [],
-    firstMatchMarkers: server?.firstMatchMarkers ?? [], enabled: server?.enabled ?? true,
-    env: Object.entries(server?.env ?? {}).map(([key, value], id) => ({ id, key, value })),
-  }
-}
-
-export type EnvironmentVariable = { id: number; key: string; value: string }
 export type Credential = Pick<McpSecretDraft, 'id' | 'kind' | 'key' | 'value'> & { configured?: boolean }
 
 function savedCredentials(server?: DaemonMcpServerConfiguration): Credential[] {
@@ -33,7 +23,6 @@ export function mcpDraft(uid: number, name = '', server?: DaemonMcpServerConfigu
 
 export function serverDrafts(config?: DaemonConfigDTO) {
   return {
-    lsp: Object.entries(config?.lsp?.servers ?? {}).map(([name, server], index) => lspDraft(index, name, server)),
     mcp: Object.entries(config?.mcpServers ?? {}).map(([name, server], index) => mcpDraft(index, name, server)),
   }
 }
@@ -49,30 +38,11 @@ function commandParts(text: string, path: string) {
   }
 }
 
-function environmentVariables(rows: EnvironmentVariable[], path: string): Record<string, string> {
-  const env: Record<string, string> = Object.create(null)
-  for (const { key, value } of rows) {
-    if (Object.hasOwn(env, key)) throw new EnvironmentConfigValidationError(`${path}.${key}`)
-    env[key] = value
-  }
-  return env
-}
-
 export function serverConfig(drafts: ServerDrafts, baseline?: DaemonConfigDTO) {
-  const servers: Record<string, DaemonLspServerConfiguration> = Object.create(null)
-  for (const { name, command, extensions, rootMarkers, firstMatchMarkers, enabled, env } of drafts.lsp) {
-    const path = `daemonConfig.lsp.servers.${name}`
-    if (Object.hasOwn(servers, name)) throw new EnvironmentConfigValidationError(path)
-    servers[name] = {
-      command: commandParts(command, path), extensions, rootMarkers, firstMatchMarkers, enabled,
-      env: environmentVariables(env, `${path}.env`),
-    }
-  }
-
   const mcpServers: Record<string, DaemonMcpServerConfiguration> = Object.create(null)
   const secretRows: McpSecretDraft[] = []
   for (const { name, saved, type, command, url, credentials, savedKeys, enabled, description, cwd, timeoutSeconds, includeTools, excludeTools } of drafts.mcp) {
-    const path = `daemonConfig.mcpServers.${name}`
+    const path = `daemonConfig.mcpServers.${encodeURIComponent(name)}`
     if (Object.hasOwn(mcpServers, name)) throw new EnvironmentConfigValidationError(path)
     const options = {
       enabled, description: description.trim() ? description : null,
@@ -105,7 +75,6 @@ export function serverConfig(drafts: ServerDrafts, baseline?: DaemonConfigDTO) {
     }
   }
   return {
-    lsp: drafts.lsp.length ? { servers } : null,
     mcpServers: drafts.mcp.length ? mcpServers : baseline?.mcpServers != null ? null : undefined,
     secretRows,
   }

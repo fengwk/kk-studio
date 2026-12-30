@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -18,10 +19,10 @@ import (
 
 // Runs the compiled CLI as the process.exec child and verifies its scoped loopback request,
 // identity-only handler boundary, JSON output, and rejection after the invocation grant is revoked.
-func TestCompiledEnvListUsesRevocableExecutionIPC(t *testing.T) {
+func TestCompiledSpaceShowUsesRevocableExecutionIPC(t *testing.T) {
 	binary := buildCLIForTest(t)
 	registry := new(executionipc.Registry)
-	identity := executionipc.Identity{ExecutionID: "execution-1", ControlID: "turn-1", CWD: t.TempDir()}
+	identity := executionipc.Identity{ExecutionID: 9007199254740993, ControlID: 9007199254740994, CWD: t.TempDir()}
 	handle, revoke, err := registry.Issue(t.Context(), identity)
 	if err != nil {
 		t.Fatal(err)
@@ -29,30 +30,33 @@ func TestCompiledEnvListUsesRevocableExecutionIPC(t *testing.T) {
 	var calls atomic.Int32
 	server, err := executionipc.Listen(registry, func(_ context.Context, got executionipc.Identity, request executionipc.Request) (json.RawMessage, error) {
 		calls.Add(1)
-		if got != identity || request.Operation != executionipc.EnvList || len(request.Args) != 0 {
+		if got != identity || request.Operation != executionipc.SpaceShow || len(request.Args) != 0 {
 			t.Errorf("unexpected scoped call identity=%#v request=%#v", got, request)
 		}
-		return json.RawMessage(`[{"id":"local","name":"Local"}]`), nil
+		return json.RawMessage(`[{"id":"9007199254740995","name":"Local"}]`), nil
 	}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer server.Close()
 
-	runCLI := func(bearer string) ([]byte, error) {
+	runCLI := func(bearer string) ([]byte, []byte, error) {
 		t.Helper()
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		command := exec.CommandContext(ctx, binary, "env", "list")
+		command := exec.CommandContext(ctx, binary, "--json", "space", "show")
 		command.Env = append(os.Environ(), executionipc.AddressEnv+"="+server.Addr(), executionipc.HandleEnv+"="+bearer)
-		return command.CombinedOutput()
+		var stderr bytes.Buffer
+		command.Stderr = &stderr
+		output, err := command.Output()
+		return output, stderr.Bytes(), err
 	}
 
-	output, err := runCLI(handle)
+	output, stderr, err := runCLI(handle)
 	if err != nil {
-		t.Fatalf("compiled kk-cli env list failed: %v, output=%q", err, output)
+		t.Fatalf("compiled kk-cli space show failed: %v, output=%q", err, output)
 	}
-	if string(output) != "[{\"id\":\"local\",\"name\":\"Local\"}]\n" {
+	if string(output) != "[{\"id\":\"9007199254740995\",\"name\":\"Local\"}]\n" || len(stderr) != 0 {
 		t.Fatalf("compiled kk-cli output = %q", output)
 	}
 	if calls.Load() != 1 {
@@ -68,13 +72,15 @@ func TestCompiledEnvListUsesRevocableExecutionIPC(t *testing.T) {
 		{name: "absent"},
 	} {
 		t.Run(bearer.name, func(t *testing.T) {
-			output, err := runCLI(bearer.token)
+			output, stderr, err := runCLI(bearer.token)
 			var exit *exec.ExitError
-			if !errors.As(err, &exit) || exit.ExitCode() == 0 {
-				t.Fatalf("CLI error=%v, output=%q, want non-zero rejection", err, output)
+			if !errors.As(err, &exit) || exit.ExitCode() != 1 || len(output) != 0 {
+				t.Fatalf("CLI error=%v, stdout=%q, want status 1 and no output", err, output)
 			}
-			if !strings.Contains(string(output), "execution handle") {
-				t.Fatalf("rejection output=%q, want execution-handle diagnostic", output)
+			var diagnostic struct{ Code, Outcome, Message string }
+			if json.Unmarshal(stderr, &diagnostic) != nil || diagnostic.Code != "EXECUTION_REQUIRED" ||
+				diagnostic.Outcome != "NOT_STARTED" || !strings.Contains(diagnostic.Message, "execution handle") {
+				t.Fatalf("rejection stderr=%q, want structured execution-handle diagnostic", stderr)
 			}
 		})
 	}
@@ -92,14 +98,14 @@ func TestCompiledEnvListUsesRevocableExecutionIPC(t *testing.T) {
 func TestCompiledEnvExecAndCopyPreserveUnavailable(t *testing.T) {
 	binary := buildCLIForTest(t)
 	registry := new(executionipc.Registry)
-	identity := executionipc.Identity{ExecutionID: "execution-unavailable", ControlID: "turn-unavailable", CWD: t.TempDir()}
+	identity := executionipc.Identity{ExecutionID: 9007199254740993, ControlID: 9007199254740994, CWD: t.TempDir()}
 	handle, _, err := registry.Issue(t.Context(), identity)
 	if err != nil {
 		t.Fatal(err)
 	}
 	const (
-		localID  = "33333333-3333-4333-8333-333333333333"
-		targetID = "44444444-4444-4444-8444-444444444444"
+		localID  int64 = 333
+		targetID       = "444"
 	)
 	target := json.RawMessage(`{"target":{"environmentId":"` + targetID + `","daemonInstanceId":"daemon-instance","publicKey":"peer-key","p2p":{"stunUrls":["stun:example.invalid"],"daemonUdpPort":3478}}}`)
 	copyRuntime := &unavailableCopyRuntime{target: json.RawMessage(`{"write":{"environmentId":"` + targetID + `","daemonInstanceId":"daemon-instance","publicKey":"peer-key","p2p":{"stunUrls":["stun:example.invalid"],"daemonUdpPort":3478}}}`)}
@@ -134,8 +140,8 @@ func TestCompiledEnvExecAndCopyPreserveUnavailable(t *testing.T) {
 		name string
 		args []string
 	}{
-		{name: "exec", args: []string{"env", "exec", "--env", "44444444-4444-4444-8444-444444444444", "--workdir", "/workspace", "--", "command"}},
-		{name: "copy", args: []string{"env", "cp", "--from", "33333333-3333-4333-8333-333333333333", "--to", "44444444-4444-4444-8444-444444444444", "/source", "/destination"}},
+		{name: "exec", args: []string{"env", "exec", "444", "--cwd", "/workspace", "--", "command"}},
+		{name: "copy", args: []string{"env", "cp", "--from", "333", "--to", "444", "--src", "/source", "--dst", "/destination"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			output, err := runCLI(test.args...)

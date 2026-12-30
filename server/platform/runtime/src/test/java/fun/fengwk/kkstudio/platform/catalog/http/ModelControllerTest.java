@@ -16,6 +16,7 @@ import fun.fengwk.kkstudio.harness.model.cache.PromptCacheState;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipalArgumentResolver;
+import fun.fengwk.kkstudio.platform.account.TestIds;
 import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelCapabilitiesDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.PromptCacheOptionDTO;
@@ -23,12 +24,11 @@ import fun.fengwk.kkstudio.platform.catalog.model.ModelPricingPreviewService;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelService;
 
 import java.util.List;
-import java.util.UUID;
 
 /** Verifies the read-only draft capability endpoint and its query parameter contract. */
 class ModelControllerTest {
 
-  private final UUID ownerUserId = UUID.randomUUID();
+  private final Long ownerUserId = TestIds.next();
   private final StudioPrincipal principal = new StudioPrincipal(ownerUserId, StudioRole.USER);
   private final ModelService modelService = mock(ModelService.class);
   private final MockMvc mvc =

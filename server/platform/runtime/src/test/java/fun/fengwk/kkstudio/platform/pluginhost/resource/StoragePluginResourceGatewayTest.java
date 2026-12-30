@@ -36,8 +36,8 @@ import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadPendingDTO;
 import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadReadyDTO;
 import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadReserveRequestDTO;
 import fun.fengwk.kkstudio.platform.storage.dto.StorageUrlMethod;
-import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
+import fun.fengwk.kkstudio.platform.storage.service.StorageFileGrants;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 
 import java.io.ByteArrayInputStream;
@@ -54,6 +54,7 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -63,10 +64,11 @@ import java.util.stream.Stream;
 
 /** StoragePluginResourceGateway 核心生产实现高强度测试。 */
 class StoragePluginResourceGatewayTest {
+  private static final UUID FILE_TOKEN = UUID.randomUUID();
 
   @TempDir Path tempDir;
 
-  private SessionBlobRefManager sessionBlobRefManager;
+  private StorageFileGrants fileGrants;
   private StorageBlobManager storageBlobManager;
   private StorageUploadService storageUploadService;
   private PluginProperties properties;
@@ -75,7 +77,7 @@ class StoragePluginResourceGatewayTest {
 
   @BeforeEach
   void setUp() {
-    sessionBlobRefManager = mock(SessionBlobRefManager.class);
+    fileGrants = mock(StorageFileGrants.class);
     storageBlobManager = mock(StorageBlobManager.class);
     storageUploadService = mock(StorageUploadService.class);
 
@@ -90,25 +92,25 @@ class StoragePluginResourceGatewayTest {
 
     gateway =
         new StoragePluginResourceGateway(
-            sessionBlobRefManager, storageBlobManager, storageUploadService, properties, transport);
+            fileGrants, storageBlobManager, storageUploadService, properties, transport);
   }
 
   // =========================================================================
   // 1. URI 解析与 Session 授权（resolveSessionResource）
   // =========================================================================
 
-  /** 合法规范 URI、有效 Thread 且包含 blob 引用时，成功签发原件下载地址，并断言确切调用。 */
+  /** 合法规范 URI、有效会话且授权凭据可用时，成功签发原件下载地址，并断言确切调用。 */
   @Test
   void resolveSessionResourceSuccess() {
-    UUID blobId = UUID.randomUUID();
-    UUID sessionId = UUID.randomUUID();
-    when(sessionBlobRefManager.contains(sessionId, blobId)).thenReturn(true);
+    Long blobId = 708L;
+    Long sessionId = 701L;
+    when(fileGrants.resolve(FILE_TOKEN)).thenReturn(Optional.of(blobId));
 
     String signedUrl = "https://s3.example.com/blobs/" + blobId + "?token=xyz";
     StoragePresignedUrlDTO presigned = StoragePresignedUrlDTO.builder().url(signedUrl).build();
     when(storageBlobManager.presignOriginalUrl(blobId)).thenReturn(presigned);
 
-    URI resolved = gateway.resolveSessionResource(sessionId, "resource://files/" + blobId);
+    URI resolved = gateway.resolveSessionResource(sessionId, "resource://files/" + FILE_TOKEN);
 
     assertEquals(URI.create(signedUrl), resolved);
     verify(storageBlobManager).presignOriginalUrl(blobId);
@@ -125,6 +127,8 @@ class StoragePluginResourceGatewayTest {
         "resource://files/00000000-0000-0000-0000-000000000001?download=true",
         "resource://files/00000000-0000-0000-0000-000000000001#fragment",
         "resource://files/",
+        "resource://files/708",
+        "blob-upload:0705",
         "kks:/resources/00000000-0000-0000-0000-000000000001",
         "http://example.com/resources/00000000-0000-0000-0000-000000000001",
         "https://example.com/resources/00000000-0000-0000-0000-000000000001",
@@ -132,71 +136,69 @@ class StoragePluginResourceGatewayTest {
         "   "
       })
   void resolveSessionResourceRejectsNonCanonicalUrisWithoutStoreCalls(String invalidUri) {
-    UUID sessionId = UUID.randomUUID();
+    Long sessionId = 701L;
 
     PluginResourceUnavailableException exception =
         assertThrows(
             PluginResourceUnavailableException.class,
             () -> gateway.resolveSessionResource(sessionId, invalidUri));
-    assertTrue(exception.getMessage().contains("must be resource://files/<blobId>"));
-    verifyNoInteractions(sessionBlobRefManager, storageBlobManager);
+    assertTrue(exception.getMessage().contains("must be resource://files/<fileToken>"));
+    verifyNoInteractions(fileGrants, storageBlobManager);
   }
 
   /** resourceUri 为 null 时必须立即失败，且不触发任何底层存储调用。 */
   @Test
   void resolveSessionResourceRejectsNullUriWithoutStoreCalls() {
-    UUID sessionId = UUID.randomUUID();
+    Long sessionId = 701L;
 
     PluginResourceUnavailableException exception =
         assertThrows(
             PluginResourceUnavailableException.class,
             () -> gateway.resolveSessionResource(sessionId, null));
-    assertTrue(exception.getMessage().contains("must be resource://files/<blobId>"));
-    verifyNoInteractions(sessionBlobRefManager, storageBlobManager);
+    assertTrue(exception.getMessage().contains("must be resource://files/<fileToken>"));
+    verifyNoInteractions(fileGrants, storageBlobManager);
   }
 
   /** sessionId 为 null 时必须立即拒绝，且不触发任何底层存储或会话交互。 */
   @Test
   void resolveSessionResourceRejectsNullSessionIdWithoutStoreCalls() {
-    UUID blobId = UUID.randomUUID();
-    String uri = "resource://files/" + blobId;
+    String uri = "resource://files/" + FILE_TOKEN;
 
     PluginResourceUnavailableException exception =
         assertThrows(
             PluginResourceUnavailableException.class,
             () -> gateway.resolveSessionResource(null, uri));
     assertTrue(exception.getMessage().contains("requires an invocation session id"));
-    verifyNoInteractions(sessionBlobRefManager, storageBlobManager);
+    verifyNoInteractions(fileGrants, storageBlobManager);
   }
 
-  /** 当 Session 并不包含该 blobId 引用时（越权访问），必须拒绝且绝不签发任何预签名 URL。 */
+  /** 当文件读取凭据无效时，必须拒绝且绝不签发任何预签名 URL。 */
   @Test
   void resolveSessionResourceRejectsUnauthorizedAccessWithoutPresigning() {
-    UUID blobId = UUID.randomUUID();
-    UUID sessionId = UUID.randomUUID();
-    when(sessionBlobRefManager.contains(sessionId, blobId)).thenReturn(false);
+    Long sessionId = 701L;
+    when(fileGrants.resolve(FILE_TOKEN)).thenReturn(Optional.empty());
 
     PluginResourceUnavailableException exception =
         assertThrows(
             PluginResourceUnavailableException.class,
-            () -> gateway.resolveSessionResource(sessionId, "resource://files/" + blobId));
-    assertTrue(exception.getMessage().contains("does not reference this resource"));
+            () -> gateway.resolveSessionResource(sessionId, "resource://files/" + FILE_TOKEN));
+    assertTrue(exception.getMessage().contains("file grant is not active"));
     verifyNoInteractions(storageBlobManager);
   }
 
   /** 不存在的 blob 必须收敛为 PluginResourceUnavailableException。 */
   @Test
   void resolveSessionResourceConvergencesStorageResourceNotFoundException() {
-    UUID blobId = UUID.randomUUID();
-    UUID sessionId = UUID.randomUUID();
-    when(sessionBlobRefManager.contains(sessionId, blobId)).thenReturn(true);
+    Long blobId = 708L;
+    Long sessionId = 701L;
+    when(fileGrants.resolve(FILE_TOKEN)).thenReturn(Optional.of(blobId));
     when(storageBlobManager.presignOriginalUrl(blobId))
         .thenThrow(DomainException.notFound("blob", "unknown blob: " + blobId));
 
     PluginResourceUnavailableException exception =
         assertThrows(
             PluginResourceUnavailableException.class,
-            () -> gateway.resolveSessionResource(sessionId, "resource://files/" + blobId));
+            () -> gateway.resolveSessionResource(sessionId, "resource://files/" + FILE_TOKEN));
     assertTrue(exception.getMessage().contains("is no longer available"));
     assertEquals(DomainErrorCode.NOT_FOUND, ((DomainException) exception.getCause()).code());
   }
@@ -212,51 +214,47 @@ class StoragePluginResourceGatewayTest {
         "not-a-valid-url"
       })
   void resolveSessionResourceRejectsUnusablePresignedUrls(String url) {
-    UUID blobId = UUID.randomUUID();
-    UUID sessionId = UUID.randomUUID();
-    when(sessionBlobRefManager.contains(sessionId, blobId)).thenReturn(true);
+    Long blobId = 708L;
+    Long sessionId = 701L;
+    when(fileGrants.resolve(FILE_TOKEN)).thenReturn(Optional.of(blobId));
     when(storageBlobManager.presignOriginalUrl(blobId))
         .thenReturn(StoragePresignedUrlDTO.builder().url(url).build());
 
     assertThrows(
         PluginResourceUnavailableException.class,
-        () -> gateway.resolveSessionResource(sessionId, "resource://files/" + blobId));
+        () -> gateway.resolveSessionResource(sessionId, "resource://files/" + FILE_TOKEN));
   }
 
   /** 预签名 DTO 或其内部 URL 为空时必须拒绝。 */
   @Test
   void resolveSessionResourceRejectsNullOrBlankPresignedUrl() {
-    UUID blobId = UUID.randomUUID();
-    UUID sessionId = UUID.randomUUID();
-    when(sessionBlobRefManager.contains(sessionId, blobId)).thenReturn(true);
+    Long blobId = 708L;
+    Long sessionId = 701L;
+    when(fileGrants.resolve(FILE_TOKEN)).thenReturn(Optional.of(blobId));
 
     when(storageBlobManager.presignOriginalUrl(blobId)).thenReturn(null);
     assertThrows(
         PluginResourceUnavailableException.class,
-        () -> gateway.resolveSessionResource(sessionId, "resource://files/" + blobId));
+        () -> gateway.resolveSessionResource(sessionId, "resource://files/" + FILE_TOKEN));
 
     when(storageBlobManager.presignOriginalUrl(blobId))
         .thenReturn(StoragePresignedUrlDTO.builder().url("").build());
     assertThrows(
         PluginResourceUnavailableException.class,
-        () -> gateway.resolveSessionResource(sessionId, "resource://files/" + blobId));
+        () -> gateway.resolveSessionResource(sessionId, "resource://files/" + FILE_TOKEN));
   }
 
-  /**
-   * sessionBlobRefManager.contains 抛出 RuntimeException 时必须收敛为 PluginResourceUnavailableException。
-   */
+  /** fileGrants.resolve 抛出 RuntimeException 时必须收敛为 PluginResourceUnavailableException。 */
   @Test
   void resolveSessionResourceConvergencesSessionRefContainsException() {
-    UUID blobId = UUID.randomUUID();
-    UUID sessionId = UUID.randomUUID();
+    Long sessionId = 701L;
 
-    when(sessionBlobRefManager.contains(sessionId, blobId))
-        .thenThrow(new RuntimeException("Database error"));
+    when(fileGrants.resolve(FILE_TOKEN)).thenThrow(new RuntimeException("Database error"));
     PluginResourceUnavailableException authEx =
         assertThrows(
             PluginResourceUnavailableException.class,
-            () -> gateway.resolveSessionResource(sessionId, "resource://files/" + blobId));
-    assertTrue(authEx.getMessage().contains("cannot verify session resource ownership"));
+            () -> gateway.resolveSessionResource(sessionId, "resource://files/" + FILE_TOKEN));
+    assertTrue(authEx.getMessage().contains("cannot verify file grant"));
   }
 
   // =========================================================================
@@ -394,8 +392,8 @@ class StoragePluginResourceGatewayTest {
     properties.getResource().setMaxBytes(maxBytes);
     URI uri = URI.create("https://media.example.com/pic.png");
 
-    UUID uploadId = UUID.randomUUID();
-    UUID blobId = UUID.randomUUID();
+    Long uploadId = 705L;
+    Long blobId = 708L;
     mockReserveAndComplete(uploadId, blobId);
 
     // 恰好等于 maxBytes
@@ -439,8 +437,8 @@ class StoragePluginResourceGatewayTest {
     byte[] pngData = createPngData(512);
     String expectedSha256 = computeSha256(pngData);
 
-    UUID uploadId = UUID.randomUUID();
-    UUID blobId = UUID.randomUUID();
+    Long uploadId = 705L;
+    Long blobId = 708L;
     mockReserveAndComplete(uploadId, blobId);
 
     transport.setGetResponse(
@@ -464,9 +462,9 @@ class StoragePluginResourceGatewayTest {
   @Test
   void successfulGatewayStagingIsRecordedInTheActiveResourceScope() throws IOException {
     URI uri = URI.create("https://media.example.com/pic.png");
-    UUID uploadId = UUID.randomUUID();
-    UUID blobId = UUID.randomUUID();
-    UUID sessionId = UUID.randomUUID();
+    Long uploadId = 705L;
+    Long blobId = 708L;
+    Long sessionId = 701L;
     mockReserveAndComplete(uploadId, blobId);
     byte[] pngData = createPngData(128);
     transport.setGetResponse(
@@ -605,8 +603,8 @@ class StoragePluginResourceGatewayTest {
     URI uri = URI.create("https://media.example.com/sound.wav");
     byte[] unknownData = "no magic header".getBytes();
 
-    UUID uploadId = UUID.randomUUID();
-    UUID blobId = UUID.randomUUID();
+    Long uploadId = 705L;
+    Long blobId = 708L;
     mockReserveAndComplete(uploadId, blobId);
 
     transport.setGetResponse(
@@ -672,8 +670,8 @@ class StoragePluginResourceGatewayTest {
     URI uri = URI.create("https://media.example.com/pic.png");
     byte[] pngData = createPngData(400);
 
-    UUID uploadId = UUID.randomUUID();
-    UUID blobId = UUID.randomUUID();
+    Long uploadId = 705L;
+    Long blobId = 708L;
 
     Map<String, String> signedHeaders =
         Map.of(
@@ -735,7 +733,7 @@ class StoragePluginResourceGatewayTest {
   void stageRemoteMediaPutRejectsNonPutMethod() throws IOException {
     URI uri = URI.create("https://media.example.com/pic.png");
     byte[] pngData = createPngData(100);
-    UUID uploadId = UUID.randomUUID();
+    Long uploadId = 705L;
 
     StoragePresignedUrlDTO presignedPut =
         StoragePresignedUrlDTO.builder()
@@ -761,7 +759,7 @@ class StoragePluginResourceGatewayTest {
   void stageRemoteMediaPutRejectsUserInfoInTargetUrl() throws IOException {
     URI uri = URI.create("https://media.example.com/pic.png");
     byte[] pngData = createPngData(100);
-    UUID uploadId = UUID.randomUUID();
+    Long uploadId = 705L;
 
     StoragePresignedUrlDTO presignedPut =
         StoragePresignedUrlDTO.builder()
@@ -788,7 +786,7 @@ class StoragePluginResourceGatewayTest {
   void stageRemoteMediaPutFailsTriggersDelete(int putStatus) throws IOException {
     URI uri = URI.create("https://media.example.com/pic.png");
     byte[] pngData = createPngData(100);
-    UUID uploadId = UUID.randomUUID();
+    Long uploadId = 705L;
 
     StoragePresignedUrlDTO presignedPut =
         StoragePresignedUrlDTO.builder()
@@ -815,7 +813,7 @@ class StoragePluginResourceGatewayTest {
   void stageRemoteMediaCompleteFailsTriggersDelete() throws IOException {
     URI uri = URI.create("https://media.example.com/pic.png");
     byte[] pngData = createPngData(100);
-    UUID uploadId = UUID.randomUUID();
+    Long uploadId = 705L;
 
     StoragePresignedUrlDTO presignedPut =
         StoragePresignedUrlDTO.builder()
@@ -871,7 +869,7 @@ class StoragePluginResourceGatewayTest {
   void stageRemoteMediaDeleteFailureDoesNotMaskOriginalException() throws IOException {
     URI uri = URI.create("https://media.example.com/pic.png");
     byte[] pngData = createPngData(100);
-    UUID uploadId = UUID.randomUUID();
+    Long uploadId = 705L;
 
     StoragePresignedUrlDTO presignedPut =
         StoragePresignedUrlDTO.builder()
@@ -906,8 +904,8 @@ class StoragePluginResourceGatewayTest {
     URI uri = URI.create("https://media.example.com/pic.png");
     byte[] pngData = createPngData(100);
 
-    UUID uploadId = UUID.randomUUID();
-    UUID blobId = UUID.randomUUID();
+    Long uploadId = 705L;
+    Long blobId = 708L;
     mockReserveAndComplete(uploadId, blobId);
     transport.setGetResponse(
         200, Map.of("content-length", List.of(String.valueOf(pngData.length))), pngData);
@@ -949,8 +947,8 @@ class StoragePluginResourceGatewayTest {
     URI uri = URI.create("https://media.example.com/pic.png");
     byte[] pngData = createPngData(100);
 
-    UUID uploadId = UUID.randomUUID();
-    UUID blobId = UUID.randomUUID();
+    Long uploadId = 705L;
+    Long blobId = 708L;
     mockReserveAndComplete(uploadId, blobId);
     transport.setGetResponse(
         200, Map.of("content-length", List.of(String.valueOf(pngData.length))), pngData);
@@ -1002,7 +1000,7 @@ class StoragePluginResourceGatewayTest {
   void stageRemoteMediaRevokedAfterGetSkipsPutAndCleansReservationAndTemp() throws IOException {
     URI uri = URI.create("https://media.example.com/pic.png");
     byte[] pngData = createPngData(300);
-    UUID uploadId = UUID.randomUUID();
+    Long uploadId = 705L;
     StoragePresignedUrlDTO presignedPut =
         StoragePresignedUrlDTO.builder()
             .method(StorageUrlMethod.PUT)
@@ -1044,8 +1042,8 @@ class StoragePluginResourceGatewayTest {
   @Test
   void stageRemoteMediaChecksBeforeRequestForBothGetAndPut() throws IOException {
     byte[] pngData = createPngData(200);
-    UUID uploadId = UUID.randomUUID();
-    UUID blobId = UUID.randomUUID();
+    Long uploadId = 705L;
+    Long blobId = 708L;
     mockReserveAndComplete(uploadId, blobId);
     transport.setGetResponse(
         200, Map.of("content-length", List.of(String.valueOf(pngData.length))), pngData);
@@ -1087,7 +1085,7 @@ class StoragePluginResourceGatewayTest {
   void publicConstructorWiresRealTransportAndClosesIdempotently() throws IOException {
     StoragePluginResourceGateway publicGateway =
         new StoragePluginResourceGateway(
-            sessionBlobRefManager,
+            fileGrants,
             storageBlobManager,
             storageUploadService,
             properties,
@@ -1099,16 +1097,16 @@ class StoragePluginResourceGatewayTest {
   /** 签发会话资源下载地址时的非预期底层失败必须收敛为资源不可用，而不是泄露原始异常。 */
   @Test
   void resolveSessionResourceFailsWhenSigningBackendThrows() {
-    UUID blobId = UUID.randomUUID();
-    UUID sessionId = UUID.randomUUID();
-    when(sessionBlobRefManager.contains(sessionId, blobId)).thenReturn(true);
+    Long blobId = 708L;
+    Long sessionId = 701L;
+    when(fileGrants.resolve(FILE_TOKEN)).thenReturn(Optional.of(blobId));
     when(storageBlobManager.presignOriginalUrl(blobId))
         .thenThrow(new IllegalStateException("signing backend unavailable"));
 
     PluginResourceUnavailableException exception =
         assertThrows(
             PluginResourceUnavailableException.class,
-            () -> gateway.resolveSessionResource(sessionId, "resource://files/" + blobId));
+            () -> gateway.resolveSessionResource(sessionId, "resource://files/" + FILE_TOKEN));
     assertTrue(exception.getMessage().contains("cannot sign this session resource"));
   }
 
@@ -1116,7 +1114,7 @@ class StoragePluginResourceGatewayTest {
   @Test
   void stageRemoteMediaStagesWithoutContentLengthHeader() throws IOException {
     byte[] pngData = createPngData(128);
-    mockReserveAndComplete(UUID.randomUUID(), UUID.randomUUID());
+    mockReserveAndComplete(705L, 708L);
     transport.setGetResponse(200, Map.of(), pngData);
 
     ResourceRef ref =
@@ -1132,7 +1130,7 @@ class StoragePluginResourceGatewayTest {
   @Test
   void stageRemoteMediaPutRejectsMissingPresignedTarget() throws IOException {
     byte[] pngData = createPngData(96);
-    UUID uploadId = UUID.randomUUID();
+    Long uploadId = 705L;
     mockReservePending(
         uploadId, StoragePresignedUrlDTO.builder().method(StorageUrlMethod.PUT).url("   ").build());
     transport.setGetResponse(
@@ -1157,7 +1155,7 @@ class StoragePluginResourceGatewayTest {
   @Test
   void stageRemoteMediaPutRejectsMalformedPresignedUrl() throws IOException {
     byte[] pngData = createPngData(96);
-    UUID uploadId = UUID.randomUUID();
+    Long uploadId = 705L;
     mockReservePending(
         uploadId,
         StoragePresignedUrlDTO.builder()
@@ -1182,7 +1180,7 @@ class StoragePluginResourceGatewayTest {
     assertTempDirClean();
   }
 
-  /** reserve 返回的上传 id 缺失或非规范 UUID 时确定性拒绝，且不进行 PUT。 */
+  /** reserve 返回的上传 id 缺失或非规范十进制 时确定性拒绝，且不进行 PUT。 */
   @Test
   void stageRemoteMediaRejectsUploadWithoutIdOrWithNonUuidId() throws IOException {
     byte[] pngData = createPngData(96);
@@ -1206,7 +1204,7 @@ class StoragePluginResourceGatewayTest {
     when(storageUploadService.reserveStaged(any()))
         .thenReturn(
             new StorageUploadPendingDTO(
-                "not-a-uuid", null, Instant.parse("2026-07-28T10:01:00Z"), null, null, null, null));
+                "0705", null, Instant.parse("2026-07-28T10:01:00Z"), null, null, null, null));
     PluginResourceUnavailableException badId =
         assertThrows(
             PluginResourceUnavailableException.class,
@@ -1215,7 +1213,7 @@ class StoragePluginResourceGatewayTest {
                     URI.create("https://media.example.com/pic.png"),
                     PluginMediaFamily.IMAGE,
                     "pic.png"));
-    assertTrue(badId.getMessage().contains("not a canonical uuid"));
+    assertTrue(badId.getMessage().contains("not a positive decimal"));
 
     assertEquals(0, transport.getPutCallCount());
     assertTempDirClean();
@@ -1234,7 +1232,7 @@ class StoragePluginResourceGatewayTest {
     broken.getResource().setUploadTimeout(Duration.ofMinutes(1));
     StoragePluginResourceGateway blockedGateway =
         new StoragePluginResourceGateway(
-            sessionBlobRefManager, storageBlobManager, storageUploadService, broken, transport);
+            fileGrants, storageBlobManager, storageUploadService, broken, transport);
     byte[] pngData = createPngData(96);
     TrackedInputStream body = new TrackedInputStream(pngData);
     transport.setGetResponse(
@@ -1262,7 +1260,7 @@ class StoragePluginResourceGatewayTest {
     defaults.getResource().setTempDirectory("   ");
     StoragePluginResourceGateway defaultGateway =
         new StoragePluginResourceGateway(
-            sessionBlobRefManager, storageBlobManager, storageUploadService, defaults, transport);
+            fileGrants, storageBlobManager, storageUploadService, defaults, transport);
 
     assertNotNull(defaultGateway);
   }
@@ -1270,7 +1268,7 @@ class StoragePluginResourceGatewayTest {
   /** 无扩展名时按嗅探出的 subtype 派生扩展名。 */
   @Test
   void stageRemoteMediaDerivesExtensionFromMediaSubtype() throws IOException {
-    mockReserveAndComplete(UUID.randomUUID(), UUID.randomUUID());
+    mockReserveAndComplete(705L, 708L);
     byte[] mp4Data = createMp4Data(64);
     byte[] pngData = createPngData(64);
 
@@ -1298,7 +1296,7 @@ class StoragePluginResourceGatewayTest {
     return gateway.stageRemoteMedia(remoteUri, family, name, () -> {});
   }
 
-  private void mockReserveAndComplete(UUID uploadId, UUID blobId) {
+  private void mockReserveAndComplete(Long uploadId, Long blobId) {
     StoragePresignedUrlDTO presignedPut =
         StoragePresignedUrlDTO.builder()
             .method(StorageUrlMethod.PUT)
@@ -1317,7 +1315,7 @@ class StoragePluginResourceGatewayTest {
                 null));
   }
 
-  private void mockReservePending(UUID uploadId, StoragePresignedUrlDTO presignedPut) {
+  private void mockReservePending(Long uploadId, StoragePresignedUrlDTO presignedPut) {
     StorageUploadPendingDTO upload =
         new StorageUploadPendingDTO(
             uploadId.toString(),

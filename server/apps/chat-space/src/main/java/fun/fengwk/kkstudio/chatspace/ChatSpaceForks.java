@@ -79,9 +79,9 @@ public class ChatSpaceForks {
       WorkspaceMode workspaceMode,
       @Nullable UUID groupId) {}
 
-  public record Created(UUID sessionId, UUID threadId, String treeVersion) {}
+  public record Created(UUID sessionId, UUID threadId) {}
 
-  private record Receipt(String requestHash, long createdTreeVersion) {}
+  private record Receipt(String requestHash, boolean trashed) {}
 
   private record Prepared(@Nullable HostStamp stamp, @Nullable Checkout checkout) {}
 
@@ -152,17 +152,12 @@ public class ChatSpaceForks {
                   actor, sourceSpace, request.sourceSessionId(), target, request.environmentId());
               var replay = receipt(target, session);
               if (replay.isPresent()) {
-                if (!hash.equals(replay.get().requestHash())) {
-                  throw DomainException.conflict(
-                      "IDEMPOTENCY_KEY_REUSED",
-                      "Creation key already used for a different request");
-                }
-                return Optional.of(
-                    new Created(session, thread, Long.toString(replay.get().createdTreeVersion())));
+                requireMatchingReceipt(hash, replay.get());
+                return Optional.of(new Created(session, thread));
               }
               requireValidSourceCut(request);
               threadOperations.requireFree(request.sourceThreadId());
-              requireGroup(target, request.groupId());
+              ChatSpaceGroups.resolve(jdbc, target, request.groupId());
               return Optional.<Created>empty();
             });
     if (early.isPresent()) {
@@ -176,21 +171,16 @@ public class ChatSpaceForks {
                   actor, sourceSpace, request.sourceSessionId(), target, request.environmentId());
               var replay = receipt(target, session);
               if (replay.isPresent()) {
-                if (!hash.equals(replay.get().requestHash())) {
-                  throw DomainException.conflict(
-                      "IDEMPOTENCY_KEY_REUSED",
-                      "Creation key already used for a different request");
-                }
-                return new Created(
-                    session, thread, Long.toString(replay.get().createdTreeVersion()));
+                requireMatchingReceipt(hash, replay.get());
+                return new Created(session, thread);
               }
               threadOperations.requireFreeForBranch(request.sourceThreadId());
               if (prepared.stamp() == null) {
                 throw DomainException.notFound("session");
               }
-              requireGroup(target, request.groupId());
+              UUID group = ChatSpaceGroups.resolve(jdbc, target, request.groupId());
               directories.requireCurrent(prepared.stamp());
-              long version = spaces.advanceTree(target);
+              spaces.directoryChanged(target);
               acceptance.createForkedSession(
                   session,
                   thread,
@@ -202,20 +192,19 @@ public class ChatSpaceForks {
                       jdbc.sql(
                               """
               insert into chat_space_session (space_id, group_id, position, session_id,
-                  environment_id, cwd, workspace_mode, created_by_user_id, request_hash, created_tree_version)
+                  environment_id, cwd, workspace_mode, created_by_user_id, request_hash)
               select :space, :group, coalesce(max(position) + 1, 0), :session, :environment,
-                  :cwd, :mode, :actor, :hash, :version
-              from chat_space_session where space_id = :space and group_id is not distinct from :group
+                  :cwd, :mode, :actor, :hash
+              from chat_space_session where space_id = :space and group_id = :group
               """)
                           .param("space", target)
-                          .param("group", request.groupId())
+                          .param("group", group)
                           .param("session", id)
                           .param("environment", request.environmentId())
                           .param("cwd", request.cwd())
                           .param("mode", request.workspaceMode().name())
                           .param("actor", actor)
                           .param("hash", hash)
-                          .param("version", version)
                           .update());
               if (request.workspaceMode() == WorkspaceMode.MANAGED) {
                 HostWorkspace.Checkout checkout =
@@ -223,7 +212,7 @@ public class ChatSpaceForks {
                 ChatSpaceSessionCreation.insertManagedThreadWorkspace(
                     jdbc, session, thread, checkout.directory(), checkout.commit());
               }
-              return new Created(session, thread, Long.toString(version));
+              return new Created(session, thread);
             }));
   }
 
@@ -273,25 +262,22 @@ public class ChatSpaceForks {
     return new Prepared(stamp, checkout);
   }
 
-  private void requireGroup(UUID space, @Nullable UUID groupId) {
-    if (groupId == null) {
-      return;
+  private static void requireMatchingReceipt(String hash, Receipt receipt) {
+    if (receipt.trashed()) {
+      throw ChatSpaceService.notFound();
     }
-    if (jdbc.sql("select id from chat_space_group where space_id = :space and id = :group")
-        .param("space", space)
-        .param("group", groupId)
-        .query(UUID.class)
-        .optional()
-        .isEmpty()) {
-      throw DomainException.notFoundReason("RESOURCE_NOT_FOUND", "Target group was not found");
+    if (!hash.equals(receipt.requestHash())) {
+      throw DomainException.conflict(
+          "IDEMPOTENCY_KEY_REUSED", "Creation key already used for a different request");
     }
   }
 
   private Optional<Receipt> receipt(UUID space, UUID session) {
     return jdbc.sql(
             """
-        select request_hash, created_tree_version from chat_space_session
-        where space_id = :space and session_id = :session
+        select i.request_hash, g.kind = 'TRASH' as trashed
+        from chat_space_session i join chat_space_group g on g.id = i.group_id
+        where i.space_id = :space and i.session_id = :session
         """)
         .param("space", space)
         .param("session", session)

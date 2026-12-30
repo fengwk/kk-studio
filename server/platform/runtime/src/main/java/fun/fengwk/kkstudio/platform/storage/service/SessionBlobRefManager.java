@@ -5,10 +5,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.storage.persistence.SessionBlobRefRepository;
+import fun.fengwk.kkstudio.platform.storage.persistence.StorageFileGrantRepository;
 
 import java.util.List;
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * {@code session_blob_ref} 的显式 owner API：Session 引用边的 insert/delete 与 blob retain/release 成对维护。
@@ -25,11 +25,15 @@ public class SessionBlobRefManager {
 
   private final SessionBlobRefRepository refRepository;
   private final StorageBlobManager blobManager;
+  private final StorageFileGrantRepository fileGrants;
 
   public SessionBlobRefManager(
-      SessionBlobRefRepository refRepository, StorageBlobManager blobManager) {
+      SessionBlobRefRepository refRepository,
+      StorageBlobManager blobManager,
+      StorageFileGrantRepository fileGrants) {
     this.refRepository = Objects.requireNonNull(refRepository, "refRepository");
     this.blobManager = Objects.requireNonNull(blobManager, "blobManager");
+    this.fileGrants = Objects.requireNonNull(fileGrants, "fileGrants");
   }
 
   /**
@@ -39,7 +43,7 @@ public class SessionBlobRefManager {
    * @throws DomainException blob 不存在或已 DELETING
    */
   @Transactional(propagation = Propagation.MANDATORY)
-  public void retainRef(UUID sessionId, UUID blobId) {
+  public void retainRef(Long sessionId, Long blobId) {
     Objects.requireNonNull(sessionId, "sessionId");
     Objects.requireNonNull(blobId, "blobId");
     if (refRepository.insertIfAbsent(sessionId, blobId)) {
@@ -49,23 +53,24 @@ public class SessionBlobRefManager {
 
   /** 事务内 {@code releaseRef}：ref 行存在时删除并 release 该 blob 恰好一次；不存在时 no-op（幂等）。 */
   @Transactional(propagation = Propagation.MANDATORY)
-  public void releaseRef(UUID sessionId, UUID blobId) {
+  public void releaseRef(Long sessionId, Long blobId) {
     Objects.requireNonNull(sessionId, "sessionId");
     Objects.requireNonNull(blobId, "blobId");
     if (refRepository.delete(sessionId, blobId)) {
       blobManager.release(blobId);
+      fileGrants.revokeIfUnheld(blobId);
     }
   }
 
   /** 该 Session 是否已引用指定 blob。 */
-  public boolean contains(UUID sessionId, UUID blobId) {
+  public boolean contains(Long sessionId, Long blobId) {
     Objects.requireNonNull(sessionId, "sessionId");
     Objects.requireNonNull(blobId, "blobId");
     return refRepository.exists(sessionId, blobId);
   }
 
   /** 该 Session 引用的全部 blob id（Chat 深删除与 ref_count 对账用）。 */
-  public List<UUID> listBlobIds(UUID sessionId) {
+  public List<Long> listBlobIds(Long sessionId) {
     Objects.requireNonNull(sessionId, "sessionId");
     return refRepository.listBlobIds(sessionId);
   }

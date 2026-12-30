@@ -22,7 +22,6 @@ import fun.fengwk.kkstudio.platform.temp.TempExecutionTarget;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
-import java.util.UUID;
 
 /** Publishes only the Markdown projection, never the raw Harness ledger. */
 @Component
@@ -42,7 +41,7 @@ public class HistoryTempMaterializer {
    * execution keeps history in its private Session while the target belongs to the public root.
    */
   public Publication publishHandoff(
-      UUID sourceSession, TempExecutionTarget target, UUID cutEntryId) {
+      Long sourceSession, TempExecutionTarget target, Long cutEntryId) {
     var path = runtimes.getObject().getSessionEntryPath(sourceSession, cutEntryId);
     return publish(target, "history.md", List.of(new Section("Conversation", path.entries())));
   }

@@ -7,16 +7,16 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 
 import java.time.Instant;
-import java.util.UUID;
 
 class ThreadJoinMetadataTest {
   @Test
   void normalizesTitleAndPreservesMetadataWhenSettling() {
     var join = join("\u00a0 Review\n  implementation \t", "call-1");
     assertEquals("Review implementation", join.title());
-    var settled = join.match(new UUID(0, 3), null, Instant.EPOCH.plusSeconds(1));
+    var settled = join.match(TestIds.id(3), null, Instant.EPOCH.plusSeconds(1));
     assertEquals(join.title(), settled.title());
     assertEquals("call-1", settled.toolCallId());
   }
@@ -43,9 +43,9 @@ class ThreadJoinMetadataTest {
 
   private static ThreadJoin join(String title, String toolCallId) {
     return new ThreadJoin(
-        new UUID(0, 1),
-        new UUID(0, 3),
-        new UUID(0, 2),
+        TestIds.id(1),
+        TestIds.id(3),
+        TestIds.id(2),
         1,
         null,
         0,

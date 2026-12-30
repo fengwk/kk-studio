@@ -751,8 +751,8 @@ class AnthropicThinkingTest {
     // 情况 1: model.reasoning = false
     ModelDescriptor nonReasoningModel =
         new ModelDescriptor(
-            "anthropic-thinking",
-            "claude-3-5-sonnet",
+            9007199254741015L,
+            9007199254741002L,
             "claude-3-5-sonnet",
             Set.of(ModelInputModality.TEXT),
             true,
@@ -965,8 +965,8 @@ class AnthropicThinkingTest {
 
   private static ModelDescriptor createReasoningModel(String modelName) {
     return new ModelDescriptor(
-        "anthropic-thinking",
-        modelName,
+        9007199254741015L,
+        9007199254741003L,
         modelName,
         Set.of(ModelInputModality.TEXT),
         true,

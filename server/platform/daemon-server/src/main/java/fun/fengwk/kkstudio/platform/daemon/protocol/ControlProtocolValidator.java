@@ -1,8 +1,11 @@
 package fun.fengwk.kkstudio.platform.daemon.protocol;
 
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireNoUnknown;
+import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requirePositiveId;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireUuid;
 
+import fun.fengwk.kkstudio.common.id.Uuids;
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.harness.environment.LocalRuntimeIds;
 
 import java.util.Set;
@@ -31,19 +34,13 @@ public final class ControlProtocolValidator {
   /** 卡片 Daemon 配置中 {@code bashExecutable} 的字符上限。 */
   public static final int MAX_BASH_EXECUTABLE_CHARS = 4096;
 
-  /** 卡片 Daemon 配置中 LSP server id 的字符上限。 */
-  public static final int MAX_LSP_SERVER_ID_CHARS = 256;
-
-  /** 卡片 Daemon 配置中 LSP 单个列表项的字符上限。 */
-  public static final int MAX_LSP_ITEM_CHARS = 4096;
+  /** 卡片 Daemon 配置中通用字符串项的字符上限。 */
+  public static final int MAX_CONFIG_STRING_CHARS = 4096;
 
   public static final int MAX_MCP_SERVERS = 128;
   public static final int MAX_MCP_COMMAND_PARTS = 128;
   public static final int MAX_MCP_SECRET_ENTRIES = 64;
   public static final int MAX_MCP_SECRET_KEY_CHARS = 256;
-  public static final int MAX_LSP_ENV_ENTRIES = 64;
-  public static final int MAX_LSP_ENV_KEY_CHARS = 256;
-  public static final int MAX_LSP_ENV_VALUE_CHARS = 4096;
   public static final int MAX_MCP_TIMEOUT_SECONDS = 3600;
   public static final int MAX_MCP_CWD_CHARS = 4096;
   public static final int MAX_MCP_TOOL_NAMES = 128;
@@ -118,6 +115,13 @@ public final class ControlProtocolValidator {
           MessageType.RESOURCE_UPLOAD_REQUEST,
           MessageType.RESOURCE_UPLOAD_TICKET,
           MessageType.RESOURCE_UPLOAD_COMMIT,
+          MessageType.IDE_COMMAND,
+          MessageType.IDE_RESULT);
+
+  private static final Set<MessageType> UUID_INVOCATION =
+      Set.of(
+          MessageType.EXECUTION_CALL,
+          MessageType.EXECUTION_RESULT,
           MessageType.IDE_COMMAND,
           MessageType.IDE_RESULT);
 
@@ -197,16 +201,38 @@ public final class ControlProtocolValidator {
 
   private static void validateScope(Envelope envelope, MessageType messageType) {
     if (BOUND.contains(messageType)) {
-      requireUuid(envelope.hasEnvironmentId(), envelope.getEnvironmentId(), "environmentId");
+      requirePositiveId(envelope.hasEnvironmentId(), envelope.getEnvironmentId(), "environmentId");
     } else if (envelope.hasEnvironmentId()) {
-      requireUuid(true, envelope.getEnvironmentId(), "environmentId");
+      requirePositiveId(true, envelope.getEnvironmentId(), "environmentId");
     }
-    if (INVOCATION.contains(messageType)) {
-      requireUuid(envelope.hasInvocationId(), envelope.getInvocationId(), "invocationId");
-    } else if (NO_INVOCATION.contains(messageType) && envelope.hasInvocationId()) {
+    if (NO_INVOCATION.contains(messageType) && envelope.hasInvocationId()) {
       throw new ControlProtocolException(messageType + " must not declare invocationId");
-    } else if (envelope.hasInvocationId()) {
-      requireUuid(true, envelope.getInvocationId(), "invocationId");
+    }
+    if (INVOCATION.contains(messageType) || envelope.hasInvocationId()) {
+      if (!envelope.hasInvocationId() || envelope.getInvocationId().isEmpty()) {
+        throw new ControlProtocolException("invocationId is required");
+      }
+      String invocationId = envelope.getInvocationId();
+      if (UUID_INVOCATION.contains(messageType)) {
+        requireUuid(envelope.hasInvocationId(), invocationId, "invocationId");
+      } else if (messageType == MessageType.INVOKE && envelope.getInvoke().hasExecution()) {
+        if (parseInvocationNumber(invocationId)
+            != envelope.getInvoke().getExecution().getExecutionId()) {
+          throw new ControlProtocolException(
+              "invocationId must match invoke.execution.executionId");
+        }
+      } else if (Uuids.parseCanonicalOrNull(invocationId) == null) {
+        parseInvocationNumber(invocationId);
+      }
+    }
+  }
+
+  private static long parseInvocationNumber(String value) {
+    try {
+      return DecimalLongs.parsePositive(value, "invocationId");
+    } catch (IllegalArgumentException error) {
+      throw new ControlProtocolException(
+          "invocationId must be a canonical positive decimal", error);
     }
   }
 }

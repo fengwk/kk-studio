@@ -14,6 +14,7 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupp
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.succeedTool;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.targetReceipt;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions.builtin;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -40,12 +41,10 @@ import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
 
 /**
  * Stop 进程内的本地取消：invocation id 仅在 durable 事务提交后才下发，terminal sibling 被排除， 每次失败都相互隔离，replay/idle
@@ -60,8 +59,8 @@ class HarnessRuntimeStopLocalCancellationTest {
         seedModel(store, ModelInvocationStatus.READY);
     seedThreadWork(store, baseline.threadId());
     seedModelWork(store, baseline.modelId());
-    List<UUID> modelCalls = new ArrayList<>();
-    List<UUID> toolCalls = new ArrayList<>();
+    List<Long> modelCalls = new ArrayList<>();
+    List<Long> toolCalls = new ArrayList<>();
     HarnessRuntime runtime =
         HarnessRuntimeTestSupport.runtime(
             store,
@@ -84,7 +83,7 @@ class HarnessRuntimeStopLocalCancellationTest {
     StopResult result =
         runtime.stopTurn(
             TurnControlCommands.stop(
-                runtime, new StopCommand(baseline.threadId(), TestIds.id(1), 0)));
+                runtime, new StopCommand(baseline.threadId(), TestIds.key(1), 0)));
 
     assertStopped(result);
     assertEquals(List.of(baseline.modelId()), modelCalls);
@@ -96,18 +95,18 @@ class HarnessRuntimeStopLocalCancellationTest {
     InMemoryBuiltinHarnessStore store = new InMemoryBuiltinHarnessStore();
     HarnessRuntimeTestSupport.ModelFreeMultiToolBaseline baseline =
         seedModelFreeToolBaseline(store, 3);
-    List<UUID> ids = baseline.toolIds();
+    List<Long> ids = baseline.toolIds();
     approveTool(store, ids.get(1));
     markRunningTool(store, ids.get(1));
     approveTool(store, ids.get(2));
     markRunningTool(store, ids.get(2));
     succeedTool(store, ids.get(2));
     seedThreadWork(store, baseline.threadId());
-    for (UUID id : ids) {
+    for (Long id : ids) {
       seedToolWork(store, id);
     }
-    List<UUID> modelCalls = new ArrayList<>();
-    List<UUID> toolCalls = new ArrayList<>();
+    List<Long> modelCalls = new ArrayList<>();
+    List<Long> toolCalls = new ArrayList<>();
     HarnessRuntime runtime =
         HarnessRuntimeTestSupport.runtime(
             store,
@@ -125,7 +124,7 @@ class HarnessRuntimeStopLocalCancellationTest {
             });
 
     runtime.stopTurn(
-        TurnControlCommands.stop(runtime, new StopCommand(baseline.threadId(), TestIds.id(1), 1)));
+        TurnControlCommands.stop(runtime, new StopCommand(baseline.threadId(), TestIds.key(1), 1)));
 
     // 工具批次没有 Model 父行：Stop 也不会下发任何模型本地取消。
     assertTrue(modelCalls.isEmpty());
@@ -159,7 +158,7 @@ class HarnessRuntimeStopLocalCancellationTest {
     InMemoryBuiltinHarnessStore store = new InMemoryBuiltinHarnessStore();
     HarnessRuntimeTestSupport.ModelFreeMultiToolBaseline baseline =
         seedModelFreeToolBaseline(store, 2);
-    List<UUID> calls = new ArrayList<>();
+    List<Long> calls = new ArrayList<>();
     HarnessRuntime runtime =
         HarnessRuntimeTestSupport.runtime(
             store,
@@ -173,12 +172,12 @@ class HarnessRuntimeStopLocalCancellationTest {
     StopResult result =
         runtime.stopTurn(
             TurnControlCommands.stop(
-                runtime, new StopCommand(baseline.threadId(), TestIds.id(1), 1)));
+                runtime, new StopCommand(baseline.threadId(), TestIds.key(1), 1)));
 
     assertStopped(result);
     assertEquals(baseline.toolIds(), calls);
     // 本地取消失败仅记日志：durable Stop 仍然删除全部 child Tool 行并 append CANCELLED ToolResult Entries。
-    for (UUID id : baseline.toolIds()) {
+    for (Long id : baseline.toolIds()) {
       assertTrue(store.transaction(tx -> tx.tools().find(id)).isEmpty());
     }
     ThreadState thread =
@@ -200,14 +199,14 @@ class HarnessRuntimeStopLocalCancellationTest {
   void replayAndIdleStopsDoNotRepeatLocalCancellation() {
     InMemoryBuiltinHarnessStore store = new InMemoryBuiltinHarnessStore();
     HarnessRuntimeTestSupport.ModelBaseline active = seedModel(store, ModelInvocationStatus.READY);
-    List<UUID> calls = new ArrayList<>();
+    List<Long> calls = new ArrayList<>();
     HarnessRuntime runtime =
         HarnessRuntimeTestSupport.runtime(
             store, Clock.fixed(T5, ZoneOffset.UTC), calls::add, ignored -> {});
     runtime.stopTurn(
-        TurnControlCommands.stop(runtime, new StopCommand(active.threadId(), TestIds.id(1), 0)));
+        TurnControlCommands.stop(runtime, new StopCommand(active.threadId(), TestIds.key(1), 0)));
     runtime.stopTurn(
-        TurnControlCommands.stop(runtime, new StopCommand(active.threadId(), TestIds.id(1), 0)));
+        TurnControlCommands.stop(runtime, new StopCommand(active.threadId(), TestIds.key(1), 0)));
     assertEquals(List.of(active.modelId()), calls);
 
     HarnessRuntimeTestSupport.Baseline idle = seedBaseline(store);
@@ -221,21 +220,19 @@ class HarnessRuntimeStopLocalCancellationTest {
     InMemoryBuiltinHarnessStore store = new InMemoryBuiltinHarnessStore();
     FakeAgentDriver fakeDriver = new FakeAgentDriver("fake-driver");
     BranchSettings fakeSettings =
-        new BranchSettings(
-            UUID.nameUUIDFromBytes("fake-agent".getBytes(StandardCharsets.UTF_8)),
-            new ExecutionSelection(fakeDriver.id(), "{}"));
+        new BranchSettings(id(104), new ExecutionSelection(fakeDriver.id(), "{}"));
     HarnessRuntimeTestSupport.ModelFreeMultiToolBaseline baseline =
         HarnessRuntimeTestSupport.seedModelFreeToolBaseline(store, 2, fakeSettings);
-    List<UUID> ids = baseline.toolIds();
-    UUID waitingToolId = ids.get(0);
-    UUID readyToolId = ids.get(1);
+    List<Long> ids = baseline.toolIds();
+    Long waitingToolId = ids.get(0);
+    Long readyToolId = ids.get(1);
     setWaitingApproval(store, waitingToolId);
 
     seedThreadWork(store, baseline.threadId());
     seedToolWork(store, waitingToolId);
     seedToolWork(store, readyToolId);
 
-    List<UUID> cancelledTools = new ArrayList<>();
+    List<Long> cancelledTools = new ArrayList<>();
     HarnessRuntime runtime =
         new HarnessRuntime(
             store,
@@ -252,7 +249,7 @@ class HarnessRuntimeStopLocalCancellationTest {
     StopResult result =
         runtime.stopTurn(
             TurnControlCommands.stop(
-                runtime, new StopCommand(baseline.threadId(), TestIds.id(1), 1)));
+                runtime, new StopCommand(baseline.threadId(), TestIds.key(1), 1)));
     assertStopped(result);
 
     // 两个兄弟工具均被取消并物化；本地取消回调按调用顺序执行。
@@ -260,7 +257,7 @@ class HarnessRuntimeStopLocalCancellationTest {
     ThreadState thread =
         store.transaction(tx -> tx.threads().find(baseline.threadId()).orElseThrow());
     EntryPath path = store.transaction(tx -> tx.entries().loadPath(thread.headEntryId()));
-    for (UUID toolId : ids) {
+    for (Long toolId : ids) {
       assertTrue(store.transaction(tx -> tx.tools().find(toolId)).isEmpty());
       List<MessagePayload> results =
           path.entries().stream()

@@ -13,6 +13,7 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolFileMutationOrder;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.tool.AgentToolDefinition;
 import fun.fengwk.kkstudio.harness.tool.EnvironmentSupport;
 import fun.fengwk.kkstudio.harness.tool.ToolCall;
@@ -24,12 +25,10 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 
 class ToolFileMutationOrderTest {
 
-  private static final EnvironmentId ENVIRONMENT =
-      EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+  private static final EnvironmentId ENVIRONMENT = EnvironmentId.parse("901");
   private static final Instant NOW = Instant.parse("2026-01-01T00:00:00Z");
 
   @Test
@@ -37,7 +36,7 @@ class ToolFileMutationOrderTest {
     ToolInvocation dot = invocation("edit", ENVIRONMENT, "/a/./b");
     ToolInvocation parent = invocation("write", ENVIRONMENT, "/a/x/../b");
     ToolInvocation normalized = invocation("edit", ENVIRONMENT, "/a//b");
-    EnvironmentId another = EnvironmentId.parse("22222222-2222-2222-2222-222222222222");
+    EnvironmentId another = EnvironmentId.parse("902");
 
     assertEquals(ToolFileMutationOrder.key(dot), ToolFileMutationOrder.key(parent));
     assertEquals(ToolFileMutationOrder.key(dot), ToolFileMutationOrder.key(normalized));
@@ -97,10 +96,10 @@ class ToolFileMutationOrderTest {
             environmentId == null ? null : "test",
             (environmentId) == null ? null : "/workspace");
     return new ToolInvocation(
-        UUID.randomUUID(),
-        UUID.randomUUID(),
-        UUID.randomUUID(),
-        UUID.randomUUID(),
+        TestIds.id(25001L),
+        TestIds.id(25002L),
+        TestIds.id(25003L),
+        TestIds.id(25004L),
         0,
         new ToolCall("call", toolName, "{\"path\":\"" + path.replace("\\", "\\\\") + "\"}"),
         binding,
@@ -110,6 +109,7 @@ class ToolFileMutationOrderTest {
         null,
         null,
         NOW,
-        NOW);
+        NOW,
+        null);
   }
 }

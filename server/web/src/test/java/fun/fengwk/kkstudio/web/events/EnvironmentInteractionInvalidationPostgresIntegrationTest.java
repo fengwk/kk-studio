@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web.events;
 
+import static fun.fengwk.kkstudio.web.events.EventTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -18,7 +19,6 @@ import fun.fengwk.kkstudio.web.events.ApplicationEventHub.Signal;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.Subscription;
 
 import java.util.List;
-import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
@@ -43,16 +43,16 @@ class EnvironmentInteractionInvalidationPostgresIntegrationTest extends WebPostg
             new ResourceKey(ResourceKind.ENVIRONMENTS, null), environmentSignals::add, null)) {
       environmentSubscription.activate();
 
-      UUID environmentId = UUID.randomUUID();
-      UUID rootThreadId = UUID.randomUUID();
-      UUID unrelatedRoot = UUID.randomUUID();
+      Long environmentId = nextId();
+      Long rootThreadId = nextId();
+      Long unrelatedRoot = nextId();
       assertNotEquals(rootThreadId, environmentId);
       assertNotEquals(unrelatedRoot, rootThreadId);
-      UUID ownerId = WebAccountTestFixture.adminUserId(jdbc);
+      Long ownerId = WebAccountTestFixture.adminUserId(jdbc);
       jdbc.update(
           "insert into environment (id, owner_user_id, name, registration_token_hash, config) values (?, ?, ?,"
               + " encode(sha256(convert_to(?, 'UTF8')), 'hex'),"
-              + " '{\"bashExecutable\":null,\"lsp\":null,\"proxyUrl\":null}'::jsonb)",
+              + " '{\"bashExecutable\":null,\"proxyUrl\":null}'::jsonb)",
           environmentId,
           ownerId,
           "notification-routing",

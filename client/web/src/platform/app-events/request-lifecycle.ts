@@ -10,7 +10,7 @@ import type {
 } from '@/platform/app-events/protocol'
 import { isCanonicalPublicKey, isValidSdp, parseRevision } from '@/platform/app-events/protocol'
 import { isCanonicalUuid } from '@/shared/lib/uuid'
-import { compareDecimal } from '@/shared/lib/decimal'
+import { isCanonicalPositiveSigned64, compareDecimal } from '@/shared/lib/decimal'
 import { hasExactKeys, isRecord, isValidIdeDirectory } from '@/shared/lib/value'
 
 /** ide-use 的异步确认；携带服务端已接受的 revision、各待确认意图 revision 与客户端 T1 时间戳。 */
@@ -232,13 +232,13 @@ export interface FileGrantRequestContext {
 }
 
 export function validateFileGrantIntent(intent: FileGrantIntent): void {
-  const validCommon = isRecord(intent) && isCanonicalUuid(intent.chatSpaceId)
+  const validCommon = isRecord(intent) && isCanonicalPositiveSigned64(intent.chatSpaceId)
   const valid = validCommon && (intent.mode === 'read'
-    ? hasExactKeys(intent, ['mode', 'chatSpaceId', 'operationId', 'receiptId']) && isCanonicalUuid(intent.operationId) && isCanonicalUuid(intent.receiptId)
-    : intent.mode === 'upload' && isCanonicalUuid(intent.environmentId)
+    ? hasExactKeys(intent, ['mode', 'chatSpaceId', 'operationId', 'receiptId']) && isCanonicalUuid(intent.operationId) && isCanonicalPositiveSigned64(intent.receiptId)
+    : intent.mode === 'upload' && isCanonicalPositiveSigned64(intent.environmentId)
       && isCanonicalUuid(intent.operationId) && typeof intent.cwd === 'string' && intent.cwd.length > 0
       && intent.cwd.trim() === intent.cwd
-      && ((hasExactKeys(intent, ['mode', 'chatSpaceId', 'environmentId', 'cwd', 'operationId', 'sessionId', 'threadId']) && isCanonicalUuid(intent.sessionId) && isCanonicalUuid(intent.threadId))
+      && ((hasExactKeys(intent, ['mode', 'chatSpaceId', 'environmentId', 'cwd', 'operationId', 'sessionId', 'threadId']) && isCanonicalPositiveSigned64(intent.sessionId) && isCanonicalPositiveSigned64(intent.threadId))
         || (hasExactKeys(intent, ['mode', 'chatSpaceId', 'environmentId', 'cwd', 'operationId', 'createKey']) && isCanonicalUuid(intent.createKey))))
   if (!valid) {
     throw new FileGrantError('INVALID_METADATA')
@@ -247,7 +247,7 @@ export function validateFileGrantIntent(intent: FileGrantIntent): void {
 
 export function validateP2pOffer(target: DaemonTarget, offer: string): void {
   if (
-    !isCanonicalUuid(target.environmentId)
+    !isCanonicalPositiveSigned64(target.environmentId)
     || !isCanonicalUuid(target.daemonInstanceId)
     || !isCanonicalPublicKey(target.daemonPublicKey)
   ) {
@@ -283,8 +283,8 @@ function normalizeView(
   if (!isRecord(view)) {
     throw new Error('view must be an object')
   }
-  if (!isCanonicalUuid(view.environmentId)) {
-    throw new Error('view.environmentId must be a canonical UUID')
+  if (!isCanonicalPositiveSigned64(view.environmentId)) {
+    throw new Error('view.environmentId must be a canonical positive int64 string')
   }
   if (!isCanonicalUuid(view.viewId)) {
     throw new Error('view.viewId must be a canonical UUID')

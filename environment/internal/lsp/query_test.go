@@ -7,7 +7,6 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/fengwk/kk-studio/environment/internal/config"
 	"github.com/fengwk/kk-studio/environment/internal/executionipc"
 )
 
@@ -24,7 +23,7 @@ func TestQueryRejectsInvalidArguments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := publishServers(t, facade, []config.LSPServerConfig{{ID: "java", Command: []string{executable}, Extensions: []string{".java"}}}); err != nil {
+	if err := publishServers(t, facade, []ServerConfig{{ID: "java", Command: []string{executable}, Extensions: []string{".java"}}}); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
@@ -91,7 +90,7 @@ func TestQuery_DefaultTimeout(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		supervisor := &fakeSupervisor{blockMethod: "textDocument/definition"}
 		facade := NewFacade(supervisor, PoolOptions{})
-		if err := publishServers(t, facade, []config.LSPServerConfig{{ID: "go", Command: []string{executable}, Extensions: []string{".go"}}}); err != nil {
+		if err := publishServers(t, facade, []ServerConfig{{ID: "go", Command: []string{executable}, Extensions: []string{".go"}}}); err != nil {
 			t.Fatal(err)
 		}
 		defer facade.Close()

@@ -13,11 +13,11 @@ vi.mock('@/features/account/account-context', () => ({ useAccount: () => ({ user
 beforeEach(() => setLocale('en-US'))
 afterEach(() => vi.unstubAllGlobals())
 
-function openSharing({ shared = false, archived = false, conflict = false, driver = 'local', from = '/spaces/room', skillIds = [] as string[], subagentSkillIds = [] as string[] } = {}) {
+function openSharing({ shared = false, archived = false, conflict = false, driver = 'local', from = '/spaces/70', skillIds = [] as string[], subagentSkillIds = [] as string[] } = {}) {
   const agent = { id: 'mine', name: 'Build helper', driver, skillIds, subagentIds: ['child'] }
   const child = { id: 'child', name: 'Child', driver, skillIds: subagentSkillIds, subagentIds: ['mine'] }
   const spaceAgent = { ...agent, ownerId: 'alex', sharedInSpace: shared }
-  const spaces = [{ id: 'room', title: 'Research', archivedAt: archived ? 1 : null }, { id: 'other', title: 'Other space' }]
+  const spaces = [{ id: '70', title: 'Research', archivedAt: archived ? 1 : null }, { id: '71', title: 'Other space' }]
   const writes = vi.fn()
   const agentReads = vi.fn()
   const onClose = vi.fn()
@@ -28,9 +28,9 @@ function openSharing({ shared = false, archived = false, conflict = false, drive
       agentReads()
       return Response.json([agent, child])
     }
-    if (path === '/api/chat-spaces/room/agents') return Response.json([spaceAgent])
-    if (path === '/api/chat-spaces/other/agents') return Response.json([])
-    if (path !== '/api/chat-spaces/room/agents/mine') throw new Error('Unexpected request: ' + path)
+    if (path === '/api/chat-spaces/70/agents') return Response.json([spaceAgent])
+    if (path === '/api/chat-spaces/71/agents') return Response.json([])
+    if (path !== '/api/chat-spaces/70/agents/mine') throw new Error('Unexpected request: ' + path)
     writes(init?.method)
     if (conflict) return Response.json({ title: 'Conflict', code: 'conflict', reason: 'ASSET_UNAVAILABLE' },
       { status: 409, headers: { 'Content-Type': 'application/problem+json' } })
@@ -74,7 +74,7 @@ it('drops a shared destination when a refresh marks it archived', async () => {
 })
 
 it('confirms Local Agent host access when the owned Agent is present but not shared', async () => {
-  const { writes, onClose, agentReads } = openSharing({ from: '/spaces/room?pane=2#thread' })
+  const { writes, onClose, agentReads } = openSharing({ from: '/spaces/70?pane=2#thread' })
   const share = screen.getByRole('button', { name: 'Share' })
   await waitFor(() => expect(share).toBeEnabled())
   expect(screen.getByRole('alertdialog')).toHaveAccessibleDescription('Space members can run this Local Agent on Environments they can use.')

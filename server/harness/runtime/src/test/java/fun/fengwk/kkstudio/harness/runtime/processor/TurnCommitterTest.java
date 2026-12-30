@@ -4,6 +4,7 @@ import static fun.fengwk.kkstudio.harness.runtime.processor.TurnPlanTestSupport.
 import static fun.fengwk.kkstudio.harness.runtime.processor.TurnPlanTestSupport.path;
 import static fun.fengwk.kkstudio.harness.runtime.processor.TurnPlanTestSupport.seedBaseline;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.key;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -23,6 +24,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverCommit;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverWorkRequest;
@@ -34,7 +36,6 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 
 /** Turn commit rejects invalid Driver work declarations without persisting a partial turn. */
@@ -78,7 +79,7 @@ class TurnCommitterTest {
         store.transaction(
             tx ->
                 tx.work()
-                    .claimNext(WorkTargetType.THREAD, id(99), Duration.ofMinutes(1), null)
+                    .claimNext(WorkTargetType.THREAD, key(99), Duration.ofMinutes(1), null)
                     .orElseThrow());
 
     store.transaction(
@@ -103,16 +104,16 @@ class TurnCommitterTest {
   }
 
   private static TurnPlan continuationPlan(
-      InMemoryHarnessStore store, UUID threadId, AtomicLong ids) {
+      InMemoryHarnessStore store, Long threadId, AtomicLong ids) {
     var sourcePath = path(store, threadId);
     // A continuation inherits the frozen identity of the execution it continues.
     var identity =
         new TurnIdentity(
             id(90),
             id(91),
-            new UUID(0L, 999L),
+            TestIds.id(999L),
             new TurnIdentity.AgentRef(sourcePath.baseSettings().agentId(), id(91), "fake"),
-            new TurnIdentity.Placement(id(93), new UUID(0L, 998L), "/"),
+            new TurnIdentity.Placement(id(93), TestIds.id(998L), "/"),
             List.of(),
             0);
     return new TurnPlanBuilder()
@@ -141,7 +142,7 @@ class TurnCommitterTest {
         new ClaimedWork(
             new WorkTarget(WorkTargetType.THREAD, baseline.threadId()),
             1L,
-            id(99),
+            key(99),
             Instant.parse("2026-07-01T00:01:00Z"));
 
     IllegalStateException failure =
@@ -157,7 +158,7 @@ class TurnCommitterTest {
                     }));
 
     assertTrue(failure.getMessage().contains(expectedMessage));
-    UUID committedHead =
+    Long committedHead =
         store.transaction(tx -> tx.threads().find(baseline.threadId()).orElseThrow().headEntryId());
     long committedEntryCount =
         store.transaction(
@@ -178,7 +179,7 @@ class TurnCommitterTest {
 
       @Override
       public List<DriverWorkRequest> install(
-          DriverCommit commit, UUID threadId, UUID turnStartEntryId, UUID requestHeadEntryId) {
+          DriverCommit commit, Long threadId, Long turnStartEntryId, Long requestHeadEntryId) {
         return List.of(new DriverWorkRequest(new WorkTarget(requestedType, id(200)), null));
       }
     };

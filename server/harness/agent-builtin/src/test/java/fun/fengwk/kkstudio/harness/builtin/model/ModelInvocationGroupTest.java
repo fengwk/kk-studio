@@ -38,7 +38,7 @@ class ModelInvocationGroupTest {
     ModelGroupMemberExecution second =
         new ModelGroupMemberExecution(single.providerType(), single.model(), single.variant());
     ModelGroupExecution group =
-        new ModelGroupExecution("group", 7L, List.of(first, second), Set.of(429), 30);
+        new ModelGroupExecution(id(201), 7L, List.of(first, second), Set.of(429), 30);
     return spec(
         single.providerType(),
         single.model(),
@@ -96,7 +96,7 @@ class ModelInvocationGroupTest {
             0,
             "",
             "",
-            ModelSelection.model("model", "v1"),
+            ModelSelection.model(id(102), "v1"),
             null,
             new ModelInvocationError(ProviderErrorKind.AUTHENTICATION, "denied"),
             CREATED,
@@ -108,7 +108,7 @@ class ModelInvocationGroupTest {
     assertEquals(ModelInvocationStatus.READY, advanced.status());
     assertEquals(new ModelGroupProgress(1, 0), advanced.groupProgress());
     assertEquals(List.of(failure), advanced.failedAttempts());
-    assertEquals(ModelSelection.model("model", "v1"), advanced.actualSelection());
+    assertEquals(ModelSelection.model(id(102), "v1"), advanced.actualSelection());
   }
 
   @Test
@@ -137,7 +137,7 @@ class ModelInvocationGroupTest {
             0,
             "",
             "",
-            ModelSelection.model("model", "v1"),
+            ModelSelection.model(id(102), "v1"),
             null,
             error(),
             CREATED,
@@ -150,7 +150,7 @@ class ModelInvocationGroupTest {
 
     assertEquals(ModelInvocationStatus.READY, retried.status());
     assertEquals(new ModelGroupProgress(0, 1), retried.groupProgress());
-    assertEquals(ModelSelection.model("model", "v1"), retried.actualSelection());
+    assertEquals(ModelSelection.model(id(102), "v1"), retried.actualSelection());
   }
 
   @Test
@@ -182,7 +182,7 @@ class ModelInvocationGroupTest {
 
     assertEquals(ModelInvocationStatus.UNKNOWN, unknown.status());
     assertEquals(new ModelGroupProgress(1, 0), unknown.groupProgress());
-    assertEquals(ModelSelection.model("model", "v1"), unknown.actualSelection());
+    assertEquals(ModelSelection.model(id(102), "v1"), unknown.actualSelection());
   }
 
   @Test

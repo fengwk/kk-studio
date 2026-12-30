@@ -5,10 +5,11 @@ import type { ChatSpaceTreeSnapshot } from '@/platform/app-events/chat-space-pro
 import { ApplicationEventProvider } from '@/platform/app-events'
 import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
 import { chatSpaceKeys } from './queries'
-import { useChatSpaceRealtime } from './useChatSpaceRealtime'
+import { useChatSpaceRealtime, useChatSpaceTrashRealtime } from './useChatSpaceRealtime'
 import { chatSpaceTreeQuery } from './chat-space-tree-query'
 
-const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+const id = String
+const clientId = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const spaceId = id(1)
 const treeResource = { kind: 'chat-space-tree', id: spaceId } as const
 const chatSpaceResource = { kind: 'chat-space', id: spaceId } as const
@@ -22,13 +23,16 @@ const response = (body: unknown) => new Response(JSON.stringify(body), { headers
 
 type Channel = ReturnType<FakeApplicationEventChannelHarness['openLatest']>
 
-function setup(onAccessLost = vi.fn()) {
+function setup(onAccessLost = vi.fn(), trashOpen = false) {
+  let sequence = 0
+  vi.spyOn(crypto, 'randomUUID').mockImplementation(() => clientId(++sequence) as ReturnType<Crypto['randomUUID']>)
   const channels = new FakeApplicationEventChannelHarness()
   const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const fetchMock = vi.fn(async () => response(baseline))
   vi.stubGlobal('fetch', fetchMock)
   function ChatSpace({ activeSpaceId }: { activeSpaceId: string }) {
     const realtime = useChatSpaceRealtime(activeSpaceId, onAccessLost)
+    useChatSpaceTrashRealtime(activeSpaceId, trashOpen, onAccessLost)
     const tree = useQuery(chatSpaceTreeQuery(activeSpaceId))
     return <><div>{tree.data?.groups[0]?.name}</div>{realtime.snapshotRecoveryFailed && <button type="button" aria-busy={realtime.snapshotRecoveryLoading || undefined} onClick={realtime.retrySnapshotRecovery}>Retry snapshot</button>}</>
   }
@@ -41,7 +45,7 @@ function open(channels: FakeApplicationEventChannelHarness) {
   const socket = channels.latest!
   act(() => {
     socket.open()
-    socket.emitServer({ type: 'connected', eventNodeId: id(8), connectionId: id(9), heartbeatIntervalMillis: '60000' })
+    socket.emitServer({ type: 'connected', eventNodeId: clientId(8), connectionId: clientId(9), heartbeatIntervalMillis: '60000' })
     socket.emitServer({ type: 'subscribed', resource: chatSpaceResource, cursor: '0' })
   })
   return socket
@@ -49,7 +53,7 @@ function open(channels: FakeApplicationEventChannelHarness) {
 
 const subscription = (socket: Channel) => socket.sentMessages()
   .filter(message => message.type === 'subscribe' && message.resource.kind === 'chat-space-tree').at(-1)
-const scope = (subscriptionId: string) => ({ resource: treeResource, subscriptionId })
+const scope = (subscriptionId: string) => ({ resource: treeResource, subscriptionId: clientId(Number(subscriptionId)) })
 const ack = (socket: Channel, subscriptionId: string) => socket.emitServer({ type: 'subscribed', ...scope(subscriptionId) })
 const snapshot = (socket: Channel, subscriptionId: string, data = baseline) =>
   socket.emitServer({ type: 'event', ...scope(subscriptionId), name: 'snapshot', data })
@@ -65,7 +69,24 @@ function connect(channels: FakeApplicationEventChannelHarness) {
   return socket
 }
 
-afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals() })
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.useRealTimers(); vi.unstubAllGlobals() })
+
+it('only invalidates open trash on its own hints and removes cached trash on demotion', () => {
+  const { channels, query, onAccessLost } = setup(vi.fn(), true)
+  const socket = connect(channels)
+  const resource = { kind: 'chat-space-trash', id: spaceId } as const
+  const key = [...chatSpaceKeys.space(spaceId), 'trash']
+  expect(socket.sentMessages()).toContainEqual({ type: 'subscribe', resource })
+  query.setQueryData(key, ['sensitive'])
+  act(() => socket.emitServer({ type: 'event', resource: chatSpaceResource, name: 'changed', data: {} }))
+  expect(query.getQueryState(key)?.isInvalidated).toBe(false)
+  act(() => socket.emitServer({ type: 'event', resource, name: 'changed', data: {} }))
+  expect(query.getQueryState(key)?.isInvalidated).toBe(true)
+  act(() => socket.emitServer({ type: 'error', resource, code: 'RESOURCE_NOT_FOUND', message: 'Not found' }))
+  expect(query.getQueryData(key)).toBeUndefined()
+  expect(query.getQueryData(treeKey)).toEqual(baseline)
+  expect(onAccessLost).toHaveBeenCalledOnce()
+})
 
 it('keeps an idle baseline and applies active ID deltas without HTTP', async () => {
   vi.useFakeTimers()

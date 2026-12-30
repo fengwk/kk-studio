@@ -132,7 +132,7 @@ import java.util.function.Function;
  */
 abstract class ModelProcessorTestSupport {
   static final Instant NOW = Instant.parse("2026-07-01T00:00:00Z");
-  static final EnvironmentId ENV_ID = EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+  static final EnvironmentId ENV_ID = EnvironmentId.parse("1101");
   static final ProcessorLeaseConfig LEASE_CONFIG =
       new ProcessorLeaseConfig(Duration.ofSeconds(30), Duration.ofSeconds(5));
   static final Duration FALLBACK_DELAY = Duration.ofSeconds(7);
@@ -274,7 +274,7 @@ abstract class ModelProcessorTestSupport {
     deleteModelWork(fixture, fixture.invocationId);
   }
 
-  void deleteModelWork(Fixture fixture, UUID invocationId) {
+  void deleteModelWork(Fixture fixture, Long invocationId) {
     fixture.store.transaction(
         tx -> {
           tx.threads().lock(fixture.baseline.threadId()).orElseThrow();
@@ -287,7 +287,7 @@ abstract class ModelProcessorTestSupport {
     replaceModelWork(fixture, fixture.invocationId);
   }
 
-  void replaceModelWork(Fixture fixture, UUID invocationId) {
+  void replaceModelWork(Fixture fixture, Long invocationId) {
     fixture.store.transaction(
         tx -> {
           tx.threads().lock(fixture.baseline.threadId()).orElseThrow();
@@ -372,7 +372,7 @@ abstract class ModelProcessorTestSupport {
     final ScheduledExecutorService scheduler;
     final ModelRequestSpec requestSpec;
     final Baseline baseline;
-    final UUID invocationId;
+    final Long invocationId;
     final ModelProcessor processor;
 
     Fixture(InvocationRetryPolicy retryPolicy, ModelRequestSpec requestSpec) {
@@ -465,22 +465,22 @@ abstract class ModelProcessorTestSupport {
     }
   }
 
-  record Baseline(UUID sessionId, UUID rootEntryId, UUID turnStartEntryId, UUID threadId) {}
+  record Baseline(Long sessionId, Long rootEntryId, Long turnStartEntryId, Long threadId) {}
 
   /** 带 USER 输入的 open turn 基线：Thread head 与 invocation requestHead 指向 USER。 */
   record UserBasis(
-      UUID sessionId, UUID rootEntryId, UUID turnStartEntryId, UUID userEntryId, UUID threadId) {}
+      Long sessionId, Long rootEntryId, Long turnStartEntryId, Long userEntryId, Long threadId) {}
 
-  record ReplayHistory(InMemoryBuiltinHarnessStore store, UserBasis basis, UUID invocationId) {}
+  record ReplayHistory(InMemoryBuiltinHarnessStore store, UserBasis basis, Long invocationId) {}
 
   /** 使用真实 Entry 与 Work 初始化含工具调用及 opaque replay 的待投影历史。 */
   static ReplayHistory seedReplayHistory() {
     InMemoryBuiltinHarnessStore store = new InMemoryBuiltinHarnessStore();
     UserBasis basis = seedUserBasis(store);
-    UUID invocationId =
+    Long invocationId =
         store.transaction(
             tx -> {
-              UUID assistantId = tx.nextId();
+              Long assistantId = tx.nextId();
               tx.entries()
                   .insert(
                       new Entry(
@@ -503,7 +503,7 @@ abstract class ModelProcessorTestSupport {
                           .lock(basis.threadId())
                           .orElseThrow()
                           .advanceHead(assistantId, NOW));
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               builtin(store, tx)
                   .insertModelInvocation(
                       new ModelInvocation(
@@ -559,14 +559,14 @@ abstract class ModelProcessorTestSupport {
    * 同树子 Thread 的 USER basis：{@code parentThreadId} 非空时先建合法父 root，再建 parent/root 指向该父的子 Thread，使
    * Join 与祖先树锁一致。
    */
-  static UserBasis seedUserBasis(HarnessStore store, UUID parentThreadId) {
+  static UserBasis seedUserBasis(HarnessStore store, Long parentThreadId) {
     return store.transaction(
         tx -> {
-          UUID sessionId = tx.nextId();
-          UUID rootEntryId = tx.nextId();
-          UUID turnStartEntryId = tx.nextId();
-          UUID userEntryId = tx.nextId();
-          UUID threadId = tx.nextId();
+          Long sessionId = tx.nextId();
+          Long rootEntryId = tx.nextId();
+          Long turnStartEntryId = tx.nextId();
+          Long userEntryId = tx.nextId();
+          Long threadId = tx.nextId();
           tx.sessions().insert(new Session(sessionId, "session-" + sessionId, NOW));
           tx.entries()
               .insert(
@@ -627,7 +627,7 @@ abstract class ModelProcessorTestSupport {
   }
 
   /** 以 USER 为 requestHead 插入 READY ModelInvocation + THREAD / MODEL Work（materialization 全链测试用）。 */
-  static UUID seedUserBasisInvocation(
+  static Long seedUserBasisInvocation(
       InMemoryBuiltinHarnessStore store,
       UserBasis baseline,
       ModelRequestSpec requestSpec,
@@ -635,7 +635,7 @@ abstract class ModelProcessorTestSupport {
     return store.transaction(
         tx -> {
           tx.threads().lock(baseline.threadId());
-          UUID id = tx.nextId();
+          Long id = tx.nextId();
           builtin(store, tx)
               .insertModelInvocation(
                   new ModelInvocation(
@@ -663,12 +663,12 @@ abstract class ModelProcessorTestSupport {
 
   /** 真正由父 Turn owner 结算的摘要任务：kind=COMPACTION 且 Join delivery=SETTLE_OWNER_TURN。 */
   static void seedOwnerSettledJoin(
-      InMemoryBuiltinHarnessStore store, UUID sessionId, UUID rootEntryId, UUID threadId) {
+      InMemoryBuiltinHarnessStore store, Long sessionId, Long rootEntryId, Long threadId) {
     store.transaction(
         tx -> {
           tx.threads().lock(threadId).orElseThrow();
           String hash = "a".repeat(64);
-          UUID parentThreadId = tx.nextId();
+          Long parentThreadId = tx.nextId();
           tx.threads()
               .insert(
                   new ThreadState(
@@ -704,7 +704,7 @@ abstract class ModelProcessorTestSupport {
           tx.joins()
               .insert(
                   new ThreadJoin(
-                      UUID.randomUUID(),
+                      tx.nextId(),
                       parentThreadId,
                       threadId,
                       1,
@@ -729,14 +729,14 @@ abstract class ModelProcessorTestSupport {
   private static Baseline seedBaseline(HarnessStore store, Instant now, boolean compactionChild) {
     return store.transaction(
         tx -> {
-          UUID sessionId = tx.nextId();
-          UUID rootEntryId = tx.nextId();
-          UUID threadId = tx.nextId();
+          Long sessionId = tx.nextId();
+          Long rootEntryId = tx.nextId();
+          Long threadId = tx.nextId();
           tx.sessions().insert(new Session(sessionId, "session-" + sessionId, now));
           tx.entries()
               .insert(
                   new Entry(rootEntryId, sessionId, null, new RootPayload(branchSettings()), now));
-          UUID turnStartEntryId = tx.nextId();
+          Long turnStartEntryId = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -771,12 +771,12 @@ abstract class ModelProcessorTestSupport {
         .toList();
   }
 
-  static UUID seedInvocation(
+  static Long seedInvocation(
       HarnessStore store, Baseline baseline, ModelRequestSpec requestSpec, Instant now) {
     return store.transaction(
         tx -> {
           tx.threads().lock(baseline.threadId());
-          UUID id = tx.nextId();
+          Long id = tx.nextId();
           ModelGroupExecution group = requestSpec.groupExecution();
           builtin(store, tx)
               .insertModelInvocation(
@@ -803,20 +803,20 @@ abstract class ModelProcessorTestSupport {
         });
   }
 
-  static UUID token(UUID invocationId) {
+  static UUID token(Long invocationId) {
     return token(invocationId, "default");
   }
 
-  static UUID token(UUID invocationId, String suffix) {
+  static UUID token(Long invocationId, String suffix) {
     return UUID.nameUUIDFromBytes(
         ("model-" + invocationId + "-" + suffix).getBytes(StandardCharsets.UTF_8));
   }
 
-  static ClaimedWork claim(HarnessStore store, UUID invocationId) {
+  static ClaimedWork claim(HarnessStore store, Long invocationId) {
     return claim(store, invocationId, token(invocationId));
   }
 
-  static ClaimedWork claim(HarnessStore store, UUID invocationId, UUID token) {
+  static ClaimedWork claim(HarnessStore store, Long invocationId, UUID token) {
     return store
         .transaction(
             tx -> tx.work().claimNext(BuiltinWorkType.MODEL, token, Duration.ofSeconds(60), null))
@@ -825,7 +825,7 @@ abstract class ModelProcessorTestSupport {
 
   static void transition(
       HarnessStore store,
-      UUID invocationId,
+      Long invocationId,
       Function<ModelInvocation, ModelInvocation> transition) {
     store.transaction(
         tx -> {
@@ -836,7 +836,7 @@ abstract class ModelProcessorTestSupport {
         });
   }
 
-  static ModelInvocation model(HarnessStore store, UUID invocationId) {
+  static ModelInvocation model(HarnessStore store, Long invocationId) {
     return store
         .transaction(tx -> builtin(store, tx).findModelInvocation(invocationId))
         .orElseThrow();
@@ -849,7 +849,7 @@ abstract class ModelProcessorTestSupport {
     return new ModelRequestMaterializer().materialize(path, fixture.requestSpec);
   }
 
-  static ThreadState thread(HarnessStore store, UUID threadId) {
+  static ThreadState thread(HarnessStore store, Long threadId) {
     return store.transaction(tx -> tx.threads().find(threadId)).orElseThrow();
   }
 
@@ -953,7 +953,7 @@ abstract class ModelProcessorTestSupport {
 
   static ModelDescriptor modelDescriptor() {
     return new ModelDescriptor(
-        "provider", "model", "model", Set.of(ModelInputModality.TEXT), true, true, false, false);
+        id(301), id(102), "model", Set.of(ModelInputModality.TEXT), true, true, false, false);
   }
 
   static ProviderResponse response(String text, GenerationStopReason stopReason) {
@@ -1011,16 +1011,13 @@ abstract class ModelProcessorTestSupport {
         .assistantPayload(
             response("ok", GenerationStopReason.COMPLETE),
             requestWithTool().toolBindings(),
-            ModelSelection.model("model", "v1"),
+            ModelSelection.model(id(102), "v1"),
             NOW,
             null);
   }
 
   static BranchSettings branchSettings() {
-    return new BranchSettings(
-        UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
-        BuiltinExecution.of(
-            UUID.nameUUIDFromBytes("model".getBytes(StandardCharsets.UTF_8)), "v1"));
+    return new BranchSettings(id(101), BuiltinExecution.of(id(102), "v1"));
   }
 
   /**
@@ -1031,7 +1028,7 @@ abstract class ModelProcessorTestSupport {
     final LinkedList<Object> results = new LinkedList<>();
     final List<Execution> executions = new CopyOnWriteArrayList<>();
     final List<Thread> executionThreads = new CopyOnWriteArrayList<>();
-    final ConcurrentHashMap<UUID, ControlledRun> runs = new ConcurrentHashMap<>();
+    final ConcurrentHashMap<Long, ControlledRun> runs = new ConcurrentHashMap<>();
     final AtomicInteger runCalls = new AtomicInteger();
     final AtomicInteger closedUnused = new AtomicInteger();
     volatile int admitCalls;
@@ -1089,7 +1086,7 @@ abstract class ModelProcessorTestSupport {
     }
 
     /** 等待运行线程进入 {@code run}（此时 RUNNING 已持久化）并返回控制器。 */
-    ControlledRun controlled(UUID invocationId) {
+    ControlledRun controlled(Long invocationId) {
       awaitTrue(
           () -> runs.get(invocationId) != null && runs.get(invocationId).entered.getCount() == 0);
       return runs.get(invocationId);

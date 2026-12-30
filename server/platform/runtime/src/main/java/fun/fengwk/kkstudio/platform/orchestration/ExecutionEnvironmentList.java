@@ -15,7 +15,6 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
 
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 /** Projects only usable, non-archived environments (never configuration or credentials). */
 @Component
@@ -36,7 +35,7 @@ class ExecutionEnvironmentList implements ExecutionOperations.Operation {
     this.json = json;
   }
 
-  private record EnvironmentListItem(UUID id, String name, UUID ownerId, boolean online) {}
+  private record EnvironmentListItem(Long id, String name, Long ownerId, boolean online) {}
 
   @Override
   public String name() {
