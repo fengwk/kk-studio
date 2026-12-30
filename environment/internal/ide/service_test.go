@@ -1021,8 +1021,9 @@ func TestFailedRegistrationConvergence(t *testing.T) {
 
 // Verifies a manager generation change during registration retains a CLOSING reservation and reports BUSY.
 func TestCreateGenerationChangeDuringRegistration(t *testing.T) {
-	t.Run("during registration", func(t *testing.T) { testCreateExit(t, false) })
-	t.Run("before publication", func(t *testing.T) { testCreateExit(t, true) })
+	t.Run("during registration", func(t *testing.T) { testCreateExit(t, false, false) })
+	t.Run("before publication", func(t *testing.T) { testCreateExit(t, true, false) })
+	t.Run("before exit callback", func(t *testing.T) { testCreateExit(t, true, true) })
 }
 
 type publicationClock struct {
@@ -1038,7 +1039,7 @@ func (c *publicationClock) Now() time.Time {
 	return c.fakeIdeScheduler.Now()
 }
 
-func testCreateExit(t *testing.T, afterRegistration bool) {
+func testCreateExit(t *testing.T, afterRegistration, delayCallback bool) {
 	bridge, err := NewBridge()
 	if err != nil {
 		t.Fatal(err)
@@ -1049,6 +1050,15 @@ func testCreateExit(t *testing.T, afterRegistration bool) {
 	unlockStop := func() { releaseStop.Do(func() { close(stopGate) }) }
 	manager := &fakeCodeServerManager{stopGate: stopGate}
 	clock := &publicationClock{fakeIdeScheduler: newFakeIdeScheduler(time.Now())}
+	cleared, notify, notified := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	releaseCallback := sync.OnceFunc(func() { close(notify) })
+	if delayCallback {
+		// watchExit clears the session and releases the manager lock before notifying the service.
+		manager.OnUnexpectedExit(func(uint64) {
+			close(cleared)
+			<-notify
+		})
+	}
 	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, ServiceOptions{
 		DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager, MaxViews: 1, Scheduler: clock,
 	})
@@ -1059,12 +1069,31 @@ func testCreateExit(t *testing.T, afterRegistration bool) {
 		unlockStop()
 		_ = service.Close(context.Background())
 	}()
-	manager.registerHook = manager.Crash
+	defer releaseCallback()
+	crash := manager.Crash
+	if delayCallback {
+		crash = func() {
+			go func() {
+				manager.Crash()
+				close(notified)
+			}()
+			<-cleared
+		}
+	}
+	manager.registerHook = crash
 	if afterRegistration {
-		manager.registerHook = func() { clock.beforeCreatedAt = manager.Crash }
+		manager.registerHook = func() { clock.beforeCreatedAt = crash }
 	}
 	const id = "11111111-1111-4111-8111-111111111111"
-	result := service.HandleCommand(context.Background(), openCommandForTest(t.TempDir(), id, "dddddddd-dddd-4ddd-8ddd-dddddddddddd"))
+	command := openCommandForTest(t.TempDir(), id, "dddddddd-dddd-4ddd-8ddd-dddddddddddd")
+	results := make(chan *protocol.IdeResult, 1)
+	go func() { results <- service.HandleCommand(context.Background(), command) }()
+	var result *protocol.IdeResult
+	select {
+	case result = <-results:
+	case <-time.After(5 * time.Second):
+		t.Fatal("create blocked waiting for the exit callback or recovery")
+	}
 	if result.GetOk() || result.GetCode() != "BUSY" {
 		t.Fatalf("generation drift result=%v", result)
 	}
@@ -1080,6 +1109,14 @@ func testCreateExit(t *testing.T, afterRegistration bool) {
 	service.resolver.mu.Unlock()
 	if assigned || bound || len(service.claims) != 0 {
 		t.Fatal("failed create published a bridge, route or claim")
+	}
+	if delayCallback {
+		releaseCallback()
+		select {
+		case <-notified:
+		case <-time.After(5 * time.Second):
+			t.Fatal("delayed exit callback did not finish")
+		}
 	}
 	service.mu.Lock()
 	recovery := service.crashRecovery

@@ -97,7 +97,8 @@ func (s *Service) createView(ctx context.Context, parsed parsedOpen, shape strin
 		createdAt: s.scheduler.Now(), streams: make(map[*activeIdeStream]struct{}), sessionGeneration: session.Generation,
 	}
 	s.mu.Lock()
-	if s.crashEpoch != crashAtStart {
+	// watchExit clears the session before its callback can advance crashEpoch.
+	if s.crashEpoch != crashAtStart || currentGeneration(s.manager) != session.Generation {
 		s.mu.Unlock()
 		return nil, s.failOpenRegistration(ctx, parsed, epoch, directory, workspacePath, crashAtStart, session, nil)
 	}
