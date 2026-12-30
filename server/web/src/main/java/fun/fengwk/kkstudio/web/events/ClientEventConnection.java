@@ -212,6 +212,9 @@ final class ClientEventConnection {
   }
 
   private ResourceKey bindResource(ResourceKey resource) {
+    if (resource.kind() == ResourceKind.WORKBENCH_TABS) {
+      return new ResourceKey(ResourceKind.WORKBENCH_TABS, userId);
+    }
     if (resource.kind() == ResourceKind.CHAT_SPACES) {
       return new ResourceKey(ResourceKind.CHAT_SPACES, userId);
     }

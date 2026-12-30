@@ -122,6 +122,21 @@ class EventFrameCodecTest {
                 + "\"}}"));
     assertEquals(
         new EventFrameCodec.SubscriptionFrame(
+            EventFrameCodec.SubscriptionType.SUBSCRIBE,
+            new ResourceKey(ResourceKind.WORKBENCH_TABS, null)),
+        CODEC.decode("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"workbench-tabs\"}}"));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            CODEC.decode(
+                "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"workbench-tabs\",\"id\":\"1\"}}"));
+    assertEquals(
+        "{\"type\":\"event\",\"resource\":{\"kind\":\"workbench-tabs\"},\"name\":\"changed\",\"data\":{}}",
+        event(
+            new ResourceKey(ResourceKind.WORKBENCH_TABS, CHAT_SPACE),
+            new Signal.WorkbenchTabsChanged()));
+    assertEquals(
+        new EventFrameCodec.SubscriptionFrame(
             EventFrameCodec.SubscriptionType.SUBSCRIBE, CHAT_SPACES_KEY),
         CODEC.decode("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"chat-spaces\"}}"));
     assertEquals(

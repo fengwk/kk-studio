@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.web.events;
 
 import lombok.extern.slf4j.Slf4j;
 
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceTreeDTO;
 import fun.fengwk.kkstudio.harness.api.realtime.RealtimeEvent;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadSnapshotDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadTreeNodeDTO;
@@ -10,6 +9,7 @@ import fun.fengwk.kkstudio.platform.harness.notification.HarnessChangeNotificati
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeEventSource;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeSubscriptionService;
 import fun.fengwk.kkstudio.platform.notification.NotificationInvalidationSource;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceTreeDTO;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKey;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.Signal;
 
@@ -49,6 +49,7 @@ final class ApplicationEventHub implements AutoCloseable {
     CHAT_SPACE_TREE,
     CHAT_SPACE_TRASH,
     CHAT_SPACES,
+    WORKBENCH_TABS,
     ACTOR_THREADS,
     INTERACTIONS,
     ENVIRONMENTS
@@ -60,7 +61,10 @@ final class ApplicationEventHub implements AutoCloseable {
       if (requiresId(kind) && id == null) {
         throw new NullPointerException("id");
       }
-      if (!requiresId(kind) && kind != ResourceKind.CHAT_SPACES && id != null) {
+      if (!requiresId(kind)
+          && kind != ResourceKind.CHAT_SPACES
+          && kind != ResourceKind.WORKBENCH_TABS
+          && id != null) {
         throw new IllegalArgumentException("global resource must not have an id");
       }
     }
@@ -93,6 +97,7 @@ final class ApplicationEventHub implements AutoCloseable {
           Signal.ChatSpaceTreeDelta,
           Signal.ChatSpaceTreeChanged,
           Signal.ChatSpacesChanged,
+          Signal.WorkbenchTabsChanged,
           Signal.Resync {
     record ThreadSnapshot(HarnessThreadSnapshotDTO snapshot) implements Signal {}
 
@@ -146,6 +151,8 @@ final class ApplicationEventHub implements AutoCloseable {
     record ChatSpaceTreeDelta(ChatSpaceTreeEventPublisher.Delta delta) implements Signal {}
 
     record ChatSpaceTreeChanged() implements Signal {}
+
+    record WorkbenchTabsChanged() implements Signal {}
 
     record ChatSpacesChanged() implements Signal {}
 
@@ -436,6 +443,10 @@ final class ApplicationEventHub implements AutoCloseable {
       case CHAT_SPACE_TREE -> state.invalidationRelease =
           chatSpaceNotifications.subscribeSpace(
               state.key.id(), event -> fanout(state, chatSpaceTreeSignal(event)));
+      case WORKBENCH_TABS -> state.invalidationRelease =
+          chatSpaceNotifications.tabs.subscribe(
+              Objects.requireNonNull(state.key.id()),
+              ignored -> fanout(state, new Signal.WorkbenchTabsChanged()));
       case CHAT_SPACES -> state.invalidationRelease =
           chatSpaceNotifications.subscribeLists(
               event -> fanout(state, chatSpaceSignal(event, true)));

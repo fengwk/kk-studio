@@ -619,6 +619,29 @@ class ApplicationEventHubTest {
   }
 
   @Test
+  void tabsAreUserScopedAndInvalidateAgainAfterResubscribe() {
+    var key = new ResourceKey(ResourceKind.WORKBENCH_TABS, nextId());
+    List<Signal> signals = new ArrayList<>();
+    var first = hub.subscribe(key, signals::add, null);
+    first.activate();
+    spaces.tabs.onNotification(nextId().toString());
+    spaces.tabs.onNotification(key.id().toString());
+    first.close();
+    spaces.tabs.onNotification(key.id().toString());
+    var second = hub.subscribe(key, signals::add, null);
+    spaces.tabs.broadcastResync();
+    second.activate();
+    spaces.tabs.onNotification(key.id().toString());
+    second.close();
+    assertEquals(
+        List.of(
+            new Signal.WorkbenchTabsChanged(),
+            new Signal.WorkbenchTabsChanged(),
+            new Signal.WorkbenchTabsChanged()),
+        signals);
+  }
+
+  @Test
   void chatSpaceNotificationsInvalidateSpaceAndListsWithoutExposingListIds() {
     Long spaceId = nextId();
     ChatSpaceNotifications notifications = new ChatSpaceNotifications();
