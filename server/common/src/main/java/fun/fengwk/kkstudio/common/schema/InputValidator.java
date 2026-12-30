@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.common.schema;
 
 import tools.jackson.databind.JsonNode;
 
+import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.common.json.JsonValues;
 
 import java.util.Map;
@@ -16,9 +17,10 @@ public final class InputValidator {
   /** 验证顶层 JSON object 符合输入参数 schema。 */
   public static void validate(String argumentsJson, InputSchema schema) {
     Objects.requireNonNull(schema, "schema");
+    String normalized = argumentsJson == null || argumentsJson.isBlank() ? "{}" : argumentsJson;
     validateObject(
         "$",
-        JsonValues.readTree(JsonValues.requireJsonObject(argumentsJson, "argumentsJson")),
+        JsonCodecSupport.object(JsonValues.readTree(normalized), "argumentsJson"),
         schema.properties(),
         schema.required(),
         schema.additionalProperties());

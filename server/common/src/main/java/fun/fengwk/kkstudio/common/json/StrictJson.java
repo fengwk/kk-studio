@@ -92,6 +92,9 @@ public final class StrictJson {
       List<T> values =
           mapper.readValue(
               json, mapper.getTypeFactory().constructCollectionType(List.class, elementType));
+      if (values == null || values.contains(null)) {
+        throw new IllegalArgumentException("malformed " + context + " JSON");
+      }
       return List.copyOf(values);
     } catch (JacksonException | NumberFormatException error) {
       throw new IllegalArgumentException("malformed " + context + " JSON", error);

@@ -20,6 +20,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -27,6 +28,26 @@ import java.util.stream.Stream;
 
 /** {@link SchemaJsonCodec} 的 canonical 确定性编解码、字段排序与非法 schema 拦截测试。 */
 class SchemaJsonCodecTest {
+  @Test
+  void rejectsInvalidEnumMembersAtConstruction() {
+    assertThrows(
+        NullPointerException.class, () -> new EnumSchema("state", Collections.singletonList(null)));
+    assertThrows(IllegalArgumentException.class, () -> new EnumSchema("state", List.of(" ")));
+  }
+
+  @Test
+  void rejectsInvalidPropertyNamesAtConstruction() {
+    Map<String, SchemaElement> missing = Collections.singletonMap(null, new IntegerSchema("count"));
+    Map<String, SchemaElement> blank = Map.of(" ", new IntegerSchema("count"));
+    assertThrows(
+        NullPointerException.class, () -> new InputSchema("input", missing, Set.of(), false));
+    assertThrows(
+        NullPointerException.class, () -> new ObjectSchema("obj", missing, Set.of(), false));
+    assertThrows(
+        IllegalArgumentException.class, () -> new InputSchema("input", blank, Set.of(), false));
+    assertThrows(
+        IllegalArgumentException.class, () -> new ObjectSchema("obj", blank, Set.of(), false));
+  }
 
   private final SchemaJsonCodec codec = new SchemaJsonCodec();
 

@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 
+import java.io.Closeable;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -180,17 +181,21 @@ class MuxInteropTest {
         .generatePrivate(new XECPrivateKeySpec(NamedParameterSpec.X25519, raw));
   }
 
-  private static final class Peer implements MuxTransport {
+  static final class Peer implements MuxTransport {
     private final Process process;
-    private final Thread watchdog;
+    final Thread watchdog;
     private final InputStream input;
     private final OutputStream output;
 
     Peer(String executable, String role, String profile) throws IOException {
-      process =
+      this(
           new ProcessBuilder(executable, role, profile)
               .redirectError(ProcessBuilder.Redirect.INHERIT)
-              .start();
+              .start());
+    }
+
+    Peer(Process process) {
+      this.process = process;
       input = process.getInputStream();
       output = process.getOutputStream();
       watchdog =
@@ -219,7 +224,13 @@ class MuxInteropTest {
 
     @Override
     public void close() throws IOException {
-      output.close();
+      try (input;
+          Closeable cleanup = this::stop) {
+        output.close();
+      }
+    }
+
+    private void stop() throws IOException {
       try {
         if (!process.waitFor(2, TimeUnit.SECONDS)) {
           process.destroy();
@@ -232,9 +243,9 @@ class MuxInteropTest {
         process.destroyForcibly();
         Thread.currentThread().interrupt();
         throw new IOException("Interrupted while stopping Go Mux peer", e);
+      } finally {
+        watchdog.interrupt();
       }
-      watchdog.interrupt();
-      input.close();
     }
   }
 }

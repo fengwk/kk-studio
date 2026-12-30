@@ -176,6 +176,25 @@ class DurableWorkStoreIntegrationTest {
 
   /** A reclaimed lease fences rescheduling and rolls back earlier writes. */
   @Test
+  void rejectsSubMillisecondAbsoluteTimesWithoutChangingWork() {
+    Long id = 1008L;
+    Instant due = Instant.parse("2024-01-01T00:00:00.123Z");
+    issues.requestAt(id, due);
+    var pending = issues.find(id).orElseThrow();
+    assertThrows(IllegalArgumentException.class, () -> issues.requestAt(id, due.plusNanos(1)));
+    assertEquals(pending, issues.find(id).orElseThrow());
+    WorkClaim claim = issues.claimNext(UUID.randomUUID(), LEASE).orElseThrow();
+    var leased = issues.find(id).orElseThrow();
+    Instant following = due.plusSeconds(60);
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> issues.finishUnchangedClaim(claim, following.plusNanos(1)));
+    assertEquals(leased, issues.find(id).orElseThrow());
+    issues.finishUnchangedClaim(claim, following);
+    assertEquals(following, issues.find(id).orElseThrow().availableAt());
+  }
+
+  @Test
   void rescheduleFencesAndRollsBackTheOldOwner() {
     Long id = 1008L;
     Long sideEffect = 1009L;

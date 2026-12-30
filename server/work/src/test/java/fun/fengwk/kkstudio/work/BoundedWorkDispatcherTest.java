@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.time.Duration;
 import java.util.ArrayDeque;
@@ -395,8 +397,10 @@ class BoundedWorkDispatcherTest {
   }
 
   /** worker 执行器在接收前抛 Error：先归还 claim 与释放容量，再把 Error 原样抛出。 */
-  @Test
-  void workerErrorBeforeAcceptReturnsClaimAndRethrows() {
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void workerErrorBeforeAcceptReturnsClaimAndRethrows(boolean failReturn) {
+    var secondary = new IllegalStateException("return failed");
     ManualExecutor drain = new ManualExecutor();
     ManualExecutor worker = new ManualExecutor();
     Deque<String> claims = new ArrayDeque<>(List.of("a"));
@@ -412,7 +416,12 @@ class BoundedWorkDispatcherTest {
             new FakeScheduler(),
             claims::poll,
             executed::add,
-            returned::add);
+            claim -> {
+              returned.add(claim);
+              if (failReturn) {
+                throw secondary;
+              }
+            });
 
     AssertionError boom = new AssertionError("worker executor down");
     worker.failure = boom;
@@ -422,6 +431,14 @@ class BoundedWorkDispatcherTest {
     assertEquals(List.of("a"), returned);
     assertTrue(executed.isEmpty());
     assertEquals(0, worker.size());
+    assertEquals(failReturn ? List.of(secondary) : List.of(), List.of(boom.getSuppressed()));
+    worker.failure = null;
+    claims.add("b");
+    dispatcher.wake();
+    drain.runNext();
+    worker.runNext();
+    assertEquals(List.of("b"), executed);
+    assertEquals(List.of("a"), returned);
   }
 
   /** worker 已同步开始后 execute 抛 RuntimeException：不得当作 reject 二次归还或二次减容量；诊断后终止本轮 drain。 */

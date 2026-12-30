@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.common.text;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
@@ -14,6 +15,15 @@ import java.util.Optional;
 
 /** U+0000 替换与位置定位：无 NUL 保持原值，JSON 树值、键、嵌套数组都按 U+FFFD 替换。 */
 class NullCharactersTest {
+
+  @Test
+  void rejectsCollidingKeysInEitherOrder() {
+    for (String first : new String[] {"a\0", "a\uFFFD"}) {
+      var object = JsonNodeFactory.instance.objectNode();
+      object.put(first, 1).put(first.endsWith("\0") ? "a\uFFFD" : "a\0", 2);
+      assertThrows(IllegalArgumentException.class, () -> NullCharacters.replace(object));
+    }
+  }
 
   @Test
   void replacesNulInTextAndKeepsCleanTextIdentity() {

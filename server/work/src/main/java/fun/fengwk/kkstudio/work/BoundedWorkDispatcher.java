@@ -251,8 +251,10 @@ public final class BoundedWorkDispatcher<T> implements AutoCloseable {
                 + error.getClass().getName());
         try {
           returnUnstartedClaim.accept(claim);
-        } finally {
-          throw error;
+        } catch (RuntimeException | Error returnFailure) {
+          if (returnFailure != error) {
+            error.addSuppressed(returnFailure);
+          }
         }
       }
       throw error;
