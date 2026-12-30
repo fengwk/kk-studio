@@ -27,6 +27,7 @@ import {
   validateCatalogResponse,
   validateHealthResponse,
   validateReportRoot,
+  validateTreeResponse,
   writePerformanceReports,
 } from '../runner.mjs'
 
@@ -123,6 +124,13 @@ test('frozen threshold values fail closed for errors, latency, throughput, and s
   assert.match(evaluateScenario('group', tooFew).failures.join(' '), /samples/)
 })
 
+const LARGE_ID = '9007199254740993'
+const MAX_ID = '9223372036854775807'
+const INVALID_IDS = [
+  undefined, null, '', 1, '0', '01', '-1', '+1', ' 1', '1 ', '1\n', '１', '1.0', '1e0',
+  '00000000-0000-4000-8000-000000000001', '9223372036854775808', '10000000000000000000',
+]
+
 test('response validators enforce health, catalog list, and Group receipt contracts', () => {
   // Lists and receipts are returned directly, not under a nested data member.
   assert.doesNotThrow(() => validateHealthResponse({ status: 200, json: { status: 'UP' } }))
@@ -134,7 +142,7 @@ test('response validators enforce health, catalog list, and Group receipt contra
   const catalogResponse = {
     status: 200,
     json: [{
-      id: randomUUID(),
+      id: LARGE_ID,
       type: 'MODEL',
       providerName: 'offline',
       name: 'acceptance-stub',
@@ -147,11 +155,10 @@ test('response validators enforce health, catalog list, and Group receipt contra
     }],
   }
   assert.equal(validateCatalogResponse(catalogResponse).length, 1)
-  // ModelDTO always exposes id as a canonical UUID alongside modelId.
-  for (const badId of [undefined, null, 'not-a-uuid']) {
+  for (const badId of INVALID_IDS) {
     const invalid = structuredClone(catalogResponse)
     invalid.json[0].id = badId
-    assert.throws(() => validateCatalogResponse(invalid), /catalog result 0\.id must be a canonical UUID/)
+    assert.throws(() => validateCatalogResponse(invalid), /catalog result 0\.id must be a canonical positive decimal/)
   }
   // modelId 是上游模型名称，必须存在，不能被误当作数据库身份字段拒绝。
   for (const modelId of [undefined, null, '', 123]) {
@@ -168,7 +175,7 @@ test('response validators enforce health, catalog list, and Group receipt contra
   assert.equal(validateCatalogResponse({
     status: 200,
     json: [{
-      id: randomUUID(),
+      id: MAX_ID,
       type: 'GROUP',
       name: 'fallback',
       group: {
@@ -183,27 +190,36 @@ test('response validators enforce health, catalog list, and Group receipt contra
     () =>
       validateCatalogResponse({
         status: 200,
-        json: [{ id: randomUUID(), type: 'MODEL', providerName: 'offline', name: 'bad', modelId: 'upstream', config: {} }],
+        json: [{ id: '1', type: 'MODEL', providerName: 'offline', name: 'bad', modelId: 'upstream', config: {} }],
       }),
     /defaultVariant/,
   )
 
-  const id = '00000000-0000-4000-8000-000000000001'
-  const receipt = { id, treeVersion: '1' }
-  assert.deepEqual(validateGroupCreateResponse({ status: 200, json: receipt }), receipt)
-  assert.throws(() => validateGroupCreateResponse({ status: 201, json: receipt }), /expected HTTP 200/)
-  for (const [patch, expected] of [
-    [{ id: 'bad' }, /canonical UUID/],
-    [{ kind: 'GROUP' }, /only/],
-    [{ revision: '0' }, /only/],
-    [{ treeVersion: undefined }, /treeVersion/],
-    [{ treeVersion: '01' }, /treeVersion/],
-    [{ treeVersion: 1 }, /treeVersion/],
-  ]) {
+  for (const id of ['1', LARGE_ID, MAX_ID]) {
+    const receipt = { id }
+    assert.deepEqual(validateGroupCreateResponse({ status: 200, json: receipt }), receipt)
+  }
+  for (const id of INVALID_IDS) {
     assert.throws(
-      () => validateGroupCreateResponse({ status: 200, json: { ...receipt, ...patch } }),
-      expected,
+      () => validateGroupCreateResponse({ status: 200, json: { id } }),
+      /group create id must be a canonical positive decimal/,
     )
+  }
+  assert.throws(() => validateGroupCreateResponse({ status: 201, json: { id: LARGE_ID } }), /expected HTTP 200/)
+  for (const extra of [{ kind: 'GROUP' }, { revision: '0' }, { treeVersion: '1' }]) {
+    assert.throws(
+      () => validateGroupCreateResponse({ status: 200, json: { id: LARGE_ID, ...extra } }),
+      /must return only id/,
+    )
+  }
+})
+
+test('benchmark setup requires a versionless directory with both flat arrays', () => {
+  const tree = { groups: [], sessions: [] }
+  assert.deepEqual(validateTreeResponse({ status: 200, json: tree }), tree)
+  assert.throws(() => validateTreeResponse({ status: 404, json: tree }), /expected HTTP 200/)
+  for (const json of [{ ...tree, treeVersion: '0' }, { groups: [] }, { ...tree, sessions: {} }]) {
+    assert.throws(() => validateTreeResponse({ status: 200, json }), /only flat groups and sessions arrays/)
   }
 })
 
@@ -327,9 +343,9 @@ test(
   async () => {
     const reportRoot = mkdtempSync(path.join(tmpdir(), 'performance-fake-report-'))
     const session = `studio_session=${randomUUID()}`
-    const identity = { id: randomUUID(), username: 'kkstudio', role: 'ADMIN', profile: null }
+    const identity = { id: '1', username: 'kkstudio', role: 'ADMIN', profile: null }
     const spaces = new Map()
-    const keys = new Set()
+    let nextId = BigInt(LARGE_ID)
     const violations = []
     let loginCount = 0
     let pendingSpace
@@ -359,12 +375,6 @@ test(
         if (method === 'GET' && url === '/api/platform/models') {
           return sendJson(response, 200, [])
         }
-        if (method === 'POST' && url.includes('/groups')) {
-          const key = headers['idempotency-key']
-          assert.match(key, /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/)
-          assert.equal(keys.has(key), false, 'each logical Group create gets a fresh key')
-          keys.add(key)
-        }
         if (method === 'POST' && url === '/api/chat-spaces') {
           assert.equal(firstWrites, 0, 'setup must finish before any Group create')
           assert.equal(pendingSpace, undefined, 'the previous Chat Space must already be provisioned')
@@ -372,12 +382,10 @@ test(
           assert.deepEqual(extra, {})
           assert.match(title, /^performance-/)
           assert.equal(headers['idempotency-key'], undefined, 'Chat Space creation does not require idempotency')
-          const id = randomUUID()
+          const id = String(nextId++)
           pendingSpace = id
-          spaces.set(id, { version: 0, inflight: false, treeReads: 0 })
-          return sendJson(response, 200, {
-            id, title, defaultForUserId: null, archivedAt: null, version: '0', treeVersion: '0',
-          })
+          spaces.set(id, { title, creates: 0, inflight: false, treeReads: 0 })
+          return sendJson(response, 200, { id, title, version: '0' })
         }
         const [, spaceId, resource] = url.match(/^\/api\/chat-spaces\/([^/]+)\/(tree|groups)$/) ?? []
         const space = spaces.get(spaceId)
@@ -386,24 +394,25 @@ test(
           assert.equal(spaceId, pendingSpace)
           assert.equal(++space.treeReads, 1)
           pendingSpace = undefined
-          return sendJson(response, 200, { treeVersion: String(space.version), groups: [], sessions: [] })
+          return sendJson(response, 200, { groups: [], sessions: [] })
         }
         assert.equal(method, 'POST')
         assert.equal(resource, 'groups')
         assert.equal(space.treeReads, 1)
         assert.equal(space.inflight, false, 'writes to each Chat Space must be serial')
         space.inflight = true
-        const { parentId, name, expectedTreeVersion, ...extra } = JSON.parse(await readRequestBody(request))
-        assert.deepEqual(extra, {})
-        assert.equal(parentId, null)
-        assert.match(name, /^performance-/)
-        assert.equal(expectedTreeVersion, String(space.version))
-        if (space.version === 0) {
+        assert.equal(headers['idempotency-key'], undefined, 'Group creation has no request key')
+        assert.deepEqual(JSON.parse(await readRequestBody(request)), {
+          parentId: null,
+          name: `${space.title}-${space.creates}`,
+        })
+        if (space.creates === 0) {
           if (++firstWrites === 4) releaseFirstWrites()
           await allWorkersActive
         }
         space.inflight = false
-        return sendJson(response, 200, { id: randomUUID(), treeVersion: String(++space.version) })
+        space.creates += 1
+        return sendJson(response, 200, { id: String(nextId++) })
       } catch (error) {
         violations.push(error)
         sendJson(response, 400, { title: 'Unexpected benchmark request' })
@@ -440,7 +449,7 @@ test(
       assert.equal(spaces.size, 4)
       assert.equal(firstWrites, 4)
       assert.equal(spaces.size, 4, 'each worker gets an isolated Chat Space')
-      const creates = [...spaces.values()].reduce((sum, space) => sum + space.version, 0)
+      const creates = [...spaces.values()].reduce((sum, space) => sum + space.creates, 0)
       assert.equal(groupScenario.warmup.error, 0)
       // Chat Space creation and tree reads do not contribute to either timed phase.
       assert.equal(creates, groupScenario.warmup.requests + groupScenario.metrics.requests)
