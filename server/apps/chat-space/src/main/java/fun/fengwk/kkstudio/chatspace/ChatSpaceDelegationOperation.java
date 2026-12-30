@@ -26,23 +26,18 @@ public abstract class ChatSpaceDelegationOperation implements ExecutionOperation
 
   @Override
   public final ExecutionResult execute(ExecutionRequest input) {
+    var args = input.args();
     var authorized = input.authorized();
-    if (!authorized.getAsBoolean()) {
-      return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
-    }
-    return run(input.execution(), input.args(), authorized);
-  }
-
-  protected abstract Object invoke(
-      Execution execution, List<String> args, BooleanSupplier authorized) throws DomainException;
-
-  private ExecutionResult run(Execution execution, List<String> args, BooleanSupplier authorized) {
     try {
-      return ExecutionOperations.success(json, invoke(execution, args, authorized));
+      ChatSpaceDelegationService.requireAuthorized(authorized);
+      return ExecutionOperations.success(json, invoke(input.execution(), args, authorized));
     } catch (DomainException failure) {
       return ExecutionOperations.businessFailure(failure, args);
     } catch (IllegalArgumentException invalid) {
       return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS);
     }
   }
+
+  protected abstract Object invoke(
+      Execution execution, List<String> args, BooleanSupplier authorized) throws DomainException;
 }

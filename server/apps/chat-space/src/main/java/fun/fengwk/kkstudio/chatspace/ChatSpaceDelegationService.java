@@ -629,7 +629,8 @@ public class ChatSpaceDelegationService {
     reads.executeWithoutResult(status -> requireAuthorized(authorized));
   }
 
-  private static void requireAuthorized(BooleanSupplier authorized) {
+  // Gate argument parsing and recheck the same live handle at the transaction boundaries.
+  static void requireAuthorized(BooleanSupplier authorized) {
     if (!authorized.getAsBoolean()) {
       throw DomainException.forbidden(
           "SOURCE_EXECUTION_ENDED", "Source execution handle is no longer authorized");

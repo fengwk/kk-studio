@@ -24,6 +24,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.PluginTransfer;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.ExecutionRequest;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.Operation;
 
 import java.util.ArrayList;
@@ -60,6 +61,17 @@ class ChatSpaceDelegationOperationTest {
     assertEquals("thread.send", send.name());
     assertEquals("thread.stop", stop.name());
     assertEquals("thread.wait", wait.name());
+  }
+
+  @Test
+  void rejectsExpiredDelegationBeforeParsingMalformedFlags() {
+    var request =
+        new ExecutionRequest(execution, nextId(), List.of("--key"), null, null, () -> false);
+    for (Operation operation : List.of(create, fork, branch, send, stop, wait)) {
+      assertEquals(
+          ExecutionErrorCode.EXECUTION_FORBIDDEN, operation.execute(request).getErrorCode());
+    }
+    verifyNoInteractions(service);
   }
 
   @Test
