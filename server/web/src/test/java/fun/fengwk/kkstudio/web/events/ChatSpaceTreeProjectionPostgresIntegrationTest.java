@@ -14,9 +14,7 @@ import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.SpringApplication;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.boot.web.server.servlet.context.ServletWebServerApplicationContext;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
@@ -45,8 +43,6 @@ import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
 import fun.fengwk.kkstudio.web.MuxWebSocketTestClient;
 import fun.fengwk.kkstudio.web.StudioAccountFilter;
-import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
-import fun.fengwk.kkstudio.web.WebTestApplication;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -57,7 +53,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
 /** PostgreSQL-backed directory projection and WebSocket delivery. */
-class ChatSpaceTreeProjectionPostgresIntegrationTest extends WebPostgresTestSupport {
+class ChatSpaceTreeProjectionPostgresIntegrationTest extends DirectoryPeerTestSupport {
   private static final String BASE = "/api/chat-spaces";
   private static final String ORIGIN = "http://localhost";
   private static final String TREE = "chat-space-tree";
@@ -299,19 +295,6 @@ class ChatSpaceTreeProjectionPostgresIntegrationTest extends WebPostgresTestSupp
                 .update(),
         AcceptancePreflight.IDENTITY);
     return session;
-  }
-
-  private ServletWebServerApplicationContext startPeer() {
-    return (ServletWebServerApplicationContext)
-        new SpringApplication(WebTestApplication.class)
-            .run(
-                "--spring.datasource.url=" + sharedJdbcUrl(),
-                "--spring.datasource.username=" + sharedJdbcUsername(),
-                "--spring.datasource.password=" + sharedJdbcPassword(),
-                "--spring.flyway.enabled=false",
-                "--kk-studio.harness.runtime.workers-enabled=false",
-                "--server.port=0",
-                "--server.address=127.0.0.1");
   }
 
   private void awaitFence(LinkedBlockingQueue<String> fences) throws InterruptedException {
