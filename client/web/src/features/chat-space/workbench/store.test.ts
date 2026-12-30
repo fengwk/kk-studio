@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { consumeFreshView } from '../pane-target'
 import { splitPane } from '../panes/model'
 import { Workbench } from './store'
 import { encode, restore, type TabApi } from './model'
@@ -18,7 +19,15 @@ describe('account workbench', () => {
     const first = restore(tab)
     expect(restore(tab).state).not.toEqual(first.state)
     expect(encode(first.state)).toEqual(layout)
-    expect(restore(tab, first).state).toEqual(first.state)
+    const target = first.state.bindings[paneId]
+    if (target?.kind !== 'vscode') throw new Error('Missing IDE binding')
+    expect(consumeFreshView({ ...target })).toBeUndefined()
+    expect(consumeFreshView(target)).toEqual({ directory: '/src' })
+    const synced = restore(tab, first)
+    expect(synced.state).toEqual(first.state)
+    expect(synced.state.bindings[paneId]).toBe(target)
+    expect(consumeFreshView(target)).toBeUndefined()
+    expect(() => restore({ ...tab, layout: { ...layout, bindings: first.state.bindings } })).toThrow()
     expect(() => restore({ ...tab, layout: first.state })).toThrow()
     expect(() => restore({ ...tab, layout: { ...layout, bindings: {} } })).toThrow()
   })

@@ -1,7 +1,6 @@
-import { createUuid } from '@/shared/lib/uuid'
 import type { SetStateAction } from 'react'
 import { reconcileBindings, sameTarget } from '../pane-bindings'
-import type { PaneTarget } from '../pane-target'
+import { createIdeTarget, type PaneTarget } from '../pane-target'
 import { closePane, initialPaneState, paneIds, splitPane } from '../panes/model'
 import { encode, restore, type Patch, type State, type Tab, type TabApi } from './model'
 
@@ -144,7 +143,7 @@ export class Workbench {
       saved.state.focusedPaneId = next.focusedPaneId
       this.publish({ tabs: this.current.tabs.map(item => item.id === saved.id ? saved : item) })
       preferred = destination.id
-    } else preferred = await this.append(single(target.kind === 'vscode' ? { ...target, viewId: createUuid() } : target))
+    } else preferred = await this.append(single(target.kind === 'vscode' ? createIdeTarget(target.environmentId, target.directory) : target))
     const remaining = closePane(source.state, id)
     if (remaining === source.state) await this.api.remove(source.id, source.version)
     else {

@@ -8,14 +8,12 @@ import { IdePaneCloseContext } from '@/features/environment/ide/ide-pane-close'
 import { IdeBrowserSessionProvider } from '@/features/environment/ide/IdeBrowserSessionProvider'
 import { IdeWorkspaceProvider } from '@/features/environment/ide/IdeWorkspaceProvider'
 import { parseIdeTabIntent } from '@/features/environment/ide/ide-tab-link'
-import type { VsCodeTarget } from '@/features/environment/ide/ide-workspace-context'
-import { createUuid } from '@/shared/lib/uuid'
 import { scopedStorageKey } from '@/shared/deployment-scope'
 import { VsCodePaneRenderer } from '@/features/environment/ide/VsCodePaneRenderer'
 import { ThreadPaneRenderer } from '@/features/thread/chat-space'
 import { StatusPanel } from '@/features/thread/chat-space/StatusPanel'
 import { ChatSpaceShell, type ChatSpaceShellProps } from '@/features/chat-space/ChatSpaceShell'
-import type { PaneRenderers } from '@/features/chat-space/pane-target'
+import { createIdeTarget, type PaneRenderers } from '@/features/chat-space/pane-target'
 import { SpaceNameDialog } from '@/features/chat-space/SpaceNameDialog'
 import { Dialog } from '@/shared/ui/overlays/Dialog'
 import { chatSpaceKeys, chatSpacesQuery } from '@/features/chat-space/queries'
@@ -44,8 +42,7 @@ function ChatSpacePage(props: Omit<ChatSpaceShellProps, 'renderers' | 'account' 
   const [initialTab] = useState(() => {
     const intent = parseIdeTabIntent(location.hash)
     if (!intent) return undefined
-    const target: VsCodeTarget = { kind: 'vscode', environmentId: intent.environmentId, viewId: createUuid(), ...(intent.directory ? { directory: intent.directory } : {}) }
-    return { target, directory: intent.directory, hash: location.hash }
+    return { target: createIdeTarget(intent.environmentId, intent.directory), hash: location.hash }
   })
   const consume = useCallback(() => {
     void navigate({ pathname: location.pathname, search: location.search }, { replace: true, state: location.state })
@@ -95,7 +92,7 @@ function ChatSpacePage(props: Omit<ChatSpaceShellProps, 'renderers' | 'account' 
   const [guards] = useState(() => new Map<string, () => Promise<boolean>>())
   const closeView = (id: string) => guards.get(id)?.() ?? Promise.resolve(false)
   return <QueryClientProvider client={client}>
-    <IdeWorkspaceProvider listUsableEnvironments={listUsableEnvironments} userId={props.userId} verifyingAccess={props.verifyingAccess} initialTab={initialTab}>
+    <IdeWorkspaceProvider listUsableEnvironments={listUsableEnvironments} userId={props.userId} verifyingAccess={props.verifyingAccess}>
       <ChatSpaceShell {...props} spaceClient={spaceClient} initialIdePane={initialIdePane} renderers={renderers} account={account} status={StatusPanel} environments={SpaceEnvironments} closeView={closeView}
         wrapPanes={(content, remove) => <IdePaneScope guards={guards} remove={remove}>{content}</IdePaneScope>} />
     </IdeWorkspaceProvider>

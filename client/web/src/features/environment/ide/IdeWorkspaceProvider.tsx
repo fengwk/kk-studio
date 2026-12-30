@@ -2,7 +2,7 @@ import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, u
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useApplicationEventConnectionState } from '@/platform/app-events'
 import { useResourceSync } from '@/platform/app-events/useResourceSync'
-import { createUuid } from '@/shared/lib/uuid'
+import { consumeFreshView, createIdeTarget } from '@/features/chat-space/pane-target'
 import { dropDataOnRejection } from '@/shared/api/query-rejection'
 import { useEnvironmentStatusRecheck } from '@/features/environment/useEnvironmentStatusRecheck'
 import { IdeBrowserContext, IdeWorkspaceContext, type IdeEnvironment, type VsCodeTarget } from './ide-workspace-context'
@@ -13,7 +13,6 @@ type WorkspaceProps = PropsWithChildren<{
   userId: string
   listUsableEnvironments: (signal: AbortSignal) => Promise<IdeEnvironment[]>
   verifyingAccess?: boolean
-  initialTab?: { target: VsCodeTarget; directory?: string }
 }>
 
 export function IdeWorkspaceProvider(props: WorkspaceProps) {
@@ -23,7 +22,7 @@ export function IdeWorkspaceProvider(props: WorkspaceProps) {
   return <UserIdeWorkspace key={`${props.userId}:${browser.session.browserSessionId}`} {...props} browser={browser} />
 }
 
-function UserIdeWorkspace({ children, userId, listUsableEnvironments, verifyingAccess = false, browser, initialTab }: WorkspaceProps & {
+function UserIdeWorkspace({ children, userId, listUsableEnvironments, verifyingAccess = false, browser }: WorkspaceProps & {
   browser: NonNullable<React.ContextType<typeof IdeBrowserContext>>
 }) {
   const { session, storage, observeLifecycle } = browser
@@ -40,9 +39,6 @@ function UserIdeWorkspace({ children, userId, listUsableEnvironments, verifyingA
   const queryClient = useQueryClient()
   const connectionState = useApplicationEventConnectionState()
   const [storageUnavailable, setStorageUnavailable] = useState(false)
-  const [newTargets] = useState(() => new WeakMap<VsCodeTarget, { directory?: string }>(
-    initialTab ? [[initialTab.target, { directory: initialTab.directory }]] : [],
-  ))
   const callbacks = useRef<{
     reconcileEnvironments: (available: Set<string>) => void
     suspend: () => void
@@ -86,15 +82,11 @@ function UserIdeWorkspace({ children, userId, listUsableEnvironments, verifyingA
   function resolveTarget(environmentId: string, directory?: string): VsCodeTarget | null {
     const environment = currentEnvironments.current.get(environmentId)
     if (initial.recoveryError || environment?.status !== 'READY') return null
-    const target: VsCodeTarget = { kind: 'vscode', environmentId, viewId: createUuid() }
-    newTargets.set(target, { directory })
-    return target
+    return createIdeTarget(environmentId, directory)
   }
 
   function ensureTarget(target: VsCodeTarget): void {
-    const newView = newTargets.get(target)
-    newTargets.delete(target)
-    claim.ensureView(target.environmentId, target.viewId, newView)
+    claim.ensureView(target.environmentId, target.viewId, consumeFreshView(target))
   }
 
   return (

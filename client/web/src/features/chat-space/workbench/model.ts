@@ -1,7 +1,7 @@
 import { isCanonicalPositiveSigned64 } from '@/shared/lib/decimal'
-import { createUuid, isCanonicalUuid } from '@/shared/lib/uuid'
+import { isCanonicalUuid } from '@/shared/lib/uuid'
 import { hasExactKeys, isRecord } from '@/shared/lib/value'
-import { isPaneTarget, type PaneTarget } from '../pane-target'
+import { createIdeTarget, isIdeBinding, isPaneTarget, type PaneTarget } from '../pane-target'
 import { MAX_PANES, paneIds, type Layout, type PaneState } from '../panes/model'
 
 export type State = PaneState<PaneTarget>
@@ -41,13 +41,12 @@ export function encode({ layout, bindings }: State): Document {
 }
 
 function hydrate(value: unknown, previous?: PaneTarget): PaneTarget {
-  if (isRecord(value) && value.kind === 'vscode' && !('viewId' in value)) {
-    const target = { ...value, viewId: createUuid() }
-    if (isPaneTarget(target) && target.kind === 'vscode') {
-      return previous?.kind === 'vscode' && previous.environmentId === target.environmentId
-        && previous.directory === target.directory ? previous : target
-    }
-  } else if (isPaneTarget(value) && value.kind !== 'vscode') return value
+  if (isIdeBinding(value)) {
+    const { environmentId, directory } = value
+    return previous?.kind === 'vscode' && previous.environmentId === environmentId
+      && previous.directory === directory ? previous : createIdeTarget(environmentId, directory)
+  }
+  if (isPaneTarget(value) && value.kind !== 'vscode') return value
   throw new Error('Invalid shared binding')
 }
 
