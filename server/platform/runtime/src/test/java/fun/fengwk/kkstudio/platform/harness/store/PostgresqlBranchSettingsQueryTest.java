@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.branchSettings;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.insertChildEntry;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedThreadBaseline;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -11,6 +12,9 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.NativeCompactionPayload;
+import fun.fengwk.kkstudio.harness.api.history.NativeLaunchPayload;
+import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.Baseline;
@@ -18,6 +22,7 @@ import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import javax.sql.DataSource;
 
+import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -43,6 +48,47 @@ class PostgresqlBranchSettingsQueryTest {
   @AfterEach
   void tearDown() {
     PostgresqlHarnessStoreFixture.reset();
+  }
+
+  @Test
+  void latestSettingsCarrierAgreesWithFullAndWarmPath() {
+    var baseline = seedThreadBaseline(store);
+    var settings = new BranchSettings(branchSettings().agentId() + 1, branchSettings().execution());
+    var launch = new BranchSettings(branchSettings().agentId() + 2, branchSettings().execution());
+    var session = baseline.sessionId();
+    Long changed =
+        insertChildEntry(
+            store,
+            session,
+            baseline.rootEntryId(),
+            new SettingsPayload(settings, StoreTestSupport.OWNER_THREAD_ID));
+    Long head =
+        insertChildEntry(
+            store, session, changed, new NativeCompactionPayload("manual", 10L, 5L, 5L, 1L));
+    assertSettings(head, settings);
+    Long started =
+        insertChildEntry(
+            store,
+            session,
+            head,
+            new NativeLaunchPayload(null, launch, StoreTestSupport.OWNER_THREAD_ID, List.of()));
+    assertSettings(
+        insertChildEntry(
+            store, session, started, new NativeCompactionPayload("manual", 10L, 5L, 5L, 1L)),
+        launch);
+  }
+
+  private void assertSettings(Long head, BranchSettings expected) {
+    cteCounter.set(0);
+    store.transaction(
+        tx -> {
+          assertEquals(expected, tx.entries().loadBranchSettings(head));
+          assertEquals(0, cteCounter.get());
+          assertEquals(expected, tx.entries().loadPath(head).baseSettings());
+          assertEquals(1, cteCounter.get());
+          assertEquals(expected, tx.entries().loadBranchSettings(head));
+          return null;
+        });
   }
 
   /** 测试意图：cold cache 条件下窄查询只运行窄 CTE，不执行现有 with recursive entry_path 全路径 CTE。 */

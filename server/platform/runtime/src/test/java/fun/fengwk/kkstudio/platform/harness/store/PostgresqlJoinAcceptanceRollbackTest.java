@@ -21,11 +21,15 @@ import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import fun.fengwk.kkstudio.harness.api.command.CommandKeyKind;
+import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
+import fun.fengwk.kkstudio.harness.api.command.ThreadCommandState;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
+import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.join.SubagentQuotaExceededException;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
@@ -609,6 +613,9 @@ class PostgresqlJoinAcceptanceRollbackTest {
           CommandKeyKind.JOB_RESULT.forInvocation(joinInvocationId), deliveredCmd.idempotencyKey());
       assertEquals(2L, deliveredCmd.sequence(), "sequence 1 is the admitted parent input");
 
+      Long oldHead =
+          store.transaction(
+              tx -> tx.threads().find(baseline.threadId()).orElseThrow().headEntryId());
       // 6. 驱动父线程消费该交付回执，启动父级 Turn
       ClaimedWork parentWork =
           store
@@ -628,7 +635,27 @@ class PostgresqlJoinAcceptanceRollbackTest {
           store.transaction(tx -> tx.threads().find(baseline.threadId()).orElseThrow());
       var parentPath =
           store.transaction(tx -> tx.entries().loadPath(parentAfterTurn.headEntryId()));
-      assertTrue(parentPath.entries().size() > 1, "Parent path must advance past root");
+      ThreadCommand applied =
+          store.transaction(
+              tx ->
+                  tx.commands()
+                      .find(baseline.threadId(), joinInPg.deliveryCommandSequence())
+                      .orElseThrow());
+      assertEquals(ThreadCommandState.APPLIED, applied.state());
+      var added =
+          parentPath.entries().stream()
+              .dropWhile(entry -> !entry.id().equals(oldHead))
+              .skip(1)
+              .dropWhile(entry -> !(entry.payload() instanceof TurnStartPayload))
+              .toList();
+      var start = assertInstanceOf(TurnStartPayload.class, added.getFirst().payload());
+      assertEquals(TurnStartReason.INPUT, start.reason());
+      assertEquals(baseline.threadId(), start.ownerThreadId());
+      var notification = added.get(1);
+      assertEquals(applied.appliedEntryId(), notification.id());
+      assertEquals(
+          assertInstanceOf(NotificationCommandPayload.class, deliveredCmd.payload()).notification(),
+          notification.payload());
     } finally {
       scheduler.shutdownNow();
     }

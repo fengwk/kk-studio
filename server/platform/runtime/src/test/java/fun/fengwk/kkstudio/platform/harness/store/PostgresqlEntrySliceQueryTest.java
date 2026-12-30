@@ -91,9 +91,11 @@ class PostgresqlEntrySliceQueryTest {
         tx -> {
           tx.entries().loadPath(chain.headId());
           assertEquals(1, fullPathCounter.get());
+          slicePlan.set("");
           EntrySlice sliced = tx.entries().loadSlice(chain.headId(), chain.turnStartId());
           assertEquals(chain.turnStartId(), sliced.baseEntryId());
           assertEquals(List.of(chain.userId(), chain.headId()), ids(sliced));
+          assertEquals("", slicePlan.get());
           assertEquals(1, fullPathCounter.get(), "已缓存完整路径时截取不得再查询");
           return null;
         });
@@ -104,6 +106,7 @@ class PostgresqlEntrySliceQueryTest {
           EntrySlice sliced = tx.entries().loadSlice(chain.headId(), chain.turnStartId());
           assertEquals(chain.turnStartId(), sliced.baseEntryId());
           assertEquals(List.of(chain.userId(), chain.headId()), ids(sliced));
+          assertTrue(slicePlan.get().contains(chain.turnStartId().toString()));
           assertEquals(0, fullPathCounter.get(), "冷增量读取不得先读取完整路径");
           assertEquals(chain.rootId(), tx.entries().loadPath(chain.headId()).root().id());
           assertEquals(1, fullPathCounter.get(), "同一事务的部分结果不得进入完整路径缓存");

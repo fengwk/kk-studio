@@ -101,6 +101,9 @@ import javax.sql.DataSource;
 
 import java.io.IOException;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.Timestamp;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -909,8 +912,9 @@ class PostgresqlLocalTurnStorageTest {
   @Test
   void localRecheckBackoffUsesDatabaseScheduleAndResetsOnCommittedJournalEvidence()
       throws Exception {
-    var store = resetStore();
-    var source = PostgresqlHarnessStoreFixture.dataSource();
+    PostgresqlHarnessStoreFixture.reset();
+    var source = new ScheduleProbe(PostgresqlHarnessStoreFixture.dataSource());
+    var store = createStore(source);
     var jdbc = new JdbcTemplate(source);
     var env = EnvironmentId.of(nextFixtureId());
     Long runId = nextFixtureId();
@@ -1054,8 +1058,10 @@ class PostgresqlLocalTurnStorageTest {
       for (long delay : expectedMillis) {
         // A normal Work wake makes the next attempt due without changing journal evidence.
         wakeLocalTurn(store, fixture.threadId(), target, env);
-        worker.accept(claim(store, target, node));
-        assertDatabaseSchedule(jdbc, runId, delay);
+        var claimed = claim(store, target, node);
+        source.reset();
+        worker.accept(claimed);
+        source.assertDatabaseSchedule(jdbc, runId, delay);
         assertEquals(
             ExecutionExitState.UNCONFIRMED,
             store.readSnapshot(tx -> tx.exits().find(runId).orElseThrow().state()));
@@ -1075,8 +1081,10 @@ class PostgresqlLocalTurnStorageTest {
               false,
               NoStart.UNSPECIFIED));
       wakeLocalTurn(store, fixture.threadId(), target, env);
-      worker.accept(claim(store, target, node));
-      assertDatabaseSchedule(jdbc, runId, 500);
+      var claimed = claim(store, target, node);
+      source.reset();
+      worker.accept(claimed);
+      source.assertDatabaseSchedule(jdbc, runId, 500);
       assertTrue(privateTurn(store, runId).accepted());
       assertEquals(
           0,
@@ -1410,21 +1418,62 @@ class PostgresqlLocalTurnStorageTest {
     assertTrue(pending.questions(fixture.actor(), null, null, null, 1).isEmpty());
   }
 
-  private static void assertDatabaseSchedule(JdbcTemplate jdbc, Long runId, long delayMillis) {
-    Boolean matchesExpectedDelay =
-        jdbc.queryForObject(
-            """
-            select available_at >= statement_timestamp() + (?::double precision * interval '1 millisecond')
-                - interval '500 milliseconds'
-              and available_at <= statement_timestamp() + (?::double precision * interval '1 millisecond')
-                  + interval '500 milliseconds'
-            from durable_work where target_id = ?
-            """,
-            Boolean.class,
-            delayMillis,
-            delayMillis,
-            runId);
-    assertEquals(Boolean.TRUE, matchesExpectedDelay, "unexpected database Work schedule");
+  // lockForLeaseCheck 先锁行，再单独查询 database_now；记录紧接该次采样的 Work 写入。
+  private static final class ScheduleProbe extends PostgresqlStatementProbe {
+    private final Thread worker = Thread.currentThread();
+    private Timestamp sampled;
+    private Timestamp writtenAt;
+
+    ScheduleProbe(DataSource target) {
+      super(target);
+    }
+
+    void reset() {
+      sampled = null;
+      writtenAt = null;
+    }
+
+    @Override
+    PreparedStatement observe(String sql, PreparedStatement statement) {
+      if (Thread.currentThread() != worker) {
+        return statement;
+      }
+      if (sql.equals("select date_trunc('milliseconds', statement_timestamp()) as database_now")) {
+        return wrap(
+            PreparedStatement.class,
+            (method, args) -> {
+              Object result = invoke(statement, method, args);
+              if (result instanceof ResultSet rows) {
+                return wrap(
+                    ResultSet.class,
+                    (read, params) -> {
+                      Object value = invoke(rows, read, params);
+                      if (value instanceof Timestamp time) {
+                        sampled = time;
+                      }
+                      return value;
+                    });
+              }
+              return result;
+            });
+      }
+      if (sql.startsWith("update durable_work set ")) {
+        writtenAt = sampled;
+        sampled = null;
+      }
+      return statement;
+    }
+
+    void assertDatabaseSchedule(JdbcTemplate jdbc, Long runId, long delayMillis) {
+      assertNotNull(writtenAt);
+      assertEquals(
+          writtenAt.toInstant().plusMillis(delayMillis),
+          jdbc.queryForObject(
+                  "select available_at from durable_work where target_id = ?",
+                  Timestamp.class,
+                  runId)
+              .toInstant());
+    }
   }
 
   private static void wakeLocalTurn(

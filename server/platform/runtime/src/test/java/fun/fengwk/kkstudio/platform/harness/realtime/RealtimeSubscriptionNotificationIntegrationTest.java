@@ -2,12 +2,15 @@ package fun.fengwk.kkstudio.platform.harness.realtime;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.postgresql.PGConnection;
 import org.postgresql.PGNotification;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
@@ -56,6 +59,8 @@ class RealtimeSubscriptionNotificationIntegrationTest extends PostgresSchemaSupp
   private JdbcClient jdbcClient;
   private JdbcTemplate jdbcTemplate;
   private Connection listener;
+  private Connection physical;
+  private SingleConnectionDataSource dataSource;
   private PGConnection listenerNotifications;
   private RealtimeBus bus;
   private List<RealtimeEvent> received;
@@ -66,9 +71,11 @@ class RealtimeSubscriptionNotificationIntegrationTest extends PostgresSchemaSupp
       resetDatabase(conn);
       applyBaseline(conn);
     }
-    SingleConnectionDataSource dataSource =
-        new SingleConnectionDataSource(
-            POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword(), true);
+  }
+
+  private void start() throws Exception {
+    physical = newConnection();
+    dataSource = new SingleConnectionDataSource(physical, true);
     jdbcClient = JdbcClient.create(dataSource);
     jdbcTemplate = new JdbcTemplate(dataSource);
     seedThread();
@@ -110,17 +117,41 @@ class RealtimeSubscriptionNotificationIntegrationTest extends PostgresSchemaSupp
 
   @AfterEach
   void tearDown() throws SQLException {
-    if (bus != null) {
-      bus.close();
+    try (var acquired = physical) {
+      try (var listening = listener) {
+        if (bus != null) {
+          bus.close();
+        }
+      } finally {
+        if (dataSource != null) {
+          dataSource.destroy();
+        }
+      }
+      if (acquired != null) {
+        assertTrue(acquired.isClosed());
+      }
+      if (listener != null) {
+        assertTrue(listener.isClosed());
+      }
     }
-    if (listener != null) {
-      listener.close();
+  }
+
+  @Test
+  void failedSeedReleasesConnection() throws Exception {
+    try (var connection = newConnection();
+        var statement =
+            connection.prepareStatement(
+                "insert into harness_session (id, title, created_at) values (?, 'duplicate', now())")) {
+      statement.setLong(1, SESSION);
+      statement.executeUpdate();
     }
+    assertThrows(DuplicateKeyException.class, this::start);
   }
 
   /** 无订阅、注销、订阅过期、节点租约过期与节点退出都不得 NOTIFY；只有真实有效订阅存在时才发出一条。 */
   @Test
   void notifyFollowsActualSubscriptionAndLeaseLiveness() throws Exception {
+    start();
     RealtimeEvent localOnly = modelDelta("local-only", 1);
     bus.append(localOnly);
     assertEquals(List.of(localOnly), received);

@@ -17,12 +17,14 @@ import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.postgresql.util.PSQLException;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
@@ -41,7 +43,9 @@ import fun.fengwk.kkstudio.harness.spi.work.Work;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
+import java.sql.PreparedStatement;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -606,12 +610,59 @@ class PostgresqlHarnessStoreConcurrencyTest {
 
   private boolean insertToolBatch(
       List<ToolInvocation> invocations, CountDownLatch ready, CountDownLatch start) {
+    var order = new ArrayList<Integer>();
+    var source =
+        new PostgresqlStatementProbe(PostgresqlHarnessStoreFixture.dataSource()) {
+          @Override
+          PreparedStatement observe(String sql, PreparedStatement statement) {
+            if (!sql.startsWith("insert into harness_tool_invocation (")) {
+              return statement;
+            }
+            return wrap(
+                PreparedStatement.class,
+                (method, args) -> {
+                  if (method.getName().startsWith("set")
+                      && args.length >= 2
+                      && Integer.valueOf(5).equals(args[0])) {
+                    order.add((Integer) args[1]);
+                  }
+                  return invoke(statement, method, args);
+                });
+          }
+        };
+    var observed = PostgresqlHarnessStoreFixture.create(source);
     ready.countDown();
     await(start);
     try {
-      inTransaction(store, tx -> tx.tools().insert(invocations));
+      inTransaction(observed, tx -> tx.tools().insert(invocations));
+      assertEquals(List.of(0, 1), order);
       return true;
     } catch (IllegalArgumentException expected) {
+      if (expected.getCause() == null) {
+        assertTrue(order.isEmpty());
+        assertTrue(
+            invocations.stream()
+                .anyMatch(
+                    tool ->
+                        ("duplicate tool invocation id " + tool.id()).equals(expected.getMessage())
+                            || ("tool invocation callIndex "
+                                    + tool.callIndex()
+                                    + " already used on assistant entry "
+                                    + tool.assistantEntryId())
+                                .equals(expected.getMessage())),
+            expected::getMessage);
+      } else {
+        Throwable cause = expected;
+        while (cause.getCause() != null) {
+          cause = cause.getCause();
+        }
+        var conflict = assertInstanceOf(PSQLException.class, cause);
+        assertEquals("23505", conflict.getSQLState());
+        assertTrue(
+            List.of("harness_tool_invocation_pkey", "uk_harness_tool_invocation_call_index")
+                .contains(conflict.getServerErrorMessage().getConstraint()));
+        assertEquals(List.of(0), order);
+      }
       return false;
     }
   }
