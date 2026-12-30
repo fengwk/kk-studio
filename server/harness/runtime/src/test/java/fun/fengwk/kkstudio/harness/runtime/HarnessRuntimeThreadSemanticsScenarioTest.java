@@ -20,7 +20,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -63,25 +62,20 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.concurrent.Executors;
+import java.util.function.Consumer;
 
 /**
  * 两态执行控制、子树 Stop 与系统通知物化的定向场景用例（对应方案验收矩阵 J2/S1/S3/N1）。
  *
  * <p>覆盖：Stop 覆盖深层运行后代且不触碰祖先/兄弟（S1）；已冻结 Join 结果不被其后子对话或 fork 改写、不重复通知（J2）； 结果在父已 STOPPED
- * 时物化入历史且跨实例重启仍在、不重复（S3）；已物化通知与输入水位一致，新输入只恢复目标且不重复触发（N1）。
+ * 时仅物化一次且无待领取的父线程工作（S3）；已物化通知与输入水位一致，新输入只恢复目标且不重复触发（N1）。
  */
-class HarnessRuntimeThreadSemanticsScenarioTest {
+public class HarnessRuntimeThreadSemanticsScenarioTest {
 
   private static final Clock CLOCK = Clock.fixed(Instant.ofEpochMilli(5_000), ZoneOffset.UTC);
 
-  private InMemoryHarnessStore store;
-  private HarnessRuntime runtime;
-
-  @BeforeEach
-  void setUp() {
-    store = new InMemoryHarnessStore();
-    runtime = runtime(store, CLOCK);
-  }
+  private final InMemoryHarnessStore store = new InMemoryHarnessStore();
+  private final HarnessRuntime runtime = runtime(store, CLOCK);
 
   /** S1：Stop 覆盖目标子树（含已冻结 Join 的深层运行后代），祖先与兄弟保持 RUNNABLE 且零 mutation。 */
   @Test
@@ -257,6 +251,23 @@ class HarnessRuntimeThreadSemanticsScenarioTest {
   /** S3：父停止时子结果仅物化一次，停止前的待调度工作不再可领取。 */
   @Test
   void childResultMaterializedOnceIntoStoppedParentLeavesNoClaimableWork() {
+    assertStoppedParentAfterScan(
+        memory ->
+            assertTrue(
+                memory
+                    .transaction(
+                        tx ->
+                            tx.work()
+                                .claimNext(
+                                    WorkTargetType.THREAD,
+                                    TestIds.key(25),
+                                    Duration.ofMinutes(1),
+                                    null))
+                    .isEmpty()));
+  }
+
+  /** 与平台调度器测试共用 Stop 场景，扫描动作由调用方同步完成。 */
+  public void assertStoppedParentAfterScan(Consumer<InMemoryHarnessStore> scan) {
     HarnessRuntimeTestSupport.Baseline root = seedBaseline(store);
     Long child =
         createChildThread(root.threadId(), root.threadId(), root.sessionId(), root.rootEntryId());
@@ -273,12 +284,9 @@ class HarnessRuntimeThreadSemanticsScenarioTest {
     assertEquals(1, notificationCount(root.threadId()));
 
     assertNotNull(join.terminalEntryId());
+    scan.accept(store);
     store.transaction(
         tx -> {
-          assertTrue(
-              tx.work()
-                  .claimNext(WorkTargetType.THREAD, TestIds.key(25), Duration.ofMinutes(1), null)
-                  .isEmpty());
           assertTrue(
               tx.work().find(new WorkTarget(WorkTargetType.THREAD, root.threadId())).isEmpty());
           return null;
