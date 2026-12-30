@@ -107,8 +107,8 @@ class AnthropicRequestEncoderTest {
     // 逻辑名与 wire modelId 不同：wire 必须发 modelId，逻辑名不得出现在请求体
     ModelDescriptor logicalModel =
         new ModelDescriptor(
-            "test-anthropic",
-            "MiniMax-M3",
+            9007199254741002L,
+            9007199254741004L,
             "claude-fable-5-dd-3M-xaMiniM",
             Set.of(ModelInputModality.TEXT),
             true,
@@ -479,7 +479,7 @@ class AnthropicRequestEncoderTest {
             defaultVariant(),
             List.of(userMsg(new ProviderTextBlock("hello"))),
             List.of(),
-            ProviderCacheControl.session(PromptCacheRetention.LONG, "session"));
+            ProviderCacheControl.session(PromptCacheRetention.LONG, 9007199254741003L));
     ProviderDescriptor previewDescriptor =
         new ProviderDescriptor(
             "minimax-preview",
@@ -530,7 +530,7 @@ class AnthropicRequestEncoderTest {
                 asstMsg(List.of(new ProviderTextBlock("Asst 1"))),
                 userMsg(new ProviderTextBlock("User 2"))),
             List.of(tool),
-            ProviderCacheControl.session(PromptCacheRetention.LONG, "test-affinity"));
+            ProviderCacheControl.session(PromptCacheRetention.LONG, 9007199254741004L));
 
     AnthropicEncodedRequest encoded = encoder.encode(request, descriptor);
     JsonNode root = MAPPER.readTree(encoded.bodyUtf8Bytes());
@@ -566,7 +566,7 @@ class AnthropicRequestEncoderTest {
             defaultVariant(),
             List.of(userMsg(new ProviderTextBlock("User"))),
             List.of(new ProviderToolDefinition("calc", "calc", "{\"type\":\"object\"}")),
-            ProviderCacheControl.session(PromptCacheRetention.SHORT, "test-affinity"));
+            ProviderCacheControl.session(PromptCacheRetention.SHORT, 9007199254741004L));
 
     AnthropicEncodedRequest encoded = encoder.encode(request, descriptor);
     JsonNode root = MAPPER.readTree(encoded.bodyUtf8Bytes());
@@ -584,7 +584,7 @@ class AnthropicRequestEncoderTest {
     assertEquals(3, countCacheMarkers(root));
 
     // 会话 key 是 runtime 事实，Anthropic 无原生 cache-key 选项，绝不写入请求体
-    assertFalse(root.toString().contains("test-affinity"));
+    assertFalse(root.toString().contains("9007199254741004"));
   }
 
   @Test
@@ -660,7 +660,7 @@ class AnthropicRequestEncoderTest {
         requestWithClientToolBaseline(
             List.of(userMsg(new ProviderTextBlock("hello"))),
             List.of(tool),
-            ProviderCacheControl.session(PromptCacheRetention.SHORT, "deferred-placeholder"));
+            ProviderCacheControl.session(PromptCacheRetention.SHORT, 9007199254741005L));
 
     AnthropicEncodedRequest encoded = encoder.encode(request, descriptor);
     JsonNode root = MAPPER.readTree(encoded.bodyUtf8Bytes());
@@ -692,7 +692,7 @@ class AnthropicRequestEncoderTest {
             userMsg(new ProviderTextBlock("question")),
             asstMsg(List.of(new ProviderTextBlock("answer"))));
     ProviderCacheControl cacheControl =
-        ProviderCacheControl.session(PromptCacheRetention.SHORT, "prefix-test");
+        ProviderCacheControl.session(PromptCacheRetention.SHORT, 9007199254741006L);
     ProviderRequest before = request(defaultVariant(), history, List.of(), cacheControl);
     List<ProviderMessage> changedHistory = new ArrayList<>(history);
     changedHistory.add(
@@ -722,7 +722,7 @@ class AnthropicRequestEncoderTest {
             userMsg(new ProviderTextBlock("question")),
             asstMsg(List.of(new ProviderTextBlock("answer"))));
     ProviderCacheControl cacheControl =
-        ProviderCacheControl.session(PromptCacheRetention.SHORT, "first-tool-change");
+        ProviderCacheControl.session(PromptCacheRetention.SHORT, 9007199254741007L);
     ProviderRequest before =
         requestWithClientToolBaseline(history, List.of(baselineTool), cacheControl);
     List<ProviderMessage> changedHistory = new ArrayList<>(history);
@@ -758,8 +758,8 @@ class AnthropicRequestEncoderTest {
   void appliesReasoningAdaptiveAndEffortWhenEnabled() throws IOException {
     ModelDescriptor reasoningModel =
         new ModelDescriptor(
-            "test-anthropic",
-            "claude-3-7-sonnet",
+            9007199254741002L,
+            9007199254741005L,
             "claude-3-7-sonnet",
             Set.of(ModelInputModality.TEXT),
             true,
@@ -795,8 +795,8 @@ class AnthropicRequestEncoderTest {
     // 1. model.reasoning = false 且 variant 带有 reasoningEffort
     ModelDescriptor nonReasoningModel =
         new ModelDescriptor(
-            "test-anthropic",
-            "claude-3-5-sonnet",
+            9007199254741002L,
+            9007199254741002L,
             "claude-3-5-sonnet",
             Set.of(ModelInputModality.TEXT),
             true,
@@ -822,8 +822,8 @@ class AnthropicRequestEncoderTest {
     // 2. model.reasoning = true 但 variant.reasoningEffort = null
     ModelDescriptor reasoningModel =
         new ModelDescriptor(
-            "test-anthropic",
-            "claude-3-7-sonnet",
+            9007199254741002L,
+            9007199254741005L,
             "claude-3-7-sonnet",
             Set.of(ModelInputModality.TEXT),
             true,
@@ -886,8 +886,8 @@ class AnthropicRequestEncoderTest {
     AnthropicRequestEncoder adaptiveEncoder = new AnthropicRequestEncoder();
     ModelDescriptor reasoningModel =
         new ModelDescriptor(
-            "test-anthropic",
-            "claude-3-7-sonnet",
+            9007199254741002L,
+            9007199254741005L,
             "claude-3-7-sonnet",
             Set.of(ModelInputModality.TEXT),
             true,
@@ -920,8 +920,8 @@ class AnthropicRequestEncoderTest {
     AnthropicRequestEncoder adaptiveEncoder = new AnthropicRequestEncoder();
     ModelDescriptor reasoningModel =
         new ModelDescriptor(
-            "test-anthropic",
-            "claude-3-7-sonnet",
+            9007199254741002L,
+            9007199254741005L,
             "claude-3-7-sonnet",
             Set.of(ModelInputModality.TEXT),
             true,
@@ -1160,7 +1160,7 @@ class AnthropicRequestEncoderTest {
             defaultVariant(),
             List.of(userMsg(new ProviderTextBlock("Text before")), thinking),
             List.of(),
-            ProviderCacheControl.session(PromptCacheRetention.SHORT, "aff"));
+            ProviderCacheControl.session(PromptCacheRetention.SHORT, 9007199254741000L));
 
     AnthropicEncodedRequest encoded = encoder.encode(req, descriptor);
     JsonNode messages = MAPPER.readTree(encoded.bodyUtf8Bytes()).path("messages");
@@ -1415,7 +1415,7 @@ class AnthropicRequestEncoderTest {
             defaultVariant(),
             List.of(user, assistant),
             List.of(),
-            ProviderCacheControl.session(PromptCacheRetention.SHORT, "cache"));
+            ProviderCacheControl.session(PromptCacheRetention.SHORT, 9007199254740997L));
     JsonNode wire = MAPPER.readTree(encoder.encode(next, descriptor).bodyUtf8Bytes());
     assertTrue(wire.path("system").get(0).has("cache_control"));
     assertTrue(cacheBlock(wire, 0, 0).has("cache_control"));
@@ -1505,7 +1505,7 @@ class AnthropicRequestEncoderTest {
     ProviderCacheControl control =
         retention == PromptCacheRetention.NONE
             ? ProviderCacheControl.none()
-            : ProviderCacheControl.session(retention, "cache");
+            : ProviderCacheControl.session(retention, 9007199254740997L);
     ProviderException error =
         assertThrows(
             ProviderException.class,
@@ -1583,7 +1583,7 @@ class AnthropicRequestEncoderTest {
             defaultVariant(),
             List.of(userMsg(new ProviderTextBlock("valid")), asstMsg(List.of(text))),
             List.of(),
-            ProviderCacheControl.session(PromptCacheRetention.SHORT, "cache"));
+            ProviderCacheControl.session(PromptCacheRetention.SHORT, 9007199254740997L));
     ProviderException error =
         assertThrows(ProviderException.class, () -> encoder.encode(request, descriptor));
     assertEquals(ProviderErrorKind.INVALID_REQUEST, error.kind());
@@ -1729,7 +1729,7 @@ class AnthropicRequestEncoderTest {
                     defaultVariant(),
                     messages,
                     List.of(new ProviderToolDefinition("calc", "calc", "{\"type\":\"object\"}")),
-                    ProviderCacheControl.session(PromptCacheRetention.LONG, "cache")),
+                    ProviderCacheControl.session(PromptCacheRetention.LONG, 9007199254740997L)),
                 descriptor)
             .bodyUtf8Bytes());
   }
@@ -1758,8 +1758,8 @@ class AnthropicRequestEncoderTest {
       ProviderCacheControl cacheControl) {
     ModelDescriptor model =
         new ModelDescriptor(
-            "test-anthropic",
-            "claude-3-5-sonnet",
+            9007199254741002L,
+            9007199254741002L,
             "claude-3-5-sonnet",
             Set.of(ModelInputModality.TEXT, ModelInputModality.IMAGE, ModelInputModality.DOCUMENT),
             true,
@@ -1780,8 +1780,8 @@ class AnthropicRequestEncoderTest {
       ProviderCacheControl cacheControl) {
     ModelDescriptor model =
         new ModelDescriptor(
-            "test-anthropic",
-            "claude-3-5-sonnet",
+            9007199254741002L,
+            9007199254741002L,
             "claude-3-5-sonnet",
             Set.of(ModelInputModality.TEXT, ModelInputModality.IMAGE, ModelInputModality.DOCUMENT),
             true,
@@ -1800,8 +1800,8 @@ class AnthropicRequestEncoderTest {
       ProviderCacheControl cacheControl) {
     ModelDescriptor model =
         new ModelDescriptor(
-            "test-anthropic",
-            "claude-3-5-sonnet",
+            9007199254741002L,
+            9007199254741002L,
             "claude-3-5-sonnet",
             Set.of(ModelInputModality.TEXT, ModelInputModality.IMAGE, ModelInputModality.DOCUMENT),
             true,
@@ -2312,8 +2312,8 @@ class AnthropicRequestEncoderTest {
       ProviderCacheControl cacheControl) {
     ModelDescriptor model =
         new ModelDescriptor(
-            "test-anthropic",
-            modelName,
+            9007199254741002L,
+            9007199254741003L,
             modelId,
             Set.of(ModelInputModality.TEXT, ModelInputModality.IMAGE, ModelInputModality.DOCUMENT),
             true,
@@ -2332,8 +2332,8 @@ class AnthropicRequestEncoderTest {
       ProviderCacheControl cacheControl) {
     ModelDescriptor model =
         new ModelDescriptor(
-            "test-anthropic",
-            modelName,
+            9007199254741002L,
+            9007199254741003L,
             modelName,
             Set.of(ModelInputModality.TEXT, ModelInputModality.IMAGE, ModelInputModality.DOCUMENT),
             true,

@@ -26,6 +26,15 @@ public final class DecimalLongs {
     return parse(value, field, false);
   }
 
+  /** 校验已解析的业务 ID，保留调用方的 Long 类型。 */
+  public static Long requirePositive(Long value, String field) {
+    Objects.requireNonNull(value, field);
+    if (value <= 0) {
+      throw new IllegalArgumentException(field + " must be positive");
+    }
+    return value;
+  }
+
   private static long parse(String value, String field, boolean allowZero) {
     Objects.requireNonNull(field, "field");
     if (value == null) {

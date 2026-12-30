@@ -93,8 +93,8 @@ class GeminiRequestEncoderTest {
 
   private static ModelDescriptor model(String modelId, boolean reasoning) {
     return new ModelDescriptor(
-        "google-test",
-        modelId,
+        9007199254741016L,
+        9007199254741009L,
         modelId,
         Set.of(ModelInputModality.TEXT),
         true,
@@ -688,8 +688,8 @@ class GeminiRequestEncoderTest {
   void rejectsExplicitCacheControl() {
     for (ProviderCacheControl explicitCache :
         List.of(
-            ProviderCacheControl.session(PromptCacheRetention.SHORT, "session-1"),
-            ProviderCacheControl.session(PromptCacheRetention.LONG, "session-2"))) {
+            ProviderCacheControl.session(PromptCacheRetention.SHORT, 9007199254740993L),
+            ProviderCacheControl.session(PromptCacheRetention.LONG, 9007199254741027L))) {
       ProviderRequest request =
           new ProviderRequest(
               model(false),

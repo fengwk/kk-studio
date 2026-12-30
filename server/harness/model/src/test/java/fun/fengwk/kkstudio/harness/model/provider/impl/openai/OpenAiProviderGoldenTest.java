@@ -80,8 +80,8 @@ class OpenAiProviderGoldenTest {
 
   private static final ModelDescriptor CHAT_MODEL =
       new ModelDescriptor(
-          "openai",
-          "gpt-4o",
+          9007199254740997L,
+          9007199254741011L,
           "gpt-4o",
           Set.of(ModelInputModality.TEXT, ModelInputModality.IMAGE),
           true,
@@ -91,8 +91,8 @@ class OpenAiProviderGoldenTest {
 
   private static final ModelDescriptor RESPONSES_MODEL =
       new ModelDescriptor(
-          "openai_responses",
-          "gpt-5.4-mini",
+          9007199254741019L,
+          9007199254741012L,
           "gpt-5.4-mini",
           Set.of(ModelInputModality.TEXT, ModelInputModality.IMAGE),
           true,
@@ -229,8 +229,7 @@ class OpenAiProviderGoldenTest {
                 plainVariant(),
                 List.of(user("Hello")),
                 List.of(tool("lookup")),
-                ProviderCacheControl.session(
-                    PromptCacheRetention.SHORT, "11111111-1111-1111-1111-111111111111"))));
+                ProviderCacheControl.session(PromptCacheRetention.SHORT, 9007199254741028L))));
     assertThrows(
         ProviderException.class,
         () ->
@@ -239,8 +238,7 @@ class OpenAiProviderGoldenTest {
                     plainVariant(),
                     List.of(user("Hello")),
                     List.of(tool("lookup"), tool("search")),
-                    ProviderCacheControl.session(
-                        PromptCacheRetention.LONG, "22222222-2222-2222-2222-222222222222"))));
+                    ProviderCacheControl.session(PromptCacheRetention.LONG, 9007199254741029L))));
     assertGolden(
         "chat-tools-cache-none",
         chatEncoding(
@@ -308,8 +306,7 @@ class OpenAiProviderGoldenTest {
                         + "\"tools\":[],\"metadata\":{\"tenant\":\"t1\"}}"),
                 List.of(user("Hello")),
                 List.of(tool("lookup")),
-                ProviderCacheControl.session(
-                    PromptCacheRetention.SHORT, "33333333-3333-3333-3333-333333333333"))));
+                ProviderCacheControl.session(PromptCacheRetention.SHORT, 9007199254741030L))));
     assertGolden(
         "chat-native-runtime-field",
         chatFailure(
@@ -933,8 +930,8 @@ class OpenAiProviderGoldenTest {
     ProviderRequest request =
         new ProviderRequest(
             new ModelDescriptor(
-                "openai",
-                "gpt-4o-mini",
+                9007199254740997L,
+                9007199254741013L,
                 "gpt-4o-mini",
                 Set.of(ModelInputModality.TEXT),
                 true,
@@ -1027,8 +1024,7 @@ class OpenAiProviderGoldenTest {
                             + "\"background\":false,\"temperature\":0.4}"),
                     List.of(user("Hello")),
                     List.of(tool("lookup")),
-                    ProviderCacheControl.session(
-                        PromptCacheRetention.LONG, "44444444-4444-4444-4444-444444444444"))));
+                    ProviderCacheControl.session(PromptCacheRetention.LONG, 9007199254741031L))));
     assertGolden(
         "responses-cache-short",
         responsesEncoding(
@@ -1036,8 +1032,7 @@ class OpenAiProviderGoldenTest {
                 plainVariant(),
                 List.of(user("Hello")),
                 List.of(),
-                ProviderCacheControl.session(
-                    PromptCacheRetention.SHORT, "55555555-5555-5555-5555-555555555555"))));
+                ProviderCacheControl.session(PromptCacheRetention.SHORT, 9007199254741032L))));
   }
 
   /** native 冲突与非法容器：错误文案与判断顺序被守护。 */
@@ -1370,8 +1365,7 @@ class OpenAiProviderGoldenTest {
     List<ProviderCacheControl> caches =
         List.of(
             ProviderCacheControl.none(),
-            ProviderCacheControl.session(
-                PromptCacheRetention.SHORT, "66666666-6666-6666-6666-666666666666"));
+            ProviderCacheControl.session(PromptCacheRetention.SHORT, 9007199254741033L));
     assertThrows(
         ProviderException.class,
         () ->
@@ -1380,8 +1374,7 @@ class OpenAiProviderGoldenTest {
                     plainVariant(),
                     List.of(user("Hello")),
                     List.of(),
-                    ProviderCacheControl.session(
-                        PromptCacheRetention.LONG, "77777777-7777-7777-7777-777777777777"))));
+                    ProviderCacheControl.session(PromptCacheRetention.LONG, 9007199254741034L))));
     List<ModelVariant> variants =
         List.of(
             plainVariant(),
@@ -1408,8 +1401,7 @@ class OpenAiProviderGoldenTest {
     List<ProviderCacheControl> caches =
         List.of(
             ProviderCacheControl.none(),
-            ProviderCacheControl.session(
-                PromptCacheRetention.SHORT, "88888888-8888-8888-8888-888888888888"));
+            ProviderCacheControl.session(PromptCacheRetention.SHORT, 9007199254741035L));
     assertThrows(
         ProviderException.class,
         () ->
@@ -1418,8 +1410,7 @@ class OpenAiProviderGoldenTest {
                     plainVariant(),
                     List.of(user("Hello")),
                     List.of(),
-                    ProviderCacheControl.session(
-                        PromptCacheRetention.LONG, "99999999-9999-9999-9999-999999999999"))));
+                    ProviderCacheControl.session(PromptCacheRetention.LONG, 9007199254741036L))));
     List<ModelVariant> variants =
         List.of(
             plainVariant(),

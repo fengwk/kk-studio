@@ -70,10 +70,10 @@ class DurableWorkClaimConcurrencyTest {
 
   @Test
   void concurrentClaimsAcrossOverlappingRoutesDoNotDuplicateOrLoseRows() throws Exception {
-    UUID envA = UUID.randomUUID();
-    UUID envB = UUID.randomUUID();
-    UUID envC = UUID.randomUUID();
-    List<UUID> pool = new ArrayList<>();
+    Long envA = 1001L;
+    Long envB = 1002L;
+    Long envC = 1003L;
+    List<Long> pool = new ArrayList<>();
     try (Connection connection = dataSourceConnection();
         PreparedStatement statement =
             connection.prepareStatement(
@@ -81,9 +81,9 @@ class DurableWorkClaimConcurrencyTest {
                     + " lease_token, lease_until, route_key)"
                     + " values ('JOB', ?, ?, 1, null, null, ?)")) {
       for (int i = 0; i < 1200; i++) {
-        UUID id = new UUID(0, i * 31L + 7);
+        Long id = i * 31L + 7;
         pool.add(id);
-        UUID env =
+        Long env =
             switch (i % 4) {
               case 0 -> null;
               case 1 -> envA;
@@ -99,13 +99,13 @@ class DurableWorkClaimConcurrencyTest {
       statement.executeBatch();
     }
 
-    UUID[][] routes = {
-      new UUID[] {envA, envB},
-      new UUID[] {envA, envB, envA},
-      new UUID[] {envA},
-      new UUID[] {envB},
-      new UUID[] {envB, envA},
-      new UUID[0]
+    Long[][] routes = {
+      new Long[] {envA, envB},
+      new Long[] {envA, envB, envA},
+      new Long[] {envA},
+      new Long[] {envB},
+      new Long[] {envB, envA},
+      new Long[0]
     };
     int workers = 16;
     var stop = new AtomicBoolean();
@@ -113,7 +113,7 @@ class DurableWorkClaimConcurrencyTest {
     try (ExecutorService executor = Executors.newFixedThreadPool(workers + 2)) {
       List<Future<Void>> futures = new ArrayList<>();
       for (int w = 0; w < workers; w++) {
-        UUID[] route = routes[w % routes.length];
+        Long[] route = routes[w % routes.length];
         futures.add(
             executor.submit(
                 () -> {
@@ -125,7 +125,7 @@ class DurableWorkClaimConcurrencyTest {
                       continue;
                     }
                     WorkClaim claim = claimOpt.get();
-                    UUID env = claim.routeKey();
+                    Long env = claim.routeKey();
                     boolean allowed = env == null || Arrays.asList(route).contains(env);
                     assertTrue(allowed, "claimed a row outside the serviceable environment set");
                     // 租约为 60s 不会在测试内自然过期：只要未主动归还，令牌必须始终能锁行成功。
@@ -193,9 +193,9 @@ class DurableWorkClaimConcurrencyTest {
     assertEquals(0L, remainingEligible);
   }
 
-  private void drainAllEligible(UUID envA, UUID envB) {
+  private void drainAllEligible(Long envA, Long envB) {
     while (true) {
-      var next = jobs.claimNext(UUID.randomUUID(), LEASE, () -> new UUID[] {envA, envB});
+      var next = jobs.claimNext(UUID.randomUUID(), LEASE, () -> new Long[] {envA, envB});
       if (next.isEmpty()) {
         return;
       }
@@ -205,14 +205,14 @@ class DurableWorkClaimConcurrencyTest {
 
   @Test
   void largeLockedPrefixWithSameDueIsSkippedPromptlyAndOnlyWinnerLocked() throws Exception {
-    UUID envA = UUID.randomUUID();
+    Long envA = 1004L;
     try (Connection connection = dataSourceConnection();
         PreparedStatement statement =
             connection.prepareStatement(
                 "insert into durable_work (target_kind, target_id, available_at, wake_version)"
                     + " values ('JOB', ?, ?, 1)")) {
       for (int i = 0; i < 20000; i++) {
-        statement.setObject(1, new UUID(0, i));
+        statement.setObject(1, (i + 1L));
         statement.setTimestamp(2, Timestamp.from(OLD_DUE));
         statement.addBatch();
       }
@@ -234,10 +234,10 @@ class DurableWorkClaimConcurrencyTest {
       }
 
       long start = System.nanoTime();
-      var claim = jobs.claimNext(UUID.randomUUID(), LEASE, () -> new UUID[] {envA, envA});
+      var claim = jobs.claimNext(UUID.randomUUID(), LEASE, () -> new Long[] {envA, envA});
       long elapsedMs = Duration.ofNanos(System.nanoTime() - start).toMillis();
       assertTrue(claim.isPresent());
-      assertEquals(new UUID(0, 15000), claim.get().targetId());
+      assertEquals(15001L, claim.get().targetId());
       assertTrue(
           elapsedMs < 5000,
           "skipping 15k locked rows must not recurse into stack overflow or quadratic scans: "
@@ -273,11 +273,11 @@ class DurableWorkClaimConcurrencyTest {
         }
       }
       long start = System.nanoTime();
-      assertTrue(jobs.claimNext(UUID.randomUUID(), LEASE, () -> new UUID[] {envA}).isEmpty());
+      assertTrue(jobs.claimNext(UUID.randomUUID(), LEASE, () -> new Long[] {envA}).isEmpty());
       assertTrue(Duration.ofNanos(System.nanoTime() - start).toMillis() < 3000);
       locker.rollback();
     }
-    assertEquals(new UUID(0, 0), jobs.claimNext(UUID.randomUUID(), LEASE).orElseThrow().targetId());
+    assertEquals(1L, jobs.claimNext(UUID.randomUUID(), LEASE).orElseThrow().targetId());
   }
 
   private static Connection dataSourceConnection() throws Exception {

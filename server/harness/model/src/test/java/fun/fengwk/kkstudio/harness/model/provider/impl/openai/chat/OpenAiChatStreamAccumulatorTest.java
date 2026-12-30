@@ -74,8 +74,8 @@ class OpenAiChatStreamAccumulatorTest {
             new ModelCallTimeoutPolicy(Duration.ofSeconds(30), Duration.ofSeconds(10)));
     modelDesc =
         new ModelDescriptor(
-            "openai",
-            "gpt-4o",
+            9007199254740997L,
+            9007199254741011L,
             "gpt-4o",
             Set.of(ModelInputModality.TEXT),
             true,
@@ -1427,7 +1427,14 @@ class OpenAiChatStreamAccumulatorTest {
             new ModelCallTimeoutPolicy(Duration.ofSeconds(30), Duration.ofSeconds(10)));
     ModelDescriptor cacheModel =
         new ModelDescriptor(
-            "openai", modelId, modelId, Set.of(ModelInputModality.TEXT), true, true, false, false);
+            9007199254740997L,
+            9007199254741009L,
+            modelId,
+            Set.of(ModelInputModality.TEXT),
+            true,
+            true,
+            false,
+            false);
     ProviderRequest cacheRequest =
         new ProviderRequest(
             cacheModel,
@@ -1440,7 +1447,7 @@ class OpenAiChatStreamAccumulatorTest {
             List.of(),
             retention == PromptCacheRetention.NONE
                 ? ProviderCacheControl.none()
-                : ProviderCacheControl.session(retention, "session-key"));
+                : ProviderCacheControl.session(retention, 9007199254741042L));
     OpenAiChatStreamAccumulator accumulator =
         new OpenAiChatStreamAccumulator(cacheRequest, cacheDescriptor, bridge);
     accumulator.handleData("{\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}");
