@@ -211,7 +211,7 @@ class ToolProcessorDrainTest {
     Fixture fixture = approvedFixture();
     Long remoteExecutionId = id(1003);
     CountDownLatch remoteStartedLatch = new CountDownLatch(1);
-    AtomicBoolean stopLoop = new AtomicBoolean();
+    CountDownLatch release = new CountDownLatch(1);
 
     FakeRun run =
         fixture.gateway.queueRun(
@@ -221,9 +221,10 @@ class ToolProcessorDrainTest {
               observer.tryStart(remoteExecutionId, TEST_ENV, "fs.read");
               remoteStartedLatch.countDown();
               // 忽略中断，模拟无法在 deadline 内退出的线程
-              while (!stopLoop.get()) {
+              while (true) {
                 try {
-                  Thread.sleep(50);
+                  release.await();
+                  break;
                 } catch (InterruptedException ignored) {
                 }
               }
@@ -252,36 +253,38 @@ class ToolProcessorDrainTest {
             BuiltinTestTransactions.builtinRegistry(),
             (identity, request) -> Optional.empty());
 
-    assertEquals(ProcessResult.STARTED, shortLeaseProcessor.process(claim(fixture)));
-    assertTrue(remoteStartedLatch.await(5, TimeUnit.SECONDS));
+    try {
+      assertEquals(ProcessResult.STARTED, shortLeaseProcessor.process(claim(fixture)));
+      assertTrue(remoteStartedLatch.await(5, TimeUnit.SECONDS));
 
-    ExecutionExitFact localFactBeforeDrain =
-        fixture.store.transaction(
-            tx ->
-                tx.exits().loadUnconfirmed(fixture.baseline.threadId()).stream()
-                    .filter(fact -> fact.kind() == ExecutionExitKind.TOOL)
-                    .findFirst()
-                    .orElseThrow());
+      ExecutionExitFact localFactBeforeDrain =
+          fixture.store.transaction(
+              tx ->
+                  tx.exits().loadUnconfirmed(fixture.baseline.threadId()).stream()
+                      .filter(fact -> fact.kind() == ExecutionExitKind.TOOL)
+                      .findFirst()
+                      .orElseThrow());
 
-    // 触发排空移交，50ms 租约 deadline 会超时
-    shortLeaseProcessor.drain(shortLease.leaseDuration());
+      // 触发排空移交，50ms 租约 deadline 会超时
+      shortLeaseProcessor.drain(shortLease.leaseDuration());
 
-    // 超时下 Work 租约依然被 release
-    WorkTarget toolTarget = new WorkTarget(WorkTargetType.TOOL, fixture.toolInvocationId);
-    Work work = fixture.store.transaction(tx -> tx.work().find(toolTarget).orElseThrow());
-    assertNull(work.leaseToken(), "work leaseToken must still be cleared even if thread timed out");
+      // 超时下 Work 租约依然被 release
+      WorkTarget toolTarget = new WorkTarget(WorkTargetType.TOOL, fixture.toolInvocationId);
+      Work work = fixture.store.transaction(tx -> tx.work().find(toolTarget).orElseThrow());
+      assertNull(
+          work.leaseToken(), "work leaseToken must still be cleared even if thread timed out");
 
-    // TOOL 退出事实保持 UNCONFIRMED（因为执行线程尚未退出）
-    ExecutionExitFact factAfterDrain =
-        fixture.store.transaction(
-            tx -> tx.exits().find(localFactBeforeDrain.executionId()).orElseThrow());
-    assertEquals(
-        ExecutionExitState.UNCONFIRMED,
-        factAfterDrain.state(),
-        "tool fact must remain UNCONFIRMED when body thread did not exit");
-
-    // 释放循环以便线程退出
-    stopLoop.set(true);
+      // TOOL 退出事实保持 UNCONFIRMED（因为执行线程尚未退出）
+      ExecutionExitFact factAfterDrain =
+          fixture.store.transaction(
+              tx -> tx.exits().find(localFactBeforeDrain.executionId()).orElseThrow());
+      assertEquals(
+          ExecutionExitState.UNCONFIRMED,
+          factAfterDrain.state(),
+          "tool fact must remain UNCONFIRMED when body thread did not exit");
+    } finally {
+      ToolProcessorTestSupport.finishRun(fixture, shortLeaseProcessor, run, release);
+    }
     assertTrue(run.awaitExited());
   }
 

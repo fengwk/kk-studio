@@ -20,6 +20,7 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 import fun.fengwk.kkstudio.harness.builtin.runtime.processor.ToolProcessorTestSupport.FakeRun;
 import fun.fengwk.kkstudio.harness.builtin.runtime.processor.ToolProcessorTestSupport.Fixture;
 import fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions;
+import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitJournalStage;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionLifecycle;
 import fun.fengwk.kkstudio.harness.runtime.execution.MemoryExecutionExitJournal;
 import fun.fengwk.kkstudio.harness.runtime.execution.TestExecutionExitConfirmer;
@@ -555,7 +556,7 @@ class ToolProcessorExecutionTest {
                       .filter(fact -> fact.kind() == ExecutionExitKind.TOOL)
                       .findFirst()
                       .orElseThrow());
-      assertEquals(1, journal.loadAll().records().size(), "PREPARED must cover the live body");
+      assertOnlyPrepared(journal, registered);
 
       assertTrue(processor.cancel(fixture.toolInvocationId));
       ToolProcessorTestSupport.awaitTrue(interrupted::get, WAIT);
@@ -565,7 +566,7 @@ class ToolProcessorExecutionTest {
           fixture.store.transaction(
               tx -> tx.exits().find(registered.executionId()).orElseThrow().state()),
           "cancelling admission is not physical exit");
-      assertFalse(journal.loadAll().records().isEmpty());
+      assertOnlyPrepared(journal, registered);
 
       release.countDown();
       assertTrue(run.awaitExited());
@@ -579,8 +580,16 @@ class ToolProcessorExecutionTest {
           "body exit after cancel must confirm STUDIO_EXITED");
       assertTrue(journal.loadAll().records().isEmpty());
     } finally {
-      processor.close();
+      ToolProcessorTestSupport.finishRun(fixture, processor, run, release);
     }
+  }
+
+  private static void assertOnlyPrepared(
+      MemoryExecutionExitJournal journal, ExecutionExitFact registered) {
+    var records = journal.loadAll().records();
+    assertEquals(1, records.size());
+    assertEquals(registered.executionId(), records.getFirst().executionId());
+    assertEquals(ExecutionExitJournalStage.PREPARED, records.getFirst().stage());
   }
 
   /** run.close 失败时保留 PREPARED、未确认事实与 journal 锁，不把清理失败当退出。 */
@@ -979,11 +988,27 @@ class ToolProcessorExecutionTest {
               result.toolCallId(), List.of(new TextResultContent("stable")), false, "{}");
         };
 
-    try (ToolProcessor processor = processor(fixture, materializer)) {
-      assertEquals(ProcessResult.STARTED, processor.process(claim(fixture)));
+    var recording = new ToolProcessorTestSupport.RecordingLockStore(fixture.store);
+    var claimed = claim(fixture);
+    try (ToolProcessor processor = processor(fixture, materializer, recording)) {
+      assertEquals(ProcessResult.STARTED, processor.process(claimed));
       ToolProcessorTestSupport.awaitTrue(() -> !processor.hasActiveExecution(), WAIT);
+    } finally {
+      fixture.scheduler.shutdownNow();
+      assertTrue(fixture.scheduler.awaitTermination(5, TimeUnit.SECONDS));
     }
-
+    var commits =
+        recording.transactions().stream()
+            .filter(ops -> ops.stream().anyMatch(op -> op.startsWith("work.complete:")))
+            .toList();
+    assertEquals(1, commits.size());
+    assertEquals(
+        List.of(
+            "sessions.lockForKeyShare:" + fixture.baseline.sessionId(),
+            "threads.lock:" + fixture.baseline.threadId(),
+            "tools.lock:" + fixture.toolInvocationId,
+            "work.lockClaimed:" + claimed),
+        commits.getFirst().stream().filter(op -> op.contains(".lock")).toList());
     ToolInvocation tool = tool(fixture);
     assertEquals(ToolInvocationStatus.SUCCEEDED, tool.status());
     assertEquals(1, calls.get());
@@ -1047,8 +1072,13 @@ class ToolProcessorExecutionTest {
 
   private static ToolProcessor processor(
       Fixture fixture, ToolResultHistoryMaterializer materializer) {
+    return processor(fixture, materializer, fixture.store);
+  }
+
+  private static ToolProcessor processor(
+      Fixture fixture, ToolResultHistoryMaterializer materializer, HarnessStore store) {
     return new ToolProcessor(
-        fixture.store,
+        store,
         fixture.gateway,
         fixture.sink,
         new ToolProcessorConfig(

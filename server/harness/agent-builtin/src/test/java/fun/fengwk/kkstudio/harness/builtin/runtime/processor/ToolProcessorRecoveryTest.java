@@ -62,7 +62,6 @@ class ToolProcessorRecoveryTest {
     schedulers.forEach(ScheduledExecutorService::shutdownNow);
   }
 
-  /** wrong target：非 TOOL claim 直接拒绝。 */
   /** A recovered task retries the same invocation; the runner replays the durable Job. */
   @Test
   void runningTaskRecoveryRetriesSameInvocationWithoutSettlingAJoin() throws Exception {
@@ -70,14 +69,29 @@ class ToolProcessorRecoveryTest {
     schedulers.add(fixture.scheduler);
     ToolProcessorTestSupport.toRunning(
         fixture.store, fixture.toolInvocationId, ToolProcessorTestSupport.NOW);
-    fixture.processor.process(
-        ToolProcessorTestSupport.claim(
-            fixture.store, fixture.toolInvocationId, ToolProcessorTestSupport.NOW));
+    long version =
+        ToolProcessorTestSupport.thread(fixture.store, fixture.baseline.threadId()).version();
+    assertEquals(
+        ProcessResult.TERMINATED,
+        fixture.processor.process(
+            ToolProcessorTestSupport.claim(
+                fixture.store, fixture.toolInvocationId, ToolProcessorTestSupport.NOW)));
     assertEquals(
         ToolInvocationStatus.READY,
         ToolProcessorTestSupport.tool(fixture.store, fixture.toolInvocationId).status());
     assertEquals(0, fixture.gateway.admitCalls);
-    assertNotNull(ToolProcessorTestSupport.toolWork(fixture.store, fixture.toolInvocationId));
+    assertEquals(
+        version + 1,
+        ToolProcessorTestSupport.thread(fixture.store, fixture.baseline.threadId()).version());
+    var work = ToolProcessorTestSupport.toolWork(fixture.store, fixture.toolInvocationId);
+    assertNotNull(work);
+    assertNull(work.leaseToken());
+    assertEquals(fixture.clock.instant(), work.availableAt());
+    assertEquals(
+        work.target(),
+        ToolProcessorTestSupport.claim(
+                fixture.store, fixture.toolInvocationId, fixture.clock.instant(), UUID.randomUUID())
+            .target());
   }
 
   @Test
@@ -582,40 +596,10 @@ class ToolProcessorRecoveryTest {
         ToolProcessorTestSupport.claim(
             fixture.store, fixture.toolInvocationId, ToolProcessorTestSupport.NOW);
 
-    CountDownLatch holding = new CountDownLatch(1);
-    CountDownLatch release = new CountDownLatch(1);
-    Thread holdStore =
-        new Thread(
-            () ->
-                fixture.store.transaction(
-                    ignored -> {
-                      holding.countDown();
-                      try {
-                        release.await(10, TimeUnit.SECONDS);
-                      } catch (InterruptedException failure) {
-                        Thread.currentThread().interrupt();
-                      }
-                      return null;
-                    }));
-    holdStore.start();
-    assertTrue(holding.await(5, TimeUnit.SECONDS));
-
-    AtomicReference<ProcessResult> result = new AtomicReference<>();
-    Thread processThread = new Thread(() -> result.set(fixture.processor.process(claimed)));
-    processThread.start();
-    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-    while (processThread.getState() != Thread.State.BLOCKED && System.nanoTime() < deadline) {
-      Thread.sleep(10);
-    }
-    assertTrue(
-        System.nanoTime() < deadline, "process must block on the store monitor (claimOwned)");
-
-    fixture.processor.close();
-    release.countDown();
-    holdStore.join(5000);
-    processThread.join(5000);
-
-    assertEquals(ProcessResult.RESCHEDULED, result.get());
+    assertEquals(
+        ProcessResult.RESCHEDULED,
+        ToolProcessorTestSupport.closeDuringOwnershipCheck(fixture, claimed));
+    assertEquals(0, fixture.gateway.preflightCallsCount);
     assertEquals(0, fixture.gateway.admitCalls);
     assertFalse(fixture.processor.hasActiveExecution());
     assertEquals(
@@ -1285,13 +1269,19 @@ class ToolProcessorRecoveryTest {
     fixture.clock.advance(Duration.ofSeconds(61));
     ClaimedWork recovered =
         ToolProcessorTestSupport.claim(
-            fixture.store, fixture.toolInvocationId, fixture.clock.instant());
+            fixture.store, fixture.toolInvocationId, fixture.clock.instant(), UUID.randomUUID());
+    var release = new CountDownLatch(1);
 
     fixture.gateway.reattachHook =
         attach -> attach.remoteExecutions().confirmExit(oldRemoteFact.executionId());
     ToolProcessorTestSupport.FakeRun run =
         fixture.gateway.queueReattachRun(
             progress -> {
+              try {
+                assertTrue(release.await(5, TimeUnit.SECONDS));
+              } catch (InterruptedException e) {
+                throw new AssertionError(e);
+              }
               fixture
                   .gateway
                   .reattachExecutions
@@ -1301,15 +1291,32 @@ class ToolProcessorRecoveryTest {
               return ToolProcessorTestSupport.succeeded("call-1");
             });
 
-    assertEquals(ProcessResult.STARTED, fixture.processor.process(recovered));
+    ExecutionExitFact registered;
+    try {
+      assertEquals(ProcessResult.STARTED, fixture.processor.process(recovered));
+      assertTrue(run.awaitExecuting());
+      var current =
+          fixture.store.transaction(
+              tx ->
+                  tx.exits().loadUnconfirmed(fixture.baseline.threadId()).stream()
+                      .filter(
+                          f ->
+                              f.kind() == ExecutionExitKind.TOOL
+                                  && f.ownerLeaseToken().equals(recovered.leaseToken()))
+                      .toList());
+      assertEquals(1, current.size());
+      registered = current.getFirst();
+      assertFalse(registered.executionId().equals(oldToolFact.executionId()));
+      assertEquals(fixture.toolInvocationId, registered.invocationId());
+      assertEquals(1, registered.attempt());
+    } finally {
+      ToolProcessorTestSupport.finishRun(fixture, fixture.processor, run, release);
+    }
     assertTrue(run.awaitExited());
-    ToolProcessorTestSupport.awaitTrue(
-        () ->
-            ToolProcessorTestSupport.tool(fixture.store, fixture.toolInvocationId).status()
-                == ToolInvocationStatus.SUCCEEDED,
-        Duration.ofSeconds(5));
-    ToolProcessorTestSupport.awaitTrue(
-        () -> !fixture.processor.hasActiveExecution(), Duration.ofSeconds(5));
+    assertEquals(
+        ExecutionExitState.STUDIO_EXITED,
+        fixture.store.transaction(
+            tx -> tx.exits().find(registered.executionId()).orElseThrow().state()));
 
     ToolInvocation tool = ToolProcessorTestSupport.tool(fixture.store, fixture.toolInvocationId);
     assertEquals(ToolInvocationStatus.SUCCEEDED, tool.status());

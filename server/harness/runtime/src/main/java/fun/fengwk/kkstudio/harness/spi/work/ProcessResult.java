@@ -5,7 +5,7 @@ public enum ProcessResult {
   /** 本地 execution 已在 Gateway 成功启动并开始运行。 */
   STARTED,
 
-  /** 调用已处于终态，并在本次处理内完成对应 Work。 */
+  /** 本次处理结束，不保证调用已到终态或对应 Work 已完成。例如工具可能仍在等待审批，或已恢复为 READY 并立即重排。 */
   TERMINATED,
 
   /** 本次处理未留下活跃本地 execution，Work 已按延迟重排以继续重试。 */

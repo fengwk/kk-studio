@@ -15,6 +15,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
+import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocationStatus;
 import fun.fengwk.kkstudio.harness.builtin.runtime.processor.ToolProcessorTestSupport.Fixture;
 import fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions;
 import fun.fengwk.kkstudio.harness.builtin.store.testing.InMemoryBuiltinHarnessStore;
@@ -81,6 +82,18 @@ class ToolProcessorExecutionScopeTest {
   @Test
   void childExecutionScopeUsesRealRootThreadAndRootSession() {
     Fixture fixture = ToolProcessorTestSupport.childFixture(false, 1);
+    var model =
+        fixture
+            .store
+            .transaction(
+                tx ->
+                    BuiltinTestTransactions.builtin(fixture.store, tx)
+                        .findModelInvocationByTurn(
+                            fixture.baseline.threadId(), fixture.baseline.turnStartEntryId()))
+            .orElseThrow();
+    assertEquals(ModelInvocationStatus.SUCCEEDED, model.status());
+    assertEquals(fixture.baseline.assistantEntryId(), model.resultEntryId());
+    assertEquals(model.id(), fixture.modelInvocationId);
     fixture.gateway.queuePreflightAllow();
     fixture.gateway.queueRun(progress -> ToolProcessorTestSupport.succeeded("call-1"));
 

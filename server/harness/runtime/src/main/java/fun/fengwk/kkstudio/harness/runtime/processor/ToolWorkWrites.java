@@ -174,23 +174,7 @@ final class ToolWorkWrites {
    * @return false 表示 claim 已丢失或状态被并发改写，完整 no-op
    */
   boolean rescheduleReady(ClaimedWork claim, Long threadId, int attempt, Duration delay) {
-    return Boolean.TRUE.equals(
-        store.transaction(
-            tx -> {
-              ThreadState thread = tx.threads().lock(threadId).orElse(null);
-              if (thread == null) {
-                return false;
-              }
-              ToolInvocation tool = tx.tools().lock(claim.target().id()).orElse(null);
-              if (tool == null || tx.work().lockClaimed(claim).isEmpty()) {
-                return false;
-              }
-              if (tool.status() != ToolInvocationStatus.READY || tool.attempt() != attempt) {
-                return false;
-              }
-              tx.work().reschedule(claim, delay);
-              return true;
-            }));
+    return reschedule(claim, threadId, attempt, delay, ToolInvocationStatus.READY);
   }
 
   /**
@@ -199,6 +183,15 @@ final class ToolWorkWrites {
    * @return false 表示 claim 已丢失或状态被并发改写，完整 no-op
    */
   boolean rescheduleRunning(ClaimedWork claim, Long threadId, int attempt, Duration delay) {
+    return reschedule(claim, threadId, attempt, delay, ToolInvocationStatus.RUNNING);
+  }
+
+  private boolean reschedule(
+      ClaimedWork claim,
+      Long threadId,
+      int attempt,
+      Duration delay,
+      ToolInvocationStatus expected) {
     return Boolean.TRUE.equals(
         store.transaction(
             tx -> {
@@ -210,7 +203,7 @@ final class ToolWorkWrites {
               if (tool == null || tx.work().lockClaimed(claim).isEmpty()) {
                 return false;
               }
-              if (tool.status() != ToolInvocationStatus.RUNNING || tool.attempt() != attempt) {
+              if (tool.status() != expected || tool.attempt() != attempt) {
                 return false;
               }
               tx.work().reschedule(claim, delay);

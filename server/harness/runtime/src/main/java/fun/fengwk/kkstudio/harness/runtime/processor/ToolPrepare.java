@@ -68,7 +68,7 @@ final class ToolPrepare {
     this.authorization = Objects.requireNonNull(authorization, "authorization");
   }
 
-  /** 按锁序 Thread -&gt; Tool -&gt; Work 读取并分支当前 durable 状态；不重放、不重复 bump version。 */
+  /** 按 Thread -&gt; Tool -&gt; Work 锁序准备；RUNNING 区分 TASK 重排、远端挂接和 UNKNOWN 收敛。 */
   Step prepare(
       HarnessStore.Transaction tx,
       ClaimedWork claim,
@@ -242,9 +242,8 @@ final class ToolPrepare {
   }
 
   /**
-   * RUNNING 判定在途远端执行： 1) 工具有冻结 binding 且带 environmentId； 2) loadRemote(invocationId, attempt)
-   * 恰好返回一条事实； 3) 该事实状态为 UNCONFIRMED 或 REMOTE_ACKNOWLEDGED。 满足条件则进入重新挂接（reattach）流程；否则沿用
-   * recoverUnknown 收敛为 UNKNOWN。
+   * RUNNING 恢复优先处理 TASK：回到 READY 并立即重排。其他工具仅在绑定了环境且当前调用的本次 attempt 恰有一条远端事实时考虑挂接： 该事实必须带有
+   * capability，环境与绑定一致，状态为 UNCONFIRMED 或 REMOTE_ACKNOWLEDGED。不满足挂接条件则收敛为 UNKNOWN。
    */
   private Step prepareRunning(
       HarnessStore.Transaction tx,

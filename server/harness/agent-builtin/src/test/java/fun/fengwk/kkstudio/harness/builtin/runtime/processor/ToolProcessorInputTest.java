@@ -12,7 +12,6 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ToolProcesso
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ToolProcessorTestSupport.transition;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 import org.junit.jupiter.api.Test;
@@ -85,7 +84,7 @@ class ToolProcessorInputTest {
   @Test
   void unparseableQuestionnaireFailsDeterministicallyAndWakesThread() {
     Fixture fixture = askUserFixture("{\"questions\":[{\"question\":\"q\",\"unexpected\":true}]}");
-
+    long before = threadWork(fixture.store, fixture.baseline.threadId()).wakeVersion();
     assertEquals(
         ProcessResult.TERMINATED,
         fixture.processor.process(claim(fixture.store, fixture.toolInvocationId, NOW)));
@@ -97,7 +96,8 @@ class ToolProcessorInputTest {
     // 失败信息只报告契约原因，不回显问卷原文。
     assertFalse(failed.error().message().contains("unexpected"));
     assertEquals(1L, thread(fixture.store, fixture.baseline.threadId()).version());
-    assertNotNull(threadWork(fixture.store, fixture.baseline.threadId()));
+    assertEquals(before + 1, threadWork(fixture.store, fixture.baseline.threadId()).wakeVersion());
+    assertEquals(0, fixture.gateway.admitCalls);
     assertNull(toolWork(fixture.store, fixture.toolInvocationId));
     assertEquals(0, fixture.gateway.preflightCallsCount);
   }

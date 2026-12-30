@@ -6,6 +6,7 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProces
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.seedToolChain;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.succeedToolWith;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.tool;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreCallProbe.wrap;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.key;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -30,6 +31,7 @@ import fun.fengwk.kkstudio.harness.tool.ToolResult;
 
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /** ToolOutcomeAppender 只把已稳定的 terminal 结果映射成 history Entry，不消费 upload 或二次物化。 */
 class ToolOutcomeAppenderTest {
@@ -130,6 +132,7 @@ class ToolOutcomeAppenderTest {
             List.of(ToolInvocationStatus.READY));
     ToolInvocation invocation = tool(store, chain.toolInvocationIds().getFirst());
     var before = path(store, chain.turn().threadId());
+    var inserts = new AtomicInteger();
 
     assertThrows(
         IllegalArgumentException.class,
@@ -137,12 +140,21 @@ class ToolOutcomeAppenderTest {
             store.transaction(
                 tx ->
                     ToolOutcomeAppender.append(
-                        tx,
+                        wrap(
+                            tx,
+                            (call, next) -> {
+                              if (call.operation().equals("entries.insert")) {
+                                inserts.incrementAndGet();
+                              }
+                              return next.invoke();
+                            }),
                         before.root().sessionId(),
                         chain.assistantEntryId(),
                         invocation,
                         ImageInputTier.P1080,
                         NOW)));
+    assertEquals(0, inserts.get());
+    assertEquals(before, path(store, chain.turn().threadId()));
   }
 
   /** 空结果稳定落为空 TextMessageContent，head ToolResult 仍被持久化。 */
