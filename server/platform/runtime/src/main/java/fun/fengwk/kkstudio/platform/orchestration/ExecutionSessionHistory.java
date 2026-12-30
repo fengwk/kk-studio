@@ -52,11 +52,12 @@ public class ExecutionSessionHistory {
         || !threadId.equals(thread.rootThreadId())) {
       return null;
     }
-    var placement = access.visiblePlacement(execution.actor(), thread.sessionId());
-    if (placement.isEmpty() || !placement.get().spaceId().equals(execution.space())) {
-      return null;
-    }
-    return thread;
+    return visibleSession(execution, thread.sessionId()) ? thread : null;
+  }
+
+  boolean visibleSession(Execution execution, Long sessionId) {
+    var placement = access.visiblePlacement(execution.actor(), sessionId);
+    return placement.isPresent() && placement.get().spaceId().equals(execution.space());
   }
 
   /** Rechecks the caller's current scope as well as an explicit target. */
@@ -174,9 +175,8 @@ public class ExecutionSessionHistory {
    * appends cannot enter the export, even if the Thread advances while the other paths are read.
    */
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  List<FixedThreadHistory> fixedSessionHistories(Execution execution, Long sessionId) {
-    var placement = access.visiblePlacement(execution.actor(), sessionId);
-    if (placement.isEmpty() || !placement.get().spaceId().equals(execution.space())) {
+  @Nullable List<FixedThreadHistory> fixedSessionHistories(Execution execution, Long sessionId) {
+    if (!visibleSession(execution, sessionId)) {
       return null;
     }
     var runtime = runtimes.getObject();

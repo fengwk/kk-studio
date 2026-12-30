@@ -15,8 +15,6 @@ import fun.fengwk.kkstudio.platform.storage.service.StorageFileGrants;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobState;
 import fun.fengwk.kkstudio.platform.temp.ExecutionTempPublisher;
 
-import java.io.FilterInputStream;
-import java.io.IOException;
 import java.time.Duration;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
@@ -77,19 +75,7 @@ final class ResourceDownloadService {
             if (!valid.getAsBoolean()) {
               return Rejection.DENIED;
             }
-            // ManagedTempPublisher probes EOF with read() before closing the upload for
-            // publication.
-            var checked =
-                new FilterInputStream(stream) {
-                  @Override
-                  public int read() throws IOException {
-                    int value = super.read();
-                    if (value == -1 && !valid.getAsBoolean()) {
-                      throw DomainException.forbidden("RESOURCE_DENIED", "File unavailable");
-                    }
-                    return value;
-                  }
-                };
+            var checked = new CheckedTempInputStream(stream, valid);
             var result =
                 temp.publish(
                     execution.tempTarget(),
