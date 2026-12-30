@@ -22,7 +22,7 @@ import java.util.UUID;
  * Work 调度原语：claim / renew / complete / reschedule 内部先锁定目标行，request 与删除要求 owning Thread 已锁定。
  *
  * <p>{@code claimNext} 必须是本事务第一个 Work 行锁；同层多行 Work 按 {@code (type, id)} 升序。frozen {@code
- * requiredEnvironmentId} 只允许出现在 TOOL Work 上，是否可 claim 由路由谓词判定。线程与 driver row 的 owner 关联用于 反查 Work
+ * requiredEnvironmentId} 仅用于声明环境亲和性的 Work 类型，是否可 claim 由路由谓词判定。线程与 driver row 的 owner 关联用于反查 Work
  * 所属 Thread。
  */
 final class InMemoryWorkStore implements WorkStore {

@@ -66,7 +66,7 @@ flowchart TD
 
 停止请求的根是本次停止的目标分支，不一定是整棵执行树的根。写回执前须锁定涉及的分支，整组必须包含目标自身且请求 ID 匹配，不能越出目标子树或重复 `(threadId, stopRequestId)`。逐条核对取消命令总数以及可恢复输入的序号、幂等键和类型；若提供停止边界条目，也要校验该条目。整组通过才插入。只有 `USER_MESSAGE` 退回草稿，正文以命令表保存的载荷为准。
 
-[停止回执读取](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/store/PostgresqlStopReceiptStore.java)先按 `(rootThreadId, rootStopRequestId)` 取本次停止的回执集合，再将每条回执的 `(threadId, stopRequestId)` **成对**批查取消命令，按分支、序号排序并按原键分组。不同分支可以使用相同 UUID，不能只按 UUID 查或把两列独立组合。
+[停止回执读取](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/store/PostgresqlStopReceiptStore.java)先按 `(rootThreadId, rootStopRequestId)` 取本次停止的回执集合，再将每条回执的 `(threadId, stopRequestId)` **成对**批查取消命令，按分支、序号排序并按原键分组。不同分支可以使用相同 UUID，不能只按 UUID 查或把两列独立组合。另按单个分支列出回执时，按 `created_at` 升序，同一时刻按 `stop_request_id` 升序。
 
 ## 历史条目批写与按会话删除
 

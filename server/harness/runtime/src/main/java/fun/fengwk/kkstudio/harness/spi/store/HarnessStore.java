@@ -17,9 +17,9 @@ import java.util.function.Function;
  *
  * <p>多实体锁顺序（所有多行事务必须遵守，用于收敛已知锁逆序与数据库死锁路径）：携带 frozen task 策略的 Join 准入先获取全局 Join 准入锁 （{@link
  * Transaction#joins()} 的 {@code lockAdmission}），再获取执行树锁（{@link Transaction#threads()} 的 {@code
- * lockTree}）；若涉及 Session 锁，先锁 Session（{@code lockForKeyShare} 或 {@code lockForUpdate}），再按 {@link 数字
- * ID} 升序锁 Thread，再锁其 Commands，再锁其 Driver 私有行，再按 callIndex 升序锁同 Assistant Entry 的 ToolInvocation
- * siblings，最后锁 Work；同一事务锁多行 Work 时，同层 Work 必须按 (type, id) 升序（例如先 THREAD Work 再 MODEL
+ * lockTree}）；若涉及 Session 锁，先锁 Session（{@code lockForKeyShare} 或 {@code lockForUpdate}），再按数字 ID 升序锁
+ * Thread，再锁其 Commands，再锁其 Driver 私有行，再按 callIndex 升序锁同 Assistant Entry 的 ToolInvocation siblings、按
+ * ID 升序锁 ShellJob，最后锁 Work；同一事务锁多行 Work 时，同层 Work 必须按类型 rank、ID 升序（例如先 THREAD Work 再 MODEL
  * Work）。创建、请求或强制删除 Work 的业务事务必须先锁 owning Thread；dispatcher claim、heartbeat/lease 等单 Work
  * 调度事务是唯一例外，它们不得创建新的业务 wake。实现必须在实际获取新锁前以 {@link IllegalStateException} 拒绝已知逆序；重复访问本事务已持有的锁合法。
  *
@@ -27,8 +27,8 @@ import java.util.function.Function;
  * 引用完整性违反抛 {@link IllegalArgumentException}；未锁定即更新抛 {@link IllegalStateException}。
  *
  * <p>时间：唯一权威时间是 {@link Transaction#now()}——生产实现取数据库时钟，同一事务内保持不变。所有持久化时间戳都取自它，
- * 时间只记录事实发生的时刻，不承担排序或单调性约束 （顺序由父链、序号与版本表达）。映射到 SQL timestamp 列的时间统一使用毫秒精度；任何非 null 值若包含亚毫秒部分，实现必须以
- * {@link IllegalArgumentException} 拒绝，禁止静默截断或四舍五入。
+ * 事实时间不用于推断处理顺序，更新时间另遵守对应实体的单调约束 （顺序由父链、序号与版本表达）。映射到 SQL timestamp 列的时间统一使用毫秒精度；任何非 null
+ * 值若包含亚毫秒部分，实现必须以 {@link IllegalArgumentException} 拒绝，禁止静默截断或四舍五入。
  */
 public interface HarnessStore {
 

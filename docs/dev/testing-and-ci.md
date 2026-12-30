@@ -50,6 +50,11 @@ env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp -pl apps/chat-space 
   jacoco:merge@merge-chat-space-coverage jacoco:check@check-chat-space-merged-coverage
 ```
 
+### 启动与打包回归
+
+- **Compose 健康检查**：本机已缓存 `node:24.21.0-bookworm-slim` 时，执行 `node --test deploy/local/test-wait.mjs`。独立测试栈先返回 503，确认 `up --wait` 超时，再放行并确认健康。它不启动真实部署，也不验证发行镜像的探针继承。
+- **发行包资源**：全量 CI 在启动验证后，将同一提交解到临时目录，再执行 `node --test server/web/src/test/distribution.test.mjs`。本机也要在独立检出中运行，设置 `JAVA_HOME` 为 JDK 21，并预先备齐离线 Maven 依赖。测试会替换该目录下的打包产物，不能与交付 JAR 共用目录。即使命中缓存戳，当前 IDE 版本缺少非空的 `workbench.js`、`workbench.css` 或 `nls.messages.js`，Maven 也会拒绝打包。
+
 ### 跨语言与真实 IDE 验收
 
 - **Mux 跨语言互操作**：Daemon CI 的 `mux-interop` job 通过 [`./scripts/dev/verify/mux-interop.sh`](../../scripts/dev/verify/mux-interop.sh) 运行 Java↔Go 和 TypeScript↔Go 测试；本地也可直接运行该脚本。该脚本还强制设置 `KK_TEMP_INTEROP=1 KK_RTC_INTEROP=1` 运行 `TempFileRelayPostgresIntegrationTest`，由 Java 驱动 TypeScript 的在线、移除、离线、过期和 RTC 阶段。需要 Go、Node 24、Docker PostgreSQL 和 Playwright Chromium；缺少前置条件会失败，不会跳过。普通 Java 分片保留环境门控，避免重复执行浏览器链路。RTC 使用回环 STUN 地址启用 P2P 配置，以本机 ICE host candidate 建连，不依赖公共 STUN 服务。
@@ -168,7 +173,7 @@ KK_LOCALAGENT_TEST_BINARY=/tmp/localagent.test \
 **确定性可靠性回归**：[`./scripts/dev/verify/reliability/regression.sh`](../../scripts/dev/verify/reliability/regression.sh) `--iterations 1..100`（覆盖模块与测试类清单以脚本 `TARGET_MODULES`、`TARGET_FQCNS` 为准，自动优先 `JAVA_HOME_21` 并回退 `JAVA_HOME`）。
 默认 3 轮，不调用真实模型。需 Maven、realpath、setsid、Docker 及能导入 `xml.etree.ElementTree` 的 Python 3。检查本轮 `summary.json`；目标类的 Surefire 报告缺失、计数不符或全部跳过均不能证明已执行。
 
-**真实 Agent 评测会计费**。先用 `node scripts/dev/verify/reliability/run-agent-matrix.mjs --list` 离线选例，再按[隔离栈说明](../../deploy/test/README.md)启动、同步凭据并准备两个工作树快照。
+**真实 Agent 评测会计费**。`--base-url` 只接受 HTTP(S) 源地址，可带末尾 `/`，不接受凭据、路径前缀、查询或片段。先用 `node scripts/dev/verify/reliability/run-agent-matrix.mjs --list` 离线选例，再按[隔离栈说明](../../deploy/test/README.md)启动、同步凭据并准备两个工作树快照。
 
 [评测入口](../../scripts/dev/verify/reliability/run-agent-matrix.mjs)登录后先核对 [矩阵](../../scripts/dev/verify/reliability/matrix.mjs)要求：`minimax` 已配置，`MiniMax-M2.7` 和 `MiniMax-M3-Responses` 都支持工具、推理和 `high` 变体，目标环境为 `READY`，工具目录包含 `read/write/edit/shell/grep/find` 且环境启用了对应能力。`--only` 不缩小这组预检。
 

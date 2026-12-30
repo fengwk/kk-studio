@@ -11,7 +11,10 @@ title: 调用计次
 flowchart TD
   R[待调用] --> A{本机准入}
   A -->|满载或异常| R
-  A -->|获准| B[登记尝试与退出记录]
+  A -->|获得名额| P{准备媒体并复核}
+  P -->|成功| B[登记尝试与退出记录]
+  P -->|可重排的异常| R
+  P -->|非法输入| D
   B --> C[事务外请求模型]
   C -->|重试或换成员| R
   C -->|终态| D[唤醒分支处理结果]
@@ -38,6 +41,8 @@ flowchart TD
 ## 状态机、两段流式节流与模型组降级
 
 网关按本机容量决定能否启动。满载时按 `Busy.retryAfter` 重新排队；准入抛出异常时按配置延迟重排。两者都不发请求、不消耗尝试次数。明确拒绝则从 `READY` 直接转为 `FAILED`，唤醒分支。
+
+取得名额后，[执行器](../../../server/harness/agent-builtin/src/main/java/fun/fengwk/kkstudio/harness/builtin/processor/ModelExecutionLauncher.java)才调用 `prepare()` 准备媒体。满载或直接释放名额不会下载图片或写入缩放缓存。准备期间可以填充缓存，但不打开 Provider。准备失败释放名额，非法输入按 `INVALID_REQUEST` 拒绝，其他运行时异常按准入失败重排。准备结束还要复核授权和任务归属，成功登记 `RUNNING` 才计次。
 
 - **调用状态**：模型调用经历 `READY`、`RUNNING` 及 4 种终态（`SUCCEEDED` / `FAILED` / `CANCELLED` / `UNKNOWN`）。对外投影时，已有失败重试记录的 `READY` 显示为 `WAITING_RETRY`，`UNKNOWN` 显示为 `BLOCKED`。每次发起真实上游 HTTP 请求前，必须在短事务内先递增尝试次数并登记 `DRIVER` 退出账本，再进入事务外网络调用。
 - **两段流式节流（兼顾实时体验与数据库压力）**：

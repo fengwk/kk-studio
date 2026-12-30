@@ -9,7 +9,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 
-/** 排队系统通知写入历史的唯一入口。 */
+/** 将排队的系统通知直接追加到历史并标记已应用。 */
 public final class NotificationHistory {
 
   private NotificationHistory() {}

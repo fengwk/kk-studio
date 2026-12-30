@@ -6,10 +6,10 @@ import java.util.regex.Pattern;
 /**
  * Work mailbox target 类型。
  *
- * <p>内核只拥有 {@link #THREAD} 与 {@link #TOOL}；具体 Driver 用 {@link #driver(String, boolean, int)}
- * 定义自己的类型（如 Builtin 的 {@code MODEL}）。{@link #rank()} 提供跨类型稳定加锁顺序，{@link #environmentAffinity()}
- * 声明该类型的持久化 Work 是否允许携带环境亲和性。同一 {@code value} 的实例必须使用相同的 rank 与亲和性声明；相等性只按 value 判断，便于数据库与 Driver
- * 各自构造同一类型。
+ * <p>内核定义 {@link #THREAD}、{@link #TOOL}、{@link #JOB} 和 {@link #JOB_WAIT}；具体 Driver 用 {@link
+ * #driver(String, boolean, int)} 定义自己的类型（如 Builtin 的 {@code MODEL}）。{@link #rank()}
+ * 提供跨类型稳定加锁顺序，{@link #environmentAffinity()} 声明该类型的持久化 Work 是否允许携带环境亲和性。同一 {@code value} 的实例必须使用相同的
+ * rank 与亲和性声明；相等性只按 value 判断，便于数据库与 Driver 各自构造同一类型。
  */
 public final class WorkTargetType {
 

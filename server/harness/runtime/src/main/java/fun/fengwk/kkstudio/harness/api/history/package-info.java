@@ -8,6 +8,7 @@
  * <p>branch settings 与 turn 边界语义取自 {@code api.entry}，消息与内容取值取自 {@code api.session}。
  *
  * <p>Entry payload 编解码位于 {@code harness.codec}，history normalization 留在 {@code
- * harness.runtime.history}。{@link TurnIdentity} 冻结在 TURN_START 中，供命令、线程与执行投影共用。
+ * harness.runtime.history}。{@link IdentityPayload} 标识执行起点和原生终止事实。纯通知只沿用本线程最近的非空 {@link
+ * TurnIdentity}。
  */
 package fun.fengwk.kkstudio.harness.api.history;

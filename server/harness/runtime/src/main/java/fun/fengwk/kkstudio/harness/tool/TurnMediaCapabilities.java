@@ -11,7 +11,7 @@ import java.util.Set;
  * 是消费者自身声明的输入模态；{@code userModalities} / {@code toolResultModalities} 是实际协议允许的
  * 内容位置。二者同时满足才允许作为工具结果读取。
  *
- * <p>本类型属于 Tool 执行契约：它随冻结的 TURN_START 出现在 {@code ToolExecutionContext} 中，因此与 {@code harness.tool}
+ * <p>本类型属于 Tool 执行契约：它取自触发工具的冻结请求，通过 {@code ToolExecutionContext} 传递，因此与 {@code harness.tool}
  * 的其它值模型一样可被 Tool 与 Plugin 读取。
  */
 public record TurnMediaCapabilities(
