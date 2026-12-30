@@ -95,9 +95,9 @@ public final class ToolResultFinalizer {
     if (maxOutputBytes <= 0) {
       throw new IllegalStateException("tool output size limit must be positive");
     }
-    result = ToolResultSanitizer.replaceNul(result);
     TerminalResultPlan.Plan plan;
     try {
+      result = ToolResultSanitizer.replaceNul(result);
       plan = TerminalResultPlan.plan(toolName, result, maxOutputBytes);
     } catch (TerminalResultPlan.OutputTooLargeException tooLarge) {
       return Outcome.outputTooLarge(tooLarge.getMessage());

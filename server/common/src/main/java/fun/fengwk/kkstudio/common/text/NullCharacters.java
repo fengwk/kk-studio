@@ -36,6 +36,8 @@ public final class NullCharacters {
    * 把 JSON 树中所有字符串值与对象键里的 U+0000 替换为 U+FFFD。
    *
    * <p>无 NUL 时返回原节点实例；有 NUL 时保留原字段顺序重建整棵树。
+   *
+   * @throws IllegalArgumentException 替换后同一对象内出现重复键
    */
   public static JsonNode replace(JsonNode node) {
     Objects.requireNonNull(node, "node");

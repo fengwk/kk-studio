@@ -368,6 +368,25 @@ class ToolResultFinalizerTest {
   }
 
   @Test
+  void rejectsCollidingJsonKeysBeforeStagingAnyResources() {
+    RecordingStager store = new RecordingStager();
+    ToolResultFinalizer finalizer = finalizer(store);
+    String collision = "{\"\\u0000\":1,\"\\uFFFD\":2}";
+    var large = new TextResultContent("x".repeat(ToolResultFinalizer.INLINE_MAX_UTF8_BYTES + 1));
+    for (var result :
+        List.of(
+            new ToolResult("call-1", List.of(large, new JsonResultContent(collision)), false, "{}"),
+            new ToolResult("call-2", List.of(large), false, collision))) {
+      var failed =
+          assertInstanceOf(
+              ToolResultFinalizer.Outcome.Failed.class,
+              finalizer.finalizeResult(TOOL_NAME, result));
+      assertEquals(ToolResultFinalizer.INVALID_RESULT_KIND, failed.error().kind());
+      assertEquals(0, store.puts.size());
+    }
+  }
+
+  @Test
   void invalidUnicodeReturnsInvalidResult() {
     RecordingStager store = new RecordingStager();
     ToolResultFinalizer finalizer = finalizer(store);
