@@ -963,6 +963,14 @@ class AnthropicStreamAccumulatorTest {
   }
 
   @Test
+  void rejectsMessageStopWithoutStopReason() {
+    AnthropicStreamAccumulator accumulator = startedAccumulator();
+    assertInvalidResponse(
+        "message_stop received without stop reason",
+        () -> accumulator.handleEvent("message_stop", "{\"type\":\"message_stop\"}"));
+  }
+
+  @Test
   void rejectsMessageStopWithActiveBlock() {
     AnthropicStreamAccumulator accumulator =
         new AnthropicStreamAccumulator(request, descriptor, bridge);
