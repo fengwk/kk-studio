@@ -657,6 +657,28 @@ class MiniMaxMavisToolFailureTest {
   }
 
   @Test
+  void oversizedPartialFailureStopsBeforeStaging() throws InterruptedException {
+    transport.setInvokeResponse(
+        new MavisHttpResponse(
+            200,
+            "{\"success_items\":[{\"output_url\":\"https://cdn.example.com/ok.png\"}],"
+                + "\"failed_items\":[{\"index\":1,\"error\":\""
+                + "错".repeat(180000)
+                + "\"}]}"));
+    PluginTool tool =
+        tool(MavisCapability.GENERATE_IMAGE, validCredentialAccess(), gateway, permits);
+    PluginTool.Result result =
+        execute(
+            tool,
+            "oversized-partial",
+            "{\"requests\":[{\"prompt\":\"a\"},{\"prompt\":\"b\"}]}",
+            null);
+    assertTrue(result.error());
+    assertTrue(resultText(result).startsWith("MAVIS_RESPONSE_TOO_LARGE"));
+    assertTrue(gateway.stagedRemoteUris().isEmpty());
+  }
+
+  @Test
   void batchWithOnlyFailedItemsReturnsGatewayJson() throws Exception {
     String payload =
         "{\"base_resp\":{\"status_code\":0},\"success_items\":[],"

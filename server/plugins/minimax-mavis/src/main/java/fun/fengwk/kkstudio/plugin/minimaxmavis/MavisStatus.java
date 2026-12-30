@@ -80,7 +80,7 @@ public final class MavisStatus {
     if (code == null || code.isNull()) {
       return Optional.empty();
     }
-    if (code.isNumber() && code.doubleValue() == 0) {
+    if (code.isNumber() && code.decimalValue().signum() == 0) {
       return Optional.empty();
     }
     if (code.isTextual() && "0".equals(code.textValue().trim())) {

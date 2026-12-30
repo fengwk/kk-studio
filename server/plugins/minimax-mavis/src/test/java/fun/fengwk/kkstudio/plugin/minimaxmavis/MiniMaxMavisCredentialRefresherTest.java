@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -86,6 +87,22 @@ class MiniMaxMavisCredentialRefresherTest {
         MiniMaxMavisRefreshSchedule.nextRefreshAt(FIXED_NOW, Instant.ofEpochSecond(newExp)),
         material.nextRefreshAt(),
         "nextRefreshAt must be recomputed from current instant");
+  }
+
+  @Test
+  void expiredRenewalReceiptLeavesOutcomeUnknown() {
+    MavisHttpTransport transport = mock(MavisHttpTransport.class);
+    String expired = MavisTestTokens.withExp(FIXED_NOW.getEpochSecond());
+    when(transport.send(any()))
+        .thenReturn(new MavisHttpResponse(200, "{\"data\":{\"token\":\"" + expired + "\"}}"));
+    MavisClient client =
+        new MavisClient(transport, CLOCK, new MavisDesktopEnvironment("12345678", "Linux"));
+    MiniMaxMavisCredentialRefresher refresher = new MiniMaxMavisCredentialRefresher(client, CLOCK);
+    PluginCredentialException error =
+        assertThrows(PluginCredentialException.class, () -> refresher.refresh(snapshotCn));
+    assertEquals(PluginCredentialException.class, error.getClass());
+    assertTrue(error.getCause() instanceof MavisProtocolException);
+    verify(transport).send(any());
   }
 
   /** 验证服务端确定性认证拒绝（HTTP 401 或业务认证码）转换为 PluginAuthRejectedException。 */
