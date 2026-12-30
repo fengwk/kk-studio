@@ -151,7 +151,9 @@ class ToolEditReviewJsonCodecTest {
 
   @Test
   void rejectsMalformedLossyDecode() {
-    // 显式 null、非 object、缺失或未知字段、空编码、非正替换数都必须拒绝。
+    ToolEditReview review = codec.decode(VALID_LOSSY_JSON);
+    assertEquals(
+        review, codec.decode(lossyJson("{\"encoding\":\"GB18030\",\"invalidSequences\":3}")));
     assertInvalid(lossyJson("null"));
     assertInvalid(lossyJson("[]"));
     assertInvalid(lossyJson("{\"encoding\":\"GB18030\"}"));
@@ -165,16 +167,10 @@ class ToolEditReviewJsonCodecTest {
     assertInvalid(lossyJson("{\"encoding\":7,\"invalidSequences\":3}"));
   }
 
-  private static String lossyJson(String lossyDecode) {
-    return "{\"path\":\""
-        + VALID_PATH
-        + "\",\"diff\":\""
-        + VALID_DIFF
-        + "\",\"sha256\":\""
-        + VALID_SHA256
-        + "\",\"lossyDecode\":"
-        + lossyDecode
-        + "}";
+  private String lossyJson(String lossyDecode) {
+    ObjectNode node = codec.encodeNode(codec.decode(VALID_LOSSY_JSON));
+    node.set("lossyDecode", InvocationJsonSupport.parse(lossyDecode, "lossyDecode"));
+    return node.toString();
   }
 
   private void assertInvalid(String json) {
