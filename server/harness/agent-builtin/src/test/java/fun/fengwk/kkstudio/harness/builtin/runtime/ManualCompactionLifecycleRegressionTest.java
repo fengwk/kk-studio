@@ -155,7 +155,11 @@ class ManualCompactionLifecycleRegressionTest {
           return null;
         });
 
-    runtime.compactThread(manualCommand(store, baseline.childThreadId()));
+    var result = runtime.compactThread(manualCommand(store, baseline.childThreadId()));
+    Long compactionId = result.childThreadId();
+    assertNotNull(compactionId);
+    assertEquals(baseline.childThreadId(), thread(store, compactionId).parentThreadId());
+    assertNotNull(work(store, new WorkTarget(WorkTargetType.THREAD, compactionId)));
 
     ThreadState child = thread(store, baseline.childThreadId());
     assertEquals(ThreadExecutionControl.STOPPED, child.executionControl());

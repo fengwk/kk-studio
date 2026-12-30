@@ -7,9 +7,9 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupp
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.markRunningTool;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.runtime;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.seedModel;
-import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.seedModelFreeToolBaseline;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.seedModelWork;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.seedThreadWork;
+import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.seedToolBaseline;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.seedToolWork;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions.builtin;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -64,7 +64,7 @@ class HarnessRuntimeStopCallbackFenceTest {
   @Test
   void toolClaimCannotCommitAfterStop() {
     InMemoryBuiltinHarnessStore store = new InMemoryBuiltinHarnessStore();
-    HarnessRuntimeTestSupport.ToolBaseline baseline = seedModelFreeToolBaseline(store);
+    HarnessRuntimeTestSupport.ToolBaseline baseline = seedToolBaseline(store);
     approveTool(store, baseline.toolId());
     markRunningTool(store, baseline.toolId());
     seedThreadWork(store, baseline.threadId());

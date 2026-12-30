@@ -241,15 +241,6 @@ public final class HarnessRuntimeTestSupport {
       Long modelId,
       List<Long> toolIds) {}
 
-  record ModelFreeMultiToolBaseline(
-      Long sessionId,
-      Long rootEntryId,
-      Long turnStartEntryId,
-      Long threadId,
-      Long assistantEntryId,
-      List<Long> toolIds,
-      Long modelId) {}
-
   record ContinuationBaseline(
       Long sessionId, Long rootEntryId, Long turnEndEntryId, Long threadId) {}
 
@@ -416,101 +407,11 @@ public final class HarnessRuntimeTestSupport {
    * READY invocation，因此 Stop 可以在一条路径上收敛完整的 sibling 状态矩阵。
    */
   static MultiToolBaseline seedToolBaseline(InMemoryBuiltinHarnessStore store, int toolCount) {
-    if (toolCount <= 0) {
-      throw new IllegalArgumentException("toolCount must be positive");
-    }
-    String[] callIds = new String[toolCount];
-    for (int i = 0; i < toolCount; i++) {
-      callIds[i] = toolCount == 1 ? "call-1" : "call-" + i;
-    }
-    return store.transaction(
-        tx -> {
-          Long sessionId = tx.nextId();
-          Long rootEntryId = tx.nextId();
-          Long turnStartEntryId = tx.nextId();
-          Long threadId = tx.nextId();
-          tx.sessions().insert(session(sessionId));
-          tx.entries().insert(rootEntry(rootEntryId, sessionId));
-          tx.entries()
-              .insert(turnStartEntry(turnStartEntryId, sessionId, rootEntryId, T1, threadId));
-          ThreadState thread = thread(threadId, sessionId, turnStartEntryId);
-          tx.threads().insert(thread);
-          Long userEntryId = tx.nextId();
-          tx.entries().insert(userMessageEntry(userEntryId, sessionId, turnStartEntryId, T1));
-          ModelRequestSpec requestSpec = tooledModelRequest(List.of("bash"));
-          ProviderResponse response = responseWithToolCalls(callIds);
-          Long assistantEntryId = tx.nextId();
-          // live attached fixture：assistant Entry 由同一 frozen request + ProviderResponse 经 mapper
-          // 生成，
-          // 与 validateAttached 的完整 payload 校验保持一致。
-          tx.entries()
-              .insert(
-                  mappedAssistantEntry(
-                      assistantEntryId, sessionId, userEntryId, T1, requestSpec, response));
-          Long modelId = tx.nextId();
-          ModelInvocation model =
-              modelInvocationWithRequest(
-                  modelId, threadId, turnStartEntryId, turnStartEntryId, requestSpec, T1);
-          builtin(store, tx).insertModelInvocation(model);
-          ModelInvocation succeeded = model.markRunning(T2).succeed(response, null, T2);
-          builtin(store, tx).updateModelInvocation(model.markRunning(T2));
-          builtin(store, tx).updateModelInvocation(succeeded);
-          builtin(store, tx)
-              .updateModelInvocation(succeeded.attachResultEntry(assistantEntryId, T2));
-          List<ToolInvocation> invocations = new ArrayList<>(toolCount);
-          List<Long> toolIds = new ArrayList<>(toolCount);
-          for (int callIndex = 0; callIndex < toolCount; callIndex++) {
-            Long toolId = tx.nextId();
-            toolIds.add(toolId);
-            invocations.add(
-                toolInvocation(
-                    toolId,
-                    threadId,
-                    turnStartEntryId,
-                    assistantEntryId,
-                    callIndex,
-                    callIds[callIndex],
-                    T1));
-          }
-          tx.tools().insert(invocations);
-          tx.threads().update(thread.advanceHead(assistantEntryId, T2));
-          return new MultiToolBaseline(
-              sessionId,
-              rootEntryId,
-              turnStartEntryId,
-              threadId,
-              assistantEntryId,
-              modelId,
-              List.copyOf(toolIds));
-        });
+    return seedToolBaseline(store, toolCount, settings());
   }
 
-  /**
-   * 无 Model 父行的 TOOL baseline：ROOT -&gt; TURN_START(INPUT, frozen bash binding) -&gt; USER -&gt;
-   * ASSISTANT(call-1)，挂一个 READY ToolInvocation，thread head 指向 assistant entry。
-   *
-   * <p>用于验证合法 Assistant 工具批次在没有任何 ModelInvocation 时仍可审批、执行与 Stop；Tool 的路径归属完全由
-   * Thread/TurnStart/Assistant 决定。
-   */
-  static ToolBaseline seedModelFreeToolBaseline(InMemoryBuiltinHarnessStore store) {
-    ModelFreeMultiToolBaseline multi = seedModelFreeToolBaseline(store, 1);
-    return new ToolBaseline(
-        multi.sessionId(),
-        multi.rootEntryId(),
-        multi.turnStartEntryId(),
-        multi.threadId(),
-        multi.assistantEntryId(),
-        null,
-        multi.toolIds().get(0));
-  }
-
-  /** 无 Model 父行的完整多工具批次，调用顺序与 sibling 序号一致。 */
-  static ModelFreeMultiToolBaseline seedModelFreeToolBaseline(
-      InMemoryBuiltinHarnessStore store, int toolCount) {
-    return seedModelFreeToolBaseline(store, toolCount, settings());
-  }
-
-  static ModelFreeMultiToolBaseline seedModelFreeToolBaseline(
+  /** 内置驱动挂接成功 Model；非内置驱动不建 Model，返回的 modelId 为 null。 */
+  static MultiToolBaseline seedToolBaseline(
       InMemoryBuiltinHarnessStore store, int toolCount, BranchSettings branchSettings) {
     if (toolCount <= 0) {
       throw new IllegalArgumentException("toolCount must be positive");
@@ -568,14 +469,14 @@ public final class HarnessRuntimeTestSupport {
           }
           tx.tools().insert(invocations);
           tx.threads().update(thread.advanceHead(assistantEntryId, T2));
-          return new ModelFreeMultiToolBaseline(
+          return new MultiToolBaseline(
               sessionId,
               rootEntryId,
               turnStartEntryId,
               threadId,
               assistantEntryId,
-              List.copyOf(toolIds),
-              modelId);
+              modelId,
+              List.copyOf(toolIds));
         });
   }
 
@@ -929,13 +830,8 @@ public final class HarnessRuntimeTestSupport {
         });
   }
 
-  /**
-   * 只充当归属与递归状态坐标的父 Thread：自带 Session（与子线程的 Session 不同，覆盖祖先链多 Session 锁序）、head 停在 ROOT，
-   * 生命周期状态为等待子线程。
-   *
-   * <p>用于断言人工输入的接受只推进目标 Thread，祖先链的递归投影与 Work 不被改写。
-   */
-  static Long seedWaitingChildrenParent(InMemoryBuiltinHarnessStore store) {
+  /** 独立 Session、head 停在 ROOT 且没有本地需求的父线程；是否等待由直接 Join 决定。 */
+  static Long seedIdleParent(InMemoryBuiltinHarnessStore store) {
     return store.transaction(
         tx -> {
           Long sessionId = tx.nextId();

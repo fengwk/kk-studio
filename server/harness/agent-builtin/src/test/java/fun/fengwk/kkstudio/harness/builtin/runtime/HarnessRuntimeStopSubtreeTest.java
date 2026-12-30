@@ -541,6 +541,14 @@ class HarnessRuntimeStopSubtreeTest {
         createChildThread(root.threadId(), root.threadId(), root.sessionId(), root.rootEntryId());
     Long joinId = id(1008);
     Long modelId = seedCommittedChildFinal(root, child, joinId);
+    HarnessRuntimeTestSupport.seedThreadWork(store, child);
+    HarnessRuntimeTestSupport.seedModelWork(store, modelId);
+    WorkTarget childWork = new WorkTarget(WorkTargetType.THREAD, child);
+    WorkTarget modelWork = new WorkTarget(BuiltinWorkType.MODEL, modelId);
+    WorkTarget parentWork = new WorkTarget(WorkTargetType.THREAD, root.threadId());
+    assertTrue(store.transaction(tx -> tx.work().find(childWork)).isPresent());
+    assertTrue(store.transaction(tx -> tx.work().find(modelWork)).isPresent());
+    assertTrue(store.transaction(tx -> tx.work().find(parentWork)).isEmpty());
 
     StopResult result =
         runtime.stopTurn(
@@ -570,19 +578,9 @@ class HarnessRuntimeStopSubtreeTest {
               return tx.commands().loadQueued(root.threadId()).isEmpty();
             }));
 
-    // 零遗留 Work：child THREAD、child MODEL 与父 THREAD 的 Work 全部删除。
-    assertNull(
-        store.transaction(
-            tx -> tx.work().find(new WorkTarget(WorkTargetType.THREAD, child)).orElse(null)));
-    assertNull(
-        store.transaction(
-            tx -> tx.work().find(new WorkTarget(BuiltinWorkType.MODEL, modelId)).orElse(null)));
-    assertNull(
-        store.transaction(
-            tx ->
-                tx.work()
-                    .find(new WorkTarget(WorkTargetType.THREAD, root.threadId()))
-                    .orElse(null)));
+    assertTrue(store.transaction(tx -> tx.work().find(childWork)).isEmpty());
+    assertTrue(store.transaction(tx -> tx.work().find(modelWork)).isEmpty());
+    assertTrue(store.transaction(tx -> tx.work().find(parentWork)).isEmpty());
   }
 
   private List<Entry> notifications(Long threadId) {

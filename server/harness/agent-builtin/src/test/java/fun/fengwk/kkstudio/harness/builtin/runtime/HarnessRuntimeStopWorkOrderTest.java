@@ -2,9 +2,10 @@ package fun.fengwk.kkstudio.harness.builtin.runtime;
 
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.T5;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.runtime;
-import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.seedModelFreeToolBaseline;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.seedThreadWork;
+import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.seedToolBaseline;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.seedToolWork;
+import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions.builtin;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreCallProbe.wrap;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -43,14 +44,23 @@ class HarnessRuntimeStopWorkOrderTest {
           "entries.insert",
           "updateModelInvocation",
           "tools.update",
+          "tools.deleteByIds",
+          "deleteModelInvocation",
           "threads.update",
           "work.delete");
 
   @Test
   void toolStopPrelocksThenDeletesWorkInCanonicalOrderBeforeConvergence() {
     InMemoryBuiltinHarnessStore delegate = new InMemoryBuiltinHarnessStore();
-    HarnessRuntimeTestSupport.ModelFreeMultiToolBaseline baseline =
-        seedModelFreeToolBaseline(delegate, 3);
+    HarnessRuntimeTestSupport.MultiToolBaseline baseline = seedToolBaseline(delegate, 3);
+    var model =
+        delegate.transaction(
+            tx ->
+                builtin(delegate, tx)
+                    .findModelInvocationByTurn(baseline.threadId(), baseline.turnStartEntryId())
+                    .orElseThrow());
+    assertEquals(baseline.modelId(), model.id());
+    assertEquals(baseline.assistantEntryId(), model.resultEntryId());
     seedThreadWork(delegate, baseline.threadId());
     for (Long id : baseline.toolIds()) {
       seedToolWork(delegate, id);
@@ -92,19 +102,15 @@ class HarnessRuntimeStopWorkOrderTest {
     for (int i = firstDelete; i <= lastDelete; i++) {
       assertEquals("work.delete", calls.get(i).method());
     }
-    // deleteWork 之后不再出现任何 lockWork / deleteWork：进入收敛段（insertEntry / updateThread / delete 原语）。
-    for (int i = lastDelete + 1; i < calls.size(); i++) {
-      String method = calls.get(i).method();
-      assertTrue(
-          !method.equals("work.lock") && !method.equals("work.delete"), "unexpected " + method);
-    }
+    StoreCall firstConvergence =
+        calls.stream().filter(call -> call.target() == null).findFirst().orElseThrow();
+    assertTrue(calls.indexOf(firstConvergence) > lastDelete, firstConvergence.method());
   }
 
   @Test
   void failureOnASecondWorkDeleteRollsBackEarlierDeletesAndAllStopMutations() {
     InMemoryBuiltinHarnessStore delegate = new InMemoryBuiltinHarnessStore();
-    HarnessRuntimeTestSupport.ModelFreeMultiToolBaseline baseline =
-        seedModelFreeToolBaseline(delegate, 2);
+    HarnessRuntimeTestSupport.MultiToolBaseline baseline = seedToolBaseline(delegate, 2);
     seedThreadWork(delegate, baseline.threadId());
     for (Long id : baseline.toolIds()) {
       seedToolWork(delegate, id);

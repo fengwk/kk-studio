@@ -16,9 +16,9 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupp
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.parkForInput;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.responseWithToolCall;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.seedAskUserBaseline;
+import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.seedIdleParent;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.seedThreadAt;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.seedToolBaseline;
-import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.seedWaitingChildrenParent;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.setWaitingApproval;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.succeedTool;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.turnStartEntry;
@@ -35,6 +35,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.JsonNode;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
@@ -44,6 +46,7 @@ import fun.fengwk.kkstudio.common.result.JsonResultContent;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.ToolInputAcceptance;
 import fun.fengwk.kkstudio.harness.api.TurnToolInputSubmissionCommand;
+import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
@@ -57,6 +60,8 @@ import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.interaction.PendingInteraction;
+import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
+import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
@@ -65,6 +70,7 @@ import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInputReceipt;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
@@ -73,6 +79,7 @@ import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
 import fun.fengwk.kkstudio.harness.builtin.store.testing.InMemoryBuiltinHarnessStore;
+import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
@@ -102,7 +109,7 @@ import java.util.concurrent.TimeUnit;
  *
  * <p>测试意图按安全边界分组：（1）接受必须在同一短事务内写入结果、回执与 Thread 推进，答案按冻结问卷规范化；（2）同一提交身份 + 同一答案 是幂等
  * replay（不重复推进、不追加第二条结果），不同提交身份或不同答案是 mismatch；（3）非法答案只拒绝、绝不落库、且错误信息不回显提交值； （4）非等待目标（READY / 审批中 /
- * Stop 后 CANCELLED / 非本 Thread）一律不适用——问答与审批互不代替；（5）子树中的子 Thread 等待人工输入时，接受只推进子 Thread，祖先链的递归生命周期与
+ * Stop 后 CANCELLED / 非本 Thread）一律不适用——问答与审批互不代替；（5）子树中的子 Thread 等待人工输入时，接受只推进子 Thread，父线程的运行状态与
  * durable 事实保持不动； （6）清理与损坏边界：物化后按原 Thread 精确 replay，跨 Thread 不适用，执行型结果不是回答，冻结问卷损坏时 fail closed。
  */
 class HarnessRuntimeToolInputTest {
@@ -1089,18 +1096,58 @@ class HarnessRuntimeToolInputTest {
   }
 
   /**
-   * 子 Thread 等待人工输入：接受回答只推进该子 Thread（version +1、登记自己的 THREAD Work、等待投影消失）， 祖先链的递归生命周期与 durable
+   * 子 Thread 等待人工输入：接受回答只推进该子 Thread（version +1、登记自己的 THREAD Work、等待投影消失）， 父线程的运行状态与 durable
    * 事实不被接受路径改写——父线程既不推进也不登记 Work，绝不被误判为可交付。
    */
-  @Test
-  void childThreadAskUserAcceptanceLeavesRecursiveAncestorsWaitingChildren() {
-    Long parentId = seedWaitingChildrenParent(store);
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void childThreadAskUserAcceptancePreservesParentState(boolean notifyParent) {
+    Long parentId = seedIdleParent(store);
     ToolBaseline child =
         seedAskUserBaseline(
             store, parentId, ThreadExecutionControl.RUNNABLE, ASK_USER_QUESTIONNAIRE);
+    store.transaction(
+        tx -> {
+          var thread = tx.threads().lock(child.threadId()).orElseThrow();
+          tx.threads().update(thread.reserveCommandSequences(1, T2));
+          var payload = HarnessRuntimeTestSupport.userMessagePayload("delegated-task");
+          var source =
+              new ThreadCommand(
+                  child.threadId(),
+                  1L,
+                  payload,
+                  TestIds.key(40),
+                  ThreadCommandPayloadJsonCodec.requestHash(payload),
+                  null,
+                  null,
+                  null,
+                  T2);
+          tx.commands().insert(List.of(source));
+          tx.commands().update(List.of(source.markApplied(child.turnStartEntryId())));
+          if (notifyParent) {
+            tx.joins()
+                .insert(
+                    new ThreadJoin(
+                        tx.nextId(),
+                        parentId,
+                        child.threadId(),
+                        1L,
+                        null,
+                        null,
+                        null,
+                        T2,
+                        T2,
+                        JoinDelivery.NOTIFY_PARENT,
+                        "Agent task",
+                        null));
+          }
+          return null;
+        });
     parkForInput(store, child, T3);
-
-    // 前置：等待投影携带子线程自己的 Session/Thread 坐标，父线程处于递归等待且没有本地 Work。
+    long childVersion = threadVersion(child.threadId());
+    ThreadRuntimeStatus expected =
+        notifyParent ? ThreadRuntimeStatus.WAITING : ThreadRuntimeStatus.IDLE;
+    assertEquals(expected, runtime.getThreadTree(parentId).getFirst().status());
     PendingInteraction pending = pendingInteraction(child.toolId());
     assertEquals(child.threadId(), pending.threadId());
     assertEquals(child.sessionId(), pending.sessionId());
@@ -1124,10 +1171,10 @@ class HarnessRuntimeToolInputTest {
     assertEquals(child.threadId(), accepted.threadId());
     assertEquals(key(31), accepted.receipt().submissionId());
     // 子线程只推进一次且仍为 ACTIVE（结果物化 Work 尚未执行），THREAD Work 指向子线程自己。
-    assertEquals(3L, threadVersion(child.threadId()));
+    assertEquals(childVersion + 1, threadVersion(child.threadId()));
     assertEquals(ThreadExecutionControl.RUNNABLE, threadStatus(child.threadId()));
     assertEquals(1L, threadWork(child.threadId()).orElseThrow().wakeVersion());
-    // 祖先链不被输入接受改写：version / 递归状态 / Work 全部保持提交前的形状。
+    assertEquals(expected, runtime.getThreadTree(parentId).getFirst().status());
     assertEquals(parentVersion, threadVersion(parentId));
     assertEquals(ThreadExecutionControl.RUNNABLE, threadStatus(parentId));
     assertTrue(threadWork(parentId).isEmpty());
