@@ -2,13 +2,22 @@ package fun.fengwk.kkstudio.ide.view;
 
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseAccess;
@@ -85,7 +94,7 @@ class IdeLeaseCoordinatorTest {
   }
 
   @Test
-  void authorizationLossRevokesTheExactBindingGrant() {
+  void overlappingReviewsSendOnlyOneRevocationForTheDeniedBinding() {
     Fixture fixture = new Fixture();
     IdeBrowserUseAccess.Proof proof =
         new IdeBrowserUseAccess.Proof(ENV, VIEW, BROWSER_SESSION, USER, 7L);
@@ -94,11 +103,76 @@ class IdeLeaseCoordinatorTest {
             Optional.of(
                 new IdeBrowserUseAccess.Proofs(USER, PUBLIC_KEY, LOGIN_SESSION, List.of(proof))));
     when(fixture.access.canUseEnv(USER, ENV.value(), CHAT_SPACE)).thenReturn(false);
+    doAnswer(
+            invocation -> {
+              fixture.coordinator.onEnvironmentReady(ENV);
+              return null;
+            })
+        .doNothing()
+        .when(fixture.views)
+        .revokeAccess(DAEMON, fixture.view);
 
     fixture.coordinator.onEnvironmentReady(ENV);
 
     verify(fixture.views).revokeAccess(DAEMON, fixture.view);
     verify(fixture.ideDataGrants, never()).issue(DAEMON, USER, LOGIN_SESSION, VIEW, 7L, PUBLIC_KEY);
+  }
+
+  @Test
+  @ExtendWith(OutputCaptureExtension.class)
+  void failedGrantRevocationIsReportedAndDoesNotSkipTheNextView(CapturedOutput output) {
+    Fixture fixture = new Fixture();
+    UUID closingViewId = new UUID(0L, 1L);
+    View closingView =
+        new View(
+            closingViewId,
+            BROWSER_SESSION,
+            EVENT_NODE,
+            CONNECTION,
+            CLAIM,
+            5L,
+            "/work",
+            "/workspaces/closing.code-workspace",
+            IdeViewState.CLOSING,
+            true,
+            false,
+            CHAT_SPACE);
+    when(fixture.views.leaseSnapshot(DAEMON))
+        .thenReturn(new Snapshot(1L, List.of(closingView, fixture.view)));
+    doThrow(DomainException.unavailable("IDE_GRANT_UNAVAILABLE", "grant revoke failed"))
+        .when(fixture.ideDataGrants)
+        .revokeView(DAEMON, closingViewId, 5L);
+
+    fixture.coordinator.onEnvironmentReady(ENV);
+
+    verify(fixture.ideDataGrants).revokeView(DAEMON, closingViewId, 5L);
+    verify(fixture.ideDataGrants).markHolderAbsent(DAEMON, VIEW, 7L);
+    assertTrue(
+        output
+            .getAll()
+            .contains(
+                "IDE access revocation failed for environment " + ENV + " view " + closingViewId));
+    assertTrue(output.getAll().contains("grant revoke failed"));
+  }
+
+  @Test
+  void environmentLookupFailureDoesNotSkipTheNextReadyEnvironment() {
+    Fixture fixture = new Fixture();
+    EnvironmentId failingEnv = EnvironmentId.of(1L);
+    var failingDaemon = new DaemonConnectionIdentity(failingEnv, "other-daemon");
+    when(fixture.transport.readyIdeIdentities()).thenReturn(List.of(failingDaemon, DAEMON));
+    when(fixture.transport.connectionIdentity(failingEnv))
+        .thenThrow(new IllegalStateException("route lookup failed"));
+    fixture.coordinator.start();
+    try {
+      var resync = ArgumentCaptor.forClass(Runnable.class);
+      verify(fixture.notifications).subscribe(eq("chat_space_access"), any(), resync.capture());
+      resync.getValue().run();
+    } finally {
+      fixture.coordinator.stop();
+    }
+
+    verify(fixture.ideDataGrants).markHolderAbsent(DAEMON, VIEW, 7L);
   }
 
   @Test

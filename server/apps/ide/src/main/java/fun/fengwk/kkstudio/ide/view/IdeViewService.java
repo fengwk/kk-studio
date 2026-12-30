@@ -630,8 +630,14 @@ public class IdeViewService {
 
   void revokeAccess(DaemonConnectionIdentity identity, IdeViewSnapshotStore.View view) {
     snapshotBoundary.requireCurrentGeneration(identity);
-    ideDataGrants.revokeView(identity, view.viewId(), view.bindingEpoch());
     revokeExactBinding(identity, view.viewId(), view.bindingEpoch());
+    RuntimeException grantFailure = null;
+    try {
+      ideDataGrants.revokeView(identity, view.viewId(), view.bindingEpoch());
+    } catch (RuntimeException error) {
+      grantFailure = error;
+    }
+    // The Daemon must fence the binding even if grant removal was not acknowledged.
     var command =
         IdeCommand.newBuilder()
             .setAction(IdeAction.REVOKE_VIEW_ACCESS)
@@ -640,7 +646,17 @@ public class IdeViewService {
             .setBindingEpoch(view.bindingEpoch())
             .setExpectedDaemonInstanceId(identity.daemonInstanceId())
             .build();
-    acceptLifecycleResult(identity, caller.callConfirmed(identity.environmentId(), command));
+    try {
+      acceptLifecycleResult(identity, caller.callConfirmed(identity.environmentId(), command));
+    } catch (RuntimeException error) {
+      if (grantFailure == null) {
+        throw error;
+      }
+      grantFailure.addSuppressed(error);
+    }
+    if (grantFailure != null) {
+      throw grantFailure;
+    }
   }
 
   private void acceptLifecycleResult(DaemonConnectionIdentity identity, IdeCall result) {

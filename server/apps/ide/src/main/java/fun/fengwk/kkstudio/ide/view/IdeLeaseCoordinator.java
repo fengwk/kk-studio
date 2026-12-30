@@ -149,25 +149,26 @@ public final class IdeLeaseCoordinator {
       return;
     }
     for (DaemonConnectionIdentity identity : identities) {
-      reviewEnvironment(identity);
+      try {
+        reviewEnvironment(identity);
+      } catch (RuntimeException error) {
+        log.warn("IDE access recheck failed for environment {}", identity.environmentId(), error);
+      }
     }
   }
 
   private void reviewEnvironment(DaemonConnectionIdentity identity) {
-    Snapshot snapshot = pullSnapshot(identity.environmentId(), identity, "access recheck");
-    if (snapshot == null) {
+    if (!isCurrent(identity)) {
       return;
     }
+    Snapshot snapshot = ideViewService.leaseSnapshot(identity);
     for (View view : snapshot.views()) {
-      if (view.state() != IdeViewState.OPEN || view.bindingReleased()) {
-        ideDataGrants.revokeView(identity, view.viewId(), view.bindingEpoch());
-        continue;
-      }
-      if (!isCurrentOpenBinding(identity, view)) {
-        continue;
-      }
       try {
-        reviewBinding(identity, view);
+        if (view.state() != IdeViewState.OPEN || view.bindingReleased()) {
+          revokeExact(identity, view);
+        } else if (isCurrentOpenBinding(identity, view)) {
+          reviewBinding(identity, view);
+        }
       } catch (RuntimeException error) {
         log.warn(
             "IDE access recheck failed for environment {} view {}",
@@ -175,19 +176,6 @@ public final class IdeLeaseCoordinator {
             view.viewId(),
             error);
       }
-    }
-  }
-
-  private Snapshot pullSnapshot(
-      EnvironmentId environmentId, DaemonConnectionIdentity identity, String reason) {
-    if (!isCurrent(identity)) {
-      return null;
-    }
-    try {
-      return ideViewService.leaseSnapshot(identity);
-    } catch (RuntimeException error) {
-      log.warn("IDE snapshot failed for environment {} during {}", environmentId, reason, error);
-      return null;
     }
   }
 
@@ -228,7 +216,7 @@ public final class IdeLeaseCoordinator {
           error);
       return;
     }
-    if (!authorized && isCurrentOpenBinding(identity, view)) {
+    if (!authorized) {
       revokeExact(identity, view);
       return;
     }
@@ -255,7 +243,9 @@ public final class IdeLeaseCoordinator {
       return;
     }
     try {
-      if (isCurrentOpenBinding(identity, view)) {
+      if (view.state() != IdeViewState.OPEN || view.bindingReleased()) {
+        ideDataGrants.revokeView(identity, view.viewId(), view.bindingEpoch());
+      } else if (isCurrentOpenBinding(identity, view)) {
         ideViewService.revokeAccess(identity, view);
       }
     } catch (RuntimeException error) {
