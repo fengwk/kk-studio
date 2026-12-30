@@ -2,36 +2,33 @@
 
 在工作台打开 IDE 时，浏览器显示的是执行环境里运行的 code-server。空间中每个 IDE 窗格对应一个独立的 VS Code Workbench，由 Environment Daemon 为其视图维护独立的 `.code-workspace`。同一浏览器标签页可以有多个视图，也可在新标签页直接打开一个新视图；打开同一目录时它们访问的是同一批宿主文件。Server 的 [IDE 模块](../../../server/apps/ide/pom.xml) 负责核验使用权，把请求送到正确的环境和视图。
 
+切换目录和保存文件分别由谁完成？箭头表示请求交给谁处理。Owner 是持有目标环境在线连接的 Server 节点。
+
 ```mermaid
 ---
-title: IDE 请求与数据路径
+title: 视图分工
 ---
 flowchart TD
-  Page["Studio 主站页面"]
-  Frame["IDE iframe<br>独立 Origin"]
-  Gateway["独立源网关<br>apps/ide"]
-  Static["Server 本地直出<br>ide-static/ 静态文件"]:::ok
-  Owner["Studio Owner"]
-  Daemon["Daemon · ide"]
-  CS["code-server<br>127.0.0.1"]
-
-  Page -- "/api/ide · ide-use" --> Owner
-  Frame -- "/ide-static · /ide/**" --> Gateway
-  Gateway -- "/ide-static/**" --> Static
-  Gateway -- "ide-http" --> Owner
-  Owner <-- "控制 · Grant · ide-http" --> Daemon
-  Frame <-->|MessagePort| Page
-  Page == "ide-data（P2P / 中继）" ==> Daemon
-  Daemon <-- "HTTP / WS" --> CS
+  Frame["编辑器页面"] -->|页面请求| Gateway["独立源网关"]
+  Frame -->|消息端口| Page["主站页面"]
+  Gateway -->|动态请求| Owner["Server · Owner"]
+  Page -->|开窗与控制| Owner
+  Owner -->|命令与授权| D["环境 Daemon"]
+  Page -->|实时数据| D
+  D -->|窗口管理| CS["code-server"]
+  D -->|切换目录| Ext["工作台扩展"]
+  D -->|草稿与保存| Store["共享文档存储"]
 ```
 
 ## 三类流量分工与独立源网关
 
-图中的 Owner 指持有目标环境在线连接的 Server 节点。主站通过 Server 发起开窗、切目录等控制命令，控制连接不走 P2P。编辑器通过独立站点（IDE Origin）嵌入主站，加载和使用时有三条路径：
+[扩展](../../../environment/ide-extension/host-actions.cjs)操作编辑器标签和工作区根目录；[Daemon](../../../environment/internal/ide/document_service.go)核验文档连接，管理共享草稿和保存。即使浏览器能直连 Daemon，开窗、切目录等控制命令仍经过 Server。
 
-- **核心静态文件**（`/ide-static/{version}/lib/vscode/**`）：随 Server 打包，任意节点可直接返回，一年内按版本缓存，无需访问宿主机。
+编辑器通过独立站点（IDE Origin）嵌入主站，加载和使用时有三条路径：
+
+- **核心静态文件**（`/ide-static/{version}/lib/vscode/**`）：随 [Server 打包](../../../server/web/pom.xml)，任意节点可直接返回，一年内按版本缓存，无需访问宿主机。
 - **入口页和动态请求**（`/ide/{envId}/{viewId}/**`）：非 Owner 网关经 `ide-http` 转给 Owner。Owner 处理票据兑换和会话续期，核验视图 Cookie 与访问权后才通过 Daemon 访问本机 code-server。Server 通过 `IdeStreamOpen` 指定 `staticBase`，Daemon 将静态路径 `/ide-static/{version}` 注入入口页。
-- **编辑器实时数据**（`ide-data`）：文件读写、终端、语言服务和扩展通信经 `MessagePort` 在 iframe 与主站页面间传递。主站页面与 Daemon 先通过 Server 中继，再尝试 P2P；直连不可用时仍可中继。
+- **编辑器实时数据**（`ide-data`）：文件读写、终端、语言服务和扩展通信经 `MessagePort` 在 iframe 与主站页面间传递。主站页面与 Daemon 先通过 Server 中继，再尝试点对点直连（P2P）；直连不可用时仍可中继。
 
 ## 视图控制、权威快照与安全回收
 
