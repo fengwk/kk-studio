@@ -457,14 +457,6 @@ export const settingsCatalog = {
     'en-US': 'Pending Application',
     'zh-CN': '待应用',
   },
-  'plugins.capabilities': {
-    'en-US': 'Active Capabilities',
-    'zh-CN': '生效能力',
-  },
-  'plugins.capabilities.none': {
-    'en-US': 'None',
-    'zh-CN': '无',
-  },
   'plugins.connectionCheck': {
     'en-US': 'Check Connection',
     'zh-CN': '检查连接',

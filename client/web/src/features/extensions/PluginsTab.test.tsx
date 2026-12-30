@@ -118,7 +118,7 @@ describe('PluginsTab', () => {
     )
   }
 
-  it('renders installed plugin list with safe fields, active capabilities, and no secrets', async () => {
+  it('renders plugin status and management actions without a preloaded tool list or secrets', async () => {
     vi.mocked(client.listPlugins).mockResolvedValue([
       samplePlugin({
         status: 'CONNECTED',
@@ -135,11 +135,12 @@ describe('PluginsTab', () => {
       expect(screen.getByText('minimax-mavis')).toBeInTheDocument()
       expect(screen.getByText('v1.0.0')).toBeInTheDocument()
       expect(screen.getByText('CN')).toBeInTheDocument()
-      // Active capabilities rendered
-      expect(screen.getByText('mavis_web_search, mavis_extract_web')).toBeInTheDocument()
       // Epoch & revision coordinates rendered (desired and applied)
       expect(screen.queryByText('v1')).not.toBeInTheDocument()
     })
+
+    expect(screen.getByRole('button', { name: '配置 MiniMax Mavis' })).toBeEnabled()
+    expect(screen.queryByText(/mavis_web_search|mavis_extract_web/)).not.toBeInTheDocument()
 
     // Confirm no secret tokens exist in document
     expect(screen.queryByText(/token/i)).not.toHaveTextContent(/secret|bearer|key_val/i)

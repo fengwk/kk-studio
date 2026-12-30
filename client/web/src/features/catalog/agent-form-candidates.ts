@@ -23,7 +23,7 @@ export interface AgentCapabilityCandidates {
 
 /**
  * 计算 Agent 表单的 tool 与 subagent 候选：
- * - tools 取固定内置工具目录中的可选择工具；
+ * - tools 取模型可直接调用的工具目录，不合并 MCP 服务；
  * - subagents 按分组列出传入的可用 Agent，保留当前 Agent 与重名冲突项并在 issue 中标记原因。
  */
 export function agentCapabilityCandidates(input: {

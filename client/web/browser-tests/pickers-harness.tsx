@@ -16,7 +16,7 @@ setLocale('en-US')
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
 const tools: ToolCatalogEntryDTO[] = [
   { name: 'read', description: 'Read workspace files' },
-  { name: 'web_search', description: 'Search the web' },
+  { name: 'grep', description: 'Search workspace file contents' },
 ]
 export function PickerHarness() {
   const [agent, setAgent] = useState({ ...emptyAgentDraft(), name: 'fixture-agent', model: 'main', skillIds: [SKILL_IDS.review as string] })

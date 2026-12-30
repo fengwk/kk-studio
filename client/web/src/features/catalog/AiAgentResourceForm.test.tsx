@@ -11,7 +11,7 @@ import type { AgentDraft } from '@/features/catalog/ai-console-types'
 import type { EnvironmentDTO, ModelDTO, ToolCatalogEntryDTO } from '@/shared/api/generated/contracts'
 import { setLocale } from '@/shared/i18n'
 import { SKILL_IDS, testSkillRepository } from '@/test-support/skill-fixtures'
-import { testEnvironment } from '@/test-support/environment-test-fixtures'
+import { testDaemonConfig, testEnvironment } from '@/test-support/environment-test-fixtures'
 
 vi.mock('@/features/environment/local-resources', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/features/environment/local-resources')>(),
@@ -80,9 +80,17 @@ function Harness({ initial = emptyAgentDraft(model()), environments = [environme
 }
 
 describe('AgentForm flat catalog contract', () => {
-  it('switches between built-in and local controls and hides incompatible fields', async () => {
+  it('switches between built-in and local controls without adding an MCP picker for a configured environment', async () => {
     const user = userEvent.setup()
-    render(<Harness />)
+    const mcpEnvironment = {
+      ...environment,
+      daemonConfig: testDaemonConfig({ mcpServers: {
+        docs: { type: 'http', url: 'https://mcp.example.com/mcp', enabled: true, includeTools: [], excludeTools: [] },
+      } }),
+    }
+    render(<Harness environments={[mcpEnvironment]} />)
+    expect(screen.getByRole('group', { name: '工具' })).toBeInTheDocument()
+    expect(screen.queryByText(/MCP/i)).not.toBeInTheDocument()
     expect(screen.queryByRole('textbox', { name: '运行时模型' })).not.toBeInTheDocument()
     expect(screen.queryByRole('textbox', { name: '启动参数' })).not.toBeInTheDocument()
 
@@ -102,6 +110,8 @@ describe('AgentForm flat catalog contract', () => {
     expect(screen.getByRole('textbox', { name: '运行时模型' })).toHaveValue('runtime-model')
     expect(screen.getByRole('textbox', { name: '启动参数' })).toHaveValue('--safe\n--quiet')
     expect(screen.queryByRole('button', { name: '默认模型' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: '工具' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/MCP/i)).not.toBeInTheDocument()
     expect(screen.queryByLabelText('系统提示词')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('原生 Agent')).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '运行时' }))
@@ -383,12 +393,15 @@ describe('AgentForm flat catalog contract', () => {
     expect(screen.getByRole('option', { name: '不设置默认模型' })).toBeInTheDocument()
   })
 
-  it('shows only active Agent candidates and stores UUIDs for subagents', async () => {
+  it('stores direct tool names and subagent IDs in separate selections', async () => {
     const user = userEvent.setup()
-    render(<Harness />)
+    const onDraft = vi.fn<(draft: AgentDraft) => void>()
+    render(<Harness onDraft={onDraft} />)
     await user.click(screen.getByRole('checkbox', { name: /read/ }))
     expect(screen.getByRole('checkbox', { name: /read/ })).toBeChecked()
     expect(screen.getByRole('group', { name: /子 Agent/ })).toBeInTheDocument()
-    expect(screen.getByRole('checkbox', { name: /helper/ })).toBeInTheDocument()
+    await user.click(screen.getByRole('checkbox', { name: /helper/ }))
+    expect(screen.getByRole('checkbox', { name: /helper/ })).toBeChecked()
+    expect(onDraft.mock.lastCall![0]).toMatchObject({ tools: ['read'], subagentIds: [agentId] })
   })
 })
