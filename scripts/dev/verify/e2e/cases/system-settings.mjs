@@ -263,15 +263,15 @@ registerCase({
           JSON.stringify(latest.aiRuntime.modelHttpRetryStatusCodes) ===
             JSON.stringify(originalRetryCodes) &&
           (latest.backendNetwork.proxyUrl ?? null) === (originalNetwork.proxyUrl ?? null) &&
-          latest.backendNetwork.noProxyHosts === originalNetwork.noProxyHosts &&
-          latest.backendNetwork.allowedPrivateDestinations === originalNetwork.allowedPrivateDestinations
+          latest.backendNetwork.noProxyHosts === originalNetwork.noProxyHosts
         ) {
           break
         }
         const restore = updateBody(structuredClone(latest))
         restore.aiRuntime.retryBaseDelayMillis = original
         restore.aiRuntime.modelHttpRetryStatusCodes = originalRetryCodes
-        restore.backendNetwork = originalNetwork
+        restore.backendNetwork.proxyUrl = originalNetwork.proxyUrl
+        restore.backendNetwork.noProxyHosts = originalNetwork.noProxyHosts
         try {
           await ctx.call('PUT', '/api/platform/settings', restore)
           break
@@ -303,8 +303,7 @@ registerCase({
       )
       assert(
         (restored.backendNetwork.proxyUrl ?? null) === (originalNetwork.proxyUrl ?? null) &&
-          restored.backendNetwork.noProxyHosts === originalNetwork.noProxyHosts &&
-          restored.backendNetwork.allowedPrivateDestinations === originalNetwork.allowedPrivateDestinations,
+          restored.backendNetwork.noProxyHosts === originalNetwork.noProxyHosts,
         'SystemSettings backendNetwork restore retries exhausted',
       )
     }

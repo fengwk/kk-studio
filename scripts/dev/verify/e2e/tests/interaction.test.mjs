@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { collectInteractions } from '../cases/interaction.mjs'
+import { once } from 'node:events'
+import { connect } from 'node:net'
+import { AskUserMock, collectInteractions } from '../cases/interaction.mjs'
 
 const input = {
   type: 'INPUT', toolInvocationId: '9007199254740993', toolName: 'ask_user',
@@ -41,3 +43,28 @@ test('interaction INPUT retains its strict fields and canonical positive invocat
   await assert.rejects(run({ ...input, approval: {} }), /fields must be/)
   await assert.rejects(run({ ...input, toolInvocationId: 9007199254740992 }), /canonical non-negative decimal/)
 })
+
+for (const mode of ['invalid JSON', 'truncated stream']) {
+  test(`ask_user contains ${mode} and accepts the next request`, { timeout: 5000 }, async (t) => {
+    const mock = new AskUserMock({ marker: 'fixture', questionnaire: {} })
+    await mock.start()
+    t.after(() => mock.close())
+    const url = mock.baseUrl('/v1/chat/completions')
+    if (mode === 'invalid JSON') {
+      const response = await fetch(url, { method: 'POST', body: '{', signal: AbortSignal.timeout(2000) })
+      assert.equal(response.status, 400)
+      await response.text()
+    } else {
+      const received = once(mock.server, 'request')
+      const socket = connect(mock.server.address().port, '127.0.0.1')
+      socket.write('POST /v1/chat/completions HTTP/1.1\r\nHost: localhost\r\nContent-Length: 20\r\n\r\n{')
+      const [request] = await received
+      const closed = new Promise(resolve => request.once('close', resolve))
+      socket.destroy()
+      await closed
+    }
+    const response = await fetch(url, { method: 'POST', body: JSON.stringify({ messages: ['fixture'] }) })
+    assert.match(await response.text(), /ask_user/)
+    assert.match(mock.failure?.message ?? '', /ask_user mock/)
+  })
+}

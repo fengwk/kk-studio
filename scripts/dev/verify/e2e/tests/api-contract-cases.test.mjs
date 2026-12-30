@@ -109,6 +109,29 @@ test('settings contract accepts an empty existing HTTP retry list without mutati
   assert.equal(puts, 1, 'empty existing list must pass validation and reach the CAS update')
   assert.deepEqual(before.aiRuntime.modelHttpRetryStatusCodes, [])
 
+  // The first write commits but loses its response; another writer then changes only the allowlist.
+  let current = structuredClone(before)
+  const writes = []
+  await assert.rejects(getCase('settings.system_contract_cas').run({
+    async call(method, route, body) {
+      if (route.endsWith('/image-input')) return ctx.call(method, route)
+      if (method === 'GET') return { json: structuredClone(current) }
+      writes.push(body.expectedVersion)
+      current.backendNetwork = structuredClone(body.backendNetwork)
+      current.aiRuntime = structuredClone(body.aiRuntime)
+      if (writes.length === 1) {
+        current.version = '2'
+        current.backendNetwork.allowedPrivateDestinations = '127.0.0.2'
+        throw mutationError
+      }
+      current.version = '3'
+      return { json: current }
+    },
+  }), error => error === mutationError)
+  assert.deepEqual(writes, ['0', '2'])
+  assert.deepEqual(current.backendNetwork, { ...before.backendNetwork, allowedPrivateDestinations: '127.0.0.2' })
+  assert.deepEqual(current.aiRuntime, before.aiRuntime)
+
   // 精确字段契约在更新前拒绝顶层与 section 的未知成员。
   for (const invalid of [
     { ...before, unexpected: true },

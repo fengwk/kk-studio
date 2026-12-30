@@ -328,11 +328,20 @@ export function buildSummary(runId, args, results, startedAt, finishedAt, durati
   return { summary, report: `${lines.join('\n')}\n` }
 }
 
-function publishLatest(reportRoot, runDir) {
+export function publishLatest(runDir) {
+  const reportRoot = path.dirname(runDir)
   const latest = path.join(reportRoot, 'latest')
-  if (existsSync(latest)) rmSync(latest, { recursive: true, force: true })
-  cpSync(runDir, latest, { recursive: true })
-  return latest
+  // Never interleave two copies or publish a pointer belonging to a different writer.
+  const lock = path.join(reportRoot, '.publishing')
+  mkdirSync(lock)
+  try {
+    rmSync(latest, { recursive: true, force: true })
+    cpSync(runDir, latest, { recursive: true })
+    writeFileSync(path.join(reportRoot, 'LATEST_RUN.txt'), `${runDir}\n${path.join(latest, 'report.md')}\n`)
+    return latest
+  } finally {
+    rmSync(lock, { recursive: true })
+  }
 }
 
 function maybeCopyRuntimeLogs(runDir) {
@@ -658,17 +667,13 @@ async function main(argv) {
     finishedAt,
     runDurationMs,
   )
-  const latest = publishLatest(args.reportRoot, runDir)
-  // machine-friendly pointer for agents
-  writeFileSync(
-    path.join(args.reportRoot, 'LATEST_RUN.txt'),
-    `${runDir}\n${path.join(latest, 'report.md')}\n`,
-    'utf8',
-  )
+  const uiRunFile = process.env.E2E_UI_RUN_FILE
+  if (uiRunFile) writeFileSync(uiRunFile, runDir)
+  else publishLatest(runDir)
   if (!args.resultsOnly) {
     console.log(`Report: ${reportPath}`)
     console.log(`Summary: ${path.join(runDir, 'summary.json')}`)
-    console.log(`Latest: ${path.join(latest, 'report.md')}`)
+    if (!uiRunFile) console.log(`Latest: ${path.join(args.reportRoot, 'latest', 'report.md')}`)
   }
   return failed.length ? 1 : 0
 }
