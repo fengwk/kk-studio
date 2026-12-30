@@ -1,6 +1,7 @@
 package ide
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -64,17 +65,19 @@ func TestCanonicalDirectory(t *testing.T) {
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	link := filepath.Join(root, "link")
-	if err := os.Symlink(dir, link); err != nil {
-		t.Skipf("symlinks unavailable: %v", err)
-	}
 	want, err := CanonicalDirectory(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := CanonicalDirectory(link); err != nil || got != want {
-		t.Fatalf("CanonicalDirectory(%q) = %q, want %q, err %v", link, got, want, err)
-	}
+	t.Run("symlink", func(t *testing.T) {
+		link := filepath.Join(root, "link")
+		if err := os.Symlink(dir, link); err != nil {
+			t.Skipf("symlinks unavailable: %v", err)
+		}
+		if got, err := CanonicalDirectory(link); err != nil || got != want {
+			t.Fatalf("CanonicalDirectory(%q) = %q, want %q, err %v", link, got, want, err)
+		}
+	})
 	if _, err := CanonicalDirectory("relative"); err == nil {
 		t.Fatal("relative path accepted")
 	}
@@ -502,26 +505,65 @@ func TestDurableRecoveryRestoresLeftoverPrior(t *testing.T) {
 	cfg := config.DaemonConfig{DataDir: t.TempDir()}
 	viewID := "123e4567-e89b-12d3-a456-426614174002"
 	failed := durableBackup(cfg, viewID, "only-copy")
-	if _, err := writeDurableRecoveryBackup(cfg, failed, 4096); err != nil {
+	quota, err := writeDurableRecoveryBackup(cfg, failed, 4096)
+	if err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(recoveryDirectory(cfg), viewID+".json")
 	if err := os.Rename(path, recoveryPriorPath(path)); err != nil {
 		t.Fatal(err)
 	}
-	replacement := durableBackup(cfg, viewID, "replacement")
+	// The new payload is exactly as large as the only copy left on disk.
+	replacement := durableBackup(cfg, viewID, "new-draft")
 	if _, err := WriteRecoveryBackup(cfg, replacement, 4096); err == nil {
 		t.Fatal("best-effort write bypassed prior reconciliation")
 	}
-	if _, err := writeDurableRecoveryBackup(cfg, replacement, 4096); err != nil {
-		t.Fatal(err)
+	other := durableBackup(cfg, "123e4567-e89b-12d3-a456-426614174003", "new-draft")
+	if _, err := writeDurableRecoveryBackup(cfg, other, quota); err == nil || err.Error() != "recovery data quota is exhausted" {
+		t.Fatalf("other view ignored prior: %v", err)
+	}
+	if n, err := writeDurableRecoveryBackup(cfg, replacement, quota); err != nil || n != quota {
+		t.Fatalf("replacement wrote %d, want %d: %v", n, quota, err)
 	}
 	if _, err := os.Lstat(recoveryPriorPath(path)); !os.IsNotExist(err) {
 		t.Fatalf("publication left a prior link: %v", err)
 	}
-	got, err := ReadRecoveryBackup(cfg, viewID, 4096)
-	if err != nil || got == nil || got.Documents[0].Text != "replacement" {
+	got, err := ReadRecoveryBackup(cfg, viewID, quota)
+	if err != nil || got == nil || got.Documents[0].Text != "new-draft" {
 		t.Fatalf("read backup = %#v, %v", got, err)
+	}
+}
+
+func TestDurableRecoveryCountsAmbiguousPrior(t *testing.T) {
+	if !recoveryDirectorySyncSupported {
+		t.Skip("durable recovery publication is unsupported on this platform")
+	}
+	cfg := config.DaemonConfig{DataDir: t.TempDir()}
+	viewID := "123e4567-e89b-12d3-a456-426614174002"
+	backup := durableBackup(cfg, viewID, "current")
+	n, err := writeDurableRecoveryBackup(cfg, backup, 4096)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, err := recoveryPath(cfg, viewID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prior, err := json.Marshal(durableBackup(cfg, viewID, "earlier"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(recoveryPriorPath(path), prior, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := writeDurableRecoveryBackup(cfg, backup, n); err == nil || err.Error() != "recovery data quota is exhausted" {
+		t.Fatalf("ambiguous prior not counted: %v", err)
+	}
+	if _, err := writeDurableRecoveryBackup(cfg, backup, 4096); err == nil || err.Error() != "recovery backup is unavailable" {
+		t.Fatalf("ambiguous prior not rejected: %v", err)
+	}
+	if got, err := ReadPriorRecoveryBackup(cfg, viewID, 4096); err != nil || got == nil || got.Documents[0].Text != "earlier" {
+		t.Fatalf("prior after refused publication = %#v, %v", got, err)
 	}
 }
 

@@ -255,6 +255,12 @@ func writeRecoveryBackup(config config.DaemonConfig, backup RecoveryBackup, quot
 			if err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return 0, &RecoveryQuotaError{message: "recovery quota could not be measured: UNKNOWN"}
 			}
+			if syncDir != nil && priorID == backup.ViewID && entry.Type().IsRegular() && errors.Is(err, fs.ErrNotExist) {
+				// Durable publication restores this prior before replacing it. A dangling link is not absent.
+				if _, pathErr := os.Lstat(path); errors.Is(pathErr, fs.ErrNotExist) {
+					continue
+				}
+			}
 			if os.SameFile(info, canonical) {
 				continue // The rollback link and the canonical record share the same data.
 			}
