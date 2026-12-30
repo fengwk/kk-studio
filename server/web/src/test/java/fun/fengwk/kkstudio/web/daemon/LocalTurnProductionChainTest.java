@@ -139,6 +139,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
   @Autowired private InMemoryS3StorageService s3Storage;
   @Autowired private SessionBlobRefManager sessionBlobRefs;
   @Autowired private PlatformTransactionManager transactions;
+  @Autowired private CountDownLatch finishSharedHistory;
   @Autowired private RelayConnections relayConnections;
   @Autowired private CopyRelayHooks hooks;
   @Autowired private SkillRelay skills;
@@ -853,15 +854,8 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
       Files.delete(cwd.resolve("fixture-expect-handoff"));
       var builtinAgent = createBuiltinAgent(agent);
       String builtin = builtinAgent.required("id").asString();
-      startAtHead(thread, builtin);
-      await(
-          () ->
-              request(thread, null, null, 200).toString().contains("shared Local history only")
-                  ? Boolean.TRUE
-                  : null,
-          "Builtin read only shareable Local history");
-
-      String stopTurn = startAtHead(thread, agent);
+      String settledHead = runSharedHistoryTurn(thread, builtin, actor);
+      String stopTurn = start(thread, agent, settledHead);
       question(root.thread(), stopTurn);
       assertRevokedCopy(
           stopTurn,
@@ -1960,6 +1954,53 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
     assertEquals("CANCELLED", localTerminalStatus(runId));
   }
 
+  private String runSharedHistoryTurn(String thread, String builtin, Long actor) throws Exception {
+    JsonNode streaming;
+    try {
+      String control = startAtHead(thread, builtin);
+      // Shared text is visible before the provider finishes the turn.
+      streaming =
+          await(
+              () -> {
+                var snapshot = request(thread, null, null, 200);
+                return SHARED_HISTORY.equals(
+                        snapshot.at("/activeAssistantOutput/contents/0/text").asString(null))
+                    ? snapshot
+                    : null;
+              },
+              "Builtin streaming shared Local history");
+      assertEquals(control, streaming.required("activeControlId").asString());
+      assertEquals(actor.toString(), streaming.required("currentActorId").asString());
+      assertEquals(builtin, streaming.at("/thread/branchSettings/agentId").asString());
+    } finally {
+      finishSharedHistory.countDown();
+    }
+
+    String turnStart = streaming.at("/activeAssistantOutput/turnStartEntryId").asString();
+    var settled =
+        await(
+            () -> {
+              var snapshot = request(thread, null, null, 200);
+              return "IDLE".equals(snapshot.at("/thread/status").asString()) ? snapshot : null;
+            },
+            "Builtin shared history turn settled");
+    assertNull(settled.path("activeControlId").asString(null));
+    assertNull(settled.path("currentActorId").asString(null));
+    assertTrue(settled.at("/thread/version").asLong() > streaming.at("/thread/version").asLong());
+    var entries = settled.required("entries");
+    var end = entries.get(entries.size() - 1);
+    assertEquals("TURN_END", end.required("entryType").asString());
+    assertEquals(turnStart, end.at("/payload/turnStartEntryId").asString());
+    assertEquals("COMPLETED", end.at("/payload/outcome").asString());
+    var message = entries.get(entries.size() - 2).at("/payload/message");
+    assertEquals("ASSISTANT", message.required("role").asString());
+    assertEquals(SHARED_HISTORY, message.at("/contents/0/text").asString());
+    String head = settled.at("/thread/headEntryId").asString();
+    assertEquals(end.required("entryId").asString(), head);
+    assertNotEquals(streaming.at("/thread/headEntryId").asString(), head);
+    return head;
+  }
+
   private String startAtHead(String thread, String agent) throws Exception {
     return start(
         thread,
@@ -2616,10 +2657,17 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
 
   private record UploadedResource(Long uploadId, Long blobId) {}
 
+  private static final String SHARED_HISTORY = "shared Local history only";
+
   static class FakeModelConfiguration {
     @Bean
+    CountDownLatch finishSharedHistory() {
+      return new CountDownLatch(1);
+    }
+
+    @Bean
     @Primary
-    SingleModelGateway localChainModel() {
+    SingleModelGateway localChainModel(CountDownLatch finishSharedHistory) {
       return new SingleModelGateway() {
         @Override
         public Admission admit(Execution execution) {
@@ -2633,7 +2681,8 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
           ProviderResponse response;
           var usage = new ModelUsage(1, 2, 0, 0, Map.of(), 0L, 3L);
           String history = messages.toString();
-          if (history.contains("ProjectionRead")) {
+          boolean sharedHistory = history.contains("ProjectionRead");
+          if (sharedHistory) {
             assertFalse(history.contains("BASE64_SECRET_MARKER"));
             assertFalse(history.contains("OTHER_SECRET_MARKER"));
             assertFalse(history.contains("PRIVATE_INPUT_TAIL"));
@@ -2641,7 +2690,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
             assertFalse(results.isEmpty());
             response =
                 new ProviderResponse(
-                    "shared Local history only",
+                    SHARED_HISTORY,
                     null,
                     List.of(),
                     GenerationStopReason.COMPLETE,
@@ -2700,6 +2749,15 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
           return new Admitted() {
             @Override
             public Outcome run(Sink sink) {
+              if (sharedHistory) {
+                sink.onEvent(new TextDelta(SHARED_HISTORY));
+                try {
+                  assertTrue(finishSharedHistory.await(30, TimeUnit.SECONDS));
+                } catch (InterruptedException e) {
+                  Thread.currentThread().interrupt();
+                  throw new AssertionError(e);
+                }
+              }
               return new Succeeded(new ProviderCompletion(response));
             }
 
