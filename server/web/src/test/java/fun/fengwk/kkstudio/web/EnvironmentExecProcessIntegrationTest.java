@@ -199,6 +199,13 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
   }
 
   @Test
+  void realCliDeliversPublicThreadCommandsWithinSourceAuthority(@TempDir Path temp)
+      throws Exception {
+    new RealThreadDeliveryScenario(this, accounts, chatSpaces, jdbc, store, threadProcessor, mapper)
+        .run(temp);
+  }
+
+  @Test
   void durableShellJobsUseRealDaemonResultsCancellationReattachAndAdmission(@TempDir Path temp)
       throws Exception {
     URI studio = URI.create("http://127.0.0.1:" + port);
