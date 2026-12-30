@@ -171,7 +171,8 @@ final class ClientEventSubscriptions {
     boolean activated = false;
     try {
       String treeCursor = null;
-      Signal initialSignal = null;
+      Signal initialSignal =
+          resource.kind() == ResourceKind.WORKBENCH_TABS ? new Signal.WorkbenchTabsChanged() : null;
       ChatSpaceTreeDTO directory = null;
       ThreadTreeEventPublisher.State threadTree = null;
       if (resource.kind() == ResourceKind.CHAT_SPACE_TREE
@@ -739,7 +740,7 @@ final class ClientEventSubscriptions {
       case INTERACTIONS -> signal instanceof Signal.InteractionsChanged changed
           ? new FrameAdmission(subscription, changed.rootThreadId())
           : null;
-      case CHAT_SPACES, ENVIRONMENTS -> null;
+      case WORKBENCH_TABS, CHAT_SPACES, ENVIRONMENTS -> null;
     };
   }
 
@@ -810,7 +811,7 @@ final class ClientEventSubscriptions {
       case CHAT_SPACE_TRASH -> chatSpaces.isMember(actor.userId(), resource.id())
           && chatSpaceTreePublisher.isOwner(actor.userId(), resource.id());
       case CHAT_SPACE, CHAT_SPACE_TREE -> chatSpaces.isMember(actor.userId(), resource.id());
-      case CHAT_SPACES, ACTOR_THREADS, INTERACTIONS, ENVIRONMENTS -> true;
+      case WORKBENCH_TABS, CHAT_SPACES, ACTOR_THREADS, INTERACTIONS, ENVIRONMENTS -> true;
     };
   }
 

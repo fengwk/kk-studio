@@ -650,6 +650,22 @@ class ClientWebSocketHandlerTest {
     assertEquals(sentBeforeDuplicateSubscribe, recorder.sent.size());
   }
 
+  @Test
+  void workbenchHintsBindAuthenticatedUserAndForceInitialReload() throws Exception {
+    connection = openEvents();
+    handleMessage(
+        textMessage("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"workbench-tabs\"}}"));
+    recorder.complete(0);
+    String changed =
+        "{\"type\":\"event\",\"resource\":{\"kind\":\"workbench-tabs\"},\"name\":\"changed\",\"data\":{}}";
+    assertEquals(changed, recorder.sent.get(1));
+    recorder.complete(1);
+    chatSpaceNotifications.tabs.onNotification("910");
+    assertEquals(2, recorder.sent.size());
+    chatSpaceNotifications.tabs.onNotification(ACTOR.toString());
+    assertEquals(changed, recorder.sent.get(2));
+  }
+
   @ParameterizedTest
   @ValueSource(strings = {"interactions", "actor-threads"})
   void queuedRootHintsAreRecheckedBeforeWriting(String resource) throws Exception {

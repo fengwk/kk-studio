@@ -7,6 +7,7 @@ import org.springframework.stereotype.Component;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.platform.notification.NotificationInvalidationHub;
 import fun.fengwk.kkstudio.platform.notification.NotificationInvalidationSource;
+import fun.fengwk.kkstudio.studio.workbench.WorkbenchTabs;
 
 import java.util.function.Consumer;
 
@@ -18,6 +19,7 @@ final class ChatSpaceNotifications implements SmartInitializingSingleton {
   private final NotificationInvalidationHub trash = new NotificationInvalidationHub();
   private final NotificationInvalidationHub spaces = new NotificationInvalidationHub();
   private final NotificationInvalidationHub lists = new NotificationInvalidationHub();
+  final NotificationInvalidationHub tabs = new NotificationInvalidationHub();
   private NotificationBus notificationBus;
 
   @Autowired
@@ -28,6 +30,7 @@ final class ChatSpaceNotifications implements SmartInitializingSingleton {
   @Override
   public void afterSingletonsInstantiated() {
     notificationBus.subscribe("space_trash_changed", trash::onNotification, trash::broadcastResync);
+    notificationBus.subscribe(WorkbenchTabs.CHANNEL, tabs::onNotification, tabs::broadcastResync);
     notificationBus.subscribe(CHANNEL, this::onNotification, this::onResync);
   }
 
