@@ -1,8 +1,9 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { InteractionDTO, InteractionPageDTO } from '@/shared/api/generated/contracts'
+import type { InteractionDTO, InteractionLocalApproval, InteractionPageDTO } from '@/shared/api/generated/contracts'
+import { RootInteractionList } from '@/features/thread/runtime/panes/RootThreadControlArea'
 import { interactionService } from '@/shared/api/interaction-service'
 import { ApplicationEventProvider } from '@/platform/app-events'
 import type { ToolDialogueMessage } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
@@ -108,6 +109,35 @@ describe('执行根 pane 的审批卡审查位', () => {
     rerender(view(false))
     expect(container.querySelector('.interaction-approval-card')).toBeNull()
     expect(toolCardDiff()).toBeInTheDocument()
+  })
+
+  it('本机运行再次退回同一审批时仍可处理，直到权威列表移除它', async () => {
+    const item: InteractionLocalApproval = {
+      type: 'LOCAL_APPROVAL', interactionId: '101', threadId: '11', rootThreadId: '11', sessionId: '21', spaceId: '5',
+      controlId: '31', runId: '41', approvalId: 'local-approval', toolName: 'Shell', argumentsJson: '{}',
+      action: {}, truncated: false, subagent: false, errorCode: 'INVALID_INPUT', createdAt: 1,
+    }
+    const list = vi.spyOn(interactionService, 'listInteractions').mockImplementation(async () => page([{ ...item }]))
+    const decide = vi.spyOn(interactionService, 'decideLocalApproval').mockResolvedValue()
+    render(
+      <RootInteractionsProvider rootThreadId="11">
+        <RootInteractionList rootThreadId="11" localOnly />
+      </RootInteractionsProvider>,
+      { wrapper },
+    )
+
+    const deny = await screen.findByRole('button', { name: '拒绝' })
+    fireEvent.click(deny)
+    // Both reads saw the same pending payload: the second refusal reused the same error code and interaction ID.
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(screen.getByRole('button', { name: '拒绝' })).toBeEnabled())
+    expect(screen.getByText(/INVALID_INPUT/)).toBeVisible()
+
+    list.mockResolvedValue(page([]))
+    fireEvent.click(screen.getByRole('button', { name: '拒绝' }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: '拒绝' })).not.toBeInTheDocument())
+    expect(decide).toHaveBeenCalledTimes(2)
+    expect(decide.mock.calls[1]?.[3].decisionId).not.toBe(decide.mock.calls[0]?.[3].decisionId)
   })
 
   it('分页未加载到的审批调用不在审查位内，工具卡保留 diff', async () => {
