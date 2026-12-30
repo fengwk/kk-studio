@@ -26,7 +26,8 @@
  * `--fail-on-high` and `scan_incomplete` are never reported as success.
  * `--baseline REV` narrows only the `--fail-on-high` gate, never the report: a
  * finding in an object that REV already reaches was published (and gated or
- * reviewed) with that earlier release, so a release only fails on new evidence.
+ * reviewed) with that earlier release. Name/path findings are not Git object
+ * contents and remain gated regardless of the baseline.
  *
  * Nothing here is a verdict. Every hit is a candidate pending human review: the
  * report recommends credential rotation only after a reviewer confirms a real
@@ -705,8 +706,8 @@ function treeBlobs(root, treeish) {
   return pairs
 }
 
-/** Degraded diagnostics must not disclose any part of the ref, even if no rule recognizes it. */
-function refIssueLocator(refname) {
+/** A ref's name is independent of its target object; never expose the name verbatim. */
+function refLocator(refname) {
   return `ref-sha256:${createHash('sha256').update(refname, 'utf8').digest('hex')}`
 }
 
@@ -728,7 +729,7 @@ function refTargetBlobs(root, refs, issues) {
     }
     const [oid, objectType] = peeledObject(root, ref.name)
     if (oid === null) {
-      issues.add('ref', 'unresolvable-ref', refIssueLocator(ref.name))
+      issues.add('ref', 'unresolvable-ref', refLocator(ref.name))
       continue
     }
     if (objectType === 'blob') {
@@ -738,7 +739,7 @@ function refTargetBlobs(root, refs, issues) {
         addLocation(locations, blobOid, '', `<ref:${ref.name}>/${filePath}`)
       }
     } else if (objectType !== 'commit') {
-      issues.add('ref', 'unsupported-ref-target', refIssueLocator(ref.name))
+      issues.add('ref', 'unsupported-ref-target', refLocator(ref.name))
     }
   }
   return locations
@@ -973,7 +974,7 @@ export function scanBlob(root, blobIds, locations, maxBlobBytes, stringLimit) {
 function tagMessage(root, objectname, issues, refname) {
   const completed = git(root, ['cat-file', 'tag', objectname], { check: false })
   if (completed.returncode !== 0) {
-    issues.add('tag', `cat-file-tag-exit ${completed.returncode}`, refIssueLocator(refname))
+    issues.add('tag', `cat-file-tag-exit ${completed.returncode}`, refLocator(refname))
     return null
   }
   const raw = completed.stdout
@@ -996,7 +997,7 @@ function annotatedTags(root, issues) {
       continue
     }
     if (!objectname || !refname) {
-      issues.add('tag', 'malformed-tag-record', refIssueLocator(refname))
+      issues.add('tag', 'malformed-tag-record', refLocator(refname))
       continue
     }
     tags.push([objectname, refname])
@@ -1071,7 +1072,7 @@ function scanHistory(root, refs, maxBlobBytes, stringLimit = DEFAULT_STRING_LIMI
 
   // Ref names are reported through an opaque locator, never verbatim.
   for (const ref of refs) {
-    findings.push(...findingsInText(ref.name, '<ref-name>', '', ref.objectname, groups))
+    findings.push(...findingsInText(ref.name, '<ref-name>', '', refLocator(ref.name), groups))
   }
 
   const reachable = new Set()
