@@ -2,6 +2,8 @@ package fun.fengwk.kkstudio.web.runtime;
 
 import static fun.fengwk.kkstudio.web.WebTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -39,9 +41,12 @@ import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.StopPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
 import fun.fengwk.kkstudio.harness.builtin.port.ModelGateway;
 import fun.fengwk.kkstudio.harness.builtin.processor.ModelProcessor;
@@ -52,15 +57,21 @@ import fun.fengwk.kkstudio.harness.model.provider.ModelInvocationError;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderCompletion;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
+import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessResult;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessor;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
+import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
+import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
+import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
@@ -77,6 +88,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -87,6 +99,7 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 /**
  * PostgreSQL regressions for automatic compaction through the authenticated ChatSpace submission
@@ -110,6 +123,8 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
   @Autowired private ChatSpaceSessionCreation sessionCreation;
   @Autowired private StudioAccountService accounts;
   @Autowired private HarnessStore store;
+  @Autowired private HarnessRuntime runtime;
+  @Autowired private PostCommitDispatcher postCommitDispatcher;
   @Autowired private ThreadProcessor threadProcessor;
   @Autowired private ToolProcessor toolProcessor;
   @Autowired private ProgrammableModelGateway gateway;
@@ -224,6 +239,99 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
     assertRecoveryCompleted(thread.threadId(), 4);
   }
 
+  @Test
+  void membershipRevocationStopsOnlyThePendingOverflowContinuation() throws Exception {
+    assertFalse(context.containsBean("harnessExecutionEligibilityTimer"));
+    CreatedThread pending = createThread();
+    CreatedThread finished = createThread(pending.spaceId());
+    Long threadId = pending.threadId();
+    var member =
+        accounts.create("overflow-member", WebAccountTestFixture.ADMIN_PASSWORD, StudioRole.USER);
+    var other =
+        accounts.create("other-member", WebAccountTestFixture.ADMIN_PASSWORD, StudioRole.USER);
+    chatSpaces.putMember(actorId, pending.spaceId(), member.id(), Role.MEMBER);
+    chatSpaces.putMember(actorId, pending.spaceId(), other.id(), Role.MEMBER);
+    var cookie =
+        new Cookie(
+            "studio_session",
+            accounts.login("overflow-member", WebAccountTestFixture.ADMIN_PASSWORD).token());
+    seedCompactionHistory(finished);
+    seedCompactionHistory(pending);
+
+    // Hand the claimed continuation to the test before its single-action reducer runs.
+    var continuation = new CompletableFuture<ClaimedWork>();
+    startDispatcher(
+        claim -> {
+          if (threadId.equals(claim.target().id())
+              && headEntry(threadId).payload() instanceof CompactionEndPayload) {
+            continuation.complete(claim);
+          } else {
+            threadProcessor.process(claim);
+          }
+        });
+    gateway.failWith(ProviderErrorKind.CONTEXT_LIMIT);
+    gateway.succeedWith("first summary");
+    gateway.succeedWith("recovered answer");
+    Long finishedControl = submit(finished, "recover this overflow", cookie);
+    assertRecoveryCompleted(finished.threadId(), 4);
+    assertCompactionSummary(finished.threadId(), CompactionTrigger.OVERFLOW, finishedControl);
+    awaitExecutionTreeIdle(finished.threadId());
+    var finishedState = runtime.findThreadState(finished.threadId()).orElseThrow();
+
+    gateway.failWith(ProviderErrorKind.CONTEXT_LIMIT);
+    gateway.succeedWith("second summary");
+    Long control = submit(pending, "revoke before recovery", cookie);
+    var claim = continuation.get(AWAIT_SECONDS, TimeUnit.SECONDS);
+    Entry settled = headEntry(threadId);
+    var end = assertInstanceOf(CompactionEndPayload.class, settled.payload());
+    assertEquals(TurnEndOutcome.COMPLETED, end.outcome());
+    assertTrue(end.continueModel());
+    assertEquals(0, queuedCommands(threadId));
+    var identity = assertCompactionSummary(threadId, CompactionTrigger.OVERFLOW, control);
+    assertEquals(member.id(), identity.actorId());
+    assertEquals(pending.spaceId(), identity.spaceId());
+    assertEquals(agentId, identity.agent().agentId());
+    assertEquals(actorId, identity.agent().ownerId());
+    assertEquals(identity, runtime.findActiveTurn(threadId).orElseThrow());
+    int calls = gateway.calls.get();
+
+    removeMemberAndAwaitListeners(pending.spaceId(), other.id());
+    assertEquals(settled.id(), threadHead(threadId));
+    assertEquals(
+        ThreadExecutionControl.RUNNABLE,
+        runtime.findThreadState(threadId).orElseThrow().executionControl());
+    assertEquals(identity, runtime.findActiveTurn(threadId).orElseThrow());
+
+    removeMemberAndAwaitListeners(pending.spaceId(), member.id());
+    assertEquals(finishedState, runtime.findThreadState(finished.threadId()).orElseThrow());
+    assertEquals(
+        ThreadExecutionControl.STOPPED,
+        runtime.findThreadState(threadId).orElseThrow().executionControl());
+    Entry stop = headEntry(threadId);
+    assertEquals(settled.id(), stop.parentEntryId());
+    assertEquals(new StopPayload(TurnEndReason.ACCESS_REVOKED, threadId), stop.payload());
+    assertTrue(runtime.findActiveTurn(threadId).isEmpty());
+    assertEquals(ThreadProcessResult.LOST_OWNERSHIP, threadProcessor.process(claim));
+    assertEquals(stop.id(), threadHead(threadId));
+    assertEquals(calls, gateway.calls.get());
+  }
+
+  private Entry headEntry(Long threadId) {
+    return store.readSnapshot(
+        tx ->
+            tx.entries()
+                .find(tx.threads().find(threadId).orElseThrow().headEntryId())
+                .orElseThrow());
+  }
+
+  private void removeMemberAndAwaitListeners(Long spaceId, Long memberId)
+      throws InterruptedException {
+    chatSpaces.removeMember(actorId, spaceId, memberId);
+    var drained = new CountDownLatch(1);
+    postCommitDispatcher.submit("membership-revocation-drained", drained::countDown);
+    assertTrue(drained.await(AWAIT_SECONDS, TimeUnit.SECONDS));
+  }
+
   private void seedCompactionHistory(CreatedThread thread) throws Exception {
     gateway.succeedWith("first history answer");
     submit(thread, "word ".repeat(8_000));
@@ -241,10 +349,14 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
     var space = chatSpaces.create(actorId, "automatic compaction " + UUID.randomUUID());
     chatSpaceShares.share(actorId, space.id(), AssetKind.ENVIRONMENT, environmentId);
     chatSpaceShares.share(actorId, space.id(), AssetKind.AGENT, agentId);
+    return createThread(space.id());
+  }
+
+  private CreatedThread createThread(Long spaceId) {
     var result =
         sessionCreation.create(
             actorId,
-            space.id(),
+            spaceId,
             UUID.randomUUID(),
             new ChatSpaceSessionCreateDTO(
                 "automatic compaction",
@@ -254,10 +366,14 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
                 WorkspaceMode.EXISTING,
                 agentId,
                 null));
-    return new CreatedThread(space.id(), result.sessionId(), result.threadId());
+    return new CreatedThread(spaceId, result.sessionId(), result.threadId());
   }
 
   private Long submit(CreatedThread thread, String text) throws Exception {
+    return submit(thread, text, actorCookie);
+  }
+
+  private Long submit(CreatedThread thread, String text, Cookie cookie) throws Exception {
     awaitExecutionTreeIdle(thread.threadId());
     Long expectedHead = threadHead(thread.threadId());
     String body =
@@ -269,7 +385,7 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
     var result =
         mvc.perform(
                 post("/api/harness/threads/{threadId}/turns", thread.threadId())
-                    .cookie(actorCookie)
+                    .cookie(cookie)
                     .header("Origin", ORIGIN)
                     .header("Idempotency-Key", UUID.randomUUID().toString())
                     .contentType(MediaType.APPLICATION_JSON)
@@ -281,6 +397,10 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
   }
 
   private void startDispatcher() {
+    startDispatcher(threadProcessor::process);
+  }
+
+  private void startDispatcher(Consumer<ClaimedWork> processThread) {
     Duration lease = Duration.ofSeconds(30);
     HarnessWorkDispatcherConfig config =
         new HarnessWorkDispatcherConfig(lease, Duration.ofMillis(20), Duration.ofMillis(20), 32);
@@ -309,7 +429,7 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
             workers,
             poll,
             Map.of(
-                WorkTargetType.THREAD, threadProcessor::process,
+                WorkTargetType.THREAD, processThread,
                 WorkTargetType.TOOL, toolProcessor::process,
                 BuiltinWorkType.MODEL, modelProcessor::process));
     dispatcher.start();
@@ -373,7 +493,7 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
     assertEquals(0, queuedCommands(threadId));
   }
 
-  private void assertCompactionSummary(
+  private TurnIdentity assertCompactionSummary(
       Long threadId, CompactionTrigger trigger, Long triggeringTurn) {
     List<Entry> entries =
         store.readSnapshot(
@@ -399,6 +519,7 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
     assertTrue(hasSummaryChild(threadId));
     assertTrue(entries.stream().anyMatch(entry -> entry.payload() instanceof CompactionPayload));
     assertCompactionChildInheritsIdentity(threadId, start.identity());
+    return start.identity();
   }
 
   private void assertCompactionChildInheritsIdentity(Long parentThreadId, TurnIdentity identity) {
@@ -516,6 +637,7 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
   }
 
   static final class ProgrammableModelGateway extends SingleModelGateway {
+    private final AtomicInteger calls = new AtomicInteger();
     private final BlockingQueue<ScriptedOutcome> outcomes = new LinkedBlockingQueue<>();
 
     void succeedWith(String text) {
@@ -565,6 +687,7 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
 
     @Override
     public Admission admit(Execution execution) {
+      calls.incrementAndGet();
       return new Admitted() {
         @Override
         public Outcome run(Sink sink) {
