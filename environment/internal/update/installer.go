@@ -570,7 +570,15 @@ record_failure() {
   [[ "$targetVersion" =~ ^[0-9A-Za-z._+-]{1,64}$ ]] || return 0
   [ -d "$envRoot" ] || return 0
   [ ! -L "$envRoot" ] || return 0
-  if [ -e "$envRoot/.work/managed-transaction" ]; then return 0; fi
+  txn="$envRoot/.work/managed-transaction"
+  if [ -e "$txn" ] || [ -L "$txn" ]; then
+    [ ! -L "$envRoot/.work" ] && [ -f "$txn" ] && [ ! -L "$txn" ] || return 0
+    # An abandoned transaction is a retained diagnostic, not an active recovery.
+    # Do not suppress the separate job record for a subsequent operation.
+    body=$(head -c 385 "$txn") || return 0
+    [[ "$body" =~ ^1\|abandoned\|[0-9A-Za-z._+-]{1,64}\|[0-9A-Za-z._+-]{1,64}\|[0-9]+\|[A-Za-z0-9-]+\|([0-9a-f-]{36})\|[0-9]+$ ]] || return 0
+    [ "${BASH_REMATCH[1]}" != "$operationId" ] || return 0
+  fi
   current="$envRoot/last-operation.json"
   if [ -f "$current" ] && grep -Fq '"operationId":"'"$operationId"'"' "$current" 2>/dev/null; then return 0; fi
   time=$(( $(date +%s) * 1000 ))

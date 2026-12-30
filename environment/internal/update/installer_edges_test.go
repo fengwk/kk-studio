@@ -236,6 +236,15 @@ func TestUnixRunnerExecutesInstallerRecordsFailureAndCleansWorkspace(t *testing.
 		t.Fatal(err)
 	}
 	operationID := installerTestEnvironmentID
+	managedWork := filepath.Join(environmentRoot, ".work")
+	if err := os.Mkdir(managedWork, 0700); err != nil {
+		t.Fatal(err)
+	}
+	transaction := filepath.Join(managedWork, "managed-transaction")
+	abandoned := "1|abandoned|1.2.0|1.1.1|99999999|test-boot|55555555-5555-4555-8555-555555555555|1234\n"
+	if err := os.WriteFile(transaction, []byte(abandoned), 0600); err != nil {
+		t.Fatal(err)
+	}
 	command := exec.Command(bash, "-c", unixRunner, "runner", work, installer, environmentRoot, operationID, "2.0.0", "0", "update", "--env", operationID, "--version", "2.0.0")
 	if err := command.Run(); err == nil {
 		t.Fatal("failed installer was reported as successful")
@@ -260,6 +269,9 @@ func TestUnixRunnerExecutesInstallerRecordsFailureAndCleansWorkspace(t *testing.
 		}
 	}
 
+	if data, err := os.ReadFile(transaction); err != nil || string(data) != abandoned {
+		t.Fatalf("previous transaction was changed: %v", err)
+	}
 	if err := os.Remove(jobPath); err != nil {
 		t.Fatal(err)
 	}
