@@ -145,7 +145,7 @@ class LocalNativeBindingTest {
   }
 
   @Test
-  void bindingFingerprintAllowsReuseForSameAppendPrompt() {
+  void bindingFingerprintAllowsReuseForSameSkillsPrompt() {
     Binding previous = binding("append prompt", "reminder");
     Binding next = binding("append prompt", "reminder");
 
@@ -153,7 +153,7 @@ class LocalNativeBindingTest {
   }
 
   @Test
-  void bindingFingerprintPreventsReuseWhenAppendPromptChanges() {
+  void bindingFingerprintPreventsReuseWhenSkillsPromptChanges() {
     Binding previous = binding("append prompt", "reminder");
     Binding next = binding("changed append prompt", "reminder");
 
@@ -453,7 +453,7 @@ class LocalNativeBindingTest {
         identity.placement().environmentId(),
         identity.placement().cwd(),
         preparation,
-        appendPrompt + ":" + reminder,
+        LocalAgentDriver.configHash(preparation, null),
         head,
         "native-session");
   }

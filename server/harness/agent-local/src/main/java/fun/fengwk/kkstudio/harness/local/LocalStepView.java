@@ -37,7 +37,7 @@ public record LocalStepView(List<Content> contents, List<JobView> jobs) {
       implements Content {}
 
   public static List<JobView> jobs(LocalStepCheckpoint checkpoint, JsonNode journal) {
-    return from(checkpoint).jobs().stream()
+    return checkpoint.liveJobs().stream()
         .map(
             job -> {
               if (!journal.path("jobStops").has(job.jobId())) {

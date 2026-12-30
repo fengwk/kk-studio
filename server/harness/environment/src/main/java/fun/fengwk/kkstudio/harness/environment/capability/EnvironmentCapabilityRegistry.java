@@ -102,10 +102,10 @@ public final class EnvironmentCapabilityRegistry {
   private static Map<String, Metadata> createMetadata() {
     Map<String, Metadata> metadata = new TreeMap<>();
     VERSIONS.keySet().forEach(name -> metadata.put(name, BASE_METADATA));
-    metadata.put("file", new Metadata(false, true, true, false, false));
-    metadata.put("exec", new Metadata(false, true, false, false, false));
-    metadata.put("ide", new Metadata(true, true, false, true, false));
-    metadata.put("local-agent", new Metadata(false, false, false, false, true));
+    metadata.replace("file", new Metadata(false, true, true, false, false));
+    metadata.replace("exec", new Metadata(false, true, false, false, false));
+    metadata.replace("ide", new Metadata(true, true, false, true, false));
+    metadata.replace("local-agent", new Metadata(false, false, false, false, true));
     return Collections.unmodifiableMap(new LinkedHashMap<>(metadata));
   }
 

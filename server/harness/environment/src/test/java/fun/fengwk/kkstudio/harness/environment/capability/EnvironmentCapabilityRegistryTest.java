@@ -6,10 +6,20 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import tools.jackson.databind.node.ObjectNode;
 
+import fun.fengwk.kkstudio.common.json.JsonValues;
+
+import java.net.URL;
+import java.net.URLClassLoader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Predicate;
 
 class EnvironmentCapabilityRegistryTest {
 
@@ -26,6 +36,48 @@ class EnvironmentCapabilityRegistryTest {
     assertTrue(names.containsAll(List.of("file", "exec", "ide", "local-agent", "lsp", "mcp")));
     assertThrows(
         UnsupportedOperationException.class, () -> EnvironmentCapabilityRegistry.names().add("x"));
+  }
+
+  @Test
+  void missingIdeVersionRemovesBuildAndStreamMetadata(@TempDir Path root) throws Exception {
+    Class<?> registry = EnvironmentCapabilityRegistry.class;
+    try (var input = registry.getResourceAsStream("/capability-versions.json")) {
+      var versions =
+          (ObjectNode)
+              JsonValues.readTree(new String(input.readAllBytes(), StandardCharsets.UTF_8));
+      versions.remove("ide");
+      Files.writeString(root.resolve("capability-versions.json"), versions.toString());
+    }
+    URL classes = registry.getProtectionDomain().getCodeSource().getLocation();
+    // Isolate the static registry and its resource without replacing application-wide state.
+    try (var loader =
+        new URLClassLoader(new URL[] {root.toUri().toURL(), classes}, registry.getClassLoader()) {
+          @Override
+          protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+            return name.startsWith(registry.getName())
+                ? findClass(name)
+                : super.loadClass(name, resolve);
+          }
+
+          @Override
+          public URL getResource(String name) {
+            return name.equals("capability-versions.json")
+                ? findResource(name)
+                : super.getResource(name);
+          }
+        }) {
+      Class<?> isolated = loader.loadClass(registry.getName());
+      assertEquals(
+          EnvironmentCapabilityRegistry.names().stream()
+              .filter(name -> !name.equals("ide"))
+              .toList(),
+          new ArrayList<>((Set<?>) isolated.getMethod("names").invoke(null)));
+      assertEquals(
+          false, isolated.getMethod("requiresRuntimeBuild", String.class).invoke(null, "ide"));
+      Predicate<String> ide = "ide"::equals;
+      assertEquals(
+          false, isolated.getMethod("supportsIdeStream", Predicate.class).invoke(null, ide));
+    }
   }
 
   @Test

@@ -43,7 +43,7 @@ import java.util.Map;
 class LocalHistoryHandoffTest {
 
   @Test
-  void usesAcceptedHeadAndExcludesPrivateInjectedContext() {
+  void wrapsVisibleHistoryInHandoffContext() {
     Long sessionId = id(1001);
     Long rootId = id(1002);
     Long startId = id(1003);
