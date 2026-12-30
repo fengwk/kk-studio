@@ -1,50 +1,7 @@
 // Real packaged Studio pages. Observe the events stream without intercepting HTTP or WebSocket.
-import { once } from 'node:events'
-import { readFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
-import { createConnection, createServer } from 'node:net'
+import { at, runBrowser } from './chat-space-browser.mjs'
 
-const at = stage => process.stdout.write(`stage ${stage}\n`)
 const isEvents = url => new URL(url).pathname === '/ws/client'
-
-// The member keeps the same origin even when the backend changes. The link forwards only
-// raw TCP bytes. Cutting it drops both ends and refuses new connections until restored.
-async function memberLink(initialNode) {
-  let target = new URL(initialNode.origin)
-  const sockets = new Set()
-  const server = createServer(client => {
-    if (!target) {
-      client.destroy()
-      return
-    }
-    const upstream = createConnection({ host: target.hostname, port: Number(target.port) })
-    for (const [socket, peer] of [[client, upstream], [upstream, client]]) {
-      sockets.add(socket)
-      socket.on('error', () => peer.destroy())
-      socket.once('close', () => {
-        sockets.delete(socket)
-        peer.destroy()
-      })
-      socket.pipe(peer)
-    }
-  })
-  const listening = once(server, 'listening')
-  server.listen(0, '127.0.0.1')
-  await listening
-  const cut = () => {
-    target = null
-    for (const socket of sockets) socket.destroy()
-  }
-  return {
-    origin: `http://127.0.0.1:${server.address().port}`,
-    cut,
-    restore(node) { target = new URL(node.origin) },
-    close: async () => {
-      cut()
-      await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
-    },
-  }
-}
 
 // Plaintext Mux: a two-byte record length, a 12-byte frame header, then stream data.
 // Follow the actual events OPEN; the four-byte message prefix and JSON may span DATA frames.
@@ -74,21 +31,13 @@ function observeDirectory(socket, space, group) {
   return state
 }
 
-async function run() {
-  at('config')
-  const config = JSON.parse(readFileSync(0, 'utf8'))
-  const { a, b, cookieName, space, title, group } = config
-  const { chromium, expect: assertions } = createRequire(import.meta.url)(process.argv[2])
-  const expect = assertions.configure({ timeout: 12_000 })
-  at('launch')
-  const browser = await chromium.launch()
-  let link
+await runBrowser(async ({ config, expect, link, newContext, setSession }) => {
+  const { a, b, space, title, group } = config
 
   async function open(account, node, origin = node.origin) {
     const spaceApi = `${origin}/api/chat-spaces/${space}`
-    const context = await browser.newContext({ locale: 'en-US', viewport: { width: 1440, height: 960 } })
-    context.setDefaultTimeout(12_000)
-    await context.addCookies([{ url: origin, name: cookieName, value: account.token, httpOnly: true, sameSite: 'Lax' }])
+    const context = await newContext()
+    await setSession(context, origin, account.token)
     const me = await context.request.get(`${origin}/api/auth/me`)
     expect(me.status()).toBe(200)
     expect((await me.json()).id === account.id).toBe(true)
@@ -183,7 +132,7 @@ async function run() {
     expect(previous.nodeId).toBe(b.nodeId)
     expect(previous.socket.isClosed()).toBe(false)
     const closed = previous.socket.waitForEvent('close', { timeout: 12_000 })
-    link.cut()
+    link.disconnect()
     await closed
     expect(previous.socket.isClosed()).toBe(true)
     await member.context.setOffline(true)
@@ -195,7 +144,7 @@ async function run() {
 
     at('recover-snapshot')
     const reconnect = member.page.waitForEvent('websocket', { predicate: socket => isEvents(socket.url()), timeout: 12_000 })
-    link.restore(a)
+    link.connect(a.origin)
     await member.context.setOffline(false)
     await reconnect
     await checkSnapshot(member, a, 'Committed offline')
@@ -261,35 +210,15 @@ async function run() {
     await expect(other.row).toHaveCount(0)
   }
 
-  try {
-    link = await memberLink(b)
-    at('open-owner')
-    const owner = await open(config.owner, a)
-    at('open-member')
-    const member = await open(config.member, b, link.origin)
-    at('open-other-device')
-    const other = await open(config.otherDevice, a)
-    await resolveConcurrentRename(owner, member, other)
-    await recoverOnNodeA(owner, member, other)
-    await checkTrash(owner, member)
-    await revokeMembership(owner, member, other)
-  } finally {
-    try {
-      await browser.close()
-    } finally {
-      await link?.close()
-    }
-  }
-  at('done')
-}
-
-// Do not log request headers, browser traces, bodies or account material on failure.
-try {
-  await run()
-} catch (error) {
-  const name = ['Error', 'TimeoutError', 'AssertionError', 'TypeError', 'SyntaxError'].includes(error?.name)
-    ? error.name : 'Error'
-  const position = /chat-space-collaboration\.mjs:(\d+:\d+)/.exec(error?.stack ?? '')?.[1] ?? '0:0'
-  process.stdout.write(`failure ${name} ${position}\n`)
-  process.exitCode = 1
-}
+  link.connect(b.origin)
+  at('open-owner')
+  const owner = await open(config.owner, a)
+  at('open-member')
+  const member = await open(config.member, b, link.origin)
+  at('open-other-device')
+  const other = await open(config.otherDevice, a)
+  await resolveConcurrentRename(owner, member, other)
+  await recoverOnNodeA(owner, member, other)
+  await checkTrash(owner, member)
+  await revokeMembership(owner, member, other)
+})
