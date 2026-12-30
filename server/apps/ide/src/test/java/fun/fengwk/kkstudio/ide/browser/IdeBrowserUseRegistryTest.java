@@ -281,7 +281,7 @@ class IdeBrowserUseRegistryTest {
             (environmentId, identity) ->
                 published.add(
                     environmentId + ":" + identity.eventNodeId() + ":" + identity.connectionId()));
-    EnvironmentId otherEnvironment = EnvironmentId.parse("9007199254740994");
+    EnvironmentId otherEnvironment = EnvironmentId.parse("9007199254740995");
     long generation = trackedRegistry.register(IDENTITY, USER, LOGIN_SESSION);
     IdeOpenIntent create = new IdeOpenIntent.Create(null);
     IdeOpenIntent recover = new IdeOpenIntent.Recover(CLAIM, IDENTITY, null, null);
@@ -332,7 +332,7 @@ class IdeBrowserUseRegistryTest {
 
     rejects(
         new Request(
-            IDENTITY, UUID.randomUUID(), DOCUMENT, ENVIRONMENT, VIEW, CLAIM, 1, operation, daemon));
+            IDENTITY, 9007199254740992L, DOCUMENT, ENVIRONMENT, VIEW, CLAIM, 1, operation, daemon));
     rejects(
         new Request(
             IDENTITY, USER, OTHER_DOCUMENT, ENVIRONMENT, VIEW, CLAIM, 1, operation, daemon));

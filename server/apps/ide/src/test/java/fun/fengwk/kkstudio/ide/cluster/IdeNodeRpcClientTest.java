@@ -117,7 +117,7 @@ class IdeNodeRpcClientTest {
     DomainException mismatch =
         assertThrows(
             DomainException.class,
-            () -> client.activeBoundProofs(identity, SESSION, UUID.randomUUID()));
+            () -> client.activeBoundProofs(identity, SESSION, 9007199254740992L));
     assertEquals("IDE_UNAVAILABLE", mismatch.reason());
   }
 
