@@ -43,18 +43,27 @@ await runBrowser(async ({ config, expect, newContext, setSession }) => {
   const latest = await saved.json()
   expect(latest).toMatchObject({ id: initial.id, title: 'Saved on A', enabled: false, version: '2' })
 
-  at('stale-save-on-b')
-  const stale = page.waitForResponse(response =>
-    response.url() === b + item && response.request().method() === 'PATCH')
-  // An earlier invalidation from A must not count as the conflict refresh.
-  const [conflict, refresh] = await Promise.all([
-    stale,
-    stale.then(() => page.waitForRequest(request => request.url() === b + path && request.method() === 'GET')),
-    dialog.getByRole('button', { name: 'Save' }).click(),
+  at('stale-save-click-on-b')
+  // Arm both listeners before clicking. Gate on the response event itself, not
+  // a later promise continuation or the completion of an earlier GET from A.
+  let conflictSeen = false
+  const stale = page.waitForResponse(response => {
+    if (response.url() !== b + item || response.request().method() !== 'PATCH') return false
+    expect(response.status()).toBe(409)
+    conflictSeen = true
+    at('stale-save-get-on-b')
+    return true
+  })
+  const [refresh] = await Promise.all([
+    page.waitForRequest(request => conflictSeen && request.url() === b + path && request.method() === 'GET'),
+    stale.then(async conflict => {
+      expect(conflict.request().postDataJSON()).toMatchObject({ expectedVersion: initial.version, title: 'Draft on B' })
+      expect((await conflict.json()).code).toBe('version_conflict')
+    }),
+    dialog.getByRole('button', { name: 'Save' }).click().then(() => {
+      if (!conflictSeen) at('stale-save-patch-on-b')
+    }),
   ])
-  expect(conflict.request().postDataJSON()).toMatchObject({ expectedVersion: initial.version, title: 'Draft on B' })
-  expect(conflict.status()).toBe(409)
-  expect((await conflict.json()).code).toBe('version_conflict')
 
   at('verify-refresh')
   const refreshed = await refresh.response()

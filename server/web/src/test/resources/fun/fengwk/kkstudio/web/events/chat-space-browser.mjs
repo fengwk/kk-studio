@@ -78,7 +78,7 @@ export async function runBrowser(scenario) {
     // Never emit error messages, Playwright call logs, response bodies or raw stacks.
     const name = ['Error', 'TimeoutError', 'AssertionError', 'TypeError', 'SyntaxError'].includes(error?.name)
       ? error.name : 'Error'
-    const location = /chat-space-(browser|collaboration|deployment-isolation)\.mjs:(\d+:\d+)/.exec(error?.stack ?? '')
+    const location = /chat-space-(browser|collaboration|deployment-isolation|schedule-conflict)\.mjs:(\d+:\d+)/.exec(error?.stack ?? '')
     const source = location?.[1] === 'browser' ? 'support' : 'scenario'
     process.stdout.write(`failure ${name} ${source} ${location?.[2] ?? '0:0'}\n`)
     process.exitCode = 1

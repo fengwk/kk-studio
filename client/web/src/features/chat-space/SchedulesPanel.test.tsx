@@ -568,13 +568,18 @@ describe('SchedulesPanel', () => {
     if (status === 409) await waitFor(() => expect(scheduleReads).toBeGreaterThan(1))
   })
 
-  it('refreshes schedules after a stale edit conflict without discarding the draft', async () => {
+  it.each([false, true])('refreshes schedules after a stale edit conflict without discarding the draft (earlier GET pending: %s)', async earlierRead => {
     const schedule = {
       id: id(31), chatSpaceId: spaceId, title: 'Morning', message: 'Check', enabled: true,
       trigger: { type: 'REPEAT', frequency: 'DAILY', time: '09:00', catchUpMinutes: 10 }, timeZone: 'UTC',
       ownerUserId: userId, agentId, target: { type: 'NEW_SESSION', environmentId, workspaceMode: 'EXISTING', cwd: '/' }, version: '2',
     }
-    let scheduleReads = 0
+    const reads: number[] = []
+    let earlierSignal: AbortSignal | null | undefined
+    let respondConflict!: () => void
+    const conflict = new Promise<void>(resolve => { respondConflict = resolve })
+    let releaseEarlier!: () => void
+    const earlier = new Promise<void>(resolve => { releaseEarlier = resolve })
     const patches: unknown[] = []
     let finish!: () => void
     const pending = new Promise<void>(resolve => { finish = resolve })
@@ -586,12 +591,21 @@ describe('SchedulesPanel', () => {
           await pending
           return new Response(null, { status: 204 })
         }
+        await conflict
         schedule.version = '3'
         schedule.title = 'Updated elsewhere'
         return new Response(JSON.stringify({ title: 'Conflict', code: 'version_conflict' }), { status: 409, headers: { 'Content-Type': 'application/problem+json' } })
       }
       if (url.pathname.endsWith('/workspace-capability')) return json({ available: true })
-      if (url.pathname === `/api/chat-spaces/${spaceId}/schedules`) { scheduleReads += 1; return json([schedule]) }
+      if (url.pathname === `/api/chat-spaces/${spaceId}/schedules`) {
+        reads.push(patches.length)
+        const snapshot = json([schedule])
+        if (earlierRead && reads.length === 2) {
+          earlierSignal = init?.signal
+          await earlier
+        }
+        return snapshot
+      }
       if (url.pathname === `/api/chat-spaces/${spaceId}/members`) return json([{ userId, username: 'Alex', role: 'OWNER' }])
       if (url.pathname === `/api/chat-spaces/${spaceId}/environments`) return json([testChatSpaceEnvironment({ id: environmentId, name: 'Local', ownerId: userId })])
       if (url.pathname === `/api/chat-spaces/${spaceId}/agents`) return json([])
@@ -599,7 +613,7 @@ describe('SchedulesPanel', () => {
       return json({}, 404)
     })
     vi.stubGlobal('fetch', fetchMock)
-    renderPanel({ groups: [], sessions: [] })
+    const { query } = renderPanel({ groups: [], sessions: [] })
 
     fireEvent.click(await screen.findByRole('button', { name: 'Edit schedule' }))
     const title = screen.getByRole('textbox', { name: 'Title' })
@@ -608,13 +622,31 @@ describe('SchedulesPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Environment' }))
     fireEvent.click(await screen.findByRole('option', { name: 'Local (Yours)' }))
     expect(screen.getByRole('combobox', { name: 'Working directory' })).toHaveValue('/')
+    const key = chatSpaceKeys.schedules(spaceId)
+    if (earlierRead) {
+      // Model A's metadata invalidation without waiting for its list response.
+      act(() => { void query.invalidateQueries({ queryKey: chatSpaceKeys.space(spaceId) }) })
+      expect(reads).toEqual([0, 0])
+      expect(query.getQueryState(key)?.fetchStatus).toBe('fetching')
+    }
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(patches).toHaveLength(1))
+    expect(reads).toEqual(earlierRead ? [0, 0] : [0])
+    if (earlierRead) expect(earlierSignal?.aborted).toBe(false)
+    await act(async () => respondConflict())
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Your edits are still here.')
     expect(screen.getAllByRole('alert')).toHaveLength(1)
     expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue('My unsaved edit')
-    expect(title).toBeEnabled()
-    await waitFor(() => expect(scheduleReads).toBeGreaterThan(1))
+    await waitFor(() => expect(title).toBeEnabled())
+    expect(reads).toEqual(earlierRead ? [0, 0, 1] : [0, 1])
+    expect(query.getQueryData(key)).toEqual([schedule])
+    if (earlierRead) {
+      expect(earlierSignal?.aborted).toBe(true)
+      await act(async () => releaseEarlier())
+      expect(query.getQueryData(key)).toEqual([schedule])
+      expect(title).toHaveValue('My unsaved edit')
+    }
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     await screen.findByText('Updated elsewhere')
     fireEvent.click(screen.getByRole('button', { name: 'Edit schedule' }))
