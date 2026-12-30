@@ -46,6 +46,18 @@ export const syncCatalog = {
     'en-US': 'Providers',
     'zh-CN': '提供商',
   },
+  'settings.sync.group.environments': {
+    'en-US': 'Environments, MCP Servers & Skill Packages',
+    'zh-CN': '环境、MCP 服务与技能包',
+  },
+  'settings.sync.kind.mcpServers': {
+    'en-US': 'MCP Servers',
+    'zh-CN': 'MCP 服务',
+  },
+  'settings.sync.kind.skillPackages': {
+    'en-US': 'Skill Packages',
+    'zh-CN': '技能包',
+  },
   'settings.sync.kind.environments': {
     'en-US': 'Environments',
     'zh-CN': '环境',

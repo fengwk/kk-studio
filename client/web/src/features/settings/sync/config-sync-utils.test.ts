@@ -31,11 +31,10 @@ const INVENTORY: ConfigSyncItem[] = [
 ]
 
 describe('sync selection grouping', () => {
-  // Agent/模型/提供商同组呈现；其余当前同步种类各自成组。
   it('groups only the personal configuration kinds', () => {
     expect(CONFIG_SYNC_GROUPS[0]!.kindKeys).toEqual(['agents', 'models', 'providers'])
     expect(CONFIG_SYNC_GROUPS.slice(1).map((group) => group.kindKeys)).toEqual([
-      ['environments'],
+      ['environments', 'mcpServers', 'skillPackages'],
       ['plugins'],
     ])
   })

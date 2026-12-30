@@ -1,6 +1,5 @@
 import { errorDetailMessage } from '@/shared/lib/user-facing-error'
 import type { TranslationKey } from '@/shared/i18n'
-import { CONFIG_SYNC_KIND_VALUES } from '@/shared/api/generated/contracts'
 import type {
   ConfigSyncImportCheckDTO,
   ConfigSyncItem,
@@ -8,46 +7,31 @@ import type {
   ConfigSyncRef,
 } from '@/shared/api/generated/contracts'
 
-/**
- * 库存种类的展示顺序：Agent 排在模型/提供商之前，便于依赖链自解释。
- *
- * `Record<ConfigSyncKind, number>` 让新增的后端种类必须在这里给出名次才能通过类型检查，
- * 因此不会在升级契约后静默消失。
- */
-const CONFIG_SYNC_KIND_DISPLAY_ORDER: Record<ConfigSyncKind, number> = {
-  agents: 0,
-  models: 1,
-  providers: 2,
-  environments: 3,
-  plugins: 4,
-}
-
-/** 契约全部种类按展示顺序排列。 */
-export const CONFIG_SYNC_KIND_ORDER: readonly ConfigSyncKind[] = [
-  ...CONFIG_SYNC_KIND_VALUES,
-].sort(
-  (left, right) =>
-    CONFIG_SYNC_KIND_DISPLAY_ORDER[left] - CONFIG_SYNC_KIND_DISPLAY_ORDER[right],
-)
-
 export interface ConfigSyncKindGroup {
   key: string
   kindKeys: ConfigSyncKind[]
   labelKey: TranslationKey
 }
 
-/**
- * 导出弹窗分组：Agent/模型/提供商同组展示（三者互为依赖链），其余种类各自成组。
- */
+/** 依赖链同组，引用方排在依赖项之前。 */
 export const CONFIG_SYNC_GROUPS: ConfigSyncKindGroup[] = [
   {
     key: 'agentsModels',
     kindKeys: ['agents', 'models', 'providers'],
     labelKey: 'settings.sync.group.agentsModels',
   },
-  { key: 'environments', kindKeys: ['environments'], labelKey: 'settings.sync.kind.environments' },
+  {
+    key: 'environments',
+    kindKeys: ['environments', 'mcpServers', 'skillPackages'],
+    labelKey: 'settings.sync.group.environments',
+  },
   { key: 'plugins', kindKeys: ['plugins'], labelKey: 'settings.sync.kind.plugins' },
 ]
+
+/** 摘要与选择列表使用同一展示顺序。 */
+export const CONFIG_SYNC_KIND_ORDER: readonly ConfigSyncKind[] = CONFIG_SYNC_GROUPS.flatMap(
+  (group) => group.kindKeys,
+)
 
 export function configSyncKindLabelKey(kind: ConfigSyncKind): TranslationKey {
   return `settings.sync.kind.${kind}`

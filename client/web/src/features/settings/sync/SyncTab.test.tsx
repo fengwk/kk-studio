@@ -187,6 +187,31 @@ describe('SyncTab', () => {
     expect(click).toHaveBeenCalled()
   })
 
+  it('locks environment dependencies by kind and exports only the selected environment', async () => {
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
+    const dependencies: ConfigSyncItem['dependencies'] = [
+      { kind: 'mcpServers', name: 'docs' },
+      { kind: 'skillPackages', name: 'docs' },
+    ]
+    renderSyncTab({
+      items: [
+        { kind: 'environments', name: 'dev', dependencies },
+        ...dependencies.map((ref) => ({ ...ref, dependencies: [] })),
+      ],
+    })
+    const dialog = within(await openExportModal())
+    const user = userEvent.setup()
+    for (const label of ['MCP 服务: docs', '技能包: docs']) {
+      const item = dialog.getByRole('checkbox', { name: label })
+      await user.click(item)
+      expect(item).toBeChecked()
+      expect(item).toBeDisabled()
+    }
+    expect(dialog.getByText('3 类 · 3 项')).toBeInTheDocument()
+    await user.click(dialog.getByRole('button', { name: '导出' }))
+    expect(mocks.exportConfig).toHaveBeenCalledWith([{ kind: 'environments', name: 'dev' }])
+  })
+
   it('moves focus into the modal and restores it on close', async () => {
     const user = userEvent.setup()
     renderSyncTab()
@@ -446,6 +471,8 @@ describe('SyncTab import', () => {
         ['models'],
         ['agents'],
         ['environments'],
+        ['mcp-servers', 'list'],
+        ['skill-packages', 'list'],
         ['plugins'],
         ['config-sync', 'inventory'],
       ]) {
@@ -722,6 +749,8 @@ describe('SyncTab import', () => {
     const conflicts = [
       { kind: 'plugins' as const, name: 'demo-a' },
       { kind: 'plugins' as const, name: 'demo-b' },
+      { kind: 'mcpServers' as const, name: 'docs' },
+      { kind: 'skillPackages' as const, name: 'docs' },
     ]
     mocks.checkImport.mockResolvedValue(makePreview({
       created: [{ kind: 'providers', name: 'openai' }],
@@ -741,6 +770,8 @@ describe('SyncTab import', () => {
     const keep = dialog.getByRole('checkbox', { name: /保留这些冲突项/ })
 
     expect(dialog.getByText('同名冲突')).toBeInTheDocument()
+    expect(dialog.getByText('MCP 服务: docs')).toBeInTheDocument()
+    expect(dialog.getByText('技能包: docs')).toBeInTheDocument()
     expect(dialog.getByText('待配置凭据')).toBeInTheDocument()
     expect(keep).not.toBeChecked()
     expect(submit).toBeDisabled()

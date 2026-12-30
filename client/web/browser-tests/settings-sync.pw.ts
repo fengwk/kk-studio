@@ -31,8 +31,9 @@ test('export modal groups agents/models/providers together and defaults to the f
   const dialog = page.getByRole('dialog', { name: '导出配置' })
 
   await expect(dialog.getByText('Agent、模型与提供商')).toBeVisible()
-  // 5 个有库存的种类开关 + 8 个条目：不存在额外凭据开关。
-  await expect(dialog.getByRole('checkbox')).toHaveCount(13)
+  await expect(dialog.getByText('环境、MCP 服务与技能包')).toBeVisible()
+  // 7 个有库存的种类开关 + 10 个条目：不存在额外凭据开关。
+  await expect(dialog.getByRole('checkbox')).toHaveCount(17)
   await expect(dialog.getByRole('checkbox', { name: /凭据|credential/i })).toHaveCount(0)
   for (const label of [
     'Agent: reviewer',
@@ -42,11 +43,13 @@ test('export modal groups agents/models/providers together and defaults to the f
     '提供商: openai',
     '提供商: anthropic',
     '环境: dev-env',
+    'MCP 服务: docs',
+    '技能包: docs',
     '插件配置: offline-alpha',
   ]) {
     await expect(dialog.getByRole('checkbox', { name: label, exact: true })).toBeChecked()
   }
-  await expect(dialog.getByText('5 类 · 8 项')).toBeVisible()
+  await expect(dialog.getByText('7 类 · 10 项')).toBeVisible()
 })
 
 /** 共享 Checkbox 的 input 视觉隐藏；真实用户点击目标是与它同属一个 label 的方框与文案。 */
@@ -91,7 +94,7 @@ test('export sends only directly selected roots while the UI shows the full scop
   await page.getByRole('button', { name: '导出' }).click()
   const dialog = page.getByRole('dialog', { name: '导出配置' })
 
-  for (const kind of ['Agent', '模型', '提供商', '环境', '插件配置']) {
+  for (const kind of ['Agent', '模型', '提供商', '环境', 'MCP 服务', '技能包', '插件配置']) {
     await checkableTarget(dialog.getByRole('checkbox', { name: kind, exact: true })).click()
   }
   await checkableTarget(dialog.getByRole('checkbox', { name: 'Agent: reviewer', exact: true })).click()
@@ -157,6 +160,8 @@ test('import shows credentials that must be configured without treating them as 
   const dialog = page.getByRole('dialog', { name: '导入配置' })
   await expect(dialog.getByText('待配置凭据')).toBeVisible()
   const credentialSection = dialog.getByRole('heading', { name: '待配置凭据' }).locator('..')
+  await expect(credentialSection.getByText('MCP 服务: docs')).toBeVisible()
+  await expect(credentialSection.getByText('技能包: docs')).toBeVisible()
   await expect(credentialSection.getByText('插件配置: offline-alpha')).toBeVisible()
   await expect(credentialSection.getByText('插件配置: offline-beta')).toBeVisible()
   const confirm = dialog.getByRole('button', { name: '仅导入可用配置' })
@@ -169,6 +174,8 @@ test('import shows credentials that must be configured without treating them as 
   await expect(dialog.getByText('待配置凭据')).toBeVisible()
   expect(await page.evaluate(() => window.__syncImportYaml)).toBe('providers: []\n')
   expect(await page.evaluate(() => window.__syncImportAllowPartial)).toBe(true)
+  await expect(credentialSection.getByText('MCP 服务: docs')).toBeVisible()
+  await expect(credentialSection.getByText('技能包: docs')).toBeVisible()
   expect(await page.evaluate(() => window.__syncImportConflicts)).toEqual([])
 })
 
