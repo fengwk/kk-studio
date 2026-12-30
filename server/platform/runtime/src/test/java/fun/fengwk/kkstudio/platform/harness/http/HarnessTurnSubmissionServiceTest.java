@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
@@ -309,69 +308,6 @@ class HarnessTurnSubmissionServiceTest {
     verify(agents, times(2)).readCurrentAgent(AGENT_ID, ACTOR);
     verify(agents, never()).resolve(eq(AGENT_ID), any());
     verify(runtime).compactThread(any(CompactThreadCommand.Idle.class));
-  }
-
-  @Test
-  void mergeAcceptanceWrapsDedicatedSubmissionInsideTransaction() {
-    var message = new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent("merge")));
-    TurnReceipt expected = new TurnReceipt(SESSION_ID, THREAD, 4, nextTestId());
-    when(acceptance.submitTurn(any(), any(), any())).thenReturn(expected);
-    AtomicBoolean callbackCalled = new AtomicBoolean();
-
-    service.submitWorkspaceMerge(
-        ACTOR,
-        THREAD,
-        KEY,
-        HEAD,
-        AGENT_ID,
-        null,
-        message,
-        submission -> {
-          assertTrue(TransactionSynchronizationManager.isActualTransactionActive());
-          assertEquals(expected, submission.get());
-          callbackCalled.set(true);
-        });
-
-    assertTrue(callbackCalled.get());
-    verify(acceptance).submitTurn(any(TurnCommand.Start.class), any(), isNull());
-  }
-
-  @Test
-  void mergeAcceptanceRunsOnReplayAndCanSkipOrRejectBeforeTurnAdmission() {
-    var message = new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent("merge")));
-    when(probe.replayOrCheckHead(THREAD, CommandKeyKind.MERGE, KEY, HEAD)).thenReturn(true);
-
-    service.submitWorkspaceMerge(
-        ACTOR,
-        THREAD,
-        KEY,
-        HEAD,
-        AGENT_ID,
-        null,
-        message,
-        submission -> {
-          assertTrue(TransactionSynchronizationManager.isActualTransactionActive());
-          // Already-recorded merge receipt: do not invoke the admission supplier.
-        });
-    verify(acceptance, never()).submitTurn(any(), any(), any());
-
-    DomainException rejected =
-        assertThrows(
-            DomainException.class,
-            () ->
-                service.submitWorkspaceMerge(
-                    ACTOR,
-                    THREAD,
-                    KEY,
-                    HEAD,
-                    AGENT_ID,
-                    null,
-                    message,
-                    submission -> {
-                      throw DomainException.conflict("WORKSPACE_MERGE_NOT_ACTIVE", "stopped");
-                    }));
-    assertEquals("WORKSPACE_MERGE_NOT_ACTIVE", rejected.reason());
-    verify(acceptance, never()).submitTurn(any(), any(), any());
   }
 
   @Test

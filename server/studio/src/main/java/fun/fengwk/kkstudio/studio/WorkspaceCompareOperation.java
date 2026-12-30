@@ -6,11 +6,11 @@ import tools.jackson.databind.ObjectMapper;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
+import fun.fengwk.kkstudio.platform.environment.preparation.HostWorkspace;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostWorkspace.Target;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.ExecutionRequest;
 import fun.fengwk.kkstudio.platform.orchestration.WorkspaceMergeMaterials;
-import fun.fengwk.kkstudio.platform.orchestration.WorkspaceMergeMaterials.ReadOnlySnapshots;
 
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
@@ -19,13 +19,13 @@ import java.util.UUID;
 @Component
 class WorkspaceCompareOperation implements ExecutionOperations.Operation {
   private final ChatSpaceWorkspaces workspaces;
-  private final ReadOnlySnapshots snapshots;
+  private final HostWorkspace snapshots;
   private final WorkspaceMergeMaterials materials;
   private final ObjectMapper json;
 
   WorkspaceCompareOperation(
       ChatSpaceWorkspaces workspaces,
-      ReadOnlySnapshots snapshots,
+      HostWorkspace snapshots,
       WorkspaceMergeMaterials materials,
       ObjectMapper json) {
     this.workspaces = workspaces;
@@ -68,11 +68,11 @@ class WorkspaceCompareOperation implements ExecutionOperations.Operation {
               + ":"
               + input.invocationId();
       String source =
-          snapshots.capture(
+          snapshots.captureReadOnly(
               new Target(cut.host(), execution.rootSession(), request.source()),
               key("source", key));
       String target =
-          snapshots.capture(
+          snapshots.captureReadOnly(
               new Target(cut.host(), execution.rootSession(), execution.rootThread()),
               key("target", key));
       recheck(input, request, cut);

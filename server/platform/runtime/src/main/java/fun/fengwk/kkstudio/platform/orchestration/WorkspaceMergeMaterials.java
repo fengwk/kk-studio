@@ -29,7 +29,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.UUID;
 import java.util.regex.Pattern;
 
 /**
@@ -77,15 +76,6 @@ public class WorkspaceMergeMaterials {
     this.workspaces = Objects.requireNonNull(workspaces, "workspaces");
     this.history = Objects.requireNonNull(history, "history");
     this.temp = Objects.requireNonNull(temp, "temp");
-  }
-
-  /**
-   * Capture current managed files without advancing the branch, touching the index or writing a
-   * checkpoint. Replays return the same immutable commit.
-   */
-  @FunctionalInterface
-  public interface ReadOnlySnapshots {
-    String capture(HostWorkspace.Target target, UUID operationId);
   }
 
   public record Prepared(String manifestPath, @Nullable String baseCommit) {}

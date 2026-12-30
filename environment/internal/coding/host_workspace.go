@@ -175,13 +175,17 @@ func (p Provider) hostWorkspace(ctx context.Context, call runtime.CapabilityCall
 		}
 		return workspaceCheckoutResult(id, call.MaxOutputBytes, status.Directory, status.Commit), nil
 
-	case "SNAPSHOT":
+	case "SNAPSHOT", "CAPTURE_READ_ONLY":
 		sessionID, threadID, ok := workspaceTargetIDs(fields)
 		operationID, opOK := workspaceStringField(fields, "operationId")
 		if !ok || !opOK || !uuid.Canonical(operationID) {
 			return workspaceInvalidArgs(id), nil
 		}
-		snapshot, err := m.Snapshot(ctx, sessionID, threadID, operationID)
+		capture := m.Snapshot
+		if op == "CAPTURE_READ_ONLY" {
+			capture = m.CaptureReadOnly
+		}
+		snapshot, err := capture(ctx, sessionID, threadID, operationID)
 		if err != nil {
 			return mapWorkspaceError(id, err), nil
 		}
@@ -342,7 +346,7 @@ func workspaceAllowedKeys(op string) ([]string, bool) {
 		return []string{"op", "sessionId", "threadId", "ticket"}, true
 	case "FORK":
 		return []string{"op", "sessionId", "threadId", "commit"}, true
-	case "SNAPSHOT":
+	case "SNAPSHOT", "CAPTURE_READ_ONLY":
 		return []string{"op", "sessionId", "threadId", "operationId"}, true
 	case "MERGE_BASE":
 		return []string{"op", "sessionId", "source", "target"}, true

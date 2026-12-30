@@ -1,12 +1,12 @@
 {
   "type": "object",
   "properties": {
-    "op": {"type": "string", "enum": ["AVAILABLE", "PREPARE", "FORK", "INSPECT", "SNAPSHOT", "ARM_REBUILD", "REBUILD", "FENCE_REBUILD", "MERGE_BASE", "DIFF", "READ"]},
+    "op": {"type": "string", "enum": ["AVAILABLE", "PREPARE", "FORK", "INSPECT", "SNAPSHOT", "CAPTURE_READ_ONLY", "ARM_REBUILD", "REBUILD", "FENCE_REBUILD", "MERGE_BASE", "DIFF", "READ"]},
     "sessionId": {"type": "string", "pattern": "^[1-9][0-9]{0,18}$", "description": "Positive signed 64-bit Session ID as canonical decimal text; required by all operations except AVAILABLE."},
-    "threadId": {"type": "string", "pattern": "^[1-9][0-9]{0,18}$", "description": "Positive signed 64-bit Thread ID as canonical decimal text; required by PREPARE, FORK, INSPECT, SNAPSHOT, ARM_REBUILD, REBUILD and FENCE_REBUILD."},
+    "threadId": {"type": "string", "pattern": "^[1-9][0-9]{0,18}$", "description": "Positive signed 64-bit Thread ID as canonical decimal text; required by PREPARE, FORK, INSPECT, SNAPSHOT, CAPTURE_READ_ONLY, ARM_REBUILD, REBUILD and FENCE_REBUILD."},
     "ticket": {"type": "string", "minLength": 36, "description": "Canonical one-shot rebuild UUID ticket issued by ARM_REBUILD; required by REBUILD."},
     "commit": {"type": "string", "minLength": 40, "description": "Full lowercase hex object ID for FORK and READ."},
-    "operationId": {"type": "string", "minLength": 36, "description": "Canonical idempotency UUID for SNAPSHOT."},
+    "operationId": {"type": "string", "minLength": 36, "description": "Canonical idempotency UUID for SNAPSHOT and CAPTURE_READ_ONLY."},
     "source": {"type": "string", "minLength": 40, "description": "Source commit for MERGE_BASE."},
     "target": {"type": "string", "minLength": 40, "description": "Target commit for MERGE_BASE."},
     "from": {"type": "string", "minLength": 40, "description": "Base commit for DIFF."},

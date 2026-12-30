@@ -54,8 +54,8 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationAdmission;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces.Directory;
-import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMergeRuntimeQuery;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceThreadHeads;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceVersions;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceThreadWorkspaceDTO;
 import fun.fengwk.kkstudio.work.WorkClaim;
@@ -564,7 +564,7 @@ class ChatSpaceRebuildRecoveryPostgresTest {
         runtimes,
         relations,
         recovery,
-        new ChatSpaceRebuildConfirmations(jdbc, new WorkspaceMergeRuntimeQuery(jdbc)),
+        new ChatSpaceRebuildConfirmations(jdbc, new WorkspaceThreadHeads(jdbc)),
         ChatSpaceTestIds::nextId);
   }
 

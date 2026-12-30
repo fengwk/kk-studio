@@ -65,7 +65,6 @@ import fun.fengwk.kkstudio.platform.harness.access.WorkspaceVersions;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.ExecutionRequest;
 import fun.fengwk.kkstudio.platform.orchestration.WorkspaceMergeMaterials;
-import fun.fengwk.kkstudio.platform.orchestration.WorkspaceMergeMaterials.ReadOnlySnapshots;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceThreadWorkspaceDTO;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceWorkspaceCheckpointDTO;
 
@@ -198,14 +197,16 @@ class ChatSpaceWorkspacesTest {
     when(runtime.isTreeConverged(THREAD)).thenReturn(false);
     var materials = mock(WorkspaceMergeMaterials.class);
     var keys = new ArrayList<UUID>();
-    ReadOnlySnapshots snapshots =
-        (target, key) -> {
-          assertFalse(inDatabaseTx.get());
-          keys.add(key);
-          return target.threadId().equals(source) ? "a".repeat(40) : "b".repeat(40);
-        };
+    when(hostWorkspace.captureReadOnly(any(), any()))
+        .thenAnswer(
+            call -> {
+              assertFalse(inDatabaseTx.get());
+              HostWorkspace.Target target = call.getArgument(0);
+              keys.add(call.getArgument(1));
+              return target.threadId().equals(source) ? "a".repeat(40) : "b".repeat(40);
+            });
     var json = new ObjectMapper();
-    var operation = new WorkspaceCompareOperation(service, snapshots, materials, json);
+    var operation = new WorkspaceCompareOperation(service, hostWorkspace, materials, json);
     assertEquals("workspace.compare", operation.name());
     var compare = new WorkspaceOperationArgs.Compare(source, head);
     assertEquals(

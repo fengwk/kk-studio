@@ -52,7 +52,7 @@ import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationAdmission;
-import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMergeRuntimeQuery;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceThreadHeads;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlWorkspaceVersions;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceThreadWorkspaceDTO;
 
@@ -469,7 +469,7 @@ class ChatSpaceWorkspacesPostgresTest {
         ChatSpaceThreadOperations.class,
         ThreadOperationAdmission.class,
         PostgresqlWorkspaceVersions.class,
-        WorkspaceMergeRuntimeQuery.class,
+        WorkspaceThreadHeads.class,
         ChatSpaceRebuildRecovery.class,
         ChatSpaceRebuildConfirmations.class,
         ChatSpaceWorkspaces.class);

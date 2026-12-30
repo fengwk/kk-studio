@@ -64,12 +64,26 @@ class EnvironmentHostWorkspaceRpcHandlerTest {
     verify(rpc).register(eq(EnvironmentNodeRpc.WORKSPACE_FORK), any());
     verify(rpc).register(eq(EnvironmentNodeRpc.WORKSPACE_INSPECT), any());
     verify(rpc).register(eq(EnvironmentNodeRpc.WORKSPACE_SNAPSHOT), any());
+    verify(rpc).register(eq(EnvironmentNodeRpc.WORKSPACE_CAPTURE_READ_ONLY), any());
     verify(rpc).register(eq(EnvironmentNodeRpc.WORKSPACE_ARM_REBUILD), any());
     verify(rpc).register(eq(EnvironmentNodeRpc.WORKSPACE_REBUILD), any());
     verify(rpc).register(eq(EnvironmentNodeRpc.WORKSPACE_FENCE_REBUILD), any());
     verify(rpc).register(eq(EnvironmentNodeRpc.WORKSPACE_MERGE_BASE), any());
     verify(rpc).register(eq(EnvironmentNodeRpc.WORKSPACE_DIFF), any());
     verify(rpc).register(eq(EnvironmentNodeRpc.WORKSPACE_READ), any());
+  }
+
+  @Test
+  void readOnlyCaptureUsesFencedOwnerAndDistinctAdapterMethod() throws Exception {
+    var stamp = new HostStamp(EnvironmentId.of(ENV), DAEMON);
+    var local = mock(EnvironmentHostWorkspaceAdapter.class);
+    var receiver = new EnvironmentHostWorkspaceRpcHandler(mock(NodeRpc.class), hostRoutes, local);
+    var target = new HostWorkspace.Target(stamp, SESSION, THREAD);
+    when(local.captureReadOnly(target, TICKET)).thenReturn(COMMIT);
+    var request =
+        new EnvironmentNodeRpc.WorkspaceSnapshotRequest(ENV, DAEMON, SESSION, THREAD, TICKET);
+    assertEquals(COMMIT, receiver.snapshot(request, true).commit());
+    verify(hostRoutes, times(2)).requireLocal(stamp);
   }
 
   @Test

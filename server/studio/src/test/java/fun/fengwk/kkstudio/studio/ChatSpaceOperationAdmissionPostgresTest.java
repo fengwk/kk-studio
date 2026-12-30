@@ -84,8 +84,8 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationAdmission;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationGuard;
-import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMergeRuntimeQuery;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceThreadHeads;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceVersions;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.BuiltinActiveRoots;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
@@ -194,7 +194,7 @@ class ChatSpaceOperationAdmissionPostgresTest {
         HarnessTurnAuthorization.class,
         TurnStartProbe.class,
         ThreadOperationAdmission.class,
-        WorkspaceMergeRuntimeQuery.class,
+        WorkspaceThreadHeads.class,
         SessionDeletionOrchestrator.class);
     JdbcTransactionManager transactionManager = new JdbcTransactionManager(dataSource);
     context.registerBean(ExecutionLookup.class, () -> mock(ExecutionLookup.class));
@@ -261,9 +261,6 @@ class ChatSpaceOperationAdmissionPostgresTest {
 
     context.registerBean(HostWorkspace.class, () -> mock(HostWorkspace.class));
     context.registerBean(WorkspaceVersions.class, () -> mock(WorkspaceVersions.class));
-    context.registerBean(
-        WorkspaceMergeMaterials.ReadOnlySnapshots.class,
-        () -> mock(WorkspaceMergeMaterials.ReadOnlySnapshots.class));
     context.registerBean(WorkspaceMergeMaterials.class, () -> mock(WorkspaceMergeMaterials.class));
     context.registerBean(
         HarnessTurnSubmissionService.class, () -> mock(HarnessTurnSubmissionService.class));

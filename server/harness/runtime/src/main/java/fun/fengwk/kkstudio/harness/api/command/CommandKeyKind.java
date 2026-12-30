@@ -8,8 +8,7 @@ public enum CommandKeyKind {
   EXTERNAL,
   SUBAGENT_INPUT,
   JOB_RESULT,
-  SCHEDULE,
-  MERGE;
+  SCHEDULE;
 
   /** Stable request key for a numeric invocation, not a business identity. */
   public UUID forInvocation(Long invocationId) {

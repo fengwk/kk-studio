@@ -52,7 +52,7 @@ class PostgresqlCommandTest extends HarnessStoreCommandContract {
             null,
             queued.createdAt(),
             null,
-            CommandKeyKind.MERGE);
+            CommandKeyKind.SCHEDULE);
     inTransaction(
         store,
         tx -> {
@@ -62,10 +62,12 @@ class PostgresqlCommandTest extends HarnessStoreCommandContract {
           assertEquals(
               internal,
               tx.commands()
-                  .findByIdempotencyKey(threadId, CommandKeyKind.MERGE, key)
+                  .findByIdempotencyKey(threadId, CommandKeyKind.SCHEDULE, key)
                   .orElseThrow());
           assertTrue(
-              tx.commands().findByIdempotencyKey(threadId, CommandKeyKind.SCHEDULE, key).isEmpty());
+              tx.commands()
+                  .findByIdempotencyKey(threadId, CommandKeyKind.JOB_RESULT, key)
+                  .isEmpty());
           assertThrows(
               IllegalArgumentException.class,
               () -> tx.commands().insert(List.of(command(threadId, 3, key))));

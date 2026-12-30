@@ -26,7 +26,10 @@ final class EnvironmentHostWorkspaceRpcHandler {
     rpc.register(EnvironmentNodeRpc.WORKSPACE_PREPARE, (peer, request) -> prepare(request));
     rpc.register(EnvironmentNodeRpc.WORKSPACE_FORK, (peer, request) -> fork(request));
     rpc.register(EnvironmentNodeRpc.WORKSPACE_INSPECT, (peer, request) -> inspect(request));
-    rpc.register(EnvironmentNodeRpc.WORKSPACE_SNAPSHOT, (peer, request) -> snapshot(request));
+    rpc.register(
+        EnvironmentNodeRpc.WORKSPACE_SNAPSHOT, (peer, request) -> snapshot(request, false));
+    rpc.register(
+        EnvironmentNodeRpc.WORKSPACE_CAPTURE_READ_ONLY, (peer, request) -> snapshot(request, true));
     rpc.register(EnvironmentNodeRpc.WORKSPACE_ARM_REBUILD, (peer, request) -> armRebuild(request));
     rpc.register(EnvironmentNodeRpc.WORKSPACE_REBUILD, (peer, request) -> rebuild(request));
     rpc.register(
@@ -90,15 +93,16 @@ final class EnvironmentHostWorkspaceRpcHandler {
   }
 
   EnvironmentNodeRpc.WorkspaceCommitResponse snapshot(
-      EnvironmentNodeRpc.WorkspaceSnapshotRequest request) throws IOException {
+      EnvironmentNodeRpc.WorkspaceSnapshotRequest request, boolean readOnly) throws IOException {
     return execute(
         () -> {
           requireRequest(request);
           HostStamp stamp = requireHost(request.environmentId(), request.daemonInstanceId());
+          var target = new HostWorkspace.Target(stamp, request.sessionId(), request.threadId());
           String commit =
-              workspace.snapshot(
-                  new HostWorkspace.Target(stamp, request.sessionId(), request.threadId()),
-                  request.operationId());
+              readOnly
+                  ? workspace.captureReadOnly(target, request.operationId())
+                  : workspace.snapshot(target, request.operationId());
           hostRoutes.requireLocal(stamp);
           return new EnvironmentNodeRpc.WorkspaceCommitResponse(commit);
         });
