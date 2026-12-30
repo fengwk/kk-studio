@@ -194,5 +194,8 @@ export function MarkdownTableHarnessApp() {
 
 const rootElement = document.getElementById('root')
 if (rootElement) {
-  createRoot(rootElement).render(<MarkdownTableHarnessApp />)
+  const resourceToken = new URLSearchParams(window.location.search).get('resource')
+  createRoot(rootElement).render(resourceToken
+    ? <MarkdownRenderer content={`[notes.txt](resource://files/${resourceToken})`} />
+    : <MarkdownTableHarnessApp />)
 }
