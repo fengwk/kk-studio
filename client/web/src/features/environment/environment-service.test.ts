@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { mcpService } from '@/shared/api/mcp-service'
+import { skillPackageService } from '@/shared/api/skill-package-service'
 import { request } from '@/shared/api/client'
 import type {
   EnvironmentEventDTO,
@@ -25,8 +27,8 @@ describe('environmentService', () => {
   it('loads personal MCP servers and skill packages with cancellation', async () => {
     const { signal } = new AbortController()
     apiRequest.mockResolvedValue([])
-    await service.listMcpServers(signal)
-    await service.listSkillPackages(signal)
+    await mcpService.list(signal)
+    await skillPackageService.list(signal)
     expect(apiRequest).toHaveBeenCalledWith('GET /api/platform/mcp-servers', {}, { signal })
     expect(apiRequest).toHaveBeenCalledWith('GET /api/platform/skill-packages', {}, { signal })
   })

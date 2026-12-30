@@ -11,6 +11,9 @@ export const queryKeys = {
     all: ['agents'] as const,
     list: ['agents', 'list'] as const,
   },
+  mcpServers: {
+    list: ['mcp-servers', 'list'] as const,
+  },
   skillPackages: {
     list: ['skill-packages', 'list'] as const,
   },

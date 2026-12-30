@@ -1,7 +1,7 @@
 import { isRecord } from '@/shared/lib/value'
 import { inputLimits } from '@/shared/api/generated/contracts'
 import type { EnvironmentDefinitionDTO, SecretUpdate } from '@/shared/api/generated/contracts'
-import { controls, fail, hasUnknownField, nonblankText, parseAuthority, validUnicode } from '@/shared/lib/config-validation'
+import { controls, fail, hasUnknownField, nonblankText, parseAuthority, validSecretValue, validUnicode } from '@/shared/lib/config-validation'
 export { EnvironmentConfigValidationError } from '@/shared/lib/config-validation'
 
 export const DEFAULT_BUILTIN_AGENTS_MD_PATH = '~/.agents/AGENTS.md'
@@ -69,8 +69,7 @@ export function variablePatch(saved: Record<string, boolean>, rows: VariableDraf
   const names = new Set<string>()
   for (const [index, { name, value }] of rows.entries()) {
     if (index >= 64 || !/^[A-Za-z_][A-Za-z0-9_]{0,255}$/.test(name) || names.has(name) ||
-        (value !== null && (!value || value.trim() !== value || /^[*•·●◦⁃\s-]+$/.test(value) ||
-          controls.test(value) || !validUnicode(value) || new TextEncoder().encode(value).length > 4096))) {
+        (value === null ? !Object.hasOwn(saved, name) : controls.test(value) || !validSecretValue(value))) {
       fail(`variables[${index}]`)
     }
     names.add(name)

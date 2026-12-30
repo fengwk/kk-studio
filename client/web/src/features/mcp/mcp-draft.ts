@@ -1,5 +1,5 @@
 import type { McpSecretUpdateDTO, McpServerCreateDTO, McpServerDTO, SecretUpdate } from '@/shared/api/generated/contracts'
-import { controls, fail, validUnicode } from '@/shared/lib/config-validation'
+import { controls, fail, validSecretValue, validUnicode } from '@/shared/lib/config-validation'
 import { formatCommandLine, splitCommandLine } from './command-line'
 import { validateConfig } from './mcp-config'
 
@@ -57,8 +57,8 @@ export function serverConfig(draft: ServerDraft): McpServerCreateDTO {
     if (row.kind !== kind) continue
     const key = row.configured === undefined ? row.key.trim() : row.key
     const changed = row.configured === undefined || row.value !== ''
-    if (!key || keys.has(key) || key.length > 256 || controls.test(key) || !validUnicode(key)
-      || (changed && (!row.value.trim() || !validUnicode(row.value)))) fail(`secretPatch.${row.id}`)
+    if (keys.size >= 64 || !key || keys.has(key) || key.length > 256 || controls.test(key) || !validUnicode(key)
+      || (changed && (controls.test(row.value) || !validSecretValue(row.value)))) fail(`secretPatch.${row.id}`)
     keys.add(key)
     if (changed) write(kind, key, { operation: 'SET', value: row.value })
   }

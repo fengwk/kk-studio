@@ -20,14 +20,15 @@ import {
   testRuntimeStatus,
 } from '@/test-support/environment-test-fixtures'
 
+vi.mock('@/shared/api/mcp-service', () => ({ mcpService: { list: vi.fn(async () => [{ id: '8', name: 'local' }]) } }))
+vi.mock('@/shared/api/skill-package-service', () => ({ skillPackageService: { list: vi.fn(async () => []) } }))
+
 vi.mock('@/features/environment/environment-service', () => ({
   environmentService: {
     listEnvironments: vi.fn(),
     getEnvironment: vi.fn(),
     getEnvironmentRuntime: vi.fn(),
     startEnvironmentUpdate: vi.fn(),
-    listMcpServers: vi.fn(async () => [{ id: '8', name: 'local' }]),
-    listSkillPackages: vi.fn(async () => []),
     createEnvironment: vi.fn(),
     createBindCode: vi.fn(),
     updateEnvironment: vi.fn(),

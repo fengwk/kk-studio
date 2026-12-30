@@ -1,4 +1,3 @@
-import { queryOptions } from '@tanstack/react-query'
 import { request } from '@/shared/api/client'
 import type { McpServerCreateDTO, McpServerDTO, McpServerUpdateDTO } from '@/shared/api/generated/contracts'
 import { isCanonicalPositiveSigned64 } from '@/shared/lib/decimal'
@@ -18,8 +17,3 @@ export const mcpService = {
   remove: (id: string, expectedVersion: string): Promise<void> =>
     request('DELETE /api/platform/mcp-servers/{mcpServerId}', { path: serverPath(id), query: { expectedVersion } }),
 }
-
-export const mcpServersQuery = queryOptions({
-  queryKey: ['mcp-servers'],
-  queryFn: ({ signal }) => mcpService.list(signal),
-})

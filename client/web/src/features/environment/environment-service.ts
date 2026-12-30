@@ -15,18 +15,7 @@ function environmentPath(environmentId: string) {
   return { environmentId }
 }
 
-export interface EnvironmentOption {
-  id: string
-  name: string
-}
-
 export const environmentService = {
-  listMcpServers: (signal?: AbortSignal): Promise<EnvironmentOption[]> =>
-    request('GET /api/platform/mcp-servers', {}, { signal }),
-
-  listSkillPackages: (signal?: AbortSignal): Promise<EnvironmentOption[]> =>
-    request('GET /api/platform/skill-packages', {}, { signal }),
-
   listEnvironments: (signal?: AbortSignal): Promise<EnvironmentDTO[]> =>
     request('GET /api/platform/environments', {}, { signal }),
 

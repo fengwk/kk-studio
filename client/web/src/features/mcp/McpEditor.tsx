@@ -10,7 +10,7 @@ import { Dialog } from '@/shared/ui/overlays/Dialog'
 import { useUnsavedChangesConfirmation } from '@/shared/ui/overlays/useUnsavedChangesConfirmation'
 import { McpFields } from './McpFields'
 import { mcpDraft, serverConfig } from './mcp-draft'
-import { mcpService } from './mcp-service'
+import { mcpService } from '@/shared/api/mcp-service'
 
 export function McpEditor({ server, onClose, refresh }: {
   server?: McpServerDTO

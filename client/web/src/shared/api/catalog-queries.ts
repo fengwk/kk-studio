@@ -1,6 +1,7 @@
 import { queryOptions } from '@tanstack/react-query'
 import { queryKeys } from '@/shared/lib/query-keys'
 import { agentService } from './agent-service'
+import { mcpService } from './mcp-service'
 import { dropDataOnRejection } from './query-rejection'
 import { skillPackageService } from './skill-package-service'
 
@@ -25,6 +26,11 @@ export const ownAgentsQuery = queryOptions({
 export const toolsQuery = queryOptions({
   queryKey: queryKeys.tools.list,
   queryFn: dropDataOnRejection(signal => agentService.listTools(signal)),
+})
+
+export const mcpServersQuery = queryOptions({
+  queryKey: queryKeys.mcpServers.list,
+  queryFn: dropDataOnRejection(signal => mcpService.list(signal)),
 })
 
 export const skillPackagesQuery = queryOptions({

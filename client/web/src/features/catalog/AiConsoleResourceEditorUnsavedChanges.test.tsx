@@ -399,7 +399,7 @@ function agent(): AgentDTO {
     name: 'default-assistant', description: 'Cloud agent', driver: 'builtin',
     systemPrompt: 'You are helpful', defaultModelId: '32',
     variant: 'default', tools: [], cliPermissions: ['READ'], subagentIds: [], runtime: null, model: null,
-    effort: null, nativeAgent: null, launchArgs: [], sharedSpaceCount: 0,
+    effort: null, nativeAgent: null, launchArgs: [],
     version: '0',
     createdAt: 1781920800,
     updatedAt: 1781920800,

@@ -4,16 +4,22 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { EnvironmentConfigModal } from './EnvironmentConfigModal'
 import { environmentService } from '@/features/environment/environment-service'
+import { mcpServersQuery, skillPackagesQuery } from '@/shared/api/catalog-queries'
 import { ApiError } from '@/shared/api/client'
 import {
   testDaemonConfig,
   testEnvironment,
 } from '@/test-support/environment-test-fixtures'
 
+vi.mock('@/shared/api/mcp-service', () => ({ mcpService: {
+  list: vi.fn(async () => [{ id: '1', name: 'local' }, { id: '2', name: 'remote' }]),
+} }))
+vi.mock('@/shared/api/skill-package-service', () => ({ skillPackageService: {
+  list: vi.fn(async () => [{ id: '3', name: 'docs' }, { id: '4', name: 'tools' }]),
+} }))
+
 vi.mock('@/features/environment/environment-service', () => ({
   environmentService: {
-    listMcpServers: vi.fn(),
-    listSkillPackages: vi.fn(),
     getEnvironment: vi.fn(),
     createEnvironment: vi.fn(),
     updateEnvironment: vi.fn(),
@@ -52,8 +58,6 @@ const createButton = () => screen.getByRole('button', { name: '创建' })
 describe('EnvironmentConfigModal', () => {
   beforeEach(() => {
     vi.resetAllMocks()
-    vi.mocked(environmentService.listMcpServers).mockResolvedValue([{ id: '1', name: 'local' }, { id: '2', name: 'remote' }])
-    vi.mocked(environmentService.listSkillPackages).mockResolvedValue([{ id: '3', name: 'docs' }, { id: '4', name: 'tools' }])
     vi.mocked(environmentService.getEnvironment).mockResolvedValue(card)
     vi.mocked(environmentService.createEnvironment).mockImplementation(async (data) => ({
       ...card,
@@ -100,8 +104,10 @@ describe('EnvironmentConfigModal', () => {
 
   it('keeps selection order, supports reordering and removes unchecked assets', async () => {
     const user = userEvent.setup()
-    open({ ...card, mcpServerIds: ['2', '1'], skillPackageIds: ['3'] })
+    const { queryClient } = open({ ...card, mcpServerIds: ['2', '1'], skillPackageIds: ['3'] })
     expect(await screen.findByRole('checkbox', { name: 'remote' })).toBeChecked()
+    expect(queryClient.getQueryData(mcpServersQuery.queryKey)).toContainEqual(expect.objectContaining({ name: 'remote' }))
+    expect(queryClient.getQueryData(skillPackagesQuery.queryKey)).toContainEqual(expect.objectContaining({ name: 'docs' }))
     expect(screen.queryByRole('button', { name: '添加 MCP 服务器' })).toBeNull()
     await user.click(screen.getByRole('button', { name: '上移 local' }))
     await user.click(screen.getByRole('checkbox', { name: 'docs' }))
