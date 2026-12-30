@@ -157,6 +157,11 @@ public class ChatSpaceService {
     }
     if (previous.orElse(null) == Role.OWNER) {
       requireOtherOwner(spaceId, member);
+      jdbc.sql(
+              "delete from chat_space_trash_confirmation where space_id = :space and actor_id = :actor")
+          .param("space", spaceId)
+          .param("actor", member)
+          .update();
     }
     jdbc.sql(
             """

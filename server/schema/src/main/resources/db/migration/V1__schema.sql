@@ -2463,6 +2463,32 @@ comment on column chat_space_session.request_hash is '可选创建请求摘要';
 comment on column chat_space_session.created_at is '创建时间';
 comment on column chat_space_session.updated_at is '更新时间';
 
+create table chat_space_trash_confirmation (
+    space_id             uuid      not null,
+    session_id           uuid      not null,
+    actor_id             uuid      not null,
+    token                uuid      not null,
+    scope_hash           char(64)  not null,
+    placed_session_ids   uuid[]           not null,
+    created_at           timestamptz(3)   not null default current_timestamp,
+    updated_at           timestamptz(3)   not null default current_timestamp,
+    constraint pk_chat_space_trash_confirmation primary key (space_id, actor_id, session_id),
+    constraint fk_chat_space_trash_confirmation_placement foreign key (space_id, session_id)
+        references chat_space_session (space_id, session_id) on delete cascade,
+    constraint fk_chat_space_trash_confirmation_member foreign key (space_id, actor_id)
+        references chat_space_member (space_id, user_id) on delete cascade
+);
+
+comment on table chat_space_trash_confirmation is 'Owner 对当前垃圾箱会话删除范围的待提交确认';
+comment on column chat_space_trash_confirmation.space_id is '所属 ChatSpace';
+comment on column chat_space_trash_confirmation.session_id is '待删除的主会话';
+comment on column chat_space_trash_confirmation.actor_id is '请求确认的空间 Owner';
+comment on column chat_space_trash_confirmation.token is '本次确认的随机令牌';
+comment on column chat_space_trash_confirmation.scope_hash is '待删除会话和执行分支的范围摘要';
+comment on column chat_space_trash_confirmation.placed_session_ids is '删除范围内独立放置的会话 ID，用于恢复时撤销确认';
+comment on column chat_space_trash_confirmation.created_at is '创建时间';
+comment on column chat_space_trash_confirmation.updated_at is '更新时间';
+
 create table chat_space_thread_workspace (
     session_id            uuid            not null,
     thread_id             uuid            not null,

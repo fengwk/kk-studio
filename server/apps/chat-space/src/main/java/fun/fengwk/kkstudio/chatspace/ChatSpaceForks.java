@@ -81,7 +81,7 @@ public class ChatSpaceForks {
 
   public record Created(UUID sessionId, UUID threadId) {}
 
-  private record Receipt(String requestHash) {}
+  private record Receipt(String requestHash, boolean trashed) {}
 
   private record Prepared(@Nullable HostStamp stamp, @Nullable Checkout checkout) {}
 
@@ -152,11 +152,7 @@ public class ChatSpaceForks {
                   actor, sourceSpace, request.sourceSessionId(), target, request.environmentId());
               var replay = receipt(target, session);
               if (replay.isPresent()) {
-                if (!hash.equals(replay.get().requestHash())) {
-                  throw DomainException.conflict(
-                      "IDEMPOTENCY_KEY_REUSED",
-                      "Creation key already used for a different request");
-                }
+                requireMatchingReceipt(hash, replay.get());
                 return Optional.of(new Created(session, thread));
               }
               requireValidSourceCut(request);
@@ -175,11 +171,7 @@ public class ChatSpaceForks {
                   actor, sourceSpace, request.sourceSessionId(), target, request.environmentId());
               var replay = receipt(target, session);
               if (replay.isPresent()) {
-                if (!hash.equals(replay.get().requestHash())) {
-                  throw DomainException.conflict(
-                      "IDEMPOTENCY_KEY_REUSED",
-                      "Creation key already used for a different request");
-                }
+                requireMatchingReceipt(hash, replay.get());
                 return new Created(session, thread);
               }
               threadOperations.requireFreeForBranch(request.sourceThreadId());
@@ -270,11 +262,22 @@ public class ChatSpaceForks {
     return new Prepared(stamp, checkout);
   }
 
+  private static void requireMatchingReceipt(String hash, Receipt receipt) {
+    if (receipt.trashed()) {
+      throw ChatSpaceService.notFound();
+    }
+    if (!hash.equals(receipt.requestHash())) {
+      throw DomainException.conflict(
+          "IDEMPOTENCY_KEY_REUSED", "Creation key already used for a different request");
+    }
+  }
+
   private Optional<Receipt> receipt(UUID space, UUID session) {
     return jdbc.sql(
             """
-        select request_hash, created_tree_version from chat_space_session
-        where space_id = :space and session_id = :session
+        select i.request_hash, g.kind = 'TRASH' as trashed
+        from chat_space_session i join chat_space_group g on g.id = i.group_id
+        where i.space_id = :space and i.session_id = :session
         """)
         .param("space", space)
         .param("session", session)

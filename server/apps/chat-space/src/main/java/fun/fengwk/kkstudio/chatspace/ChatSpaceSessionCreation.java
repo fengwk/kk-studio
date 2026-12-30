@@ -734,6 +734,9 @@ public class ChatSpaceSessionCreation {
     if (original == null) {
       return null;
     }
+    if (original.trashed()) {
+      throw ChatSpaceService.notFound();
+    }
     if (!hash.equals(original.requestHash())) {
       throw DomainException.conflict(
           "IDEMPOTENCY_KEY_REUSED", "Creation key already used for a different request");
@@ -744,8 +747,9 @@ public class ChatSpaceSessionCreation {
   private Optional<Receipt> receipt(UUID space, UUID session) {
     return jdbc.sql(
             """
-        select request_hash
-        from chat_space_session where space_id = :space and session_id = :session
+        select i.request_hash, g.kind = 'TRASH' as trashed
+        from chat_space_session i join chat_space_group g on g.id = i.group_id
+        where i.space_id = :space and i.session_id = :session
         """)
         .param("space", space)
         .param("session", session)
@@ -778,5 +782,5 @@ public class ChatSpaceSessionCreation {
     return agent;
   }
 
-  private record Receipt(String requestHash) {}
+  private record Receipt(String requestHash, boolean trashed) {}
 }

@@ -32,6 +32,29 @@ final class SessionDeletion {
       Consumer<List<UUID>> releaseRefs,
       DriverThreadDeletion driverDeletion,
       DriverRegistry drivers) {
+    LockedScope scope = lockSettledScope(tx, sessionIds, drivers);
+    checkAndDelete(tx, scope, deleteRelations, releaseRefs, driverDeletion);
+  }
+
+  static void checkAndDelete(
+      HarnessStore.Transaction tx,
+      LockedScope scope,
+      Consumer<List<UUID>> deleteRelations,
+      Consumer<List<UUID>> releaseRefs,
+      DriverThreadDeletion driverDeletion) {
+    deleteRelations.accept(scope.sessions());
+    deleteThreadsDeep(tx, scope.threads(), driverDeletion);
+    releaseRefs.accept(scope.sessions());
+    for (UUID sessionId : scope.sessions()) {
+      tx.entries().delete(sessionId);
+      tx.sessions().delete(sessionId);
+    }
+  }
+
+  record LockedScope(List<UUID> sessions, List<UUID> threads) {}
+
+  static LockedScope lockSettledScope(
+      HarnessStore.Transaction tx, List<UUID> sessionIds, DriverRegistry drivers) {
     DeletionScope scope = discoverScope(tx, sessionIds);
     for (UUID root : scope.roots()) {
       tx.threads().lockTree(root);
@@ -48,14 +71,8 @@ final class SessionDeletion {
       throw new IllegalStateException(
           "harness execution tree changed while acquiring its deletion locks");
     }
-    List<UUID> locked = lockSettledThreads(tx, confirmed.threads(), drivers);
-    deleteRelations.accept(List.copyOf(presentSessions));
-    deleteThreadsDeep(tx, locked, driverDeletion);
-    releaseRefs.accept(List.copyOf(confirmed.sessions()));
-    for (UUID sessionId : confirmed.sessions()) {
-      tx.entries().delete(sessionId);
-      tx.sessions().delete(sessionId);
-    }
+    return new LockedScope(
+        confirmed.sessions(), lockSettledThreads(tx, confirmed.threads(), drivers));
   }
 
   private static List<UUID> lockSettledThreads(

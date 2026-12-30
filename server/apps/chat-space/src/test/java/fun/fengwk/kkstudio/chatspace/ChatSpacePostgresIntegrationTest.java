@@ -469,6 +469,10 @@ class ChatSpacePostgresIntegrationTest {
             .param("space", space)
             .query(Long.class)
             .single());
+    var sessions = context.getBean(ChatSpaceSessions.class);
+    sessions.remove(actor, space, new ChatSpaceSessions.Remove(created.sessionId(), group.id()));
+    assertDomainFailure(
+        DomainErrorCode.NOT_FOUND, null, () -> sessionCreation.create(actor, space, key, request));
     verify(acceptance).createSession(any(), any(), any(), any(), any(), any(), any(), any());
   }
 
@@ -572,7 +576,13 @@ class ChatSpacePostgresIntegrationTest {
                         .placement()
                         .cwd());
     assertEquals(directoryInfo.cwd(), lockedCwd);
-    context.getBean(ChatSpaceSessions.class).delete(actor, space, created.sessionId(), null);
+    var sessions = context.getBean(ChatSpaceSessions.class);
+    sessions.remove(actor, space, new ChatSpaceSessions.Remove(created.sessionId(), null));
+    var preview = sessions.prepareDelete(actor, space, created.sessionId());
+    sessions.deletePermanently(
+        actor,
+        space,
+        new ChatSpaceSessions.ConfirmedDelete(created.sessionId(), preview.confirmation()));
     assertFalse(hasSession(created.sessionId()));
     assertEquals(
         0L,
@@ -1144,6 +1154,17 @@ class ChatSpacePostgresIntegrationTest {
     assertEquals(
         forked,
         context.getBean(ChatSpaceForks.class).create(fixture.actor(), targetSpace, key, request));
+    context
+        .getBean(ChatSpaceSessions.class)
+        .remove(
+            fixture.actor(), targetSpace, new ChatSpaceSessions.Remove(forked.sessionId(), null));
+    assertDomainFailure(
+        DomainErrorCode.NOT_FOUND,
+        null,
+        () ->
+            context
+                .getBean(ChatSpaceForks.class)
+                .create(fixture.actor(), targetSpace, key, request));
     verify(hostWorkspace, times(2)).prepare(any());
     verify(hostWorkspace, never()).fork(any(), any());
   }
@@ -1945,15 +1966,9 @@ class ChatSpacePostgresIntegrationTest {
     UUID thread = UUID.randomUUID();
     var settings = branchSettings("session-agent");
     seedHarnessRoot(session, head, thread, settings);
-    jdbc.sql(
-            """
-        insert into chat_space_session (workspace_mode, space_id, position, session_id, environment_id, cwd, created_by_user_id)
-        values ('EXISTING',:space, 0, :session, :environment, '/pinned', :actor)
-        """)
-        .param("space", space)
-        .param("session", session)
-        .param("environment", environment)
-        .param("actor", actor)
+    insertSessionPlacement(space, actor, environment, session, 0);
+    jdbc.sql("update harness_session set title = 'Test' where id = :id")
+        .param("id", session)
         .update();
     var sessions = context.getBean(ChatSpaceSessions.class);
     sessions.rename(actor, space, new ChatSpaceDirectory.Rename(session, "Renamed", "Test"));
@@ -1985,7 +2000,9 @@ class ChatSpacePostgresIntegrationTest {
                   AcceptancePreflight.IDENTITY);
         });
     var busy =
-        assertThrows(DomainException.class, () -> sessions.delete(actor, space, session, null));
+        assertThrows(
+            DomainException.class,
+            () -> sessions.remove(actor, space, new ChatSpaceSessions.Remove(session, null)));
     assertEquals("EXECUTION_NOT_SETTLED", busy.reason());
     assertEquals("/pinned", directory.list(actor, space).sessions().getFirst().cwd());
   }
@@ -2012,7 +2029,35 @@ class ChatSpacePostgresIntegrationTest {
     insertSessionPlacement(space, actor, environment, placedChildSession, 1);
     insertSessionPlacement(space, actor, environment, siblingSession, 2);
 
-    context.getBean(ChatSpaceSessions.class).delete(actor, space, rootSession, null);
+    var sessions = context.getBean(ChatSpaceSessions.class);
+    var remove = new ChatSpaceSessions.Remove(rootSession, null);
+    assertEquals(
+        "SESSION_DELETION_SCOPE",
+        assertThrows(DomainException.class, () -> sessions.remove(actor, space, remove)).reason());
+    UUID trash = ChatSpaceGroups.trash(jdbc, space);
+    jdbc.sql("update chat_space_session set group_id = :trash where session_id = :session")
+        .param("trash", trash)
+        .param("session", rootSession)
+        .update();
+    assertEquals(
+        "SESSION_DELETION_SCOPE",
+        assertThrows(DomainException.class, () -> sessions.prepareDelete(actor, space, rootSession))
+            .reason());
+    jdbc.sql("update chat_space_session set group_id = :trash where session_id = :session")
+        .param("trash", trash)
+        .param("session", placedChildSession)
+        .update();
+    jdbc.sql("update chat_space_session set position = 0 where session_id = :session")
+        .param("session", siblingSession)
+        .update();
+    var preview = sessions.prepareDelete(actor, space, rootSession);
+    assertEquals(
+        Set.of(rootSession, placedChildSession, unplacedChildSession),
+        preview.sessions().stream()
+            .map(HarnessPlacementQuery.SessionTitle::id)
+            .collect(Collectors.toSet()));
+    sessions.deletePermanently(
+        actor, space, new ChatSpaceSessions.ConfirmedDelete(rootSession, preview.confirmation()));
 
     assertFalse(hasSession(rootSession));
     assertFalse(hasSession(placedChildSession));
@@ -2337,11 +2382,9 @@ class ChatSpacePostgresIntegrationTest {
     UUID existing = placeSession(space, owner, env, target, 0);
     UUID first = placeSession(space, owner, env, null, 0);
     UUID second = placeSession(space, owner, env, null, 1);
-    jdbc.sql("update chat_space_session set group_id = :trash where session_id in (:ids)")
-        .param("trash", ChatSpaceGroups.trash(jdbc, space))
-        .param("ids", List.of(first, second))
-        .update();
     var sessions = context.getBean(ChatSpaceSessions.class);
+    sessions.remove(member, space, new ChatSpaceSessions.Remove(first, null));
+    sessions.remove(member, space, new ChatSpaceSessions.Remove(second, null));
     assertEquals(
         List.of(first, second),
         sessions.trash(owner, space, null, 20).stream()
@@ -2360,6 +2403,7 @@ class ChatSpacePostgresIntegrationTest {
     assertTrue(access.visiblePlacement(owner, first).isEmpty());
     assertEquals(
         List.of(Map.entry(existing, 0)), sessionPositions(directory.list(owner, space), target));
+    var stale = sessions.prepareDelete(owner, space, first);
     sessions.restore(owner, space, restore);
     assertEquals(
         List.of(Map.entry(existing, 0), Map.entry(first, 1)),
@@ -2368,6 +2412,56 @@ class ChatSpacePostgresIntegrationTest {
     assertEquals(0, sessions.trash(owner, space, null, 20).getFirst().position());
     assertTrue(access.visiblePlacement(owner, first).isPresent());
     assertThrows(DomainException.class, () -> sessions.restore(owner, space, restore));
+    sessions.remove(member, space, new ChatSpaceSessions.Remove(first, target));
+    assertEquals(
+        "TRASH_CONFIRMATION_REQUIRED",
+        assertThrows(
+                DomainException.class,
+                () ->
+                    sessions.deletePermanently(
+                        owner,
+                        space,
+                        new ChatSpaceSessions.ConfirmedDelete(first, stale.confirmation())))
+            .reason());
+    assertTrue(hasSession(first));
+  }
+
+  @Test
+  void trashConfirmationRejectsChangedTitleAndOwnerDemotion() {
+    UUID owner = user("confirmation-owner", false);
+    UUID other = user("confirmation-other", false);
+    UUID space = spaces.create(owner, "Confirmation").id();
+    spaces.putMember(owner, space, other, Role.OWNER);
+    UUID session = placeSession(space, owner, environment(owner, "confirmation-env"), null, 0);
+    var sessions = context.getBean(ChatSpaceSessions.class);
+    sessions.remove(owner, space, new ChatSpaceSessions.Remove(session, null));
+    var preview = sessions.prepareDelete(owner, space, session);
+    var initial = new ChatSpaceSessions.ConfirmedDelete(session, preview.confirmation());
+    assertEquals(
+        "TRASH_CONFIRMATION_REQUIRED",
+        assertThrows(DomainException.class, () -> sessions.deletePermanently(other, space, initial))
+            .reason());
+    jdbc.sql("update harness_session set title = 'Changed' where id = :id")
+        .param("id", session)
+        .update();
+    assertEquals(
+        "TRASH_CONFIRMATION_REQUIRED",
+        assertThrows(DomainException.class, () -> sessions.deletePermanently(owner, space, initial))
+            .reason());
+    var next =
+        new ChatSpaceSessions.ConfirmedDelete(
+            session, sessions.prepareDelete(owner, space, session).confirmation());
+    spaces.putMember(other, space, owner, Role.MEMBER);
+    assertEquals(
+        "CHAT_SPACE_OWNER_REQUIRED",
+        assertThrows(DomainException.class, () -> sessions.deletePermanently(owner, space, next))
+            .reason());
+    spaces.putMember(other, space, owner, Role.OWNER);
+    assertEquals(
+        "TRASH_CONFIRMATION_REQUIRED",
+        assertThrows(DomainException.class, () -> sessions.deletePermanently(owner, space, next))
+            .reason());
+    assertTrue(hasSession(session));
   }
 
   private static List<Map.Entry<UUID, Integer>> sessionPositions(

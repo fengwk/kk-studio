@@ -12,6 +12,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime.DeletionScope;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 
@@ -48,13 +49,14 @@ class SessionDeletionOrchestratorTest {
     UUID sharedBlob = UUID.randomUUID();
     when(refManager.listBlobIds(sessionId)).thenReturn(List.of(ownBlob, sharedBlob));
     when(refManager.listBlobIds(childId)).thenReturn(List.of(sharedBlob));
-    service.deleteSession(sessionId, ignored -> {});
+    Consumer<DeletionScope> confirm = ignored -> {};
+    service.deleteConfirmedSession(sessionId, confirm, ignored -> {});
 
     @SuppressWarnings("unchecked")
     ArgumentCaptor<Consumer<List<UUID>>> relations = ArgumentCaptor.forClass(Consumer.class);
     @SuppressWarnings("unchecked")
     ArgumentCaptor<Consumer<List<UUID>>> refs = ArgumentCaptor.forClass(Consumer.class);
-    verify(runtime).deleteSessions(eq(List.of(sessionId)), relations.capture(), refs.capture());
+    verify(runtime).deleteSession(eq(sessionId), eq(confirm), relations.capture(), refs.capture());
     relations.getValue().accept(List.of(sessionId));
     refs.getValue().accept(List.of(sessionId, childId));
 

@@ -357,6 +357,34 @@ public class ChatSpaceController {
         new ChatSpaceDirectory.Rename(id, request.title(), request.expectedTitle()));
   }
 
+  @DeleteMapping("/{spaceId}/sessions/{id}")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void removeSession(
+      StudioPrincipal actor,
+      @PathVariable UUID spaceId,
+      @PathVariable UUID id,
+      @RequestParam String expectedGroupId) {
+    UUID group = expectedGroupId.equals("root") ? null : ChatSpaceInput.uuid(expectedGroupId);
+    sessions.remove(actor.userId(), spaceId, new ChatSpaceSessions.Remove(id, group));
+  }
+
+  @PostMapping("/{spaceId}/trash/{id}/delete-confirmation")
+  public ChatSpaceSessions.DeletePreview prepareTrashDelete(
+      StudioPrincipal actor, @PathVariable UUID spaceId, @PathVariable UUID id) {
+    return sessions.prepareDelete(actor.userId(), spaceId, id);
+  }
+
+  @DeleteMapping("/{spaceId}/trash/{id}")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void deleteTrash(
+      StudioPrincipal actor,
+      @PathVariable UUID spaceId,
+      @PathVariable UUID id,
+      @RequestHeader("Trash-Confirmation") UUID confirmation) {
+    sessions.deletePermanently(
+        actor.userId(), spaceId, new ChatSpaceSessions.ConfirmedDelete(id, confirmation));
+  }
+
   @GetMapping("/{spaceId}/trash")
   public List<ChatSpaceSessions.TrashItem> trash(
       StudioPrincipal actor,
