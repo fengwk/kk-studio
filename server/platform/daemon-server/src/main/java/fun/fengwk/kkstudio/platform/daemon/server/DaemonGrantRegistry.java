@@ -43,7 +43,7 @@ public final class DaemonGrantRegistry implements AutoCloseable {
   public static final Duration RENEWAL_INTERVAL = Duration.ofSeconds(60);
   private static final Duration GRANT_LEASE = Duration.ofMinutes(10);
 
-  public record Owner(Long userId, Long loginSessionId, UUID holderId) {
+  public record Owner(Long userId, UUID loginSessionId, UUID holderId) {
     public Owner {
       Objects.requireNonNull(holderId, "holderId");
     }

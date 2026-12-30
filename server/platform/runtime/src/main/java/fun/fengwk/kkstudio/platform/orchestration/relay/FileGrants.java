@@ -68,7 +68,7 @@ public final class FileGrants {
 
   private record FileKey(EnvironmentId environmentId, String instanceId, GrantKey grant) {}
 
-  private record HolderKey(Long userId, Long loginSessionId, UUID holderId) {}
+  private record HolderKey(Long userId, UUID loginSessionId, UUID holderId) {}
 
   private record HolderRoute(EnvironmentId environmentId, String instanceId, UUID nodeInstanceId) {}
 
@@ -76,7 +76,7 @@ public final class FileGrants {
       Long environmentId,
       String daemonInstanceId,
       Long userId,
-      Long loginSessionId,
+      UUID loginSessionId,
       UUID holderId) {}
 
   private record Metadata(
@@ -94,7 +94,7 @@ public final class FileGrants {
 
   public record IssueRequest(
       Long userId,
-      Long loginSessionId,
+      UUID loginSessionId,
       UUID holderId,
       Long spaceId,
       String publicKey,
@@ -220,7 +220,7 @@ public final class FileGrants {
 
   public Result issue(
       BrowserSource source,
-      Long loginSessionId,
+      UUID loginSessionId,
       Long space,
       Long requestedEnvironment,
       String publicKey,
@@ -233,7 +233,7 @@ public final class FileGrants {
 
   private Result issueInternal(
       BrowserSource source,
-      Long loginSessionId,
+      UUID loginSessionId,
       Long space,
       Long requestedEnvironment,
       String publicKey,
@@ -757,7 +757,7 @@ public final class FileGrants {
         request.operationId());
   }
 
-  public void holderDisconnected(BrowserSource source, Long loginSessionId) {
+  public void holderDisconnected(BrowserSource source, UUID loginSessionId) {
     HolderKey key = new HolderKey(source.userId(), loginSessionId, source.connectionId());
     Set<HolderRoute> routes = holderRoutes.remove(key);
     if (routes == null) {

@@ -197,8 +197,8 @@ class AnthropicContinuationReplayTest {
   void compactionDropsOldEffortAndInlineToolBeta() throws IOException {
     var model =
         new ModelDescriptor(
-            "test-anthropic",
-            "claude-3-5-sonnet",
+            9007199254740993L,
+            9007199254740994L,
             "claude-3-5-sonnet",
             Set.of(ModelInputModality.TEXT),
             true,

@@ -22,7 +22,7 @@ class DaemonGrantAggregatorTest {
   private static final String INSTANCE = "daemon-instance";
   private static final DaemonGrantRegistry.Owner OWNER =
       new DaemonGrantRegistry.Owner(
-          2L, 3L, UUID.fromString("00000000-0000-0000-0000-000000000004"));
+          2L, new UUID(0, 3), UUID.fromString("00000000-0000-0000-0000-000000000004"));
   private static final byte[] SUBJECT = new byte[32];
   private static final int FIXED = DaemonGrantAggregator.aggregateFixedSize(ENVIRONMENT);
   private static final long INITIAL_NESTED = 1 + DaemonGrantAggregator.varintSize(Long.MAX_VALUE);

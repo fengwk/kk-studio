@@ -46,7 +46,7 @@ class DaemonGrantRegistryTest {
   private final EnvironmentId environmentId = EnvironmentId.of(9117L);
   private final String instanceId = UUID.randomUUID().toString();
   private final DaemonGrantRegistry.Owner owner =
-      new DaemonGrantRegistry.Owner(9024L, 7001L, UUID.randomUUID());
+      new DaemonGrantRegistry.Owner(9024L, new UUID(0, 7001), UUID.randomUUID());
   private final List<Envelope> sent = new CopyOnWriteArrayList<>();
   private final DaemonGrantRegistry.Sender sender =
       envelope -> {

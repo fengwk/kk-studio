@@ -240,7 +240,7 @@ final class EnvironmentNodeRpcHandler {
           requireRequest(request);
           if (request.owner() == null
               || (request.owner().userId() == null || request.owner().userId() <= 0)
-              || !isPositiveId(request.owner().holderId())
+              || request.owner().loginSessionId() != null
               || Uuids.parseCanonicalOrNull(request.daemonInstanceId()) == null) {
             throw DomainException.validation("request", "Execution grant holder is invalid");
           }
@@ -293,7 +293,7 @@ final class EnvironmentNodeRpcHandler {
     return execute(
         () -> {
           requireRequest(request);
-          if (!validGrantReference(request.streamType(), request.holderId())
+          if (request.holderId() == null
               || Uuids.parseCanonicalOrNull(request.daemonInstanceId()) == null
               || request.streamType() == null
               || (!request.streamType().equals("file") && !request.streamType().equals("exec"))
@@ -332,7 +332,8 @@ final class EnvironmentNodeRpcHandler {
     if (request.environmentId() == null
         || Uuids.parseCanonicalOrNull(request.daemonInstanceId()) == null
         || request.owner() == null
-        || !validGrantReference(request.streamType(), request.owner().holderId())
+        || request.owner().userId() == null
+        || request.owner().userId() <= 0
         || request.subjectKey() == null
         || request.subjectKey().length != 32
         || request.streamType() == null

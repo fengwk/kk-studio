@@ -2,6 +2,8 @@ package fun.fengwk.kkstudio.platform.cluster;
 
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonGrantRegistry;
 
+import java.util.UUID;
+
 /** Typed owner-node procedures for applying and revoking a Daemon stream grant. */
 public final class DaemonGrantRpc {
 
@@ -27,7 +29,7 @@ public final class DaemonGrantRpc {
   public record RevokeRequest(
       Long environmentId,
       String daemonInstanceId,
-      String holderId,
+      UUID holderId,
       String streamType,
       String reference) {}
 
