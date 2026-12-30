@@ -87,6 +87,9 @@ final class StorageUploadExpiryService {
             });
     int finalized = 0;
     for (Long uploadId : candidates) {
+      if (Thread.currentThread().isInterrupted()) {
+        break;
+      }
       try (StorageUploadOperationLock.Handle handle = operationLock.tryAcquire(uploadId)) {
         if (handle == null) {
           continue;

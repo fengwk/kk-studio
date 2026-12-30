@@ -62,6 +62,22 @@ class SystemSettingsCodecTest {
   }
 
   @Test
+  void persistedUploadTtlUsesSameBoundsAsUpdates() throws Exception {
+    ObjectNode root = (ObjectNode) mapper.readTree(codec.encode(SystemSettingsTestFixture.DEFAULT));
+    ObjectNode media = (ObjectNode) root.get("storageMedia");
+    for (long seconds : new long[] {1, Integer.MAX_VALUE}) {
+      media.put("uploadExpiresSeconds", seconds);
+      SystemSettings settings = codec.decode(root.toString());
+      assertEquals(
+          seconds, codec.decode(codec.encode(settings)).storageMedia().uploadExpiresSeconds());
+    }
+    for (long seconds : new long[] {0, Integer.MAX_VALUE + 1L, Long.MAX_VALUE}) {
+      media.put("uploadExpiresSeconds", seconds);
+      assertThrows(IllegalStateException.class, () -> codec.decode(root.toString()));
+    }
+  }
+
+  @Test
   void muxDaemonUdpPortIsRequiredAndBounded() throws Exception {
     ObjectNode root = (ObjectNode) mapper.readTree(codec.encode(SystemSettingsTestFixture.DEFAULT));
     ObjectNode mux = (ObjectNode) root.get("mux");

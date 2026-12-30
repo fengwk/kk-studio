@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -87,6 +88,26 @@ class StorageUploadExpiryServiceTest {
       logger.detachAppender(events);
       events.stop();
     }
+  }
+
+  @Test
+  void normalCloseRestoringInterruptStopsBeforeNextLock() {
+    var first = mock(StorageUploadOperationLock.Handle.class);
+    when(locks.tryAcquire(1L)).thenReturn(first);
+    doAnswer(
+            ignored -> {
+              Thread.currentThread().interrupt();
+              return null;
+            })
+        .when(first)
+        .close();
+    try {
+      assertEquals(0, service.expireOnce());
+      assertTrue(Thread.currentThread().isInterrupted());
+    } finally {
+      Thread.interrupted();
+    }
+    verify(locks, never()).tryAcquire(2L);
   }
 
   @Test
