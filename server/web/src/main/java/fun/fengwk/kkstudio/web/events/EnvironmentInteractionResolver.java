@@ -7,7 +7,6 @@ import fun.fengwk.kkstudio.web.events.ApplicationEventHub.Signal;
 
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.UUID;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.function.Consumer;
@@ -15,7 +14,7 @@ import java.util.function.Function;
 
 /** Resolve environment hints off LISTEN; changed roots still pass send-time admission. */
 @Slf4j
-record EnvironmentInteractionResolver(Executor executor, Function<UUID, List<UUID>> roots) {
+record EnvironmentInteractionResolver(Executor executor, Function<Long, List<Long>> roots) {
   void resolve(Event event, int maxRootHints, Consumer<Signal> sink) {
     if (!(event instanceof Event.Changed changed)) {
       sink.accept(new Signal.Resync());
@@ -24,7 +23,7 @@ record EnvironmentInteractionResolver(Executor executor, Function<UUID, List<UUI
     try {
       executor.execute(
           () -> {
-            List<UUID> affected;
+            List<Long> affected;
             try {
               affected = List.copyOf(new LinkedHashSet<>(roots.apply(changed.key())));
             } catch (RuntimeException failure) {
@@ -38,7 +37,7 @@ record EnvironmentInteractionResolver(Executor executor, Function<UUID, List<UUI
               sink.accept(new Signal.Resync());
               return;
             }
-            for (UUID root : affected) {
+            for (Long root : affected) {
               sink.accept(new Signal.InteractionsChanged(root));
             }
           });

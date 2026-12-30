@@ -16,7 +16,6 @@ import fun.fengwk.kkstudio.web.events.ApplicationEventHub.Signal;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
@@ -54,7 +53,7 @@ final class ApplicationEventHub implements AutoCloseable {
     ENVIRONMENTS
   }
 
-  record ResourceKey(ResourceKind kind, UUID id) {
+  record ResourceKey(ResourceKind kind, Long id) {
     public ResourceKey {
       kind = Objects.requireNonNull(kind, "kind");
       if (requiresId(kind) && id == null) {
@@ -117,14 +116,14 @@ final class ApplicationEventHub implements AutoCloseable {
     record ThreadTreeSnapshotFailed() implements Signal {}
 
     /** The root is for send-time authorization only; the client rereads its own status list. */
-    record ActorThreadsChanged(UUID rootThreadId) implements Signal {
+    record ActorThreadsChanged(Long rootThreadId) implements Signal {
       public ActorThreadsChanged {
         Objects.requireNonNull(rootThreadId, "rootThreadId");
       }
     }
 
     /** 执行根的待处理交互需要回读（全局资源，data 携带真实执行根）。 */
-    record InteractionsChanged(UUID rootThreadId) implements Signal {
+    record InteractionsChanged(Long rootThreadId) implements Signal {
       public InteractionsChanged {
         rootThreadId = Objects.requireNonNull(rootThreadId, "rootThreadId");
       }
@@ -173,12 +172,12 @@ final class ApplicationEventHub implements AutoCloseable {
   private final HarnessChangeNotifications harnessChanges;
   private final RealtimeEventSource realtimeSource;
   private final RealtimeSubscriptionService realtimeSubscriptions;
-  private final Consumer<UUID> releaseRealtimeLease;
+  private final Consumer<Long> releaseRealtimeLease;
   private final NotificationInvalidationSource environmentChangeSource;
   private final EnvironmentInteractionResolver interactionResolver;
   private final IntSupplier maxBufferedSignals;
   private final ThreadSnapshotPublisher threadSnapshotPublisher;
-  private final Consumer<UUID> threadValidator;
+  private final Consumer<Long> threadValidator;
   private final ChatSpaceNotifications chatSpaceNotifications;
   private final Map<ResourceKey, ApplicationEventResourceState> resources =
       new ConcurrentHashMap<>();
@@ -204,9 +203,9 @@ final class ApplicationEventHub implements AutoCloseable {
       EnvironmentInteractionResolver interactionResolver,
       IntSupplier maxBufferedSignals,
       ThreadSnapshotPublisher threadSnapshotPublisher,
-      Consumer<UUID> threadValidator,
+      Consumer<Long> threadValidator,
       ChatSpaceNotifications chatSpaceNotifications,
-      Consumer<UUID> releaseRealtimeLease) {
+      Consumer<Long> releaseRealtimeLease) {
     this.releaseRealtimeLease = Objects.requireNonNull(releaseRealtimeLease);
     this.chatSpaceNotifications = Objects.requireNonNull(chatSpaceNotifications);
     this.harnessChanges = Objects.requireNonNull(harnessChanges, "harnessChanges");
@@ -231,7 +230,7 @@ final class ApplicationEventHub implements AutoCloseable {
    * @throws IllegalArgumentException 资源不存在
    * @throws IllegalStateException hub 已关闭
    */
-  Subscription subscribe(ResourceKey resource, Sink sink, UUID afterEntryId) {
+  Subscription subscribe(ResourceKey resource, Sink sink, Long afterEntryId) {
     Objects.requireNonNull(resource, "resource");
     Objects.requireNonNull(sink, "sink");
     if (resource.kind() != ResourceKind.THREAD && afterEntryId != null) {
@@ -594,7 +593,7 @@ final class ApplicationEventHub implements AutoCloseable {
 
   /** 首个 Thread 订阅建立时登记跨节点订阅。登记失败只影响跨节点投递：记录安全错误并向该 Thread 缓冲一次 resync，本机上游保持建立。 */
   private void registerRealtimeSubscription(ApplicationEventResourceState state) {
-    UUID threadId = state.key.id();
+    Long threadId = state.key.id();
     try {
       realtimeSubscriptions.register(threadId, () -> resyncThread(threadId));
     } catch (RuntimeException error) {
@@ -624,7 +623,7 @@ final class ApplicationEventHub implements AutoCloseable {
   }
 
   /** 服务续租失败/恢复时的锁外回调：只向当前仍存活的 Thread 状态投递 resync。 */
-  private void resyncThread(UUID threadId) {
+  private void resyncThread(Long threadId) {
     ApplicationEventResourceState state =
         resources.get(new ResourceKey(ResourceKind.THREAD, threadId));
     if (state != null) {

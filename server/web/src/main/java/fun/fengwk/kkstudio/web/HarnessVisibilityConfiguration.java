@@ -9,13 +9,12 @@ import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.common.id.Uuids;
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessVisibility;
 
 import java.util.Map;
-import java.util.UUID;
 
 /**
  * Resource gates run after route matching and before any controller reads or mutates the resource.
@@ -61,9 +60,9 @@ class HarnessVisibilityConfiguration implements WebMvcConfigurer {
     }
   }
 
-  private static UUID id(String text) {
+  private static Long id(String text) {
     try {
-      return Uuids.parseCanonical(text, "resource ID");
+      return DecimalLongs.parsePositive(text, "resource ID");
     } catch (IllegalArgumentException ex) {
       throw DomainException.validationReason(
           "INVALID_ARGUMENT", "Expected a canonical resource ID");

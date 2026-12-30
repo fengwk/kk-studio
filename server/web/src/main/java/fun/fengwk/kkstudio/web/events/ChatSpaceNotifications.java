@@ -8,10 +8,9 @@ import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.platform.notification.NotificationInvalidationHub;
 import fun.fengwk.kkstudio.platform.notification.NotificationInvalidationSource;
 
-import java.util.UUID;
 import java.util.function.Consumer;
 
-/** Routes committed ChatSpace UUID hints to space subscribers and ID-free list subscribers. */
+/** Routes committed ChatSpace ID hints to space subscribers and ID-free list subscribers. */
 @Component
 final class ChatSpaceNotifications implements SmartInitializingSingleton {
   static final String CHANNEL = "chat_space_changed";
@@ -30,7 +29,7 @@ final class ChatSpaceNotifications implements SmartInitializingSingleton {
     notificationBus.subscribe(CHANNEL, this::onNotification, this::onResync);
   }
 
-  Runnable subscribeSpace(UUID spaceId, Consumer<NotificationInvalidationSource.Event> consumer) {
+  Runnable subscribeSpace(Long spaceId, Consumer<NotificationInvalidationSource.Event> consumer) {
     return spaces.subscribe(spaceId, consumer);
   }
 
