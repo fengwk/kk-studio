@@ -5,7 +5,7 @@ const isEvents = url => new URL(url).pathname === '/ws/client'
 
 // Plaintext Mux: a two-byte record length, a 12-byte frame header, then stream data.
 // Follow the actual events OPEN; the four-byte message prefix and JSON may span DATA frames.
-function observeDirectory(socket, space, group) {
+function observeDirectory(socket, space, group, observed) {
   const state = { socket }
   let streamId
   let pending = Buffer.alloc(0)
@@ -23,9 +23,14 @@ function observeDirectory(socket, space, group) {
       const frame = JSON.parse(pending.subarray(4, end).toString())
       pending = pending.subarray(end)
       if (frame.type === 'connected') state.nodeId = frame.eventNodeId
-      if (frame.type !== 'event' || frame.resource.kind !== 'chat-space-tree' || frame.resource.id !== space) continue
+      if (frame.type !== 'event') continue
+      if (frame.resource.kind === 'chat-spaces' && frame.name === 'changed') observed.listHints++
+      if (frame.resource.kind !== 'chat-space-tree' || frame.resource.id !== space) continue
       const changed = frame.data.groups.find(item => item.id === group)
-      if (changed) state.change = { kind: frame.name, name: changed.name, subscription: frame.subscriptionId }
+      if (changed) {
+        observed.names.add(changed.name)
+        state.change = { kind: frame.name, name: changed.name, subscription: frame.subscriptionId }
+      }
     }
   })
   return state
@@ -43,25 +48,26 @@ await runBrowser(async ({ config, expect, link, newContext, setSession }) => {
     expect((await me.json()).id === account.id).toBe(true)
     const page = await context.newPage()
     const row = page.locator(`[role="treeitem"][data-tree-row="${group}"]`)
-    let events
-    let treeReads = 0
+    const observed = { listHints: 0, names: new Set() }
+    const user = { context, page, row, origin, spaceApi, observed, treeReads: 0, navigations: 0 }
     page.on('websocket', socket => {
-      if (isEvents(socket.url())) events = observeDirectory(socket, space, group)
+      if (isEvents(socket.url())) user.events = observeDirectory(socket, space, group, observed)
     })
-    page.on('request', request => { if (request.url() === `${spaceApi}/tree`) treeReads++ })
+    page.on('request', request => { if (request.url() === `${spaceApi}/tree`) user.treeReads++ })
     await page.goto(`${origin}/spaces/${space}`)
-    const user = { context, page, row, origin, spaceApi, get events() { return events }, get treeReads() { return treeReads } }
     await checkSnapshot(user, node, 'Original')
+    user.url = page.url()
+    page.on('framenavigated', frame => { if (frame === page.mainFrame()) user.navigations++ })
     return user
   }
 
   async function checkSnapshot(user, node, name) {
     await expect(user.row).toHaveAccessibleName(name)
-    const { socket, nodeId, change } = user.events
-    expect(socket.isClosed()).toBe(false)
-    expect(nodeId).toBe(node.nodeId)
-    expect(change).toMatchObject({ kind: 'snapshot', name, subscription: expect.any(String) })
-    user.baseline = change.subscription
+    // On the return trip the cached row already has this name. Wait for the new wire baseline.
+    await expect.poll(() => user.events?.change).toMatchObject({ kind: 'snapshot', name, subscription: expect.any(String) })
+    expect(user.events.socket.isClosed()).toBe(false)
+    expect(user.events.nodeId).toBe(node.nodeId)
+    user.baseline = user.events.change.subscription
     expect(user.treeReads).toBe(0)
   }
 
@@ -70,6 +76,8 @@ await runBrowser(async ({ config, expect, link, newContext, setSession }) => {
     expect(user.events.change).toEqual({ kind: 'delta', name, subscription: user.baseline })
     expect(user.events.socket.isClosed()).toBe(false)
     expect(user.treeReads).toBe(0)
+    expect(user.page.url()).toBe(user.url)
+    expect(user.navigations).toBe(0)
   }
 
   async function edit(user, current, draft) {
@@ -123,13 +131,10 @@ await runBrowser(async ({ config, expect, link, newContext, setSession }) => {
     await checkDelta(member, 'Member draft')
   }
 
-  async function recoverOnNodeA(owner, member, other) {
+  async function switchNode(member, from, to, expectedName, whileOffline) {
     at('disconnect')
-    const url = member.page.url()
-    let navigations = 0
-    member.page.on('framenavigated', frame => { if (frame === member.page.mainFrame()) navigations++ })
     const previous = member.events
-    expect(previous.nodeId).toBe(b.nodeId)
+    expect(previous.nodeId).toBe(from.nodeId)
     expect(previous.socket.isClosed()).toBe(false)
     const closed = previous.socket.waitForEvent('close', { timeout: 12_000 })
     link.disconnect()
@@ -137,23 +142,28 @@ await runBrowser(async ({ config, expect, link, newContext, setSession }) => {
     expect(previous.socket.isClosed()).toBe(true)
     await member.context.setOffline(true)
     expect(await member.page.evaluate(() => navigator.onLine)).toBe(false)
-    at('write-while-offline')
-    await rename(owner, 'Member draft', 'Committed offline')
-    await checkDelta(other, 'Committed offline')
-    await expect(member.row).not.toHaveAccessibleName('Committed offline')
+    if (whileOffline) await whileOffline()
 
     at('recover-snapshot')
     const reconnect = member.page.waitForEvent('websocket', { predicate: socket => isEvents(socket.url()), timeout: 12_000 })
-    link.connect(a.origin)
+    link.connect(to.origin)
     await member.context.setOffline(false)
     await reconnect
-    await checkSnapshot(member, a, 'Committed offline')
+    await checkSnapshot(member, to, expectedName)
     expect(await member.page.evaluate(() => navigator.onLine)).toBe(true)
     expect(member.events.socket !== previous.socket).toBe(true)
     expect(member.baseline).not.toBe(previous.change.subscription)
-    expect(member.page.url()).toBe(url)
-    expect(navigations).toBe(0)
+    expect(member.page.url()).toBe(member.url)
+    expect(member.navigations).toBe(0)
+  }
 
+  async function recoverOnNodeA(owner, member, other) {
+    await switchNode(member, b, a, 'Committed offline', async () => {
+      at('write-while-offline')
+      await rename(owner, 'Member draft', 'Committed offline')
+      await checkDelta(other, 'Committed offline')
+      await expect(member.row).not.toHaveAccessibleName('Committed offline')
+    })
     at('post-recovery-delta')
     await rename(other, 'Committed offline', 'After recovery')
     await checkDelta(member, 'After recovery')
@@ -179,6 +189,21 @@ await runBrowser(async ({ config, expect, link, newContext, setSession }) => {
     await member.page.keyboard.press('Escape')
   }
 
+  async function writeOnAWhileSubscribedOnB(owner, member, other) {
+    await switchNode(member, a, b, 'After recovery')
+    at('write-on-a-receive-on-b')
+    const onB = member.events
+    // The browser context's own cookie jar spans loopback ports. Only the HTTP target changes.
+    const saved = await member.context.request.patch(`${a.origin}/api/chat-spaces/${space}/groups/${group}`, {
+      headers: { Origin: a.origin, 'X-Studio-Account': config.member.id },
+      data: { expectedName: 'After recovery', name: 'Cross-node write' },
+      maxRedirects: 0,
+    })
+    expect(saved.status()).toBe(204)
+    for (const user of [owner, member, other]) await checkDelta(user, 'Cross-node write')
+    expect(member.events === onB).toBe(true)
+  }
+
   async function revokeMembership(owner, member, other) {
     at('remove-member')
     await owner.page.getByRole('button', { name: title, exact: true }).click()
@@ -186,6 +211,11 @@ await runBrowser(async ({ config, expect, link, newContext, setSession }) => {
     const members = owner.page.getByRole('dialog', { name: 'Space members' })
     await members.getByRole('button', { name: /^Remove / }).click()
     const confirm = owner.page.getByRole('alertdialog')
+    for (const [device, node] of [[member, b], [other, a]]) {
+      expect(device.events.nodeId).toBe(node.nodeId)
+      expect(device.events.socket.isClosed()).toBe(false)
+      expect(device.events.change.subscription).toBe(device.baseline)
+    }
     const [removed] = await Promise.all([
       owner.page.waitForResponse(response => response.request().method() === 'DELETE' &&
         response.url() === `${owner.spaceApi}/members/${config.member.id}`),
@@ -205,9 +235,16 @@ await runBrowser(async ({ config, expect, link, newContext, setSession }) => {
       expect((await denied.json()).reason).toBe('RESOURCE_NOT_FOUND')
     }
     at('owner-still-active')
-    await rename(owner, 'After recovery', 'Owner only')
-    await expect(member.row).toHaveCount(0)
-    await expect(other.row).toHaveCount(0)
+    // The same commit still emits an ID-free list hint to both nodes. Observe that progress
+    // before checking the wire, including frames on any superseded socket, not just the DOM.
+    const before = [member, other].map(device => [device, device.observed.listHints])
+    await rename(owner, 'Cross-node write', 'Owner only')
+    await checkDelta(owner, 'Owner only')
+    for (const [device, hints] of before) {
+      await expect.poll(() => device.observed.listHints).toBeGreaterThan(hints)
+      await expect(device.row).toHaveCount(0)
+      expect(device.observed.names.has('Owner only')).toBe(false)
+    }
   }
 
   link.connect(b.origin)
@@ -220,5 +257,6 @@ await runBrowser(async ({ config, expect, link, newContext, setSession }) => {
   await resolveConcurrentRename(owner, member, other)
   await recoverOnNodeA(owner, member, other)
   await checkTrash(owner, member)
+  await writeOnAWhileSubscribedOnB(owner, member, other)
   await revokeMembership(owner, member, other)
 })
