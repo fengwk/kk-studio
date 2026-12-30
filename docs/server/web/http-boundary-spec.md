@@ -21,7 +21,7 @@
 3. **会话认证**：`POST /api/auth/login` 通过来源检查后进入登录处理。其余 `/api/**` 与 `/ws/client` 要求有效登录 Cookie，失败返回 **401**（`code=unauthorized`，`reason=NOT_AUTHENTICATED`）。
 4. **预期账号核对**：请求头 `X-Studio-Account` 携带页面所属账号的规范正十进制 ID，防止多个标签页共用 Cookie 时，旧页面以新账号写入。只要携带就须恰有一个且等于当前登录账号。浏览器会话的非 `GET/HEAD` 请求必须携带；GET/HEAD（含 `/ws/client` 握手）和自动化会话可以省略。不符同样返回 **401 NOT_AUTHENTICATED**。该请求头只用于核对，不授予权限。
 5. **管理员门禁（`ADMIN`）**：`/api/users/**`、`/api/admin/**` 及 `/api/platform/**` 要求 `ADMIN` 角色（失败返回 **403**（`code=forbidden`，`reason=ADMIN_REQUIRED`）），以下个人作用域与只读目录路径除外：
-   - 个人作用域：`/api/platform/{environments,storage/uploads,providers,models,agents,skill-repositories}/**`
+   - 个人作用域：`/api/platform/{environments,storage/uploads,providers,models,agents,mcp-servers,skill-packages}/**`
    - 只读目录与设置：`GET/HEAD /api/platform/{settings/image-input,tools,model-catalog}`
 
 ### 路由匹配后的检查
@@ -34,7 +34,7 @@
 ## 部署标识与业务身份
 
 - `GET /api/auth/deployment` 要求登录，返回 `{deploymentId}`；值是数据库 `system_identity.deployment_id` 的规范 UUID。同一数据库的节点使用同一值；该字段不代替账号、登录 Cookie、Daemon 注册令牌或集群节点 UUID。
-- 用户、空间、分组、会话、Thread、环境、上传和临时回执等业务 ID 使用规范正十进制字符串（不超过有符号 64 位上限），不作为 JSON 数字发送。路径和查询参数同样使用十进制文本。版本和计数可为 `"0"` 的规则不适用于实体 ID。部署 ID、请求幂等键、节点、Daemon 实例、路由代次、IDE 视图和正式文件凭据仍是各自独立的 UUID。
+- 用户、空间、文件夹、会话、Thread、环境、上传和临时回执等业务 ID 使用规范正十进制字符串（不超过有符号 64 位上限），不作为 JSON 数字发送。路径和查询参数同样使用十进制文本。版本和计数可为 `"0"` 的规则不适用于实体 ID。部署 ID、请求幂等键、节点、Daemon 实例、路由代次、IDE 视图和正式文件凭据仍是各自独立的 UUID。
 - 绑定只兑换一次性绑定码，不接受浏览器账号代替环境授权。绑定结果包含 `deploymentId`，安装、卸载脚本以部署和环境共同选定本机实例。
 
 ## 非浏览器 WebSocket 升级
@@ -56,27 +56,46 @@
 | --- | --- | --- |
 | `/actuator/health` | Web 健康检查 | Actuator 只公开健康端点。对象存储探测成功为 `UP`，异常为 `DOWN`，不返回桶名、地址、凭据或异常详情 |
 | `/api/auth/**`、`/api/users/**` | Platform 账号域 | 内置登录、改密、登出与管理员用户管理 |
-| `/api/platform/**`、`/api/me/**`、`/api/daemon/bind` | Platform 资产与设置域 | Provider/Model/Agent 目录、技能库、Environment 管理与绑定、上传、系统设置、插件与配置同步 |
+| `/api/platform/**`、`/api/me/**`、`/api/daemon/bind` | Platform 资产与设置域 | Provider、Model、Agent、Skill Package、MCP Server、Environment、绑定与上传、系统设置、插件、配置同步与 CLI 人工确认。Agent 和 Environment 的 `/shares` 按用户直接授权 |
 | `/api/harness/**` | Platform 执行适配层 | 会话历史、线程控制、回合提交、交互审批、资源访问与调试 |
-| `/api/chat-spaces/**` | ChatSpace 产品 | 空间、成员、资产共享、目录树、附件归档与定时任务 |
-| `/api/ide/**`、`/ide-static/**`、`/ide/{envId}/{viewId}/**` | IDE 产品 | 视图管理 API；独立 IDE Origin 下 `/ide-static/**` 本地直出 VS Code 核心静态文件，视图引导与会话探测、续期在网关处理，其余视图流量按规则代理至目标 Environment |
+| `/api/chat-spaces/**` | Studio 协作空间 | 空间、成员、目录树、分支、工作区与附件归档 |
+| `/api/schedules/**` | Studio 个人定时任务 | 任务管理、运行记录与手动触发 |
+| `/api/workbench/**` | Studio 用户工作台 | 跨空间标签、分支定位、可用 Agent 与环境（自有及获授权） |
+| `/api/ide/**`、`/ide-static/**`、`/ide/{envId}/{viewId}/**` | IDE 模块 | 视图管理 API；独立 IDE Origin 下 `/ide-static/**` 本地直出 VS Code 核心静态文件，视图引导与会话探测、续期在网关处理，其余视图流量按规则代理至目标 Environment |
 
-### 空间目录与 Trash
+### 协作空间与目录
 
-以下路径相对 `/api/chat-spaces/{spaceId}`。`GET /tree` 返回当前成员可见的 `{groups, sessions}`，不包含 Trash，不使用目录版本。成员在可写空间内用以下前置条件修改目录；根父级在 JSON 请求中表示为 `null`。
+`GET /api/chat-spaces` 列出当前账号加入的空间。`POST` 同路径提交 `{title}` 创建普通空间。空间对象为 `{id, title, ownerUserId, version}`，所有者是成员之一，成员无角色字段。以下路径相对 `/api/chat-spaces/{spaceId}`。
+
+- `GET /members` 查成员。Owner 用 `PUT /members/{userId}` 添加已启用账号，用 `DELETE /members/{userId}` 移出成员。成员可用 `DELETE /membership` 退出，Owner 退出前须转让，否则报 409 `OWNER_TRANSFER_REQUIRED`。
+- Owner 用 `PATCH` 空间本身提交 `{title, expectedVersion}` 改名，用 `PUT /owner` 提交 `{userId, expectedVersion}` 转让给已启用成员。需要 Owner 的操作不接受系统 `ADMIN` 替代；非成员收到 404，普通成员收到 403 `CHAT_SPACE_OWNER_REQUIRED`。
+- Owner 用 `DELETE` 空间本身提交 `{name, expectedVersion}`。锁内校验版本和完整空间名；存在文件夹、会话或非 `ABORTED`、非 `DELETED` 的创建记录时返回 409 `SPACE_NOT_EMPTY`。成功返回 204。
+
+`GET /tree` 返回当前成员可见的 `{groups, sessions}`，不使用目录版本。成员用以下前置条件修改目录；根父级在 JSON 请求中表示为 `null`。
 
 | 接口 | 并发条件 |
 | --- | --- |
 | `PATCH /groups/{groupId}`、`PATCH /sessions/{id}` | 分别提交 `name` 与 `expectedName`、`title` 与 `expectedTitle`。已是目标名称时视为成功；否则核对原值 |
 | `PUT /groups/{groupId}/position`、`PUT /sessions/{id}/position` | 分别提交 `parentId` 与 `expectedParentId`、`groupId` 与 `expectedGroupId`；`beforeId` / `afterId` 至多一个且必须是目标父级下的同类兄弟；不指定则放到末尾 |
-| `DELETE /groups/{groupId}` | 不带目录版本；有子分组、会话或定时任务目标时返回 409 `GROUP_NOT_EMPTY` |
-| `DELETE /sessions/{id}` | 查询参数 `expectedGroupId` 为 `root` 或原分组 ID；满足会话删除范围约束后移入 Trash |
+| `DELETE /groups/{groupId}` | 有子文件夹或会话时返回 409 `GROUP_NOT_EMPTY`；删除空文件夹时同事务停用指向它的任务并清除目标引用 |
+| `PATCH /threads/{threadId}` | 提交 `name` 与 `expectedName` 修改分支名 |
+| `DELETE /threads/{threadId}` | 请求体必带 `confirmation`（精确的 `会话名/分支名`）与布尔值 `lastBranch`；锁内发现是否为最后一个公开分支与确认不符时返回 409 `BRANCH_SCOPE_CHANGED` |
 
-原值不符或位置参照失效返回 **409 `conflict`**（`DIRECTORY_CHANGED` 或 `DIRECTORY_ANCHOR_CHANGED`），回读目录后再提交。Trash 查询、恢复和永久删除均要求空间 Owner，不可用系统 `ADMIN` 替代；非成员收到 404，普通成员收到 **403 `CHAT_SPACE_OWNER_REQUIRED`**。归档空间可查询 Trash，但不能恢复或永久删除。
+原值不符或位置参照失效返回 **409 `conflict`**（`DIRECTORY_CHANGED` 或 `DIRECTORY_ANCHOR_CHANGED`），回读目录后再提交。会话没有独立删除入口。删除最后一个公开分支时一并删除会话；只为 `MANAGED` 工作区登记清理，不删除 `EXISTING` 目录。
 
-- `GET /trash?from={sessionId}&limit={limit}` 按位置分页；`from` 可省，若提供则必须仍在当前 Trash。`limit` 默认 20，范围 1–100。每项为 `{sessionId, title, position}`。
-- `POST /trash/{id}/restore` 必带 `parentId`（可为 `null`），恢复到指定父级末尾，返回 204。
-- `POST /trash/{id}/delete-confirmation` 返回 `{confirmation, sessions, threads}`。`DELETE /trash/{id}` 必须带 `Trash-Confirmation` UUID 请求头。确认绑定空间、账号、会话及删除范围；重取确认替换原凭据；凭据不符或范围变化返回 409 `TRASH_CONFIRMATION_REQUIRED`，须重新预览确认。执行期 CLI 可查看删除范围，但不能代表用户签发确认。
+### 用户工作台标签
+
+[标签接口](../../../server/studio/src/main/java/fun/fengwk/kkstudio/studio/workbench/WorkbenchTabController.java)以 `/api/workbench/tabs` 为根，按当前账号隔离。`GET` 按 `position` 返回列表；`POST` 必带 `layout`，可带 `title`，追加到末尾。创建与修改返回 `{id, title, position, layout, version}`。
+
+- `PATCH /{id}` 必带正十进制字符串 `expectedVersion`，另至少带 `title`、`layout`、`position` 之一。省略字段保持原值，`title: null` 清除标题。位置为从 0 开始且小于标签数的整数。
+- `DELETE /{id}?expectedVersion=…` 成功返回 204。修改和删除锁定用户后检查版本；他人或不存在的标签返回 404，版本冲突返回 409 `version_conflict`。移动或删除使其他标签移位时，同事务递增这些标签的版本。
+- [布局校验](../../../server/studio/src/main/java/fun/fengwk/kkstudio/studio/workbench/TabInput.java)：`layout` 为 `{layout, bindings}`，重新序列化后 UTF-8 不超过 32 KiB。内层布局树从深度 1 开始，最深 8 层，最多 8 个 `{paneId}` 叶子。分割节点为 `{splitId, axis, ratio, first, second}`，轴为 `X` 或 `Y`，比例严格在 0 与 1 之间。节点 UUID 在树内唯一。
+- `bindings` 键集必须恰为全部 `paneId`，值按 `kind` 选择：`empty` 无其他字段，`thread` 必带 `threadId`，`vscode` 必带 `environmentId`、可带 `directory`。标题与目录字符串分别最多 128、4096 个 UTF-16 代码单元，不能全为空白、含 ISO 控制字符或无法编码为 UTF-8。
+
+### 人工确认与 IDE 异常恢复
+
+- `GET /api/me/cli-confirmations/{requestId}` 按登录账号与请求 UUID 查看操作、目标、名称、过期时间和适用的受领人或分支范围。`POST` 同路径提交 `{name}`，批准后返回 `{confirmation}`。执行期 CLI 不能代替用户批准。
+- `POST /api/ide/environments/{environmentId}/recovery` 必带 `{cursor, key, version, document, offset, delete}`。列举时 `key`、`version` 为空串，`document`、`offset` 为 0，`delete` 为 false，首次 `cursor` 为空串。读取或删除使用返回的键和版本、空游标，文档序号为 0–255，偏移非负；删除时二者必须为 0。服务端在调用前与取得恢复结果后核验环境使用权。
 
 ### 正式文件
 

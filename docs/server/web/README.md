@@ -1,6 +1,6 @@
 # Web
 
-[Web](../../../server/web/pom.xml) 是 Server 最外层的网络入口（L5）。浏览器在这里加载工作台、提交请求、订阅变化，宿主机上的 Daemon 也主动连到这里。Web 核验连接身份并把请求送往相应模块；用户能操作哪个空间、能否使用某个环境，由产品和平台模块判断。同一部署的节点共享部署身份；浏览器用它隔离本地状态，Daemon 用它隔离绑定和宿主状态。
+[Web](../../../server/web/pom.xml) 是 Server 最外层的网络入口（L5）。浏览器在这里加载工作台、提交请求、订阅变化，宿主机上的 Daemon 也主动连到这里。Web 核验连接身份并把请求送往相应模块；用户能操作哪个空间、能否使用某个环境，由 Studio 与 Platform 模块判断。同一部署的节点共享部署身份；浏览器用它隔离本地状态，Daemon 用它隔离绑定和宿主状态。
 
 ```mermaid
 ---
@@ -22,7 +22,7 @@ flowchart TD
 
 ## 从启动到请求处理
 
-从 [WebApplication](../../../server/web/src/main/java/fun/fengwk/kkstudio/web/WebApplication.java) 的 `main` 进入 Spring Boot。它显式导入协作空间、环境集群和 Daemon 中继配置，并注册独立 IDE 源过滤器。执行内核、插件和后台任务如何随应用启停，见[启动装配与停机排空](lifecycle.md)。
+从 [WebApplication](../../../server/web/src/main/java/fun/fengwk/kkstudio/web/WebApplication.java) 的 `main` 进入 Spring Boot。它显式导入 Studio、环境集群和 Daemon 中继配置，并注册独立 IDE 源过滤器。执行内核、插件和后台任务如何随应用启停，见[启动装配与停机排空](lifecycle.md)。
 
 | 排查问题 | 核对依据 |
 | --- | --- |
@@ -38,11 +38,11 @@ flowchart TD
 
 HTTP 请求先按**目标源**（协议、主机和端口）分流。主站从发行包的 `static/` 返回工作台，刷新前端子路由时返回入口页。独立 IDE 源由 IDE 网关处理，从 `ide-static/` 返回 VS Code 核心文件，通过 `ide-http` 向执行环境请求动态页面和扩展。主站不提供这些 IDE 路径。
 
-主站 `/api/**` 按路径进入账号、资产、执行或产品模块。写请求还要检查**发起页面**的 `Origin`，防止其他网站借用登录 Cookie。登录、宿主机安装与绑定各有放行条件，详见 [HTTP 分流与安全校验](http-boundary.md)。修改路由或数据类型时，从对应模块的控制器签名入手。[契约生成器](../../../server/web/src/test/java/fun/fengwk/kkstudio/web/generated/TsContractGenerator.java)读取服务端定义，浏览器使用生成的 `contracts.ts`。
+主站 `/api/**` 按路径进入账号、资产、执行、Studio 或 IDE 模块。写请求还要检查**发起页面**的 `Origin`，防止其他网站借用登录 Cookie。登录、宿主机安装与绑定各有放行条件，详见 [HTTP 分流与安全校验](http-boundary.md)。修改路由或数据类型时，从对应模块的控制器签名入手。[契约生成器](../../../server/web/src/test/java/fun/fengwk/kkstudio/web/generated/TsContractGenerator.java)读取服务端定义，浏览器使用生成的 `contracts.ts`。
 
 ### 事件订阅与授权申请
 
-浏览器通过[实时事件网关](client-events.md)订阅资源变化、接收执行输出并申请数据授权。空间目录首连和重连都重新取快照，在线才合并该订阅的增量。Trash 只向空间 Owner 提示回读。执行树可带游标接续，无法接续时重新取快照。
+浏览器通过[实时事件网关](client-events.md)订阅资源变化、接收执行输出并申请数据授权。空间目录首连和重连都重新取快照，在线才合并该订阅的增量。用户工作台（Workbench）标签、资产和定时任务按登录用户提示回读。执行树可带游标接续，无法接续时重新取快照。
 
 ### 临时附件与 IDE 数据传输
 
