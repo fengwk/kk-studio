@@ -593,32 +593,58 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
 
   @Test
   void httpStopTargetsOnlyTheDelegatedChildAndReplaysWhileShellExitIsPending() throws Exception {
-    start("ASYNC_TASK|%s|BG_SHELL|nested", true);
-    Long jobId = onlyJob();
-    Long childId =
-        store.readSnapshot(
-            tx -> tx.joins().loadIncompleteChildren(parentId).getFirst().childThreadId());
+    String close = "close:reply:BG_SHELL|nested";
+    echoGateway.hold(close);
+    Long jobId;
+    Long childId;
+    long earlyVersion;
+    try {
+      start("ASYNC_TASK|%s|BG_SHELL|nested", true);
+      jobId = onlyJob();
+      childId =
+          store.readSnapshot(
+              tx -> tx.joins().loadIncompleteChildren(parentId).getFirst().childThreadId());
+      // 模型结果已物化时可以显示 WAITING，但 close 返回后的退出确认仍会推进版本。
+      awaitTrue(
+          () -> {
+            var snapshot = runtime.getThreadSnapshot(childId);
+            return echoGateway.started(close)
+                && snapshot.runtimeStatus() == ThreadRuntimeStatus.WAITING
+                && snapshot.unconfirmedExecutions().size() == 2;
+          },
+          "child waits for its shell before model exit confirmation");
+      var early = runtime.getThreadSnapshot(childId);
+      assertTrue(
+          early.unconfirmedExecutions().stream()
+              .anyMatch(exit -> exit.kind() == ExecutionExitKind.DRIVER));
+      earlyVersion = early.thread().version();
+    } finally {
+      echoGateway.release(close);
+    }
     awaitTrue(
-        () -> runtime.getThreadSnapshot(childId).runtimeStatus() == ThreadRuntimeStatus.WAITING,
-        "child waits for its shell");
-    var child = runtime.getThreadSnapshot(childId).thread();
+        () -> runtime.getThreadSnapshot(childId).unconfirmedExecutions().size() == 1,
+        "only shell exit remains pending");
+    var child = runtime.getThreadSnapshot(childId);
+    assertEquals(ThreadRuntimeStatus.WAITING, child.runtimeStatus());
+    assertEquals(jobId, child.unconfirmedExecutions().getFirst().executionId());
+    assertEquals(earlyVersion + 1, child.thread().version());
     var identity = activeIdentity(jobId).orElseThrow();
     UUID stopRequestId = UUID.randomUUID();
-    String body =
-        HarnessJson.STRICT.writeValueAsString(
-            Map.of(
-                "controlId", identity.controlId().toString(),
-                "expectedVersion", Long.toString(child.version()),
-                "stopRequestId", stopRequestId.toString()));
-    var request =
-        adminRequest(
-                URI.create(
-                    "http://localhost:" + port + "/api/harness/threads/" + childId + "/stop"))
-            .timeout(Duration.ofSeconds(15))
-            .header("Content-Type", "application/json")
-            .POST(HttpRequest.BodyPublishers.ofString(body))
-            .build();
     try (var client = HttpClient.newHttpClient()) {
+      String body =
+          HarnessJson.STRICT.writeValueAsString(
+              Map.of(
+                  "controlId", identity.controlId().toString(),
+                  "expectedVersion", Long.toString(child.thread().version()),
+                  "stopRequestId", stopRequestId.toString()));
+      var request =
+          adminRequest(
+                  URI.create(
+                      "http://localhost:" + port + "/api/harness/threads/" + childId + "/stop"))
+              .timeout(Duration.ofSeconds(15))
+              .header("Content-Type", "application/json")
+              .POST(HttpRequest.BodyPublishers.ofString(body))
+              .build();
       var response = client.send(request, HttpResponse.BodyHandlers.ofString());
       assertEquals(202, response.statusCode(), response.body());
       var result = HarnessJson.STRICT.readTree(response.body());
