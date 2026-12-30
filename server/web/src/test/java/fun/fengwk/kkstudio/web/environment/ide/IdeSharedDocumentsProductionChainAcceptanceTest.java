@@ -44,7 +44,7 @@ import java.util.UUID;
 @EnabledIfSystemProperty(
     named = IdeProductionChainSupport.CODE_SERVER_RELEASE_PROPERTY,
     matches = ".*")
-class IdeSharedDocumentsProductionChainAcceptanceTest extends IdeProductionChainSupport {
+class IdeSharedDocumentsProductionChainAcceptanceTest extends IdeWorkbenchCluster {
 
   @Autowired private IdeGatewayOrigins origins;
   @Autowired private StudioAccountService accounts;
@@ -62,6 +62,7 @@ class IdeSharedDocumentsProductionChainAcceptanceTest extends IdeProductionChain
     Files.setPosixFilePermissions(browserTempDir, PosixFilePermissions.fromString("rwx------"));
 
     String environmentId = startEnvironmentAndDaemon();
+    assertOwnedByFirstNode(environmentId);
     Path workspace = daemon.workspaceDirectory();
     Path file = workspace.resolve("shared-draft.txt");
     Path state = daemon.ideDocumentStoreState();
@@ -85,8 +86,15 @@ class IdeSharedDocumentsProductionChainAcceptanceTest extends IdeProductionChain
     shares.share(ownerId, spaceId, AssetKind.ENVIRONMENT, environment);
     assertTrue(spaceAccess.canUseEnv(member.id(), environment, spaceId));
     assertFalse(spaceAccess.canUseEnv(member.id(), environment, null));
+    // B authenticates the member and holds their open intent. Both PUTs and the browser's
+    // IDE data bridges still use A, which must claim the member's intent from B over TLS.
+    String memberOrigin = "http://localhost:" + peer.getWebServer().getPort();
+    String memberEvents =
+        "ws://localhost:" + peer.getWebServer().getPort() + ClientWebSocketHandler.PATH;
     String memberCookie =
-        StudioBrowserSession.COOKIE + "=" + accounts.login(username, password).token();
+        StudioBrowserSession.COOKIE
+            + "="
+            + peer.getBean(StudioAccountService.class).login(username, password).token();
 
     String eventUrl = webSocketUrl(ClientWebSocketHandler.PATH);
     Workbench first;
@@ -95,15 +103,17 @@ class IdeSharedDocumentsProductionChainAcceptanceTest extends IdeProductionChain
     try (HttpClient memberHttp = HttpClient.newHttpClient();
         EventChannel firstEvents = connectEventChannel(eventUrl);
         EventChannel secondEvents =
-            EventChannel.connect(memberHttp, eventUrl, memberCookie, baseUrl())) {
-      first = openWorkbench(firstEvents, environmentId, workspace, playwright, null);
+            EventChannel.connect(memberHttp, memberEvents, memberCookie, memberOrigin)) {
+      first = openWorkbench(firstEvents, ownerNodeId, environmentId, workspace, playwright, null);
       second =
           openWorkbench(
               secondEvents,
+              peerNodeId(),
               environmentId,
               workspace,
               playwright,
               new ScopedMember(memberHttp, memberCookie, spaceId));
+      assertEquals(first.daemonInstanceId(), second.daemonInstanceId());
       assertFalse(first.workspacePath().isBlank(), "first managed workspace is required");
       assertFalse(second.workspacePath().isBlank(), "second managed workspace is required");
       assertNotEquals(
@@ -160,11 +170,12 @@ class IdeSharedDocumentsProductionChainAcceptanceTest extends IdeProductionChain
         retainedState, Files.readAllBytes(state), "closing views must keep the draft");
     daemon.restartPreservingData();
     awaitReady(environmentId, null, 0);
+    assertOwnedByFirstNode(environmentId);
     assertEquals(0, daemon.codeServerProcesses().size(), "recovery must start without code-server");
     assertArrayEquals(retainedState, Files.readAllBytes(state), "restart must use the same store");
     try (EventChannel recoveredEvents = connectEventChannel(eventUrl)) {
       Workbench recovered =
-          openWorkbench(recoveredEvents, environmentId, workspace, playwright, null);
+          openWorkbench(recoveredEvents, ownerNodeId, environmentId, workspace, playwright, null);
       assertNotEquals(
           first.daemonInstanceId(), recovered.daemonInstanceId(), "expected new Daemon");
       assertNotEquals(first.workspacePath(), recovered.workspacePath());
@@ -200,12 +211,14 @@ class IdeSharedDocumentsProductionChainAcceptanceTest extends IdeProductionChain
 
   private Workbench openWorkbench(
       EventChannel events,
+      UUID expectedEventNode,
       String environmentId,
       Path workspace,
       Path playwright,
       ScopedMember member)
       throws Exception {
     EventIdentity identity = events.awaitConnected();
+    assertEquals(expectedEventNode.toString(), identity.eventNodeId());
     UUID browserSession = UUID.randomUUID();
     UUID view = UUID.randomUUID();
     UUID claim = UUID.randomUUID();
@@ -219,6 +232,9 @@ class IdeSharedDocumentsProductionChainAcceptanceTest extends IdeProductionChain
         member == null
             ? openView(environmentId, view, browserSession, identity, claim)
             : openScopedView(environmentId, view, browserSession, identity, claim, member);
+    var binding = currentSnapshot(environmentId).find(view).orElseThrow();
+    assertEquals(expectedEventNode, binding.eventNodeId());
+    assertEquals(identity.connectionId(), binding.connectionId().toString());
     return new Workbench(
         view,
         browserSession,
