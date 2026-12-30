@@ -1008,7 +1008,8 @@ class ThreadContextClassifierTest {
         result,
         error,
         NOW,
-        NOW);
+        NOW,
+        null);
   }
 
   /** 属于另一 Thread 的 sibling（ownership 校验用）。 */
@@ -1027,7 +1028,8 @@ class ThreadContextClassifierTest {
         null,
         null,
         NOW,
-        NOW);
+        NOW,
+        null);
   }
 
   private static ModelRequestSpec modelRequest() {

@@ -368,7 +368,7 @@ class ModelProcessorTerminalTest extends ModelProcessorTestSupport {
   @Test
   void httpRetryReadsFrozenProviderIdentityAndLivePolicy() {
     AtomicReference<List<Integer>> live = new AtomicReference<>(List.of(503));
-    AtomicReference<String> observedProvider = new AtomicReference<>();
+    AtomicReference<Long> observedProvider = new AtomicReference<>();
     Fixture fixture =
         fixture(
             new InvocationRetryPolicy(
@@ -376,8 +376,8 @@ class ModelProcessorTerminalTest extends ModelProcessorTestSupport {
                 InvocationRetryBackoffStrategy.FIXED,
                 Duration.ofSeconds(5),
                 Duration.ofSeconds(5)),
-            providerName -> {
-              observedProvider.set(providerName);
+            providerRef -> {
+              observedProvider.set(providerRef);
               return new ModelHttpErrorPolicy(live.get());
             });
     fixture.gateway.queueControlled();
@@ -388,7 +388,7 @@ class ModelProcessorTerminalTest extends ModelProcessorTestSupport {
 
     listener.fail(new ModelInvocationError(ProviderErrorKind.TRANSIENT, "down", 503));
 
-    assertEquals("provider", observedProvider.get());
+    assertEquals(301L, observedProvider.get());
     assertEquals(ModelInvocationStatus.READY, model(fixture.store, fixture.invocationId).status());
 
     // 现读快照：把白名单改为空后，下一次失败立即终止，不重写已派发的 attempt。

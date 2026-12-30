@@ -670,7 +670,8 @@ public final class HarnessRuntimeTestSupport {
                           null,
                           null,
                           T1,
-                          T1)));
+                          T1,
+                          null)));
           tx.threads().update(thread.advanceHead(assistantEntryId, T2));
           return new ToolBaseline(
               sessionId,
@@ -991,7 +992,7 @@ public final class HarnessRuntimeTestSupport {
                   ? new UserMessageCommandPayload(
                       message.message(),
                       TurnControlCommands.identity(
-                          idempotencyKey, threadId, thread.headEntryId(), settings()),
+                          tx.nextId(), threadId, thread.headEntryId(), settings()),
                       null,
                       null)
                   : payload;
@@ -1330,7 +1331,8 @@ public final class HarnessRuntimeTestSupport {
         null,
         null,
         createdAt,
-        createdAt);
+        createdAt,
+        null);
   }
 
   static ExecutionSelection executionSelection() {

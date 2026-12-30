@@ -512,9 +512,9 @@ class ModelRequestMaterializerTest {
     entries.add(entry(1, 0, new RootPayload(SETTINGS)));
     List<MessagePayload> replies =
         List.of(
-            assistantWithModelAndEffort("model", "old", "high"),
-            assistantWithModelAndEffort("other", "old", "high"),
-            assistantWithModelAndEffort("model", "missing", "high"),
+            assistantWithModelAndEffort(id(102), "old", "high"),
+            assistantWithModelAndEffort(id(103), "old", "high"),
+            assistantWithModelAndEffort(id(102), "missing", "high"),
             assistantWithModel(id(102), "unset"),
             assistant("unknown"));
     long previous = 1;
@@ -545,7 +545,7 @@ class ModelRequestMaterializerTest {
   }
 
   private static MessagePayload assistantWithModelAndEffort(
-      String model, String variant, String effort) {
+      Long model, String variant, String effort) {
     return new MessagePayload(
         new AgentMessage(AgentMessageRole.ASSISTANT, List.of(new TextMessageContent("answer"))),
         new AssistantMessageMetadata(
@@ -585,7 +585,7 @@ class ModelRequestMaterializerTest {
                 entry(5, 4, new TurnEndPayload(id(2L), TurnEndOutcome.COMPLETED, false, null)),
                 entry(6, 5, resolvedStart(TurnStartReason.INPUT, null)),
                 entry(7, 6, user("retained")),
-                entry(8, 7, assistantWithModelAndEffort("model", "v1", "max")),
+                entry(8, 7, assistantWithModelAndEffort(id(102), "v1", "max")),
                 entry(9, 8, new TurnEndPayload(id(6L), TurnEndOutcome.COMPLETED, false, null)),
                 entry(10, 9, resolvedCompaction(compact)),
                 entry(11, 10, new CompactionPayload("summary", null)),
@@ -819,7 +819,7 @@ class ModelRequestMaterializerTest {
     Instant requestedAt = T0.minusSeconds(30);
     Instant branchAt = T0.plusSeconds(60);
     AssistantMessageMetadata metadata =
-        cacheMetadata("model", "v1", requestedAt, 20L, Map.of(300L, 20L, 3600L, 0L));
+        cacheMetadata(id(102), "v1", requestedAt, 20L, Map.of(300L, 20L, 3600L, 0L));
     ProviderDescriptor provider =
         new ProviderDescriptor(
             "anthropic",
@@ -887,14 +887,14 @@ class ModelRequestMaterializerTest {
             null,
             null,
             new NativeStepMetadata("pi", null, null, null, null, null, null, false, false)),
-        cacheMetadata("other-model", "v1", T0, 20L, shortWrite),
-        cacheMetadata("model", "other-variant", T0, 20L, shortWrite),
-        cacheMetadata("model", "v1", null, 20L, shortWrite),
-        cacheMetadata("model", "v1", T0.plusSeconds(1), 20L, shortWrite),
-        cacheMetadata("model", "v1", T0.minusSeconds(240), 20L, shortWrite),
-        cacheMetadata("model", "v1", T0, 0L, Map.of(300L, 0L)),
-        cacheMetadata("model", "v1", T0, 20L, Map.of()),
-        cacheMetadata("model", "v1", T0, 20L, Map.of(300L, 10L, 3600L, 10L)));
+        cacheMetadata(id(103), "v1", T0, 20L, shortWrite),
+        cacheMetadata(id(102), "other-variant", T0, 20L, shortWrite),
+        cacheMetadata(id(102), "v1", null, 20L, shortWrite),
+        cacheMetadata(id(102), "v1", T0.plusSeconds(1), 20L, shortWrite),
+        cacheMetadata(id(102), "v1", T0.minusSeconds(240), 20L, shortWrite),
+        cacheMetadata(id(102), "v1", T0, 0L, Map.of(300L, 0L)),
+        cacheMetadata(id(102), "v1", T0, 20L, Map.of()),
+        cacheMetadata(id(102), "v1", T0, 20L, Map.of(300L, 10L, 3600L, 10L)));
   }
 
   private static AssistantMessageMetadata legacyCacheMetadata() {
@@ -903,7 +903,7 @@ class ModelRequestMaterializerTest {
   }
 
   private static AssistantMessageMetadata cacheMetadata(
-      String model, String variant, Instant requestedAt, long writes, Map<Long, Long> byTtl) {
+      Long model, String variant, Instant requestedAt, long writes, Map<Long, Long> byTtl) {
     return new AssistantMessageMetadata(
         GenerationStopReason.COMPLETE,
         new ModelUsage(1L, 2L, 0L, writes, byTtl, 0L, null),

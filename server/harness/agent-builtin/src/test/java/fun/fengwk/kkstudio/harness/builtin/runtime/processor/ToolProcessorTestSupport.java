@@ -639,7 +639,8 @@ public final class ToolProcessorTestSupport {
                             null,
                             null,
                             now,
-                            now)));
+                            now,
+                            null)));
             tx.work().request(new WorkTarget(WorkTargetType.THREAD, threadId));
             tx.work().request(new WorkTarget(WorkTargetType.TOOL, toolId));
           }
@@ -751,7 +752,8 @@ public final class ToolProcessorTestSupport {
                           null,
                           null,
                           now,
-                          now)));
+                          now,
+                          null)));
           tx.work().request(new WorkTarget(WorkTargetType.THREAD, baseline.threadId()));
           tx.work().request(new WorkTarget(WorkTargetType.TOOL, toolId));
           return new Seeded(modelId, toolId);

@@ -470,7 +470,8 @@ class HistoryPayloadMapperTest {
             null,
             null,
             NOW,
-            NOW);
+            NOW,
+            null);
     assertThrows(
         IllegalArgumentException.class,
         () -> MAPPER.toolResultPayload(ready, ImageInputTier.P1080));
@@ -513,7 +514,8 @@ class HistoryPayloadMapperTest {
             null,
             new ToolInvocationError("UNKNOWN_TOOL", "unknown tool: undeclared"),
             NOW,
-            NOW);
+            NOW,
+            null);
     MessagePayload payload = MAPPER.toolResultPayload(invocation, ImageInputTier.P1080);
     ToolResultMessageContent result =
         (ToolResultMessageContent) payload.message().contents().get(0);
@@ -544,7 +546,8 @@ class HistoryPayloadMapperTest {
             null,
             NOW,
             NOW,
-            receipt);
+            receipt,
+            null);
 
     MessagePayload payload = MAPPER.toolResultPayload(answered, ImageInputTier.P1080);
 
@@ -607,7 +610,8 @@ class HistoryPayloadMapperTest {
             successResult,
             null,
             NOW,
-            NOW);
+            NOW,
+            null);
     ToolResultMessageContent editContent =
         (ToolResultMessageContent)
             MAPPER
@@ -649,7 +653,8 @@ class HistoryPayloadMapperTest {
             successResult,
             null,
             NOW,
-            NOW);
+            NOW,
+            null);
     ToolResultMessageContent pluginContent =
         (ToolResultMessageContent)
             MAPPER
@@ -676,7 +681,8 @@ class HistoryPayloadMapperTest {
         result,
         null,
         NOW,
-        NOW);
+        NOW,
+        null);
   }
 
   private static ToolInvocation terminalInvocation(
@@ -695,7 +701,8 @@ class HistoryPayloadMapperTest {
         null,
         error,
         NOW,
-        NOW);
+        NOW,
+        null);
   }
 
   private static ToolCall call() {

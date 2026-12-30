@@ -806,7 +806,8 @@ public final class ThreadProcessorTestSupport {
                               null,
                               null,
                               NOW,
-                              NOW)));
+                              NOW,
+                              null)));
               return id;
             });
     switch (status) {
@@ -861,7 +862,8 @@ public final class ThreadProcessorTestSupport {
                           null,
                           null,
                           NOW,
-                          NOW)));
+                          NOW,
+                          null)));
           return id;
         });
   }

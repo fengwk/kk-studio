@@ -52,6 +52,7 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 /** 请求前预算触发的压缩规划：先压缩同一历史再重试，且压缩后的唯一重试失败即停止。 */
 class ThreadProcessorCompactionTriggerTest extends ThreadProcessorTestBase {

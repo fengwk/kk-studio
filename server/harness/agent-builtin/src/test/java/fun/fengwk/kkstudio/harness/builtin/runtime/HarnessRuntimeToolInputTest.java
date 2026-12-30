@@ -385,7 +385,7 @@ class HarnessRuntimeToolInputTest {
     ToolInputAcceptance declined =
         runtime.submitTurnToolInput(
             TurnControlCommands.submission(
-                runtime, declined(baseline.threadId(), baseline.toolId(), TestIds.id(17))));
+                runtime, declined(baseline.threadId(), baseline.toolId(), TestIds.key(17))));
 
     ToolInvocation stored =
         store.transaction(tx -> tx.tools().find(baseline.toolId()).orElseThrow());
@@ -880,8 +880,7 @@ class HarnessRuntimeToolInputTest {
         closedParent, parentTurnEndId, childB, toolB, submissionB, settings, assistantMetadata);
 
     // 每个子 Thread 自己的 head 路径能找到自己的物化结果：传入不同 submissionId 时在回执比对阶段报 MISMATCH，而非 NOT_APPLICABLE。
-    for (List<Long> own :
-        List.of(List.of(childA, toolA, submissionA), List.of(childB, toolB, submissionB))) {
+    for (List<Long> own : List.of(List.of(childA, toolA), List.of(childB, toolB))) {
       Long childId = own.get(0);
       Long toolId = own.get(1);
       TurnToolInputSubmissionCommand wrongSubmission =
@@ -992,10 +991,10 @@ class HarnessRuntimeToolInputTest {
       UUID submissionId,
       BranchSettings settings,
       AssistantMessageMetadata assistantMetadata) {
-    Long turnStartId = id(1008);
-    Long userEntryId = id(1009);
-    Long assistantEntryId = id(1010);
-    Long resultEntryId = id(1011);
+    Long turnStartId = store.nextId();
+    Long userEntryId = store.nextId();
+    Long assistantEntryId = store.nextId();
+    Long resultEntryId = store.nextId();
     TurnIdentity identity =
         TurnControlCommands.identity(turnStartId, childThreadId, parentHeadId, settings);
     MessagePayload resultPayload =
@@ -1381,7 +1380,8 @@ class HarnessRuntimeToolInputTest {
                           null,
                           null,
                           T3,
-                          T3)));
+                          T3,
+                          null)));
           tx.threads().update(opened.advanceHead(assistantEntryId, T3));
           return liveToolId;
         });
