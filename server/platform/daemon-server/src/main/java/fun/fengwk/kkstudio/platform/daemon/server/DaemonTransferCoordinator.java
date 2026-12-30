@@ -220,7 +220,7 @@ final class DaemonTransferCoordinator {
     prepared.session().offer(ticketEnvelope);
   }
 
-  private static ResourceUploadTicket toWireTicket(
+  static ResourceUploadTicket toWireTicket(
       UUID transferId, DaemonResourceTicketService.Ticket ticket) {
     ResourceUploadTicket.Builder builder =
         ResourceUploadTicket.newBuilder().setTransferId(transferId.toString());
@@ -229,13 +229,12 @@ final class DaemonTransferCoordinator {
         builder.setState(TicketState.TICKET_PENDING);
         builder.setUploadId(pending.uploadId());
         DaemonPresignedPut put = pending.presignedPut();
-        PresignedPut.Builder putBuilder =
-            PresignedPut.newBuilder().setMethod(put.method()).setUrl(put.url());
-        if (put.headers() != null) {
-          putBuilder.putAllHeaders(put.headers());
-        }
-        putBuilder.setExpiresAtEpochMs(put.expiresAtEpochMs());
-        builder.setPresignedPut(putBuilder.build());
+        builder.setPresignedPut(
+            PresignedPut.newBuilder()
+                .setMethod(put.method())
+                .setUrl(put.url())
+                .putAllHeaders(put.headers())
+                .setExpiresAtEpochMs(put.expiresAtEpochMs()));
       }
       case DaemonResourceTicketService.Ticket.Ready ready -> {
         builder.setState(TicketState.TICKET_READY);

@@ -165,6 +165,30 @@ class ControlProtocolGrantChecksTest {
   }
 
   @Test
+  void rejectsNonpositiveExecGrantExecutionId() {
+    for (long id : new long[] {0, -1}) {
+      var exec =
+          ExecStreamGrant.newBuilder()
+              .setExecutionId(id)
+              .setControlId(502L)
+              .setWorkdir("/work")
+              .build();
+      var envelope =
+          update(
+              GrantUpdate.newBuilder()
+                  .setSequence(1)
+                  .addGrants(grant("exec", "501", 0, exec.toByteString())));
+      var error =
+          assertThrows(
+              ControlProtocolException.class, () -> ControlProtocolCodec.encodeBinary(envelope));
+      assertTrue(
+          error
+              .getMessage()
+              .startsWith("grantUpdate.grants[0].exec.executionId must be present and in 1.."));
+    }
+  }
+
+  @Test
   void rejectsNoncanonicalOperationReferencesOnGrantAndRevoke() {
     ByteString exec =
         ExecStreamGrant.newBuilder()

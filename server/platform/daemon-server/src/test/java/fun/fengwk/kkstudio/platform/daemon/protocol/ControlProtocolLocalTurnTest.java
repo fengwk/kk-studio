@@ -134,6 +134,28 @@ class ControlProtocolLocalTurnTest {
   }
 
   @Test
+  void rejectsUnpairedSurrogatesInApproval() {
+    var approval =
+        LocalTurnApprove.newBuilder()
+            .setExecutionId(9112L)
+            .setApprovalId("😀")
+            .setDecision(LocalTurnApprove.Decision.DENY)
+            .setReason("😀")
+            .build();
+    var request = LocalTurnControl.newBuilder().setRunId(9111L).setRequestId("decision");
+    assertDoesNotThrow(
+        () -> ControlProtocolCodec.encodeBinary(control(request.setApprove(approval).build())));
+    for (var invalid :
+        List.of(
+            approval.toBuilder().setApprovalId("\uD800"),
+            approval.toBuilder().setReason("\uDC00"))) {
+      assertThrows(
+          ControlProtocolException.class,
+          () -> ControlProtocolCodec.encodeBinary(control(request.setApprove(invalid).build())));
+    }
+  }
+
+  @Test
   void validatesApprovalShapeAndUtf8Limits() {
     var approval =
         LocalTurnApprove.newBuilder()

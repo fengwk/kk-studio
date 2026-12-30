@@ -17,6 +17,16 @@ class DaemonPresignedPutTest {
   private static final String URL = "https://bucket.example.com/key?signature=abc";
 
   @Test
+  void requiresPositiveExpiry() {
+    assertEquals(1L, presigned(Map.of()).expiresAtEpochMs());
+    for (long expiry : new long[] {-1, 0}) {
+      assertThrows(
+          IllegalArgumentException.class,
+          () -> new DaemonPresignedPut("PUT", URL, Map.of(), expiry));
+    }
+  }
+
+  @Test
   void boundsHeaderNameAndValueByUtf8Bytes() {
     String ascii = "a".repeat(1024);
     assertEquals(ascii, presigned(Map.of(ascii, ascii)).headers().get(ascii));

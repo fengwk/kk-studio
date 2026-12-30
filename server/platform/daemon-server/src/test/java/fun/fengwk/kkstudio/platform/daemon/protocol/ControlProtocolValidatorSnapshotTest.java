@@ -42,6 +42,24 @@ class ControlProtocolValidatorSnapshotTest {
   }
 
   @Test
+  void distinguishesMissingAndZeroRevision() {
+    var status = RuntimeStatus.newBuilder().setRuntimeStatus(snapshot());
+    assertDoesNotThrow(() -> ControlProtocolCodec.encodeBinary(runtimeStatus(status.build())));
+    status.getRuntimeStatusBuilder().clearRevision();
+    var missing =
+        assertThrows(
+            ControlProtocolException.class,
+            () -> ControlProtocolCodec.encodeBinary(runtimeStatus(status.build())));
+    assertTrue(missing.getMessage().startsWith("runtimeStatus.revision is required"));
+    status.getRuntimeStatusBuilder().setRevision(0);
+    var zero =
+        assertThrows(
+            ControlProtocolException.class,
+            () -> ControlProtocolCodec.encodeBinary(runtimeStatus(status.build())));
+    assertTrue(zero.getMessage().startsWith("runtimeStatus.revision must be present and in 1.."));
+  }
+
+  @Test
   void validatesFoundationBashAndProxyOnly() {
     DaemonConfiguration valid =
         DaemonConfiguration.newBuilder()
