@@ -5,7 +5,6 @@ import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.number.DecimalLongs;
-import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability.DisabledReason;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
@@ -113,11 +112,19 @@ abstract class ExecutionThreadOperation implements ExecutionOperations.Operation
         target.requireCurrent();
       }
       if (result.getResultJson().getBytes(StandardCharsets.UTF_8).length > MAX_RESULT_BYTES) {
-        return issue("RESULT_TOO_LARGE", "Thread result exceeds the CLI response limit");
+        return ExecutionOperations.diagnostic(
+            "RESULT_TOO_LARGE", "FAILED", "Thread result exceeds the CLI response limit", args);
       }
       return result;
     } catch (DomainException failure) {
-      return failure(failure);
+      if ("YOLO_ENABLE_REQUIRES_USER".equals(failure.reason())) {
+        return ExecutionOperations.diagnostic(
+            "YOLO_ENABLE_REQUIRES_USER", "NOT_STARTED", "Enable YOLO from the Web UI", args);
+      }
+      if ("TURN_AUTHORIZATION_CHANGED".equals(failure.reason())) {
+        return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
+      }
+      return ExecutionOperations.businessFailure(failure, args);
     }
   }
 
@@ -146,45 +153,5 @@ abstract class ExecutionThreadOperation implements ExecutionOperations.Operation
       option.validate(value);
     }
     return new Arguments(thread, values);
-  }
-
-  private ExecutionResult failure(DomainException failure) {
-    String reason = failure.reason();
-    if ("YOLO_ENABLE_REQUIRES_USER".equals(reason)) {
-      return issue(reason, "Enable YOLO from the Web UI");
-    }
-    if ("TURN_AUTHORIZATION_CHANGED".equals(reason)) {
-      return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
-    }
-    if ("MANUAL_COMPACTION_UNAVAILABLE".equals(reason)) {
-      String message = "Manual compaction is unavailable for this thread";
-      for (var disabled : DisabledReason.values()) {
-        if (disabled.name().equals(failure.getMessage())) {
-          return ExecutionOperations.success(
-              json, Map.of("code", reason, "message", message, "disabledReason", disabled.name()));
-        }
-      }
-      return issue(reason, message);
-    }
-    String code = reason != null ? reason : failure.code().name();
-    return switch (failure.code()) {
-      case NOT_FOUND, FORBIDDEN, UNAUTHORIZED -> ExecutionOperations.failure(
-          ExecutionErrorCode.EXECUTION_FORBIDDEN);
-      case VALIDATION -> ExecutionOperations.failure(
-          ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS);
-      default -> issue(
-          code,
-          switch (code) {
-            case "TURN_TARGET_INACTIVE" -> "The specified turn is no longer active";
-            case "TURN_HEAD_CHANGED" -> "The thread head no longer matches";
-            case "STALE_VERSION", "VERSION_CONFLICT" -> "The thread version no longer matches";
-            default -> "Thread operation rejected";
-          });
-    };
-  }
-
-  private ExecutionResult issue(String code, String message) {
-    // kk-cli already recognizes code + message as a business failure, not a success payload.
-    return ExecutionOperations.success(json, Map.of("code", code, "message", message));
   }
 }

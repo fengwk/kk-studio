@@ -238,8 +238,9 @@ class ExecutionThreadOperationsTest {
     order.verify(runtime).requireActiveTurnInAdmission(TARGET, targetTurn);
     order.verify(runtime).cancelJob(TARGET, JobSource.KK, JOB.toString(), ACTOR, TARGET_CONTROL);
 
-    assertThat(data(cancel(SOURCE_CONTROL)).path("code").asString())
-        .isEqualTo("TURN_TARGET_INACTIVE");
+    var rejected = data(cancel(SOURCE_CONTROL));
+    assertThat(rejected.path("code").asString()).isEqualTo("TURN_TARGET_INACTIVE");
+    assertThat(rejected.path("outcome").asString()).isEqualTo("NOT_STARTED");
     verify(runtime, never()).cancelJob(any(), any(), any(), any(), eq(SOURCE_CONTROL));
   }
 
@@ -282,6 +283,8 @@ class ExecutionThreadOperationsTest {
     when(submission.compactIdleForExecution(any(), eq(HEAD)))
         .thenThrow(DomainException.conflict("MANUAL_COMPACTION_UNAVAILABLE", "NOTHING_TO_COMPACT"));
     var unavailable = data(call("compact", TARGET.toString(), "--head", HEAD.toString()));
+    assertThat(unavailable.path("code").asString()).isEqualTo("MANUAL_COMPACTION_UNAVAILABLE");
+    assertThat(unavailable.path("outcome").asString()).isEqualTo("NOT_STARTED");
     assertThat(unavailable.path("disabledReason").asString()).isEqualTo("NOTHING_TO_COMPACT");
 
     Long exit = nextTestId();
@@ -319,11 +322,10 @@ class ExecutionThreadOperationsTest {
   @Test
   void yoloCannotEnableEvenOnAnotherAgentsBranchButCanDisableWithTargetCas() {
     for (Long thread : List.of(SOURCE, TARGET)) {
-      assertThat(
-              data(call("yolo", thread.toString(), "--enabled", "true", "--expect-version", "0"))
-                  .path("code")
-                  .asString())
-          .isEqualTo("YOLO_ENABLE_REQUIRES_USER");
+      var denied =
+          data(call("yolo", thread.toString(), "--enabled", "true", "--expect-version", "0"));
+      assertThat(denied.path("code").asString()).isEqualTo("YOLO_ENABLE_REQUIRES_USER");
+      assertThat(denied.path("outcome").asString()).isEqualTo("NOT_STARTED");
     }
     verifyNoInteractions(runtime, turnAuthorization);
     var targetTurn = turn(ACTOR);
