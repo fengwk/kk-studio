@@ -4,6 +4,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -16,8 +18,14 @@ func TestWindowsInstallerACLAndProgramSnapshot(t *testing.T) {
 	powershell := filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
 	args := []string{"-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
 		filepath.Join(root, "tests", "install-windows-acl.ps1"), filepath.Join(root, "install.ps1"), sandbox}
+	// An empty entry is still present to Windows PowerShell's Env: provider.
+	// Test an unbound install with the key entirely absent in both child processes.
+	env := slices.DeleteFunc(os.Environ(), func(entry string) bool {
+		key, _, _ := strings.Cut(entry, "=")
+		return strings.EqualFold(key, "KK_STUDIO_BIND_CODE")
+	})
 	cmd := exec.Command(powershell, args...)
-	cmd.Env = append(os.Environ(), "KK_STUDIO_BIND_CODE=")
+	cmd.Env = env
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("Windows installer sandbox: %v\n%s", err, output)
 	}
@@ -43,7 +51,7 @@ func TestWindowsInstallerACLAndProgramSnapshot(t *testing.T) {
 			t.Skip("PowerShell 7 is not installed")
 		}
 		cmd := exec.Command(pwsh, append(args, "-RecoveryHostOnly")...)
-		cmd.Env = append(os.Environ(), "KK_STUDIO_BIND_CODE=")
+		cmd.Env = env
 		if output, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("resolve Windows recovery host from pwsh: %v\n%s", err, output)
 		}

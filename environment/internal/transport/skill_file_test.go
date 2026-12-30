@@ -265,16 +265,23 @@ func TestSkillSyncRejectsTrailingBytes(t *testing.T) {
 	if err := writeSkillMessage(stream, &protocol.SkillSyncPlan{}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := stream.Write([]byte{0}); err != nil {
-		t.Fatal(err)
+	_, err := stream.Write([]byte{0})
+	if err == nil {
+		err = stream.CloseWrite()
 	}
-	if err := stream.CloseWrite(); err != nil {
-		t.Fatal(err)
+	requireSkillProtocolReset(t, stream, err)
+}
+
+// The peer can reject a bad frame before Write or CloseWrite returns.
+// Whichever side observes it first, only a protocol reset is valid.
+func requireSkillProtocolReset(t *testing.T, stream *mux.Stream, err error) {
+	t.Helper()
+	if err == nil {
+		_, err = stream.Read(make([]byte, 1))
 	}
-	_, err := io.ReadAll(stream)
 	var reset *mux.Error
 	if !errors.As(err, &reset) || reset.Code != mux.ProtocolError {
-		t.Fatalf("after a trailing byte: %v, want reset %d", err, mux.ProtocolError)
+		t.Fatalf("skill synchronization ended with %v, want reset %d", err, mux.ProtocolError)
 	}
 }
 
@@ -332,14 +339,7 @@ func TestSkillSyncRejectsInvalidPlans(t *testing.T) {
 			stream, _ := f.start()
 			f.finish(stream, &protocol.SkillSyncPlan{Install: []*protocol.SkillPackage{valid}}, archive)
 			stream, _ = f.start()
-			// The rejection may reset the stream before the write itself returns.
-			err := writeSkillMessage(stream, plan)
-			if err == nil {
-				_, err = stream.Read(make([]byte, 1))
-			}
-			if err == nil || err == io.EOF {
-				t.Fatalf("invalid plan ended with %v, want reset", err)
-			}
+			requireSkillProtocolReset(t, stream, writeSkillMessage(stream, plan))
 			_, inventory := f.start()
 			if len(inventory.GetInstalled()) != 1 {
 				t.Fatalf("invalid plan changed the inventory: %v", inventory)
@@ -349,12 +349,8 @@ func TestSkillSyncRejectsInvalidPlans(t *testing.T) {
 	t.Run("message limit", func(t *testing.T) {
 		f := newSkillSyncFixture(t, skillGrant())
 		stream, _ := f.start()
-		if _, err := stream.Write([]byte{0, 0x40, 0, 1}); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := stream.Read(make([]byte, 1)); err == nil || err == io.EOF {
-			t.Fatalf("oversized plan ended with %v, want reset", err)
-		}
+		_, err := stream.Write([]byte{0, 0x40, 0, 1})
+		requireSkillProtocolReset(t, stream, err)
 	})
 }
 
