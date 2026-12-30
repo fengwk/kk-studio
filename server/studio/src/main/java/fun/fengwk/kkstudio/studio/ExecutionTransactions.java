@@ -6,7 +6,9 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import fun.fengwk.kkstudio.platform.account.CliConfirmations;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.ExecutionRequest;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleDTO;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleDraftDTO;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceSchedulePatchDTO;
@@ -129,19 +131,21 @@ final class ExecutionTransactions {
 
   record ScheduleCreation(UUID key, ChatSpaceScheduleDraftDTO draft) {}
 
-  Schedules schedules(Execution execution, BooleanSupplier authorized) {
-    return new Schedules(execution, authorized);
+  Schedules schedules(ExecutionRequest input) {
+    return new Schedules(input);
   }
 
   final class Schedules {
     private final Long actor;
     private final Long space;
+    private final Long executionId;
     private final BooleanSupplier authorized;
 
-    private Schedules(Execution execution, BooleanSupplier authorized) {
-      actor = execution.actor();
-      space = execution.space();
-      this.authorized = authorized;
+    private Schedules(ExecutionRequest input) {
+      actor = input.execution().actor();
+      space = input.execution().space();
+      executionId = input.executionId();
+      authorized = input.authorized();
     }
 
     Long space() {
@@ -217,11 +221,32 @@ final class ExecutionTransactions {
       return write(authorized, () -> result.apply(schedules.patch(actor, id, patch.get())));
     }
 
-    <T> Optional<T> remove(Long id, LongSupplier version, Function<Long, T> result) {
+    <T> Optional<T> remove(
+        Long id,
+        LongSupplier version,
+        CliConfirmations confirmations,
+        @Nullable String confirmation,
+        Function<CliConfirmations.Pending, T> pending,
+        Function<Long, T> result) {
       return write(
           authorized,
           () -> {
-            schedules.delete(actor, id, version.getAsLong());
+            var locked = schedules.lockForDeletion(actor, id, version.getAsLong());
+            var action =
+                new CliConfirmations.Action(
+                    actor,
+                    executionId,
+                    "schedule.remove",
+                    id,
+                    locked.title(),
+                    locked.version(),
+                    null,
+                    null);
+            if (confirmation == null) {
+              return pending.apply(confirmations.request(action));
+            }
+            confirmations.consume(action, confirmation);
+            schedules.deleteLocked(locked);
             return result.apply(id);
           });
     }
