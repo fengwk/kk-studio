@@ -25,12 +25,6 @@ const (
 	bridgeCommandTimeout       = 20 * time.Second
 )
 
-// BridgeDocument is one ordinary text buffer returned for backup or sent for recovery.
-type BridgeDocument struct {
-	Path string `json:"path"`
-	Text string `json:"text"`
-}
-
 // BridgeCommand is one operation sent over the view's NDJSON control stream.
 type BridgeCommand struct {
 	Op        string `json:"op"`

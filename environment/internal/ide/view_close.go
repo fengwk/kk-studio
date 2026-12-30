@@ -2,6 +2,7 @@ package ide
 
 import (
 	"context"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"os"
 	"strconv"
@@ -262,7 +263,7 @@ func (s *Service) snapshotRecovery(ctx context.Context, view *viewRecord, requir
 	if err != nil {
 		return false, err
 	}
-	if !result.OK {
+	if !result.OK || result.Code != "" {
 		if requireComplete {
 			return false, NewError("dirty text snapshot failed", "UNAVAILABLE")
 		}
@@ -277,9 +278,9 @@ func (s *Service) snapshotRecovery(ctx context.Context, view *viewRecord, requir
 	if len(result.Documents) == 0 {
 		return complete, nil
 	}
-	documents := make([]RecoveryDocument, len(result.Documents))
-	for i, document := range result.Documents {
-		documents[i] = RecoveryDocument(document)
+	documents, err := s.resolveRecoveryDocuments(result.Documents, limit)
+	if err != nil {
+		return false, err
 	}
 	backup := RecoveryBackup{ViewID: view.viewID, BindingEpoch: strconv.FormatInt(view.bindingEpoch, 10), Directory: view.directory, CreatedAt: s.scheduler.Now().UTC().Format(time.RFC3339Nano), Complete: complete, Documents: documents}
 	s.recoveryMu.Lock()
@@ -294,6 +295,35 @@ func (s *Service) snapshotRecovery(ctx context.Context, view *viewRecord, requir
 		return false, NewError(err.Error(), "UNAVAILABLE")
 	}
 	return complete, nil
+}
+
+// Resolve and charge each reference before reading the next, so short references
+// cannot accumulate an unbounded amount of text. The writer separately enforces disk quota.
+func (s *Service) resolveRecoveryDocuments(input []BridgeDocument, remaining int64) ([]RecoveryDocument, error) {
+	documents := make([]RecoveryDocument, 0, len(input))
+	for _, entry := range input {
+		document := RecoveryDocument{Path: entry.Path}
+		if entry.Text != nil {
+			document.Text = *entry.Text
+		} else {
+			text, confirmed := s.documents.recoveryDraft(entry.Path, entry.Revision)
+			if !confirmed {
+				return nil, NewError("shared draft could not be confirmed", "UNAVAILABLE")
+			}
+			if int64(len(text)) > remaining {
+				return nil, NewError("dirty text snapshot exceeds the recovery limit", "UNAVAILABLE")
+			}
+			document.Text = string(text)
+		}
+		// Match the host's UTF-8 JSON document budget, including path and escaping.
+		encoded, err := jsonv2.Marshal(document)
+		if err != nil || int64(len(encoded)) > remaining {
+			return nil, NewError("dirty text snapshot exceeds the recovery limit", "UNAVAILABLE")
+		}
+		remaining -= int64(len(encoded))
+		documents = append(documents, document)
+	}
+	return documents, nil
 }
 
 func (s *Service) cleanupFailed(view *viewRecord, err error) error {
