@@ -126,7 +126,6 @@ describe('VsCodePaneRenderer', () => {
     const view = makeView({ daemonPublicKey: 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ', p2p: null })
     const workspace = mockWorkspace({ [VIEW_A]: view })
     const props = {
-      space: {} as never,
       target: { kind: 'vscode' as const, environmentId: ENV_ID, viewId: VIEW_A },
       active: true,
       replace: vi.fn(),
@@ -185,7 +184,6 @@ describe('VsCodePaneRenderer', () => {
     const viewsRef = { current: { [VIEW_A]: view } as Record<string, IdeViewState> }
     mockWorkspace({ [VIEW_A]: view }, { viewsRef })
     const props = {
-      space: {} as never,
       target: { kind: 'vscode' as const, environmentId: ENV_ID, viewId: VIEW_A },
       active: true,
       replace: vi.fn(),
@@ -255,7 +253,6 @@ describe('VsCodePaneRenderer', () => {
     const viewsRef = { current: { [VIEW_A]: initialView } as Record<string, IdeViewState> }
     mockWorkspace({ [VIEW_A]: initialView }, { viewsRef })
     const props = {
-      space: {} as never,
       target: { kind: 'vscode' as const, environmentId: ENV_ID, viewId: VIEW_A },
       active: true,
       replace: vi.fn(),
@@ -317,7 +314,6 @@ describe('VsCodePaneRenderer', () => {
       environments: [testChatSpaceEnvironment({ id: ENV_ID, name: 'dev-box', ownerId: '101', capabilities: [{ name: 'ide', enabled: false }] })],
     })
     const props = {
-      space: {} as never,
       target: { kind: 'vscode' as const, environmentId: ENV_ID, viewId: VIEW_A },
       active: true,
       replace: vi.fn(),
@@ -349,10 +345,9 @@ describe('VsCodePaneRenderer', () => {
   it('asks a shared Environment owner to upgrade without an action and does not open a claim', async () => {
     const originalLocale = getLocale()
     const ide = mockWorkspace({}, {
-      environments: [testChatSpaceEnvironment({ id: ENV_ID, name: 'shared-box', ownerId: 'u-owner', sharedInSpace: true, capabilities: [{ name: 'ide', enabled: false }] })],
+      environments: [testChatSpaceEnvironment({ id: ENV_ID, name: 'shared-box', ownerId: 'u-owner', capabilities: [{ name: 'ide', enabled: false }] })],
     })
     const props = {
-      space: {} as never,
       target: { kind: 'vscode' as const, environmentId: ENV_ID, viewId: VIEW_A },
       active: true,
       replace: vi.fn(),
@@ -383,7 +378,6 @@ describe('VsCodePaneRenderer', () => {
   it('treats an empty READY capability manifest as unknown and opens normally', async () => {
     const ide = mockWorkspace({})
     const props = {
-      space: {} as never,
       target: { kind: 'vscode' as const, environmentId: ENV_ID, viewId: VIEW_A },
       active: true,
       replace: vi.fn(),
@@ -402,7 +396,6 @@ describe('VsCodePaneRenderer', () => {
     const originalLocale = getLocale()
     mockWorkspace({ [VIEW_A]: makeView() })
     const props = {
-      space: {} as never,
       target: { kind: 'vscode' as const, environmentId: ENV_ID, viewId: VIEW_A },
       active: true,
       replace: vi.fn(),
@@ -461,7 +454,6 @@ describe('VsCodePaneRenderer', () => {
   ])('localizes the IDE claim failure %s in both locales', (code, english, chinese) => {
     const originalLocale = getLocale()
     const props = {
-      space: {} as never,
       target: { kind: 'vscode' as const, environmentId: ENV_ID, viewId: VIEW_A },
       active: true,
       replace: vi.fn(),
@@ -492,7 +484,6 @@ describe('VsCodePaneRenderer', () => {
   it('keeps iframe hidden after T3 load and reveals it only upon exact T4 workbench-ready message', async () => {
     const ide = mockWorkspace({ [VIEW_A]: makeView({ iframeLoaded: false, workbenchReady: false }) })
     const props = {
-      space: {} as never,
       target: { kind: 'vscode' as const, environmentId: ENV_ID, viewId: VIEW_A },
       active: true,
       replace: vi.fn(),
@@ -587,7 +578,7 @@ describe('VsCodePaneRenderer', () => {
   it('retains the same inert frame while reconciling and releases it on actual pane removal while hidden', async () => {
     const view = makeView({ iframeLoaded: true, workbenchReady: true })
     const ide = mockWorkspace({ [VIEW_A]: view })
-    const pane = () => <VsCodePaneRenderer space={{} as never} target={{ kind: 'vscode', environmentId: ENV_ID, viewId: VIEW_A }}
+    const pane = () => <VsCodePaneRenderer target={{ kind: 'vscode', environmentId: ENV_ID, viewId: VIEW_A }}
       active replace={vi.fn()} open={vi.fn()} openBeside={vi.fn()} onUnsentChange={vi.fn()} />
     const { rerender } = render(<Activity mode="visible">{pane()}</Activity>)
     const iframe = screen.getByTestId('ide-iframe')
@@ -607,12 +598,26 @@ describe('VsCodePaneRenderer', () => {
     expect(iframe).not.toBeInTheDocument()
   })
 
+  it('replaces a detached binding with a fresh view only on explicit open', async () => {
+    const ide = mockWorkspace({ [VIEW_A]: makeView({ status: 'detached', entryUrl: undefined }) })
+    const replace = vi.fn()
+    const target = { kind: 'vscode' as const, environmentId: ENV_ID, viewId: VIEW_A }
+    render(<VsCodePaneRenderer target={target} active replace={replace} open={vi.fn()} openBeside={vi.fn()} onUnsentChange={vi.fn()} />)
+    await waitFor(() => expect(ide.ensureTarget).toHaveBeenCalledWith(target))
+    expect(screen.queryByTestId('ide-iframe')).not.toBeInTheDocument()
+    expect(ide.resolveTarget).not.toHaveBeenCalled()
+    expect(replace).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByTestId('ide-open-new-view-btn'))
+    expect(ide.resolveTarget).toHaveBeenCalledWith(ENV_ID, undefined)
+    expect(replace).toHaveBeenCalledWith({ ...target, viewId: VIEW_B })
+    expect(ide.retryClaim).not.toHaveBeenCalled()
+  })
+
   it('stops spinner on T4 timeout or cookie expiry and allows explicit re-entry without remounting', () => {
     const ide = mockWorkspace({
       [VIEW_A]: makeView({ iframeLoaded: true, workbenchReady: false, workbenchError: 'workbench-timeout' }),
     })
     const props = {
-      space: {} as never,
       target: { kind: 'vscode' as const, environmentId: ENV_ID, viewId: VIEW_A },
       active: true,
       replace: vi.fn(),
@@ -692,7 +697,6 @@ describe('VsCodePaneRenderer', () => {
   it('reports pane title with optional basename and clears stale title when viewId changes', () => {
     const onTitleChange = vi.fn()
     const baseProps = {
-      space: {} as never,
       active: true,
       replace: vi.fn(),
       open: vi.fn(),
@@ -747,7 +751,6 @@ describe('VsCodePaneRenderer', () => {
     render(
       <IdePaneCloseContext.Provider value={{ register: () => () => {}, remove: vi.fn() }}>
         <VsCodePaneRenderer
-          space={{} as never}
           target={{ kind: 'vscode', environmentId: ENV_ID, viewId: VIEW_A }}
           active
           replace={vi.fn()}
@@ -815,7 +818,6 @@ describe('VsCodePaneRenderer', () => {
     const handleWorkbenchReady = vi.fn()
     mockWorkspace({ [VIEW_A]: initialView }, { viewsRef, handleWorkbenchReady })
     const props = {
-      space: {} as never,
       target: { kind: 'vscode' as const, environmentId: ENV_ID, viewId: VIEW_A },
       active: true,
       replace: vi.fn(),
@@ -877,7 +879,6 @@ describe('VsCodePaneRenderer', () => {
     const handleWorkbenchReady = vi.fn()
     mockWorkspace({ [VIEW_A]: initialView }, { viewsRef, handleWorkbenchReady })
     const props = {
-      space: {} as never,
       target: { kind: 'vscode' as const, environmentId: ENV_ID, viewId: VIEW_A },
       active: true,
       replace: vi.fn(),

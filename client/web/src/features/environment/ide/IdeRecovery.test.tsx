@@ -37,6 +37,21 @@ it('assembles split UTF-8 in an isolated buffer and deletes only the confirmed v
   expect(send.mock.calls[3][1].body).toMatchObject({ key: entry.key, version: entry.version, delete: true })
 })
 
+it('reads a full 256 KiB chunk and its UTF-8 tail using only the environment and backup version', async () => {
+  const chunk = 'a'.repeat(256 * 1024)
+  send.mockResolvedValueOnce({ entries: [entry], cursor: '' })
+    .mockResolvedValueOnce({ path: '/large', content: btoa(chunk), more: true })
+    .mockResolvedValueOnce({ path: '/large', content: '5bC+', more: false })
+  render(<IdeRecovery environmentId="12" ready />)
+  fireEvent.click(screen.getByRole('button', { name: '恢复备份' }))
+  fireEvent.click(await screen.findByText('文档 1'))
+  expect(await screen.findByRole('textbox')).toHaveValue(`${chunk}尾`)
+  expect(send).toHaveBeenLastCalledWith('POST /api/ide/environments/{environmentId}/recovery', {
+    path: { environmentId: '12' },
+    body: { cursor: '', key: entry.key, version: entry.version, document: 0, offset: chunk.length, delete: false },
+  })
+})
+
 it('keeps a changed backup visible and requires fresh confirmation after failed cleanup', async () => {
   send.mockResolvedValueOnce({ entries: [entry], cursor: '' }).mockRejectedValueOnce(new Error('stale version'))
   render(<IdeRecovery environmentId="12" ready />)
