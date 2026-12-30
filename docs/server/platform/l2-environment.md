@@ -6,7 +6,7 @@
 
 ## 卡片模型与直接删除流程
 
-- **所有者与不可变名称**：每张 `Environment` 归创建用户所有（系统管理员无额外特权）。名称创建后不可修改，UUID 作为连接路由、任务亲和性与宿主机卡片目录的稳定标识；部分唯一索引（`where deleted_at is null`）保证未删除卡片在个人名下名称唯一。
+- **所有者与不可变名称**：每张 `Environment` 归创建用户所有（系统管理员无额外特权）。名称创建后不可修改。环境号是部署内稳定的正整数，以正十进制字符串对外传输，用于连接路由和任务亲和性；宿主机按 `<deploymentId>.<environmentId>` 区分不同部署的卡片。部分唯一索引（`where deleted_at is null`）保证未删除卡片在个人名下名称唯一。
 - **删除前先断开连接**：调用 `DELETE /api/platform/environments/{id}?expectedVersion=` 时先锁定所有者名下的卡片并校验版本，再检查在线状态。`CONNECTING` 和 `READY` 在租约期内都阻止删除，成功删除返回 204。离线环境的 ID 仍被用作 `durable_work.route_key` 时直接软删除；路由键不设环境外键，由 Work 的只读接口查验。不存在 Work 引用时按下图尝试物理删除：
 
 ```mermaid
@@ -40,16 +40,17 @@ flowchart TD
 
 **请求发往哪里。** [环境路由查询](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment/registry/EnvironmentOwnerRoutes.java)在同一条 SQL 中读取连接并左连节点。卡片必须未删除，账号检查通过，连接的 `lease_until` 必须晚于数据库语句开始时间。执行、IDE 和升级要求 `READY`，只有查询运行快照也接受 `CONNECTING`。
 
-- 本机连接无需节点注册记录。转发到其他节点还要求已配置跨节点路由、目标节点租约有效且内部地址可用。查询运行态或启动升级找不到路由时返回 `503 ENVIRONMENT_UNAVAILABLE`，跨节点调用限时 5 秒。
+- 本机连接无需节点注册记录。转发到其他节点还要求已配置跨节点路由、目标节点租约有效且内部地址可用。查询运行态或启动升级找不到路由、跨节点传输失败或超时时返回 `409 ENVIRONMENT_UNAVAILABLE`。这两种跨节点调用限时 5 秒；升级请求超时不证明目标节点没有接到命令，先查运行快照再决定是否重试。
 - 普通心跳续租并更新 `last_seen_at` 和 `updated_at`，不发 `environment_changed`。状态或配置错误变化会触发通知，租约自然到期则不会。释放时活跃时间按租约边界截断，不能用记录更新时间判断在线状态。
 
 ### 配置与跨节点调用
 
-卡片的备注与 Daemon 配置分别存储在 `description` 和 `config`。所有者通过 `PUT /api/platform/environments/{id}` 提交 `expectedVersion`，也可设置 `relayOnly` 限制数据通道只走中继。
+卡片的备注与 Daemon 配置分别存储在 `description` 和 `config`。所有者通过 `PUT /api/platform/environments/{id}` 提交 `expectedVersion`，也可设置 `relayOnly`：非所有者使用该卡片时，受此策略检查的文件直连和环境间直连禁用，仍可使用中继；涉及两张卡片的直连分别检查源和目标。它不改变执行权、管理权或连接租约。
 
 - **热配置与密钥补丁**：卡片支持在线编辑备注、Bash 路径、代理、全局规则路径、MCP、LSP 与 Local Agent 并发上限（`version` 同时作乐观锁与配置版本）。MCP 秘密环境变量与请求头经 `mcpSecretPatch`（`KEEP`/`SET`/`CLEAR`）提交，读取只回传布尔配置态。
 - **宿主准备与事务外跨节点路由**：宿主准备（目录与运行时等）及目录列表、技能/规则发现等宿主查询由持有连接的节点执行；请求落在其他节点时，通过环境 RPC 转交；运行态与更新查询也由受管环境域按节点路由。已完成准备的请求固定到当时的 Daemon 实例，先查该实例的 `READY` 连接，再查持有节点的有效内部地址，不能改发到刚接管环境的新实例。所有远程等待都在数据库事务外完成，避免占住连接池。
 - **Daemon Grant 节点 RPC**：L3 作出授权决策并发起 Grant 同步或吊销；L2 受管环境域的节点 RPC 处理器负责相应跨节点调用。
+- **LSP 在宿主机查询**：Server 协商 `lsp` 能力并下发语言服务器配置，不代理定义查询、工作区符号搜索或 Java 反编译；Builtin 和 Local 的活跃执行用 `kk-cli lsp` 通过本机 Daemon 查询。配置问题先看卡片返回的能力配置错误，再核对宿主命令是否可用。
 
 ## 主机软件与平台技能
 
@@ -70,9 +71,9 @@ Environment 根据本机软件和随包实现提供 Runtime。平台的类型目
 
 1. 所有者调用 `POST /api/platform/environments/{id}/bind-codes`，正文提交 `expectedVersion`。签发不增加卡片版本，新码替换旧码，按数据库时间有效 30 分钟。数据库只存 SHA-256 摘要。
 2. 安装器通过标准输入把绑定码交给 `kk-cli daemon bind`。`POST /api/daemon/bind` 不使用浏览器登录态，请求体最多 4096 字节，JSON 只含字符串 `environmentId` 和 `bindCode`。
-3. Server 先锁定启用的所有者账号，再锁卡片并检查有效期。输入无效、卡片不可用、账号停用、绑定码错误或过期均返回 401。成功时原子清码、替换注册令牌摘要并将版本加一，返回环境 ID、名称、Daemon 注册令牌和 Server 公钥。签发与兑换响应均禁止缓存。
+3. Server 先锁定启用的所有者账号，再锁卡片并检查有效期。输入无效、卡片不可用、账号停用、绑定码错误或过期均返回 401。成功时原子清码、替换注册令牌摘要并将版本加一，返回部署 UUID `deploymentId`、环境号、名称、Daemon 注册令牌和 Server 公钥。签发与兑换响应均禁止缓存。绑定时 CLI 核对响应中的部署与环境是否匹配选择器；Daemon 注册确认也核对部署 UUID，不能因为另一部署的环境号相同就接入。
 
-- **免登录脚本端点**：
+- **免登录脚本端点**：脚本不读取卡片记录，不提供登录态或管理权限；绑定仍须有效绑定码。脚本使用完整选择器 `<deploymentId>.<environmentId>`，对应 `~/.kk-studio/environments/<selector>/` 下的卡片目录。宿主机运维命令若用短环境号或名称遇到歧义，改用完整选择器。
   - 安装脚本（`GET /api/platform/environments/{id}/install-script?os=`）：仅在 HTTPS 或回环 HTTP 下生成下载官方安装器的命令（绑定码通过 `KK_STUDIO_BIND_CODE` 环境变量传递，不进入 URL 或脚本正文）；非回环 HTTP 返回含错误退出提示的拒装脚本（`200 OK`）。
   - 卸载脚本（`GET /api/platform/environments/{id}/uninstall-script?os=&deleteCardData=`）：在外层操作锁 `~/.kk-studio/environments/install.lock` 保护下，默认移除服务、程序和本卡片的技能目录，保留配置、凭据与用户数据。仅 `deleteCardData=true` 同时删除本机卡片目录；缺少受管程序时拒绝清除数据。
 
@@ -82,7 +83,13 @@ Environment 根据本机软件和随包实现提供 Runtime。平台的类型目
 
 - 已是目标版本返回 `CURRENT`，同一目标正在更新返回 `IN_PROGRESS`，均不重复下发。
 - 没有可用发布、其他版本正在更新、有在途调用或仍有 Work 依赖该环境时拒绝启动。
-- `SENT_UNCONFIRMED` 只表示已发出命令，不代表升级成功。Server 不创建任务行，后续通过运行快照查看进度。安装器校验归档的 SHA-256，在完成 **120 秒**就绪检查与 **60 秒**稳定在线验证后才提交，失败自动回滚。
+- `SENT_UNCONFIRMED` 只表示已发出命令，不代表升级成功。Server 不创建任务行，后续通过运行快照查看进度。安装器校验归档的 SHA-256，就绪最多等 **120 秒**，再核对同一进程和代次稳定在线 **60 秒**。程序就地更新到卡片固定目录，`.work` 只用于暂存与恢复，不保留按版本排列的程序目录。验证失败会尝试恢复，运行快照和 `last-operation.json` 用于区分恢复结果。
+
+## 受管 IDE 的连接边界
+
+受管 IDE 需要当前 `READY` 的 Daemon、匹配的 `ide` 能力和受管版本，以及独立的 IDE Origin。打开视图时核对环境使用权（包括当前空间中的有效共享），建立与本次 Studio 登录会话及视图绑定关联的授权；这不授予卡片配置或升级权。IDE 静态资源由 Server 在 IDE Origin 提供，页面及宿主动态接口转发给持有连接的 Daemon，编辑器数据走单独的数据通道。
+
+打开视图收到 `409 IDE_ORIGIN_UNAVAILABLE` 时，先核对 `kk-studio.ide.origin` 与浏览器实际访问的 Studio 地址。HTTPS 要求同站点、不同主机名的 HTTPS Origin；本地或局域网 HTTP 要求同主机、不同端口。默认本地部署用 `127.0.0.1`，不要混用 `localhost` 和该 IP。
 
 ## `platform-daemon-server` 协议核心边界
 
@@ -91,7 +98,7 @@ Environment 根据本机软件和随包实现提供 Runtime。平台的类型目
 | 包 | 职责 |
 | --- | --- |
 | `platform.daemon` | 值对象、能力快照、运行态、升级命令与路径语法校验 |
-| `platform.daemon.protocol` | [`control.proto`](../../../server/platform/daemon-server/src/main/protocol/control.proto) 等 9 份 Protobuf 协议、4 字节成帧与严格校验 |
+| `platform.daemon.protocol` | [`control.proto`](../../../server/platform/daemon-server/src/main/protocol/control.proto) 等 9 份 Protobuf 协议、4 字节成帧与严格校验，控制协议版本为 2 |
 | `platform.daemon.server` | 会话准入、租约核验、Grant 控制协议状态管理、在途调用追踪与退出回执确认 |
 | `platform.daemon.transport` / `ide` / `relay` / `localturn` | Noise IK + Mux 上的控制/能力/中继/Local 回合流传输与受控 IDE HTTP 转发边界 |
 

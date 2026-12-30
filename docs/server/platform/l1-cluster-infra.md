@@ -4,6 +4,14 @@
 
 [平台源码](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform)中的 `cluster`、`events`、`notification`、`persistence`、`secret`、`i18n` 均不依赖平台 L2 或 L3。
 
+## 业务发号与部署作用域
+
+业务实体编号在 PostgreSQL 用 `bigint`，Server 用 `Long`；跨端按规范正十进制字符串传输，不转成 JavaScript `Number`。编号不是访问凭据，也不保证无空洞或按提交顺序递增。部署 ID、集群节点实例、请求幂等键、路由代次、租约令牌与文件读取凭据仍是各自用途的 UUID，不使用业务发号器。
+
+每个 Server 进程（包括单节点）在数据库初始化后从同一权威 PostgreSQL 写库认领一个 `snowflake_id_worker` 槽位。数据库预置 256 个槽位（0–255）：按数据库时钟选取已到排他上界的槽位，跳过正在加锁的行。认领生成新的 owner UUID；续期须核对相同槽位、owner UUID、已确认上界，且只能在尚未到期时推进上界。时间窗长 45 秒，每次维护结束后隔 15 秒再执行；认领与续期用独立短事务，确认提交后才采用新窗口。该槽位与 `cluster_node` 无关。
+
+[发号器](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/persistence/id/SnowflakeIdGenerator.java)在本机内存发号，不逐次查库：42 位毫秒差以 `2026-01-01T00:00:00Z` 为起点，后接 8 位槽位和 9 位同毫秒序号，跳过零值。时间由数据库采样并以本机单调时钟推进；往返耗时计入有效期，本机时钟前跳只会缩短窗口。序号耗尽时最多等待 50 毫秒预算；窗口失效或等待耗尽就拒绝发号，不改用随机值。续期提交结果不明时不能使用新上界；停机也不提前释放已提交的上界。启动拿不到可用窗口会失败：检查写库连接、数据库时钟和槽位占用，不应手工重置槽位。不同部署可能分配相同数字，跨部署的宿主数据须使用部署 UUID 隔离。
+
 ## 集群节点租约与心跳回收
 
 - **按配置开启集群模式**：节点启动时，仅当同时配置了 `kk-studio.cluster.internal-url` 与 `kk-studio.cluster.secret` 时才向 `cluster_node` 注册本机内部地址；缺省保持单节点模式，绝不从 HTTP `Host` 头猜测节点地址。
@@ -62,7 +70,7 @@ L1 提供有效节点的内部地址，回收节点时不锁定或删除 `enviro
 
 - **发布与投递。** `NotificationBus` 在调用方的 JDBC 事务内执行 `pg_notify`。PostgreSQL 在提交后才投递，回滚则不投递。通知可能丢失，不能用是否收到了通知判断账号是否有效。
 - **订阅与恢复。** 首次订阅或重连时先完成 `LISTEN`，再调用订阅方的 `resync`，避免先读取再监听而漏掉中间的变化。同批通知中回调抛出异常的订阅者各补一次 `resync`。订阅方按需重读状态或唤醒调度器，通知总线不重放历史消息。
-- **双 `LISTEN` 物理隔离**：高频执行流（`harness_realtime`、`harness_stream_catchup`）独占一条数据库连接；控制通知（系统设置、环境、插件、登出、空间权限、Work 唤醒等）共用另一条连接，减少高频文本流对控制消息的影响。
+- **双 `LISTEN` 物理隔离**：高频执行流（`harness_realtime`、`harness_stream_catchup`）独占一条数据库连接；控制通知（系统设置、环境、插件、登出、空间权限、Work 唤醒等）共用另一条连接，减少高频文本流对控制消息的影响。控制回调在该监听线程执行，耗时回调可能延迟同通道其他通知；Job 等待提醒是内核登记的持久任务，不是通知总线的定时器。
 - **通用分发原语**：提供进程内订阅登记与失效通知，供各层直接复用。
 
 ## 横切基础能力
