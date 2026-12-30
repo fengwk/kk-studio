@@ -28,7 +28,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { fileURLToPath } from 'node:url'
 import { randomUUID } from 'node:crypto'
 import { canonicalId, createHttpClient, httpJson, httpJsonAnonymous, listResults, loginStudio, setStudioCookie, studioAuthHeaders, openStudioWebSocket } from './lib/http.mjs'
 import { DEFAULT_DAEMON_ENV_NAME } from './lib/fixtures.mjs'
@@ -680,7 +680,7 @@ async function main(argv) {
 
 // 只设置 exitCode 并交回事件循环自然退出：process.exit 会丢弃管道上尚未 drain 的异步
 // stdout/stderr 写入（--docs 等大输出会被截断），自然退出会等待 pending 写入完成后按 exitCode 结束。
-if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+if (import.meta.main) {
   const argv = process.argv.slice(2)
   main(argv).then(
     (code) => {

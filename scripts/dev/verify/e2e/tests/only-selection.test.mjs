@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -9,13 +9,15 @@ import { publishLatest } from '../run-matrix.mjs'
 import { REPOSITORY_ROOT } from '../../../tests/support/shell.mjs'
 
 // 在隔离的 shell fixture 中记录两个 runner 的实参，不启动服务或触碰真实报告。
-function runEntry(args, matrixExit = 0, syncExit = 0, customRoot = false) {
+function runEntry(args, matrixExit = 0, syncExit = 0, customRoot = false, locked = false) {
   const root = mkdtempSync(path.join(tmpdir(), 'e2e-selection-'))
   try {
     const entry = path.join(root, 'run.sh')
     copyFileSync(path.join(REPOSITORY_ROOT, 'scripts/dev/verify/e2e/run.sh'), entry)
-    symlinkSync(path.join(REPOSITORY_ROOT, 'scripts/dev/verify/e2e/run-matrix.mjs'), path.join(root, 'run-matrix.mjs'))
+    if (locked) mkdirSync(path.join(root, 'reports/e2e/.publishing'), { recursive: true })
     writeFileSync(path.join(root, 'lib.sh'), `
+# Use the actual module path: a symlink hides argv[1] entry-point collisions.
+SCRIPT_DIR="$E2E_SCRIPT_DIR"
 REPO_ROOT="$STUB_ROOT"
 BACKEND_URL=http://backend
 FRONTEND_URL=http://frontend
@@ -75,7 +77,7 @@ node() {
 }
 `)
     const result = spawnSync('bash', [entry, ...args], {
-      env: { PATH: process.env.PATH, STUB_ROOT: root, ...(customRoot && { E2E_REPORT_ROOT: path.join(root, 'custom reports') }), STUB_MATRIX_EXIT: String(matrixExit),
+      env: { PATH: process.env.PATH, STUB_ROOT: root, E2E_SCRIPT_DIR: path.join(REPOSITORY_ROOT, 'scripts/dev/verify/e2e'), ...(customRoot && { E2E_REPORT_ROOT: path.join(root, 'custom reports') }), STUB_MATRIX_EXIT: String(matrixExit),
         STUB_SYNC_EXIT: String(syncExit), FIXTURE_CREDENTIAL: 'synthetic' },
       encoding: 'utf8',
     })
@@ -117,7 +119,15 @@ test('a competing publisher cannot replace latest or the pointer under an active
 
 test('ordinary UI attaches only to the custom matrix report', () => {
   const result = runEntry(['--ui'], 0, 0, true)
+  assert.doesNotMatch(result.stderr, /unknown arg/)
   assert.equal(result.status, 0, result.stderr)
+})
+
+test('UI publication failure blocks the shell entry', () => {
+  const result = runEntry(['--ui'], 0, 0, false, true)
+  assert.equal(result.status, 2)
+  assert.match(result.stderr, /E2E report publication failed/)
+  assert.doesNotMatch(result.stderr, /unknown arg/)
 })
 
 test('frontend ownership survives another run writing shared pid files', (t) => {
