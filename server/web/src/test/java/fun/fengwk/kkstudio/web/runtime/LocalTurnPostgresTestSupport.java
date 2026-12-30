@@ -532,12 +532,12 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
   static final class FakeEnvironmentLocalTurnClients {
     final AtomicInteger probeCount = new AtomicInteger();
     final AtomicBoolean probedInsideTransaction = new AtomicBoolean();
-    final Map<String, LocalTurnPlan> plans = new ConcurrentHashMap<>();
-    final Map<String, StartedTurn> started = new ConcurrentHashMap<>();
+    final Map<Long, LocalTurnPlan> plans = new ConcurrentHashMap<>();
+    final Map<Long, StartedTurn> started = new ConcurrentHashMap<>();
     volatile FakeLocalTurnClient client;
   }
 
-  record StartedTurn(String executionId, String epoch, LocalTurnPlan plan) {}
+  record StartedTurn(long executionId, String epoch, LocalTurnPlan plan) {}
 
   static final class FakeLocalTurnClient implements EnvironmentLocalTurnClient {
     final LocalTurnRouteIdentity route;
@@ -577,7 +577,7 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
             reply(control).addCapabilities(capability).build());
       }
       if (control.hasAttach()) {
-        String executionId = control.getAttach().getAuthorization().getExecutionId();
+        long executionId = control.getAttach().getAuthorization().getExecutionId();
         StartedTurn turn = owner.started.get(control.getRunId());
         var result = reply(control).setExecutionId(executionId);
         if (turn == null) {
@@ -622,8 +622,12 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
     @Override
     public AgentTurnSubscription subscribe(AgentTurnOpen open) throws IOException {
       StartedTurn turn = owner.started.get(open.getRunId());
-      if (turn == null || !turn.epoch().equals(open.getStreamEpoch())) {
-        throw new IOException("AgentTurn opened an unknown fixture epoch");
+      if (turn == null
+          || turn.executionId() != open.getExecutionId()
+          || !turn.epoch().equals(open.getStreamEpoch())
+          || open.getCommittedCursor() < 0
+          || open.getCommittedCursor() > 5) {
+        throw new IOException("AgentTurn opened an unknown fixture execution, epoch, or cursor");
       }
       List<AgentTurnEvent> events =
           List.of(
@@ -674,11 +678,11 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
                   .setExit(LocalTurnExit.newBuilder().setConfirmed(true))
                   .build());
       return new AgentTurnSubscription() {
-        int index;
+        int index = Math.toIntExact(open.getCommittedCursor());
 
         @Override
         public AgentTurnEvent readEvent() {
-          return events.get(index++);
+          return index < events.size() ? events.get(index++) : null;
         }
 
         @Override
