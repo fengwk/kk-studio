@@ -140,6 +140,8 @@ message LocalLaunchAuthorization {
   string daemon_instance_id = 2;
   string route_generation = 3;
   int64 issued_at_millis = 4;
+  // Studio sets this only when the executing principal owns the Environment.
+  bool environment_owner = 8;
   reserved 1, 5;
 }
 message LocalTurnStart {
