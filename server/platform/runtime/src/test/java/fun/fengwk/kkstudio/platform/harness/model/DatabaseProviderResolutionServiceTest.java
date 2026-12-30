@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.model;
 
+import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -55,18 +56,18 @@ import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
+import fun.fengwk.kkstudio.platform.storage.service.StorageFileGrants;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobContent;
 
 import java.util.List;
 import java.util.Set;
-import java.util.UUID;
 
 class DatabaseProviderResolutionServiceTest {
 
-  private static final UUID OWNER_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
-  private static final UUID PROVIDER_ID = UUID.fromString("00000000-0000-0000-0000-000000000002");
-  private static final UUID MODEL_ID = UUID.fromString("00000000-0000-0000-0000-000000000003");
+  private static final Long OWNER_ID = 1L;
+  private static final Long PROVIDER_ID = 2L;
+  private static final Long MODEL_ID = 3L;
   private static final String PROVIDER_DISPLAY_NAME = "test-provider";
   private static final String PROVIDER_NAME = PROVIDER_ID.toString();
   private static final String MODEL_NAME = MODEL_ID.toString();
@@ -77,10 +78,10 @@ class DatabaseProviderResolutionServiceTest {
   private final SpaceAccess spaceAccess = mock(SpaceAccess.class);
   private static final TurnIdentity TURN_IDENTITY =
       new TurnIdentity(
-          new UUID(0L, 11L),
+          Long.valueOf(11L),
           OWNER_ID,
-          new UUID(0L, 12L),
-          new TurnIdentity.AgentRef(new UUID(0L, 13L), OWNER_ID, "builtin"),
+          Long.valueOf(12L),
+          new TurnIdentity.AgentRef(Long.valueOf(13L), OWNER_ID, "builtin"),
           null,
           List.of(),
           0L);
@@ -121,8 +122,8 @@ class DatabaseProviderResolutionServiceTest {
 
   @Test
   void resolveRejectsMismatchedOwnersUsingOwnerScopedReads() {
-    UUID foreignModelId = UUID.fromString("00000000-0000-0000-0000-000000000004");
-    UUID foreignOwnerId = UUID.fromString("00000000-0000-0000-0000-000000000099");
+    Long foreignModelId = 4L;
+    Long foreignOwnerId = 99L;
     when(repository.getById(OWNER_ID, PROVIDER_ID))
         .thenReturn(provider(ProviderType.OPENAI, ENDPOINT));
     when(modelRepository.getById(OWNER_ID, foreignModelId))
@@ -189,7 +190,7 @@ class DatabaseProviderResolutionServiceTest {
                             request(ProviderCacheControl.none())))
             .getMessage());
 
-    when(modelRepository.getById(OWNER_ID, MODEL_ID)).thenReturn(modelWith(UUID.randomUUID()));
+    when(modelRepository.getById(OWNER_ID, MODEL_ID)).thenReturn(modelWith(nextTestId()));
     assertEquals(
         "model provider does not match frozen provider",
         assertThrows(
@@ -218,7 +219,7 @@ class DatabaseProviderResolutionServiceTest {
   }
 
   @Test
-  void resolveUsesFrozenOwnerAndProviderUuid() {
+  void resolveUsesFrozenOwnerAndProviderId() {
     when(repository.getById(OWNER_ID, PROVIDER_ID))
         .thenReturn(provider(ProviderType.OPENAI, ENDPOINT));
 
@@ -322,7 +323,7 @@ class DatabaseProviderResolutionServiceTest {
             List.of(
                 sibling,
                 new ProviderResourceBlock(
-                    new UUID(0L, 1L),
+                    Long.valueOf(1L),
                     "scan.txt",
                     null,
                     null,
@@ -390,7 +391,7 @@ class DatabaseProviderResolutionServiceTest {
                     ProviderMessageRole.USER,
                     List.of(
                         new ProviderResourceBlock(
-                            new UUID(0L, 1L),
+                            Long.valueOf(1L),
                             "scan.txt",
                             null,
                             null,
@@ -533,7 +534,7 @@ class DatabaseProviderResolutionServiceTest {
         .thenReturn(provider(ProviderType.OPENAI, ENDPOINT));
     StorageBlobManager blobManager = mock(StorageBlobManager.class);
     StorageBlobContentService contentService = mock(StorageBlobContentService.class);
-    UUID blobId = new UUID(0L, 1L);
+    Long blobId = 1L;
     StorageBlob blob = new StorageBlob();
     blob.setId(blobId);
     blob.setMediaType("image/png");
@@ -600,7 +601,7 @@ class DatabaseProviderResolutionServiceTest {
             ProviderMessageRole.USER,
             List.of(
                 new ProviderResourceBlock(
-                    new UUID(0L, 1L),
+                    Long.valueOf(1L),
                     "scan.txt",
                     null,
                     null,
@@ -646,7 +647,7 @@ class DatabaseProviderResolutionServiceTest {
         .thenReturn(provider(ProviderType.OPENAI, ENDPOINT));
     StorageBlobManager blobManager = mock(StorageBlobManager.class);
     StorageBlobContentService contentService = mock(StorageBlobContentService.class);
-    UUID blobId = new UUID(0L, 1L);
+    Long blobId = 1L;
     StorageBlob blob = new StorageBlob();
     blob.setId(blobId);
     blob.setMediaType("image/png");
@@ -702,7 +703,8 @@ class DatabaseProviderResolutionServiceTest {
             blobManager,
             contentService,
             () -> ImageInputTier.P720,
-            TestImageModelViews.of(contentService)));
+            TestImageModelViews.of(contentService),
+            mock(StorageFileGrants.class)));
   }
 
   private static Provider provider(ProviderType type, String baseUrl) {
@@ -720,7 +722,7 @@ class DatabaseProviderResolutionServiceTest {
     return modelWith(PROVIDER_ID);
   }
 
-  private static Model modelWith(UUID providerId) {
+  private static Model modelWith(Long providerId) {
     return Model.builder()
         .id(MODEL_ID)
         .ownerUserId(OWNER_ID)

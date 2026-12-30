@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.http;
 
+import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -35,10 +36,10 @@ import java.util.UUID;
 class HarnessThreadStopTest {
   @Test
   void authorizesOnPublicRootButKeepsExactChildCommandAndControl() {
-    var actor = new StudioPrincipal(UUID.randomUUID(), StudioRole.USER);
-    UUID rootId = UUID.randomUUID();
-    UUID childId = UUID.randomUUID();
-    UUID controlId = UUID.randomUUID();
+    var actor = new StudioPrincipal(nextTestId(), StudioRole.USER);
+    Long rootId = nextTestId();
+    Long childId = nextTestId();
+    Long controlId = nextTestId();
     var command = new TurnStopCommand(childId, actor.userId(), controlId, UUID.randomUUID(), 7L);
     var target = mock(TurnIdentity.class);
     var runtime = mock(HarnessRuntime.class);

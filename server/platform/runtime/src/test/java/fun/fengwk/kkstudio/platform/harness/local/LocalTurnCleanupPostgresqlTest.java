@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.local;
 
+import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.connectEnvironment;
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.jdbc;
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.localPreparation;
@@ -94,7 +95,7 @@ class LocalTurnCleanupPostgresqlTest {
         public Prepared<PreparedPlan> prepare(
             Execution execution,
             LocalTurnPlan plan,
-            UUID cut,
+            Long cut,
             String summary,
             List<LocalTurnPlan.Input> history) {
           return new Prepared<>(
@@ -545,12 +546,12 @@ class LocalTurnCleanupPostgresqlTest {
 
   private static Fixture prepareLaunch(boolean offered) {
     HarnessStore store = resetStore();
-    EnvironmentId env = EnvironmentId.of(UUID.randomUUID());
+    EnvironmentId env = EnvironmentId.of(nextTestId());
     seedEnvironment(env.value());
     UUID node = UUID.randomUUID();
     Route route = new Route(env.value(), UUID.randomUUID(), UUID.randomUUID());
     connectEnvironment(env, node, route.instance(), route.generation());
-    UUID turnId = UUID.randomUUID();
+    Long turnId = nextTestId();
     var seed = seedLocalLaunch(store, env, turnId);
     PostgresqlLocalTurnJournal journal = journal(store, node);
     ClaimedWork claim = claim(store, node);
@@ -573,12 +574,12 @@ class LocalTurnCleanupPostgresqlTest {
 
   private static Fixture prepareTurn(boolean offered) {
     HarnessStore store = resetStore();
-    EnvironmentId env = EnvironmentId.of(UUID.randomUUID());
+    EnvironmentId env = EnvironmentId.of(nextTestId());
     seedEnvironment(env.value());
     UUID node = UUID.randomUUID();
     Route route = new Route(env.value(), UUID.randomUUID(), UUID.randomUUID());
     connectEnvironment(env, node, route.instance(), route.generation());
-    UUID runId = UUID.randomUUID();
+    Long runId = nextTestId();
     var seed = seedLocalTurn(store, env, runId, localPreparation(env));
     PostgresqlLocalTurnJournal journal = journal(store, node);
     ClaimedWork claim = claim(store, node);
@@ -620,7 +621,7 @@ class LocalTurnCleanupPostgresqlTest {
         tx -> tx.work().find(new WorkTarget(LocalTurnWorker.TYPE, fixture.runId)).isPresent());
   }
 
-  private static LocalExecutionStore.Execution privateTurn(HarnessStore store, UUID runId) {
+  private static LocalExecutionStore.Execution privateTurn(HarnessStore store, Long runId) {
     return store.readSnapshot(tx -> privateStore(tx).find(runId).orElseThrow());
   }
 
@@ -659,7 +660,7 @@ class LocalTurnCleanupPostgresqlTest {
   }
 
   private static Event event(
-      UUID turn, String epoch, long cursor, EventKind kind, String json, boolean exited) {
+      Long turn, String epoch, long cursor, EventKind kind, String json, boolean exited) {
     if (json != null) {
       var frame = (ObjectNode) HarnessJson.STRICT_DECIMAL.readTree(json);
       frame.put("streamEpoch", epoch);
@@ -674,7 +675,7 @@ class LocalTurnCleanupPostgresqlTest {
     final UUID node;
     final Route route;
     final Seed seed;
-    final UUID runId;
+    final Long runId;
     final PostgresqlLocalTurnJournal journal;
     final ClaimedWork claim;
     long cursor;
@@ -684,7 +685,7 @@ class LocalTurnCleanupPostgresqlTest {
         UUID node,
         Route route,
         Seed seed,
-        UUID runId,
+        Long runId,
         PostgresqlLocalTurnJournal journal,
         ClaimedWork claim) {
       this.store = store;

@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.harness.local;
 
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedThreadBaseline;
+import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.connectEnvironment;
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.jdbc;
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.localPreparation;
@@ -49,11 +50,11 @@ import java.util.UUID;
 /** A Local turn rejected before launch must still drive queued input and the waiting parent. */
 class LocalTurnRejectionWakePostgresqlTest {
   private final UUID node = UUID.randomUUID();
-  private final UUID run = UUID.randomUUID();
+  private final Long run = nextTestId();
   private HarnessStore store;
   private EnvironmentId environment;
   private Seed child;
-  private UUID parentThread;
+  private Long parentThread;
 
   @ParameterizedTest
   @ValueSource(strings = {"LOCAL_HANDOFF_UNAVAILABLE", "LOCAL_INPUT_AUTHORIZATION_CHANGED"})
@@ -94,7 +95,7 @@ class LocalTurnRejectionWakePostgresqlTest {
   /** Local child turn with an applied source prompt that a builtin parent is waiting for. */
   private void seed() {
     store = resetStore();
-    environment = EnvironmentId.of(UUID.randomUUID());
+    environment = EnvironmentId.of(nextTestId());
     seedEnvironment(environment.value());
     child = seedLocalLaunch(store, environment, run);
     parentThread = seedThreadBaseline(store).threadId();
@@ -115,7 +116,7 @@ class LocalTurnRejectionWakePostgresqlTest {
           tx.joins()
               .insert(
                   new ThreadJoin(
-                      UUID.randomUUID(),
+                      nextTestId(),
                       parentThread,
                       child.threadId(),
                       1,
@@ -234,7 +235,7 @@ class LocalTurnRejectionWakePostgresqlTest {
                 .orElseThrow());
   }
 
-  private static int threadWork(UUID threadId) {
+  private static int threadWork(Long threadId) {
     return jdbc()
         .queryForObject(
             "select count(*) from durable_work where target_kind = 'THREAD' and target_id = ?",

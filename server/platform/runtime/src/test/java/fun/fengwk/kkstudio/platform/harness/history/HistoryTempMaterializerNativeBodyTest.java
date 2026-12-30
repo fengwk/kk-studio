@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.history;
 
+import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.mockito.ArgumentMatchers.any;
@@ -36,42 +37,37 @@ class HistoryTempMaterializerNativeBodyTest {
 
   @Test
   void exportedMarkdownCarriesLaunchAndUnansweredTextOnce() throws Exception {
-    UUID sessionId = UUID.randomUUID();
-    var settings = new BranchSettings(UUID.randomUUID(), new ExecutionSelection("local", "{}"));
+    Long sessionId = nextTestId();
+    var settings = new BranchSettings(nextTestId(), new ExecutionSelection("local", "{}"));
     var identity =
         new TurnIdentity(
-            UUID.randomUUID(),
-            UUID.randomUUID(),
-            UUID.randomUUID(),
-            new TurnIdentity.AgentRef(settings.agentId(), UUID.randomUUID(), "local"),
+            nextTestId(),
+            nextTestId(),
+            nextTestId(),
+            new TurnIdentity.AgentRef(settings.agentId(), nextTestId(), "local"),
             null,
             List.of(),
             0);
     List<Entry> entries =
-        List.of(
-            new Entry(
-                UUID.randomUUID(), sessionId, null, new RootPayload(settings), Instant.EPOCH));
+        List.of(new Entry(nextTestId(), sessionId, null, new RootPayload(settings), Instant.EPOCH));
     List<Entry> full = new ArrayList<>(entries);
-    UUID launchId = UUID.randomUUID();
+    Long launchId = nextTestId();
     full.add(
         new Entry(
             launchId,
             sessionId,
             entries.getFirst().id(),
             NativeLaunchPayload.execution(
-                identity,
-                settings,
-                UUID.randomUUID(),
-                List.of(AgentMessage.user("launch export body"))),
+                identity, settings, nextTestId(), List.of(AgentMessage.user("launch export body"))),
             Instant.EPOCH));
     full.add(
         new Entry(
-            UUID.randomUUID(),
+            nextTestId(),
             sessionId,
             launchId,
             NativeTerminalPayload.execution(
                 identity,
-                UUID.randomUUID(),
+                nextTestId(),
                 NativeTerminalStatus.FAILED,
                 new AssistantError("LAUNCH_FAILED", "raw private export failure"),
                 List.of(AgentMessage.user("unanswered export steer"))),

@@ -28,7 +28,7 @@ import java.util.concurrent.TimeUnit;
 class RealtimeSubscriptionServiceVirtualThreadPinningTest {
 
   private static final UUID LOCAL = UUID.fromString("00000000-0000-0000-0000-000000000900");
-  private static final UUID THREAD = UUID.fromString("00000000-0000-0000-0000-000000000001");
+  private static final Long THREAD = 1L;
 
   @Test
   void blockingDatabaseCallDoesNotPinSingleCarrier() throws Exception {

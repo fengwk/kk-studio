@@ -10,8 +10,6 @@ import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 import fun.fengwk.kkstudio.platform.harness.builtin.realtime.HarnessStreamCatchupService;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadStreamCatchupDTO;
 
-import java.util.UUID;
-
 class HarnessThreadStreamCatchupControllerTest {
 
   @Test
@@ -19,9 +17,9 @@ class HarnessThreadStreamCatchupControllerTest {
     HarnessStreamCatchupService service = mock(HarnessStreamCatchupService.class);
     HarnessThreadStreamCatchupController controller =
         new HarnessThreadStreamCatchupController(service);
-    StudioPrincipal principal = new StudioPrincipal(new UUID(0L, 1L), StudioRole.USER);
-    UUID threadId = new UUID(0L, 2L);
-    UUID invocationId = new UUID(0L, 3L);
+    StudioPrincipal principal = new StudioPrincipal(Long.valueOf(1L), StudioRole.USER);
+    Long threadId = 2L;
+    Long invocationId = 3L;
     HarnessThreadStreamCatchupDTO request = new HarnessThreadStreamCatchupDTO();
     request.setInvocationId(invocationId);
     request.setAttempt(4);

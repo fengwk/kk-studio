@@ -100,14 +100,14 @@ class PostgresqlSchemaSeedTest extends PostgresSchemaSupport {
       assertE2eSeedContent(conn);
       assertRepeatableMigrationRecorded(conn, "e2e seed");
     }
-    // 播种后，同一用户仍能用新 UUID 创建自己的 Provider。
+    // 播种后，同一用户仍能用新 Long 创建自己的 Provider。
     try (Connection conn = newConnection();
         Statement st = conn.createStatement()) {
       assertEquals(
           1,
           st.executeUpdate(
               "insert into provider (id, owner_user_id, name, kind)"
-                  + " select gen_random_uuid(), id, 'post-seed-provider', 'openai'"
+                  + " select 90001, id, 'post-seed-provider', 'openai'"
                   + " from studio_user where username = 'kkstudio'"));
     }
   }
@@ -284,9 +284,9 @@ class PostgresqlSchemaSeedTest extends PostgresSchemaSupport {
           st.executeUpdate(
               "insert into model"
                   + " (id, owner_user_id, name, kind, provider_id, upstream_model_id, description, config) "
-                  + "values (md5('kkstudio:test:user-stub-model')::uuid,"
-                  + " '00000000-0000-0000-0000-000000000001', 'user-stub-model', 'MODEL',"
-                  + " md5('kkstudio:fixture:provider:stub')::uuid, 'stub-wire-extra',"
+                  + "values (90002,"
+                  + " 1, 'user-stub-model', 'MODEL',"
+                  + " 10, 'stub-wire-extra',"
                   + " 'user model', '{}'::jsonb)");
         }
         assertSingleLong(
@@ -317,10 +317,7 @@ class PostgresqlSchemaSeedTest extends PostgresSchemaSupport {
               "You are the local acceptance stub assistant for kk-studio.",
               singleString(st, "select system_prompt from agent where name = 'default-assistant'"));
         }
-        assertSingleLong(
-            conn,
-            "select count(*) from model where id = md5('kkstudio:test:user-stub-model')::uuid",
-            1L);
+        assertSingleLong(conn, "select count(*) from model where id = 90002", 1L);
       }
     } finally {
       deleteRecursively(tempDir);

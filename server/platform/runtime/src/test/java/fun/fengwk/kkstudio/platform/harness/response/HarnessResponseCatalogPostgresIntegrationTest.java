@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.response;
 
+import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
@@ -24,7 +25,6 @@ import fun.fengwk.kkstudio.platform.harness.store.HarnessThreadTreeActorQuery;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.List;
-import java.util.UUID;
 
 /** PostgreSQL display projection checks for live catalog names, deletion and disabled owners. */
 class HarnessResponseCatalogPostgresIntegrationTest {
@@ -38,10 +38,10 @@ class HarnessResponseCatalogPostgresIntegrationTest {
           + "\"cacheWrite\":\"0\",\"cacheWriteByTtl\":{},\"reasoning\":null},\"rules\":[],\"changes\":[]}}";
 
   private static JdbcClient jdbc;
-  private UUID owner;
-  private UUID provider;
-  private UUID model;
-  private UUID agent;
+  private Long owner;
+  private Long provider;
+  private Long model;
+  private Long agent;
   private HarnessResponseCatalog catalog;
 
   @BeforeAll
@@ -61,9 +61,9 @@ class HarnessResponseCatalogPostgresIntegrationTest {
       PostgresSchemaSupport.resetDatabase(conn);
       PostgresSchemaSupport.applyBaseline(conn);
     }
-    owner = UUID.randomUUID();
+    owner = nextTestId();
     insertUser(owner);
-    provider = UUID.randomUUID();
+    provider = nextTestId();
     jdbc.sql(
             "insert into provider(id,owner_user_id,name,kind) values"
                 + " (:id,:owner,:name,'openai')")
@@ -120,7 +120,7 @@ class HarnessResponseCatalogPostgresIntegrationTest {
 
   @Test
   void clearsDeletedModelAndReadsLocalAgentModelAndEffort() {
-    UUID deletedModel = insertModel(owner, provider, "deleted-model", MODEL_CONFIG);
+    Long deletedModel = insertModel(owner, provider, "deleted-model", MODEL_CONFIG);
     BranchSettings override =
         new BranchSettings(agent, BuiltinExecution.of(deletedModel, "default"));
     assertEquals(
@@ -130,8 +130,8 @@ class HarnessResponseCatalogPostgresIntegrationTest {
     assertEquals(
         new BranchView("builtin", null, "default", null, null), lookup(override).branch(override));
 
-    UUID environment = insertEnvironment(owner, "local-env");
-    UUID localAgent = insertLocalAgent(owner, environment, "local-agent", "pi", "claude", "high");
+    Long environment = insertEnvironment(owner, "local-env");
+    Long localAgent = insertLocalAgent(owner, environment, "local-agent", "pi", "claude", "high");
     BranchSettings localBranch = new BranchSettings(localAgent, null);
     HarnessResponseCatalog.Lookup local = lookup(localBranch);
     assertEquals("local-agent", local.agentName(localAgent));
@@ -140,13 +140,13 @@ class HarnessResponseCatalogPostgresIntegrationTest {
 
   @Test
   void limitsAGroupByItsSmallestMemberContext() {
-    UUID small =
+    Long small =
         insertModel(
             owner,
             provider,
             "small-model",
             MODEL_CONFIG.replace("\"context\":128000", "\"context\":64000"));
-    UUID group = UUID.randomUUID();
+    Long group = nextTestId();
     jdbc.sql(
             "insert into model(id,owner_user_id,name,kind,config) values"
                 + " (:id,:owner,'group-a','GROUP','{\"fallbackStatusCodes\":[],\"cooldownSeconds\":0}')")
@@ -154,7 +154,7 @@ class HarnessResponseCatalogPostgresIntegrationTest {
         .param("owner", owner)
         .update();
     int position = 0;
-    for (UUID member : List.of(model, small)) {
+    for (Long member : List.of(model, small)) {
       jdbc.sql(
               "insert into model_group_member(group_model_id,position,owner_user_id,member_model_id,variant)"
                   + " values (:group,:position,:owner,:member,'default')")
@@ -175,7 +175,7 @@ class HarnessResponseCatalogPostgresIntegrationTest {
     return catalog.lookup(List.of(branch), List.of(), List.of());
   }
 
-  private void insertUser(UUID id) {
+  private void insertUser(Long id) {
     jdbc.sql(
             "insert into studio_user(id,username,password_hash,role) values"
                 + " (:id,:name,'test-hash','USER')")
@@ -184,8 +184,8 @@ class HarnessResponseCatalogPostgresIntegrationTest {
         .update();
   }
 
-  private UUID insertEnvironment(UUID ownerId, String name) {
-    UUID id = UUID.randomUUID();
+  private Long insertEnvironment(Long ownerId, String name) {
+    Long id = nextTestId();
     jdbc.sql(
             "insert into environment(id,owner_user_id,name,config) values"
                 + " (:id,:owner,:name,'{}'::jsonb)")
@@ -196,8 +196,8 @@ class HarnessResponseCatalogPostgresIntegrationTest {
     return id;
   }
 
-  private UUID insertModel(UUID ownerId, UUID providerId, String name, String config) {
-    UUID id = UUID.randomUUID();
+  private Long insertModel(Long ownerId, Long providerId, String name, String config) {
+    Long id = nextTestId();
     jdbc.sql(
             "insert into model(id,owner_user_id,name,kind,provider_id,upstream_model_id,config)"
                 + " values (:id,:owner,:name,'MODEL',:provider,'wire',cast(:config as jsonb))")
@@ -210,9 +210,9 @@ class HarnessResponseCatalogPostgresIntegrationTest {
     return id;
   }
 
-  private UUID insertAgent(
-      UUID ownerId, String name, String driver, UUID defaultModelId, String variant) {
-    UUID id = UUID.randomUUID();
+  private Long insertAgent(
+      Long ownerId, String name, String driver, Long defaultModelId, String variant) {
+    Long id = nextTestId();
     jdbc.sql(
             "insert into agent(id,owner_user_id,name,driver,default_model_id,variant)"
                 + " values (:id,:owner,:name,:driver,:model,:variant)")
@@ -226,14 +226,14 @@ class HarnessResponseCatalogPostgresIntegrationTest {
     return id;
   }
 
-  private UUID insertLocalAgent(
-      UUID ownerId,
-      UUID environmentId,
+  private Long insertLocalAgent(
+      Long ownerId,
+      Long environmentId,
       String name,
       String runtime,
       String runtimeModel,
       String effort) {
-    UUID id = UUID.randomUUID();
+    Long id = nextTestId();
     jdbc.sql(
             "insert into agent(id,owner_user_id,name,driver,environment_id,runtime,runtime_model,effort)"
                 + " values (:id,:owner,:name,'local',:env,:runtime,:runtimeModel,:effort)")

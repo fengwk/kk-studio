@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.local;
 
+import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.jdbc;
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.privateStore;
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.resetStore;
@@ -22,14 +23,13 @@ import fun.fengwk.kkstudio.platform.harness.dto.LocalSubagentDTO.Status;
 import fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.Seed;
 
 import java.util.List;
-import java.util.UUID;
 import java.util.function.BiConsumer;
 
 /** Subagent content on the real schema: written once, read incrementally, kept with its Thread. */
 class LocalSubagentPostgresqlTest {
   private final HarnessStore store = resetStore();
-  private final EnvironmentId environment = EnvironmentId.of(UUID.randomUUID());
-  private final UUID runId = UUID.randomUUID();
+  private final EnvironmentId environment = EnvironmentId.of(nextTestId());
+  private final Long runId = nextTestId();
   private final Seed seed = seed();
   private final LocalSubagentQuery query = new LocalSubagentQuery(jdbc());
 
@@ -54,7 +54,7 @@ class LocalSubagentPostgresqlTest {
     assertEquals("ok", second.items().getFirst().tool().result());
     assertEquals(Status.COMPLETED, second.subagent().status());
     assertNotNull(second.subagent().endedAt());
-    assertTrue(query.content(UUID.randomUUID(), runId, "s", 0).isEmpty());
+    assertTrue(query.content(nextTestId(), runId, "s", 0).isEmpty());
   }
 
   @Test

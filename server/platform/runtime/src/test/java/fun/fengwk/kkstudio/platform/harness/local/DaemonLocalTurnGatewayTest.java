@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.local;
 
+import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -33,12 +34,12 @@ class DaemonLocalTurnGatewayTest {
 
   @Test
   void oversizedSerializedPlanIsSentToDaemonAndMapsItsInvalidPlanRejection() throws Exception {
-    UUID environmentId = UUID.randomUUID();
+    Long environmentId = nextTestId();
     UUID daemonInstanceId = UUID.randomUUID();
     UUID routeGeneration = UUID.randomUUID();
-    UUID runId = UUID.randomUUID();
-    UUID controlId = UUID.randomUUID();
-    UUID executionId = UUID.randomUUID();
+    Long runId = nextTestId();
+    Long controlId = nextTestId();
+    Long executionId = nextTestId();
     AtomicReference<LocalTurnControl> sent = new AtomicReference<>();
 
     EnvironmentLocalTurnClient client =
@@ -119,12 +120,12 @@ class DaemonLocalTurnGatewayTest {
 
   @Test
   void exchangeSubscribeAndEventsUseRunIdWhileAuthorizationUsesControlId() throws Exception {
-    UUID environmentId = UUID.randomUUID();
+    Long environmentId = nextTestId();
     UUID daemonInstanceId = UUID.randomUUID();
     UUID routeGeneration = UUID.randomUUID();
-    UUID runId = UUID.randomUUID();
-    UUID controlId = UUID.randomUUID();
-    UUID executionId = UUID.randomUUID();
+    Long runId = nextTestId();
+    Long controlId = nextTestId();
+    Long executionId = nextTestId();
     AtomicReference<LocalTurnControl> sentControl = new AtomicReference<>();
     AtomicReference<AgentTurnOpen> sentOpen = new AtomicReference<>();
     AtomicReference<String> eventRunId = new AtomicReference<>(runId.toString());

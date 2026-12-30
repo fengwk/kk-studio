@@ -20,7 +20,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 class PostgresqlRealtimeEventSourceTest {
 
   private static final Instant NOW = Instant.parse("2026-08-05T00:00:00Z");
-  private static final UUID ORIGIN = id(900L);
+  private static final UUID ORIGIN = new UUID(0, 900L);
 
   private final PostgresqlRealtimeEventSource source = new PostgresqlRealtimeEventSource();
 

@@ -40,12 +40,12 @@ import java.util.UUID;
 /** 待处理交互列表与工具调用输入路由的形状。 */
 class InteractionControllerTest {
 
-  private static final UUID THREAD = new UUID(0L, 101);
-  private static final UUID INVOCATION = new UUID(0L, 100);
-  private static final UUID ACTOR = new UUID(0L, 1);
+  private static final Long THREAD = 101L;
+  private static final Long INVOCATION = 100L;
+  private static final Long ACTOR = 1L;
   private static final StudioPrincipal PRINCIPAL = new StudioPrincipal(ACTOR, StudioRole.USER);
   private static final UUID SUBMISSION = new UUID(0L, 102);
-  private static final UUID TURN = new UUID(0L, 103);
+  private static final Long TURN = 103L;
 
   private InteractionQueryService queryService;
   private InteractionService interactionService;
@@ -109,7 +109,7 @@ class InteractionControllerTest {
 
   @Test
   void passesRootCursorAndLimitAsTypedParameters() throws Exception {
-    UUID root = new UUID(0L, 7);
+    Long root = 7L;
     when(queryService.listInteractions(PRINCIPAL, root, "1772445600000:" + INVOCATION, 20))
         .thenReturn(new InteractionPageDTO());
 
@@ -219,7 +219,7 @@ class InteractionControllerTest {
 
   @Test
   void localQuestionExposesControlIdAndRunIdWithoutLegacyTurnId() throws Exception {
-    UUID runId = new UUID(0L, 104);
+    Long runId = 104L;
     var page = new InteractionPageDTO();
     page.setItems(
         List.of(

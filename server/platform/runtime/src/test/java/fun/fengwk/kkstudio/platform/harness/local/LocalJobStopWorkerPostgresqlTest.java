@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.local;
 
+import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -8,6 +9,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
+import fun.fengwk.kkstudio.harness.api.job.JobSource;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.local.*;
@@ -29,9 +31,9 @@ class LocalJobStopWorkerPostgresqlTest {
   @ValueSource(strings = {"accepted", "rejected", "unknown"})
   void persistsControlsAcrossWorkerAndNodeReplacement(String outcome) throws Exception {
     var store = resetStore();
-    var environment = EnvironmentId.of(UUID.randomUUID());
+    var environment = EnvironmentId.of(nextTestId());
     seedEnvironment(environment.value());
-    UUID run = UUID.randomUUID();
+    Long run = nextTestId();
     var seed = seedLocalTurn(store, environment, run);
     UUID node = UUID.randomUUID();
     var route = new Route(environment.value(), UUID.randomUUID(), UUID.randomUUID());
@@ -95,8 +97,10 @@ class LocalJobStopWorkerPostgresqlTest {
             new DriverRegistry(driver, new FakeAgentDriver("builtin")),
             () -> new CompactionConfig(1024));
     var identity = runtime.findActiveTurn(seed.threadId()).orElseThrow();
-    runtime.cancelJob(seed.threadId(), "native/one", identity.actorId(), identity.controlId());
-    runtime.cancelJob(seed.threadId(), "native/one", identity.actorId(), identity.controlId());
+    runtime.cancelJob(
+        seed.threadId(), JobSource.NATIVE, "native/one", identity.actorId(), identity.controlId());
+    runtime.cancelJob(
+        seed.threadId(), JobSource.NATIVE, "native/one", identity.actorId(), identity.controlId());
     // Move the Work before sending: a new node must find the persisted PENDING request.
     UUID replacement = UUID.randomUUID();
     connectEnvironment(environment, replacement, route.instance(), route.generation());
@@ -161,7 +165,12 @@ class LocalJobStopWorkerPostgresqlTest {
       // A replacement Worker must not resend SENT or UNKNOWN controls. A definite rejection is
       // retryable.
       if (outcome.equals("rejected")) {
-        runtime.cancelJob(seed.threadId(), "native/one", identity.actorId(), identity.controlId());
+        runtime.cancelJob(
+            seed.threadId(),
+            JobSource.NATIVE,
+            "native/one",
+            identity.actorId(),
+            identity.controlId());
       } else {
         store.transaction(
             tx -> {

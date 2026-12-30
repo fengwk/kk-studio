@@ -492,7 +492,7 @@ class HarnessWorkDispatcherDrainTest {
   void nodeInstanceIdIsForwardedAndFiltersAffinityClaim() {
     UUID allowedNodeId = UUID.randomUUID();
     UUID otherNodeId = UUID.randomUUID();
-    EnvironmentId env = EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+    EnvironmentId env = EnvironmentId.parse("1118481");
 
     InMemoryHarnessStore store = new InMemoryBuiltinHarnessStore();
     store.setRouteReadyPredicate(

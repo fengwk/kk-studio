@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.thread.command;
 
+import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -21,19 +22,16 @@ import fun.fengwk.kkstudio.platform.catalog.model.ModelKind;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser.ParsedAgentModelConfig;
 
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Set;
-import java.util.UUID;
 
 /** Current turn model selections resolve owner-scoped Model rows into runtime protocol facts. */
 class TurnFrozenModelSelectionTest {
 
-  private static final UUID OWNER_ID = UUID.fromString("a1111111-1111-1111-1111-111111111111");
-  private static final UUID OTHER_OWNER_ID =
-      UUID.fromString("22222222-2222-2222-2222-222222222222");
-  private static final UUID MODEL_ID = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
-  private static final UUID PROVIDER_ID = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
+  private static final Long OWNER_ID = 10555665L;
+  private static final Long OTHER_OWNER_ID = Long.valueOf(2236962L);
+  private static final Long MODEL_ID = 11184810L;
+  private static final Long PROVIDER_ID = 12303291L;
   private static final String CONFIG = "model-config";
 
   private final JsonMapper mapper = JsonMapper.builder().build();
@@ -206,7 +204,7 @@ class TurnFrozenModelSelectionTest {
 
   private static GroupMemberReference member(String name, String variant, String config) {
     return new GroupMemberReference(
-        UUID.nameUUIDFromBytes(name.getBytes(StandardCharsets.UTF_8)),
+        nextTestId(),
         name,
         variant,
         PROVIDER_ID,
@@ -226,7 +224,7 @@ class TurnFrozenModelSelectionTest {
         .build();
   }
 
-  private static Model model(UUID owner, UUID providerId, String wireModelId) {
+  private static Model model(Long owner, Long providerId, String wireModelId) {
     return Model.builder()
         .id(MODEL_ID)
         .ownerUserId(owner)

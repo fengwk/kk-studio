@@ -43,11 +43,13 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderVideoBlock;
 import fun.fengwk.kkstudio.platform.plugin.resource.SessionResourceUri;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
+import fun.fengwk.kkstudio.platform.storage.service.StorageFileGrants;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobContent;
 
 import java.util.Base64;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -66,14 +68,24 @@ class ProviderResourceMaterializerTest {
   private static final ProviderMediaCapabilities NO_MEDIA =
       new ProviderMediaCapabilities(Set.of(), Set.of());
 
-  private static final UUID BLOB_ID = new UUID(0L, 1L);
-  private static final UUID OTHER_BLOB_ID = new UUID(0L, 2L);
+  private static final UUID FILE_TOKEN = new UUID(1, 1);
+  private static final UUID OTHER_FILE_TOKEN = new UUID(1, 2);
+
+  private static StorageFileGrants fileGrants() {
+    var grants = mock(StorageFileGrants.class);
+    when(grants.resolve(FILE_TOKEN)).thenReturn(Optional.of(BLOB_ID));
+    when(grants.resolve(OTHER_FILE_TOKEN)).thenReturn(Optional.of(OTHER_BLOB_ID));
+    return grants;
+  }
+
+  private static final Long BLOB_ID = 1L;
+  private static final Long OTHER_BLOB_ID = 2L;
   private static final byte[] BYTES = new byte[] {0, 1, 2};
   private static final String IMAGE_DATA_URI = "data:image/png;base64,AAEC";
   // 原字节档位：内联/预算/缓存用例只验证字节直通语义，不引入解码（扫描件语义的固定夹具）。
   private static final ProviderResourceBlock IMAGE_RESOURCE =
       new ProviderResourceBlock(
-          BLOB_ID,
+          FILE_TOKEN,
           "scan.png",
           null,
           null,
@@ -118,7 +130,7 @@ class ProviderResourceMaterializerTest {
     assertEquals(IMAGE_DATA_URI, image.source());
     ProviderTextBlock imageLabel =
         assertInstanceOf(ProviderTextBlock.class, materialized.get(0).contents().get(0));
-    assertTrue(imageLabel.text().contains("resource://files/" + BLOB_ID));
+    assertTrue(imageLabel.text().contains("resource://files/" + FILE_TOKEN));
     assertTrue(imageLabel.text().contains("Original size: 1 x 1"));
     assertTrue(imageLabel.text().contains("Display size: 1 x 1"));
     assertFalse(imageLabel.text().contains("Multiply coordinates"));
@@ -223,7 +235,7 @@ class ProviderResourceMaterializerTest {
     stubContent(contentService, BLOB_ID, "image/png", BYTES);
     ProviderResourceBlock scaledToolImage =
         new ProviderResourceBlock(
-            BLOB_ID, "scan.png", null, null, "tiny preview", null, 4000, 2000, 1280, 640);
+            FILE_TOKEN, "scan.png", null, null, "tiny preview", null, 4000, 2000, 1280, 640);
     ProviderToolResultBlock toolResult =
         new ProviderToolResultBlock(
             "call-image", "read", List.of(scaledToolImage), false, "{\"bytes\":3}");
@@ -250,7 +262,7 @@ class ProviderResourceMaterializerTest {
     ProviderTextBlock source =
         assertInstanceOf(ProviderTextBlock.class, userMedia.contents().get(0));
     assertTrue(source.text().contains("call-image"), source.text());
-    assertTrue(source.text().contains(BLOB_ID.toString()), source.text());
+    assertTrue(source.text().contains(FILE_TOKEN.toString()), source.text());
     ProviderTextBlock imageLabel =
         assertInstanceOf(ProviderTextBlock.class, userMedia.contents().get(1));
     assertTrue(imageLabel.text().startsWith("Tool call call-image image: resource://files/"));
@@ -426,7 +438,7 @@ class ProviderResourceMaterializerTest {
                 ALL_MEDIA);
     ProviderTextBlock text =
         assertInstanceOf(ProviderTextBlock.class, unsupportedModality.get(0).contents().get(0));
-    assertTrue(text.text().contains("uri: " + SessionResourceUri.format(BLOB_ID)), text.text());
+    assertTrue(text.text().contains("uri: " + SessionResourceUri.format(FILE_TOKEN)), text.text());
     verify(contentService, never()).readBlobContent(any(), anyLong(), any());
   }
 
@@ -591,7 +603,7 @@ class ProviderResourceMaterializerTest {
                 .get(0)
                 .contents()
                 .get(0));
-    assertTrue(label.text().startsWith("Image: resource://files/" + BLOB_ID));
+    assertTrue(label.text().startsWith("Image: resource://files/" + FILE_TOKEN));
     assertTrue(label.text().contains("Original size: 4000 x 2000"));
     assertTrue(label.text().contains("Display size: 1280 x 640"));
     assertTrue(label.text().contains("Multiply coordinates … to map to the original image."));
@@ -610,14 +622,15 @@ class ProviderResourceMaterializerTest {
 
     ProviderResourceBlock withoutTier =
         new ProviderResourceBlock(
-            BLOB_ID, "scan.png", null, null, "tiny preview", null, null, null, null, null);
+            FILE_TOKEN, "scan.png", null, null, "tiny preview", null, null, null, null, null);
 
     ProviderResourceMaterializer materializer =
         new ProviderResourceMaterializer(
             blobManager,
             contentService,
             () -> ImageInputTier.P1080,
-            TestImageModelViews.of(contentService));
+            TestImageModelViews.of(contentService),
+            fileGrants());
 
     assertEquals(1920, materializedImageWidth(materializer, withoutTier));
   }
@@ -651,7 +664,16 @@ class ProviderResourceMaterializerTest {
     stubContent(contentService, BLOB_ID, "image/png", BYTES);
     ProviderResourceBlock storedImage =
         new ProviderResourceBlock(
-            BLOB_ID, "scan.png", null, null, "preview", ImageInputTier.P720, 4000, 2000, 1280, 640);
+            FILE_TOKEN,
+            "scan.png",
+            null,
+            null,
+            "preview",
+            ImageInputTier.P720,
+            4000,
+            2000,
+            1280,
+            640);
 
     ProviderImageBlock image =
         firstImage(
@@ -671,7 +693,7 @@ class ProviderResourceMaterializerTest {
     StorageBlobManager blobManager = mock(StorageBlobManager.class);
     StorageBlobContentService contentService = mock(StorageBlobContentService.class);
     ProviderImageModelViewService modelViewService = mock(ProviderImageModelViewService.class);
-    UUID viewBlobId = OTHER_BLOB_ID;
+    Long viewBlobId = OTHER_BLOB_ID;
     when(blobManager.getBlob(BLOB_ID)).thenReturn(activeBlob("image/png", BYTES.length));
     when(modelViewService.resolve(BLOB_ID, "image/png", BYTES.length, ImageInputTier.P720))
         .thenReturn(
@@ -680,7 +702,7 @@ class ProviderResourceMaterializerTest {
     stubContent(contentService, viewBlobId, "image/png", BYTES);
     ProviderResourceMaterializer materializer =
         new ProviderResourceMaterializer(
-            blobManager, contentService, () -> ImageInputTier.P720, modelViewService);
+            blobManager, contentService, () -> ImageInputTier.P720, modelViewService, fileGrants());
 
     List<ProviderMessage> messages =
         materializer.materialize(
@@ -829,7 +851,7 @@ class ProviderResourceMaterializerTest {
                                 ProviderMessageRole.USER,
                                 List.of(
                                     new ProviderResourceBlock(
-                                        BLOB_ID,
+                                        FILE_TOKEN,
                                         "anim.gif",
                                         null,
                                         null,
@@ -912,7 +934,7 @@ class ProviderResourceMaterializerTest {
 
   private static ProviderResourceBlock tieredResource(ImageInputTier tier) {
     return new ProviderResourceBlock(
-        BLOB_ID, "scan.png", null, null, "tiny preview", tier, null, null, null, null);
+        FILE_TOKEN, "scan.png", null, null, "tiny preview", tier, null, null, null, null);
   }
 
   private static int materializedImageWidth(
@@ -949,7 +971,7 @@ class ProviderResourceMaterializerTest {
     StorageBlobContentService contentService = mock(StorageBlobContentService.class);
     ProviderResourceBlock externalizedText =
         new ProviderResourceBlock(
-            BLOB_ID, "demo.txt", 12345L, 100L, "first 20 lines", null, null, null, null, null);
+            FILE_TOKEN, "demo.txt", 12345L, 100L, "first 20 lines", null, null, null, null, null);
 
     List<ProviderMessage> result =
         materializer(blobManager, contentService)
@@ -964,7 +986,7 @@ class ProviderResourceMaterializerTest {
         text.text()
             .contains(
                 "The complete output is available as a session resource:\n"
-                    + SessionResourceUri.format(BLOB_ID)),
+                    + SessionResourceUri.format(FILE_TOKEN)),
         text.text());
     assertTrue(text.text().contains("Name: demo.txt"), text.text());
     assertTrue(text.text().contains("Size: 12345 bytes, 100 lines"), text.text());
@@ -984,7 +1006,7 @@ class ProviderResourceMaterializerTest {
     // 预览为真实工具输出：模板渲染不能转义或剥离结尾空白。
     ProviderResourceBlock resource =
         new ProviderResourceBlock(
-            BLOB_ID, "<&>.txt", 12L, 2L, "<&> {{literal}}\n ", null, null, null, null, null);
+            FILE_TOKEN, "<&>.txt", 12L, 2L, "<&> {{literal}}\n ", null, null, null, null, null);
     ProviderTextBlock text =
         assertInstanceOf(
             ProviderTextBlock.class,
@@ -999,7 +1021,7 @@ class ProviderResourceMaterializerTest {
     assertEquals(
         "[Output externalized. The preview below is incomplete; do not treat it as the full result.\n\n"
             + "The complete output is available as a session resource:\n"
-            + SessionResourceUri.format(BLOB_ID)
+            + SessionResourceUri.format(FILE_TOKEN)
             + "\nName: <&>.txt\nSize: 12 bytes, 2 lines\n"
             + "Use the read tool with this resource URI and offset/limit to page through the complete output.]\n\n"
             + "--- preview ---\n<&> {{literal}}\n ",
@@ -1010,7 +1032,7 @@ class ProviderResourceMaterializerTest {
   void externalizedTextWithoutPreviewEndsAtPreviewMarker() {
     // 空预览不应凭模板尾部换行新增模型可见内容。
     ProviderResourceBlock resource =
-        new ProviderResourceBlock(BLOB_ID, "x", 0L, 0L, "", null, null, null, null, null);
+        new ProviderResourceBlock(FILE_TOKEN, "x", 0L, 0L, "", null, null, null, null, null);
     ProviderTextBlock text =
         assertInstanceOf(
             ProviderTextBlock.class,
@@ -1158,7 +1180,7 @@ class ProviderResourceMaterializerTest {
         ProviderInlineBlobReader.estimatedDataUriChars("image/png", BYTES.length);
     ProviderResourceBlock otherResource =
         new ProviderResourceBlock(
-            OTHER_BLOB_ID,
+            OTHER_FILE_TOKEN,
             "other.png",
             null,
             null,
@@ -1219,7 +1241,7 @@ class ProviderResourceMaterializerTest {
     StorageBlobContentService contentService = mock(StorageBlobContentService.class);
     ProviderResourceBlock resource =
         new ProviderResourceBlock(
-            BLOB_ID, "scan.txt", null, null, "tiny preview", null, null, null, null, null);
+            FILE_TOKEN, "scan.txt", null, null, "tiny preview", null, null, null, null, null);
     when(blobManager.getBlob(BLOB_ID)).thenReturn(activeBlob("text/plain", 42L));
     ProviderTextBlock before = new ProviderTextBlock("before");
     ProviderTextBlock after = new ProviderTextBlock("after");
@@ -1246,7 +1268,7 @@ class ProviderResourceMaterializerTest {
     assertEquals(
         "[Resource: scan.txt]\n"
             + "uri: "
-            + SessionResourceUri.format(BLOB_ID)
+            + SessionResourceUri.format(FILE_TOKEN)
             + "\n"
             + "mediaType: text/plain\n"
             + "size: 42\n"
@@ -1350,7 +1372,8 @@ class ProviderResourceMaterializerTest {
                 null,
                 contentService,
                 () -> ImageInputTier.P720,
-                TestImageModelViews.of(contentService)));
+                TestImageModelViews.of(contentService),
+                fileGrants()));
     assertThrows(
         NullPointerException.class,
         () ->
@@ -1358,7 +1381,8 @@ class ProviderResourceMaterializerTest {
                 blobManager,
                 null,
                 () -> ImageInputTier.P720,
-                TestImageModelViews.of(mock(StorageBlobContentService.class))));
+                TestImageModelViews.of(mock(StorageBlobContentService.class)),
+                fileGrants()));
     assertThrows(
         NullPointerException.class,
         () ->
@@ -1369,7 +1393,8 @@ class ProviderResourceMaterializerTest {
                     TestImageModelViews.of(contentService),
                     defaultReaderLimits(),
                     Ticker.systemTicker(),
-                    1L)
+                    1L,
+                    fileGrants())
                 .materialize(null, Set.of(), NO_MEDIA));
     assertThrows(
         NullPointerException.class,
@@ -1387,7 +1412,8 @@ class ProviderResourceMaterializerTest {
                 TestImageModelViews.of(contentService),
                 defaultReaderLimits(),
                 Ticker.systemTicker(),
-                0L));
+                0L,
+                fileGrants()));
   }
 
   // ---------- 测试基座 ----------
@@ -1398,7 +1424,8 @@ class ProviderResourceMaterializerTest {
         blobManager,
         contentService,
         () -> ImageInputTier.P720,
-        TestImageModelViews.of(contentService));
+        TestImageModelViews.of(contentService),
+        fileGrants());
   }
 
   private static ProviderResourceMaterializer materializer(
@@ -1413,7 +1440,8 @@ class ProviderResourceMaterializerTest {
         TestImageModelViews.of(contentService),
         limits,
         Ticker.systemTicker(),
-        maxRequestInlineChars);
+        maxRequestInlineChars,
+        fileGrants());
   }
 
   private static List<ProviderMessage> materialize(
@@ -1434,7 +1462,7 @@ class ProviderResourceMaterializerTest {
   }
 
   private static void stubContent(
-      StorageBlobContentService contentService, UUID blobId, String mediaType, byte[] bytes) {
+      StorageBlobContentService contentService, Long blobId, String mediaType, byte[] bytes) {
     when(contentService.readBlobContent(eq(blobId), anyLong(), any()))
         .thenReturn(new StorageBlobContent(blobId, bytes, mediaType, bytes.length));
   }
@@ -1443,7 +1471,7 @@ class ProviderResourceMaterializerTest {
   private void assertProjectedNonImageUserMedia(String mediaType, ModelInputModality modality) {
     StorageBlobManager blobManager = mock(StorageBlobManager.class);
     StorageBlobContentService contentService = mock(StorageBlobContentService.class);
-    UUID blobId = UUID.randomUUID();
+    Long blobId = BLOB_ID;
     StorageBlob blob = new StorageBlob();
     blob.setId(blobId);
     blob.setMediaType(mediaType);
@@ -1458,7 +1486,7 @@ class ProviderResourceMaterializerTest {
             "read",
             List.of(
                 new ProviderResourceBlock(
-                    blobId, "media.bin", null, null, "preview", null, null, null, null, null)),
+                    FILE_TOKEN, "media.bin", null, null, "preview", null, null, null, null, null)),
             false,
             "{}");
     ProviderMediaCapabilities userOnly = new ProviderMediaCapabilities(Set.of(modality), Set.of());

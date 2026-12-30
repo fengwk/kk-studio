@@ -11,8 +11,8 @@ import java.util.UUID;
 class HarnessStreamCatchupNotificationCodecTest {
 
   private static final UUID ORIGIN = new UUID(0L, 900L);
-  private static final UUID THREAD = new UUID(0L, 1L);
-  private static final UUID INVOCATION = new UUID(0L, 2L);
+  private static final Long THREAD = 1L;
+  private static final Long INVOCATION = 2L;
 
   private final HarnessStreamCatchupNotificationCodec codec =
       new HarnessStreamCatchupNotificationCodec();
@@ -26,8 +26,8 @@ class HarnessStreamCatchupNotificationCodecTest {
 
     assertEquals(
         "{\"originNodeId\":\"00000000-0000-0000-0000-000000000384\","
-            + "\"threadId\":\"00000000-0000-0000-0000-000000000001\","
-            + "\"invocationId\":\"00000000-0000-0000-0000-000000000002\",\"attempt\":3}",
+            + "\"threadId\":\"1\","
+            + "\"invocationId\":\"2\",\"attempt\":3}",
         payload);
     assertEquals(envelope, codec.decode(payload));
   }
@@ -77,24 +77,13 @@ class HarnessStreamCatchupNotificationCodecTest {
                         "\"originNodeId\":null")));
     assertThrows(
         IllegalArgumentException.class,
-        () ->
-            codec.decode(
-                validJson()
-                    .replace(
-                        "\"threadId\":\"00000000-0000-0000-0000-000000000001\"",
-                        "\"threadId\":1")));
+        () -> codec.decode(validJson().replace("\"threadId\":\"1\"", "\"threadId\":1")));
   }
 
   @Test
-  void shouldRejectNonCanonicalUuidAndNonPositiveOrNonIntegerAttempt() {
+  void shouldRejectNonCanonicalIdAndNonPositiveOrNonIntegerAttempt() {
     assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            codec.decode(
-                validJson()
-                    .replace(
-                        "00000000-0000-0000-0000-000000000002",
-                        "00000000-0000-0000-0000-00000000002")));
+        IllegalArgumentException.class, () -> codec.decode(validJson().replace("2", "02")));
     assertThrows(
         IllegalArgumentException.class,
         () -> codec.decode(validJson().replace("\"attempt\":3", "\"attempt\":0")));
@@ -111,7 +100,7 @@ class HarnessStreamCatchupNotificationCodecTest {
 
   private static String validJson() {
     return "{\"originNodeId\":\"00000000-0000-0000-0000-000000000384\","
-        + "\"threadId\":\"00000000-0000-0000-0000-000000000001\","
-        + "\"invocationId\":\"00000000-0000-0000-0000-000000000002\",\"attempt\":3}";
+        + "\"threadId\":\"1\","
+        + "\"invocationId\":\"2\",\"attempt\":3}";
   }
 }

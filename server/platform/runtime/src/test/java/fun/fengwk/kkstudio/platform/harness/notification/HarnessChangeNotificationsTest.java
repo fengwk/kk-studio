@@ -9,7 +9,6 @@ import fun.fengwk.kkstudio.platform.notification.NotificationInvalidationSource.
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
 
 /**
  * HarnessChangeNotifications：各 harness channel 的协议只在此定义一次，且各自的通知只投递给自己的订阅源。
@@ -18,7 +17,7 @@ import java.util.UUID;
  */
 class HarnessChangeNotificationsTest {
 
-  private static final UUID THREAD = new UUID(0L, 7L);
+  private static final Long THREAD = 7L;
 
   private HarnessChangeNotifications notifications;
 

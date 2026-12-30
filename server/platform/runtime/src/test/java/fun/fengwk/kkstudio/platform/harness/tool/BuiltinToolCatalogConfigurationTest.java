@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.tool;
 
+import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -113,7 +114,11 @@ class BuiltinToolCatalogConfigurationTest {
     SubagentRunner runner =
         new BuiltinToolCatalogConfiguration()
             .subagentRunner(
-                runtimeProvider, admission, mock(TurnPreparation.class), configProvider);
+                runtimeProvider,
+                admission,
+                mock(TurnPreparation.class),
+                configProvider,
+                () -> nextTestId());
 
     assertInstanceOf(SubagentTaskRunner.class, runner);
   }

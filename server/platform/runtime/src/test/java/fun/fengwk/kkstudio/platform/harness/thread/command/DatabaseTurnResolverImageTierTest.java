@@ -46,19 +46,18 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 
 class DatabaseTurnResolverImageTierTest {
 
-  private static final UUID THREAD_ID = id(1);
-  private static final UUID SESSION_ID = id(2);
-  private static final UUID ACTOR_ID = id(3);
-  private static final UUID AGENT_ID = id(4);
-  private static final UUID MODEL_ID = id(5);
-  private static final UUID PROVIDER_ID = id(6);
-  private static final UUID ROOT_ID = id(7);
-  private static final UUID TURN_START_ID = id(8);
-  private static final UUID TURN_ID = id(9);
+  private static final Long THREAD_ID = id(1);
+  private static final Long SESSION_ID = id(2);
+  private static final Long ACTOR_ID = id(3);
+  private static final Long AGENT_ID = id(4);
+  private static final Long MODEL_ID = id(5);
+  private static final Long PROVIDER_ID = id(6);
+  private static final Long ROOT_ID = id(7);
+  private static final Long TURN_START_ID = id(8);
+  private static final Long TURN_ID = id(9);
   private static final Instant NOW = Instant.parse("2026-08-02T00:00:00Z");
 
   @Test
@@ -148,7 +147,7 @@ class DatabaseTurnResolverImageTierTest {
         new TurnIdentity(
             TURN_ID,
             ACTOR_ID,
-            new UUID(0L, 999L),
+            Long.valueOf(999L),
             new TurnIdentity.AgentRef(AGENT_ID, ACTOR_ID, BuiltinExecution.DRIVER),
             null,
             List.of(),
@@ -186,7 +185,7 @@ class DatabaseTurnResolverImageTierTest {
         SystemSettingsTestFixture.DEFAULT.advanced());
   }
 
-  private static UUID id(long value) {
-    return new UUID(0, value);
+  private static Long id(long value) {
+    return value;
   }
 }

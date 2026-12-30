@@ -58,7 +58,7 @@ class PostgresqlRealtimeEventSinkIntegrationTest {
     POSTGRES.start();
   }
 
-  private static final UUID ORIGIN = id(900L);
+  private static final UUID ORIGIN = new UUID(0, 900L);
 
   private final RealtimeNotificationCodec codec = new RealtimeNotificationCodec();
   private final RealtimePayloadBuffer payloadBuffer = new RealtimePayloadBuffer();
@@ -231,7 +231,7 @@ class PostgresqlRealtimeEventSinkIntegrationTest {
     PostgresqlRealtimeEventSink sink =
         new PostgresqlRealtimeEventSink(
             notificationBus(jdbcTemplate), codec, ORIGIN, payloadBuffer);
-    UUID threadId = id(1L);
+    Long threadId = id(1L);
     List<RealtimeEvent> received = new ArrayList<>();
     AtomicInteger resyncs = new AtomicInteger();
     try (PostgresqlRealtimeEventSource source = new PostgresqlRealtimeEventSource()) {

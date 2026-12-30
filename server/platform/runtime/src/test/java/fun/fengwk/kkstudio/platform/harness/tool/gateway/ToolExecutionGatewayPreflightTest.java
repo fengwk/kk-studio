@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.tool.gateway;
 
+import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -148,7 +149,8 @@ class ToolExecutionGatewayPreflightTest {
             () -> ToolGatewayTestSupport.RESOURCE_MAX_BYTES,
             ToolGatewayTestSupport.OVERLOAD_RETRY_DELAY,
             ToolGatewayTestSupport.TEST_CLOCK,
-            new ConcurrencyAdmission(Integer.MAX_VALUE));
+            new ConcurrencyAdmission(Integer.MAX_VALUE),
+            () -> nextTestId());
 
     ToolDescriptor unknown = ToolGatewayTestSupport.hostDescriptor("missing");
     ToolGateway.Deny unknownDeny =
@@ -252,7 +254,7 @@ class ToolExecutionGatewayPreflightTest {
   /** 环境工具的审批理由同样固定。 */
   @Test
   void environmentToolAskUsesFixedReason() {
-    EnvironmentId environmentId = EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+    EnvironmentId environmentId = EnvironmentId.parse("1118481");
     ToolGateway.PreflightResult result =
         environmentPreflight(
             environmentId, "{\"path\":\"/repo/sub/src/Main.java\"}", PermissionAction.ASK);
@@ -279,7 +281,7 @@ class ToolExecutionGatewayPreflightTest {
   /** 逐调用路由的本地 edit 也必须在审批前冻结真实远端审查。 */
   @Test
   void routedEnvironmentEditApprovalCarriesPreviewAndRejectsPreviewFailure() {
-    EnvironmentId environmentId = EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+    EnvironmentId environmentId = EnvironmentId.parse("1118481");
     ToolContribution edit = ToolGatewayTestSupport.defaultCatalog().findTool("edit").orElseThrow();
     ToolInvocationRequest request =
         new ToolInvocationRequest(
@@ -332,7 +334,7 @@ class ToolExecutionGatewayPreflightTest {
   /** write 审批使用 fs.write.preview，并将新文件的 null SHA 冻结到审批审查中。 */
   @Test
   void routedEnvironmentWriteApprovalCarriesNewFileReview() {
-    EnvironmentId environmentId = EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+    EnvironmentId environmentId = EnvironmentId.parse("1118481");
     ToolContribution write =
         ToolGatewayTestSupport.defaultCatalog().findTool("write").orElseThrow();
     ToolInvocationRequest request =
@@ -379,7 +381,7 @@ class ToolExecutionGatewayPreflightTest {
   /** write 覆盖预览保留 SHA-256，审批卡片可据此审查现有文件 diff。 */
   @Test
   void routedEnvironmentWriteOverwriteApprovalCarriesShaReview() {
-    EnvironmentId environmentId = EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+    EnvironmentId environmentId = EnvironmentId.parse("1118481");
     ToolContribution write =
         ToolGatewayTestSupport.defaultCatalog().findTool("write").orElseThrow();
     ToolInvocationRequest request =
@@ -425,7 +427,7 @@ class ToolExecutionGatewayPreflightTest {
   /** path 规则以 filesystem root 为坐标系：命中绝对路径对应规则，不同路径分支不命中。 */
   @Test
   void pathRulesAreGradedAgainstFilesystemRoot() {
-    EnvironmentId environmentId = EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+    EnvironmentId environmentId = EnvironmentId.parse("1118481");
     ToolSettings settings =
         new ToolSettings(
             Map.of(

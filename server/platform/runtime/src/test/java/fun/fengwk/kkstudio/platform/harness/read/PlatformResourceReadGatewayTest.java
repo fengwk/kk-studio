@@ -37,8 +37,7 @@ import java.util.UUID;
 class PlatformResourceReadGatewayTest {
 
   private static final UUID RESOURCE_ID = UUID.fromString("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee");
-  private static final UUID ROOT_SESSION_ID =
-      UUID.fromString("11111111-2222-3333-4444-555555555555");
+  private static final Long ROOT_SESSION_ID = Long.valueOf(1118481L);
   private static final String RESOURCE_URI = "resource://files/" + RESOURCE_ID;
   private static final ToolDescriptor DESCRIPTOR =
       new ToolDescriptor(
@@ -59,7 +58,7 @@ class PlatformResourceReadGatewayTest {
 
     assertTrue(result.error());
     verify(reader, never())
-        .readResource(any(), any(), any(), any(), any(), any(), any(), any(ReadDeadline.class));
+        .readResource(any(), any(), any(), any(), any(), any(), any(ReadDeadline.class));
   }
 
   @ParameterizedTest
@@ -77,7 +76,7 @@ class PlatformResourceReadGatewayTest {
     ToolResult result = gateway(reader).read(request, ignored -> {});
     assertTrue(result.error());
     verify(reader, never())
-        .readResource(any(), any(), any(), any(), any(), any(), any(), any(ReadDeadline.class));
+        .readResource(any(), any(), any(), any(), any(), any(), any(ReadDeadline.class));
   }
 
   @ParameterizedTest
@@ -96,18 +95,16 @@ class PlatformResourceReadGatewayTest {
             RESOURCE_URI,
             context(ROOT_SESSION_ID),
             ",\"offset\":2147483647,\"limit\":2000,\"column_offset\":null");
-    when(reader.readResource(
-            any(), any(), any(), eq(Integer.MAX_VALUE), eq(2000), eq(null), any(), any()))
+    when(reader.readResource(any(), any(), eq(Integer.MAX_VALUE), eq(2000), eq(null), any(), any()))
         .thenReturn(new PlatformResourceContentReader.ResourceRead.Text("content"));
     var result = gateway(reader).read(request, ignored -> {});
     assertEquals("content", ((TextResultContent) result.contents().getFirst()).text());
   }
 
   @Test
-  void routesFileResourcesThroughTheRootSessionAndReturnsText() {
+  void routesFileResourcesByFileTokenAndReturnsText() {
     PlatformResourceContentReader reader = mock(PlatformResourceContentReader.class);
     when(reader.readResource(
-            eq(ROOT_SESSION_ID),
             eq(TurnMediaCapabilities.NONE),
             eq(RESOURCE_ID),
             eq(null),
@@ -123,7 +120,6 @@ class PlatformResourceReadGatewayTest {
     assertEquals("content", ((TextResultContent) result.contents().getFirst()).text());
     verify(reader)
         .readResource(
-            eq(ROOT_SESSION_ID),
             eq(TurnMediaCapabilities.NONE),
             eq(RESOURCE_ID),
             eq(null),
@@ -139,7 +135,6 @@ class PlatformResourceReadGatewayTest {
     ResourceRef resource =
         new ResourceRef(RESOURCE_URI, "image/png", "image.png", 1L, "a".repeat(64));
     when(reader.readResource(
-            eq(ROOT_SESSION_ID),
             eq(TurnMediaCapabilities.NONE),
             eq(RESOURCE_ID),
             any(),
@@ -176,13 +171,14 @@ class PlatformResourceReadGatewayTest {
         context);
   }
 
-  private static ToolExecutionContext context(UUID rootSessionId) {
+  private static ToolExecutionContext context(Long rootSessionId) {
     return new ToolExecutionContext(
-        UUID.fromString("33333333-4444-5555-6666-777777777777"),
-        UUID.fromString("44444444-5555-6666-7777-888888888888"),
+        Long.valueOf(3355443L),
+        Long.valueOf(4473924L),
         rootSessionId,
         Instant.parse("2026-01-01T00:00:00Z"),
         TurnMediaCapabilities.NONE,
-        Optional.empty());
+        Optional.empty(),
+        null);
   }
 }

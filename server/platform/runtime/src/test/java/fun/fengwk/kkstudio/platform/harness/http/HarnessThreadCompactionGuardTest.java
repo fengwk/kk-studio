@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.http;
 
+import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -33,14 +34,13 @@ import fun.fengwk.kkstudio.platform.harness.thread.query.EnvironmentWaitProjecti
 import fun.fengwk.kkstudio.platform.harness.thread.query.UsageCostProjectionService;
 
 import java.util.Optional;
-import java.util.UUID;
 
 class HarnessThreadCompactionGuardTest {
   @Test
   void occupiedThreadRejectsActiveCompactionAfterAuthorizationAndBeforeRuntime() {
-    UUID actorId = UUID.randomUUID();
-    UUID threadId = UUID.randomUUID();
-    UUID controlId = UUID.randomUUID();
+    Long actorId = nextTestId();
+    Long threadId = nextTestId();
+    Long controlId = nextTestId();
     HarnessRuntime runtime = mock(HarnessRuntime.class);
     HarnessTurnAuthorization authorization = mock(HarnessTurnAuthorization.class);
     ThreadOperationAdmission admission = mock(ThreadOperationAdmission.class);
