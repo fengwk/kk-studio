@@ -874,22 +874,32 @@ class EnvironmentDaemonServerTest {
     draining.start();
     await(partialEntered);
 
-    // drain 所有权被阻塞的线程持有：同一线程顺序投递即可把每连接队列推进到上界。
-    for (int index = 1; index <= 256 && !channel.closed(); index++) {
-      fixture.receive(channel, progressEnvelope(CALL_ONE.toString(), "chunk-" + index));
-    }
-    assertTrue(channel.closed(), "回调积压超限必须关闭连接");
+    SerialListener next = new SerialListener();
+    try {
+      // drain 所有权被阻塞的线程持有，恰好填满 64 个等待批次。
+      for (int index = 1; index <= 64; index++) {
+        fixture.receive(channel, progressEnvelope(CALL_ONE.toString(), "chunk-" + index));
+      }
+      assertFalse(channel.closed());
+      fixture.receive(channel, progressEnvelope(CALL_ONE.toString(), "overflow"));
+      assertTrue(channel.closed(), "回调积压超限必须关闭连接");
 
-    releasePartial.countDown();
-    assertTrue(join(draining));
+      // 同实例接管后，旧连接尚未排空的积压不得回收新调用。
+      FakeControlChannel reconnected = fixture.reconnectReady("channel-callback-overflow-retry");
+      assertEquals(List.of(MessageType.SETTINGS, MessageType.CANCEL), reconnected.messageTypes());
+      fixture.server.invoke(ENVIRONMENT_ID, capabilityRequest(CALL_TWO), next);
+      fixture.receive(channel, progressEnvelope(CALL_ONE.toString(), "late"));
+      fixture.receive(reconnected, completedEnvelope(CALL_TWO.toString(), "new"));
+      assertFalse(reconnected.closed());
+    } finally {
+      releasePartial.countDown();
+      assertTrue(join(draining));
+    }
+    assertEquals(List.of("complete:new"), next.events());
     // 未执行的批次不再投递 partial（调用已被回收），回收终态恰好一次且排在已投递的 partial 之后。
     assertEquals(
         List.of("partial:chunk-0", "error:EnvironmentCapabilitySendUncertainException"),
         listener.events());
-
-    // 已回收的调用不再重放 INVOKE；未确认的退出事实只为同实例重放一次 CANCEL。
-    FakeControlChannel reconnected = fixture.reconnectReady("channel-callback-overflow-retry");
-    assertEquals(List.of(MessageType.SETTINGS, MessageType.CANCEL), reconnected.messageTypes());
   }
 
   /**

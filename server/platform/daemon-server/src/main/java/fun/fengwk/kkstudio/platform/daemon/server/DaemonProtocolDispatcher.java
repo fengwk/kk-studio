@@ -345,7 +345,17 @@ final class DaemonProtocolDispatcher {
   }
 
   private void failCallbackBacklog() {
-    List<ActiveInvocation> abandoned = invocationTracker.takeAbandonedInvocations(environmentId);
+    List<ActiveInvocation> abandoned;
+    // 接管须先在此锁下关闭旧会话，不能在当前性检查与摘取之间登记新代调用。
+    session.stateLock().lock();
+    try {
+      abandoned =
+          session.isReady() && session.isCurrent()
+              ? invocationTracker.takeAbandonedInvocations(environmentId)
+              : List.of();
+    } finally {
+      session.stateLock().unlock();
+    }
     if (!abandoned.isEmpty()) {
       List<Runnable> reclaim = new ArrayList<>();
       for (ActiveInvocation active : abandoned) {
