@@ -355,6 +355,7 @@ export function AgentForm({
                 <FieldLabel required htmlFor={modelId}>{t('ai.catalog.form.defaultModel')}</FieldLabel>
                 <Select
                   id={modelId}
+                  required
                   value={draft.defaultModelId}
                   options={modelOptions}
                   placeholder={t('ai.catalog.form.defaultModel')}
