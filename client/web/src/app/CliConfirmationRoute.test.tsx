@@ -8,7 +8,7 @@ vi.mock('@/features/account/account-context', () => ({ useAccount: () => ({ user
 const id = '11111111-1111-4111-8111-111111111111'
 const code = '22222222-2222-4222-8222-222222222222'
 const name = 'Demo/main'
-function openRequest(operation = 'thread.delete', lastBranch: boolean | null = true, recipientId: string | null = null) {
+function openRequest(operation: string, lastBranch?: boolean | null, recipientId?: string | null) {
   setLocale('en-US')
   const fetch = vi.fn().mockResolvedValueOnce(Response.json({ operation, targetId: '21', name, lastBranch, recipientId, expiresAt: Date.now() + 300000 }))
     .mockResolvedValueOnce(Response.json({ confirmation: code }))
@@ -20,7 +20,7 @@ function openRequest(operation = 'thread.delete', lastBranch: boolean | null = t
 afterEach(() => { vi.unstubAllGlobals() })
 
 it('requires an exact name and a separate explicit action, then clears the one-time code on pagehide', async () => {
-  const { fetch } = openRequest()
+  const { fetch } = openRequest('thread.delete', true, null)
   const input = await screen.findByRole('textbox')
   expect(screen.getByText(/last public branch/i)).toBeVisible()
   const button = screen.getByRole('button')
@@ -36,6 +36,12 @@ it('requires an exact name and a separate explicit action, then clears the one-t
   expect(fetch).toHaveBeenLastCalledWith(`/api/me/cli-confirmations/${id}`, expect.objectContaining({ method: 'POST', cache: 'no-store', body: JSON.stringify({ name }) }))
   fireEvent(window, new Event('pagehide'))
   expect(screen.queryByText(code)).toBeNull()
+})
+
+it('shows the deletion warning when both optional fields are omitted', async () => {
+  const { fetch } = openRequest('space.delete')
+  expect(await screen.findByText('Deletion cannot be undone.')).toBeVisible()
+  expect(fetch).toHaveBeenCalledWith(`/api/me/cli-confirmations/${id}`, expect.objectContaining({ method: 'GET', cache: 'no-store' }))
 })
 
 it('shows the recipient and discards input on request changes', async () => {

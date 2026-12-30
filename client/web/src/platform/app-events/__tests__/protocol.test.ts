@@ -382,14 +382,13 @@ describe('decodeServerMessage', () => {
     })
     expect(decodeServerMessage(frame([{ ...data.sessions[0], workspaceMode: 'UNKNOWN' }])))
       .toEqual({ ...invalidPayload(chatSpaceTreeResource, 'chat-space-tree', 'snapshot'), subscriptionId: '00000000-0000-4000-8000-000000000007' })
-    expect(decodeServerMessage(frame([{
-      ...data.sessions[0], workspaceMode: 'MANAGED', cwd: null,
-      threads: [{ id: THREAD_ID, title: 'Main' }],
-    }]))).toEqual({ ...invalidPayload(chatSpaceTreeResource, 'chat-space-tree', 'snapshot'), subscriptionId: '00000000-0000-4000-8000-000000000007' })
-    expect(decodeServerMessage(frame([{
-      ...data.sessions[0], workspaceMode: 'MANAGED', cwd: null,
-      threads: [{ id: THREAD_ID, title: 'Main', cwd: '/managed/worktree' }],
-    }]))).toEqual(expect.objectContaining({ name: 'snapshot' }))
+    const thread = { id: THREAD_ID, title: 'Main', cwd: '/managed/worktree', headEntryId: HEAD_ID, canCompare: true }
+    const managed = { ...data.sessions[0], workspaceMode: 'MANAGED', cwd: null }
+    for (const invalid of [{ cwd: undefined }, { headEntryId: '0' }, { canCompare: 'true' }]) {
+      expect(decodeServerMessage(frame([{ ...managed, threads: [{ ...thread, ...invalid }] }])))
+        .toEqual({ ...invalidPayload(chatSpaceTreeResource, 'chat-space-tree', 'snapshot'), subscriptionId: '00000000-0000-4000-8000-000000000007' })
+    }
+    expect(decodeServerMessage(frame([{ ...managed, threads: [thread] }]))).toEqual(expect.objectContaining({ name: 'snapshot' }))
     const legacyBranches = {
       ...data,
       sessions: [{ id: SESSION_ID, position: 0, title: 'Session', branches: [], cwd: '/work', environmentId: ENVIRONMENT_ID, createdByUserId: THREAD_ID }],

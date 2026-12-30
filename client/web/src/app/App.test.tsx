@@ -276,8 +276,9 @@ describe('ChatSpace routes', () => {
     expect(screen.getByRole('button', { name: 'New space' })).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: 'member' }))
     expect(screen.getByRole('menuitem', { name: 'Sign out' })).toBeVisible()
+    const from = router.state.location.pathname
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
-    await waitFor(() => expect(router.state.location.pathname).toBe('/settings/preferences'))
+    await waitFor(() => expect(router.state.location).toMatchObject({ pathname: '/settings/preferences', state: { from } }))
   })
 
 
@@ -285,7 +286,7 @@ describe('ChatSpace routes', () => {
     const sockets = fakeChannels()
     const groupId = id(6), sessionId = id(7), pane = clientId(8)
     tree = { groups: [{ id: groupId, parentId: null, name: 'Root', position: 0 }], sessions: [
-      { workspaceMode: 'EXISTING', id: sessionId, groupId, position: 0, title: 'Session', threads: [{ id: thread, title: 'Main', cwd: '/work' }], environmentId: id(90), cwd: '/work', createdByUserId: id(11) },
+      { workspaceMode: 'EXISTING', id: sessionId, groupId, position: 0, title: 'Session', threads: [{ id: thread, title: 'Main', cwd: '/work', headEntryId: id(100), canCompare: false }], environmentId: id(90), cwd: '/work', createdByUserId: id(11) },
     ] }
     mockTabs({
       layout: { paneId: pane },
@@ -472,7 +473,7 @@ describe('ChatSpace routes', () => {
     const sockets = fakeChannels()
     const groupId = id(60), sessionId = id(61), pane = clientId(62)
     tree = { groups: [{ id: groupId, parentId: null, name: 'Root', position: 0 }], sessions: [
-      { workspaceMode: 'EXISTING', id: sessionId, groupId, position: 0, title: 'Session', threads: [{ id: thread, title: 'Main', cwd: '/work' }], environmentId: id(90), cwd: '/work', createdByUserId: id(63) },
+      { workspaceMode: 'EXISTING', id: sessionId, groupId, position: 0, title: 'Session', threads: [{ id: thread, title: 'Main', cwd: '/work', headEntryId: id(100), canCompare: false }], environmentId: id(90), cwd: '/work', createdByUserId: id(63) },
     ] }
     mockTabs({
       layout: { paneId: pane }, bindings: { [pane]: { kind: 'thread', threadId: thread } },
@@ -525,7 +526,7 @@ describe('ChatSpace routes', () => {
     const sockets = fakeChannels()
     const groupId = id(6), sessionId = id(7), pane = clientId(8)
     tree = { groups: [{ id: groupId, parentId: null, name: 'Root', position: 0 }], sessions: [
-      { workspaceMode: 'EXISTING', id: sessionId, groupId, position: 0, title: 'Session', threads: [{ id: thread, title: 'Main', cwd: '/work' }], environmentId: id(90), cwd: '/work', createdByUserId: id(9) },
+      { workspaceMode: 'EXISTING', id: sessionId, groupId, position: 0, title: 'Session', threads: [{ id: thread, title: 'Main', cwd: '/work', headEntryId: id(100), canCompare: false }], environmentId: id(90), cwd: '/work', createdByUserId: id(9) },
     ] }
     mockTabs({
       layout: { paneId: pane }, bindings: { [pane]: { kind: 'thread', threadId: thread } },
@@ -592,7 +593,7 @@ describe('ChatSpace routes', () => {
     const pane = clientId(24)
     const groupId = id(25), sessionId = id(26)
     tree = { groups: [{ id: groupId, parentId: null, name: 'Root', position: 0 }], sessions: [
-      { workspaceMode: 'EXISTING', id: sessionId, groupId, position: 0, title: 'Session', threads: [{ id: thread, title: 'Main', cwd: '/work' }], environmentId: id(90), cwd: '/work', createdByUserId: id(27) },
+      { workspaceMode: 'EXISTING', id: sessionId, groupId, position: 0, title: 'Session', threads: [{ id: thread, title: 'Main', cwd: '/work', headEntryId: id(100), canCompare: false }], environmentId: id(90), cwd: '/work', createdByUserId: id(27) },
     ] }
     mockTabs({
       layout: { paneId: pane }, bindings: { [pane]: { kind: 'thread', threadId: thread } },
