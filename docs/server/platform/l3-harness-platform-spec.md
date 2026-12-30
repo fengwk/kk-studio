@@ -114,7 +114,7 @@
 | 分类 | 端点（前缀 `/api/harness`） | 用途 |
 | --- | --- | --- |
 | **回合与视图** | `POST /threads/{threadId}/turns`、`GET /threads/{threadId}`、`GET /threads/{threadId}/tree`、`GET /threads/{threadId}/local-models`、`GET /actor-threads` | 提交回合（必带 `Idempotency-Key`）、读线程快照（`afterEntryId`）与执行树、查 Local 模型、列当前用户最近执行根 |
-| **控制与恢复** | `PUT /threads/{threadId}/yolo`、`POST /threads/{threadId}/stop`、`POST /threads/{threadId}/jobs/{jobId}/cancel`、`GET /threads/{threadId}/compaction-availability`、`POST /threads/{threadId}/compact`、`POST /threads/{threadId}/executions/{executionId}/abandon` | 切换免审批、停止回合（精确 CAS）、停止单个后台任务、检查并触发手动压缩、显式放弃未确认退出账本 |
+| **控制与恢复** | `PUT /threads/{threadId}/yolo`、`POST /threads/{threadId}/stop`、`POST /threads/{threadId}/jobs/cancel`（请求体 `{controlId, source, jobId}`）、`GET /threads/{threadId}/compaction-availability`、`POST /threads/{threadId}/compact`、`POST /threads/{threadId}/executions/{executionId}/abandon` | 切换免审批、停止回合（精确 CAS）、停止单个后台任务、检查并触发手动压缩、显式放弃未确认退出账本 |
 | **人工交互** | `PUT /threads/{threadId}/tool-invocations/{toolInvocationId}/approval`、`POST /threads/{threadId}/tool-invocations/{toolInvocationId}/input`、`GET /interactions`、`POST /threads/{threadId}/local-turns/{runId}/question`、`PUT /threads/{threadId}/local-turns/{runId}/approvals/{approvalId}` | 审批写/执行工具、提交问卷（`ANSWER`/`DECLINE`）、聚合待办交互、提交 Local 原生问题与审批决定 |
 | **原生子 Agent** | `GET /threads/{threadId}/local-subagents`、`GET /threads/{threadId}/local-subagents/content` | 列出原生子 Agent、增量读取执行过程 |
 | **资源访问** | `GET /files`、`POST /files/download-url`、`POST /files/preview-url` | 登录后传 `fileToken` 查询参数，读取受管资源或签发短期下载／预览地址 |
@@ -136,7 +136,7 @@
 | 手动压缩 | 只对执行根开放。空闲时传 `expectedHeadEntryId`，按新执行授权；活跃时传 `controlId`，按原回合授权。两字段必须且只能提供一个，接纳返回 202 |
 | 切换免审批 | 必传 `yoloEnabled`。不带 `controlId` 时检查分支所在空间和环境使用权；带 `controlId` 时检查原回合授权。新执行根默认关闭免审批 |
 | 停止 | 提交 `controlId`、`stopRequestId`、非负 `expectedVersion`。首次停止按分支版本比较，冲突原因 `STALE_VERSION`。同一停止请求先核对目标回合并重放已有回执，不再比较当前版本。成功返回 202 |
-| 取消单个后台任务 | 路径指定 `jobId`，正文必传 `source`（`KK` 或 `NATIVE`）与 `controlId`。`KK` 任务包括后台 Shell 和子 Agent；原生任务 ID 由其驱动解释。HTTP 先检查分支可见性，再由内核在树锁内核对任务和操作者；204 不证明任务已经退出 |
+| 取消单个后台任务 | 正文必传 `jobId`、`source`（`KK` 或 `NATIVE`）与 `controlId`。`KK` 任务包括后台 Shell 和子 Agent；原生任务 ID 由其驱动解释。HTTP 先检查分支可见性，再由内核在树锁内核对任务和操作者；204 不证明任务已经退出 |
 | 放弃退出确认 | 路径指定 `executionId`，正文传非负 `expectedVersion`。可指向子任务，按该执行原身份授权。首次放弃要求分支已停止且版本匹配；已放弃或已确认退出可重复提交 |
 
 **原回合身份预读。** 指定 `controlId` 的免审批切换、停止以及工具审批和问卷提交，在进入 `READ_COMMITTED` 授权锁事务前，先调用 `requireThreadTurnIdentity(threadId, controlId)` 在只读 `REPEATABLE READ` 快照中无锁解析目标 Thread 的回合身份。解析先核对当前活动执行身份（`controlId` 相等时命中），否则沿当前 `headEntryId` 路径查找执行节点（`TURN_START`、`COMPACTION_START`、`NATIVE_LAUNCH`、`NATIVE_TERMINAL`），要求 `ownerThreadId` 等于该 Thread、`identity` 非空且 `identity.controlId` 相等。子 Thread 的活动回合可被指向子 Thread 的请求命中；根 Thread 不能使用子 Thread 的 `controlId`，继承自其他 Thread 的执行节点也不匹配。Thread 不存在返回 404，无匹配身份返回 409 `TURN_TARGET_INACTIVE`。预读不加行锁，也不授予执行权限；随后在锁事务内锁定当前使用权并执行原命令。

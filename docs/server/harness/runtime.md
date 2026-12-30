@@ -231,7 +231,7 @@ Driver 可通过 `liveExecution` 返回运行 ID、启动节点锚点、等待�
 
 ## 停止单个云端任务
 
-`POST /api/harness/threads/{threadId}/jobs/{jobId}/cancel` 要求 `{controlId, source}`，成功返回 204。`source=KK` 时 `jobId` 为规范正十进制调用 ID，在本线程的 `NOTIFY_PARENT` Join 与后台 shell 中匹配；其他线程的任务或非通知 Join 返回 404。`source=NATIVE` 直接交给 Driver，不能用同形的 KK 任务替代。
+`POST /api/harness/threads/{threadId}/jobs/cancel` 要求 `{controlId, source, jobId}`，成功返回 204。`jobId` 为非空白字符串，最多 256 个 UTF-8 字节，不含控制字符；放在请求体中以原样保留原生任务号中的点号、斜杠等字符。`source=KK` 时 `jobId` 为规范正十进制调用 ID，在本线程的 `NOTIFY_PARENT` Join 与后台 shell 中匹配；其他线程的任务或非通知 Join 返回 404。`source=NATIVE` 直接交给 Driver，不能用同形的 KK 任务替代。
 
 仍在运行的任务要求父执行的发起人与 `controlId` 均匹配；已冻结或子线程已停止时只核验 Join 源命令保存的发起人，不要求旧执行仍活动，也不比较 `controlId`。没有冻结来源身份、非发起人按不可访问资源拒绝。无操作重放不修改历史或版本。
 

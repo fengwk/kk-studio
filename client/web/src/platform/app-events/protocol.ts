@@ -241,7 +241,7 @@ type DirectorySubscription = {
   subscriptionId: string
 }
 
-export type DirectoryMessage = DirectorySubscription & (
+type DirectoryMessage = DirectorySubscription & (
   | { type: 'subscribed' }
   | { type: 'resync' }
   | { type: 'snapshot-ref' }
