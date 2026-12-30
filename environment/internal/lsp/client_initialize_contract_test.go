@@ -3,9 +3,51 @@ package lsp
 import (
 	"context"
 	"encoding/json"
+	"reflect"
 	"testing"
 	"time"
 )
+
+func TestProtocol_InitializeManagedTypeScriptOnly(t *testing.T) {
+	const id = "typescript-language-server"
+	const sdk = "/managed/typescript/lib/tsserver.js"
+	for _, tc := range []struct {
+		name, id, path string
+		want           any
+	}{
+		{"managed", id, sdk, map[string]any{
+			"tsserver":                          map[string]any{"path": sdk, "useSyntaxServer": "never"},
+			"disableAutomaticTypingAcquisition": true,
+		}},
+		{"system", id, "", nil},
+		{"other", "gopls", "", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			supervisor := &fakeSupervisor{events: make(chan fakeRequest, 4)}
+			server := ServerConfig{ID: tc.id, Command: []string{tc.id}, tsserverPath: tc.path}
+			client, err := Launch(t.Context(), server, t.TempDir(), "/"+tc.id, supervisor, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if err := client.Stop(time.Second); err != nil {
+					t.Error(err)
+				}
+			}()
+			if err := client.Initialize(t.Context(), time.Second); err != nil {
+				t.Fatal(err)
+			}
+			initialize := takeFakeEvent(t, supervisor.events, "initialize")
+			var params InitializeParams
+			if err := json.Unmarshal(initialize.Params, &params); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(params.InitializationOptions, tc.want) {
+				t.Fatalf("initializationOptions = %#v, want %#v", params.InitializationOptions, tc.want)
+			}
+		})
+	}
+}
 
 // Checks required initialize capability fields and the initialized notification.
 func TestProtocol_InitializeContract(t *testing.T) {
