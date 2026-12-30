@@ -20,7 +20,7 @@ flowchart TD
 - **统一请求封装**：[`shared/api/client.ts`](../../../client/web/src/shared/api/client.ts) 统一处理请求超时（默认 **60 秒**）、`Accept-Language` 语言头与幂等键，并把服务端 RFC 9457 错误响应转为结构化 `ApiError{status, code, reason, detail, errors}`；收到 `401 NOT_AUTHENTICATED` 时自动弹出锁屏重登。
 - **请求失败**：超时会中止浏览器请求并报告 `timeout`，不代表 Server 一定没有提交。共享的拒绝判定把 `401`、`408`、`429` 以外的 4xx 认作明确拒绝。对结果未知的写入，由业务页面决定如何核对或用原幂等键重试，不由请求器自动重发。
 - **生成契约**：[`contracts.ts`](../../../client/web/src/shared/api/generated/contracts.ts)（HTTP 路由与 DTO）和同目录的 Protobuf 模块由服务端源码生成，仓库检查会核对生成结果。
-- **平台与业务服务分层**：[`shared/api/`](../../../client/web/src/shared/api) 只放平台通用服务（Agent、Harness、交互、任务、资源、技能库、系统上下文、存储与会话过期）。空间、环境、IDE、配置同步与系统设置请求各自留在所属 Feature。时间格式化、IndexedDB、Worker 流式 SHA-256 与错误文案映射集中在 [`shared/lib/`](../../../client/web/src/shared/lib)。
+- **平台与业务服务分层**：[`shared/api/`](../../../client/web/src/shared/api) 只放平台通用服务（Agent、Harness、交互、任务、资源读写、技能库、系统上下文与会话过期）。空间、环境、IDE、配置同步与系统设置请求各自留在所属 Feature。时间格式化、IndexedDB 与错误文案映射集中在 [`shared/lib/`](../../../client/web/src/shared/lib)。
 
 ## 单连接事件通道（`/ws/client`）
 
@@ -37,7 +37,7 @@ flowchart TD
 
 同一资源只向 Server 订阅一次。第一个使用者先登记监听器再发起订阅，最后一个使用者离开才取消。因此关闭一个分支窗格不会让另一格中的同一分支停止更新。
 
-- **指定资源**：`thread`、`thread-tree`、`chat-space` 和 `chat-space-tree` 按类型与 UUID 区分。
+- **指定资源**：`thread`、`thread-tree`、`chat-space`、`chat-space-tree` 和 `chat-space-trash` 按类型与规范的正 int64 十进制字符串区分。UUID 用于目录订阅身份及 IDE 视图、绑定申请等非业务身份，不用作业务资源编号。
 - **全局提示**：`actor-threads`、`interactions`、`environments` 和 `chat-spaces` 通知列表变化，由使用者重新读取数据。
 
 ### 出错时影响哪些窗格
@@ -56,8 +56,8 @@ flowchart TD
 
 | 资源 | 内容加载方式 |
 | --- | --- |
-| [空间目录](../../../client/web/src/features/chat-space/chat-space-tree-query.ts) | 首次直接用 WebSocket 快照，不并发请求 HTTP。重订阅可带 `afterTreeVersion`，只合并与当前版本衔接的增量；缺口无法补齐时重新取快照。基线失败显示失败与重试，重试统一重新订阅（不带旧游标），由服务端再次发送快照或 `snapshot-ref`；重连后收到 `subscribed` 即清除失败提示 |
-| 对话分支与执行树 | 分支用 `afterEntryId` 指明已读位置，分支与执行树都可在事件流上请求刷新快照。执行树用 `afterTreeCursor` 衔接增量，不能把空间目录的版本号用作执行树游标 |
+| [空间目录](../../../client/web/src/features/chat-space/chat-space-tree-query.ts) | 每次订阅使用新的 `subscriptionId`，不发送目录版本或游标。先用 WebSocket 快照建立基线，再合并同一订阅的增量；`resync` 或没有基线却收到增量时重新订阅。收到 `snapshot-ref` 才经 HTTP 回读，回读期间再收到 `snapshot-ref` 则需要再次回读。基线失败可手动重试订阅 |
+| 对话分支与执行树 | 分支用 `afterEntryId` 指明已读位置，分支与执行树都可在事件流上请求刷新快照。执行树用 `afterTreeCursor` 衔接增量，该游标不适用于空间目录 |
 | 托管 IDE | 用视图身份和已登记的使用意图恢复，不能把重新订阅当成再次开窗 |
 
 对话分支的快照、执行树和空间目录的快照或增量超过单帧预算时，Server 只发 `snapshot-ref`，浏览器再通过 HTTP 读取正文。分支通知带 `version` 供判断快照新旧，并带投影指纹 `fingerprint`；同一订阅只按指纹去重（不同投影指纹不同，即使 `version` 相同也会回读），显式 `refresh` 或收到完整分支快照后清除去重记录。两种树不带这两个字段。执行树显式刷新失败时解除恢复标记，保留原树并允许手动重试。帧格式和游标约束见[客户端事件规格](../../server/web/client-events-spec.md)。
@@ -70,7 +70,7 @@ flowchart TD
 
 1. **按需申请授权**：浏览器先经 `events` 流发送 `file-grant`，换取绑定标签页内存临时公钥的目标连接授权。
 2. **先中继，再尝试直连**：每对端点复用同一条端到端 Noise IK + Mux 会话，先由 Server 中继。允许直连时，后台交换信令尝试切换到 WebRTC P2P；直连断开后回退中继。切换的只有数据，授权、信令和订阅仍经过 Server。
-3. **文件校验与传输路线**：上传和读取时分块计算整个文件的 SHA-256 摘要，而不是逐块比较摘要；环境侧栏与 IDE 窗格标题栏实时展示当前路线（`Idle / Connecting / Relay / P2P`）。
+3. **文件校验与传输路线**：上传和读取时由 [`tempFile.ts`](../../../client/web/src/platform/mux/tempFile.ts) 分块计算整个文件的 SHA-256 摘要，而不是逐块比较摘要。临时传输用 UUID 标识操作，服务端上传回执是规范的正十进制字符串。环境侧栏与 IDE 窗格标题栏实时展示当前路线（`Idle / Connecting / Relay / P2P`）。
 
 ## 测试入口
 
