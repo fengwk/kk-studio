@@ -36,10 +36,6 @@ import fun.fengwk.kkstudio.platform.environment.registry.LiveEnvironmentStatus;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 import fun.fengwk.kkstudio.platform.harness.local.LocalTurnPreparation;
 import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
-import fun.fengwk.kkstudio.platform.plugin.PluginCredentialStore;
-import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
-import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
-import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRepository;
 
 import java.time.Instant;
 import java.util.List;
@@ -247,16 +243,7 @@ class BuiltinHostPreparationTest {
     return new Fixture(
         skills,
         new TurnPreparation(
-            spaces,
-            environments,
-            connections,
-            queries,
-            skills,
-            mock(LocalTurnPreparation.class),
-            mock(PluginCatalogRuntime.class),
-            new PluginRegistry(List.of()),
-            mock(PluginConfigurationRepository.class),
-            mock(PluginCredentialStore.class)),
+            spaces, environments, connections, queries, skills, mock(LocalTurnPreparation.class)),
         environments,
         connections,
         queries,

@@ -4,6 +4,7 @@ import lombok.extern.slf4j.Slf4j;
 
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
+import fun.fengwk.kkstudio.platform.plugin.PluginTool;
 import fun.fengwk.kkstudio.platform.pluginhost.resource.PluginExecutionStorage;
 
 import java.time.Duration;
@@ -38,6 +39,8 @@ final class PluginTransferLedger {
 
   static final class Entry {
     final Binding binding;
+    final long revision;
+    final PluginTool.Definition definition;
     final Map<String, UUID> uploads = new LinkedHashMap<>();
     // Written by the invocation while RUNNING; settlement makes it visible to cleanup.
     final Set<UUID> stagedOutputs = new LinkedHashSet<>();
@@ -45,8 +48,10 @@ final class PluginTransferLedger {
     long expires = System.nanoTime() + TTL;
     ExecutionResult receipt;
 
-    Entry(Binding binding) {
+    Entry(Binding binding, long revision, PluginTool.Definition definition) {
       this.binding = binding;
+      this.revision = revision;
+      this.definition = definition;
     }
   }
 
@@ -66,11 +71,12 @@ final class PluginTransferLedger {
     cleanup.scheduleWithFixedDelay(this::sweep, 1, 1, TimeUnit.MINUTES);
   }
 
-  synchronized Entry begin(UUID id, Binding binding) {
+  synchronized Entry begin(
+      UUID id, Binding binding, long revision, PluginTool.Definition definition) {
     if (entries.size() >= MAX_ENTRIES || entries.containsKey(id)) {
       return null;
     }
-    var entry = new Entry(binding);
+    var entry = new Entry(binding, revision, definition);
     entries.put(id, entry);
     return entry;
   }

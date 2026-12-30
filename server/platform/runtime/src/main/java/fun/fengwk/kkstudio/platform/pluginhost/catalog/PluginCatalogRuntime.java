@@ -1,10 +1,13 @@
 package fun.fengwk.kkstudio.platform.pluginhost.catalog;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
 import fun.fengwk.kkstudio.platform.plugin.PluginContext;
+import fun.fengwk.kkstudio.platform.plugin.PluginCredentialUnavailableException;
+import fun.fengwk.kkstudio.platform.plugin.PluginCredentialUnavailableReason;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRepository;
 
@@ -95,8 +98,18 @@ public final class PluginCatalogRuntime implements AutoCloseable {
     if (!applied.config().equals(resolved)) {
       throw configurationChanged();
     }
-    if (!(plugin.authenticationSpec() instanceof PluginAuthSpec.None)) {
-      contexts.create(ownerUserId, plugin, applied.config()).credentialAccess().resolve();
+    var auth = plugin.authenticationSpec();
+    if (!(auth instanceof PluginAuthSpec.None)) {
+      var credential = applied.credentials().resolve();
+      if (auth instanceof PluginAuthSpec.StaticKey key
+          && JsonValues.readTree(credential.payloadJson())
+              .path(key.secretField())
+              .asString("")
+              .isBlank()) {
+        throw new PluginCredentialUnavailableException(
+            PluginCredentialUnavailableReason.NOT_CONNECTED,
+            "configured plugin credential is missing");
+      }
     }
   }
 

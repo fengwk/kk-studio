@@ -131,7 +131,8 @@ final class PluginCallOperation implements ExecutionOperations.Operation {
           toolName,
           (plugin, tool) ->
               stillAuthorized(execution, plugin, authorized)
-                  ? reserve(operation, binding, tool.definition(), parameters)
+                  ? reserve(
+                      operation, binding, plugin.config().revision(), tool.definition(), parameters)
                   : ExecutionOperations.forbidden());
       case PLUGIN_TRANSFER_INVOKE -> invokeTransfer(operation, binding, parameters, authorized);
       case PLUGIN_TRANSFER_ABORT -> abort(operation, binding);
@@ -141,7 +142,11 @@ final class PluginCallOperation implements ExecutionOperations.Operation {
   }
 
   private ExecutionResult reserve(
-      UUID operation, Binding binding, PluginTool.Definition definition, List<String> args) {
+      UUID operation,
+      Binding binding,
+      long revision,
+      PluginTool.Definition definition,
+      List<String> args) {
     var files = new ArrayList<FileArgument>();
     var keys = new LinkedHashSet<String>();
     try {
@@ -164,7 +169,7 @@ final class PluginCallOperation implements ExecutionOperations.Operation {
     } catch (JacksonException failure) {
       return invalid();
     }
-    var entry = transfers.begin(operation, binding);
+    var entry = transfers.begin(operation, binding, revision, definition);
     if (entry == null) {
       return issue("plugin transfer is unavailable");
     }
@@ -210,6 +215,10 @@ final class PluginCallOperation implements ExecutionOperations.Operation {
             binding.server(),
             binding.tool(),
             (plugin, tool) -> {
+              if (plugin.config().revision() != entry.revision
+                  || !tool.definition().equals(entry.definition)) {
+                return ExecutionOperations.forbidden();
+              }
               Outcome outcome =
                   invoke(
                       plugin.descriptor().pluginId(),

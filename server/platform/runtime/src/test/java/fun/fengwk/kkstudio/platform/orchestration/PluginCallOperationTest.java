@@ -45,6 +45,7 @@ import fun.fengwk.kkstudio.platform.harness.tool.gateway.GlobalStorageToolResult
 import fun.fengwk.kkstudio.platform.orchestration.PluginTransferLedger.Binding;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
+import fun.fengwk.kkstudio.platform.plugin.PluginCredentialAccess;
 import fun.fengwk.kkstudio.platform.plugin.PluginDescriptor;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
@@ -107,13 +108,15 @@ class PluginCallOperationTest {
       var binding =
           new PluginTransferLedger.Binding(UUID.randomUUID(), execution(), "user:my.plugin", "run");
       var activeId = UUID.randomUUID();
-      var active = ledger.begin(activeId, binding);
+      var active =
+          ledger.begin(activeId, binding, 1, new PluginTool.Definition("run", "Run", schema()));
       var activeUpload = UUID.randomUUID();
       active.uploads.put("file", activeUpload);
       active.phase = PluginTransferLedger.Phase.RUNNING;
       active.expires = System.nanoTime() - 1;
       var unknownId = UUID.randomUUID();
-      var unknown = ledger.begin(unknownId, binding);
+      var unknown =
+          ledger.begin(unknownId, binding, 1, new PluginTool.Definition("run", "Run", schema()));
       var unknownUpload = UUID.randomUUID();
       unknown.uploads.put("file", unknownUpload);
       ledger.settle(unknown, null, true);
@@ -275,6 +278,34 @@ class PluginCallOperationTest {
     verify(runtime).acquire(actor, "chosen.plugin");
     verify(runtime, never()).acquire(actor);
     verify(lease).close();
+  }
+
+  @Test
+  void refusesTransferUnderAReplacementPluginConfiguration() throws Exception {
+    prepareFileUpload();
+    prepareTool("my.plugin.run", null);
+    var call = operation(registry("my.plugin"));
+    var binding = new Binding(UUID.randomUUID(), execution(), "user:my.plugin", "run");
+    var transferId = UUID.randomUUID();
+    assertTrue(
+        transferCall(call, binding, transferId, PluginTransferPhase.PLUGIN_TRANSFER_RESERVE)
+            .getResultJson()
+            .contains("uploads"));
+
+    var old = configured("my.plugin");
+    when(snapshot.configuredPlugins())
+        .thenReturn(
+            List.of(
+                new PluginCatalogSnapshot.ConfiguredPlugin(
+                    old.descriptor(),
+                    new PluginConfig(2, "{}"),
+                    old.instance(),
+                    old.credentials())));
+    var result =
+        transferCall(call, binding, transferId, PluginTransferPhase.PLUGIN_TRANSFER_INVOKE);
+    assertEquals(ExecutionErrorCode.EXECUTION_FORBIDDEN, result.getErrorCode());
+    verify(tool, never()).execute(any());
+    verify(uploadService, never()).complete(any());
   }
 
   @Test
@@ -796,7 +827,8 @@ class PluginCallOperationTest {
     return new PluginCatalogSnapshot.ConfiguredPlugin(
         new PluginDescriptor(pluginId, "Plugin", "1"),
         new PluginConfig(1, "{}"),
-        mock(PluginInstance.class));
+        mock(PluginInstance.class),
+        mock(PluginCredentialAccess.class));
   }
 
   private ExecutionLookup.Execution execution() {

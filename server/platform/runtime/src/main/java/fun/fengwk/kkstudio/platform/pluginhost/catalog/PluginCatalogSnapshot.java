@@ -5,6 +5,7 @@ import lombok.extern.slf4j.Slf4j;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
 import fun.fengwk.kkstudio.platform.plugin.PluginContext;
+import fun.fengwk.kkstudio.platform.plugin.PluginCredentialAccess;
 import fun.fengwk.kkstudio.platform.plugin.PluginDescriptor;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
 import fun.fengwk.kkstudio.platform.plugin.PluginMcpServer;
@@ -75,11 +76,11 @@ public final class PluginCatalogSnapshot implements AutoCloseable {
         PluginConfig config =
             new PluginConfig(
                 stored.revision(), plugin.configurationSchema().resolveValues(stored.valuesJson()));
+        PluginContext context = contexts.apply(plugin, config);
         PluginInstance instance =
-            Objects.requireNonNull(
-                plugin.configure(config, contexts.apply(plugin, config)),
-                "plugin configure result");
-        ConfiguredPlugin entry = new ConfiguredPlugin(plugin.descriptor(), config, instance);
+            Objects.requireNonNull(plugin.configure(config, context), "plugin configure result");
+        ConfiguredPlugin entry =
+            new ConfiguredPlugin(plugin.descriptor(), config, instance, context.credentialAccess());
         configured.add(entry);
         stage = "collect-tools";
         List<PluginTool> tools = List.copyOf(instance.tools());
@@ -202,12 +203,16 @@ public final class PluginCatalogSnapshot implements AutoCloseable {
 
   /** 一次配置产出的、由本快照拥有的运行期实例。 */
   public record ConfiguredPlugin(
-      PluginDescriptor descriptor, PluginConfig config, PluginInstance instance) {
+      PluginDescriptor descriptor,
+      PluginConfig config,
+      PluginInstance instance,
+      PluginCredentialAccess credentials) {
 
     public ConfiguredPlugin {
       Objects.requireNonNull(descriptor, "descriptor");
       Objects.requireNonNull(config, "config");
       Objects.requireNonNull(instance, "instance");
+      Objects.requireNonNull(credentials, "credentials");
     }
   }
 }
