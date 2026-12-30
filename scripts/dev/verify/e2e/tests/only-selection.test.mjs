@@ -151,7 +151,7 @@ test('parallel stacks own separate exit confirmations, frontend builds and clean
     kill() {
       case "$1" in
         -0) [[ ! -f "$log.stopped-$2" ]] ;;
-        -9) [[ -f "$log.stopped-$2" ]] || echo "$2" >> "$log.stops" ;;
+        -9) echo "unexpected force stop $2" >> "$log.stops" ;;
         *)
           [[ -f "$(<"$log.build")/index.html" ]] || echo premature >> "$log.stops"
           echo "$1" >> "$log.stops"
@@ -194,6 +194,38 @@ test('parallel stacks own separate exit confirmations, frontend builds and clean
   }
   const directories = ['a.exits', 'b.exits', 'a.build', 'b.build'].map(read)
   assert.equal(new Set(directories).size, 4, directories.join('\n'))
+})
+
+test('UI cleanup waits for confirmed preview exit after forced stop', t => {
+  const root = mkdtempSync(path.join(tmpdir(), 'forced-preview-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const result = spawnSync('bash', ['-ec', `
+    source scripts/dev/verify/e2e/lib.sh
+    OWNED_FRONTEND_PID=123
+    OWNED_FRONTEND_DIST="$WORK_DIR/build"
+    mkdir "$OWNED_FRONTEND_DIST"
+    ticks=0
+    forced=-1
+    sleep() { (( ++ticks )); }
+    kill() {
+      [[ -d "$OWNED_FRONTEND_DIST" ]] || echo premature
+      case "$1" in
+        -0)
+          if (( forced < 0 )); then return 0; fi
+          if (( ticks == forced )); then echo exiting; return 0; fi
+          echo exited
+          return 1 ;;
+        -9) (( ticks > 0 )) || echo premature; forced=$ticks; echo "KILL $2" ;;
+        *) echo "TERM $1" ;;
+      esac
+    }
+    cleanup_owned_stack
+  `], { cwd: REPOSITORY_ROOT, encoding: 'utf8', timeout: 5000, env: {
+    PATH: process.env.PATH, E2E_WORK_DIR: root, DAEMON_ENV_NAME: 'fixture', BACKEND_JAR: 'fixture',
+  } })
+  assert.equal(result.status, 0, result.stderr)
+  assert.deepEqual(result.stdout.trim().split('\n'), ['TERM 123', 'KILL 123', 'exiting', 'exited'])
+  assert.equal(existsSync(path.join(root, 'build')), false)
 })
 
 test('UI build remains available if the preview has not exited', t => {
