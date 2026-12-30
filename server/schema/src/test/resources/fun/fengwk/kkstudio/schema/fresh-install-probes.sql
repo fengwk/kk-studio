@@ -129,8 +129,13 @@ from (values
 left join pg_index i on i.indexrelid = to_regclass('public.' || expected.index_name)
     and i.indrelid = expected.table_id;
 
--- Cached ranges could let an admission observe a watermark above a future revocation.
-values ('authorization epochs are issued in order without cycling',
+values ('no legacy business columns', not exists (
+    select from information_schema.columns where table_schema='public' and (
+        (column_name='authorization_epoch' and table_name<>'user_account') or
+        (table_name,column_name) in (('agent','use_project_skills'),('agent','allow_delegation'),
+            ('space','default_for_user_id'),('space','archived_at'),('space_member','role'),
+            ('space_folder','kind'),('space_session','group_id'),('workbench_tab','last_opened_at')))));
+values ('account disable sequence is ordered without cycling',
     (select seqcache = 1 and seqincrement = 1 and not seqcycle
      from pg_sequence where seqrelid = 'account_disable_sequence'::regclass));
 
@@ -292,50 +297,45 @@ values ('agent cannot reference itself as subagent',
       values(30,30,1)$$,
     '23514');
 
--- Skills belong to one owner; names are exact and only checked when the whole update is complete.
+-- Environment/package and Environment/MCP owner equality is enforced by the service,
+-- not by the two independent foreign keys on each binding.
 insert into storage_blob(id,sha256,size_bytes,media_type,ref_count)
     values(700,repeat('7',64),1,'application/zip',1);
-insert into skill_repository(id,owner_user_id,repository,branch,commit_id) values
-    (701,1,'https://git.invalid/a','main',repeat('a',40)),
-    (702,2,'https://git.invalid/a','main',repeat('a',40));
-insert into skill(id,owner_user_id,repository_id,path,name,description,blob_id) values
-    (710,1,701,'a','review','a',700),
-    (711,1,701,'b','Review','b',700),
-    (712,2,702,'a','review','a',700);
-values ('a repository is added once per owner',
-    $$insert into skill_repository(id,owner_user_id,repository,branch,commit_id)
-      values(703,1,'https://git.invalid/a','dev',repeat('b',40))$$,
-    '23505','uk_skill_repository_owner_repository');
-values ('a skill repository must have the same owner',
-    $$insert into skill(id,owner_user_id,repository_id,path,name,description,blob_id)
-      values(713,1,702,'c','c','c',700)$$,
-    '23503','fk_skill_repository');
-values ('a skill name is unique within its owner',
-    $$update skill set name='review' where id=711$$,
-    '23505','uk_skill_owner_name');
-update skill set name='Review' where id=710;
-update skill set name='review' where id=711;
+insert into skill_package(id,owner_user_id,name,repository,branch,commit_id,blob_id) values
+    (701,1,'review','https://git.invalid/a','main',repeat('a',40),700),
+    (702,2,'review','https://git.invalid/a','main',repeat('a',40),700),
+    (703,1,'Review','https://git.invalid/b','dev',repeat('b',64),700);
+values ('default package includes all skills', (select include_patterns=array['*'] from skill_package where id=701));
+values ('one package per owner and repository',
+    $$update skill_package set repository='https://git.invalid/a' where id=703$$,
+    '23505','skill_package_owner_user_id_repository_key'),
+    ('exact package name unique within owner', $$update skill_package set name='review' where id=703$$,
+    '23505','skill_package_owner_user_id_name_key'),
+    ('package keeps its blob', $$delete from storage_blob where id=700$$,'23503','skill_package_blob_id_fkey');
+values ('reserved package name', $$update skill_package set name='builtin' where id=701$$,'23514'),
+    ('fixed commit', $$update skill_package set commit_id='main' where id=701$$,'23514'),
+    ('package variables object', $$update skill_package set env='[]' where id=701$$,'23514'),
+    ('patterns nonempty', $$update skill_package set include_patterns='{}' where id=701$$,'23514'),
+    ('patterns reject null', $$update skill_package set include_patterns=array['*',null] where id=701$$,'23514'),
+    ('patterns bounded', $$update skill_package set include_patterns=array_fill('*'::text,array[129]) where id=701$$,'23514');
+insert into mcp_server(id,owner_user_id,name,config) values (710,1,'a','{}'),(711,1,'b','{}'),(712,2,'a','{}');
+values ('MCP config object', $$update mcp_server set config='[]' where id=710$$,'23514'),
+    ('MCP name unique within owner', $$update mcp_server set name='a' where id=711$$,'23505');
+insert into environment(id,owner_user_id,name,config) values(45,1,'package-host','{}');
+insert into environment_skill_package(environment_id,skill_package_id,position) values(45,701,0),(45,703,1);
+insert into environment_mcp_server(environment_id,mcp_server_id,position) values(45,710,0),(45,711,1);
+values ('package positions distinct', $$update environment_skill_package set position=0 where skill_package_id=703$$,'23505'),
+    ('MCP positions distinct', $$update environment_mcp_server set position=0 where mcp_server_id=711$$,'23505'),
+    ('package installed once', $$insert into environment_skill_package(environment_id,skill_package_id,position) values(45,701,2)$$,'23505'),
+    ('MCP installed once', $$insert into environment_mcp_server(environment_id,mcp_server_id,position) values(45,710,2)$$,'23505'),
+    ('installed package retained', $$delete from skill_package where id=701$$,'23503'),
+    ('installed MCP retained', $$delete from mcp_server where id=710$$,'23503');
+update environment_skill_package set position=1 where skill_package_id=701;
+update environment_skill_package set position=0 where skill_package_id=703;
 set constraints all immediate;
 set constraints all deferred;
-values ('a skill keeps its blob',
-    $$delete from storage_blob where id=700$$,'23503','fk_skill_blob');
-insert into agent(id,owner_user_id,name,driver,default_model_id)
-    values(714,1,'skill-user','builtin',20);
-insert into agent_skill(agent_id,skill_id,owner_user_id,position)
-    values(714,710,1,0);
-values ('an Agent cannot use a skill of another owner',
-    $$insert into agent_skill(agent_id,skill_id,owner_user_id,position)
-      values(714,712,1,1)$$,
-    '23503','fk_agent_skill_skill');
-values ('Agent skill positions are distinct',
-    $$insert into agent_skill(agent_id,skill_id,owner_user_id,position)
-      values(714,711,1,0)$$,
-    '23505','uk_agent_skill_position');
-values ('a referenced skill cannot be deleted',
-    $$delete from skill where id=710$$,'23503','fk_agent_skill_skill');
-delete from agent where id=714;
-values ('deleting an Agent clears its skills',
-    not exists(select from agent_skill where agent_id=714));
+values ('deferred package swap', (select array_agg(skill_package_id order by position)=array[703,701]::bigint[]
+    from environment_skill_package where environment_id=45));
 
 values ('environment daemon config must be object',
     $$insert into environment(id,owner_user_id,name,config)
@@ -365,90 +365,90 @@ values ('plugin auth attempt expires after creation',
       values(2,'probe.plugin.two',repeat('c',64),1,'CN',now(),now())$$,
     '23514','ck_plugin_auth_attempt_expiry_order');
 
--- A shared asset is valid only when its owner is the member recorded as sharer.
-insert into space(id,title,default_for_user_id) values(50,'Probe space',1);
-insert into space(id,title) values(52,'Second space');
-insert into space_member(space_id,user_id,role) values
-    (50,1,'OWNER'), (50,2,'MEMBER'),
-    (52,2,'OWNER');
-insert into space_folder(id,space_id,kind,name) values
-    (65,50,'ROOT','root'), (66,50,'TRASH','trash'),
-    (70,52,'ROOT','root'), (71,52,'TRASH','trash');
-values ('cannot add second trash',
-    $$insert into space_folder(id,space_id,kind,name)
-      values(67,50,'TRASH','other trash')$$,
-    '23505', 'uk_space_folder_position');
-values ('normal groups require a parent',
-    $$insert into space_folder(id,space_id,name,position)
-      values(67,50,'orphan',0)$$,
-    '23514', 'ck_space_folder_kind');
-values ('default space cannot be archived',
-    $$update space set archived_at=now() where id=50$$,
-    '23514', 'ck_space_default_active');
-values ('user can have only one default space',
-    $$insert into space(id,title,default_for_user_id)
-      values(51,'Duplicate default',1)$$,
-    '23505', 'uk_space_default_user');
-insert into space_environment(space_id,environment_id,shared_by_user_id)
-    values(50,40,1);
-insert into space_agent(space_id,agent_id,shared_by_user_id)
-    values(50,30,1);
-values ('environment share must be by asset owner',
-    $$insert into space_environment(space_id,environment_id,shared_by_user_id)
-      values(50,41,1)$$,
-    '23503', 'fk_space_environment_owner_asset');
-values ('agent share must be by asset owner',
-    $$insert into space_agent(space_id,agent_id,shared_by_user_id)
-      values(50,32,1)$$,
-    '23503', 'fk_space_agent_owner_asset');
-values ('nonmember cannot share asset in another space',
-    $$insert into space_environment(space_id,environment_id,shared_by_user_id)
-      values(52,40,1)$$,
-    '23503', 'fk_space_environment_member');
-insert into space_environment(space_id,environment_id,shared_by_user_id)
-    values(50,41,2);
-insert into space_agent(space_id,agent_id,shared_by_user_id)
-    values(50,32,2);
+-- The service authenticates the grantor as owner, prevents self-sharing and
+-- re-grants, normalizes duplicates and intersects permissions at execution.
+insert into agent(id,owner_user_id,name,driver,default_model_id) values(714,1,'shared','builtin',20);
+insert into agent_share(agent_id,user_id) values(30,2),(714,2);
+insert into environment_share(environment_id,user_id) values(40,2),(45,2);
+values ('agent defaults to READ', (select cli_permissions=array['READ'] from agent where id=714)),
+    ('share defaults to READ', (select cli_permissions=array['READ'] from agent_share where agent_id=714));
+values ('unique agent grant', $$insert into agent_share(agent_id,user_id) values(30,2)$$,'23505'),
+    ('unique environment grant', $$insert into environment_share(environment_id,user_id) values(40,2)$$,'23505'),
+    ('agent recipient exists', $$update agent_share set user_id=99 where agent_id=714$$,'23503'),
+    ('environment recipient exists', $$update environment_share set user_id=99 where environment_id=45$$,'23503');
+select target || ' permissions: ' || reason,
+    format('update %I set cli_permissions=%s where %I=714',target,expr,key_column), state
+from (values ('agent','id'),('agent_share','agent_id')) t(target,key_column)
+cross join (values ('null array','null','23502'), ('null element','array[''READ'',null]','23514'),
+    ('unknown','array[''ADMIN'']','23514'), ('case sensitive','array[''read'']','23514'),
+    ('over eight','array_fill(''READ''::text,array[9])','23514')) p(reason,expr,state);
+update agent set cli_permissions='{READ,COLLABORATE,ORGANIZE,MANAGE_AGENT,MANAGE_SCHEDULE,MANAGE_RESOURCE,SHARE,DELETE}' where id=714;
+update agent_share set cli_permissions=(select cli_permissions from agent where id=714) where agent_id=714;
+update agent_share set cli_permissions='{}' where agent_id=714;
+update agent set cli_permissions='{}' where id=714;
+delete from agent where id=714;
+delete from environment where id=45;
+values ('asset deletion clears its grants and installations only',
+    not exists(select from agent_share where agent_id=714) and
+    not exists(select from environment_share where environment_id=45) and
+    not exists(select from environment_skill_package where environment_id=45) and
+    not exists(select from environment_mcp_server where environment_id=45) and
+    (select count(*)=2 from skill_package where id in (701,703)) and
+    (select count(*)=2 from mcp_server where id in (710,711)));
 
-insert into space_folder(id,space_id,parent_group_id,name,position) values
-    (60,50,65,'root-a',0),
-    (61,50,65,'root-b',1),
-    (62,50,60,'child',0);
-values ('deferred group sibling position rejects duplicate',
-    $$insert into space_folder(id,space_id,parent_group_id,name,position)
-      values(64,50,65,'duplicate-position',0)$$,
-    '23505', 'uk_space_folder_position');
-values ('group parent must be in same space',
-    $$insert into space_folder(id,space_id,parent_group_id,name,position)
-      values(63,50,70,'orphan',0)$$,
-    '23503', 'fk_space_folder_parent');
+insert into space(id,title,owner_user_id) values(50,'Probe space',1),(51,'Transfer',1),(52,'Second space',2);
+insert into space_member(space_id,user_id) values(50,1),(50,2),(51,1),(51,2),(52,2);
+set constraints all immediate;
+set constraints all deferred;
+values ('owner must join this space', $$update space set owner_user_id=1 where id=52$$,'23503','fk_space_owner'),
+    ('owner cannot leave', $$delete from space_member where space_id=51 and user_id=1$$,'23503','fk_space_owner'),
+    ('missing first membership', $$insert into space(id,title,owner_user_id) values(53,'orphan',1)$$,'23503','fk_space_owner');
+update space set owner_user_id=2 where id=51;
+delete from space_member where space_id=51 and user_id=1;
+set constraints all immediate;
+delete from space where id=51;
+values ('empty space deletion cascades only its members', not exists(select from space_member where space_id=51)
+    and (select count(*)=3 from space_member where space_id in (50,52)));
+set constraints all deferred;
+
+insert into space_folder(id,space_id,parent_id,name,position) values
+    (60,50,null,'root-a',0),(61,50,null,'root-b',1),(62,50,60,'child',0),(70,52,null,'other',0);
+values ('root positions distinct', $$update space_folder set position=0 where id=61$$,
+        '23505','space_folder_space_id_parent_id_position_key'),
+    ('child positions distinct', $$update space_folder set parent_id=60,position=0 where id=61$$,
+        '23505','space_folder_space_id_parent_id_position_key'),
+    ('parent in same space', $$update space_folder set parent_id=70 where id=61$$,
+        '23503','space_folder_space_id_parent_id_fkey'),
+    ('child blocks deletion', $$delete from space_folder where id=60$$,'23503','space_folder_space_id_parent_id_fkey'),
+    ('folder blocks space deletion', $$delete from space where id=52$$,'23503','space_folder_space_id_fkey');
+values ('folder cannot parent itself', $$update space_folder set parent_id=61 where id=61$$,'23514');
 set constraints all deferred;
 update space_folder set position = 1 where id = 60;
 update space_folder set position = 0 where id = 61;
 set constraints all immediate;
-values ('group sibling positions swap under ROOT',
+values ('folder sibling positions swap at root',
     (select count(*) = 2
         and bool_and(position = case when id=60 then 1 else 0 end)
-     from space_folder where space_id=50 and parent_group_id=65));
+     from space_folder where space_id=50 and parent_id is null));
 
 insert into harness_session(id,title,created_at) values
     (70,'Session A',now()),(75,'Borrowed environment',now()),
     (72,'Session B',now()),(73,'Root session',now()),
     (74,'Spare session',now()),(76,'Session in second space',now());
-insert into space_session(workspace_mode, space_id,group_id,position,session_id,created_by_user_id,
+insert into space_session(workspace_mode, space_id,folder_id,position,session_id,created_by_user_id,
     environment_id,cwd) values
     ('EXISTING',50,60,0,70,1,40,'/work/a'),
     ('EXISTING',50,60,1,72,1,40,'/work/b'),
-    ('EXISTING',50,65,0,73,1,40,'/work'),
-    ('EXISTING',50,65,1,75,2,40,'/borrowed'),
+    ('EXISTING',50,null,0,73,1,40,'/work'),
+    ('EXISTING',50,null,1,75,2,40,'/borrowed'),
     ('EXISTING',52,70,0,76,2,41,'/other');
 values ('deferred session position rejects duplicate',
-    $$insert into space_session(workspace_mode, space_id,group_id,position,session_id,created_by_user_id,environment_id,cwd)
+    $$insert into space_session(workspace_mode, space_id,folder_id,position,session_id,created_by_user_id,environment_id,cwd)
       values('EXISTING',50,60,0,74,1,40,'/work')$$,
     '23505', 'uk_space_session_position');
 values ('placement requires a session',
-    $$insert into space_session(workspace_mode, space_id,group_id,position,created_by_user_id,environment_id,cwd)
-      values('EXISTING',50,65,2,1,40,'/work')$$,
+    $$insert into space_session(workspace_mode, space_id,folder_id,position,created_by_user_id,environment_id,cwd)
+      values('EXISTING',50,null,2,1,40,'/work')$$,
     '23502');
 values ('session requires environment',
     $$update space_session set environment_id=null where session_id=70$$,
@@ -464,38 +464,37 @@ values ('session rejects blank cwd',
     $$update space_session set cwd=' ' where session_id=70$$,
     '23514', 'ck_space_session_cwd');
 values ('session can only belong to one space',
-    $$insert into space_session(workspace_mode, space_id,group_id,position,session_id,created_by_user_id,environment_id,cwd)
-      values('EXISTING',52,70,0,70,2,41,'/other')$$,
+    $$insert into space_session(workspace_mode, space_id,folder_id,position,session_id,created_by_user_id,environment_id,cwd)
+      values('EXISTING',52,70,1,70,2,41,'/other')$$,
     '23505', 'pk_space_session');
 values ('root session position rejects duplicate',
-    $$insert into space_session(workspace_mode, space_id,group_id,position,session_id,created_by_user_id,environment_id,cwd)
-      values('EXISTING',50,65,0,74,1,40,'/work')$$,
+    $$insert into space_session(workspace_mode, space_id,folder_id,position,session_id,created_by_user_id,environment_id,cwd)
+      values('EXISTING',50,null,0,74,1,40,'/work')$$,
     '23505', 'uk_space_session_position');
-values ('session group must be in same space',
-    $$insert into space_session(workspace_mode, space_id,group_id,position,session_id,created_by_user_id,environment_id,cwd)
+values ('session folder must be in same space',
+    $$insert into space_session(workspace_mode, space_id,folder_id,position,session_id,created_by_user_id,environment_id,cwd)
       values('EXISTING',50,70,2,74,1,40,'/work')$$,
-    '23503', 'fk_space_session_group');
+    '23503', 'fk_space_session_folder');
 set constraints all deferred;
 update space_session set position = 1 where session_id = 70;
 update space_session set position = 0 where session_id = 72;
 update space_session set position = 1 where session_id = 73;
 update space_session set position = 0 where session_id = 75;
 set constraints all immediate;
-values ('group session positions swap together',
+values ('folder session positions swap together',
     (select count(*) = 2 and bool_and(position = case when session_id = 70 then 1 else 0 end)
-     from space_session where space_id=50 and group_id=60));
+     from space_session where space_id=50 and folder_id=60));
 values ('root session positions swap',
     (select count(*) = 2 and bool_and(position = case when session_id = 75 then 0 else 1 end)
-     from space_session where space_id=50 and group_id=65));
-values ('session group is required',
-    $$update space_session set group_id=null where session_id=73$$,
-    '23502');
+     from space_session where space_id=50 and folder_id is null));
+values ('placed session blocks folder deletion', $$delete from space_folder where id=70$$,
+    '23503','fk_space_session_folder');
 values ('space member can borrow a shared owner environment',
     exists (select from space_session i
       join space_member m on (m.space_id,m.user_id) = (i.space_id,i.created_by_user_id)
-      join space_environment s on (s.space_id,s.environment_id) = (i.space_id,i.environment_id)
-      where i.session_id=75 and m.user_id=2
-        and s.shared_by_user_id=1));
+      join environment_share s on (s.user_id,s.environment_id) = (m.user_id,i.environment_id)
+      join environment e on e.id=s.environment_id
+      where i.session_id=75 and m.user_id=2 and e.owner_user_id=1));
 values ('referenced environment cannot be deleted',
     $$delete from environment where id=40$$,
     '23503', 'fk_space_session_environment');
@@ -524,7 +523,7 @@ values ('non-compaction thread rejects max output tokens',
     '23514', 'ck_harness_thread_max_output_tokens');
 
 insert into harness_session(id,title,created_at) values(901,'Managed session',now());
-insert into space_session(space_id,group_id,position,session_id,created_by_user_id,
+insert into space_session(space_id,folder_id,position,session_id,created_by_user_id,
     environment_id,cwd,workspace_mode)
     values(50,60,2,901,1,40,null,'MANAGED');
 values ('managed session rejects cwd',
@@ -589,125 +588,100 @@ values ('thread workspace rejects cross-session thread',
     $$insert into space_thread_workspace(session_id,thread_id,cwd,initial_commit)
       values(901,81,'/managed/other',repeat('c',40))$$,
     '23503', 'fk_space_thread_workspace_thread');
-delete from harness_thread where id=903;
-values ('thread workspace follows thread deletion',
-    not exists(select 1 from space_thread_workspace where session_id=901));
-insert into schedule_creation(schedule_id,actor_user_id,space_id,request_key,request_hash)
-    values(90,1,50,:uuid(91),repeat('d',64)),
-          (94,2,50,:uuid(91),repeat('2',64)),
-          (95,1,50,:uuid(92),repeat('3',64));
-values ('schedule creation keys are unique per actor and space',
-    $$insert into schedule_creation(schedule_id,actor_user_id,space_id,request_key,request_hash)
-      values(96,1,50,:uuid(91),repeat('4',64))$$,
-    '23505', 'uk_schedule_creation_request');
-insert into schedule(space_id,id,title,message,enabled,trigger,time_zone,owner_user_id,
-    target_kind,group_id,agent_id,environment_id,workspace_mode,cwd)
-    values(50,90,'new session','hello',true,'{}','UTC',
-        1,'NEW_SESSION',60,30,40,'EXISTING','/work');
-insert into schedule(space_id,id,title,message,enabled,trigger,time_zone,owner_user_id,
-    target_kind,agent_id,session_id,thread_id)
-    values(50,94,'continue session','continue',true,'{}','UTC',
-        2,'CONTINUE',30,70,81);
-insert into schedule(space_id,id,title,message,enabled,trigger,time_zone,
-    owner_user_id,target_kind,agent_id,session_id,thread_id)
-    values(50,95,'branch session','branch',true,'{}','UTC',
-        1,'BRANCH',30,70,81);
-update schedule set group_id = null where id = 90;
+-- The service checks space access and ownership of Agent and effective Environment
+-- against schedule_creation.owner_user_id, including for existing branch targets.
+insert into schedule_creation(schedule_id,owner_user_id,request_key,request_hash)
+    values(90,1,:uuid(91),repeat('d',64)),(92,2,:uuid(91),repeat('2',64)),
+          (94,1,:uuid(94),repeat('4',64)),(95,1,:uuid(95),repeat('5',64));
+values ('schedule creation keys unique per owner',
+    $$insert into schedule_creation(schedule_id,owner_user_id,request_key,request_hash)
+      values(96,1,:uuid(91),repeat('4',64))$$,
+    '23505','schedule_creation_owner_user_id_request_key_key');
+insert into schedule(id,title,message,enabled,trigger,time_zone,target_kind,folder_id,agent_id,environment_id,workspace_mode,cwd)
+    values(90,'new session','hello',true,'{}','UTC','NEW_SESSION',61,30,40,'EXISTING','/work');
+insert into schedule(id,title,message,enabled,trigger,time_zone,target_kind,root_space_id,agent_id,environment_id,workspace_mode)
+    values(92,'managed','hello',true,'{}','UTC','NEW_SESSION',50,32,44,'MANAGED');
+insert into schedule(id,title,message,enabled,trigger,time_zone,target_kind,agent_id,session_id,thread_id)
+    values(94,'continue session','continue',true,'{}','UTC','CONTINUE',30,901,903),
+          (95,'branch session','branch',true,'{}','UTC','BRANCH',30,70,81);
+values ('folder and root mutually exclusive across spaces', $$update schedule set root_space_id=52 where id=90$$,'23514','schedule_check1'),
+    ('enabled requires target', $$update schedule set folder_id=null where id=90$$,'23514','schedule_check1'),
+    ('root must exist', $$update schedule set root_space_id=99 where id=92$$,'23503','schedule_root_space_id_fkey'),
+    ('folder must exist', $$update schedule set folder_id=99 where id=90$$,'23503','schedule_folder_id_fkey'),
+    ('folder cannot disappear while referenced', $$delete from space_folder where id=61$$,'23503','schedule_folder_id_fkey');
+update schedule set enabled=false,folder_id=null where id=90;
+delete from space_folder where id=61;
+values ('no implicit root after folder deletion', $$update schedule set enabled=true where id=90$$,'23514','schedule_check1');
+update schedule set root_space_id=50,enabled=true where id=90;
 values ('NEW_SESSION excludes source session and thread',
-    $$update schedule set session_id=70, thread_id=81
-      where id=90$$, '23514', 'ck_schedule_target');
+    $$update schedule set root_space_id=null,session_id=70,thread_id=81 where id=90$$,'23514','schedule_check2');
 values ('CONTINUE requires a source thread',
-    $$update schedule set thread_id=null where id=94$$,
-    '23514', 'ck_schedule_target');
+    $$update schedule set enabled=false,thread_id=null where id=94$$,'23514','schedule_check');
 values ('CONTINUE cannot override session binding',
     $$update schedule set environment_id=40, cwd='/work/a'
-      where id=94$$, '23514', 'ck_schedule_target');
+      where id=94$$, '23514', 'schedule_check2');
 values ('BRANCH requires a source session',
-    $$update schedule set session_id=null where id=95$$,
-    '23514', 'ck_schedule_target');
+    $$update schedule set session_id=null where id=95$$,'23514','schedule_check');
 values ('schedule trigger must be an object',
     $$update schedule set trigger='[]'::jsonb where id=90$$,
-    '23514', 'ck_schedule_trigger_object');
+    '23514', 'schedule_trigger_check');
 values ('schedule time zone must not be blank',
     $$update schedule set time_zone='   ' where id=90$$,
-    '23514', 'ck_schedule_time_zone_nonblank');
-values ('schedule requires an agent',
-    $$insert into schedule(space_id,id,title,message,enabled,trigger,time_zone,
-      owner_user_id,target_kind,environment_id,cwd)
-      values(50,91,'bad','hello',true,'{}','UTC',
-        1,'NEW_SESSION',40,'/work')$$,
-    '23502');
-values ('NEW_SESSION target requires environment and cwd',
-    $$insert into schedule(space_id,id,title,message,enabled,trigger,time_zone,
-      owner_user_id,target_kind,agent_id)
-      values(50,92,'bad','hello',true,'{}','UTC',
-        1,'NEW_SESSION',30)$$,
-    '23514', 'ck_schedule_target');
-values ('NEW_SESSION requires explicit workspace mode',
-    $$insert into schedule(space_id,id,title,message,enabled,trigger,time_zone,
-      owner_user_id,target_kind,agent_id,environment_id,cwd)
-      values(50,92,'bad','hello',true,'{}','UTC',
-        1,'NEW_SESSION',30,40,'/work')$$,
-    '23514', 'ck_schedule_target');
-values ('MANAGED NEW_SESSION rejects a user directory',
-    $$insert into schedule(space_id,id,title,message,enabled,trigger,time_zone,
-      owner_user_id,target_kind,agent_id,environment_id,workspace_mode,cwd)
-      values(50,92,'bad','hello',true,'{}','UTC',
-        1,'NEW_SESSION',30,40,'MANAGED','/work')$$,
-    '23514', 'ck_schedule_target');
-insert into schedule(space_id,id,title,message,enabled,trigger,time_zone,
-    owner_user_id,target_kind,agent_id,environment_id,workspace_mode,cwd)
-    values(50,92,'managed new session','hello',true,'{}','UTC',
-        1,'NEW_SESSION',30,40,'MANAGED',null);
-values ('CONTINUE rejects an explicit workspace mode',
-    $$update schedule set workspace_mode='EXISTING' where id=94$$,
-    '23514', 'ck_schedule_target');
-values ('BRANCH rejects a workspace mode and directory',
-    $$update schedule set workspace_mode='MANAGED', cwd=null
-      where id=95$$, '23514', 'ck_schedule_target');
-delete from schedule where id=92;
-values ('schedule group must be in same space',
-    $$insert into schedule(space_id,id,title,message,enabled,trigger,time_zone,
-      owner_user_id,target_kind,group_id,agent_id,environment_id,workspace_mode,cwd)
-      values(50,93,'bad','hello',true,'{}','UTC',
-        1,'NEW_SESSION',70,30,40,'EXISTING','/work')$$,
-    '23503', 'fk_schedule_group');
-values ('BRANCH excludes environment, cwd, mode, and group',
-    $$insert into schedule(space_id,id,title,message,enabled,trigger,time_zone,
-      owner_user_id,target_kind,group_id,agent_id,environment_id,workspace_mode,cwd,
-      session_id,thread_id)
-      values(50,96,'bad branch','branch',true,'{}','UTC',
-        1,'BRANCH',60,30,40,
-        'MANAGED','/work',70,81)$$,
-    '23514', 'ck_schedule_target');
-values ('schedule session must be placed in the same space',
-    $$insert into schedule(space_id,id,title,message,enabled,trigger,time_zone,
-      owner_user_id,target_kind,agent_id,session_id,thread_id)
-      values(50,97,'wrong space','continue',true,'{}','UTC',
-        1,'CONTINUE',30,76,87)$$,
-    '23503', 'fk_schedule_session_placement');
+    '23514', 'schedule_time_zone_check');
+values ('schedule requires an agent', $$update schedule set agent_id=null where id=90$$,'23502');
+values ('NEW_SESSION requires environment', $$update schedule set environment_id=null where id=90$$,'23514','schedule_check2'),
+    ('EXISTING requires cwd', $$update schedule set cwd=null where id=90$$,'23514','schedule_check2'),
+    ('NEW_SESSION requires mode', $$update schedule set workspace_mode=null where id=90$$,'23514','schedule_check2'),
+    ('MANAGED excludes cwd', $$update schedule set cwd='/work' where id=92$$,'23514','schedule_check2'),
+    ('CONTINUE excludes mode', $$update schedule set workspace_mode='EXISTING' where id=94$$,'23514','schedule_check2'),
+    ('BRANCH excludes mode', $$update schedule set workspace_mode='MANAGED' where id=95$$,'23514','schedule_check2'),
+    ('BRANCH excludes cwd', $$update schedule set cwd='/work' where id=95$$,'23514','schedule_check2'),
+    ('BRANCH excludes environment', $$update schedule set environment_id=40 where id=95$$,'23514','schedule_check2'),
+    ('BRANCH excludes folder', $$update schedule set session_id=null,thread_id=null,folder_id=60 where id=95$$,'23514','schedule_check2');
 values ('Entry turn path count must be nonnegative',
     $$update harness_entry set path_turn_count = -1 where id = 80$$,
     '23514', 'ck_harness_entry_path_counts_nonnegative');
 values ('Entry tool path count must be nonnegative',
     $$update harness_entry set path_tool_call_count = -1 where id = 80$$,
     '23514', 'ck_harness_entry_path_counts_nonnegative');
-values ('schedule thread must belong to its target session',
-    $$insert into schedule(space_id,id,title,message,enabled,trigger,time_zone,
-      owner_user_id,target_kind,agent_id,session_id,thread_id)
-      values(50,98,'wrong session','continue',true,'{}','UTC',
-        1,'CONTINUE',30,70,87)$$,
-    '23503', 'fk_schedule_thread');
-
-update schedule set enabled=false where id=94;
+values ('schedule thread cannot cross spaces', $$update schedule set thread_id=87 where id=95$$,
+    '23503','schedule_session_id_thread_id_fkey'),
+    ('schedule blocks branch deletion', $$delete from harness_thread where id=903$$,
+    '23503','schedule_session_id_thread_id_fkey'),
+    ('schedule blocks placement removal', $$delete from space_session where session_id=70$$,
+    '23503','schedule_session_id_fkey');
+insert into schedule_run(id,schedule_id,occurrence_key,scheduled_at,outcome,output_thread_id)
+    values(96,94,'first',now(),'SUBMITTED',903);
+values ('occurrence unique per schedule',
+    $$insert into schedule_run(id,schedule_id,occurrence_key,scheduled_at,outcome) values(97,94,'first',now(),'SKIPPED')$$,'23505');
+update schedule set enabled=false,session_id=null,thread_id=null where id=94;
+values ('cannot resume without branch', $$update schedule set enabled=true where id=94$$,'23514','schedule_check1');
+insert into space_workspace_cleanup(thread_id,session_id,environment_id,cwd,last_session)
+    select thread_id,session_id,40,cwd,true from space_thread_workspace where thread_id=903;
+delete from harness_thread where id=903;
+values ('thread workspace follows thread deletion', not exists(select from space_thread_workspace where session_id=901)),
+    ('cleanup survives branch deletion', exists(select from space_workspace_cleanup where thread_id=903 and last_session)),
+    ('run survives with cleared output', (select output_thread_id is null from schedule_run where id=96));
+delete from schedule where id=94;
+values ('schedule removal clears runs but preserves receipt', not exists(select from schedule_run where id=96)
+    and exists(select from schedule_creation where schedule_id=94));
+update schedule set enabled=false where id=92;
 delete from space_member where space_id=50 and user_id=2;
-values ('removing sharer cascades only their shares',
-    (select array_agg(environment_id) = array[40]::bigint[]
-     from space_environment where space_id=50) and
-    (select array_agg(agent_id) = array[30]::bigint[]
-     from space_agent where space_id=50));
-values ('paused schedule retains creator after membership removal',
-    (select owner_user_id=2 and not enabled from schedule where id=94));
+values ('membership removal preserves direct grants', exists(select from agent_share where agent_id=30 and user_id=2)
+    and exists(select from environment_share where environment_id=40 and user_id=2)),
+    ('paused schedule retains creator after membership removal',
+    (select c.owner_user_id=2 and not s.enabled from schedule s join schedule_creation c on c.schedule_id=s.id where s.id=92));
+
+set constraints all deferred;
+insert into workbench_tab(id,user_id,position,layout) values(1,1,0,'{}'),(2,1,1,'{}'),(3,2,0,'{}');
+values ('unique tab position per user', $$update workbench_tab set position=0 where id=2$$,'23505'),
+    ('object layout', $$update workbench_tab set layout='[]' where id=2$$,'23514'),
+    ('positive version', $$update workbench_tab set version=0 where id=2$$,'23514'),
+    ('nonblank title', $$update workbench_tab set title=' ' where id=2$$,'23514');
+update workbench_tab set position=1 where id=1;
+update workbench_tab set position=0 where id=2;
+set constraints all immediate;
+values ('user scoped tab swap', (select array_agg(id order by user_id,position)=array[2,1,3]::bigint[] from workbench_tab));
 
 -- BLOB uploads and independently expiring host receipts.
 insert into storage_upload(id,candidate_blob_id,filename,declared_media_type,declared_size_bytes,declared_sha256)
@@ -743,6 +717,9 @@ insert into harness_thread(id,session_id,parent_thread_id,head_entry_id,request_
     root_thread_id,yolo_enabled_by_user_id,kind,max_output_tokens,execution_control,next_command_sequence,version,created_at,updated_at)
 values(113,109,null,112,repeat('c',64),'temp-target',
     113,null,'USER',null,'RUNNABLE',1,0,now(),now());
+values ('schedule cannot reference an unplaced session',
+    $$update schedule set session_id=109,thread_id=113 where id=95$$,'23503','schedule_session_id_fkey');
+-- TEMP receipts do not require placement. The service verifies their space scope.
 insert into temp_upload(id,managed_entry_id,owner_user_id,space_id,target_session_id,target_thread_id,environment_id,cwd,filename,declared_media_type,size_bytes,sha256,expires_at)
 values(110,:uuid(510),1,50,109,113,40,'/work','x','text/plain',0,repeat('d',64),now()+interval '1 hour');
 insert into temp_upload(id,managed_entry_id,owner_user_id,space_id,creation_key_hash,consumed_session_id,consumed_thread_id,consumed_at,environment_id,cwd,filename,declared_media_type,size_bytes,sha256,expires_at)
@@ -798,9 +775,9 @@ insert into harness_entry(id,session_id,parent_entry_id,kind,payload,path_turn_c
           (93,70,92,'TURN_END','{}',2,0,now()),
           (94,70,93,'TURN_START','{"reason":"INPUT"}',3,0,now());
 insert into harness_control_authorization(control_id,session_id,thread_id,actor_id,space_id,agent_id,
-    agent_owner_id,driver_id,delegation_path,authorization_epoch)
-values (9007199254740993,70,81,1,50,30,1,'builtin',array[9007199254740992,9223372036854775807],0),
-       (9007199254740992,70,81,1,50,30,1,'builtin',array[]::bigint[],0);
+    agent_owner_id,driver_id,delegation_path)
+values (9007199254740993,70,81,1,50,30,1,'builtin',array[9007199254740992,9223372036854775807]),
+       (9007199254740992,70,81,1,50,30,1,'builtin',array[]::bigint[]);
 values ('delegation path preserves exact IDs and ordering',
     (select delegation_path = array[9007199254740992,9223372036854775807]
         from harness_control_authorization where control_id=9007199254740993));

@@ -210,6 +210,8 @@ class FreshInstallSchemaContractTest {
               () -> "expected one statement per probe: " + sql);
         }
         assertTrue(checked > 0, "no V1 contract probes ran");
+        // 回滚不会触发提交时的延迟检查，成功写入也必须满足全部约束。
+        statement.execute("set constraints all immediate");
       } finally {
         connection.rollback();
       }
