@@ -28,6 +28,7 @@ export function ChatSpaceTree({
   remove,
   removeDisabled = () => false,
   move,
+  reportDrag,
   selectedId,
   onSelect,
   reveal,
@@ -47,6 +48,7 @@ export function ChatSpaceTree({
   remove: (row: TreeRow) => void
   removeDisabled?: (row: TreeRow) => boolean
   move: (row: TreeRow, drop: TreeDrop) => void
+  reportDrag?: (message: string) => void
   selectedId?: string
   onSelect?: (id: string, userInitiated: boolean) => void
   reveal?: { id: string; token: number } | null
@@ -74,14 +76,33 @@ export function ChatSpaceTree({
   const handledFocusRequestRef = useRef(0)
   const rows = visibleRows(roots, expanded, filter)
   const selected = rows.find(row => row.id === selection) ?? rows[0]
+  const drag = useRef<ReturnType<typeof bindTreeDrag>>(null)
+  const dragActions = useRef<Parameters<typeof bindTreeDrag>[1]>(null)
+  const canDrag = writable && !filter.trim()
   useLayoutEffect(() => {
-    const element = list.current
-    if (!writable || !element || filter.trim()) return
-    return bindTreeDrag(element, {
+    dragActions.current = {
+      lookup: id => index.get(id),
+      peers: row => (row.parentId === null ? roots : index.get(row.parentId)?.children ?? [])
+        .filter(peer => peer.kind === row.kind).map(peer => peer.id),
       resolve: (source, target, y) => resolveTreeDrop(roots, index, source, target, y),
       move: (id, drop) => { const row = index.get(id); if (row) { select(id, true); move(row, drop) } },
+      cancel: reason => reportDrag?.(t(`chatSpace.drag.${reason}`)),
+    }
+    if (canDrag) drag.current?.refresh()
+  })
+  useLayoutEffect(() => {
+    const element = list.current
+    if (!canDrag || !element) return
+    const binding = bindTreeDrag(element, {
+      lookup: id => dragActions.current?.lookup(id),
+      peers: row => dragActions.current?.peers(row) ?? [],
+      resolve: (...args) => dragActions.current?.resolve(...args),
+      move: (...args) => dragActions.current?.move(...args),
+      cancel: reason => dragActions.current?.cancel(reason),
     })
-  }, [filter, index, move, roots, select, writable])
+    drag.current = binding
+    return () => { binding.dispose(); drag.current = null }
+  }, [canDrag])
   useEffect(() => {
     if (!menu) return
     const dismiss = (event: PointerEvent) => {

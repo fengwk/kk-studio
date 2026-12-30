@@ -292,6 +292,84 @@ test('opens an archived space with searchable read-only directory and schedules'
   }
 })
 
+test('keeps a Chinese composition in the directory rename dialog during live updates', async ({ page, context }) => {
+  const state: CollaborationState = {
+    invited: false, shared: false, agentShared: false, agentRequests: [], movedSession: false,
+    emptyDirectory: false, emptyEnvironments: false, snapshotReadFailures: 0, shareFailures: 0, subscribers: [],
+  }
+  await mockAccount(context, { id: OWNER_ID, username: OWNER_USERNAME }, state)
+  await page.goto(`${HARNESS}?space=${SPACE_ID}`)
+  await page.getByRole('treeitem', { name: '/work/research' }).press('F2')
+  const dialog = page.getByRole('dialog', { name: 'Rename /work/research' })
+  const input = dialog.getByRole('textbox', { name: 'Name' })
+  const original = await input.elementHandle()
+  const cdp = await context.newCDPSession(page)
+  const subscriber = state.subscribers.find(item => item.resource.kind === 'chat-space-tree')!
+  const initial = treeSnapshot(state)
+  const publish = (cursor: string, groups: typeof initial.groups, sessions: typeof initial.sessions) => subscriber.send({
+    type: 'event', resource: subscriber.resource, name: 'snapshot', cursor, data: { treeVersion: cursor, groups, sessions },
+  })
+
+  await cdp.send('Input.imeSetComposition', { text: '中文草稿', selectionStart: 1, selectionEnd: 3 })
+  await expect(input).toHaveValue('中文草稿')
+  publish('2', [{ ...initial.groups[0]!, name: 'Updated projects' }], initial.sessions)
+  await expect(page.getByRole('treeitem', { name: 'Updated projects' })).toBeVisible()
+  await expect(input).toBeFocused()
+  expect(await original.evaluate(el => {
+    const input = el as HTMLInputElement
+    return [input === document.activeElement, input.selectionStart, input.selectionEnd]
+  })).toEqual([true, 1, 3])
+  await expect(dialog.getByRole('alert')).toHaveCount(0)
+
+  publish('3', initial.groups, [{ ...initial.sessions[0]!, title: 'Remote title' }])
+  await expect(dialog.getByRole('alert')).toContainText('Remote title')
+  await expect(input).toBeFocused()
+  await cdp.send('Input.insertText', { text: '中文草稿' })
+  await expect(input).toHaveValue('中文草稿')
+  await expect(dialog.getByRole('button', { name: 'Save' })).toBeDisabled()
+  await dialog.getByRole('button', { name: 'Keep my draft' }).click()
+  await expect(dialog.getByRole('button', { name: 'Save' })).toBeEnabled()
+
+  publish('4', initial.groups, [])
+  await expect(dialog.getByRole('alert')).toContainText('You can still copy your draft')
+  await expect(input).not.toBeEditable()
+  await expect(input).toHaveValue('中文草稿')
+  await expect(input).toBeFocused()
+  await expect(dialog.getByRole('button', { name: 'Save' })).toBeDisabled()
+})
+
+test('commits a native directory drag after an unrelated live update', async ({ page, context }) => {
+  const state: CollaborationState = {
+    invited: false, shared: false, agentShared: false, agentRequests: [], movedSession: false,
+    emptyDirectory: false, emptyEnvironments: false, snapshotReadFailures: 0, shareFailures: 0, subscribers: [],
+  }
+  await mockAccount(context, { id: OWNER_ID, username: OWNER_USERNAME }, state)
+  const positionPath = `/api/chat-spaces/${SPACE_ID}/sessions/${SESSION_ID}/position`
+  await page.route(`**${positionPath}`, route => route.fulfill({ json: { treeVersion: '3' } }))
+  await page.goto(`${HARNESS}?space=${SPACE_ID}`)
+  const source = page.getByRole('treeitem', { name: '/work/research' })
+  const box = (await source.boundingBox())!
+  await page.mouse.move(box.x + 35, box.y + box.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(box.x + 50, box.y + box.height / 2, { steps: 4 })
+  const target = page.locator('[data-tree-root-drop]')
+  await expect(target).toBeVisible()
+  const root = (await target.boundingBox())!
+  await page.mouse.move(root.x + 40, root.y + root.height / 2, { steps: 5 })
+  await expect(target).toHaveAttribute('data-tree-drop', 'into')
+
+  const subscriber = state.subscribers.find(item => item.resource.kind === 'chat-space-tree')!
+  const initial = treeSnapshot(state)
+  subscriber.send({ type: 'event', resource: subscriber.resource, name: 'snapshot', cursor: '2', data: {
+    ...initial, treeVersion: '2', groups: [{ ...initial.groups[0]!, name: 'Updated projects' }],
+  } })
+  await expect(page.getByRole('treeitem', { name: 'Updated projects' })).toBeVisible()
+  await expect(target).toHaveAttribute('data-tree-drop', 'into')
+  const request = page.waitForRequest(candidate => candidate.method() === 'PUT' && candidate.url().endsWith(positionPath))
+  await page.mouse.up()
+  expect((await request).postDataJSON()).toEqual({ groupId: null, position: 0, expectedTreeVersion: '2' })
+})
+
 test('opens the archive confirmation and returns focus on Escape', async ({ page, context }) => {
   const state: CollaborationState = { invited: false, shared: false, agentShared: false, agentRequests: [], movedSession: false,
     emptyDirectory: false, emptyEnvironments: false, snapshotReadFailures: 0, shareFailures: 0, subscribers: [] }
