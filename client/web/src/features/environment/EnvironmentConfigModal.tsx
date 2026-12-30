@@ -24,7 +24,7 @@ import { StringTagInput } from '@/shared/ui/controls/StringTagInput'
 import { TextInput } from '@/shared/ui/controls/TextInput'
 import { ConfirmActionModal } from '@/shared/ui/overlays/ConfirmActionModal'
 import { EnvironmentServerFields } from './EnvironmentServerFields'
-import { serverConfig, serverDrafts } from './environment-server-drafts'
+import { refreshServerCredentials, serverConfig, serverDrafts } from './environment-server-drafts'
 import { Dialog } from '@/shared/ui/overlays/Dialog'
 import { useI18n, type InterpolationValues, type TranslationKey } from '@/shared/i18n'
 import { queryKeys } from '@/shared/lib/query-keys'
@@ -97,6 +97,10 @@ export function EnvironmentConfigModal({
   const agentsPathsLabel = t('ai.environment.form.agentsPaths')
   const [concurrency, setConcurrency] = useState(environment?.daemonConfig.localAgent?.maxConcurrentSessions.toString() ?? '')
   const [baseline, setBaseline] = useState(environment)
+  const refreshing = useRef(false)
+  const [reviewFields, setReviewFields] = useState<string[]>([])
+  const [reviewed, setReviewed] = useState(false)
+  const needsReview = reviewFields.length > 0 && !reviewed
   const [confirmMcpChange, setConfirmMcpChange] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [failure, setFailure] = useState<{ field: string } | null>(null)
@@ -175,22 +179,68 @@ export function EnvironmentConfigModal({
     },
   })
 
-  /** 刷新比较基线，不替换用户草稿。 */
   async function refreshVersion() {
-    if (!environment) return
+    if (!baseline || refreshing.current) return
+    refreshing.current = true
     try {
-      const fresh = await environmentService.getEnvironment(environment.id)
+      const fresh = await environmentService.getEnvironment(baseline.id)
+      const conflicts: string[] = []
+      function merge<T>(label: string, before: T, draft: T, latest: T): T {
+        const original = JSON.stringify(before)
+        const local = JSON.stringify(draft)
+        if (local === original) return latest
+        const remote = JSON.stringify(latest)
+        if (remote !== original && remote !== local) conflicts.push(label)
+        return draft
+      }
+
+      const old = baseline.daemonConfig
+      const next = fresh.daemonConfig
+      setNote(merge(t('ai.environment.form.note'), baseline.note ?? '', note.trim(), fresh.note ?? ''))
+      setRelayOnly(merge(t('relay.environment.relayOnly'), baseline.relayOnly, relayOnly, fresh.relayOnly))
+      setBashExecutable(merge(t('ai.environment.form.bashExecutable'), old.bashExecutable ?? '', bashExecutable, next.bashExecutable ?? ''))
+      setProxyUrl(merge(t('ai.environment.form.proxyUrl'), old.proxyUrl ?? '', proxyUrl.trim(), next.proxyUrl ?? ''))
+      setBuiltinAgentsMdPaths(merge(agentsPathsLabel, old.builtinAgentsMdPaths, builtinAgentsMdPaths, next.builtinAgentsMdPaths))
+      setConcurrency(merge(t('ai.environment.form.localConcurrency'), old.localAgent?.maxConcurrentSessions.toString() ?? '',
+        concurrency, next.localAgent?.maxConcurrentSessions.toString() ?? ''))
+
+      // Keep a server's command/endpoint and credential edits together. Row IDs are UI-only.
+      function byName(rows: typeof servers) {
+        return new Map(rows.mcp.map(({ name, ...row }) => [name, { ...row, uid: 0, name }]))
+      }
+      const previous = byName(serverDrafts(old))
+      const current = byName(servers)
+      const incoming = byName(serverDrafts(next))
+      const names = new Set([...current.keys(), ...incoming.keys()])
+      const mcp = [...names].flatMap((name, uid) => {
+        const latest = incoming.get(name)
+        const draft = current.get(name)
+        const serverLabel = `${t('ai.environment.mcp.servers')} ${name}`
+        const label = latest?.savedKeys.length && draft?.type !== latest.type
+          ? t('ai.environment.mcp.reviewRemovedKeys', { server: serverLabel, count: latest.savedKeys.length })
+          : serverLabel
+        const original = previous.get(name)
+        const row = merge(label, original, draft, latest)
+        if (!row) return []
+        const server = row === latest ? row : refreshServerCredentials(original, row, latest)
+        return [{ ...server, uid }]
+      })
+      setServers({ mcp })
+      setReviewFields(conflicts)
+      setReviewed(false)
       setBaseline(fresh)
       setConflict(null)
     } catch (err) {
       setConflict(null)
       setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      refreshing.current = false
     }
   }
 
   function submit(event: React.FormEvent) {
     event.preventDefault()
-    if (saveMutation.isPending) return
+    if (saveMutation.isPending || needsReview || conflict) return
     setError(null)
     setFailure(null)
     if (baseline) {
@@ -295,6 +345,10 @@ export function EnvironmentConfigModal({
             {configurationProblemNotices('mcp')}
           </EnvironmentServerFields>
 
+          {reviewFields.length > 0 && (
+            <Checkbox checked={reviewed} onChange={setReviewed}
+              label={t('ai.environment.form.reviewConflict', { fields: reviewFields.join(', ') })} />
+          )}
           {error ? (
             <p className="field-error" role="alert">
               {error}
@@ -305,7 +359,7 @@ export function EnvironmentConfigModal({
           <Button variant="secondary" onClick={onClose} disabled={saveMutation.isPending}>
             {t('shared.cancel')}
           </Button>
-          <Button type="submit" loading={saveMutation.isPending}>
+          <Button type="submit" disabled={needsReview} loading={saveMutation.isPending}>
             {editing ? t('ai.environment.form.save') : t('ai.environment.form.create')}
           </Button>
         </div>
@@ -328,7 +382,7 @@ export function EnvironmentConfigModal({
       <ConflictPresenter
         className="modal-touch-target"
         conflict={conflict}
-        onClose={() => setConflict(null)}
+        onClose={() => { if (!refreshing.current) setConflict(null) }}
         onRefresh={() => {
           void refreshVersion()
         }}
