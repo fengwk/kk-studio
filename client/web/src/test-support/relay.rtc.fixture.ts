@@ -1,13 +1,13 @@
 // Shared by the production Studio/Chromium interop and distributed probes.
-import manifest from '../../../package.json'
+import manifest from '../../package.json'
 import { createApplicationEventUrl } from '@/platform/app-events/connection'
 import { createApplicationEventMuxChannel } from '@/platform/app-events/channel'
 import { ApplicationEventManager } from '@/platform/app-events/manager'
-import { DaemonConnections, RegrantRequiredError, type DaemonTarget } from './daemon-connections'
-import { ErrorCode } from './frame'
-import { MuxError } from './session'
-import { relayPublicKey } from './relay'
-import { uploadTempFile } from './tempFile'
+import { DaemonConnections, RegrantRequiredError, type DaemonTarget } from '@/platform/mux/daemon-connections'
+import { ErrorCode } from '@/platform/mux/frame'
+import { MuxError } from '@/platform/mux/session'
+import { relayPublicKey } from '@/platform/mux/relay'
+import { uploadTempFile } from '@/platform/mux/tempFile'
 import type { FileGrantIntent } from '@/platform/app-events/protocol'
 
 type UploadIntent = Extract<FileGrantIntent, { mode: 'upload' }>

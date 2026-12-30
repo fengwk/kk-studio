@@ -292,7 +292,6 @@ export default tseslint.config(
     files: ['src/platform/mux/**/*.{ts,tsx}'],
     ignores: [
       'src/platform/mux/**/*.test.{ts,tsx}',
-      'src/platform/mux/**/*.fixture.{ts,tsx}',
       'src/platform/mux/**/__tests__/**',
     ],
     rules: {

@@ -137,7 +137,7 @@ it.skipIf(!process.env.KK_TEMP_INTEROP_PHASE || process.env.KK_TEMP_INTEROP_PHAS
 it.skipIf(process.env.KK_TEMP_INTEROP_PHASE !== 'rtc')('uses scoped grants for relay-first and P2P file transfers', async () => {
   const origin = required('KK_TEMP_INTEROP_ORIGIN')
   const bundle = execFileSync('node_modules/.bin/esbuild', [
-    'src/platform/mux/relay.rtc.fixture.ts', '--bundle', '--platform=browser', '--global-name=RTCProbe',
+    'src/test-support/relay.rtc.fixture.ts', '--bundle', '--platform=browser', '--global-name=RTCProbe',
     '--tsconfig=tsconfig.app.json',
   ], { encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 })
   const browser = await chromium.launch({ channel: 'chromium' })
@@ -158,7 +158,7 @@ it.skipIf(process.env.KK_TEMP_INTEROP_PHASE !== 'rtc')('uses scoped grants for r
       await page.goto(`${origin}/actuator/health`)
       await page.addScriptTag({ content: bundle })
       const result = await page.evaluate(({ mode, intent }) => {
-        const { RTCProbe } = globalThis as typeof globalThis & { RTCProbe: typeof import('./relay.rtc.fixture') }
+        const { RTCProbe } = globalThis as typeof globalThis & { RTCProbe: typeof import('@/test-support/relay.rtc.fixture') }
         return RTCProbe.probeRtc({ ...intent, operationId: crypto.randomUUID() }, mode)
       }, { mode, intent }).catch(error => {
         throw new Error(`${mode}: ${String(error)}; ${socketErrors.join('; ')}`)
