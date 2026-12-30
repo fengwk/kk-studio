@@ -1,13 +1,13 @@
 # Platform 数据模型
 
-按写入职责查找 Platform 管理的 47 张 PostgreSQL 表：先看分层和关键约束，再按表名查字段、类型与默认值。完整约束见 [`V1__schema.sql`](../../../server/schema/src/main/resources/db/migration/V1__schema.sql)。架构检查按表归属限制写入模块，`check.mjs` 核对列清单。
+按写入职责查找 Platform 管理的 50 张 PostgreSQL 表：先看分层和关键约束，再按表名查字段、类型与默认值。完整约束见 [`V1__schema.sql`](../../../server/schema/src/main/resources/db/migration/V1__schema.sql)。架构检查按表归属限制写入模块，`check.mjs` 核对列清单。
 
 ## 持久化表分层总览
 
 表名决定谁可以写，外键不转移写权。下列路径相对 [Platform 源码](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform)，具体前缀见[归属规则](../../../scripts/dev/verify/repository/rules/tables.mjs)。跨包读表也要遵守分层依赖；`user_login_session`、`system_identity`、`snowflake_id_worker` 和两组驱动私有表禁止跨包读取。
 
 - L1：节点由 `cluster` 写入，发号槽位归 `persistence/id`。
-- L2：账号归 `account`，设置与传输身份归 `settings`。个人目录按 `provider`、`model`、`agent`、`skill` 前缀分别归 `catalog/provider`、`catalog/model`、`catalog/definition`、`catalog/skill`。因此 `agent_skill` 由 Agent 一侧写入。
+- L2：账号归 `account`，设置与传输身份归 `settings`。个人目录按 `provider`、`model`、`agent`、`skill` 前缀分别归 `catalog/provider`、`catalog/model`、`catalog/definition`、`catalog/skill`。`agent_share` 归 Agent 管理，`environment_share` 与 `mcp_server` 归环境管理。
 
 ```mermaid
 ---
@@ -27,7 +27,7 @@ block-beta
 
   SS["L2 · 设置与传输身份：system_setting、system_identity"]:::info
 
-  block:cat["L2 · 个人目录（9 表）"]
+  block:cat["L2 · 个人目录（8 表）"]
     columns 2
     C1["provider"]
     C2["model"]
@@ -35,9 +35,8 @@ block-beta
     C4["model_group_cooldown"]
     C5["agent"]
     C6["agent_subagent"]
-    C7["skill_repository"]
-    C8["skill"]
-    C9["agent_skill"]
+    C7["skill_package"]
+    C8["agent_share"]
   end
 
 ```
@@ -102,17 +101,17 @@ block-beta
 | --- | --- | --- |
 | **L2 账号**（2） | `user_account`、`user_login_session` | 用户名归一化唯一；会话表只存 token SHA-256 摘要与过期时间；停用写 `disabled_at` |
 | **L2 设置**（2） | `system_setting`、`system_identity` | 全局配置按版本更新；传输身份独立初始化，多个节点只认同一条记录 |
-| **L2 目录**（9） | `provider`、`model`、`model_group_member`、`model_group_cooldown`、`agent`、`agent_subagent`、`skill_repository`、`skill`、`agent_skill` | 除冷却行外均带非空 `owner_user_id`，复合外键限制同所有者关联；冷却行通过 `(group_model_id, member_model_id, variant)` 引用成员，删除成员时级联删除冷却；生成列锁定模型组成员类型；`uk_agent_owner_name` 在 `(owner_user_id, environment_id, name_key)` 上使用 `nulls not distinct` 部分唯一索引（`where deleted_at is null`）；子代理禁止自引用 |
-| **L2 环境**（2） | `environment`、`environment_connection` | `uk_environment_owner_name` 为部分唯一索引；约束保证软删行无凭据与绑定码；连接表维护 `cluster_node_id`、`lease_token`、`daemon_instance_id`、`route_generation` 与 Noise 公钥 |
+| **L2 目录**（8） | `provider`、`model`、`model_group_member`、`model_group_cooldown`、`agent`、`agent_subagent`、`skill_package`、`agent_share` | 除直授和冷却行外均带非空 `owner_user_id`，复合外键限制同所有者关联；冷却行通过 `(group_model_id, member_model_id, variant)` 引用成员，删除成员时级联删除冷却；生成列锁定模型组成员类型；`uk_agent_owner_name` 在 `(owner_user_id, environment_id, name_key)` 上使用 `nulls not distinct` 部分唯一索引（`where deleted_at is null`）；子代理禁止自引用 |
+| **L2 环境**（6） | `environment`、`environment_connection`、`environment_share`、`mcp_server`、`environment_mcp_server`、`environment_skill_package` | `uk_environment_owner_name` 为部分唯一索引；约束保证软删行无凭据与绑定码；连接表维护 `cluster_node_id`、`lease_token`、`daemon_instance_id`、`route_generation` 与 Noise 公钥 |
 | **L2 存储**（6） | `storage_blob`、`storage_upload`、`storage_image_model_view`、`storage_object_cleanup`、`session_blob_ref`、`storage_file_grant` | 正引用 Blob 按 `(sha256, size_bytes)` 部分唯一去重；文件读取授权不增加引用计数；`storage_upload` 只保存 Blob 上传，清理候选由三个按租约与请求状态拆分的部分索引分别支撑；清理表按 `next_attempt_at` 安排 S3 删除 |
 | **L2 插件**（3） | `plugin_configuration`、`plugin_credential`、`plugin_auth_attempt` | 主键均为 `(owner_user_id, plugin_id)`；配置与凭据各自维护独立乐观锁 `version`；凭据另含 `generation` 与刷新租约列 |
 | **L1 集群**（1） | `cluster_node` | `id` 主键，仅登记合法 `https` 内部 origin 与数据库时钟 `lease_until` |
 | **L1 发号**（1） | `snowflake_id_worker` | 预置 256 个发号槽位；Server 认领并续期发号时间窗，槽号不是节点 ID |
-| **L3 执行适配**（14） | `harness_session`、`harness_entry`、`harness_thread`、`workspace_checkpoint`、`harness_control_authorization`、`harness_thread_command`、`harness_tool_invocation`、`harness_thread_join`、`harness_thread_stop_receipt`、`harness_execution_exit`、`harness_env_operation_exit`、`harness_shell_job`、`harness_job_wait`、`realtime_subscription` | `harness_entry` 同 Session 父子复合外键与单 ROOT 唯一索引；`harness_control_authorization` 保存冻结授权，按数字控制 ID 关联命令和历史；两张退出表区分实际退出确认与等待放弃等处置 |
+| **L3 执行适配**（14） | `harness_session`、`harness_entry`、`harness_thread`、`workspace_checkpoint`、`harness_control_authorization`、`harness_thread_command`、`harness_tool_invocation`、`harness_thread_join`、`harness_thread_stop_receipt`、`harness_execution_exit`、`harness_env_operation_exit`、`harness_shell_job`、`harness_job_wait`、`realtime_subscription` | `harness_entry` 同 Session 父子复合外键与单 ROOT 唯一索引；`harness_control_authorization` 保存控制身份与归属，按数字控制 ID 关联命令和历史；两张退出表区分实际退出确认与等待放弃等处置 |
 | **L3 Driver 私有**（5） | `builtin_model_invocation`、`local_thread_binding`、`local_execution`、`local_subagent`、`local_subagent_item` | 由 Builtin 与 Local 各自私有存储适配器通过注册工厂隔离表结构访问，并与公共 Harness 共享同一数据库物理事务 |
 | **L2 临时上传**（2，`platform.temp` 写入） | `temp_upload`、`temp_upload_archive` | 宿主临时文件回执与会话内归档；回执随目标分支或消费分支级联删除，全部回执由过期扫描回收；归档随会话 Blob 引用删除 |
 
-## 逐表字段结构（47 表）
+## 逐表字段结构（50 表）
 
 PK 表示主键，FK 表示外键，CAS 表示比较预期版本后才写入。排查环境可用性时先查[卡片](#environment)，再查[连接](#environment_connection)；排查附件时从[上传预约](#storage_upload)的实际 `blob_id` 追到[正式对象](#storage_blob)，不要直接使用预分配的 `candidate_blob_id`。
 
@@ -166,7 +165,7 @@ PK 表示主键，FK 表示外键，CAS 表示比较预期版本后才写入。�
 | `mux_static_key` | `bytea` | `NOT NULL`，32 字节 | Server 32 字节 X25519 静态私钥（仅内部读写） |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 身份首次写入时间（初始化后不再原地更新） |
 
-### L2 个人能力目录（9 表）
+### L2 个人能力目录（8 表）
 
 #### `provider`
 
@@ -246,8 +245,7 @@ PK 表示主键，FK 表示外键，CAS 表示比较预期版本后才写入。�
 | `system_prompt` | `text` | 可空 | Builtin 系统提示词（Local 必空） |
 | `variant` | `text` | 可空 | Builtin 模型变体名（Local 必空） |
 | `tools` | `text[]` | `NOT NULL`，默认 `'{}'` | Builtin 可选工具名列表（Local 必空，元素不含空值） |
-| `use_project_skills` | `boolean` | `NOT NULL`，默认 `false` | 项目技能开关 |
-| `allow_delegation` | `boolean` | `NOT NULL`，默认 `false` | 是否允许所有者本人跨会话写委派（默认关闭，与内部 subagent 委派许可无关） |
+| `cli_permissions` | `text[]` | 非空，默认 `{READ}` | 执行 CLI 的权限上限，默认仅 READ，空数组表示不授权 |
 | `runtime` | `text` | 可空 | Local 执行运行时（Builtin 必空，Local 必填） |
 | `runtime_model` | `text` | 可空 | Local 模型名（Builtin 必空） |
 | `effort` | `text` | 可空 | Local 思考强度（Builtin 必空） |
@@ -262,53 +260,45 @@ PK 表示主键，FK 表示外键，CAS 表示比较预期版本后才写入。�
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `authorization_epoch` | `bigint` | `NOT NULL`，默认由 `studio_authorization_epoch` 分配新序号 | 本次委派关系建立时的授权序号 |
 | `agent_id` | `bigint` | 复合 PK，复合 FK `agent`，正数 | 父 Agent ID |
 | `subagent_id` | `bigint` | 复合 PK，复合 FK `agent`，正数 | 被委派子 Agent ID（禁止等于 agent_id） |
 | `owner_user_id` | `bigint` | `NOT NULL`，复合 FK `agent`，正数 | 冗余所有者 ID（复合外键锁定两端同所有者） |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
 
-#### `skill_repository`
+#### `agent_share`
 
-| 字段 | 类型 | 约束与默认 | 说明 |
+用户直接授予另一用户使用 Agent 的权限。
+
+| 字段 | 类型 | 约束 | 说明 |
 | --- | --- | --- | --- |
-| `id` | `bigint` | PK，`NOT NULL`，正数 | 技能仓库唯一标识 |
-| `owner_user_id` | `bigint` | `NOT NULL`，FK `user_account`，正数 | 所有者账号 ID |
-| `repository` | `text` | `NOT NULL` | 规范化的 HTTPS 仓库地址，创建后不可修改 |
-| `branch` | `text` | `NOT NULL` | 读取的分支短名 |
-| `access_token` | `varchar(4096)` | 可空 | 私有仓库访问令牌（敏感，不回显）；匿名访问时为空 |
-| `commit_id` | `varchar(64)` | `NOT NULL` | 无外键：已选技能所在的 Git 提交 |
-| `version` | `bigint` | `NOT NULL`，默认 `0` | 乐观锁版本号（CAS） |
-| `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
-| `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最近修改时间 |
+| `agent_id` | `bigint` | 非空，FK `agent` | 共享的 Agent ID |
+| `user_id` | `bigint` | 非空，FK `user_account` | 接收授权的账号 ID |
+| `created_at` | `timestamptz(3)` | 非空，默认 `current_timestamp` | 授权时间 |
+| `cli_permissions` | `text[]` | 非空，默认 `'{READ}'` | 接收者为自己启用的 CLI 权限，实际与 Agent 上限取交集 |
+| `updated_at` | `timestamptz(3)` | 非空，默认 `current_timestamp` | 最近修改时间 |
 
-#### `skill`
+#### `skill_package`
 
-| 字段 | 类型 | 约束与默认 | 说明 |
+一个 Git 仓库的技能包，更新替换整个 ZIP 并转移 Blob 引用。
+
+| 字段 | 类型 | 约束 | 说明 |
 | --- | --- | --- | --- |
-| `id` | `bigint` | PK，`NOT NULL`，正数 | 技能唯一标识；仓库更新时同一路径保持不变 |
-| `owner_user_id` | `bigint` | `NOT NULL`，复合 FK `skill_repository`，正数 | 所有者账号 ID（复合外键锁定与仓库同所有者） |
-| `repository_id` | `bigint` | `NOT NULL`，复合 FK `skill_repository`，正数 | 所属技能仓库 ID |
-| `path` | `text` | `NOT NULL` | 仓库内的技能目录；仓库根目录为 . |
-| `name` | `varchar(128)` | `NOT NULL` | 技能名称，同一所有者内唯一且区分大小写 |
-| `description` | `text` | `NOT NULL` | 技能说明 |
-| `blob_id` | `bigint` | `NOT NULL`，FK `storage_blob`，正数 | 当前技能包 ZIP 的 Blob ID |
-| `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
-| `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最近内容变更时间 |
+| `id` | `bigint` | 主键 | 技能包 ID |
+| `owner_user_id` | `bigint` | 非空，FK `user_account` | 所有者账号 ID |
+| `name` | `varchar(128)` | 非空 | 同一所有者内唯一的包名 |
+| `description` | `text` | 非空，默认 `''` | 技能包说明 |
+| `repository` | `text` | 非空 | Git 仓库 HTTPS 地址 |
+| `branch` | `text` | 非空 | 跟踪的分支短名 |
+| `access_token` | `varchar(4096)` | 可空 | 私有仓库访问令牌，不回显 |
+| `commit_id` | `varchar(64)` | 非空 | 无外键：本次手动更新固定的 Git 提交 |
+| `include_patterns` | `text[]` | 非空，默认 `'{*}'` | 按技能名称匹配的模式集合 |
+| `env` | `jsonb` | 非空，默认 `'{}'` | 仅下发运行进程的包变量，不进入 ZIP |
+| `blob_id` | `bigint` | 非空，FK `storage_blob` | 当前整包 ZIP 的对象 ID |
+| `version` | `bigint` | 非空，默认 `0` | 乐观锁版本 |
+| `created_at` | `timestamptz(3)` | 非空，默认 `current_timestamp` | 创建时间 |
+| `updated_at` | `timestamptz(3)` | 非空，默认 `current_timestamp` | 最近更新时间 |
 
-#### `agent_skill`
-
-`position` 非负且在同一 Agent 内唯一。
-
-| 字段 | 类型 | 约束与默认 | 说明 |
-| --- | --- | --- | --- |
-| `agent_id` | `bigint` | 复合 PK，复合 FK `agent`，正数 | 勾选技能的 Agent ID |
-| `skill_id` | `bigint` | 复合 PK，复合 FK `skill`，正数 | 技能 ID |
-| `owner_user_id` | `bigint` | `NOT NULL`，复合 FK `agent`、`skill`，正数 | 冗余所有者 ID（复合外键锁定两端同所有者） |
-| `position` | `integer` | `NOT NULL` | 排序位置，从小到大；删除技能后允许不连续 |
-| `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
-
-### L2 受管环境（2 表）
+### L2 受管环境（6 表）
 
 #### `environment`
 
@@ -357,6 +347,52 @@ PK 表示主键，FK 表示外键，CAS 表示比较预期版本后才写入。�
 | `owner_authorization_epoch` | `bigint` | `NOT NULL`，默认 `0` | 准入时冻结的归属账号授权代次；与当前账号值不同则租约失效 |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间（毫秒精度） |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最后更新时间（毫秒精度），应用侧维护 |
+
+#### `environment_share`
+
+环境运行权限直授，不包含修改或再共享权限。
+
+| 字段 | 类型 | 约束 | 说明 |
+| --- | --- | --- | --- |
+| `environment_id` | `bigint` | 非空，FK `environment` | 共享的环境 ID |
+| `user_id` | `bigint` | 非空，FK `user_account` | 接收授权的账号 ID |
+| `created_at` | `timestamptz(3)` | 非空，默认 `current_timestamp` | 授权时间 |
+
+#### `mcp_server`
+
+个人 MCP 服务定义，只有选中的同主环境可用。
+
+| 字段 | 类型 | 约束 | 说明 |
+| --- | --- | --- | --- |
+| `id` | `bigint` | 主键 | 服务 ID |
+| `owner_user_id` | `bigint` | 非空，FK `user_account` | 所有者账号 ID |
+| `name` | `varchar(128)` | 非空 | 同一所有者内唯一的服务名 |
+| `config` | `jsonb` | 非空 | 服务配置，含私有变量和请求头 |
+| `version` | `bigint` | 非空，默认 `0` | 乐观锁版本 |
+| `created_at` | `timestamptz(3)` | 非空，默认 `current_timestamp` | 创建时间 |
+| `updated_at` | `timestamptz(3)` | 非空，默认 `current_timestamp` | 最近更新时间 |
+
+#### `environment_mcp_server`
+
+环境启用的同一用户 MCP 服务。
+
+| 字段 | 类型 | 约束 | 说明 |
+| --- | --- | --- | --- |
+| `environment_id` | `bigint` | 非空，FK `environment` | 环境 ID |
+| `mcp_server_id` | `bigint` | 非空，FK `mcp_server` | 选中的服务 ID |
+| `created_at` | `timestamptz(3)` | 非空，默认 `current_timestamp` | 绑定时间 |
+| `position` | `integer` | 非空 | 服务排列顺序 |
+
+#### `environment_skill_package`
+
+环境有序安装的同一用户技能包。
+
+| 字段 | 类型 | 约束 | 说明 |
+| --- | --- | --- | --- |
+| `environment_id` | `bigint` | 非空，FK `environment` | 环境 ID |
+| `skill_package_id` | `bigint` | 非空，FK `skill_package` | 选中的技能包 ID |
+| `position` | `integer` | 非空 | 安装顺序，后面的包覆盖同名变量 |
+| `created_at` | `timestamptz(3)` | 非空，默认 `current_timestamp` | 绑定时间 |
 
 ### L2 对象存储与会话引用（6 表）
 
@@ -617,7 +653,9 @@ PK 表示主键，FK 表示外键，CAS 表示比较预期版本后才写入。�
 | --- | --- | --- | --- |
 | `control_id` | `bigint` | PK，正数 | 无外键：现有控制目标 ID（Java TurnIdentity.controlId），作为控制授权快照主键一次性创建后不可变 |
 | `session_id` | `bigint` | `NOT NULL`，复合 FK `harness_thread`，正数 | 锚定原 Thread 所属 Session ID（与 thread_id 组成到 harness_thread(session_id,id) 的延迟外键，ON DELETE CASCADE） |
-| `thread_id` | `bigint` | `NOT NULL`，复合 FK `harness_thread`，正数 | 锚定原 Thread ID；同根压缩子 Thread 可复用该控制授权，跨 Session 或不同执行根不得借用 |
+| `thread_id` | `bigint` | 可空，复合 FK `harness_thread` | 执行锚点，同根压缩子线程可复用，原分支删除转为历史记录时清空 |
+| `history_thread_id` | `bigint` | 与 `thread_id` 恰有一列非空 | 无外键：已删除的原分支 ID，仅在同会话不可变历史中解析原作者 |
+| `updated_at` | `timestamptz(3)` | 非空，默认当前时间 | 快照创建或转为只读历史的时间 |
 | `actor_id` | `bigint` | `NOT NULL`，FK `user_account`，正数 | 冻结的发起操作人账号 ID（外键引用 user_account），历史归属不随账号状态或 Thread 当前用户改写 |
 | `space_id` | `bigint` | `NOT NULL`，正数 | 无外键：冻结的空间 ID；不随 Thread 当前空间配置改写 |
 | `agent_id` | `bigint` | `NOT NULL`，正数 | 无外键：冻结的执行 Agent ID；资产可物理删除，不以强外键阻塞资产清理 |
@@ -627,7 +665,6 @@ PK 表示主键，FK 表示外键，CAS 表示比较预期版本后才写入。�
 | `environment_owner_id` | `bigint` | 可空，FK `user_account`，正数 | 冻结的环境所有者账号 ID（外键引用 user_account）；与 environment_id 同时为空或同时非空 |
 | `cwd` | `text` | 可空 | 冻结的有效工作目录；placement 三项同时为空或同时非空 |
 | `delegation_path` | `bigint[]` | `NOT NULL` | 从根 Agent 到父 Agent 的不可变委派链 BIGINT 数组（不含当前执行 Agent） |
-| `authorization_epoch` | `bigint` | `NOT NULL` | 冻结授权时的授权代次，只用于原有时点授权核验 |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 控制授权快照写入时间（毫秒精度，创建后不可变） |
 
 #### `harness_thread_command`
@@ -639,7 +676,7 @@ PK 表示主键，FK 表示外键，CAS 表示比较预期版本后才写入。�
 | `kind` | `varchar(32)` | `NOT NULL` | Command payload 类型 |
 | `submitted_by_user_id` | `bigint` | 可空，FK `user_account`，正数 | 用户提交者；纯内部命令可以为空 |
 | `payload` | `jsonb` | 可空 | 排队中或已取消时为 JSON 对象，已应用时必须为空；identity 字段只保存 harness_control_authorization.control_id 引用字符串 |
-| `key_kind` | `varchar(24)` | `NOT NULL`，默认 `'EXTERNAL'`；另允许 `SUBAGENT_INPUT`、`JOB_RESULT`、`SCHEDULE`、`MERGE` | 由服务端确定的幂等用途，外部请求不能指定内部用途 |
+| `key_kind` | `varchar(24)` | `NOT NULL`，默认 `'EXTERNAL'`；另允许 `SUBAGENT_INPUT`、`JOB_RESULT`、`SCHEDULE` | 由服务端确定的幂等用途，外部请求不能指定内部用途 |
 | `idempotency_key` | `uuid` | `NOT NULL`，`(thread_id, key_kind, idempotency_key)` 唯一 | 同一 Thread 相同用途内唯一的幂等请求键 |
 | `request_hash` | `char(64)` | `NOT NULL` | 客户端 raw 命令（含 ordered contents 与 uploadId）的 canonical SHA-256（64 小写 hex）；同 idempotencyKey 重放必须精确匹配 |
 | `applied_entry_id` | `bigint` | 可空，FK `harness_entry`，正数 | APPLIED 时应用的 Entry；与 cancelled_at 互斥 |
@@ -769,7 +806,6 @@ PK 表示主键，FK 表示外键，CAS 表示比较预期版本后才写入。�
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `authorization_epoch` | `bigint` | `NOT NULL`，默认当前授权序号（未分配时为 `0`） | 跨环境操作接纳时的授权序号，用于复核操作额外依赖的环境 |
 | `execution_id` | `bigint` | PK，`NOT NULL`，FK `harness_execution_exit`，正数 | 稳定操作 ID，与通用 REMOTE 退出事实共用主键 |
 | `kind` | `varchar(8)` | `NOT NULL` | 受管命令 EXEC 或文件发布 COPY |
 | `source_execution_id` | `bigint` | `NOT NULL`，FK `harness_execution_exit`，正数 | 发起操作的原受管执行 ID，不从父退出事实推断 |
