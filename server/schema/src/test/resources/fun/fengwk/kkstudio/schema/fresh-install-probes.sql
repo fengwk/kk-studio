@@ -534,14 +534,23 @@ values ('managed session rejects cwd',
     $$update chat_space_session set cwd='/managed' where session_id=901$$,
     '23514', 'ck_chat_space_session_cwd');
 insert into chat_space_creation(space_id,actor_user_id,kind,scope_id,request_key,request_hash,session_id,thread_id,owner_token,lease_until,state)
-    values(50,1,'SESSION',901,'00000000-0000-0000-0000-000000000901',repeat('d',64),902,904,
+    values(50,1,'SESSION',50,:uuid(901),repeat('d',64),902,904,
            '00000000-0000-0000-0000-000000000902',current_timestamp + interval '1 minute','PREPARING');
 values ('creation reservation keeps its target',
     (select session_id = 902 and thread_id = 904 from chat_space_creation
-      where space_id=50 and actor_user_id=1 and kind='SESSION' and scope_id=901));
+      where space_id=50 and actor_user_id=1 and kind='SESSION' and scope_id=50));
+values ('terminal creation cannot retain lease',
+    $$update chat_space_creation set state='ACCEPTED' where thread_id=904$$,
+    '23514', 'ck_chat_space_creation_lease');
+values ('preparing creation needs an owner',
+    $$update chat_space_creation set owner_token=null where thread_id=904$$,
+    '23514', 'ck_chat_space_creation_lease');
+values ('creation digest not duplicated on placement',
+    not exists(select from information_schema.columns where table_schema='public'
+      and table_name='chat_space_session' and column_name='request_hash'));
 values ('creation reservation rejects mismatched request hash',
     $$insert into chat_space_creation(space_id,actor_user_id,kind,scope_id,request_key,request_hash,session_id,thread_id,owner_token,lease_until,state)
-      values(50,1,'SESSION',901,'00000000-0000-0000-0000-000000000901',repeat('e',64),903,905,
+      values(50,1,'SESSION',50,:uuid(901),repeat('e',64),903,905,
              '00000000-0000-0000-0000-000000000903',current_timestamp + interval '1 minute','PREPARING')$$,
     '23505');
 values ('existing session rejects managed null cwd combination',
