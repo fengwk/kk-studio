@@ -1,6 +1,7 @@
 package coding
 
 import (
+	"errors"
 	"os"
 	"syscall"
 )
@@ -16,4 +17,17 @@ func mutationLstat(path string) (os.FileInfo, error) {
 	}
 	defer file.Close()
 	return file.Stat()
+}
+
+const readOpenFlags = syscall.FILE_FLAG_OVERLAPPED
+
+func statReadPath(path string) (os.FileInfo, error) {
+	// os.Stat can defer obtaining the file ID until SameFile. Capture it now
+	// from a handle so the later comparison cannot resolve the path again.
+	file, err := os.OpenFile(path, os.O_RDONLY|readOpenFlags, 0)
+	if err != nil {
+		return nil, err
+	}
+	info, err := file.Stat()
+	return info, errors.Join(err, file.Close())
 }
