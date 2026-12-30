@@ -149,11 +149,11 @@ public final class RealtimeNotificationCodec {
 
   private static UUID requiredCanonicalUuid(ObjectNode node, String field, String path) {
     String text = JsonCodecSupport.requiredText(node, field, path);
-    try {
-      return Uuids.parseCanonical(text, path + "." + field);
-    } catch (IllegalArgumentException error) {
-      throw new IllegalArgumentException(path + "." + field + " must use 规范正十进制字符串 text", error);
+    UUID value = Uuids.parseCanonicalOrNull(text);
+    if (value == null) {
+      throw new IllegalArgumentException(path + "." + field + " must be a canonical UUID");
     }
+    return value;
   }
 
   private static Kind readKind(String value) {

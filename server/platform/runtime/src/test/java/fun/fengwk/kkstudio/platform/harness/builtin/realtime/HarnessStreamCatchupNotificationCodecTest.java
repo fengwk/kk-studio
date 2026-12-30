@@ -1,7 +1,10 @@
 package fun.fengwk.kkstudio.platform.harness.builtin.realtime;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
@@ -102,5 +105,18 @@ class HarnessStreamCatchupNotificationCodecTest {
     return "{\"originNodeId\":\"00000000-0000-0000-0000-000000000384\","
         + "\"threadId\":\"1\","
         + "\"invocationId\":\"2\",\"attempt\":3}";
+  }
+
+  @Test
+  void rejectsNonCanonicalOriginWithoutEchoingInput() {
+    String invalid = "1-2-3-4-5";
+    String payload = validJson().replace(ORIGIN.toString(), invalid);
+    IllegalArgumentException error =
+        assertThrows(IllegalArgumentException.class, () -> codec.decode(payload));
+    assertTrue(error.getMessage().contains("originNodeId"));
+    assertTrue(error.getMessage().contains("UUID"));
+    assertFalse(error.getMessage().contains("十进制"));
+    assertFalse(error.getMessage().contains(invalid));
+    assertNull(error.getCause());
   }
 }

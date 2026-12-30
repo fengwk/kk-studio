@@ -115,6 +115,25 @@ class SubscriptionFanOutTest {
     assertEquals(List.of("a", "b"), other);
   }
 
+  @Test
+  void overlappingRegistrationsShareDeliveryButCloseIndependently() {
+    for (Long key : new Long[] {KEY_A, null}) {
+      SubscriptionFanOut<String> fanOut = new SubscriptionFanOut<>();
+      List<String> received = new ArrayList<>();
+      Consumer<String> callback = received::add;
+      Runnable first = fanOut.subscribe(key, callback);
+      Runnable second = fanOut.subscribe(key, callback);
+      fanOut.publish(KEY_A, "both");
+      fanOut.broadcast("both-global");
+      first.run();
+      first.run();
+      fanOut.publish(KEY_A, "second");
+      second.run();
+      fanOut.broadcast("closed");
+      assertEquals(List.of("both", "both-global", "second"), received);
+    }
+  }
+
   /** 旧 handle 重复关闭不能注销同一 callback 后来重新建立的订阅。 */
   @Test
   void repeatedOldCloseKeepsTheReplacementKeyedSubscription() {

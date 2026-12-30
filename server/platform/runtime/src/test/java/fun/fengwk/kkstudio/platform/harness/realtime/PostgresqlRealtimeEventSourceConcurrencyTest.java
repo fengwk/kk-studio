@@ -279,7 +279,7 @@ class PostgresqlRealtimeEventSourceConcurrencyTest {
     CountDownLatch callbacksEntered = new CountDownLatch(2);
     CountDownLatch startClose = new CountDownLatch(1);
     AtomicInteger closesReturned = new AtomicInteger();
-    ExecutorService executor = Executors.newFixedThreadPool(2);
+    ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
     try {
       for (long threadId : new long[] {1L, 2L}) {
         source.subscribe(
@@ -303,7 +303,7 @@ class PostgresqlRealtimeEventSourceConcurrencyTest {
       assertEquals(2, closesReturned.get());
     } finally {
       startClose.countDown();
-      source.close();
+      // 回调可能卡在关闭围栏；失败清理不能再次同步等待同一围栏。
       executor.shutdownNow();
     }
   }

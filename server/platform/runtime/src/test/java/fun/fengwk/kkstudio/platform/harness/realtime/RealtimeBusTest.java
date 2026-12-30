@@ -2,10 +2,13 @@ package fun.fengwk.kkstudio.platform.harness.realtime;
 
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import fun.fengwk.kkstudio.harness.api.realtime.RealtimeEvent;
 import fun.fengwk.kkstudio.harness.api.realtime.RealtimePayloadUnavailableException;
@@ -16,6 +19,7 @@ import fun.fengwk.kkstudio.harness.spi.RealtimePayloadFetcher;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.AbstractExecutorService;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -641,11 +645,21 @@ class RealtimeBusTest {
   }
 
   /** 关闭会中断进行中的回拉并释放 resolver；之后不再投递也不触发 resync。 */
-  @Test
-  void closeInterruptsInFlightReferenceFetch() throws Exception {
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void closeInterruptsInFlightReferenceFetch(boolean failFetch) throws Exception {
     CountDownLatch fetchStarted = new CountDownLatch(1);
     CountDownLatch interrupted = new CountDownLatch(1);
-    ExecutorService resolver = Executors.newVirtualThreadPerTaskExecutor();
+    CountDownLatch release = new CountDownLatch(1);
+    AtomicReference<Throwable> failure = new AtomicReference<>();
+    ThreadPoolExecutor resolver =
+        new ThreadPoolExecutor(
+            1, 1, 0, TimeUnit.SECONDS, new ArrayBlockingQueue<>(1), Thread.ofVirtual().factory()) {
+          @Override
+          protected void afterExecute(Runnable task, Throwable error) {
+            failure.compareAndSet(null, error);
+          }
+        };
     RealtimeBus bus =
         new RealtimeBus(
             LOCAL,
@@ -656,25 +670,45 @@ class RealtimeBusTest {
             (origin, thread, id) -> {
               fetchStarted.countDown();
               try {
-                new CountDownLatch(1).await();
+                release.await();
               } catch (InterruptedException e) {
                 interrupted.countDown();
-                Thread.currentThread().interrupt();
+                try {
+                  assertTrue(release.await(5, TimeUnit.SECONDS));
+                } catch (InterruptedException unexpected) {
+                  throw new AssertionError(unexpected);
+                }
               }
-              throw new RealtimePayloadUnavailableException(
-                  "interrupted", new IllegalStateException("interrupted"));
+              if (failFetch) {
+                Thread.currentThread().interrupt();
+                throw new RealtimePayloadUnavailableException(
+                    "interrupted", new IllegalStateException("interrupted"));
+              }
+              return codec.encodeEventPayload(modelDelta("late"));
             },
             payloadBuffer,
             resolver);
     AtomicInteger resyncs = new AtomicInteger();
-    bus.subscribe(id(1L), ignored -> {}, resyncs::incrementAndGet);
-
-    bus.onNotification(codec.encodeReference(REMOTE, id(1L), new UUID(0, 77L)));
-    assertTrue(fetchStarted.await(5, TimeUnit.SECONDS));
-    bus.close();
-
-    assertTrue(interrupted.await(5, TimeUnit.SECONDS));
-    assertTrue(resolver.awaitTermination(5, TimeUnit.SECONDS));
+    AtomicInteger events = new AtomicInteger();
+    try (bus) {
+      bus.subscribe(id(1L), ignored -> events.incrementAndGet(), resyncs::incrementAndGet);
+      bus.subscribe(id(2L), ignored -> events.incrementAndGet(), resyncs::incrementAndGet);
+      bus.onNotification(codec.encodeReference(REMOTE, id(1L), new UUID(0, 77L)));
+      assertTrue(fetchStarted.await(5, TimeUnit.SECONDS));
+      bus.onNotification(codec.encodeEvent(REMOTE, modelDelta("pending")));
+      bus.onNotification(codec.encodeReference(REMOTE, id(2L), new UUID(0, 78L)));
+      assertEquals(1, resolver.getQueue().size());
+      bus.close();
+      assertTrue(interrupted.await(5, TimeUnit.SECONDS));
+      var field = RealtimeBus.class.getDeclaredField("lanes");
+      field.setAccessible(true);
+      assertTrue(((Map<?, ?>) field.get(bus)).isEmpty());
+    } finally {
+      release.countDown();
+      assertTrue(resolver.awaitTermination(5, TimeUnit.SECONDS));
+    }
+    assertNull(failure.get());
+    assertEquals(0, events.get());
     assertEquals(0, resyncs.get());
   }
 

@@ -19,7 +19,7 @@ import java.util.UUID;
  * {@code harness_stream_catchup} 专用通知的严格 JSON codec。
  *
  * <p>Envelope 只包含产生请求的节点与精确追帧目标：{@code originNodeId}、{@code threadId}、{@code invocationId}、{@code
- * attempt}。任何额外/缺失字段、重复键、尾随 token、非 规范正十进制字符串 或非正整数 attempt 都被拒绝；编码结果也是固定的 canonical
+ * attempt}。节点使用规范 UUID，线程与调用编号使用规范正十进制字符串，attempt 为正整数。拒绝额外/缺失字段、重复键与尾随 token；编码结果也是固定的 canonical
  * JSON，供接收方做逐字节回环判定。
  */
 public final class HarnessStreamCatchupNotificationCodec {
@@ -75,12 +75,12 @@ public final class HarnessStreamCatchupNotificationCodec {
 
   private static UUID requiredCanonicalUuid(ObjectNode node, String field) {
     String text = JsonCodecSupport.requiredText(node, field, "stream catchup notification");
-    try {
-      return Uuids.parseCanonical(text, "stream catchup notification." + field);
-    } catch (IllegalArgumentException error) {
+    UUID value = Uuids.parseCanonicalOrNull(text);
+    if (value == null) {
       throw new IllegalArgumentException(
-          "stream catchup notification." + field + " must use 规范正十进制字符串 text", error);
+          "stream catchup notification." + field + " must be a canonical UUID");
     }
+    return value;
   }
 
   private static String write(ObjectNode node) {
