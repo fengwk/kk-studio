@@ -266,6 +266,55 @@ func TestOpenDeletesInterruptedInstallations(t *testing.T) {
 	assertInstalled(t, store, pkg)
 }
 
+// Build a complete staged directory with the same installer that writes the live one.
+func prepareReplacement(t *testing.T, store *Store, skills string) (live, stage, old string) {
+	t.Helper()
+	install(t, store, firstID, "review", skillMD("review", "Old"))
+	install(t, store, secondID, "review", skillMD("review", "New"))
+	stage = filepath.Join(skills, ".tmp-new")
+	if err := os.Rename(filepath.Join(skills, fmt.Sprint(secondID)), stage); err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Join(skills, fmt.Sprint(firstID)), stage, filepath.Join(skills, ".tmp-old")
+}
+
+func TestOpenAfterInterruptedReplacement(t *testing.T) {
+	for _, phase := range []string{"between renames", "after publication"} {
+		t.Run(phase, func(t *testing.T) {
+			store, skills := openStore(t)
+			live, stage, old := prepareReplacement(t, store, skills)
+			if err := os.Rename(live, old); err != nil {
+				t.Fatal(err)
+			}
+			if phase == "after publication" {
+				if err := os.Rename(stage, live); err != nil {
+					t.Fatal(err)
+				}
+			}
+			store, err := Open(filepath.Dir(skills))
+			if err != nil {
+				t.Fatal(err)
+			}
+			pkg, archive := pack(t, firstID, "review", skillMD("review", "New"))
+			if phase == "between renames" {
+				assertNames(t, skills)
+				assertInstalled(t, store)
+				if _, err := store.Read(firstID); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("Read before reinstall = %v", err)
+				}
+				if err := store.Install(t.Context(), pkg, archive); err != nil {
+					t.Fatal(err)
+				}
+			}
+			assertNames(t, skills, fmt.Sprint(firstID))
+			assertInstalled(t, store, pkg)
+			if file, err := store.Read(firstID); err != nil || file.Name != "review" || file.Description != "New" {
+				t.Fatalf("Read = %+v, %v", file, err)
+			}
+		})
+	}
+}
+
 func TestIncompleteInstallationIsNotReported(t *testing.T) {
 	for name, damage := range map[string]func(directory string) error{
 		"no record": func(directory string) error { return os.Remove(filepath.Join(directory, recordName)) },
@@ -312,21 +361,54 @@ func TestLockIsExclusiveAndCancelable(t *testing.T) {
 
 // A reader never observes the gap between moving the old version away and the new one in.
 func TestReadDuringReplacement(t *testing.T) {
+	store, skills := openStore(t)
+	live, stage, old := prepareReplacement(t, store, skills)
+	started := make(chan struct{})
+	finished := make(chan struct{})
+	func() {
+		// Pause at the same point as replace, with the writer lock held.
+		store.swap.Lock()
+		defer store.swap.Unlock()
+		if err := os.Rename(live, old); err != nil {
+			t.Fatal(err)
+		}
+		go func() {
+			defer close(finished)
+			close(started)
+			file, err := store.Read(firstID)
+			if err != nil || file.Name != "review" || file.Description != "New" || file.Location != filepath.Join(live, "SKILL.md") {
+				t.Errorf("Read during replacement = %+v, %v", file, err)
+			}
+		}()
+		<-started
+		select {
+		case <-finished:
+			t.Fatal("Read returned before publication")
+		case <-time.After(20 * time.Millisecond):
+		}
+		if err := os.Rename(stage, live); err != nil {
+			t.Fatal(err)
+		}
+	}()
+	<-finished
+}
+
+func TestReadDuringRepeatedInstalls(t *testing.T) {
 	store, _ := openStore(t)
 	install(t, store, firstID, "review", skillMD("review", "Initial"))
 	done := make(chan error, 1)
 	stop := make(chan struct{})
 	go func() {
 		for {
+			if _, err := store.Read(firstID); err != nil {
+				done <- err
+				return
+			}
 			select {
 			case <-stop:
 				done <- nil
 				return
 			default:
-				if _, err := store.Read(firstID); err != nil {
-					done <- err
-					return
-				}
 			}
 		}
 	}()
