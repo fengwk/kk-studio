@@ -11,7 +11,7 @@ import type {
   ToolInvocationDTO,
 } from '@/shared/api/generated/contracts'
 import { formatBackendDateSeconds } from '@/shared/lib/date-format'
-import { formatRawJsonText } from '@/features/thread/runtime/thread-timeline/payload-json'
+import { asRecord, formatRawJsonText } from '@/features/thread/runtime/thread-timeline/payload-json'
 import type {
   ThreadEventDetailRow,
   ThreadEventRecord,
@@ -235,10 +235,11 @@ function activeToolStatus(
   invocation: ToolInvocationDTO,
   stream: RealtimeToolStream | null,
 ): ThreadEventStatus {
-  if (stream?.error === true) {
-    return 'failed'
+  // 取消也必须携带 error，快照播种后同样会标记流错误。
+  if (invocation.status === 'CANCELLED') {
+    return 'stopped'
   }
-  if (invocation.error != null) {
+  if (stream?.error === true || invocation.error != null || asRecord(invocation.result).error === true) {
     return 'failed'
   }
   if (invocation.result != null) {
