@@ -16,6 +16,10 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
+import fun.fengwk.kkstudio.platform.harness.dto.HarnessTurnReceiptDTO;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceDirectoryInputs;
 import fun.fengwk.kkstudio.studio.ChatSpaceDirectory;
 import fun.fengwk.kkstudio.studio.ChatSpaceInput;
 import fun.fengwk.kkstudio.studio.ChatSpaceResourceProjection;
@@ -42,10 +46,6 @@ import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreatedDTO;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionPatchDTO;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionPositionDTO;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceTreeDTO;
-import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
-import fun.fengwk.kkstudio.platform.harness.dto.HarnessTurnReceiptDTO;
-import fun.fengwk.kkstudio.platform.orchestration.SpaceDirectoryInputs;
 
 import java.util.List;
 import java.util.UUID;

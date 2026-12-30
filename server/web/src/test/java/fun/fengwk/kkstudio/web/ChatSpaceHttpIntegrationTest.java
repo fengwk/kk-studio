@@ -29,8 +29,6 @@ import org.springframework.web.context.WebApplicationContext;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
-import fun.fengwk.kkstudio.studio.ChatSpaceService;
-import fun.fengwk.kkstudio.studio.ChatSpaceShares;
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -51,6 +49,8 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
 import fun.fengwk.kkstudio.platform.orchestration.TempRelayAuthorization;
 import fun.fengwk.kkstudio.platform.orchestration.TempRelayAuthorization.Publication;
 import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
+import fun.fengwk.kkstudio.studio.ChatSpaceService;
+import fun.fengwk.kkstudio.studio.ChatSpaceShares;
 
 import java.sql.Timestamp;
 import java.time.Clock;
@@ -765,8 +765,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
             delete(deleteEnv).cookie(alice).header("Origin", ORIGIN).param("expectedVersion", "1"))
         .andExpect(status().isConflict());
     assertTrue(
-        jdbc.queryForObject(
-            "select enabled from schedule where id=?", Boolean.class, scheduleId));
+        jdbc.queryForObject("select enabled from schedule where id=?", Boolean.class, scheduleId));
     assertEquals(
         1,
         jdbc.queryForObject(
@@ -788,8 +787,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
         "environment revocation should pause the schedule and delete its work");
 
     assertFalse(
-        jdbc.queryForObject(
-            "select enabled from schedule where id=?", Boolean.class, scheduleId));
+        jdbc.queryForObject("select enabled from schedule where id=?", Boolean.class, scheduleId));
     assertEquals(
         0,
         jdbc.queryForObject(
@@ -866,8 +864,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
 
     // Dispatch checks account eligibility when the alarm fires. Account changes leave it intact.
     assertTrue(
-        jdbc.queryForObject(
-            "select enabled from schedule where id=?", Boolean.class, scheduleId));
+        jdbc.queryForObject("select enabled from schedule where id=?", Boolean.class, scheduleId));
     assertEquals(alarm, jdbc.queryForMap(alarmSql, scheduleId));
     assertEquals(
         1,
@@ -886,8 +883,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
 
     accounts.update(aliceId, null, null, null, true);
     assertTrue(
-        jdbc.queryForObject(
-            "select enabled from schedule where id=?", Boolean.class, scheduleId));
+        jdbc.queryForObject("select enabled from schedule where id=?", Boolean.class, scheduleId));
     assertEquals(alarm, jdbc.queryForMap(alarmSql, scheduleId));
   }
 

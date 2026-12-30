@@ -6,11 +6,11 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.common.json.StrictJson;
 import fun.fengwk.kkstudio.studio.dto.ScheduleTriggerDTO;
 import fun.fengwk.kkstudio.studio.schedule.ScheduleTrigger;
 import fun.fengwk.kkstudio.studio.schedule.ScheduleTriggerFrequency;
 import fun.fengwk.kkstudio.studio.schedule.ScheduleTriggerType;
-import fun.fengwk.kkstudio.common.json.StrictJson;
 
 class ScheduleTriggerStorageContractTest {
 

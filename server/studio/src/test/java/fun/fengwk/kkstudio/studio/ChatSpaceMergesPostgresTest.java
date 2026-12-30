@@ -31,9 +31,6 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceMergeCreateDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceMergeDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceMergeStatus;
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
@@ -64,6 +61,9 @@ import fun.fengwk.kkstudio.platform.harness.http.HarnessTurnSubmissionService;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlWorkspaceVersions;
 import fun.fengwk.kkstudio.platform.orchestration.WorkspaceMergeMaterials;
 import fun.fengwk.kkstudio.platform.orchestration.WorkspaceMergeMaterials.Prepared;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceMergeCreateDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceMergeDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceMergeStatus;
 import fun.fengwk.kkstudio.work.WorkClaim;
 
 import java.util.ArrayList;
@@ -1378,8 +1378,7 @@ class ChatSpaceMergesPostgresTest {
   }
 
   private long occupancyCount(Long operationId) {
-    return jdbc.sql(
-            "select count(*) from space_thread_operation where operation_id = :operation")
+    return jdbc.sql("select count(*) from space_thread_operation where operation_id = :operation")
         .param("operation", operationId)
         .query(Long.class)
         .single();

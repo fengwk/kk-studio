@@ -6,13 +6,13 @@ import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreateDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreatedDTO;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO.TextDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreateDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreatedDTO;
 
 import java.net.URI;
 import java.net.http.HttpRequest;

@@ -9,11 +9,6 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import fun.fengwk.kkstudio.studio.ChatSpaceMergeStore.Row;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceMergeCreateDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceMergeDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceMergeStateDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceMergeStatus;
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.hash.Sha256;
@@ -48,6 +43,11 @@ import fun.fengwk.kkstudio.platform.harness.http.HarnessTurnSubmissionService;
 import fun.fengwk.kkstudio.platform.orchestration.WorkspaceMergeMaterials;
 import fun.fengwk.kkstudio.platform.orchestration.WorkspaceMergeMaterials.Prepared;
 import fun.fengwk.kkstudio.platform.temp.TempExecutionTarget;
+import fun.fengwk.kkstudio.studio.ChatSpaceMergeStore.Row;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceMergeCreateDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceMergeDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceMergeStateDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceMergeStatus;
 import fun.fengwk.kkstudio.work.DurableWorkStore;
 import fun.fengwk.kkstudio.work.WorkClaim;
 

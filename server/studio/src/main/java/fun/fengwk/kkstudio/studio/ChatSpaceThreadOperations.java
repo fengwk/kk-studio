@@ -94,8 +94,7 @@ public class ChatSpaceThreadOperations implements ThreadOperationGuard {
   @Transactional(readOnly = true, isolation = Isolation.READ_COMMITTED)
   public long countOwned(Long operationId) {
     Objects.requireNonNull(operationId, "operationId");
-    return jdbc.sql(
-            "select count(*) from space_thread_operation where operation_id = :operation")
+    return jdbc.sql("select count(*) from space_thread_operation where operation_id = :operation")
         .param("operation", operationId)
         .query(Long.class)
         .single();

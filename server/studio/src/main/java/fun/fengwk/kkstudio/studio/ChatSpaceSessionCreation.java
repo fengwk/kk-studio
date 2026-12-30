@@ -8,13 +8,6 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import fun.fengwk.kkstudio.studio.ChatSpaceCreations.CheckoutIntent;
-import fun.fengwk.kkstudio.studio.ChatSpaceCreations.Kind;
-import fun.fengwk.kkstudio.studio.ChatSpaceCreations.Reservation;
-import fun.fengwk.kkstudio.studio.ChatSpaceCreations.State;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceBranchCreateDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreateDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreatedDTO;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.common.json.StrictJson;
@@ -52,6 +45,13 @@ import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation.Purpose;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation.Target;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
+import fun.fengwk.kkstudio.studio.ChatSpaceCreations.CheckoutIntent;
+import fun.fengwk.kkstudio.studio.ChatSpaceCreations.Kind;
+import fun.fengwk.kkstudio.studio.ChatSpaceCreations.Reservation;
+import fun.fengwk.kkstudio.studio.ChatSpaceCreations.State;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceBranchCreateDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreateDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreatedDTO;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;

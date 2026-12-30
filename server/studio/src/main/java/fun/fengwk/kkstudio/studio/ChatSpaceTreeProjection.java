@@ -4,11 +4,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceTreeDTO;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.PublicThread;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.SessionTitle;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceTreeDTO;
 
 import java.util.List;
 import java.util.Map;

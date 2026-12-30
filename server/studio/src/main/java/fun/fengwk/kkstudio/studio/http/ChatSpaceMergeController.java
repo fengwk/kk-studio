@@ -7,12 +7,12 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.studio.ChatSpaceInput;
 import fun.fengwk.kkstudio.studio.ChatSpaceMerges;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceMergeCreateDTO;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceMergeDTO;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceMergeStateDTO;
-import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 
 /** User-initiated workspace merge status and idempotent start endpoints. */
 @RestController

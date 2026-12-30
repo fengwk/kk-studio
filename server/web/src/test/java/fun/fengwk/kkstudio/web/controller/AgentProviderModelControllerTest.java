@@ -1028,7 +1028,9 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
                 .andReturn());
     Long agentId = Long.valueOf(agent.path("id").asText());
     Long ownerId =
-        jdbc.sql("select id from user_account where username='kkstudio'").query(Long.class).single();
+        jdbc.sql("select id from user_account where username='kkstudio'")
+            .query(Long.class)
+            .single();
     Long activeSpace = insertSharedSpace(ownerId, agentId, false);
     insertSharedSpace(ownerId, agentId, true);
 
@@ -1121,7 +1123,9 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
 
   private Long createAdminEnvironment(String prefix) {
     Long ownerId =
-        jdbc.sql("select id from user_account where username='kkstudio'").query(Long.class).single();
+        jdbc.sql("select id from user_account where username='kkstudio'")
+            .query(Long.class)
+            .single();
     Long environmentId = nextId();
     jdbc.sql(
             "insert into environment(id,owner_user_id,name,config) values"

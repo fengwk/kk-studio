@@ -48,9 +48,6 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceBranchCreateDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceMergeCreateDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.id.IdGenerator;
@@ -142,6 +139,9 @@ import fun.fengwk.kkstudio.platform.orchestration.SpaceDirectoryInputs;
 import fun.fengwk.kkstudio.platform.orchestration.WorkspaceMergeMaterials;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceBranchCreateDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceMergeCreateDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.work.DurableWorkStore;
 
 import java.nio.charset.StandardCharsets;
@@ -2320,15 +2320,13 @@ class ChatSpacePostgresIntegrationTest {
     assertTrue(hasSession(siblingSession));
     assertEquals(
         List.of(siblingSession),
-        jdbc.sql(
-                "select session_id from space_session where space_id=:space order by position")
+        jdbc.sql("select session_id from space_session where space_id=:space order by position")
             .param("space", space)
             .query(Long.class)
             .list());
     assertEquals(
         0,
-        jdbc.sql(
-                "select position from space_session where space_id=:space and session_id=:session")
+        jdbc.sql("select position from space_session where space_id=:space and session_id=:session")
             .param("space", space)
             .param("session", siblingSession)
             .query(Integer.class)

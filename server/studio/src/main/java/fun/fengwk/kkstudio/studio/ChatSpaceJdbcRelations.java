@@ -166,8 +166,7 @@ class ChatSpaceJdbcRelations implements SpaceRelations {
 
   @Override
   public List<Long> sharedAgentIdsInSpace(Long spaceId) {
-    return jdbc.sql(
-            "select agent_id from space_agent where space_id = :space order by agent_id")
+    return jdbc.sql("select agent_id from space_agent where space_id = :space order by agent_id")
         .param("space", spaceId)
         .query(Long.class)
         .list();

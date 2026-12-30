@@ -38,8 +38,6 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-import fun.fengwk.kkstudio.studio.ChatSpaceService;
-import fun.fengwk.kkstudio.studio.ChatSpaceShares;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilitySendUncertainException;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseAccess;
@@ -69,6 +67,8 @@ import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
+import fun.fengwk.kkstudio.studio.ChatSpaceService;
+import fun.fengwk.kkstudio.studio.ChatSpaceShares;
 import fun.fengwk.kkstudio.web.MuxWebSocketTestClient;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
@@ -719,9 +719,7 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
       assertEquals(
           1,
           jdbc.update(
-              "delete from space_member where space_id = ? and user_id = ?",
-              space.id(),
-              adminId));
+              "delete from space_member where space_id = ? and user_id = ?", space.id(), adminId));
       assertFalse(chatSpaceAccess.canUseEnv(adminId, environment.value(), space.id()));
       ideLeaseCoordinator.onEnvironmentReady(environment);
       await(() -> findIdeDataGrant(environment, viewId) == null);

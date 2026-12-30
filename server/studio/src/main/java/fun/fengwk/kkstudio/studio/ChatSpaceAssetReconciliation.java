@@ -91,8 +91,7 @@ final class ChatSpaceAssetReconciliation implements SmartLifecycle {
   // Independent keyset pages wrap so unchanged live dependencies cannot starve later IDs.
   synchronized void sweep() {
     List<Long> agents =
-        shared(
-            "select distinct agent_id from space_agent where agent_id > :cursor", agentCursor);
+        shared("select distinct agent_id from space_agent where agent_id > :cursor", agentCursor);
     List<Long> environments =
         shared(
             "select distinct environment_id from space_environment where environment_id > :cursor",

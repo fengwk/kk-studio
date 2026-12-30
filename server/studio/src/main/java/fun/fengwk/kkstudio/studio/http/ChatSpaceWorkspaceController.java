@@ -6,6 +6,9 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.id.Uuids;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.studio.ChatSpaceInput;
 import fun.fengwk.kkstudio.studio.ChatSpaceWorkspaces;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceThreadWorkspaceDTO;
@@ -13,9 +16,6 @@ import fun.fengwk.kkstudio.studio.dto.ChatSpaceWorkspaceCapabilityDTO;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceWorkspaceCheckpointDTO;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceWorkspaceRebuildDTO;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceWorkspaceRebuildPreviewDTO;
-import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.common.id.Uuids;
-import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 
 import java.util.UUID;
 

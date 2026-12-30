@@ -21,9 +21,6 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 
-import fun.fengwk.kkstudio.studio.ChatSpaceCreations.Kind;
-import fun.fengwk.kkstudio.studio.ChatSpaceCreations.Reservation;
-import fun.fengwk.kkstudio.studio.ChatSpaceCreations.State;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -38,6 +35,9 @@ import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationAdmission;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
 import fun.fengwk.kkstudio.platform.orchestration.SessionDirectoryProbe;
+import fun.fengwk.kkstudio.studio.ChatSpaceCreations.Kind;
+import fun.fengwk.kkstudio.studio.ChatSpaceCreations.Reservation;
+import fun.fengwk.kkstudio.studio.ChatSpaceCreations.State;
 
 import java.time.Instant;
 import java.util.Optional;

@@ -27,8 +27,7 @@ final class ChatSpaceNotifications implements SmartInitializingSingleton {
 
   @Override
   public void afterSingletonsInstantiated() {
-    notificationBus.subscribe(
-        "space_trash_changed", trash::onNotification, trash::broadcastResync);
+    notificationBus.subscribe("space_trash_changed", trash::onNotification, trash::broadcastResync);
     notificationBus.subscribe(CHANNEL, this::onNotification, this::onResync);
   }
 

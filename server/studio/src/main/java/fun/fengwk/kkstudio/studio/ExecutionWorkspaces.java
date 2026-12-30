@@ -3,15 +3,15 @@ package fun.fengwk.kkstudio.studio;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.platform.environment.preparation.HostWorkspace.Change;
+import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.studio.ChatSpaceWorkspaces.Resolved;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceMergeCreateDTO;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceMergeDTO;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceThreadWorkspaceDTO;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceWorkspaceCheckpointDTO;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceWorkspaceRebuildPreviewDTO;
-import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.platform.environment.preparation.HostWorkspace.Change;
-import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 
 import java.util.List;
 import java.util.Optional;

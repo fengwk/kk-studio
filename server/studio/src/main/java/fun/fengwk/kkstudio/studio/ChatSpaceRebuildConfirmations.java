@@ -3,10 +3,10 @@ package fun.fengwk.kkstudio.studio;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
-import fun.fengwk.kkstudio.studio.ChatSpaceWorkspaces.RebuildScope;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMergeRuntimeQuery;
+import fun.fengwk.kkstudio.studio.ChatSpaceWorkspaces.RebuildScope;
 
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;

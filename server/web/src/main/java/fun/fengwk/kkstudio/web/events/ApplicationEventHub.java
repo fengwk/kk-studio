@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.web.events;
 
 import lombok.extern.slf4j.Slf4j;
 
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceTreeDTO;
 import fun.fengwk.kkstudio.harness.api.realtime.RealtimeEvent;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadSnapshotDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadTreeNodeDTO;
@@ -10,6 +9,7 @@ import fun.fengwk.kkstudio.platform.harness.notification.HarnessChangeNotificati
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeEventSource;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeSubscriptionService;
 import fun.fengwk.kkstudio.platform.notification.NotificationInvalidationSource;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceTreeDTO;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKey;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.Signal;
 

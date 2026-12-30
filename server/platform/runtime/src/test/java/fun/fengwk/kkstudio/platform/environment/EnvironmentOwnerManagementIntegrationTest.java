@@ -60,7 +60,9 @@ class EnvironmentOwnerManagementIntegrationTest extends EnvironmentNotificationT
   void crudIsDeniedAcrossOwners() {
     Long owner = createOwner("crud-owner");
     Long stranger = createOwner("crud-stranger");
-    jdbc.sql("update user_account set role = 'ADMIN' where id = :id").param("id", stranger).update();
+    jdbc.sql("update user_account set role = 'ADMIN' where id = :id")
+        .param("id", stranger)
+        .update();
     EnvironmentDTO created = service.create(owner, create("private-env"));
     EnvironmentId id = EnvironmentId.parse(created.getId());
 
@@ -150,11 +152,8 @@ class EnvironmentOwnerManagementIntegrationTest extends EnvironmentNotificationT
           .isEqualTo(RegistrationTokens.hash(oldToken));
       EnvironmentBindCodeDTO code = service.issueBindCode(owner, id, created.getVersion());
       Long spaceId = TestIds.next();
-      jdbc.sql("insert into space(id, title) values (:id, 'space')")
-          .param("id", spaceId)
-          .update();
-      jdbc.sql(
-              "insert into space_member(space_id, user_id, role) values (:space, :owner, 'OWNER')")
+      jdbc.sql("insert into space(id, title) values (:id, 'space')").param("id", spaceId).update();
+      jdbc.sql("insert into space_member(space_id, user_id, role) values (:space, :owner, 'OWNER')")
           .param("space", spaceId)
           .param("owner", owner)
           .update();

@@ -34,7 +34,8 @@ public class SpaceDirectoryInputs {
     if (ids == null || ids.isEmpty()) {
       return List.of();
     }
-    return jdbc.sql("select id, username from user_account where id in (:ids) order by username, id")
+    return jdbc.sql(
+            "select id, username from user_account where id in (:ids) order by username, id")
         .param("ids", ids)
         .query(User.class)
         .list();

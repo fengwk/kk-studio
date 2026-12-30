@@ -26,11 +26,6 @@ import org.springframework.web.context.WebApplicationContext;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
-import fun.fengwk.kkstudio.studio.ChatSpaceDirectory;
-import fun.fengwk.kkstudio.studio.ChatSpaceDirectory.CreateGroup;
-import fun.fengwk.kkstudio.studio.ChatSpaceDirectory.Rename;
-import fun.fengwk.kkstudio.studio.ChatSpaceService;
-import fun.fengwk.kkstudio.studio.ChatSpaceSessions;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
@@ -41,6 +36,11 @@ import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
+import fun.fengwk.kkstudio.studio.ChatSpaceDirectory;
+import fun.fengwk.kkstudio.studio.ChatSpaceDirectory.CreateGroup;
+import fun.fengwk.kkstudio.studio.ChatSpaceDirectory.Rename;
+import fun.fengwk.kkstudio.studio.ChatSpaceService;
+import fun.fengwk.kkstudio.studio.ChatSpaceSessions;
 import fun.fengwk.kkstudio.web.MuxWebSocketTestClient;
 import fun.fengwk.kkstudio.web.StudioAccountFilter;
 

@@ -308,9 +308,7 @@ class LocalTurnStartRejectionPostgresIntegrationTest extends WebPostgresTestSupp
     jdbc.update("insert into space(id,title) values (?, 'START rejection')", spaceId);
     WebTestIds.groups(jdbc, spaceId);
     jdbc.update(
-        "insert into space_member(space_id,user_id,role) values (?,?,'OWNER')",
-        spaceId,
-        actor);
+        "insert into space_member(space_id,user_id,role) values (?,?,'OWNER')", spaceId, actor);
     jdbc.update(
         "insert into space_session(workspace_mode, group_id, space_id,position,session_id,created_by_user_id,environment_id,cwd) values ('EXISTING',(select id from space_folder where kind='ROOT' and space_id=?),?,0,?,?,?,?)",
         spaceId,

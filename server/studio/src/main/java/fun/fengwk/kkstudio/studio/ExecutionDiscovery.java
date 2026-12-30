@@ -5,6 +5,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
+import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
+import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
+import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces;
 import fun.fengwk.kkstudio.studio.ExecutionDiscoveryQuery.Kind;
 import fun.fengwk.kkstudio.studio.ExecutionDiscoveryQuery.Row;
 import fun.fengwk.kkstudio.studio.ExecutionDiscoveryQuery.Scope;
@@ -21,10 +25,6 @@ import fun.fengwk.kkstudio.studio.ExecutionDiscoveryResult.Show;
 import fun.fengwk.kkstudio.studio.ExecutionDiscoveryResult.Space;
 import fun.fengwk.kkstudio.studio.ExecutionDiscoveryResult.Window;
 import fun.fengwk.kkstudio.studio.ExecutionDiscoveryResult.Workspace;
-import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
-import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
-import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces;
 
 import java.util.ArrayList;
 import java.util.List;

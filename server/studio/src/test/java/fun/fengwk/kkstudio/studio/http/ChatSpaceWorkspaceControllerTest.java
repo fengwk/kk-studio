@@ -15,17 +15,17 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import tools.jackson.databind.ObjectMapper;
 
+import fun.fengwk.kkstudio.common.error.DomainErrorCode;
+import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.account.role.StudioRole;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.studio.ChatSpaceTestIds;
 import fun.fengwk.kkstudio.studio.ChatSpaceWorkspaces;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceThreadWorkspaceDTO;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceWorkspaceCapabilityDTO;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceWorkspaceCheckpointDTO;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceWorkspaceRebuildDTO;
-import fun.fengwk.kkstudio.common.error.DomainErrorCode;
-import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
-import fun.fengwk.kkstudio.platform.account.role.StudioRole;
-import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 
 import java.lang.annotation.Annotation;
 import java.util.Arrays;

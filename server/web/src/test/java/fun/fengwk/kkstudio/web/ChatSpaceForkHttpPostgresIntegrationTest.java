@@ -154,9 +154,7 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
     assertEquals(
         List.of(session),
         jdbc.queryForList(
-            "select session_id from space_session where space_id = ?",
-            Long.class,
-            targetSpace));
+            "select session_id from space_session where space_id = ?", Long.class, targetSpace));
     assertEquals(
         List.of(thread),
         jdbc.queryForList(
@@ -330,9 +328,7 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
     assertEquals(
         2,
         jdbc.queryForObject(
-            "select count(*) from space_session where space_id = ?",
-            Integer.class,
-            targetSpace));
+            "select count(*) from space_session where space_id = ?", Integer.class, targetSpace));
     assertEquals(2L, blobAccess.requireActiveFile(fileToken).getRefCount());
 
     deleteSession(targetSpace, groupedSession, targetGroup.toString());

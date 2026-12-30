@@ -5,10 +5,6 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceThreadWorkspaceDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceWorkspaceCapabilityDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceWorkspaceCheckpointDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceWorkspaceRebuildPreviewDTO;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.id.IdGenerator;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
@@ -31,6 +27,10 @@ import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces.Directory;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceVersions;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceThreadWorkspaceDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceWorkspaceCapabilityDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceWorkspaceCheckpointDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceWorkspaceRebuildPreviewDTO;
 
 import java.util.Arrays;
 import java.util.HashSet;

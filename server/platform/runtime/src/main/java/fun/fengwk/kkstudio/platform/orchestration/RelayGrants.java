@@ -173,8 +173,7 @@ public final class RelayGrants implements AutoCloseable {
         lifecycleCheckInterval.toMillis(),
         lifecycleCheckInterval.toMillis(),
         TimeUnit.MILLISECONDS);
-    notifications.subscribe(
-        "space_access", ignored -> requestReconcile(), this::requestReconcile);
+    notifications.subscribe("space_access", ignored -> requestReconcile(), this::requestReconcile);
     notifications.subscribe(
         "studio_account_disabled", this::accountChanged, this::requestReconcile);
     notifications.subscribe("studio_account_enabled", this::accountChanged, this::requestReconcile);

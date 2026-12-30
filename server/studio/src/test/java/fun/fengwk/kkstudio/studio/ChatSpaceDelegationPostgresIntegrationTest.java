@@ -37,9 +37,6 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceBranchCreateDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreateDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreatedDTO;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.api.OpeningTurn;
@@ -112,6 +109,9 @@ import fun.fengwk.kkstudio.platform.harness.http.TurnStartProbe;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.ExecutionRequest;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceBranchCreateDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreateDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreatedDTO;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -2303,8 +2303,7 @@ class ChatSpaceDelegationPostgresIntegrationTest {
         .param("user", owner)
         .update();
     for (String kind : List.of("ROOT", "TRASH")) {
-      jdbc.sql(
-              "insert into space_folder (id,space_id,kind,name) values (:id,:space,:kind,:kind)")
+      jdbc.sql("insert into space_folder (id,space_id,kind,name) values (:id,:space,:kind,:kind)")
           .param("id", nextId())
           .param("space", id)
           .param("kind", kind)

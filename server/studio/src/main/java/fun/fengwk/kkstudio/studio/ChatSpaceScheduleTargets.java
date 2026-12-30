@@ -3,8 +3,6 @@ package fun.fengwk.kkstudio.studio;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
-import fun.fengwk.kkstudio.studio.schedule.ScheduleTarget;
-import fun.fengwk.kkstudio.studio.schedule.ScheduleTargetType;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -23,6 +21,8 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
+import fun.fengwk.kkstudio.studio.schedule.ScheduleTarget;
+import fun.fengwk.kkstudio.studio.schedule.ScheduleTargetType;
 
 import java.util.List;
 

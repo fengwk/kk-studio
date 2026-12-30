@@ -39,18 +39,6 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
-import fun.fengwk.kkstudio.studio.ChatSpaceCreations.CheckoutIntent;
-import fun.fengwk.kkstudio.studio.ChatSpaceCreations.Kind;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceBranchCreateDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleDraftDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleTargetDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreateDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreatedDTO;
-import fun.fengwk.kkstudio.studio.dto.ScheduleTriggerDTO;
-import fun.fengwk.kkstudio.studio.schedule.ScheduleRunOutcome;
-import fun.fengwk.kkstudio.studio.schedule.ScheduleTargetType;
-import fun.fengwk.kkstudio.studio.schedule.ScheduleTriggerFrequency;
-import fun.fengwk.kkstudio.studio.schedule.ScheduleTriggerType;
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.id.IdGenerator;
@@ -134,6 +122,18 @@ import fun.fengwk.kkstudio.platform.storage.service.StorageFileGrants;
 import fun.fengwk.kkstudio.platform.storage.service.StorageObjectCleanupService;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceiptService;
+import fun.fengwk.kkstudio.studio.ChatSpaceCreations.CheckoutIntent;
+import fun.fengwk.kkstudio.studio.ChatSpaceCreations.Kind;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceBranchCreateDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleDraftDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleTargetDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreateDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreatedDTO;
+import fun.fengwk.kkstudio.studio.dto.ScheduleTriggerDTO;
+import fun.fengwk.kkstudio.studio.schedule.ScheduleRunOutcome;
+import fun.fengwk.kkstudio.studio.schedule.ScheduleTargetType;
+import fun.fengwk.kkstudio.studio.schedule.ScheduleTriggerFrequency;
+import fun.fengwk.kkstudio.studio.schedule.ScheduleTriggerType;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -872,8 +872,7 @@ class ChatSpaceCreationReplayPostgresTest {
         () -> sessions.branch(actor, space, source.created().threadId(), key, request));
     var reserved = target(key, "PREPARING");
     assertTrue(
-        jdbc.sql(
-                "select checkout_environment_id is null from space_creation where thread_id=?")
+        jdbc.sql("select checkout_environment_id is null from space_creation where thread_id=?")
             .param(reserved.threadId())
             .query(Boolean.class)
             .single());
@@ -1026,9 +1025,7 @@ class ChatSpaceCreationReplayPostgresTest {
         () -> dispatcher.run(actor, space, schedule.id(), request));
     var reserved = target(key, "PREPARING");
     expire(key);
-    jdbc.sql("update schedule set version=version+1 where id=?")
-        .param(schedule.id())
-        .update();
+    jdbc.sql("update schedule set version=version+1 where id=?").param(schedule.id()).update();
     try (var peer = newNode()) {
       assertReason(
           "IDEMPOTENCY_KEY_REUSED",
@@ -1290,14 +1287,11 @@ class ChatSpaceCreationReplayPostgresTest {
     assertEquals(
         0, countRows("select count(*) from harness_session where id=?", target.sessionId()));
     assertEquals(
-        0,
-        countRows(
-            "select count(*) from space_session where session_id=?", target.sessionId()));
+        0, countRows("select count(*) from space_session where session_id=?", target.sessionId()));
     assertEquals(
         0,
         countRows(
-            "select count(*) from space_thread_workspace where thread_id=?",
-            target.threadId()));
+            "select count(*) from space_thread_workspace where thread_id=?", target.threadId()));
   }
 
   private void assertIdle(Long threadId) {

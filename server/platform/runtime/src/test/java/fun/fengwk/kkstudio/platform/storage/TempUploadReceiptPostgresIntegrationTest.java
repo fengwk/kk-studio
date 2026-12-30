@@ -89,9 +89,7 @@ class TempUploadReceiptPostgresIntegrationTest extends PostgresSpringTestSupport
         session);
     Long group = nextId();
     jdbc.update(
-        "insert into space_folder(id,space_id,kind,name) values (?,?,'ROOT','Root')",
-        group,
-        space);
+        "insert into space_folder(id,space_id,kind,name) values (?,?,'ROOT','Root')", group, space);
     jdbc.update(
         """
         insert into space_session(workspace_mode, space_id, group_id, position, session_id, created_by_user_id, environment_id, cwd)

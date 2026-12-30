@@ -7,10 +7,10 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
-import fun.fengwk.kkstudio.studio.ChatSpaceDirectoryBrowser;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostDirectoryPage;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostDirectoryQuery;
+import fun.fengwk.kkstudio.studio.ChatSpaceDirectoryBrowser;
 
 /** HTTP adapter for ChatSpace directory browsing. */
 @RestController

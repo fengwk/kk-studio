@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.studio.ChatSpaceInput;
 import fun.fengwk.kkstudio.studio.ChatSpaceScheduleDispatcher;
 import fun.fengwk.kkstudio.studio.ChatSpaceSchedules;
@@ -19,7 +20,6 @@ import fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleDraftDTO;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceSchedulePatchDTO;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleRunDTO;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleRunPageDTO;
-import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 
 import java.util.List;
 

@@ -8,14 +8,14 @@ import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.studio.ChatSpaceMerges;
 import fun.fengwk.kkstudio.studio.ChatSpaceTestIds;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceMergeCreateDTO;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceMergeDTO;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceMergeStateDTO;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceMergeStatus;
-import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 
 import java.util.UUID;
 

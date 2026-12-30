@@ -554,8 +554,7 @@ class HarnessActorThreadServicePostgresTest {
         .param("id", id)
         .param("title", title)
         .update();
-    jdbc.sql(
-            "insert into space_folder (id, space_id, kind, name) values (?, ?, 'ROOT', 'Root')")
+    jdbc.sql("insert into space_folder (id, space_id, kind, name) values (?, ?, 'ROOT', 'Root')")
         .params(nextFixtureId(), id)
         .update();
   }
