@@ -82,7 +82,8 @@ public class ExecutionInteractionService {
   }
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  public InteractionPageDTO list(Execution execution, Long executionId, Long root) {
+  public InteractionPageDTO list(
+      Execution execution, Long executionId, Long root, @Nullable String cursor) {
     if (execution.agent() == null
         || executions.find(executionId).filter(execution::equals).isEmpty()) {
       throw HarnessVisibility.notFound();
@@ -102,6 +103,7 @@ public class ExecutionInteractionService {
         principal(execution),
         root,
         execution.space(),
+        cursor,
         new InteractionQueryService.ExecutionFilter(
             (thread, interaction) ->
                 turn.apply(thread)

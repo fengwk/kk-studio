@@ -54,6 +54,8 @@ func TestDelegateExecutionContract(t *testing.T) {
 		generated  bool
 	}{
 		{[]string{"workspace", "inspect"}, nil, false},
+		{[]string{"thread", "interactions", "--cursor", "0:1"}, []string{"--cursor", "0:1"}, false},
+		{[]string{"thread", "interactions", "10", "--cursor", "1234:9007199254740993"}, []string{"10", "--cursor", "1234:9007199254740993"}, false},
 		{[]string{"workspace", "checkpoint", "10", "--entry=11"}, []string{"10", "--entry", "11"}, false},
 		{[]string{"workspace", "diff", "--to", "12", "--from", "11"}, []string{"--from", "11", "--to", "12"}, false},
 		{[]string{"session", "create", "--title", "New session", "--workspace-mode", "MANAGED", "--agent", "1", "--environment", "2"}, []string{"--agent", "1", "--environment", "2", "--key", "GENERATED", "--title", "New session", "--workspace-mode", "MANAGED"}, true},
@@ -90,6 +92,11 @@ func TestDelegateExecutionContract(t *testing.T) {
 		{"thread", "approve", "10", "--interaction", "11", "--key", "invalid"},
 		{"workspace", "inspect", "0"}, {"workspace", "inspect", "01"}, {"workspace", "inspect", "+1"},
 		{"workspace", "inspect", "9223372036854775808"}, {"workspace", "inspect", " 1"},
+		{"thread", "interactions", "--cursor"},
+		{"thread", "interactions", "--cursor", "1:0"},
+		{"thread", "interactions", "--cursor", " 1:2"},
+		{"thread", "interactions", "--cursor", "1:2:3"},
+		{"thread", "interactions", "--cursor", "1:2", "--cursor", "1:3"},
 		{"workspace", "inspect", key}, {"workspace", "checkpoint", "10"},
 		{"session", "create", "--agent", "1", "--environment", "2", "--title", "T", "--workspace-mode", "EXISTING"},
 		{"session", "create", "--agent", "1", "--environment", "2", "--title", "T", "--workspace-mode", "MANAGED", "--cwd", identity.CWD},
@@ -145,6 +152,7 @@ func TestOfflineCLIHelp(t *testing.T) {
 		{nil, "Start here: kk-cli space show"},
 		{[]string{"--json", "thread", "--help"}, "kk-cli thread history"},
 		{[]string{"thread", "history", "--help"}, "Limit: 1–100 (default 20)"},
+		{[]string{"thread", "interactions", "--help"}, "--cursor CURSOR"},
 		{[]string{"daemon", "ide-recovery", "--help"}, "--output ABS_PATH"},
 		{[]string{"mcp", "call", "--help"}, "--tool TOOL"},
 	} {

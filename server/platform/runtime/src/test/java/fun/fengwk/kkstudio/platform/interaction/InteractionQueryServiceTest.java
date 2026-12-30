@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.nullable;
+import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -18,10 +19,13 @@ import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.PlatformTransactionManager;
+import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.json.JsonValues;
+import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.interaction.PendingEnvironmentWait;
 import fun.fengwk.kkstudio.harness.api.interaction.PendingEnvironmentWaitPage;
 import fun.fengwk.kkstudio.harness.api.interaction.PendingInteraction;
@@ -32,16 +36,24 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.role.StudioRole;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
+import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup;
+import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.EnvironmentWorkFreshness;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.ThreadRoot;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessVisibility;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessVisibility.VisibleThread;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.harness.dto.InteractionDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.InteractionPageDTO;
+import fun.fengwk.kkstudio.platform.harness.local.LocalInteractionService;
 import fun.fengwk.kkstudio.platform.harness.local.LocalPendingInteractionQuery;
+import fun.fengwk.kkstudio.platform.harness.store.HarnessInteractionTargets;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.ExecutionRequest;
 
 import java.time.Instant;
 import java.util.HashMap;
@@ -157,6 +169,89 @@ class InteractionQueryServiceTest {
   private void manualPage(List<PendingInteraction> rows, boolean hasMore) {
     when(runtime.listPendingInteractions(null, null, InteractionQueryService.SOURCE_PAGE_SIZE))
         .thenReturn(new PendingInteractionPage(rows, hasMore));
+  }
+
+  @Test
+  void executionPagesOnlyCurrentActionableTargetsAndRechecksAccess() {
+    var actor = new StudioPrincipal(1L, StudioRole.USER);
+    var source = new Execution(2L, 1L, 9L, 9L, 11L, SPACE, 4L, "/workspace", 5L);
+    var lookup = mock(ExecutionLookup.class);
+    when(lookup.find(6L)).thenReturn(Optional.of(source));
+    visibleWorkspace(10L, 10L, 3L);
+    when(access.visibleThreads(eq(actor), anyCollection())).thenReturn(visibleThreads);
+    var turn = mock(TurnIdentity.class, RETURNS_DEEP_STUBS);
+    when(turn.actorId()).thenReturn(1L);
+    when(turn.spaceId()).thenReturn(SPACE);
+    when(turn.agent().agentId()).thenReturn(7L);
+    when(turn.controlId()).thenReturn(8L);
+    when(runtime.findActiveThreadTurn(10L)).thenReturn(Optional.of(turn));
+    var spaces = mock(SpaceAccess.class);
+    var targets = mock(HarnessInteractionTargets.class);
+    var at = Instant.ofEpochMilli(1234);
+    var rows = IntStream.rangeClosed(1, 103).mapToObj(i -> waiting(id(i), 10L, 3L, at)).toList();
+    manualPage(rows, false);
+    when(runtime.listPendingInteractions(at, 101L, InteractionQueryService.SOURCE_PAGE_SIZE))
+        .thenReturn(new PendingInteractionPage(rows.subList(101, 103), false));
+    var expected =
+        rows.stream()
+            .map(PendingInteraction::invocationId)
+            .filter(i -> i != 50 && i != 102)
+            .toList();
+    for (var id : expected) {
+      when(targets.invocation(10L, id))
+          .thenReturn(new HarnessInteractionTargets.Target(10L, id, null, turn));
+    }
+    var executions =
+        new ExecutionInteractionService(
+            targets,
+            runtime,
+            lookup,
+            spaces,
+            mock(HarnessTurnAuthorization.class),
+            service,
+            mock(InteractionService.class),
+            mock(LocalPendingInteractionQuery.class),
+            mock(LocalInteractionService.class),
+            mock(PlatformTransactionManager.class));
+    var op =
+        new ExecutionThreadInteractionOperations()
+            .threadInteractions(executions, new ObjectMapper());
+    var first =
+        JsonValues.readTree(
+            op.execute(new ExecutionRequest(source, 6L, List.of("10"), null, null, () -> true))
+                .getResultJson());
+    assertEquals(
+        expected.subList(0, 100),
+        first
+            .path("items")
+            .valueStream()
+            .map(row -> Long.valueOf(row.path("interactionId").asString()))
+            .toList());
+    assertEquals(true, first.path("hasMore").asBoolean());
+    assertEquals("1234:101", first.path("nextCursor").asString());
+    var next =
+        new ExecutionRequest(
+            source,
+            6L,
+            List.of("10", "--cursor", first.path("nextCursor").asString()),
+            null,
+            null,
+            () -> true);
+    var last = JsonValues.readTree(op.execute(next).getResultJson());
+    assertEquals(
+        List.of("103"),
+        last.path("items").valueStream().map(row -> row.path("interactionId").asString()).toList());
+    assertEquals(false, last.path("hasMore").asBoolean());
+    assertEquals(false, last.has("nextCursor"));
+    var current =
+        new ExecutionRequest(source, 6L, List.of("--cursor", "1234:101"), null, null, () -> true);
+    assertEquals(ExecutionErrorCode.EXECUTION_FORBIDDEN, op.execute(current).getErrorCode());
+    when(spaces.revoked(turn)).thenReturn(true);
+    assertEquals(
+        JsonValues.readTree("[]"),
+        JsonValues.readTree(op.execute(next).getResultJson()).path("items"));
+    when(lookup.find(6L)).thenReturn(Optional.empty());
+    assertEquals(ExecutionErrorCode.EXECUTION_FORBIDDEN, op.execute(next).getErrorCode());
   }
 
   private static final String ENVIRONMENT_ID = "333333333333333333";

@@ -40,7 +40,7 @@ var studioSyntax = map[string]ExecutionSyntax{
 	"thread.search":        {"QUERY", "in:THREAD_SCOPE? from:ID? limit:LIMIT?", "Search visible messages (default: current public thread)."},
 	"thread.settings":      {"ID?", "", "Show available agents and model settings for a public thread."},
 	"thread.jobs":          {"ID?", "", "List jobs of a public thread."},
-	"thread.interactions":  {"ID?", "", "List pending approvals and questions for a public thread."},
+	"thread.interactions":  {"ID?", "cursor:CURSOR?", "List pending approvals and questions for a public thread. When hasMore is true, pass nextCursor as --cursor to continue."},
 	"thread.send":          {"ID", "message:MESSAGE control:ID? head:ID? agent:ID? model:TEXT? attachments:IDS? key:UUID?", "Start with --head and --agent, or append with --control. Returns a delivery receipt, not a reply. Get the head or control from thread status."},
 	"thread.wait":          {"ID", "key:UUID timeout:SECONDS?", "Check delivery by receipt key, not the reply (timeout: 0–15 seconds, default 10)."},
 	"thread.branch":        {"ID", "at:ID name:NAME message:MESSAGE key:UUID?", "Create a public branch at an entry from thread history and send the first message."},

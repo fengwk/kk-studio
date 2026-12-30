@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.platform.interaction;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -79,8 +80,9 @@ class InteractionServiceTest {
 
     assertSame(expected, service.submitInput(PRINCIPAL, command));
 
-    verify(authorization).lockActive(PRINCIPAL.userId(), id(100), identity);
-    verify(runtime).submitTurnToolInput(authenticated);
+    var order = inOrder(authorization, runtime);
+    order.verify(authorization).lockActive(PRINCIPAL.userId(), id(100), identity);
+    order.verify(runtime).submitTurnToolInput(authenticated);
   }
 
   /** Approval decisions use the turn-scoped runtime control after Chat Space authorization. */
@@ -100,8 +102,10 @@ class InteractionServiceTest {
 
     assertSame(expected, service.decideApproval(PRINCIPAL, command));
 
-    verify(authorization).lockActive(PRINCIPAL.userId(), id(100), identity);
-    verify(runtime)
+    var order = inOrder(authorization, runtime);
+    order.verify(authorization).lockActive(PRINCIPAL.userId(), id(100), identity);
+    order
+        .verify(runtime)
         .decideTurnToolApproval(
             new TurnToolApprovalCommand(PRINCIPAL.userId(), id(103), authenticatedApproval));
   }
