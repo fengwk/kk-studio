@@ -2,6 +2,7 @@ package documentstore
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -40,12 +41,29 @@ func open(t *testing.T, s *Store, path string) Document {
 
 func update(t *testing.T, s *Store, d Document, text string, cp []byte) Document {
 	t.Helper()
-	return must(t, func() (Document, error) { return s.Update(d.Path, d.Revision, []byte(text), cp) })
+	return must(t, func() (Document, error) { return s.Update(context.Background(), d.Path, d.Revision, []byte(text), cp) })
 }
 
 func restart(t *testing.T, s *Store, dir string) *Store {
 	t.Helper()
 	return must(t, func() (*Store, error) { return New(dir, s.limits) })
+}
+
+func TestCancelledPublicationLeavesExistingState(t *testing.T) {
+	s, dir, path := fixture(t, 4096)
+	draft := update(t, s, open(t, s, path), "draft", nil)
+	file := filepath.Join(dir, stateName)
+	before := must(t, func() ([]byte, error) { return os.ReadFile(file) })
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	// A cancellation observed after staging must not replace the committed state.
+	requireError(t, s.publish(ctx, []byte("replacement")), context.Canceled)
+	if after := must(t, func() ([]byte, error) { return os.ReadFile(file) }); !bytes.Equal(before, after) {
+		t.Fatal("cancelled publication replaced the committed state")
+	}
+	if recovered := open(t, restart(t, s, dir), path); !bytes.Equal(draft.Draft, recovered.Draft) || recovered.Revision != draft.Revision {
+		t.Fatal("cancelled publication lost the visible draft")
+	}
 }
 
 func TestConcurrentUpdatesAndRecovery(t *testing.T) {
@@ -54,7 +72,10 @@ func TestConcurrentUpdatesAndRecovery(t *testing.T) {
 	results := make(chan error, 2)
 	var wg sync.WaitGroup
 	for _, text := range []string{"one\r\n", "two\n"} {
-		wg.Go(func() { _, err := s.Update(path, orig.Revision, []byte(text), []byte{0, 255}); results <- err })
+		wg.Go(func() {
+			_, err := s.Update(context.Background(), path, orig.Revision, []byte(text), []byte{0, 255})
+			results <- err
+		})
 	}
 	wg.Wait()
 	close(results)
@@ -90,14 +111,14 @@ func TestConcurrentUpdatesAndRecovery(t *testing.T) {
 func TestQuotaAndPublicationFailureDoNotAcknowledge(t *testing.T) {
 	s, dir, path := fixture(t, 700)
 	d := update(t, s, open(t, s, path), "first", nil)
-	_, err := s.Update(path, d.Revision, []byte("second"), make([]byte, 650))
+	_, err := s.Update(context.Background(), path, d.Revision, []byte("second"), make([]byte, 650))
 	requireError(t, err, ErrLimit)
-	_, err = s.Update(path, d.Revision, []byte{255}, nil)
+	_, err = s.Update(context.Background(), path, d.Revision, []byte{255}, nil)
 	requireError(t, err, ErrInvalidText)
-	_, err = s.Update(path, d.Revision, make([]byte, 1025), nil)
+	_, err = s.Update(context.Background(), path, d.Revision, make([]byte, 1025), nil)
 	requireError(t, err, ErrLimit)
 	restore := blockPublication(t, dir)
-	_, err = s.Update(path, d.Revision, []byte("second"), nil)
+	_, err = s.Update(context.Background(), path, d.Revision, []byte("second"), nil)
 	if err == nil {
 		t.Fatal("publication unexpectedly succeeded")
 	}
@@ -142,16 +163,16 @@ func TestContentConflictAndDigestConfirmedRevert(t *testing.T) {
 	requireError(t, os.WriteFile(path, external, 0600), nil)
 	requireError(t, os.Chtimes(path, before.ModTime(), before.ModTime()), nil)
 	s = restart(t, s, dir)
-	_, err = s.Save(path, d.Revision)
+	_, err = s.Save(context.Background(), path, d.Revision)
 	requireError(t, err, ErrDiskChanged)
-	_, err = s.Revert(path, d.Revision, oldDigest)
+	_, err = s.Revert(context.Background(), path, d.Revision, oldDigest)
 	requireError(t, err, ErrDiskChanged)
 	data, digest, err := s.ReadDisk(path)
 	requireError(t, err, nil)
 	if !bytes.Equal(data, external) || string(open(t, s, path).Draft) != "my draft" {
 		t.Fatal("conflict did not preserve both versions")
 	}
-	reverted := must(t, func() (Document, error) { return s.Revert(path, d.Revision, digest) })
+	reverted := must(t, func() (Document, error) { return s.Revert(context.Background(), path, d.Revision, digest) })
 	if reverted.Dirty || reverted.Checkpoint != nil || !bytes.Equal(reverted.Base, external) || !bytes.Equal(reverted.Draft, external) {
 		t.Fatal("unexpected revert")
 	}
@@ -166,10 +187,10 @@ func TestSameBytesReplacementAndDeletion(t *testing.T) {
 	requireError(t, os.Rename(path, path+".original"), nil)
 	requireError(t, os.WriteFile(path, d.Base, 0600), nil)
 	s = restart(t, s, dir)
-	_, err := s.Save(path, d.Revision)
+	_, err := s.Save(context.Background(), path, d.Revision)
 	requireError(t, err, ErrDiskChanged)
 	requireError(t, os.Remove(path), nil)
-	_, err = s.Save(path, d.Revision)
+	_, err = s.Save(context.Background(), path, d.Revision)
 	requireError(t, err, ErrDiskChanged)
 	if got := open(t, s, path); got.Revision != d.Revision || string(got.Draft) != "draft" {
 		t.Fatal("missing document lost its draft")

@@ -1,6 +1,7 @@
 package documentstore
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"testing"
@@ -13,7 +14,7 @@ func TestSaveRefusesDarwinACL(t *testing.T) {
 		t.Fatalf("set ACL: %v: %s", err, output)
 	}
 	t.Cleanup(func() { _ = exec.Command("/bin/chmod", "-N", path).Run() })
-	_, err := s.Save(path, d.Revision)
+	_, err := s.Save(context.Background(), path, d.Revision)
 	requireError(t, err, ErrUnsafeSave)
 	got := must(t, func() ([]byte, error) { return os.ReadFile(path) })
 	if string(got) != string(d.Base) || !open(t, restart(t, s, dir), path).Dirty {

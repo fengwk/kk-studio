@@ -43,10 +43,29 @@ func (s *Service) requestViewAck(ctx context.Context, command *protocol.IdeComma
 	return viewAck(viewID), nil
 }
 
+// The caller holds s.mu.
+func (s *Service) trackViewStreamLocked(view *viewRecord, stream *activeIdeStream) {
+	view.streams[stream] = struct{}{}
+	s.activeStreams[stream] = struct{}{}
+	s.cancelIdleLocked()
+}
+
+// Fence document requests at the binding transition, before waiting for any cleanup.
+// The caller holds s.mu.
+func fenceDocumentStreamsLocked(view *viewRecord) {
+	for stream := range view.streams {
+		if stream.documents {
+			stream.cancel()
+		}
+	}
+}
+
 func (s *Service) releaseStream(stream *activeIdeStream) {
 	stream.once.Do(func() {
 		stream.cancel()
-		stream.release()
+		if stream.release != nil {
+			stream.release()
+		}
 		s.mu.Lock()
 		delete(s.activeStreams, stream)
 		if view := s.views[stream.viewID]; view != nil {
