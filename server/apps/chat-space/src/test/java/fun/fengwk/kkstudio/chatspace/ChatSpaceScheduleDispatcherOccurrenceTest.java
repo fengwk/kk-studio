@@ -128,6 +128,7 @@ class ChatSpaceScheduleDispatcherOccurrenceTest {
             eq(203L),
             eq(key),
             matches("[0-9a-f]{64}"),
+            isNull(),
             isNull()))
         .thenThrow(pending);
     for (int i = 0; i < 2; i++) {
@@ -154,9 +155,16 @@ class ChatSpaceScheduleDispatcherOccurrenceTest {
             new UUID(0, 43),
             Instant.MAX,
             State.PREPARING,
-            true);
+            null);
     when(creations.reserve(
-            eq(202L), eq(201L), eq(Kind.SCHEDULE), eq(203L), eq(key), anyString(), isNull()))
+            eq(202L),
+            eq(201L),
+            eq(Kind.SCHEDULE),
+            eq(203L),
+            eq(key),
+            anyString(),
+            isNull(),
+            isNull()))
         .thenReturn(reservation);
     when(targets.lockTarget(201L, 202L, null, 204L, target, false, "/work")).thenReturn(grant);
     var lost = DomainException.conflict("LEASE_LOST", "lost");

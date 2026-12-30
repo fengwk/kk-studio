@@ -130,6 +130,14 @@ test('Windows smoke runs the shared runtime probe from lib/vscode using bundled 
   assert.match(source, /& \$node \$probe\s+if \(\$LASTEXITCODE -ne 0\) \{ throw 'bundled code-server runtime smoke failed' \}/)
 })
 
+test('Windows smoke requires PowerShell 7 recovery discovery and forwards the staged archive to the installer sandbox', () => {
+  const source = readFileSync(WINDOWS_SCRIPT, 'utf8')
+  assert.match(source, /Get-Command pwsh\.exe -CommandType Application -ErrorAction Stop/)
+  assert.match(source, /& \$pwsh [^\n]* -File \$sandboxProbe -Installer \$installer -RecoveryHostOnly\s+if \(\$LASTEXITCODE -ne 0\) \{ throw /)
+  assert.match(source, /\$archivePath = \(Resolve-Path -LiteralPath \$Archive\)\.ProviderPath/)
+  assert.match(source, /& \$sandboxProbe -Installer \$installer -Sandbox \$sandbox -Archive \$archivePath -ExpectedVersion \$expectedVersion\s+\}\s+finally \{\s+Remove-Item -LiteralPath \$sandbox -Recurse -Force\s+\}\s+Write-Output "archive smoke ok:/)
+})
+
 test('Unix smoke imports staged ripgrep and executes its native binary without host overrides', { skip: !UNIX_HOST || !NATIVE_NODE_24 }, () => {
   withArchive(({ archive }) => {
     const result = run(archive, { NODE_OPTIONS: '--invalid-smoke-test-option', npm_config_arch: 'not-the-host-arch' })

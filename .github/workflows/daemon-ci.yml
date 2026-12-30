@@ -282,7 +282,7 @@ jobs:
             platform: linux-amd64
           - os: ubuntu-24.04-arm
             platform: linux-arm64
-          - os: macos-15
+          - os: macos-26
             platform: macos-arm64
           - os: macos-15-intel
             platform: macos-amd64
@@ -363,6 +363,26 @@ jobs:
         env:
           CGO_ENABLED: '1'
         run: go test -count=1 -race ./...
+      - name: Cross-package Linux arm64 on macOS arm64 without running target binaries
+        if: matrix.platform == 'macos-arm64' && needs.release_stage.result == 'success'
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ needs.release_stage.outputs.tag }}
+        run: |
+          set -euo pipefail
+          test "$(uname -sm)" = 'Darwin arm64'
+          probe=$(mktemp -d "$RUNNER_TEMP/cross-package.XXXXXX")
+          ln -s "$(command -v gtar)" "$probe/tar"
+          PATH="$probe:$PATH" bash scripts/daemon/prepare-release.sh "$RELEASE_TAG" linux arm64
+          # Keep the probe separate from the official archives downloaded in the next step.
+          mv environment/release/linux-arm64 "$probe/"
+          cd "$probe/linux-arm64"
+          archive="kk-cli-${RELEASE_TAG}-linux-arm64.tar.gz"
+          shasum -a 256 --check "$archive.sha256"
+          gtar -xzf "$archive" ./kk-cli ./runtime/code-server/lib/node
+          for target in ./kk-cli ./runtime/code-server/lib/node; do
+            file -b "$target" | grep -E 'ELF 64-bit.*(ARM aarch64|ARM64)'
+          done
       - name: Download staged archives
         if: ${{ !cancelled() && needs.release_stage.result == 'success' }}
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4

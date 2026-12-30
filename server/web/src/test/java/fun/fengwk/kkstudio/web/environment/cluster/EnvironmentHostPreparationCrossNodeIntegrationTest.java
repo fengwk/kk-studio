@@ -5,8 +5,17 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.AdditionalAnswers.delegatesTo;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.only;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 
 import com.zaxxer.hikari.HikariDataSource;
 import org.eclipse.jetty.server.HttpConfiguration;
@@ -15,6 +24,7 @@ import org.eclipse.jetty.server.SecureRequestCustomizer;
 import org.eclipse.jetty.server.ServerConnector;
 import org.eclipse.jetty.server.SslConnectionFactory;
 import org.eclipse.jetty.util.ssl.SslContextFactory;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -59,6 +69,7 @@ import fun.fengwk.kkstudio.platform.cluster.JdbcClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
+import fun.fengwk.kkstudio.platform.environment.preparation.HostWorkspace;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
 import fun.fengwk.kkstudio.platform.storage.InMemoryS3StorageService;
@@ -83,6 +94,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.security.KeyStore;
 import java.time.Duration;
@@ -97,6 +109,7 @@ import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -183,6 +196,142 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
   private Path daemonLog;
   private boolean workersStarted;
   private boolean ownerWorkersStarted;
+
+  @Test
+  void recoversRealManagedCheckoutAfterPreparingNodeExitsBeforeAdmission() throws Exception {
+    var preparing = new CheckoutRecoveryProbe(true);
+    URI owner = startNodes(preparing);
+    UUID preparingNode = secondNodeId();
+    DaemonHost host = provisionDaemon(owner, "creation-recovery");
+    startDaemon(host);
+    URI originalOrigin = secondOrigin();
+    String space =
+        send(secondClient, request(originalOrigin, "/api/chat-spaces").GET(), 200)
+            .get(0)
+            .required("id")
+            .asString();
+    Long agent =
+        jdbc.queryForObject(
+            """
+        select id from agent where name='default-assistant'
+          and owner_user_id=(select id from studio_user where username='kkstudio')
+        """,
+            Long.class);
+    UUID key = UUID.randomUUID();
+    String url = "/api/chat-spaces/" + space + "/sessions";
+    String body =
+        JSON.createObjectNode()
+            .put("title", "Checkout recovery")
+            .put("environmentId", host.environmentId())
+            .put("workspaceMode", "MANAGED")
+            .put("agentId", agent.toString())
+            .toString();
+    var lost = send(secondClient, sessionCreation(originalOrigin, url, key, body), 409);
+    assertEquals(
+        EnvironmentHostQueries.HOST_PREPARATION_UNAVAILABLE, lost.required("reason").asString());
+    var written = Objects.requireNonNull(preparing.written.get(), "Daemon did not finish PREPARE");
+    var target = written.target();
+    var checkout = written.checkout();
+    verify(preparing.workspace).available(target.host());
+    verify(preparing.workspace).prepare(target);
+    verify(preparing.workspace).inspect(target);
+    verifyNoMoreInteractions(preparing.workspace);
+
+    assertEquals(
+        1,
+        jdbc.queryForObject(
+            """
+        select count(*) from chat_space_creation
+        where space_id=? and kind='SESSION' and request_key=? and state='PREPARING'
+          and session_id=? and thread_id=? and checkout_environment_id=?
+          and checkout_daemon_instance_id=? and lease_until > clock_timestamp()
+        """,
+            Integer.class,
+            Long.valueOf(space),
+            key,
+            target.sessionId(),
+            target.threadId(),
+            target.host().environmentId().value(),
+            target.host().daemonInstanceId()));
+    assertEquals(
+        0,
+        jdbc.queryForObject(
+            "select count(*) from chat_space_session where session_id=?",
+            Integer.class,
+            target.sessionId()));
+    assertEquals(
+        0,
+        jdbc.queryForObject(
+            "select count(*) from harness_thread where id=?", Integer.class, target.threadId()));
+    // This Git worktree link came from the real Daemon, not from the test.
+    Path gitLink = Path.of(checkout.directory()).resolve(".git");
+    var before = Files.readAttributes(gitLink, BasicFileAttributes.class);
+    assertTrue(before.isRegularFile());
+    String link = Files.readString(gitLink);
+    assertTrue(link.startsWith("gitdir: "));
+
+    closeSecondNode();
+    assertEquals(
+        1,
+        jdbc.update(
+            """
+        update chat_space_creation set lease_until=clock_timestamp()-interval '1 second'
+        where space_id=? and kind='SESSION' and request_key=? and state='PREPARING'
+        """,
+            Long.valueOf(space),
+            key));
+    var recovering = new CheckoutRecoveryProbe(false);
+    startSecondNode(recovering);
+    assertNotEquals(preparingNode, secondNodeId());
+    URI recoveryOrigin = secondOrigin();
+    var created = send(secondClient, sessionCreation(recoveryOrigin, url, key, body), 200);
+    assertEquals(target.sessionId().toString(), created.required("sessionId").asString());
+    assertEquals(target.threadId().toString(), created.required("threadId").asString());
+    assertEquals(created, send(secondClient, sessionCreation(recoveryOrigin, url, key, body), 200));
+    verify(recovering.workspace, only()).inspect(target);
+    assertEquals(
+        new HostWorkspace.Status(checkout.directory(), checkout.commit(), null),
+        recovering.inspected.get());
+    assertEquals(
+        checkout.commit(),
+        jdbc.queryForObject(
+            """
+        select initial_commit from chat_space_thread_workspace where session_id=? and thread_id=? and cwd=?
+        """,
+            String.class,
+            target.sessionId(),
+            target.threadId(),
+            checkout.directory()));
+    assertEquals(
+        1,
+        jdbc.queryForObject(
+            """
+        select count(*) from chat_space_session where space_id=? and environment_id=?
+        """,
+            Integer.class,
+            Long.valueOf(space),
+            target.host().environmentId().value()));
+    assertEquals(
+        "ACCEPTED",
+        jdbc.queryForObject(
+            """
+        select state from chat_space_creation where space_id=? and kind='SESSION' and request_key=?
+        """,
+            String.class,
+            Long.valueOf(space),
+            key));
+    var after = Files.readAttributes(gitLink, BasicFileAttributes.class);
+    assertEquals(before.fileKey(), after.fileKey());
+    assertEquals(before.lastModifiedTime(), after.lastModifiedTime());
+    assertEquals(link, Files.readString(gitLink));
+  }
+
+  private HttpRequest.Builder sessionCreation(URI origin, String path, UUID key, String body) {
+    return request(origin, path)
+        .header("Idempotency-Key", key.toString())
+        .header("Content-Type", "application/json")
+        .POST(HttpRequest.BodyPublishers.ofString(body));
+  }
 
   @Test
   void preparesSessionsAndTurnsThroughNonOwnerNode() throws Exception {
@@ -955,6 +1104,10 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
         daemon.waitFor(5, TimeUnit.SECONDS);
       }
     }
+    closeSecondNode();
+  }
+
+  private void closeSecondNode() {
     if (secondContext != null) {
       if (workersStarted) {
         secondContext.getBean(HarnessWorkDispatcher.class).stop();
@@ -962,13 +1115,18 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
       }
       UUID node = secondNodeId();
       secondContext.close();
+      secondContext = null;
       jdbc.update("delete from cluster_node where id=?", node);
     }
   }
 
   /** Starts B, registers A for internal RPC and returns A's public origin. */
   private URI startNodes() throws Exception {
-    startSecondNode();
+    return startNodes(null);
+  }
+
+  private URI startNodes(@Nullable CheckoutRecoveryProbe probe) throws Exception {
+    startSecondNode(probe);
     clusterNodes.registerLocalNode(OWNER_INTERNAL_ORIGIN, Duration.ofMinutes(30));
     assertNotEquals(ownerNodeInstanceId, secondNodeId());
     return URI.create("http://127.0.0.1:" + ownerPort);
@@ -1250,32 +1408,35 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     return client(origin).send(builder.build(), HttpResponse.BodyHandlers.ofString());
   }
 
-  private void startSecondNode() throws Exception {
-    secondContext =
+  private void startSecondNode(@Nullable CheckoutRecoveryProbe probe) throws Exception {
+    var application =
         new SpringApplication(
-                WebTestApplication.class, GatewayConfiguration.class, SharedBackends.class)
-            .run(
-                "--spring.datasource.driver-class-name=" + Driver.class.getName(),
-                "--spring.datasource.url=" + sharedJdbcUrl(),
-                "--spring.datasource.username=" + sharedJdbcUsername(),
-                "--spring.datasource.password=" + sharedJdbcPassword(),
-                "--spring.flyway.enabled=false",
-                "--kk-studio.harness.runtime.workers-enabled=false",
-                "--server.port=0",
-                "--server.address=127.0.0.1",
-                "--server.ssl.bundle=host-preparation-node",
-                "--spring.ssl.bundle.jks.host-preparation-node.keystore.location=file:" + KEY_STORE,
-                "--spring.ssl.bundle.jks.host-preparation-node.keystore.password=" + PASSWORD,
-                "--spring.ssl.bundle.jks.host-preparation-node.keystore.type=PKCS12",
-                "--spring.ssl.bundle.jks.host-preparation-test.truststore.location=file:"
-                    + TRUST_STORE,
-                "--spring.ssl.bundle.jks.host-preparation-test.truststore.password=" + PASSWORD,
-                "--spring.ssl.bundle.jks.host-preparation-test.truststore.type=PKCS12",
-                "--kk-studio.cluster.secret=" + SECRET,
-                "--kk-studio.cluster.internal-url=" + OWNER_INTERNAL_ORIGIN,
-                "--kk-studio.cluster.ssl-bundle=host-preparation-test",
-                "--kk-studio.cluster.node-lease=30m",
-                "--kk-studio.cluster.heartbeat-interval=10m");
+            WebTestApplication.class, GatewayConfiguration.class, SharedBackends.class);
+    if (probe != null) {
+      application.addInitializers(ctx -> ctx.getBeanFactory().addBeanPostProcessor(probe));
+    }
+    secondContext =
+        application.run(
+            "--spring.datasource.driver-class-name=" + Driver.class.getName(),
+            "--spring.datasource.url=" + sharedJdbcUrl(),
+            "--spring.datasource.username=" + sharedJdbcUsername(),
+            "--spring.datasource.password=" + sharedJdbcPassword(),
+            "--spring.flyway.enabled=false",
+            "--kk-studio.harness.runtime.workers-enabled=false",
+            "--server.port=0",
+            "--server.address=127.0.0.1",
+            "--server.ssl.bundle=host-preparation-node",
+            "--spring.ssl.bundle.jks.host-preparation-node.keystore.location=file:" + KEY_STORE,
+            "--spring.ssl.bundle.jks.host-preparation-node.keystore.password=" + PASSWORD,
+            "--spring.ssl.bundle.jks.host-preparation-node.keystore.type=PKCS12",
+            "--spring.ssl.bundle.jks.host-preparation-test.truststore.location=file:" + TRUST_STORE,
+            "--spring.ssl.bundle.jks.host-preparation-test.truststore.password=" + PASSWORD,
+            "--spring.ssl.bundle.jks.host-preparation-test.truststore.type=PKCS12",
+            "--kk-studio.cluster.secret=" + SECRET,
+            "--kk-studio.cluster.internal-url=" + OWNER_INTERNAL_ORIGIN,
+            "--kk-studio.cluster.ssl-bundle=host-preparation-test",
+            "--kk-studio.cluster.node-lease=30m",
+            "--kk-studio.cluster.heartbeat-interval=10m");
     secondContext
         .getBean(JdbcClusterNodeRegistry.class)
         .registerLocalNode(secondOrigin(), Duration.ofMinutes(30));
@@ -1789,6 +1950,56 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
         return STORAGE;
       }
       return bean instanceof SkillSource ? UPSTREAM : bean;
+    }
+  }
+
+  private record CompletedCheckout(HostWorkspace.Target target, HostWorkspace.Checkout checkout) {}
+
+  /**
+   * Injects a lost reply after the real remote write, or records the peer's real read-only proof.
+   */
+  private static final class CheckoutRecoveryProbe implements BeanPostProcessor {
+    private final boolean loseReply;
+    private final AtomicReference<CompletedCheckout> written = new AtomicReference<>();
+    private final AtomicReference<HostWorkspace.Status> inspected = new AtomicReference<>();
+    private HostWorkspace workspace;
+
+    private CheckoutRecoveryProbe(boolean loseReply) {
+      this.loseReply = loseReply;
+    }
+
+    @Override
+    public Object postProcessAfterInitialization(Object bean, String name) {
+      if (!(bean instanceof HostWorkspace real)) {
+        return bean;
+      }
+      assertNull(workspace, "expected one HostWorkspace routing bean");
+      workspace = mock(HostWorkspace.class, delegatesTo(real));
+      if (loseReply) {
+        doAnswer(
+                call -> {
+                  HostWorkspace.Target target = call.getArgument(0);
+                  var checkout = real.prepare(target);
+                  assertTrue(written.compareAndSet(null, new CompletedCheckout(target, checkout)));
+                  throw EnvironmentHostQueries.unavailable(
+                      "Simulated lost Daemon reply after PREPARE");
+                })
+            .when(workspace)
+            .prepare(any());
+        doThrow(EnvironmentHostQueries.unavailable("Simulated outage during immediate INSPECT"))
+            .when(workspace)
+            .inspect(any());
+      } else {
+        doAnswer(
+                call -> {
+                  var status = real.inspect(call.getArgument(0));
+                  assertTrue(inspected.compareAndSet(null, status));
+                  return status;
+                })
+            .when(workspace)
+            .inspect(any());
+      }
+      return workspace;
     }
   }
 

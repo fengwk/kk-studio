@@ -8,8 +8,10 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import fun.fengwk.kkstudio.chatspace.ChatSpaceCreations.CheckoutIntent;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceCreations.Kind;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceCreations.Reservation;
+import fun.fengwk.kkstudio.chatspace.ChatSpaceCreations.State;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceBranchCreateDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreatedDTO;
@@ -34,6 +36,7 @@ import fun.fengwk.kkstudio.platform.catalog.model.ModelImageCountLimitResolver;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostWorkspace;
+import fun.fengwk.kkstudio.platform.environment.preparation.HostWorkspace.Checkout;
 import fun.fengwk.kkstudio.platform.harness.AgentRuntimeAdapter;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
@@ -202,8 +205,16 @@ public class ChatSpaceSessionCreation {
                               new Asset(AssetKind.AGENT, agentId)),
                           true);
                   var reservation =
-                      creations.reserve(space, actor, Kind.SESSION, space, key, hash, null);
-                  if (!reservation.newlyReserved()) {
+                      creations.reserve(
+                          space,
+                          actor,
+                          Kind.SESSION,
+                          space,
+                          key,
+                          hash,
+                          null,
+                          mode == WorkspaceMode.MANAGED ? environment : null);
+                  if (reservation.state() == State.ACCEPTED) {
                     requireVisible(reservation);
                   } else {
                     requireGroup(space, request.groupId());
@@ -227,7 +238,7 @@ public class ChatSpaceSessionCreation {
     var reservation = initial.reservation();
     Long sessionId = reservation.sessionId();
     Long threadId = reservation.threadId();
-    if (!reservation.newlyReserved()) {
+    if (reservation.state() == State.ACCEPTED) {
       return new ChatSpaceSessionCreatedDTO(sessionId, threadId);
     }
     boolean hostWriteStarted = false;
@@ -240,14 +251,10 @@ public class ChatSpaceSessionCreation {
       String actualCwd = requestedCwd;
       String initialCommit = null;
       if (mode == WorkspaceMode.MANAGED) {
-        HostWorkspace hostWorkspace = requireHostWorkspace(cwdStamp);
+        HostWorkspace hostWorkspace = requireHostWorkspace(cwdStamp, reservation);
         hostWriteStarted = true;
-        HostWorkspace.Checkout checkout =
-            prepareCheckout(
-                hostWorkspace,
-                new HostWorkspace.Target(cwdStamp, sessionId, threadId),
-                null,
-                () -> creations.requireOwned(reservation));
+        Checkout checkout =
+            prepareCheckout(creations, reservation, hostWorkspace, cwdStamp, null, null, false);
         actualCwd = checkoutDirectory(checkout);
         initialCommit = checkoutCommit(checkout);
       }
@@ -338,7 +345,7 @@ public class ChatSpaceSessionCreation {
                 return createdResult;
               }));
     } catch (DomainException failure) {
-      if (!hostWriteStarted) {
+      if (!hostWriteStarted && !reservation.recovering()) {
         abort(reservation, failure);
       }
       throw failure;
@@ -404,8 +411,11 @@ public class ChatSpaceSessionCreation {
                           source,
                           key,
                           branchHash,
-                          directory.sessionId());
-                  if (!reservation.newlyReserved()) {
+                          directory.sessionId(),
+                          directory.mode() == WorkspaceMode.MANAGED
+                              ? directory.environmentId()
+                              : null);
+                  if (reservation.state() == State.ACCEPTED) {
                     requireVisible(reservation);
                     var branchThread = reservation.threadId();
                     var existing =
@@ -484,10 +494,14 @@ public class ChatSpaceSessionCreation {
         files = new BranchFiles(initial.directory().cwd(), null, null);
       } else {
         HostStamp stamp = readyHost(initial.directory().environmentId());
-        HostWorkspace hostWorkspace = requireHostWorkspace(stamp);
-        var target = new HostWorkspace.Target(stamp, sessionId, branchThread);
-        HostWorkspace.Checkout checkout = null;
-        if (request.turnEndEntryId() != null) {
+        HostWorkspace hostWorkspace = requireHostWorkspace(stamp, reservation);
+        Checkout checkout = null;
+        if (reservation.recovering()) {
+          checkout =
+              prepareCheckout(
+                  creations, reservation, hostWorkspace, stamp, baselineHead, null, false);
+          stableHead = reservation.checkoutIntent().currentFiles();
+        } else if (request.turnEndEntryId() != null) {
           String historical =
               workspaceVersions.findCommit(sessionId, request.turnEndEntryId()).orElse(null);
           if (historical != null) {
@@ -495,7 +509,13 @@ public class ChatSpaceSessionCreation {
               hostWriteStarted = true;
               checkout =
                   prepareCheckout(
-                      hostWorkspace, target, historical, () -> creations.requireOwned(reservation));
+                      creations,
+                      reservation,
+                      hostWorkspace,
+                      stamp,
+                      baselineHead,
+                      historical,
+                      false);
             } catch (DomainException failure) {
               if (!request.useCurrentFiles()
                   || !WORKSPACE_COMMIT_UNAVAILABLE.equals(failure.reason())) {
@@ -518,7 +538,7 @@ public class ChatSpaceSessionCreation {
                   UUID.randomUUID());
           checkout =
               prepareCheckout(
-                  hostWorkspace, target, currentCommit, () -> creations.requireOwned(reservation));
+                  creations, reservation, hostWorkspace, stamp, baselineHead, currentCommit, true);
           stableHead = true;
         }
         files = new BranchFiles(checkoutDirectory(checkout), checkoutCommit(checkout), stamp);
@@ -564,6 +584,16 @@ public class ChatSpaceSessionCreation {
                 if (files.stamp() != null) {
                   hostQueries.requireCurrent(files.stamp());
                 }
+                threadOperations.requireFreeForBranch(source);
+                if (reservation.recovering()) {
+                  reservation
+                      .checkoutIntent()
+                      .requireSourceHead(
+                          harness
+                              .findThreadState(source)
+                              .orElseThrow(() -> DomainException.notFound("thread"))
+                              .headEntryId());
+                }
                 if (checkStableHead) {
                   requireSourceHeadAndIdle(source, baselineHead);
                 }
@@ -577,7 +607,6 @@ public class ChatSpaceSessionCreation {
                         branchPlacement,
                         currentAgent);
                 var preparation = turnPreparation.freeze(prepared, currentSelection);
-                threadOperations.requireFreeForBranch(source);
                 var opening =
                     new OpeningTurn(
                         actor,
@@ -613,7 +642,7 @@ public class ChatSpaceSessionCreation {
                 return receipt;
               }));
     } catch (DomainException failure) {
-      if (!hostWriteStarted) {
+      if (!hostWriteStarted && !reservation.recovering()) {
         abort(reservation, failure);
       }
       throw failure;
@@ -683,60 +712,104 @@ public class ChatSpaceSessionCreation {
             () -> DomainException.conflict("ENVIRONMENT_OFFLINE", "Environment is offline"));
   }
 
-  HostWorkspace requireHostWorkspace(HostStamp stamp) {
+  HostWorkspace requireHostWorkspace(HostStamp stamp, Reservation reservation) {
+    return requireHostWorkspace(hostWorkspaces, stamp, reservation);
+  }
+
+  static HostWorkspace requireHostWorkspace(
+      ObjectProvider<HostWorkspace> hostWorkspaces, HostStamp stamp, Reservation reservation) {
     HostWorkspace workspace = hostWorkspaces.getIfAvailable();
-    if (workspace == null || !workspace.available(stamp)) {
+    // Recovery needs only INSPECT, not another workspace probe or a new write capability.
+    if (workspace == null || (!reservation.recovering() && !workspace.available(stamp))) {
       throw EnvironmentHostQueries.unavailable("Managed workspace is not supported by this host");
     }
     return workspace;
   }
 
-  static HostWorkspace.Checkout prepareCheckout(
+  static Checkout prepareCheckout(
+      ChatSpaceCreations creations,
+      Reservation reservation,
       HostWorkspace workspace,
-      HostWorkspace.Target target,
+      HostStamp stamp,
+      @Nullable Long sourceHead,
       @Nullable String fromCommit,
-      Runnable requireLease) {
-    requireLease.run();
+      boolean currentFiles) {
+    var target = new HostWorkspace.Target(stamp, reservation.sessionId(), reservation.threadId());
+    var intent = reservation.checkoutIntent();
+    if (intent != null) {
+      intent.requireSourceHead(sourceHead);
+      if (!stamp.equals(intent.host())) {
+        throw EnvironmentHostQueries.stale("Original checkout host is no longer current");
+      }
+      creations.requireOwned(reservation);
+      var observed = inspectCheckout(workspace, target, intent.fromCommit());
+      creations.requireOwned(reservation);
+      if (observed == null) {
+        throw DomainException.conflict("CREATION_IN_PROGRESS", "Creation result is not known yet");
+      }
+      return observed;
+    }
+
+    creations.recordCheckout(
+        reservation, new CheckoutIntent(stamp, sourceHead, fromCommit, currentFiles));
+    creations.requireOwned(reservation);
     try {
-      return fromCommit == null ? workspace.prepare(target) : workspace.fork(target, fromCommit);
+      var checkout =
+          fromCommit == null ? workspace.prepare(target) : workspace.fork(target, fromCommit);
+      checkoutDirectory(checkout);
+      String commit = checkoutCommit(checkout);
+      if (fromCommit != null && !fromCommit.equals(commit)) {
+        throw EnvironmentHostQueries.unavailable(
+            "Workspace preparation returned an unexpected commit");
+      }
+      return checkout;
     } catch (DomainException failure) {
       if (Thread.currentThread().isInterrupted()
           || (!EnvironmentHostQueries.HOST_PREPARATION_UNAVAILABLE.equals(failure.reason())
               && !HostWorkspace.WORKSPACE_UNAVAILABLE.equals(failure.reason()))) {
         throw failure;
       }
-      requireLease.run();
-      HostWorkspace.Status observed;
+      creations.requireOwned(reservation);
+      Checkout observed;
       try {
-        // Only the original preparer has the exact host stamp and selected commit here.
-        // INSPECT verifies the managed target under the Daemon's session lock. A miss does not
-        // fence a late write, so only a positive result can be used, never another write.
-        observed = workspace.inspect(target);
+        observed = inspectCheckout(workspace, target, fromCommit);
       } catch (DomainException unavailable) {
         failure.addSuppressed(unavailable);
         throw failure;
       }
-      if (observed == null
-          || observed.unavailableReason() != null
-          || observed.directory() == null
-          || observed.directory().isBlank()
-          || observed.commit() == null
-          || !COMMIT_SHA.matcher(observed.commit()).matches()
-          || (fromCommit != null && !fromCommit.equals(observed.commit()))) {
+      creations.requireOwned(reservation);
+      if (observed == null) {
         throw failure;
       }
-      return new HostWorkspace.Checkout(observed.directory(), observed.commit());
+      return observed;
     }
   }
 
-  static String checkoutDirectory(HostWorkspace.Checkout checkout) {
+  private static @Nullable Checkout inspectCheckout(
+      HostWorkspace workspace, HostWorkspace.Target target, @Nullable String fromCommit) {
+    // INSPECT checks the target under the Daemon's session lock. A miss does not fence a late
+    // write.
+    var observed = workspace.inspect(target);
+    if (observed == null
+        || observed.unavailableReason() != null
+        || observed.directory() == null
+        || observed.directory().isBlank()
+        || observed.commit() == null
+        || !COMMIT_SHA.matcher(observed.commit()).matches()
+        || (fromCommit != null && !fromCommit.equals(observed.commit()))) {
+      return null;
+    }
+    return new Checkout(observed.directory(), observed.commit());
+  }
+
+  static String checkoutDirectory(Checkout checkout) {
     if (checkout == null || checkout.directory() == null || checkout.directory().isBlank()) {
       throw EnvironmentHostQueries.unavailable("Workspace preparation returned no directory");
     }
     return checkout.directory();
   }
 
-  static String checkoutCommit(HostWorkspace.Checkout checkout) {
+  static String checkoutCommit(Checkout checkout) {
     if (checkout == null
         || checkout.commit() == null
         || !COMMIT_SHA.matcher(checkout.commit()).matches()) {

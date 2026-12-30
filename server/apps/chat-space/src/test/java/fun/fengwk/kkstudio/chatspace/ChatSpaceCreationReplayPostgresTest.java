@@ -9,10 +9,13 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -36,12 +39,22 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
+import fun.fengwk.kkstudio.chatspace.ChatSpaceCreations.CheckoutIntent;
+import fun.fengwk.kkstudio.chatspace.ChatSpaceCreations.Kind;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceBranchCreateDTO;
+import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleDraftDTO;
+import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleTargetDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreatedDTO;
+import fun.fengwk.kkstudio.chatspace.dto.ScheduleTriggerDTO;
+import fun.fengwk.kkstudio.chatspace.schedule.ScheduleRunOutcome;
+import fun.fengwk.kkstudio.chatspace.schedule.ScheduleTargetType;
+import fun.fengwk.kkstudio.chatspace.schedule.ScheduleTriggerFrequency;
+import fun.fengwk.kkstudio.chatspace.schedule.ScheduleTriggerType;
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.id.IdGenerator;
+import fun.fengwk.kkstudio.common.json.StrictJson;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.common.resource.ResourceRef;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
@@ -122,7 +135,11 @@ import fun.fengwk.kkstudio.platform.storage.service.StorageObjectCleanupService;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceiptService;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -159,6 +176,7 @@ class ChatSpaceCreationReplayPostgresTest {
   private ChatSpaceSessionCreation sessions;
   private ChatSpaceForks forks;
   private Long space;
+  private Long model;
 
   @BeforeAll
   static void migrate() {
@@ -171,13 +189,37 @@ class ChatSpaceCreationReplayPostgresTest {
   @BeforeEach
   void setup() {
     jdbc = JdbcClient.create(dataSource);
-    var manager = new JdbcTransactionManager(dataSource);
-    tx = new TransactionTemplate(manager);
+    model = seedAccountAndAssets();
+    context = newNode();
+    jdbc = context.getBean(JdbcClient.class);
+    tx = new TransactionTemplate(context.getBean(JdbcTransactionManager.class));
+    harness = context.getBean(HarnessRuntime.class);
+    space = context.getBean(ChatSpaceService.class).create(actor, "Source").id();
+    sessions = context.getBean(ChatSpaceSessionCreation.class);
+    forks = context.getBean(ChatSpaceForks.class);
+    when(queries.ready(host.environmentId())).thenReturn(Optional.of(host));
+    when(queries.directory(host, CWD, DirectoryUse.SESSION_CREATE)).thenReturn(true);
+    when(queries.directory(host, CWD, DirectoryUse.FORK)).thenReturn(true);
+    when(queries.agentContext(any(), any(), any(), any(), anyBoolean(), anyBoolean()))
+        .thenReturn(HostAgentContext.EMPTY);
+    when(workspace.available(host)).thenReturn(true);
+    when(workspace.prepare(any()))
+        .thenAnswer(
+            call -> {
+              assertOutsideTransaction();
+              return checkout(call.getArgument(0), COMMIT);
+            });
+  }
+
+  private AnnotationConfigApplicationContext newNode() {
+    var ds =
+        new DriverManagerDataSource(
+            POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+    var manager = new JdbcTransactionManager(ds);
     var notifications = mock(NotificationBus.class);
     var store =
-        new PostgresqlBuiltinHarnessStore(
-            dataSource, manager, ChatSpaceTestIds::nextId, notifications);
-    harness =
+        new PostgresqlBuiltinHarnessStore(ds, manager, ChatSpaceTestIds::nextId, notifications);
+    var harness =
         new HarnessRuntime(
             store,
             new DriverRegistry(
@@ -187,7 +229,7 @@ class ChatSpaceCreationReplayPostgresTest {
                     },
                     mock(ModelProcessor.class))),
             () -> new CompactionConfig(20_000));
-    context = new AnnotationConfigApplicationContext();
+    var context = new AnnotationConfigApplicationContext();
     context.register(
         Transactions.class,
         StudioUserLock.class,
@@ -212,6 +254,10 @@ class ChatSpaceCreationReplayPostgresTest {
         ChatSpaceCreations.class,
         ChatSpaceSessionCreation.class,
         ChatSpaceForks.class,
+        ChatSpaceSchedules.class,
+        ChatSpaceScheduleRepository.class,
+        ChatSpaceScheduleTargets.class,
+        ChatSpaceScheduleDispatcher.class,
         ChatSpaceDelegationService.class,
         ChatSpaceDelegationLedger.class,
         HarnessTurnAuthorization.class,
@@ -232,7 +278,7 @@ class ChatSpaceCreationReplayPostgresTest {
         SystemSettingsRepository.class,
         SystemSettingsCodec.class,
         SystemSettingsChangeNotifier.class);
-    context.registerBean(JdbcClient.class, () -> jdbc);
+    context.registerBean(JdbcClient.class, () -> JdbcClient.create(ds));
     context.registerBean(JdbcTransactionManager.class, () -> manager);
     context.registerBean(IdGenerator.class, () -> ChatSpaceTestIds::nextId);
     context.registerBean(NotificationBus.class, () -> notifications);
@@ -261,7 +307,6 @@ class ChatSpaceCreationReplayPostgresTest {
                 Duration.ofSeconds(1),
                 manager));
     context.refresh();
-    Long model = seedAccountAndAssets();
     when(agents.resolve(agent, null))
         .thenAnswer(
             call ->
@@ -271,21 +316,7 @@ class ChatSpaceCreationReplayPostgresTest {
                     "default",
                     List.of(),
                     null));
-    space = context.getBean(ChatSpaceService.class).create(actor, "Source").id();
-    sessions = context.getBean(ChatSpaceSessionCreation.class);
-    forks = context.getBean(ChatSpaceForks.class);
-    when(queries.ready(host.environmentId())).thenReturn(Optional.of(host));
-    when(queries.directory(host, CWD, DirectoryUse.SESSION_CREATE)).thenReturn(true);
-    when(queries.directory(host, CWD, DirectoryUse.FORK)).thenReturn(true);
-    when(queries.agentContext(any(), any(), any(), any(), anyBoolean(), anyBoolean()))
-        .thenReturn(HostAgentContext.EMPTY);
-    when(workspace.available(host)).thenReturn(true);
-    when(workspace.prepare(any()))
-        .thenAnswer(
-            call -> {
-              assertOutsideTransaction();
-              return checkout(call.getArgument(0), COMMIT);
-            });
+    return context;
   }
 
   @AfterEach
@@ -370,30 +401,133 @@ class ChatSpaceCreationReplayPostgresTest {
         () -> sessions.create(actor, space, key, request));
     var reserved = target(key, "PREPARING");
     expire(key);
-    assertReason("CREATION_IN_PROGRESS", () -> sessions.create(actor, space, key, request));
+    try (var peer = newNode()) {
+      var recovery = peer.getBean(ChatSpaceSessionCreation.class);
+      assertReason("CREATION_IN_PROGRESS", () -> recovery.create(actor, space, key, request));
+    }
     assertEquals(reserved, target(key, "PREPARING"));
     assertNoPlacement(reserved);
     verify(workspace).prepare(reserved);
-    verify(workspace).inspect(reserved);
+    verify(workspace, times(2)).inspect(reserved);
   }
 
   @Test
-  void expiredOriginalOwnerCannotPublishEvenWithSuccessfulHostReply() {
+  void expiredOriginalOwnerCannotPublishWhilePeerVerifiesAndReplaysSameTarget() throws Exception {
     var key = UUID.randomUUID();
     var request = empty(WorkspaceMode.MANAGED, "Expired owner");
+    var preparing = new CountDownLatch(1);
+    var finishPrepare = new CountDownLatch(1);
+    var inspecting = new CountDownLatch(1);
+    var finishInspect = new CountDownLatch(1);
     doAnswer(
             call -> {
               assertOutsideTransaction();
-              expire(key);
+              preparing.countDown();
+              assertTrue(finishPrepare.await(10, TimeUnit.SECONDS));
               return checkout(call.getArgument(0), COMMIT);
             })
         .when(workspace)
         .prepare(any());
-    assertReason("CREATION_LEASE_LOST", () -> sessions.create(actor, space, key, request));
+    when(workspace.inspect(any()))
+        .thenAnswer(
+            call -> {
+              assertOutsideTransaction();
+              inspecting.countDown();
+              assertTrue(finishInspect.await(10, TimeUnit.SECONDS));
+              return healthy(call.getArgument(0), COMMIT);
+            });
+    try (var peer = newNode();
+        var pool = Executors.newFixedThreadPool(2)) {
+      var recovery = peer.getBean(ChatSpaceSessionCreation.class);
+      var original =
+          pool.submit(
+              () ->
+                  assertReason(
+                      "CREATION_LEASE_LOST", () -> sessions.create(actor, space, key, request)));
+      try {
+        assertTrue(preparing.await(10, TimeUnit.SECONDS));
+        var reserved = target(key, "PREPARING");
+        assertNoPlacement(reserved);
+        expire(key);
+        var winner = pool.submit(() -> recovery.create(actor, space, key, request));
+        assertTrue(inspecting.await(10, TimeUnit.SECONDS));
+        assertReason("CREATION_IN_PROGRESS", () -> sessions.create(actor, space, key, request));
+        assertReason(
+            "IDEMPOTENCY_KEY_REUSED",
+            () -> sessions.create(actor, space, key, empty(WorkspaceMode.MANAGED, "Different")));
+        finishPrepare.countDown();
+        original.get(10, TimeUnit.SECONDS);
+        assertNoPlacement(reserved);
+        finishInspect.countDown();
+        var created = winner.get(10, TimeUnit.SECONDS);
+        assertEquals(
+            new ChatSpaceSessionCreatedDTO(reserved.sessionId(), reserved.threadId()), created);
+        assertEquals(created, sessions.create(actor, space, key, request));
+        assertIdle(created.threadId());
+        verify(workspace).prepare(reserved);
+        verify(workspace).inspect(reserved);
+        verify(workspace, never()).fork(any(), any());
+        verify(workspace, never()).snapshot(any(), any());
+      } finally {
+        finishPrepare.countDown();
+        finishInspect.countDown();
+      }
+    }
+  }
+
+  @Test
+  void crashedBeforeSendingCheckoutIsStillOnlyInspectable() {
+    var key = UUID.randomUUID();
+    var request = empty(WorkspaceMode.MANAGED, "Maybe sent");
+    var creations = context.getBean(ChatSpaceCreations.class);
+    var hash =
+        ChatSpaceSessionCreation.sha256(StrictJson.standard().write(request, "session creation"));
+    var owner =
+        tx.execute(
+            status ->
+                creations.reserve(space, actor, Kind.SESSION, space, key, hash, null, environment));
+    var intent = new CheckoutIntent(host, null, null, false);
+    creations.recordCheckout(owner, intent);
+    expire(key);
+    try (var peer = newNode()) {
+      assertReason(
+          "CREATION_IN_PROGRESS",
+          () -> peer.getBean(ChatSpaceSessionCreation.class).create(actor, space, key, request));
+    }
     var reserved = target(key, "PREPARING");
     assertNoPlacement(reserved);
-    assertReason("CREATION_IN_PROGRESS", () -> sessions.create(actor, space, key, request));
+    assertReason("CREATION_LEASE_LOST", () -> creations.recordCheckout(owner, intent));
+    assertReason(
+        "CREATION_LEASE_LOST", () -> tx.executeWithoutResult(s -> creations.markAborted(owner)));
+    verify(workspace).inspect(reserved);
+    verify(workspace, never()).prepare(any());
+    verify(workspace, never()).fork(any(), any());
+    verify(workspace, never()).snapshot(any(), any());
+  }
+
+  @Test
+  void replacementDaemonCannotSupplyEvidenceForOriginalCheckout() {
+    var key = UUID.randomUUID();
+    var request = empty(WorkspaceMode.MANAGED, "Host replaced");
+    doThrow(EnvironmentHostQueries.unavailable("Lost reply")).when(workspace).prepare(any());
+    assertReason(
+        EnvironmentHostQueries.HOST_PREPARATION_UNAVAILABLE,
+        () -> sessions.create(actor, space, key, request));
+    var reserved = target(key, "PREPARING");
+    expire(key);
+    var replacement = new HostStamp(host.environmentId(), UUID.randomUUID());
+    when(queries.ready(host.environmentId())).thenReturn(Optional.of(replacement));
+
+    try (var peer = newNode()) {
+      assertReason(
+          EnvironmentHostQueries.HOST_PREPARATION_STALE,
+          () -> peer.getBean(ChatSpaceSessionCreation.class).create(actor, space, key, request));
+    }
+    assertNoPlacement(target(key, "PREPARING"));
     verify(workspace).prepare(reserved);
+    verify(workspace).inspect(any());
+    verify(workspace).inspect(reserved);
+    verify(workspace, never()).available(replacement);
   }
 
   @Test
@@ -522,7 +656,8 @@ class ChatSpaceCreationReplayPostgresTest {
     verify(workspace).prepare(target(accepted, "ACCEPTED"));
     verify(workspace).prepare(target(expired, "PREPARING"));
     verify(workspace).prepare(target(revoked, "PREPARING"));
-    verify(workspace, never()).inspect(any());
+    verify(workspace).inspect(target(expired, "PREPARING"));
+    verify(workspace).inspect(any());
   }
 
   private Execution activeExecution() {
@@ -638,6 +773,15 @@ class ChatSpaceCreationReplayPostgresTest {
         EnvironmentHostQueries.HOST_PREPARATION_UNAVAILABLE,
         () -> sessions.branch(actor, space, source.created().threadId(), wrongKey, request));
     var unresolved = target(wrongKey, "PREPARING");
+    expire(wrongKey);
+    try (var peer = newNode()) {
+      assertReason(
+          "CREATION_IN_PROGRESS",
+          () ->
+              peer.getBean(ChatSpaceSessionCreation.class)
+                  .branch(actor, space, source.created().threadId(), wrongKey, request));
+    }
+    verify(workspace, times(2)).inspect(unresolved);
     assertTrue(harness.findThreadState(unresolved.threadId()).isEmpty());
     var receipt = sessions.branch(actor, space, source.created().threadId(), key, request);
     var reserved = target(key, "ACCEPTED");
@@ -656,6 +800,264 @@ class ChatSpaceCreationReplayPostgresTest {
     verify(workspace).fork(unresolved, COMMIT);
     verify(workspace).fork(reserved, COMMIT);
     verify(workspace, never()).snapshot(any(), any());
+  }
+
+  @Test
+  void forkRecoveryRechecksRevocationAfterInspectAndCanReconcileAfterRestoration() {
+    var source = sourceWithFile(WorkspaceMode.EXISTING);
+    Long destination = context.getBean(ChatSpaceService.class).create(actor, "Destination").id();
+    var key = UUID.randomUUID();
+    var request = fork(source, WorkspaceMode.MANAGED);
+    doThrow(EnvironmentHostQueries.unavailable("Lost reply")).when(workspace).prepare(any());
+    assertReason(
+        EnvironmentHostQueries.HOST_PREPARATION_UNAVAILABLE,
+        () -> forks.create(actor, destination, key, request));
+    var reserved = target(key, "PREPARING");
+    expire(key);
+    doAnswer(
+            call -> {
+              assertOutsideTransaction();
+              jdbc.sql("update studio_user set disabled_at=clock_timestamp() where id=?")
+                  .param(actor)
+                  .update();
+              return healthy(reserved, COMMIT);
+            })
+        .when(workspace)
+        .inspect(reserved);
+    try (var peer = newNode()) {
+      var recovery = peer.getBean(ChatSpaceForks.class);
+      assertNotFound(() -> recovery.create(actor, destination, key, request));
+      assertNoPlacement(target(key, "PREPARING"));
+      jdbc.sql("update studio_user set disabled_at=null where id=?").param(actor).update();
+      expire(key);
+      doReturn(healthy(reserved, COMMIT)).when(workspace).inspect(reserved);
+      var created = recovery.create(actor, destination, key, request);
+      assertEquals(new ChatSpaceForks.Created(reserved.sessionId(), reserved.threadId()), created);
+      assertEquals(created, forks.create(actor, destination, key, request));
+      assertEquals(
+          List.of(source.created().sessionId(), created.sessionId()), fileHolders(source.blob()));
+    }
+    verify(workspace).prepare(reserved);
+    verify(workspace, times(3)).inspect(reserved);
+  }
+
+  @Test
+  void currentFilesFallbackRecoveryDoesNotRevisitVersionSelectionOrSnapshot() {
+    var source = sourceWithFile(WorkspaceMode.MANAGED);
+    var key = UUID.randomUUID();
+    var request =
+        new ChatSpaceBranchCreateDTO(
+            "Current files",
+            null,
+            source.cut(),
+            agent,
+            List.of(new ResourceDTO(source.token().toString(), "file.txt", null, null)),
+            true);
+    var sourceTarget = new Target(host, source.created().sessionId(), source.created().threadId());
+    when(workspace.snapshot(any(), any())).thenReturn(COMMIT);
+    doThrow(EnvironmentHostQueries.unavailable("Lost reply")).when(workspace).fork(any(), any());
+    assertReason(
+        EnvironmentHostQueries.HOST_PREPARATION_UNAVAILABLE,
+        () -> sessions.branch(actor, space, source.created().threadId(), key, request));
+    var reserved = target(key, "PREPARING");
+    assertTrue(harness.findThreadState(reserved.threadId()).isEmpty());
+    // A historical checkpoint becomes available later; recovery still uses the chosen snapshot.
+    jdbc.sql(
+            """
+        insert into workspace_checkpoint (session_id, thread_id, turn_end_entry_id, commit_id)
+        values (?, ?, ?, ?)
+        """)
+        .params(
+            source.created().sessionId(), source.created().threadId(), source.cut(), "b".repeat(40))
+        .update();
+    expire(key);
+    when(workspace.inspect(reserved)).thenReturn(healthy(reserved, COMMIT));
+    try (var peer = newNode()) {
+      var recovery = peer.getBean(ChatSpaceSessionCreation.class);
+      var receipt = recovery.branch(actor, space, source.created().threadId(), key, request);
+      assertEquals(reserved.threadId(), receipt.threadId());
+      assertEquals(
+          receipt, sessions.branch(actor, space, source.created().threadId(), key, request));
+      assertEquals(1, harness.getThreadSnapshot(receipt.threadId()).queuedCommands().size());
+    }
+    verify(workspace).snapshot(eq(sourceTarget), any());
+    verify(workspace).fork(reserved, COMMIT);
+    verify(workspace, times(2)).inspect(reserved);
+  }
+
+  @Test
+  void historicalBranchCannotPublishIfSourceHeadMovesDuringInspect() {
+    var source = sourceWithFile(WorkspaceMode.MANAGED);
+    Long thread = source.created().threadId();
+    Long session = source.created().sessionId();
+    jdbc.sql(
+            """
+        insert into workspace_checkpoint (session_id, thread_id, turn_end_entry_id, commit_id)
+        values (?, ?, ?, ?)
+        """)
+        .params(session, thread, source.cut(), COMMIT)
+        .update();
+    var key = UUID.randomUUID();
+    var request =
+        new ChatSpaceBranchCreateDTO(
+            "Historical",
+            null,
+            source.cut(),
+            agent,
+            List.of(new ResourceDTO(source.token().toString(), "file.txt", null, null)),
+            false);
+    doThrow(EnvironmentHostQueries.unavailable("Lost reply")).when(workspace).fork(any(), any());
+    assertReason(
+        EnvironmentHostQueries.HOST_PREPARATION_UNAVAILABLE,
+        () -> sessions.branch(actor, space, thread, key, request));
+    var reserved = target(key, "PREPARING");
+    expire(key);
+    doAnswer(
+            call -> {
+              assertOutsideTransaction();
+              harnessStore()
+                  .transaction(
+                      t -> {
+                        var locked = t.threads().lock(thread).orElseThrow();
+                        Long head = t.nextId();
+                        t.entries()
+                            .insert(
+                                new Entry(
+                                    head,
+                                    session,
+                                    source.cut(),
+                                    new TurnStartPayload(
+                                        TurnStartReason.INPUT,
+                                        new BranchSettings(agent, null),
+                                        thread),
+                                    t.now()));
+                        t.threads().update(locked.advanceHead(head, t.now()));
+                        return null;
+                      });
+              return healthy(reserved, COMMIT);
+            })
+        .when(workspace)
+        .inspect(reserved);
+    try (var peer = newNode()) {
+      assertReason(
+          "TURN_HEAD_CHANGED",
+          () ->
+              peer.getBean(ChatSpaceSessionCreation.class)
+                  .branch(actor, space, thread, key, request));
+    }
+    assertTrue(harness.findThreadState(target(key, "PREPARING").threadId()).isEmpty());
+    verify(workspace).fork(reserved, COMMIT);
+    verify(workspace, times(2)).inspect(reserved);
+    verify(workspace, never()).snapshot(any(), any());
+  }
+
+  @Test
+  void revisedScheduleCannotReuseTheOriginalManagedOccurrence() {
+    var target =
+        new ChatSpaceScheduleTargetDTO(
+            ScheduleTargetType.NEW_SESSION, null, null, environment, null, WorkspaceMode.MANAGED);
+    var draft =
+        new ChatSpaceScheduleDraftDTO(
+            "Managed",
+            "input",
+            true,
+            new ScheduleTriggerDTO(
+                ScheduleTriggerType.ONCE, null, "2099-01-01", "12:00", null, null, null, null),
+            "UTC",
+            agent,
+            target);
+    var schedules = context.getBean(ChatSpaceSchedules.class);
+    var schedule = schedules.create(actor, space, UUID.randomUUID(), draft);
+    UUID request = UUID.randomUUID();
+    UUID key =
+        UUID.nameUUIDFromBytes(
+            (schedule.id() + ":manual:" + actor + ":" + request).getBytes(StandardCharsets.UTF_8));
+    var dispatcher = context.getBean(ChatSpaceScheduleDispatcher.class);
+    doThrow(EnvironmentHostQueries.unavailable("Lost reply")).when(workspace).prepare(any());
+    assertReason(
+        EnvironmentHostQueries.HOST_PREPARATION_UNAVAILABLE,
+        () -> dispatcher.run(actor, space, schedule.id(), request));
+    var reserved = target(key, "PREPARING");
+    expire(key);
+    jdbc.sql("update chat_space_schedule set version=version+1 where id=?")
+        .param(schedule.id())
+        .update();
+    try (var peer = newNode()) {
+      assertReason(
+          "IDEMPOTENCY_KEY_REUSED",
+          () ->
+              peer.getBean(ChatSpaceScheduleDispatcher.class)
+                  .run(actor, space, schedule.id(), request));
+    }
+    assertNoPlacement(target(key, "PREPARING"));
+    assertTrue(schedules.runs(actor, space, schedule.id(), null).items().isEmpty());
+    verify(workspace).prepare(reserved);
+    verify(workspace).inspect(reserved);
+  }
+
+  @Test
+  void scheduledBranchPeerRecoversOnlyTheClaimedOccurrenceWithoutAnotherSnapshot() {
+    var source = sourceWithFile(WorkspaceMode.MANAGED);
+    var scheduledAt =
+        jdbc.sql("select clock_timestamp()")
+            .query(OffsetDateTime.class)
+            .single()
+            .toInstant()
+            .truncatedTo(ChronoUnit.MINUTES)
+            .minusSeconds(60);
+    var draft =
+        new ChatSpaceScheduleDraftDTO(
+            "Scheduled branch",
+            "input",
+            true,
+            new ScheduleTriggerDTO(
+                ScheduleTriggerType.REPEAT,
+                ScheduleTriggerFrequency.DAILY,
+                null,
+                scheduledAt.atOffset(ZoneOffset.UTC).toLocalTime().toString(),
+                null,
+                null,
+                null,
+                null),
+            "UTC",
+            agent,
+            new ChatSpaceScheduleTargetDTO(
+                ScheduleTargetType.BRANCH, source.created().threadId(), null, null, null, null));
+    var schedules = context.getBean(ChatSpaceSchedules.class);
+    var schedule = schedules.create(actor, space, UUID.randomUUID(), draft);
+    String occurrence = "auto:" + scheduledAt;
+    UUID key =
+        UUID.nameUUIDFromBytes((schedule.id() + ":" + occurrence).getBytes(StandardCharsets.UTF_8));
+    jdbc.sql("update durable_work set available_at=? where target_id=?")
+        .params(scheduledAt.atOffset(ZoneOffset.UTC), schedule.id())
+        .update();
+    var dispatcher = context.getBean(ChatSpaceScheduleDispatcher.class);
+    when(workspace.snapshot(any(), any())).thenReturn(COMMIT);
+    doThrow(EnvironmentHostQueries.unavailable("Lost reply")).when(workspace).fork(any(), any());
+    var original = dispatcher.claim().orElseThrow();
+    dispatcher.dispatch(original);
+    var reserved = target(key, "PREPARING");
+    assertTrue(schedules.runs(actor, space, schedule.id(), null).items().isEmpty());
+    assertTrue(harness.findThreadState(reserved.threadId()).isEmpty());
+    expire(key);
+    jdbc.sql(
+            "update durable_work set lease_until=clock_timestamp()-interval '1 second' where target_id=?")
+        .param(schedule.id())
+        .update();
+    when(workspace.inspect(reserved)).thenReturn(healthy(reserved, COMMIT));
+    try (var peer = newNode()) {
+      var recovery = peer.getBean(ChatSpaceScheduleDispatcher.class);
+      recovery.dispatch(recovery.claim().orElseThrow());
+      dispatcher.dispatch(original);
+    }
+    var runs = schedules.runs(actor, space, schedule.id(), null).items();
+    assertEquals(1, runs.size());
+    assertEquals(ScheduleRunOutcome.SUBMITTED, runs.getFirst().result());
+    assertEquals(reserved.threadId(), runs.getFirst().outputThreadId());
+    assertEquals(1, harness.getThreadSnapshot(reserved.threadId()).queuedCommands().size());
+    verify(workspace).snapshot(any(), any());
+    verify(workspace).fork(reserved, COMMIT);
+    verify(workspace, times(2)).inspect(reserved);
   }
 
   private record Source(
@@ -784,7 +1186,8 @@ class ChatSpaceCreationReplayPostgresTest {
   private Target target(UUID key, String expectedState) {
     return jdbc.sql(
             """
-        select state, session_id, thread_id, owner_token is not null and lease_until is not null as owned
+        select state, session_id, thread_id, owner_token is not null and lease_until is not null as owned,
+          checkout_environment_id is not null as checkout_recorded
         from chat_space_creation where actor_user_id=? and request_key=?
         """)
         .params(actor, key)
@@ -792,6 +1195,9 @@ class ChatSpaceCreationReplayPostgresTest {
             (rs, row) -> {
               assertEquals(expectedState, rs.getString("state"));
               assertEquals("PREPARING".equals(expectedState), rs.getBoolean("owned"));
+              if (!"PREPARING".equals(expectedState)) {
+                assertFalse(rs.getBoolean("checkout_recorded"));
+              }
               return new Target(host, rs.getLong("session_id"), rs.getLong("thread_id"));
             })
         .single();

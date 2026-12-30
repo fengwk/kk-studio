@@ -47,7 +47,7 @@ grep -q 'type="module"' "$work/spa/index.html"
 mvn -f server/pom.xml -B -ntp -pl web -am test \
   -Dkk-studio.it.ide.studio-dist="$work/spa" \
   -DforkCount=2 -Dsurefire.runOrder=alphabetical \
-  -Dtest=IdeOwnerHandoffCrossNodeIntegrationTest,IdeConnectionEndedCrossNodeIntegrationTest,IdeProductionChainAcceptanceTest,IdeSharedDocumentsProductionChainAcceptanceTest,IdeLeaseExpiryAcceptanceTest \
+  -Dtest=ChatSpaceCollaborationAcceptanceTest,IdeOwnerHandoffCrossNodeIntegrationTest,IdeConnectionEndedCrossNodeIntegrationTest,IdeProductionChainAcceptanceTest,IdeSharedDocumentsProductionChainAcceptanceTest,IdeLeaseExpiryAcceptanceTest \
   -Dkk-studio.it.ide.code-server-release="$work/code-server" \
   -Dkk-studio.it.ide.node="$KK_LOCALAGENT_TEST_NODE" \
   -Dkk-studio.it.ide.lease-expiry=true \
