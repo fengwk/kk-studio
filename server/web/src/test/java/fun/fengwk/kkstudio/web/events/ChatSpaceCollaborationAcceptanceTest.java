@@ -3,9 +3,7 @@ package fun.fengwk.kkstudio.web.events;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
@@ -24,8 +22,6 @@ import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
 
-import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -48,8 +44,6 @@ class ChatSpaceCollaborationAcceptanceTest extends DirectoryPeerTestSupport {
 
   @Test
   void collaboratesOnOneDirectoryAndRecoversAfterDisconnect(@TempDir Path work) throws Exception {
-    Path studio = configured("studio-dist");
-    assertTrue(Files.isRegularFile(studio.resolve("index.html")), "built Studio index is missing");
     try (var peer = startPeer()) {
       UUID peerId = peer.getBean("nodeInstanceId", UUID.class);
       assertNotEquals(nodeId, peerId);
@@ -59,7 +53,7 @@ class ChatSpaceCollaborationAcceptanceTest extends DirectoryPeerTestSupport {
       assertTrue(listening.await(10, TimeUnit.SECONDS), "peer LISTEN was not ready");
       var a = new Endpoint(port, nodeId);
       var b = new Endpoint(peer.getWebServer().getPort(), peerId);
-      runBrowser(work, fixture(a, b));
+      ChatSpaceBrowser.run(work, mapper, "chat-space-collaboration.mjs", fixture(a, b));
     }
   }
 
@@ -114,68 +108,4 @@ class ChatSpaceCollaborationAcceptanceTest extends DirectoryPeerTestSupport {
       BrowserSession owner,
       BrowserSession member,
       BrowserSession otherDevice) {}
-
-  private void runBrowser(Path work, BrowserConfig config) throws Exception {
-    Path node = configured("node");
-    Path playwright = configured("playwright-module");
-    assertTrue(Files.isExecutable(node), "Node executable is missing");
-    assertTrue(Files.exists(playwright), "Playwright module is missing");
-    Path script = work.resolve("chat-space-collaboration.mjs");
-    try (var in = getClass().getResourceAsStream("chat-space-collaboration.mjs")) {
-      assertNotNull(in, "browser acceptance resource is missing");
-      Files.copy(in, script);
-    }
-    Path log = work.resolve("browser-stages.log");
-    var command =
-        new ProcessBuilder(node.toString(), script.toString(), playwright.toString())
-            .directory(work.toFile())
-            .redirectErrorStream(true)
-            .redirectOutput(log.toFile());
-    command.environment().put("TMPDIR", work.toString());
-    command.environment().remove("DEBUG");
-    command.environment().remove("PWDEBUG");
-    var process = command.start();
-    try {
-      // Synthetic session cookies travel only on stdin, never in the command line or diagnostics.
-      try (var in = process.getOutputStream()) {
-        mapper.writeValue(in, config);
-      }
-      if (!process.waitFor(95, TimeUnit.SECONDS)) {
-        fail("browser timed out at " + browserStatus(log));
-      }
-      assertEquals(0, process.exitValue(), () -> "browser failed at " + browserStatus(log));
-      assertEquals("done", browserStatus(log));
-    } finally {
-      if (process.isAlive()) {
-        process.descendants().forEach(ProcessHandle::destroyForcibly);
-        process.destroyForcibly().waitFor(5, TimeUnit.SECONDS);
-      }
-    }
-  }
-
-  private static Path configured(String name) {
-    String property = "kk-studio.it.ide." + name;
-    String value = System.getProperty(property);
-    assertNotNull(value, "missing -D" + property);
-    assertTrue(!value.isBlank(), "empty -D" + property);
-    return Path.of(value).toAbsolutePath().normalize();
-  }
-
-  private static String browserStatus(Path log) {
-    try {
-      String stage = "startup";
-      String failure = "";
-      for (String line : Files.readAllLines(log)) {
-        if (line.matches("stage [a-z-]+")) {
-          stage = line.substring(6);
-        } else if (line.matches(
-            "failure (Error|TimeoutError|AssertionError|TypeError|SyntaxError) [0-9]+:[0-9]+")) {
-          failure = " (" + line.substring(8) + ")";
-        }
-      }
-      return stage + failure;
-    } catch (IOException ignored) {
-      return "startup";
-    }
-  }
 }
