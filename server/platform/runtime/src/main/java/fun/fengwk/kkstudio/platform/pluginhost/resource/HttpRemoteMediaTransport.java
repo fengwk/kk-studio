@@ -258,7 +258,7 @@ final class HttpRemoteMediaTransport implements RemoteMediaTransport {
    * <p>必须用 {@code CloseMode.IMMEDIATE}：排空路径会一直读到正文结束，服务端停顿时把调用线程一起阻塞住；IMMEDIATE 立刻断开底层连接， 中止仍在阻塞的
    * {@code read}——网关看门狗施加总期限时正依赖「关闭即中止」。正文已读完时连接已归还池，断开是空操作，不破坏复用。
    */
-  private static final class ResponseBodyStream extends FilterInputStream {
+  static final class ResponseBodyStream extends FilterInputStream {
 
     private final CloseableHttpResponse response;
 

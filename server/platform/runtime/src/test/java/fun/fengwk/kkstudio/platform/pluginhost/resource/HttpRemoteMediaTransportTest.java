@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
@@ -21,7 +22,9 @@ import com.sun.net.httpserver.HttpServer;
 import com.sun.net.httpserver.HttpsConfigurator;
 import com.sun.net.httpserver.HttpsParameters;
 import com.sun.net.httpserver.HttpsServer;
+import org.apache.hc.client5.http.impl.classic.CloseableHttpResponse;
 import org.apache.hc.client5.http.ssl.DefaultClientTlsStrategy;
+import org.apache.hc.core5.io.CloseMode;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -77,7 +80,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -858,13 +860,7 @@ class HttpRemoteMediaTransportTest {
       Thread.startVirtualThread(result);
       try (var socket = server.accept()) {
         socket.setSoTimeout(5000);
-        var input =
-            new BufferedReader(
-                new InputStreamReader(socket.getInputStream(), StandardCharsets.US_ASCII));
-        assertTrue(input.readLine().startsWith("GET "));
-        while (!input.readLine().isEmpty()) {
-          // 消耗请求头。
-        }
+        var input = readGetHeaders(socket.getInputStream());
         var output = socket.getOutputStream();
         output.write("HTTP/1.1 200 OK\r\n".getBytes(StandardCharsets.US_ASCII));
         socket.setSoTimeout(100);
@@ -899,61 +895,109 @@ class HttpRemoteMediaTransportTest {
     }
   }
 
-  /**
-   * 关闭响应体必须立刻中止仍在阻塞的读取：网关的流式复制看门狗在超过整体期限后只做「关闭响应体 + 中断读线程」， 客户端自身的 responseTimeout
-   * 只是空闲超时，不能代替该总体期限（这里的服务器会一直停滞到测试自己放行为止）。
-   */
   @Test
   void closingTheBodyAbortsAStalledRead() throws Exception {
-    CountDownLatch bodyStalled = new CountDownLatch(1);
-    CountDownLatch releaseBody = new CountDownLatch(1);
-    HttpServer server =
-        startPlainServer(
-            exchange -> {
-              exchange.sendResponseHeaders(200, PNG.length * 8);
-              OutputStream output = exchange.getResponseBody();
-              output.write(PNG);
-              output.flush();
-              bodyStalled.countDown();
-              awaitQuietly(releaseBody);
-              output.close();
-            });
-    SequencedHostResolver resolver = new SequencedHostResolver();
-    resolver.enqueue(MEDIA_HOST, List.of(InetAddress.getByName(LOOPBACK)));
-    HttpRemoteMediaTransport transport =
-        new HttpRemoteMediaTransport(TIMEOUT, testResolver(resolver, true));
-    try {
-      RemoteMediaTransport.MediaResponse response =
-          transport.get(
-              URI.create("http://" + MEDIA_HOST + ":" + server.getAddress().getPort() + "/media"),
-              TIMEOUT);
-      assertTrue(bodyStalled.await(5, TimeUnit.SECONDS), "server must stall the response body");
+    CountDownLatch entered = new CountDownLatch(1);
+    IOException disconnected = new IOException("connection aborted");
+    var content =
+        new InputStream() {
+          private boolean aborted;
 
-      InputStream body = response.body();
-      assertArrayEquals(PNG, body.readNBytes(PNG.length));
-      CountDownLatch reading = new CountDownLatch(1);
-      FutureTask<Integer> reader =
+          @Override
+          public synchronized int read() throws IOException {
+            entered.countDown();
+            while (!aborted) {
+              try {
+                wait();
+              } catch (InterruptedException error) {
+                Thread.currentThread().interrupt();
+                throw new IOException(error);
+              }
+            }
+            throw disconnected;
+          }
+
+          synchronized void abort() {
+            aborted = true;
+            notifyAll();
+          }
+        };
+    var response = mock(CloseableHttpResponse.class);
+    doAnswer(
+            call -> {
+              content.abort();
+              return null;
+            })
+        .when(response)
+        .close(CloseMode.IMMEDIATE);
+    var body = new HttpRemoteMediaTransport.ResponseBodyStream(response, content);
+    FutureTask<Integer> reader = new FutureTask<>(body::read);
+    Thread.ofPlatform().daemon().start(reader);
+    try {
+      assertTrue(entered.await(5, TimeUnit.SECONDS));
+      // 只有 read 已进入 wait 并释放监视器后，测试线程才能关闭响应。
+      synchronized (content) {
+        assertFalse(reader.isDone());
+        body.close();
+      }
+      var aborted = assertThrows(ExecutionException.class, () -> reader.get(5, TimeUnit.SECONDS));
+      assertEquals(disconnected, aborted.getCause());
+    } finally {
+      content.abort();
+    }
+  }
+
+  @Test
+  void closingPartialBodyDisconnectsHttpPeer() throws Exception {
+    InetAddress loopback = InetAddress.getByName(LOOPBACK);
+    SequencedHostResolver resolver = new SequencedHostResolver();
+    resolver.enqueue(MEDIA_HOST, List.of(loopback));
+    try (var server = new ServerSocket(0, 1, loopback);
+        var transport =
+            new HttpRemoteMediaTransport(
+                TIMEOUT, testResolver(resolver, true), null, ProxySelector.of(null))) {
+      server.setSoTimeout(5000);
+      URI uri = URI.create("http://" + MEDIA_HOST + ":" + server.getLocalPort() + "/media");
+      FutureTask<Void> client =
           new FutureTask<>(
               () -> {
-                reading.countDown();
-                return body.read();
+                try (InputStream body = transport.get(uri, TIMEOUT).body()) {
+                  assertArrayEquals(PNG, body.readNBytes(PNG.length));
+                }
+                return null;
               });
-      Thread.ofPlatform().daemon().start(reader);
-      assertTrue(reading.await(5, TimeUnit.SECONDS));
-      assertThrows(TimeoutException.class, () -> reader.get(200, TimeUnit.MILLISECONDS));
-      body.close();
-      var aborted = assertThrows(ExecutionException.class, () -> reader.get(5, TimeUnit.SECONDS));
-      assertInstanceOf(IOException.class, aborted.getCause());
-    } finally {
-      releaseBody.countDown();
-      transport.close();
-      server.stop(0);
+      Thread.startVirtualThread(client);
+      try (var socket = server.accept()) {
+        socket.setSoTimeout(5000);
+        var input = readGetHeaders(socket.getInputStream());
+        var output = socket.getOutputStream();
+        output.write(
+            ("HTTP/1.1 200 OK\r\nContent-Length: " + PNG.length * 8 + "\r\n\r\n")
+                .getBytes(StandardCharsets.US_ASCII));
+        output.write(PNG);
+        output.flush();
+        client.get(5, TimeUnit.SECONDS);
+        try {
+          assertEquals(-1, input.read());
+        } catch (SocketException reset) {
+          // 硬取消也可能重置连接。
+        }
+      }
     }
   }
 
   // =========================================================================
   // 测试辅助与替身
   // =========================================================================
+
+  private static BufferedReader readGetHeaders(InputStream stream) throws IOException {
+    var input = new BufferedReader(new InputStreamReader(stream, StandardCharsets.US_ASCII));
+    assertTrue(input.readLine().startsWith("GET "));
+    while (!input.readLine().isEmpty()) {
+      // 消耗请求头，保留连接以观察客户端断开。
+    }
+    return input;
+  }
 
   /** 记录服务器侧观察到的请求，用于断言连接次数、请求头与请求体。 */
   private static final class Endpoint {
