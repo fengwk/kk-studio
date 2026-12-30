@@ -13,10 +13,9 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	idvalue "github.com/fengwk/kk-studio/environment/internal/id"
+	"github.com/fengwk/kk-studio/environment/internal/id"
 	"github.com/fengwk/kk-studio/environment/internal/native"
 	p "github.com/fengwk/kk-studio/environment/internal/protocol"
-	"google.golang.org/protobuf/proto"
 )
 
 // Capacity is reserved for identity and receipts. Only event bodies can be

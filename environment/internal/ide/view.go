@@ -11,7 +11,7 @@ import (
 type viewRecord struct {
 	viewID                string
 	browserSession        string
-	chatSpaceID           string
+	chatSpaceID           int64
 	bindingReleased       bool
 	bindingReleasePending bool
 	accessRevoking        bool
@@ -62,9 +62,10 @@ type claimRecord struct {
 }
 
 type parsedOpen struct {
-	viewID, browserSession, eventNode, connectionID, claimID, chatSpaceID string
-	mode                                                                  protocol.IdeOpenMode
-	directory                                                             string
-	hasDirectory                                                          bool
-	expectedEpoch                                                         int64
+	viewID, browserSession, eventNode, connectionID, claimID string
+	chatSpaceID                                              int64
+	mode                                                     protocol.IdeOpenMode
+	directory                                                string
+	hasDirectory                                             bool
+	expectedEpoch                                            int64
 }

@@ -12,7 +12,7 @@ import (
 
 func TestCallExecStreamsOutputAndPreservesExitResult(t *testing.T) {
 	registry := new(Registry)
-	identity := Identity{ExecutionID: "execution", ControlID: "turn", CWD: testCWD(t)}
+	identity := Identity{ExecutionID: 9007199254740993, ControlID: 9007199254740994, CWD: testCWD(t)}
 	handle, _, err := registry.Issue(t.Context(), identity)
 	if err != nil {
 		t.Fatal(err)
@@ -45,7 +45,7 @@ func TestCallExecStreamsOutputAndPreservesExitResult(t *testing.T) {
 
 func TestCallExecReportsSafeUnknownOutcome(t *testing.T) {
 	registry := new(Registry)
-	handle, _, err := registry.Issue(t.Context(), Identity{ExecutionID: "execution", ControlID: "turn", CWD: testCWD(t)})
+	handle, _, err := registry.Issue(t.Context(), Identity{ExecutionID: 9007199254740993, ControlID: 9007199254740994, CWD: testCWD(t)})
 	if err != nil {
 		t.Fatal(err)
 	}

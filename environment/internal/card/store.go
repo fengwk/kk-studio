@@ -302,7 +302,12 @@ func verifyCardDirectory(dir string) error {
 
 // Selector identifies the card even when multiple deployments use the same number.
 func (m Metadata) Selector() string {
-	return m.DeploymentID + "." + strconv.FormatInt(m.EnvironmentID, 10)
+	return Selector(m.DeploymentID, m.EnvironmentID)
+}
+
+// Selector scopes local resources by the authenticated deployment and environment.
+func Selector(deployment string, environment int64) string {
+	return deployment + "." + strconv.FormatInt(environment, 10)
 }
 
 func validSelector(selector string) bool {

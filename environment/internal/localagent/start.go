@@ -191,7 +191,7 @@ func (s *Service) finalizeStart(req *startAttempt, gateAllows bool) *p.LocalTurn
 	if req.prepareErr != nil {
 		return s.rejectStart(req, "HANDOFF_UNAVAILABLE")
 	}
-	handle, revoke, err := s.registry.Issue(context.Background(), executionipc.Identity{ExecutionID: req.auth.ExecutionId, ControlID: req.auth.ControlId, CWD: req.plan.GetCwd()})
+	handle, revoke, err := s.registry.Issue(context.Background(), executionipc.Identity{ExecutionID: req.auth.ExecutionId, ControlID: req.auth.ControlId, EnvironmentOwner: req.auth.EnvironmentOwner, CWD: req.plan.GetCwd()})
 	if err != nil {
 		return s.rejectStart(req, "INVALID_PLAN")
 	}

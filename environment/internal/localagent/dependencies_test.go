@@ -25,7 +25,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-const dependencyTestEnvironment = "00000000-0000-4000-8000-000000000001"
+const dependencyTestDeployment = "00000000-0000-4000-8000-000000000001"
 
 func openDependencyReceipt(t *testing.T, manager *temp.Manager, id string) temp.Receipt {
 	t.Helper()
@@ -60,7 +60,7 @@ func publishDependency(t *testing.T, manager *temp.Manager, cwd, filename string
 
 func dependencyManager(t *testing.T, data string) *temp.Manager {
 	t.Helper()
-	manager, err := temp.Open(data, dependencyTestEnvironment)
+	manager, err := temp.Open(data, dependencyTestDeployment, 101)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -445,7 +445,7 @@ func TestUnavailableHandoffRejectsDirectButNotResume(t *testing.T) {
 	cwd := t.TempDir()
 	runtime := newDependencyRuntime(t, dependencyManager(t, t.TempDir()))
 	q := startRequest(nextTestID(), cwd, runtime.route, time.Now(), false)
-	q.GetStart().Plan.HandoffFile = filepath.Join(cwd, ".kk-studio", "temp", dependencyTestEnvironment, uuid.New(), "history.md")
+	q.GetStart().Plan.HandoffFile = filepath.Join(cwd, ".kk-studio", "temp", dependencyTestDeployment, "101", uuid.New(), "history.md")
 	got := runtime.service.Control(runtime.ctx, runtime.route, q, true)
 	if got.State != notStarted || got.NoStartEvidence != p.LocalNoStartEvidence_LOCAL_NO_START_DEFINITIVE_REJECTION || got.ErrorCode != "HANDOFF_UNAVAILABLE" || got.Exit != nil {
 		t.Fatalf("missing required handoff: %v", got)

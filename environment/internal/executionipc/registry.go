@@ -55,9 +55,10 @@ func (op Operation) callable() bool {
 }
 
 type Identity struct {
-	ExecutionID string
-	ControlID   string
-	CWD         string
+	ExecutionID      int64
+	ControlID        int64
+	EnvironmentOwner bool
+	CWD              string
 }
 
 // grant is valid until its context ends.
@@ -75,7 +76,7 @@ type Registry struct {
 // Issue creates a bearer for one invocation or turn. It is valid until ctx ends or the caller
 // revokes it at logical completion; both also cancel the calls already admitted under it.
 func (r *Registry) Issue(ctx context.Context, identity Identity) (handle string, revoke func(), err error) {
-	if identity.ExecutionID == "" || identity.ControlID == "" {
+	if identity.ExecutionID <= 0 || identity.ControlID <= 0 {
 		return "", nil, errors.New("executionId and controlId are required")
 	}
 	if !filepath.IsAbs(identity.CWD) || strings.IndexByte(identity.CWD, 0) >= 0 {
