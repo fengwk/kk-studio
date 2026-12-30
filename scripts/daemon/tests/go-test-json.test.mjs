@@ -60,12 +60,15 @@ test('rejects empty reports and diagnoses failures without printing subtest argu
   const result = run([
     ...lifecycle('TestNative/private-argument'),
     event('TestNative/private-argument', 'output', NATIVE_PACKAGE, { Output: '    logic_test.go:42: private diagnostic' }),
+    event('TestNative/private-argument', 'output', NATIVE_PACKAGE, { Output: '    install-windows-acl.ps1:123\n' }),
+    event('TestNative/private-argument', 'output', NATIVE_PACKAGE, { Output: '    install.ps1:456\n' }),
+    event('TestNative/private-argument', 'output', NATIVE_PACKAGE, { Output: '    private.ps1:987\n' }),
     event('TestNative/private-argument', 'fail'),
     { Action: 'build-output', ImportPath: 'example/util', Output: 'C:\\private\\file.go:17:4: private error' },
     { Package: 'example/build', Action: 'fail', FailedBuild: 'example/util' },
   ], 'Linux')
   assert.equal(result.status, 1)
-  assert.match(result.stderr, /internal\/native:TestNative \(logic_test\.go:42\)/)
+  assert.match(result.stderr, /internal\/native:TestNative \(logic_test\.go:42, install-windows-acl\.ps1:123, install\.ps1:456\)/)
   assert.match(result.stderr, /example\/build/)
   assert.match(result.stderr, /example\/util \(file\.go:17:4\)/)
   assert.doesNotMatch(result.stderr + result.stdout, /private/)

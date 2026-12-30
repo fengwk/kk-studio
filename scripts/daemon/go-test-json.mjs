@@ -42,7 +42,7 @@ try {
     const key = name ? `${event.Package}:${name}` : event.Package
     if (event.Action === 'output' || event.Action === 'build-output') {
       // Keep only source coordinates, never absolute paths, messages or subtest arguments.
-      const location = /(?:^|[\s/\\])([\w.-]+\.go:\d+(?::\d+)?)\b/u.exec(event.Output)?.[1]
+      const location = /(?:^|[\s/\\])((?:[\w.-]+\.go|install(?:-windows-acl)?\.ps1):\d+(?::\d+)?)\b/u.exec(event.Output)?.[1]
       if (location) {
         const source = event.Action === 'build-output' ? event.ImportPath : key
         const lines = locations.get(source) ?? new Set()

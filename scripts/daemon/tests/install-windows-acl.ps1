@@ -8,6 +8,16 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+# Emit only known source coordinates for the Go sandbox. Preserve the archive smoke's own errors.
+trap {
+    if ($Archive -or $RecoveryHostOnly) { break }
+    foreach ($frame in ($_.ScriptStackTrace -split '\r?\n')) {
+        if ($frame -match '[\\/](install(?:-windows-acl)?\.ps1):\D*(\d+)$') {
+            [Console]::Error.WriteLine(('{0}:{1}' -f $Matches[1], $Matches[2]))
+        }
+    }
+    exit 1
+}
 # The installer explicitly supports loading its functions without invoking its entry point.
 . $Installer
 

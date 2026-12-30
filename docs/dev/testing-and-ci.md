@@ -103,7 +103,7 @@ KK_LOCALAGENT_TEST_BINARY=/tmp/localagent.test \
   bash scripts/daemon/smoke-candidate.sh <old-candidate.tar.gz> <new-candidate.tar.gz>
 ```
 
-[Go 测试报告校验](../../scripts/daemon/go-test-json.mjs)分别统计通过和跳过的用例（含子测试）。Windows 要求安装目录权限与程序快照、PowerShell 7 恢复入口、进程句柄等待顺序以及两项环境变量过滤测试各通过一次，缺项、跳过或重复均失败。失败时报告包名、失败或未结束的顶层测试名和可提取的 Go 源文件名与行号，不输出绝对路径、子用例参数或测试正文。
+[Go 测试报告校验](../../scripts/daemon/go-test-json.mjs)分别统计通过和跳过的用例（含子测试）。Windows 要求安装目录权限与程序快照、PowerShell 7 恢复入口、进程句柄等待顺序以及两项环境变量过滤测试各通过一次，缺项、跳过或重复均失败。失败时报告包名、失败或未结束的顶层测试名和可提取的 Go 源文件或 Windows 安装脚本的文件名与行号，不输出绝对路径、子用例参数或测试正文。
 
 五个平台分别烟测同一提交的正式暂存包。macOS arm64 还使用镜像预装的 `gtar` 作为 `tar`，独立交叉打包 Linux arm64，检查摘要及 CLI、Node 的 ELF 架构，不执行目标程序，不将交叉测试包用于发布。Windows 以实包在临时目录测试新装和从合成旧程序升级，核对版本、文件权限、旧快照与事务记录，同时验证 PowerShell 7 能定位 Windows PowerShell 5.1。该沙箱不绑定环境或注册系统任务。
 
