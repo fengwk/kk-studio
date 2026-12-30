@@ -13,7 +13,7 @@ import java.util.Optional;
  * <ul>
  *   <li>{@code threadId}：调用所属 Thread；
  *   <li>{@code rootSessionId}：该 Thread 不可变执行根所在会话；
- *   <li>{@code mediaCapabilities}：发起 Turn 在 TURN_START 中冻结的消费者媒体能力，是媒体可送达判定的唯一来源。
+ *   <li>{@code mediaCapabilities}：触发本批工具调用的模型请求冻结的消费者媒体能力，是媒体可送达判定的唯一来源。
  * </ul>
  */
 public record ToolExecutionContext(

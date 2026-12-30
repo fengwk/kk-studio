@@ -16,6 +16,7 @@ import fun.fengwk.kkstudio.common.result.ResourceResultContent;
 import fun.fengwk.kkstudio.common.result.ResultContent;
 import fun.fengwk.kkstudio.common.result.TextArtifactMetadata;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
+import fun.fengwk.kkstudio.harness.spi.ToolResultSizeLimits;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
 
 import java.nio.charset.StandardCharsets;
@@ -396,6 +397,48 @@ class ToolResultJsonCodecTest {
     int exact = ToolResultJsonCodec.encode(result).getBytes(StandardCharsets.UTF_8).length;
     assertFalse(ToolResultJsonCodec.exceedsEncodedUtf8Bytes(result, exact));
     assertTrue(ToolResultJsonCodec.exceedsEncodedUtf8Bytes(result, exact - 1));
+  }
+
+  @Test
+  void countsExpandedExponentArraysAcrossContentsAndDetails() {
+    for (int limit :
+        List.of(
+            ToolResultSizeLimits.MAX_PARTIAL_RESULT_UTF8_BYTES,
+            ToolResultSizeLimits.MAX_TERMINAL_RESULT_UTF8_BYTES)) {
+      // 1e5 编码为 1E+5。两份分别略低于预算的一半，加第三份才越界。
+      String block = "{\"values\":[" + "1e5,".repeat(limit / 10 - 32) + "0]}";
+      var item = new JsonResultContent(block);
+      var within = new ToolResult("call", List.of(item), false, block);
+      var over = new ToolResult("call", List.of(item, item), false, block);
+      String encoded = checkCountingBoundary(within);
+      assertTrue(encoded.getBytes(StandardCharsets.UTF_8).length <= limit);
+      assertFalse(ToolResultJsonCodec.exceedsEncodedUtf8Bytes(within, limit));
+      assertEquals(encoded, ToolResultJsonCodec.encode(ToolResultJsonCodec.decode(encoded)));
+      assertTrue(checkCountingBoundary(over).getBytes(StandardCharsets.UTF_8).length > limit);
+      assertTrue(ToolResultJsonCodec.exceedsEncodedUtf8Bytes(over, limit));
+    }
+  }
+
+  @Test
+  void expandedSingleFieldBeyondDecodeLimitAlreadyExceedsTerminalBudget() {
+    int limit = ToolResultSizeLimits.MAX_TERMINAL_RESULT_UTF8_BYTES;
+    String block = "{\"values\":[" + "1e5,".repeat(limit / 5) + "0]}";
+    for (var result :
+        List.of(
+            new ToolResult("call", List.of(new JsonResultContent(block)), false, "{}"),
+            new ToolResult("call", List.of(new TextResultContent("ok")), false, block))) {
+      String encoded = checkCountingBoundary(result);
+      assertTrue(ToolResultJsonCodec.exceedsEncodedUtf8Bytes(result, limit));
+      assertThrows(IllegalArgumentException.class, () -> ToolResultJsonCodec.decode(encoded));
+    }
+  }
+
+  private static String checkCountingBoundary(ToolResult result) {
+    String encoded = ToolResultJsonCodec.encode(result);
+    int exact = encoded.getBytes(StandardCharsets.UTF_8).length;
+    assertFalse(ToolResultJsonCodec.exceedsEncodedUtf8Bytes(result, exact));
+    assertTrue(ToolResultJsonCodec.exceedsEncodedUtf8Bytes(result, exact - 1));
+    return encoded;
   }
 
   /**

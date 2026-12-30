@@ -121,6 +121,12 @@ class BuiltinToolCatalogTest {
         catalog, "job_list", ToolVisibility.INTERNAL, ToolRequirements.none());
     assertVisibilityAndRequirements(
         catalog, "job_cancel", ToolVisibility.INTERNAL, ToolRequirements.none());
+    assertEquals(
+        ToolSideEffect.READ_ONLY,
+        catalog.findTool("job_list").orElseThrow().definition().descriptor().sideEffect());
+    assertEquals(
+        ToolSideEffect.IDEMPOTENT,
+        catalog.findTool("job_cancel").orElseThrow().definition().descriptor().sideEffect());
     assertAskUserTool(catalog);
 
     Set<String> names = new HashSet<>();

@@ -130,25 +130,9 @@ public final class FileTool implements Tool {
 
     Optional<BoundEnvironment> environment = request.context().environment();
     if (environment.isEmpty()) {
-      return new ToolOutcome(noEnvironment(request));
+      return EnvironmentCapabilityTool.noEnvironment(request.call().id(), operation.toolName);
     }
     return new ToolOutcome(withGuidance(environment.get().execute(capability, request, progress)));
-  }
-
-  /** 无环境时本地路径不派发，返回可理解的明确错误。 */
-  private ToolResult noEnvironment(ToolExecutionRequest request) {
-    return new ToolResult(
-        request.call().id(),
-        List.of(
-            new TextResultContent(
-                ToolErrorGuidance.message(
-                    "This operation needs an Environment",
-                    ExecutionFact.NOT_EXECUTED,
-                    "Select an Environment for the branch and call "
-                        + operation.toolName
-                        + " again"))),
-        true,
-        "{}");
   }
 
   /** 只包装终止错误结果：保留原 toolCallId/details，替换为三段式纠正文案。 */

@@ -10,9 +10,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.harness.api.command.CommandKeyKind;
+import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
+import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
+import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.job.ShellJob;
 import fun.fengwk.kkstudio.harness.api.job.ShellJobStatus;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
@@ -28,6 +32,7 @@ import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.util.List;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 /** 模型工具入口只允许取消当前线程自己的子任务或 shell。 */
@@ -106,7 +111,22 @@ class OwnJobsPostgresIntegrationTest {
         "Cancellation requested.", runtime.cancelOwnJob(parent.threadId(), invocation.toString()));
     assertEquals(
         "Cancellation requested.", runtime.cancelOwnJob(parent.threadId(), shellId.toString()));
+    Supplier<ThreadCommand> receipt =
+        () ->
+            store.transaction(
+                tx ->
+                    tx.commands()
+                        .findByIdempotencyKey(
+                            parent.threadId(),
+                            CommandKeyKind.JOB_RESULT,
+                            CommandKeyKind.JOB_RESULT.forInvocation(shellId))
+                        .orElseThrow());
+    var finished = receipt.get();
+    assertEquals(
+        JobStatus.CANCELLED,
+        ((NotificationCommandPayload) finished.payload()).notification().job().status());
     assertEquals("Already finished.", runtime.cancelOwnJob(parent.threadId(), shellId.toString()));
+    assertEquals(finished, receipt.get());
     // Cancellation receipts stay queued while the parent's model/tool step is open.
     assertTrue(
         runtime.getThreadHistory(parent.threadId()).path().entries().stream()

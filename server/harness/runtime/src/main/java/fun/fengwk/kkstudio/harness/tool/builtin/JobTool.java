@@ -46,7 +46,7 @@ public final class JobTool implements Tool {
             "fun/fengwk/kkstudio/harness/prompts/tools/" + name + ".md", Map.of()),
         name,
         schema,
-        ToolSideEffect.READ_ONLY,
+        cancel ? ToolSideEffect.IDEMPOTENT : ToolSideEffect.READ_ONLY,
         Duration.ZERO);
   }
 
