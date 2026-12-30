@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/fengwk/kk-studio/environment/internal/native"
+	"github.com/fengwk/kk-studio/environment/internal/protocol"
 )
 
 // Verifies inherited environment is preserved and bridge credentials are injected on each launch.
@@ -320,18 +321,35 @@ func TestSharedStartupDelayedWaiter(t *testing.T) {
 
 type beforeRegisterManager struct {
 	CodeServerManager
-	before func()
+	beforeStart, beforeSession, beforeRegister func()
 }
 
-func (m beforeRegisterManager) RegisterView(ctx context.Context, generation uint64, id string, epoch int64, workspace string) (*ManagedViewInspection, error) {
-	m.before()
+func (m *beforeRegisterManager) EnsureStarted(ctx context.Context) (*CodeServerSession, error) {
+	if m.beforeStart != nil {
+		m.beforeStart()
+	}
+	return m.CodeServerManager.EnsureStarted(ctx)
+}
+
+func (m *beforeRegisterManager) Session() *CodeServerSession {
+	if hook := m.beforeSession; hook != nil {
+		m.beforeSession = nil // The exit callback also reads Session.
+		hook()
+	}
+	return m.CodeServerManager.Session()
+}
+
+func (m *beforeRegisterManager) RegisterView(ctx context.Context, generation uint64, id string, epoch int64, workspace string) (*ManagedViewInspection, error) {
+	if m.beforeRegister != nil {
+		m.beforeRegister()
+	}
 	return m.CodeServerManager.RegisterView(ctx, generation, id, epoch, workspace)
 }
 
-// Recovery may complete between selecting the session and sending the registration.
+// Recovery may complete before or after selecting the session for registration.
 func TestCreateExitBeforeRegistration(t *testing.T) {
-	for _, name := range []string{"stopped", "replaced"} {
-		replace := name == "replaced"
+	for _, name := range []string{"stopped", "replaced", "create before session", "resume before session"} {
+		replace := name != "stopped"
 		t.Run(name, func(t *testing.T) {
 			root := t.TempDir()
 			installFakeDistribution(t, root)
@@ -354,7 +372,8 @@ func TestCreateExitBeforeRegistration(t *testing.T) {
 			manager := NewCodeServerManager(cfg, supervisor, BridgeCredentials{})
 			exited := make(chan struct{})
 			var service *Service
-			wrapped := beforeRegisterManager{manager, func() {
+			wrapped := &beforeRegisterManager{CodeServerManager: manager}
+			exit := func() {
 				supervisor.mu.Lock()
 				proc := supervisor.proc
 				supervisor.mu.Unlock()
@@ -374,7 +393,7 @@ func TestCreateExitBeforeRegistration(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-			}}
+			}
 			var err error
 			service, err = NewService(cfg, supervisor, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Manager: wrapped})
 			if err != nil {
@@ -382,7 +401,33 @@ func TestCreateExitBeforeRegistration(t *testing.T) {
 			}
 			defer service.Close(context.Background())
 			manager.OnUnexpectedExit(func(uint64) { close(exited) })
-			result := service.HandleCommand(t.Context(), openCommandForTest(t.TempDir(), expiryTestViewID, expiryTestClaimID))
+			directory, err := CanonicalDirectory(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			command := openCommandForTest(directory, expiryTestViewID, expiryTestClaimID)
+			switch name {
+			case "create before session":
+				if _, err := manager.EnsureStarted(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				wrapped.beforeStart = exit
+			case "resume before session":
+				opened := service.HandleCommand(t.Context(), command)
+				if !opened.GetOk() || posts.Load() != 1 {
+					t.Fatalf("initial open: %s", opened.GetCode())
+				}
+				posts.Store(0)
+				expireBindingAuthorityForResume(t, service, expiryTestViewID)
+				command = openCommandForTest(directory, expiryTestViewID, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
+				command.Mode = protocol.IdeOpenMode_RESUME
+				command.ExpectedBindingEpoch = int64Pointer(opened.GetBindingEpoch())
+				wrapped.beforeSession = exit
+			default:
+				wrapped.beforeRegister = exit
+			}
+			result := service.HandleCommand(t.Context(), command)
+			assertWorkspaceFolder(t, filepath.Join(service.paths.ViewsDir, expiryTestViewID+".code-workspace"), directory)
 			if result.GetOk() || result.GetCode() != "BUSY" || service.HasActiveViews() {
 				t.Fatalf("stale open: %s active=%v", result.GetCode(), service.HasActiveViews())
 			}

@@ -143,9 +143,18 @@ func (s *Service) prepareOpenWorkspace(parsed parsedOpen) (string, string, int64
 	return directory, workspacePath, epoch, nil
 }
 
+// A crash may have completed before session selection. After this check the
+// manager fences registration to the selected generation.
+func (s *Service) registerAtCrashEpoch(ctx context.Context, crashAtStart uint64, session *CodeServerSession, viewID string, epoch int64, workspacePath string) (*ManagedViewInspection, error) {
+	if s.currentCrashEpoch() != crashAtStart {
+		return nil, NewError("code-server generation changed during view registration", "BUSY")
+	}
+	return s.manager.RegisterView(ctx, session.Generation, viewID, epoch, workspacePath)
+}
+
 // registerOpenView rejects a drifted registration and decides how to retain the failed view.
 func (s *Service) registerOpenView(ctx context.Context, parsed parsedOpen, epoch int64, directory, workspacePath string, crashAtStart uint64, session *CodeServerSession) error {
-	registered, registerErr := s.manager.RegisterView(ctx, session.Generation, parsed.viewID, epoch, workspacePath)
+	registered, registerErr := s.registerAtCrashEpoch(ctx, crashAtStart, session, parsed.viewID, epoch, workspacePath)
 	if registerErr == nil && s.registrationConfirmed(registered, epoch, workspacePath, crashAtStart, session) {
 		return nil
 	}
@@ -231,7 +240,7 @@ func (s *Service) resumeView(ctx context.Context, command parsedOpen, view *view
 		return nil, err
 	}
 	s.abortViewStreams(view)
-	registered, registerErr := s.manager.RegisterView(ctx, binding.session.Generation, view.viewID, binding.newEpoch, binding.workspacePath)
+	registered, registerErr := s.registerAtCrashEpoch(ctx, binding.crashAtStart, binding.session, view.viewID, binding.newEpoch, binding.workspacePath)
 	if registerErr == nil && s.registrationConfirmed(registered, binding.newEpoch, binding.workspacePath, binding.crashAtStart, binding.session) {
 		if reply, err := s.commitResumedBinding(binding, true); reply != nil || err != nil {
 			return reply, err
