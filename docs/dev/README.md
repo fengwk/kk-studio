@@ -34,13 +34,13 @@ flowchart TD
   P --> V["浏览器订阅或补读"]
 ```
 
-图里从数据库分出的两条线可以独立推进。浏览器没收到回执时，后台可能已开始执行。用这个问题检查自己的理解：用户点重试时，怎样避免执行两次？
+Server 提交事务后，回执传输和后台执行可以独立推进。浏览器没收到回执时，后台可能已开始执行。用这个问题检查自己的理解：用户点重试时，怎样避免执行两次？
 
 1. **找请求。** 从 [`submitMessage`](../../client/web/src/features/thread/runtime/controllers/useAgentThreadController.ts) 跟到 [`sendThreadTurn`](../../client/web/src/shared/api/harness-service.ts)。对比路径中的 `threadId` 与请求头 `Idempotency-Key`：前者定位分支，后者区分操作。重放同一次提交，要复用原请求标识和内容。
 2. **找业务判断。** [`HarnessTurnController`](../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/http/HarnessTurnController.java) 从已登录身份取得用户号，转换请求。进入 [`HarnessTurnSubmissionService`](../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/http/HarnessTurnSubmissionService.java) 后，分清新启动、向当前执行追加输入、取回已有回执三种情况。重放也要检查权限。
 3. **找执行和展示。** 持久任务由 [Work 模块](../../server/work) 管理。[`ThreadProcessor`](../../server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/runtime/processor/ThreadProcessor.java) 根据已保存的状态推进分支。内置 Agent 的工具从 [`ToolExecutionGateway`](../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/tool/gateway/ToolExecutionGateway.java) 进入；本地 Agent 由宿主的原生程序管理模型和工具循环。浏览器用 [`useThreadProjection`](../../client/web/src/features/thread/runtime/useThreadProjection.ts) 组织可显示的分支状态。
 
-先跑一个已有测试，不改代码也能验证服务层。准备好下一节的 JDK 和 Maven；`-am` 表示同时构建依赖模块。确认报告出现 [HarnessTurnSubmissionServiceTest](../../server/platform/runtime/src/test/java/fun/fengwk/kkstudio/platform/harness/http/HarnessTurnSubmissionServiceTest.java) 且确实执行了用例。`failIfNoSpecifiedTests=false` 允许其他模块没有匹配用例，不能只看最后的构建状态。
+先跑一个已有测试，不改代码也能验证服务层。按[前置条件与工具链](#前置条件与工具链)准备 JDK 和 Maven，设置 `JAVA_HOME_21`；`-am` 表示同时构建依赖模块。确认报告出现 [HarnessTurnSubmissionServiceTest](../../server/platform/runtime/src/test/java/fun/fengwk/kkstudio/platform/harness/http/HarnessTurnSubmissionServiceTest.java) 且确实执行了用例。`failIfNoSpecifiedTests=false` 允许其他模块没有匹配用例，不能只看最后的构建状态。
 
 ```bash
 env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp -pl platform/runtime -am test \
@@ -133,7 +133,7 @@ curl -fsS http://127.0.0.1:18080/actuator/health
 
 `stop` 不会停止 PostgreSQL 和 MinIO。若这两项是你单独启动的且不再使用，执行 `docker compose -f deploy/local/compose.yaml stop postgres minio` 即可，保留数据卷。
 
-常用环境变量：
+### 开发进程选项
 
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |

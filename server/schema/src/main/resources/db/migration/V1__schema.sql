@@ -37,7 +37,7 @@ comment on table storage_blob is '全局去重文件与引用计数';
 comment on column storage_blob.id is '正式不可变 Blob 标识（同时作 S3 对象键基础）';
 comment on column storage_blob.sha256 is '内容 SHA-256 摘要';
 comment on column storage_blob.size_bytes is '字节大小';
-comment on column storage_blob.media_type is '媒体探针确认后的真实 MIME 类型';
+comment on column storage_blob.media_type is '媒体探针判定的 MIME 类型；不读取正文时采用对象元数据';
 comment on column storage_blob.width is 'EXIF 校正后的图片/视频宽';
 comment on column storage_blob.height is 'EXIF 校正后的图片/视频高';
 comment on column storage_blob.duration_ms is '音视频时长（毫秒）';
@@ -126,7 +126,7 @@ comment on column storage_upload.original_height is '预约时声明的缩放前
 comment on column storage_upload.stored_width is '预约时声明的上传图片宽度（像素）';
 comment on column storage_upload.stored_height is '预约时声明的上传图片高度（像素）';
 comment on column storage_upload.presigned_put_expires_at is '预签名 PUT 过期时刻';
-comment on column storage_upload.cleanup_requested_at is '触发过期上传清理时间';
+comment on column storage_upload.cleanup_requested_at is '请求清理上传的时间，包括主动取消和过期清理';
 comment on column storage_upload.cleanup_lease_token is '后台清理认领令牌';
 comment on column storage_upload.cleanup_lease_until is '清理租约到期时刻';
 comment on column storage_upload.created_at is '创建时间';
@@ -315,7 +315,7 @@ comment on column environment.name is 'Environment 显示名（非空、无首�
 comment on column environment.name_key is '名称经 NFKC 规范化、去首尾空白并转为小写的唯一键';
 comment on column environment.description is '卡片备注（最多 512 字符），保存后立即影响展示，不依赖 Daemon READY';
 comment on column environment.relay_only is '仅 Environment 所有者允许 P2P 连接；其他用户只能通过 relay';
-comment on column environment.registration_token_hash is 'Daemon 握手准入注册凭证的 SHA-256（小写十六进制）；明文只在创建、轮换与安装脚本中出现一次，不落库';
+comment on column environment.registration_token_hash is 'Daemon 握手准入注册凭证的 SHA-256（小写十六进制）；仅在绑定码兑换成功时返回新令牌明文，不落库';
 comment on column environment.config is '该卡片的完整 Daemon 配置（JSON object）；Studio 数据库是唯一权威';
 comment on column environment.bind_code_hash is '一次性绑定码的 SHA-256；与 bind_code_expires_at 成对出现，重新签发时替换，兑换成功或软删除时清空';
 comment on column environment.bind_code_expires_at is '绑定 code 的数据库时间失效点（有效期 30 分钟）';

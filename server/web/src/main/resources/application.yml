@@ -1,6 +1,6 @@
 spring:
 
-  # 优雅停止允许的总预算：大于 drain-timeout + dispatcher lease，且小于容器 stop_grace_period。
+  # 每个停机相位的等待上限：为排空和处理器租约留出时间，并核对容器 stop_grace_period。
   lifecycle:
     timeout-per-shutdown-phase: ${SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_PHASE:100s}
 

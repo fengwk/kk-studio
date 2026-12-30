@@ -312,7 +312,7 @@ PK 表示主键，FK 表示外键，CAS 表示比较预期版本后才写入。�
 
 #### `environment`
 
-字段表的说明逐字引用 Schema 注释。判断注册令牌何时返回，以[绑定服务](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment/EnvironmentService.java)为准：创建卡片和下载安装脚本都不返回注册令牌，只有成功兑换绑定码才返回新令牌明文。
+创建卡片不会发放注册令牌。安装命令携带的是一次性绑定码，Daemon 通过[绑定服务](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment/EnvironmentService.java)兑换后才取得注册令牌。
 
 - 普通配置更新不改注册令牌摘要或绑定码。`relay_only = true` 只限制非所有者使用点对点连接（P2P）。
 - 签发绑定码替换原码摘要并重新计时，不增加版本。兑换成功写入新注册令牌摘要，同时清空绑定码及其截止时间。软删除清空这三列。
@@ -326,7 +326,7 @@ PK 表示主键，FK 表示外键，CAS 表示比较预期版本后才写入。�
 | `name_key` | `text` | 生成列 | 名称经 NFKC 规范化、去首尾空白并转为小写的唯一键 |
 | `description` | `varchar(512)` | 可空 | 卡片备注（最多 512 字符），保存后立即影响展示，不依赖 Daemon READY |
 | `relay_only` | `boolean` | `NOT NULL`，默认 `false` | 仅 Environment 所有者允许 P2P 连接；其他用户只能通过 relay |
-| `registration_token_hash` | `char(64)` | 可空 | Daemon 握手准入注册凭证的 SHA-256（小写十六进制）；明文只在创建、轮换与安装脚本中出现一次，不落库 |
+| `registration_token_hash` | `char(64)` | 可空 | Daemon 握手准入注册凭证的 SHA-256（小写十六进制）；仅在绑定码兑换成功时返回新令牌明文，不落库 |
 | `config` | `jsonb` | `NOT NULL` | 该卡片的完整 Daemon 配置（JSON object）；Studio 数据库是唯一权威 |
 | `bind_code_hash` | `char(64)` | 可空 | 一次性绑定码的 SHA-256；与 bind_code_expires_at 成对出现，重新签发时替换，兑换成功或软删除时清空 |
 | `bind_code_expires_at` | `timestamptz(3)` | 可空 | 绑定 code 的数据库时间失效点（有效期 30 分钟） |
@@ -369,7 +369,7 @@ PK 表示主键，FK 表示外键，CAS 表示比较预期版本后才写入。�
 | `id` | `bigint` | PK，`NOT NULL`，正数 | 正式不可变 Blob 标识（同时作 S3 对象键基础） |
 | `sha256` | `char(64)` | `NOT NULL` | 内容 SHA-256 摘要 |
 | `size_bytes` | `bigint` | `NOT NULL` | 字节大小 |
-| `media_type` | `varchar(256)` | `NOT NULL` | 媒体探针确认后的真实 MIME 类型 |
+| `media_type` | `varchar(256)` | `NOT NULL` | 媒体探针判定的 MIME 类型；不读取正文时采用对象元数据 |
 | `width` | `integer` | 可空 | EXIF 校正后的图片/视频宽 |
 | `height` | `integer` | 可空 | EXIF 校正后的图片/视频高 |
 | `duration_ms` | `bigint` | 可空 | 音视频时长（毫秒） |
@@ -418,7 +418,7 @@ PK 表示主键，FK 表示外键，CAS 表示比较预期版本后才写入。�
 | `stored_width` | `integer` | 可空 | 预约时声明的上传图片宽度（像素） |
 | `stored_height` | `integer` | 可空 | 预约时声明的上传图片高度（像素） |
 | `presigned_put_expires_at` | `timestamptz(3)` | 可空 | 预签名 PUT 过期时刻 |
-| `cleanup_requested_at` | `timestamptz(3)` | 可空 | 触发过期上传清理时间 |
+| `cleanup_requested_at` | `timestamptz(3)` | 可空 | 请求清理上传的时间，包括主动取消和过期清理 |
 | `cleanup_lease_token` | `uuid` | 可空 | 后台清理认领令牌 |
 | `cleanup_lease_until` | `timestamptz(3)` | 可空 | 清理租约到期时刻 |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
