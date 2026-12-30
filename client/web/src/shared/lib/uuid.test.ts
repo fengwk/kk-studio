@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 import {
+  type CanonicalUuidString,
   createUuid,
   isCanonicalUuid,
 } from '@/shared/lib/uuid'
@@ -32,7 +33,13 @@ describe('createUuid', () => {
 describe('isCanonicalUuid', () => {
   it('accepts lowercase canonical UUIDs', () => {
     expect(isCanonicalUuid('8d3b8a2e-4b9f-4c5d-9e6f-1a2b3c4d5e6f')).toBe(true)
-    expect(isCanonicalUuid('123e4567-e89b-12d3-a456-426614174000')).toBe(true)
+    const value: unknown = '123e4567-e89b-12d3-a456-426614174000'
+    expect(isCanonicalUuid(value)).toBe(true)
+    if (isCanonicalUuid(value)) {
+      expectTypeOf(value).toEqualTypeOf<CanonicalUuidString>()
+    }
+    // @ts-expect-error Shape alone cannot establish a caller-selected literal.
+    isCanonicalUuid<'other'>(value)
   })
 
   it('rejects malformed or non-canonical strings', () => {

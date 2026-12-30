@@ -26,6 +26,6 @@ const CANONICAL_UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}
 export type CanonicalUuidString = `${string}-${string}-${string}-${string}-${string}`
 
 /** shape 校验（含未知输入）通过后把字符串收窄为规范 UUID 字符串类型。 */
-export function isCanonicalUuid<T extends string = CanonicalUuidString>(value: unknown): value is T {
+export function isCanonicalUuid(value: unknown): value is CanonicalUuidString {
   return typeof value === 'string' && CANONICAL_UUID_PATTERN.test(value)
 }

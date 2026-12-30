@@ -17,7 +17,7 @@ function setup() {
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   )
-  return { invalidate, wrapper }
+  return { client, invalidate, wrapper }
 }
 
 it('读取到服务端时效后只排一次回读：越过截止点即失效全部待处理视图，之后不再重复', () => {
@@ -90,6 +90,37 @@ it('最后卸载释放计时器；后来加入已消费截止点不再回读', (
   expect(vi.getTimerCount()).toBe(0)
   act(() => vi.advanceTimersByTime(60000))
   expect(invalidate).toHaveBeenCalledTimes(1)
+})
+
+it('只保留仍在缓存的首页截止点，轮换与移除后可重新消费', ({ onTestFinished }) => {
+  const { client, invalidate, wrapper } = setup()
+  onTestFinished(() => client.clear())
+  const key = ['interactions', '1']
+  const other = ['interactions', '2']
+  const first = Date.now() - 1000
+  const mount = (at: number) => {
+    const hook = renderHook(() => useReadModelFreshnessRecheck(['interactions'], at), { wrapper })
+    act(() => vi.advanceTimersByTime(0))
+    hook.unmount()
+  }
+  client.setQueryData(other, { freshnessAt: first })
+  for (let i = 0; i < 100; i++) {
+    client.setQueryData(key, { freshnessAt: first + i })
+    mount(first + i)
+  }
+  mount(first)
+  expect(invalidate).toHaveBeenCalledTimes(100)
+  client.setQueryData(key, { freshnessAt: first + 1 })
+  mount(first + 1)
+  expect(invalidate).toHaveBeenCalledTimes(101)
+  const active = renderHook(() => useReadModelFreshnessRecheck(['interactions'], first), { wrapper })
+  client.removeQueries({ queryKey: other })
+  act(() => vi.advanceTimersByTime(0))
+  expect(invalidate).toHaveBeenCalledTimes(101)
+  active.unmount()
+  client.setQueryData(other, { freshnessAt: first })
+  mount(first)
+  expect(invalidate).toHaveBeenCalledTimes(102)
 })
 
 it('不同截止点按绝对未来时刻重排，不从上次回读重新计算间隔', () => {

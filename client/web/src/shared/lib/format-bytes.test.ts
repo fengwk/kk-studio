@@ -23,6 +23,10 @@ describe('formatByteCount', () => {
     expect(formatByteCount('1536')).toBe('1.5 KB')
   })
 
+  it.each(['', ' ', ' 1024', '1e3', '0x400', '1.0', '+1'])('preserves non-decimal input %j', (value) => {
+    expect(formatByteCount(value)).toBe(value)
+  })
+
   // 测试意图：非法或不安全的 wire 值保持原文，绝不把未知值伪装成具体容量。
   it('preserves malformed or unsafe values verbatim', () => {
     expect(formatByteCount('not-a-number')).toBe('not-a-number')

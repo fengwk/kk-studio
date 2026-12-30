@@ -6,6 +6,9 @@ const BYTE_UNITS = ['B', 'KB', 'MB', 'GB', 'TB'] as const
  * 避免把未知值伪装成具体容量。
  */
 export function formatByteCount(value: string | number): string {
+  if (typeof value === 'string' && !/^\d+$/u.test(value)) {
+    return value
+  }
   const bytes = typeof value === 'string' ? Number(value) : value
   if (!Number.isSafeInteger(bytes) || bytes < 0) {
     return String(value)

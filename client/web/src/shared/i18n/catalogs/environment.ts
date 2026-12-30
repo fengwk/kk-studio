@@ -346,8 +346,8 @@ export const environmentCatalog = {
     'zh-CN': '将彻底删除本机该环境目录下的配置、凭据、IDE 草稿与全部文件。',
   },
   'ai.environment.install.installCopied': {
-    'en-US': "Install command copied. It's valid for 30 minutes.",
-    'zh-CN': '安装命令已复制，30 分钟内有效。',
+    'en-US': 'Install command copied. The bind code is valid for 30 minutes from issuance.',
+    'zh-CN': '安装命令已复制。绑定码自签发起 30 分钟内有效。',
   },
   'ai.environment.install.uninstallCopied': {
     'en-US': 'Uninstall command copied.',
