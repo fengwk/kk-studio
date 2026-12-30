@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.chatspace;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -818,8 +817,9 @@ class ChatSpaceMergesPostgresTest {
     assertEquals(lastControlId.get(), controlIdOf(merge.id()));
   }
 
-  @Test
-  void latestContinuationOutcomeWinsAndIdleBeforeLaterTurnDoesNotSettle() {
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void latestContinuationOutcomeWinsAndIdleBeforeLaterTurnDoesNotSettle(boolean captured) {
     ChatSpaceMergeDTO merge = dispatchToExecuting("Multi turn");
     Long controlId = lastControlId.get();
     Long t1End = appendModelBoundary(currentHead(targetId), controlId, "COMPLETED", null);
@@ -832,14 +832,15 @@ class ChatSpaceMergesPostgresTest {
     assertEquals(2L, occupancyCount(merge.id()));
 
     Long t2End = appendModelBoundary(t1End, controlId, "FAILED", "OUTPUT_TRUNCATED");
-    insertCheckpoint(t2End, targetId, NEXT_COMMIT, null);
+    insertCheckpoint(
+        t2End, targetId, captured ? NEXT_COMMIT : null, captured ? null : "SNAPSHOT_FAILED");
     setThreadHead(targetId, t2End, "RUNNABLE");
     nonConverged.remove(targetId);
     runDueClaim(nodeB, merge.id());
     ChatSpaceMergeDTO failed = statusOf(merge.id());
     assertEquals(ChatSpaceMergeStatus.FAILED, failed.status());
     assertEquals("OUTPUT_TRUNCATED", failed.reason());
-    assertEquals(NEXT_COMMIT, failed.targetAfter());
+    assertEquals(captured ? NEXT_COMMIT : null, failed.targetAfter());
     assertEquals(0L, occupancyCount(merge.id()));
   }
 
@@ -873,8 +874,15 @@ class ChatSpaceMergesPostgresTest {
   }
 
   /** 本地 Agent 在进入模型回合前就启动失败：合并以原生终止事实为结论，不能因找不到回合结束而悬空。 */
-  @Test
-  void nativeLaunchFailureBeforeAnyTurnFailsTheMerge() {
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void nativeLaunchFailureWithoutAMergeCheckpointDoesNotReportAnOldCommit(
+      boolean previousCheckpoint) {
+    if (previousCheckpoint) {
+      targetHead = insertTurnEnd(targetHead, "COMPLETED", null);
+      insertCheckpoint(targetHead, targetId, AFTER_COMMIT, null);
+      setThreadHead(targetId, targetHead, "RUNNABLE");
+    }
     ChatSpaceMergeDTO merge = dispatchToExecuting("Native launch fails");
     String anchor =
         "\"ownerThreadId\":\"" + targetId + "\",\"identity\":\"" + lastControlId.get() + "\"";
@@ -895,6 +903,8 @@ class ChatSpaceMergesPostgresTest {
     ChatSpaceMergeDTO failed = statusOf(merge.id());
     assertEquals(ChatSpaceMergeStatus.FAILED, failed.status());
     assertEquals("INVALID_PLAN", failed.reason());
+    assertNull(failed.targetAfter());
+    assertEquals(2, snapshotCalls.get());
   }
 
   @Test
@@ -927,8 +937,9 @@ class ChatSpaceMergesPostgresTest {
     assertNull(completed.reason());
   }
 
-  @Test
-  void nonModelStopBetweenTurnsAndPreFirstTurnCancellationSettleAsStopped() {
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void nonModelStopBetweenTurnsAndPreFirstTurnCancellationSettleAsStopped(boolean hasStopBoundary) {
     ChatSpaceMergeDTO first = dispatchToExecuting("Stop after T1");
     Long controlId = lastControlId.get();
     Long t1End = appendModelBoundary(currentHead(targetId), controlId, "COMPLETED", null);
@@ -957,7 +968,10 @@ class ChatSpaceMergesPostgresTest {
     assertEquals(ChatSpaceMergeStatus.EXECUTING, statusOf(second.id()).status());
 
     UUID stopRequest = UUID.randomUUID();
-    Long cancelStop = insertEntry(currentTargetHead, "STOP", "{\"reason\":\"USER_STOP\"}");
+    Long cancelStop =
+        hasStopBoundary
+            ? insertEntry(currentTargetHead, "STOP", "{\"reason\":\"USER_STOP\"}")
+            : null;
     jdbc.sql(
             """
             insert into harness_thread_stop_receipt
@@ -978,13 +992,16 @@ class ChatSpaceMergesPostgresTest {
         .param("thread", targetId)
         .param("commandKey", ChatSpaceMerges.commandKeyForMerge(second.id()))
         .update();
-    setThreadHead(targetId, cancelStop, "STOPPED");
+    if (cancelStop != null) {
+      setThreadHead(targetId, cancelStop, "STOPPED");
+    }
 
     runCompletionClaim(nodeA, second.id());
     ChatSpaceMergeDTO cancelledBeforeTurn = statusOf(second.id());
     assertEquals(ChatSpaceMergeStatus.STOPPED, cancelledBeforeTurn.status());
     assertEquals("USER_STOP", cancelledBeforeTurn.reason());
-    assertNotNull(cancelledBeforeTurn.targetAfter());
+    assertEquals(hasStopBoundary ? TARGET_SNAPSHOT : null, cancelledBeforeTurn.targetAfter());
+    assertEquals(4, snapshotCalls.get());
     assertEquals(0L, occupancyCount(second.id()));
   }
 
