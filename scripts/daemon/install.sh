@@ -230,8 +230,9 @@ write_last_operation() {
     echo "无法写入本机诊断记录：记录超出上限。" >&2
     return 1
   fi
+  install_lock_held || return 1
   temporary="$ENV_ROOT/.last-operation.json.tmp.$$"
-  if ! printf '%s\n' "$json" >"$temporary" || ! chmod 0600 "$temporary" || ! mv -f "$temporary" "$LAST_OPERATION"; then
+  if ! printf '%s\n' "$json" >"$temporary" || ! chmod 0600 "$temporary" || ! install_lock_held || ! mv -f "$temporary" "$LAST_OPERATION"; then
     echo "无法写入本机诊断记录：$LAST_OPERATION" >&2
     rm -f "$temporary"
     return 1
@@ -251,7 +252,7 @@ needs_program_restore() {
 # that lib/ is absent, so mv cannot nest previous-lib inside an existing directory.
 restore_program() {
   RECOVERY_REQUIRED=true
-  if mv "$PREVIOUS_LIB" "$INSTALLED_LIB"; then
+  if install_lock_held && mv "$PREVIOUS_LIB" "$INSTALLED_LIB"; then
     RECOVERY_REQUIRED=false
     return 0
   fi
@@ -283,6 +284,7 @@ abort_upgrade() {
       PRESERVE_OPERATION_RECORD=true
       return 0
     fi
+    install_lock_held || return 1
     case "$txn_phase" in
       swap-started | candidate-pending | candidate-started | rolling-back)
         if rollback_update; then
@@ -298,6 +300,7 @@ abort_upgrade() {
         ;;
       prepared)
         rm -f "$WORK_DIR/managed-transaction"
+        install_lock_held || return 1
         rm -rf "$PREVIOUS_LIB" "$WORK_DIR/rollback-state"
         resume_stopped_service
         ;;
@@ -322,9 +325,10 @@ clean_staging() {
           [ -e "$path" ] || [ -L "$path" ] || continue
           [ "$path" = "$WORK_DIR/managed-live" ] && continue
           if [ "$UPDATE_ROLLED_BACK" = true ] && [ "$path" = "$WORK_DIR/managed-transaction-result" ]; then continue; fi
+          install_lock_held || return 1
           if ! rm -rf "$path"; then cleanup_failed=true; fi
         done
-      elif ! rm -rf "$WORK_DIR"; then
+      elif ! install_lock_held || ! rm -rf "$WORK_DIR"; then
         cleanup_failed=true
       fi
     fi
@@ -668,26 +672,30 @@ stop_service_and_wait() {
       if systemctl --user is-active --quiet "$SERVICE_NAME" >/dev/null 2>&1; then
         SERVICE_WAS_RUNNING=true
       fi
+      require_install_lock
       systemctl --user stop "$SERVICE_NAME" >/dev/null 2>&1 ||
         fail "systemd 未能停止服务；程序和配置尚未替换。"
     else
       if launchd_loaded; then
         SERVICE_WAS_RUNNING=true
+        require_install_lock
         launchctl bootout "$LAUNCHD_TARGET" >/dev/null 2>&1 ||
           fail "无法停止服务，未替换或删除任何文件。"
       fi
     fi
   fi
+  require_install_lock
   PHASE_CODE=wait-lock
   "$MGMT_DIR/kk-cli" install-lock wait "$ENV_ROOT" "$VERIFY_TIMEOUT_SECONDS" ||
     status=$?
   case "$status" in
-    0) ;;
+    0) require_install_lock ;;
     76) fail "服务停止后仍持有运行锁，未替换或删除任何受管文件。" ;;
     *) fail "无法确认服务已释放运行锁，未替换或删除任何受管文件。" ;;
   esac
 }
 service_start() {
+  install_lock_held || return 1
   if [ "$HOST_OS" = Linux ]; then
     systemctl --user start "$SERVICE_NAME" >/dev/null 2>&1
   else
@@ -789,12 +797,19 @@ stage_program() {
   require_install_lock
   WORK_STARTED=true
   rm -rf "$WORK_DIR" || fail "无法清理旧暂存区。"
+  require_install_lock
   mkdir -m 0700 "$WORK_DIR" || fail "无法在卡片目录创建暂存区。"
+  # 仅在检查点确认锁助手存活，不能阻止命令执行途中失锁。
+  require_install_lock
   cp "$DOWNLOADED_ARCHIVE" "$WORK_DIR/archive.tar.gz" || fail "无法复制发行归档到暂存区。"
+  require_install_lock
   chmod 0600 "$WORK_DIR/archive.tar.gz"
+  require_install_lock
   mkdir -m 0700 "$WORK_DIR/lib" || fail "无法创建暂存程序目录。"
+  require_install_lock
   tar -xzf "$WORK_DIR/archive.tar.gz" -C "$WORK_DIR/lib" ||
     fail "无法在卡片暂存区解包发行归档。"
+  require_install_lock
   rm -f "$WORK_DIR/archive.tar.gz"
   [ -x "$WORK_DIR/lib/kk-cli" ] || fail "暂存程序不完整。"
 }
@@ -844,17 +859,33 @@ boot_id() {
     *) return 1 ;;
   esac
 }
+# recover-only borrows the installer's helper; never wait on it in release_lock.
+INSTALLER_LOCK_PID=${4:-}
+recovery_lock_held() {
+  if [ "$MODE" = recover-only ]; then
+    [[ $INSTALLER_LOCK_PID =~ ^[1-9][0-9]*$ ]] && kill -0 "$INSTALLER_LOCK_PID" 2>/dev/null
+  else
+    [ "$LOCK_FD" = true ] && kill -0 "$LOCK_PID" 2>/dev/null
+  fi
+}
 write_txn() {
   local phase=$1 tmp="$TXN.tmp.$$"
+  # Same-boot candidate acknowledgement runs while the installer owns the lock.
+  local borrowed=false
+  if [ "$phase" = candidate-started ] && [ "$LOCK_FD" = false ]; then borrowed=true; fi
+  [ "$borrowed" = true ] || recovery_lock_held || return 1
   printf '1|%s|%s|%s|%s|%s|%s|%s\n' "$phase" "$target" "$old" "$owner" "$boot" "$opid" "$started" >"$tmp" || return 1
   chmod 0600 "$tmp" || return 1
+  [ "$borrowed" = true ] || recovery_lock_held || return 1
   mv -f "$tmp" "$TXN" || return 1
   sync
 }
 write_result() {
   local online=$1 tmp="$RESULT.tmp.$$"
+  recovery_lock_held || return 1
   printf 'failed rollback online=%s target=%s previous=%s operationId=%s\n' "$online" "$target" "$old" "$opid" >"$tmp" || return 1
   chmod 0600 "$tmp" || return 1
+  recovery_lock_held || return 1
   mv -f "$tmp" "$RESULT" || return 1
   sync
 }
@@ -914,8 +945,9 @@ candidate_observation_watcher() {
 }
 write_prepared_terminal() {
   local result_tmp="$RESULT.tmp.$$" last="$ROOT/last-operation.json" last_tmp="$ROOT/.last-operation.json.tmp.$$" now json existing_id existing_time
+  recovery_lock_held || return 1
   printf 'failed prepared target=%s previous=%s operationId=%s stage=retained\n' "$target" "$old" "$opid" >"$result_tmp" || return 1
-  chmod 0600 "$result_tmp" && mv -f "$result_tmp" "$RESULT" || return 1
+  chmod 0600 "$result_tmp" && recovery_lock_held && mv -f "$result_tmp" "$RESULT" || return 1
   if [ -f "$last" ] && [ ! -L "$last" ]; then
     existing_id=$(sed -n 's/.*"operationId":"\([^"]*\)".*/\1/p' "$last")
     existing_time=$(sed -n 's/.*"time":\([0-9][0-9]*\).*/\1/p' "$last")
@@ -926,7 +958,8 @@ write_prepared_terminal() {
   fi
   now=$(( $(date +%s) * 1000 ))
   json=$(printf '{"operationId":"%s","type":"update","targetVersion":"%s","phase":"failed","result":"failed","time":%s,"errorCode":"interrupted-before-publication"}' "$opid" "$target" "$now")
-  printf '%s\n' "$json" >"$last_tmp" && chmod 0600 "$last_tmp" && mv -f "$last_tmp" "$last" && sync && write_txn abandoned
+  recovery_lock_held || return 1
+  printf '%s\n' "$json" >"$last_tmp" && chmod 0600 "$last_tmp" && recovery_lock_held && mv -f "$last_tmp" "$last" && sync && write_txn abandoned
 }
 write_terminal_last_operation() {
   local online=$1 phase last="$ROOT/last-operation.json" temp="$ROOT/.last-operation.json.tmp.$$" now json error existing_id existing_time
@@ -947,7 +980,8 @@ write_terminal_last_operation() {
   json=$(printf '{"operationId":"%s","type":"update","targetVersion":"%s","phase":"%s","result":"failed","time":%s,"errorCode":%s}' \
     "$opid" "$target" "$phase" "$now" "$error")
   [ "${#json}" -le 4096 ] || return 1
-  printf '%s\n' "$json" >"$temp" && chmod 0600 "$temp" && mv -f "$temp" "$last" && sync
+  recovery_lock_held || return 1
+  printf '%s\n' "$json" >"$temp" && chmod 0600 "$temp" && recovery_lock_held && mv -f "$temp" "$last" && sync
 }
 publish_terminal_from_result() {
   local online
@@ -1014,6 +1048,7 @@ acquire_lock() {
     if grep -qx locked "$ready" 2>/dev/null; then
       rm -rf "$LOCK_DIR" || { release_lock; return 1; }
       LOCK_DIR=
+      recovery_lock_held || { release_lock; return 1; }
       return 0
     fi
     if ! kill -0 "$LOCK_PID" 2>/dev/null; then
@@ -1030,6 +1065,7 @@ acquire_lock() {
 release_lock() {
   local code=0
   if [ "$LOCK_FD" = true ]; then
+    if [ -n "$LOCK_PID" ]; then recovery_lock_held || code=1; fi
     exec 9>&-
     LOCK_FD=false
   fi
@@ -1049,8 +1085,10 @@ restore_state() {
     [ -f "$path" ] || [ -L "$path" ] || continue
     name=${path##*/}
     [[ $name =~ ^configuration-[0-9a-f]{64}\.json$ ]] || continue
+    recovery_lock_held || return 1
     rm -f "$path" || return 1
   done
+  recovery_lock_held || return 1
   rm -f "$ROOT/runtime-invocations.json" || return 1
   if [ -d "$STATE_BACKUP" ]; then
     for path in "$STATE_BACKUP"/*; do
@@ -1062,7 +1100,9 @@ restore_state() {
         *) continue ;;
       esac
       temporary="$ROOT/.$name.restore.$$"
+      recovery_lock_held || return 1
       cp -p "$path" "$temporary" || return 1
+      recovery_lock_held || return 1
       mv -f "$temporary" "$ROOT/$name" || return 1
     done
   fi
@@ -1086,9 +1126,11 @@ rollback() {
   if [ "$current_version" != "$old" ]; then
     if [ -e "$LIB" ] || [ -L "$LIB" ]; then
       [ ! -e "$WORK/failed-lib" ] && [ ! -L "$WORK/failed-lib" ] || return 1
+      recovery_lock_held || return 1
       mv "$LIB" "$WORK/failed-lib" || return 1
     fi
     if [ -e "$PREVIOUS" ] || [ -L "$PREVIOUS" ]; then
+      recovery_lock_held || return 1
       mv "$PREVIOUS" "$LIB" || return 1
     else
       [ -x "$LIB/kk-cli" ] || return 1
@@ -1130,7 +1172,9 @@ if [ "$MODE" = start ] && [ "$phase" != abandoned ] && [ "$phase" != rolled-back
 fi
 case "$phase" in
   committed)
+    recovery_lock_held || { release_lock || true; exit 1; }
     rm -f "$TXN"
+    recovery_lock_held || { release_lock || true; exit 1; }
     rm -rf "$PREVIOUS" "$STATE_BACKUP" "$WORK/failed-lib" "$WORK/lib"
     if [ "$MODE" = recover-only ]; then exit 0; fi
     release_lock || exit 1
@@ -1190,13 +1234,17 @@ write_managed_transaction() {
   if [ -z "$TRANSACTION_STARTED" ]; then TRANSACTION_STARTED=$(( $(date +%s) * 1000 )); fi
   boot=$(managed_boot_id) || fail "无法确定本次启动标识。"
   [ -n "$boot" ] || fail "本次启动标识为空。"
+  require_install_lock
   printf '1|%s|%s|%s|%s|%s|%s|%s\n' "$phase" "$VERSION" "$OLD_VERSION" "$$" "$boot" "$OPERATION_ID" "$TRANSACTION_STARTED" >"$temporary" || fail "无法写入升级事务。"
   chmod 0600 "$temporary" || fail "无法保护升级事务。"
+  require_install_lock
   mv -f "$temporary" "$WORK_DIR/managed-transaction" || fail "无法发布升级事务。"
   sync || fail "无法持久化升级事务。"
+  require_install_lock
 }
 snapshot_upgrade_state() {
   local path name bytes total=0 count=0
+  require_install_lock
   mkdir -m 0700 "$WORK_DIR/rollback-state" || fail "无法创建受管状态快照。"
   for path in "$ENV_ROOT"/configuration-*.json "$ENV_ROOT/runtime-invocations.json"; do
     [ -e "$path" ] || [ -L "$path" ] || continue
@@ -1211,6 +1259,7 @@ snapshot_upgrade_state() {
     (( count < 17 && bytes <= 67108864 )) || fail "受管配置/日志快照超过上限。"
     total=$((total + bytes))
     (( total <= 67108864 )) || fail "受管配置/日志快照超过上限。"
+    require_install_lock
     cp -p "$path" "$WORK_DIR/rollback-state/$name" || fail "无法保存旧版受管状态。"
     count=$((count + 1))
   done
@@ -1221,12 +1270,15 @@ prepare_upgrade_transaction() {
   [[ $old_output =~ ^kk-cli\ ([0-9A-Za-z._+-]{1,64})$ ]] || fail "当前程序版本格式无效；升级未开始。"
   OLD_VERSION=${BASH_REMATCH[1]}
   [ "$OLD_VERSION" != "$VERSION" ] || fail "目标版本与当前版本相同；升级未开始。"
+  require_install_lock
   cp -R "$INSTALLED_LIB" "$PREVIOUS_LIB" || fail "无法在停止服务前保存旧程序。"
+  require_install_lock
   chmod -R go-rwx "$PREVIOUS_LIB" || fail "无法保护旧程序快照。"
   snapshot_upgrade_state
   write_managed_transaction prepared
 }
 publish_program() {
+  require_install_lock
   if [ -d "$INSTALLED_LIB" ]; then
     if [ "$ACTION" = update ]; then
       mv "$INSTALLED_LIB" "$WORK_DIR/displaced-lib" || fail "无法暂存旧程序目录。"
@@ -1234,20 +1286,24 @@ publish_program() {
       mv "$INSTALLED_LIB" "$PREVIOUS_LIB" || fail "无法暂存旧程序目录。"
     fi
   fi
+  require_install_lock
   PROGRAM_PUBLISH_ATTEMPTED=true
   mv "$WORK_DIR/lib" "$INSTALLED_LIB" || fail "无法发布新程序目录。"
 }
 write_transaction_result() {
   local online=$1 operation_id=${2:-$OPERATION_ID} result_target=${3:-$VERSION} temporary="$WORK_DIR/.managed-transaction-result.tmp.$$"
+  install_lock_held || return 1
   printf 'failed rollback online=%s target=%s previous=%s operationId=%s\n' "$online" "$result_target" "$OLD_VERSION" "$operation_id" >"$temporary" || return 1
-  chmod 0600 "$temporary" && mv -f "$temporary" "$WORK_DIR/managed-transaction-result" && sync
+  chmod 0600 "$temporary" && install_lock_held && mv -f "$temporary" "$WORK_DIR/managed-transaction-result" && sync && install_lock_held
 }
 recover_with_launcher() {
-  [ -x "$INSTALL_LAUNCHER" ] && bash "$INSTALL_LAUNCHER" "$ENV_ROOT" "$SELECTOR" recover-only
+  install_lock_held && [ -x "$INSTALL_LAUNCHER" ] &&
+    bash "$INSTALL_LAUNCHER" "$ENV_ROOT" "$SELECTOR" recover-only "$HELPER_PID" && install_lock_held
 }
 wait_old_version_online() {
   local attempt marker
   for ((attempt = 0; attempt <= UPGRADE_READY_TIMEOUT_SECONDS; attempt++)); do
+    install_lock_held || return 1
     marker=$(read_live_marker "$OLD_VERSION") || marker=
     if [ -n "$marker" ]; then return 0; fi
     if (( attempt < UPGRADE_READY_TIMEOUT_SECONDS )); then sleep 1; fi
@@ -1257,13 +1313,16 @@ wait_old_version_online() {
 rollback_update() {
   local status=0 recovery_status=0 wait_status=0 old_output
   [ "$ACTION" = update ] && [ -f "$WORK_DIR/managed-transaction" ] || return 1
+  install_lock_held || return 1
   service_stop_for_rollback || status=1
+  install_lock_held || return 1
   "$MGMT_DIR/kk-cli" install-lock wait "$ENV_ROOT" "$VERIFY_TIMEOUT_SECONDS" || wait_status=$?
-  if [ "$wait_status" -ne 0 ]; then
+  if [ "$wait_status" -ne 0 ] || ! install_lock_held; then
     RECOVERY_REQUIRED=true
     return 1
   fi
   recover_with_launcher || recovery_status=1
+  install_lock_held || return 1
   if [ -x "$INSTALLED_LIB/kk-cli" ]; then
     old_output=$("$INSTALLED_LIB/kk-cli" --version 2>/dev/null || true)
     [ "$old_output" = "kk-cli $OLD_VERSION" ] || recovery_status=1
@@ -1324,9 +1383,12 @@ start_and_verify() {
   stage '7/7 稳定性验证' start
   if [ "$HOST_OS" = Linux ]; then
     systemctl --user daemon-reload >/dev/null 2>&1 || fail "systemd 未能重新加载服务定义。"
+    require_install_lock
     systemctl --user enable "$SERVICE_NAME" >/dev/null 2>&1 || fail "systemd 未能启用用户服务。"
+    require_install_lock
     systemctl --user reset-failed "$SERVICE_NAME" >/dev/null 2>&1 ||
       fail "无法清除旧 systemd 失败计数；请检查用户服务管理器后重新安装。"
+    require_install_lock
     systemctl --user restart "$SERVICE_NAME" >/dev/null 2>&1 || fail "systemd 未能启动服务。"
   else
     launchctl bootstrap "$LAUNCHD_DOMAIN" "$SERVICE_PATH" >/dev/null 2>&1 ||
@@ -1571,11 +1633,13 @@ cmd_install_or_update() {
   fi
   PHASE_CODE=validate
   run_daemon_check "$STAGED_BINARY"
+  require_install_lock
   if [ "$operation" = install ]; then
     : > "$WORK_DIR/awaiting-ready" || fail "无法准备本次安装的连接确认。"
   fi
   PHASE_CODE=publish
   mv -f "$STAGED_LAUNCHER" "$INSTALL_LAUNCHER" || fail "无法发布受管启动恢复器。"
+  require_install_lock
   mv -f "$staged_service" "$SERVICE_PATH" || fail "无法发布受管服务定义。"
   if [ "$operation" = update ]; then
     write_managed_transaction swap-started
@@ -1589,7 +1653,9 @@ cmd_install_or_update() {
     : >>"$STDERR_LOG"
     chmod 0600 "$STDOUT_LOG" "$STDERR_LOG"
   fi
+  require_install_lock
   start_and_verify
+  require_install_lock
   if [ "$operation" = update ]; then
     write_managed_transaction committed
   fi
@@ -1687,11 +1753,16 @@ cmd_uninstall() {
       fail "systemd 未能禁用用户服务，未删除受管服务定义或程序。"
   fi
   PHASE_CODE=publish
+  require_install_lock
   rm -rf "$WORK_DIR" || fail "无法清理受管暂存。"
   # 先于服务定义和程序删除，失败后仍可取得操作锁重试。
+  require_install_lock
   remove_skills
+  require_install_lock
   rm -f "$SERVICE_PATH" || fail "无法移除受管服务定义。"
+  require_install_lock
   rm -rf "$INSTALLED_LIB" || fail "无法移除受管程序目录。"
+  require_install_lock
   if [ "$DELETE_CARD_DATA" = true ]; then remove_card_data; fi
   if [ "$HOST_OS" = Linux ]; then systemctl --user daemon-reload >/dev/null 2>&1 || true; fi
   PHASE_CODE=done

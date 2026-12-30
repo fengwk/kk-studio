@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import path from 'node:path'
 import { describe, it } from 'node:test'
@@ -370,22 +370,45 @@ exec "${realMv}" "$@"
       }))
   }
 
-  function exitingLockHelper(fixture, afterPrepared) {
+  function assertReleased(fixture) {
+    assert.deepEqual(readdirSync(path.join(fixture.root, 'tmp')), [])
+    for (const dir of [fixture.envRoot, path.dirname(fixture.unitPath)]) {
+      assert.deepEqual(readdirSync(dir).filter(name => name.includes('.tmp.')), [])
+    }
+  }
+
+  function exitingLockHelper(fixture, fault) {
+    const waitForSignal = fault !== 'readiness'
     const binary = path.join(fixture.root, 'exiting-helper')
     copyFileSync(path.join(fixture.envRoot, 'lib/kk-cli'), `${binary}.delegate`)
     writeExecutable(binary, `#!/bin/sh
 case "$1" in
   --version) echo 'kk-cli 1.2.0' ;;
   install-lock)
+    if [ "$2" = wait ]; then
+      if grep -q '^1|${fault}|' "$FAKE_CARD_WORK/managed-transaction"; then
+        kill -USR1 "$PPID"
+      fi
+      exit 0
+    fi
     echo locked
-    ${afterPrepared ? 'read -r signal && [ "$signal" = prepared ] || exit 1' : ':'} ;;
+    ${waitForSignal ? 'read -r signal && [ "$signal" = prepared ] || exit 1' : ':'} ;;
   *) exec "${binary}.delegate" "$@" ;;
 esac
 `)
     addUpdateRelease(fixture, binary)
     // Run these shims in the installer shell so wait can reap its own child.
     const shims = path.join(fixture.root, 'lock-shims.bash')
-    writeFileSync(shims, afterPrepared ? `
+    if (fault === 'mkdir') return { BASH_ENV: shims }
+    writeFileSync(shims, ['prepared', 'candidate-pending'].includes(fault) ? `
+lose_lock() {
+  echo prepared >&9 && wait "$HELPER_PID" || exit 2
+  echo successor > "$FAKE_CARD_WORK/rollback-state/stage"
+  echo '1|committed|1.3.0|1.2.0|1234|boot|55555555-5555-4555-8555-555555555555|123456' > "$FAKE_CARD_WORK/managed-transaction"
+}
+trap lose_lock USR1
+sync() { :; }
+` : waitForSignal ? `
 sync() {
   grep -q '^1|prepared|' "$FAKE_CARD_WORK/managed-transaction" || return 1
   echo prepared >&9 || return 1
@@ -402,6 +425,47 @@ sync() { return 1; }
     return { BASH_ENV: shims }
   }
 
+  for (const [step, suffix, target] of [
+    ['archive copy', '', 'archive.tar.gz'],
+    ['archive extraction', '/lib', 'lib/kk-cli'],
+  ]) {
+    it(`preserves successor staging on lock loss before ${step}`, () =>
+      withUpgrade(({ fixture, update }) => {
+        const env = exitingLockHelper(fixture, 'mkdir')
+        writeFileSync(env.BASH_ENV, `
+mkdir() {
+  command mkdir "$@" || return 1
+  [ "\${3:-}" = "$FAKE_CARD_WORK${suffix}" ] || return 0
+  echo prepared >&9 && wait "$HELPER_PID" || exit 2
+  rm -rf "$FAKE_CARD_WORK"
+  command mkdir -p "$FAKE_CARD_WORK/lib"
+  cp "$DOWNLOADED_ARCHIVE" "$FAKE_CARD_WORK/archive.tar.gz"
+  echo successor > "$FAKE_CARD_WORK/${target}"
+}
+`)
+        const result = update(env)
+        assert.equal(result.status, 1, result.stderr)
+        assert.match(result.stderr, /安装操作锁已失效/)
+        assertReleased(fixture)
+        const staged = readFileSync(path.join(fixture.envRoot, '.work', target))
+        assert.ok(staged.equals(Buffer.from('successor\n')), `unexpected ${step}`)
+      }))
+  }
+
+  for (const phase of ['prepared', 'candidate-pending']) {
+    it(`preserves successor during runtime lock wait at ${phase}`, () =>
+      withUpgrade(({ fixture, update }) => {
+        const work = path.join(fixture.envRoot, '.work')
+        const result = update({ ...exitingLockHelper(fixture, phase), FAKE_WITHHOLD_LIVE: '1' })
+        assert.equal(result.status, 1, result.stderr)
+        assertReleased(fixture)
+        assert.equal(installedVersion(fixture), phase === 'prepared' ? 'kk-cli 1.1.1' : 'kk-cli 1.2.0')
+        assert.match(readFileSync(path.join(work, 'managed-transaction'), 'utf8'), /^1\|committed\|1\.3\.0\|/)
+        assert.equal(readFileSync(path.join(work, 'rollback-state/stage'), 'utf8'), 'successor\n')
+        assert.equal(existsSync(transactionResultPath(fixture)), false)
+      }))
+  }
+
   it('leaves existing staging untouched when the lock helper exits at readiness', () =>
     withUpgrade(({ fixture, update }) => {
       const work = path.join(fixture.envRoot, '.work')
@@ -409,7 +473,7 @@ sync() { return 1; }
       writeFileSync(path.join(work, 'stage'), 'untouched')
       const record = path.join(fixture.envRoot, 'last-operation.json')
       const before = readFileSync(record)
-      const result = update(exitingLockHelper(fixture, false))
+      const result = update(exitingLockHelper(fixture, 'readiness'))
       assert.equal(result.status, 1, result.stderr)
       assert.match(result.stderr, /安装操作锁已失效/)
       assert.equal(readFileSync(path.join(work, 'stage'), 'utf8'), 'untouched')
@@ -425,7 +489,7 @@ sync() { return 1; }
         const operation = '33333333-3333-4333-8333-333333333333'
         const successor = '55555555-5555-4555-8555-555555555555'
         const lostLock = fault !== 'changed operation'
-        const env = lostLock ? exitingLockHelper(fixture, true) : {}
+        const env = lostLock ? exitingLockHelper(fixture, 'sync') : {}
         writeExecutable(path.join(fixture.bindir, 'sync'), `#!/bin/sh
 set -e
 cd "$FAKE_CARD_WORK"
@@ -460,6 +524,7 @@ exit ${fault === 'lost lock before stop' ? 0 : 1}
   }
 
   for (const [initial, current] of [
+    ['committed', 'helper exited'],
     ['candidate-started', 'removed'],
     ['candidate-started', 'committed'],
     ['prepared', 'corrupt'],
@@ -480,6 +545,7 @@ exit ${fault === 'lost lock before stop' ? 0 : 1}
 set -e
 if [ "$1" = install-lock ] && [ "$2" = hold ]; then
   case "${current}" in
+    'helper exited') echo locked; exit 0 ;;
     removed) rm "${txn}" ;;
     committed) printf '%s' '${record.replace(initial, 'committed')}' > "${txn}" ;;
     corrupt) echo invalid > "${txn}" ;;
@@ -488,13 +554,23 @@ if [ "$1" = install-lock ] && [ "$2" = hold ]; then
 fi
 exec "$0.real" "$@"
 `)
+        const shim = path.join(fixture.root, 'recovery-shim')
+        writeFileSync(shim, 'grep() { wait "$LOCK_PID" && command grep "$@"; }\n')
         const launch = spawnSync('/bin/bash', [path.join(root, 'managed-launcher.sh'), root, SELECTOR], {
           cwd: fixture.root, encoding: 'utf8', env: {
+            ...(current === 'helper exited' && { BASH_ENV: shim }),
             ...process.env, PATH: `${fixture.bindir}:${process.env.PATH}`, HOME: fixture.home,
             FAKE_SERVICE_STATE: fixture.state, TMPDIR: path.join(fixture.root, 'tmp'),
           },
         })
         const invalid = current === 'corrupt' || current === 'truncated suffix'
+        if (current === 'helper exited') {
+          assert.equal(launch.status, 1, launch.stderr)
+          assertReleased(fixture)
+          assert.equal(readFileSync(txn, 'utf8'), record)
+          assert.doesNotMatch(readFileSync(path.join(fixture.state, 'events'), 'utf8'), /daemon start/)
+          return
+        }
         assert.equal(launch.status, invalid ? 1 : 0, launch.stderr)
         const events = readFileSync(path.join(fixture.state, 'events'), 'utf8')
         if (invalid) {
