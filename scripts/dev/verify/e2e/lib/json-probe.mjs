@@ -6,6 +6,7 @@
  *   json-probe.mjs model-config-check          exit 0 when the first model carries a structured config
  *   json-probe.mjs environment-status NAME     print the status of the named environment ("" if absent)
  *   json-probe.mjs environment-ready NAME      exit 0 only when the named environment is READY
+ *   json-probe.mjs environment-selector ID     join the deployment UUID from the response with the environment number
  *   json-probe.mjs providers-ready [MODEL]     print "ok" or "missing:<names>" for the target real providers
  */
 
@@ -13,6 +14,7 @@ import { readFileSync } from 'node:fs'
 
 import { render, runProbe } from '../../../lib/json-probe.mjs'
 import { selectProviderSpecs } from '../sync-provider-credentials.mjs'
+import { environmentSelector } from './daemon-binding.mjs'
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 
@@ -39,6 +41,9 @@ const commands = {
   'environment-status'(name) {
     const match = (document ?? []).find((row) => row?.name === name)
     console.log(match ? render(match.status) : '')
+  },
+  'environment-selector'(id) {
+    console.log(environmentSelector(document?.deploymentId, id))
   },
   'providers-ready'(idSuffix) {
     const configured = new Set(rows.filter((row) => row.credential?.configured && row.baseUrl).map((row) => row.name))

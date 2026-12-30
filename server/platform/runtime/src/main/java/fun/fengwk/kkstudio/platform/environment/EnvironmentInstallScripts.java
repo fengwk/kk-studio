@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.environment;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 
 import java.io.IOException;
@@ -14,6 +15,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 import java.util.regex.Pattern;
 
 /** Renders per-Environment wrappers for the official Daemon installer. */
@@ -34,11 +36,12 @@ public final class EnvironmentInstallScripts {
 
   /** Install and connect the selected Environment using the official installer. */
   public static String install(
-      Long environmentId,
+      UUID deploymentId,
+      EnvironmentId environmentId,
       String studioOrigin,
       DaemonOperatingSystem operatingSystem,
       String releaseVersion) {
-    Objects.requireNonNull(environmentId, "environmentId");
+    String selector = selector(deploymentId, environmentId);
     String version = releaseVersion(releaseVersion);
     String origin = studioOrigin(studioOrigin);
     requireInstallableOperatingSystem(operatingSystem);
@@ -51,19 +54,9 @@ public final class EnvironmentInstallScripts {
     }
     String action =
         windows
-            ? "-Command install -EnvironmentId "
-                + ps(environmentId.toString())
-                + " -Version "
-                + ps(version)
-                + " -Studio "
-                + ps(origin)
-            : "install --env "
-                + sh(environmentId.toString())
-                + " --version "
-                + sh(version)
-                + " --studio "
-                + sh(origin);
-    return renderWrapper(windows, version, action);
+            ? "-Command install -Env $selector -Version " + ps(version) + " -Studio " + ps(origin)
+            : "install --env \"$selector\" --version " + sh(version) + " --studio " + sh(origin);
+    return renderWrapper(windows, version, selector, action);
   }
 
   /**
@@ -71,30 +64,34 @@ public final class EnvironmentInstallScripts {
    * When {@code deleteCardData} is {@code true}, it removes the entire local card directory.
    */
   public static String uninstall(
-      Long environmentId,
+      UUID deploymentId,
+      EnvironmentId environmentId,
       DaemonOperatingSystem operatingSystem,
       String releaseVersion,
       boolean deleteCardData) {
-    Objects.requireNonNull(environmentId, "environmentId");
+    String selector = selector(deploymentId, environmentId);
     String version = releaseVersion(releaseVersion);
     requireInstallableOperatingSystem(operatingSystem);
     boolean windows = operatingSystem == DaemonOperatingSystem.WINDOWS;
     String action =
         windows
-            ? "-Command uninstall -EnvironmentId "
-                + ps(environmentId.toString())
-                + (deleteCardData ? " -DeleteCardData" : "")
-            : "uninstall --env "
-                + sh(environmentId.toString())
-                + (deleteCardData ? " --delete-card-data" : "");
-    return renderWrapper(windows, version, action);
+            ? "-Command uninstall -Env $selector" + (deleteCardData ? " -DeleteCardData" : "")
+            : "uninstall --env \"$selector\"" + (deleteCardData ? " --delete-card-data" : "");
+    return renderWrapper(windows, version, selector, action);
   }
 
-  private static String renderWrapper(boolean windows, String version, String action) {
+  private static String selector(UUID deploymentId, EnvironmentId environmentId) {
+    return Objects.requireNonNull(deploymentId, "deploymentId")
+        + "."
+        + Objects.requireNonNull(environmentId, "environmentId");
+  }
+
+  private static String renderWrapper(
+      boolean windows, String version, String selector, String action) {
     String base = INSTALLER_BASE.formatted(version);
     return windows
-        ? WINDOWS_WRAPPER.formatted(ps(base + "/install.ps1"), action)
-        : UNIX_WRAPPER.formatted(sh(base + "/install.sh"), action);
+        ? WINDOWS_WRAPPER.formatted(ps(selector), ps(base + "/install.ps1"), action)
+        : UNIX_WRAPPER.formatted(sh(selector), sh(base + "/install.sh"), action);
   }
 
   private static boolean isTrustedStudioOrigin(URI uri) {

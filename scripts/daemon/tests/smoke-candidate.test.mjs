@@ -52,9 +52,14 @@ test('smoke-candidate help and source expect different versions installed A then
   const source = readScript()
   assertIncludesOrdered(source, [
     'environment_id=${daemon_selector#*.}',
-    'stack-bind.mjs" code "http://127.0.0.1:$RELIABILITY_APP_PORT" "$environment_id"',
+    '"$app_origin/api/auth/deployment"',
+    '[ "$daemon_selector" = "$api_selector" ]',
+    'card_dir="/workspace/.kk-studio/environments/$daemon_selector"',
+    'issue-bind-code.mjs" --studio "$app_origin" --environment-id "$environment_id"',
     '_ "$daemon_selector" "$VERSION_A"',
+    'wait_ready "$VERSION_A"',
     'update --env "$daemon_selector"',
+    'wait_ready "$VERSION_B"',
     'uninstall --env "$daemon_selector"',
   ])
   assertIncludesOrdered(source, ['"$VERSION_A"', '"$VERSION_B"'])

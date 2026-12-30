@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Install an older Linux/amd64 archive and update it to a newer one via the local Z0 lifecycle.
 set -euo pipefail
+export LC_ALL=C
 
 fail() { echo "ERROR: $*" >&2; exit 1; }
 usage() {
@@ -283,6 +284,14 @@ daemon_selector=$("${compose[@]}" exec -T daemon bash -c 'for p in /workspace/.k
 [[ $daemon_selector =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.[1-9][0-9]{0,18}$ ]] || fail 'Z0 did not create exactly one bound environment selector'
 environment_id=${daemon_selector#*.}
 [[ ${#environment_id} -lt 19 || $environment_id < 9223372036854775808 ]] || fail 'environment number exceeds int64'
+app_origin="http://127.0.0.1:$RELIABILITY_APP_PORT"
+api_cookie=$(node --input-type=module -e '
+  const { loginStudio } = await import(process.argv[1]);
+  process.stdout.write(await loginStudio(process.argv[2]));
+' "$REPO_ROOT/scripts/dev/verify/e2e/lib/http.mjs" "$app_origin")
+api_selector=$(printf 'Cookie: %s\n' "$api_cookie" | curl -fsS -H @- "$app_origin/api/auth/deployment" \
+  | node "$REPO_ROOT/scripts/dev/verify/e2e/lib/json-probe.mjs" environment-selector "$environment_id")
+[ "$daemon_selector" = "$api_selector" ] || fail 'bound card is not scoped to the Z0 deployment'
 "${compose[@]}" stop daemon >/dev/null
 
 workspace_volume="${PROJECT}_daemon-workspace"
@@ -306,30 +315,31 @@ docker run --detach --init --name "$RUNNER" --network "$network" \
   --entrypoint /bin/bash z0-distributed-stack-daemon:entrypoint -c 'sleep infinity' >/dev/null
 RUNNER_STARTED=true
 
-api_cookie=$(node --input-type=module -e '
-  const { loginStudio } = await import(process.argv[1]);
-  process.stdout.write(await loginStudio(process.argv[2]));
-' "$REPO_ROOT/scripts/dev/verify/e2e/lib/http.mjs" "http://127.0.0.1:$RELIABILITY_APP_PORT")
 environment_state() {
-  # The Node source is intentionally literal; the environment name is passed as argv.
+  # The Node source is intentionally literal; the environment identity is passed as argv.
   # shellcheck disable=SC2016
-  printf 'Cookie: %s\n' "$api_cookie" | curl -fsS -H @- "http://127.0.0.1:$RELIABILITY_APP_PORT/api/platform/environments" \
-    | node -e 'const rows=JSON.parse(require("node:fs").readFileSync(0,"utf8"));const item=rows.find(x=>x?.name===process.argv[1]);if(!item)process.exit(2);process.stdout.write(`${item.status} ${item.ready===true}\n`)' "$RELIABILITY_ENV_NAME"
+  printf 'Cookie: %s\n' "$api_cookie" | curl -fsS -H @- "$app_origin/api/platform/environments/$environment_id" \
+    | node -e '
+      const item = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+      if (item?.id !== process.argv[1] || item.name !== process.argv[2]
+          || !["OFFLINE", "CONNECTING", "READY"].includes(item.status)) process.exit(2);
+      process.stdout.write(`${item.status} ${item.daemonVersion ?? "-"}\n`);
+    ' "$environment_id" "$RELIABILITY_ENV_NAME"
 }
 wait_ready() {
-  local attempt state
+  local version=$1 attempt state
   for ((attempt=0; attempt<180; attempt++)); do
     state=$(environment_state 2>/dev/null) || state=unknown
-    if [ "$state" = 'READY true' ]; then printf 'READY verified: %s\n' "$RELIABILITY_ENV_NAME"; return 0; fi
+    if [ "$state" = "READY $version" ]; then printf 'READY verified: %s (%s)\n' "$RELIABILITY_ENV_NAME" "$version"; return 0; fi
     sleep 1
   done
-  fail "Environment did not reach a new READY state: $RELIABILITY_ENV_NAME"
+  fail "Environment did not reach READY on version $version: $RELIABILITY_ENV_NAME"
 }
 wait_not_ready() {
   local attempt state
   for ((attempt=0; attempt<180; attempt++)); do
     state=$(environment_state 2>/dev/null) || state=unknown
-    if [ "$state" != 'READY true' ] && [ "$state" != unknown ]; then printf 'offline transition observed: %s\n' "$state"; return 0; fi
+    if [[ $state == OFFLINE\ * || $state == CONNECTING\ * ]]; then printf 'offline transition observed: %s\n' "$state"; return 0; fi
     sleep 1
   done
   fail "Environment remained READY after its daemon was stopped: $RELIABILITY_ENV_NAME"
@@ -339,13 +349,14 @@ card_dir="/workspace/.kk-studio/environments/$daemon_selector"
 wait_not_ready
 
 printf '\n==> installer install using candidate A (version %s) and the real packaged kk-cli\n' "$VERSION_A"
-node "$REPO_ROOT/scripts/dev/verify/e2e/lib/stack-bind.mjs" code "http://127.0.0.1:$RELIABILITY_APP_PORT" "$environment_id" \
+printf '%s\n' "$api_cookie" \
+  | node "$REPO_ROOT/scripts/dev/verify/e2e/lib/issue-bind-code.mjs" --studio "$app_origin" --environment-id "$environment_id" \
   | docker exec -i --user 10001:10001 "$RUNNER" /bin/bash -c '
     IFS= read -r KK_STUDIO_BIND_CODE || exit 1
     export KK_STUDIO_BIND_CODE
     exec /source/scripts/daemon/install.sh install --env "$1" --version "$2" --studio https://daemon-ingress:8443
   ' _ "$daemon_selector" "$VERSION_A"
-wait_ready
+wait_ready "$VERSION_A"
 [ "$(docker exec --user 10001:10001 "$RUNNER" "$card_dir/lib/kk-cli" --version)" = "kk-cli $VERSION_A" ] || fail 'installed kk-cli version does not match candidate A'
 config_before=$(docker exec "$RUNNER" sha256sum "$card_dir/daemon.json" | cut -d' ' -f1)
 token_before=$(docker exec "$RUNNER" sha256sum "$card_dir/daemon.token" | cut -d' ' -f1)
@@ -368,7 +379,7 @@ docker exec --user 10001:10001 "$RUNNER" touch /tmp/x2a-candidate-manager/restar
 wait "$update_pid" || { cat "$WORK/update.log" >&2; fail 'installer update failed'; }
 installed_digest=$(docker exec "$RUNNER" sha256sum "$card_dir/lib/$DISTINCT_MEMBER" | cut -d' ' -f1)
 [ "$installed_digest" = "$DISTINCT_SHA256" ] || fail "updated distinct member does not match candidate B: $DISTINCT_MEMBER"
-wait_ready
+wait_ready "$VERSION_B"
 
 printf '\n==> installer uninstall while preserving bound-card persistence\n'
 docker exec --user 10001:10001 "$RUNNER" /bin/bash /source/scripts/daemon/install.sh uninstall --env "$daemon_selector"

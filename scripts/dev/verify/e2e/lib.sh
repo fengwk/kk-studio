@@ -32,10 +32,10 @@ SPRING_PROFILE=${SPRING_PROFILES_ACTIVE:-e2e}
 # DAEMON_ENV_NAME is the card name for cases and READY wait; start_daemon binds/starts card DAEMON_ENVIRONMENT_ID.
 DAEMON_ENV_NAME=${DAEMON_ENV_NAME:-$(node --input-type=module -e "import { DEFAULT_DAEMON_ENV_NAME } from 'file://$SCRIPT_DIR/lib/fixtures.mjs'; process.stdout.write(DEFAULT_DAEMON_ENV_NAME)")}
 DAEMON_ENV_ROOT=${DAEMON_ENV_ROOT:-"$WORK_DIR/environment"}
-# Each E2E run owns its HOME and native card store; cards are direct UUID children of CARD_ROOT.
+# Each E2E run owns its HOME and native card store; cards are named <deploymentUUID>.<environmentId>.
 DAEMON_CARD_HOME=${DAEMON_CARD_HOME:-"$WORK_DIR/daemon-home-${STACK_PROJECT##*-}"}
 DAEMON_CARD_ROOT="$DAEMON_CARD_HOME/.kk-studio/environments"
-DAEMON_ENVIRONMENT_ID=${DAEMON_ENVIRONMENT_ID:-11111111-1111-1111-1111-111111111111}
+DAEMON_ENVIRONMENT_ID=${DAEMON_ENVIRONMENT_ID:-30}
 
 export DAEMON_ENV_ROOT DAEMON_ENV_NAME
 
@@ -311,22 +311,24 @@ start_daemon() {
   esac
   mkdir -p "$WORK_DIR" "$DAEMON_ENV_ROOT" "$DAEMON_CARD_HOME"
   package_daemon
-  local log_file
+  local log_file selector
+  selector=$(e2e_studio_get "$E2E_STUDIO_COOKIE" "$BACKEND_URL/api/auth/deployment" \
+    | node "$SCRIPT_DIR/lib/json-probe.mjs" environment-selector "$DAEMON_ENVIRONMENT_ID")
   log_file=$(runtime_log_target daemon)
   : >"$log_file"
   step "Starting daemon env=$DAEMON_ENV_NAME"
-  if [ ! -d "$DAEMON_CARD_ROOT/$DAEMON_ENVIRONMENT_ID" ]; then
+  if [ ! -d "$DAEMON_CARD_ROOT/$selector" ]; then
     # The owner session issues a genuine one-time code; only the CLI consumes it on stdin.
     printf '%s\n' "$E2E_STUDIO_COOKIE" \
-      | node "$SCRIPT_DIR/lib/issue-bind-code.mjs" --studio "$BACKEND_URL" --env "$DAEMON_ENVIRONMENT_ID" \
-      | HOME="$DAEMON_CARD_HOME" "$DAEMON_BINARY" daemon bind --studio "$BACKEND_URL" --env "$DAEMON_ENVIRONMENT_ID"
+      | node "$SCRIPT_DIR/lib/issue-bind-code.mjs" --studio "$BACKEND_URL" --environment-id "$DAEMON_ENVIRONMENT_ID" \
+      | HOME="$DAEMON_CARD_HOME" "$DAEMON_BINARY" daemon bind --studio "$BACKEND_URL" --env "$selector" --card-root "$DAEMON_CARD_ROOT"
   fi
   local -a test_env_unsets=()
   mapfile -d '' -t test_env_unsets < <(test_env_unset_args)
   HOME="$DAEMON_CARD_HOME" nohup env \
     "${test_env_unsets[@]}" \
     HOME="$DAEMON_CARD_HOME" \
-    "$DAEMON_BINARY" daemon start "$DAEMON_ENVIRONMENT_ID" --card-root "$DAEMON_CARD_ROOT" \
+    "$DAEMON_BINARY" daemon start "$selector" --card-root "$DAEMON_CARD_ROOT" \
     >"$log_file" 2>&1 &
   OWNED_DAEMON_PID=$!
   echo "$OWNED_DAEMON_PID" >"$WORK_DIR/daemon.pid"

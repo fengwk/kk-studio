@@ -54,10 +54,10 @@ stack_delete_tls() {
 stack_bind_environment() (
   set +x
   set -o pipefail
-  local host_origin=$1 service=$2 studio_origin=$3 name=$4 environment_id
+  local host_origin=$1 service=$2 studio_origin=$3 name=$4 selector
   export NODE_EXTRA_CA_CERTS="$STACK_TLS_DIR/ca.crt"
-  environment_id=$(node "$_STACK_BIND_DIR/stack-bind.mjs" environment "$host_origin" "$studio_origin" "$name") || exit
-  node "$_STACK_BIND_DIR/stack-bind.mjs" code "$host_origin" "$environment_id" |
+  selector=$(node "$_STACK_BIND_DIR/stack-bind.mjs" environment "$host_origin" "$name") || exit
+  node "$_STACK_BIND_DIR/stack-bind.mjs" code "$host_origin" "${selector#*.}" |
     compose run -T --rm --no-deps --entrypoint /opt/kk-studio/daemon/kk-cli "$service" \
-      daemon bind --studio "$studio_origin" --env "$environment_id" --card-root /workspace/.kk-studio/environments
+      daemon bind --studio "$studio_origin" --env "$selector" --card-root /workspace/.kk-studio/environments
 )
