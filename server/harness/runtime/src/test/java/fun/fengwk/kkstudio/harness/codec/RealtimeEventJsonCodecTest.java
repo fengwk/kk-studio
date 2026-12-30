@@ -17,6 +17,7 @@ import fun.fengwk.kkstudio.harness.tool.ToolResult;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.function.Consumer;
 
 /**
  * Realtime event 严格确定性 codec 测试。覆盖三种 delta 形态（TextDelta / ThinkingDelta /
@@ -267,64 +268,21 @@ class RealtimeEventJsonCodecTest {
   }
 
   @Test
-  void rejectsToolCallDeltaMissingField() {
-    ObjectNode node = canonicalTextDeltaNode();
-    ObjectNode payload = (ObjectNode) node.get("payload");
-    payload.put("kind", "TOOL_CALL_DELTA");
-    payload.put("index", 0);
-    payload.remove("id");
-    payload.remove("name");
-    payload.remove("argumentsJson");
-    assertThrows(IllegalArgumentException.class, () -> codec.decodeNode(node));
+  void rejectsInvalidToolCallDelta() {
+    assertInvalidToolCallDelta(payload -> payload.remove("id"));
+    assertInvalidToolCallDelta(payload -> payload.put("extra", 1));
+    assertInvalidToolCallDelta(payload -> payload.put("id", "  "));
+    assertInvalidToolCallDelta(payload -> payload.put("name", ""));
+    assertInvalidToolCallDelta(payload -> payload.putNull("argumentsJson"));
   }
 
-  @Test
-  void rejectsToolCallDeltaUnknownField() {
-    ObjectNode node = canonicalTextDeltaNode();
-    ObjectNode payload = (ObjectNode) node.get("payload");
-    payload.put("kind", "TOOL_CALL_DELTA");
-    payload.put("index", 0);
-    payload.put("id", "call-1");
-    payload.put("name", "read");
-    payload.put("argumentsJson", "{}");
-    payload.put("extra", 1);
-    assertThrows(IllegalArgumentException.class, () -> codec.decodeNode(node));
-  }
-
-  @Test
-  void rejectsToolCallDeltaBlankIdWhenProvided() {
-    ObjectNode node = canonicalTextDeltaNode();
-    ObjectNode payload = (ObjectNode) node.get("payload");
-    payload.put("kind", "TOOL_CALL_DELTA");
-    payload.put("index", 0);
-    payload.put("id", "  ");
-    payload.putNull("name");
-    payload.putNull("argumentsJson");
-    assertThrows(IllegalArgumentException.class, () -> codec.decodeNode(node));
-  }
-
-  @Test
-  void rejectsToolCallDeltaBlankNameWhenProvided() {
-    ObjectNode node = canonicalTextDeltaNode();
-    ObjectNode payload = (ObjectNode) node.get("payload");
-    payload.put("kind", "TOOL_CALL_DELTA");
-    payload.put("index", 0);
-    payload.putNull("id");
-    payload.put("name", "");
-    payload.putNull("argumentsJson");
-    assertThrows(IllegalArgumentException.class, () -> codec.decodeNode(node));
-  }
-
-  @Test
-  void rejectsToolCallDeltaAllFieldsNull() {
-    ObjectNode node = canonicalTextDeltaNode();
-    ObjectNode payload = (ObjectNode) node.get("payload");
-    payload.put("kind", "TOOL_CALL_DELTA");
-    payload.put("index", 0);
-    payload.putNull("id");
-    payload.putNull("name");
-    payload.putNull("argumentsJson");
-    // 构造器不变量：必须至少包含一个非 null 字段。
+  private void assertInvalidToolCallDelta(Consumer<ObjectNode> change) {
+    var delta = new ProviderStreamEvent.ToolCallDelta(0, null, null, "{");
+    var event =
+        new RealtimeEvent.ModelDelta(TestIds.id(10L), TestIds.id(11L), 1, 1L, delta, Instant.EPOCH);
+    ObjectNode node = codec.encodeNode(event);
+    assertEquals(event, codec.decodeNode(node));
+    change.accept((ObjectNode) node.get("payload"));
     assertThrows(IllegalArgumentException.class, () -> codec.decodeNode(node));
   }
 

@@ -322,7 +322,7 @@ final class AgentMessageContentJsonCodec {
     if (value == null || value.isNull()) {
       return null;
     }
-    if (!value.isIntegralNumber()) {
+    if (!value.isIntegralNumber() || !value.canConvertToLong()) {
       throw new IllegalArgumentException(context + "." + field + " must be integer or null");
     }
     return value.longValue();
