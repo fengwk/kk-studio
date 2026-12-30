@@ -23,9 +23,10 @@ flowchart TD
 - **并发唤醒（`wake_version`）**：新行版本从 1 开始。后续请求把版本加 1，保留较早的到期时间，不打断当前租约。完成时，若版本和认领时相同就删行，若不同只清除租约。重排时，版本相同则采用指定时间，版本不同则取现有时间与指定时间中较早的一个，避免把并发请求推迟。
 - **租约归属**：持有者操作先锁任务行，再用独立语句读取数据库时间。只有 `lease_token` 匹配且 `lease_until` 严格晚于该时间，才算仍持有租约。续租的新截止点和相对重排的到期时间也以这次读取为起点。租约过期后，即使还未被接管，旧持有者也不能写回。
 - **目标类型按模块注册**：队列本身不耦合任何业务，要求 `target_kind` 匹配 `^[A-Z][A-Z0-9_]{0,15}$`：
-  - Harness 内核：`THREAD`（线程推进）、`TOOL`（工具调用）、`JOB`（后台 shell 执行）
+  - Harness 内核：`THREAD`（线程推进）、`TOOL`（工具调用）、`JOB`（后台 shell 执行）、`JOB_WAIT`（按线程检查是否投递等待提醒）
+  - Platform 执行适配：`WS_CHECKPOINT`（按 `TURN_END` Entry ID 捕获托管文件检查点）
   - 执行驱动：`MODEL`（Builtin 模型调用）、`LOCAL_EXECUTION`（Local 原生回合）
-  - 产品应用：`SCHEDULE`（空间定时排期）
+  - ChatSpace：`SCHEDULE`（按排期 ID 触发定时任务）、`WS_REBUILD`（按分支 ID 恢复未释放的重建占用）、`WORKSPACE_MERGE`（按合并 ID 推进工作区合并）
 
 ## 唤醒
 
@@ -37,13 +38,13 @@ flowchart TD
 
 `request` 的延迟和 `reschedule` 的延迟必须是非负整毫秒，认领和续租时长至少 1 毫秒且为整毫秒。首次插入时固定 `route_key`，包括空值。合并请求传空表示不变，传非空值必须与原值相同，否则抛出 `IllegalArgumentException`。插入冲突后锁行合并；若竞争事务已删行，重新尝试插入。
 
-Platform 在认领事务内把本节点可服务的环境 ID 作为路由键集合交给 Work。Work 只比较 UUID，不解释环境状态，也不读 Platform 表。`claimNext` 不提供集合时只能认领无路由键的任务。无候选返回空；成功返回目标 ID、认领时的唤醒版本、租约令牌、截止时刻与路由键。
+Platform 在认领事务内把本节点可服务的环境 ID 作为路由键集合交给 Work。目标 ID 与非空路由键都是正值 `bigint`。Work 只比较路由键，不解释环境状态，也不读 Platform 表；租约令牌仍为 UUID。`claimNext` 不提供集合时只能认领无路由键的任务。无候选返回空；成功返回目标 ID、认领时的唤醒版本、租约令牌、截止时刻与路由键。
 
 认领在同一条递归 CTE 语句内完成候选筛选与单行加锁，再于同一事务内写回租约：
 
 1. 只考虑同 `target_kind`、`available_at <= statement_timestamp()` 且 `lease_until` 为空或不晚于 `statement_timestamp()` 的记录。
 2. 每轮分别从「无环境行」和「每个可服务环境对应的行」各取一条 `(available_at, target_id)` 严格晚于上一轮已跳过位置的索引首行，取全局最小的一条作为唯一候选。无环境行与各环境行分别走对应部分索引前缀，不扫描不可服务环境的前排积压。
-3. 对该候选按 `(target_kind, target_id)` 主键复核 `available_at`、`route_key` 与租约仍有效后尝试 `FOR UPDATE SKIP LOCKED`。行被锁定或复核不符时不加锁、不阻塞，在同一语句快照内从它的 `(available_at, target_id)` 之后继续；一旦加锁成功即停止递归。因此只锁定胜出的全局最早可认领行，不锁住被跳过的队首。
+3. 对该候选按 `(target_kind, target_id)` 主键复核 `available_at`、`route_key` 及租约仍满足认领条件后尝试 `FOR UPDATE SKIP LOCKED`。行被锁定或复核不符时不加锁、不阻塞，在同一语句快照内从它的 `(available_at, target_id)` 之后继续；一旦加锁成功即停止递归。因此只锁定胜出的全局最早可认领行，不锁住被跳过的队首。
 4. 在同一事务内将租约写回该行，租约起点为截断到毫秒的 `statement_timestamp()`（`date_trunc('milliseconds', statement_timestamp())`），截止点加认领时长。
 
 对应的认领部分索引如下：
@@ -63,7 +64,7 @@ Platform 在认领事务内把本节点可服务的环境 ID 作为路由键集�
 | `finishUnchangedClaim` | 要求唤醒版本未变，否则抛出 `IllegalArgumentException`。`following` 为空则删除，否则按指定的毫秒精度绝对时刻重排并释放租约 |
 | `delete` | 按目标直接删除，不检查租约，返回是否删到记录，不用于持有者确认完成 |
 
-`JOB` 的目标 ID 是 `harness_shell_job.id`，登记任务与请求带目标环境亲和性的 Work 在同一事务内提交。处理器复用内核的领取准入与心跳续租；任务结果和 Work 完成在同一事务内提交。节点移交时停止本地心跳并释放领取，不取消远端命令；接管节点只重新挂接原 invocation。READY 取消在原事务内立即结束并清除 Work；RUNNING 取消等待真实终态。环境无关的定时清扫处理长时间离线任务，跳过有效租约。模型以 `background=true` 调用 `shell` 时登记该任务，并立即返回启动结果。
+`JOB` 的目标 ID 是 `harness_shell_job.id`。业务登记与带目标环境亲和性的 Work 请求同事务提交，结果与 Work 完成也同事务提交。节点移交只停止本地心跳、释放租约，不取消远端执行；接管只重新挂接原调用。READY 取消时同事务清除 Work；RUNNING 取消不等于执行已结束。环境无关的超期清扫跳过有效租约。
 
 ## 接入契约与专用语义
 
@@ -83,12 +84,12 @@ Platform 在认领事务内把本节点可服务的环境 ID 作为路由键集�
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
 | `target_kind` | `varchar(16)` | PK，`NOT NULL` | 模块定义的 target 类型，1–16 个大写字母、数字或下划线，首字符为字母 |
-| `target_id` | `uuid` | PK，`NOT NULL` | 无外键：目标可属于不同业务表；与 target_kind 共同标识任务目标 |
+| `target_id` | `bigint` | PK，`NOT NULL`，正数 | 无外键：目标可属于不同业务表；与 target_kind 共同标识任务目标 |
 | `available_at` | `timestamptz(3)` | `NOT NULL` | 最早可被 claim 的时间（毫秒精度） |
-| `wake_version` | `bigint` | `NOT NULL` | wake 计数（从 1 递增） |
+| `wake_version` | `bigint` | `NOT NULL`，正数 | wake 计数（从 1 递增） |
 | `lease_token` | `uuid` | 可空 | 当前 lease token UUID（与 lease_until 同时存在或同时缺失） |
 | `lease_until` | `timestamptz(3)` | 可空 | 当前 lease 到期时间（毫秒精度） |
-| `route_key` | `uuid` | 可空 | 无外键：可选不透明 UUID 路由键，含义由平台适配器决定；非空时仅可服务集合包含该路由键的节点可认领 |
+| `route_key` | `bigint` | 可空，正数 | 无外键：可选不透明 ID 路由键，含义由平台适配器决定；非空时仅可服务集合包含该路由键的节点可认领 |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间（毫秒精度） |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最后更新时间（毫秒精度），应用侧维护 |
 
