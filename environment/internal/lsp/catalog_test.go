@@ -93,6 +93,42 @@ func writeFixture(t *testing.T, path string, body []byte) {
 	}
 }
 
+func TestLocalTypeScript_TwoWorkspaceSessionsStayIsolated(t *testing.T) {
+	first := testLocal(t, LocalOptions{DataDir: t.TempDir()}, nil, localManifest())
+	second := testLocal(t, LocalOptions{DataDir: t.TempDir()}, nil, localManifest())
+	a, releaseA := first.currentService()
+	defer releaseA()
+	b, releaseB := second.currentService()
+	defer releaseB()
+	if a == nil || b == nil || a == b || a.Pool == b.Pool {
+		t.Fatal("separate Environment owners must have independent LSP sessions and pools")
+	}
+
+	keys := make(map[string]bool)
+	for _, marker := range []string{"tsconfig.json", "jsconfig.json", "package.json"} {
+		workspace := t.TempDir()
+		file := filepath.Join(workspace, "src", "index.ts")
+		writeFixture(t, filepath.Join(workspace, marker), []byte("{}"))
+		writeFixture(t, file, []byte("export const value = 1;"))
+		server, err := a.Discovery.RequireServer(file)
+		if err != nil || server.ID != "typescript-language-server" {
+			t.Fatalf("TypeScript server: %q %v", server.ID, err)
+		}
+		if !slices.Equal(server.Extensions, []string{".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs"}) {
+			t.Fatalf("TypeScript extensions: %v", server.Extensions)
+		}
+		root, err := a.Discovery.WorkspaceRoot(server, file)
+		if err != nil || root != workspace {
+			t.Fatalf("%s root: %q %v, want %q", marker, root, err, workspace)
+		}
+		key := poolKey(root, server)
+		if keys[key] {
+			t.Fatal("different workspace sessions resolved to the same pool key")
+		}
+		keys[key] = true
+	}
+}
+
 func TestLocalCatalogTrustedSystem(t *testing.T) {
 	ctx := t.Context()
 	root, err := filepath.EvalSymlinks(t.TempDir())
