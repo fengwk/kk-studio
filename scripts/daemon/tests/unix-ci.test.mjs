@@ -7,6 +7,7 @@ import path from 'node:path'
 import test from 'node:test'
 
 import { repositoryRoot } from '../../dev/lib/repo-root.mjs'
+import { writeTarGz } from './support/tar.mjs'
 
 const ROOT = repositoryRoot()
 const workflow = (name) => readFileSync(path.join(ROOT, '.github/workflows', name), 'utf8')
@@ -147,6 +148,35 @@ test('main CI stages the release with the configured Go and smokes every host in
   // The tag workflow publishes those verified archives; it neither rebuilds nor re-smokes them.
   const release = workflow('daemon-release.yml')
   assert.doesNotMatch(release, /prepare-release\.sh "|smoke-archive\.(?:sh|ps1) "|uses: actions\/setup-go/)
+})
+
+test('Windows archive parity requires a real pass, not a skipped or missing test', (t) => {
+  const smoke = jobBlock(workflow('daemon-ci.yml'), 'test').split('      - name: Smoke-test this host archive')[1]
+  const script = smoke.match(/^        run: \|\n([\s\S]*?esac)$/m)?.[1]
+  assert.ok(script)
+  const cwd = mkdtempSync(path.join(tmpdir(), 'kk-windows-search-'))
+  t.after(() => rmSync(cwd, { recursive: true, force: true }))
+  const dir = path.join(cwd, 'environment/release/windows-amd64')
+  mkdirSync(dir, { recursive: true })
+  writeTarGz(path.join(dir, 'kk-cli-fixture-windows-amd64.tar.gz'), [{
+    name: './runtime/code-server/lib/vscode/node_modules/@vscode/ripgrep-universal/bin/win32-x64/rg.exe',
+    content: 'packaged',
+  }])
+  const fixture = `
+    powershell() { :; }
+    go() {
+      test "$(cat "\${PATH%%:*}/rg.exe")" = packaged || return 2
+      test "$*" = '-C environment test -count=1 -v -run ^TestGrepMatchesRipgrep$ ./internal/coding/search' || return 3
+      echo "$RESULT"
+    }`
+  const run = result => spawnSync('bash', ['-c', `${fixture}\n${script}`], {
+    cwd, encoding: 'utf8', env: { ...process.env, PLATFORM: 'windows-amd64', RELEASE_TAG: 'fixture', RESULT: result },
+  })
+  const passed = run('--- PASS: TestGrepMatchesRipgrep (0.05s)')
+  assert.equal(passed.status, 0, passed.stderr)
+  for (const result of ['--- SKIP: TestGrepMatchesRipgrep (0.00s)', 'PASS', '--- PASS: TestGrepMatchesRipgrepOther (0.00s)']) {
+    assert.notEqual(run(result).status, 0)
+  }
 })
 
 test('release verification accepts only the archives staged for this tag and commit', (t) => {

@@ -559,6 +559,11 @@ test('production interop exercises managed language servers through both real ex
   assert.match(interopTests(command), /(?:^|,)EnvironmentExecProcessIntegrationTest#shellQueriesTheManagedLanguageServer,LocalTurnProductionChainTest,/u)
 })
 
+test('production execution runs the gated bridge EOF regression with the real Node runtime', () => {
+  const command = interopLines.find(line => line.startsWith('mvn '))
+  assert.ok(interopTests(command).split(',').includes('LocalTurnFixtureTest'))
+})
+
 test('production IDE runs real lease expiry alongside the main chain in separate JVMs', () => {
   const command = interopLines.find(line => line.startsWith('mvn ') && line.includes('-Dkk-studio.it.ide.code-server-release='))
   const args = command.split(/\s+/u)

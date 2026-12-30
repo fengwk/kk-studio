@@ -61,7 +61,7 @@ export KK_EXECUTION_TEST_PEER="$work/cli.test"
 export KK_EXECUTION_TEST_CLI="$work/kk-cli"
 (cd environment && go test -c ./internal/transport -o "$IDE_MUX_TEST_PEER" && go test -c ./cmd/kk-cli -o "$KK_EXECUTION_TEST_PEER" && go build -o "$KK_EXECUTION_TEST_CLI" ./cmd/kk-cli)
 (cd environment && go test -count=1 ./internal/localagent ./internal/skillstore ./internal/lsp)
-execution_tests='MuxAgentTurnCrossLanguageTest,ExecutionControlInteropTest,EnvironmentExecProcessIntegrationTest#shellQueriesTheManagedLanguageServer,LocalTurnProductionChainTest,LocalJobStopProductionChainTest,LocalTurnStartRejectionPostgresIntegrationTest,AccountRevocationNoiseReconnectPostgresIntegrationTest'
+execution_tests='MuxAgentTurnCrossLanguageTest,ExecutionControlInteropTest,EnvironmentExecProcessIntegrationTest#shellQueriesTheManagedLanguageServer,LocalTurnProductionChainTest,LocalJobStopProductionChainTest,LocalTurnFixtureTest,LocalTurnStartRejectionPostgresIntegrationTest,AccountRevocationNoiseReconnectPostgresIntegrationTest'
 mvn -f server/pom.xml -B -ntp -pl web -am test \
   -Dtest="$execution_tests" -Dsurefire.reportNameSuffix="$report_id-execution" \
   -Dsurefire.failIfNoSpecifiedTests=false

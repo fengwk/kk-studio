@@ -59,7 +59,7 @@ env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp -pl apps/chat-space 
 
 - **Mux 跨语言互操作**：Daemon CI 的 `mux-interop` job 通过 [`./scripts/dev/verify/mux-interop.sh`](../../scripts/dev/verify/mux-interop.sh) 运行 Java↔Go 和 TypeScript↔Go 测试；本地也可直接运行该脚本。该脚本还强制设置 `KK_TEMP_INTEROP=1 KK_RTC_INTEROP=1` 运行 `TempFileRelayPostgresIntegrationTest`，由 Java 驱动 TypeScript 的在线、移除、离线、过期和 RTC 阶段。需要 Go、Node 24、Docker PostgreSQL 和 Playwright Chromium；缺少前置条件会失败，不会跳过。普通 Java 分片保留环境门控，避免重复执行浏览器链路。RTC 使用回环 STUN 地址启用 P2P 配置，以本机 ICE host candidate 建连，不依赖公共 STUN 服务。
 - **Linux amd64 语言服务**：`daemon-ci / production-interop` 使用 [`linux-lsp-interop.sh`](../../scripts/dev/verify/linux-lsp-interop.sh) 下载 Daemon 清单指定的四份归档，按清单摘要校验，在隔离目录中安装、查询跨文件定义和工作区符号，再卸载。可把 `KK_LSP_TEST_ARCHIVES` 指向已下载归档的绝对目录，缓存文件同样要校验。需要 Node 24 和 Go 1.27.4。受管 TypeScript 在新装和重开后均直接从入口文件首次定位未打开的定义文件，并检查删除文件后的符号查询、进程复用和退出。
-- **IDE / 执行控制 / Local Turn 生产链**：`daemon-ci / production-interop` 运行 [`production-interop.sh`](../../scripts/dev/verify/production-interop.sh)，构建 Go transport peer、CLI peer、CLI 和锁定的 LocalAgent bridge；显式设置 `IDE_MUX_TEST_PEER`、`KK_EXECUTION_TEST_PEER`、`KK_EXECUTION_TEST_CLI`、`LOCAL_TURN_TEST_PEER`、`KK_LOCALAGENT_TEST_NODE`、`LOCAL_TURN_TEST_BRIDGE_DIR` 和 `KK_LOCALAGENT_PRODUCTION_TEST=1`，执行跨语言调用、真实本地回合、后台任务停止、启动拒绝和账号撤销重连测试。该脚本还运行 Node bridge 集成测试。code-server 按 [`runtime-manifest.json`](../../environment/runtime-manifest.json) 下载并核对 SHA256、应用发行时相同的受管主题并准备核心静态资源后执行真实 IDE、跨节点 owner handoff、连接终止、租约过期和 Studio UI 验收。缺少工具或归档时直接失败。脚本固定使用 Linux amd64 运行时。在该平台另备 Python 3.10+、curl、tar 和 `sha256sum` 后复现：`env JAVA_HOME="$JAVA_HOME_21" bash scripts/dev/verify/production-interop.sh`。
+- **IDE / 执行控制 / Local Turn 生产链**：`daemon-ci / production-interop` 运行 [`production-interop.sh`](../../scripts/dev/verify/production-interop.sh)，构建 Go transport peer、CLI peer、CLI 和锁定的 LocalAgent bridge；显式设置 `IDE_MUX_TEST_PEER`、`KK_EXECUTION_TEST_PEER`、`KK_EXECUTION_TEST_CLI`、`LOCAL_TURN_TEST_PEER`、`KK_LOCALAGENT_TEST_NODE`、`LOCAL_TURN_TEST_BRIDGE_DIR` 和 `KK_LOCALAGENT_PRODUCTION_TEST=1`，执行跨语言调用、真实本地回合、子桥关闭时取消暂留的答复、后台任务停止、启动拒绝和账号撤销重连测试。该脚本还运行 Node bridge 集成测试。code-server 按 [`runtime-manifest.json`](../../environment/runtime-manifest.json) 下载并核对 SHA256、应用发行时相同的受管主题并准备核心静态资源后执行真实 IDE、跨节点 owner handoff、连接终止、租约过期和 Studio UI 验收。缺少工具或归档时直接失败。脚本固定使用 Linux amd64 运行时。在该平台另备 Python 3.10+、curl、tar 和 `sha256sum` 后复现：`env JAVA_HOME="$JAVA_HOME_21" bash scripts/dev/verify/production-interop.sh`。
 
 #### 生产链要核对哪些结果
 
@@ -224,7 +224,7 @@ flowchart TD
 
 `main` 首批并行启动基础检查、Java 分片、发行包验证、前端覆盖率和 Daemon CI。基础检查通过后，仓库脚本测试、npm 依赖审计、前端静态检查与构建和浏览器测试可同时执行。Java 分片按 CI 实测类耗时分配，全部成功后才合并覆盖率。`main` 发布只使用同一次运行、同一提交的已验证 JAR，`dev` 从源码构建；两者均发布 `linux/amd64` 镜像。
 
-Daemon CI 先构建发行归档，每个平台再用同一台 runner 依次完成源码测试和归档烟测。`native-coverage` 在平台测试成功后按代码块取最大计数合并 Go `internal/native` 覆盖率，只打印比例，没有百分比下限；Windows 指定用例实际通过则是硬要求。
+Daemon CI 先构建发行归档，每个平台再用同一台 runner 依次完成源码测试和归档烟测。`native-coverage` 在平台测试成功后按代码块取最大计数合并 Go `internal/native` 覆盖率，只打印比例，没有百分比下限；Windows 指定用例必须实际通过。Windows 归档烟测还会取出包内的 `rg.exe`，执行 `TestGrepMatchesRipgrep` 对照搜索路径与行号。跳过或没找到该测试都算失败。
 
 [Daemon CI](../../.github/workflows/daemon-ci.yml) 还会在非 `main` 分支推送或 PR 命中指定路径时独立触发。独立触发时跳过归档暂存和实包烟测，仍跑平台源码测试。`quality` 还交叉构建 Windows arm64，但它不是第六个原生发行平台。非 `main` 分支推送时，`quality` 中的仓库脚本测试只运行 `globs` 指定的子集，其中检查各 Action 是否固定到完整提交 SHA 并运行工作流验证测试。
 
