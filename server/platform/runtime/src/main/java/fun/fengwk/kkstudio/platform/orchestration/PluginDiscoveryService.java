@@ -5,7 +5,6 @@ import org.springframework.stereotype.Service;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
-import fun.fengwk.kkstudio.platform.environment.config.DaemonConfigCodec;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialUnavailableException;
@@ -80,18 +79,15 @@ final class PluginDiscoveryService {
     if (environment == null || environment.getDeletedAt() != null) {
       return Decision.FORBIDDEN;
     }
-    if (hostEnabled(execution) && environment.getConfigJson() != null) {
-      var config = DaemonConfigCodec.read(environment.getConfigJson());
-      if (config.getMcpServers() != null) {
-        config
-            .getMcpServers()
-            .forEach(
-                (name, server) -> {
-                  if (server.isEnabled()) {
-                    services.put(name, server.getDescription());
-                  }
-                });
-      }
+    if (hostEnabled(execution)) {
+      environments
+          .selectedMcpServers(environment)
+          .forEach(
+              (name, server) -> {
+                if (server.isEnabled()) {
+                  services.put(name, server.getDescription());
+                }
+              });
     }
     for (var definition : plugins.plugins()) {
       String id = definition.descriptor().pluginId();
@@ -122,17 +118,12 @@ final class PluginDiscoveryService {
 
   private Decision hostAdmission(Execution execution, String server) {
     var environment = environments.getById(execution.environment());
-    if (environment == null
-        || environment.getDeletedAt() != null
-        || !hostEnabled(execution)
-        || environment.getConfigJson() == null) {
+    if (environment == null || environment.getDeletedAt() != null || !hostEnabled(execution)) {
       return Decision.UNAVAILABLE;
     }
-    var servers = DaemonConfigCodec.read(environment.getConfigJson()).getMcpServers();
+    var selected = environments.selectedMcpServers(environment).get(server);
     // Admission only: the daemon discovers and invokes the actual environment tools.
-    return servers != null && servers.containsKey(server) && servers.get(server).isEnabled()
-        ? Decision.HOST_ENABLED
-        : Decision.UNAVAILABLE;
+    return selected != null && selected.isEnabled() ? Decision.HOST_ENABLED : Decision.UNAVAILABLE;
   }
 
   private <T> T personalTools(Long actor, String id, Function<Listing, T> project) {

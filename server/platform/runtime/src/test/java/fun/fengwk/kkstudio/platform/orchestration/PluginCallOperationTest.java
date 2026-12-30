@@ -48,6 +48,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.PluginTransfer;
 import fun.fengwk.kkstudio.platform.daemon.protocol.PluginTransferPhase;
 import fun.fengwk.kkstudio.platform.environment.Environment;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
+import fun.fengwk.kkstudio.platform.environment.config.DaemonConfigCodec;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentConnection;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup;
@@ -321,11 +322,17 @@ class PluginCallOperationTest {
     var environments = mock(EnvironmentRepository.class);
     var connections = mock(EnvironmentRegistry.class);
     var host = new Environment();
-    host.setConfigJson(
-        """
-        {"mcpServers":{"search":{"type":"stdio","command":"search"},
-          "hidden":{"type":"stdio","command":"hidden","enabled":false}}}
-        """);
+    host.setConfigJson("{}");
+    when(environments.selectedMcpServers(host))
+        .thenReturn(
+            Map.of(
+                "search",
+                    DaemonConfigCodec.readServer(
+                        "search", "{\"type\":\"stdio\",\"command\":\"search\"}"),
+                "hidden",
+                    DaemonConfigCodec.readServer(
+                        "hidden",
+                        "{\"type\":\"stdio\",\"command\":\"hidden\",\"enabled\":false}")));
     when(environments.getById(execution.environment())).thenReturn(host);
     var connection = mock(EnvironmentConnection.class);
     when(connections.find(EnvironmentId.of(execution.environment())))

@@ -232,8 +232,7 @@ public class EnvironmentRepository {
     }
   }
 
-  public DaemonConfigDTO runtimeConfig(Environment environment) {
-    var config = DaemonConfigCodec.read(environment.getConfigJson());
+  public Map<String, DaemonMcpServerConfiguration> selectedMcpServers(Environment environment) {
     var servers = new LinkedHashMap<String, DaemonMcpServerConfiguration>();
     jdbc.sql(
             """
@@ -247,7 +246,12 @@ public class EnvironmentRepository {
               String name = rs.getString(1);
               servers.put(name, DaemonConfigCodec.readServer(name, rs.getString(2)));
             });
-    config.setMcpServers(servers);
+    return servers;
+  }
+
+  public DaemonConfigDTO runtimeConfig(Environment environment) {
+    var config = DaemonConfigCodec.read(environment.getConfigJson());
+    config.setMcpServers(selectedMcpServers(environment));
     var variables = new LinkedHashMap<String, String>();
     jdbc.sql(
             """
