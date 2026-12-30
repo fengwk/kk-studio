@@ -100,11 +100,7 @@ class EntryCurrentStateTest {
     Entry user = message(id(3L), start.id(), AgentMessageRole.USER, false);
     Entry assistant = message(id(4L), user.id(), AgentMessageRole.ASSISTANT, true);
     Entry end = turnEnd(id(5L), assistant.id(), start.id());
-    Entry compaction =
-        compaction(
-            id(6L),
-            end.id(),
-            new BranchSettings(settings("poison").agentId(), new ExecutionSelection("s", "{}")));
+    Entry compaction = compaction(id(6L), end.id(), settings("poison"));
     Entry summary = compactionResult(id(7L), compaction.id());
     Entry compactionEnd =
         new Entry(
@@ -301,7 +297,7 @@ class EntryCurrentStateTest {
     return new ModelUsage(1L, 1L, 0L, 0L, Map.of(), 0L, 2L);
   }
 
-  private static BranchSettings settings(String agent) {
-    return new BranchSettings(TestIds.id(904L), new ExecutionSelection("fake", "{}"));
+  private static BranchSettings settings(String driver) {
+    return new BranchSettings(TestIds.id(904L), new ExecutionSelection(driver, "{}"));
   }
 }

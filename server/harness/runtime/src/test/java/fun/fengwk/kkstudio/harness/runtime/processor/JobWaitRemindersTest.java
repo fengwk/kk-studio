@@ -94,6 +94,7 @@ class JobWaitRemindersTest {
   @Test
   void consumesDisabledReservationWithoutWakingTheParent() {
     setupWaiting();
+    assertNoParentWork();
     store.setNow(WAIT_STARTED.plusSeconds(900));
     interval.set(0);
     new JobWaitReminders(
@@ -111,6 +112,7 @@ class JobWaitRemindersTest {
   @Test
   void revokedReservationIsConsumedWithoutWakingTheParent() {
     setupWaiting();
+    assertNoParentWork();
     store.setNow(WAIT_STARTED.plusSeconds(900));
     new JobWaitReminders(
             store,
@@ -324,7 +326,13 @@ class JobWaitRemindersTest {
                 .orElseThrow());
   }
 
+  private void assertNoParentWork() {
+    WorkTarget parent = new WorkTarget(WorkTargetType.THREAD, baseline.threadId());
+    assertTrue(store.transaction(tx -> tx.work().find(parent)).isEmpty());
+  }
+
   private void assertNoWake() {
+    assertNoParentWork();
     assertTrue(store.transaction(tx -> tx.commands().listQueued(baseline.threadId())).isEmpty());
     assertTrue(store.transaction(tx -> tx.work().find(target)).isEmpty());
   }

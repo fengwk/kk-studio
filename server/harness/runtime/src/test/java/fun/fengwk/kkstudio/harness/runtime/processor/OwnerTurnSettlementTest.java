@@ -79,6 +79,9 @@ class OwnerTurnSettlementTest {
   private static final String SUMMARY = "summary of the compacted history";
   private static final Long PARENT_THREAD_ID = TestIds.id(1L);
   private static final int OUTPUT_BUDGET = 4_096;
+  private static final AssistantMessageMetadata SUMMARY_METADATA =
+      new AssistantMessageMetadata(
+          GenerationStopReason.COMPLETE, new ModelUsage(7L, 5L, 0L, 0L, Map.of(), 0L, 12L));
 
   /** 测试意图：自动压缩成功后，owner 的模型回合被机械续作（同一 THREAD Work 行推进 wake 后保留）。 */
   @Test
@@ -93,6 +96,7 @@ class OwnerTurnSettlementTest {
     assertEquals(true, end.continueModel());
     assertNull(end.reason());
     assertEquals(SUMMARY, compactionPayload(path).summaryText());
+    assertEquals(SUMMARY_METADATA, compactionPayload(path).assistantMetadata());
     Work wake = threadWork(fixture);
     assertNotNull(wake);
     assertEquals(2L, wake.wakeVersion());
@@ -179,11 +183,15 @@ class OwnerTurnSettlementTest {
   @Test
   void unmatchedJoinCompletesTheClaimWithoutSettlingTheTurn() {
     Fixture fixture = pendingFixture(CompactionTrigger.THRESHOLD);
+    EntryPath before = settledPath(fixture);
+    Entry anchor = before.openCompactionStart().orElseThrow();
+    assertEquals(anchor, before.head());
 
     settle(fixture);
 
     EntryPath path = settledPath(fixture);
-    assertEquals(compactionAnchorId(fixture), path.head().id());
+    assertEquals(before.entries(), path.entries());
+    assertEquals(anchor, path.openCompactionStart().orElseThrow());
     assertNull(threadWork(fixture));
   }
 
@@ -237,10 +245,15 @@ class OwnerTurnSettlementTest {
         });
   }
 
-  private static Long compactionAnchorId(Fixture fixture) {
-    return fixture
-        .store()
-        .transaction(tx -> tx.threads().find(fixture.ownerThreadId()).orElseThrow().headEntryId());
+  @Test
+  void missingFrozenAnswerDoesNotReuseEarlierMetadata() {
+    Fixture fixture = fixture(CompactionTrigger.THRESHOLD, ChildTerminal.NO_ANSWER);
+
+    settle(fixture);
+
+    EntryPath path = settledPath(fixture);
+    assertEquals(TurnEndOutcome.FAILED, ((CompactionEndPayload) path.head().payload()).outcome());
+    assertEquals("COMPACTION_INVALID_RESPONSE", errorPayload(path).error().code());
   }
 
   private static ThreadState ownerThread(Fixture fixture) {
@@ -296,6 +309,7 @@ class OwnerTurnSettlementTest {
 
   private enum ChildTerminal {
     COMPLETED,
+    NO_ANSWER,
     FAILED,
     CANCELLED
   }
@@ -515,20 +529,38 @@ class OwnerTurnSettlementTest {
     Long rootEntryId = tx.nextId();
     tx.sessions().insert(new Session(sessionId, "session-" + sessionId, NOW));
     tx.entries().insert(new Entry(rootEntryId, sessionId, null, new RootPayload(SETTINGS), NOW));
+    Long previousStart = tx.nextId();
+    Long previousInput = tx.nextId();
+    Long previousAnswer = tx.nextId();
+    Long previousEnd = tx.nextId();
+    tx.entries()
+        .insert(new Entry(previousStart, sessionId, rootEntryId, turnStart(childThreadId), NOW));
+    tx.entries()
+        .insert(new Entry(previousInput, sessionId, previousStart, userMessage("prepare"), NOW));
+    tx.entries()
+        .insert(
+            new Entry(previousAnswer, sessionId, previousInput, assistantMessage("draft"), NOW));
+    tx.entries()
+        .insert(
+            new Entry(
+                previousEnd,
+                sessionId,
+                previousAnswer,
+                new TurnEndPayload(previousStart, TurnEndOutcome.COMPLETED, false, null),
+                NOW));
     Long turnStartId = tx.nextId();
     tx.entries()
-        .insert(new Entry(turnStartId, sessionId, rootEntryId, turnStart(childThreadId), NOW));
+        .insert(new Entry(turnStartId, sessionId, previousEnd, turnStart(childThreadId), NOW));
     Long userEntryId = tx.nextId();
     tx.entries()
         .insert(new Entry(userEntryId, sessionId, turnStartId, userMessage("compact"), NOW));
     Long resultEntryId = tx.nextId();
     Long finalAnswerEntryId;
     switch (terminal) {
-      case COMPLETED -> {
-        tx.entries()
-            .insert(
-                new Entry(resultEntryId, sessionId, userEntryId, assistantMessage(SUMMARY), NOW));
-        finalAnswerEntryId = resultEntryId;
+      case COMPLETED, NO_ANSWER -> {
+        MessagePayload answer = assistantMessage(SUMMARY, SUMMARY_METADATA);
+        tx.entries().insert(new Entry(resultEntryId, sessionId, userEntryId, answer, NOW));
+        finalAnswerEntryId = terminal == ChildTerminal.COMPLETED ? resultEntryId : null;
       }
       case FAILED -> {
         tx.entries()
@@ -556,7 +588,8 @@ class OwnerTurnSettlementTest {
     Long turnEndId = tx.nextId();
     TurnEndPayload end =
         switch (terminal) {
-          case COMPLETED -> new TurnEndPayload(turnStartId, TurnEndOutcome.COMPLETED, false, null);
+          case COMPLETED, NO_ANSWER -> new TurnEndPayload(
+              turnStartId, TurnEndOutcome.COMPLETED, false, null);
           case FAILED -> new TurnEndPayload(
               turnStartId, TurnEndOutcome.FAILED, false, TurnEndReason.TURN_FAILED);
           case CANCELLED -> new TurnEndPayload(
@@ -663,10 +696,16 @@ class OwnerTurnSettlementTest {
   }
 
   private static MessagePayload assistantMessage(String text) {
+    return assistantMessage(
+        text,
+        new AssistantMessageMetadata(
+            GenerationStopReason.COMPLETE, new ModelUsage(1L, 2L, 0L, 0L, Map.of(), 0L, 3L)));
+  }
+
+  private static MessagePayload assistantMessage(String text, AssistantMessageMetadata metadata) {
     return new MessagePayload(
         new AgentMessage(AgentMessageRole.ASSISTANT, List.of(new TextMessageContent(text))),
-        new AssistantMessageMetadata(
-            GenerationStopReason.COMPLETE, new ModelUsage(1L, 2L, 0L, 0L, Map.of(), 0L, 3L)),
+        metadata,
         null);
   }
 

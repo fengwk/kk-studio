@@ -247,29 +247,15 @@ class ToolInvocationInputTest {
     assertThrows(
         IllegalArgumentException.class,
         () -> waitingInput().fail(new ToolInvocationError("FAILED", "boom"), T1));
-    ToolInvocation dispatching =
-        invocation(ToolInvocationStatus.WAITING_INPUT, 0, null, null, null, null);
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            ToolInvocation.validateTransition(
-                dispatching,
-                new ToolInvocation(
-                    dispatching.id(),
-                    dispatching.threadId(),
-                    dispatching.turnStartEntryId(),
-                    dispatching.assistantEntryId(),
-                    dispatching.callIndex(),
-                    dispatching.call(),
-                    dispatching.binding(),
-                    ToolInvocationStatus.RUNNING,
-                    1,
-                    ToolApproval.notRequired(),
-                    null,
-                    null,
-                    T2,
-                    T2,
-                    null)));
+    ToolInvocation waiting = waitingInput();
+    ToolInvocation running =
+        invocation(ToolInvocationStatus.RUNNING, 1, ToolApproval.notRequired(), null, null, null);
+    var error =
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> ToolInvocation.validateTransition(waiting, running));
+    assertEquals(
+        "illegal tool invocation status transition WAITING_INPUT -> RUNNING", error.getMessage());
   }
 
   /** 回答结果必须精确对应被回答的 ToolCall（与执行成功同一约束）。 */

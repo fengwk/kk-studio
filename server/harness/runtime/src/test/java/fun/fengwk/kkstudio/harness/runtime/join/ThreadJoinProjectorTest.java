@@ -1289,6 +1289,8 @@ class ThreadJoinProjectorTest {
                       new TurnEndPayload(turnStart1, TurnEndOutcome.COMPLETED, false, null),
                       T0));
 
+          var child = tx.threads().lock(childThreadId).orElseThrow();
+          tx.threads().update(child.advanceHead(turnEnd1, T0));
           seedAppliedCommand(tx, childThreadId, 1L, "task 1", turnStart1);
           return null;
         });
@@ -1333,12 +1335,16 @@ class ThreadJoinProjectorTest {
                       new TurnEndPayload(turnStart2, TurnEndOutcome.COMPLETED, false, null),
                       T2));
 
+          var child = tx.threads().lock(childThreadId).orElseThrow();
+          assertEquals(turnEnd1, child.headEntryId());
+          tx.threads().update(child.advanceHead(turnEnd2, T2));
           seedAppliedCommand(tx, childThreadId, 2L, "task 2", turnStart2);
           return null;
         });
 
     store.transaction(
         tx -> {
+          assertEquals(turnEnd2, tx.threads().find(childThreadId).orElseThrow().headEntryId());
           Optional<ThreadJoinReceipt> projected = ThreadJoinProjector.INSTANCE.project(tx, join1);
           assertTrue(projected.isPresent());
           assertEquals("first answer", projected.get().report());
