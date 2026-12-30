@@ -15,6 +15,7 @@ type viewRecord struct {
 	bindingReleased       bool
 	bindingReleasePending bool
 	accessRevoking        bool
+	revokedFromEpoch      int64
 	pendingEventNode      string
 	pendingConnection     string
 	eventNode             string
@@ -39,7 +40,10 @@ type viewRecord struct {
 	nativeCloseCancel     context.CancelCauseFunc
 	sessionGeneration     uint64
 
-	directoryPersistenceFailed bool
+	// Cleanup progress is serialized by the view key lock.
+	closeAuthorized   bool
+	nativeClosed      bool
+	recoveryConfirmed bool
 }
 
 type activeIdeStream struct {

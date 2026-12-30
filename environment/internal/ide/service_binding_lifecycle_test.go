@@ -144,7 +144,7 @@ func TestReleaseConnectionCancelsNativeCloseWithoutViewLock(t *testing.T) {
 		unlock()
 		t.Fatal("release did not cancel the registered native-close wait")
 	}
-	if _, err := f.service.requestNativeClose(context.Background(), view, opened.GetBindingEpoch(), false); err == nil {
+	if _, err := f.service.requestNativeClose(context.Background(), view, opened.GetBindingEpoch()); err == nil {
 		unlock()
 		t.Fatal("released binding registered a new native-close wait")
 	}
