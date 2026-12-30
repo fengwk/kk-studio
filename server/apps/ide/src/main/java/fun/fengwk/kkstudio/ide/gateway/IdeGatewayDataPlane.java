@@ -409,17 +409,19 @@ public class IdeGatewayDataPlane {
               command -> Thread.ofVirtual().start(command))
           .get(IdeGatewayConstants.DEFAULT_REQUEST_TIMEOUT.toSeconds(), TimeUnit.SECONDS);
     } catch (Exception error) {
-      if (error instanceof InterruptedException) {
-        Thread.currentThread().interrupt();
-      }
       log.info(
           "local tunnel response headers failed; phase=LOCAL_TUNNEL_RESPONSE_HEADERS;"
               + " environmentId={}; viewId={}; exception={}",
           environmentId,
           viewId,
           error.getClass().getSimpleName());
-      if (!response.isCommitted()) {
+      try {
         IdeDataHeaderPolicy.sendError(response, HttpServletResponse.SC_BAD_GATEWAY);
+      } finally {
+        // Mux 写入错误响应时可能等待前一块发送完毕，不能提前恢复中断。
+        if (error instanceof InterruptedException) {
+          Thread.currentThread().interrupt();
+        }
       }
       return null;
     }

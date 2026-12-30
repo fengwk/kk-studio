@@ -53,6 +53,9 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.FilterOutputStream;
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.lang.reflect.Proxy;
@@ -76,6 +79,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -1376,8 +1380,9 @@ class IdeGatewayDataPlaneTest {
     verify(res).sendError(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
   }
 
-  @Test
-  void interruptedHeaderWaitClosesExchangeAndStopsPump() throws Exception {
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void interruptedHeaderWaitClosesExchangeAndStopsPump(boolean mux) throws Exception {
     var tunnel = mock(EnvironmentIdeStream.class);
     var plane = localPlane(tunnel, origins);
     var req = browserRequest();
@@ -1419,11 +1424,38 @@ class IdeGatewayDataPlaneTest {
             })
         .when(exchange)
         .close();
-    var res = mock(HttpServletResponse.class);
+    var frame = new ByteArrayOutputStream();
+    var writingPayload = new CountDownLatch(1);
+    var lengthSent = new CountDownLatch(1);
+    var output =
+        new FilterOutputStream(frame) {
+          @Override
+          public void write(byte[] bytes, int offset, int length) throws IOException {
+            // MuxSession.write 在上一块（帧长）仍待发送时可中断地等待。
+            if (frame.size() == Integer.BYTES) {
+              writingPayload.countDown();
+              try {
+                assertTrue(lengthSent.await(5, TimeUnit.SECONDS));
+              } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new InterruptedIOException("interrupted while sending Mux response");
+              }
+            }
+            out.write(bytes, offset, length);
+          }
+        };
+    HttpServletResponse res =
+        mux
+            ? new IdeMuxHttpServletResponse(new DataOutputStream(output))
+            : mock(HttpServletResponse.class);
     var result =
         new FutureTask<Boolean>(
             () -> {
-              plane.handleBrowserTraffic(ENV, VIEW, "/upload", req, res);
+              if (mux) {
+                plane.handleInternalDataPlane(ENV, VIEW, "/upload", req, res);
+              } else {
+                plane.handleBrowserTraffic(ENV, VIEW, "/upload", req, res);
+              }
               assertFalse(pump.getNow(Thread.currentThread()).isAlive());
               return Thread.currentThread().isInterrupted();
             });
@@ -1432,13 +1464,24 @@ class IdeGatewayDataPlaneTest {
       pump.get(5, TimeUnit.SECONDS);
       Thread reader = reading.get(5, TimeUnit.SECONDS);
       caller.interrupt();
+      if (mux) {
+        assertTrue(writingPayload.await(5, TimeUnit.SECONDS));
+        lengthSent.countDown();
+      }
       boolean interrupted = result.get(5, TimeUnit.SECONDS);
-      verify(res).sendError(502);
+      if (mux) {
+        var wire = new DataInputStream(new ByteArrayInputStream(frame.toByteArray()));
+        assertEquals(502, IdeMuxHttpProtocol.readResponse(wire).status());
+        assertEquals(-1, wire.read());
+      } else {
+        verify(res).sendError(502);
+      }
       verify(exchange).close();
       verify(input).close();
       assertTrue(reader.join(Duration.ofSeconds(5)));
       assertTrue(interrupted);
     } finally {
+      lengthSent.countDown();
       release.complete(null);
       closed.complete(null);
       caller.interrupt();
