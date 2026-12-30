@@ -22,7 +22,7 @@ import (
 func TestCompiledSpaceShowUsesRevocableExecutionIPC(t *testing.T) {
 	binary := buildCLIForTest(t)
 	registry := new(executionipc.Registry)
-	identity := executionipc.Identity{ExecutionID: "execution-1", ControlID: "turn-1", CWD: t.TempDir()}
+	identity := executionipc.Identity{ExecutionID: 9007199254740993, ControlID: 9007199254740994, CWD: t.TempDir()}
 	handle, revoke, err := registry.Issue(t.Context(), identity)
 	if err != nil {
 		t.Fatal(err)
@@ -33,7 +33,7 @@ func TestCompiledSpaceShowUsesRevocableExecutionIPC(t *testing.T) {
 		if got != identity || request.Operation != executionipc.SpaceShow || len(request.Args) != 0 {
 			t.Errorf("unexpected scoped call identity=%#v request=%#v", got, request)
 		}
-		return json.RawMessage(`[{"id":"local","name":"Local"}]`), nil
+		return json.RawMessage(`[{"id":"9007199254740995","name":"Local"}]`), nil
 	}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -56,7 +56,7 @@ func TestCompiledSpaceShowUsesRevocableExecutionIPC(t *testing.T) {
 	if err != nil {
 		t.Fatalf("compiled kk-cli space show failed: %v, output=%q", err, output)
 	}
-	if string(output) != "[{\"id\":\"local\",\"name\":\"Local\"}]\n" || len(stderr) != 0 {
+	if string(output) != "[{\"id\":\"9007199254740995\",\"name\":\"Local\"}]\n" || len(stderr) != 0 {
 		t.Fatalf("compiled kk-cli output = %q", output)
 	}
 	if calls.Load() != 1 {
@@ -98,14 +98,14 @@ func TestCompiledSpaceShowUsesRevocableExecutionIPC(t *testing.T) {
 func TestCompiledEnvExecAndCopyPreserveUnavailable(t *testing.T) {
 	binary := buildCLIForTest(t)
 	registry := new(executionipc.Registry)
-	identity := executionipc.Identity{ExecutionID: "execution-unavailable", ControlID: "turn-unavailable", CWD: t.TempDir()}
+	identity := executionipc.Identity{ExecutionID: 9007199254740993, ControlID: 9007199254740994, CWD: t.TempDir()}
 	handle, _, err := registry.Issue(t.Context(), identity)
 	if err != nil {
 		t.Fatal(err)
 	}
 	const (
-		localID  = "333"
-		targetID = "444"
+		localID  int64 = 333
+		targetID       = "444"
 	)
 	target := json.RawMessage(`{"target":{"environmentId":"` + targetID + `","daemonInstanceId":"daemon-instance","publicKey":"peer-key","p2p":{"stunUrls":["stun:example.invalid"],"daemonUdpPort":3478}}}`)
 	copyRuntime := &unavailableCopyRuntime{target: json.RawMessage(`{"write":{"environmentId":"` + targetID + `","daemonInstanceId":"daemon-instance","publicKey":"peer-key","p2p":{"stunUrls":["stun:example.invalid"],"daemonUdpPort":3478}}}`)}

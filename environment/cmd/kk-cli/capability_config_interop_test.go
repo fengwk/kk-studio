@@ -45,8 +45,8 @@ func TestCapabilityConfigInteropPeer(t *testing.T) {
 	if err := native.EnsurePrivateDirectory(dataDir); err != nil {
 		t.Fatal(err)
 	}
-	const environmentID = "11111111-1111-1111-1111-111111111111"
-	initial, err := config.LoadCardConfig(dataDir, distribution, environmentID, "https://studio.example", "studio-test-key")
+	const environmentID int64 = 9108 // EnvironmentDaemonServerTestSupport.ENVIRONMENT_ID
+	initial, err := config.LoadCardConfig(dataDir, distribution, environmentID, e2eDeploymentID, "https://studio.example", "studio-test-key")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +128,7 @@ func TestCapabilityConfigInteropPeer(t *testing.T) {
 			t.Fatal(err)
 		}
 		if envelope.GetEnvironmentId() != environmentID {
-			t.Fatalf("unexpected environment id: %q", envelope.GetEnvironmentId())
+			t.Fatalf("unexpected environment id: %d", envelope.GetEnvironmentId())
 		}
 		switch envelope.GetMessageType() {
 		case protocol.MessageType_CAPABILITY_CONFIG:
@@ -221,7 +221,7 @@ func TestCapabilityConfigMCPServer(t *testing.T) {
 	}
 }
 
-func startInteropCapabilityHost(t *testing.T, ctx context.Context, host *capability.Host, environmentID string) (*mux.Stream, func()) {
+func startInteropCapabilityHost(t *testing.T, ctx context.Context, host *capability.Host, environmentID int64) (*mux.Stream, func()) {
 	t.Helper()
 	studioConn, daemonConn := net.Pipe()
 	studioSession, err := mux.Dial(ctx, studioConn, mux.Config{})

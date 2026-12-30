@@ -23,7 +23,7 @@ func TestFoundationConfigurationRestartRestoresProxyWithoutCapabilitySettings(t 
 	if err := native.EnsurePrivateDirectory(dataDir); err != nil {
 		t.Fatal(err)
 	}
-	initial, err := config.LoadCardConfig(dataDir, distribution, e2eEnvironmentID, origin, key)
+	initial, err := config.LoadCardConfig(dataDir, distribution, e2eEnvironmentID, e2eDeploymentID, origin, key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func TestFoundationConfigurationRestartRestoresProxyWithoutCapabilitySettings(t 
 	if strings.Contains(string(cached), "mcp") || strings.Contains(string(cached), "lsp") || strings.Contains(string(cached), "localAgent") {
 		t.Fatalf("capability settings were persisted: %s", cached)
 	}
-	reloaded, err := config.LoadCardConfig(dataDir, distribution, e2eEnvironmentID, origin, key)
+	reloaded, err := config.LoadCardConfig(dataDir, distribution, e2eEnvironmentID, e2eDeploymentID, origin, key)
 	if err != nil {
 		t.Fatal(err)
 	}

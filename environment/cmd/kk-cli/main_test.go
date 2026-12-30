@@ -24,14 +24,14 @@ func TestBindDoesNotExposeCredentials(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	const code, token = "sensitive-bind-code", "sensitive-test-credential"
-	const id = "123e4567-e89b-12d3-a456-426614174000"
+
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]string
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body["bindCode"] != code || r.URL.RawQuery != "" {
 			t.Error("binding code must be sent only in the JSON body")
 		}
 		_ = json.NewEncoder(w).Encode(map[string]string{
-			"environmentId": id, "environmentName": "Worker", "daemonToken": token,
+			"deploymentId": e2eDeploymentID, "environmentId": e2eEnvironmentNumber, "environmentName": "Worker", "daemonToken": token,
 			"studioPublicKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
 		})
 	}))
@@ -52,14 +52,14 @@ func TestBindDoesNotExposeCredentials(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	readCode := func() (string, error) { return readBindingCode(ctx, input, &stderr) }
-	args := []string{"daemon", "bind", "--studio", server.URL, "--env", id}
+	args := []string{"daemon", "bind", "--studio", server.URL, "--env", e2eSelector}
 	if err := run(ctx, args, &stdout, readCode); err != nil {
 		t.Fatal(err)
 	}
 	if stdout.String() != "Environment card bound.\n" || stderr.Len() != 0 {
 		t.Fatal("bind should print only a success message when stdin is a pipe")
 	}
-	for _, operands := range [][]string{{"--studio", server.URL + "/?" + token, "--env", id}, {"--" + code}, {"--env", token, "--studio", server.URL}} {
+	for _, operands := range [][]string{{"--studio", server.URL + "/?" + token, "--env", e2eSelector}, {"--" + code}, {"--env", e2eDeploymentID + ".01", "--studio", server.URL}, {"--env", token, "--studio", server.URL}} {
 		err := run(ctx, append([]string{"daemon", "bind"}, operands...), &stdout, func() (string, error) {
 			t.Fatal("invalid arguments must be rejected before reading the binding code")
 			return "", nil
@@ -74,7 +74,7 @@ func TestBindDoesNotExposeCredentials(t *testing.T) {
 // and prints only the handler result.
 func TestExecutionCommands(t *testing.T) {
 	registry := new(executionipc.Registry)
-	id := executionipc.Identity{ExecutionID: "execution", ControlID: "turn", CWD: t.TempDir()}
+	id := executionipc.Identity{ExecutionID: 9007199254740993, ControlID: 9007199254740994, CWD: t.TempDir()}
 	handle, _, err := registry.Issue(t.Context(), id)
 	if err != nil {
 		t.Fatal(err)

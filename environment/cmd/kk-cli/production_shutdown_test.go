@@ -19,7 +19,7 @@ func TestProductionShutdownReleasesDirectoryLockAfterProcessSupervision(t *testi
 		t.Fatal(err)
 	}
 	cardRoot := filepath.Join(home, ".kk-studio", "environments")
-	directory := filepath.Join(cardRoot, "123e4567-e89b-42d3-a456-426614174000")
+	directory := filepath.Join(cardRoot, e2eSelector)
 	store, err := card.NewStoreAt(cardRoot)
 	if err != nil {
 		t.Fatal(err)

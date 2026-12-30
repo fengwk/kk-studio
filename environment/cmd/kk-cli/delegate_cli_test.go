@@ -18,7 +18,7 @@ func TestDelegateExecutionContract(t *testing.T) {
 	const key = "11111111-1111-4111-8111-111111111111"
 	const rejected = `{"code":"HEAD_CHANGED","outcome":"NOT_STARTED","message":"Read status again.","details":{"head":"9007199254740993"}}`
 	registry := new(executionipc.Registry)
-	identity := executionipc.Identity{ExecutionID: "trusted-execution", ControlID: "trusted-control", CWD: t.TempDir()}
+	identity := executionipc.Identity{ExecutionID: 9007199254740993, ControlID: 9007199254740994, CWD: t.TempDir()}
 	handle, revoke, err := registry.Issue(t.Context(), identity)
 	if err != nil {
 		t.Fatal(err)

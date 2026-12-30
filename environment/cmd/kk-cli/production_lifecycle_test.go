@@ -31,14 +31,14 @@ func installLifecycleCard(home string) error {
 func installLifecycleCardAt(home, origin string, publicKey []byte) error {
 	root := filepath.Join(home, ".kk-studio")
 	cards := filepath.Join(root, "environments")
-	directory := filepath.Join(cards, e2eEnvironmentID)
+	directory := filepath.Join(cards, e2eSelector)
 	for _, path := range []string{root, cards, directory} {
 		if err := native.EnsurePrivateDirectory(path); err != nil {
 			return err
 		}
 	}
 	metadata, err := json.Marshal(card.Metadata{
-		StudioOrigin: origin, EnvironmentID: e2eEnvironmentID,
+		StudioOrigin: origin, EnvironmentID: e2eEnvironmentID, DeploymentID: e2eDeploymentID,
 		EnvironmentName: "Lifecycle", StudioPublicKey: base64.StdEncoding.EncodeToString(publicKey),
 	})
 	if err != nil {
@@ -61,11 +61,11 @@ func TestProductionRuntimeProcessLifecycle(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	const environmentID = e2eEnvironmentID
+
 	dialed := make(chan struct{})
 	firstDial := sync.OnceFunc(func() { close(dialed) })
 	studio := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/ws/daemon" && r.URL.Query().Get("environmentId") == environmentID {
+		if r.URL.Path == "/ws/daemon" && r.URL.Query().Get("environmentId") == e2eEnvironmentNumber {
 			firstDial()
 		}
 		w.WriteHeader(http.StatusServiceUnavailable)
@@ -75,7 +75,7 @@ func TestProductionRuntimeProcessLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	cardRoot := filepath.Join(home, ".kk-studio", "environments")
-	dataDir := filepath.Join(cardRoot, environmentID)
+	dataDir := filepath.Join(cardRoot, e2eSelector)
 
 	for _, tc := range []struct {
 		name string
@@ -85,7 +85,7 @@ func TestProductionRuntimeProcessLifecycle(t *testing.T) {
 		{"version", []string{"--version"}, "kk-cli " + config.DaemonVersion},
 		{"help", []string{"--help"}, "Usage:"},
 		{"daemon-check-name", []string{"daemon", "check", "Lifecycle", "--card-root", cardRoot}, ""},
-		{"daemon-check-uuid", []string{"daemon", "check", environmentID, "--card-root", cardRoot}, ""},
+		{"daemon-check-selector", []string{"daemon", "check", e2eSelector, "--card-root", cardRoot}, ""},
 	} {
 		output, err := exec.Command(binary, tc.args...).CombinedOutput()
 		if err != nil {
@@ -96,7 +96,7 @@ func TestProductionRuntimeProcessLifecycle(t *testing.T) {
 		}
 	}
 
-	for _, selector := range []string{"missing-lifecycle-card", "323e4567-e89b-42d3-a456-426614174003"} {
+	for _, selector := range []string{"missing-lifecycle-card", "323e4567-e89b-42d3-a456-426614174003." + e2eEnvironmentNumber} {
 		missing := exec.Command(binary, "daemon", "check", selector, "--card-root", cardRoot)
 		var stderr bytes.Buffer
 		missing.Stderr = &stderr
@@ -139,14 +139,14 @@ func TestProductionRuntimeProcessLifecycle(t *testing.T) {
 	if info, err := os.Stat(filepath.Join(dataDir, "temp-manifest")); err != nil || !info.IsDir() {
 		t.Fatalf("Temp manifest directory = %v, err=%v", info, err)
 	}
-	if output, err := exec.Command(binary, "daemon", "check", environmentID, "--card-root", cardRoot).CombinedOutput(); err != nil {
+	if output, err := exec.Command(binary, "daemon", "check", e2eSelector, "--card-root", cardRoot).CombinedOutput(); err != nil {
 		t.Fatalf("check failed on a running daemon: %v, output=%q", err, output)
 	}
 	if info, err := os.Stat(dataDir); err != nil || info.Mode().Perm() != 0o700 {
 		t.Fatalf("private card data directory mode = %v, err=%v", info, err)
 	}
 
-	second := exec.Command(binary, "daemon", "start", environmentID, "--card-root", cardRoot, "--runtime-dir", filepath.Dir(binary))
+	second := exec.Command(binary, "daemon", "start", e2eSelector, "--card-root", cardRoot, "--runtime-dir", filepath.Dir(binary))
 	var secondStderr bytes.Buffer
 	second.Stderr = &secondStderr
 	err := second.Run()

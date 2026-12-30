@@ -46,7 +46,7 @@ func checkDaemon(store card.Store, selector string) error {
 }
 
 func loadCardConfig(metadata card.Metadata, dataDir, distribution string) (config.DaemonConfig, error) {
-	return config.LoadCardConfig(dataDir, distribution, metadata.EnvironmentID, metadata.StudioOrigin, metadata.StudioPublicKey)
+	return config.LoadCardConfig(dataDir, distribution, metadata.EnvironmentID, metadata.DeploymentID, metadata.StudioOrigin, metadata.StudioPublicKey)
 }
 
 func startDaemon(ctx context.Context, store card.Store, selector, distribution string) error {
