@@ -192,7 +192,7 @@ public class ChatSpaceSchedules {
     String zone = patch.timeZone() == null ? snapshot.timeZone() : patch.timeZone();
     Instant nextTime = ChatSpaceScheduleRules.next(trigger, zone, repository.now());
 
-    // Like dispatch, lock membership, assets/shares and any placement before the schedule row.
+    // Like dispatch, lock membership, personal assets and any placement before the schedule row.
     Long requestedSpace =
         patch.target() != null
             ? patch.target().spaceId()

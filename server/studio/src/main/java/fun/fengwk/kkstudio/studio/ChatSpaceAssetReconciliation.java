@@ -35,8 +35,6 @@ final class ChatSpaceAssetReconciliation implements SmartLifecycle {
   private final JdbcClient jdbc;
   private final SpaceDirectoryInputs assets;
   private final ChatSpaceRevocations revocations;
-  private long agentCursor;
-  private long environmentCursor;
   private long scheduleCursor;
 
   @Bean(destroyMethod = "shutdown")
@@ -88,14 +86,8 @@ final class ChatSpaceAssetReconciliation implements SmartLifecycle {
 
   private record Dependency(long id, long agentId, long environmentId) {}
 
-  // Independent keyset pages wrap so unchanged live dependencies cannot starve later IDs.
+  // Only enabled schedules are Studio dependencies; direct shares belong to Platform.
   synchronized void sweep() {
-    List<Long> agents =
-        shared("select distinct agent_id from space_agent where agent_id > :cursor", agentCursor);
-    List<Long> environments =
-        shared(
-            "select distinct environment_id from space_environment where environment_id > :cursor",
-            environmentCursor);
     List<Dependency> schedules =
         jdbc.sql(
                 """
@@ -107,25 +99,15 @@ final class ChatSpaceAssetReconciliation implements SmartLifecycle {
             .param("size", PAGE)
             .query(Dependency.class)
             .list();
-    agentCursor = agents.size() == PAGE ? agents.getLast() : 0;
-    environmentCursor = environments.size() == PAGE ? environments.getLast() : 0;
     scheduleCursor = schedules.size() == PAGE ? schedules.getLast().id() : 0;
-    Set<Long> agentIds = new HashSet<>(agents);
-    Set<Long> environmentIds = new HashSet<>(environments);
+    Set<Long> agentIds = new HashSet<>();
+    Set<Long> environmentIds = new HashSet<>();
     for (Dependency schedule : schedules) {
       agentIds.add(schedule.agentId());
       environmentIds.add(schedule.environmentId());
     }
     reconcile(AssetType.AGENT, agentIds);
     reconcile(AssetType.ENVIRONMENT, environmentIds);
-  }
-
-  private List<Long> shared(String sql, long cursor) {
-    return jdbc.sql(sql + " order by 1 limit :size")
-        .param("cursor", cursor)
-        .param("size", PAGE)
-        .query(Long.class)
-        .list();
   }
 
   private void reconcile(AssetType type, Set<Long> ids) {

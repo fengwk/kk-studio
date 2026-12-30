@@ -706,7 +706,10 @@ public class ChatSpaceScheduleDispatcher {
         status -> {
           if (claim != null
               && !applyTickAction(
-                  tickAction(acceptsTickWithoutGrant(schedule, scheduledAt), false, false),
+                  tickAction(
+                      acceptsTick(schedule, scheduledAt, currentEnvironment(schedule), true),
+                      false,
+                      false),
                   schedule,
                   occurrence,
                   scheduledAt,
@@ -781,7 +784,7 @@ public class ChatSpaceScheduleDispatcher {
     return tickAction(acceptsTick(schedule, occurrence, environment, false), false, expired);
   }
 
-  private boolean acceptsTickWithoutGrant(ScheduleDefinition schedule, Instant occurrence) {
+  private @Nullable Long currentEnvironment(ScheduleDefinition schedule) {
     Long environmentId = schedule.target().environmentId();
     if (schedule.target().type() != ScheduleTargetType.NEW_SESSION) {
       environmentId =
@@ -792,8 +795,7 @@ public class ChatSpaceScheduleDispatcher {
               .map(SpaceRelations.Placement::environmentId)
               .orElse(null);
     }
-    // Without a grant (or after rollback), acquire account locks before the space lock.
-    return acceptsTick(schedule, occurrence, environmentId, true);
+    return environmentId;
   }
 
   private boolean acceptsTick(
@@ -816,20 +818,30 @@ public class ChatSpaceScheduleDispatcher {
       return recordFailure(schedule, actor, occurrence, scheduledAt, rejected, claim);
     }
     // A failed lock/submit may have rolled back its transaction. Do not reuse those locks.
-    writes.executeWithoutResult(
-        status -> {
-          var action =
-              tickAction(
-                  acceptsTickWithoutGrant(schedule, scheduledAt), authorizationLost, expired);
-          if (action == TickAction.RECORD_EXPIRED || action == TickAction.SUBMIT) {
-            throw rejected;
-          }
-          applyTickAction(action, schedule, occurrence, scheduledAt, claim);
-        });
+    var result =
+        writes.execute(
+            status -> {
+              Long environment = currentEnvironment(schedule);
+              boolean accepts = acceptsTick(schedule, scheduledAt, environment, true);
+              boolean lost =
+                  accepts
+                      && authorizationLost
+                      && !targets.stillAuthorized(
+                          actor, schedule.chatSpaceId(), schedule.agentId(), environment);
+              var action = tickAction(accepts, lost, expired);
+              if (action == TickAction.SUBMIT && claim != null) {
+                return recordFailure(schedule, actor, occurrence, scheduledAt, rejected, claim);
+              }
+              if (action == TickAction.RECORD_EXPIRED || action == TickAction.SUBMIT) {
+                throw rejected;
+              }
+              applyTickAction(action, schedule, occurrence, scheduledAt, claim);
+              return null;
+            });
     if (claim == null) {
       throw rejected;
     }
-    return null;
+    return result;
   }
 
   private boolean applyTickAction(

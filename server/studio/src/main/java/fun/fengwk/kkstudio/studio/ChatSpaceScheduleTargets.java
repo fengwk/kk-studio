@@ -7,11 +7,13 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.DaemonWorkdirSyntax;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization.Grant;
@@ -36,6 +38,8 @@ class ChatSpaceScheduleTargets {
   private final SpaceAccess access;
   private final AgentRuntimeReader agentRuntimes;
   private final HarnessRuntime harness;
+  private final AgentAccessQuery agents;
+  private final EnvironmentAccessQuery environments;
 
   ChatSpaceScheduleTargets(
       HarnessTurnAuthorization authorization,
@@ -44,7 +48,11 @@ class ChatSpaceScheduleTargets {
       SpaceRelations relations,
       SpaceAccess access,
       AgentRuntimeReader agentRuntimes,
-      HarnessRuntime harness) {
+      HarnessRuntime harness,
+      AgentAccessQuery agents,
+      EnvironmentAccessQuery environments) {
+    this.agents = agents;
+    this.environments = environments;
     this.authorization = authorization;
     this.sessions = sessions;
     this.placements = placements;
@@ -52,6 +60,14 @@ class ChatSpaceScheduleTargets {
     this.access = access;
     this.agentRuntimes = agentRuntimes;
     this.harness = harness;
+  }
+
+  /** After a failed attempt, only loss of membership or personal assets warrants suspension. */
+  boolean stillAuthorized(Long actor, Long spaceId, Long agentId, @Nullable Long environmentId) {
+    return environmentId != null
+        && relations.lockMembership(spaceId, actor, false)
+        && actor.equals(agents.activeOwners(List.of(agentId)).get(agentId))
+        && actor.equals(environments.activeOwners(List.of(environmentId)).get(environmentId));
   }
 
   private static void requireOwned(Long actor, Long agentOwner, Long environmentOwner) {
