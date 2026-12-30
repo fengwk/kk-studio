@@ -829,7 +829,7 @@ class AnthropicStreamAccumulatorTest {
   }
 
   @Test
-  void handlesThinkingWithoutSignatureOrRedactedWithoutDataDisablesReplay() {
+  void handlesThinkingWithoutSignature() {
     AnthropicStreamAccumulator accumulator =
         new AnthropicStreamAccumulator(request, descriptor, bridge);
 
@@ -842,11 +842,6 @@ class AnthropicStreamAccumulatorTest {
     accumulator.handleEvent("content_block_stop", "{\"type\":\"content_block_stop\",\"index\":0}");
 
     accumulator.handleEvent(
-        "content_block_start",
-        "{\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"redacted_thinking\",\"data\":\"\"}}");
-    accumulator.handleEvent("content_block_stop", "{\"type\":\"content_block_stop\",\"index\":1}");
-
-    accumulator.handleEvent(
         "message_delta",
         "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":2}}");
     accumulator.handleEvent("message_stop", "{\"type\":\"message_stop\"}");
@@ -854,9 +849,31 @@ class AnthropicStreamAccumulatorTest {
     ProviderCompletion completion = accumulator.finish();
     assertEquals("some thought", completion.response().thinking());
     assertInstanceOf(ProviderThinkingBlock.class, completion.response().blocks().get(0));
-    assertInstanceOf(ProviderRedactedThinkingBlock.class, completion.response().blocks().get(1));
-    assertEquals(
-        "", ((ProviderRedactedThinkingBlock) completion.response().blocks().get(1)).data());
+    assertEquals(1, completion.response().blocks().size());
+  }
+
+  @Test
+  void rejectsBlankTypeAndMissingNullOrBlankRedactedData() {
+    for (String block :
+        List.of(
+            "{\"type\":\" \"}",
+            "{\"type\":\"redacted_thinking\"}",
+            "{\"type\":\"redacted_thinking\",\"data\":null}",
+            "{\"type\":\"redacted_thinking\",\"data\":\" \"}")) {
+      var accumulator = new AnthropicStreamAccumulator(request, descriptor, bridge);
+      accumulator.handleEvent(
+          "message_start", "{\"type\":\"message_start\",\"message\":{\"usage\":{}}}");
+      var error =
+          assertThrows(
+              ProviderException.class,
+              () ->
+                  accumulator.handleEvent(
+                      "content_block_start",
+                      "{\"type\":\"content_block_start\",\"index\":0,\"content_block\":"
+                          + block
+                          + "}"));
+      assertEquals(ProviderErrorKind.INVALID_RESPONSE, error.kind());
+    }
   }
 
   @Test
@@ -1058,7 +1075,7 @@ class AnthropicStreamAccumulatorTest {
                     "content_block_start",
                     "{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":1}}"));
     assertInvalidResponse(
-        "redacted_thinking data must be string",
+        "redacted_thinking data must be a non-blank string",
         () ->
             startedAccumulator()
                 .handleEvent(

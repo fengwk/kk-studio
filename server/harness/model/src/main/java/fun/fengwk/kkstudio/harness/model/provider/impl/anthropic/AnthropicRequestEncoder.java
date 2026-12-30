@@ -76,12 +76,7 @@ final class AnthropicRequestEncoder {
     root.put("max_tokens", maxTokens);
     root.put("stream", true);
 
-    EffortPlan effort = EffortPlan.resolve(request);
-    AnthropicReasoningEffort.applyReasoningParameters(
-        root, request, effort.topLevelEffort(), effort.messageLevelEffort());
-
     boolean deferredToolLane = requireDeferredToolLane(request);
-    List<String> betaFeatures = resolveBetaFeatures(request, effort, deferredToolLane);
 
     ArrayNode toolsArray =
         AnthropicToolsEncoder.mergeTools(root, request.tools(), deferredToolLane);
@@ -95,6 +90,16 @@ final class AnthropicRequestEncoder {
             request.model().modelId(),
             prefixReuse == null ? -1 : prefixReuse.messageIndex());
     ArrayNode wireMessagesArray = wire.messages();
+    var effectiveHistory =
+        request.messages().subList(wire.historyStart(), request.messages().size());
+    EffortPlan effort =
+        EffortPlan.resolve(request, AnthropicReasoningEffort.firstStoredEffort(effectiveHistory));
+    AnthropicReasoningEffort.applyReasoningParameters(
+        root, request, effort.topLevelEffort(), effort.messageLevelEffort());
+    List<String> betaFeatures =
+        AnthropicReasoningEffort.resolveBetaFeatures(
+            effort.messageLevelThinking(),
+            deferredToolLane || AnthropicReasoningEffort.hasInlineToolChanges(effectiveHistory));
 
     PromptCacheCapabilities cacheCapabilities =
         PromptCacheCapabilities.resolve(
@@ -167,15 +172,6 @@ final class AnthropicRequestEncoder {
     return deferredToolLane;
   }
 
-  /** 声明本轮启用的 beta 能力：消息级 thinking 与 (延迟工具通道或历史内工具变更)。 */
-  private static List<String> resolveBetaFeatures(
-      ProviderRequest request, EffortPlan effort, boolean deferredToolLane) {
-    boolean hasInlineToolChanges =
-        AnthropicReasoningEffort.hasInlineToolChanges(request.messages());
-    return AnthropicReasoningEffort.resolveBetaFeatures(
-        effort.messageLevelThinking(), deferredToolLane || hasInlineToolChanges);
-  }
-
   /** 本轮的推理等级决策：是否按消息级别编码、顶层等级与声明历史中的首个等级。 */
   private record EffortPlan(
       String currentEffort,
@@ -183,10 +179,9 @@ final class AnthropicRequestEncoder {
       boolean messageLevelEffort,
       String topLevelEffort) {
 
-    static EffortPlan resolve(ProviderRequest request) {
+    static EffortPlan resolve(ProviderRequest request, String firstStoredEffort) {
       String currentEffort = request.variant().reasoningEffort();
       boolean currentEffortOff = request.variant().reasoningOff();
-      String firstStoredEffort = AnthropicReasoningEffort.firstStoredEffort(request.messages());
       boolean messageLevelThinking =
           request.model().reasoning() && request.model().messageLevelEffort() && !currentEffortOff;
       boolean messageLevelEffort =

@@ -50,7 +50,7 @@ final class OpenAiResponsesReasoningText {
     return content.isBlank() ? "" : content;
   }
 
-  private static String readBlocks(JsonNode blocks, String type) {
+  static String readBlocks(JsonNode blocks, String type) {
     if (blocks == null) {
       return "";
     }
