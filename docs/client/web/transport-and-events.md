@@ -20,7 +20,7 @@ flowchart TD
 ## HTTP 请求器、生成契约与服务归属
 
 - **统一请求封装**：[`shared/api/client.ts`](../../../client/web/src/shared/api/client.ts) 统一处理请求超时（默认 **60 秒**）、`Accept-Language` 语言头与幂等键，并把服务端 RFC 9457 错误响应转为结构化 `ApiError{status, code, reason, detail, errors}`；收到 `401 NOT_AUTHENTICATED` 时自动弹出锁屏重登。
-- **成功响应**：要求数据的路由收到空正文、JSON `null`、204 或 205 时报告 `empty_response`。空数组是有效列表，文本和文件允许零字节。无正文路由按生成契约处理；保存技能仓库时空选集表示删除，允许返回 204。
+- **成功响应**：要求数据的路由收到空正文、JSON `null`、204 或 205 时报告 `empty_response`。空数组是有效列表，文本和文件允许零字节。无正文路由按生成契约处理；例如删除工作台标签成功返回 204。
 - **请求失败**：超时会中止浏览器请求并报告 `timeout`，不代表 Server 一定没有提交。共享的拒绝判定把 `401`、`408`、`429` 以外的 4xx 认作明确拒绝。对结果未知的写入，由业务页面决定如何核对或用原幂等键重试，不由请求器自动重发。
 - **生成契约**：改 HTTP 路由或数据传输对象（DTO）时，沿 [TypeScript 契约生成器](../../../server/web/src/test/java/fun/fengwk/kkstudio/web/generated/TsContractGenerator.java)查服务端定义；二进制消息查 [Protobuf 源文件](../../../server/platform/daemon-server/src/main/protocol)。用[生成脚本](../../../scripts/dev/verify/generated-contracts/write.sh)更新客户端，不直接修改 `contracts.ts` 或生成的协议模块。
 - **平台与业务服务分层**：[`shared/api/`](../../../client/web/src/shared/api) 只放平台通用服务（Agent、Harness、交互、任务、资源读写、技能库、系统上下文与会话过期）。空间、环境、IDE、配置同步与系统设置请求各自留在所属 Feature。时间格式化、IndexedDB 与错误文案映射集中在 [`shared/lib/`](../../../client/web/src/shared/lib)。
@@ -40,8 +40,8 @@ flowchart TD
 
 同一资源只向 Server 订阅一次。第一个使用者先登记监听器再发起订阅，最后一个使用者离开才取消。因此关闭一个分支窗格不会让另一格中的同一分支停止更新。
 
-- **指定资源**：`thread`、`thread-tree`、`chat-space`、`chat-space-tree` 和 `chat-space-trash` 按类型与规范的正 int64 十进制字符串区分。UUID 用于目录订阅身份及 IDE 视图、绑定申请等非业务身份，不用作业务资源编号。
-- **全局提示**：`actor-threads`、`interactions`、`environments` 和 `chat-spaces` 通知列表变化，由使用者重新读取数据。
+- **指定资源**：`thread`、`thread-tree`、`chat-space` 和 `chat-space-tree` 按类型与规范的正 int64 十进制字符串区分。UUID 用于目录订阅身份及 IDE 视图、绑定申请等非业务身份，不用作业务资源编号。
+- **全局提示**：`actor-threads`、`interactions`、`environments` 和 `chat-spaces` 通知列表变化，由使用者重新读取数据。`workbench-tabs`、`assets`、`schedules` 同样不带资源 ID，`changed` 只作空提示。工作台分别重读标签列表、使账号和各空间缓存中的资产查询失效、使本人的定时任务查询失效。通知不携带布局补丁或新的授权，见[事件解析测试](../../../client/web/src/platform/app-events/__tests__/protocol.test.ts)。
 
 ### 出错时影响哪些窗格
 
@@ -61,7 +61,7 @@ flowchart TD
 | --- | --- |
 | 空间目录 | 每次订阅使用新的 `subscriptionId`，不发送目录版本或游标。基线失败可手动重试订阅 |
 | 对话分支与执行树 | 分支用 `afterEntryId` 指明已读位置，分支与执行树都可在事件流上请求刷新快照。执行树用 `afterTreeCursor` 衔接增量，该游标不适用于空间目录 |
-| 托管 IDE | 用视图身份和已登记的使用意图恢复，不能把重新订阅当成再次开窗 |
+| 托管 IDE | 同一页面断线时核对视图身份与使用意图，不重放已登记的开窗请求；从工作台布局重新创建窗格则登记新视图 |
 
 对话分支的快照、执行树和空间目录的快照或增量超过单帧预算时，Server 只发 `snapshot-ref`，浏览器再通过 HTTP 读取正文。分支通知带 `version` 供判断快照新旧，并带投影指纹 `fingerprint`；同一订阅只按指纹去重（不同投影指纹不同，即使 `version` 相同也会回读），显式 `refresh` 或收到完整分支快照后清除去重记录。两种树不带这两个字段。执行树显式刷新失败时解除恢复标记，保留原树并允许手动重试。帧格式和游标约束见[客户端事件规格](../../server/web/client-events-spec.md)。
 
