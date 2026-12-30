@@ -1,5 +1,9 @@
 package fun.fengwk.kkstudio.platform.environment.dto;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonSetter;
+import com.fasterxml.jackson.annotation.Nulls;
+import com.fasterxml.jackson.annotation.OptBoolean;
 import lombok.Data;
 import org.jspecify.annotations.Nullable;
 
@@ -21,7 +25,12 @@ public class EnvironmentCreateDTO {
   /** 完整 Daemon 配置，可为空对象。 */
   private EnvironmentDefinitionDTO daemonConfig;
 
+  @JsonProperty(isRequired = OptBoolean.FALSE)
+  @JsonSetter(nulls = Nulls.FAIL)
   private List<String> mcpServerIds = List.of();
+
+  @JsonProperty(isRequired = OptBoolean.FALSE)
+  @JsonSetter(nulls = Nulls.FAIL)
   private List<String> skillPackageIds = List.of();
 
   private @Nullable Map<String, SecretUpdate> variables;
