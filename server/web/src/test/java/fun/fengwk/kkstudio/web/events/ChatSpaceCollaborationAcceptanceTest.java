@@ -95,10 +95,10 @@ class ChatSpaceCollaborationAcceptanceTest extends WebPostgresTestSupport {
                 member.browserConfig()));
       }
       if (!process.waitFor(95, TimeUnit.SECONDS)) {
-        fail("browser timed out at " + lastStage(log));
+        fail("browser timed out at " + browserStatus(log));
       }
-      assertEquals(0, process.exitValue(), () -> "browser failed at " + lastStage(log));
-      assertEquals("done", lastStage(log));
+      assertEquals(0, process.exitValue(), () -> "browser failed at " + browserStatus(log));
+      assertEquals("done", browserStatus(log));
     } finally {
       if (process.isAlive()) {
         process.descendants().forEach(ProcessHandle::destroyForcibly);
@@ -127,13 +127,19 @@ class ChatSpaceCollaborationAcceptanceTest extends WebPostgresTestSupport {
     return Path.of(value).toAbsolutePath().normalize();
   }
 
-  private static String lastStage(Path log) {
-    try (var lines = Files.lines(log)) {
-      return lines
-          .filter(line -> line.matches("stage [a-z-]+"))
-          .reduce((first, last) -> last)
-          .orElse("stage startup")
-          .substring(6);
+  private static String browserStatus(Path log) {
+    try {
+      String stage = "startup";
+      String failure = "";
+      for (String line : Files.readAllLines(log)) {
+        if (line.matches("stage [a-z-]+")) {
+          stage = line.substring(6);
+        } else if (line.matches(
+            "failure (Error|TimeoutError|AssertionError|TypeError|SyntaxError) [0-9]+:[0-9]+")) {
+          failure = " (" + line.substring(8) + ")";
+        }
+      }
+      return stage + failure;
     } catch (IOException ignored) {
       return "startup";
     }
