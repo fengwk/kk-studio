@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { isConflictReason } from '@/shared/api/client'
 import { dropDataOnRejection } from '@/shared/api/query-rejection'
@@ -34,8 +34,14 @@ export function SpaceMembersDialog({ space, userId, refreshSpaces, onLeft, close
   const users = useQuery({ queryKey: [...chatSpaceKeys.space(space.id), 'users'], enabled: owner && !archived,
     queryFn: dropDataOnRejection(signal => listChatSpaceUserDirectory(space.id, signal)) })
   const [selection, setSelection] = useState('')
-  const [renaming, setRenaming] = useState(false)
+  const [renameId, setRenameId] = useState<symbol>()
   const [confirm, setConfirm] = useState<{ kind: 'archive' | 'leave' } | { kind: 'remove'; member: ChatSpaceMemberDTO }>()
+  useEffect(() => {
+    if (archived) {
+      setRenameId(undefined)
+      setConfirm(undefined)
+    }
+  }, [archived])
   const change = useSpaceWrite(space.id)
   const candidates = users.data?.filter(user => !members.data?.some(member => member.userId === user.id)) ?? []
   const enabled = members.isSuccess && !members.isFetching && !change.pending
@@ -100,7 +106,7 @@ export function SpaceMembersDialog({ space, userId, refreshSpaces, onLeft, close
       </div>
       {self && <div className="modal-footer chat-space-space-actions">
         {owner && <>
-          <Button variant="secondary" disabled={!enabled || archived} onClick={() => setRenaming(true)}>{t('chatSpace.renameSpace')}</Button>
+          <Button variant="secondary" disabled={!enabled || archived} onClick={() => setRenameId(Symbol())}>{t('chatSpace.renameSpace')}</Button>
           {archived ? <Button variant="secondary" disabled={!enabled}
             onClick={() => void change.run(() => setArchived(false), undefined, chatSpaceKeys.members(space.id))}>{t('chatSpace.restoreSpace')}</Button>
             : !space.defaultForUserId && <Button variant="secondary" disabled={!enabled}
@@ -110,21 +116,22 @@ export function SpaceMembersDialog({ space, userId, refreshSpaces, onLeft, close
           onClick={() => { change.reset(); setConfirm({ kind: 'leave' }) }}>{t('chatSpace.leaveSpace')}</Button>
       </div>}
     </Dialog>
-    {owner && renaming && <SpaceNameDialog initialName={space.title} close={() => setRenaming(false)} save={async title => {
+    {owner && !archived && renameId && <SpaceNameDialog initialName={space.title}
+      close={() => setRenameId(current => current === renameId ? undefined : current)} save={async title => {
       try {
         await renameChatSpace(space.id, { title, expectedVersion: space.version })
       } finally {
         await refreshSpaces()
       }
     }} />}
-    <ConfirmActionModal pending={change.pending} confirmDisabled={!enabled} error={error} onClose={closeConfirm} modal={confirm && canConfirm ? {
+    <ConfirmActionModal pending={change.pending} confirmDisabled={!enabled} error={error} onClose={closeConfirm} modal={confirm && !archived && canConfirm ? {
       title: confirmTitle,
       description: t(confirm.kind === 'archive' ? 'chatSpace.archivePrompt'
         : confirm.kind === 'remove' ? 'chatSpace.removeMemberPrompt' : 'chatSpace.leavePrompt'),
       confirmLabel,
       icon: confirm.kind === 'archive' ? 'archive' : undefined,
       tone: 'danger', onConfirm: () => {
-        if (!enabled) return
+        if (!enabled || archived) return
         if (confirm.kind === 'archive') void change.run(() => setArchived(true), closeConfirm, chatSpaceKeys.members(space.id))
         else if (confirm.kind === 'remove') void change.run(() => removeChatSpaceMember(space.id, confirm.member.userId), closeConfirm)
         else void change.run(async () => { await leaveChatSpace(space.id); onLeft() })

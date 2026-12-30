@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
 import { RotateCcw, Trash2 } from 'lucide-react'
 import { ApiError } from '@/shared/api/client'
@@ -42,9 +42,16 @@ export function TrashDialog({ space, groups, close }: {
   })
   const denied = lostAccess(trash.error)
   useEffect(() => { if (denied) revoke() }, [denied, revoke])
+  const writable = space.archivedAt == null
+  const previewEpoch = useRef(0)
+  useEffect(() => {
+    if (!writable) {
+      previewEpoch.current++
+      setPreview(undefined)
+    }
+  }, [writable])
   if (denied) return null
   const items = trash.isSuccess ? trash.data.pages.flatMap(page => page.slice(0, 20)) : []
-  const writable = space.archivedAt == null
   const byId = new Map(groups.map(group => [group.id, group]))
   const destinations = groups.map(group => {
     let label = group.name
@@ -90,8 +97,9 @@ export function TrashDialog({ space, groups, close }: {
                 })}><RotateCcw /></IconButton>
               <IconButton label={t('chatSpace.permanentDelete')} disabled={pending}
                 onClick={() => void run(async () => {
+                  const epoch = previewEpoch.current
                   const scope = await previewDeletion(space.id, sessionId)
-                  setPreview({ id: sessionId, scope })
+                  if (epoch === previewEpoch.current) setPreview({ id: sessionId, scope })
                 })}><Trash2 /></IconButton>
             </>}
           </li>)}

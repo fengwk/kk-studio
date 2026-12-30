@@ -51,6 +51,10 @@ export function PanePicker({ choices, layout, focusedPaneId, bounds, anchor, ove
         if (!event.repeat) onCancel()
         return
       }
+      if (event.key === 'Enter' && event.target !== event.currentTarget) {
+        if (event.repeat) event.preventDefault()
+        return
+      }
       const match = event.key === 'Enter' ? focusedPaneId : choices.find(choice => choice.letter.toLowerCase() === event.key.toLowerCase())?.id
       if (!match) return
       event.preventDefault()

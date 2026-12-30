@@ -188,6 +188,11 @@ describe('PaneLayout / PaneHeader / PanePicker / usePaneState', () => {
     expect(onSelect).toHaveBeenCalledWith(firstId)
     fireEvent.keyDown(pickerDialog, { key: 'Enter' })
     expect(onSelect).toHaveBeenCalledWith(secondId)
+    await user.tab({ shift: true })
+    expect(within(pickerDialog).getByRole('button', { name: /A：First/ })).toHaveFocus()
+    await user.keyboard('{Enter}')
+    expect(onSelect).toHaveBeenCalledTimes(3)
+    expect(onSelect).toHaveBeenLastCalledWith(firstId)
     await user.click(within(pickerDialog).getByRole('button', { name: /A：First/ }))
     expect(onSelect).toHaveBeenCalledWith(firstId)
 

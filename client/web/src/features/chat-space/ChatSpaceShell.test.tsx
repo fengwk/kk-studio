@@ -98,6 +98,25 @@ afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
 beforeEach(() => { localStorage.clear(); sessionStorage.clear(); setLocale('en-US') })
 
 describe('ChatSpaceShell with ChatSpace data', () => {
+  it('keeps a new deletion open after an earlier deletion completes across archive', async () => {
+    let finish!: (response: Response) => void
+    const pending = new Promise<Response>(resolve => { finish = resolve })
+    const remove = vi.fn(() => pending)
+    const { updateSpace } = setup(async (_, init) => init?.method === 'DELETE' ? remove() : json(tree), '', [space], {
+      groups: ['First', 'Second'].map((name, position) => ({ id: id(71 + position), parentId: null, name, position })), sessions: [],
+    })
+    fireEvent.keyDown(await screen.findByRole('treeitem', { name: 'First' }), { key: 'Delete' })
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    expect(remove).toHaveBeenCalledOnce()
+    updateSpace({ ...space, archivedAt: 10 })
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    updateSpace(space)
+    fireEvent.keyDown(screen.getByRole('treeitem', { name: 'Second' }), { key: 'Delete' })
+    const next = screen.getByRole('alertdialog', { name: 'Delete Second?' })
+    await act(async () => finish(new Response(null, { status: 204 })))
+    expect(next).toBeVisible()
+  })
+
   it.each(['F2', 'Delete', 'ContextMenu'])('revokes open directory actions on archive (%s) without blocking navigation', async key => {
     const { updateSpace } = setup()
     const folder = await screen.findByRole('treeitem', { name: 'General' })

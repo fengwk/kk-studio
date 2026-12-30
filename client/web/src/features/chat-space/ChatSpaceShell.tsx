@@ -448,9 +448,11 @@ function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goT
           if (deleteChange) { setDeletion({ row: deleteRow }); return }
           const { id, kind } = deleteRow
           const request: TreeDeletion = { id, kind, parentId: deleteRow.parentId }
-          setDeletion({ row: deleteRow, busy: true })
-          void write(() => deleteTreeRow(space.id, request)).then(() => setDeletion(undefined))
-            .catch((error: Error) => setDeletion(current => current?.row === deleteRow ? { row: deleteRow, error: error.message } : current))
+          const pending = { row: deleteRow, busy: true }
+          setDeletion(pending)
+          void write(() => deleteTreeRow(space.id, request))
+            .then(() => setDeletion(current => current === pending ? undefined : current))
+            .catch((error: Error) => setDeletion(current => current === pending ? { row: deleteRow, error: error.message } : current))
         },
       } : null} />
   </div>

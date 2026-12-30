@@ -8,6 +8,7 @@ import { setLocale } from '@/shared/i18n'
 import { testChatSpaceEnvironment } from '@/test-support/environment-test-fixtures'
 import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
 import { SpaceMembersDialog } from './SpaceMembersDialog'
+import { TrashDialog } from './TrashDialog'
 import { SpaceMenu } from './SpaceMenu'
 import { chatSpaceKeys } from './queries'
 import { SpaceEnvironments } from '@/features/environment/SpaceEnvironments'
@@ -35,6 +36,84 @@ function memberView(userId: string, props?: { onLeft?: () => void; personalSpace
 
 beforeEach(() => setLocale('en-US'))
 afterEach(() => vi.unstubAllGlobals())
+
+function mountArchivable(view: (current: typeof space & { archivedAt?: number }) => React.ReactNode, fetcher: typeof fetch) {
+  let update!: (value: boolean) => void
+  function Host() {
+    const [archived, setArchived] = useState(false)
+    update = setArchived
+    return view(archived ? { ...space, archivedAt: 10 } : space)
+  }
+  mount(<Host />, fetcher)
+  return (value: boolean) => act(() => update(value))
+}
+
+it.each(['Remove Sam', 'Archive space', 'Rename space', 'Leave space'])('revokes %s on archive', async name => {
+  const fetcher = vi.fn<typeof fetch>(async input => String(input).endsWith('/members') ? json([owner, member]) : json([]))
+  const archive = mountArchivable(current => <SpaceMembersDialog space={current} userId={name === 'Leave space' ? 'sam' : 'alex'}
+    refreshSpaces={async () => {}} close={vi.fn()} onLeft={vi.fn()} />, fetcher)
+  await screen.findByText('Sam')
+  fireEvent.click(screen.getByRole('button', { name }))
+  const nested = name === 'Rename space' ? screen.getByRole('dialog', { name }) : screen.getByRole('alertdialog')
+  archive(true)
+  expect(nested).not.toBeInTheDocument()
+  archive(false)
+  expect(screen.queryByRole('alertdialog')).toBeNull()
+  expect(screen.queryByRole('dialog', { name: 'Rename space' })).toBeNull()
+  expect(fetcher.mock.calls.every(([, init]) => (init?.method ?? 'GET') === 'GET')).toBe(true)
+})
+
+it('keeps the reopened rename draft when an earlier save succeeds across archive', async () => {
+  let finish!: (response: Response) => void
+  const pending = new Promise<Response>(resolve => { finish = resolve })
+  const refreshSpaces = vi.fn(async () => {})
+  const fetcher = vi.fn<typeof fetch>(async (input, init) => {
+    if (String(input) === base && init?.method === 'PATCH') return pending
+    return String(input).endsWith('/members') ? json([owner]) : json([])
+  })
+  const archive = mountArchivable(current => <SpaceMembersDialog space={current} userId="alex"
+    refreshSpaces={refreshSpaces} close={vi.fn()} onLeft={vi.fn()} />, fetcher)
+  const rename = async (value: string) => {
+    fireEvent.click(await screen.findByRole('button', { name: 'Rename space' }))
+    const dialog = screen.getByRole('dialog', { name: 'Rename space' })
+    fireEvent.change(within(dialog).getByRole('textbox'), { target: { value } })
+    return dialog
+  }
+  const first = await rename('Submitted')
+  fireEvent.click(within(first).getByRole('button', { name: 'Save' }))
+  expect(fetcher).toHaveBeenCalledWith(base, expect.objectContaining({ method: 'PATCH' }))
+  archive(true)
+  expect(first).not.toBeInTheDocument()
+  archive(false)
+  const reopened = await rename('New draft')
+  await act(async () => finish(empty()))
+  expect(refreshSpaces).toHaveBeenCalledOnce()
+  expect(reopened).toBeVisible()
+  expect(within(reopened).getByRole('textbox')).toHaveValue('New draft')
+  fireEvent.click(within(reopened).getByRole('button', { name: 'Cancel' }))
+  expect(reopened).not.toBeInTheDocument()
+})
+
+it.each(['ready', 'pending'])('discards a %s trash preview across archive', async state => {
+  let finish!: () => void
+  const pending = new Promise<void>(resolve => { finish = resolve })
+  let previews = 0
+  const archive = mountArchivable(current => <TrashDialog space={{ ...current, id: '7' }} groups={[]} close={vi.fn()} />, async input => {
+    if (!String(input).endsWith('/delete-confirmation')) return json([{ sessionId: '9', title: 'Removed', position: 0 }])
+    previews++
+    if (state === 'pending') await pending
+    return json({ confirmation: '10000000-0000-4000-8000-000000000001', sessions: [{ id: '9', title: `Scope ${previews}` }], threads: [] })
+  })
+  fireEvent.click(await screen.findByRole('button', { name: 'Delete permanently' }))
+  if (state === 'ready') expect(await screen.findByRole('alertdialog')).toHaveTextContent('Scope 1')
+  archive(true)
+  expect(screen.queryByRole('alertdialog')).toBeNull()
+  archive(false)
+  await act(async () => finish())
+  expect(screen.queryByRole('alertdialog')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Delete permanently' }))
+  expect(await screen.findByRole('alertdialog')).toHaveTextContent('Scope 2')
+})
 
 it('clears trash and the pending deletion scope when the owner loses their role', async () => {
   const current = { id: '7', title: 'Project', version: '1' }
