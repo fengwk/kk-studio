@@ -4,10 +4,12 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.ide.view.IdeGatewayConstants;
 
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Enumeration;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -42,8 +44,9 @@ public final class IdeDataHeaderPolicy {
       Set.of("cookie", "origin", "referer", "authorization", "proxy-authorization", "forwarded");
 
   private static final List<String> NEVER_FORWARDED_REQUEST_HEADER_PREFIXES =
-      List.of(
-          "x-kk-cluster-", "x-kk-origin-scheme", "x-kk-studio-", "x-forwarded-", "sec-websocket-");
+      List.of("x-kk-cluster-", "x-kk-origin-", "x-kk-studio-", "x-forwarded-", "sec-websocket-");
+
+  private static final String SESSION_COOKIE_PREFIX = IdeGatewayConstants.SESSION_COOKIE_NAME + "=";
 
   private static final Set<String> NEVER_FORWARDED_RESPONSE_HEADERS =
       Set.of("content-length", "set-cookie", "connection", "upgrade");
@@ -62,7 +65,7 @@ public final class IdeDataHeaderPolicy {
           continue;
         }
         String lower = name.toLowerCase(Locale.ROOT);
-        if (isNeverForwarded(lower) || connectionTokens.contains(lower)) {
+        if (!isForwardableRequestHeader(lower) || connectionTokens.contains(lower)) {
           continue;
         }
         Enumeration<String> values = request.getHeaders(name);
@@ -87,19 +90,70 @@ public final class IdeDataHeaderPolicy {
     return HOP_BY_HOP.contains(name.toLowerCase(Locale.ROOT));
   }
 
-  private static boolean isNeverForwarded(String lowerName) {
-    if (HOP_BY_HOP.contains(lowerName) || DROPPED_REQUEST_HEADERS.contains(lowerName)) {
-      return true;
-    }
-    if (NEVER_FORWARDED_REQUEST_HEADERS.contains(lowerName)) {
-      return true;
+  private static boolean isForwardableRequestHeader(String lowerName) {
+    if (HOP_BY_HOP.contains(lowerName)
+        || DROPPED_REQUEST_HEADERS.contains(lowerName)
+        || NEVER_FORWARDED_REQUEST_HEADERS.contains(lowerName)) {
+      return false;
     }
     for (String prefix : NEVER_FORWARDED_REQUEST_HEADER_PREFIXES) {
       if (lowerName.startsWith(prefix)) {
-        return true;
+        return false;
       }
     }
-    return false;
+    return true;
+  }
+
+  /** Mux 只额外携带单个视图会话 Cookie，不转发浏览器原始 Cookie 头。 */
+  static void validateMuxRequestHeaders(Map<String, List<String>> headers) throws IOException {
+    if (headers == null) {
+      throw new IOException("Missing IDE HTTP request headers");
+    }
+    Set<String> seen = new HashSet<>();
+    for (Map.Entry<String, List<String>> entry : headers.entrySet()) {
+      String name = entry.getKey();
+      if (!isValidHeaderName(name)) {
+        throw new IOException("Invalid IDE HTTP request header name");
+      }
+      String lower = name.toLowerCase(Locale.ROOT);
+      if (!seen.add(lower)) {
+        throw new IOException("Duplicate IDE HTTP request header");
+      }
+      List<String> values = entry.getValue();
+      if (values == null || values.isEmpty()) {
+        throw new IOException("Missing IDE HTTP request header value");
+      }
+      if ("cookie".equals(lower)) {
+        String value = values.getFirst();
+        if (values.size() != 1
+            || value == null
+            || !value.startsWith(SESSION_COOKIE_PREFIX)
+            || !isValidSessionCookieValue(value.substring(SESSION_COOKIE_PREFIX.length()))) {
+          throw new IOException("Invalid IDE session cookie metadata");
+        }
+      } else if (!isForwardableRequestHeader(lower)) {
+        throw new IOException("Unsafe IDE HTTP request metadata header");
+      }
+      for (String value : values) {
+        if (!isValidHeaderValue(value)) {
+          throw new IOException("Invalid IDE HTTP request header value");
+        }
+      }
+    }
+  }
+
+  static boolean isValidSessionCookieValue(String value) {
+    if (value == null || value.isEmpty()) {
+      return false;
+    }
+    // RFC 6265 cookie-octet: visible ASCII excluding DQUOTE, comma, semicolon and backslash.
+    for (int i = 0; i < value.length(); i++) {
+      char c = value.charAt(i);
+      if (c < '!' || c > '~' || c == '"' || c == ',' || c == ';' || c == '\\') {
+        return false;
+      }
+    }
+    return true;
   }
 
   public static boolean isForwardableResponseHeader(String name) {

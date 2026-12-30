@@ -53,6 +53,9 @@ public final class SessionIdeDataViewAuthorizer implements IdeDataViewAuthorizer
         token = part.substring(equals + 1).trim();
       }
     }
+    if (!IdeDataHeaderPolicy.isValidSessionCookieValue(token)) {
+      return Optional.empty();
+    }
     Optional<IdeBrowserSessionBinding> session =
         sessions.lookup(token, environmentId, viewId.toString());
     if (session.isEmpty()) {

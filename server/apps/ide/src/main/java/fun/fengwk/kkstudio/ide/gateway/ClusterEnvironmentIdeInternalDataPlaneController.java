@@ -12,9 +12,6 @@ import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 
 import java.io.DataOutputStream;
 import java.io.IOException;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -46,7 +43,7 @@ public class ClusterEnvironmentIdeInternalDataPlaneController {
   private void handle(UUID peer, NodeMuxConnections.Stream stream) throws IOException {
     IdeMuxHttpProtocol.Request metadata =
         IdeMuxHttpProtocol.decodeRequest(stream.mux().parameters());
-    validateHeaders(metadata.headers());
+    IdeDataHeaderPolicy.validateMuxRequestHeaders(metadata.headers());
     EnvironmentId envId = metadata.environmentId();
     if (clusterNodeRegistry.route(envId).filter(ClusterOwnerRoute::local).isEmpty()) {
       throw new IOException("IDE Mux request reached a node that is not the READY owner");
@@ -76,28 +73,6 @@ public class ClusterEnvironmentIdeInternalDataPlaneController {
         }
       } finally {
         deadline.interrupt();
-      }
-    }
-  }
-
-  private static void validateHeaders(Map<String, List<String>> headers) throws IOException {
-    for (Map.Entry<String, List<String>> entry : headers.entrySet()) {
-      String lower = entry.getKey().toLowerCase(Locale.ROOT);
-      if (!IdeDataHeaderPolicy.isValidHeaderName(entry.getKey())
-          || IdeDataHeaderPolicy.isHopByHop(lower)
-          || (!"cookie".equals(lower)
-              && ("origin".equals(lower)
-                  || "authorization".equals(lower)
-                  || "proxy-authorization".equals(lower)
-                  || lower.startsWith("x-kk-cluster-")
-                  || lower.startsWith("x-forwarded-")))
-          || entry.getValue().isEmpty()) {
-        throw new IOException("Unsafe IDE HTTP request metadata header");
-      }
-      for (String value : entry.getValue()) {
-        if (!IdeDataHeaderPolicy.isValidHeaderValue(value)) {
-          throw new IOException("Invalid IDE HTTP request metadata header value");
-        }
       }
     }
   }

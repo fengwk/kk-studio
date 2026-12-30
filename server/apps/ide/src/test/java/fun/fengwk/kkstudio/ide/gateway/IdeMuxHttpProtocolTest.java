@@ -1,10 +1,17 @@
 package fun.fengwk.kkstudio.ide.gateway;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.mock.web.MockHttpServletRequest;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.ide.view.IdeGatewayConstants;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -70,6 +77,41 @@ class IdeMuxHttpProtocolTest {
             443,
             null,
             Map.of("X-Test", List.of("bad\nvalue"))));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"X-Kk-Studio-Test", "X-Kk-Origin-Test"})
+  void reservedRequestHeadersAreFilteredAtIngressAndRejectedByMux(String name) throws IOException {
+    var servletRequest = new MockHttpServletRequest();
+    servletRequest.addHeader(name, "ignored");
+    servletRequest.addHeader("X-App_Tag!", "value\twith tab");
+
+    var forwarded = IdeDataHeaderPolicy.forwardRequestHeaders(servletRequest);
+    assertEquals(Map.of("X-App_Tag!", List.of("value\twith tab")), forwarded);
+    assertInvalid(
+        request(ENV, "GET", "/", "https", "ide.test", 443, null, Map.of(name, List.of("ignored"))));
+
+    var metadata = request(ENV, "GET", "/", "https", "ide.test", 443, null, forwarded);
+    assertEquals(
+        metadata, IdeMuxHttpProtocol.decodeRequest(IdeMuxHttpProtocol.encodeRequest(metadata)));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"", "with space", "with,comma", "非ASCII"})
+  void invalidCookieValuesAreNotAcceptedAtEitherBoundary(String value) {
+    var servletRequest = new MockHttpServletRequest();
+    servletRequest.setCookies(new Cookie(IdeGatewayConstants.SESSION_COOKIE_NAME, value));
+    assertNull(IdeBrowserSessionRegistry.sessionCookie(servletRequest));
+    assertInvalid(
+        request(
+            ENV,
+            "GET",
+            "/",
+            "https",
+            "ide.test",
+            443,
+            null,
+            Map.of("Cookie", List.of(IdeGatewayConstants.SESSION_COOKIE_NAME + "=" + value))));
   }
 
   @Test

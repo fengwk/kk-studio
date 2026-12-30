@@ -16,6 +16,8 @@ import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.mock.web.MockHttpServletResponse;
 
@@ -392,12 +394,15 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
         CHAT_SPACE_ID, sessions.lookup(token, ENV, VIEW.toString()).orElseThrow().chatSpaceId());
   }
 
-  @Test
-  void bootstrapReturnsDefinitiveChatSpaceRevocationAfterCurrentBindingChecks() throws IOException {
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void bootstrapRevocationOnlyInvalidatesAnUnambiguousSessionCookie(boolean duplicate)
+      throws IOException {
     Fixture fixture = fixture();
     when(fixture.chatSpaceAccess.canUseEnv(USER_ID, ENV.value(), null)).thenReturn(false);
+    Cookie cookie = new Cookie(IdeGatewayConstants.SESSION_COOKIE_NAME, fixture.token);
     HttpServletRequest request =
-        browserRequest("GET", new Cookie(IdeGatewayConstants.SESSION_COOKIE_NAME, fixture.token));
+        duplicate ? browserRequest("GET", cookie, cookie) : browserRequest("GET", cookie);
     when(request.getParameter("token")).thenReturn("valid-ticket");
     MockHttpServletResponse response = new MockHttpServletResponse();
 
@@ -407,7 +412,8 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
     assertEquals("application/problem+json", response.getContentType());
     assertTrue(response.getContentAsString().contains("CHAT_SPACE_ACCESS_REVOKED"));
     assertTrue(response.getHeader("Set-Cookie").contains("Max-Age=0"));
-    assertTrue(fixture.sessions.lookup(fixture.token, ENV, VIEW.toString()).isEmpty());
+    assertEquals(
+        duplicate, fixture.sessions.lookup(fixture.token, ENV, VIEW.toString()).isPresent());
     verify(fixture.transport, times(2)).connectionIdentity(ENV);
   }
 
