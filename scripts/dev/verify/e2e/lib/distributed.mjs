@@ -15,7 +15,7 @@ export const ENV_A_ID = '32'
 export const ENV_B_ID = '33'
 export const ENV_C_ID = '34'
 export const RTC_UPLOAD_CWD = '/workspace'
-const PROJECT_NAME = 'z0-distributed-stack'
+export const DISTRIBUTED_PROJECT_NAME = process.env.DISTRIBUTED_PROJECT_NAME || 'z0-distributed-stack'
 const NODE_ORIGINS = { a: 'https://daemon-ingress:8444', b: 'https://daemon-ingress:8445' }
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 
@@ -27,7 +27,7 @@ export function assertDistributedId(value, label) {
 
 function query(sql, variables, { exec = execFileSync, timeout = 10_000 } = {}) {
   return exec('docker', [
-    'exec', '-i', `${PROJECT_NAME}-postgres-1`, 'psql', '-XAt', '-v', 'ON_ERROR_STOP=1',
+    'exec', '-i', `${DISTRIBUTED_PROJECT_NAME}-postgres-1`, 'psql', '-XAt', '-v', 'ON_ERROR_STOP=1',
     '-U', 'kk_studio', '-d', 'kk_studio_distributed',
     ...Object.entries(variables).flatMap(([key, value]) => ['-v', `${key}=${value}`]),
   ], { input: sql, encoding: 'utf8', timeout }).trim()
@@ -215,7 +215,7 @@ export function copyDistributedAppLogs(runDir, options = {}) {
     const staging = mkdtempSync(path.join(tmpdir(), 'kk-studio-app-logs-'))
     try {
       const commandOptions = { encoding: 'utf8', timeout: 30_000, stdio: ['ignore', 'pipe', 'ignore'] }
-      const container = exec('docker', ['compose', '-f', composeFile, 'ps', '-q', service],
+      const container = exec('docker', ['compose', '-p', DISTRIBUTED_PROJECT_NAME, '-f', composeFile, 'ps', '-q', service],
         commandOptions).trim()
       if (!container) continue
       exec('docker', ['cp', `${container}:/app/logs/.`, staging], commandOptions)

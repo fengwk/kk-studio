@@ -95,7 +95,7 @@ step() { echo "$*"; }
   writeFileSync(path.join(dev, 'lib/compose-stack.sh'), `
 stack_require_docker() { :; }
 stack_check_local_docker() { :; }
-stack_config_quiet() { :; }
+stack_config_quiet() { [[ "\${COMPOSE[2]} \${COMPOSE[3]}" == '-p fixture-distributed' ]]; }
 stack_create_tls() { echo 'simulated startup failure' >&2; exit 41; }
 `)
   writeFileSync(path.join(e2e, 'lib/studio-auth.sh'), '')
@@ -131,6 +131,7 @@ esac
       FAKE_APP_REVISION: revision,
       FAKE_DAEMON_REVISION: daemonRevision,
       FAKE_BUILD_EXIT: String(buildExit),
+      DISTRIBUTED_PROJECT_NAME: 'fixture-distributed',
       DISTRIBUTED_APP_IMAGE: 'fixture-app',
       DISTRIBUTED_DAEMON_IMAGE: 'fixture-daemon',
     },
@@ -191,7 +192,6 @@ test('test intent: the topology validator is E2E implementation code invoked by 
 })
 
 test('test intent: distributed lifecycle uses shared TLS and binding helpers in the required order', () => {
-  assert.ok(RUN_SCRIPT.includes('PROJECT_NAME=z0-distributed-stack'))
   assert.ok(RUN_SCRIPT.includes('stack_check_local_docker'))
   assert.ok(RUN_SCRIPT.includes('stack_create_tls'))
   assert.ok(RUN_SCRIPT.includes('cleanup_failed_up'))

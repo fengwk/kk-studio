@@ -25,6 +25,8 @@ import { problemError } from './fixtures/problem.mjs'
 import { ALL_CASES } from '../run-matrix.mjs'
 import { REPO_ROOT } from '../../../lib/repo-root.mjs'
 
+const expectedProject = process.env.DISTRIBUTED_PROJECT_NAME || 'z0-distributed-stack'
+
 test('createBaseUrls requires both node URLs and normalizes trailing slashes', () => {
   // Test intent: distributed capability is only active when both node URLs exist.
   assert.equal(createBaseUrls('', ''), null)
@@ -202,7 +204,7 @@ test('app file logs are copied before teardown, redacted, and raw staging is rem
     copyDistributedAppLogs(runDir, { exec, repoRoot: '/test/repo' })
     assert.equal(invocations.length, 4)
     assert.deepEqual(invocations[0].args,
-      ['compose', '-f', '/test/repo/deploy/distributed/compose.yaml', 'ps', '-q', 'app-a'])
+      ['compose', '-p', expectedProject, '-f', '/test/repo/deploy/distributed/compose.yaml', 'ps', '-q', 'app-a'])
     for (const service of ['app-a', 'app-b']) {
       const dest = path.join(runDir, 'logs', `distributed-${service}`)
       assert.equal(readFileSync(path.join(dest, 'kk-studio-all.log'), 'utf8'),
@@ -323,7 +325,7 @@ test('shared-state case edits through node B, rejects rename on the card PUT and
   const artifacts = []
 
   const snapshot = () => ({
-    id: environmentId, name: environmentName, note, relayOnly, daemonConfig,
+    id: environmentId, name: environmentName, note, relayOnly, daemonConfig: structuredClone(daemonConfig),
     status: 'OFFLINE', statusExpiresAt: null, configurationProblems: [], capabilities: [],
     version, createdAt: 1, updatedAt: 1,
   })
@@ -337,16 +339,17 @@ test('shared-state case edits through node B, rejects rename on the card PUT and
     }
   }
 
+  const cardConfigFields = ['bashExecutable', 'builtinAgentsMdPaths', 'localAgent', 'proxyUrl']
+
   function validateDaemonConfig(value, requestPath) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) {
       throw problemError(400, 'validation', 'daemonConfig is invalid', requestPath)
     }
     assert.deepEqual(
       Object.keys(value).sort(),
-      ['bashExecutable', 'builtinAgentsMdPaths', 'localAgent', 'lsp', 'proxyUrl'],
-      'PUT daemonConfig must be the complete canonical object',
+      cardConfigFields,
+      'daemonConfig must contain exactly the card fields, without lsp',
     )
-    assert.ok(value.lsp && typeof value.lsp === 'object')
     assert.ok(Array.isArray(value.builtinAgentsMdPaths))
     assert.ok(value.proxyUrl === null || typeof value.proxyUrl === 'string')
     assert.ok(value.bashExecutable === null || typeof value.bashExecutable === 'string')
@@ -360,6 +363,7 @@ test('shared-state case edits through node B, rejects rename on the card PUT and
       const url = new URL(requestPath, 'http://node.test')
       const pathname = url.pathname
       if (method === 'POST' && pathname === '/api/platform/environments') {
+        validateDaemonConfig(body.daemonConfig, pathname)
         environmentName = body.name
         note = body.note
         daemonConfig = body.daemonConfig
@@ -436,7 +440,7 @@ test('shared-state case edits through node B, rejects rename on the card PUT and
   assert.deepEqual(validPut.body.daemonConfig, daemonConfigFixture({ proxyUrl: 'http://127.0.0.1:7891' }))
   assert.deepEqual(
     Object.keys(validPut.body.daemonConfig).sort(),
-    ['bashExecutable', 'builtinAgentsMdPaths', 'localAgent', 'lsp', 'proxyUrl'],
+    cardConfigFields,
   )
 
   assert.equal(invalidPut.path, environmentPath)
@@ -594,7 +598,7 @@ test('Temp receipt uses the deployment, decimal Environment ID and UUID handle o
   const managedEntryId = '00000000-0000-4000-8000-000000000002'
   const operationId = '00000000-0000-4000-8000-000000000003'
   const filename = `rtc-probe-${operationId}.txt`
-  const container = 'z0-distributed-stack-daemon-c-takeover'
+  const container = `${expectedProject}-daemon-c-takeover`
   const operation = { role: 'fresh', receipt, operationId }
   const args = { deploymentId, spaceId, operation, target: { environmentId: ENV_B_ID, container } }
   let row = `${receipt}|${ENV_B_ID}|${managedEntryId}|/workspace|321`
@@ -602,7 +606,7 @@ test('Temp receipt uses the deployment, decimal Environment ID and UUID handle o
   const options = { exec(command, argv, { input }) {
     assert.equal(command, 'docker')
     if (argv[1] === '-i') {
-      assert.equal(argv[2], 'z0-distributed-stack-postgres-1')
+      assert.equal(argv[2], `${expectedProject}-postgres-1`)
       assert.ok(argv.includes(`space=${spaceId}`))
       assert.ok(argv.includes(`filename=${filename}`))
       assert.match(input, /SELECT id, environment_id, managed_entry_id, cwd, size_bytes FROM temp_upload/)
