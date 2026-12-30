@@ -26,7 +26,7 @@ export function ChatSpaceTree({
   createSession,
   rename,
   remove,
-  removeDisabled = () => false,
+  owner = false,
   move,
   reportDrag,
   selectedId,
@@ -46,7 +46,7 @@ export function ChatSpaceTree({
   createSession: (parentId?: string) => void
   rename: (row: TreeRow) => void
   remove: (row: TreeRow) => void
-  removeDisabled?: (row: TreeRow) => boolean
+  owner?: boolean
   move: (row: TreeRow, drop: TreeDrop) => void
   reportDrag?: (message: string) => void
   selectedId?: string
@@ -171,7 +171,7 @@ export function ChatSpaceTree({
   }
   function keys(event: KeyboardEvent<HTMLDivElement>, row: TreeRow) {
     if (event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return
-    if ((!writable || row.kind === 'thread') && ['r', 'F2', 'd', 'Delete', 'ContextMenu', 'F10'].includes(event.key)) return
+    if ((!writable || (row.kind === 'thread' && !owner)) && ['r', 'F2', 'd', 'Delete', 'ContextMenu', 'F10'].includes(event.key)) return
     const i = rows.indexOf(row)
     const parent = row.parentId && rows.find(candidate => candidate.id === row.parentId)
     const child = rows[i + 1]?.parentId === row.id ? rows[i + 1] : undefined
@@ -189,8 +189,8 @@ export function ChatSpaceTree({
         else if (row.children.length) toggle(row.id, true)
         break
       case 'Enter': case ' ': activate(row, event.currentTarget); break
-      case 'r': case 'F2': rename(row); break
-      case 'd': case 'Delete': if (!removeDisabled(row)) remove(row); break
+      case 'r': case 'F2': if (row.kind !== 'thread') rename(row); break
+      case 'd': case 'Delete': if (row.kind !== 'session') remove(row); break
       case 'ContextMenu': case 'F10': {
         if (event.key === 'F10' && !event.shiftKey) return
         const anchor = event.currentTarget.querySelector('button')
@@ -209,10 +209,12 @@ export function ChatSpaceTree({
     ]
   }
   function menuItems(row: TreeRow): MenuItem[] {
+    const deletion = { icon: <Trash2 />, label: t('chatSpace.delete'), onSelect: () => remove(row) }
+    if (row.kind === 'thread') return [deletion]
     return [
       ...(row.kind === 'folder' ? createItems(row.id) : []),
       { icon: <Pencil />, label: t('chatSpace.rename'), onSelect: () => rename(row) },
-      { icon: <Trash2 />, label: t(row.kind === 'session' ? 'chatSpace.moveToTrash' : 'chatSpace.delete'), onSelect: () => remove(row), disabled: removeDisabled(row) },
+      ...(row.kind === 'folder' ? [deletion] : []),
     ]
   }
 
@@ -267,7 +269,7 @@ export function ChatSpaceTree({
           <span className="chat-space-row-chevron" aria-hidden="true">{row.children.length > 0 && <ChevronRight />}</span>
           <RowIcon row={row} expanded={rowExpanded} />
           <span className="ui-list-row-label" title={row.name}>{row.name}</span>
-          {writable && row.kind !== 'thread' && <div className="chat-space-row-menu">
+          {writable && (row.kind !== 'thread' || owner) && <div className="chat-space-row-menu">
             <IconButton className="chat-space-more chat-space-touch" label={t('chatSpace.actions', { name: row.name })} size="compact"
               aria-haspopup="menu" aria-expanded={menu?.id === row.id} tabIndex={-1}
               onClick={event => setMenu(menu?.id === row.id ? undefined : { id: row.id, anchor: event.currentTarget })}><MoreHorizontal /></IconButton>

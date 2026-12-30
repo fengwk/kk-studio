@@ -1,13 +1,13 @@
 import { request } from '@/shared/api/client'
 import type {
-  ChatSpaceArchiveDTO,
+  ChatSpaceDeleteDTO,
+  ChatSpaceTransferDTO,
   ChatSpaceCreateDTO,
   ChatSpacePatchDTO,
   ChatSpaceGroupCreateDTO,
   ChatSpaceGroupPatchDTO,
   ChatSpaceGroupPositionDTO,
   ChatSpaceSessionPositionDTO,
-  ChatSpaceMemberRequestDTO,
   ChatSpaceSessionPatchDTO,
   ChatSpaceSessionCreateDTO,
   HostDirectoryQuery,
@@ -18,8 +18,10 @@ export const listChatSpaces = (signal?: AbortSignal) => request('GET /api/chat-s
 export const createChatSpace = (body: ChatSpaceCreateDTO) => request('POST /api/chat-spaces', { body })
 export const renameChatSpace = (spaceId: string, body: ChatSpacePatchDTO) =>
   request('PATCH /api/chat-spaces/{spaceId}', { path: { spaceId }, body })
-export const setChatSpaceArchived = (spaceId: string, body: ChatSpaceArchiveDTO) =>
-  request('PUT /api/chat-spaces/{spaceId}/archive', { path: { spaceId }, body })
+export const transferChatSpace = (spaceId: string, body: ChatSpaceTransferDTO) =>
+  request('PUT /api/chat-spaces/{spaceId}/owner', { path: { spaceId }, body })
+export const deleteChatSpace = (spaceId: string, body: ChatSpaceDeleteDTO) =>
+  request('DELETE /api/chat-spaces/{spaceId}', { path: { spaceId }, body })
 export const listSchedules = (signal?: AbortSignal) => request('GET /api/schedules', {}, { signal })
 export const getChatSpaceTree = (spaceId: string, signal?: AbortSignal) =>
   request('GET /api/chat-spaces/{spaceId}/tree', { path: { spaceId } }, { signal })
@@ -62,26 +64,15 @@ export function moveTreeRow(spaceId: string, row: TreeRow, drop: TreeDrop) {
   throw new Error('This directory item cannot be moved yet')
 }
 
-export type TreeDeletion = { kind: 'folder' | 'session'; id: string; parentId: string | null }
-
-export function deleteTreeRow(spaceId: string, deletion: TreeDeletion) {
-  if (deletion.kind === 'folder') {
-    return request('DELETE /api/chat-spaces/{spaceId}/groups/{groupId}', {
-      path: { spaceId, groupId: deletion.id },
-    })
-  }
-  if (deletion.kind === 'session') {
-    return request('DELETE /api/chat-spaces/{spaceId}/sessions/{id}', {
-      path: { spaceId, id: deletion.id }, query: { expectedGroupId: deletion.parentId ?? 'root' },
-    })
-  }
-  throw new Error('This directory item cannot be deleted yet')
-}
+export const deleteGroup = (spaceId: string, groupId: string) =>
+  request('DELETE /api/chat-spaces/{spaceId}/groups/{groupId}', { path: { spaceId, groupId } })
+export const deleteBranch = (spaceId: string, threadId: string, confirmation: string, lastBranch: boolean) =>
+  request('DELETE /api/chat-spaces/{spaceId}/threads/{threadId}', { path: { spaceId, threadId }, body: { confirmation, lastBranch } })
 
 export const listChatSpaceMembers = (spaceId: string, signal?: AbortSignal) =>
   request('GET /api/chat-spaces/{spaceId}/members', { path: { spaceId } }, { signal })
-export const putChatSpaceMember = (spaceId: string, userId: string, body: ChatSpaceMemberRequestDTO) =>
-  request('PUT /api/chat-spaces/{spaceId}/members/{userId}', { path: { spaceId, userId }, body })
+export const putChatSpaceMember = (spaceId: string, userId: string) =>
+  request('PUT /api/chat-spaces/{spaceId}/members/{userId}', { path: { spaceId, userId } })
 export const removeChatSpaceMember = (spaceId: string, userId: string) =>
   request('DELETE /api/chat-spaces/{spaceId}/members/{userId}', { path: { spaceId, userId } })
 export const leaveChatSpace = (spaceId: string) =>
@@ -94,12 +85,3 @@ export const browseHostDirectories = (spaceId: string, environmentId: string, bo
   request('POST /api/chat-spaces/{spaceId}/environments/{environmentId}/directories', { path: { spaceId, environmentId }, body }, { signal })
 export const listChatSpaceAgents = (spaceId: string, signal?: AbortSignal) =>
   request('GET /api/chat-spaces/{spaceId}/agents', { path: { spaceId } }, { signal })
-
-export const listTrash = (spaceId: string, from: string | undefined, signal: AbortSignal) =>
-  request('GET /api/chat-spaces/{spaceId}/trash', { path: { spaceId }, query: { from, limit: 21 } }, { signal })
-export const restoreSession = (spaceId: string, id: string, parentId: string | null) =>
-  request('POST /api/chat-spaces/{spaceId}/trash/{id}/restore', { path: { spaceId, id }, body: { parentId } })
-export const previewDeletion = (spaceId: string, id: string) =>
-  request('POST /api/chat-spaces/{spaceId}/trash/{id}/delete-confirmation', { path: { spaceId, id } })
-export const purgeSession = (spaceId: string, id: string, trashConfirmation: string) =>
-  request('DELETE /api/chat-spaces/{spaceId}/trash/{id}', { path: { spaceId, id } }, { trashConfirmation })

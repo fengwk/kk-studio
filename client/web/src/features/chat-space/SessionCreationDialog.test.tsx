@@ -221,7 +221,7 @@ describe('SessionCreationDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: '创建会话' }))
     fireEvent.click(await screen.findByRole('button', { name: '重试创建' }))
     await waitFor(() => expect(create).toHaveBeenCalledTimes(2))
-    expect(create.mock.calls[0]).toEqual([{ title:'Design', environmentId:'env', workspaceMode:'EXISTING', agentId:'agent', cwd:'D:/home/项目 A' },expect.any(String)])
+    expect(create.mock.calls[0]).toEqual([{ title:'Design', groupId:null, environmentId:'env', workspaceMode:'EXISTING', agentId:'agent', cwd:'D:/home/项目 A' },expect.any(String)])
     expect(create.mock.calls[1]).toEqual(create.mock.calls[0])
   })
 
@@ -332,7 +332,7 @@ describe('SessionCreationDialog', () => {
     await waitFor(() => expect(managedButton).toBeEnabled())
     fireEvent.click(managedButton)
     expect(create).toHaveBeenCalledWith({
-      title: 'Managed', environmentId: 'env', workspaceMode: 'MANAGED', agentId: 'agent',
+      title: 'Managed', groupId: null, environmentId: 'env', workspaceMode: 'MANAGED', agentId: 'agent',
     }, expect.any(String))
 
     cleanup()
@@ -372,7 +372,7 @@ describe('SessionCreationDialog', () => {
     await waitFor(() => expect(create).toHaveBeenCalledTimes(2))
     expect(create.mock.calls[1]).toEqual(create.mock.calls[0])
     expect(create.mock.calls[1]?.[0]).toEqual({
-      title: 'Keep managed', environmentId: 'env', workspaceMode: 'MANAGED', agentId: 'agent',
+      title: 'Keep managed', groupId: null, environmentId: 'env', workspaceMode: 'MANAGED', agentId: 'agent',
     })
   })
 })

@@ -39,7 +39,7 @@ export function threadWorkspaceQuery(spaceId: string, threadId: string) {
   })
 }
 
-/** Spaces the user currently belongs to, including archived ones. */
+/** Spaces the user currently belongs to. */
 export function chatSpacesQuery(userId: string) {
   return queryOptions({
     queryKey: chatSpaceKeys.spaces(userId),

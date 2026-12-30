@@ -5,7 +5,7 @@ import type { ChatSpaceTreeSnapshot } from '@/platform/app-events/chat-space-pro
 import { ApplicationEventProvider } from '@/platform/app-events'
 import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
 import { chatSpaceKeys } from './queries'
-import { useChatSpaceRealtime, useChatSpaceTrashRealtime } from './useChatSpaceRealtime'
+import { useChatSpaceRealtime } from './useChatSpaceRealtime'
 import { chatSpaceTreeQuery } from './chat-space-tree-query'
 
 const id = String
@@ -23,7 +23,7 @@ const response = (body: unknown) => new Response(JSON.stringify(body), { headers
 
 type Channel = ReturnType<FakeApplicationEventChannelHarness['openLatest']>
 
-function setup(onAccessLost = vi.fn(), trashOpen = false) {
+function setup(onAccessLost = vi.fn()) {
   let sequence = 0
   vi.spyOn(crypto, 'randomUUID').mockImplementation(() => clientId(++sequence) as ReturnType<Crypto['randomUUID']>)
   const channels = new FakeApplicationEventChannelHarness()
@@ -32,7 +32,6 @@ function setup(onAccessLost = vi.fn(), trashOpen = false) {
   vi.stubGlobal('fetch', fetchMock)
   function ChatSpace({ activeSpaceId }: { activeSpaceId: string }) {
     const realtime = useChatSpaceRealtime(activeSpaceId, onAccessLost)
-    useChatSpaceTrashRealtime(activeSpaceId, trashOpen, onAccessLost)
     const tree = useQuery(chatSpaceTreeQuery(activeSpaceId))
     return <><div>{tree.data?.groups[0]?.name}</div>{realtime.snapshotRecoveryFailed && <button type="button" aria-busy={realtime.snapshotRecoveryLoading || undefined} onClick={realtime.retrySnapshotRecovery}>Retry snapshot</button>}</>
   }
@@ -70,23 +69,6 @@ function connect(channels: FakeApplicationEventChannelHarness) {
 }
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.useRealTimers(); vi.unstubAllGlobals() })
-
-it('only invalidates open trash on its own hints and removes cached trash on demotion', () => {
-  const { channels, query, onAccessLost } = setup(vi.fn(), true)
-  const socket = connect(channels)
-  const resource = { kind: 'chat-space-trash', id: spaceId } as const
-  const key = [...chatSpaceKeys.space(spaceId), 'trash']
-  expect(socket.sentMessages()).toContainEqual({ type: 'subscribe', resource })
-  query.setQueryData(key, ['sensitive'])
-  act(() => socket.emitServer({ type: 'event', resource: chatSpaceResource, name: 'changed', data: {} }))
-  expect(query.getQueryState(key)?.isInvalidated).toBe(false)
-  act(() => socket.emitServer({ type: 'event', resource, name: 'changed', data: {} }))
-  expect(query.getQueryState(key)?.isInvalidated).toBe(true)
-  act(() => socket.emitServer({ type: 'error', resource, code: 'RESOURCE_NOT_FOUND', message: 'Not found' }))
-  expect(query.getQueryData(key)).toBeUndefined()
-  expect(query.getQueryData(treeKey)).toEqual(baseline)
-  expect(onAccessLost).toHaveBeenCalledOnce()
-})
 
 it('keeps an idle baseline and applies active ID deltas without HTTP', async () => {
   vi.useFakeTimers()
