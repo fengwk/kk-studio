@@ -14,19 +14,25 @@
 
 [账号过滤器](../../../server/web/src/main/java/fun/fengwk/kkstudio/web/StudioAccountFilter.java)按下列顺序处理。已放行的请求不进入后续步骤。
 
-1. **宿主安装与绑定**：`POST /api/daemon/bind` 与 `GET/HEAD /api/platform/environments/{uuid}/(install|uninstall)-script` 不检查浏览器 `Origin` 和登录 Cookie。绑定接口仍须核验一次性绑定码。
+1. **宿主安装与绑定**：`POST /api/daemon/bind` 与 `GET/HEAD /api/platform/environments/{environmentId}/(install|uninstall)-script`（`environmentId` 为规范正十进制）不检查浏览器 `Origin` 和登录 Cookie。绑定接口仍须核验一次性绑定码。
 2. **精确 `Origin` 校验**：`/ws/client` 及剩余非 `GET/HEAD` 的 `/api/**` 请求都要检查，包括登录。须恰有一个 `Origin`，协议和主机忽略大小写、有效端口须与请求一致，不能带用户信息、路径、查询串或片段。不符返回 **403**（`code=forbidden`，`reason=INVALID_ORIGIN`）。
 3. **会话认证**：`POST /api/auth/login` 通过来源检查后进入登录处理。其余 `/api/**` 与 `/ws/client` 要求有效登录 Cookie，失败返回 **401**（`code=unauthorized`，`reason=NOT_AUTHENTICATED`）。
-4. **预期账号核对**：请求头 `X-Studio-Account` 携带页面所属账号的 UUID，防止多个标签页共用 Cookie 时，旧页面以新账号写入。只要携带就须恰有一个且等于当前登录账号。浏览器会话的非 `GET/HEAD` 请求必须携带；只读请求、`/ws/client` 和自动化会话可以省略。不符同样返回 **401 NOT_AUTHENTICATED**。该请求头只用于核对，不授予权限。
+4. **预期账号核对**：请求头 `X-Studio-Account` 携带页面所属账号的规范正十进制 ID，防止多个标签页共用 Cookie 时，旧页面以新账号写入。只要携带就须恰有一个且等于当前登录账号。浏览器会话的非 `GET/HEAD` 请求必须携带；只读请求、`/ws/client` 和自动化会话可以省略。不符同样返回 **401 NOT_AUTHENTICATED**。该请求头只用于核对，不授予权限。
 5. **管理员门禁（`ADMIN`）**：`/api/users/**`、`/api/admin/**` 及 `/api/platform/**` 要求 `ADMIN` 角色（失败返回 **403**（`code=forbidden`，`reason=ADMIN_REQUIRED`）），以下个人作用域与只读目录路径除外：
    - 个人作用域：`/api/platform/{environments,storage/uploads,providers,models,agents,skill-repositories}/**`
    - 只读目录与设置：`GET/HEAD /api/platform/{settings/image-input,tools,model-catalog}`
+
+## 部署标识与业务身份
+
+- `GET /api/auth/deployment` 要求登录，返回 `{deploymentId}`；值是数据库 `system_identity.deployment_id` 的规范 UUID。同一数据库的节点使用同一值；该字段不代替账号、登录 Cookie、Daemon 注册令牌或集群节点 UUID。
+- 用户、空间、分组、会话、Thread、环境、上传和临时回执等业务 ID 使用规范正十进制字符串（不超过有符号 64 位上限），不作为 JSON 数字发送。路径和查询参数同样使用十进制文本。版本和计数可为 `"0"` 的规则不适用于实体 ID。部署 ID、请求幂等键、节点、Daemon 实例、路由代次、IDE 视图和正式文件凭据仍是各自独立的 UUID。
+- 绑定只兑换一次性绑定码，不接受浏览器账号代替环境授权。绑定结果包含 `deploymentId`，安装、卸载脚本以部署和环境共同选定本机实例。
 
 ## 非浏览器 WebSocket 升级
 
 以下入口不用登录 Cookie。升级失败时由 WebSocket 入口直接返回状态，不套用业务 API 的错误表。
 
-- **Daemon**：`GET /ws/daemon?environmentId=<UUID>` 要求 `Upgrade: websocket`，`Connection` 包含 `upgrade`，`environmentId` 恰好一个且为规范 UUID。缺失或不合法返回 400。升级后单条二进制消息上限 1 MiB，只暂存一个未读数据块；收到文本以 1003 关闭，已有未读块又收到数据以 1009 关闭。禁用 Jetty 空闲超时，由 Mux 判断连接是否存活。
+- **Daemon**：`GET /ws/daemon?environmentId=<正十进制 ID>` 要求 `Upgrade: websocket`，`Connection` 包含 `upgrade`，`environmentId` 恰好一个且为规范正十进制业务 ID。缺失或不合法返回 400。升级后单条二进制消息上限 1 MiB，只暂存一个未读数据块；收到文本以 1003 关闭，已有未读块又收到数据以 1009 关闭。禁用 Jetty 空闲超时，由 Mux 判断连接是否存活。
 - **集群**：`GET /ws/cluster?source=<来源节点 UUID>&version=<发行版本>` 要求有效请求为 HTTPS 且 `Upgrade: websocket`，否则升级检查返回 400。握手限时 5 秒。升级后只接收二进制消息（单条上限 2 MiB），文本会关闭连接。
 
 [集群准入](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/cluster/NodeMuxConnections.java)按以下条件判断：
@@ -46,20 +52,41 @@
 | `/api/chat-spaces/**` | ChatSpace 产品 | 空间、成员、资产共享、目录树、附件归档与定时排期 |
 | `/api/ide/**`、`/ide-static/**`、`/ide/{envId}/{viewId}/**` | IDE 产品 | 视图管理 API；独立 IDE Origin 下 `/ide-static/**` 本地直出 VS Code 核心静态文件，`/ide/**` 代理至目标 Environment |
 
+### 空间目录与 Trash
+
+以下路径相对 `/api/chat-spaces/{spaceId}`。`GET /tree` 返回当前成员可见的 `{groups, sessions}`，不包含 Trash，不使用目录版本。成员在可写空间内用以下前置条件修改目录；根父级在 JSON 请求中表示为 `null`。
+
+| 接口 | 并发条件 |
+| --- | --- |
+| `PATCH /groups/{groupId}`、`PATCH /sessions/{id}` | 分别提交 `name` 与 `expectedName`、`title` 与 `expectedTitle`。已是目标名称时视为成功；否则核对原值 |
+| `PUT /groups/{groupId}/position`、`PUT /sessions/{id}/position` | 分别提交 `parentId` 与 `expectedParentId`、`groupId` 与 `expectedGroupId`；`beforeId` / `afterId` 至多一个且必须是目标父级下的同类兄弟；不指定则放到末尾 |
+| `DELETE /groups/{groupId}` | 不带目录版本；有子分组、会话或排期目标时返回 409 `GROUP_NOT_EMPTY` |
+| `DELETE /sessions/{id}` | 查询参数 `expectedGroupId` 为 `root` 或原分组 ID；满足会话删除范围约束后移入 Trash |
+
+原值不符或位置参照失效返回 **409 `conflict`**（`DIRECTORY_CHANGED` 或 `DIRECTORY_ANCHOR_CHANGED`），回读目录后再提交。Trash 查询、恢复和永久删除均要求空间 Owner，不可用系统 `ADMIN` 替代；非成员收到 404，普通成员收到 **403 `CHAT_SPACE_OWNER_REQUIRED`**。归档空间可查询 Trash，但不能恢复或永久删除。
+
+- `GET /trash?from={sessionId}&limit={limit}` 按位置分页；`from` 可省，若提供则必须仍在当前 Trash。`limit` 默认 20，范围 1–100。每项为 `{sessionId, title, position}`。
+- `POST /trash/{id}/restore` 必带 `parentId`（可为 `null`），恢复到指定父级末尾，返回 204。
+- `POST /trash/{id}/delete-confirmation` 返回 `{confirmation, sessions, threads}`。`DELETE /trash/{id}` 必须带 `Trash-Confirmation` UUID 请求头。确认绑定空间、账号、会话及删除范围；重取确认替换原凭据；凭据不符或范围变化返回 409 `TRASH_CONFIRMATION_REQUIRED`，须重新预览确认。执行期 CLI 可查看删除范围，但不能代表用户签发确认。
+
+### 正式文件
+
+`resource://files/<UUID>` 的 UUID 是可分享的读取凭据 `fileToken`，不是内部 Blob ID；`blob-upload:<正十进制 ID>` 是上传引用，不是读取凭据。已登录的调用方可用 `GET /api/harness/files?fileToken=<UUID>` 预览，`download=true` 改为附件下载。凭据不存在或被撤销返回 404；开始读流前重新认证同一账号并核对凭据，读取期限 5 分钟。也可通过 `POST /api/harness/files/{preview-url|download-url}?fileToken=<UUID>` 请求预签名地址。不要把读取凭据写入日志。
+
 ### 会话临时附件
 
-以下路径相对 `/api/chat-spaces/{spaceId}/sessions/{sessionId}`，路径 ID 均为 UUID。Web 从登录会话取得操作人，平台核对会话可见性与空间归属，不符返回 404。
+以下路径相对 `/api/chat-spaces/{spaceId}/sessions/{sessionId}`；`spaceId`、`sessionId`、`receiptId` 都是业务 ID。Web 从登录会话取得操作人，平台核对会话可见性与空间归属，不符返回 404。
 
-- `GET /temp-attachments/{receiptId}/archive` 返回归档状态，未归档时 `blobId` 可空。`POST` 同路径保存附件，按会话与回执去重，已有记录直接返回其 `blobId`。
-- 首次保存须核验回执的环境和工作目录。事务外暂存文件，事务内锁定并复核空间和环境使用资格、会话位置，再锁回执并重查归档。仅首次写入时保留会话文件引用并插入归档记录。完成后删除暂存上传，提交失败也尝试清理。
-- `GET /blobs/{blobId}/download` 在返回响应及开始写流前各检查一次会话和文件下载权限。读取期限 5 分钟，响应为 `application/octet-stream`，设置 `Content-Disposition: attachment`、`Cache-Control: private, no-store` 和 `X-Content-Type-Options: nosniff`。
+- `GET /temp-attachments/{receiptId}/archive` 返回 `{archived: boolean}`。`POST` 同路径保存附件，按会话与回执去重，成功或已有记录都只返回 `{archived: true}`。
+- 首次保存须核验回执的环境和工作目录；托管会话按 Thread 实际工作区核对。事务外暂存文件，事务内锁定并复核空间和环境使用资格、会话位置，再锁回执并重查归档。仅首次写入时保留会话文件引用并插入归档记录。完成后删除暂存上传，提交失败也尝试清理。
+- `GET /temp-attachments/{receiptId}/archive/download` 按同一会话与回执定位归档，在返回响应及开始写流前各检查一次会话和文件下载权限。读取期限 5 分钟，响应为 `application/octet-stream`，设置 `Content-Disposition: attachment`、`Cache-Control: private, no-store` 和 `X-Content-Type-Options: nosniff`。
 
 ## 严格 JSON 与并发契约
 
 - **载荷上限**：公开 JSON 请求单次有界流式解析上限 **32 MiB**；超限返回 **413 `validation`** 固定文案且不回显输入。
 - **编解码约束**：启用重复键检测、禁止未知字段、禁止标量强转与尾随内容；时间戳统一 epoch 毫秒，`Long` 以无前导零非负十进制字符串传输，金额等精确十进制字段按字符串传输，默认省略 `null`（`NON_NULL`），并基于 `@Nullable` 类型注解递归校验必填性。
 - **NUL 拒绝**：请求体 JSON 树中任意字符串值或对象键含 `U+0000` 时返回 **400 `validation`**，`detail` 为完整字段路径加 `must not contain NUL`（与必填校验同一路径格式，例如 `contents[0].text must not contain NUL`、`answer.response.note must not contain NUL`），不静默修改提交内容。`/api/**` 的查询参数值含 `U+0000` 时同样返回 400，`detail` 为参数名加 `must not contain NUL`；路径中的 `%00` 由 Jetty 直接返回 400。内部节点通道不经过这些检查。
-- **并发与前置条件**：常规平台与协作空间资源写接口使用 `expectedVersion`；分组编辑、会话移动、改名与删除使用 `expectedTreeVersion`。版本冲突返回 **409 `version_conflict`**。
+- **并发与前置条件**：有版本的平台与协作空间资源写接口使用 `expectedVersion`，版本冲突返回 **409 `version_conflict`**；空间目录按上述实体前置条件处理，不使用树版本。
 
 ## 统一错误响应（RFC 9457）
 

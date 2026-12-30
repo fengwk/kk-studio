@@ -4,10 +4,10 @@
 
 ## 接入握手与流复用
 
-1. **定位环境**。`/ws/daemon` 的 `environmentId` 只是查询路由代次的提示，不是身份证明。[升级检查](http-boundary-spec.md#非浏览器-websocket-升级)通过后，Server 在 Noise IK 握手前记下当前代次，避免并发注册覆盖已更新的路由。
-2. **注册连接**。Mux 握手和认证各限 10 秒。Daemon 在 `AUTH` 中发送 `REGISTER(environmentId, daemonInstanceId, token, protocolVersion: 1)`。环境须与查询参数一致，实例 ID 须为规范 UUID，不能有未知字段。平台核验绑定时签发的注册令牌及路由代次，成功后登记租约并通过 `AUTH_ACK` 返回新代次。拒绝注册会关闭连接；暂时无法接纳时返回 `UNAVAILABLE`。
+1. **定位环境**。`/ws/daemon` 的 `environmentId` 是规范正十进制环境 ID，只用来查询路由代次，不是身份证明。[升级检查](http-boundary-spec.md#非浏览器-websocket-升级)通过后，Server 在 Noise IK 握手前记下当前代次，避免并发注册覆盖已更新的路由。
+2. **注册连接**。Mux 握手和认证各限 10 秒。Daemon 在 `AUTH` 中发送 Protobuf `Register`（数值 `environment_id`、UUID `daemon_instance_id`、`token` 和 `protocol_version=2`）。环境须与查询参数一致，不能有未知字段。平台核验绑定时签发的注册令牌及路由代次，成功后登记租约，并在 `AUTH_ACK` 中返回 `route_generation` 和 `deployment_id` 两个 UUID。Daemon 在开控制流前核对部署与本地绑定，发现不符就断开；排查时先核对目标入口与部署绑定，不要只比较环境编号。拒绝注册会关闭连接；暂时无法接纳时返回 `UNAVAILABLE`。
 3. **等待就绪**。Mux 就绪后，Server 限时 10 秒接收并确认 `control` 流，用于心跳、配置和就绪通知。收到有效 `READY` 后才启动传输工具调用和事件的 `capabilities` 流。对等连接信令须来自已就绪且环境匹配的控制流；业务消息误入控制流会导致协议错误。
-4. **按需开流**。托管 IDE 动态页面走 `ide-http`，加密数据中继走 `relay`。它们复用同一条连接，不必为每个请求重新注册。控制会话结束时注销中继并通知平台连接已关闭。
+4. **按需开流**。托管 IDE 动态页面走 `ide-http`，加密数据中继走 `relay`。它们复用同一条连接，不必为每个请求重新注册。控制会话结束时注销中继并通知平台连接已关闭。执行期 CLI 的请求经能力流按执行上下文交给 Server，而 IDE 编辑器的语言服务在宿主环境中运行，不调用浏览器 HTTP API。
 
 ## 单跳零解密中继
 
@@ -16,7 +16,7 @@
 
 ## 临时附件归档
 
-- **上传与回执**：只有未归档空间的成员可以向有权使用的环境申请上传。文件写入宿主机受管临时目录后，Daemon 通过 `capabilities` 流回报 `TEMP_PUBLICATION`。响应按 `requestId` 关联，只有登记成功才带 `receiptId`。Server 核对连接代次与操作 ID，在登记回执的同一事务内锁定并复核成员、空间、环境和共享资格。已有会话还要核对环境与工作目录。上传期间空间被归档，未完成的回执不再登记。
+- **上传与回执**：只有未归档空间的成员可以向有权使用的环境申请上传。文件写入宿主机受管临时目录后，Daemon 通过 `capabilities` 流回报 `TEMP_PUBLICATION`。响应按 `requestId` 关联，只有登记成功才带数值 `receiptId`。宿主临时条目 UUID 不作为回执编号，也不能当作正式文件凭据。Server 核对连接代次与操作 ID，在登记回执的同一事务内锁定并复核成员、空间、环境和共享资格。已有会话还要核对环境与工作目录。上传期间空间被归档，未完成的回执不再登记。
 - **读取与保存**：空间归档不撤销已有附件的读取资格。保存到会话时，Platform Runtime 在写入会话引用前再次核对空间可写、会话所在环境、工作目录和回执归属。保存与下载走[会话临时附件接口](http-boundary-spec.md#会话临时附件)，不依赖浏览器保持上传连接。
 
 ## 参考文档
