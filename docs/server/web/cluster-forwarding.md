@@ -37,11 +37,12 @@ flowchart TD
 节点间远程过程调用（RPC）按业务分工：
 
 - 受管环境模块处理运行状态、更新、目录浏览、Agent 上下文、Local 运行时与模型查询，以及 Daemon 授权同步、撤销和执行结束通知。
-- Platform Runtime 协调文件传输授权与 WebRTC 对等连接（P2P）信令。IDE 模块处理视图元数据和使用证明（请求上限 16 KiB，准入请求和响应上限 64 KiB）。
+- Platform Runtime 协调文件传输授权与 WebRTC 对等连接（P2P）信令。
+- IDE 模块处理视图元数据和使用证明。请求上限为 16 KiB，开窗和切换目录为 32 KiB，准入为 64 KiB；响应上限为 64 KiB。异常视图的列举、读取和删除经 `ide.recovery` 交给持有环境连接的节点，请求上限 16 KiB，响应上限 512 KiB。
 
 ### 哪些通知需要跨节点补读？
 
-空间目录与回收站（Trash）走共享 PostgreSQL 的变更通知：各 Web 节点按本地订阅重查目录或提示 Trash 回读，不经节点 RPC 补发目录增量。
+[空间与个人通知](../../../server/web/src/main/java/fun/fengwk/kkstudio/web/events/ChatSpaceNotifications.java)走共享 PostgreSQL。各 Web 节点收到 `space_changed` 后按本地订阅重查目录，不经节点 RPC 补发目录增量。`workbench_tabs_changed`、`assets`、`schedules` 按账号通知，节点只向对应用户的订阅发送回读提示。
 
 执行实时通知放不下正文时，接收节点通过 `realtime.payload.fetch` 按分支 ID 和载荷 UUID 向发布节点取回内容，超时为 2 秒。[实时事件总线](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/realtime/RealtimeBus.java)让同一分支后续通知排队，其他分支不必等待。载荷过期、分支不符或传输失败时只要求该分支重新同步。队列已有 256 项再来通知时，保留正在回取的队首，用一条重新同步提示替代其余积压，再排入新通知。
 

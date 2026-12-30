@@ -38,11 +38,11 @@ sequenceDiagram
 
 ## 临时附件归档
 
-**写入宿主机不等于取得回执。** 只有未归档空间的成员可以向有权使用的环境申请上传。文件写入宿主机受管临时目录后，Daemon 通过 `capabilities` 流回报 `TEMP_PUBLICATION`。响应按 `requestId` 关联，只有登记成功才带数值 `receiptId`。宿主临时条目 UUID 不作为回执编号，也不能当作正式文件凭据。
+**写入宿主机不等于取得回执。** 只有协作空间的成员可以向有权使用的环境申请上传。文件写入宿主机受管临时目录后，Daemon 通过 `capabilities` 流回报 `TEMP_PUBLICATION`。响应按 `requestId` 关联，只有登记成功才带数值 `receiptId`。宿主临时条目 UUID 不作为回执编号，也不能当作正式文件凭据。
 
-**登记时再次查权。** Server 核对连接代次与操作 ID，在登记回执的同一事务内锁定并复核成员、空间、环境和共享资格。已有会话还要核对环境与工作目录。上传期间空间被归档，未完成的回执不再登记。同一环境的同一临时条目重复登记时，[回执服务](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/temp/TempUploadReceiptService.java)仅在有效回执的登记内容完全相同时返回原编号；内容冲突报 `TEMP_RECEIPT_CONFLICT`，不覆盖记录。
+**登记时再次查权。** Server 核对连接代次与操作 ID，在登记回执的同一事务内锁定并复核成员、空间、环境和共享资格。已有会话还要核对环境与工作目录。上传期间失去成员资格或环境使用权，未完成的回执不再登记。同一环境的同一临时条目重复登记时，[回执服务](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/temp/TempUploadReceiptService.java)仅在有效回执的登记内容完全相同时返回原编号；内容冲突报 `TEMP_RECEIPT_CONFLICT`，不覆盖记录。
 
-**读取与保存分开判断。** 空间归档不撤销已有附件的读取资格。保存到会话时，Platform Runtime 在写入会话引用前再次核对空间可写、会话所在环境、工作目录和回执归属。保存与下载走[会话临时附件接口](http-boundary-spec.md#会话临时附件)，不依赖浏览器保持上传连接。
+**读取与保存分开判断。** 保存到会话时，Platform Runtime 在写入会话引用前再次核对空间成员资格、会话所在环境、工作目录和回执归属。保存与下载走[会话临时附件接口](http-boundary-spec.md#会话临时附件)，不依赖浏览器保持上传连接。
 
 ## 参考文档
 

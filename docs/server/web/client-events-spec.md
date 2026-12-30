@@ -38,10 +38,10 @@
 | `thread` | Thread ID | 可选 `afterEntryId` | `snapshot`、`realtime`，事件不带游标 |
 | `thread-tree` | Thread ID | 可选 `afterTreeCursor` | `snapshot`、`delta`，事件带外层 `cursor` |
 | `chat-space-tree` | 空间 ID | 必填 `subscriptionId`（规范 UUID） | `snapshot`、`delta`，详见下文 |
-| `chat-space`、`chat-space-trash` | 空间 ID | 无 | `changed`，回读 HTTP；Trash 仅当前 Owner 可订阅 |
-| `actor-threads`、`interactions`、`environments`、`chat-spaces` | 无 | 无 | `changed`，回读 HTTP |
+| `chat-space` | 空间 ID | 无 | `changed`，回读 HTTP |
+| `actor-threads`、`interactions`、`environments`、`chat-spaces`、`workbench-tabs`、`assets`、`schedules` | 无 | 无 | `changed`，回读 HTTP |
 
-除两种树外，`subscribed.cursor` 固定为 `"0"`，不是业务版本。提示型 `changed` 的 `data` 为 `{}`，但 `interactions` 携带 `{rootThreadId}` 并单独裁决该执行根的可见性；单个根失权不撤销全局待办订阅。Trash 不发送条目，降权时移除 Trash 订阅并返回 `RESOURCE_NOT_FOUND`；仍具成员资格时空间目录订阅不受影响。
+除两种树外，`subscribed.cursor` 固定为 `"0"`，不是业务版本。提示型 `changed` 的 `data` 为 `{}`，但 `interactions` 携带 `{rootThreadId}` 并单独裁决该执行根的可见性；单个根失权不撤销全局待办订阅。`workbench-tabs`、`assets`、`schedules` 由 Server 按登录用户绑定，订阅不得提供账号或资源 ID。分别回读工作台标签、相关资产和个人定时任务。
 
 ### 对话分支（`thread`）
 
@@ -68,7 +68,7 @@ sequenceDiagram
 
 - 每次订阅（包括首连、重连和资源 `resync` 后）使用新的 `subscriptionId`。`subscribed`、`event`、`snapshot-ref`、`resync` 及该订阅的资源错误原样回传 ID。客户端丢弃不匹配当前代次的帧。目录无版本或游标，不提交追帧字段。
 - Server 先注册监听和缓冲提示，再读取当前成员可见的完整快照，快照入队后处理缓冲提示。断开、取消、替换订阅时释放对应监听句柄，旧投影不能向新订阅交付。
-- `snapshot.data` 为 `{groups, sessions}`；`groups` 元素为 `{id, parentId, name, position}`；`sessions` 元素为 `{id, groupId, position, title, threads, environmentId, workspaceMode, cwd, createdByUserId}`。`threads` 可为空数组，元素为 `{id, title, cwd}`。根层的 `parentId` / `groupId` 为空，`workspaceMode` 为 `EXISTING` 或 `MANAGED`，前者提供会话共享 `cwd`，后者的会话 `cwd` 为空，实际目录看各 Thread。
+- `snapshot.data` 为 `{groups, sessions}`；`groups` 元素为 `{id, parentId, name, position}`；`sessions` 元素为 `{id, groupId, position, title, threads, environmentId, workspaceMode, cwd, createdByUserId}`。`threads` 可为空数组，元素为 `{id, title, cwd, headEntryId, canCompare}`。根层的 `parentId` / `groupId` 为空，`workspaceMode` 为 `EXISTING` 或 `MANAGED`，前者提供会话共享 `cwd`，后者的会话 `cwd` 为空，实际目录看各 Thread。
 - `delta.data` 为 `{groups, sessions, removedGroupIds, removedSessionIds}`。只在同一订阅内基于已入队投影按 ID 更新或删除；通知合并后读取当前目录，无差异不发帧。监听中断、在线投影失败或重算入队被拒会解除该订阅并发送 `resync`；首份投影失败返回 `TREE_SNAPSHOT_FAILED`，失权则返回 `RESOURCE_NOT_FOUND`。快照或增量过大改发 `snapshot-ref` 并清除增量基线；该订阅余下期间目录变化只发 HTTP 回读提示，权威入口是 `GET /api/chat-spaces/{spaceId}/tree`。
 
 [目录消费者](../../../client/web/src/features/chat-space/useChatSpaceRealtime.ts)只在本代 `subscribed` 后处理数据。增量缺基线时重订；HTTP 模式忽略增量，回读途中再收到提示则标记一次后续读取。失权报告访问丢失，其他订阅错误清空目录并标记失败，手动重试从重订开始。
@@ -101,8 +101,8 @@ sequenceDiagram
 
 [发送器](../../../server/web/src/main/java/fun/fengwk/kkstudio/web/events/EventStreamSender.java)取出队首帧后，在写入前执行[订阅权限复核](../../../server/web/src/main/java/fun/fengwk/kkstudio/web/events/ClientEventSubscriptions.java)。查权和写入中的帧仍占队列配额。查权期间若订阅已替换则丢弃旧帧，权限修订号变化则重新检查；已交给传输的数据不能收回。
 
-- 分支、执行树、空间、目录和回收站按资源复核。失权移除订阅，丢弃尚未交付的受保护帧并返回 `RESOURCE_NOT_FOUND`。同空间变更也会使在途的回收站查权结果失效。
-- `actor-threads` 和 `interactions` 的执行根提示按根复核；单根不可见只丢弃该提示。`chat-spaces`、`environments` 没有逐帧资源查权。
+- 分支、执行树、空间和目录按资源复核。失权移除订阅，丢弃尚未交付的受保护帧并返回 `RESOURCE_NOT_FOUND`。
+- `actor-threads` 和 `interactions` 的执行根提示按根复核；单根不可见只丢弃该提示。`chat-spaces`、`environments`、`workbench-tabs`、`assets`、`schedules` 没有逐帧资源查权。
 
 ## 授权与信令帧
 
@@ -120,7 +120,7 @@ sequenceDiagram
 - [事件编解码测试](../../../server/web/src/test/java/fun/fengwk/kkstudio/web/events/EventFrameCodecTest.java)：独立土耳其语 JVM 下订阅、退订与确认帧的协议名
 - [浏览器多路复用测试](../../../client/web/src/platform/app-events/__tests__/mux-connection.test.ts)：只重置事件流时，浏览器换连接并恢复订阅
 - [事件端点集成测试](../../../server/web/src/test/java/fun/fengwk/kkstudio/web/events/ApplicationEventWebSocketEndpointIntegrationTest.java)：无通知时逐帧复核、成员变更时丢弃在途和排队数据
-- [空间事件 PostgreSQL 集成测试](../../../server/web/src/test/java/fun/fengwk/kkstudio/web/events/ChatSpaceTreeProjectionPostgresIntegrationTest.java)：跨节点已提交变化、重连快照与 Owner 降权后的 Trash 订阅撤销
+- [空间事件 PostgreSQL 集成测试](../../../server/web/src/test/java/fun/fengwk/kkstudio/web/events/ChatSpaceTreeProjectionPostgresIntegrationTest.java)：跨节点已提交变化与重连快照
 
 ---
 

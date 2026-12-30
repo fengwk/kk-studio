@@ -14,15 +14,15 @@
 | **部署身份与取号** | 从数据库读取 `system_identity.deployment_id`；依赖数据库初始化的 `snowflakeIdGenerator` 在生产管理员初始化之前取得有效工作槽窗口。启动无可用窗口时失败；运行期无有效窗口时拒绝发号。关闭生成器停止续租和发号 |
 | **插件目录与实例缓存** | 冻结启动期插件目录；按 `(ownerUserId, pluginId)` 有界缓存实例，最多缓存 **128** 个实例、空闲超时 **5 分钟**，每 **1 分钟**回收空闲实例；监听 `plugin_changed` 仅唤醒凭据刷新 |
 | **执行内核与驱动装配** | 装配 Builtin / Local 双驱动、持久化与锁、内置工具目录、插件资源网关、执行处理器、租约心跳、退出确认日志、本地优先实时总线与 Daemon 会话监听（异实例接管时令旧 IDE 代次返回空正文 HTTP 409） |
-| **产品调度与监听** | 装配 ChatSpace 定时任务调度器、双通道 PostgreSQL LISTEN 与事件分发保护；订阅 `system_settings_changed` 回读并更新共享快照，本节点 Daemon 服务端通过快照提供方按需读取最新设置 |
+| **Studio 调度与监听** | 装配 Studio 个人定时任务调度器、双通道 PostgreSQL LISTEN 与事件分发保护；订阅 `system_settings_changed` 回读并更新共享快照，本节点 Daemon 服务端通过快照提供方按需读取最新设置 |
 
 ## 优雅停机排空契约
 
 ### 谁先停止
 
-[应用配置](../../../server/web/src/main/resources/application.yml)将 `kk-studio.harness.runtime.workers-enabled` 绑定到 `KK_STUDIO_HARNESS_RUNTIME_WORKERS_ENABLED`，默认 `true`。只有该属性为 `true` 时才注册[空间定时任务生命周期](../../../server/studio/src/main/java/fun/fengwk/kkstudio/studio/ChatSpaceScheduleDispatcherConfiguration.java)。
+[应用配置](../../../server/web/src/main/resources/application.yml)将 `kk-studio.harness.runtime.workers-enabled` 绑定到 `KK_STUDIO_HARNESS_RUNTIME_WORKERS_ENABLED`，默认 `true`。只有该属性为 `true` 时才注册[个人定时任务生命周期](../../../server/studio/src/main/java/fun/fengwk/kkstudio/studio/ChatSpaceScheduleDispatcherConfiguration.java)。[受管工作区清理](../../../server/studio/src/main/java/fun/fengwk/kkstudio/studio/ManagedWorkspaceCleanupConfiguration.java)使用同一开关，独立分发器并发上限为 2，按工作通知唤醒，轮询间隔为 5 秒。
 
-- **生命周期相位**：Spring 按相位从大到小停止，启动顺序相反。空间定时任务调度为 `Integer.MAX_VALUE`，执行内核排空为 `Integer.MAX_VALUE - 1`，集群节点注册与数据库通知为 `Integer.MAX_VALUE - 2`。应用任务会向内核提交回合，必须先停；节点注册与通知服务留到内核排空后停止。
+- **生命周期相位**：Spring 按相位从大到小停止，启动顺序相反。个人定时任务调度为 `Integer.MAX_VALUE`，执行内核排空为 `Integer.MAX_VALUE - 1`，集群节点注册与数据库通知为 `Integer.MAX_VALUE - 2`。应用任务会向内核提交回合，必须先停；节点注册与通知服务留到内核排空后停止。
 - **定时任务停止**：调度器停止领取后最多等待 **10 秒**，到期或等待被中断时，[调度生命周期](../../../server/work/src/main/java/fun/fengwk/kkstudio/work/WorkDispatcherLifecycle.java)通过 `shutdownNow()` 请求中断，不能据此认定任务已结束。这段时间不计入下表的截止时间。
 - **开关与幂等**：`workersEnabled = false` 时仍先恢复执行日志，保留控制与查询接口，但不启动分发器。执行日志恢复成功后 `isRunning()` 返回 `true`，节点仍参加 Spring 停机排空。`start` 和 `stop` 加锁串行，重复调用幂等。
 - **启停失败**：`dispatcher.start()` 失败时尝试停止分发器并清除 `dispatcherRunning`，不清除已完成恢复的 `started`；回滚异常附在原异常上。正常停机时若 `dispatcher.stop()` 抛错，则保留运行态允许重试，尚未开始计算排空期限。
