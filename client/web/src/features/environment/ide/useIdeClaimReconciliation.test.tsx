@@ -30,8 +30,8 @@ const openIdeViewMock = vi.mocked(ideService.openIdeView)
 const probeSessionMock = vi.mocked(ideService.probeIdeViewSession)
 
 const USER = 'u-test'
-const CHAT_SPACE = 'aa000000-0000-4000-8000-000000000001'
-const ENV = 'a1000000-0000-4000-8000-000000000001'
+const CHAT_SPACE = '2852126720000000001'
+const ENV = '2701131776000000001'
 const VIEW = 'c1000000-0000-4000-8000-000000000001'
 const DAEMON = 'd1000000-0000-4000-8000-000000000001'
 const NODE_A = 'e1000000-0000-4000-8000-000000000001'

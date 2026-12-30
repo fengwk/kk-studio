@@ -10,20 +10,20 @@ import type {
 } from '@/shared/api/generated/contracts'
 import { testChatSpaceEnvironment } from '@/test-support/environment-test-fixtures'
 
-const SPACE_ID = 'f1000000-0000-4000-8000-000000000001'
-const USER_ID = 'f2000000-0000-4000-8000-000000000001'
-const GROUP_ID = 'f3000000-0000-4000-8000-000000000001'
-const SESSION_ID = 'f3000000-0000-4000-8000-000000000003'
-const THREAD_ID = 'f4000000-0000-4000-8000-000000000001'
-const MESSAGE_ENTRY_ID = 'f8000000-0000-4000-8000-000000000002'
-const TURN_END_ENTRY_ID = 'f8000000-0000-4000-8000-000000000003'
-const ROOT_ENTRY_ID = 'f8000000-0000-4000-8000-000000000001'
-const ENVIRONMENT_ID = 'f6000000-0000-4000-8000-000000000001'
-const AGENT_ID = 'f7000000-0000-4000-8000-000000000001'
-const TEST_MODEL_ID = 'f9000000-0000-4000-8000-000000000011'
-const BRANCHED_THREAD_ID = 'f5000000-0000-4000-8000-000000000002'
-const FORKED_THREAD_ID = 'f5000000-0000-4000-8000-000000000004'
-const FORKED_SESSION_ID = 'f5000000-0000-4000-8000-000000000003'
+const SPACE_ID = '4043309056000000001'
+const USER_ID = '4060086272000000001'
+const GROUP_ID = '4076863488000000001'
+const SESSION_ID = '4076863488000000003'
+const THREAD_ID = '4093640704000000001'
+const MESSAGE_ENTRY_ID = '4160749568000000002'
+const TURN_END_ENTRY_ID = '4160749568000000003'
+const ROOT_ENTRY_ID = '4160749568000000001'
+const ENVIRONMENT_ID = '4127195136000000001'
+const AGENT_ID = '4143972352000000001'
+const TEST_MODEL_ID = '4177526784000000017'
+const BRANCHED_THREAD_ID = '4110417920000000002'
+const FORKED_THREAD_ID = '4110417920000000004'
+const FORKED_SESSION_ID = '4110417920000000003'
 const HISTORY_MESSAGE = 'Earlier durable prompt'
 
 const BRANCH_SETTINGS: HarnessBranchSettingsDTO = {
@@ -200,7 +200,7 @@ async function mockHistorySpace(context: BrowserContext) {
     if (branchMatch && method === 'POST') {
       branchRequests.push({ spaceId: branchMatch[1]!, sourceId: branchMatch[2]!, body: request.postDataJSON() as ChatSpaceBranchCreateDTO })
       snapshots.set(BRANCHED_THREAD_ID, snapshot(BRANCHED_THREAD_ID, SESSION_ID))
-      return json({ sessionId: SESSION_ID, threadId: BRANCHED_THREAD_ID, commandSequence: '1', controlId: 'f9000000-0000-4000-8000-000000000001' })
+      return json({ sessionId: SESSION_ID, threadId: BRANCHED_THREAD_ID, commandSequence: '1', controlId: '4177526784000000001' })
     }
     const threadMatch = path.match(/^\/api\/harness\/threads\/([^/]+)(?:\/(tree|compaction-availability))?$/)
     if (threadMatch) {

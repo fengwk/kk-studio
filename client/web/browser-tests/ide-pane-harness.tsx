@@ -160,7 +160,7 @@ createRoot(document.getElementById('root')!).render(
     <AccountContext.Provider value={{ user: { id: 'u-harness', username: 'harness', role: 'USER' }, refresh: async () => {}, signOut: async () => {} }}>
       <ApplicationEventProvider>
         <IdeBrowserSessionProvider userId="u-harness">
-          <IdeWorkspaceProvider userId="u-harness" chatSpaceId="10000000-0000-4000-8000-000000000001"><PaneHarness /></IdeWorkspaceProvider>
+          <IdeWorkspaceProvider userId="u-harness" chatSpaceId="268435456000000001"><PaneHarness /></IdeWorkspaceProvider>
         </IdeBrowserSessionProvider>
       </ApplicationEventProvider>
     </AccountContext.Provider>

@@ -1,3 +1,4 @@
+import { isCanonicalPositiveSigned64 } from '@/shared/lib/decimal'
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { AccountContext } from '@/features/account/account-context'
@@ -24,7 +25,6 @@ import {
   requestThreadSnapshotRefresh,
 } from '@/features/thread/runtime/state/thread-snapshot-cache'
 import { useThreadSnapshotSync } from '@/features/thread/runtime/state/thread-snapshot-sync'
-import { isCanonicalUuid } from '@/shared/lib/uuid'
 import { useHarnessThreadRealtime } from '@/features/thread/runtime/thread-realtime/useHarnessThreadRealtime'
 import { buildThreadTimeline } from '@/features/thread/runtime/thread-timeline/thread-timeline'
 import type { DialogueMessage } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
@@ -106,7 +106,7 @@ export function useCompactionBranch(threadId: string, afterEntryId: string): Com
   const query = useQuery({
     queryKey,
     queryFn: ({ signal }) => fetchThreadSnapshot(queryClient, threadId, { signal }),
-    enabled: (q) => isCanonicalUuid(threadId) && isCanonicalUuid(afterEntryId)
+    enabled: (q) => isCanonicalPositiveSigned64(threadId) && isCanonicalPositiveSigned64(afterEntryId)
       && !isThreadSnapshotUnavailable(q),
   })
   const snapshotSync = useThreadSnapshotSync(threadId, query.data != null)

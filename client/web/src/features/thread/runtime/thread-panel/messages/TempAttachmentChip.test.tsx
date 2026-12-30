@@ -6,11 +6,11 @@ import { TempFileError } from '@/platform/mux/tempFile'
 import { ArchivedSpaceContext } from '../../archived-space-context'
 import { TempAttachmentChip, TempAttachmentContext } from './TempAttachmentChip'
 
-const RECEIPT_ID = '77777777-7777-4777-8777-777777777777'
+const RECEIPT_ID = '2004449425989131639'
 
 function renderChip(overrides: { archived?: boolean; readArchive?: () => Promise<Blob | null> } = {}) {
   const target = {
-    environmentId: '11111111-1111-4111-8111-111111111111',
+    environmentId: '286349917998447377',
     daemonInstanceId: '22222222-2222-4222-8222-222222222222',
     daemonPublicKey: 'A'.repeat(43),
     p2p: null,

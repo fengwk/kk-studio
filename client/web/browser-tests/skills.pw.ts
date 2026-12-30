@@ -7,7 +7,7 @@ import type { AgentDTO, SkillPreviewDTO, SkillRepositorySaveRequestDTO } from '@
 import { expect, test } from './fixture'
 
 const shotsDir = process.env.KK_SKILLS_SHOTS_DIR
-const MODEL_UUID = '00000000-0000-4000-8000-000000000301'
+const MODEL_UUID = '769'
 const COMMIT = 'bbbbbbb2222222222222222222222222222222bb'
 const LONG_AGENT = 'release-coordinator-with-a-deliberately-long-agent-name'
 
@@ -231,7 +231,7 @@ for (const locale of ['zh-CN', 'en-US'] as const) for (const width of [1440, 390
       let forbidden = false
       await page.route('**/api/harness/sessions/*/entries/*/system/4-skills', route => forbidden
         ? route.fulfill({ status: 403, contentType: 'application/problem+json', body: JSON.stringify({ code: 'forbidden', reason: 'SYSTEM_SECTION_PRIVATE' }) })
-        : route.fulfill({ json: { text: '[4-skills]\n<available_skills>\n  <skill>\n    <name>review</name>\n    <description>Review code changes</description>\n    <location>/home/dev/.kk/environment/skills/00000000-0000-4000-8000-000000000201/SKILL.md</location>\n  </skill>\n</available_skills>' } }))
+        : route.fulfill({ json: { text: '[4-skills]\n<available_skills>\n  <skill>\n    <name>review</name>\n    <description>Review code changes</description>\n    <location>/home/dev/.kk/environment/skills/513/SKILL.md</location>\n  </skill>\n</available_skills>' } }))
       const open = async () => {
         await page.goto(`/browser-tests/debug-harness.html?locale=${locale}`)
         if (width === 390) await page.getByRole('tab').nth(1).click()

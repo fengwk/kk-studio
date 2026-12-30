@@ -9,7 +9,7 @@ import { MuxError, MuxSession, type MuxIncomingStream, type MuxSessionOptions } 
 
 const key = Uint8Array.from({ length: 32 }, (_, index) => 200 - index)
 const target = {
-  environmentId: 'environment', daemonInstanceId: 'instance',
+  environmentId: '9007199254740993', daemonInstanceId: 'instance',
   daemonPublicKey: btoa(String.fromCharCode(...x25519.getPublicKey(key))).replaceAll('+', '-').replaceAll('/', '_').replace(/=$/, ''),
   p2p: { stunUrls: [] },
 }
@@ -250,7 +250,7 @@ it('encodes RelayOpen and establishes nested Noise with the tab key and empty AU
     onStream(relay) {
       expect(relay.type).toBe('relay')
       expect(relay.priority).toBe(1)
-      expect(fromBinary(RelayOpenSchema, relay.params)).toMatchObject({ environmentId: 'environment', daemonInstanceId: 'instance' })
+      expect(fromBinary(RelayOpenSchema, relay.params)).toMatchObject({ environmentId: 9007199254740993n, daemonInstanceId: 'instance' })
       relay.accept()
       daemon = new MuxSession({ send: bytes => relay.write(bytes), close: () => relay.reset() }, {
         profile: 'noise', initiator: false, staticPrivateKey: key, authenticate,

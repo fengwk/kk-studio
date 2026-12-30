@@ -15,9 +15,9 @@ import { openIdeView } from './environment-ide-service'
 vi.mock('@/features/chat-space/chat-space-api', () => ({ listChatSpaceEnvironments: vi.fn() }))
 vi.mock('./environment-ide-service', () => ({ openIdeView: vi.fn() }))
 
-const ENV = 'a1000000-0000-4000-8000-000000000001'
+const ENV = '2701131776000000001'
 const VIEW = 'c1000000-0000-4000-8000-000000000001'
-const CHAT_SPACE = 'aa000000-0000-4000-8000-000000000001'
+const CHAT_SPACE = '2852126720000000001'
 
 // 意图：侧栏与 New Window 每次打开都派生独立 UUID，不复用已恢复或已打开的视图，也不提前发起 claim。
 it('always derives an independent UUID without reusing recovered views or claiming before placement', async () => {

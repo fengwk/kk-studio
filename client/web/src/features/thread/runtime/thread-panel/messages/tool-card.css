@@ -405,7 +405,7 @@
   font-family: inherit;
 }
 
-/* Header 操作：subagent 入口不显示完整 UUID。 */
+/* Header 操作：subagent 入口不显示完整 ID。 */
 .thread-tool-thread-link {
   display: inline-flex;
   align-items: center;

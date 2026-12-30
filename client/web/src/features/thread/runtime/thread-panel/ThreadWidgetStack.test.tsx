@@ -29,7 +29,7 @@ describe('ThreadWidgetStack', () => {
   })
 
   it('renders pure and mixed queued resources in their original order', async () => {
-    const blobId = 'f2000000-0000-4000-8000-000000000001'
+    const blobId = '4060086272000000001'
     const timeline = buildThreadTimeline(
       [],
       [{
@@ -102,7 +102,7 @@ describe('ThreadWidgetStack', () => {
               {
                 type: 'temp_file',
                 name: 'asset.png',
-                receiptId: 'f2000000-0000-4000-8000-000000000001',
+                receiptId: '4060086272000000001',
               },
               { type: 'text', text: 'after' },
             ],
@@ -120,7 +120,7 @@ describe('ThreadWidgetStack', () => {
   })
 
   it('renders queued temp_file attachments with TempAttachmentChip so download and save work', async () => {
-    const receiptId = '77777777-7777-4777-8777-777777777777'
+    const receiptId = '2004449425989131639'
     const timeline = buildThreadTimeline(
       [],
       [{

@@ -7,24 +7,24 @@ import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-ch
 import type { HarnessThreadSnapshotDTO } from '@/shared/api/generated/contracts'
 
 const URL = 'ws://test/ws/client'
-const THREAD_A = { kind: 'thread', id: 'aaaaaaaa-0000-4000-8000-000000000001' } as const
-const THREAD_B = { kind: 'thread', id: 'bbbbbbbb-0000-4000-8000-000000000002' } as const
-const TREE_A = { kind: 'thread-tree', id: 'aaaaaaaa-0000-4000-8000-000000000001' } as const
-const CHAT_SPACE_TREE_A = { kind: 'chat-space-tree', id: 'aaaaaaaa-0000-4000-8000-000000000001' } as const
+const THREAD_A = { kind: 'thread', id: '9007199254740992' } as const
+const THREAD_B = { kind: 'thread', id: '9007199254740993' } as const
+const TREE_A = { kind: 'thread-tree', id: '9007199254740992' } as const
+const CHAT_SPACE_TREE_A = { kind: 'chat-space-tree', id: '9007199254740992' } as const
 const EVENT_NODE_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const EVENT_NODE_B = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaab'
 const CONNECTION_A = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
 const CONNECTION_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbc'
 const BROWSER_SESSION_A = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
 const BROWSER_SESSION_B = 'dddddddd-dddd-4ddd-8ddd-ddddddddddde'
-const ENVIRONMENT_A = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'
+const ENVIRONMENT_A = '4008898851978263278'
 const VIEW_A = 'ffffffff-ffff-4fff-8fff-ffffffffffff'
 const CLAIM_A = '99999999-9999-4999-8999-999999999999'
 const CLAIM_B = '99999999-9999-4999-8999-999999999998'
 const DAEMON_A = 'd1000000-0000-4000-8000-000000000001'
-const SNAPSHOT_HEAD = 'eeeeeeee-0000-4000-8000-000000000001'
-const SNAPSHOT_SESSION = 'eeeeeeee-0000-4000-8000-000000000002'
-const SNAPSHOT_NEXT_HEAD = 'eeeeeeee-0000-4000-8000-000000000003'
+const SNAPSHOT_HEAD = '4008636142000000001'
+const SNAPSHOT_SESSION = '4008636142000000002'
+const SNAPSHOT_NEXT_HEAD = '4008636142000000003'
 
 function threadSnapshot(threadId: string, version = '1'): HarnessThreadSnapshotDTO {
   return {
@@ -34,7 +34,7 @@ function threadSnapshot(threadId: string, version = '1'): HarnessThreadSnapshotD
       parentThreadId: null, headEntryId: SNAPSHOT_HEAD, version, yoloEnabled: false,
       status: 'IDLE', executionControl: 'RUNNABLE',
       branchSettings: {
-        agentId: '11111111-0000-4000-8000-000000000001',
+        agentId: '286331153000000001',
         agentName: 'agent',
         driver: 'builtin',
         execution: null,
@@ -85,7 +85,7 @@ describe('ApplicationEventManager', () => {
     vi.restoreAllMocks()
   })
 
-  const intent = { mode: 'upload', environmentId: ENVIRONMENT_A, chatSpaceId: VIEW_A, cwd: '/repo', operationId: CLAIM_A, sessionId: DAEMON_A, threadId: CLAIM_B } as const
+  const intent = { mode: 'upload', environmentId: ENVIRONMENT_A, chatSpaceId: '53', cwd: '/repo', operationId: CLAIM_A, sessionId: '54', threadId: THREAD_B.id } as const
 
   const daemonTarget = { environmentId: ENVIRONMENT_A, daemonInstanceId: DAEMON_A, daemonPublicKey: relayPublicKey, p2p: null } as const
 
@@ -112,9 +112,9 @@ describe('ApplicationEventManager', () => {
       .rejects.toMatchObject({ name: 'FileGrantError', status: 'INVALID_METADATA' })
     await expect(manager.requestFileGrant({ ...intent, threadId: undefined } as never))
       .rejects.toMatchObject({ name: 'FileGrantError', status: 'INVALID_METADATA' })
-    await expect(manager.requestFileGrant({ mode: 'read', chatSpaceId: VIEW_A, receiptId: CLAIM_A } as never))
+    await expect(manager.requestFileGrant({ mode: 'read', chatSpaceId: '53', receiptId: '55' } as never))
       .rejects.toMatchObject({ name: 'FileGrantError', status: 'INVALID_METADATA' })
-    const read = manager.requestFileGrant({ mode: 'read', chatSpaceId: VIEW_A, operationId: CLAIM_B, receiptId: CLAIM_A })
+    const read = manager.requestFileGrant({ mode: 'read', chatSpaceId: '53', operationId: CLAIM_B, receiptId: '55' })
     const readRequest = channel.sentMessages().at(-1)
     expect(readRequest).toMatchObject({ type: 'file-grant', mode: 'read', operationId: CLAIM_B })
     if (readRequest?.type !== 'file-grant') throw new Error('expected read file-grant request')
@@ -133,7 +133,7 @@ describe('ApplicationEventManager', () => {
     await Promise.resolve()
     const mismatchRequest = channel.sentMessages().at(-1)
     if (mismatchRequest?.type !== 'file-grant') throw new Error('expected file-grant request')
-    channel.emitServer({ type: 'file-grant-result', requestId: mismatchRequest.requestId, grant: { ...daemonTarget, environmentId: DAEMON_A } })
+    channel.emitServer({ type: 'file-grant-result', requestId: mismatchRequest.requestId, grant: { ...daemonTarget, environmentId: '56' } })
     await expect(mismatched).rejects.toThrow('file grant target did not match the request')
     manager.disconnect()
   })
@@ -269,6 +269,16 @@ describe('ApplicationEventManager', () => {
     })
   })
 
+  it('rejects a noncanonical subscription ID and omits an invalid cached head', () => {
+    const { manager, harness } = setup()
+    const socket = harness.openLatest()
+    expect(() => manager.subscribe({ ...THREAD_A, id: `0${THREAD_A.id}` }, {})).toThrow('Invalid event subscription resource ID')
+    expect(socket.sentMessages()).toEqual([])
+
+    manager.subscribe(THREAD_A, { getAfterEntryId: () => '9223372036854775808' })
+    expect(socket.sentMessages()).toEqual([{ type: 'subscribe', resource: THREAD_A }])
+  })
+
   it('shares the latest execution tree with a new listener without a wire refresh', () => {
     const { manager, harness } = setup()
     const socket = harness.openLatest()
@@ -299,7 +309,7 @@ describe('ApplicationEventManager', () => {
     const next = 'b'.repeat(64)
     const node = {
       threadId: TREE_A.id, kind: 'USER', parentThreadId: null, name: 'Main',
-      agentId: '11111111-0000-4000-8000-000000000001', agentName: 'Agent', driver: 'builtin',
+      agentId: '286331153000000001', agentName: 'Agent', driver: 'builtin',
       execution: null, modelName: 'model', variant: null,
       status: 'IDLE', executionControl: 'RUNNABLE',
       turnCount: 1, toolCallCount: 0, outcome: null, updatedAt: 1,

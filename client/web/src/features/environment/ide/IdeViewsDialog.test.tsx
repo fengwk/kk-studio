@@ -33,7 +33,7 @@ const env = (id: string, name: string, overrides: Partial<ChatSpaceEnvironmentDT
   ...overrides,
 })
 
-const CHAT_SPACE = 'aa000000-0000-4000-8000-000000000001'
+const CHAT_SPACE = '2852126720000000001'
 const localView = (overrides: Partial<IdeViewState> = {}): IdeViewState => ({
   environmentId: 'env-1',
   viewId: 'view-local',

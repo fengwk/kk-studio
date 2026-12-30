@@ -18,10 +18,10 @@ import type { HarnessSessionEntryDTO } from '@/shared/api/generated/contracts'
 setLocale('zh-CN')
 
 /** 分支视图只从这些规范 UUID 加载：切点是分支第一条 Entry 的父 Entry。 */
-const RUNNING_CHILD_ID = '00000000-0000-4000-8000-000000000010'
-const RUNNING_CUT_ID = '00000000-0000-4000-8000-000000000011'
-const RETAINED_USER_ID = '00000000-0000-4000-8000-000000000002'
-const MODEL_ID = '11111111-1111-4111-8111-111111111111'
+const RUNNING_CHILD_ID = '16'
+const RUNNING_CUT_ID = '17'
+const RETAINED_USER_ID = '2'
+const MODEL_ID = '286349917998447377'
 const BRANCH_SETTINGS = {
   agentId: 'agent-coder',
   agentName: 'coder',
@@ -66,11 +66,11 @@ function compactionStart(
       trigger: 'THRESHOLD',
       cutEntryId,
       childThreadId,
-      joinInvocationId: '00000000-0000-4000-8000-0000000000ff',
+      joinInvocationId: '255',
     },
     settings: BRANCH_SETTINGS,
     ownerThreadId: 'thread-1',
-    controlId: '00000000-0000-4000-8000-0000000000cc',
+    controlId: '204',
   })
 }
 
@@ -88,44 +88,44 @@ function compactionEnd(startEntryId: string, outcome: string, continueModel = fa
  * 最新一次成功压缩的切点指向保留消息之前的 Entry，因此首条保留消息前出现分隔线。
  */
 const HARNESS_ENTRIES: HarnessSessionEntryDTO[] = [
-  userEntry('00000000-0000-4000-8000-000000000001', '压缩前的用户提问'),
+  userEntry('1', '压缩前的用户提问'),
   // 切点本身是上一条已关闭回合的结束事实；成功压缩从这里继续保留后续 Entry。
-  entry('00000000-0000-4000-8000-00000000000a', 'TURN_END', {
-    turnStartEntryId: '00000000-0000-4000-8000-000000000009',
+  entry('10', 'TURN_END', {
+    turnStartEntryId: '9',
     outcome: 'COMPLETED',
     continueModel: true,
   }),
   userEntry(RETAINED_USER_ID, '保留的最近消息'),
   compactionStart(
-    '00000000-0000-4000-8000-000000000020',
-    '00000000-0000-4000-8000-000000000021',
-    '00000000-0000-4000-8000-00000000000a',
+    '32',
+    '33',
+    '10',
   ),
-  entry('00000000-0000-4000-8000-000000000022', 'COMPACTION', {
+  entry('34', 'COMPACTION', {
     summaryText: '## 会话摘要\n\n- 已完成的压缩摘要内容。',
   }),
-  compactionEnd('00000000-0000-4000-8000-000000000020', 'COMPLETED'),
+  compactionEnd('32', 'COMPLETED'),
   compactionStart(
-    '00000000-0000-4000-8000-000000000030',
-    '00000000-0000-4000-8000-000000000032',
-    '00000000-0000-4000-8000-00000000000a',
+    '48',
+    '50',
+    '10',
   ),
-  entry('00000000-0000-4000-8000-000000000031', 'ASSISTANT_ERROR', {
+  entry('49', 'ASSISTANT_ERROR', {
     error: { code: 'COMPACTION_OUTPUT_TRUNCATED', message: 'summary was truncated' },
   }),
-  compactionEnd('00000000-0000-4000-8000-000000000030', 'FAILED'),
+  compactionEnd('48', 'FAILED'),
   compactionStart(
-    '00000000-0000-4000-8000-000000000040',
-    '00000000-0000-4000-8000-000000000041',
-    '00000000-0000-4000-8000-00000000000a',
+    '64',
+    '65',
+    '10',
   ),
-  entry('00000000-0000-4000-8000-000000000042', 'ASSISTANT_ERROR', {
+  entry('66', 'ASSISTANT_ERROR', {
     error: { code: 'CANCELLED', message: 'compaction branch was stopped' },
   }),
-  compactionEnd('00000000-0000-4000-8000-000000000040', 'STOPPED'),
+  compactionEnd('64', 'STOPPED'),
   // 最后一条压缩回合保持打开：卡片显示进行中。
   compactionStart(
-    '00000000-0000-4000-8000-000000000050',
+    '80',
     RUNNING_CHILD_ID,
     RUNNING_CUT_ID,
   ),

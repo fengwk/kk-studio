@@ -6,7 +6,6 @@ import { EndToEndOpenSchema } from '@/shared/api/generated/control_pb'
 import { FileOpenSchema, FileReplySchema } from '@/shared/api/generated/file_pb'
 
 const digestPattern = /^[0-9a-f]{64}$/
-const receiptPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const chunkSize = 16 * 1024
 
 export class TempFileError extends Error {
@@ -25,7 +24,7 @@ export type TempFileConnection = {
 export type TempFileResult = { receiptId: string; route: TempFileRoute }
 type Progress = (sent: number, total: number) => void
 
-type Reply = { status: string; receiptId: string; size?: bigint; sha256: string }
+type Reply = { status: string; receiptId?: bigint; size?: bigint; sha256: string }
 
 function hex(bytes: Uint8Array): string {
   return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
@@ -78,8 +77,8 @@ async function readOneReply(stream: MuxStream): Promise<Reply> {
 async function readResult(stream: MuxStream): Promise<string> {
   const reply = await readOneReply(stream)
   if (reply.status !== 'COMPLETE') throw new TempFileError(reply.status)
-  if (!receiptPattern.test(reply.receiptId)) throw new TempFileError('INVALID_REPLY')
-  return reply.receiptId
+  if (reply.receiptId === undefined || reply.receiptId <= 0n) throw new TempFileError('INVALID_REPLY')
+  return reply.receiptId.toString()
 }
 
 async function finishRejected(stream: MuxStream, status: string): Promise<never> {

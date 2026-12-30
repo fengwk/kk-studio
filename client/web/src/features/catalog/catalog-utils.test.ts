@@ -60,7 +60,7 @@ function fullConfig(): ModelConfigDTO {
 
 function model(overrides: Partial<SingleModelDTO> = {}): SingleModelDTO {
   return {
-    id: '00000000-0000-4000-8000-000000000001',
+    id: '1',
     providerName: 'minimax',
     type: 'MODEL',
     name: 'MiniMax-M2.7',
@@ -91,13 +91,13 @@ describe('catalog utils', () => {
     })
     expect(emptyModelDraft().inputModalities).toEqual(['TEXT'])
     expect(emptyAgentDraft(model())).toMatchObject({
-      defaultModelId: '00000000-0000-4000-8000-000000000001',
+      defaultModelId: '1',
       variant: '',
     })
 
     expect(
       toProviderDraft({
-        id: '00000000-0000-4000-8000-000000000040',
+        id: '64',
         name: 'minimax',
         description: 'provider desc',
         providerType: 'openai_responses',
@@ -151,16 +151,16 @@ describe('catalog utils', () => {
 
     expect(
       toAgentDraft({
-        id: '00000000-0000-4000-8000-000000000010',
+        id: '16',
         name: 'assistant', description: 'desc', driver: 'builtin', systemPrompt: 'prompt',
-        defaultModelId: '00000000-0000-4000-8000-000000000001', variant: 'default',
+        defaultModelId: '1', variant: 'default',
         tools: ['search'], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [], runtime: null, model: null, effort: null,
         nativeAgent: null, launchArgs: [], sharedSpaceCount: 0,
         version: '1', createdAt: 1781920800, updatedAt: 1781920800,
       }),
     ).toMatchObject({
       name: 'assistant',
-      defaultModelId: '00000000-0000-4000-8000-000000000001',
+      defaultModelId: '1',
       tools: ['search'],
       subagentIds: [],
     })
@@ -278,21 +278,21 @@ describe('catalog utils', () => {
 
     const agentInput = {
       name: ' assistant ', description: ' desc ', driver: 'builtin', systemPrompt: ' prompt ',
-      defaultModelId: '00000000-0000-4000-8000-000000000001', variant: ' default ',
-      tools: [' search ', ''], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: ['00000000-0000-4000-8000-000000000011'],
+      defaultModelId: '1', variant: ' default ',
+      tools: [' search ', ''], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: ['17'],
       environmentId: '', runtime: 'stale', model: 'stale', effort: 'stale', nativeAgent: 'stale', launchArgs: ['stale'],
     }
     const expectedAgent = {
       name: 'assistant', description: 'desc', driver: 'builtin', systemPrompt: 'prompt',
-      defaultModelId: '00000000-0000-4000-8000-000000000001', variant: 'default',
-      tools: ['search'], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: ['00000000-0000-4000-8000-000000000011'],
+      defaultModelId: '1', variant: 'default',
+      tools: ['search'], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: ['17'],
       environmentId: null, runtime: null, model: null, effort: null, nativeAgent: null, launchArgs: [],
     }
     expect(toEditableAgent(agentInput)).toEqual(expectedAgent)
     expect(toEditableAgentUpdate(agentInput)).toEqual({
       description: 'desc', driver: 'builtin', systemPrompt: 'prompt',
-      defaultModelId: '00000000-0000-4000-8000-000000000001', variant: 'default',
-      tools: ['search'], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: ['00000000-0000-4000-8000-000000000011'],
+      defaultModelId: '1', variant: 'default',
+      tools: ['search'], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: ['17'],
       environmentId: null, runtime: null, model: null, effort: null, nativeAgent: null, launchArgs: [],
     })
     expect(toEditableAgent({ ...agentInput, variant: ' ' }).variant).toBe(null)
@@ -302,9 +302,9 @@ describe('catalog utils', () => {
   it('filters resources and formats helper values', () => {
     const agents = [
       {
-        id: '00000000-0000-4000-8000-000000000010',
+        id: '16',
         name: 'assistant', description: 'Cloud agent', driver: 'builtin', systemPrompt: null,
-        defaultModelId: '00000000-0000-4000-8000-000000000001', variant: 'default',
+        defaultModelId: '1', variant: 'default',
         tools: [], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [], runtime: null, model: null, effort: null,
         nativeAgent: null, launchArgs: [], sharedSpaceCount: 0,
         version: '1', createdAt: 1781920800, updatedAt: 1781920800,
@@ -316,7 +316,7 @@ describe('catalog utils', () => {
     ]
     const providers: ProviderDTO[] = [
       {
-        id: '00000000-0000-4000-8000-000000000040',
+        id: '64',
         name: 'minimax',
         description: 'MiniMax endpoint',
         providerType: 'openai',
@@ -330,7 +330,7 @@ describe('catalog utils', () => {
         modelHttpRetryStatusCodes: null,
       },
       {
-        id: '00000000-0000-4000-8000-000000000041',
+        id: '65',
         name: 'openai',
         description: 'OpenAI',
         providerType: 'openai_responses',
@@ -369,7 +369,7 @@ describe('catalog utils', () => {
     expect(resourceTitle({ kind: 'model', mode: 'edit', resourceKind: 'MODEL', name: 'MiniMax-M2.7', expectedVersion: '1' })).toBe('编辑模型：MiniMax-M2.7')
     expect(resourceTitle({ kind: 'model', mode: 'edit', resourceKind: 'GROUP', name: 'coding', expectedVersion: '1' })).toBe('编辑模型组：coding')
     expect(resourceTitle({ kind: 'agent', mode: 'create' })).toBe('创建 Agent')
-    expect(resourceTitle({ kind: 'agent', mode: 'edit', id: '00000000-0000-4000-8000-000000000001', name: 'assistant', expectedVersion: '1' })).toBe('编辑 Agent：assistant')
+    expect(resourceTitle({ kind: 'agent', mode: 'edit', id: '1', name: 'assistant', expectedVersion: '1' })).toBe('编辑 Agent：assistant')
   })
 
   /** 可为空的 optional 资源字段映射为完整的可编辑草稿。 */
@@ -407,9 +407,9 @@ describe('catalog utils', () => {
 
     expect(
       toAgentDraft({
-        id: '00000000-0000-4000-8000-000000000012',
+        id: '18',
         name: 'fallback-agent', description: null, driver: 'builtin', systemPrompt: null,
-        defaultModelId: '00000000-0000-4000-8000-000000000003', variant: 'default',
+        defaultModelId: '3', variant: 'default',
         tools: [], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [], runtime: null, model: null, effort: null,
         nativeAgent: null, launchArgs: [], sharedSpaceCount: 0,
         version: '1', createdAt: 1781920800, updatedAt: 1781920800,

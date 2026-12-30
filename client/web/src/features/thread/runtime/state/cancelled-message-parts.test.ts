@@ -30,7 +30,7 @@ describe('cancelled message composer recovery', () => {
         cancelledMessage('1', [{ type: 'text', text: 'first' }]),
         cancelledMessage('2', [{
           type: 'resource',
-          blobId: '00000000-0000-0000-0000-000000000001',
+          blobId: '1',
           name: 'a.txt',
           preview: 'p',
         }]),
@@ -42,7 +42,7 @@ describe('cancelled message composer recovery', () => {
       { type: 'TEXT', text: 'first\n\n' },
       {
         type: 'RESOURCE',
-        blobId: '00000000-0000-0000-0000-000000000001',
+        blobId: '1',
         name: 'a.txt',
         preview: 'p',
       },
@@ -55,7 +55,7 @@ describe('cancelled message composer recovery', () => {
       { type: 'text', text: 'look at this' },
       {
         type: 'temp_file',
-        receiptId: '77777777-7777-4777-8777-777777777777',
+        receiptId: '2004449425989131639',
         name: 'photo.png',
         relativePath: '.kk-studio/temp/e/7/photo.png',
       },
@@ -71,7 +71,7 @@ describe('cancelled message composer recovery', () => {
     const fileOnly = cancelledInputMessageParts(cancelledMessage('2', [
       {
         type: 'temp_file',
-        receiptId: '77777777-7777-4777-8777-777777777777',
+        receiptId: '2004449425989131639',
         name: 'photo.png',
         relativePath: '.kk-studio/temp/e/7/photo.png',
       },
@@ -90,20 +90,20 @@ describe('cancelled message composer recovery', () => {
       { type: 'text', text: 'look at this' },
       {
         type: 'temp_file',
-        receiptId: '77777777-7777-4777-8777-777777777777',
+        receiptId: '2004449425989131639',
         name: 'photo.png',
         relativePath: '.kk-studio/temp/e/7/photo.png',
       },
       {
         type: 'resource',
-        blobId: '00000000-0000-0000-0000-000000000001',
+        blobId: '1',
         name: 'ref.png',
         imageTier: '720P',
       },
       { type: 'text', text: 'also check' },
       {
         type: 'temp_file',
-        receiptId: '88888888-8888-4888-8888-888888888888',
+        receiptId: '2290799343987579016',
         name: 'log.txt',
         relativePath: '.kk-studio/temp/e/8/log.txt',
       },
@@ -116,7 +116,7 @@ describe('cancelled message composer recovery', () => {
       },
       {
         type: 'RESOURCE',
-        blobId: '00000000-0000-0000-0000-000000000001',
+        blobId: '1',
         name: 'ref.png',
         imageTier: '720P',
       },

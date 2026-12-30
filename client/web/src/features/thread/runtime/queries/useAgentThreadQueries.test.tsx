@@ -9,13 +9,13 @@ import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-ch
 import { useAgentThreadQueries } from './useAgentThreadQueries'
 import type { HarnessThreadSnapshotDTO, ToolInvocationDTO } from '@/shared/api/generated/contracts'
 
-const ROOT = '11111111-2222-4333-8444-555555555555'
-const CHILD = '22222222-2222-4333-8444-555555555555'
-const SESSION = '33333333-2222-4333-8444-555555555555'
-const HEAD = '55555555-2222-4333-8444-555555555555'
-const ENTRY = '55555555-2222-4333-8444-555555555555'
-const INVOCATION = '66666666-2222-4333-8444-555555555555'
-const TURN = '77777777-2222-4333-8444-555555555555'
+const ROOT = '11'
+const CHILD = '12'
+const SESSION = '859087283992236885'
+const HEAD = '1431749589992236885'
+const ENTRY = '1431749589992236885'
+const INVOCATION = '1718080742992236885'
+const TURN = '17'
 
 function snapshot(
   id = ROOT,
@@ -35,7 +35,7 @@ function snapshot(
       status: 'RUNNING',
       executionControl: 'RUNNABLE',
       branchSettings: {
-        agentId: '11111111-2222-4333-8444-555555555556',
+        agentId: '286424977992236886',
         agentName: 'agent',
         driver: 'builtin',
         execution: null,
@@ -69,7 +69,7 @@ function snapshot(
       toolName: 'shell',
       rendererKey: 'shell',
       environmentId: null,
-      requiredEnvironmentId: '88888888-2222-4333-8444-555555555555',
+      requiredEnvironmentId: '2290743048992236885',
       requiredEnvironmentName: 'environment',
       waitingForEnvironment: true,
       environmentWaitFreshnessAt: Date.now() + 1000,

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { harnessService } from '@/shared/api/harness-service'
 
-const THREAD_ID = '11111111-2222-4333-8444-555555555555'
+const THREAD_ID = '286424977992236885'
 const IDEMPOTENCY_KEY = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'
 
 afterEach(() => {
@@ -34,7 +34,7 @@ describe('turn-scoped harness mutations', () => {
 
 describe('harnessService.sendThreadTurn', () => {
   it.each([
-    { type: 'BUILTIN', modelId: '11111111-1111-4111-8111-111111111111', variant: 'v1' },
+    { type: 'BUILTIN', modelId: '286349917998447377', variant: 'v1' },
     { type: 'LOCAL', effort: 'high' },
   ] as const)('posts $type overrides unchanged with the Idempotency-Key header', async modelOverride => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({

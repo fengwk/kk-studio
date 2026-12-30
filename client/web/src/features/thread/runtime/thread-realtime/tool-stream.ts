@@ -1,9 +1,9 @@
+import { isCanonicalPositiveSigned64 } from '@/shared/lib/decimal'
 import { isCanonicalUuid } from '@/shared/lib/uuid'
 import { isPositiveInteger } from '@/features/thread/runtime/thread-realtime/realtime-values'
 import {
   getString,
   isRecord,
-  nonBlank as isNonBlankString,
   stringifyJson,
 } from '@/shared/lib/value'
 import { parseCodecInstantMillis } from '@/shared/lib/date-format'
@@ -63,8 +63,8 @@ export function parseRealtimeToolPartial(data: unknown): RealtimeToolPartial | n
   if (
     envelope.type !== 'TOOL_PARTIAL'
     || envelope.subjectKind !== 'TOOL_INVOCATION'
-    || !isNonBlankString(envelope.threadId)
-    || !isNonBlankString(envelope.subjectId)
+    || !isCanonicalPositiveSigned64(envelope.threadId)
+    || !isCanonicalPositiveSigned64(envelope.subjectId)
     || !isPositiveInteger(envelope.attempt)
     || typeof envelope.eventId !== 'string'
     || !isCanonicalUuid(envelope.eventId)

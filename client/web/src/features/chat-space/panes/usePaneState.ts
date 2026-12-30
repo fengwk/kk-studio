@@ -3,7 +3,7 @@ import { isCanonicalUuid } from '@/shared/lib/uuid'
 import { isRecord } from '@/shared/lib/value'
 import { initialPaneState, MAX_PANES, paneIds, type Layout, type PaneState } from './model'
 
-const VERSION = 1
+const VERSION = 2
 function validLayout(value: unknown, seen = new Set<string>()): value is Layout {
   if (!isRecord(value) || seen.size >= MAX_PANES * 2 - 1) return false
   const id = value.paneId ?? value.splitId

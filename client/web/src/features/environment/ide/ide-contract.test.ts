@@ -10,14 +10,14 @@ import {
 } from '@/features/environment/ide/ide-contract'
 import type { IdePendingClaim } from '@/features/environment/ide/ide-session-state'
 
-const ENV = 'a1000000-0000-4000-8000-000000000001'
+const ENV = '2701131776000000001'
 const VIEW = 'c1000000-0000-4000-8000-000000000001'
 const DAEMON = 'd1000000-0000-4000-8000-000000000001'
 const CLAIM = 'e1000000-0000-4000-8000-000000000001'
 const EVENT_NODE = 'f1000000-0000-4000-8000-000000000001'
 const CONNECTION = 'f2000000-0000-4000-8000-000000000002'
 const BROWSER = 'b1000000-0000-4000-8000-000000000001'
-const CHAT_SPACE = 'a2000000-0000-4000-8000-000000000002'
+const CHAT_SPACE = '2717908992000000002'
 const IDE_ORIGIN = `${new URL(window.location.origin).protocol}//ide.example.test:8443`
 
 const ORIG_CLAIM = 'e2000000-0000-4000-8000-000000000002'

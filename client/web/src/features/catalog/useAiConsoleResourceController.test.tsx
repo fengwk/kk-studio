@@ -150,7 +150,7 @@ describe('useAiConsoleResourceController', () => {
     })
 
     await user.click(screen.getByRole('button', { name: 'open-agent' }))
-    expect(screen.getByTestId('agent-model')).toHaveValue('00000000-0000-4000-8000-000000000020')
+    expect(screen.getByTestId('agent-model')).toHaveValue('32')
   })
 
   it('keeps unsaved Agent fields and the persisted model binding across query refreshes', async () => {
@@ -174,7 +174,7 @@ describe('useAiConsoleResourceController', () => {
     })
 
     await waitFor(() => {
-      expect(screen.getByTestId('agent-model')).toHaveValue('00000000-0000-4000-8000-000000000020')
+      expect(screen.getByTestId('agent-model')).toHaveValue('32')
     })
     expect(screen.getByTestId('agent-description')).toHaveValue('edited description')
   })
@@ -192,7 +192,7 @@ describe('useAiConsoleResourceController', () => {
     await waitFor(() => expect(screen.getByTestId('agent-model')).toHaveValue(currentModel.id))
     await user.type(screen.getByTestId('agent-description'), 'unfinished draft')
 
-    const replacement = { ...currentModel, id: '00000000-0000-4000-8000-000000000021', name: 'replacement' }
+    const replacement = { ...currentModel, id: '33', name: 'replacement' }
     act(() => { queryClient.setQueryData(queryKeys.models.list, [replacement]) })
     expect(screen.getByTestId('agent-model')).toHaveValue(currentModel.id)
     expect(screen.getByTestId('agent-description')).toHaveValue('unfinished draft')
@@ -269,7 +269,7 @@ describe('useAiConsoleResourceController', () => {
     await user.click(screen.getByRole('button', { name: 'submit' }))
     await waitFor(() => {
       expect(agentService.updateAgent).toHaveBeenCalledWith(
-        '00000000-0000-4000-8000-000000000010',
+        '16',
         expect.objectContaining({ description: 'updated agent', expectedVersion: '0' }),
       )
       expect(screen.getByTestId('modal-open')).toHaveTextContent('closed')
@@ -553,7 +553,7 @@ function ResourceControllerHarness() {
       <button type="button" onClick={() => controller.editorActions.createAgent()}>
         create-agent
       </button>
-      <button type="button" onClick={() => controller.editorActions.editAgent('00000000-0000-4000-8000-000000000010')}>
+      <button type="button" onClick={() => controller.editorActions.editAgent('16')}>
         open-agent
       </button>
       <form onSubmit={editor.onSubmit}>
@@ -705,7 +705,7 @@ function renderHarness() {
 
 function provider(): ProviderDTO {
   return {
-    id: '00000000-0000-4000-8000-000000000040',
+    id: '64',
     name: 'stub',
     description: 'Local deterministic provider',
     providerType: 'openai',
@@ -722,7 +722,7 @@ function provider(): ProviderDTO {
 
 function model(): SingleModelDTO {
   return {
-    id: '00000000-0000-4000-8000-000000000020',
+    id: '32',
     providerName: 'stub',
     type: 'MODEL',
     name: 'acceptance-stub',
@@ -747,9 +747,9 @@ function model(): SingleModelDTO {
 
 function agent(): AgentDTO {
   return {
-    id: '00000000-0000-4000-8000-000000000010',
+    id: '16',
     name: 'default-assistant', description: 'Cloud agent', driver: 'builtin',
-    systemPrompt: 'You are helpful', defaultModelId: '00000000-0000-4000-8000-000000000020',
+    systemPrompt: 'You are helpful', defaultModelId: '32',
     variant: 'default', tools: [], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [], runtime: null, model: null,
     effort: null, nativeAgent: null, launchArgs: [], sharedSpaceCount: 0,
     version: '0',

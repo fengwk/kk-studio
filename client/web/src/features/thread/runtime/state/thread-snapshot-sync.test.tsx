@@ -16,10 +16,10 @@ import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-ch
 import { useThreadSnapshotSync } from './thread-snapshot-sync'
 import { requestThreadSnapshotRefresh } from './thread-snapshot-cache'
 
-const THREAD = '11111111-2222-4333-8444-555555555555'
-const SESSION = '22222222-2222-4333-8444-555555555555'
-const ENTRY = '33333333-2222-4333-8444-555555555555'
-const GENERATION = '44444444-2222-4333-8444-555555555555'
+const THREAD = '286424977992236885'
+const SESSION = '572756130992236885'
+const ENTRY = '859087283992236885'
+const GENERATION = '1145418436992236885'
 
 function activeOutput(sequence: string): HarnessActiveAssistantOutputDTO {
   return {
@@ -52,7 +52,7 @@ function snapshot(version = '1'): HarnessThreadSnapshotDTO {
       status: 'RUNNING',
       executionControl: 'RUNNABLE',
       branchSettings: {
-        agentId: '11111111-2222-4333-8444-555555555556',
+        agentId: '286424977992236886',
         agentName: 'agent',
         driver: 'builtin',
         execution: null,
@@ -84,7 +84,7 @@ function snapshot(version = '1'): HarnessThreadSnapshotDTO {
 
 const readyOutput = { ...activeOutput('0'), status: 'READY', attempt: 0, contents: [] } satisfies HarnessActiveAssistantOutputDTO
 const waitingTool = {
-  id: '55555555-2222-4333-8444-555555555555',
+  id: '1431749589992236885',
   threadId: THREAD,
   turnStartEntryId: ENTRY,
   assistantEntryId: ENTRY,
@@ -212,7 +212,7 @@ describe('useThreadSnapshotSync', () => {
     expect(queryClient.getQueryData<HarnessThreadSnapshotDTO>(key)?.toolInvocations).toEqual([waitingTool])
 
     const terminal = snapshot('4')
-    const endId = '66666666-2222-4333-8444-555555555555'
+    const endId = '9007199254740992'
     terminal.thread.status = 'IDLE'
     terminal.thread.headEntryId = endId
     terminal.entries.push({
@@ -271,12 +271,12 @@ describe('useThreadSnapshotSync', () => {
     const get = vi.spyOn(harnessService, 'getThreadSnapshot').mockResolvedValue(snapshot())
     queryClient.setDefaultOptions({ queries: { staleTime: Infinity, retry: false } })
     const resource = snapshotFrame(null).resource
-    const healthyId = '77777777-2222-4333-8444-555555555555'
+    const healthyId = '9007199254740993'
     const healthyResource = { kind: 'thread', id: healthyId } as const
     const key = queryKeys.threads.snapshot(THREAD)
     const cached = snapshot()
     cached.toolInvocations = [waitingTool]
-    const messageId = '66666666-2222-4333-8444-555555555555'
+    const messageId = '9007199254740992'
     cached.thread.headEntryId = messageId
     cached.entries.push({
       ...cached.entries[0], entryId: messageId, parentEntryId: ENTRY, entryType: 'MESSAGE',
@@ -508,7 +508,7 @@ describe('useThreadSnapshotSync', () => {
   })
 
   it('reads each uncovered overflow frontier and resumes chained live snapshots', async () => {
-    const terminalId = '66666666-2222-4333-8444-555555555555'
+    const terminalId = '9007199254740992'
     const base = snapshot('5')
     const terminal = {
       ...base,
@@ -577,7 +577,7 @@ describe('useThreadSnapshotSync', () => {
     const key = queryKeys.threads.snapshot(THREAD)
     const initial = snapshot()
     const next = snapshot('3')
-    const terminalId = '66666666-2222-4333-8444-555555555555'
+    const terminalId = '9007199254740992'
     const terminal: HarnessThreadSnapshotDTO = {
       ...next,
       thread: { ...next.thread, status: 'IDLE', headEntryId: terminalId },
