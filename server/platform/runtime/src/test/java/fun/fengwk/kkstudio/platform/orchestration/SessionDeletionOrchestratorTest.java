@@ -14,7 +14,6 @@ import org.mockito.InOrder;
 
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime.BranchDeletionScope;
-import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime.DeletionScope;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 
@@ -63,22 +62,20 @@ class SessionDeletionOrchestratorTest {
 
   /** 一次深删可释放多个 Session 的引用：必须先一次锁定全部 Blob，再逐 Session 释放。 */
   @Test
-  void deleteSessionUsesRuntimeDeletionCallbacks() {
+  void branchDeletionLocksAllBlobsBeforeReleasingReferences() {
     Long sessionId = nextId();
     Long childId = nextId();
     Long ownBlob = nextId();
     Long sharedBlob = nextId();
     when(refManager.listBlobIds(sessionId)).thenReturn(List.of(ownBlob, sharedBlob));
     when(refManager.listBlobIds(childId)).thenReturn(List.of(sharedBlob));
-    Consumer<DeletionScope> confirm = ignored -> {};
-    service.deleteConfirmedSession(sessionId, confirm, ignored -> {});
+    Consumer<BranchDeletionScope> confirm = ignored -> {};
+    Long thread = nextId();
+    service.deleteBranch(sessionId, thread, confirm);
 
     @SuppressWarnings("unchecked")
-    ArgumentCaptor<Consumer<List<Long>>> relations = ArgumentCaptor.forClass(Consumer.class);
-    @SuppressWarnings("unchecked")
     ArgumentCaptor<Consumer<List<Long>>> refs = ArgumentCaptor.forClass(Consumer.class);
-    verify(runtime).deleteSession(eq(sessionId), eq(confirm), relations.capture(), refs.capture());
-    relations.getValue().accept(List.of(sessionId));
+    verify(runtime).deleteBranch(eq(sessionId), eq(thread), eq(confirm), refs.capture());
     refs.getValue().accept(List.of(sessionId, childId));
 
     InOrder order = inOrder(blobManager, refManager);

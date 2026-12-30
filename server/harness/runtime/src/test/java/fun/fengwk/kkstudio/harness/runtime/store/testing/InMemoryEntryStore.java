@@ -10,10 +10,7 @@ import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPathMetrics;
 import fun.fengwk.kkstudio.harness.api.history.EntryPathTestMetrics;
 import fun.fengwk.kkstudio.harness.api.history.EntrySlice;
-import fun.fengwk.kkstudio.harness.api.history.IdentityPayload;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
-import fun.fengwk.kkstudio.harness.api.history.NativeLaunchPayload;
-import fun.fengwk.kkstudio.harness.api.history.NativeTerminalPayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
@@ -354,7 +351,7 @@ final class InMemoryEntryStore implements EntryStore {
   }
 
   @Override
-  public void pruneBranchHistory(Long sessionId, List<Long> deletedThreadIds) {
+  public void pruneBranchHistory(Long sessionId) {
     var kept = new HashSet<Long>();
     for (var thread : tx.threads().listBySession(sessionId)) {
       for (var entry : loadPath(thread.headEntryId()).entries()) {
@@ -365,24 +362,6 @@ final class InMemoryEntryStore implements EntryStore {
       if (!kept.contains(entry.id())) {
         state.entries.remove(entry.id());
         state.entrySequences.remove(entry.id());
-      } else if (entry.payload() instanceof IdentityPayload owner
-          && owner.identity() != null
-          && deletedThreadIds.contains(owner.ownerThreadId())) {
-        var history =
-            switch (entry.payload()) {
-              case TurnStartPayload p -> new TurnStartPayload(
-                  p.reason(), p.settings(), p.ownerThreadId());
-              case CompactionStartPayload p -> new CompactionStartPayload(
-                  p.compaction(), p.settings(), p.ownerThreadId(), null);
-              case NativeLaunchPayload p -> new NativeLaunchPayload(
-                  null, p.settings(), p.ownerThreadId(), p.input());
-              case NativeTerminalPayload p -> new NativeTerminalPayload(
-                  null, p.ownerThreadId(), p.status(), p.error(), p.unansweredInput());
-              default -> throw new IllegalStateException("Unknown identity payload");
-            };
-        state.entries.put(
-            entry.id(),
-            new Entry(entry.id(), sessionId, entry.parentEntryId(), history, entry.createdAt()));
       }
     }
   }

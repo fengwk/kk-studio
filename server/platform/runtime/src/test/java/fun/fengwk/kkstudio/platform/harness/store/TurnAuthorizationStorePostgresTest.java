@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.platform.harness.store;
 
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.T1;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.T2;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.appendClosedInputTurn;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.assistantPayload;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.branchSettings;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedThreadBaseline;
@@ -383,7 +384,7 @@ class TurnAuthorizationStorePostgresTest {
             .filter(e -> e.payload() instanceof TurnStartPayload)
             .allMatch(e -> ((TurnStartPayload) e.payload()).identity() == null));
 
-    runtime.deleteSessions(List.of(baseline.sessionId()), ids -> {}, ids -> {});
+    runtime.deleteBranch(baseline.sessionId(), baseline.threadId(), ids -> {}, ids -> {});
     JdbcTemplate jdbc = new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource());
     assertEquals(
         0,
@@ -623,6 +624,21 @@ class TurnAuthorizationStorePostgresTest {
         1,
         new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource())
             .queryForObject("select count(*) from harness_control_authorization", Integer.class));
+  }
+
+  @Test
+  void historyOnlySnapshotDoesNotAuthorizeALiveOwner() {
+    HarnessStore store = PostgresqlHarnessStoreFixture.resetAndCreate();
+    var baseline = seedThreadBaseline(store);
+    Long head = appendClosedInputTurn(store, baseline);
+    var jdbc = new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource());
+    assertEquals(
+        1,
+        jdbc.update(
+            "update harness_control_authorization set updated_at = current_timestamp, history_thread_id = thread_id, thread_id = null where thread_id = ?",
+            baseline.threadId()));
+    assertThrows(
+        IllegalStateException.class, () -> store.readSnapshot(tx -> tx.entries().loadPath(head)));
   }
 
   @Test

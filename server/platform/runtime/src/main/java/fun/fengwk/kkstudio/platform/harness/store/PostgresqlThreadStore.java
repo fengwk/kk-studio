@@ -296,23 +296,35 @@ final class PostgresqlThreadStore implements ThreadStore {
       throw DomainException.conflict(
           "WORKSPACE_CHECKPOINT_PENDING", "Workspace checkpoint is still pending");
     }
-    // 已完成的检查点以 Entry 为准；Thread 外键级联前转给仍使用该历史的一个公开根。
+    // 对存活分支的公共祖先去重。待转移检查点同属一条链，只需找出仍包含最深共享点的一个公开根。
     tx.updateJdbc(
         """
-        with recursive paths(owner_id, entry_id) as (
+        with recursive siblings as (
           select id, head_entry_id from harness_thread
           where session_id = ? and kind = 'USER' and id <> ?
-          union all
-          select p.owner_id, e.parent_entry_id from paths p join harness_entry e on e.id = p.entry_id
+        ), kept(id) as (
+          select head_entry_id from siblings
+          union
+          select e.parent_entry_id from kept k join harness_entry e on e.id = k.id
           where e.parent_entry_id is not null
+        ), shared as (
+          select e.id, e.sequence from workspace_checkpoint c
+          join harness_entry e on e.id = c.turn_end_entry_id join kept k on k.id = e.id
+          where c.thread_id = ?
+        ), descendants(id) as (
+          (select id from shared order by sequence desc limit 1)
+          union all
+          select e.id from descendants d join harness_entry e on e.parent_entry_id = d.id
+          where e.session_id = ?
         )
-        update workspace_checkpoint c set thread_id = kept.owner_id
-        from (select entry_id, min(owner_id) as owner_id from paths group by entry_id) kept
-        where c.thread_id = ? and c.turn_end_entry_id = kept.entry_id
+        update workspace_checkpoint c set updated_at = current_timestamp, thread_id = (
+          select min(s.id) from siblings s join descendants d on d.id = s.head_entry_id
+        ) where c.turn_end_entry_id in (select id from shared)
         """,
         root.sessionId(),
         root.id(),
-        root.id());
+        root.id(),
+        root.sessionId());
   }
 
   // ---------- 应用侧深删除原语 ----------
@@ -601,6 +613,19 @@ final class PostgresqlThreadStore implements ThreadStore {
   }
 
   private void deleteThreadRows(List<Long> targets) {
+    // Command 与 Driver 清理完毕后才能解除执行锚点。历史快照只供原 Session 的 Entry 解码。
+    tx.updateJdbc(
+        """
+        update harness_control_authorization a
+        set updated_at = current_timestamp, history_thread_id = a.thread_id, thread_id = null
+        from harness_thread t where t.id = a.thread_id and t.session_id = a.session_id
+          and exists (select 1 from harness_thread s where s.session_id = t.session_id
+                      and s.root_thread_id <> t.root_thread_id)
+          and t.id in (
+        """
+            + PostgresqlHarnessTransaction.placeholders(targets.size())
+            + ")",
+        targets.toArray());
     int deletedThreads =
         tx.updateJdbc(
             "delete from harness_thread where id in ("

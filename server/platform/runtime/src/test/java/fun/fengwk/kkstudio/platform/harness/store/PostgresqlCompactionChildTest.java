@@ -825,7 +825,7 @@ class PostgresqlCompactionChildTest {
     finishModel(parentId, "final answer");
     processNext(parentId);
 
-    runtime.deleteSessions(List.of(baseline.sessionId()), ids -> {}, ids -> {});
+    runtime.deleteBranch(baseline.sessionId(), baseline.threadId(), ids -> {}, ids -> {});
 
     assertTrue(Boolean.TRUE.equals(store.transaction(tx -> tx.threads().find(parentId)).isEmpty()));
     assertTrue(

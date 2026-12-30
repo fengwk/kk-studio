@@ -74,7 +74,9 @@ class RealtimeSubscriptionReleaseConcurrencyTest {
       }
       var deletion =
           executor.submit(
-              () -> runtime.deleteSessions(List.of(baseline.sessionId()), ids -> {}, ids -> {}));
+              () ->
+                  runtime.deleteBranch(
+                      baseline.sessionId(), baseline.threadId(), ids -> {}, ids -> {}));
       awaitBlocked(jdbc);
 
       executor.submit(serviceA::releaseLocalSubscriptions).get(10, TimeUnit.SECONDS);

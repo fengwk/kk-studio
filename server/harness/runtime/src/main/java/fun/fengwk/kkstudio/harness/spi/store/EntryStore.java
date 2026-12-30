@@ -90,8 +90,8 @@ public interface EntryStore {
   /** 按原 ToolInvocation id 反查已物化的 ToolResult MESSAGE Entry。 */
   Optional<Entry> findToolResultByInvocationId(Long sessionId, Long invocationId);
 
-  /** 在 Session 独占锁内删除不可达 Entry；共享历史仅解除已删除 Thread 的控制身份引用。 */
-  void pruneBranchHistory(Long sessionId, List<Long> deletedThreadIds);
+  /** 在 Session 独占锁内删除不可达 Entry 及其独占的历史控制快照，保留共享路径原文。 */
+  void pruneBranchHistory(Long sessionId);
 
   /** 删除 Session 全部 Entry 并返回行数；调用方须先清理外部引用。 */
   int delete(Long sessionId);

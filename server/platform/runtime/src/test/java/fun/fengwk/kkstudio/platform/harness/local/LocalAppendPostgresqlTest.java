@@ -1976,7 +1976,7 @@ class LocalAppendPostgresqlTest {
             store,
             new DriverRegistry(new LocalAgentDriver(mock(LocalTurnWorker.class))),
             () -> new CompactionConfig(1024));
-    runtime.deleteSessions(List.of(session), ignored -> {}, ignored -> {});
+    runtime.deleteBranch(session, seed.threadId(), ignored -> {}, ignored -> {});
     assertTrue(store.<Boolean>readSnapshot(tx -> tx.sessions().find(session).isEmpty()));
     assertTrue(store.<Boolean>readSnapshot(tx -> privateStore(tx).find(run).isEmpty()));
     assertTrue(

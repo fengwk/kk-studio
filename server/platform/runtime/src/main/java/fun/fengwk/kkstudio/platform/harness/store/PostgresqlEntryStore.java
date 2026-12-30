@@ -722,7 +722,7 @@ final class PostgresqlEntryStore implements EntryStore {
   }
 
   @Override
-  public void pruneBranchHistory(Long sessionId, List<Long> deletedThreadIds) {
+  public void pruneBranchHistory(Long sessionId) {
     tx.checkOpen();
     tx.entryPathCache().values().removeIf(path -> path.root().sessionId().equals(sessionId));
     tx.updateJdbc(
@@ -738,16 +738,17 @@ final class PostgresqlEntryStore implements EntryStore {
         """,
         sessionId,
         sessionId);
-    // 控制快照随原 Thread 级联删除。共享历史仍保留原作者和内容，但不再是执行锚点。
     tx.updateJdbc(
         """
-        update harness_entry set payload = payload - 'identity'
-        where session_id = ? and kind in ('TURN_START','COMPACTION_START','NATIVE_LAUNCH','NATIVE_TERMINAL')
-          and payload ->> 'identity' is not null
-          and (payload ->> 'ownerThreadId')::bigint = any(cast(? as bigint[]))
+        delete from harness_control_authorization a
+        where a.session_id = ? and a.history_thread_id is not null and not exists (
+          select 1 from harness_entry e where e.session_id = a.session_id
+            and e.kind in ('TURN_START', 'COMPACTION_START', 'NATIVE_LAUNCH', 'NATIVE_TERMINAL')
+            and e.payload ->> 'identity' is not null
+            and (e.payload ->> 'identity')::bigint = a.control_id
+        )
         """,
-        sessionId,
-        "{" + String.join(",", deletedThreadIds.stream().map(String::valueOf).toList()) + "}");
+        sessionId);
   }
 
   /** 删除指定 Session 下的全部 Entry 节点，并同步驱逐事务内缓存。 */
