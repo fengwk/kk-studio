@@ -73,6 +73,7 @@ class EnvironmentServiceTest {
             CLOCK,
             keys,
             mock(ApplicationEventPublisher.class),
+            mock(EnvironmentShareService.class),
             TestIds.generator());
     var code = RegistrationTokens.generate();
     for (String invalid : List.of("0", "-1", "0123", "+123", "9223372036854775808")) {
@@ -142,6 +143,7 @@ class EnvironmentServiceTest {
             CLOCK,
             mock(StudioNoiseKeys.class),
             mock(ApplicationEventPublisher.class),
+            mock(EnvironmentShareService.class),
             TestIds.generator());
 
     EnvironmentCreateDTO create = new EnvironmentCreateDTO();
@@ -204,6 +206,7 @@ class EnvironmentServiceTest {
             CLOCK,
             mock(StudioNoiseKeys.class),
             mock(ApplicationEventPublisher.class),
+            mock(EnvironmentShareService.class),
             TestIds.generator());
 
     EnvironmentDTO single = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
@@ -294,6 +297,7 @@ class EnvironmentServiceTest {
             CLOCK,
             mock(StudioNoiseKeys.class),
             mock(ApplicationEventPublisher.class),
+            mock(EnvironmentShareService.class),
             TestIds.generator());
 
     EnvironmentDTO card = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
@@ -355,6 +359,7 @@ class EnvironmentServiceTest {
             CLOCK,
             mock(StudioNoiseKeys.class),
             mock(ApplicationEventPublisher.class),
+            mock(EnvironmentShareService.class),
             TestIds.generator());
 
     EnvironmentDTO card = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
@@ -398,7 +403,13 @@ class EnvironmentServiceTest {
 
     EnvironmentService service =
         new EnvironmentService(
-            repo, registry, CLOCK, mock(StudioNoiseKeys.class), events, TestIds.generator());
+            repo,
+            registry,
+            CLOCK,
+            mock(StudioNoiseKeys.class),
+            events,
+            mock(EnvironmentShareService.class),
+            TestIds.generator());
 
     DomainException online =
         assertThrows(
@@ -454,6 +465,7 @@ class EnvironmentServiceTest {
             CLOCK,
             mock(StudioNoiseKeys.class),
             mock(ApplicationEventPublisher.class),
+            mock(EnvironmentShareService.class),
             TestIds.generator());
 
     EnvironmentDTO card = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
@@ -504,6 +516,7 @@ class EnvironmentServiceTest {
             CLOCK,
             mock(StudioNoiseKeys.class),
             mock(ApplicationEventPublisher.class),
+            mock(EnvironmentShareService.class),
             TestIds.generator());
 
     EnvironmentDTO card = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
@@ -552,6 +565,7 @@ class EnvironmentServiceTest {
             CLOCK,
             mock(StudioNoiseKeys.class),
             mock(ApplicationEventPublisher.class),
+            mock(EnvironmentShareService.class),
             TestIds.generator());
 
     List<EnvironmentEventDTO> events = service.listEvents(OWNER_ID, EnvironmentId.of(ENV_ID));
@@ -581,6 +595,7 @@ class EnvironmentServiceTest {
             CLOCK,
             mock(StudioNoiseKeys.class),
             mock(ApplicationEventPublisher.class),
+            mock(EnvironmentShareService.class),
             TestIds.generator());
     DaemonConfigDTO config = daemonConfig();
     DaemonLocalAgentConfiguration localAgent = new DaemonLocalAgentConfiguration();
@@ -623,6 +638,7 @@ class EnvironmentServiceTest {
             CLOCK,
             mock(StudioNoiseKeys.class),
             mock(ApplicationEventPublisher.class),
+            mock(EnvironmentShareService.class),
             TestIds.generator());
 
     assertThrows(DomainException.class, () -> service.create(OWNER_ID, null));
@@ -650,6 +666,7 @@ class EnvironmentServiceTest {
             CLOCK,
             mock(StudioNoiseKeys.class),
             mock(ApplicationEventPublisher.class),
+            mock(EnvironmentShareService.class),
             TestIds.generator());
 
     assertThrows(DomainException.class, () -> service.get(OWNER_ID, EnvironmentId.of(ENV_ID)));
@@ -667,6 +684,7 @@ class EnvironmentServiceTest {
             CLOCK,
             mock(StudioNoiseKeys.class),
             mock(ApplicationEventPublisher.class),
+            mock(EnvironmentShareService.class),
             TestIds.generator());
 
     assertThrows(
@@ -711,6 +729,7 @@ class EnvironmentServiceTest {
             CLOCK,
             mock(StudioNoiseKeys.class),
             mock(ApplicationEventPublisher.class),
+            mock(EnvironmentShareService.class),
             TestIds.generator());
 
     EnvironmentDTO card = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
@@ -736,6 +755,7 @@ class EnvironmentServiceTest {
             CLOCK,
             mock(StudioNoiseKeys.class),
             mock(ApplicationEventPublisher.class),
+            mock(EnvironmentShareService.class),
             TestIds.generator());
 
     when(registry.find(EnvironmentId.of(ENV_ID)))
@@ -785,6 +805,7 @@ class EnvironmentServiceTest {
             CLOCK,
             mock(StudioNoiseKeys.class),
             mock(ApplicationEventPublisher.class),
+            mock(EnvironmentShareService.class),
             TestIds.generator());
 
     assertEquals(
@@ -837,6 +858,7 @@ class EnvironmentServiceTest {
             CLOCK,
             mock(StudioNoiseKeys.class),
             mock(ApplicationEventPublisher.class),
+            mock(EnvironmentShareService.class),
             TestIds.generator());
 
     EnvironmentDTO card = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));

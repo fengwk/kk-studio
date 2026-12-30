@@ -285,6 +285,52 @@ class EnvironmentOwnerManagementIntegrationTest extends EnvironmentNotificationT
     assertThat(servers.list(owner)).isEmpty();
   }
 
+  @Test
+  void assetHintsFollowCommittedUpdateAndSoftDeleteOnly() throws SQLException {
+    Long owner = createOwner("asset-owner");
+    Long recipient = createOwner("asset-recipient");
+    var created = service.create(owner, create("shared"));
+    var id = EnvironmentId.parse(created.getId());
+    jdbc.sql("insert into environment_share(environment_id,user_id) values (?,?)")
+        .params(id.value(), recipient)
+        .update();
+    jdbc.sql(
+            "insert into durable_work(target_kind,target_id,available_at,wake_version,route_key) values ('TEST',?,current_timestamp,1,?)")
+        .params(TestIds.next(), id.value())
+        .update();
+    var grants = new EnvironmentShareRepository(jdbc);
+    try (var connection = PostgresSchemaSupport.newConnection();
+        var statement = connection.createStatement()) {
+      statement.execute("listen assets");
+      var pg = connection.unwrap(PGConnection.class);
+      var updated = service.update(owner, id, update(created.getVersion()));
+      assertThat(pg.getNotifications(5000))
+          .extracting(PGNotification::getParameter)
+          .containsExactlyInAnyOrder(owner.toString(), recipient.toString());
+      assertThrows(DomainException.class, () -> service.delete(owner, id, created.getVersion()));
+      new TransactionTemplate(transactionManager)
+          .executeWithoutResult(
+              status -> {
+                service.delete(owner, id, updated.getVersion());
+                assertThat(grants.recipientIds(id.value())).isEmpty();
+                status.setRollbackOnly();
+              });
+      assertThat(grants.recipientIds(id.value())).containsExactly(recipient);
+      assertThat(pg.getNotifications(200)).isNullOrEmpty();
+      service.delete(owner, id, updated.getVersion());
+      assertThat(pg.getNotifications(5000))
+          .extracting(PGNotification::getParameter)
+          .containsExactlyInAnyOrder(owner.toString(), recipient.toString());
+      assertThat(grants.recipientIds(id.value())).isEmpty();
+      assertThat(
+              jdbc.sql("select deleted_at is not null from environment where id=?")
+                  .param(id.value())
+                  .query(Boolean.class)
+                  .single())
+          .isTrue();
+    }
+  }
+
   private Long createOwner(String username) {
     Long id = TestIds.next();
     jdbc.sql(

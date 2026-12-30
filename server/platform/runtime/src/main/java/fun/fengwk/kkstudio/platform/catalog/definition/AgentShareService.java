@@ -49,7 +49,7 @@ public class AgentShareService extends DirectShareService {
     lockEnabled(Set.of(owner, userId));
     requireOwner(owner, id);
     agents.updateCli(userId, id, cliPermissions);
-    changed(id);
+    changed(id, owner, userId);
   }
 
   public List<String> effectiveCliPermissions(Long userId, Long id) {

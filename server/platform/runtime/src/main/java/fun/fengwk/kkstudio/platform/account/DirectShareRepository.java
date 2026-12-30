@@ -14,6 +14,10 @@ public interface DirectShareRepository {
 
   List<ShareRecipientDTO> list(Long id);
 
+  List<Long> recipientIds(Long id);
+
+  List<Long> removeAll(Long id);
+
   boolean insert(Long id, Long userId);
 
   boolean remove(Long id, Long userId);

@@ -171,6 +171,7 @@ class EnvironmentUpdateServiceTest {
         CLOCK,
         mock(StudioNoiseKeys.class),
         mock(ApplicationEventPublisher.class),
+        mock(EnvironmentShareService.class),
         TestIds.generator());
   }
 
