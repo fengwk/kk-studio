@@ -11,6 +11,8 @@ import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
 public final class IdeNodeRpc {
 
   private static final int METADATA_REQUEST_BYTES = 16 * 1024;
+  // A valid directory adds up to 4096 four-byte UTF-8 code points to the JSON metadata.
+  private static final int DIRECTORY_REQUEST_BYTES = METADATA_REQUEST_BYTES + 4096 * 4;
   private static final int METADATA_RESPONSE_BYTES = 64 * 1024;
 
   public static final NodeRpc.Procedure<OpenView, EnvironmentIdeViewDTO> OPEN_VIEW =
@@ -18,14 +20,14 @@ public final class IdeNodeRpc {
           "ide.open-view",
           OpenView.class,
           EnvironmentIdeViewDTO.class,
-          METADATA_REQUEST_BYTES,
+          DIRECTORY_REQUEST_BYTES,
           METADATA_RESPONSE_BYTES);
   public static final NodeRpc.Procedure<ChangeDirectory, EnvironmentIdeViewDTO> CHANGE_DIRECTORY =
       new NodeRpc.Procedure<>(
           "ide.change-directory",
           ChangeDirectory.class,
           EnvironmentIdeViewDTO.class,
-          METADATA_REQUEST_BYTES,
+          DIRECTORY_REQUEST_BYTES,
           METADATA_RESPONSE_BYTES);
   public static final NodeRpc.Procedure<BindingCommand, Empty> COLLAPSE_MOBILE =
       new NodeRpc.Procedure<>(
