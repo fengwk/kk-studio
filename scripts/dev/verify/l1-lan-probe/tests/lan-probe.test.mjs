@@ -12,8 +12,13 @@ const REPO_ROOT = path.resolve(PROBE_DIR, '..', '..', '..', '..')
 const browserModule = await import('../browser.cjs')
 const { collectProbeFailures } = browserModule.default ?? browserModule
 
+const secureApis = ['randomUUID', 'subtle', 'webLocks', 'serviceWorker']
+
 function passingEvidence() {
-  const checks = Object.fromEntries(['twoTabs', 'websocket', 'sha256', 'rtc'].map((name) => [name, { ok: true }]))
+  const business = ['twoTabs', 'broadcastChannel', 'websocket', 'sha256', 'httpUpload', 'tempPublish', 'P720', 'P1080', 'ORIGINAL', 'rtc']
+  const checks = Object.fromEntries([...business, ...secureApis].map((name) => [name, { ok: true }]))
+  const bridge = structuredClone(checks)
+  for (const name of secureApis) bridge[name] = { ok: false, status: 'unsupported' }
   const ide = () => ({
     savedOnDisk: true,
     ...Object.fromEntries(
@@ -21,13 +26,35 @@ function passingEvidence() {
     ),
   })
   return {
-    synthetic: { bridge: { checks: structuredClone(checks) }, localhost: { checks: structuredClone(checks) } },
+    synthetic: { bridge: { checks: bridge }, localhost: { checks } },
     ide: { bridge: ide(), localhost: ide() },
   }
 }
 
+test('only bridge expects unavailable secure APIs; business checks remain mandatory', () => {
+  assert.deepEqual(collectProbeFailures(passingEvidence()), [])
+  function reject(label, name, result) {
+    const evidence = passingEvidence()
+    const { checks } = evidence.synthetic[label]
+    if (result) checks[name] = result
+    else delete checks[name]
+    const failures = collectProbeFailures(evidence)
+    assert.equal(failures.length, 1)
+    assert.ok(failures[0].startsWith(`synthetic ${label} ${name}:`))
+  }
+  for (const name of secureApis) {
+    reject('localhost', name, { ok: false, status: 'unsupported' })
+    reject('bridge', name, { ok: true })
+    reject('bridge', name, { ok: false, error: 'unexpected exception' })
+    reject('bridge', name)
+  }
+  for (const label of ['bridge', 'localhost']) {
+    reject(label, 'httpUpload', { ok: false, status: 'unsupported' })
+    reject(label, 'rtc')
+  }
+})
+
 test('collectProbeFailures flags failed, not-run, or missing checks and run errors', () => {
-  // Every failed or skipped probe check must be represented as a failure.
   assert.equal(typeof collectProbeFailures, 'function')
   assert.deepEqual(collectProbeFailures(passingEvidence()), [])
 
@@ -66,6 +93,17 @@ test('in-container.sh exits with browser probe status and still writes listener 
   t.after(() => rmSync(base, { recursive: true, force: true }))
   const binDir = path.join(base, 'bin')
   mkdirSync(binDir)
+  writeStub(binDir, 'mkdir', `#!/usr/bin/env bash
+set -eu
+[[ $1 == -p ]]
+shift
+for dir in "$@"; do
+  printf '%s\\n' "$dir" >> "$SANDBOX_WORK/dirs"
+  resolved=$(realpath -m -- "$dir")
+  [[ $resolved == "$SANDBOX_WORK/"* ]] || exit 91
+done
+exec /bin/mkdir -p -- "$@"
+`)
   writeStub(binDir, 'ip', `#!/usr/bin/env bash
 if [[ "$*" == '-4 -o addr show scope global' ]]; then
   echo '2: eth0 inet 172.20.0.2/16 brd 172.20.255.255 scope global eth0'
@@ -75,6 +113,7 @@ fi
   writeStub(binDir, 'ss', '#!/usr/bin/env bash\nexit 0\n')
   writeStub(binDir, 'node', `#!/usr/bin/env bash
 if [[ "$1" == "$SANDBOX_WORK/browser.cjs" ]]; then
+  printf '%s\\n' "$HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" > "$SANDBOX_WORK/browser-env"
   printf '{"failed":true}\\n' > "$SANDBOX_WORK/reports/results.json"
   exit "$TEST_BROWSER_RC"
 fi
@@ -91,7 +130,7 @@ exec "$REAL_NODE" "$@"
     chmodSync(path.join(runWork, 'probe-server'), 0o755)
     chmodSync(path.join(runWork, 'code-server/bin/code-server'), 0o755)
     const scriptPath = path.join(base, `in-container-${rc}.sh`)
-    writeFileSync(scriptPath, scriptTemplate.replaceAll('/work', runWork))
+    writeFileSync(scriptPath, scriptTemplate.replace(/\/work\b/g, () => runWork).replaceAll('/tmp/l1-home', () => `${runWork}/l1-home`))
 
     const result = spawnSync('bash', [scriptPath], {
       env: {
@@ -106,6 +145,11 @@ exec "$REAL_NODE" "$@"
     })
     assert.equal(result.error, undefined)
     assert.equal(result.status, rc, `${result.stdout}\n${result.stderr}`)
+    const home = path.join(runWork, 'l1-home')
+    const dirs = readFileSync(path.join(runWork, 'dirs'), 'utf8').trimEnd().split('\n')
+    assert.deepEqual(dirs.slice(0, 2), [`${home}/config`, `${home}/cache`])
+    assert.deepEqual(readFileSync(path.join(runWork, 'browser-env'), 'utf8').trimEnd().split('\n'),
+      [home, `${home}/config`, `${home}/cache`])
     assert.ok(existsSync(path.join(runWork, 'reports/results.json')))
     assert.ok(existsSync(path.join(runWork, 'reports/remaining-listeners.txt')))
   }
@@ -133,6 +177,7 @@ test('run.sh exits with container exit code and copies probe reports on failure'
   writeStub(path.dirname(browser), path.basename(browser), '#!/bin/sh\nexit 0\n')
   chmodSync(browser, 0o755)
 
+  writeStub(binDir, 'mktemp', '#!/bin/sh\nexec /usr/bin/mktemp -d "$FAKE_STATE_DIR/l1-lan-probe.XXXXXXXX"\n')
   writeStub(binDir, 'git', '#!/usr/bin/env bash\nif [[ "$1" == "-C" ]]; then echo "$FAKE_ROOT"; exit 0; fi\nexit 0\n')
   writeStub(binDir, 'curl', `#!/usr/bin/env bash
 while (($#)); do

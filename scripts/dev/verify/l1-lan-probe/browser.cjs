@@ -94,11 +94,18 @@ async function synthetic(browser, host, expectedSecure) {
           return data;
         } finally { socket.close(); }
       });
-      await check('randomUUID', () => crypto.randomUUID());
-      await check('subtle', async () => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('abc'))));
-      await check('webLocks', () => navigator.locks.request('l1', { signal: AbortSignal.timeout(8000) },
+      const checkSecureApi = (name, api, action) => {
+        if (api === undefined) {
+          checks[name] = { ok: false, status: 'unsupported' };
+          return;
+        }
+        return check(name, action);
+      };
+      await checkSecureApi('randomUUID', crypto.randomUUID, () => crypto.randomUUID());
+      await checkSecureApi('subtle', crypto.subtle, async () => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('abc'))));
+      await checkSecureApi('webLocks', navigator.locks, () => navigator.locks.request('l1', { signal: AbortSignal.timeout(8000) },
         (lock) => ({ name: lock.name, mode: lock.mode })));
-      await check('serviceWorker', async () => {
+      await checkSecureApi('serviceWorker', navigator.serviceWorker, async () => {
         const registration = await navigator.serviceWorker.register('/sw.js');
         const worker = registration.installing ?? registration.waiting ?? registration.active;
         assert(worker, 'service worker not returned after registration');
@@ -212,6 +219,9 @@ async function synthetic(browser, host, expectedSecure) {
   }
 }
 
+const SECURE_APIS = ['randomUUID', 'subtle', 'webLocks', 'serviceWorker'];
+const SYNTHETIC_CHECKS = [...SECURE_APIS, 'twoTabs', 'broadcastChannel', 'websocket', 'sha256', 'httpUpload',
+  'tempPublish', 'P720', 'P1080', 'ORIGINAL', 'rtc'];
 const IDE_CHECKS = ['load', 'secureContext', 'openEditSave', 'search', 'terminal', 'refresh', 'webview'];
 
 function collectProbeFailures(evidence) {
@@ -221,8 +231,14 @@ function collectProbeFailures(evidence) {
     if (!syntheticResult || syntheticResult.error || !syntheticResult.checks) {
       failures.push(`synthetic ${label}: ${syntheticResult?.error || 'probe did not complete'}`);
     } else {
-      for (const [name, check] of Object.entries(syntheticResult.checks)) {
-        if (check?.ok !== true) failures.push(`synthetic ${label} ${name}: ${check?.error || check?.status || 'failed'}`);
+      for (const name of new Set([...SYNTHETIC_CHECKS, ...Object.keys(syntheticResult.checks)])) {
+        const check = syntheticResult.checks[name];
+        const expectAbsent = label === 'bridge' && SECURE_APIS.includes(name);
+        const passed = expectAbsent ? check?.ok === false && check.status === 'unsupported' && !check.error : check?.ok === true;
+        if (!passed) {
+          const reason = check?.error || check?.status || (expectAbsent && check?.ok ? 'unexpectedly available' : 'failed');
+          failures.push(`synthetic ${label} ${name}: ${reason}`);
+        }
       }
     }
     const ide = evidence?.ide?.[label];
