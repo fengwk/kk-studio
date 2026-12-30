@@ -67,6 +67,7 @@ class EnvironmentHostWorkspaceRpcHandlerTest {
     verify(rpc).register(eq(EnvironmentNodeRpc.WORKSPACE_ARM_REBUILD), any());
     verify(rpc).register(eq(EnvironmentNodeRpc.WORKSPACE_REBUILD), any());
     verify(rpc).register(eq(EnvironmentNodeRpc.WORKSPACE_FENCE_REBUILD), any());
+    verify(rpc).register(eq(EnvironmentNodeRpc.WORKSPACE_DELETE_MANAGED), any());
     verify(rpc).register(eq(EnvironmentNodeRpc.WORKSPACE_MERGE_BASE), any());
     verify(rpc).register(eq(EnvironmentNodeRpc.WORKSPACE_DIFF), any());
     verify(rpc).register(eq(EnvironmentNodeRpc.WORKSPACE_READ), any());
@@ -142,6 +143,13 @@ class EnvironmentHostWorkspaceRpcHandlerTest {
 
     reply(false, "{}");
     assertEquals(Boolean.TRUE, handler.fenceRebuild(targetRequest));
+    var deletion =
+        new EnvironmentNodeRpc.WorkspaceDeleteRequest(ENV, DAEMON, SESSION, THREAD, false);
+    assertEquals(Boolean.TRUE, handler.deleteManaged(deletion));
+    verifyBad(
+        () ->
+            handler.deleteManaged(
+                new EnvironmentNodeRpc.WorkspaceDeleteRequest(ENV, DAEMON, SESSION, THREAD, null)));
   }
 
   @Test

@@ -117,6 +117,7 @@ func (r productionRuntime) run(ctx context.Context, initial config.DaemonConfig,
 		return err
 	}
 	defer cleanupIDE()
+	workspaces.GuardDeletion = ideService.GuardWorkspaceDeletion
 	defer stopTempCleanup()
 	environmentConfig, err := startEnvironmentConfig(initial, lspService, networks, loadLogin, &loginPath, mcpServers)
 	if err != nil {

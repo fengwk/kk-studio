@@ -144,6 +144,13 @@ public final class EnvironmentNodeRpc {
               WorkspaceCommitResponse.class,
               WORKSPACE_REQUEST_BYTES,
               WORKSPACE_SMALL_RESPONSE_BYTES);
+  static final NodeRpc.Procedure<WorkspaceDeleteRequest, Boolean> WORKSPACE_DELETE_MANAGED =
+      procedure(
+          "environment.host.workspace.delete-managed",
+          WorkspaceDeleteRequest.class,
+          Boolean.class,
+          WORKSPACE_REQUEST_BYTES,
+          16);
   static final NodeRpc.Procedure<WorkspaceTargetRequest, Boolean> WORKSPACE_FENCE_REBUILD =
       procedure(
           "environment.host.workspace.fence-rebuild",
@@ -178,6 +185,13 @@ public final class EnvironmentNodeRpc {
 
   public record WorkspaceTargetRequest(
       Long environmentId, UUID daemonInstanceId, Long sessionId, Long threadId) {}
+
+  public record WorkspaceDeleteRequest(
+      Long environmentId,
+      UUID daemonInstanceId,
+      Long sessionId,
+      Long threadId,
+      Boolean lastSession) {}
 
   public record WorkspaceForkRequest(
       Long environmentId, UUID daemonInstanceId, Long sessionId, Long threadId, String commit) {}

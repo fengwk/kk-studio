@@ -73,7 +73,9 @@ type FileChange struct {
 }
 
 type Manager struct {
-	root string
+	// GuardDeletion must exclude IDE opens until release. Set once before serving calls.
+	GuardDeletion func() (release func(), safe bool)
+	root          string
 	// gitPath overrides PATH lookup when set.
 	gitPath          string
 	maxFileBytes     int64

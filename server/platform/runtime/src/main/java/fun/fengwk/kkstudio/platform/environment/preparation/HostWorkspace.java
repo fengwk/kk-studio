@@ -21,6 +21,7 @@ public interface HostWorkspace {
   String WORKSPACE_MATERIAL_UNAVAILABLE = "WORKSPACE_MATERIAL_UNAVAILABLE";
   String WORKSPACE_REPOSITORY_CORRUPT = "WORKSPACE_REPOSITORY_CORRUPT";
   String WORKSPACE_UNHEALTHY = "WORKSPACE_UNHEALTHY";
+  String WORKSPACE_CLEANUP_UNCONFIRMED = "WORKSPACE_CLEANUP_UNCONFIRMED";
   String WORKSPACE_CONFLICT = "WORKSPACE_CONFLICT";
   String WORKSPACE_UNSAFE_CONTENT = "WORKSPACE_UNSAFE_CONTENT";
   String WORKSPACE_TOO_LARGE = "WORKSPACE_TOO_LARGE";
@@ -70,6 +71,9 @@ public interface HostWorkspace {
    * rebuild; success proves pre-fence tickets can no longer rebuild.
    */
   void fenceRebuild(Target target);
+
+  /** Only for confirmed MANAGED deletions. Retry with the same IDs after a failed recheck. */
+  void deleteManaged(Target target, boolean lastSession);
 
   @Nullable String mergeBase(HostStamp host, Long sessionId, String source, String target);
 

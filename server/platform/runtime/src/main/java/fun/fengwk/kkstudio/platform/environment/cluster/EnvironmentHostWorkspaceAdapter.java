@@ -177,6 +177,17 @@ final class EnvironmentHostWorkspaceAdapter {
         body -> null);
   }
 
+  void deleteManaged(HostWorkspace.Target target, boolean lastSession) {
+    requireTarget(target);
+    parseSuccess(
+        invoke(
+            stamp(target),
+            targetArgs("DELETE_MANAGED", target).put("lastSession", lastSession),
+            WRITE_TIMEOUT),
+        Set.of(),
+        body -> null);
+  }
+
   @Nullable String mergeBase(HostStamp host, Long sessionId, String source, String target) {
     requireStamp(host);
     requireId(sessionId);
@@ -457,6 +468,9 @@ final class EnvironmentHostWorkspaceAdapter {
       case HostWorkspace.WORKSPACE_REBUILD_TICKET -> DomainException.conflict(
           HostWorkspace.WORKSPACE_REBUILD_TICKET,
           "Workspace rebuild ticket is invalid, revoked or already used");
+      case HostWorkspace.WORKSPACE_CLEANUP_UNCONFIRMED -> DomainException.conflict(
+          HostWorkspace.WORKSPACE_CLEANUP_UNCONFIRMED,
+          "Managed cleanup not confirmed; retain request for recheck");
       case HostWorkspace.WORKSPACE_CONFLICT -> DomainException.conflict(
           HostWorkspace.WORKSPACE_CONFLICT, "Workspace target conflicts with existing state");
       case HostWorkspace.WORKSPACE_UNSAFE_CONTENT -> DomainException.conflict(

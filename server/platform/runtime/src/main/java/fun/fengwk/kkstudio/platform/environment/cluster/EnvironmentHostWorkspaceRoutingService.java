@@ -220,6 +220,32 @@ public final class EnvironmentHostWorkspaceRoutingService implements HostWorkspa
   }
 
   @Override
+  public void deleteManaged(Target target, boolean lastSession) {
+    Target checked = EnvironmentHostWorkspaceAdapter.requireTarget(target);
+    onOwner(
+        checked.host(),
+        route -> {
+          if (route.local()) {
+            local.deleteManaged(checked, lastSession);
+            return Boolean.TRUE;
+          }
+          Boolean response =
+              call(
+                  route,
+                  EnvironmentNodeRpc.WORKSPACE_DELETE_MANAGED,
+                  new EnvironmentNodeRpc.WorkspaceDeleteRequest(
+                      checked.host().environmentId().value(),
+                      checked.host().daemonInstanceId(),
+                      checked.sessionId(),
+                      checked.threadId(),
+                      lastSession),
+                  WRITE_RPC_TIMEOUT);
+          EnvironmentHostWorkspaceAdapter.checkedFence(response);
+          return Boolean.TRUE;
+        });
+  }
+
+  @Override
   public String mergeBase(HostStamp host, Long sessionId, String source, String target) {
     EnvironmentHostWorkspaceAdapter.requireStamp(host);
     Long checkedSession = EnvironmentHostWorkspaceAdapter.requireId(sessionId);

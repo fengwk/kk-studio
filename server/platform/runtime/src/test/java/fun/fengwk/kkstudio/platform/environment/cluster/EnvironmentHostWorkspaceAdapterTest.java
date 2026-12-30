@@ -105,6 +105,15 @@ class EnvironmentHostWorkspaceAdapterTest {
     adapter.fenceRebuild(TARGET);
     assertSent("FENCE_REBUILD", 25);
 
+    adapter.deleteManaged(TARGET, true);
+    assertSent("DELETE_MANAGED", 25, "\"lastSession\":true");
+    reply(false, "{\"ok\":true}");
+    assertThrows(DomainException.class, () -> adapter.deleteManaged(TARGET, false));
+    reply(true, "{\"code\":\"WORKSPACE_CLEANUP_UNCONFIRMED\"}");
+    assertEquals(
+        HostWorkspace.WORKSPACE_CLEANUP_UNCONFIRMED,
+        assertThrows(DomainException.class, () -> adapter.deleteManaged(TARGET, false)).reason());
+
     reply(false, "{\"directory\":\"" + DIR + "\",\"commit\":\"\"}");
     DomainException missingCommit =
         assertThrows(DomainException.class, () -> adapter.prepare(TARGET));

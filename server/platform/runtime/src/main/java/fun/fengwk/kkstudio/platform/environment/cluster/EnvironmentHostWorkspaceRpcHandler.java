@@ -31,6 +31,8 @@ final class EnvironmentHostWorkspaceRpcHandler {
     rpc.register(EnvironmentNodeRpc.WORKSPACE_REBUILD, (peer, request) -> rebuild(request));
     rpc.register(
         EnvironmentNodeRpc.WORKSPACE_FENCE_REBUILD, (peer, request) -> fenceRebuild(request));
+    rpc.register(
+        EnvironmentNodeRpc.WORKSPACE_DELETE_MANAGED, (peer, request) -> deleteManaged(request));
     rpc.register(EnvironmentNodeRpc.WORKSPACE_MERGE_BASE, (peer, request) -> mergeBase(request));
     rpc.register(EnvironmentNodeRpc.WORKSPACE_DIFF, (peer, request) -> diff(request));
     rpc.register(EnvironmentNodeRpc.WORKSPACE_READ, (peer, request) -> read(request));
@@ -141,6 +143,20 @@ final class EnvironmentHostWorkspaceRpcHandler {
           HostStamp stamp = requireHost(request.environmentId(), request.daemonInstanceId());
           workspace.fenceRebuild(
               new HostWorkspace.Target(stamp, request.sessionId(), request.threadId()));
+          hostRoutes.requireLocal(stamp);
+          return Boolean.TRUE;
+        });
+  }
+
+  Boolean deleteManaged(EnvironmentNodeRpc.WorkspaceDeleteRequest request) throws IOException {
+    return execute(
+        () -> {
+          requireRequest(request);
+          requireRequest(request.lastSession());
+          HostStamp stamp = requireHost(request.environmentId(), request.daemonInstanceId());
+          workspace.deleteManaged(
+              new HostWorkspace.Target(stamp, request.sessionId(), request.threadId()),
+              request.lastSession());
           hostRoutes.requireLocal(stamp);
           return Boolean.TRUE;
         });
