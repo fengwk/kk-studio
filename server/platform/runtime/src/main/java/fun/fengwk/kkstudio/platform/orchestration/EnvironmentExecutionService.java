@@ -4,6 +4,8 @@ import static fun.fengwk.kkstudio.platform.orchestration.EnvironmentExecutionSer
 import static fun.fengwk.kkstudio.platform.orchestration.EnvironmentExecutionService.Rejection.INVALID;
 import static fun.fengwk.kkstudio.platform.orchestration.EnvironmentExecutionService.Rejection.UNAVAILABLE;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -34,6 +36,8 @@ import java.util.UUID;
 /** Admission and exit evidence for operations authorized by a source execution. */
 @Service
 final class EnvironmentExecutionService {
+  private static final Logger log = LoggerFactory.getLogger(EnvironmentExecutionService.class);
+
   record Endpoint(Long environment, String path) {}
 
   record Reference(Long id, UUID requestKey) {}
@@ -236,20 +240,39 @@ final class EnvironmentExecutionService {
     }
     if (op.outcome() != null) {
       if (kind == Kind.EXEC || !op.host().equals(local)) {
-        var host = grants.readyDaemon(op.host());
-        if (host != null && host.instanceId().equals(op.instance())) {
-          grants.revokeOperation(
-              op.host(), op.instance(), source, id, kind == Kind.EXEC ? "exec" : "file");
-        }
+        revokeTerminalGrant(op, op.host());
       }
       if (kind == Kind.COPY && !op.copyFrom().equals(local)) {
-        var reader = grants.readyDaemon(op.copyFrom());
-        if (reader != null) {
-          grants.revokeOperation(reader.environmentId(), reader.instanceId(), source, id, "file");
-        }
+        revokeTerminalGrant(op, op.copyFrom());
       }
     }
     return new Status(op);
+  }
+
+  private void revokeTerminalGrant(Operation op, Long environment) {
+    var key = op.key();
+    try {
+      var daemon = grants.readyDaemon(environment);
+      if (daemon == null
+          || (environment.equals(op.host()) && !daemon.instanceId().equals(op.instance()))) {
+        return;
+      }
+      grants.revokeOperation(
+          environment,
+          daemon.instanceId(),
+          key.getSourceExecutionId(),
+          key.getOperationId(),
+          key.getKind() == Kind.EXEC ? "exec" : "file");
+    } catch (RuntimeException failure) {
+      // RelayGrants retains failed routes for reconciliation; the receipt is already final.
+      log.warn(
+          "Terminal grant revocation failed operationId={} environmentId={} reason={}",
+          key.getOperationId(),
+          environment,
+          failure instanceof DomainException domain
+              ? domain.reason()
+              : failure.getClass().getSimpleName());
+    }
   }
 
   boolean permitLocalPublish(Execution execution, Long source, Long id) {

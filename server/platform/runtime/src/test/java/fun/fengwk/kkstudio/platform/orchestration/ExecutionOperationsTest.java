@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -12,6 +13,8 @@ import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.transaction.PlatformTransactionManager;
 import tools.jackson.databind.ObjectMapper;
@@ -31,6 +34,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.PluginTransfer;
 import fun.fengwk.kkstudio.platform.daemon.protocol.PluginTransferPhase;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessExecutionLookup;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
@@ -317,6 +321,77 @@ class ExecutionOperationsTest {
 
     assertTrue(result.hasResultJson());
     assertEquals(ENVIRONMENT + ":" + EXECUTION + ":" + TURN + ":not-started", observed.get());
+  }
+
+  @ParameterizedTest
+  @CsvSource({"EXEC,EXITED,17,exec", "COPY,NOT_STARTED,,file"})
+  void statusKeepsFailureReceiptWhenGrantRevocationsFail(
+      Kind kind, String outcome, Long exitCode, String stream) {
+    var execution = lookup.find(EXECUTION).orElseThrow();
+    var ledger = mock(PostgresqlEnvOperationLedger.class);
+    var grants = mock(RelayGrants.class);
+    var service =
+        new EnvironmentExecutionService(
+            ledger,
+            grants,
+            json,
+            access,
+            Clock.systemUTC(),
+            mock(EnvironmentRegistry.class),
+            mock(PlatformTransactionManager.class));
+    Long id = nextId();
+    Long host = nextId();
+    Long reader = kind == Kind.COPY ? nextId() : null;
+    var instance = new UUID(0, 1);
+    var key =
+        EnvOperationKey.newBuilder()
+            .setOperationId(id)
+            .setKind(kind)
+            .setSourceExecutionId(EXECUTION)
+            .setControlId(TURN)
+            .build();
+    var reference = new EnvironmentExecutionService.Reference(id, null);
+    when(ledger.visible(id))
+        .thenReturn(
+            Optional.of(
+                new PostgresqlEnvOperationLedger.Operation(
+                    key, ENVIRONMENT, reader, host, instance, null, null, "hash")));
+    assertEquals(
+        new EnvironmentExecutionService.Status(id, null, null),
+        service.status(kind, execution, EXECUTION, reference));
+    when(ledger.visible(id))
+        .thenReturn(
+            Optional.of(
+                new PostgresqlEnvOperationLedger.Operation(
+                    key, ENVIRONMENT, reader, host, instance, outcome, exitCode, "hash")));
+    assertEquals(
+        EnvironmentExecutionService.Rejection.FORBIDDEN,
+        service.status(kind, execution, nextId(), reference));
+    verifyNoInteractions(grants);
+
+    var writer = mock(Daemon.class);
+    when(writer.instanceId()).thenReturn(instance);
+    when(grants.readyDaemon(host)).thenReturn(writer);
+    doThrow(DomainException.unavailable("DAEMON_GRANT_UNAVAILABLE", "writer revoke failed"))
+        .when(grants)
+        .revokeOperation(host, instance, EXECUTION, id, stream);
+    var readerInstance = new UUID(0, 2);
+    if (reader != null) {
+      var daemon = mock(Daemon.class);
+      when(daemon.instanceId()).thenReturn(readerInstance);
+      when(daemon.environmentId()).thenReturn(reader);
+      when(grants.readyDaemon(reader)).thenReturn(daemon);
+      doThrow(DomainException.unavailable("DAEMON_GRANT_UNAVAILABLE", "reader revoke failed"))
+          .when(grants)
+          .revokeOperation(reader, readerInstance, EXECUTION, id, stream);
+    }
+    assertEquals(
+        new EnvironmentExecutionService.Status(id, outcome, exitCode),
+        service.status(kind, execution, EXECUTION, reference));
+    verify(grants).revokeOperation(host, instance, EXECUTION, id, stream);
+    if (reader != null) {
+      verify(grants).revokeOperation(reader, readerInstance, EXECUTION, id, stream);
+    }
   }
 
   @Test
