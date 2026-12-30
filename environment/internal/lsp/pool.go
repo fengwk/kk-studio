@@ -22,6 +22,7 @@ type poolEntry struct {
 	idleGeneration uint64
 }
 type boot struct {
+	serverID  string
 	done      chan struct{}
 	cancel    context.CancelFunc
 	client    *Client
@@ -30,8 +31,9 @@ type boot struct {
 	retryable bool
 }
 type retirement struct {
-	done chan struct{}
-	err  error
+	serverID string
+	done     chan struct{}
+	err      error
 }
 
 // Pool reuses one LSP client per structured workspace/server configuration key.
@@ -48,10 +50,11 @@ type Pool struct {
 	closeErr  error
 }
 type Lease struct {
-	Client *Client
-	pool   *Pool
-	entry  *poolEntry
-	once   sync.Once
+	Client      *Client
+	pool        *Pool
+	entry       *poolEntry
+	once        sync.Once
+	unlockQuery func()
 }
 
 func NewPool(discovery *Discovery, processes native.Supervisor, options PoolOptions) *Pool {
@@ -71,30 +74,55 @@ func poolKey(root string, server ServerConfig) string {
 	return string(b)
 }
 
-func (p *Pool) leaseTarget(path string) (ServerConfig, string, string, string, error) {
-	server, err := p.discovery.RequireServer(path)
-	if err != nil {
-		return ServerConfig{}, "", "", "", err
+func (p *Pool) resolveServer(ctx context.Context, server ServerConfig) (ServerConfig, string, error) {
+	if c := p.discovery.local; c != nil {
+		info, resolved := c.resolve(ctx, c.entries[server.ID])
+		if ctx.Err() != nil {
+			return server, "", contextFailure(ctx)
+		}
+		switch info.Status {
+		case available:
+			return resolved, resolved.Command[0], nil
+		case notInstalled:
+			return server, "", &LspError{Message: "LSP server '" + server.ID + "' is not installed. Run kk-cli lsp install " + server.ID}
+		default:
+			return server, "", &LspError{Message: "LSP server '" + server.ID + "' is unavailable: " + info.Reason}
+		}
 	}
 	executable, err := p.discovery.RequireExecutable(server)
-	if err != nil {
-		return ServerConfig{}, "", "", "", err
-	}
-	root, err := p.discovery.WorkspaceRoot(server, path)
-	if err != nil {
-		return ServerConfig{}, "", "", "", err
-	}
-	return server, root, executable, poolKey(root, server), nil
+	return server, executable, err
 }
 
 func (p *Pool) Lease(ctx context.Context, path string) (*Lease, error) {
 	if ctx.Err() != nil {
 		return nil, contextFailure(ctx)
 	}
-	server, root, executable, key, err := p.leaseTarget(path)
+	server, err := p.discovery.RequireServer(path)
 	if err != nil {
 		return nil, err
 	}
+	var unlockQuery func()
+	if c := p.discovery.local; c != nil {
+		e := c.entries[server.ID]
+		if !e.query.TryRLock() {
+			return nil, ErrInUse
+		}
+		unlockQuery = e.query.RUnlock
+		defer func() {
+			if unlockQuery != nil {
+				unlockQuery()
+			}
+		}()
+	}
+	server, executable, err := p.resolveServer(ctx, server)
+	if err != nil {
+		return nil, err
+	}
+	root, err := p.discovery.WorkspaceRoot(server, path)
+	if err != nil {
+		return nil, err
+	}
+	key := poolKey(root, server)
 	for {
 		if ctx.Err() != nil {
 			return nil, contextFailure(ctx)
@@ -102,6 +130,9 @@ func (p *Pool) Lease(ctx context.Context, path string) (*Lease, error) {
 		lease, retry, err := p.awaitLease(ctx, key, server, root, executable)
 		if retry {
 			continue
+		}
+		if lease != nil {
+			lease.unlockQuery, unlockQuery = unlockQuery, nil
 		}
 		return lease, err
 	}
@@ -144,7 +175,7 @@ func (p *Pool) awaitLease(ctx context.Context, key string, server ServerConfig, 
 	b := p.boots[key]
 	if b == nil {
 		bootCtx, cancel := context.WithCancel(context.Background())
-		b = &boot{done: make(chan struct{}), cancel: cancel}
+		b = &boot{serverID: server.ID, done: make(chan struct{}), cancel: cancel}
 		p.boots[key] = b
 		go p.start(bootCtx, key, server, root, executable, b)
 	}
@@ -278,6 +309,9 @@ func (l *Lease) Release() {
 			e.timer = time.AfterFunc(p.options.IdleTimeout, func() { p.retire(e, generation) })
 		}
 		p.mu.Unlock()
+		if l.unlockQuery != nil {
+			l.unlockQuery()
+		}
 	})
 }
 func (p *Pool) retire(e *poolEntry, generation uint64) {
@@ -309,7 +343,7 @@ func (p *Pool) beginRetirement(e *poolEntry) *retirement {
 		e.timer.Stop()
 	}
 	delete(p.entries, e.key)
-	r := &retirement{done: make(chan struct{})}
+	r := &retirement{serverID: e.client.server.ID, done: make(chan struct{})}
 	p.retiring[e.key] = r
 	return r
 }
@@ -328,6 +362,18 @@ func (p *Pool) Client(path string) *Client {
 	if !ok {
 		return nil
 	}
+	if c := p.discovery.local; c != nil {
+		e := c.entries[server.ID]
+		if !e.query.TryRLock() {
+			return nil
+		}
+		defer e.query.RUnlock()
+		var err error
+		server, _, err = p.resolveServer(context.Background(), server)
+		if err != nil {
+			return nil
+		}
+	}
 	root, err := p.discovery.WorkspaceRoot(server, path)
 	if err != nil {
 		return nil
@@ -340,6 +386,62 @@ func (p *Pool) Client(path string) *Client {
 		return nil
 	}
 	return e.client
+}
+
+// stopServer is called with the server's exclusive query lock held.
+func (p *Pool) stopServer(ctx context.Context, id string) error {
+	p.mu.Lock()
+	if p.closing {
+		p.mu.Unlock()
+		return errors.New("LSP service is closing")
+	}
+	for _, b := range p.boots {
+		if b.serverID == id {
+			select {
+			case <-b.done:
+				p.mu.Unlock()
+				return b.err // a failed boot with unconfirmed cleanup remains registered
+			default:
+				p.mu.Unlock()
+				return ErrInUse
+			}
+		}
+	}
+	for _, e := range p.entries {
+		if e.client.server.ID == id && e.inFlight != 0 {
+			p.mu.Unlock()
+			return ErrInUse
+		}
+	}
+	var pending []*retirement
+	for _, r := range p.retiring {
+		if r.serverID == id {
+			pending = append(pending, r)
+		}
+	}
+	for _, e := range p.entries {
+		if e.client.server.ID == id {
+			r := p.beginRetirement(e)
+			pending = append(pending, r)
+			go p.finishRetirement(e, r)
+		}
+	}
+	p.mu.Unlock()
+	var failures []error
+	for _, r := range pending {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-r.done:
+			if r.err != nil {
+				failures = append(failures, r.err)
+			}
+		}
+	}
+	if len(failures) != 0 {
+		return &LspCleanupError{Failures: failures}
+	}
+	return nil
 }
 
 // drainSnapshot captures the pool state that Close finishes outside the lock.
