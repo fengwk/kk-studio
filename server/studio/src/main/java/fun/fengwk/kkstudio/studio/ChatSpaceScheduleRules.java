@@ -52,15 +52,8 @@ final class ChatSpaceScheduleRules {
     }
   }
 
-  static void requireOwner(Long actor, ScheduleDefinition schedule) {
-    if (!actor.equals(schedule.ownerUserId())) {
-      throw DomainException.forbidden(
-          "SCHEDULE_OWNER_REQUIRED", "Only the schedule owner may change it");
-    }
-  }
-
-  static void changed(NotificationBus notifications, Long spaceId) {
-    notifications.publish(ChatSpaceService.CHANGED_TOPIC, spaceId.toString());
+  static void changed(NotificationBus notifications, Long actor) {
+    notifications.publish("schedules", actor.toString());
   }
 
   static DomainException notFound() {

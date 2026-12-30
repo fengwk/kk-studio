@@ -6,7 +6,7 @@ import java.time.Instant;
 
 public record ChatSpaceScheduleDTO(
     Long id,
-    Long chatSpaceId,
+    @Nullable Long chatSpaceId,
     String title,
     String message,
     boolean enabled,

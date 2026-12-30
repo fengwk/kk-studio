@@ -70,12 +70,10 @@ class ChatSpaceScheduleDispatcherOccurrenceTest {
   @BeforeEach
   void setup() {
     ChatSpaceService spaces = mock();
-    when(spaces.requireMember(201L, 202L))
-        .thenReturn(new ChatSpaceService.Space(202L, "space", null, null, 1));
     var schedule =
         new ScheduleDefinition(
             203L, 202L, "title", "message", true, null, "UTC", 201L, 204L, target, null, 1);
-    when(repository.find(eq(202L), eq(203L), anyBoolean())).thenReturn(Optional.of(schedule));
+    when(repository.find(eq(201L), eq(203L), anyBoolean())).thenReturn(Optional.of(schedule));
     when(repository.now()).thenReturn(Instant.EPOCH, Instant.EPOCH.plusSeconds(30));
     when(targets.lockTarget(201L, 202L, null, 204L, target, false)).thenReturn(grant);
     when(targets.resolveAgent(204L, grant)).thenReturn(mock(AgentRuntime.class));
@@ -113,7 +111,7 @@ class ChatSpaceScheduleDispatcherOccurrenceTest {
     when(state.sessionId()).thenReturn(206L);
     when(harness.findThreadState(207L)).thenReturn(Optional.of(state));
     when(relations.lockPlacement(202L, 206L)).thenReturn(Optional.empty());
-    assertThrows(DomainException.class, () -> dispatcher.run(201L, 202L, 203L, request));
+    assertThrows(DomainException.class, () -> dispatcher.run(201L, 203L, request));
     verify(relations).lockPlacement(202L, 206L);
     verifyNoInteractions(creations, sessions, turns);
   }
@@ -133,8 +131,7 @@ class ChatSpaceScheduleDispatcherOccurrenceTest {
         .thenThrow(pending);
     for (int i = 0; i < 2; i++) {
       assertSame(
-          pending,
-          assertThrows(DomainException.class, () -> dispatcher.run(201L, 202L, 203L, request)));
+          pending, assertThrows(DomainException.class, () -> dispatcher.run(201L, 203L, request)));
     }
     verifyNoInteractions(sessions, turns);
     verify(repository, never()).insertRun(any(), any(), any());
@@ -170,7 +167,7 @@ class ChatSpaceScheduleDispatcherOccurrenceTest {
     var lost = DomainException.conflict("LEASE_LOST", "lost");
     doThrow(lost).when(creations).markAccepted(reservation);
     assertSame(
-        lost, assertThrows(DomainException.class, () -> dispatcher.run(201L, 202L, 203L, request)));
+        lost, assertThrows(DomainException.class, () -> dispatcher.run(201L, 203L, request)));
     var order = inOrder(transactions, creations, sessions, targets, turns);
     order
         .verify(turns)

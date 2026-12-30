@@ -60,11 +60,12 @@ final class ScheduleMappings {
         trigger.catchUpMinutes());
   }
 
-  static ChatSpaceScheduleTargetDTO targetDto(ScheduleTarget target) {
+  static ChatSpaceScheduleTargetDTO targetDto(ScheduleTarget target, Long spaceId) {
     return target == null
         ? null
         : new ChatSpaceScheduleTargetDTO(
             target.type(),
+            target.threadId() == null ? spaceId : null,
             target.threadId(),
             target.groupId(),
             target.environmentId(),
@@ -83,7 +84,7 @@ final class ScheduleMappings {
         schedule.timeZone(),
         schedule.ownerUserId(),
         schedule.agentId(),
-        targetDto(schedule.target()),
+        targetDto(schedule.target(), schedule.chatSpaceId()),
         schedule.nextDueAt(),
         schedule.version());
   }

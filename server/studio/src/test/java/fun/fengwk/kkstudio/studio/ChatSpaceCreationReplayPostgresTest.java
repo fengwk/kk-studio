@@ -1000,7 +1000,13 @@ class ChatSpaceCreationReplayPostgresTest {
   void revisedScheduleCannotReuseTheOriginalManagedOccurrence() {
     var target =
         new ChatSpaceScheduleTargetDTO(
-            ScheduleTargetType.NEW_SESSION, null, null, environment, null, WorkspaceMode.MANAGED);
+            ScheduleTargetType.NEW_SESSION,
+            space,
+            null,
+            null,
+            environment,
+            null,
+            WorkspaceMode.MANAGED);
     var draft =
         new ChatSpaceScheduleDraftDTO(
             "Managed",
@@ -1012,7 +1018,7 @@ class ChatSpaceCreationReplayPostgresTest {
             agent,
             target);
     var schedules = context.getBean(ChatSpaceSchedules.class);
-    var schedule = schedules.create(actor, space, UUID.randomUUID(), draft);
+    var schedule = schedules.create(actor, UUID.randomUUID(), draft);
     UUID request = UUID.randomUUID();
     UUID key =
         UUID.nameUUIDFromBytes(
@@ -1021,19 +1027,19 @@ class ChatSpaceCreationReplayPostgresTest {
     doThrow(EnvironmentHostQueries.unavailable("Lost reply")).when(workspace).prepare(any());
     assertReason(
         EnvironmentHostQueries.HOST_PREPARATION_UNAVAILABLE,
-        () -> dispatcher.run(actor, space, schedule.id(), request));
+        () -> dispatcher.run(actor, schedule.id(), request));
     var reserved = target(key, "PREPARING");
     expire(key);
-    jdbc.sql("update schedule set version=version+1 where id=?").param(schedule.id()).update();
+    jdbc.sql("update schedule set updated_at=current_timestamp,version=version+1 where id=?")
+        .param(schedule.id())
+        .update();
     try (var peer = newNode()) {
       assertReason(
           "IDEMPOTENCY_KEY_REUSED",
-          () ->
-              peer.getBean(ChatSpaceScheduleDispatcher.class)
-                  .run(actor, space, schedule.id(), request));
+          () -> peer.getBean(ChatSpaceScheduleDispatcher.class).run(actor, schedule.id(), request));
     }
     assertNoPlacement(target(key, "PREPARING"));
-    assertTrue(schedules.runs(actor, space, schedule.id(), null).items().isEmpty());
+    assertTrue(schedules.runs(actor, schedule.id(), null).items().isEmpty());
     verify(workspace).prepare(reserved);
     verify(workspace).inspect(reserved);
   }
@@ -1065,9 +1071,15 @@ class ChatSpaceCreationReplayPostgresTest {
             "UTC",
             agent,
             new ChatSpaceScheduleTargetDTO(
-                ScheduleTargetType.BRANCH, source.created().threadId(), null, null, null, null));
+                ScheduleTargetType.BRANCH,
+                null,
+                source.created().threadId(),
+                null,
+                null,
+                null,
+                null));
     var schedules = context.getBean(ChatSpaceSchedules.class);
-    var schedule = schedules.create(actor, space, UUID.randomUUID(), draft);
+    var schedule = schedules.create(actor, UUID.randomUUID(), draft);
     String occurrence = "auto:" + scheduledAt;
     UUID key =
         UUID.nameUUIDFromBytes((schedule.id() + ":" + occurrence).getBytes(StandardCharsets.UTF_8));
@@ -1080,7 +1092,7 @@ class ChatSpaceCreationReplayPostgresTest {
     var original = dispatcher.claim().orElseThrow();
     dispatcher.dispatch(original);
     var reserved = target(key, "PREPARING");
-    assertTrue(schedules.runs(actor, space, schedule.id(), null).items().isEmpty());
+    assertTrue(schedules.runs(actor, schedule.id(), null).items().isEmpty());
     assertTrue(harness.findThreadState(reserved.threadId()).isEmpty());
     expire(key);
     jdbc.sql(
@@ -1093,7 +1105,7 @@ class ChatSpaceCreationReplayPostgresTest {
       recovery.dispatch(recovery.claim().orElseThrow());
       dispatcher.dispatch(original);
     }
-    var runs = schedules.runs(actor, space, schedule.id(), null).items();
+    var runs = schedules.runs(actor, schedule.id(), null).items();
     assertEquals(1, runs.size());
     assertEquals(ScheduleRunOutcome.SUBMITTED, runs.getFirst().result());
     assertEquals(reserved.threadId(), runs.getFirst().outputThreadId());

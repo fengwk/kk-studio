@@ -566,29 +566,19 @@ class ChatSpaceOperationAdmissionPostgresTest {
             "UTC",
             f.agentId(),
             new ChatSpaceScheduleTargetDTO(
-                ScheduleTargetType.CONTINUE, f.threadId(), null, null, null, null));
-    var schedule = schedules().create(f.actor(), f.spaceId(), UUID.randomUUID(), draft);
-    var scheduledSessions = context.getBean(ChatSpaceSessions.class);
-    assertEquals(
-        "SESSION_SCHEDULE_TARGET",
-        assertThrows(
-                DomainException.class,
-                () ->
-                    scheduledSessions.remove(
-                        f.actor(), f.spaceId(), new ChatSpaceSessions.Remove(f.sessionId(), null)))
-            .reason());
+                ScheduleTargetType.CONTINUE, null, f.threadId(), null, null, null, null));
+    var schedule = schedules().create(f.actor(), UUID.randomUUID(), draft);
 
     var dispatcher = context.getBean(ChatSpaceScheduleDispatcher.class);
     UUID runKey = UUID.randomUUID();
-    ChatSpaceScheduleRunDTO acceptedRun =
-        dispatcher.run(f.actor(), f.spaceId(), schedule.id(), runKey);
+    ChatSpaceScheduleRunDTO acceptedRun = dispatcher.run(f.actor(), schedule.id(), runKey);
     assertEquals(ScheduleRunOutcome.SUBMITTED, acceptedRun.result());
 
     guard.occupied.add(f.threadId());
-    assertEquals(acceptedRun, dispatcher.run(f.actor(), f.spaceId(), schedule.id(), runKey));
+    assertEquals(acceptedRun, dispatcher.run(f.actor(), schedule.id(), runKey));
     long commandsBefore = commandCount(f.threadId());
     ChatSpaceScheduleRunDTO rejectedRun =
-        dispatcher.run(f.actor(), f.spaceId(), schedule.id(), UUID.randomUUID());
+        dispatcher.run(f.actor(), schedule.id(), UUID.randomUUID());
     assertEquals(ScheduleRunOutcome.NOT_SUBMITTED, rejectedRun.result());
     assertEquals(OCCUPANCY_REASON, rejectedRun.reason());
     assertEquals(commandsBefore, commandCount(f.threadId()));

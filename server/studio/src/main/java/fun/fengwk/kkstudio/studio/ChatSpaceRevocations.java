@@ -68,7 +68,7 @@ public class ChatSpaceRevocations {
     boolean environment = event.type() == AssetType.ENVIRONMENT;
     List<Long> spaces = discoverAssetSpaces(event.ownerId(), environment, event.assetId());
     int deleted = deleteShare(environment, event.assetId());
-    List<Long> schedules = lockAssetSchedules(environment, event.assetId());
+    List<Dependency> schedules = lockAssetSchedules(environment, event.assetId());
     // Another node or the post-commit listener may already have removed every dependency.
     if (reconciliation && deleted == 0 && schedules.isEmpty()) {
       return;
@@ -121,30 +121,19 @@ public class ChatSpaceRevocations {
   @Transactional(propagation = Propagation.MANDATORY)
   public void removedMember(
       Long spaceId, Long memberId, List<Long> environments, List<Long> agents) {
-    StringBuilder sql =
-        new StringBuilder(
-            "select s.id from schedule s "
-                + "where s.space_id=:space and s.enabled and (s.owner_user_id=:member");
-    if (!environments.isEmpty()) {
-      sql.append(
-          " or s.environment_id in (:environments)"
-              + " or exists (select 1 from space_session i where i.space_id=s.space_id"
-              + " and i.session_id=s.session_id"
-              + " and i.environment_id in (:environments))");
-    }
-    if (!agents.isEmpty()) {
-      sql.append(" or s.agent_id in (:agents)");
-    }
-    sql.append(") order by s.id for update of s");
-
-    var query = jdbc.sql(sql.toString()).param("space", spaceId).param("member", memberId);
-    if (!environments.isEmpty()) {
-      query = query.param("environments", environments);
-    }
-    if (!agents.isEmpty()) {
-      query = query.param("agents", agents);
-    }
-    suspend(query.query(Long.class).list());
+    suspend(
+        jdbc.sql(
+                """
+        select s.id,c.owner_user_id from schedule s join schedule_creation c on c.schedule_id=s.id
+        left join space_folder f on f.id=s.folder_id
+        left join space_session p on p.session_id=s.session_id
+        where c.owner_user_id=:member and s.enabled and coalesce(s.root_space_id,f.space_id,p.space_id)=:space
+        order by s.id for update of s
+        """)
+            .param("member", memberId)
+            .param("space", spaceId)
+            .query(Dependency.class)
+            .list());
     notifications.publish(ACCESS_TOPIC, spaceId + ":member:" + memberId);
     events.publishEvent(
         new PlatformAccessRevokedEvent.ScopeAccessChanged(
@@ -154,19 +143,6 @@ public class ChatSpaceRevocations {
   /** Caller holds the single space lock and has deleted the selected sharing row. */
   @Transactional(propagation = Propagation.MANDATORY)
   public void unshared(Long spaceId, boolean environment, Long assetId, Long ownerId) {
-    String dependency = assetDependency(environment);
-    List<Long> schedules =
-        jdbc.sql(
-                "select s.id from schedule s where s.space_id=:space"
-                    + " and s.enabled and s.owner_user_id<>:owner and "
-                    + dependency
-                    + " order by s.id for update of s")
-            .param("space", spaceId)
-            .param("owner", ownerId)
-            .param("asset", assetId)
-            .query(Long.class)
-            .list();
-    suspend(schedules);
     notifications.publish(
         ACCESS_TOPIC, spaceId + (environment ? ":environment:" : ":agent:") + assetId);
     events.publishEvent(
@@ -180,7 +156,6 @@ public class ChatSpaceRevocations {
 
   private List<Long> discoverAssetSpaces(Long ownerId, boolean environment, Long assetId) {
     String relation = environment ? "space_environment" : "space_agent";
-    String dependency = assetDependency(environment);
     return jdbc.sql(
             "select distinct space_id from ("
                 + "select space_id as space_id from "
@@ -192,9 +167,7 @@ public class ChatSpaceRevocations {
                 + (environment
                     ? " union select space_id from space_session where environment_id=:asset"
                     : "")
-                + " union select s.space_id as space_id from schedule s where s.enabled and ("
-                + dependency
-                + ")) affected order by space_id")
+                + ") affected order by space_id")
         .param("asset", assetId)
         .param("owner", ownerId)
         .query(Long.class)
@@ -203,20 +176,20 @@ public class ChatSpaceRevocations {
 
   private static String assetDependency(boolean environment) {
     return environment
-        ? "(s.environment_id=:asset or exists (select 1 from space_session i"
-            + " where i.space_id=s.space_id and i.session_id=s.session_id"
-            + " and i.environment_id=:asset))"
+        ? "(s.environment_id=:asset or exists (select 1 from space_session p"
+            + " where p.session_id=s.session_id"
+            + " and p.environment_id=:asset))"
         : "s.agent_id=:asset";
   }
 
-  private List<Long> lockAssetSchedules(boolean environment, Long assetId) {
+  private List<Dependency> lockAssetSchedules(boolean environment, Long assetId) {
     String dependency = assetDependency(environment);
     return jdbc.sql(
-            "select s.id from schedule s where s.enabled and ("
+            "select s.id,c.owner_user_id from schedule s join schedule_creation c on c.schedule_id=s.id where s.enabled and ("
                 + dependency
                 + ") order by s.id for update of s")
         .param("asset", assetId)
-        .query(Long.class)
+        .query(Dependency.class)
         .list();
   }
 
@@ -251,13 +224,51 @@ public class ChatSpaceRevocations {
     }
   }
 
-  private void suspend(List<Long> scheduleIds) {
-    for (Long scheduleId : scheduleIds) {
+  /** Caller holds the space structure lock, before deleting the referenced object. */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void beforeSpaceDelete(Long spaceId) {
+    detach("root_space_id", spaceId);
+  }
+
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void beforeFolderDelete(Long folderId) {
+    detach("folder_id", folderId);
+  }
+
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void beforeThreadDelete(Long threadId) {
+    detach("thread_id", threadId);
+  }
+
+  private void detach(String column, Long targetId) {
+    var rows =
+        jdbc.sql(
+                "select s.id,c.owner_user_id from schedule s join schedule_creation c on c.schedule_id=s.id where s."
+                    + column
+                    + "=:target order by s.id for update of s")
+            .param("target", targetId)
+            .query(Dependency.class)
+            .list();
+    for (var row : rows) {
+      jdbc.sql(
+              "update schedule set enabled=false,root_space_id=null,folder_id=null,session_id=null,thread_id=null,version=version+1,updated_at=current_timestamp where id=:id")
+          .param("id", row.id())
+          .update();
+      scheduleWork.delete(row.id());
+      ChatSpaceScheduleRules.changed(notifications, row.ownerUserId());
+    }
+  }
+
+  private record Dependency(Long id, Long ownerUserId) {}
+
+  private void suspend(List<Dependency> schedules) {
+    for (var schedule : schedules) {
       jdbc.sql(
               "update schedule set updated_at = current_timestamp, enabled=false, version=version+1 where id=:id and enabled")
-          .param("id", scheduleId)
+          .param("id", schedule.id())
           .update();
-      scheduleWork.delete(scheduleId);
+      scheduleWork.delete(schedule.id());
+      ChatSpaceScheduleRules.changed(notifications, schedule.ownerUserId());
     }
   }
 }

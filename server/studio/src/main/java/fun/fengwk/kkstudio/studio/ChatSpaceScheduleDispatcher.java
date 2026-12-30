@@ -61,6 +61,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 
 /** Claims due schedules, rechecks authorization and submits their occurrences. */
 @Service
@@ -156,19 +157,30 @@ public class ChatSpaceScheduleDispatcher {
     this.runTransactions.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
   }
 
-  public ChatSpaceScheduleRunDTO run(Long actor, Long spaceId, Long id, UUID requestKey) {
-    var space = spaces.requireMember(actor, spaceId);
-    if (space.archivedAt() != null) {
-      throw SpaceAccess.spaceArchived();
-    }
+  public ChatSpaceScheduleRunDTO run(Long actor, Long id, UUID requestKey) {
+    return run(actor, id, requestKey, () -> true);
+  }
+
+  ChatSpaceScheduleRunDTO run(Long actor, Long id, UUID requestKey, BooleanSupplier authorized) {
     Instant requested = repository.now();
     ScheduleDefinition schedule =
-        repository.find(spaceId, id, false).orElseThrow(ChatSpaceScheduleRules::notFound);
-    ChatSpaceScheduleRules.requireOwner(actor, schedule);
+        repository.find(actor, id, false).orElseThrow(ChatSpaceScheduleRules::notFound);
+    if (schedule.chatSpaceId() == null) {
+      throw ChatSpaceScheduleRules.invalid();
+    }
     String occurrence = "manual:" + actor + ":" + requestKey;
     return ScheduleMappings.toDto(
-        Objects.requireNonNull(runOccurrence(schedule, actor, occurrence, requested, false, null)));
+        Objects.requireNonNull(
+            runOccurrence(schedule, actor, occurrence, requested, false, null, authorized)));
   }
+
+  private static void requireAuthorized(BooleanSupplier authorized) {
+    if (!authorized.getAsBoolean()) {
+      throw new ExecutionDenied();
+    }
+  }
+
+  static final class ExecutionDenied extends RuntimeException {}
 
   public Optional<WorkClaim> claim() {
     return work.claimNext(UUID.randomUUID(), Duration.ofMinutes(2));
@@ -206,7 +218,13 @@ public class ChatSpaceScheduleDispatcher {
     }
     try {
       runOccurrence(
-          schedule, schedule.ownerUserId(), occurrence, occurrenceAt, latest == null, claim);
+          schedule,
+          schedule.ownerUserId(),
+          occurrence,
+          occurrenceAt,
+          latest == null,
+          claim,
+          () -> true);
     } catch (StaleClaim ignored) {
       // Configuration changes replace the claimed mailbox; the new wake owns future work.
     }
@@ -218,10 +236,11 @@ public class ChatSpaceScheduleDispatcher {
       String occurrence,
       Instant scheduledAt,
       boolean expired,
-      @Nullable WorkClaim claim) {
+      @Nullable WorkClaim claim,
+      BooleanSupplier authorized) {
     Preparation initial;
     try {
-      var preflight = prepare(schedule, actor, occurrence, scheduledAt, expired, claim);
+      var preflight = prepare(schedule, actor, occurrence, scheduledAt, expired, claim, authorized);
       if (preflight == null) {
         return null;
       }
@@ -263,7 +282,7 @@ public class ChatSpaceScheduleDispatcher {
                         : schedule.target().cwd());
             ScheduleDefinition current =
                 repository
-                    .find(schedule.chatSpaceId(), schedule.id(), true)
+                    .find(actor, schedule.id(), true)
                     .orElseThrow(ChatSpaceScheduleRules::notFound);
             if (claim != null) {
               requireClaim(claim);
@@ -365,6 +384,7 @@ public class ChatSpaceScheduleDispatcher {
                     currentGrant,
                     placement,
                     workspace.initialCommit());
+            requireAuthorized(authorized);
             Instant after = repository.now();
             Instant next = claim == null ? null : following(current, after);
             var record =
@@ -373,9 +393,12 @@ public class ChatSpaceScheduleDispatcher {
             if (claim != null) {
               work.finishUnchangedClaim(claim, next);
             }
-            ChatSpaceScheduleRules.changed(notifications, current.chatSpaceId());
+            ChatSpaceScheduleRules.changed(notifications, current.ownerUserId());
             return record;
           });
+    } catch (ExecutionDenied denied) {
+      abortWithoutCheckout(initial);
+      throw denied;
     } catch (ReceiptConflict lost) {
       if (claim != null && lost.pendingCheckout) {
         return null;
@@ -393,7 +416,8 @@ public class ChatSpaceScheduleDispatcher {
       String occurrence,
       Instant scheduledAt,
       boolean expired,
-      @Nullable WorkClaim claim) {
+      @Nullable WorkClaim claim,
+      BooleanSupplier authorized) {
     ThreadState beforePreparation = targets.source(schedule.target());
     Long sessionId = beforePreparation == null ? null : beforePreparation.sessionId();
     Long head = beforePreparation == null ? null : beforePreparation.headEntryId();
@@ -429,9 +453,8 @@ public class ChatSpaceScheduleDispatcher {
           }
           ScheduleDefinition current =
               repository
-                  .find(schedule.chatSpaceId(), schedule.id(), true)
+                  .find(actor, schedule.id(), true)
                   .orElseThrow(ChatSpaceScheduleRules::notFound);
-          ChatSpaceScheduleRules.requireOwner(actor, current);
           if (current.version() != schedule.version() || !current.enabled() && claim != null) {
             if (claim != null) {
               throw new StaleClaim();
@@ -546,6 +569,7 @@ public class ChatSpaceScheduleDispatcher {
                   ? null
                   : turnPreparation.select(
                       Purpose.MESSAGE, actor, target, grant.spaceId(), grant.placement(), agent);
+          requireAuthorized(authorized);
           return new Preflight(
               new Preparation(
                   reservation,
@@ -691,7 +715,7 @@ public class ChatSpaceScheduleDispatcher {
           }
           ScheduleDefinition current =
               repository
-                  .find(schedule.chatSpaceId(), schedule.id(), true)
+                  .find(actor, schedule.id(), true)
                   .orElseThrow(ChatSpaceScheduleRules::notFound);
           Optional<ScheduleRun> existing = repository.findRun(schedule.id(), occurrence);
           if (existing.isPresent()) {
@@ -727,7 +751,7 @@ public class ChatSpaceScheduleDispatcher {
           if (claim != null) {
             work.finishUnchangedClaim(claim, following(current, scheduledAt));
           }
-          ChatSpaceScheduleRules.changed(notifications, schedule.chatSpaceId());
+          ChatSpaceScheduleRules.changed(notifications, schedule.ownerUserId());
           return record;
         });
   }
@@ -775,9 +799,8 @@ public class ChatSpaceScheduleDispatcher {
   private boolean acceptsTick(
       ScheduleDefinition schedule, Instant occurrence, @Nullable Long environment, boolean lock) {
     return !access
-            .accountAvailability(schedule.ownerUserId(), schedule.agentId(), environment, lock)
-            .excludes(occurrence)
-        && repository.spaceAccepts(schedule.chatSpaceId(), occurrence, lock);
+        .accountAvailability(schedule.ownerUserId(), schedule.agentId(), environment, lock)
+        .excludes(occurrence);
   }
 
   private @Nullable ScheduleRun rejectRun(
@@ -788,9 +811,8 @@ public class ChatSpaceScheduleDispatcher {
       boolean expired,
       DomainException rejected,
       @Nullable WorkClaim claim) {
-    boolean archived = "SPACE_ARCHIVED".equals(rejected.reason());
     boolean authorizationLost = isAuthorizationFailure(rejected);
-    if (!archived && !authorizationLost && !expired) {
+    if (!authorizationLost && !expired) {
       return recordFailure(schedule, actor, occurrence, scheduledAt, rejected, claim);
     }
     // A failed lock/submit may have rolled back its transaction. Do not reuse those locks.
@@ -798,9 +820,7 @@ public class ChatSpaceScheduleDispatcher {
         status -> {
           var action =
               tickAction(
-                  !archived && acceptsTickWithoutGrant(schedule, scheduledAt),
-                  authorizationLost,
-                  expired);
+                  acceptsTickWithoutGrant(schedule, scheduledAt), authorizationLost, expired);
           if (action == TickAction.RECORD_EXPIRED || action == TickAction.SUBMIT) {
             throw rejected;
           }
@@ -839,7 +859,7 @@ public class ChatSpaceScheduleDispatcher {
                   "EXPIRED",
                   null);
           repository.insertRun(current.id(), occurrence, record);
-          ChatSpaceScheduleRules.changed(notifications, current.chatSpaceId());
+          ChatSpaceScheduleRules.changed(notifications, current.ownerUserId());
         }
         work.finishUnchangedClaim(
             Objects.requireNonNull(claim), following(current, repository.now()));
@@ -851,7 +871,7 @@ public class ChatSpaceScheduleDispatcher {
   private void disableAfterAuthorizationLoss(
       ScheduleDefinition expected, @Nullable WorkClaim claim) {
     ScheduleDefinition current =
-        repository.find(expected.chatSpaceId(), expected.id(), true).orElse(null);
+        repository.find(expected.ownerUserId(), expected.id(), true).orElse(null);
     if (current == null
         || current.version() != expected.version()
         || !current.ownerUserId().equals(expected.ownerUserId())
@@ -866,7 +886,7 @@ public class ChatSpaceScheduleDispatcher {
     }
     repository.pause(current);
     work.delete(current.id());
-    ChatSpaceScheduleRules.changed(notifications, current.chatSpaceId());
+    ChatSpaceScheduleRules.changed(notifications, current.ownerUserId());
   }
 
   private Long submit(
