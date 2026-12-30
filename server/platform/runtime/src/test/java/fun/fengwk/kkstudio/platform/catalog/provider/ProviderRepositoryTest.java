@@ -39,7 +39,7 @@ public class ProviderRepositoryTest extends PostgresSpringTestSupport {
     jdbc.update(
         "insert into studio_user (id, username, password_hash, role) values (?, ?, ?, 'USER')",
         OWNER,
-        "provider-test-" + OWNER.toString().substring(0, 8),
+        "provider-test-" + OWNER,
         "unused");
   }
 
@@ -89,7 +89,7 @@ public class ProviderRepositoryTest extends PostgresSpringTestSupport {
     jdbc.update(
         "insert into studio_user (id, username, password_hash, role) values (?, ?, ?, 'ADMIN')",
         otherOwner,
-        "provider-owner-" + otherOwner.toString().substring(0, 8),
+        "provider-owner-" + otherOwner,
         "unused");
     String name = "owner-scoped-provider-" + System.nanoTime();
     Provider first = provider(name);

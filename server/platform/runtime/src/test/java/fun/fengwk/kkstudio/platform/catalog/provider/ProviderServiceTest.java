@@ -54,7 +54,7 @@ public class ProviderServiceTest extends PostgresSpringTestSupport {
     jdbc.update(
         "insert into studio_user (id, username, password_hash, role) values (?, ?, ?, 'USER')",
         OWNER,
-        "provider-service-" + OWNER.toString().substring(0, 8),
+        "provider-service-" + OWNER,
         "unused");
   }
 

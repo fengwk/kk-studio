@@ -240,8 +240,7 @@ class EnvironmentNodeRpcHandlerTest {
         mock(EnvironmentHostRoutes.class),
         mock(EnvironmentHostPreparationAdapter.class));
     EnvironmentId environment = EnvironmentId.of(ENVIRONMENT);
-    var owner =
-        new DaemonGrantRegistry.Owner(TestIds.next(), TestIds.key(1), TestIds.next().toString());
+    var owner = new DaemonGrantRegistry.Owner(TestIds.next(), TestIds.key(1), TestIds.key(2));
     byte[] subjectKey = new byte[32];
     byte[] params = new byte[] {1, 2, 3};
     String reference = TestIds.next().toString();
@@ -313,9 +312,7 @@ class EnvironmentNodeRpcHandlerTest {
                                 environment,
                                 DAEMON.toString(),
                                 new DaemonGrantRegistry.Owner(
-                                    owner.userId(),
-                                    owner.loginSessionId(),
-                                    TestIds.next().toString()),
+                                    owner.userId(), owner.loginSessionId(), TestIds.key(3)),
                                 grant))));
     verify(registry).endExecutionOwner(environment, DAEMON.toString(), owner);
   }
@@ -333,8 +330,7 @@ class EnvironmentNodeRpcHandlerTest {
         mock(EnvironmentHostRoutes.class),
         mock(EnvironmentHostPreparationAdapter.class));
     EnvironmentId environment = EnvironmentId.of(ENVIRONMENT);
-    var owner =
-        new DaemonGrantRegistry.Owner(TestIds.next(), TestIds.key(1), TestIds.next().toString());
+    var owner = new DaemonGrantRegistry.Owner(TestIds.next(), TestIds.key(1), TestIds.key(2));
     when(nodes.route(environment)).thenReturn(Optional.of(ClusterOwnerRoute.remote(PEER)));
 
     NodeRpc.Failure upsertFailure =
