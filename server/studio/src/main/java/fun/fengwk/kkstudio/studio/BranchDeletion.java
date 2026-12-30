@@ -12,6 +12,7 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 import fun.fengwk.kkstudio.platform.orchestration.SessionDeletionOrchestrator;
 
 import java.util.List;
+import java.util.function.Consumer;
 
 /** Confirms the deletion scope inside the same transaction that removes the execution tree. */
 @Service
@@ -50,6 +51,28 @@ public class BranchDeletion {
   @Transactional(isolation = Isolation.READ_COMMITTED)
   public void delete(
       Long actor, Long spaceId, Long threadId, String confirmation, boolean lastBranch) {
+    delete(
+        actor,
+        spaceId,
+        threadId,
+        () -> {},
+        scope -> {
+          if (lastBranch != scope.lastBranch()) {
+            throw DomainException.conflict(
+                "BRANCH_SCOPE_CHANGED", "Review the remaining branches before deleting");
+          }
+          if (!scope.name().equals(confirmation)) {
+            throw DomainException.validation(
+                "confirmation", "Enter the exact sessionName/branchName");
+          }
+        });
+  }
+
+  record Scope(String name, boolean lastBranch) {}
+
+  private record Target(Long sessionId, SpaceRelations.Placement placement) {}
+
+  private Target lockTarget(Long actor, Long spaceId, Long threadId) {
     ChatSpaceService.requireOwner(spaces.lockMember(actor, spaceId), actor);
     var root =
         threads.threadRoots(List.of(threadId)).stream()
@@ -69,18 +92,36 @@ public class BranchDeletion {
         .single()) {
       throw ChatSpaceThreadOperations.conflict();
     }
+    return new Target(sessionId, placement);
+  }
+
+  @Transactional(isolation = Isolation.READ_COMMITTED)
+  Scope preview(Long actor, Long spaceId, Long threadId) {
+    Long sessionId = lockTarget(actor, spaceId, threadId).sessionId();
+    String session = threads.lockSessionTitle(sessionId);
+    var branches = threads.threads(List.of(sessionId));
+    var branch =
+        branches.stream()
+            .filter(t -> threadId.equals(t.id()))
+            .findFirst()
+            .orElseThrow(() -> DomainException.notFound("thread"));
+    return new Scope(session + "/" + branch.title(), branches.size() == 1);
+  }
+
+  @Transactional(isolation = Isolation.READ_COMMITTED)
+  void delete(
+      Long actor, Long spaceId, Long threadId, Runnable authorize, Consumer<Scope> confirm) {
+    var target = lockTarget(actor, spaceId, threadId);
+    Long sessionId = target.sessionId();
+    var placement = target.placement();
+    // Execution lookup opens a Harness snapshot and cannot nest inside deleteBranch.
+    authorize.run();
     deletion.deleteBranch(
         sessionId,
         threadId,
         scope -> {
-          if (lastBranch != scope.lastBranch()) {
-            throw DomainException.conflict(
-                "BRANCH_SCOPE_CHANGED", "Review the remaining branches before deleting");
-          }
-          if (!(scope.sessionName() + "/" + scope.branchName()).equals(confirmation)) {
-            throw DomainException.validation(
-                "confirmation", "Enter the exact sessionName/branchName");
-          }
+          boolean lastBranch = scope.lastBranch();
+          confirm.accept(new Scope(scope.sessionName() + "/" + scope.branchName(), lastBranch));
           operations.requireFree(threadId);
           targets.beforeThreadDelete(threadId);
           if (placement.cwd() == null) {

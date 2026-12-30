@@ -81,6 +81,7 @@ import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
+import fun.fengwk.kkstudio.platform.account.CliConfirmations;
 import fun.fengwk.kkstudio.platform.account.PlatformAccountCreatedEvent;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
@@ -166,6 +167,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 
 /**
@@ -236,6 +238,7 @@ class ChatSpacePostgresIntegrationTest {
         ExecutionThreadHistoryOperation.class,
         PublicThreadHistoryQuery.class);
     JdbcTransactionManager transactionManager = new JdbcTransactionManager(dataSource);
+    context.registerBean(CliConfirmations.class, () -> mock(CliConfirmations.class));
     context.registerBean(ExecutionLookup.class, () -> mock(ExecutionLookup.class));
     context.registerBean(IdGenerator.class, () -> ChatSpaceTestIds::nextId);
     context.registerBean(JdbcClient.class, () -> JdbcClient.create(dataSource));
@@ -2399,6 +2402,97 @@ class ChatSpacePostgresIntegrationTest {
     assertEquals(code, failure.code());
     assertEquals(resource, failure.resource());
     return failure;
+  }
+
+  @Test
+  void cliBranchDeletionRequiresLiveOwnerAndConsumesLockedScope() {
+    var op = discoveryOperation("thread.delete");
+    var approvals = context.getBean(CliConfirmations.class);
+    var f = managedFixture("approval");
+    Long member = user("approval-member", false);
+    spaces.putMember(f.actor(), f.space(), member);
+    Long executionId = nextId();
+    String target = f.threadId().toString();
+    var owner =
+        new Execution(
+            nextId(),
+            f.actor(),
+            nextId(),
+            nextId(),
+            nextId(),
+            f.space(),
+            f.environment(),
+            "/work",
+            f.agent());
+    var other =
+        new Execution(
+            nextId(),
+            member,
+            nextId(),
+            nextId(),
+            nextId(),
+            f.space(),
+            f.environment(),
+            "/work",
+            f.agent());
+    assertThrows(DomainException.class, () -> op.execute(admitted(other, List.of(target))));
+    var action =
+        new CliConfirmations.Action(
+            f.actor(),
+            executionId,
+            "thread.delete",
+            f.threadId(),
+            "approval source/main",
+            null,
+            null,
+            true);
+    String id = UUID.randomUUID().toString();
+    when(approvals.request(action))
+        .thenReturn(new CliConfirmations.Pending(true, id, "/confirm-cli/" + id));
+    var preview =
+        op.execute(
+            new ExecutionRequest(owner, executionId, List.of(target), null, null, () -> true));
+    var body = context.getBean(ObjectMapper.class).readTree(preview.getResultJson());
+    assertEquals(id, body.required("requestId").asString());
+    assertFalse(body.has("confirmation"));
+    verify(approvals, never()).consume(any(), any());
+    assertTrue(hasSession(f.sessionId()));
+    String token = UUID.randomUUID().toString();
+    var args = List.of(target, "--confirmation", token);
+    var confirmed = new ExecutionRequest(owner, executionId, args, null, null, () -> true);
+    var denied = new ExecutionRequest(owner, executionId, args, null, null, () -> false);
+    assertThrows(DomainException.class, () -> op.execute(denied));
+    verify(approvals, never()).consume(any(), any());
+    doThrow(DomainException.forbidden("INVALID_CONFIRMATION", "Not approved"))
+        .when(approvals)
+        .consume(action, id);
+    var selfApproval =
+        new ExecutionRequest(
+            owner, executionId, List.of(target, "--confirmation", id), null, null, () -> true);
+    assertThrows(DomainException.class, () -> op.execute(selfApproval));
+    assertTrue(hasSession(f.sessionId()));
+    var active = new AtomicBoolean(true);
+    doAnswer(
+            call -> {
+              active.set(false);
+              return null;
+            })
+        .when(approvals)
+        .consume(action, token);
+    var revoked =
+        new ExecutionRequest(
+            owner,
+            executionId,
+            args,
+            null,
+            null,
+            () -> harnessStore().readSnapshot(tx -> active.get()));
+    assertThrows(DomainException.class, () -> op.execute(revoked));
+    assertTrue(hasSession(f.sessionId()));
+    assertTrue(op.execute(confirmed).hasResultJson());
+    assertFalse(hasSession(f.sessionId()));
+    assertThrows(DomainException.class, () -> op.execute(confirmed));
+    verify(approvals, times(2)).consume(action, token);
   }
 
   @Test
