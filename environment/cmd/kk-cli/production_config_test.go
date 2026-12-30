@@ -16,6 +16,7 @@ import (
 	"github.com/fengwk/kk-studio/environment/internal/lsp"
 	"github.com/fengwk/kk-studio/environment/internal/native"
 	"github.com/fengwk/kk-studio/environment/internal/protocol"
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -59,25 +60,26 @@ func TestCapabilityConfigurationApplierRetriesFailureAndSkipsReconnectReplay(t *
 }
 
 func TestCapabilityConfigurationReplayIgnoresMCPMapWireOrdering(t *testing.T) {
-	configuration := &protocol.McpConfiguration{Servers: []*protocol.McpServer{{Id: "tools", Transport: &protocol.McpServer_Http{Http: &protocol.McpHttp{
-		Url: "https://mcp.example/tools", Headers: map[string]string{"Authorization": "secret", "X-Workspace": "sample"},
-	}}}}}
-	first, err := proto.Marshal(configuration)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var reordered []byte
-	for range 128 {
-		candidate, err := proto.Marshal(configuration)
+	// Marshal each header separately so the wire order never depends on Go map iteration.
+	marshal := func(message proto.Message) []byte {
+		t.Helper()
+		data, err := proto.Marshal(message)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !bytes.Equal(first, candidate) {
-			reordered = candidate
-			break
-		}
+		return data
 	}
-	if reordered == nil {
+	encode := func(a, b []byte) []byte {
+		http := marshal(&protocol.McpHttp{Url: "https://mcp.example/tools"})
+		http = append(append(http, a...), b...)
+		server := marshal(&protocol.McpServer{Id: "1"})
+		server = protowire.AppendBytes(protowire.AppendTag(server, 63, protowire.BytesType), http) // McpServer.http
+		return protowire.AppendBytes(protowire.AppendTag(nil, 1, protowire.BytesType), server)     // McpConfiguration.servers
+	}
+	a := marshal(&protocol.McpHttp{Headers: map[string]string{"X-Client": "test"}})
+	b := marshal(&protocol.McpHttp{Headers: map[string]string{"X-Workspace": "sample"}})
+	first, reordered := encode(a, b), encode(b, a)
+	if bytes.Equal(first, reordered) {
 		t.Fatal("MCP map serialization did not produce alternate entry ordering")
 	}
 	var firstMessage, reorderedMessage protocol.McpConfiguration
@@ -87,22 +89,19 @@ func TestCapabilityConfigurationReplayIgnoresMCPMapWireOrdering(t *testing.T) {
 	if err := proto.Unmarshal(reordered, &reorderedMessage); err != nil {
 		t.Fatal(err)
 	}
-	if !proto.Equal(&firstMessage, &reorderedMessage) {
+	if len(firstMessage.GetServers()) != 1 || len(firstMessage.GetServers()[0].GetHttp().GetHeaders()) != 2 || !proto.Equal(&firstMessage, &reorderedMessage) {
 		t.Fatal("map-entry order changed the decoded MCP configuration")
 	}
 	var applier capabilityConfigurationApplier
 	var applies atomic.Int32
-	for _, message := range []*protocol.McpConfiguration{&firstMessage, &reorderedMessage} {
+	for i, message := range []*protocol.McpConfiguration{&firstMessage, &reorderedMessage} {
 		code, field := applier.apply(context.Background(), "mcp", message, func() (string, string) {
 			applies.Add(1)
 			return "", ""
 		})
-		if code != "" || field != "" {
-			t.Fatalf("MCP replay = %q %q", code, field)
+		if code != "" || field != "" || applies.Load() != 1 {
+			t.Fatalf("MCP submission %d = %q %q; applications=%d, want one", i+1, code, field, applies.Load())
 		}
-	}
-	if applies.Load() != 1 {
-		t.Fatalf("equivalent MCP map payloads applied %d times, want once", applies.Load())
 	}
 }
 

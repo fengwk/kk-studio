@@ -5,7 +5,8 @@
  *
  * The daemon sends one JSON object per line. A frame that is not newline-terminated within the
  * byte budget, or that is not valid JSON, is a protocol violation: the caller must abandon the
- * stream rather than carry the partial data forward. `Eof` reports a clean end of stream.
+ * stream rather than carry the partial data forward. Before reconnecting, the caller resets
+ * the framer to discard any unterminated line from the previous connection.
  *
  * Lines are delivered one at a time so the caller acts on each message as it arrives: a retired
  * frame stops consumption, and a violation only affects the lines after it.

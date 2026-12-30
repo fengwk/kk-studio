@@ -91,14 +91,17 @@ func TestProductionCapabilitiesConfirmExecutionExit(t *testing.T) {
 			if terminals != 1 {
 				t.Fatalf("%s terminal frames = %d, want exactly one: %v", declaration.ID, terminals, frames)
 			}
-			if declaration.ID == "agent.context" {
+			if declaration.ID == "agent.context" || declaration.ID == "fs.find-files" {
 				var result *protocol.CapabilityResult
 				for _, frame := range frames {
 					if completed := frame.GetCompleted(); completed != nil {
 						result = completed.GetResult()
 					}
 				}
-				if result.GetError() || result.GetDetailsJson() != `{"skills":[],"rules":[]}` {
+				if result == nil || result.GetError() {
+					t.Fatalf("%s did not complete successfully: %v", declaration.ID, frames)
+				}
+				if declaration.ID == "agent.context" && result.GetDetailsJson() != `{"skills":[],"rules":[]}` {
 					t.Fatalf("unexpected agent.context result: %v", frames)
 				}
 			}
@@ -240,7 +243,7 @@ func productionCapabilityArguments(t *testing.T, fixture productionCapabilityFix
 		"fs.write.preview": productionArguments(t, map[string]any{"path": fixture.writePreview, "content": "preview\n"}),
 		"fs.edit":          productionArguments(t, map[string]any{"path": fixture.editFile, "edits": []map[string]any{{"old_string": "alpha", "new_string": "beta"}}}),
 		"fs.edit.preview":  productionArguments(t, map[string]any{"path": fixture.editPreview, "edits": []map[string]any{{"old_string": "alpha", "new_string": "beta"}}}),
-		"fs.find-files":    productionArguments(t, map[string]any{"path": fixture.root, "glob": "*.txt"}),
+		"fs.find-files":    productionArguments(t, map[string]any{"path": fixture.root, "pattern": "*.txt"}),
 		"fs.grep":          productionArguments(t, map[string]any{"path": fixture.root, "pattern": "alpha", "literal": true}),
 		"process.exec":     productionArguments(t, map[string]any{"command": "printf production-exit", "workdir": fixture.root}),
 	}
