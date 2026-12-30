@@ -83,15 +83,15 @@ final class EventFrameCodec {
   private static final Set<String> RESOURCE_FIELDS = orderedSet("kind", "id");
   private static final Set<String> GLOBAL_RESOURCE_FIELDS = orderedSet("kind");
 
-  private static final String THREAD = ResourceKind.THREAD.name().toLowerCase();
+  private static final String THREAD = "thread";
   private static final String ACTOR_THREADS = "actor-threads";
   private static final String THREAD_TREE = "thread-tree";
   private static final String CHAT_SPACE = "chat-space";
   private static final String CHAT_SPACE_TRASH = "chat-space-trash";
   private static final String CHAT_SPACE_TREE = "chat-space-tree";
   private static final String CHAT_SPACES = "chat-spaces";
-  private static final String INTERACTIONS = ResourceKind.INTERACTIONS.name().toLowerCase();
-  private static final String ENVIRONMENTS = ResourceKind.ENVIRONMENTS.name().toLowerCase();
+  private static final String INTERACTIONS = "interactions";
+  private static final String ENVIRONMENTS = "environments";
 
   private final RealtimeEventJsonCodec realtimeCodec;
   // Snapshot DTOs have the same wire types on HTTP and WebSocket, including decimal bigint strings.
