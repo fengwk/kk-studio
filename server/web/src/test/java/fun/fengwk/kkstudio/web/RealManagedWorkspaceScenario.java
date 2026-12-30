@@ -52,6 +52,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.StreamSupport;
 
@@ -307,12 +308,12 @@ final class RealManagedWorkspaceScenario {
           cli,
           prepared.sourceCommit(),
           prepared.targetBefore());
-      assertEquals(
-          1,
+      UUID commandKey =
           jdbc.queryForObject(
-              "select count(*) from harness_thread_command where thread_id = ? and key_kind = 'MERGE' and applied_entry_id is null and cancelled_at is null",
-              Integer.class,
-              target.thread()));
+              "select idempotency_key from harness_thread_command where thread_id = ? and key_kind = 'MERGE' and applied_entry_id is null and cancelled_at is null",
+              UUID.class,
+              target.thread());
+      assertNotNull(commandKey);
       assertFalse(Files.exists(target.cwd().resolve("source-change.txt")));
       assertEquals(
           targetHead,
@@ -320,7 +321,8 @@ final class RealManagedWorkspaceScenario {
               "select head_entry_id from harness_thread where id = ?",
               Long.class,
               target.thread()));
-      completeMerge(cli, merges, dispatcher, settings, prepared, source, sourceHead, target);
+      completeMerge(
+          cli, merges, dispatcher, settings, prepared, commandKey, source, sourceHead, target);
     }
   }
 
@@ -330,12 +332,15 @@ final class RealManagedWorkspaceScenario {
       HarnessWorkDispatcher dispatcher,
       SystemSettingsService settings,
       ChatSpaceMergeDTO prepared,
+      UUID commandKey,
       Managed source,
       Long sourceHistoryHead,
       Managed target)
       throws Exception {
     String sourceHead = git(source.cwd(), "rev-parse", "HEAD");
-    try (var provider = new LoopbackMergeProvider(cli.json())) {
+    try (var provider =
+        new LoopbackMergeProvider(
+            cli.json(), () -> mergeCheckpoint(prepared.id(), commandKey, true))) {
       configureProvider(settings, provider.port());
       dispatcher.start();
       try {
@@ -382,20 +387,23 @@ final class RealManagedWorkspaceScenario {
         assertEquals("write", approval.path("toolName").asText());
         assertEquals("ALLOWED", approval.path("approval").path("decision").asText());
         fixture.awaitPostCommitEffect(
-            () ->
-                jdbc.queryForObject(
-                    """
-                select exists(select 1 from harness_thread t join workspace_checkpoint c
-                  on c.turn_end_entry_id = t.head_entry_id where t.id = ? and c.commit_id is not null)
-                """,
-                    Boolean.class,
-                    target.thread()),
-            "the merge turn did not finish with a saved Git checkpoint");
+            () -> {
+              var checkpoint = mergeCheckpoint(prepared.id(), commandKey, false);
+              return checkpoint != null && checkpoint.commit() != null;
+            },
+            "the merge control did not reach a terminal turn end with a saved Git checkpoint");
         fixture.awaitExecutionTreeIdle(target.thread());
       } finally {
         dispatcher.stop();
       }
       assertEquals(2, provider.requests.get());
+      // Sample the tool round when the real continuation enters the Provider: its boundary
+      // has already moved off head. A checkpoint at that boundary does not mean merge completion.
+      var toolRound = provider.toolRoundCheckpoint;
+      assertNotNull(toolRound, "the continuation did not descend from the real tool turn end");
+      assertEquals("COMPLETED", toolRound.outcome());
+      assertTrue(toolRound.commit() != null || toolRound.unavailableReason() != null);
+      assertNotEquals(toolRound.entryId(), toolRound.headEntryId());
     }
 
     fixture.awaitPostCommitEffect(
@@ -426,22 +434,16 @@ final class RealManagedWorkspaceScenario {
         sourceHistoryHead,
         jdbc.queryForObject(
             "select head_entry_id from harness_thread where id = ?", Long.class, source.thread()));
+    var terminalCheckpoint = mergeCheckpoint(settled.id(), commandKey, false);
+    assertNotNull(terminalCheckpoint);
+    assertEquals("COMPLETED", terminalCheckpoint.outcome());
+    assertEquals(settled.targetAfter(), terminalCheckpoint.commit());
     assertEquals(
         1,
         jdbc.queryForObject(
-            """
-        select count(*) from chat_space_merge m
-          join harness_thread t on t.id = m.target_thread_id
-          join harness_thread_command c on c.thread_id = t.id and c.key_kind = 'MERGE'
-          join harness_entry e on e.id = t.head_entry_id and e.kind = 'TURN_END'
-          join harness_entry s on cast(s.id as text) = e.payload->>'turnStartEntryId'
-          join workspace_checkpoint w on w.turn_end_entry_id = e.id
-        where m.id = ? and c.applied_entry_id is not null
-          and s.payload->>'identity' = cast(m.control_id as text)
-          and e.payload->>'outcome' = 'COMPLETED' and w.commit_id = m.target_after
-        """,
+            "select count(*) from harness_thread_command where thread_id = ? and key_kind = 'MERGE'",
             Integer.class,
-            settled.id()));
+            target.thread()));
     assertEquals(
         0,
         jdbc.queryForObject(
@@ -449,6 +451,56 @@ final class RealManagedWorkspaceScenario {
             Integer.class,
             settled.id()));
   }
+
+  private MergeCheckpoint mergeCheckpoint(Long merge, UUID commandKey, boolean continues) {
+    // The path links the exact applied merge command and its control to this TURN_END, even if
+    // a later history entry advances head. Select the boundary before testing checkpoint readiness.
+    return jdbc
+        .query(
+            """
+            with recursive path as (
+              select e.id, e.session_id, e.parent_entry_id, e.sequence, e.kind, e.payload, t.head_entry_id
+              from chat_space_merge m
+              join harness_thread t on t.id = m.target_thread_id and t.session_id = m.session_id
+              join harness_entry e on e.id = t.head_entry_id and e.session_id = t.session_id
+              where m.id = ?
+              union all
+              select p.id, p.session_id, p.parent_entry_id, p.sequence, p.kind, p.payload, c.head_entry_id
+              from path c join harness_entry p
+                on p.session_id = c.session_id and p.id = c.parent_entry_id and p.sequence < c.sequence
+            )
+            select e.id, e.head_entry_id, e.payload->>'outcome' as outcome, w.commit_id, w.unavailable_reason
+            from chat_space_merge m
+            join harness_thread_command c on c.thread_id = m.target_thread_id and c.key_kind = 'MERGE'
+              and c.idempotency_key = ? and c.cancelled_at is null
+            join path applied on applied.id = c.applied_entry_id
+            join path s on s.kind = 'TURN_START' and s.payload->>'identity' = cast(m.control_id as text)
+              and s.payload->>'ownerThreadId' = cast(m.target_thread_id as text)
+            join path e on e.kind = 'TURN_END' and e.payload->>'turnStartEntryId' = cast(s.id as text)
+              and e.sequence > applied.sequence
+            left join workspace_checkpoint w on w.session_id = m.session_id
+              and w.thread_id = m.target_thread_id and w.turn_end_entry_id = e.id
+            where m.id = ? and (e.payload->>'continueModel')::boolean = ?
+            order by e.sequence desc limit 1
+            """,
+            (rs, row) ->
+                new MergeCheckpoint(
+                    rs.getObject("id", Long.class),
+                    rs.getObject("head_entry_id", Long.class),
+                    rs.getString("outcome"),
+                    rs.getString("commit_id"),
+                    rs.getString("unavailable_reason")),
+            merge,
+            commandKey,
+            merge,
+            continues)
+        .stream()
+        .findFirst()
+        .orElse(null);
+  }
+
+  private record MergeCheckpoint(
+      Long entryId, Long headEntryId, String outcome, String commit, String unavailableReason) {}
 
   private void configureProvider(SystemSettingsService settings, int port) {
     // Same loopback-only provider setup as ModelCallHandoverPostgresIntegrationTest.
@@ -768,9 +820,13 @@ final class RealManagedWorkspaceScenario {
     private final AtomicInteger requests = new AtomicInteger();
     private final HttpServer server;
     private final JsonMapper json;
+    private final Supplier<MergeCheckpoint> observeToolRound;
+    private volatile MergeCheckpoint toolRoundCheckpoint;
 
-    LoopbackMergeProvider(JsonMapper json) throws IOException {
+    LoopbackMergeProvider(JsonMapper json, Supplier<MergeCheckpoint> observeToolRound)
+        throws IOException {
       this.json = json;
+      this.observeToolRound = observeToolRound;
       server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
       server.createContext("/v1/chat/completions", this::respond);
       server.start();
@@ -815,6 +871,7 @@ final class RealManagedWorkspaceScenario {
                     message ->
                         "tool".equals(message.path("role").asText())
                             && CALL_ID.equals(message.path("tool_call_id").asText()))) {
+          toolRoundCheckpoint = observeToolRound.get();
           delta = Map.of("role", "assistant", "content", "Applied the source file change.");
           finish = "stop";
         } else {
