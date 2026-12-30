@@ -35,6 +35,23 @@ func skillMD(name, description string) entry {
 
 func pack(t *testing.T, id int64, name string, entries ...entry) (*protocol.SkillPackage, []byte) {
 	t.Helper()
+	description := "New"
+	if len(entries) > 0 {
+		_, rest, ok := strings.Cut(entries[0].content, "description: ")
+		if ok {
+			description, _, _ = strings.Cut(rest, "\n")
+		}
+	}
+	files := []entry{{name: "manifest.json", content: fmt.Sprintf(`{"name":%q,"description":"Package","skills":[{"name":%q,"description":%q,"path":"skills/0/SKILL.md"}]}`, name, name, description)}}
+	for _, item := range entries {
+		item.name = "skills/0/" + item.name
+		files = append(files, item)
+	}
+	return zipPackage(t, id, name, files...)
+}
+
+func zipPackage(t *testing.T, id int64, name string, entries ...entry) (*protocol.SkillPackage, []byte) {
+	t.Helper()
 	var buffer bytes.Buffer
 	writer := zip.NewWriter(&buffer)
 	for _, entry := range entries {
@@ -110,15 +127,15 @@ func TestInstallReplacesTheWholeDirectory(t *testing.T) {
 		entry{name: "scripts/run.sh", content: "#!/bin/sh\n", comment: "x"}, entry{name: "scripts/data.txt", content: "data"})
 
 	assertNames(t, skills, "9007199254740993")
-	assertNames(t, filepath.Join(skills, "9007199254740993"), ".kk-studio-skill.json", "SKILL.md", "scripts")
+	assertNames(t, filepath.Join(skills, "9007199254740993"), ".kk-studio-skill.json", "manifest.json", "skills")
 	assertInstalled(t, store, pkg)
 	file, err := store.Read(firstID)
-	if err != nil || file.Description != "New" || file.Location != filepath.Join(skills, "9007199254740993", "SKILL.md") {
+	if err != nil || file.Skills[0].Description != "New" || file.Skills[0].Path != filepath.Join(skills, "9007199254740993", "skills", "0", "SKILL.md") {
 		t.Fatalf("Read = %+v, %v", file, err)
 	}
 	if runtime.GOOS != "windows" {
 		for name, executable := range map[string]bool{"run.sh": true, "data.txt": false} {
-			info, err := os.Stat(filepath.Join(skills, "9007199254740993", "scripts", name))
+			info, err := os.Stat(filepath.Join(skills, "9007199254740993", "skills", "0", "scripts", name))
 			if err != nil || (info.Mode()&0o100 != 0) != executable {
 				t.Errorf("%s mode = %v, %v; want executable %v", name, info.Mode(), err, executable)
 			}
@@ -156,8 +173,9 @@ func TestInstallFailureKeepsThePreviousVersion(t *testing.T) {
 		{name: "file under file", entries: []entry{md, {name: "a"}, {name: "a/b"}}, want: CodeInvalidPackage},
 		{name: "file over directory", entries: []entry{md, {name: "a/b"}, {name: "a"}}, want: CodeInvalidPackage},
 		{name: "reserved record", entries: []entry{md, {name: ".KK-studio-skill.json"}}, want: CodeInvalidPackage},
+		{name: "skill entry limit", entries: many[:maxSkillEntries+1], want: CodePackageTooLarge},
 		{name: "entry limit", entries: many, want: CodePackageTooLarge},
-		{name: "unpacked limit", entries: []entry{md, {name: "big", content: strings.Repeat("\x00", maxUnpackedBytes)}}, want: CodePackageTooLarge},
+		{name: "unpacked limit", entries: []entry{md, {name: "big", content: strings.Repeat("\x00", maxSkillBytes)}}, want: CodePackageTooLarge},
 		{name: "no SKILL.md", entries: []entry{{name: "nested/SKILL.md", content: md.content}}, want: CodeInvalidSkill},
 		{name: "invalid SKILL.md", entries: []entry{{name: "SKILL.md", content: "no front matter"}}, want: CodeInvalidSkill},
 		{name: "other name", entries: []entry{skillMD("other", "New")}, want: CodeNameMismatch},
@@ -174,7 +192,7 @@ func TestInstallFailureKeepsThePreviousVersion(t *testing.T) {
 			}
 			assertNames(t, skills, "9007199254740993")
 			assertInstalled(t, store, previous)
-			if file, err := store.Read(firstID); err != nil || file.Description != "Old" {
+			if file, err := store.Read(firstID); err != nil || file.Skills[0].Description != "Old" {
 				t.Fatalf("previous version = %+v, %v", file, err)
 			}
 		})
@@ -309,7 +327,7 @@ func TestOpenAfterInterruptedReplacement(t *testing.T) {
 			}
 			assertNames(t, skills, fmt.Sprint(firstID))
 			assertInstalled(t, store, pkg)
-			if file, err := store.Read(firstID); err != nil || file.Name != "review" || file.Description != "New" {
+			if file, err := store.Read(firstID); err != nil || file.Name != "review" || file.Skills[0].Description != "New" {
 				t.Fatalf("Read = %+v, %v", file, err)
 			}
 		})
@@ -322,9 +340,9 @@ func TestIncompleteInstallationIsNotReported(t *testing.T) {
 		"invalid record": func(directory string) error {
 			return os.WriteFile(filepath.Join(directory, recordName), []byte("{}"), 0o600)
 		},
-		"no SKILL.md": func(directory string) error { return os.Remove(filepath.Join(directory, "SKILL.md")) },
+		"no SKILL.md": func(directory string) error { return os.Remove(filepath.Join(directory, "skills", "0", "SKILL.md")) },
 		"renamed skill": func(directory string) error {
-			return os.WriteFile(filepath.Join(directory, "SKILL.md"), []byte(skillMD("other", "Other").content), 0o600)
+			return os.WriteFile(filepath.Join(directory, "skills", "0", "SKILL.md"), []byte(skillMD("other", "Other").content), 0o600)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -405,7 +423,7 @@ func TestReadDuringReplacement(t *testing.T) {
 	go func() {
 		defer close(finished)
 		file, err := store.Read(firstID)
-		if err != nil || file.Name != "review" || file.Description != "New" || file.Location != filepath.Join(live, "SKILL.md") {
+		if err != nil || file.Name != "review" || file.Skills[0].Description != "New" || file.Skills[0].Path != filepath.Join(live, "skills", "0", "SKILL.md") {
 			readErr = fmt.Errorf("Read during replacement = %+v, %v", file, err)
 		}
 	}()

@@ -24,8 +24,8 @@ import (
 )
 
 const (
-	// MaxArchiveBytes bounds the ZIP of one skill.
-	MaxArchiveBytes = 17 << 20
+	// MaxArchiveBytes bounds a complete ZIP including headers.
+	MaxArchiveBytes = 144 << 20
 
 	directoryName = "skills"
 	recordName    = ".kk-studio-skill.json"
@@ -71,9 +71,10 @@ type record struct {
 
 // Store reads and replaces the installed skills of one Environment card.
 type Store struct {
-	card string
-	sync chan struct{} // held by one synchronization
-	swap sync.RWMutex  // keeps readers away from the moment between two renames
+	card    string
+	sync    chan struct{} // held by one synchronization
+	builtin Item
+	swap    sync.RWMutex // keeps readers away from the moment between two renames
 }
 
 // Open removes staging directories left by an interrupted daemon. The caller holds the card.
@@ -83,6 +84,9 @@ func Open(card string) (*Store, error) {
 		return nil, errors.New("environment card root must be an absolute path")
 	}
 	s := &Store{card: filepath.Clean(card), sync: make(chan struct{}, 1)}
+	if err := s.installBuiltin(); err != nil {
+		return nil, err
+	}
 	root, entries, err := s.list()
 	if err != nil {
 		slog.Error("skill directory could not be read", "error", err)
@@ -114,6 +118,8 @@ func (s *Store) Lock(ctx context.Context) (func(), error) {
 
 // Installed lists the complete installations ordered by ID.
 func (s *Store) Installed() ([]*protocol.SkillPackage, error) {
+	s.swap.RLock()
+	defer s.swap.RUnlock()
 	root, entries, err := s.list()
 	if err != nil || root == nil {
 		return nil, err
@@ -137,18 +143,18 @@ func (s *Store) Installed() ([]*protocol.SkillPackage, error) {
 }
 
 // Read returns the metadata of one installed skill, or os.ErrNotExist.
-func (s *Store) Read(skillID int64) (skillset.File, error) {
+func (s *Store) Read(skillID int64) (Package, error) {
 	if skillID <= 0 {
-		return skillset.File{}, errors.New("skill ID must be positive")
+		return Package{}, errors.New("skill ID must be positive")
 	}
 	s.swap.RLock()
 	defer s.swap.RUnlock()
 	root, err := s.open(false)
 	if err != nil {
-		return skillset.File{}, err
+		return Package{}, err
 	}
 	if root == nil {
-		return skillset.File{}, os.ErrNotExist
+		return Package{}, os.ErrNotExist
 	}
 	defer root.Close()
 	_, file, err := read(root, skillID)
@@ -202,12 +208,19 @@ func (s *Store) Install(ctx context.Context, pkg *protocol.SkillPackage, archive
 	if err := extract(ctx, root, stage, files); err != nil {
 		return err
 	}
-	file, err := skillset.ReadSkill(root, stage)
+	manifest, err := readManifest(root, stage, pkg.GetName())
 	if err != nil {
-		return &codedError{CodeInvalidSkill, err}
+		return err
 	}
-	if file.Name != pkg.GetName() {
-		return coded(CodeNameMismatch, "SKILL.md declares another name")
+	for _, f := range files {
+		if f.Name != manifestName {
+			_, rest, _ := strings.Cut(f.Name, "/")
+			number, _, _ := strings.Cut(rest, "/")
+			index, _ := strconv.Atoi(number) // canonical index checked by inspect
+			if index >= len(manifest.Skills) {
+				return coded(CodeInvalidPackage, "undeclared skill directory")
+			}
+		}
 	}
 	body, err := json.Marshal(record{SHA256: pkg.GetSha256(), Size: pkg.GetSize(), Name: pkg.GetName()})
 	if err != nil {
@@ -225,7 +238,7 @@ func (s *Store) Install(ctx context.Context, pkg *protocol.SkillPackage, archive
 // ValidPackage checks the metadata Studio declares for one package.
 func ValidPackage(pkg *protocol.SkillPackage) bool {
 	return pkg.GetId() > 0 && validDigest(pkg.GetSha256()) &&
-		pkg.GetSize() > 0 && pkg.GetSize() <= MaxArchiveBytes && skillset.ValidName(pkg.GetName())
+		pkg.GetSize() > 0 && pkg.GetSize() <= MaxArchiveBytes && skillset.ValidName(pkg.GetName()) && pkg.GetName() != "builtin"
 }
 
 func (s *Store) replace(root *os.Root, stage, id string) error {
@@ -307,33 +320,30 @@ func (s *Store) list() (*os.Root, []os.DirEntry, error) {
 	return root, sortEntries(entries), nil
 }
 
-func read(root *os.Root, skillID int64) (*protocol.SkillPackage, skillset.File, error) {
+func read(root *os.Root, skillID int64) (*protocol.SkillPackage, Package, error) {
 	id := strconv.FormatInt(skillID, 10)
 	info, err := root.Lstat(id)
 	if err != nil {
-		return nil, skillset.File{}, err
+		return nil, Package{}, err
 	}
 	if !info.IsDir() {
-		return nil, skillset.File{}, errors.New("skill is not a real directory")
+		return nil, Package{}, errors.New("skill is not a real directory")
 	}
 	body, _, err := skillset.ReadFile(root, filepath.Join(id, recordName), maxRecord, false)
 	if err != nil {
-		return nil, skillset.File{}, err
+		return nil, Package{}, err
 	}
 	var saved record
 	if err := json.Unmarshal(body, &saved); err != nil {
-		return nil, skillset.File{}, errors.New("invalid skill installation record")
+		return nil, Package{}, errors.New("invalid skill installation record")
 	}
 	installation := &protocol.SkillPackage{Id: skillID, Sha256: saved.SHA256, Size: saved.Size, Name: saved.Name}
 	if !ValidPackage(installation) {
-		return nil, skillset.File{}, errors.New("invalid skill installation record")
+		return nil, Package{}, errors.New("invalid skill installation record")
 	}
-	file, err := skillset.ReadSkill(root, id)
+	file, err := readManifest(root, id, saved.Name)
 	if err != nil {
-		return nil, skillset.File{}, err
-	}
-	if file.Name != saved.Name {
-		return nil, skillset.File{}, errors.New("SKILL.md name differs from the installation record")
+		return nil, Package{}, err
 	}
 	return installation, file, nil
 }

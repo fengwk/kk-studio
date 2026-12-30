@@ -223,15 +223,17 @@ func (p Provider) readAgentContext(ctx context.Context, args agentContextArgumen
 		if p.Skills == nil {
 			return result, errors.New("environment skill storage is unavailable")
 		}
-		file, err := p.Skills.Read(id)
+		pkg, err := p.Skills.Read(id)
 		if errors.Is(err, os.ErrNotExist) {
 			return result, fmt.Errorf("skill %d is not installed", id)
 		}
 		if err != nil {
 			return result, fmt.Errorf("read skill %d: %w", id, err)
 		}
-		if _, shadowed := projectNames[file.Name]; !shadowed {
-			result.Skills = append(result.Skills, describeSkill(file))
+		for _, file := range pkg.Skills {
+			if _, shadowed := projectNames[file.Name]; !shadowed {
+				result.Skills = append(result.Skills, agentSkill(file))
+			}
 		}
 	}
 	if args.skillsOnly {
