@@ -128,6 +128,7 @@
                                         <include>fun.fengwk.kkstudio.chatspace.ChatSpaceSessionCreation</include>
                                         <include>fun.fengwk.kkstudio.chatspace.ChatSpaceForks</include>
                                         <include>fun.fengwk.kkstudio.chatspace.ChatSpaceTreeProjection</include>
+                                        <include>fun.fengwk.kkstudio.chatspace.ChatSpaceResourceProjection</include>
                                         <include>fun.fengwk.kkstudio.chatspace.ExecutionDiscovery</include>
                                         <include>fun.fengwk.kkstudio.chatspace.ExecutionDiscoveryQuery</include>
                                         <include>fun.fengwk.kkstudio.chatspace.ExecutionDiscoveryArgs</include>
