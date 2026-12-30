@@ -32,6 +32,7 @@ public class ExecutionThreadStopOperation extends ChatSpaceDelegationOperation {
     return delegations.threadStop(
         execution,
         new ChatSpaceDelegationService.Stop(
-            DelegationFlags.uuid(flags, "--key"), thread, DelegationFlags.id(flags, "--control")));
+            DelegationFlags.uuid(flags, "--key"), thread, DelegationFlags.id(flags, "--control")),
+        authorized);
   }
 }

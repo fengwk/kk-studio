@@ -80,11 +80,11 @@ import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
-import fun.fengwk.kkstudio.platform.catalog.definition.AgentShareRepository;
-import fun.fengwk.kkstudio.platform.catalog.definition.AgentShareService;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentShareRepository;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentShareService;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelImageCountLimitResolver;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
@@ -152,6 +152,7 @@ class ChatSpaceDelegationPostgresIntegrationTest {
   private static JdbcTransactionManager transactionManager;
   private static TransactionTemplate admissionTx;
   private static JdbcClient jdbc;
+  private static AgentShareService agentShares;
   private static HarnessStore harnessStore;
   private static DriverRegistry driverRegistry;
   private static AgentAccessQuery agents;
@@ -188,9 +189,18 @@ class ChatSpaceDelegationPostgresIntegrationTest {
     relations = new ChatSpaceJdbcRelations(jdbc);
     StudioUserLock users = new StudioUserLock(jdbc);
     var notifications = mock(NotificationBus.class);
-    access = new SpaceAccess(relations, users, jdbc, environments, agents,
-        new EnvironmentShareService(new EnvironmentShareRepository(jdbc), users, event -> {}, notifications),
-        new AgentShareService(new AgentShareRepository(jdbc), users, event -> {}, notifications));
+    agentShares =
+        new AgentShareService(new AgentShareRepository(jdbc), users, event -> {}, notifications);
+    access =
+        new SpaceAccess(
+            relations,
+            users,
+            jdbc,
+            environments,
+            agents,
+            new EnvironmentShareService(
+                new EnvironmentShareRepository(jdbc), users, event -> {}, notifications),
+            agentShares);
     placements = new HarnessPlacementQuery(jdbc);
     ledger = new ChatSpaceDelegationLedger(jdbc);
     HarnessStore store =
@@ -297,10 +307,10 @@ class ChatSpaceDelegationPostgresIntegrationTest {
   }
 
   private boolean collaborate(Source source) {
-    return jdbc.sql("select 'COLLABORATE'=any(cli_permissions) from agent where id=:agent")
-        .param("agent", source.agent())
-        .query(Boolean.class)
-        .single();
+    var execution = source.execution();
+    return agentShares
+        .effectiveCliPermissions(execution.actor(), execution.agent(), true)
+        .contains("COLLABORATE");
   }
 
   private ExecutionRequest checked(Source source, List<String> args) {
@@ -776,7 +786,7 @@ class ChatSpaceDelegationPostgresIntegrationTest {
             s2.space(),
             s2.env(),
             CWD,
-            null);
+            s2.agent());
     RootFixture freshTarget = targetRoot(s2.space(), s2.actor(), s2.env());
     assertSuccess(
         send.execute(admitted(newExecution, sendArgsFor(newExecution, freshTarget.threadId()))));
@@ -916,7 +926,7 @@ class ChatSpaceDelegationPostgresIntegrationTest {
             s.space(),
             s.env(),
             CWD,
-            null);
+            targetAgent);
     RootFixture victim = targetRoot(s.space(), s.actor(), s.env());
     assertForbidden(
         send.execute(
@@ -939,7 +949,7 @@ class ChatSpaceDelegationPostgresIntegrationTest {
             s.space(),
             s.env(),
             CWD,
-            null);
+            targetAgent);
     assertSuccess(
         send.execute(admitted(userExecution, sendArgsFor(userExecution, victim.threadId()))));
     assertEquals(1, ledger.listBySourceControl(freshControl).size());
@@ -1057,7 +1067,7 @@ class ChatSpaceDelegationPostgresIntegrationTest {
             s.space(),
             s.env(),
             CWD,
-            null);
+            s.agent());
     RootFixture target2 = targetRoot(s.space(), s.actor(), s.env());
     assertSuccess(
         send.execute(admitted(otherExecution, sendArgsWithKey(s, target2.threadId(), key))));
@@ -1105,7 +1115,7 @@ class ChatSpaceDelegationPostgresIntegrationTest {
             s.space(),
             s.env(),
             CWD,
-            null);
+            s.agent());
     assertForbidden(wait.execute(admitted(otherExec, waitArgs)));
 
     // Removing membership blocks wait even when authorized() is true.
@@ -1273,6 +1283,17 @@ class ChatSpaceDelegationPostgresIntegrationTest {
               return dto;
             });
     UUID stopKey = UUID.randomUUID();
+    var active = new AtomicBoolean(true);
+    assertForbidden(
+        stop.execute(
+            new ExecutionRequest(
+                s.execution(),
+                nextId(),
+                stopArgs(stopKey, target.threadId(), targetControl),
+                "thread.stop",
+                null,
+                () -> active.getAndSet(false))));
+    verifyNoInteractions(threadService);
     assertSuccess(
         stop.execute(admitted(s.execution(), stopArgs(stopKey, target.threadId(), targetControl))));
 
@@ -1290,7 +1311,7 @@ class ChatSpaceDelegationPostgresIntegrationTest {
             s.space(),
             s.env(),
             CWD,
-            null);
+            s.agent());
     assertSuccess(
         stop.execute(
             admitted(otherSource, stopArgs(UUID.randomUUID(), target.threadId(), targetControl))));
@@ -1316,9 +1337,21 @@ class ChatSpaceDelegationPostgresIntegrationTest {
 
     Source wrongAgent = source(true);
     RootFixture targetB = targetRoot(wrongAgent.space(), wrongAgent.actor(), wrongAgent.env());
-    Long nonDelegateAgent = agent(wrongAgent.actor(), wrongAgent.env(), false);
+    var missingAgent =
+        new Execution(
+            wrongAgent.control(),
+            wrongAgent.actor(),
+            wrongAgent.session(),
+            wrongAgent.session(),
+            wrongAgent.thread(),
+            wrongAgent.space(),
+            wrongAgent.env(),
+            CWD,
+            null);
+    assertForbidden(send.execute(admitted(missingAgent, sendArgs(wrongAgent, targetB.threadId()))));
+    Long otherAgent = agent(wrongAgent.actor(), wrongAgent.env(), true);
     jdbc.sql("update harness_control_authorization set agent_id = :agent where control_id = :c")
-        .param("agent", nonDelegateAgent)
+        .param("agent", otherAgent)
         .param("c", wrongAgent.control())
         .update();
     assertForbidden(
@@ -1344,7 +1377,7 @@ class ChatSpaceDelegationPostgresIntegrationTest {
             deepSource.space(),
             deepSource.env(),
             CWD,
-            null);
+            deepSource.agent());
     RootFixture targetC = targetRoot(deepSource.space(), deepSource.actor(), deepSource.env());
     assertForbidden(
         send.execute(admitted(deepExecution, sendArgs(deepSource, targetC.threadId()))));

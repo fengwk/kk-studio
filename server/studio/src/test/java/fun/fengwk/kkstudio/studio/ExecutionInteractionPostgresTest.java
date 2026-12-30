@@ -28,6 +28,7 @@ import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.json.JsonValues;
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
@@ -74,6 +75,7 @@ import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentShareRepository;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentShareService;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionCall;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
@@ -81,6 +83,8 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentShareRepository;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentShareService;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessExecutionLookup;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
@@ -162,9 +166,12 @@ class ExecutionInteractionPostgresTest {
             new LocalAgentDriver(mock(LocalTurnWorker.class)));
     runtime = new HarnessRuntime(store, drivers, () -> new CompactionConfig(1024));
     context = new AnnotationConfigApplicationContext();
-    context.registerBean(
-        AgentShareService.class, () -> ExecutionTestRequests.grants("READ", "COLLABORATE"));
+    context.registerBean(NotificationBus.class, () -> notifications);
     context.register(
+        AgentShareService.class,
+        AgentShareRepository.class,
+        EnvironmentShareService.class,
+        EnvironmentShareRepository.class,
         Transactions.class,
         ExecutionOperations.class,
         HarnessExecutionLookup.class,
@@ -469,7 +476,7 @@ class ExecutionInteractionPostgresTest {
     assertEquals(ToolInvocationStatus.WAITING_APPROVAL, tool(target).status());
     shareAgent(fixture.actor(), fixture.builtin());
     assertEquals(
-        "ACCEPTED",
+        ToolApprovalDecision.ALLOWED.name(),
         ok(write(
                 fixture,
                 source,
@@ -568,6 +575,22 @@ class ExecutionInteractionPostgresTest {
     assertEquals(before + 1, version(target.root()));
   }
 
+  @Test
+  void borrowedAgentCannotWriteAfterRecipientDropsCollaborate() {
+    var fixture = fixture();
+    var source = localTurn(fixture, fixture.agent(), fixture.actor());
+    var target = localTurn(fixture, localAgent(fixture.actor(), fixture.env()), fixture.actor());
+    assertEquals(
+        1,
+        jdbc.update(
+            "update agent_share set cli_permissions='{READ}' where agent_id=? and user_id=?",
+            fixture.agent(),
+            fixture.actor()));
+    forbidden(
+        write(fixture, source, "thread.deny", target.root(), target.approval(), UUID.randomUUID()));
+    ok(call(fixture, source, "thread.interactions", List.of(target.root().toString())));
+  }
+
   private void addSpace(Long space, Long actor) {
     jdbc.update(
         "with added as (insert into space(id,title,owner_user_id) values (?, 'Interaction test',?) returning id) insert into space_member(space_id,user_id) select added.id,u.id from added cross join user_account u where u.id in (?,?)",
@@ -605,12 +628,15 @@ class ExecutionInteractionPostgresTest {
   private Long localAgent(Long actor, EnvironmentId environment) {
     Long agent = nextId();
     jdbc.update(
-        "insert into agent (id, owner_user_id, name, driver, environment_id, runtime) values (?, ?, ?, 'local', ?, 'claude')",
+        "insert into agent (id, owner_user_id, name, driver, environment_id, runtime, cli_permissions) values (?, ?, ?, 'local', ?, 'claude', '{READ,COLLABORATE}')",
         agent,
         OWNER,
         "native-" + agent,
         environment.value());
-    shareAgent(actor, agent);
+    jdbc.update(
+        "insert into agent_share(user_id,agent_id,cli_permissions) values (?,?,'{READ,COLLABORATE}')",
+        actor,
+        agent);
     return agent;
   }
 
