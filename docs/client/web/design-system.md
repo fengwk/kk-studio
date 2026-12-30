@@ -2,6 +2,8 @@
 
 在工作台新增一个表单，先从[共享组件库](../../../client/web/src/shared/ui)选输入框、按钮和弹窗，再用统一的 CSS 变量（Token）调整布局。例如，字段报错时应使用 `--danger` 表示错误，而不是在页面里写一个具体的红色色值。应用自建通用控件，不引入整套第三方 UI 组件库。
 
+例如，删除操作用[共享确认弹窗](../../../client/web/src/shared/ui/overlays/ConfirmActionModal.tsx)。业务页提供确认内容、回调与 `pending`，弹窗把初始焦点给取消按钮，把提交状态同时传给外层 `Dialog` 和操作按钮。不要只禁用确认按钮，否则用户仍可能从遮罩关闭弹窗。改交互时用[确认弹窗测试](../../../client/web/src/shared/ui/overlays/ConfirmActionModal.test.tsx)检查键盘、遮罩与焦点恢复。
+
 ## 三层 CSS Token 体系
 
 样式基线定义于 [`styles.css`](../../../client/web/src/styles.css)，自底向上严格分三层：
@@ -38,7 +40,7 @@
 
 ## 样式检查
 
-样式与组件规范由 [`check-css.mjs`](../../../client/web/scripts/check-css.mjs)（`npm --prefix client/web run lint:css`）、[`eslint.config.js`](../../../client/web/eslint.config.js)（`npm --prefix client/web run lint`）与 Token 测试共同检查。[浏览器布局测试](../../../client/web/browser-tests/shared-ui-visual.pw.ts)在不同视口和语言下核对选择器尺寸、弹窗按钮间距等实际布局。
+样式与组件规范由 [`check-css.mjs`](../../../client/web/scripts/check-css.mjs)（`npm --prefix client/web run lint:css`）、[`eslint.config.js`](../../../client/web/eslint.config.js)（`npm --prefix client/web run lint`）与 [Token 测试](../../../client/web/src/styles.tokens.test.ts)共同检查。[浏览器布局测试](../../../client/web/browser-tests/shared-ui-visual.pw.ts)在不同视口和语言下核对选择器尺寸、弹窗按钮间距等实际布局。
 
 | 门禁类别 | 核心拦截规则 |
 | --- | --- |
@@ -60,7 +62,7 @@
 
 表格按当前表格的源码范围复制 Markdown，不复制整条消息。流式追加后复制最新内容；没有源码范围时不显示复制按钮。
 
-图表块 `VizBlock` 按需加载 `@fengwk/kchart` 渲染 `kchart` / `mermaid` / `layers` / `blocks` / `swimlane`，自动映射当前语义 Token 主题色并限制紧凑宽度不超过 **720 px**。相同源码、语法、界面语言和布局宽度可复用已生成的 SVG，避免窗格反复切换时重绘。
+[图表块 `VizBlock`](../../../client/web/src/shared/ui/markdown/VizBlock.tsx) 按需加载 `@fengwk/kchart` 渲染 `kchart` / `mermaid` / `layers` / `blocks` / `swimlane`，自动映射当前语义 Token 主题色并限制紧凑宽度不超过 **720 px**。相同源码、语法、界面语言和布局宽度可复用已生成的 SVG，避免窗格反复切换时重绘。
 
 ---
 

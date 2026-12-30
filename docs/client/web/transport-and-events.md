@@ -1,25 +1,27 @@
 # 传输、契约与事件通道
 
-打开工作台后，浏览器用 HTTP 提交修改、按游标续读历史，用 `/ws/client` 订阅快照和变化。传临时附件或操作 IDE 终端时，浏览器还会与执行环境建立加密会话。图中的 Mux 表示一条连接可以同时传多条独立的逻辑流。
+打开工作台后，浏览器用 HTTP 提交修改、按游标续读历史，用 `/ws/client` 订阅快照和变化。传临时附件或操作 IDE 终端时，浏览器还会与执行环境建立加密会话。这里的多路复用（Mux）是指一条连接可以同时传多条独立的逻辑流。
 
 ```mermaid
 ---
-title: Client Web 通信与契约分层
+title: 通信路径
 ---
 flowchart TD
-  Feat["Features 业务域"] --> Http["统一 HTTP 请求器<br>contracts.ts"]
-  Feat --> Evt["单连接事件管理器<br>/ws/client · events"]
-  Feat --> Mux["端到端 Mux 传输<br>Relay / P2P"]
+  Feat["业务页面"] --> Http["HTTP 请求器"]
+  Feat --> Evt["事件订阅"]
+  Feat --> Mux["加密数据流<br>中继或直连"]
   Http --> Srv["Studio Server"]
   Evt --> Srv
   Mux --> Env["Environment Daemon"]
 ```
 
+箭头指向处理请求或数据的端点。即使数据已直连，浏览器仍通过 Server 获取授权、交换信令。
+
 ## HTTP 请求器、生成契约与服务归属
 
 - **统一请求封装**：[`shared/api/client.ts`](../../../client/web/src/shared/api/client.ts) 统一处理请求超时（默认 **60 秒**）、`Accept-Language` 语言头与幂等键，并把服务端 RFC 9457 错误响应转为结构化 `ApiError{status, code, reason, detail, errors}`；收到 `401 NOT_AUTHENTICATED` 时自动弹出锁屏重登。
 - **请求失败**：超时会中止浏览器请求并报告 `timeout`，不代表 Server 一定没有提交。共享的拒绝判定把 `401`、`408`、`429` 以外的 4xx 认作明确拒绝。对结果未知的写入，由业务页面决定如何核对或用原幂等键重试，不由请求器自动重发。
-- **生成契约**：[`contracts.ts`](../../../client/web/src/shared/api/generated/contracts.ts)（HTTP 路由与 DTO）和同目录的 Protobuf 模块由服务端源码生成，仓库检查会核对生成结果。
+- **生成契约**：改 HTTP 路由或数据传输对象（DTO）时，沿 [TypeScript 契约生成器](../../../server/web/src/test/java/fun/fengwk/kkstudio/web/generated/TsContractGenerator.java)查服务端定义；二进制消息查 [Protobuf 源文件](../../../server/platform/daemon-server/src/main/protocol)。用[生成脚本](../../../scripts/dev/verify/generated-contracts/write.sh)更新客户端，不直接修改 `contracts.ts` 或生成的协议模块。
 - **平台与业务服务分层**：[`shared/api/`](../../../client/web/src/shared/api) 只放平台通用服务（Agent、Harness、交互、任务、资源读写、技能库、系统上下文与会话过期）。空间、环境、IDE、配置同步与系统设置请求各自留在所属 Feature。时间格式化、IndexedDB 与错误文案映射集中在 [`shared/lib/`](../../../client/web/src/shared/lib)。
 
 ## 单连接事件通道（`/ws/client`）
@@ -56,13 +58,32 @@ flowchart TD
 
 | 资源 | 内容加载方式 |
 | --- | --- |
-| [空间目录](../../../client/web/src/features/chat-space/chat-space-tree-query.ts) | 每次订阅使用新的 `subscriptionId`，不发送目录版本或游标。先用 WebSocket 快照建立基线，再合并同一订阅的增量；`resync` 或没有基线却收到增量时重新订阅。收到 `snapshot-ref` 才经 HTTP 回读，回读期间再收到 `snapshot-ref` 则需要再次回读。基线失败可手动重试订阅 |
+| 空间目录 | 每次订阅使用新的 `subscriptionId`，不发送目录版本或游标。基线失败可手动重试订阅 |
 | 对话分支与执行树 | 分支用 `afterEntryId` 指明已读位置，分支与执行树都可在事件流上请求刷新快照。执行树用 `afterTreeCursor` 衔接增量，该游标不适用于空间目录 |
 | 托管 IDE | 用视图身份和已登记的使用意图恢复，不能把重新订阅当成再次开窗 |
 
 对话分支的快照、执行树和空间目录的快照或增量超过单帧预算时，Server 只发 `snapshot-ref`，浏览器再通过 HTTP 读取正文。分支通知带 `version` 供判断快照新旧，并带投影指纹 `fingerprint`；同一订阅只按指纹去重（不同投影指纹不同，即使 `version` 相同也会回读），显式 `refresh` 或收到完整分支快照后清除去重记录。两种树不带这两个字段。执行树显式刷新失败时解除恢复标记，保留原树并允许手动重试。帧格式和游标约束见[客户端事件规格](../../server/web/client-events-spec.md)。
 
 生成快照失败时只返回资源级错误 `THREAD_SNAPSHOT_FAILED` 或 `TREE_SNAPSHOT_FAILED`，不终止连接。其他资源的订阅可以继续。
+
+### 为什么目录有时不发 HTTP 请求
+
+[目录同步](../../../client/web/src/features/chat-space/useChatSpaceRealtime.ts)按订阅选择更新方式。`snapshot-ref` 是回读提示，不是可以直接合并的快照。
+
+```mermaid
+---
+title: 目录同步
+---
+flowchart TD
+  A["等待新订阅基线"] -->|完整快照| B["缓存目录"]
+  B -->|同订阅增量| C["按编号移除、更新"]
+  C --> B
+  A -->|回读提示| D["HTTP 读取全量"]
+  B -->|回读提示| D
+  D --> E["替换目录，不合并增量"]
+```
+
+进入 HTTP 模式后，读取期间的多次提示合并成一次后续读取。`resync` 或增量缺少基线时重新订阅；断线、重订阅或换空间时废弃旧读取，迟到结果不能覆盖新目录。对照[目录同步测试](../../../client/web/src/features/chat-space/useChatSpaceRealtime.test.tsx)检查乱序响应和重复提示。
 
 ## 端到端 Mux 与临时文件传输
 
@@ -74,6 +95,7 @@ flowchart TD
 
 ## 测试入口
 
+- **断线与坏帧**：先看[连接测试](../../../client/web/src/platform/app-events/__tests__/connection.test.ts)的关闭码与退避，再看[订阅管理测试](../../../client/web/src/platform/app-events/__tests__/manager.test.ts)的资源分发。
 - **Vitest + jsdom 单测**：由 [`test-setup.ts`](../../../client/web/src/test-setup.ts) 统一清理本地存储、固定中文语言并模拟几何与媒体 API。
 - **Playwright 浏览器测试**：位于 [`client/web/browser-tests/`](../../../client/web/browser-tests)，由 [`playwright.config.ts`](../../../client/web/playwright.config.ts) 驱动。
 
