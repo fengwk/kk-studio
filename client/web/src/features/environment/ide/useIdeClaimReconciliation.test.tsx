@@ -280,6 +280,20 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
     ])
   })
 
+  it.each([null, '/invalid'])('keeps the registered intent without replaying PUT for entryUrl %s', async (entryUrl) => {
+    const { result, harness } = setupHook()
+    autoAckSocket(harness)
+    openIdeViewMock.mockImplementation(async (envId, viewId, body) => viewDto(envId, viewId, body, { entryUrl }))
+
+    await act(async () => result.current.ensureView(ENV, VIEW, {}))
+
+    expect(openIdeViewMock).toHaveBeenCalledTimes(1)
+    expect(result.current.views[VIEW]).toMatchObject({
+      status: 'error',
+      pending: { action: 'create', claimId: openIdeViewMock.mock.calls[0]![2].claimId, intentRevision: '1' },
+    })
+  })
+
   it('refuses to send PUT if persisting intentRevision fails', async () => {
     const storage = new MemoryStorage()
     const { result, harness } = setupHook(storage)

@@ -68,6 +68,21 @@ export function useIdeDirectoryCommand({
     const requestIdentity = identityRef.current
     try {
       await registerUsageNow({ environmentId, viewId: view.viewId, claimId: view.claimId, bindingEpoch: epoch })
+      const registered = viewsRef.current[viewId]
+      const identity = identityRef.current
+      if (
+        registered?.status !== 'ready'
+        || registered.closeInFlight
+        || registered.attempt !== view.attempt
+        || registered.environmentId !== environmentId
+        || registered.claimId !== view.claimId
+        || !isSameBinding(registered, view)
+        || requestIdentity == null
+        || identity?.eventNodeId !== requestIdentity.eventNodeId
+        || identity.connectionId !== requestIdentity.connectionId
+      ) {
+        return { ok: false, message: 'binding-changed' }
+      }
       const body: EnvironmentIdeChangeDirectoryDTO = {
         browserSessionId: sessionRef.current.browserSessionId,
         bindingEpoch: epoch,
