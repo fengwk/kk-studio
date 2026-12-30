@@ -107,19 +107,26 @@ func TestClient_StaticAndJDTLSSupport(t *testing.T) {
 
 // Verifies exit reports are stable and distinguish live clients.
 func TestClient_ExitErrorAndAliveStates(t *testing.T) {
-	client := &Client{server: ServerConfig{ID: "fake"}, exited: make(chan native.ProcessExit, 1), exitErr: make(chan error, 1)}
+	client := &Client{server: ServerConfig{ID: "fake"}, exitSignal: make(chan struct{})}
+	if !client.IsAlive() {
+		t.Fatal("live client reported as stopped")
+	}
 	if got := client.exitError(); got.Error() != "LSP client stopped" {
 		t.Fatalf("live exit error = %v", got)
 	}
-	client.exited <- native.ProcessExit{Code: intPointer(7)}
+	client.reportExit(native.ProcessExit{Code: intPointer(7)}, nil)
 	if client.IsAlive() {
 		t.Fatal("client with a reported exit is alive")
 	}
 	if got := client.exitError(); got.Error() != "LSP server 'fake' exited (exit code 7)" {
 		t.Fatalf("exit error = %v", got)
 	}
-	stopped := &Client{exited: make(chan native.ProcessExit, 1), exitErr: make(chan error, 1)}
-	stopped.exitErr <- errors.New("wait failed")
+	stopped := &Client{exitSignal: make(chan struct{})}
+	waitErr := errors.New("wait failed")
+	stopped.reportExit(native.ProcessExit{}, waitErr)
+	if got := stopped.exitError(); !errors.Is(got, waitErr) {
+		t.Fatalf("exit error lost Wait failure: %v", got)
+	}
 	if stopped.IsAlive() {
 		t.Fatal("client whose process wait failed is alive")
 	}

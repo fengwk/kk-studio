@@ -113,7 +113,13 @@ func TestPool_ExitedServerRetirement(t *testing.T) {
 
 // Shares the failed termination result without retrying the stop.
 func TestProtocol_StopFailureNoRetry(t *testing.T) {
+	synctest.Test(t, testStopFailureNoRetry)
+}
+
+func testStopFailureNoRetry(t *testing.T) {
 	gate := make(chan struct{})
+	release := sync.OnceFunc(func() { close(gate) })
+	defer release()
 	terminateErr := errors.New("termination unavailable")
 	supervisor := &fakeSupervisor{blockMethod: "slow/request", terminateGate: gate, terminateErr: terminateErr}
 	client, err := Launch(context.Background(), ServerConfig{ID: "fake", Command: []string{"fake"}}, t.TempDir(), "/fake", supervisor, nil)
@@ -123,35 +129,47 @@ func TestProtocol_StopFailureNoRetry(t *testing.T) {
 	if err := client.Initialize(context.Background(), time.Second); err != nil {
 		t.Fatal(err)
 	}
-	request := make(chan error, 1)
-	go func() {
-		request <- client.Call(context.Background(), "slow/request", map[string]any{}, nil)
-	}()
-	waitForFakeRequest(t, supervisor.process, "slow/request")
+	requests := make(chan error, 2)
+	for range 2 {
+		go func() {
+			requests <- client.Call(t.Context(), "slow/request", map[string]any{}, nil)
+		}()
+		waitForFakeRequest(t, supervisor.process, "slow/request")
+	}
+	// Both calls must be waiting for the same process exit before it is published.
+	synctest.Wait()
 	supervisor.process.exitOnce.Do(func() { supervisor.process.done <- native.ProcessExit{Code: intPointer(13)} })
 	select {
 	case <-client.exitSignal:
 	case <-time.After(time.Second):
 		t.Fatal("process exit was not observed")
 	}
-	const want = "LSP server 'fake' exited (exit code 13)"
-	if err := <-request; err == nil || err.Error() != want {
-		t.Fatalf("request after external exit = %v, want %q", err, want)
-	}
 	stop := make(chan error, 1)
 	go func() { stop <- client.Stop(time.Second) }()
-	stopDeadline := time.After(time.Second)
-	for supervisor.process.terminates.Load() == 0 {
+	synctest.Wait()
+	if supervisor.process.terminates.Load() != 1 {
+		t.Fatal("managed stop did not start exactly once")
+	}
+	const want = "LSP server 'fake' exited (exit code 13)"
+	for range 2 {
 		select {
-		case <-time.After(time.Millisecond):
-		case <-stopDeadline:
-			t.Fatal("managed stop did not start")
+		case err := <-requests:
+			if err == nil || err.Error() != want {
+				t.Errorf("request after external exit = %v, want %q", err, want)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("request did not observe external exit")
 		}
 	}
 	if err := client.exitFailure(t.Context()); err == nil || err.Error() != want {
 		t.Errorf("late request failure after external exit = %v, want %q", err, want)
 	}
-	close(gate)
+	select {
+	case err := <-stop:
+		t.Fatalf("stop returned before managed termination completed: %v", err)
+	default:
+	}
+	release()
 	first := <-stop
 	second := client.Stop(time.Second)
 	if first == nil || first != second || !errors.Is(first, terminateErr) || supervisor.process.terminates.Load() != 1 {

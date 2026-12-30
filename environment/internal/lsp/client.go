@@ -26,8 +26,6 @@ type Client struct {
 	root                 string
 	process              native.ManagedProcess
 	conn                 *jsonrpc2.Conn
-	exited               chan native.ProcessExit
-	exitErr              chan error
 	closed               atomic.Bool
 	exitReported         atomic.Bool
 	requestID            atomic.Uint64
@@ -39,6 +37,8 @@ type Client struct {
 	stopErr              error
 	transportTerminating atomic.Bool
 	exitSignal           chan struct{}
+	externalExit         *native.ProcessExit // immutable after exitSignal closes
+	waitErr              error               // immutable after exitSignal closes
 	transportDone        chan struct{}
 	transportMu          sync.Mutex
 	transportErr         error
@@ -86,28 +86,15 @@ func Launch(ctx context.Context, server ServerConfig, root, executable string, p
 	if err != nil {
 		return nil, &LspBootstrapError{Message: fmt.Sprintf("LSP server '%s' cannot be started: %s", server.ID, executable), Converged: !errors.Is(err, native.ErrScopeNotConverged), Cause: err}
 	}
-	c := &Client{server: server, root: root, process: process, exited: make(chan native.ProcessExit, 1), exitErr: make(chan error, 1), stopDone: make(chan struct{}), stopStarted: make(chan struct{}), exitSignal: make(chan struct{}), transportDone: make(chan struct{}), positionEncoding: "utf-16", documents: map[string]document{}, jdtls: server.ID == "jdtls" || isJDTLS(server.Command)}
-	go func() {
-		defer close(c.exitSignal)
-		result, e := process.Wait(context.Background())
-		if e != nil {
-			c.exitErr <- e
-			c.closed.Store(true)
-			return
-		}
-		// Stop already wakes pending calls. A subsequent exit still signals
-		// shutdown progress, but must not replace their stopped error.
-		external := !c.stopRequested()
-		c.exitReported.Store(true)
-		if external {
-			c.exited <- result
-		}
-		c.closed.Store(true)
-	}()
+	c := &Client{server: server, root: root, process: process, stopDone: make(chan struct{}), stopStarted: make(chan struct{}), exitSignal: make(chan struct{}), transportDone: make(chan struct{}), positionEncoding: "utf-16", documents: map[string]document{}, jdtls: server.ID == "jdtls" || isJDTLS(server.Command)}
+	go func() { c.reportExit(process.Wait(context.Background())) }()
 	go func() { _, _ = io.Copy(io.Discard, process.Stderr()) }()
 	select {
-	case exit := <-c.exited:
-		c.exited <- exit
+	case <-c.exitSignal:
+		if c.waitErr != nil {
+			return nil, &LspBootstrapError{Message: fmt.Sprintf("LSP server '%s' failed to start", server.ID), Converged: false, Cause: c.waitErr}
+		}
+		exit := *c.externalExit
 		cleanup := process.Terminate(context.Background(), 0)
 		if cleanup != nil {
 			return nil, &LspBootstrapError{
@@ -117,8 +104,6 @@ func Launch(ctx context.Context, server ServerConfig, root, executable string, p
 			}
 		}
 		return nil, &LspBootstrapError{Message: fmt.Sprintf("LSP server '%s' exited before initialization (exit code %s)", server.ID, processExitCodeText(exit)), Converged: true, Cause: errors.New("server exited early")}
-	case e := <-c.exitErr:
-		return nil, &LspBootstrapError{Message: fmt.Sprintf("LSP server '%s' failed to start", server.ID), Converged: false, Cause: e}
 	case <-time.After(200 * time.Millisecond):
 	}
 	stream := &stdio{in: process.Stdin(), out: process.Stdout()}
@@ -126,6 +111,20 @@ func Launch(ctx context.Context, server ServerConfig, root, executable string, p
 	c.conn = jsonrpc2.NewConn(context.Background(), jsonrpc2.NewBufferedStream(stream, codec), rpcHandler(c.handleRequest))
 	go c.watchTransport()
 	return c, nil
+}
+
+// Publish one Wait result to all pending calls and the pool. An exit after
+// explicit Stop signals shutdown progress without replacing the stopped error.
+func (c *Client) reportExit(result native.ProcessExit, err error) {
+	c.waitErr = err
+	if err == nil {
+		if !c.stopRequested() {
+			c.externalExit = &result
+		}
+		c.exitReported.Store(true)
+	}
+	c.closed.Store(true)
+	close(c.exitSignal)
 }
 
 func isJDTLS(command []string) bool {
@@ -398,12 +397,11 @@ func (c *Client) callPrepared(ctx context.Context, method string, params, result
 		return timedOutFailure(ctx, method, startedAt, deadline, hasDeadline)
 	case <-c.stopStarted:
 		return c.exitFailure(ctx)
-	case exit := <-c.exited:
-		c.exited <- exit
+	case <-c.exitSignal:
+		if c.waitErr != nil {
+			return &LspError{Message: "LSP client stopped", Cause: c.waitErr}
+		}
 		return c.exitFailure(ctx)
-	case exitErr := <-c.exitErr:
-		c.exitErr <- exitErr
-		return &LspError{Message: "LSP client stopped", Cause: exitErr}
 	}
 }
 
@@ -577,27 +575,17 @@ func processExitCodeText(exit native.ProcessExit) string {
 
 func (c *Client) exitError() error {
 	select {
-	case exit := <-c.exited:
-		c.exited <- exit
-		return &LspError{Message: fmt.Sprintf("LSP server '%s' exited (exit code %s)", c.server.ID, processExitCodeText(exit))}
+	case <-c.exitSignal:
+		if c.externalExit != nil {
+			return &LspError{Message: fmt.Sprintf("LSP server '%s' exited (exit code %s)", c.server.ID, processExitCodeText(*c.externalExit))}
+		}
+		return &LspError{Message: "LSP client stopped", Cause: c.waitErr}
 	default:
 		return &LspError{Message: "LSP client stopped"}
 	}
 }
 func (c *Client) IsAlive() bool {
-	if c.closed.Load() {
-		return false
-	}
-	select {
-	case exit := <-c.exited:
-		c.exited <- exit
-		return false
-	case err := <-c.exitErr:
-		c.exitErr <- err
-		return false
-	default:
-		return true
-	}
+	return !c.closed.Load()
 }
 func (c *Client) Supports(method string) bool {
 	c.mu.RLock()
