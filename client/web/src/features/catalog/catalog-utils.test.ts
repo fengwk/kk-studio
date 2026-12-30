@@ -154,7 +154,7 @@ describe('catalog utils', () => {
         id: '16',
         name: 'assistant', description: 'desc', driver: 'builtin', systemPrompt: 'prompt',
         defaultModelId: '1', variant: 'default',
-        tools: ['search'], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [], runtime: null, model: null, effort: null,
+        tools: ['search'], cliPermissions: ['READ'], subagentIds: [], runtime: null, model: null, effort: null,
         nativeAgent: null, launchArgs: [], sharedSpaceCount: 0,
         version: '1', createdAt: 1781920800, updatedAt: 1781920800,
       }),
@@ -279,20 +279,20 @@ describe('catalog utils', () => {
     const agentInput = {
       name: ' assistant ', description: ' desc ', driver: 'builtin', systemPrompt: ' prompt ',
       defaultModelId: '1', variant: ' default ',
-      tools: [' search ', ''], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: ['17'],
+      tools: [' search ', ''], cliPermissions: ['READ'], subagentIds: ['17'],
       environmentId: '', runtime: 'stale', model: 'stale', effort: 'stale', nativeAgent: 'stale', launchArgs: ['stale'],
     }
     const expectedAgent = {
       name: 'assistant', description: 'desc', driver: 'builtin', systemPrompt: 'prompt',
       defaultModelId: '1', variant: 'default',
-      tools: ['search'], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: ['17'],
+      tools: ['search'], cliPermissions: ['READ'], subagentIds: ['17'],
       environmentId: null, runtime: null, model: null, effort: null, nativeAgent: null, launchArgs: [],
     }
     expect(toEditableAgent(agentInput)).toEqual(expectedAgent)
     expect(toEditableAgentUpdate(agentInput)).toEqual({
       description: 'desc', driver: 'builtin', systemPrompt: 'prompt',
       defaultModelId: '1', variant: 'default',
-      tools: ['search'], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: ['17'],
+      tools: ['search'], cliPermissions: ['READ'], subagentIds: ['17'],
       environmentId: null, runtime: null, model: null, effort: null, nativeAgent: null, launchArgs: [],
     })
     expect(toEditableAgent({ ...agentInput, variant: ' ' }).variant).toBe(null)
@@ -305,7 +305,7 @@ describe('catalog utils', () => {
         id: '16',
         name: 'assistant', description: 'Cloud agent', driver: 'builtin', systemPrompt: null,
         defaultModelId: '1', variant: 'default',
-        tools: [], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [], runtime: null, model: null, effort: null,
+        tools: [], cliPermissions: ['READ'], subagentIds: [], runtime: null, model: null, effort: null,
         nativeAgent: null, launchArgs: [], sharedSpaceCount: 0,
         version: '1', createdAt: 1781920800, updatedAt: 1781920800,
       },
@@ -410,7 +410,7 @@ describe('catalog utils', () => {
         id: '18',
         name: 'fallback-agent', description: null, driver: 'builtin', systemPrompt: null,
         defaultModelId: '3', variant: 'default',
-        tools: [], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [], runtime: null, model: null, effort: null,
+        tools: [], cliPermissions: ['READ'], subagentIds: [], runtime: null, model: null, effort: null,
         nativeAgent: null, launchArgs: [], sharedSpaceCount: 0,
         version: '1', createdAt: 1781920800, updatedAt: 1781920800,
       }),

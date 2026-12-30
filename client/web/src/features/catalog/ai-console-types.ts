@@ -102,12 +102,8 @@ export interface AgentDraft {
   defaultModelId: string
   variant: string
   tools: string[]
-  /** Ordered skill library IDs. */
-  skillIds: string[]
-  /** Also load skills found in the working directory. */
-  useProjectSkills: boolean
-  /** Allow cross-session delegation when initiated by the owner. */
-  allowDelegation: boolean
+  /** CLI permissions granted to the Agent. */
+  cliPermissions: string[]
   /** Stable Agent IDs. */
   subagentIds: string[]
   /** Stable Environment ID for Local Agents; empty for Builtin Agents. */

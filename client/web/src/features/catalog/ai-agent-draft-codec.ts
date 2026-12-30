@@ -1,10 +1,10 @@
+import { CLI_PERMISSIONS } from './agent-permissions'
 import type { AgentDraft } from '@/features/catalog/ai-console-types'
 import { trimToNull } from '@/features/catalog/ai-resource-draft-primitives'
 import { DraftError } from '@/features/catalog/draft-error'
 import {
   isSupportedLocalRuntime,
   runtimeSupportsLaunchArgs,
-  runtimeSupportsSkills,
 } from '@/features/catalog/agent-runtime-catalog'
 import { translate } from '@/shared/i18n'
 import type {
@@ -15,8 +15,6 @@ import type {
 } from '@/shared/api/generated/contracts'
 
 import { isCanonicalPositiveSigned64 } from '@/shared/lib/decimal'
-
-export const MAX_AGENT_SKILLS = 128
 
 function normalizeValues(items: string[] | null | undefined): string[] {
   if (!items?.length) return []
@@ -49,9 +47,7 @@ export function emptyAgentDraft(model?: ModelDTO): AgentDraft {
     defaultModelId: model?.id ?? '',
     variant: '',
     tools: [],
-    skillIds: [],
-    useProjectSkills: false,
-    allowDelegation: false,
+    cliPermissions: ['READ'],
     subagentIds: [],
     environmentId: '',
     runtime: '',
@@ -71,9 +67,7 @@ export function toAgentDraft(agent: AgentDTO): AgentDraft {
     defaultModelId: agent.defaultModelId ?? '',
     variant: agent.variant ?? '',
     tools: normalizeValues(agent.tools),
-    skillIds: [...agent.skillIds],
-    useProjectSkills: agent.useProjectSkills,
-    allowDelegation: agent.allowDelegation,
+    cliPermissions: [...agent.cliPermissions],
     subagentIds: normalizeValues(agent.subagentIds),
     environmentId: agent.environmentId ?? '',
     runtime: agent.runtime ?? '',
@@ -91,9 +85,9 @@ function editableProperties(draft: AgentDraft): AgentCreateDTO {
   if (defaultModelId && !isCanonicalPositiveSigned64(defaultModelId)) {
     throw new DraftError('defaultModelId', translate('ai.catalog.validation.businessIdFormat'))
   }
-  const skillIds = [...draft.skillIds]
-  if (skillIds.length > MAX_AGENT_SKILLS) {
-    throw new DraftError('skillIds', translate('ai.catalog.validation.skillsLimit', { max: MAX_AGENT_SKILLS }))
+  const cliPermissions = [...draft.cliPermissions]
+  if (new Set(cliPermissions).size !== cliPermissions.length || cliPermissions.some(value => !CLI_PERMISSIONS.some(key => key === value))) {
+    throw new DraftError('cliPermissions', translate('ai.catalog.validation.cliPermissions'))
   }
   const driver = draft.driver.trim() || 'builtin'
   if (driver === 'builtin') {
@@ -106,9 +100,7 @@ function editableProperties(draft: AgentDraft): AgentCreateDTO {
       defaultModelId,
       variant: trimToNull(draft.variant),
       tools: normalizeUnique(draft.tools, 'tools'),
-      skillIds,
-      useProjectSkills: draft.useProjectSkills,
-      allowDelegation: draft.allowDelegation,
+      cliPermissions,
       subagentIds: normalizeUnique(draft.subagentIds, 'subagents'),
       environmentId: null,
       runtime: null,
@@ -140,9 +132,6 @@ function editableProperties(draft: AgentDraft): AgentCreateDTO {
   if (launchArgs.length && !runtimeSupportsLaunchArgs(runtime)) {
     throw new DraftError('runtime', translate('ai.catalog.validation.launchArgsUnsupported'))
   }
-  if ((skillIds.length || draft.useProjectSkills) && !runtimeSupportsSkills(runtime)) {
-    throw new DraftError('skillIds', translate('ai.catalog.validation.skillsUnsupportedRuntime'))
-  }
   return {
     name,
     description: trimToNull(draft.description),
@@ -151,9 +140,7 @@ function editableProperties(draft: AgentDraft): AgentCreateDTO {
     defaultModelId: null,
     variant: null,
     tools: [],
-    skillIds,
-    useProjectSkills: draft.useProjectSkills,
-    allowDelegation: draft.allowDelegation,
+    cliPermissions,
     subagentIds: [],
     environmentId,
     runtime,

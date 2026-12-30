@@ -1,10 +1,10 @@
 import { useQuery } from '@tanstack/react-query'
 import {
-  modelsQuery, ownAgentsQuery, providersQuery, skillRepositoriesQuery, toolsQuery,
+  modelsQuery, ownAgentsQuery, providersQuery, toolsQuery,
 } from '@/shared/api/catalog-queries'
 import { ownEnvironmentsQuery } from '@/features/environment/environment-queries'
 import type {
-  AgentDTO, EnvironmentDTO, ModelDTO, ProviderDTO, SkillRepositoryDTO, ToolCatalogEntryDTO,
+  AgentDTO, EnvironmentDTO, ModelDTO, ProviderDTO, ToolCatalogEntryDTO,
 } from '@/shared/api/generated/contracts'
 
 export interface AiConsoleResourceQueries {
@@ -14,7 +14,6 @@ export interface AiConsoleResourceQueries {
     agents: ReturnType<typeof useQuery>
     tools: ReturnType<typeof useQuery>
     environments: ReturnType<typeof useQuery>
-    skills: ReturnType<typeof useQuery>
   }
   resources: {
     providers: ProviderDTO[]
@@ -22,7 +21,6 @@ export interface AiConsoleResourceQueries {
     agents: AgentDTO[]
     toolCatalog: ToolCatalogEntryDTO[]
     environments: EnvironmentDTO[]
-    skillRepositories: SkillRepositoryDTO[]
   }
 }
 
@@ -32,7 +30,6 @@ export interface AiConsoleResourceQueryEnabled {
   agents: boolean
   tools: boolean
   environments?: boolean
-  skills?: boolean
 }
 
 export function useAiConsoleResourceQueries(
@@ -43,17 +40,15 @@ export function useAiConsoleResourceQueries(
   const agents = useQuery({ ...ownAgentsQuery, enabled: enabled.agents })
   const tools = useQuery({ ...toolsQuery, enabled: enabled.tools })
   const environments = useQuery({ ...ownEnvironmentsQuery, enabled: Boolean(enabled.environments) })
-  const skills = useQuery({ ...skillRepositoriesQuery, enabled: Boolean(enabled.skills) })
 
   return {
-    queries: { providers, models, agents, tools, environments, skills },
+    queries: { providers, models, agents, tools, environments },
     resources: {
       providers: providers.data ?? [],
       models: models.data ?? [],
       agents: agents.data ?? [],
       toolCatalog: tools.data ?? [],
       environments: environments.data ?? [],
-      skillRepositories: skills.data ?? [],
     },
   }
 }

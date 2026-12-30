@@ -17,7 +17,7 @@ export type ResourceFieldKey =
   | 'environmentId'
   | 'runtime'
   | 'tools'
-  | 'skillIds'
+  | 'cliPermissions'
   | 'subagentIds'
   | 'general'
 

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { AgentPermissionNote } from '@/features/catalog/AgentPermissionNote'
-import { agentPermissionMode } from '@/features/catalog/agent-permissions'
+import { agentPermissionMode, CLI_PERMISSIONS } from '@/features/catalog/agent-permissions'
 import { useLocalPermissionMode } from '@/features/catalog/useLocalPermissionMode'
 import { formatAgentLabel } from '@/shared/lib/agent-label'
 import { Share2 } from 'lucide-react'
@@ -28,7 +28,6 @@ function formatEffectiveModel(model: ModelDTO | undefined, modelId: string, vari
 export function AgentResourceCard({
   agent,
   agentNames,
-  skillNames,
   models = [],
   environments = [],
   onEdit,
@@ -38,7 +37,6 @@ export function AgentResourceCard({
   agent: AgentDTO
   agentNames?: ReadonlyMap<string, string>
   /** null 表示对应目录尚未读到：此时只占位，不展示内部 ID。 */
-  skillNames?: ReadonlyMap<string, string> | null
   models?: ModelDTO[] | null
   environments?: EnvironmentDTO[]
   onEdit: () => void
@@ -62,7 +60,6 @@ export function AgentResourceCard({
       ? agent.model || t('ai.runtime.composer.localRuntimeDefault')
       : models == null && agent.defaultModelId ? PENDING_NAME
       : formatEffectiveModel(model, agent.defaultModelId ?? '', agent.variant ?? null)],
-    [t('ai.catalog.card.sharedSpaces'), String(agent.sharedSpaceCount)],
   ]
   if (agent.driver === 'local' && agentPermissionMode(agent.launchArgs, permission)) {
     rows.push([
@@ -72,11 +69,12 @@ export function AgentResourceCard({
   }
   if (agent.runtime) rows.push([t('ai.catalog.form.agentRuntime'), agent.runtime])
   if (agent.tools.length) rows.push({ label: t('ai.catalog.form.agentTools'), tags: agent.tools, limit: 2 })
-  if (agent.skillIds.length) {
-    rows.push(skillNames === null
-      ? [t('ai.catalog.form.agentSkills'), PENDING_NAME]
-      : { label: t('ai.catalog.form.agentSkills'), tags: agent.skillIds.map(id => skillNames?.get(id) ?? id), limit: 2 })
-  }
+  const permissions = CLI_PERMISSIONS.filter(value => agent.cliPermissions.includes(value))
+  if (permissions.length) rows.push({
+    label: t('ai.catalog.form.cliPermissions'),
+    tags: permissions.map(value => t(`ai.catalog.permission.${value}`)),
+    limit: 2,
+  })
   if (agent.subagentIds.length) rows.push({ label: t('ai.catalog.form.agentSubagents'), tags: agent.subagentIds.map(id => agentNames?.get(id) ?? id), limit: 2 })
 
   return <>

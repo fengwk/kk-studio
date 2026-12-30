@@ -1,3 +1,8 @@
+export const CLI_PERMISSIONS = [
+  'READ', 'COLLABORATE', 'ORGANIZE', 'MANAGE_AGENT',
+  'MANAGE_SCHEDULE', 'MANAGE_RESOURCE', 'SHARE', 'DELETE',
+] as const
+
 export function agentPermissionMode(args: readonly string[], probed?: string | null): string | null {
   for (let index = 0; index < args.length; index++) {
     const arg = args[index]

@@ -40,13 +40,12 @@ export function useAiConsoleResourceController(
 ) {
   const { t } = useI18n()
   const { queries, resources } = useAiConsoleResourceQueries(enabled)
-  const { providers, models, agents, toolCatalog, environments, skillRepositories } = resources
+  const { providers, models, agents, toolCatalog, environments } = resources
   // 每份目录各自独立，任一失败不影响其他能力列表的可用性判断。
   const capabilityDirectories = {
     tools: capabilityDirectory(queries.tools),
     subagents: capabilityDirectory(queries.agents),
     environments: capabilityDirectory(queries.environments),
-    skills: capabilityDirectory(queries.skills),
   }
 
   const errors = useResourceFormErrors()
@@ -164,7 +163,6 @@ export function useAiConsoleResourceController(
       models,
       agents,
       environments,
-      skillRepositories,
       toolCatalog,
       capabilityDirectories,
       providerDraft: drafts.providerDraft,

@@ -57,7 +57,7 @@ describe('AiConsolePanels', () => {
               id: '2',
               name: 'assistant', description: 'd', driver: 'builtin', systemPrompt: null,
               defaultModelId: '1', variant: 'default',
-              tools: ['shell'], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [], runtime: null, model: null,
+              tools: ['shell'], cliPermissions: ['READ'], subagentIds: [], runtime: null, model: null,
               effort: null, nativeAgent: null, launchArgs: [],
               sharedSpaceCount: 2,
               version: '1',
@@ -103,8 +103,8 @@ describe('AiConsolePanels', () => {
       </>,
     )
     expect(screen.getByText('assistant')).toBeInTheDocument()
-    expect(screen.getAllByText('已共享空间数')).toHaveLength(1)
-    expect(screen.getByText('2')).toBeInTheDocument()
+    expect(screen.getAllByText('CLI 权限')).toHaveLength(1)
+    expect(screen.getByText('读取')).toBeInTheDocument()
     // Model 卡片使用全局唯一逻辑名。
     expect(screen.getAllByText('MiniMax').length).toBeGreaterThan(0)
     expect(screen.getByText('上下文 128000 · 输出 8192')).toBeInTheDocument()

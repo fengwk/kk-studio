@@ -23,7 +23,7 @@ import { setLocale } from '@/shared/i18n'
 const EMPTY_AGENT_DRAFT: AgentDraft = {
   name: '', description: '', driver: 'builtin', systemPrompt: '',
   defaultModelId: '1', variant: '',
-  tools: [], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [], environmentId: '', runtime: '', model: '', effort: '',
+  tools: [], cliPermissions: ['READ'], subagentIds: [], environmentId: '', runtime: '', model: '', effort: '',
   nativeAgent: '', launchArgs: [],
 }
 
@@ -707,7 +707,7 @@ describe('ai-resource-form-validation', () => {
     it.each([
       // 空 variant 是合法的「使用 model 默认」覆盖
       [agent({ tools: ['read', 'read'] }), 'tools'],
-      [agent({ skillIds: Array.from({ length: 129 }, (_, index) => `skill-${index}`) }), 'skillIds'],
+      [agent({ cliPermissions: ['READ', 'READ'] }), 'cliPermissions'],
       [agent({ subagentIds: ['dev', 'dev'] }), 'subagentIds'],
       [agent({ defaultModelId: 'not-a-uuid' }), 'defaultModelId'],
       [agent({ driver: 'local', runtime: 'claude', environmentId: 'not-a-uuid' }), 'environmentId'],

@@ -264,7 +264,7 @@ const MINIMAL_AGENT: AgentDTO = {
   defaultModelId: '8193',
   variant: 'standard',
   tools: [],
-  skillIds: [], useProjectSkills: false, allowDelegation: false,
+  cliPermissions: ['READ'],
   subagentIds: [],
   environmentId: null,
   runtime: null,
@@ -287,8 +287,7 @@ const FULL_AGENT: AgentDTO = {
   defaultModelId: '8194',
   variant: 'variant-alpha-primary',
   tools: ['read', 'grep', 'shell', 'edit'],
-  skillIds: ['dev', 'review', 'test'],
-  useProjectSkills: false, allowDelegation: false,
+  cliPermissions: ['READ', 'SHARE', 'DELETE'],
   subagentIds: [
     '8209',
     '8210',
