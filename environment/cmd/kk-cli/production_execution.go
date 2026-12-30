@@ -36,7 +36,7 @@ func requireCapabilities(next executionipc.Handler, enabled func(string) bool) e
 			capability = "mcp"
 		case executionipc.LSPGotoDefinition, executionipc.LSPWorkspaceSymbols, executionipc.LSPJavaDecompile:
 			capability = "lsp"
-		case executionipc.EnvCopy:
+		case executionipc.EnvCopy, executionipc.ResourceDownload:
 			capability = "file"
 		}
 		if capability != "" && !enabled(capability) {

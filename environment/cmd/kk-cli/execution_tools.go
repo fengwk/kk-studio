@@ -42,7 +42,13 @@ func executionTools(forward executionipc.Handler, transfer pluginCallForward, ne
 				return nil, executionipc.ErrInvalidArguments
 			}
 			result, err = forward(ctx, identity, request)
-		case executionipc.LSPList, executionipc.LSPInstall, executionipc.LSPUninstall, executionipc.ResourceDownload:
+		case executionipc.ResourceDownload:
+			if len(request.Args) != 1 || !validLocalOperands(request.Operation, operands{subject: request.Args[0]}) {
+				return nil, executionipc.ErrInvalidArguments
+			}
+			// Studio streams the file back over the authenticated managed Temp relay.
+			return forward(ctx, identity, request)
+		case executionipc.LSPList, executionipc.LSPInstall, executionipc.LSPUninstall:
 			// These operations need a daemon backend; never treat them as Studio calls.
 			return nil, executionipc.ErrUnavailable
 		default:

@@ -250,7 +250,7 @@ final class DaemonProtocolDispatcher {
 
   private boolean executionCapabilityEnabled(String operation) {
     return switch (operation) {
-      case "env.cp" -> session.supports("file");
+      case "env.cp", "resource.download" -> session.supports("file");
       case "env.exec" -> session.supports("exec");
       default -> session.supports("process.exec") || session.supports("exec");
     };
