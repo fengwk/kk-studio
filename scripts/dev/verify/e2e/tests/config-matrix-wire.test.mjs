@@ -131,6 +131,7 @@ test('agent matrix consumes resource and list bodies for setup and cleanup', asy
   const createdId = '3'
   const failedId = '4'
   let failRoundTrip = false
+  let failedCreateResponse
   const ctx = {
     vars: {},
     writeArtifact: () => {},
@@ -156,8 +157,9 @@ test('agent matrix consumes resource and list bodies for setup and cleanup', asy
         if (failRoundTrip) {
           agent.id = failedId
           agent.variant = 'unexpected'
+          failedCreateResponse = agent
         }
-        agents.set(agent.id, agent)
+        agents.set(agent.id, structuredClone(agent))
         return { status: 201, json: agent }
       }
       if (method === 'GET' && path === '/api/platform/agents') {
@@ -165,7 +167,7 @@ test('agent matrix consumes resource and list bodies for setup and cleanup', asy
           status: 200,
           json: [
             ...(!deletedAgents.has(leftoverId) ? [{ id: leftoverId, name: 'ag-leftover', version: '4' }] : []),
-            ...[...agents.values()].filter((agent) => !deletedAgents.has(agent.id)),
+            ...structuredClone([...agents.values()].filter((agent) => !deletedAgents.has(agent.id))),
           ],
         }
       }
@@ -187,6 +189,7 @@ test('agent matrix consumes resource and list bodies for setup and cleanup', asy
   failRoundTrip = true
   await assert.rejects(run('config.agent.valid.empty_lists', ctx), /must round-trip/)
   agents.get(failedId).version = '5'
+  assert.equal(failedCreateResponse.version, '3')
   await run('matrix.agent.teardown_model', ctx)
   assert.equal(deletedAgents.has(leftoverId), false)
   assert.equal(archives.length, 0)
