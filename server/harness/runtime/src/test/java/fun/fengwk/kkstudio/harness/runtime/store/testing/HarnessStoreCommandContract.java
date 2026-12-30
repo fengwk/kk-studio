@@ -471,7 +471,7 @@ public abstract class HarnessStoreCommandContract {
   }
 
   @Test
-  void insertCommandsDefensivelyCopiesAndRejectsNullElements() {
+  void insertCommandsRejectsNullElements() {
     assertThrows(
         NullPointerException.class, () -> inTransaction(store, tx -> tx.commands().insert(null)));
     assertThrows(
@@ -483,6 +483,28 @@ public abstract class HarnessStoreCommandContract {
                     tx.commands()
                         .insert(
                             Arrays.asList(command(baseline.threadId(), 1, TestIds.key(1)), null))));
+  }
+
+  @Test
+  void insertCommandsIsIsolatedFromLaterInputChanges() {
+    Long threadId = baseline.threadId();
+    ThreadCommand original = command(threadId, 1, TestIds.key(1));
+    inTransaction(
+        store,
+        tx -> {
+          tx.threads().lock(threadId).orElseThrow();
+          var input = new ArrayList<>(List.of(original));
+          tx.commands().insert(input);
+          input.clear();
+          input.add(command(threadId, 2, TestIds.key(2)));
+        });
+    assertEquals(
+        List.of(original),
+        store.transaction(
+            tx -> {
+              tx.threads().lock(threadId).orElseThrow();
+              return tx.commands().loadQueued(threadId);
+            }));
   }
 
   @Test
@@ -708,6 +730,11 @@ public abstract class HarnessStoreCommandContract {
           tx.threads().lock(baseline.threadId());
           ThreadCommand queued = tx.commands().loadQueued(baseline.threadId()).get(0);
           ThreadCommand applied = withConsumedTurnStart(queued, turnStartEntryId);
+          ThreadCommand cancelled = withCancelledAt(queued, TestIds.key(1), T2);
+          for (var batch : List.of(List.of(applied, cancelled), List.of(cancelled, applied))) {
+            assertThrows(IllegalArgumentException.class, () -> tx.commands().update(batch));
+            assertEquals(List.of(queued), tx.commands().loadQueued(baseline.threadId()));
+          }
           tx.commands().update(List.of(applied));
           // APPLIED -> QUEUED（回退）
           assertThrows(IllegalArgumentException.class, () -> tx.commands().update(List.of(queued)));
@@ -1088,13 +1115,10 @@ public abstract class HarnessStoreCommandContract {
         List.of(command(baseline.threadId(), 4, TestIds.key(4)).cancel(TestIds.key(2), T2)),
         store.transaction(
             tx -> tx.commands().loadCancelledByRequest(baseline.threadId(), TestIds.key(2))));
-    assertTrue(
-        store
-            .<Boolean>transaction(
-                tx ->
-                    tx.commands().loadCancelledByRequest(otherThreadId, TestIds.key(1)).stream()
-                        .allMatch(c -> c.threadId().equals(otherThreadId)))
-            .equals(Boolean.TRUE));
+    assertEquals(
+        List.of(command(otherThreadId, 1, TestIds.key(9)).cancel(TestIds.key(1), T2)),
+        store.transaction(
+            tx -> tx.commands().loadCancelledByRequest(otherThreadId, TestIds.key(1))));
   }
 
   /** Session 列表只公开 USER Thread。 */

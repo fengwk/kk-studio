@@ -123,10 +123,16 @@ class InMemoryWorkTest extends HarnessStoreWorkContract {
     var leased = toolWait(seeded);
     assertFalse(leased.workAvailable());
     assertEquals(claim.leaseUntil(), leased.workFreshnessAt());
+    assertEquals(List.of(), environmentWaits(null, null));
     memory.setNow(claim.leaseUntil());
     var leaseExpired = toolWait(seeded);
     assertTrue(leaseExpired.workAvailable());
     assertNull(leaseExpired.workFreshnessAt());
+    assertEquals(
+        List.of(seeded.toolId()),
+        environmentWaits(null, null).stream()
+            .map(row -> row.representativeInvocationId())
+            .toList());
   }
 
   private EnvironmentToolWait toolWait(SeededTool seeded) {
