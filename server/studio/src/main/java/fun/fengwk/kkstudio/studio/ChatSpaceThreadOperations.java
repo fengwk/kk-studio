@@ -121,7 +121,7 @@ public class ChatSpaceThreadOperations implements ThreadOperationGuard {
         .update();
   }
 
-  private static DomainException conflict() {
+  static DomainException conflict() {
     return DomainException.conflict(CONFLICT_REASON, "Thread is occupied by another operation");
   }
 }

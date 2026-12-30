@@ -24,7 +24,6 @@ import fun.fengwk.kkstudio.studio.ChatSpaceCreations.Kind;
 import fun.fengwk.kkstudio.studio.ChatSpaceCreations.Reservation;
 import fun.fengwk.kkstudio.studio.ChatSpaceCreations.State;
 
-import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CyclicBarrier;
@@ -136,7 +135,7 @@ class ChatSpaceCreationsPostgresTest {
         DomainErrorCode.NOT_FOUND,
         assertThrows(DomainException.class, () -> session(key, HASH)).code());
     assertEquals("ACCEPTED", state(original));
-    tx.executeWithoutResult(status -> creations.markDeleted(List.of(original.sessionId())));
+    tx.executeWithoutResult(status -> creations.markDeleted(original.threadId()));
     assertEquals("DELETED", state(original));
     assertEquals(
         DomainErrorCode.NOT_FOUND,
@@ -188,9 +187,7 @@ class ChatSpaceCreationsPostgresTest {
     var r = session(key, HASH);
     assertThrows(IllegalTransactionStateException.class, () -> creations.markAccepted(r));
     assertThrows(IllegalTransactionStateException.class, () -> creations.markAborted(r));
-    assertThrows(
-        IllegalTransactionStateException.class,
-        () -> creations.markDeleted(List.of(r.sessionId())));
+    assertThrows(IllegalTransactionStateException.class, () -> creations.markDeleted(r.threadId()));
     tx.executeWithoutResult(
         s -> {
           creations.markAccepted(r);

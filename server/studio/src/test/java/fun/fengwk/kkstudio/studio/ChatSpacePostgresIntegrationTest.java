@@ -132,6 +132,7 @@ import fun.fengwk.kkstudio.platform.orchestration.ExecutionSessionHistory;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionThreadHistoryOperation;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionThreadStatusOperation;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
+import fun.fengwk.kkstudio.platform.orchestration.SessionDeletionOrchestrator;
 import fun.fengwk.kkstudio.platform.orchestration.SessionDirectoryProbe;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceDirectoryInputs;
 import fun.fengwk.kkstudio.platform.orchestration.WorkspaceMergeMaterials;
@@ -202,6 +203,7 @@ class ChatSpacePostgresIntegrationTest {
     context = new AnnotationConfigApplicationContext();
     context.register(
         TestConfiguration.class,
+        SessionDeletionOrchestrator.class,
         PostCommitDispatcher.class,
         StudioUserLock.class,
         AgentAccessQuery.class,
@@ -232,6 +234,7 @@ class ChatSpacePostgresIntegrationTest {
     context.registerBean(
         TransactionTemplate.class, () -> new TransactionTemplate(transactionManager));
     context.registerBean(NotificationBus.class, () -> mock(NotificationBus.class));
+    context.registerBean("nodeInstanceId", UUID.class, UUID::randomUUID);
     context.registerBean(SessionBlobRefManager.class, () -> mock(SessionBlobRefManager.class));
     context.registerBean(StorageBlobManager.class, () -> mock(StorageBlobManager.class));
     cwdQueries = mock(EnvironmentHostQueries.class);
@@ -1978,6 +1981,7 @@ class ChatSpacePostgresIntegrationTest {
 
   /** Revocation waits for admission, then stops the queued turn of a departing borrower. */
   @Test
+  void memberRemovalStopsQueuedTurnOfTheDepartingBorrower() throws Exception {
     Long spaceOwner = user("revocation-space-owner", false);
     Long assetOwner = user("revocation-asset-owner", false);
     Long borrower = user("revocation-turn-actor", false);
@@ -2378,6 +2382,44 @@ class ChatSpacePostgresIntegrationTest {
     assertEquals(code, failure.code());
     assertEquals(resource, failure.resource());
     return failure;
+  }
+
+  @Test
+  void onlyOwnerCanConfirmLastBranchAndCompactItsFolder() {
+    Long owner = user("branch-owner", false);
+    Long member = user("branch-member", false);
+    Long space = spaces.create(owner, "Branches").id();
+    spaces.putMember(owner, space, member);
+    Long env = environment(owner, "branch-host");
+    Long session = nextId();
+    Long thread = nextId();
+    seedHarnessRoot(session, nextId(), thread, branchSettings(nextId()));
+    insertSessionPlacement(space, owner, env, session, 0);
+    Long sibling = placeSession(space, owner, env, null, 1);
+    var deletion = context.getBean(BranchDeletion.class);
+    var exact = "revocation/main";
+    assertThrows(DomainException.class, () -> deletion.delete(member, space, thread, exact, true));
+    assertThrows(DomainException.class, () -> deletion.delete(owner, space, thread, "main", true));
+    assertThrows(DomainException.class, () -> deletion.delete(owner, space, thread, exact, false));
+    var occupancy = context.getBean(ChatSpaceThreadOperations.class);
+    Long operation = nextId();
+    occupancy.acquire(
+        owner, space, operation, ChatSpaceThreadOperations.KIND_WORKSPACE_REBUILD, List.of(thread));
+    assertThrows(DomainException.class, () -> deletion.delete(owner, space, thread, exact, true));
+    assertTrue(hasSession(session));
+    assertEquals(1, occupancy.release(operation));
+    deletion.delete(owner, space, thread, exact, true);
+    assertFalse(hasSession(session));
+    var remaining = directory.list(owner, space).sessions();
+    assertEquals(1, remaining.size());
+    assertEquals(sibling, remaining.getFirst().id());
+    assertEquals(0, remaining.getFirst().position());
+    assertEquals(
+        0,
+        jdbc.sql("select count(*) from space_workspace_cleanup where thread_id=?")
+            .param(thread)
+            .query(Integer.class)
+            .single());
   }
 
   private Long placeSession(

@@ -565,8 +565,7 @@ class ChatSpaceCreationReplayPostgresTest {
     assertEquals(created, forks.create(actor, destination, key, request));
     assertEquals(2, blobCount(source.blob()));
     tx.executeWithoutResult(
-        status ->
-            context.getBean(ChatSpaceCreations.class).markDeleted(List.of(created.sessionId())));
+        status -> context.getBean(ChatSpaceCreations.class).markDeleted(created.threadId()));
     assertEquals(reserved, target(key, "DELETED"));
     assertNotFound(() -> forks.create(actor, destination, key, request));
     assertEquals(

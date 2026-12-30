@@ -298,7 +298,7 @@ public class ChatSpaceService {
     }
   }
 
-  private static void requireOwner(Space current, Long actor) {
+  static void requireOwner(Space current, Long actor) {
     if (!current.ownerUserId().equals(actor)) {
       throw DomainException.forbidden(
           "CHAT_SPACE_OWNER_REQUIRED", "ChatSpace ownership is required");

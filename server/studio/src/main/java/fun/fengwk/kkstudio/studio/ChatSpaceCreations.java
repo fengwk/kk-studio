@@ -16,7 +16,6 @@ import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueri
 
 import java.time.Instant;
 import java.time.OffsetDateTime;
-import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -321,19 +320,16 @@ public class ChatSpaceCreations {
     transition(reservation, State.ABORTED);
   }
 
-  public void markDeleted(List<Long> sessionIds) {
+  public void markDeleted(Long threadId) {
     transactions.executeWithoutResult(
-        status -> {
-          if (!sessionIds.isEmpty()) {
+        status ->
             jdbc.sql(
                     """
-                update space_creation set state='DELETED', updated_at=clock_timestamp()
-                where session_id in (:ids) and state='ACCEPTED'
-                """)
-                .param("ids", sessionIds)
-                .update();
-          }
-        });
+            update space_creation set state='DELETED', updated_at=clock_timestamp()
+            where thread_id=? and state='ACCEPTED'
+            """)
+                .param(threadId)
+                .update());
   }
 
   private void transition(Reservation reservation, State state) {
