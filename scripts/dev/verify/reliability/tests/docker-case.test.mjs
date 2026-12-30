@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -9,7 +9,7 @@ import { CASES } from '../matrix.mjs'
 
 for (const anchor of ['pi', 'pi-base']) {
   test(`${anchor} repair seed changes the intended behavior and can be reversed`, async (t) => {
-    const root = mkdtempSync(path.join(tmpdir(), 'reliability-seed-'))
+    const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'reliability-seed-')))
     t.after(() => rmSync(root, { recursive: true, force: true }))
     const { correctSnippet, defectSnippet } = CASES.find((item) => item.anchor === anchor && item.taskClass === 'repair')
     const pi = anchor === 'pi'
@@ -49,8 +49,13 @@ for (const anchor of ['pi', 'pi-base']) {
   })
 }
 
-test('case inspector accepts absolute paths only when they stay inside the disposable case', async () => {
-  const base = mkdtempSync(path.join(tmpdir(), 'kk-studio-reliability-case-'))
+test('case inspector accepts absolute paths only inside the disposable case under an aliased temp root', async (t) => {
+  const sandbox = realpathSync(mkdtempSync(path.join(tmpdir(), 'kk-studio-case-alias-')))
+  t.after(() => rmSync(sandbox, { recursive: true, force: true }))
+  const alias = path.join(sandbox, 'alias')
+  mkdirSync(path.join(sandbox, 'real'))
+  symlinkSync('real', alias, 'dir')
+  const base = realpathSync(mkdtempSync(path.join(alias, 'kk-studio-reliability-case-')))
   const root = path.join(base, 'case')
   const outsideRoot = path.join(base, 'outside')
   try {
@@ -92,7 +97,7 @@ test('case inspector accepts absolute paths only when they stay inside the dispo
 })
 
 test('case commands use the stack project, container UID/GID and disposable directory', async (t) => {
-  const bin = mkdtempSync(path.join(tmpdir(), 'reliability-docker-argv-'))
+  const bin = realpathSync(mkdtempSync(path.join(tmpdir(), 'reliability-docker-argv-')))
   const originalPath = process.env.PATH
   const originalProject = process.env.RELIABILITY_PROJECT_NAME
   t.after(() => {

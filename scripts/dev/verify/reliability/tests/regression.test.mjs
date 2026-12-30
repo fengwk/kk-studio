@@ -5,6 +5,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -148,8 +149,8 @@ done
   }
 }
 
-function withFixture(mode, invalidClass, callback) {
-  const root = mkdtempSync(path.join(tmpdir(), 'kk-studio-regression-'))
+function withFixture(mode, invalidClass, callback, parent = tmpdir()) {
+  const root = realpathSync(mkdtempSync(path.join(parent, 'kk-studio-regression-')))
   try {
     // Fake Maven must write and clean reports only inside its disposable repository.
     const repoRoot = path.join(root, 'repo')
@@ -200,7 +201,7 @@ test('regression CLI rejects zero iterations', () => {
 test('regression CLI rejects unsafe report roots before creating reports', () => {
   // The runner must never turn a root or repository path into a destructive
   // latest-regression target, and an empty value must fail before Maven.
-  const temporaryRoot = mkdtempSync(path.join(tmpdir(), 'kk-studio-report-root-'))
+  const temporaryRoot = realpathSync(mkdtempSync(path.join(tmpdir(), 'kk-studio-report-root-')))
   const symlinkTarget = path.join(temporaryRoot, 'real-root')
   const symlinkRoot = path.join(temporaryRoot, 'root-link')
   mkdirSync(symlinkTarget)
@@ -220,7 +221,7 @@ test('regression CLI rejects unsafe report roots before creating reports', () =>
 test('regression CLI rejects an existing latest-regression symlink without touching its target', () => {
   // A pre-existing publication link could point outside the dedicated report
   // directory; fail closed and preserve both the link and its external data.
-  const temporaryRoot = mkdtempSync(path.join(tmpdir(), 'kk-studio-report-root-'))
+  const temporaryRoot = realpathSync(mkdtempSync(path.join(tmpdir(), 'kk-studio-report-root-')))
   const reportRoot = path.join(temporaryRoot, 'reports')
   const externalRoot = path.join(temporaryRoot, 'external')
   const sentinel = path.join(externalRoot, 'sentinel.txt')
@@ -242,7 +243,12 @@ test('regression CLI rejects an existing latest-regression symlink without touch
   }
 })
 
-test('regression CLI normalizes a dedicated report root before publishing latest', () => {
+test('regression CLI normalizes a dedicated report root under an aliased temp root before publishing latest', (t) => {
+  const sandbox = realpathSync(mkdtempSync(path.join(tmpdir(), 'kk-studio-regression-alias-')))
+  t.after(() => rmSync(sandbox, { recursive: true, force: true }))
+  const alias = path.join(sandbox, 'alias')
+  mkdirSync(path.join(sandbox, 'real'))
+  symlinkSync('real', alias, 'dir')
   // A lexical .. segment is harmless only after normalization; publication
   // must land below the normalized temp directory, not beside it.
   const targetClass = TARGET_CLASSES[0]
@@ -258,7 +264,7 @@ test('regression CLI normalizes a dedicated report root before publishing latest
       true,
     )
     assert.equal(existsSync(path.join(root, 'latest-regression')), false)
-  })
+  }, alias)
 })
 
 test('regression fixture rejects unusable python3 before Maven', () => {
