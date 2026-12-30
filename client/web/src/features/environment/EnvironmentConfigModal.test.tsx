@@ -479,6 +479,43 @@ describe('EnvironmentConfigModal', () => {
     } } })
   })
 
+  it.each([false, true])('keeps original key removals after refreshing a recreated MCP server (incoming key: %s)', async (added) => {
+    const user = userEvent.setup()
+    const local = mcpServer({ type: 'stdio', command: 'node', args: [] })
+    function config(secretConfigured: Record<string, boolean>) {
+      return { ...card.daemonConfig, mcpServers: { local: { ...local, secretConfigured } } }
+    }
+    const update = vi.mocked(environmentService.updateEnvironment)
+    update.mockRejectedValueOnce(new ApiError('conflict', 409, 'version_conflict'))
+    vi.mocked(environmentService.getEnvironment).mockResolvedValue({
+      ...card, version: '9', note: 'remote', daemonConfig: config({ 'env.ORIGINAL': true, ...(added && { 'env.NEW': true }) }),
+    })
+    open({ ...card, daemonConfig: config({ 'env.ORIGINAL': true }) })
+    await user.click(screen.getByRole('button', { name: '删除 local' }))
+    await user.click(screen.getByRole('button', { name: '添加 MCP 服务器' }))
+    await user.type(screen.getByRole('textbox', { name: '名称' }), 'local')
+    await user.type(screen.getByRole('textbox', { name: '启动命令' }), 'node')
+    const confirm = () => user.click(within(screen.getByRole('alertdialog', { name: '保存 MCP 更改？' }))
+      .getByRole('button', { name: '保存配置' }))
+    const patch = { local: { env: { ORIGINAL: { operation: 'CLEAR' } } } }
+    await user.click(saveButton())
+    await confirm()
+    await user.click(await screen.findByRole('button', { name: '刷新' }))
+    expect(update.mock.calls[0]![1].mcpSecretPatch).toEqual(patch)
+    expect(screen.queryByDisplayValue('ORIGINAL')).toBeNull()
+    if (added) {
+      expect(screen.getByDisplayValue('NEW')).toHaveAttribute('readonly')
+      expect(saveButton()).toBeDisabled()
+      await user.click(screen.getByRole('checkbox', { name: /已核对.*MCP 服务器 local/ }))
+    }
+    await user.click(saveButton())
+    expect(update).toHaveBeenCalledTimes(1)
+    await confirm()
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(2))
+    expect(update.mock.calls[1]![1]).toMatchObject({ expectedVersion: '9', note: 'remote' })
+    expect(update.mock.calls[1]![1].mcpSecretPatch).toEqual(patch)
+  })
+
   it('warns about incoming saved keys when the draft removes the entire MCP server', async () => {
     const user = userEvent.setup()
     const local = mcpServer({ type: 'stdio', command: 'node', args: [] })

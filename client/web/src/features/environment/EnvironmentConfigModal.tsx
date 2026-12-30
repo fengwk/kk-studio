@@ -219,9 +219,10 @@ export function EnvironmentConfigModal({
         const label = latest?.savedKeys.length && draft?.type !== latest.type
           ? t('ai.environment.mcp.reviewRemovedKeys', { server: serverLabel, count: latest.savedKeys.length })
           : serverLabel
-        const row = merge(label, previous.get(name), draft, latest)
+        const original = previous.get(name)
+        const row = merge(label, original, draft, latest)
         if (!row) return []
-        const server = row === latest ? row : refreshServerCredentials(row, latest)
+        const server = row === latest ? row : refreshServerCredentials(original, row, latest)
         return [{ ...server, uid }]
       })
       setServers({ mcp })

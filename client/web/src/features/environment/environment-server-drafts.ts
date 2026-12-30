@@ -32,9 +32,10 @@ export type ServerDrafts = ReturnType<typeof serverDrafts>
 type ServerDraft = ReturnType<typeof mcpDraft>
 
 /** Rebase write-only fields by key, not by row position. Missing saved rows are explicit removals. */
-export function refreshServerCredentials(draft: ServerDraft, latest?: ServerDraft): ServerDraft {
+export function refreshServerCredentials(previous: ServerDraft | undefined, draft: ServerDraft, latest?: ServerDraft): ServerDraft {
   const identity = (row: Pick<Credential, 'kind' | 'key'>) => `${row.kind}.${row.key.trim()}`
-  const saved = new Set(draft.savedKeys.map(identity))
+  // Recreating a server with the same name drops its savedKeys, not the intent to clear them.
+  const saved = new Set(previous?.savedKeys.map(identity))
   const local = new Map(draft.credentials.map(row => [identity(row), row]))
   const credentials: Credential[] = []
   for (const row of latest?.credentials ?? []) {
