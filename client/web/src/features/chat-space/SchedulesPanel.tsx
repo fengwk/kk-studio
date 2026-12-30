@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useState } from 'react'
 import { Plus } from 'lucide-react'
 import { skipToken, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createUuid } from '@/shared/lib/uuid'
@@ -35,20 +35,27 @@ const hasIsoControl = (text: string) => Array.from(text).some(char => {
   return code <= 0x1f || (code >= 0x7f && code <= 0x9f)
 })
 
-export function SchedulesPanel({ writable, spaceId, userId, tree, collapsed, drawerOpen, onOpenThread }: {
+export type ScheduleEdit = { editing?: Pick<Schedule, 'id' | 'version'>; draft: Draft }
+
+export function SchedulesPanel({ writable, spaceId, userId, tree, collapsed, drawerOpen, onOpenThread, initialEdit, onEditChange }: {
+  initialEdit?: ScheduleEdit
+  onEditChange?: (edit: ScheduleEdit | undefined) => void
   writable: boolean; spaceId: string; userId: string; tree: ChatSpaceTreeDTO; collapsed: boolean; drawerOpen: boolean
   onOpenThread: (threadId: string) => void
 }) {
   const { t } = useI18n()
   const client = useQueryClient()
-  const [editing, setEditing] = useState<Schedule>()
-  const [draft, setDraft] = useState<Draft>()
+  const [editing, setEditing] = useState<ScheduleEdit['editing']>(initialEdit?.editing)
+  const [draft, setDraft] = useState<Draft | undefined>(initialEdit?.draft)
   const [frozenCreation, setFrozenCreation] = useState<{ body: Draft; key: string }>()
   // The sidebar unmounts inactive tabs; keep unconfirmed runs in the space's query client.
   const pendingRunsKey = [...chatSpaceKeys.space(spaceId), 'pending-schedule-runs', userId]
   const { data: pendingRuns } = useQuery<Map<string, string>>({ queryKey: pendingRunsKey, queryFn: skipToken, gcTime: Infinity })
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  useLayoutEffect(() => {
+    onEditChange?.(draft && !busy && !frozenCreation ? { editing, draft } : undefined)
+  }, [busy, draft, editing, frozenCreation, onEditChange])
   const schedules = useQuery({ queryKey: chatSpaceKeys.schedules(spaceId),
     queryFn: dropDataOnRejection(signal => listChatSpaceSchedules(spaceId, signal)) })
   const { data, dataUpdatedAt, errorUpdatedAt, fetchStatus, refetch } = schedules
@@ -111,7 +118,7 @@ export function SchedulesPanel({ writable, spaceId, userId, tree, collapsed, dra
     setEditing(undefined); setError('')
     setDraft({ title: '', message: '', enabled: true, trigger: repeatTrigger('DAILY'), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', agentId: '', target: { type: 'NEW_SESSION', environmentId: '', workspaceMode: 'MANAGED' } })
   }
-  const beginEdit = (item: Schedule) => { setEditing(item); setError(''); setDraft({ title: item.title, message: item.message, enabled: item.enabled, trigger: item.trigger, timeZone: item.timeZone, agentId: item.agentId, target: item.target }) }
+  const beginEdit = (item: Schedule) => { setEditing({ id: item.id, version: item.version }); setError(''); setDraft({ title: item.title, message: item.message, enabled: item.enabled, trigger: item.trigger, timeZone: item.timeZone, agentId: item.agentId, target: item.target }) }
   async function refresh() { await client.invalidateQueries({ queryKey: chatSpaceKeys.schedules(spaceId) }) }
   async function showRequestError(failure: unknown, isEditing = false) {
     if (isConflictError(failure)) {

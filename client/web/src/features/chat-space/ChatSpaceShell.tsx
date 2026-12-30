@@ -24,7 +24,7 @@ import { indexRows, type TreeDrop, type TreeRow } from './resource-tree'
 import { adaptChatSpaceTree } from './chat-space-tree'
 import { SpaceMenu } from './SpaceMenu'
 import { SpaceMembersDialog } from './SpaceMembersDialog'
-import { SchedulesPanel } from './SchedulesPanel'
+import { SchedulesPanel, type ScheduleEdit } from './SchedulesPanel'
 import { useChatSpaceRealtime } from './useChatSpaceRealtime'
 import { useApplicationEventConnectionState } from '@/platform/app-events'
 import { useChatSpacePanes } from './useChatSpacePanes'
@@ -60,6 +60,11 @@ export type ChatSpaceShellProps = {
 }
 
 export function ChatSpaceShell(props: ChatSpaceShellProps) {
+  return <ScopedChatSpaceShell key={JSON.stringify([props.userId, props.space.id])} {...props} />
+}
+
+function ScopedChatSpaceShell(props: ChatSpaceShellProps) {
+  const [edit, setEdit] = useState<ScheduleEdit>()
   const { t } = useI18n()
   const [denied, setDenied] = useState(false)
   const { onAccessLost } = props
@@ -70,7 +75,8 @@ export function ChatSpaceShell(props: ChatSpaceShellProps) {
   const tree = useQuery(chatSpaceTreeQuery(id))
   const notFound = isNotFoundError(tree.error)
   useEffect(() => { if (notFound) reject() }, [notFound, reject])
-  if (denied || notFound || !tree.data) {
+  if (edit && (denied || notFound || props.space.archivedAt != null)) setEdit(undefined)
+  if (denied || notFound || !tree.data || realtime.snapshotRecoveryFailed) {
     const unavailable = denied || tree.isError
     const connectionMessage = !unavailable && connection.status === 'backoff'
       ? 'chatSpace.realtime.reconnecting'
@@ -91,7 +97,7 @@ export function ChatSpaceShell(props: ChatSpaceShellProps) {
     return <StateBlock title={t(title)} tone={unavailable || recoveryFailed ? 'danger' : undefined} action={retry} />
   }
   return <Activity mode={props.verifyingAccess ? 'hidden' : 'visible'}>
-    <ChatSpaceBody key={props.space.id} {...props} tree={tree.data} realtime={realtime} />
+    <ChatSpaceBody edit={edit} setEdit={setEdit} {...props} tree={tree.data} realtime={realtime} />
   </Activity>
 }
 
@@ -111,8 +117,8 @@ function isNarrowViewport() {
     || window.innerWidth <= 640
 }
 
-function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goToSettings, renderers, account, status: Status, environments: Environments,
-  closeView, wrapPanes, link, initialIdePane, openCreateSpace, refreshSpaces, onAccessLost }: ChatSpaceShellProps & { tree: ChatSpaceTreeDTO; realtime: ReturnType<typeof useChatSpaceRealtime> }) {
+function ChatSpaceBody({ edit, setEdit, userId, space, spaces, tree, realtime, selectSpace, goToSettings, renderers, account, status: Status, environments: Environments,
+  closeView, wrapPanes, link, initialIdePane, openCreateSpace, refreshSpaces, onAccessLost }: ChatSpaceShellProps & { edit?: ScheduleEdit; setEdit: (edit?: ScheduleEdit) => void; tree: ChatSpaceTreeDTO; realtime: ReturnType<typeof useChatSpaceRealtime> }) {
   const { t } = useI18n()
   const query = useQueryClient()
   const navigate = useNavigate()
@@ -122,7 +128,8 @@ function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goT
   const [stored] = useState(() => loadSidebar(key))
   const [expanded, expand] = useState(() => new Set(stored.expanded ?? roots.map(row => row.id)))
   const [collapsed, setCollapsed] = useState(false)
-  const [tab, setTab] = useState<SidebarTab>('directory')
+  const [tab, setTab] = useState<SidebarTab>(edit ? 'schedules' : 'directory')
+  useLayoutEffect(() => { if (tab !== 'schedules') setEdit(undefined) }, [setEdit, tab])
   const [drawer, setDrawer] = useState(false)
   const [members, setMembers] = useState(false)
   const [selectedId, setSelectedId] = useState('')
@@ -396,16 +403,11 @@ function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goT
           rename={row => setRenaming(row)} remove={remove} removeDisabled={row => row.kind === 'session' && isSessionMergeLocked(row.id)} move={move} reportDrag={report} />,
         status: <Status spaces={spaces} onOpenThread={openStatusThread} />,
         environments: <Environments writable={writable} spaceId={space.id} userId={userId} open={open} />,
-        schedules: <SchedulesPanel writable={writable} spaceId={space.id} userId={userId} tree={tree} collapsed={collapsed} drawerOpen={drawer}
+        schedules: <SchedulesPanel initialEdit={edit} onEditChange={setEdit} writable={writable} spaceId={space.id} userId={userId} tree={tree} collapsed={collapsed} drawerOpen={drawer}
           onOpenThread={threadId => openStatusThread(space.id, threadId)} />,
       }}
       account={() => account(panes.hasUnsentContent)} goToSettings={goToSettings} />
-    <main className="chat-space-main" data-recovery-failed={realtime.snapshotRecoveryFailed || undefined} inert={drawer || undefined}>
-      {realtime.snapshotRecoveryFailed && <div className="chat-space-realtime-warning" role="alert">
-        <span>{t('chatSpace.realtime.snapshotRecoveryFailed')}</span>
-        <Button variant="secondary" size="compact" loading={realtime.snapshotRecoveryLoading}
-          onClick={realtime.retrySnapshotRecovery}>{t('chatSpace.realtime.retrySnapshot')}</Button>
-      </div>}
+    <main className="chat-space-main" inert={drawer || undefined}>
       {wrapPanes(<PaneLayout {...panes.layoutProps} activeHeaderLeading={!fullscreen && <div className="chat-space-mobile-bar">
         <IconButton ref={narrowTrigger} className="chat-space-touch" label={t('chatSpace.expandSidebar')} onClick={() => setDrawer(true)}><PanelLeftOpen /></IconButton>
       </div>} />, panes.removeView)}

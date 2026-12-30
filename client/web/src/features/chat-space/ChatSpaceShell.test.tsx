@@ -62,8 +62,8 @@ function setup(fetchImpl: typeof fetch = vi.fn(async () => json(tree)), search =
     </div>,
     vscode: ({ target }) => <div data-testid={`vscode-${target.viewId}`}>VS Code view</div>,
   }
-  const shell = (current: ChatSpaceDTO) => <QueryClientProvider client={query}><ApplicationEventProvider channelFactory={sockets.factory}><MemoryRouter>
-    <ChatSpaceShell userId={id(1)} space={current} spaces={spaces} selectSpace={selectSpace}
+  const shell = (current: ChatSpaceDTO, userId = id(1)) => <QueryClientProvider client={query}><ApplicationEventProvider channelFactory={sockets.factory}><MemoryRouter>
+    <ChatSpaceShell userId={userId} space={current} spaces={spaces} selectSpace={selectSpace}
       goToSettings={vi.fn()} renderers={renderers} account={() => null} status={() => null} closeView={async () => true}
       environments={({ open }) => <>
         <button type="button" onClick={() => open({ kind: 'vscode', environmentId: id(40), viewId: clientId(41) })}>Open VS Code</button>
@@ -73,7 +73,7 @@ function setup(fetchImpl: typeof fetch = vi.fn(async () => json(tree)), search =
       wrapPanes={content => content} link={{ search, consume }} />
   </MemoryRouter></ApplicationEventProvider></QueryClientProvider>
   const { rerender } = render(shell(space))
-  const updateSpace = (current: ChatSpaceDTO) => rerender(shell(current))
+  const updateSpace = (current: ChatSpaceDTO, userId?: string) => rerender(shell(current, userId))
   const socket = sockets.latest!
   act(() => {
     socket.open()
@@ -141,6 +141,50 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     updateSpace(space)
     expect(screen.queryByRole(role)).toBeNull()
     expect(folder.draggable).toBe(true)
+  })
+
+  it.each(['retry', 'account', 'space', '401', '403', '404'])('isolates unsaved schedule edits during snapshot failure: %s', async scenario => {
+    const writes = vi.fn()
+    const { sockets, query, updateSpace } = setup(async (input, init) => {
+      if (init?.method && init.method !== 'GET') writes()
+      const url = String(input)
+      if (url.endsWith('/tree')) return json({}, Number(scenario) || 503)
+      if (url.endsWith('/schedules')) return json([{ id: id(77), title: 'Daily', message: 'Original', ownerUserId: id(1), enabled: false,
+        trigger: { type: 'REPEAT', frequency: 'DAILY', time: '09:00' }, timeZone: 'UTC', target: { type: 'NEW_SESSION', cwd: '/' } }])
+      return json([])
+    })
+    fireEvent.click(await screen.findByRole('tab', { name: 'Schedules' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit schedule' }))
+    fireEvent.change(screen.getByDisplayValue('Daily'), { target: { value: 'Unsubmitted' } })
+    const socket = sockets.latest!
+    const resource = { kind: 'chat-space-tree', id: spaceId } as const
+    act(() => socket.emitServer({ type: 'snapshot-ref', resource, subscriptionId: subscriptionId(socket) }))
+    await waitFor(() => expect(query.getQueryData(chatSpaceKeys.tree(spaceId))).toBeUndefined())
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(screen.queryByRole('tab', { name: 'Schedules' })).toBeNull()
+    if (Number(scenario)) {
+      expect(await screen.findByText('Resource unavailable')).toBeVisible()
+      await act(async () => { query.setQueryData(chatSpaceKeys.tree(spaceId), tree) })
+      expect(screen.getByText('Resource unavailable')).toBeVisible()
+      expect(screen.queryByRole('button', { name: 'Retry loading' })).toBeNull()
+    } else {
+      if (scenario === 'retry') fireEvent.click(await screen.findByRole('button', { name: 'Retry loading' }))
+      else if (scenario === 'space') updateSpace({ ...space, id: id(3) })
+      else updateSpace(space, id(9))
+      updateSpace(space)
+      const scope = { resource, subscriptionId: subscriptionId(socket) }
+      act(() => {
+        socket.emitServer({ type: 'subscribed', ...scope })
+        socket.emitServer({ type: 'event', name: 'snapshot', ...scope, data: tree })
+      })
+      if (scenario === 'retry') expect(await screen.findByDisplayValue('Unsubmitted')).toBeVisible()
+      else {
+        fireEvent.click(await screen.findByRole('tab', { name: 'Schedules' }))
+        await screen.findByRole('button', { name: 'Edit schedule' })
+      }
+    }
+    if (scenario !== 'retry') expect(screen.queryByDisplayValue('Unsubmitted')).toBeNull()
+    expect(writes).not.toHaveBeenCalled()
   })
 
   it('closes schedule editing on archive and keeps history accessible', async () => {
