@@ -35,7 +35,10 @@ func validDigest(value string) bool {
 
 func (a asset) valid() bool {
 	if a.Version == "" {
-		return a.URL == "" && a.SHA256 == "" && a.Entry == "" && a.Format == "" && a.Runtime == "" && len(a.Args) == 0
+		return a.URL == "" && a.SHA256 == "" && a.Entry == "" && a.Format == "" && a.Runtime == "" && a.TSServerPath == "" && len(a.Args) == 0
+	}
+	if a.TSServerPath != "" && (!archivePath(a.TSServerPath) || a.Runtime != "kk-node") {
+		return false
 	}
 	u, err := url.Parse(a.URL)
 	return err == nil && u.Host != "" && u.User == nil && u.Scheme == "https" && validDigest(a.SHA256) && archivePath(a.Entry) && (a.Format == "zip" || a.Format == "tar.gz")
@@ -75,6 +78,15 @@ func (c *localCatalog) resolve(ctx context.Context, e *localEntry) (ServerInfo, 
 				command, info.Reason = e.managedCommand(ctx, c.packageDir(e), true)
 				if info.Reason == "" {
 					s.Command = command
+					if e.asset.Runtime == "kk-node" {
+						if s.Env == nil {
+							s.Env = make(map[string]string)
+						}
+						s.Env["NODE_OPTIONS"], s.Env["NODE_PATH"] = "", ""
+					}
+					if e.asset.TSServerPath != "" {
+						s.tsserverPath = e.asset.tsserverPath(c.packageDir(e))
+					}
 					info.Status = available
 				}
 			} else {
@@ -135,6 +147,10 @@ func (e *localEntry) hasTools() bool {
 	return true
 }
 
+func (a asset) tsserverPath(dir string) string {
+	return filepath.Join(dir, "payload", filepath.FromSlash(a.TSServerPath))
+}
+
 func (e *localEntry) managedCommand(ctx context.Context, dir string, verify bool) ([]string, string) {
 	payload := filepath.Join(dir, "payload")
 	if err := directory(payload); err != nil {
@@ -162,6 +178,12 @@ func (e *localEntry) managedCommand(ctx context.Context, dir string, verify bool
 	}
 	if !e.hasTools() {
 		return nil, "RUNTIME_MISSING"
+	}
+	if e.asset.TSServerPath != "" {
+		stat, err := os.Lstat(e.asset.tsserverPath(dir))
+		if err != nil || !stat.Mode().IsRegular() {
+			return nil, "ENTRY_INVALID"
+		}
 	}
 	command := []string{entry}
 	if e.asset.Runtime != "" {

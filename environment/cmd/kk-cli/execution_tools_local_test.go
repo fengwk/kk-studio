@@ -243,7 +243,15 @@ printf '{"type":"ended","streamEpoch":"%%s","seq":2,"outcome":{"kind":"completed
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(diagnostics) != "kk-cli: LSP server 'gopls' is unavailable: NO_INSTALL_PLAN\n" {
+	status, found, err := servers.StatusForPath(ctx, "main.go")
+	if err != nil || !found || status.ID != "gopls" {
+		t.Fatalf("gopls inventory: %+v %v", status, err)
+	}
+	wantDiagnostic := "kk-cli: LSP server 'gopls' is not installed. Run kk-cli lsp install gopls\n"
+	if status.Reason == "RUNTIME_MISSING" {
+		wantDiagnostic = "kk-cli: LSP server 'gopls' is unavailable: RUNTIME_MISSING\n"
+	}
+	if string(diagnostics) != wantDiagnostic {
 		t.Fatalf("Local LSP diagnostic = %q", diagnostics)
 	}
 	stdout, err := os.ReadFile(outputFile)
