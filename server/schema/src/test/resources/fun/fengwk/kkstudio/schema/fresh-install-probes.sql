@@ -53,7 +53,8 @@ values ('worker slot is unique', $$insert into snowflake_id_worker(worker_id) va
 values ('only non-business references and the worker token retain UUID types',
     (select array_agg(table_name || '.' || column_name order by table_name collate "C", column_name collate "C") = array[
         'chat_space_delegation.command_key', 'chat_space_merge.idempotency_key',
-        'chat_space_schedule_creation.request_key', 'cluster_node.id', 'durable_work.lease_token',
+        'chat_space_schedule_creation.request_key', 'chat_space_trash_confirmation.token',
+        'cluster_node.id', 'durable_work.lease_token',
         'environment_connection.cluster_node_id', 'environment_connection.daemon_instance_id',
         'environment_connection.lease_token', 'environment_connection.route_generation',
         'harness_env_operation_exit.receipt_daemon_instance_id', 'harness_env_operation_exit.request_key',
