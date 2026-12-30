@@ -249,7 +249,7 @@ class StorageUploadCleanupLeaseIntegrationTest extends PostgresSpringTestSupport
         values (?, ?, 'row', 'text/plain', 1, repeat('a', 64), ?, ?, ?, ?)
         """,
         id,
-        nextId(),
+        TestIds.nextId(),
         Timestamp.from(createdAt),
         requestedAt == null ? null : Timestamp.from(requestedAt),
         leaseToken,

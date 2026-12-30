@@ -7,6 +7,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.id.IdGenerator;
+import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.ArchiveSource;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Binding;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Reference;
@@ -14,15 +15,19 @@ import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Registration;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Snapshot;
 
 import java.util.Objects;
+import java.util.UUID;
 
 /** Internal ports for Temp receipts. No browser endpoint, Blob hold, or object-store writes. */
 @Service
 public class TempUploadReceiptService {
   private final TempUploadReceiptRepository receipts;
 
+  private final UUID deploymentId;
   private final IdGenerator ids;
 
-  public TempUploadReceiptService(TempUploadReceiptRepository receipts, IdGenerator ids) {
+  public TempUploadReceiptService(
+      TempUploadReceiptRepository receipts, StudioNoiseKeys identity, IdGenerator ids) {
+    this.deploymentId = identity.deploymentId();
     this.receipts = receipts;
     this.ids = ids;
   }
@@ -70,7 +75,11 @@ public class TempUploadReceiptService {
     if (!receipts.markConsumed(receiptId, sessionId, rootThreadId)) {
       throw unavailable();
     }
-    return receipt.registration().reference();
+    return reference(receipt.registration());
+  }
+
+  public Reference reference(Registration registration) {
+    return registration.reference(deploymentId);
   }
 
   /** Reads publication facts once with the database's active flag at statement time. */
@@ -82,7 +91,7 @@ public class TempUploadReceiptService {
   /** Checks the database validity marker from the already-authorized snapshot. */
   public Reference activeReference(Snapshot snapshot) {
     requireActive(snapshot);
-    return snapshot.receipt().registration().reference();
+    return reference(snapshot.receipt().registration());
   }
 
   /** Checks active and consumed Session facts on the same snapshot used for read authorization. */
@@ -109,12 +118,12 @@ public class TempUploadReceiptService {
         sessionId);
   }
 
-  private static ArchiveSource requireArchivedSource(TempUploadReceipt receipt, Long sessionId) {
+  private ArchiveSource requireArchivedSource(TempUploadReceipt receipt, Long sessionId) {
     if (!sessionId.equals(receipt.consumedBySessionId())) {
       throw DomainException.forbidden(
           "TEMP_ARCHIVE_SCOPE", "Temp attachment does not belong to this Session");
     }
-    return new ArchiveSource(receipt.registration().reference(), receipt.consumedByThreadId());
+    return new ArchiveSource(reference(receipt.registration()), receipt.consumedByThreadId());
   }
 
   private static DomainException unavailable() {
