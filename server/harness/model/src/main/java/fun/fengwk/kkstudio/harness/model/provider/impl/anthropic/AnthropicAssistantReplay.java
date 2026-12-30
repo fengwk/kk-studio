@@ -310,7 +310,7 @@ final class AnthropicAssistantReplay {
           ProviderErrorKind.INVALID_REQUEST,
           "replay payload thinking does not match durable content");
     }
-    if (!durable.redacted().isEmpty() && !payload.redacted().equals(durable.redacted())) {
+    if (!payload.redacted().equals(durable.redacted())) {
       throw new ProviderException(
           ProviderErrorKind.INVALID_REQUEST,
           "replay payload redacted thinking does not match durable content");

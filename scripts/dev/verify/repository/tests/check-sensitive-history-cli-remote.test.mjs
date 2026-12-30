@@ -9,6 +9,7 @@ import test from 'node:test'
 import * as history from '../check-sensitive-history.mjs'
 import {
   HISTORY_SCANNER,
+  auditorGit,
   git,
   initRepository,
   runCli,
@@ -97,6 +98,50 @@ test('test intent: --baseline gates only findings published after the previous r
     assert.equal(fresh.status, 1)
     assert.ok(fresh.stdout.includes('high_confidence_findings_after_baseline=1\n'))
     assert.ok(!(fresh.stdout + fresh.stderr).includes(sampleToken()))
+  })
+})
+
+test('baseline does not exempt new ref names that point to the released commit', () => {
+  withTempDir((directory) => {
+    initRepository(directory)
+    writeAndCommit(directory, { 'clean.txt': 'clean\n' }, 'release')
+    git(directory, 'tag', 'v1')
+    git(directory, 'branch', `fixture-${sampleToken()}`, 'v1')
+    git(directory, 'tag', `fixture-${sampleToken()}`, 'v1')
+
+    const jsonPath = path.join(directory, '.git', 'report.json')
+    const result = runCli(directory, '--fail-on-high', '--baseline', 'v1', '--json', jsonPath)
+    assert.equal(result.status, 1)
+    assert.ok(result.stdout.includes('high_confidence_findings_after_baseline=2\n'))
+    const report = readFileSync(jsonPath, 'utf8')
+    const rows = JSON.parse(report).history.findings
+    assert.equal(rows.length, 2)
+    assert.ok(rows.every((row) => row.path === '<ref-name>' && row.rule === 'aws-access-key'))
+    assert.equal(new Set(rows.map((row) => row.object)).size, 2)
+    assert.ok(![report, result.stdout, result.stderr].some((output) => output.includes(sampleToken())))
+  })
+})
+
+test('baseline only exempts object findings, not names of files removed before the release', () => {
+  withTempDir((directory) => {
+    initRepository(directory)
+    const file = `${sampleToken()}.txt`
+    writeAndCommit(directory, { [file]: 'clean\n' }, 'add file')
+    git(directory, 'rm', '--', file)
+    auditorGit(directory, 'commit', '-m', 'remove file')
+    git(directory, 'tag', 'v1')
+
+    const jsonPath = path.join(directory, '.git', 'report.json')
+    const result = runCli(directory, '--fail-on-high', '--baseline', 'v1', '--json', jsonPath)
+    assert.equal(result.status, 1)
+    assert.ok(result.stdout.includes('high_confidence_findings_after_baseline=1\n'))
+    const report = readFileSync(jsonPath, 'utf8')
+    const { history, worktree } = JSON.parse(report)
+    assert.deepEqual(history.findings.map(({ rule, path }) => [rule, path]), [
+      ['aws-access-key', '<redacted:aws-access-key>.txt'],
+    ])
+    assert.deepEqual(worktree.findings, [])
+    assert.ok(![report, result.stdout, result.stderr].some((output) => output.includes(sampleToken())))
   })
 })
 

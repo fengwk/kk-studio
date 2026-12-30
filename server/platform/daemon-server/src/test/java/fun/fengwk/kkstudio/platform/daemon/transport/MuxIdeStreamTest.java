@@ -20,6 +20,7 @@ import java.io.EOFException;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 @Timeout(value = 15, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
@@ -33,8 +34,10 @@ class MuxIdeStreamTest {
     // OPEN_ACK.
     var identity = new DaemonConnectionIdentity(new EnvironmentId(9136L), "daemon-1");
     try (var pair = MuxTestPair.open();
+        var timers = Executors.newSingleThreadScheduledExecutor();
         var exchange =
-            new DaemonMuxIdeStreams(identity, pair.client(), "ide"::equals).open(request())) {
+            new DaemonMuxIdeStreams(identity, pair.client(), timers, "ide"::equals)
+                .open(request())) {
       var peer = pair.peer().accept();
       assertEquals("ide-http", peer.name());
       assertEquals(request(), IdeStreamOpen.parseFrom(peer.parameters()));

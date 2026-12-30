@@ -30,8 +30,7 @@ final class TurnPathValidator {
   private Entry openTurnStart;
   private Entry openCompactionStart;
   private CompactionMode openCompactionMode;
-  private boolean compactionSummarySeen;
-  private boolean nativeCompactionResultSeen;
+  private EntryType compactionResult;
   private TurnStartReason openReason;
   private boolean pendingNotificationInput;
   private boolean inputSeen;
@@ -126,8 +125,7 @@ final class TurnPathValidator {
     }
     openCompactionStart = entry;
     openCompactionMode = start.compaction().mode();
-    compactionSummarySeen = false;
-    nativeCompactionResultSeen = false;
+    compactionResult = null;
   }
 
   private void visitInsideCompaction(EntryPayload payload) {
@@ -136,31 +134,19 @@ final class TurnPathValidator {
         throw new IllegalArgumentException(
             "native compaction coordination must not contain a COMPACTION summary");
       }
-      visitCompactionSpanResult();
-      compactionSummarySeen = true;
-      return;
-    }
-    if (payload instanceof NativeCompactionPayload) {
+    } else if (payload instanceof NativeCompactionPayload) {
       if (openCompactionMode != CompactionMode.NATIVE) {
         throw new IllegalArgumentException(
             "summary compaction coordination must not contain a NATIVE_COMPACTION result");
       }
-      visitCompactionSpanResult();
-      nativeCompactionResultSeen = true;
-      return;
+    } else if (!(payload instanceof AssistantErrorPayload)) {
+      throw new IllegalArgumentException(
+          payload.type() + " entry must not appear inside an open COMPACTION_START");
     }
-    if (payload instanceof AssistantErrorPayload) {
-      visitCompactionSpanResult();
-      return;
-    }
-    throw new IllegalArgumentException(
-        payload.type() + " entry must not appear inside an open COMPACTION_START");
-  }
-
-  private void visitCompactionSpanResult() {
-    if (compactionSummarySeen || nativeCompactionResultSeen) {
+    if (compactionResult != null) {
       throw new IllegalArgumentException("compaction result must not repeat");
     }
+    compactionResult = payload.type();
   }
 
   private void closeCompaction(CompactionEndPayload end) {
@@ -170,11 +156,11 @@ final class TurnPathValidator {
           "COMPACTION_END must reference its open COMPACTION_START entry id");
     }
     if (end.outcome() == TurnEndOutcome.COMPLETED) {
-      boolean resultPresent =
+      EntryType expectedResult =
           openCompactionMode == CompactionMode.NATIVE
-              ? nativeCompactionResultSeen
-              : compactionSummarySeen;
-      if (!resultPresent) {
+              ? EntryType.NATIVE_COMPACTION
+              : EntryType.COMPACTION;
+      if (compactionResult != expectedResult) {
         throw new IllegalArgumentException(
             "completed compaction coordination requires a matching result entry");
       }

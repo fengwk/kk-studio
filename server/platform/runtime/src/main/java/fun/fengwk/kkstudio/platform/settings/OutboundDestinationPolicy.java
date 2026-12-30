@@ -102,8 +102,7 @@ public final class OutboundDestinationPolicy {
       throw new IllegalArgumentException("Invalid destination host");
     }
     if (value.indexOf(':') >= 0) {
-      parseAddress(value);
-      return value.toLowerCase(Locale.ROOT);
+      return parseAddress(value).getHostAddress();
     }
     if (looksLikeIpv4(value)) {
       parseAddress(value);
@@ -162,7 +161,8 @@ public final class OutboundDestinationPolicy {
       }
     }
     try {
-      InetAddress parsed = InetAddress.getByName(text);
+      // Brackets force the JDK's IPv6 literal parser, never a hostname lookup.
+      InetAddress parsed = InetAddress.getByName("[" + text + "]");
       if (!(parsed instanceof Inet6Address)) {
         throw new IllegalArgumentException("Invalid IPv6 address");
       }

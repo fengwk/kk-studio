@@ -163,6 +163,7 @@ export async function runChatSpaceContractMatrix(ui) {
         },
       )
     },
+    { hostMock: true },
   )
 
   await run(
@@ -296,6 +297,7 @@ export async function runChatSpaceContractMatrix(ui) {
         },
       )
     },
+    { hostMock: true },
   )
 
   await run(
@@ -398,6 +400,7 @@ export async function runChatSpaceContractMatrix(ui) {
         },
       )
     },
+    { hostMock: true },
   )
 
   await run(
@@ -441,6 +444,7 @@ export async function runChatSpaceContractMatrix(ui) {
         },
       )
     },
+    { hostMock: true },
   )
 
   await run(
@@ -678,7 +682,7 @@ export async function runChatSpaceContractMatrix(ui) {
         if (originalViewport) await page.setViewportSize(originalViewport)
       }
     },
-    { requiresTools: true },
+    { requiresTools: true, hostMock: true },
   )
 
   await run(
@@ -806,6 +810,7 @@ export async function runChatSpaceContractMatrix(ui) {
         },
       )
     },
+    { hostMock: true },
   )
 
   await run(

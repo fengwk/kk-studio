@@ -129,7 +129,8 @@ class MuxAgentTurnCrossLanguageTest {
           var timers = Executors.newSingleThreadScheduledExecutor();
           var controlChannel =
               new DaemonMuxControlChannel(mux, capabilities, timers, false, mux::close);
-          EnvironmentAgentTurnStreams agentTurnStreams = open -> MuxAgentTurnStream.open(mux, open);
+          EnvironmentAgentTurnStreams agentTurnStreams =
+              open -> MuxAgentTurnStream.open(mux, open, timers);
           AtomicBoolean stopping = new AtomicBoolean();
           AtomicBoolean startReplyDropped = new AtomicBoolean();
           AtomicReference<String> startRequestId = new AtomicReference<>();

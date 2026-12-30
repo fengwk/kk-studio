@@ -43,7 +43,7 @@ class MiniMaxMavisCapabilityCacheTest {
 
   /** 验证在 5 分钟 TTL 窗口内，多次请求复用已有目录，不重复发起 fetchCatalog。 */
   @Test
-  void reusesCachedCatalogWithinTtl() {
+  void reusesCachedCatalogWithinTtl() throws InterruptedException {
     MavisCredential credential =
         new MavisCredential(TOKEN, MavisRegion.CN, BASE.plusSeconds(3600), CLIENT_UUID);
     MavisCapabilityCatalog catalog1 = new MavisCapabilityCatalog(Set.of("web_search"));
@@ -66,7 +66,7 @@ class MiniMaxMavisCapabilityCacheTest {
 
   /** 验证当时间超出 5 分钟 TTL 后，缓存失效并重新触发线上目录获取。 */
   @Test
-  void refetchesCatalogAfterTtlExpires() {
+  void refetchesCatalogAfterTtlExpires() throws InterruptedException {
     MavisCredential credential =
         new MavisCredential(TOKEN, MavisRegion.CN, BASE.plusSeconds(3600), CLIENT_UUID);
     MavisCapabilityCatalog catalog1 = new MavisCapabilityCatalog(Set.of("web_search"));
@@ -90,7 +90,7 @@ class MiniMaxMavisCapabilityCacheTest {
 
   /** 验证目录请求失败时不写缓存，后续调用会重试请求而不是缓存异常或空结果。 */
   @Test
-  void doesNotCacheFailedCatalogRequests() {
+  void doesNotCacheFailedCatalogRequests() throws InterruptedException {
     MavisCredential credential =
         new MavisCredential(TOKEN, MavisRegion.CN, BASE.plusSeconds(3600), CLIENT_UUID);
 
@@ -110,7 +110,7 @@ class MiniMaxMavisCapabilityCacheTest {
 
   /** 验证不同 region 按分桶独立缓存，相互之间不覆盖不串扰。 */
   @Test
-  void partitionsCacheByRegion() {
+  void partitionsCacheByRegion() throws InterruptedException {
     MavisCredential credentialCn =
         new MavisCredential(TOKEN, MavisRegion.CN, BASE.plusSeconds(3600), CLIENT_UUID);
     MavisCredential credentialEn =

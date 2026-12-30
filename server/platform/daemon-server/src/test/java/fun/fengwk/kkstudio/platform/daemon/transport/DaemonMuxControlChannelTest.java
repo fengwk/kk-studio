@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import fun.fengwk.kkstudio.mux.MuxException;
 import fun.fengwk.kkstudio.mux.MuxStream;
@@ -14,6 +16,8 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.ControlFraming;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolCodec;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Envelope;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Error;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ImageInputTier;
+import fun.fengwk.kkstudio.platform.daemon.protocol.Invoke;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnAnswer;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnControl;
 import fun.fengwk.kkstudio.platform.daemon.protocol.MessageType;
@@ -84,6 +88,30 @@ class DaemonMuxControlChannelTest {
     }
   }
 
+  @ParameterizedTest
+  @ValueSource(ints = {ControlFraming.PREFIX_BYTES, 0})
+  void acceptsLegalFramesAtTheOutboundMessageLimit(int bytesBelowLimit) throws Exception {
+    try (MuxTestPair pair = MuxTestPair.open();
+        var timers = new SignalingTimers(0)) {
+      ControlStreams streams = ControlStreams.open(pair, "capabilities");
+      DaemonMuxControlChannel channel =
+          new DaemonMuxControlChannel(
+              pair.client(), streams.local(), timers, false, pair.client()::close);
+      try {
+        int messageSize = ControlFraming.MAX_MESSAGE_BYTES - bytesBelowLimit;
+        Envelope frame = invokeOfSize(messageSize);
+        assertEquals(messageSize, frame.getSerializedSize());
+        assertEquals(DaemonOfferResult.ACCEPTED, channel.offer(frame));
+        channel.closeAfterFlush();
+        assertTrue(
+            frame.equals(readControlFrame(streams.peer().input())), "frame must arrive intact");
+        assertEquals(-1, streams.peer().input().read());
+      } finally {
+        channel.close();
+      }
+    }
+  }
+
   @Test
   void offerReturnsBusyAtTheExactPendingByteBoundary() throws Exception {
     // Four near-limit frames exceed Mux's 256 KiB stream window; the fourth write stays blocked.
@@ -109,14 +137,10 @@ class DaemonMuxControlChannelTest {
         }
         assertTrue(timers.writeScheduled.await(5, TimeUnit.SECONDS));
 
-        int additionalFramesBeforeBusy =
-            (ControlFraming.MAX_OUTBOUND_BYTES - frameSize) / frameSize;
-        assertTrue(
-            (long) (additionalFramesBeforeBusy + 1) * frameSize
-                <= ControlFraming.MAX_OUTBOUND_BYTES);
-        assertTrue(
-            (long) (additionalFramesBeforeBusy + 2) * frameSize
-                > ControlFraming.MAX_OUTBOUND_BYTES);
+        int budget = ControlFraming.MAX_OUTBOUND_BYTES + ControlFraming.PREFIX_BYTES;
+        int additionalFramesBeforeBusy = (budget - frameSize) / frameSize;
+        assertTrue((long) (additionalFramesBeforeBusy + 1) * frameSize <= budget);
+        assertTrue((long) (additionalFramesBeforeBusy + 2) * frameSize > budget);
         assertTrue(additionalFramesBeforeBusy < 256, "byte limit precedes the frame-count limit");
         for (int index = 0; index < additionalFramesBeforeBusy; index++) {
           assertEquals(DaemonOfferResult.ACCEPTED, channel.offer(frame));
@@ -161,6 +185,30 @@ class DaemonMuxControlChannelTest {
         .setEnvironmentId(9101L)
         .setError(Error.newBuilder().setMessage(message))
         .build();
+  }
+
+  private static Envelope invokeOfSize(int messageSize) {
+    Envelope.Builder envelope =
+        Envelope.newBuilder()
+            .setMessageType(MessageType.INVOKE)
+            .setEnvironmentId(9101L)
+            .setInvocationId("10000000-0000-4000-8000-000000000001")
+            .setInvoke(
+                Invoke.newBuilder()
+                    .setCapabilityId("file.write")
+                    .setTimeoutMillis(1000)
+                    .setMaxOutputBytes(1024)
+                    .setImageInputTier(ImageInputTier.P720));
+    // Both this sample and the target use four-byte varints for the nested lengths.
+    String prefix = "{\"path\":\"example.txt\",\"content\":\"";
+    String suffix = "\"}";
+    int sampleLength = 1 << 21;
+    envelope.getInvokeBuilder().setArgumentsJson(prefix + "a".repeat(sampleLength) + suffix);
+    int overhead = envelope.build().getSerializedSize() - sampleLength;
+    envelope
+        .getInvokeBuilder()
+        .setArgumentsJson(prefix + "a".repeat(messageSize - overhead) + suffix);
+    return envelope.build();
   }
 
   private static Envelope largeAnswerEnvelope(int answerLength) {

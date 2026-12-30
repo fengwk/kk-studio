@@ -167,6 +167,39 @@ class EnvironmentOwnerRoutesPostgresIntegrationTest extends PostgresSchemaSuppor
   }
 
   @Test
+  void daemonLeaseOutlivesMissingNodeRegistrationButNotHandoffOrExpiry() {
+    seedConnection(NODE_B, "READY", "{}", NOW.plusSeconds(60));
+    UUID daemon =
+        jdbcClient
+            .sql("select daemon_instance_id from environment_connection where environment_id = ?")
+            .param(ENV.value())
+            .query(UUID.class)
+            .single();
+    var routes = routes(NODE_A, SECRET);
+    assertTrue(routes.route(ENV).isEmpty());
+    assertTrue(routes.hasLiveLease(ENV, NODE_B, daemon));
+
+    jdbcClient
+        .sql("update environment_connection set cluster_node_id = ? where environment_id = ?")
+        .params(NODE_A, ENV.value())
+        .update();
+    assertFalse(routes.hasLiveLease(ENV, NODE_B, daemon));
+    assertTrue(routes.hasLiveLease(ENV, NODE_A, daemon));
+
+    jdbcClient
+        .sql(
+            """
+        update environment_connection
+        set last_seen_at = statement_timestamp() - interval '2 seconds',
+            lease_until = statement_timestamp() - interval '1 second'
+        where environment_id = ?
+        """)
+        .param(ENV.value())
+        .update();
+    assertFalse(routes.hasLiveLease(ENV, NODE_A, daemon));
+  }
+
+  @Test
   void remoteOwnerWithoutSharedSecretHasNoRoute() {
     seedConnection(NODE_B, "READY", "{}", NOW.plusSeconds(60));
     seedNode(NODE_B, NODE_B_URL, NOW.plusSeconds(60));

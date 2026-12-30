@@ -77,7 +77,7 @@ Server 验证视图绑定与环境访问权限，Daemon 代理到本机 code-ser
 
 Daemon 的启动等待为 60 秒，只持续到首个 `session`；启动请求的连接时限为 65 秒，不是进程的执行时限。授权的新启动窗口为 5 分钟，时钟偏差允许 10 秒。单次控制请求由调用方 context 限时，不限制已接受运行的寿命。
 
-运行中没有输出空闲超时，也没有总执行时限；等待两小时以上不会触发 Daemon 自动停止。收到唯一终止帧 `ended`，或桥接进程关闭 stdin 不再接收命令时，Daemon 开始 20 秒退出等待；本地回合调用进程监管终止时传入 15 秒的调用方超时和 1 秒宽限参数：POSIX 进程树先按 1 秒宽限温和停止再强杀，Windows 忽略宽限立即终止 Job（该次等待超时不影响已启动的后台清理）。桥接进程另有业务时限：仅等待后台任务时，连续两小时没有原生事件会结束等待。
+`agent-turn` 流从提交 OPEN 到收到 OPEN_ACK 的握手限时 10 秒，超时只重置该流。已建立的流在运行中没有输出空闲超时，也没有总执行时限；等待两小时以上不会触发 Daemon 自动停止。收到唯一终止帧 `ended`，或桥接进程关闭 stdin 不再接收命令时，Daemon 开始 20 秒退出等待；本地回合调用进程监管终止时传入 15 秒的调用方超时和 1 秒宽限参数：POSIX 进程树先按 1 秒宽限温和停止再强杀，Windows 忽略宽限立即终止 Job（该次等待超时不影响已启动的后台清理）。桥接进程另有业务时限：仅等待后台任务时，连续两小时没有原生事件会结束等待；等待用户审批期间暂停计时。
 
 日志保留窗口为 24 小时，存活运行不参与过期清理；按已有授权对账时，已持久化的记录优先于授权年龄判断。事件体的短时背压只影响记录交付，不是进程空闲时限。
 
@@ -89,7 +89,7 @@ bridge 输出帧支持 `session`、`text`、`thinking`、`tool`、`step`、`job`
 
 `ended` 是唯一终止帧。Daemon 自身的启动或监管失败也用 `ended` 和 `outcome{kind: "failed", code, message}` 表示。终止事实与退出证据分别保留。
 
-追加输入的 `steer` 将控制请求的 `request_id` 原样传为 bridge 的 `requestId`。停止单个后台任务使用 `stop_job{jobId}`，任务 ID 非空且不超过 256 字节；只有原生会话报告 `stopJob` 能力时才发送，否则返回 `UNSUPPORTED_CAPABILITY`。审批决定使用 `approve{approvalId, decision, reason}`，要求会话报告 `approve` 能力；审批 ID 非空且不超过 256 字节，原因不超过 4 KiB。它不登记控制回执，可以重复发送。断线后可用同一请求 ID 只查回执，避免重复投递。校验和重试限制见[本地运行控制](spec.md#本地运行控制)。
+追加输入的 `steer` 将控制请求的 `request_id` 原样传为 bridge 的 `requestId`。停止单个后台任务使用 `stop_job{jobId}`，任务 ID 非空且不超过 256 字节；只有原生会话报告 `stopJob` 能力时才发送，否则返回 `UNSUPPORTED_CAPABILITY`。审批决定要求会话报告 `approve` 能力。Daemon 将控制协议的 `approvalId` 放入 bridge 命令 `approve{requestId, decision, reason}` 的 `requestId`。审批 ID 非空且不超过 256 字节，原因不超过 4 KiB。审批不登记控制回执，重复发送已关闭的请求不会再次执行决定。只有 `answer` 和 `steer` 可以在断线后用原请求 ID 只查回执。校验和重试限制见[本地运行控制](spec.md#本地运行控制)。
 
 启动计划的用户输入不包含平台提醒或历史交接。平台提醒及交接文件引用单独放在 `freshSessionPrefix`，由 bridge 仅在新建原生会话时拼接；恢复成功的会话不消费此前缀。运行时探测的 `permissionMode` 可以为空，不把未知权限方式推断成任何默认模式。
 

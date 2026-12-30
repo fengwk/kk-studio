@@ -977,6 +977,11 @@ class PluginPersistencePostgresIntegrationTest {
         .params(PLUGIN)
         .update();
     assertFalse(credentials.ownsUnexpiredLease(claimed));
+    PluginCredentialRow expired = credentials.find(OWNER_1, PLUGIN).orElseThrow();
+    assertFalse(
+        credentials.finalizeFailure(
+            claimed, PluginCredentialStatus.REFRESH_FAILED, at(3600), "offline"));
+    assertEquals(expired, credentials.find(OWNER_1, PLUGIN).orElseThrow());
     // 已过期的非空租约在收敛前绝不允许被 claimDue 直接抢占重放。
     assertTrue(credentials.claimDue(List.of(PLUGIN), LEASE, lease("preempt")).isEmpty());
     assertEquals(1, credentials.markExpiredLeasesUncertain(List.of(PLUGIN), "lost"));
@@ -984,6 +989,52 @@ class PluginPersistencePostgresIntegrationTest {
     assertEquals(PluginCredentialStatus.REFRESH_UNCERTAIN, uncertain.status());
     assertNull(uncertain.refreshLeaseToken());
     assertTrue(credentials.claimDue(List.of(PLUGIN), LEASE, lease("next")).isEmpty());
+  }
+
+  @Test
+  void refreshSuccessCannotWriteAfterLeaseExpiresDuringRowLockWait() throws Exception {
+    credentials.upsertConnected(
+        OWNER_1,
+        PLUGIN,
+        "{\"token\":\"original\"}",
+        PluginCredentialKind.INTERACTIVE,
+        "CN",
+        at(60),
+        at(-1));
+    var transaction = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
+    try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+      PluginCredentialRow claimed =
+          credentials
+              .claimDue(List.of(PLUGIN), Duration.ofSeconds(5), lease("waiting"))
+              .orElseThrow();
+      var finalized =
+          transaction.execute(
+              ignored -> {
+                credentials.lock(OWNER_1, PLUGIN).orElseThrow();
+                var pending =
+                    executor.submit(
+                        () ->
+                            credentials.finalizeSuccess(
+                                claimed, "{\"token\":\"renewed\"}", "CN", at(600), at(300), NOW));
+                long waitLimit = System.nanoTime() + TimeUnit.SECONDS.toNanos(4);
+                while (!jdbc.sql(
+                        "select exists (select 1 from pg_locks"
+                            + " where not granted and pg_backend_pid() = any(pg_blocking_pids(pid)))")
+                    .query(Boolean.class)
+                    .single()) {
+                  assertFalse(pending.isDone(), "finalizer did not wait for the credential lock");
+                  assertTrue(System.nanoTime() < waitLimit, "finalizer never reached the lock");
+                }
+                assertTrue(credentials.ownsUnexpiredLease(claimed));
+                jdbc.sql("select 1 from pg_sleep_until(:deadline)")
+                    .param("deadline", claimed.refreshLeaseUntil().atOffset(ZoneOffset.UTC))
+                    .query(Integer.class)
+                    .single();
+                return pending;
+              });
+      assertFalse(finalized.get(10, TimeUnit.SECONDS));
+      assertEquals(claimed, credentials.find(OWNER_1, PLUGIN).orElseThrow());
+    }
   }
 
   @Test

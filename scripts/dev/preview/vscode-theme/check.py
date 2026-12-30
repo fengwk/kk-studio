@@ -27,8 +27,7 @@ from theme_compiler import (
 )
 
 
-DEFAULT_VSCODE_APP = Path("/usr/share/code/resources/app")
-EXPECTED_VSCODE_VERSION = "1.148.0"
+SNAPSHOT_VSCODE_VERSION = "1.148.0"
 EXPECTED_ENGINE = "^1.148.0"
 EXPECTED_PREVIEW_VERSION = "0.1.1"
 PROHIBITED_MANIFEST_KEYS = {
@@ -89,7 +88,7 @@ def contrast_ratio(fg_hex: str, bg_hex: str, backdrop_hex: str | None = None) ->
     return (hi + 0.05) / (lo + 0.05)
 
 
-def extract_live_vscode_color_ids(vscode_app: Path) -> set[str]:
+def extract_live_vscode_color_ids(vscode_app: Path) -> tuple[str, set[str]]:
     if not vscode_app.is_dir():
         raise AssertionError(f"VS Code resources/app directory not found: {vscode_app}")
 
@@ -98,22 +97,21 @@ def extract_live_vscode_color_ids(vscode_app: Path) -> set[str]:
         raise AssertionError(f"VS Code package.json not found at {app_pkg_path}")
     app_pkg = json.loads(app_pkg_path.read_text(encoding="utf-8"))
     app_version = app_pkg.get("version")
-    if app_version != EXPECTED_VSCODE_VERSION:
-        raise AssertionError(
-            f"Unsupported VS Code app version {app_version!r} at {vscode_app}: "
-            f"minified Ie() registry extractor only supports local VS Code {EXPECTED_VSCODE_VERSION}"
-        )
+    match = re.fullmatch(r"1\.(\d+)\.\d+", str(app_version))
+    if not match or int(match[1]) < 148:
+        raise AssertionError(f"Unsupported VS Code app version {app_version!r}: expected {EXPECTED_ENGINE}")
 
     workbench_js = vscode_app / "out" / "vs" / "workbench" / "workbench.desktop.main.js"
     if not workbench_js.is_file():
         raise AssertionError(f"VS Code workbench bundle not found at {workbench_js}")
-    text = workbench_js.read_text(encoding="utf-8", errors="ignore")
-    if not re.search(r"\bfunction Ie\([^)]*\)\{return \w+\.registerColor\(", text):
-        raise AssertionError(
-            f"Expected minified Ie() registerColor helper not found in {workbench_js}"
-        )
-
-    ids = set(re.findall(r'\bIe\("([^"]+)"', text))
+    text = workbench_js.read_text(encoding="utf-8")
+    # Minification renames the helper independently of the extension's engine range.
+    helpers = re.findall(r"\bfunction ([\w$]+)\([^)]*\)\{return [\w$]+\.registerColor\(", text)
+    if len(helpers) != 1:
+        raise AssertionError(f"Expected one registerColor helper in {workbench_js}, found {len(helpers)}")
+    ids = set(re.findall(rf'(?<![\w$.]){re.escape(helpers[0])}\("([^"]+)"', text))
+    if "editor.background" not in ids:
+        raise AssertionError(f"Incomplete native color registry in {workbench_js}")
     extensions_dir = vscode_app / "extensions"
     if extensions_dir.is_dir():
         for pkg_path in sorted(extensions_dir.glob("*/package.json")):
@@ -126,7 +124,7 @@ def extract_live_vscode_color_ids(vscode_app: Path) -> set[str]:
                 if not isinstance(cid, str) or not cid:
                     raise AssertionError(f"Invalid color contribution entry in {pkg_path}: {item!r}")
                 ids.add(cid)
-    return ids
+    return app_version, ids
 
 
 def verify_manifest(manifest: dict, source_label: str) -> None:
@@ -345,14 +343,14 @@ def run_checks(vscode_app: Path | None = None) -> dict:
         raise AssertionError(f"Unknown VS Code color IDs (not in 1.148.0 snapshot): {unknown_in_snapshot}")
 
     live_checked = False
-    registry_source = f"snapshot (VS Code {EXPECTED_VSCODE_VERSION})"
+    registry_source = f"snapshot (VS Code {SNAPSHOT_VSCODE_VERSION})"
     if vscode_app is not None:
-        live_ids = extract_live_vscode_color_ids(vscode_app)
+        version, live_ids = extract_live_vscode_color_ids(vscode_app)
         unknown_in_live = sorted(set(colors) - live_ids)
         if unknown_in_live:
             raise AssertionError(f"Unknown VS Code color IDs (not in {vscode_app}): {unknown_in_live}")
         live_checked = True
-        registry_source = f"live:{vscode_app} (VS Code {EXPECTED_VSCODE_VERSION})"
+        registry_source = f"live:{vscode_app} (VS Code {version})"
 
     # 3. Syntax integrity check against vendored Dark Modern / Dark+ / Dark VS chain.
     vendor_root = t_dir / "vendor" / "theme-defaults"
@@ -436,7 +434,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--vscode-app",
         type=Path,
         default=None,
-        help=f"Optional path to local VS Code {EXPECTED_VSCODE_VERSION} resources/app directory for live minified Ie() color registry verification.",
+        help=f"Optional path to local VS Code {EXPECTED_ENGINE} resources/app directory for live color registry verification.",
     )
     return parser.parse_args(argv)
 

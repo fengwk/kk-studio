@@ -532,27 +532,16 @@ public class HarnessThreadService {
 
   public void cancelJob(
       StudioPrincipal actor, Long threadId, JobSource source, String jobId, Long controlId) {
-    visibility.requireThread(actor, threadId);
-    cancelJob(actor.userId(), threadId, source, jobId, controlId, null);
+    lockingTransactions.executeWithoutResult(
+        status -> {
+          visibility.lockThread(actor, threadId);
+          runtime.cancelJob(threadId, source, jobId, actor.userId(), controlId);
+        });
   }
 
   public void cancelJob(Target scope, String jobId, Long controlId) {
     scope.requireCurrent();
-    cancelJob(scope.actor(), scope.threadId(), JobSource.KK, jobId, controlId, scope);
-  }
-
-  private void cancelJob(
-      Long actorId,
-      Long threadId,
-      JobSource source,
-      String jobId,
-      Long controlId,
-      @Nullable Target scope) {
-    Runnable cancel = () -> runtime.cancelJob(threadId, source, jobId, actorId, controlId);
-    if (scope == null) {
-      cancel.run();
-      return;
-    }
+    Long threadId = scope.threadId();
     var turn =
         runtime
             .findActiveTurn(threadId)
@@ -560,7 +549,7 @@ public class HarnessThreadService {
             .orElseThrow(
                 () -> DomainException.conflict("TURN_TARGET_INACTIVE", "Turn is not active"));
     withTurnLock(
-        actorId,
+        scope.actor(),
         threadId,
         turn,
         scope,
@@ -568,7 +557,7 @@ public class HarnessThreadService {
           // Kernel Job cancellation permits some historical no-ops. CLI still requires the
           // exact live target control at submission, not just an actor-owned old Job.
           runtime.requireActiveTurnInAdmission(threadId, turn);
-          cancel.run();
+          runtime.cancelJob(threadId, JobSource.KK, jobId, scope.actor(), controlId);
           return null;
         });
   }

@@ -403,6 +403,93 @@ exec "${realMv}" "$@"
       assert.equal(installedVersion(fixture), 'kk-cli 1.2.0')
     }))
 
+  it('serializes terminal watcher publication with uninstall', async () =>
+    withUpgrade(async ({ fixture }) => {
+      const operationId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+      const { seedMarker } = seedRolledBackTransaction(fixture, operationId)
+      seedMarker()
+      const root = fixture.envRoot
+      const last = path.join(root, 'last-operation.json')
+      const daemon = path.join(root, 'lib/kk-cli')
+      const fixtureDaemon = path.join(fixture.root, 'fixture-daemon')
+      const lockHelper = path.join(fixture.bindir, 'test-install-lock')
+      const gate = path.join(fixture.state, 'terminal-gate')
+      const realMv = spawnSync('which', ['mv'], { encoding: 'utf8' }).stdout.trim()
+      renameSync(daemon, fixtureDaemon)
+      // Both the generated watcher and the uninstall management copy use this same private kernel lock.
+      writeExecutable(lockHelper, `#!/usr/bin/env python3
+import fcntl, sys
+assert sys.argv[1] == ${JSON.stringify(path.dirname(root))}
+with open(sys.argv[1] + '/install.lock', 'a') as lock:
+    if sys.argv[2:] == ['wait']:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        sys.exit(0)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        sys.exit(75)
+    print('locked', flush=True)
+    sys.stdin.buffer.read()
+`)
+      writeExecutable(daemon, `#!/bin/sh
+if [ "$1:$2" = install-lock:hold ]; then exec "${lockHelper}" "$3"; fi
+exec "${fixtureDaemon}" "$@"
+`)
+      writeExecutable(path.join(fixture.bindir, 'mv'), `#!/bin/sh
+if [ "$3" = "${last}" ] && grep -Fq '"operationId":"${operationId}"' "$2"; then
+  : > "${gate}.ready"
+  for attempt in $(seq 1 500); do
+    [ ! -f "${gate}.release" ] || break
+    /bin/sleep 0.02
+  done
+  [ -f "${gate}.release" ] || exit 1
+  "${realMv}" "$@" || exit $?
+  : > "${gate}.published"
+  exit 0
+fi
+exec "${realMv}" "$@"
+`)
+      const waitForGate = async (phase) => {
+        for (let attempt = 0; attempt < 250; attempt += 1) {
+          if (existsSync(`${gate}.${phase}`)) return
+          await new Promise((resolve) => setTimeout(resolve, 20))
+        }
+        assert.fail(`terminal watcher did not reach ${phase}`)
+      }
+      const uninstall = () => fixture.run(['uninstall', '--env', SELECTOR])
+      const launch = spawnSync('/bin/bash', [path.join(root, 'managed-launcher.sh'), root, SELECTOR], {
+        cwd: fixture.root, encoding: 'utf8', env: {
+          ...process.env,
+          PATH: `${fixture.bindir}:${process.env.PATH}`,
+          HOME: fixture.home,
+          TMPDIR: path.join(fixture.root, 'tmp'),
+          FAKE_SERVICE_STATE: fixture.state,
+          FAKE_CARD_WORK: path.join(root, '.work'),
+          FAKE_SERVICE_PID: String(process.pid),
+        },
+      })
+      assert.equal(launch.status, 0, launch.stderr)
+      let competing
+      try {
+        await waitForGate('ready')
+        competing = uninstall()
+      } finally {
+        writeFileSync(`${gate}.release`, '')
+        await waitForGate('published')
+        const released = spawnSync(lockHelper, [path.dirname(root), 'wait'], { timeout: 5000 })
+        assert.equal(released.status, 0, released.stderr?.toString())
+      }
+      assert.notEqual(competing.status, 0, 'uninstall must not run during terminal publication')
+      assert.match(competing.stderr, /另一个安装操作正在执行/)
+      assert.equal(JSON.parse(readFileSync(last, 'utf8')).phase, 'rollback-online')
+      const retry = uninstall()
+      assert.equal(retry.status, 0, retry.stderr)
+      assert.equal(existsSync(transactionResultPath(fixture)), false)
+      const record = JSON.parse(readFileSync(last, 'utf8'))
+      assert.equal(record.type, 'uninstall')
+      assert.equal(record.result, 'succeeded')
+    }))
+
   it('preserves the interrupted operation diagnostic when a rolled-back recovery stays offline', () =>
     withUpgrade(({ fixture, update }) => {
       const oldOperationId = '88888888-8888-4888-8888-888888888888'

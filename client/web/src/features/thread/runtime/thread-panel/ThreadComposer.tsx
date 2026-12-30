@@ -174,6 +174,7 @@ export function ThreadComposer({
     restoreOnActivate,
     focusOnEscape: focusOnEscape && active,
     pending,
+    controlMenuOpen: controlMenu != null,
     closeOverlay,
     onLeaveRegion: dismissOverlays,
   })
@@ -190,11 +191,8 @@ export function ThreadComposer({
     }
   }, [focusComposer, setControlMenu, setPlusMenuOpen])
 
-  // 进行中的 HTTP 变更不能阻塞连续提交；附件未全部 ready 时也不能发送。
-  const canSend = useMemo(
-    () => !disabled && !sendDisabled && slashQuery == null && canSubmitParts(parts, uploads),
-    [disabled, sendDisabled, parts, slashQuery, uploads],
-  )
+  // 控制器一次只接纳一条请求；等待结果时仍允许编辑下一条草稿。
+  const canSend = !pending && !disabled && !sendDisabled && slashQuery == null && canSubmitParts(parts, uploads)
 
   // 提交 settle 状态机：本地草稿快照、发送失败恢复与成功后 detached 上传释放。
   const { commit } = useComposerSubmissionSettle({
@@ -209,15 +207,18 @@ export function ThreadComposer({
     if (!canSend) {
       return
     }
-    setPlusMenuOpen(false)
     // 草稿始终引用客户端 localId；提交 payload 在序列化前补齐执行环境返回的
     // tempReceiptId（避免「上传完成异步改写 parts」与用户编辑竞态）。恢复快照必须保存
     // 本地草稿（trim 后），与 payload 分开——恢复比对只命中本地 id 草稿。
     const resolved = resolveSubmissionPayload(parts, uploads)
     const localDraft = trimMessageParts(parts)
-    commit(localDraft)
+    if (!commit(localDraft)) {
+      return
+    }
+    setPlusMenuOpen(false)
     onSubmit(resolved, localDraft)
-  }, [canSend, commit, onSubmit, parts, setPlusMenuOpen, uploads])
+    focusComposer()
+  }, [canSend, commit, focusComposer, onSubmit, parts, setPlusMenuOpen, uploads])
 
   const {
     paletteOpen,
@@ -296,11 +297,6 @@ export function ThreadComposer({
     releaseUpload(upload.localId)
   }
 
-  function handleSend() {
-    submit()
-    focusComposer()
-  }
-
   function handleEditorMouseDown() {
     setControlMenu(null)
   }
@@ -365,7 +361,7 @@ export function ThreadComposer({
         onRemoveUpload={handleRemoveUpload}
         onRetryUpload={upload => void retryUpload(upload.localId)}
         onTogglePalette={togglePalette}
-        onSend={handleSend}
+        onSend={submit}
         onMenuChange={changeControlMenu}
         onFileInputChange={handleFileInputChange}
       />

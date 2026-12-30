@@ -66,6 +66,9 @@ export function ThreadComposerControls({
     if (menu == null || menu === 'agent') {
       setVariantModel(null)
     }
+    if (menu !== 'variant') {
+      setLocalEffortTarget(null)
+    }
   }
 
   const models = settings.models
@@ -77,6 +80,8 @@ export function ThreadComposerControls({
     ? model.id === modelSelection.modelId
     : model.name === modelSelection?.modelName)
   const variantTarget = variantModel ?? currentModel ?? null
+  const hasLocalModel = localModel != null
+  const hasAgentDefault = settings.onUseAgentDefault != null
   const localData = localModel?.catalog.data
   const browsing = menu === 'model' || menu === 'variant'
   const onBrowseChange = localModel?.onBrowseChange
@@ -84,13 +89,13 @@ export function ThreadComposerControls({
     onBrowseChange?.(browsing)
   }, [browsing, onBrowseChange])
   const items = useMemo<SelectableItem[]>(() => {
-    const agentDefault: SelectableItem[] = menu === 'model' && settings.onUseAgentDefault != null
+    const agentDefault: SelectableItem[] = menu === 'model' && hasAgentDefault
       ? [{ id: AGENT_DEFAULT_ITEM_ID, label: t('ai.runtime.composer.agentDefault') }]
       : []
-    if (localModel != null && menu === 'model') {
+    if (hasLocalModel && menu === 'model') {
       return [...agentDefault, ...localModelItems(localData, t)]
     }
-    if (localModel != null && menu === 'variant' && localEffortTarget != null) {
+    if (hasLocalModel && menu === 'variant' && localEffortTarget != null) {
       return localEffortItems(localEffortTarget, t)
     }
     return [
@@ -103,38 +108,34 @@ export function ThreadComposerControls({
         agents: agent?.options ?? [],
       }),
     ]
-  }, [agent?.options, localData, localEffortTarget, localModel, menu, query, selectableModels, settings.onUseAgentDefault, t, variantTarget])
+  }, [agent?.options, hasAgentDefault, hasLocalModel, localData, localEffortTarget, menu, query, selectableModels, t, variantTarget])
 
+  let localEffortActiveId: string | undefined
+  if (menu === 'variant' && localModel != null && localEffortTarget != null) {
+    const effort = localModel.selection?.model === localEffortTarget.id
+      ? localModel.selection.effort ?? localEffortTarget.defaultEffort
+      : localEffortTarget.defaultEffort
+    const selected = items.find((item) => localModelChoice(item.id)?.effort === (effort ?? null))
+    localEffortActiveId = selected?.id ?? items[0]?.id ?? ''
+  }
   useMenuOpenEffect({
     menu,
     settings,
     currentModel,
     variantTarget,
     modelSelection,
-    models,
+    localEffortActiveId,
     listRef,
     searchRef,
     setActiveId,
   })
-
-  useEffect(() => {
-    if (menu === 'variant' && localModel != null && localEffortTarget != null) {
-      const effort = localModel.selection?.model === localEffortTarget.id
-        ? localModel.selection.effort ?? localEffortTarget.defaultEffort
-        : localEffortTarget.defaultEffort
-      const selected = items.find((item) => localModelChoice(item.id)?.effort === (effort ?? null))
-      setActiveId(selected?.id ?? items[0]?.id ?? '')
-    } else if (menu !== 'variant') {
-      setLocalEffortTarget(null)
-    }
-  }, [items, localEffortTarget, localModel, menu, setActiveId])
 
   useDismissOnPointerDownOutside(hostRef, menu, onMenuChange)
 
   // 查询过滤后游标可能落在不存在的行：回到第一项，避免 Enter 命中隐藏项。
   useEffect(() => {
     // Local 目录读到之前保留当前选择的游标，避免回退到“Agent 默认”后被 Enter 误选。
-    if ((menu !== 'model' && menu !== 'agent') || (menu === 'model' && localModel != null && localData == null)) {
+    if (menu == null || (menu === 'model' && hasLocalModel && localData == null)) {
       return
     }
     setActiveId((current) => {
@@ -143,7 +144,7 @@ export function ThreadComposerControls({
       }
       return items.find((item) => !item.disabled)?.id ?? ''
     })
-  }, [activeId, items, localData, localModel, menu])
+  }, [hasLocalModel, items, localData, menu])
 
   useEffect(() => {
     const active = listRef.current?.querySelector<HTMLElement>('[aria-selected="true"]')

@@ -11,12 +11,9 @@ import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
-import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
-import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.SystemContext;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
-import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.TurnResolver;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelGroupExecution;
@@ -300,7 +297,7 @@ public final class DatabaseTurnResolver implements TurnResolver {
     if (current != null) {
       return new TurnResolver.Resolved(compactionSpec(resolved, current));
     }
-    ModelSelection previous = lastAssistantModelSelection(path);
+    ModelSelection previous = CompactionFallback.latestAssistantSelection(path);
     if (previous != null) {
       try {
         Long previousModelId = previous.modelRef();
@@ -310,7 +307,13 @@ public final class DatabaseTurnResolver implements TurnResolver {
               selectionResolver.resolve(runtime.ownerId(), previousModel, previous.variant());
           CompactionBranchPlan fallback = compactionBranchPlan(path, previousResolved);
           if (fallback != null) {
-            return new TurnResolver.Resolved(compactionSpec(previousResolved, fallback));
+            ModelRequestSpec spec = compactionSpec(previousResolved, fallback);
+            return new TurnResolver.Resolved(
+                spec,
+                new CompactionFallback(
+                    new ModelSelection(
+                        resolved.descriptor().modelRef(), runtime.effectiveVariant()),
+                    ModelSelection.model(spec.model().modelRef(), spec.variant().id())));
           }
         }
       } catch (IllegalArgumentException | TurnRejection unusable) {
@@ -390,20 +393,6 @@ public final class DatabaseTurnResolver implements TurnResolver {
         group,
         plan.inherited().sections(),
         systemSettings.get().storageMedia().imageTier());
-  }
-
-  private static ModelSelection lastAssistantModelSelection(EntryPath path) {
-    List<Entry> entries = path.entries();
-    for (int index = entries.size() - 1; index >= 0; index--) {
-      EntryPayload payload = entries.get(index).payload();
-      if (payload instanceof MessagePayload message
-          && message.message().role() == AgentMessageRole.ASSISTANT
-          && message.assistantMetadata() != null
-          && message.assistantMetadata().model() != null) {
-        return message.assistantMetadata().model();
-      }
-    }
-    return null;
   }
 
   private static ModelVariant lowEffort(ModelVariant variant) {

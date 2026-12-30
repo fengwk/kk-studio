@@ -59,6 +59,20 @@ class OutboundDestinationPolicyTest {
   }
 
   @Test
+  void matchesEquivalentIpv6LiteralsWithoutWideningTheHostRule() throws Exception {
+    var policy = new OutboundDestinationPolicy("[FD12:3456:0:0:0:0:0:1]");
+    assertTrue(
+        policy.allowsResolvedAddress(
+            URI.create("https://[fd12:3456::1]"), InetAddress.getByName("fd12:3456::1")));
+    assertFalse(
+        policy.allowsResolvedAddress(
+            URI.create("https://[fd12:3456::2]"), InetAddress.getByName("fd12:3456::2")));
+    assertThrows(IllegalArgumentException.class, () -> new OutboundDestinationPolicy("example:80"));
+    assertThrows(
+        IllegalArgumentException.class, () -> new OutboundDestinationPolicy("fe80::1%eth0"));
+  }
+
+  @Test
   void uriValidationRejectsNonHttpSchemesAndUserInfo() {
     assertDoesNotThrow(
         () -> OutboundDestinationPolicy.validateUri(URI.create("https://example.test/a")));

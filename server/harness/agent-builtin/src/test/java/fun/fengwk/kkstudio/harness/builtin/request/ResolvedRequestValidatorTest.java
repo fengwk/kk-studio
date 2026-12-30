@@ -20,6 +20,9 @@ import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.SubagentBinding;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.TurnResolver;
@@ -56,16 +59,30 @@ class ResolvedRequestValidatorTest {
   private static final Long TURN_START_ENTRY_ID = id(4);
   private static final Long CUT_ENTRY_ID = id(5);
   private static final Instant NOW = Instant.parse("2026-07-01T00:00:00Z");
+  private static final ThreadState THREAD =
+      new ThreadState(
+          THREAD_ID,
+          SESSION_ID,
+          null,
+          ROOT_ENTRY_ID,
+          "0".repeat(64),
+          "Root",
+          THREAD_ID,
+          null,
+          ThreadKind.USER,
+          null,
+          ThreadExecutionControl.RUNNABLE,
+          0L,
+          1L,
+          0L,
+          NOW,
+          NOW);
 
   @Test
   void rejectsNullValidationInputsBeforeReadingCandidateFacts() {
     // 参数缺失必须在读取 path/resolved 字段前失败，保持边界契约清晰。
-    assertThrows(
-        NullPointerException.class,
-        () -> ResolvedRequestValidator.validate(null, resolved(normalSpec(SETTINGS))));
-    assertThrows(
-        NullPointerException.class,
-        () -> ResolvedRequestValidator.validate(normalPath(SETTINGS), null));
+    assertThrows(NullPointerException.class, () -> validate(null, resolved(normalSpec(SETTINGS))));
+    assertThrows(NullPointerException.class, () -> validate(normalPath(SETTINGS), null));
   }
 
   @Test
@@ -73,21 +90,20 @@ class ResolvedRequestValidatorTest {
     ModelRequestSpec spec = normalSpec(SETTINGS, List.of(environmentTool(ENV_BINDING)), List.of());
 
     // 正常 turn 允许匹配 candidate environment 的 tool binding。
-    assertDoesNotThrow(
-        () -> ResolvedRequestValidator.validate(normalPath(SETTINGS), resolved(spec)));
+    assertDoesNotThrow(() -> validate(normalPath(SETTINGS), resolved(spec)));
   }
 
   @Test
   void validatesResolvedModelMatchesBranchExecutionOverride() {
     assertDoesNotThrow(
         () ->
-            ResolvedRequestValidator.validate(
+            validate(
                 normalPath(SETTINGS),
                 new TurnResolver.Resolved(normalSpec(MODEL_ID, "v1", List.of(), List.of()))));
     assertThrows(
         IllegalStateException.class,
         () ->
-            ResolvedRequestValidator.validate(
+            validate(
                 normalPath(SETTINGS),
                 new TurnResolver.Resolved(normalSpec(id(103), "v1", List.of(), List.of()))));
   }
@@ -100,8 +116,7 @@ class ResolvedRequestValidatorTest {
     // normal 校验不得借 candidate path 末尾的 COMPACTION_START 携带压缩元数据。
     IllegalStateException error =
         assertThrows(
-            IllegalStateException.class,
-            () -> ResolvedRequestValidator.validate(path, resolved(normalSpec(SETTINGS))));
+            IllegalStateException.class, () -> validate(path, resolved(normalSpec(SETTINGS))));
     assertEquals("a normal turn candidate must contain an open TURN_START", error.getMessage());
   }
 
@@ -111,11 +126,15 @@ class ResolvedRequestValidatorTest {
     // 因此候选 Spec 中任意 environmentId 的 tool 都不与 branch 构成 Resolved 契约冲突。
     assertDoesNotThrow(
         () ->
-            ResolvedRequestValidator.validate(
+            validate(
                 normalPath(SETTINGS),
                 resolved(
                     normalSpec(
                         SETTINGS, List.of(environmentTool(OTHER_ENVIRONMENT_ID)), List.of()))));
+  }
+
+  private static void validate(EntryPath path, TurnResolver.Resolved resolved) {
+    ResolvedRequestValidator.validate(THREAD, path, resolved);
   }
 
   private static TurnResolver.Resolved resolved(ModelRequestSpec spec) {

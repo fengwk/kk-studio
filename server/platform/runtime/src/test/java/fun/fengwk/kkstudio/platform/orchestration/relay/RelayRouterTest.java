@@ -4,6 +4,8 @@ import static fun.fengwk.kkstudio.platform.orchestration.OrchestrationTestIds.ne
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -12,11 +14,14 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import com.google.protobuf.UnknownFieldSet;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.mux.MuxException;
@@ -47,13 +52,16 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 @Timeout(value = 20, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 class RelayRouterTest {
-  @Test
-  void routesRelayOpenToLocalTargetWithEmptyTargetParameters() throws Exception {
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void localRelayReleasesAfterBothFinsOrTargetReconnectWithoutReplay(boolean reconnect)
+      throws Exception {
     Long userId = nextId();
     Daemon target =
         new Daemon(
@@ -79,7 +87,8 @@ class RelayRouterTest {
       var admission =
           new RelayTarget.RelayAdmission(
               target.environmentId(), target.instanceId(), userId, null, null);
-      var admitted = new RelayTarget.AdmissionResult(targetStream, null);
+      var released = new AtomicBoolean();
+      var admitted = new RelayTarget.AdmissionResult(targetStream, null, () -> released.set(true));
       when(destination.openAcknowledged(admission)).thenReturn(admitted);
       RelayRouter router =
           new RelayRouter(grants, connections, nodes, remote, destination, p2pSignals);
@@ -106,9 +115,26 @@ class RelayRouterTest {
       byte[] payload = "relay bytes".getBytes(StandardCharsets.UTF_8);
       sourceStream.output().write(payload);
       assertArrayEquals(payload, targetInbound.input().readNBytes(payload.length));
-      sourceStream.close();
+      if (reconnect) {
+        var replacement =
+            new Daemon(
+                target.environmentId(), UUID.randomUUID(), UUID.randomUUID(), target.publicKey());
+        when(grants.readyDaemon(target.environmentId())).thenReturn(replacement);
+        targetPair.peer().close();
+        assertEquals(
+            MuxException.CANCEL,
+            assertThrows(MuxException.class, sourceStream.input()::read).code());
+      } else {
+        sourceStream.output().close();
+        assertEquals(-1, targetInbound.input().read());
+        targetInbound.output().write(payload);
+        targetInbound.output().close();
+        assertArrayEquals(payload, sourceStream.input().readAllBytes());
+      }
       serving.get(5, TimeUnit.SECONDS);
+      assertTrue(released.get());
       verify(destination).openAcknowledged(admission);
+      verifyNoMoreInteractions(destination);
       verifyNoInteractions(remote);
     }
   }
@@ -458,6 +484,7 @@ class RelayRouterTest {
     router.serve(new BrowserSource(nextId(), UUID.randomUUID()), source, () -> true);
 
     verify(source).reset(MuxException.REFUSED_STREAM, "TARGET_CHANGED");
+    verify(destination).openAcknowledged(any());
   }
 
   @Test

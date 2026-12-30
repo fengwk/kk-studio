@@ -138,6 +138,79 @@ func TestManagerStdioRunsInIsolatedSupervisedSession(t *testing.T) {
 	awaitProcessGone(t, child2, 3*time.Second)
 }
 
+func TestSupervisedStdioRemainsHealthyAfterStderrEOF(t *testing.T) {
+	supervisor, err := native.NewSupervisor()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := supervisor.Close(ctx); err != nil {
+			t.Error(err)
+		}
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	transport := supervisedStdioTransport{
+		processes: supervisor,
+		spec: native.ProcessSpec{
+			Executable: os.Args[0],
+			Args:       []string{"-test.run=^TestMCPStdioServer$", "-test.timeout=15s"},
+			Env:        []string{helperServerEnv + "=1", helperCloseStderrEnv + "=1"},
+		},
+		broken: make(chan struct{}),
+	}
+	connection, err := transport.Connect(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer connection.Close()
+	conn := connection.(*supervisedStdioConnection)
+	client := mcp.NewClient(&mcp.Implementation{Name: "stderr-eof-test", Version: "1"}, nil)
+	session, err := client.Connect(ctx, connectedStdioTransport{connection}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := session.CallTool(ctx, &mcp.CallToolParams{
+		Name:      "inspect",
+		Arguments: map[string]any{"label": "fixture", "count": 1, "enabled": true},
+	})
+	if err != nil || result.IsError {
+		t.Fatalf("tool call closing stderr failed: %v", err)
+	}
+	select {
+	case <-conn.stderrDone:
+	case <-ctx.Done():
+		t.Fatal("server closed stderr but the drain did not finish")
+	}
+	select {
+	case <-transport.broken:
+		t.Fatal("stderr EOF marked the stdio connection broken")
+	default:
+	}
+	tools, err := session.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatalf("MCP list tools after stderr EOF: %v", err)
+	}
+	if len(tools.Tools) != 1 || tools.Tools[0].Name != "inspect" {
+		t.Fatalf("unexpected MCP tools after stderr EOF: %+v", tools.Tools)
+	}
+	if err := session.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.process.Wait(ctx); err != nil {
+		t.Fatalf("MCP process scope was not reaped: %v", err)
+	}
+}
+
+// Give the SDK the connection whose real stderr drain the test synchronized with.
+type connectedStdioTransport struct{ mcp.Connection }
+
+func (t connectedStdioTransport) Connect(context.Context) (mcp.Connection, error) {
+	return t.Connection, nil
+}
+
 func awaitProcessGone(t *testing.T, pid int, timeout time.Duration) {
 	t.Helper()
 	deadline := time.Now().Add(timeout)

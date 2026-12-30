@@ -632,7 +632,6 @@ class PostgresqlHarnessSchemaTest {
             .map(match -> match.group(1))
             .collect(Collectors.toSet()));
     String workAvailable = indexDefinition("idx_durable_work_available");
-    String workLease = indexDefinition("idx_durable_work_lease_until");
     String threadParent = indexDefinition("idx_harness_thread_parent");
     String threadSession = indexDefinition("idx_harness_thread_session");
     // Entry 列表按存储追加序做 keyset 分页，Session 内读取必须走 (session_id, sequence) 索引。
@@ -648,8 +647,16 @@ class PostgresqlHarnessSchemaTest {
     String workRoute = indexDefinition("idx_durable_work_route_available");
     assertTrue(workRoute.contains("(route_key, target_kind, available_at, target_id)"));
     assertTrue(workRoute.contains("WHERE (route_key IS NOT NULL)"));
-    assertTrue(workLease.contains("(lease_until, target_kind, target_id)"));
-    assertTrue(workLease.contains("WHERE (lease_until IS NOT NULL)"));
+    // Renewal only changes the lease; keep it eligible for HOT updates.
+    assertEquals(
+        List.of(),
+        jdbc.queryForList(
+            """
+            select indexname from pg_indexes
+            where schemaname = 'public' and tablename = 'durable_work'
+              and (indexdef like '%lease_until%' or indexdef like '%lease_token%')
+            """,
+            String.class));
     assertTrue(threadParent.contains("(parent_thread_id)"));
     assertTrue(threadSession.contains("(session_id, created_at, id)"));
     String rootName = indexDefinition("uk_harness_thread_root_name");

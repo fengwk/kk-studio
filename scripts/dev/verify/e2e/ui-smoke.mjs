@@ -479,8 +479,7 @@ async function main(argv) {
       writeReportArtifact(path.join(reportDir, 'cases', `${id}.json`), `${JSON.stringify(result, null, 2)}\n`)
     }
     try {
-      const restore = options.hostMock || (!args.real && id.startsWith('ui.chat-space.'))
-        ? await allowHostMockLoopback(apiCtx) : null
+      const restore = options.hostMock ? await allowHostMockLoopback(apiCtx) : null
       try {
         await fn(caseArt)
       } finally {
@@ -732,6 +731,7 @@ async function main(argv) {
         () => mock.close(),
       ])
     },
+    { hostMock: true },
   )
 
   await run('ui.environments.page_loads', '设置 -> Environments 页渲染卡片与管理弹窗的环境动作', async (caseArt) => {

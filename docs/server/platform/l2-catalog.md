@@ -47,7 +47,7 @@ erDiagram
 Provider 支持 `openai`、`openai_responses`、`anthropic`、`google`。创建、更新或导入时，`baseUrl` 可留空；非空时必须是包含主机的 HTTP 或 HTTPS 地址，不得包含用户信息、查询参数或片段。地址最多 512 字符。端口可省略，显式端口范围为 1–65535。如果更改地址会使已有模型的提示缓存档位失效，Server 拒绝更新。
 
 - **调用策略**：创建或导入时，`modelCallTimeoutMillis`（总超时）和 `modelCallIdleTimeoutMillis`（空闲超时）可省略并使用产品默认值；更新时两项必填，均为正毫秒数。HTTP 重试状态码白名单为 `null` 时继承系统设置，空数组表示不按 HTTP 状态码重试。
-- **凭据**：通过 `SecretUpdate` 的 `KEEP`、`SET`、`CLEAR` 保留、设置或清除。读取只返回 `configured` 布尔值。
+- **凭据**：通过 `SecretUpdate` 的 `KEEP`、`SET`、`CLEAR` 保留、设置或清除。创建与更新均限制凭据最多 512 个 Unicode 码点。读取只返回 `configured` 布尔值。
 - **单模型（`MODEL`）**：绑定本人的 Provider 和上游 `modelId`。上游标识独立于逻辑名称。模型配置保存推理、工具和模态能力、有序变体与默认变体、提示缓存档位及[多档价格规则](../harness/model.md#用量与计价)。
 - **模型组（`GROUP`）**：不直接绑定 Provider，只能按顺序选择本人的单模型。允许同一模型的不同变体，禁止重复组合或嵌套组。能力摘要取成员交集，只读；成员必须有共同输入模态。
 

@@ -217,8 +217,8 @@ class OpenAiChatStreamingDecoderTest {
   }
 
   @Test
-  @DisplayName("端到端本地 HTTP 服务完整流式往返与事件派发")
-  void testEndToEndHttpStreaming() throws Exception {
+  @DisplayName("端到端 SSE 空白可选元数据不覆盖已观测值")
+  void testEndToEndHttpStreamingRetainsNonBlankMetadata() throws Exception {
     server.createContext(
         "/chat/completions",
         exchange -> {
@@ -226,7 +226,7 @@ class OpenAiChatStreamingDecoderTest {
           exchange.sendResponseHeaders(200, 0);
           try (OutputStream os = exchange.getResponseBody()) {
             os.write(
-                "data: {\"id\":\"http-1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hello\"},\"finish_reason\":null}]}\n\n"
+                "data: {\"id\":\"http-1\",\"service_tier\":\"default\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hello\"},\"finish_reason\":null}]}\n\n"
                     .getBytes(StandardCharsets.UTF_8));
             os.flush();
             os.write(
@@ -234,7 +234,7 @@ class OpenAiChatStreamingDecoderTest {
                     .getBytes(StandardCharsets.UTF_8));
             os.flush();
             os.write(
-                "data: {\"id\":\"http-1\",\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":5}}\n\n"
+                "data: {\"id\":\"\",\"service_tier\":\" \",\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":5}}\n\n"
                     .getBytes(StandardCharsets.UTF_8));
             os.flush();
             os.write("data: [DONE]\n\n".getBytes(StandardCharsets.UTF_8));
@@ -258,11 +258,13 @@ class OpenAiChatStreamingDecoderTest {
     RecordingStreamHandler recordingHandler = new RecordingStreamHandler();
     provider.stream(request, recordingHandler);
 
-    assertFalse(recordingHandler.completions().isEmpty());
-    assertEquals("Hello from HTTP!", recordingHandler.completions().get(0).response().text());
-    assertEquals(
-        GenerationStopReason.COMPLETE,
-        recordingHandler.completions().get(0).response().stopReason());
+    assertEquals(List.of(), recordingHandler.errors());
+    assertEquals(1, recordingHandler.completions().size());
+    var response = recordingHandler.completions().getFirst().response();
+    assertEquals("Hello from HTTP!", response.text());
+    assertEquals(GenerationStopReason.COMPLETE, response.stopReason());
+    assertEquals("http-1", response.requestId());
+    assertEquals("default", response.serviceTier());
     assertEquals(2, recordingHandler.events().size());
   }
 

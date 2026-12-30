@@ -21,6 +21,7 @@ source "$SCRIPT_DIR/lib/studio-auth.sh"
 source "$SCRIPT_DIR/lib/stack-bind.sh"
 # Compose 与运行时资产属于 deploy/；本脚本只做宿主生命周期编排。
 PROJECT_NAME=z0-distributed-stack
+stack_tls_path
 COMPOSE_FILE="$REPO_ROOT/deploy/distributed/compose.yaml"
 COMPOSE=(docker compose -p "$PROJECT_NAME" -f "$COMPOSE_FILE" -f "$SCRIPT_DIR/distributed-fixtures.yaml")
 
@@ -349,7 +350,6 @@ cmd_down() {
 }
 
 cmd_verify() {
-  stack_require_docker
   step "Validating Compose configuration"
   stack_config_quiet
   step "Validating network invariants"
@@ -366,7 +366,6 @@ case "${1:-help}" in
     cmd_status
     ;;
   tls-ca)
-    stack_tls_path
     printf '%s/ca.crt\n' "$STACK_TLS_DIR"
     ;;
   logs)
@@ -401,14 +400,12 @@ case "${1:-help}" in
     cmd_crash_restart_daemon_c
     ;;
   replace-daemon-b)
-    stack_tls_path
     compose stop daemon-b daemon-c
     stack_bind_environment "https://127.0.0.1:${DISTRIBUTED_HTTPS_B_PORT:-18483}" daemon-c https://daemon-ingress:8443 "$DISTRIBUTED_ENV_B_NAME"
     compose run -d --no-deps --name "$PROJECT_NAME-daemon-c-takeover" \
       -e "KK_STUDIO_DAEMON_ENVIRONMENT_NAME=$DISTRIBUTED_ENV_B_NAME" daemon-c
     ;;
   restore-daemon-b)
-    stack_tls_path
     if docker container inspect "$PROJECT_NAME-daemon-c-takeover" >/dev/null 2>&1; then
       docker rm -f "$PROJECT_NAME-daemon-c-takeover"
     fi

@@ -2,10 +2,12 @@ package fun.fengwk.kkstudio.platform.daemon.transport;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.protobuf.UnknownFieldSet;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.function.Executable;
@@ -27,16 +29,27 @@ import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.EOFException;
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.ByteBuffer;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
 @Timeout(value = 15, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 class MuxAgentTurnStreamTest {
+  private final HandshakeTimers timers = new HandshakeTimers();
+
+  @AfterEach
+  void stopTimers() {
+    timers.shutdownNow();
+  }
+
   // OPEN is the only handshake step; the helper future lets this thread drive both Mux endpoints.
   @Test
   void readsConsecutiveEventsAndOnlyExplicitlyAcknowledgesCommittedCursor() throws Exception {
@@ -113,10 +126,12 @@ class MuxAgentTurnStreamTest {
       MuxSession session = pair.client();
       AgentTurnOpen valid = openAt(0);
       NullPointerException missingSession =
-          assertThrows(NullPointerException.class, () -> MuxAgentTurnStream.open(null, valid));
+          assertThrows(
+              NullPointerException.class, () -> MuxAgentTurnStream.open(null, valid, timers));
       assertEquals("session", missingSession.getMessage());
       NullPointerException missingOpen =
-          assertThrows(NullPointerException.class, () -> MuxAgentTurnStream.open(session, null));
+          assertThrows(
+              NullPointerException.class, () -> MuxAgentTurnStream.open(session, null, timers));
       assertEquals("open", missingOpen.getMessage());
       assertInvalidOpen(session, valid.toBuilder().setRunId(0L).build());
       assertInvalidOpen(session, valid.toBuilder().setExecutionId(0L).build());
@@ -145,6 +160,54 @@ class MuxAgentTurnStreamTest {
       assertTrue(openFailure.getCause() instanceof IOException);
       assertEquals("AgentTurn OPEN_ACK must be empty", openFailure.getCause().getMessage());
       assertReset(peer, MuxException.CANCEL);
+    }
+  }
+
+  @Test
+  void interruptCancelsPendingHandshakeAndPreservesTheOriginalFailure() throws Exception {
+    try (MuxTestPair pair = MuxTestPair.open()) {
+      var openTask = new FutureTask<>(() -> daemonStreams(pair.client()).openAgentTurn(openAt(0)));
+      Thread opener = Thread.startVirtualThread(openTask);
+      MuxStream peer = pair.peer().accept();
+      // The peer has received OPEN but has not yet sent OPEN_ACK.
+      opener.interrupt();
+      var failure = assertThrows(ExecutionException.class, () -> openTask.get(2, TimeUnit.SECONDS));
+      assertInstanceOf(InterruptedIOException.class, failure.getCause());
+      assertReset(peer, MuxException.CANCEL);
+    }
+  }
+
+  @Test
+  void missingOpenAckTimesOutOnlyTheUnconfirmedStream() throws Exception {
+    try (MuxTestPair pair = MuxTestPair.open()) {
+      var openTask = openAsync(pair.client(), openAt(0));
+      MuxStream peer = pair.peer().accept();
+      timers.next().expire().run();
+
+      var failure = assertThrows(ExecutionException.class, () -> openTask.get(2, TimeUnit.SECONDS));
+      assertEquals(
+          MuxException.TIMEOUT, assertInstanceOf(MuxException.class, failure.getCause()).code());
+      assertReset(peer, MuxException.TIMEOUT);
+
+      // A fresh subscription still uses the same Mux carrier.
+      Opened next = open(pair, openAt(0));
+      next.client().acknowledge(0);
+      next.client().finish();
+      assertEquals(0, readAck(next.peer()).getCommittedCursor());
+      assertEquals(-1, next.peer().input().read());
+    }
+  }
+
+  @Test
+  void confirmedStreamSurvivesPastTheHandshakeDeadline() throws Exception {
+    try (MuxTestPair pair = MuxTestPair.open()) {
+      Opened opened = open(pair, openAt(0));
+      var deadline = timers.next();
+      assertTrue(deadline.future().isCancelled());
+      // Even if the scheduler already dispatched the callback, it must not reset the stream.
+      deadline.expire().run();
+      writeMessage(opened.peer(), event(1));
+      assertEquals(1, opened.client().readEvent().getCursor());
     }
   }
 
@@ -241,24 +304,24 @@ class MuxAgentTurnStreamTest {
     }
   }
 
-  private static Opened open(MuxTestPair pair, AgentTurnOpen request) throws Exception {
+  private Opened open(MuxTestPair pair, AgentTurnOpen request) throws Exception {
     FutureTask<AgentTurnSubscription> openTask = openAsync(pair.client(), request);
     MuxStream peer = pair.peer().accept();
     peer.acknowledge(new byte[0]);
     return new Opened(openTask.get(2, TimeUnit.SECONDS), peer);
   }
 
-  private static FutureTask<AgentTurnSubscription> openAsync(
-      MuxSession session, AgentTurnOpen request) {
+  private FutureTask<AgentTurnSubscription> openAsync(MuxSession session, AgentTurnOpen request) {
     FutureTask<AgentTurnSubscription> openTask =
         new FutureTask<>(() -> daemonStreams(session).openAgentTurn(request));
     Thread.startVirtualThread(openTask);
     return openTask;
   }
 
-  private static void assertInvalidOpen(MuxSession session, AgentTurnOpen open) {
+  private void assertInvalidOpen(MuxSession session, AgentTurnOpen open) {
     IllegalArgumentException error =
-        assertThrows(IllegalArgumentException.class, () -> MuxAgentTurnStream.open(session, open));
+        assertThrows(
+            IllegalArgumentException.class, () -> MuxAgentTurnStream.open(session, open, timers));
     assertEquals("AgentTurnOpen identity or size is invalid", error.getMessage());
   }
 
@@ -274,8 +337,7 @@ class MuxAgentTurnStreamTest {
     assertEquals(expected, error.getMessage());
   }
 
-  private static void assertRejectedEvent(AgentTurnEvent event, long committedCursor)
-      throws Exception {
+  private void assertRejectedEvent(AgentTurnEvent event, long committedCursor) throws Exception {
     try (MuxTestPair pair = MuxTestPair.open()) {
       Opened opened = open(pair, openAt(committedCursor));
       writeMessage(opened.peer(), event);
@@ -284,7 +346,7 @@ class MuxAgentTurnStreamTest {
     }
   }
 
-  private static void assertRejectedFrame(byte[] frame, String expectedMessage) throws Exception {
+  private void assertRejectedFrame(byte[] frame, String expectedMessage) throws Exception {
     try (MuxTestPair pair = MuxTestPair.open()) {
       Opened opened = open(pair, openAt(0));
       opened.peer().output().write(frame);
@@ -341,15 +403,43 @@ class MuxAgentTurnStreamTest {
         .build();
   }
 
-  private static DaemonMuxIdeStreams daemonStreams(MuxSession session) {
+  private DaemonMuxIdeStreams daemonStreams(MuxSession session) {
     EnvironmentId environmentId = new EnvironmentId(9135L);
     return new DaemonMuxIdeStreams(
         new DaemonConnectionIdentity(environmentId, "daemon-agent-turn"),
         session,
+        timers,
         "local-agent"::equals);
   }
 
   private record Opened(AgentTurnSubscription client, MuxStream peer) {}
+
+  private static final class HandshakeTimers extends ScheduledThreadPoolExecutor {
+    private final LinkedBlockingQueue<Deadline> deadlines = new LinkedBlockingQueue<>();
+
+    HandshakeTimers() {
+      super(1);
+      setRemoveOnCancelPolicy(true);
+    }
+
+    @Override
+    public ScheduledFuture<?> schedule(Runnable command, long delay, TimeUnit unit) {
+      assertEquals(DaemonMuxSession.CONTROL_TIMEOUT_SECONDS, delay);
+      assertEquals(TimeUnit.SECONDS, unit);
+      // Keep the actual cancellation handle, but let the test advance the deadline explicitly.
+      var future = super.schedule(command, Long.MAX_VALUE, TimeUnit.NANOSECONDS);
+      deadlines.add(new Deadline(command, future));
+      return future;
+    }
+
+    Deadline next() throws InterruptedException {
+      var deadline = deadlines.poll(2, TimeUnit.SECONDS);
+      assertNotNull(deadline, "AgentTurn OPEN must schedule a handshake deadline");
+      return deadline;
+    }
+
+    private record Deadline(Runnable expire, ScheduledFuture<?> future) {}
+  }
 
   private static Frame readFrame(Socket peer) throws IOException {
     byte[] record = Records.read(peer.getInputStream());

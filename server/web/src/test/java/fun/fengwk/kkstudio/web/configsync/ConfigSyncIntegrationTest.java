@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import jakarta.servlet.http.Cookie;
@@ -305,6 +306,26 @@ class ConfigSyncIntegrationTest extends ConfigSyncTestSupport {
             .andReturn();
     assertFalse(body(rejected).contains("127.0.0.1,10.0.0.0/8"));
     assertEquals(before, getData("/api/platform/settings").path("backendNetwork"));
+  }
+
+  @Test
+  void systemSettingsImportWithoutRetryBackoffStrategyReturnsFieldValidation() throws Exception {
+    String path = "/api/platform/config-sync/system-settings";
+    var yaml = new ConfigSyncYaml();
+    var document = yaml.parse(postData(path + "/export", Map.of()).path("yaml").asText());
+    Map<?, ?> settings = (Map<?, ?>) document.get("settings");
+    Map<?, ?> aiRuntime = (Map<?, ?>) settings.get("aiRuntime");
+    aiRuntime.remove("retryBackoffStrategy");
+
+    mockMvc
+        .perform(
+            post(path + "/import")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("yaml", yaml.dump(document)))))
+        .andExpect(status().isBadRequest())
+        .andExpect(
+            jsonPath("$.errors['aiRuntime.retryBackoffStrategy']")
+                .value("aiRuntime.retryBackoffStrategy is required"));
   }
 
   @Test

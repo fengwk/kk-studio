@@ -543,6 +543,19 @@ class EntryPathTest {
   }
 
   @Test
+  void rejectsASecondCompactionResultAfterAnError() {
+    Entry root = root(settings(904L));
+    Entry start = compactionStart(id(2L), id(1L), settings(905L));
+    Entry error = assistantError(id(3L), id(2L));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new EntryPath(List.of(root, start, error, assistantError(id(4L), id(3L)))));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new EntryPath(List.of(root, start, error, compactionResult(id(4L), id(3L)))));
+  }
+
+  @Test
   void acceptsFailedAndStoppedCompactionBarriers() {
     Entry root = root(settings(904L));
     // 失败压缩协调：ASSISTANT_ERROR + FAILED COMPACTION_END（非 Turn）。

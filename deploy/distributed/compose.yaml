@@ -30,6 +30,12 @@ x-minio-credentials: &minio-credentials
   MINIO_ROOT_USER: kk-studio-distributed
   MINIO_ROOT_PASSWORD: kk-studio-distributed-only
 
+x-tls-mount: &tls-mount
+  type: bind
+  read_only: true
+  bind:
+    create_host_path: false
+
 services:
   postgres:
     image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
@@ -164,7 +170,9 @@ services:
       - "127.0.0.1:${DISTRIBUTED_APP_A_PORT:-18082}:8080"
     volumes:
       - execution-exits-a:/app/execution-exits
-      - ${STACK_TLS_DIR:-/dev}/truststore.p12:/tls/truststore.p12:ro
+      - <<: *tls-mount
+        source: ${STACK_TLS_DIR:?set STACK_TLS_DIR to the isolated TLS directory}/truststore.p12
+        target: /tls/truststore.p12
     depends_on:
       postgres:
         condition: service_healthy
@@ -192,7 +200,9 @@ services:
       - "127.0.0.1:${DISTRIBUTED_APP_B_PORT:-18083}:8080"
     volumes:
       - execution-exits-b:/app/execution-exits
-      - ${STACK_TLS_DIR:-/dev}/truststore.p12:/tls/truststore.p12:ro
+      - <<: *tls-mount
+        source: ${STACK_TLS_DIR:?set STACK_TLS_DIR to the isolated TLS directory}/truststore.p12
+        target: /tls/truststore.p12
     depends_on:
       postgres:
         condition: service_healthy
@@ -243,7 +253,9 @@ services:
       HOME: /workspace
     volumes:
       - daemon-workspace-a:/workspace
-      - ${STACK_TLS_DIR:-/dev}/ca.crt:/tls/ca.crt:ro
+      - <<: *tls-mount
+        source: ${STACK_TLS_DIR:?set STACK_TLS_DIR to the isolated TLS directory}/ca.crt
+        target: /tls/ca.crt
       - ./z0-cli-env-exec.sh:/test/z0-cli-env-exec.sh:ro
     networks:
       - daemon-a
@@ -264,7 +276,9 @@ services:
       HOME: /workspace
     volumes:
       - daemon-workspace-b:/workspace
-      - ${STACK_TLS_DIR:-/dev}/ca.crt:/tls/ca.crt:ro
+      - <<: *tls-mount
+        source: ${STACK_TLS_DIR:?set STACK_TLS_DIR to the isolated TLS directory}/ca.crt
+        target: /tls/ca.crt
     networks:
       - daemon-b
 
@@ -278,8 +292,12 @@ services:
       - "127.0.0.1:${DISTRIBUTED_HTTPS_B_PORT:-18483}:8447"
     volumes:
       - ./nginx.conf.template:/etc/nginx/conf.d/distributed.conf:ro
-      - ${STACK_TLS_DIR:-/dev}/server.crt:/tls/server.crt:ro
-      - ${STACK_TLS_DIR:-/dev}/server.key:/tls/server.key:ro
+      - <<: *tls-mount
+        source: ${STACK_TLS_DIR:?set STACK_TLS_DIR to the isolated TLS directory}/server.crt
+        target: /tls/server.crt
+      - <<: *tls-mount
+        source: ${STACK_TLS_DIR:?set STACK_TLS_DIR to the isolated TLS directory}/server.key
+        target: /tls/server.key
     networks:
       - app-ingress-a
       - app-ingress-b
@@ -305,7 +323,9 @@ services:
       HOME: /workspace
     volumes:
       - daemon-workspace-c:/workspace
-      - ${STACK_TLS_DIR:-/dev}/ca.crt:/tls/ca.crt:ro
+      - <<: *tls-mount
+        source: ${STACK_TLS_DIR:?set STACK_TLS_DIR to the isolated TLS directory}/ca.crt
+        target: /tls/ca.crt
     networks:
       - daemon-c
 

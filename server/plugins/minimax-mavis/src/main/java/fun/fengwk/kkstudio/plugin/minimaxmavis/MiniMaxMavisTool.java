@@ -166,10 +166,10 @@ public final class MiniMaxMavisTool implements PluginTool {
     }
   }
 
-  private Result invoke(JsonNode arguments, String operationId) {
+  private Result invoke(JsonNode arguments, String operationId) throws InterruptedException {
     // 等待缓存锁期间凭据可能被撤销；取得同一锁后才解析，避免目录请求沿用等待前的许可。
     MavisCapabilityCatalog catalog;
-    capabilityCache.lock.lock();
+    capabilityCache.lock.lockInterruptibly();
     try {
       PluginCredentialSnapshot catalogSnapshot = credentialAccess.resolve();
       try {

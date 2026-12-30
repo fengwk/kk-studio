@@ -23,6 +23,21 @@ import java.util.UUID;
 @Repository
 public class PluginCredentialRepository {
 
+  // 先锁定启用的所有者与匹配的凭据行；写回再按数据库当前时间检查租约，避免锁等待跨过截止时间。
+  private static final String LOCK_REFRESH_LEASE =
+      """
+      with locked_lease as materialized (
+          select refresh_lease_until from plugin_credential
+          where owner_user_id = :ownerUserId and plugin_id = :pluginId
+            and generation = :generation and refresh_lease_token = :leaseToken
+            and version = :version
+            and exists (
+                select 1 from studio_user u
+                where u.id = :ownerUserId and u.disabled_at is null for share)
+          for no key update
+      )
+      """;
+
   private static final RowMapper<PluginCredentialRow> ROW_MAPPER =
       (rs, row) ->
           new PluginCredentialRow(
@@ -246,7 +261,6 @@ public class PluginCredentialRepository {
         .optional();
   }
 
-  // Both finalizers lock the enabled owner through the CAS so disablement cannot race the write.
   public boolean finalizeSuccess(
       PluginCredentialRow claimed,
       String payloadJson,
@@ -255,21 +269,18 @@ public class PluginCredentialRepository {
       Instant nextRefreshAt,
       Instant refreshedAt) {
     return jdbc.sql(
-                """
-                update plugin_credential
-                set payload = cast(:payloadJson as jsonb), region = :region, expires_at = :expiresAt,
-                    next_refresh_at = :nextRefreshAt, status = 'CONNECTED',
-                    last_refreshed_at = :refreshedAt, last_refresh_error = null,
-                    refresh_lease_token = null, refresh_lease_until = null,
-                    version = version + 1, updated_at = current_timestamp
-                where owner_user_id = :ownerUserId and plugin_id = :pluginId
-                  and auth_kind = 'INTERACTIVE' and region is not distinct from :region
-                  and generation = :generation and refresh_lease_token = :leaseToken
-                  and version = :version
-                  and exists (
-                      select 1 from studio_user u
-                      where u.id = :ownerUserId and u.disabled_at is null for share)
-                """)
+                LOCK_REFRESH_LEASE
+                    + """
+                    update plugin_credential
+                    set payload = cast(:payloadJson as jsonb), region = :region, expires_at = :expiresAt,
+                        next_refresh_at = :nextRefreshAt, status = 'CONNECTED',
+                        last_refreshed_at = :refreshedAt, last_refresh_error = null,
+                        refresh_lease_token = null, refresh_lease_until = null,
+                        version = version + 1, updated_at = current_timestamp
+                    where owner_user_id = :ownerUserId and plugin_id = :pluginId
+                      and auth_kind = 'INTERACTIVE' and region is not distinct from :region
+                      and exists (select 1 from locked_lease where refresh_lease_until > clock_timestamp())
+                    """)
             .param("payloadJson", payloadJson)
             .param("region", region)
             .param("expiresAt", toOffsetDateTime(expiresAt))
@@ -290,19 +301,16 @@ public class PluginCredentialRepository {
       Instant nextRefreshAt,
       String error) {
     return jdbc.sql(
-                """
-                update plugin_credential
-                set status = :status, next_refresh_at = :nextRefreshAt,
-                    last_refresh_error = :error,
-                    refresh_lease_token = null, refresh_lease_until = null,
-                    version = version + 1, updated_at = current_timestamp
-                where owner_user_id = :ownerUserId and plugin_id = :pluginId
-                  and generation = :generation and refresh_lease_token = :leaseToken
-                  and version = :version
-                  and exists (
-                      select 1 from studio_user u
-                      where u.id = :ownerUserId and u.disabled_at is null for share)
-                """)
+                LOCK_REFRESH_LEASE
+                    + """
+                    update plugin_credential
+                    set status = :status, next_refresh_at = :nextRefreshAt,
+                        last_refresh_error = :error,
+                        refresh_lease_token = null, refresh_lease_until = null,
+                        version = version + 1, updated_at = current_timestamp
+                    where owner_user_id = :ownerUserId and plugin_id = :pluginId
+                      and exists (select 1 from locked_lease where refresh_lease_until > clock_timestamp())
+                    """)
             .param("status", status.name())
             .param("nextRefreshAt", toOffsetDateTime(nextRefreshAt))
             .param("error", error)

@@ -313,7 +313,7 @@ comment on column environment.description is '卡片备注（最多 512 字符�
 comment on column environment.relay_only is '仅 Environment 所有者允许 P2P 连接；其他用户只能通过 relay';
 comment on column environment.registration_token_hash is 'Daemon 握手准入注册凭证的 SHA-256（小写十六进制）；明文只在创建、轮换与安装脚本中出现一次，不落库';
 comment on column environment.config is '该卡片的完整 Daemon 配置（JSON object）；Studio 数据库是唯一权威';
-comment on column environment.bind_code_hash is '一次性绑定 code 的 SHA-256；与 bind_code_expires_at 成对出现，兑换或配置变更后清空';
+comment on column environment.bind_code_hash is '一次性绑定码的 SHA-256；与 bind_code_expires_at 成对出现，重新签发时替换，兑换成功或软删除时清空';
 comment on column environment.bind_code_expires_at is '绑定 code 的数据库时间失效点（有效期 30 分钟）';
 comment on column environment.deleted_at is '软删除时间；为空表示活跃卡片。仍被其他记录引用或仍有待执行任务要求该环境时改为软删除，并释放名称唯一约束';
 comment on column environment.version is 'CAS 乐观锁版本：非负，从 0 开始，每次显式更新 +1；同时是完整配置快照版本';
@@ -948,9 +948,6 @@ create index idx_durable_work_available
 create index idx_durable_work_route_available
     on durable_work (route_key, target_kind, available_at, target_id)
     where route_key is not null;
-create index idx_durable_work_lease_until
-    on durable_work (lease_until, target_kind, target_id)
-    where lease_until is not null;
 
 comment on table durable_work is 'Durable Work：一个调度 target 的 mailbox 状态；wake_version 递增防止旧 worker 完成时吞掉新的 wake';
 comment on column durable_work.target_kind is '模块定义的 target 类型，1–16 个大写字母、数字或下划线，首字符为字母';
@@ -964,7 +961,6 @@ comment on column durable_work.created_at is '创建时间（毫秒精度）';
 comment on column durable_work.updated_at is '最后更新时间（毫秒精度），应用侧维护';
 comment on index idx_durable_work_available is '无路由键任务按类型和 (available_at, target_id) 选取认领候选';
 comment on index idx_durable_work_route_available is '按路由键、类型和 (available_at, target_id) 选取认领候选，route_key 左前缀兼查路由键是否关联任务';
-comment on index idx_durable_work_lease_until is '过期 lease 扫描索引';
 
 create table workspace_checkpoint (
     session_id          bigint          not null check (session_id > 0),
