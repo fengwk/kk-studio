@@ -10,24 +10,23 @@ import fun.fengwk.kkstudio.chatspace.ExecutionDiscoveryQuery.Kind;
 import java.util.List;
 import java.util.Map;
 
-final class ExecutionDiscoveryResult {
-  private ExecutionDiscoveryResult() {}
+sealed interface ExecutionDiscoveryResult {
+  enum Rejected implements ExecutionDiscoveryResult {
+    FORBIDDEN,
+    UNAVAILABLE
+  }
 
-  record Collections(List<String> collections) {}
+  record Collections(List<String> collections) implements ExecutionDiscoveryResult {}
 
   record User(@JsonFormat(shape = JsonFormat.Shape.STRING) Long id, String username) {}
 
-  record Account(User user) {}
+  record Account(User user) implements ExecutionDiscoveryResult {}
 
-  record Page(
-      List<Item> items,
-      @JsonInclude(Include.ALWAYS) @JsonFormat(shape = JsonFormat.Shape.STRING)
-          @Nullable Long nextFrom,
-      boolean budgetLimited) {}
+  record Matches(List<Item> items, boolean more) implements ExecutionDiscoveryResult {}
 
   record Named(@JsonFormat(shape = JsonFormat.Shape.STRING) Long id, String name) {}
 
-  record Show(Space space, Workspace workspace) {}
+  record Show(Space space, Workspace workspace) implements ExecutionDiscoveryResult {}
 
   record Space(
       @JsonFormat(shape = JsonFormat.Shape.STRING) Long id,
@@ -63,5 +62,6 @@ final class ExecutionDiscoveryResult {
       @JsonFormat(shape = JsonFormat.Shape.STRING) @Nullable Long ownerId,
       @Nullable Boolean shared,
       @Nullable Long childGroupCount,
-      @Nullable Long childSessionCount) {}
+      @Nullable Long childSessionCount)
+      implements ExecutionDiscoveryResult {}
 }
