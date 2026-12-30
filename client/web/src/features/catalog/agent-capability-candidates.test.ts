@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import {
-  buildPermissionToolCandidates,
   buildSubagentCandidates,
   buildToolCandidates,
   withSelectedOrphans,
@@ -26,36 +25,19 @@ function tool(name: string, description: string): ToolCatalogEntryDTO {
 describe('agent-capability-candidates', () => {
   it('stores tool names as values and names', () => {
     const tools = [
-      tool('shell', 'shell'),
+      tool(' shell ', ' shell '),
+      tool('   ', 'ignored'),
+      tool('write', '  '),
       tool('shell', 'duplicate'),
       tool('read', 'files'),
     ]
 
     expect(buildToolCandidates(tools)).toEqual([
       { value: 'shell', name: 'shell', description: 'shell' },
+      { value: 'write', name: 'write', description: null },
       { value: 'read', name: 'read', description: 'files' },
     ])
-    expect(buildToolCandidates(tools).map((item) => item.name)).toEqual(['shell', 'read'])
     expect(buildToolCandidates(tools)[0]).not.toHaveProperty('source')
-  })
-
-  it('keeps permission candidates keyed by tool name', () => {
-    const tools = [
-      tool('read', 'files'),
-      tool('custom_read', 'custom files'),
-      tool('read', 'duplicate name'),
-    ]
-
-    expect(buildPermissionToolCandidates(tools).map((item) => item.name)).toEqual([
-      'read',
-      'custom_read',
-    ])
-    expect(buildPermissionToolCandidates(tools)[0]).toEqual({
-      value: 'read',
-      name: 'read',
-      description: 'files',
-    })
-    expect(tools[0]).not.toHaveProperty('source')
   })
 
   it('builds UUID-keyed subagent candidates from active Agents', () => {

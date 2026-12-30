@@ -554,6 +554,28 @@ describe('SyncTab import', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
+  it('blocks export during file reading and precheck until import is cancelled', async () => {
+    const { container } = renderSyncTab()
+    const button = screen.getByRole('button', { name: '导出' })
+    await waitFor(() => expect(button).toBeEnabled())
+    const reading = deferred<string>()
+    const checking = deferred<ConfigSyncImportCheckDTO>()
+    mocks.checkImport.mockReturnValueOnce(checking.promise)
+    const file = { name: 'first.yaml', text: () => reading.promise }
+    fireEvent.change(fileInput(container), { target: { files: [file] } })
+    fireEvent.click(button)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    reading.resolve('first: 1')
+    await waitFor(() => expect(mocks.checkImport).toHaveBeenCalledTimes(1))
+    fireEvent.click(button)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    checking.resolve(makePreview())
+    const dialog = await screen.findByRole('dialog', { name: '导入配置' })
+    expect(screen.getAllByRole('dialog')).toHaveLength(1)
+    fireEvent.click(within(dialog).getByRole('button', { name: '取消' }))
+    await openExportModal()
+  })
+
   it('ignores a second file selected while the first is still being checked', async () => {
     const { container } = renderSyncTab()
     const input = fileInput(container)
@@ -586,6 +608,8 @@ describe('SyncTab import', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(mocks.importConfig).not.toHaveBeenCalled()
     expect(fileInput(container)).toBeEnabled()
+
+    await waitFor(() => expect(screen.getByRole('button', { name: '导出' })).toBeEnabled())
 
     // 重新选择可再次触发检查，成功后正常进入确认弹窗。
     mocks.checkImport.mockResolvedValueOnce(makePreview())

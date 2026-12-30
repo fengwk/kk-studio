@@ -330,7 +330,13 @@ function requiredInt(value: string): number {
   if (value.trim() === '' || !/^\d+$/u.test(value.trim())) {
     throw new DraftValidationError('emptyNumericField')
   }
-  return parseInt(value.trim(), 10)
+  // 先按 Java Integer 的上限校验，避免长数字串在转为 number 时舍入。
+  const digits = value.trim().replace(/^0+(?=\d)/u, '')
+  const max = '2147483647'
+  if (digits.length > max.length || (digits.length === max.length && digits > max)) {
+    throw new DraftValidationError('emptyNumericField')
+  }
+  return Number(digits)
 }
 
 function requiredDaemonUdpPort(value: string): number {

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 import { makeSettingsDto, makeSettingsSchema } from '@/test-support/settings-test-fixtures'
 import {
@@ -19,25 +20,25 @@ describe('settings backend field contract', () => {
     const dto = makeSettingsDto()
     const draft = settingsSectionsToDraft(dto)
     const update = assembleSettingsUpdate(draft, dto.version)
-    for (const [section, type] of [
-      ['tool', 'Tool'],
-      ['aiRuntime', 'AiRuntime'],
-      ['environment', 'Environment'],
-      ['backendNetwork', 'BackendNetwork'],
-      ['mux', 'Mux'],
-      ['storageMedia', 'StorageMedia'],
-      ['advanced', 'Advanced'],
-    ] as const) {
-      const source = backendSource(
-        `platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/settings/dto/SystemSettings${type}DTO.java`,
-      )
-      // 顶层字段声明以两个空格缩进；嵌套 SystemSettingsToolPermissionRuleDTO 等内部类型不属于 section 字段。
-      const fields = [...source.matchAll(/^ {2}private [^\n;]+ (\w+);$/gm)]
-        .map((match) => match[1])
-        .sort()
-      expect(fields.length).toBeGreaterThan(0)
-      expect(Object.keys(dto[section]).sort(), section).toEqual(fields)
-      expect(Object.keys(update[section]).sort(), section).toEqual(fields)
+    // 生成契约由后端 wire 门禁校验。分别解析读、写类型，不假设二者共用 section DTO。
+    const file = resolve('src/shared/api/generated/contracts.ts')
+    const program = ts.createProgram([file], { noLib: true, noResolve: true })
+    const checker = program.getTypeChecker()
+    const source = program.getSourceFile(file)!
+    const symbols = checker.getExportsOfModule(checker.getSymbolAtLocation(source)!)
+    function fields(type: string, metadata: string[]) {
+      const dtoType = checker.getDeclaredTypeOfSymbol(symbols.find(symbol => symbol.name === type)!)
+      return Object.fromEntries(dtoType.getProperties().filter(section => !metadata.includes(section.name)).map(section => [
+        section.name, checker.getTypeOfSymbolAtLocation(section, source).getProperties().map(field => field.name).sort(),
+      ]))
+    }
+    const read = fields('SystemSettingsDTO', ['version', 'createdAt', 'updatedAt'])
+    const write = fields('SystemSettingsUpdateDTO', ['expectedVersion'])
+    expect(Object.keys(draft).sort()).toEqual(Object.keys(read).sort())
+    expect(write).toEqual(read)
+    for (const section of Object.keys(draft) as (keyof typeof draft)[]) {
+      expect(Object.keys(dto[section]).sort(), section).toEqual(read[section])
+      expect(Object.keys(update[section]).sort(), section).toEqual(write[section])
     }
   })
 

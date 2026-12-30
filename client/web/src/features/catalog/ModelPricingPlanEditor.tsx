@@ -19,7 +19,7 @@ import { sanitizeDecimalInput } from '@/shared/lib/numeric-input'
 import { PricingTtlInputs } from './PricingTtlInputs'
 import {
   clonePricingDefinitionDraft, createPricingDraftKey, findPricingConflicts, findPricingRangeOverrideIssues,
-  hasConfiguredPricing, normalizePricingDraft, splitCrossMidnightPeriod,
+  hasConfiguredPricing, normalizePricingDraft, parseRangeBounds, splitCrossMidnightPeriod,
   type ModelPricingDraft, type PricingDefinitionDraft, type PricingFactorsDraft,
   type PricingRateField, type TimePeriodDraft,
 } from './model-pricing-draft'
@@ -128,6 +128,7 @@ export function ModelPricingPlanEditor({ value, onChange, pricingImportNotice }:
   const invalidPlan = [
     { draftKey: BASE, definition: value.definition }, ...value.changes,
   ].find(({ definition }) => findPricingConflicts(definition).length > 0
+    || definition.inputTokenRanges.some(range => 'issue' in parseRangeBounds(range))
     || findPricingRangeOverrideIssues(definition).length > 0)?.draftKey
 
   useEffect(() => {
@@ -317,6 +318,9 @@ function DefinitionEditor({ definition, configured, onChange }: {
                 if (mode === 'inherit' || mode === 'unpartitioned' || mode === 'custom') update({ cacheWriteTtlMode: mode })
               }} />
             </div>
+            {'issue' in parseRangeBounds(range) && <span className="field-error" role="alert">
+              {t('ai.catalog.form.pricingMinTokens')} &lt; {t('ai.catalog.form.pricingMaxTokens')}
+            </span>}
             {range.cacheWriteTtlMode === 'custom' && <PricingTtlInputs rows={range.cacheWriteByTtl}
               onChange={(cacheWriteByTtl) => update({ cacheWriteByTtl })} />}
           </>, () => updateRows('inputTokenRanges', inputTokenRanges.filter((row) => row !== range)))
@@ -365,7 +369,7 @@ function DefinitionEditor({ definition, configured, onChange }: {
           </div>
           {split.length > 0 && <div>
             <p className="inline-hint">{t('ai.catalog.form.pricingOvernight', { intervals: split.map(label).join(' / ') })}</p>
-            <Button variant="secondary" onClick={() => updateRows('timePeriods', timePeriods.flatMap((row) => row === period
+            <Button variant="secondary" disabled={rulesLimitReached && split.length > 1} onClick={() => updateRows('timePeriods', timePeriods.flatMap((row) => row === period
               ? splitCrossMidnightPeriod(period) : [row]))}>{t('ai.catalog.form.pricingConfirmSplit')}</Button>
           </div>}
           <FactorInputs factors={period.factors} onChange={(factors) => update({ factors })} />

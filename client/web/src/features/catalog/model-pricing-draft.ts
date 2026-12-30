@@ -261,7 +261,7 @@ function isValidTokenBound(value: number): boolean {
  * Input-token bounds follow ModelPricingValidator, and issues are returned rather than thrown so that
  * live row feedback and saving read one parser instead of keeping two drifting copies of the rules.
  */
-function parseRangeBounds(range: InputRangeDraft): { bounds: RangeBounds } | { issue: RangeBoundsIssue } {
+export function parseRangeBounds(range: InputRangeDraft): { bounds: RangeBounds } | { issue: RangeBoundsIssue } {
   const min = range.minInputTokens.trim()
   const max = range.maxInputTokensExclusive.trim()
   if (!min && !max) return { issue: 'missingBounds' }

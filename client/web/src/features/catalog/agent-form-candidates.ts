@@ -28,7 +28,6 @@ export interface AgentCapabilityCandidates {
  */
 export function agentCapabilityCandidates(input: {
   draft: AgentDraft
-  mode: 'create' | 'edit'
   toolCatalog: ToolCatalogEntryDTO[]
   agents: AgentDTO[]
   parentId?: string

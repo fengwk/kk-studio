@@ -131,7 +131,7 @@ export function SyncTab() {
         <Button
           variant="primary"
           onClick={openExport}
-          disabled={!canExport}
+          disabled={!canExport || busy || pendingImport !== null}
         >
           <Download aria-hidden="true" size={16} />{t('settings.sync.export')}
         </Button>
