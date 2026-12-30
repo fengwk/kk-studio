@@ -26,8 +26,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.browser.ConnectionIdentity;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseAccess;
@@ -51,6 +53,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.IdeResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewSummary;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentChangeNotifier;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 
 import java.time.Duration;
@@ -70,6 +73,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 /** 意图：C3 控制服务只以权威完整快照授权；显式实例/epoch 围栏、旧 revision 不回退、结构化 reason 与 OPEN 结果未知时的对账都必须保持精确。 */
@@ -1254,15 +1258,57 @@ class IdeViewServiceTest {
     }
   }
 
+  @Test
+  void deletionNotificationDiscardsOnlyTheOfflineEnvironmentSnapshot() {
+    var other = new DaemonConnectionIdentity(EnvironmentId.of(2L), OLD_INSTANCE);
+    var original = transport.identity;
+    transport.replaceCurrent(other);
+    snapshots.accept(other, 1L, List.of());
+    transport.replaceCurrent(original);
+    transport.replies.add(openSnapshot(5L, 7L));
+    openView(VIEW.toString(), createRequest(null), PRINCIPAL);
+    var bus = mock(NotificationBus.class);
+    var coordinator =
+        new IdeLeaseCoordinator(
+            service, transport, browserUse, chatSpaceAccess, bus, Runnable::run, ideDataGrants);
+    try {
+      coordinator.start();
+      ArgumentCaptor<Consumer<String>> deleted = ArgumentCaptor.captor();
+      verify(bus).subscribe(eq(EnvironmentChangeNotifier.DELETED_TOPIC), deleted.capture(), any());
+      transport.ready = false;
+      coordinator.onEnvironmentReady(ENV);
+      assertTrue(snapshots.snapshot(original).isPresent());
+      deleted.getValue().accept(ENV.toString());
+      assertTrue(snapshots.snapshot(original).isEmpty());
+      assertTrue(snapshots.snapshot(other).isPresent());
+      var replacement = new DaemonConnectionIdentity(ENV, REPLACEMENT_INSTANCE);
+      transport.replaceCurrent(replacement);
+      transport.ready = true;
+      var current = snapshots.accept(replacement, 1L, List.of()).snapshot();
+      transport.replies.add(snapshot(1L));
+      deleted.getValue().accept(ENV.toString());
+      assertSame(current, snapshots.snapshot(replacement).orElseThrow());
+      assertEquals(List.of(IdeAction.OPEN_VIEW, IdeAction.LIST_VIEWS), actions());
+    } finally {
+      coordinator.stop();
+    }
+  }
+
   /** 内部快照刷新不为陌生窗口推断归属，也不查询事件节点或签发票据。 */
   @Test
   void snapshotRefreshDoesNotEstablishAccountBindings() {
     UUID unknownViewId = UUID.fromString("88888888-8888-4888-8888-888888888888");
     IdeViewSummary opened = summary(7L, CLAIM);
     IdeViewSummary unknown =
-        opened.toBuilder().setViewId(unknownViewId.toString()).setBindingEpoch(8L).build();
+        opened.toBuilder()
+            .setViewId(unknownViewId.toString())
+            .setBindingEpoch(8L)
+            .setChatSpaceId(CHAT_SPACE_ID)
+            .build();
     transport.replies.add(snapshot(9L, opened, unknown));
     openView(VIEW.toString(), createRequest(null), PRINCIPAL);
+    assertNull(snapshot().find(VIEW).orElseThrow().chatSpaceId());
+    assertEquals(CHAT_SPACE_ID, snapshot().find(unknownViewId).orElseThrow().chatSpaceId());
     IdeViewSummary deferred =
         opened.toBuilder().setDirectory("C:\\private\\project\\").setReleaseDeferred(true).build();
     transport.replies.add(snapshot(10L, deferred, unknown));
@@ -1614,6 +1660,10 @@ class IdeViewServiceTest {
       for (IdeViewSummary summary : reply.getViewsList()) {
         IdeViewSummary.Builder view = summary.toBuilder();
         if (command.getAction() == IdeAction.OPEN_VIEW) {
+          if (!command.getViewId().equals(summary.getViewId())) {
+            scoped.addViews(summary);
+            continue;
+          }
           if (command.hasChatSpaceId()) {
             view.setChatSpaceId(command.getChatSpaceId());
           } else {
@@ -1631,6 +1681,11 @@ class IdeViewServiceTest {
         scoped.addViews(view);
       }
       return scoped.build();
+    }
+
+    @Override
+    public List<DaemonConnectionIdentity> readyIdeIdentities() {
+      return ready ? List.of(identity) : List.of();
     }
 
     private void replaceCurrent(DaemonConnectionIdentity replacement) {

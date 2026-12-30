@@ -161,6 +161,18 @@ public final class IdeViewSnapshotStore {
     }
   }
 
+  /** 仅处理已提交的删除通知；与 accept 在同一锁内复核，迟到通知不能清除 READY 实例。 */
+  void discardDeletedEnvironment(EnvironmentId environmentId) {
+    lock.lock();
+    try {
+      if (currentGenerations.current(environmentId).isEmpty()) {
+        snapshots.keySet().removeIf(identity -> identity.environmentId().equals(environmentId));
+      }
+    } finally {
+      lock.unlock();
+    }
+  }
+
   private static List<View> canonical(List<View> views) {
     Objects.requireNonNull(views, "views");
     if (views.size() > MAX_VIEWS) {

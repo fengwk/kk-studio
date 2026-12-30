@@ -570,6 +570,10 @@ public class IdeViewService {
     ideDataGrants.revokeView(binding.identity(), parsedViewId, bindingEpoch);
   }
 
+  void discardDeletedEnvironmentSnapshot(EnvironmentId environmentId) {
+    snapshotBoundary.discardDeletedEnvironment(environmentId);
+  }
+
   IdeViewSnapshotStore.Snapshot leaseSnapshot(DaemonConnectionIdentity identity) {
     snapshotBoundary.requireCurrentGeneration(identity);
     IdeViewSnapshotStore.Snapshot snapshot =

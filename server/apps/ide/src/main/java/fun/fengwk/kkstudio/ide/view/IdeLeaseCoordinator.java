@@ -116,10 +116,17 @@ public final class IdeLeaseCoordinator {
   }
 
   private void scheduleArchivedEnvironmentReview(String payload) {
+    EnvironmentId environmentId;
     try {
-      scheduleReview(EnvironmentId.parse(payload));
+      environmentId = EnvironmentId.parse(payload);
     } catch (IllegalArgumentException error) {
       log.warn("Ignoring malformed archived-environment notification", error);
+      return;
+    }
+    try {
+      ideViewService.discardDeletedEnvironmentSnapshot(environmentId);
+    } finally {
+      scheduleReview(environmentId);
     }
   }
 

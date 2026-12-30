@@ -44,6 +44,10 @@ final class IdeSnapshots {
     this.snapshotObserver = Objects.requireNonNull(observer, "observer");
   }
 
+  void discardDeletedEnvironment(EnvironmentId environmentId) {
+    store.discardDeletedEnvironment(environmentId);
+  }
+
   /** 已接受快照中该实例的视图；没有缓存时为空，不触发读取。 */
   Optional<IdeViewSnapshotStore.View> cachedView(DaemonConnectionIdentity identity, UUID viewId) {
     return store.snapshot(identity).flatMap(snapshot -> snapshot.find(viewId));

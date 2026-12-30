@@ -296,11 +296,23 @@ class IdeBindingsTest {
     assertEquals(null, bindings.boundUser(IDENTITY, VIEW));
   }
 
+  @Test
+  void requireBindingRejectsSnapshotOwnedByAnotherSession() {
+    store.accept(IDENTITY, 1L, List.of(snapshotView(7L, OTHER_SESSION)));
+    DomainException error =
+        assertThrows(
+            DomainException.class,
+            () ->
+                bindings.requireBinding(
+                    ENV, VIEW, BROWSER_SESSION, 7L, IDENTITY.daemonInstanceId(), USER));
+    assertEquals("VIEW_OWNED_BY_OTHER_SESSION", error.reason());
+  }
+
   private static IdeViewSnapshotStore.View snapshotView(long epoch, UUID browserSessionId) {
     IdeViewSummary summary = view(epoch, browserSessionId);
     return new IdeViewSnapshotStore.View(
         VIEW,
-        BROWSER_SESSION,
+        browserSessionId,
         EVENT_NODE,
         CONNECTION,
         CLAIM,

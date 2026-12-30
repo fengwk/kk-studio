@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.ide.view;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -76,10 +77,11 @@ class IdeProtocolTest {
             DomainException.class,
             () -> IdeProtocol.toSnapshotView(summary().setDirectory(" ").build()));
     assertEquals("IDE_PROTOCOL_ERROR", blankDirectory.reason());
+    assertInstanceOf(IllegalArgumentException.class, blankDirectory.getCause());
   }
 
   @Test
-  void invalidSnapshotSummaryKeepsTheOriginalCause() {
+  void invalidSnapshotViewIdIsAProtocolError() {
     IdeViewSummary invalid =
         IdeViewSummary.newBuilder()
             .setViewId("not-a-uuid")
