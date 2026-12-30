@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -420,8 +421,9 @@ func TestDurableRecoveryPublishesSyncedRecord(t *testing.T) {
 	if err != nil || got == nil || got.Documents[0].Text != "unsaved" {
 		t.Fatalf("read backup = %#v, %v", got, err)
 	}
-	if len(synced) != 3 || synced[2] != recoveryDirectory(cfg) {
-		t.Fatalf("synced directories = %v", synced)
+	dir := recoveryDirectory(cfg)
+	if want := []string{cfg.DataDir, filepath.Dir(dir), dir}; !slices.Equal(synced, want) {
+		t.Fatalf("synced directories = %v, want %v", synced, want)
 	}
 	if _, err := os.Lstat(recoveryPriorPath(filepath.Join(recoveryDirectory(cfg), backup.ViewID+".json"))); !os.IsNotExist(err) {
 		t.Fatalf("successful publication left a prior link: %v", err)
@@ -439,14 +441,29 @@ func TestDurableRecoverySyncFailureRestoresPrevious(t *testing.T) {
 	if _, err := writeDurableRecoveryBackup(cfg, previous, 4096); err != nil {
 		t.Fatal(err)
 	}
+	var synced []string
 	failing := func(path string) error {
+		synced = append(synced, path)
 		if path == cfg.DataDir {
+			current, err := ReadRecoveryBackup(cfg, viewID, 4096)
+			if err != nil || current == nil || current.Documents[0].Text != "replacement" {
+				t.Fatal("ancestor flush did not follow publication of the replacement")
+			}
+			prior, err := ReadPriorRecoveryBackup(cfg, viewID, 4096)
+			if err != nil || prior == nil || prior.Documents[0].Text != "previous" {
+				t.Fatal("ancestor flush did not retain the rollback copy")
+			}
 			return errors.New("injected flush failure after rename")
 		}
 		return nil
 	}
 	if _, err := writeRecoveryBackup(cfg, durableBackup(cfg, viewID, "replacement"), 4096, failing); err == nil || err.Error() != "recovery backup could not be made durable" {
 		t.Fatalf("flush failure error = %v", err)
+	}
+	dir := recoveryDirectory(cfg)
+	// Flush the prior link before rename, then flush the restored record after rollback.
+	if want := []string{dir, cfg.DataDir, dir}; !slices.Equal(synced, want) {
+		t.Fatalf("synced directories = %v, want %v", synced, want)
 	}
 	got, err := ReadRecoveryBackup(cfg, viewID, 4096)
 	if err != nil || got == nil || got.Documents[0].Text != "previous" {

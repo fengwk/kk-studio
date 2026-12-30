@@ -96,12 +96,13 @@ type bridgePending struct {
 	notified          bool
 }
 
-// Bridge is the authenticated, loopback-only HTTP/NDJSON connection to extension hosts.
+// Bridge serves the legacy extension host and the trusted documents peer on loopback.
 type Bridge struct {
-	URL      string
-	Secret   string
-	server   *http.Server
-	listener net.Listener
+	URL             string
+	Secret          string // Legacy extension host credential, never valid for documents.
+	documentsSecret string
+	server          *http.Server
+	listener        net.Listener
 
 	mu                    sync.Mutex
 	views                 map[string]*bridgeView
@@ -121,12 +122,16 @@ func NewBridge() (*Bridge, error) {
 	if err != nil {
 		return nil, NewError("ide bridge could not be started", "UNAVAILABLE")
 	}
+	documentsSecret, err := randomToken()
+	if err != nil || documentsSecret == secret {
+		return nil, NewError("ide bridge could not be started", "UNAVAILABLE")
+	}
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return nil, NewError("ide bridge could not be started", "UNAVAILABLE")
 	}
 	bridge := &Bridge{
-		URL: "http://" + listener.Addr().String(), Secret: secret, listener: listener,
+		URL: "http://" + listener.Addr().String(), Secret: secret, documentsSecret: documentsSecret, listener: listener,
 		views:   make(map[string]*bridgeView),
 		pending: make(map[string]*bridgePending), waiters: make(map[string]map[chan error]struct{}),
 		closeDone: make(chan struct{}), commandTimeout: bridgeCommandTimeout,

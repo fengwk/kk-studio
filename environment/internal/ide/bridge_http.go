@@ -20,15 +20,20 @@ func (b *Bridge) handle(writer http.ResponseWriter, request *http.Request) {
 		bridgeRespond(writer, http.StatusForbidden, "forbidden")
 		return
 	}
-	provided := strings.TrimPrefix(request.Header.Get("Authorization"), "Bearer ")
-	if provided == request.Header.Get("Authorization") || len(provided) != len(b.Secret) || subtle.ConstantTimeCompare([]byte(provided), []byte(b.Secret)) != 1 {
+	documents := request.Method == http.MethodGet && request.URL.Path == "/bridge/documents"
+	secret := b.Secret
+	if documents {
+		secret = b.documentsSecret
+	}
+	provided, bearer := strings.CutPrefix(request.Header.Get("Authorization"), "Bearer ")
+	if !bearer || secret == "" || subtle.ConstantTimeCompare([]byte(provided), []byte(secret)) != 1 {
 		bridgeRespond(writer, http.StatusUnauthorized, "unauthorized")
 		return
 	}
 	switch {
 	case request.Method == http.MethodGet && request.URL.Path == "/bridge/stream":
 		b.handleStream(writer, request)
-	case request.Method == http.MethodGet && request.URL.Path == "/bridge/documents":
+	case documents:
 		b.handleDocuments(writer, request)
 	case request.Method == http.MethodPost && request.URL.Path == "/bridge/result":
 		b.handleResult(writer, request)
