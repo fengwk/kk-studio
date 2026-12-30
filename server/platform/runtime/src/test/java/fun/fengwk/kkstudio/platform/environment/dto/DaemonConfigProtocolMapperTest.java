@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.platform.environment.dto;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.protobuf.ByteString;
@@ -11,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.platform.daemon.protocol.DaemonConfiguration;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalAgentConfiguration;
 import fun.fengwk.kkstudio.platform.daemon.protocol.McpConfiguration;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ProcessConfiguration;
 import fun.fengwk.kkstudio.platform.environment.config.DaemonConfigCodec;
 
 import java.util.List;
@@ -19,6 +21,32 @@ import java.util.Set;
 
 /** Capability declarations are encoded independently of foundation settings. */
 class DaemonConfigProtocolMapperTest {
+
+  @Test
+  void isolatesProcessVariablesFromMcpAndFoundation() throws Exception {
+    var config =
+        DaemonConfigCodec.read(
+            """
+        {"mcpServers":{"a":{"type":"stdio","command":"mcp","env":{"TEST":"a","ONLY_A":"a"}},
+                       "b":{"type":"stdio","command":"mcp"}}}
+        """);
+    config.setEnvironmentVariables(Map.of("TEST", "common"));
+    config.setSkillVariables(Map.of("TEST", "package", "ONLY_SKILL", "fixture"));
+    var payloads =
+        DaemonConfigProtocolMapper.toCapabilityConfigs(DaemonConfigCodec.validate(config));
+    assertEquals(
+        config.getSkillVariables(),
+        ProcessConfiguration.parseFrom(payloads.get("process.exec")).getVariablesMap());
+    var servers = McpConfiguration.parseFrom(payloads.get("mcp")).getServersList();
+    assertEquals(Map.of("TEST", "a", "ONLY_A", "a"), servers.get(0).getStdio().getEnvMap());
+    assertEquals(config.getEnvironmentVariables(), servers.get(1).getStdio().getEnvMap());
+    assertTrue(DaemonConfigProtocolMapper.toProtocol(config).getAllFields().isEmpty());
+    assertFalse(config.toString().contains("fixture"));
+    for (String name : List.of("PaTh", "kk_cli", "KK_EXECUTION_HANDLE", "NODE_OPTIONS", "A=B")) {
+      config.setSkillVariables(Map.of(name, "fixture"));
+      assertThrows(IllegalArgumentException.class, () -> DaemonConfigCodec.validate(config));
+    }
+  }
 
   @Test
   void projectsOnlyFoundationBashAndProxySettings() {
@@ -42,7 +70,7 @@ class DaemonConfigProtocolMapperTest {
     LocalAgentConfiguration localAgent =
         LocalAgentConfiguration.parseFrom(capabilityConfigs.get("local-agent"));
 
-    assertEquals(Set.of("local-agent", "mcp"), capabilityConfigs.keySet());
+    assertEquals(Set.of("local-agent", "mcp", "process.exec"), capabilityConfigs.keySet());
     assertEquals(12, localAgent.getMaxConcurrentSessions());
     assertTrue(DaemonConfigProtocolMapper.toProtocol(config).getAllFields().isEmpty());
   }
@@ -59,7 +87,7 @@ class DaemonConfigProtocolMapperTest {
         DaemonConfigProtocolMapper.toCapabilityConfigs(
             DaemonConfigCodec.validate(new DaemonConfigDTO()));
 
-    assertEquals(Set.of("local-agent", "mcp"), cleared.keySet());
+    assertEquals(Set.of("local-agent", "mcp", "process.exec"), cleared.keySet());
     assertEquals(current.keySet(), cleared.keySet());
     assertNotEquals(current.get("local-agent"), cleared.get("local-agent"));
     assertNotEquals(current.get("mcp"), cleared.get("mcp"));

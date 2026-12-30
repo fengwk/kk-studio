@@ -186,6 +186,9 @@ public final class DaemonConfigCodec {
       throw invalid("daemonConfig", "must be an object");
     }
     DaemonConfigDTO result = new DaemonConfigDTO();
+    result.setEnvironmentVariables(
+        secretMap(config.getEnvironmentVariables(), "daemonConfig.environmentVariables"));
+    result.setSkillVariables(secretMap(config.getSkillVariables(), "daemonConfig.skillVariables"));
     result.setBashExecutable(bashExecutable(config.getBashExecutable()));
     result.setProxyUrl(proxy(config.getProxyUrl()));
     result.setMcpServers(validateMcpServers(config.getMcpServers()));
@@ -695,6 +698,8 @@ public final class DaemonConfigCodec {
       throw invalid("daemonConfig", "must be an object");
     }
     DaemonConfigDTO result = new DaemonConfigDTO();
+    result.setEnvironmentVariables(input.getEnvironmentVariables());
+    result.setSkillVariables(input.getSkillVariables());
     result.setBashExecutable(input.getBashExecutable());
     result.setProxyUrl(input.getProxyUrl());
     result.setBuiltinAgentsMdPaths(copyList(input.getBuiltinAgentsMdPaths()));

@@ -363,7 +363,7 @@ func TestHostReservationReleasedAfterLaunchPanic(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h = runtimeHost.(*host)
+	h = runtimeHost
 	s := startTestService(t, h, 1)
 	if got := s.Control(t.Context(), route, start, true); got.State != accepted || got.ErrorCode != "" {
 		t.Fatalf("start: %v", got)

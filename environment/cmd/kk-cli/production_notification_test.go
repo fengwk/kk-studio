@@ -101,7 +101,7 @@ func TestProductionFileChangedDoesNotWaitForBlockedLSP(t *testing.T) {
 	}
 
 	assembly := productionAssembly{lspService: servers, ideService: ideService}
-	write := productionCapabilities(servers, nil, nil, nil)["fs.write"]
+	write := productionCapabilities(servers, nil, nil, nil, nil)["fs.write"]
 	const updated = "class Source { int value; }\n"
 	arguments := productionArguments(t, map[string]any{"path": path, "content": updated})
 	written := make(chan error, 1)

@@ -20,7 +20,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-const capabilityConfigMCPFixtureEnv = "KK_CAPABILITY_CONFIG_MCP_SERVER"
+const capabilityConfigMCPFixtureEnv = "TEST_CAPABILITY_CONFIG_MCP_SERVER"
 
 // Java owns the control-session fixture; config frames are routed through a real Mux capability
 // host with local LSP and the production MCP configuration hook.

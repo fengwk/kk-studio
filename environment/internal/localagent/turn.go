@@ -52,16 +52,17 @@ type AnswerItem struct {
 }
 
 type command struct {
-	JobID       string          `json:"jobId,omitempty"`
-	Type        string          `json:"type"`
-	ID          uint64          `json:"id"`
-	StreamEpoch string          `json:"streamEpoch,omitempty"`
-	Plan        json.RawMessage `json:"plan,omitempty"`
-	Input       string          `json:"input,omitempty"`
-	RequestID   string          `json:"requestId,omitempty"`
-	Answer      *QuestionAnswer `json:"answer,omitempty"`
-	Decision    string          `json:"decision,omitempty"`
-	Reason      string          `json:"reason,omitempty"`
+	SessionEnv  map[string]string `json:"sessionEnv,omitempty"`
+	JobID       string            `json:"jobId,omitempty"`
+	Type        string            `json:"type"`
+	ID          uint64            `json:"id"`
+	StreamEpoch string            `json:"streamEpoch,omitempty"`
+	Plan        json.RawMessage   `json:"plan,omitempty"`
+	Input       string            `json:"input,omitempty"`
+	RequestID   string            `json:"requestId,omitempty"`
+	Answer      *QuestionAnswer   `json:"answer,omitempty"`
+	Decision    string            `json:"decision,omitempty"`
+	Reason      string            `json:"reason,omitempty"`
 }
 
 // ScopeExit is produced by the supervisor, not by OAR. A report with Confirmed

@@ -83,7 +83,7 @@ func TestOpenWorkspaceManagerPersistentEnvironmentIsolatedRoot(t *testing.T) {
 	}
 
 	// The production capability map executes on the singleton manager wired for this daemon.
-	executors := productionCapabilities(nil, nil, nil, restarted)
+	executors := productionCapabilities(nil, nil, nil, restarted, nil)
 	if executors["host.workspace"] == nil {
 		t.Fatal("host.workspace missing from production capabilities")
 	}

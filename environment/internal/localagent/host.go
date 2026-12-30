@@ -87,19 +87,20 @@ type ProbeResult struct {
 }
 
 type host struct {
-	processes native.Supervisor
-	node      string
-	bundle    string
-	cliDir    string
-	loginPath func() string
-	mu        sync.Mutex
-	turns     map[int64]*Turn
+	SessionEnvironment func() map[string]string
+	processes          native.Supervisor
+	node               string
+	bundle             string
+	cliDir             string
+	loginPath          func() string
+	mu                 sync.Mutex
+	turns              map[int64]*Turn
 }
 
 // New uses the Daemon's process supervisor; its owner is responsible for closing it.
 // Node, bundle and the directory containing kk-cli must be absolute paths.
 // loginPath returns the currently applied Bash login PATH for each new bridge.
-func New(processes native.Supervisor, node, bundle, cliDir string, loginPath func() string) (LocalRuntimeHost, error) {
+func New(processes native.Supervisor, node, bundle, cliDir string, loginPath func() string) (*host, error) {
 	if processes == nil || !filepath.IsAbs(node) || !filepath.IsAbs(bundle) || !filepath.IsAbs(cliDir) {
 		return nil, errors.New("local host requires a supervisor and absolute Node, bundle and kk-cli directory paths")
 	}
@@ -291,7 +292,11 @@ func (h *host) start(ctx context.Context, operation string, plan Plan, observe f
 		turn.settle(ScopeExit{Confirmed: !errors.Is(err, native.ErrScopeNotConverged), Err: err})
 		return turn, nil
 	}
-	go turn.run(process, command{Type: operation, ID: 1, StreamEpoch: turn.StreamEpoch(), Plan: body}, observe)
+	start := command{Type: operation, ID: 1, StreamEpoch: turn.StreamEpoch(), Plan: body}
+	if h.SessionEnvironment != nil {
+		start.SessionEnv = h.SessionEnvironment()
+	}
+	go turn.run(process, start, observe)
 	return turn, nil
 }
 

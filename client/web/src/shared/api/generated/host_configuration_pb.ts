@@ -9,7 +9,26 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file host_configuration.proto.
  */
 export const file_host_configuration: GenFile = /*@__PURE__*/
-  fileDesc("Chhob3N0X2NvbmZpZ3VyYXRpb24ucHJvdG8SHGtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wiSAoQQ2FwYWJpbGl0eUNvbmZpZxISCgpjYXBhYmlsaXR5GAEgASgJEg8KB3ZlcnNpb24YAiABKAMSDwoHcGF5bG9hZBgDIAEoDCJaChZDYXBhYmlsaXR5Q29uZmlnUmVzdWx0EhIKCmNhcGFiaWxpdHkYASABKAkSDwoHdmVyc2lvbhgCIAEoAxIMCgRjb2RlGAMgASgJEg0KBWZpZWxkGAQgASgJQkgKLGZ1bi5mZW5nd2sua2tzdHVkaW8ucGxhdGZvcm0uZGFlbW9uLnByb3RvY29sQhZIb3N0Q29uZmlndXJhdGlvblByb3RvUAFiBnByb3RvMw");
+  fileDesc("Chhob3N0X2NvbmZpZ3VyYXRpb24ucHJvdG8SHGtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wingEKFFByb2Nlc3NDb25maWd1cmF0aW9uElQKCXZhcmlhYmxlcxgBIAMoCzJBLmtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wuUHJvY2Vzc0NvbmZpZ3VyYXRpb24uVmFyaWFibGVzRW50cnkaMAoOVmFyaWFibGVzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASJIChBDYXBhYmlsaXR5Q29uZmlnEhIKCmNhcGFiaWxpdHkYASABKAkSDwoHdmVyc2lvbhgCIAEoAxIPCgdwYXlsb2FkGAMgASgMIloKFkNhcGFiaWxpdHlDb25maWdSZXN1bHQSEgoKY2FwYWJpbGl0eRgBIAEoCRIPCgd2ZXJzaW9uGAIgASgDEgwKBGNvZGUYAyABKAkSDQoFZmllbGQYBCABKAlCSAosZnVuLmZlbmd3ay5ra3N0dWRpby5wbGF0Zm9ybS5kYWVtb24ucHJvdG9jb2xCFkhvc3RDb25maWd1cmF0aW9uUHJvdG9QAWIGcHJvdG8z");
+
+/**
+ * Volatile process.exec payload shared by Shell and Local sessions, never cached on disk.
+ *
+ * @generated from message kkstudio.environment.control.ProcessConfiguration
+ */
+export type ProcessConfiguration = Message<"kkstudio.environment.control.ProcessConfiguration"> & {
+  /**
+   * @generated from field: map<string, string> variables = 1;
+   */
+  variables: { [key: string]: string };
+};
+
+/**
+ * Describes the message kkstudio.environment.control.ProcessConfiguration.
+ * Use `create(ProcessConfigurationSchema)` to create a new message.
+ */
+export const ProcessConfigurationSchema: GenMessage<ProcessConfiguration> = /*@__PURE__*/
+  messageDesc(file_host_configuration, 0);
 
 /**
  * @generated from message kkstudio.environment.control.CapabilityConfig
@@ -36,7 +55,7 @@ export type CapabilityConfig = Message<"kkstudio.environment.control.CapabilityC
  * Use `create(CapabilityConfigSchema)` to create a new message.
  */
 export const CapabilityConfigSchema: GenMessage<CapabilityConfig> = /*@__PURE__*/
-  messageDesc(file_host_configuration, 0);
+  messageDesc(file_host_configuration, 1);
 
 /**
  * @generated from message kkstudio.environment.control.CapabilityConfigResult
@@ -68,4 +87,4 @@ export type CapabilityConfigResult = Message<"kkstudio.environment.control.Capab
  * Use `create(CapabilityConfigResultSchema)` to create a new message.
  */
 export const CapabilityConfigResultSchema: GenMessage<CapabilityConfigResult> = /*@__PURE__*/
-  messageDesc(file_host_configuration, 1);
+  messageDesc(file_host_configuration, 2);

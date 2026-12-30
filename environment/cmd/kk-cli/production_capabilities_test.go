@@ -328,7 +328,7 @@ func newProductionRuntimeUnderTest(t *testing.T) *productionRuntimeUnderTest {
 	if err != nil {
 		t.Fatal(err)
 	}
-	capabilities := productionCapabilities(servers, temporaryResources, skills, workspaces)
+	capabilities := productionCapabilities(servers, temporaryResources, skills, workspaces, nil)
 	declarations, err := capability.Declare(capabilities)
 	if err != nil {
 		t.Fatal(err)

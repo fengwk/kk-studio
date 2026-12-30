@@ -122,7 +122,7 @@ func (r productionRuntime) run(ctx context.Context, initial config.DaemonConfig,
 	if err != nil {
 		return err
 	}
-	localTurns, err = r.startLocalTurns(cleanupCtx, initial, processes, temporaryResources, &localAgentSessions, &loginPath)
+	localTurns, err = r.startLocalTurns(cleanupCtx, initial, processes, temporaryResources, &localAgentSessions, &loginPath, configurationApplier.sessionEnvironment(r.cliExecutable, initial.DataDir))
 	if err != nil {
 		return productionFailure("local turn journal is unavailable", err)
 	}
@@ -298,7 +298,7 @@ func (r productionRuntime) assembleRuntime(initial config.DaemonConfig, assembly
 	}
 	environmentConfig := assembly.environmentConfig
 	execTarget := transport.NewExecTarget(assembly.processes)
-	declarations, err := capability.Declare(productionCapabilities(assembly.lspService, assembly.temporaryResources, assembly.skills, assembly.workspaces))
+	declarations, err := capability.Declare(productionCapabilities(assembly.lspService, assembly.temporaryResources, assembly.skills, assembly.workspaces, assembly.configurationApplier.sessionEnvironment(r.cliExecutable, initial.DataDir)))
 	if err != nil {
 		return nil, nil, productionFailure("daemon capability declarations are incomplete", err)
 	}
@@ -392,8 +392,8 @@ func openWorkspaceManager(initial config.DaemonConfig) (*workspace.Manager, erro
 	return workspace.NewManager(filepath.Join(initial.DataDir, "workspaces"))
 }
 
-func productionCapabilities(lspService *lsp.Service, temporaryResources *temp.Manager, skills *skillstore.Store, workspaces *workspace.Manager) map[string]daemonruntime.CapabilityExecutor {
-	return coding.Provider{Temp: temporaryResources, Skills: skills, Workspaces: workspaces, LSPStatus: func(file string) (string, bool) {
+func productionCapabilities(lspService *lsp.Service, temporaryResources *temp.Manager, skills *skillstore.Store, workspaces *workspace.Manager, sessionEnvironment func() map[string]string) map[string]daemonruntime.CapabilityExecutor {
+	return coding.Provider{SessionEnvironment: sessionEnvironment, Temp: temporaryResources, Skills: skills, Workspaces: workspaces, LSPStatus: func(file string) (string, bool) {
 		support := lspService.Support(file)
 		if support.Language == nil {
 			return "", false
