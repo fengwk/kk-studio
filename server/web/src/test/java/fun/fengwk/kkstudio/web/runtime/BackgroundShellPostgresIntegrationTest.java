@@ -601,24 +601,27 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
     awaitTrue(
         () -> runtime.getThreadSnapshot(childId).runtimeStatus() == ThreadRuntimeStatus.WAITING,
         "child waits for its shell");
-    var child = runtime.getThreadSnapshot(childId).thread();
     var identity = activeIdentity(jobId).orElseThrow();
     UUID stopRequestId = UUID.randomUUID();
-    String body =
-        HarnessJson.STRICT.writeValueAsString(
-            Map.of(
-                "controlId", identity.controlId().toString(),
-                "expectedVersion", Long.toString(child.version()),
-                "stopRequestId", stopRequestId.toString()));
-    var request =
-        adminRequest(
-                URI.create(
-                    "http://localhost:" + port + "/api/harness/threads/" + childId + "/stop"))
-            .timeout(Duration.ofSeconds(15))
-            .header("Content-Type", "application/json")
-            .POST(HttpRequest.BodyPublishers.ofString(body))
-            .build();
     try (var client = HttpClient.newHttpClient()) {
+      // Read the CAS boundary only after the child has reached the observable waiting state and
+      // immediately before submitting the stop.  Earlier setup work can legitimately advance the
+      // thread version without changing that state.
+      var child = runtime.getThreadSnapshot(childId).thread();
+      String body =
+          HarnessJson.STRICT.writeValueAsString(
+              Map.of(
+                  "controlId", identity.controlId().toString(),
+                  "expectedVersion", Long.toString(child.version()),
+                  "stopRequestId", stopRequestId.toString()));
+      var request =
+          adminRequest(
+                  URI.create(
+                      "http://localhost:" + port + "/api/harness/threads/" + childId + "/stop"))
+              .timeout(Duration.ofSeconds(15))
+              .header("Content-Type", "application/json")
+              .POST(HttpRequest.BodyPublishers.ofString(body))
+              .build();
       var response = client.send(request, HttpResponse.BodyHandlers.ofString());
       assertEquals(202, response.statusCode(), response.body());
       var result = HarnessJson.STRICT.readTree(response.body());
