@@ -2,10 +2,13 @@ package lsp
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/sourcegraph/jsonrpc2"
 )
 
 // The request dispatch must follow sync notifications, and the send gate must be
@@ -76,6 +79,29 @@ func TestDocument_DefinitionDispatchAndConcurrentSync(t *testing.T) {
 
 // A failed document notification must not make the local cache claim it was synchronized.
 func TestDocument_SyncFailureDoesNotAdvanceState(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sample.go")
+	writeFixture(t, path, []byte("first\n"))
+	stream := &failingOverlayStream{fail: "textDocument/didOpen", closed: make(chan struct{})}
+	conn := jsonrpc2.NewConn(t.Context(), stream, rpcHandler(func(context.Context, *jsonrpc2.Conn, *jsonrpc2.Request) {}))
+	defer conn.Close()
+	client := &Client{conn: conn, documents: map[string]document{}}
+	if err := client.Sync(path); !errors.Is(err, errOverlayWrite) || len(client.documents) != 0 {
+		t.Fatalf("failed didOpen: error=%v documents=%v", err, client.documents)
+	}
+	stream.fail = "textDocument/didChange"
+	if err := client.Sync(path); err != nil {
+		t.Fatal(err)
+	}
+	writeFixture(t, path, []byte("second\n"))
+	if err := client.Sync(path); !errors.Is(err, errOverlayWrite) {
+		t.Fatalf("didChange error=%v", err)
+	}
+	if got := client.documents[path]; got.text != "first\n" || got.version != 1 {
+		t.Fatalf("failed didChange advanced cache: %#v", got)
+	}
+}
+
+func TestDocument_StoppedSyncDoesNotAdvanceState(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sample.go")
 	if err := os.WriteFile(path, []byte("first\n"), 0600); err != nil {
 		t.Fatal(err)

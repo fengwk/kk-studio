@@ -46,20 +46,11 @@ func (s *session) WorkspaceSymbols(ctx context.Context, path, query string, limi
 	return strings.Join(items, "\n"), err
 }
 
-// Decompile validates a Java source path and a local class path or jdt:// target.
-func (s *session) Decompile(ctx context.Context, path, target string) (string, error) {
+func (s *session) JavaDecompile(ctx context.Context, path string, target classTarget) (string, error) {
 	server, ok := s.Discovery.Server(path)
 	if !ok || server.ID != "jdtls" {
-		return "", errors.New("decompile requires a Java source path")
+		return "", &LspError{Message: "decompile requires a Java source path"}
 	}
-	parsed, err := parseClassTarget(target)
-	if err != nil {
-		return "", err
-	}
-	return s.JavaDecompile(ctx, path, parsed)
-}
-
-func (s *session) JavaDecompile(ctx context.Context, path string, target classTarget) (string, error) {
 	lease, err := s.Pool.Lease(ctx, path)
 	if err != nil {
 		return "", err

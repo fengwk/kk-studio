@@ -96,6 +96,12 @@ func TestProtocol_WirePayloadContracts(t *testing.T) {
 }
 
 func TestProtocol_ServerCapabilitySupportShapes(t *testing.T) {
+	for _, value := range []string{`"false"`, `1`, `[]`} {
+		var capabilities ServerCapabilities
+		if err := json.Unmarshal([]byte(`{"definitionProvider":`+value+`}`), &capabilities); err == nil {
+			t.Errorf("accepted invalid definition capability %s", value)
+		}
+	}
 	for _, test := range []struct {
 		body string
 		want bool

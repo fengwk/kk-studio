@@ -219,16 +219,15 @@ type CapabilitySupport bool
 
 func (support *CapabilitySupport) UnmarshalJSON(data []byte) error {
 	trimmed := bytes.TrimSpace(data)
-	if bytes.Equal(trimmed, []byte("null")) {
-		*support = false
+	if len(trimmed) > 0 && trimmed[0] == '{' {
+		*support = true
 		return nil
 	}
 	var enabled bool
-	if err := json.Unmarshal(trimmed, &enabled); err == nil {
-		*support = CapabilitySupport(enabled)
-		return nil
+	if err := json.Unmarshal(trimmed, &enabled); err != nil {
+		return err
 	}
-	*support = true
+	*support = CapabilitySupport(enabled)
 	return nil
 }
 

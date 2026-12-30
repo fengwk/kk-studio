@@ -6,10 +6,35 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/fengwk/kk-studio/environment/internal/executionipc"
 )
+
+func TestQuery_DecompileRequiresJDTLS(t *testing.T) {
+	root := t.TempDir()
+	source := filepath.Join(root, "main.go")
+	class := filepath.Join(root, "Main.class")
+	writeFixture(t, source, []byte("package main\n"))
+	writeFixture(t, class, []byte("class"))
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	supervisor := &fakeSupervisor{}
+	owner := testService(supervisor, PoolOptions{})
+	defer owner.Close()
+	if err := publishServers(t, owner, []ServerConfig{{ID: "go", Command: []string{executable}, Extensions: []string{".go"}}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []string{class, "jdt://contents/Main.class"} {
+		output, err := owner.Query(t.Context(), executionipc.LSPJavaDecompile, []string{source, target})
+		if output != "" || err == nil || err.Error() != "decompile requires a Java source path" || supervisor.starts != 0 {
+			t.Errorf("target=%q output=%q error=%v starts=%d", target, output, err, supervisor.starts)
+		}
+	}
+}
 
 // Query errors are safe to print and distinguish expired from cancelled requests.
 func TestQuery_ErrorMapping(t *testing.T) {
@@ -121,27 +146,35 @@ func TestQuery_ErrorMapping(t *testing.T) {
 	})
 
 	t.Run("in-flight timeout", func(t *testing.T) {
-		root := t.TempDir()
-		executable := filepath.Join(root, "fake-lsp")
-		if err := os.WriteFile(executable, []byte("fake"), 0700); err != nil {
-			t.Fatal(err)
-		}
-		source := filepath.Join(root, "main.go")
-		if err := os.WriteFile(source, []byte("package main\n"), 0600); err != nil {
-			t.Fatal(err)
-		}
-		supervisor := &fakeSupervisor{blockMethod: "textDocument/definition"}
-		owner := testService(supervisor, PoolOptions{IdleTimeout: time.Hour})
-		if err := publishServers(t, owner, []ServerConfig{{ID: "go", Command: []string{executable}, Extensions: []string{".go"}}}); err != nil {
-			t.Fatal(err)
-		}
-		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
-		defer cancel()
-		if output, err := owner.Query(ctx, executionipc.LSPGotoDefinition, []string{source, "1"}); output != "" || err == nil || err.Error() != "Operation timed out" {
-			t.Fatalf("output=%q error=%v", output, err)
-		}
-		if err := owner.Close(); err != nil {
-			t.Fatal(err)
-		}
+		synctest.Test(t, func(t *testing.T) {
+			executable, err := os.Executable()
+			if err != nil {
+				t.Fatal(err)
+			}
+			supervisor := &fakeSupervisor{blockMethod: "textDocument/definition"}
+			owner := testService(supervisor, PoolOptions{IdleTimeout: time.Hour})
+			if err := publishServers(t, owner, []ServerConfig{{ID: "go", Command: []string{executable}, Extensions: []string{".go"}}}); err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if err := owner.Close(); err != nil {
+					t.Fatal(err)
+				}
+			}()
+			if _, err := owner.Query(t.Context(), executionipc.LSPWorkspaceSymbols, []string{source, "main"}); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+			defer cancel()
+			if output, err := owner.Query(ctx, executionipc.LSPGotoDefinition, args); output != "" || err == nil || err.Error() != "Operation timed out" {
+				t.Fatalf("output=%q error=%v", output, err)
+			}
+			waitForFakeRequest(t, supervisor.process, "textDocument/definition")
+			select {
+			case <-supervisor.process.cancelled:
+			case <-time.After(time.Second):
+				t.Fatal("language server did not receive cancellation")
+			}
+		})
 	})
 }

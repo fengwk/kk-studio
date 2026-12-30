@@ -3,10 +3,23 @@ package lsp
 import (
 	"context"
 	"encoding/json"
+	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
 )
+
+func TestDocument_DefinitionLiteralPercent(t *testing.T) {
+	client := &Client{positionEncoding: "utf-16"}
+	for _, name := range []string{"100%.go", "a%20b.go"} {
+		path := filepath.Join(t.TempDir(), name)
+		writeFixture(t, path, []byte("😀x\n"))
+		got := locationTextWithColumn(pathURI(path), &Range{Start: &Position{Character: 2}}, client.definitionColumn)
+		if want := path + ":1:2"; got != want {
+			t.Errorf("location = %q, want %q", got, want)
+		}
+	}
+}
 
 // Exercise malformed and incomplete definition/symbol results.
 func TestDocument_FormattingEdges(t *testing.T) {

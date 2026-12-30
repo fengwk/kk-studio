@@ -315,6 +315,7 @@ func (c *Client) callPrepared(ctx context.Context, method string, params, result
 	deadline, hasDeadline := ctx.Deadline()
 	var stateMu sync.Mutex
 	abandoned := false
+	var response json.RawMessage
 	done := make(chan error, 1)
 	go func() {
 		if err := c.acquireSend(requestCtx); err != nil {
@@ -363,15 +364,9 @@ func (c *Client) callPrepared(ctx context.Context, method string, params, result
 			done <- err
 			return
 		}
-		waitResult := make(chan error, 1)
-		go func() { waitResult <- waiter.Wait(requestCtx, result) }()
-		select {
-		case err = <-waitResult:
-			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-				go c.sendCancel(id)
-			}
-		case <-c.stopStarted:
-			err = &LspError{Message: "LSP client stopped"}
+		err = waiter.Wait(requestCtx, &response)
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			go c.sendCancel(id)
 		}
 		done <- err
 	}()
@@ -383,6 +378,10 @@ func (c *Client) callPrepared(ctx context.Context, method string, params, result
 	}()
 	select {
 	case err := <-done:
+		// Only the caller may write result, after accepting the response.
+		if err == nil && result != nil {
+			err = json.Unmarshal(response, result)
+		}
 		if err == nil {
 			return nil
 		}
