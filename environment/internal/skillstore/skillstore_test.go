@@ -140,7 +140,8 @@ func TestInstallFailureKeepsThePreviousVersion(t *testing.T) {
 	}{
 		{name: "digest", entries: []entry{md}, change: func(_ *protocol.SkillPackage, archive []byte) { archive[40] ^= 1 }, want: CodeDigestMismatch},
 		{name: "size", entries: []entry{md}, change: func(pkg *protocol.SkillPackage, _ []byte) { pkg.Size++ }, want: CodeDigestMismatch},
-		{name: "directory name", entries: []entry{md}, change: func(pkg *protocol.SkillPackage, _ []byte) { pkg.Id = "../escape" }, want: CodeInvalidPackage},
+		{name: "zero directory id", entries: []entry{md}, change: func(pkg *protocol.SkillPackage, _ []byte) { pkg.Id = 0 }, want: CodeInvalidPackage},
+		{name: "negative directory id", entries: []entry{md}, change: func(pkg *protocol.SkillPackage, _ []byte) { pkg.Id = -1 }, want: CodeInvalidPackage},
 		{name: "archive limit", entries: []entry{md}, change: func(pkg *protocol.SkillPackage, _ []byte) { pkg.Size = MaxArchiveBytes + 1 }, want: CodeInvalidPackage},
 		{name: "parent path", entries: []entry{md, {name: "../escape"}}, want: CodeInvalidPackage},
 		{name: "absolute path", entries: []entry{md, {name: "/escape"}}, want: CodeInvalidPackage},
