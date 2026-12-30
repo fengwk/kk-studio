@@ -17,9 +17,11 @@ import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.harness.api.CompactThreadResult;
 import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability;
 import fun.fengwk.kkstudio.harness.api.StopResult;
+import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
+import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.job.JobCancelReason;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
@@ -28,6 +30,7 @@ import fun.fengwk.kkstudio.harness.api.thread.CancelledThreadInput;
 import fun.fengwk.kkstudio.harness.api.thread.StoppedThreadReceipt;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
+import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessManualCompactionDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessStoppedThreadReceiptDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadCompactResultDTO;
@@ -146,15 +149,37 @@ class HarnessRuntimeResponseMapperResultTest {
   /** 测试意图：snapshot 必须把该 Thread 自己的持久 Stop 回执一并投影，供刷新或未打开子页恢复草稿。 */
   @Test
   void projectsStopReceiptsFromSnapshot() {
+    var settings = HarnessRuntimeTestFixtures.settings();
+    var identity =
+        new TurnIdentity(
+            id(73),
+            id(70),
+            id(999),
+            new TurnIdentity.AgentRef(settings.agentId(), id(70), "builtin"),
+            null,
+            List.of(),
+            1L);
+    var payload =
+        new UserMessageCommandPayload(
+            AgentMessage.user("draft"), identity, settings, "{\"internal\":true}");
+    var queued =
+        new ThreadCommand(
+            id(1),
+            1,
+            payload,
+            key(50),
+            ThreadCommandPayloadJsonCodec.requestHash(payload),
+            null,
+            null,
+            null,
+            HarnessRuntimeTestFixtures.NOW);
     StoppedThreadReceipt receipt =
         new StoppedThreadReceipt(
             id(1),
             key(5),
             null,
             1,
-            List.of(
-                new CancelledThreadInput(
-                    1, key(50), new UserMessageCommandPayload(AgentMessage.user("draft")))),
+            List.of(new CancelledThreadInput(1, key(50), payload)),
             JobCancelReason.USER,
             null,
             null);
@@ -180,9 +205,15 @@ class HarnessRuntimeResponseMapperResultTest {
     assertEquals(idText(1), receiptDto.getThreadId());
     assertEquals(key(5).toString(), receiptDto.getStopRequestId());
     assertNull(receiptDto.getStopBoundaryEntryId());
-    assertTrue(
-        JsonValues.write(receiptDto.getCancelledInputs().getFirst().getPayload())
-            .contains("draft"));
+    for (var visible :
+        List.of(
+            HarnessRuntimeResponseMapper.toCommandDto(queued).getPayload(),
+            receiptDto.getCancelledInputs().getFirst().getPayload())) {
+      assertEquals("draft", visible.at("/message/contents/0/text").asString());
+      assertFalse(visible.has("identity"));
+      assertFalse(visible.has("settings"));
+      assertFalse(visible.has("preparation"));
+    }
   }
 
   @Test
@@ -194,7 +225,9 @@ class HarnessRuntimeResponseMapperResultTest {
             id(1), key(5), null, 0, List.of(), JobCancelReason.USER, null, null);
     StopResult result =
         new StopResult(false, HarnessRuntimeTestFixtures.thread(id(1)), List.of(receipt));
-    ThreadSnapshot readBack = withVersion(HarnessRuntimeTestFixtures.idleSnapshot(), 4);
+    ThreadSnapshot original = HarnessRuntimeTestFixtures.idleSnapshot();
+    ThreadSnapshot readBack = withVersion(original, 4);
+    assertEquals(original.thread().touchVersion(original.thread().updatedAt()), readBack.thread());
 
     HarnessThreadStopResultDTO dto =
         HarnessRuntimeResponseMapper.toStopResultDto(
@@ -217,12 +250,13 @@ class HarnessRuntimeResponseMapperResultTest {
                 result,
                 HarnessRuntimeTestFixtures.idleSnapshot(id(99)),
                 HarnessResponseCatalog.Lookup.empty()));
+    ThreadSnapshot original = HarnessRuntimeTestFixtures.idleSnapshot();
+    ThreadSnapshot older = withVersion(original, 2);
+    assertEquals(original.thread(), older.thread().touchVersion(original.thread().updatedAt()));
     assertThrows(
         IllegalArgumentException.class,
         () ->
             HarnessRuntimeResponseMapper.toStopResultDto(
-                result,
-                withVersion(HarnessRuntimeTestFixtures.idleSnapshot(), 2),
-                HarnessResponseCatalog.Lookup.empty()));
+                result, older, HarnessResponseCatalog.Lookup.empty()));
   }
 }

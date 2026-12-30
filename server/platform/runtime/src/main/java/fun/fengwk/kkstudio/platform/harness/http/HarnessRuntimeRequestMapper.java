@@ -41,6 +41,7 @@ import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Supplier;
 
@@ -144,7 +145,7 @@ public final class HarnessRuntimeRequestMapper {
                     questionId,
                     requireRequired(answer.submissionId(), "submissionId"),
                     false,
-                    requireList(answer.answers(), "answers"));
+                    requireAnswers(answer.answers()));
               }
               case HarnessToolInputDTO.Decline decline -> new TurnToolInputSubmissionCommand(
                   threadId,
@@ -155,6 +156,16 @@ public final class HarnessRuntimeRequestMapper {
                   true,
                   List.of());
             });
+  }
+
+  private static List<List<String>> requireAnswers(List<List<String>> answers) {
+    // 空题位由冻结问卷判定；已填写的题目不能含 null 选项。
+    for (List<String> options : requireNonNull(answers, "answers")) {
+      if (options != null && options.stream().anyMatch(Objects::isNull)) {
+        throw DomainException.validation("request", "answers must not contain null options");
+      }
+    }
+    return answers;
   }
 
   private static <T> T requireRequired(T value, String field) {

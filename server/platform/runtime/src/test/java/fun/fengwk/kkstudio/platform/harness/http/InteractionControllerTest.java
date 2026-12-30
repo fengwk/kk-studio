@@ -19,6 +19,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import jakarta.servlet.ServletException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -29,6 +31,9 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.ToolInputAcceptance;
 import fun.fengwk.kkstudio.harness.api.TurnToolInputSubmissionCommand;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInputReceipt;
+import fun.fengwk.kkstudio.harness.runtime.input.HumanInputAnswers;
+import fun.fengwk.kkstudio.harness.runtime.input.HumanInputQuestion;
+import fun.fengwk.kkstudio.harness.runtime.input.HumanInputQuestionnaire;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipalArgumentResolver;
@@ -39,6 +44,7 @@ import fun.fengwk.kkstudio.platform.interaction.InteractionQueryService;
 import fun.fengwk.kkstudio.platform.interaction.InteractionService;
 
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 
@@ -183,6 +189,51 @@ class InteractionControllerTest {
     assertEquals(ACTOR, command.actorId());
     assertFalse(command.declined());
     assertEquals(List.of(List.of("optionA", "optionB"), List.of("optionC")), command.answers());
+  }
+
+  @Test
+  void answerSlotsAreValidatedAgainstFrozenQuestions() {
+    var questionnaire =
+        new HumanInputQuestionnaire(
+            List.of(
+                new HumanInputQuestion("first", false, List.of()),
+                new HumanInputQuestion("second", false, List.of())));
+    when(interactionService.submitInput(eq(PRINCIPAL), any()))
+        .thenAnswer(
+            call -> {
+              TurnToolInputSubmissionCommand command = call.getArgument(1);
+              assertEquals(Arrays.asList(null, List.of("later")), command.answers());
+              HumanInputAnswers.accept(questionnaire, command.declined(), command.answers());
+              throw new AssertionError("missing answer accepted");
+            });
+    var failure =
+        assertThrows(ServletException.class, () -> submitAnswer(",\"answers\":[null,[\"later\"]]"));
+    var invalid = assertInstanceOf(IllegalArgumentException.class, failure.getCause());
+    assertEquals("question#0 requires an answer", invalid.getMessage());
+    verify(interactionService).submitInput(eq(PRINCIPAL), any());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"", ",\"answers\":[null,[null]]", ",\"answers\":[[\"first\",null]]"})
+  void missingAnswersOrNullOptionsAreRejectedBeforeSubmission(String answersField) {
+    var failure = assertThrows(ServletException.class, () -> submitAnswer(answersField));
+    var invalid = assertInstanceOf(DomainException.class, failure.getCause());
+    assertEquals(DomainErrorCode.VALIDATION, invalid.code());
+    verifyNoInteractions(interactionService);
+  }
+
+  private void submitAnswer(String answersField) throws Exception {
+    mvc.perform(
+        post(
+                "/api/harness/threads/{threadId}/tool-invocations/{toolInvocationId}/input",
+                THREAD,
+                INVOCATION)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(
+                """
+                {"type":"ANSWER","submissionId":"%s","controlId":"%s","questionId":"%s"%s}
+                """
+                    .formatted(SUBMISSION, TURN, INVOCATION, answersField)));
   }
 
   @Test

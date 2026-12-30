@@ -8,6 +8,7 @@ import java.io.InputStream;
 import java.io.Reader;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 
 /**
@@ -435,7 +436,9 @@ public final class TextReadWindow {
     if (!window.body().isEmpty()) {
       output.add("");
       for (BodyLine line : window.body()) {
-        output.add(String.format("%" + window.width() + "d|%s", line.number(), line.content()));
+        output.add(
+            String.format(
+                Locale.ROOT, "%" + window.width() + "d|%s", line.number(), line.content()));
       }
     }
     if (window.truncationReason() != null) {
