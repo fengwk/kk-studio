@@ -165,7 +165,7 @@ public final class DaemonMuxSession {
     DaemonConnectionIdentity identity =
         new DaemonConnectionIdentity(admitted.environmentId(), admitted.daemonInstanceId());
     DaemonSession session;
-    var ide = new DaemonMuxIdeStreams(identity, mux);
+    var ide = new DaemonMuxIdeStreams(identity, mux, timers);
     try {
       session = sessions.open(admitted, channel, ide);
       ide.bind(session);

@@ -16,7 +16,10 @@ import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.EOFException;
 import java.io.IOException;
+import java.net.SocketTimeoutException;
 import java.util.Objects;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.ReentrantLock;
 
@@ -24,6 +27,7 @@ import java.util.concurrent.locks.ReentrantLock;
 final class MuxAgentTurnStream implements AgentTurnSubscription {
   private static final int MAX_MESSAGE_BYTES = 16 * 1024 * 1024;
   private static final int MAX_OPEN_BYTES = 1024;
+  private static final String OPEN_TIMEOUT = "AgentTurn OPEN_ACK timed out";
 
   private final MuxStream stream;
   private final DataInputStream input;
@@ -36,20 +40,18 @@ final class MuxAgentTurnStream implements AgentTurnSubscription {
   private volatile long receivedCursor;
   private volatile long acknowledgedCursor;
 
-  private MuxAgentTurnStream(MuxStream stream, AgentTurnOpen open) throws IOException {
+  private MuxAgentTurnStream(MuxStream stream, AgentTurnOpen open) {
     this.stream = stream;
     runId = open.getRunId();
     streamEpoch = open.getStreamEpoch();
     receivedCursor = open.getCommittedCursor();
     acknowledgedCursor = receivedCursor;
-    if (stream.awaitAcknowledgment().length != 0) {
-      throw new IOException("AgentTurn OPEN_ACK must be empty");
-    }
     input = new DataInputStream(new BufferedInputStream(stream.input()));
   }
 
   /** Opens a Studio-initiated agent-turn stream at priority 1. */
-  static MuxAgentTurnStream open(MuxSession session, AgentTurnOpen open) throws IOException {
+  static MuxAgentTurnStream open(
+      MuxSession session, AgentTurnOpen open, ScheduledExecutorService timers) throws IOException {
     Objects.requireNonNull(session, "session");
     Objects.requireNonNull(open, "open");
     if (open.getRunId() <= 0
@@ -59,18 +61,48 @@ final class MuxAgentTurnStream implements AgentTurnSubscription {
         || !open.getUnknownFields().asMap().isEmpty()) {
       throw new IllegalArgumentException("AgentTurnOpen identity or size is invalid");
     }
+    // Mux queues OPEN without waiting for the wire. This deadline covers that queue and OPEN_ACK.
     MuxStream stream = session.open("agent-turn", 1, open.toByteArray());
+    var pending = new AtomicBoolean(true);
     try {
-      return new MuxAgentTurnStream(stream, open);
-    } catch (IOException | RuntimeException error) {
+      var deadline =
+          timers.schedule(
+              () -> expireHandshake(stream, pending),
+              DaemonMuxSession.CONTROL_TIMEOUT_SECONDS,
+              TimeUnit.SECONDS);
       try {
-        stream.reset(MuxException.CANCEL, "agent-turn handshake failed");
-      } catch (IOException | RuntimeException resetFailure) {
-        if (resetFailure != error) {
-          error.addSuppressed(resetFailure);
+        if (stream.awaitAcknowledgment().length != 0) {
+          throw new IOException("AgentTurn OPEN_ACK must be empty");
+        }
+        // A queued timeout and a valid ACK must not both claim the stream.
+        if (!pending.compareAndSet(true, false)) {
+          throw new SocketTimeoutException(OPEN_TIMEOUT);
+        }
+      } finally {
+        deadline.cancel(false);
+      }
+    } catch (IOException | RuntimeException error) {
+      if (pending.compareAndSet(true, false)) {
+        try {
+          stream.reset(MuxException.CANCEL, "agent-turn handshake failed");
+        } catch (IOException | RuntimeException resetFailure) {
+          if (resetFailure != error) {
+            error.addSuppressed(resetFailure);
+          }
         }
       }
       throw error;
+    }
+    return new MuxAgentTurnStream(stream, open);
+  }
+
+  private static void expireHandshake(MuxStream stream, AtomicBoolean pending) {
+    if (pending.compareAndSet(true, false)) {
+      try {
+        stream.reset(MuxException.TIMEOUT, OPEN_TIMEOUT);
+      } catch (IOException ended) {
+        // The Mux is already terminating; the waiter will observe that failure.
+      }
     }
   }
 
