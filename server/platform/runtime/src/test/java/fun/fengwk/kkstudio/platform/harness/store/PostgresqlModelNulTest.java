@@ -33,7 +33,6 @@ import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
 /** 真实 PostgreSQL：流式检查点与最终模型结果都只写入替换后的只读文本。 */
@@ -95,7 +94,7 @@ class PostgresqlModelNulTest {
     ProviderResponse result = completion.get().response();
 
     TurnBaseline baseline = seedTurnBaseline(store);
-    UUID modelId = id(1L);
+    Long modelId = id(1L);
     inTransaction(
         store,
         tx -> {

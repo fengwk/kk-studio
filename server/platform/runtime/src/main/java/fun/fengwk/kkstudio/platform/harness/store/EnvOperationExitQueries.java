@@ -18,7 +18,7 @@ public final class EnvOperationExitQueries implements EnvironmentOperations {
   private final PostgresqlEnvOperationLedger ledger;
   private final EnvironmentDaemonServer daemons;
   private final Executor executor;
-  private final Set<UUID> inFlight = ConcurrentHashMap.newKeySet();
+  private final Set<Long> inFlight = ConcurrentHashMap.newKeySet();
 
   public EnvOperationExitQueries(
       UUID node,
@@ -32,7 +32,7 @@ public final class EnvOperationExitQueries implements EnvironmentOperations {
   }
 
   @Override
-  public boolean includes(UUID operationId) {
+  public boolean includes(Long operationId) {
     return ledger.find(operationId).isPresent();
   }
 

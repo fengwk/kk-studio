@@ -73,16 +73,16 @@ class PostgresqlThreadDeletionLifecycleTest {
     TurnBaseline baseline = seedTurnBaseline(store);
     var request = succeededRequest();
     var response = assistantResponse("call-1");
-    UUID userEntryId =
+    Long userEntryId =
         insertChildEntry(
             store, baseline.sessionId(), baseline.turnStartEntryId(), userMessagePayload());
-    UUID assistantEntryId =
+    Long assistantEntryId =
         insertChildEntry(
             store, baseline.sessionId(), userEntryId, mappedAssistant(request, response, T1));
-    UUID modelId = id(100L);
-    UUID toolId = id(101L);
-    UUID alphaStateId = id(102L);
-    UUID betaStateId = id(103L);
+    Long modelId = id(100L);
+    Long toolId = id(101L);
+    Long alphaStateId = id(102L);
+    Long betaStateId = id(103L);
     WorkTarget threadWork = new WorkTarget(WorkTargetType.THREAD, baseline.threadId());
     WorkTarget modelWork = new WorkTarget(BuiltinWorkType.MODEL, modelId);
     WorkTarget toolWork = new WorkTarget(WorkTargetType.TOOL, toolId);
@@ -148,14 +148,14 @@ class PostgresqlThreadDeletionLifecycleTest {
         new DriverThreadDeletion() {
           @Override
           public List<WorkTarget> lockForDeletion(
-              HarnessStore.Transaction tx, List<UUID> threadIds) {
+              HarnessStore.Transaction tx, List<Long> threadIds) {
             return registry.lockForDeletion(tx, threadIds);
           }
 
           @Override
           public void deleteLocked(
               HarnessStore.Transaction tx,
-              List<UUID> threadIds,
+              List<Long> threadIds,
               List<WorkTarget> lockedWorkTargets) {
             // 第二阶段开始时，所有 Driver Work 和工具已删；所有私有行与 Thread 仍存在。
             assertTrue(tx.work().find(threadWork).isEmpty());
@@ -218,17 +218,17 @@ class PostgresqlThreadDeletionLifecycleTest {
           postgres.updateJdbc(
               "create table "
                   + ALPHA_TABLE
-                  + " (id uuid primary key, thread_id uuid not null references harness_thread(id) on delete restrict)");
+                  + " (id bigint primary key, thread_id bigint not null references harness_thread(id) on delete restrict)");
           postgres.updateJdbc(
               "create table "
                   + BETA_TABLE
-                  + " (id uuid primary key, thread_id uuid not null references harness_thread(id) on delete restrict)");
+                  + " (id bigint primary key, thread_id bigint not null references harness_thread(id) on delete restrict)");
           return null;
         });
   }
 
   private static void insertDriverState(
-      HarnessStore.Transaction tx, String table, UUID stateId, UUID threadId) {
+      HarnessStore.Transaction tx, String table, Long stateId, Long threadId) {
     ((PostgresqlHarnessTransaction) tx)
         .updateJdbc("insert into " + table + " (id, thread_id) values (?, ?)", stateId, threadId);
   }
@@ -249,21 +249,21 @@ class PostgresqlThreadDeletionLifecycleTest {
           id, Set.of(workType), tx -> new TestDriverStorage(tx, table));
     }
 
-    private List<WorkTarget> lockForDeletion(DriverStorage storage, List<UUID> threadIds) {
+    private List<WorkTarget> lockForDeletion(DriverStorage storage, List<Long> threadIds) {
       var view = storage.privateStorage(TestDriverStorage.class);
       List<WorkTarget> targets = new ArrayList<>();
-      for (UUID threadId : threadIds) {
+      for (Long threadId : threadIds) {
         targets.addAll(
             view.lockThread(threadId).stream().map(id -> new WorkTarget(workType, id)).toList());
       }
       return targets;
     }
 
-    private void deleteLocked(DriverStorage storage, List<UUID> threadIds) {
+    private void deleteLocked(DriverStorage storage, List<Long> threadIds) {
       storage.privateStorage(TestDriverStorage.class).deleteThreads(threadIds);
     }
 
-    private boolean exists(HarnessStore.Transaction tx, UUID id) {
+    private boolean exists(HarnessStore.Transaction tx, Long id) {
       return view(tx).workTargetExists(id);
     }
 
@@ -286,25 +286,25 @@ class PostgresqlThreadDeletionLifecycleTest {
 
     @Override
     public List<WorkTarget> lockThreadStateForDeletion(
-        DriverStorage storage, List<UUID> threadIds) {
+        DriverStorage storage, List<Long> threadIds) {
       return lockForDeletion(storage, threadIds);
     }
 
     @Override
     public void deleteLockedThreadState(
-        DriverStorage storage, List<UUID> threadIds, List<WorkTarget> lockedWorkTargets) {
+        DriverStorage storage, List<Long> threadIds, List<WorkTarget> lockedWorkTargets) {
       deleteLocked(storage, threadIds);
     }
 
     @Override
     public TurnResolution resolveTurn(
-        UUID rootSessionId, ThreadState thread, EntryPath candidatePath, String preparationJson) {
+        Long rootSessionId, ThreadState thread, EntryPath candidatePath, String preparationJson) {
       throw new UnsupportedOperationException();
     }
 
     @Override
     public Optional<GenerationAttempt> generationAttempt(
-        DriverStorage storage, ThreadState thread, UUID turnStartEntryId) {
+        DriverStorage storage, ThreadState thread, Long turnStartEntryId) {
       return Optional.empty();
     }
 
@@ -358,27 +358,27 @@ class PostgresqlThreadDeletionLifecycleTest {
     }
 
     @Override
-    public Optional<UUID> workOwner(UUID targetId) {
+    public Optional<Long> workOwner(Long targetId) {
       return tx.queryOne(
           "select thread_id from " + table + " where id = ?",
-          (resultSet, rowNumber) -> resultSet.getObject("thread_id", UUID.class),
+          (resultSet, rowNumber) -> resultSet.getObject("thread_id", Long.class),
           targetId);
     }
 
     @Override
-    public boolean workTargetExists(UUID targetId) {
+    public boolean workTargetExists(Long targetId) {
       return tx.queryForObject(
           "select exists (select 1 from " + table + " where id = ?)", Boolean.class, targetId);
     }
 
-    private List<UUID> lockThread(UUID threadId) {
+    private List<Long> lockThread(Long threadId) {
       return tx.queryList(
           "select id from " + table + " where thread_id = ? order by id for update",
-          (resultSet, rowNumber) -> resultSet.getObject("id", UUID.class),
+          (resultSet, rowNumber) -> resultSet.getObject("id", Long.class),
           threadId);
     }
 
-    private void deleteThreads(List<UUID> threadIds) {
+    private void deleteThreads(List<Long> threadIds) {
       if (!threadIds.isEmpty()) {
         tx.updateJdbc(
             "delete from "

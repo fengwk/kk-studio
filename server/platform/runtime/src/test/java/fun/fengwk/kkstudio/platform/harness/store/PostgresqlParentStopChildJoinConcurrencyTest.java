@@ -56,6 +56,7 @@ import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessResult;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessorConfig;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
@@ -114,16 +115,16 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
   }
 
   private record ExecutionTreeFixture(
-      UUID sessionId,
-      UUID rootEntryId,
-      UUID parentHeadEntryId,
+      Long sessionId,
+      Long rootEntryId,
+      Long parentHeadEntryId,
       long parentVersion,
-      UUID parentThreadId,
-      UUID childThreadId,
-      UUID turnStartId,
-      UUID userMsgId,
-      UUID modelId,
-      UUID joinInvocationId) {}
+      Long parentThreadId,
+      Long childThreadId,
+      Long turnStartId,
+      Long userMsgId,
+      Long modelId,
+      Long joinInvocationId) {}
 
   private ExecutionTreeFixture seedParentAndChild(Instant now, boolean modelSucceeded) {
     PostgresqlThreadProcessorTestSupport.AdmittedRoot admitted =
@@ -132,9 +133,9 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
     TurnIdentity identity = admitted.identity();
     return store.transaction(
         tx -> {
-          UUID sessionId = admitted.sessionId();
-          UUID rootEntryId = admitted.rootEntryId();
-          UUID parentThreadId = admitted.threadId();
+          Long sessionId = admitted.sessionId();
+          Long rootEntryId = admitted.rootEntryId();
+          Long parentThreadId = admitted.threadId();
           ThreadState parent = tx.threads().find(parentThreadId).orElseThrow();
           TurnIdentity childIdentity =
               new TurnIdentity(
@@ -146,9 +147,9 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
                   identity.delegationPath(),
                   identity.authorizationEpoch());
 
-          UUID childThreadId = tx.nextId();
-          UUID turnStartId = tx.nextId();
-          UUID userMsgId = tx.nextId();
+          Long childThreadId = tx.nextId();
+          Long turnStartId = tx.nextId();
+          Long userMsgId = tx.nextId();
 
           tx.entries()
               .insert(
@@ -183,7 +184,7 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
                       now,
                       now));
 
-          UUID childCommandKey = tx.nextId();
+          UUID childCommandKey = TestIds.key(tx.nextId());
           UserMessageCommandPayload cmdPayload =
               new UserMessageCommandPayload(
                   AgentMessage.user("calculate 1+1"), childIdentity, null, null);
@@ -202,7 +203,7 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
           tx.commands()
               .update(List.of(StoreTestSupport.withConsumedTurnStart(childCmd, turnStartId)));
 
-          UUID modelId = tx.nextId();
+          Long modelId = tx.nextId();
           ModelRequestSpec request = succeededRequest();
           ProviderResponse response = StoreTestSupport.assistantResponse();
           ModelInvocation model =
@@ -231,7 +232,7 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
             builtin(store, tx).updateModelInvocation(succeeded);
           }
 
-          UUID joinInvocationId = tx.nextId();
+          Long joinInvocationId = tx.nextId();
           tx.joins()
               .insert(
                   new ThreadJoin(
@@ -279,7 +280,7 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
 
   private static HarnessStore latchingTreeLockStore(
       HarnessStore delegate,
-      UUID targetRoot,
+      Long targetRoot,
       CountDownLatch treeLockedLatch,
       CountDownLatch canCommitLatch) {
     return (HarnessStore)
@@ -662,7 +663,7 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
                   ThreadState child = tx.threads().lock(fixture.childThreadId()).orElseThrow();
 
                   // 2. 插入部分 Entry
-                  UUID partialEntryId = tx.nextId();
+                  Long partialEntryId = tx.nextId();
                   tx.entries()
                       .insert(
                           new Entry(

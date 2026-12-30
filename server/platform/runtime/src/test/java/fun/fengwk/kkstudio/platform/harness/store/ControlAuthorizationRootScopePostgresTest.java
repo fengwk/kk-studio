@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.platform.harness.store;
 
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedThreadBaseline;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.userMessagePayload;
+import static fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessStoreFixture.nextFixtureId;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -32,7 +33,6 @@ import fun.fengwk.kkstudio.platform.harness.access.RevokedDependencies;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 
 import java.util.List;
-import java.util.UUID;
 
 /** PG counterexamples for cross-root control snapshot references in direct SQL queries. */
 class ControlAuthorizationRootScopePostgresTest {
@@ -43,13 +43,13 @@ class ControlAuthorizationRootScopePostgresTest {
     JdbcTemplate jdbc = new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource());
     var a = seedThreadBaseline(store);
     var b = seedThreadBaseline(store);
-    UUID envB = UUID.randomUUID();
+    Long envB = nextFixtureId();
     PostgresqlHarnessStoreFixture.seedEnvironment(envB);
     TurnIdentity identityA = identity("local", envB);
     TurnIdentity identityB = identity("local", envB);
     PostgresqlHarnessStoreFixture.seedAccounts(identityA, identityB);
 
-    UUID startA = seedTurn(store, a, identityA, true);
+    Long startA = seedTurn(store, a, identityA, true);
     seedTurn(store, b, identityB, true);
     store.transaction(
         tx -> {
@@ -58,7 +58,7 @@ class ControlAuthorizationRootScopePostgresTest {
           tx.work().request(new WorkTarget(WorkTargetType.THREAD, a.threadId()));
           return null;
         });
-    UUID rootB =
+    Long rootB =
         store.readSnapshot(tx -> tx.threads().find(b.threadId()).orElseThrow().rootThreadId());
 
     var liveJobs = new LiveJobThreads(List.of());
@@ -83,7 +83,7 @@ class ControlAuthorizationRootScopePostgresTest {
     var eligibility =
         new HarnessExecutionEligibility(
             JdbcClient.create(jdbc), mock(SpaceAccess.class), List.of(), liveJobs);
-    assertThrows(IllegalStateException.class, () -> eligibility.pageAfter(new UUID(0L, 0L), 50));
+    assertThrows(IllegalStateException.class, () -> eligibility.pageAfter(0L, 50));
   }
 
   @Test
@@ -92,8 +92,8 @@ class ControlAuthorizationRootScopePostgresTest {
     JdbcTemplate jdbc = new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource());
     var a = seedThreadBaseline(store);
     var b = seedThreadBaseline(store);
-    UUID envA = UUID.randomUUID();
-    UUID envB = UUID.randomUUID();
+    Long envA = nextFixtureId();
+    Long envB = nextFixtureId();
     PostgresqlHarnessStoreFixture.seedEnvironment(envA);
     PostgresqlHarnessStoreFixture.seedEnvironment(envB);
     TurnIdentity identityA = identity("local", envA);
@@ -123,19 +123,19 @@ class ControlAuthorizationRootScopePostgresTest {
     HarnessStore store = PostgresqlHarnessStoreFixture.resetAndCreate();
     JdbcTemplate jdbc = new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource());
     var parent = seedThreadBaseline(store);
-    UUID envParent = UUID.randomUUID();
-    UUID envChild = UUID.randomUUID();
+    Long envParent = nextFixtureId();
+    Long envChild = nextFixtureId();
     PostgresqlHarnessStoreFixture.seedEnvironment(envParent);
     PostgresqlHarnessStoreFixture.seedEnvironment(envChild);
     TurnIdentity parentIdentity = identity("local", envParent);
     TurnIdentity childIdentity = identity("local", envChild);
     PostgresqlHarnessStoreFixture.seedAccounts(parentIdentity, childIdentity);
     seedTurn(store, parent, parentIdentity, true);
-    UUID rootId =
+    Long rootId =
         store.readSnapshot(tx -> tx.threads().find(parent.threadId()).orElseThrow().rootThreadId());
 
-    UUID childId = UUID.randomUUID();
-    UUID childStart = seedChildTurn(store, parent, childId, ThreadKind.SUBAGENT, childIdentity);
+    Long childId = nextFixtureId();
+    Long childStart = seedChildTurn(store, parent, childId, ThreadKind.SUBAGENT, childIdentity);
     jdbc.update(
         "update harness_entry set payload = jsonb_set(payload, '{identity}', to_jsonb(?::text)) where id = ?",
         parentIdentity.controlId().toString(),
@@ -165,11 +165,11 @@ class ControlAuthorizationRootScopePostgresTest {
     when(access.executionGrants(any())).thenReturn(mock(ExecutionGrants.class));
     var eligibility =
         new HarnessExecutionEligibility(JdbcClient.create(jdbc), access, List.of(), liveJobs);
-    assertThrows(IllegalStateException.class, () -> eligibility.pageAfter(new UUID(0L, 0L), 50));
+    assertThrows(IllegalStateException.class, () -> eligibility.pageAfter(0L, 50));
 
-    UUID parentStartEntry =
+    Long parentStartEntry =
         store.readSnapshot(tx -> tx.threads().find(parent.threadId()).orElseThrow().headEntryId());
-    UUID historyChild = UUID.randomUUID();
+    Long historyChild = nextFixtureId();
     store.transaction(
         tx -> {
           tx.threads()
@@ -193,7 +193,7 @@ class ControlAuthorizationRootScopePostgresTest {
                       tx.now()));
           return null;
         });
-    UUID inheritedMsg = seedChildMessage(store, parent, parentStartEntry);
+    Long inheritedMsg = seedChildMessage(store, parent, parentStartEntry);
     store.transaction(
         tx -> {
           ThreadState current = tx.threads().lock(historyChild).orElseThrow();
@@ -209,17 +209,17 @@ class ControlAuthorizationRootScopePostgresTest {
     HarnessStore store = PostgresqlHarnessStoreFixture.resetAndCreate();
     JdbcTemplate jdbc = new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource());
     var parent = seedThreadBaseline(store);
-    UUID envParent = UUID.randomUUID();
+    Long envParent = nextFixtureId();
     PostgresqlHarnessStoreFixture.seedEnvironment(envParent);
     TurnIdentity parentIdentity = identity("local", envParent);
     TurnIdentity childPlaceholder = identity("local", envParent);
     PostgresqlHarnessStoreFixture.seedAccounts(parentIdentity, childPlaceholder);
     seedTurn(store, parent, parentIdentity, true);
-    UUID rootId =
+    Long rootId =
         store.readSnapshot(tx -> tx.threads().find(parent.threadId()).orElseThrow().rootThreadId());
 
-    UUID childId = UUID.randomUUID();
-    UUID childStart =
+    Long childId = nextFixtureId();
+    Long childStart =
         seedChildTurn(store, parent, childId, ThreadKind.COMPACTION, childPlaceholder);
     jdbc.update(
         "update harness_entry set payload = jsonb_set(payload, '{identity}', to_jsonb(?::text)) where id = ?",
@@ -253,15 +253,15 @@ class ControlAuthorizationRootScopePostgresTest {
     when(access.executionGrants(any())).thenReturn(grants);
     var eligibility =
         new HarnessExecutionEligibility(JdbcClient.create(jdbc), access, List.of(), liveJobs);
-    var page = assertDoesNotThrow(() -> eligibility.pageAfter(new UUID(0L, 0L), 50));
+    var page = assertDoesNotThrow(() -> eligibility.pageAfter(0L, 50));
     assertTrue(page.roots().contains(rootId));
   }
 
-  private static UUID seedChildMessage(
-      HarnessStore store, StoreTestSupport.Baseline parent, UUID parentEntryId) {
+  private static Long seedChildMessage(
+      HarnessStore store, StoreTestSupport.Baseline parent, Long parentEntryId) {
     return store.transaction(
         tx -> {
-          UUID msgId = tx.nextId();
+          Long msgId = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -270,11 +270,11 @@ class ControlAuthorizationRootScopePostgresTest {
         });
   }
 
-  private static UUID seedTurn(
+  private static Long seedTurn(
       HarnessStore store, StoreTestSupport.Baseline base, TurnIdentity identity, boolean head) {
     return store.transaction(
         tx -> {
-          UUID startId = tx.nextId();
+          Long startId = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -295,10 +295,10 @@ class ControlAuthorizationRootScopePostgresTest {
         });
   }
 
-  private static UUID seedChildTurn(
+  private static Long seedChildTurn(
       HarnessStore store,
       StoreTestSupport.Baseline parent,
-      UUID childId,
+      Long childId,
       ThreadKind kind,
       TurnIdentity ownIdentity) {
     return store.transaction(
@@ -322,7 +322,7 @@ class ControlAuthorizationRootScopePostgresTest {
                   tx.now(),
                   tx.now());
           tx.threads().insert(row);
-          UUID startId = tx.nextId();
+          Long startId = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -341,13 +341,13 @@ class ControlAuthorizationRootScopePostgresTest {
         });
   }
 
-  private static TurnIdentity identity(String driver, UUID environment) {
+  private static TurnIdentity identity(String driver, Long environment) {
     return new TurnIdentity(
-        UUID.randomUUID(),
-        UUID.randomUUID(),
-        UUID.randomUUID(),
-        new TurnIdentity.AgentRef(UUID.randomUUID(), UUID.randomUUID(), driver),
-        new TurnIdentity.Placement(environment, UUID.randomUUID(), "/work"),
+        nextFixtureId(),
+        nextFixtureId(),
+        nextFixtureId(),
+        new TurnIdentity.AgentRef(nextFixtureId(), nextFixtureId(), driver),
+        new TurnIdentity.Placement(environment, nextFixtureId(), "/work"),
         List.of(),
         0L);
   }

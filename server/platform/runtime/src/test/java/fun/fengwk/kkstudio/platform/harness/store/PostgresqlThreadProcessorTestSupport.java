@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedThreadBaseline;
+import static fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessStoreFixture.nextFixtureId;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 
@@ -25,6 +26,7 @@ import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
@@ -37,14 +39,14 @@ import java.util.UUID;
 /** PostgreSQL processor fixtures backed by the same explicit turn admission as production input. */
 final class PostgresqlThreadProcessorTestSupport {
 
-  private static final UUID AGENT_ID = new UUID(0x746872656164L, 1);
+  private static final Long AGENT_ID = TestIds.id(1279919446674920000L + 1);
 
   record AdmittedRoot(
-      UUID sessionId,
-      UUID rootEntryId,
-      UUID threadId,
-      UUID turnStartEntryId,
-      UUID userEntryId,
+      Long sessionId,
+      Long rootEntryId,
+      Long threadId,
+      Long turnStartEntryId,
+      Long userEntryId,
       TurnIdentity identity) {}
 
   private PostgresqlThreadProcessorTestSupport() {}
@@ -62,7 +64,7 @@ final class PostgresqlThreadProcessorTestSupport {
     var baseline = seedThreadBaseline(store);
     TurnIdentity identity =
         submitTurn(store, runtime, baseline.threadId(), baseline.rootEntryId(), admittedMessage);
-    record TurnAndUser(UUID turnStartId, UUID userEntryId) {}
+    record TurnAndUser(Long turnStartId, Long userEntryId) {}
     TurnAndUser turn =
         store.transaction(
             tx -> {
@@ -70,7 +72,7 @@ final class PostgresqlThreadProcessorTestSupport {
               ThreadCommand accepted = tx.commands().listQueued(baseline.threadId()).getFirst();
               UserMessageCommandPayload user = (UserMessageCommandPayload) accepted.payload();
               Instant createdAt = tx.now();
-              UUID turnStartId = tx.nextId();
+              Long turnStartId = tx.nextId();
               tx.entries()
                   .insert(
                       new Entry(
@@ -79,7 +81,7 @@ final class PostgresqlThreadProcessorTestSupport {
                           baseline.rootEntryId(),
                           resolvedTurnStart(baseline.threadId(), identity),
                           createdAt));
-              UUID userEntryId = tx.nextId();
+              Long userEntryId = tx.nextId();
               tx.entries()
                   .insert(
                       new Entry(
@@ -97,7 +99,7 @@ final class PostgresqlThreadProcessorTestSupport {
               tx.work().delete(new WorkTarget(WorkTargetType.THREAD, baseline.threadId()));
               return new TurnAndUser(turnStartId, userEntryId);
             });
-    UUID turnStartEntryId = turn.turnStartId();
+    Long turnStartEntryId = turn.turnStartId();
     return new AdmittedRoot(
         baseline.sessionId(),
         baseline.rootEntryId(),
@@ -113,7 +115,7 @@ final class PostgresqlThreadProcessorTestSupport {
         tx -> {
           var thread = tx.threads().lock(admitted.threadId()).orElseThrow();
           Instant now = tx.now();
-          UUID assistantId = tx.nextId();
+          Long assistantId = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -122,7 +124,7 @@ final class PostgresqlThreadProcessorTestSupport {
                       thread.headEntryId(),
                       StoreTestSupport.assistantPayload(),
                       now));
-          UUID endId = tx.nextId();
+          Long endId = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -181,7 +183,7 @@ final class PostgresqlThreadProcessorTestSupport {
         base.imageInputTier());
   }
 
-  static TurnStartPayload resolvedTurnStart(UUID ownerThreadId, TurnIdentity identity) {
+  static TurnStartPayload resolvedTurnStart(Long ownerThreadId, TurnIdentity identity) {
     TurnStartPayload start =
         (TurnStartPayload) StoreTestSupport.resolvedTurnStartPayload(ownerThreadId);
     return new TurnStartPayload(
@@ -195,10 +197,10 @@ final class PostgresqlThreadProcessorTestSupport {
   static TurnIdentity submitTurn(
       HarnessStore store,
       HarnessRuntime runtime,
-      UUID threadId,
-      UUID expectedHeadEntryId,
+      Long threadId,
+      Long expectedHeadEntryId,
       String text) {
-    UUID actorId = UUID.randomUUID();
+    Long actorId = nextFixtureId();
     new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource())
         .update(
             "insert into studio_user (id, username, password_hash, role) values (?, ?, 'test', 'USER')",
@@ -216,8 +218,8 @@ final class PostgresqlThreadProcessorTestSupport {
                 AgentMessage.user(text),
                 agent,
                 new TurnIdentity.Placement(
-                    new UUID(0x746872656164L, 2), new UUID(0L, 998L), "/test"),
-                new UUID(0L, 999L)),
+                    TestIds.id(1279919446674920002L), TestIds.id(998), "/test"),
+                TestIds.id(999)),
             AcceptancePreflight.IDENTITY);
     ThreadCommand accepted =
         store.transaction(
