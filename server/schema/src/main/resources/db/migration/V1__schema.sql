@@ -29,6 +29,9 @@ create table storage_blob (
 create unique index uk_storage_blob_positive_hash
     on storage_blob (sha256, size_bytes)
     where ref_count > 0;
+create index idx_storage_blob_deleting
+    on storage_blob (updated_at, id)
+    where ref_count = 0;
 
 comment on table storage_blob is '全局去重文件与引用计数';
 comment on column storage_blob.id is '正式不可变 Blob 标识（同时作 S3 对象键基础）';
@@ -41,6 +44,7 @@ comment on column storage_blob.duration_ms is '音视频时长（毫秒）';
 comment on column storage_blob.ref_count is '存活引用计数（归零即进入墓碑回收且永不复活）';
 comment on column storage_blob.created_at is '创建时间';
 comment on column storage_blob.updated_at is '最近引用变更时间';
+comment on index idx_storage_blob_deleting is '按引用归零时间和 ID 选取清扫候选，仍被上传行引用的对象等待上传清理';
 comment on index uk_storage_blob_positive_hash is '内容去重：每个 (sha256, size_bytes) 至多一行正引用 Blob；零引用行不占用该键，新的内容引用不受阻挡';
 
 create table storage_file_grant (
@@ -973,7 +977,6 @@ create table workspace_checkpoint (
     created_at          timestamptz(3)  not null default current_timestamp,
     updated_at          timestamptz(3)  not null default current_timestamp,
     constraint pk_workspace_checkpoint primary key (turn_end_entry_id),
-    constraint uk_workspace_checkpoint_session_turn unique (session_id, turn_end_entry_id),
     constraint fk_workspace_checkpoint_entry foreign key (session_id, turn_end_entry_id)
         references harness_entry (session_id, id) on delete cascade,
     constraint fk_workspace_checkpoint_thread foreign key (session_id, thread_id)

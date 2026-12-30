@@ -209,7 +209,7 @@ public class StorageBlobRepository {
             where b.ref_count = 0
               and not exists (select 1 from storage_upload u
                               where u.blob_id = b.id)
-            order by b.updated_at limit :limit
+            order by b.updated_at, b.id limit :limit
             """)
         .param("limit", limit)
         .query(Long.class)
