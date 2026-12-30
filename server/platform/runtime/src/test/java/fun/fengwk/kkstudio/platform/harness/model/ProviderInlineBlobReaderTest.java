@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.platform.harness.model;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -17,6 +18,8 @@ import static org.mockito.Mockito.when;
 import com.github.benmanes.caffeine.cache.Ticker;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import fun.fengwk.kkstudio.platform.storage.error.StorageReadTimeoutException;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
@@ -26,7 +29,9 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -193,6 +198,59 @@ class ProviderInlineBlobReaderTest {
       executor.shutdownNow();
     }
     assertEquals(1, reads.get(), "同一 Blob 的并发 miss 必须合并为一次读取");
+  }
+
+  private static List<Throwable> readFailures() {
+    return List.of(
+        new StorageReadTimeoutException("blob read timed out"),
+        new AssertionError("storage failure"));
+  }
+
+  @ParameterizedTest
+  @MethodSource("readFailures")
+  void sameKeyWaiterReceivesOriginalFailureAndNextReadCanRetry(Throwable failure) throws Exception {
+    CountDownLatch started = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    when(contentService.readBlobContent(eq(BLOB_ID), eq(testLimits().maxBlobBytes()), any()))
+        .thenAnswer(
+            invocation -> {
+              started.countDown();
+              awaitQuietly(release);
+              throw failure;
+            })
+        .thenReturn(new StorageBlobContent(BLOB_ID, BYTES, MEDIA_TYPE, BYTES.length));
+    ProviderInlineBlobReader reader =
+        reader(limits(builder().maxConcurrentDownloads(1)), Ticker.systemTicker());
+    Callable<String> read =
+        () -> reader.readDataUri(BLOB_ID, MEDIA_TYPE, BYTES.length, GENEROUS_CHARS);
+    FutureTask<String> load = new FutureTask<>(read);
+    FutureTask<String> wait = new FutureTask<>(read);
+    Thread loader = Thread.ofVirtual().start(load);
+    Thread waiter = Thread.ofVirtual().unstarted(wait);
+    try {
+      assertTrue(started.await(5, TimeUnit.SECONDS));
+      waiter.start();
+      // 等同键读者进入在途等待后再放行，否则它可能在失败清理后发起新读取。
+      long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+      while (waiter.getState() != Thread.State.WAITING && System.nanoTime() < deadline) {
+        LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(1));
+      }
+      assertEquals(Thread.State.WAITING, waiter.getState());
+      release.countDown();
+      for (FutureTask<String> task : List.of(load, wait)) {
+        ExecutionException error =
+            assertThrows(ExecutionException.class, () -> task.get(5, TimeUnit.SECONDS));
+        assertSame(failure, error.getCause());
+      }
+      assertEquals(DATA_URI, read.call());
+      verify(contentService, times(2)).readBlobContent(eq(BLOB_ID), anyLong(), any());
+    } finally {
+      release.countDown();
+      loader.interrupt();
+      waiter.interrupt();
+      loader.join(5_000L);
+      waiter.join(5_000L);
+    }
   }
 
   @Test
