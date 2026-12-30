@@ -239,7 +239,9 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     assertEquals(
         "{\"type\":\"error\",\"code\":\"INVALID_FRAME\",\"message\":\"invalid frame: frame.type must be text\"}",
         collector.nextText());
-    assertTrue(collector.awaitEventsEnd(), "invalid event frame must close the events stream");
+    assertTrue(
+        socket.awaitEventsFin(10, TimeUnit.SECONDS),
+        "invalid event frame must close the events stream");
     MuxException rejection =
         assertThrows(
             MuxException.class, () -> socket.openStream("unsupported").awaitAcknowledgment());
@@ -261,7 +263,9 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     JsonNode error = MAPPER.readTree(collector.nextText());
     assertEquals("error", error.path("type").asText());
     assertEquals("INVALID_FRAME", error.path("code").asText());
-    assertTrue(collector.awaitEventsEnd(), "invalid event frame must close the events stream");
+    assertTrue(
+        socket.awaitEventsFin(10, TimeUnit.SECONDS),
+        "invalid event frame must close the events stream");
   }
 
   @Test
@@ -509,7 +513,9 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     assertConnected(collector);
 
     client.sendRawEventBytes(ByteBuffer.allocate(Integer.BYTES).putInt(-1).array());
-    assertTrue(collector.awaitEventsEnd(), "invalid u32 length must terminate the events stream");
+    assertTrue(
+        client.awaitEventsFin(10, TimeUnit.SECONDS),
+        "invalid u32 length must terminate the events stream");
     MuxException rejection =
         assertThrows(
             MuxException.class, () -> client.openStream("unsupported").awaitAcknowledgment());

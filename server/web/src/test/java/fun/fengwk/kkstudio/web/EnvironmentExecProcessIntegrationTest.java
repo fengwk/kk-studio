@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
@@ -118,6 +119,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.ExecOutcome;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionCall;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
+import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
@@ -125,6 +127,7 @@ import fun.fengwk.kkstudio.platform.harness.store.EnvOperationExitQueries;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations;
 import fun.fengwk.kkstudio.platform.orchestration.RelayGrants;
+import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
 import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsService;
 import fun.fengwk.kkstudio.web.environment.DaemonBinary;
@@ -173,6 +176,8 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
   @LocalServerPort private int port;
   @Autowired private EnvironmentDaemonServer daemonServer;
   @Autowired private EnvironmentExecTestHooks hooks;
+  @Autowired private SkillRelay skills;
+  @Autowired private EnvironmentHostQueries hosts;
   @MockitoSpyBean private ExecutionOperations executionOperations;
   @MockitoSpyBean private RelayGrants relayGrants;
   @Autowired private HarnessStore store;
@@ -269,25 +274,29 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
             .filter(ProcessHandle::isAlive)
             .ifPresent(ProcessHandle::destroyForcibly);
       }
+      Path started = workdir.resolve("reconnect-starts");
+      Path release = workdir.resolve("reconnect-release");
       Long reconnect =
           startShellJob(
-              seed,
-              environment.id(),
-              "printf x >> reconnect-starts; sleep 2; printf reattached-output",
-              30);
-      var priorConnection = daemonServer.routeGeneration(environment.id()).orElseThrow();
-      disconnect.get().run();
-      assertEventually(
-          () ->
-              daemonServer
-                  .routeGeneration(environment.id())
-                  .filter(identity -> !identity.equals(priorConnection))
-                  .isPresent(),
-          "daemon did not reconnect");
-      awaitReady(environment.id());
+              seed, environment.id(), gatedCommand(started, release, "reattached-output"), 30);
+      try {
+        awaitMarker(started);
+        var priorConnection = daemonServer.routeGeneration(environment.id()).orElseThrow();
+        disconnect.get().run();
+        assertEventually(
+            () ->
+                daemonServer
+                    .routeGeneration(environment.id())
+                    .filter(identity -> !identity.equals(priorConnection))
+                    .isPresent(),
+            "daemon did not reconnect");
+        awaitReady(environment.id());
+      } finally {
+        Files.createFile(release);
+      }
       assertTrue(
           awaitReceipt(reconnect, JobStatus.COMPLETED).report().contains("reattached-output"));
-      assertEquals("x", Files.readString(workdir.resolve("reconnect-starts")));
+      assertEquals("x", Files.readString(started));
       var handles = new ArrayList<EnvironmentCapabilityExecutionHandle>();
       var terminals = new CountDownLatch(64);
       try {
@@ -355,14 +364,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
         Path release = workdir.resolve(phase + "-release");
         Long job =
             startShellJob(
-                seed,
-                environment.id(),
-                "printf x >> "
-                    + started.getFileName()
-                    + "; while [ ! -f "
-                    + release.getFileName()
-                    + " ]; do sleep 0.1; done; printf recovered-output",
-                45);
+                seed, environment.id(), gatedCommand(started, release, "recovered-output"), 45);
         awaitMarker(started);
         assertEquals(
             1,
@@ -740,6 +742,8 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       awaitReady(fixtureTarget.id());
       awaitReady(crossSpaceTarget.id());
 
+      skills.installed(hosts.ready(fixtureTarget.id()).orElseThrow());
+      assertTrue(relayOpens.isEmpty(), "skill listing must not count as an exec relay");
       Long space = chatSpaces.create(ADMIN_ID, "env-exec-" + UUID.randomUUID()).id();
       Seed seed = seedRunningShell(fixtureSource.id().value(), space, sourceWorkdir.toString());
       claimToolWork(seed, fixtureSource.id().value());
@@ -818,6 +822,8 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       Long stopSpace = chatSpaces.create(ADMIN_ID, "env-exec-stop-" + UUID.randomUUID()).id();
       Seed stopSeed =
           seedRunningShell(fixtureSource.id().value(), stopSpace, sourceWorkdir.toString());
+      // Only stopSeed is available. A second claim for seed must roll back that lease.
+      assertThrows(AssertionError.class, () -> claimInvocation(seed, nodeInstanceId));
       claimToolWork(stopSeed, fixtureSource.id().value());
       // Capture replies only after the production READY control exchange returns from the real
       // target daemon.
@@ -2100,6 +2106,19 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
         sessionId, threadId, invocationId, controlId, parentExecutionId, ownerLease, cwd);
   }
 
+  private ClaimedWork claimInvocation(Seed seed, UUID ownerNode) {
+    return store.transaction(
+        tx -> {
+          var claim =
+              tx.work()
+                  .claimNext(
+                      WorkTargetType.TOOL, seed.ownerLease(), Duration.ofMinutes(30), ownerNode)
+                  .orElseThrow();
+          assertEquals(new WorkTarget(WorkTargetType.TOOL, seed.invocationId()), claim.target());
+          return claim;
+        });
+  }
+
   private void claimToolWork(Seed seed, Long environment) {
     UUID ownerNode =
         jdbc.queryForObject(
@@ -2115,17 +2134,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
           tx.tools().update(List.of(approved.markRunning(tx.now())));
           return null;
         });
-    var claim =
-        store
-            .transaction(
-                tx ->
-                    tx.work()
-                        .claimNext(
-                            WorkTargetType.TOOL,
-                            seed.ownerLease(),
-                            Duration.ofMinutes(30),
-                            ownerNode))
-            .orElseThrow();
+    var claim = claimInvocation(seed, ownerNode);
     store.transaction(
         tx -> {
           tx.threads().lock(seed.threadId()).orElseThrow();
@@ -2278,6 +2287,15 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
             + " --dst "
             + shellQuote(targetFile.toAbsolutePath().toString());
     return invokeCliProcessExec(source, binary, sourceWorkdir, seed, args);
+  }
+
+  private static String gatedCommand(Path started, Path release, String output) {
+    return "printf x >> "
+        + started.getFileName()
+        + "; while [ ! -f "
+        + release.getFileName()
+        + " ]; do sleep 0.1; done; printf "
+        + output;
   }
 
   private void awaitMarker(Path marker) throws Exception {

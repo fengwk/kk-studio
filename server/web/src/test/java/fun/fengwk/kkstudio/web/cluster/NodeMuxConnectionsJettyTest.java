@@ -32,6 +32,7 @@ import org.eclipse.jetty.server.SecureRequestCustomizer;
 import org.eclipse.jetty.server.Server;
 import org.eclipse.jetty.server.ServerConnector;
 import org.eclipse.jetty.server.SslConnectionFactory;
+import org.eclipse.jetty.util.component.AbstractLifeCycle;
 import org.eclipse.jetty.util.ssl.SslContextFactory;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -550,7 +551,7 @@ class NodeMuxConnectionsJettyTest {
   @Test
   @Timeout(30)
   void trustedTlsProxyAuthorityAdmitsOnlySanitizedForwardedClusterUpgrade() throws Exception {
-    try (var proxy = new ProxyFixture()) {
+    try (var proxy = new ProxyFixture().start()) {
       var businessCalls = new AtomicInteger();
       proxy.backendConnections.register(
           "rpc",
@@ -1042,33 +1043,73 @@ class NodeMuxConnectionsJettyTest {
     }
   }
 
+  @Test
+  void backendStartFailureClosesProxyAndBothConnections() throws Exception {
+    var fixture = new ProxyFixture();
+    var failure = new IOException("backend startup rejected");
+    fixture.backend.server.addBean(
+        new AbstractLifeCycle() {
+          @Override
+          protected void doStart() throws Exception {
+            assertTrue(fixture.proxy.acceptor.isAlive());
+            throw failure;
+          }
+        },
+        true);
+    try {
+      assertEquals(failure, assertThrows(IOException.class, fixture::start));
+      assertTrue(fixture.proxy.listener.isClosed());
+      assertFalse(fixture.proxy.acceptor.isAlive());
+      for (var connections : List.of(fixture.client, fixture.backendConnections)) {
+        assertThrows(
+            IllegalStateException.class,
+            () -> connections.register("rpc", NodeMuxConnectionsJettyTest::echo));
+      }
+    } finally {
+      fixture.close();
+    }
+  }
+
   private final class ProxyFixture implements AutoCloseable {
-    final TlsForwardingProxy proxy = new TlsForwardingProxy(temp.resolve("node.p12"));
+    TlsForwardingProxy proxy;
     final TestRegistry clientRegistry = new TestRegistry();
     final TestRegistry backendRegistry = new TestRegistry();
     final NodeMuxConnections client;
     final NodeMuxConnections backendConnections;
     final ProxyBackend backend;
 
-    ProxyFixture() throws Exception {
-      proxy.start();
-      clientRegistry.origin(NODE_A, a.origin());
-      clientRegistry.origin(NODE_B, proxy.origin());
-      backendRegistry.origin(NODE_A, a.origin());
-      backendRegistry.origin(NODE_B, proxy.origin());
+    ProxyFixture() {
       client = new NodeMuxConnections(NODE_A, clientRegistry, authA, httpA);
       backendConnections = new NodeMuxConnections(NODE_B, backendRegistry, authB, httpB);
       backend = new ProxyBackend(backendConnections);
-      backend.start();
-      proxy.backendPort = backend.port();
+    }
+
+    ProxyFixture start() throws Exception {
+      try {
+        proxy = new TlsForwardingProxy(temp.resolve("node.p12"));
+        clientRegistry.origin(NODE_A, a.origin());
+        clientRegistry.origin(NODE_B, proxy.origin());
+        backendRegistry.origin(NODE_A, a.origin());
+        backendRegistry.origin(NODE_B, proxy.origin());
+        proxy.start();
+        backend.start();
+        proxy.backendPort = backend.port();
+        return this;
+      } catch (Exception | Error failure) {
+        try (var fixture = this) {
+          throw failure;
+        }
+      }
     }
 
     @Override
     public void close() throws Exception {
-      client.close();
-      backendConnections.close();
-      backend.stop();
-      proxy.close();
+      try (var listener = proxy;
+          AutoCloseable server = backend::stop;
+          backendConnections;
+          client) {
+        // Close every resource even when the preceding cleanup fails.
+      }
     }
   }
 

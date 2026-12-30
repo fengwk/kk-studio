@@ -196,6 +196,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
 
   private ConfigurableApplicationContext secondContext;
   private Process daemon;
+  private final HttpClient ownerHttpClient = HttpClient.newHttpClient();
   private HttpClient secondClient;
   @TempDir private Path fixture;
   private Path daemonLog;
@@ -299,7 +300,12 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     String link = Files.readString(gitLink);
     assertTrue(link.startsWith("gitdir: "));
 
+    HttpClient originalClient = secondClient;
+    HttpClient ownerHttp = ownerClient();
     closeSecondNode();
+    assertTrue(originalClient.isTerminated());
+    assertEquals(ownerHttp, ownerClient());
+    send(ownerHttp, request(owner, "/api/chat-spaces").GET(), 200);
     assertEquals(
         1,
         jdbc.update(
@@ -311,6 +317,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
             key));
     var recovering = new CheckoutRecoveryProbe(false);
     startSecondNode(recovering);
+    assertNotEquals(originalClient, secondClient);
     assertNotEquals(preparingNode, secondNodeId());
     URI recoveryOrigin = secondOrigin();
     var created = send(secondClient, sessionCreation(recoveryOrigin, url, key, body), 200);
@@ -1123,30 +1130,44 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
 
   @AfterEach
   void closeFixtures() throws Exception {
-    if (ownerWorkersStarted) {
-      ownerWorkers.stop();
-      ownerWorkersStarted = false;
-    }
-    if (daemon != null) {
-      daemon.destroy();
-      if (!daemon.waitFor(15, TimeUnit.SECONDS)) {
-        daemon.destroyForcibly();
-        daemon.waitFor(5, TimeUnit.SECONDS);
+    try (AutoCloseable owner = () -> stopClient(ownerHttpClient);
+        AutoCloseable second = this::closeSecondNode) {
+      if (ownerWorkersStarted) {
+        ownerWorkers.stop();
+        ownerWorkersStarted = false;
+      }
+      if (daemon != null) {
+        daemon.destroy();
+        if (!daemon.waitFor(15, TimeUnit.SECONDS)) {
+          daemon.destroyForcibly();
+          daemon.waitFor(5, TimeUnit.SECONDS);
+        }
       }
     }
-    closeSecondNode();
   }
 
-  private void closeSecondNode() {
-    if (secondContext != null) {
-      if (workersStarted) {
-        secondContext.getBean(HarnessWorkDispatcher.class).stop();
-        workersStarted = false;
+  private static void stopClient(HttpClient client) throws InterruptedException {
+    client.shutdownNow();
+    assertTrue(client.awaitTermination(Duration.ofSeconds(5)), "HTTP client did not terminate");
+  }
+
+  private void closeSecondNode() throws InterruptedException {
+    try {
+      if (secondClient != null) {
+        stopClient(secondClient);
+        secondClient = null;
       }
-      UUID node = secondNodeId();
-      secondContext.close();
-      secondContext = null;
-      jdbc.update("delete from cluster_node where id=?", node);
+    } finally {
+      if (secondContext != null) {
+        if (workersStarted) {
+          secondContext.getBean(HarnessWorkDispatcher.class).stop();
+          workersStarted = false;
+        }
+        UUID node = secondNodeId();
+        secondContext.close();
+        secondContext = null;
+        jdbc.update("delete from cluster_node where id=?", node);
+      }
     }
   }
 
@@ -1487,7 +1508,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
   }
 
   private HttpClient ownerClient() {
-    return HttpClient.newHttpClient();
+    return ownerHttpClient;
   }
 
   private HttpRequest.Builder request(URI origin, String path) {
