@@ -65,6 +65,7 @@ import fun.fengwk.kkstudio.platform.storage.InMemoryS3StorageService;
 import fun.fengwk.kkstudio.platform.storage.s3.S3StorageService;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 import fun.fengwk.kkstudio.web.WebTestApplication;
+import fun.fengwk.kkstudio.web.WebTestIds;
 import fun.fengwk.kkstudio.web.daemon.LocalRunOutcomes;
 import fun.fengwk.kkstudio.web.environment.DaemonBinary;
 import fun.fengwk.kkstudio.work.WorkClaim;
@@ -230,7 +231,11 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
         secondClient,
         request(
                 secondOrigin,
-                "/api/chat-spaces/" + UUID.randomUUID() + "/environments/" + envId + "/directories")
+                "/api/chat-spaces/"
+                    + WebTestIds.nextId()
+                    + "/environments/"
+                    + envId
+                    + "/directories")
             .header("Content-Type", "application/json")
             .POST(HttpRequest.BodyPublishers.ofString("{}")),
         404);
@@ -1009,7 +1014,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
             binary.toString(),
             "daemon",
             "start",
-            host.environmentId(),
+            host.card().getFileName().toString(),
             "--card-root",
             host.card().getParent().toString(),
             "--runtime-dir",
