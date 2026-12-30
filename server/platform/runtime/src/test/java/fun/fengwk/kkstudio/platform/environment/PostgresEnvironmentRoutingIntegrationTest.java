@@ -18,7 +18,12 @@ import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
+import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.account.TestIds;
 import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
@@ -26,6 +31,7 @@ import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Architecture;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Envelope;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionExited;
 import fun.fengwk.kkstudio.platform.daemon.protocol.HostInfo;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ImageInputTier;
 import fun.fengwk.kkstudio.platform.daemon.protocol.MessageType;
@@ -43,13 +49,13 @@ import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentConfigSource;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentServerSettings;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentSessionListener;
-import fun.fengwk.kkstudio.platform.daemon.server.ExecutionExitReceiptLookup;
 import fun.fengwk.kkstudio.platform.daemon.server.LeaseBindResult;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentChangeNotifier;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentConnection;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.environment.registry.LiveEnvironmentStatus;
 import fun.fengwk.kkstudio.platform.environment.server.DatabaseEnvironmentConfigSource;
+import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
 import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlExecutionExitReceiptLookup;
 import fun.fengwk.kkstudio.platform.settings.SystemSettings;
@@ -62,9 +68,11 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicLong;
 
 /** 验证基于 PostgreSQL 的多节点 Environment 路由租约、原子认领、状态围栏。 */
 class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
@@ -173,8 +181,6 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
     EnvironmentSessionListener sessionListener = env -> {};
     EnvironmentConfigSource configSource = new DatabaseEnvironmentConfigSource(reads);
     this.configExecutor = Executors.newSingleThreadExecutor();
-    ExecutionExitReceiptLookup exitReceiptLookup =
-        new PostgresqlExecutionExitReceiptLookup(jdbcTemplate);
     SystemSettings settings = snapshot.get();
     EnvironmentServerSettings daemonSettings =
         new EnvironmentServerSettings(
@@ -190,7 +196,7 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
             UNUSED_TICKET_SERVICE,
             () -> daemonSettings,
             configExecutor,
-            exitReceiptLookup,
+            new PostgresqlExecutionExitReceiptLookup(jdbcTemplate),
             Clock.systemUTC(),
             null,
             (execution, control, environment) -> false);
@@ -203,7 +209,7 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
             UNUSED_TICKET_SERVICE,
             () -> daemonSettings,
             configExecutor,
-            exitReceiptLookup,
+            new PostgresqlExecutionExitReceiptLookup(jdbcTemplate),
             Clock.systemUTC(),
             null,
             (execution, control, environment) -> false);
@@ -578,6 +584,93 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
     assertAll(
         () -> assertEquals(0, repeatReleases, "已释放租约的重复 release 必须全部返回 false"),
         () -> assertEquals(0, blocked, "释放后其他节点必须全部能立即 tryAcquire"));
+  }
+
+  @Test
+  void freshNodeAcknowledgesOnlyMatchingDurableJobAndRemoteExits() {
+    var dataSource = jdbcTemplate.getDataSource();
+    var store =
+        new PostgresqlBuiltinHarnessStore(
+            dataSource,
+            new DataSourceTransactionManager(dataSource),
+            new AtomicLong(1)::getAndIncrement,
+            mock(NotificationBus.class));
+    Long thread = StoreTestSupport.seedThreadBaseline(store).threadId();
+    EnvironmentId other = EnvironmentId.of(TestIds.id(2));
+    jdbcTemplate.update(
+        "insert into environment (id, owner_user_id, name, config) values (?, ?, 'other', '{}'::jsonb)",
+        other.value(),
+        OWNER_ID);
+
+    var firstAdmission =
+        assertInstanceOf(
+            DaemonAdmission.Admitted.class, admit(serverNode1, registryNode1, REGISTRATION_TOKEN));
+    var first = serverNode1.open(firstAdmission, new FakeControlChannel(), null);
+    first.receive(readyEnvelope(DEV));
+    Long job = recordExit(store, thread, ExecutionExitKind.JOB, DEV, true);
+    Long remote = recordExit(store, thread, ExecutionExitKind.REMOTE, DEV, true);
+    Long pending = recordExit(store, thread, ExecutionExitKind.JOB, DEV, false);
+    Long local = recordExit(store, thread, ExecutionExitKind.LOCAL_EXECUTION, DEV, true);
+    Long wrongEnvironment = recordExit(store, thread, ExecutionExitKind.JOB, other, true);
+    first.close();
+
+    var admission =
+        assertInstanceOf(
+            DaemonAdmission.Admitted.class, admit(serverNode2, registryNode2, REGISTRATION_TOKEN));
+    var channel = new FakeControlChannel();
+    var fresh = serverNode2.open(admission, new FakeControlChannel(), null);
+    try {
+      fresh.receive(readyEnvelope(DEV));
+      assertTrue(fresh.applyCapabilities(channel, Set.of("process.exec")));
+      for (Long id : List.of(job, remote, pending, local, wrongEnvironment, TestIds.id(9000))) {
+        fresh.receive(
+            Envelope.newBuilder()
+                .setMessageType(MessageType.EXECUTION_EXITED)
+                .setEnvironmentId(DEV.value())
+                .setInvocationId(id.toString())
+                .setExecutionExited(ExecutionExited.getDefaultInstance())
+                .build());
+      }
+      assertEquals(
+          List.of(job.toString(), remote.toString()),
+          channel.envelopes().stream()
+              .filter(envelope -> envelope.getMessageType() == MessageType.EXECUTION_EXIT_ACK)
+              .map(Envelope::getInvocationId)
+              .toList());
+      assertFalse(channel.closed);
+    } finally {
+      fresh.close();
+    }
+  }
+
+  private static Long recordExit(
+      HarnessStore store,
+      Long thread,
+      ExecutionExitKind kind,
+      EnvironmentId environment,
+      boolean acknowledged) {
+    return store.transaction(
+        tx -> {
+          tx.threads().lock(thread).orElseThrow();
+          Long invocation = tx.nextId();
+          var token = UUID.randomUUID();
+          Long parent = null;
+          if (kind == ExecutionExitKind.REMOTE) {
+            parent = tx.nextId();
+            ExecutionExitLedger.register(
+                tx, parent, thread, invocation, 1, token, ExecutionExitKind.TOOL, null, null);
+          }
+          Long id = tx.nextId();
+          var fact =
+              ExecutionExitLedger.register(
+                  tx, id, thread, invocation, 1, token, kind, parent, environment);
+          if (acknowledged) {
+            tx.exits()
+                .confirm(fact, ExecutionExitState.REMOTE_ACKNOWLEDGED, tx.now())
+                .orElseThrow();
+          }
+          return id;
+        });
   }
 
   private static Envelope readyEnvelope(EnvironmentId environmentId) {
