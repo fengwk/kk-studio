@@ -212,11 +212,17 @@ func TestLinuxReleaseQueries(t *testing.T) {
 			main, target := filepath.Join(root, tc.main), filepath.Join(root, tc.target)
 			before := tc.source[:strings.LastIndex(tc.source, "ZoomPrice")]
 			args := []string{main, strconv.Itoa(1 + strings.Count(before, "\n")), strconv.Itoa(len(before) - strings.LastIndexByte(before, '\n'))}
-			definition := func(service *Service) string {
+			openTarget := func() {
 				t.Helper()
-				if _, err := service.Query(ctx, executionipc.LSPGotoDefinition, []string{target, "1", "1"}); err != nil {
+				if _, err := s.Query(ctx, executionipc.LSPGotoDefinition, []string{target, "1", "1"}); err != nil {
 					t.Fatal(err)
 				}
+			}
+			if tc.id != "typescript-language-server" {
+				openTarget()
+			}
+			definition := func(service *Service) string {
+				t.Helper()
 				result, err := service.Query(ctx, executionipc.LSPGotoDefinition, args)
 				if err != nil || !strings.Contains(result, target+":") {
 					t.Fatalf("definition: %q %v", result, err)
@@ -224,6 +230,13 @@ func TestLinuxReleaseQueries(t *testing.T) {
 				return result
 			}
 			result := definition(s)
+			if tc.id == "typescript-language-server" {
+				if want := target + ":1:17"; result != want {
+					t.Fatalf("cold definition: %q, want %q", result, want)
+				}
+				// Only now open the target overlay for the external deletion check.
+				openTarget()
+			}
 			symbols, err := s.Query(ctx, executionipc.LSPWorkspaceSymbols, []string{main, "ZoomPrice"})
 			if err != nil || !strings.Contains(symbols, "ZoomPrice") || !strings.Contains(symbols, tc.target) {
 				t.Fatalf("symbols: %q %v", symbols, err)

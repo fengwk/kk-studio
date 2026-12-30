@@ -265,8 +265,10 @@ func (c *Client) Initialize(ctx context.Context, timeout time.Duration) error {
 			ExtendedClientCapabilities: ExtendedClientCapabilities{ClassFileContentsSupport: true},
 		}
 	} else if c.server.tsserverPath != "" {
+		// During project load the syntax server can miss unopened imports.
+		// Prefer an accurate first cross-file definition over a faster partial result.
 		params.InitializationOptions = map[string]any{
-			"tsserver":                          map[string]string{"path": c.server.tsserverPath},
+			"tsserver":                          map[string]string{"path": c.server.tsserverPath, "useSyntaxServer": "never"},
 			"disableAutomaticTypingAcquisition": true,
 		}
 	} else if c.server.ID == "rust-analyzer" && c.server.Env["CARGO_NET_OFFLINE"] == "true" {
