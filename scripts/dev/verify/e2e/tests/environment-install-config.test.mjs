@@ -208,18 +208,6 @@ test('environment install case verifies binding codes and official OS installer 
         }
       }
       if (method === 'GET' && path === environmentPath) return { json: { ...card, version } }
-      if (method === 'GET' && path.startsWith(`${environmentPath}/install-script`)) {
-        const url = new URL(path, 'http://matrix.local')
-        const os = url.searchParams.get('os')
-        if (!os || !['linux', 'windows', 'macos'].includes(os)) throw problemError(400, 'validation', 'invalid os', path)
-        return { json: wrapperFixture(os, 'install', new URL(ctx.baseUrl).origin), headers: scriptHeaders() }
-      }
-      if (method === 'GET' && path.startsWith(`${environmentPath}/uninstall-script`)) {
-        const url = new URL(path, 'http://matrix.local')
-        const os = url.searchParams.get('os')
-        if (!os || !['linux', 'windows', 'macos'].includes(os)) throw problemError(400, 'validation', 'invalid os', path)
-        return { json: wrapperFixture(os, 'uninstall'), headers: scriptHeaders() }
-      }
       if (method === 'DELETE' && path.startsWith(`${environmentPath}?`)) {
         assert.equal(new URL(path, 'http://matrix.local').searchParams.get('expectedVersion'), version)
         deleted = true
@@ -229,6 +217,17 @@ test('environment install case verifies binding codes and official OS installer 
     },
     async callAnonymous(method, path, body) {
       anonymousCalls.push({ method, path, body })
+      if (method === 'GET') {
+        const url = new URL(path, ctx.baseUrl)
+        const base = `/api/platform/environments/${ENVIRONMENT_ID}`
+        assert.ok([`${base}/install-script`, `${base}/uninstall-script`].includes(url.pathname))
+        assert.equal(body, undefined)
+        const os = url.searchParams.get('os')
+        assert.deepEqual([...url.searchParams.keys()], os == null ? [] : ['os'])
+        if (!['linux', 'windows', 'macos'].includes(os)) throw problemError(400, 'validation', 'invalid os', path)
+        const action = url.pathname.endsWith('/install-script') ? 'install' : 'uninstall'
+        return { json: wrapperFixture(os, action, url.origin), headers: scriptHeaders() }
+      }
       assert.equal(method, 'POST')
       assert.equal(path, '/api/daemon/bind')
       assert.deepEqual(Object.keys(body).sort(), ['bindCode', 'environmentId'])
@@ -253,7 +252,7 @@ test('environment install case verifies binding codes and official OS installer 
 
   await getCase(SCRIPT_CASE_ID).run(ctx)
   assert.equal(issueCount, 2, 'case must test original and replacement bind codes')
-  assert.deepEqual(anonymousCalls.map(({ body }) => body), [
+  assert.deepEqual(anonymousCalls.filter(({ method }) => method === 'POST').map(({ body }) => body), [
     { environmentId: ENVIRONMENT_ID, bindCode: 'synthetic-bind-code-1' },
     { environmentId: SELECTOR, bindCode: 'synthetic-bind-code-2' },
     { environmentId: ENVIRONMENT_ID, bindCode: 'synthetic-bind-code-2' },
@@ -263,13 +262,13 @@ test('environment install case verifies binding codes and official OS installer 
   assert.equal(deleted, true)
   assert.deepEqual(secrets, [], 'case must not write code, script or credential artifacts')
   assert.equal(calls.filter((call) => call.path.endsWith('/bind-codes')).length, 2)
-  assert.equal(calls.filter((call) => call.path.includes('/install-script?')).length, 4, 'query calls cover invalid OS and three supported OS values')
-  assert.ok(calls.some((call) => call.path.endsWith('/install-script')), 'case must test missing OS')
-  assert.equal(calls.filter((call) => call.path.includes('/uninstall-script?')).length, 4)
-  for (const call of calls.filter((entry) => entry.path.includes('/install-script?'))) {
-    assert.doesNotMatch(call.path, /code=/, 'script downloads must not send a bind code')
+  for (const action of ['install', 'uninstall']) {
+    const scriptCalls = anonymousCalls.filter(({ path }) => path.includes(`/${action}-script`))
+    assert.deepEqual(scriptCalls.map(({ path }) => new URL(path, ctx.baseUrl).searchParams.get('os')),
+      action === 'install' ? [null, 'solaris', 'linux', 'macos', 'windows'] : ['linux', 'macos', 'windows', null, 'solaris'])
   }
-  assert.equal(calls.some((call) => call.method === 'POST' && call.path === '/api/daemon/bind'), false, 'bind must use the explicit anonymous transport')
+  assert.equal(calls.some(({ path }) => path.includes('-script') || path === '/api/daemon/bind'), false,
+    'install, uninstall and bind must use the explicit anonymous transport')
 })
 
 test('uninstall script assertion checks card identity and excludes secrets', () => {
@@ -283,6 +282,7 @@ test('uninstall script assertion checks card identity and excludes secrets', () 
   assert.doesNotThrow(() => assertUninstallScript(script, options))
   assert.throws(() => assertUninstallScript(script.replace(SELECTOR, ENVIRONMENT_ID), options), /deployment-scoped card selector/)
   assert.throws(() => assertUninstallScript(`${script}synthetic-bind-code`, options), /secrets/)
+  assert.throws(() => assertUninstallScript(`${script} --delete-card-data`, options), /preserve card data/)
 })
 
 test('bind code expiry wire value is a thirty-minute epoch-millisecond integer', () => {

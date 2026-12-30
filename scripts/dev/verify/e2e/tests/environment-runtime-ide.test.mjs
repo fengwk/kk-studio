@@ -7,7 +7,9 @@ import { ALL_CASES, getCase } from '../run-matrix.mjs'
 
 const RUNTIME_CASE_ID = 'environment.runtime_absent_unavailable'
 const IDE_CASE_ID = 'environment.ide_view_no_ready_owner_rejected'
-const ENVIRONMENT_ID = '00000000-0000-4000-8000-000000000abc'
+const ENVIRONMENT_ID = '9007199254740993'
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
+const IDE_COMMAND = /^\/api\/ide\/environments\/([0-9]+)\/views\/([^/]+)(?:\/(directory|apply-mobile-layout|close))?$/
 
 function canonicalErrorBody(status, code, detail, reason) {
   return JSON.stringify({
@@ -26,8 +28,7 @@ function canonicalErrorBody(status, code, detail, reason) {
  */
 function environmentWithoutDaemon() {
   const calls = []
-  let version = '0'
-  let archivedAt = null
+  const version = '0'
   let deleted = false
   const ctx = {
     async call(method, path, body) {
@@ -38,25 +39,28 @@ function environmentWithoutDaemon() {
       if (method === 'GET' && path === `/api/platform/environments/${ENVIRONMENT_ID}`) {
         return { json: { id: ENVIRONMENT_ID, version } }
       }
-      if (method === 'DELETE' && path.startsWith(`/api/platform/environments/${ENVIRONMENT_ID}?`)) {
+      if (method === 'DELETE' && path === `/api/platform/environments/${ENVIRONMENT_ID}?expectedVersion=${version}`) {
         deleted = true
         return { json: null }
       }
-      if (path.includes('not-a-uuid')) {
+      const command = IDE_COMMAND.exec(path)
+      const ideMethod = ['apply-mobile-layout', 'close'].includes(command?.[3]) ? 'POST' : 'PUT'
+      const isIdeCommand = command && UUID.test(command[2]) && method === ideMethod
+      if ((method === 'GET' && path === '/api/platform/environments/01/runtime') || (isIdeCommand && command[1] === '01')) {
         throw new HttpError(
           400,
-          canonicalErrorBody(400, 'validation', 'environmentId must be a canonical UUID'),
+          canonicalErrorBody(400, 'validation', 'environmentId must be a positive decimal ID'),
           path,
         )
       }
-      if (path.endsWith('/runtime')) {
+      if (method === 'GET' && path === `/api/platform/environments/${ENVIRONMENT_ID}/runtime`) {
         throw new HttpError(
           409,
           canonicalErrorBody(409, 'unavailable', 'environment has no current READY owner route', 'ENVIRONMENT_UNAVAILABLE'),
           path,
         )
       }
-      if (path.includes('/api/ide/environments/')) {
+      if (isIdeCommand && command[1] === ENVIRONMENT_ID) {
         throw new HttpError(
           409,
           canonicalErrorBody(409, 'unavailable', 'environment IDE owner route is unavailable', 'DAEMON_NOT_READY'),
@@ -95,7 +99,7 @@ test('runtime absence case rejects with the canonical code and never fabricates 
     runtimeCall.path.includes(ENVIRONMENT_ID),
     `runtime case must read its own environment: ${runtimeCall.path}`,
   )
-  const invalid = calls.find((call) => call.path.includes('not-a-uuid'))
+  const invalid = calls.find((call) => call.path.includes('/environments/01/'))
   assert.ok(invalid, 'runtime case must also reject a non-canonical environmentId')
   assert.ok(isDeleted(), 'runtime case must delete the environment it created')
   assert.equal(
@@ -106,7 +110,7 @@ test('runtime absence case rejects with the canonical code and never fabricates 
 })
 
 test('IDE view case checks no-READY-owner rejection for canonical view commands', async () => {
-  // 以 HTTP recorder 执行 IDE case，检查无 READY owner 时集合读取及各命令的 409 unavailable + DAEMON_NOT_READY 断言；
+  // 以 HTTP recorder 执行 IDE case，检查无 READY owner 时各视图命令的 409 unavailable + DAEMON_NOT_READY 断言；
   // 不返回任何视图或绑定结果，并且非 canonical environmentId 走 400 validation。
   const { ctx, calls, isDeleted } = environmentWithoutDaemon()
 
@@ -117,15 +121,13 @@ test('IDE view case checks no-READY-owner rejection for canonical view commands'
   )
   assert.ok(runtimePrecondition, 'IDE case must verify no READY runtime before owner requests')
   const ideCalls = calls.filter((call) => call.path.includes('/api/ide/environments/'))
-  assert.equal(ideCalls.length, 7, `IDE case must exercise seven IDE requests: ${JSON.stringify(ideCalls)}`)
+  assert.equal(ideCalls.length, 6, `IDE case must exercise six IDE requests: ${JSON.stringify(ideCalls)}`)
   assert.ok(
     calls.indexOf(runtimePrecondition) < calls.indexOf(ideCalls[0]),
     'ownerless runtime precondition must be verified before IDE requests',
   )
   const viewsPath = `/api/ide/environments/${ENVIRONMENT_ID}/views`
-  const list = ideCalls.find((call) => call.method === 'GET' && call.path === viewsPath)
-  assert.ok(list, 'IDE case must request the views collection without query parameters')
-  const uuid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
+  const uuid = UUID
   const operations = ideCalls.filter((call) => call.method === 'PUT' && call.path.startsWith(`${viewsPath}/`) && uuid.test(call.path.slice(viewsPath.length + 1)))
   assert.deepEqual(operations.map(({ body }) => body.action), ['create', 'recover'])
   const [open, recovery] = operations
@@ -150,7 +152,7 @@ test('IDE view case checks no-READY-owner rejection for canonical view commands'
   assert.match(recovery.body.expectedDaemonInstanceId, uuid)
   assert.match(recovery.body.claimId, uuid)
   assert.notEqual(recovery.body.claimId, open.body.claimId)
-  assert.equal(ideCalls.filter(({ method }) => method === 'GET').length, 1)
+  assert.equal(ideCalls.some(({ method }) => method === 'GET'), false, 'user IDE has no View List')
   assert.ok(
     ideCalls.some((call) => call.method === 'PUT' && call.path.endsWith('/directory')),
     'IDE case must attempt a directory change',
@@ -164,7 +166,7 @@ test('IDE view case checks no-READY-owner rejection for canonical view commands'
     'IDE case must attempt a close',
   )
   assert.ok(
-    ideCalls.some((call) => call.path.includes('not-a-uuid')),
+    ideCalls.some((call) => call.path.includes('/environments/01/')),
     'IDE case must also reject a non-canonical environmentId',
   )
   assert.ok(isDeleted(), 'IDE case must delete the environment it created')
@@ -175,8 +177,8 @@ test('IDE view case checks no-READY-owner rejection for canonical view commands'
   )
 })
 
-test('environment fixture cleanup archives before deleting and tolerates an already deleted card', async () => {
-  // 测试意图：清理先读权威版本，活动 Environment 先归档并读回新版本再删除；环境已不存在时不发写请求；
+test('environment fixture cleanup deletes at the current version and tolerates an already deleted card', async () => {
+  // 测试意图：清理先读权威版本再直接删除；环境已不存在时不发写请求；
   // 其它 canonical 错误必须原样抛出，不能被静默吞掉。
   const created = await createEnvironmentFixture(
     {
@@ -192,7 +194,7 @@ test('environment fixture cleanup archives before deleting and tolerates an alre
   assert.equal(created.version, '7')
 
   const writes = []
-  let version = '9'
+  const version = '9'
   await deleteEnvironmentFixture(
     {
       async call(method, path, body) {

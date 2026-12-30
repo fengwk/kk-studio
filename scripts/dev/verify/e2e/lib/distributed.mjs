@@ -6,23 +6,78 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 
 import { REPO_ROOT } from '../../../lib/repo-root.mjs'
+import { requireEnvironmentId } from './daemon-binding.mjs'
+import { assert, assertDecimalVersion, httpJson } from './http.mjs'
 import { redactSecrets } from './redact.mjs'
 
 export const NODE_IDS = ['a', 'b']
 export const ENV_A_ID = '32'
 export const ENV_B_ID = '33'
 export const ENV_C_ID = '34'
+export const RTC_UPLOAD_CWD = '/workspace'
+const PROJECT_NAME = 'z0-distributed-stack'
+const NODE_ORIGINS = { a: 'https://daemon-ingress:8444', b: 'https://daemon-ingress:8445' }
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 
-// Read the committed lease; the browser projection intentionally hides owner and generation.
-export function readDistributedReadyLease(environmentId) {
-  const sql = `SELECT cluster_node_id, route_generation, daemon_instance_id FROM environment_connection
-    WHERE environment_id = :'environment_id' AND status = 'READY' AND lease_until > now();`
-  const result = execFileSync('docker', ['exec', '-i', 'z0-distributed-stack-postgres-1', 'psql',
-    '-XAt', '-v', 'ON_ERROR_STOP=1', '-v', `environment_id=${environmentId}`, '-U', 'kk_studio',
-    '-d', 'kk_studio_distributed'], { input: sql, encoding: 'utf8', timeout: 10_000 }).trim()
+export function assertDistributedId(value, label) {
+  assertDecimalVersion(value, label)
+  assert(value !== '0', `${label} must be positive`)
+  return value
+}
+
+function query(sql, variables, { exec = execFileSync, timeout = 10_000 } = {}) {
+  return exec('docker', [
+    'exec', '-i', `${PROJECT_NAME}-postgres-1`, 'psql', '-XAt', '-v', 'ON_ERROR_STOP=1',
+    '-U', 'kk_studio', '-d', 'kk_studio_distributed',
+    ...Object.entries(variables).flatMap(([key, value]) => ['-v', `${key}=${value}`]),
+  ], { input: sql, encoding: 'utf8', timeout }).trim()
+}
+
+// The browser projection hides route fencing data. Require both the connection and its registration to be live.
+export function readDistributedReadyLease(environmentId, options) {
+  const result = query(`SELECT c.cluster_node_id, c.route_generation, c.daemon_instance_id, n.internal_url
+    FROM environment_connection c JOIN cluster_node n ON n.id = c.cluster_node_id
+    WHERE c.environment_id = :'environment_id' AND c.status = 'READY'
+      AND c.lease_until > now() AND n.lease_until > now();`,
+  { environment_id: requireEnvironmentId(environmentId) }, options)
   if (!result) return null
-  const [owner, generation, daemonInstanceId] = result.split('|')
-  return { owner, generation, daemonInstanceId }
+  const [owner, generation, daemonInstanceId, origin] = result.split('|')
+  const node = NODE_IDS.find((id) => NODE_ORIGINS[id] === origin)
+  assert(node && [owner, generation, daemonInstanceId].every((id) => UUID.test(id)), 'invalid distributed READY registration')
+  return { owner, generation, daemonInstanceId, node }
+}
+
+export async function readDistributedDeployment(ctx) {
+  const [a, b] = await Promise.all(NODE_IDS.map((node) => ctx.callNode(node, 'GET', '/api/auth/deployment')))
+  const deploymentId = a.json?.deploymentId
+  assert(typeof deploymentId === 'string' && UUID.test(deploymentId), 'invalid Studio deployment ID')
+  assert(b.json?.deploymentId === deploymentId, 'both App nodes must serve the same deployment')
+  return deploymentId
+}
+
+/** Check the numeric Studio receipt and separate UUID handle in the target Daemon's managed Temp directory. */
+export function assertDistributedTempUpload({ deploymentId, spaceId, operation, target }, options) {
+  assertDistributedId(spaceId, 'Temp space ID')
+  assert(typeof operation.operationId === 'string' && UUID.test(operation.operationId), 'invalid upload operation ID')
+  const filename = `rtc-probe-${operation.operationId}.txt`
+  const result = query(`SELECT id, environment_id, managed_entry_id, cwd, size_bytes FROM temp_upload
+    WHERE space_id = :'space' AND filename = :'filename';`, { space: spaceId, filename }, options)
+  if (!target) {
+    assert(!result, `unexpected persisted Temp receipt for ${operation.role}`)
+    return
+  }
+  const [receipt, environmentId, managedEntryId, cwd, size] = result.split('|')
+  assert(assertDistributedId(operation.receipt, 'Temp receipt ID') === receipt
+    && requireEnvironmentId(target.environmentId) === environmentId
+    && cwd === RTC_UPLOAD_CWD && UUID.test(managedEntryId), `unexpected persisted Temp receipt for ${operation.role}`)
+  assertDistributedId(size, 'Temp byte count')
+  assert(typeof deploymentId === 'string' && UUID.test(deploymentId), 'invalid Temp deployment ID')
+  const file = path.posix.join(cwd, '.kk-studio', 'temp', deploymentId, environmentId, managedEntryId, filename)
+  const exec = options?.exec ?? execFileSync
+  const diskSize = exec('docker', ['exec', target.container, 'stat', '-c', '%s', '--', file], {
+    encoding: 'utf8', timeout: 10_000,
+  }).trim()
+  assert(diskSize === size, `managed Temp byte count mismatch for ${operation.role}`)
 }
 
 /**
@@ -30,27 +85,11 @@ export function readDistributedReadyLease(environmentId) {
  * 返回各节点的实例 ID 映射以及各环境当前的持有节点（'a'|'b'|null）；查询失败直接抛出。
  */
 export function queryDistributedEnvironmentOwners(options = {}) {
-  const exec = options.exec || execFileSync
-  const output = exec(
-    'docker',
-    [
-      'exec',
-      'z0-distributed-stack-postgres-1',
-      'psql',
-      '-U',
-      'kk_studio',
-      '-d',
-      'kk_studio_distributed',
-      '-t',
-      '-A',
-      '-c',
-      'select environment_id, cluster_node_id, status from environment_connection;',
-    ],
-    { encoding: 'utf8', timeout: options.timeout || 10_000 },
-  )
+  const output = query(`SELECT c.environment_id, c.cluster_node_id, c.status
+    FROM environment_connection c JOIN cluster_node n ON n.id = c.cluster_node_id
+    WHERE c.lease_until > now() AND n.lease_until > now();`, {}, options)
 
   const rows = output
-    .trim()
     .split('\n')
     .filter(Boolean)
     .map((line) => {
@@ -77,6 +116,21 @@ export function queryDistributedEnvironmentOwners(options = {}) {
     envCOwner,
     statusC: envC?.status || null,
   }
+}
+
+/** Attempts outlive the ToolInvocation row, which the product removes after materializing its result. */
+export function readDistributedRemoteAttempts(threadId, invocationId, options) {
+  const result = query(`SELECT execution_id, attempt, status FROM harness_execution_exit
+    WHERE thread_id = :'thread' AND invocation_id = :'invocation' AND kind = 'REMOTE'
+    ORDER BY attempt, execution_id;`, {
+    thread: assertDistributedId(threadId, 'Thread ID'),
+    invocation: assertDistributedId(invocationId, 'Tool invocation ID'),
+  }, options)
+  if (!result) return []
+  return result.split('\n').map((line) => {
+    const [executionId, attempt, status] = line.split('|')
+    return { executionId: assertDistributedId(executionId, 'REMOTE execution ID'), attempt, status }
+  })
 }
 
 /** 分布式测试栈受限控制命令白名单（只允许 DB 故障注入与状态检查，拒绝任意命令）。 */
@@ -109,12 +163,11 @@ export function createBaseUrls(baseUrl, baseUrlB) {
  * 复用 httpJson 的方法/路径/超时语义，不引入新的传输层。
  */
 export function createNodeCall(baseUrls) {
-  return async (node, method, requestPath, body, timeoutMs) => {
+  return async (node, method, requestPath, body, timeoutMs, headers) => {
     if (node !== 'a' && node !== 'b') {
       throw new Error(`callNode: unknown node '${node}', expected 'a' or 'b'`)
     }
-    const { httpJson } = await import('./http.mjs')
-    return httpJson(baseUrls[node], method, requestPath, body, timeoutMs)
+    return httpJson(baseUrls[node], method, requestPath, body, timeoutMs, headers)
   }
 }
 
