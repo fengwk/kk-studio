@@ -170,16 +170,21 @@ class StorageMaintenanceTest {
             mock(StorageObjectCleanupService.class),
             tempReceipts,
             properties(Duration.ofHours(1)));
-    maintenance.start();
-    assertTrue(uploads.entered.await(5, TimeUnit.SECONDS));
+    try {
+      maintenance.start();
+      assertTrue(uploads.entered.await(5, TimeUnit.SECONDS));
 
-    for (int i = 0; i < 100; i++) {
-      maintenance.wake();
+      for (int i = 0; i < 100; i++) {
+        maintenance.wake();
+      }
+      uploads.release.countDown();
+      assertTrue(uploads.finished.await(5, TimeUnit.SECONDS));
+      executor(maintenance).submit(() -> {}).get(5, TimeUnit.SECONDS);
+      assertEquals(2, uploads.calls.get());
+    } finally {
+      uploads.release.countDown();
+      maintenance.close();
     }
-    uploads.release.countDown();
-    assertTrue(uploads.finished.await(5, TimeUnit.SECONDS));
-
-    maintenance.close();
     maintenance.close();
     assertFalse(maintenance.isRunning());
     int callsAfterClose = uploads.calls.get();

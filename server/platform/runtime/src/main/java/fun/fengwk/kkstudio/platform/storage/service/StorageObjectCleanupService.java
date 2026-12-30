@@ -24,7 +24,7 @@ import java.util.Objects;
  *
  * <ul>
  *   <li>删除失败：保留墓碑并改到短重试退避，绝不删除墓碑行；
- *   <li>删除成功且认领时刻早于 {@code retirable_at}：保留墓碑并在不晚于 {@code retirable_at} 的下次清扫再次确认删除；
+ *   <li>删除成功且认领时刻早于 {@code retirable_at}：保留墓碑，下次尝试取退休点与短退避结束时间的较晚者，再以长间隔封顶；
  *   <li>删除成功且认领时刻已达到或超过 {@code retirable_at}（因此本次 S3 DELETE 严格发生在硬截止之后）：按 {@code retirable_at <=
  *       claimedRetireAfter} 条件删除墓碑行，防止并发重新入队推迟截止时误删。
  * </ul>

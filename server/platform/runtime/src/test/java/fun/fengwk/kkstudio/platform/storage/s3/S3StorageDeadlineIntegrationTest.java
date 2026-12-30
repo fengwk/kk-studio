@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.platform.storage.s3;
 
 import static fun.fengwk.kkstudio.platform.storage.TestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -13,11 +14,14 @@ import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.core.exception.ApiCallTimeoutException;
+import software.amazon.awssdk.http.AbortableInputStream;
 import software.amazon.awssdk.http.apache.ApacheHttpClient;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
@@ -31,6 +35,7 @@ import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
 
+import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
@@ -38,10 +43,12 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
@@ -195,6 +202,13 @@ class S3StorageDeadlineIntegrationTest {
     chunk[0] = '\n';
     startServer(
         exchange -> {
+          if (exchange.getRequestURI().getPath().equals("/" + BUCKET + "/warmup")) {
+            try (exchange) {
+              exchange.sendResponseHeaders(200, 1);
+              exchange.getResponseBody().write(1);
+            }
+            return;
+          }
           try {
             exchange.sendResponseHeaders(200, declaredBodyBytes);
             OutputStream body = exchange.getResponseBody();
@@ -213,6 +227,11 @@ class S3StorageDeadlineIntegrationTest {
           }
         });
     S3StorageService storageService = newStorageService();
+    // 将首次 GET 的 SDK 初始化隔离在受测的一秒预算外，不触碰受测响应的计数。
+    try (S3ObjectStream warmup =
+        storageService.readObject("warmup", ReadDeadline.after(Duration.ofSeconds(5)))) {
+      assertEquals(1, warmup.inputStream().read());
+    }
     Long blobId = nextId();
     StorageBlobManager blobManager = mock(StorageBlobManager.class);
     StorageBlobContentService contentService =
@@ -232,6 +251,80 @@ class S3StorageDeadlineIntegrationTest {
         bodyBytesWritten.get() < 64L * 1024L * 1024L,
         "提前退出不能排空剩余响应体，实际写入 " + bodyBytesWritten.get() + " 字节");
     verify(blobManager).release(blobId);
+  }
+
+  /** 仅注入 abort 抛错的时点；后续 close 走真实 SDK 和 Apache 响应流。 */
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void abortFailurePreservesCauseAndCloseDependsOnDisconnect(boolean disconnected)
+      throws Exception {
+    CountDownLatch sendRest = new CountDownLatch(1);
+    CountDownLatch closing = new CountDownLatch(1);
+    CompletableFuture<Boolean> peerDisconnected = new CompletableFuture<>();
+    startServer(
+        exchange -> {
+          try (exchange) {
+            byte[] chunk = new byte[65536];
+            exchange.sendResponseHeaders(200, 1L + 256L * chunk.length);
+            OutputStream body = exchange.getResponseBody();
+            body.write(1);
+            body.flush();
+            if (!sendRest.await(5, TimeUnit.SECONDS)) {
+              peerDisconnected.completeExceptionally(new TimeoutException());
+              return;
+            }
+            try {
+              for (int i = 0; i < 256; i++) {
+                body.write(chunk);
+              }
+              peerDisconnected.complete(false);
+            } catch (IOException e) {
+              peerDisconnected.complete(true);
+            }
+          } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            peerDisconnected.completeExceptionally(e);
+          }
+        });
+    S3ObjectStream response =
+        newStorageService().readObject("partial", ReadDeadline.after(Duration.ofSeconds(5)));
+    RuntimeException failure = new IllegalStateException("abort failed");
+    try (response) {
+      try {
+        assertEquals(1, response.inputStream().read());
+        FilterInputStream observed =
+            new FilterInputStream(response.inputStream()) {
+              @Override
+              public void close() throws IOException {
+                closing.countDown();
+                super.close();
+              }
+            };
+        S3ObjectStream stream =
+            new S3ObjectStream(
+                AbortableInputStream.create(
+                    observed,
+                    () -> {
+                      if (disconnected) {
+                        response.abort();
+                      }
+                      throw failure;
+                    }),
+                response.metadata());
+        var result =
+            serverExecutor.submit(() -> assertThrows(RuntimeException.class, stream::abort));
+        assertTrue(closing.await(2, TimeUnit.SECONDS));
+        if (!disconnected) {
+          assertThrows(TimeoutException.class, () -> result.get(200, TimeUnit.MILLISECONDS));
+          sendRest.countDown();
+        }
+        assertSame(failure, result.get(2, TimeUnit.SECONDS));
+        sendRest.countDown();
+        assertEquals(disconnected, peerDisconnected.get(2, TimeUnit.SECONDS));
+      } finally {
+        sendRest.countDown();
+      }
+    }
   }
 
   private static StorageBlobContentService newContentService(

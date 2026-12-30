@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * {@link ReadDeadline} 单元测试。
@@ -16,17 +17,20 @@ import java.time.Duration;
  */
 class ReadDeadlineTest {
 
-  /** 测试意图：预算冻结后随真实时间递减，到期后 isExpired 为真、剩余时间夹紧为零。 */
+  /** 测试意图：预算冻结后随单调时间递减，到期后 isExpired 为真、剩余时间夹紧为零。 */
   @Test
   void countsDownToExpiry() {
-    ReadDeadline deadline = ReadDeadline.after(Duration.ofMillis(80L));
-
+    AtomicLong now = new AtomicLong(100);
+    ReadDeadline deadline = ReadDeadline.after(Duration.ofNanos(10), now::get);
+    assertEquals(Duration.ofNanos(10), deadline.remaining());
+    now.set(109);
     assertFalse(deadline.isExpired());
-    assertTrue(deadline.remaining().compareTo(Duration.ofMillis(80L)) <= 0);
-    assertTrue(deadline.remaining().compareTo(Duration.ZERO) > 0);
-
-    sleepQuietly(150L);
-
+    assertEquals(Duration.ofNanos(1), deadline.remaining());
+    now.incrementAndGet();
+    assertTrue(deadline.isExpired());
+    assertEquals(Duration.ZERO, deadline.remaining());
+    assertEquals(0, deadline.remainingNanos());
+    now.incrementAndGet();
     assertTrue(deadline.isExpired());
     assertEquals(Duration.ZERO, deadline.remaining());
     assertTrue(deadline.remainingNanos() <= 0L);
@@ -38,14 +42,5 @@ class ReadDeadlineTest {
     assertThrows(IllegalArgumentException.class, () -> ReadDeadline.after(Duration.ZERO));
     assertThrows(IllegalArgumentException.class, () -> ReadDeadline.after(Duration.ofMillis(-1L)));
     assertThrows(NullPointerException.class, () -> ReadDeadline.after(null));
-  }
-
-  private static void sleepQuietly(long millis) {
-    try {
-      Thread.sleep(millis);
-    } catch (InterruptedException e) {
-      Thread.currentThread().interrupt();
-      throw new IllegalStateException(e);
-    }
   }
 }

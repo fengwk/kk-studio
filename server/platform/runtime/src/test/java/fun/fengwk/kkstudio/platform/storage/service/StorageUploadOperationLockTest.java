@@ -704,47 +704,65 @@ class StorageUploadOperationLockTest {
     AtomicBoolean prepareStatementCalled = new AtomicBoolean();
     AtomicBoolean slowFirst = new AtomicBoolean(true);
     CountDownLatch resume = new CountDownLatch(1);
-    Connection delayed = openConnection();
-    StorageUploadOperationLock slowOpenLock =
-        new StorageUploadOperationLock(
-            millis -> {
-              if (slowFirst.getAndSet(false)) {
-                assertTrue(millis > 0 && millis <= 120);
-                awaitResume(resume);
-                return proxy(
-                    delayed,
-                    (called, args) -> {
-                      if ("prepareStatement".equals(called.getName())) {
-                        prepareStatementCalled.set(true);
-                        return true;
-                      }
-                      return false;
-                    },
-                    new AssertionError("must not issue SQL once acquireTimeout is exhausted"));
-              }
-              return openConnection();
-            },
-            Duration.ofMillis(120),
-            1);
+    CountDownLatch closed = new CountDownLatch(1);
+    CountDownLatch returnPermit = new CountDownLatch(1);
+    AtomicReference<Thread> opener = new AtomicReference<>();
+    // 预先建立恢复会话，避免把连接建立耗时计入短预算；锁本身仍通过真实 SQL 获取。
+    try (Connection delayed = openConnection();
+        Connection next = openConnection()) {
+      StorageUploadOperationLock slowOpenLock =
+          new StorageUploadOperationLock(
+              millis -> {
+                if (slowFirst.getAndSet(false)) {
+                  assertTrue(millis > 0 && millis <= 120);
+                  opener.set(Thread.currentThread());
+                  awaitResume(resume);
+                  return (Connection)
+                      Proxy.newProxyInstance(
+                          Connection.class.getClassLoader(),
+                          new Class<?>[] {Connection.class},
+                          (proxy, called, args) -> {
+                            if ("prepareStatement".equals(called.getName())) {
+                              prepareStatementCalled.set(true);
+                              throw new AssertionError(
+                                  "must not issue SQL once acquireTimeout is exhausted");
+                            }
+                            Object result = delegateConnectionCall(delayed, proxy, called, args);
+                            if ("close".equals(called.getName())) {
+                              closed.countDown();
+                              awaitResume(returnPermit);
+                            }
+                            return result;
+                          });
+                }
+                return next;
+              },
+              Duration.ofMillis(120),
+              1);
 
-    long start = System.nanoTime();
-    try {
-      assertThrows(IllegalStateException.class, () -> slowOpenLock.acquire(nextId()));
-      assertTrue(System.nanoTime() - start < TimeUnit.SECONDS.toNanos(1));
-      assertNull(slowOpenLock.tryAcquire(nextId()));
-    } finally {
-      resume.countDown();
-    }
-    waitUntilCondition(() -> isClosed(delayed), Duration.ofSeconds(2));
-    assertTrue(delayed.isClosed());
-    assertFalse(
-        prepareStatementCalled.get(),
-        "must never call set_config('statement_timeout', '0', false) after deadline expiry");
+      long start = System.nanoTime();
+      try {
+        assertThrows(IllegalStateException.class, () -> slowOpenLock.acquire(nextId()));
+        assertTrue(System.nanoTime() - start < TimeUnit.SECONDS.toNanos(1));
+        assertNull(slowOpenLock.tryAcquire(nextId()));
+        resume.countDown();
+        assertTrue(closed.await(2, TimeUnit.SECONDS));
+        assertTrue(delayed.isClosed());
+        assertNull(slowOpenLock.tryAcquire(nextId()));
+      } finally {
+        resume.countDown();
+        returnPermit.countDown();
+      }
+      assertTrue(opener.get().join(Duration.ofSeconds(2)));
+      assertFalse(
+          prepareStatementCalled.get(),
+          "must never call set_config('statement_timeout', '0', false) after deadline expiry");
 
-    try (StorageUploadOperationLock.Handle recovered = slowOpenLock.acquire(nextId())) {
-      assertNotNull(recovered, "expired slow-open attempt must close session and return permit");
+      try (StorageUploadOperationLock.Handle recovered = slowOpenLock.tryAcquire(nextId())) {
+        assertNotNull(recovered, "expired slow-open attempt must close session and return permit");
+      }
+      assertAllSessionsClosed();
     }
-    assertAllSessionsClosed();
   }
 
   @Test

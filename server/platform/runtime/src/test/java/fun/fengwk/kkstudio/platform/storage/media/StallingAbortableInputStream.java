@@ -4,6 +4,8 @@ import software.amazon.awssdk.http.Abortable;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -145,10 +147,27 @@ public final class StallingAbortableInputStream extends InputStream implements A
     }
   }
 
+  private final CountDownLatch waiting = new CountDownLatch(1);
+  private volatile boolean waitInterrupted;
+
+  boolean waitInterrupted() {
+    return waitInterrupted;
+  }
+
+  void interruptWaitingReader(Thread reader) throws InterruptedException {
+    if (waiting.await(5, TimeUnit.SECONDS)) {
+      synchronized (lock) {
+        reader.interrupt();
+      }
+    }
+  }
+
   private void waitForLock(long millis) throws IOException {
+    waiting.countDown();
     try {
       lock.wait(millis);
     } catch (InterruptedException e) {
+      waitInterrupted = true;
       Thread.currentThread().interrupt();
       throw new IOException("blocked read interrupted", e);
     }

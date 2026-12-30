@@ -22,8 +22,6 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.TransactionStatus;
-import org.springframework.transaction.support.TransactionCallbackWithoutResult;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
@@ -282,20 +280,19 @@ class StorageUploadLockReadyTest extends PostgresSpringTestSupport {
     Long uploadUuid = Long.valueOf(ready.getId());
 
     // 回滚：lockReady + delete 的消费标记必须随外层事务一并还原。
-    try {
-      tx.execute(
-          new TransactionCallbackWithoutResult() {
-            @Override
-            protected void doInTransactionWithoutResult(TransactionStatus status) {
-              storageUploadService.lockReady(
-                  uploadUuid, StorageIntegrationSupport.ownerOf(jdbc, uploadUuid));
-              storageUploadService.delete(uploadUuid);
-              throw new IllegalStateException("force rollback");
-            }
-          });
-    } catch (IllegalStateException expected) {
-      // 预期回滚。
-    }
+    tx.executeWithoutResult(
+        status -> {
+          storageUploadService.lockReady(
+              uploadUuid, StorageIntegrationSupport.ownerOf(jdbc, uploadUuid));
+          storageUploadService.delete(uploadUuid);
+          assertEquals(
+              1,
+              jdbc.queryForObject(
+                  "select count(*) from storage_upload where id = ? and cleanup_requested_at is not null",
+                  Integer.class,
+                  uploadUuid));
+          status.setRollbackOnly();
+        });
     assertEquals(
         1,
         jdbc.queryForObject(

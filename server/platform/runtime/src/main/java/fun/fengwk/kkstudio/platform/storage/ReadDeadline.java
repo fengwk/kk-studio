@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.platform.storage;
 
 import java.time.Duration;
 import java.util.Objects;
+import java.util.function.LongSupplier;
 
 /**
  * 受管资源读取的绝对截止时间。
@@ -16,7 +17,10 @@ public final class ReadDeadline {
 
   private final long deadlineNanos;
 
-  private ReadDeadline(long deadlineNanos) {
+  private final LongSupplier nanoTime;
+
+  private ReadDeadline(long deadlineNanos, LongSupplier nanoTime) {
+    this.nanoTime = nanoTime;
     this.deadlineNanos = deadlineNanos;
   }
 
@@ -26,11 +30,15 @@ public final class ReadDeadline {
    * @param budget 预算，必须为正
    */
   public static ReadDeadline after(Duration budget) {
+    return after(budget, System::nanoTime);
+  }
+
+  static ReadDeadline after(Duration budget, LongSupplier nanoTime) {
     Objects.requireNonNull(budget, "budget");
     if (budget.isNegative() || budget.isZero()) {
       throw new IllegalArgumentException("budget must be positive");
     }
-    return new ReadDeadline(System.nanoTime() + budget.toNanos());
+    return new ReadDeadline(nanoTime.getAsLong() + budget.toNanos(), nanoTime);
   }
 
   /** 返回两个截止时间中更早的一个。 */
@@ -47,7 +55,7 @@ public final class ReadDeadline {
   }
 
   public long remainingNanos() {
-    return deadlineNanos - System.nanoTime();
+    return deadlineNanos - nanoTime.getAsLong();
   }
 
   public boolean isExpired() {

@@ -244,15 +244,18 @@ class DeadlineBoundedBlobStreamTest {
   /** 测试意图：阻塞的响应体读取被中断时按取消结束（不是超时、也不是普通 IO 失败），并保留中断状态。 */
   @Test
   void failsWithInterruptFailureWhenBlockedReadIsInterrupted() throws IOException {
-    StallingAbortableInputStream source = StallingAbortableInputStream.slowDrip(1_000, 20L);
+    StallingAbortableInputStream source = StallingAbortableInputStream.stallingAfter(1);
     stubObject(source, 1_000);
 
     Thread consumer = Thread.currentThread();
     Thread interrupter =
         new Thread(
             () -> {
-              sleepQuietly(100L);
-              consumer.interrupt();
+              try {
+                source.interruptWaitingReader(consumer);
+              } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+              }
             },
             "blocked-read-interrupter");
     interrupter.start();
@@ -268,7 +271,8 @@ class DeadlineBoundedBlobStreamTest {
       joinQuietly(interrupter);
     }
     assertTrue(source.aborted(), "取消后必须 abort 连接");
-    assertTrue(source.delivered() < 1_000, "取消后不能继续消费响应体");
+    assertTrue(source.waitInterrupted());
+    assertEquals(1, source.delivered(), "取消后不能继续消费响应体");
   }
 
   /** 测试意图：握手期间被取消（中断）时以取消失败而不是裸 SDK/IO 失败结束。 */
