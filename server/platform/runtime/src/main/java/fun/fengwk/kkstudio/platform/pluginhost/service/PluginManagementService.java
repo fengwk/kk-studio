@@ -5,10 +5,12 @@ import tools.jackson.databind.JsonNode;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.common.schema.SchemaJsonCodec;
+import fun.fengwk.kkstudio.platform.plugin.AuthProvider;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
-import fun.fengwk.kkstudio.platform.plugin.PluginAuthHandler;
+import fun.fengwk.kkstudio.platform.plugin.PluginAuthRejectedException;
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfigSchema;
@@ -19,6 +21,7 @@ import fun.fengwk.kkstudio.platform.plugin.PluginCredentialProjection;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialStatus;
 import fun.fengwk.kkstudio.platform.plugin.PluginDescriptor;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
+import fun.fengwk.kkstudio.platform.plugin.PluginRenewalNotSentException;
 import fun.fengwk.kkstudio.platform.plugin.PluginTool;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient.DestinationException;
@@ -26,6 +29,7 @@ import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogSnapshot;
 import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginAuthKindDTO;
 import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginAuthPrepareDTO;
+import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginAuthStatus;
 import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginConfigurationDTO;
 import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginConnectionCheckDTO;
 import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginConnectionCheckDTO.Authentication;
@@ -48,11 +52,10 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
- * Plugin 管理面用例：安全投影、保存配置、{@code DEEP_LINK} 认证的 prepare / complete / disconnect 与显式连接检查。
+ * Plugin 管理面用例：安全投影、保存配置、{@code INTERACTIVE} 认证的 prepare / complete / disconnect 与显式连接检查。
  *
  * <p>只路由到已安装 Plugin。交互式认证先一次性认领 attempt，再在事务外校验回调；仅仍有效的认领可以写入同 region 的凭据。回调地址既不落库也不进日志或异常消息。
  */
@@ -93,18 +96,18 @@ public final class PluginManagementService {
   }
 
   /** 已安装 Plugin 的安全投影；每个插件独立租用其所有者的当前快照。 */
-  public List<PluginDTO> listPlugins(UUID ownerUserId) {
+  public List<PluginDTO> listPlugins(Long ownerUserId) {
     Objects.requireNonNull(ownerUserId, "ownerUserId");
     return registry.plugins().stream().map(plugin -> describe(ownerUserId, plugin)).toList();
   }
 
-  public PluginDTO getPlugin(UUID ownerUserId, String pluginId) {
+  public PluginDTO getPlugin(Long ownerUserId, String pluginId) {
     Objects.requireNonNull(ownerUserId, "ownerUserId");
     return describe(ownerUserId, requirePlugin(pluginId));
   }
 
   public PluginDTO updateConfiguration(
-      UUID ownerUserId,
+      Long ownerUserId,
       String pluginId,
       long expectedVersion,
       String valuesJson,
@@ -160,74 +163,167 @@ public final class PluginManagementService {
     return patch;
   }
 
-  /** 校验 region、取官方登录地址，再写入本次唯一的 pending attempt。返回值只有 attemptId 与登录地址。 */
-  public PluginAuthPrepareDTO prepareAuth(UUID ownerUserId, String pluginId, String region) {
-    Objects.requireNonNull(ownerUserId, "ownerUserId");
-    Plugin plugin = requirePlugin(pluginId);
-    PluginAuthSpec.DeepLink deepLink = requireDeepLink(plugin);
-    PluginAuthHandler handler = requireAuthHandler(plugin);
-    if (!deepLink.acceptsRegion(region)) {
-      throw DomainException.validation(RESOURCE, "region must be one of the declared candidates");
+  public PluginAuthPrepareDTO prepareAuth(Long ownerUserId, String pluginId, String region) {
+    PluginAuthSpec.Interactive spec = requireInteractive(requirePlugin(pluginId));
+    if (!spec.acceptsRegion(region)) {
+      throw DomainException.validation(RESOURCE, "region must match the declared candidates");
     }
+    AuthProvider provider = spec.provider();
+    URI target = callbackTarget(pluginId, provider);
+    String state = target == null ? null : PluginAuthNonce.issue();
+    String verifier = target == null ? null : PluginAuthNonce.issue();
     String loginUrl;
     try {
-      loginUrl = handler.loginUrl(region);
+      loginUrl = provider.startLogin(region, state, verifier);
+      URI login = URI.create(loginUrl);
+      if (!"https".equals(login.getScheme())
+          || login.getHost() == null
+          || login.getRawUserInfo() != null) {
+        throw new IllegalArgumentException();
+      }
     } catch (RuntimeException error) {
-      log.debug(
-          "Plugin {} rejected the selected region: {}", pluginId, error.getClass().getSimpleName());
-      throw DomainException.validation(RESOURCE, "plugin rejected the selected region");
-    }
-    if (loginUrl == null || loginUrl.isBlank()) {
-      throw DomainException.validation(RESOURCE, "plugin did not provide a login url");
+      throw DomainException.validation(RESOURCE, "plugin did not provide a valid login URL");
     }
     String authAttemptId = PluginAuthNonce.issue();
     configurationService.prepareAuth(
-        ownerUserId, pluginId, PluginAuthNonce.hash(authAttemptId), region);
+        ownerUserId,
+        pluginId,
+        PluginAuthNonce.hash(authAttemptId),
+        region,
+        target == null ? null : stateHash(target, state),
+        verifier);
     PluginAuthPrepareDTO response = new PluginAuthPrepareDTO();
     response.setAuthAttemptId(authAttemptId);
     response.setLoginUrl(loginUrl);
     return response;
   }
 
-  /** 认领 attempt、在配置锁外调用 Plugin，再以认领所有权写入凭据。 */
-  public PluginDTO completeAuth(
-      UUID ownerUserId, String pluginId, String authAttemptId, String callbackUrl) {
-    Objects.requireNonNull(ownerUserId, "ownerUserId");
-    Plugin plugin = requirePlugin(pluginId);
-    PluginAuthSpec.DeepLink deepLink = requireDeepLink(plugin);
-    PluginAuthHandler handler = requireAuthHandler(plugin);
-    if (!PluginAuthNonce.isValidHandle(authAttemptId)) {
+  public PluginAuthStatus authStatus(Long owner, String pluginId, String attemptId) {
+    requireInteractive(requirePlugin(pluginId));
+    return attempt(owner, pluginId, attemptId)
+        .map(PluginAuthAttemptRow::status)
+        .orElse(PluginAuthStatus.INACTIVE);
+  }
+
+  public PluginAuthStatus completeAuth(
+      Long owner, String pluginId, String attemptId, String callbackUrl) {
+    AuthProvider provider = requireInteractive(requirePlugin(pluginId)).provider();
+    return attempt(owner, pluginId, attemptId)
+        .map(row -> complete(row, provider, callbackUrl))
+        .orElse(PluginAuthStatus.INACTIVE);
+  }
+
+  /** The public browser return can locate only the state bound to this installed provider. */
+  public void acceptAuthCallback(String pluginId, String state, String callbackUrl) {
+    AuthProvider provider = requireInteractive(requirePlugin(pluginId)).provider();
+    URI target = callbackTarget(pluginId, provider);
+    if (target == null || !PluginAuthNonce.isValidHandle(state)) {
+      throw invalidCallback();
+    }
+    configurationService
+        .findAuthByState(pluginId, stateHash(target, state))
+        .ifPresent(row -> complete(row, provider, callbackUrl));
+  }
+
+  private PluginAuthStatus complete(
+      PluginAuthAttemptRow row, AuthProvider provider, String callbackUrl) {
+    URI target = callbackTarget(row.pluginId(), provider);
+    if (callbackUrl == null
+        || callbackUrl.isBlank()
+        || callbackUrl.length() > 16_384
+        || (target != null && !callbackUrl.startsWith(target.toASCIIString() + "?"))) {
+      throw invalidCallback();
+    }
+    String state;
+    try {
+      state = provider.validateCallback(row.region(), callbackUrl);
+    } catch (RuntimeException error) {
+      throw invalidCallback();
+    }
+    if (target == null
+        ? (state != null || row.stateHash() != null)
+        : (!PluginAuthNonce.isValidHandle(state)
+            || !stateHash(target, state).equals(row.stateHash()))) {
+      throw invalidCallback();
+    }
+    if (row.status() != PluginAuthStatus.PENDING) {
+      return row.status();
+    }
+    Optional<PluginAuthAttemptRow> claimed = configurationService.claimAuth(row);
+    if (claimed.isEmpty()) {
+      return currentStatus(row);
+    }
+    PluginAuthAttemptRow claim = claimed.get();
+    PluginAuthSpec.Interactive spec = requireInteractive(requirePlugin(row.pluginId()));
+    PluginCredentialMaterial material;
+    try {
+      material = provider.completeLogin(row.region(), callbackUrl, row.verifier());
+    } catch (RuntimeException error) {
+      log.debug(
+          "Plugin {} login ended without a credential: {}",
+          row.pluginId(),
+          error.getClass().getSimpleName());
+      configurationService.finishUnsuccessfulAuth(
+          claim,
+          error instanceof PluginAuthRejectedException
+                  || error instanceof PluginRenewalNotSentException
+              ? PluginAuthStatus.FAILED
+              : PluginAuthStatus.UNCERTAIN);
+      return currentStatus(row);
+    }
+    if (material == null || !material.usable(spec, claim.region(), clock.instant())) {
+      configurationService.finishUnsuccessfulAuth(claim, PluginAuthStatus.UNCERTAIN);
+      return currentStatus(row);
+    }
+    configurationService.completeAuth(claim, material);
+    return currentStatus(row);
+  }
+
+  private PluginAuthStatus currentStatus(PluginAuthAttemptRow row) {
+    return configurationService
+        .findAuth(row.ownerUserId(), row.pluginId(), row.nonceHash())
+        .map(PluginAuthAttemptRow::status)
+        .orElse(PluginAuthStatus.INACTIVE);
+  }
+
+  private Optional<PluginAuthAttemptRow> attempt(Long owner, String pluginId, String attemptId) {
+    if (!PluginAuthNonce.isValidHandle(attemptId)) {
       throw DomainException.validation(
           RESOURCE, "authAttemptId must be a canonical attempt handle");
     }
-    if (callbackUrl == null || callbackUrl.isBlank()) {
-      throw DomainException.validation(RESOURCE, "callbackUrl must not be blank");
-    }
-    PluginAuthAttemptRow attempt =
-        configurationService.claimAuth(ownerUserId, pluginId, PluginAuthNonce.hash(authAttemptId));
-    PluginCredentialMaterial material;
-    try {
-      material = handler.complete(callbackUrl);
-    } catch (RuntimeException error) {
-      log.debug(
-          "Plugin {} rejected the auth callback: {}", pluginId, error.getClass().getSimpleName());
-      throw DomainException.validation(RESOURCE, "plugin rejected the auth callback");
-    }
-    if (material == null || !material.usable(deepLink, attempt.region(), clock.instant())) {
-      throw DomainException.validation(RESOURCE, "plugin returned an unusable credential");
-    }
-    configurationService.completeAuth(attempt, material);
-    return describe(ownerUserId, plugin);
+    return configurationService.findAuth(owner, pluginId, PluginAuthNonce.hash(attemptId));
   }
 
-  public void disconnect(UUID ownerUserId, String pluginId) {
+  private static String stateHash(URI target, String state) {
+    return Sha256.hex("kk-studio:plugin-oauth-state:" + state + ":" + target.toASCIIString());
+  }
+
+  private static URI callbackTarget(String pluginId, AuthProvider provider) {
+    URI target = provider.callbackUri();
+    if (target != null
+        && (!"https".equals(target.getScheme())
+            || target.getHost() == null
+            || target.getRawUserInfo() != null
+            || target.getRawQuery() != null
+            || target.getRawFragment() != null
+            || !("/plugin-auth/" + pluginId + "/callback").equals(target.getRawPath()))) {
+      throw DomainException.validation(RESOURCE, "plugin callback registration is invalid");
+    }
+    return target;
+  }
+
+  private static DomainException invalidCallback() {
+    return DomainException.validation(RESOURCE, "plugin rejected the auth callback");
+  }
+
+  public void disconnect(Long ownerUserId, String pluginId) {
     Objects.requireNonNull(ownerUserId, "ownerUserId");
     configurationService.disconnect(ownerUserId, pluginId);
   }
 
   /** 对本节点当前实例执行一次显式只读连接检查；请求版本必须等于本节点已应用的版本。 */
   public PluginConnectionCheckDTO checkConnection(
-      UUID ownerUserId, String pluginId, long expectedVersion) {
+      Long ownerUserId, String pluginId, long expectedVersion) {
     Objects.requireNonNull(ownerUserId, "ownerUserId");
     requirePlugin(pluginId);
     try (PluginCatalogRuntime.Lease lease = catalogRuntime.acquire(ownerUserId, pluginId)) {
@@ -259,7 +355,7 @@ public final class PluginManagementService {
     }
   }
 
-  private PluginDTO describe(UUID ownerUserId, Plugin plugin) {
+  private PluginDTO describe(Long ownerUserId, Plugin plugin) {
     String pluginId = plugin.descriptor().pluginId();
     PluginConfigurationRow desired = configuration(ownerUserId, plugin);
     PluginCatalogRuntime runtime = catalogRuntime;
@@ -281,7 +377,7 @@ public final class PluginManagementService {
 
   /** 安全投影：配置取自所有者的数据库当前行，能力与已应用版本取自其运行快照；秘密只以说明与布尔出现。 */
   private PluginDTO describe(
-      UUID ownerUserId,
+      Long ownerUserId,
       Plugin plugin,
       PluginConfigurationRow desired,
       PluginCatalogSnapshot snapshot) {
@@ -294,7 +390,7 @@ public final class PluginManagementService {
     dto.setPluginId(pluginId);
     dto.setName(descriptor.name());
     dto.setPluginVersion(descriptor.version());
-    PluginAuthKindDTO authKind = authKindOf(plugin.authenticationSpec());
+    PluginAuthKindDTO authKind = authKindOf(plugin);
     dto.setAuthKind(authKind);
     if (authKind != null) {
       Instant now = clock.instant();
@@ -369,7 +465,7 @@ public final class PluginManagementService {
         .findFirst();
   }
 
-  private PluginConfigurationRow configuration(UUID ownerUserId, Plugin plugin) {
+  private PluginConfigurationRow configuration(Long ownerUserId, Plugin plugin) {
     PluginDescriptor descriptor = plugin.descriptor();
     String pluginId = descriptor.pluginId();
     return configurations
@@ -384,26 +480,19 @@ public final class PluginManagementService {
     return registry.find(pluginId).orElseThrow(() -> DomainException.notFound(RESOURCE));
   }
 
-  private static PluginAuthHandler requireAuthHandler(Plugin plugin) {
-    return plugin
-        .authHandler()
-        .orElseThrow(
-            () ->
-                DomainException.validation(
-                    RESOURCE, "plugin does not provide interactive authentication"));
-  }
-
-  private static PluginAuthSpec.DeepLink requireDeepLink(Plugin plugin) {
-    if (plugin.authenticationSpec() instanceof PluginAuthSpec.DeepLink deepLink) {
-      return deepLink;
+  private static PluginAuthSpec.Interactive requireInteractive(Plugin plugin) {
+    if (plugin.authenticationSpec() instanceof PluginAuthSpec.Interactive interactive) {
+      return interactive;
     }
     throw DomainException.validation(
         RESOURCE, "plugin does not provide interactive authentication");
   }
 
-  private static PluginAuthKindDTO authKindOf(PluginAuthSpec authSpec) {
-    return switch (authSpec) {
-      case PluginAuthSpec.DeepLink deepLink -> new PluginAuthKindDTO.DeepLink(deepLink.regions());
+  private static PluginAuthKindDTO authKindOf(Plugin plugin) {
+    return switch (plugin.authenticationSpec()) {
+      case PluginAuthSpec.Interactive interactive -> new PluginAuthKindDTO.Interactive(
+          interactive.regions(),
+          callbackTarget(plugin.descriptor().pluginId(), interactive.provider()) != null);
       case PluginAuthSpec.StaticKey staticKey -> new PluginAuthKindDTO.StaticKey(
           staticKey.secretField());
       case PluginAuthSpec.None ignored -> null;

@@ -977,34 +977,35 @@ values ('deleting the exit fact cascades its operation exit',
     not exists (select from harness_env_operation_exit where execution_id=112) and
     exists (select from harness_env_operation_exit where execution_id=113));
 
-values ('plugin auth attempt requires nonce or claim hash',
-    $$update plugin_auth_attempt set nonce_hash=null, claim_hash=null
+values ('plugin authorization cannot retain a verifier without bound state',
+    $$update plugin_auth_attempt set verifier=repeat('v',43)
       where owner_user_id=1 and plugin_id='probe.plugin'$$,
-    '23514', 'ck_plugin_auth_attempt_hash_exclusive');
-values ('plugin auth attempt cannot hold both hashes',
-    $$update plugin_auth_attempt set claim_hash=repeat('d',64)
-      where owner_user_id=1 and plugin_id='probe.plugin'$$,
-    '23514', 'ck_plugin_auth_attempt_hash_exclusive');
-update plugin_auth_attempt set nonce_hash=null, claim_hash=repeat('d',64)
+    '23514', 'ck_plugin_auth_attempt_shape');
+update plugin_auth_attempt set state_hash=repeat('c',64), verifier=repeat('v',43)
     where owner_user_id=1 and plugin_id='probe.plugin';
-values ('claimed attempt clears challenge hash',
+values ('plugin authorization terminal result cannot keep a verifier',
+    $$update plugin_auth_attempt set outcome='SUCCEEDED'
+      where owner_user_id=1 and plugin_id='probe.plugin'$$,
+    '23514', 'ck_plugin_auth_attempt_shape');
+update plugin_auth_attempt set claim_hash=repeat('d',64), verifier=null
+    where owner_user_id=1 and plugin_id='probe.plugin';
+update plugin_auth_attempt set outcome='SUCCEEDED', claim_hash=null
+    where owner_user_id=1 and plugin_id='probe.plugin';
+values ('plugin authorization receipt remains associated with the management handle',
     exists(select 1 from plugin_auth_attempt where owner_user_id=1 and plugin_id='probe.plugin'
-      and nonce_hash is null and claim_hash is not null));
+      and nonce_hash is not null and state_hash is not null and outcome='SUCCEEDED'));
 
 insert into plugin_credential(owner_user_id,plugin_id,payload,auth_kind,status)
     values(1,'opencli','{}','STATIC_KEY','CONNECTED');
 values ('static key credential cannot carry route region or refresh times',
     $$update plugin_credential set region='CN' where owner_user_id=1 and plugin_id='opencli'$$,
     '23514', 'ck_plugin_credential_auth_shape');
-values ('deep link credential requires region and refresh times',
-    $$insert into plugin_credential(owner_user_id,plugin_id,payload,auth_kind,region,status)
-      values(1,'probe.deep','{}','DEEP_LINK','CN','CONNECTED')$$,
+values ('interactive credential cannot schedule refresh without expiry',
+    $$insert into plugin_credential(owner_user_id,plugin_id,payload,auth_kind,next_refresh_at,status)
+      values(1,'probe.oauth','{}','INTERACTIVE',now(),'CONNECTED')$$,
     '23514', 'ck_plugin_credential_auth_shape');
-insert into plugin_credential(owner_user_id,plugin_id,payload,auth_kind,region,expires_at,next_refresh_at,status)
-    values(1,'probe.deep','{}','DEEP_LINK','CN',now()+interval '1 hour',now()+interval '10 minutes','CONNECTED');
-values ('deep link credential rejects null region despite non-null expiry',
-    $$update plugin_credential set region=null where owner_user_id=1 and plugin_id='probe.deep'$$,
-    '23514', 'ck_plugin_credential_auth_shape');
+insert into plugin_credential(owner_user_id,plugin_id,payload,auth_kind,expires_at,next_refresh_at,status)
+    values(1,'probe.deep','{}','INTERACTIVE',now()+interval '1 hour',now()+interval '10 minutes','CONNECTED');
 values ('deep link credential rejects empty region',
     $$update plugin_credential set region='' where owner_user_id=1 and plugin_id='probe.deep'$$,
     '23514', 'ck_plugin_credential_auth_shape');

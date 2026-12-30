@@ -62,7 +62,7 @@ export function PluginConfigModal({
   onSuccess,
 }: PluginConfigModalProps) {
   const { t } = useI18n()
-  const isDeepLink = plugin.authKind?.type === 'DEEP_LINK'
+  const isDeepLink = plugin.authKind?.type === 'INTERACTIVE'
   // CAS 版本与表单初值一样固定在打开弹层时所见版本；列表刷新只更新展示用的当前对象，不推进提交版本。
   const [expectedVersion] = useState(() => plugin.configuration.version)
 

@@ -20,8 +20,8 @@ class PluginCredentialSnapshotTest {
   void interactiveSnapshotCarriesKindRegionAndExpiry() {
     var interactive =
         new PluginCredentialSnapshot(
-            UUID.randomUUID(), "p", PluginCredentialKind.DEEP_LINK, "CN", EXPIRES_AT, 3, "{}");
-    assertEquals(PluginCredentialKind.DEEP_LINK, interactive.kind());
+            UUID.randomUUID(), "p", PluginCredentialKind.INTERACTIVE, "CN", EXPIRES_AT, 3, "{}");
+    assertEquals(PluginCredentialKind.INTERACTIVE, interactive.kind());
     assertEquals("CN", interactive.region());
     assertEquals(EXPIRES_AT, interactive.expiresAt());
     var staticCredential =
@@ -38,7 +38,7 @@ class PluginCredentialSnapshotTest {
         new PluginCredentialSnapshot(
                 UUID.randomUUID(),
                 "p",
-                PluginCredentialKind.DEEP_LINK,
+                PluginCredentialKind.INTERACTIVE,
                 "CN",
                 EXPIRES_AT,
                 3,
@@ -74,11 +74,10 @@ class PluginCredentialSnapshotTest {
         () ->
             new PluginCredentialSnapshot(
                 UUID.randomUUID(), "p", PluginCredentialKind.STATIC_KEY, null, null, -1, "{}"));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new PluginCredentialSnapshot(
-                UUID.randomUUID(), "p", PluginCredentialKind.DEEP_LINK, "CN", null, 0, "{}"));
+    assertNull(
+        new PluginCredentialSnapshot(
+                UUID.randomUUID(), "p", PluginCredentialKind.INTERACTIVE, null, null, 0, "{}")
+            .expiresAt());
     assertThrows(
         IllegalArgumentException.class,
         () ->

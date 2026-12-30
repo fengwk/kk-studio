@@ -3,7 +3,7 @@ package fun.fengwk.kkstudio.platform.pluginhost.resource;
 import lombok.extern.slf4j.Slf4j;
 
 import fun.fengwk.kkstudio.common.hash.Sha256;
-import fun.fengwk.kkstudio.common.id.Uuids;
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.common.resource.ResourceRef;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialUnavailableException;
 import fun.fengwk.kkstudio.platform.plugin.PluginResourceUnavailableException;
@@ -31,7 +31,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * 远端媒体真实暂存：先把远端地址流式落盘，再走 reserve → 预签名 PUT → complete。
@@ -154,7 +153,7 @@ final class PluginRemoteMediaStaging {
     } catch (RuntimeException error) {
       throw new PluginResourceUnavailableException("cannot reserve a staging upload", error);
     }
-    UUID uploadId = parseUploadId(reserved);
+    Long uploadId = parseUploadId(reserved);
     try {
       // 下载已经完成不代表 PUT 获准：真正上传的紧前再检查一次当前授权。
       beforeRequest.run();
@@ -225,15 +224,15 @@ final class PluginRemoteMediaStaging {
     return request;
   }
 
-  private static UUID parseUploadId(StorageUploadPendingDTO upload) {
+  private static Long parseUploadId(StorageUploadPendingDTO upload) {
     if (upload == null || upload.getId() == null) {
       throw new PluginResourceUnavailableException("staging upload has no id");
     }
     try {
-      return Uuids.parseCanonical(upload.getId(), "uploadId");
+      return DecimalLongs.parsePositive(upload.getId(), "uploadId");
     } catch (IllegalArgumentException error) {
       throw new PluginResourceUnavailableException(
-          "staging upload id is not a canonical uuid", error);
+          "staging upload id is not a positive decimal", error);
     }
   }
 
@@ -334,7 +333,7 @@ final class PluginRemoteMediaStaging {
     }
   }
 
-  private void deleteQuietly(UUID uploadId) {
+  private void deleteQuietly(Long uploadId) {
     try {
       storageUploadService.delete(uploadId);
     } catch (RuntimeException error) {

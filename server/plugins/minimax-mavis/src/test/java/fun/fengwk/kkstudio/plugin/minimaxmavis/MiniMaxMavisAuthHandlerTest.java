@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -48,7 +49,7 @@ class MiniMaxMavisAuthHandlerTest {
     String token = MavisTestTokens.withExp(FUTURE_EXP);
     String callbackUrl = "minimax-cn://auth-callback?accessToken=" + token;
 
-    PluginCredentialMaterial material = authHandler.complete(callbackUrl);
+    PluginCredentialMaterial material = authHandler.completeLogin("CN", callbackUrl, null);
 
     assertEquals("CN", material.region(), "Region must be CN");
     assertEquals(
@@ -81,7 +82,7 @@ class MiniMaxMavisAuthHandlerTest {
     String token = MavisTestTokens.withExp(FUTURE_EXP);
     String callbackUrl = "minimax://auth-callback?accessToken=" + token;
 
-    PluginCredentialMaterial material = authHandler.complete(callbackUrl);
+    PluginCredentialMaterial material = authHandler.completeLogin("EN", callbackUrl, null);
 
     assertEquals("EN", material.region(), "Region must be EN");
     assertEquals(Instant.ofEpochSecond(FUTURE_EXP), material.expiresAt());
@@ -105,7 +106,7 @@ class MiniMaxMavisAuthHandlerTest {
     Exception error =
         assertThrows(
             MavisException.class,
-            () -> authHandler.complete(callbackUrl),
+            () -> authHandler.completeLogin("CN", callbackUrl, null),
             "Expired callback token must be rejected");
 
     assertFalse(
@@ -127,12 +128,19 @@ class MiniMaxMavisAuthHandlerTest {
     Exception error =
         assertThrows(
             MavisException.class,
-            () -> authHandler.complete(malformedCallback),
+            () -> authHandler.completeLogin("CN", malformedCallback, null),
             () -> "Malformed callback must be rejected: " + malformedCallback);
 
     assertFalse(
         error.getMessage().contains(malformedCallback),
         "Exception message must not contain raw callback URL");
+  }
+
+  @Test
+  void wrongRegionDoesNotSendToken() {
+    String url = "minimax://auth-callback?accessToken=" + MavisTestTokens.withExp(FUTURE_EXP);
+    assertThrows(MavisValidationException.class, () -> authHandler.completeLogin("CN", url, null));
+    assertTrue(transport.requests.isEmpty());
   }
 
   /** 模拟 catalog 响应成功的假传输。 */

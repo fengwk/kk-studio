@@ -13,28 +13,28 @@ import java.util.UUID;
 /** 会话 Resource URI 规范解析单元测试。 */
 class SessionResourceUriTest {
 
-  /** 规范 URI 只由 blob id 派生，并与严格解析互为往返；缺少 blob id 时拒绝而不是产生半成品 URI。 */
+  /** 规范 URI 只由 file token 派生，并与严格解析互为往返；缺少 file token 时拒绝而不是产生半成品 URI。 */
   @Test
-  void formatsCanonicalUriFromBlobId() {
-    UUID blobId = UUID.fromString("3f1a2b4c-5d6e-4f70-8192-a3b4c5d6e7f8");
+  void formatsCanonicalUriFromFileToken() {
+    UUID fileToken = UUID.fromString("3f1a2b4c-5d6e-4f70-8192-a3b4c5d6e7f8");
 
-    String uri = SessionResourceUri.format(blobId);
+    String uri = SessionResourceUri.format(fileToken);
 
     assertEquals("resource://files/3f1a2b4c-5d6e-4f70-8192-a3b4c5d6e7f8", uri);
-    assertEquals(Optional.of(blobId), SessionResourceUri.parse(uri));
+    assertEquals(Optional.of(fileToken), SessionResourceUri.parse(uri));
     assertThrows(NullPointerException.class, () -> SessionResourceUri.format(null));
   }
 
-  /** 合法规范的小写 UUID 必须能正确解析出 blob id。 */
+  /** 合法规范的小写 UUID 必须能正确解析出 file token。 */
   @Test
   void parsesCanonicalFormSuccessfully() {
-    UUID expectedBlobId = UUID.randomUUID();
-    String uri = "resource://files/" + expectedBlobId;
+    UUID expectedFileToken = UUID.randomUUID();
+    String uri = "resource://files/" + expectedFileToken;
 
     Optional<UUID> actual = SessionResourceUri.parse(uri);
 
     assertTrue(actual.isPresent());
-    assertEquals(expectedBlobId, actual.get());
+    assertEquals(expectedFileToken, actual.get());
   }
 
   /** 包含大写十六进制字符的 UUID 必须确定性拒绝，防大小写绕过。 */
@@ -51,8 +51,8 @@ class SessionResourceUriTest {
   /** 路径中包含多余段落（如 sub-path）必须确定性拒绝。 */
   @Test
   void rejectsExtraPathSegments() {
-    UUID blobId = UUID.randomUUID();
-    String uri = "resource://files/" + blobId + "/extra";
+    UUID fileToken = UUID.randomUUID();
+    String uri = "resource://files/" + fileToken + "/extra";
 
     Optional<UUID> actual = SessionResourceUri.parse(uri);
 
@@ -62,30 +62,30 @@ class SessionResourceUriTest {
   /** 非规范前缀（如 other path 或缺少斜杠）必须确定性拒绝。 */
   @Test
   void rejectsNonCanonicalPrefix() {
-    UUID blobId = UUID.randomUUID();
+    UUID fileToken = UUID.randomUUID();
 
-    assertTrue(SessionResourceUri.parse("resource://other/" + blobId).isEmpty());
-    assertTrue(SessionResourceUri.parse("resource://files" + blobId).isEmpty());
-    assertTrue(SessionResourceUri.parse("resource:/files/" + blobId).isEmpty());
+    assertTrue(SessionResourceUri.parse("resource://other/" + fileToken).isEmpty());
+    assertTrue(SessionResourceUri.parse("resource://files" + fileToken).isEmpty());
+    assertTrue(SessionResourceUri.parse("resource:/files/" + fileToken).isEmpty());
   }
 
   /** 其他 scheme（如 http/https）必须确定性拒绝。 */
   @Test
   void rejectsOtherSchemes() {
-    UUID blobId = UUID.randomUUID();
+    UUID fileToken = UUID.randomUUID();
 
-    assertTrue(SessionResourceUri.parse("https://example.com/resources/" + blobId).isEmpty());
-    assertTrue(SessionResourceUri.parse("http://example.com/resources/" + blobId).isEmpty());
-    assertTrue(SessionResourceUri.parse("kks:/resources/" + blobId).isEmpty());
+    assertTrue(SessionResourceUri.parse("https://example.com/resources/" + fileToken).isEmpty());
+    assertTrue(SessionResourceUri.parse("http://example.com/resources/" + fileToken).isEmpty());
+    assertTrue(SessionResourceUri.parse("kks:/resources/" + fileToken).isEmpty());
   }
 
   /** 携带查询参数或锚点片段的 URI 必须确定性拒绝。 */
   @Test
   void rejectsQueryAndFragment() {
-    UUID blobId = UUID.randomUUID();
+    UUID fileToken = UUID.randomUUID();
 
-    assertTrue(SessionResourceUri.parse("resource://files/" + blobId + "?download=1").isEmpty());
-    assertTrue(SessionResourceUri.parse("resource://files/" + blobId + "#section").isEmpty());
+    assertTrue(SessionResourceUri.parse("resource://files/" + fileToken + "?download=1").isEmpty());
+    assertTrue(SessionResourceUri.parse("resource://files/" + fileToken + "#section").isEmpty());
   }
 
   /** 空 UUID、空串或 null 必须确定性拒绝。 */
@@ -111,8 +111,8 @@ class SessionResourceUriTest {
   /** 规范 UUID 之后的续写一律整体不匹配：路径、查询、片段、更长的 hex/字母 token 都不能被截断成「规范 URI」。 */
   @Test
   void parseRejectsContinuationSuffixes() {
-    UUID blobId = UUID.randomUUID();
-    String canonical = "resource://files/" + blobId;
+    UUID fileToken = UUID.randomUUID();
+    String canonical = "resource://files/" + fileToken;
     List<String> suffixes =
         List.of(
             "/suffix", // 路径续写

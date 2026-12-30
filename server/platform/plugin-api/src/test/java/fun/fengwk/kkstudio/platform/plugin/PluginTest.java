@@ -71,7 +71,6 @@ class PluginTest {
     Plugin plugin = new MinimalPlugin();
 
     assertEquals("acme.plugin", plugin.descriptor().pluginId());
-    assertTrue(plugin.authHandler().isEmpty());
     assertTrue(plugin.refresher().isEmpty());
     assertEquals(new PluginAuthSpec.None(), plugin.authenticationSpec());
     assertSame(SCHEMA, plugin.configurationSchema());

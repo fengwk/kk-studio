@@ -61,7 +61,8 @@ function samplePlugin(overrides: Partial<PluginDTO> = {}): PluginDTO {
     name: 'MiniMax Mavis',
     pluginVersion: '1.0.0',
     authKind: {
-      type: 'DEEP_LINK',
+      type: 'INTERACTIVE',
+      automaticCallback: false,
       regionCandidates: ['CN', 'EN'],
     },
     status: 'NOT_CONNECTED',
@@ -398,7 +399,7 @@ describe('PluginsTab', () => {
       authAttemptId: 'attempt-nonce-xyz',
       loginUrl: 'https://api.minimax.chat/login',
     })
-    vi.mocked(client.completeAuth).mockResolvedValue(samplePlugin({ status: 'CONNECTED' }))
+    vi.mocked(client.completeAuth).mockResolvedValue({ status: 'SUCCEEDED' })
 
     renderTab()
 
@@ -460,7 +461,7 @@ describe('PluginsTab', () => {
       authAttemptId: 'attempt-123',
       loginUrl: 'https://login.example.com',
     })
-    vi.mocked(client.completeAuth).mockRejectedValue(new Error('Invalid deep link'))
+    vi.mocked(client.completeAuth).mockResolvedValue({ status: 'FAILED' })
 
     renderTab()
 
@@ -487,7 +488,7 @@ describe('PluginsTab', () => {
     await user.click(submitBtn)
 
     await waitFor(() => {
-      expect(within(modal).getByRole('alert')).toHaveTextContent('Invalid deep link')
+      expect(within(modal).getByRole('alert')).toHaveTextContent('本次登录未完成')
     })
     // Immediately cleared
     expect(callbackInput).toHaveValue('')
