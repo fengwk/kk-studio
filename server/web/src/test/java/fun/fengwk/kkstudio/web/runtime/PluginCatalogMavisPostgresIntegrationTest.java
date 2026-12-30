@@ -120,7 +120,7 @@ class PluginCatalogMavisPostgresIntegrationTest {
               assertEquals(
                   0, toolCount(runtime, OWNER_USER_ID), "disabled Mavis must contribute no tool");
             });
-    assertEquals(List.of("2:{\"enabled\": false}"), storedRows());
+    assertEquals(List.of("2:" + DISABLED_VALUES), storedRows());
 
     contextRunner()
         .run(
@@ -135,8 +135,7 @@ class PluginCatalogMavisPostgresIntegrationTest {
                       .configurationSchema()
                       .defaultsJson());
             });
-    assertEquals(
-        List.of("2:{\"enabled\": false}"), storedRows(), "restart must not rewrite values");
+    assertEquals(List.of("2:" + DISABLED_VALUES), storedRows(), "restart must not rewrite values");
     assertEquals(0, remoteRequests.get());
     verifyCredentialScopeAndNoAccess();
   }

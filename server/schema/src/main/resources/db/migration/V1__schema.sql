@@ -1875,7 +1875,7 @@ comment on column model_group_cooldown.updated_at is '最近更新时间';
 create table plugin_configuration (
     owner_user_id  bigint          not null references studio_user (id) on delete restrict check (owner_user_id > 0),
     plugin_id      varchar(64)     not null,
-    config         jsonb           not null,
+    config         json            not null,
     version        bigint          not null,
     created_at     timestamptz(3)  not null default current_timestamp,
     updated_at     timestamptz(3)  not null default current_timestamp,
@@ -1885,7 +1885,7 @@ create table plugin_configuration (
     ),
     constraint ck_plugin_configuration_version check (version > 0),
     constraint ck_plugin_configuration_config_object check (
-        jsonb_typeof(config) = 'object'
+        json_typeof(config) = 'object' and config is json with unique keys
     ),
     constraint ck_plugin_configuration_config_budget check (
         octet_length(config::text) <= 65536
@@ -1904,7 +1904,7 @@ comment on column plugin_configuration.updated_at is '最近更新时间';
 create table plugin_credential (
     owner_user_id        bigint          not null references studio_user (id) on delete restrict check (owner_user_id > 0),
     plugin_id            varchar(64)     not null,
-    payload              jsonb           not null,
+    payload              json            not null,
     auth_kind            varchar(16)     not null,
     region               varchar(64),
     expires_at           timestamptz(3),
@@ -1923,7 +1923,7 @@ create table plugin_credential (
         plugin_id ~ '^[a-z0-9]+([.-][a-z0-9]+)*$'
     ),
     constraint ck_plugin_credential_payload_object check (
-        jsonb_typeof(payload) = 'object'
+        json_typeof(payload) = 'object' and payload is json with unique keys
     ),
     constraint ck_plugin_credential_payload_budget check (
         octet_length(payload::text) <= 65536
