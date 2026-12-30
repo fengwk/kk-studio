@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.web.runtime;
 import static fun.fengwk.kkstudio.web.WebTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -38,10 +39,12 @@ import fun.fengwk.kkstudio.harness.api.ActiveExecution;
 import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultStatus;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
 import fun.fengwk.kkstudio.harness.api.job.JobSource;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
@@ -63,12 +66,14 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityT
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityTransport;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.harness.runtime.processor.JobWaitReminders;
 import fun.fengwk.kkstudio.harness.runtime.processor.ShellJobProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessor;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
+import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
@@ -131,6 +136,7 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
   @Autowired private ModelProcessor modelProcessor;
   @Autowired private ToolProcessor toolProcessor;
   @Autowired private ShellJobProcessor shellJobProcessor;
+  @Autowired private JobWaitReminders jobWaitReminders;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private AgentRuntimeReader agentSnapshots;
   @Autowired private AgentService agents;
@@ -204,6 +210,68 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
     assertEquals(identity, latestStepIdentity());
     assertTrue(activeIdentity(jobId).isEmpty());
     awaitTrue(() -> jobRows() == 0, "delivered and exited job row is removed");
+  }
+
+  @Test
+  void dueWaitReminderWakesTheParentAndRearmsWhenItReturnsToWaiting() {
+    start("BG_SHELL|slow build", true);
+    awaitWaiting();
+    Long jobId = onlyJob();
+    var identity = TurnControlCommands.identity(runtime, parentId);
+    int calls = echoGateway.calls();
+    var target = new WorkTarget(WorkTargetType.JOB_WAIT, parentId);
+    var interval =
+        Duration.ofMinutes(systemSettings.get().getAiRuntime().getJobWaitReminderMinutes());
+    var firstWait =
+        store.transaction(
+            tx -> {
+              tx.threads().lockTree(parentId);
+              tx.threads().lock(parentId).orElseThrow();
+              var wait = tx.work().findJobWait(parentId).orElseThrow();
+              assertEquals(identity.controlId(), wait.controlId());
+              assertEquals(
+                  wait.startedAt().plus(interval),
+                  tx.work().find(target).orElseThrow().availableAt());
+              tx.work().requestAt(target, tx.now());
+              return wait;
+            });
+
+    awaitTrue(
+        () ->
+            echoGateway.calls() == calls + 1
+                && runtime.getThreadSnapshot(parentId).runtimeStatus()
+                    == ThreadRuntimeStatus.WAITING,
+        "due reminder wakes the model before it returns to waiting");
+    var reminders =
+        notifications().stream()
+            .filter(notification -> notification.kind() == NotificationKind.JOB_WAIT_REMINDER)
+            .toList();
+    assertEquals(1, reminders.size());
+    var notification = reminders.getFirst();
+    assertEquals(parentId, notification.sourceThreadId());
+    assertNull(notification.job());
+    assertEquals(1, notification.waitReminder().jobs().size());
+    var job = notification.waitReminder().jobs().getFirst();
+    assertEquals(jobId.toString(), job.id());
+    assertEquals(JobKind.SHELL, job.kind());
+    assertEquals("slow build", job.title());
+    assertTrue(
+        echoGateway.contexts().getLast().contains("<job id=\"" + jobId + "\" kind=\"SHELL\""));
+    store.readSnapshot(
+        tx -> {
+          var nextWait = tx.work().findJobWait(parentId).orElseThrow();
+          assertNotEquals(firstWait.turnStartEntryId(), nextWait.turnStartEntryId());
+          assertEquals(
+              nextWait.startedAt().plus(interval),
+              tx.work().find(target).orElseThrow().availableAt());
+          return null;
+        });
+    assertTrue(receipts().isEmpty());
+    assertEquals(1, transport.launches());
+
+    transport.exit(jobId, 0, "done");
+    awaitIdleWith(1);
+    assertEquals(calls + 2, echoGateway.calls());
   }
 
   @ParameterizedTest
@@ -697,11 +765,14 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
   }
 
   private List<JobReceipt> receipts() {
+    return notifications().stream().map(NotificationPayload::job).filter(Objects::nonNull).toList();
+  }
+
+  private List<NotificationPayload> notifications() {
     return runtime.getThreadHistory(parentId).path().entries().stream()
         .map(Entry::payload)
         .filter(NotificationPayload.class::isInstance)
-        .map(payload -> ((NotificationPayload) payload).job())
-        .filter(Objects::nonNull)
+        .map(NotificationPayload.class::cast)
         .toList();
   }
 
@@ -896,6 +967,8 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
                 modelProcessor::process,
                 WorkTargetType.TOOL,
                 toolProcessor::process,
+                WorkTargetType.JOB_WAIT,
+                jobWaitReminders::process,
                 WorkTargetType.JOB,
                 claim -> {
                   if (processJobs) {
