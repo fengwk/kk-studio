@@ -110,7 +110,7 @@ class ConfigSyncGraphTest {
     var model = new ConfigSyncRef(ConfigSyncKind.MODELS, "m");
     var provider = new ConfigSyncRef(ConfigSyncKind.PROVIDERS, "p");
     assertEquals(List.of(a, model, b, provider), graph.expand(prepared, List.of(a, b)));
-    Mockito.verify(prepared, Mockito.atMostOnce()).exportableRefs();
+    Mockito.verify(prepared, Mockito.never()).exportableRefs();
   }
 
   /** subagent 不在快照中即视为缺失依赖，导出必须拒绝。 */

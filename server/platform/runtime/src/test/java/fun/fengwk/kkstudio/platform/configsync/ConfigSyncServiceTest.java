@@ -12,9 +12,11 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -69,16 +71,19 @@ class ConfigSyncServiceTest {
           ConfigSyncFixtures.GROUP_CONFIG_CODEC,
           noPlugins(toolCatalog));
 
-  private final ConfigSyncService service =
-      new ConfigSyncService(
-          snapshotReader,
-          graph,
-          exporter,
-          parser,
-          planner,
-          applier,
-          ConfigSyncFixtures.registry(),
-          outboundValidation);
+  private final ConfigSyncService service = serviceWithGraph(graph);
+
+  private ConfigSyncService serviceWithGraph(ConfigSyncGraph graph) {
+    return new ConfigSyncService(
+        snapshotReader,
+        graph,
+        exporter,
+        parser,
+        planner,
+        applier,
+        ConfigSyncFixtures.registry(),
+        outboundValidation);
+  }
 
   private ConfigSyncSnapshot richSnapshot() {
     return snapshot(
@@ -204,6 +209,29 @@ class ConfigSyncServiceTest {
                 DomainException.class,
                 () -> service.export(ConfigSyncFixtures.OWNER_USER_ID, request))
             .reason());
+  }
+
+  @Test
+  void inventoryEnumeratesExportableRefsOnceForIndependentProviders() {
+    var snapshot =
+        snapshot(
+            List.of(provider("p3"), provider("p1"), provider("p2")),
+            List.of(),
+            List.of(),
+            List.of());
+    when(snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID)).thenReturn(snapshot);
+    var prepared = spy(graph.graph(snapshot));
+    var observed = spy(graph);
+    doReturn(prepared).when(observed).graph(snapshot);
+
+    var items = serviceWithGraph(observed).inventory(ConfigSyncFixtures.OWNER_USER_ID).getItems();
+    assertEquals(List.of("p3", "p1", "p2"), items.stream().map(ConfigSyncItem::getName).toList());
+    for (var item : items) {
+      assertEquals(ConfigSyncKind.PROVIDERS, item.getKind());
+      assertEquals(List.of(), item.getDependencies());
+    }
+    verify(observed).graph(snapshot);
+    verify(prepared).exportableRefs();
   }
 
   @Test
