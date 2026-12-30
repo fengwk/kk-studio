@@ -34,6 +34,43 @@ class ConfigSyncAssetsPostgresIntegrationTest extends PostgresSpringTestSupport 
   @MockitoBean private SkillSource source;
 
   @Test
+  void localAgentRequiresOwnedEnvironmentAndConflictsCannotExpandPermissions() {
+    var owner = StorageIntegrationSupport.createOwner(jdbc);
+    var borrower = StorageIntegrationSupport.createOwner(jdbc);
+    var request = new ConfigSyncImportRequestDTO();
+    String agent =
+        """
+        format: kk-studio-user-config-v1
+        agents:
+          - name: helper
+            driver: local
+            environmentName: dev
+            runtime: claude
+            cliPermissions: []
+        """;
+    request.setYaml(agent + "environments:\n  - {name: dev, daemonConfig: {}}\n");
+    assertThat(sync.importYaml(owner, request).getImported()).hasSize(2);
+    jdbc.update(
+        "insert into environment_share(environment_id,user_id) select id,? from environment where owner_user_id=? and name='dev'",
+        borrower,
+        owner);
+    request.setYaml(agent.replace("[]", "[SHARE]"));
+    request.setAllowPartial(true);
+    var result = sync.importYaml(borrower, request);
+    assertThat(result.getImported()).isEmpty();
+    assertThat(result.getSkipped()).hasSize(1);
+    request.setKeepExisting(true);
+    request.setConfirmedConflicts(List.of(new ConfigSyncRef(ConfigSyncKind.AGENTS, "dev/helper")));
+    assertThat(sync.importYaml(owner, request).getImported()).isEmpty();
+    assertThat(
+            jdbc.queryForObject(
+                "select cardinality(cli_permissions) from agent where owner_user_id=? and name='helper'",
+                Integer.class,
+                owner))
+        .isZero();
+  }
+
+  @Test
   void portableClosureRestoresOnlyOwnerAssetsInSelectionOrderAndRollsBackTogether() {
     var owner = StorageIntegrationSupport.createOwner(jdbc);
     var destination = StorageIntegrationSupport.createOwner(jdbc);
