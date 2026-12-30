@@ -77,7 +77,7 @@ class ProviderModelDiscoveryTest {
     for (ProviderType type : ProviderType.values()) {
       var error =
           assertThrows(
-              IllegalArgumentException.class,
+              ProviderModelDiscovery.InvalidCredentialHeader.class,
               () -> discovery().listModelIds(type, baseUrl("/v1"), "synthetic\r\nvalue"));
       assertEquals("invalid provider credential header value", error.getMessage());
       assertNull(error.getCause());

@@ -342,13 +342,13 @@ class ConfigSyncServiceTest {
             "providerName",
             "p",
             "name",
-            "m",
+            "Ｍ",
             "modelId",
             "gpt",
             "config",
             ConfigSyncFixtures.modelConfigMap(
                 ConfigSyncFixtures.modelConfigWithVariants(List.of("new"), "new")));
-    ConfigSyncRef modelRef = new ConfigSyncRef(ConfigSyncKind.MODELS, "m");
+    ConfigSyncRef modelRef = new ConfigSyncRef(ConfigSyncKind.MODELS, "Ｍ");
     ConfigSyncImportCheckRequestDTO checkRequest = new ConfigSyncImportCheckRequestDTO();
     checkRequest.setYaml(
         "format: kk-studio-user-config-v1\n"
@@ -369,7 +369,7 @@ class ConfigSyncServiceTest {
         service.importYaml(ConfigSyncFixtures.OWNER_USER_ID, importRequest);
 
     assertEquals(
-        List.of(new ConfigSyncSkipped(ConfigSyncKind.MODELS, "m", "existing configuration kept")),
+        List.of(new ConfigSyncSkipped(ConfigSyncKind.MODELS, "Ｍ", "existing configuration kept")),
         imported.getSkipped());
     ArgumentCaptor<ConfigSyncPlan> planCaptor = ArgumentCaptor.forClass(ConfigSyncPlan.class);
     verify(applier).apply(eq(ConfigSyncFixtures.OWNER_USER_ID), planCaptor.capture());
@@ -377,6 +377,7 @@ class ConfigSyncServiceTest {
     assertEquals(
         List.of("keep"),
         planCaptor.getValue().agents().stream().map(ConfigSyncParser.AgentSpec::key).toList());
+    assertEquals("m", planCaptor.getValue().agents().getFirst().builtinModel().modelName());
 
     ConfigSyncImportCheckRequestDTO rejectedRequest = new ConfigSyncImportCheckRequestDTO();
     rejectedRequest.setYaml(
@@ -401,7 +402,7 @@ class ConfigSyncServiceTest {
         "driver",
         "builtin",
         "defaultModelName",
-        "m",
+        "Ｍ",
         "variant",
         variant,
         "tools",

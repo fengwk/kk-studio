@@ -12,11 +12,11 @@ final class ConfigSyncSkippedNames {
 
   private ConfigSyncSkippedNames() {}
 
-  static Set<String> of(List<ConfigSyncSkipped> skipped, ConfigSyncKind kind) {
+  static Set<String> keys(List<ConfigSyncSkipped> skipped, ConfigSyncKind kind) {
     Set<String> names = new LinkedHashSet<>();
     for (ConfigSyncSkipped entry : skipped) {
       if (kind == entry.getKind() && entry.getName() != null && !entry.getName().isEmpty()) {
-        names.add(entry.getName());
+        names.add(ConfigSyncRefs.nameKey(kind, entry.getName()));
       }
     }
     return names;

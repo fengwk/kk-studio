@@ -23,6 +23,7 @@ import fun.fengwk.kkstudio.platform.secret.SecretConfiguredDTO;
 import fun.fengwk.kkstudio.platform.secret.SecretUpdate;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -141,6 +142,9 @@ public class ProviderService {
     try {
       return modelDiscovery.listModelIds(
           provider.providerType(), provider.baseUrl(), provider.credential());
+    } catch (ProviderModelDiscovery.InvalidCredentialHeader invalid) {
+      throw DomainException.validationFields(
+          RESOURCE, invalid.getMessage(), Map.of("credential", "invalid HTTP header value"));
     } catch (IllegalArgumentException invalid) {
       throw DomainException.validation(RESOURCE, invalid.getMessage());
     } catch (ProviderModelDiscovery.Failure failure) {

@@ -29,7 +29,11 @@ import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncSkipped;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * Provider / Model / Agent 条目的读取与预校验。
@@ -130,6 +134,9 @@ final class ConfigSyncCatalogEntries {
     }
     // 先用写入路径校验 known 字段（含嵌套 config/group 缺必填/非法值），未知字段不能绕过硬错误。
     validateEntry(ConfigSyncKind.MODELS, name, () -> modelService.validateImport(name, properties));
+    if (properties instanceof ModelGroupCreateDTO group) {
+      requireDistinctGroupMembers(name, group.getGroup());
+    }
     if (skipUnknown(entry, ConfigSyncKind.MODELS, name, skipped)) {
       return null;
     }
@@ -137,6 +144,17 @@ final class ConfigSyncCatalogEntries {
       return null;
     }
     return new ModelSpec(name, kind, properties);
+  }
+
+  private static void requireDistinctGroupMembers(String name, ModelGroupConfigDTO group) {
+    Map<String, Set<String>> variantsByModel = new HashMap<>();
+    for (var member : group.getMembers()) {
+      if (!variantsByModel
+          .computeIfAbsent(ConfigSyncRefs.modelKey(member.getModelName()), key -> new HashSet<>())
+          .add(member.getVariant())) {
+        throw DomainException.validation(RESOURCE, "models entry is invalid: " + name);
+      }
+    }
   }
 
   AgentSpec parseAgent(

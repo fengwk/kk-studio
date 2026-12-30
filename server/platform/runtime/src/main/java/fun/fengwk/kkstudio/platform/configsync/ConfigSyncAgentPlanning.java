@@ -30,9 +30,7 @@ final class ConfigSyncAgentPlanning {
       Discovery directTools,
       List<ConfigSyncSkipped> skipped,
       List<ConfigSyncRef> imported) {
-    Set<String> skippedAgents = new LinkedHashSet<>();
-    ConfigSyncSkippedNames.of(skipped, ConfigSyncKind.AGENTS)
-        .forEach(key -> skippedAgents.add(ConfigSyncRefs.nameKey(ConfigSyncKind.AGENTS, key)));
+    Set<String> skippedAgents = ConfigSyncSkippedNames.keys(skipped, ConfigSyncKind.AGENTS);
     Set<String> agentPool = new LinkedHashSet<>();
     for (var agent : snapshot.agents()) {
       if (snapshot.agentAvailable(agent)
@@ -96,7 +94,8 @@ final class ConfigSyncAgentPlanning {
       if (selection == null) {
         continue;
       }
-      ConfigSyncModelPlanning.ModelAvailability model = availableModels.get(selection.modelName());
+      ConfigSyncModelPlanning.ModelAvailability model =
+          availableModels.get(ConfigSyncRefs.modelKey(selection.modelName()));
       if (model == null) {
         continue;
       }
@@ -121,9 +120,9 @@ final class ConfigSyncAgentPlanning {
 
     String unsatisfiedReason(Set<String> agentPool, AgentSpec spec) {
       var selection = spec.builtinModel();
-      String modelKey = selection == null ? null : selection.modelName();
-      if (modelKey != null && !availableModelKeys.contains(modelKey)) {
-        return "missing model: " + modelKey;
+      if (selection != null
+          && !availableModelKeys.contains(ConfigSyncRefs.modelKey(selection.modelName()))) {
+        return "missing model: " + selection.modelName();
       }
       if ("local".equals(spec.properties().getDriver())) {
         String environmentName = spec.environmentName();

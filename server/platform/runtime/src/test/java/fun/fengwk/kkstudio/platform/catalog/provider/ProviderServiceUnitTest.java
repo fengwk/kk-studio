@@ -13,6 +13,7 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -26,6 +27,7 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.model.provider.ModelCallTimeoutPolicy;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderModelDiscovery;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpRequestSender;
 import fun.fengwk.kkstudio.platform.account.TestIds;
 import fun.fengwk.kkstudio.platform.catalog.ProviderService;
 import fun.fengwk.kkstudio.platform.catalog.dto.ProviderCreateDTO;
@@ -39,6 +41,7 @@ import fun.fengwk.kkstudio.platform.secret.SecretUpdate;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 
 /** Provider 服务的输入规范化、凭据补丁与 CAS 失败映射（仓库为替身，不触库）。 */
 public class ProviderServiceUnitTest {
@@ -381,6 +384,31 @@ public class ProviderServiceUnitTest {
         "HTTP 401",
         assertThrows(DomainException.class, () -> service.listRemoteModelIds(OWNER, "provider"))
             .getMessage());
+  }
+
+  @Test
+  void invalidCredentialHeaderReportsOnlyFieldAndReason() {
+    Provider provider = existing("synthetic-header-value\ninvalid", "https://provider.example/v1");
+    when(repository.getByName(OWNER, "provider")).thenReturn(provider);
+    HttpRequestSender sender = mock(HttpRequestSender.class);
+    ProviderService serviceWithDiscovery =
+        new ProviderService(
+            repository,
+            new AgentEditableSupport(),
+            new ProviderModelDiscovery(sender, Duration.ofSeconds(1)),
+            modelRepository,
+            mock(ModelRuntimeConfigParser.class),
+            TestIds.generator());
+
+    DomainException error =
+        assertThrows(
+            DomainException.class,
+            () -> serviceWithDiscovery.listRemoteModelIds(OWNER, "provider"));
+    assertEquals(DomainErrorCode.VALIDATION, error.code());
+    assertEquals("invalid provider credential header value", error.getMessage());
+    assertEquals(Map.of("credential", "invalid HTTP header value"), error.errors());
+    assertNull(error.getCause());
+    verifyNoInteractions(sender);
   }
 
   // ---- 辅助 ----

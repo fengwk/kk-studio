@@ -240,7 +240,7 @@ class ConfigSyncParserTest {
 
   @Test
   void duplicateNameIsRejectedEvenWhenFirstEntryIsSkipped() {
-    String yaml = "providers:\n" + provider("p", "unknown_protocol") + provider("p", "openai");
+    String yaml = "providers:\n" + provider("Ｐ", "unknown_protocol") + provider("p", "openai");
     assertThrows(DomainException.class, () -> parse(yaml));
   }
 
@@ -255,10 +255,28 @@ class ConfigSyncParserTest {
             + "    modelId: gpt\n"
             + VALID_MODEL_CONFIG
             + "  - kind: MODEL\n    providerName: p\n"
-            + "    name: m\n"
+            + "    name: Ｍ\n"
             + "    modelId: gpt2\n"
             + VALID_MODEL_CONFIG;
     assertThrows(DomainException.class, () -> parse(yaml));
+  }
+
+  @Test
+  void rejectsEquivalentReferencesToSameGroupMemberAndVariant() {
+    String yaml =
+        """
+        models:
+          - kind: GROUP
+            name: group
+            group:
+              members:
+                - {modelName: "M", variant: default}
+                - {modelName: "ｍ", variant: default}
+              fallbackStatusCodes: []
+              cooldownSeconds: 0
+        """;
+    DomainException error = assertThrows(DomainException.class, () -> parse(yaml));
+    assertEquals("models entry is invalid: group", error.getMessage());
   }
 
   @Test
