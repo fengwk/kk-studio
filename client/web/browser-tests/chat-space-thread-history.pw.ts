@@ -1,3 +1,4 @@
+import { TEST_DEPLOYMENT } from '@/test-support/deployment-fixture'
 import { expect, test } from './fixture'
 import type { BrowserContext, Page, TestInfo } from '@playwright/test'
 import { routeApplicationEvents } from './application-events-mux'
@@ -97,7 +98,6 @@ async function mockHistorySpace(context: BrowserContext) {
   })
 
   let tree = {
-    treeVersion: '1',
     groups: [{ id: GROUP_ID, parentId: null, name: 'Projects', position: 0 }],
     sessions: [{ id: SESSION_ID, groupId: GROUP_ID, position: 0, title: 'Project session',
       workspaceMode: 'MANAGED', threads: [{ id: THREAD_ID, title: 'Main', cwd: '/work/project' }], environmentId: ENVIRONMENT_ID, cwd: null, createdByUserId: USER_ID }],
@@ -106,14 +106,16 @@ async function mockHistorySpace(context: BrowserContext) {
   const branchRequests: Array<{ spaceId: string; sourceId: string; body: ChatSpaceBranchCreateDTO }> = []
   const forkRequests: Array<{ spaceId: string; body: ChatSpaceForksRequest }> = []
   const unhandledApiRequests: string[] = []
-  let push: ((frame: unknown) => void) | undefined
+  let directorySubscription: { subscriptionId: string; send: (frame: unknown) => void } | undefined
   await routeApplicationEvents(context, (frame, send) => {
-    push = send
     if (frame.type === 'subscribe' && frame.resource) {
       const resource = frame.resource as { kind?: string; id?: string }
       if (resource.kind === 'chat-space-tree') {
-        send({ type: 'subscribed', resource, cursor: '1' })
-        send({ type: 'event', resource, name: 'snapshot', cursor: '1', data: tree })
+        const { subscriptionId } = frame
+        if (typeof subscriptionId !== 'string') return
+        directorySubscription = { subscriptionId, send }
+        send({ type: 'subscribed', resource, subscriptionId })
+        send({ type: 'event', resource, subscriptionId, name: 'snapshot', data: tree })
       } else if (resource.kind === 'thread') {
         send({ type: 'subscribed', resource, cursor: '0' })
         const current = snapshots.get(resource.id!)
@@ -140,10 +142,10 @@ async function mockHistorySpace(context: BrowserContext) {
     const method = request.method()
     const json = (value: unknown) => route.fulfill({ json: value })
 
-    if (path === '/api/auth/deployment') return route.fulfill({ json: { deploymentId: 'abc00000-0000-4000-8000-000000000001' } })
+    if (path === '/api/auth/deployment') return route.fulfill({ json: { deploymentId: TEST_DEPLOYMENT } })
     if (path === '/api/auth/me' && method === 'GET') return json({ id: USER_ID, username: 'tester', role: 'USER' })
     if (path === '/api/chat-spaces' && method === 'GET') return json([
-      { id: SPACE_ID, title: 'Research room', version: '1', treeVersion: '1', archivedAt: null },
+      { id: SPACE_ID, title: 'Research room', version: '1', archivedAt: null },
     ])
     if (path === `/api/chat-spaces/${SPACE_ID}/tree` && method === 'GET') return json(tree)
     if (/^\/api\/chat-spaces\/[^/]+\/threads\/[^/]+\/workspace\/merge$/.test(path) && method === 'GET') return json({ active: null, last: null })
@@ -192,10 +194,11 @@ async function mockHistorySpace(context: BrowserContext) {
       snapshots.set(FORKED_THREAD_ID, snapshot(FORKED_THREAD_ID, FORKED_SESSION_ID, HISTORY_MESSAGE, sourceSettings))
       const sourceSession = tree.sessions[0]!
       const forkedSession = { ...sourceSession, id: FORKED_SESSION_ID, position: 1, title: body.title, threads: [{ id: FORKED_THREAD_ID, title: 'Main', cwd: '/work/fork' }] }
-      tree = { ...tree, treeVersion: '2', sessions: [...tree.sessions, forkedSession] }
-      push?.({ type: 'event', resource: { kind: 'chat-space-tree', id: SPACE_ID }, name: 'delta', cursor: '2',
-        data: { fromCursor: '1', groups: [], sessions: [forkedSession], removedGroupIds: [], removedSessionIds: [] } })
-      return json({ sessionId: FORKED_SESSION_ID, threadId: FORKED_THREAD_ID, treeVersion: '2' })
+      tree = { ...tree, sessions: [...tree.sessions, forkedSession] }
+      directorySubscription?.send({ type: 'event', resource: { kind: 'chat-space-tree', id: SPACE_ID },
+        subscriptionId: directorySubscription.subscriptionId, name: 'delta',
+        data: { groups: [], sessions: [forkedSession], removedGroupIds: [], removedSessionIds: [] } })
+      return json({ sessionId: FORKED_SESSION_ID, threadId: FORKED_THREAD_ID })
     }
     const branchMatch = path.match(/^\/api\/chat-spaces\/([^/]+)\/threads\/([^/]+)\/branches$/)
     if (branchMatch && method === 'POST') {
@@ -268,6 +271,7 @@ test('forks a historical turn and restores its model settings', async ({ page, c
     },
   }])
   await expect(dialog).toHaveCount(0)
+  await expect(page.getByRole('treeitem', { name: 'Project session · Fork', exact: true })).toBeVisible()
   const pane = page.locator('.chat-space-thread-view')
   await expect(pane.getByRole('button', { name: /^Model and Variant: Test model \(fast\)$/ })).toBeVisible()
   await page.screenshot({ path: testInfo.outputPath('fork-restored-model-settings.png'), animations: 'disabled' })

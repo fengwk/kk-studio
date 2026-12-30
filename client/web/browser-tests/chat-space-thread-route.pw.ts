@@ -1,3 +1,4 @@
+import { TEST_DEPLOYMENT } from '@/test-support/deployment-fixture'
 import { expect, test } from './fixture'
 import type { BrowserContext, Page, TestInfo } from '@playwright/test'
 import { APPLICATION_EVENTS_WEBSOCKET_URL, createApplicationEventsMuxPeer } from './application-events-mux'
@@ -67,13 +68,12 @@ function entrySettings(settings: HarnessBranchSettingsDTO) {
   return { agentId: settings.agentId, agentName: settings.agentName, execution: settings.execution }
 }
 const tree = {
-  treeVersion: '1',
   groups: [{ id: GROUP_ID, parentId: null, name: 'Projects', position: 0 }],
   sessions: [{ id: SESSION_ID, groupId: GROUP_ID, position: 0, title: 'Project session', workspaceMode: 'EXISTING', threads: [{ id: THREAD_ID, title: 'Main', cwd: '/work/project' }, { id: REVIEW_THREAD_ID, title: 'Review', cwd: '/work/project' }],
     environmentId: ENVIRONMENT_ID, cwd: '/work/project', createdByUserId: USER_ID }],
 }
 const otherTree = {
-  treeVersion: '1', groups: [], sessions: [{ id: OTHER_SESSION_ID, groupId: null, position: 0,
+  groups: [], sessions: [{ id: OTHER_SESSION_ID, groupId: null, position: 0,
     title: 'B session',
     workspaceMode: 'EXISTING', threads: [{ id: OTHER_THREAD_ID, title: 'B main', cwd: '/work/space-b' }], environmentId: OTHER_ENVIRONMENT_ID, cwd: '/work/space-b', createdByUserId: USER_ID }],
 }
@@ -211,6 +211,7 @@ async function mockChatSpace(
   let created: { threadId: string; sessionId: string } | undefined
   let abandoned = false
   let directory = tree
+  let directorySubscription: { subscriptionId: string; send: (frame: unknown) => void } | undefined
   let placementReady = true
   let updateEnvironment: ((ready: boolean) => void) | undefined
   let push: ((frame: unknown) => void) | undefined
@@ -236,13 +237,16 @@ async function mockChatSpace(
     if (frame.type === 'subscribe' && frame.resource) {
       const resource = frame.resource as { kind?: string; id?: string }
       if (resource.kind === 'chat-space-tree') {
-        const snapshot = resource.id === OTHER_SPACE_ID ? otherTree : directory
+        const { subscriptionId } = frame
+        if (typeof subscriptionId !== 'string') return
+        const subscription = { resource, subscriptionId }
         if (resource.id === OTHER_SPACE_ID && otherSpaceDenied) {
-          send({ type: 'error', resource, code: 'RESOURCE_NOT_FOUND', message: 'Space access revoked' })
+          send({ type: 'error', ...subscription, code: 'RESOURCE_NOT_FOUND', message: 'Space access revoked' })
           return
         }
-        send({ type: 'subscribed', resource, cursor: snapshot.treeVersion })
-        send({ type: 'event', resource, name: 'snapshot', cursor: snapshot.treeVersion, data: snapshot })
+        if (resource.id === SPACE_ID) directorySubscription = { subscriptionId, send }
+        send({ type: 'subscribed', ...subscription })
+        send({ type: 'event', ...subscription, name: 'snapshot', data: resource.id === OTHER_SPACE_ID ? otherTree : directory })
       } else if (resource.kind === 'thread') {
         threadSubscriptions.add(resource.id!)
         if (resource.id === OTHER_THREAD_ID && otherSpaceDenied) {
@@ -293,11 +297,11 @@ async function mockChatSpace(
     const json = (value: unknown) => route.fulfill({ json: value })
     if (method === 'GET' && path.endsWith('/tree')) treeGets.push(path)
 
-    if (path === '/api/auth/deployment') return route.fulfill({ json: { deploymentId: 'abc00000-0000-4000-8000-000000000001' } })
+    if (path === '/api/auth/deployment') return route.fulfill({ json: { deploymentId: TEST_DEPLOYMENT } })
     if (path === '/api/auth/me' && method === 'GET') return json({ id: USER_ID, username: 'tester', role: 'USER' })
     if (path === '/api/chat-spaces' && method === 'GET') return json([
-      { id: SPACE_ID, title: 'Research room', version: '1', treeVersion: '1', archivedAt: options.archivedAt ?? null },
-      ...(crossSpace && !otherSpaceDenied ? [{ id: OTHER_SPACE_ID, title: 'Space B directory title', version: '1', treeVersion: '1', archivedAt: null }] : []),
+      { id: SPACE_ID, title: 'Research room', version: '1', archivedAt: options.archivedAt ?? null },
+      ...(crossSpace && !otherSpaceDenied ? [{ id: OTHER_SPACE_ID, title: 'Space B directory title', version: '1', archivedAt: null }] : []),
     ])
     if (path === `/api/chat-spaces/${OTHER_SPACE_ID}/tree` && method === 'GET' && crossSpace) {
       if (otherSpaceDenied) return route.fulfill({ status: 404, contentType: 'application/problem+json', json: { status: 404 } })
@@ -434,9 +438,11 @@ async function mockChatSpace(
       created = { threadId: NEW_THREAD_ID, sessionId: NEW_SESSION_ID }
       snapshots.set(NEW_THREAD_ID, { sessionId: NEW_SESSION_ID })
       const item = { ...tree.sessions[0]!, id: NEW_SESSION_ID, position: 1, title: String(body.title), workspaceMode: 'EXISTING', threads: [{ id: NEW_THREAD_ID, title: 'Main', cwd: '/work/project' }] }
-      push?.({ type: 'event', resource: { kind: 'chat-space-tree', id: SPACE_ID }, name: 'delta', cursor: '2',
-        data: { fromCursor: '1', groups: [], sessions: [item], removedGroupIds: [], removedSessionIds: [] } })
-      return json({ ...created, treeVersion: '2' })
+      directory = { ...directory, sessions: [...directory.sessions, item] }
+      directorySubscription?.send({ type: 'event', resource: { kind: 'chat-space-tree', id: SPACE_ID },
+        subscriptionId: directorySubscription.subscriptionId, name: 'delta',
+        data: { groups: [], sessions: [item], removedGroupIds: [], removedSessionIds: [] } })
+      return json({ ...created })
     }
 
     const abandonMatch = path.match(/^\/api\/harness\/threads\/([0-9a-f-]+)\/executions\/([0-9a-f-]+)\/abandon$/)
@@ -538,7 +544,7 @@ async function mockChatSpace(
     getEnvironmentUpdater: () => updateEnvironment,
     deleteReview: () => {
       snapshots.delete(REVIEW_THREAD_ID)
-      directory = { ...tree, treeVersion: '2', sessions: tree.sessions.map(item => ({
+      directory = { ...tree, sessions: tree.sessions.map(item => ({
         ...item, threads: item.threads.filter(thread => thread.id !== REVIEW_THREAD_ID),
       })) }
     },

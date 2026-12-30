@@ -347,7 +347,7 @@ describe('decodeServerMessage', () => {
     }
   })
 
-  it('decodes versioned ChatSpace tree snapshots and rejects cursor mismatches', () => {
+  it('decodes versionless ChatSpace directory snapshots and rejects cursors', () => {
     // The production NON_NULL mapper omits the root group's parent and a root session’s group.
     const data = { groups: [{ id: THREAD_ID, name: 'Root', position: 0 }],
       sessions: [{ workspaceMode: 'EXISTING', id: SESSION_ID, position: 0, title: 'Session', threads: [], cwd: '/work', environmentId: ENVIRONMENT_ID, createdByUserId: THREAD_ID }] }
@@ -387,6 +387,16 @@ describe('decodeServerMessage', () => {
     expect(decodeServerMessage(JSON.stringify({
       type: 'event', ...directory, name: 'snapshot', data: legacyBranches,
     }))).toEqual({ ...invalidPayload(chatSpaceTreeResource, 'chat-space-tree', 'snapshot'), subscriptionId: '00000000-0000-4000-8000-000000000007' })
+  })
+
+  it('decodes ChatSpace directory deltas scoped to a subscription, without a base cursor', () => {
+    const data = { groups: [], sessions: [], removedGroupIds: [], removedSessionIds: [SESSION_ID] }
+    const frame = { type: 'event', ...directory, name: 'delta', data }
+    expect(decodeServerMessage(JSON.stringify(frame))).toEqual(frame)
+    expect(decodeServerMessage(JSON.stringify({ ...frame, subscriptionId: undefined }))).toBeNull()
+    expect(decodeServerMessage(JSON.stringify({ ...frame, data: { ...data, fromCursor: '1' } }))).toEqual({
+      ...invalidPayload(chatSpaceTreeResource, 'chat-space-tree', 'delta'), subscriptionId: directory.subscriptionId,
+    })
   })
 
   it('decodes execution-tree baselines and deltas with opaque cursors', () => {
@@ -549,7 +559,7 @@ describe('decodeServerMessage', () => {
       // cursor 出现与否与组合不符：属于连接级违规，不得被降级为资源错误。
       JSON.stringify({ type: 'event', resource: threadResource, name: 'snapshot', data: threadSnapshot(), cursor: '43' }),
       JSON.stringify({ type: 'event', resource: treeResource, name: 'snapshot', data: { nodes: [] } }),
-      JSON.stringify({ type: 'event', resource: chatSpaceTreeResource, name: 'snapshot', data: { groups: [], sessions: [], treeVersion: '3' } }),
+      JSON.stringify({ type: 'event', resource: chatSpaceTreeResource, name: 'snapshot', data: { groups: [], sessions: [] } }),
     ]) {
       expect(decodeServerMessage(raw)).toBeNull()
     }

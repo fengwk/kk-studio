@@ -292,7 +292,7 @@ describe('useThreadSnapshotSync', () => {
       useThreadSnapshotSync(healthyId, true)
       const noop = () => {}
       return show ? <MemoryRouter><ThreadPaneRenderer
-        space={{ id: 'space', title: 'Space', version: '1', treeVersion: '1' }}
+        space={{ id: 'space', title: 'Space', version: '1' }}
         target={{ kind: 'thread', threadId: THREAD }} active
         replace={noop} open={noop} openBeside={noop} onUnsentChange={noop}
       /></MemoryRouter> : null

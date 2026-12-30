@@ -20,7 +20,7 @@ function renderPanel(tree: ChatSpaceTreeDTO, onOpenThread = vi.fn()) {
   return { ...render(panel()), panel, query }
 }
 
-const emptyTree = { treeVersion: '0', groups: [], sessions: [] }
+const emptyTree = { groups: [], sessions: [] }
 const dailySchedule = {
   id: id(20), chatSpaceId: spaceId, title: 'Daily', message: 'Check', enabled: true,
   trigger: { type: 'REPEAT', frequency: 'DAILY', time: '09:00' }, timeZone: 'UTC',
@@ -144,7 +144,7 @@ describe('SchedulesPanel', () => {
       if (['agents', 'environments', 'schedules', 'members'].some(resource => path === `/api/chat-spaces/${spaceId}/${resource}`)) return json([])
       throw new Error('Unexpected read: ' + path)
     }))
-    renderPanel({ treeVersion: '0', groups: [], sessions: [] })
+    renderPanel({ groups: [], sessions: [] })
     fireEvent.click(screen.getByRole('button', { name: 'Create schedule' }))
     const dialog = within(await screen.findByRole('dialog', { name: 'Create schedule' }))
 
@@ -172,7 +172,7 @@ describe('SchedulesPanel', () => {
       return json({}, 404)
     })
     vi.stubGlobal('fetch', fetchMock)
-    renderPanel({ treeVersion: '0', groups: [{ id: groupId, name: 'Reports', position: 0 }], sessions: [] })
+    renderPanel({ groups: [{ id: groupId, name: 'Reports', position: 0 }], sessions: [] })
 
     fireEvent.click(screen.getByRole('button', { name: 'Create schedule' }))
     const dialog = await screen.findByRole('dialog', { name: 'Create schedule' })
@@ -282,7 +282,7 @@ describe('SchedulesPanel', () => {
   })
 
   const threadTree: ChatSpaceTreeDTO = {
-    treeVersion: '0', groups: [],
+    groups: [],
     sessions: [{ workspaceMode: 'EXISTING', id: id(14), position: 0, environmentId: id(90), cwd: '/work', createdByUserId: userId, title: 'Source', threads: [{ id: id(15), title: 'main', cwd: '/work' }] }],
   }
 
@@ -384,7 +384,7 @@ describe('SchedulesPanel', () => {
       return json({}, 404)
     })
     vi.stubGlobal('fetch', fetchMock)
-    renderPanel({ treeVersion: '0', groups: [], sessions: [] })
+    renderPanel({ groups: [], sessions: [] })
 
     fireEvent.click(screen.getByRole('button', { name: 'Create schedule' }))
     const dialog = await screen.findByRole('dialog', { name: 'Create schedule' })
@@ -426,7 +426,7 @@ describe('SchedulesPanel', () => {
       return json({}, 404)
     })
     vi.stubGlobal('fetch', fetchMock)
-    renderPanel({ treeVersion: '0', groups: [], sessions: [{ workspaceMode: 'EXISTING', id: id(14), position: 0, environmentId: id(90), cwd: '/work', createdByUserId: userId, title: 'Source', threads: [{ id: id(15), title: 'main', cwd: '/work' }] }] })
+    renderPanel({ groups: [], sessions: [{ workspaceMode: 'EXISTING', id: id(14), position: 0, environmentId: id(90), cwd: '/work', createdByUserId: userId, title: 'Source', threads: [{ id: id(15), title: 'main', cwd: '/work' }] }] })
 
     fireEvent.click(screen.getByRole('button', { name: 'Create schedule' }))
     const dialog = await screen.findByRole('dialog', { name: 'Create schedule' })
@@ -516,7 +516,7 @@ describe('SchedulesPanel', () => {
     })
     vi.stubGlobal('fetch', fetchMock)
     const onOpenThread = vi.fn()
-    renderPanel({ treeVersion: '0', groups: [], sessions: [] }, onOpenThread)
+    renderPanel({ groups: [], sessions: [] }, onOpenThread)
 
     const history = await screen.findByRole('button', { name: 'History' })
     fireEvent.click(history)
@@ -560,7 +560,7 @@ describe('SchedulesPanel', () => {
       return json({}, 404)
     })
     vi.stubGlobal('fetch', fetchMock)
-    renderPanel({ treeVersion: '0', groups: [], sessions: [] })
+    renderPanel({ groups: [], sessions: [] })
 
     const pause = await screen.findByRole('button', { name: 'Pause' })
     fireEvent.click(pause)
@@ -589,7 +589,7 @@ describe('SchedulesPanel', () => {
       return json({}, 404)
     })
     vi.stubGlobal('fetch', fetchMock)
-    renderPanel({ treeVersion: '0', groups: [], sessions: [] })
+    renderPanel({ groups: [], sessions: [] })
 
     fireEvent.click(await screen.findByRole('button', { name: 'Edit schedule' }))
     const title = screen.getByRole('textbox', { name: 'Title' })
@@ -623,7 +623,7 @@ describe('SchedulesPanel', () => {
       return json({}, 404)
     })
     vi.stubGlobal('fetch', fetchMock)
-    const { query } = renderPanel({ treeVersion: '0', groups: [], sessions: [] })
+    const { query } = renderPanel({ groups: [], sessions: [] })
 
     fireEvent.click(screen.getByRole('button', { name: 'Create schedule' }))
     const dialog = await screen.findByRole('dialog', { name: 'Create schedule' })

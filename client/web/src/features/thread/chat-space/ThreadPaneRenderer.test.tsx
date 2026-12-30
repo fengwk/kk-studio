@@ -173,7 +173,7 @@ function renderThreadPane({
         <ApplicationEventProvider url="ws://test/ws/client" channelFactory={sockets.factory}>
           <MemoryRouter>
             <ThreadPaneRenderer
-              space={{ id: 'space', title: 'Space', version: '1', treeVersion: '1', archivedAt }}
+              space={{ id: 'space', title: 'Space', version: '1', archivedAt }}
               target={{ kind: 'thread', threadId }}
               active={active}
               replace={replace}
@@ -218,7 +218,7 @@ describe('ThreadPaneRenderer', () => {
     })
     // The workbench caches the directory's WebSocket baseline before opening the pane.
     queryClient.setQueryData(chatSpaceKeys.tree('space'), {
-      treeVersion: '1', groups: [], sessions: [{ workspaceMode: 'EXISTING', id: SESSION, position: 0, title: 'My Session',
+      groups: [], sessions: [{ workspaceMode: 'EXISTING', id: SESSION, position: 0, title: 'My Session',
         threads: [], environmentId: placed.id, cwd: '/workspace', createdByUserId: 'u-test' }],
     } satisfies ChatSpaceTreeDTO)
     vi.mocked(fetch).mockImplementation(async (url) => {
@@ -237,7 +237,7 @@ describe('ThreadPaneRenderer', () => {
     const user = userEvent.setup()
     await saveThreadDraftParts('u-test', THREAD, [createTextPart('keep this draft')], [])
     queryClient.setQueryData(chatSpaceKeys.tree('space'), {
-      treeVersion: '1', groups: [], sessions: [{ workspaceMode: 'EXISTING', id: SESSION, position: 0, title: 'Session', threads: [],
+      groups: [], sessions: [{ workspaceMode: 'EXISTING', id: SESSION, position: 0, title: 'Session', threads: [],
         environmentId: 'env', cwd: '/workspace', createdByUserId: 'u-test' }],
     } satisfies ChatSpaceTreeDTO)
     const { setArchived, onUnsentChange } = renderThreadPane()
@@ -275,7 +275,7 @@ describe('ThreadPaneRenderer', () => {
     const { tempUpload } = fakeTempUpload()
     vi.spyOn(tempAttachments, 'bindTempAttachmentUpload').mockReturnValue(tempUpload)
     queryClient.setQueryData(chatSpaceKeys.tree('space'), {
-      treeVersion: '1', groups: [], sessions: [{
+      groups: [], sessions: [{
         workspaceMode: 'MANAGED', id: SESSION, position: 0, title: 'Managed',
         threads: [{ id: THREAD, title: 'Main', cwd: '/managed/branch-cwd' }],
         environmentId: 'env', cwd: null, createdByUserId: 'u-test',
@@ -292,7 +292,7 @@ describe('ThreadPaneRenderer', () => {
     const { tempUpload } = fakeTempUpload({ failTimes: 1 })
     const bindSpy = vi.spyOn(tempAttachments, 'bindTempAttachmentUpload').mockReturnValue(tempUpload)
     queryClient.setQueryData(chatSpaceKeys.tree('space'), {
-      treeVersion: '1', groups: [], sessions: [{ workspaceMode: 'EXISTING', id: SESSION, position: 0, title: 'Session', threads: [],
+      groups: [], sessions: [{ workspaceMode: 'EXISTING', id: SESSION, position: 0, title: 'Session', threads: [],
         environmentId: 'env', cwd: '/workspace', createdByUserId: 'u-test' }],
     } satisfies ChatSpaceTreeDTO)
     const { setArchived } = renderThreadPane()
@@ -396,7 +396,7 @@ describe('ThreadPaneRenderer', () => {
     const user = userEvent.setup()
     await saveThreadDraftParts('u-test', THREAD, [createTextPart('unsent draft')], [])
     queryClient.setQueryData(chatSpaceKeys.tree('space'), {
-      treeVersion: '1', groups: [], sessions: [{ workspaceMode: 'EXISTING', id: SESSION, position: 0, title: 'My Session', threads: [],
+      groups: [], sessions: [{ workspaceMode: 'EXISTING', id: SESSION, position: 0, title: 'My Session', threads: [],
         environmentId: 'env-current', cwd: '/workspace', createdByUserId: 'u-test' }],
     } satisfies ChatSpaceTreeDTO)
     queryClient.setQueryData(queryKeys.threads.snapshot(CHILD_THREAD), {
@@ -451,7 +451,6 @@ describe('ThreadPaneRenderer', () => {
     let forkCallCount = 0
     const reqSpy = vi.spyOn(apiClient, 'request').mockImplementation((async (endpoint: string) => {
       if (endpoint === 'GET /api/chat-spaces/{spaceId}/tree') return {
-        treeVersion: '1',
         groups: [],
         sessions: [{
       workspaceMode: 'EXISTING',
@@ -470,7 +469,7 @@ describe('ThreadPaneRenderer', () => {
       if (endpoint === 'POST /api/chat-spaces/{spaceId}/forks') {
         forkCallCount += 1
         if (forkCallCount === 1) throw new Error('fork outcome unknown')
-        return { sessionId: 'fork-session', threadId: 'fork-thread', treeVersion: '2' }
+        return { sessionId: 'fork-session', threadId: 'fork-thread' }
       }
       return {}
     }) as unknown as typeof apiClient.request)
@@ -676,7 +675,7 @@ describe('ThreadPaneRenderer', () => {
       capabilities: [{ name: 'file', enabled: false }, { name: 'local-agent', enabled: false }],
     }
     queryClient.setQueryData(chatSpaceKeys.tree('space'), {
-      treeVersion: '1', groups: [], sessions: [{ workspaceMode: 'EXISTING', id: SESSION, position: 0, title: 'My Session',
+      groups: [], sessions: [{ workspaceMode: 'EXISTING', id: SESSION, position: 0, title: 'My Session',
         threads: [], environmentId: ownerEnvironment.id, cwd: '/workspace', createdByUserId: 'u-test' }],
     } satisfies ChatSpaceTreeDTO)
     vi.spyOn(apiClient, 'request').mockImplementation((async (endpoint: string) => {
@@ -716,7 +715,7 @@ describe('ThreadPaneRenderer', () => {
       status: 'READY', statusExpiresAt: null, capabilities: [],
     }
     queryClient.setQueryData(chatSpaceKeys.tree('space'), {
-      treeVersion: '1', groups: [], sessions: [{ workspaceMode: 'EXISTING', id: SESSION, position: 0, title: 'My Session',
+      groups: [], sessions: [{ workspaceMode: 'EXISTING', id: SESSION, position: 0, title: 'My Session',
         threads: [], environmentId: sharedEnvironment.id, cwd: '/workspace', createdByUserId: 'u-test' }],
     } satisfies ChatSpaceTreeDTO)
     vi.spyOn(apiClient, 'request').mockImplementation((async (endpoint: string) => {
@@ -963,7 +962,7 @@ describe('ThreadPaneRenderer', () => {
       launchArgs: [], sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0,
     }])
     queryClient.setQueryData(chatSpaceKeys.tree('space'), {
-      treeVersion: '1', groups: [], sessions: [{ workspaceMode: 'EXISTING', id: SESSION, position: 0, title: 'My Session', threads: [],
+      groups: [], sessions: [{ workspaceMode: 'EXISTING', id: SESSION, position: 0, title: 'My Session', threads: [],
         environmentId: 'env-current', cwd: '/workspace', createdByUserId: 'u-test' }],
     } satisfies ChatSpaceTreeDTO)
     const requestSpy = vi.spyOn(apiClient, 'request').mockImplementation((async (endpoint: string) => {
@@ -1246,7 +1245,7 @@ describe('ThreadPaneRenderer', () => {
     }
     let mergeState: { active: ChatSpaceMergeDTO | null; last: ChatSpaceMergeDTO | null } = { active: runningMerge, last: null }
     queryClient.setQueryData(chatSpaceKeys.tree('space'), {
-      treeVersion: '1', groups: [], sessions: [{
+      groups: [], sessions: [{
         id: SESSION, position: 0, title: 'Managed Session',
         threads: [{ id: THREAD, title: '主线 A', cwd: '/workspace/a' }, { id: OTHER_ROOT, title: '实验 B', cwd: '/workspace/b' }],
         workspaceMode: 'MANAGED' as const, environmentId: 'env', cwd: null, createdByUserId: 'u-test',
