@@ -39,7 +39,8 @@ class DirectoryOperationsTest {
           ChatSpaceTestIds.nextId(),
           ChatSpaceTestIds.nextId(),
           ChatSpaceTestIds.nextId(),
-          "/work", null);
+          "/work",
+          null);
   private final DirectoryOperations operations =
       new DirectoryOperations(directory, sessions, lookup, manager, json);
 

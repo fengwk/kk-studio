@@ -3010,7 +3010,15 @@ class ChatSpacePostgresIntegrationTest {
     ObjectMapper json = context.getBean(ObjectMapper.class);
     Execution execution =
         new Execution(
-            nextId(), member, session, session, root, space, environment, "/workspace/project", null);
+            nextId(),
+            member,
+            session,
+            session,
+            root,
+            space,
+            environment,
+            "/workspace/project",
+            null);
 
     Set<Long> seen = new HashSet<>();
     List<String> cursors = new ArrayList<>();
@@ -3307,7 +3315,8 @@ class ChatSpacePostgresIntegrationTest {
             liveRoot,
             space,
             env,
-            "/work", null);
+            "/work",
+            null);
     Long trash = ChatSpaceGroups.trash(jdbc, space);
     jdbc.sql("update chat_space_session set group_id = :trash where session_id = :session")
         .param("trash", trash)

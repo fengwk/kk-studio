@@ -401,7 +401,8 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
             thread,
             space,
             environment,
-            "/schedule-work", null);
+            "/schedule-work",
+            null);
     var remove = List.of(id, "--expect-version", "4");
     assertEquals(
         ExecutionErrorCode.EXECUTION_FORBIDDEN,

@@ -433,7 +433,8 @@ class ChatSpaceWorkspacesTest {
   void cliConfirmationBindsAllRootsAndIsSpentBeforeUnknownHostResult() {
     var json = new ObjectMapper();
     var operation = new WorkspaceRebuildOperation(service, json);
-    var execution = new Execution(executionId, ACTOR, SESSION, SESSION, THREAD, SPACE, ENV, CWD, null);
+    var execution =
+        new Execution(executionId, ACTOR, SESSION, SESSION, THREAD, SPACE, ENV, CWD, null);
     var active = activeInSpace(executionId, SPACE);
     when(runtime.findActiveExecution(executionId)).thenReturn(Optional.of(active.execution()));
     when(hostWorkspace.inspect(any())).thenReturn(new Status(CWD, null, "THREAD_BRANCH_MISSING"));
@@ -467,7 +468,8 @@ class ChatSpaceWorkspacesTest {
   @Test
   void executionScopeAllowsInternalSubagentsAndChecksRevocations() {
     Execution execution =
-        new Execution(ChatSpaceTestIds.nextId(), ACTOR, SESSION, SESSION, THREAD, SPACE, ENV, CWD, null);
+        new Execution(
+            ChatSpaceTestIds.nextId(), ACTOR, SESSION, SESSION, THREAD, SPACE, ENV, CWD, null);
     assertFalse(service.validExecutionScope(execution, null));
     assertFalse(service.validExecutionScope(execution, executionId));
 
