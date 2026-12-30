@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web.environment.ide;
 
+import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -7,9 +8,18 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import okhttp3.Response;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+import org.springframework.beans.factory.annotation.Autowired;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.ide.daemon.IdeCall;
+import fun.fengwk.kkstudio.ide.daemon.IdeCommandCaller;
+import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
+import fun.fengwk.kkstudio.ide.view.IdeViewService;
+import fun.fengwk.kkstudio.platform.daemon.DaemonConnectionIdentity;
+import fun.fengwk.kkstudio.platform.daemon.protocol.IdeAction;
+import fun.fengwk.kkstudio.platform.daemon.protocol.IdeCommand;
 import fun.fengwk.kkstudio.web.events.ClientWebSocketHandler;
 
 import java.nio.charset.StandardCharsets;
@@ -25,6 +35,8 @@ import java.util.UUID;
     named = IdeProductionChainSupport.CODE_SERVER_RELEASE_PROPERTY,
     matches = ".*")
 class IdeLeaseExpiryAcceptanceTest extends IdeProductionChainSupport {
+
+  @Autowired private IdeCommandTransport transport;
 
   /** 真正到期后，编辑器草稿应有本机备份，旧视图和 Cookie 均不可复用。 */
   @Test
@@ -61,6 +73,11 @@ class IdeLeaseExpiryAcceptanceTest extends IdeProductionChainSupport {
       JsonNode opened = openView(environmentId, viewId, browserSessionId, oldIdentity, firstClaim);
       long firstEpoch = Long.parseLong(opened.path("bindingEpoch").asText());
       String daemonInstance = opened.path("daemonInstanceId").asText();
+      var owner = transport.connectionIdentity(EnvironmentId.parse(environmentId)).orElseThrow();
+      assertTrue(owner.daemonInstanceId().equals(daemonInstance), "opening daemon changed");
+      var initial = currentSnapshot(environmentId);
+      assertEquals(firstEpoch, initial.find(viewId).orElseThrow().bindingEpoch());
+      var original = new OpenedView(owner, viewId, initial.revision());
 
       browserDriver = BrowserDriver.start(node, recordsDir());
       browserDriver.send(
@@ -89,9 +106,9 @@ class IdeLeaseExpiryAcceptanceTest extends IdeProductionChainSupport {
       // Simulate loss of the document's usage proof, but keep the actual workbench connected
       // until expiry so its extension host can provide a complete snapshot before it is stopped.
       oldEvents.registerUsage(browserSessionId, 2L, List.of(), relayIdentity.publicKey());
-      awaitViewReleased(environmentId, viewId, Duration.ofMinutes(11));
-      JsonNode backup =
-          JsonMapper.builder().build().readTree(Files.readString(daemon.ideRecoveryBackup(viewId)));
+      Path backupPath = daemon.ideRecoveryBackup(viewId);
+      awaitLeaseRelease(original, backupPath);
+      JsonNode backup = JsonMapper.builder().build().readTree(Files.readString(backupPath));
       assertTrue(backup.path("complete").asBoolean());
       assertEquals(Long.toString(firstEpoch), backup.path("bindingEpoch").asText());
       assertEquals(1, backup.path("documents").size());
@@ -121,6 +138,41 @@ class IdeLeaseExpiryAcceptanceTest extends IdeProductionChainSupport {
       browserDriver.proceed();
       browserDriver.await("done");
       browserDriver.finish();
+    }
+  }
+
+  private void awaitLeaseRelease(OpenedView original, Path backupPath) {
+    var caller = new IdeCommandCaller(transport, IdeViewService.DEFAULT_COMMAND_TIMEOUT);
+    var list = IdeCommand.newBuilder().setAction(IdeAction.LIST_VIEWS).build();
+    var environment = original.owner().environmentId();
+    // 周期快照可能刚好采到 CLOSING。备份只触发只读查询，不刷新业务缓存或代替释放证明。
+    await("lease reclaimed the original view")
+        .atMost(Duration.ofMinutes(11))
+        .pollDelay(Duration.ZERO)
+        .pollInterval(Duration.ofMillis(200))
+        .until(
+            () -> {
+              assertTrue(daemon.alive(), "daemon exited before lease reclamation");
+              if (!Files.isRegularFile(backupPath)) {
+                return false;
+              }
+              IdeCall call = caller.callConfirmed(environment, list);
+              return original.releasedBy(
+                  call, transport.connectionIdentity(environment).orElseThrow());
+            });
+  }
+
+  record OpenedView(DaemonConnectionIdentity owner, UUID viewId, long revision) {
+    boolean releasedBy(IdeCall call, DaemonConnectionIdentity current) {
+      assertTrue(
+          owner.equals(call.identity()) && owner.equals(current), "daemon generation changed");
+      var reply = call.reply();
+      assertTrue(reply.getOk(), "LIST_VIEWS failed");
+      assertFalse(reply.hasViewId(), "expected a list, not a view acknowledgement");
+      assertTrue(
+          reply.hasRevision() && reply.getRevision() > revision, "expected a newer snapshot");
+      return reply.getViewsList().stream()
+          .noneMatch(view -> viewId.toString().equals(view.getViewId()));
     }
   }
 }
