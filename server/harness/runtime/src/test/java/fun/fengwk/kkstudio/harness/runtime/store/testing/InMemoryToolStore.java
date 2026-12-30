@@ -164,20 +164,11 @@ final class InMemoryToolStore implements ToolStore {
     }
     Map<EnvironmentWaitGroupKey, EnvironmentWaitAccumulator> groups = new HashMap<>();
     for (ToolInvocation invocation : state.toolInvocations.values()) {
-      if (invocation.status() != ToolInvocationStatus.READY) {
-        continue;
-      }
       Work work = state.works.get(new WorkTarget(WorkTargetType.TOOL, invocation.id()));
-      if (work == null) {
+      if (!isEnvironmentWorkAvailable(invocation, work, now)) {
         continue;
       }
       EnvironmentId environmentId = work.requiredEnvironmentId();
-      if (environmentId == null || work.availableAt().isAfter(now)) {
-        continue;
-      }
-      if (work.leaseToken() != null && work.leaseUntil().isAfter(now)) {
-        continue;
-      }
       ThreadState thread = state.threads.get(invocation.threadId());
       if (thread == null) {
         throw new IllegalStateException(

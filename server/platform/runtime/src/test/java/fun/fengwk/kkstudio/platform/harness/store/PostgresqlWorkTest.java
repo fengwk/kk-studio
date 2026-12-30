@@ -5,6 +5,7 @@ import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedTurnBaseline;
 import static fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessStoreFixture.nextFixtureId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -110,11 +111,27 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
             .getFirst()
             .workFreshnessAt());
     forceWorkAvailable(new WorkTarget(WorkTargetType.TOOL, future));
-    expireLease(new WorkTarget(WorkTargetType.TOOL, leased));
     forceWorkAvailable(new WorkTarget(WorkTargetType.TOOL, leased));
+    var active =
+        store.transaction(tx -> tx.tools().listEnvironmentWaits(List.of(leased))).getFirst();
+    assertFalse(active.workAvailable());
+    assertEquals(
+        store
+            .transaction(tx -> tx.work().find(new WorkTarget(WorkTargetType.TOOL, leased)))
+            .orElseThrow()
+            .leaseUntil(),
+        active.workFreshnessAt());
+    assertEquals(
+        List.of(2), environmentWaits(null, null).stream().map(row -> row.waitingCount()).toList());
+    expireLease(new WorkTarget(WorkTargetType.TOOL, leased));
+    assertEquals(
+        List.of(3), environmentWaits(null, null).stream().map(row -> row.waitingCount()).toList());
+    var expired = store.transaction(tx -> tx.tools().listEnvironmentWaits(seeded.toolIds()));
+    assertEquals(
+        seeded.toolIds().stream().sorted().toList(),
+        expired.stream().map(row -> row.invocationId()).sorted().toList());
     assertTrue(
-        store.transaction(tx -> tx.tools().listEnvironmentWaits(seeded.toolIds())).stream()
-            .allMatch(row -> row.workAvailable() && row.workFreshnessAt() == null));
+        expired.stream().allMatch(row -> row.workAvailable() && row.workFreshnessAt() == null));
     assertEquals(
         List.of(),
         store.transaction(tx -> tx.tools().listEnvironmentWaits(List.of(nextFixtureId()))));

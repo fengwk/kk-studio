@@ -702,7 +702,8 @@ public final class StoreTestSupport {
             invocation.binding().environmentSupport(),
             invocation.binding().environmentId(),
             invocation.binding().environmentName(),
-            (invocation.binding().environmentId()) == null ? null : "/workspace");
+            invocation.binding().workdir(),
+            invocation.binding().externalSource());
     return new ToolInvocation(
         invocation.id(),
         invocation.threadId(),
@@ -718,7 +719,8 @@ public final class StoreTestSupport {
         invocation.error(),
         invocation.createdAt(),
         invocation.updatedAt(),
-        null);
+        invocation.inputReceipt(),
+        invocation.taskChildThreadId());
   }
 
   public static ExecutionSelection executionSelection() {

@@ -584,7 +584,7 @@ public abstract class HarnessStoreInvocationContract {
   }
 
   @Test
-  void modelResultEntryTypeAndUniquenessAreEnforced() {
+  void modelResultEntryTypesAreEnforced() {
     // 链 A：root -> turnStartA -> userA -> assistantA(call-1) -> toolResult(0, call-1)
     ModelRequestSpec requestSpec = succeededRequest();
     ProviderResponse response = assistantResponse("call-1");
@@ -704,44 +704,22 @@ public abstract class HarnessStoreInvocationContract {
         ModelInvocationStatus.CANCELLED,
         abortedEntryId,
         T3);
+  }
 
-    // resultEntryId 在所有 model invocation 之间全局唯一
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            inTransaction(
-                store,
-                tx -> {
-                  Long thread7 = tx.nextId();
-                  tx.threads()
-                      .insert(
-                          siblingRoot(
-                              thread7,
-                              baseline.sessionId(),
-                              baseline.turnStartEntryId(),
-                              "sibling-7"));
-                  builtin(store, tx)
-                      .insertModelInvocation(
-                          modelInvocation(
-                              TestIds.id(7),
-                              thread7,
-                              baseline.turnStartEntryId(),
-                              baseline.turnStartEntryId(),
-                              ModelInvocationStatus.READY,
-                              null,
-                              T4));
-                  builtin(store, tx).lockModelInvocation(TestIds.id(7));
-                  builtin(store, tx)
-                      .updateModelInvocation(
-                          modelInvocation(
-                              TestIds.id(7),
-                              thread7,
-                              baseline.turnStartEntryId(),
-                              baseline.turnStartEntryId(),
-                              ModelInvocationStatus.CANCELLED,
-                              assistantEntryId,
-                              T4));
-                }));
+  protected Long seedCancelledModelResult(Long modelId) {
+    TurnBaseline turn = seedTurnBaseline(store);
+    Long user =
+        insertChildEntry(store, turn.sessionId(), turn.turnStartEntryId(), userMessagePayload());
+    Long result = insertChildEntry(store, turn.sessionId(), user, assistantAbortedPayload());
+    insertTerminalModel(
+        modelId,
+        turn.threadId(),
+        turn.turnStartEntryId(),
+        turn.turnStartEntryId(),
+        ModelInvocationStatus.CANCELLED,
+        result,
+        T3);
+    return result;
   }
 
   @Test
@@ -2248,7 +2226,7 @@ public abstract class HarnessStoreInvocationContract {
                                     baseline.turnStartEntryId(),
                                     assistantEntryId,
                                     0,
-                                    "call-2",
+                                    "call-1",
                                     ToolInvocationStatus.READY,
                                     T3)))));
     // 重复的 id

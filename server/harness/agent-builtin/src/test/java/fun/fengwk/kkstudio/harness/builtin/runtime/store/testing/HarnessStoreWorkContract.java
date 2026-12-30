@@ -979,7 +979,7 @@ public abstract class HarnessStoreWorkContract {
 
   protected record SeededTools(Long threadId, Long modelId, List<Long> toolIds) {}
 
-  private List<PendingEnvironmentWait> environmentWaits(Instant afterCreatedAt, Long afterId) {
+  protected List<PendingEnvironmentWait> environmentWaits(Instant afterCreatedAt, Long afterId) {
     return store.transaction(
         tx -> tx.tools().listEnvironmentWaitCandidates(afterCreatedAt, afterId, 10));
   }
@@ -1149,6 +1149,10 @@ public abstract class HarnessStoreWorkContract {
     Long waiting = seeded.toolIds().get(0);
     Long future = seeded.toolIds().get(1);
     Long server = seeded.toolIds().get(2);
+    assertEquals(List.of(), environmentWaits(null, null));
+    assertEquals(
+        List.of(new EnvironmentToolWait(waiting, null, true, false, null)),
+        store.transaction(tx -> tx.tools().listEnvironmentWaits(List.of(waiting))));
     WorkTarget futureTarget = new WorkTarget(WorkTargetType.TOOL, future);
     requestWork(new WorkTarget(WorkTargetType.TOOL, waiting), WAITING_ENVIRONMENT);
     requestWork(futureTarget, WAITING_ENVIRONMENT);
