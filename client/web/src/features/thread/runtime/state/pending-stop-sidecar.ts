@@ -23,28 +23,30 @@ export function storePendingStop(
   userId: string,
   threadId: string,
   operation: PendingStopOperation,
-  storage: Storage = localStorage,
+  storage?: Storage,
 ): void {
   if (!nonBlank(userId) || !threadId || !validOperation(operation)) {
     return
   }
   try {
+    storage ??= localStorage
     storage.setItem(pendingStopStorageKey(userId, threadId), JSON.stringify(operation))
   } catch {
-    clearPendingStop(userId, threadId, storage)
+    if (storage) clearPendingStop(userId, threadId, storage)
   }
 }
 
 export function loadPendingStop(
   userId: string,
   threadId: string,
-  storage: Storage = localStorage,
+  storage?: Storage,
 ): PendingStopOperation | null {
   if (!nonBlank(userId) || !threadId) {
     return null
   }
   const key = pendingStopStorageKey(userId, threadId)
   try {
+    storage ??= localStorage
     const raw = storage.getItem(key)
     if (raw == null) {
       return null
@@ -56,11 +58,7 @@ export function loadPendingStop(
     }
     return { ...parsed }
   } catch {
-    try {
-      storage.removeItem(key)
-    } catch {
-      // localStorage 可能被浏览器策略整体禁用。
-    }
+    if (storage) clearPendingStop(userId, threadId, storage)
     return null
   }
 }
@@ -68,12 +66,13 @@ export function loadPendingStop(
 export function clearPendingStop(
   userId: string,
   threadId: string,
-  storage: Storage = localStorage,
+  storage?: Storage,
 ): void {
   if (!nonBlank(userId) || !threadId) {
     return
   }
   try {
+    storage ??= localStorage
     storage.removeItem(pendingStopStorageKey(userId, threadId))
   } catch {
     // localStorage 清理是 best-effort。

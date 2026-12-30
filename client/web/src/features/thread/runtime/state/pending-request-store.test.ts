@@ -112,10 +112,29 @@ describe('pending-request-store', () => {
       controlId: 'control-1', contents: pending.turnRequest.contents,
     })
 
-    const otherPending: BoundPendingMessage = { ...next, threadId: 'thread-other' }
+    const otherPending: BoundPendingMessage = {
+      ...next, threadId: 'thread-other',
+      turnRequest: { ...next.turnRequest, contents: [
+        { type: 'TEXT', text: ' ' },
+        { type: 'TEMP_ATTACHMENT', receiptId: '123' },
+        { type: 'ATTACHMENT', uploadId: '456', imageTier: null },
+        { type: 'RESOURCE', fileToken: '00000000-0000-0000-0000-000000000001', name: 'x', preview: '', imageTier: '720P' },
+      ] },
+    }
     await saveBoundPendingMessage(user, otherPending.threadId, otherPending)
 
+    const resource = { type: 'RESOURCE' as const, fileToken: '00000000-0000-0000-0000-000000000001', name: 'x' }
     const incompatibleRequests: unknown[] = [
+      { ...pending.turnRequest, contents: [...pending.turnRequest.contents, null] },
+      { ...pending.turnRequest, contents: [{ type: 'TEXT', text: 42 }] },
+      { controlId: '1', contents: [{ type: 'TEMP_ATTACHMENT', receiptId: '0' }] },
+      { controlId: '1', contents: [{ ...resource, preview: false }] },
+      { controlId: '1', contents: [{ ...resource, imageTier: 'bad' }] },
+      { controlId: '1', contents: [{ ...resource, fileToken: 'bad' }] },
+      { controlId: '1', contents: [{ type: 'UNKNOWN' }] },
+      { controlId: '1', contents: [{ type: 'ATTACHMENT', uploadId: 456 }] },
+      { controlId: '1', contents: [{ type: 'TEXT', text: 'x', extra: true }] },
+      { controlId: '1', contents: Array(1) },
       { turnId: 'control-legacy', contents: append.turnRequest.contents },
       { controlId: 'control-1', turnId: 'control-legacy', contents: append.turnRequest.contents },
       { controlId: 'control-1', contents: append.turnRequest.contents, agentId: 'agent-1' },
@@ -132,7 +151,7 @@ describe('pending-request-store', () => {
       expect(await loadBoundPendingMessage(user, targetThread)).toEqual({ pending: null, discardedInvalid: true })
       expect(await getRawPending(targetThread)).toBeUndefined()
       // 其他线程的有效 pending 与当前线程的独立草稿均不受影响。
-      expect((await loadBoundPendingMessage(user, otherPending.threadId)).pending?.idempotencyKey).toBe('second')
+      expect((await loadBoundPendingMessage(user, otherPending.threadId)).pending).toEqual({ ...otherPending, unknownOutcome: true })
       expect(await loadThreadDraft(user, targetThread)).toMatchObject({ parts, appliedStopRequestIds: [] })
 
       // 清理后用户可以显式发送一条全新消息。

@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { act, renderHook } from '@testing-library/react'
+import { useThreadDraftRecord } from '../thread-draft/useThreadDraftRecord'
+import { translate } from '@/shared/i18n'
 import { draftText } from '@/test-support/composer-fixtures'
 import { createMockIDBFactory, type MockIDBFactory } from '@/test-support/mock-idb'
 import {
@@ -286,16 +289,78 @@ describe('thread draft store', () => {
     expect(draftText((await readRecord(threadId)).parts)).toBe('cancelled\n\nnewer draft from another tab')
   })
 
-  it('lets two tabs apply the same receipt with their own pending edits without duplication or loss', async () => {
-    // 测试意图：两个标签页各自已有编辑并同时投递同一回执时，只有一个标签页完成合并，
-    // 另一个拿到同一份记录用于同步；最终记录既包含双方编辑，也只包含一份回填内容。
+  it('filters malformed resource metadata without changing valid draft parts', async () => {
+    const valid = createResourcePart(FILE_TOKEN, 'image', 'preview')
+    await saveThreadDraftParts(USER_A, threadId, [
+      valid,
+      { ...valid, partId: 'bad-preview', preview: 1 } as unknown as typeof valid,
+      { ...valid, partId: 'bad-tier', imageTier: 'bad' } as unknown as typeof valid,
+      createAttachmentPart('local', 'file'),
+    ], [])
+    expect((await readRecord(threadId)).parts).toEqual([valid])
+  })
+
+  it('protects unseen receipts across two editing tabs until delayed replay', async () => {
+    function openTab() {
+      const input = {
+        userId: USER_A, threadId, initialParts: [], stopReceipts: [],
+        boundThreadIdRef: { current: threadId }, bindingEpochRef: { current: 1 },
+        isStillBound: () => true, setActionError: vi.fn(),
+      }
+      return renderHook(() => useThreadDraftRecord(input)).result
+    }
+    const a = openTab()
+    const b = openTab()
+    const first = stopReceipt(threadId, 'one', [cancelledUserMessage(1, 'first')])
+    const second = stopReceipt(threadId, 'two', [cancelledUserMessage(2, 'second')])
+    await act(async () => {
+      a.current.setDraft([createTextPart('A')])
+      await a.current.applyStopReceipts([first], threadId, 1)
+      b.current.setDraft([createTextPart('B')])
+      await b.current.applyStopReceipts([second], threadId, 1)
+      await readRecord(threadId)
+    })
+    expect(draftText(a.current.draft)).toBe('first\n\nA')
+    expect(draftText(b.current.draft)).toBe('second\n\nB')
+    const conflict = translate('ai.runtime.action.draftWriteConflict')
+    expect(b.current.draftRestoreError).toBe(conflict)
+    const protectedRecord = await readRecord(threadId)
+    expect(draftText(protectedRecord.parts)).toBe('second\n\nfirst\n\nA')
+    expect(protectedRecord.appliedStopRequestIds).toEqual(['one', 'two'])
+
+    await act(async () => {
+      await b.current.applyStopReceipts([second], threadId, 1)
+    })
+    expect(b.current.draftRestoreError).toBe(conflict)
+    expect(draftText(b.current.draft)).toBe('second\n\nB')
+    expect(await readRecord(threadId)).toEqual(protectedRecord)
+
+    const child = stopReceipt(nextThreadId('child'), 'two', [])
+    await act(async () => {
+      await b.current.applyStopReceipts([child, child], threadId, 1)
+    })
+    expect(b.current.draftRestoreError).toBe(conflict)
+
+    await act(async () => {
+      await b.current.applyStopReceipts([first, second, first], threadId, 1)
+      await readRecord(threadId)
+    })
+    expect(draftText(b.current.draft)).toBe('first\n\nsecond\n\nB')
+    expect(b.current.draftRestoreError).toBeNull()
+    const saved = await readRecord(threadId)
+    expect(saved.appliedStopRequestIds).toEqual(['one', 'two'])
+    expect(draftText(saved.parts)).toBe('first\n\nsecond\n\nB')
+  })
+
+  it('deduplicates concurrent delivery of one receipt and permits a subsequent full save', async () => {
     await saveThreadDraftParts(USER_A, threadId, [createTextPart('tab A edit')], [])
 
     const [tabA, tabB] = await Promise.all([
       applyStopReceipt(USER_A, stopReceipt(threadId, 'stop-shared', [cancelledUserMessage(1, 'cancelled once')])),
       applyStopReceipt(USER_A, stopReceipt(threadId, 'stop-shared', [cancelledUserMessage(1, 'cancelled once')])),
     ])
-    // 两个标签页看到同一份记录：内容只回填一次。
+    expect(draftText(tabA.parts)).toBe('cancelled once\n\ntab A edit')
+    expect(tabB).toEqual(tabA)
     expect(occurrences(draftText(tabA.parts), 'cancelled once')).toBe(1)
     expect(occurrences(draftText(tabB.parts), 'cancelled once')).toBe(1)
 
