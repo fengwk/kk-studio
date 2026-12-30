@@ -41,7 +41,6 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /** {@link EditReviewPreflight}：只读预览准备、成功 Ask 构造以及各种 transport / 畸形 / 超大结果降级为 Deny。 */
@@ -281,7 +280,7 @@ class EditReviewPreflightTest {
               listener.onComplete(
                   new EnvironmentCapabilityResult(
                       request.call().id(),
-                      List.of(new TextResultContent("File not found on disk")),
+                      List.of(new TextResultContent("File not found on disk: before\0after")),
                       true,
                       "{}"));
               return new FakeHandle();
@@ -295,7 +294,7 @@ class EditReviewPreflightTest {
             "1080P");
     ToolGateway.Deny deny = assertInstanceOf(ToolGateway.Deny.class, result);
     assertEquals("EDIT_REVIEW_FAILED", deny.error().kind());
-    assertTrue(deny.error().message().contains("File not found on disk"));
+    assertTrue(deny.error().message().contains("File not found on disk: before�after"));
 
     // error 为 true 但没有 text content
     EnvironmentCapabilityTransport blankErrorTransport =
@@ -525,14 +524,9 @@ class EditReviewPreflightTest {
   }
 
   @Test
-  void interruptedThreadCancelsHandleAndRestoresFlag() {
+  void interruptedThreadTerminatesUnansweredPreviewAndRestoresFlag() {
     FakeHandle handle = new FakeHandle();
-    EnvironmentCapabilityTransport transport =
-        transport(
-            (envId, request, listener) -> {
-              // 不调用 listener，直接返回 handle；外部 thread 处于 interrupted 状态
-              return handle;
-            });
+    EnvironmentCapabilityTransport transport = transport((envId, request, listener) -> handle);
 
     Thread.currentThread().interrupt();
     try {
@@ -545,7 +539,8 @@ class EditReviewPreflightTest {
               "1080P");
       ToolGateway.Deny deny = assertInstanceOf(ToolGateway.Deny.class, result);
       assertEquals("EDIT_REVIEW_FAILED", deny.error().kind());
-      assertTrue(handle.cancelled.get());
+      assertTrue(handle.isCancelled());
+      assertEquals(List.of(EnvironmentCapabilityTerminationCause.CANCELLED), handle.terminations);
       assertTrue(Thread.currentThread().isInterrupted());
     } finally {
       // 清除中断标记，避免影响后续测试
@@ -574,7 +569,7 @@ class EditReviewPreflightTest {
     return new ToolEditReviewJsonCodec().encodeNode(review).toString();
   }
 
-  private static ToolInvocationRequest createRequest() {
+  static ToolInvocationRequest createRequest() {
     ToolContribution contribution =
         ToolGatewayTestSupport.defaultCatalog().findTool("edit").orElseThrow();
     String args =
@@ -659,7 +654,8 @@ class EditReviewPreflightTest {
   }
 
   private static final class FakeHandle implements EnvironmentCapabilityExecutionHandle {
-    final AtomicBoolean cancelled = new AtomicBoolean();
+    private final AtomicBoolean cancelled = new AtomicBoolean();
+    final List<EnvironmentCapabilityTerminationCause> terminations = new ArrayList<>();
 
     @Override
     public void cancel() {
@@ -673,7 +669,7 @@ class EditReviewPreflightTest {
 
     @Override
     public void terminate(EnvironmentCapabilityTerminationCause cause) {
-      Objects.requireNonNull(cause, "cause");
+      terminations.add(cause);
       cancel();
     }
 
