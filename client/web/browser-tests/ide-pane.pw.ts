@@ -590,10 +590,10 @@ test('opens independent IDE panes and browser tabs, then restores only the reloa
   expect(mock.preReads).toEqual([])
   expect(mock.closes).toEqual([])
 
-  // Model Chromium's Duplicate Tab by seeding only the two copied tab-local records.
-  const copied = await page.evaluate(({ paneKey, sessionKey }) => [
-    [paneKey, sessionStorage.getItem(paneKey)], [sessionKey, sessionStorage.getItem(sessionKey)],
-  ], { paneKey: `kk-studio:${TEST_DEPLOYMENT}:chat-space-panes:${JSON.stringify(['101', CHAT_SPACE_ID])}`, sessionKey: ideSessionStorageKey('101') })
+  // Only the IDE browser session is copied; pane bindings live in the workbench.
+  const copied = await page.evaluate(sessionKey => [
+    [sessionKey, sessionStorage.getItem(sessionKey)],
+  ], ideSessionStorageKey('101'))
   const duplicate = await context.newPage()
   await duplicate.addInitScript(records => {
     for (const [key, value] of records) if (key && value) sessionStorage.setItem(key, value)

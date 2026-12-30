@@ -1,4 +1,5 @@
 .chat-space-shell { display: flex; width: 100%; height: 100dvh; min-height: 0; overflow: hidden; }
+.chat-space-shell[hidden] { display: none; }
 .chat-space-sidebar, .chat-space-rail { background: var(--surface-overlay); border-inline-end: 1px solid var(--border); }
 .chat-space-sidebar { container: space-sidebar / inline-size; width: var(--sidebar-width); position: relative; display: flex; flex-direction: column; flex: none; min-height: 0; }
 .chat-space-sidebar[data-collapsed] { display: none; }

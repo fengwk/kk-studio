@@ -7,10 +7,9 @@ import { ApplicationEventProvider, useApplicationEvents } from '@/platform/app-e
 import { AccountContext } from '@/features/account/account-context'
 import { setLocale } from '@/shared/i18n'
 import { PaneLayout } from '@/features/chat-space/panes/PaneLayout'
-import { splitPane, closePane, swapPanes, paneIds, type PaneState } from '@/features/chat-space/panes/model'
-import { usePaneState } from '@/features/chat-space/panes/usePaneState'
+import { initialPaneState, splitPane, closePane, swapPanes, paneIds, type PaneState } from '@/features/chat-space/panes/model'
 import { bindPane, sameTarget } from '@/features/chat-space/pane-bindings'
-import { isPaneTarget, type PaneOpenTarget, type PaneTarget } from '@/features/chat-space/pane-target'
+import type { PaneOpenTarget, PaneTarget } from '@/features/chat-space/pane-target'
 import { IdeBrowserSessionProvider } from '@/features/environment/ide/IdeBrowserSessionProvider'
 import { useIdeWorkspace } from '@/features/environment/ide/ide-workspace-context'
 import { IdeWorkspaceProvider } from '@/features/environment/ide/IdeWorkspaceProvider'
@@ -25,7 +24,7 @@ const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false 
 
 function PaneHarness() {
   const { environments } = useIdeWorkspace()
-  const [state, setState] = usePaneState('101', CHAT_SPACE_ID, isPaneTarget)
+  const [state, setState] = useState(initialPaneState<PaneTarget>)
   const [fullscreen, setFullscreen] = useState(false)
   const [closing, setClosing] = useState(false)
   const [titles, setTitles] = useState<Readonly<Record<string, { key: string; title: string }>>>({})
@@ -118,7 +117,6 @@ function PaneHarness() {
               title: target?.kind === 'vscode' ? (titles[id]?.key === key ? titles[id].title : 'VS Code') : '新会话',
               connectionEnvironmentId: target?.kind === 'vscode' ? target.environmentId : undefined,
               content: target?.kind === 'vscode' ? <VsCodePaneRenderer
-                space={{} as never}
                 target={target}
                 active={id === state.focusedPaneId}
                 replace={next => transition(id, previous => bindPane(previous, id, next), next)}

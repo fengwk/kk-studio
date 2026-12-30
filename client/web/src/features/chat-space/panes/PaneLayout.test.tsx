@@ -1,11 +1,10 @@
 import { useState } from 'react'
-import { act, fireEvent, render, renderHook, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PaneLayout } from './PaneLayout'
 import type { PanePickerActions } from './PanePicker'
 import { initialPaneState, paneIds, splitPane, type PaneState } from './model'
-import { usePaneState } from './usePaneState'
 
 function setStageSize(width: number, height: number) {
   Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => width })
@@ -49,7 +48,7 @@ function Harness({
   )
 }
 
-describe('PaneLayout / PaneHeader / PanePicker / usePaneState', () => {
+describe('PaneLayout / PaneHeader / PanePicker', () => {
   afterEach(() => {
     setStageSize(1200, 800)
   })
@@ -219,31 +218,6 @@ describe('PaneLayout / PaneHeader / PanePicker / usePaneState', () => {
     expect(screen.getByRole('menu')).toBeInTheDocument()
     fireEvent.pointerDown(document.body)
     expect(screen.queryByRole('menu')).toBeNull()
-  })
-
-  it('usePaneState persists and resets across userId/spaceId changes and tolerates storage errors', () => {
-    const isText = (v: unknown): v is string => typeof v === 'string'
-    const { result, rerender } = renderHook(
-      ({ userId, spaceId }) => usePaneState<string>(userId, spaceId, isText),
-      { initialProps: { userId: 'u1', spaceId: 's1' } },
-    )
-    const firstId = result.current[0].focusedPaneId
-    act(() => {
-      result.current[1]((prev) => ({ ...prev, bindings: { [firstId]: 'hello' } }))
-    })
-    expect(sessionStorage.getItem('kk-studio:abc00000-0000-4000-8000-000000000001:chat-space-panes:["u1","s1"]')).toContain('hello')
-
-    // Switching space resets state to the new key
-    rerender({ userId: 'u1', spaceId: 's2' })
-    expect(result.current[0].bindings).toEqual({})
-
-    // Storage throwing does not break hook
-    const getSpy = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked') })
-    const setSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota') })
-    rerender({ userId: 'u2', spaceId: 's3' })
-    expect(result.current[0].bindings).toEqual({})
-    getSpy.mockRestore()
-    setSpy.mockRestore()
   })
 
   it('moves pane focus context on desktop mouse pointerMove while ignoring stationary pointerEnter and respecting guards', () => {

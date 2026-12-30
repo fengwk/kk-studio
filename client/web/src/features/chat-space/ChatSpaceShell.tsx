@@ -1,9 +1,9 @@
 import { scopedStorageKey } from '@/shared/deployment-scope'
 import { isCanonicalPositiveSigned64 } from '@/shared/lib/decimal'
-import { Activity, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Activity, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type RefObject, type ComponentType, type ReactNode } from 'react'
+import { type QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Folder, MessageCircle, PanelLeftOpen } from 'lucide-react'
-import { useNavigate } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import { ApiError, isConflictReason, isNotFoundError } from '@/shared/api/client'
 import type { ChatSpaceDTO, ChatSpaceTreeDTO } from '@/shared/api/generated/contracts'
 import { useI18n } from '@/shared/i18n'
@@ -39,7 +39,8 @@ const chatSpaceErrors = {
 
 export type ChatSpaceShellProps = {
   userId: string
-  space: ChatSpaceDTO
+  space?: ChatSpaceDTO
+  spaceClient?: (id: string) => QueryClient
   spaces: ChatSpaceDTO[]
   selectSpace: (id: string) => void
   goToSettings: () => void
@@ -57,11 +58,67 @@ export type ChatSpaceShellProps = {
   initialIdePane?: Parameters<typeof useChatSpacePanes>[0]['initialIdePane']
 }
 
-export function ChatSpaceShell(props: ChatSpaceShellProps) {
-  return <ScopedChatSpaceShell key={JSON.stringify([props.userId, props.space.id])} {...props} />
+type DirectoryProps = ChatSpaceShellProps & {
+  space: ChatSpaceDTO
+  selected: boolean
+  panes: ReturnType<typeof useChatSpacePanes>
+  drawer: boolean
+  setDrawer: (open: boolean) => void
+  narrowTrigger: RefObject<HTMLButtonElement | null>
+  focus: RefObject<(() => void) | null>
 }
 
-function ScopedChatSpaceShell(props: ChatSpaceShellProps) {
+export function ChatSpaceShell(props: ChatSpaceShellProps) {
+  return <AccountWorkbench key={props.userId} {...props} />
+}
+
+function AccountWorkbench(props: ChatSpaceShellProps) {
+  const { t } = useI18n()
+  const { space, spaces, wrapPanes, spaceClient } = props
+  const parent = useQueryClient()
+  const [notice, report] = useState<string>()
+  const [drawer, setDrawer] = useState(false)
+  const narrowTrigger = useRef<HTMLButtonElement>(null)
+  const focus = useRef<(() => void) | null>(null)
+  const panes = useChatSpacePanes({ ...props, report, focusTree: () => focus.current?.() })
+  const fullscreen = panes.layoutProps.fullscreen
+  useLayoutEffect(() => { setDrawer(false) }, [space?.id])
+  function closeDrawer() { setDrawer(false); narrowTrigger.current?.focus() }
+  return <div className="chat-space-shell" hidden={props.verifyingAccess} data-fullscreen={fullscreen || undefined} data-drawer={drawer || undefined}
+    onKeyDown={event => {
+      if (
+        event.key === 'Escape' &&
+        drawer &&
+        !event.defaultPrevented &&
+        event.target instanceof Node &&
+        event.currentTarget.contains(event.target)
+      ) {
+        event.stopPropagation()
+        closeDrawer()
+      }
+    }}>
+    {spaces.filter(item => item.id === space?.id || panes.boundSpaces.has(item.id)).map(item =>
+      <QueryClientProvider key={item.id} client={spaceClient?.(item.id) ?? parent}>
+        <ScopedChatSpaceShell {...props} space={item.id === space?.id ? space : item} selected={space?.id === item.id} panes={panes}
+          drawer={drawer} setDrawer={setDrawer} narrowTrigger={narrowTrigger} focus={focus} />
+      </QueryClientProvider>)}
+    <Activity mode={props.verifyingAccess ? 'hidden' : 'visible'}>
+      <main className="chat-space-main" inert={drawer || undefined}>
+        {wrapPanes(panes.render(space ? <div className="chat-space-mobile-bar">
+          <IconButton ref={narrowTrigger} className="chat-space-touch" label={t('chatSpace.expandSidebar')} onClick={() => setDrawer(true)}><PanelLeftOpen /></IconButton>
+        </div> : <>
+          {props.account(panes.hasUnsentContent)}
+          <Button onClick={props.openCreateSpace}>{t('chatSpace.newSpace')}</Button>
+          <Link className="btn-secondary" to="/settings/preferences">{t('chatSpace.settings')}</Link>
+        </>, !spaces.length && <StateBlock title={t('chatSpace.noSpace')} />), panes.removeView)}
+      </main>
+      {panes.confirmation}
+      {notice && <Dialog title={notice} onClose={() => report(undefined)}>{null}</Dialog>}
+    </Activity>
+  </div>
+}
+
+function ScopedChatSpaceShell(props: DirectoryProps) {
   const [edit, setEdit] = useState<ScheduleEdit>()
   const { t } = useI18n()
   const [denied, setDenied] = useState(false)
@@ -74,6 +131,7 @@ function ScopedChatSpaceShell(props: ChatSpaceShellProps) {
   const notFound = isNotFoundError(tree.error)
   useEffect(() => { if (notFound) reject() }, [notFound, reject])
   if (edit && (denied || notFound || props.space.archivedAt != null)) setEdit(undefined)
+  if (!props.selected) return null
   if (denied || notFound || !tree.data || realtime.snapshotRecoveryFailed) {
     const unavailable = denied || tree.isError
     const connectionMessage = !unavailable && connection.status === 'backoff'
@@ -115,10 +173,9 @@ function isNarrowViewport() {
     || window.innerWidth <= 640
 }
 
-function ChatSpaceBody({ edit, setEdit, userId, space, spaces, tree, realtime, selectSpace, goToSettings, renderers, account, status: Status, environments: Environments,
-  closeView, wrapPanes, link, initialIdePane, openCreateSpace, refreshSpaces, onAccessLost }: ChatSpaceShellProps & { edit?: ScheduleEdit; setEdit: (edit?: ScheduleEdit) => void; tree: ChatSpaceTreeDTO; realtime: ReturnType<typeof useChatSpaceRealtime> }) {
+function ChatSpaceBody({ edit, setEdit, userId, space, spaces, tree, realtime, selectSpace, goToSettings, account, status: Status, environments: Environments,
+  panes, drawer, setDrawer, narrowTrigger, focus, link, openCreateSpace, refreshSpaces, onAccessLost }: DirectoryProps & { edit?: ScheduleEdit; setEdit: (edit?: ScheduleEdit) => void; tree: ChatSpaceTreeDTO; realtime: ReturnType<typeof useChatSpaceRealtime> }) {
   const { t } = useI18n()
-  const query = useQueryClient()
   const navigate = useNavigate()
   const roots = useMemo(() => adaptChatSpaceTree(tree, t('chatSpace.session')), [t, tree])
   const index = useMemo(() => indexRows(roots), [roots])
@@ -128,7 +185,6 @@ function ChatSpaceBody({ edit, setEdit, userId, space, spaces, tree, realtime, s
   const [collapsed, setCollapsed] = useState(false)
   const [tab, setTab] = useState<SidebarTab>(edit ? 'schedules' : 'directory')
   useLayoutEffect(() => { if (tab !== 'schedules') setEdit(undefined) }, [setEdit, tab])
-  const [drawer, setDrawer] = useState(false)
   const [members, setMembers] = useState(false)
   const [selectedId, setSelectedId] = useState('')
   const [reveal, setReveal] = useState<{ id: string; token: number } | null>(null)
@@ -145,10 +201,6 @@ function ChatSpaceBody({ edit, setEdit, userId, space, spaces, tree, realtime, s
     : deleteRow.parentId !== deletion.row.parentId ? t('chatSpace.directoryItemMoved')
     : deleteRow.name !== deletion.row.name ? t('chatSpace.renameConflict', { name: deleteRow.name })
     : !sameDeleteContents(deletion.row, deleteRow) ? t('chatSpace.deleteContentsChanged') : undefined) : undefined
-  const sessionDeletionLocked = false
-  useEffect(() => {
-    if (sessionDeletionLocked) setDeletion(undefined)
-  }, [sessionDeletionLocked])
   const writable = space.archivedAt == null
   if (!writable && (treeCreation || sessionCreation || renaming || deletion)) {
     setTreeCreation(undefined)
@@ -156,7 +208,6 @@ function ChatSpaceBody({ edit, setEdit, userId, space, spaces, tree, realtime, s
     setRenaming(undefined)
     setDeletion(undefined)
   }
-  const narrowTrigger = useRef<HTMLButtonElement>(null)
   const drawerClose = useRef<HTMLButtonElement>(null)
   const restoreDrawerFocus = useRef(false)
   const drawerOpenedForTreeRef = useRef(false)
@@ -177,18 +228,9 @@ function ChatSpaceBody({ edit, setEdit, userId, space, spaces, tree, realtime, s
     }
     focusTreeSeqRef.current += 1
     setFocusTreeToken(focusTreeSeqRef.current)
-  }, [])
+  }, [setDrawer])
 
-  const panes = useChatSpacePanes({
-    userId,
-    space,
-    rows: index,
-    renderers,
-    closeView,
-    initialIdePane,
-    report,
-    focusTree,
-  })
+  useImperativeHandle(focus, () => focusTree, [focusTree])
   const fullscreen = panes.layoutProps.fullscreen
   const openPane = panes.open
   const focusedPaneId = panes.layoutProps.state.focusedPaneId
@@ -287,18 +329,19 @@ function ChatSpaceBody({ edit, setEdit, userId, space, spaces, tree, realtime, s
         narrowTrigger.current?.focus()
       }
     }
-  }, [drawer])
+  }, [drawer, narrowTrigger])
 
   const params = new URLSearchParams(link.search)
   const threadId = params.get('thread')
   useEffect(() => {
     if (!threadId) { consumed.current = ''; return }
+    if (!panes.ready) return
     if (consumed.current === link.search) return
     consumed.current = link.search
     if (isCanonicalPositiveSigned64(threadId) && index.get(threadId)?.kind === 'thread') openPane({ kind: 'thread', threadId })
     else report(t('chatSpace.unavailable'))
     link.consume()
-  }, [index, link, openPane, report, t, threadId])
+  }, [panes.ready, index, link, openPane, report, t, threadId])
 
   function closeDrawer() { restoreDrawerFocus.current = true; setDrawer(false) }
   const open: OpenTarget = (target, anchor, placement) => {
@@ -356,22 +399,9 @@ function ChatSpaceBody({ edit, setEdit, userId, space, spaces, tree, realtime, s
     })
   }
   function remove(row: TreeRow) {
-    if (row.kind === 'session' && isSessionMergeLocked(row.id)) return
     if (row.kind !== 'thread') setDeletion({ row })
   }
-  return <div className="chat-space-shell" data-fullscreen={fullscreen || undefined} data-drawer={drawer || undefined}
-    onKeyDown={event => {
-      if (
-        event.key === 'Escape' &&
-        drawer &&
-        !event.defaultPrevented &&
-        event.target instanceof Node &&
-        event.currentTarget.contains(event.target)
-      ) {
-        event.stopPropagation()
-        closeDrawer()
-      }
-    }}>
+  return <>
     <ChatSpaceSidebar fullscreen={fullscreen} collapsed={collapsed} onCollapsedChange={setCollapsed}
       tab={tab} onTabChange={setTab}
       storage={{ key, initialWidth: stored.width, expanded }}
@@ -385,21 +415,15 @@ function ChatSpaceBody({ edit, setEdit, userId, space, spaces, tree, realtime, s
           selectedId={selectedId} onSelect={handleTreeSelect}
           reveal={reveal} onRevealHandled={handleRevealHandled}
           focusRequest={focusTreeToken} onFocusRequestHandled={handleFocusTreeHandled}
-          rename={row => setRenaming(row)} remove={remove} removeDisabled={row => row.kind === 'session' && isSessionMergeLocked(row.id)} move={move} reportDrag={report} />,
+          rename={row => setRenaming(row)} remove={remove} move={move} reportDrag={report} />,
         status: <Status spaces={spaces} onOpenThread={openStatusThread} />,
         environments: <Environments writable={writable} spaceId={space.id} userId={userId} open={open} />,
         schedules: <SchedulesPanel initialEdit={edit} onEditChange={setEdit} writable={writable} spaceId={space.id} userId={userId} tree={tree} collapsed={collapsed} drawerOpen={drawer}
           onOpenThread={threadId => openStatusThread(space.id, threadId)} />,
       }}
       account={() => account(panes.hasUnsentContent)} goToSettings={goToSettings} />
-    <main className="chat-space-main" inert={drawer || undefined}>
-      {wrapPanes(panes.render(<div className="chat-space-mobile-bar">
-        <IconButton ref={narrowTrigger} className="chat-space-touch" label={t('chatSpace.expandSidebar')} onClick={() => setDrawer(true)}><PanelLeftOpen /></IconButton>
-      </div>), panes.removeView)}
-    </main>
     {members && refreshSpaces && <SpaceMembersDialog space={space} userId={userId} refreshSpaces={refreshSpaces}
       onLeft={() => onAccessLost?.()} close={() => setMembers(false)} />}
-    {panes.confirmation}
     {notice && <Dialog title={notice} onClose={() => report(undefined)}>{null}</Dialog>}
     {sessionCreation && <SessionCreationDialog spaceId={space.id} userId={userId} groupId={sessionCreation.groupId}
       onCancel={() => setSessionCreation(undefined)} onCreate={async (body: ChatSpaceSessionCreateDTO, key) => {
@@ -442,5 +466,5 @@ function ChatSpaceBody({ edit, setEdit, userId, space, spaces, tree, realtime, s
             .catch((error: Error) => setDeletion(current => current === pending ? { row: deleteRow, error: error.message } : current))
         },
       } : null} />
-  </div>
+  </>
 }
