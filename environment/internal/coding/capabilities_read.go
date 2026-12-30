@@ -57,7 +57,11 @@ func (p Provider) readCapability(ctx context.Context, call runtime.CapabilityCal
 	if !checked.IsDir() && !checked.Mode().IsRegular() {
 		return errorResult(call.InvocationID, rejectInput("path is not a regular file")), nil
 	}
-	file, err := os.OpenFile(args.Path, os.O_RDONLY|readOpenFlags, 0)
+	flags := readOpenFlags
+	if checked.IsDir() {
+		flags = readDirOpenFlags
+	}
+	file, err := os.OpenFile(args.Path, os.O_RDONLY|flags, 0)
 	if err != nil {
 		return errorResult(call.InvocationID, err), nil
 	}
