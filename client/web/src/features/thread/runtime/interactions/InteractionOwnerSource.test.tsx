@@ -30,15 +30,15 @@ function renderSource(item: InteractionDTO, openThread?: (threadId: string) => v
 
 describe('interaction owner source', () => {
   it('adds a subagent entry without exposing the child thread id', () => {
-    // 测试意图：子线程调用只展示原生按钮入口，不暴露 UUID 或旧归属按钮。
+    // 测试意图：子线程调用只展示原生按钮入口，不暴露线程号或旧归属按钮。
     setLocale('zh-CN')
     renderSource(childInvocation)
 
     const button = screen.getByRole('button', { name: '打开子 Agent' })
     expect(button).toHaveAttribute('title', '打开子 Agent')
     expect(button).toHaveAttribute('type', 'button')
-    expect(button).toHaveTextContent('子 Agent')
-    expect(button).not.toHaveTextContent('0f3c9a2e')
+    expect(button).toHaveTextContent(/^子 Agent$/)
+    expect(button).not.toHaveTextContent(childInvocation.threadId)
   })
 
   it('opens the subagent in the current pane when the pane owns thread navigation', () => {

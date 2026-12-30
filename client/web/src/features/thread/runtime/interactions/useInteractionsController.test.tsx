@@ -605,6 +605,7 @@ describe('useInteractionsController', () => {
     vi.spyOn(interactionService, 'listInteractions')
       .mockResolvedValueOnce(initialPage)
       .mockRejectedValueOnce(new Error('Network error on loadMore'))
+      .mockResolvedValueOnce(mockPage([mockItem2], null))
 
     const { result } = renderHook(() => useInteractionsController(null, 10), { wrapper })
     await waitFor(() => expect(result.current.isLoading).toBe(false))
@@ -617,6 +618,12 @@ describe('useInteractionsController', () => {
     expect(result.current.isError).toBe(true)
     expect(result.current.error?.message).toBe('Network error on loadMore')
     expect(result.current.isFetchingMore).toBe(false)
+    await act(async () => { await result.current.loadMore() })
+    expect(interactionService.listInteractions).toHaveBeenLastCalledWith(null, 'cursor-page-2', 10)
+    expect(result.current.items).toEqual([mockItem1, mockItem2])
+    expect(result.current.hasMore).toBe(false)
+    expect(result.current.isError).toBe(false)
+    expect(result.current.error).toBeNull()
   })
 
   it('reads back its own root list on resync and after a reconnect re-subscribe', async () => {

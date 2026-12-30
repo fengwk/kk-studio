@@ -125,20 +125,7 @@ export function QuestionnaireCard({
     )
   }
 
-  if (!questionnaire) {
-    return (
-      <QuestionnaireInvalidView
-        argumentsJson={argumentsJson}
-        onDecline={handleDecline}
-        disabled={locked}
-        error={draft.error}
-        nonRecoverable={readonly}
-        t={t}
-      />
-    )
-  }
-
-  const validAnswers = localQuestion
+  const validAnswers = !questionnaire ? null : localQuestion
     ? normalizeNativeAnswers(questionnaire, draft.questionDrafts)
     : normalizeAnswers(questionnaire, draft.questionDrafts)
   const canSubmit = validAnswers != null && !locked
@@ -198,7 +185,7 @@ export function QuestionnaireCard({
   }
 
   return (
-    <div className="interaction-questionnaire-card">
+    <div className={questionnaire ? 'interaction-questionnaire-card' : 'interaction-questionnaire-card is-invalid'}>
       {localQuestion?.answerStatus === 'PENDING' ? (
         <div className="interaction-questionnaire-status" role="status">{t('ai.interaction.localAnswerPending')}</div>
       ) : null}
@@ -208,7 +195,7 @@ export function QuestionnaireCard({
       {localQuestion?.answerStatus === 'REJECTED' ? (
         <div className="interaction-questionnaire-status" role="status">{t('ai.interaction.localAnswerRejected')}</div>
       ) : null}
-      <div className="interaction-questions-list">
+      {questionnaire ? <div className="interaction-questions-list">
         {questionnaire.questions.map((q, qIdx) => {
           const qDraft = draft.questionDrafts[qIdx] || {
             selectedLabels: [],
@@ -325,7 +312,7 @@ export function QuestionnaireCard({
             </div>
           )
         })}
-      </div>
+      </div> : <QuestionnaireInvalidView argumentsJson={argumentsJson} t={t} />}
 
       {draft.error ? (
         <QuestionnaireErrorBanner error={draft.error} nonRecoverable={readonly} />
@@ -335,6 +322,7 @@ export function QuestionnaireCard({
         {localReadOnly ? null : (
           <Button
             variant="secondary"
+            danger={!questionnaire}
             className="interaction-decline-btn"
             disabled={locked}
             onClick={handleDecline}
@@ -357,7 +345,7 @@ export function QuestionnaireCard({
               <RotateCw size={14} />
               <span>{t('ai.interaction.retry')}</span>
             </Button>
-          ) : (
+          ) : questionnaire ? (
             <Button
               className="interaction-submit-btn"
               disabled={!canSubmit}
@@ -365,7 +353,7 @@ export function QuestionnaireCard({
             >
               {submitting ? t('ai.interaction.submitting') : t('ai.interaction.submit')}
             </Button>
-          )}
+          ) : null}
         </div>
       </div>
     </div>

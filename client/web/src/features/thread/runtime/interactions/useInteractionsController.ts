@@ -161,6 +161,7 @@ export function useInteractionsController(
         return [...prev, ...newItems]
       })
       setNextCursor(nextPage.nextCursor || null)
+      setLoadMoreError(null)
     } catch (err) {
       if (generation === generationRef.current) {
         setLoadMoreError(err instanceof Error ? err : new Error(String(err)))

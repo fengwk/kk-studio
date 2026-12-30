@@ -1,5 +1,4 @@
 import { AlertCircle, Check, X } from 'lucide-react'
-import { Button } from '@/shared/ui/controls/Button'
 import { Code } from '@/shared/ui/data/Mono'
 import type { useI18n } from '@/shared/i18n'
 import type { AskUserQuestionnaire } from './questionnaire-types'
@@ -66,44 +65,22 @@ export function QuestionnaireCompletedView({
  */
 export function QuestionnaireInvalidView({
   argumentsJson,
-  onDecline,
-  disabled,
-  error,
-  nonRecoverable,
   t,
 }: {
   argumentsJson: string
-  onDecline: () => void
-  disabled: boolean
-  error?: string | null
-  nonRecoverable: boolean
   t: Translate
 }) {
   return (
-    <div className="interaction-questionnaire-card is-invalid">
+    <>
       <div className="interaction-error-banner" role="alert">
         <AlertCircle size={16} aria-hidden="true" />
         <span>{t('ai.interaction.questionnaireInvalid')}</span>
       </div>
-      {error ? (
-        <QuestionnaireErrorBanner error={error} nonRecoverable={nonRecoverable} />
-      ) : null}
       <details className="interaction-diagnostics">
         <summary>{t('ai.interaction.rawArguments')}</summary>
         <Code className="interaction-raw-pre">{argumentsJson}</Code>
       </details>
-      <div className="interaction-actions-bar">
-        <Button
-          variant="secondary"
-          danger
-          className="interaction-decline-btn"
-          disabled={disabled}
-          onClick={onDecline}
-        >
-          {t('ai.interaction.decline')}
-        </Button>
-      </div>
-    </div>
+    </>
   )
 }
 
