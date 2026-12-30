@@ -5,14 +5,21 @@ package native
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // The real re-exec path makes helperMain's launch, permit, exit, and cleanup branches observable.
@@ -109,7 +116,7 @@ func TestPOSIXHelper_RejectsInvalidPermitRecords(t *testing.T) {
 			} else if err := publishText(dir, permitFile, test.permit); err != nil {
 				t.Fatal(err)
 			}
-			cmd, ownerWriter := startPOSIXHelperForTest(t, dir)
+			cmd, ownerWriter := startPOSIXHelperForTest(t, dir, nil)
 			defer func() {
 				_ = ownerWriter.Close()
 				if cmd.Process != nil {
@@ -139,7 +146,7 @@ func TestPOSIXHelper_RejectsInvalidPermitRecords(t *testing.T) {
 	}
 }
 
-func startPOSIXHelperForTest(t *testing.T, dir string) (*exec.Cmd, *os.File) {
+func startPOSIXHelperForTest(t *testing.T, dir string, stdin *os.File) (*exec.Cmd, *os.File) {
 	t.Helper()
 	ownerReader, ownerWriter, err := os.Pipe()
 	if err != nil {
@@ -148,6 +155,7 @@ func startPOSIXHelperForTest(t *testing.T, dir string) (*exec.Cmd, *os.File) {
 	cmd := exec.Command(os.Args[0], "__native-helper", dir)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.ExtraFiles = []*os.File{ownerReader}
+	cmd.Stdin = stdin
 	if err := cmd.Start(); err != nil {
 		_ = ownerReader.Close()
 		_ = ownerWriter.Close()
@@ -233,6 +241,129 @@ func TestPOSIXHelper_OwnerDeathBeforePermitDoesNotRunCommand(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, exitFile)); !os.IsNotExist(err) {
 		t.Fatalf("command exit record exists without permit: %v", err)
+	}
+}
+
+func TestPOSIXDetachedCommandFixture(t *testing.T) {
+	args := flag.Args()
+	if len(args) != 2 || args[0] != "detached-command" {
+		return
+	}
+	if _, err := unix.Setsid(); err != nil {
+		t.Fatal(err)
+	}
+	signal.Ignore(syscall.SIGTERM)
+	if err := publishText(args[1], "ready", strconv.Itoa(os.Getpid())); err != nil {
+		t.Fatal(err)
+	}
+	// EOF releases this fixture on test failure even if owner cleanup is broken.
+	if _, err := io.Copy(io.Discard, os.Stdin); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPOSIXHelper_OwnerCloseStopsDetachedCommand(t *testing.T) {
+	dir := stateTestDir(t)
+	launch, err := json.Marshal(launchSpec{Cwd: dir, Args: []string{
+		os.Args[0], "-test.run=^TestPOSIXDetachedCommandFixture$", "-test.timeout=12s", "--", "detached-command", dir,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := publish(dir, launchFile, launch); err != nil {
+		t.Fatal(err)
+	}
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	defer writer.Close()
+	cmd, owner := startPOSIXHelperForTest(t, dir, reader)
+	_ = reader.Close()
+	done := make(chan struct{})
+	var waitErr error
+	go func() {
+		waitErr = cmd.Wait()
+		close(done)
+	}()
+	defer func() {
+		_ = owner.Close()
+		_ = writer.Close()
+		select {
+		case <-done:
+		case <-time.After(3 * time.Second):
+			_ = cmd.Process.Kill()
+			<-done
+		}
+	}()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	waitForPOSIXHelperScope(t, ctx, dir, cmd.Process.Pid)
+	if err := publishText(dir, permitFile, "true"); err != nil {
+		t.Fatal(err)
+	}
+	var pid int
+	for {
+		if ready, err := readState(dir, "ready"); err == nil {
+			pid, err = strconv.Atoi(string(ready))
+			if err != nil || pid <= 0 {
+				t.Fatalf("invalid fixture PID: %q", ready)
+			}
+			break
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal("detached command did not start")
+		case <-time.After(scopePollInterval):
+		}
+	}
+	if sid, err := unix.Getsid(pid); err != nil || sid != pid {
+		t.Fatalf("fixture session = %d, %v; want %d", sid, err, pid)
+	}
+
+	// An independent process must still accept input and exit normally after cleanup.
+	other := exec.CommandContext(ctx, "/bin/cat")
+	other.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	input, err := other.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer input.Close()
+	if err := other.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = other.Process.Kill(); _ = other.Wait() }()
+
+	if err := owner.Close(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-done:
+		if waitErr != nil {
+			t.Fatalf("helper exit after closing owner: %v", waitErr)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("helper did not exit after closing owner of detached command")
+	}
+	if _, err := io.WriteString(input, "alive\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := input.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := other.Wait(); err != nil {
+		t.Fatalf("unrelated process did not exit normally: %v", err)
+	}
+	if err := unix.Kill(pid, 0); !errors.Is(err, unix.ESRCH) {
+		t.Fatalf("detached command was not reaped: %v", err)
+	}
+	if exit, err := readExit(dir); err != nil || exit == nil || exit.Signal == nil || *exit.Signal != syscall.SIGKILL.String() {
+		t.Fatalf("command exit = %+v, %v; want SIGKILL", exit, err)
+	}
+	if cleanup, err := readCleanup(dir); err != nil || cleanup == nil || !*cleanup {
+		t.Fatalf("cleanup = %v, %v; want true", cleanup, err)
 	}
 }
 
