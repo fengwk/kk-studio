@@ -99,7 +99,7 @@ Daemon 不会在断连重连后重放 Studio 调用。只有提供幂等键并�
 | `mcp list [SERVER] [--all-parameters]` | 无主体列可用服务名称及说明（宿主服务和当前用户的 `user:` 服务）；传服务名才列其工具签名。`--all-parameters` 只可用一次且须指定服务，展开工具签名中默认折叠的可选参数（超过 2 个时折叠）。 |
 | `mcp call SERVER --tool TOOL [--FIELD VALUE ...]` | 用列表中的完整服务名和精确工具名。普通服务名调用宿主 MCP，`user:` 前缀调用当前用户在 Studio 的个人工具。`SERVER --tool TOOL` 三项顺序固定。 |
 | `mcp call SERVER --tool TOOL --args JSON` | 用一个 JSON 对象提供所有参数，可用 `--args -` 从 stdin 读取；不与键值参数混用。 |
-| `resource download resource://files/UUID` | 必须传完整原件链接；Studio 校验当前执行和有效读取凭据，文件须仍为活跃存储对象。该 UUID 是可分享的读取凭据，不是会话或文件业务 ID；不要将链接写入公开日志。单个文件最多 2 GiB，读取限时 3 分钟，还受受管 Temp 配额限制。成功原子发布到来源执行的 Temp，返回 `path`（宿主绝对路径）、`mediaType`、`sizeBytes`。 |
+| `resource download resource://files/UUID` | 必须传完整原件链接；Studio 校验当前执行和有效读取凭据，文件须仍为活跃存储对象。该 UUID 是可分享的读取凭据，不是会话或文件业务 ID；不要将链接写入公开日志。单个文件最多 2 GiB，读取限时 3 分钟，还受受管 Temp 配额限制。成功后原子发布到来源执行的 Temp。文本模式第一行是宿主绝对路径，第二行是媒体类型、两个空格、字节数和 ` bytes`。JSON 返回 `path`、`mediaType` 和整数 `sizeBytes`。 |
 
 键值还接受 `--key=value`；字段名不可重复，保留名或不能作为选项的字段用 `--args`。可根据工具 Schema 推断明确的标量类型，有歧义或需要字面 `@` 开头的值时用显式 JSON。`--key @path` 读取本机普通文件。宿主工具读取有界 UTF-8 文本；个人工具依 Schema 读取文本或通过签名 PUT 上传文件并改用该操作的原件引用（最多 32 文件，总量不超过 2 GiB）。文本读取和 stdin JSON 各有 1 MiB 上限，还须满足 IPC / 转发参数的更小限制。
 

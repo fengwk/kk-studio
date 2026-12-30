@@ -26,12 +26,16 @@ record RealExecutionCli(
 
   @FunctionalInterface
   interface Command {
-    CapabilityOutcome run(String... args) throws Exception;
+    CapabilityOutcome run(boolean jsonOutput, String... args) throws Exception;
   }
 
   /** Pass individual CLI arguments; the launcher supplies --json and shell quoting. */
   CapabilityOutcome run(String... args) throws Exception {
-    return command.run(args);
+    return command.run(true, args);
+  }
+
+  CapabilityOutcome text(String... args) throws Exception {
+    return command.run(false, args);
   }
 
   JsonNode ok(String... args) throws Exception {

@@ -23,7 +23,6 @@ import java.io.FilterInputStream;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.List;
-import java.util.Map;
 import java.util.function.BooleanSupplier;
 
 @Component
@@ -118,8 +117,13 @@ final class ExecutionResourceDownload implements ExecutionOperations.Operation {
                     size,
                     blob.getSha256(),
                     media);
+            // The bounded byte count is a JSON number, not a string-encoded Long identity.
             return ExecutionOperations.success(
-                json, Map.of("path", result.path(), "mediaType", media, "sizeBytes", size));
+                json,
+                json.createObjectNode()
+                    .put("path", result.path())
+                    .put("mediaType", media)
+                    .put("sizeBytes", size));
           });
     } catch (NoSuchKeyException missing) {
       return ExecutionOperations.forbidden();

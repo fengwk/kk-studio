@@ -126,7 +126,8 @@ final class RealResourceDownloadScenario {
       var result = parse(cli, checkedOutput(success.text(), token));
       assertEquals(MEDIA_TYPE, result.path("mediaType").asText());
       JsonNode size = result.path("sizeBytes");
-      assertEquals(Integer.toString(bytes.length), size.asText());
+      assertTrue(size.isIntegralNumber(), "sizeBytes must be a JSON integer for the CLI renderer");
+      assertEquals(bytes.length, size.longValue());
       Path file = Path.of(result.path("path").asText());
       Path tempRoot = cli.workdir().resolve(".kk-studio/temp");
       Path scopedRoot =
@@ -162,16 +163,26 @@ final class RealResourceDownloadScenario {
       assertFalse(
           refs.contains(cli.sessionId(), upload.blobId()), "download must not add a formal hold");
 
-      var publishedPaths = tempPaths(tempRoot);
       assertEquals(1L, receiptCount());
+      var plain = cli.text("resource", "download", uri);
+      assertFalse(plain.error(), "default resource download output failed");
+      var lines = checkedOutput(plain.text(), token).lines().toList();
+      assertEquals(2, lines.size());
+      Path second = Path.of(lines.getFirst());
+      assertEquals(scopedRoot, second.getParent().getParent());
+      assertEquals(FILENAME, second.getFileName().toString());
+      assertArrayEquals(bytes, Files.readAllBytes(second));
+      assertEquals(MEDIA_TYPE + "  " + bytes.length + " bytes", lines.getLast());
+      assertEquals(2L, receiptCount());
+      var publishedPaths = tempPaths(tempRoot);
       assertDenied(cli, UUID.randomUUID());
       transactions.executeWithoutResult(ignored -> refs.releaseRef(sourceSession, upload.blobId()));
       assertTrue(grants.resolve(token).isEmpty(), "last formal hold must revoke the file grant");
       assertDenied(cli, token);
-      assertEquals(1L, receiptCount(), "denied downloads must not register Temp receipts");
+      assertEquals(2L, receiptCount(), "denied downloads must not register Temp receipts");
       assertEquals(publishedPaths, tempPaths(tempRoot), "denied downloads must not alter Temp");
       assertArrayEquals(bytes, Files.readAllBytes(file));
-      assertTrue(size.isIntegralNumber(), "sizeBytes must be a JSON integer for the CLI renderer");
+      assertArrayEquals(bytes, Files.readAllBytes(second));
     }
   }
 

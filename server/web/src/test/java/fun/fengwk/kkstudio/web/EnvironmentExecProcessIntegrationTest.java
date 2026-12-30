@@ -1421,9 +1421,9 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
           seed.sessionId(),
           seed.threadId(),
           seed.controlId(),
-          args -> {
+          (jsonOutput, args) -> {
             String command =
-                "--json "
+                (jsonOutput ? "--json " : "")
                     + Arrays.stream(args)
                         .map(EnvironmentExecProcessIntegrationTest::shellQuote)
                         .collect(Collectors.joining(" "));
