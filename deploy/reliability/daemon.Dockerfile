@@ -11,11 +11,19 @@ FROM ${NODE_IMAGE} AS builder
 
 ARG TARGETARCH
 
+# Go archive SHA-256 values: https://go.dev/dl/?mode=json&include=all
 RUN set -eux; \
+    arch=$(dpkg --print-architecture); \
+    case "$arch" in \
+      amd64) sha256=7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840 ;; \
+      arm64) sha256=3392582988a273a87ab5043ee1b2c9c17a2c3c00580bf9326c47a2e0aaaeac92 ;; \
+      *) echo "ERROR: unsupported Go build architecture: $arch" >&2; exit 1 ;; \
+    esac; \
     apt-get update; \
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       ca-certificates curl git python3; \
-    curl -fsSL "https://go.dev/dl/go1.27.4.linux-$(dpkg --print-architecture).tar.gz" -o /tmp/go.tar.gz; \
+    curl -fsSL --proto '=https' "https://go.dev/dl/go1.27.4.linux-$arch.tar.gz" -o /tmp/go.tar.gz; \
+    echo "$sha256  /tmp/go.tar.gz" | sha256sum -c -; \
     tar -xzf /tmp/go.tar.gz -C /usr/local; \
     rm -f /tmp/go.tar.gz; \
     apt-get clean; \
@@ -66,17 +74,25 @@ RUN set -eux; \
 # npm 自带的依赖比 npm 自身发版更慢，其中数个包在官方镜像里仍是已知漏洞版本。这里只把有上游
 # 修复版本的包换成官方同主版本修复版（不引入私有补丁、不替换 npm 自身的解包逻辑）；没有上游修复
 # 的包保持原样，由 supply-chain 扫描如实暴露。
+# Hex SHA-512 values from dist.integrity at https://registry.npmjs.org/<package>/<version>.
 RUN set -eux; \
+    archives=$(mktemp -d); \
+    cd "$archives"; \
+    printf '%s\n' \
+      '628bd0debce168b308ac38cd0cc90d4b4d6d79af77aa11211b9c72f1febe47497e770dca8bee6c0a822823de368ae2d94c75a881692d830543854d3d88d12299  brace-expansion-5.0.12.tgz' \
+      '03591dabfb526f9423bcabc032022812f0c12202fba9aa953ff8e4bd2c1861167d884cef3e9a29c69db041fbb74ae6511eda47371327f05b346d2fa07f95e6c2  ip-address-10.7.3.tgz' \
+      'cd6a5d4d50f9e07e3c088c9b2f4ad6437ba4a5bf5ddb7c0cede1f946d7dd99e3fbd1c587363b5fa3b3f8bd95fee42a0370ee772783eee6e5e9ee535f8dce8344  undici-6.28.1.tgz' > SHA512SUMS; \
+    npm pack brace-expansion@5.0.12 --pack-destination "$archives"; \
+    npm pack ip-address@10.7.3 --pack-destination "$archives"; \
+    npm pack undici@6.28.1 --pack-destination "$archives"; \
+    sha512sum -c SHA512SUMS; \
     cd /usr/local/lib/node_modules/npm/node_modules; \
-    npm pack brace-expansion@5.0.12 --pack-destination /tmp; \
-    npm pack ip-address@10.7.3 --pack-destination /tmp; \
-    npm pack undici@6.28.1 --pack-destination /tmp; \
     rm -rf brace-expansion ip-address undici; \
     mkdir brace-expansion ip-address undici; \
-    tar -xzf /tmp/brace-expansion-5.0.12.tgz -C brace-expansion --strip-components=1; \
-    tar -xzf /tmp/ip-address-10.7.3.tgz -C ip-address --strip-components=1; \
-    tar -xzf /tmp/undici-6.28.1.tgz -C undici --strip-components=1; \
-    rm -f /tmp/*.tgz
+    tar -xzf "$archives/brace-expansion-5.0.12.tgz" -C brace-expansion --strip-components=1; \
+    tar -xzf "$archives/ip-address-10.7.3.tgz" -C ip-address --strip-components=1; \
+    tar -xzf "$archives/undici-6.28.1.tgz" -C undici --strip-components=1; \
+    rm -rf "$archives"
 
 RUN set -eux; \
     mkdir -p /npm-payload; \

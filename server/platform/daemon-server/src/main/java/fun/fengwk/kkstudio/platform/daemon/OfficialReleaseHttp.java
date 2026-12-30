@@ -44,15 +44,23 @@ public final class OfficialReleaseHttp {
   public Optional<byte[]> get(String url, int maxBytes) {
     try {
       HttpResponse<InputStream> response = follow(url, "GET");
-      if (response == null || response.statusCode() != 200) {
+      if (response == null) {
         return Optional.empty();
       }
-      try (InputStream body = response.body()) {
-        byte[] content = readBounded(body, maxBytes);
-        return content == null ? Optional.empty() : Optional.of(content);
-      }
+      return readResponse(response.statusCode(), response.body(), maxBytes);
     } catch (IOException error) {
       return Optional.empty();
+    }
+  }
+
+  static Optional<byte[]> readResponse(int status, InputStream body, int maxBytes)
+      throws IOException {
+    try (body) {
+      if (status != 200) {
+        return Optional.empty();
+      }
+      byte[] content = readBounded(body, maxBytes);
+      return content == null ? Optional.empty() : Optional.of(content);
     }
   }
 

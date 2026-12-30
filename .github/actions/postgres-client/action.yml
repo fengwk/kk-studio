@@ -7,10 +7,15 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
-        sudo install -d /usr/share/postgresql-common/pgdg
-        sudo curl --fail --silent --show-error --retry 3 \
-          -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
-          https://www.postgresql.org/media/keys/ACCC4CF8.asc
+        # SHA-256 of the identical armored key served by www.postgresql.org and
+        # https://apt.postgresql.org/pub/repos/apt/ACCC4CF8.asc (fingerprint B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8).
+        sha256=0144068502a1eddd2a0280ede10ef607d1ec592ce819940991203941564e8e76
+        key=$(mktemp)
+        trap 'rm -f "$key"' EXIT
+        curl --fail --silent --show-error --retry 3 \
+          -o "$key" https://www.postgresql.org/media/keys/ACCC4CF8.asc
+        printf '%s  %s\n' "$sha256" "$key" | sha256sum -c -
+        sudo install -D -m 0644 "$key" /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
         . /etc/os-release
         printf '%s\n' \
           'Types: deb' \
