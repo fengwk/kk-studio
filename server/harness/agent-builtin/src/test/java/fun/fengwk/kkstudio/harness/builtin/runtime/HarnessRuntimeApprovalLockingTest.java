@@ -66,7 +66,7 @@ class HarnessRuntimeApprovalLockingTest {
    * 的过期探针（updatedAt=T5） 被忽略，ToolProcessor 推进后的 RUNNING/T6 行原样返回。
    */
   @Test
-  void decidedReplayLocksModelThenToolAndReturnsTheLockedCurrentRow() {
+  void decidedReplayLocksThreadThenToolAndReturnsTheLockedCurrentRow() {
     HarnessRuntimeTestSupport.ToolBaseline baseline = seedToolBaseline(store);
     setWaitingApproval(store, baseline);
     runtime.decideTurnToolApproval(
@@ -101,13 +101,13 @@ class HarnessRuntimeApprovalLockingTest {
     HarnessRuntime lockedRuntime =
         HarnessRuntimeTestSupport.runtime(
             recordingProbeStore(
-                store, locks, Map.of("findToolInvocation", args -> Optional.of(staleProbe))),
+                store, locks, probeOverride(staleProbe, locks), () -> locks.add("threads.lock")),
             clock);
     ToolInvocation replay =
         lockedRuntime.decideTurnToolApproval(
             TurnControlCommands.approval(
                 lockedRuntime, allow(baseline.threadId(), baseline.toolId())));
-    assertEquals(List.of("tools.lock:" + baseline.toolId()), locks);
+    assertEquals(List.of("threads.lock", "tools.find", "tools.lock:" + baseline.toolId()), locks);
     // 返回锁定后的当前行，而不是未加锁读取的过期探针。
     assertEquals(ToolInvocationStatus.RUNNING, replay.status());
     assertEquals(T6, replay.updatedAt());
@@ -145,7 +145,10 @@ class HarnessRuntimeApprovalLockingTest {
     HarnessRuntime lockedRuntime =
         HarnessRuntimeTestSupport.runtime(
             recordingProbeStore(
-                store, locks, Map.of("findToolInvocation", args -> Optional.of(cancelledProbe))),
+                store,
+                locks,
+                probeOverride(cancelledProbe, locks),
+                () -> locks.add("threads.lock")),
             clock);
     ToolInvocation decided =
         lockedRuntime.decideTurnToolApproval(
@@ -153,7 +156,12 @@ class HarnessRuntimeApprovalLockingTest {
                 lockedRuntime, allow(baseline.threadId(), baseline.toolId())));
     assertEquals(ToolInvocationStatus.READY, decided.status());
     // siblings 统一锁定（callIndex 序），绝不对目标单独加锁。
-    assertTrue(locks.contains("tools.lockByAssistantEntry:" + baseline.assistantEntryId()));
+    assertEquals(
+        List.of(
+            "threads.lock",
+            "tools.find",
+            "tools.lockByAssistantEntry:" + baseline.assistantEntryId()),
+        locks);
     assertFalse(locks.contains("tools.lock:" + baseline.toolId()));
     ToolInvocation stored =
         store.transaction(tx -> tx.tools().find(baseline.toolId()).orElseThrow());
@@ -500,10 +508,21 @@ class HarnessRuntimeApprovalLockingTest {
     assertEquals(T6, thread.updatedAt());
   }
 
+  private static Map<String, Function<Object[], Object>> probeOverride(
+      ToolInvocation probe, List<String> calls) {
+    return Map.of(
+        "tools.find",
+        args -> {
+          assertEquals(probe.id(), args[0]);
+          calls.add("tools.find");
+          return Optional.of(probe);
+        });
+  }
+
   /**
    * Test-only delegating store proxy（与 snapshot ISE 测试同模式）：记录每次 lockModelInvocation /
-   * lockToolInvocation / lockToolInvocationsByAssistantEntryId 调用，并可选覆盖单个事务方法（例如伪造的
-   * findToolInvocation 行或返回 empty 的锁），从而证明控制面锁定当前行而不是信任未加锁探针。
+   * lockToolInvocation / lockToolInvocationsByAssistantEntryId 调用，并可选覆盖单个事务方法（例如伪造的 tools.find 行或返回
+   * empty 的锁），从而证明控制面锁定当前行而不是信任未加锁探针。
    */
   private static HarnessStore recordingProbeStore(
       InMemoryBuiltinHarnessStore delegate,

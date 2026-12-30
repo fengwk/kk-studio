@@ -50,6 +50,7 @@ import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 
 /** getThreadSnapshot：每个分类器上下文中事务内一致的投影。 */
@@ -236,32 +237,41 @@ class HarnessRuntimeSnapshotTest {
   @Test
   void concurrentSnapshotAndEnqueueStayConsistent() throws Exception {
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
+    ThreadSnapshot before = runtime.getThreadSnapshot(baseline.threadId());
+    ThreadSnapshot concurrent;
     ExecutorService pool = Executors.newFixedThreadPool(2);
     CyclicBarrier barrier = new CyclicBarrier(2);
     try {
       Future<ThreadSnapshot> snapshotFuture =
           pool.submit(
               () -> {
-                barrier.await();
+                barrier.await(10, TimeUnit.SECONDS);
                 return runtime.getThreadSnapshot(baseline.threadId());
               });
       Future<Long> enqueueFuture =
           pool.submit(
               () -> {
-                barrier.await();
+                barrier.await(10, TimeUnit.SECONDS);
                 return submitUserTurn(
                         runtime, baseline.threadId(), baseline.rootEntryId(), TestIds.key(1), "a")
                     .commandSequence();
               });
-      snapshotFuture.get();
-      assertEquals(1L, enqueueFuture.get().longValue());
+      concurrent = snapshotFuture.get(10, TimeUnit.SECONDS);
+      assertEquals(1L, enqueueFuture.get(10, TimeUnit.SECONDS).longValue());
     } finally {
       pool.shutdownNow();
     }
     // 终态快照必然看到已入队命令（InMemory monitor 串行化保证线性一致）。
     ThreadSnapshot finalSnapshot = runtime.getThreadSnapshot(baseline.threadId());
+    assertTrue(before.queuedCommands().isEmpty());
+    assertEquals(before.thread().version() + 1, finalSnapshot.thread().version());
     assertEquals(1, finalSnapshot.queuedCommands().size());
+    assertEquals(1L, finalSnapshot.queuedCommands().getFirst().sequence());
     assertEquals(key(1), finalSnapshot.queuedCommands().get(0).idempotencyKey());
+    ThreadSnapshot expected =
+        concurrent.thread().version() == before.thread().version() ? before : finalSnapshot;
+    assertEquals(expected.thread(), concurrent.thread());
+    assertEquals(expected.queuedCommands(), concurrent.queuedCommands());
   }
 
   /**

@@ -106,6 +106,7 @@ class HarnessRuntimeStopSubtreeTest {
 
     assertFalse(result.replayed());
     assertEquals(3, result.stoppedThreads().size());
+    assertEquals(1L, result.thread().version());
     assertEquals(ThreadExecutionControl.STOPPED, result.thread().executionControl());
     assertNotNull(targetReceipt(result).stopBoundaryEntryId());
 
@@ -496,15 +497,15 @@ class HarnessRuntimeStopSubtreeTest {
           return null;
         });
 
-    runtime.stopTurn(
-        TurnControlCommands.stop(
-            runtime,
-            new StopCommand(
-                root.threadId(),
-                TestIds.key(16),
-                store
-                    .transaction(tx -> tx.threads().find(root.threadId()).orElseThrow())
-                    .version())));
+    long before = version(root.threadId());
+    StopResult result =
+        runtime.stopTurn(
+            TurnControlCommands.stop(
+                runtime, new StopCommand(root.threadId(), TestIds.key(16), before)));
+    assertEquals(before + 2, result.thread().version());
+    assertEquals(1L, result.thread().inputThroughSequence());
+    assertEquals(
+        result.thread(), store.transaction(tx -> tx.threads().find(root.threadId()).orElseThrow()));
 
     // 通知命令保留为 APPLIED，且恰指向一条物化 NOTIFICATION Entry。
     ThreadCommand command =
@@ -514,6 +515,9 @@ class HarnessRuntimeStopSubtreeTest {
     List<Entry> notifications = notifications(root.threadId());
     assertEquals(1, notifications.size());
     assertEquals(command.appliedEntryId(), notifications.getFirst().id());
+    assertEquals(
+        targetReceipt(result).stopBoundaryEntryId(), notifications.getFirst().parentEntryId());
+    assertEquals(notifications.getFirst().id(), result.thread().headEntryId());
     NotificationPayload payload = (NotificationPayload) notifications.getFirst().payload();
     assertEquals(notificationId, payload.notificationId());
     assertEquals(sourceThreadId, payload.sourceThreadId());

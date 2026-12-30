@@ -318,22 +318,22 @@ class HarnessRuntimeApiRecordsTest {
             ThreadState.validateTransition(
                 thread,
                 new ThreadState(
-                    thread.id(),
-                    thread.sessionId(),
-                    thread.parentThreadId(),
-                    thread.headEntryId(),
-                    null,
-                    thread.name(),
-                    thread.id(),
-                    TestIds.id(99),
-                    ThreadKind.SUBAGENT,
-                    null,
-                    thread.executionControl(),
-                    0L,
-                    1,
-                    0,
-                    thread.createdAt(),
-                    T0.plusMillis(1))));
+                    bumped.id(),
+                    bumped.sessionId(),
+                    bumped.parentThreadId(),
+                    bumped.headEntryId(),
+                    bumped.creationRequestHash(),
+                    bumped.name(),
+                    bumped.rootThreadId(),
+                    bumped.yoloEnabledBy(),
+                    bumped.kind(),
+                    bumped.maxOutputTokens(),
+                    bumped.executionControl(),
+                    bumped.inputThroughSequence(),
+                    bumped.nextCommandSequence(),
+                    thread.version(),
+                    bumped.createdAt(),
+                    bumped.updatedAt())));
     assertEquals(thread.sessionId(), bumped.sessionId());
     assertEquals(thread.creationRequestHash(), bumped.creationRequestHash());
   }

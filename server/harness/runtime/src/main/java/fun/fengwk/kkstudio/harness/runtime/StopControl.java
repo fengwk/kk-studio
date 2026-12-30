@@ -56,12 +56,12 @@ import java.util.stream.Stream;
  * 特性本地的同步 Stop transaction。
  *
  * <p>这并非 Store use-case 方法，也不是通用 workflow。它承担 Stop 所需的唯一一次原子分支收尾：按被停止 Turn 的 ownerThreadId 做
- * Session 级精确 replay、Command 取消、Model/Tool 收敛、Entry append、Thread version 一次递增、子 Join 结算与父
+ * Session 级精确 replay、Command 取消、Model/Tool 收敛、Entry append、停止边界更新 Thread 时 version +1、子 Join 结算与父
  * 通知交付，以及最终的 Work fencing。
  *
  * <p>Stop 把目标 Thread 与完整父子后代一次性置为 {@link ThreadExecutionControl#STOPPED}，为每个受影响节点持久保存 {@link
  * StoppedThreadReceipt}。已持久保存的 stopRequestId 重放直接返回整批回执，不以当前树重算、不停止之后启动的新工作。被取消的人类输入写入回执；
- * 已排队的系统通知物化为历史并同步推进输入水位。
+ * 已排队的系统通知物化为历史并同步推进输入水位。若在停止边界后另行更新通知批次的 head 与水位，version 再 +1。
  *
  * <p>本类只编排锁序、canonical 阶段与 Join 结算：单节点收敛在 {@link StopNodeConverger}，Turn / 通知写入在 {@link
  * StopTurnWrites}，回执组装在 {@link StopReceipts}。
