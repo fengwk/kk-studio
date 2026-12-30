@@ -59,7 +59,7 @@ final class MediaScratchFiles {
                       error.getClass().getSimpleName());
                 }
               });
-    } catch (IOException error) {
+    } catch (IOException | UncheckedIOException error) {
       log.warn("failed to walk temp path {} type={}", path, error.getClass().getSimpleName());
     }
   }
