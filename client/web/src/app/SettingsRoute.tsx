@@ -1,11 +1,12 @@
 import {
-  ArrowLeft, Bot, Boxes, Cable, Cpu, Database, FolderSync, Globe, Info, Monitor, Network,
+  ArrowLeft, Bot, Server, Boxes, Cable, Cpu, Database, FolderSync, Globe, Info, Monitor, Network,
   Package, PanelsTopLeft, Plug, Settings2, ShieldCheck, SlidersHorizontal, Users, type LucideIcon,
 } from 'lucide-react'
 import { PageHeading } from '@/shared/ui/layout/PageHeading'
 import { version } from '../../package.json'
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router'
 import { CatalogPage } from '@/features/catalog/CatalogPage'
+import { McpPage } from '@/features/mcp/McpPage'
 import { EnvironmentsPage } from '@/features/environment/EnvironmentsPage'
 import { PluginsTab } from '@/features/extensions/PluginsTab'
 import { SkillsPage } from '@/features/skills/SkillsPage'
@@ -33,7 +34,7 @@ import './SettingsRoute.css'
 
 const sectionIcons: Readonly<Record<string, LucideIcon>> = {
   preferences: PanelsTopLeft, agents: Bot, models: Boxes, providers: Cable, environments: Monitor,
-  skills: Package, plugins: Plug, sync: FolderSync, general: Info, users: Users, aiRuntime: Cpu, tool: ShieldCheck,
+  skills: Package, mcp: Server, plugins: Plug, sync: FolderSync, general: Info, users: Users, aiRuntime: Cpu, tool: ShieldCheck,
   environment: SlidersHorizontal, backendNetwork: Globe, storageMedia: Database, mux: Network, advanced: Settings2,
 }
 
@@ -57,6 +58,7 @@ export function SettingsRoute({ reloadPage = () => window.location.reload() }: {
     { title: t('settings.groups.personal'), options: [
       ...catalogSections.map(value => ({ value, label: t(`settings.sections.${value}`) })),
       { value: 'skills', label: t('settings.sections.skills') },
+      { value: 'mcp', label: t('ai.environment.mcp.servers') },
       { value: 'environments', label: t('settings.sections.environments') },
       { value: 'plugins', label: t('settings.tabs.plugins') },
       { value: 'sync', label: t('settings.tabs.sync') },
@@ -79,7 +81,7 @@ export function SettingsRoute({ reloadPage = () => window.location.reload() }: {
   const category = t('settings.categories')
   const selected = serverSections.find((item) => item.key === section)
   const scope = catalogSections.find(value => value === section)
-  const hasResourceHeading = scope !== undefined || section === 'skills' || section === 'environments'
+  const hasResourceHeading = scope !== undefined || section === 'skills' || section === 'mcp' || section === 'environments'
   let content
   if (section === 'preferences') content = <div className="settings-section-stack">
     <PersonalSetupGuide />
@@ -88,6 +90,7 @@ export function SettingsRoute({ reloadPage = () => window.location.reload() }: {
   </div>
   else if (scope) content = <CatalogPage scope={scope}><OverlayHost /></CatalogPage>
   else if (section === 'skills') content = <SkillsPage />
+  else if (section === 'mcp') content = <McpPage />
   else if (section === 'environments') content = <EnvironmentsPage />
   else if (section === 'users') content = <UsersPage />
   else if (section === 'plugins') content = <PluginsTab />

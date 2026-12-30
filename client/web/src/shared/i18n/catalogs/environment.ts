@@ -397,7 +397,15 @@ export const environmentCatalog = {
   'ai.environment.mcp.includeToolsHelp': { 'en-US': 'Leave empty to allow all tools.', 'zh-CN': '留空表示全部工具。' },
   'ai.environment.mcp.excludeTools': { 'en-US': 'Blocked tools', 'zh-CN': '禁用工具' },
   'ai.environment.mcp.add': { 'en-US': 'Add MCP server', 'zh-CN': '添加 MCP 服务器' },
-  'ai.environment.mcp.serverLimit': { 'en-US': 'Up to {{max}} MCP servers are supported.', 'zh-CN': '最多支持 {{max}} 个 MCP 服务器。' },
+  'mcp.empty': { 'en-US': 'No MCP servers yet', 'zh-CN': '暂无 MCP 服务器' },
+  'mcp.emptyHint': { 'en-US': 'Add a server, then select it in your environments.', 'zh-CN': '添加服务器后，可在环境中勾选使用。' },
+  'mcp.edit': { 'en-US': 'Edit {{name}}', 'zh-CN': '编辑 {{name}}' },
+  'mcp.delete': { 'en-US': 'Delete {{name}}', 'zh-CN': '删除 {{name}}' },
+  'mcp.disabled': { 'en-US': 'Disabled', 'zh-CN': '已停用' },
+  'mcp.deleteHint': { 'en-US': 'This permanently removes the server and its saved credentials.', 'zh-CN': '服务器及其已保存的凭据将被永久删除。' },
+  'mcp.deleteConflict': { 'en-US': 'Check whether the server changed or is still selected in an environment.', 'zh-CN': '请检查服务器是否已更改，或仍被环境选用。' },
+  'mcp.saveConflict': { 'en-US': 'Check for a duplicate name or reopen the editor to load the latest version.', 'zh-CN': '请检查名称是否重复，或重新打开编辑器加载最新版本。' },
+  'mcp.invalidName': { 'en-US': 'Use 1–256 letters (A–Z, a–z), digits, dots, hyphens or underscores.', 'zh-CN': '请输入 1–256 个英文字母、数字、点、连字符或下划线。' },
   'ai.environment.mcp.invalidServers': { 'en-US': 'Check the highlighted MCP server fields.', 'zh-CN': '请检查标记的 MCP 服务器字段。' },
   'ai.environment.mcp.invalidUrl': { 'en-US': 'Enter a valid HTTP(S) URL up to 2048 characters without credentials, query or fragment.', 'zh-CN': '请输入不超过 2048 字符的有效 HTTP(S) URL，且不含凭据、查询参数或片段。' },
   'ai.environment.mcp.invalidSecrets': { 'en-US': 'Enter a unique name and a value for each credential.', 'zh-CN': '请为每个凭据填写名称和值，且名称不能重复。' },
@@ -414,7 +422,7 @@ export const environmentCatalog = {
   'ai.environment.mcp.notSet': { 'en-US': 'Not set', 'zh-CN': '未设置' },
   'ai.environment.mcp.value': { 'en-US': 'New secret value', 'zh-CN': '新凭据值' },
   'ai.environment.mcp.confirmTitle': { 'en-US': 'Save MCP changes?', 'zh-CN': '保存 MCP 更改？' },
-  'ai.environment.mcp.confirmDescription': { 'en-US': 'Saved credentials will be used with the new command or URL. Removed servers and credentials cannot be restored.', 'zh-CN': '修改后，已保存的凭据会用于新的命令或地址；删除的服务器和凭据无法恢复。' },
+  'ai.environment.mcp.confirmDescription': { 'en-US': 'All environments using this server will run the new configuration with the remaining credentials. Removed credentials cannot be restored.', 'zh-CN': '所有选用此服务器的环境都将使用新配置和保留的凭据。删除的凭据无法恢复。' },
   'ai.environment.config.title': {
     'en-US': 'Configuration',
     'zh-CN': '配置',
@@ -494,10 +502,6 @@ export const environmentCatalog = {
   'ai.environment.form.proxyHelp': {
     'en-US': 'Leave empty for a direct connection. Only an unauthenticated http://host:port proxy without path, query or fragment is accepted.',
     'zh-CN': '留空表示直连。仅支持无认证的 http://host:port 代理，不接受路径、查询参数或片段。',
-  },
-  'ai.environment.mcp.reviewRemovedKeys': {
-    'en-US': '{{server}} (removing the server or changing its type will remove {{count}} credential keys)',
-    'zh-CN': '{{server}}（删除服务器或更改类型将移除 {{count}} 个凭据键）',
   },
   'ai.environment.form.reviewConflict': {
     'en-US': 'I reviewed these conflicts and want to overwrite the latest values with my draft: {{fields}}',
