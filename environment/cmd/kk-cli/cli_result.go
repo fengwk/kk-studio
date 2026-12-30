@@ -124,8 +124,12 @@ func writeCLIError(w io.Writer, jsonMode bool, err error) {
 		} else {
 			fmt.Fprintln(w, "kk-cli:", executionText(failure.data))
 		}
-	case jsonMode && errors.As(err, &toolErr):
-		_ = printCompactJSON(w, toolErr.JSON())
+	case errors.As(err, &toolErr):
+		if jsonMode {
+			_ = printCompactJSON(w, toolErr.JSON())
+		} else {
+			fmt.Fprintf(w, "kk-cli: %s %s: %s\n", safeText(toolErr.Target), safeText(toolErr.Tool), safeText(toolErr.Issue))
+		}
 	case jsonMode:
 		code, outcome := errorStatus(err)
 		_ = printCompactJSON(w, errorJSON(code, outcome, err.Error(), ""))

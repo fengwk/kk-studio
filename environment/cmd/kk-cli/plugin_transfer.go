@@ -69,6 +69,9 @@ func pluginCallWithTransfers(ctx context.Context, identity executionipc.Identity
 		return nil, executionipc.ErrInvalidArguments
 	}
 	invokeArgs := append(append([]string(nil), coordinates...), args...)
+	if protocol.ValidateExecutionArguments(string(executionipc.MCPCall), invokeArgs) != nil {
+		return nil, executionipc.ErrInvalidArguments
+	}
 	if len(files) == 0 {
 		return forward(ctx, identity, executionipc.Request{Operation: executionipc.MCPCall, Args: invokeArgs})
 	}

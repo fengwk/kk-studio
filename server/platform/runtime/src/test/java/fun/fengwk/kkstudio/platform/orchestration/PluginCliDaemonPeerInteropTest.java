@@ -249,7 +249,8 @@ class PluginCliDaemonPeerInteropTest {
         new ExecutionOperations(
             ignored -> Optional.of(admittedExecution),
             List.of(
-                new PluginListOperation(catalog, pluginRegistry, environments, json), pluginCall));
+                new PluginListOperation(catalog, pluginRegistry, environments, null, json),
+                pluginCall));
     var leaseStore = new FakeLeaseStore();
     var server = environmentServer(calls, leaseStore);
     Path cli = buildGoArtifact("kk-cli", List.of("go", "build"));
@@ -300,7 +301,7 @@ class PluginCliDaemonPeerInteropTest {
                   + quote(cli.toString())
                   + " mcp call user:hidden-plugin --tool echo --args '{}'; hidden_status=$?; "
                   + quote(cli.toString())
-                  + " mcp call user:owned-plugin --tool fail --args '{}' > fail.json; fail_status=$?; "
+                  + " --json mcp call user:owned-plugin --tool fail --args '{}' 2> fail.json; fail_status=$?; "
                   + "printf '\\nPLUGIN_STATUS=%s,%s,%s,%s,%s\\n' \"$list_status\" \"$owner_status\" \"$verify_status\" \"$hidden_status\" \"$fail_status\"";
           var arguments =
               json.writeValueAsString(
@@ -334,14 +335,14 @@ class PluginCliDaemonPeerInteropTest {
           var result = listenerResult.completed.get();
           assertNotNull(result);
           String output = text(result);
-          assertTrue(output.contains("owned-plugin.echo"), output);
+          assertTrue(output.contains("echo("), output);
           assertTrue(output.contains("owner-plugin-result"), output);
           assertTrue(output.contains("user:hidden-plugin"), output);
           assertTrue(output.contains("plugin file verification failed"), output);
           assertTrue(output.contains("tool operation is unavailable"), output);
           assertTrue(output.contains("PLUGIN_STATUS=0,0,1,1,1"), output);
           assertEquals(
-              "{\"target\":\"owned-plugin\",\"tool\":\"fail\",\"issue\":\"sign in again\"}\n",
+              "{\"target\":\"user:owned-plugin\",\"tool\":\"fail\",\"issue\":\"sign in again\"}\n",
               Files.readString(workdir.resolve("fail.json")));
           Matcher tempPath =
               Pattern.compile("(/[^\\s\\\"']*plugin-download[^\\s\\\"']*)").matcher(output);

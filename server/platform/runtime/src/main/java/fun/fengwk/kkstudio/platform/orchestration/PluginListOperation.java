@@ -5,10 +5,12 @@ import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.schema.SchemaJsonCodec;
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.PluginTransfer;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
 import fun.fengwk.kkstudio.platform.environment.config.DaemonConfigCodec;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialUnavailableException;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
@@ -29,6 +31,7 @@ final class PluginListOperation implements ExecutionOperations.Operation {
   private final PluginCatalogRuntime runtime;
   private final PluginRegistry plugins;
   private final EnvironmentRepository environments;
+  private final EnvironmentRegistry connections;
   private final ObjectMapper json;
   private final SchemaJsonCodec schemas = new SchemaJsonCodec();
 
@@ -36,10 +39,12 @@ final class PluginListOperation implements ExecutionOperations.Operation {
       PluginCatalogRuntime runtime,
       PluginRegistry plugins,
       EnvironmentRepository environments,
+      EnvironmentRegistry connections,
       ObjectMapper json) {
     this.runtime = runtime;
     this.plugins = plugins;
     this.environments = environments;
+    this.connections = connections;
     this.json = json;
   }
 
@@ -78,7 +83,7 @@ final class PluginListOperation implements ExecutionOperations.Operation {
     if (environment == null || environment.getDeletedAt() != null) {
       return ExecutionOperations.forbidden();
     }
-    if (environment.getConfigJson() != null) {
+    if (hostEnabled(execution) && environment.getConfigJson() != null) {
       var config = DaemonConfigCodec.read(environment.getConfigJson());
       if (config.getMcpServers() != null) {
         config
@@ -108,9 +113,32 @@ final class PluginListOperation implements ExecutionOperations.Operation {
     return ExecutionOperations.success(json, Map.of("servers", services.values()));
   }
 
+  private boolean hostEnabled(Execution execution) {
+    return connections
+        .find(EnvironmentId.of(execution.environment()))
+        .filter(
+            connection ->
+                connection.isReady(null)
+                    && connection.enabledCapabilities() != null
+                    && connection.enabledCapabilities().contains("mcp"))
+        .isPresent();
+  }
+
   private ExecutionResult listTools(Execution execution, String server) {
     if (!server.startsWith(USER_PREFIX)) {
-      return ExecutionOperations.unavailable();
+      var environment = environments.getById(execution.environment());
+      if (environment == null
+          || environment.getDeletedAt() != null
+          || !hostEnabled(execution)
+          || environment.getConfigJson() == null) {
+        return ExecutionOperations.unavailable();
+      }
+      var servers = DaemonConfigCodec.read(environment.getConfigJson()).getMcpServers();
+      if (servers == null || !servers.containsKey(server) || !servers.get(server).isEnabled()) {
+        return ExecutionOperations.unavailable();
+      }
+      // Admission only: the daemon discovers and invokes the actual environment tools.
+      return ExecutionOperations.success(json, Map.of("server", server));
     }
     String id = server.substring(USER_PREFIX.length());
     try (var lease = runtime.acquire(execution.actor(), id)) {

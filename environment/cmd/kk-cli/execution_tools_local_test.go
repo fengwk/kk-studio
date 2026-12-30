@@ -61,7 +61,7 @@ stream_epoch=$(printf '%%s' "$command" | sed -n 's/.*"streamEpoch":"\([^"]*\)".*
 if [ -z "$stream_epoch" ]; then exit 31; fi
 printf '{"type":"session","streamEpoch":"%%s","seq":1,"nativeSessionId":"shell-fixture"}\n' "$stream_epoch"
 cd %q
-%q mcp call workspace.large > %q
+%q mcp call workspace --tool large > %q
 if %q lsp goto-definition main.go --line 1 2> %q; then exit 32; fi
 touch %q
 while [ ! -f %q ]; do sleep 0.02; done
@@ -90,14 +90,14 @@ printf '{"type":"ended","streamEpoch":"%%s","seq":2,"outcome":{"kind":"completed
 	defer unblockMCP()
 
 	const environmentID = 123
-	const environmentIDText = "123"
+	const deployment = "00000000-0000-4000-8000-000000000005"
 	const executionID int64 = 9007199254740993
 	const controlID int64 = 9007199254740994
-	storage, err := temp.Open(cardDir, environmentIDText)
+	storage, err := temp.Open(cardDir, deployment, environmentID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	initial, err := config.LoadCardConfig(cardDir, t.TempDir(), environmentIDText, "https://studio.example", "studio-test-key")
+	initial, err := config.LoadCardConfig(cardDir, t.TempDir(), environmentID, deployment, "https://studio.example", "studio-test-key")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,7 +251,7 @@ printf '{"type":"ended","streamEpoch":"%%s","seq":2,"outcome":{"kind":"completed
 		t.Fatal(err)
 	}
 	resultPath := strings.TrimSpace(string(stdout))
-	root := filepath.Join(frozenCWD, ".kk-studio", "temp", environmentID)
+	root := filepath.Join(frozenCWD, ".kk-studio", "temp", deployment, "123")
 	if relative, err := filepath.Rel(root, resultPath); !filepath.IsAbs(resultPath) || err != nil || !filepath.IsLocal(relative) || len(strings.Split(relative, string(os.PathSeparator))) != 2 {
 		t.Fatalf("materialized MCP result path = %q, want absolute path in entry under %q", resultPath, root)
 	}
@@ -365,7 +365,14 @@ func (c *localCwdRuntimeConnection) CapabilityEnabled(string) bool { return true
 func (c *localCwdRuntimeConnection) SendManagement(context.Context, *protocol.Envelope) error {
 	return nil
 }
-func (c *localCwdRuntimeConnection) SendBusiness(context.Context, *protocol.Envelope) error {
+func (c *localCwdRuntimeConnection) SendBusiness(ctx context.Context, message *protocol.Envelope) error {
+	if call := message.GetExecutionCall(); call != nil && call.GetOperation() == "mcp.list" && len(call.Args) == 1 && call.Args[0] == "workspace" {
+		select {
+		case c.in <- &protocol.Envelope{MessageType: protocol.MessageType_EXECUTION_RESULT, EnvironmentId: message.EnvironmentId, InvocationId: message.InvocationId, Payload: &protocol.Envelope_ExecutionResult{ExecutionResult: &protocol.ExecutionResult{Outcome: &protocol.ExecutionResult_ResultJson{ResultJson: `{"server":"workspace"}`}}}}:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 	return nil
 }
 func (c *localCwdRuntimeConnection) Send(context.Context, *protocol.Envelope) error { return nil }

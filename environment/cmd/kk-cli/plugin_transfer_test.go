@@ -41,7 +41,7 @@ func TestPluginCallUploadsNonStringFileAndOmitsLocalPath(t *testing.T) {
 	}
 	networks := newNetworkRuntimeStore(transport.NewNetworkRuntime(policy))
 	defer networks.close()
-	identity := executionipc.Identity{ExecutionID: "00000000-0000-4000-8000-000000000002", ControlID: "00000000-0000-4000-8000-000000000003"}
+	identity := executionipc.Identity{ExecutionID: 18, ControlID: 19}
 	var phases []protocol.PluginTransferPhase
 	var operationIDs []string
 	forward := func(_ context.Context, _ executionipc.Identity, request executionipc.Request) (json.RawMessage, error) {
@@ -237,7 +237,7 @@ func TestPluginDownloadRejectsCorruptBytesWithoutPublishing(t *testing.T) {
 	networks := newNetworkRuntimeStore(transport.NewNetworkRuntime(policy))
 	defer networks.close()
 	dir := t.TempDir()
-	manager, err := temp.Open(dir, "00000000-0000-4000-8000-000000000005")
+	manager, err := temp.Open(dir, "00000000-0000-4000-8000-000000000005", 123)
 	if err != nil {
 		t.Fatal(err)
 	}

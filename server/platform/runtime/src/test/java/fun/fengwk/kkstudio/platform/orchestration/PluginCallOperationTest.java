@@ -273,7 +273,8 @@ class PluginCallOperationTest {
     when(tool.definition()).thenReturn(new PluginTool.Definition("read", "Read", schema()));
 
     var result =
-        new PluginListOperation(runtime, registry("other.plugin", "chosen.plugin"), null, json)
+        new PluginListOperation(
+                runtime, registry("other.plugin", "chosen.plugin"), null, null, json)
             .execute(execution(), List.of("user:chosen.plugin"));
 
     assertTrue(result.getResultJson().contains("chosen.plugin"));

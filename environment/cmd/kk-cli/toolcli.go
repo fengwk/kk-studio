@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -15,19 +14,12 @@ import (
 	"github.com/fengwk/kk-studio/environment/internal/toolcli"
 )
 
-func runToolCommand(ctx context.Context, group, action string, op executionipc.Operation, operands []string, out io.Writer) error {
-	if group != "mcp" {
-		return toolError(group, action, "use kk-cli mcp list or call")
-	}
-	return runMCPCommand(ctx, op, operands, out, false)
-}
-
 func personalMCP(server string) bool { return strings.HasPrefix(server, "user:") }
 
 // routeMCP is called by the execution dispatcher after local execution admission.
 func routeMCP(ctx context.Context, identity executionipc.Identity, request executionipc.Request,
 	forward executionipc.Handler, transfer pluginCallForward, networks *networkRuntimeStore,
-	host func(context.Context, executionipc.Request) (json.RawMessage, error),
+	host func(context.Context, executionipc.Request, func(context.Context) error) (json.RawMessage, error),
 ) (json.RawMessage, error) {
 	switch request.Operation {
 	case executionipc.MCPList:
@@ -50,7 +42,23 @@ func routeMCP(ctx context.Context, identity executionipc.Identity, request execu
 	default:
 		return nil, executionipc.ErrUnavailable
 	}
-	return host(ctx, request)
+	authorize := func(ctx context.Context) error {
+		if forward == nil {
+			return executionipc.ErrUnavailable
+		}
+		result, err := forward(ctx, identity, executionipc.Request{Operation: executionipc.MCPList, Args: request.Args[:1]})
+		if err != nil {
+			return err
+		}
+		var admission struct {
+			Server string `json:"server"`
+		}
+		if json.Unmarshal(result, &admission) != nil || admission.Server != request.Args[0] {
+			return executionipc.ErrForbidden
+		}
+		return nil
+	}
+	return host(ctx, request, authorize)
 }
 
 func runMCPCommand(ctx context.Context, op executionipc.Operation, operands []string, out io.Writer, jsonOutput bool) error {
@@ -100,7 +108,7 @@ func runToolList(ctx context.Context, group string, op executionipc.Operation, o
 		return toolError(target, "list", "invalid tool list response")
 	}
 	if jsonOutput {
-		rendered = string(result)
+		return printCompactJSON(out, result)
 	}
 	_, err = fmt.Fprintln(out, rendered)
 	return err
@@ -130,42 +138,13 @@ func runToolCall(ctx context.Context, group string, op executionipc.Operation, o
 		return toolError(target, name, "invalid tool call response")
 	}
 	if jsonOutput {
-		rendered = string(result)
+		return printCompactJSON(out, result)
 	}
 	_, err = fmt.Fprintln(out, rendered)
 	return err
 }
 
 func normalizeMCPParameters(args []string, stdin io.Reader, personal bool) ([]string, map[string]string, error) {
-	if len(args) > 0 && args[0] == "--args" {
-		normalized, err := toolcli.NormalizeArguments(args, stdin, nil)
-		if err != nil {
-			return nil, nil, err
-		}
-		var object map[string]any
-		if err := jsonv2.Unmarshal([]byte(normalized[1]), &object); err != nil || object == nil {
-			return nil, nil, errors.New("--args requires a JSON object without duplicate keys")
-		}
-		return normalized, nil, nil
-	}
-	seen := make(map[string]bool)
-	for i := 0; i < len(args); i++ {
-		key, value, inline := strings.Cut(args[i], "=")
-		if !strings.HasPrefix(key, "--") || len(key) == 2 || key == "--args" || key == "--tool" || seen[key] {
-			return nil, nil, errors.New("invalid or duplicate tool argument flag")
-		}
-		seen[key] = true
-		if !inline {
-			if i+1 == len(args) || strings.HasPrefix(args[i+1], "--") {
-				return nil, nil, errors.New("tool argument flag requires a value")
-			}
-			i++
-			value = args[i]
-		}
-		if value == "@" {
-			return nil, nil, errors.New("file argument requires a path")
-		}
-	}
 	var normalized []string
 	var files map[string]string
 	var err error
@@ -176,6 +155,9 @@ func normalizeMCPParameters(args []string, stdin io.Reader, personal bool) ([]st
 	}
 	if err != nil {
 		return nil, nil, err
+	}
+	if len(normalized) > 0 && normalized[0] == "--args" {
+		return normalized, nil, nil
 	}
 	params := make([]string, 0, len(normalized)*2)
 	for _, entry := range normalized {
@@ -192,14 +174,8 @@ func renderMCPList(result json.RawMessage, filter []string, allParameters bool) 
 			Name        string
 			Description string
 		} `json:"servers"`
-		Server string `json:"server"`
-		Tools  []struct {
-			Target         string          `json:"target"`
-			Name           string          `json:"name"`
-			Description    string          `json:"description"`
-			InputSchema    json.RawMessage `json:"inputSchema"`
-			FileParameters []string        `json:"fileParameters"`
-		} `json:"tools"`
+		Server string            `json:"server"`
+		Tools  []json.RawMessage `json:"tools"`
 	}
 	if err := json.Unmarshal(result, &wire); err != nil {
 		return "", err
@@ -229,18 +205,7 @@ func renderMCPList(result json.RawMessage, filter []string, allParameters bool) 
 	if len(wire.Tools) == 0 {
 		return "No MCP tools available.", nil
 	}
-	for i := range wire.Tools {
-		tool := &wire.Tools[i]
-		tool.Target = wire.Server
-		if len(tool.FileParameters) > 0 {
-			tool.Description += "\n  File inputs: --" + strings.Join(tool.FileParameters, " @path, --") + " @path"
-		}
-	}
-	adapted, err := json.Marshal(wire)
-	if err != nil {
-		return "", err
-	}
-	rendered, err := toolcli.RenderList(adapted, allParameters)
+	rendered, err := toolcli.RenderList(result, allParameters)
 	return rendered + "\n\nCall: kk-cli mcp call " + wire.Server + " --tool TOOL [--FIELD VALUE ...]", err
 }
 
@@ -254,7 +219,11 @@ func readToolArgumentFile(path string) ([]byte, error) {
 }
 
 func toolError(target, name, issue string) error {
-	return &toolcli.CLIError{Target: target, Tool: name, Issue: issue}
+	failure := &toolcli.CLIError{Target: target, Tool: name, Issue: issue}
+	if issue == toolcli.ToolResultUnknown {
+		failure.Outcome = "UNKNOWN"
+	}
+	return failure
 }
 
 func ipcToolError(target, name string, isCall bool, err error) error {

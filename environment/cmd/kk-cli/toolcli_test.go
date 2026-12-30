@@ -14,7 +14,7 @@ import (
 )
 
 func TestMCPRouteKeepsSourcesAndDottedCoordinatesSeparate(t *testing.T) {
-	identity := executionipc.Identity{ExecutionID: "admitted"}
+	identity := executionipc.Identity{ExecutionID: 18}
 	var studio, local int
 	forward := func(_ context.Context, got executionipc.Identity, request executionipc.Request) (json.RawMessage, error) {
 		studio++
@@ -26,7 +26,7 @@ func TestMCPRouteKeepsSourcesAndDottedCoordinatesSeparate(t *testing.T) {
 		}
 		return nil, executionipc.ErrUnavailable
 	}
-	host := func(_ context.Context, request executionipc.Request) (json.RawMessage, error) {
+	host := func(_ context.Context, request executionipc.Request, _ func(context.Context) error) (json.RawMessage, error) {
 		local++
 		if !reflect.DeepEqual(request.Args, []string{"a.b", "--tool", "c"}) {
 			t.Fatalf("environment call coordinates changed: %q", request.Args)
@@ -61,7 +61,7 @@ func TestMCPArgumentParserRejectsAmbiguousInput(t *testing.T) {
 
 func TestToolCLIUsesExecutionIPCAndNormalizesArguments(t *testing.T) {
 	registry := new(executionipc.Registry)
-	identity := executionipc.Identity{ExecutionID: "execution-tools", ControlID: "turn-tools", CWD: t.TempDir()}
+	identity := executionipc.Identity{ExecutionID: 18, ControlID: 19, CWD: t.TempDir()}
 	handle, _, err := registry.Issue(t.Context(), identity)
 	if err != nil {
 		t.Fatal(err)
@@ -94,7 +94,7 @@ func TestToolCLIUsesExecutionIPCAndNormalizesArguments(t *testing.T) {
 	if listRequest.Operation != executionipc.MCPList || !reflect.DeepEqual(listRequest.Args, []string{"local"}) {
 		t.Fatalf("list wire request = %#v", listRequest)
 	}
-	if !strings.Contains(out.String(), "local.echo(): Promise<unknown>") || strings.Contains(out.String(), "inputSchema") {
+	if !strings.Contains(out.String(), "echo(): Promise<unknown>") || strings.Contains(out.String(), "inputSchema") {
 		t.Fatalf("list should render a TypeScript signature, not wire JSON: %s", out.String())
 	}
 
@@ -114,7 +114,7 @@ func TestToolCLIUsesExecutionIPCAndNormalizesArguments(t *testing.T) {
 
 func TestToolCLIUsesJSONArgumentFormAndReturnsStructuredErrors(t *testing.T) {
 	registry := new(executionipc.Registry)
-	handle, _, err := registry.Issue(t.Context(), executionipc.Identity{ExecutionID: "exec", ControlID: "turn", CWD: t.TempDir()})
+	handle, _, err := registry.Issue(t.Context(), executionipc.Identity{ExecutionID: 18, ControlID: 19, CWD: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +172,7 @@ func TestToolCLIReportsEnvelopeIssueAndEmptyToolFailure(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			registry := new(executionipc.Registry)
-			handle, _, err := registry.Issue(t.Context(), executionipc.Identity{ExecutionID: "exec", ControlID: "turn", CWD: t.TempDir()})
+			handle, _, err := registry.Issue(t.Context(), executionipc.Identity{ExecutionID: 18, ControlID: 19, CWD: t.TempDir()})
 			if err != nil {
 				t.Fatal(err)
 			}

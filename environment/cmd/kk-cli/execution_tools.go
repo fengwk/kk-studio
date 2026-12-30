@@ -31,17 +31,10 @@ func executionTools(forward executionipc.Handler, transfer pluginCallForward, ne
 			}
 			return json.Marshal(text)
 		case executionipc.MCPCall, executionipc.MCPList:
-			result, err = mcp.Handle(ctx, request)
-		case executionipc.PluginCall:
 			if protocol.ValidateExecutionArguments(string(request.Operation), request.Args) != nil {
 				return nil, executionipc.ErrInvalidArguments
 			}
-			result, err = pluginCallWithTransfers(ctx, identity, request, forward, transfer, networks)
-		case executionipc.PluginList:
-			if protocol.ValidateExecutionArguments(string(request.Operation), request.Args) != nil {
-				return nil, executionipc.ErrInvalidArguments
-			}
-			result, err = forward(ctx, identity, request)
+			result, err = routeMCP(ctx, identity, request, forward, transfer, networks, mcp.HandleAuthorized)
 		case executionipc.LSPList, executionipc.LSPInstall, executionipc.LSPUninstall, executionipc.ResourceDownload:
 			// These operations need a daemon backend; never treat them as Studio calls.
 			return nil, executionipc.ErrUnavailable
@@ -54,10 +47,10 @@ func executionTools(forward executionipc.Handler, transfer pluginCallForward, ne
 			}
 			result, err = forward(ctx, identity, request)
 		}
-		if err != nil || (request.Operation != executionipc.MCPCall && request.Operation != executionipc.PluginCall) {
+		if err != nil || request.Operation != executionipc.MCPCall {
 			return result, err
 		}
-		if request.Operation == executionipc.PluginCall {
+		if personalMCP(request.Args[0]) {
 			result, err = downloadPluginResult(ctx, networks, storage, identity.CWD, result)
 			if err != nil {
 				return json.RawMessage(`{"issue":"the tool finished, but its result could not be saved; the call was not retried"}`), nil

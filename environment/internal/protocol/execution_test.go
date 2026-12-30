@@ -53,6 +53,22 @@ func TestExecutionEnvelopeValidation(t *testing.T) {
 	}
 }
 
+func TestMCPExecutionBoundsAndCoordinates(t *testing.T) {
+	for _, invalid := range [][]string{
+		{"user:a.b.c"}, {"user:", "--tool", "c"},
+		{"user:a", "--tool", "b.c", "--tool", "other"},
+		{"user:a", "--tool", "b.c", "--args", "{}", "--x", "1"},
+		{"user:a", "--tool", "b.c", "--x", strings.Repeat("x", 4097)},
+	} {
+		if ValidateExecutionArguments("mcp.call", invalid) == nil {
+			t.Fatal("invalid MCP arguments accepted")
+		}
+	}
+	if err := ValidateExecutionArguments("mcp.call", []string{"user:a", "--tool", "b.c", "--x", strings.Repeat("x", 4096)}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestPluginTransferExecutionValidation(t *testing.T) {
 	identity := &ExecutionIdentity{ExecutionId: 9007199254740995, ControlId: 9007199254740996, Cwd: "/workspace"}
 	transfer := &PluginTransfer{OperationId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", Phase: PluginTransferPhase_PLUGIN_TRANSFER_RESERVE}

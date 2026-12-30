@@ -12,7 +12,7 @@ import (
 	"github.com/fengwk/kk-studio/environment/internal/transport"
 )
 
-var studioExecutionOperations = append(executionipc.StudioExecutionOperations(), "plugin.list", "plugin.call")
+var studioExecutionOperations = append(executionipc.StudioExecutionOperations(), "mcp.list", "mcp.call")
 
 func productionRegistrations(initial config.DaemonConfig, assembly productionAssembly, execTarget *transport.ExecTarget, declarations []capability.Declaration, c *transport.ControlConnection) []capability.Registration {
 	registrations := make([]capability.Registration, 0, len(declarations)+6)
