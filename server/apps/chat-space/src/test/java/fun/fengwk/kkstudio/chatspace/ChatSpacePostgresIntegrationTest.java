@@ -46,6 +46,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceBranchCreateDTO;
+import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceMergeCreateDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
@@ -1073,6 +1074,52 @@ class ChatSpacePostgresIntegrationTest {
         created,
         context.getBean(ChatSpaceForks.class).create(fixture.actor(), fixture.space(), key, valid));
     verify(hostWorkspace, times(1)).prepare(any());
+  }
+
+  @Test
+  void mergeAdmissionRequiresSourceInRequestedSpaceBeforeComparingSessions() {
+    var target = managedFixture("merge-target");
+    Long otherSpace = spaces.create(target.actor(), "Other merge space").id();
+    var request =
+        new ChatSpaceSessionCreateDTO(
+            "Another session",
+            null,
+            target.environment(),
+            null,
+            WorkspaceMode.MANAGED,
+            target.agent(),
+            null);
+    var foreign = sessionCreation.create(target.actor(), otherSpace, UUID.randomUUID(), request);
+    var sameSpace =
+        sessionCreation.create(target.actor(), target.space(), UUID.randomUUID(), request);
+    var merges = context.getBean(ChatSpaceMerges.class);
+    Long targetHead = harness().findThreadState(target.threadId()).orElseThrow().headEntryId();
+    Long foreignHead = harness().findThreadState(foreign.threadId()).orElseThrow().headEntryId();
+    Long sameSpaceHead =
+        harness().findThreadState(sameSpace.threadId()).orElseThrow().headEntryId();
+
+    assertDomainFailure(
+        DomainErrorCode.NOT_FOUND,
+        "thread",
+        () ->
+            merges.start(
+                target.actor(),
+                target.space(),
+                target.threadId(),
+                UUID.randomUUID(),
+                new ChatSpaceMergeCreateDTO(foreign.threadId(), foreignHead, targetHead, "Merge")));
+    var differentSession =
+        assertThrows(
+            DomainException.class,
+            () ->
+                merges.start(
+                    target.actor(),
+                    target.space(),
+                    target.threadId(),
+                    UUID.randomUUID(),
+                    new ChatSpaceMergeCreateDTO(
+                        sameSpace.threadId(), sameSpaceHead, targetHead, "Merge")));
+    assertEquals("WORKSPACE_MERGE_UNSUPPORTED", differentSession.reason());
   }
 
   private record ManagedFixture(

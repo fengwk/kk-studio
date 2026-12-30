@@ -292,7 +292,7 @@ class HarnessThreadControllerMutationTest extends HarnessThreadControllerTestSup
                   .contentType(MediaType.APPLICATION_JSON)
                   .content(target + ",\"jobId\":\"" + jobId + "\"}"))
           .andExpect(status().isNoContent());
-      order.verify(visibility).requireThread(PRINCIPAL, id(1));
+      order.verify(visibility).lockThread(PRINCIPAL, id(1));
       order
           .verify(runtime)
           .cancelJob(id(1), JobSource.NATIVE, jobId, PRINCIPAL.userId(), Long.valueOf(controlId));

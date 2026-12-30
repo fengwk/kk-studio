@@ -163,9 +163,9 @@ public class ChatSpaceMerges {
     }
 
     Directory initialSource = directory(request.sourceThreadId());
+    requireWorkspaceAccess(actor, spaceId, initialSource);
     Long sessionId = initialTarget.sessionId();
-    if (!sessionId.equals(initialSource.sessionId())
-        || request.sourceThreadId().equals(targetThreadId)) {
+    if (!sessionId.equals(initialSource.sessionId())) {
       throw unsupported();
     }
     Long agentId =
@@ -765,9 +765,10 @@ public class ChatSpaceMerges {
 
   private Directory requireManagedDirectory(
       Long actor, Long spaceId, Long threadId, Long expectedSession) {
-    Directory directory = requireDirectory(threadId, expectedSession);
+    Directory directory = directory(threadId);
     requireWorkspaceAccess(actor, spaceId, directory);
-    if (directory.mode() != WorkspaceMode.MANAGED) {
+    if (!expectedSession.equals(directory.sessionId())
+        || directory.mode() != WorkspaceMode.MANAGED) {
       throw unsupported();
     }
     return directory;
@@ -778,7 +779,7 @@ public class ChatSpaceMerges {
         access
             .visiblePlacement(actor, directory.sessionId())
             .filter(candidate -> spaceId.equals(candidate.spaceId()))
-            .orElseThrow(() -> DomainException.notFound("session"));
+            .orElseThrow(() -> DomainException.notFound("thread"));
     if (!placement.environmentId().equals(directory.environmentId())
         || !access.canUseEnv(actor, directory.environmentId(), spaceId)) {
       throw DomainException.notFound("thread");
