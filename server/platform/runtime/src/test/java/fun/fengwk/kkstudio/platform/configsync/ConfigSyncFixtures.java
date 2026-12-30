@@ -224,7 +224,7 @@ final class ConfigSyncFixtures {
                 .map(
                     member ->
                         new ModelGroupMember(
-                            fixtureId("member:" + member.getModelName()),
+                            fixtureId("model:" + member.getModelName()),
                             member.getModelName(),
                             member.getVariant()))
                 .toList())

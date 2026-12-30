@@ -481,8 +481,7 @@ public class AgentService {
       Instant createdAt,
       Agent old) {
     name = validateName(name);
-    resolveSubagents(
-        owner, subagents, localEnvironmentId(config), config instanceof AgentConfig.Builtin);
+    resolveSubagents(owner, subagents, config instanceof AgentConfig.Builtin);
     if (subagents.contains(id)) {
       throw DomainException.validation(RESOURCE, "Agent cannot reference itself as a subagent");
     }
@@ -529,14 +528,11 @@ public class AgentService {
 
   private List<AgentRuntime.SubagentRuntime> resolveSubagents(Agent agent) {
     return resolveSubagents(
-        agent.ownerUserId(),
-        agent.subagentIds(),
-        localEnvironmentId(agent.config()),
-        agent.config() instanceof AgentConfig.Builtin);
+        agent.ownerUserId(), agent.subagentIds(), agent.config() instanceof AgentConfig.Builtin);
   }
 
   private List<AgentRuntime.SubagentRuntime> resolveSubagents(
-      Long owner, List<Long> ids, Long parentEnvironment, boolean allowSubagents) {
+      Long owner, List<Long> ids, boolean allowSubagents) {
     if (ids.isEmpty()) {
       return List.of();
     }
@@ -556,13 +552,6 @@ public class AgentService {
       if (!names.add(key)) {
         throw DomainException.validation(
             RESOURCE, "Subagent names must be unique within one parent Agent");
-      }
-      Long childEnvironment = child.environmentId();
-      if (parentEnvironment != null
-          && childEnvironment != null
-          && !parentEnvironment.equals(childEnvironment)) {
-        throw DomainException.validation(
-            RESOURCE, "Local subagent Environment must match the parent execution Environment");
       }
       subagents.add(child);
     }
@@ -601,10 +590,6 @@ public class AgentService {
     if (environments.findOwned(owner, environmentId, false) == null) {
       throw DomainException.validation(RESOURCE, "environmentId is unavailable");
     }
-  }
-
-  private static Long localEnvironmentId(AgentConfig config) {
-    return config instanceof AgentConfig.Local local ? local.environmentId() : null;
   }
 
   private static boolean hasSkills(List<Long> skillIds) {

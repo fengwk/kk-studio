@@ -1,8 +1,6 @@
 package fun.fengwk.kkstudio.platform.cluster;
 
 import java.net.URI;
-import java.net.URISyntaxException;
-import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -30,26 +28,10 @@ public record ClusterOwnerRoute(UUID nodeInstanceId, boolean local) {
 
   /** 已登记的 origin 只有裸 https origin 才能产生路由；其它 scheme、非法形状与非法 URI 都返回空。 */
   public static Optional<URI> parseInternalOrigin(String raw) {
-    URI uri;
     try {
-      uri = new URI(raw);
-    } catch (URISyntaxException error) {
+      return Optional.of(ClusterProperties.httpsOrigin(raw));
+    } catch (IllegalArgumentException invalid) {
       return Optional.empty();
     }
-    String scheme = uri.getScheme();
-    if (scheme == null || !scheme.equalsIgnoreCase("https")) {
-      return Optional.empty();
-    }
-    if (uri.getHost() == null
-        || uri.getUserInfo() != null
-        || uri.getQuery() != null
-        || uri.getFragment() != null) {
-      return Optional.empty();
-    }
-    String path = uri.getPath();
-    if (path != null && !path.isEmpty() && !path.equals("/")) {
-      return Optional.empty();
-    }
-    return Optional.of(URI.create(scheme.toLowerCase(Locale.ROOT) + "://" + uri.getAuthority()));
   }
 }

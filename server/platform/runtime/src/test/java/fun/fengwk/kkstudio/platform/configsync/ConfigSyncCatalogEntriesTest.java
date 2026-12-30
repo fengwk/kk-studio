@@ -51,6 +51,36 @@ class ConfigSyncCatalogEntriesTest {
     assertEquals("unsupported provider protocol", skipped.getFirst().getReason());
   }
 
+  @Test
+  void unknownProtocolSkipsTimeoutButNotCredentialCheck() {
+    Map<String, Object> fields = new LinkedHashMap<>();
+    fields.put("name", "future");
+    fields.put("providerType", "future-protocol");
+    fields.put("modelCallTimeoutMillis", true);
+    List<ConfigSyncSkipped> skipped = new ArrayList<>();
+    List<String> declared = new ArrayList<>();
+    assertNull(entries.parseProvider(entry(fields), skipped, declared));
+    assertEquals(List.of("future"), declared);
+    assertEquals(
+        List.of("unsupported provider protocol"),
+        skipped.stream().map(ConfigSyncSkipped::getReason).toList());
+    fields.put("providerType", "openai");
+    assertTrue(
+        assertThrows(
+                DomainException.class,
+                () -> entries.parseProvider(entry(fields), new ArrayList<>(), new ArrayList<>()))
+            .getMessage()
+            .contains("modelCallTimeoutMillis must be an integer"));
+    fields.put("providerType", "future-protocol");
+    fields.put("credential", "not-for-import");
+    assertTrue(
+        assertThrows(
+                DomainException.class,
+                () -> entries.parseProvider(entry(fields), new ArrayList<>(), new ArrayList<>()))
+            .getMessage()
+            .contains("credential is not portable"));
+  }
+
   // Credentials and invalid known values fail, while unknown provider fields skip the entry.
   @Test
   void rejectsNonPortableAndInvalidProviderFieldsAndSkipsUnknownEntryFields() {

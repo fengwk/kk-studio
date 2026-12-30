@@ -274,6 +274,7 @@ class ConfigSyncExporterTest {
   void modelGroupAndSelectedVariantSurvivePortableRoundTrip() {
     Model selectedModel = model("p", "m", modelConfigWithVariants(List.of("fast", "safe"), "fast"));
     Model group = groupModel("pool", List.of(groupMember("m", "safe")));
+    assertEquals(selectedModel.id(), group.groupMembers().getFirst().modelId());
     var state =
         snapshot(List.of(provider("p")), List.of(selectedModel, group), List.of(), List.of());
     String text =
@@ -284,6 +285,7 @@ class ConfigSyncExporterTest {
     assertEquals(
         List.of("fast", "safe"),
         parsed.models().get(0).config().getVariants().stream().map(v -> v.getId()).toList());
+    assertEquals("m", parsed.models().get(1).group().getMembers().get(0).getModelName());
     assertEquals("safe", parsed.models().get(1).group().getMembers().get(0).getVariant());
   }
 

@@ -24,6 +24,7 @@ import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -80,7 +81,9 @@ class SkillBlobLockOrderIntegrationTest extends PostgresSpringTestSupport {
     assertThat(low).isPositive();
     assertThat(high).isGreaterThan(low);
 
-    CountDownLatch held = new CountDownLatch(1);
+    var held = new CompletableFuture<Integer>();
+    var batchPid = new CompletableFuture<Integer>();
+    var removalPid = new CompletableFuture<Integer>();
     CountDownLatch release = new CountDownLatch(1);
     var tx = new TransactionTemplate(transactionManager);
     ExecutorService pool = Executors.newFixedThreadPool(3);
@@ -91,13 +94,20 @@ class SkillBlobLockOrderIntegrationTest extends PostgresSpringTestSupport {
                   tx.executeWithoutResult(
                       status -> {
                         blobs.lockBlobs(List.of(low));
-                        held.countDown();
+                        held.complete(backend());
                         await(release);
                       }));
-      assertThat(held.await(10, TimeUnit.SECONDS)).isTrue();
+      int holderPid = held.get(10, TimeUnit.SECONDS);
       Future<?> batch =
-          pool.submit(() -> tx.executeWithoutResult(status -> blobs.lockBlobs(List.of(high, low))));
-      awaitLockWaiters(1);
+          pool.submit(
+              () ->
+                  tx.executeWithoutResult(
+                      status -> {
+                        batchPid.complete(backend());
+                        blobs.lockBlobs(List.of(high, low));
+                      }));
+      int batchBackend = batchPid.get(10, TimeUnit.SECONDS);
+      awaitBlocked(batchBackend, holderPid);
       List<SkillRemovalConfirmationDTO> removals =
           repository.skills().stream()
               .map(skill -> new SkillRemovalConfirmationDTO(skill.id(), List.of()))
@@ -105,18 +115,22 @@ class SkillBlobLockOrderIntegrationTest extends PostgresSpringTestSupport {
       Future<?> removal =
           pool.submit(
               () ->
-                  service.save(
-                      owner,
-                      new SkillRepositorySaveRequestDTO(
-                          repository.id(),
-                          null,
-                          null,
-                          null,
-                          null,
-                          repository.version(),
-                          List.of(),
-                          removals)));
-      awaitLockWaiters(2);
+                  tx.execute(
+                      status -> {
+                        removalPid.complete(backend());
+                        return service.save(
+                            owner,
+                            new SkillRepositorySaveRequestDTO(
+                                repository.id(),
+                                null,
+                                null,
+                                null,
+                                null,
+                                repository.version(),
+                                List.of(),
+                                removals));
+                      }));
+      awaitBlocked(removalPid.get(10, TimeUnit.SECONDS), batchBackend);
       release.countDown();
       await(holder);
       await(batch);
@@ -127,12 +141,14 @@ class SkillBlobLockOrderIntegrationTest extends PostgresSpringTestSupport {
     }
   }
 
-  private void awaitLockWaiters(int count) {
+  private int backend() {
+    return jdbc.queryForObject("select pg_backend_pid()", Integer.class);
+  }
+
+  private void awaitBlocked(int waiter, int blocker) {
     long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-    String sql =
-        "select count(*) from pg_stat_activity where datname = current_database()"
-            + " and state = 'active' and wait_event_type = 'Lock'";
-    while (jdbc.queryForObject(sql, Long.class) < count) {
+    while (!jdbc.queryForObject(
+        "select ? = any(pg_blocking_pids(?))", Boolean.class, blocker, waiter)) {
       assertThat(System.nanoTime()).isLessThan(deadline);
       Thread.onSpinWait();
     }

@@ -98,7 +98,7 @@ public final class ConfigSyncGraph {
 
   /** 列出可导出条目的依赖闭包，不含自身。 */
   public List<ConfigSyncRef> closure(Graph graph, ConfigSyncRef root) {
-    return closure(graph, root, false);
+    return closure(graph, root, false, graph.exportableRefs());
   }
 
   /** 补齐导出选择的依赖闭包，保持稳定顺序。 */
@@ -106,21 +106,23 @@ public final class ConfigSyncGraph {
     if (selected == null || selected.isEmpty()) {
       throw DomainException.validation(RESOURCE, "export requires at least one config item");
     }
+    var exportable = graph.exportableRefs();
     Set<ConfigSyncRef> ordered = new LinkedHashSet<>();
     for (ConfigSyncRef ref : selected) {
       if (ref != null && graph.requiresRebind(ref)) {
         throw ConfigSyncSnapshot.environmentUnavailable();
       }
-      if (ref == null || !graph.exportableRefs().contains(ref)) {
+      if (ref == null || !exportable.contains(ref)) {
         throw DomainException.validation(RESOURCE, "export references an unknown config item");
       }
       ordered.add(ref);
-      ordered.addAll(closure(graph, ref, true));
+      ordered.addAll(closure(graph, ref, true, exportable));
     }
     return List.copyOf(ordered);
   }
 
-  private List<ConfigSyncRef> closure(Graph graph, ConfigSyncRef root, boolean strict) {
+  private List<ConfigSyncRef> closure(
+      Graph graph, ConfigSyncRef root, boolean strict, Set<ConfigSyncRef> exportable) {
     Set<ConfigSyncRef> visited = new LinkedHashSet<>();
     visited.add(root);
     List<ConfigSyncRef> result = new ArrayList<>();
@@ -129,7 +131,7 @@ public final class ConfigSyncGraph {
     while (!queue.isEmpty()) {
       ConfigSyncRef current = queue.poll();
       for (ConfigSyncRef dependency : graph.edges().getOrDefault(current, List.of())) {
-        if (!graph.exportableRefs().contains(dependency)) {
+        if (!exportable.contains(dependency)) {
           if (strict) {
             throw DomainException.validation(
                 RESOURCE, "export item has a missing dependency: " + dependency.getName());

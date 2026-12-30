@@ -6,7 +6,7 @@ import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import java.time.Instant;
 
 /**
- * 统一 Model 资源：单 MODEL 或按序降级的 GROUP，二者共享唯一的全局逻辑名称空间。
+ * 统一 Model 资源：单 MODEL 或按序降级的 GROUP，二者在同一所有者内共享逻辑名称空间。
  *
  * <p>MODEL 携带 Provider、上游模型标识与可执行配置；GROUP 只携带成员编排，能力摘要由成员派生。
  */
