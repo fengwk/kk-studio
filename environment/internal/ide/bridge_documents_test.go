@@ -88,13 +88,15 @@ func documentRoundTrip(t *testing.T, conn *websocket.Conn, request map[string]an
 	return frame
 }
 
-func requireDocumentDisconnected(t *testing.T, conn *websocket.Conn) {
+func requireDocumentDisconnected(t *testing.T, conn *websocket.Conn) websocket.StatusCode {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if _, _, err := conn.Read(ctx); err == nil || ctx.Err() != nil {
+	_, _, err := conn.Read(ctx)
+	if err == nil || ctx.Err() != nil {
 		t.Fatal("retired document connection stayed live")
 	}
+	return websocket.CloseStatus(err)
 }
 
 func TestDocumentBridgeHandshakeAndFrameBoundaries(t *testing.T) {
@@ -143,13 +145,16 @@ func TestDocumentBridgeHandshakeAndFrameBoundaries(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			conn := dialDocuments(t, f.bridge, opened)
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			// For oversized frames the peer can close before the writer finishes.
-			_ = conn.Write(ctx, test.typ, test.data)
-			if ctx.Err() != nil {
-				t.Fatal("websocket write timed out")
+			// Write owns the deadline; sampling ctx.Err after it returns races the timer.
+			err := conn.Write(ctx, test.typ, test.data)
+			cancel()
+			if err != nil {
+				t.Fatalf("write document frame: %v", err)
 			}
-			requireDocumentDisconnected(t, conn)
+			status := requireDocumentDisconnected(t, conn)
+			if len(test.data) > bridgeDocumentMaxFrame && status != websocket.StatusMessageTooBig {
+				t.Fatalf("oversized frame close status = %d, want 1009", status)
+			}
 		})
 	}
 }

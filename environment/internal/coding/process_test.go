@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/fengwk/kk-studio/environment/internal/config"
@@ -300,19 +301,31 @@ func TestProcessUnknownExitStatusDoesNotAssumeZero(t *testing.T) {
 // pi-base docs/tools/shell.zh-CN.md: timeout reports its actual budget and terminates the process tree.
 func TestProcessTimeoutTerminatesAndReportsTimeoutOutcome(t *testing.T) {
 	dataDir := t.TempDir()
-	started := make(chan struct{})
-	process := &fakeProcess{stdout: io.NopCloser(strings.NewReader("started\n")), stderr: io.NopCloser(strings.NewReader("")), wait: func(ctx context.Context) (native.ProcessExit, error) {
-		close(started)
-		<-ctx.Done()
-		return native.ProcessExit{}, ctx.Err()
-	}}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
-	defer cancel()
-	result, err := testProvider(t).executeProcess(ctx, runtime.CapabilityCall{InvocationID: "timeout", TimeoutMillis: 10}, runtime.CapabilityContext{Config: config.DaemonConfig{DataDir: dataDir}, Processes: fakeSupervisor{process}}, "sleep 1", dataDir)
-	if err != nil || !result.Error {
-		t.Fatalf("result=%#v err=%v", result, err)
-	}
-	<-started
+	provider := testProvider(t)
+	process := &fakeProcess{stdout: io.NopCloser(strings.NewReader("started\n")), stderr: io.NopCloser(strings.NewReader(""))}
+	var result runtime.CapabilityResult
+	synctest.Test(t, func(t *testing.T) {
+		waits := 0
+		process.wait = func(ctx context.Context) (native.ProcessExit, error) {
+			waits++
+			if ctx.Err() != nil {
+				t.Fatal("deadline expired before Wait")
+			}
+			<-ctx.Done()
+			return native.ProcessExit{}, ctx.Err()
+		}
+		// Advance the deadline only once execution blocks in Wait, not during setup.
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
+		defer cancel()
+		var err error
+		result, err = provider.executeProcess(ctx, runtime.CapabilityCall{InvocationID: "timeout", TimeoutMillis: 10}, runtime.CapabilityContext{Config: config.DaemonConfig{DataDir: dataDir}, Processes: fakeSupervisor{process}}, "sleep 1", dataDir)
+		if err != nil || !result.Error {
+			t.Fatalf("result=%#v err=%v", result, err)
+		}
+		if waits != 1 {
+			t.Fatalf("Wait calls=%d, want 1", waits)
+		}
+	})
 	var details struct {
 		Process struct {
 			Outcome  string `json:"outcome"`
