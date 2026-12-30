@@ -27,7 +27,25 @@ export function UsersPage() {
   const users = useQuery({ queryKey: ['studio-users'],
     queryFn: dropDataOnRejection(signal => request('GET /api/users', {}, { signal })) })
   const [editor, setEditor] = useState<{ item?: StudioUserDTO } | null>(null)
+  const [sync, setSync] = useState<'idle' | 'pending' | { retryList: boolean }>('idle')
   const create = t('users.create')
+
+  async function syncAccount(retryList: boolean) {
+    setSync('pending')
+    try {
+      await refresh()
+    } catch {
+      setSync({ retryList })
+      return
+    }
+    setSync('idle')
+    if (retryList) void users.refetch()
+  }
+
+  if (sync === 'pending') return <LoadingIndicator label={t('account.loading')} />
+  if (sync !== 'idle') return <StateBlock tone="danger" title={t('users.savedSyncFailed')}
+    action={<Button onClick={() => void syncAccount(sync.retryList)}>{t('shared.retry')}</Button>} />
+
   return <>
     {users.isPending && <LoadingIndicator label={t('account.loading')} />}
     {users.isError && <StateBlock tone="danger" title={users.error.message} action={<Button onClick={() => void users.refetch()}>{t('shared.retry')}</Button>} />}
@@ -44,8 +62,7 @@ export function UsersPage() {
     {editor && <UserEditor item={editor.item} create={create} onClose={() => setEditor(null)} onSaved={async (saved) => {
       setEditor(null)
       if (saved.id === user?.id) {
-        await refresh()
-        if (!saved.enabled || saved.role !== 'ADMIN') return
+        return syncAccount(saved.enabled && saved.role === 'ADMIN')
       }
       void users.refetch()
     }} />}

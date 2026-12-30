@@ -25,6 +25,7 @@ export const accountCatalog = {
   'users.editLabel': { 'en-US': 'Edit {{username}}', 'zh-CN': '编辑 {{username}}' },
   'users.edit': { 'en-US': 'Edit', 'zh-CN': '编辑' },
   'users.usernameExists': { 'en-US': 'This username is already in use.', 'zh-CN': '该用户名已存在。' },
+  'users.savedSyncFailed': { 'en-US': 'Changes saved, but your account could not be refreshed.', 'zh-CN': '已保存更改，但未能同步当前账号。' },
   'users.lastAdminRequired': { 'en-US': 'At least one enabled administrator is required.', 'zh-CN': '至少保留一名启用的管理员。' },
   'users.usernameFormat': {
     'en-US': 'Use 1–32 lowercase letters, digits, dots, underscores or hyphens, starting with a letter or digit.',
