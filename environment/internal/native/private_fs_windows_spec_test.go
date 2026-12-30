@@ -3,6 +3,8 @@
 package native
 
 import (
+	"flag"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -75,8 +77,50 @@ func windowsPrivatePathOwner(path string) (*windows.SID, error) {
 	return owner, err
 }
 
-// Exercises owner rejection against a real Windows security descriptor.
+// Exercises owner rejection against a real Windows security descriptor in a child process.
 func TestWindowsPrivateFS_RejectsRealForeignOwner(t *testing.T) {
+	const child = "foreign-owner-fixture"
+	var restorePrivilege windows.LUID
+	if err := windows.LookupPrivilegeValue(nil, windows.StringToUTF16Ptr("SeRestorePrivilege"), &restorePrivilege); err != nil {
+		t.Fatal(err)
+	}
+	if flag.Arg(0) == child {
+		testWindowsPrivateFSRealForeignOwner(t, restorePrivilege)
+		return
+	}
+	before := windowsTestTokenState(t)
+	if _, assigned := before[restorePrivilege]; !assigned {
+		t.Skip("SeRestorePrivilege is not assigned")
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$", "--", child)
+	output, err := cmd.CombinedOutput()
+	if !maps.Equal(before, windowsTestTokenState(t)) {
+		t.Error("parent process token privileges changed")
+	}
+	if err != nil {
+		t.Fatalf("foreign-owner child: %v: %s", err, output)
+	}
+}
+
+func windowsTestTokenState(t *testing.T) map[windows.LUID]uint32 {
+	t.Helper()
+	token := windows.GetCurrentProcessToken()
+	var length uint32
+	if err := windows.GetTokenInformation(token, windows.TokenPrivileges, nil, 0, &length); err != windows.ERROR_INSUFFICIENT_BUFFER {
+		t.Fatalf("query token privileges size: %v", err)
+	}
+	buffer := make([]byte, length)
+	if err := windows.GetTokenInformation(token, windows.TokenPrivileges, &buffer[0], length, &length); err != nil {
+		t.Fatal(err)
+	}
+	state := make(map[windows.LUID]uint32)
+	for _, privilege := range (*windows.Tokenprivileges)(unsafe.Pointer(&buffer[0])).AllPrivileges() {
+		state[privilege.Luid] = privilege.Attributes
+	}
+	return state
+}
+
+func testWindowsPrivateFSRealForeignOwner(t *testing.T, restorePrivilege windows.LUID) {
 	directory := filepath.Join(t.TempDir(), "private")
 	if err := ensurePrivateDirectory(directory); err != nil {
 		t.Fatal(err)
@@ -90,22 +134,14 @@ func TestWindowsPrivateFS_RejectsRealForeignOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer token.Close()
-	var restorePrivilege windows.LUID
-	if err := windows.LookupPrivilegeValue(nil, windows.StringToUTF16Ptr("SeRestorePrivilege"), &restorePrivilege); err != nil {
-		t.Fatal(err)
-	}
 	privileges := windows.Tokenprivileges{PrivilegeCount: 1}
 	privileges.Privileges[0] = windows.LUIDAndAttributes{Luid: restorePrivilege, Attributes: windows.SE_PRIVILEGE_ENABLED}
-	var previous windows.Tokenprivileges
-	var previousLength uint32
-	if err := windows.AdjustTokenPrivileges(token, false, &privileges, uint32(unsafe.Sizeof(previous)), &previous, &previousLength); err != nil {
+	if err := windows.AdjustTokenPrivileges(token, false, &privileges, 0, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	defer func() {
-		if previousLength != 0 {
-			_ = windows.AdjustTokenPrivileges(token, false, &previous, 0, nil, nil)
-		}
-	}()
+	if windowsTestTokenState(t)[restorePrivilege]&windows.SE_PRIVILEGE_ENABLED == 0 {
+		t.Fatal("SeRestorePrivilege was not enabled in child")
+	}
 	foreignOwner, err := windows.StringToSid("S-1-5-18")
 	if err != nil {
 		t.Fatal(err)

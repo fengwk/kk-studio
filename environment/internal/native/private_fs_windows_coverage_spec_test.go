@@ -128,42 +128,55 @@ func TestWindowsPrivateDirectory_RejectsReparseAndNonDirectoryPaths(t *testing.T
 	if err := ensurePrivateDirectory(file); err == nil {
 		t.Fatal("regular file accepted as private directory")
 	}
-	link := filepath.Join(base, "link")
-	if err := os.Symlink(file, link); err != nil {
-		t.Skipf("cannot create Windows symlink without elevated privileges: %v", err)
-	}
-	if err := ensurePrivateDirectory(link); err == nil {
-		t.Fatal("symbolic link accepted as private directory")
-	}
+	t.Run("symbolic link", func(t *testing.T) {
+		link := filepath.Join(base, "link")
+		if err := os.Symlink(file, link); errors.Is(err, windows.ERROR_PRIVILEGE_NOT_HELD) {
+			t.Skip("missing symbolic link privilege")
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		if err := ensurePrivateDirectory(link); err == nil {
+			t.Fatal("symbolic link accepted as private directory")
+		}
+	})
 
-	target := filepath.Join(base, "junction-target")
-	if err := os.Mkdir(target, 0700); err != nil {
-		t.Fatal(err)
-	}
-	before, err := windowsPrivatePathOwner(target)
-	if err != nil {
-		t.Fatal(err)
-	}
-	junction := filepath.Join(base, "junction")
-	if err := os.Mkdir(junction, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(junction); err != nil {
-		t.Fatal(err)
-	}
-	if err := exec.Command("cmd", "/c", "mklink", "/J", junction, target).Run(); err != nil {
-		t.Skipf("cannot create Windows junction: %v", err)
-	}
-	if err := ensurePrivateDirectory(junction); err == nil {
-		t.Fatal("directory junction accepted as private directory")
-	}
-	after, err := windowsPrivatePathOwner(target)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !before.Equals(after) {
-		t.Fatalf("junction target owner changed from %s to %s", before, after)
-	}
+	t.Run("directory junction", func(t *testing.T) {
+		target := filepath.Join(base, "junction-target")
+		if err := os.Mkdir(target, 0700); err != nil {
+			t.Fatal(err)
+		}
+		setWindowsTestLooseDACL(t, target)
+		cmd := exec.Command("cmd.exe", "/d", "/c", "mklink", "/J", "junction", "junction-target")
+		cmd.Dir = base
+		if err := cmd.Run(); err != nil {
+			t.Fatal(err)
+		}
+		junction := filepath.Join(base, "junction")
+		attrs, err := windows.GetFileAttributes(windows.StringToUTF16Ptr(junction))
+		const required = windows.FILE_ATTRIBUTE_DIRECTORY | windows.FILE_ATTRIBUTE_REPARSE_POINT
+		if err != nil || attrs&required != required {
+			t.Fatalf("expected directory reparse point, attributes = %x, error = %v", attrs, err)
+		}
+		// SDDL includes the owner, the DACL protection flag and all ACEs.
+		security := func() string {
+			sd, err := windows.GetNamedSecurityInfo(target, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sddl := sd.String()
+			if sddl == "" {
+				t.Fatal("cannot encode junction target security descriptor")
+			}
+			return sddl
+		}
+		before := security()
+		if err := ensurePrivateDirectory(junction); err == nil {
+			t.Fatal("directory junction accepted as private directory")
+		}
+		if security() != before {
+			t.Fatal("junction target security metadata changed")
+		}
+	})
 }
 
 type openFailureWindowsPrivateFileAPI struct {
