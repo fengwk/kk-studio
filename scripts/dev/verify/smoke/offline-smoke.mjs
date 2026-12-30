@@ -13,6 +13,7 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 import { buildOfflineSessionRequest } from './offline-workspace-payload.mjs'
+import { baseModelConfig } from '../e2e/lib/fixtures.mjs'
 import { assertExactFields, canonicalId, createHttpClient } from '../e2e/lib/http.mjs'
 import { canonicalUuid } from '../e2e/lib/harness.mjs'
 
@@ -151,13 +152,7 @@ export async function createStubCatalog({ jsonCall }) {
     name: 'acceptance-stub',
     modelId: 'acceptance-stub',
     description: 'offline smoke stub model',
-    config: {
-      limit: { context: 128000, output: 4096 },
-      abilities: { tools: true, reasoning: false, inputModalities: ['TEXT'] },
-      pricing: null,
-      defaultVariant: 'default',
-      variants: [{ id: 'default', promptCacheRetention: 'NONE' }],
-    },
+    config: baseModelConfig({ limit: { context: 128000, output: 4096 }, pricing: null }),
   })
   const agent = await jsonCall('POST', '/api/platform/agents', {
     name: 'default-assistant',
