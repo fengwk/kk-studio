@@ -2,14 +2,18 @@ package fun.fengwk.kkstudio.platform.plugin;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
 
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.schema.InputSchema;
+import fun.fengwk.kkstudio.platform.plugin.support.OAuthAuthorizationCodeProvider;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -19,8 +23,11 @@ class PluginTest {
   private static final PluginConfigSchema SCHEMA =
       new PluginConfigSchema(new InputSchema(null, Map.of(), Set.of(), false), "{}", Map.of());
 
-  /** 只声明安装期定义的最小实现：认证能力全部默认缺席。 */
-  private static final class MinimalPlugin implements Plugin {
+  private record MinimalPlugin(PluginAuthSpec authenticationSpec) implements Plugin {
+
+    MinimalPlugin() {
+      this(new PluginAuthSpec.None());
+    }
 
     @Override
     public PluginDescriptor descriptor() {
@@ -30,11 +37,6 @@ class PluginTest {
     @Override
     public PluginConfigSchema configurationSchema() {
       return SCHEMA;
-    }
-
-    @Override
-    public PluginAuthSpec authenticationSpec() {
-      return new PluginAuthSpec.None();
     }
 
     @Override
@@ -75,6 +77,23 @@ class PluginTest {
     assertEquals(new PluginAuthSpec.None(), plugin.authenticationSpec());
     assertSame(SCHEMA, plugin.configurationSchema());
     assertEquals(Set.of(), plugin.outboundDestinations(new PluginConfig(0, SCHEMA.defaultsJson())));
+  }
+
+  @Test
+  void interactiveLoginAloneDoesNotRegisterAutomaticCallbackOrRefresh() {
+    var manual = mock(AuthProvider.class, CALLS_REAL_METHODS);
+    var spec = new PluginAuthSpec.Interactive(List.of(), manual);
+
+    assertNull(spec.provider().callbackUri());
+    assertTrue(new MinimalPlugin(spec).refresher().isEmpty());
+  }
+
+  @Test
+  void interactiveProviderWithRefreshIsUsedAsThePluginRefresher() {
+    var provider = mock(OAuthAuthorizationCodeProvider.class);
+    var plugin = new MinimalPlugin(new PluginAuthSpec.Interactive(List.of(), provider));
+
+    assertSame(provider, plugin.refresher().orElseThrow());
   }
 
   /** configure 产出的实例是可关闭的，且未贡献任何能力。 */
