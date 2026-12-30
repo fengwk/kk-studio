@@ -58,7 +58,7 @@ class SubagentTasksTest {
   }
 
   private static SubagentTaskRequest resumeRequest(
-      Long invocation, Long parentId, String prompt, Integer maxTurns, Long childId) {
+      Long invocation, Long parentId, String prompt, Long childId) {
     return new SubagentTaskRequest(
         invocation,
         parentId,
@@ -135,7 +135,7 @@ class SubagentTasksTest {
     SubagentTaskReceipt initial =
         runtime.startSubagentTask(start(newRequest(TestIds.id(200), parent.threadId(), "initial")));
     SubagentTaskRequest appendReq =
-        resumeRequest(TestIds.id(201), parent.threadId(), "more", null, initial.threadId());
+        resumeRequest(TestIds.id(201), parent.threadId(), "more", initial.threadId());
 
     SubagentTaskReceipt appended = runtime.appendSubagentTask(appendReq).orElseThrow();
     assertTrue(appended.appended());
@@ -157,7 +157,7 @@ class SubagentTasksTest {
   void idleChildAppendReturnsEmptyWhileStartCreatesNewTaskOnSameThread() {
     Long childId = seedIdleSubagent(parent.threadId());
     SubagentTaskRequest appendReq =
-        resumeRequest(TestIds.id(301), parent.threadId(), "next", null, childId);
+        resumeRequest(TestIds.id(301), parent.threadId(), "next", childId);
     assertTrue(runtime.appendSubagentTask(appendReq).isEmpty());
 
     SubagentTaskStart create =
@@ -190,7 +190,7 @@ class SubagentTasksTest {
     SubagentTaskReceipt initial =
         runtime.startSubagentTask(start(newRequest(TestIds.id(400), parent.threadId(), "initial")));
     SubagentTaskRequest wrongParent =
-        resumeRequest(TestIds.id(401), TestIds.id(999), "more", null, initial.threadId());
+        resumeRequest(TestIds.id(401), TestIds.id(999), "more", initial.threadId());
     assertThrows(
         SubagentTaskRejectedException.class, () -> runtime.appendSubagentTask(wrongParent));
 

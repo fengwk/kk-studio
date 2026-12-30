@@ -59,7 +59,6 @@ import fun.fengwk.kkstudio.chatspace.schedule.ScheduleTriggerType;
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.id.IdGenerator;
-import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.common.json.StrictJson;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.api.OpeningTurn;
@@ -142,6 +141,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -1572,7 +1572,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     var runIds =
         IntStream.range(0, 6)
             .mapToObj(i -> dispatcher.run(actor, space, created.id(), UUID.randomUUID()).id())
-            .sorted(UuidOrder.COMPARATOR.reversed())
+            .sorted(Comparator.reverseOrder())
             .toList();
     jdbc.sql("update chat_space_schedule_run set scheduled_at = :at where schedule_id=:id")
         .param("at", databaseNow().atOffset(ZoneOffset.UTC))

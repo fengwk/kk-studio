@@ -26,7 +26,6 @@ public final class SpawnTestSupport {
       Long parentHeadEntryId,
       String requestHash,
       String agent,
-      Integer maxTurns,
       int maxDepth,
       int maxConcurrentChildren,
       int maxConcurrentThreads,
@@ -38,7 +37,6 @@ public final class SpawnTestSupport {
         Long head,
         String hash,
         String agent,
-        Integer maxTurns,
         int maxDepth,
         int maxChildren,
         int maxThreads) {
@@ -48,7 +46,6 @@ public final class SpawnTestSupport {
           head,
           hash,
           agent,
-          maxTurns,
           maxDepth,
           maxChildren,
           maxThreads,

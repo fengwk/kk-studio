@@ -1008,9 +1008,9 @@ comment on index idx_workspace_checkpoint_thread is '按公开根 Thread 查询�
 comment on index idx_workspace_checkpoint_pending_thread is '按公开根 Thread 快速判定仍有待捕获检查点，用于新受控 Turn 前围栏';
 
 create table harness_job_wait (
-    thread_id                    bigint         not null,
-    turn_start_entry_id          bigint         not null,
-    control_id                   bigint         not null,
+    thread_id                    bigint         not null check (thread_id > 0),
+    turn_start_entry_id          bigint         not null check (turn_start_entry_id > 0),
+    control_id                   bigint         not null check (control_id > 0),
     started_at                   timestamptz(3) not null,
     created_at                   timestamptz(3) not null default current_timestamp,
     updated_at                   timestamptz(3) not null default current_timestamp,

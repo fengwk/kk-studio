@@ -65,10 +65,7 @@ class JobReceiptJsonCodecTest {
         () ->
             new JobWaitReminder(
                 -1, List.of(new JobWaitReminder.Item("job", JobKind.SHELL, 1, "Shell job"))));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new JobWaitReminder(0, List.of()));
+    assertThrows(IllegalArgumentException.class, () -> new JobWaitReminder(0, List.of()));
     var node = (ObjectNode) JobReceiptJsonCodec.encode(job);
     node.put("extra", true);
     assertThrows(IllegalArgumentException.class, () -> JobReceiptJsonCodec.decode(node));

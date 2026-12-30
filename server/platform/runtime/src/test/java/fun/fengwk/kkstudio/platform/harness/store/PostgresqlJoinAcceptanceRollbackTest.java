@@ -117,21 +117,9 @@ class PostgresqlJoinAcceptanceRollbackTest {
   }
 
   private static Ticket joinRequest(
-      Long invocationId,
-      Long parentThreadId,
-      Long expectedHead,
-      int maxTurns,
-      int concurrentQuota) {
+      Long invocationId, Long parentThreadId, Long expectedHead, int concurrentQuota) {
     return Ticket.task(
-        invocationId,
-        parentThreadId,
-        expectedHead,
-        HASH,
-        "test-agent",
-        maxTurns,
-        3,
-        concurrentQuota,
-        3);
+        invocationId, parentThreadId, expectedHead, HASH, "test-agent", 3, concurrentQuota, 3);
   }
 
   @Test
@@ -151,7 +139,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
                 runtime,
                 newSessionChild(
                     nextFixtureId(), childThreadId, baseline.threadId(), "run subagent task"),
-                joinRequest(joinInvocationId, baseline.threadId(), baseline.rootEntryId(), 5, 3),
+                joinRequest(joinInvocationId, baseline.threadId(), baseline.rootEntryId(), 3),
                 (current, input) -> {
                   throw new IllegalStateException("preflight rejected");
                 }));
@@ -180,8 +168,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
   void spawnQuotaExceededRollsBackEntirely() {
     Baseline baseline = seedThreadBaseline(store);
     Long join1InvocationId = nextFixtureId();
-    Ticket join1 =
-        joinRequest(join1InvocationId, baseline.threadId(), baseline.rootEntryId(), 5, 1);
+    Ticket join1 = joinRequest(join1InvocationId, baseline.threadId(), baseline.rootEntryId(), 1);
     ThreadState first =
         SpawnTestSupport.acceptAndJoin(
             runtime,
@@ -202,7 +189,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
             SpawnTestSupport.acceptAndJoin(
                 runtime,
                 newSessionChild(nextFixtureId(), child2ThreadId, baseline.threadId(), "task 2"),
-                joinRequest(join2InvocationId, baseline.threadId(), baseline.rootEntryId(), 5, 1),
+                joinRequest(join2InvocationId, baseline.threadId(), baseline.rootEntryId(), 1),
                 AcceptancePreflight.IDENTITY));
 
     assertEquals(
@@ -224,8 +211,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
   void reusedInvocationIdReplaysWithoutOrphans() {
     Baseline baseline = seedThreadBaseline(store);
     Long sharedInvocationId = nextFixtureId();
-    Ticket join1 =
-        joinRequest(sharedInvocationId, baseline.threadId(), baseline.rootEntryId(), 5, 3);
+    Ticket join1 = joinRequest(sharedInvocationId, baseline.threadId(), baseline.rootEntryId(), 3);
     ThreadState first =
         SpawnTestSupport.acceptAndJoin(
             runtime,
@@ -243,7 +229,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
             runtime,
             newSessionChild(
                 nextFixtureId(), nextFixtureId(), baseline.threadId(), "conflicting subagent"),
-            joinRequest(sharedInvocationId, baseline.threadId(), baseline.rootEntryId(), 5, 3),
+            joinRequest(sharedInvocationId, baseline.threadId(), baseline.rootEntryId(), 3),
             AcceptancePreflight.IDENTITY);
 
     assertEquals(first, replayed);
@@ -288,7 +274,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
                       runtime,
                       newSessionChild(
                           child1SessionId, child1ThreadId, baseline.threadId(), "task 1"),
-                      joinRequest(join1Id, baseline.threadId(), baseline.rootEntryId(), 5, 5),
+                      joinRequest(join1Id, baseline.threadId(), baseline.rootEntryId(), 5),
                       (current, input) -> {
                         tx1HoldingLock.countDown();
                         try {
@@ -313,7 +299,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
                 return SpawnTestSupport.acceptAndJoin(
                     runtime,
                     newSessionChild(child2SessionId, child2ThreadId, baseline.threadId(), "task 2"),
-                    joinRequest(join2Id, baseline.threadId(), baseline.rootEntryId(), 5, 5),
+                    joinRequest(join2Id, baseline.threadId(), baseline.rootEntryId(), 5),
                     AcceptancePreflight.IDENTITY);
               });
 
@@ -394,7 +380,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
 
     Child request =
         newSession(childSessionId, childThreadId, parentThreadId, childCommandKey, "child task");
-    Ticket join = joinRequest(joinInvocationId, parentThreadId, parentRootEntryId, 5, 3);
+    Ticket join = joinRequest(joinInvocationId, parentThreadId, parentRootEntryId, 3);
 
     CountDownLatch tx1HoldingTreeLock = new CountDownLatch(1);
     CountDownLatch tx1CanCommit = new CountDownLatch(1);
@@ -503,7 +489,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
             runtime,
             newSessionChild(
                 childSessionId, childThreadId, baseline.threadId(), "calculate factorial(5)"),
-            joinRequest(joinInvocationId, baseline.threadId(), parentHeadEntryId, 5, 3),
+            joinRequest(joinInvocationId, baseline.threadId(), parentHeadEntryId, 3),
             AcceptancePreflight.IDENTITY);
     assertNotNull(accepted);
 
@@ -517,7 +503,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
             SpawnTestSupport.acceptAndJoin(
                 runtime,
                 newSessionChild(abortedSessionId, abortedThreadId, baseline.threadId(), "garbage"),
-                joinRequest(abortedJoinId, baseline.threadId(), parentHeadEntryId, 5, 3),
+                joinRequest(abortedJoinId, baseline.threadId(), parentHeadEntryId, 3),
                 (current, input) -> {
                   throw new RuntimeException("abort");
                 }));
@@ -792,7 +778,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
   private static Ticket globalJoinRequest(
       Long invocationId, Long parentThreadId, Long expectedHead, int globalCap) {
     return Ticket.task(
-        invocationId, parentThreadId, expectedHead, HASH, "test-agent", 5, 3, 5, globalCap);
+        invocationId, parentThreadId, expectedHead, HASH, "test-agent", 3, 5, globalCap);
   }
 
   private int incompleteSubagentJoins() {

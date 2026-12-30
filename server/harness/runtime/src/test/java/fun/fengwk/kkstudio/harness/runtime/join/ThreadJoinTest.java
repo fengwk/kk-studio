@@ -457,7 +457,7 @@ class ThreadJoinTest {
   @Test
   void validateTransitionRejectsIdentityMutation() {
     // 测试意图：验证 validateTransition 严格拒绝不可变 identity
-    // 与创建时配置（invocationId、parent/child、commandSequence、maxTurns、createdAt）的任何变更。
+    // 与创建时配置（invocationId、parent/child、commandSequence、createdAt）的任何变更。
     ThreadJoin old = initialJoin(id(1), id(2), id(3));
 
     // invocationId 篡改

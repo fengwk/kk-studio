@@ -1411,7 +1411,14 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
   private Long acceptChild(Long parentThreadId, String prompt) {
     SubagentTaskRequest request =
         new SubagentTaskRequest(
-            nextId(), parentThreadId, prompt, "agent", null, "Agent execution", null, nextId());
+            store.nextId(),
+            parentThreadId,
+            prompt,
+            "agent",
+            null,
+            "Agent execution",
+            null,
+            store.nextId());
     return runtime
         .startSubagentTask(
             new SubagentTaskStart(

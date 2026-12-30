@@ -117,8 +117,7 @@ class SubagentTaskRunnerTest {
     return new SubagentConfig(3, 4, 0);
   }
 
-  private SubagentTaskRequest taskRequest(
-      Integer maxTurns, Long resumeThreadId, String type, String title) {
+  private SubagentTaskRequest taskRequest(Long resumeThreadId, String type, String title) {
     return new SubagentTaskRequest(
         invocationId,
         parentThreadId,
@@ -161,7 +160,7 @@ class SubagentTaskRunnerTest {
 
   @Test
   void findSubagentTaskReplayReturnsImmediatelyWithoutFurtherReads() {
-    SubagentTaskRequest request = taskRequest(null, null, AGENT, "Review task");
+    SubagentTaskRequest request = taskRequest(null, AGENT, "Review task");
     SubagentTaskReceipt existing =
         new SubagentTaskReceipt(request.childThreadId(), invocationId, "Review task", false);
     when(runtime.findSubagentTask(request)).thenReturn(Optional.of(existing));
@@ -177,7 +176,7 @@ class SubagentTaskRunnerTest {
     when(runtime.findRunningToolCall(invocationId)).thenReturn(Optional.empty());
     assertThrows(
         SubagentTaskRejectedException.class,
-        () -> runner(config()).accept(taskRequest(null, null, AGENT, "Review task")));
+        () -> runner(config()).accept(taskRequest(null, AGENT, "Review task")));
 
     verify(preparation, never()).prepare(any());
     verify(runtime, never()).startSubagentTask(any());
@@ -191,7 +190,7 @@ class SubagentTaskRunnerTest {
     SubagentTaskRejectedException rejected =
         assertThrows(
             SubagentTaskRejectedException.class,
-            () -> runner(config()).accept(taskRequest(null, null, AGENT, "Review task")));
+            () -> runner(config()).accept(taskRequest(null, AGENT, "Review task")));
     assertEquals("parent Agent is no longer available", rejected.getMessage());
     assertSame(missing, rejected.getCause());
   }
@@ -199,7 +198,7 @@ class SubagentTaskRunnerTest {
   @Test
   void resumeSelectsBeforeAppendAndReturnsAppendWithoutPrepare() {
     Long childId = nextTestId();
-    SubagentTaskRequest request = taskRequest(null, childId, null, null);
+    SubagentTaskRequest request = taskRequest(childId, null, null);
     stubTarget(List.of(AGENT), null);
     when(runtime.findSubagentBranchAgentId(childId, parentThreadId))
         .thenReturn(Optional.of(TARGET_AGENT_ID));
@@ -224,7 +223,7 @@ class SubagentTaskRunnerTest {
     SubagentTaskRejectedException rejected =
         assertThrows(
             SubagentTaskRejectedException.class,
-            () -> runner(config()).accept(taskRequest(null, childId, null, null)));
+            () -> runner(config()).accept(taskRequest(childId, null, null)));
     assertEquals(SubagentTaskRunner.INVALID_RESUME_THREAD_MESSAGE, rejected.getMessage());
     verify(runtime, never()).appendSubagentTask(any());
   }
@@ -239,7 +238,7 @@ class SubagentTaskRunnerTest {
     SubagentTaskRejectedException notAllowed =
         assertThrows(
             SubagentTaskRejectedException.class,
-            () -> runner(config()).accept(taskRequest(null, childId, null, null)));
+            () -> runner(config()).accept(taskRequest(childId, null, null)));
     assertEquals(
         "subagent thread agent is not allowed; available: " + AGENT, notAllowed.getMessage());
 
@@ -248,7 +247,7 @@ class SubagentTaskRunnerTest {
     SubagentTaskRejectedException changeRole =
         assertThrows(
             SubagentTaskRejectedException.class,
-            () -> runner(config()).accept(taskRequest(null, childId, "other-role", null)));
+            () -> runner(config()).accept(taskRequest(childId, "other-role", null)));
     assertEquals(
         "subagent_type \"other-role\" is not allowed; available: " + AGENT,
         changeRole.getMessage());
@@ -277,7 +276,7 @@ class SubagentTaskRunnerTest {
     SubagentTaskRejectedException rejected =
         assertThrows(
             SubagentTaskRejectedException.class,
-            () -> runner(config()).accept(taskRequest(null, childId, "beta", null)));
+            () -> runner(config()).accept(taskRequest(childId, "beta", null)));
     assertEquals("cannot change the role of an existing subagent thread", rejected.getMessage());
   }
 
@@ -307,7 +306,7 @@ class SubagentTaskRunnerTest {
     SubagentTaskRejectedException otherEnvironment =
         assertThrows(
             SubagentTaskRejectedException.class,
-            () -> runner(config()).accept(taskRequest(null, null, "remote", "t")));
+            () -> runner(config()).accept(taskRequest(null, "remote", "t")));
     assertTrue(
         otherEnvironment.getMessage().contains("belongs to another environment"),
         otherEnvironment.getMessage());
@@ -315,7 +314,7 @@ class SubagentTaskRunnerTest {
     SubagentTaskRejectedException unknown =
         assertThrows(
             SubagentTaskRejectedException.class,
-            () -> runner(config()).accept(taskRequest(null, null, "missing", "t")));
+            () -> runner(config()).accept(taskRequest(null, "missing", "t")));
     assertEquals(
         "subagent_type \"missing\" is not allowed; available: " + AGENT, unknown.getMessage());
   }
@@ -323,7 +322,7 @@ class SubagentTaskRunnerTest {
   @Test
   void resumeAppendMissPreparesAndStartsNewTaskOnChildWithPassedThreadHead() {
     Long childId = nextTestId();
-    SubagentTaskRequest request = taskRequest(6, childId, null, "continued");
+    SubagentTaskRequest request = taskRequest(childId, null, "continued");
     stubTarget(List.of(AGENT), null);
     when(runtime.findSubagentBranchAgentId(childId, parentThreadId))
         .thenReturn(Optional.of(TARGET_AGENT_ID));
@@ -364,7 +363,7 @@ class SubagentTaskRunnerTest {
     when(admission.currentAgent(parentAgentId, OWNER_ID))
         .thenReturn(parentRuntime(parentAgentId, List.of(AGENT), null));
 
-    runner(config()).accept(taskRequest(null, null, AGENT, "Review"));
+    runner(config()).accept(taskRequest(null, AGENT, "Review"));
     ArgumentCaptor<SubagentTaskStart> captor = ArgumentCaptor.forClass(SubagentTaskStart.class);
     verify(runtime).startSubagentTask(captor.capture());
   }
@@ -380,7 +379,7 @@ class SubagentTaskRunnerTest {
         quota,
         assertThrows(
             SubagentQuotaExceededException.class,
-            () -> runner(config()).accept(taskRequest(null, null, AGENT, "Review"))));
+            () -> runner(config()).accept(taskRequest(null, AGENT, "Review"))));
     verify(runtime, times(1)).startSubagentTask(any());
     verify(runtime, times(1)).findSubagentTask(any());
 
@@ -390,7 +389,7 @@ class SubagentTaskRunnerTest {
         domain,
         assertThrows(
             DomainException.class,
-            () -> runner(config()).accept(taskRequest(null, null, AGENT, "Review"))));
+            () -> runner(config()).accept(taskRequest(null, AGENT, "Review"))));
   }
 
   private static ThreadState threadState(Long id, Long parentId, Long headId) {

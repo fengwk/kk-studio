@@ -211,14 +211,7 @@ class HarnessRuntimeJoinAcceptanceTest {
 
     SubagentTaskRequest appendRequest =
         new SubagentTaskRequest(
-            TestIds.id(65),
-            parent.id(),
-            "child progress",
-            null,
-            child.id(),
-            null,
-            null,
-            null);
+            TestIds.id(65), parent.id(), "child progress", null, child.id(), null, null, null);
     SubagentTaskReceipt appended = runtime.appendSubagentTask(appendRequest).orElseThrow();
     assertTrue(appended.appended());
     assertEquals(

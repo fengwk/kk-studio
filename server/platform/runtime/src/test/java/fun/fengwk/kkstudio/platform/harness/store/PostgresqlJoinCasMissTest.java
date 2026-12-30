@@ -147,7 +147,6 @@ class PostgresqlJoinCasMissTest {
             baseline.rootEntryId(),
             CREATION_REQUEST_HASH,
             "test-agent",
-            5,
             3,
             3,
             3),

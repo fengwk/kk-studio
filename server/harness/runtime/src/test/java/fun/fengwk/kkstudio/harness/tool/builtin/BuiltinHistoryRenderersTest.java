@@ -46,8 +46,8 @@ class BuiltinHistoryRenderersTest {
   }
 
   /**
-   * 验证 task 历史动作渲染器提取 subagent_type 渲染为 "delegate to subagent " + type， 省略
-   * maxTurns、session_id、prompt 等执行细节，且在 subagent_type 缺失、空白、非文本或 JSON 畸形时安全返回 Optional.empty()。
+   * 验证 task 历史动作渲染器提取 subagent_type 渲染为 "delegate to subagent " + type， 省略 session_id、prompt
+   * 等执行细节，且在 subagent_type 缺失、空白、非文本或 JSON 畸形时安全返回 Optional.empty()。
    */
   @Test
   void taskRendersSubagentTypeAndOmitsExecutionDetails() {
@@ -59,13 +59,13 @@ class BuiltinHistoryRenderersTest {
         renderer.render(
             request("task", "{\"title\":\"Review task\",\"subagent_type\":\"explorer\"}")));
 
-    // 省略 prompt、maxTurns、session_id 等执行细节
+    // 省略 prompt、session_id 等执行细节
     assertEquals(
         Optional.of("delegate to subagent coder"),
         renderer.render(
             request(
                 "task",
-                "{\"title\":\"Review task\",\"subagent_type\":\"coder\",\"prompt\":\"fix bug\",\"maxTurns\":5,\"session_id\":\"1\"}")));
+                "{\"title\":\"Review task\",\"subagent_type\":\"coder\",\"prompt\":\"fix bug\",\"session_id\":\"1\"}")));
 
     // subagent_type 缺失、空白、非文本
     assertEquals(Optional.empty(), renderer.render(request("task", "{}")));

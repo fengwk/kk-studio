@@ -27,7 +27,7 @@ export function parseTaskArguments(json: string): TaskToolArguments {
     title: nonBlankString(value.title),
     subagentType: nonBlankString(value.subagent_type),
     prompt: nonBlankString(value.prompt),
-    threadId: nonBlankString(value.thread_id),
+    threadId: isCanonicalPositiveSigned64(value.thread_id) ? value.thread_id : null,
   }
 }
 

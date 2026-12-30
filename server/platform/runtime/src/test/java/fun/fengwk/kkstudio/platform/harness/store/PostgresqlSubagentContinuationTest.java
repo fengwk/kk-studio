@@ -396,7 +396,6 @@ class PostgresqlSubagentContinuationTest {
         snapshot(parentId).thread().headEntryId(),
         CREATION_REQUEST_HASH,
         "test-agent",
-        10,
         3,
         3,
         3);

@@ -1278,7 +1278,7 @@ class HistoryEntryPayloadJsonCodecTest {
 
   /**
    * 测试意图：NOTIFICATION Entry 只保存结构化结果，canonical 字段序固定；JOB_RESULT 携带 job，JOB_WAIT_REMINDER 携带
-   * used/budget。
+   * waitReminder。
    */
   @Test
   void roundTripsNotificationPayloadWithStrictFieldOrder() {

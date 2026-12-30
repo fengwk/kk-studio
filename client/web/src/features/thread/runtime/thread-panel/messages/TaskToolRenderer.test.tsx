@@ -54,6 +54,9 @@ describe('parseTaskArguments', () => {
       prompt: 'fix it',
       threadId: null,
     })
+    for (const thread_id of [7, '07', ' 7 ', '9223372036854775808']) {
+      expect(parseTaskArguments(JSON.stringify({ prompt: 'continue', thread_id })).threadId).toBeNull()
+    }
     expect(parseTaskArguments('not-json')).toEqual({
       title: null,
       subagentType: null,

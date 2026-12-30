@@ -248,7 +248,7 @@ class JobWaitRemindersTest {
             new UserMessageCommandPayload(AgentMessage.user("work"), local, settings, "{}")),
         settings,
         SpawnTestSupport.Ticket.task(
-            jobId, baseline.threadId(), null, SpawnTestSupport.HASH, "Local", null, 2, 3, 3),
+            jobId, baseline.threadId(), null, SpawnTestSupport.HASH, "Local", 2, 3, 3),
         null);
     store.setNow(WAIT_STARTED.plusSeconds(900));
     reminders.process(claim());
