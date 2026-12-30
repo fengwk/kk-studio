@@ -31,13 +31,13 @@ registerCase({
       const members = (await member.call('GET', `${base}/members`)).json
       assert(members.some(item => item.userId === memberId) && members.every(item => !('role' in item)),
         'members must include the new user without a space role')
-      const group = (await member.call('POST', `${base}/folders`, { name: 'Inbox', parentId: null })).json
-      assertExactFields(group, ['id'], 'created group')
-      const folderId = assertEntityId(group.id, 'group id')
-      const groupPath = `${base}/folders/${folderId}`
-      await member.call('PATCH', groupPath, { name: 'Review', expectedName: 'Inbox' })
+      const folder = (await member.call('POST', `${base}/folders`, { name: 'Inbox', parentId: null })).json
+      assertExactFields(folder, ['id'], 'created folder')
+      const folderId = assertEntityId(folder.id, 'folder id')
+      const folderPath = `${base}/folders/${folderId}`
+      await member.call('PATCH', folderPath, { name: 'Review', expectedName: 'Inbox' })
       await expectHttpError(
-        () => member.call('PATCH', groupPath, { name: 'Stale review', expectedName: 'Inbox' }), directoryChanged,
+        () => member.call('PATCH', folderPath, { name: 'Stale review', expectedName: 'Inbox' }), directoryChanged,
       )
       const created = await createSpaceSession(ctx, space.id, {
         idempotencyKey: cid(), title, environmentId: environment.id, cwd: environment.homeDirectory, agentId: agent.id,
@@ -51,9 +51,9 @@ registerCase({
       await move()
       await expectHttpError(move, directoryChanged)
       const tree = await view()
-      assert(tree.folders.some((item) => item.id === folderId && item.name === 'Review'), 'current group name was lost')
-      assert(tree.sessions.some((item) => item.id === sessionId && item.folderId === folderId), 'session must be in the destination group')
-      await expectHttpError(() => member.call('DELETE', groupPath), {
+      assert(tree.folders.some((item) => item.id === folderId && item.name === 'Review'), 'current folder name was lost')
+      assert(tree.sessions.some((item) => item.id === sessionId && item.folderId === folderId), 'session must be in the destination folder')
+      await expectHttpError(() => member.call('DELETE', folderPath), {
         status: 409, code: 'conflict', reason: 'FOLDER_NOT_EMPTY',
       })
       const current = (await ctx.call('GET', '/api/spaces')).json.find(item => item.id === space.id)
@@ -73,7 +73,7 @@ registerCase({
       assert((await view()).sessions.some(item => item.id === sessionId), 'rejected deletion changed the tree')
       assert((await remove(confirmation, true)).status === 204, 'confirmed branch deletion must return 204')
       assert(!(await view()).sessions.some(item => item.id === sessionId), 'last branch must remove the session')
-      assert((await member.call('DELETE', groupPath)).status === 204, 'empty group must be removable by a member')
+      assert((await member.call('DELETE', folderPath)).status === 204, 'empty folder must be removable by a member')
     } finally {
       await deleteSpace(ctx, space.id)
     }
