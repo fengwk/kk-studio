@@ -105,7 +105,7 @@ class MavisCredentialRevocationPostgresIntegrationTest {
               methods.clear();
               try (PluginCatalogRuntime.Lease lease = runtime.acquire(OWNER_USER_ID, MAVIS)) {
                 PluginTool tool =
-                    lease.snapshot().pluginTools(MAVIS).stream()
+                    lease.snapshot().mcpService(MAVIS).orElseThrow().tools().stream()
                         .filter(
                             candidate -> candidate.definition().name().equals("mavis_web_search"))
                         .findFirst()

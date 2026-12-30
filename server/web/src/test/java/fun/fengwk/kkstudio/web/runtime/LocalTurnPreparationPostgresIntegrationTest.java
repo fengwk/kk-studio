@@ -65,6 +65,12 @@ class LocalTurnPreparationPostgresIntegrationTest extends LocalTurnPostgresTestS
     ChatSpaceSessionCreatedDTO created =
         json.readValue(createdResponse.body(), ChatSpaceSessionCreatedDTO.class);
     Long threadId = created.threadId();
+    assertEquals(1, localClients.probeCount.get());
+
+    var replay = http.send(openRequest, HttpResponse.BodyHandlers.ofString());
+    assertEquals(200, replay.statusCode(), replay.body());
+    assertEquals(created, json.readValue(replay.body(), ChatSpaceSessionCreatedDTO.class));
+    assertEquals(1, localClients.probeCount.get(), "replay must not probe the Local host again");
     assertEquals(
         actor,
         jdbc.queryForObject(
