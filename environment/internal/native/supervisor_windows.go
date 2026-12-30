@@ -52,17 +52,18 @@ type windowsSupervisor struct {
 
 // NewSupervisor creates a Job-based Windows process supervisor.
 func NewSupervisor() (UpdateSupervisor, error) {
-	return newWindowsSupervisor(stateDirPrefix), nil
+	return &windowsSupervisor{processes: make(map[int]*windowsProcess), statePrefix: stateDirPrefix}, nil
 }
 
 // NewEnvironmentSupervisor returns a supervisor whose temporary state is identifiable by its
 // Environment, so CleanupProcessState can remove it after an interrupted run.
 func NewEnvironmentSupervisor(environmentID, dataDir string) (UpdateSupervisor, error) {
-	return newWindowsSupervisor(EnvironmentTempPrefix(stateDirPrefix, environmentID, dataDir)), nil
-}
-
-func newWindowsSupervisor(statePrefix string) *windowsSupervisor {
-	return &windowsSupervisor{processes: make(map[int]*windowsProcess), statePrefix: statePrefix}
+	supervisor, err := NewSupervisor()
+	if err != nil {
+		return nil, err
+	}
+	supervisor.(*windowsSupervisor).statePrefix = EnvironmentTempPrefix(stateDirPrefix, environmentID, dataDir)
+	return supervisor, nil
 }
 
 func (s *windowsSupervisor) Start(ctx context.Context, spec ProcessSpec) (ManagedProcess, error) {

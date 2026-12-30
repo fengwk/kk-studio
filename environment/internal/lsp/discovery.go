@@ -213,14 +213,7 @@ type resolution struct {
 	ok   bool
 }
 
-func NewDiscovery(configured []ServerConfig, options ResolverOptions) (*Discovery, error) {
-	servers := make([]ServerConfig, len(configured))
-	for i, c := range configured {
-		servers[i] = ServerConfig{ID: c.ID, Command: c.Command, Extensions: c.Extensions, RootMarkers: c.RootMarkers, FirstMatchMarkers: c.FirstMatchMarkers, Env: cloneEnvironmentMap(c.Env)}
-	}
-	return NewDiscoveryFromServers(servers, options)
-}
-func NewDiscoveryFromServers(servers []ServerConfig, options ResolverOptions) (*Discovery, error) {
+func NewDiscovery(servers []ServerConfig, options ResolverOptions) (*Discovery, error) {
 	seen := map[string]bool{}
 	copyServers := make([]ServerConfig, len(servers))
 	for i, s := range servers {

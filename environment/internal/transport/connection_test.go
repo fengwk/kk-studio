@@ -19,6 +19,7 @@ import (
 	"github.com/fengwk/kk-studio/environment/internal/protocol"
 	runtimeapi "github.com/fengwk/kk-studio/environment/internal/runtime"
 	"github.com/flynn/noise"
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -61,6 +62,10 @@ func TestRegistrationAckRequiresCanonicalRouteGeneration(t *testing.T) {
 	}
 	if generation, deployment, err := parseRegistrationAck(valid); err != nil || generation != testDeploymentID || deployment != testDeploymentID {
 		t.Fatalf("valid registration ACK: generation %q, error %v", generation, err)
+	}
+	unknown := protowire.AppendVarint(protowire.AppendTag(valid, 99, protowire.VarintType), 1)
+	if _, _, err := parseRegistrationAck(unknown); err == nil {
+		t.Fatal("accepted unknown fields in registration ACK")
 	}
 	for _, routeGeneration := range []string{"", "not-a-uuid", "123E4567-E89B-42D3-A456-426614174000"} {
 		payload, err := proto.Marshal(&protocol.RegisterAck{RouteGeneration: routeGeneration, DeploymentId: testDeploymentID})

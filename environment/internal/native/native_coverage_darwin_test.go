@@ -104,7 +104,7 @@ func TestHelper_EmptyCommandFailsClosed(t *testing.T) {
 	if err := publishText(dir, permitFile, "true"); err != nil {
 		t.Fatal(err)
 	}
-	cmd, ownerWriter := startPOSIXHelperForTest(t, dir)
+	cmd, ownerWriter := startPOSIXHelperForTest(t, dir, nil)
 	defer ownerWriter.Close()
 	if err := cmd.Wait(); err == nil {
 		t.Fatal("helper accepted an empty command")

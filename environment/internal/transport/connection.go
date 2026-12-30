@@ -23,7 +23,6 @@ import (
 	runtimeapi "github.com/fengwk/kk-studio/environment/internal/runtime"
 	"github.com/fengwk/kk-studio/environment/internal/skillstore"
 	"github.com/fengwk/kk-studio/environment/internal/temp"
-	"github.com/fengwk/kk-studio/environment/internal/uuid"
 	"github.com/flynn/noise"
 	"google.golang.org/protobuf/proto"
 )
@@ -139,8 +138,8 @@ func Dial(ctx context.Context, c DialConfig) (*ControlConnection, error) {
 }
 
 func parseRegistrationAck(payload []byte) (string, string, error) {
-	var ack protocol.RegisterAck
-	if err := proto.Unmarshal(payload, &ack); err != nil || !uuid.Canonical(ack.GetRouteGeneration()) || !uuid.Canonical(ack.GetDeploymentId()) {
+	ack, err := protocol.DecodeRegisterAck(payload)
+	if err != nil {
 		return "", "", errors.New("invalid registration acknowledgement")
 	}
 	return ack.GetRouteGeneration(), ack.GetDeploymentId(), nil

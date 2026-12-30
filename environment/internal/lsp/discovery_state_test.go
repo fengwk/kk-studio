@@ -64,7 +64,7 @@ func TestDiscovery_ExecutableCacheUsesOriginalCommand(t *testing.T) {
 	if err := os.WriteFile(binary, []byte("x"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	discovery, err := NewDiscoveryFromServers([]ServerConfig{{ID: "tool", Command: []string{binary}}}, ResolverOptions{})
+	discovery, err := NewDiscovery([]ServerConfig{{ID: "tool", Command: []string{binary}}}, ResolverOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

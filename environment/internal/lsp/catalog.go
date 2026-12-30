@@ -149,7 +149,7 @@ func newLocalSession(options LocalOptions, processes native.Supervisor, pool Poo
 		catalog.entries[id] = entry
 		servers = append(servers, entry.server)
 	}
-	d, err := NewDiscoveryFromServers(servers, resolverOptions)
+	d, err := NewDiscovery(servers, resolverOptions)
 	if err != nil {
 		return nil, err
 	}

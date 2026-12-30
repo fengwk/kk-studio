@@ -63,7 +63,7 @@ func TestDiscovery_WorkspaceRootFallsBackToFileParent(t *testing.T) {
 
 // Verifies duplicate IDs are rejected rather than silently replaced.
 func TestDiscovery_DuplicateID(t *testing.T) {
-	_, err := NewDiscoveryFromServers([]ServerConfig{{ID: "x"}, {ID: "x"}}, ResolverOptions{})
+	_, err := NewDiscovery([]ServerConfig{{ID: "x"}, {ID: "x"}}, ResolverOptions{})
 	if err == nil || err.Error() != "duplicate lsp server id: x" {
 		t.Fatalf("error = %v", err)
 	}

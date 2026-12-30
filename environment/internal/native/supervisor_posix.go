@@ -61,7 +61,7 @@ func NewSupervisor() (UpdateSupervisor, error) {
 // NewEnvironmentSupervisor returns a supervisor whose temporary state is identifiable by its
 // Environment, so CleanupProcessState can remove it after an interrupted run.
 func NewEnvironmentSupervisor(environmentID, dataDir string) (UpdateSupervisor, error) {
-	supervisor, err := newPOSIXSupervisor(enableChildSubreaper)
+	supervisor, err := NewSupervisor()
 	if err != nil {
 		return nil, err
 	}

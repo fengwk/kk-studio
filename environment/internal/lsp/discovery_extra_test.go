@@ -66,7 +66,7 @@ func TestDiscovery_ServerEnvironmentOverridesExecutableSearch(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	discovery, err := NewDiscoveryFromServers([]ServerConfig{{ID: "server", Command: []string{"language-server"}, Env: map[string]string{"PATH": overridePath}}}, ResolverOptions{Path: basePath, PathSet: true})
+	discovery, err := NewDiscovery([]ServerConfig{{ID: "server", Command: []string{"language-server"}, Env: map[string]string{"PATH": overridePath}}}, ResolverOptions{Path: basePath, PathSet: true})
 	if err != nil {
 		t.Fatal(err)
 	}
