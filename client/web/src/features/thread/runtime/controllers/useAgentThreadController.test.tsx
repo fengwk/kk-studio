@@ -3045,6 +3045,47 @@ describe('useAgentThreadController draft restore', () => {
     expect(loadPendingStop(TEST_USER_ID, THREAD_ID)).toBeNull()
   })
 
+  it('keeps a newer parent draft conflict when a mixed Stop batch finishes its child late', async () => {
+    const parent = stopReceipt(THREAD_ID, 'stop-tree', [])
+    const child = stopReceipt(THREAD_ID_2, parent.stopRequestId, [])
+    const newer = stopReceipt(THREAD_ID, WIRE_STOP_REQUEST_ID, [cancelledUserMessage(1, 'newer')])
+    const gate = deferred<void>()
+    const store = await vi.importActual<typeof import('@/features/thread/runtime/state/thread-draft-store')>(
+      '@/features/thread/runtime/state/thread-draft-store',
+    )
+    applyStopReceiptMock.mockImplementation(async (userId, receipt) => {
+      if (receipt.threadId === THREAD_ID_2) await gate.promise
+      return store.applyStopReceipt(userId, receipt)
+    })
+    vi.mocked(harnessService.stopThread).mockResolvedValueOnce({
+      status: 'STOPPED', thread: threadFixture(), stoppedThreads: [parent, child],
+    } as HarnessThreadStopResultDTO)
+    const { result } = renderHook(() => useTestController(THREAD_ID), { wrapper: clientWrapper(testClient()) })
+    await waitFor(() => expect(result.current.disabled).toBe(false))
+    let stop: Promise<void> | undefined
+    act(() => { stop = result.current.stopThread() })
+    await waitFor(() => expect(applyStopReceiptMock).toHaveBeenCalledWith(TEST_USER_ID, child))
+
+    // 父回执已处理、子回执尚未完成时，另一标签先恢复新内容，当前编辑被拒写。
+    const protectedRecord = await store.applyStopReceipt(TEST_USER_ID, newer)
+    expect(protectedRecord.appliedStopRequestIds).toEqual([parent.stopRequestId, newer.stopRequestId])
+    act(() => result.current.setDraft([createTextPart('local')]))
+    const conflict = t('ai.runtime.action.draftWriteConflict')
+    await waitFor(() => expect(result.current.draftRestoreError).toBe(conflict))
+    await act(async () => {
+      gate.resolve()
+      await stop
+    })
+    expect(result.current.draftRestoreError).toBe(conflict)
+    expect(draftText(result.current.draft)).toBe('local')
+    expect(await loadThreadDraft(TEST_USER_ID, THREAD_ID)).toEqual(protectedRecord)
+
+    await deliverReceipt(newer, THREAD_ID)
+    await waitFor(() => expect(result.current.draftRestoreError).toBeNull())
+    expect(draftText(result.current.draft)).toBe('newer\n\nlocal')
+    expect(await readDraftText(THREAD_ID)).toBe('newer\n\nlocal')
+  })
+
   it('keeps a newer user edit when the receipt merge resolves late and still persists both', async () => {
     const gate = deferred<StopReceiptMergeResult>()
     applyStopReceiptMock.mockReturnValue(gate.promise)

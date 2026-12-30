@@ -235,7 +235,6 @@ export function useThreadDraftRecord({
     targetUserId = userId,
   ): Promise<boolean> {
     const failed: HarnessStoppedThreadReceiptDTO[] = []
-    let boundGeneration: readonly string[] | undefined
     for (const receipt of receipts) {
       const revisionBefore = draftRevisionRef.current
       try {
@@ -246,7 +245,6 @@ export function useThreadDraftRecord({
           || bindingEpochRef.current !== epoch) {
           continue
         }
-        boundGeneration = record.appliedStopRequestIds
         if (observedStopRequestIdsRef.current.includes(receipt.stopRequestId)) {
           // 本标签页此前已把这条回执写进编辑区：再次投递既不重复追加，也不回退用户随后的编辑。
           continue
@@ -256,6 +254,7 @@ export function useThreadDraftRecord({
           applyRecordToEditor(record)
           observedStopRequestIdsRef.current = record.appliedStopRequestIds
           partsWriteRef.current.dirty = false
+          setWriteConflict(false)
           continue
         }
         // 合并期间用户又编辑过：不拿迟到结果覆盖用户输入，而是把回执内容与当前输入合并后沿同一条链落盘。
@@ -264,6 +263,10 @@ export function useThreadDraftRecord({
         // 其他标签已落盘的回执尚未进入本地输入，不能代为确认。
         observedStopRequestIdsRef.current = [...observedStopRequestIdsRef.current, receipt.stopRequestId]
         setDraft(parts)
+        // 只在本次合入时判断，等待后代回执期间可能已发生新的写冲突。
+        if (record.appliedStopRequestIds.every((id) => observedStopRequestIdsRef.current.includes(id))) {
+          setWriteConflict(false)
+        }
       } catch {
         failed.push(receipt)
       }
@@ -271,10 +274,6 @@ export function useThreadDraftRecord({
     if (!isStillBound(boundThreadId, epoch)) {
       // 旧 Thread 晚到的回执收尾不得污染新 Thread 的重试状态与提示。
       return failed.length === 0
-    }
-    // 重复或后代回执不代表已同步：当前记录中的回执都进入编辑区后才能清除冲突提示。
-    if (boundGeneration?.every((id) => observedStopRequestIdsRef.current.includes(id))) {
-      setWriteConflict(false)
     }
     if (failed.length > 0) {
       // 未恢复的回执不视为已处理：保留原回执，明确提示，等待可见的手动重试。
