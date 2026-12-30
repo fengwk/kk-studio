@@ -300,6 +300,14 @@ async function mockSpace(
     if (method === 'GET' && path.endsWith('/tree')) treeGets.push(path)
 
     if (path.startsWith('/api/workbench/tabs')) return tabs(route)
+    const location = path.match(/^\/api\/workbench\/threads\/(\d+)$/)
+    if (location && method === 'GET') {
+      const threadId = location[1]!
+      const sessionId = snapshots.get(threadId)?.sessionId
+      const other = threadId === OTHER_THREAD_ID
+      if (!sessionId || (other && otherSpaceDenied)) return route.fulfill({ status: 404 })
+      return json({ spaceId: other ? OTHER_SPACE_ID : SPACE_ID, sessionId })
+    }
     if (path === '/api/auth/deployment') return route.fulfill({ json: { deploymentId: TEST_DEPLOYMENT } })
     if (path === '/api/auth/me' && method === 'GET') return json({ id: USER_ID, username: 'tester', role: 'USER' })
     if (path === '/api/spaces' && method === 'GET') return json([
@@ -337,11 +345,11 @@ async function mockSpace(
       workbenchReads.push(path)
       return json([{ id: AGENT_ID, name: 'assistant', driver: localTurn || sharedLocalSnapshot ? 'local' : 'builtin', description: null,
         environmentId: localTurn || sharedLocalSnapshot ? ENVIRONMENT_ID : null,
-        runtime: localTurn || sharedLocalSnapshot ? 'claude' : null, ownerId: USER_ID, cliPermissions: ['READ'] }, ...(overrideAgents ? [
-        { id: SHARED_AGENT_ID, name: 'shared', driver: 'local', environmentId: ENVIRONMENT_ID, runtime: 'claude', ownerId: SHARING_OWNER_ID, cliPermissions: ['READ'] },
+        runtime: localTurn || sharedLocalSnapshot ? 'claude' : null, ownerId: USER_ID, cliAvailable: true, cliPermissions: ['READ'] }, ...(overrideAgents ? [
+        { id: SHARED_AGENT_ID, name: 'shared', driver: 'local', environmentId: ENVIRONMENT_ID, runtime: 'claude', ownerId: SHARING_OWNER_ID, cliAvailable: true, cliPermissions: ['READ'] },
       ] : []), ...(crossSpace ? [
         { id: SHARED_AGENT_ID, name: otherAgentName, driver: 'local', description: null,
-          environmentId: OTHER_ENVIRONMENT_ID, runtime: 'claude', ownerId: SHARING_OWNER_ID, cliPermissions: ['READ'] },
+          environmentId: OTHER_ENVIRONMENT_ID, runtime: 'claude', ownerId: SHARING_OWNER_ID, cliAvailable: true, cliPermissions: ['READ'] },
       ] : [])])
     }
     if (path === '/api/platform/models' && method === 'GET') {
@@ -530,7 +538,7 @@ async function mockSpace(
     denyOtherSpace: () => { otherSpaceDenied = true },
     renameOtherAgent: () => {
       otherAgentName = 'B shared Agent refreshed'
-      push?.({ type: 'event', resource: { kind: 'space', id: OTHER_SPACE_ID }, name: 'changed', data: {} })
+      push?.({ type: 'event', resource: { kind: 'assets' }, name: 'changed', data: {} })
     },
     getCreated: () => created,
     getEnvironmentUpdater: () => updateEnvironment,
@@ -583,14 +591,14 @@ test('Status opens a cross-space execution root with destination placement and l
   await editor.fill('/agent')
   await editor.press('Enter')
   await expect(page.getByRole('option', { name: 'B shared Agent', exact: true })).toBeVisible()
-  // Keep the picker open so only the space event can refresh the choices.
+  // Keep the picker open so only the assets event can refresh the choices.
   mock.renameOtherAgent()
   await expect(page.getByRole('option', { name: 'B shared Agent refreshed', exact: true })).toBeVisible()
   await expect(page.getByRole('option', { name: 'B shared Agent', exact: true })).toHaveCount(0)
   expect(mock.unhandledApiRequests).toEqual([])
 })
 
-test('Status opens a local root in place and a pending source in a fresh destination pane', async ({ page, context }) => {
+test('Status opens a local root in place and a pending source in the chosen cross-space pane', async ({ page, context }) => {
   const mock = await mockSpace(context, { crossSpace: true })
   await page.goto(`/spaces/${SPACE_ID}`)
   await page.getByRole('tab', { name: 'Status' }).click()
@@ -600,7 +608,11 @@ test('Status opens a local root in place and a pending source in a fresh destina
   // B has not been visited; restoring a saved pane cannot mask a broken pending deep link.
   await page.getByRole('button', { name: 'Space B directory title', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/spaces/${OTHER_SPACE_ID}$`))
+  const picker = page.getByRole('dialog', { name: 'Open in pane' })
+  await picker.getByRole('button', { name: 'A: Main', exact: true }).click()
+  await expect(picker).toHaveCount(0)
   await expect(page.locator('[data-pane-header][aria-label="B main"]')).toBeVisible()
+  await expect(page.locator('[data-pane-header][aria-label="Main"]')).toHaveCount(0)
   expect(mock.unhandledApiRequests).toEqual([])
 })
 
@@ -1117,16 +1129,21 @@ test('restores both Thread panes and reopens the second Thread from its session'
   await expect(page.locator('.space-thread-view')).toHaveCount(2)
   await capture(page, testInfo, 'restored-thread-panes.png')
 
-  // A new tab shares the account and deployment, not another tab's sessionStorage.
+  // A separate page restores both account bindings; selecting Main must not replace Review.
   const duplicate = await context.newPage()
   await duplicate.setViewportSize(viewport)
   await duplicate.goto(path)
   await expect(duplicate.getByRole('treeitem', { name: 'Project session', exact: true })).toBeVisible()
-  await expect(paneHeader(duplicate, 'Main')).toHaveCount(0)
-  await expect(paneHeader(duplicate, 'Review')).toHaveCount(0)
-  await duplicate.getByRole('treeitem', { name: 'Main', exact: true }).click()
   await expect(paneHeader(duplicate, 'Main')).toBeVisible()
-  await expect(paneHeader(duplicate, 'Review')).toHaveCount(0)
+  await expect(paneHeader(duplicate, 'Review')).toBeVisible()
+  await expect(duplicate.locator('.space-thread-view')).toHaveCount(2)
+  await duplicate.getByRole('treeitem', { name: 'Main', exact: true }).click()
+  const picker = duplicate.getByRole('dialog', { name: 'Open in pane' })
+  await expect(picker.getByRole('button', { name: 'B: Review', exact: true })).toBeVisible()
+  await picker.getByRole('button', { name: 'A: Main', exact: true }).click()
+  await expect(paneHeader(duplicate, 'Main')).toBeVisible()
+  await expect(paneHeader(duplicate, 'Review')).toBeVisible()
+  await expect(picker).toHaveCount(0)
   await expect(review).toBeVisible()
   await duplicate.close()
 
@@ -1142,7 +1159,9 @@ test('restores both Thread panes and reopens the second Thread from its session'
   await page.reload()
   await expect(main).toBeVisible()
   await expect(paneHeader(page, 'Resource unavailable')).toBeVisible()
-  await expect(page.getByText('This thread no longer exists. Saved history is read-only.')).toBeVisible()
+  await expect(review).toHaveCount(0)
+  await expect(page.locator('.space-thread-view')).toHaveCount(1)
+  await expect(page.getByRole('textbox', { name: 'Send a message to AI' })).toHaveCount(1)
   await expect(reviewRow).toHaveCount(0)
 })
 

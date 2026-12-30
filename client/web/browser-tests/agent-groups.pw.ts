@@ -9,8 +9,8 @@ test('limits automatic directory requests and confirms a later match on the host
   const cursors: (string | undefined)[] = []
   await page.route('**/api/**', route => {
     const path = new URL(route.request().url()).pathname
-    if (path.endsWith('/environments')) return route.fulfill({ json: [{ id: environmentId, name: 'Build', ownerId: userId, status: 'READY', capabilities: [] }] })
-    if (path.endsWith('/agents')) return route.fulfill({ json: [{ id: agentId, name: 'Builtin', ownerId: userId, driver: 'builtin' }] })
+    if (path === '/api/workbench/environments') return route.fulfill({ json: [{ id: environmentId, name: 'Build', ownerId: userId, status: 'READY', capabilities: [] }] })
+    if (path === '/api/workbench/agents') return route.fulfill({ json: [{ id: agentId, name: 'Builtin', ownerId: userId, driver: 'builtin', cliAvailable: true, cliPermissions: ['READ'] }] })
     if (path.endsWith('/workspace-capability')) return route.fulfill({ json: { available: true } })
     if (!path.endsWith('/directories')) return route.abort()
     const query = route.request().postDataJSON() as { path?: string; after?: string }
@@ -49,16 +49,16 @@ for (const width of [1440, 390]) for (const scheme of ['light', 'dark'] as const
   test.describe(`Agent groups ${width} ${scheme} ${locale}`, () => {
     test.use({ viewport: { width, height: 1000 }, colorScheme: scheme, hasTouch: width === 390 })
     test('selects grouped agents', async ({ page }, info) => {
-      const environments = [{ id: '503', name: 'archlinux', status: 'READY' }, { id: '504', name: 'debian-offline', status: 'OFFLINE' }]
+      const environments = [{ id: '503', name: 'archlinux', status: 'READY' }, { id: '504', name: 'debian-offline', status: 'OFFLINE' }].map(env => ({ ...env, ownerId: '502' }))
       const agents = [
         { id: '601', name: 'Builtin', driver: 'builtin' },
         { id: '602', name: 'pi', driver: 'local', environmentId: '503', environmentName: 'archlinux' },
         { id: '603', name: 'pi', driver: 'local', environmentId: '504', environmentName: 'debian-offline' },
         { id: '604', name: 'very-long-agent-name-'.repeat(8), driver: 'local', environmentId: '503', environmentName: 'archlinux' },
-      ]
+      ].map(agent => ({ ...agent, ownerId: '502', cliAvailable: true, cliPermissions: ['READ'] }))
       await page.route('**/api/**', route => {
         const path = new URL(route.request().url()).pathname
-        return route.fulfill({ json: path.endsWith('/environments') ? environments : path === '/api/platform/agents' ? agents : [] })
+        return route.fulfill({ json: path === '/api/workbench/environments' ? environments : path === '/api/workbench/agents' ? agents : [] })
       })
       for (const flow of ['session', 'schedule', 'switch', 'branch']) {
         await page.goto(`/browser-tests/agent-groups-harness.html?flow=${flow}&locale=${locale}`)

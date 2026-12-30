@@ -202,10 +202,10 @@ async function mockAccount(context: BrowserContext, account: Account, state: Col
     if (path === '/api/workbench/agents' && method === 'GET') {
       const agents = state.emptyAgents ? [] : [
         account.id === OWNER_ID
-          ? { id: OWNER_AGENT_ID, name: OWNER_AGENT, driver: 'builtin', ownerId: OWNER_ID, cliPermissions: ['READ', 'COLLABORATE'] }
-          : { id: MEMBER_AGENT_ID, name: MEMBER_AGENT, driver: 'builtin', ownerId: MEMBER_ID, cliPermissions: ['READ'] },
+          ? { id: OWNER_AGENT_ID, name: OWNER_AGENT, driver: 'builtin', ownerId: OWNER_ID, cliAvailable: true, cliPermissions: ['READ', 'COLLABORATE'] }
+          : { id: MEMBER_AGENT_ID, name: MEMBER_AGENT, driver: 'builtin', ownerId: MEMBER_ID, cliAvailable: true, cliPermissions: ['READ'] },
         ...(state.shared && account.id === MEMBER_ID ? [{ id: OWNER_AGENT_ID, name: OWNER_AGENT,
-          driver: 'builtin', ownerId: OWNER_ID, cliPermissions: ['READ', 'COLLABORATE'] }] : []),
+          driver: 'builtin', ownerId: OWNER_ID, cliAvailable: true, cliPermissions: ['READ', 'COLLABORATE'] }] : []),
       ]
       await route.fulfill({ json: agents })
       return
