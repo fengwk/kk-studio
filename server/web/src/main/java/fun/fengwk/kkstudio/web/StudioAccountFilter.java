@@ -121,7 +121,8 @@ public class StudioAccountFilter extends OncePerRequestFilter {
     return under(path, "/api/platform/providers")
         || under(path, "/api/platform/models")
         || under(path, "/api/platform/agents")
-        || under(path, "/api/platform/skill-repositories");
+        || under(path, "/api/platform/skill-packages")
+        || under(path, "/api/platform/mcp-servers");
   }
 
   private static boolean under(String path, String root) {

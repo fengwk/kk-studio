@@ -215,16 +215,17 @@ class StudioAccountFilterTest {
   }
 
   @Test
-  void signedInUserCanManageOwnEnvironmentsWithoutAdminRole() throws Exception {
+  void signedInUserCanManageOwnEnvironmentResourcesWithoutAdminRole() throws Exception {
     StudioPrincipal owner = new StudioPrincipal(nextId(), StudioRole.USER);
     when(accounts.authenticate(null)).thenReturn(Optional.of(owner));
     for (String path :
         new String[] {
-          "/api/platform/environments", "/api/platform/environments/9007199254740993"
+          "/api/platform/environments", "/api/platform/environments/9007199254740993",
+          "/api/platform/skill-packages", "/api/platform/skill-packages/9007199254740993",
+          "/api/platform/mcp-servers", "/api/platform/mcp-servers/9007199254740993"
         }) {
       MockHttpServletRequest request =
-          new MockHttpServletRequest(
-              path.equals("/api/platform/environments") ? "GET" : "DELETE", path);
+          new MockHttpServletRequest(path.endsWith("/9007199254740993") ? "DELETE" : "GET", path);
       request.addHeader("Origin", "http://localhost");
       request.addHeader("X-Studio-Account", owner.userId().toString());
       MockHttpServletResponse response = new MockHttpServletResponse();
