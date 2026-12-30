@@ -12,7 +12,7 @@ import { SpaceMenu } from './SpaceMenu'
 import { chatSpaceKeys } from './queries'
 import { SpaceEnvironments } from '@/features/environment/SpaceEnvironments'
 
-const space = { id: 'room', title: 'Research', version: '3', treeVersion: '7' }
+const space = { id: 'room', title: 'Research', version: '3' }
 const owner = { userId: 'alex', username: 'Alex', role: 'OWNER' }
 const member = { userId: 'sam', username: 'Sam', role: 'MEMBER' }
 const base = '/api/chat-spaces/room'
@@ -35,6 +35,25 @@ function memberView(userId: string, props?: { onLeft?: () => void; personalSpace
 
 beforeEach(() => setLocale('en-US'))
 afterEach(() => vi.unstubAllGlobals())
+
+it('clears trash and the pending deletion scope when the owner loses their role', async () => {
+  const current = { id: '7', title: 'Project', version: '1' }
+  const client = mount(<SpaceMenu current={current} groups={[]} userId="8" spaces={[current]} select={vi.fn()} />, async input => {
+    if (String(input).endsWith('/members')) return json([{ userId: '8', role: 'OWNER' }])
+    if (String(input).endsWith('/delete-confirmation')) return json({
+      confirmation: '10000000-0000-4000-8000-000000000001', sessions: [{ id: '9', title: 'Removed' }], threads: [],
+    })
+    return json([{ sessionId: '9', title: 'Removed', position: 0 }])
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Project' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Trash' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Delete permanently' }))
+  expect(await screen.findByRole('alertdialog')).toHaveTextContent('Removed')
+  act(() => client.setQueryData(chatSpaceKeys.members('7'), [{ userId: '8', role: 'MEMBER' }]))
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+  expect(screen.queryByText('Removed')).toBeNull()
+  await waitFor(() => expect(client.getQueryData([...chatSpaceKeys.space('7'), 'trash'])).toBeUndefined())
+})
 
 // The app's global role does not grant space-management rights.
 it('allows an ordinary member to see roles and leave, without fetching the account directory', async () => {
@@ -75,7 +94,7 @@ it('views an archived space members dialog opened from SpaceMenu without write c
   function Harness() {
     const [open, setOpen] = useState(false)
     return <>
-      <SpaceMenu current={archived} spaces={[archived]} select={() => {}} members={() => setOpen(true)} />
+      <SpaceMenu userId="alex" groups={[]} current={archived} spaces={[archived]} select={() => {}} members={() => setOpen(true)} />
       {open && <SpaceMembersDialog space={archived} userId="alex" refreshSpaces={async () => {}} close={() => setOpen(false)} onLeft={() => {}} />}
     </>
   }

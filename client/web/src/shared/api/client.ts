@@ -5,6 +5,7 @@ import { getLocale, translate } from '@/shared/i18n'
 interface RequestOptions {
   signal?: AbortSignal
   timeoutMs?: number
+  trashConfirmation?: string
   idempotencyKey?: string
 }
 
@@ -227,6 +228,7 @@ export async function executeFetch<T = unknown>(
     throw new PageAccountAbortError('Page account locked', true)
   }
   if (identity?.accountId && !login) headers['X-Studio-Account'] = identity.accountId
+  if (config.trashConfirmation !== undefined) headers['Trash-Confirmation'] = config.trashConfirmation
   if (config.idempotencyKey !== undefined) headers['Idempotency-Key'] = config.idempotencyKey
 
   let bodyPayload: BodyInit | undefined
@@ -399,6 +401,7 @@ export function request<R extends keyof ApiRoutes>(
     body: params.body,
     signal: options?.signal,
     timeoutMs: options?.timeoutMs,
+    trashConfirmation: options?.trashConfirmation,
     idempotencyKey: options?.idempotencyKey,
     responseType: API_RESPONSE_TYPES[route] ?? 'json',
   })

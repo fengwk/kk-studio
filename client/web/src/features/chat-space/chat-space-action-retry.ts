@@ -11,8 +11,8 @@ export function isChatSpaceWriteRejected(failure: unknown, retrying: boolean): b
   return isDefiniteWriteFailure(error, retrying)
 }
 
-export function freezeTreeCreation(name: string, folderId: string | null, expectedTreeVersion: string) {
-  return { name, folderId, expectedTreeVersion } as const
+export function freezeTreeCreation(name: string, folderId: string | null) {
+  return { name, folderId } as const
 }
 
 export type TreeCreation = ReturnType<typeof freezeTreeCreation>

@@ -120,6 +120,6 @@ describe('ChatSpaceTree', () => {
     fireEvent.keyDown(row, { key: 'Delete' })
     expect(remove).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'Actions for Planning' }))
-    expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeDisabled()
+    expect(screen.getByRole('menuitem', { name: 'Move to trash' })).toBeDisabled()
   })
 })

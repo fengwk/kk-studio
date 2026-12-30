@@ -3,7 +3,7 @@ import { Activity, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Folder, MessageCircle, PanelLeftOpen } from 'lucide-react'
 import { useNavigate } from 'react-router'
-import { ApiError, isNotFoundError } from '@/shared/api/client'
+import { ApiError, isConflictReason, isNotFoundError } from '@/shared/api/client'
 import type { ChatSpaceDTO, ChatSpaceTreeDTO } from '@/shared/api/generated/contracts'
 import { useI18n } from '@/shared/i18n'
 import { IconButton } from '@/shared/ui/controls/IconButton'
@@ -16,10 +16,9 @@ import { NameDialog } from '@/shared/ui/overlays/NameDialog'
 import { SessionCreationDialog } from './SessionCreationDialog'
 import { TreeCreationDialog } from './TreeCreationDialog'
 import type { ChatSpaceSessionCreateDTO } from '@/shared/api/generated/contracts'
-import { isVersionConflict } from './chat-space-action-retry'
 import type { OpenTarget, PaneRenderers } from './pane-target'
 import { PaneLayout } from './panes'
-import { chatSpaceKeys, cachedActiveMergeThreadIds, isThreadMergeQueryKey } from './queries'
+import { cachedActiveMergeThreadIds, isThreadMergeQueryKey } from './queries'
 import { indexRows, type TreeDrop, type TreeRow } from './resource-tree'
 import { adaptChatSpaceTree } from './chat-space-tree'
 import { SpaceMenu } from './SpaceMenu'
@@ -30,8 +29,8 @@ import { useApplicationEventConnectionState } from '@/platform/app-events'
 import { useChatSpacePanes } from './useChatSpacePanes'
 import { DEFAULT_SIDEBAR_WIDTH, ChatSpaceSidebar, type SidebarTab } from './ChatSpaceSidebar'
 import { ChatSpaceTree } from './ChatSpaceTree'
-import { createChatSpaceSession, createGroup, deleteTreeRow, getChatSpaceTree, moveTreeRow, renameTreeRow, type TreeDeletion } from './chat-space-api'
-import { applyChatSpaceTreeRename, chatSpaceTreeQuery } from './chat-space-tree-query'
+import { createChatSpaceSession, createGroup, deleteTreeRow, moveTreeRow, renameTreeRow, type TreeDeletion } from './chat-space-api'
+import { chatSpaceTreeQuery } from './chat-space-tree-query'
 import './chat-space-shell.css'
 
 const chatSpaceErrors = {
@@ -133,12 +132,9 @@ function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goT
   const [createdFolderId, setCreatedFolderId] = useState<string>()
   const [sessionCreation, setSessionCreation] = useState<{ groupId?: string }>()
   const [renaming, setRenaming] = useState<TreeRow>()
-  const [renameRead, setRenameRead] = useState<{ row: TreeRow; tree: ChatSpaceTreeDTO }>()
   const [deletion, setDeletion] = useState<{ row: TreeRow; busy?: boolean; error?: string }>()
-  const checkedRenameTree = renameRead && renameRead.row === renaming && BigInt(renameRead.tree.treeVersion) > BigInt(tree.treeVersion)
-    ? renameRead.tree : tree
-  const renameRow = renaming && findRow(checkedRenameTree, renaming)
-  const deleteRow = deletion && findRow(tree, deletion.row)
+  const renameRow = renaming && index.get(renaming.id)
+  const deleteRow = deletion && index.get(deletion.row.id)
   const deleteChange = deletion && !deletion.busy ? (!deleteRow ? t('chatSpace.directoryItemMissing')
     : deleteRow.parentId !== deletion.row.parentId ? t('chatSpace.directoryItemMoved')
     : deleteRow.name !== deletion.row.name ? t('chatSpace.renameConflict', { name: deleteRow.name })
@@ -167,11 +163,6 @@ function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goT
     setRenaming(undefined)
     setDeletion(undefined)
   }
-  const activeRename = useRef<TreeRow | undefined>(undefined)
-  useLayoutEffect(() => {
-    activeRename.current = renaming
-    return () => { activeRename.current = undefined }
-  }, [renaming])
   const narrowTrigger = useRef<HTMLButtonElement>(null)
   const drawerClose = useRef<HTMLButtonElement>(null)
   const restoreDrawerFocus = useRef(false)
@@ -270,8 +261,9 @@ function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goT
   const handleFocusTreeHandled = useCallback((token: number) => {
     setFocusTreeToken(current => (current === token ? null : current))
   }, [])
+  const directoryChanged = (error: unknown) => isConflictReason(error, 'DIRECTORY_CHANGED') || isConflictReason(error, 'DIRECTORY_ANCHOR_CHANGED')
   const errorText = (error: unknown) => {
-    if (isVersionConflict(error)) return t('chatSpace.versionConflict')
+    if (directoryChanged(error)) return t('chatSpace.versionConflict')
     if (error instanceof ApiError) {
       const reason = error.reason ?? error.code
       if (reason && Object.hasOwn(chatSpaceErrors, reason)) {
@@ -284,7 +276,7 @@ function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goT
     try {
       return await run()
     } catch (error) {
-      if (isVersionConflict(error)) realtime.restartTree()
+      if (directoryChanged(error)) realtime.restartTree()
       throw new Error(errorText(error), { cause: error })
     }
   }
@@ -341,57 +333,24 @@ function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goT
     return next
   }), [])
   function move(row: TreeRow, drop: TreeDrop) {
-    void write(() => moveTreeRow(space.id, row, drop, tree)).then(() => {
+    void write(() => moveTreeRow(space.id, row, drop)).then(() => {
       if (drop.parentId) toggle(drop.parentId, true)
     }).catch((error: Error) => report(error.message))
   }
-  function findRow(snapshot: ChatSpaceTreeDTO, row: TreeRow) {
-    const rows = snapshot === tree ? index : indexRows(adaptChatSpaceTree(snapshot, t('chatSpace.session')))
-    const current = rows.get(row.id)
-    return current?.kind === row.kind ? current : undefined
-  }
-  async function confirmRename(row: TreeRow, expectedName: string, name: string) {
-    const treeKey = chatSpaceKeys.tree(space.id)
-    const latest = (read: ChatSpaceTreeDTO) => {
-      const cached = query.getQueryData<ChatSpaceTreeDTO>(treeKey)
-      return cached && BigInt(cached.treeVersion) >= BigInt(read.treeVersion) ? cached : read
-    }
-    let snapshot = latest(checkedRenameTree)
-    for (const retry of [false, true]) {
-      if (activeRename.current !== row) return
-      const currentRow = findRow(snapshot, row)
-      if (currentRow?.name !== expectedName) {
-        setRenameRead({ row, tree: snapshot })
-        if (!currentRow) realtime.restartTree()
-        return
-      }
-      if (currentRow.name === name) {
-        setRenaming(undefined)
-        return
-      }
+  async function confirmRename(row: TreeRow, name: string) {
+    if (row.name !== name) {
+      // The displayed fallback (cwd) isn't the stored title.
+      const original = row.kind === 'session' ? tree.sessions.find(item => item.id === row.id)!.title : row.name
       try {
-        const result = await renameTreeRow(space.id, row, name, snapshot.treeVersion)
-        query.setQueryData<ChatSpaceTreeDTO>(treeKey, current => {
-          const base = current && BigInt(current.treeVersion) >= BigInt(snapshot.treeVersion) ? current : snapshot
-          return applyChatSpaceTreeRename(base, row, name, result.treeVersion)
-        })
-        setRenaming(undefined)
-        return
+        await renameTreeRow(space.id, row, name, original)
       } catch (error) {
-        if (!isVersionConflict(error)) throw new Error(errorText(error), { cause: error })
-        if (retry) {
-          realtime.restartTree()
-          throw new Error(errorText(error), { cause: error })
-        }
-      }
-      // An unrelated directory change can also bump the tree version.
-      try {
-        snapshot = latest(await getChatSpaceTree(space.id))
-      } catch (error) {
+        if (!directoryChanged(error) && !isNotFoundError(error)) throw new Error(errorText(error), { cause: error })
+        // Keep the draft open; the new baseline drives the choice of name.
         realtime.restartTree()
-        throw new Error(errorText(error), { cause: error })
+        return
       }
     }
+    setRenaming(current => current === renaming ? undefined : current)
   }
   function sameDeleteContents(before: TreeRow, current: TreeRow): boolean {
     if (before === current) return true
@@ -424,7 +383,7 @@ function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goT
       tab={tab} onTabChange={setTab}
       storage={{ key, initialWidth: stored.width, expanded }}
       drawer={{ open: drawer, close: closeDrawer, closeRef: drawerClose }}
-      spaceMenu={<SpaceMenu current={space} spaces={spaces} select={selectSpace} create={openCreateSpace}
+      spaceMenu={<SpaceMenu userId={userId} groups={tree.groups} current={space} spaces={spaces} select={selectSpace} create={openCreateSpace}
         members={refreshSpaces && (() => setMembers(true))} />}
       panels={{
         directory: <ChatSpaceTree writable={writable} roots={roots} index={index} expanded={expanded} toggle={toggle} open={openRow}
@@ -460,9 +419,9 @@ function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goT
         setSessionCreation(undefined)
         open({ kind: 'thread', threadId: created.threadId })
       }} />}
-    {treeCreation && <TreeCreationDialog folderId={treeCreation.folderId} treeVersion={tree.treeVersion}
-      onCancel={() => setTreeCreation(undefined)} onCreate={async ({ folderId, name, expectedTreeVersion }) => {
-        const group = await write(() => createGroup(space.id, { parentId: folderId, name, expectedTreeVersion }))
+    {treeCreation && <TreeCreationDialog folderId={treeCreation.folderId}
+      onCancel={() => setTreeCreation(undefined)} onCreate={async ({ folderId, name }) => {
+        const group = await write(() => createGroup(space.id, { parentId: folderId, name }))
         setTreeCreation(undefined)
         setCreatedFolderId(group.id)
       }} />}
@@ -478,16 +437,16 @@ function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goT
         matchedMessage: t('chatSpace.renameAlreadyApplied', { name: renameRow.name }),
         useLabel: t('chatSpace.renameUseCurrent'), keepLabel: t('chatSpace.renameKeepDraft'),
       } : undefined}
-      onConfirm={name => renameRow && confirmRename(renaming, renameRow.name, name)} />}
+      onConfirm={name => renameRow && confirmRename(renameRow, name)} />}
     <ConfirmActionModal pending={Boolean(deletion?.busy)} confirmDisabled={!deleteRow} error={deleteChange ?? deletion?.error}
       onClose={() => setDeletion(undefined)} modal={deletion ? {
-        title: t('chatSpace.deleteItem', { name: deleteRow?.name ?? deletion.row.name }), description: t('chatSpace.deletePrompt'), tone: 'danger',
+        title: t(deletion.row.kind === 'session' ? 'chatSpace.trashItem' : 'chatSpace.deleteItem', { name: deleteRow?.name ?? deletion.row.name }), description: deletion.row.kind === 'session' ? t('chatSpace.trashPrompt') : t('chatSpace.deletePrompt'), tone: 'danger',
         confirmLabel: deleteChange && deleteRow ? t('chatSpace.deleteReview') : undefined,
         onConfirm: () => {
           if (!deleteRow || deleteRow.kind === 'thread') return
           if (deleteChange) { setDeletion({ row: deleteRow }); return }
           const { id, kind } = deleteRow
-          const request: TreeDeletion = { id, kind, expectedTreeVersion: tree.treeVersion }
+          const request: TreeDeletion = { id, kind, parentId: deleteRow.parentId }
           setDeletion({ row: deleteRow, busy: true })
           void write(() => deleteTreeRow(space.id, request)).then(() => setDeletion(undefined))
             .catch((error: Error) => setDeletion(current => current?.row === deleteRow ? { row: deleteRow, error: error.message } : current))
