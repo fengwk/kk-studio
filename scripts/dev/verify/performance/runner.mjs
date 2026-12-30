@@ -192,6 +192,10 @@ export function nearestRankPercentile(values, percentile) {
       return numeric
     })
     .sort((left, right) => left - right)
+  return nearestRankFromSorted(sorted, percentile)
+}
+
+function nearestRankFromSorted(sorted, percentile) {
   const rank = Math.ceil((percentile / 100) * sorted.length)
   return sorted[Math.max(0, rank - 1)]
 }
@@ -212,6 +216,7 @@ export function summarizeSamples(samples, elapsedSeconds) {
     }
     return durationMs
   })
+  latencies.sort((left, right) => left - right)
   const success = samples.filter((sample) => sample?.ok === true || sample?.success === true).length
   const error = requests - success
   const errorRate = requests === 0 ? 1 : error / requests
@@ -227,10 +232,10 @@ export function summarizeSamples(samples, elapsedSeconds) {
     errorRate,
     requestsPerSecond: requests / seconds,
     throughputRps: success / seconds,
-    p50Ms: latencies.length > 0 ? nearestRankPercentile(latencies, 50) : null,
-    p95Ms: latencies.length > 0 ? nearestRankPercentile(latencies, 95) : null,
-    p99Ms: latencies.length > 0 ? nearestRankPercentile(latencies, 99) : null,
-    maxMs: latencies.length > 0 ? Math.max(...latencies) : null,
+    p50Ms: latencies.length > 0 ? nearestRankFromSorted(latencies, 50) : null,
+    p95Ms: latencies.length > 0 ? nearestRankFromSorted(latencies, 95) : null,
+    p99Ms: latencies.length > 0 ? nearestRankFromSorted(latencies, 99) : null,
+    maxMs: latencies.at(-1) ?? null,
   }
 }
 

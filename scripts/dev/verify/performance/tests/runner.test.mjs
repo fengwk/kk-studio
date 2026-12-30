@@ -63,6 +63,30 @@ test('sample statistics distinguish attempted request rate from successful throu
   assert.equal(metrics.maxMs, 40)
 })
 
+test('large sample sets include every latency, including the slowest failed request', () => {
+  const count = 250_000
+  const samples = Array.from({ length: count }, (_, index) => ({
+    ok: index !== 0,
+    durationMs: count - index,
+  }))
+  const metrics = summarizeSamples(samples, 10)
+
+  assert.equal(metrics.sampleCount, count)
+  assert.equal(metrics.error, 1)
+  assert.equal(metrics.p50Ms, 125_000)
+  assert.equal(metrics.p95Ms, 237_500)
+  assert.equal(metrics.p99Ms, 247_500)
+  assert.equal(metrics.maxMs, count)
+})
+
+test('empty sample sets have no latency statistics', () => {
+  const metrics = summarizeSamples([], 1)
+  assert.equal(metrics.p50Ms, null)
+  assert.equal(metrics.p95Ms, null)
+  assert.equal(metrics.p99Ms, null)
+  assert.equal(metrics.maxMs, null)
+})
+
 test('measurement rates use elapsed time after inflight workers settle', async () => {
   // Intent: an inflight request beyond the configured window must lower RPS rather than be hidden.
   // The window must outlast scheduling delays before the first deadline check: with 1 ms a loaded CI
