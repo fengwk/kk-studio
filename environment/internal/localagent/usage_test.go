@@ -21,7 +21,7 @@ func TestParallelStartsAreAdmitted(t *testing.T) {
 	route := Route{uuid.New(), uuid.New()}
 	results := make(chan *p.LocalTurnResult, 2)
 	for i := 0; i < 2; i++ {
-		q := startRequest(uuid.New(), t.TempDir(), route, time.Now(), false)
+		q := startRequest(nextTestID(), t.TempDir(), route, time.Now(), false)
 		go func() { results <- s.Control(t.Context(), route, q, true) }()
 	}
 	for i := 0; i < 2; i++ {

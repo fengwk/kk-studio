@@ -51,7 +51,7 @@ async function run(t, input, options = {}) {
   const send = command => child.stdin.write(`${JSON.stringify(command)}\n`);
   const frames = [];
   const streamEpoch = nativeSessionId ? 'resumed-epoch' : 'first-epoch';
-  send({ type, id: 1, streamEpoch, plan: { cwd, input, nativeSessionId, freshSessionPrefix,
+  send({ type, id: 1, streamEpoch, plan: { runId: '9007199254740993', cwd, input, nativeSessionId, freshSessionPrefix,
     runtime, appendSystemPrompt, nativeAgent: runtime === 'claude' ? 'fixture-profile' : undefined } });
   for await (const line of createInterface({ input: child.stdout })) {
     const frame = JSON.parse(line);
@@ -428,7 +428,7 @@ test('a burst beyond the buffer limit exits even if the real stdout pipe is unre
   let diagnostic = '';
   child.stderr.setEncoding('utf8').on('data', chunk => { diagnostic += chunk; });
   const diagnosticsRead = once(child.stderr, 'end');
-  child.stdin.write(`${JSON.stringify({ type: 'start', id: 1, streamEpoch: 'burst-epoch', plan: { cwd: process.cwd(), input: 'burst' } })}\n`);
+  child.stdin.write(`${JSON.stringify({ type: 'start', id: 1, streamEpoch: 'burst-epoch', plan: { runId: '9007199254740993', cwd: process.cwd(), input: 'burst' } })}\n`);
   assert.deepEqual(await exited, [1, null]);
   await diagnosticsRead;
   assert.match(diagnostic, /bridge stdout buffer limit exceeded/);

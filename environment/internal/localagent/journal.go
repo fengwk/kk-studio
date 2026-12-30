@@ -11,7 +11,12 @@ import (
 	"strings"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
+	idvalue "github.com/fengwk/kk-studio/environment/internal/id"
 	"github.com/fengwk/kk-studio/environment/internal/native"
+	p "github.com/fengwk/kk-studio/environment/internal/protocol"
+	"google.golang.org/protobuf/proto"
 )
 
 // Capacity is reserved for identity and receipts. Only event bodies can be
@@ -26,7 +31,9 @@ const (
 	requestBudget   = 32
 )
 
-func (s *Service) file(id string) string { return filepath.Join(s.dir, id+".json") }
+func (s *Service) file(id int64) string {
+	return filepath.Join(s.dir, strconv.FormatInt(id, 10)+".json")
+}
 
 func (s *Service) load() error {
 	entries, err := os.ReadDir(s.dir)
@@ -37,8 +44,8 @@ func (s *Service) load() error {
 		if !strings.HasSuffix(entry.Name(), ".json") {
 			continue
 		}
-		id := strings.TrimSuffix(entry.Name(), ".json")
-		if !canonicalID(id) || len(s.records) == maxRecords {
+		id, parseErr := id.Parse(strings.TrimSuffix(entry.Name(), ".json"))
+		if parseErr != nil || len(s.records) == maxRecords {
 			return errors.New("invalid local turn journal inventory")
 		}
 		f := s.file(id)
@@ -61,18 +68,29 @@ func (s *Service) load() error {
 		if err := r.loadEvents(s.dir, id); err != nil {
 			return err
 		}
+		for i, data := range r.Events {
+			var event p.AgentTurnEvent
+			if proto.Unmarshal(data, &event) != nil || event.RunId != id || event.StreamEpoch != r.Epoch || event.Cursor != r.Floor+uint64(i)+1 {
+				r.discardEvents()
+				break
+			}
+		}
 		s.records[id] = r
 	}
 	for _, entry := range entries {
 		parts := strings.Split(entry.Name(), ".events.")
-		if len(parts) != 2 || !canonicalID(parts[0]) {
+		if len(parts) != 2 {
+			continue
+		}
+		runID, parseErr := id.Parse(parts[0])
+		if parseErr != nil {
 			continue
 		}
 		segment, parseErr := strconv.ParseUint(parts[1], 10, 64)
-		if parseErr != nil {
+		if parseErr != nil || fmt.Sprintf("%020d", segment) != parts[1] {
 			return errors.New("invalid event segment name")
 		}
-		record := s.records[parts[0]]
+		record := s.records[runID]
 		if record == nil || segment < record.Floor/eventSegmentFrames || record.Last == 0 || segment > (record.Last-1)/eventSegmentFrames {
 			path := filepath.Join(s.dir, entry.Name())
 			if err := native.VerifyPrivateFile(path); err != nil {
@@ -92,7 +110,7 @@ func (s *Service) load() error {
 
 // Called under the service lock. Once persistence is uncertain, further
 // admission, ACK and stream delivery fail closed until the daemon restarts.
-func (s *Service) save(id string, r *journalRecord) bool {
+func (s *Service) save(id int64, r *journalRecord) bool {
 	if s.failed != nil {
 		return false
 	}
@@ -142,7 +160,7 @@ func (s *Service) prune(now time.Time) {
 			s.notify()
 			return
 		}
-		events, err := filepath.Glob(filepath.Join(s.dir, id+".events.*"))
+		events, err := filepath.Glob(filepath.Join(s.dir, strconv.FormatInt(id, 10)+".events.*"))
 		if err == nil {
 			for _, path := range events {
 				if err = native.VerifyPrivateFile(path); err != nil {

@@ -6,9 +6,11 @@ import (
 	"errors"
 	"io"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/fengwk/kk-studio/environment/internal/id"
 	p "github.com/fengwk/kk-studio/environment/internal/protocol"
 	"github.com/fengwk/kk-studio/environment/internal/temp"
 )
@@ -51,6 +53,29 @@ type journalRecord struct {
 	Expires                    time.Time
 }
 
+type journalAuthorization struct {
+	ExecutionID      string `json:"execution_id"`
+	ControlID        string `json:"control_id"`
+	DaemonInstanceID string `json:"daemon_instance_id"`
+	RouteGeneration  string `json:"route_generation"`
+	IssuedAtMillis   int64  `json:"issued_at_millis"`
+}
+
+type journalFields journalRecord
+
+type journalJSON struct {
+	*journalFields
+	Authorization journalAuthorization
+}
+
+func (r *journalRecord) MarshalJSON() ([]byte, error) {
+	a := r.Authorization
+	return json.Marshal(journalJSON{(*journalFields)(r), journalAuthorization{
+		ExecutionID: strconv.FormatInt(a.GetExecutionId(), 10), ControlID: strconv.FormatInt(a.GetControlId(), 10),
+		DaemonInstanceID: a.GetDaemonInstanceId(), RouteGeneration: a.GetRouteGeneration(), IssuedAtMillis: a.GetIssuedAtMillis(),
+	}})
+}
+
 func decodeRecord(body []byte) (*journalRecord, error) {
 	if len(body) > recordBudget {
 		return nil, errors.New("record exceeds budget")
@@ -58,13 +83,22 @@ func decodeRecord(body []byte) (*journalRecord, error) {
 	r := new(journalRecord)
 	d := json.NewDecoder(bytes.NewReader(body))
 	d.DisallowUnknownFields()
-	if err := d.Decode(r); err != nil {
+	wire := journalJSON{journalFields: (*journalFields)(r)}
+	if err := d.Decode(&wire); err != nil {
 		return nil, err
 	}
 	if err := d.Decode(new(json.RawMessage)); err != io.EOF {
 		return nil, errors.New("unexpected data after record")
 	}
-	if r.Format != 1 || r.Authorization == nil || r.Expires.IsZero() || r.Requests == nil || r.Ack > r.Floor || r.Floor > r.Last || !r.validHolds() {
+	a := wire.Authorization
+	executionID, executionErr := id.Parse(a.ExecutionID)
+	controlID, controlErr := id.Parse(a.ControlID)
+	if executionErr != nil || controlErr != nil {
+		return nil, errors.New("invalid journal authorization identity")
+	}
+	r.Authorization = &p.LocalLaunchAuthorization{ExecutionId: executionID, ControlId: controlID,
+		DaemonInstanceId: a.DaemonInstanceID, RouteGeneration: a.RouteGeneration, IssuedAtMillis: a.IssuedAtMillis}
+	if r.Format != 1 || r.Expires.IsZero() || r.Requests == nil || r.Ack > r.Floor || r.Floor > r.Last || !r.validHolds() {
 		return nil, errors.New("invalid record")
 	}
 	return r, nil
