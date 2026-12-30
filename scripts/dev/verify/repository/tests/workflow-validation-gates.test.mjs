@@ -545,18 +545,24 @@ test('npm audit gates publishing on every branch independently of heavy gates', 
   assert.doesNotMatch(condition, /needs\.npm_audit\.result == 'skipped'/u)
 })
 
+const interop = readFileSync(`${root}/scripts/dev/verify/production-interop.sh`, 'utf8')
+const interopLines = interop.replaceAll('\\\n', ' ').split('\n')
+
+function interopTests(command) {
+  const variable = command.match(/-Dtest="\$(\w+)"/u)[1]
+  return interopLines.find(line => line.startsWith(`${variable}=`)).split("'")[1]
+}
+
 test('production interop exercises managed language servers through both real execution paths', () => {
-  const script = readFileSync(`${root}/scripts/dev/verify/production-interop.sh`, 'utf8')
-  assert.match(script, /^export KK_LOCALAGENT_PRODUCTION_TEST=1$/mu)
-  assert.match(script, /-Dtest=[^\n]*EnvironmentExecProcessIntegrationTest#shellQueriesTheManagedLanguageServer,LocalTurnProductionChainTest,/u)
+  assert.match(interop, /^export KK_LOCALAGENT_PRODUCTION_TEST=1$/mu)
+  const command = interopLines.find(line => line.startsWith('mvn '))
+  assert.match(interopTests(command), /(?:^|,)EnvironmentExecProcessIntegrationTest#shellQueriesTheManagedLanguageServer,LocalTurnProductionChainTest,/u)
 })
 
 test('production IDE runs real lease expiry alongside the main chain in separate JVMs', () => {
-  const script = readFileSync(`${root}/scripts/dev/verify/production-interop.sh`, 'utf8')
-  const command = script.replaceAll('\\\n', ' ').split('\n')
-    .find(line => line.startsWith('mvn ') && line.includes('-Dkk-studio.it.ide.code-server-release='))
+  const command = interopLines.find(line => line.startsWith('mvn ') && line.includes('-Dkk-studio.it.ide.code-server-release='))
   const args = command.split(/\s+/u)
-  const tests = args.find(arg => arg.startsWith('-Dtest=')).slice(7).split(',')
+  const tests = interopTests(command).split(',')
   assert.ok(tests.includes('IdeLeaseExpiryAcceptanceTest'))
   assert.ok(tests.includes('IdeProductionChainAcceptanceTest'))
   assert.ok(tests.includes('IdeSharedDocumentsProductionChainAcceptanceTest'))
@@ -566,6 +572,67 @@ test('production IDE runs real lease expiry alongside the main chain in separate
   assert.ok(args.includes('-Dkk-studio.it.ide.lease-expiry=true'))
   assert.ok(args.includes('-DforkCount=2'))
   assert.ok(args.includes('-Dsurefire.runOrder=alphabetical'))
+})
+
+test('both production Maven groups verify their own selectors and fresh report suffix', () => {
+  const commands = interopLines.filter(line => line.startsWith('mvn '))
+  assert.equal(commands.length, 2)
+  assert.match(interop, /^report_id=.*uuid\.uuid4\(\)/mu)
+  for (const [index, group] of ['execution', 'ide'].entries()) {
+    const command = commands[index]
+    assert.ok(command.includes('-pl web -am test '))
+    assert.ok(command.includes('-Dsurefire.failIfNoSpecifiedTests=false'))
+    assert.ok(command.includes(`-Dtest="$${group}_tests"`))
+    assert.ok(command.includes(`-Dsurefire.reportNameSuffix="$report_id-${group}"`))
+    assert.equal(interopLines[interopLines.indexOf(command) + 1], `check_reports "$report_id-${group}" "$${group}_tests"`)
+  }
+})
+
+test('production interop requires successful Surefire cases for every selected class and method', () => {
+  const check = interop.match(/^check_reports\(\) \{[\s\S]*?^\}$/mu)[0]
+  const dir = mkdtempSync(path.join(tmpdir(), 'interop-reports-'))
+  const report = (module, name, method, { suffix = 'current', status = '' } = {}) => {
+    const reports = path.join(dir, 'server', module, 'target/surefire-reports')
+    mkdirSync(reports, { recursive: true })
+    const suite = `example.${name}(${suffix})`
+    const problem = status ? `<${status}>private-output</${status}>` : ''
+    const item = method ? `<testcase classname="${suite}" name="${method}">${problem}</testcase>` : ''
+    writeFileSync(path.join(reports, `TEST-example.${name}-${suffix}.xml`),
+      `<testsuite name="${suite}" tests="${method ? 1 : 0}" errors="${Number(status === 'error')}"
+          failures="${Number(status === 'failure')}" skipped="${Number(status === 'skipped')}">
+        ${item}<system-out>private-output</system-out>
+      </testsuite>`)
+  }
+  const verify = (scenario, expected = 1) => {
+    const result = spawnSync('bash', ['-c', `${check}\ncheck_reports current 'PeerTest,WebTest#query'`], {
+      cwd: dir, encoding: 'utf8',
+    })
+    assert.equal(result.status, expected, `${scenario}: ${result.stderr}`)
+    assert.doesNotMatch(result.stdout + result.stderr, /private-output/u)
+    if (expected === 0) assert.equal(result.stdout, 'PeerTest: 1 passed\nWebTest#query: 1 passed\n')
+  }
+  try {
+    report('platform/daemon-server', 'PeerTest', 'connect')
+    verify('missing class')
+    report('web', 'WebTest', 'query', { suffix: 'old' })
+    verify('stale report')
+    report('platform/runtime', 'WebTest', 'query')
+    verify('unrelated module')
+    writeFileSync(path.join(dir, 'server/web/target/surefire-reports/TEST-example.WebTest-current.xml'), '<private-output>')
+    verify('malformed XML')
+    report('web', 'WebTest', '')
+    verify('empty suite')
+    report('web', 'WebTest', 'queryOther(Path)')
+    verify('wrong method')
+    for (const status of ['skipped', 'error', 'failure']) {
+      report('web', 'WebTest', 'query(Path)', { status })
+      verify(status)
+    }
+    report('web', 'WebTest', 'query(Path)')
+    verify('success', 0)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 test('production IDE stages the SPA after test resources and retains failed-run diagnostics', () => {

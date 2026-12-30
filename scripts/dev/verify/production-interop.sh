@@ -4,6 +4,50 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../../.."
 : "${JAVA_HOME:?JDK 21 is required}"
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
+
+# Keep reports in the CI diagnostics directories, but never count an earlier Maven run.
+report_id=$(python3 -c 'import uuid; print(uuid.uuid4().hex)')
+check_reports() {
+  python3 - "$@" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+suffix, selectors = sys.argv[1:]
+modules = (Path('server/web'), Path('server/platform/daemon-server'))
+for selector in selectors.split(','):
+    name, _, method = selector.partition('#')
+    pattern = f'target/surefire-reports/TEST-*.{name}-{suffix}.xml'
+    reports = [report for module in modules for report in module.glob(pattern)]
+    if len(reports) != 1:
+        sys.exit(f'{selector}: expected one report, found {len(reports)}')
+    report = reports[0]
+    try:
+        suite = ET.parse(report).getroot()
+    except (ET.ParseError, OSError, LookupError, ValueError):
+        sys.exit(f'{selector}: invalid report')
+    # Surefire 3.5.3 appends (suffix) to both the suite name and testcase classname.
+    qualified = report.name.removeprefix('TEST-').removesuffix(f'-{suffix}.xml')
+    expected = f'{qualified}({suffix})'
+    cases = suite.findall('testcase')
+    if (suite.tag != 'testsuite' or suite.get('name') != expected
+            or suite.get('tests') != str(len(cases))
+            or any(suite.get(key) != '0' for key in ('errors', 'failures', 'skipped'))):
+        sys.exit(f'{selector}: invalid, failed or skipped suite ({len(cases)} cases)')
+    count = 0
+    for case in cases:
+        if (case.get('classname') != expected or not case.get('name')
+                or any(child.tag in ('error', 'failure', 'skipped') for child in case)):
+            sys.exit(f'{selector}: invalid, failed or skipped case')
+        # JUnit includes the injected parameter signature, e.g. method(Path).
+        if not method or case.get('name').partition('(')[0] == method:
+            count += 1
+    if not count:
+        sys.exit(f'{selector}: no tests executed')
+    print(f'{selector}: {count} passed')
+PY
+}
+
 export KK_LOCALAGENT_TEST_NODE
 KK_LOCALAGENT_TEST_NODE=$(command -v node)
 export LOCAL_TURN_TEST_BRIDGE_DIR="$PWD/environment/localagent-bridge"
@@ -17,9 +61,11 @@ export KK_EXECUTION_TEST_PEER="$work/cli.test"
 export KK_EXECUTION_TEST_CLI="$work/kk-cli"
 (cd environment && go test -c ./internal/transport -o "$IDE_MUX_TEST_PEER" && go test -c ./cmd/kk-cli -o "$KK_EXECUTION_TEST_PEER" && go build -o "$KK_EXECUTION_TEST_CLI" ./cmd/kk-cli)
 (cd environment && KK_STUDIO_TEST_TS_LSP=1 go test -count=1 ./internal/localagent ./internal/skillstore ./internal/lsp)
+execution_tests='MuxAgentTurnCrossLanguageTest,ExecutionControlInteropTest,EnvironmentExecProcessIntegrationTest#shellQueriesTheManagedLanguageServer,LocalTurnProductionChainTest,LocalJobStopProductionChainTest,LocalTurnStartRejectionPostgresIntegrationTest,AccountRevocationNoiseReconnectPostgresIntegrationTest'
 mvn -f server/pom.xml -B -ntp -pl web -am test \
-  '-Dtest=MuxAgentTurnCrossLanguageTest,ExecutionControlInteropTest,EnvironmentExecProcessIntegrationTest#shellQueriesTheManagedLanguageServer,LocalTurnProductionChainTest,LocalJobStopProductionChainTest,LocalTurnStartRejectionPostgresIntegrationTest,AccountRevocationNoiseReconnectPostgresIntegrationTest' \
+  -Dtest="$execution_tests" -Dsurefire.reportNameSuffix="$report_id-execution" \
   -Dsurefire.failIfNoSpecifiedTests=false
+check_reports "$report_id-execution" "$execution_tests"
 # The same checksum-pinned runtime manifest is used for release packaging.
 url=$(node -p 'require("./environment/runtime-manifest.json").codeServer["linux-amd64"].url')
 sha=$(node -p 'require("./environment/runtime-manifest.json").codeServer["linux-amd64"].sha256')
@@ -44,13 +90,15 @@ node scripts/dev/lib/stage-ide-static.mjs "$PWD/server/web/target/test-classes/i
 # Keep the test lifecycle: direct surefire:test cannot resolve reactor outputs.
 test -f "$work/spa/index.html"
 grep -q 'type="module"' "$work/spa/index.html"
+ide_tests='ChatSpaceCollaborationAcceptanceTest,ChatSpaceDeploymentIsolationAcceptanceTest,IdeOwnerHandoffCrossNodeIntegrationTest,IdeConnectionEndedCrossNodeIntegrationTest,IdeProductionChainAcceptanceTest,IdeSharedDocumentsProductionChainAcceptanceTest,IdeLeaseExpiryAcceptanceTest'
 mvn -f server/pom.xml -B -ntp -pl web -am test \
   -Dkk-studio.it.ide.studio-dist="$work/spa" \
   -DforkCount=2 -Dsurefire.runOrder=alphabetical \
-  -Dtest=ChatSpaceCollaborationAcceptanceTest,ChatSpaceDeploymentIsolationAcceptanceTest,IdeOwnerHandoffCrossNodeIntegrationTest,IdeConnectionEndedCrossNodeIntegrationTest,IdeProductionChainAcceptanceTest,IdeSharedDocumentsProductionChainAcceptanceTest,IdeLeaseExpiryAcceptanceTest \
+  -Dtest="$ide_tests" -Dsurefire.reportNameSuffix="$report_id-ide" \
   -Dkk-studio.it.ide.code-server-release="$work/code-server" \
   -Dkk-studio.it.ide.node="$KK_LOCALAGENT_TEST_NODE" \
   -Dkk-studio.it.ide.lease-expiry=true \
   -Dkk-studio.it.ide.studio-ui=true \
   -Dkk-studio.it.ide.playwright-module="$PWD/client/web/node_modules/@playwright/test" \
   -Dsurefire.failIfNoSpecifiedTests=false
+check_reports "$report_id-ide" "$ide_tests"
