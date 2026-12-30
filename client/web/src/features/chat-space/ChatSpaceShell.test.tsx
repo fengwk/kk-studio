@@ -10,13 +10,13 @@ import { testChatSpaceEnvironment } from '@/test-support/environment-test-fixtur
 import { isPaneTarget, type PaneRenderers } from './pane-target'
 import { chatSpaceKeys } from './queries'
 import type { TreeRow } from './resource-tree'
-import { deleteTreeRow, moveTreeRow } from './chat-space-api'
+import { deleteGroup, moveTreeRow } from './chat-space-api'
 import { ChatSpaceShell } from './ChatSpaceShell'
 
 const id = String
 const clientId = (n: number) => `10000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const spaceId = id(2), groupId = id(10), architectureId = id(30), architectureThreadId = id(31)
-const space: ChatSpaceDTO = { id: spaceId, title: 'Studio', version: '0' }
+const space: ChatSpaceDTO = { id: spaceId, ownerUserId: '1', title: 'Studio', version: '0' }
 const tree: ChatSpaceTreeDTO = {
   groups: [{ id: groupId, parentId: null, name: 'General', position: 0 }],
   sessions: [{ workspaceMode: 'EXISTING', id: architectureId, groupId, position: 0, title: 'Architecture', threads: [{ id: architectureThreadId, title: 'Design', cwd: '/work' }], environmentId: id(90), cwd: '/work', createdByUserId: id(1) }],
@@ -51,7 +51,20 @@ function setupWithoutTree() {
 }
 
 function setup(fetchImpl: typeof fetch = vi.fn(async () => json(tree)), search = '', spaces: ChatSpaceDTO[] = [space], snapshot = tree) {
-  vi.stubGlobal('fetch', fetchImpl)
+  // Keep workbench synchronization independent of the directory request sequence.
+  const paneId = clientId(81)
+  let tab = { id: '80', version: '1', title: null, position: 0,
+    layout: { layout: { paneId }, bindings: { [paneId]: { kind: 'empty' } } } }
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input) === '/api/workbench/tabs' && init?.method === 'GET') return json([tab])
+    if (String(input) === `/api/workbench/tabs/${tab.id}` && init?.method === 'PATCH') {
+      const body = JSON.parse(String(init.body))
+      if (body.expectedVersion !== tab.version) return json({}, 409)
+      tab = { ...tab, layout: body.layout ?? tab.layout, version: String(Number(tab.version) + 1) }
+      return json(tab)
+    }
+    return fetchImpl(input, init)
+  })
   const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const sockets = new FakeApplicationEventChannelHarness()
   const consume = vi.fn()
@@ -98,51 +111,6 @@ afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
 beforeEach(() => { localStorage.clear(); sessionStorage.clear(); setLocale('en-US') })
 
 describe('ChatSpaceShell with ChatSpace data', () => {
-  it('keeps a new deletion open after an earlier deletion completes across archive', async () => {
-    let finish!: (response: Response) => void
-    const pending = new Promise<Response>(resolve => { finish = resolve })
-    const remove = vi.fn(() => pending)
-    const { updateSpace } = setup(async (_, init) => init?.method === 'DELETE' ? remove() : json(tree), '', [space], {
-      groups: ['First', 'Second'].map((name, position) => ({ id: id(71 + position), parentId: null, name, position })), sessions: [],
-    })
-    fireEvent.keyDown(await screen.findByRole('treeitem', { name: 'First' }), { key: 'Delete' })
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
-    expect(remove).toHaveBeenCalledOnce()
-    updateSpace({ ...space, archivedAt: 10 })
-    expect(screen.queryByRole('alertdialog')).toBeNull()
-    updateSpace(space)
-    fireEvent.keyDown(screen.getByRole('treeitem', { name: 'Second' }), { key: 'Delete' })
-    const next = screen.getByRole('alertdialog', { name: 'Delete Second?' })
-    await act(async () => finish(new Response(null, { status: 204 })))
-    expect(next).toBeVisible()
-  })
-
-  it.each(['F2', 'Delete', 'ContextMenu'])('revokes open directory actions on archive (%s) without blocking navigation', async key => {
-    const { updateSpace } = setup()
-    const folder = await screen.findByRole('treeitem', { name: 'General' })
-    fireEvent.keyDown(folder, { key })
-    const role = key === 'ContextMenu' ? 'menu' : key === 'Delete' ? 'alertdialog' : 'dialog'
-    expect(screen.getByRole(role)).toBeVisible()
-    updateSpace({ ...space, archivedAt: 10 })
-    expect(screen.queryByRole(role)).toBeNull()
-    expect(screen.queryByRole('button', { name: 'New item' })).toBeNull()
-    fireEvent.keyDown(folder, { key: 'ArrowRight' })
-    const session = screen.getByRole('treeitem', { name: 'Architecture' })
-    for (const row of [folder, session]) {
-      expect(row.draggable).toBe(false)
-      expect(within(row).queryByRole('button')).toBeNull()
-      for (const key of ['r', 'F2', 'Delete', 'd', 'ContextMenu', 'F10']) {
-        fireEvent.keyDown(row, { key, shiftKey: key === 'F10' })
-        expect(screen.queryByRole('alertdialog')).toBeNull()
-        expect(screen.queryByRole('menu')).toBeNull()
-        expect(screen.queryByRole('dialog')).toBeNull()
-      }
-    }
-    updateSpace(space)
-    expect(screen.queryByRole(role)).toBeNull()
-    expect(folder.draggable).toBe(true)
-  })
-
   it.each(['retry', 'account', 'space', '401', '403', '404'])('isolates unsaved schedule edits during snapshot failure: %s', async scenario => {
     const writes = vi.fn()
     const { sockets, query, updateSpace } = setup(async (input, init) => {
@@ -187,28 +155,6 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     expect(writes).not.toHaveBeenCalled()
   })
 
-  it('closes schedule editing on archive and keeps history accessible', async () => {
-    const { updateSpace } = setup(async input => {
-      const url = String(input)
-      if (url.endsWith('/schedules')) return json([{ id: id(77), title: 'Daily', ownerUserId: id(1), enabled: false,
-        trigger: { type: 'REPEAT', frequency: 'DAILY', time: '09:00' }, timeZone: 'UTC', target: { type: 'NEW_SESSION', cwd: '/' } }])
-      return json(url.includes('/runs') ? { items: [] } : [])
-    })
-    fireEvent.click(await screen.findByRole('tab', { name: 'Schedules' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit schedule' }))
-    expect(screen.getByRole('dialog')).toBeVisible()
-    updateSpace({ ...space, archivedAt: 10 })
-    expect(screen.queryByRole('dialog')).toBeNull()
-    expect(screen.getByRole('button', { name: 'Create schedule' })).toBeDisabled()
-    const row = within(screen.getByText('Daily').closest('article')!)
-    const history = row.getByRole('button', { name: 'History' })
-    for (const button of row.getAllByRole('button')) if (button !== history) expect(button).toBeDisabled()
-    expect(history).toBeEnabled()
-    updateSpace(space)
-    expect(screen.queryByRole('dialog')).toBeNull()
-    expect(row.getByRole('button', { name: 'Run now' })).toBeEnabled()
-  })
-
   it('shows reconnecting while the event connection backs off before the first tree snapshot', () => {
     const { sockets } = setupWithoutTree()
     const socket = sockets.latest!
@@ -242,13 +188,11 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({ parentId: null, expectedParentId: null, beforeId: id(38) })
     await moveTreeRow(spaceId, sessionRow, { parentId: null, beforeId: null, afterId: id(39), position: 'after' })
     expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body))).toEqual({ groupId: null, expectedGroupId: groupId, afterId: id(39) })
-    await deleteTreeRow(spaceId, { kind: 'folder', id: groupId, parentId: null })
-    await deleteTreeRow(spaceId, { kind: 'session', id: architectureId, parentId: groupId })
+    await deleteGroup(spaceId, groupId)
     expect(fetchMock.mock.calls.map(([path]) => path)).toEqual([
       `/api/chat-spaces/${spaceId}/groups/${groupId}/position`,
       `/api/chat-spaces/${spaceId}/sessions/${architectureId}/position`,
       `/api/chat-spaces/${spaceId}/groups/${groupId}`,
-      `/api/chat-spaces/${spaceId}/sessions/${architectureId}?expectedGroupId=${groupId}`,
     ])
   })
 
@@ -289,7 +233,7 @@ describe('ChatSpaceShell with ChatSpace data', () => {
       if (url.pathname === `/api/chat-spaces/${spaceId}/sessions` && init?.method === 'POST') {
         sessionAttempts++
         expect(JSON.parse(String(init.body))).toEqual({
-          title: 'Planning', environmentId, workspaceMode: 'EXISTING', cwd: '/project', agentId: id(75),
+          title: 'Planning', groupId: null, environmentId, workspaceMode: 'EXISTING', cwd: '/project', agentId: id(75),
         })
         const key = new Headers(init.headers).get('Idempotency-Key')
         expect(key).toBeTruthy()
@@ -505,15 +449,14 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     expect(screen.getByText('No matching items')).toBeVisible()
   })
 
-  it.each([0, 10])('restores and selects an archived ChatSpace from SpaceMenu (archivedAt=%i)', async archivedAt => {
-    const archived: ChatSpaceDTO = { ...space, id: id(52), title: 'Archived', archivedAt }
-    const { selectSpace } = setup(vi.fn(async () => json(tree)), '', [space, archived])
+  it('selects another space from the same list', async () => {
+    const other = { ...space, id: id(52), title: 'Other' }
+    const { selectSpace } = setup(vi.fn(async () => json(tree)), '', [space, other])
     await screen.findByRole('tree', { name: 'Directory' })
     fireEvent.click(screen.getByRole('button', { name: 'Studio' }))
     const menu = screen.getByRole('menu')
-    fireEvent.click(within(menu).getAllByRole('menuitem', { name: 'Archived' })[0]!)
-    fireEvent.click(within(menu).getAllByRole('menuitem', { name: 'Archived' })[1]!)
-    expect(selectSpace).toHaveBeenCalledWith(archived.id)
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Other' }))
+    expect(selectSpace).toHaveBeenCalledWith(other.id)
   })
 
   it('renames a group with the original name', async () => {
@@ -540,7 +483,7 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Rename General' })).not.toBeInTheDocument())
   })
 
-  it('renames and deletes a session through the session endpoints', async () => {
+  it('renames a session but never offers session deletion', async () => {
     const sessionId = id(60)
     let current: ChatSpaceTreeDTO = { ...tree, sessions: [...tree.sessions, {
       workspaceMode: 'EXISTING' as const,
@@ -557,12 +500,6 @@ describe('ChatSpaceShell with ChatSpace data', () => {
         publish(current)
         return new Response(null, { status: 204 })
       }
-      if (url.pathname === `/api/chat-spaces/${spaceId}/sessions/${sessionId}` && init?.method === 'DELETE') {
-        expect(url.searchParams.get('expectedGroupId')).toBe(groupId)
-        current = { ...current, sessions: current.sessions.filter(item => item.id !== sessionId) }
-        publish(current)
-        return new Response(null, { status: 204 })
-      }
       return json({}, 404)
     })
     publish = setup(fetchMock).publishSnapshot
@@ -576,12 +513,9 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     expect(await within(directory).findByRole('treeitem', { name: 'After' })).toBeInTheDocument()
     const renamed = within(directory).getByRole('treeitem', { name: 'After' })
     fireEvent.click(within(renamed).getByRole('button', { name: 'Actions for After' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Move to trash' }))
-    const confirmation = await screen.findByRole('alertdialog', { name: 'Move After to trash?' })
-    fireEvent.click(within(confirmation).getByRole('button', { name: 'Confirm' }))
-    await waitFor(() => expect(within(directory).queryByRole('treeitem', { name: 'After' })).not.toBeInTheDocument())
-    expect(fetchMock.mock.calls.map(([input, init]) => [String(input), init?.method ?? 'GET']).filter(([path]) => String(path).includes('/sessions/')))
-      .toEqual([[`/api/chat-spaces/${spaceId}/sessions/${sessionId}`, 'PATCH'], [`/api/chat-spaces/${spaceId}/sessions/${sessionId}?expectedGroupId=${groupId}`, 'DELETE']])
+    expect(screen.queryByRole('menuitem', { name: 'Delete' })).toBeNull()
+    fireEvent.keyDown(renamed, { key: 'Delete' })
+    expect(screen.queryByRole('alertdialog')).toBeNull()
   })
 
   it('reports a duplicate folder name and lets the user submit a different name', async () => {
@@ -966,33 +900,38 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     }
   })
 
-  it.each(['unrelated', 'moved', 'removed', 'contents'])('keeps deletion confirmation precise after a %s change', async change => {
-    const fetchMock = vi.fn<typeof fetch>(async () => new Response(null, { status: 204 }))
-    const { publishSnapshot } = setup(fetchMock)
-    const directory = await screen.findByRole('tree')
-    fireEvent.keyDown(within(directory).getByRole('treeitem', { name: 'Architecture' }), { key: 'Delete' })
-    const dialog = screen.getByRole('alertdialog', { name: 'Move Architecture to trash?' })
-    publishSnapshot({ ...tree, groups: [{ ...tree.groups[0]!, name: 'Updated folder' }],
-      sessions: change === 'removed' ? [] : [{ ...tree.sessions[0]!, groupId: change === 'moved' ? null : groupId,
-        threads: change === 'contents' ? [] : tree.sessions[0]!.threads }],
-    })
-    await within(directory).findByRole('treeitem', { name: 'Updated folder' })
-    expect(screen.getByRole('alertdialog')).toBe(dialog)
-    if (change === 'removed') {
-      expect(within(dialog).getByRole('alert')).toHaveTextContent('This item is no longer available.')
-      expect(within(dialog).getByRole('button', { name: 'Confirm' })).toBeDisabled()
-      expect(fetchMock).not.toHaveBeenCalled()
-      return
-    }
-    if (change !== 'unrelated') {
-      expect(within(dialog).getByRole('alert')).toHaveTextContent(change === 'moved' ? 'This item has moved' : 'contents affected by this deletion have changed')
-      fireEvent.click(within(dialog).getByRole('button', { name: 'Review changes' }))
-      expect(fetchMock).not.toHaveBeenCalled()
-    } else expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument()
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }))
-    await waitFor(() => expect(dialog).not.toBeInTheDocument())
-    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(`/api/chat-spaces/${spaceId}/sessions/${architectureId}?expectedGroupId=${change === 'moved' ? 'root' : groupId}`,
-      expect.objectContaining({ method: 'DELETE' }))
+  it.each([true, false])('requires the exact branch path and sends the reviewed scope (last=%s)', async lastBranch => {
+    const fetcher = vi.fn<typeof fetch>(async () => new Response(null, { status: 204 }))
+    setup(fetcher, '', [space], lastBranch ? tree : publicThreadsTree)
+    fireEvent.click(await screen.findByRole('treeitem', { name: lastBranch ? 'Architecture' : 'Planning' }))
+    const name = lastBranch ? 'Design' : 'Review'
+    fireEvent.keyDown(screen.getByRole('treeitem', { name }), { key: 'Delete' })
+    const dialog = within(screen.getByRole('alertdialog'))
+    expect(Boolean(dialog.queryByText(/also delete the session/))).toBe(lastBranch)
+    const submit = dialog.getByRole('button', { name: 'Delete' })
+    const confirmation = lastBranch ? 'Architecture/Design' : 'Planning/Review'
+    fireEvent.change(dialog.getByRole('textbox'), { target: { value: confirmation + ' ' } })
+    expect(submit).toBeDisabled()
+    fireEvent.change(dialog.getByRole('textbox'), { target: { value: confirmation } })
+    fireEvent.click(submit)
+    await waitFor(() => expect(fetcher).toHaveBeenCalledWith(`/api/chat-spaces/${spaceId}/threads/${lastBranch ? architectureThreadId : reviewThreadId}`,
+      expect.objectContaining({ method: 'DELETE', body: JSON.stringify({ confirmation, lastBranch }) })))
+  })
+
+  it('revokes branch confirmation after scope or ownership changes', async () => {
+    const { publishSnapshot, updateSpace } = setup()
+    fireEvent.click(await screen.findByRole('treeitem', { name: 'Architecture' }))
+    const remove = () => fireEvent.keyDown(screen.getByRole('treeitem', { name: 'Design' }), { key: 'Delete' })
+    remove()
+    expect(screen.getByRole('alertdialog')).toBeVisible()
+    const session = tree.sessions[0]!
+    publishSnapshot({ ...tree, sessions: [{ ...session, threads: [...session.threads, { id: '82', title: 'New', cwd: '/work' }] }] })
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    remove()
+    expect(screen.getByRole('alertdialog')).toBeVisible()
+    updateSpace({ ...space, ownerUserId: '2' })
+    remove()
+    expect(screen.queryByRole('alertdialog')).toBeNull()
   })
 
   // 意图：验证空窗格不渲染「浏览目录」按钮，且在分屏 B 选择与窗格 A 相同的 Thread 时保留窗格 A 不变。

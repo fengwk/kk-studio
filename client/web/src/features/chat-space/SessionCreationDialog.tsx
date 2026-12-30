@@ -102,7 +102,7 @@ export function SessionCreationDialog({ spaceId, userId, groupId, onCreate, onCa
     const attempt = frozen ?? {
       body: {
         title: title.trim(),
-        ...(groupId ? { groupId } : {}),
+        groupId: groupId ?? null,
         environmentId,
         workspaceMode,
         ...(workspaceMode === 'EXISTING' ? { cwd } : {}),

@@ -1,7 +1,7 @@
 import { scopedStorageKey } from '@/shared/deployment-scope'
 import { isCanonicalPositiveSigned64 } from '@/shared/lib/decimal'
-import { Activity, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Activity, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { Folder, MessageCircle, PanelLeftOpen } from 'lucide-react'
 import { useNavigate } from 'react-router'
 import { ApiError, isConflictReason, isNotFoundError } from '@/shared/api/client'
@@ -20,6 +20,7 @@ import type { ChatSpaceSessionCreateDTO } from '@/shared/api/generated/contracts
 import type { OpenTarget, PaneRenderers } from './pane-target'
 import { indexRows, type TreeDrop, type TreeRow } from './resource-tree'
 import { adaptChatSpaceTree } from './chat-space-tree'
+import { DeleteConfirmationDialog } from './DeleteConfirmationDialog'
 import { SpaceMenu } from './SpaceMenu'
 import { SpaceMembersDialog } from './SpaceMembersDialog'
 import { SchedulesPanel, type ScheduleEdit } from './SchedulesPanel'
@@ -28,7 +29,7 @@ import { useApplicationEventConnectionState } from '@/platform/app-events'
 import { useChatSpacePanes } from './useChatSpacePanes'
 import { DEFAULT_SIDEBAR_WIDTH, ChatSpaceSidebar, type SidebarTab } from './ChatSpaceSidebar'
 import { ChatSpaceTree } from './ChatSpaceTree'
-import { createChatSpaceSession, createGroup, deleteTreeRow, moveTreeRow, renameTreeRow, type TreeDeletion } from './chat-space-api'
+import { createChatSpaceSession, createGroup, deleteBranch, deleteGroup, moveTreeRow, renameTreeRow } from './chat-space-api'
 import { chatSpaceTreeQuery } from './chat-space-tree-query'
 import './chat-space-shell.css'
 
@@ -73,7 +74,7 @@ function ScopedChatSpaceShell(props: ChatSpaceShellProps) {
   const tree = useQuery(chatSpaceTreeQuery(id))
   const notFound = isNotFoundError(tree.error)
   useEffect(() => { if (notFound) reject() }, [notFound, reject])
-  if (edit && (denied || notFound || props.space.archivedAt != null)) setEdit(undefined)
+  if (edit && (denied || notFound)) setEdit(undefined)
   if (denied || notFound || !tree.data || realtime.snapshotRecoveryFailed) {
     const unavailable = denied || tree.isError
     const connectionMessage = !unavailable && connection.status === 'backoff'
@@ -118,7 +119,6 @@ function isNarrowViewport() {
 function ChatSpaceBody({ edit, setEdit, userId, space, spaces, tree, realtime, selectSpace, goToSettings, renderers, account, status: Status, environments: Environments,
   closeView, wrapPanes, link, initialIdePane, openCreateSpace, refreshSpaces, onAccessLost }: ChatSpaceShellProps & { edit?: ScheduleEdit; setEdit: (edit?: ScheduleEdit) => void; tree: ChatSpaceTreeDTO; realtime: ReturnType<typeof useChatSpaceRealtime> }) {
   const { t } = useI18n()
-  const query = useQueryClient()
   const navigate = useNavigate()
   const roots = useMemo(() => adaptChatSpaceTree(tree, t('chatSpace.session')), [t, tree])
   const index = useMemo(() => indexRows(roots), [roots])
@@ -145,17 +145,14 @@ function ChatSpaceBody({ edit, setEdit, userId, space, spaces, tree, realtime, s
     : deleteRow.parentId !== deletion.row.parentId ? t('chatSpace.directoryItemMoved')
     : deleteRow.name !== deletion.row.name ? t('chatSpace.renameConflict', { name: deleteRow.name })
     : !sameDeleteContents(deletion.row, deleteRow) ? t('chatSpace.deleteContentsChanged') : undefined) : undefined
-  const sessionDeletionLocked = false
-  useEffect(() => {
-    if (sessionDeletionLocked) setDeletion(undefined)
-  }, [sessionDeletionLocked])
-  const writable = space.archivedAt == null
-  if (!writable && (treeCreation || sessionCreation || renaming || deletion)) {
-    setTreeCreation(undefined)
-    setSessionCreation(undefined)
-    setRenaming(undefined)
-    setDeletion(undefined)
-  }
+  const owner = space.ownerUserId === userId
+  const [branch, setBranch] = useState<{
+    id: string; sessionId: string; confirmation: string; lastBranch: boolean; busy?: boolean; error?: string
+  }>()
+  const session = branch && tree.sessions.find(item => item.id === branch.sessionId)
+  const thread = session?.threads.find(item => item.id === branch?.id)
+  if (branch && (!owner || !session || !thread || branch.confirmation !== `${session.title}/${thread.title}`
+    || branch.lastBranch !== (session.threads.length === 1))) setBranch(undefined)
   const narrowTrigger = useRef<HTMLButtonElement>(null)
   const drawerClose = useRef<HTMLButtonElement>(null)
   const restoreDrawerFocus = useRef(false)
@@ -356,8 +353,12 @@ function ChatSpaceBody({ edit, setEdit, userId, space, spaces, tree, realtime, s
     })
   }
   function remove(row: TreeRow) {
-    if (row.kind === 'session' && isSessionMergeLocked(row.id)) return
-    if (row.kind !== 'thread') setDeletion({ row })
+    if (row.kind === 'folder') setDeletion({ row })
+    if (row.kind !== 'thread' || !owner) return
+    const parent = tree.sessions.find(item => item.id === row.parentId)
+    const target = parent?.threads.find(item => item.id === row.id)
+    if (parent && target) setBranch({ id: row.id, sessionId: parent.id,
+      confirmation: `${parent.title}/${target.title}`, lastBranch: parent.threads.length === 1 })
   }
   return <div className="chat-space-shell" data-fullscreen={fullscreen || undefined} data-drawer={drawer || undefined}
     onKeyDown={event => {
@@ -376,19 +377,19 @@ function ChatSpaceBody({ edit, setEdit, userId, space, spaces, tree, realtime, s
       tab={tab} onTabChange={setTab}
       storage={{ key, initialWidth: stored.width, expanded }}
       drawer={{ open: drawer, close: closeDrawer, closeRef: drawerClose }}
-      spaceMenu={<SpaceMenu userId={userId} groups={tree.groups} current={space} spaces={spaces} select={selectSpace} create={openCreateSpace}
+      spaceMenu={<SpaceMenu current={space} spaces={spaces} select={selectSpace} create={openCreateSpace}
         members={refreshSpaces && (() => setMembers(true))} />}
       panels={{
-        directory: <ChatSpaceTree writable={writable} roots={roots} index={index} expanded={expanded} toggle={toggle} open={openRow}
+        directory: <ChatSpaceTree writable owner={owner} roots={roots} index={index} expanded={expanded} toggle={toggle} open={openRow}
           createFolder={folderId => setTreeCreation({ folderId })}
           createSession={groupId => setSessionCreation({ ...(groupId ? { groupId } : {}) })}
           selectedId={selectedId} onSelect={handleTreeSelect}
           reveal={reveal} onRevealHandled={handleRevealHandled}
           focusRequest={focusTreeToken} onFocusRequestHandled={handleFocusTreeHandled}
-          rename={row => setRenaming(row)} remove={remove} removeDisabled={row => row.kind === 'session' && isSessionMergeLocked(row.id)} move={move} reportDrag={report} />,
+          rename={row => setRenaming(row)} remove={remove} move={move} reportDrag={report} />,
         status: <Status spaces={spaces} onOpenThread={openStatusThread} />,
-        environments: <Environments writable={writable} spaceId={space.id} userId={userId} open={open} />,
-        schedules: <SchedulesPanel initialEdit={edit} onEditChange={setEdit} writable={writable} spaceId={space.id} userId={userId} tree={tree} collapsed={collapsed} drawerOpen={drawer}
+        environments: <Environments writable spaceId={space.id} userId={userId} open={open} />,
+        schedules: <SchedulesPanel initialEdit={edit} onEditChange={setEdit} writable spaceId={space.id} userId={userId} tree={tree} collapsed={collapsed} drawerOpen={drawer}
           onOpenThread={threadId => openStatusThread(space.id, threadId)} />,
       }}
       account={() => account(panes.hasUnsentContent)} goToSettings={goToSettings} />
@@ -397,7 +398,7 @@ function ChatSpaceBody({ edit, setEdit, userId, space, spaces, tree, realtime, s
         <IconButton ref={narrowTrigger} className="chat-space-touch" label={t('chatSpace.expandSidebar')} onClick={() => setDrawer(true)}><PanelLeftOpen /></IconButton>
       </div>), panes.removeView)}
     </main>
-    {members && refreshSpaces && <SpaceMembersDialog space={space} userId={userId} refreshSpaces={refreshSpaces}
+    {members && refreshSpaces && <SpaceMembersDialog empty={!tree.groups.length && !tree.sessions.length} space={space} userId={userId} refreshSpaces={refreshSpaces}
       onLeft={() => onAccessLost?.()} close={() => setMembers(false)} />}
     {panes.confirmation}
     {notice && <Dialog title={notice} onClose={() => report(undefined)}>{null}</Dialog>}
@@ -426,18 +427,25 @@ function ChatSpaceBody({ edit, setEdit, userId, space, spaces, tree, realtime, s
         useLabel: t('chatSpace.renameUseCurrent'), keepLabel: t('chatSpace.renameKeepDraft'),
       } : undefined}
       onConfirm={name => renameRow && confirmRename(renameRow, name)} />}
+    {branch && <DeleteConfirmationDialog title={t('chatSpace.deleteBranch')} expected={branch.confirmation}
+      description={t(branch.lastBranch ? 'chatSpace.deleteLastBranch' : 'chatSpace.deletePrompt')}
+      pending={Boolean(branch.busy)} error={branch.error} close={() => setBranch(undefined)} confirm={confirmation => {
+        const pending = { ...branch, busy: true, error: undefined }
+        setBranch(pending)
+        void write(() => deleteBranch(space.id, branch.id, confirmation, branch.lastBranch))
+          .then(() => setBranch(current => current === pending ? undefined : current))
+          .catch((error: Error) => setBranch(current => current === pending ? { ...branch, error: error.message } : current))
+      }} />}
     <ConfirmActionModal pending={Boolean(deletion?.busy)} confirmDisabled={!deleteRow} error={deleteChange ?? deletion?.error}
       onClose={() => setDeletion(undefined)} modal={deletion ? {
-        title: t(deletion.row.kind === 'session' ? 'chatSpace.trashItem' : 'chatSpace.deleteItem', { name: deleteRow?.name ?? deletion.row.name }), description: deletion.row.kind === 'session' ? t('chatSpace.trashPrompt') : t('chatSpace.deletePrompt'), tone: 'danger',
+        title: t('chatSpace.deleteItem', { name: deleteRow?.name ?? deletion.row.name }), description: t('chatSpace.deletePrompt'), tone: 'danger',
         confirmLabel: deleteChange && deleteRow ? t('chatSpace.deleteReview') : undefined,
         onConfirm: () => {
-          if (!deleteRow || deleteRow.kind === 'thread') return
+          if (!deleteRow || deleteRow.kind !== 'folder') return
           if (deleteChange) { setDeletion({ row: deleteRow }); return }
-          const { id, kind } = deleteRow
-          const request: TreeDeletion = { id, kind, parentId: deleteRow.parentId }
           const pending = { row: deleteRow, busy: true }
           setDeletion(pending)
-          void write(() => deleteTreeRow(space.id, request))
+          void write(() => deleteGroup(space.id, deleteRow.id))
             .then(() => setDeletion(current => current === pending ? undefined : current))
             .catch((error: Error) => setDeletion(current => current === pending ? { row: deleteRow, error: error.message } : current))
         },

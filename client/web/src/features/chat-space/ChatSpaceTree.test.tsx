@@ -108,18 +108,20 @@ describe('ChatSpaceTree', () => {
     expect(screen.getByRole('tree')).not.toHaveAttribute('data-tree-dragging')
   })
 
-  it('disables session deletion while a merge locks one of its threads', () => {
+  it('never deletes sessions and hides branch deletion from non-owners', () => {
     const sessionRow: TreeRow = { id: 's1', kind: 'session', name: 'Planning', parentId: null, level: 1,
       children: [{ id: 't1', kind: 'thread', name: 'main', parentId: 's1', level: 2, children: [] }] }
     const remove = vi.fn()
     render(<ChatSpaceTree writable roots={[sessionRow]} index={new Map([[sessionRow.id, sessionRow]])}
       expanded={new Set([sessionRow.id])} toggle={vi.fn()} open={vi.fn()} createFolder={vi.fn()} createSession={vi.fn()}
-      rename={vi.fn()} remove={remove} removeDisabled={row => row.id === 's1'} move={vi.fn()} />)
+      rename={vi.fn()} remove={remove} move={vi.fn()} />)
 
     const row = screen.getByRole('treeitem', { name: 'Planning' })
     fireEvent.keyDown(row, { key: 'Delete' })
     expect(remove).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'Actions for Planning' }))
-    expect(screen.getByRole('menuitem', { name: 'Move to trash' })).toBeDisabled()
+    expect(screen.queryByRole('menuitem', { name: 'Delete' })).toBeNull()
+    fireEvent.keyDown(screen.getByRole('treeitem', { name: 'main' }), { key: 'Delete' })
+    expect(remove).not.toHaveBeenCalled()
   })
 })
