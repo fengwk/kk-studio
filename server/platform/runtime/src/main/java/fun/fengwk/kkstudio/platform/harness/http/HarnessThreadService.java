@@ -456,7 +456,7 @@ public class HarnessThreadService {
     StopResult result =
         lockingTransactions.execute(
             status -> {
-              UUID rootThreadId =
+              Long rootThreadId =
                   runtime
                       .findRootThreadId(command.threadId())
                       .orElseThrow(HarnessVisibility::notFound);
