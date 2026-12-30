@@ -6,10 +6,12 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleDTO;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleDraftDTO;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceSchedulePatchDTO;
-import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleRunDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleRunPageDTO;
 
 import java.util.List;
 import java.util.Optional;
@@ -164,13 +166,46 @@ final class ExecutionTransactions {
       this.authorized = authorized;
     }
 
+    Long space() {
+      return space;
+    }
+
+    <T> Optional<T> history(
+        Long id,
+        Supplier<SchedulePageRequest> request,
+        Function<ChatSpaceScheduleRunPageDTO, T> result) {
+      return query(
+          () -> {
+            var page = request.get();
+            return result.apply(schedules.history(actor, id, page.from(), page.limit()));
+          });
+    }
+
+    <T> Optional<T> run(
+        Long id,
+        Supplier<UUID> key,
+        ChatSpaceScheduleDispatcher dispatcher,
+        Function<ChatSpaceScheduleRunDTO, T> result) {
+      BooleanSupplier admitted =
+          () -> Boolean.TRUE.equals(reads.execute(status -> authorized.getAsBoolean()));
+      if (!admitted.getAsBoolean()) {
+        return Optional.empty();
+      }
+      try {
+        T receipt = result.apply(dispatcher.run(actor, id, key.get(), admitted));
+        return admitted.getAsBoolean() ? Optional.of(receipt) : Optional.empty();
+      } catch (ChatSpaceScheduleDispatcher.ExecutionDenied denied) {
+        return Optional.empty();
+      }
+    }
+
     // Schedule payloads are evaluated only after admission, inside the product transaction.
     <T> Optional<T> list(Supplier<SchedulePageRequest> request, Function<SchedulePage, T> result) {
       return query(
           () -> {
             var page = request.get();
             int limit = page.limit();
-            var rows = schedules.list(actor, space, page.from(), limit + 1);
+            var rows = schedules.list(actor, page.from(), limit + 1);
             return result.apply(
                 rows.size() <= limit
                     ? new SchedulePage(rows, null)
@@ -179,7 +214,7 @@ final class ExecutionTransactions {
     }
 
     <T> Optional<T> info(Long id, Function<ChatSpaceScheduleDTO, T> result) {
-      return query(() -> result.apply(schedules.info(actor, space, id)));
+      return query(() -> result.apply(schedules.info(actor, id)));
     }
 
     private <T> Optional<T> query(Supplier<T> command) {
@@ -193,7 +228,7 @@ final class ExecutionTransactions {
           authorized,
           () -> {
             var creation = request.get();
-            return result.apply(schedules.create(actor, space, creation.key(), creation.draft()));
+            return result.apply(schedules.create(actor, creation.key(), creation.draft()));
           });
     }
 
@@ -201,14 +236,14 @@ final class ExecutionTransactions {
         Long id,
         Supplier<ChatSpaceSchedulePatchDTO> patch,
         Function<ChatSpaceScheduleDTO, T> result) {
-      return write(authorized, () -> result.apply(schedules.patch(actor, space, id, patch.get())));
+      return write(authorized, () -> result.apply(schedules.patch(actor, id, patch.get())));
     }
 
     <T> Optional<T> remove(Long id, LongSupplier version, Function<Long, T> result) {
       return write(
           authorized,
           () -> {
-            schedules.delete(actor, space, id, version.getAsLong());
+            schedules.delete(actor, id, version.getAsLong());
             return result.apply(id);
           });
     }

@@ -3,8 +3,6 @@ package fun.fengwk.kkstudio.studio;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
-import fun.fengwk.kkstudio.studio.schedule.ScheduleTarget;
-import fun.fengwk.kkstudio.studio.schedule.ScheduleTargetType;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -23,6 +21,8 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
+import fun.fengwk.kkstudio.studio.schedule.ScheduleTarget;
+import fun.fengwk.kkstudio.studio.schedule.ScheduleTargetType;
 
 import java.util.List;
 
@@ -52,6 +52,13 @@ class ChatSpaceScheduleTargets {
     this.access = access;
     this.agentRuntimes = agentRuntimes;
     this.harness = harness;
+  }
+
+  private static void requireOwned(Long actor, Long agentOwner, Long environmentOwner) {
+    if (!actor.equals(agentOwner) || !actor.equals(environmentOwner)) {
+      throw DomainException.forbidden(
+          "SCHEDULE_OWN_ASSETS_REQUIRED", "Schedules require personal assets");
+    }
   }
 
   AgentRuntime resolveAgent(Long agentId, Grant grant) {
@@ -89,6 +96,7 @@ class ChatSpaceScheduleTargets {
       var grant =
           authorization.lockNewSession(
               actor, spaceId, target.environmentId(), resolvedCwd, agentId);
+      requireOwned(actor, grant.agentOwnerId(), grant.placement().environmentOwnerId());
       sessions.requireGroup(spaceId, target.groupId());
       return grant;
     }
@@ -106,6 +114,7 @@ class ChatSpaceScheduleTargets {
         exclusiveBranchSpace && target.type() == ScheduleTargetType.BRANCH
             ? authorization.lockBranchStart(actor, threadId, agentId, spaceId)
             : authorization.lockStart(actor, threadId, agentId, spaceId);
+    requireOwned(actor, grant.agentOwnerId(), grant.placement().environmentOwnerId());
     var locked =
         relations.lockPlacement(spaceId, sessionId).orElseThrow(ChatSpaceScheduleRules::notFound);
     var placement = grant.placement();
@@ -128,6 +137,10 @@ class ChatSpaceScheduleTargets {
                 new Asset(AssetKind.ENVIRONMENT, environmentId),
                 new Asset(AssetKind.AGENT, agentId)),
             true);
+    requireOwned(
+        actor,
+        ownerOf(grants, AssetKind.AGENT, agentId),
+        ownerOf(grants, AssetKind.ENVIRONMENT, environmentId));
     sessions.requireGroup(spaceId, groupId);
     return grants;
   }
@@ -140,7 +153,7 @@ class ChatSpaceScheduleTargets {
         .orElseThrow(ChatSpaceScheduleRules::notFound);
   }
 
-  @Nullable Long requireTarget(Long actor, Long spaceId, Long agentId, ScheduleTarget target) {
+  Long requireTarget(Long actor, @Nullable Long spaceId, Long agentId, ScheduleTarget target) {
     if (agentId == null
         || agentId <= 0
         || target == null
@@ -153,7 +166,11 @@ class ChatSpaceScheduleTargets {
     if (target.type() == ScheduleTargetType.NEW_SESSION) {
       String cwd = target.cwd();
       WorkspaceMode mode = target.workspaceMode();
-      if (target.threadId() != null || target.environmentId() == null || mode == null) {
+      if (spaceId == null
+          || spaceId <= 0
+          || target.threadId() != null
+          || target.environmentId() == null
+          || mode == null) {
         throw ChatSpaceScheduleRules.invalid();
       }
       if (mode == WorkspaceMode.MANAGED) {
@@ -165,7 +182,8 @@ class ChatSpaceScheduleTargets {
               && !DaemonWorkdirSyntax.isAbsolutePath(cwd, DaemonOperatingSystem.WINDOWS))) {
         throw ChatSpaceScheduleRules.invalid();
       }
-    } else if (target.threadId() == null
+    } else if (spaceId != null
+        || target.threadId() == null
         || target.workspaceMode() != null
         || target.environmentId() != null
         || target.cwd() != null
@@ -186,13 +204,17 @@ class ChatSpaceScheduleTargets {
         throw DomainException.conflict(
             "LOCAL_ENVIRONMENT_MISMATCH", "Local Agent is bound to another Environment");
       }
-      return null;
+      return spaceId;
     }
     Long session = source == null ? null : source.sessionId();
+    if (session != null) {
+      spaceId =
+          relations.placement(session).orElseThrow(ChatSpaceScheduleRules::notFound).spaceId();
+    }
     var grant = lockTarget(actor, spaceId, session, agentId, target, false);
     var agent = resolveAgent(agentId, grant);
     TurnPreparation.requireBoundEnvironment(agent, grant.placement());
-    return session;
+    return spaceId;
   }
 
   @Nullable ThreadState source(ScheduleTarget target) {

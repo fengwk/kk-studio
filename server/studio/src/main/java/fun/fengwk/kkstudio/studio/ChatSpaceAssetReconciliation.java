@@ -91,8 +91,7 @@ final class ChatSpaceAssetReconciliation implements SmartLifecycle {
   // Independent keyset pages wrap so unchanged live dependencies cannot starve later IDs.
   synchronized void sweep() {
     List<Long> agents =
-        shared(
-            "select distinct agent_id from space_agent where agent_id > :cursor", agentCursor);
+        shared("select distinct agent_id from space_agent where agent_id > :cursor", agentCursor);
     List<Long> environments =
         shared(
             "select distinct environment_id from space_environment where environment_id > :cursor",
@@ -101,8 +100,7 @@ final class ChatSpaceAssetReconciliation implements SmartLifecycle {
         jdbc.sql(
                 """
         select s.id, s.agent_id, coalesce(s.environment_id, i.environment_id) as environment_id
-        from schedule s left join space_session i
-          on i.space_id=s.space_id and i.session_id=s.session_id
+        from schedule s left join schedule_thread_placement i on i.thread_id=s.thread_id
         where s.enabled and s.id > :cursor order by s.id limit :size
         """)
             .param("cursor", scheduleCursor)

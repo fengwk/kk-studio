@@ -31,15 +31,6 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.ObjectMapper;
 
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceBranchCreateDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleDraftDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleRunDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleTargetDTO;
-import fun.fengwk.kkstudio.studio.dto.ScheduleTriggerDTO;
-import fun.fengwk.kkstudio.studio.schedule.ScheduleRunOutcome;
-import fun.fengwk.kkstudio.studio.schedule.ScheduleTargetType;
-import fun.fengwk.kkstudio.studio.schedule.ScheduleTriggerFrequency;
-import fun.fengwk.kkstudio.studio.schedule.ScheduleTriggerType;
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.id.IdGenerator;
@@ -118,6 +109,15 @@ import fun.fengwk.kkstudio.platform.orchestration.SpaceDirectoryInputs;
 import fun.fengwk.kkstudio.platform.orchestration.WorkspaceMergeMaterials;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceBranchCreateDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleDraftDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleRunDTO;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleTargetDTO;
+import fun.fengwk.kkstudio.studio.dto.ScheduleTriggerDTO;
+import fun.fengwk.kkstudio.studio.schedule.ScheduleRunOutcome;
+import fun.fengwk.kkstudio.studio.schedule.ScheduleTargetType;
+import fun.fengwk.kkstudio.studio.schedule.ScheduleTriggerFrequency;
+import fun.fengwk.kkstudio.studio.schedule.ScheduleTriggerType;
 import fun.fengwk.kkstudio.work.DurableWorkStore;
 
 import java.sql.Connection;
@@ -566,29 +566,19 @@ class ChatSpaceOperationAdmissionPostgresTest {
             "UTC",
             f.agentId(),
             new ChatSpaceScheduleTargetDTO(
-                ScheduleTargetType.CONTINUE, f.threadId(), null, null, null, null));
-    var schedule = schedules().create(f.actor(), f.spaceId(), UUID.randomUUID(), draft);
-    var scheduledSessions = context.getBean(ChatSpaceSessions.class);
-    assertEquals(
-        "SESSION_SCHEDULE_TARGET",
-        assertThrows(
-                DomainException.class,
-                () ->
-                    scheduledSessions.remove(
-                        f.actor(), f.spaceId(), new ChatSpaceSessions.Remove(f.sessionId(), null)))
-            .reason());
+                ScheduleTargetType.CONTINUE, null, f.threadId(), null, null, null, null));
+    var schedule = schedules().create(f.actor(), UUID.randomUUID(), draft);
 
     var dispatcher = context.getBean(ChatSpaceScheduleDispatcher.class);
     UUID runKey = UUID.randomUUID();
-    ChatSpaceScheduleRunDTO acceptedRun =
-        dispatcher.run(f.actor(), f.spaceId(), schedule.id(), runKey);
+    ChatSpaceScheduleRunDTO acceptedRun = dispatcher.run(f.actor(), schedule.id(), runKey);
     assertEquals(ScheduleRunOutcome.SUBMITTED, acceptedRun.result());
 
     guard.occupied.add(f.threadId());
-    assertEquals(acceptedRun, dispatcher.run(f.actor(), f.spaceId(), schedule.id(), runKey));
+    assertEquals(acceptedRun, dispatcher.run(f.actor(), schedule.id(), runKey));
     long commandsBefore = commandCount(f.threadId());
     ChatSpaceScheduleRunDTO rejectedRun =
-        dispatcher.run(f.actor(), f.spaceId(), schedule.id(), UUID.randomUUID());
+        dispatcher.run(f.actor(), schedule.id(), UUID.randomUUID());
     assertEquals(ScheduleRunOutcome.NOT_SUBMITTED, rejectedRun.result());
     assertEquals(OCCUPANCY_REASON, rejectedRun.reason());
     assertEquals(commandsBefore, commandCount(f.threadId()));

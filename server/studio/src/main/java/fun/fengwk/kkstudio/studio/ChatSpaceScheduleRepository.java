@@ -4,6 +4,10 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.json.StrictJson;
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.studio.schedule.ScheduleDefinition;
 import fun.fengwk.kkstudio.studio.schedule.ScheduleRun;
 import fun.fengwk.kkstudio.studio.schedule.ScheduleRunOutcome;
@@ -11,10 +15,6 @@ import fun.fengwk.kkstudio.studio.schedule.ScheduleRunPage;
 import fun.fengwk.kkstudio.studio.schedule.ScheduleTarget;
 import fun.fengwk.kkstudio.studio.schedule.ScheduleTargetType;
 import fun.fengwk.kkstudio.studio.schedule.ScheduleTrigger;
-import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.common.json.StrictJson;
-import fun.fengwk.kkstudio.common.number.DecimalLongs;
-import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.work.DurableWorkQueries;
 
 import java.nio.charset.StandardCharsets;
@@ -33,13 +33,15 @@ class ChatSpaceScheduleRepository {
 
   private static final int RETAINED_RUNS = 100;
   private static final String SCHEDULE_COLUMNS =
-      "s.id,s.space_id,s.title,s.message,s.enabled,s.trigger::text trigger,s.time_zone,"
-          + "s.owner_user_id,s.agent_id,s.target_kind,s.thread_id,s.group_id,s.environment_id,"
+      "s.id,coalesce(s.root_space_id,f.space_id,i.space_id) space_id,s.title,s.message,s.enabled,s.trigger::text trigger,s.time_zone,"
+          + "c.owner_user_id,s.agent_id,s.target_kind,s.thread_id,s.folder_id,s.environment_id,"
           + "s.workspace_mode,s.cwd,"
           + "s.version,w.available_at next_due_at";
 
   private static final String SCHEDULE_FROM =
-      " from schedule s left join "
+      " from schedule s join schedule_creation c on c.schedule_id=s.id "
+          + "left join space_folder f on f.id=s.folder_id "
+          + "left join schedule_thread_placement i on i.thread_id=s.thread_id left join "
           + DurableWorkQueries.DUE_VIEW
           + " w on w.target_kind='SCHEDULE' and w.target_id=s.id";
 
@@ -49,14 +51,14 @@ class ChatSpaceScheduleRepository {
     this.jdbc = jdbc;
   }
 
-  Optional<ScheduleDefinition> find(Long spaceId, Long scheduleId, boolean lock) {
+  Optional<ScheduleDefinition> find(Long actor, Long scheduleId, boolean lock) {
     return jdbc.sql(
             "select "
                 + SCHEDULE_COLUMNS
                 + SCHEDULE_FROM
-                + " where s.space_id=:space and s.id=:id"
+                + " where c.owner_user_id=:actor and s.id=:id"
                 + (lock ? " for update of s" : ""))
-        .param("space", spaceId)
+        .param("actor", actor)
         .param("id", scheduleId)
         .query(this::mapSchedule)
         .optional();
@@ -69,15 +71,15 @@ class ChatSpaceScheduleRepository {
         .optional();
   }
 
-  List<ScheduleDefinition> list(Long spaceId, @Nullable Long from, @Nullable Integer limit) {
+  List<ScheduleDefinition> list(Long actor, @Nullable Long from, @Nullable Integer limit) {
     return jdbc.sql(
             "select "
                 + SCHEDULE_COLUMNS
                 + SCHEDULE_FROM
-                + " where s.space_id=:space"
+                + " where c.owner_user_id=:actor"
                 + (from == null ? "" : " and s.id > :afterId")
                 + " order by s.id limit :limit")
-        .param("space", spaceId)
+        .param("actor", actor)
         .param("afterId", from)
         .param("limit", limit)
         .query(this::mapSchedule)
@@ -86,23 +88,21 @@ class ChatSpaceScheduleRepository {
 
   record Creation(Long scheduleId, String requestHash, boolean deleted) {}
 
-  Optional<Creation> creation(Long actor, Long spaceId, UUID key) {
+  Optional<Creation> creation(Long actor, UUID key) {
     return jdbc.sql(
-            "select schedule_id,request_hash,deleted_at is not null as deleted"
-                + " from schedule_creation where actor_user_id=:actor and space_id=:space and request_key=:key")
+            "select c.schedule_id,c.request_hash,s.id is null as deleted from schedule_creation c "
+                + "left join schedule s on s.id=c.schedule_id where c.owner_user_id=:actor and c.request_key=:key")
         .param("actor", actor)
-        .param("space", spaceId)
         .param("key", key)
         .query(Creation.class)
         .optional();
   }
 
-  boolean reserve(Long actor, Long spaceId, UUID key, Long id, String hash) {
+  boolean reserve(Long actor, UUID key, Long id, String hash) {
     return jdbc.sql(
-                "insert into schedule_creation(actor_user_id,space_id,request_key,schedule_id,request_hash)"
-                    + " values(:actor,:space,:key,:id,:hash) on conflict (actor_user_id,space_id,request_key) do nothing")
+                "insert into schedule_creation(owner_user_id,request_key,schedule_id,request_hash)"
+                    + " values(:actor,:key,:id,:hash) on conflict (owner_user_id,request_key) do nothing")
             .param("actor", actor)
-            .param("space", spaceId)
             .param("key", key)
             .param("id", id)
             .param("hash", hash)
@@ -110,23 +110,25 @@ class ChatSpaceScheduleRepository {
         == 1;
   }
 
-  void insert(ScheduleDefinition schedule, Long sessionId) {
+  void insert(ScheduleDefinition schedule) {
     jdbc.sql(
-            "insert into schedule(id,space_id,title,message,enabled,trigger,time_zone,"
-                + "owner_user_id,version,target_kind,agent_id,session_id,thread_id,group_id,environment_id,"
+            "insert into schedule(id,root_space_id,title,message,enabled,trigger,time_zone,"
+                + "version,target_kind,agent_id,thread_id,folder_id,environment_id,"
                 + "workspace_mode,cwd)"
-                + " values(:id,:space,:title,:message,:enabled,cast(:trigger as jsonb),:zone,:owner,1,"
-                + ":type,:agent,:session,:thread,:group,:environment,:workspaceMode,:cwd)")
+                + " values(:id,:space,:title,:message,:enabled,cast(:trigger as jsonb),:zone,1,"
+                + ":type,:agent,:thread,:group,:environment,:workspaceMode,:cwd)")
         .param("id", schedule.id())
-        .param("space", schedule.chatSpaceId())
+        .param(
+            "space",
+            schedule.target().groupId() == null && schedule.target().threadId() == null
+                ? schedule.chatSpaceId()
+                : null)
         .param("title", schedule.title())
         .param("message", schedule.message())
         .param("enabled", schedule.enabled())
         .param("trigger", StrictJson.standard().write(schedule.trigger(), "schedule trigger"))
         .param("zone", schedule.timeZone())
-        .param("owner", schedule.ownerUserId())
         .param("agent", schedule.agentId())
-        .param("session", sessionId)
         .param("thread", schedule.target().threadId())
         .param("type", schedule.target().type().name())
         .param("group", schedule.target().groupId())
@@ -136,12 +138,12 @@ class ChatSpaceScheduleRepository {
         .update();
   }
 
-  void update(ScheduleDefinition schedule, Long sessionId) {
+  void update(ScheduleDefinition schedule) {
     int updated =
         jdbc.sql(
                 "update schedule set updated_at = current_timestamp, title=:title,message=:message,enabled=:enabled,"
                     + "trigger=cast(:trigger as jsonb),time_zone=:zone,agent_id=:agent,thread_id=:thread,"
-                    + "session_id=:session,target_kind=:type,group_id=:group,environment_id=:environment,"
+                    + "root_space_id=:space,target_kind=:type,folder_id=:group,environment_id=:environment,"
                     + "workspace_mode=:workspaceMode,cwd=:cwd,"
                     + "version=version+1 where id=:id and version=:previous")
             .param("title", schedule.title())
@@ -156,7 +158,11 @@ class ChatSpaceScheduleRepository {
             .param("environment", schedule.target().environmentId())
             .param("workspaceMode", modeName(schedule.target().workspaceMode()))
             .param("cwd", schedule.target().cwd())
-            .param("session", sessionId)
+            .param(
+                "space",
+                schedule.target().groupId() == null && schedule.target().threadId() == null
+                    ? schedule.chatSpaceId()
+                    : null)
             .param("id", schedule.id())
             .param("previous", schedule.version() - 1)
             .update();
@@ -178,35 +184,10 @@ class ChatSpaceScheduleRepository {
     }
   }
 
-  void delete(Long spaceId, Long id) {
-    int deleted =
-        jdbc.sql("delete from schedule where space_id=:space and id=:id")
-            .param("space", spaceId)
-            .param("id", id)
-            .update();
-    int marked =
-        jdbc.sql(
-                "update schedule_creation set deleted_at=current_timestamp, updated_at=current_timestamp"
-                    + " where space_id=:space and schedule_id=:id and deleted_at is null")
-            .param("space", spaceId)
-            .param("id", id)
-            .update();
-    if (deleted != 1 || marked != 1) {
-      throw new IllegalStateException("schedule deletion lost its definition or creation record");
+  void delete(Long id) {
+    if (jdbc.sql("delete from schedule where id=:id").param("id", id).update() != 1) {
+      throw new IllegalStateException("schedule deletion lost its locked row");
     }
-  }
-
-  /** A restored space only accepts occurrences after its most recent restoration. */
-  boolean spaceAccepts(Long spaceId, Instant occurrence, boolean lock) {
-    return jdbc.sql(
-            "select archived_at is null and (unarchived_at is null or unarchived_at < :tick)"
-                + " from space where id = :space"
-                + (lock ? " for share" : ""))
-        .param("space", spaceId)
-        .param("tick", occurrence.atOffset(ZoneOffset.UTC))
-        .query(Boolean.class)
-        .optional()
-        .orElse(false);
   }
 
   Instant now() {
@@ -218,12 +199,29 @@ class ChatSpaceScheduleRepository {
 
   Optional<ScheduleRun> findRun(Long scheduleId, String key) {
     return jdbc.sql(
-            "select id,scheduled_at,started_at,actor_user_id,outcome,reason,output_thread_id"
-                + " from schedule_run where schedule_id=:schedule and occurrence_key=:key")
+            "select id,scheduled_at,started_at,c.owner_user_id as actor_user_id,outcome,reason,output_thread_id"
+                + " from schedule_run r join schedule_creation c using(schedule_id) where schedule_id=:schedule and occurrence_key=:key")
         .param("schedule", scheduleId)
         .param("key", key)
         .query(this::mapRun)
         .optional();
+  }
+
+  ScheduleRunPage history(Long scheduleId, @Nullable Long from, int limit) {
+    var rows =
+        jdbc.sql(
+                "select id,scheduled_at,started_at,c.owner_user_id as actor_user_id,outcome,reason,output_thread_id"
+                    + " from schedule_run r join schedule_creation c using(schedule_id) where schedule_id=:schedule"
+                    + (from == null ? "" : " and id<:fromId")
+                    + " order by id desc limit :limit")
+            .param("schedule", scheduleId)
+            .param("fromId", from)
+            .param("limit", limit + 1)
+            .query(this::mapRun)
+            .list();
+    return rows.size() <= limit
+        ? new ScheduleRunPage(rows, null)
+        : new ScheduleRunPage(rows.subList(0, limit), rows.get(limit - 1).id().toString());
   }
 
   ScheduleRunPage runs(Long scheduleId, String before) {
@@ -244,8 +242,8 @@ class ChatSpaceScheduleRepository {
     }
     List<ScheduleRun> rows =
         jdbc.sql(
-                "select id,scheduled_at,started_at,actor_user_id,outcome,reason,output_thread_id"
-                    + " from schedule_run where schedule_id=:schedule"
+                "select id,scheduled_at,started_at,c.owner_user_id as actor_user_id,outcome,reason,output_thread_id"
+                    + " from schedule_run r join schedule_creation c using(schedule_id) where schedule_id=:schedule"
                     + " and (cast(:at as timestamptz) is null or (scheduled_at,id)<(cast(:at as timestamptz),:id))"
                     + " order by scheduled_at desc,id desc limit 6")
             .param("schedule", scheduleId)
@@ -275,12 +273,11 @@ class ChatSpaceScheduleRepository {
    */
   void insertRun(Long scheduleId, String occurrence, ScheduleRun run) {
     jdbc.sql(
-            "insert into schedule_run(id,schedule_id,actor_user_id,occurrence_key,scheduled_at,"
+            "insert into schedule_run(id,schedule_id,occurrence_key,scheduled_at,"
                 + "started_at,outcome,reason,output_thread_id,created_at)"
-                + " values(:id,:schedule,:actor,:key,:scheduled,:started,:outcome,:reason,:output,statement_timestamp())")
+                + " values(:id,:schedule,:key,:scheduled,:started,:outcome,:reason,:output,statement_timestamp())")
         .param("id", run.id())
         .param("schedule", scheduleId)
-        .param("actor", run.actorUserId())
         .param("key", occurrence)
         .param("scheduled", offset(run.scheduledAt()))
         .param("started", offset(run.startedAt()))
@@ -312,7 +309,7 @@ class ChatSpaceScheduleRepository {
         new ScheduleTarget(
             ScheduleTargetType.valueOf(result.getString("target_kind")),
             result.getObject("thread_id", Long.class),
-            result.getObject("group_id", Long.class),
+            result.getObject("folder_id", Long.class),
             result.getObject("environment_id", Long.class),
             result.getString("cwd"),
             mode(result.getString("workspace_mode"))),

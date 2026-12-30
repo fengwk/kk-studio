@@ -8,12 +8,12 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.bind.annotation.RequestMapping;
 
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleDraftDTO;
-import fun.fengwk.kkstudio.studio.http.ChatSpaceScheduleController;
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.role.StudioRole;
+import fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleDraftDTO;
+import fun.fengwk.kkstudio.studio.http.ChatSpaceScheduleController;
 
 class ChatSpaceScheduleControllerTest {
   @Test
@@ -22,25 +22,21 @@ class ChatSpaceScheduleControllerTest {
     ChatSpaceScheduleDispatcher dispatcher = mock(ChatSpaceScheduleDispatcher.class);
     ChatSpaceScheduleController controller = new ChatSpaceScheduleController(service, dispatcher);
     StudioPrincipal actor = new StudioPrincipal(ChatSpaceTestIds.nextId(), StudioRole.USER);
-    Long spaceId = ChatSpaceTestIds.nextId();
     Long scheduleId = ChatSpaceTestIds.nextId();
     ChatSpaceScheduleDraftDTO draft = null;
 
     DomainException badCreateKey =
-        assertThrows(
-            DomainException.class, () -> controller.create(actor, spaceId, "not-a-uuid", draft));
+        assertThrows(DomainException.class, () -> controller.create(actor, "not-a-uuid", draft));
     DomainException badVersion =
-        assertThrows(
-            DomainException.class, () -> controller.delete(actor, spaceId, scheduleId, "01"));
+        assertThrows(DomainException.class, () -> controller.delete(actor, scheduleId, "01"));
     DomainException badRunKey =
-        assertThrows(
-            DomainException.class, () -> controller.run(actor, spaceId, scheduleId, "not-a-uuid"));
+        assertThrows(DomainException.class, () -> controller.run(actor, scheduleId, "not-a-uuid"));
 
     assertEquals(DomainErrorCode.VALIDATION, badCreateKey.code());
     assertEquals(DomainErrorCode.VALIDATION, badVersion.code());
     assertEquals(DomainErrorCode.VALIDATION, badRunKey.code());
     assertEquals(
-        "/api/chat-spaces/{spaceId}/schedules",
+        "/api/schedules",
         ChatSpaceScheduleController.class.getAnnotation(RequestMapping.class).value()[0]);
     verifyNoInteractions(service);
   }

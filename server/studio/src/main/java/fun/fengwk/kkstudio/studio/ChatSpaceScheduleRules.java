@@ -2,11 +2,11 @@ package fun.fengwk.kkstudio.studio;
 
 import org.jspecify.annotations.Nullable;
 
-import fun.fengwk.kkstudio.studio.schedule.ScheduleDefinition;
-import fun.fengwk.kkstudio.studio.schedule.ScheduleTrigger;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.api.session.Names;
+import fun.fengwk.kkstudio.studio.schedule.ScheduleDefinition;
+import fun.fengwk.kkstudio.studio.schedule.ScheduleTrigger;
 
 import java.time.DateTimeException;
 import java.time.Instant;
@@ -52,15 +52,8 @@ final class ChatSpaceScheduleRules {
     }
   }
 
-  static void requireOwner(Long actor, ScheduleDefinition schedule) {
-    if (!actor.equals(schedule.ownerUserId())) {
-      throw DomainException.forbidden(
-          "SCHEDULE_OWNER_REQUIRED", "Only the schedule owner may change it");
-    }
-  }
-
-  static void changed(NotificationBus notifications, Long spaceId) {
-    notifications.publish(ChatSpaceService.CHANGED_TOPIC, spaceId.toString());
+  static void changed(NotificationBus notifications, Long actor) {
+    notifications.publish("schedules", actor.toString());
   }
 
   static DomainException notFound() {
