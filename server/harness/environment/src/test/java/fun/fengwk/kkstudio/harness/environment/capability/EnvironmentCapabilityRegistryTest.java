@@ -30,8 +30,8 @@ class EnvironmentCapabilityRegistryTest {
 
   @Test
   void negotiationRequiresRegisteredVersionAndExactIdeBuild() {
-    int mcpVersion = 2;
-    int ideVersion = 4;
+    int mcpVersion = 4;
+    int ideVersion = 6;
 
     assertTrue(EnvironmentCapabilityRegistry.matches(mcpVersion, "mcp", null, "trusted-build"));
     assertFalse(
@@ -40,6 +40,8 @@ class EnvironmentCapabilityRegistryTest {
         EnvironmentCapabilityRegistry.matches(mcpVersion, "unknown", null, "trusted-build"));
     assertTrue(
         EnvironmentCapabilityRegistry.matches(ideVersion, "ide", "4.0-kk.test", "4.0-kk.test"));
+    assertFalse(
+        EnvironmentCapabilityRegistry.matches(ideVersion - 1, "ide", "4.0-kk.test", "4.0-kk.test"));
     assertFalse(
         EnvironmentCapabilityRegistry.matches(ideVersion, "ide", "4.0-kk.other", "4.0-kk.test"));
     assertFalse(EnvironmentCapabilityRegistry.matches(ideVersion, "ide", "4.0-kk.test", null));
