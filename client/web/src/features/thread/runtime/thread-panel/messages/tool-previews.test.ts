@@ -44,16 +44,7 @@ describe('tool previews', () => {
     expect(parsed.complete).toBe(true)
     expect(preview.path).toBe('SortingAlgorithms.java')
     expect(preview.workdir).toBe('/home/user/project')
-    expect(preview.lines).toEqual([
-      'line1',
-      'line2',
-      'line3',
-      'line4',
-      'line5',
-      'line6',
-      'line7',
-      'line8',
-    ])
+    expect(preview.content).toBe('line1\nline2\nline3\nline4\nline5\nline6\nline7\nline8\n')
   })
 
   it('uses the canonical write review diff instead of proposed content for approval', () => {
@@ -83,7 +74,7 @@ describe('tool previews', () => {
 
     expect(parsed.complete).toBe(false)
     expect(preview.path).toBe('App.java')
-    expect(preview.lines).toEqual(['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'])
+    expect(preview.content).toBe('one\ntwo\nthree\nfour\nfive\nsix\nseven\neight')
   })
 
   it('renders one streamed edit entry as explicit input rather than diff', () => {
@@ -237,10 +228,8 @@ describe('tool previews', () => {
     expect(parsed.values.garbage).toBeUndefined()
   })
 
-  it('drops the trailing empty line produced by a content that ends with a newline', () => {
-    expect(writePreview(JSON.stringify({
-      path: 'a.txt',
-      content: 'one\ntwo\n',
-    })).lines).toEqual(['one', 'two'])
+  it('keeps trailing blank lines in a write whose content is still streaming', () => {
+    expect(writePreview('{"path":"a.txt","content":"one\\ntwo\\n\\n').content)
+      .toBe('one\ntwo\n\n')
   })
 })

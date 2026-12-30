@@ -45,8 +45,6 @@ function toolExecutionState(
   }
 }
 
-/** 调用正文由 diff/正文预览组件承载的工具。 */
-const CALL_PREVIEW_TOOLS = new Set(['write', 'edit'])
 /** 调用参数下移到正文的工具（task prompt、ask_user 问题）：Header 只保留小型参数。 */
 const CALL_RECORD_TOOLS = new Set(['task', 'ask_user'])
 
@@ -61,8 +59,6 @@ export interface ToolMessageView {
   errorText?: string
   /** 结果或调用是否处于失败态（失败摘要不得被折叠隐藏）。 */
   hasError: boolean
-  /** 调用正文是否由 write/edit 预览组件渲染。 */
-  hasCallPreview: boolean
   /** 调用正文是否由 task renderer / ask_user 记录渲染。 */
   hasCallRecordBody: boolean
   argumentsStreaming: boolean
@@ -149,22 +145,6 @@ export function buildToolMessageView({
     ? { ...preview, review: undefined }
     : preview
 
-  const hasCallPreview =
-    CALL_PREVIEW_TOOLS.has(normalizedName)
-    && renderedPreview != null
-    && (
-      renderedPreview.kind === 'write'
-        ? (renderedPreview.hasContent
-          || renderedPreview.content.length > 0
-          || renderedPreview.path.length > 0)
-        : (
-          renderedPreview.mode === 'preparing'
-          || (renderedPreview.mode === 'input' && renderedPreview.entries.some(
-            (entry) => entry.oldText.length > 0 || entry.newText.length > 0,
-          ))
-          || (renderedPreview.mode === 'review' && renderedPreview.lines.length > 0)
-        )
-    )
   const hasCallRecordBody =
     CALL_RECORD_TOOLS.has(normalizedName)
     && hasCallRecordRenderer
@@ -185,7 +165,6 @@ export function buildToolMessageView({
     contents,
     errorText: facts.errorText,
     hasError: facts.hasError,
-    hasCallPreview,
     hasCallRecordBody,
     argumentsStreaming,
     arguments: argumentsValue,

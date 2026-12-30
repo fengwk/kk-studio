@@ -110,9 +110,8 @@ describe('buildToolMessageView', () => {
     // subjectEntryId 只在 durable call 上存在，能稳定区分参数流与执行等待态。
     expect(streaming.argumentsStreaming).toBe(true)
     expect(durable.argumentsStreaming).toBe(false)
-    expect(streaming.hasCallPreview).toBe(true)
-    expect(durable.hasCallPreview).toBe(true)
-    expect(streaming.preview?.kind).toBe('edit')
+    expect(streaming.preview).toMatchObject({ kind: 'edit', mode: 'input' })
+    expect(durable.preview).toMatchObject({ kind: 'edit', mode: 'preparing' })
   })
 
   it('exposes the call body only for tools that move parameters below the header', () => {
@@ -145,13 +144,13 @@ describe('buildToolMessageView', () => {
       hasCallRecordRenderer: false,
     })
 
-    expect(write.hasCallPreview).toBe(true)
+    expect(write.preview).toMatchObject({ kind: 'write', path: 'a.txt', content: 'hello' })
     expect(write.hasCallRecordBody).toBe(false)
     expect(task.hasCallRecordBody).toBe(true)
     // 没有 renderer 时 task 正文无法渲染，不能伪装成可折叠正文。
     expect(taskWithoutRenderer.hasCallRecordBody).toBe(false)
     // read 的参数留在 Header，正文只承载结果。
-    expect(read.hasCallPreview).toBe(false)
+    expect(read.preview).toBeNull()
     expect(read.hasCallRecordBody).toBe(false)
   })
 

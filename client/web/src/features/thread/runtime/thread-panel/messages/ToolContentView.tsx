@@ -3,9 +3,8 @@ import { ResourceAttachmentChip } from '@/features/thread/runtime/thread-panel/m
 import { ToolOutputViewport } from '@/features/thread/runtime/thread-panel/messages/ToolOutputViewport'
 import {
   formatToolAttachmentFallback,
-  getToolAttachmentHref,
   getToolAttachmentLabel,
-  toToolAttachmentSrc,
+  getToolAttachmentUrls,
 } from '@/features/thread/runtime/thread-panel/tool-attachments'
 import { formatJsonContent } from '@/features/thread/runtime/thread-timeline/content-utils'
 import type {
@@ -85,11 +84,9 @@ function ToolResourceView({ attachment }: { attachment: ToolAttachment }) {
       </div>
     )
   }
-  const src = toToolAttachmentSrc(attachment)
-  const href = getToolAttachmentHref(attachment)
+  const { src, href, inline } = getToolAttachmentUrls(attachment)
   const label = getToolAttachmentLabel(attachment)
-  const previewable = src != null && attachment.type !== 'file'
-  if (previewable && src && (attachment.type === 'image' || attachment.type === 'video')) {
+  if (src && (attachment.type === 'image' || attachment.type === 'video')) {
     return (
       <div className="thread-tool-resource">
         <AttachmentMediaPreview
@@ -104,10 +101,10 @@ function ToolResourceView({ attachment }: { attachment: ToolAttachment }) {
   }
   return (
     <div className="thread-tool-resource">
-      {previewable && src && attachment.type === 'audio' ? (
+      {src && attachment.type === 'audio' ? (
         <audio controls src={src} aria-label={label} />
       ) : null}
-      {!previewable && (preview || src == null) ? (
+      {!src && (preview || !inline) ? (
         <div className="thread-tool-attachment-uri">
           {preview ? (
             // ResourceMessageContent.preview 是文本摘录，不是媒体 URL。
@@ -118,14 +115,15 @@ function ToolResourceView({ attachment }: { attachment: ToolAttachment }) {
               {preview}
             </ToolOutputViewport>
           ) : null}
-          {src == null && <span className="thread-tool-attachment-uri-text">{attachment.data}</span>}
+          {!inline && <span className="thread-tool-attachment-uri-text">{attachment.data}</span>}
         </div>
       ) : null}
       {href ? (
         <a
           className="resource-attachment-download"
           href={href}
-          target="_blank"
+          download={inline ? label : undefined}
+          target={inline ? undefined : '_blank'}
           rel="noopener noreferrer"
           aria-label={t('ai.runtime.message.downloadResource', { name: label })}
         >
