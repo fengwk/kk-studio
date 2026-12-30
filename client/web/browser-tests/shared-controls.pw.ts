@@ -177,23 +177,28 @@ test.describe('shared form controls in real form contexts', () => {
     expect(narrowBox!.x + narrowBox!.width).toBeLessThanOrEqual(382)
   })
 
-  test('opens and closes HelpHint using real touch input', async ({ browser }) => {
+  test('opens and closes HelpHint using real touch input', async ({ browser, page, baseURL }) => {
     const context = await browser.newContext({
-      baseURL: `http://127.0.0.1:${process.env.KK_BROWSER_PORT ?? '5174'}`,
+      baseURL,
       hasTouch: true,
       isMobile: true,
       viewport: { width: 390, height: 844 },
     })
-    const touchPage = await context.newPage()
-    await touchPage.goto('/browser-tests/shared-controls-harness.html')
-    const trigger = touchPage.getByRole('button', { name: '帮助：资源名称' })
+    try {
+      const touchPage = await context.newPage()
+      await touchPage.goto('/browser-tests/shared-controls-harness.html')
+      const origin = new URL(baseURL!).origin
+      expect(new URL(page.url()).origin).toBe(origin)
+      expect(new URL(touchPage.url()).origin).toBe(origin)
+      const trigger = touchPage.getByRole('button', { name: '帮助：资源名称' })
 
-    await trigger.tap()
-    await expect(touchPage.getByRole('tooltip')).toBeVisible()
-    await trigger.tap()
-    await expect(touchPage.getByRole('tooltip')).toHaveCount(0)
-
-    await context.close()
+      await trigger.tap()
+      await expect(touchPage.getByRole('tooltip')).toBeVisible()
+      await trigger.tap()
+      await expect(touchPage.getByRole('tooltip')).toHaveCount(0)
+    } finally {
+      await context.close()
+    }
   })
 
   // 普通（非共享）控件的表单规则按 32px 节奏生效。

@@ -29,15 +29,15 @@ function notificationEntry(
   entryId: string,
   kind: string,
   fields: Record<string, unknown>,
-  sourceThreadId = 'child-thread-1',
+  sourceThreadId = '201',
 ): HarnessSessionEntryDTO {
   return {
     entryId,
-    sessionId: 'session-1',
+    sessionId: '301',
     parentEntryId: null,
     entryType: 'NOTIFICATION',
     payload: {
-      notificationId: `notification-${entryId}`,
+      notificationId: `5${entryId}`,
       kind,
       sourceThreadId,
       ...fields,
@@ -67,40 +67,40 @@ function receiptEntry(
 const LONG_TASK = `${'Refactor the receipt rendering path and verify every delegated run. '.repeat(4)}FINAL_TASK_TAIL_MARKER`
 
 const ENTRIES: HarnessSessionEntryDTO[] = [
-  receiptEntry('child-thread-1', 'entry-completed', '101', {
+  receiptEntry('201', '401', '101', {
     agent: 'coder',
     state: 'completed',
     task: LONG_TASK,
     result: '## Report\n\n- delivered the change\n- updated the tests',
   }),
-  receiptEntry('child-thread-2', 'entry-error', '102', {
+  receiptEntry('202', '402', '102', {
     agent: 'explorer',
     state: 'error',
     task: 'Explore the runtime and report back.',
     error: 'provider **failed** while streaming',
     partial: 'partial findings: three call sites',
   }),
-  receiptEntry('child-thread-3', 'entry-cancelled', '103', {
+  receiptEntry('203', '403', '103', {
     agent: 'coder',
     state: 'cancelled',
     task: 'Cancelled run task preview text.',
     error: 'Cancelled by user',
   }),
-  receiptEntry('child-thread-4', 'entry-long-agent', '104', {
+  receiptEntry('204', '404', '104', {
     agent: 'explorer-with-an-extremely-long-subagent-identity-name-that-must-wrap-inside-the-card',
     state: 'completed',
     task: LONG_TASK,
     result: 'done',
   }),
-  // 同一 subagent 的第二次报告：来源与 entry-completed 相同，仍是独立的一条回执。
-  receiptEntry('child-thread-1', 'entry-same-source', '105', {
+  // 同一 subagent 的第二次报告：来源与 401 相同，仍是独立的一条回执。
+  receiptEntry('201', '405', '105', {
     agent: 'coder',
     state: 'completed',
     task: 'second run of the same subagent',
     result: 'second report',
   }),
   // 长失败原因：固定错误块收起 3 行 + 提示，展开完整显示。
-  receiptEntry('child-thread-5', 'entry-long-error', '106', {
+  receiptEntry('205', '406', '106', {
     agent: 'explorer',
     state: 'error',
     task: 'Diagnose the long failure report and summarize the root cause.',
@@ -115,8 +115,8 @@ const ENTRIES: HarnessSessionEntryDTO[] = [
     ].join('\n'),
     partial: 'partial diagnostics',
   }),
-  notificationEntry('entry-budget', 'JOB_WAIT_REMINDER', { waitReminder: { elapsedMinutes: 15, jobs: [{ id: 'tests', kind: 'SHELL', elapsedMinutes: 25, title: 'Tests' }] } }),
-  notificationEntry('entry-unknown', 'SOMETHING_ELSE', {}),
+  notificationEntry('407', 'JOB_WAIT_REMINDER', { waitReminder: { elapsedMinutes: 15, jobs: [{ id: '107', kind: 'SHELL', elapsedMinutes: 25, title: 'Tests' }] } }),
+  notificationEntry('408', 'SOMETHING_ELSE', {}),
 ]
 
 const MESSAGES = buildThreadTimeline(ENTRIES, [], []).messages

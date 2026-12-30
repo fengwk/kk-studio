@@ -25,20 +25,21 @@ async function appMounted(page: Page): Promise<boolean> {
  * 继续原用例。断言与流程不变；真实损坏的 bundle 重载后仍然空白，仍由原用例失败。
  */
 function guardTransientBootFailure(page: Page) {
-  let scriptRequestFailed = false
+  let firstFailure: string | undefined
   page.on('requestfailed', (request) => {
-    if (request.resourceType() === 'script' && request.failure() != null) {
-      scriptRequestFailed = true
+    // Chromium 也可能对 HTTP 错误脚本发出 requestfailed，不应当作传输中断。
+    if (request.resourceType() === 'script' && request.existingResponse()?.ok() !== false) {
+      firstFailure ??= request.failure()?.errorText
     }
   })
   const goto = page.goto.bind(page)
   page.goto = async (url, options) => {
-    scriptRequestFailed = false
+    firstFailure = undefined
     const response = await goto(url, options)
-    if (!scriptRequestFailed || await appMounted(page)) {
+    if (!firstFailure || await appMounted(page)) {
       return response
     }
-    scriptRequestFailed = false
+    base.info().annotations.push({ type: 'boot-reload', description: firstFailure })
     const reloaded = await page.reload({ timeout: options?.timeout, waitUntil: options?.waitUntil })
     await appMounted(page)
     return reloaded ?? response

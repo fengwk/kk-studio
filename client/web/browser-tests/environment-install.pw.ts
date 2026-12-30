@@ -912,6 +912,9 @@ for (const width of [1280, 390]) {
     page,
   }, testInfo) => {
     await page.setViewportSize({ width, height: 900 })
+    const now = Date.UTC(2026, 5, 1)
+    const expiresAt = now + 60000
+    await page.clock.install({ time: now })
     // 卡片状态截止点触发一次权威回读；这次回读失败，缓存数据必须保留。
     const card = testEnvironment({
       id: '30',
@@ -919,7 +922,7 @@ for (const width of [1280, 390]) {
       version: '2',
       status: 'READY',
       daemonVersion: '0.3.0',
-      statusExpiresAt: Date.now() + 400,
+      statusExpiresAt: expiresAt,
     })
     const runtime = testRuntimeStatus({ revision: '2', daemonVersion: '0.3.0' })
     let listCalls = 0
@@ -948,6 +951,13 @@ for (const width of [1280, 390]) {
 
     const wide = page.locator('.environment-refresh-wide')
     const narrow = page.locator('.environment-refresh-narrow')
+    await page.clock.pauseAt(expiresAt - 1)
+    expect(listCalls).toBe(1)
+    await expect(wide).toBeHidden()
+    await expect(narrow).toBeHidden()
+    await page.clock.runFor(251)
+    await page.clock.resume()
+    await expect.poll(() => listCalls).toBe(2)
     if (width > 900) {
       await expect(wide).toBeVisible({ timeout: 15000 })
       await expect(wide).toContainText('刷新失败 · 显示上次数据')

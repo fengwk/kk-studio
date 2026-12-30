@@ -31,8 +31,8 @@ const queryClient = new QueryClient({
 function makeInitialEntries(): HarnessSessionEntryDTO[] {
   return [
     {
-      entryId: 'entry-task-1',
-      sessionId: 'session-child-1',
+      entryId: '401',
+      sessionId: '301',
       parentEntryId: null,
       entryType: 'CUSTOM_MESSAGE',
       payload: {
@@ -79,9 +79,9 @@ export function CustomMessageQueueHarness() {
     setEntries((prev) => [
       ...prev,
       {
-        entryId: 'entry-supp-2',
-        sessionId: 'session-child-1',
-        parentEntryId: 'entry-task-1',
+        entryId: '402',
+        sessionId: '301',
+        parentEntryId: '401',
         entryType: 'CUSTOM_MESSAGE',
         payload: {
           message: {
@@ -115,20 +115,20 @@ export function CustomMessageQueueHarness() {
   const projection: ThreadProjection = {
     jobs: [],
     threadId: HARNESS_CHILD_THREAD_ID,
-    sessionId: 'session-child-1',
+    sessionId: '301',
     thread: {
       threadId: HARNESS_CHILD_THREAD_ID,
       parentThreadId: HARNESS_ROOT_THREAD_ID,
       name: 'worker-subagent',
-      sessionId: 'session-child-1',
-      headEntryId: entries.at(-1)?.entryId ?? 'head',
+      sessionId: '301',
+      headEntryId: entries.at(-1)?.entryId ?? '401',
       rootThreadId: HARNESS_ROOT_THREAD_ID,
       yoloEnabled: false,
       version: '1',
       status: 'RUNNING',
       executionControl: 'RUNNABLE',
       branchSettings: {
-        agentId: 'agent-worker',
+        agentId: '201',
         agentName: 'worker',
         driver: 'builtin',
         execution: {
