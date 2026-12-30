@@ -3,8 +3,10 @@ package fun.fengwk.kkstudio.chatspace;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
@@ -57,6 +59,14 @@ public class ChatSpaceCreations {
     this.ids = ids;
     this.transactions = new TransactionTemplate(transactionManager);
     transactions.setPropagationBehavior(TransactionDefinition.PROPAGATION_MANDATORY);
+  }
+
+  static void requireOutsideTransaction() {
+    // Even an empty Spring transaction synchronization scope prevents host workspace I/O.
+    if (TransactionSynchronizationManager.isSynchronizationActive()) {
+      throw new IllegalTransactionStateException(
+          "Creation requires a committed reservation before host preparation");
+    }
   }
 
   /** Only the insert winner gets a preparation token. An expired lease is not proof of failure. */
