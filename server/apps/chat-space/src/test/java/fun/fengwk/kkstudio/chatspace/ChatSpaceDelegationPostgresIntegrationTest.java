@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.chatspace;
 import static fun.fengwk.kkstudio.chatspace.ChatSpaceTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -40,6 +41,7 @@ import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreatedDTO;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
+import fun.fengwk.kkstudio.harness.api.OpeningTurn;
 import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.TurnReceipt;
 import fun.fengwk.kkstudio.harness.api.TurnStopCommand;
@@ -73,6 +75,7 @@ import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
+import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
@@ -96,11 +99,11 @@ import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationAdmission;
-import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceVersions;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadStopResultDTO;
+import fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeRequestMapper;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeRequestMapper.TurnSubmission;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessThreadService;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessTurnSubmissionService;
@@ -207,10 +210,11 @@ class ChatSpaceDelegationPostgresIntegrationTest {
             agents,
             placements,
             ledger,
-            jdbc,
             transactionManager,
             harnessRuntime(),
-            mock(ChatSpaceForks.class));
+            mock(ChatSpaceForks.class),
+            new HarnessTurnAuthorization(
+                placements, relations, access, new ChatSpaceThreadWorkspaces(jdbc, placements)));
     create = new ExecutionSessionCreateOperation(service, JSON);
     branch = new ExecutionThreadBranchOperation(service, JSON);
     send = new ExecutionThreadSendOperation(service, JSON);
@@ -280,7 +284,7 @@ class ChatSpaceDelegationPostgresIntegrationTest {
             space,
             env,
             CWD,
-            null));
+            agent));
   }
 
   @Test
@@ -305,7 +309,7 @@ class ChatSpaceDelegationPostgresIntegrationTest {
   }
 
   @Test
-  void unqualifiedOrCrossSpaceSelfInternalRequestsRollBackTargetWrites() {
+  void unqualifiedOrCrossSpaceSelfInternalRequestsNeverEnterPreparation() {
     Source denied = source(false);
     RootFixture t1 = targetRoot(denied.space(), denied.actor(), denied.env());
     long before = commandCount(t1.threadId());
@@ -322,6 +326,8 @@ class ChatSpaceDelegationPostgresIntegrationTest {
     Source s = source(true);
     Long otherOwner = user();
     Long foreignSpace = space(otherOwner);
+    // The request is still out of scope when the Actor belongs to both spaces.
+    addMember(foreignSpace, s.actor());
     RootFixture foreign = targetRoot(foreignSpace, otherOwner, environment(otherOwner));
     assertForbidden(send.execute(s.execution(), sendArgs(s, foreign.threadId())));
     assertForbidden(branch.execute(s.execution(), branchArgs(s, foreign.threadId(), nextId())));
@@ -339,7 +345,7 @@ class ChatSpaceDelegationPostgresIntegrationTest {
                 nextId().toString())));
     assertForbidden(send.execute(s.execution(), sendArgs(s, s.thread())));
     assertEquals(0, ledger.listBySourceControl(s.control()).size());
-    verifyNoInteractions(threadService);
+    verifyNoInteractions(sessionCreation, turnSubmissions, threadService);
   }
 
   @Test
@@ -493,14 +499,80 @@ class ChatSpaceDelegationPostgresIntegrationTest {
           ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
           op.execute(s.execution(), bad).getErrorCode());
     }
-    assertEquals(2, ledger.listBySourceControl(s.control()).size());
+    assertTrue(ledger.listBySourceControl(s.control()).isEmpty());
     verify(creation, times(4)).create(any(), any(), any(), any(), any(), any());
   }
 
   @Test
-  void threadBranchRecordsTargetAndReplaysExactRequestWithoutReopeningBusiness() {
+  void managedBranchRecordsReservedTargetAndControlAndRequalifiesReplay() {
     Source s = source(true);
-    RootFixture sourceBranch = targetRoot(s.space(), s.actor(), s.env());
+    Long envOwner = user();
+    addMember(s.space(), envOwner);
+    Long env = environment(envOwner);
+    jdbc.sql(
+            "insert into chat_space_environment(space_id, environment_id, shared_by_user_id) values (?, ?, ?)")
+        .params(s.space(), env, envOwner)
+        .update();
+    RootFixture sourceBranch =
+        seedRootFixture(s.space(), s.actor(), env, s.agent(), s.actor(), true, List.of());
+    Long cut =
+        appendContinuationEnd(
+            sourceBranch.session(), sourceBranch.threadId(), sourceBranch.head(), false);
+    String commit = "a".repeat(40);
+    jdbc.sql(
+            "update chat_space_session set workspace_mode = 'MANAGED', cwd = null where session_id = :session")
+        .param("session", sourceBranch.session())
+        .update();
+    ChatSpaceSessionCreation.insertManagedThreadWorkspace(
+        jdbc, sourceBranch.session(), sourceBranch.threadId(), CWD, commit);
+    HostStamp stamp = new HostStamp(new EnvironmentId(env), UUID.randomUUID());
+    var hosts = mock(EnvironmentHostQueries.class);
+    when(hosts.ready(stamp.environmentId())).thenReturn(Optional.of(stamp));
+    var workspace = mock(HostWorkspace.class);
+    when(workspace.available(stamp)).thenReturn(true);
+    when(workspace.fork(any(), eq(commit)))
+        .thenAnswer(
+            inv -> {
+              assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
+              HostWorkspace.Target target = inv.getArgument(0);
+              assertEquals(sourceBranch.session(), target.sessionId());
+              assertNotEquals(sourceBranch.threadId(), target.threadId());
+              return new HostWorkspace.Checkout("/managed/" + target.threadId(), commit);
+            });
+    var versions = mock(WorkspaceVersions.class);
+    when(versions.findCommit(sourceBranch.session(), cut)).thenReturn(Optional.of(commit));
+    var preparation = mock(TurnPreparation.class);
+    when(preparation.select(any(), any(), any(), any(), any(), any()))
+        .thenAnswer(
+            inv ->
+                new TurnPreparation.Selection(
+                    inv.getArgument(0),
+                    inv.getArgument(1),
+                    inv.getArgument(2),
+                    inv.getArgument(3),
+                    inv.getArgument(4),
+                    inv.getArgument(5),
+                    null,
+                    null));
+    when(preparation.freeze(any(), any())).thenReturn("{}");
+    var acceptance = mock(HarnessCommandAcceptanceOrchestrator.class);
+    when(acceptance.createExecutionBranch(any(), any(), any(), any(), any(), any(), any(), any()))
+        .thenAnswer(
+            inv ->
+                harnessRuntime()
+                    .createExecutionBranch(
+                        inv.getArgument(0),
+                        inv.getArgument(1),
+                        inv.getArgument(2),
+                        inv.getArgument(3),
+                        inv.getArgument(4),
+                        inv.getArgument(5),
+                        AcceptancePreflight.IDENTITY,
+                        inv.getArgument(7)));
+    var creation =
+        realSessionCreation(
+            mock(SessionCwdProbe.class), hosts, workspace, versions, preparation, acceptance);
+    var op = new ExecutionThreadBranchOperation(buildService(creation), JSON);
     UUID key = UUID.randomUUID();
     List<String> args =
         List.of(
@@ -512,35 +584,41 @@ class ChatSpaceDelegationPostgresIntegrationTest {
             "--message",
             "branch msg",
             "--at",
-            sourceBranch.head().toString());
+            cut.toString());
     for (String forbiddenValue : List.of("false", "true")) {
       assertEquals(
           ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
-          branch
-              .execute(
+          op.execute(
                   s.execution(), concatList(args, List.of("--use-current-files", forbiddenValue)))
               .getErrorCode());
     }
     assertEquals(0, ledger.listBySourceControl(s.control()).size());
-    var first = branch.execute(s.execution(), args);
+    var first = op.execute(s.execution(), args);
     assertSuccess(first);
-    Long expectedThread =
-        Long.valueOf(JSON.readTree(first.getResultJson()).path("threadId").asString());
+    var body = JSON.readTree(first.getResultJson());
+    var receipt =
+        harnessRuntime()
+            .findTurnReceipt(Long.valueOf(body.path("threadId").asString()), key)
+            .orElseThrow();
+    assertEquals(sourceBranch.session().toString(), body.path("sessionId").asString());
+    assertEquals(receipt.commandSequence(), body.path("commandSequence").asLong());
+    assertEquals(receipt.controlId().toString(), body.path("controlId").asString());
 
-    List<ChatSpaceDelegationLedger.Entry> rows = ledger.listBySourceControl(s.control());
-    assertEquals(1, rows.size());
-    assertEquals(expectedThread, rows.getFirst().targetThreadId());
-    assertTrue(rows.getFirst().startsControl());
-
-    var replay = branch.execute(s.execution(), args);
+    var replay = op.execute(s.execution(), args);
     assertSuccess(replay);
     assertEquals(first.getResultJson(), replay.getResultJson());
-    assertEquals(1, ledger.listBySourceControl(s.control()).size());
-    ArgumentCaptor<ChatSpaceBranchCreateDTO> dtoCaptor =
-        ArgumentCaptor.forClass(ChatSpaceBranchCreateDTO.class);
-    verify(sessionCreation, times(1))
-        .branch(any(), any(), any(), any(), dtoCaptor.capture(), any(), any());
-    assertFalse(dtoCaptor.getValue().useCurrentFiles());
+    jdbc.sql("delete from chat_space_environment where space_id = ? and environment_id = ?")
+        .params(s.space(), env)
+        .update();
+    assertForbidden(op.execute(s.execution(), args));
+    var target = ArgumentCaptor.forClass(HostWorkspace.Target.class);
+    verify(workspace).fork(target.capture(), eq(commit));
+    assertEquals(receipt.threadId(), target.getValue().threadId());
+    List<ChatSpaceDelegationLedger.Entry> rows = ledger.listBySourceControl(s.control());
+    assertEquals(1, rows.size());
+    assertEquals(receipt.threadId(), rows.getFirst().targetThreadId());
+    assertEquals(receipt.controlId(), rows.getFirst().targetControlId());
+    assertTrue(rows.getFirst().startsControl());
   }
 
   @Test
@@ -622,15 +700,12 @@ class ChatSpaceDelegationPostgresIntegrationTest {
       targets.add(targetRoot(s.space(), s.actor(), s.env()));
     }
     List<ExecutionResult> results =
-        raceFour(
+        raceDispatches(
             targets.stream()
                 .map(
                     t ->
                         (Callable<ExecutionResult>)
-                            () -> {
-                              awaitBarrier();
-                              return send.execute(s.execution(), sendArgs(s, t.threadId()));
-                            })
+                            () -> send.execute(s.execution(), sendArgs(s, t.threadId())))
                 .toList());
     long ok =
         results.stream()
@@ -638,13 +713,19 @@ class ChatSpaceDelegationPostgresIntegrationTest {
             .count();
     assertEquals(1, ok, results.toString());
     assertEquals(4, ledger.listBySourceControl(s.control()).size());
+    var another = targetRoot(s.space(), s.actor(), s.env());
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_FAILED,
+        send.execute(s.execution(), sendArgs(s, another.threadId())).getErrorCode());
+    verify(turnSubmissions, times(4)).submit(any(), any(), any(), any());
 
     // Total: 7 rows for source control C1, 4 concurrent admissions compete for the 8th slot.
     Source s2 = source(true);
     for (int i = 0; i < 7; i++) {
       RootFixture idle = targetRoot(s2.space(), s2.actor(), s2.env());
       Long completedControl = nextId();
-      insertCommandInternal(idle.threadId(), 1, UUID.randomUUID(), completedControl, s2.actor());
+      UUID key = UUID.randomUUID();
+      insertCommandInternal(idle.threadId(), 1, key, completedControl, s2.actor());
       jdbc.sql(
               "update harness_thread_command set cancelled_at = now(), stop_request_id = :stop where thread_id = :t")
           .param("stop", UUID.randomUUID())
@@ -653,7 +734,7 @@ class ChatSpaceDelegationPostgresIntegrationTest {
       ledger.insert(
           new ChatSpaceDelegationLedger.Entry(
               s2.control(),
-              UUID.randomUUID(),
+              key,
               "b".repeat(64),
               s2.thread(),
               s2.actor(),
@@ -667,29 +748,24 @@ class ChatSpaceDelegationPostgresIntegrationTest {
     for (int i = 0; i < 4; i++) {
       targets2.add(targetRoot(s2.space(), s2.actor(), s2.env()));
     }
-    CyclicBarrier raceBarrierHolder = raceBarrier;
-    raceBarrier = new CyclicBarrier(4);
-    try {
-      List<ExecutionResult> totalResults =
-          raceFourWithoutReset(
-              targets2.stream()
-                  .map(
-                      t ->
-                          (Callable<ExecutionResult>)
-                              () -> {
-                                raceBarrier.await(10, TimeUnit.SECONDS);
-                                return send.execute(s2.execution(), sendArgs(s2, t.threadId()));
-                              })
-                  .toList());
-      long okTotal =
-          totalResults.stream()
-              .filter(r -> r.getErrorCode() == ExecutionErrorCode.EXECUTION_ERROR_CODE_UNSPECIFIED)
-              .count();
-      assertEquals(1, okTotal, totalResults.toString());
-    } finally {
-      raceBarrier = raceBarrierHolder;
-    }
+    List<ExecutionResult> totalResults =
+        raceDispatches(
+            targets2.stream()
+                .map(
+                    t ->
+                        (Callable<ExecutionResult>)
+                            () -> send.execute(s2.execution(), sendArgs(s2, t.threadId())))
+                .toList());
+    long okTotal =
+        totalResults.stream()
+            .filter(r -> r.getErrorCode() == ExecutionErrorCode.EXECUTION_ERROR_CODE_UNSPECIFIED)
+            .count();
+    assertEquals(1, okTotal, totalResults.toString());
     assertEquals(8, ledger.listBySourceControl(s2.control()).size());
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_FAILED,
+        branch.execute(s2.execution(), branchArgs(s2, s2.thread(), s2.head())).getErrorCode());
+    verifyNoInteractions(sessionCreation);
 
     // A new control on the SAME source Thread has a fresh quota (not permanently capped by Thread).
     Long newControl = switchOpenTurnControl(s2.thread(), s2.thread());
@@ -713,14 +789,18 @@ class ChatSpaceDelegationPostgresIntegrationTest {
     Source s = source(true);
     RootFixture target = targetRoot(s.space(), s.actor(), s.env());
     AtomicBoolean active = new AtomicBoolean(true);
+    doAnswer(
+            inv -> {
+              assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
+              active.set(false);
+              return invokeDefaultSend(inv);
+            })
+        .when(turnSubmissions)
+        .submit(any(), any(), any(), any());
     assertForbidden(
         send.execute(
-            s.execution(),
-            sendArgs(s, target.threadId()),
-            "op",
-            nextId(),
-            null,
-            () -> active.getAndSet(false)));
+            s.execution(), sendArgs(s, target.threadId()), "op", nextId(), null, active::get));
+    verify(turnSubmissions).submit(any(), any(), any(), any());
     assertEquals(0, commandCount(target.threadId()));
     assertTrue(ledger.listBySourceControl(s.control()).isEmpty());
   }
@@ -730,12 +810,8 @@ class ChatSpaceDelegationPostgresIntegrationTest {
     Source source = source(true);
     RootFixture target = targetRoot(source.space(), source.actor(), source.env());
     List<String> args = sendArgs(source, target.threadId());
-    Callable<ExecutionResult> submit =
-        () -> {
-          awaitBarrier();
-          return send.execute(source.execution(), args);
-        };
-    var results = raceFour(List.of(submit, submit, submit, submit));
+    Callable<ExecutionResult> submit = () -> send.execute(source.execution(), args);
+    var results = raceDispatches(List.of(submit, submit, submit, submit));
     for (var result : results) {
       assertSuccess(result);
       assertEquals(results.getFirst().getResultJson(), result.getResultJson());
@@ -744,10 +820,17 @@ class ChatSpaceDelegationPostgresIntegrationTest {
     assertEquals(1, ledger.listBySourceControl(source.control()).size());
   }
 
-  private CyclicBarrier raceBarrier;
-
-  private List<ExecutionResult> raceFourWithoutReset(List<Callable<ExecutionResult>> calls)
+  private List<ExecutionResult> raceDispatches(List<Callable<ExecutionResult>> calls)
       throws Exception {
+    // Force every contender past preflight before any can enter the admission transaction.
+    var barrier = new CyclicBarrier(calls.size());
+    doAnswer(
+            inv -> {
+              barrier.await(10, TimeUnit.SECONDS);
+              return invokeDefaultSend(inv);
+            })
+        .when(turnSubmissions)
+        .submit(any(), any(), any(), any());
     ExecutorService pool = Executors.newFixedThreadPool(calls.size());
     try {
       List<CompletableFuture<ExecutionResult>> futures = new ArrayList<>();
@@ -770,38 +853,8 @@ class ChatSpaceDelegationPostgresIntegrationTest {
       return out;
     } finally {
       pool.shutdownNow();
+      installDefaultSendStub();
     }
-  }
-
-  private List<ExecutionResult> raceFour(List<Callable<ExecutionResult>> calls) throws Exception {
-    raceBarrier = new CyclicBarrier(calls.size());
-    ExecutorService pool = Executors.newFixedThreadPool(calls.size());
-    try {
-      List<CompletableFuture<ExecutionResult>> futures = new ArrayList<>();
-      for (var call : calls) {
-        futures.add(
-            CompletableFuture.supplyAsync(
-                () -> {
-                  try {
-                    return call.call();
-                  } catch (Exception e) {
-                    throw new IllegalStateException(e);
-                  }
-                },
-                pool));
-      }
-      List<ExecutionResult> out = new ArrayList<>();
-      for (var f : futures) {
-        out.add(f.get(15, TimeUnit.SECONDS));
-      }
-      return out;
-    } finally {
-      pool.shutdownNow();
-    }
-  }
-
-  private void awaitBarrier() throws Exception {
-    raceBarrier.await(10, TimeUnit.SECONDS);
   }
 
   private Long switchOpenTurnControl(Long thread, Long ownerThread) {
@@ -869,6 +922,7 @@ class ChatSpaceDelegationPostgresIntegrationTest {
     assertForbidden(
         send.execute(
             delegatedControlExecution, sendArgsFor(delegatedControlExecution, victim.threadId())));
+    verifyNoInteractions(turnSubmissions);
     assertEquals(1, ledger.listBySourceControl(s.control()).size());
 
     // New user execution on the SAME Thread T has a new source control id -> delegation eligibility
@@ -1098,10 +1152,11 @@ class ChatSpaceDelegationPostgresIntegrationTest {
             agents,
             observing,
             ledger,
-            jdbc,
             transactionManager,
             harnessRuntime(),
-            mock(ChatSpaceForks.class));
+            mock(ChatSpaceForks.class),
+            new HarnessTurnAuthorization(
+                placements, relations, access, new ChatSpaceThreadWorkspaces(jdbc, placements)));
     ExecutionThreadWaitOperation op = new ExecutionThreadWaitOperation(svc, JSON);
 
     List<String> args =
@@ -1334,16 +1389,19 @@ class ChatSpaceDelegationPostgresIntegrationTest {
   @Test
   void multilineRequestHashBoundariesAndStrictTimeoutRejectAmbiguityOrClamp() {
     Source s = source(true);
+    RootFixture other =
+        seedRootFixture(s.space(), s.actor(), s.env(), s.agent(), s.actor(), true, List.of());
+    Long cut = appendContinuationEnd(other.session(), other.threadId(), other.head(), false);
     UUID key = UUID.randomUUID();
     List<String> first =
         List.of(
-            s.thread().toString(),
+            other.threadId().toString(),
             "--key",
             key.toString(),
             "--name",
             "Hash",
             "--at",
-            s.head().toString(),
+            cut.toString(),
             "--message",
             "extra\nbody");
     List<String> different = new ArrayList<>(first);
@@ -1354,7 +1412,8 @@ class ChatSpaceDelegationPostgresIntegrationTest {
         ExecutionErrorCode.EXECUTION_FAILED,
         branch.execute(s.execution(), different).getErrorCode());
     assertEquals(1, ledger.listBySourceControl(s.control()).size());
-    verify(sessionCreation, times(1)).branch(any(), any(), any(), any(), any(), any(), any());
+    verify(sessionCreation, times(1))
+        .branch(any(), any(), any(), any(), any(), any(), any(), any());
     UUID sendKey = UUID.randomUUID();
 
     RootFixture target = targetRoot(s.space(), s.actor(), s.env());
@@ -1574,10 +1633,11 @@ class ChatSpaceDelegationPostgresIntegrationTest {
             agents,
             placements,
             ledger,
-            jdbc,
             transactionManager,
             harnessRuntime(),
-            mock(ChatSpaceForks.class));
+            mock(ChatSpaceForks.class),
+            new HarnessTurnAuthorization(
+                placements, relations, access, new ChatSpaceThreadWorkspaces(jdbc, placements)));
     ExecutionThreadSendOperation sendOp = new ExecutionThreadSendOperation(svc, JSON);
     UUID key = UUID.randomUUID();
     List<String> appendArgs =
@@ -1631,45 +1691,19 @@ class ChatSpaceDelegationPostgresIntegrationTest {
       Long targetAgent = agent(s.actor(), s.env(), false);
       UUID key = UUID.randomUUID();
 
-      ChatSpaceService spaces =
-          new ChatSpaceService(
-              jdbc,
-              new StudioUserLock(jdbc),
-              relations,
-              access,
-              mock(ChatSpaceRevocations.class),
-              mock(NotificationBus.class),
-              ChatSpaceTestIds::nextId);
       SessionCwdProbe probe = mock(SessionCwdProbe.class);
       HostStamp stamp = new HostStamp(new EnvironmentId(s.env()), UUID.randomUUID());
-
-      ThreadWorkspaces workspaces = new ChatSpaceThreadWorkspaces(jdbc, placements);
-      HarnessTurnAuthorization authorization =
-          new HarnessTurnAuthorization(placements, relations, access, workspaces);
-      AgentRuntimeReader agentRuntimes = mock(AgentRuntimeReader.class);
-      when(agentRuntimes.resolve(eq(targetAgent), isNull()))
-          .thenAnswer(inv -> runtimeAgent(targetAgent));
-      TurnPreparation preparation = mock(TurnPreparation.class);
       when(probe.probe(eq(new EnvironmentId(s.env())), any()))
           .thenAnswer(
               inv -> {
+                assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
                 if (revoke) {
-                  try (Connection c =
-                          DriverManager.getConnection(
-                              POSTGRES.getJdbcUrl(),
-                              POSTGRES.getUsername(),
-                              POSTGRES.getPassword());
-                      Statement st = c.createStatement()) {
-                    st.executeUpdate(
-                        "update agent set allow_delegation = false where id = '" + s.agent() + "'");
-                  } catch (SQLException e) {
-                    throw new IllegalStateException(e);
-                  }
+                  jdbc.sql("update agent set allow_delegation = false where id = :agent")
+                      .param("agent", s.agent())
+                      .update();
                 }
                 return stamp;
               });
-
-      ModelImageCountLimitResolver limits = mock(ModelImageCountLimitResolver.class);
       HarnessCommandAcceptanceOrchestrator acceptance =
           mock(HarnessCommandAcceptanceOrchestrator.class);
 
@@ -1685,38 +1719,14 @@ class ChatSpaceDelegationPostgresIntegrationTest {
           .createSession(any(), any(), any(), any(), isNull(), any(), isNull(), eq(s.space()));
 
       ChatSpaceSessionCreation realCreation =
-          new ChatSpaceSessionCreation(
-              spaces,
+          realSessionCreation(
               probe,
-              access,
-              authorization,
-              agentRuntimes,
-              preparation,
-              acceptance,
-              harnessRuntime(),
-              limits,
-              jdbc,
-              transactionManager,
               mock(EnvironmentHostQueries.class),
-              provider(mock(HostWorkspace.class)),
+              mock(HostWorkspace.class),
               mock(WorkspaceVersions.class),
-              workspaces,
-              new ThreadOperationAdmission(jdbc, new ChatSpaceThreadOperations(jdbc)),
-              new ChatSpaceCreations(jdbc, transactionManager, ChatSpaceTestIds::nextId));
-      ChatSpaceDelegationService svc =
-          new ChatSpaceDelegationService(
-              realCreation,
-              provider(turnSubmissions),
-              provider(threadService),
-              relations,
-              access,
-              agents,
-              placements,
-              ledger,
-              jdbc,
-              transactionManager,
-              harnessRuntime(),
-              mock(ChatSpaceForks.class));
+              mock(TurnPreparation.class),
+              acceptance);
+      ChatSpaceDelegationService svc = buildService(realCreation);
       var result =
           new ExecutionSessionCreateOperation(svc, JSON)
               .execute(
@@ -1733,7 +1743,18 @@ class ChatSpaceDelegationPostgresIntegrationTest {
                       "--workspace-mode",
                       "EXISTING",
                       "--cwd",
-                      "/real/dir"));
+                      "/real/dir"),
+                  "op",
+                  nextId(),
+                  null,
+                  // Like HarnessExecutionLookup, the handle check must be able to open a Harness
+                  // snapshot.
+                  () ->
+                      harnessRuntime()
+                              .getThreadStatuses(List.of(s.thread()))
+                              .getFirst()
+                              .runtimeStatus()
+                          == ThreadRuntimeStatus.RUNNING);
       if (revoke) {
         assertForbidden(result);
         assertEquals(0, ledger.listBySourceControl(s.control()).size());
@@ -1761,6 +1782,46 @@ class ChatSpaceDelegationPostgresIntegrationTest {
         assertEquals(1L, ownPlaced);
       }
     }
+  }
+
+  private ChatSpaceSessionCreation realSessionCreation(
+      SessionCwdProbe probe,
+      EnvironmentHostQueries hosts,
+      HostWorkspace workspace,
+      WorkspaceVersions versions,
+      TurnPreparation preparation,
+      HarnessCommandAcceptanceOrchestrator acceptance) {
+    var spaces =
+        new ChatSpaceService(
+            jdbc,
+            new StudioUserLock(jdbc),
+            relations,
+            access,
+            mock(ChatSpaceRevocations.class),
+            mock(NotificationBus.class),
+            ChatSpaceTestIds::nextId);
+    var workspaces = new ChatSpaceThreadWorkspaces(jdbc, placements);
+    var agentRuntimes = mock(AgentRuntimeReader.class);
+    when(agentRuntimes.resolve(any(), isNull()))
+        .thenAnswer(inv -> runtimeAgent(inv.getArgument(0)));
+    return new ChatSpaceSessionCreation(
+        spaces,
+        probe,
+        access,
+        new HarnessTurnAuthorization(placements, relations, access, workspaces),
+        agentRuntimes,
+        preparation,
+        acceptance,
+        harnessRuntime(),
+        mock(ModelImageCountLimitResolver.class),
+        jdbc,
+        transactionManager,
+        hosts,
+        provider(workspace),
+        versions,
+        workspaces,
+        new ThreadOperationAdmission(jdbc, new ChatSpaceThreadOperations(jdbc)),
+        new ChatSpaceCreations(jdbc, transactionManager, ChatSpaceTestIds::nextId));
   }
 
   private static HarnessRuntime harnessRuntime() {
@@ -1794,10 +1855,11 @@ class ChatSpaceDelegationPostgresIntegrationTest {
         agents,
         placements,
         ledger,
-        jdbc,
         transactionManager,
         harnessRuntime(),
-        mock(ChatSpaceForks.class));
+        mock(ChatSpaceForks.class),
+        new HarnessTurnAuthorization(
+            placements, relations, access, new ChatSpaceThreadWorkspaces(jdbc, placements)));
   }
 
   private void installDefaultSessionCreationStubs(ChatSpaceSessionCreation creation) {
@@ -1825,7 +1887,6 @@ class ChatSpaceDelegationPostgresIntegrationTest {
                         if (placements.threadControlRow(tid).isEmpty()) {
                           seedRootFixtureWithIds(sid, tid, space, actor, dto.environmentId());
                         }
-                        inv.<Consumer<Long>>getArgument(5).accept(tid);
                         requests.put(key, dto);
                         var receipt = new ChatSpaceSessionCreatedDTO(sid, tid);
                         receipts.put(key, receipt);
@@ -1838,32 +1899,50 @@ class ChatSpaceDelegationPostgresIntegrationTest {
             inv -> {
               Long actor = inv.getArgument(0);
               Long space = inv.getArgument(1);
-
+              Long source = inv.getArgument(2);
               UUID key = inv.getArgument(3);
+              ChatSpaceBranchCreateDTO request = inv.getArgument(4);
               Long tid = nextId();
-
-              Long branchSession = nextId();
-              Long env =
-                  jdbc.sql(
-                          "select environment_id from chat_space_session where space_id = :s limit 1")
-                      .param("s", space)
-                      .query(Long.class)
-                      .single();
+              Long session = placements.threadControlRow(source).orElseThrow().sessionId();
+              var placement = relations.placement(session).orElseThrow();
+              inv.<Consumer<Long>>getArgument(5).accept(tid);
               return Objects.requireNonNull(
                   admissionTx.execute(
                       st -> {
-                        inv.<Consumer<Long>>getArgument(5).accept(tid);
-                        if (placements.threadControlRow(tid).isEmpty()) {
-                          seedRootFixtureWithIds(branchSession, tid, space, actor, env);
-                        }
-                        Long control = nextId();
-                        insertCommandInternal(tid, nextSeq(tid), key, control, actor);
                         inv.<Consumer<Long>>getArgument(6).accept(tid);
-                        return new TurnReceipt(branchSession, tid, 1L, control);
+                        var opening =
+                            new OpeningTurn(
+                                actor,
+                                key,
+                                null,
+                                new AgentMessage(
+                                    AgentMessageRole.USER,
+                                    HarnessRuntimeRequestMapper.toUserMessageContents(
+                                        request.contents())),
+                                new TurnIdentity.AgentRef(request.agentId(), actor, "builtin"),
+                                new TurnIdentity.Placement(
+                                    placement.environmentId(),
+                                    envOwnerOf(placement.environmentId()),
+                                    placement.cwd()),
+                                space,
+                                null);
+                        var receipt =
+                            harnessRuntime()
+                                .createExecutionBranch(
+                                    source,
+                                    request.expectedHeadEntryId(),
+                                    request.turnEndEntryId(),
+                                    tid,
+                                    request.title(),
+                                    opening,
+                                    AcceptancePreflight.IDENTITY,
+                                    null);
+                        inv.<Consumer<Long>>getArgument(7).accept(tid);
+                        return receipt;
                       }));
             })
         .when(creation)
-        .branch(any(), any(), any(), any(), any(), any(), any());
+        .branch(any(), any(), any(), any(), any(), any(), any(), any());
   }
 
   private void installDefaultSendStub() {

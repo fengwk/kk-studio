@@ -3,8 +3,10 @@ package fun.fengwk.kkstudio.chatspace;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
@@ -57,6 +59,14 @@ public class ChatSpaceCreations {
     this.ids = ids;
     this.transactions = new TransactionTemplate(transactionManager);
     transactions.setPropagationBehavior(TransactionDefinition.PROPAGATION_MANDATORY);
+  }
+
+  static void requireOutsideTransaction() {
+    // Even an empty Spring transaction synchronization scope prevents host workspace I/O.
+    if (TransactionSynchronizationManager.isSynchronizationActive()) {
+      throw new IllegalTransactionStateException(
+          "Creation requires a committed reservation before host preparation");
+    }
   }
 
   /** Only the insert winner gets a preparation token. An expired lease is not proof of failure. */
@@ -200,6 +210,23 @@ public class ChatSpaceCreations {
         .orElse(null);
   }
 
+  /** Advisory check before host I/O; acceptance still fences the lease in its write transaction. */
+  void requireOwned(Reservation reservation) {
+    if (!jdbc.sql(
+            """
+        select exists(select 1 from chat_space_creation
+        where thread_id=:thread and session_id=:session and state='PREPARING'
+          and owner_token=:owner and lease_until > clock_timestamp())
+        """)
+        .param("thread", reservation.threadId())
+        .param("session", reservation.sessionId())
+        .param("owner", reservation.ownerToken())
+        .query(Boolean.class)
+        .single()) {
+      throw leaseLost();
+    }
+  }
+
   public void markAccepted(Reservation reservation) {
     transition(reservation, State.ACCEPTED);
   }
@@ -244,10 +271,14 @@ public class ChatSpaceCreations {
                   .param("owner", reservation.ownerToken())
                   .update();
           if (updated != 1) {
-            throw DomainException.conflict(
-                "CREATION_LEASE_LOST", "Creation reservation is no longer owned");
+            throw leaseLost();
           }
         });
+  }
+
+  private static DomainException leaseLost() {
+    return DomainException.conflict(
+        "CREATION_LEASE_LOST", "Creation reservation is no longer owned");
   }
 
   private static void requirePositive(Long value, String name) {
