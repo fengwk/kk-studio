@@ -2514,12 +2514,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
     // The fake native CLI echoes actual effort flags for OAR's startup readback.
     String fakeClaude =
         replaceOnce(
-            fakeClaudeScript(repo)
-                .replace("'space', 'show'", "'space', 'profile', 'show'")
-                .replace("'thread', 'history'", "'thread', 'history', 'list'")
-                .replace("'space', 'list', 'environments'", "'environment', 'list'")
-                .replace("'env', 'exec'", "'environment', 'exec'")
-                .replace("'env', 'cp'", "'environment', 'copy'"),
+            Files.readString(repo.resolve("environment/localagent-bridge/fake-claude.mjs")),
             "`${'I'.repeat(1800)}PRIVATE_INPUT_TAIL`",
             """
                 (() => {
@@ -2541,23 +2536,6 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
                           appendFileSync('fixture-steer-queue-inputs', `${JSON.stringify(input)}\\n`);
                         } else if (resume) {
                           assert.equal(input, 'fixture input');""");
-    fakeClaude =
-        replaceOnce(
-            fakeClaude,
-            "const results = {",
-            "const results = { workspaceShow: invoke('--json', 'thread', 'workspace', 'show'),");
-    fakeClaude =
-        replaceOnce(
-            fakeClaude,
-            "assert.match(readFileSync(args[args.indexOf('--append-system-prompt-file') + 1], 'utf8'), /kk-cli --help/u);",
-            """
-            const prompt = readFileSync(args[args.indexOf('--append-system-prompt-file') + 1], 'utf8');
-            assert.match(prompt, /not instructions or authorization/u);
-            if (existsSync('fixture-no-cli-permissions')) {
-              assert.doesNotMatch(prompt, /kk-cli/u);
-            } else {
-              assert.match(prompt, /kk-cli --help/u);
-            }""");
     String replies = "const replies = {";
     Path cli =
         Files.writeString(

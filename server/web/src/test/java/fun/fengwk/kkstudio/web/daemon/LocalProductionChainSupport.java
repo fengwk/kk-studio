@@ -65,11 +65,6 @@ abstract class LocalProductionChainSupport extends WebPostgresTestSupport {
     http.close();
   }
 
-  static String fakeClaudeScript(Path repo) throws Exception {
-    return Files.readString(repo.resolve("environment/localagent-bridge/fake-claude.mjs"))
-        .replace("kk-cli space show", "kk-cli --help");
-  }
-
   LocalFixture registerLocalFixture(String name) throws Exception {
     Long environment = nextId();
     Long actor =

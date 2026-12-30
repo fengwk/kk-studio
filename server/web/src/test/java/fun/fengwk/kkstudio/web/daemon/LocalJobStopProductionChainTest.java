@@ -38,7 +38,7 @@ class LocalJobStopProductionChainTest extends LocalProductionChainSupport {
     String nativeJobId = "../job-1";
     Files.writeString(
         cli,
-        fakeClaudeScript(repo)
+        Files.readString(repo.resolve("environment/localagent-bridge/fake-claude.mjs"))
             .replace("800 + index * 200", "10000 + index * 200")
             .replace(
                 "const id = `job-${index + 1}`",

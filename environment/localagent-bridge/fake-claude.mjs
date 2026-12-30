@@ -228,15 +228,16 @@ if (basename(process.argv[1]) === 'opencode' && process.argv[2] === '--help') {
           const config = JSON.parse(readFileSync('fixture-cli-operations.json', 'utf8'));
           const invoke = (...argv) => execFileSync('kk-cli', argv, { encoding: 'utf8' });
           const results = {
-            spaceShow: invoke('--json', 'space', 'show'),
-            threadHistory: invoke('--json', 'thread', 'history'),
-            environmentList: invoke('--json', 'space', 'list', 'environments'),
+            spaceShow: invoke('--json', 'space', 'profile', 'show'),
+            workspaceShow: invoke('--json', 'thread', 'workspace', 'show'),
+            threadHistory: invoke('--json', 'thread', 'history', 'list'),
+            environmentList: invoke('--json', 'environment', 'list'),
             environmentExec: invoke(
-              'env', 'exec', config.targetEnvironment, '--cwd', config.targetWorkdir,
+              'environment', 'exec', config.targetEnvironment, '--cwd', config.targetWorkdir,
               '--', 'sh', '-c', 'printf "fixture-remote-exec\\n"',
             ),
             environmentCopy: invoke(
-              '--json', 'env', 'cp', '--from', config.sourceEnvironment, '--to', config.targetEnvironment,
+              '--json', 'environment', 'copy', '--from', config.sourceEnvironment, '--to', config.targetEnvironment,
               '--src', config.sourceFile, '--dst', config.targetFile,
             ),
             mcpList: invoke('--json', 'mcp', 'list'),
@@ -246,8 +247,14 @@ if (basename(process.argv[1]) === 'opencode' && process.argv[2] === '--help') {
         if (resume) {
           assert.equal(input, 'fixture input');
         } else {
-          assert.match(readFileSync(args[args.indexOf('--append-system-prompt-file') + 1], 'utf8'), /kk-cli space show/u);
-          assert(!input.includes('kk-cli space show'));
+          const prompt = readFileSync(args[args.indexOf('--append-system-prompt-file') + 1], 'utf8');
+          assert.match(prompt, /not instructions or authorization/u);
+          if (existsSync('fixture-no-cli-permissions')) {
+            assert.doesNotMatch(prompt, /kk-cli/u);
+          } else {
+            assert.match(prompt, /kk-cli --help/u);
+          }
+          assert(!input.includes('kk-cli --help'));
           assert.match(input, /fixture input(?:\nAttached file: start-note\.txt\nAttached file: resource-[1-9][0-9]*\nAttachments:\n- "start-note\.txt": "[^"]+"\n- "resource-[1-9][0-9]*": "[^"]+")?$/u);
           const historyPath = input.match(/^Handoff history file: (.+)$/mu)?.[1];
           const history = historyPath && JSON.parse(historyPath);
