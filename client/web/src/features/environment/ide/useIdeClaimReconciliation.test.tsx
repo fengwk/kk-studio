@@ -169,6 +169,40 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
     expect(openIdeViewMock).not.toHaveBeenCalled()
   })
 
+  it('does not resume the second restored pane when environment readiness overlaps queued creates', async () => {
+    const second = 'c1000000-0000-4000-8000-000000000002'
+    const { result, harness } = setupHook()
+    act(() => { autoAckSocket(harness) })
+    openIdeViewMock.mockImplementation(async (envId, viewId, body) => viewDto(envId, viewId, body))
+
+    await act(async () => {
+      result.current.ensureView(ENV, VIEW, {})
+      result.current.ensureView(ENV, second, {})
+      expect(result.current.viewsRef.current[second]?.status).toBe('waiting-ready')
+      result.current.reconcileEnvironments(new Set([ENV]))
+    })
+
+    expect(openIdeViewMock.mock.calls.map(([, id, body]) => [id, body.action])).toEqual([
+      [VIEW, 'create'], [second, 'create'],
+    ])
+    expect(result.current.views[second]?.status).toBe('ready')
+  })
+
+  it('creates a mounted pane still waiting when its environment becomes ready', async () => {
+    const environments = makeEnvMap()
+    environments.clear()
+    const { result, harness } = setupHook(undefined, { getEnvironmentMap: () => environments })
+    act(() => { autoAckSocket(harness) })
+    openIdeViewMock.mockImplementation(async (envId, viewId, body) => viewDto(envId, viewId, body))
+    act(() => result.current.ensureView(ENV, VIEW, {}))
+    expect(openIdeViewMock).not.toHaveBeenCalled()
+
+    environments.set(ENV, { status: 'READY' })
+    await act(async () => result.current.reconcileEnvironments(new Set([ENV])))
+    expect(openIdeViewMock).toHaveBeenCalledExactlyOnceWith(ENV, VIEW, expect.objectContaining({ action: 'create' }))
+    expect(result.current.views[VIEW]?.status).toBe('ready')
+  })
+
   it('waits after VIEW_IN_USE and automatically retries with a fresh resume claim', async () => {
     vi.useFakeTimers()
     const storage = new MemoryStorage()

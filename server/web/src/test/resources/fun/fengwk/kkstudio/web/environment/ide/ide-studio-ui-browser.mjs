@@ -348,6 +348,16 @@ async function observe(context, config, lines) {
       inspectPalette()
     }, { once: true })
   }, { studioOrigin: baseUrl, ideOrigin })
+  // Drop only the real Studio events transport, not the iframe data connections.
+  await page.addInitScript(() => {
+    if (window !== window.top) return
+    window.WebSocket = class extends WebSocket {
+      constructor(...args) {
+        super(...args)
+        if (new URL(this.url).pathname === '/ws/client') window.disconnectStudio = () => this.close()
+      }
+    }
+  })
   const intents = []
   const acks = []
   const puts = []
@@ -521,11 +531,13 @@ async function observe(context, config, lines) {
     pickerOpen: await page.getByRole('dialog', { name: 'Open in pane' }).count() > 0,
   })
 
-  async function nextTiming(expectedViewId) {
+  async function nextTiming(expectedViewId, paneId) {
     recordTrace('workbench-timing-wait-started', { expectedViewId: expectedViewId ?? null })
     const message = await page.waitForEvent('console', {
       predicate: async msg => msg.type() === 'info' && msg.text().startsWith('[ide-timing] ')
-        && (expectedViewId == null || (await msg.args()[1].jsonValue()).viewId === expectedViewId),
+        && (expectedViewId == null || (await msg.args()[1].jsonValue()).viewId === expectedViewId)
+        && (paneId == null || (await msg.args()[1].jsonValue()).viewId
+          === (await paneState()).find(pane => pane.paneId === paneId)?.viewId),
       timeout: 60_000,
     })
     const result = await message.args()[1].jsonValue()
@@ -569,36 +581,26 @@ async function observe(context, config, lines) {
     await iframe.contentFrame().locator('.monaco-workbench').waitFor({ state: 'visible' })
 
     const attempts = puts.slice(putStart).filter(put => put.viewId === viewId)
-    check(afterReload ? attempts.length >= 1 : attempts.length === 1, 'UnexpectedNumberOfViewPuts')
-    check(sockets.length === (afterReload ? 2 : 1), 'UnexpectedNumberOfEventsSockets')
+    check(attempts.length === 1, 'UnexpectedNumberOfViewPuts')
+    check(sockets.length === (afterReload ? 3 : action === 'resume' ? 2 : 1), 'UnexpectedNumberOfEventsSockets')
     const socket = sockets.at(-1)
-    const seenClaims = new Set()
-    let binding
-    for (const [index, { request, order: putOrder }] of attempts.entries()) {
-      check(new URL(request.url()).pathname === `/api/ide/environments/${environmentId}/views/${viewId}`, 'UnexpectedPutTarget')
-      const body = request.postDataJSON()
-      check(uuid(body.claimId) && body.action === action && body.spaceId === workspaceId
-        && body.connectionId === connections.get(socket) && !seenClaims.has(body.claimId), 'PutMismatch')
-      seenClaims.add(body.claimId)
-      if (action === 'resume') {
-        check(body.expectedBindingEpoch === previous.bindingEpoch
-          && body.expectedDaemonInstanceId === previous.daemonInstanceId
-          && body.browserSessionId === previous.browserSessionId, 'ResumeBindingMismatch')
-        check(viewGets.length === 0, 'UnexpectedViewPreReadGet')
-      }
-      verifyIntent(action, body.claimId, viewId, body, putOrder, socket)
-      const response = await request.response()
-      if (index < attempts.length - 1) {
-        // A real refresh can reach the owner before the old connection-end notification does.
-        check(afterReload && response?.status() === 409 && (await response.json()).reason === 'VIEW_IN_USE',
-          'UnexpectedReloadConflict')
-      } else {
-        check(body.claimId === claimId && response?.ok(), 'PutFailed')
-        binding = await response.json()
-        check(binding.environmentId === environmentId && binding.viewId === viewId && binding.claimId === claimId
-          && binding.bindingEpoch === bindingEpoch && binding.browserSessionId === body.browserSessionId, 'BindingMismatch')
-      }
+    const [{ request, order: putOrder }] = attempts
+    check(new URL(request.url()).pathname === `/api/ide/environments/${environmentId}/views/${viewId}`, 'UnexpectedPutTarget')
+    const body = request.postDataJSON()
+    check(body.claimId === claimId && body.action === action && !Object.hasOwn(body, 'spaceId')
+      && body.connectionId === connections.get(socket), 'PutMismatch')
+    if (action === 'resume') {
+      check(body.expectedBindingEpoch === previous.bindingEpoch
+        && body.expectedDaemonInstanceId === previous.daemonInstanceId
+        && body.browserSessionId === previous.browserSessionId, 'ResumeBindingMismatch')
     }
+    check(viewGets.length === 0, 'UnexpectedViewPreReadGet')
+    verifyIntent(action, claimId, viewId, body, putOrder, socket)
+    const response = await request.response()
+    check(response?.ok(), 'PutFailed')
+    const binding = await response.json()
+    check(binding.environmentId === environmentId && binding.viewId === viewId && binding.claimId === claimId
+      && binding.bindingEpoch === bindingEpoch && binding.browserSessionId === body.browserSessionId, 'BindingMismatch')
     if (previous) {
       check(binding.browserSessionId === previous.browserSessionId
         && binding.daemonInstanceId === previous.daemonInstanceId, 'ExpectedSameTabAndDaemon')
@@ -608,10 +610,10 @@ async function observe(context, config, lines) {
       viewId, claimId, bindingEpoch, browserSessionId: binding.browserSessionId,
       daemonInstanceId: binding.daemonInstanceId,
       metrics: {
-        view, action, bindingEpoch, intentCount: attempts.length, intentAckCount: attempts.length, putCount: attempts.length,
+        view, viewId, action, bindingEpoch, intentCount: attempts.length, intentAckCount: attempts.length, putCount: attempts.length,
         eventsSocketCount: sockets.length, documentLoadCount: documentLoads, viewGetCount: viewGets.length,
         ...lanContext,
-        ...(view === 'A' && action === 'create' ? coldNavigationEvidence : undefined),
+        ...(view === 'A' && !afterReload && action === 'create' ? coldNavigationEvidence : undefined),
         ...Object.fromEntries(durations.map(key => [key, result[key]])),
       },
     }
@@ -768,24 +770,27 @@ async function observe(context, config, lines) {
 
   at('switch-to-other-scope')
   await page.evaluate(() => { window.__studioSameDocumentMarker = 'same-doc-marker' })
-  await switchSpace('IDE benchmark', 'IDE other scope', otherWorkspaceId)
-  await environmentsTab.click()
-  // The Environment is available here too, but neither pane belongs to this space.
-  await open.waitFor({ state: 'visible' })
-  await Promise.all([first, second].map(binding => readyFrame(binding.viewId).waitFor({ state: 'hidden' })))
-  check(puts.length === 2 && viewCloses.length === 0, 'LeavingScopeMustNotBindOrCloseViews')
-
-  // Returning to the original space remounts both saved panes. Each uses a fresh resume claim.
-  at('restore-original-space')
-  const [firstResume, secondResume] = await Promise.all([
-    nextTiming(first.viewId), nextTiming(second.viewId),
-    switchSpace('IDE other scope', 'IDE benchmark', workspaceId),
-  ])
-  at('verify-restored-bindings')
-  const restoredFirst = await verifyBinding('A', 'resume', firstResume, 2, first)
-  const restoredSecond = await verifyBinding('B', 'resume', secondResume, 2, second)
-  await report(restoredFirst)
-  await report(restoredSecond)
+  const panes = [[originalPaneId, first], [intendedPaneId, second]]
+  for (const [, binding] of panes) {
+    await readyFrame(binding.viewId).contentFrame().locator('.monaco-workbench').evaluate(element => {
+      element.dataset.sameWorkbench = 'true'
+    })
+  }
+  for (const [from, to, id] of [
+    ['IDE benchmark', 'IDE other scope', otherWorkspaceId],
+    ['IDE other scope', 'IDE benchmark', workspaceId],
+  ]) {
+    await switchSpace(from, to, id)
+    await environmentsTab.click()
+    await open.waitFor({ state: 'visible' })
+    await recordPaneState(`switched-to-${id}`)
+    for (const [paneId, binding] of panes) {
+      const frame = page.locator(`section[data-pane-id="${paneId}"]`).locator(readyFrame(binding.viewId))
+      check(await frame.isVisible() && await frame.contentFrame().locator('.monaco-workbench[data-same-workbench]').isVisible(),
+        'SpaceSwitchMustPreserveWorkbench')
+    }
+    check(puts.length === 2 && viewCloses.length === 0, 'SpaceSwitchMustNotBindOrCloseViews')
+  }
 
   const activatePane = async viewId => {
     const pane = page.locator('section[data-pane-id]').filter({ has: readyFrame(viewId) })
@@ -794,38 +799,52 @@ async function observe(context, config, lines) {
     return pane
   }
 
-  at('focus-restored-panes')
+  at('focus-preserved-panes')
   await activatePane(second.viewId)
   await activatePane(first.viewId)
   await readyFrame(second.viewId).waitFor({ state: 'visible' })
-  check(puts.length === 4 && viewCloses.length === 0, 'ExpectedOnlyTwoCreatesAndTwoResumesWithoutClosing')
+  check(puts.length === 2 && viewCloses.length === 0, 'ExpectedOnlyTwoCreatesWithoutClosing')
   check(viewGets.length === 0, 'UnexpectedViewPreReadGet')
   await verifySameDocumentAndSocket()
   check(ideUseRevisions.length >= 4 && ideUseRevisions.every((rev, index) => (
     index === 0 ? rev === 1n : rev > ideUseRevisions[index - 1]
   )), 'ExpectedMonotonicIdeUseRevisions')
 
-  // Refresh the actual top-level Studio page. Only the SPA can reconnect and rebind these panes.
+  at('reconnect-studio-events')
+  const resumeStart = puts.length
+  const [firstResume, secondResume] = await Promise.all([
+    nextTiming(first.viewId), nextTiming(second.viewId), page.evaluate(() => window.disconnectStudio()),
+  ])
+  check(documentLoads === 1 && sockets.length === 2 && sockets[0].isClosed() && !sockets[1].isClosed()
+    && sockets.every(socket => uuid(connections.get(socket))) && new Set(connections.values()).size === 2
+    && wsErrors.length === 0, 'ExpectedSameDocumentEventsReconnect')
+  check(viewCloses.length === 0 && puts.length === resumeStart + 2, 'ReconnectMustOnlyResumeBothViews')
+  const resumedFirst = await verifyBinding('A', 'resume', firstResume, resumeStart, first)
+  const resumedSecond = await verifyBinding('B', 'resume', secondResume, resumeStart, second)
+  await report(resumedFirst)
+  await report(resumedSecond)
+
+  // A new Document restores persistent pane bindings, not the previous IDE leases.
   at('refresh-studio-with-open-ide-panes')
   const putStart = puts.length
   const [firstReload, secondReload, reloadResponse] = await Promise.all([
-    nextTiming(first.viewId), nextTiming(second.viewId), page.reload(),
+    nextTiming(null, originalPaneId), nextTiming(null, intendedPaneId), page.reload(),
   ])
   check(reloadResponse?.ok() && documentLoads === 2 && await page.evaluate(() => (
     performance.getEntriesByType('navigation')[0]?.type === 'reload' && window.__studioSameDocumentMarker == null
   )), 'ExpectedActualStudioReload')
   // Playwright drops its old WebSocket handles on navigation. Use Studio's connection IDs.
-  check(sockets.length === 2 && connections.size === 2 && sockets.every(socket => uuid(connections.get(socket)))
-    && connections.get(sockets[1]) !== connections.get(sockets[0]), 'ExpectedNewPhysicalEventsConnection')
-  check(viewCloses.length === 0 && puts.slice(putStart).every(({ viewId }) => (
-    viewId === first.viewId || viewId === second.viewId
-  )), 'ReloadMustOnlyResumeOriginalViews')
-  const refreshedFirst = await verifyBinding('A', 'resume', firstReload, putStart, restoredFirst, true)
-  const refreshedSecond = await verifyBinding('B', 'resume', secondReload, putStart, restoredSecond, true)
+  check(sockets.length === 3 && new Set(connections.values()).size === 3
+    && sockets.every(socket => uuid(connections.get(socket))), 'ExpectedNewPhysicalEventsConnection')
+  check(new Set([first, second, firstReload, secondReload].map(binding => binding.viewId)).size === 4,
+    'ReloadMustCreateTwoFreshViews')
+  check(viewCloses.length === 0 && puts.length === putStart + 2, 'ReloadMustNotRebindOrCloseViews')
+  const refreshedFirst = await verifyBinding('A', 'create', firstReload, putStart, resumedFirst, true)
+  const refreshedSecond = await verifyBinding('B', 'create', secondReload, putStart, resumedSecond, true)
   await report(refreshedFirst)
   await report(refreshedSecond)
 
-  // Exercise real workbench commands only after the top-level reload bound fresh epochs.
+  // Exercise real workbench commands only after the top-level reload created fresh views.
   const focusCommand = async (workbench, title, label) => {
     // The Studio pane header owns focus after activation. Click inside the workbench before F1.
     recordTrace('native-command-step', { command: title, step: 'click-editor' })

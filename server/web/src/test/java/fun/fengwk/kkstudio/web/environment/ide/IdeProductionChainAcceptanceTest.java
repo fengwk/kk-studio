@@ -1297,23 +1297,20 @@ class IdeProductionChainAcceptanceTest extends IdeProductionChainSupport {
         List.of(
             "cold-open",
             "warm-second-window",
-            "warm-original-window-resume",
-            "warm-second-resume",
-            "reload-original-window-resume",
-            "reload-second-window-resume")) {
+            "reconnect-original-window-resume",
+            "reconnect-second-window-resume",
+            "reload-original-window-create",
+            "reload-second-window-create")) {
       JsonNode timing = browserDriver.await("studio-ui-timing").path("metrics");
-      boolean reloaded = scenario.startsWith("reload-");
+      boolean reconnect = scenario.startsWith("reconnect-");
+      assertEquals(reconnect ? "resume" : "create", timing.path("action").asText());
       int putCount = timing.path("putCount").asInt();
-      if (reloaded) {
-        assertTrue(putCount >= 1, "refresh must send a resume request");
-      } else {
-        assertEquals(1, putCount, "each same-Document scenario must execute one PUT");
-      }
+      assertEquals(1, putCount, "each view must execute one PUT per scenario");
       assertEquals(putCount, timing.path("intentCount").asInt(), "one intent per PUT");
       assertEquals(putCount, timing.path("intentAckCount").asInt(), "one ACK per PUT");
-      int expectedDocuments = reloaded ? 2 : 1;
-      assertEquals(expectedDocuments, timing.path("eventsSocketCount").asInt());
-      assertEquals(expectedDocuments, timing.path("documentLoadCount").asInt());
+      boolean reloaded = scenario.startsWith("reload-");
+      assertEquals(reloaded ? 3 : reconnect ? 2 : 1, timing.path("eventsSocketCount").asInt());
+      assertEquals(reloaded ? 2 : 1, timing.path("documentLoadCount").asInt());
       assertEquals(
           0, timing.path("viewGetCount").asInt(), "open/resume must not issue view pre-read GET");
       List<ProcessHandle> processes = daemon.codeServerProcesses();
@@ -1395,6 +1392,7 @@ class IdeProductionChainAcceptanceTest extends IdeProductionChainSupport {
         refreshed.path("claimId").asText().equals(newClaimId.toString()),
         "New Window must use a new claim");
     assertEquals("create", createBody.path("action").asText());
+    assertFalse(createBody.has("spaceId"));
     assertEquals(browserSessionId.toString(), createBody.path("browserSessionId").asText());
     assertEquals(newViewId.toString(), createResponse.path("viewId").asText());
     assertEquals(daemonInstanceId, createResponse.path("daemonInstanceId").asText());

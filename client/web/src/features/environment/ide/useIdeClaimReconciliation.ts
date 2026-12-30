@@ -392,12 +392,14 @@ export function useIdeClaimReconciliation({
     viewId: string,
     reason: IdeReconcileReason,
     options: IdeReconcileOptions = { allowRebind: true },
-    releaseAttempt?: number,
+    waitingAttempt?: number,
   ): void {
     runExclusive(async () => {
-      if (releaseAttempt != null) {
+      // 排队期间挂载或重连可能已完成绑定，等待唤醒只对原来的等待轮次有效。
+      if (waitingAttempt != null) {
         const view = getView(viewId)
-        if (view?.attempt !== releaseAttempt || view.status !== 'waiting-release' || !canRun(viewId)) return
+        const expectedStatus = reason === 'retry' ? 'waiting-release' : 'waiting-ready'
+        if (view?.attempt !== waitingAttempt || view.status !== expectedStatus || !canRun(viewId)) return
       }
       try {
         await reconcileNow(viewId, reason, options)
@@ -485,7 +487,7 @@ export function useIdeClaimReconciliation({
           if (view?.status === 'waiting-ready' && mountedViews.current.has(viewId)) {
             const wasReady = previousReady.get(environmentId)
             if (view.waitingReason !== 'daemon' || wasReady === false) {
-              reconcile(viewId, 'connection')
+              reconcile(viewId, 'connection', { allowRebind: true }, view.attempt)
             }
           }
         }
