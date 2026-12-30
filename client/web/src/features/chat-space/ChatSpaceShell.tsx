@@ -3,7 +3,7 @@ import { isCanonicalPositiveSigned64 } from '@/shared/lib/decimal'
 import { Activity, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type RefObject, type ComponentType, type ReactNode } from 'react'
 import { type QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Folder, MessageCircle, PanelLeftOpen } from 'lucide-react'
-import { Link, useNavigate } from 'react-router'
+import { useNavigate } from 'react-router'
 import { ApiError, isConflictReason, isNotFoundError } from '@/shared/api/client'
 import type { ChatSpaceDTO, ChatSpaceTreeDTO } from '@/shared/api/generated/contracts'
 import { useI18n } from '@/shared/i18n'
@@ -52,7 +52,7 @@ export type ChatSpaceShellProps = {
   renderers: Partial<PaneRenderers>
   account: (unsent: boolean) => ReactNode
   status: ComponentType<{ spaces: ChatSpaceDTO[]; onOpenThread: (spaceId: string, threadId: string) => void }>
-  environments: ComponentType<{ spaceId: string; userId: string; open: OpenTarget }>
+  environments: ComponentType<{ spaceId?: string; userId: string; open: OpenTarget }>
   closeView: (viewId: string) => Promise<boolean>
   wrapPanes: (content: ReactNode, remove: (viewId: string) => void) => ReactNode
   link: { search: string; consume: () => void }
@@ -104,19 +104,42 @@ function AccountWorkbench(props: ChatSpaceShellProps) {
           drawer={drawer} setDrawer={setDrawer} narrowTrigger={narrowTrigger} focus={focus} />
       </QueryClientProvider>)}
     <Activity mode={props.verifyingAccess ? 'hidden' : 'visible'}>
+      {!spaces.length && <PersonalSidebar {...props} panes={panes} drawer={drawer} closeDrawer={closeDrawer} />}
       <main className="chat-space-main" inert={drawer || undefined}>
-        {wrapPanes(panes.render(space ? <div className="chat-space-mobile-bar">
+        {wrapPanes(panes.render(<div className="chat-space-mobile-bar">
           <IconButton ref={narrowTrigger} className="chat-space-touch" label={t('chatSpace.expandSidebar')} onClick={() => setDrawer(true)}><PanelLeftOpen /></IconButton>
-        </div> : <>
-          {props.account(panes.hasUnsentContent)}
-          <Button onClick={props.openCreateSpace}>{t('chatSpace.newSpace')}</Button>
-          <Link className="btn-secondary" to="/settings/preferences">{t('chatSpace.settings')}</Link>
-        </>, !spaces.length && <StateBlock title={t('chatSpace.noSpace')} />), panes.removeView)}
+        </div>), panes.removeView)}
       </main>
       {panes.confirmation}
       {notice && <Dialog title={notice} onClose={() => report(undefined)}>{null}</Dialog>}
     </Activity>
   </div>
+}
+
+function PersonalSidebar({ userId, panes, account, environments: Environments, goToSettings, openCreateSpace, drawer, closeDrawer }:
+  ChatSpaceShellProps & Pick<DirectoryProps, 'panes' | 'drawer'> & { closeDrawer: () => void }) {
+  const { t } = useI18n()
+  const [collapsed, setCollapsed] = useState(false)
+  const [tab, setTab] = useState<SidebarTab>('directory')
+  const closeRef = useRef<HTMLButtonElement>(null)
+  useLayoutEffect(() => { if (drawer) closeRef.current?.focus() }, [drawer])
+  const key = scopedStorageKey(`workbench-sidebar:${userId}`)
+  const [width] = useState(() => loadSidebar(key).width)
+  const open: OpenTarget = (target, anchor, placement) => {
+    if (drawer) closeDrawer()
+    panes.open(target, anchor, placement)
+  }
+  return <ChatSpaceSidebar fullscreen={panes.layoutProps.fullscreen} collapsed={collapsed} onCollapsedChange={setCollapsed}
+    tab={tab} onTabChange={setTab} storage={{ key, initialWidth: width, expanded: new Set() }}
+    drawer={{ open: drawer, close: closeDrawer, closeRef }}
+    spaceMenu={<Button onClick={openCreateSpace}>{t('chatSpace.newSpace')}</Button>}
+    panels={{
+      directory: <StateBlock title={t('chatSpace.noSpace')} />,
+      status: null,
+      environments: <Environments userId={userId} open={open} />,
+      schedules: <SchedulesPanel spaces={[]} userId={userId} collapsed={collapsed} drawerOpen={drawer}
+        onOpenThread={(_, threadId) => open({ kind: 'thread', threadId })} />,
+    }} account={() => account(panes.hasUnsentContent)} goToSettings={goToSettings} />
 }
 
 function ScopedChatSpaceShell(props: DirectoryProps) {
@@ -377,8 +400,10 @@ function ChatSpaceBody({ edit, setEdit, userId, space, spaces, tree, realtime, s
   }
   async function confirmRename(row: TreeRow, name: string) {
     if (row.name !== name) {
-      // The displayed fallback (cwd) isn't the stored title.
-      const original = row.kind === 'session' ? tree.sessions.find(item => item.id === row.id)!.title : row.name
+      // Display fallbacks must not become the CAS baseline.
+      const original = row.kind === 'session' ? tree.sessions.find(item => item.id === row.id)!.title
+        : row.kind === 'thread' ? tree.sessions.find(item => item.id === row.parentId)!.threads.find(item => item.id === row.id)!.title
+          : row.name
       try {
         await renameTreeRow(space.id, row, name, original)
       } catch (error) {

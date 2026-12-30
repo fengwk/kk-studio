@@ -2,10 +2,8 @@ import type { PropsWithChildren } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { agentService } from '@/shared/api/agent-service'
 import { ApiError } from '@/shared/api/client'
 import type { ChatSpaceEnvironmentDTO } from '@/shared/api/generated/contracts'
-import { queryKeys } from '@/shared/lib/query-keys'
 import * as api from './chat-space-api'
 import { chatSpaceKeys } from './queries'
 import { useSpacePlacementOptions } from './useSpacePlacementOptions'
@@ -22,10 +20,9 @@ afterEach(() => vi.restoreAllMocks())
 
 it('keeps the known Agent choices when the host list is pending or fails', async () => {
   let reject!: (reason: Error) => void
-  vi.spyOn(api, 'listChatSpaceEnvironments').mockReturnValue(new Promise<ChatSpaceEnvironmentDTO[]>((_, fail) => { reject = fail }))
-  vi.spyOn(agentService, 'listAgents').mockResolvedValue([])
-  vi.spyOn(api, 'listChatSpaceAgents').mockResolvedValue([
-    { id: 'shared', name: 'Reviewer', driver: 'builtin', ownerId: 'other', sharedInSpace: true },
+  vi.spyOn(api, 'listUsableEnvironments').mockReturnValue(new Promise<ChatSpaceEnvironmentDTO[]>((_, fail) => { reject = fail }))
+  vi.spyOn(api, 'listUsableAgents').mockResolvedValue([
+    { id: 'shared', name: 'Reviewer', driver: 'builtin', ownerId: 'other', cliAvailable: false, cliPermissions: [] },
   ])
   const { result } = setup()
   await waitFor(() => expect(result.current.agents.status).toBe('success'))
@@ -39,11 +36,10 @@ it('keeps the known Agent choices when the host list is pending or fails', async
   expect(result.current.agents.status).toBe('success')
 })
 
-it('uses the Agent owner ID when a new personal Agent is not in the catalog snapshot yet', async () => {
-  vi.spyOn(api, 'listChatSpaceEnvironments').mockResolvedValue([])
-  vi.spyOn(agentService, 'listAgents').mockResolvedValue([])
-  vi.spyOn(api, 'listChatSpaceAgents').mockResolvedValue([
-    { id: 'new', name: 'Coder', driver: 'builtin', ownerId: 'me', sharedInSpace: true },
+it('uses the Agent owner ID from the workbench catalog', async () => {
+  vi.spyOn(api, 'listUsableEnvironments').mockResolvedValue([])
+  vi.spyOn(api, 'listUsableAgents').mockResolvedValue([
+    { id: 'new', name: 'Coder', driver: 'builtin', ownerId: 'me', cliAvailable: false, cliPermissions: [] },
   ])
   const { result } = setup()
   await waitFor(() => expect(result.current.agents.status).toBe('success'))
@@ -51,18 +47,16 @@ it('uses the Agent owner ID when a new personal Agent is not in the catalog snap
 })
 
 it('maps Local Agents to their pinned Environment and Builtin Agents to null', async () => {
-  vi.spyOn(api, 'listChatSpaceEnvironments').mockResolvedValue([
-    { id: 'env-a', name: 'A', ownerId: 'me', sharedInSpace: false, status: 'READY', capabilities: [] },
-    { id: 'env-b', name: 'B', ownerId: 'other', sharedInSpace: true, status: 'READY', capabilities: [] },
-    { id: 'env-offline', name: 'Offline', ownerId: 'me', sharedInSpace: false, status: 'OFFLINE', capabilities: [] },
+  vi.spyOn(api, 'listUsableEnvironments').mockResolvedValue([
+    { id: 'env-a', name: 'A', ownerId: 'me', status: 'READY', capabilities: [] },
+    { id: 'env-b', name: 'B', ownerId: 'other', status: 'READY', capabilities: [] },
+    { id: 'env-offline', name: 'Offline', ownerId: 'me', status: 'OFFLINE', capabilities: [] },
   ])
-  const base = { sharedSpaceCount: 0, tools: [], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [], launchArgs: [], version: '1', createdAt: 0, updatedAt: 0 }
-  vi.spyOn(agentService, 'listAgents').mockResolvedValue([
+  const base = { ownerId: 'me', cliAvailable: false, cliPermissions: [] }
+  vi.spyOn(api, 'listUsableAgents').mockResolvedValue([
     { ...base, id: 'builtin', name: 'Builtin', driver: 'builtin', environmentId: null },
     { ...base, id: 'local', name: 'Local', driver: 'local', environmentId: 'env-a', runtime: 'claude' },
-  ])
-  vi.spyOn(api, 'listChatSpaceAgents').mockResolvedValue([
-    { id: 'shared', name: 'Shared', driver: 'local', ownerId: 'other', sharedInSpace: true, environmentId: 'env-b' },
+    { id: 'shared', name: 'Shared', driver: 'local', ownerId: 'other', cliAvailable: false, cliPermissions: [], environmentId: 'env-b' },
   ])
   const { result } = setup()
   await waitFor(() => expect(result.current.agents.status).toBe('success'))
@@ -72,41 +66,36 @@ it('maps Local Agents to their pinned Environment and Builtin Agents to null', a
   expect(result.current.environments.options.map(item => item.value)).toEqual(['env-a', 'env-b'])
 })
 
-it('cancels all three outstanding placement reads when their last observer leaves', () => {
-  const personal = vi.spyOn(agentService, 'listAgents').mockImplementation(() => new Promise(() => {}))
-  const shared = vi.spyOn(api, 'listChatSpaceAgents').mockImplementation(() => new Promise(() => {}))
-  const hosts = vi.spyOn(api, 'listChatSpaceEnvironments').mockImplementation(() => new Promise(() => {}))
+it('cancels both outstanding placement reads when their last observer leaves', () => {
+  const shared = vi.spyOn(api, 'listUsableAgents').mockImplementation(() => new Promise(() => {}))
+  const hosts = vi.spyOn(api, 'listUsableEnvironments').mockImplementation(() => new Promise(() => {}))
   const { unmount } = setup()
-  const signals = [personal.mock.calls[0]?.[0], shared.mock.calls[0]?.[1], hosts.mock.calls[0]?.[1]]
+  const signals = [shared.mock.calls[0]?.[0], hosts.mock.calls[0]?.[0]]
   for (const signal of signals) expect(signal?.aborted).toBe(false)
   unmount()
   for (const signal of signals) expect(signal?.aborted).toBe(true)
 })
 
 it('keeps loaded placement choices when a background refetch fails', async () => {
-  vi.spyOn(api, 'listChatSpaceEnvironments').mockResolvedValue([
-    { id: 'env-a', name: 'A', ownerId: 'me', sharedInSpace: false, status: 'READY', capabilities: [] },
+  vi.spyOn(api, 'listUsableEnvironments').mockResolvedValue([
+    { id: 'env-a', name: 'A', ownerId: 'me', status: 'READY', capabilities: [] },
   ])
-  vi.spyOn(api, 'listChatSpaceAgents').mockResolvedValue([
-    { id: 'shared', name: 'Shared', driver: 'builtin', ownerId: 'other', sharedInSpace: true },
-  ])
-  const base = { sharedSpaceCount: 0, tools: [], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [], launchArgs: [], version: '1', createdAt: 0, updatedAt: 0 }
-  vi.spyOn(agentService, 'listAgents').mockResolvedValue([
-    { ...base, id: 'personal', name: 'Personal', driver: 'builtin', environmentId: null },
+  vi.spyOn(api, 'listUsableAgents').mockResolvedValue([
+    { id: 'shared', name: 'Shared', driver: 'builtin', ownerId: 'other', cliAvailable: false, cliPermissions: [] },
+    { id: 'personal', name: 'Personal', driver: 'builtin', ownerId: 'me', cliAvailable: false, cliPermissions: [] },
   ])
   const { result, client } = setup()
   await waitFor(() => expect(result.current.agents.status).toBe('success'))
   await waitFor(() => expect(result.current.environments.status).toBe('success'))
 
-  vi.spyOn(api, 'listChatSpaceEnvironments').mockRejectedValue(new Error('offline'))
-  vi.spyOn(agentService, 'listAgents').mockRejectedValue(new Error('offline'))
+  vi.spyOn(api, 'listUsableEnvironments').mockRejectedValue(new Error('offline'))
+  vi.spyOn(api, 'listUsableAgents').mockRejectedValue(new Error('offline'))
   await act(async () => {
     await client.refetchQueries({ queryKey: chatSpaceKeys.agents('room') })
-    await client.refetchQueries({ queryKey: queryKeys.agents.list })
     await client.refetchQueries({ queryKey: chatSpaceKeys.environments('room') })
   })
   await waitFor(() => expect(client.getQueryCache()
-    .find({ queryKey: queryKeys.agents.list })?.state.status).toBe('error'))
+    .find({ queryKey: chatSpaceKeys.agents('room') })?.state.status).toBe('error'))
 
   expect(result.current.agents.status).toBe('success')
   expect(result.current.environments.status).toBe('success')
@@ -118,19 +107,18 @@ it('keeps loaded placement choices when a background refetch fails', async () =>
 })
 
 it('drops placement choices once the server rejects access to their lists', async () => {
-  vi.spyOn(api, 'listChatSpaceEnvironments').mockResolvedValue([
-    { id: 'env-a', name: 'A', ownerId: 'me', sharedInSpace: false, status: 'READY', capabilities: [] },
+  vi.spyOn(api, 'listUsableEnvironments').mockResolvedValue([
+    { id: 'env-a', name: 'A', ownerId: 'me', status: 'READY', capabilities: [] },
   ])
-  vi.spyOn(api, 'listChatSpaceAgents').mockResolvedValue([
-    { id: 'shared', name: 'Shared', driver: 'builtin', ownerId: 'other', sharedInSpace: true },
+  vi.spyOn(api, 'listUsableAgents').mockResolvedValue([
+    { id: 'shared', name: 'Shared', driver: 'builtin', ownerId: 'other', cliAvailable: false, cliPermissions: [] },
   ])
-  vi.spyOn(agentService, 'listAgents').mockResolvedValue([])
   const { result, client } = setup()
   await waitFor(() => expect(result.current.agents.options.map(item => item.value)).toEqual(['shared']))
   await waitFor(() => expect(result.current.environments.options.map(item => item.value)).toEqual(['env-a']))
 
-  vi.spyOn(api, 'listChatSpaceEnvironments').mockRejectedValue(new ApiError('not found', 404))
-  vi.spyOn(api, 'listChatSpaceAgents').mockRejectedValue(new ApiError('forbidden', 403))
+  vi.spyOn(api, 'listUsableEnvironments').mockRejectedValue(new ApiError('not found', 404))
+  vi.spyOn(api, 'listUsableAgents').mockRejectedValue(new ApiError('forbidden', 403))
   await act(async () => { await client.refetchQueries() })
 
   await waitFor(() => expect(result.current.agents).toEqual({ status: 'error', options: [] }))

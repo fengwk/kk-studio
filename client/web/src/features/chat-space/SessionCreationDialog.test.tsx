@@ -3,24 +3,21 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, PageAccountAbortError } from '@/shared/api/client'
-import { agentService } from '@/shared/api/agent-service'
-import type { AgentDTO } from '@/shared/api/generated/contracts'
-import { queryKeys } from '@/shared/lib/query-keys'
+import type { ChatSpaceAgentDTO } from '@/shared/api/generated/contracts'
 import { SessionCreationDialog } from './SessionCreationDialog'
 import * as api from './chat-space-api'
 import { chatSpaceKeys } from './queries'
 
-const environment = { id: 'env', name: 'Build', ownerId: 'me', sharedInSpace: false, status: 'READY' as const, capabilities: [] }
+const environment = { id: 'env', name: 'Build', ownerId: 'me', status: 'READY' as const, capabilities: [] }
 
-const personal: AgentDTO = {
-  id: 'agent', name: 'Coder', driver: 'builtin', sharedSpaceCount: 0,
-  tools: [], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [], launchArgs: [], version: '1', createdAt: 0, updatedAt: 0,
+const personal: ChatSpaceAgentDTO = {
+  id: 'agent', name: 'Coder', driver: 'builtin', ownerId: 'me',
+  cliAvailable: false, cliPermissions: [],
 }
 
 beforeEach(() => {
-  vi.spyOn(agentService, 'listAgents').mockResolvedValue([personal])
-  vi.spyOn(api, 'listChatSpaceAgents').mockResolvedValue([])
-  vi.spyOn(api, 'listChatSpaceEnvironments').mockResolvedValue([environment])
+  vi.spyOn(api, 'listUsableAgents').mockResolvedValue([personal])
+  vi.spyOn(api, 'listUsableEnvironments').mockResolvedValue([environment])
   vi.stubGlobal('fetch', vi.fn(async () => Response.json({ available: true })))
 })
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
@@ -41,12 +38,12 @@ function setup(onCreate: CreateSession = vi.fn()) {
   return client
 }
 
-const localA: AgentDTO = { ...personal, driver: 'local', runtime: 'claude', environmentId: 'env' }
+const localA: ChatSpaceAgentDTO = { ...personal, driver: 'local', runtime: 'claude', environmentId: 'env' }
 const localB = { ...localA, id: 'second', name: 'Second', environmentId: 'other' }
 
 async function confirmPlacement(create: CreateSession) {
-  vi.mocked(agentService.listAgents).mockResolvedValue([localA, localB])
-  vi.mocked(api.listChatSpaceEnvironments).mockResolvedValue([environment, { ...environment, id: 'other', name: 'Other' }])
+  vi.mocked(api.listUsableAgents).mockResolvedValue([localA, localB])
+  vi.mocked(api.listUsableEnvironments).mockResolvedValue([environment, { ...environment, id: 'other', name: 'Other' }])
   vi.spyOn(api, 'browseHostDirectories').mockImplementation(async (_, env) => ({
     path: env === 'env' ? '/only-a' : '/only-b', parent: '/', roots: ['/'], directories: [], hasMore: false,
   }))
@@ -66,7 +63,7 @@ describe('SessionCreationDialog', () => {
     const create = vi.fn()
     const { client, button, agent } = await confirmPlacement(create)
     if (mode !== 'manual') {
-      act(() => { client.setQueryData(queryKeys.agents.list, mode === 'remove' ? [localB] : [{ ...localA, environmentId: 'other' }]) })
+      act(() => { client.setQueryData(chatSpaceKeys.agents('room'), mode === 'remove' ? [localB] : [{ ...localA, environmentId: 'other' }]) })
       await waitFor(() => expect(agent).toHaveAttribute('data-value', ''))
       expect(screen.getByRole('combobox')).toBeDisabled()
       expect(button).toBeDisabled()
@@ -97,7 +94,7 @@ describe('SessionCreationDialog', () => {
     expect(agent).toBeEnabled()
     fireEvent.click(button)
     await screen.findByRole('button', { name: '重试创建' })
-    act(() => { client.setQueryData(queryKeys.agents.list, [localB]) })
+    act(() => { client.setQueryData(chatSpaceKeys.agents('room'), [localB]) })
     await waitFor(() => expect(agent).not.toHaveTextContent('Coder'))
     for (let index = 0; index < 5; index++) {
       expect(agent).toBeDisabled()
@@ -107,7 +104,7 @@ describe('SessionCreationDialog', () => {
     expect(create.mock.calls[1]?.[1]).not.toBe(create.mock.calls[0]?.[1])
     expect(create.mock.calls.slice(2)).toEqual(Array(5).fill(create.mock.calls[1]))
     expect(agent).toBeEnabled()
-    act(() => { client.setQueryData(queryKeys.agents.list, [localA]) })
+    act(() => { client.setQueryData(chatSpaceKeys.agents('room'), [localA]) })
     fireEvent.click(agent)
     const restored = await screen.findByRole('option', { name: 'Coder' })
     expect(button).toBeDisabled()
@@ -124,8 +121,8 @@ describe('SessionCreationDialog', () => {
   })
 
   it('links to missing prerequisites and leaves the first message and attachments to the composer', async () => {
-    vi.mocked(agentService.listAgents).mockResolvedValue([])
-    vi.mocked(api.listChatSpaceEnvironments).mockResolvedValue([])
+    vi.mocked(api.listUsableAgents).mockResolvedValue([])
+    vi.mocked(api.listUsableEnvironments).mockResolvedValue([])
     setup()
     expect(await screen.findByRole('link', { name: '打开 Agent 设置' })).toHaveAttribute('href','/settings/agents')
     expect(screen.getByRole('link', { name: '打开环境设置' })).toHaveAttribute('href','/settings/environments')
@@ -136,13 +133,10 @@ describe('SessionCreationDialog', () => {
     expect(screen.getAllByRole('textbox')).toHaveLength(1)
   })
 
-  it('offers personal Agents first, deduplicates shares, and excludes archived Agents and offline hosts', async () => {
-    let finish!: (agents: AgentDTO[]) => void
-    vi.mocked(agentService.listAgents).mockReturnValue(new Promise(resolve => { finish = resolve }))
-    vi.mocked(api.listChatSpaceAgents).mockResolvedValue([
-      { id: 'shared', name: 'Reviewer', driver: 'local', ownerId: 'sam', sharedInSpace: true },
-      { id: 'both', name: 'Planner', driver: 'builtin', ownerId: 'me', sharedInSpace: true }])
-    vi.mocked(api.listChatSpaceEnvironments).mockResolvedValue([
+  it('waits for workbench Agents and excludes offline hosts', async () => {
+    let finish!: (agents: ChatSpaceAgentDTO[]) => void
+    vi.mocked(api.listUsableAgents).mockReturnValue(new Promise(resolve => { finish = resolve }))
+    vi.mocked(api.listUsableEnvironments).mockResolvedValue([
       { ...environment, id: 'offline', status: 'OFFLINE' }, environment])
     setup()
     const selector = screen.getByRole('button', { name: 'Agent' })
@@ -150,7 +144,8 @@ describe('SessionCreationDialog', () => {
     expect(selector).toBeDisabled()
     expect(selector).toHaveAttribute('data-value', '')
     finish([personal,
-      { ...personal, id: 'both', name: 'Planner', sharedSpaceCount: 1 }])
+      { ...personal, id: 'both', name: 'Planner' },
+      { ...personal, id: 'shared', name: 'Reviewer', driver: 'local', ownerId: 'sam' }])
     await waitFor(() => expect(selector).toHaveTextContent('Coder'))
     fireEvent.click(selector)
     expect(screen.getAllByRole('option').map(option => option.textContent))
@@ -163,8 +158,8 @@ describe('SessionCreationDialog', () => {
   it('preserves a selected Agent and an in-progress host path through catalog reorder and removal', async () => {
     const otherAgent = { ...personal, id: 'other-agent', name: 'Reviewer' }
     const otherHost = { ...environment, id: 'other-host', name: 'Other' }
-    vi.mocked(agentService.listAgents).mockResolvedValue([personal, otherAgent])
-    vi.mocked(api.listChatSpaceEnvironments).mockResolvedValue([environment, otherHost])
+    vi.mocked(api.listUsableAgents).mockResolvedValue([personal, otherAgent])
+    vi.mocked(api.listUsableEnvironments).mockResolvedValue([environment, otherHost])
     vi.spyOn(api, 'browseHostDirectories').mockResolvedValue({ path: '/work', parent: '/', roots: ['/'], directories: ['project'], hasMore: false })
     const client = setup()
     await chooseExistingMode()
@@ -178,7 +173,7 @@ describe('SessionCreationDialog', () => {
     fireEvent.keyDown(cwd, { key: 'Escape' })
     const environmentsKey = chatSpaceKeys.environments('room')
     act(() => {
-      client.setQueryData(queryKeys.agents.list, [otherAgent, personal])
+      client.setQueryData(chatSpaceKeys.agents('room'), [otherAgent, personal])
       client.setQueryData(environmentsKey, [otherHost, environment])
     })
     fireEvent.click(agent)
@@ -266,12 +261,12 @@ describe('SessionCreationDialog', () => {
   })
 
   it('pins a Local Agent to its bound Environment and blocks creation when that host is unavailable', async () => {
-    const local: AgentDTO = {
+    const local: ChatSpaceAgentDTO = {
       ...personal, id: 'local', name: 'Local', driver: 'local', environmentId: 'other', runtime: 'claude',
     }
     const other = { ...environment, id: 'other', name: 'Other' }
-    vi.mocked(agentService.listAgents).mockResolvedValue([local])
-    vi.mocked(api.listChatSpaceEnvironments).mockResolvedValue([environment, other])
+    vi.mocked(api.listUsableAgents).mockResolvedValue([local])
+    vi.mocked(api.listUsableEnvironments).mockResolvedValue([environment, other])
     vi.spyOn(api, 'browseHostDirectories').mockResolvedValue({ path: '/work', parent: '/', roots: ['/'], directories: [], hasMore: false })
     const create = vi.fn().mockResolvedValue(undefined)
     setup(create)
@@ -289,10 +284,10 @@ describe('SessionCreationDialog', () => {
   })
 
   it('shows an unavailable binding instead of substituting another Environment', async () => {
-    const local: AgentDTO = {
+    const local: ChatSpaceAgentDTO = {
       ...personal, id: 'local', name: 'Local', driver: 'local', environmentId: 'gone', runtime: 'claude',
     }
-    vi.mocked(agentService.listAgents).mockResolvedValue([local])
+    vi.mocked(api.listUsableAgents).mockResolvedValue([local])
     setup()
     await waitFor(() => expect(screen.getByText('此 Agent 绑定的环境不可用：gone')).toBeInTheDocument())
     expect(screen.getByRole('button', { name: '环境' })).toBeDisabled()
@@ -301,7 +296,7 @@ describe('SessionCreationDialog', () => {
   })
 
   it('does not reuse a selected path after changing environments or select a failed listing', async () => {
-    vi.mocked(api.listChatSpaceEnvironments).mockResolvedValue([environment, { ...environment,id:'other',name:'Other' }])
+    vi.mocked(api.listUsableEnvironments).mockResolvedValue([environment, { ...environment,id:'other',name:'Other' }])
     vi.spyOn(api, 'browseHostDirectories').mockImplementation(async (_space, env) => {
       if (env === 'other') throw new Error('unavailable')
       return { path: '/home', parent: '/', roots: ['/'], directories: [], hasMore: false }

@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { createChatSpaceSession, listChatSpaceEnvironments, listChatSpaceMembers, listChatSpaceUserDirectory } from './chat-space-api'
+import { createChatSpaceSession, listUsableEnvironments, listChatSpaceMembers, listChatSpaceUserDirectory } from './chat-space-api'
 
 it('uses typed ChatSpace membership, user-directory, and asset list endpoints', async () => {
   const fetchMock = vi.fn<typeof fetch>(async () => new Response('[]', { headers: { 'Content-Type': 'application/json' } }))
@@ -10,12 +10,12 @@ it('uses typed ChatSpace membership, user-directory, and asset list endpoints', 
       contents: [{ type: 'TEXT', text: 'Start' }],
     }, 'request-key')
     await listChatSpaceMembers('space-id')
-    await listChatSpaceEnvironments('space-id')
+    await listUsableEnvironments()
     await listChatSpaceUserDirectory('space-id')
     expect(fetchMock.mock.calls.map(([path, init]) => [path, init?.method])).toEqual([
       ['/api/chat-spaces/space-id/sessions', 'POST'],
       ['/api/chat-spaces/space-id/members', 'GET'],
-      ['/api/chat-spaces/space-id/environments', 'GET'],
+      ['/api/workbench/environments', 'GET'],
       ['/api/chat-spaces/space-id/user-directory', 'GET'],
     ])
     expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({

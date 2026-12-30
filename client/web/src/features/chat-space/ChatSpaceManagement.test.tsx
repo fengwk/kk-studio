@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -108,8 +107,6 @@ it('allows an ordinary member to see the owner and leave, without fetching the a
   expect(fetcher.mock.calls.some(([input]) => String(input).endsWith('/user-directory'))).toBe(false)
 })
 
-})
-
 it('links to Environment settings when empty and shows the Agents empty state', async () => {
   const fetcher = vi.fn(async (input: RequestInfo | URL) => String(input).endsWith('/environments') ? json([]) : json([]))
   mount(<SpaceEnvironments spaceId={space.id} userId={owner.userId} />, fetcher)
@@ -145,7 +142,6 @@ it('shows no other accounts only after the owner directory successfully returns 
   expect(screen.queryByRole('button', { name: 'Add member' })).not.toBeInTheDocument()
 })
 
-// Only owned Agents expose share controls in the space list.
 it('stops offering loaded accounts once the server rejects the directory read', async () => {
   let rejected = false
   const client = mount(memberView(owner.userId), async (input: RequestInfo | URL) => {
