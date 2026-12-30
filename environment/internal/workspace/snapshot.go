@@ -296,13 +296,11 @@ func (m *Manager) stageAndWriteTree(ctx context.Context, sessionID int64, wt, ba
 			removed = append(removed, string(raw))
 		}
 	}
-	for start := 0; start < len(files); start += 128 {
-		end := start + 128
-		if end > len(files) {
-			end = len(files)
-		}
-		args := append([]string{"add", "--"}, files[start:end]...)
-		if _, err := m.runGit(ctx, wt, env, nil, 1<<20, indexArgs(args...)...); err != nil {
+	if len(files) > 0 {
+		// A NUL-delimited stdin list preserves literal paths without argv limits or repeated index rewrites.
+		input := strings.NewReader(strings.Join(files, "\x00") + "\x00")
+		if _, err := m.runGit(ctx, wt, env, input, 1<<20,
+			indexArgs("add", "--pathspec-from-file=-", "--pathspec-file-nul")...); err != nil {
 			return "", fmt.Errorf("stage explicit workspace files: %w", err)
 		}
 	}
