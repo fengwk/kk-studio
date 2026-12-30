@@ -7,14 +7,21 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+import org.springframework.beans.factory.annotation.Autowired;
 import tools.jackson.databind.JsonNode;
 
+import fun.fengwk.kkstudio.ide.gateway.IdeGatewayOrigins;
 import fun.fengwk.kkstudio.web.events.ClientWebSocketHandler;
 
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -26,10 +33,13 @@ import java.util.UUID;
     matches = ".*")
 class IdeSharedDocumentsProductionChainAcceptanceTest extends IdeProductionChainSupport {
 
+  @Autowired private IdeGatewayOrigins origins;
+
   @Test
   void sharesDirtyTextAndSavesFromTheOtherWorkbenchWithoutLosingTheBom() throws Exception {
     Path playwright = explicitPlaywrightModule();
     Path node = nodeBinary();
+    assertPackagedDiffAssetServed();
     browserTempDir = Files.createTempDirectory("kk-ide-shared-br-");
     Files.setPosixFilePermissions(browserTempDir, PosixFilePermissions.fromString("rwx------"));
 
@@ -76,6 +86,21 @@ class IdeSharedDocumentsProductionChainAcceptanceTest extends IdeProductionChain
           "explicit peer save must write the shared text with the original BOM and newlines");
       browserDriver.await("done");
       browserDriver.finish();
+    }
+  }
+
+  private void assertPackagedDiffAssetServed() throws Exception {
+    String asset = "/lib/vscode/node_modules/@vscode/diff/dist/index.js";
+    Path release = Path.of(System.getProperty(CODE_SERVER_RELEASE_PROPERTY));
+    byte[] expected = Files.readAllBytes(release.resolve(asset.substring(1)));
+    HttpRequest request =
+        HttpRequest.newBuilder(URI.create(ideOrigin() + origins.staticBase() + asset))
+            .timeout(Duration.ofSeconds(10))
+            .build();
+    try (HttpClient http = HttpClient.newHttpClient()) {
+      HttpResponse<byte[]> response = http.send(request, HttpResponse.BodyHandlers.ofByteArray());
+      assertEquals(200, response.statusCode(), "Studio must serve the native diff module");
+      assertArrayEquals(expected, response.body(), "Studio must serve the packaged browser asset");
     }
   }
 
