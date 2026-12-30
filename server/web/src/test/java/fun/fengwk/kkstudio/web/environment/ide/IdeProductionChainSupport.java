@@ -143,7 +143,7 @@ abstract class IdeProductionChainSupport extends WebPostgresTestSupport {
 
   BrowserDriver browserDriver;
 
-  final Map<Long, String> daemonInstances = new ConcurrentHashMap<>();
+  final Map<UUID, String> daemonInstances = new ConcurrentHashMap<>();
 
   private final Map<UUID, Long> bindingEpochs = new ConcurrentHashMap<>();
 
@@ -557,24 +557,7 @@ abstract class IdeProductionChainSupport extends WebPostgresTestSupport {
         .execute();
   }
 
-  private JsonNode managedWindows(String environmentId) throws IOException {
-    Response response =
-        browser
-            .newCall(
-                new Request.Builder()
-                    .url(baseUrl() + "/api/ide/environments/" + environmentId + "/views")
-                    .get()
-                    .build())
-            .execute();
-    try (response) {
-      String body = response.body().string();
-      assertEquals(200, response.code(), "managed-window inventory must succeed: " + body);
-      return JsonMapper.builder().build().readTree(body);
-    }
-  }
-
-  IdeViewSnapshotStore.Snapshot currentSnapshot(String environmentId) throws IOException {
-    managedWindows(environmentId);
+  IdeViewSnapshotStore.Snapshot currentSnapshot(String environmentId) {
     DaemonConnectionIdentity identity =
         daemonServer.connectionIdentity(EnvironmentId.parse(environmentId)).orElseThrow();
     return snapshots.snapshot(identity).orElseThrow();

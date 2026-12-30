@@ -156,7 +156,7 @@ final class ProductionDaemonFixture implements AutoCloseable {
               daemonBinary.toString(),
               "daemon",
               "start",
-              card.environmentId(),
+              card.selector(),
               "--card-root",
               cardRoot.toAbsolutePath().toString(),
               "--runtime-dir",
