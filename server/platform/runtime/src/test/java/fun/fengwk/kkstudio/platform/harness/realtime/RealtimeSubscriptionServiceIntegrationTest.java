@@ -3,9 +3,11 @@ package fun.fengwk.kkstudio.platform.harness.realtime;
 import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -26,6 +28,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
@@ -45,6 +48,8 @@ class RealtimeSubscriptionServiceIntegrationTest extends PostgresSchemaSupport {
   private static final Long OTHER_THREAD = 4473924L;
   private static final String SECRET = "test-cluster-secret-0123456789abcdef";
 
+  private Connection physical;
+  private SingleConnectionDataSource dataSource;
   private JdbcClient jdbc;
 
   @BeforeEach
@@ -53,12 +58,21 @@ class RealtimeSubscriptionServiceIntegrationTest extends PostgresSchemaSupport {
       resetDatabase(conn);
       applyBaseline(conn);
     }
-    jdbc =
-        JdbcClient.create(
-            new SingleConnectionDataSource(
-                POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword(), true));
+    physical = newConnection();
+    dataSource = new SingleConnectionDataSource(physical, true);
+    jdbc = JdbcClient.create(dataSource);
     seedThread();
     seedNode(NODE_A, Duration.ofSeconds(45).toMillis());
+  }
+
+  @AfterEach
+  void tearDown() throws SQLException {
+    try (var acquired = physical) {
+      if (dataSource != null) {
+        dataSource.destroy();
+        assertTrue(acquired.isClosed());
+      }
+    }
   }
 
   /** 无订阅行时，其它节点不得为该 Thread 发布 realtime。 */
@@ -154,19 +168,51 @@ class RealtimeSubscriptionServiceIntegrationTest extends PostgresSchemaSupport {
   @ParameterizedTest
   @ValueSource(booleans = {false, true})
   void renewalNeverDeadlocksWithCascadingThreadDeletion(boolean reversed) throws Exception {
+    renewDuringDeletion(reversed, null);
+    assertEquals(
+        0, jdbc.sql("select count(*) from realtime_subscription").query(Integer.class).single());
+  }
+
+  @Test
+  void failureWhileRenewalWaitsReleasesLockBeforeShutdown() {
+    var failure = new AssertionError("abort deletion");
+    assertSame(
+        failure, assertThrows(AssertionError.class, () -> renewDuringDeletion(false, failure)));
+    assertEquals(0, failure.getSuppressed().length);
+    assertEquals(
+        2, jdbc.sql("select count(*) from realtime_subscription").query(Integer.class).single());
+  }
+
+  private static AutoCloseable begin(Connection connection) throws SQLException {
+    connection.setAutoCommit(false);
+    return connection::rollback;
+  }
+
+  private static AutoCloseable shutdown(ExecutorService executor) {
+    return () -> {
+      executor.shutdown();
+      assertTrue(executor.awaitTermination(10, TimeUnit.SECONDS), "renewal still blocked");
+    };
+  }
+
+  private void renewDuringDeletion(boolean reversed, AssertionError failure) throws Exception {
     seedThread(OTHER_THREAD);
     var owner = localService();
     owner.register(THREAD, () -> {});
     owner.register(OTHER_THREAD, () -> {});
     Long first = reversed ? OTHER_THREAD : THREAD;
     Long second = reversed ? THREAD : OTHER_THREAD;
-    try (Connection deletion = newConnection();
+    var executor = Executors.newSingleThreadExecutor();
+    try (var stop = shutdown(executor);
+        Connection deletion = newConnection();
         Connection observer = newConnection();
-        var executor = Executors.newSingleThreadExecutor()) {
-      deletion.setAutoCommit(false);
+        var rollback = begin(deletion)) {
       deleteThread(deletion, first);
       var renewal = executor.submit(owner::renewLocalSubscriptions);
       awaitLockWait(observer);
+      if (failure != null) {
+        throw failure;
+      }
       try (var statement = deletion.createStatement()) {
         statement.execute("set local lock_timeout = '500ms'");
       }
@@ -174,8 +220,6 @@ class RealtimeSubscriptionServiceIntegrationTest extends PostgresSchemaSupport {
       deletion.commit();
       assertFalse(renewal.get(10, TimeUnit.SECONDS));
     }
-    assertEquals(
-        0, jdbc.sql("select count(*) from realtime_subscription").query(Integer.class).single());
   }
 
   /** 单行回退补登被删除事务锁住时，不得挡住后续批次中未加锁且租约即将到期订阅的续租。 */
@@ -206,11 +250,12 @@ class RealtimeSubscriptionServiceIntegrationTest extends PostgresSchemaSupport {
         .params(params)
         .update();
 
-    try (Connection locker = newConnection();
+    var executor = Executors.newSingleThreadExecutor();
+    try (var stop = shutdown(executor);
+        Connection locker = newConnection();
         Connection observer = newConnection();
         Connection reader = newConnection();
-        var executor = Executors.newSingleThreadExecutor()) {
-      locker.setAutoCommit(false);
+        var rollback = begin(locker)) {
       try (var ps =
           locker.prepareStatement(
               "select thread_id from realtime_subscription where cluster_node_id = ? and thread_id in (?, ?, ?) for update")) {
@@ -244,13 +289,10 @@ class RealtimeSubscriptionServiceIntegrationTest extends PostgresSchemaSupport {
           expired = rows.getInt(1);
         }
       }
+      assertEquals(
+          0, expired, "later unlocked batches expired behind a locked row fallback upsert");
       locker.rollback();
-      try {
-        assertEquals(
-            0, expired, "later unlocked batches expired behind a locked row fallback upsert");
-      } finally {
-        renewal.get(10, TimeUnit.SECONDS);
-      }
+      renewal.get(10, TimeUnit.SECONDS);
     } finally {
       owner.releaseLocalSubscriptions();
     }

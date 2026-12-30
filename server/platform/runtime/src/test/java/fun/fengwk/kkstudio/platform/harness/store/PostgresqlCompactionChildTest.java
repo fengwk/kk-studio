@@ -1313,11 +1313,15 @@ class PostgresqlCompactionChildTest {
         new ModelGateway.Succeeded(
             new ProviderCompletion(providerResponse(summary, GenerationStopReason.COMPLETE))));
     assertEquals(ProcessResult.STARTED, processModel(childModelId, T1));
-    assertEquals(ModelInvocationStatus.SUCCEEDED, findModel(childModelId).status());
+    ModelInvocation second = findModel(childModelId);
+    assertEquals(ModelInvocationStatus.SUCCEEDED, second.status());
+    assertEquals(2, second.attempt());
 
     processNext(child.childThreadId());
     assertTrue(requireJoin(store, child.joinInvocationId()).matched());
     processNext(parentId);
+    assertTrue(hasWork(WorkTargetType.THREAD, parentId));
+    assertEquals(1, queuedCommandCount(parentId));
 
     EntryPath parentPath = path(parentId);
     assertInstanceOf(CompactionEndPayload.class, parentPath.head().payload());
