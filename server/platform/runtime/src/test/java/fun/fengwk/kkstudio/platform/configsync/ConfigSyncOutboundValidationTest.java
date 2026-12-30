@@ -224,6 +224,8 @@ class ConfigSyncOutboundValidationTest {
         List.of(),
         List.of(),
         plugins,
+        List.of(),
+        List.of(),
         List.<ConfigSyncRef>of(),
         List.<ConfigSyncSkipped>of());
   }

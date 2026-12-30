@@ -16,9 +16,11 @@ import fun.fengwk.kkstudio.platform.catalog.dto.ProviderCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.SingleModelCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelKind;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelService;
+import fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillPackageSaveRequestDTO;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncSkipped;
-import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
+import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentDefinitionDTO;
+import fun.fengwk.kkstudio.platform.environment.dto.McpServerCreateDTO;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
 
 import java.util.ArrayList;
@@ -30,7 +32,7 @@ import java.util.Set;
  * 把 YAML 文档预校验为强类型候选集合。
  *
  * <p>个人文档必须携带当前格式标记，且根类别仅允许
- * providers、models、agents、environments、plugins。错误格式与旧文档统一安全拒绝。未知条目字段仍按条目契约
+ * providers、models、agents、mcpServers、skillPackages、environments、plugins。错误格式与旧文档统一安全拒绝。未知条目字段仍按条目契约
  * skip；结构错误、错误类型、非法有效值、缺必填与文件内重复业务名作为导入错误抛出。密钥字段的值绝不进入错误文本。
  *
  * <p>各分类的字段读取与预校验下沉到同包 {@code *Entries} 协作者；本类只负责类别顺序、文件名唯一性判定与结果装配。
@@ -46,6 +48,8 @@ public final class ConfigSyncParser {
           ConfigSyncKind.MODELS.wireValue(),
           ConfigSyncKind.AGENTS.wireValue(),
           ConfigSyncKind.ENVIRONMENTS.wireValue(),
+          ConfigSyncKind.MCP_SERVERS.wireValue(),
+          ConfigSyncKind.SKILL_PACKAGES.wireValue(),
           ConfigSyncKind.PLUGINS.wireValue());
 
   private final ConfigSyncYaml yaml;
@@ -87,7 +91,16 @@ public final class ConfigSyncParser {
             document, ConfigSyncKind.ENVIRONMENTS, platformEntries::parseEnvironment, skipped);
     List<PluginSpec> plugins =
         parseCategory(document, ConfigSyncKind.PLUGINS, pluginEntries::parsePlugin, skipped);
-    return new ParsedDocument(providers, models, agents, environments, plugins, skipped);
+    return new ParsedDocument(
+        providers,
+        models,
+        agents,
+        environments,
+        plugins,
+        parseCategory(document, ConfigSyncKind.MCP_SERVERS, platformEntries::parseServer, skipped),
+        parseCategory(
+            document, ConfigSyncKind.SKILL_PACKAGES, platformEntries::parsePackage, skipped),
+        skipped);
   }
 
   /** 按文档顺序读一类条目：读取器返回 {@code null} 表示按契约 skip 该条目，其余进入候选集合；返回前判定文件内业务名唯一。 */
@@ -122,6 +135,8 @@ public final class ConfigSyncParser {
       List<AgentSpec> agents,
       List<EnvironmentSpec> environments,
       List<PluginSpec> plugins,
+      List<McpServerCreateDTO> mcpServers,
+      List<SkillPackageSaveRequestDTO> skillPackages,
       List<ConfigSyncSkipped> skipped) {}
 
   public record ProviderSpec(String name, ProviderCreateDTO properties) {
@@ -179,7 +194,13 @@ public final class ConfigSyncParser {
     }
   }
 
-  public record EnvironmentSpec(String name, String note, DaemonConfigDTO daemonConfig) {}
+  public record EnvironmentSpec(
+      String name,
+      String note,
+      EnvironmentDefinitionDTO daemonConfig,
+      List<String> mcpServerNames,
+      List<String> skillPackageNames,
+      boolean variablesRequired) {}
 
   /**
    * 已安装插件的普通配置条目：安装身份加该插件 schema 归一化后的普通值文本。

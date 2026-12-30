@@ -69,6 +69,25 @@ class ConfigSyncParserTest {
   }
 
   @Test
+  void portableAssetsRejectSecretsAndInvalidOrderedReferences() {
+    String valid = ConfigSyncFixtures.resourceYaml("environment-credentials.yaml");
+    for (String invalid :
+        List.of(
+            valid.replace("example/toolkit", "https://private-value@git.example.com/tools"),
+            valid.replace("branch: main", "branch: main\n    accessToken: private-value"),
+            valid.replace("branch: main", "branch: main\n    env: {KEY: private-value}"),
+            valid.replace("variablesRequired: true", "variables: {KEY: private-value}"),
+            valid.replace(
+                "command: mcp-server", "command: mcp-server, headers: {KEY: private-value}"),
+            valid.replace("[search]", "[search, search]"),
+            valid.replace("[toolkit]", "[toolkit, toolkit]"))) {
+      assertNotEquals(valid, invalid);
+      var error = assertThrows(DomainException.class, () -> parse(invalid));
+      assertFalse(error.getMessage().contains("private-value"));
+    }
+  }
+
+  @Test
   void daemonConfigAndNoteAreParsedInCanonicalForm() {
     String yamlText = ConfigSyncFixtures.resourceYaml("environment-card-normalization.yaml");
     var environment = parse(yamlText).environments().get(0);

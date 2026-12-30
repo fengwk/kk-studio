@@ -14,6 +14,8 @@ public enum ConfigSyncKind {
   PROVIDERS("providers"),
   MODELS("models"),
   AGENTS("agents"),
+  MCP_SERVERS("mcpServers"),
+  SKILL_PACKAGES("skillPackages"),
   ENVIRONMENTS("environments"),
   PLUGINS("plugins");
 

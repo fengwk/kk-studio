@@ -332,6 +332,16 @@ public class EnvironmentService {
     }
   }
 
+  public static EnvironmentDefinitionDTO validateDefinition(EnvironmentDefinitionDTO definition) {
+    return definitionOf(DaemonConfigCodec.read(applyConfigJson(definition, null, null)));
+  }
+
+  public static EnvironmentDefinitionDTO definitionOf(DaemonConfigDTO config) {
+    var result = new EnvironmentDefinitionDTO();
+    BeanUtils.copyProperties(config, result);
+    return result;
+  }
+
   private static String applyConfigJson(
       EnvironmentDefinitionDTO definition,
       DaemonConfigDTO current,
@@ -374,9 +384,7 @@ public class EnvironmentService {
     dto.setNote(env.getNote());
     dto.setRelayOnly(env.isRelayOnly());
     var config = DaemonConfigCodec.read(env.getConfigJson());
-    var definition = new EnvironmentDefinitionDTO();
-    BeanUtils.copyProperties(config, definition);
-    dto.setDaemonConfig(definition);
+    dto.setDaemonConfig(definitionOf(config));
     dto.setVariables(
         config.getEnvironmentVariables().keySet().stream()
             .collect(Collectors.toMap(key -> key, key -> true)));

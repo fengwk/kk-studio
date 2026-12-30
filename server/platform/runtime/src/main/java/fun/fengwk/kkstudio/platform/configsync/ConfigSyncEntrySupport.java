@@ -106,4 +106,24 @@ final class ConfigSyncEntrySupport {
       }
     }
   }
+
+  static List<String> optStringList(ConfigSyncEntry entry, String key) {
+    Object value = entry.node(key);
+    if (value == null) {
+      return List.of();
+    }
+    if (!(value instanceof List<?> list)) {
+      throw DomainException.validation(
+          RESOURCE, entry.path() + "." + key + " must be a list of strings");
+    }
+    List<String> result = new ArrayList<>(list.size());
+    for (Object item : list) {
+      if (!(item instanceof String text)) {
+        throw DomainException.validation(
+            RESOURCE, entry.path() + "." + key + " must be a list of strings");
+      }
+      result.add(text);
+    }
+    return List.copyOf(result);
+  }
 }

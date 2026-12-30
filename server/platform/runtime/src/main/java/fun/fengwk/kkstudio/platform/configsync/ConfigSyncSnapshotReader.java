@@ -10,8 +10,10 @@ import fun.fengwk.kkstudio.platform.catalog.model.Model;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelKind;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
+import fun.fengwk.kkstudio.platform.catalog.skill.SkillPackageService;
 import fun.fengwk.kkstudio.platform.environment.Environment;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
+import fun.fengwk.kkstudio.platform.environment.McpServerService;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRepository;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRow;
@@ -30,6 +32,8 @@ public class ConfigSyncSnapshotReader {
   private final EnvironmentRepository environmentRepository;
   private final PluginConfigurationRepository pluginConfigurationRepository;
   private final PluginRegistry pluginRegistry;
+  private final McpServerService servers;
+  private final SkillPackageService packages;
 
   /**
    * 读取配置同步支持类别的当前事实。
@@ -68,6 +72,9 @@ public class ConfigSyncSnapshotReader {
         models,
         agentRepository.listAll(ownerUserId),
         environments,
-        plugins);
+        plugins,
+        servers.list(ownerUserId),
+        packages.list(ownerUserId),
+        environmentRepository.selectedNames(ownerUserId));
   }
 }

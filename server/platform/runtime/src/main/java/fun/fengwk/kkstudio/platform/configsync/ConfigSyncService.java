@@ -8,6 +8,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.platform.catalog.skill.SkillPackageService;
+import fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillPackageSaveRequestDTO;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncExportDTO;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncExportRequestDTO;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncImportCheckDTO;
@@ -19,6 +21,7 @@ import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncItem;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncRef;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncSkipped;
+import fun.fengwk.kkstudio.platform.environment.dto.McpServerCreateDTO;
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
 
@@ -47,6 +50,7 @@ public class ConfigSyncService {
   private final ConfigSyncApplier applier;
   private final PluginRegistry pluginRegistry;
   private final ConfigSyncOutboundValidation outboundValidation;
+  private final SkillPackageService packages;
 
   /** 返回可导出条目及其可导出依赖闭包；不含配置值与凭据。 */
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -114,7 +118,12 @@ public class ConfigSyncService {
       return new ConfigSyncImportResultDTO(plan.imported(), skipped, credentialsRequired);
     }
     try {
-      applier.apply(ownerUserId, plan);
+      if (plan.skillPackages().isEmpty()) {
+        applier.apply(ownerUserId, plan);
+      } else {
+        packages.withStagedImports(
+            ownerUserId, plan.skillPackages(), create -> applier.apply(ownerUserId, plan, create));
+      }
     } catch (DomainException error) {
       if (error.code() != DomainErrorCode.VALIDATION) {
         throw error;
@@ -145,6 +154,12 @@ public class ConfigSyncService {
         .plugins()
         .forEach(
             spec -> requested.add(ConfigSyncRefs.ref(ConfigSyncKind.PLUGINS, spec.pluginId())));
+    document
+        .mcpServers()
+        .forEach(s -> requested.add(ConfigSyncRefs.ref(ConfigSyncKind.MCP_SERVERS, s.name())));
+    document
+        .skillPackages()
+        .forEach(s -> requested.add(ConfigSyncRefs.ref(ConfigSyncKind.SKILL_PACKAGES, s.name())));
     return requested.stream()
         .filter(ref -> existing.contains(ConfigSyncRefs.nameKey(ref)))
         .toList();
@@ -177,6 +192,13 @@ public class ConfigSyncService {
                 ConfigSyncKind.PLUGINS,
                 ConfigSyncParser.PluginSpec::pluginId,
                 kept),
+            additions(
+                document.mcpServers(), ConfigSyncKind.MCP_SERVERS, McpServerCreateDTO::name, kept),
+            additions(
+                document.skillPackages(),
+                ConfigSyncKind.SKILL_PACKAGES,
+                SkillPackageSaveRequestDTO::name,
+                kept),
             document.skipped());
     ConfigSyncPlan plan = planner.plan(ownerUserId, additions, snapshot);
     outboundValidation.validate(plan);
@@ -201,12 +223,10 @@ public class ConfigSyncService {
                           .orElseThrow()
                           .authenticationSpec()
                       instanceof PluginAuthSpec.None);
+                  case MCP_SERVERS, SKILL_PACKAGES -> true;
                   case ENVIRONMENTS -> plan.environments().stream()
                       .anyMatch(
-                          spec ->
-                              spec.name().equals(ref.getName())
-                                  && spec.daemonConfig().getMcpServers() != null
-                                  && !spec.daemonConfig().getMcpServers().isEmpty());
+                          spec -> spec.name().equals(ref.getName()) && spec.variablesRequired());
                   default -> false;
                 })
         .toList();

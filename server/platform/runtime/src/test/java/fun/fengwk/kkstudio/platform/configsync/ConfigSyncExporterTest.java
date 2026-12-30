@@ -21,6 +21,9 @@ import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
 import fun.fengwk.kkstudio.platform.catalog.model.Model;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncRef;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository.Selection;
+import fun.fengwk.kkstudio.platform.environment.dto.McpServerConfigDTO;
+import fun.fengwk.kkstudio.platform.environment.dto.McpServerDTO;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -223,11 +226,13 @@ class ConfigSyncExporterTest {
     @SuppressWarnings("unchecked")
     Map<String, Object> environmentEntry =
         ((List<Map<String, Object>>) document.get("environments")).get(0);
-    assertEquals(Set.of("name", "note", "daemonConfig"), environmentEntry.keySet());
+    assertEquals(
+        Set.of("name", "note", "daemonConfig", "mcpServerNames", "skillPackageNames"),
+        environmentEntry.keySet());
     assertEquals("env", environmentEntry.get("name"));
     Map<?, ?> daemonConfig = (Map<?, ?>) environmentEntry.get("daemonConfig");
     assertEquals(
-        Set.of("bashExecutable", "proxyUrl", "mcpServers", "builtinAgentsMdPaths", "localAgent"),
+        Set.of("bashExecutable", "proxyUrl", "builtinAgentsMdPaths", "localAgent"),
         daemonConfig.keySet());
     assertFalse(document.containsKey("settings"));
   }
@@ -235,15 +240,30 @@ class ConfigSyncExporterTest {
   @Test
   void environmentExportIncludesStudioFieldsButNeverMcpSecrets() {
     var env = environment("studio");
-    env.setConfigJson(
-        "{\"builtinAgentsMdPaths\":[\"~/.agents/AGENTS.md\",\"/etc/agents.md\"],"
-            + "\"mcpServers\":{\"tools\":{\"type\":\"stdio\",\"command\":\"mcp\","
-            + "\"description\":\"Search\",\"timeoutSeconds\":90,\"cwd\":\"~/work\","
-            + "\"includeTools\":[\"find\"],\"env\":{\"TOKEN\":\"private-token\"}}}}");
+    env.setConfigJson("{\"builtinAgentsMdPaths\":[\"~/.agents/AGENTS.md\",\"/etc/agents.md\"]}");
+    var definition = new McpServerConfigDTO();
+    definition.setType("stdio");
+    definition.setCommand("mcp");
+    definition.setDescription("Search");
+    definition.setTimeoutSeconds(90);
+    definition.setCwd("~/work");
+    definition.setIncludeTools(List.of("find"));
+    var server = new McpServerDTO("7", "tools", definition, Map.of("env.private-token", true), 0L);
+    var state =
+        new ConfigSyncSnapshot(
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of(env),
+            List.of(),
+            List.of(server),
+            List.of(),
+            Map.of(env.getId(), new Selection(List.of("tools"), List.of())));
+    var graph = new ConfigSyncGraph(ConfigSyncFixtures.GROUP_CONFIG_CODEC);
     String text =
         exporter.export(
-            snapshot(List.of(), List.of(), List.of(), List.of(env)),
-            List.of(ref(ConfigSyncKind.ENVIRONMENTS, "studio")));
+            state,
+            graph.expand(graph.graph(state), List.of(ref(ConfigSyncKind.ENVIRONMENTS, "studio"))));
     Map<String, Object> document = yaml.parse(text);
     @SuppressWarnings("unchecked")
     Map<String, Object> config =
@@ -253,7 +273,8 @@ class ConfigSyncExporterTest {
         List.of("~/.agents/AGENTS.md", "/etc/agents.md"), config.get("builtinAgentsMdPaths"));
     @SuppressWarnings("unchecked")
     Map<String, Object> mcp =
-        (Map<String, Object>) ((Map<String, Object>) config.get("mcpServers")).get("tools");
+        (Map<String, Object>)
+            ((List<Map<String, Object>>) document.get("mcpServers")).getFirst().get("config");
     assertEquals("Search", mcp.get("description"));
     assertFalse(config.containsKey("lsp"));
     assertEquals(90, mcp.get("timeoutSeconds"));

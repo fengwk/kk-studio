@@ -316,23 +316,32 @@ class ConfigSyncRoundTripIntegrationTest extends ConfigSyncTestSupport {
     User target = createUser("config-sync-environment-target");
     String name = "portable_mcp_" + unique();
     String secret = "private-mcp-" + unique();
+    String serverName = "tools_" + unique();
+    var patch = Map.of("PRIVATE_VALUE", Map.of("operation", "SET", "value", secret));
+    String serverId =
+        postData(
+                "/api/platform/mcp-servers",
+                Map.of(
+                    "name",
+                    serverName,
+                    "config",
+                    Map.of("type", "stdio", "command", "mcp-test"),
+                    "secretPatch",
+                    Map.of("env", patch)))
+            .path("id")
+            .asText();
     String sourceId =
         postData(
                 "/api/platform/environments",
                 Map.of(
-                    "name", name,
+                    "name",
+                    name,
                     "daemonConfig",
-                        Map.of(
-                            "mcpServers",
-                            Map.of("mcp", Map.of("type", "stdio", "command", "mcp-test"))),
-                    "mcpSecretPatch",
-                        Map.of(
-                            "mcp",
-                            Map.of(
-                                "env",
-                                Map.of(
-                                    "PRIVATE_VALUE",
-                                    Map.of("operation", "SET", "value", secret))))))
+                    Map.of(),
+                    "mcpServerIds",
+                    List.of(serverId),
+                    "variables",
+                    patch))
             .path("id")
             .asText();
     String file = exportYaml(null, "environments", name);
@@ -345,7 +354,11 @@ class ConfigSyncRoundTripIntegrationTest extends ConfigSyncTestSupport {
     assertTrue(named(result.path("credentialsRequired"), name));
     JsonNode imported = find(get("/api/platform/environments"), target.cookie(), name);
     assertNotEquals(sourceId, imported.path("id").asText());
-    assertEquals("mcp-test", imported.at("/daemonConfig/mcpServers/mcp/command").asText());
+    assertTrue(named(result.path("credentialsRequired"), serverName));
+    var server = find(get("/api/platform/mcp-servers"), target.cookie(), serverName);
+    assertNotEquals(serverId, server.path("id").asText());
+    assertEquals(server.path("id"), imported.at("/mcpServerIds/0"));
+    assertEquals("mcp-test", server.at("/config/command").asText());
   }
 
   @Test

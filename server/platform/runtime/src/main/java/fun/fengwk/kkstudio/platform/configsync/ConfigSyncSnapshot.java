@@ -5,10 +5,14 @@ import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
 import fun.fengwk.kkstudio.platform.catalog.model.Model;
 import fun.fengwk.kkstudio.platform.catalog.provider.Provider;
+import fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillPackageDTO;
 import fun.fengwk.kkstudio.platform.environment.Environment;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository.Selection;
+import fun.fengwk.kkstudio.platform.environment.dto.McpServerDTO;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRow;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -25,7 +29,14 @@ public record ConfigSyncSnapshot(
     List<Model> models,
     List<Agent> agents,
     List<Environment> environments,
-    List<PluginConfigurationRow> plugins) {
+    List<PluginConfigurationRow> plugins,
+    List<McpServerDTO> mcpServers,
+    List<SkillPackageDTO> skillPackages,
+    Map<Long, Selection> selections) {
+
+  Selection selection(Environment env) {
+    return Objects.requireNonNull(selections.get(env.getId()), "missing environment selection");
+  }
 
   public List<Environment> availableEnvironments() {
     return environments.stream().filter(e -> e.getDeletedAt() == null).toList();
@@ -77,6 +88,9 @@ public record ConfigSyncSnapshot(
     models = List.copyOf(Objects.requireNonNull(models, "models"));
     agents = List.copyOf(Objects.requireNonNull(agents, "agents"));
     environments = List.copyOf(Objects.requireNonNull(environments, "environments"));
+    mcpServers = List.copyOf(mcpServers);
+    skillPackages = List.copyOf(skillPackages);
+    selections = Map.copyOf(selections);
     plugins = List.copyOf(Objects.requireNonNull(plugins, "plugins"));
   }
 }

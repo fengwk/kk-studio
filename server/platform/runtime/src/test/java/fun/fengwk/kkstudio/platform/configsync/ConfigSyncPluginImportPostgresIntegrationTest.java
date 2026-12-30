@@ -27,7 +27,9 @@ import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelService;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
+import fun.fengwk.kkstudio.platform.environment.McpServerService;
 import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec;
@@ -130,7 +132,9 @@ class ConfigSyncPluginImportPostgresIntegrationTest {
             agentRepository,
             mock(AgentService.class),
             mock(EnvironmentService.class),
-            configurationService);
+            configurationService,
+            mock(McpServerService.class),
+            mock(EnvironmentRepository.class));
   }
 
   @Test
@@ -157,6 +161,8 @@ class ConfigSyncPluginImportPostgresIntegrationTest {
         List.of(),
         List.of(),
         List.of(new ConfigSyncPlan.PluginImport(PLUGIN_ID, expectedVersion, IMPORTED_VALUES)),
+        List.of(),
+        List.of(),
         List.of(),
         List.of());
   }

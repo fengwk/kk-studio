@@ -83,7 +83,9 @@ class SkillPackageStore {
       boolean create,
       String name,
       String description,
-      SkillSource.Snapshot snapshot,
+      String repository,
+      String branch,
+      String commit,
       @Nullable String token,
       List<String> patterns,
       Map<String, String> env,
@@ -104,9 +106,9 @@ class SkillPackageStore {
         .param("owner", owner)
         .param("name", name)
         .param("description", description)
-        .param("repository", snapshot.repository())
-        .param("branch", snapshot.branch())
-        .param("commit", snapshot.commit())
+        .param("repository", repository)
+        .param("branch", branch)
+        .param("commit", commit)
         .param("token", token)
         .param("patterns", new SqlArrayValue("text", patterns.toArray()))
         .param("env", JSON.writeValueAsString(env))

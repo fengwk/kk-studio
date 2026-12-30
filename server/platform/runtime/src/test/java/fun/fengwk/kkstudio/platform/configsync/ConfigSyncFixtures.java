@@ -46,6 +46,7 @@ import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
 import fun.fengwk.kkstudio.platform.catalog.support.AgentEditableSupport;
 import fun.fengwk.kkstudio.platform.environment.Environment;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository.Selection;
 import fun.fengwk.kkstudio.platform.environment.config.DaemonConfigCodec;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
@@ -73,6 +74,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
 
 /** 配置同步单测共用 fixture：用真实 codec 生成可被生产 parser 解码的模型/Agent 配置。 */
 final class ConfigSyncFixtures {
@@ -277,7 +279,17 @@ final class ConfigSyncFixtures {
       List<Agent> agents,
       List<Environment> environments,
       List<PluginConfigurationRow> plugins) {
-    return new ConfigSyncSnapshot(providers, models, agents, environments, plugins);
+    return new ConfigSyncSnapshot(
+        providers,
+        models,
+        agents,
+        environments,
+        plugins,
+        List.of(),
+        List.of(),
+        environments.stream()
+            .collect(
+                Collectors.toMap(Environment::getId, e -> new Selection(List.of(), List.of()))));
   }
 
   static final Long OWNER_USER_ID = TestIds.id(1);

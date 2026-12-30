@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
@@ -35,10 +34,18 @@ class ConfigSyncPlatformEntriesTest {
     Map<String, Object> config = new LinkedHashMap<>();
     config.put("proxyUrl", "http://127.0.0.1:7890");
     config.put("builtinAgentsMdPaths", List.of("~/.agents/AGENTS.md", "/etc/agents.md"));
-    config.put("mcpServers", Map.of("ordinary", server));
+    var mcp =
+        entries
+            .parseServer(
+                new ConfigSyncEntry(Map.of("name", "ordinary", "config", server), "mcpServers[0]"),
+                new ArrayList<>(),
+                new ArrayList<>())
+            .config();
     Map<String, Object> raw = new LinkedHashMap<>();
     raw.put("name", "development");
     raw.put("note", " local ");
+    raw.put("mcpServerNames", List.of("ordinary"));
+    raw.put("skillPackageNames", List.of("second", "first"));
     raw.put("daemonConfig", config);
     List<String> declared = new ArrayList<>();
 
@@ -53,13 +60,13 @@ class ConfigSyncPlatformEntriesTest {
     assertEquals(
         List.of("~/.agents/AGENTS.md", "/etc/agents.md"),
         spec.daemonConfig().getBuiltinAgentsMdPaths());
-    assertNotNull(spec.daemonConfig().getMcpServers().get("ordinary"));
-    assertEquals(
-        "Search tools", spec.daemonConfig().getMcpServers().get("ordinary").getDescription());
-    assertEquals(30, spec.daemonConfig().getMcpServers().get("ordinary").getTimeoutSeconds());
-    assertEquals("~/project", spec.daemonConfig().getMcpServers().get("ordinary").getCwd());
-    assertEquals(
-        List.of("search"), spec.daemonConfig().getMcpServers().get("ordinary").getIncludeTools());
+    assertNotNull(mcp);
+    assertEquals(List.of("ordinary"), spec.mcpServerNames());
+    assertEquals(List.of("second", "first"), spec.skillPackageNames());
+    assertEquals("Search tools", mcp.getDescription());
+    assertEquals(30, mcp.getTimeoutSeconds());
+    assertEquals("~/project", mcp.getCwd());
+    assertEquals(List.of("search"), mcp.getIncludeTools());
   }
 
   // Unknown fields and MCP secret maps are rejected without leaking secret values.
@@ -129,24 +136,34 @@ class ConfigSyncPlatformEntriesTest {
                       new ConfigSyncEntry(raw, "environments[0]"),
                       new ArrayList<>(),
                       new ArrayList<>()));
-      assertTrue(error.getMessage().contains("MCP secret maps"));
+      var rejected =
+          assertThrows(
+              DomainException.class,
+              () ->
+                  entries.parseServer(
+                      new ConfigSyncEntry(
+                          Map.of("name", "private", "config", server), "mcpServers[0]"),
+                      new ArrayList<>(),
+                      new ArrayList<>()));
+      assertFalse(rejected.getMessage().contains("hidden"));
       assertFalse(error.getMessage().contains("hidden"));
     }
   }
 
-  // Missing/empty MCP maps are allowed, while malformed server/config shapes fail.
   @Test
-  void acceptsMcpServerMapsWithoutSecretMapsAndRequiresObjectConfig() {
+  void rejectsEmbeddedMcpEvenWhenEmptyAndRequiresObjectConfig() {
     for (Object mcpServers : Arrays.asList(null, Map.of())) {
       Map<String, Object> config = new LinkedHashMap<>();
       config.put("mcpServers", mcpServers);
       Map<String, Object> raw = validEntry();
       raw.put("daemonConfig", config);
-      var parsed =
-          entries.parseEnvironment(
-              new ConfigSyncEntry(raw, "environments[0]"), new ArrayList<>(), new ArrayList<>());
-      assertNotNull(parsed);
-      assertEquals(List.of("~/.agents/AGENTS.md"), parsed.daemonConfig().getBuiltinAgentsMdPaths());
+      assertThrows(
+          DomainException.class,
+          () ->
+              entries.parseEnvironment(
+                  new ConfigSyncEntry(raw, "environments[0]"),
+                  new ArrayList<>(),
+                  new ArrayList<>()));
     }
     Map<String, Object> invalidServers = new LinkedHashMap<>();
     invalidServers.put("mcpServers", "not-a-map");

@@ -28,7 +28,9 @@ import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelService;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
 import fun.fengwk.kkstudio.platform.catalog.support.AgentEditableSupport;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
+import fun.fengwk.kkstudio.platform.environment.McpServerService;
 import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginConfigurationService;
 
@@ -149,7 +151,9 @@ class ConfigSyncImportLockPostgresIntegrationTest {
         mock(AgentRepository.class),
         mock(AgentService.class),
         mock(EnvironmentService.class),
-        mock(PluginConfigurationService.class));
+        mock(PluginConfigurationService.class),
+        mock(McpServerService.class),
+        mock(EnvironmentRepository.class));
   }
 
   private static ProviderService providerService(ProviderRepository repository) {
@@ -199,7 +203,8 @@ class ConfigSyncImportLockPostgresIntegrationTest {
 
   private static ConfigSyncPlan plan(List<ConfigSyncParser.ProviderSpec> providers) {
     return new ConfigSyncPlan(
-        providers, List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
+        providers, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
+        List.of());
   }
 
   private static ConfigSyncParser.ProviderSpec providerSpec(String name) {

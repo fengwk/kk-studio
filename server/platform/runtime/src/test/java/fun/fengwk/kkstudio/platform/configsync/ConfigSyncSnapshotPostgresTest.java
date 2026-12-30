@@ -12,7 +12,9 @@ import fun.fengwk.kkstudio.platform.catalog.model.Model;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelGroupMember;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
+import fun.fengwk.kkstudio.platform.catalog.skill.SkillPackageService;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
+import fun.fengwk.kkstudio.platform.environment.McpServerService;
 import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRepository;
 
@@ -52,7 +54,9 @@ class ConfigSyncSnapshotPostgresTest extends PostgresSchemaSupport {
               mock(AgentRepository.class),
               mock(EnvironmentRepository.class),
               mock(PluginConfigurationRepository.class),
-              ConfigSyncFixtures.registry());
+              ConfigSyncFixtures.registry(),
+              mock(McpServerService.class),
+              mock(SkillPackageService.class));
       // 每个用户目录大小固定，比较不同组数下的模型查询成本，不绑定具体 SQL 条数。
       int small = 0;
       for (int groups : List.of(2, 100)) {
