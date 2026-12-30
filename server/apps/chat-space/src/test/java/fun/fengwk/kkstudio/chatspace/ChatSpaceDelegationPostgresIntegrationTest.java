@@ -396,7 +396,9 @@ class ChatSpaceDelegationPostgresIntegrationTest {
 
     List<String> differentTitle = new ArrayList<>(args);
     differentTitle.set(differentTitle.indexOf("--title") + 1, "Different title");
-    assertConflict("IDEMPOTENCY_KEY_REUSED", op.execute(s.execution(), differentTitle));
+    var rejected = op.execute(s.execution(), differentTitle);
+    assertConflict("IDEMPOTENCY_KEY_REUSED", rejected);
+    assertEquals(key.toString(), JSON.readTree(rejected.getResultJson()).path("key").asString());
 
     var managed =
         op.execute(
@@ -491,7 +493,9 @@ class ChatSpaceDelegationPostgresIntegrationTest {
           ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
           op.execute(s.execution(), bad).getErrorCode());
     }
-    assertEquals(2, ledger.listBySourceControl(s.control()).size());
+    assertTrue(
+        ledger.listBySourceControl(s.control()).isEmpty(),
+        "Session creation does not dispatch a turn; rejected arguments must not create a receipt");
     verify(creation, times(4)).create(any(), any(), any(), any(), any(), any());
   }
 

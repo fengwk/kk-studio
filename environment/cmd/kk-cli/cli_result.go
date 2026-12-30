@@ -29,6 +29,11 @@ func writeExecutionResult(out io.Writer, jsonMode bool, op executionipc.Operatio
 			if raw := json.RawMessage(diagnostic); isBusinessError(raw) {
 				return &executionFailure{data: raw}
 			}
+			// Local tools can explicitly provide a public diagnostic without a business outcome.
+			if key == "" {
+				return diagnostic
+			}
+			return &executionFailure{data: errorJSON("FAILED", "UNKNOWN", diagnostic.Error(), key)}
 		}
 		code, outcome, message := knownCLIError(err)
 		if code != "" && key == "" {
@@ -168,7 +173,6 @@ func writeExecutionError(w io.Writer, jsonMode bool, data json.RawMessage) {
 // Only explicit, public rejections establish that a call was not started.
 func knownCLIError(err error) (code, outcome, message string) {
 	var usage cliUsageError
-	var diagnostic executionipc.Diagnostic
 	switch {
 	case errors.Is(err, executionipc.ErrExecutionRequired):
 		return "EXECUTION_REQUIRED", "NOT_STARTED", executionipc.ErrExecutionRequired.Error()
@@ -184,8 +188,6 @@ func knownCLIError(err error) (code, outcome, message string) {
 		return "INVALID_ARGUMENTS", "NOT_STARTED", executionipc.ErrRequestTooLarge.Error()
 	case errors.As(err, &usage):
 		return "INVALID_ARGUMENTS", "NOT_STARTED", usage.Error()
-	case errors.As(err, &diagnostic):
-		return "FAILED", "UNKNOWN", diagnostic.Error()
 	default:
 		return "", "", ""
 	}
