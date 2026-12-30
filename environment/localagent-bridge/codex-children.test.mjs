@@ -73,6 +73,43 @@ test('native task events own the same child identity', () => {
   assert.equal(jobs.live[0].stoppable, true);
 });
 
+test('large child deltas keep a bounded UTF-8 preview and restart with a fresh report', () => {
+  const { children, spawn, child, frames } = setup();
+  spawn('1');
+  child('1', 'turn_active');
+  children.rootEnded();
+  child('1', 'text_delta', { text: '首' + '中'.repeat(6000) });
+  child('1', 'text_delta', { text: '中'.repeat(20000) + '尾' });
+  child('1', 'text_delta', { text: 'outside the original window' });
+  assert.ok(Buffer.byteLength(children.children.get('1').text) <= 16 << 10);
+  child('1', 'turn_ended', { outcome: { kind: 'completed' } });
+  assert.equal(children.children.get('1').text, '');
+  child('1', 'turn_active');
+  child('1', 'text_delta', { text: '新' });
+  child('1', 'turn_ended', { outcome: { kind: 'completed' } });
+  const half = '中'.repeat(2729);
+  assert.deepEqual(frames.map(f => [f.status, f.report]), [
+    ['RUNNING', undefined], ['COMPLETED', `首${half}${half}尾`], ['RUNNING', undefined], ['COMPLETED', '新'],
+  ]);
+});
+
+test('waited children retain no body after completion or late text', () => {
+  const { children, spawn, child, frames } = setup();
+  const retained = () => [...children.children.values()].reduce((sum, c) => sum + Buffer.byteLength(c.text), 0);
+  for (let i = 1; i <= 64; i++) {
+    const id = String(i);
+    spawn(id);
+    child(id, 'turn_active');
+    child(id, 'text_delta', { text: '中'.repeat(20000) });
+    child(id, 'turn_ended', { outcome: { kind: 'completed' } });
+  }
+  assert.equal(retained(), 0);
+  child('1', 'text_delta', { text: '迟' });
+  assert.equal(retained(), 0);
+  children.rootEnded();
+  assert.deepEqual(frames, []);
+});
+
 test('a finished child that starts another turn runs again', () => {
   const { jobs, children, spawn, child } = setup();
   spawn('a');
