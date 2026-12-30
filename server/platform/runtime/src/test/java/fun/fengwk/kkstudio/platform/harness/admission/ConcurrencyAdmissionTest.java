@@ -78,7 +78,7 @@ class ConcurrencyAdmissionTest {
       }
       start.countDown();
       assertTrue(finished.await(5, TimeUnit.SECONDS));
-      assertTrue(leases.size() <= limit);
+      assertEquals(limit, leases.size());
     } finally {
       leases.forEach(ConcurrencyAdmission.Lease::close);
       executor.shutdownNow();

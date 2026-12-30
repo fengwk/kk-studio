@@ -57,6 +57,7 @@ import fun.fengwk.kkstudio.platform.harness.local.PostgresqlLocalTurnStorage;
 
 import javax.sql.DataSource;
 
+import java.sql.Timestamp;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -95,7 +96,11 @@ class PostgresqlGenerationAttemptTest {
     // RUNNING
     Long runningModel = nextFixtureId();
     Seed runningSeed = seedBuiltinModel(runningModel);
-    updateModel(runningModel, model -> model.markRunning(T1));
+    String requestedAt = "select requested_at from builtin_model_invocation where id = ?";
+    assertNull(jdbc.queryForObject(requestedAt, Timestamp.class, runningModel));
+    updateModel(runningModel, model -> model.markRunning(T2));
+    assertEquals(
+        Timestamp.from(T2), jdbc.queryForObject(requestedAt, Timestamp.class, runningModel));
     assertAttemptMatches(
         builtinRuntime, runningSeed.threadId(), GenerationStatus.RUNNING, runningModel);
 

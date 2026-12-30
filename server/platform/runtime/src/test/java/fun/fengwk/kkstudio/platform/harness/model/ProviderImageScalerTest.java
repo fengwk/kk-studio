@@ -6,12 +6,15 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 
 import javax.imageio.ImageIO;
+import javax.imageio.stream.MemoryCacheImageInputStream;
 
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -34,6 +37,28 @@ import java.util.Objects;
 class ProviderImageScalerTest {
 
   private static final long GENEROUS_BYTES = 64L * 1024L * 1024L;
+
+  @Test
+  void decodingClosesImageInputOnSuccessAndFailure() throws IOException {
+    for (boolean valid : new boolean[] {true, false}) {
+      byte[] bytes = valid ? TestImages.png(8, 4) : new byte[0];
+      var input = new MemoryCacheImageInputStream(new ByteArrayInputStream(bytes));
+      try (var ignored =
+          Mockito.mockStatic(
+              ImageIO.class,
+              invocation ->
+                  invocation.getMethod().getName().equals("createImageInputStream")
+                      ? input
+                      : invocation.callRealMethod())) {
+        if (valid) {
+          assertEquals(8, TestImages.decode("image/png", bytes).getWidth());
+        } else {
+          assertThrows(IllegalStateException.class, () -> TestImages.decode("image/png", bytes));
+        }
+        assertThrows(IOException.class, input::getStreamPosition);
+      }
+    }
+  }
 
   // ---------- 档位框与方向 ----------
 

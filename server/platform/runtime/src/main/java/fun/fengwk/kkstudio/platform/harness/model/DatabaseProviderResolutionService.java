@@ -84,24 +84,24 @@ public final class DatabaseProviderResolutionService implements ProviderResoluti
     String baseUrl = provider.baseUrl();
     // 准入期验证 endpoint 非空白：确定性失败在 resolve 阶段暴露，而不是推迟到 transport。
     new ProviderDescriptor(providerName, providerType, baseUrl, timeoutPolicy);
-    ProviderRequest effectiveRequest =
-        new ProviderRequest(
-            request.model(),
-            request.variant(),
-            request.outputTokens(),
-            request.systemInstruction(),
-            // 每次 attempt 物化 durable Resource：durable 请求只含 blobId/name/preview，内联 media 仅存在于有效请求。
-            // 内联媒体能力来自当前协议，输入能力与大小校验必须在发送前完成。
-            resourceMaterializer.materialize(
-                request.messages(),
-                request.model().inputModalities(),
-                providerType.mediaCapabilities()),
-            request.tools(),
-            // cache control 已在规划期冻结（retention + session key）；执行期不按当前 capability 重新规范化。
-            request.cacheControl(),
-            request.baselineHasClientTools());
     return new ResolvedExecution(
-        effectiveRequest,
+        () ->
+            new ProviderRequest(
+                request.model(),
+                request.variant(),
+                request.outputTokens(),
+                request.systemInstruction(),
+                // 每次 attempt 物化 durable Resource：durable 请求只含 blobId/name/preview，内联 media
+                // 仅存在于有效请求。
+                // 内联媒体能力来自当前协议，输入能力与大小校验必须在发送前完成。
+                resourceMaterializer.materialize(
+                    request.messages(),
+                    request.model().inputModalities(),
+                    providerType.mediaCapabilities()),
+                request.tools(),
+                // cache control 已在规划期冻结（retention + session key）；执行期不按当前 capability 重新规范化。
+                request.cacheControl(),
+                request.baselineHasClientTools()),
         timeoutPolicy,
         effectiveTimeoutPolicy -> {
           ProviderDescriptor descriptor =

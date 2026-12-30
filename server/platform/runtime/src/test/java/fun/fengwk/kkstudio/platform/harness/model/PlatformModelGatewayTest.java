@@ -174,6 +174,35 @@ class PlatformModelGatewayTest {
             () -> gateway(transientFailure, new ConcurrencyAdmission(1)).admit(EXECUTION)));
   }
 
+  @Test
+  void preparationFailuresReleaseCapacity() {
+    var capacity = new ConcurrencyAdmission(1);
+    for (RuntimeException failure :
+        List.of(new IllegalArgumentException(), new IllegalStateException())) {
+      var gateway =
+          new PlatformModelGateway(
+              (identity, type, request) ->
+                  new ProviderResolutionService.ResolvedExecution(
+                      () -> {
+                        throw failure;
+                      },
+                      TIMEOUT_POLICY,
+                      policy -> {
+                        throw new AssertionError();
+                      }),
+              () -> BUSY_DELAY,
+              capacity);
+      if (failure instanceof IllegalArgumentException) {
+        var rejected = assertInstanceOf(ModelGateway.Rejected.class, gateway.admit(EXECUTION));
+        assertEquals(ProviderErrorKind.INVALID_REQUEST, rejected.error().kind());
+      } else {
+        assertSame(
+            failure, assertThrows(IllegalStateException.class, () -> gateway.admit(EXECUTION)));
+      }
+      capacity.tryAcquire().orElseThrow().close();
+    }
+  }
+
   /** 打开 Provider 失败（adapter 装配错误）是确定性 INVALID_REQUEST 失败，名额照常释放。 */
   @Test
   void providerSetupFailureIsInvalidRequest() {
@@ -391,7 +420,7 @@ class PlatformModelGatewayTest {
         throw resolveFailure;
       }
       return new ResolvedExecution(
-          effectiveRequest == null ? request : effectiveRequest,
+          () -> effectiveRequest == null ? request : effectiveRequest,
           TIMEOUT_POLICY,
           policy -> {
             openCount.incrementAndGet();

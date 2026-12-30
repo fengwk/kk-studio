@@ -733,8 +733,9 @@ class UsageCostProjectionServiceTest {
     BranchSettings settings = settings("model-a");
     Entry assistantA = assistant(ASSISTANT_A_ID, USER_A_ID, MODEL_A, oneMillionInputTokens());
     Entry endA = turnEnd(TURN_END_A_ID, ASSISTANT_A_ID, TURN_A_ID);
+    stubModel("provider-b", "model-b", pricing(BigDecimal.TEN, BigDecimal.ZERO, BigDecimal.ZERO));
     Entry startB = turnStart(TURN_B_ID, TURN_END_A_ID, settings);
-    Entry assistantB = assistant(ASSISTANT_B_ID, USER_B_ID, MODEL_A, oneMillionInputTokens());
+    Entry assistantB = assistant(ASSISTANT_B_ID, USER_B_ID, MODEL_B, oneMillionInputTokens());
     EntrySlice delta =
         new EntrySlice(
             USER_A_ID, List.of(assistantA, endA, startB, user(USER_B_ID, TURN_B_ID), assistantB));
@@ -744,7 +745,26 @@ class UsageCostProjectionServiceTest {
     Map<Long, HarnessUsageCostDTO> costs = service.project(delta, state);
     assertEquals(2, costs.size());
     assertEquals("1", costs.get(ASSISTANT_A_ID).getAmount());
-    assertEquals("1", costs.get(ASSISTANT_B_ID).getAmount());
+    assertEquals("10", costs.get(ASSISTANT_B_ID).getAmount());
+
+    Entry missing = assistant(ASSISTANT_A_ID, USER_A_ID, null, oneMillionInputTokens());
+    EntrySlice incomplete =
+        new EntrySlice(
+            USER_A_ID, List.of(missing, endA, startB, user(USER_B_ID, TURN_B_ID), assistantB));
+    assertEquals(
+        Map.of(ASSISTANT_B_ID, costs.get(ASSISTANT_B_ID)), service.project(incomplete, state));
+    var full =
+        List.of(
+            turnStart(TURN_A_ID, ROOT_ID, settings),
+            user(USER_A_ID, TURN_A_ID),
+            missing,
+            endA,
+            startB,
+            user(USER_B_ID, TURN_B_ID),
+            assistantB);
+    assertEquals(
+        "assistant metadata is missing the actual model selection: entry=" + ASSISTANT_A_ID,
+        assertThrows(IllegalStateException.class, () -> service.project(full)).getMessage());
   }
 
   private static ModelUsage oneMillionInputTokens() {

@@ -15,6 +15,7 @@ import org.junit.jupiter.api.RepetitionInfo;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.AdditionalAnswers;
 import org.slf4j.LoggerFactory;
 import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -79,11 +80,13 @@ import fun.fengwk.kkstudio.platform.harness.thread.query.UsageCostProjectionServ
 import java.time.Clock;
 import java.time.Duration;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
 
 class LocalAppendPostgresqlTest {
   private final HarnessStore store = resetStore();
@@ -627,6 +630,27 @@ class LocalAppendPostgresqlTest {
   void waitingForExecutionTreeDoesNotBlockDaemonHeartbeat() throws Exception {
     append(1);
     var registry = registry(node);
+    var waiter = new CompletableFuture<Integer>();
+    var observed = mock(HarnessStore.class, AdditionalAnswers.delegatesTo(store));
+    doAnswer(
+            call -> {
+              Function<HarnessStore.Transaction, Object> action = call.getArgument(0);
+              return store.transaction(
+                  tx -> {
+                    waiter.complete(
+                        jdbc().queryForObject("select pg_backend_pid()", Integer.class));
+                    return action.apply(tx);
+                  });
+            })
+        .when(observed)
+        .transaction(any());
+    var appender =
+        new PostgresqlLocalTurnJournal(
+            observed,
+            node,
+            ignored -> {},
+            preparation,
+            () -> new DriverRegistry(new FakeAgentDriver("local")));
     UUID lease =
         jdbc()
             .queryForObject(
@@ -639,8 +663,15 @@ class LocalAppendPostgresqlTest {
               tx -> {
                 tx.threads().lockTree(seed.threadId());
                 var pending =
-                    executor.submit(() -> journal.reserveSteer(claim, route, snapshot("")));
-                assertDoesNotThrow(() -> awaitDoneOrWaitingForLock(pending));
+                    executor.submit(() -> appender.reserveSteer(claim, route, snapshot("")));
+                long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+                int pid = assertDoesNotThrow(() -> waiter.get(10, TimeUnit.SECONDS));
+                while (!jdbc()
+                    .queryForObject(
+                        "select pg_backend_pid() = any(pg_blocking_pids(?))", Boolean.class, pid)) {
+                  assertFalse(pending.isDone());
+                  assertTrue(System.nanoTime() < deadline, "append not blocked by tree holder");
+                }
                 assertFalse(pending.isDone(), "the turn must wait for the execution tree");
                 var heartbeat =
                     executor.submit(

@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.platform.harness.model;
 
+import org.springframework.util.function.SingletonSupplier;
+
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.model.provider.ModelCallTimeoutPolicy;
 import fun.fengwk.kkstudio.harness.model.provider.ModelProvider;
@@ -8,6 +10,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 
 import java.util.Objects;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 /**
  * 把内存 {@link ProviderRequest} 解析为可直接调用的 {@link ModelProvider}、传输用 {@link ModelCallTimeoutPolicy}
@@ -26,22 +29,23 @@ public interface ProviderResolutionService {
   /** 冻结的解析结果：包含最终有效 {@link ProviderRequest}、私有的 Provider opener 与非敏感的 timeout policy。 */
   final class ResolvedExecution {
 
-    private final ProviderRequest effectiveRequest;
+    private final SingletonSupplier<ProviderRequest> effectiveRequest;
     private final ModelCallTimeoutPolicy timeoutPolicy;
     private final Function<ModelCallTimeoutPolicy, ModelProvider> providerOpener;
 
     ResolvedExecution(
-        ProviderRequest effectiveRequest,
+        Supplier<ProviderRequest> effectiveRequest,
         ModelCallTimeoutPolicy timeoutPolicy,
         Function<ModelCallTimeoutPolicy, ModelProvider> providerOpener) {
-      this.effectiveRequest = Objects.requireNonNull(effectiveRequest, "effectiveRequest");
+      this.effectiveRequest =
+          SingletonSupplier.of(Objects.requireNonNull(effectiveRequest, "effectiveRequest"));
       this.timeoutPolicy = Objects.requireNonNull(timeoutPolicy, "timeoutPolicy");
       this.providerOpener = Objects.requireNonNull(providerOpener, "providerOpener");
     }
 
-    /** 最终有效请求：transport 必须使用它，而不是持久化的原 request。 */
+    /** 取得并发名额后首次调用才物化媒体，transport 复用同一份有效请求。 */
     public ProviderRequest effectiveRequest() {
-      return effectiveRequest;
+      return effectiveRequest.obtain();
     }
 
     public ModelCallTimeoutPolicy timeoutPolicy() {

@@ -63,11 +63,7 @@ public final class PlatformModelGateway implements ModelGateway {
           providerResolution.resolve(
               execution.turnIdentity(), execution.providerType(), execution.request());
     } catch (IllegalArgumentException setupFailure) {
-      // 发出请求前的确定性装配失败：终止 invocation，绝不重试。
-      return new Rejected(
-          new ModelInvocationError(
-              ProviderErrorKind.INVALID_REQUEST,
-              message(setupFailure, "cannot resolve provider for model invocation")));
+      return rejected(setupFailure);
     }
     // Failure metadata is externally visible; report the real upstream wire model, never catalog
     // refs.
@@ -76,8 +72,25 @@ public final class PlatformModelGateway implements ModelGateway {
     if (acquired.isEmpty()) {
       return new Busy(busyRetryDelay.get());
     }
-    return new AdmittedExecution(
-        resolved, acquired.orElseThrow(), execution.providerType().wireValue(), modelName);
+    var lease = acquired.orElseThrow();
+    try {
+      resolved.effectiveRequest();
+      return new AdmittedExecution(
+          resolved, lease, execution.providerType().wireValue(), modelName);
+    } catch (RuntimeException | Error failure) {
+      lease.close();
+      if (failure instanceof IllegalArgumentException invalid) {
+        return rejected(invalid);
+      }
+      throw failure;
+    }
+  }
+
+  private static Rejected rejected(IllegalArgumentException failure) {
+    return new Rejected(
+        new ModelInvocationError(
+            ProviderErrorKind.INVALID_REQUEST,
+            message(failure, "cannot resolve provider for model invocation")));
   }
 
   /** 持有并发名额的准入；{@link #run} 与 {@link #close} 都释放它。 */

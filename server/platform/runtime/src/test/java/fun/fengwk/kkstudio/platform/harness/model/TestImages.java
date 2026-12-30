@@ -122,8 +122,8 @@ public final class TestImages {
       throw new IllegalStateException("no reader for " + mediaType);
     }
     ImageReader reader = readers.next();
-    try {
-      reader.setInput(ImageIO.createImageInputStream(new ByteArrayInputStream(bytes)));
+    try (var input = ImageIO.createImageInputStream(new ByteArrayInputStream(bytes))) {
+      reader.setInput(input);
       return reader.read(0);
     } catch (IOException error) {
       throw new IllegalStateException("cannot decode " + mediaType, error);
