@@ -264,7 +264,8 @@ final class ProductionDaemonFixture implements AutoCloseable {
       Files.createDirectories(directory);
       restrictDirectory(directory);
     }
-    return directory;
+    // 与终端工作目录和 Daemon 的文档路径一致，即使临时目录本身是符号链接。
+    return directory.toRealPath();
   }
 
   /** code-server 私有 extensions 目录；可在首个视图打开前预置只读测试扩展，Daemon 启动时只收紧权限、不删除其他扩展。 */
