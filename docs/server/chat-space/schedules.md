@@ -1,6 +1,6 @@
 # 定时任务与补偿调度
 
-假设你用同事共享的环境安排每天 9 点巡检。任务以**定时任务创建者（`owner_user_id`）**的身份执行。同事的账号停用时，定时任务保留，停用期间的巡检不补跑；同事取消共享时，你的定时任务会关闭，重新共享后仍要你手动启用。
+定时任务属于创建者（`schedule_creation.owner_user_id`），以本人身份运行。可以把巡检结果发到有权访问的协作空间，但只能选自己的 Agent 和执行环境。即使能手动在同事的环境中对话，也不能用它安排巡检。空间所有者不能代管成员的个人任务。
 
 判断一次巡检为什么没进会话，先按[触发时间计算](../../../server/studio/src/main/java/fun/fengwk/kkstudio/studio/ScheduleTiming.java)找出应触发的时刻，再看[调度器](../../../server/studio/src/main/java/fun/fengwk/kkstudio/studio/ChatSpaceScheduleDispatcher.java)是否接受这个时刻。
 
@@ -33,11 +33,13 @@
 
 | `target.type` | `target` 的其他字段 | 触发时的行为 |
 | --- | --- | --- |
-| `NEW_SESSION` | 必填 `environmentId` 和 `workspaceMode`，可选 `groupId`。`EXISTING` 必填绝对路径 `cwd`，`MANAGED` 不传目录 | 每次新建独立会话并原子提交首轮输入，不传 `threadId` |
+| `NEW_SESSION` | 必填 `spaceId`、`environmentId` 和 `workspaceMode`，可选 `groupId`。`EXISTING` 必填绝对路径 `cwd`，`MANAGED` 不传目录 | 每次新建独立会话并原子提交首轮输入，不传 `threadId` |
 | `CONTINUE` | 仅 `threadId` | 在原公开分支的实际目录继续工作 |
 | `BRANCH` | 仅 `threadId` | 沿用原会话环境，创建公开分支并提交首轮输入。已有目录模式共享文件，托管模式以源分支当前文件建立独立工作树 |
 
-后两种模式要求本空间的用户执行根分支，不能指向子代理线程（`409 SCHEDULE_TARGET_CHANGED`）。定时任务暂停后仍引用目标；要删除目标分组、把会话移入垃圾箱或永久删除会话，先改选目标或删除定时任务。不能把垃圾箱会话设为定时任务目标。
+后两种模式不传 `spaceId`，由会话放置推导空间。必须指向用户公开执行根，子代理线程不合格（`409 SCHEDULE_TARGET_CHANGED`）。[目标校验](../../../server/studio/src/main/java/fun/fengwk/kkstudio/studio/ChatSpaceScheduleTargets.java)检查成员资格和资产归属，已有分支的绑定环境也须自有，借用资产报 `SCHEDULE_OWN_ASSETS_REQUIRED`。Local Agent 绑定不符报 `LOCAL_ENVIRONMENT_MISMATCH`。
+
+暂停保留目标。删除目标空间根、文件夹或分支时，同事务按任务 ID 升序锁定所有直接引用的任务，包括已暂停任务；置 `enabled=false`，清空 `root_space_id`、`folder_id`、`session_id`、`thread_id`，递增版本并删除闹钟。任务定义和运行历史保留，不自动退回根目录，重新启用须指定有效目标。
 
 托管分支在快照前和最终接纳时都要确认源分支空闲、历史头未变且没有待保存的检查点。检查点未完成时返回 `WORKSPACE_CHECKPOINT_PENDING`，不使用旧版本代替。宿主机准备目录和文件快照时不持数据库锁。提交前重新核对权限、定时任务版本与宿主实例，工作区记录、首轮输入与定时任务结果在同一事务提交。
 
@@ -49,24 +51,24 @@
 
 | 条件 | 准入动作 | 结果 |
 | --- | --- | --- |
-| 空间归档、关联账号停用，或触发点不晚于空间或账号的最近恢复时间 | `SKIP_OCCURRENCE` | 不写运行记录，推进到下一次未来触发；一次性定时任务移除闹钟 |
+| 关联账号停用，或触发点不晚于账号的最近恢复时间 | `SKIP_OCCURRENCE` | 不写运行记录，推进到下一次未来触发；一次性定时任务移除闹钟 |
 | 创建者失去成员或资产使用资格，或目标已删除 | `DISABLE` | 关闭定时任务并移除闹钟，不写运行记录 |
 | 资格仍有效，但没有可补偿的触发点 | `RECORD_EXPIRED` | 整段过期时间只按闹钟时刻写一次 `SKIPPED / EXPIRED`，不设置开始时间；直接推进到当前时刻之后的首次触发，一次性定时任务移除闹钟 |
 | 其余符合补偿条件的触发点 | `SUBMIT` | 准备回合，复核通过后提交 |
 
-归档、取消归档和账号停用、恢复本身都不改 `enabled` 或闹钟。调度器检查创建者、Agent 所有者及环境所有者（续聊和分支取会话绑定环境），以 `unarchived_at` 和相关账号的 `reenabled_at` 区分恢复前后的触发点。恢复之后的触发点仍可正常补跑。
+账号停用、恢复本身都不改 `enabled` 或闹钟。调度器检查创建者、Agent 所有者及环境所有者（续聊和分支取会话绑定环境），以 相关账号的 `reenabled_at` 区分恢复前后的触发点。恢复之后的触发点仍可正常补跑。
 
-移出成员会关闭本人创建的定时任务及依赖其共享的定时任务；取消共享只影响依赖该共享的其他成员，删除资产则包括资产所有者。关闭后保留定义和历史，不新增 `NOT_SUBMITTED` 行。
+移出成员同事务关闭其指向该空间的启用任务。资产删除后复核并关闭依赖任务。关闭后保留定义和历史，不新增 `NOT_SUBMITTED` 行。
 
 ### 准备期间权限发生变化
 
-例如 9:00 的巡检已经开始准备目录，9:01 共享者的账号停用又恢复。提交前账号虽然可用，9:00 仍不晚于最近恢复时间，因此这次不提交也不写运行记录。若准备期间改为取消共享，依赖它的定时任务则会关闭。见[定时任务集成测试](../../../server/studio/src/test/java/fun/fengwk/kkstudio/studio/ChatSpaceSchedulesPostgresIntegrationTest.java)。
+例如 9:00 的巡检已经开始准备目录，9:01 创建者的账号停用又恢复。提交前账号虽然可用，9:00 仍不晚于最近恢复时间，因此这次不提交也不写运行记录。若准备期间创建者退出目标空间，任务则会关闭。见[定时任务集成测试](../../../server/studio/src/test/java/fun/fengwk/kkstudio/studio/ChatSpaceSchedulesPostgresIntegrationTest.java)。
 
-宿主探测在事务外执行。准备前与提交前分别复核，防止准备期间权限或配置发生变化。按账号 → 空间及成员 → 资产及共享 → 会话位置 → 定时任务的顺序加锁；提交、运行记录和本次认领的闹钟更新在同一事务中完成。一次性定时任务处理后没有下一次闹钟。
+宿主探测在事务外执行。准备前与提交前分别复核，防止准备期间权限或配置发生变化。按账号 → 空间及成员 → 个人资产 → 会话位置 → 定时任务的顺序加锁；提交、运行记录和本次认领的闹钟更新在同一事务中完成。一次性定时任务处理后没有下一次闹钟。
 
 ## 手动运行与提交结果
 
-创建者可以立即运行已暂停或尚未到期的定时任务。手动运行不受补偿窗口限制，不消耗计划中的触发点；临时不可用时不推进闹钟，确认永久失权时仍关闭定时任务并返回原拒绝。用原 `Idempotency-Key` 重查结果仍要检查成员、空间、创建者与目标资格。若输出会话在垃圾箱，运行记录仍在，但列表隐藏 `outputThreadId`，手动重放返回 404；恢复后仍须通过当前资格检查。
+创建者可以立即运行已暂停或尚未到期的定时任务。手动运行不受补偿窗口限制，不消耗计划中的触发点；临时不可用时不推进闹钟，确认永久失权时仍关闭定时任务并返回原拒绝。用原 `Idempotency-Key` 重查结果仍要检查成员、空间、创建者与目标资格。若输出分支不可见，运行记录仍在，但列表隐藏 `outputThreadId`，手动重放不返回不可见的输出。
 
 **运行记录说明是否提交给执行内核，不代表模型执行成功。** `SUBMITTED` 表示已提交；续聊目标正忙或分支源仍有执行未结束时记 `SKIPPED / BUSY`，不排队等待；环境离线等非失权提交失败记 `NOT_SUBMITTED`。
 
@@ -76,34 +78,34 @@
 
 ## 创建幂等与删除事实
 
-新建定时任务以请求头 `Idempotency-Key` 的规范小写 UUID 作为 `requestKey`，幂等范围是 `(actor_user_id, space_id, request_key)`。请求摘要是接纳后的草稿经严格 JSON 序列化得到的 SHA-256 十六进制，其中触发器补齐 `catchUpMinutes` 的默认值。定时任务定义表只保存当前定义；创建键、请求摘要、分配的定时任务 ID 和删除标记保存在创建事实表 `schedule_creation` 中。创建事实不引用定时任务定义行，定时任务删除后仍保留，所以已删定时任务的创建键不会再次被使用；表结构、外键保留与索引见[ChatSpace 数据模型](data-model.md)。
+新建定时任务以请求头 `Idempotency-Key` 的规范小写 UUID 作为 `requestKey`，幂等范围是 `(owner_user_id, request_key)`。请求摘要是接纳后的草稿经严格 JSON 序列化得到的 SHA-256 十六进制，其中触发器补齐 `catchUpMinutes` 的默认值。定时任务定义表只保存当前定义；创建者、创建键、请求摘要和分配的定时任务 ID 保存在创建事实表 `schedule_creation` 中。创建事实不引用定时任务定义行，定时任务删除后仍保留，所以已删定时任务的创建键不会再次被使用；表结构、外键保留与索引见[Studio 数据模型](data-model.md)。
 
 [创建服务](../../../server/studio/src/main/java/fun/fengwk/kkstudio/studio/ChatSpaceSchedules.java)在 `READ_COMMITTED` 事务内按以下顺序处理：
 
-1. 先检查空间成员资格，再校验草稿、查询创建事实。若已存在且已标记删除，直接返回 `409 SCHEDULE_DELETED`，不重建也不返回旧对象。
-2. 接纳触发规则并解析目标。没有创建事实时先计算下次触发时间，重放时跳过这一步。复核成员、Agent 与目标权限后分配新的数字定时任务 `id`（JSON 为规范正十进制字符串），尝试插入创建事实占位。预约成功则在同一事务插入版本为 `1` 的定时任务定义、同步 `SCHEDULE` 闹钟并登记 `space_changed` 通知；换用新创建键重建会得到新 `id` 与初始版本。
-3. 占位未插入说明并发同键已被抢先写入：另起一条语句读取已提交的胜出记录。已删除返回 `409 SCHEDULE_DELETED`（此分支不重复查成员）；草稿摘要不一致返回 `409 IDEMPOTENCY_KEY_REUSED`；摘要一致则按胜出 `schedule_id` 返回当前定时任务定义，若读取时已不存在同样返回 `409 SCHEDULE_DELETED`。
+1. 查个人创建事实，存在回执但定义已不存在表示已删除，返回 `409 SCHEDULE_DELETED`。接纳触发规则并解析目标；仅新请求计算下次触发时间。
+2. 分配数字 `id`（JSON 为规范正十进制字符串），尝试插入创建事实。未插入时另起语句读取胜出记录。已删除返回 `409 SCHEDULE_DELETED`，摘要不同返回 `409 IDEMPOTENCY_KEY_REUSED`；一致则返回本人当前定义，不重新接纳目标或重建闹钟，读取时定义已不存在仍报已删除。
+3. 插入成功才锁定并复核成员、个人资产和目标。启用时要求有未来触发点。同事务插入版本 `1` 的定义、同步 `SCHEDULE` 闹钟并登记 `schedules` 通知（载荷为用户 ID）。失败则连同占位一起回滚。
 
-删除在同一事务内先锁成员并核对管理资格与 `expectedVersion`，再删闹钟、定时任务定义行（运行记录由外键级联删除）并标记创建事实的删除时间，最后登记变更通知。标记删除数或删除行数不为 `1` 时整笔回滚并报服务器内部错误。迟到的编辑、暂停或再次删除若找不到原 `id` 的定时任务行，返回 `404 RESOURCE_NOT_FOUND`，不会命中其他定时任务。
+删除在同一事务内锁本人任务并核对 `expectedVersion`，再删闹钟、定义行（运行记录由外键级联删除），最后登记变更通知。定义删除行数不为 `1` 时回滚。迟到的编辑、暂停或再次删除返回 `404 RESOURCE_NOT_FOUND`。
 
 ## HTTP 路由速览
 
-统一前缀 `/api/chat-spaces/{spaceId}/schedules`。成员均可查看定时任务和运行记录；写操作要求空间未归档。创建者可管理自己的定时任务。空间 `OWNER` 对他人定时任务只能单独暂停（除版本外仅传 `enabled=false`）或删除，不可代为编辑、启用或手动运行（`403 SCHEDULE_OWNER_REQUIRED`）。
+统一前缀 `/api/schedules`。只读写本人任务和运行记录，他人的 ID 返回 `404 RESOURCE_NOT_FOUND`。仅暂停（除版本外只传 `enabled=false`）锁本人任务核对版本，已暂停则不写入。其他编辑先校验快照版本，复核目标后锁任务再验版本，成功递增版本。
 
 | 路径 | 方法 | 说明 |
 | --- | --- | --- |
-| 前缀本身 | `GET` / `POST` | 列表或新建；创建键按账号和空间隔离，首次成功分配数字 `id`；同键同草稿返回当前定时任务，草稿不同返回 `409 IDEMPOTENCY_KEY_REUSED`，已删除创建键返回 `409 SCHEDULE_DELETED` |
-| `/{id}` | `PATCH` / `DELETE` | 局部编辑或启停在请求体传 `expectedVersion`，删除在查询参数传；版本不符返回 `409 version_conflict`。删除同时清除闹钟和运行记录，并在创建事实写入 `deleted_at`（原创建键不可再用） |
+| 前缀本身 | `GET` / `POST` | 列表或新建；创建键按账号隔离，首次成功分配数字 `id`；同键同草稿返回当前定时任务，草稿不同返回 `409 IDEMPOTENCY_KEY_REUSED`，已删除创建键返回 `409 SCHEDULE_DELETED` |
+| `/{id}` | `PATCH` / `DELETE` | 局部编辑或启停在请求体传 `expectedVersion`，删除在查询参数传；版本不符返回 `409 version_conflict`。删除同时清除闹钟和运行记录，保留创建事实（原创建键不可再用） |
 | `/{id}/runs` | `GET` | 按计划时刻、ID 倒序，每页最多 5 条 `items`；将 `olderCursor` 作为下一页的 `before`，为空即结束。无效或跨定时任务游标返回 `INVALID_ARGUMENT` |
 | `/{id}/runs` | `POST` | 手动运行一次；和新建定时任务一样，必须提供规范小写 UUID 请求头 `Idempotency-Key`。处理中定时任务被修改返回 `409 SCHEDULE_CHANGED`，目标会话的空间、环境或目录已变化返回 `409 TURN_PLACEMENT_CHANGED` |
 
-执行期可用 `kk-cli schedule` 列表、查看、新建、编辑、启停或删除当前空间的定时任务；编辑等变更以 `schedule info` 返回的版本为准，发生 `version_conflict` 时刷新并重新确认。CLI 按实际执行用户检查与 Web 相同的管理权限；立即运行使用上述 HTTP 入口。
+执行期 `kk-cli user schedule` 按实际用户管理个人任务。`list`、`show`、`history` 查询要求 `READ`；`create` 新建、`run ID --key UUID` 立即运行及修改要求 `MANAGE_SCHEDULE`。`edit`、`enable`、`disable`、`delete` 使用 `--expect-version`，冲突时重新读取并确认。删除还要求 `DELETE` 和本人在 Web 确认。
 
 ## 参考文档
 
-- [ChatSpace 数据模型](data-model.md)：定时任务目标外键、提交记录保留顺序与删除条件
+- [Studio 数据模型](data-model.md)：定时任务目标外键、提交记录保留顺序与删除条件
 - [Durable Work](../work.md)：持久化任务队列、数据库时钟租约认领与唤醒语义
 
 ---
 
-上级：[ChatSpace](README.md) · [Server](../README.md) · [系统设计](../../system-design.md)
+上级：[Studio](README.md) · [Server](../README.md) · [系统设计](../../system-design.md)
