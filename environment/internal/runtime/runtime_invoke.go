@@ -429,7 +429,7 @@ func (r *Runtime) handleExecutionExitAck(ctx context.Context, e *protocol.Envelo
 }
 
 func (r *Runtime) replay(entry JournalEntry) error {
-	if entry.Recovered && (entry.State == InvocationRunning || len(entry.Terminal) == 0) {
+	if entry.terminalWriteFailed || (entry.Recovered && (entry.State == InvocationRunning || len(entry.Terminal) == 0)) {
 		if err := r.sendRecoverNotFound(entry.InvocationID); err != nil {
 			return err
 		}
@@ -496,6 +496,9 @@ func (r *Runtime) finish(id string, kind protocol.MessageType, payload any, stat
 	}
 	completed, err := r.journal.CompleteDurable(id, state, data, false)
 	if err != nil {
+		if r.options.ReportError != nil {
+			r.options.ReportError(fmt.Errorf("invocation terminal result could not be persisted: %w", err))
+		}
 		return err
 	}
 	if !completed {

@@ -31,6 +31,9 @@ type JournalEntry struct {
 	Acknowledged bool
 	Replayable   bool
 	Recovered    bool `json:"-"`
+
+	// The durable receipt is still RUNNING, but this process has finished the call.
+	terminalWriteFailed bool
 }
 type JournalStart struct {
 	Entry   JournalEntry
@@ -133,6 +136,7 @@ func (j *InvocationJournal) completeDurable(id string, state InvocationState, te
 		return false, nil
 	}
 	previous := cloneEntry(entry)
+	entry.terminalWriteFailed = false
 	entry.State = state
 	entry.Terminal = append([]byte(nil), terminal...)
 	entry.Replayable = replayable
@@ -143,6 +147,7 @@ func (j *InvocationJournal) completeDurable(id string, state InvocationState, te
 		j.entries[id] = entry
 	}
 	if err := j.persistLocked(); err != nil {
+		previous.terminalWriteFailed = true
 		j.entries[id] = previous
 		return false, err
 	}
