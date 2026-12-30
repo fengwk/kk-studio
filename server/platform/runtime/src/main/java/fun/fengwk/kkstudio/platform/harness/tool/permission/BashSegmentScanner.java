@@ -76,6 +76,9 @@ final class BashSegmentScanner {
         if (BashCommandText.isCommandSubstitutionStart(input, i) || ch == '`') {
           return unsupported("command_substitution", segments);
         }
+        if (input.startsWith("$((", i)) {
+          requiresRawApproval = true;
+        }
         if (ch == '"') {
           quote = null;
         }
@@ -98,6 +101,16 @@ final class BashSegmentScanner {
         i++;
         continue;
       }
+      if (input.startsWith("$'", i)) {
+        int end = BashCommandText.ansiCQuoteEnd(input, i);
+        if (end < 0) {
+          return unsupported("unclosed_ansi_c_quote", segments);
+        }
+        requiresRawApproval = true;
+        current.append(input, i, end + 1);
+        i = end;
+        continue;
+      }
       if (ch == '\'') {
         quote = Quote.SINGLE;
         current.append(ch);
@@ -110,6 +123,9 @@ final class BashSegmentScanner {
       }
       if (BashCommandText.isCommandSubstitutionStart(input, i) || ch == '`') {
         return unsupported("command_substitution", segments);
+      }
+      if (input.startsWith("$((", i)) {
+        requiresRawApproval = true;
       }
       if ((ch == '<' || ch == '>') && next != null && next == '(') {
         return unsupported("process_substitution", segments);
@@ -183,7 +199,10 @@ final class BashSegmentScanner {
     if (inConditional) {
       return unsupported("unclosed_double_bracket", segments);
     }
-    pushSegment(segments, current.toString());
+    pushCurrent(segments, current, pendingHeredocs);
+    if (!pendingHeredocs.isEmpty()) {
+      return unsupported("unterminated_heredoc", segments);
+    }
     return new ScanResult(List.copyOf(segments), null, requiresRawApproval);
   }
 
@@ -205,13 +224,6 @@ final class BashSegmentScanner {
     segments.add(trimmed);
     if (!delimiters.isEmpty()) {
       pendingHeredocs.add(new BashHeredoc.PendingHeredoc(segmentIndex, delimiters));
-    }
-  }
-
-  private static void pushSegment(List<String> segments, String value) {
-    String trimmed = value.trim();
-    if (!trimmed.isEmpty()) {
-      segments.add(trimmed);
     }
   }
 

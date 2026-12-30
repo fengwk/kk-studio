@@ -21,6 +21,19 @@ final class BashCommandText {
         && (index + 2 >= value.length() || value.charAt(index + 2) != '(');
   }
 
+  /** 查找已识别的 ANSI-C 引号的末尾，只跳过转义，不解码内容。 */
+  static int ansiCQuoteEnd(String input, int start) {
+    for (int i = start + 2; i < input.length(); i++) {
+      char ch = input.charAt(i);
+      if (ch == '\\') {
+        i++;
+      } else if (ch == '\'') {
+        return i;
+      }
+    }
+    return -1;
+  }
+
   /** heredoc 正文是否含会被 Shell 展开的命令替换（含反引号）。 */
   static boolean hasExpandableCommandSubstitution(String value) {
     for (int i = 0; i < value.length(); i++) {

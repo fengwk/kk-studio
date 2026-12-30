@@ -190,6 +190,7 @@ class BashSurfaceAnalyzerCoverageTest {
     assertTrue(analyzer.analyze("cat <<\\EOF\n$(literal)\nEOF").supported());
     assertTrue(analyzer.analyze("cat <<\"E\\OF\"\n$(literal)\nE\\OF").supported());
     assertReason("cat <<EOF\nplain", "unterminated_heredoc");
+    assertReason("cat 0<<EOF", "unterminated_heredoc");
     assertReason("cat <<EOF\n`date`\nEOF", "command_substitution");
     assertReason("cat <<EOF\n$(date)\nEOF", "command_substitution");
     // 只有允许展开的 heredoc 才把替换当动态内容，其余 delimiter 的正文保持 literal（来源：pi-base bash-command-analyzer）。
@@ -217,6 +218,9 @@ class BashSurfaceAnalyzerCoverageTest {
     assertEquals(
         List.of("cat <<EOF\nhello\nEOF", "echo done"),
         staticSegments("cat <<EOF\nhello\nEOF\necho done"));
+    assertEquals(
+        List.of("cat 0<< 'EOF'\nnotes\nEOF", "echo done"),
+        staticSegments("cat 0<< 'EOF'\nnotes\nEOF\necho done"));
     assertEquals(
         List.of("cat <<A <<B\na\nA\nb\nB", "echo done"),
         staticSegments("cat <<A <<B\na\nA\nb\nB\necho done"));

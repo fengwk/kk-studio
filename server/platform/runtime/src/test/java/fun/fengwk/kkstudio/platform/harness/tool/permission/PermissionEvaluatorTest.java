@@ -245,6 +245,41 @@ class PermissionEvaluatorTest {
   }
 
   @Test
+  void uncertainShellSyntaxRequiresApprovalAndKeepsRawDenials() {
+    ToolSettings allow =
+        settings(Map.of(SHELL, List.of(new PermissionRule("*", PermissionAction.ALLOW))));
+    for (String command :
+        List.of(
+            "printf '%s' $'ready'; printf done",
+            "printf '%s' \"$((1 + 2))\"; printf done",
+            "printf ready; cat <<EOF",
+            "cat 0<<'EOF'\nnotes\nEOF\nprintf done")) {
+      ToolSettings deny =
+          settings(
+              Map.of(
+                  "*",
+                  List.of(new PermissionRule(command, PermissionAction.DENY)),
+                  SHELL,
+                  List.of(new PermissionRule("*", PermissionAction.ALLOW))));
+      assertEquals(PermissionAction.ASK, shellAction(command, allow), command);
+      assertEquals(PermissionAction.DENY, shellAction(command, deny), command);
+    }
+  }
+
+  @Test
+  void ansiCQuoteKeepsFollowingSegmentAvailableForDeny() {
+    ToolSettings deny =
+        settings(
+            Map.of(
+                SHELL,
+                List.of(
+                    new PermissionRule("*", PermissionAction.ALLOW),
+                    new PermissionRule("printf done", PermissionAction.DENY))));
+    assertEquals(
+        PermissionAction.DENY, shellAction("printf '%s' $'it\\'s ready'; printf done", deny));
+  }
+
+  @Test
   void unixPathRulesPreserveLiteralBackslashesAndCase() {
     ToolSettings rules =
         settings(
