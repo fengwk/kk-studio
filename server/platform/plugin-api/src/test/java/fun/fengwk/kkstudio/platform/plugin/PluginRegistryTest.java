@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 
@@ -128,7 +130,8 @@ class PluginRegistryTest {
   @Test
   void rejectsDuplicatePluginIdDuringConstruction() {
     Plugin first = createMockPlugin("dupe-plugin", "First Dupe");
-    Plugin second = createMockPlugin("dupe-plugin", "Second Dupe");
+    Plugin second = mock(Plugin.class);
+    when(second.descriptor()).thenReturn(new PluginDescriptor("dupe-plugin", "Second Dupe", "1.0"));
 
     IllegalStateException ex =
         assertThrows(IllegalStateException.class, () -> new PluginRegistry(List.of(first, second)));
@@ -139,5 +142,6 @@ class PluginRegistryTest {
     assertTrue(
         ex.getMessage().contains(first.getClass().getName()),
         "error message must mention conflicting class name");
+    assertTrue(ex.getMessage().contains(second.getClass().getName()));
   }
 }

@@ -241,6 +241,20 @@ class PluginManagementServiceTest {
     assertTrue(dto.getConfiguration().getValuesJson().contains("1E+1000"));
   }
 
+  @Test
+  void projectsNewConfigurationWhenRevisionAdvancesBeforeAcquire() {
+    when(configurations.find(OWNER_USER_ID, STATIC_ID))
+        .thenReturn(Optional.of(new PluginConfigurationRow(STATIC_ID, 2L, "{}")))
+        .thenReturn(Optional.of(new PluginConfigurationRow(STATIC_ID, 3L, "{ }")));
+
+    PluginDTO dto = service.getPlugin(OWNER_USER_ID, STATIC_ID);
+
+    assertEquals(3L, dto.getAppliedVersion());
+    assertEquals(3L, dto.getConfiguration().getVersion());
+    assertEquals("{ }", dto.getConfiguration().getValuesJson());
+    assertNull(dto.getApplicationError());
+  }
+
   /** 运行快照获取不可用时仍返回所有者已保存的安全配置投影。 */
   @Test
   void reportsPendingApplicationWithoutHidingConfiguredProperties() {

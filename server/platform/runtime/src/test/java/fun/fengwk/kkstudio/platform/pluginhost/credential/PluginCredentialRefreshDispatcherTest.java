@@ -8,6 +8,7 @@ import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import fun.fengwk.kkstudio.platform.pluginhost.PluginProperties;
 
@@ -16,6 +17,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
@@ -118,9 +120,40 @@ class PluginCredentialRefreshDispatcherTest {
     await(() -> scans.get() >= 3);
   }
 
+  @Test
+  void wakesBeforeQueuedScanStartsAreCoalesced() throws Exception {
+    countScans(0);
+    dispatcher = dispatcher();
+    dispatcher.start();
+    ScheduledExecutorService executor = executor();
+    CountDownLatch release = new CountDownLatch(1);
+    CountDownLatch entered = new CountDownLatch(1);
+    executor.submit(
+        () -> {
+          entered.countDown();
+          release.await();
+          return null;
+        });
+    try {
+      assertTrue(entered.await(WAIT.toMillis(), TimeUnit.MILLISECONDS));
+      assertEquals(1, scans.get());
+      dispatcher.wake();
+      dispatcher.wake();
+      dispatcher.wake();
+    } finally {
+      release.countDown();
+    }
+    executor.submit(() -> {}).get(WAIT.toMillis(), TimeUnit.MILLISECONDS);
+    assertEquals(2, scans.get());
+  }
+
+  private ScheduledExecutorService executor() {
+    return (ScheduledExecutorService) ReflectionTestUtils.getField(dispatcher, "executor");
+  }
+
   /** 扫描在途时的重复唤醒合并为一次补扫，不丢失也不堆积。 */
   @Test
-  void wakesDuringAScanAreCoalescedIntoOneRescan() throws InterruptedException {
+  void wakesDuringAScanAreCoalescedIntoOneRescan() throws Exception {
     CountDownLatch entered = new CountDownLatch(1);
     CountDownLatch release = new CountDownLatch(1);
     when(service.refreshOnce())
@@ -136,13 +169,16 @@ class PluginCredentialRefreshDispatcherTest {
     dispatcher = dispatcher();
 
     dispatcher.start();
-    assertTrue(entered.await(WAIT.toMillis(), TimeUnit.MILLISECONDS));
-    dispatcher.wake();
-    dispatcher.wake();
-    dispatcher.wake();
-    release.countDown();
-    await(() -> scans.get() == 2);
-    Thread.sleep(200);
+    try {
+      assertTrue(entered.await(WAIT.toMillis(), TimeUnit.MILLISECONDS));
+      dispatcher.wake();
+      dispatcher.wake();
+      dispatcher.wake();
+    } finally {
+      release.countDown();
+    }
+    await(() -> scans.get() >= 2);
+    executor().submit(() -> {}).get(WAIT.toMillis(), TimeUnit.MILLISECONDS);
     assertEquals(2, scans.get());
   }
 

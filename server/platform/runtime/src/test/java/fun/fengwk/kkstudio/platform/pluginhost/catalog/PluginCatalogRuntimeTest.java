@@ -18,6 +18,8 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.schema.InputSchema;
+import fun.fengwk.kkstudio.common.schema.StringSchema;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec;
 import fun.fengwk.kkstudio.platform.plugin.PluginCapability;
@@ -44,6 +46,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -118,6 +121,32 @@ class PluginCatalogRuntimeTest {
                       configured -> configured.config().revision())));
       assertEquals(List.of(firstOwner, secondOwner), contextOwners);
       assertEquals(2, plugin.instances.size());
+    }
+  }
+
+  @Test
+  void sparseDefaultsCannotReachConfigureUntilRequiredValueIsStored() {
+    Long owner = ids.incrementAndGet();
+    plugin.schema =
+        new PluginConfigSchema(
+            new InputSchema(null, Map.of("mode", new StringSchema(null)), Set.of("mode"), false),
+            "{}",
+            Map.of());
+    DomainException error =
+        assertThrows(
+            DomainException.class,
+            () -> {
+              try (var ignored = runtime.acquire(owner, PLUGIN_ID)) {}
+            });
+    assertEquals("PLUGIN_NOT_APPLIED", error.reason());
+    assertTrue(plugin.instances.isEmpty());
+    configurations.put(
+        new ConfigKey(owner, PLUGIN_ID),
+        new PluginConfigurationRow(PLUGIN_ID, 2L, "{\"mode\":\"a\"}"));
+    try (var lease = runtime.acquire(owner, PLUGIN_ID)) {
+      assertEquals(1, plugin.instances.size());
+      assertSame(
+          plugin.instances.getFirst(), lease.snapshot().configuredPlugins().getFirst().instance());
     }
   }
 
@@ -737,6 +766,7 @@ class PluginCatalogRuntimeTest {
   private static final class TestPlugin implements Plugin {
     private final String pluginId;
     private final List<CountingInstance> instances = new CopyOnWriteArrayList<>();
+    private PluginConfigSchema schema = TestPluginFixtures.EMPTY_SCHEMA;
     private RuntimeException failure;
     private boolean failTools;
     private Error closeFailure;
@@ -752,7 +782,7 @@ class PluginCatalogRuntimeTest {
 
     @Override
     public PluginConfigSchema configurationSchema() {
-      return TestPluginFixtures.EMPTY_SCHEMA;
+      return schema;
     }
 
     @Override

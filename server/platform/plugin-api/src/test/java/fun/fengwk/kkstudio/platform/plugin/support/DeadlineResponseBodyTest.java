@@ -275,12 +275,14 @@ class DeadlineResponseBodyTest {
         var reading = workers.submit(() -> assertThrows(HttpTimeoutException.class, body::read));
         assertTrue(closing.await(1, TimeUnit.SECONDS));
         CountingBody other = new CountingBody(new byte[] {1});
-        try (var second = new DeadlineResponseBody(other, System.nanoTime() - 1)) {
+        try (var second =
+            new DeadlineResponseBody(other, System.nanoTime() + Duration.ofMillis(100).toNanos())) {
+          assertTrue(other.closed.await(1, TimeUnit.SECONDS));
+          assertEquals(1, other.closes.get());
           assertThrows(HttpTimeoutException.class, second::read);
         }
         release.countDown();
         reading.get(1, TimeUnit.SECONDS);
-        assertTrue(other.closed.await(1, TimeUnit.SECONDS));
         assertEquals(1, other.closes.get());
       } finally {
         release.countDown();

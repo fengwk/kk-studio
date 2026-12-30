@@ -67,14 +67,14 @@ public record PluginCredentialMaterial(
     return kind == PluginCredentialKind.INTERACTIVE;
   }
 
-  /** 凭据是否可用于指定 region 的交互登录或刷新：DeepLink 策略、region 与目标一致且属于声明候选、未过期且下次刷新时刻未早于 {@code now}。 */
+  /** 凭据是否可用于指定 region 的交互登录或刷新：交互策略接受该 region（可为空）且与目标一致、未过期且下次刷新时刻未早于 {@code now}。 */
   public boolean usable(PluginAuthSpec authSpec, String expectedRegion, Instant now) {
     Objects.requireNonNull(authSpec, "authSpec");
     Objects.requireNonNull(now, "now");
-    if (!(authSpec instanceof PluginAuthSpec.Interactive deepLink)
+    if (!(authSpec instanceof PluginAuthSpec.Interactive interactive)
         || kind != PluginCredentialKind.INTERACTIVE
         || !Objects.equals(region, expectedRegion)
-        || !deepLink.acceptsRegion(region)) {
+        || !interactive.acceptsRegion(region)) {
       return false;
     }
     return (expiresAt == null || expiresAt.isAfter(now))

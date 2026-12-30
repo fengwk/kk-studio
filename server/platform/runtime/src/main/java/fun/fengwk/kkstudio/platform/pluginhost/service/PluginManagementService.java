@@ -408,10 +408,14 @@ public final class PluginManagementService {
       dto.setLastRefreshedAt(projection.lastRefreshedAt());
       dto.setLastRefreshError(projection.lastRefreshError());
     }
-    dto.setConfiguration(configurationOf(plugin, desired, configuredSecrets));
     Optional<PluginCatalogSnapshot.ConfiguredPlugin> applied =
         snapshot != null ? applied(snapshot, pluginId) : Optional.empty();
     long appliedVersion = applied.map(entry -> entry.config().revision()).orElse(0L);
+    // 首读配置后、租用快照前可能已有新修订提交并应用。
+    if (appliedVersion > desired.version()) {
+      desired = configuration(ownerUserId, plugin);
+    }
+    dto.setConfiguration(configurationOf(plugin, desired, configuredSecrets));
     dto.setAppliedVersion(applied.isPresent() ? appliedVersion : null);
     dto.setApplicationError(appliedVersion == desired.version() ? null : PENDING_APPLICATION_ERROR);
     dto.setConnectionCheckSupported(
