@@ -82,7 +82,7 @@ public final class LocalStepProjector {
                   frame.streamEpoch(),
                   frame.seq(),
                   state.open.number(),
-                  true,
+                  !(frame instanceof LocalStepFrame.Ended),
                   null,
                   null,
                   null,
@@ -91,7 +91,11 @@ public final class LocalStepProjector {
                   null,
                   true);
         }
-        state.close(LocalStepAction.StepOutcome.COMPLETED, actions);
+        boolean stopped =
+            frame instanceof LocalStepFrame.Ended end && end.outcome().kind().equals("aborted");
+        state.close(
+            stopped ? LocalStepAction.StepOutcome.STOPPED : LocalStepAction.StepOutcome.COMPLETED,
+            actions);
       }
     }
     boolean finalGap = state.realigning && frame instanceof LocalStepFrame.Ended;
@@ -103,7 +107,7 @@ public final class LocalStepProjector {
       }
       if (frame instanceof LocalStepFrame.Step step) {
         state.closed = step.step();
-        state.lastContinues = step.continues();
+        // This frame realigns numbering but writes no history boundary.
         state.realigning = false;
         state.question = null;
         return new Projection(state.freeze(frame), actions);
@@ -283,12 +287,19 @@ public final class LocalStepProjector {
     }
     state.jobs.clear();
     var ending = outcome;
-    if (finalGap && ending.kind().equals("completed")) {
-      ending =
-          new LocalStepFrame.Outcome(
-              "failed", "HISTORY_GAP", "Local turn event history is incomplete.");
+    if (ending.kind().equals("completed")) {
+      if (finalGap || (state.lastContinues && state.allowJump)) {
+        ending =
+            new LocalStepFrame.Outcome(
+                "failed", "HISTORY_GAP", "Local turn event history is incomplete.");
+      } else if (state.lastContinues) {
+        ending =
+            new LocalStepFrame.Outcome(
+                "failed", "LOCAL_STEP_INCOMPLETE", "The local runtime ended before the next step.");
+      }
     }
     boolean unanswered = !state.inputs.isEmpty();
+    String inputError = state.uncertainInputs ? "LOCAL_INPUT_UNCERTAIN" : "LOCAL_INPUT_UNANSWERED";
     boolean modelStepSeen = state.closed > 0 || state.open != null;
     LocalStepFrame.Outcome resultOutcome = ending;
     List<String> unansweredRequestIds = List.of();
@@ -298,7 +309,7 @@ public final class LocalStepProjector {
       if (unanswered || ending.kind().equals("handled") || ending.kind().equals("failed")) {
         String code =
             unanswered
-                ? state.uncertainInputs ? "LOCAL_INPUT_UNCERTAIN" : "LOCAL_INPUT_UNANSWERED"
+                ? inputError
                 : ending.kind().equals("handled")
                     ? "LOCAL_INPUT_HANDLED"
                     : historyErrorCode(ending.code());
@@ -312,7 +323,10 @@ public final class LocalStepProjector {
                     : historyErrorMessage(ending.message());
         resultOutcome = new LocalStepFrame.Outcome(ending.kind(), code, message);
       }
-    } else if (unanswered || ending.kind().equals("failed") || ending.kind().equals("handled")) {
+    } else if (unanswered
+        || ending.kind().equals("failed")
+        || ending.kind().equals("handled")
+        || (state.lastContinues && ending.kind().equals("aborted"))) {
       boolean handled = ending.kind().equals("handled");
       int number = state.closed + 1;
       actions.add(
@@ -330,7 +344,10 @@ public final class LocalStepProjector {
               : handled
                   ? "The local runtime handled this input itself without a model reply."
                   : historyErrorMessage(ending.message());
-      boolean stopped = unanswered && ending.kind().equals("aborted");
+      boolean stopped = ending.kind().equals("aborted");
+      if (unanswered) {
+        resultOutcome = new LocalStepFrame.Outcome(ending.kind(), inputError, message);
+      }
       actions.add(
           new LocalStepAction.CloseStep(
               stopped ? List.of(new TextMessageContent("")) : List.of(),
@@ -345,12 +362,13 @@ public final class LocalStepProjector {
               stopped
                   ? null
                   : unanswered
-                      ? state.uncertainInputs ? "LOCAL_INPUT_UNCERTAIN" : "LOCAL_INPUT_UNANSWERED"
+                      ? inputError
                       : handled ? "LOCAL_INPUT_HANDLED" : historyErrorCode(ending.code()),
               stopped ? null : message));
       state.closed = number;
     }
     state.ended = true;
+    state.lastContinues = false;
     state.waiting = false;
     state.inputs.clear();
     actions.add(new LocalStepAction.Finish(resultOutcome, unansweredRequestIds));
@@ -451,11 +469,11 @@ public final class LocalStepProjector {
     }
 
     LocalStepAction.Opening opening() {
-      if (closed == 0) {
-        return new LocalStepAction.Opening.InitialInput();
-      }
       if (!inputs.isEmpty()) {
         return new LocalStepAction.Opening.SteerInputs(inputs);
+      }
+      if (closed == 0) {
+        return new LocalStepAction.Opening.InitialInput();
       }
       return receipt
           ? new LocalStepAction.Opening.JobWakeup()
@@ -463,9 +481,10 @@ public final class LocalStepProjector {
     }
 
     void close(LocalStepAction.StepOutcome outcome, List<LocalStepAction> actions) {
-      actions.add(closeStep(open, pending, session, outcome));
+      var close = closeStep(open, pending, session, outcome);
+      actions.add(close);
       closed = open.number();
-      lastContinues = pending.continues();
+      lastContinues = close.continues();
       open = null;
       pending = null;
       receipt = false;
@@ -612,7 +631,7 @@ public final class LocalStepProjector {
         nativeStep,
         mappedUsage,
         value.decodeMillis(),
-        value.continues(),
+        value.continues() && outcome == LocalStepAction.StepOutcome.COMPLETED,
         outcome,
         null,
         null);
