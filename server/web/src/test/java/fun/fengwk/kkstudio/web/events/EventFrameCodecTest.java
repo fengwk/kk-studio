@@ -134,7 +134,7 @@ class EventFrameCodecTest {
         "{\"type\":\"event\",\"resource\":{\"kind\":\"workbench-tabs\"},\"name\":\"changed\",\"data\":{}}",
         event(
             new ResourceKey(ResourceKind.WORKBENCH_TABS, CHAT_SPACE),
-            new Signal.WorkbenchTabsChanged()));
+            new Signal.PersonalChanged(ResourceKind.WORKBENCH_TABS)));
     assertEquals(
         new EventFrameCodec.SubscriptionFrame(
             EventFrameCodec.SubscriptionType.SUBSCRIBE, CHAT_SPACES_KEY),

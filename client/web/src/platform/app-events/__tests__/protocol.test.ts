@@ -5,8 +5,8 @@ import {
   INVALID_EVENT_PAYLOAD,
 } from '@/platform/app-events/protocol'
 
-it('accepts only identifier-free empty workbench change hints', () => {
-  const resource = { kind: 'workbench-tabs' } as const
+it.each(['workbench-tabs', 'assets', 'schedules'] as const)('accepts only identifier-free empty %s hints', kind => {
+  const resource = { kind }
   const message = { type: 'event', resource, name: 'changed', data: {} }
   expect(JSON.parse(encodeClientMessage({ type: 'subscribe', resource }))).toEqual({ type: 'subscribe', resource })
   expect(decodeServerMessage(JSON.stringify(message))).toEqual(message)

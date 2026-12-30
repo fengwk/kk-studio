@@ -47,12 +47,17 @@ final class ApplicationEventHub implements AutoCloseable {
     THREAD_TREE,
     CHAT_SPACE,
     CHAT_SPACE_TREE,
-    CHAT_SPACE_TRASH,
     CHAT_SPACES,
     WORKBENCH_TABS,
     ACTOR_THREADS,
     INTERACTIONS,
-    ENVIRONMENTS
+    ASSETS,
+    SCHEDULES,
+    ENVIRONMENTS;
+
+    boolean personalHint() {
+      return this == WORKBENCH_TABS || this == ASSETS || this == SCHEDULES;
+    }
   }
 
   record ResourceKey(ResourceKind kind, Long id) {
@@ -63,7 +68,7 @@ final class ApplicationEventHub implements AutoCloseable {
       }
       if (!requiresId(kind)
           && kind != ResourceKind.CHAT_SPACES
-          && kind != ResourceKind.WORKBENCH_TABS
+          && !kind.personalHint()
           && id != null) {
         throw new IllegalArgumentException("global resource must not have an id");
       }
@@ -73,7 +78,6 @@ final class ApplicationEventHub implements AutoCloseable {
       return kind == ResourceKind.THREAD
           || kind == ResourceKind.THREAD_TREE
           || kind == ResourceKind.CHAT_SPACE
-          || kind == ResourceKind.CHAT_SPACE_TRASH
           || kind == ResourceKind.CHAT_SPACE_TREE;
     }
   }
@@ -92,12 +96,11 @@ final class ApplicationEventHub implements AutoCloseable {
           Signal.InteractionsChanged,
           Signal.EnvironmentChanged,
           Signal.ChatSpaceChanged,
-          Signal.ChatSpaceTrashAccessChanged,
           Signal.ChatSpaceTreeSnapshot,
           Signal.ChatSpaceTreeDelta,
           Signal.ChatSpaceTreeChanged,
           Signal.ChatSpacesChanged,
-          Signal.WorkbenchTabsChanged,
+          Signal.PersonalChanged,
           Signal.Resync {
     record ThreadSnapshot(HarnessThreadSnapshotDTO snapshot) implements Signal {}
 
@@ -141,18 +144,13 @@ final class ApplicationEventHub implements AutoCloseable {
 
     record ChatSpaceChanged() implements Signal {}
 
-    /**
-     * Internal recheck only: a space change may demote a Trash subscriber without changing Trash.
-     */
-    record ChatSpaceTrashAccessChanged() implements Signal {}
-
     record ChatSpaceTreeSnapshot(ChatSpaceTreeDTO snapshot) implements Signal {}
 
     record ChatSpaceTreeDelta(ChatSpaceTreeEventPublisher.Delta delta) implements Signal {}
 
     record ChatSpaceTreeChanged() implements Signal {}
 
-    record WorkbenchTabsChanged() implements Signal {}
+    record PersonalChanged(ResourceKind kind) implements Signal {}
 
     record ChatSpacesChanged() implements Signal {}
 
@@ -432,21 +430,15 @@ final class ApplicationEventHub implements AutoCloseable {
       case CHAT_SPACE -> state.invalidationRelease =
           chatSpaceNotifications.subscribeSpace(
               state.key.id(), event -> fanout(state, chatSpaceSignal(event, false)));
-      case CHAT_SPACE_TRASH -> {
-        state.invalidationRelease =
-            chatSpaceNotifications.subscribeTrash(
-                state.key.id(), event -> fanout(state, chatSpaceSignal(event, false)));
-        state.trashAccessRelease =
-            chatSpaceNotifications.subscribeSpace(
-                state.key.id(), ignored -> fanout(state, new Signal.ChatSpaceTrashAccessChanged()));
-      }
       case CHAT_SPACE_TREE -> state.invalidationRelease =
           chatSpaceNotifications.subscribeSpace(
               state.key.id(), event -> fanout(state, chatSpaceTreeSignal(event)));
-      case WORKBENCH_TABS -> state.invalidationRelease =
-          chatSpaceNotifications.tabs.subscribe(
-              Objects.requireNonNull(state.key.id()),
-              ignored -> fanout(state, new Signal.WorkbenchTabsChanged()));
+      case WORKBENCH_TABS, ASSETS, SCHEDULES -> state.invalidationRelease =
+          chatSpaceNotifications
+              .personal(state.key.kind())
+              .subscribe(
+                  Objects.requireNonNull(state.key.id()),
+                  ignored -> fanout(state, new Signal.PersonalChanged(state.key.kind())));
       case CHAT_SPACES -> state.invalidationRelease =
           chatSpaceNotifications.subscribeLists(
               event -> fanout(state, chatSpaceSignal(event, true)));
@@ -658,7 +650,6 @@ final class ApplicationEventHub implements AutoCloseable {
   private static void closeUpstreams(ApplicationEventResourceState state) {
     closeQuietly(state.key, state.threadSnapshotInvalidationRelease);
     closeQuietly(state.key, state.interactionEnvironmentRelease);
-    closeQuietly(state.key, state.trashAccessRelease);
     for (ThreadSnapshotPublisher.Handle handle : state.threadSnapshotHandles.values()) {
       closeQuietly(state.key, handle);
     }

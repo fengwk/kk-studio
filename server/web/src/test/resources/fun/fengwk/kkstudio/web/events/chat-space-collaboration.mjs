@@ -170,25 +170,6 @@ await runBrowser(async ({ config, expect, link, newContext, setSession }) => {
     await checkDelta(owner, 'After recovery')
   }
 
-  async function checkTrash(owner, member) {
-    at('owner-trash')
-    await owner.page.getByRole('button', { name: title, exact: true }).click()
-    await owner.page.getByRole('menuitem', { name: 'Trash', exact: true }).click()
-    const trash = owner.page.getByRole('dialog', { name: 'Trash', exact: true })
-    await expect(trash).toContainText('Trash is empty')
-    await owner.page.keyboard.press('Escape')
-    await expect(trash).toHaveCount(0)
-    at('member-trash')
-    await member.page.getByRole('button', { name: title, exact: true }).click()
-    const menu = member.page.getByRole('menu', { name: 'Spaces' })
-    await expect(menu.getByRole('menuitem', { name: title, exact: true })).toBeVisible()
-    const denied = await member.context.request.get(`${member.spaceApi}/trash`)
-    expect(denied.status()).toBe(403)
-    expect((await denied.json()).reason).toBe('CHAT_SPACE_OWNER_REQUIRED')
-    await expect(menu.getByRole('menuitem', { name: 'Trash', exact: true })).toHaveCount(0)
-    await member.page.keyboard.press('Escape')
-  }
-
   async function writeOnAWhileSubscribedOnB(owner, member, other) {
     await switchNode(member, a, b, 'After recovery')
     at('write-on-a-receive-on-b')
@@ -256,7 +237,6 @@ await runBrowser(async ({ config, expect, link, newContext, setSession }) => {
   const other = await open(config.otherDevice, a)
   await resolveConcurrentRename(owner, member, other)
   await recoverOnNodeA(owner, member, other)
-  await checkTrash(owner, member)
   await writeOnAWhileSubscribedOnB(owner, member, other)
   await revokeMembership(owner, member, other)
 })

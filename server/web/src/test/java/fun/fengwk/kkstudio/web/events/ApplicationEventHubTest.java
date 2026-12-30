@@ -619,26 +619,26 @@ class ApplicationEventHubTest {
   }
 
   @Test
-  void tabsAreUserScopedAndInvalidateAgainAfterResubscribe() {
-    var key = new ResourceKey(ResourceKind.WORKBENCH_TABS, nextId());
-    List<Signal> signals = new ArrayList<>();
-    var first = hub.subscribe(key, signals::add, null);
-    first.activate();
-    spaces.tabs.onNotification(nextId().toString());
-    spaces.tabs.onNotification(key.id().toString());
-    first.close();
-    spaces.tabs.onNotification(key.id().toString());
-    var second = hub.subscribe(key, signals::add, null);
-    spaces.tabs.broadcastResync();
-    second.activate();
-    spaces.tabs.onNotification(key.id().toString());
-    second.close();
-    assertEquals(
-        List.of(
-            new Signal.WorkbenchTabsChanged(),
-            new Signal.WorkbenchTabsChanged(),
-            new Signal.WorkbenchTabsChanged()),
-        signals);
+  void personalHintsAreUserScopedAndInvalidateAgainAfterResubscribe() {
+    for (var kind :
+        List.of(ResourceKind.WORKBENCH_TABS, ResourceKind.ASSETS, ResourceKind.SCHEDULES)) {
+      var key = new ResourceKey(kind, nextId());
+      var source = spaces.personal(kind);
+      List<Signal> signals = new ArrayList<>();
+      var first = hub.subscribe(key, signals::add, null);
+      first.activate();
+      source.onNotification(nextId().toString());
+      source.onNotification(key.id().toString());
+      first.close();
+      source.onNotification(key.id().toString());
+      var second = hub.subscribe(key, signals::add, null);
+      source.broadcastResync();
+      second.activate();
+      source.onNotification(key.id().toString());
+      second.close();
+      var changed = new Signal.PersonalChanged(kind);
+      assertEquals(List.of(changed, changed, changed), signals);
+    }
   }
 
   @Test

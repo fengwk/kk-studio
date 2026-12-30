@@ -30,6 +30,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.web.socket.BinaryMessage;
@@ -55,7 +56,6 @@ import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.ThreadRoot;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessVisibility;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadSnapshotDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadTreeNodeDTO;
@@ -158,7 +158,6 @@ class ClientWebSocketHandlerTest {
   private ScheduledExecutorService snapshotScheduler;
   private HarnessThreadService treeThreadService;
   private ThreadTreeEventPublisher threadTreePublisher;
-  private final SpaceRelations relations = mock(SpaceRelations.class);
   private ChatSpaceTreeProjection directoryProjection;
 
   @BeforeEach
@@ -289,7 +288,7 @@ class ClientWebSocketHandlerTest {
             chatSpaceAccess,
             harnessVisibility,
             relays,
-            new ChatSpaceTreeEventPublisher(directoryProjection, relations),
+            new ChatSpaceTreeEventPublisher(directoryProjection),
             threadTreePublisher,
             treeExecutor,
             Runnable::run);
@@ -650,19 +649,33 @@ class ClientWebSocketHandlerTest {
     assertEquals(sentBeforeDuplicateSubscribe, recorder.sent.size());
   }
 
-  @Test
-  void workbenchHintsBindAuthenticatedUserAndForceInitialReload() throws Exception {
+  @ParameterizedTest
+  @CsvSource({"workbench-tabs,workbench_tabs_changed", "assets,assets", "schedules,schedules"})
+  void personalHintsBindAuthenticatedUserAndForceInitialReload(String kind, String channel)
+      throws Exception {
+    var bus = mock(NotificationBus.class);
+    var notice = new AtomicReference<Consumer<String>>();
+    doAnswer(
+            call -> {
+              notice.set(call.getArgument(1));
+              return null;
+            })
+        .when(bus)
+        .subscribe(eq(channel), any(), any());
+    chatSpaceNotifications.setNotificationBus(bus);
+    chatSpaceNotifications.afterSingletonsInstantiated();
     connection = openEvents();
     handleMessage(
-        textMessage("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"workbench-tabs\"}}"));
+        textMessage("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"%s\"}}".formatted(kind)));
     recorder.complete(0);
     String changed =
-        "{\"type\":\"event\",\"resource\":{\"kind\":\"workbench-tabs\"},\"name\":\"changed\",\"data\":{}}";
+        "{\"type\":\"event\",\"resource\":{\"kind\":\"%s\"},\"name\":\"changed\",\"data\":{}}"
+            .formatted(kind);
     assertEquals(changed, recorder.sent.get(1));
     recorder.complete(1);
-    chatSpaceNotifications.tabs.onNotification("910");
+    notice.get().accept("910");
     assertEquals(2, recorder.sent.size());
-    chatSpaceNotifications.tabs.onNotification(ACTOR.toString());
+    notice.get().accept(ACTOR.toString());
     assertEquals(changed, recorder.sent.get(2));
   }
 
@@ -1148,99 +1161,6 @@ class ClientWebSocketHandlerTest {
     assertEquals(1, recorder.sent.size());
     assertTrue(recorder.sent.getFirst().contains("RESOURCE_NOT_FOUND"));
     verify(executionTree, never()).subscribe(any(), any());
-  }
-
-  @Test
-  void onlyOwnerReceivesTrashHintsAndQueuedHintsAreDeniedAfterDemotion() throws Exception {
-    var hints = new AtomicReference<Consumer<NotificationInvalidationSource.Event>>();
-    doAnswer(
-            invocation -> {
-              hints.set(invocation.getArgument(1));
-              return (Runnable) () -> hints.set(null);
-            })
-        .when(chatSpaceNotifications)
-        .subscribeTrash(eq(THREAD), any());
-    connection = openEvents();
-    String frame =
-        "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"chat-space-trash\",\"id\":\""
-            + THREAD
-            + "\"}}";
-    handleMessage(textMessage(frame));
-    assertTrue(recorder.sent.get(0).contains("RESOURCE_NOT_FOUND"));
-    recorder.complete(0);
-    when(relations.membership(THREAD, ACTOR)).thenReturn(Optional.of(SpaceRelations.Role.OWNER));
-    handleMessage(textMessage(frame));
-    recorder.complete(1);
-    hints.get().accept(new NotificationInvalidationSource.Event.Changed(THREAD));
-    assertTrue(recorder.sent.get(2).contains("\"name\":\"changed\",\"data\":{}"));
-    hints.get().accept(new NotificationInvalidationSource.Event.Changed(THREAD));
-    when(relations.membership(THREAD, ACTOR)).thenReturn(Optional.of(SpaceRelations.Role.MEMBER));
-    recorder.complete(2);
-    assertTrue(recorder.sent.get(3).contains("RESOURCE_NOT_FOUND"));
-    assertNull(hints.get());
-  }
-
-  @Test
-  void sameSpaceNoticeInvalidatesAnInFlightTrashAdmission() throws Exception {
-    var tasks = new ArrayDeque<Runnable>();
-    rebuildHandler(DEFAULT_SENDER_CAPACITY, TEST_MAX_BYTES, tasks::add);
-    when(relations.membership(THREAD, ACTOR)).thenReturn(Optional.of(SpaceRelations.Role.OWNER));
-    connection = openEvents();
-    handleMessage(
-        """
-        {"type":"subscribe","resource":{"kind":"chat-space-trash","id":"%s"}}
-        """
-            .formatted(THREAD));
-    recorder.complete(0);
-
-    var role = new AtomicReference<>(SpaceRelations.Role.OWNER);
-    var roleRead = new CountDownLatch(1);
-    var resumeAdmission = new CountDownLatch(1);
-    when(relations.membership(THREAD, ACTOR))
-        .thenAnswer(
-            ignored -> {
-              var observed = role.get();
-              roleRead.countDown();
-              assertTrue(resumeAdmission.await(5, TimeUnit.SECONDS));
-              return Optional.of(observed);
-            });
-    var trashNotice = new AtomicReference<Consumer<String>>();
-    // Capture the production Trash channel alongside the real space fan-out.
-    var bus = mock(NotificationBus.class);
-    doAnswer(
-            call -> {
-              trashNotice.set(call.getArgument(1));
-              return null;
-            })
-        .when(bus)
-        .subscribe(eq("space_trash_changed"), any(), any());
-    chatSpaceNotifications.setNotificationBus(bus);
-    chatSpaceNotifications.afterSingletonsInstantiated();
-
-    // The recorder dispatches on enqueue by default; explicitly start queue-head admission
-    // on another thread with no connection lock, as the real EventStreamSender does.
-    recorder.deferAdmissions = true;
-    trashNotice.get().accept(THREAD.toString());
-    try (ExecutorService writer = Executors.newVirtualThreadPerTaskExecutor()) {
-      Future<?> send = writer.submit(recorder::drain);
-      try {
-        assertTrue(roleRead.await(5, TimeUnit.SECONDS), "queued hint did not reach admission");
-        chatSpaceNotifications.onNotification(BASE.toString());
-        assertTrue(tasks.isEmpty(), "another space must not trigger a Trash access review");
-        role.set(SpaceRelations.Role.MEMBER);
-        chatSpaceNotifications.onNotification(THREAD.toString());
-        assertEquals(1, tasks.size(), "same-space change schedules an access-only review");
-      } finally {
-        resumeAdmission.countDown();
-      }
-      send.get(5, TimeUnit.SECONDS);
-    }
-    assertEquals(2, recorder.sent.size());
-    assertTrue(recorder.sent.get(1).contains("RESOURCE_NOT_FOUND"));
-    tasks.remove().run();
-    trashNotice.get().accept(THREAD.toString());
-    assertEquals(2, recorder.sent.size());
-    verify(relations, times(4)).membership(THREAD, ACTOR);
   }
 
   @Test

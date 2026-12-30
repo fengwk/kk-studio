@@ -87,9 +87,10 @@ final class EventFrameCodec {
   private static final String ACTOR_THREADS = "actor-threads";
   private static final String THREAD_TREE = "thread-tree";
   private static final String CHAT_SPACE = "chat-space";
-  private static final String CHAT_SPACE_TRASH = "chat-space-trash";
   private static final String CHAT_SPACE_TREE = "chat-space-tree";
   private static final String WORKBENCH_TABS = "workbench-tabs";
+  private static final String ASSETS = "assets";
+  private static final String SCHEDULES = "schedules";
   private static final String CHAT_SPACES = "chat-spaces";
   private static final String INTERACTIONS = "interactions";
   private static final String ENVIRONMENTS = "environments";
@@ -534,16 +535,14 @@ final class EventFrameCodec {
       node.put("name", "changed");
       node.set("data", NODES.objectNode());
     } else if (signal instanceof Signal.ChatSpaceChanged) {
-      if (resource.kind() != ResourceKind.CHAT_SPACE
-          && resource.kind() != ResourceKind.CHAT_SPACE_TRASH) {
+      if (resource.kind() != ResourceKind.CHAT_SPACE) {
         throw new IllegalArgumentException("chat-space change requires a chat-space resource");
       }
       node.put("name", "changed");
       node.set("data", NODES.objectNode());
-    } else if (signal instanceof Signal.WorkbenchTabsChanged) {
-      if (resource.kind() != ResourceKind.WORKBENCH_TABS) {
-        throw new IllegalArgumentException(
-            "workbench-tabs change requires a workbench-tabs resource");
+    } else if (signal instanceof Signal.PersonalChanged personal) {
+      if (!resource.kind().personalHint() || resource.kind() != personal.kind()) {
+        throw new IllegalArgumentException("personal change requires its matching resource");
       }
       node.put("name", "changed");
       node.set("data", NODES.objectNode());
@@ -741,9 +740,6 @@ final class EventFrameCodec {
     if (CHAT_SPACE.equals(kindName)) {
       return new ResourceKey(ResourceKind.CHAT_SPACE, resourceId(node));
     }
-    if (CHAT_SPACE_TRASH.equals(kindName)) {
-      return new ResourceKey(ResourceKind.CHAT_SPACE_TRASH, resourceId(node));
-    }
     if (CHAT_SPACE_TREE.equals(kindName)) {
       return new ResourceKey(ResourceKind.CHAT_SPACE_TREE, resourceId(node));
     }
@@ -758,6 +754,14 @@ final class EventFrameCodec {
     if (WORKBENCH_TABS.equals(kindName)) {
       JsonCodecSupport.requireFields(node, GLOBAL_RESOURCE_FIELDS, "frame.resource");
       return new ResourceKey(ResourceKind.WORKBENCH_TABS, null);
+    }
+    if (ASSETS.equals(kindName)) {
+      JsonCodecSupport.requireFields(node, GLOBAL_RESOURCE_FIELDS, "frame.resource");
+      return new ResourceKey(ResourceKind.ASSETS, null);
+    }
+    if (SCHEDULES.equals(kindName)) {
+      JsonCodecSupport.requireFields(node, GLOBAL_RESOURCE_FIELDS, "frame.resource");
+      return new ResourceKey(ResourceKind.SCHEDULES, null);
     }
     if (CHAT_SPACES.equals(kindName)) {
       JsonCodecSupport.requireFields(node, GLOBAL_RESOURCE_FIELDS, "frame.resource");
@@ -782,16 +786,17 @@ final class EventFrameCodec {
       case THREAD -> node.put("kind", THREAD);
       case THREAD_TREE -> node.put("kind", THREAD_TREE);
       case CHAT_SPACE -> node.put("kind", CHAT_SPACE);
-      case CHAT_SPACE_TRASH -> node.put("kind", CHAT_SPACE_TRASH);
       case CHAT_SPACE_TREE -> node.put("kind", CHAT_SPACE_TREE);
       case WORKBENCH_TABS -> node.put("kind", WORKBENCH_TABS);
+      case ASSETS -> node.put("kind", ASSETS);
+      case SCHEDULES -> node.put("kind", SCHEDULES);
       case CHAT_SPACES -> node.put("kind", CHAT_SPACES);
       case ACTOR_THREADS -> node.put("kind", ACTOR_THREADS);
       case INTERACTIONS -> node.put("kind", INTERACTIONS);
       case ENVIRONMENTS -> node.put("kind", ENVIRONMENTS);
     }
     if (resource.id() != null
-        && resource.kind() != ResourceKind.WORKBENCH_TABS
+        && !resource.kind().personalHint()
         && resource.kind() != ResourceKind.CHAT_SPACES) {
       node.put("id", resource.id().toString());
     }
@@ -802,8 +807,7 @@ final class EventFrameCodec {
   private static boolean isHintResource(ResourceKind kind) {
     return kind == ResourceKind.THREAD
         || kind == ResourceKind.CHAT_SPACE
-        || kind == ResourceKind.CHAT_SPACE_TRASH
-        || kind == ResourceKind.WORKBENCH_TABS
+        || kind.personalHint()
         || kind == ResourceKind.CHAT_SPACES
         || kind == ResourceKind.ACTOR_THREADS
         || kind == ResourceKind.INTERACTIONS

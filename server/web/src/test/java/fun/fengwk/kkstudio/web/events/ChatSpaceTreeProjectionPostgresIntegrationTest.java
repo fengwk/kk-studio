@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.web.events;
 
-import static fun.fengwk.kkstudio.web.events.EventTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -16,7 +15,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -27,20 +25,14 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
-import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
-import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
-import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
-import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.role.StudioRole;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
 import fun.fengwk.kkstudio.studio.ChatSpaceDirectory;
 import fun.fengwk.kkstudio.studio.ChatSpaceDirectory.CreateGroup;
 import fun.fengwk.kkstudio.studio.ChatSpaceDirectory.Rename;
 import fun.fengwk.kkstudio.studio.ChatSpaceService;
-import fun.fengwk.kkstudio.studio.ChatSpaceSessions;
 import fun.fengwk.kkstudio.web.MuxWebSocketTestClient;
 import fun.fengwk.kkstudio.web.StudioAccountFilter;
 
@@ -57,7 +49,6 @@ class ChatSpaceTreeProjectionPostgresIntegrationTest extends StudioNodeTestSuppo
   private static final String BASE = "/api/chat-spaces";
   private static final String ORIGIN = "http://localhost";
   private static final String TREE = "chat-space-tree";
-  private static final String TRASH = "chat-space-trash";
   private static final String FENCE = "web_directory_test_fence";
   private static final UUID FIRST = new UUID(0, 1);
   private static final UUID SECOND = new UUID(0, 2);
@@ -70,11 +61,8 @@ class ChatSpaceTreeProjectionPostgresIntegrationTest extends StudioNodeTestSuppo
   @Autowired private ChatSpaceTreeEventPublisher publisher;
   @Autowired private ChatSpaceService spaces;
   @Autowired private ChatSpaceDirectory directory;
-  @Autowired private ChatSpaceSessions sessions;
   @Autowired private PlatformTransactionManager transactions;
   @Autowired private NotificationBus notifications;
-  @Autowired private JdbcClient jdbc;
-  @Autowired private HarnessRuntime runtime;
 
   private MockMvc mvc;
   private Cookie actorCookie;
@@ -131,7 +119,7 @@ class ChatSpaceTreeProjectionPostgresIntegrationTest extends StudioNodeTestSuppo
     Long space = spaces.create(ownerId, "Shared directory").id();
     Cookie memberCookie = createAccount("peer-member");
     Long memberId = accounts.authenticate(memberCookie.getValue()).orElseThrow().userId();
-    spaces.putMember(ownerId, space, memberId, Role.MEMBER);
+    spaces.putMember(ownerId, space, memberId);
     Long privateSpace = spaces.create(memberId, "Unrelated directory").id();
     var first = directory.createGroup(ownerId, space, new CreateGroup(null, "A"));
     var second = directory.createGroup(ownerId, space, new CreateGroup(null, "B"));
@@ -215,88 +203,6 @@ class ChatSpaceTreeProjectionPostgresIntegrationTest extends StudioNodeTestSuppo
     }
   }
 
-  @Test
-  void idleTrashSubscriptionIsRevokedOnDemotionWithoutDisturbingTheDirectory() throws Exception {
-    Long ownerId = actor.userId();
-    Long space = spaces.create(ownerId, "Trash isolation").id();
-    Cookie peerCookie = createAccount("second-owner");
-    Long peerId = accounts.authenticate(peerCookie.getValue()).orElseThrow().userId();
-    spaces.putMember(ownerId, space, peerId, Role.OWNER);
-    Long session = createSettledSession(space, ownerId);
-    try (var owner = connect(port, actorCookie);
-        var peer = connect(port, peerCookie)) {
-      assertEquals("connected", next(owner).path("type").asText());
-      assertEquals("connected", next(peer).path("type").asText());
-      subscribe(owner, TRASH, space, null);
-      assertFrame(next(owner), "subscribed", TRASH, space, null);
-      subscribe(peer, TRASH, space, null);
-      assertFrame(next(peer), "subscribed", TRASH, space, null);
-      assertEquals(
-          session.toString(),
-          snapshot(peer, space, FIRST).path("sessions").get(0).path("id").asText());
-
-      sessions.remove(ownerId, space, new ChatSpaceSessions.Remove(session, null));
-      assertTrashHint(next(owner), space);
-      JsonNode first = next(peer);
-      JsonNode second = next(peer);
-      boolean trashFirst = "changed".equals(first.path("name").asText());
-      assertTrashHint(trashFirst ? first : second, space);
-      JsonNode removed = assertDirectoryEvent(trashFirst ? second : first, "delta", space, FIRST);
-      assertEquals(
-          mapper.createArrayNode().add(session.toString()), removed.path("removedSessionIds"));
-      assertTrue(removed.path("groups").isEmpty());
-      assertTrue(removed.path("sessions").isEmpty());
-
-      // putMember commits only a space change hint, not a Trash mutation.
-      spaces.putMember(ownerId, space, peerId, Role.MEMBER);
-      assertDenied(next(peer), TRASH, space, null);
-      mvc.perform(get(BASE + "/" + space + "/trash").cookie(peerCookie))
-          .andExpect(status().isForbidden());
-      assertTrue(
-          requestJson(get(BASE + "/" + space + "/tree").cookie(peerCookie))
-              .path("sessions")
-              .isEmpty());
-
-      sessions.restore(ownerId, space, new ChatSpaceSessions.Restore(session, null));
-      assertTrashHint(next(owner), space);
-      JsonNode restored = assertDirectoryEvent(next(peer), "delta", space, FIRST);
-      assertEquals(session.toString(), restored.path("sessions").get(0).path("id").asText());
-      // FIFO marker after the Owner received the hint: the demoted peer must not receive it.
-      subscribe(peer, "chat-space", space, null);
-      assertFrame(next(peer), "subscribed", "chat-space", space, null);
-    }
-  }
-
-  private Long createSettledSession(Long space, Long owner) {
-    Long environment = nextId();
-    jdbc.sql(
-            "insert into environment(id, owner_user_id, name, config) values (?, ?, 'Directory host', '{}'::jsonb)")
-        .params(environment, owner)
-        .update();
-    Long session = nextId();
-    runtime.createSession(
-        session,
-        nextId(),
-        "Settled session",
-        new BranchSettings(2L, BuiltinExecution.of(11L, null)),
-        null,
-        placed ->
-            jdbc.sql(
-                    """
-            insert into space_session (group_id, workspace_mode, space_id, session_id,
-                position, environment_id, cwd, created_by_user_id)
-            values ((select id from space_folder where space_id = :space and kind = 'ROOT'),
-                'EXISTING', :space, :session, 0, :env, '/workspace', :owner)
-            """)
-                .param("space", space)
-                .param("session", placed)
-                .param("env", environment)
-                .param("owner", owner)
-                .update(),
-        AcceptancePreflight.IDENTITY);
-    return session;
-  }
-
   private void awaitFence(LinkedBlockingQueue<String> fences) throws InterruptedException {
     notifications.publish(FENCE, "ready");
     assertEquals("ready", fences.poll(10, TimeUnit.SECONDS));
@@ -376,12 +282,6 @@ class ChatSpaceTreeProjectionPostgresIntegrationTest extends StudioNodeTestSuppo
     assertTrue(delta.path("sessions").isEmpty());
     assertTrue(delta.path("removedGroupIds").isEmpty());
     assertTrue(delta.path("removedSessionIds").isEmpty());
-  }
-
-  private void assertTrashHint(JsonNode frame, Long space) {
-    assertFrame(frame, "event", TRASH, space, null);
-    assertEquals("changed", frame.path("name").asText());
-    assertEquals(mapper.createObjectNode(), frame.path("data"));
   }
 
   private static void assertDenied(JsonNode frame, String kind, Long space, UUID id) {
