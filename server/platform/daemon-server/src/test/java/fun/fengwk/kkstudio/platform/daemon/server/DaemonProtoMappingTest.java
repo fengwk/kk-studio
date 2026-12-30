@@ -15,12 +15,16 @@ import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.DaemonRuntimeSnapshot;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Architecture;
 import fun.fengwk.kkstudio.platform.daemon.protocol.CapabilityResult;
+import fun.fengwk.kkstudio.platform.daemon.protocol.Completed;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ConfigurationError;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ConfigurationStatus;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Content;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolCodec;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolException;
+import fun.fengwk.kkstudio.platform.daemon.protocol.Envelope;
 import fun.fengwk.kkstudio.platform.daemon.protocol.HostInfo;
 import fun.fengwk.kkstudio.platform.daemon.protocol.JsonContent;
+import fun.fengwk.kkstudio.platform.daemon.protocol.MessageType;
 import fun.fengwk.kkstudio.platform.daemon.protocol.OperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ResourceContent;
 import fun.fengwk.kkstudio.platform.daemon.protocol.RuntimeBody;
@@ -133,7 +137,7 @@ class DaemonProtoMappingTest {
         CapabilityResult.newBuilder()
             .setCallId("call-1")
             .setError(true)
-            .setDetailsJson("{\"k\":1}")
+            .setDetailsJson(" { \"k\" : 1 } ")
             .addContents(
                 Content.newBuilder()
                     .setText(TextContent.newBuilder().setText("hello").build())
@@ -153,20 +157,34 @@ class DaemonProtoMappingTest {
                             .setName("a.txt")
                             .setPreview("pre"))
                     .build())
-            .addContents(Content.getDefaultInstance())
             .build();
 
-    EnvironmentCapabilityResult result = DaemonProtoMapping.toDomainResult(proto);
+    var frame =
+        Envelope.newBuilder()
+            .setEnvironmentId(9102L)
+            .setInvocationId("22222222-2222-4222-8222-222222222222")
+            .setMessageType(MessageType.COMPLETED)
+            .setCompleted(Completed.newBuilder().setResult(proto))
+            .build();
+    var decoded = ControlProtocolCodec.decodeBinary(frame.toByteArray());
+    EnvironmentCapabilityResult result =
+        DaemonProtoMapping.toDomainResult(decoded.getCompleted().getResult());
     assertEquals("call-1", result.callId());
-    assertEquals("{\"k\":1}", result.detailsJson());
+    assertEquals(" { \"k\" : 1 } ", result.detailsJson());
     assertEquals(true, result.error());
-    assertEquals(3, result.contents().size(), "empty content body is dropped");
+    assertEquals(3, result.contents().size());
     assertInstanceOf(TextResultContent.class, result.contents().get(0));
     assertInstanceOf(JsonResultContent.class, result.contents().get(1));
     ResourceResultContent resource =
         assertInstanceOf(ResourceResultContent.class, result.contents().get(2));
     assertEquals("a.txt", resource.resource().name());
     assertEquals("pre", resource.preview());
+
+    var withEmptyBody = proto.toBuilder().addContents(Content.getDefaultInstance()).build();
+    assertEquals(
+        result.contents(),
+        DaemonProtoMapping.toDomainResult(withEmptyBody).contents(),
+        "empty content body is dropped");
   }
 
   @Test
