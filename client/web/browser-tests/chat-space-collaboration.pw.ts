@@ -528,9 +528,9 @@ for (const locale of locales) {
     await page.getByRole('tab', { name: mobile ? '环境' : 'Environments' }).click()
     await expect(page.getByRole('heading', { name: mobile ? '环境' : 'Environments', exact: true })).toBeVisible()
     await expect(page.getByRole('heading', { name: mobile ? 'Agent' : 'Agents', exact: true })).toBeVisible()
-    await page.getByRole('tab', { name: /计划任务|Schedules/ }).click()
+    await page.getByRole('tab', { name: mobile ? '定时任务' : 'Schedules' }).click()
     await review.checkpoint('schedule', async () => {
-      const button = page.getByRole('tabpanel').getByRole('button', { name: /创建计划任务|创建计划|Create schedule/ })
+      const button = page.getByRole('tabpanel').getByRole('button', { name: mobile ? '创建定时任务' : 'Create schedule' })
       expect(await spansSchedulePanel(button)).toBe(true)
       await button.click()
       await expect(page.getByRole('dialog').locator('button[type=submit]')).toBeInViewport()
