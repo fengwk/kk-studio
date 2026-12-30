@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.web;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -47,6 +48,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.WebSocket;
+import java.net.http.WebSocketHandshakeException;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -265,34 +267,39 @@ class StudioAccountHttpIntegrationTest extends WebPostgresTestSupport {
     MvcResult login = login(ADMIN, PASSWORD);
     String cookie = sessionCookie(login);
     String endpoint = "ws://127.0.0.1:" + port + ClientWebSocketHandler.PATH;
-    HttpClient client = HttpClient.newHttpClient();
+    try (HttpClient client = HttpClient.newHttpClient()) {
 
-    assertHandshakeRejected(client, endpoint, null, "http://127.0.0.1:" + port);
-    assertHandshakeRejected(
-        client, endpoint, "studio_session=" + cookie, "http://localhost:" + port);
+      assertHandshakeRejected(client, endpoint, null, "http://127.0.0.1:" + port, 401);
+      assertHandshakeRejected(
+          client, endpoint, "studio_session=" + cookie, "http://localhost:" + port, 403);
 
-    try (MuxWebSocketTestClient socket =
-        MuxWebSocketTestClient.connect(
-            client, URI.create(endpoint), "studio_session=" + cookie, "http://127.0.0.1:" + port)) {
-      assertEquals("connected", mapper.readTree(socket.nextText()).path("type").asText());
-      mvc.perform(
-              post("/api/auth/logout")
-                  .with(origin())
-                  .cookie(login.getResponse().getCookie("studio_session")))
-          .andExpect(status().isNoContent());
-      // Login invalidation closes the WebSocket, not just the events stream that detects it.
-      socket.sendText("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"interactions\"}}");
-      assertEquals(
-          new MuxWebSocketTestClient.SocketClose(4001, "NOT_AUTHENTICATED"),
-          socket.awaitSocketClose(10, TimeUnit.SECONDS));
-      assertTrue(
-          socket.awaitEventsEnd(10, TimeUnit.SECONDS),
-          "login invalidation must end the event stream");
+      try (MuxWebSocketTestClient socket =
+          MuxWebSocketTestClient.connect(
+              client,
+              URI.create(endpoint),
+              "studio_session=" + cookie,
+              "http://127.0.0.1:" + port)) {
+        assertEquals("connected", mapper.readTree(socket.nextText()).path("type").asText());
+        mvc.perform(
+                post("/api/auth/logout")
+                    .with(origin())
+                    .cookie(login.getResponse().getCookie("studio_session")))
+            .andExpect(status().isNoContent());
+        // Login invalidation closes the WebSocket, not just the events stream that detects it.
+        socket.sendText("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"interactions\"}}");
+        assertEquals(
+            new MuxWebSocketTestClient.SocketClose(4001, "NOT_AUTHENTICATED"),
+            socket.awaitSocketClose(10, TimeUnit.SECONDS));
+        assertTrue(
+            socket.awaitEventsEnd(10, TimeUnit.SECONDS),
+            "login invalidation must end the event stream");
+      }
     }
   }
 
   private void assertHandshakeRejected(
-      HttpClient client, String endpoint, String cookie, String origin) throws Exception {
+      HttpClient client, String endpoint, String cookie, String origin, int status)
+      throws Exception {
     var builder = client.newWebSocketBuilder().header("Origin", origin);
     if (cookie != null) {
       builder.header("Cookie", cookie);
@@ -300,10 +307,12 @@ class StudioAccountHttpIntegrationTest extends WebPostgresTestSupport {
     try {
       builder
           .buildAsync(URI.create(endpoint), new WebSocket.Listener() {})
-          .get(10, TimeUnit.SECONDS);
+          .get(10, TimeUnit.SECONDS)
+          .abort();
       throw new AssertionError("WebSocket handshake should have been rejected");
     } catch (ExecutionException expected) {
-      assertNotNull(expected.getCause());
+      var failure = assertInstanceOf(WebSocketHandshakeException.class, expected.getCause());
+      assertEquals(status, failure.getResponse().statusCode());
     }
   }
 

@@ -488,7 +488,21 @@ class ConfigSyncRoundTripIntegrationTest extends ConfigSyncTestSupport {
     assertTrue(exported.contains("environmentName: portable-env"));
     JsonNode imported = importYaml(target.cookie(), exported, false);
     assertEquals(6, imported.path("imported").size());
-    String groupId = findModel(target.cookie(), "portable-group").path("id").asText();
+    JsonNode group = findModel(target.cookie(), "portable-group");
+    String groupId = group.path("id").asText();
+    JsonNode members = group.path("group").path("members");
+    assertEquals(1, members.size());
+    assertEquals("portable-model", members.path(0).path("modelName").asText());
+    assertEquals("default", members.path(0).path("variant").asText());
+    String memberId = findModel(target.cookie(), "portable-model").path("id").asText();
+    assertNotEquals(findModel(null, "portable-model").path("id").asText(), memberId);
+    assertEquals(
+        Long.valueOf(memberId),
+        jdbc.queryForObject(
+            "select member_model_id from model_group_member where owner_user_id=? and group_model_id=?",
+            Long.class,
+            target.id(),
+            Long.valueOf(groupId)));
     JsonNode parent = agent(target.cookie(), "portable-root");
     assertEquals(groupId, parent.path("defaultModelId").asText());
     assertEquals(

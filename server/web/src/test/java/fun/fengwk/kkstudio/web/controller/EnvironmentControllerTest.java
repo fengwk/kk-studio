@@ -2,6 +2,8 @@ package fun.fengwk.kkstudio.web.controller;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -19,11 +21,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.format.support.FormattingConversionService;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.converter.StringHttpMessageConverter;
-import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import tools.jackson.databind.json.JsonMapper;
@@ -40,6 +42,7 @@ import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentBindResponseDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentConfigurationProblemDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCreateDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentDTO;
+import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentUpdateDTO;
 import fun.fengwk.kkstudio.platform.environment.http.EnvironmentController;
 import fun.fengwk.kkstudio.platform.i18n.MessageService;
 import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
@@ -78,7 +81,7 @@ class EnvironmentControllerTest {
             .setCustomArgumentResolvers(new StudioPrincipalArgumentResolver())
             .setMessageConverters(
                 new StringHttpMessageConverter(StandardCharsets.UTF_8),
-                new JacksonJsonHttpMessageConverter(StrictHttpJsonMapperTestSupport.strictHttp()))
+                StrictHttpJsonMapperTestSupport.httpMessageConverter())
             .setControllerAdvice(
                 new HttpBoundaryConfiguration.CanonicalUuidBinding(),
                 new ProblemAdvice(new MessageService()))
@@ -131,7 +134,7 @@ class EnvironmentControllerTest {
             post("/api/platform/environments")
                 .requestAttr(StudioBrowserSession.PRINCIPAL_ATTRIBUTE, principal())
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"name\":\"new\"}"))
+                .content("{\"name\":\"new\",\"daemonConfig\":{\"bashExecutable\":\"/bin/bash\"}}"))
         .andExpect(status().isCreated())
         .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"));
     mockMvc
@@ -139,7 +142,8 @@ class EnvironmentControllerTest {
             put("/api/platform/environments/" + ENV_ID)
                 .requestAttr(StudioBrowserSession.PRINCIPAL_ATTRIBUTE, principal())
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{}"))
+                .content(
+                    "{\"expectedVersion\":\"6\",\"relayOnly\":true,\"daemonConfig\":{\"bashExecutable\":\"/usr/bin/bash\"}}"))
         .andExpect(status().isOk());
     mockMvc
         .perform(
@@ -148,8 +152,15 @@ class EnvironmentControllerTest {
                 .param("expectedVersion", "7"))
         .andExpect(status().isNoContent());
 
-    verify(environmentService).create(eq(OWNER), any(EnvironmentCreateDTO.class));
-    verify(environmentService).update(eq(OWNER), eq(EnvironmentId.of(ENV_ID)), any());
+    var created = ArgumentCaptor.forClass(EnvironmentCreateDTO.class);
+    verify(environmentService).create(eq(OWNER), created.capture());
+    assertEquals("new", created.getValue().getName());
+    assertEquals("/bin/bash", created.getValue().getDaemonConfig().getBashExecutable());
+    var updated = ArgumentCaptor.forClass(EnvironmentUpdateDTO.class);
+    verify(environmentService).update(eq(OWNER), eq(EnvironmentId.of(ENV_ID)), updated.capture());
+    assertEquals(6L, updated.getValue().getExpectedVersion());
+    assertTrue(updated.getValue().isRelayOnly());
+    assertEquals("/usr/bin/bash", updated.getValue().getDaemonConfig().getBashExecutable());
     verify(environmentService).delete(OWNER, EnvironmentId.of(ENV_ID), 7L);
   }
 

@@ -203,13 +203,24 @@ class HarnessThreadControllerMutationTest extends HarnessThreadControllerTestSup
     verifyNoInteractions(runtime);
   }
 
+  @Test
+  void yoloRequiresPolicyBeforeAuthorization() throws Exception {
+    mockMvc
+        .perform(
+            put("/api/harness/threads/" + idText(1) + "/yolo")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"controlId\":\"" + idText(500) + "\"}"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.detail").value("yoloEnabled is required"));
+    verifyNoInteractions(turnAuthorization, visibility, runtime);
+  }
+
   /** 非布尔值、缺失策略与未知字段均在控制面变更之前拒绝。 */
   @Test
   void yoloRejectsMalformedPolicyRequestsBeforeRuntimeMutation() throws Exception {
     for (String body :
         List.of(
             "{}",
-            "{\"controlId\":\"" + idText(500) + "\"}",
             "{\"controlId\":\"" + idText(500) + "\",\"yoloEnabled\":null}",
             "{\"controlId\":\"" + idText(500) + "\",\"yoloEnabled\":\"true\"}",
             "{\"controlId\":\"" + idText(500) + "\",\"yoloEnabled\":1}",
@@ -256,7 +267,7 @@ class HarnessThreadControllerMutationTest extends HarnessThreadControllerTestSup
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"jobId\":\".\",\"controlId\":\"" + controlId + "\"}"))
         .andExpect(status().isBadRequest())
-        .andExpect(jsonPath("$.detail").value("source must not be null"));
+        .andExpect(jsonPath("$.detail").value("source is required"));
     String target = "{\"source\":\"NATIVE\",\"controlId\":\"" + controlId + "\"";
     for (String invalid :
         List.of(
