@@ -40,8 +40,10 @@ flowchart TD
 | `chat_space_trash_confirmation` | `(space_id, actor_id, session_id)` 主键 | 保存 Owner 待提交的删除确认与范围；会话放置或成员关系删除时级联清理。外键只校验成员关系，Owner 资格由应用复核 |
 | `chat_space_rebuild_confirmation` | `(space_id, actor_id, session_id)` 主键，`token` 唯一 | 保留该 Owner 对同一会话最近一次重建预览；令牌单次使用，按数据库时钟校验期限。成员关系或对应分支删除时级联清理 |
 | `chat_space_schedule` | `id` | `owner_user_id` 引用 `studio_user`。账号停用不改 `enabled`，创建者退出空间则关闭排期并保留历史；按 `target_kind` 校验 `NEW_SESSION` / `CONTINUE` / `BRANCH` 必填列；`id` 是创建时分配的正整数，请求摘要保存在 `chat_space_schedule_creation` |
-| `chat_space_schedule_creation` | `schedule_id`；`uk_chat_space_schedule_creation_request (actor_user_id, space_id, request_key)` 唯一 | 保存创建草稿摘要、结果排期 ID 与可选 `deleted_at`；不引用 `chat_space_schedule`，排期删除后仍保留；`actor_user_id` 与 `space_id` 外键均为 `ON DELETE RESTRICT`，`space_id` 有索引 `idx_chat_space_schedule_creation_space`；`request_hash` 限 64 位小写十六进制 |
+| `chat_space_schedule_creation` | `schedule_id`；`(actor_user_id, space_id, request_key)` 唯一 | 保存创建草稿摘要、结果排期 ID 与可选 `deleted_at`；不引用 `chat_space_schedule`，排期删除后仍保留；`actor_user_id` 与 `space_id` 外键均为 `ON DELETE RESTRICT`；`request_hash` 限 64 位小写十六进制 |
 | `chat_space_schedule_run` | `id`；`(schedule_id, occurrence_key)` 唯一 | 记录 `actor_user_id`、`scheduled_at`、提交结果和可选的产出分支；保留本次写入及其余按 `(created_at, id)` 降序的前 99 条；查询则按 `(scheduled_at, id)` 降序。因归档或账号停用跳过的触发点不写行 |
+
+查排期创建记录时，按请求键去重的约束是 `uk_chat_space_schedule_creation_request`，按空间查询的索引是 `idx_chat_space_schedule_creation_space`。
 
 普通分组和会话各自按非负 `position` 排序，连续编号由应用维护。分组名称和两类位置约束使用 `NULLS NOT DISTINCT`；位置约束延迟到提交时校验，允许在同一事务内交换位置。服务将根级放置映射到真实的 `ROOT` 分组；垃圾箱 `TRASH` 不在普通目录中展示。
 

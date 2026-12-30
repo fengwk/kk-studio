@@ -552,14 +552,23 @@ PK 表示主键，FK 表示外键，CAS 表示比较预期版本后才写入。�
 | `id` | `bigint` | PK，`NOT NULL`，正数 | Entry 的全局唯一 ID |
 | `session_id` | `bigint` | `NOT NULL`，FK `harness_session`，正数 | 所属 Session |
 | `parent_entry_id` | `bigint` | 可空，同会话复合 FK，正数 | 父 Entry；ROOT 为 null，其余必须非 null 且不能指向自身 |
-| `kind` | `varchar(32)` | `NOT NULL` | Entry 类型（ROOT/SYSTEM/TURN_START/MESSAGE/MODEL_ATTEMPT_FAILURE/NATIVE_COMPACTION/CUSTOM_MESSAGE/ASSISTANT_ERROR/ASSISTANT_ABORTED/COMPACTION_START/COMPACTION_END/COMPACTION/NATIVE_LAUNCH/NATIVE_TERMINAL/TURN_END/STOP/NOTIFICATION/SETTINGS） |
-| `payload` | `jsonb` | `NOT NULL` | NOTIFICATION 只存结构化结果，JOB_RESULT 含 job 对象，JOB_WAIT_REMINDER 含 waitReminder 快照；按 kind 编码的不可变 JSON object；TURN_START、COMPACTION_START、NATIVE_LAUNCH 与 NATIVE_TERMINAL 的 identity 只保存 harness_control_authorization.control_id 引用字符串，不内嵌平台授权身份、提示词、模型配置或工具定义；TURN_START 另存真实模型回合的执行设置；COMPACTION_START 另存压缩协调的 mode/trigger/cut/子执行，COMPACTION_END 保存 compactionStartEntryId、outcome、continueModel、reason，两者均非模型回合；COMPACTION 摘要位于两者之间；NATIVE_LAUNCH 保存 settings、ownerThreadId 与 USER input；NATIVE_TERMINAL 保存 ownerThreadId、status、终止 error 与 unansweredInput，两者均非模型回合；MESSAGE 保存文本、思考、工具调用或工具结果；STOP 只保存停止原因与 ownerThreadId，原因限 USER_STOP/ACCESS_REVOKED，不开启或关闭 Turn |
+| `kind` | `varchar(32)` | `NOT NULL` | 历史记录的类型，决定 payload 结构；取值受表约束限制 |
+| `payload` | `jsonb` | `NOT NULL` | 按 kind 编码的不可变 JSON 对象；执行身份只引用控制标识，不内嵌平台授权数据 |
 | `path_turn_count` | `integer` | `NOT NULL` | 物化路径聚合：从 ROOT 到本 Entry（含本 Entry）的 INPUT 与 CONTINUATION 回合起始数，供有界成本读取 |
 | `path_tool_call_count` | `integer` | `NOT NULL` | 物化路径聚合：从 ROOT 到本 Entry（含本 Entry）的 ASSISTANT 消息工具调用数，供有界成本读取 |
 | `sequence` | `bigint` | `NOT NULL`，自增标识（identity） | 数据库分配的追加序号：同一 Session 内严格递增且父先于子，只用于创建序读取与 keyset 分页 |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | Entry 创建时间（毫秒精度，不承担排序） |
 
-`CUSTOM_MESSAGE` Entry 的 `payload` JSON 只包含 `message` 字段（值为 USER 角色的 `AgentMessage`）。
+按 `kind` 读 `payload`（取值见 `ck_harness_entry_kind`）：
+
+- **会话与设置**：`ROOT` 是根，`SYSTEM` 和 `SETTINGS` 保存系统上下文与设置。
+- **模型回合**：`TURN_START` 保存执行设置，`TURN_END` 结束回合。`MODEL_ATTEMPT_FAILURE` 记录尝试失败，区别于 `ASSISTANT_ERROR`、`ASSISTANT_ABORTED`。
+- **消息**：`MESSAGE` 保存文本、思考、工具调用或结果。`CUSTOM_MESSAGE` 只含 `message`（USER 角色的 `AgentMessage`）。
+- **压缩**：`COMPACTION_START` 保存 mode、trigger、cut 和子执行，`COMPACTION_END` 保存 compactionStartEntryId、outcome、continueModel、reason。两者之间可有 `COMPACTION` 摘要；压缩协调不是模型回合。原生压缩另记为 `NATIVE_COMPACTION`。
+- **本地执行**：`NATIVE_LAUNCH` 保存 settings、ownerThreadId 和 USER input；`NATIVE_TERMINAL` 保存 ownerThreadId、status、终止 error 和 unansweredInput。两者都不是模型回合。
+- **停止和通知**：`STOP` 只保存原因（USER_STOP 或 ACCESS_REVOKED）和 ownerThreadId，不开启或关闭回合。`NOTIFICATION` 只存结构化结果：JOB_RESULT 含 job 对象，JOB_WAIT_REMINDER 含 waitReminder 快照。
+
+`TURN_START`、`COMPACTION_START`、`NATIVE_LAUNCH` 和 `NATIVE_TERMINAL` 的 `identity` 非空时只保存 `harness_control_authorization.control_id` 的字符串，不内嵌平台授权身份、提示词、模型配置或工具定义。
 
 #### `harness_thread`
 
@@ -701,7 +710,7 @@ PK 表示主键，FK 表示外键，CAS 表示比较预期版本后才写入。�
 | `root_thread_id` | `bigint` | `NOT NULL`，FK `harness_thread`，正数 | 本次 Stop 的目标 Thread，即停止子树的根 |
 | `root_stop_request_id` | `uuid` | `NOT NULL` | 无外键：Stop 请求身份无独立数据表；本次 Stop 在目标 Thread 上收到的请求 ID |
 | `stop_boundary_entry_id` | `bigint` | 可空，FK `harness_entry`，非空唯一，正数 | 本次 Stop 的停止边界 Entry：纯控制停止为 STOP Entry，在途 Turn 收尾为 STOPPED TURN_END；无自有边界时可空 |
-| `cancel_reason` | `varchar(16)` | `NOT NULL` | 该节点停止请求来源：USER/MODEL/OWNER_STOPPED/ACCESS_REVOKED；级联与撤权结果不唤醒 |
+| `cancel_reason` | `varchar(16)` | `NOT NULL` | 该节点停止请求来源：USER、MODEL、OWNER_STOPPED、ACCESS_REVOKED；级联与撤权结果不唤醒 |
 | `actor_id` | `bigint` | 可空，正数 | 无外键：由调用方提供的停止主体，仅用于显式停止请求的重放校验 |
 | `control_id` | `bigint` | 可空，正数 | 无外键：停止目标可在控制授权持久化前取消；与 actor_id 成对保存原控制 ID |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 回执创建时间（毫秒精度） |
@@ -719,8 +728,8 @@ PK 表示主键，FK 表示外键，CAS 表示比较预期版本后才写入。�
 | `tool_call_id` | `varchar(256)` | 可空 | 无外键：上游模型生成的工具调用身份 |
 | `title` | `varchar(200)` | `NOT NULL` | 后台 shell 标题 |
 | `request` | `jsonb` | `NOT NULL` | 冻结的执行请求 |
-| `status` | `varchar(16)` | `NOT NULL` | 任务状态：READY/RUNNING/SUCCEEDED/FAILED/TIMED_OUT/CANCELLED/UNKNOWN |
-| `cancel_reason` | `varchar(16)` | 可空 | 首次取消原因：USER/MODEL/OWNER_STOPPED/ACCESS_REVOKED |
+| `status` | `varchar(16)` | `NOT NULL` | 任务状态：READY、RUNNING、SUCCEEDED、FAILED、TIMED_OUT、CANCELLED、UNKNOWN |
+| `cancel_reason` | `varchar(16)` | 可空 | 首次取消原因：USER、MODEL、OWNER_STOPPED、ACCESS_REVOKED |
 | `result` | `jsonb` | 可空 | 有界执行结果 |
 | `delivery_command_sequence` | `bigint` | 可空 | 结果交付的命令序号 |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 登记时间 |
@@ -804,7 +813,7 @@ PK 表示主键，FK 表示外键，CAS 表示比较预期版本后才写入。�
 | `stream_checkpoint` | `jsonb` | 可空 | RUNNING 流式断点（JSON object，可空） |
 | `result` | `jsonb` | 可空 | terminal 成功结果（ProviderResponse JSON object，usage 仅保留规范化 token 事实，与 error 互斥） |
 | `error` | `jsonb` | 可空 | terminal 失败错误（JSON object，与 result 互斥） |
-| `result_entry_id` | `bigint` | 可空，FK `harness_entry`，正数 | 结果 Entry（Assistant/AssistantError/AssistantAborted/COMPACTION），全局唯一 |
+| `result_entry_id` | `bigint` | 可空，FK `harness_entry`，正数 | 结果 Entry（Assistant、AssistantError、AssistantAborted、COMPACTION），全局唯一 |
 | `failed_attempts` | `jsonb` | `NOT NULL` | 由 retry policy 驱动的 append-only TRANSIENT 失败 attempt 历史（JSON array） |
 | `group_progress` | `jsonb` | 可空 | Model Group 当前成员游标与该成员普通重试计数（JSON object，仅 memberIndex 与 memberAttempts，单 Model 为 null） |
 | `requested_at` | `timestamptz(3)` | 可空 | 当前已确认 Provider 调用的发起时间；成功历史 metadata 记录实际请求时刻 |
