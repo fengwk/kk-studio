@@ -4,7 +4,6 @@ import type {
   AgentDTO,
   ChatSpaceEnvironmentDTO,
   ChatSpaceForksCreated,
-  ChatSpaceMergeStateDTO,
   ChatSpaceForksRequest,
   ChatSpaceTreeDTO,
   InteractionPageDTO,
@@ -50,9 +49,6 @@ const targetEnvironment: ChatSpaceEnvironmentDTO = {
   statusExpiresAt: null,
   capabilities: [],
 }
-const environmentsBySpace: Record<string, ChatSpaceEnvironmentDTO[]> = {
-  [SOURCE_SPACE_ID]: [sourceEnvironment, targetEnvironment],
-}
 const localAgent: AgentDTO = {
   id: '276',
   name: 'Local Agent',
@@ -70,7 +66,6 @@ const localAgent: AgentDTO = {
   effort: null,
   nativeAgent: null,
   launchArgs: [],
-  sharedSpaceCount: 0,
   version: '1',
   createdAt: 1767225600000,
   updatedAt: 1767225600000,
@@ -80,7 +75,7 @@ const directory: ChatSpaceTreeDTO = {
   sessions: [{
       workspaceMode: 'EXISTING',
     id: LOCAL_COMPOSER_SESSION_ID,
-    threads: [{ id: THREAD_ID, title: 'Main', cwd: SOURCE_CWD }],
+    threads: [{ id: THREAD_ID, title: 'Main', cwd: SOURCE_CWD, headEntryId: '275', canCompare: false }],
     groupId: null,
     position: 0,
     title: 'Local composer example',
@@ -152,9 +147,8 @@ test('renders the active Local turn and forks a completed turn to an online envi
       await route.fulfill({ json: [LOCAL_COMPOSER_SPACE] })
       return
     }
-    const environmentMatch = pathname.match(/^\/api\/chat-spaces\/([^/]+)\/environments$/)
-    if (method === 'GET' && environmentMatch) {
-      await route.fulfill({ json: environmentsBySpace[environmentMatch[1] ?? ''] ?? [] })
+    if (method === 'GET' && pathname === '/api/workbench/environments') {
+      await route.fulfill({ json: [sourceEnvironment, targetEnvironment] })
       return
     }
     if (method === 'GET' && pathname === '/api/harness/interactions') {
@@ -173,7 +167,7 @@ test('renders the active Local turn and forks a completed turn to an online envi
       await route.fulfill({ json: directory })
       return
     }
-    if (method === 'GET' && pathname === `/api/chat-spaces/${SOURCE_SPACE_ID}/agents`) {
+    if (method === 'GET' && pathname === '/api/workbench/agents') {
       await route.fulfill({ json: [] })
       return
     }
@@ -195,10 +189,6 @@ test('renders the active Local turn and forks a completed turn to an online envi
     }
     if (method === 'GET' && /\/threads\/[^/]+\/workspace$/.test(pathname)) {
       await route.fulfill({ json: { mode: 'EXISTING', cwd: SOURCE_CWD, commit: null, unavailableReason: null, rebuildable: false } })
-      return
-    }
-    if (method === 'GET' && pathname.endsWith('/workspace/merge')) {
-      await route.fulfill({ json: { active: null, last: null } satisfies ChatSpaceMergeStateDTO })
       return
     }
     if (method === 'POST' && pathname === `/api/chat-spaces/${SOURCE_SPACE_ID}/environments/${targetEnvironment.id}/directories`) {

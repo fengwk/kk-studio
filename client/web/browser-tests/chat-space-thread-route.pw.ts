@@ -6,6 +6,7 @@ import { APPLICATION_EVENTS_WEBSOCKET_URL, createApplicationEventsMuxPeer } from
 import { decodeServerMessage } from '@/platform/app-events/protocol'
 import type {
   ChatSpaceEnvironmentDTO,
+  ChatSpaceTreeDTO,
   HarnessBranchSettingsDTO,
   HarnessThreadSnapshotDTO,
 } from '@/shared/api/generated/contracts'
@@ -68,15 +69,15 @@ const LOCAL_BRANCH_SETTINGS: HarnessBranchSettingsDTO = {
 function entrySettings(settings: HarnessBranchSettingsDTO) {
   return { agentId: settings.agentId, agentName: settings.agentName, execution: settings.execution }
 }
-const tree = {
+const tree: ChatSpaceTreeDTO = {
   groups: [{ id: GROUP_ID, parentId: null, name: 'Projects', position: 0 }],
-  sessions: [{ id: SESSION_ID, groupId: GROUP_ID, position: 0, title: 'Project session', workspaceMode: 'EXISTING', threads: [{ id: THREAD_ID, title: 'Main', cwd: '/work/project' }, { id: REVIEW_THREAD_ID, title: 'Review', cwd: '/work/project' }],
+  sessions: [{ id: SESSION_ID, groupId: GROUP_ID, position: 0, title: 'Project session', workspaceMode: 'EXISTING', threads: [{ id: THREAD_ID, title: 'Main', cwd: '/work/project', headEntryId: ROOT_ENTRY_ID, canCompare: false }, { id: REVIEW_THREAD_ID, title: 'Review', cwd: '/work/project', headEntryId: '802', canCompare: false }],
     environmentId: ENVIRONMENT_ID, cwd: '/work/project', createdByUserId: USER_ID }],
 }
 const otherTree = {
   groups: [], sessions: [{ id: OTHER_SESSION_ID, groupId: null, position: 0,
     title: 'B session',
-    workspaceMode: 'EXISTING', threads: [{ id: OTHER_THREAD_ID, title: 'B main', cwd: '/work/space-b' }], environmentId: OTHER_ENVIRONMENT_ID, cwd: '/work/space-b', createdByUserId: USER_ID }],
+    workspaceMode: 'EXISTING', threads: [{ id: OTHER_THREAD_ID, title: 'B main', cwd: '/work/space-b', headEntryId: '803', canCompare: false }], environmentId: OTHER_ENVIRONMENT_ID, cwd: '/work/space-b', createdByUserId: USER_ID }],
 }
 
 function completedHead(turnCount: number) {
@@ -217,7 +218,7 @@ async function mockChatSpace(
   let push: ((frame: unknown) => void) | undefined
   let otherSpaceDenied = false
   let otherAgentName = 'B shared Agent'
-  const spaceReads: string[] = []
+  const workbenchReads: string[] = []
   const tempArchiveRequests: string[] = []
   const uploadIntents: Array<Record<string, unknown>> = []
   const localModelsRequests: Array<{ threadId: string; agentId: string | null }> = []
@@ -309,14 +310,13 @@ async function mockChatSpace(
       if (otherSpaceDenied) return route.fulfill({ status: 404, contentType: 'application/problem+json', json: { status: 404 } })
       return json(otherTree)
     }
-    if (/^\/api\/chat-spaces\/[^/]+\/threads\/[^/]+\/workspace\/merge$/.test(path) && method === 'GET') return json({ active: null, last: null })
     if (path.endsWith('/workspace-capability') && method === 'GET') return json({ available: true })
     if (/^\/api\/chat-spaces\/[^/]+\/threads\/[^/]+\/workspace$/.test(path) && method === 'GET') {
       const tid = path.split('/')[5]
       const owner = [...tree.sessions, ...otherTree.sessions].find(session => session.threads.some(thread => thread.id === tid))
       return json({ mode: 'EXISTING', cwd: owner?.cwd ?? '/work/project', commit: null, unavailableReason: null, rebuildable: false })
     }
-    if (path === `/api/chat-spaces/${SPACE_ID}/environments` && method === 'GET') {
+    if (path === '/api/workbench/environments' && method === 'GET') {
       const placement = testChatSpaceEnvironment({
         id: ENVIRONMENT_ID,
         name: ENVIRONMENT_NAME,
@@ -327,30 +327,22 @@ async function mockChatSpace(
       const environments: ChatSpaceEnvironmentDTO[] = sharedEnvironment
         ? [testChatSpaceEnvironment({ id: PERSONAL_ENVIRONMENT_ID, name: ENVIRONMENT_NAME, ownerId: USER_ID }), placement]
         : [placement]
+      workbenchReads.push(path)
+      if (crossSpace) environments.push(testChatSpaceEnvironment({
+        id: OTHER_ENVIRONMENT_ID, name: 'Space B environment', ownerId: USER_ID, status: 'OFFLINE', statusExpiresAt: null,
+      }))
       return json(environments)
     }
-    if (path === `/api/chat-spaces/${OTHER_SPACE_ID}/environments` && method === 'GET' && crossSpace) {
-      spaceReads.push(path)
-      const environments: ChatSpaceEnvironmentDTO[] = [testChatSpaceEnvironment({
-        id: OTHER_ENVIRONMENT_ID,
-        name: 'Space B environment',
-        ownerId: USER_ID,
-        status: 'OFFLINE',
-        statusExpiresAt: null,
-      })]
-      return json(environments)
-    }
-    if (path === `/api/chat-spaces/${SPACE_ID}/agents` && method === 'GET') {
+    if (path === '/api/workbench/agents' && method === 'GET') {
+      workbenchReads.push(path)
       return json([{ id: AGENT_ID, name: 'assistant', driver: localTurn || sharedLocalSnapshot ? 'local' : 'builtin', description: null,
         environmentId: localTurn || sharedLocalSnapshot ? ENVIRONMENT_ID : null,
         runtime: localTurn || sharedLocalSnapshot ? 'claude' : null, ownerId: USER_ID, cliPermissions: ['READ'] }, ...(overrideAgents ? [
         { id: SHARED_AGENT_ID, name: 'shared', driver: 'local', environmentId: ENVIRONMENT_ID, runtime: 'claude', ownerId: SHARING_OWNER_ID, cliPermissions: ['READ'] },
+      ] : []), ...(crossSpace ? [
+        { id: SHARED_AGENT_ID, name: otherAgentName, driver: 'local', description: null,
+          environmentId: OTHER_ENVIRONMENT_ID, runtime: 'claude', ownerId: SHARING_OWNER_ID, cliPermissions: ['READ'] },
       ] : [])])
-    }
-    if (path === `/api/chat-spaces/${OTHER_SPACE_ID}/agents` && method === 'GET' && crossSpace) {
-      spaceReads.push(path)
-      return json([{ id: SHARED_AGENT_ID, name: otherAgentName, driver: 'local', description: null,
-        environmentId: OTHER_ENVIRONMENT_ID, runtime: 'claude', ownerId: SHARING_OWNER_ID, cliPermissions: ['READ'] }])
     }
     if (path === '/api/platform/models' && method === 'GET') {
       return json([
@@ -398,7 +390,7 @@ async function mockChatSpace(
       return json([{ id: AGENT_ID, name: 'assistant', driver: localTurn ? 'local' : 'builtin',
         environmentId: localTurn ? ENVIRONMENT_ID : null,
         runtime: localTurn ? 'claude' : null, tools: [], cliPermissions: ['READ'], subagentIds: [], launchArgs: [],
-        sharedSpaceCount: 0, version: '1', createdAt: 1, updatedAt: 1 }, ...(overrideAgents ? [
+        version: '1', createdAt: 1, updatedAt: 1 }, ...(overrideAgents ? [
         { id: LOCAL_AGENT_ID, name: 'local owner', driver: 'local', environmentId: ENVIRONMENT_ID, runtime: 'claude', model: 'sonnet', effort: 'high', cliPermissions: ['READ'] },
       ] : [])])
     }
@@ -437,7 +429,7 @@ async function mockChatSpace(
       expect(body).toEqual({ groupId: null, title: 'Created from space', environmentId: ENVIRONMENT_ID, agentId: AGENT_ID, workspaceMode: 'EXISTING', cwd: '/work/project' })
       created = { threadId: NEW_THREAD_ID, sessionId: NEW_SESSION_ID }
       snapshots.set(NEW_THREAD_ID, { sessionId: NEW_SESSION_ID })
-      const item = { ...tree.sessions[0]!, id: NEW_SESSION_ID, groupId: null, position: 0, title: String(body.title), workspaceMode: 'EXISTING', threads: [{ id: NEW_THREAD_ID, title: 'Main', cwd: '/work/project' }] }
+      const item = { ...tree.sessions[0]!, id: NEW_SESSION_ID, groupId: null, position: 0, title: String(body.title), threads: [{ id: NEW_THREAD_ID, title: 'Main', cwd: '/work/project', headEntryId: '804', canCompare: false }] }
       directory = { ...directory, sessions: [...directory.sessions, item] }
       directorySubscription?.send({ type: 'event', resource: { kind: 'chat-space-tree', id: SPACE_ID },
         subscriptionId: directorySubscription.subscriptionId, name: 'delta',
@@ -524,7 +516,7 @@ async function mockChatSpace(
     unhandledApiRequests.push(`${method} ${path}`)
     return route.fulfill({ status: 404, contentType: 'application/problem+json', json: { status: 404, detail: `Unhandled browser-test API request: ${method} ${path}` } })
   })
-  return { sentRequests, abandonRequests, unhandledApiRequests, threadSubscriptions, treeSubscriptions, treeGets, spaceReads, tempArchiveRequests, uploadIntents, yoloWrites, localModelsRequests,
+  return { sentRequests, abandonRequests, unhandledApiRequests, threadSubscriptions, treeSubscriptions, treeGets, workbenchReads, tempArchiveRequests, uploadIntents, yoloWrites, localModelsRequests,
     disconnectThreadEvents: async () => {
       threadSubscriptions.delete(THREAD_ID)
       await disconnectEvents!()
@@ -568,8 +560,8 @@ test('Status opens a cross-space execution root with destination placement and l
   await expect(page).toHaveURL(new RegExp(`/spaces/${OTHER_SPACE_ID}$`))
   await expect(pane).toBeVisible()
   await expect(pane.locator('.thread-status-footer')).toContainText('Space B environment · unavailable')
-  expect(mock.spaceReads).toContain(`/api/chat-spaces/${OTHER_SPACE_ID}/agents`)
-  expect(mock.spaceReads).toContain(`/api/chat-spaces/${OTHER_SPACE_ID}/environments`)
+  expect(mock.workbenchReads).toContain('/api/workbench/agents')
+  expect(mock.workbenchReads).toContain('/api/workbench/environments')
   await page.getByRole('tab', { name: 'Environments' }).click()
   const spaceEnvironment = page.getByRole('tabpanel', { name: 'Environments' }).getByRole('listitem').filter({ hasText: 'Space B environment' })
   await expect(spaceEnvironment).toContainText('Offline')

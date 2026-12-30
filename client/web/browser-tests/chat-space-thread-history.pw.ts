@@ -101,7 +101,7 @@ async function mockHistorySpace(context: BrowserContext) {
   let tree = {
     groups: [{ id: GROUP_ID, parentId: null, name: 'Projects', position: 0 }],
     sessions: [{ id: SESSION_ID, groupId: GROUP_ID, position: 0, title: 'Project session',
-      workspaceMode: 'MANAGED', threads: [{ id: THREAD_ID, title: 'Main', cwd: '/work/project' }], environmentId: ENVIRONMENT_ID, cwd: null, createdByUserId: USER_ID }],
+      workspaceMode: 'MANAGED', threads: [{ id: THREAD_ID, title: 'Main', cwd: '/work/project', headEntryId: TURN_END_ENTRY_ID, canCompare: false }], environmentId: ENVIRONMENT_ID, cwd: null, createdByUserId: USER_ID }],
   }
   const snapshots = new Map([[THREAD_ID, snapshot(THREAD_ID, SESSION_ID)]])
   const branchRequests: Array<{ spaceId: string; sourceId: string; body: ChatSpaceBranchCreateDTO }> = []
@@ -151,7 +151,6 @@ async function mockHistorySpace(context: BrowserContext) {
       { id: SPACE_ID, title: 'Research room', version: '1', ownerUserId: USER_ID },
     ])
     if (path === `/api/chat-spaces/${SPACE_ID}/tree` && method === 'GET') return json(tree)
-    if (/^\/api\/chat-spaces\/[^/]+\/threads\/[^/]+\/workspace\/merge$/.test(path) && method === 'GET') return json({ active: null, last: null })
     if (path.endsWith('/workspace-capability') && method === 'GET') return json({ available: true })
     if (/^\/api\/chat-spaces\/[^/]+\/threads\/[^/]+\/workspace\/checkpoints\/[^/]+$/.test(path) && method === 'GET') {
       return json({ commit: 'checkpoint-commit', unavailableReason: null })
@@ -159,13 +158,13 @@ async function mockHistorySpace(context: BrowserContext) {
     if (/^\/api\/chat-spaces\/[^/]+\/threads\/[^/]+\/workspace$/.test(path) && method === 'GET') {
       return json({ mode: 'MANAGED', cwd: '/work/project', commit: 'current-commit', unavailableReason: null, rebuildable: true })
     }
-    if (path === `/api/chat-spaces/${SPACE_ID}/environments` && method === 'GET') {
+    if (path === '/api/workbench/environments' && method === 'GET') {
       const environments: ChatSpaceEnvironmentDTO[] = [
         testChatSpaceEnvironment({ id: ENVIRONMENT_ID, name: 'Test environment', ownerId: USER_ID }),
       ]
       return json(environments)
     }
-    if (path === `/api/chat-spaces/${SPACE_ID}/agents` && method === 'GET') return json([
+    if (path === '/api/workbench/agents' && method === 'GET') return json([
       { id: AGENT_ID, name: 'assistant', driver: 'builtin', description: null, runtime: null, ownerId: USER_ID, cliPermissions: ['READ'] },
     ])
     if (path === '/api/platform/models' && method === 'GET') return json([
@@ -184,7 +183,7 @@ async function mockHistorySpace(context: BrowserContext) {
     if (path === '/api/harness/interactions' && method === 'GET') return json({ items: [], nextCursor: null, freshnessAt: null })
     if (path === '/api/platform/agents' && method === 'GET') return json([
       { id: AGENT_ID, name: 'assistant', driver: 'builtin', environmentId: null, runtime: null, tools: [], cliPermissions: ['READ'], subagentIds: [],
-        launchArgs: [], sharedSpaceCount: 0, version: '1', createdAt: 1, updatedAt: 1 },
+        launchArgs: [], version: '1', createdAt: 1, updatedAt: 1 },
     ])
     if (path === `/api/chat-spaces/${SPACE_ID}/environments/${ENVIRONMENT_ID}/directories` && method === 'POST') {
       const requestedPath = String(request.postDataJSON().path ?? '/work/project')
@@ -196,7 +195,7 @@ async function mockHistorySpace(context: BrowserContext) {
       const sourceSettings = snapshots.get(THREAD_ID)!.thread.branchSettings
       snapshots.set(FORKED_THREAD_ID, snapshot(FORKED_THREAD_ID, FORKED_SESSION_ID, HISTORY_MESSAGE, sourceSettings))
       const sourceSession = tree.sessions[0]!
-      const forkedSession = { ...sourceSession, id: FORKED_SESSION_ID, position: 1, title: body.title, threads: [{ id: FORKED_THREAD_ID, title: 'Main', cwd: '/work/fork' }] }
+      const forkedSession = { ...sourceSession, id: FORKED_SESSION_ID, position: 1, title: body.title, threads: [{ id: FORKED_THREAD_ID, title: 'Main', cwd: '/work/fork', headEntryId: '802', canCompare: false }] }
       tree = { ...tree, sessions: [...tree.sessions, forkedSession] }
       directorySubscription?.send({ type: 'event', resource: { kind: 'chat-space-tree', id: SPACE_ID },
         subscriptionId: directorySubscription.subscriptionId, name: 'delta',

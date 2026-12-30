@@ -51,7 +51,7 @@ function treeSnapshot(state: CollaborationState) {
   return {
     groups: state.emptyDirectory ? [] : [{ id: GROUP_ID, parentId: null, name: 'Projects', position: 0 }],
     sessions: state.emptyDirectory ? [] : [{ id: SESSION_ID, groupId: state.movedSession ? null : GROUP_ID, position: 0, title: '/work/research', workspaceMode: 'EXISTING',
-      threads: [{ id: THREAD_ID, title: 'Analysis', cwd: '/work/research' }],
+      threads: [{ id: THREAD_ID, title: 'Analysis', cwd: '/work/research', headEntryId: '801', canCompare: false }],
       environmentId: OWNER_ENVIRONMENT_ID, cwd: '/work/research', createdByUserId: OWNER_ID }],
   }
 }
@@ -169,7 +169,7 @@ async function mockAccount(context: BrowserContext, account: Account, state: Col
       notifySubscribers(state, 'chat-space', SPACE_ID)
       return
     }
-    if (path === `/api/chat-spaces/${SPACE_ID}/environments` && method === 'GET') {
+    if (path === '/api/workbench/environments' && method === 'GET') {
       const environments: ChatSpaceEnvironmentDTO[] = state.emptyEnvironments ? [] : account.id === OWNER_ID
         ? [testChatSpaceEnvironment({ id: OWNER_ENVIRONMENT_ID, name: OWNER_ENVIRONMENT, ownerId: OWNER_ID })]
         : [
@@ -199,7 +199,7 @@ async function mockAccount(context: BrowserContext, account: Account, state: Col
       await route.fulfill({ json: { cliPermissions: ['READ'] } })
       return
     }
-    if (path === `/api/chat-spaces/${SPACE_ID}/agents` && method === 'GET') {
+    if (path === '/api/workbench/agents' && method === 'GET') {
       const agents = state.emptyAgents ? [] : [
         account.id === OWNER_ID
           ? { id: OWNER_AGENT_ID, name: OWNER_AGENT, driver: 'builtin', ownerId: OWNER_ID, cliPermissions: ['READ', 'COLLABORATE'] }
