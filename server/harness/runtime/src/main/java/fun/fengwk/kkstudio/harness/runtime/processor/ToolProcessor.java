@@ -34,9 +34,9 @@ import java.util.concurrent.ScheduledExecutorService;
  * Target Tool processor：消费 dispatcher 已 claim 的 TOOL Work，驱动一次 Tool invocation 的完整生命周期。
  *
  * <p>只依赖单一 {@link HarnessStore} + {@link ToolGateway} + {@link RealtimeEventSink}，不自行全局 poll；不做任何
- * Entry / head / ToolResult Entry / Usage 写入。短事务只锁 own Thread -&gt; ToolInvocation -&gt; Work（同事务需要
- * THREAD Work 时先 request/upsert 并锁定 THREAD Work，再 lockClaimed TOOL Work）；不取执行树锁、Session
- * 锁或祖先锁；工具能力来自发起调用的模型请求，由 Driver 状态提供。公共所有权与准入协议见包说明。
+ * Entry / head / ToolResult Entry / Usage 写入。短事务按 own Thread -&gt; ToolInvocation -&gt; Work
+ * 加锁（同事务需要 THREAD Work 时先 request/upsert THREAD Work，再 lockClaimed TOOL Work）；成功物化事务在 Thread 前另取
+ * Session KEY SHARE。 不取执行树锁或祖先锁；工具能力来自发起调用的模型请求，由 Driver 状态提供。公共所有权与准入协议见包说明。
  *
  * <p>状态机：READY + approval null 在 ensure 完整 lease margin 后于事务外执行 {@link ToolGateway#preflight}
  * （preflight 期间由本地 heartbeat 维持 lease）；锁内解析实际 YOLO 开关（执行根读自身，子代理读执行根）为 true 时跳过 preflight 直接
@@ -45,8 +45,8 @@ import java.util.concurrent.ScheduledExecutorService;
  * complete）；preflight 抛异常保持 READY / approval null / version 不变，按 {@code preflightFailureDelay}
  * reschedule。READY prepare 内读取执行上下文事实（执行根会话 / 分支视图 / 冻结媒体能力）抛出异常时事务完整回滚，工具保持 READY 并按 {@code
  * admitFailureDelay} 有界重排。READY + completed approval 直接进入执行。WAITING_APPROVAL 只 complete TOOL
- * Work；RUNNING 过期租约恢复为 UNKNOWN（attempt 保留）+ version+1 + THREAD wake + complete，绝不重放 Tool；terminal
- * 行只确保 THREAD Work 后 complete，不重复 bump version。
+ * Work；RUNNING 恢复时 TASK 回 READY、version+1 并立即重排，匹配唯一可挂接远端事实时只重新挂接；其余转 UNKNOWN （attempt 保留）+
+ * version+1 + THREAD wake + complete。terminal 行只确保 THREAD Work 后 complete，不重复 bump version。
  *
  * <p>执行：{@link ToolGateway#admit} 做纯本地 admission（Busy 按 retryAfter reschedule、Rejected 转
  * FAILED，两者都肯定无副作用，attempt 不变）， Admitted 后在任何副作用之前持久化 {@code READY -> RUNNING}，再由 {@link
@@ -109,7 +109,7 @@ public final class ToolProcessor implements AutoCloseable {
    * <p>经 {@link ClaimAdmissionGuard} 准入后，prepare 短事务复核状态与所有权，按当前状态处理人工输入、进入 preflight
    * 或直接执行；恢复与终态分支只收敛持久事实，不重放工具。
    *
-   * @return 启动为 STARTED，重排为 RESCHEDULED，已收敛为 TERMINATED，失权或重复投递为 LOST_OWNERSHIP
+   * @return 启动为 STARTED，重排为 RESCHEDULED，本次处理结束（不表示调用终态）为 TERMINATED，失权或重复投递为 LOST_OWNERSHIP
    */
   public ProcessResult process(ClaimedWork claim) {
     ClaimAdmissionGuard.Ticket<ToolExecution> ticket = executions.admit(claim);

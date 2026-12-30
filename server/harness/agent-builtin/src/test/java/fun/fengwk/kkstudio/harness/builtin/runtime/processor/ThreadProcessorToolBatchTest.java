@@ -81,7 +81,6 @@ import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocationStatus;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
 import fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions;
 import fun.fengwk.kkstudio.harness.builtin.store.testing.InMemoryBuiltinHarnessStore;
-import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.model.provider.ModelInvocationError;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderBlockData;
@@ -98,7 +97,6 @@ import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessResult;
 import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessorConfig;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
-import fun.fengwk.kkstudio.harness.spi.driver.ToolOutcomeAppender;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.ProcessResult;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
@@ -132,6 +130,11 @@ class ThreadProcessorToolBatchTest extends ThreadProcessorTestBase {
     assertNull(work(fixture.store, new WorkTarget(WorkTargetType.TOOL, invocationIds.get(1))));
     assertNull(work(fixture.store, new WorkTarget(WorkTargetType.TOOL, invocationIds.get(2))));
     assertNotNull(work(fixture.store, new WorkTarget(WorkTargetType.TOOL, invocationIds.get(3))));
+    var firstTarget = new WorkTarget(WorkTargetType.TOOL, invocationIds.getFirst());
+    requestThreadWork(fixture.store, batch.threadId());
+    assertEquals(ThreadProcessResult.COMPLETED, fixture.nextClaim(batch.threadId()));
+    assertEquals(1L, work(fixture.store, firstTarget).wakeVersion());
+    assertNull(work(fixture.store, new WorkTarget(WorkTargetType.TOOL, invocationIds.get(1))));
 
     // The preceding call's terminal state and durable THREAD wake commit together.
     fixture.store.transaction(
@@ -247,6 +250,12 @@ class ThreadProcessorToolBatchTest extends ThreadProcessorTestBase {
         }
         case REJECTION -> {
           transitionTool(fixture.store, firstId, tool -> tool.requestApproval("review", null, NOW));
+          requestThreadWork(fixture.store, batch.threadId());
+          assertEquals(ThreadProcessResult.COMPLETED, fixture.nextClaim(batch.threadId()));
+          assertNull(
+              work(
+                  fixture.store,
+                  new WorkTarget(WorkTargetType.TOOL, batch.invocationIds().get(1))));
           transitionTool(
               fixture.store,
               firstId,
@@ -599,33 +608,6 @@ class ThreadProcessorToolBatchTest extends ThreadProcessorTestBase {
             .orElse(null));
     assertNotNull(
         work(fixture.store, new WorkTarget(WorkTargetType.THREAD, chain.turn().threadId())));
-  }
-
-  @Test
-  void outcomeAppenderRejectsANonterminalInvocationBeforeWritingEntries() {
-    Fixture fixture = fixture();
-    var chain =
-        seedToolChain(
-            fixture.store,
-            List.of("call-1"),
-            ModelInvocationStatus.SUCCEEDED,
-            List.of(ToolInvocationStatus.READY));
-    ToolInvocation ready = tool(fixture.store, chain.toolInvocationIds().getFirst());
-    EntryPath before = path(fixture.store, chain.turn().threadId());
-
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            fixture.store.transaction(
-                tx ->
-                    ToolOutcomeAppender.append(
-                        tx,
-                        before.root().sessionId(),
-                        chain.assistantEntryId(),
-                        ready,
-                        ImageInputTier.P1080,
-                        NOW)));
-    assertEquals(before, path(fixture.store, chain.turn().threadId()));
   }
 
   /** FAILED/CANCELLED/UNKNOWN sibling outcome payload 精确映射；随后单独 claim 启动 continuation。 */

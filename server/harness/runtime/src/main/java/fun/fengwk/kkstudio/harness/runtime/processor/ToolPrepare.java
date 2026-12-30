@@ -68,7 +68,7 @@ final class ToolPrepare {
     this.authorization = Objects.requireNonNull(authorization, "authorization");
   }
 
-  /** 按锁序 Thread -&gt; Tool -&gt; Work 读取并分支当前 durable 状态；不重放、不重复 bump version。 */
+  /** 按 Thread -&gt; Tool -&gt; Work 锁序准备；RUNNING 区分 TASK 重排、远端挂接和 UNKNOWN 收敛。 */
   Step prepare(
       HarnessStore.Transaction tx,
       ClaimedWork claim,

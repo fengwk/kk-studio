@@ -672,19 +672,49 @@ class ToolProcessorPreflightTest {
     ClaimedWork claimed =
         ToolProcessorTestSupport.claim(
             fixture.store, fixture.toolInvocationId, ToolProcessorTestSupport.NOW);
-    ToolProcessorTestSupport.deleteToolWork(fixture);
-
-    // 二次校验事务内 lockClaimedWork 失败：完整 no-op。
-    assertEquals(ProcessResult.LOST_OWNERSHIP, fixture.processor.process(claimed));
-    assertEquals(
-        ToolInvocationStatus.READY,
-        ToolProcessorTestSupport.tool(fixture.store, fixture.toolInvocationId).status());
-    assertNull(ToolProcessorTestSupport.tool(fixture.store, fixture.toolInvocationId).approval());
-    assertEquals(
-        0, ToolProcessorTestSupport.thread(fixture.store, fixture.baseline.threadId()).version());
-    assertEquals(0, fixture.gateway.preflightCallsCount);
-    assertEquals(0, fixture.gateway.admitCalls);
-    assertFalse(fixture.processor.hasActiveExecution());
+    var removed = new AtomicBoolean();
+    // 仅在 prepare 的授权检查中注册；事务成功返回后、Allow 写入前撤销 Work。
+    ToolProcessor processor =
+        new ToolProcessor(
+            fixture.store,
+            fixture.gateway,
+            fixture.sink,
+            new ToolProcessorConfig(
+                ToolProcessorTestSupport.LEASE_CONFIG_PROVIDER,
+                () -> ToolProcessorTestSupport.NO_RETRY,
+                ToolProcessorTestSupport.PREFLIGHT_FAILURE_DELAY_PROVIDER,
+                ToolProcessorTestSupport.BUSY_FALLBACK_DELAY_PROVIDER,
+                ToolProcessorTestSupport.REATTACH_WINDOW),
+            fixture.clock,
+            fixture.scheduler,
+            Runnable::run,
+            ToolProcessorTestSupport.testLifecycle(fixture.store, fixture.clock),
+            TestExecutionExitConfirmer.create(fixture.store, fixture.clock),
+            ToolProcessorTestSupport.STABLE_MATERIALIZER,
+            BuiltinTestTransactions.builtinRegistry(),
+            (identity, request) -> {
+              fixture.store.afterCommit(
+                  () -> {
+                    ToolProcessorTestSupport.deleteToolWork(fixture);
+                    removed.set(true);
+                  });
+              return Optional.empty();
+            });
+    try (processor) {
+      assertEquals(ProcessResult.LOST_OWNERSHIP, processor.process(claimed));
+      assertTrue(removed.get());
+      assertEquals(
+          ToolInvocationStatus.READY,
+          ToolProcessorTestSupport.tool(fixture.store, fixture.toolInvocationId).status());
+      assertNull(ToolProcessorTestSupport.tool(fixture.store, fixture.toolInvocationId).approval());
+      assertEquals(
+          0, ToolProcessorTestSupport.thread(fixture.store, fixture.baseline.threadId()).version());
+      assertEquals(0, fixture.gateway.preflightCallsCount);
+      assertEquals(0, fixture.gateway.admitCalls);
+      assertFalse(processor.hasActiveExecution());
+    } finally {
+      fixture.scheduler.shutdownNow();
+    }
   }
 
   /** 子代理读取真实执行根：root 开启时子代理同样 Allow，且绝不调用 gateway.preflight。 */
@@ -1059,40 +1089,9 @@ class ToolProcessorPreflightTest {
         ToolProcessorTestSupport.claim(
             fixture.store, fixture.toolInvocationId, ToolProcessorTestSupport.NOW);
 
-    CountDownLatch holding = new CountDownLatch(1);
-    CountDownLatch release = new CountDownLatch(1);
-    Thread holdStore =
-        new Thread(
-            () ->
-                fixture.store.transaction(
-                    ignored -> {
-                      holding.countDown();
-                      try {
-                        release.await(10, TimeUnit.SECONDS);
-                      } catch (InterruptedException failure) {
-                        Thread.currentThread().interrupt();
-                      }
-                      return null;
-                    }));
-    holdStore.start();
-    assertTrue(holding.await(5, TimeUnit.SECONDS));
-
-    AtomicReference<ProcessResult> result = new AtomicReference<>();
-    Thread processThread = new Thread(() -> result.set(fixture.processor.process(claimed)));
-    processThread.start();
-    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-    while (processThread.getState() != Thread.State.BLOCKED && System.nanoTime() < deadline) {
-      Thread.sleep(10);
-    }
-    assertTrue(
-        System.nanoTime() < deadline, "process must block on the store monitor (claimOwned)");
-
-    fixture.processor.close();
-    release.countDown();
-    holdStore.join(5000);
-    processThread.join(5000);
-
-    assertEquals(ProcessResult.RESCHEDULED, result.get());
+    assertEquals(
+        ProcessResult.RESCHEDULED,
+        ToolProcessorTestSupport.closeDuringOwnershipCheck(fixture, claimed));
     assertEquals(0, fixture.gateway.preflightCallsCount);
     assertEquals(0, fixture.gateway.admitCalls);
     assertFalse(fixture.processor.hasActiveExecution());
@@ -1105,6 +1104,8 @@ class ToolProcessorPreflightTest {
     assertEquals(
         ToolProcessorTestSupport.NOW.plus(ToolProcessorTestSupport.PREFLIGHT_FAILURE_DELAY),
         ToolProcessorTestSupport.toolWork(fixture.store, fixture.toolInvocationId).availableAt());
+    assertNull(
+        ToolProcessorTestSupport.toolWork(fixture.store, fixture.toolInvocationId).leaseToken());
   }
 
   /** 本地 cancel 在 preflight heartbeat 启动窗口内获胜：不调 preflight，仍 owned 的 READY Work 立即重排。 */

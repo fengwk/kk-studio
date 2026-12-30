@@ -5,6 +5,7 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinT
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreCallProbe.wrap;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.key;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import fun.fengwk.kkstudio.common.result.ResourceResultContent;
@@ -75,6 +76,7 @@ import fun.fengwk.kkstudio.harness.spi.ToolSuccess;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionLifecycle;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
+import fun.fengwk.kkstudio.harness.spi.work.ProcessResult;
 import fun.fengwk.kkstudio.harness.spi.work.ProcessorLeaseConfig;
 import fun.fengwk.kkstudio.harness.spi.work.Work;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
@@ -103,6 +105,7 @@ import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -120,7 +123,7 @@ import java.util.function.Supplier;
  *
  * <p>子代理 fixture（{@link #childFixture}）用另一种同样合法的形状：根与祖先 Thread 的 head 停在 USER 消息 —— 没有 assistant
  * 结果，也就没有「assistant head 带 tool call 却没有 Tool sibling」的非法形状；叶子 Thread 在同一事务写入 assistant head 与 匹配的
- * Tool sibling，并且不写 ModelInvocation：公共 Tool 的归属与能力冻结在 TurnStart，叶子的 Tool 没有 model parent。
+ * Tool sibling，并将成功的 ModelInvocation 挂到 assistant。
  */
 public final class ToolProcessorTestSupport {
 
@@ -164,8 +167,8 @@ public final class ToolProcessorTestSupport {
   /** 普通 fixture 的模型和工具调用种子结果。 */
   record Seeded(Long modelInvocationId, Long toolInvocationId) {}
 
-  /** 子代理叶子的种子结果：叶子 Baseline（head 是 assistant 结果，因此 assistantEntryId 非空）与 Tool invocation id。 */
-  record SeededChild(Baseline baseline, Long toolInvocationId) {}
+  /** 子代理节点的种子结果：仅叶子有模型与工具调用。 */
+  record SeededChild(Baseline baseline, Long modelInvocationId, Long toolInvocationId) {}
 
   /**
    * 一条 Tool 链的模型可见形状：工具名、冻结参数（assistant ToolCall 原文）、副作用与冻结 binding。
@@ -242,7 +245,7 @@ public final class ToolProcessorTestSupport {
     final ToolInvocationRequest request;
     final Baseline baseline;
 
-    /** 普通 fixture 的 terminal ModelInvocation id；子代理 fixture 的 Tool 没有 model parent，该 id 为 null。 */
+    /** assistant 对应的成功模型调用。 */
     final Long modelInvocationId;
 
     final Long toolInvocationId;
@@ -267,8 +270,7 @@ public final class ToolProcessorTestSupport {
     /**
      * @param followDepth 子代理链在执行根之下的层数（叶子是最后一层）。
      * @param childMode true 时用子代理形状种子：根与祖先的 head 停在 USER 消息，叶子的 assistant head、匹配的 Tool sibling 与
-     *     Work 在同一事务写入且不写 ModelInvocation；false 时用普通形状（{@link #seedToolBaseline} + {@link
-     *     #seedTool}）。
+     *     Work、ModelInvocation 在同一事务写入；false 时用普通形状（{@link #seedToolBaseline} + {@link #seedTool}）。
      */
     Fixture(
         InvocationRetryPolicy retryPolicy,
@@ -285,7 +287,7 @@ public final class ToolProcessorTestSupport {
       if (childMode) {
         SeededChild leaf = seedChildChain(store, NOW, yoloEnabled, followDepth, scenario, request);
         this.baseline = leaf.baseline();
-        this.modelInvocationId = null;
+        this.modelInvocationId = leaf.modelInvocationId();
         this.toolInvocationId = leaf.toolInvocationId();
       } else {
         this.baseline = seedToolBaseline(store, NOW, yoloEnabled, scenario);
@@ -350,7 +352,7 @@ public final class ToolProcessorTestSupport {
    * 子代理 fixture：执行根开关为 rootYoloEnabled，Tool 链种在逐层嵌套的子代理线程上（depth 见 Fixture）。
    *
    * <p>根与祖先的 head 停在 USER 消息（没有 assistant tool call，也就没有 Tool sibling 要求）；叶子在同一事务写入 assistant head
-   * 与匹配的 Tool sibling，且没有 ModelInvocation（Tool 没有 model parent）。
+   * 与匹配的 Tool sibling、成功的 ModelInvocation。
    */
   static Fixture childFixture(boolean rootYoloEnabled, int followDepth) {
     return new Fixture(
@@ -502,7 +504,7 @@ public final class ToolProcessorTestSupport {
    * tool call）、匹配的 READY Tool sibling 与 THREAD / TOOL Work。
    *
    * <p>根与祖先的 head 停在 USER 消息：没有 assistant 结果，也就没有「assistant head 带 tool call 却没有 Tool
-   * sibling」的非法形状。 叶子的 head 是 assistant 结果，其 Tool 没有 model parent（不写 ModelInvocation）。
+   * sibling」的非法形状。叶子的 head 是成功模型调用的 assistant 结果。
    *
    * @param parent 父节点基线；null 表示执行根
    * @param yoloEnabled 执行根的 YOLO 开关（子代理恒为 false）
@@ -591,9 +593,10 @@ public final class ToolProcessorTestSupport {
                       now));
           // 锁序与生产一致：own Thread -> Tool -> Work。
           tx.threads().lock(threadId).orElseThrow();
+          Long modelId = null;
           if (request != null) {
             ProviderResponse response = successResponse(scenario, request.call().id());
-            Long modelId = tx.nextId();
+            modelId = tx.nextId();
             ModelInvocation model =
                 new ModelInvocation(
                     modelId,
@@ -652,13 +655,14 @@ public final class ToolProcessorTestSupport {
                   userEntryId,
                   assistantEntryId,
                   threadId),
+              modelId,
               toolId);
         });
   }
 
   /**
    * 子代理链：执行根与 {@code followDepth-1} 个中间节点的 head 停在 USER 消息；最后一个节点是叶子，assistant head、匹配的 Tool
-   * sibling 与 Work 在同一事务写入，并且没有 ModelInvocation。
+   * sibling、ModelInvocation 与 Work 在同一事务写入。
    */
   static SeededChild seedChildChain(
       InMemoryBuiltinHarnessStore store,
@@ -863,6 +867,59 @@ public final class ToolProcessorTestSupport {
 
   static Work threadWork(InMemoryBuiltinHarnessStore store, Long threadId) {
     return work(store, new WorkTarget(WorkTargetType.THREAD, threadId));
+  }
+
+  static ProcessResult closeDuringOwnershipCheck(Fixture fixture, ClaimedWork claimed)
+      throws Exception {
+    CountDownLatch entered = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    var result = new FutureTask<>(() -> fixture.processor.process(claimed));
+    Thread worker = Thread.ofVirtual().unstarted(result);
+    fixture.store.beforeTransaction =
+        () -> {
+          if (Thread.currentThread() == worker && entered.getCount() != 0) {
+            entered.countDown();
+            try {
+              assertTrue(release.await(5, TimeUnit.SECONDS));
+            } catch (InterruptedException e) {
+              throw new AssertionError(e);
+            }
+          }
+        };
+    try {
+      worker.start();
+      assertTrue(entered.await(5, TimeUnit.SECONDS));
+      fixture.processor.close();
+    } finally {
+      release.countDown();
+      fixture.store.beforeTransaction = null;
+      try {
+        assertTrue(worker.join(Duration.ofSeconds(5)));
+      } finally {
+        fixture.scheduler.shutdownNow();
+        assertTrue(fixture.scheduler.awaitTermination(5, TimeUnit.SECONDS));
+      }
+    }
+    return result.resultNow();
+  }
+
+  static void finishRun(
+      Fixture fixture, ToolProcessor processor, FakeRun run, CountDownLatch release)
+      throws InterruptedException {
+    release.countDown();
+    try {
+      if (run.executionThread != null) {
+        assertTrue(run.executionThread.join(Duration.ofSeconds(5)), "tool runner must exit");
+        assertTrue(!processor.hasActiveExecution(), "runner must deregister before close");
+      }
+    } finally {
+      try {
+        processor.close();
+      } finally {
+        fixture.scheduler.shutdownNow();
+        assertTrue(fixture.scheduler.awaitTermination(5, TimeUnit.SECONDS));
+      }
+    }
   }
 
   static void awaitTrue(BooleanSupplier condition, Duration timeout) throws InterruptedException {
@@ -1276,10 +1333,7 @@ public final class ToolProcessorTestSupport {
     }
   }
 
-  /**
-   * 记录每个事务内的锁与写调用序列；用于断言 Processor 只按 own Thread -> Invocation -> Work 加锁， 不出现
-   * tree/ancestor/Session 锁。委托真实 InMemoryBuiltinHarnessStore，保持事务语义。
-   */
+  /** 记录各事务的锁与写调用，区分普通锁序与成功物化时的 Session 共享键锁。 */
   static final class RecordingLockStore implements HarnessStore {
 
     private final InMemoryBuiltinHarnessStore delegate;

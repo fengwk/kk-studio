@@ -284,6 +284,54 @@ class ToolDispatchTest {
   }
 
   @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void rescheduleRequiresExpectedStateAttemptAndOwnership(boolean running) {
+    var store = new InMemoryHarnessStore((node, env, now) -> true);
+    Batch batch = seed(store, ToolSpec.bash());
+    Long id = batch.toolIds().getFirst();
+    dispatch(store, batch);
+    var claim = claimTool(store).orElseThrow();
+    startRunning(store, batch, id);
+    if (!running) {
+      store.transaction(
+          tx -> {
+            tx.threads().lock(batch.threadId()).orElseThrow();
+            var tool = tx.tools().lock(id).orElseThrow();
+            tx.tools().update(List.of(tool.retryReady(NOW)));
+            return null;
+          });
+    }
+    var tool = readTool(store, id);
+    assertEquals(
+        running ? ToolInvocationStatus.RUNNING : ToolInvocationStatus.READY, tool.status());
+    var work = store.transaction(tx -> tx.work().find(claim.target()).orElseThrow());
+    var writes = new ToolWorkWrites(store);
+    var delay = Duration.ofSeconds(3);
+    var stale =
+        new ClaimedWork(
+            claim.target(),
+            claim.claimedWakeVersion(),
+            UUID.randomUUID(),
+            claim.leaseUntil(),
+            claim.requiredEnvironmentId());
+    if (running) {
+      assertFalse(writes.rescheduleReady(claim, batch.threadId(), tool.attempt(), delay));
+      assertFalse(writes.rescheduleRunning(claim, batch.threadId(), tool.attempt() - 1, delay));
+      assertFalse(writes.rescheduleRunning(stale, batch.threadId(), tool.attempt(), delay));
+    } else {
+      assertFalse(writes.rescheduleRunning(claim, batch.threadId(), tool.attempt(), delay));
+      assertFalse(writes.rescheduleReady(claim, batch.threadId(), tool.attempt() - 1, delay));
+      assertFalse(writes.rescheduleReady(stale, batch.threadId(), tool.attempt(), delay));
+    }
+    assertEquals(work, store.transaction(tx -> tx.work().find(claim.target()).orElseThrow()));
+    assertEquals(tool, readTool(store, id));
+    assertTrue(
+        running
+            ? writes.rescheduleRunning(claim, batch.threadId(), tool.attempt(), delay)
+            : writes.rescheduleReady(claim, batch.threadId(), tool.attempt(), delay));
+  }
+
+  @ParameterizedTest
   @ValueSource(strings = {"ALLOW", "APPROVED", "YOLO", "DENY", "CANCEL", "STALE"})
   void backgroundShellRegistersOnlyWhenAuthorizedAndOwned(String path) {
     var store = new InMemoryHarnessStore((node, env, now) -> true);

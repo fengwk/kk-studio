@@ -16,7 +16,6 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 
 /**
  * Tool sibling 的 Work 派发：把 READY 调用转成 TOOL Work 请求。
@@ -28,24 +27,24 @@ final class ToolDispatch {
 
   /** Dispatches unkeyed calls as before and only the first live call for each file key. */
   static boolean dispatchReadyTools(HarnessStore.Transaction tx, List<ToolInvocation> invocations) {
-    List<ToolInvocation> ordered = sortedByCallIndex(invocations);
+    return dispatch(tx, invocations, true);
+  }
+
+  private static boolean dispatch(
+      HarnessStore.Transaction tx, List<ToolInvocation> invocations, boolean includeUnkeyed) {
+    List<ToolInvocation> dispatchable = new ArrayList<>();
     Map<ToolFileMutationOrder.Key, ToolInvocation> firstByFile = new HashMap<>();
-    List<ToolInvocation> unkeyed = new ArrayList<>();
-    for (ToolInvocation invocation : ordered) {
-      Optional<ToolFileMutationOrder.Key> key = ToolFileMutationOrder.key(invocation);
+    for (ToolInvocation invocation : sortedByCallIndex(invocations)) {
+      var key = ToolFileMutationOrder.key(invocation);
       if (key.isEmpty()) {
-        unkeyed.add(invocation);
+        if (includeUnkeyed && invocation.status() == ToolInvocationStatus.READY) {
+          dispatchable.add(invocation);
+        }
       } else if (!invocation.status().isTerminal()) {
         firstByFile.putIfAbsent(key.get(), invocation);
       }
     }
-    List<ToolInvocation> dispatchable = new ArrayList<>();
-    for (ToolInvocation invocation : unkeyed) {
-      if (invocation.status() == ToolInvocationStatus.READY) {
-        dispatchable.add(invocation);
-      }
-    }
-    for (ToolInvocation invocation : firstByFile.values()) {
+    for (var invocation : firstByFile.values()) {
       if (isDispatchableFileMutation(invocation) && !toolWorkExists(tx, invocation)) {
         dispatchable.add(invocation);
       }
@@ -65,29 +64,11 @@ final class ToolDispatch {
                     invocation.threadId().equals(thread.id())
                         && invocation.assistantEntryId().equals(assistant.id()))
             .toList();
-    dispatchReadyFileMutations(tx, sameThread);
+    dispatch(tx, sameThread, false);
     if (tx.work().lockClaimed(claim).isEmpty()) {
       throw new ClaimLostSignal();
     }
     tx.work().complete(claim);
-  }
-
-  private static void dispatchReadyFileMutations(
-      HarnessStore.Transaction tx, List<ToolInvocation> invocations) {
-    Map<ToolFileMutationOrder.Key, ToolInvocation> firstByFile = new HashMap<>();
-    for (ToolInvocation invocation : sortedByCallIndex(invocations)) {
-      Optional<ToolFileMutationOrder.Key> key = ToolFileMutationOrder.key(invocation);
-      if (key.isPresent() && !invocation.status().isTerminal()) {
-        firstByFile.putIfAbsent(key.get(), invocation);
-      }
-    }
-    List<ToolInvocation> dispatchable = new ArrayList<>();
-    for (ToolInvocation invocation : firstByFile.values()) {
-      if (isDispatchableFileMutation(invocation) && !toolWorkExists(tx, invocation)) {
-        dispatchable.add(invocation);
-      }
-    }
-    requestAll(tx, dispatchable);
   }
 
   private static boolean toolWorkExists(HarnessStore.Transaction tx, ToolInvocation invocation) {

@@ -579,7 +579,7 @@ class ToolProcessorExecutionTest {
           "body exit after cancel must confirm STUDIO_EXITED");
       assertTrue(journal.loadAll().records().isEmpty());
     } finally {
-      processor.close();
+      ToolProcessorTestSupport.finishRun(fixture, processor, run, release);
     }
   }
 
@@ -979,11 +979,27 @@ class ToolProcessorExecutionTest {
               result.toolCallId(), List.of(new TextResultContent("stable")), false, "{}");
         };
 
-    try (ToolProcessor processor = processor(fixture, materializer)) {
-      assertEquals(ProcessResult.STARTED, processor.process(claim(fixture)));
+    var recording = new ToolProcessorTestSupport.RecordingLockStore(fixture.store);
+    var claimed = claim(fixture);
+    try (ToolProcessor processor = processor(fixture, materializer, recording)) {
+      assertEquals(ProcessResult.STARTED, processor.process(claimed));
       ToolProcessorTestSupport.awaitTrue(() -> !processor.hasActiveExecution(), WAIT);
+    } finally {
+      fixture.scheduler.shutdownNow();
+      assertTrue(fixture.scheduler.awaitTermination(5, TimeUnit.SECONDS));
     }
-
+    var commits =
+        recording.transactions().stream()
+            .filter(ops -> ops.stream().anyMatch(op -> op.startsWith("work.complete:")))
+            .toList();
+    assertEquals(1, commits.size());
+    assertEquals(
+        List.of(
+            "sessions.lockForKeyShare:" + fixture.baseline.sessionId(),
+            "threads.lock:" + fixture.baseline.threadId(),
+            "tools.lock:" + fixture.toolInvocationId,
+            "work.lockClaimed:" + claimed),
+        commits.getFirst().stream().filter(op -> op.contains(".lock")).toList());
     ToolInvocation tool = tool(fixture);
     assertEquals(ToolInvocationStatus.SUCCEEDED, tool.status());
     assertEquals(1, calls.get());
@@ -1047,8 +1063,13 @@ class ToolProcessorExecutionTest {
 
   private static ToolProcessor processor(
       Fixture fixture, ToolResultHistoryMaterializer materializer) {
+    return processor(fixture, materializer, fixture.store);
+  }
+
+  private static ToolProcessor processor(
+      Fixture fixture, ToolResultHistoryMaterializer materializer, HarnessStore store) {
     return new ToolProcessor(
-        fixture.store,
+        store,
         fixture.gateway,
         fixture.sink,
         new ToolProcessorConfig(
