@@ -3,6 +3,7 @@ package hostmcp
 import (
 	"context"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"sort"
 	"strings"
@@ -11,11 +12,11 @@ import (
 	"github.com/fengwk/kk-studio/environment/internal/executionipc"
 	"github.com/fengwk/kk-studio/environment/internal/protocol"
 	"github.com/fengwk/kk-studio/environment/internal/toolcli"
+	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 type toolEntry struct {
-	Target      string `json:"target"`
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	InputSchema any    `json:"inputSchema"`
@@ -58,36 +59,31 @@ func (m *Manager) Handle(ctx context.Context, request executionipc.Request) (jso
 }
 
 func (g *generation) list(ctx context.Context, args []string) (json.RawMessage, error) {
-	if len(args) > 1 {
+	if len(args) != 1 {
 		return nil, executionipc.ErrInvalidArguments
 	}
-	ids := make([]string, 0, len(g.servers))
-	for id := range g.servers {
-		if len(args) == 0 || args[0] == id {
-			ids = append(ids, id)
+	id := args[0]
+	server := g.servers[id]
+	if server == nil {
+		return nil, executionipc.ErrUnavailable
+	}
+	serverCtx, cancel := context.WithTimeout(ctx, serverTimeout(server.config))
+	defer cancel()
+	_, discovered, err := server.discoverTools(serverCtx)
+	if err != nil {
+		return nil, executionipc.ErrUnavailable
+	}
+	tools := make([]toolEntry, 0, len(discovered))
+	for _, tool := range discovered {
+		if allowedTool(server.config, tool.Name) {
+			tools = append(tools, toolEntry{tool.Name, tool.Description, tool.InputSchema})
 		}
 	}
-	sort.Strings(ids)
-	tools := make([]toolEntry, 0)
-	for _, id := range ids {
-		server := g.servers[id]
-		serverCtx, cancel := context.WithTimeout(ctx, serverTimeout(server.config))
-		session, discovered, err := server.discoverTools(serverCtx)
-		if err != nil {
-			cancel()
-			return nil, executionipc.ErrUnavailable
-		}
-		_ = session
-		for _, tool := range discovered {
-			if allowedTool(server.config, tool.Name) {
-				tools = append(tools, toolEntry{id, tool.Name, tool.Description, tool.InputSchema})
-			}
-		}
-		cancel()
-	}
+	sort.Slice(tools, func(i, j int) bool { return tools[i].Name < tools[j].Name })
 	return json.Marshal(struct {
-		Tools []toolEntry `json:"tools"`
-	}{tools})
+		Server string      `json:"server"`
+		Tools  []toolEntry `json:"tools"`
+	}{id, tools})
 }
 
 func (s *server) discoverTools(ctx context.Context) (*mcp.ClientSession, []*mcp.Tool, error) {
@@ -113,32 +109,27 @@ func (s *server) discoverTools(ctx context.Context) (*mcp.ClientSession, []*mcp.
 
 func collectTools(ctx context.Context, session *mcp.ClientSession) ([]*mcp.Tool, error) {
 	var tools []*mcp.Tool
+	names := make(map[string]struct{})
 	for tool, err := range session.Tools(ctx, nil) {
 		if err != nil {
 			return nil, err
 		}
+		if _, duplicate := names[tool.Name]; duplicate {
+			return nil, errors.New("MCP server returned duplicate tool names")
+		}
+		names[tool.Name] = struct{}{}
 		tools = append(tools, tool)
 	}
 	return tools, nil
 }
 
 func (g *generation) call(ctx context.Context, args []string) (json.RawMessage, error) {
-	if len(args) == 0 {
+	if len(args) < 3 || args[1] != "--tool" || args[2] == "" {
 		return nil, executionipc.ErrInvalidArguments
 	}
-	target := args[0]
-	id := ""
-	for candidate := range g.servers {
-		if len(candidate) > len(id) && strings.HasPrefix(target, candidate+".") {
-			id = candidate
-		}
-	}
-	if id == "" || len(target) == len(id)+1 {
-		return nil, executionipc.ErrUnavailable
-	}
-	name := target[len(id)+1:]
-	server := g.servers[id]
-	if !allowedTool(server.config, name) {
+	name := args[2]
+	server := g.servers[args[0]]
+	if server == nil || !allowedTool(server.config, name) {
 		return nil, executionipc.ErrUnavailable
 	}
 	serverCtx, cancel := context.WithTimeout(ctx, serverTimeout(server.config))
@@ -155,8 +146,39 @@ func (g *generation) call(ctx context.Context, args []string) (json.RawMessage, 
 		if err != nil {
 			return nil, executionipc.ErrUnavailable
 		}
-		arguments, err := toolcli.Arguments(args[1:], schema, nil)
+		parameters := args[3:]
+		if len(parameters)%2 != 0 {
+			return nil, executionipc.ErrInvalidArguments
+		}
+		var canonical []string
+		if len(parameters) == 2 && parameters[0] == "--args" {
+			var object map[string]json.RawMessage
+			if jsonv2.Unmarshal([]byte(parameters[1]), &object) != nil || object == nil {
+				return nil, executionipc.ErrInvalidArguments
+			}
+			canonical = parameters
+		} else {
+			for i := 0; i < len(parameters); i += 2 {
+				key := parameters[i]
+				if !strings.HasPrefix(key, "--") || len(key) == 2 || strings.Contains(key, "=") || key == "--tool" || key == "--args" {
+					return nil, executionipc.ErrInvalidArguments
+				}
+				canonical = append(canonical, key[2:]+"="+parameters[i+1])
+			}
+		}
+		arguments, err := toolcli.Arguments(canonical, schema, nil)
 		if err != nil {
+			return nil, executionipc.ErrInvalidArguments
+		}
+		var definition jsonschema.Schema
+		if err := json.Unmarshal(schema, &definition); err != nil {
+			return nil, executionipc.ErrUnavailable
+		}
+		resolved, err := definition.Resolve(nil) // No remote schema loading.
+		if err != nil {
+			return nil, executionipc.ErrUnavailable
+		}
+		if err := resolved.Validate(arguments); err != nil {
 			return nil, executionipc.ErrInvalidArguments
 		}
 		if serverCtx.Err() != nil {

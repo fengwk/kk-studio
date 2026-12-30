@@ -45,10 +45,10 @@ func TestPluginCallUploadsNonStringFileAndOmitsLocalPath(t *testing.T) {
 	var phases []protocol.PluginTransferPhase
 	var operationIDs []string
 	forward := func(_ context.Context, _ executionipc.Identity, request executionipc.Request) (json.RawMessage, error) {
-		if request.Operation != executionipc.PluginList || len(request.Args) != 0 {
+		if request.Operation != executionipc.MCPList || len(request.Args) != 1 || request.Args[0] != "user:team.server" {
 			t.Fatalf("schema lookup request = %+v", request)
 		}
-		return json.RawMessage(`{"tools":[{"target":"team.server","name":"send","inputSchema":{"type":"object","properties":{"file":{"type":"array","items":{"type":"string"}},"count":{"type":"integer"}}}}]}`), nil
+		return json.RawMessage(`{"server":"user:team.server","tools":[{"name":"send","fileParameters":["file"],"inputSchema":{"type":"object","properties":{"file":{"type":"array","items":{"type":"string"}},"count":{"type":"integer"}}}}]}`), nil
 	}
 	transfer := func(_ context.Context, _ executionipc.Identity, request executionipc.Request, phase *protocol.PluginTransfer) (json.RawMessage, error) {
 		if phase.OperationId == "" {
@@ -61,11 +61,11 @@ func TestPluginCallUploadsNonStringFileAndOmitsLocalPath(t *testing.T) {
 		}
 		switch phase.Phase {
 		case protocol.PluginTransferPhase_PLUGIN_TRANSFER_RESERVE:
-			if len(request.Args) != 2 || request.Args[0] != "team.server.send" || !json.Valid([]byte(request.Args[1])) {
+			if len(request.Args) != 4 || request.Args[0] != "user:team.server" || request.Args[2] != "send" || !json.Valid([]byte(request.Args[3])) {
 				t.Fatalf("reserve arguments = %q", request.Args)
 			}
 			var metadata pluginFileMetadata
-			if err := json.Unmarshal([]byte(request.Args[1]), &metadata); err != nil {
+			if err := json.Unmarshal([]byte(request.Args[3]), &metadata); err != nil {
 				t.Fatal(err)
 			}
 			sum := sha256.Sum256(data)
@@ -74,7 +74,7 @@ func TestPluginCallUploadsNonStringFileAndOmitsLocalPath(t *testing.T) {
 			}
 			return json.RawMessage(`{"uploads":[{"key":"file","url":"` + server.URL + `","headers":{"X-Signed":"yes"}}]}`), nil
 		case protocol.PluginTransferPhase_PLUGIN_TRANSFER_INVOKE:
-			if len(request.Args) != 2 || request.Args[0] != "team.server.send" || request.Args[1] != "count=3" {
+			if len(request.Args) != 5 || request.Args[0] != "user:team.server" || request.Args[2] != "send" || request.Args[3] != "--count" || request.Args[4] != "3" {
 				t.Fatalf("invoke arguments = %#v", request.Args)
 			}
 			if phase.OperationId == "" {
@@ -86,7 +86,7 @@ func TestPluginCallUploadsNonStringFileAndOmitsLocalPath(t *testing.T) {
 			return nil, nil
 		}
 	}
-	request := executionipc.Request{Operation: executionipc.PluginCall, Args: []string{"team.server.send", "file=@" + filePath, "count=3"}, Files: map[string]string{"file": filePath}}
+	request := executionipc.Request{Operation: executionipc.MCPCall, Args: []string{"user:team.server", "--tool", "send", "--file", "@" + filePath, "--count", "3"}, Files: map[string]string{"file": filePath}}
 	result, err := pluginCallWithTransfers(context.Background(), identity, request, forward, transfer, networks)
 	if err != nil || string(result) != `{"error":false,"contents":[]}` {
 		t.Fatalf("plugin call result = %s, %v", result, err)
@@ -121,10 +121,10 @@ func TestPluginCallReportsUploadFailureWithoutExecutingTool(t *testing.T) {
 	defer networks.close()
 	var aborted bool
 	forward := func(_ context.Context, _ executionipc.Identity, request executionipc.Request) (json.RawMessage, error) {
-		if request.Operation != executionipc.PluginList {
+		if request.Operation != executionipc.MCPList {
 			t.Fatalf("unexpected forward request %+v", request)
 		}
-		return json.RawMessage(`{"tools":[{"target":"team.server","name":"send","inputSchema":{"type":"object","properties":{"file":{"type":"array","items":{"type":"string"}}}}}]}`), nil
+		return json.RawMessage(`{"server":"user:team.server","tools":[{"name":"send","fileParameters":["file"],"inputSchema":{"type":"object","properties":{"file":{"type":"array","items":{"type":"string"}}}}}]}`), nil
 	}
 	transfer := func(_ context.Context, _ executionipc.Identity, _ executionipc.Request, phase *protocol.PluginTransfer) (json.RawMessage, error) {
 		if phase.OperationId == "" {
@@ -141,7 +141,7 @@ func TestPluginCallReportsUploadFailureWithoutExecutingTool(t *testing.T) {
 			return nil, nil
 		}
 	}
-	request := executionipc.Request{Operation: executionipc.PluginCall, Args: []string{"team.server.send", "file=@" + filePath}, Files: map[string]string{"file": filePath}}
+	request := executionipc.Request{Operation: executionipc.MCPCall, Args: []string{"user:team.server", "--tool", "send", "--file", "@" + filePath}, Files: map[string]string{"file": filePath}}
 	result, err := pluginCallWithTransfers(context.Background(), executionipc.Identity{}, request, forward, transfer, networks)
 	if err != nil || string(result) != `{"issue":"plugin input file upload failed; the tool was not executed"}` {
 		t.Fatalf("upload failure result = %s, %v", result, err)
@@ -158,11 +158,11 @@ func TestPluginCallStringFileReadsTextWithoutLeakingPath(t *testing.T) {
 	}
 	var called bool
 	forward := func(_ context.Context, _ executionipc.Identity, request executionipc.Request) (json.RawMessage, error) {
-		if request.Operation == executionipc.PluginList {
-			return json.RawMessage(`{"tools":[{"target":"server","name":"echo","inputSchema":{"type":"object","properties":{"text":{"type":"string"}}}}]}`), nil
+		if request.Operation == executionipc.MCPList {
+			return json.RawMessage(`{"server":"user:server","tools":[{"name":"echo","inputSchema":{"type":"object","properties":{"text":{"type":"string"}}}}]}`), nil
 		}
 		called = true
-		if len(request.Args) != 2 || request.Args[1] != "text=actual string input\n" || strings.Contains(request.Args[1], filePath) {
+		if len(request.Args) != 5 || request.Args[3] != "--text" || request.Args[4] != "actual string input\n" || strings.Contains(request.Args[4], filePath) {
 			t.Fatalf("string arg = %#v", request.Args)
 		}
 		return json.RawMessage(`{"error":false,"contents":[]}`), nil
@@ -172,7 +172,7 @@ func TestPluginCallStringFileReadsTextWithoutLeakingPath(t *testing.T) {
 		return nil, nil
 	}
 	result, err := pluginCallWithTransfers(context.Background(), executionipc.Identity{}, executionipc.Request{
-		Operation: executionipc.PluginCall, Args: []string{"server.echo", "text=@" + filePath}, Files: map[string]string{"text": filePath},
+		Operation: executionipc.MCPCall, Args: []string{"user:server", "--tool", "echo", "--text", "@" + filePath}, Files: map[string]string{"text": filePath},
 	}, forward, transfer, nil)
 	if err != nil || !called || string(result) != `{"error":false,"contents":[]}` {
 		t.Fatalf("string plugin call = %s, called %v, err %v", result, called, err)
@@ -184,8 +184,8 @@ func TestPluginTransferArgumentsTreatsStringEnumAsText(t *testing.T) {
 	if err := os.WriteFile(path, []byte("safe"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	args, files, err := pluginTransferArguments([]string{"mode=@" + path}, map[string]string{"mode": path}, json.RawMessage(`{"type":"object","properties":{"mode":{"enum":["safe","fast"]}}}`))
-	if err != nil || len(files) != 0 || len(args) != 1 || args[0] != "mode=safe" {
+	args, files, err := pluginTransferArguments([]string{"--mode", "@" + path}, map[string]string{"mode": path}, json.RawMessage(`{"type":"object","properties":{"mode":{"enum":["safe","fast"]}}}`), nil)
+	if err != nil || len(files) != 0 || len(args) != 2 || args[0] != "--mode" || args[1] != "safe" {
 		t.Fatalf("enum text argument = %q, files %v, err %v", args, files, err)
 	}
 }
@@ -210,9 +210,9 @@ func TestReadPluginTextRequiresBoundedUTF8(t *testing.T) {
 func TestBestEffortPluginAbortUsesFullIdentifier(t *testing.T) {
 	operation := &protocol.PluginTransfer{}
 	called := false
-	bestEffortPluginAbort(executionipc.Identity{}, "team.server.send", operation, func(_ context.Context, _ executionipc.Identity, request executionipc.Request, phase *protocol.PluginTransfer) (json.RawMessage, error) {
+	bestEffortPluginAbort(executionipc.Identity{}, []string{"user:team.server", "--tool", "send"}, operation, func(_ context.Context, _ executionipc.Identity, request executionipc.Request, phase *protocol.PluginTransfer) (json.RawMessage, error) {
 		called = true
-		if request.Operation != executionipc.PluginCall || len(request.Args) != 1 || request.Args[0] != "team.server.send" {
+		if request.Operation != executionipc.MCPCall || len(request.Args) != 3 || request.Args[0] != "user:team.server" || request.Args[1] != "--tool" || request.Args[2] != "send" {
 			t.Fatalf("abort request = %+v", request)
 		}
 		if phase.Phase != protocol.PluginTransferPhase_PLUGIN_TRANSFER_ABORT {
@@ -278,7 +278,7 @@ func TestPluginCallChecksStatusOnceAfterIndeterminateInvoke(t *testing.T) {
 		case protocol.PluginTransferPhase_PLUGIN_TRANSFER_INVOKE:
 			return nil, errors.New("connection lost")
 		case protocol.PluginTransferPhase_PLUGIN_TRANSFER_STATUS:
-			if len(request.Args) != 1 || request.Args[0] != "server.send" {
+			if len(request.Args) != 3 || request.Args[0] != "user:server" || request.Args[1] != "--tool" || request.Args[2] != "send" {
 				t.Fatalf("status args = %q", request.Args)
 			}
 			return json.RawMessage(`{"issue":"tool result is unknown; call was not retried"}`), nil
@@ -298,10 +298,10 @@ func TestPluginCallChecksStatusOnceAfterIndeterminateInvoke(t *testing.T) {
 	networks := newNetworkRuntimeStore(transport.NewNetworkRuntime(policy))
 	defer networks.close()
 	forward := func(context.Context, executionipc.Identity, executionipc.Request) (json.RawMessage, error) {
-		return json.RawMessage(`{"tools":[{"target":"server","name":"send","inputSchema":{"type":"object","properties":{"file":{"type":"object"}}}}]}`), nil
+		return json.RawMessage(`{"server":"user:server","tools":[{"name":"send","fileParameters":["file"],"inputSchema":{"type":"object","properties":{"file":{"type":"string"}}}}]}`), nil
 	}
 	result, err := pluginCallWithTransfers(context.Background(), executionipc.Identity{}, executionipc.Request{
-		Operation: executionipc.PluginCall, Args: []string{"server.send", "file=@" + filePath}, Files: map[string]string{"file": filePath},
+		Operation: executionipc.MCPCall, Args: []string{"user:server", "--tool", "send", "--file", "@" + filePath}, Files: map[string]string{"file": filePath},
 	}, forward, transfer, networks)
 	if err != nil || string(result) != `{"issue":"tool result is unknown; call was not retried"}` {
 		t.Fatalf("status result = %s, %v", result, err)
@@ -356,7 +356,7 @@ func TestPluginCallRejectsNullOrMissingUploadURL(t *testing.T) {
 
 			var phases []protocol.PluginTransferPhase
 			forward := func(context.Context, executionipc.Identity, executionipc.Request) (json.RawMessage, error) {
-				return json.RawMessage(`{"tools":[{"target":"server","name":"send","inputSchema":{"type":"object","properties":{"file":{"type":"object"}}}}]}`), nil
+				return json.RawMessage(`{"server":"user:server","tools":[{"name":"send","fileParameters":["file"],"inputSchema":{"type":"object","properties":{"file":{"type":"string"}}}}]}`), nil
 			}
 			transfer := func(_ context.Context, _ executionipc.Identity, _ executionipc.Request, phase *protocol.PluginTransfer) (json.RawMessage, error) {
 				phases = append(phases, phase.Phase)
@@ -372,7 +372,7 @@ func TestPluginCallRejectsNullOrMissingUploadURL(t *testing.T) {
 			}
 
 			result, err := pluginCallWithTransfers(context.Background(), executionipc.Identity{}, executionipc.Request{
-				Operation: executionipc.PluginCall, Args: []string{"server.send", "file=@" + filePath}, Files: map[string]string{"file": filePath},
+				Operation: executionipc.MCPCall, Args: []string{"user:server", "--tool", "send", "--file", "@" + filePath}, Files: map[string]string{"file": filePath},
 			}, forward, transfer, networks)
 			if !errors.Is(err, executionipc.ErrInvalidArguments) || result != nil {
 				t.Fatalf("pluginCallWithTransfers = %s, %v; want nil, ErrInvalidArguments", result, err)

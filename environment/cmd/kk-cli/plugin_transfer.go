@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -45,33 +46,31 @@ type pluginFile struct {
 
 func pluginCallWithTransfers(ctx context.Context, identity executionipc.Identity, request executionipc.Request,
 	forward executionipc.Handler, transfer pluginCallForward, networks *networkRuntimeStore) (json.RawMessage, error) {
-	if len(request.Args) == 0 {
+	if len(request.Args) < 3 || !personalMCP(request.Args[0]) || request.Args[1] != "--tool" || request.Args[2] == "" {
 		return nil, executionipc.ErrInvalidArguments
 	}
-	if _, _, err := toolcli.TargetTool(request.Args[0]); err != nil {
-		return nil, executionipc.ErrInvalidArguments
-	}
+	coordinates := request.Args[:3]
 	if len(request.Files) == 0 {
 		return forward(ctx, identity, request)
 	}
-	listed, err := forward(ctx, identity, executionipc.Request{Operation: executionipc.PluginList})
+	listed, err := forward(ctx, identity, executionipc.Request{Operation: executionipc.MCPList, Args: coordinates[:1]})
 	if err != nil {
 		return nil, err
 	}
-	schema, err := exactPluginSchema(listed, request.Args[0])
+	if hasPluginIssue(listed) {
+		return listed, nil
+	}
+	schema, declared, err := exactPluginSchema(listed, coordinates[0], coordinates[2])
 	if err != nil {
 		return nil, executionipc.ErrInvalidArguments
 	}
-	args, files, err := pluginTransferArguments(request.Args[1:], request.Files, schema)
+	args, files, err := pluginTransferArguments(request.Args[3:], request.Files, schema, declared)
 	if err != nil {
 		return nil, executionipc.ErrInvalidArguments
 	}
-	invokeArgs := append([]string{request.Args[0]}, args...)
-	if protocol.ValidateExecutionArguments(string(executionipc.PluginCall), invokeArgs) != nil {
-		return nil, executionipc.ErrInvalidArguments
-	}
+	invokeArgs := append(append([]string(nil), coordinates...), args...)
 	if len(files) == 0 {
-		return forward(ctx, identity, executionipc.Request{Operation: executionipc.PluginCall, Args: invokeArgs})
+		return forward(ctx, identity, executionipc.Request{Operation: executionipc.MCPCall, Args: invokeArgs})
 	}
 	if transfer == nil || networks == nil {
 		return nil, executionipc.ErrUnavailable
@@ -83,8 +82,8 @@ func pluginCallWithTransfers(ctx context.Context, identity executionipc.Identity
 	defer closePluginFiles(opened)
 
 	operation := &protocol.PluginTransfer{Phase: protocol.PluginTransferPhase_PLUGIN_TRANSFER_RESERVE}
-	reserveArgs := make([]string, 0, len(opened)+1)
-	reserveArgs = append(reserveArgs, request.Args[0])
+	reserveArgs := make([]string, 0, len(opened)+len(coordinates))
+	reserveArgs = append(reserveArgs, coordinates...)
 	for _, file := range opened {
 		metadata, marshalErr := json.Marshal(file.meta)
 		if marshalErr != nil {
@@ -92,41 +91,44 @@ func pluginCallWithTransfers(ctx context.Context, identity executionipc.Identity
 		}
 		reserveArgs = append(reserveArgs, string(metadata))
 	}
-	reserveRequest := executionipc.Request{Operation: executionipc.PluginCall, Args: reserveArgs}
+	reserveRequest := executionipc.Request{Operation: executionipc.MCPCall, Args: reserveArgs}
 	reserved, err := transfer(ctx, identity, reserveRequest, operation)
 	if err != nil {
-		bestEffortPluginAbort(identity, request.Args[0], operation, transfer)
+		bestEffortPluginAbort(identity, coordinates, operation, transfer)
 		return nil, err
+	}
+	if hasPluginIssue(reserved) {
+		return reserved, nil
 	}
 	uploads, err := parsePluginUploads(reserved, opened)
 	if err != nil {
-		bestEffortPluginAbort(identity, request.Args[0], operation, transfer)
+		bestEffortPluginAbort(identity, coordinates, operation, transfer)
 		return nil, executionipc.ErrInvalidArguments
 	}
 	for i, upload := range uploads {
 		if err := putPluginFile(ctx, networks, opened[i], upload); err != nil {
-			bestEffortPluginAbort(identity, request.Args[0], operation, transfer)
+			bestEffortPluginAbort(identity, coordinates, operation, transfer)
 			return json.RawMessage(`{"issue":"plugin input file upload failed; the tool was not executed"}`), nil
 		}
 	}
 	if err := ctx.Err(); err != nil {
-		bestEffortPluginAbort(identity, request.Args[0], operation, transfer)
+		bestEffortPluginAbort(identity, coordinates, operation, transfer)
 		return nil, err
 	}
-	invokeRequest := executionipc.Request{Operation: executionipc.PluginCall, Args: invokeArgs}
+	invokeRequest := executionipc.Request{Operation: executionipc.MCPCall, Args: invokeArgs}
 	operation.Phase = protocol.PluginTransferPhase_PLUGIN_TRANSFER_INVOKE
 	result, invokeErr := transfer(ctx, identity, invokeRequest, operation)
 	if invokeErr == nil {
 		return result, nil
 	}
 	if definitePluginFailure(invokeErr) {
-		bestEffortPluginAbort(identity, request.Args[0], operation, transfer)
+		bestEffortPluginAbort(identity, coordinates, operation, transfer)
 		return nil, invokeErr
 	}
 	statusCtx, cancel := context.WithTimeout(context.Background(), pluginTransferTimeout)
 	defer cancel()
 	operation.Phase = protocol.PluginTransferPhase_PLUGIN_TRANSFER_STATUS
-	statusRequest := executionipc.Request{Operation: executionipc.PluginCall, Args: []string{request.Args[0]}}
+	statusRequest := executionipc.Request{Operation: executionipc.MCPCall, Args: coordinates}
 	status, statusErr := transfer(statusCtx, identity, statusRequest, operation)
 	if statusErr != nil || !json.Valid(status) {
 		return json.RawMessage(`{"issue":"tool result is unknown; call was not retried"}`), nil
@@ -134,33 +136,42 @@ func pluginCallWithTransfers(ctx context.Context, identity executionipc.Identity
 	return status, nil
 }
 
-func exactPluginSchema(listed json.RawMessage, identifier string) (json.RawMessage, error) {
-	var response struct {
-		Tools []struct {
-			Target      string          `json:"target"`
-			Name        string          `json:"name"`
-			InputSchema json.RawMessage `json:"inputSchema"`
-		} `json:"tools"`
+func hasPluginIssue(result json.RawMessage) bool {
+	var envelope struct {
+		Issue string `json:"issue"`
 	}
-	if err := json.Unmarshal(listed, &response); err != nil || response.Tools == nil {
-		return nil, errors.New("invalid plugin list")
-	}
-	var match json.RawMessage
-	for _, tool := range response.Tools {
-		if tool.Target+"."+tool.Name == identifier {
-			if len(match) != 0 {
-				return nil, errors.New("ambiguous plugin tool")
-			}
-			match = tool.InputSchema
-		}
-	}
-	if len(match) == 0 || !json.Valid(match) {
-		return nil, errors.New("plugin tool was not listed")
-	}
-	return match, nil
+	return json.Unmarshal(result, &envelope) == nil && envelope.Issue != ""
 }
 
-func pluginTransferArguments(args []string, files map[string]string, schema json.RawMessage) ([]string, map[string]string, error) {
+func exactPluginSchema(listed json.RawMessage, server, name string) (json.RawMessage, []string, error) {
+	var response struct {
+		Server string `json:"server"`
+		Tools  []struct {
+			Name           string          `json:"name"`
+			InputSchema    json.RawMessage `json:"inputSchema"`
+			FileParameters []string        `json:"fileParameters"`
+		} `json:"tools"`
+	}
+	if json.Unmarshal(listed, &response) != nil || response.Server != server || response.Tools == nil {
+		return nil, nil, errors.New("invalid MCP tool list")
+	}
+	var match json.RawMessage
+	var declared []string
+	for _, tool := range response.Tools {
+		if tool.Name == name {
+			if match != nil {
+				return nil, nil, errors.New("ambiguous MCP tool")
+			}
+			match, declared = tool.InputSchema, tool.FileParameters
+		}
+	}
+	if !json.Valid(match) {
+		return nil, nil, errors.New("MCP tool was not listed")
+	}
+	return match, declared, nil
+}
+
+func pluginTransferArguments(args []string, files map[string]string, schema json.RawMessage, declared []string) ([]string, map[string]string, error) {
 	if len(files) == 0 {
 		return append([]string(nil), args...), nil, nil
 	}
@@ -172,11 +183,15 @@ func pluginTransferArguments(args []string, files map[string]string, schema json
 	}
 	values := make(map[string]string, len(args))
 	keys := make([]string, 0, len(args))
-	for _, arg := range args {
-		key, value, ok := strings.Cut(arg, "=")
-		if !ok || key == "" {
+	if len(args)%2 != 0 {
+		return nil, nil, errors.New("invalid plugin arguments")
+	}
+	for i := 0; i < len(args); i += 2 {
+		option, value := args[i], args[i+1]
+		if !strings.HasPrefix(option, "--") || len(option) == 2 || option == "--tool" || option == "--args" {
 			return nil, nil, errors.New("invalid plugin argument")
 		}
+		key := option[2:]
 		if _, exists := values[key]; exists {
 			return nil, nil, errors.New("duplicate plugin argument")
 		}
@@ -193,6 +208,11 @@ func pluginTransferArguments(args []string, files map[string]string, schema json
 		if !exists {
 			return nil, nil, errors.New("file argument is absent from the tool schema")
 		}
+		if slices.Contains(declared, key) {
+			delete(values, key)
+			fileKeys[key] = path
+			continue
+		}
 		isString, err := schemaIsStringProperty(property)
 		if err != nil {
 			return nil, nil, err
@@ -205,8 +225,7 @@ func pluginTransferArguments(args []string, files map[string]string, schema json
 			values[key] = text
 			continue
 		}
-		delete(values, key)
-		fileKeys[key] = path
+		return nil, nil, errors.New("tool parameter does not support file input")
 	}
 	if len(fileKeys) > maxPluginFiles {
 		return nil, nil, errors.New("too many file arguments")
@@ -214,7 +233,7 @@ func pluginTransferArguments(args []string, files map[string]string, schema json
 	result := make([]string, 0, len(values))
 	for _, key := range keys {
 		if value, exists := values[key]; exists {
-			result = append(result, key+"="+value)
+			result = append(result, "--"+key, value)
 		}
 	}
 	return result, fileKeys, nil
@@ -457,11 +476,11 @@ func putPluginFile(ctx context.Context, networks *networkRuntimeStore, file plug
 	})
 }
 
-func bestEffortPluginAbort(identity executionipc.Identity, identifier string, operation *protocol.PluginTransfer, transfer pluginCallForward) {
+func bestEffortPluginAbort(identity executionipc.Identity, coordinates []string, operation *protocol.PluginTransfer, transfer pluginCallForward) {
 	ctx, cancel := context.WithTimeout(context.Background(), pluginTransferTimeout)
 	defer cancel()
 	operation.Phase = protocol.PluginTransferPhase_PLUGIN_TRANSFER_ABORT
-	_, _ = transfer(ctx, identity, executionipc.Request{Operation: executionipc.PluginCall, Args: []string{identifier}}, operation)
+	_, _ = transfer(ctx, identity, executionipc.Request{Operation: executionipc.MCPCall, Args: coordinates}, operation)
 }
 
 func definitePluginFailure(err error) bool {

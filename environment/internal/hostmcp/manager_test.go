@@ -81,13 +81,13 @@ func TestManagerStdioDiscoveryCoercionAndSessionReuse(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	listed, err := manager.Handle(ctx, executionipc.Request{Operation: executionipc.MCPList})
+	listed, err := manager.Handle(ctx, executionipc.Request{Operation: executionipc.MCPList, Args: []string{"local"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	var discovery struct {
-		Tools []struct {
-			Target      string          `json:"target"`
+		Server string `json:"server"`
+		Tools  []struct {
 			Name        string          `json:"name"`
 			Description string          `json:"description"`
 			Schema      json.RawMessage `json:"inputSchema"`
@@ -96,7 +96,7 @@ func TestManagerStdioDiscoveryCoercionAndSessionReuse(t *testing.T) {
 	if err := json.Unmarshal(listed, &discovery); err != nil {
 		t.Fatal(err)
 	}
-	if len(discovery.Tools) != 1 || discovery.Tools[0].Target != "local" || discovery.Tools[0].Name != "inspect" || discovery.Tools[0].Description == "" {
+	if len(discovery.Tools) != 1 || discovery.Server != "local" || discovery.Tools[0].Name != "inspect" || discovery.Tools[0].Description == "" {
 		t.Fatalf("unexpected discovery response: %s", listed)
 	}
 	var schema map[string]any
@@ -106,7 +106,7 @@ func TestManagerStdioDiscoveryCoercionAndSessionReuse(t *testing.T) {
 
 	for sequence := int32(1); sequence <= 2; sequence++ {
 		result, err := manager.Handle(ctx, executionipc.Request{Operation: executionipc.MCPCall,
-			Args: []string{"local.inspect", "label=001", "count=42", "enabled=true"}})
+			Args: []string{"local", "--tool", "inspect", "--label", "001", "--count", "42", "--enabled", "true"}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -130,7 +130,7 @@ func TestManagerStdioDiscoveryCoercionAndSessionReuse(t *testing.T) {
 
 	manager.SetLoginEnvironment([]string{"PATH=" + filepath.Dir(os.Args[0]), "HOME=" + cwd, helperLoginEnv + "=sampled", helperSampledEnv + "=new"})
 	result, err := manager.Handle(ctx, executionipc.Request{Operation: executionipc.MCPCall,
-		Args: []string{"local.inspect", "label=001", "count=42", "enabled=true"}})
+		Args: []string{"local", "--tool", "inspect", "--label", "001", "--count", "42", "--enabled", "true"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +184,7 @@ func TestManagerStreamableHTTPDiscoveryAndCall(t *testing.T) {
 	if err != nil || !json.Valid(listed) {
 		t.Fatalf("HTTP discovery = %s, %v", listed, err)
 	}
-	result, err := manager.Handle(ctx, executionipc.Request{Operation: executionipc.MCPCall, Args: []string{"remote.echo", "name=works"}})
+	result, err := manager.Handle(ctx, executionipc.Request{Operation: executionipc.MCPCall, Args: []string{"remote", "--tool", "echo", "--name", "works"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +220,7 @@ func TestPublishKeepsInFlightCallOnItsConfiguration(t *testing.T) {
 	oldResult := make(chan json.RawMessage, 1)
 	oldErr := make(chan error, 1)
 	go func() {
-		result, err := manager.Handle(ctx, executionipc.Request{Operation: executionipc.MCPCall, Args: []string{"srv.echo"}})
+		result, err := manager.Handle(ctx, executionipc.Request{Operation: executionipc.MCPCall, Args: []string{"srv", "--tool", "echo"}})
 		oldResult <- result
 		oldErr <- err
 	}()
@@ -230,7 +230,7 @@ func TestPublishKeepsInFlightCallOnItsConfiguration(t *testing.T) {
 		t.Fatal("old MCP call did not enter its handler")
 	}
 	manager.Publish(settings(newServer.URL))
-	newResult, err := manager.Handle(ctx, executionipc.Request{Operation: executionipc.MCPCall, Args: []string{"srv.echo"}})
+	newResult, err := manager.Handle(ctx, executionipc.Request{Operation: executionipc.MCPCall, Args: []string{"srv", "--tool", "echo"}})
 	if err != nil || firstText(t, newResult) != "new configuration" {
 		t.Fatalf("new call = %s, %v", newResult, err)
 	}
@@ -354,7 +354,7 @@ func TestManagerDoesNotReplayProtocolErrorFromToolCall(t *testing.T) {
 	manager.Publish([]*protocol.McpServer{{Id: "srv", Transport: &protocol.McpServer_Http{Http: &protocol.McpHttp{Url: server.URL}}}})
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	result, err := manager.Handle(ctx, executionipc.Request{Operation: executionipc.MCPCall, Args: []string{"srv.echo"}})
+	result, err := manager.Handle(ctx, executionipc.Request{Operation: executionipc.MCPCall, Args: []string{"srv", "--tool", "echo"}})
 	if err != nil || string(result) != `{"issue":"tool result is unknown; call was not retried"}` {
 		t.Fatalf("protocol-error response = %s, %v", result, err)
 	}
@@ -373,7 +373,7 @@ func TestManagerReturnsMCPToolErrorContent(t *testing.T) {
 	manager.Publish([]*protocol.McpServer{{Id: "srv", Transport: &protocol.McpServer_Http{Http: &protocol.McpHttp{Url: server.URL}}}})
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	result, err := manager.Handle(ctx, executionipc.Request{Operation: executionipc.MCPCall, Args: []string{"srv.echo"}})
+	result, err := manager.Handle(ctx, executionipc.Request{Operation: executionipc.MCPCall, Args: []string{"srv", "--tool", "echo"}})
 	if err != nil || string(result) != `{"contents":[{"type":"text","text":"sign in again"}],"error":true}` {
 		t.Fatalf("tool error response = %s, %v", result, err)
 	}
