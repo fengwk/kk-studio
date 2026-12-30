@@ -6,7 +6,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.SqlArrayValue;
 import org.springframework.stereotype.Repository;
 
-import fun.fengwk.kkstudio.common.id.Uuids;
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.harness.api.retry.ModelHttpErrorPolicy;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.platform.persistence.PostgresJdbcTypes;
@@ -19,7 +19,6 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.UUID;
 
 /** Owner-scoped JdbcClient repository for {@code provider}. */
 @Repository
@@ -33,8 +32,8 @@ public class ProviderRepository {
   private static final RowMapper<Provider> ROW_MAPPER =
       (rs, rowNum) ->
           new Provider(
-              rs.getObject("id", UUID.class),
-              rs.getObject("owner_user_id", UUID.class),
+              rs.getObject("id", Long.class),
+              rs.getObject("owner_user_id", Long.class),
               rs.getString("name"),
               rs.getString("description"),
               ProviderType.fromWireValue(rs.getString("kind")),
@@ -54,7 +53,7 @@ public class ProviderRepository {
   }
 
   /** Owner-scoped ordered export snapshot. */
-  public List<Provider> listAll(UUID ownerUserId) {
+  public List<Provider> listAll(Long ownerUserId) {
     return jdbcClient
         .sql(
             "select "
@@ -65,7 +64,7 @@ public class ProviderRepository {
         .list();
   }
 
-  public Provider getByName(UUID ownerUserId, String name) {
+  public Provider getByName(Long ownerUserId, String name) {
     return findOne(
         "select " + COLUMNS + " from provider where owner_user_id = :ownerUserId and name = :name",
         ownerUserId,
@@ -73,7 +72,7 @@ public class ProviderRepository {
   }
 
   /** Returns the owner-scoped row and holds its lock through the enclosing transaction. */
-  public Provider getByNameForUpdate(UUID ownerUserId, String name) {
+  public Provider getByNameForUpdate(Long ownerUserId, String name) {
     return findOne(
         "select "
             + COLUMNS
@@ -87,7 +86,7 @@ public class ProviderRepository {
    * reference.
    */
   public Optional<ModelHttpErrorPolicy> findHttpRetryPolicy(String providerRef) {
-    UUID id = Uuids.parseCanonical(providerRef, "providerRef");
+    Long id = DecimalLongs.parsePositive(providerRef, "providerRef");
     return jdbcClient
         .sql("select http_retry_status_codes from provider where id = :id")
         .param("id", id)
@@ -98,7 +97,7 @@ public class ProviderRepository {
         .orElseGet(Optional::empty);
   }
 
-  public Provider getById(UUID ownerUserId, UUID id) {
+  public Provider getById(Long ownerUserId, Long id) {
     return jdbcClient
         .sql("select " + COLUMNS + " from provider where owner_user_id = :ownerUserId and id = :id")
         .param("ownerUserId", ownerUserId)
@@ -163,7 +162,7 @@ public class ProviderRepository {
         == 1;
   }
 
-  public boolean deleteById(UUID ownerUserId, UUID id, long expectedVersion) {
+  public boolean deleteById(Long ownerUserId, Long id, long expectedVersion) {
     return jdbcClient
             .sql(
                 """
@@ -177,7 +176,7 @@ public class ProviderRepository {
         == 1;
   }
 
-  private Provider findOne(String sql, UUID ownerUserId, String name) {
+  private Provider findOne(String sql, Long ownerUserId, String name) {
     return jdbcClient
         .sql(sql)
         .param("ownerUserId", ownerUserId)

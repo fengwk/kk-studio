@@ -21,7 +21,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.UUID;
 
 /** Owner-scoped Agent persistence; product permissions are enforced by callers. */
 @Repository
@@ -34,8 +33,8 @@ public class AgentRepository {
   private static final RowMapper<Agent> ROW_MAPPER =
       (rs, row) ->
           new Agent(
-              rs.getObject("id", UUID.class),
-              rs.getObject("owner_user_id", UUID.class),
+              rs.getObject("id", Long.class),
+              rs.getObject("owner_user_id", Long.class),
               rs.getString("name"),
               rs.getString("description"),
               config(rs),
@@ -55,7 +54,7 @@ public class AgentRepository {
     this.jdbcClient = Objects.requireNonNull(jdbcClient, "jdbcClient");
   }
 
-  public List<Agent> listAll(UUID owner) {
+  public List<Agent> listAll(Long owner) {
     return jdbcClient
         .sql(
             SELECT_COLUMNS
@@ -68,7 +67,7 @@ public class AgentRepository {
         .toList();
   }
 
-  public Agent getByReference(UUID owner, AgentNameReference reference) {
+  public Agent getByReference(Long owner, AgentNameReference reference) {
     String sql =
         SELECT_COLUMNS
             + "left join environment e on e.owner_user_id=a.owner_user_id and e.id=a.environment_id "
@@ -84,15 +83,15 @@ public class AgentRepository {
     return query.query(ROW_MAPPER).optional().map(this::withReferences).orElse(null);
   }
 
-  public Agent getById(UUID owner, UUID id) {
+  public Agent getById(Long owner, Long id) {
     return findById(owner, id, "");
   }
 
-  public Agent getByIdForUpdate(UUID owner, UUID id) {
+  public Agent getByIdForUpdate(Long owner, Long id) {
     return findById(owner, id, " for update of a");
   }
 
-  Agent getByIdForShare(UUID owner, UUID id) {
+  Agent getByIdForShare(Long owner, Long id) {
     return findById(owner, id, " for share of a");
   }
 
@@ -125,8 +124,8 @@ public class AgentRepository {
   boolean update(
       Agent agent,
       long expectedVersion,
-      List<UUID> removedSubagentIds,
-      List<UUID> addedSubagentIds) {
+      List<Long> removedSubagentIds,
+      List<Long> addedSubagentIds) {
     int count =
         bindConfig(
                 jdbcClient
@@ -174,7 +173,7 @@ public class AgentRepository {
    * outgoing subagent edges, skill selections, the default model reference, and the owner-scoped
    * active name index.
    */
-  public boolean deleteOrSoftDelete(UUID owner, UUID id, long expectedVersion) {
+  public boolean deleteOrSoftDelete(Long owner, Long id, long expectedVersion) {
     jdbcClient.sql("savepoint agent_physical_delete").update();
     try {
       boolean deleted =
@@ -215,23 +214,23 @@ public class AgentRepository {
     }
   }
 
-  /** Lock owner-scoped Agent references in stable UUID order, then lock and validate the model. */
-  public boolean lockReferences(UUID owner, UUID modelId, List<UUID> subagentIds) {
+  /** Lock owner-scoped Agent references in stable Long order, then lock and validate the model. */
+  public boolean lockReferences(Long owner, Long modelId, List<Long> subagentIds) {
     return lockReferenceRows(owner, null, modelId, subagentIds);
   }
 
   public boolean lockMutationReferences(
-      UUID owner, UUID agentId, UUID modelId, List<UUID> subagentIds) {
+      Long owner, Long agentId, Long modelId, List<Long> subagentIds) {
     return lockReferenceRows(owner, agentId, modelId, subagentIds);
   }
 
   private boolean lockReferenceRows(
-      UUID owner, UUID targetId, UUID modelId, List<UUID> subagentIds) {
-    List<UUID> agentIds = new ArrayList<>(subagentIds);
+      Long owner, Long targetId, Long modelId, List<Long> subagentIds) {
+    List<Long> agentIds = new ArrayList<>(subagentIds);
     if (targetId != null) {
       agentIds.add(targetId);
     }
-    List<UUID> ids = agentIds.stream().distinct().toList();
+    List<Long> ids = agentIds.stream().distinct().toList();
     if (!ids.isEmpty()
         && jdbcClient
                 .sql(
@@ -239,7 +238,7 @@ public class AgentRepository {
                         + " deleted_at is null order by id for update")
                 .param("owner", owner)
                 .param("ids", ids)
-                .query(UUID.class)
+                .query(Long.class)
                 .list()
                 .size()
             != ids.size()) {
@@ -250,17 +249,17 @@ public class AgentRepository {
             .sql("select id from model where owner_user_id=:owner and id=:id for update")
             .param("owner", owner)
             .param("id", modelId)
-            .query(UUID.class)
+            .query(Long.class)
             .optional()
             .isPresent();
   }
 
   /**
-   * Locks the selected skills in stable UUID order against deletion; callers lock Agent rows first.
+   * Locks the selected skills in stable Long order against deletion; callers lock Agent rows first.
    *
    * @return whether every skill exists and belongs to the owner
    */
-  boolean lockSkills(UUID owner, List<UUID> skillIds) {
+  boolean lockSkills(Long owner, List<Long> skillIds) {
     return skillIds.isEmpty()
         || jdbcClient
                 .sql(
@@ -268,15 +267,15 @@ public class AgentRepository {
                         + " order by id for key share")
                 .param("owner", owner)
                 .param("ids", skillIds)
-                .query(UUID.class)
+                .query(Long.class)
                 .list()
                 .size()
             == skillIds.size();
   }
 
   /** Resolves exact skill names to IDs under the same ordered locks; absent names are omitted. */
-  public Map<String, UUID> lockSkillsByName(UUID owner, Set<String> names) {
-    Map<String, UUID> ids = new HashMap<>();
+  public Map<String, Long> lockSkillsByName(Long owner, Set<String> names) {
+    Map<String, Long> ids = new HashMap<>();
     if (!names.isEmpty()) {
       jdbcClient
           .sql(
@@ -286,14 +285,14 @@ public class AgentRepository {
           .param("names", names)
           .query(
               rs -> {
-                ids.put(rs.getString("name"), rs.getObject("id", UUID.class));
+                ids.put(rs.getString("name"), rs.getObject("id", Long.class));
               });
     }
     return ids;
   }
 
   /** Names of all skills in the owner's library. */
-  public Set<String> skillNames(UUID owner) {
+  public Set<String> skillNames(Long owner) {
     return jdbcClient
         .sql("select name from skill where owner_user_id=:owner")
         .param("owner", owner)
@@ -301,7 +300,7 @@ public class AgentRepository {
         .set();
   }
 
-  boolean activeSubagents(UUID owner, List<UUID> ids) {
+  boolean activeSubagents(Long owner, List<Long> ids) {
     return ids.isEmpty()
         || jdbcClient
                 .sql(
@@ -314,8 +313,8 @@ public class AgentRepository {
             == ids.size();
   }
 
-  /** Locks the Agents that reference skills ahead of a skill-library removal, in UUID order. */
-  public void lockSkillReferences(UUID owner, Collection<UUID> agentIds) {
+  /** Locks the Agents that reference skills ahead of a skill-library removal, in Long order. */
+  public void lockSkillReferences(Long owner, Collection<Long> agentIds) {
     if (agentIds.isEmpty()) {
       return;
     }
@@ -323,13 +322,13 @@ public class AgentRepository {
         .sql(
             "select id from agent where owner_user_id=:owner and id=any(:ids) order by id for update")
         .param("owner", owner)
-        .param("ids", uuidArray(agentIds))
-        .query(UUID.class)
+        .param("ids", idArray(agentIds))
+        .query(Long.class)
         .list();
   }
 
   /** Active Agents referencing the given skills, ordered by name and id. */
-  public List<SkillAgentReference> skillReferences(UUID owner, Collection<UUID> skillIds) {
+  public List<SkillAgentReference> skillReferences(Long owner, Collection<Long> skillIds) {
     if (skillIds.isEmpty()) {
       return List.of();
     }
@@ -344,18 +343,18 @@ public class AgentRepository {
             order by a.name_key, a.id
             """)
         .param("owner", owner)
-        .param("ids", uuidArray(skillIds))
+        .param("ids", idArray(skillIds))
         .query(SkillAgentReference.class)
         .list();
   }
 
   /** Removes skill selections from Agents and advances their versions. */
   public void removeSkillReferences(
-      UUID owner, Collection<UUID> skillIds, Collection<UUID> agentIds) {
+      Long owner, Collection<Long> skillIds, Collection<Long> agentIds) {
     jdbcClient
         .sql("delete from agent_skill where owner_user_id = :owner and skill_id = any(:ids)")
         .param("owner", owner)
-        .param("ids", uuidArray(skillIds))
+        .param("ids", idArray(skillIds))
         .update();
     if (!agentIds.isEmpty()) {
       jdbcClient
@@ -366,14 +365,14 @@ public class AgentRepository {
               where owner_user_id = :owner and id = any(:ids)
               """)
           .param("owner", owner)
-          .param("ids", uuidArray(agentIds))
+          .param("ids", idArray(agentIds))
           .update();
     }
   }
 
-  public record SkillAgentReference(UUID skillId, UUID agentId, String agentName) {}
+  public record SkillAgentReference(Long skillId, Long agentId, String agentName) {}
 
-  public boolean existsReferencingSubagent(UUID owner, UUID target) {
+  public boolean existsReferencingSubagent(Long owner, Long target) {
     return jdbcClient
         .sql(
             "select exists(select 1 from agent_subagent where owner_user_id=:owner and"
@@ -388,37 +387,37 @@ public class AgentRepository {
     if (keys.isEmpty()) {
       return List.of();
     }
-    UUID[] owners = keys.stream().map(AgentSharedProjection.Key::ownerId).toArray(UUID[]::new);
-    UUID[] ids = keys.stream().map(AgentSharedProjection.Key::id).toArray(UUID[]::new);
+    Long[] owners = keys.stream().map(AgentSharedProjection.Key::ownerId).toArray(Long[]::new);
+    Long[] ids = keys.stream().map(AgentSharedProjection.Key::id).toArray(Long[]::new);
     return jdbcClient
         .sql(
             """
             select k.owner_id, a.id, a.name, a.description, a.driver,
                    a.environment_id,
                    a.runtime, e.name as environment_name, null::boolean as environment_ready
-            from unnest(:owners::uuid[], :ids::uuid[]) with ordinality as k(owner_id, id, ordinal)
+            from unnest(:owners::bigint[], :ids::bigint[]) with ordinality as k(owner_id, id, ordinal)
             join agent a on a.owner_user_id = k.owner_id and a.id = k.id
             left join environment e on e.owner_user_id=a.owner_user_id and e.id=a.environment_id
             where a.deleted_at is null
             order by k.ordinal
             """)
-        .param("owners", new SqlArrayValue("uuid", owners))
-        .param("ids", new SqlArrayValue("uuid", ids))
+        .param("owners", new SqlArrayValue("bigint", owners))
+        .param("ids", new SqlArrayValue("bigint", ids))
         .query(AgentSharedProjection.class)
         .list();
   }
 
   private Agent withReferences(Agent agent) {
-    List<UUID> ids =
+    List<Long> ids =
         jdbcClient
             .sql(
                 "select subagent_id from agent_subagent where owner_user_id=:owner and agent_id=:id"
                     + " order by subagent_id")
             .param("owner", agent.ownerUserId())
             .param("id", agent.id())
-            .query(UUID.class)
+            .query(Long.class)
             .list();
-    List<UUID> skillIds = new ArrayList<>();
+    List<Long> skillIds = new ArrayList<>();
     List<String> skillNames = new ArrayList<>();
     jdbcClient
         .sql(
@@ -429,14 +428,14 @@ public class AgentRepository {
         .param("id", agent.id())
         .query(
             rs -> {
-              skillIds.add(rs.getObject("id", UUID.class));
+              skillIds.add(rs.getObject("id", Long.class));
               skillNames.add(rs.getString("name"));
             });
     return agent.toBuilder().subagentIds(ids).skillIds(skillIds).skillNames(skillNames).build();
   }
 
-  private void insertSubagents(Agent agent, List<UUID> subagentIds) {
-    for (UUID subagent : subagentIds) {
+  private void insertSubagents(Agent agent, List<Long> subagentIds) {
+    for (Long subagent : subagentIds) {
       jdbcClient
           .sql(
               "insert into agent_subagent(owner_user_id,agent_id,subagent_id) values"
@@ -457,15 +456,15 @@ public class AgentRepository {
             """
             insert into agent_skill(owner_user_id,agent_id,skill_id,position)
             select :owner, :agent, s.id, s.ordinal - 1
-            from unnest(:ids::uuid[]) with ordinality as s(id, ordinal)
+            from unnest(:ids::bigint[]) with ordinality as s(id, ordinal)
             """)
         .param("owner", agent.ownerUserId())
         .param("agent", agent.id())
-        .param("ids", new SqlArrayValue("uuid", agent.skillIds().toArray()))
+        .param("ids", new SqlArrayValue("bigint", agent.skillIds().toArray()))
         .update();
   }
 
-  private void deleteSkills(UUID owner, UUID agentId) {
+  private void deleteSkills(Long owner, Long agentId) {
     jdbcClient
         .sql("delete from agent_skill where owner_user_id=:owner and agent_id=:id")
         .param("owner", owner)
@@ -473,7 +472,7 @@ public class AgentRepository {
         .update();
   }
 
-  private Agent findById(UUID owner, UUID id, String lockClause) {
+  private Agent findById(Long owner, Long id, String lockClause) {
     Agent agent =
         jdbcClient
             .sql(SELECT_COLUMNS + "where a.owner_user_id=:owner and a.id=:id" + lockClause)
@@ -489,14 +488,14 @@ public class AgentRepository {
     String driver = rs.getString("driver");
     if ("builtin".equals(driver)) {
       return new AgentConfig.Builtin(
-          rs.getObject("default_model_id", UUID.class),
+          rs.getObject("default_model_id", Long.class),
           rs.getString("system_prompt"),
           rs.getString("variant"),
           strings(rs.getArray("tools")));
     }
     if ("local".equals(driver)) {
       return new AgentConfig.Local(
-          rs.getObject("environment_id", UUID.class),
+          rs.getObject("environment_id", Long.class),
           rs.getString("runtime"),
           rs.getString("runtime_model"),
           rs.getString("effort"),
@@ -541,8 +540,8 @@ public class AgentRepository {
     return new SqlArrayValue("text", values.toArray(String[]::new));
   }
 
-  private static SqlArrayValue uuidArray(Collection<UUID> ids) {
-    return new SqlArrayValue("uuid", ids.toArray());
+  private static SqlArrayValue idArray(Collection<Long> ids) {
+    return new SqlArrayValue("bigint", ids.toArray());
   }
 
   private static List<String> strings(Array array) throws SQLException {

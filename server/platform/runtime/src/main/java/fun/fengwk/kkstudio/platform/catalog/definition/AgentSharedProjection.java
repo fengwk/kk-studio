@@ -1,17 +1,15 @@
 package fun.fengwk.kkstudio.platform.catalog.definition;
 
-import java.util.UUID;
-
 /** Minimal Agent directory fields exposed to an authorized space caller. */
 public record AgentSharedProjection(
-    UUID ownerId,
-    UUID id,
+    Long ownerId,
+    Long id,
     String name,
     String description,
     String driver,
-    UUID environmentId,
+    Long environmentId,
     String runtime,
     String environmentName,
     Boolean environmentReady) {
-  public record Key(UUID ownerId, UUID id) {}
+  public record Key(Long ownerId, Long id) {}
 }

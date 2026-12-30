@@ -8,14 +8,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.platform.account.TestIds;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 
 import java.util.Locale;
-import java.util.UUID;
 
 /** The stateless wrappers delegate installation and uninstallation to versioned installers. */
 class EnvironmentInstallScriptsTest {
-  private static final UUID ENV_ID = UUID.fromString("11111111-1111-1111-1111-111111111111");
+  private static final Long ENV_ID = TestIds.id(132);
   private static final String ORIGIN = "https://studio.example.test";
   private static final String RELEASE = "3.0.0";
   private static final String HTTPS_REQUIRED =

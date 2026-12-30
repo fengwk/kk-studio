@@ -4,22 +4,21 @@ import lombok.Data;
 import org.jspecify.annotations.Nullable;
 
 import java.util.List;
-import java.util.UUID;
 
 /** Catalog Agent fields shared by create and update requests. */
 @Data
 public class AgentEditablePropertiesDTO {
   private @Nullable String description;
   private String driver;
-  private @Nullable UUID environmentId;
+  private @Nullable Long environmentId;
   private @Nullable String systemPrompt;
-  private @Nullable UUID defaultModelId;
+  private @Nullable Long defaultModelId;
   private @Nullable String variant;
   private List<String> tools = List.of();
-  private List<UUID> skillIds = List.of();
+  private List<Long> skillIds = List.of();
   private boolean useProjectSkills;
   private boolean allowDelegation;
-  private List<UUID> subagentIds = List.of();
+  private List<Long> subagentIds = List.of();
   private @Nullable String runtime;
   private @Nullable String model;
   private @Nullable String effort;

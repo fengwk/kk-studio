@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.platform.notification;
 
 import java.util.Objects;
-import java.util.UUID;
 import java.util.function.Consumer;
 
 /**
@@ -16,7 +15,7 @@ public interface NotificationInvalidationSource {
   sealed interface Event permits Event.Changed, Event.Resync {
 
     /** 指定 key 的权威事实已提交变化。 */
-    record Changed(UUID key) implements Event {
+    record Changed(Long key) implements Event {
       public Changed {
         Objects.requireNonNull(key, "key");
       }
@@ -32,5 +31,5 @@ public interface NotificationInvalidationSource {
    * @param key 资源 key；{@code null} 表示全局订阅
    * @param consumer 接收失效事件；不得阻塞
    */
-  Runnable subscribe(UUID key, Consumer<Event> consumer);
+  Runnable subscribe(Long key, Consumer<Event> consumer);
 }

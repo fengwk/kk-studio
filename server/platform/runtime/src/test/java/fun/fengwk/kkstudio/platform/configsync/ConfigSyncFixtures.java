@@ -15,6 +15,7 @@ import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderModelDiscovery;
 import fun.fengwk.kkstudio.harness.tool.HarnessCatalog;
+import fun.fengwk.kkstudio.platform.account.TestIds;
 import fun.fengwk.kkstudio.platform.catalog.ProviderService;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
@@ -87,7 +88,8 @@ final class ConfigSyncFixtures {
           EDITABLE_SUPPORT,
           mock(ProviderModelDiscovery.class),
           mock(ModelRepository.class),
-          MODEL_CONFIG_PARSER);
+          MODEL_CONFIG_PARSER,
+          TestIds.generator());
 
   /** 真实 {@code ModelService.validateImport}：纯静态校验，仓储以 mock 占位。 */
   static final ModelService MODEL_SERVICE =
@@ -96,7 +98,8 @@ final class ConfigSyncFixtures {
           mock(ProviderRepository.class),
           EDITABLE_SUPPORT,
           MODEL_CONFIG_PARSER,
-          GROUP_CONFIG_CODEC);
+          GROUP_CONFIG_CODEC,
+          TestIds.generator());
 
   /** 真实 {@code AgentService.validateImport}：纯静态校验，仓储与引用解析以 mock 占位。 */
   static final AgentService AGENT_SERVICE =
@@ -110,7 +113,8 @@ final class ConfigSyncFixtures {
           mock(SharedAssetUsageQuery.class),
           mock(EnvironmentRepository.class),
           mock(EnvironmentRegistry.class),
-          mock(ApplicationEventPublisher.class));
+          mock(ApplicationEventPublisher.class),
+          TestIds.generator());
 
   private ConfigSyncFixtures() {}
 
@@ -249,7 +253,7 @@ final class ConfigSyncFixtures {
 
   static Environment environment(String name) {
     Environment environment = new Environment();
-    environment.setId(UUID.randomUUID());
+    environment.setId(TestIds.next());
     environment.setName(name);
     environment.setNote("note-" + name);
     environment.setRegistrationTokenHash(RegistrationTokens.hash("token-" + name));
@@ -286,7 +290,7 @@ final class ConfigSyncFixtures {
         snapshot.plugins());
   }
 
-  static final UUID OWNER_USER_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
+  static final Long OWNER_USER_ID = TestIds.id(1);
 
   static PluginConfigurationRow pluginRow(String pluginId, long revision, String valuesJson) {
     return new PluginConfigurationRow(pluginId, revision, valuesJson);

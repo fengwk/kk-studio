@@ -5,6 +5,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.id.IdGenerator;
 import fun.fengwk.kkstudio.harness.api.retry.ModelHttpErrorPolicy;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderEndpoint;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
@@ -23,7 +24,6 @@ import fun.fengwk.kkstudio.platform.secret.SecretUpdate;
 
 import java.util.List;
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * User-owned Provider CRUD with normalized inputs, owner-scoped uniqueness and versioned mutations.
@@ -45,12 +45,16 @@ public class ProviderService {
   private final ModelRepository modelRepository;
   private final ModelRuntimeConfigParser modelConfigParser;
 
+  private final IdGenerator idGenerator;
+
   public ProviderService(
       ProviderRepository repository,
       AgentEditableSupport editableSupport,
       ProviderModelDiscovery modelDiscovery,
       ModelRepository modelRepository,
-      ModelRuntimeConfigParser modelConfigParser) {
+      ModelRuntimeConfigParser modelConfigParser,
+      IdGenerator idGenerator) {
+    this.idGenerator = Objects.requireNonNull(idGenerator, "idGenerator");
     this.repository = repository;
     this.editableSupport = editableSupport;
     this.modelDiscovery = modelDiscovery;
@@ -58,12 +62,12 @@ public class ProviderService {
     this.modelConfigParser = modelConfigParser;
   }
 
-  public List<ProviderDTO> listProviders(UUID ownerUserId) {
+  public List<ProviderDTO> listProviders(Long ownerUserId) {
     return repository.listAll(ownerUserId).stream().map(this::toDto).toList();
   }
 
   @Transactional
-  public ProviderDTO createProvider(UUID ownerUserId, ProviderCreateDTO createDTO) {
+  public ProviderDTO createProvider(Long ownerUserId, ProviderCreateDTO createDTO) {
     if (createDTO == null) {
       throw DomainException.validation(RESOURCE, RESOURCE + " body must not be null");
     }
@@ -73,7 +77,7 @@ public class ProviderService {
 
   /** 基于 (name, {@code updateDTO.expectedVersion}) 的原子 CAS 整体替换；凭据按 {@link SecretUpdate} 三态处理。 */
   @Transactional
-  public ProviderDTO updateProvider(UUID ownerUserId, String name, ProviderUpdateDTO updateDTO) {
+  public ProviderDTO updateProvider(Long ownerUserId, String name, ProviderUpdateDTO updateDTO) {
     if (updateDTO == null) {
       throw DomainException.validation(RESOURCE, RESOURCE + " body must not be null");
     }
@@ -93,7 +97,7 @@ public class ProviderService {
   }
 
   /** 目标为该 Provider 的单模型写入先获取同一 Provider 行锁；这里无需锁模型。 */
-  private void validateRetainedModels(UUID ownerUserId, Provider current, Mutation mutation) {
+  private void validateRetainedModels(Long ownerUserId, Provider current, Mutation mutation) {
     if (Objects.equals(current.baseUrl(), mutation.baseUrl())) {
       return;
     }
@@ -117,7 +121,7 @@ public class ProviderService {
 
   /** Owner-scoped CAS delete; reject while a model references this provider. */
   @Transactional
-  public void deleteProvider(UUID ownerUserId, String name, long expected) {
+  public void deleteProvider(Long ownerUserId, String name, long expected) {
     Provider provider = repository.getByNameForUpdate(ownerUserId, name);
     if (provider == null) {
       throw DomainException.notFound(RESOURCE);
@@ -132,7 +136,7 @@ public class ProviderService {
   }
 
   /** 用已保存的连接配置向 Provider 查询当前公布的模型 id（去重排序）。不在事务内：先读取配置，再发起有超时的上游请求。 */
-  public List<String> listRemoteModelIds(UUID ownerUserId, String name) {
+  public List<String> listRemoteModelIds(Long ownerUserId, String name) {
     Provider provider = requireProvider(ownerUserId, name);
     try {
       return modelDiscovery.listModelIds(
@@ -144,13 +148,13 @@ public class ProviderService {
     }
   }
 
-  private ProviderDTO insertProvider(UUID ownerUserId, Mutation mutation, String credential) {
+  private ProviderDTO insertProvider(Long ownerUserId, Mutation mutation, String credential) {
     String normalizedCredential = editableSupport.trimToNull(credential);
     editableSupport.validateMaxLength(
         RESOURCE, "credential", normalizedCredential, CREDENTIAL_MAX_LENGTH);
     Provider provider =
         Provider.builder()
-            .id(UUID.randomUUID())
+            .id(idGenerator.nextId())
             .ownerUserId(ownerUserId)
             .name(mutation.name())
             .description(mutation.description())
@@ -173,7 +177,7 @@ public class ProviderService {
     return toDto(repository.getById(ownerUserId, provider.id()));
   }
 
-  private ProviderDTO persistUpdate(UUID ownerUserId, Provider provider, long expected) {
+  private ProviderDTO persistUpdate(Long ownerUserId, Provider provider, long expected) {
     if (!repository.updateById(provider, expected)) {
       throw casFailure(ownerUserId, provider.name(), expected);
     }
@@ -181,7 +185,7 @@ public class ProviderService {
   }
 
   /** CAS 落空后重读：行已消失为未找到，否则为版本冲突。 */
-  private RuntimeException casFailure(UUID ownerUserId, String name, long expected) {
+  private RuntimeException casFailure(Long ownerUserId, String name, long expected) {
     Provider reread = repository.getByName(ownerUserId, name);
     if (reread == null) {
       return DomainException.notFound(RESOURCE);
@@ -189,7 +193,7 @@ public class ProviderService {
     return DomainException.versionConflict(RESOURCE, expected, reread.version());
   }
 
-  private Provider requireProvider(UUID ownerUserId, String name) {
+  private Provider requireProvider(Long ownerUserId, String name) {
     Provider provider = repository.getByName(ownerUserId, name);
     if (provider == null) {
       throw DomainException.notFound(RESOURCE);

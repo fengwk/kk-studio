@@ -18,7 +18,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.UUID;
 
 /**
  * 导入计划：在事务外完成配置依赖判定。
@@ -50,7 +49,7 @@ public final class ConfigSyncPlanner {
 
   /** 在给定快照上校验并构建可写入计划；预检查与执行复用同一套规则。 */
   public ConfigSyncPlan plan(
-      UUID ownerUserId, ConfigSyncParser.ParsedDocument document, ConfigSyncSnapshot snapshot) {
+      Long ownerUserId, ConfigSyncParser.ParsedDocument document, ConfigSyncSnapshot snapshot) {
     Objects.requireNonNull(ownerUserId, "ownerUserId");
     return plan(document, snapshot, harnessCatalog);
   }

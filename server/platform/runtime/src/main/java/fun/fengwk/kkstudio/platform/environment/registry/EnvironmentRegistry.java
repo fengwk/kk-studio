@@ -140,7 +140,7 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
       """
       select environment_id
       from environment_connection
-      where environment_id = any(:environmentIds::uuid[]) and %s
+      where environment_id = any(:environmentIds::bigint[]) and %s
       """
           .formatted(READY_ROUTE_PREDICATE);
 
@@ -542,11 +542,11 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
     if (environmentIds.isEmpty()) {
       return Set.of();
     }
-    UUID[] ids = environmentIds.stream().map(EnvironmentId::value).toArray(UUID[]::new);
+    Long[] ids = environmentIds.stream().map(EnvironmentId::value).toArray(Long[]::new);
     return jdbcClient
         .sql(FIND_READY_ENVIRONMENT_IDS_SQL)
-        .param("environmentIds", new SqlArrayValue("uuid", ids))
-        .query((rs, row) -> EnvironmentId.of(rs.getObject("environment_id", UUID.class)))
+        .param("environmentIds", new SqlArrayValue("bigint", ids))
+        .query((rs, row) -> EnvironmentId.of(rs.getObject("environment_id", Long.class)))
         .set();
   }
 

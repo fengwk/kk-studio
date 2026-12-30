@@ -9,6 +9,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.id.IdGenerator;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.platform.account.dto.StudioAccountDTO;
 import fun.fengwk.kkstudio.platform.account.dto.StudioUserDTO;
@@ -45,10 +46,14 @@ public class StudioAccountService {
   private final SecureRandom random = new SecureRandom();
   private final String dummyPasswordHash = passwords.encode("dummy-password");
 
+  private final IdGenerator idGenerator;
+
   public StudioAccountService(
       StudioAccountRepository repository,
       NotificationBus notifications,
-      ApplicationEventPublisher events) {
+      ApplicationEventPublisher events,
+      IdGenerator idGenerator) {
+    this.idGenerator = Objects.requireNonNull(idGenerator, "idGenerator");
     this.repository = repository;
     this.notifications = notifications;
     this.events = events;
@@ -110,7 +115,7 @@ public class StudioAccountService {
   }
 
   @Transactional(readOnly = true)
-  public Set<UUID> activeLoginSessionIds(UUID userId) {
+  public Set<UUID> activeLoginSessionIds(Long userId) {
     return repository.activeSessionTokenHashes(userId).stream()
         .map(StudioSessionDigest::loginSessionId)
         .collect(Collectors.toUnmodifiableSet());
@@ -120,8 +125,8 @@ public class StudioAccountService {
 
   /** Missing accounts are omitted; sessions are read only for accounts with browser grants. */
   @Transactional(readOnly = true)
-  public Map<UUID, GrantEligibility> grantEligibility(List<UUID> users, Set<UUID> browserUsers) {
-    Map<UUID, GrantEligibility> result = new HashMap<>();
+  public Map<Long, GrantEligibility> grantEligibility(List<Long> users, Set<Long> browserUsers) {
+    Map<Long, GrantEligibility> result = new HashMap<>();
     for (var row : repository.grantEligibility(users, browserUsers)) {
       var account =
           result.computeIfAbsent(
@@ -217,7 +222,7 @@ public class StudioAccountService {
               + " and cannot be the disposable test password");
     }
     repository.create(
-        UUID.randomUUID(), adminUsername, passwords.encode(password), StudioRole.ADMIN);
+        idGenerator.nextId(), adminUsername, passwords.encode(password), StudioRole.ADMIN);
   }
 
   @Transactional
@@ -230,7 +235,7 @@ public class StudioAccountService {
     }
     repository.lockAdminMutations();
     try {
-      repository.create(UUID.randomUUID(), username, passwords.encode(password), role);
+      repository.create(idGenerator.nextId(), username, passwords.encode(password), role);
     } catch (DuplicateKeyException ex) {
       throw DomainException.conflict("USERNAME_EXISTS", "Username already exists");
     }
@@ -239,7 +244,7 @@ public class StudioAccountService {
 
   @Transactional
   public StudioUserDTO update(
-      UUID id,
+      Long id,
       @Nullable String username,
       @Nullable StudioRole role,
       @Nullable String password,

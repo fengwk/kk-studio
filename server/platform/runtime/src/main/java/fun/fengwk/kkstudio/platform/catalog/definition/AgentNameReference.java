@@ -4,7 +4,9 @@ import tools.jackson.databind.JsonNode;
 
 import java.util.Map;
 
-/** Portable names are resolved only at the import boundary; persisted references use UUIDs. */
+/**
+ * Portable names are resolved only at the import boundary; persisted references use numeric IDs.
+ */
 public record AgentNameReference(String name, String environment) {
   public AgentNameReference {
     if (name == null

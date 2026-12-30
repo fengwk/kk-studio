@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.platform.catalog.skill.dto;
 import org.jspecify.annotations.Nullable;
 
 import java.util.List;
-import java.util.UUID;
 
 /**
  * 预览中的一个技能。
@@ -12,7 +11,7 @@ import java.util.UUID;
  * @param agents 正在使用它的 Agent；取消选择或上游移除时会从这些 Agent 中去掉
  */
 public record SkillPreviewDTO(
-    @Nullable UUID skillId,
+    @Nullable Long skillId,
     String path,
     String name,
     String description,

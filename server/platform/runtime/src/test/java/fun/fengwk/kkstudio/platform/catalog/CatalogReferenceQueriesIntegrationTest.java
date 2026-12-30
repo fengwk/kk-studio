@@ -9,20 +9,20 @@ import org.postgresql.Driver;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.SimpleDriverDataSource;
 
+import fun.fengwk.kkstudio.platform.account.TestIds;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport;
 
 import java.sql.Connection;
 import java.sql.SQLException;
-import java.util.UUID;
 
 /** Owner-scoped catalog reference queries against the current V1 schema. */
 class CatalogReferenceQueriesIntegrationTest {
 
   private JdbcClient fixture;
-  private UUID ownerId;
-  private UUID providerId;
-  private UUID modelId;
+  private Long ownerId;
+  private Long providerId;
+  private Long modelId;
 
   @BeforeEach
   void setUp() throws SQLException {
@@ -37,9 +37,9 @@ class CatalogReferenceQueriesIntegrationTest {
             PostgresSchemaSupport.POSTGRES.getUsername(),
             PostgresSchemaSupport.POSTGRES.getPassword());
     fixture = JdbcClient.create(dataSource);
-    ownerId = UUID.randomUUID();
-    providerId = UUID.randomUUID();
-    modelId = UUID.randomUUID();
+    ownerId = TestIds.next();
+    providerId = TestIds.next();
+    modelId = TestIds.next();
     fixture
         .sql(
             "insert into studio_user (id, username, password_hash, role) values (:id, :username, 'test', 'USER')")
@@ -50,9 +50,9 @@ class CatalogReferenceQueriesIntegrationTest {
 
   @Test
   void existenceChecksAreScopedToTheModelOwnerAndNormalizedReferences() {
-    UUID unusedProviderId = UUID.randomUUID();
-    UUID groupId = UUID.randomUUID();
-    UUID agentId = UUID.randomUUID();
+    Long unusedProviderId = TestIds.next();
+    Long groupId = TestIds.next();
+    Long agentId = TestIds.next();
     insertProvider(providerId, "provider");
     insertProvider(unusedProviderId, "unused-provider");
     insertModel(modelId, "member", "MODEL", providerId, "wire-member", "{}", null);
@@ -78,16 +78,16 @@ class CatalogReferenceQueriesIntegrationTest {
             .anyMatch(model -> model.id().equals(modelId)));
     assertTrue(models.listByProvider(ownerId, unusedProviderId).isEmpty());
     assertTrue(models.hasGroupsReferencing(ownerId, modelId));
-    assertFalse(models.hasGroupsReferencing(ownerId, UUID.randomUUID()));
+    assertFalse(models.hasGroupsReferencing(ownerId, TestIds.next()));
     assertTrue(models.hasVariantReferences(ownerId, modelId, "fast"));
     assertTrue(models.hasVariantReferences(ownerId, modelId, "default"));
     assertFalse(models.hasVariantReferences(ownerId, modelId, "missing"));
     assertTrue(models.hasAgents(ownerId, modelId));
-    assertFalse(models.hasAgents(ownerId, UUID.randomUUID()));
-    assertTrue(models.listByProvider(UUID.randomUUID(), providerId).isEmpty());
+    assertFalse(models.hasAgents(ownerId, TestIds.next()));
+    assertTrue(models.listByProvider(TestIds.next(), providerId).isEmpty());
   }
 
-  private void insertProvider(UUID id, String name) {
+  private void insertProvider(Long id, String name) {
     fixture
         .sql(
             "insert into provider (id, owner_user_id, name, kind) values (:id, :owner, :name, 'openai')")
@@ -98,10 +98,10 @@ class CatalogReferenceQueriesIntegrationTest {
   }
 
   private void insertModel(
-      UUID id,
+      Long id,
       String name,
       String kind,
-      UUID provider,
+      Long provider,
       String modelId,
       String config,
       String groupConfig) {
