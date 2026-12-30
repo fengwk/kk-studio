@@ -301,6 +301,48 @@ test('sync throw and async rejection in scheduled callbacks fail execution clean
     `expected callback_failed ended frame, got ${JSON.stringify(harness2.frames())}`);
 });
 
+for (const response of [{ kind: 'accepted' }, { kind: 'rejected', code: 'runtime_exited', reason: 'app-server exited' }]) {
+  test(`pending stop_job allows ended but delays disposal until ${response.kind} result`, { timeout: 5000 }, async () => {
+    const requested = Promise.withResolvers(), reply = Promise.withResolvers();
+    const calls = [];
+    const session = makeStubSession({ stopTask(id) {
+      calls.push(id);
+      requested.resolve();
+      return reply.promise;
+    } });
+    const harness = await runServeInProcess(async () => session);
+    const send = command => harness.input.write(`${JSON.stringify(command)}\n`);
+    const emit = fields => session.emitEvent({ sessionId: session.id, ...fields });
+    const results = () => harness.frames().filter(f => f.type === 'result' && f.id === 2);
+    try {
+      send({ type: 'start', id: 1, streamEpoch: 'interrupt', plan: { runId: '1', runtime: 'codex', input: 'hi' } });
+      await session.ready;
+      emit({ kind: 'task_started', taskId: '3', taskType: 'agent', background: true });
+      send({ type: 'stop_job', id: 2, jobId: '3' });
+      await requested.promise;
+      emit({ kind: 'task_ended', taskId: '3', status: 'cancelled' });
+      emit({ kind: 'turn_ended', outcome: { kind: 'completed' } });
+      // Let run() enter its finally block while the native RPC is still silent.
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(harness.frames().at(-1).type, 'ended');
+      assert.deepEqual(results(), []);
+      assert.equal(session.disposed, 0);
+      reply.resolve(response);
+      await harness.waitDone;
+      assert.deepEqual(calls, ['3']);
+      assert.deepEqual(results().map(f => f.outcome), [response]);
+      assert.deepEqual(harness.frames().filter(f => f.type === 'ended').map(f => f.outcome.kind), ['completed']);
+      assert.deepEqual(harness.frames().filter(f => f.type === 'job').map(f => f.job.status), ['RUNNING', 'CANCELLED']);
+      assert.equal(session.disposed, 1);
+      assert.equal(harness.exitCode, 0);
+    } finally {
+      reply.resolve(response);
+      harness.input.destroy();
+      harness.output.destroy();
+    }
+  });
+}
+
 test('async rejection in control result handling fails execution cleanly and disposes session', { timeout: 5000 }, async () => {
   const session = makeStubSession({
     steer: async () => ({ kind: 'accepted' }),
