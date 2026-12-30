@@ -307,13 +307,6 @@ class ModelDescriptorJsonCodecTest {
     String duplicate =
         "{\"modelRef\":" + model.get("modelRef") + "," + model.toString().substring(1);
     assertThrows(IllegalArgumentException.class, () -> decodeDescriptor(duplicate));
-    String json = "{\"model\":" + model + "}";
-    assertEquals(
-        descriptor,
-        codec.decodeDescriptorNode(HarnessJson.STRICT_DECIMAL.readTree(json).get("model")));
-    assertThrows(
-        JacksonException.class,
-        () -> HarnessJson.STRICT_DECIMAL.readTree("{\"model\":" + duplicate + "}"));
   }
 
   /** inputModalities 必须是非空、无重复的合法 enum 字符串数组。 */

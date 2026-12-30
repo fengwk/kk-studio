@@ -290,10 +290,7 @@ public final class ModelRuntimeConfigParser {
       throw invalid(
           path + ".reasoningEffort must be null when config.abilities.reasoning is false");
     }
-    validateReasoningEffort(variant.getReasoningEffort(), path);
-    if (variant.getReasoningEffort() != null) {
-      variant.setReasoningEffort(variant.getReasoningEffort().trim());
-    }
+    variant.setReasoningEffort(normalizeReasoningEffort(variant.getReasoningEffort(), path));
     String json = variant.getProtocolOptionsJson();
     ProviderProtocolOptions parsed = toProtocolOptions(json, path);
     variant.setProtocolOptionsJson(parsed.isEmpty() ? "{}" : json.trim());
@@ -312,14 +309,14 @@ public final class ModelRuntimeConfigParser {
     }
   }
 
-  private static void validateReasoningEffort(String reasoningEffort, String path) {
+  private static String normalizeReasoningEffort(String reasoningEffort, String path) {
     if (reasoningEffort == null) {
-      return;
+      return null;
     }
-    if (reasoningEffort.isBlank()) {
+    String trimmed = reasoningEffort.strip();
+    if (trimmed.isEmpty()) {
       throw invalid(path + ".reasoningEffort must not be blank");
     }
-    String trimmed = reasoningEffort.trim();
     if (trimmed.length() > ModelVariant.MAX_REASONING_EFFORT_LENGTH) {
       throw invalid(
           path
@@ -327,6 +324,7 @@ public final class ModelRuntimeConfigParser {
               + ModelVariant.MAX_REASONING_EFFORT_LENGTH
               + " characters");
     }
+    return trimmed;
   }
 
   /** 内容解析与规范化唯一委派给 {@link ProviderProtocolOptions}；这里只映射 config 路径语义。 */

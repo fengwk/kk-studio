@@ -303,6 +303,38 @@ class ModelRuntimeConfigParserTest {
     assertTrue(parsed.variants().get(0).reasoningOff());
   }
 
+  @Test
+  void stripsUnicodeWhitespaceBeforeCheckingReasoningEffortLength() {
+    String effort = "xH".repeat(32);
+    String config =
+        validConfig()
+            .replace(
+                "\"reasoningEffort\":\"high\"",
+                "\"reasoningEffort\":\"\u3000" + effort + "\u3000\"");
+    ModelConfigDTO decoded = parser.decode(config);
+    assertEquals(effort, decoded.getVariants().getFirst().getReasoningEffort());
+    assertEquals(effort, parse(parser.encode(decoded)).variants().getFirst().reasoningEffort());
+  }
+
+  @Test
+  void normalizesUnicodeBoundariesWithoutChangingOffCase() {
+    for (String effort : List.of("off", "OFF")) {
+      String config =
+          validConfig()
+              .replace(
+                  "\"reasoningEffort\":\"high\"",
+                  "\"reasoningEffort\":\"\u3000" + effort + "\u3000\"");
+      ModelConfigDTO decoded = parser.decode(config);
+      assertEquals(effort, decoded.getVariants().getFirst().getReasoningEffort());
+      var variant = parse(parser.encode(decoded)).variants().getFirst();
+      assertEquals(effort, variant.reasoningEffort());
+      assertEquals("off".equals(effort), variant.reasoningOff());
+    }
+    assertInvalid(
+        validConfig().replace("\"reasoningEffort\":\"high\"", "\"reasoningEffort\":\"\u3000\""),
+        "reasoningEffort must not be blank");
+  }
+
   /** 厂商自定义 reasoningEffort（如 MAX, xHigh）被正常解析、只去除首尾空白并原样保留大小写，在 round-trip 中保持不变。 */
   @Test
   void acceptsAndRoundTripsCustomReasoningEffort() {

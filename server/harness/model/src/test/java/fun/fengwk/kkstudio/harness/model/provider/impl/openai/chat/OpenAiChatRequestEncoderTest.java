@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
@@ -428,10 +429,30 @@ class OpenAiChatRequestEncoderTest {
     }
   }
 
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "data:audio/mpeg;base64,AAA=",
+        "data:audio/mpeg;layer=3;base64,AAA=",
+        "DATA:audio/mpeg;base64,AAA=",
+        "data:audio/mpeg;BASE64,AAA="
+      })
+  void acceptsMpegParametersAndCaseInsensitiveDataUri(String source) {
+    ProviderRequest request = audioRequest("audio/mpeg", source);
+    JsonNode root = MAPPER.readTree(encoder.encode(request, descriptor).bodyUtf8Bytes());
+    JsonNode audio = root.path("messages").get(1).path("content").get(0).path("input_audio");
+    assertEquals("AAA=", audio.path("data").asString(""));
+    assertEquals("mp3", audio.path("format").asString(""));
+  }
+
   private ProviderRequest audioRequest(String source) {
+    return audioRequest("audio/wav", source);
+  }
+
+  private ProviderRequest audioRequest(String mediaType, String source) {
     ProviderMessage message =
         new ProviderMessage(
-            ProviderMessageRole.USER, List.of(new ProviderAudioBlock("audio/wav", source)));
+            ProviderMessageRole.USER, List.of(new ProviderAudioBlock(mediaType, source)));
     return new ProviderRequest(
         modelDesc,
         defaultVariant,

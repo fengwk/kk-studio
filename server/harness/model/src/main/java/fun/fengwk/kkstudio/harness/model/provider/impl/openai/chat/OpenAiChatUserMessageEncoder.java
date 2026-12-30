@@ -16,11 +16,15 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderVideoBlock;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderMediaValidator;
 
 import java.util.Locale;
+import java.util.regex.Pattern;
 
 /** 把 USER 消息编码为 OpenAI Chat 的 wire 形态：纯文本用字符串，其余块用 parts 数组。 */
 final class OpenAiChatUserMessageEncoder {
 
   private static final JsonNodeFactory NODES = JsonNodeFactory.instance;
+
+  private static final Pattern AUDIO_DATA_HEADER =
+      Pattern.compile("data:([^;,]+)(?:;[^;,=]+=[^;,]+)*+;base64,", Pattern.CASE_INSENSITIVE);
 
   private OpenAiChatUserMessageEncoder() {}
 
@@ -93,23 +97,21 @@ final class OpenAiChatUserMessageEncoder {
           ProviderErrorKind.INVALID_REQUEST,
           "OpenAI chat audio requires base64 data; downloading or fabricating from URL is not supported");
     }
-    String data;
-    String format;
-    if (source.startsWith("data:")) {
-      var uri = ProviderMediaValidator.parseBase64DataUri(source);
-      if (uri == null) {
+    String data = source;
+    String mediaType = block.mediaType();
+    if (source.regionMatches(true, 0, "data:", 0, 5)) {
+      var header = AUDIO_DATA_HEADER.matcher(source);
+      if (!header.lookingAt()) {
         throw new ProviderException(
             ProviderErrorKind.INVALID_REQUEST, "invalid data URI for audio");
       }
-      data = uri.payload();
-      format = extractAudioFormat(uri.mediaType());
-    } else {
-      if (!ProviderMediaValidator.isNonEmptyBase64(source)) {
-        throw new ProviderException(ProviderErrorKind.INVALID_REQUEST, "invalid base64 audio");
-      }
-      data = source;
-      format = extractAudioFormat(block.mediaType());
+      data = source.substring(header.end());
+      mediaType = header.group(1);
     }
+    if (!ProviderMediaValidator.isNonEmptyBase64(data)) {
+      throw new ProviderException(ProviderErrorKind.INVALID_REQUEST, "invalid base64 audio");
+    }
+    String format = extractAudioFormat(mediaType);
     ObjectNode audioPart = NODES.objectNode();
     audioPart.put("type", "input_audio");
     ObjectNode inputAudio = audioPart.putObject("input_audio");
