@@ -38,6 +38,7 @@ import fun.fengwk.kkstudio.harness.api.join.RunningToolCall;
 import fun.fengwk.kkstudio.harness.api.join.SubagentTaskReceipt;
 import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRequest;
 import fun.fengwk.kkstudio.harness.api.join.SubagentTaskStart;
+import fun.fengwk.kkstudio.harness.api.session.Names;
 import fun.fengwk.kkstudio.harness.api.session.Session;
 import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
 import fun.fengwk.kkstudio.harness.api.thread.SetThreadYoloCommand;
@@ -631,6 +632,41 @@ public final class HarnessRuntime implements JobOperations {
           Session updated = session.rename(command.name());
           tx.sessions().update(updated);
           return updated;
+        });
+  }
+
+  /** Serialize sibling name checks with branch creation, then CAS the locked public root. */
+  public boolean renameBranch(Long sessionId, Long threadId, String name, String expectedName) {
+    if (expectedName == null || expectedName.isBlank()) {
+      throw DomainException.validation("expectedName", "Original name is required");
+    }
+    String normalized;
+    try {
+      normalized = Names.normalize(name == null ? "" : name);
+    } catch (IllegalArgumentException invalid) {
+      throw DomainException.validation("name", invalid.getMessage());
+    }
+    return store.transaction(
+        tx -> {
+          tx.threads().lockTree(threadId);
+          tx.sessions()
+              .lockForUpdate(sessionId)
+              .orElseThrow(() -> DomainException.notFound("thread"));
+          var root =
+              tx.threads()
+                  .lock(threadId)
+                  .filter(t -> t.kind() == ThreadKind.USER && sessionId.equals(t.sessionId()))
+                  .orElseThrow(() -> DomainException.notFound("thread"));
+          if (!root.name().equals(expectedName)) {
+            throw DomainException.conflict(
+                HarnessConflictReason.STALE_VERSION.name(), "branch name changed");
+          }
+          if (root.name().equals(normalized)) {
+            return false;
+          }
+          NewExecutionRoots.requireAvailableName(tx, sessionId, normalized);
+          tx.threads().renameBranch(threadId, normalized);
+          return true;
         });
   }
 

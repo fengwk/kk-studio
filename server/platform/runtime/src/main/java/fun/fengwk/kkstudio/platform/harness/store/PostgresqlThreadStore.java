@@ -208,6 +208,28 @@ final class PostgresqlThreadStore implements ThreadStore {
   }
 
   @Override
+  public void renameBranch(Long threadId, String name) {
+    tx.checkOpen();
+    tx.requireLocked(LockKey.thread(threadId));
+    var stored = find(threadId).orElseThrow();
+    tx.requireLocked(LockKey.session(stored.sessionId()));
+    var next = stored.renameBranch(name, tx.now());
+    if (next == stored) {
+      return;
+    }
+    int updated =
+        tx.updateJdbc(
+            "update harness_thread set name = ?, version = ?, updated_at = ? where id = ?",
+            next.name(),
+            next.version(),
+            PostgresqlHarnessRows.timestamp(next.updatedAt()),
+            threadId);
+    tx.requireSingleUpdate(updated, "thread", threadId);
+    tx.notifyThreadSnapshotChanged(threadId);
+    tx.notifyExecutionTree(threadId);
+  }
+
+  @Override
   public void update(ThreadState thread) {
     tx.checkOpen();
     Objects.requireNonNull(thread, "thread");

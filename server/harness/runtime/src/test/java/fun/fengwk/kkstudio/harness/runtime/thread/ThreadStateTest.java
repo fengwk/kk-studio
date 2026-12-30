@@ -299,6 +299,9 @@ class ThreadStateTest {
     assertEquals(id(42), initialViaConstructor.headEntryId());
     assertNull(initialViaConstructor.creationRequestHash());
     assertEquals("child-branch", initialViaConstructor.name());
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> initialViaConstructor.renameBranch("renamed", initialViaConstructor.updatedAt()));
     assertEquals(id(7), initialViaConstructor.rootThreadId());
     assertEquals(ThreadExecutionControl.RUNNABLE, initialViaConstructor.executionControl());
     assertEquals(1L, initialViaConstructor.nextCommandSequence());

@@ -77,6 +77,15 @@ final class ExecutionTransactions {
           authorized, () -> result.apply(directory.createGroup(actor, space, command).id()));
     }
 
+    <T> Optional<T> renameBranch(ChatSpaceDirectory.Rename command, Function<Long, T> result) {
+      return write(
+          authorized,
+          () -> {
+            sessions.renameBranch(actor, space, command);
+            return result.apply(command.id());
+          });
+    }
+
     <T> Optional<T> rename(
         boolean group, ChatSpaceDirectory.Rename command, Function<Long, T> result) {
       return write(

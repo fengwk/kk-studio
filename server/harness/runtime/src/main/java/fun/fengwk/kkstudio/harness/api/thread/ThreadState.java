@@ -112,6 +112,34 @@ public record ThreadState(
     updatedAt = Objects.requireNonNull(updatedAt, "updatedAt");
   }
 
+  /** Only this explicit transition may change a public branch name. */
+  public ThreadState renameBranch(String value, Instant now) {
+    if (kind != ThreadKind.USER || parentThreadId != null) {
+      throw new IllegalArgumentException("only a public branch can be renamed");
+    }
+    String normalized = Names.normalize(value);
+    if (name.equals(normalized)) {
+      return this;
+    }
+    return new ThreadState(
+        id,
+        sessionId,
+        parentThreadId,
+        headEntryId,
+        creationRequestHash,
+        normalized,
+        rootThreadId,
+        yoloEnabledBy,
+        kind,
+        maxOutputTokens,
+        executionControl,
+        inputThroughSequence,
+        nextCommandSequence,
+        Math.addExact(version, 1L),
+        createdAt,
+        now.isBefore(updatedAt) ? updatedAt : now);
+  }
+
   /** 只有压缩子 Thread 禁止自动压缩。 */
   public boolean allowsAutoCompaction() {
     return kind != ThreadKind.COMPACTION;
