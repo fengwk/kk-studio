@@ -3,8 +3,6 @@ package fun.fengwk.kkstudio.chatspace.http;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
-import org.springframework.transaction.annotation.Isolation;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -20,6 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import fun.fengwk.kkstudio.chatspace.ChatSpaceDirectory;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceInput;
+import fun.fengwk.kkstudio.chatspace.ChatSpaceResourceProjection;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceSessionCreation;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceSessions;
@@ -43,19 +42,13 @@ import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreatedDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionPatchDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionPositionDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO;
-import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
-import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
-import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessTurnReceiptDTO;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceDirectoryInputs;
 
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
-import java.util.stream.Collectors;
 
 @RestController
 @RequestMapping("/api/chat-spaces")
@@ -65,9 +58,7 @@ public class ChatSpaceController {
   private final ChatSpaceService spaces;
   private final ChatSpaceDirectory directory;
   private final ChatSpaceShares shares;
-  private final SpaceDirectoryInputs directoryInputs;
-  private final EnvironmentService environmentService;
-  private final AgentService agentService;
+  private final ChatSpaceResourceProjection resources;
   private final ChatSpaceSessions sessions;
   private final ChatSpaceSessionCreation sessionCreation;
   private final ChatSpaceTreeProjection treeProjection;
@@ -76,18 +67,14 @@ public class ChatSpaceController {
       ChatSpaceService spaces,
       ChatSpaceDirectory directory,
       ChatSpaceShares shares,
-      SpaceDirectoryInputs directoryInputs,
-      EnvironmentService environmentService,
-      AgentService agentService,
+      ChatSpaceResourceProjection resources,
       ChatSpaceSessions sessions,
       ChatSpaceSessionCreation sessionCreation,
       ChatSpaceTreeProjection treeProjection) {
     this.spaces = spaces;
     this.directory = directory;
     this.shares = shares;
-    this.directoryInputs = directoryInputs;
-    this.environmentService = environmentService;
-    this.agentService = agentService;
+    this.resources = resources;
     this.sessions = sessions;
     this.sessionCreation = sessionCreation;
     this.treeProjection = treeProjection;
@@ -128,22 +115,8 @@ public class ChatSpaceController {
   }
 
   @GetMapping("/{spaceId}/members")
-  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public List<ChatSpaceMemberDTO> members(StudioPrincipal actor, @PathVariable Long spaceId) {
-    var members = spaces.members(actor.userId(), spaceId);
-    Map<Long, String> usernames =
-        directoryInputs
-            .usersByIds(members.stream().map(ChatSpaceService.Member::userId).toList())
-            .stream()
-            .collect(
-                Collectors.toMap(
-                    SpaceDirectoryInputs.User::id, SpaceDirectoryInputs.User::username));
-    return members.stream()
-        .map(
-            member ->
-                new ChatSpaceMemberDTO(
-                    member.userId(), member.role(), usernames.get(member.userId())))
-        .toList();
+    return resources.members(actor.userId(), spaceId);
   }
 
   @PutMapping("/{spaceId}/members/{userId}")
@@ -169,58 +142,20 @@ public class ChatSpaceController {
   }
 
   @GetMapping("/{spaceId}/user-directory")
-  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public List<SpaceDirectoryInputs.User> userDirectory(
       StudioPrincipal actor, @PathVariable Long spaceId) {
-    spaces.requireMember(actor.userId(), spaceId);
-    return directoryInputs.enabledUsers();
+    return resources.userDirectory(actor.userId(), spaceId);
   }
 
   @GetMapping("/{spaceId}/environments")
-  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public List<ChatSpaceEnvironmentDTO> environments(
       StudioPrincipal actor, @PathVariable Long spaceId) {
-    List<Long> shared = shares.sharedEnvironments(actor.userId(), spaceId);
-    var sharedIds = Set.copyOf(shared);
-    return directoryInputs.environments(actor.userId(), shared).stream()
-        .map(
-            environment -> {
-              var summary =
-                  environmentService.connectionSummary(EnvironmentId.of(environment.id()));
-              var status = summary.status();
-              return new ChatSpaceEnvironmentDTO(
-                  environment.id(),
-                  environment.name(),
-                  environment.ownerId(),
-                  sharedIds.contains(environment.id()),
-                  status.status(),
-                  status.statusExpiresAt(),
-                  summary.capabilities());
-            })
-        .toList();
+    return resources.environments(actor.userId(), spaceId);
   }
 
   @GetMapping("/{spaceId}/agents")
-  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public List<ChatSpaceAgentDTO> agents(StudioPrincipal actor, @PathVariable Long spaceId) {
-    List<Long> shared = shares.sharedAgents(actor.userId(), spaceId);
-    Set<Long> sharedIds = Set.copyOf(shared);
-    var candidates = directoryInputs.agentCandidates(actor.userId(), shared);
-    return agentService.sharedProjections(candidates).stream()
-        .map(
-            agent ->
-                new ChatSpaceAgentDTO(
-                    agent.id(),
-                    agent.ownerId(),
-                    sharedIds.contains(agent.id()),
-                    agent.name(),
-                    agent.description(),
-                    agent.driver(),
-                    agent.runtime(),
-                    agent.environmentId(),
-                    agent.environmentName(),
-                    agent.environmentReady()))
-        .toList();
+    return resources.agents(actor.userId(), spaceId);
   }
 
   @PutMapping("/{spaceId}/environments/{id}")

@@ -22,6 +22,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.chatspace.ChatSpaceDirectory;
+import fun.fengwk.kkstudio.chatspace.ChatSpaceResourceProjection;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceSessionCreation;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceSessions;
@@ -99,9 +100,8 @@ class ChatSpaceControllerTest {
             spaces,
             directory,
             shares,
-            directoryInputs,
-            environmentService,
-            agentService,
+            new ChatSpaceResourceProjection(
+                spaces, shares, directoryInputs, environmentService, agentService),
             sessions,
             sessionCreation,
             treeProjection);
