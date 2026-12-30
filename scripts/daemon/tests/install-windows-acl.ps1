@@ -129,8 +129,8 @@ New-Item -ItemType Directory -Path (Join-Path $source 'nested') -Force | Out-Nul
 [IO.File]::WriteAllText((Join-Path $source 'nested\program.bin'), 'synthetic program')
 [IO.File]::WriteAllBytes((Join-Path $source 'nested\empty'), [byte[]]@())
 $tar = (Get-Command 'tar.exe' -CommandType Application | Select-Object -First 1).Source
-$archive = Invoke-NativeProcess -Executable $tar -Arguments @('-czf', 'fixture.tar.gz', '-C', 'source', 'kk-cli.exe', 'nested') -WorkingDirectory $Sandbox
-if ($archive.ExitCode -ne 0) { throw $archive.Stderr }
+$tarResult = Invoke-NativeProcess -Executable $tar -Arguments @('-czf', 'fixture.tar.gz', '-C', 'source', 'kk-cli.exe', 'nested') -WorkingDirectory $Sandbox
+if ($tarResult.ExitCode -ne 0) { throw $tarResult.Stderr }
 $script:DownloadedArchive = Join-Path $Sandbox 'fixture.tar.gz'
 Publish-Program -StagedLib (Stage-WorkProgram)
 Assert-BoundedManagedProgram -Path $script:InstalledLib
