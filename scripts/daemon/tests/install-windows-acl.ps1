@@ -1,4 +1,10 @@
-param([string] $Installer, [string] $Sandbox, [switch] $RecoveryHostOnly)
+param(
+    [string] $Installer,
+    [string] $Sandbox,
+    [switch] $RecoveryHostOnly,
+    [string] $Archive,
+    [string] $ExpectedVersion
+)
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -9,7 +15,15 @@ $recoveryHost = Get-RecoveryPowerShell
 if ((Split-Path -Leaf $recoveryHost) -ne 'powershell.exe' -or -not (Test-Path -LiteralPath $recoveryHost -PathType Leaf)) {
     throw 'Recovery must resolve to the installed Windows PowerShell executable'
 }
-if ($RecoveryHostOnly) { return }
+if ($RecoveryHostOnly) {
+    if ($PSVersionTable.PSVersion.Major -ne 7) { throw 'Run the recovery probe under PowerShell 7' }
+    $recoveryVersion = & $recoveryHost -NoProfile -NonInteractive -Command '$PSVersionTable.PSVersion.ToString(2)'
+    if ($LASTEXITCODE -ne 0 -or $recoveryVersion -cne '5.1') {
+        throw 'Recovery host must run Windows PowerShell 5.1'
+    }
+    Write-Output 'Windows PowerShell 5.1 recovery host resolved from PowerShell 7'
+    return
+}
 
 function Assert-Rejected([scriptblock] $Check, [string] $Description) {
     try { & $Check } catch [System.InvalidOperationException] { return }
@@ -23,10 +37,74 @@ New-PrivateDirectory -Path $card
 $script:EnvironmentRoot = $card
 $script:WorkDirectory = Join-Path $card '.work'
 $script:InstalledLib = Join-Path $card 'lib'
+$script:InstalledDaemon = Join-Path $script:InstalledLib 'kk-cli.exe'
 $script:UpgradePath = Join-Path $card 'upgrade'
 $script:TargetSelector = '11111111-2222-4333-8444-555555555555.1'
 $script:TargetVersion = 'fixture-new'
 $script:OperationId = [Guid]::NewGuid().ToString('D')
+
+# The program transaction is real, but must never touch the scheduler.
+function Register-UpgradeRecoveryTask { }
+function Set-DaemonTaskEnabled([bool] $Enabled) { }
+
+function Write-SandboxMetadata {
+    $metadata = Join-Path $Sandbox 'metadata.json'
+    [IO.File]::WriteAllText($metadata, '{"deploymentId":"11111111-2222-4333-8444-555555555555","environmentId":"1","studioOrigin":"https://studio.example","studioPublicKey":"synthetic"}')
+    Copy-PrivateFile -Source $metadata -Destination (Join-Path $card 'daemon.json')
+}
+
+function Assert-PublishedArchive([string] $Phase) {
+    Assert-PrivateDirectory -Path $script:InstalledLib
+    $null = Assert-PrivateFile -Path $script:InstalledDaemon -ExpectedOwnerSid $script:CurrentSid -ProgramChild
+    # Windows execution uses the published file's ACL, not POSIX executable bits.
+    if ((Get-InstalledVersion) -cne $ExpectedVersion) { throw "Wrong published version after $Phase" }
+}
+
+function Assert-ArchiveUpgrade([string] $State, [string] $OldVersion, [string] $OldProgram) {
+    $journal = Join-Path $script:UpgradePath 'transaction.json'
+    $null = Assert-PrivateFile -Path $journal -ExpectedOwnerSid $script:CurrentSid
+    $record = Get-Content -LiteralPath $journal -Raw | ConvertFrom-Json
+    if ($record.state -cne $State -or $record.version -cne $ExpectedVersion -or
+        $record.oldVersion -cne $OldVersion -or $record.operationId -cne $script:OperationId) {
+        throw "Unexpected archive upgrade journal at $State"
+    }
+    $snapshot = Join-Path $script:UpgradePath 'previous-lib'
+    Assert-BoundedManagedProgram -Path $snapshot
+    if ([IO.File]::ReadAllText((Join-Path $snapshot 'kk-cli.exe')) -cne $OldProgram) {
+        throw "Previous program snapshot changed at $State"
+    }
+}
+
+if ($Archive) {
+    $script:PhaseCode = 'archive-install'
+    Assert-Version -Value $ExpectedVersion
+    $script:DownloadedArchive = $Archive
+    Publish-Program -StagedLib (Stage-WorkProgram)
+    Assert-PublishedArchive 'install'
+    Write-Output "Windows installer published staged archive version $ExpectedVersion"
+
+    # Keep only one expanded release tree on disk and do not snapshot the large runtime.
+    Remove-Item -LiteralPath $script:InstalledLib -Recurse -Force
+    New-PrivateDirectory -Path $script:InstalledLib
+    $oldVersion = 'fixture-old'
+    $oldProgram = 'synthetic previous program'
+    [IO.File]::WriteAllText($script:InstalledDaemon, $oldProgram)
+    Write-SandboxMetadata
+
+    $script:PhaseCode = 'archive-upgrade'
+    $staged = Stage-WorkProgram
+    & {
+        # Only report a version for the synthetic old program; never execute it.
+        function Get-InstalledVersion { return $oldVersion }
+        Prepare-UpgradeTransaction -StagedLib $staged
+    }
+    Assert-ArchiveUpgrade 'prepared' $oldVersion $oldProgram
+    Publish-Program -StagedLib (Join-Path $script:UpgradePath 'candidate-lib') -Update
+    Assert-PublishedArchive 'update'
+    Assert-ArchiveUpgrade 'published' $oldVersion $oldProgram
+    Write-Output "Windows installer upgrade published staged archive version $ExpectedVersion"
+    return
+}
 
 # Existing Go-created directories have a non-propagating owner grant. Accept that form,
 # but not an owner grant with only Modify rights, even though it allows writes.
@@ -57,15 +135,11 @@ $script:DownloadedArchive = Join-Path $Sandbox 'fixture.tar.gz'
 Publish-Program -StagedLib (Stage-WorkProgram)
 Assert-BoundedManagedProgram -Path $script:InstalledLib
 
-$metadata = Join-Path $source 'daemon.json'
-[IO.File]::WriteAllText($metadata, '{"deploymentId":"11111111-2222-4333-8444-555555555555","environmentId":"1","studioOrigin":"https://studio.example","studioPublicKey":"synthetic"}')
-Copy-PrivateFile -Source $metadata -Destination (Join-Path $card 'daemon.json')
+Write-SandboxMetadata
 
 # Only the scheduler and the synthetic executable's version are stubbed. Snapshot, flush,
 # journal transitions and directory publication all use the production functions on NTFS.
 function Get-InstalledVersion { return 'fixture-old' }
-function Register-UpgradeRecoveryTask { }
-function Set-DaemonTaskEnabled([bool] $Enabled) { }
 
 $staged = Stage-WorkProgram
 $stagedProgram = Join-Path $staged 'nested\program.bin'
