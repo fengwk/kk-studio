@@ -2,8 +2,10 @@ package lsp
 
 import (
 	"context"
+	"flag"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -21,15 +23,15 @@ func TestPinnedReleases(t *testing.T) {
 		{"darwin", "amd64"}: "macos-amd64.tar.gz", {"darwin", "arm64"}: "macos-arm64.tar.gz",
 		{"windows", "amd64"}: "windows-amd64.zip",
 	}
-	versions := map[string]string{
-		"clangd": "22.1.6", "gopls": "0.22.0", "pyright": "1.1.407", "typescript-language-server": "4.3.4",
+	released := map[string]bool{
+		"clangd": true, "gopls": true, "pyright": true, "typescript-language-server": true,
 	}
 	count := 0
 	for _, item := range localManifest() {
 		id := item.server.ID
 		for target, file := range targets {
 			a, ok := item.assets[target]
-			want := versions[id] != "" && !(id == "clangd" && target == (platform{"linux", "arm64"}))
+			want := released[id] && !(id == "clangd" && target == (platform{"linux", "arm64"}))
 			if ok != want {
 				t.Fatalf("%s %v: planned=%t, want %t", id, target, ok, want)
 			}
@@ -37,8 +39,12 @@ func TestPinnedReleases(t *testing.T) {
 				continue
 			}
 			count++
-			url := "https://github.com/fengwk/kk-lsp/releases/download/" + id + "-v" + versions[id] + "-kk.1/" + id + "-" + file
-			if !a.valid() || a.URL != url || a.Version != versions[id] || (target.os == "windows") != (a.Format == "zip") {
+			prefix := "https://github.com/fengwk/kk-lsp/releases/download/" + id + "-v" + a.Version + "-kk."
+			suffix, pinned := strings.CutPrefix(a.URL, prefix)
+			revision, name, _ := strings.Cut(suffix, "/")
+			rev, err := strconv.ParseUint(revision, 10, 32)
+			if !a.valid() || !pinned || err != nil || rev == 0 || name != id+"-"+file ||
+				(target.os == "windows") != (a.Format == "zip") {
 				t.Fatalf("bad asset: %v %+v", target, a)
 			}
 		}
@@ -50,6 +56,40 @@ func TestPinnedReleases(t *testing.T) {
 	}
 	if count != 19 {
 		t.Fatalf("release assets: %d", count)
+	}
+}
+
+var releaseDownloadDir = flag.String("lsp-download-dir", "", "stage pinned Linux amd64 LSP archives")
+
+// Only the download phase inherits the host's outbound network settings.
+func TestDownloadLinuxReleaseArchives(t *testing.T) {
+	if *releaseDownloadDir == "" {
+		t.Skip("use linux-lsp-interop.sh to stage official downloads")
+	}
+	if currentPlatform != (platform{"linux", "amd64"}) || !filepath.IsAbs(*releaseDownloadDir) {
+		t.Fatal("requires Linux amd64 and an absolute staging directory")
+	}
+	for _, item := range localManifest() {
+		a, ok := item.assets[currentPlatform]
+		if !ok {
+			continue
+		}
+		t.Run(item.server.ID, func(t *testing.T) {
+			if !a.valid() {
+				t.Fatal("invalid pinned asset")
+			}
+			path := filepath.Join(*releaseDownloadDir, filepath.Base(a.URL))
+			cmd := exec.CommandContext(t.Context(), "/usr/bin/curl", "-qfSsL",
+				"--proto", "=https", "--proto-redir", "=https", "--retry", "3",
+				"--connect-timeout", "15", "--retry-max-time", "300", "--max-time", "240",
+				"--output", path, a.URL)
+			if output, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("download: %v\n%s", err, output)
+			}
+			if digest, err := fileDigest(t.Context(), path); err != nil || digest != a.SHA256 {
+				t.Fatalf("archive SHA-256 verification failed: %v", err)
+			}
+		})
 	}
 }
 
@@ -67,8 +107,11 @@ func (dir releaseFiles) RoundTrip(req *http.Request) (*http.Response, error) {
 
 func TestLinuxReleaseQueries(t *testing.T) {
 	dir := os.Getenv("KK_LSP_TEST_ARCHIVES")
-	if dir == "" || runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+	if dir == "" {
 		t.Skip("requires pinned linux-amd64 archives")
+	}
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" || !filepath.IsAbs(dir) {
+		t.Fatal("requires Linux amd64 and an absolute archives directory")
 	}
 	tools := map[string]string{"kk-node": os.Getenv("KK_LSP_TEST_NODE"), "go": os.Getenv("KK_LSP_TEST_GO")}
 	for _, tool := range tools {

@@ -9,6 +9,7 @@ on:
       - 'scripts/daemon/**'
       - 'scripts/dev/verify/mux-interop.sh'
       - 'scripts/dev/verify/production-interop.sh'
+      - 'scripts/dev/verify/linux-lsp-interop.sh'
       - 'scripts/dev/lib/**'
       - 'scripts/dev/preview/vscode-theme/**'
       - 'client/web/src/styles.css'
@@ -35,6 +36,7 @@ on:
       - 'scripts/daemon/**'
       - 'scripts/dev/verify/mux-interop.sh'
       - 'scripts/dev/verify/production-interop.sh'
+      - 'scripts/dev/verify/linux-lsp-interop.sh'
       - 'scripts/dev/lib/**'
       - 'scripts/dev/preview/vscode-theme/**'
       - 'client/web/src/styles.css'
@@ -194,6 +196,8 @@ jobs:
         run: |
           npm --prefix client/web ci
           npm --prefix client/web exec -- playwright install-deps chromium
+      - name: Verify published Linux amd64 language servers
+        run: bash scripts/dev/verify/linux-lsp-interop.sh
       - name: Verify production and cross-language chains
         run: bash scripts/dev/verify/production-interop.sh
       - name: Upload production interoperability diagnostics
