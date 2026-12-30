@@ -3,12 +3,12 @@
 import { baseModelConfig, deleteAgentFixture, encodePathTail } from './fixtures.mjs'
 import {
   deleteChatSpaceSession,
-  getThreadSnapshot,
   listEnvironments,
+  stopThreadForCleanup,
   waitForQuiescentThread,
 } from './harness.mjs'
 import { allowHostMockLoopback } from './host-mock-settings.mjs'
-import { assert, canonicalId, cid } from './http.mjs'
+import { assert, canonicalId } from './http.mjs'
 
 /** ChatSpace Session 的 cwd 校验要求一个 READY Environment。 */
 export async function requireReadyEnvironment(ctx) {
@@ -97,28 +97,16 @@ export async function cleanupMockCatalog(ctx, catalog, { spaceId, sessionId, thr
       errors.push(`${label}: ${error?.message || String(error)}`)
     }
   }
+  let settled = !threadId
   await step('stop active thread', async () => {
     if (!threadId) return
-    const snapshot = await getThreadSnapshot(ctx, threadId)
-    if (
-      snapshot.thread.status === 'IDLE'
-      && snapshot.queuedCommands.length === 0
-      && snapshot.activeAssistantOutput === null
-    ) {
-      return
-    }
-    assert(snapshot.activeControlId, 'active controlId required to stop the thread')
-    const { status, json } = await ctx.call(
-      'POST',
-      `/api/harness/threads/${encodeURIComponent(threadId)}/stop`,
-      { controlId: snapshot.activeControlId, stopRequestId: cid(), expectedVersion: snapshot.thread.version },
-    )
-    assert(status === 202, `stop status ${status}: ${JSON.stringify(json)}`)
+    await stopThreadForCleanup(ctx, threadId)
     await waitForQuiescentThread(ctx, threadId, { timeoutMs: 60_000, intervalMs: 100 })
+    settled = true
   })
   await step('mock server', () => catalog.mock?.close())
   await step('ChatSpace Session', async () => {
-    if (spaceId && sessionId) await deleteChatSpaceSession(ctx, spaceId, sessionId)
+    if (settled && spaceId && sessionId) await deleteChatSpaceSession(ctx, spaceId, sessionId)
   })
   const { agent, model, provider } = catalog
   await step('agent', async () => {

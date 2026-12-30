@@ -79,7 +79,7 @@ Env:
   DISTRIBUTED_REQUIRE_PREBUILT=1  # require both images for clean HEAD; never rebuild
   E2E_MAVEN_OFFLINE=true  # opt into Maven -o; default is online
   E2E_WORK_DIR=...        # default: $REPO_ROOT/runtime/e2e
-  E2E_REPORT_ROOT=...     # use a dedicated directory for results-only (default: $REPO_ROOT/reports/e2e)
+  E2E_REPORT_ROOT=...     # matrix and UI report directory (default: $REPO_ROOT/reports/e2e)
   DAEMON_ENV_ROOT=...     # optional tool-case work directory; default: $E2E_WORK_DIR/environment
   DAEMON_ENV_NAME=...          # card name for cases and READY wait (default: DEFAULT_DAEMON_ENV_NAME in lib/fixtures.mjs)
   DAEMON_ENVIRONMENT_ID=30     # positive decimal card number, combined with the authenticated deployment UUID
@@ -315,8 +315,7 @@ if [ "$MATRIX_RC" -eq 2 ]; then
   exit "$MATRIX_RC"
 fi
 
-REPORT_ROOT="$REPO_ROOT/reports/e2e"
-if [ "$RESULTS_ONLY" = "true" ]; then REPORT_ROOT=${E2E_REPORT_ROOT:-"$REPORT_ROOT"}; fi
+REPORT_ROOT=${E2E_REPORT_ROOT:-"$REPO_ROOT/reports/e2e"}
 # UI E2E 复用 latest 报告目录
 if [ "$WITH_UI" = "true" ] && { [ ${#ONLY_ARGS[@]} -eq 0 ] || [ ${#UI_ONLY_ARGS[@]} -gt 0 ]; }; then
   LATEST_DIR="$REPORT_ROOT/latest"
@@ -361,7 +360,7 @@ else
   UI_RC=0
 fi
 
-if [ "$RESULTS_ONLY" != "true" ]; then echo "Read report: reports/e2e/latest/report.md"; fi
+if [ "$RESULTS_ONLY" != "true" ]; then echo "Read report: $REPORT_ROOT/latest/report.md"; fi
 if [ "$MATRIX_RC" -ne 0 ] || [ "$UI_RC" -ne 0 ]; then
   exit 1
 fi

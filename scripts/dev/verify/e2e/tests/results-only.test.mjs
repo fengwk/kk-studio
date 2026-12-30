@@ -18,7 +18,7 @@ const uiCase = 'ui.environments.page_loads'
 const sentinel = '普通回显 <sample> "quoted" | unmarked\nsecond line'
 const workspace = '/fixture/workspace'
 
-async function fixture(t, { failLogin = false } = {}) {
+async function fixture(t, { failLogin = false, failSession = false, hostMock = false, failCleanup = false } = {}) {
   const directory = mkdtempSync(path.join(tmpdir(), 'e2e-results-only-'))
   t.after(() => rmSync(directory, { recursive: true, force: true }))
   const [spaceId, sessionId, threadId, environmentId, agentId, modelId, userId] = Array.from({ length: 7 }, (_, i) => String(101 + i))
@@ -28,6 +28,7 @@ async function fixture(t, { failLogin = false } = {}) {
   let baseUrl
   let entries
   let agentRecord = null
+  let mockProvider = null
   let entryId = 200
   let trashed = false
   const confirmation = randomUUID()
@@ -55,7 +56,24 @@ async function fixture(t, { failLogin = false } = {}) {
         response.setHeader('Set-Cookie', 'studio_session=fixture; HttpOnly')
         return json({})
       }
+      if (hostMock && url === '/api/platform/providers') return json([{ name: 'mock', credential: { configured: false } }])
+      if (hostMock && url === '/api/users') return echo()
+      if (failCleanup && method === 'POST' && url === '/api/platform/providers') {
+        mockProvider = { name: (await body()).name, version: '0' }
+        response.statusCode = 201
+        return json(mockProvider)
+      }
+      if (failCleanup && method === 'POST' && url === '/api/platform/models') return echo()
+      if (failCleanup && method === 'DELETE' && (url === `/api/platform/agents/${agentId}?expectedVersion=0`
+        || url === `/api/platform/providers/${mockProvider?.name}?expectedVersion=0`)) return echo()
+      if ((hostMock || failCleanup) && url === '/api/platform/settings') {
+        if (method === 'GET') return json({ version: '1', backendNetwork: { allowedPrivateDestinations: '' } })
+        const settings = await body()
+        if (hostMock && !settings.backendNetwork.allowedPrivateDestinations) return echo()
+        return json(settings)
+      }
       if (url === '/api/auth/me') return json({ id: userId })
+      if (mockProvider && url === '/api/platform/providers') return json([mockProvider])
       if (url === '/api/platform/providers') return json([{
         name: model.providerName, providerType: model.providerType, baseUrl, credential: { configured: true },
       }])
@@ -72,6 +90,7 @@ async function fixture(t, { failLogin = false } = {}) {
         assert.equal(agent.defaultModelId, modelId)
         assert.equal(agent.variant, model.variant)
         agentRecord = { id: agentId, name: agent.name, driver: agent.driver, defaultModelId: modelId, variant: model.variant, version: '0' }
+        if (failCleanup) response.statusCode = 201
         return json(agentRecord)
       }
       if (url === '/api/platform/agents' && method === 'GET') return json(agentRecord ? [agentRecord] : [])
@@ -88,6 +107,7 @@ async function fixture(t, { failLogin = false } = {}) {
         assert.equal(cwd, workspace)
         assert.match(title, new RegExp(`^e2e-space-${model.idSuffix}-[a-f0-9]{8}$`))
         assert.deepEqual(contents.length, 1)
+        if (failSession) return echo()
         trashed = false
         const text = contents[0].text
         const entry = (entryType, payload) => ({ entryId: String(++entryId), sessionId, entryType, payload, usageCost: null })
@@ -172,6 +192,43 @@ function assertResults(directory, id, summary, report) {
   assert.equal(markdown.includes('quoted'), false)
 }
 
+test('failed session POST archives the newly owned space without masking failure', async t => {
+  const { directory, baseUrl, requests, errors } = await fixture(t, { failSession: true })
+  const result = await run('run-matrix.mjs', ['--base-url', baseUrl, '--only', apiCase, '--report-root', directory])
+  assert.equal(result.code, 1)
+  assert.match(result.stderr, /quoted/)
+  assert.deepEqual(errors, [])
+  assert.deepEqual(requests.filter(r => r.endsWith('/archive')), ['PUT /api/chat-spaces/101/archive'])
+})
+
+for (const [id, expected] of [
+  ['ui.chat-space.g2a_shared_send', /G2a member creation failed: HTTP 502/],
+  ['ui.chat-space.tool_card.streaming_layout_scroll', /requires --with-tools/],
+  ['ui.environments.page_loads', /newPage failed/],
+]) {
+  test(`UI closes browser and preserves first error: ${id}`, async t => {
+    const { directory, baseUrl, errors } = await fixture(t, { hostMock: true })
+    const preload = fileURLToPath(new URL('./resources/results-only-browser.mjs', import.meta.url))
+    const args = ['--import', preload, fileURLToPath(new URL('../ui-smoke.mjs', import.meta.url)),
+      '--backend-url', baseUrl, '--base-url', baseUrl, '--report-dir', directory, '--only', id]
+    const closed = path.join(directory, 'closed')
+    const result = await execute(process.execPath, args, { timeout: 15000, env: {
+      CLOSED_LOG: closed, FAIL_PAGE: String(id === uiCase),
+    } }).catch(error => error)
+    assert.deepEqual(errors, [])
+    if (id.endsWith('g2a_shared_send')) {
+      assert.equal(result.code, 1, result.stderr)
+      const record = JSON.parse(readFileSync(path.join(directory, 'cases', `${id}.json`)))
+      assert.match(record.error, expected)
+      assert.match(result.stderr, /UI cleanup failed: SystemSettings update failed with HTTP 502/)
+    } else {
+      assert.equal(result.code, 2)
+      assert.match(result.stderr, expected)
+    }
+    assert.equal(readFileSync(closed, 'utf8'), 'closed')
+  })
+}
+
 test('strict API CLI omits successful round artifacts and a synthetic upstream error', async (t) => {
   // The first round writes evidence in ordinary mode; the follow-up fails with unlabelled upstream text.
   const { directory, baseUrl, requests, errors, threadPath } = await fixture(t)
@@ -195,6 +252,21 @@ test('strict API CLI omits successful round artifacts and a synthetic upstream e
   assert.deepEqual(readdirSync(artifacts).sort(), ['error.txt', 'real-text-cache-openai_responses.json'])
   assert.match(readFileSync(path.join(latest, 'report.md'), 'utf8'), /quoted/)
 })
+
+for (const [id, resource] of [['ui.chat-space.smoke', 'providers'], ['ui.chat-space.first_send_real', 'agents']]) {
+  test(`strict UI hides nested cleanup errors: ${id}`, async t => {
+    const { directory, baseUrl, requests, errors } = await fixture(t, { failCleanup: true })
+    const preload = fileURLToPath(new URL('./resources/results-only-browser.mjs', import.meta.url))
+    const args = ['--base-url', baseUrl, '--backend-url', baseUrl, '--only', id, '--report-dir', directory]
+    const result = await run('ui-smoke.mjs', [...args, '--results-only'], ['--import', preload])
+    assert.deepEqual(errors, [])
+    assert.equal(result.code, 1, result.stderr)
+    assert.equal(requests.filter(r => r.startsWith(`DELETE /api/platform/${resource}/`)).length, 1)
+    assert.equal(result.stderr, `FAIL ${id}\n`)
+    assert.doesNotMatch(result.stdout, /quoted|UI cleanup failed/)
+    assertResults(directory, id, 'ui-summary.json', 'ui-report.md')
+  })
+}
 
 test('strict UI CLI skips both regular and failure captures and keeps only the fixed case outcome', async (t) => {
   // The controlled browser renders the loopback echo and feeds it to both error listeners.

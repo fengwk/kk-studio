@@ -308,7 +308,7 @@ async function getSpaceTree(apiCtx, spaceId) {
 }
 
 /** Run cleanup steps after a UI case: report every failure without replacing a body failure. */
-export async function runWithCleanup(body, cleanupSteps) {
+export async function runWithCleanup(body, cleanupSteps, resultsOnly = false) {
   let bodyError = null
   try {
     return await body()
@@ -326,7 +326,7 @@ export async function runWithCleanup(body, cleanupSteps) {
     }
     if (cleanupErrors.length > 0) {
       const detail = cleanupErrors.map((error) => error?.message || String(error)).join(' | ')
-      console.error(`UI cleanup failed: ${detail}`)
+      if (!resultsOnly) console.error(`UI cleanup failed: ${redactSecrets(detail)}`)
       if (!bodyError) throw new AggregateError(cleanupErrors, `UI cleanup failed: ${detail}`)
     }
   }
@@ -369,6 +369,14 @@ async function main(argv) {
     headless: true,
     env: browserEnv,
   })
+  return runWithCleanup(
+    () => runBrowserCases({ browser, args, apiCtx, realModel, reportDir, artRoot }),
+    [() => browser.close()],
+    args.resultsOnly,
+  )
+}
+
+async function runBrowserCases({ browser, args, apiCtx, realModel, reportDir, artRoot }) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 960 } })
   const page = await context.newPage()
   const pageErrors = []
@@ -481,11 +489,7 @@ async function main(argv) {
     }
     try {
       const restore = options.hostMock ? await allowHostMockLoopback(apiCtx) : null
-      try {
-        await fn(caseArt)
-      } finally {
-        await restore?.()
-      }
+      await runWithCleanup(() => fn(caseArt), restore ? [restore] : [], args.resultsOnly)
       const result = { id, level: 'L5', status: 'pass', durationMs: elapsed() }
       if (!args.resultsOnly) {
         Object.assign(result, {
@@ -730,7 +734,7 @@ async function main(argv) {
         () => apiDeleteByName(args.backendUrl, 'models', tempModelName),
         () => apiDeleteByName(args.backendUrl, 'providers', tempProviderName),
         () => mock.close(),
-      ])
+      ], args.resultsOnly)
     },
     { hostMock: true },
   )
@@ -843,7 +847,7 @@ async function main(argv) {
         () => (spaceId && createdSessionId ? deleteChatSpaceSession(apiCtx, spaceId, createdSessionId) : undefined),
         () => (spaceId ? archiveChatSpace(apiCtx, spaceId) : undefined),
         () => apiDeleteByName(args.backendUrl, 'agents', realAgentName),
-      ])
+      ], args.resultsOnly)
     })
   }
 
@@ -867,10 +871,8 @@ async function main(argv) {
     (caseId) => !registeredCaseIds.has(caseId),
   )
   if (unknownCaseIds.length > 0) {
-    await browser.close()
     throw new Error(`unknown UI case id: ${unknownCaseIds.join(', ')}`)
   }
-  await browser.close()
 
   const failed = results.filter((r) => r.status === 'fail')
   const summary = {

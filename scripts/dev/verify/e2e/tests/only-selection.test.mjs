@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -8,7 +8,7 @@ import test from 'node:test'
 import { REPOSITORY_ROOT } from '../../../tests/support/shell.mjs'
 
 // 在隔离的 shell fixture 中记录两个 runner 的实参，不启动服务或触碰真实报告。
-function runEntry(args, matrixExit = 0, syncExit = 0) {
+function runEntry(args, matrixExit = 0, syncExit = 0, customRoot = false) {
   const root = mkdtempSync(path.join(tmpdir(), 'e2e-selection-'))
   try {
     const entry = path.join(root, 'run.sh')
@@ -42,7 +42,11 @@ node() {
       fi
       printf '%s\\n' "$@" > "$STUB_ROOT/api-args"
       mkdir -p "$STUB_ROOT/reports/e2e/latest"
-      printf 'API report\\n' > "$STUB_ROOT/reports/e2e/latest/report.md"
+      local reports="\${E2E_REPORT_ROOT:-$STUB_ROOT/reports/e2e}"
+      mkdir -p "$reports/latest" "$reports/run"
+      echo old > "$STUB_ROOT/reports/e2e/latest/report.md"
+      echo "$reports/run" > "$reports/LATEST_RUN.txt"
+      echo API > "$reports/latest/report.md"
       return "$STUB_MATRIX_EXIT"
       ;;
     */lib/json-probe.mjs)
@@ -53,13 +57,15 @@ node() {
       ;;
     */ui-smoke.mjs)
       printf '%s\\n' "$@" > "$STUB_ROOT/ui-args"
+      while [[ $1 != --report-dir ]]; do shift || return 1; done
+      echo UI > "$2/ui-report.md"
       ;;
     *) return 1 ;;
   esac
 }
 `)
     const result = spawnSync('bash', [entry, ...args], {
-      env: { PATH: process.env.PATH, STUB_ROOT: root, STUB_MATRIX_EXIT: String(matrixExit),
+      env: { PATH: process.env.PATH, STUB_ROOT: root, ...(customRoot && { E2E_REPORT_ROOT: path.join(root, 'custom reports') }), STUB_MATRIX_EXIT: String(matrixExit),
         STUB_SYNC_EXIT: String(syncExit), FIXTURE_CREDENTIAL: 'synthetic' },
       encoding: 'utf8',
     })
@@ -71,11 +77,192 @@ node() {
         throw error
       }
     }
+    if (customRoot) {
+      assert.deepEqual(readArgs('reports/e2e/latest/report.md'), ['old'])
+      assert.deepEqual(readArgs('custom reports/run/report.md'), ['API', '', '---', '', 'UI'])
+    }
     return { ...result, api: readArgs('api-args'), ui: readArgs('ui-args'), sync: readArgs('sync-args'), probe: readArgs('probe-args') }
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
 }
+
+test('ordinary UI attaches only to the custom matrix report', () => {
+  const result = runEntry(['--ui'], 0, 0, true)
+  assert.equal(result.status, 0, result.stderr)
+})
+
+test('frontend ownership survives another run writing shared pid files', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'frontend-owner-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const result = spawnSync('bash', ['-c', `
+    source scripts/dev/verify/e2e/lib.sh
+    lsof() { return 1; }
+    test_env_unset_args() { :; }
+    mkfifo "$WORK_DIR/ready"
+    nohup() { echo "$BASHPID" > "$WORK_DIR/ready"; }
+    wait_http_process() { read -r started < "$WORK_DIR/ready"; echo "$started" > "$WORK_DIR/started"; }
+    e2e_studio_get() { :; }
+    node() { :; }
+    kill() { echo "$*" >> "$WORK_DIR/stops"; return 1; }
+    other_run() { for name in backend daemon frontend; do echo 777 > "$WORK_DIR/$name.pid"; done; }
+    cat() { other_run; command cat "$@"; }
+    start_frontend
+    other_run
+    cleanup_owned_stack
+  `], { cwd: REPOSITORY_ROOT, timeout: 5000, encoding: 'utf8', env: { PATH: process.env.PATH,
+    E2E_WORK_DIR: root, E2E_STUDIO_COOKIE: 'fixture', DAEMON_ENV_NAME: 'fixture', BACKEND_JAR: 'fixture' } })
+  assert.equal(result.status, 0, result.stderr)
+  const read = name => readFileSync(path.join(root, name), 'utf8').trim()
+  assert.equal(read('stops'), `-0 ${read('started')}`)
+  for (const name of ['backend', 'daemon', 'frontend']) assert.equal(read(`${name}.pid`), '777')
+})
+
+test('parallel stacks own separate exit confirmations, frontend builds and cleanup PIDs', t => {
+  const root = mkdtempSync(path.join(tmpdir(), 'stack-owner-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const stack = `
+    source scripts/dev/verify/e2e/lib.sh
+    log="$WORK_DIR/$1"
+    lsof() { return 1; }
+    reset_e2e_database() { :; }
+    test_env_unset_args() { :; }
+    e2e_studio_login() { echo fixture; }
+    e2e_studio_get() { :; }
+    node() { :; }
+    env() {
+      local out="\${@: -1}"
+      [[ "$out" == "$STACK_WORK_DIR/"* ]] || return 1
+      mkdir -p "$out"
+      echo "$out" > "$log.build"
+      echo "$log" > "$out/index.html"
+    }
+    nohup() {
+      while (( $# )); do
+        case "$1" in
+          KK_STUDIO_EXIT_CONFIRMATION_DIRECTORY=*) echo "\${1#*=}" > "$log.exits" ;;
+          --outDir) echo "$2" > "$log.preview" ;;
+        esac
+        shift
+      done
+      echo "$BASHPID" >&6
+    }
+    wait_http_process() { read -rt 3 pid_seen <&6; echo "$pid_seen" >> "$log.started"; }
+    kill() {
+      case "$1" in
+        -0) [[ ! -f "$log.stopped-$2" ]] ;;
+        -9) [[ -f "$log.stopped-$2" ]] || echo "$2" >> "$log.stops" ;;
+        *)
+          [[ -f "$(<"$log.build")/index.html" ]] || echo premature >> "$log.stops"
+          echo "$1" >> "$log.stops"
+          touch "$log.stopped-$1" ;;
+      esac
+    }
+    exec 6<>"$log.pid-ready"
+    start_backend /fixture
+    start_frontend
+    echo ready >&3
+    read -rt 6 release <&"$2"
+    cleanup_owned_stack
+  `
+  // Both stacks reach readiness before A cleans up; B stays live until A exits.
+  const result = spawnSync('bash', ['-ec', `
+    mkfifo "$E2E_WORK_DIR"/{ready,a.release,b.release,a.pid-ready,b.pid-ready}
+    exec 3<>"$E2E_WORK_DIR/ready" 4<>"$E2E_WORK_DIR/a.release" 5<>"$E2E_WORK_DIR/b.release"
+    BACKEND_PORT=18101 FRONTEND_PORT=5101 bash -c "$STACK" bash a 4 & a=$!
+    BACKEND_PORT=18102 FRONTEND_PORT=5102 bash -c "$STACK" bash b 5 & b=$!
+    read -rt 4 ready <&3
+    read -rt 4 ready <&3
+    echo go >&4
+    wait "$a"
+    test -f "$(<"$E2E_WORK_DIR/b.build")/index.html"
+    echo go >&5
+    wait "$b"
+  `], { cwd: REPOSITORY_ROOT, encoding: 'utf8', timeout: 10000, env: {
+    PATH: process.env.PATH, STACK: stack, E2E_WORK_DIR: root, WITH_UI: 'true',
+    DAEMON_ENV_NAME: 'fixture', BACKEND_JAR: 'fixture', KK_STUDIO_DB_URL: 'fixture',
+  } })
+  assert.equal(result.status, 0, result.stderr)
+  const read = file => readFileSync(path.join(root, file), 'utf8').trim()
+  for (const name of ['a', 'b']) {
+    const started = read(`${name}.started`).split('\n')
+    assert.equal(started.length, 2)
+    assert.deepEqual(read(`${name}.stops`).split('\n'), started)
+    assert.equal(read(`${name}.preview`), read(`${name}.build`))
+    assert.equal(existsSync(read(`${name}.build`)), false)
+    for (const key of ['exits', 'build']) assert.ok(read(`${name}.${key}`).startsWith(`${root}/`))
+  }
+  const directories = ['a.exits', 'b.exits', 'a.build', 'b.build'].map(read)
+  assert.equal(new Set(directories).size, 4, directories.join('\n'))
+})
+
+test('UI build remains available if the preview has not exited', t => {
+  const root = mkdtempSync(path.join(tmpdir(), 'live-preview-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const result = spawnSync('bash', ['-ec', `
+    source scripts/dev/verify/e2e/lib.sh
+    trap cleanup_owned_stack EXIT
+    lsof() { return 1; }
+    test_env_unset_args() { :; }
+    env() {
+      local out="\${@: -1}"
+      [[ "$out" == "$STACK_WORK_DIR/"* ]] || return 1
+      mkdir -p "$out"
+      echo "$out" > "$WORK_DIR/build"
+      echo live > "$out/index.html"
+    }
+    nohup() { :; }
+    wait_http_process() { :; }
+    e2e_studio_get() { :; }
+    node() { :; }
+    kill() { return 0; }
+    sleep() { :; }
+    start_frontend
+  `], { cwd: REPOSITORY_ROOT, encoding: 'utf8', timeout: 5000, env: {
+    PATH: process.env.PATH, E2E_WORK_DIR: root, WITH_UI: 'true', E2E_STUDIO_COOKIE: 'fixture',
+    DAEMON_ENV_NAME: 'fixture', BACKEND_JAR: 'fixture',
+  } })
+  assert.equal(result.status, 1, result.stderr)
+  assert.match(result.stderr, /frontend still running/)
+  const build = readFileSync(path.join(root, 'build'), 'utf8').trim()
+  assert.equal(readFileSync(path.join(build, 'index.html'), 'utf8').trim(), 'live')
+})
+
+test('failed UI build removes only its partial output and preserves existing assets', t => {
+  const root = mkdtempSync(path.join(tmpdir(), 'build failure-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const result = spawnSync('bash', ['-ec', `
+    source scripts/dev/verify/e2e/lib.sh
+    trap cleanup_owned_stack EXIT
+    lsof() { return 1; }
+    test_env_unset_args() { :; }
+    kill() { return 1; }
+    nohup() { echo unexpected > "$WORK_DIR/launched"; }
+    mkdir -p "$STACK_WORK_DIR/frontend-dist" "$STACK_WORK_DIR/execution-exits"
+    echo "$STACK_WORK_DIR" > "$WORK_DIR/stack"
+    echo original > "$STACK_WORK_DIR/frontend-dist/index.html"
+    echo journal > "$STACK_WORK_DIR/execution-exits/record"
+    env() {
+      local out="\${@: -1}"
+      [[ "$out" == "$STACK_WORK_DIR/"* ]] || return 1
+      mkdir -p "$out"
+      echo "$out" > "$WORK_DIR/build"
+      echo partial > "$out/index.html"
+      return 1
+    }
+    start_frontend
+  `], { cwd: REPOSITORY_ROOT, encoding: 'utf8', timeout: 5000, env: {
+    PATH: process.env.PATH, E2E_WORK_DIR: root, WITH_UI: 'true', DAEMON_ENV_NAME: 'fixture', BACKEND_JAR: 'fixture',
+  } })
+  assert.equal(result.status, 1, result.stderr)
+  assert.match(result.stderr, /Frontend build failed/)
+  const read = file => readFileSync(file, 'utf8').trim()
+  const stack = read(path.join(root, 'stack'))
+  assert.equal(existsSync(path.join(root, 'launched')), false)
+  assert.equal(read(path.join(stack, 'frontend-dist/index.html')), 'original')
+  assert.equal(read(path.join(stack, 'execution-exits/record')), 'journal')
+  assert.equal(existsSync(read(path.join(root, 'build'))), false)
+})
 
 test('only forwards UI ids to UI and supports mixed, UI-only, and API-only selection', () => {
   // 显式选择必须收窄两个矩阵，不能运行未请求的 UI 用例。
