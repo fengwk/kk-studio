@@ -33,14 +33,14 @@ export function SpaceMenu({ current, spaces, select, create, members }: {
     onClick={() => { closeAndRestoreFocus(); if (space.id !== current.id) select(space.id) }}>
     <span className="ui-list-row-label" title={space.title}>{space.title}</span>
   </button>
-  return <div className="space-space-menu" ref={host}>
-    <button ref={trigger} className="space-space-trigger space-touch" type="button" aria-expanded={open} aria-haspopup="menu"
+  return <div className="space-menu" ref={host}>
+    <button ref={trigger} className="space-trigger space-touch" type="button" aria-expanded={open} aria-haspopup="menu"
       onClick={() => open ? close() : setOpen(true)}>
         <img className="space-brand" src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" width={22} height={22} />
         <span className="ui-list-row-label" title={current.title}>{current.title}</span>
         <ChevronDown aria-hidden="true" />
     </button>
-    {open && <div className="space-space-popup" role="menu" aria-label={t('space.spaces')} tabIndex={-1} {...keyboard}>
+    {open && <div className="space-popup" role="menu" aria-label={t('space.spaces')} tabIndex={-1} {...keyboard}>
       {spaces.map(item)}
       {(create || members) && <div className="space-menu-actions">
         {create && <button type="button" role="menuitem" tabIndex={-1} onClick={() => { closeAndRestoreFocus(); create() }}><Plus />{t('space.newSpace')}</button>}

@@ -55,16 +55,16 @@ export function SpaceMembersDialog({ space, empty, userId, refreshSpaces, onLeft
     { name: confirm.member.username ?? confirm.member.userId }) : confirmLabel
   return <>
     <Dialog title={t('space.members')} onClose={close} pending={change.pending} className="modal-touch-target">
-      <div className="modal-body space-space-fields">
+      <div className="modal-body space-fields">
         {members.isPending && <LoadingIndicator label={t('space.loading')} />}
         {members.isError && <StateBlock tone="danger" title={t('shared.requestFailed')}
           action={<Button onClick={() => void members.refetch()}>{t('shared.retry')}</Button>} />}
-        {members.isSuccess && <ul className="space-space-list">
+        {members.isSuccess && <ul className="space-list">
           {members.data.map(member => {
             const name = member.username ?? member.userId
             const ownRow = member.userId === userId
-            return <li key={member.userId} className="space-space-row">
-              <span className="space-space-name">{name}</span>
+            return <li key={member.userId} className="space-member-row">
+              <span className="space-member-name">{name}</span>
               {member.userId === space.ownerUserId && <Badge tone="accent">{t('space.owner')}</Badge>}
               {owner && !ownRow && transferable(member.userId) && <Button variant="secondary" size="compact" disabled={!enabled || users.isFetching}
                 aria-label={t('space.transferTo', { name })} onClick={() => {
@@ -79,11 +79,11 @@ export function SpaceMembersDialog({ space, empty, userId, refreshSpaces, onLeft
         </ul>}
         {owner && users.isError && <StateBlock tone="danger" title={t('shared.requestFailed')}
           action={<Button onClick={() => void users.refetch()}>{t('shared.retry')}</Button>} />}
-        {owner && users.isSuccess && candidates.length === 0 && <p className="space-space-hint">
+        {owner && users.isSuccess && candidates.length === 0 && <p className="space-hint">
           {t('space.noOtherAccountsToAdd')}
         </p>}
-        {owner && candidates.length > 0 && <div className="space-space-actions">
-          <Select className="space-space-account-select" touch aria-label={t('space.chooseAccount')} placeholder={t('space.chooseAccount')} value={selection}
+        {owner && candidates.length > 0 && <div className="space-actions">
+          <Select className="space-account-select" touch aria-label={t('space.chooseAccount')} placeholder={t('space.chooseAccount')} value={selection}
             disabled={!enabled || users.isFetching} onChange={setSelection}
             options={candidates.map(user => ({ label: user.username, value: user.id }))} />
           <Button disabled={!enabled || users.isFetching || !candidates.some(user => user.id === selection)}
@@ -91,10 +91,10 @@ export function SpaceMembersDialog({ space, empty, userId, refreshSpaces, onLeft
             {t('space.addMember')}
           </Button>
         </div>}
-        {owner && !empty && <p className="space-space-hint">{t('space.spaceNotEmpty')}</p>}
+        {owner && !empty && <p className="space-hint">{t('space.spaceNotEmpty')}</p>}
         {error && !confirm && <FieldError role="alert">{error}</FieldError>}
       </div>
-      {self && <div className="modal-footer space-space-actions">
+      {self && <div className="modal-footer space-actions">
         {owner && <>
           <Button variant="secondary" disabled={!enabled} onClick={() => setRenameId(Symbol())}>{t('space.renameSpace')}</Button>
           <Button variant="secondary" danger disabled={!enabled || !empty}

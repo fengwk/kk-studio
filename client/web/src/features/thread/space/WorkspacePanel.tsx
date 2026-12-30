@@ -225,7 +225,7 @@ export function WorkspacePanel({ spaceId, threadId, placement, fallbackCwd, canR
             <dd><ul>{ready.scope.threads.map(id => <li key={id} title={id}>{branchTitle(id)}</li>)}</ul></dd>
             <dt>{t('space.workspaceRebuildReason')}</dt><dd>{reasonText(ready.scope.reason)}</dd>
           </dl>
-          <p className="space-space-hint">{t('space.workspaceRebuildExpiry', { minutes: CONFIRMATION_MINUTES })}</p>
+          <p className="space-hint">{t('space.workspaceRebuildExpiry', { minutes: CONFIRMATION_MINUTES })}</p>
         </>}
       </div>
       <div className="modal-footer">

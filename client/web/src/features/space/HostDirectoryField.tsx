@@ -173,8 +173,8 @@ export function WorkspaceDirectoryFields({ spaceId, environmentId, directoryEnvi
           { value: 'EXISTING', label: t('space.workspaceExisting') },
         ]}
         onChange={value => onChange({ workspaceMode: value as WorkspaceMode, cwd })} />
-      {unsupported && <p className="space-space-hint" role="status">{t('space.workspaceManagedUnavailable')}</p>}
-      {capability.isError && <p className="space-space-hint" role="status">{t('space.workspaceCapabilityFailed')}</p>}
+      {unsupported && <p className="space-hint" role="status">{t('space.workspaceManagedUnavailable')}</p>}
+      {capability.isError && <p className="space-hint" role="status">{t('space.workspaceCapabilityFailed')}</p>}
     </div>
     {workspaceMode === 'EXISTING' && <div className="workspace-directory-field">
       <FieldLabel htmlFor={`${id}-cwd`} required>{t('space.scheduleCwd')}</FieldLabel>

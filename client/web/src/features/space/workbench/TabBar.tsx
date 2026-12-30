@@ -79,7 +79,7 @@ export function TabBar({ store, close, move }: Props) {
       <div className="ws-tab-menu">
         <button type="button" aria-label={t('tabs.actions')} disabled={busy} aria-haspopup="menu" aria-expanded={!!menu}
           onClick={event => setMenu(menu ? undefined : event.currentTarget)}><Ellipsis aria-hidden="true" /></button>
-        {menu && <Menu returnFocusTo={menu} onClose={() => setMenu(undefined)} items={[
+        {menu && <Menu placement="below-end" returnFocusTo={menu} onClose={() => setMenu(undefined)} items={[
           { label: t('tabs.rename'), onSelect: () => edit(active.id) },
           { label: t('tabs.others'), disabled: !others.length || others.some(tab => tab.blocked), onSelect: () => close(others) },
           { label: `${t('tabs.move')} ${t('tabs.create')}`, onSelect: () => move() },

@@ -2,7 +2,7 @@ import { useId } from 'react'
 import { Switch, type SwitchProps } from './Switch'
 import './LabelledSwitch.css'
 
-export type LabelledSwitchProps = Pick<SwitchProps, 'checked' | 'onChange'> & {
+type LabelledSwitchProps = Pick<SwitchProps, 'checked' | 'onChange'> & {
   label: string
   accessibleName?: string
 }

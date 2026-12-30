@@ -10,7 +10,7 @@ const BLOCKING_OVERLAY_SELECTOR = [
   '[role="dialog"]',
   'dialog[open]',
   '[role="menu"]',
-  '.space-space-popup',
+  '.space-popup',
   '.ws-pane-menu',
   '[role="listbox"]:not(.thread-events)',
   '.thread-composer-menu',

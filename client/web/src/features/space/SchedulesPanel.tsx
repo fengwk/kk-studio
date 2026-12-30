@@ -333,9 +333,9 @@ function ScheduleRow({ item, valid, writeDisabled, retryRun, onEdit, onToggle, o
     }, { signal }))(context), getNextPageParam: page => page.olderCursor ?? undefined,
   })
   return <article className="space-schedule-row">
-    <div className="space-space-asset"><strong>{item.title}</strong><span>{formatTrigger(item.trigger, t)} · {item.timeZone}</span><span>{item.nextDueAt != null ? `${t('space.scheduleNext')} ${formatBackendDate(item.nextDueAt)}` : ''}</span><span>{t(item.enabled ? 'space.scheduleEnabled' : 'space.schedulePaused')}</span></div>
+    <div className="space-schedule-summary"><strong>{item.title}</strong><span>{formatTrigger(item.trigger, t)} · {item.timeZone}</span><span>{item.nextDueAt != null ? `${t('space.scheduleNext')} ${formatBackendDate(item.nextDueAt)}` : ''}</span><span>{t(item.enabled ? 'space.scheduleEnabled' : 'space.schedulePaused')}</span></div>
     {!valid && <p>{t('space.scheduleMissing')}</p>}
-    <div className="space-space-actions">
+    <div className="space-actions">
       <Button variant="secondary" size="compact" disabled={writeDisabled} onClick={onEdit}>{t('space.scheduleEdit')}</Button>
       <Button variant="secondary" size="compact" disabled={writeDisabled || !valid} onClick={onToggle}>{t(item.enabled ? 'space.schedulePause' : 'space.scheduleEnable')}</Button>
       <Button variant="secondary" size="compact" disabled={writeDisabled || !valid} onClick={onRun}>{t(retryRun ? 'space.retryRun' : 'space.scheduleRun')}</Button>

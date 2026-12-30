@@ -175,15 +175,15 @@ export function CreateBranchDialog({
             setFirstMessage(event.target.value)
             clearRejectedError()
           }} />
-        <p className="space-space-hint">{t('ai.runtime.branch.yoloStartsOff')}</p>
+        <p className="space-hint">{t('ai.runtime.branch.yoloStartsOff')}</p>
       </div>
-      {workspaceMode === 'EXISTING' && <p className="space-space-hint">{t('space.branchSharedFiles')}</p>}
+      {workspaceMode === 'EXISTING' && <p className="space-hint">{t('space.branchSharedFiles')}</p>}
       {missingVersion && <div className="turn-cut-field">
-        <p className="space-space-hint" role="status">{t('space.branchMissingVersion')}</p>
+        <p className="space-hint" role="status">{t('space.branchMissingVersion')}</p>
         <Checkbox checked={currentFilesConfirmed} onChange={checked => setConfirmedContext(checked ? contextKey : undefined)} disabled={disabled}
           label={t('space.branchUseCurrentFiles')} />
       </div>}
-      {checkpoint.isError && !missingVersion && <p className="space-space-hint" role="status">{t('space.workspaceStatusUnavailable')}</p>}
+      {checkpoint.isError && !missingVersion && <p className="space-hint" role="status">{t('space.workspaceStatusUnavailable')}</p>}
       {error && <FieldError id={`${inputId}-error`} role="alert">{error}</FieldError>}
       <div className="turn-cut-actions">
         <Button type="button" variant="secondary" onClick={onClose} disabled={create.isPending}>

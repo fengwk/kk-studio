@@ -40,7 +40,7 @@ function AssetList({ kind, options, ids, onChange }: AssetListProps) {
         const checked = index < ids.length
         const name = names.get(id) ?? `#${id}`
         return <div className="env-asset-row" key={id}>
-          <Checkbox checked={checked} label={name}
+          <Checkbox className="env-asset-field" checked={checked} label={name}
             onChange={selected => onChange(selected ? [...ids, id] : ids.filter(item => item !== id))} />
           {checked && ids.length > 1 && <>
             <Button size="compact" variant="secondary" aria-label={t('ai.environment.form.up', { name })}
@@ -81,10 +81,10 @@ export function EnvironmentAssets({ variables, onVariables, errorField, mcpServe
         }
         return <div key={index}>
           <div className="env-asset-row">
-            <TextInput aria-label={t('ai.environment.form.key')} placeholder={t('ai.environment.form.key')}
+            <TextInput className="env-asset-field" aria-label={t('ai.environment.form.key')} placeholder={t('ai.environment.form.key')}
               value={row.name} readOnly={row.saved} invalid={invalid} maxLength={256}
               onChange={event => update({ name: event.target.value })} />
-            <TextInput aria-label={t('ai.environment.form.value')} type="password" autoComplete="new-password"
+            <TextInput className="env-asset-field" aria-label={t('ai.environment.form.value')} type="password" autoComplete="new-password"
               placeholder={t(row.saved ? 'ai.environment.form.keep' : 'ai.environment.form.value')}
               value={row.value ?? ''} invalid={invalid} maxLength={4096}
               onChange={event => update({ value: row.saved && !event.target.value ? null : event.target.value })} />

@@ -5,8 +5,7 @@
   overflow-wrap: anywhere;
 }
 
-.env-asset-row > .ui-checkbox,
-.env-asset-row > .ui-text-input {
+.env-asset-row > .env-asset-field {
   flex: 1;
   min-width: 0;
 }

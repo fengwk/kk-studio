@@ -156,9 +156,9 @@ export function ForkSessionDialog({ space, sourceSessionId, sourceThreadId, turn
             setWorkspaceMode(next.workspaceMode)
             setCwd(next.cwd)
           }} />
-        {workspaceMode === 'EXISTING' && <p className="space-space-hint">{t('space.forkExistingHint')}</p>}
+        {workspaceMode === 'EXISTING' && <p className="space-hint">{t('space.forkExistingHint')}</p>}
       </div>
-      <p className="space-space-hint">{t('ai.runtime.branch.yoloStartsOff')}</p>
+      <p className="space-hint">{t('ai.runtime.branch.yoloStartsOff')}</p>
       {hasUnsent && <Checkbox checked={continueWithoutDraft} onChange={setContinueWithoutDraft}
         disabled={disabled} label={t('ai.runtime.branch.continueWithoutDraft')} />}
       {environments.isError && <FieldError role="alert">{t('shared.requestFailed')}</FieldError>}

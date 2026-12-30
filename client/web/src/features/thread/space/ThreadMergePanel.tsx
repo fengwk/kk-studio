@@ -7,7 +7,7 @@ import { Select } from '@/shared/ui/controls/Select'
 import { TextArea } from '@/shared/ui/controls/TextArea'
 import { Dialog } from '@/shared/ui/overlays/Dialog'
 
-export const MERGE_INSTRUCTIONS_MAX = 8192
+const MERGE_INSTRUCTIONS_MAX = 8192
 
 type MergeThread = { id: string; title: string; headEntryId: string; canCompare: boolean }
 
@@ -83,7 +83,7 @@ function MergeDialog({ targetThreadId, targetTitle, targetHeadEntryId, candidate
   }
   return <Dialog title={t('space.mergeTitle', { target: targetTitle })} onClose={onClose} initialFocusSelector="textarea">
     <div className="modal-body turn-cut-form">
-      <p className="space-space-hint">{t('space.mergeDirectionHint')}</p>
+      <p className="space-hint">{t('space.mergeDirectionHint')}</p>
       <div className="turn-cut-field">
         <FieldLabel htmlFor={`${id}-source`} required>{t('space.mergeSource')}</FieldLabel>
         <Select id={`${id}-source`} aria-label={t('space.mergeSource')} value={sourceId}
@@ -93,7 +93,7 @@ function MergeDialog({ targetThreadId, targetTitle, targetHeadEntryId, candidate
       {sourceHead && targetHeadEntryId ? <div className="thread-merge-cuts">
         <div><FieldLabel>{t('space.mergeSourceHead')}</FieldLabel><code className="thread-merge-head">{sourceHead}</code></div>
         <div><FieldLabel>{t('space.mergeTargetHead')}</FieldLabel><code className="thread-merge-head">{targetHeadEntryId}</code></div>
-      </div> : <p className="space-space-hint" role="status">{t('space.mergeMetadataUnavailable')}</p>}
+      </div> : <p className="space-hint" role="status">{t('space.mergeMetadataUnavailable')}</p>}
       <div className="turn-cut-field">
         <FieldLabel htmlFor={`${id}-instructions`} required>{t('space.mergeInstructions')}</FieldLabel>
         <TextArea id={`${id}-instructions`} rows={4} value={instructions} maxLength={MERGE_INSTRUCTIONS_MAX}

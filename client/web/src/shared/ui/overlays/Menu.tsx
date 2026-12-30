@@ -13,7 +13,7 @@ interface MenuProps {
   items: MenuItem[]
   onClose: () => void
   returnFocusTo?: HTMLElement | null
-  placement?: 'above-start'
+  placement?: 'above-start' | 'below-end'
 }
 
 export function Menu({ items, onClose, returnFocusTo, placement }: MenuProps) {

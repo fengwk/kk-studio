@@ -18,7 +18,7 @@ export function DeleteConfirmationDialog({ title, expected, description, pending
   const [value, setValue] = useState('')
   const matches = value !== '' && value === expected
   return <Dialog role="alertdialog" title={title} ariaLabel={title} pending={pending} onClose={close} className="modal-touch-target">
-    <div className="modal-body space-space-fields">
+    <div className="modal-body space-fields">
       <p>{description}</p>
       <label>
         <span style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{t('space.typeToDelete', { name: expected })}</span>
