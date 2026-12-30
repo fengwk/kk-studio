@@ -10,7 +10,9 @@ import fun.fengwk.kkstudio.common.json.StrictJson;
 import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability.DisabledReason;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentShareService;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionCall;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionCallOperations;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.PluginTransfer;
@@ -70,10 +72,13 @@ public class ExecutionOperations implements ExecutionCallHandler {
   private static final String CHECK_RECEIPT =
       "The result could not be confirmed. Check the current state before resending.";
 
+  private final AgentShareService agents;
   private final ExecutionLookup executions;
   private final Map<String, Operation> operations;
 
-  public ExecutionOperations(ExecutionLookup executions, List<Operation> handlers) {
+  public ExecutionOperations(
+      AgentShareService agents, ExecutionLookup executions, List<Operation> handlers) {
+    this.agents = agents;
     this.executions = executions;
     var byName = new HashMap<String, Operation>();
     for (var handler : handlers) {
@@ -91,8 +96,10 @@ public class ExecutionOperations implements ExecutionCallHandler {
 
   @Override
   public ExecutionResult handle(EnvironmentId source, String operationId, ExecutionCall call) {
-    var operation = operations.get(call.getOperation());
-    if (operation == null) {
+    String name = call.getOperation();
+    boolean capabilities = "cli.capabilities".equals(name);
+    var operation = operations.get(name);
+    if (!capabilities && operation == null) {
       return failure(ExecutionErrorCode.EXECUTION_UNAVAILABLE);
     }
     var identity = call.getExecution();
@@ -102,8 +109,7 @@ public class ExecutionOperations implements ExecutionCallHandler {
       return failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
     }
     var args = call.getArgsList();
-    if (("env.exec".equals(call.getOperation()) || "env.cp".equals(call.getOperation()))
-        && isReceipt(args)) {
+    if (("env.exec".equals(name) || "env.cp".equals(name)) && isReceipt(args)) {
       return call.hasPluginTransfer()
           ? invalid()
           : operation.receipt(source, executionId, controlId, args);
@@ -115,11 +121,33 @@ public class ExecutionOperations implements ExecutionCallHandler {
             .filter(active -> Objects.equals(active.cwd(), identity.getCwd()))
             .filter(active -> source.value().equals(active.environment()))
             .orElse(null);
-    if (execution == null) {
+    if (execution == null || execution.actor() == null || execution.agent() == null) {
       return failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
     }
-    if (call.hasPluginTransfer() && !"mcp.call".equals(call.getOperation())) {
+    if (call.hasPluginTransfer() && !"mcp.call".equals(name)) {
       return invalid();
+    }
+    var permissions = permissions(execution);
+    if (permissions.isEmpty()) {
+      return forbidden();
+    }
+    if (capabilities) {
+      if (!args.isEmpty()) {
+        return invalid();
+      }
+      // Daemon-local commands also need grants, even without a server-side handler.
+      var allowed =
+          ExecutionCallOperations.publicOperations().stream()
+              .filter(op -> permits(permissions, op))
+              .sorted()
+              .toList();
+      return ExecutionResult.newBuilder()
+          .setResultJson(
+              StrictJson.standard().write(Map.of("operations", allowed), "CLI capabilities"))
+          .build();
+    }
+    if (!permits(permissions, name)) {
+      return forbidden();
     }
     try {
       return operation.execute(
@@ -129,10 +157,25 @@ public class ExecutionOperations implements ExecutionCallHandler {
               args,
               operationId,
               call.hasPluginTransfer() ? call.getPluginTransfer() : null,
-              () -> executions.find(executionId).filter(execution::equals).isPresent()));
+              () ->
+                  executions
+                      .find(executionId)
+                      .filter(execution::equals)
+                      .filter(current -> permits(permissions(current), name))
+                      .isPresent()));
     } catch (DomainException rejected) {
       return businessFailure(rejected, args);
     }
+  }
+
+  private List<String> permissions(Execution execution) {
+    return agents.effectiveCliPermissions(execution.actor(), execution.agent(), true);
+  }
+
+  private static boolean permits(List<String> permissions, String name) {
+    return ExecutionCallOperations.requiredPermissions(name)
+        .map(permissions::containsAll)
+        .orElse(false);
   }
 
   private static boolean isReceipt(List<String> args) {

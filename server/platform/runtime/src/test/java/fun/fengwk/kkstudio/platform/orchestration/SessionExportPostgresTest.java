@@ -25,6 +25,7 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentShareService;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionCall;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionIdentity;
@@ -91,7 +92,7 @@ class SessionExportPostgresTest {
             nextId(),
             env.value(),
             directory.toString(),
-            null);
+            nextId());
     var access = mock(SpaceAccess.class);
     var visible = Optional.of(new Placement(execution.space(), env.value(), "/fixture"));
     var otherSpace = Optional.of(new Placement(nextId(), env.value(), "/fixture"));
@@ -115,6 +116,7 @@ class SessionExportPostgresTest {
         };
     var json = JsonMapper.builder().build();
     try (var context = new AnnotationConfigApplicationContext()) {
+      context.registerBean(AgentShareService.class, () -> ExecutionTestRequests.grants("READ"));
       context.register(
           Transactions.class,
           ExecutionOperations.class,

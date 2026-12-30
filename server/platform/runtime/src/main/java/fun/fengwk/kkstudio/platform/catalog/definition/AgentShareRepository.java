@@ -119,7 +119,7 @@ public class AgentShareRepository implements DirectShareRepository {
     }
   }
 
-  List<String> effectiveCli(Long userId, Long id) {
+  List<String> effectiveCli(Long userId, Long id, boolean requireShell) {
     return jdbc.sql(
             """
         select p.permission from agent a
@@ -129,8 +129,11 @@ public class AgentShareRepository implements DirectShareRepository {
         cross join lateral unnest(a.cli_permissions) with ordinality p(permission,position)
         where a.id = :id and a.deleted_at is null
           and (a.owner_user_id = u.id or p.permission = any(s.cli_permissions))
+          and (not :requireShell or a.driver = 'local'
+               or (a.driver = 'builtin' and 'shell' = any(a.tools)))
         order by p.position
         """)
+        .param("requireShell", requireShell)
         .param("id", id)
         .param("user", userId)
         .query(String.class)

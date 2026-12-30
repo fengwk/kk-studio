@@ -74,6 +74,7 @@ import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentShareService;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionCall;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionIdentity;
@@ -161,6 +162,8 @@ class ExecutionInteractionPostgresTest {
             new LocalAgentDriver(mock(LocalTurnWorker.class)));
     runtime = new HarnessRuntime(store, drivers, () -> new CompactionConfig(1024));
     context = new AnnotationConfigApplicationContext();
+    context.registerBean(
+        AgentShareService.class, () -> ExecutionTestRequests.grants("READ", "COLLABORATE"));
     context.register(
         Transactions.class,
         ExecutionOperations.class,

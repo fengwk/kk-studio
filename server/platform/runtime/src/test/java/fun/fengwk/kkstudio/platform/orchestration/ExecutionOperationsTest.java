@@ -31,6 +31,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentShareService;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationKey;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationKey.Kind;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionCall;
@@ -41,11 +42,11 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.PluginTransfer;
 import fun.fengwk.kkstudio.platform.daemon.protocol.PluginTransferPhase;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
+import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessExecutionLookup;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.ThreadRoot;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
@@ -75,15 +76,17 @@ class ExecutionOperationsTest {
   private final ObjectProvider<HarnessRuntime> runtimes = mock(ObjectProvider.class);
   private final HarnessRuntime runtime = mock(HarnessRuntime.class);
   private final SpaceAccess access = mock(SpaceAccess.class);
-  private final SpaceRelations spaces = mock(SpaceRelations.class);
   private final ThreadWorkspaces workspaces = mock(ThreadWorkspaces.class);
   private final HarnessPlacementQuery placements = mock(HarnessPlacementQuery.class);
   private final ObjectMapper json = new ObjectMapper();
   private HarnessExecutionLookup lookup;
+  private final AgentShareService agents = mock(AgentShareService.class);
   private ExecutionOperations operations;
 
   @BeforeEach
   void setUp() {
+    when(agents.effectiveCliPermissions(ACTOR, AGENT, true))
+        .thenReturn(List.of("READ", "COLLABORATE"));
     when(runtimes.getObject()).thenReturn(runtime);
     lookup = new HarnessExecutionLookup(runtimes, access, placements, workspaces);
     when(placements.threadRoots(List.of(ROOT)))
@@ -94,12 +97,13 @@ class ExecutionOperationsTest {
                 new ThreadWorkspaces.Directory(SESSION, ENVIRONMENT, WorkspaceMode.EXISTING, CWD)));
     operations =
         new ExecutionOperations(
+            agents,
             lookup,
             List.of(
                 new ExecutionOperations.Operation() {
                   @Override
                   public String name() {
-                    return "test.query";
+                    return "user.show";
                   }
 
                   @Override
@@ -115,8 +119,68 @@ class ExecutionOperationsTest {
   }
 
   @Test
+  void deniesRegisteredOperationsOutsidePublicVocabulary() {
+    var unknown = mock(ExecutionOperations.Operation.class);
+    when(unknown.name()).thenReturn("test.query");
+    var handler = new ExecutionOperations(agents, lookup, List.of(unknown));
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_FORBIDDEN,
+        handler.handle(EnvironmentId.of(ENVIRONMENT), call(TURN, "test.query")).getErrorCode());
+  }
+
+  @Test
+  void capabilitiesRequireAnIdentifiedAgentAndMatchingHost() {
+    var call = call(TURN, "cli.capabilities");
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_FORBIDDEN,
+        operations.handle(EnvironmentId.of(nextId()), call).getErrorCode());
+    var missingAgent =
+        new Execution(TURN, ACTOR, SESSION, SESSION, ROOT, SPACE, ENVIRONMENT, CWD, null);
+    var handler = new ExecutionOperations(agents, id -> Optional.of(missingAgent), List.of());
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_FORBIDDEN,
+        handler.handle(EnvironmentId.of(ENVIRONMENT), call).getErrorCode());
+    verifyNoInteractions(agents);
+  }
+
+  @Test
+  void capabilitiesAndDispatchUseTheSameLiveIntersection() {
+    var source = EnvironmentId.of(ENVIRONMENT);
+    var capabilities = call(TURN, "cli.capabilities");
+    var delete = mock(ExecutionOperations.Operation.class);
+    when(delete.name()).thenReturn("user.agent.delete");
+    var handler = new ExecutionOperations(agents, lookup, List.of(delete));
+    var read = operations.handle(source, capabilities).getResultJson();
+    assertTrue(read.contains("\"skill.list\""));
+    assertFalse(read.contains("cli.capabilities"));
+    assertFalse(read.contains("user.agent.delete"));
+    for (String grant : List.of("MANAGE_AGENT", "DELETE")) {
+      when(agents.effectiveCliPermissions(ACTOR, AGENT, true)).thenReturn(List.of(grant));
+      assertFalse(
+          handler.handle(source, capabilities).getResultJson().contains("user.agent.delete"));
+      assertEquals(
+          ExecutionErrorCode.EXECUTION_FORBIDDEN,
+          handler.handle(source, call(TURN, delete.name())).getErrorCode());
+      assertEquals(
+          ExecutionErrorCode.EXECUTION_FORBIDDEN,
+          operations.handle(source, call(TURN, "user.show")).getErrorCode());
+    }
+    when(agents.effectiveCliPermissions(ACTOR, AGENT, true))
+        .thenReturn(List.of("MANAGE_AGENT", "DELETE"));
+    assertTrue(
+        handler.handle(source, capabilities).getResultJson().contains("\"user.agent.delete\""));
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
+        handler.handle(source, call(TURN, "cli.capabilities", "extra")).getErrorCode());
+    when(agents.effectiveCliPermissions(ACTOR, AGENT, true)).thenReturn(List.of());
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_FORBIDDEN,
+        handler.handle(source, capabilities).getErrorCode());
+  }
+
+  @Test
   void looksUpSameExecutionAndDispatchesOnlyForMatchingSourceAndTurn() {
-    ExecutionCall request = call(TURN, "test.query");
+    ExecutionCall request = call(TURN, "user.show");
 
     var result = operations.handle(EnvironmentId.parse(ENVIRONMENT.toString()), request);
 
@@ -128,8 +192,7 @@ class ExecutionOperationsTest {
     assertEquals(ExecutionErrorCode.EXECUTION_FORBIDDEN, wrongSource.getErrorCode());
 
     var wrongTurn =
-        operations.handle(
-            EnvironmentId.parse(ENVIRONMENT.toString()), call(nextId(), "test.query"));
+        operations.handle(EnvironmentId.parse(ENVIRONMENT.toString()), call(nextId(), "user.show"));
     assertEquals(ExecutionErrorCode.EXECUTION_FORBIDDEN, wrongTurn.getErrorCode());
 
     ExecutionCall wrongCwd =
@@ -146,12 +209,13 @@ class ExecutionOperationsTest {
     UUID key = new UUID(0, 3);
     var handler =
         new ExecutionOperations(
+            agents,
             lookup,
             List.of(
                 new ExecutionOperations.Operation() {
                   @Override
                   public String name() {
-                    return "test.write";
+                    return "thread.send";
                   }
 
                   @Override
@@ -167,7 +231,7 @@ class ExecutionOperationsTest {
             EnvironmentId.of(ENVIRONMENT),
             call(
                 TURN,
-                "test.write",
+                "thread.send",
                 "42",
                 "--key",
                 key.toString(),
@@ -219,6 +283,7 @@ class ExecutionOperationsTest {
     var seen = new AtomicReference<ExecutionRequest>();
     var handler =
         new ExecutionOperations(
+            agents,
             lookup,
             List.of(
                 new ExecutionOperations.Operation() {
@@ -251,6 +316,12 @@ class ExecutionOperationsTest {
     assertEquals(call.getArgsList(), request.args());
     assertEquals(transfer, request.transfer());
     assertTrue(request.authorized().getAsBoolean());
+    when(agents.effectiveCliPermissions(ACTOR, AGENT, true)).thenReturn(List.of("READ"));
+    assertFalse(request.authorized().getAsBoolean());
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_FORBIDDEN,
+        handler.handle(EnvironmentId.of(ENVIRONMENT), call).getErrorCode());
+    when(agents.effectiveCliPermissions(ACTOR, AGENT, true)).thenReturn(List.of("COLLABORATE"));
     when(runtime.findActiveExecution(EXECUTION)).thenReturn(Optional.empty());
     assertFalse(request.authorized().getAsBoolean());
   }
@@ -259,7 +330,7 @@ class ExecutionOperationsTest {
   void unsupportedTransferDoesNotOverrideOperationOrIdentityErrors() {
     var source = EnvironmentId.of(ENVIRONMENT);
     var call =
-        call(TURN, "test.query").toBuilder().setPluginTransfer(PluginTransfer.getDefaultInstance());
+        call(TURN, "user.show").toBuilder().setPluginTransfer(PluginTransfer.getDefaultInstance());
     assertEquals(
         ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
         operations.handle(source, call.build()).getErrorCode());
@@ -280,6 +351,7 @@ class ExecutionOperationsTest {
     var observed = new AtomicReference<String>();
     var receiptOperations =
         new ExecutionOperations(
+            agents,
             executionId -> {
               throw new AssertionError("receipt must not require active execution lookup");
             },
@@ -491,7 +563,7 @@ class ExecutionOperationsTest {
   void actorLosingVisibilityOnTheNextLookupIsDenied() {
     when(access.visiblePlacement(ACTOR, SESSION))
         .thenReturn(Optional.of(new Placement(SPACE, ENVIRONMENT, CWD)), Optional.empty());
-    ExecutionCall request = call(TURN, "test.query");
+    ExecutionCall request = call(TURN, "user.show");
 
     assertTrue(
         operations.handle(EnvironmentId.parse(ENVIRONMENT.toString()), request).hasResultJson());
@@ -507,7 +579,7 @@ class ExecutionOperationsTest {
         ExecutionErrorCode.EXECUTION_UNAVAILABLE,
         operations.handle(EnvironmentId.parse(ENVIRONMENT.toString()), unavailable).getErrorCode());
 
-    ExecutionCall invalid = call(TURN, "test.query", "unexpected");
+    ExecutionCall invalid = call(TURN, "user.show", "unexpected");
     assertEquals(
         ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
         operations.handle(EnvironmentId.parse(ENVIRONMENT.toString()), invalid).getErrorCode());

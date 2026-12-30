@@ -53,6 +53,10 @@ public class AgentShareService extends DirectShareService {
   }
 
   public List<String> effectiveCliPermissions(Long userId, Long id) {
-    return agents.effectiveCli(userId, positive(id));
+    return effectiveCliPermissions(userId, id, false);
+  }
+
+  public List<String> effectiveCliPermissions(Long userId, Long id, boolean requireShell) {
+    return agents.effectiveCli(userId, positive(id), requireShell);
   }
 }
