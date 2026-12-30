@@ -37,7 +37,7 @@ KK Studio 在 PostgreSQL 中维护内置账号（`studio_user`）与登录会话
 | `tool` | `maxOutputMib`（默认 16，范围 1–100，限制单次工具实际返回给 Studio 的内容大小，不限制落盘至 Temp 的原始输出总量）、工具网关过载重试间隔和有序权限规则（`allow`、`ask`、`deny`）。默认 `write`、`edit`、`shell` 各有一条匹配 `*` 的 `ask` 规则 |
 | `environment` | Daemon 心跳超时 `heartbeatTimeoutMillis`（默认 60000 ms，最小 30000 ms），决定连接租约时长与调用终态交付恢复窗口 |
 | `backendNetwork` | 私网白名单 `allowedPrivateDestinations`（必填，空串表示无白名单；精确主机名或 CIDR）、无认证代理 `proxyUrl` 与 `noProxyHosts`（默认 `localhost,127.*,::1`） |
-| `storageMedia` | 上传过期秒数、S3 预签名默认和最大有效期、缩略图尺寸与质量、默认图片档位（`1080P`）、单请求最多图片数（默认 20）与媒体处理超时（`mediaProcessTimeoutMillis`，正整数毫秒，默认 30000） |
+| `storageMedia` | 上传过期秒数（`uploadExpiresSeconds`，1 至 2147483647）、S3 预签名默认和最大有效期、缩略图尺寸与质量、默认图片档位（`1080P`）、单请求最多图片数（默认 20）与媒体处理超时（`mediaProcessTimeoutMillis`，正整数毫秒，默认 30000） |
 | `mux` | `daemonUdpPort`（默认 0，范围 0–65535，0 由宿主选择 UDP 端口）、`stunUrls`（最多 16 个，默认 `stun:stun.cloudflare.com:3478`，空数组禁用公网 STUN）。这两项配置直连的网络发现，不授予访问权 |
 | `advanced` | 浏览器事件队列容量（默认 512）等高级运行参数 |
 

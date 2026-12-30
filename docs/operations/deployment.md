@@ -179,7 +179,7 @@ JAVA_HOME="$JAVA_HOME_21" ./scripts/dev/package-distribution.sh --clean
    ./scripts/ops/reset-database.sh --database "${TARGET_DB:?}" --dry-run
    ```
 
-   [重置脚本](../../scripts/ops/reset-database.sh) 在仓库外的私有目录（可用 `--work-dir` 指定，至少预留数据库大小加 64 MiB）生成 custom 格式 `.dump` 和 `.dump.sha256`，检查 `pg_restore --list` 与摘要后才改库。旧库改名为 `<db>_pre_YYYYMMDDTHHMMSSZ` 并禁止连接，新库按原元数据用临时名创建后再改名。**切换不是单个事务**：完成前出错会尝试移除未完成的新库并恢复原库；完成后即使清理暂存目录失败也不回滚。失败时保持停写，核实库名和连接状态，不要直接重跑。
+   [重置脚本](../../scripts/ops/reset-database.sh) 在仓库外的私有目录（可用 `--work-dir` 指定，至少预留数据库大小加 64 MiB）生成 custom 格式 `.dump` 和 `.dump.sha256`，检查 `pg_restore --list` 与摘要后才改库。旧库改名为 `<db>_pre_YYYYMMDDTHHMMSSZ` 并禁止连接，新库按原元数据用临时名创建后再改名。**切换不是单个事务**。改名出错时，脚本会检查各库的 OID。仅确认原库已改名但尚未切换时，才尝试移除本次创建的临时库并恢复原库。切换完成后不回滚；无法确认各库身份时停止自动恢复。失败时保持停写，核实目标库、快照库与临时库的身份、连接状态和备份位置，不要直接重跑。
 4. 用独立私有桶和新的节点卷启动唯一开启 Flyway 的实例，初始化 `V1__schema.sql` 与首个管理员。重建账号，核对网络策略，导入配置，补录凭据并重新绑定各环境。空库会生成新的部署 UUID 与传输身份；用新卡片的安装命令接入，不要复用原选择器或复制原卡片下的凭据。验证后再启动其余节点。
 5. **单独清理快照**：先运行 `./scripts/ops/reset-database.sh --database "${TARGET_DB:?}" --cleanup-snapshots --dry-run`。去掉 `--dry-run` 并确认会删除列表中全部符合命名规则的禁连快照，包括最新一份。须有快照所有权或超级用户权限；不强断连接，失败即停，已删除的库不能回滚。此操作不删除备份文件或桶对象。
 

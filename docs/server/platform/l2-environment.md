@@ -47,10 +47,10 @@ flowchart TD
 
 卡片的备注与 Daemon 配置分别存储在 `description` 和 `config`。所有者通过 `PUT /api/platform/environments/{id}` 提交 `expectedVersion`，也可设置 `relayOnly`：非所有者使用该卡片时，受此策略检查的文件直连和环境间直连禁用，仍可使用中继；涉及两张卡片的直连分别检查源和目标。它不改变执行权、管理权或连接租约。
 
-- **热配置与密钥补丁**：卡片支持在线编辑备注、Bash 路径、代理、全局规则路径、MCP、LSP 与 Local Agent 并发上限（`version` 同时作乐观锁与配置版本）。MCP 秘密环境变量与请求头经 `mcpSecretPatch`（`KEEP`/`SET`/`CLEAR`）提交，读取只回传布尔配置态。
+- **热配置与密钥补丁**：卡片支持在线编辑备注、Bash 路径、代理、全局规则路径、MCP 与 Local Agent 并发上限（`version` 同时作乐观锁与配置版本）。MCP 秘密环境变量与请求头经 `mcpSecretPatch`（`KEEP`/`SET`/`CLEAR`）提交，读取只回传布尔配置态。
 - **宿主准备与事务外跨节点路由**：宿主准备（目录与运行时等）及目录列表、技能/规则发现等宿主查询由持有连接的节点执行；请求落在其他节点时，通过环境 RPC 转交；运行态与更新查询也由受管环境域按节点路由。已完成准备的请求固定到当时的 Daemon 实例，先查该实例的 `READY` 连接，再查持有节点的有效内部地址，不能改发到刚接管环境的新实例。所有远程等待都在数据库事务外完成，避免占住连接池。
 - **Daemon Grant 节点 RPC**：L3 作出授权决策并发起 Grant 同步或吊销；L2 受管环境域的节点 RPC 处理器负责相应跨节点调用。
-- **LSP 在宿主机查询**：Server 协商 `lsp` 能力并下发语言服务器配置，不代理定义查询、工作区符号搜索或 Java 反编译；Builtin 和 Local 的活跃执行用 `kk-cli lsp` 通过本机 Daemon 查询。配置问题先看卡片返回的能力配置错误，再核对宿主命令是否可用。
+- **LSP 在宿主机查询**：Server 只协商 `lsp` 能力，不下发语言服务器配置，也不代理定义查询、工作区符号搜索或 Java 反编译。Builtin 和 Local 的活跃执行通过 `kk-cli lsp` 向本机 Daemon 查询。先用 `kk-cli lsp list` 查看服务状态，再核对主机上的运行时依赖和文件路径。
 
 ## 主机软件与平台技能
 

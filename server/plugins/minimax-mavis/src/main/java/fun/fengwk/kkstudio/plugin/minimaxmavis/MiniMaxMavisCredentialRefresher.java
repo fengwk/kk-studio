@@ -16,10 +16,10 @@ import java.util.Objects;
  * <p>异常语义严格对齐 {@link PluginCredentialRefresher}：
  *
  * <ul>
- *   <li>确定性认证拒绝（HTTP 401 / 业务认证码 / 返回 token 已不可用）→ {@link PluginAuthRejectedException}，收敛为 {@code
- *       REAUTH_REQUIRED}；
+ *   <li>确定性认证拒绝（HTTP 401 / 业务认证码）→ {@link PluginAuthRejectedException}，收敛为 {@code REAUTH_REQUIRED}；
  *   <li>请求没有发出（本地签名或编码失败、目标无法解析、连接未建立）→ {@link PluginRenewalNotSentException}，允许有界延迟重试；
- *   <li>请求发出后的失败、超时、响应无法解析 → 普通 {@link PluginCredentialException}，因为服务端可能已经签发新 token，永不重放。
+ *   <li>请求发出后的失败、超时、响应无法解析或新 token 不可用 → 普通 {@link PluginCredentialException}，因为服务端可能已经签发新
+ *       token，永不重放。
  * </ul>
  */
 public final class MiniMaxMavisCredentialRefresher implements PluginCredentialRefresher {

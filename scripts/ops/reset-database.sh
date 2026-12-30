@@ -402,7 +402,8 @@ show_plan() {
   echo "     not a fence against writes that commit before the database is frozen."
   echo "  2. Rename the target to $SNAPSHOT_DB and disable connections to it."
   echo "  3. Create the empty database as $PARTIAL_DB, apply the metadata, then rename it"
-  echo "     to $TARGET_DB; a failure here drops it and restores $TARGET_DB."
+  echo "     to $TARGET_DB. Before the switch, attempt recovery only after verifying database"
+  echo "     identities. If identities are uncertain, stop for manual inspection."
   echo "  4. Apply the current schema with the external schema/Flyway initialization, then start"
   echo "     the product and sync the settings back in."
 }
