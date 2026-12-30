@@ -859,6 +859,7 @@ create table harness_tool_invocation (
     thread_id            bigint          not null check (thread_id > 0),
     turn_start_entry_id  bigint          not null check (turn_start_entry_id > 0),
     assistant_entry_id   bigint          not null check (assistant_entry_id > 0),
+    task_child_thread_id bigint          check (task_child_thread_id > 0 and task_child_thread_id not in (id, thread_id)),
     call_index           integer         not null check (call_index >= 0),
     call                 jsonb           not null check (jsonb_typeof(call) = 'object'),
     binding              jsonb           check (binding is null or jsonb_typeof(binding) = 'object'),
@@ -909,6 +910,7 @@ comment on table harness_tool_invocation is 'ToolInvocation：一次 tool 调用
 comment on column harness_tool_invocation.id is 'ToolInvocation 的全局唯一 ID';
 comment on column harness_tool_invocation.thread_id is '公共归属 ThreadId；执行前按当前 Agent 重新核对工具与子 Agent 权限，调用绑定记录当次调用事实，不依赖 ModelInvocation';
 comment on column harness_tool_invocation.turn_start_entry_id is '公共归属 TurnStart；必须属于 thread_id 且是 assistant_entry_id 所在分支的 open turn';
+comment on column harness_tool_invocation.task_child_thread_id is '无外键：新建子任务前预留的目标分支号，重放保持不变，其他调用为空';
 comment on column harness_tool_invocation.assistant_entry_id is '携带对应 ToolCall 的 Assistant MESSAGE Entry，必须位于同一 Thread/Session 与 Turn 分支';
 comment on column harness_tool_invocation.call_index is 'assistant 消息内 tool call 的下标（从 0 递增）';
 comment on column harness_tool_invocation.call is '冻结的 ToolCall（JSON object）';
