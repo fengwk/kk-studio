@@ -51,7 +51,8 @@ Platform 在认领事务内把本节点可服务的环境 ID 作为路由键集�
 
 - `idx_durable_work_available (target_kind, available_at, target_id)`，`where route_key is null`：服务无环境任务候选。
 - `idx_durable_work_route_available (route_key, target_kind, available_at, target_id)`，`where route_key is not null`：服务按环境认领候选，其 `route_key` 左前缀也供环境删除前检查「该环境是否仍有关联 Work」（该列无外键，Platform 通过 Work 的只读接口查询）。
-- `idx_durable_work_lease_until (lease_until, target_kind, target_id)`（`where lease_until is not null`）：过期租约扫描。
+
+租约是否过期在选取候选和按主键复核时判断，不按到期时间全表调度。租约字段不参与索引，续租若能在原数据页中写入新行版本，PostgreSQL 可以复用已有索引项（HOT 更新）。
 
 `renew`、`complete`、`reschedule`、`finishUnchangedClaim` 在任务不存在时抛出 `IllegalStateException`，令牌不符或租约过期时抛出 `IllegalArgumentException`。调用方不能提交依赖该租约的业务变更。
 

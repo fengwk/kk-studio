@@ -948,9 +948,6 @@ create index idx_durable_work_available
 create index idx_durable_work_route_available
     on durable_work (route_key, target_kind, available_at, target_id)
     where route_key is not null;
-create index idx_durable_work_lease_until
-    on durable_work (lease_until, target_kind, target_id)
-    where lease_until is not null;
 
 comment on table durable_work is 'Durable Work：一个调度 target 的 mailbox 状态；wake_version 递增防止旧 worker 完成时吞掉新的 wake';
 comment on column durable_work.target_kind is '模块定义的 target 类型，1–16 个大写字母、数字或下划线，首字符为字母';
@@ -964,7 +961,6 @@ comment on column durable_work.created_at is '创建时间（毫秒精度）';
 comment on column durable_work.updated_at is '最后更新时间（毫秒精度），应用侧维护';
 comment on index idx_durable_work_available is '无路由键任务按类型和 (available_at, target_id) 选取认领候选';
 comment on index idx_durable_work_route_available is '按路由键、类型和 (available_at, target_id) 选取认领候选，route_key 左前缀兼查路由键是否关联任务';
-comment on index idx_durable_work_lease_until is '过期 lease 扫描索引';
 
 create table workspace_checkpoint (
     session_id          bigint          not null check (session_id > 0),
