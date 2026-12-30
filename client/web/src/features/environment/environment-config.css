@@ -9,6 +9,11 @@
   overflow-wrap: anywhere;
 }
 
+/* 由普通 flex 子项负责滚动，避免 fieldset 的匿名内容盒溢出到页脚。 */
+.env-config-body {
+  overflow-y: auto;
+}
+
 .environment-config-modal .field-help {
   margin: 0;
   font-size: var(--font-size-xs);
