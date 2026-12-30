@@ -134,13 +134,6 @@ func TestWindowsSupervisor_ChildHandleCloseRetainsFailure(t *testing.T) {
 	}
 }
 
-// TestWindowsSupervisor_RejectsInvalidHelperStatePath verifies helper launch rejects NUL-containing protocol paths.
-func TestWindowsSupervisor_RejectsInvalidHelperStatePath(t *testing.T) {
-	if _, err := startWindowsHelper("bad\x00state", &windowsHelperPipes{}, nil); err == nil {
-		t.Fatal("helper accepted a NUL-containing state path")
-	}
-}
-
 // TestWindowsJobCreation_RejectsMalformedName verifies the Win32 name conversion rejects embedded NULs.
 func TestWindowsJobCreation_RejectsMalformedName(t *testing.T) {
 	if _, err := createWindowsJobWithAPI("bad\x00name", &fakeWindowsJobCreationAPI{}); err == nil {

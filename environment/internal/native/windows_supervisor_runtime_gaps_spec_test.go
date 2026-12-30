@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"syscall"
 	"testing"
 	"time"
 
@@ -235,7 +236,7 @@ func TestWindowsSupervisor_TerminateEscalatesToHelper(t *testing.T) {
 
 // TestWindowsHelperStartRejectsInvalidStatePath checks UTF-16 path validation occurs before process creation.
 func TestWindowsHelperStartRejectsInvalidStatePath(t *testing.T) {
-	if _, err := startWindowsHelper("bad\x00state", nil, nil); err == nil {
-		t.Fatal("helper start accepted a state path containing NUL")
+	if _, err := startWindowsHelper("bad\x00state", nil, nil); !errors.Is(err, syscall.EINVAL) {
+		t.Fatalf("helper start error = %v, want UTF-16 NUL validation error", err)
 	}
 }
