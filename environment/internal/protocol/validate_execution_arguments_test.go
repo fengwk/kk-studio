@@ -24,7 +24,7 @@ func TestValidateExecutionArgumentsCommands(t *testing.T) {
 		{"env.cp", []string{"status", executionArgumentID}},
 		{"env.cp", []string{"not-started", executionArgumentID}},
 		{"env.cp", []string{"publish-local", executionArgumentID}},
-		{"plugin.call", []string{"tool.name", "line one\nline two"}},
+		{"mcp.call", []string{"user:tool", "--tool", "name", "--text", "line one\nline two"}},
 		{"env.list", []string{"some free-form text"}},
 	}
 	for _, tc := range valid {

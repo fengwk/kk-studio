@@ -258,8 +258,11 @@ func validateExecutionCall(v *ExecutionCall) error {
 	if err := requireString(&v.Operation, "executionCall.operation", 128); err != nil {
 		return err
 	}
-	if err := ValidateExecutionArguments(v.GetOperation(), v.GetArgs()); err != nil {
+	if err := validateExecutionArguments(v.GetOperation(), v.GetArgs(), v.GetPluginTransfer()); err != nil {
 		return err
+	}
+	if v.Operation == "mcp.call" && !strings.HasPrefix(v.Args[0], "user:") {
+		return invalid("only personal MCP calls can be forwarded")
 	}
 	if v.PluginTransfer != nil {
 		return validatePluginTransfer(v.GetOperation(), v.GetArgs(), v.PluginTransfer)
@@ -268,24 +271,21 @@ func validateExecutionCall(v *ExecutionCall) error {
 }
 
 func validatePluginTransfer(operation string, args []string, transfer *PluginTransfer) error {
-	if operation != "plugin.call" {
-		return invalid("executionCall.pluginTransfer is only valid for plugin.call")
+	if operation != "mcp.call" {
+		return invalid("executionCall.pluginTransfer is only valid for mcp.call")
 	}
 	if err := uuid(transfer.GetOperationId(), "executionCall.pluginTransfer.operationId"); err != nil {
 		return err
 	}
-	if len(args) == 0 {
-		return invalid("executionCall.pluginTransfer requires a composite tool identifier")
-	}
-	if strings.IndexByte(args[0], '.') <= 0 || strings.HasSuffix(args[0], ".") {
-		return invalid("executionCall.pluginTransfer requires a composite tool identifier")
+	if len(args) < 3 || !strings.HasPrefix(args[0], "user:") || len(args[0]) == 5 || args[1] != "--tool" || strings.TrimSpace(args[2]) == "" {
+		return invalid("plugin transfer requires a personal server and tool")
 	}
 	switch transfer.GetPhase() {
 	case PluginTransferPhase_PLUGIN_TRANSFER_RESERVE:
-		if len(args) < 2 || len(args) > 33 {
+		if len(args) < 4 || len(args) > 35 {
 			return invalid("plugin transfer reserve requires 1 to 32 files")
 		}
-		for _, raw := range args[1:] {
+		for _, raw := range args[3:] {
 			var metadata map[string]json.RawMessage
 			if json.Unmarshal([]byte(raw), &metadata) != nil || metadata == nil {
 				return invalid("plugin transfer reserve metadata must be JSON objects")
@@ -293,8 +293,8 @@ func validatePluginTransfer(operation string, args []string, transfer *PluginTra
 		}
 	case PluginTransferPhase_PLUGIN_TRANSFER_INVOKE:
 	case PluginTransferPhase_PLUGIN_TRANSFER_ABORT, PluginTransferPhase_PLUGIN_TRANSFER_STATUS:
-		if len(args) != 1 {
-			return invalid("plugin transfer abort/status accepts only the composite tool identifier")
+		if len(args) != 3 {
+			return invalid("plugin transfer abort/status accepts only server and tool")
 		}
 	default:
 		return invalid("executionCall.pluginTransfer.phase is invalid")
@@ -304,6 +304,10 @@ func validatePluginTransfer(operation string, args []string, transfer *PluginTra
 
 // ValidateExecutionArguments checks the control envelope's text argument bounds.
 func ValidateExecutionArguments(operation string, args []string) error {
+	return validateExecutionArguments(operation, args, nil)
+}
+
+func validateExecutionArguments(operation string, args []string, transfer *PluginTransfer) error {
 	if len(args) > 256 {
 		return invalid("executionCall.args exceeds its limit")
 	}
@@ -319,7 +323,7 @@ func ValidateExecutionArguments(operation string, args []string) error {
 		if utf16Length(arg) > 4096 {
 			return invalid("executionCall.args exceeds its limit")
 		}
-		multiline := operation == "plugin.call" && i > 0
+		multiline := operation == "mcp.call" && i >= 4 && i%2 == 0 && transfer.GetPhase() != PluginTransferPhase_PLUGIN_TRANSFER_RESERVE
 		if studio && i > offset && (i-offset)%2 == 1 && args[i-1] == "--message" {
 			multiline = true
 		}
@@ -330,6 +334,28 @@ func ValidateExecutionArguments(operation string, args []string) error {
 		}
 	}
 	switch operation {
+	case "mcp.list":
+		if len(args) > 1 || len(args) == 1 && (strings.TrimSpace(args[0]) == "" || args[0] == "user:") {
+			return invalid("invalid MCP server")
+		}
+	case "mcp.call":
+		if len(args) < 3 || strings.TrimSpace(args[0]) == "" || args[0] == "user:" || args[1] != "--tool" || strings.TrimSpace(args[2]) == "" {
+			return invalid("MCP call requires a server and tool")
+		}
+		if transfer.GetPhase() == PluginTransferPhase_PLUGIN_TRANSFER_RESERVE {
+			return nil
+		}
+		if len(args)%2 == 0 {
+			return invalid("MCP arguments require values")
+		}
+		seen := map[string]bool{"--tool": true}
+		for j := 3; j < len(args); j += 2 {
+			key := args[j]
+			if len(key) <= 2 || !strings.HasPrefix(key, "--") || strings.Contains(key, "=") || seen[key] || (key == "--args" && len(args) != 5) {
+				return invalid("invalid MCP argument")
+			}
+			seen[key] = true
+		}
 	case "env.exec":
 		if len(args) == 0 {
 			return invalid("env.exec requires a command")

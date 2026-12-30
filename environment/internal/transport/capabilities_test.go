@@ -292,8 +292,8 @@ func TestExecutionCallCapabilityMapping(t *testing.T) {
 	operations := map[string][]string{
 		"exec":         {"env.list", "env.exec"},
 		"file":         {"env.cp"},
-		"local-agent":  {"plugin.list", "plugin.call", "space.inspect", "session.history", "session.export", "agent.list", "agent.inspect", "thread.status"},
-		"process.exec": {"plugin.list", "plugin.call", "space.inspect", "session.history", "session.export", "agent.list", "agent.inspect", "thread.status"},
+		"local-agent":  {"mcp.list", "mcp.call", "space.inspect", "session.history", "session.export", "agent.list", "agent.inspect", "thread.status"},
+		"process.exec": {"mcp.list", "mcp.call", "space.inspect", "session.history", "session.export", "agent.list", "agent.inspect", "thread.status"},
 	}
 	for _, test := range []struct {
 		operation  string
@@ -306,8 +306,8 @@ func TestExecutionCallCapabilityMapping(t *testing.T) {
 		{operation: "env.cp", capability: "file", args: []string{"status", "11111111-1111-4111-8111-111111111111"}, want: true},
 		{operation: "space.inspect", capability: "local-agent", want: true},
 		{operation: "session.history", capability: "local-agent", want: true},
-		{operation: "plugin.list", capability: "process.exec", want: true},
-		{operation: "plugin.call", capability: "process.exec", want: true},
+		{operation: "mcp.list", capability: "process.exec", want: true},
+		{operation: "mcp.call", capability: "process.exec", args: []string{"user:vendor.plugin", "--tool", "section.run"}, want: true},
 		{operation: "space.inspect", capability: "process.exec", want: true},
 		{operation: "session.history", capability: "process.exec", want: true},
 		{operation: "session.export", capability: "process.exec", want: true},
@@ -322,7 +322,7 @@ func TestExecutionCallCapabilityMapping(t *testing.T) {
 		{operation: "env.exec", capability: "file", args: []string{"start", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "/tmp"}},
 		{operation: "env.cp", capability: "exec", args: []string{"status", "11111111-1111-4111-8111-111111111111"}},
 		{operation: "session.export", capability: "custom-tool"},
-		{operation: "plugin.list", capability: "exec"},
+		{operation: "mcp.list", capability: "exec"},
 	} {
 		t.Run(test.operation+"/"+test.capability, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)

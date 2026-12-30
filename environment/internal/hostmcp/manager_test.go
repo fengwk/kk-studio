@@ -20,6 +20,11 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
+// Handle uses the configured Studio authority for admission and continuously watches it for expiry.
+func (m *Manager) Handle(ctx context.Context, request executionipc.Request) (json.RawMessage, error) {
+	return m.HandleAuthorized(ctx, request, func(context.Context) error { return nil })
+}
+
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == "__native-helper" {
 		os.Exit(native.HelperMain(os.Args[2:]))
@@ -339,6 +344,29 @@ func TestManagerRediscoversExpiredHTTPSession(t *testing.T) {
 	}
 	if initialized.Load() != 2 || rejected.Load() != 1 {
 		t.Fatalf("initialized=%d, rejected=%d; want 2, 1", initialized.Load(), rejected.Load())
+	}
+}
+
+func TestManagerRejectsRevocationAfterDiscovery(t *testing.T) {
+	var calls atomic.Int32
+	server := newMCPHTTPServer(t, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		calls.Add(1)
+		return textResult("not allowed"), nil
+	})
+	manager := newTestManager(t)
+	manager.SetAuthority(newTestAuthority(true).get)
+	t.Cleanup(manager.Close)
+	manager.Publish([]*protocol.McpServer{{Id: "a.b", Transport: &protocol.McpServer_Http{Http: &protocol.McpHttp{Url: server.URL}}}})
+	checks := 0
+	_, err := manager.HandleAuthorized(t.Context(), executionipc.Request{Operation: executionipc.MCPCall, Args: []string{"a.b", "--tool", "echo"}}, func(context.Context) error {
+		checks++
+		if checks > 1 {
+			return executionipc.ErrForbidden
+		}
+		return nil
+	})
+	if !errors.Is(err, executionipc.ErrForbidden) || checks != 2 || calls.Load() != 0 {
+		t.Fatalf("checks=%d calls=%d err=%v", checks, calls.Load(), err)
 	}
 }
 

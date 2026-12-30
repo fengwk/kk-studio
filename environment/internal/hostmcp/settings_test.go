@@ -45,7 +45,7 @@ func TestDeniedToolCallsUseUnknownToolError(t *testing.T) {
 	configured := &server{config: &protocol.McpServer{Id: "srv", IncludeTools: []string{"visible"}, ExcludeTools: []string{"blocked"}}}
 	generation := &generation{servers: map[string]*server{"srv": configured}}
 	for _, target := range []string{"blocked", "other"} {
-		if _, err := generation.call(t.Context(), []string{"srv", "--tool", target}); err != executionipc.ErrUnavailable {
+		if _, err := generation.call(t.Context(), []string{"srv", "--tool", target}, nil); err != executionipc.ErrUnavailable {
 			t.Errorf("call %q error = %v, want unknown-tool error", target, err)
 		}
 	}

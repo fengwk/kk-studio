@@ -95,59 +95,28 @@ func NormalizeArguments(args []string, stdin io.Reader, readFile FileReader) ([]
 	return result, nil
 }
 
-// NormalizePluginArguments preserves explicit @path references and returns their local paths
-// separately for daemon-side schema resolution. The daemon reads text for a string parameter
-// and uploads the original for an eligible non-string parameter.
+// NormalizePluginArguments defers file reads to the daemon for authorized schema resolution.
 func NormalizePluginArguments(args []string, stdin io.Reader) ([]string, map[string]string, error) {
-	canonical := make([]string, 0, len(args))
-	files := make(map[string]string)
-	for i := 0; i < len(args); i++ {
-		arg := args[i]
-		if arg == "--args" {
-			if len(canonical) != 0 || len(files) != 0 {
-				return nil, nil, errors.New("--args must be the only argument source")
-			}
-			result, err := NormalizeArguments(args[i:], stdin, nil)
-			return result, nil, err
-		}
-		if strings.HasPrefix(arg, "--") {
-			keyval := strings.TrimPrefix(arg, "--")
-			key, value, hasValue := strings.Cut(keyval, "=")
-			if key == "" || key == "args" {
-				return nil, nil, errors.New("invalid tool argument flag")
-			}
-			if !hasValue {
-				if i+1 >= len(args) || strings.HasPrefix(args[i+1], "--") {
-					return nil, nil, errors.New("tool argument flag requires a value")
-				}
-				i++
-				value = args[i]
-			}
-			if strings.HasPrefix(value, "@") && len(value) > 1 {
-				if _, exists := files[key]; exists {
-					return nil, nil, errors.New("duplicate tool argument")
-				}
-				path, err := filepath.Abs(strings.TrimPrefix(value, "@"))
-				if err != nil {
-					return nil, nil, errors.New("invalid tool argument file path")
-				}
-				files[key] = filepath.Clean(path)
-			}
-			canonical = append(canonical, key+"="+value)
+	normalized, err := NormalizeArguments(args, stdin, func(path string) ([]byte, error) { return []byte("@" + path), nil })
+	if err != nil || len(normalized) == 0 || normalized[0] == "--args" {
+		return normalized, nil, err
+	}
+	var files map[string]string
+	for _, entry := range normalized {
+		key, value, _ := strings.Cut(entry, "=")
+		if !strings.HasPrefix(value, "@") {
 			continue
 		}
-		if strings.HasPrefix(arg, "-") {
-			return nil, nil, errors.New("invalid tool argument")
+		path, err := filepath.Abs(value[1:])
+		if err != nil {
+			return nil, nil, errors.New("invalid tool argument file path")
 		}
-		if !strings.Contains(arg, "=") || strings.HasPrefix(arg, "=") {
-			return nil, nil, errors.New("tool arguments must use key=value or --key value")
+		if files == nil {
+			files = make(map[string]string)
 		}
-		canonical = append(canonical, arg)
+		files[key] = path
 	}
-	if len(files) == 0 {
-		files = nil
-	}
-	return canonical, files, nil
+	return normalized, files, nil
 }
 
 // Arguments converts a canonical vector into a JSON object. Only unambiguous scalar
@@ -400,13 +369,4 @@ func uniqueJSONValue(decoder *json.Decoder) (any, error) {
 	default:
 		return token, nil
 	}
-}
-
-// TargetTool splits the required target.tool identifier.
-func TargetTool(value string) (target, tool string, err error) {
-	separator := strings.LastIndex(value, ".")
-	if separator <= 0 || separator == len(value)-1 {
-		return "", "", fmt.Errorf("expected target.tool")
-	}
-	return value[:separator], value[separator+1:], nil
 }

@@ -35,8 +35,6 @@ const (
 	EnvExec             Operation = "env.exec"
 	MCPList             Operation = "mcp.list"
 	MCPCall             Operation = "mcp.call"
-	PluginList          Operation = "plugin.list"
-	PluginCall          Operation = "plugin.call"
 	LSPGotoDefinition   Operation = "lsp.goto-definition"
 	LSPWorkspaceSymbols Operation = "lsp.workspace-symbols"
 	LSPJavaDecompile    Operation = "lsp.java-decompile"
@@ -45,7 +43,7 @@ const (
 // callable reports whether the call endpoint serves the operation. env.exec streams from its own endpoint.
 func (op Operation) callable() bool {
 	switch op {
-	case EnvCopy, MCPList, MCPCall, PluginList, PluginCall, ResourceDownload,
+	case EnvCopy, MCPList, MCPCall, ResourceDownload,
 		LSPList, LSPInstall, LSPUninstall, LSPGotoDefinition, LSPWorkspaceSymbols, LSPJavaDecompile:
 		return true
 	default:

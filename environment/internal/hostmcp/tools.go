@@ -3,7 +3,6 @@ package hostmcp
 import (
 	"context"
 	"encoding/json"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"sort"
 	"strings"
@@ -29,8 +28,8 @@ type content struct {
 	MIMEType string `json:"mimeType,omitempty"`
 }
 
-// Handle uses the configured Studio authority for admission and continuously watches it for expiry.
-func (m *Manager) Handle(ctx context.Context, request executionipc.Request) (json.RawMessage, error) {
+// HandleAuthorized checks the current execution before discovery and again before invocation.
+func (m *Manager) HandleAuthorized(ctx context.Context, request executionipc.Request, authorize func(context.Context) error) (json.RawMessage, error) {
 	ctx, stopAuthorityWatch, err := m.authorityContext(ctx)
 	if err != nil {
 		return nil, err
@@ -48,11 +47,24 @@ func (m *Manager) Handle(ctx context.Context, request executionipc.Request) (jso
 	if m.ctx.Err() != nil {
 		return nil, executionipc.ErrUnavailable
 	}
+	if err := authorize(ctx); err != nil {
+		return nil, err
+	}
 	switch request.Operation {
 	case executionipc.MCPList:
 		return g.list(ctx, request.Args)
 	case executionipc.MCPCall:
-		return g.call(ctx, request.Args)
+		return g.call(ctx, request.Args, func(ctx context.Context) error {
+			if err := authorize(ctx); err != nil {
+				return err
+			}
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			if m.current != g {
+				return executionipc.ErrUnavailable
+			}
+			return ctx.Err()
+		})
 	default:
 		return nil, executionipc.ErrUnavailable
 	}
@@ -123,7 +135,7 @@ func collectTools(ctx context.Context, session *mcp.ClientSession) ([]*mcp.Tool,
 	return tools, nil
 }
 
-func (g *generation) call(ctx context.Context, args []string) (json.RawMessage, error) {
+func (g *generation) call(ctx context.Context, args []string, authorize func(context.Context) error) (json.RawMessage, error) {
 	if len(args) < 3 || args[1] != "--tool" || args[2] == "" {
 		return nil, executionipc.ErrInvalidArguments
 	}
@@ -152,10 +164,6 @@ func (g *generation) call(ctx context.Context, args []string) (json.RawMessage, 
 		}
 		var canonical []string
 		if len(parameters) == 2 && parameters[0] == "--args" {
-			var object map[string]json.RawMessage
-			if jsonv2.Unmarshal([]byte(parameters[1]), &object) != nil || object == nil {
-				return nil, executionipc.ErrInvalidArguments
-			}
 			canonical = parameters
 		} else {
 			for i := 0; i < len(parameters); i += 2 {
@@ -183,6 +191,9 @@ func (g *generation) call(ctx context.Context, args []string) (json.RawMessage, 
 		}
 		if serverCtx.Err() != nil {
 			return nil, executionipc.ErrUnavailable
+		}
+		if err := authorize(serverCtx); err != nil {
+			return nil, err
 		}
 		result, err := session.CallTool(serverCtx, &mcp.CallToolParams{Name: name, Arguments: arguments})
 		if err != nil {
