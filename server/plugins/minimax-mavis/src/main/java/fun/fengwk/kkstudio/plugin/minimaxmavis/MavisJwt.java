@@ -47,7 +47,7 @@ public final class MavisJwt {
       return Optional.empty();
     }
     JsonNode exp = decoded.get("exp");
-    if (exp == null || !exp.isNumber()) {
+    if (exp == null || !exp.isNumber() || !exp.canConvertToLong()) {
       return Optional.empty();
     }
     long seconds = exp.longValue();
