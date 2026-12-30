@@ -43,6 +43,18 @@ comment on column storage_blob.created_at is '创建时间';
 comment on column storage_blob.updated_at is '最近引用变更时间';
 comment on index uk_storage_blob_positive_hash is '内容去重：每个 (sha256, size_bytes) 至多一行正引用 Blob；零引用行不占用该键，新的内容引用不受阻挡';
 
+create table storage_file_grant (
+    token_hash      char(64)        primary key check (token_hash ~ '^[0-9a-f]{64}$'),
+    blob_id         bigint          not null references storage_blob (id) on delete cascade,
+    created_at      timestamptz(3)  not null default current_timestamp
+);
+
+create index idx_storage_file_grant_blob on storage_file_grant (blob_id);
+comment on table storage_file_grant is '正式文件读取凭据，授权本身不延长文件保留期限';
+comment on column storage_file_grant.token_hash is '随机文件令牌规范文本的 SHA-256 摘要';
+comment on column storage_file_grant.blob_id is '授权读取的正式 Blob';
+comment on column storage_file_grant.created_at is '首次签发时间';
+
 create table storage_upload (
     id                        bigint          primary key check (id > 0),
     owner_user_id             bigint check (owner_user_id > 0),
@@ -407,6 +419,7 @@ comment on column system_setting.updated_at is '最近修改时间';
 
 create table system_identity (
     id              bigint          primary key,
+    deployment_id   uuid            not null default gen_random_uuid(),
     mux_static_key  bytea           not null,
     created_at      timestamptz(3)  not null default current_timestamp,
     constraint ck_system_identity_id check (id = 1),
@@ -415,6 +428,7 @@ create table system_identity (
 
 comment on table system_identity is 'Studio 长期传输身份（单行 id=1）：独立初始化并持久持有，不受设置版本、设置重置或配置同步影响，绝不外泄';
 comment on column system_identity.id is '单行固定主键（`1`）';
+comment on column system_identity.deployment_id is '无外键：部署作用域，隔离不同部署的同号业务对象，不作凭据';
 comment on column system_identity.mux_static_key is 'Server 32 字节 X25519 静态私钥（仅内部读写）';
 comment on column system_identity.created_at is '身份首次写入时间（初始化后不再原地更新）';
 
@@ -675,6 +689,7 @@ create table harness_thread_command (
     kind                  varchar(32)     not null,
     submitted_by_user_id  bigint          references studio_user (id) on delete restrict check (submitted_by_user_id > 0),
     payload               jsonb           check (jsonb_typeof(payload) = 'object'),
+    key_kind              varchar(24)     not null default 'EXTERNAL',
     idempotency_key       uuid            not null,
     request_hash          char(64)        not null,
     applied_entry_id      bigint check (applied_entry_id > 0),
@@ -690,7 +705,10 @@ create table harness_thread_command (
         references harness_thread (id) on delete restrict,
     constraint fk_harness_thread_command_applied foreign key (applied_entry_id)
         references harness_entry (id) on delete restrict,
-    constraint uk_harness_thread_command_idempotency unique (thread_id, idempotency_key),
+    constraint ck_harness_thread_command_key_kind check (
+        key_kind in ('EXTERNAL', 'SUBAGENT_INPUT', 'JOB_RESULT', 'SCHEDULE', 'MERGE')
+    ),
+    constraint uk_harness_thread_command_idempotency unique (thread_id, key_kind, idempotency_key),
     constraint ck_harness_thread_command_control_identity check (
         payload ->> 'identity' is null
         or (jsonb_typeof(payload -> 'identity') = 'string'
@@ -750,7 +768,8 @@ comment on column harness_thread_command.sequence is 'Thread 内单调递增序�
 comment on column harness_thread_command.kind is 'Command payload 类型';
 comment on column harness_thread_command.submitted_by_user_id is '用户提交者；纯内部命令可以为空';
 comment on column harness_thread_command.payload is '排队中或已取消时为 JSON 对象，已应用时必须为空；identity 字段只保存 harness_control_authorization.control_id 引用字符串';
-comment on column harness_thread_command.idempotency_key is '客户端幂等键（UUID），同一 Thread 内唯一';
+comment on column harness_thread_command.key_kind is '由服务端确定的幂等用途，外部请求不能指定内部用途';
+comment on column harness_thread_command.idempotency_key is '同一 Thread 相同用途内唯一的幂等请求键';
 comment on column harness_thread_command.request_hash is '客户端 raw 命令（含 ordered contents 与 uploadId）的 canonical SHA-256（64 小写 hex）；同 idempotencyKey 重放必须精确匹配';
 comment on column harness_thread_command.applied_entry_id is 'APPLIED 时应用的 Entry；与 cancelled_at 互斥';
 comment on column harness_thread_command.stop_request_id is '无外键：Stop 请求身份无独立数据表；CANCELLED 时取消它的 Stop stopRequestId（queued-only receipt 幂等键）；与 cancelled_at 成对';
@@ -1296,6 +1315,8 @@ create table harness_env_operation_exit (
     execution_id                bigint          not null check (execution_id > 0),
     kind                        varchar(8)      not null,
     source_execution_id         bigint          not null check (source_execution_id > 0),
+    request_key                 uuid            not null,
+    request_hash                char(64)        not null check (request_hash ~ '^[0-9a-f]{64}$'),
     control_id                     bigint          not null check (control_id > 0),
     copy_from_environment_id    bigint check (copy_from_environment_id > 0),
     receipt_environment_id      bigint          not null check (receipt_environment_id > 0),
@@ -1308,6 +1329,7 @@ create table harness_env_operation_exit (
     created_at                  timestamptz(3)  not null default current_timestamp,
     updated_at                  timestamptz(3)  not null default current_timestamp,
     constraint pk_harness_env_operation_exit primary key (execution_id),
+    constraint uk_harness_env_operation_request unique (source_execution_id, request_key),
     constraint fk_harness_env_operation_exit_fact foreign key (execution_id)
         references harness_execution_exit (execution_id) on delete cascade,
     constraint ck_harness_env_operation_exit_kind check (
@@ -1335,7 +1357,6 @@ create table harness_env_operation_exit (
         references environment (id) on delete restrict
 );
 
-create index idx_harness_env_operation_source on harness_env_operation_exit (source_execution_id);
 create index idx_harness_env_operation_exit_receipt_environment
     on harness_env_operation_exit (receipt_environment_id);
 create index idx_harness_env_operation_exit_due
@@ -1349,6 +1370,8 @@ comment on column harness_env_operation_exit.authorization_epoch is '跨环境�
 comment on table harness_env_operation_exit is '跨环境操作的冻结身份、目标回执及对账进度，退出结论与通用退出事实同事务提交';
 comment on column harness_env_operation_exit.execution_id is '稳定操作 ID，与通用 REMOTE 退出事实共用主键';
 comment on column harness_env_operation_exit.kind is '受管命令 EXEC 或文件发布 COPY';
+comment on column harness_env_operation_exit.request_key is '发起宿主生成的请求键，已接纳请求重放仅核对原操作';
+comment on column harness_env_operation_exit.request_hash is '规范请求内容摘要，用于拒绝同键不同参数';
 comment on column harness_env_operation_exit.source_execution_id is '发起操作的原受管执行 ID，不从父退出事实推断';
 comment on column harness_env_operation_exit.control_id is '无外键：源执行的控制目标 ID，跨回合保持不变，不是历史条目 ID';
 comment on column harness_env_operation_exit.copy_from_environment_id is 'COPY 的文件来源 Environment；EXEC 为空';
@@ -1387,6 +1410,7 @@ comment on index idx_session_blob_ref_blob is '按 blob 反向枚举持有它的
 
 create table temp_upload (
     id                   bigint          primary key check (id > 0),
+    managed_entry_id     uuid            not null,
     owner_user_id        bigint          not null references studio_user (id) on delete restrict check (owner_user_id > 0),
     space_id             bigint          not null check (space_id > 0),
     target_session_id    bigint check (target_session_id > 0),
@@ -1404,6 +1428,7 @@ create table temp_upload (
     consumed_at          timestamptz(3),
     created_at           timestamptz(3)  not null default current_timestamp,
     updated_at           timestamptz(3)  not null default current_timestamp,
+    constraint uk_temp_upload_environment_entry unique (environment_id, managed_entry_id),
     constraint fk_temp_upload_target_thread foreign key (target_session_id, target_thread_id)
         references harness_thread (session_id, id) on delete cascade,
     constraint fk_temp_upload_consumed_thread foreign key (consumed_session_id, consumed_thread_id)
@@ -1424,10 +1449,10 @@ create table temp_upload (
 create index idx_temp_upload_expiry on temp_upload (expires_at, id);
 create index idx_temp_upload_target_thread on temp_upload (target_session_id, target_thread_id);
 create index idx_temp_upload_consumed_thread on temp_upload (consumed_session_id, consumed_thread_id);
-create index idx_temp_upload_environment on temp_upload (environment_id);
 
 comment on table temp_upload is '宿主临时上传回执：原目标与消费后归属分离';
-comment on column temp_upload.id is '宿主管理文件标识，同时为上传回执主键';
+comment on column temp_upload.id is 'Server 分配的上传回执号';
+comment on column temp_upload.managed_entry_id is '无外键：宿主卡片内的原始临时文件句柄';
 comment on column temp_upload.owner_user_id is '上传者账号 ID';
 comment on column temp_upload.space_id is '无外键：空间由应用存储，经空间 SPI 校验';
 comment on column temp_upload.target_session_id is '原始目标公开根 Thread 所属 Session ID，与 target_thread_id 成对存在；创建预绑定时为空';
