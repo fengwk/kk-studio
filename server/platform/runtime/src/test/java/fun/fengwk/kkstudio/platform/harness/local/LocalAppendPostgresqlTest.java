@@ -16,9 +16,13 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
+import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
+import org.springframework.transaction.interceptor.TransactionInterceptor;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.TurnStopCommand;
@@ -53,9 +57,16 @@ import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
 import fun.fengwk.kkstudio.platform.daemon.server.LeaseBindResult;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentChangeNotifier;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.environment.registry.RegistrationTokens;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
+import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.BuiltinActiveRoots;
 import fun.fengwk.kkstudio.platform.harness.response.HarnessResponseCatalog;
 import fun.fengwk.kkstudio.platform.harness.response.HarnessRuntimeResponseMapper;
@@ -230,23 +241,25 @@ class LocalAppendPostgresqlTest {
   @Test
   void archiveBeforeRegistrationRejectsLaunchWithoutExitFact() {
     setup(true, false);
-    when(preparation.lockAuthorization(any(), any())).thenReturn(true);
+    useStoredAuthorization();
+    archive(true);
 
     assertNull(journal.prepare(claim, route));
     assertTrue(store.<Boolean>readSnapshot(tx -> tx.exits().find(run).isEmpty()));
-    assertArchiveRejection();
+    assertRejection("SPACE_ARCHIVED");
     verify(preparation, never()).prepare(any(), any(), any(), any(), any());
   }
 
   @Test
   void archiveAfterRegistrationStillAllowsAttachButNotFirstStart() {
     setup(true, false);
+    useStoredAuthorization();
     assertNotNull(journal.prepare(claim, route));
-    when(preparation.lockAuthorization(any(), any())).thenReturn(true);
+    archive(true);
 
     assertNotNull(journal.prepare(claim, route));
     assertThrows(ClaimLostSignal.class, () -> journal.beforeStart(claim, route));
-    assertArchiveRejection();
+    assertRejection("SPACE_ARCHIVED");
     assertEquals(
         ExecutionExitState.NOT_STARTED,
         store.readSnapshot(tx -> tx.exits().find(run).orElseThrow().state()));
@@ -254,21 +267,26 @@ class LocalAppendPostgresqlTest {
 
   @Test
   void archivedRunningTurnReconcilesOfferedSteerAndCommitsTerminalHistory() {
-    when(preparation.lockAuthorization(any(), any())).thenReturn(true);
+    useStoredAuthorization();
+    archive(true);
+    clearInvocations(preparation);
     assertNull(journal.reserveSteer(claim, route, snapshot("")));
+    verify(preparation, never()).lockAuthorization(any(), any());
     append(1);
     assertNull(journal.reserveSteer(claim, route, snapshot("")));
     verify(preparation, never()).input(any(), any());
 
-    when(preparation.lockAuthorization(any(), any())).thenReturn(false);
+    archive(false);
     var offered = journal.reserveSteer(claim, route, snapshot(""));
     assertNotNull(offered);
-    when(preparation.lockAuthorization(any(), any())).thenReturn(true);
+    archive(true);
+    clearInvocations(preparation);
 
     var receipt = journal.reserveSteer(claim, route, snapshot(""));
     assertNotNull(receipt);
     assertTrue(receipt.offered());
     assertEquals(offered.requestId(), receipt.requestId());
+    verify(preparation, never()).lockAuthorization(any(), any());
     assertTrue(
         journal.recordSteer(
             claim, route, receipt, snapshot("{\"kind\":\"rejected\",\"code\":\"not_active\"}")));
@@ -298,14 +316,270 @@ class LocalAppendPostgresqlTest {
         store.readSnapshot(tx -> tx.exits().find(run).orElseThrow().state()));
   }
 
-  private void assertArchiveRejection() {
+  @Test
+  void rejoiningAfterPreparationDoesNotRestoreTheGrantOrStartAProcess() {
+    setup(true, false);
+    useStoredAuthorization();
+    assertNotNull(journal.prepare(claim, route));
+    revokeMembership();
+    jdbc()
+        .update(
+            "insert into chat_space_member (space_id, user_id, role) values (?, ?, 'MEMBER')",
+            identity().spaceId(),
+            seed.actor());
+
+    assertNotNull(journal.prepare(claim, route));
+    assertThrows(ClaimLostSignal.class, () -> journal.beforeStart(claim, route));
+    assertRejection("TURN_AUTHORIZATION_CHANGED");
+    assertEquals(
+        ExecutionExitState.NOT_STARTED,
+        store.readSnapshot(tx -> tx.exits().find(run).orElseThrow().state()));
+  }
+
+  @Test
+  void losingMembershipDuringSteerPreparationDoesNotBlockReconciliation() {
+    useStoredAuthorization();
+    append(1);
+    doAnswer(
+            call -> {
+              revokeMembership();
+              return new PostgresqlLocalTurnJournal.Prepared<>(
+                  new Input("append-1", List.of()), List.of());
+            })
+        .when(preparation)
+        .input(any(), any());
+
+    assertNull(journal.reserveSteer(claim, route, snapshot("")));
+    verify(preparation).input(any(), any());
+    assertTrue(turnJournal().path("pendingSteer").isMissingNode());
+    assertFalse(journal.prepare(claim, route).accepted());
+    assertTrue(journal.observe(claim, route, snapshot("")));
+    assertTrue(journal.prepare(claim, route).accepted());
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void archivedOrRevokedTurnBlocksFreshControlsButSettlesAnOfferedAnswer(boolean revoke) {
+    useStoredAuthorization();
+    var offeredAnswer = seedControls();
+    journal.beforeControl(claim, route, offeredAnswer);
+    var nextAnswer = seedControls();
+    if (revoke) {
+      revokeMembership();
+    } else {
+      archive(true);
+    }
+
+    assertNull(journal.reserveJobStop(claim, route));
+    assertNull(journal.nextDecision(claim, route));
+    assertThrows(ClaimLostSignal.class, () -> journal.beforeControl(claim, route, nextAnswer));
+    assertEquals("PENDING", turnJournal().path("jobStops").path("native/a").asString());
+    assertEquals(
+        revoke ? "TURN_AUTHORIZATION_CHANGED" : "SPACE_ARCHIVED",
+        turnJournal().at("/answerAttempts/" + nextAnswer.requestId() + "/resultCode").asString());
+    assertTrue(
+        journal.recordAnswer(claim, route, offeredAnswer, snapshot("{\"kind\":\"answered\"}")));
+  }
+
+  @Test
+  void stoppedTurnOnlyAllowsAbortAndReleasedClaimCannotWriteExitEvidence() {
+    var answer = seedControls();
+    localRuntime().stopRoot(seed.threadId());
+    assertNull(journal.nextDecision(claim, route));
+    assertNull(journal.reserveJobStop(claim, route));
+    assertThrows(ClaimLostSignal.class, () -> journal.beforeControl(claim, route, answer));
+    journal.beforeControl(claim, route, null);
+    store.transaction(tx -> tx.work().release(claim));
+
+    var stopped = turnJournal();
+    var exit = new Event(run, "append", sequence + 1, EventKind.EXIT, null, true);
+    assertThrows(ClaimLostSignal.class, () -> journal.commitEvents(claim, route, List.of(exit)));
+    assertEquals(stopped, turnJournal());
+    assertEquals(
+        ExecutionExitState.UNCONFIRMED,
+        store.readSnapshot(tx -> tx.exits().find(run).orElseThrow().state()));
+  }
+
+  @Test
+  void idleObservationDoesNotRewriteJournal() {
+    var running = snapshot("");
+    journal.observe(claim, route, running);
+    String xmin = journalVersion();
+    assertFalse(journal.observe(claim, route, running));
+    assertEquals(xmin, journalVersion());
+  }
+
+  private String journalVersion() {
+    return jdbc()
+        .queryForObject("select xmin::text from local_execution where id = ?", String.class, run);
+  }
+
+  private LocalTurnWorker.Answer seedControls() {
+    return store.transaction(
+        tx -> {
+          tx.threads().lock(seed.threadId()).orElseThrow();
+          var local = privateStore(tx);
+          var data =
+              (ObjectNode)
+                  HarnessJson.STRICT_DECIMAL.readTree(local.lock(run).orElseThrow().journal());
+          data.withObjectProperty("jobStops").put("native/a", "PENDING");
+          var approval = data.withObjectProperty("approvals").putObject("approval-1");
+          LocalApprovalJournal.decide(approval, UUID.randomUUID(), true, null);
+          var answers = new LocalAnswerJournal(data);
+          var request = UUID.randomUUID();
+          var question = request.toString();
+          data.putObject("question").put("requestId", question);
+          answers.admit(request, question, "fixture", "null");
+          local.journal(run, data.toString());
+          return answers.delivery(false);
+        });
+  }
+
+  private void archive(boolean archived) {
+    jdbc()
+        .update(
+            "update chat_space set archived_at = "
+                + (archived ? "statement_timestamp()" : "null")
+                + " where id = ?",
+            identity().spaceId());
+  }
+
+  private void revokeMembership() {
+    jdbc()
+        .update(
+            "delete from chat_space_member where space_id = ? and user_id = ?",
+            identity().spaceId(),
+            seed.actor());
+  }
+
+  private void useStoredAuthorization() {
+    var id = identity();
+    var space = id.spaceId();
+    var actor = id.actorId();
+    var owner = id.placement().environmentOwnerId();
+    var session =
+        store.readSnapshot(tx -> tx.threads().find(seed.threadId()).orElseThrow().sessionId());
+    jdbc().update("insert into chat_space (id, title) values (?, 'fixture')", space);
+    jdbc()
+        .update(
+            "insert into chat_space_member (space_id, user_id, role, authorization_epoch) values (?, ?, 'MEMBER', 0), (?, ?, 'OWNER', 0)",
+            space,
+            actor,
+            space,
+            owner);
+    jdbc()
+        .update(
+            "insert into chat_space_environment (space_id, environment_id, shared_by_user_id, authorization_epoch) values (?, ?, ?, 0)",
+            space,
+            environment.value(),
+            owner);
+    // ChatSpace owns these relations in the application module. Adapt the fixture's real rows
+    // here instead of substituting a grant decision for the platform authorization code.
+    var relations = mock(SpaceRelations.class);
+    var jdbc = JdbcClient.create(jdbc());
+    when(relations.membership(space, actor))
+        .thenAnswer(
+            call ->
+                jdbc.sql("select role from chat_space_member where space_id = ? and user_id = ?")
+                    .params(space, actor)
+                    .query(SpaceRelations.Role.class)
+                    .optional());
+    when(relations.isActive(space))
+        .thenAnswer(
+            call ->
+                jdbc.sql("select archived_at is null from chat_space where id = ?")
+                    .param(space)
+                    .query(Boolean.class)
+                    .single());
+    when(relations.lockMembership(space, actor, false))
+        .thenAnswer(
+            call ->
+                jdbc.sql(
+                        """
+        select m.role, s.archived_at is not null from chat_space s join chat_space_member m on m.space_id = s.id
+        where s.id = ? and m.user_id = ? for share of s, m
+        """)
+                    .params(space, actor)
+                    .query(
+                        (rs, row) ->
+                            new SpaceRelations.Membership(
+                                SpaceRelations.Role.valueOf(rs.getString(1)), rs.getBoolean(2)))
+                    .optional());
+    when(relations.lockShare(
+            space, SpaceRelations.AssetKind.ENVIRONMENT, environment.value(), owner))
+        .thenAnswer(
+            call ->
+                jdbc.sql(
+                        "select 1 from chat_space_environment where space_id = ? and environment_id = ? and shared_by_user_id = ? for share")
+                    .params(space, environment.value(), owner)
+                    .query(Integer.class)
+                    .optional()
+                    .isPresent());
+    when(relations.grantEpochs(anySet()))
+        .thenAnswer(
+            call -> {
+              Set<SpaceRelations.GrantKey> keys = call.getArgument(0);
+              var epochs = new HashMap<SpaceRelations.GrantKey, Long>();
+              for (var key : keys) {
+                var epoch =
+                    switch (key.kind()) {
+                      case MEMBER -> jdbc.sql(
+                              "select authorization_epoch from chat_space_member where space_id = ? and user_id = ?")
+                          .params(key.space(), key.subject())
+                          .query(Long.class)
+                          .optional();
+                      case ENVIRONMENT -> jdbc.sql(
+                              "select authorization_epoch from chat_space_environment where space_id = ? and environment_id = ?")
+                          .params(key.space(), key.subject())
+                          .query(Long.class)
+                          .optional();
+                      default -> throw new AssertionError("unexpected grant " + key.kind());
+                    };
+                epoch.ifPresent(value -> epochs.put(key, value));
+              }
+              return epochs;
+            });
+    var placement =
+        Optional.of(new SpaceRelations.Placement(space, environment.value(), "/fixture"));
+    when(relations.placement(session)).thenReturn(placement);
+    when(relations.lockPlacement(space, session)).thenReturn(placement);
+    ThreadWorkspaces workspaces =
+        root ->
+            root.equals(seed.threadId())
+                ? Optional.of(
+                    new ThreadWorkspaces.Directory(
+                        session, environment.value(), WorkspaceMode.EXISTING, "/fixture"))
+                : Optional.empty();
+    var authorization =
+        new HarnessTurnAuthorization(
+            new HarnessPlacementQuery(jdbc),
+            relations,
+            new SpaceAccess(
+                relations,
+                new StudioUserLock(jdbc),
+                jdbc,
+                new EnvironmentAccessQuery(jdbc),
+                new AgentAccessQuery(jdbc)),
+            workspaces);
+    var proxy = new ProxyFactory(authorization);
+    proxy.addAdvice(
+        new TransactionInterceptor(
+            new DataSourceTransactionManager(jdbc().getDataSource()),
+            new AnnotationTransactionAttributeSource()));
+    var launch =
+        new LocalLaunchPreparation((HarnessTurnAuthorization) proxy.getProxy(), null, null);
+    when(preparation.lockAuthorization(any(), any()))
+        .thenAnswer(call -> launch.lockAuthorization(call.getArgument(0), call.getArgument(1)));
+  }
+
+  private void assertRejection(String code) {
     assertTrue(
         history().stream()
             .anyMatch(
                 entry ->
                     entry.payload() instanceof NativeTerminalPayload terminal
                         && terminal.error() != null
-                        && terminal.error().code().equals("SPACE_ARCHIVED")));
+                        && terminal.error().code().equals(code)));
   }
 
   /** Daemon 重连先锁环境再写连接行；回合事务须在授权锁之后才锁连接行，否则两者互相等待。 */
@@ -1408,7 +1682,7 @@ class LocalAppendPostgresqlTest {
   private TurnIdentity identity() {
     return store.readSnapshot(
         tx ->
-            ((TurnStartPayload) tx.entries().find(seed.start()).orElseThrow().payload())
+            ((HistoryStartPayload) tx.entries().find(seed.start()).orElseThrow().payload())
                 .identity());
   }
 

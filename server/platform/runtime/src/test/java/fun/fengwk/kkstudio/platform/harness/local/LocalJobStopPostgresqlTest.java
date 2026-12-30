@@ -13,6 +13,7 @@ import tools.jackson.databind.node.ObjectNode;
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.history.*;
 import fun.fengwk.kkstudio.harness.api.job.JobSource;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
@@ -22,6 +23,7 @@ import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.*;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
+import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 
@@ -69,6 +71,22 @@ class LocalJobStopPostgresqlTest {
                 tx.work()
                     .claimNext(LocalTurnWorker.TYPE, UUID.randomUUID(), Duration.ofMinutes(2), node)
                     .orElseThrow());
+    store.transaction(
+        tx -> {
+          ExecutionExitLedger.lockAncestorChain(tx, seed.threadId());
+          ExecutionExitLedger.register(
+              tx,
+              runId,
+              seed.threadId(),
+              runId,
+              1,
+              claim.leaseToken(),
+              ExecutionExitKind.LOCAL_EXECUTION,
+              null,
+              environment,
+              seed.start());
+          return null;
+        });
     var stop = journal.reserveJobStop(claim, route);
     assertNotNull(stop);
     assertEquals("native/a", stop.jobId());
