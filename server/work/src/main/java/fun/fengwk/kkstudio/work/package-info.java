@@ -15,7 +15,7 @@
  * fun.fengwk.kkstudio.work.ServiceableRoutes} 在 claim 事务内提供。路由存在性查询与到期只读视图 SQL 片段集中在 {@link
  * fun.fengwk.kkstudio.work.DurableWorkQueries}。
  *
- * <p>due、lease 有效性与动态截止时间一律以数据库 {@code statement_timestamp()} 为权威；调用方只提供相对 {@link
- * java.time.Duration}，多节点时钟偏差不会提前抢占别人的租约。
+ * <p>到期判断、租约有效性与相对期限计算以数据库 {@code statement_timestamp()} 为权威；调用方可提供毫秒精度的相对 {@link
+ * java.time.Duration} 或绝对到期点 {@link java.time.Instant}。
  */
 package fun.fengwk.kkstudio.work;

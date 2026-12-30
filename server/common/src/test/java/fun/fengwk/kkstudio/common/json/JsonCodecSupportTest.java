@@ -1,11 +1,13 @@
 package fun.fengwk.kkstudio.common.json;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import tools.jackson.core.exc.StreamReadException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -21,6 +23,53 @@ class JsonCodecSupportTest {
 
   private static ObjectNode object(String json) {
     return (ObjectNode) MAPPER.readTree(json);
+  }
+
+  @Test
+  void scalarReadersKeepFieldPaths() {
+    for (ObjectNode node :
+        new ObjectNode[] {object("{}"), object("{\"x\":null}"), object("{\"x\":1}")}) {
+      rejects("x must be text", () -> JsonCodecSupport.text(node, "x"));
+      rejects("args.x must be text", () -> JsonCodecSupport.requiredText(node, "x", "args"));
+      rejects("x must be boolean", () -> JsonCodecSupport.bool(node, "x"));
+      rejects("args.x must be boolean", () -> JsonCodecSupport.requiredBoolean(node, "x", "args"));
+      if (node.hasNonNull("x")) {
+        rejects("x must be text or null", () -> JsonCodecSupport.decodeNullableText(node, "x"));
+        rejects(
+            "args.x must be text or null", () -> JsonCodecSupport.nullableText(node, "x", "args"));
+      } else {
+        assertNull(JsonCodecSupport.decodeNullableText(node, "x"));
+        assertNull(JsonCodecSupport.nullableText(node, "x", "args"));
+      }
+    }
+    ObjectNode valid = object("{\"x\":\"\",\"flag\":true}");
+    assertEquals("", JsonCodecSupport.text(valid, "x"));
+    assertEquals("", JsonCodecSupport.requiredText(valid, "x", "args"));
+    assertEquals("", JsonCodecSupport.decodeNullableText(valid, "x"));
+    assertEquals("", JsonCodecSupport.nullableText(valid, "x", "args"));
+    assertTrue(JsonCodecSupport.bool(valid, "flag"));
+    assertTrue(JsonCodecSupport.requiredBoolean(valid, "flag", "args"));
+  }
+
+  @Test
+  void nonNegativeLongReadersRejectOverflowBeforeNarrowing() {
+    for (String literal : new String[] {"-1", "1.5", "18446744073709551616"}) {
+      ObjectNode node = object("{\"x\":" + literal + "}");
+      rejects(
+          "x must be a non-negative integer", () -> JsonCodecSupport.nonNegativeLong(node, "x"));
+      rejects(
+          "args.x must be a non-negative integer",
+          () -> JsonCodecSupport.requiredNonNegativeLong(node, "x", "args"));
+    }
+    for (long value : new long[] {0, Long.MAX_VALUE}) {
+      ObjectNode node = MAPPER.createObjectNode().put("x", value);
+      assertEquals(value, JsonCodecSupport.nonNegativeLong(node, "x"));
+      assertEquals(value, JsonCodecSupport.requiredNonNegativeLong(node, "x", "args"));
+    }
+  }
+
+  private static void rejects(String message, Executable read) {
+    assertEquals(message, assertThrows(IllegalArgumentException.class, read).getMessage());
   }
 
   /** object 同时拒绝 null 与标量/数组，并原样返回 object 节点。 */

@@ -78,7 +78,11 @@ public final class NullCharacters {
     if (node.isObject()) {
       ObjectNode copy = NODES.objectNode();
       for (Map.Entry<String, JsonNode> entry : node.properties()) {
-        copy.set(replace(entry.getKey()), rebuild(entry.getValue()));
+        String key = replace(entry.getKey());
+        if (copy.has(key)) {
+          throw new IllegalArgumentException("duplicate JSON field after NUL replacement");
+        }
+        copy.set(key, rebuild(entry.getValue()));
       }
       return copy;
     }

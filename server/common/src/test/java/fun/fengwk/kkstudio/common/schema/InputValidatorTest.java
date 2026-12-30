@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.common.schema;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -12,6 +13,21 @@ import java.util.Set;
 
 /** {@link InputValidator} 对各种 SchemaElement（字符串、整数、数值、布尔、枚举、数组、对象）的递归匹配与非法输入拦截测试。 */
 class InputValidatorTest {
+  @Test
+  void validatesStrictRootObject() {
+    InputSchema schema =
+        new InputSchema("args", Map.of("count", new IntegerSchema("count")), Set.of(), false);
+    InputValidator.validate(" ", schema);
+    InputValidator.validate(null, schema);
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> InputValidator.validate("{\"count\":1,\"count\":2}", schema));
+    assertThrows(IllegalArgumentException.class, () -> InputValidator.validate("{} {}", schema));
+    assertEquals(
+        "argumentsJson must be a JSON object",
+        assertThrows(IllegalArgumentException.class, () -> InputValidator.validate("[]", schema))
+            .getMessage());
+  }
 
   /** 验证基本标量字段类型不匹配时均被明确拒绝。 */
   @Test
@@ -147,6 +163,17 @@ class InputValidatorTest {
                         false))),
             Set.of("items"),
             false);
+
+    assertEquals(
+        "argumentsJson does not match inputSchema: $.items[1] must be object",
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> InputValidator.validate("{\"items\":[{\"id\":1},false]}", schema))
+            .getMessage());
+    assertEquals(
+        "argumentsJson does not match inputSchema: $.items is required",
+        assertThrows(IllegalArgumentException.class, () -> InputValidator.validate(" ", schema))
+            .getMessage());
 
     // 合法嵌套
     assertDoesNotThrow(

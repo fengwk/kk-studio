@@ -11,7 +11,7 @@ final class SchemaValidation {
   static Map<String, SchemaElement> copyProperties(Map<String, SchemaElement> properties) {
     Map<String, SchemaElement> copied =
         Map.copyOf(Objects.requireNonNull(properties, "properties"));
-    if (copied.keySet().stream().anyMatch(name -> name == null || name.isBlank())) {
+    if (copied.keySet().stream().anyMatch(String::isBlank)) {
       throw new IllegalArgumentException("properties must use non-blank names");
     }
     return copied;

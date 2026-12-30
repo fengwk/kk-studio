@@ -43,18 +43,17 @@ public final class JsonCodecSupport {
   }
 
   public static String text(ObjectNode node, String field) {
-    JsonNode value = node.get(field);
-    if (value == null || !value.isString()) {
-      throw new IllegalArgumentException(field + " must be text");
-    }
-    return value.stringValue();
+    return readRequiredText(node.get(field), field);
   }
 
   /** 读取必填文本字段，允许空串；缺失、null 或非文本按上下文拒绝。 */
   public static String requiredText(ObjectNode node, String field, String context) {
-    JsonNode value = node.get(field);
+    return readRequiredText(node.get(field), context + "." + field);
+  }
+
+  private static String readRequiredText(JsonNode value, String label) {
     if (value == null || !value.isString()) {
-      throw new IllegalArgumentException(context + "." + field + " must be text");
+      throw new IllegalArgumentException(label + " must be text");
     }
     return value.stringValue();
   }
@@ -70,40 +69,35 @@ public final class JsonCodecSupport {
 
   /** 读取可空文本字段：缺失或 JSON null 返回 null；其他非文本按上下文拒绝。 */
   public static String nullableText(ObjectNode node, String field, String context) {
-    JsonNode value = node.get(field);
+    return readNullableText(node.get(field), context + "." + field);
+  }
+
+  private static String readNullableText(JsonNode value, String label) {
     if (value == null || value.isNull()) {
       return null;
     }
     if (!value.isString()) {
-      throw new IllegalArgumentException(context + "." + field + " must be text or null");
+      throw new IllegalArgumentException(label + " must be text or null");
     }
     return value.stringValue();
   }
 
   public static String decodeNullableText(ObjectNode node, String field) {
-    JsonNode value = node.get(field);
-    if (value == null || value.isNull()) {
-      return null;
-    }
-    if (!value.isString()) {
-      throw new IllegalArgumentException(field + " must be text or null");
-    }
-    return value.stringValue();
+    return readNullableText(node.get(field), field);
   }
 
   public static boolean bool(ObjectNode node, String field) {
-    JsonNode value = node.get(field);
-    if (value == null || !value.isBoolean()) {
-      throw new IllegalArgumentException(field + " must be boolean");
-    }
-    return value.booleanValue();
+    return readRequiredBoolean(node.get(field), field);
   }
 
   /** 读取必填布尔字段；缺失、null 或非布尔按上下文拒绝。 */
   public static boolean requiredBoolean(ObjectNode node, String field, String context) {
-    JsonNode value = node.get(field);
+    return readRequiredBoolean(node.get(field), context + "." + field);
+  }
+
+  private static boolean readRequiredBoolean(JsonNode value, String label) {
     if (value == null || !value.isBoolean()) {
-      throw new IllegalArgumentException(context + "." + field + " must be boolean");
+      throw new IllegalArgumentException(label + " must be boolean");
     }
     return value.booleanValue();
   }
@@ -121,15 +115,7 @@ public final class JsonCodecSupport {
   }
 
   public static long nonNegativeLong(ObjectNode node, String field) {
-    JsonNode value = node.get(field);
-    if (value == null || !value.isIntegralNumber() || !value.canConvertToLong()) {
-      throw new IllegalArgumentException(field + " must be a non-negative integer");
-    }
-    long parsed = value.longValue();
-    if (parsed < 0) {
-      throw new IllegalArgumentException(field + " must be a non-negative integer");
-    }
-    return parsed;
+    return readRequiredNonNegativeLong(node.get(field), field);
   }
 
   /** 读取必填非负 int 字段；缺失、null、非整数、越界或负值按上下文拒绝。 */
@@ -152,9 +138,12 @@ public final class JsonCodecSupport {
 
   /** 读取必填非负 long 字段；缺失、null、非整数、越界或负值按上下文拒绝。 */
   public static long requiredNonNegativeLong(ObjectNode node, String field, String context) {
-    JsonNode value = node.get(field);
+    return readRequiredNonNegativeLong(node.get(field), context + "." + field);
+  }
+
+  private static long readRequiredNonNegativeLong(JsonNode value, String label) {
     if (!isLong(value) || value.longValue() < 0) {
-      throw new IllegalArgumentException(context + "." + field + " must be a non-negative integer");
+      throw new IllegalArgumentException(label + " must be a non-negative integer");
     }
     return value.longValue();
   }

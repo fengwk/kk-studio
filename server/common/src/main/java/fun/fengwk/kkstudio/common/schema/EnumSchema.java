@@ -12,7 +12,7 @@ public record EnumSchema(String description, List<String> values, Integer minLen
 
   public EnumSchema {
     values = List.copyOf(values);
-    if (values.isEmpty() || values.stream().anyMatch(value -> value == null || value.isBlank())) {
+    if (values.isEmpty() || values.stream().anyMatch(String::isBlank)) {
       throw new IllegalArgumentException("values must contain non-blank entries");
     }
     if (minLength != null && minLength < 0) {

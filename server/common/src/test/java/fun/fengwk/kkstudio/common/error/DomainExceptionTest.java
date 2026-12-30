@@ -21,6 +21,7 @@ class DomainExceptionTest {
   @Test
   void errorCodeEnumValuesAndLowercaseCodes() {
     // 验证所有枚举定义及其对外契约的 lowercase code 字符串。
+    assertEquals("forbidden", DomainErrorCode.FORBIDDEN.code());
     assertEquals("validation", DomainErrorCode.VALIDATION.code());
     assertEquals("not_found", DomainErrorCode.NOT_FOUND.code());
     assertEquals("version_conflict", DomainErrorCode.VERSION_CONFLICT.code());
@@ -165,6 +166,37 @@ class DomainExceptionTest {
   }
 
   @Test
+  void reasonFactoriesPreserveCoordinates() {
+    assertCoordinates(
+        DomainException.notFoundReason("MISSING", "missing"),
+        DomainErrorCode.NOT_FOUND,
+        null,
+        "MISSING");
+    assertCoordinates(
+        DomainException.notFound("agent", "MISSING", "missing"),
+        DomainErrorCode.NOT_FOUND,
+        "agent",
+        "MISSING");
+    assertCoordinates(
+        DomainException.unauthorized("NO_SESSION", "denied"),
+        DomainErrorCode.UNAUTHORIZED,
+        null,
+        "NO_SESSION");
+    assertCoordinates(
+        DomainException.forbidden("NO_ACCESS", "denied"),
+        DomainErrorCode.FORBIDDEN,
+        null,
+        "NO_ACCESS");
+  }
+
+  private static void assertCoordinates(
+      DomainException error, DomainErrorCode code, String resource, String reason) {
+    assertEquals(code, error.code());
+    assertEquals(resource, error.resource());
+    assertEquals(reason, error.reason());
+  }
+
+  @Test
   void reasonValidationRejectsInvalidFormats() {
     // 验证所有接受 reason 的工厂对 null、空串、小写、空格、中划线等非大写下划线字符串统一抛出 IllegalArgumentException。
     String[] invalidReasons = {
@@ -181,6 +213,15 @@ class DomainExceptionTest {
     };
 
     for (String invalid : invalidReasons) {
+      assertThrows(
+          IllegalArgumentException.class, () -> DomainException.notFoundReason(invalid, "missing"));
+      assertThrows(
+          IllegalArgumentException.class,
+          () -> DomainException.notFound("agent", invalid, "missing"));
+      assertThrows(
+          IllegalArgumentException.class, () -> DomainException.unauthorized(invalid, "denied"));
+      assertThrows(
+          IllegalArgumentException.class, () -> DomainException.forbidden(invalid, "denied"));
       assertThrows(
           IllegalArgumentException.class,
           () -> DomainException.conflict(invalid, "conflict message"));

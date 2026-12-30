@@ -142,6 +142,18 @@ class StrictJsonTest {
   }
 
   @Test
+  void rejectsNullListsAndElementsWithContext() {
+    for (String input : List.of("null", "[null]")) {
+      assertEquals(
+          "malformed values JSON",
+          assertThrows(
+                  IllegalArgumentException.class,
+                  () -> StrictJson.standard().readList(input, Renamed.class, "values"))
+              .getMessage());
+    }
+  }
+
+  @Test
   void readsListsStrictly() {
     // 意图：数组按元素类型严格绑定并返回不可变列表；元素结构错误或非数组都拒绝。
     StrictJson standard = StrictJson.standard();

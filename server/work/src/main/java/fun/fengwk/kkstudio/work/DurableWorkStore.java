@@ -27,8 +27,8 @@ import java.util.function.Supplier;
  * durable_work} 提示。没有外层事务时 {@link DurableWorkJdbc#inTransaction} 开启短事务；绝不使用 {@code
  * REQUIRES_NEW}，也绝不吞掉底层 JDBC 异常。
  *
- * <p>时间域：due、lease 签发与有效性一律使用数据库 {@code statement_timestamp()} 截断到毫秒；调用方只提供相对 {@link
- * Duration}。持有者操作用锁行之后的独立语句读取数据库时间，并用同一时间计算新的相对期限。路由只影响 claim：{@code route_key} 是不透明数字
+ * <p>相对期限、租约签发与有效性判断以数据库 {@code statement_timestamp()} 截断到毫秒为准。调用方提供毫秒精度的相对 {@link Duration} 或绝对到期点
+ * {@link Instant}。持有者操作用锁行之后的独立语句读取数据库时间，并用同一时间计算新的相对期限。路由只影响 claim：{@code route_key} 是不透明数字
  * 路由键，非空时要求事务内提供的可服务路由键集合包含该值；其业务含义完全由平台适配器决定。
  */
 public final class DurableWorkStore {
