@@ -139,6 +139,11 @@ test('main CI stages the release with the configured Go and smokes every host in
   const smoke = jobBlock(ci, 'test')
   assert.ok(smoke.includes('windows-latest'))
   assert.ok(smoke.includes('smoke-archive.ps1'))
+  const cross = smoke.split('      - name: Download staged archives')[0]
+  assert.match(cross, /if: matrix\.platform == 'macos-arm64' && needs\.release_stage\.result == 'success'/)
+  assert.ok(cross.includes('scripts/daemon/prepare-release.sh "$RELEASE_TAG" linux arm64'))
+  assert.ok(cross.includes('mv environment/release/linux-arm64 "$probe/"'))
+  assert.ok(cross.includes('for target in ./kk-cli ./runtime/code-server/lib/node; do'))
   // The tag workflow publishes those verified archives; it neither rebuilds nor re-smokes them.
   const release = workflow('daemon-release.yml')
   assert.doesNotMatch(release, /prepare-release\.sh "|smoke-archive\.(?:sh|ps1) "|uses: actions\/setup-go/)

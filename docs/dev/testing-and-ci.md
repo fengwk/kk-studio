@@ -94,7 +94,7 @@ env JAVA_HOME="$JAVA_HOME_21" KK_STUDIO_REAL_BETA_PROBE=true \
 node --test environment/ide-extension/extension.test.cjs
 node --test scripts/daemon/tests/*.test.mjs
 
-# 暂存并验收发行归档（code-server 4.150.0-kk.2 + Node 24.22.3，5 平台）
+# 暂存并验收发行归档（需 GNU tar；code-server 和 Node 版本见 environment/runtime-manifest.json）
 bash scripts/daemon/prepare-release.sh v<version> <os> <arch>
 bash scripts/daemon/smoke-archive.sh <archive>
 # Linux/amd64：用两份不同版本的候选归档验证安装和更新（需本地 Z0 镜像）
@@ -102,6 +102,8 @@ bash scripts/daemon/smoke-archive.sh <archive>
 KK_LOCALAGENT_TEST_BINARY=/tmp/localagent.test \
   bash scripts/daemon/smoke-candidate.sh <old-candidate.tar.gz> <new-candidate.tar.gz>
 ```
+
+五个平台分别烟测同一提交的正式暂存包。macOS arm64 还使用镜像预装的 `gtar` 作为 `tar`，独立交叉打包 Linux arm64，检查摘要及 CLI、Node 的 ELF 架构，不执行目标程序，不将交叉测试包用于发布。Windows 以实包在临时目录测试新装和从合成旧程序升级，核对版本、文件权限、旧快照与事务记录，同时验证 PowerShell 7 能定位 Windows PowerShell 5.1。该沙箱不绑定环境或注册系统任务。
 
 推送 `v<version>` tag 触发 [`daemon-release.yml`](../../.github/workflows/daemon-release.yml) 时，两项只读检查并行执行：一项确认同提交 `main` 的 `docker-publish` 已整体成功，并核对该次构建的五个平台归档及摘要；另一项以上一发布 tag（首个发布使用固定基线提交）为基线运行 [`check-sensitive-history.mjs`](../../scripts/dev/verify/repository/check-sensitive-history.mjs)。两项都通过后才发布；手动触发只验证。
 
