@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.platform.harness.http;
 
+import static fun.fengwk.kkstudio.platform.harness.http.request.HarnessRequestIds.parseId;
+
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
@@ -7,7 +9,6 @@ import tools.jackson.databind.node.ObjectNode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.common.json.StrictJson;
-import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.harness.api.ToolApprovalCommand;
 import fun.fengwk.kkstudio.harness.api.TurnStopCommand;
 import fun.fengwk.kkstudio.harness.api.TurnToolApprovalCommand;
@@ -323,10 +324,6 @@ public final class HarnessRuntimeRequestMapper {
       }
     }
     return List.copyOf(value);
-  }
-
-  public static Long parseId(String value, String field) {
-    return validation("request", () -> DecimalLongs.parsePositive(value, field));
   }
 
   private static UUID parseUuid(String value, String field) {

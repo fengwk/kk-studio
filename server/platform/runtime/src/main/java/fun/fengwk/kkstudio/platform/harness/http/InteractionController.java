@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.platform.harness.http;
 
+import static fun.fengwk.kkstudio.platform.harness.http.request.HarnessRequestIds.parseId;
+
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -50,10 +52,7 @@ public class InteractionController {
       @RequestParam(required = false) String cursor,
       @RequestParam(required = false, defaultValue = "50") int limit,
       StudioPrincipal principal) {
-    Long rootThreadId =
-        rootThreadIdText == null
-            ? null
-            : HarnessRuntimeRequestMapper.parseId(rootThreadIdText, "rootThreadId");
+    Long rootThreadId = rootThreadIdText == null ? null : parseId(rootThreadIdText, "rootThreadId");
     return interactionQueryService.listInteractions(principal, rootThreadId, cursor, limit);
   }
 
@@ -69,9 +68,8 @@ public class InteractionController {
       @PathVariable("toolInvocationId") String toolInvocationIdText,
       @RequestBody HarnessToolInputDTO request,
       StudioPrincipal principal) {
-    Long threadId = HarnessRuntimeRequestMapper.parseId(threadIdText, "threadId");
-    Long toolInvocationId =
-        HarnessRuntimeRequestMapper.parseId(toolInvocationIdText, "toolInvocationId");
+    Long threadId = parseId(threadIdText, "threadId");
+    Long toolInvocationId = parseId(toolInvocationIdText, "toolInvocationId");
     ToolInputAcceptance acceptance =
         interactionService.submitInput(
             principal,
