@@ -709,16 +709,12 @@ class ChatSpaceDelegationPostgresIntegrationTest {
                         (Callable<ExecutionResult>)
                             () -> send.execute(s.execution(), sendArgs(s, t.threadId())))
                 .toList());
-    long ok =
-        results.stream()
-            .filter(r -> r.getErrorCode() == ExecutionErrorCode.EXECUTION_ERROR_CODE_UNSPECIFIED)
-            .count();
-    assertEquals(1, ok, results.toString());
+    assertOneAdmission(results, "DELEGATION_CONCURRENCY_EXCEEDED");
     assertEquals(4, ledger.listBySourceControl(s.control()).size());
     var another = targetRoot(s.space(), s.actor(), s.env());
-    assertEquals(
-        ExecutionErrorCode.EXECUTION_FAILED,
-        send.execute(s.execution(), sendArgs(s, another.threadId())).getErrorCode());
+    assertConflict(
+        "DELEGATION_CONCURRENCY_EXCEEDED",
+        send.execute(s.execution(), sendArgs(s, another.threadId())));
     verify(turnSubmissions, times(4)).submit(any(), any(), any(), any());
 
     // Total: 7 rows for source control C1, 4 concurrent admissions compete for the 8th slot.
@@ -758,15 +754,11 @@ class ChatSpaceDelegationPostgresIntegrationTest {
                         (Callable<ExecutionResult>)
                             () -> send.execute(s2.execution(), sendArgs(s2, t.threadId())))
                 .toList());
-    long okTotal =
-        totalResults.stream()
-            .filter(r -> r.getErrorCode() == ExecutionErrorCode.EXECUTION_ERROR_CODE_UNSPECIFIED)
-            .count();
-    assertEquals(1, okTotal, totalResults.toString());
+    assertOneAdmission(totalResults, "DELEGATION_LIMIT_EXCEEDED");
     assertEquals(8, ledger.listBySourceControl(s2.control()).size());
-    assertEquals(
-        ExecutionErrorCode.EXECUTION_FAILED,
-        branch.execute(s2.execution(), branchArgs(s2, s2.thread(), s2.head())).getErrorCode());
+    assertConflict(
+        "DELEGATION_LIMIT_EXCEEDED",
+        branch.execute(s2.execution(), branchArgs(s2, s2.thread(), s2.head())));
     verifyNoInteractions(sessionCreation);
 
     // A new control on the SAME source Thread has a fresh quota (not permanently capped by Thread).
@@ -2098,6 +2090,20 @@ class ChatSpaceDelegationPostgresIntegrationTest {
         .param("seq", sequence)
         .update();
     return entry;
+  }
+
+  private static void assertOneAdmission(List<ExecutionResult> results, String rejection) {
+    assertEquals(4, results.size());
+    int admitted = 0;
+    for (var result : results) {
+      if (JSON.readTree(result.getResultJson()).has("code")) {
+        assertConflict(rejection, result);
+      } else {
+        assertSuccess(result);
+        admitted++;
+      }
+    }
+    assertEquals(1, admitted, results.toString());
   }
 
   private static void assertSuccess(ExecutionResult result) {
