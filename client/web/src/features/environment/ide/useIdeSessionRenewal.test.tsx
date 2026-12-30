@@ -28,14 +28,12 @@ const ENV = '2701131776000000001'
 const VIEW = 'c1000000-0000-4000-8000-000000000001'
 const DAEMON = 'd1000000-0000-4000-8000-000000000001'
 const CLAIM = 'e1000000-0000-4000-8000-000000000001'
-const CHAT_SPACE = '2852126720000000001'
 const IDE_ORIGIN = `${new URL(window.location.origin).protocol}//ide.example.test:8443`
 
 function makeReadyView(overrides: Partial<IdeViewState> = {}): IdeViewState {
   return {
     environmentId: ENV,
     viewId: VIEW,
-    chatSpaceId: CHAT_SPACE,
     mode: 'create',
     status: 'ready',
     claimId: CLAIM,
@@ -224,7 +222,7 @@ describe('useIdeSessionRenewal', () => {
           403,
           'unauthorized',
           undefined,
-          'CHAT_SPACE_ACCESS_REVOKED',
+          'ENVIRONMENT_ACCESS_REVOKED',
         ),
       )
 
@@ -405,7 +403,7 @@ describe('useIdeSessionRenewal', () => {
     expect(probeMock).toHaveBeenCalledTimes(probesAfterGeneric403)
 
     probeMock.mockRejectedValueOnce(
-      new ApiError('access revoked', 403, 'unauthorized', undefined, 'CHAT_SPACE_ACCESS_REVOKED'),
+      new ApiError('access revoked', 403, 'unauthorized', undefined, 'ENVIRONMENT_ACCESS_REVOKED'),
     )
     await act(async () => {
       result.current.renewal.probeViewSession(VIEW)

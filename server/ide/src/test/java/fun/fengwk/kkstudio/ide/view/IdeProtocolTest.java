@@ -49,22 +49,6 @@ class IdeProtocolTest {
   }
 
   @Test
-  void chatSpaceIdPreservesPresenceAndExactPositiveValue() {
-    assertNull(IdeProtocol.toSnapshotView(summary().build()).chatSpaceId());
-    assertEquals(
-        9007199254740993L,
-        IdeProtocol.toSnapshotView(summary().setChatSpaceId(9007199254740993L).build())
-            .chatSpaceId());
-    for (long invalid : new long[] {0L, -1L}) {
-      DomainException error =
-          assertThrows(
-              DomainException.class,
-              () -> IdeProtocol.toSnapshotView(summary().setChatSpaceId(invalid).build()));
-      assertEquals("IDE_PROTOCOL_ERROR", error.reason());
-    }
-  }
-
-  @Test
   void snapshotWithoutWorkspacePathOrWithBlankDirectoryIsAProtocolError() {
     DomainException missingWorkspace =
         assertThrows(
@@ -161,7 +145,6 @@ class IdeProtocolTest {
         "/ws",
         state,
         false,
-        false,
-        null);
+        false);
   }
 }

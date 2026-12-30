@@ -17,7 +17,7 @@ import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.ide.browser.ConnectionIdentity;
 import fun.fengwk.kkstudio.ide.browser.IdeOpenIntent;
 
-/** 开窗请求携带已登记意图与可选的显式 ChatSpace 使用范围；viewId 只出现在路径中。 */
+/** 开窗请求携带已登记意图；viewId 只出现在路径中。 */
 @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "action")
 @JsonSubTypes({
   @JsonSubTypes.Type(value = EnvironmentIdeOpenViewDTO.Create.class, name = "create"),
@@ -35,13 +35,6 @@ public sealed interface EnvironmentIdeOpenViewDTO {
   String claimId();
 
   String intentRevision();
-
-  @Nullable String chatSpaceId();
-
-  default @Nullable Long parsedChatSpaceId() {
-    String value = chatSpaceId();
-    return value == null ? null : DecimalLongs.parsePositive(value, "chatSpaceId");
-  }
 
   IdeOpenIntent toIntent();
 
@@ -72,8 +65,7 @@ public sealed interface EnvironmentIdeOpenViewDTO {
       @JsonProperty(required = true) String connectionId,
       @JsonProperty(required = true) String claimId,
       @JsonProperty(required = true) String intentRevision,
-      @Nullable String directory,
-      @Nullable String chatSpaceId)
+      @Nullable String directory)
       implements EnvironmentIdeOpenViewDTO {
     @Override
     public IdeOpenIntent toIntent() {
@@ -88,8 +80,7 @@ public sealed interface EnvironmentIdeOpenViewDTO {
       @JsonProperty(required = true) String claimId,
       @JsonProperty(required = true) String intentRevision,
       @JsonProperty(required = true) String expectedDaemonInstanceId,
-      @JsonProperty(required = true) String expectedBindingEpoch,
-      @Nullable String chatSpaceId)
+      @JsonProperty(required = true) String expectedBindingEpoch)
       implements EnvironmentIdeOpenViewDTO {
     @Override
     public IdeOpenIntent toIntent() {
@@ -113,8 +104,7 @@ public sealed interface EnvironmentIdeOpenViewDTO {
           @Nullable String expectedDaemonInstanceId,
       @JsonInclude(JsonInclude.Include.NON_NULL)
           @JsonDeserialize(using = RecoveryFieldDeserializer.class)
-          @Nullable String expectedBindingEpoch,
-      @Nullable String chatSpaceId)
+          @Nullable String expectedBindingEpoch)
       implements EnvironmentIdeOpenViewDTO {
     public Recover {
       if (expectedBindingEpoch != null && expectedDaemonInstanceId == null) {

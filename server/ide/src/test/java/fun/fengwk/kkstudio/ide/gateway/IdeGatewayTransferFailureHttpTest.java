@@ -148,7 +148,6 @@ class IdeGatewayTransferFailureHttpTest {
                     1L,
                     "/workspace",
                     USER_ID,
-                    null,
                     new StudioSessionDigest("a".repeat(64)),
                     "http://localhost:8080",
                     "http://localhost")));

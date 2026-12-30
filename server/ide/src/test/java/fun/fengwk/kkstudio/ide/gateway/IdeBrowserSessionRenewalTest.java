@@ -72,15 +72,7 @@ class IdeBrowserSessionRenewalTest {
 
   private static IdeBrowserSessionBinding binding(long epoch) {
     return new IdeBrowserSessionBinding(
-        IDENTITY,
-        VIEW.toString(),
-        epoch,
-        "/workspace",
-        USER,
-        null,
-        DIGEST,
-        STUDIO_ORIGIN,
-        IDE_ORIGIN);
+        IDENTITY, VIEW.toString(), epoch, "/workspace", USER, DIGEST, STUDIO_ORIGIN, IDE_ORIGIN);
   }
 
   private final Clock clock = mock(Clock.class);
@@ -91,12 +83,12 @@ class IdeBrowserSessionRenewalTest {
   private final IdeViewSnapshotStore snapshots =
       new IdeViewSnapshotStore(env -> Optional.of(IDENTITY));
   private final IdeBrowserUseAccess browserUse = mock(IdeBrowserUseAccess.class);
-  private final SpaceAccess chatSpaceAccess = mock(SpaceAccess.class);
+  private final SpaceAccess spaceAccess = mock(SpaceAccess.class);
   private final UUID claim = UUID.randomUUID();
   private final IdeBootstrapTicketService tickets = mock(IdeBootstrapTicketService.class);
   private final IdeBrowserSessionHandler handler =
       new IdeBrowserSessionHandler(
-          tickets, sessions, snapshots, transport, browserUse, chatSpaceAccess);
+          tickets, sessions, snapshots, transport, browserUse, spaceAccess);
   private String token;
 
   @BeforeEach
@@ -105,7 +97,7 @@ class IdeBrowserSessionRenewalTest {
     when(accounts.authenticateByDigest(DIGEST))
         .thenReturn(Optional.of(new StudioPrincipal(USER, StudioRole.USER)));
     when(transport.connectionIdentity(ENV)).thenReturn(Optional.of(IDENTITY));
-    when(chatSpaceAccess.canUseEnv(USER, ENV.value(), null)).thenReturn(true);
+    when(spaceAccess.canUseEnvironment(USER, ENV.value())).thenReturn(true);
     snapshots.accept(IDENTITY, 1L, List.of(view("current")));
     token = sessions.open(binding(1L));
     when(clock.instant()).thenReturn(BEFORE_EXPIRY);
@@ -123,12 +115,11 @@ class IdeBrowserSessionRenewalTest {
         change.equals("workspace") ? "/other" : "/workspace",
         IdeViewState.OPEN,
         false,
-        change.equals("released"),
-        change.equals("space") ? 42L : null);
+        change.equals("released"));
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"current", "released", "epoch", "workspace", "space"})
+  @ValueSource(strings = {"current", "released", "epoch", "workspace"})
   void bootstrapRequiresMatchingView(String change) throws IOException {
     snapshots.accept(IDENTITY, 2L, List.of(view(change)));
     when(tickets.consume("ticket")).thenReturn(Optional.of(binding(1L)));
@@ -208,8 +199,7 @@ class IdeBrowserSessionRenewalTest {
         "binding",
         "released",
         "epoch",
-        "workspace",
-        "space"
+        "workspace"
       })
   void renewalRechecksStateAfterProofQuery(String change) throws IOException {
     when(browserUse.activeBoundProofs(EVENT_NODE, CONNECTION, BROWSER_SESSION, USER))
@@ -222,7 +212,7 @@ class IdeBrowserSessionRenewalTest {
                     .thenReturn(Optional.of(new DaemonConnectionIdentity(ENV, "daemon-2")));
                 case "offline" -> when(transport.connectionIdentity(ENV))
                     .thenReturn(Optional.empty());
-                case "released", "epoch", "workspace", "space" -> snapshots.accept(
+                case "released", "epoch", "workspace" -> snapshots.accept(
                     IDENTITY, 2L, List.of(view(change)));
                 case "binding" -> snapshots.accept(IDENTITY, 2L, List.of());
                 default -> throw new AssertionError(change);

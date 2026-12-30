@@ -3,10 +3,10 @@ import { isIdeDirectory } from './ide-session-state'
 
 export type IdeTabIntent = { environmentId: string; directory?: string }
 
-export function ideTabHref(spaceId: string, environmentId: string, directory?: string): string {
+export function ideTabHref(environmentId: string, directory?: string): string {
   const params = new URLSearchParams({ ide: environmentId })
   if (directory !== undefined) params.set('directory', directory)
-  return `/spaces/${encodeURIComponent(spaceId)}#${params}`
+  return `/#${params}`
 }
 
 export function parseIdeTabIntent(hash: string): IdeTabIntent | undefined {

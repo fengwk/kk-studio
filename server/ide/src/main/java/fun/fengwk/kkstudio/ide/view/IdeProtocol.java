@@ -34,9 +34,6 @@ final class IdeProtocol {
   }
 
   static IdeViewSnapshotStore.View toSnapshotView(IdeViewSummary view) {
-    if (view.hasChatSpaceId() && view.getChatSpaceId() <= 0) {
-      throw protocolFailure("daemon did not return a positive chatSpaceId");
-    }
     try {
       return new IdeViewSnapshotStore.View(
           protocolUuid(view.getViewId(), "viewId"),
@@ -49,8 +46,7 @@ final class IdeProtocol {
           IdeInputs.requireProtocolPath(view.getWorkspacePath(), "workspacePath"),
           view.getState(),
           view.getReleaseDeferred(),
-          view.getBindingReleased(),
-          view.hasChatSpaceId() ? view.getChatSpaceId() : null);
+          view.getBindingReleased());
     } catch (DomainException error) {
       throw error;
     } catch (RuntimeException error) {

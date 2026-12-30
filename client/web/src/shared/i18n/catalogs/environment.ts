@@ -78,7 +78,7 @@ export const environmentCatalog = {
     'en-US': 'Waiting for the previous window to release this view.',
     'zh-CN': '等待上一窗口释放此视图。',
   },
-  'ai.ide.chatSpaceAccessRevoked': {
+  'ai.ide.environmentAccessRevoked': {
     'en-US': 'Access to this IDE view was revoked. Retry after access is restored.',
     'zh-CN': '此 IDE 视图的访问权限已撤销，请在权限恢复后重试。',
   },

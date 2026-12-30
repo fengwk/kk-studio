@@ -46,7 +46,7 @@ import java.util.function.Consumer;
 @Timeout(value = 15, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 class IdeStreamAuthorizationTest {
   private static final EnvironmentId ENV = EnvironmentId.parse("9007199254740993");
-  private static final String CHAT_SPACE_ACCESS = "space_access";
+  private static final String ACCESS = "space_access";
 
   @Test
   void notificationRechecksAuthorizationAndResetsMuxStreamWhileResponseIsPending()
@@ -80,7 +80,7 @@ class IdeStreamAuthorizationTest {
       FutureTask<?> pendingResponse = pendingResponse(exchange);
 
       authorized.set(false);
-      bus.notify(CHAT_SPACE_ACCESS, "changed");
+      bus.notify(ACCESS, "changed");
 
       assertTrue(deniedCheck.await(5, TimeUnit.SECONDS));
       assertIOException(pendingResponse);

@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react'
 import type { PaneTarget } from '@/features/chat-space/pane-target'
-import type { ChatSpaceEnvironmentDTO } from '@/shared/api/generated/contracts'
+import type { EnvironmentCapabilityDTO, EnvironmentStatus } from '@/shared/api/generated/contracts'
 import type { ApplicationEventConnectionState } from '@/platform/app-events/connection'
 import type { IdeBrowserSessionState, IdeBrowserSessionStatus } from './ide-browser-session'
 import type { IdeSessionLoadResult, IdeSessionStorage } from './ide-session-state'
@@ -8,8 +8,17 @@ import type { useIdeClaimReconciliation } from './useIdeClaimReconciliation'
 
 export type VsCodeTarget = Extract<PaneTarget, { kind: 'vscode' }>
 
+export interface IdeEnvironment {
+  id: string
+  ownerId: string
+  name: string
+  status: EnvironmentStatus
+  statusExpiresAt?: number | null
+  capabilities: EnvironmentCapabilityDTO[]
+}
+
 type IdeWorkspace = {
-  environments: ChatSpaceEnvironmentDTO[]
+  environments: IdeEnvironment[]
   sessionStatus: IdeBrowserSessionStatus
   connectionState: ApplicationEventConnectionState
   storageUnavailable: boolean

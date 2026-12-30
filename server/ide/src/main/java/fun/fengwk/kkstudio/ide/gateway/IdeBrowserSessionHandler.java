@@ -39,7 +39,7 @@ public final class IdeBrowserSessionHandler {
   private final IdeViewSnapshotStore snapshots;
   private final IdeCommandTransport transport;
   private final IdeBrowserUseAccess browserUse;
-  private final SpaceAccess chatSpaceAccess;
+  private final SpaceAccess spaceAccess;
 
   public IdeBrowserSessionHandler(
       IdeBootstrapTicketService bootstrapTickets,
@@ -47,13 +47,13 @@ public final class IdeBrowserSessionHandler {
       IdeViewSnapshotStore snapshots,
       IdeCommandTransport transport,
       IdeBrowserUseAccess browserUse,
-      SpaceAccess chatSpaceAccess) {
+      SpaceAccess spaceAccess) {
     this.bootstrapTickets = Objects.requireNonNull(bootstrapTickets, "bootstrapTickets");
     this.sessions = Objects.requireNonNull(sessions, "sessions");
     this.snapshots = Objects.requireNonNull(snapshots, "snapshots");
     this.transport = Objects.requireNonNull(transport, "transport");
     this.browserUse = Objects.requireNonNull(browserUse, "browserUse");
-    this.chatSpaceAccess = Objects.requireNonNull(chatSpaceAccess, "chatSpaceAccess");
+    this.spaceAccess = Objects.requireNonNull(spaceAccess, "spaceAccess");
   }
 
   Optional<IdeBrowserSessionBinding> provenSession(
@@ -103,15 +103,13 @@ public final class IdeBrowserSessionHandler {
             .filter(view -> !view.bindingReleased())
             .filter(view -> view.bindingEpoch() == binding.bindingEpoch())
             .filter(view -> view.workspacePath().equals(binding.workspacePath()))
-            .filter(view -> Objects.equals(view.chatSpaceId(), binding.chatSpaceId()))
             .isPresent();
     if (!current
         || IdeGenerationState.of(transport, binding.identity()) == IdeGenerationState.REPLACED) {
       response.sendError(HttpServletResponse.SC_GONE);
       return;
     }
-    if (!chatSpaceAccess.canUseEnv(
-        binding.userId(), environmentId.value(), binding.chatSpaceId())) {
+    if (!spaceAccess.canUseEnvironment(binding.userId(), environmentId.value())) {
       sendAccessRevoked(
           request,
           response,
@@ -202,7 +200,7 @@ public final class IdeBrowserSessionHandler {
       response.setStatus(rejection);
       return;
     }
-    if (!chatSpaceAccess.canUseEnv(userId, environmentId.value(), binding.chatSpaceId())) {
+    if (!spaceAccess.canUseEnvironment(userId, environmentId.value())) {
       sendAccessRevoked(request, response, environmentId, viewId, token, binding);
       return;
     }
@@ -238,7 +236,7 @@ public final class IdeBrowserSessionHandler {
         response.setStatus(rejection);
         return;
       }
-      if (!chatSpaceAccess.canUseEnv(userId, environmentId.value(), binding.chatSpaceId())) {
+      if (!spaceAccess.canUseEnvironment(userId, environmentId.value())) {
         sendAccessRevoked(request, response, environmentId, viewId, token, binding);
         return;
       }
@@ -290,7 +288,7 @@ public final class IdeBrowserSessionHandler {
         .getWriter()
         .write(
             "{\"title\":\"IDE access revoked\",\"status\":403,\"code\":\"unauthorized\","
-                + "\"reason\":\"CHAT_SPACE_ACCESS_REVOKED\","
+                + "\"reason\":\"ENVIRONMENT_ACCESS_REVOKED\","
                 + "\"detail\":\"Access to this IDE environment has been revoked.\"}");
   }
 
@@ -302,8 +300,7 @@ public final class IdeBrowserSessionHandler {
         .filter(view -> view.state() == IdeViewState.OPEN)
         .filter(view -> !view.bindingReleased())
         .filter(view -> view.bindingEpoch() == binding.bindingEpoch())
-        .filter(view -> view.workspacePath().equals(binding.workspacePath()))
-        .filter(view -> Objects.equals(view.chatSpaceId(), binding.chatSpaceId()));
+        .filter(view -> view.workspacePath().equals(binding.workspacePath()));
   }
 
   private static boolean allowSessionOrigin(

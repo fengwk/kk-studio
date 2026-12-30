@@ -17,7 +17,6 @@ const view: IdeViewState = {
   ...identity,
   viewId,
   environmentId: '2701131776000000001',
-  chatSpaceId: '2852126720000000001',
   claimId: 'a1000000-0000-4000-8000-000000000001',
   daemonInstanceId: 'd1000000-0000-4000-8000-000000000001',
   bindingEpoch: '7',

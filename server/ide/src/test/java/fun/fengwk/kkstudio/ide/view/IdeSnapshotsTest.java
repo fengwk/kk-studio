@@ -167,7 +167,6 @@ class IdeSnapshotsTest {
             7L,
             "/ws",
             USER_ID,
-            null,
             new StudioSessionDigest("a".repeat(64)),
             "https://studio.example.com",
             "https://ide.example.com");
@@ -178,7 +177,6 @@ class IdeSnapshotsTest {
             8L,
             "/ws",
             USER_ID,
-            null,
             new StudioSessionDigest("a".repeat(64)),
             "https://studio.example.com",
             "https://ide.example.com");
@@ -274,8 +272,7 @@ class IdeSnapshotsTest {
         workspacePath,
         IdeViewState.OPEN,
         false,
-        false,
-        null);
+        false);
   }
 
   private static final class StubTransport extends IdeCommandTransport {

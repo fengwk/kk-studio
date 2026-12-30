@@ -12,7 +12,6 @@ import {
 import type { IdeReconcileReason } from '@/features/environment/ide/ide-claim'
 
 interface IdeMountedViewsOptions {
-  chatSpaceId: string
   recoveryError: boolean
   views: Pick<ReturnType<typeof useIdeViewStore>, 'viewsRef' | 'startAttempt'>
   readiness: Pick<ReturnType<typeof useIdeWorkbenchReadiness>, 'startTiming' | 'clearTiming' | 'clearWorkbenchTimeout'>
@@ -27,7 +26,6 @@ interface IdeMountedViewsOptions {
 
 /** 视图的挂载标记与本地运行资源释放。 */
 export function useIdeMountedViews({
-  chatSpaceId,
   recoveryError,
   views,
   readiness,
@@ -68,7 +66,6 @@ export function useIdeMountedViews({
       startAttempt(viewId, {
         environmentId,
         viewId,
-        chatSpaceId,
         mode: 'create',
         status: newView == null ? 'detached' : 'waiting-ready',
         claimId: createUuid(),

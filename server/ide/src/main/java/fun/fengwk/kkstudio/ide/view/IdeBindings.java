@@ -231,12 +231,6 @@ final class IdeBindings {
     }
   }
 
-  static void requireSameScope(IdeViewSnapshotStore.View view, Long chatSpaceId) {
-    if (!Objects.equals(view.chatSpaceId(), chatSpaceId)) {
-      throw IdeProtocol.staleBinding("IDE view authorization scope has changed");
-    }
-  }
-
   private void retainSnapshot(EnvironmentId environmentId) {
     lock.lock();
     try {

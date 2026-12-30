@@ -16,7 +16,6 @@ import {
 } from '@/features/environment/ide/ide-claim'
 
 const ENV = '2701131776000000001'
-const CHAT_SPACE = '2852126720000000001'
 const VIEW = 'c1000000-0000-4000-8000-000000000001'
 const CLAIM = 'e9000000-0000-4000-8000-000000000009'
 const NEW_CLAIM = 'e9000000-0000-4000-8000-000000000011'
@@ -71,7 +70,6 @@ function viewState(overrides: Partial<IdeViewState> = {}): IdeViewState {
   return {
     environmentId: ENV,
     viewId: VIEW,
-    chatSpaceId: CHAT_SPACE,
     mode: 'create',
     status: 'binding',
     claimId: CLAIM,

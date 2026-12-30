@@ -98,11 +98,11 @@ describe('environmentIdeService', () => {
   it('throws ApiError with reason for problem+json failures and never SyntaxError for malformed bodies', async () => {
     const sessionUrl = 'https://ide.example.test/ide/env/view/__ide/session'
     fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({
-      title: 'Forbidden', status: 403, code: 'conflict', reason: 'CHAT_SPACE_ACCESS_REVOKED', detail: 'Access revoked',
+      title: 'Forbidden', status: 403, code: 'conflict', reason: 'ENVIRONMENT_ACCESS_REVOKED', detail: 'Access revoked',
     }), { status: 403, headers: { 'content-type': 'application/problem+json' } }))
     const revoked = await probeIdeViewSession(sessionUrl).catch((error: unknown) => error)
     expect(revoked).toBeInstanceOf(ApiError)
-    expect(revoked).toMatchObject({ status: 403, code: 'conflict', reason: 'CHAT_SPACE_ACCESS_REVOKED' })
+    expect(revoked).toMatchObject({ status: 403, code: 'conflict', reason: 'ENVIRONMENT_ACCESS_REVOKED' })
 
     fetchMock.mockResolvedValueOnce(new Response('{broken', {
       status: 502, headers: { 'content-type': 'application/problem+json; charset=utf-8' },

@@ -41,7 +41,6 @@ class IdeBrowserSessionRegistryTest {
   private static final DaemonConnectionIdentity IDENTITY =
       new DaemonConnectionIdentity(ENV, "daemon-1");
   private static final Long USER_ID = 9007199254740993L;
-  private static final Long CHAT_SPACE_ID = 9007199254740995L;
   private static final StudioSessionDigest DIGEST = new StudioSessionDigest("a".repeat(64));
   private static final String STUDIO_ORIGIN = "https://studio.example.com";
   private static final String IDE_ORIGIN = "https://ide.example.com";
@@ -62,44 +61,15 @@ class IdeBrowserSessionRegistryTest {
       long epoch,
       String workspace,
       Long userId) {
-    return open(registry, identity, viewId, epoch, workspace, userId, null);
-  }
-
-  private static String open(
-      IdeBrowserSessionRegistry registry,
-      DaemonConnectionIdentity identity,
-      String viewId,
-      long epoch,
-      String workspace,
-      Long userId,
-      Long chatSpaceId) {
     return registry.open(
         new IdeBrowserSessionBinding(
-            identity,
-            viewId,
-            epoch,
-            workspace,
-            userId,
-            chatSpaceId,
-            DIGEST,
-            STUDIO_ORIGIN,
-            IDE_ORIGIN));
+            identity, viewId, epoch, workspace, userId, DIGEST, STUDIO_ORIGIN, IDE_ORIGIN));
   }
 
   private static IdeBrowserSessionBinding binding(
       DaemonConnectionIdentity identity, String viewId, long epoch, String workspace, Long userId) {
-    return binding(identity, viewId, epoch, workspace, userId, null);
-  }
-
-  private static IdeBrowserSessionBinding binding(
-      DaemonConnectionIdentity identity,
-      String viewId,
-      long epoch,
-      String workspace,
-      Long userId,
-      Long chatSpaceId) {
     return new IdeBrowserSessionBinding(
-        identity, viewId, epoch, workspace, userId, chatSpaceId, DIGEST, STUDIO_ORIGIN, IDE_ORIGIN);
+        identity, viewId, epoch, workspace, userId, DIGEST, STUDIO_ORIGIN, IDE_ORIGIN);
   }
 
   /** 浏览器证明进入日志或异常信息时只显示来源，不得带出会话 Cookie。 */
@@ -119,14 +89,7 @@ class IdeBrowserSessionRegistryTest {
         new IdeBrowserSessionRegistry(
             new SecureRandom(), Clock.systemUTC(), Duration.ofHours(1), accounts);
     String token =
-        open(
-            registry,
-            IDENTITY,
-            "22222222-2222-4222-8222-222222222222",
-            1L,
-            "/workspace",
-            USER_ID,
-            CHAT_SPACE_ID);
+        open(registry, IDENTITY, "22222222-2222-4222-8222-222222222222", 1L, "/workspace", USER_ID);
     MockHttpServletRequest request =
         browserRequest("ide.example.com", "https://ide.example.com", token);
 
@@ -189,7 +152,6 @@ class IdeBrowserSessionRegistryTest {
                 "/workspace",
                 USER_ID,
                 null,
-                null,
                 STUDIO_ORIGIN,
                 IDE_ORIGIN));
     assertThrows(IllegalArgumentException.class, () -> new StudioSessionDigest("raw-token"));
@@ -202,7 +164,6 @@ class IdeBrowserSessionRegistryTest {
                 1L,
                 "/workspace",
                 USER_ID,
-                null,
                 DIGEST,
                 null,
                 IDE_ORIGIN));
@@ -215,7 +176,6 @@ class IdeBrowserSessionRegistryTest {
                 1L,
                 "/workspace",
                 USER_ID,
-                null,
                 DIGEST,
                 STUDIO_ORIGIN,
                 null));
@@ -264,28 +224,13 @@ class IdeBrowserSessionRegistryTest {
   }
 
   @Test
-  void sessionCookieBindingRetainsItsSpaceAndCannotBeReusedInAnotherScope() {
-    IdeBrowserSessionRegistry registry = registry();
-    String viewId = UUID.randomUUID().toString();
-    String token = open(registry, IDENTITY, viewId, 1L, "/workspace", USER_ID, CHAT_SPACE_ID);
-
-    assertEquals(CHAT_SPACE_ID, registry.lookup(token, ENV, viewId).orElseThrow().chatSpaceId());
-    assertThrows(
-        IllegalStateException.class,
-        () -> open(registry, IDENTITY, viewId, 1L, "/workspace", USER_ID, null));
-    assertThrows(
-        IllegalStateException.class,
-        () -> open(registry, IDENTITY, viewId, 1L, "/elsewhere", USER_ID, null));
-  }
-
-  @Test
   void invalidationRequiresTheExactBindingAndRemovesItsTokenAndIndex() {
     IdeBrowserSessionRegistry registry = registry();
     String viewId = UUID.randomUUID().toString();
-    String token = open(registry, IDENTITY, viewId, 1L, "/workspace", USER_ID, CHAT_SPACE_ID);
+    String token = open(registry, IDENTITY, viewId, 1L, "/workspace", USER_ID);
     IdeBrowserSessionBinding binding = registry.lookup(token, ENV, viewId).orElseThrow();
     IdeBrowserSessionBinding wrongBinding =
-        binding(IDENTITY, viewId, 1L, "/workspace", 9007199254740994L, CHAT_SPACE_ID);
+        binding(IDENTITY, viewId, 1L, "/workspace", 9007199254740994L);
 
     assertFalse(registry.invalidate(token, wrongBinding));
     assertTrue(registry.lookup(token, ENV, viewId).isPresent());
@@ -295,21 +240,29 @@ class IdeBrowserSessionRegistryTest {
   }
 
   @Test
+  void replacingWorkspaceOrUserInvalidatesPreviousCookie() {
+    IdeBrowserSessionRegistry registry = registry();
+    String viewId = UUID.randomUUID().toString();
+    String token = open(registry, IDENTITY, viewId, 1L, "/workspace", USER_ID);
+    String moved = open(registry, IDENTITY, viewId, 1L, "/elsewhere", USER_ID);
+    assertTrue(registry.lookup(token, ENV, viewId).isEmpty());
+    open(registry, IDENTITY, viewId, 1L, "/elsewhere", USER_ID + 1);
+    assertTrue(registry.lookup(moved, ENV, viewId).isEmpty());
+  }
+
+  @Test
   void renewalRequiresTheCurrentPersonalBinding() {
-    // A stale epoch or a shared-space binding cannot extend a personal cookie's lifetime.
     MutableClock clock = new MutableClock(Instant.parse("2026-01-01T00:00:00Z"));
     Duration ttl = Duration.ofHours(1);
     IdeBrowserSessionRegistry registry = registry(clock, ttl);
     String viewId = UUID.randomUUID().toString();
     String token = open(registry, IDENTITY, viewId, 2L, "/workspace", USER_ID);
     var stale = binding(IDENTITY, viewId, 1L, "/workspace", USER_ID);
-    var shared = binding(IDENTITY, viewId, 2L, "/workspace", USER_ID, CHAT_SPACE_ID);
     var current = binding(IDENTITY, viewId, 2L, "/workspace", USER_ID);
     Instant originalExpiry = clock.instant().plus(ttl);
     clock.advance(Duration.ofMinutes(30));
 
     assertTrue(registry.renew(token, stale).isEmpty());
-    assertTrue(registry.renew(token, shared).isEmpty());
     assertEquals(
         originalExpiry, registry.inspect(token, ENV, viewId).orElseThrow().timing().expiresAt());
     var renewed = registry.renew(token, current).orElseThrow();

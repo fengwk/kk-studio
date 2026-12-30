@@ -32,7 +32,7 @@ import java.util.concurrent.TimeUnit;
 public final class IdeLeaseCoordinator {
 
   private static final Logger log = LoggerFactory.getLogger(IdeLeaseCoordinator.class);
-  private static final String CHAT_SPACE_ACCESS_TOPIC = "space_access";
+  private static final String ACCESS_TOPIC = "space_access";
   private final ScheduledExecutorService proofReviewTimer =
       Executors.newSingleThreadScheduledExecutor(
           task -> Thread.ofPlatform().daemon().name("ide-proof-review").unstarted(task));
@@ -40,7 +40,7 @@ public final class IdeLeaseCoordinator {
   private final IdeViewService ideViewService;
   private final IdeCommandTransport transport;
   private final IdeBrowserUseAccess browserUse;
-  private final SpaceAccess chatSpaceAccess;
+  private final SpaceAccess spaceAccess;
   private final IdeDataGrantService ideDataGrants;
   private final NotificationBus notifications;
   private final Executor executor;
@@ -50,14 +50,14 @@ public final class IdeLeaseCoordinator {
       IdeViewService ideViewService,
       IdeCommandTransport transport,
       IdeBrowserUseAccess browserUse,
-      SpaceAccess chatSpaceAccess,
+      SpaceAccess spaceAccess,
       NotificationBus notifications,
       Executor executor,
       IdeDataGrantService ideDataGrants) {
     this.ideViewService = Objects.requireNonNull(ideViewService, "ideViewService");
     this.transport = Objects.requireNonNull(transport, "transport");
     this.browserUse = Objects.requireNonNull(browserUse, "browserUse");
-    this.chatSpaceAccess = Objects.requireNonNull(chatSpaceAccess, "chatSpaceAccess");
+    this.spaceAccess = Objects.requireNonNull(spaceAccess, "spaceAccess");
     this.ideDataGrants = Objects.requireNonNull(ideDataGrants, "ideDataGrants");
     this.notifications = Objects.requireNonNull(notifications, "notifications");
     this.executor = Objects.requireNonNull(executor, "executor");
@@ -65,8 +65,7 @@ public final class IdeLeaseCoordinator {
 
   @PostConstruct
   void start() {
-    notifications.subscribe(
-        CHAT_SPACE_ACCESS_TOPIC, payload -> scheduleReview(null), this::scheduleReviewAll);
+    notifications.subscribe(ACCESS_TOPIC, payload -> scheduleReview(null), this::scheduleReviewAll);
     notifications.subscribe(
         EnvironmentChangeNotifier.DELETED_TOPIC,
         this::scheduleArchivedEnvironmentReview,
@@ -213,8 +212,7 @@ public final class IdeLeaseCoordinator {
     }
     final boolean authorized;
     try {
-      authorized =
-          chatSpaceAccess.canUseEnv(userId, identity.environmentId().value(), view.chatSpaceId());
+      authorized = spaceAccess.canUseEnvironment(userId, identity.environmentId().value());
     } catch (RuntimeException error) {
       log.warn(
           "IDE access authorization check failed for environment {} user {}",

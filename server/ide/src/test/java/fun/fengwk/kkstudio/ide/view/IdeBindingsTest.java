@@ -321,8 +321,7 @@ class IdeBindingsTest {
         summary.getWorkspacePath(),
         IdeViewState.OPEN,
         false,
-        false,
-        null);
+        false);
   }
 
   private static IdeViewSummary view(long epoch, UUID browserSessionId) {

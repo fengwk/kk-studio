@@ -45,7 +45,6 @@ class IdeLeaseCoordinatorTest {
   private static final UUID CLAIM = UUID.fromString("66666666-6666-4666-8666-666666666666");
   private static final Long USER = 9007199254740993L;
   private static final UUID LOGIN_SESSION = UUID.fromString("88888888-8888-4888-8888-888888888888");
-  private static final Long CHAT_SPACE = 9007199254740995L;
   private static final String PUBLIC_KEY = "A".repeat(43);
   private static final DaemonConnectionIdentity DAEMON =
       new DaemonConnectionIdentity(ENV, "daemon");
@@ -102,7 +101,7 @@ class IdeLeaseCoordinatorTest {
         .thenReturn(
             Optional.of(
                 new IdeBrowserUseAccess.Proofs(USER, PUBLIC_KEY, LOGIN_SESSION, List.of(proof))));
-    when(fixture.access.canUseEnv(USER, ENV.value(), CHAT_SPACE)).thenReturn(false);
+    when(fixture.access.canUseEnvironment(USER, ENV.value())).thenReturn(false);
     doAnswer(
             invocation -> {
               fixture.coordinator.onEnvironmentReady(ENV);
@@ -135,8 +134,7 @@ class IdeLeaseCoordinatorTest {
             "/workspaces/closing.code-workspace",
             IdeViewState.CLOSING,
             true,
-            false,
-            CHAT_SPACE);
+            false);
     when(fixture.views.leaseSnapshot(DAEMON))
         .thenReturn(new Snapshot(1L, List.of(closingView, fixture.view)));
     doThrow(DomainException.unavailable("IDE_GRANT_UNAVAILABLE", "grant revoke failed"))
@@ -216,8 +214,7 @@ class IdeLeaseCoordinatorTest {
             "/workspaces/view.code-workspace",
             IdeViewState.OPEN,
             false,
-            false,
-            CHAT_SPACE);
+            false);
     private final IdeLeaseCoordinator coordinator;
 
     private Fixture() {
@@ -227,7 +224,7 @@ class IdeLeaseCoordinatorTest {
       when(views.boundUser(DAEMON, VIEW, 7L)).thenReturn(USER);
       when(views.confirmProvenUser(DAEMON, view, USER)).thenReturn(view);
       when(views.isCurrentOpenBinding(DAEMON, view)).thenReturn(true);
-      when(access.canUseEnv(USER, ENV.value(), CHAT_SPACE)).thenReturn(true);
+      when(access.canUseEnvironment(USER, ENV.value())).thenReturn(true);
       coordinator =
           new IdeLeaseCoordinator(
               views, transport, browserUse, access, notifications, Runnable::run, ideDataGrants);

@@ -3,21 +3,18 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { expect, it, vi } from 'vitest'
 import { ApplicationEventProvider } from '@/platform/app-events'
 import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
-import { listChatSpaceEnvironments } from '@/features/chat-space/chat-space-api'
 import { isCanonicalUuid } from '@/shared/lib/uuid'
-import { chatSpaceKeys } from '@/features/chat-space/queries'
 import { IdeBrowserSessionProvider } from './IdeBrowserSessionProvider'
 import { IdeWorkspaceProvider } from './IdeWorkspaceProvider'
 import { useIdeWorkspace } from './ide-workspace-context'
 import { saveIdeSession } from './ide-session-state'
 import { openIdeView } from './environment-ide-service'
 
-vi.mock('@/features/chat-space/chat-space-api', () => ({ listChatSpaceEnvironments: vi.fn() }))
 vi.mock('./environment-ide-service', () => ({ openIdeView: vi.fn() }))
 
 const ENV = '2701131776000000001'
 const VIEW = 'c1000000-0000-4000-8000-000000000001'
-const CHAT_SPACE = '2852126720000000001'
+const listUsableEnvironments = vi.fn()
 
 // 意图：侧栏与 New Window 每次打开都派生独立 UUID，不复用已恢复或已打开的视图，也不提前发起 claim。
 it('always derives an independent UUID without reusing recovered views or claiming before placement', async () => {
@@ -32,14 +29,14 @@ it('always derives an independent UUID without reusing recovered views or claimi
   const storage = { sessionStorage: { getItem: (key: string) => data.get(key) ?? null,
     setItem: (key: string, value: string) => { data.set(key, value) } } }
   expect(saveIdeSession('101', 'b1000000-0000-4000-8000-000000000001', {
-    [VIEW]: { environmentId: ENV, viewId: VIEW, chatSpaceId: CHAT_SPACE, daemonInstanceId: 'd1000000-0000-4000-8000-000000000001', bindingEpoch: '1' },
+    [VIEW]: { environmentId: ENV, viewId: VIEW, daemonInstanceId: 'd1000000-0000-4000-8000-000000000001', bindingEpoch: '1' },
   }, storage)).toBe(true)
-  vi.mocked(listChatSpaceEnvironments).mockResolvedValue([{ id: ENV, name: 'Dev', ownerId: '101', sharedInSpace: false, status: 'READY', capabilities: [] }])
+  vi.mocked(listUsableEnvironments).mockResolvedValue([{ id: ENV, name: 'Dev', ownerId: '101', status: 'READY', capabilities: [] }])
   const sockets = new FakeApplicationEventChannelHarness()
   render(<QueryClientProvider client={new QueryClient()}>
     <ApplicationEventProvider url="ws://test/ws/client" channelFactory={sockets.factory}>
       <IdeBrowserSessionProvider userId="101" storage={storage}>
-        <IdeWorkspaceProvider userId="101" chatSpaceId={CHAT_SPACE}><Probe /></IdeWorkspaceProvider>
+        <IdeWorkspaceProvider userId="101" listUsableEnvironments={listUsableEnvironments}><Probe /></IdeWorkspaceProvider>
       </IdeBrowserSessionProvider>
     </ApplicationEventProvider>
   </QueryClientProvider>)
@@ -64,10 +61,10 @@ it('reconciles retained environments when access verification ends during a fail
   const storage = { sessionStorage: { getItem: (key: string) => data.get(key) ?? null,
     setItem: (key: string, value: string) => { data.set(key, value) } } }
   saveIdeSession('101', 'b1000000-0000-4000-8000-000000000001', {
-    [VIEW]: { environmentId: ENV, viewId: VIEW, chatSpaceId: CHAT_SPACE, daemonInstanceId: DAEMON, bindingEpoch: '1' },
+    [VIEW]: { environmentId: ENV, viewId: VIEW, daemonInstanceId: DAEMON, bindingEpoch: '1' },
   }, storage)
-  const environment = { id: ENV, name: 'Dev', ownerId: '101', sharedInSpace: false, status: 'READY' as const, capabilities: [] }
-  vi.mocked(listChatSpaceEnvironments).mockResolvedValueOnce([environment])
+  const environment = { id: ENV, name: 'Dev', ownerId: '101', status: 'READY' as const, capabilities: [] }
+  vi.mocked(listUsableEnvironments).mockResolvedValueOnce([environment])
   const sockets = new FakeApplicationEventChannelHarness()
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   function Probe() {
@@ -81,7 +78,7 @@ it('reconciles retained environments when access verification ends during a fail
     return <QueryClientProvider client={client}>
       <ApplicationEventProvider url="ws://test/ws/client" channelFactory={sockets.factory}>
         <IdeBrowserSessionProvider userId="101" storage={storage}>
-          <IdeWorkspaceProvider userId="101" chatSpaceId={CHAT_SPACE} verifyingAccess={verifyingAccess}>
+          <IdeWorkspaceProvider userId="101" listUsableEnvironments={listUsableEnvironments} verifyingAccess={verifyingAccess}>
             <Probe />
           </IdeWorkspaceProvider>
         </IdeBrowserSessionProvider>
@@ -99,8 +96,8 @@ it('reconciles retained environments when access verification ends during a fail
     heartbeatIntervalMillis: '20000',
   }))
 
-  const environmentsKey = chatSpaceKeys.environments(CHAT_SPACE)
-  vi.mocked(listChatSpaceEnvironments).mockRejectedValueOnce(new Error('offline'))
+  const environmentsKey = ['ide-environments', '101']
+  vi.mocked(listUsableEnvironments).mockRejectedValueOnce(new Error('offline'))
   await act(async () => {
     await client.refetchQueries({ queryKey: environmentsKey })
   })

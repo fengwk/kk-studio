@@ -60,7 +60,6 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
   private static final Long USER_ID = 9007199254740993L;
   private static final UUID LOGIN_SESSION = UUID.fromString("99999999-9999-4999-8999-999999999999");
   private static final String PUBLIC_KEY = "A".repeat(43);
-  private static final Long CHAT_SPACE_ID = 9007199254740995L;
   private static final StudioPrincipal PRINCIPAL = new StudioPrincipal(USER_ID, StudioRole.USER);
   private static final DaemonConnectionIdentity IDENTITY =
       new DaemonConnectionIdentity(ENV, "daemon-1");
@@ -68,17 +67,9 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
   private static final String IDE_ORIGIN = "https://ide.example.com";
   private static final StudioSessionDigest DIGEST = new StudioSessionDigest("a".repeat(64));
 
-  private static IdeBrowserSessionBinding binding(long epoch, String workspace, Long chatSpaceId) {
+  private static IdeBrowserSessionBinding binding(long epoch, String workspace) {
     return new IdeBrowserSessionBinding(
-        IDENTITY,
-        VIEW.toString(),
-        epoch,
-        workspace,
-        USER_ID,
-        chatSpaceId,
-        DIGEST,
-        STUDIO_ORIGIN,
-        IDE_ORIGIN);
+        IDENTITY, VIEW.toString(), epoch, workspace, USER_ID, DIGEST, STUDIO_ORIGIN, IDE_ORIGIN);
   }
 
   @Test
@@ -99,7 +90,7 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
   }
 
   @Test
-  void dataAuthorizerUsesTheScopeStoredInTheBrowserCookieBinding() {
+  void dataAuthorizerRechecksCurrentEnvironmentUse() {
     IdeBrowserSessionRegistry sessions = sessionRegistry();
     IdeCommandTransport transport = mock(IdeCommandTransport.class);
     when(transport.connectionIdentity(ENV)).thenReturn(Optional.of(IDENTITY));
@@ -120,25 +111,24 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
                 "/workspace",
                 IdeViewState.OPEN,
                 false,
-                false,
-                CHAT_SPACE_ID)));
-    String token = sessions.open(binding(1L, "/workspace", CHAT_SPACE_ID));
-    SpaceAccess chatSpaceAccess = mock(SpaceAccess.class);
-    when(chatSpaceAccess.canUseEnv(USER_ID, ENV.value(), CHAT_SPACE_ID)).thenReturn(true);
+                false)));
+    String token = sessions.open(binding(1L, "/workspace"));
+    SpaceAccess spaceAccess = mock(SpaceAccess.class);
+    when(spaceAccess.canUseEnvironment(USER_ID, ENV.value())).thenReturn(true);
     SessionIdeDataViewAuthorizer authorizer =
-        new SessionIdeDataViewAuthorizer(sessions, snapshots, transport, chatSpaceAccess);
+        new SessionIdeDataViewAuthorizer(sessions, snapshots, transport, spaceAccess);
 
     assertTrue(authorizer.authorize(ENV, VIEW, "kk_ide_session=" + token).isPresent());
-    verify(chatSpaceAccess).canUseEnv(USER_ID, ENV.value(), CHAT_SPACE_ID);
+    verify(spaceAccess).canUseEnvironment(USER_ID, ENV.value());
 
-    when(chatSpaceAccess.canUseEnv(USER_ID, ENV.value(), CHAT_SPACE_ID)).thenReturn(false);
+    when(spaceAccess.canUseEnvironment(USER_ID, ENV.value())).thenReturn(false);
     assertFalse(authorizer.authorize(ENV, VIEW, "kk_ide_session=" + token).isPresent());
   }
 
   @Test
   void authorizerRejectsCurrentRequestAfterEnvironmentAuthorizationIsRevoked() {
     Fixture fixture = fixture();
-    when(fixture.chatSpaceAccess.canUseEnv(USER_ID, ENV.value(), null)).thenReturn(false);
+    when(fixture.spaceAccess.canUseEnvironment(USER_ID, ENV.value())).thenReturn(false);
 
     assertFalse(
         fixture.authorizer.authorize(ENV, VIEW, "kk_ide_session=" + fixture.token).isPresent());
@@ -166,20 +156,19 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
                 "/workspace",
                 IdeViewState.OPEN,
                 false,
-                false,
-                null)));
-    SpaceAccess chatSpaceAccess = allowedChatSpaceAccess();
+                false)));
+    SpaceAccess spaceAccess = allowedAccess();
     SessionIdeDataViewAuthorizer authorizer =
-        new SessionIdeDataViewAuthorizer(sessions, snapshots, transport, chatSpaceAccess);
+        new SessionIdeDataViewAuthorizer(sessions, snapshots, transport, spaceAccess);
 
-    String zeroRootToken = sessions.open(binding(1L, "/workspace", null));
+    String zeroRootToken = sessions.open(binding(1L, "/workspace"));
     Optional<IdeDataViewAuthorizer.IdeDataViewAccess> access =
         authorizer.authorize(ENV, VIEW, "kk_ide_session=" + zeroRootToken);
 
     assertTrue(access.isPresent(), "a zero-root view authorizes on its registered workspace file");
     assertEquals(Set.of("/workspace"), access.get().authorizedWorkspaces());
 
-    String foreignWorkspaceToken = sessions.open(binding(1L, "/elsewhere", null));
+    String foreignWorkspaceToken = sessions.open(binding(1L, "/elsewhere"));
     assertFalse(
         authorizer.authorize(ENV, VIEW, "kk_ide_session=" + foreignWorkspaceToken).isPresent(),
         "the workspace file, not a directory, is the data-plane authority");
@@ -203,8 +192,7 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
                 "/workspace",
                 IdeViewState.OPEN,
                 false,
-                false,
-                null)));
+                false)));
 
     assertFalse(
         fixture.authorizer.authorize(ENV, VIEW, "kk_ide_session=" + fixture.token).isPresent(),
@@ -284,7 +272,7 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
     when(transport.connectionIdentity(ENV)).thenReturn(Optional.of(IDENTITY));
     IdeViewSnapshotStore snapshots =
         new IdeViewSnapshotStore(environmentId -> Optional.of(IDENTITY));
-    when(tickets.consume("ticket")).thenReturn(Optional.of(binding(1L, "/workspace", null)));
+    when(tickets.consume("ticket")).thenReturn(Optional.of(binding(1L, "/workspace")));
     IdeBrowserSessionHandler handler =
         new IdeBrowserSessionHandler(
             tickets,
@@ -292,7 +280,7 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
             snapshots,
             transport,
             mock(IdeBrowserUseAccess.class),
-            allowedChatSpaceAccess());
+            allowedAccess());
     HttpServletRequest request = browserRequest("GET", new Cookie[0]);
     when(request.getParameter("token")).thenReturn("ticket");
     HttpServletResponse response = mock(HttpServletResponse.class);
@@ -362,19 +350,13 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
                 workspace,
                 IdeViewState.OPEN,
                 false,
-                false,
-                CHAT_SPACE_ID)));
-    when(tickets.consume("ticket")).thenReturn(Optional.of(binding(1L, workspace, CHAT_SPACE_ID)));
-    SpaceAccess chatSpaceAccess = mock(SpaceAccess.class);
-    when(chatSpaceAccess.canUseEnv(USER_ID, ENV.value(), CHAT_SPACE_ID)).thenReturn(true);
+                false)));
+    when(tickets.consume("ticket")).thenReturn(Optional.of(binding(1L, workspace)));
+    SpaceAccess spaceAccess = mock(SpaceAccess.class);
+    when(spaceAccess.canUseEnvironment(USER_ID, ENV.value())).thenReturn(true);
     IdeBrowserSessionHandler handler =
         new IdeBrowserSessionHandler(
-            tickets,
-            sessions,
-            snapshots,
-            transport,
-            mock(IdeBrowserUseAccess.class),
-            chatSpaceAccess);
+            tickets, sessions, snapshots, transport, mock(IdeBrowserUseAccess.class), spaceAccess);
     HttpServletRequest request = browserRequest("GET", new Cookie[0]);
     when(request.getParameter("token")).thenReturn("ticket");
     HttpServletResponse response = mock(HttpServletResponse.class);
@@ -390,8 +372,7 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
     verify(response).addHeader(eq("Set-Cookie"), sessionCookie.capture());
     String value = sessionCookie.getValue();
     String token = value.substring(value.indexOf('=') + 1, value.indexOf(';'));
-    assertEquals(
-        CHAT_SPACE_ID, sessions.lookup(token, ENV, VIEW.toString()).orElseThrow().chatSpaceId());
+    assertEquals(USER_ID, sessions.lookup(token, ENV, VIEW.toString()).orElseThrow().userId());
   }
 
   @ParameterizedTest
@@ -399,7 +380,7 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
   void bootstrapRevocationOnlyInvalidatesAnUnambiguousSessionCookie(boolean duplicate)
       throws IOException {
     Fixture fixture = fixture();
-    when(fixture.chatSpaceAccess.canUseEnv(USER_ID, ENV.value(), null)).thenReturn(false);
+    when(fixture.spaceAccess.canUseEnvironment(USER_ID, ENV.value())).thenReturn(false);
     Cookie cookie = new Cookie(IdeGatewayConstants.SESSION_COOKIE_NAME, fixture.token);
     HttpServletRequest request =
         duplicate ? browserRequest("GET", cookie, cookie) : browserRequest("GET", cookie);
@@ -410,7 +391,7 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
 
     assertEquals(HttpServletResponse.SC_FORBIDDEN, response.getStatus());
     assertEquals("application/problem+json", response.getContentType());
-    assertTrue(response.getContentAsString().contains("CHAT_SPACE_ACCESS_REVOKED"));
+    assertTrue(response.getContentAsString().contains("ENVIRONMENT_ACCESS_REVOKED"));
     assertTrue(response.getHeader("Set-Cookie").contains("Max-Age=0"));
     assertEquals(
         duplicate, fixture.sessions.lookup(fixture.token, ENV, VIEW.toString()).isPresent());
@@ -418,10 +399,10 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
   }
 
   @Test
-  void sessionRenewalRechecksChatSpaceAccessBeforeExtendingAndClearsDeniedCookie()
+  void sessionRenewalRechecksEnvironmentAccessBeforeExtendingAndClearsDeniedCookie()
       throws IOException {
     Fixture fixture = fixture();
-    when(fixture.chatSpaceAccess.canUseEnv(USER_ID, ENV.value(), null)).thenReturn(true, false);
+    when(fixture.spaceAccess.canUseEnvironment(USER_ID, ENV.value())).thenReturn(true, false);
     IdeBrowserUseAccess browserUse = mock(IdeBrowserUseAccess.class);
     when(browserUse.activeBoundProofs(EVENT_NODE, CONNECTION, BROWSER_SESSION, USER_ID))
         .thenReturn(
@@ -438,7 +419,7 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
             fixture.snapshots,
             fixture.transport,
             browserUse,
-            fixture.chatSpaceAccess);
+            fixture.spaceAccess);
     HttpServletRequest request =
         browserRequest("POST", new Cookie(IdeGatewayConstants.SESSION_COOKIE_NAME, fixture.token));
     MockHttpServletResponse response = new MockHttpServletResponse();
@@ -447,7 +428,7 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
 
     assertEquals(HttpServletResponse.SC_FORBIDDEN, response.getStatus());
     assertEquals("application/problem+json", response.getContentType());
-    assertTrue(response.getContentAsString().contains("CHAT_SPACE_ACCESS_REVOKED"));
+    assertTrue(response.getContentAsString().contains("ENVIRONMENT_ACCESS_REVOKED"));
     assertTrue(response.getHeader("Set-Cookie").contains("Max-Age=0"));
     assertTrue(response.getHeader("Set-Cookie").contains("; Secure"));
     assertTrue(fixture.sessions.lookup(fixture.token, ENV, VIEW.toString()).isEmpty());
@@ -524,8 +505,7 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
                 "/workspace",
                 IdeViewState.CLOSING,
                 false,
-                false,
-                null)));
+                false)));
     HttpServletRequest staleSnapshot =
         browserRequest("GET", new Cookie(IdeGatewayConstants.SESSION_COOKIE_NAME, fixture.token));
     HttpServletResponse staleSnapshotResponse = mock(HttpServletResponse.class);
@@ -547,8 +527,7 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
                 "/workspace",
                 IdeViewState.OPEN,
                 false,
-                false,
-                null)));
+                false)));
     when(fixture.transport.connectionIdentity(ENV))
         .thenReturn(Optional.of(new DaemonConnectionIdentity(ENV, "daemon-2")));
     HttpServletRequest replaced =
@@ -582,23 +561,17 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
                 "/workspace",
                 IdeViewState.OPEN,
                 false,
-                false,
-                null)));
-    String token = sessions.open(binding(1L, "/workspace", null));
-    when(tickets.consume("valid-ticket")).thenReturn(Optional.of(binding(1L, "/workspace", null)));
-    SpaceAccess chatSpaceAccess = allowedChatSpaceAccess();
+                false)));
+    String token = sessions.open(binding(1L, "/workspace"));
+    when(tickets.consume("valid-ticket")).thenReturn(Optional.of(binding(1L, "/workspace")));
+    SpaceAccess spaceAccess = allowedAccess();
     IdeBrowserSessionHandler handler =
         new IdeBrowserSessionHandler(
-            tickets,
-            sessions,
-            snapshots,
-            transport,
-            mock(IdeBrowserUseAccess.class),
-            chatSpaceAccess);
+            tickets, sessions, snapshots, transport, mock(IdeBrowserUseAccess.class), spaceAccess);
     SessionIdeDataViewAuthorizer authorizer =
-        new SessionIdeDataViewAuthorizer(sessions, snapshots, transport, chatSpaceAccess);
+        new SessionIdeDataViewAuthorizer(sessions, snapshots, transport, spaceAccess);
     return new Fixture(
-        handler, authorizer, sessions, transport, snapshots, token, chatSpaceAccess, accounts);
+        handler, authorizer, sessions, transport, snapshots, token, spaceAccess, accounts);
   }
 
   private static IdeBrowserSessionRegistry sessionRegistry() {
@@ -633,12 +606,12 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
       IdeCommandTransport transport,
       IdeViewSnapshotStore snapshots,
       String token,
-      SpaceAccess chatSpaceAccess,
+      SpaceAccess spaceAccess,
       StudioAccountService accounts) {}
 
-  private static SpaceAccess allowedChatSpaceAccess() {
+  private static SpaceAccess allowedAccess() {
     SpaceAccess access = mock(SpaceAccess.class);
-    when(access.canUseEnv(USER_ID, ENV.value(), null)).thenReturn(true);
+    when(access.canUseEnvironment(USER_ID, ENV.value())).thenReturn(true);
     return access;
   }
 }

@@ -30,8 +30,8 @@ export function ideErrorMessageKey(message: string | undefined): TranslationKey 
   switch (message) {
     case 'storageUnavailable':
       return 'ai.ide.storageUnavailable'
-    case 'CHAT_SPACE_ACCESS_REVOKED':
-      return 'ai.ide.chatSpaceAccessRevoked'
+    case 'ENVIRONMENT_ACCESS_REVOKED':
+      return 'ai.ide.environmentAccessRevoked'
     case 'IDE_ORIGIN_UNAVAILABLE':
       return 'ai.ide.originUnavailable'
     default:

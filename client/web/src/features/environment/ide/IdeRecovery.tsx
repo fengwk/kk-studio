@@ -14,7 +14,7 @@ function download(copy: BufferCopy) {
   setTimeout(() => URL.revokeObjectURL(link.href), 1000)
 }
 
-export function IdeRecovery({ environmentId, spaceId, ready }: { environmentId: string; spaceId: string; ready: boolean }) {
+export function IdeRecovery({ environmentId, ready }: { environmentId: string; ready: boolean }) {
   const { t } = useI18n()
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -27,7 +27,7 @@ export function IdeRecovery({ environmentId, spaceId, ready }: { environmentId: 
   function send(entry?: IdeRecoveryEntryDTO, document = 0, offset = 0, remove = false) {
     return request('POST /api/ide/environments/{environmentId}/recovery', {
       path: { environmentId },
-      body: { chatSpaceId: spaceId, cursor: entry ? '' : cursor, key: entry?.key ?? '',
+      body: { cursor: entry ? '' : cursor, key: entry?.key ?? '',
         version: entry?.version ?? '', document, offset, delete: remove },
     })
   }

@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -16,6 +15,7 @@ import static org.mockito.Mockito.when;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.support.TransactionOperations;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -92,14 +92,15 @@ class IdeOwnerRouterTest {
             new AllowGateway(),
             new IdeViewSnapshotStore(localTransport),
             Duration.ofSeconds(1),
-            allowedChatSpaceAccess(),
+            allowedAccess(),
+            TransactionOperations.withoutTransaction(),
             grants);
     service = new IdeOwnerRouter(registry, client, local);
   }
 
-  private static SpaceAccess allowedChatSpaceAccess() {
+  private static SpaceAccess allowedAccess() {
     SpaceAccess access = mock(SpaceAccess.class);
-    when(access.canUseEnv(any(), any(), isNull())).thenReturn(true);
+    when(access.canUseEnvironment(any(), any())).thenReturn(true);
     return access;
   }
 
@@ -229,7 +230,7 @@ class IdeOwnerRouterTest {
 
   private static EnvironmentIdeOpenViewDTO openViewRequest() {
     return new EnvironmentIdeOpenViewDTO.Create(
-        BROWSER_SESSION, EVENT_NODE, CONNECTION, CLAIM, "4", "/home/dev/project", null);
+        BROWSER_SESSION, EVENT_NODE, CONNECTION, CLAIM, "4", "/home/dev/project");
   }
 
   private static final class StubRegistry extends EnvironmentOwnerRoutes {

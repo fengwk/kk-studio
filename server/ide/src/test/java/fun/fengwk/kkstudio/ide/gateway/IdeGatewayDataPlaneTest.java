@@ -126,7 +126,6 @@ class IdeGatewayDataPlaneTest {
                     1L,
                     "/workspace",
                     USER_ID,
-                    null,
                     new StudioSessionDigest("a".repeat(64)),
                     "http://localhost:8080",
                     "http://localhost")));
@@ -397,7 +396,6 @@ class IdeGatewayDataPlaneTest {
                     1L,
                     "/workspace",
                     USER_ID,
-                    null,
                     digest,
                     "http://localhost:8080",
                     "http://localhost"));
@@ -1637,7 +1635,6 @@ class IdeGatewayDataPlaneTest {
                     1L,
                     "/workspace",
                     USER_ID,
-                    null,
                     new StudioSessionDigest("a".repeat(64)),
                     "http://localhost:8080",
                     "http://localhost")));

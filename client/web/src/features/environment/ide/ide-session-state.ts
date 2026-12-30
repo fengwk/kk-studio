@@ -44,7 +44,6 @@ export type IdePendingClaim =
 export interface IdeRecovery {
   environmentId: string
   viewId: string
-  chatSpaceId: string
   daemonInstanceId?: string
   bindingEpoch?: string
   directory?: string
@@ -157,8 +156,8 @@ function parsePending(value: unknown, viewId: string): IdePendingClaim | null {
 }
 
 function parseRecovery(value: unknown): IdeRecovery | null {
-  if (!isRecord(value) || !hasExactKeys(value, ['environmentId', 'viewId', 'chatSpaceId', 'daemonInstanceId', 'bindingEpoch', 'directory', 'pending'])
-    || !isCanonicalPositiveSigned64(value.environmentId) || !isCanonicalUuid(value.viewId) || !isCanonicalPositiveSigned64(value.chatSpaceId)
+  if (!isRecord(value) || !hasExactKeys(value, ['environmentId', 'viewId', 'daemonInstanceId', 'bindingEpoch', 'directory', 'pending'])
+    || !isCanonicalPositiveSigned64(value.environmentId) || !isCanonicalUuid(value.viewId)
     || (value.daemonInstanceId !== null && !isCanonicalUuid(value.daemonInstanceId))
     || (value.bindingEpoch !== null && (typeof value.bindingEpoch !== 'string' || !CANONICAL_POSITIVE_DECIMAL.test(value.bindingEpoch)))
     || (value.directory !== null && !isValidIdeDirectory(value.directory))) return null
@@ -169,7 +168,6 @@ function parseRecovery(value: unknown): IdeRecovery | null {
   return {
     environmentId: value.environmentId,
     viewId: value.viewId,
-    chatSpaceId: value.chatSpaceId,
     ...(value.daemonInstanceId === null ? {} : { daemonInstanceId: value.daemonInstanceId }),
     ...(value.bindingEpoch === null ? {} : { bindingEpoch: value.bindingEpoch }),
     ...(value.directory === null ? {} : { directory: value.directory }),
@@ -232,7 +230,6 @@ function encodeRecovery(r: IdeRecovery): Record<string, unknown> {
   return {
     environmentId: r.environmentId,
     viewId: r.viewId,
-    chatSpaceId: r.chatSpaceId,
     daemonInstanceId: r.daemonInstanceId ?? null,
     bindingEpoch: r.bindingEpoch ?? null,
     directory: r.directory ?? null,
@@ -290,46 +287,25 @@ export function saveIdeSession(
   return writeTabSnapshot(sessionStorageArea(storage), ideSessionStorageKey(userId), serialize(browserSessionId, recoveryByView))
 }
 
-/** Replace only one ChatSpace partition while preserving every other recovery entry. */
-export function saveIdeSpaceRecovery(
+export function saveIdeRecovery(
   userId: string,
   browserSessionId: string,
-  chatSpaceId: string,
   recoveryByView: Record<string, IdeRecovery>,
   storage?: IdeSessionStorage,
 ): boolean {
-  if (!userId.trim() || !isCanonicalUuid(browserSessionId) || !isCanonicalPositiveSigned64(chatSpaceId)) return false
+  if (!userId.trim() || !isCanonicalUuid(browserSessionId)) return false
   const area = sessionStorageArea(storage)
   if (area == null) return false
   const key = ideSessionStorageKey(userId)
-  let raw: string | null
   try {
-    raw = area.getItem(key)
+    const raw = area.getItem(key)
+    if (raw != null) {
+      const parsed = utf8ByteLength(raw) <= TAB_STATE_MAX_BYTES ? parseSession(JSON.parse(raw)) : null
+      if (parsed == null || parsed.browserSessionId !== browserSessionId) return false
+    }
   } catch {
     return false
   }
-  let current: Snapshot
-  if (raw == null) {
-    current = { browserSessionId, recoveryByView: {} }
-  } else {
-    try {
-      const parsed = utf8ByteLength(raw) <= TAB_STATE_MAX_BYTES ? parseSession(JSON.parse(raw)) : null
-      if (parsed == null || parsed.browserSessionId !== browserSessionId) return false
-      current = parsed
-    } catch {
-      return false
-    }
-  }
-  if (Object.entries(recoveryByView).some(([viewId, recovery]) =>
-    !isCanonicalUuid(viewId)
-    || !isRecord(recovery)
-    || recovery.chatSpaceId !== chatSpaceId
-    || (current.recoveryByView[viewId] != null && current.recoveryByView[viewId].chatSpaceId !== chatSpaceId)
-  )) return false
-  const next: Record<string, IdeRecovery> = {}
-  for (const [viewId, recovery] of Object.entries(current.recoveryByView)) {
-    if (recovery.chatSpaceId !== chatSpaceId) next[viewId] = recovery
-  }
-  Object.assign(next, recoveryByView)
-  return writeTabSnapshot(area, key, serialize(browserSessionId, next))
+  if (Object.entries(recoveryByView).some(([id, view]) => !isCanonicalUuid(id) || !isRecord(view) || view.viewId !== id)) return false
+  return writeTabSnapshot(area, key, serialize(browserSessionId, recoveryByView))
 }

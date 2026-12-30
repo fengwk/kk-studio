@@ -66,7 +66,6 @@ export interface IdeViewTiming {
 export interface IdeViewState {
   environmentId: string
   viewId: string
-  chatSpaceId: string
   mode: EnvironmentIdeOpenAction
   status: IdeViewStatus
   claimId: string
@@ -130,7 +129,6 @@ export function initialViews(
     views[viewId] = {
       environmentId,
       viewId: recovery.viewId,
-      chatSpaceId: recovery.chatSpaceId,
       mode: recovery.pending?.action ?? 'resume',
       status: 'reconciling',
       claimId: recovery.pending?.claimId ?? '',
@@ -164,7 +162,6 @@ export function recoveryFromViews(
     recovery[view.viewId] = {
       environmentId: view.environmentId,
       viewId: view.viewId,
-      chatSpaceId: view.chatSpaceId,
       ...(hasDaemon ? { daemonInstanceId: view.daemonInstanceId } : {}),
       ...(hasDaemon && view.bindingEpoch != null ? { bindingEpoch: view.bindingEpoch } : {}),
       ...(view.directory == null ? {} : { directory: view.directory }),
