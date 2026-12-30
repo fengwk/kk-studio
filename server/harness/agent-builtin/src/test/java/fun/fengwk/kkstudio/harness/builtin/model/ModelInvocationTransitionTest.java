@@ -439,6 +439,21 @@ class ModelInvocationTransitionTest {
   }
 
   @Test
+  void staleClockPreservesUpdatedAtNotRequestTime() {
+    ModelInvocation stored = withUpdatedAt(ready(0), T1);
+    Instant early = T1.minusMillis(1);
+    ModelInvocation regressed = withUpdatedAt(stored, early);
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> ModelInvocation.validateTransition(stored, regressed));
+    ModelInvocation.validateTransition(stored, withUpdatedAt(stored, T1.plusMillis(1)));
+    ModelInvocation running = stored.markRunning(early);
+    assertEquals(T1, running.updatedAt());
+    assertEquals(early, running.requestedAt());
+    assertEquals(T1, stored.markRunning(T1).updatedAt());
+  }
+
+  @Test
   void validateTransitionAcceptsExactReplayAndUpdatedAtTouches() {
     ModelInvocation stored = ready(0);
     // 完全一致的 replay 被接受

@@ -321,15 +321,35 @@ class ToolInvocationTransitionTest {
   }
 
   @Test
+  void staleClockKeepsApprovalAndTimeAcrossRetry() {
+    ToolInvocation ready = withUpdatedAt(ready(0, allowed()), T2);
+    Instant early = T2.minusMillis(1);
+    ToolInvocation regressed = withUpdatedAt(ready.markRunning(T2), early);
+    assertThrows(
+        IllegalArgumentException.class, () -> ToolInvocation.validateTransition(ready, regressed));
+    ToolInvocation running = ready.markRunning(early);
+    assertEquals(T2, running.updatedAt());
+    assertEquals(1, running.attempt());
+    ToolInvocation retry = running.retryReady(early);
+    assertEquals(1, retry.attempt());
+    assertEquals(ready.approval(), retry.approval());
+    assertEquals(T2, retry.updatedAt());
+    ToolInvocation restarted = retry.markRunning(T2);
+    assertEquals(2, restarted.attempt());
+    assertEquals(T2, restarted.succeed(result(), T2).updatedAt());
+  }
+
+  @Test
   void validateTransitionAcceptsExactReplayAndRejectsIdentityChanges() {
     ToolInvocation stored = withUpdatedAt(ready(0, null), T1);
     ToolInvocation.validateTransition(stored, stored);
     assertThrows(
         IllegalArgumentException.class,
         () -> ToolInvocation.validateTransition(stored, withId(stored, id(2L))));
+    ToolInvocation changedCall = withChangedCall(stored);
     assertThrows(
         IllegalArgumentException.class,
-        () -> ToolInvocation.validateTransition(stored, withChangedCall(stored)));
+        () -> ToolInvocation.validateTransition(stored, changedCall));
     assertThrows(
         IllegalArgumentException.class,
         () -> ToolInvocation.validateTransition(stored, withCreatedAt(stored)));
@@ -429,8 +449,8 @@ class ToolInvocationTransitionTest {
         source.turnStartEntryId(),
         source.assistantEntryId(),
         source.callIndex(),
-        call("call-other", "{}"),
-        host("bash"),
+        call("bash", "{\"command\":\"other\"}"),
+        source.binding(),
         source.status(),
         source.attempt(),
         source.approval(),

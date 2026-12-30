@@ -225,6 +225,9 @@ final class ToolInvocationValidation {
       return;
     }
     requireStableIdentity(stored, next);
+    if (next.updatedAt().isBefore(stored.updatedAt())) {
+      throw new IllegalArgumentException("updatedAt must not regress");
+    }
     if (!Objects.equals(stored.taskChildThreadId(), next.taskChildThreadId())) {
       throw new IllegalArgumentException("taskChildThreadId must not change");
     }

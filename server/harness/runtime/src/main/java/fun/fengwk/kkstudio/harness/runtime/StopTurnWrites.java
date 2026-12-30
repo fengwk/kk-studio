@@ -340,7 +340,7 @@ final class StopTurnWrites {
             thread.nextCommandSequence(),
             Math.addExact(thread.version(), 1L),
             thread.createdAt(),
-            now);
+            now.isBefore(thread.updatedAt()) ? thread.updatedAt() : now);
     ThreadState.validateTransition(thread, next);
     return next;
   }
