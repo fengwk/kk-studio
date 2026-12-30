@@ -25,6 +25,9 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.interaction.EnvironmentToolWait;
 import fun.fengwk.kkstudio.harness.api.interaction.PendingEnvironmentWait;
+import fun.fengwk.kkstudio.harness.api.job.ShellJob;
+import fun.fengwk.kkstudio.harness.api.job.ShellJobLimits;
+import fun.fengwk.kkstudio.harness.api.job.ShellJobStatus;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
@@ -132,6 +135,88 @@ public abstract class HarnessStoreWorkContract {
           lockWorkOwner(tx, target);
           tx.work().request(target, requiredEnvironmentId);
         });
+  }
+
+  private WorkTarget seedJobWork(Long threadId, Long turnStartEntryId) {
+    return store.transaction(
+        tx -> {
+          tx.threads().lock(threadId).orElseThrow();
+          var job =
+              new ShellJob(
+                  tx.nextId(),
+                  threadId,
+                  turnStartEntryId,
+                  WAITING_ENVIRONMENT,
+                  "call",
+                  "Build",
+                  "{}",
+                  ShellJobStatus.READY,
+                  null,
+                  null,
+                  null,
+                  T1,
+                  T1,
+                  null,
+                  null,
+                  T1.plusSeconds(3600));
+          assertEquals(ShellJobLimits.Admission.ACCEPTED, tx.shellJobs().insert(job));
+          var target = new WorkTarget(WorkTargetType.JOB, job.id());
+          tx.work().request(target, WAITING_ENVIRONMENT);
+          return target;
+        });
+  }
+
+  @Test
+  void shellJobLocksFollowToolsAndPrecedeWork() {
+    var tool = seedTool(store);
+    Long turn =
+        store.transaction(tx -> tx.tools().find(tool.toolId())).orElseThrow().turnStartEntryId();
+    var target = seedJobWork(tool.threadId(), turn);
+    inTransaction(
+        store,
+        tx -> {
+          tx.threads().lock(tool.threadId()).orElseThrow();
+          tx.tools().lock(tool.toolId()).orElseThrow();
+          tx.shellJobs().lockForUpdate(target.id()).orElseThrow();
+          tx.work().lock(target).orElseThrow();
+        });
+    inTransaction(
+        store,
+        tx -> {
+          tx.threads().lock(tool.threadId()).orElseThrow();
+          tx.work().lock(target).orElseThrow();
+          assertThrows(
+              IllegalStateException.class, () -> tx.shellJobs().lockForUpdate(target.id()));
+        });
+    inTransaction(
+        store,
+        tx -> {
+          tx.threads().lock(tool.threadId()).orElseThrow();
+          tx.shellJobs().lockForUpdate(target.id()).orElseThrow();
+          assertThrows(IllegalStateException.class, () -> tx.tools().lock(tool.toolId()));
+        });
+  }
+
+  @Test
+  void equalDueThreadsAreClaimedByAscendingId() {
+    var low = new WorkTarget(WorkTargetType.THREAD, seedThreadBaseline(store).threadId());
+    var high = new WorkTarget(WorkTargetType.THREAD, seedThreadBaseline(store).threadId());
+    assertTrue(low.id() < high.id());
+    Instant due = authorityNow().minusSeconds(60);
+    for (var target : List.of(high, low)) {
+      inTransaction(
+          store,
+          tx -> {
+            lockWorkOwner(tx, target);
+            tx.work().requestAt(target, due);
+          });
+    }
+    for (var target : List.of(low, high)) {
+      assertEquals(
+          due, store.transaction(tx -> tx.work().find(target)).orElseThrow().availableAt());
+    }
+    assertEquals(low, claimNext(WorkTargetType.THREAD).target());
+    assertEquals(high, claimNext(WorkTargetType.THREAD).target());
   }
 
   protected record SeededTool(Long threadId, Long modelId, Long toolId) {}
@@ -724,13 +809,16 @@ public abstract class HarnessStoreWorkContract {
     requestWork(target);
     ClaimedWork claim = claimNext(WorkTargetType.THREAD);
     Instant before = authorityNow();
-    inTransaction(store, tx -> tx.work().reschedule(claim, Duration.ofMinutes(30)));
+    Duration delay = Duration.ofMinutes(30);
+    inTransaction(store, tx -> tx.work().reschedule(claim, delay));
+    Instant after = authorityNow();
     Work work = store.transaction(tx -> tx.work().find(target)).orElseThrow();
     assertEquals(1L, work.wakeVersion());
     assertNull(work.leaseToken());
     assertNull(work.leaseUntil());
     // availableAt = 权威时间 + delay：严格晚于重排时刻，且权威时间域此刻仍不可 claim。
-    assertTrue(work.availableAt().isAfter(before));
+    assertFalse(work.availableAt().isBefore(before.plus(delay)));
+    assertFalse(work.availableAt().isAfter(after.plus(delay)));
     assertTrue(
         store
             .transaction(
@@ -954,7 +1042,7 @@ public abstract class HarnessStoreWorkContract {
     // 4. 冲突的环境名被拒绝
     assertThrows(IllegalArgumentException.class, () -> requestWork(toolTarget, env2));
 
-    // 5. 非 TOOL target 拒绝非空环境亲和性
+    // 5. THREAD target 拒绝非空环境亲和性
     WorkTarget threadTarget = new WorkTarget(WorkTargetType.THREAD, seeded.threadId());
     assertThrows(IllegalArgumentException.class, () -> requestWork(threadTarget, env1));
   }
@@ -966,7 +1054,14 @@ public abstract class HarnessStoreWorkContract {
     EnvironmentId env = EnvironmentId.parse("1101");
     requestWork(toolTarget, env);
 
-    ClaimedWork claimed = claimNext(WorkTargetType.TOOL);
+    seedReadyEnvironmentLease(env);
+    ClaimedWork claimed =
+        store
+            .transaction(
+                tx ->
+                    tx.work()
+                        .claimNext(WorkTargetType.TOOL, UUID.randomUUID(), CLAIM_LEASE, routeNode))
+            .orElseThrow();
     assertEquals(toolTarget, claimed.target());
     assertEquals(env, claimed.requiredEnvironmentId());
   }
@@ -1062,6 +1157,16 @@ public abstract class HarnessStoreWorkContract {
         });
   }
 
+  protected final UUID routeNode = UUID.randomUUID();
+
+  private boolean canClaimJob() {
+    return store
+        .transaction(
+            tx ->
+                tx.work().claimNext(WorkTargetType.JOB, UUID.randomUUID(), CLAIM_LEASE, routeNode))
+        .isPresent();
+  }
+
   /** 测试意图：候选只依赖调用与 Work 事实，环境上线或租约到期都不改变引擎返回的候选。 */
   @Test
   void environmentWaitCandidatesDoNotDependOnConnection() {
@@ -1070,16 +1175,22 @@ public abstract class HarnessStoreWorkContract {
     WorkTarget target = new WorkTarget(WorkTargetType.TOOL, toolId);
     requestWork(target, WAITING_ENVIRONMENT);
 
+    var baseline = seedTurnBaseline(store);
+    var probe = seedJobWork(baseline.threadId(), baseline.turnStartEntryId());
+    assertFalse(canClaimJob());
     PendingEnvironmentWait expected =
         new PendingEnvironmentWait(seeded.threadId(), WAITING_ENVIRONMENT, T1, toolId, 1);
     assertEquals(List.of(expected), environmentWaits(null, null));
 
     // 环境连接状态不属于引擎查询。
     seedReadyEnvironmentLease(WAITING_ENVIRONMENT);
+    assertTrue(canClaimJob());
+    expireLease(probe);
     assertEquals(List.of(expected), environmentWaits(null, null));
 
     // 租约自然到期（无数据库写事件）：重新成为等待环境。
     expireReadyEnvironmentLease(WAITING_ENVIRONMENT);
+    assertFalse(canClaimJob());
     assertEquals(List.of(expected), environmentWaits(null, null));
   }
 

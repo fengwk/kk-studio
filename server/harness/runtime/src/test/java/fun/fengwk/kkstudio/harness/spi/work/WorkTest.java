@@ -61,6 +61,13 @@ class WorkTest {
   @Test
   void requiredEnvironmentIdAllowedOnlyForEnvironmentAffineTargets() {
     EnvironmentId environment = EnvironmentId.of(id(3L));
+    var job = new WorkTarget(WorkTargetType.JOB, id(6L));
+    var wait = new WorkTarget(WorkTargetType.JOB_WAIT, job.id());
+    assertEquals(
+        environment, new Work(job, T0, 1L, null, null, environment).requiredEnvironmentId());
+    assertThrows(
+        IllegalArgumentException.class, () -> new Work(wait, T0, 1L, null, null, environment));
+    assertEquals(wait, new Work(wait, T0, 1L, null, null, null).target());
     WorkTarget modelTarget = new WorkTarget(TestWorkTypes.MODEL, id(4L));
     assertThrows(
         IllegalArgumentException.class, () -> new Work(TARGET, T0, 1L, null, null, environment));

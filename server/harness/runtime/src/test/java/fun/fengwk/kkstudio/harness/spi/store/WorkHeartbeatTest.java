@@ -125,6 +125,7 @@ class WorkHeartbeatTest {
     CountDownLatch renewalInsideTx = new CountDownLatch(1);
     CountDownLatch releaseTx = new CountDownLatch(1);
 
+    AtomicInteger transactions = new AtomicInteger();
     HarnessStore blockingStore =
         new HarnessStore() {
           @Override
@@ -139,6 +140,7 @@ class WorkHeartbeatTest {
 
           @Override
           public <T> T transaction(Function<Transaction, T> callback) {
+            transactions.incrementAndGet();
             return fixture.store.transaction(
                 tx -> {
                   renewalInsideTx.countDown();
@@ -152,51 +154,55 @@ class WorkHeartbeatTest {
           }
         };
 
-    WorkHeartbeat heartbeat =
-        new WorkHeartbeat(blockingStore, fixture.scheduler, Runnable::run, LEASE_CONFIG, () -> {});
-    assertTrue(heartbeat.start(fixture.claimed));
-    Runnable tick = fixture.scheduler.periodicTasks.get(0);
+    try (ExecutorService worker = Executors.newSingleThreadExecutor()) {
+      WorkHeartbeat heartbeat =
+          new WorkHeartbeat(blockingStore, fixture.scheduler, worker, LEASE_CONFIG, () -> {});
+      assertTrue(heartbeat.start(fixture.claimed));
+      Runnable tick = fixture.scheduler.periodicTasks.get(0);
 
-    // 1. 在单独线程中启动 tick（异步执行 renew）
-    Thread renewThread = new Thread(tick);
-    renewThread.start();
+      tick.run();
 
-    CountDownLatch stopStarted = new CountDownLatch(1);
-    CountDownLatch stopReturned = new CountDownLatch(1);
-    Thread stopThread =
-        new Thread(
-            () -> {
-              stopStarted.countDown();
-              heartbeat.stop();
-              stopReturned.countDown();
-            });
+      CountDownLatch stopStarted = new CountDownLatch(1);
+      CountDownLatch stopReturned = new CountDownLatch(1);
+      Thread stopThread =
+          new Thread(
+              () -> {
+                stopStarted.countDown();
+                heartbeat.stop();
+                stopReturned.countDown();
+              });
 
-    try {
-      // 2. 严格等待 renew 已获取 renewalLock 并已进入 blockingStore.transaction
-      assertTrue(
-          renewalInsideTx.await(5, TimeUnit.SECONDS),
-          "renew must have entered blockingStore transaction before stop");
+      try {
+        // 2. 严格等待 renew 已获取 renewalLock 并已进入 blockingStore.transaction
+        assertTrue(
+            renewalInsideTx.await(5, TimeUnit.SECONDS),
+            "renew must have entered blockingStore transaction before stop");
 
-      // 3. 此时发起 stop()，并等待线程确定阻塞在 renewalLock。
-      stopThread.start();
-      assertTrue(stopStarted.await(5, TimeUnit.SECONDS));
-      awaitBlocked(stopThread);
-      assertEquals(1L, stopReturned.getCount());
-    } finally {
-      // 4. 放行 renew 事务，并安全收敛线程
-      releaseTx.countDown();
-      renewThread.join(5000);
-      stopThread.join(5000);
+        // 3. 此时发起 stop()，并等待线程确定阻塞在 renewalLock。
+        stopThread.start();
+        assertTrue(stopStarted.await(5, TimeUnit.SECONDS));
+        awaitState(stopThread, Thread.State.WAITING);
+        assertTrue(fixture.scheduler.scheduled.get(0).isCancelled());
+        assertEquals(1L, stopReturned.getCount());
+      } finally {
+        // 4. 放行 renew 事务，并安全收敛线程
+        releaseTx.countDown();
+        stopThread.join(5000);
+      }
+
+      // 5. 验证 stop() 此时已顺利返回，scheduler future 已取消
+      assertTrue(stopReturned.await(5, TimeUnit.SECONDS));
+      assertTrue(fixture.scheduler.scheduled.get(0).isCancelled());
+
+      // 6. stop 返回后：periodic task 即使再次触发，也绝不调用 store.transaction 续租
+      worker.submit(() -> {}).get(5, TimeUnit.SECONDS);
+      assertEquals(1, transactions.get());
+      Instant before = leaseUntil(fixture);
+      tick.run();
+      worker.submit(() -> {}).get(5, TimeUnit.SECONDS);
+      assertEquals(1, transactions.get());
+      assertEquals(before, leaseUntil(fixture), "no renew after stop returns");
     }
-
-    // 5. 验证 stop() 此时已顺利返回，scheduler future 已取消
-    assertTrue(stopReturned.await(5, TimeUnit.SECONDS));
-    assertTrue(fixture.scheduler.scheduled.get(0).isCancelled());
-
-    // 6. stop 返回后：periodic task 即使再次触发，也绝不调用 store.transaction 续租
-    Instant before = leaseUntil(fixture);
-    tick.run();
-    assertEquals(before, leaseUntil(fixture), "no renew after stop returns");
   }
 
   /** renew 失败（work 行被删）：锁内标记停止并 cancel，lost ownership 通知在锁外执行且只发生一次。 */
@@ -503,7 +509,7 @@ class WorkHeartbeatTest {
       // stop() 已设置正常停止标记，并确定阻塞在 tick 持有的 stateLock。
       stopThread.start();
       assertTrue(stopInvoked.await(5, TimeUnit.SECONDS));
-      awaitBlocked(stopThread);
+      awaitState(stopThread, Thread.State.BLOCKED);
       allowRejection.countDown();
     } finally {
       allowRejection.countDown();
@@ -519,14 +525,12 @@ class WorkHeartbeatTest {
     assertFalse(stopThread.isAlive());
   }
 
-  private static void awaitBlocked(Thread thread) {
+  private static void awaitState(Thread thread, Thread.State expected) {
     long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-    while (thread.isAlive()
-        && thread.getState() != Thread.State.BLOCKED
-        && System.nanoTime() < deadline) {
+    while (thread.isAlive() && thread.getState() != expected && System.nanoTime() < deadline) {
       Thread.onSpinWait();
     }
-    assertEquals(Thread.State.BLOCKED, thread.getState(), "thread must block on heartbeat monitor");
+    assertEquals(expected, thread.getState());
   }
 
   private static Instant leaseUntil(Fixture fixture) {

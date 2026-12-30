@@ -5,10 +5,13 @@ import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.T2;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.inTransaction;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedThreadBaseline;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedTurnBaseline;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
@@ -19,6 +22,8 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.Baseline;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
+import fun.fengwk.kkstudio.harness.spi.store.WorkStore;
+import fun.fengwk.kkstudio.harness.spi.store.WorkStore.JobWait;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
@@ -31,13 +36,59 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicReference;
 
 class InMemoryWorkTest extends HarnessStoreWorkContract {
+
+  @Test
+  void jobWaitViewIsConfinedToTheOwningTransaction() {
+    var b = seedTurnBaseline(store);
+    Long thread = b.threadId();
+    var original = new JobWait(b.turnStartEntryId(), store.nextId(), CLOCK);
+    var replacement = new JobWait(b.turnStartEntryId(), store.nextId(), CLOCK.plusSeconds(1));
+    var committed =
+        store.transaction(
+            tx -> {
+              tx.threads().lockTree(thread);
+              tx.threads().lock(thread).orElseThrow();
+              var work = tx.work();
+              work.putJobWait(thread, original);
+              CompletableFuture.runAsync(() -> assertConfined(work, thread, replacement)).join();
+              return work;
+            });
+    assertConfined(committed, thread, replacement);
+    var rolledBack = new AtomicReference<WorkStore>();
+    var rollback = new RuntimeException();
+    assertEquals(
+        rollback,
+        assertThrows(
+            RuntimeException.class,
+            () ->
+                inTransaction(
+                    store,
+                    tx -> {
+                      tx.threads().lockTree(thread);
+                      tx.threads().lock(thread).orElseThrow();
+                      rolledBack.set(tx.work());
+                      tx.work().putJobWait(thread, replacement);
+                      throw rollback;
+                    })));
+    assertConfined(rolledBack.get(), thread, replacement);
+    assertEquals(original, store.transaction(tx -> tx.work().findJobWait(thread)).orElseThrow());
+  }
+
+  private static void assertConfined(WorkStore work, Long thread, JobWait replacement) {
+    assertAll(
+        () -> assertThrows(IllegalStateException.class, () -> work.findJobWait(thread)),
+        () ->
+            assertThrows(IllegalStateException.class, () -> work.putJobWait(thread, replacement)));
+  }
 
   /** 内存实现的权威时间域：store 的固定测试时钟；契约测试统一用这个「此刻」。 */
   private static final Instant CLOCK = Instant.ofEpochMilli(1_700_000_000_000L);
 
-  /** 当前持有有效 READY 连接租约的环境；由契约 hook 改写，供读取投影判定环境是否上线。 */
+  /** 当前持有有效 READY 连接租约的环境；由契约 hook 改写，供认领时判定路由。 */
   private final Set<Long> readyEnvironments = new HashSet<>();
 
   @Override
@@ -45,6 +96,8 @@ class InMemoryWorkTest extends HarnessStoreWorkContract {
     readyEnvironments.clear();
     InMemoryHarnessStore store = new InMemoryBuiltinHarnessStore();
     store.setClock(Clock.fixed(CLOCK, ZoneOffset.UTC));
+    store.setRouteReadyPredicate(
+        (node, env, now) -> routeNode.equals(node) && readyEnvironments.contains(env.value()));
     return store;
   }
 
@@ -105,15 +158,13 @@ class InMemoryWorkTest extends HarnessStoreWorkContract {
     var expired = toolWait(seeded);
     assertTrue(expired.workAvailable());
     assertNull(expired.workFreshnessAt());
-    memory.setRouteReadyPredicate((node, env, now) -> true);
     seedReadyEnvironmentLease(environment);
     ClaimedWork claim =
         store
             .transaction(
                 tx ->
                     tx.work()
-                        .claimNext(
-                            WorkTargetType.TOOL, UUID.randomUUID(), CLAIM_LEASE, UUID.randomUUID()))
+                        .claimNext(WorkTargetType.TOOL, UUID.randomUUID(), CLAIM_LEASE, routeNode))
             .orElseThrow();
     expireReadyEnvironmentLease(environment);
     Instant nextDue = due.plusSeconds(120);
