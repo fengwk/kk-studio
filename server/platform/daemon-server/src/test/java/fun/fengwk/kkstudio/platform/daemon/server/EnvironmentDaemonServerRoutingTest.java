@@ -74,6 +74,47 @@ class EnvironmentDaemonServerRoutingTest {
   }
 
   @Test
+  void localTurnRequiresCurrentReadyLease() {
+    Fixture fixture = new Fixture();
+    var store = fixture.leaseStore;
+    var first = fixture.openSession("before-ready");
+    UUID old = store.activeLeaseTokens.get(ENVIRONMENT_ID);
+    assertFalse(store.holdsReadyLease(ENVIRONMENT_ID, old));
+    fixture.receive(first, readyEnvelope(1L, new DaemonRuntimeStatus(DAEMON_VERSION, null)));
+    fixture.sessions.get(first).applyCapabilities(first, Fixture.enabledCapabilities());
+    assertTrue(fixture.server.localTurn(ENVIRONMENT_ID.value()).isPresent());
+    assertTrue(store.holdsReadyLease(ENVIRONMENT_ID, old));
+    assertFalse(store.holdsReadyLease(OTHER_ENVIRONMENT_ID, old));
+    store.markLeaseInactive(ENVIRONMENT_ID);
+    assertTrue(fixture.server.localTurn(ENVIRONMENT_ID.value()).isEmpty());
+    fixture.connectReady("replacement");
+    UUID current = store.activeLeaseTokens.get(ENVIRONMENT_ID);
+    assertFalse(store.holdsReadyLease(ENVIRONMENT_ID, old));
+    assertTrue(store.holdsReadyLease(ENVIRONMENT_ID, current));
+    assertTrue(fixture.server.localTurn(ENVIRONMENT_ID.value()).isPresent());
+    store.databaseUnavailable = true;
+    assertThrows(IllegalStateException.class, () -> store.holdsReadyLease(ENVIRONMENT_ID, current));
+  }
+
+  @Test
+  void pendingCloseFailureReleasesReplacementLease() {
+    Fixture fixture = new Fixture();
+    FakeControlChannel old = new FakeControlChannel("old");
+    var stale = admitPending(fixture, old);
+    fixture.leaseStore.markLeaseInactive(ENVIRONMENT_ID);
+    old.closeFailure = new IllegalStateException("close failed");
+    var next = new FakeControlChannel("next");
+    assertEquals(
+        old.closeFailure,
+        assertThrows(IllegalStateException.class, () -> admitPending(fixture, next)));
+    assertFalse(fixture.leaseStore.activeLeaseTokens.containsKey(ENVIRONMENT_ID));
+    assertEquals(1, fixture.leaseStore.releaseCalls);
+    assertThrows(IllegalStateException.class, () -> fixture.server.open(stale, old, old.ideStream));
+    var retry = admitPending(fixture, next);
+    fixture.server.open(retry, next, next.ideStream).close();
+  }
+
+  @Test
   void archiveClosesPendingAndOpenedRoutesAndReleasesTheirLeases() {
     // Archiving releases the lease even before a connection has been opened.
     Fixture fixture = new Fixture();

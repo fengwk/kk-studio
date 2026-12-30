@@ -224,12 +224,18 @@ final class DaemonAdmissionCoordinator {
         AdmissionState state =
             admissions.computeIfAbsent(environmentId, ignored -> new AdmissionState());
         PendingAdmission old = state.pending;
-        if (old != null) {
-          old.closeTransport().run();
-        }
-        DaemonConnectionSession previous = currentSession.apply(environmentId);
-        if (previous != null) {
-          previous.close();
+        state.pending = null;
+        try {
+          if (old != null) {
+            old.closeTransport().run();
+          }
+          DaemonConnectionSession previous = currentSession.apply(environmentId);
+          if (previous != null) {
+            previous.close();
+          }
+        } catch (RuntimeException | Error failure) {
+          releaseLease(environmentId, acquired.leaseToken());
+          throw failure;
         }
         String previousInstance = state.daemonInstanceId;
         state.daemonInstanceId = instanceId;

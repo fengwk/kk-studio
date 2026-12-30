@@ -407,6 +407,7 @@ class EnvironmentDaemonServerTest {
   /** 测试意图：旧连接中的阻塞处理器完成后不得向已接管 Environment 的新连接发布结果。 */
   @Test
   void executionCallFromReplacedConnectionCannotPublishResult() throws Exception {
+    AtomicBoolean completed = new AtomicBoolean();
     CountDownLatch entered = new CountDownLatch(1);
     CountDownLatch release = new CountDownLatch(1);
     Fixture fixture =
@@ -423,16 +424,27 @@ class EnvironmentDaemonServerTest {
                 Thread.currentThread().interrupt();
                 throw new IllegalStateException(error);
               }
+              completed.set(true);
               return ExecutionResult.newBuilder().setResultJson("{} ").build();
             });
     FakeControlChannel oldChannel = fixture.connectReady("execution-call-old");
-    fixture.receive(oldChannel, executionCallEnvelope(CALL_ONE.toString()));
-    assertTrue(entered.await(2, TimeUnit.SECONDS));
+    var field = EnvironmentDaemonServer.class.getDeclaredField("executionExecutor");
+    field.setAccessible(true);
+    ExecutorService executor = (ExecutorService) field.get(fixture.server);
+    FakeControlChannel newChannel;
+    try {
+      fixture.receive(oldChannel, executionCallEnvelope(CALL_ONE.toString()));
+      assertTrue(entered.await(2, TimeUnit.SECONDS));
+      newChannel = fixture.reconnectReady("execution-call-new");
+      assertTrue(oldChannel.closed());
+      assertTrue(fixture.server.connectionIdentity(ENVIRONMENT_ID).isPresent());
+    } finally {
+      release.countDown();
+      executor.shutdown();
+      assertTrue(executor.awaitTermination(2, TimeUnit.SECONDS));
+    }
 
-    FakeControlChannel newChannel = fixture.reconnectReady("execution-call-new");
-    release.countDown();
-    Thread.sleep(100);
-
+    assertTrue(completed.get());
     assertEquals(0, oldChannel.countOf(MessageType.EXECUTION_RESULT));
     assertEquals(0, newChannel.countOf(MessageType.EXECUTION_RESULT));
   }
@@ -2097,6 +2109,49 @@ class EnvironmentDaemonServerTest {
     assertFalse(channel.closed());
   }
 
+  @Test
+  void throwingCancelRecoversOnlyCancelAfterReconnect() {
+    Fixture fixture = new Fixture();
+    FakeControlChannel channel = fixture.connectReady("cancel-throw");
+    var handle =
+        fixture.server.invoke(ENVIRONMENT_ID, capabilityRequest(CALL_ONE), new RecordingListener());
+    channel.failNextOffer = true;
+    assertEquals(
+        "transport send failed",
+        assertThrows(IllegalStateException.class, handle::cancel).getMessage());
+    assertTrue(handle.isCancelled());
+    assertTrue(channel.closed());
+    assertTrue(fixture.server.connectionIdentity(ENVIRONMENT_ID).isEmpty());
+    assertEquals(0, channel.countOf(MessageType.CANCEL));
+    FakeControlChannel next = fixture.connectReady("cancel-recovered");
+    assertEquals(List.of(MessageType.SETTINGS, MessageType.CANCEL), next.messageTypes());
+    assertEquals(CALL_ONE.toString(), next.lastEnvelope().getInvocationId());
+    handle.cancel();
+    assertEquals(1, next.countOf(MessageType.CANCEL));
+  }
+
+  @Test
+  void throwingExpireReleasesUploadExactlyOnce() {
+    Fixture fixture = new Fixture();
+    FakeControlChannel channel = fixture.connectReady("expire-throw");
+    var handle =
+        fixture.server.invoke(ENVIRONMENT_ID, capabilityRequest(CALL_ONE), new RecordingListener());
+    fixture.receive(
+        channel,
+        resourceUploadRequestEnvelope(
+            CALL_ONE.toString(), TRANSFER_ONE, "text/plain", "a.txt", 3L, SHA_A));
+    Long uploadId = uploadIdOfTicket(ticketEnvelope(channel));
+    channel.failNextOffer = true;
+    assertEquals(
+        "transport send failed",
+        assertThrows(IllegalStateException.class, () -> fixture.server.expire(handle))
+            .getMessage());
+    assertEquals(0, fixture.server.activeInvocationCount(ENVIRONMENT_ID));
+    assertEquals(List.of(uploadId), fixture.ticketService.releases);
+    fixture.server.expire(handle);
+    assertEquals(List.of(uploadId), fixture.ticketService.releases);
+  }
+
   /** 测试意图：CANCEL 被 BUSY 拒绝时不得记成已送达。调用保持取消意图，重连只补发 CANCEL，绝不重发 INVOKE；同一代际内再次 cancel 保持幂等。 */
   @Test
   void busyCancelIsRetriedAsCancelOnlyAfterReconnect() {
@@ -3219,14 +3274,19 @@ class EnvironmentDaemonServerTest {
     assertFalse(channel.closed());
   }
 
-  /** 测试意图：协议错误发生在 READY 之前时 ERROR 帧 scope 使用入站声明的 environmentId。 */
   @Test
-  void protocolErrorBeforeHelloUsesInboundScope() {
+  void protocolErrorBeforeReadyUsesBoundScope() {
     Fixture fixture = new Fixture();
     FakeControlChannel channel = fixture.openSession("channel-error-scope");
-    fixture.receive(channel, heartbeatEnvelope());
-
+    assertEquals(0, channel.countOf(MessageType.ERROR));
+    fixture.receive(
+        channel,
+        heartbeatEnvelope(OTHER_ENVIRONMENT_ID, 1L, new DaemonRuntimeStatus(DAEMON_VERSION, null)));
+    assertEquals(1, channel.countOf(MessageType.ERROR));
+    assertEquals(MessageType.ERROR, channel.lastEnvelope().getMessageType());
     assertEquals(ENVIRONMENT_ID.value(), channel.lastEnvelope().getEnvironmentId());
+    assertEquals(1, channel.closeAfterFlushCount());
+    assertTrue(channel.closed());
   }
 
   /** 测试意图：非法入参属于调用方错误。 */

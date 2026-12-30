@@ -342,7 +342,7 @@ final class DaemonConnectionSession implements DaemonSession {
   }
 
   DaemonOfferResult offerResult(Envelope envelope) {
-    DaemonOfferResult outcome;
+    boolean closeOnExit = false;
     stateLock.lock();
     try {
       if (cleaned) {
@@ -355,15 +355,17 @@ final class DaemonConnectionSession implements DaemonSession {
       if (channel == null) {
         return DaemonOfferResult.CLOSED;
       }
-      outcome = channel.offer(envelope);
+      // 同代取消只尝试一次；同步抛错与拒收一样，需要断开后由新代际补投。
+      closeOnExit = envelope.getMessageType() == MessageType.CANCEL;
+      DaemonOfferResult outcome = channel.offer(envelope);
+      closeOnExit &= outcome == DaemonOfferResult.BUSY || outcome == DaemonOfferResult.CLOSED;
+      return outcome;
     } finally {
       stateLock.unlock();
+      if (closeOnExit) {
+        close();
+      }
     }
-    if (envelope.getMessageType() == MessageType.CANCEL
-        && (outcome == DaemonOfferResult.BUSY || outcome == DaemonOfferResult.CLOSED)) {
-      close();
-    }
-    return outcome;
   }
 
   boolean offer(Envelope envelope) {
