@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.chatspace;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -42,7 +43,10 @@ class DirectoryOperationsTest {
           "/work",
           null);
   private final DirectoryOperations operations =
-      new DirectoryOperations(directory, sessions, lookup, manager, json);
+      new DirectoryOperations(
+          new ExecutionTransactions(
+              manager, lookup, directory, sessions, mock(ChatSpaceSchedules.class)),
+          json);
 
   DirectoryOperationsTest() {
     when(manager.getTransaction(any())).thenReturn(status);
@@ -90,6 +94,35 @@ class DirectoryOperationsTest {
           operations.groupMove().execute(execution, executionId, args, "op").getErrorCode());
     }
     verifyNoInteractions(directory, sessions);
+  }
+
+  @Test
+  void missingExecutionPrecedesSyntaxAndRevokedSnapshotNeverReadsTrash() {
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_FORBIDDEN,
+        operations.groupMove().execute(execution, List.of()).getErrorCode());
+    when(lookup.find(executionId)).thenReturn(Optional.empty());
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_FORBIDDEN,
+        operations.trashList().execute(execution, executionId, List.of(), "op").getErrorCode());
+    verify(lookup).find(executionId);
+    verifyNoInteractions(directory, sessions);
+  }
+
+  @Test
+  void serviceFailureIsNotReportedAsMalformedArgumentsOrRevocation() {
+    var failure = new IllegalArgumentException("create failed");
+    when(directory.createGroup(any(), any(), any())).thenThrow(failure);
+    assertEquals(
+        failure,
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                operations
+                    .groupCreate()
+                    .execute(execution, executionId, List.of("--name", "group"), "op")));
+    verify(manager).rollback(status);
+    verify(lookup).find(executionId);
   }
 
   @Test

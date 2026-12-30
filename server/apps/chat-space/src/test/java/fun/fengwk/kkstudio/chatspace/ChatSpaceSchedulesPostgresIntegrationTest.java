@@ -107,6 +107,7 @@ import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueri
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostWorkspace;
 import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
+import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
@@ -211,9 +212,11 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
         ChatSpaceThreadWorkspaces.class,
         ChatSpaceTreeProjection.class,
         ExecutionScheduleOperations.class,
+        ExecutionTransactions.class,
         HarnessTurnAuthorization.class,
         ThreadOperationAdmission.class);
     JdbcTransactionManager transactions = new JdbcTransactionManager(dataSource);
+    context.registerBean(ExecutionLookup.class, () -> mock(ExecutionLookup.class));
     context.registerBean(IdGenerator.class, () -> ChatSpaceTestIds::nextId);
     context.registerBean(JdbcClient.class, () -> JdbcClient.create(dataSource));
     context.registerBean(
@@ -320,13 +323,86 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     }
   }
 
+  private Execution execution() {
+    var session = harness.findThreadState(thread).orElseThrow().sessionId();
+    return new Execution(
+        nextId(), actor, session, session, thread, space, environment, "/schedule-work", null);
+  }
+
+  @Test
+  void scheduleReadChecksInsideAndAfterSnapshotEvenWhenInitiallyDenied() {
+    var cli = context.getBean(ExecutionScheduleOperations.class);
+    for (boolean initiallyAuthorized : List.of(true, false)) {
+      var first = new AtomicBoolean(true);
+      var checkedAfter = new AtomicBoolean();
+      var result =
+          cli.scheduleList()
+              .execute(
+                  execution(),
+                  initiallyAuthorized ? List.of() : List.of("--limit", "0"),
+                  "op",
+                  nextId(),
+                  null,
+                  () -> {
+                    if (first.getAndSet(false)) {
+                      assertTrue(TransactionSynchronizationManager.isCurrentTransactionReadOnly());
+                      assertEquals(
+                          TransactionDefinition.ISOLATION_REPEATABLE_READ,
+                          TransactionSynchronizationManager.getCurrentTransactionIsolationLevel());
+                      return initiallyAuthorized;
+                    }
+                    assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
+                    assertFalse(checkedAfter.getAndSet(true));
+                    return !initiallyAuthorized;
+                  });
+      assertTrue(checkedAfter.get());
+      assertEquals(ExecutionErrorCode.EXECUTION_FORBIDDEN, result.getErrorCode());
+      assertTrue(result.getResultJson().isEmpty());
+    }
+  }
+
+  @Test
+  void scheduleEncodingFailureRollsBackBeforeFinalRecheck() {
+    var row = create(once("2099-01-01"));
+    var mapper = mock(ObjectMapper.class);
+    var failure = new IllegalStateException("cannot encode");
+    when(mapper.writeValueAsString(any()))
+        .thenAnswer(
+            invocation -> {
+              assertEquals(
+                  TransactionDefinition.ISOLATION_READ_COMMITTED,
+                  TransactionSynchronizationManager.getCurrentTransactionIsolationLevel());
+              assertEquals("changed", schedules.info(actor, space, row.id()).title());
+              throw failure;
+            });
+    var cli = new ExecutionScheduleOperations(context.getBean(ExecutionTransactions.class), mapper);
+    var first = new AtomicBoolean(true);
+    var args = List.of(row.id().toString(), "--expect-version", "1", "--title", "changed");
+    assertEquals(
+        failure,
+        assertThrows(
+            IllegalStateException.class,
+            () ->
+                cli.scheduleModify()
+                    .execute(
+                        execution(),
+                        args,
+                        "op",
+                        nextId(),
+                        null,
+                        () -> {
+                          assertTrue(first.getAndSet(false));
+                          return true;
+                        })));
+    assertFalse(first.get());
+    assertEquals(row, schedules.info(actor, space, row.id()));
+  }
+
   @Test
   void scheduleCommandsShareWebIdentityVersionsAndAuthorization() {
     var cli = context.getBean(ExecutionScheduleOperations.class);
-    var session = harness.findThreadState(thread).orElseThrow().sessionId();
-    var execution =
-        new Execution(
-            nextId(), actor, session, session, thread, space, environment, "/schedule-work", null);
+    var execution = execution();
+    var session = execution.session();
     var create =
         List.of(
             "--key",
