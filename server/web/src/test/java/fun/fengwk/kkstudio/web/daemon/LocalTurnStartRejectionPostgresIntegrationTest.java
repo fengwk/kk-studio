@@ -46,6 +46,7 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -220,9 +221,30 @@ class LocalTurnStartRejectionPostgresIntegrationTest extends WebPostgresTestSupp
             .directory(root.resolve("environment").toFile())
             .redirectErrorStream(true)
             .redirectOutput(log.toFile());
-    Process process = builder.start();
-    assertTrue(process.waitFor(90, TimeUnit.SECONDS), "Go interop peer compilation timed out");
-    assertEquals(0, process.exitValue(), () -> "Go interop peer compilation failed: " + read(log));
+    awaitCompilation(builder.start(), log, 90);
+  }
+
+  static void awaitCompilation(Process process, Path log, long seconds) throws Exception {
+    try (AutoCloseable cleanup = () -> stopCompiler(process)) {
+      assertTrue(
+          process.waitFor(seconds, TimeUnit.SECONDS), "Go interop peer compilation timed out");
+      assertEquals(
+          0, process.exitValue(), () -> "Go interop peer compilation failed: " + read(log));
+    }
+  }
+
+  private static void stopCompiler(Process process) throws Exception {
+    if (!process.isAlive()) {
+      return;
+    }
+    var children = process.descendants().toList();
+    try (AutoCloseable parent =
+        () -> assertTrue(process.destroyForcibly().waitFor(5, TimeUnit.SECONDS))) {
+      children.forEach(ProcessHandle::destroyForcibly);
+      CompletableFuture.allOf(
+              children.stream().map(ProcessHandle::onExit).toArray(CompletableFuture[]::new))
+          .get(5, TimeUnit.SECONDS);
+    }
   }
 
   private boolean isReady(Long environment) {

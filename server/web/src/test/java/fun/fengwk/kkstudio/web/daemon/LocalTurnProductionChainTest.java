@@ -37,6 +37,7 @@ import fun.fengwk.kkstudio.chatspace.ChatSpaceShares;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.realtime.RealtimeEvent.ModelDelta;
 import fun.fengwk.kkstudio.harness.builtin.store.testing.SingleModelGateway;
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
@@ -56,11 +57,13 @@ import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCreateDTO;
+import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.registry.RegistrationTokens;
 import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeEventSource;
+import fun.fengwk.kkstudio.platform.orchestration.relay.RelayRouter;
 import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
 import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
 import fun.fengwk.kkstudio.platform.storage.InMemoryS3StorageService;
@@ -138,6 +141,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
   @Autowired private PlatformTransactionManager transactions;
   @Autowired private RelayConnections relayConnections;
   @Autowired private CopyRelayHooks hooks;
+  @Autowired private SkillRelay skills;
 
   @TestConfiguration(proxyBeanMethods = false)
   static class HookConfiguration {
@@ -152,9 +156,28 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
   static final class CopyRelayHooks implements BeanPostProcessor {
     private final AtomicReference<CopyRelay> copy = new AtomicReference<>();
     private RelayConnections connections;
+    private final ThreadLocal<Daemon> initiator = new ThreadLocal<>();
 
     @Override
     public Object postProcessAfterInitialization(Object bean, String beanName) {
+      if (bean instanceof RelayRouter router) {
+        return mock(
+            RelayRouter.class,
+            withSettings()
+                .spiedInstance(router)
+                .defaultAnswer(
+                    call -> {
+                      if (!call.getMethod().getName().equals("serveDaemon")) {
+                        return call.callRealMethod();
+                      }
+                      initiator.set(call.getArgument(0));
+                      try {
+                        return call.callRealMethod();
+                      } finally {
+                        initiator.remove();
+                      }
+                    }));
+      }
       if (bean instanceof RelayConnections real) {
         connections =
             mock(
@@ -167,14 +190,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
                           if (fixture != null) {
                             switch (call.getMethod().getName()) {
                               case "openRelay" -> {
-                                if (StackWalker.getInstance()
-                                    .walk(
-                                        frames ->
-                                            frames.anyMatch(
-                                                frame ->
-                                                    frame
-                                                        .getClassName()
-                                                        .equals(SkillRelay.class.getName())))) {
+                                if (initiator.get() == null) {
                                   return call.callRealMethod();
                                 }
                                 return fixture.open().answer(call);
@@ -569,6 +585,8 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
               Integer.class,
               appliedStep));
       assertLateAnswerInactive(thread, turn, answer);
+      assertTrue(
+          Integer.parseInt(Files.readString(cwd.resolve("fixture-projection-bytes"))) > 33 * 1024);
       assertProjectedAssistantOutput(turn);
       assertTrue(request(thread, null, null, 200).toString().contains("fixture text"));
       String original = boundNativeSession(turn);
@@ -940,15 +958,21 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
       assertEquals(beforeRevokedCompact, persistedFacts(compactRoot.thread()));
       assertEquals(dispatches, compactions(nativeCompactions));
     } finally {
-      workers.stop();
-      stopDaemon(daemon);
-      if (publicationDaemon != null) {
-        stopDaemon(publicationDaemon);
-      }
-      if (secondaryDaemon != null) {
-        stopDaemon(secondaryDaemon);
-      }
+      stopChain(workers::stop, daemon, publicationDaemon, secondaryDaemon);
     }
+  }
+
+  static void stopChain(Runnable workers, Process daemon, Process publication, Process secondary)
+      throws Exception {
+    try (AutoCloseable last = shutdown(secondary);
+        AutoCloseable next = shutdown(publication);
+        AutoCloseable first = shutdown(daemon)) {
+      workers.run();
+    }
+  }
+
+  private static AutoCloseable shutdown(Process daemon) {
+    return daemon == null ? null : () -> stopDaemon(daemon);
   }
 
   private String startAndObserveRuntimeCapabilities(
@@ -1029,14 +1053,16 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
     var releaseTransfer = new CountDownLatch(1);
     var outputRequested = new CountDownLatch(1);
     var observedOpens = new ConcurrentLinkedQueue<String>();
-    var priorOperations = copyOperationIds(localRunId(turn));
+    Long run = localRunId(turn);
+    var priorOperations = copyOperationIds(run);
     var operationId = new AtomicReference<Long>();
     Answer<MuxStream> observeOpen =
         call -> {
           Daemon target = call.getArgument(0);
           observedOpens.add(target.environmentId().toString());
           MuxStream stream = (MuxStream) call.callRealMethod();
-          if (targetEnvironment.equals(target.environmentId())) {
+          if (targetEnvironment.equals(target.environmentId())
+              && !priorOperations.containsAll(copyOperationIds(run))) {
             // MuxSession owns the original stream identity, including resetting it on revoke.
             var delegate = delegatesTo(stream);
             return mock(
@@ -1070,6 +1096,13 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
     Path destination = targetCwd.resolve("revoked-copy-" + UUID.randomUUID() + ".bin");
     assertSame(hooks.connections, relayConnections);
     hooks.copy.set(new CopyRelay(sourceEnvironment, targetEnvironment, observeOpen));
+    assertNotNull(
+        skills.sync(
+            new HostStamp(EnvironmentId.of(targetEnvironment), readyInstance(targetEnvironment)),
+            List.of(),
+            true));
+    assertTrue(observedOpens.isEmpty(), "skill preparation entered COPY relay");
+    assertEquals(1, outputRequested.getCount());
     CompletableFuture<CliResult> copy =
         CompletableFuture.supplyAsync(
             () -> {
@@ -1556,6 +1589,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
             .required("commandSequence")
             .asLong();
     awaitSteerReceipt(turn, unknown, "DELIVERY_UNKNOWN");
+    assertEquals(List.of("unknown"), Files.readAllLines(cwd.resolve("fixture-steer-fault")));
     assertNull(applied(root, unknown));
 
     String laterText = "short after unknown";
@@ -2389,17 +2423,16 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
     return log;
   }
 
+  private UUID readyInstance(Long environment) {
+    return jdbc.queryForObject(
+        "select daemon_instance_id from environment_connection where environment_id = ? and status = 'READY'",
+        UUID.class,
+        environment);
+  }
+
   private void recordReadyDaemon(Path recordsDir, Long environment, Process daemon, Path log)
       throws IOException {
-    UUID instanceId =
-        jdbc.queryForObject(
-            """
-            select daemon_instance_id
-            from environment_connection
-            where environment_id = ? and status = 'READY'
-            """,
-            UUID.class,
-            environment);
+    UUID instanceId = readyInstance(environment);
     Path metadata = recordsDir.resolve("local-turn-daemon-" + environment + ".meta");
     Files.createFile(
         metadata,
@@ -2423,6 +2456,14 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
     return prepareDaemon(repo, files, environment, token, log, daemonOrigin).start();
   }
 
+  private static String replaceOnce(String script, String marker, String replacement) {
+    int index = script.indexOf(marker);
+    assertTrue(
+        index >= 0 && index == script.lastIndexOf(marker),
+        "Expected one fixture marker: " + marker);
+    return script.replace(marker, replacement);
+  }
+
   private ProcessBuilder prepareDaemon(
       Path repo, Path files, Long environment, String token, Path log, String daemonOrigin)
       throws Exception {
@@ -2430,26 +2471,35 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
     Path bridge = Files.createDirectories(distribution.resolve("runtime/localagent"));
     // The fake native CLI echoes actual effort flags for OAR's startup readback.
     String fakeClaude =
-        Files.readString(repo.resolve("environment/localagent-bridge/fake-claude.mjs"))
-            .replace(
-                "${'I'.repeat(1800)}PRIVATE_INPUT_TAIL",
-                "${'I'.repeat(40000)}PRIVATE_INPUT_TAIL${'I'.repeat(40000)}")
-            .replace(
-                "if (input.includes('\\nAttachments:\\n')) {",
-                "if (!existsSync('fixture-steer-queue-inputs') && input.includes('\\nAttachments:\\n')) {")
-            .replace(
-                "        if (resume) {\n          assert.equal(input, 'fixture input');",
-                """
+        replaceOnce(
+            Files.readString(repo.resolve("environment/localagent-bridge/fake-claude.mjs")),
+            "`${'I'.repeat(1800)}PRIVATE_INPUT_TAIL`",
+            """
+                (() => {
+                  const path = `${'I'.repeat(40000)}PRIVATE_INPUT_TAIL${'I'.repeat(40000)}`;
+                  writeFileSync('fixture-projection-bytes', String(Buffer.byteLength(path)));
+                  return path;
+                })()""");
+    fakeClaude =
+        replaceOnce(
+            fakeClaude,
+            "if (input.includes('\\nAttachments:\\n')) {",
+            "if (!existsSync('fixture-steer-queue-inputs') && input.includes('\\nAttachments:\\n')) {");
+    fakeClaude =
+        replaceOnce(
+            fakeClaude,
+            "        if (resume) {\n          assert.equal(input, 'fixture input');",
+            """
                         if (existsSync('fixture-steer-queue-inputs')) {
                           appendFileSync('fixture-steer-queue-inputs', `${JSON.stringify(input)}\\n`);
                         } else if (resume) {
                           assert.equal(input, 'fixture input');""");
     String replies = "const replies = {";
-    assertTrue(fakeClaude.contains(replies));
     Path cli =
         Files.writeString(
             distribution.resolve("claude"),
-            fakeClaude.replace(
+            replaceOnce(
+                fakeClaude,
                 replies,
                 """
         const effort = args.find(arg => arg.startsWith('--effort='))?.slice('--effort='.length)
@@ -2477,19 +2527,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
       if (wrapper == null) {
         throw new IllegalStateException("test Local bridge wrapper resource is missing");
       }
-      Files.writeString(
-          bridge.resolve("bridge.mjs"),
-          new String(wrapper.readAllBytes(), StandardCharsets.UTF_8)
-              .replace(
-                  "  if (command.type === 'answer') {",
-                  """
-                    if (command.type === 'steer' && command.input === 'fixture unknown steer') {
-                      process.stdout.write(`${JSON.stringify({
-                        type: 'result', id: command.id, outcome: { kind: 'unknown' },
-                      })}\\n`);
-                      return;
-                    }
-                    if (command.type === 'answer') {"""));
+      Files.copy(wrapper, bridge.resolve("bridge.mjs"));
     }
     DaemonBinary.build(repo, distribution.resolve("kk-cli"));
     return daemonBuilder(files, distribution, environment, token, log, "home", daemonOrigin);
