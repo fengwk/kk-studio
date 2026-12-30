@@ -13,7 +13,7 @@ import {
   removeStrictJsonNode,
   updateStrictJsonField,
 } from './plugin-config-json'
-import { withoutStaleDrafts } from './plugin-draft-keys'
+import { isDraftKeyUnderPath, withoutStaleDrafts } from './plugin-draft-keys'
 import type { PluginSchemaEditor } from './plugin-schema-editor'
 
 /** 复制并去掉指定键；草稿与错误映射共用同一不可变更新方式。 */
@@ -95,7 +95,7 @@ export function usePluginValuesEditor({
   const [fieldDrafts, setFieldDrafts] = useState<Record<string, string>>({})
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   // 结构增删代数：让数组条目子树重建，避免旧条目的局部编辑状态与在途文件读取落到移位后的条目上
-  const [structureGeneration, setStructureGeneration] = useState(0)
+  const [structureGeneration, setStructureGeneration] = useState<Record<string, number>>({})
   // 在途的本地文件读取数量：父组件据此阻止提交，晚到的读取结果因此不可能落在已提交的旧值之后。
   const [pendingFileReads, setPendingFileReads] = useState(0)
   const [saveError, setSaveError] = useState<string | null>(null)
@@ -122,11 +122,15 @@ export function usePluginValuesEditor({
   /** 显式省略可选字段：只有这条路径会删除键，清空输入永远是写入空串。 */
   function handleFieldRemove(path: JSONPath) {
     const fieldKey = JSON.stringify(path)
-    setFieldDrafts((prev) => withoutKey(prev, fieldKey))
-    setFieldErrors((prev) => withoutKey(prev, fieldKey))
     const baseJson = seedMissingDefaultArrays(valuesJson, path, false, defaultsJson, defaultsTree)
     const res = removeStrictJsonNode(baseJson, path)
     if (res.ok) {
+      const withoutField = (prev: Record<string, string>) => Object.fromEntries(
+        Object.entries(prev).filter(([key]) => !isDraftKeyUnderPath(key, path)),
+      )
+      setFieldDrafts(withoutField)
+      setFieldErrors(withoutField)
+      setStructureGeneration((prev) => ({ ...prev, [fieldKey]: (prev[fieldKey] ?? 0) + 1 }))
       setValuesJson(res.newJson)
       setSaveError(null)
     } else {
@@ -194,7 +198,17 @@ export function usePluginValuesEditor({
     setValuesJson(res.newJson)
     setFieldDrafts((prev) => withoutStaleDrafts(prev, path, index))
     setFieldErrors((prev) => withoutStaleDrafts(prev, path, index))
-    setStructureGeneration((prev) => prev + 1)
+    const array = (parseResult.ok && findNodeAtLocation(parseResult.tree, path))
+      || (defaultsTree && findNodeAtLocation(defaultsTree, path))
+    const length = array?.children?.length ?? 0
+    setStructureGeneration((prev) => {
+      const next = withoutStaleDrafts(prev, path, index)
+      for (let i = index; i < length - 1; i++) {
+        const key = JSON.stringify([...path, i])
+        next[key] = (prev[key] ?? 0) + 1
+      }
+      return next
+    })
     setSaveError(null)
   }
 

@@ -36,7 +36,7 @@ export interface SchemaElementRendererProps {
   drafts: Record<string, string>
   errors: Record<string, string>
   /** 结构删除代数：被移动的条目子树按代数重建，避免旧条目的局部编辑状态落到移位后的条目上。 */
-  structureGeneration: number
+  structureGeneration: Record<string, number>
   editor: PluginSchemaEditor
 }
 
@@ -233,7 +233,8 @@ export function SchemaElementRenderer({
         return (
           <fieldset key={name} className="plugin-config-fieldset" aria-labelledby={fieldId}>
             {legend}
-            <div className="plugin-config-field-group">
+            {unsetOptionalButton}
+            <div key={structureGeneration[fieldKey] ?? 0} className="plugin-config-field-group">
               {renderObjectProperties(element, path, defaultNode)}
             </div>
           </fieldset>
@@ -309,6 +310,7 @@ export function SchemaElementRenderer({
           <div className="form-group" key={name}>
             <div className="plugin-config-field-header">
               {label}
+              {unsetOptionalButton}
               {objectItems ? (
                 <Button
                   variant="secondary"
@@ -360,7 +362,7 @@ export function SchemaElementRenderer({
           <div className="plugin-config-array-items">
             {items.map((itemNode, index) => (
               <fieldset
-                key={`${index}:${structureGeneration}`}
+                key={`${index}:${structureGeneration[JSON.stringify([...path, index])] ?? 0}`}
                 className="plugin-config-array-item"
               >
                 <legend>{`${name}[${index}]`}</legend>
@@ -391,6 +393,7 @@ export function SchemaElementRenderer({
           ) : null}
 
           <div className="plugin-config-array-actions">
+            {unsetOptionalButton}
             <Button
               size="compact"
               disabled={disabled}

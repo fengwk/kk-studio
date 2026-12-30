@@ -96,6 +96,25 @@ describe('PluginConnectModal lifecycle', () => {
   const login = () => screen.getByRole('button', { name: '打开官方登录页面' })
   const complete = () => screen.getByRole('button', { name: '完成连接' })
 
+  it('reopens the prepared login without preparing again until region changes', async () => {
+    const user = userEvent.setup()
+    const prepare = deferred<{ authAttemptId: string; loginUrl: string }>()
+    vi.mocked(api.prepareAuth).mockReturnValue(prepare.promise)
+    vi.mocked(window.open).mockReturnValue(null)
+    render(view())
+    await user.click(login())
+    const loginUrl = 'https://example.invalid/login'
+    await act(async () => prepare.resolve({ authAttemptId: 'local', loginUrl }))
+    expect(window.open).toHaveBeenCalledTimes(1)
+    const reopen = { name: '重新打开本次登录页面' }
+    await user.click(screen.getByRole('button', reopen))
+    expect(window.open).toHaveBeenNthCalledWith(2, loginUrl, '_blank', 'noopener,noreferrer')
+    expect(api.prepareAuth).toHaveBeenCalledTimes(1)
+    await user.click(screen.getByRole('button', { name: '区域' }))
+    await user.click(screen.getByRole('option', { name: 'EN' }))
+    expect(screen.queryByRole('button', reopen)).not.toBeInTheDocument()
+  })
+
   it.each(['prepare', 'complete'] as const)(
     'blocks all close paths and cross-stage submissions while %s is pending',
     async (stage) => {

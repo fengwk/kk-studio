@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ConfirmActionModal } from '@/shared/ui/overlays/ConfirmActionModal'
 import { Button } from '@/shared/ui/controls/Button'
@@ -135,6 +135,15 @@ export function PluginsTab() {
       setDisconnectError(err instanceof Error ? err.message : String(err))
     },
   })
+
+  const checkMissing = pluginsQuery.isSuccess && connectionCheck !== null
+    && !pluginsQuery.data.some((plugin) => plugin.pluginId === connectionCheck.pluginId)
+  useLayoutEffect(() => {
+    if (checkMissing) {
+      checkRunRef.current += 1
+      setConnectionCheck(null)
+    }
+  }, [checkMissing])
 
   if (pluginsQuery.isLoading) {
     return <ResourceCardSkeleton label={t('settings.loading')} />

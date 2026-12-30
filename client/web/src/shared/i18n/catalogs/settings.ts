@@ -181,6 +181,10 @@ export const settingsCatalog = {
     'en-US': 'Open Login Page',
     'zh-CN': '打开官方登录页面',
   },
+  'plugins.connectDialog.reopenLogin': {
+    'en-US': 'Reopen Current Login Page',
+    'zh-CN': '重新打开本次登录页面',
+  },
   'plugins.connectDialog.step2': {
     'en-US': '2. Paste Callback Link',
     'zh-CN': '2. 粘贴回调链接',
