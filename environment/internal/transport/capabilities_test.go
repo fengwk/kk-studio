@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/coder/websocket"
@@ -521,10 +522,14 @@ func TestManagedCapabilityGatesIDEHandler(t *testing.T) {
 }
 
 func TestManagementRemainsActiveWhileBusinessSendIsFlowControlled(t *testing.T) {
+	synctest.Test(t, testManagementDuringFlowControl)
+}
+
+func testManagementDuringFlowControl(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	entries := []*p.CapabilityDescriptor{{Name: "exec", Version: 1}}
-	connection, studio, control := managedPeer(t, ctx, DialConfig{Register: func(*ControlConnection) []capability.Registration {
+	connection, studio, control, pipe := flowPeer(t, ctx, DialConfig{Register: func(*ControlConnection) []capability.Registration {
 		return registrationsForCapabilities(entries)
 	}})
 	if err := connection.SendManagement(ctx, readyEnvelope()); err != nil {
@@ -535,23 +540,19 @@ func TestManagementRemainsActiveWhileBusinessSendIsFlowControlled(t *testing.T) 
 	}
 	stream := openCatalog(t, ctx, studio, entries)
 	selectCapabilities(t, stream, []string{"exec"}, false)
+	pipe.takeData(t, stream)
 
 	businessCtx, businessCancel := context.WithTimeout(ctx, 1500*time.Millisecond)
 	defer businessCancel()
 	call := invokeEnvelope("exec")
-	call.InvocationId = proto.String("large-invocation")
+	call.InvocationId = proto.String("77777777-7777-4777-8777-777777777777")
 	call.GetInvoke().ArgumentsJson = proto.String(`{"payload":"` + strings.Repeat("x", 1<<20) + `"}`)
-	started := make(chan struct{})
 	businessDone := make(chan error, 1)
 	go func() {
-		close(started)
 		businessDone <- connection.SendBusiness(businessCtx, call)
 	}()
-	<-started
-	select {
-	case err := <-businessDone:
-		t.Fatalf("business send completed although the peer did not consume the stream: %v", err)
-	case <-time.After(100 * time.Millisecond):
+	if n := pipe.takeData(t, stream); n != 256<<10 {
+		t.Fatalf("business DATA = %d bytes, want full stream window", n)
 	}
 
 	heartbeat := &p.Envelope{MessageType: p.MessageType_HEARTBEAT, EnvironmentId: proto.Int64(productionEnvironmentID),
@@ -561,6 +562,9 @@ func TestManagementRemainsActiveWhileBusinessSendIsFlowControlled(t *testing.T) 
 	}
 	if got := readTestEnvelope(t, control); !proto.Equal(got, heartbeat) {
 		t.Fatalf("management heartbeat = %v, want %v", got, heartbeat)
+	}
+	if businessCtx.Err() != nil || len(businessDone) != 0 {
+		t.Fatal("heartbeat arrived only after business send stopped")
 	}
 	select {
 	case err := <-businessDone:

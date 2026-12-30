@@ -1,20 +1,63 @@
 package transport
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"io"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/fengwk/kk-studio/environment/internal/mux"
 	"github.com/fengwk/kk-studio/environment/internal/protocol"
 	"github.com/fengwk/kk-studio/environment/internal/temp"
 	"github.com/fengwk/kk-studio/environment/internal/uuid"
 	"google.golang.org/protobuf/proto"
 )
+
+func TestFileReplyValidation(t *testing.T) {
+	encode := func(reply *protocol.FileReply) []byte {
+		body, err := proto.Marshal(reply)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return body
+	}
+	readBody := func(body []byte) (*protocol.FileReply, error) {
+		var wire bytes.Buffer
+		if err := mux.WriteMessage(&wire, body, len(body)); err != nil {
+			t.Fatal(err)
+		}
+		return readFileReply(&wire)
+	}
+	valid := &protocol.FileReply{Status: "COMPLETE", ReceiptId: proto.Int64(1)}
+	for name, decode := range map[string]func([]byte) (*protocol.FileReply, error){"ACK": decodeFileReply, "body": readBody} {
+		t.Run(name, func(t *testing.T) {
+			if got, err := decode(encode(valid)); err != nil || !proto.Equal(got, valid) {
+				t.Fatalf("valid reply = %v, %v", got, err)
+			}
+			for kind, data := range map[string][]byte{
+				"missing status": encode(&protocol.FileReply{ReceiptId: valid.ReceiptId}),
+				"unknown field":  append(encode(valid), 0xf8, 0x07, 1),
+				"truncated":      append(encode(valid), 0x80),
+			} {
+				if _, err := decode(data); err == nil {
+					t.Errorf("accepted %s", kind)
+				}
+			}
+		})
+	}
+	for _, size := range []int{2048, 2049} {
+		body := encode(&protocol.FileReply{Status: strings.Repeat("x", size-3)})
+		if _, err := readBody(body); len(body) != size || (err == nil) != (size == 2048) {
+			t.Fatalf("body size %d: %v", len(body), err)
+		}
+	}
+}
 
 func TestTempFileProtobufStream(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

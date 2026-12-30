@@ -8,9 +8,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fengwk/kk-studio/environment/internal/capability"
 	"github.com/fengwk/kk-studio/environment/internal/mux"
 	"github.com/fengwk/kk-studio/environment/internal/protocol"
 	"github.com/flynn/noise"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestPeerRouteConvergesOnDirectSession(t *testing.T) {
@@ -81,7 +83,23 @@ func TestConcurrentInboundRelayPeersRemainUsable(t *testing.T) {
 	defer cancel()
 	localKey, remoteKey := grantTestKey(t), grantTestKey(t)
 	connection := &ControlConnection{ctx: ctx, localKey: localKey}
-	connectionGrantUpdate(t, connection, 1, []*protocol.Grant{{Key: &protocol.GrantKey{SubjectKey: remoteKey.Public}}}, nil)
+	const reference = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+	connectionGrantUpdate(t, connection, 1, []*protocol.Grant{
+		{Key: &protocol.GrantKey{SubjectKey: remoteKey.Public}},
+		{Key: &protocol.GrantKey{SubjectKey: remoteKey.Public, StreamType: "file", Reference: reference}},
+	}, nil)
+	host, err := capability.NewHost([]capability.Registration{{Name: "file", Version: 1, PeerStreams: map[string]capability.PeerStream{
+		"file": {Serve: func(ctx context.Context, stream *mux.Stream, ref string, _ uint64, params, _ []byte) {
+			if ref == reference && stream.Accept(params) == nil {
+				<-ctx.Done()
+			}
+		}},
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	connection.host = host
+	grantTestEnableCapabilities(t, ctx, connection, []*protocol.CapabilityDescriptor{{Name: "file", Version: 1}}, "file")
 
 	firstCounterpart, first := grantTestMuxPair(t, ctx, remoteKey, localKey)
 	defer first.Close()
@@ -93,10 +111,22 @@ func TestConcurrentInboundRelayPeersRemainUsable(t *testing.T) {
 	connection.registerPeer(first, remoteKey.Public, peerRelay, false)
 	connection.registerPeer(second, remoteKey.Public, peerRelay, false)
 
-	for _, peer := range []*mux.Session{firstCounterpart, secondCounterpart} {
-		if _, err := peer.OpenStream(ctx, "file", nil, 2); err != nil {
+	for i, peer := range []*mux.Session{firstCounterpart, secondCounterpart} {
+		want := []byte{byte(i + 1)}
+		params, err := proto.Marshal(&protocol.EndToEndOpen{Reference: reference, Params: want})
+		if err != nil {
+			t.Fatal(err)
+		}
+		stream, err := peer.OpenStream(ctx, "file", params, 2)
+		if err != nil {
 			t.Fatalf("concurrent relay session rejected a stream: %v", err)
 		}
+		if ack, err := stream.WaitOpen(ctx); err != nil || !bytes.Equal(ack, want) {
+			t.Fatalf("relay %d ACK = %v, %v; want %v", i, ack, err, want)
+		}
+	}
+	if winner, route := connection.currentPeer(remoteKey.Public); winner != first || route != peerRelay {
+		t.Fatal("second inbound relay changed the outbound route")
 	}
 }
 

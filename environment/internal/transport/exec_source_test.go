@@ -39,22 +39,16 @@ func TestStartExecValidatesStartBeforeOpeningStream(t *testing.T) {
 			}
 			defer source.Close()
 
-			opened := make(chan struct{}, 1)
-			go func() {
-				if stream, acceptErr := peer.AcceptStream(ctx); acceptErr == nil {
-					opened <- struct{}{}
-					_ = stream.Reset(mux.Cancel)
-				}
-			}()
-
 			_, err = StartExec(ctx, source, operationID, start, io.Discard, io.Discard)
 			if !errors.Is(err, errExecWire) {
 				t.Fatalf("StartExec error = %v, want errExecWire", err)
 			}
-			select {
-			case <-opened:
-				t.Fatal("invalid start opened a peer stream")
-			default:
+			probe, err := source.OpenStream(ctx, "control", nil, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if probe.ID() != 1 {
+				t.Fatalf("first valid OPEN got stream ID %d, want 1", probe.ID())
 			}
 		})
 	}
