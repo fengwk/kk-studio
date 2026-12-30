@@ -26,7 +26,6 @@ type Client struct {
 	root                 string
 	process              native.ManagedProcess
 	conn                 *jsonrpc2.Conn
-	closed               atomic.Bool
 	exitReported         atomic.Bool
 	requestID            atomic.Uint64
 	stopOnce             sync.Once
@@ -37,8 +36,8 @@ type Client struct {
 	stopErr              error
 	transportTerminating atomic.Bool
 	exitSignal           chan struct{}
-	externalExit         *native.ProcessExit // immutable after exitSignal closes
-	waitErr              error               // immutable after exitSignal closes
+	externalExit         *native.ProcessExit // immutable once exitReported is true
+	waitErr              error               // immutable once exitReported is true
 	transportDone        chan struct{}
 	transportMu          sync.Mutex
 	transportErr         error
@@ -117,13 +116,11 @@ func Launch(ctx context.Context, server ServerConfig, root, executable string, p
 // explicit Stop signals shutdown progress without replacing the stopped error.
 func (c *Client) reportExit(result native.ProcessExit, err error) {
 	c.waitErr = err
-	if err == nil {
-		if !c.stopRequested() {
-			c.externalExit = &result
-		}
-		c.exitReported.Store(true)
+	if err == nil && !c.stopRequested() {
+		c.externalExit = &result
 	}
-	c.closed.Store(true)
+	// Publish liveness and the snapshot together; exitSignal only wakes waiters.
+	c.exitReported.Store(true)
 	close(c.exitSignal)
 }
 
@@ -206,7 +203,7 @@ func (c *Client) getTransportFailure() error {
 }
 
 func (c *Client) processExitedWithTransportEOF() bool {
-	return c.closed.Load() && errors.Is(c.getTransportFailure(), io.EOF)
+	return !c.IsAlive() && errors.Is(c.getTransportFailure(), io.EOF)
 }
 
 func (c *Client) stopRequested() bool {
@@ -221,7 +218,7 @@ func (c *Client) stopRequested() bool {
 func (c *Client) watchTransport() {
 	<-c.conn.DisconnectNotify()
 	defer close(c.transportDone)
-	if c.closed.Load() {
+	if !c.IsAlive() {
 		return
 	}
 	c.transportTerminating.Store(true)
@@ -309,7 +306,7 @@ func (c *Client) callPrepared(ctx context.Context, method string, params, result
 	if ctx.Err() != nil {
 		return contextFailure(ctx)
 	}
-	if c.closed.Load() {
+	if !c.IsAlive() {
 		return &LspError{Message: "LSP client stopped"}
 	}
 	id := c.requestID.Add(1)
@@ -336,7 +333,7 @@ func (c *Client) callPrepared(ctx context.Context, method string, params, result
 			done <- contextFailure(requestCtx)
 			return
 		}
-		if c.closed.Load() {
+		if !c.IsAlive() {
 			done <- &LspError{Message: "LSP client stopped"}
 			return
 		}
@@ -420,7 +417,7 @@ func (c *Client) acquireSend(ctx context.Context) error {
 			c.releaseSend()
 			return contextFailure(ctx)
 		}
-		if c.closed.Load() {
+		if !c.IsAlive() {
 			c.releaseSend()
 			return &LspError{Message: "LSP client stopped"}
 		}
@@ -558,7 +555,7 @@ func (c *Client) Notify(ctx context.Context, method string, params any) error {
 }
 
 func (c *Client) notifyLocked(ctx context.Context, method string, params any) error {
-	if c.closed.Load() {
+	if !c.IsAlive() {
 		return &LspError{Message: "LSP client stopped"}
 	}
 	if err := c.conn.Notify(ctx, method, params); err != nil {
@@ -574,18 +571,16 @@ func processExitCodeText(exit native.ProcessExit) string {
 }
 
 func (c *Client) exitError() error {
-	select {
-	case <-c.exitSignal:
+	if c.exitReported.Load() {
 		if c.externalExit != nil {
 			return &LspError{Message: fmt.Sprintf("LSP server '%s' exited (exit code %s)", c.server.ID, processExitCodeText(*c.externalExit))}
 		}
 		return &LspError{Message: "LSP client stopped", Cause: c.waitErr}
-	default:
-		return &LspError{Message: "LSP client stopped"}
 	}
+	return &LspError{Message: "LSP client stopped"}
 }
 func (c *Client) IsAlive() bool {
-	return !c.closed.Load()
+	return !c.stopRequested() && !c.exitReported.Load()
 }
 func (c *Client) Supports(method string) bool {
 	c.mu.RLock()
@@ -612,7 +607,6 @@ func (c *Client) Supports(method string) bool {
 // Stop is idempotent and shares the same cleanup result between callers.
 func (c *Client) Stop(grace time.Duration) error {
 	c.stopOnce.Do(func() {
-		c.closed.Store(true)
 		if c.stopStarted != nil {
 			close(c.stopStarted)
 		}
@@ -637,7 +631,7 @@ func (c *Client) finishStop(grace time.Duration) {
 		defer cancel()
 	}
 	var protocolDone chan struct{}
-	if !c.exitReported.Load() {
+	if !c.exitReported.Load() || c.waitErr != nil {
 		protocolDone = make(chan struct{})
 		go func() {
 			defer close(protocolDone)
