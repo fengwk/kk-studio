@@ -6,10 +6,11 @@
 
 - **工具链与运行时**：源码位于 [`environment/`](../../environment/)（Go `1.27.4`）；目标主机无需安装 Go、JDK 或 Node，发行包复用受管 code-server `4.150.0-kk.2` 内嵌的 Node `24.22.3`（详见 [`environment/runtime-manifest.json`](../../environment/runtime-manifest.json)）。
 - **协议唯一源**：Protobuf 协议源位于 [`server/platform/daemon-server/src/main/protocol`](../../server/platform/daemon-server/src/main/protocol)，Go 生成代码位于 [`environment/internal/protocol`](../../environment/internal/protocol/)。
-- **卡片目录与权限**：单卡目录为 `<card-root>/<uuid>/`，`--card-root` 默认 `~/.kk-studio/environments/`，POSIX 目录权限 `0700`、`daemon.json` 与 `daemon.token` 权限 `0600`（Windows 使用当前用户专用 ACL）。`daemon.json` 存储 `studioOrigin`、`environmentId`、`environmentName` 与 32 字节 X25519 `studioPublicKey`。
-- **双重锁与发行目录**：外层操作锁为 `<card-root>/install.lock`（官方安装器已持锁时传内部标志 `--install-lock-held` 复用），单卡运行锁为 `<uuid>/daemon.lock`。受管程序位于 `<uuid>/lib/kk-cli(.exe)`，同级包含 `runtime/code-server/`、`ide-extension/` 与 `runtime/localagent/`。
-- **中断清理**：Daemon 持有卡片运行锁后，先清理本卡片的进程状态，再处理 IDE 通信目录、扩展暂存和更新临时目录。系统临时目录以环境 ID 和数据目录摘要区分，不跟随目录链接。仍有活动进程或无法确认时保留目录，清理失败记录警告。TypeScript 语言服务在持有安装锁时清理上次安装的暂存目录。
-- **卸载与离线删除**：默认卸载移除服务、程序和本卡片的 `skills/`（不跟随符号链接），保留配置、凭据与用户数据。要在外层锁保护下删除整个 `<uuid>/`，须在受管程序仍在时传入 `--delete-card-data`（Windows `-DeleteCardData`）。缺少受管程序时，脚本无法获取操作锁，拒绝删除剩余数据。离线后可在 Studio 调用 `DELETE /api/platform/environments/{id}?expectedVersion=<n>`（在线返回 **409 `ENVIRONMENT_ONLINE`**）。
+- **选择器**：`<selector>` 为 `<deploymentId>.<environmentId>`。`deploymentId` 为 Studio 部署的规范小写 UUID，不是凭据；`environmentId` 为 `1..9223372036854775807` 的规范十进制，无符号、空白和前导零。官方安装脚本的 `--env` / `-Env` 及 `kk-cli daemon bind --env` 必须使用完整选择器。`daemon start` / `daemon check` 也接受唯一的数字编号或精确卡片名称：找不到时先绑定；多张卡片匹配时拒绝，改用完整选择器。
+- **卡片目录与权限**：单卡目录为 `<card-root>/<selector>/`（下文简称 `<card>`），`--card-root` 默认 `~/.kk-studio/environments/`，POSIX 目录权限 `0700`、`daemon.json` 与 `daemon.token` 权限 `0600`（Windows 使用当前用户专用 ACL）。`daemon.json` 存储 `studioOrigin`、字符串 `environmentId`、`deploymentId`、`environmentName` 与 32 字节 X25519 `studioPublicKey`。注册确认的部署 UUID 必须与卡片一致。
+- **双重锁与发行目录**：外层操作锁为 `<card-root>/install.lock`（官方安装器已持锁时传内部标志 `--install-lock-held` 复用），单卡运行锁为 `<card>/daemon.lock`。受管程序固定在 `<card>/lib/kk-cli(.exe)`，同级包含 `runtime/code-server/`、`ide-extension/` 与 `runtime/localagent/`，不按发行版本建目录。卡片数据不随 `lib/` 的更新替换。
+- **中断清理**：Daemon 持有卡片运行锁后，先清理本卡片的进程状态，再处理 IDE 通信目录、扩展暂存和更新临时目录。系统临时目录区分卡片及其数据路径，不跟随目录链接。仍有活动进程或无法确认时保留目录，清理失败记录警告。TypeScript 语言服务在持有安装锁时清理上次安装的暂存目录。
+- **卸载与离线删除**：默认卸载移除服务、程序和本卡片的 `skills/`（不跟随符号链接），保留配置、凭据与用户数据。要在外层锁保护下删除整个 `<card>/`，须在受管程序仍在时传入 `--delete-card-data`（Windows `-DeleteCardData`）。缺少受管程序时，脚本无法获取操作锁，拒绝删除剩余数据。离线后可在 Studio 调用 `DELETE /api/platform/environments/{id}?expectedVersion=<n>`（在线返回 **409 `ENVIRONMENT_ONLINE`**）。
 
 新卡片先在同一根目录的私有暂存目录写入元数据与凭据，再发布整个目录。重新绑定已有卡片时，Daemon 在运行锁内复核元数据和凭据未变化，以元数据重命名为提交点；中断后在下次持锁打开卡片时恢复。本地恢复不撤销 Server 已完成的凭据兑换。
 
@@ -38,11 +39,11 @@
 | 子系统 | 关键限额与超时参数 |
 | --- | --- |
 | **Execution IPC** | 256 位随机内存 bearer；请求 ≤ **1 MiB**；`/v1/call` JSON 成功响应 ≤ **4 MiB**；转发 Studio 的 `EXECUTION_CALL` 同时最多 64 个；仅宿主 MCP 在曾就绪后有 **15 秒**断连授权宽限 |
-| **本机 LSP** | 初始化默认 **180 秒**，单次查询最多 **180 秒**，父调用可提前取消；共享语言服务器默认空闲 **5 分钟**后回收 |
-| **宿主 MCP 与 `toolcli`** | 单服务连接/列表/调用共享超时默认 **120 秒**；`@path` / `--args` ≤ **1 MiB**；文本直出 ≤ **64 KiB**；大返回值落盘至 `<cwd>/.kk-studio/temp/<environmentId>/<entryId>/` |
+| **本机 LSP** | 初始化默认 **180 秒**，单次查询最多 **180 秒**，父调用可提前取消；共享语言服务器默认空闲 **5 分钟**后回收；受管包下载 ≤ **1 GiB** |
+| **宿主 MCP 与 `toolcli`** | 单服务连接/列表/调用共享超时默认 **120 秒**；`@path` / `--args` ≤ **1 MiB**；文本直出 ≤ **64 KiB**；大返回值落盘至 `<cwd>/.kk-studio/temp/<deploymentId>/<environmentId>/<entryId>/` |
 | **文件、审批与 Journal** | `fs.write` / `fs.edit` 读取目标文件 ≤ **64 MiB**，写/编前 review ≤ **1 MiB**（构造阶段按预算早停，超限落盘前拒绝）；工具内联输出 ≤ **50 KiB / 2000 行**（preview head 4 KiB / tail 8 KiB），单次返回载荷受 `tool.maxOutputMib`（默认 **16 MiB**，范围 1–100 MiB，成功与失败路径统一执行）约束，Temp 单次捕获预算 **1 GiB**；调用记录 journal ≤ **1024** 项（未 ACK 退出记录不驱逐，满载拒新调用） |
 | **文件读取与检索** | `fs.read` 目录列举 ≤ **200000** 项 / **16 MiB** 名称缓冲、单页响应 ≤ **48 KiB**，非图片媒体按 `MaxOutputBytes + 1` 二次限读；`fs.find-files` 默认 **1000**、`fs.grep` 默认 **100**，两者上限 **100000**；检索按目录字典序流式遍历（单目录 ≤ **200000** 项、总计 ≤ **2000000** 项、活跃目录名缓冲 ≤ **32 MiB**、深度 ≤ **1024**；单 `.gitignore`/`info/exclude` ≤ **1 MiB**、合并 ≤ **4 MiB**、`.git` 指针/`commondir` ≤ **64 KiB**）；单行正则行缓冲 ≤ **4 MiB**，多行 `grep` 单文件 ≤ **64 MiB** |
-| **Agent 上下文（`agent.context`）** | `builtinAgentsMdPaths` 必填，最多 16 个不同路径，每项最多 4096 个 UTF-16 代码单元，不含控制符，使用绝对路径或以 `~`、`$HOME`、`${HOME}` 指定主目录。`skillIds` 最多 128 个不同的规范小写 UUID，`useProjectSkills` 必填。`skillsOnly=true` 跳过所有规则。全局和项目规则单文件 ≤ 32 KiB，总 `detailsJson` ≤ 1 MiB |
+| **Agent 上下文（`agent.context`）** | `builtinAgentsMdPaths` 必填，最多 16 个不同路径，每项最多 4096 个 UTF-16 代码单元，不含控制符，使用绝对路径或以 `~`、`$HOME`、`${HOME}` 指定主目录。`skillIds` 最多 128 个不同的正 `int64` 编号，以规范十进制字符串表示，`useProjectSkills` 必填。`skillsOnly=true` 跳过所有规则。全局和项目规则单文件 ≤ 32 KiB，总 `detailsJson` ≤ 1 MiB |
 | **原生进程监管** | macOS 辅助进程每 **200 ms** 通过 `sysctl` 采样登记后代（两次采样间脱离原 session 的双重 fork 不保证可观察）；Windows Job 排空预算 **2 秒**、辅助进程退出等待单次预算 **1 秒**，独立终止清理总预算 **4 秒** |
 | **受管 Temp 配额** | 清单存于 `temp-manifest/`；每卡跨目录总配额 **2 GiB**（含预留与 `.part`）；发布 **72 小时**后停发新读租约；启动及每 **30 分钟**回收；墓碑保留 **7 天**；跨环境复制超时 **30 分钟** |
 | **LocalAgent 探测与执行** | 运行时探测最多 4 路并发、每项 3 秒、响应 ≤ 8 KiB；模型、原生目录查询各 12 秒，响应分别 ≤ 128 KiB、2 MiB；`localAgent.maxConcurrentSessions` 默认 4，范围 1–128，越界返回 `VALIDATION_FAILED`；桥接单帧上限 8 MiB |
@@ -68,39 +69,66 @@
 
 ## 授权、调用与恢复
 
+业务身份在 Protobuf 中使用正 `int64`，在 JSON 参数及 CLI 中使用规范正十进制字符串。`ExecutionIdentity` 包含 `execution_id`、`control_id` 和冻结的绝对 `cwd`。Server 下发执行身份时，仅在执行主体拥有环境时设置 `environment_owner`；Daemon 转发调用不携带该标记。进程实例、路由代次、请求键及本机句柄不是业务身份。通用 `Envelope.invocation_id` 仍是字符串，按消息种类校验。
+
 - 同一控制连接的 `GrantUpdate.sequence` 必须严格递增。先处理过期和显式撤销，再应用新授权。相同授权键的 `bindingEpoch` 改变时先撤销原授权。每次授予或续期从本机接收时起有效 10 分钟。
 - Execution IPC 只接受 `POST /v1/call` 和 `POST /v1/exec`，其他路径或方法返回 404。句柄无效返回 401。请求体只能有一个符合结构的 JSON 值，未知字段或超限返回 400。`/v1/call` 参数错误返回 400，禁止操作 403，不支持 501，MCP 授权不可用 503，可展示诊断（含响应超限）422，其他内部错误 500。
 - `/v1/exec` 要求非空 `target`、`workdir` 和首项非空的 `argv`。HTTP 200 仅表示开始返回 NDJSON，`stdout` 和 `stderr` 分块使用无填充标准 Base64，最后用 `done` 报告结果。单帧写入限时 10 秒，撤权后不再交付已取得的退出证据。
+- 转发的 `EXECUTION_CALL` 使用 `group.command`；通用 CLI 参数为可选主体（如有，必在首位），其后是 `--name` 和值成对出现。`--json` 只影响本地输出；内部传输、跨环境控制和 MCP 有各自参数校验。Server 按活跃执行查找并复核来源环境、控制 ID、cwd，再用执行主体的业务权限处理；内部 `env.cp` / `env.exec` 的 `not-started` 回执按来源执行和原操作对账，不重新发起操作。
 - 原子调用按调用 ID 在 `runtime-invocations.json` 记录状态。恢复查询对当前运行中的调用重发 `STARTED`；有可重放终态时重发终态和已有退出证据。重启后记录仍为运行中或缺少终态正文时返回 `RECOVER_NOT_FOUND`，若已有未确认的退出证据仍补发 `EXECUTION_EXITED`。缺少结果不证明操作未执行。
+
+## 本机语言服务
+
+`lsp` 能力只控制本机调用准入。`kk-cli lsp list` 无需参数，返回语言服务器 ID、后缀、来源、版本、状态和原因；状态为 `AVAILABLE`、`NOT_INSTALLED` 或 `UNAVAILABLE`。`install`、`uninstall` 接受目录中的单个服务 ID，不接受可执行文件或下载 URL。Daemon 选择当前平台在本机清单中固定的资产，校验散列后原子发布到 `<card>/lsp/<serverId>/<sha256>/`。没有安装计划或可信运行时依赖时不会任意选择 PATH 中的语言服务器。已可用时安装不作更改；受管安装损坏时报告错误，不静默回退。卸载要求 `environment_owner`，不删除系统工具；查询、启动或旧池仍在使用时可能返回 `LSP_IN_USE`。
+
+`goto-definition`、`workspace-symbols`、`java-decompile` 用宿主文件路径定位语言服务器。CLI 把相对路径按调用者的当前目录转成绝对路径；Java 反编译目标可以是 `jdt://` URI，文件目标同样在 CLI 端解析。定位的行列从 1 开始。查询不访问 Server，也不读取 IDE 草稿。
+
+## 宿主路径与目录浏览
+
+Server 按目标 Daemon 在 `READY` 中报告的操作系统校验 `workdir`，不按 Server 本机文件系统解析。`workdir` 最多 2048 个 UTF-16 代码单元，不接受首尾空白、控制符或未展开的主目录与环境变量占位符。Linux、macOS 和 WSL 需要 `/` 开头；Windows 需要带根盘符或含服务器与共享名的 UNC，不接受 `C:dir` 或 `\dir` 等相对形式，校验后统一 Windows 分隔符为 `/`。存在性、目录类型与可读性由宿主验证。
+
+`host.directories` 仅列目录元数据，不读普通文件或执行命令。`path` 为空时从 Daemon 服务账号主目录开始，否则须是合法绝对宿主路径；Windows 禁止设备命名空间及任意 UNC 服务器，只允许主目录同一 UNC 卷。`after` 是上一页最后一个子目录名，不是路径；通过 Server 分页时须同时提供 `path`。按名称字典序返回至多 64 个实际子目录（不列符号链接为子目录），结果含 `path`、`parent`、`roots`、`directories` 和 `hasMore`。这不是 Shell 或 IDE 的文件访问边界。
 
 ## 托管工作区
 
-`host.workspace` 能力版本为 2，只供 Server 内部使用。调用固定到获准环境的 READY 实例；跨节点时由持有连接的节点复核实例。Daemon 根据 Session 与公开 Thread 的 UUID 定位文件，不把调用参数解释为任意宿主路径。
+`host.workspace` 能力版本为 4，只供 Server 内部使用。调用固定到获准环境的 READY 实例；跨节点时由持有连接的节点复核实例。`sessionId` 和公开 `threadId` 为规范正十进制字符串。裸仓库在 `<card>/workspaces/<sessionId>/repo.git`，工作目录在 `<card>/workspaces/<sessionId>/threads/<threadId>/`。请求不接受自选仓库或工作目录。
 
 | 操作 | 约束与结果 |
 | --- | --- |
 | `AVAILABLE` | 探测 Git，超时 10 秒；不创建目录 |
 | `PREPARE`、`FORK` | 准备托管目录或按指定版本分叉；返回实际绝对路径与提交 ID |
 | `INSPECT` | 返回目录、当前提交或不可用原因；检查不修复文件 |
-| `SNAPSHOT` | 用操作 ID 识别重放；文件无变化时复用提交 |
+| `SNAPSHOT` | 用 `operationId`（规范 UUID）识别重放；文件无变化时复用提交 |
 | `ARM_REBUILD` | 返回有效期 2 分钟的一次性 UUID `ticket`。每个 Manager 最多保留 1024 个待用票据。同一会话与分支的新票据替换旧票据，Daemon 重启后全部失效 |
 | `REBUILD` | 必须携带此目标的 `ticket`；在会话锁内消费票据并复核损坏原因，保留当前文件并建立无父提交的新基线。过期、已撤销或已消费的票据返回 `WORKSPACE_REBUILD_TICKET` |
 | `FENCE_REBUILD` | 在同一会话锁内撤销目标未消费的票据。成功返回空对象，表示旧票据对应的重建已退出或不能再进入 |
 | `MERGE_BASE` | 仅显式 `commit: null` 表示无共同祖先；字段缺失不是有效答复 |
 | `DIFF`、`READ` | 差异最多 20,000 项，单次读取至多 512 KiB；空文件返回空 Base64 字符串，材料缺失与提交失效分别报告 |
 
-除探测外，查询超时 15 秒，写操作超时 25 秒。结果详情上限 1 MiB。读取只接受相对路径，拒绝空段、`.`、`..`、反斜杠、控制字符、Git 元数据与敏感文件。宿主错误采用稳定原因码，不返回 Git 标准错误或未授权路径。
+除探测外，查询超时 15 秒，写操作超时 25 秒。Daemon 参数上限 64 KiB，结果详情上限 768 KiB（还受请求的 `max_output_bytes` 限制）。读取只接受不超过 4096 UTF-8 字节的相对路径，拒绝空段、`.`、`..`、反斜杠、控制字符、Git 元数据与敏感文件。宿主错误采用稳定原因码，不返回 Git 标准错误或未授权路径。
 
 ## 技能同步与发现
 
-`agent.context` 与 `file` 的能力版本为 3。技能同步使用 [file.proto](../../server/platform/daemon-server/src/main/protocol/file.proto) 的 `FileSkillGrant`，只授予 Server 的 Noise 公钥和一次性引用。浏览器上传、普通读写或复制授权不能用于安装技能。`FileOpen` 仅指定 `mode=skill-sync`，`FileReply.status=READY` 后按环境串行处理。
+`agent.context` 与 `file` 的能力版本均为 5。技能同步使用 [file.proto](../../server/platform/daemon-server/src/main/protocol/file.proto) 的 `FileSkillGrant`，只授予 Server 的 Noise 公钥和一次性引用。浏览器上传、普通读写或复制授权不能用于安装技能。`FileOpen` 仅指定 `mode=skill-sync`，`FileReply.status=READY` 后按环境串行处理。
 
 1. Daemon 持锁返回 `SkillInventory`。清单和计划均以 4 字节大端无符号长度开始，后接最多 4 MiB 的 protobuf，长度 0 表示空消息。
 2. 只读查询直接发送 FIN，Daemon 不修改目录，仅回复 FIN。同步时 Server 发送 `SkillSyncPlan`，列出保留的 ID 及安装项（ID、名称、SHA-256、字节数），随后依次发送指定长度的 ZIP 和 FIN。**空计划会清空技能目录**。不完整的消息不是 FIN。
-3. Daemon 删除不保留的目录，按包校验长度、摘要、路径、文件类型和 `SKILL.md` 名称。在临时目录解压后整目录替换 `<卡片根>/skills/<UUID>/`。每包最多 17 MiB，展开后最多 512 个文件、16 MiB。不同包不组成原子事务。失败清理临时目录，启动时再清理上次中断的暂存目录。更新和删除不等待任务停止，也不保留技能目录里的自建文件。
+3. Daemon 删除不保留的目录，按包校验长度、摘要、路径、文件类型和 `SKILL.md` 名称。在临时目录解压后整目录替换 `<card>/skills/<skillId>/`（`skillId` 为规范正十进制编号）。每包最多 17 MiB，展开后最多 512 个文件、16 MiB。不同包不组成原子事务。失败清理临时目录，启动时再清理上次中断的暂存目录。更新和删除不等待任务停止，也不保留技能目录里的自建文件。
 4. 同步结束返回当前清单和 FIN，失败时通过 `error_code` 及可确定的 `failed_id` 标识原因与技能。Server 不接受未授权的安装项，要求本次需要的全部技能大小和摘要匹配。
 
 `agent.context` 返回 `skills` 和 `rules`。开启项目技能时，先按目录顺序读取 `<cwd>/.agents/skills/`（最多 512 项、128 个技能），再按请求顺序读取指定 ID，跳过项目中同名的展示项。即使同名，指定 ID 仍须安装成功。关闭时不扫描项目技能。`SKILL.md` 最多 64 KiB，YAML 的 `name` 去首尾空白后为 1–128 个 Unicode 码点，不含控制符和换行；`description` 非空。
+
+## 资源与 Temp 引用
+
+- **上传引用**：Daemon 工具上传使用 [`host.proto`](../../server/platform/daemon-server/src/main/protocol/host.proto) 中的 `ResourceUploadRequest` / `ResourceUploadTicket` / `ResourceUploadCommit`。`transfer_id` 是传输关联键；上传单 `upload_id` 是正 `int64`，工具结果 `ResourceContent` 引用它。`blob-upload:<正十进制上传单号>` 是从工具结果到持久化历史之间使用的临时引用，不是下载链接。
+- **正式文件链接**：`resource://files/<fileToken>` 中的 `fileToken` 为规范小写 UUID，是读取凭据，不是数字 Blob ID。平台解析凭据后使用内部数字 Blob ID；对会话资源的普通访问仍按各入口验证权限。执行中的 `kk-cli resource download` 要求完整链接和有效执行，Server 核对文件凭据和 Blob 状态，将不超过 2 GiB 且符合卡片配额的原文件流式发布到冻结工作目录内的受管 Temp，不把对象存储地址返回给调用方。成功返回路径、媒体类型、字节数；不可用时先核查链接和执行状态。
+- **临时文件回执**：`FileReadGrant.managed_entry_id` 与 `TempPublication.managed_entry_id` 是卡片内条目 UUID；`TempPublicationResult.receipt_id` 与 Temp 上传或状态查询成功时的 `FileReply.receipt_id` 是 Studio 发布回执（`temp_upload.id`，正 `int64`）。二者不可互换；缺回执不表示宿主尚未写入。只有持有相应读取 Grant 才能通过文件流读取条目。
+
+## 受管 IDE 的共享文档宿主接口
+
+这是 Daemon 内部接口，不表示编辑器内核已完成接线或协作编辑已交付。管理端通过本机已认证 Bridge 的 `/bridge/documents?viewId=UUID&bindingEpoch=N` 开 WebSocket；浏览器请求不受理。Daemon 核对真实受管视图、正绑定代次、租期和 code-server 会话代次，撤权、释放或换代终止连接。单条 UTF-8 文本 JSON 消息最多 16 MiB，慢订阅连接被关闭，断开不丢草稿。
+
+草稿按卡片和规范绝对文件路径存于 `<card>/ide/documents/`，文件须为普通 UTF-8（可含 BOM，正文不含 BOM，保存保留），原始字节至多 2 MiB；私有 Daemon 数据目录不可访问。`open` 建立订阅，`list` 列脏文件，`close` 仅取消订阅。`edit` 提交基准 `revision`、UTF-16 半开区间编辑和改后全文，校验一致并持久化后才应答和通知其他订阅者。`save` 要求精确 `revision`；`revert` 还需 `disk` 返回的原始字节 SHA-256。基准过期或磁盘变化返回 `STALE` / `DISK_CHANGED`，不静默覆盖；无法确认提交时返回 `UNCERTAIN`。`revision` 为正十进制版本，不是业务 ID。
 
 ## 开发与跨语言验证
 

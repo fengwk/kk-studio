@@ -33,11 +33,11 @@ flowchart TD
 | **套件与标识** | `Noise_IK_25519_ChaChaPoly_SHA256`，prologue 固定为 ASCII `kk-studio-mux/1` |
 | **握手（超时 10 秒）** | 发起方发 `e, es, s, ss`（96B）→ 响应方回 `e, ee, se`（48B）；握手载荷必须为空且不改变业务状态 |
 | **密文与安全退出** | 每条记录为整帧密文 + 16B 认证标签（总长 ≤ 65535B）；不支持 rekey，nonce 耗尽前主动关闭；任一解密失败立即断连 |
-| **认证首帧（超时 10 秒）** | 握手后首帧必须为 `AUTH`（`AUTH_ACK` 前只允许 `AUTH`/`AUTH_ACK`/`GOAWAY`）：Daemon 连 Server 时携带 `REGISTER` 换取 `AUTH_ACK(routeGeneration)`；端到端连接 `AUTH` 为空，仅当对端静态公钥持有有效 connection grant 才返回 `AUTH_ACK`，否则返回 `GOAWAY(UNAUTHORIZED)` |
+| **认证首帧（超时 10 秒）** | 握手后首帧必须为 `AUTH`（`AUTH_ACK` 前只允许 `AUTH`/`AUTH_ACK`/`GOAWAY`）：Daemon 连 Server 时，`AUTH` 载荷为上层 `Register`，`AUTH_ACK` 载荷为上层 `RegisterAck`（含路由代次和部署 UUID，Mux 不解释字段）；端到端连接 `AUTH` 为空，仅当对端静态公钥持有有效 connection grant 才返回空 `AUTH_ACK`，否则返回 `GOAWAY(UNAUTHORIZED)` |
 
 ## 帧格式、错误码与并发上限
 
-每个 Mux 帧有固定 **12 字节**大端帧头：`version(1B)=1 | type(1B) | flags(1B) | priority(1B) | streamId(4B) | length(4B) | payload`。`length` 只计载荷字节，必须与该记录解密后（明文模式直接读取）的帧头后剩余长度一致。仅 `OPEN` 和 `DATA` 可设非零优先级；只有 `PING` 和连接级 `WINDOW_UPDATE` 可设 `flags=0x01`，其余标志位必须为零。
+每个 Mux 帧有固定 **12 字节**大端帧头：`version(1B)=1 | type(1B) | flags(1B) | priority(1B) | streamId(4B) | length(4B) | payload`。`length` 只计载荷字节，必须与该记录解密后（明文模式直接读取）的帧头后剩余长度一致。Mux 帧头版本与 Daemon 注册时校验的控制协议版本独立。仅 `OPEN` 和 `DATA` 可设非零优先级；只有 `PING` 和连接级 `WINDOW_UPDATE` 可设 `flags=0x01`，其余标志位必须为零。
 
 | 类型码 | 帧名 | `streamId` | 载荷与语义 |
 | --- | --- | --- | --- |
@@ -76,7 +76,12 @@ flowchart TD
 | 优先级 | 流名 | 复用所在连接 |
 | --- | --- | --- |
 | `0`（控制） | `control`、`capabilities` | Daemon ↔ Server（`/ws/daemon`） |
-| `1`（交互） | `events`、`rpc`、`relay`、`agent-turn`、`ide-http`、`ide-data` | 客户端控制连接、集群 `/ws/cluster` 与端到端连接 |
+| `1`（交互） | `events` | 浏览器 ↔ Server（`/ws/client`） |
+| `1`（交互） | `rpc` | 节点间（`/ws/cluster`） |
+| `1`（交互） | `relay` | `/ws/client`、`/ws/daemon`、`/ws/cluster`，不得嵌套开在端到端 Mux 会话上 |
+| `1`（交互） | `agent-turn` | Daemon ↔ Server（`/ws/daemon`） |
+| `1`（交互） | `ide-http` | `/ws/daemon`，跨节点时经 `/ws/cluster` 转发 |
+| `1`（交互） | `ide-data` | 浏览器 ↔ Daemon 端到端连接 |
 | `2`（批量） | `file`、`exec` | 浏览器、Server 或 Daemon 到 Daemon 的端到端连接（`exec` 仅跨 Daemon） |
 
 ## 跨语言一致性验证
