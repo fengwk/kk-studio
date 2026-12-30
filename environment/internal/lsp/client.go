@@ -95,8 +95,13 @@ func Launch(ctx context.Context, server ServerConfig, root, executable string, p
 			c.closed.Store(true)
 			return
 		}
+		// Stop already wakes pending calls. A subsequent exit still signals
+		// shutdown progress, but must not replace their stopped error.
+		external := !c.stopRequested()
 		c.exitReported.Store(true)
-		c.exited <- result
+		if external {
+			c.exited <- result
+		}
 		c.closed.Store(true)
 	}()
 	go func() { _, _ = io.Copy(io.Discard, process.Stderr()) }()

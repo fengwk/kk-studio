@@ -3,7 +3,9 @@ package lsp
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/fengwk/kk-studio/environment/internal/native"
@@ -11,7 +13,13 @@ import (
 
 // Rejects a stopped request promptly without abandoning managed cleanup.
 func TestProtocol_StopExitBarrier(t *testing.T) {
+	synctest.Test(t, testStopExitBarrier)
+}
+
+func testStopExitBarrier(t *testing.T) {
 	gate := make(chan struct{})
+	release := sync.OnceFunc(func() { close(gate) })
+	defer release()
 	supervisor := &fakeSupervisor{blockMethod: "slow/request", terminateGate: gate}
 	client, err := Launch(context.Background(), ServerConfig{ID: "fake", Command: []string{"fake"}}, t.TempDir(), "/fake", supervisor, nil)
 	if err != nil {
@@ -35,12 +43,25 @@ func TestProtocol_StopExitBarrier(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("stopped request did not settle")
 	}
+	// A request woken by Stop may not resume until after the server exits.
+	synctest.Wait()
+	select {
+	case <-client.exitSignal:
+	default:
+		t.Fatal("server exit was not observed during stop")
+	}
+	if got := supervisor.process.terminates.Load(); got != 1 {
+		t.Fatalf("managed termination calls = %d, want 1", got)
+	}
+	if err := client.exitFailure(t.Context()); err == nil || err.Error() != "LSP client stopped" {
+		t.Errorf("late request failure after explicit stop = %v", err)
+	}
 	select {
 	case err := <-stop:
 		t.Fatalf("stop returned before managed termination completed: %v", err)
 	default:
 	}
-	close(gate)
+	release()
 	if err := <-stop; err != nil {
 		t.Fatal(err)
 	}
@@ -113,8 +134,9 @@ func TestProtocol_StopFailureNoRetry(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("process exit was not observed")
 	}
-	if err := <-request; err == nil {
-		t.Fatal("expected process exit error")
+	const want = "LSP server 'fake' exited (exit code 13)"
+	if err := <-request; err == nil || err.Error() != want {
+		t.Fatalf("request after external exit = %v, want %q", err, want)
 	}
 	stop := make(chan error, 1)
 	go func() { stop <- client.Stop(time.Second) }()
@@ -125,6 +147,9 @@ func TestProtocol_StopFailureNoRetry(t *testing.T) {
 		case <-stopDeadline:
 			t.Fatal("managed stop did not start")
 		}
+	}
+	if err := client.exitFailure(t.Context()); err == nil || err.Error() != want {
+		t.Errorf("late request failure after external exit = %v, want %q", err, want)
 	}
 	close(gate)
 	first := <-stop
