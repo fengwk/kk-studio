@@ -94,14 +94,14 @@ class InvocationValueJsonTest {
   void modelInvocationErrorMatchesCanonicalFixtureAndValidatesStatus() {
     ModelInvocationError error =
         new ModelInvocationError(ProviderErrorKind.TRANSIENT, "provider temporarily unavailable");
+    assertEquals(
+        error,
+        JSON.read(
+            resource("/fun/fengwk/kkstudio/harness/runtime/invocation/model-invocation-error.json"),
+            ModelInvocationError.class,
+            "modelInvocationError"));
     String canonical =
-        JSON.write(
-            JSON.read(
-                resource(
-                    "/fun/fengwk/kkstudio/harness/runtime/invocation/model-invocation-error.json"),
-                ModelInvocationError.class,
-                "modelInvocationError"),
-            "modelInvocationError");
+        "{\"kind\":\"TRANSIENT\",\"message\":\"provider temporarily unavailable\",\"httpStatus\":null,\"metadata\":null}";
 
     assertEquals(canonical, JSON.write(error, "modelInvocationError"));
     for (ProviderErrorKind kind : ProviderErrorKind.values()) {

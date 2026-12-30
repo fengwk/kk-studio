@@ -6,9 +6,9 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupp
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.markRunningTool;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.seedBaseline;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.seedModel;
-import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.seedModelFreeToolBaseline;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.seedModelWork;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.seedThreadWork;
+import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.seedToolBaseline;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.seedToolWork;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.setWaitingApproval;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.succeedTool;
@@ -17,6 +17,7 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinT
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
@@ -93,8 +94,7 @@ class HarnessRuntimeStopLocalCancellationTest {
   @Test
   void toolCancellationIncludesOnlyOriginallyNonTerminalSiblings() {
     InMemoryBuiltinHarnessStore store = new InMemoryBuiltinHarnessStore();
-    HarnessRuntimeTestSupport.ModelFreeMultiToolBaseline baseline =
-        seedModelFreeToolBaseline(store, 3);
+    HarnessRuntimeTestSupport.MultiToolBaseline baseline = seedToolBaseline(store, 3);
     List<Long> ids = baseline.toolIds();
     approveTool(store, ids.get(1));
     markRunningTool(store, ids.get(1));
@@ -126,7 +126,7 @@ class HarnessRuntimeStopLocalCancellationTest {
     runtime.stopTurn(
         TurnControlCommands.stop(runtime, new StopCommand(baseline.threadId(), TestIds.key(1), 1)));
 
-    // 工具批次没有 Model 父行：Stop 也不会下发任何模型本地取消。
+    // 工具批次的 Model 已成功挂接：Stop 也不会下发任何模型本地取消。
     assertTrue(modelCalls.isEmpty());
     assertEquals(List.of(ids.get(0), ids.get(1)), toolCalls);
     // 已 terminal 的 SUCCEEDED sibling 不在取消列表中；其 ToolResult Entry 仍然存在并标记 SUCCEEDED。
@@ -156,8 +156,7 @@ class HarnessRuntimeStopLocalCancellationTest {
   @Test
   void cancellationFailuresAreIsolatedFromTheCommittedStopAndFromEachOther() {
     InMemoryBuiltinHarnessStore store = new InMemoryBuiltinHarnessStore();
-    HarnessRuntimeTestSupport.ModelFreeMultiToolBaseline baseline =
-        seedModelFreeToolBaseline(store, 2);
+    HarnessRuntimeTestSupport.MultiToolBaseline baseline = seedToolBaseline(store, 2);
     List<Long> calls = new ArrayList<>();
     HarnessRuntime runtime =
         HarnessRuntimeTestSupport.runtime(
@@ -221,8 +220,16 @@ class HarnessRuntimeStopLocalCancellationTest {
     FakeAgentDriver fakeDriver = new FakeAgentDriver("fake-driver");
     BranchSettings fakeSettings =
         new BranchSettings(id(104), new ExecutionSelection(fakeDriver.id(), "{}"));
-    HarnessRuntimeTestSupport.ModelFreeMultiToolBaseline baseline =
-        HarnessRuntimeTestSupport.seedModelFreeToolBaseline(store, 2, fakeSettings);
+    HarnessRuntimeTestSupport.MultiToolBaseline baseline = seedToolBaseline(store, 2, fakeSettings);
+    assertNull(baseline.modelId());
+    assertTrue(
+        store
+            .transaction(
+                tx ->
+                    builtin(store, tx)
+                        .findModelInvocationByTurn(
+                            baseline.threadId(), baseline.turnStartEntryId()))
+            .isEmpty());
     List<Long> ids = baseline.toolIds();
     Long waitingToolId = ids.get(0);
     Long readyToolId = ids.get(1);
