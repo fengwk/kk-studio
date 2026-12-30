@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url'
 
 import { loginE2eStudio } from '../../../../deploy/reliability/e2e-studio-login.mjs'
 import { REPO_ROOT } from '../../lib/repo-root.mjs'
+import { isCanonicalId } from '../e2e/lib/http.mjs'
 
 const THIS_FILE = fileURLToPath(import.meta.url)
 export const DEFAULT_BASE_URL = 'http://127.0.0.1:18088'
@@ -61,9 +62,6 @@ export const SCENARIOS = Object.freeze([
     path: '/api/chat-spaces/{spaceId}/groups',
   }),
 ])
-
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
-const DECIMAL_PATTERN = /^(0|[1-9][0-9]*)$/
 
 export class BenchmarkError extends Error {
   constructor(message, details = {}) {
@@ -290,7 +288,7 @@ export function validateCatalogResponse(response) {
 
   for (const [index, model] of data.entries()) {
     requireObject(model, `catalog result ${index}`)
-    requireCanonical(model.id, UUID_PATTERN, `catalog result ${index}.id`, 'UUID')
+    requireId(model.id, `catalog result ${index}.id`)
     requireText(model.name, `catalog result ${index}.name`)
     requireObject(model.config, `catalog result ${index}.config`)
     if (model.type === 'MODEL') {
@@ -328,12 +326,22 @@ export function validateGroupCreateResponse(response) {
   requireStatus(response, 200, 'group create')
   const group = response.json
   requireObject(group, 'group create data')
-  requireCanonical(group.id, UUID_PATTERN, 'group create id', 'UUID')
-  requireCanonical(group.treeVersion, DECIMAL_PATTERN, 'group create treeVersion', 'decimal string')
-  if (Object.keys(group).length !== 2) {
-    throw new BenchmarkError('group create must return only id and treeVersion')
+  requireId(group.id, 'group create id')
+  if (Object.keys(group).length !== 1) {
+    throw new BenchmarkError('group create must return only id')
   }
   return group
+}
+
+export function validateTreeResponse(response) {
+  const label = 'benchmark Chat Space tree'
+  requireStatus(response, 200, label)
+  const tree = response.json
+  requireObject(tree, label)
+  if (Object.keys(tree).length !== 2 || !Array.isArray(tree.groups) || !Array.isArray(tree.sessions)) {
+    throw new BenchmarkError(`${label} must expose only flat groups and sessions arrays`)
+  }
+  return tree
 }
 
 export function usage() {
@@ -618,7 +626,7 @@ function createRequestManager(baseUrl, stopState) {
       if (stopState.requested) throw new InterruptedError(stopState.signal)
       cookie = await loginE2eStudio(origin, REQUEST_TIMEOUT_MS)
     },
-    async request(method, requestPath, body, idempotencyKey) {
+    async request(method, requestPath, body) {
       if (stopState.requested) {
         throw new InterruptedError(stopState.signal)
       }
@@ -636,7 +644,6 @@ function createRequestManager(baseUrl, stopState) {
           ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
           ...(cookie && requestPath.startsWith('/api/') ? { Cookie: cookie } : {}),
           ...(method === 'GET' ? {} : { Origin: origin }),
-          ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
         }
         const response = await fetch(`${origin}${requestPath}`, {
           method,
@@ -807,31 +814,23 @@ async function operationFor(scenario, manager, runId) {
     return async () => validateCatalogResponse(await manager.request('GET', scenario.path))
   }
   if (scenario.id === 'group') {
-    // Provision outside the timed phases and keep each worker's tree version across both phases.
+    // Provision and check the directory outside both timed phases.
     const workers = []
     for (let index = 0; index < scenario.concurrency; index += 1) {
       const title = `performance-${runId}-${index}`
       const space = await manager.request('POST', '/api/chat-spaces', { title })
       requireStatus(space, 200, 'create benchmark Chat Space')
       const spaceId = space.json?.id
-      requireCanonical(spaceId, UUID_PATTERN, 'benchmark space id', 'UUID')
-      const tree = await manager.request('GET', `/api/chat-spaces/${spaceId}/tree`)
-      requireStatus(tree, 200, 'read benchmark Chat Space tree')
-      if (!Array.isArray(tree.json?.groups) || !Array.isArray(tree.json?.sessions)) {
-        throw new BenchmarkError('benchmark Chat Space tree must expose flat groups and sessions arrays')
-      }
-      const treeVersion = tree.json?.treeVersion
-      requireCanonical(treeVersion, DECIMAL_PATTERN, 'benchmark treeVersion', 'decimal string')
-      workers.push({ title, treeVersion, sequence: 0, path: scenario.path.replace('{spaceId}', spaceId) })
+      requireId(spaceId, 'benchmark space id')
+      validateTreeResponse(await manager.request('GET', `/api/chat-spaces/${spaceId}/tree`))
+      workers.push({ title, sequence: 0, path: scenario.path.replace('{spaceId}', spaceId) })
     }
     return async (workerIndex) => {
       const worker = workers[workerIndex]
-      const receipt = validateGroupCreateResponse(await manager.request('POST', worker.path, {
+      validateGroupCreateResponse(await manager.request('POST', worker.path, {
         parentId: null,
         name: `${worker.title}-${worker.sequence++}`,
-        expectedTreeVersion: worker.treeVersion,
-      }, randomUUID()))
-      worker.treeVersion = receipt.treeVersion
+      }))
     }
   }
   throw new Error(`unknown scenario operation: ${scenario.id}`)
@@ -972,9 +971,9 @@ function requireObject(value, label) {
   }
 }
 
-function requireCanonical(value, pattern, label, format) {
-  if (typeof value !== 'string' || !pattern.test(value)) {
-    throw new BenchmarkError(`${label} must be a canonical ${format}`)
+function requireId(value, label) {
+  if (!isCanonicalId(value)) {
+    throw new BenchmarkError(`${label} must be a canonical positive decimal Java long string`)
   }
 }
 
