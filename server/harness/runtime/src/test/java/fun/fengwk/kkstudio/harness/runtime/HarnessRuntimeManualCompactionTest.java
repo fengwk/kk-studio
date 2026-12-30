@@ -705,8 +705,8 @@ class HarnessRuntimeManualCompactionTest {
         appendAdmittedCompletedInput(fixture, owner, "E", "answer E");
       }
       EntryPath source = path(fixture.store, owner);
-      Long session = TestIds.id(25005L);
-      Long target = TestIds.id(25006L);
+      Long session = fixture.store.nextId();
+      Long target = fixture.store.nextId();
       var failure =
           assertThrows(
               IllegalStateException.class,

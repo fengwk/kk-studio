@@ -84,7 +84,7 @@ import java.util.function.Consumer;
  */
 public final class StoreTestSupport {
 
-  static final EnvironmentId ENV_ID = EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+  static final EnvironmentId ENV_ID = EnvironmentId.of(TestIds.id(901L));
   public static final Long OWNER_THREAD_ID = TestIds.id(10L);
   public static final int CONTEXT_WINDOW = 100_000;
   public static final int MAX_OUTPUT_TOKENS = 16_384;

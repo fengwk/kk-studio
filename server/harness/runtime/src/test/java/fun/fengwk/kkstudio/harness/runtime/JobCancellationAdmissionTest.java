@@ -52,6 +52,7 @@ class JobCancellationAdmissionTest {
     when(identity.actorId()).thenReturn(actor);
     var command = mock(ThreadCommand.class);
     when(command.type()).thenReturn(ThreadCommandType.USER_MESSAGE);
+    when(command.appliedEntryId()).thenReturn(null);
     when(command.payload())
         .thenReturn(new UserMessageCommandPayload(AgentMessage.user("task"), identity, null, null));
     when(tx.commands().find(childId, 1L)).thenReturn(Optional.of(command));
@@ -149,6 +150,7 @@ class JobCancellationAdmissionTest {
     when(join.matched()).thenReturn(true);
     var command = mock(ThreadCommand.class);
     when(command.type()).thenReturn(ThreadCommandType.USER_MESSAGE);
+    when(command.appliedEntryId()).thenReturn(null);
     when(command.payload())
         .thenReturn(new UserMessageCommandPayload(AgentMessage.user("internal")));
     when(tx.commands().find(childId, 1L)).thenReturn(Optional.of(command));

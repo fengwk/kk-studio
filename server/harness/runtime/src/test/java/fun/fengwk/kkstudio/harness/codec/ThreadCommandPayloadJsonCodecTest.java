@@ -124,7 +124,7 @@ class ThreadCommandPayloadJsonCodecTest {
     for (ObjectNode corrupted :
         List.of(
             withIdentity(encoded, "not-a-uuid"),
-            withIdentity(encoded, identity.controlId().toString().replace("-", "")),
+            withIdentity(encoded, "0" + identity.controlId()),
             withIdentityNumber(encoded))) {
       assertThrows(
           IllegalArgumentException.class,

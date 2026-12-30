@@ -694,9 +694,7 @@ class HistoryEntryPayloadJsonCodecTest {
             withIdentityValue(encoded, HarnessJson.STRICT_DECIMAL.valueToTree(identity)),
             withIdentityValue(encoded, JsonNodeFactory.instance.textNode("not-a-uuid")),
             withIdentityValue(
-                encoded,
-                JsonNodeFactory.instance.textNode(
-                    identity.controlId().toString().replace("-", ""))),
+                encoded, JsonNodeFactory.instance.textNode("0" + identity.controlId())),
             withIdentityValue(encoded, JsonNodeFactory.instance.numberNode(1)))) {
       assertThrows(
           IllegalArgumentException.class,
@@ -1176,7 +1174,7 @@ class HistoryEntryPayloadJsonCodecTest {
             + syntheticMetadata.replace(
                 "\"inputReceipt\":null",
                 "\"inputReceipt\":{\"submissionId\":\""
-                    + ID_7
+                    + TestIds.key(7)
                     + "\",\"actorId\":\"77\",\"acceptedAt\":\"2026-09-27T00:00:00Z\"}")
             + "}",
         "synthetic tool results must not carry an input receipt");
@@ -1300,7 +1298,7 @@ class HistoryEntryPayloadJsonCodecTest {
         "{\"notificationId\":\"00000000-0000-0000-0000-000000000015\","
             + "\"kind\":\"JOB_RESULT\","
             + "\"sourceThreadId\":\"7\","
-            + "\"job\":{\"jobId\":\"job\",\"kind\":\"SUBAGENT\",\"status\":\"COMPLETED\",\"title\":\"agent\"}}",
+            + "\"job\":{\"jobId\":\"job\",\"source\":\"NATIVE\",\"kind\":\"SUBAGENT\",\"status\":\"COMPLETED\",\"title\":\"agent\"}}",
         json);
     assertEquals(payload, CODEC.decode(EntryType.NOTIFICATION, json));
     assertEquals(payload, CODEC.decodeNode(EntryType.NOTIFICATION, CODEC.encodeNode(payload)));
@@ -1329,7 +1327,7 @@ class HistoryEntryPayloadJsonCodecTest {
     String kind = "\"kind\":\"JOB_RESULT\"";
     String id7 = "\"sourceThreadId\":\"7\"";
     String jobValue =
-        "{\"jobId\":\"job\",\"kind\":\"SUBAGENT\",\"status\":\"COMPLETED\",\"title\":\"t\"}";
+        "{\"jobId\":\"job\",\"source\":\"NATIVE\",\"kind\":\"SUBAGENT\",\"status\":\"COMPLETED\",\"title\":\"t\"}";
     String job = "\"job\":" + jobValue;
     String budgetKind = "\"kind\":\"TASK_BUDGET\"";
     String steps = "\"used\":3,\"budget\":5";

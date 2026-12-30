@@ -11,6 +11,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.result.TextResultContent;
+import fun.fengwk.kkstudio.harness.api.command.CommandKeyKind;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
@@ -260,7 +261,10 @@ public abstract class ShellJobProcessorTest {
                   .filter(
                       command ->
                           command.type() == ThreadCommandType.NOTIFICATION
-                              && jobId.equals(command.idempotencyKey()))
+                              && command.keyKind() == CommandKeyKind.JOB_RESULT
+                              && CommandKeyKind.JOB_RESULT
+                                  .forInvocation(jobId)
+                                  .equals(command.idempotencyKey()))
                   .distinct()
                   .toList();
           assertEquals(1, commands.size(), "expected exactly one receipt command for job");
