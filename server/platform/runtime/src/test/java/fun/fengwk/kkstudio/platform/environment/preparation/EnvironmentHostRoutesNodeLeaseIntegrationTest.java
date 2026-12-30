@@ -16,6 +16,10 @@ import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.ClusterProperties;
 import fun.fengwk.kkstudio.platform.cluster.JdbcClusterNodeRegistry;
+import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
+import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
+import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
+import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadataCodec;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentTestFixtures;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport;
@@ -60,7 +64,7 @@ class EnvironmentHostRoutesNodeLeaseIntegrationTest extends PostgresSchemaSuppor
     properties.setInternalUrl("https://node-a.internal:8443");
     properties.setSecret(SECRET);
     ClusterNodeRegistry registry = new JdbcClusterNodeRegistry(jdbc, NODE_A, properties);
-    routes = new EnvironmentHostRoutes(jdbc, registry, null, NODE_A);
+    routes = new EnvironmentHostRoutes(jdbc, registry, NODE_A);
   }
 
   @Test
@@ -86,6 +90,57 @@ class EnvironmentHostRoutesNodeLeaseIntegrationTest extends PostgresSchemaSuppor
     ClusterOwnerRoute local = routes.route(stamp);
     assertTrue(local.local());
     assertEquals(NODE_A, local.nodeInstanceId());
+  }
+
+  @Test
+  void readsOsOnlyForTheStampedReadyDaemonWithAnUnexpiredLease() {
+    seedConnection(NODE_A, NOW.plusSeconds(60));
+    setMetadata(DAEMON, DaemonOperatingSystem.LINUX);
+    HostStamp previous = routes.ready(ENV).orElseThrow();
+    assertEquals(DaemonOperatingSystem.LINUX, routes.operatingSystem(previous));
+
+    UUID replacement = UUID.randomUUID();
+    setMetadata(replacement, DaemonOperatingSystem.WINDOWS);
+    assertStaleOs(previous);
+    HostStamp current = routes.ready(ENV).orElseThrow();
+    assertEquals(DaemonOperatingSystem.WINDOWS, routes.operatingSystem(current));
+
+    jdbc.sql(
+            """
+        update environment_connection
+        set last_seen_at = statement_timestamp() - interval '2 seconds',
+            lease_until = statement_timestamp() - interval '1 second'
+        where environment_id = ?
+        """)
+        .param(ENV.value())
+        .update();
+    assertStaleOs(current);
+  }
+
+  private void assertStaleOs(HostStamp stamp) {
+    var failure = assertThrows(DomainException.class, () -> routes.operatingSystem(stamp));
+    assertEquals(EnvironmentHostQueries.HOST_PREPARATION_STALE, failure.reason());
+  }
+
+  private void setMetadata(UUID daemon, DaemonOperatingSystem os) {
+    boolean windows = os == DaemonOperatingSystem.WINDOWS;
+    var host =
+        new DaemonHostInfo(
+            os,
+            "UTC",
+            "dev",
+            windows ? "C:\\home" : "/home/dev",
+            windows ? "C:\\tmp" : "/tmp",
+            "amd64");
+    String metadata = new DaemonReadyMetadataCodec().encode(new DaemonReadyMetadata("1.0.0", host));
+    jdbc.sql(
+            """
+        update environment_connection
+        set daemon_instance_id = ?, route_generation = gen_random_uuid(), ready_metadata = ?::jsonb
+        where environment_id = ?
+        """)
+        .params(daemon, metadata, ENV.value())
+        .update();
   }
 
   private void seedConnection(UUID owner, Instant leaseUntil) {

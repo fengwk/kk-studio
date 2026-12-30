@@ -54,6 +54,25 @@ public class EnvironmentOwnerRoutes {
     return route(environmentId, RUNTIME_ROUTE_SQL);
   }
 
+  /** The original Daemon lease can outlive a transient loss of its node's RPC route. */
+  public boolean hasLiveLease(EnvironmentId environmentId, UUID owner, UUID daemonInstanceId) {
+    return jdbcClient
+        .sql(
+            """
+            select exists (
+                select 1 from environment_connection
+                where environment_id = :environmentId and cluster_node_id = :owner
+                  and daemon_instance_id = :daemonInstanceId
+                  and lease_until > statement_timestamp()
+            )
+            """)
+        .param("environmentId", environmentId.value())
+        .param("owner", owner)
+        .param("daemonInstanceId", daemonInstanceId)
+        .query(Boolean.class)
+        .single();
+  }
+
   private Optional<ClusterOwnerRoute> route(EnvironmentId environmentId, String sql) {
     if (environmentId == null) {
       return Optional.empty();

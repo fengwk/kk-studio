@@ -132,6 +132,9 @@ func (c *ControlConnection) registerPeerLocked(session *mux.Session, key []byte,
 		_ = current.session.Retire()
 	}
 	c.currentPeers[id] = peerConnection{session: session, route: route, outbound: outbound}
+	if entry := c.peerDialState.peers[id]; !outbound && entry != nil {
+		signalPeerEntry(entry)
+	}
 }
 
 func (c *ControlConnection) releasePeer(key []byte) {

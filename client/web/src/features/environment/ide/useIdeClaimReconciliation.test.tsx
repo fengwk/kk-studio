@@ -903,9 +903,9 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
     infoSpy.mockRestore()
   })
 
-  it('preserves the loaded view on generic 403 but tears it down on explicit ChatSpace revocation', async () => {
+  it('tears down the revoked workbench and resumes the same mounted view only on explicit retry', async () => {
     const { result, harness } = setupHook()
-    autoAckSocket(harness, NODE_A, CONN_A)
+    const { ideUseFrames } = autoAckSocket(harness, NODE_A, CONN_A)
     openIdeViewMock.mockImplementationOnce(async (envId, viewId, body) => ({
       viewId,
       environmentId: envId,
@@ -958,7 +958,34 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
       cookieStatus: 'idle',
     })
     expect(result.current.views[VIEW]?.entryUrl).toBeUndefined()
+    expect(ideUseFrames.at(-1)?.views).toEqual([])
+
+    await act(async () => result.current.reconcileAll())
+    expect(result.current.views[VIEW]?.errorMessage).toBe('CHAT_SPACE_ACCESS_REVOKED')
     expect(openIdeViewMock).toHaveBeenCalledTimes(1)
+
+    openIdeViewMock.mockRejectedValueOnce(new ApiError('temporarily unavailable', 503, 'unavailable'))
+    await act(async () => result.current.retryClaim(VIEW))
+    expect(openIdeViewMock).toHaveBeenCalledTimes(2)
+    expect(result.current.views[VIEW]?.status).toBe('error')
+
+    openIdeViewMock.mockImplementationOnce(async (envId, viewId, body) => (
+      viewDto(envId, viewId, body, { bindingEpoch: '8' })
+    ))
+    await act(async () => result.current.retryClaim(VIEW))
+    expect(openIdeViewMock).toHaveBeenCalledTimes(3)
+    expect(openIdeViewMock).toHaveBeenLastCalledWith(ENV, VIEW, expect.objectContaining({
+      action: 'resume',
+      expectedDaemonInstanceId: DAEMON,
+      expectedBindingEpoch: '7',
+    }))
+    const resumed = result.current.views[VIEW]!
+    expect(resumed.status).toBe('ready')
+    expect(resumed.entryUrl).not.toBe(entryUrl)
+    act(() => result.current.handleWorkbenchReady(VIEW, entryUrl, '7'))
+    expect(result.current.views[VIEW]?.workbenchReady).toBe(false)
+    act(() => result.current.handleWorkbenchReady(VIEW, resumed.entryUrl!, '8'))
+    expect(result.current.views[VIEW]?.workbenchReady).toBe(true)
   })
 
   it('reveals on late T4 before load, measures both events and recovers a 503 cookie probe', async () => {

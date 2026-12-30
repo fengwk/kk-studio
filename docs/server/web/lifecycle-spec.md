@@ -20,7 +20,7 @@
 
 - **生命周期相位**：Spring 按相位从大到小停止，启动顺序相反。空间排期调度为 `Integer.MAX_VALUE`，执行内核排空为 `Integer.MAX_VALUE - 1`，集群节点注册与数据库通知为 `Integer.MAX_VALUE - 2`。应用任务会向内核提交回合，必须先停；内核排空期间节点租约仍然有效，在线客户端仍能收到变更通知。
 - **排期停止**：调度器停止领取后最多等待 **10 秒**，到期仍未结束的任务被中断。这段时间不计入下表的截止时间。
-- **开关与幂等**：`workersEnabled = false` 时仍先恢复执行日志，保留控制与查询接口，但不启动分发器，`isRunning()` 返回 `false`。`start` 和 `stop` 加锁串行，重复调用幂等。
+- **开关与幂等**：`workersEnabled = false` 时仍先恢复执行日志，保留控制与查询接口，但不启动分发器。执行日志恢复成功后 `isRunning()` 返回 `true`，节点仍参加 Spring 停机排空。`start` 和 `stop` 加锁串行，重复调用幂等。
 - **启停失败**：`dispatcher.start()` 失败时尝试停止分发器并复位运行态，回滚异常附在原异常上。正常停机时若 `dispatcher.stop()` 抛错，则保留运行态允许重试，尚未开始计算排空期限。
 
 [执行生命周期](../../../server/web/src/main/java/fun/fengwk/kkstudio/web/runtime/HarnessRuntimeLifecycle.java)在停止认领后读取当前系统设置 `advanced.processorLeaseDurationMillis`，按单调时钟计算截止时间。总时限为 `kk-studio.harness.runtime.drain-timeout` 加处理器租约时长，默认 **60 秒 + 30 秒 = 90 秒**；分发器认领租约不计入这个预算。

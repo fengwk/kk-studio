@@ -203,13 +203,18 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
                 HarnessJson.STRICT_DECIMAL.treeToValue(
                     work.data.required("preparedPlan"), PreparedPlan.class);
           }
+          var identity = work.identity();
+          var placement = identity.placement();
+          // ATTACH must repeat the original launch authorization after the turn is inactive.
+          // Before offering START, lockAuthorization still checks the original placement and owner.
           Authorization authorization =
               new Authorization(
                   fact.executionId(),
-                  work.identity().controlId(),
+                  identity.controlId(),
                   daemon,
                   generation,
-                  fact.registeredAt().toEpochMilli());
+                  fact.registeredAt().toEpochMilli(),
+                  placement != null && identity.actorId().equals(placement.environmentOwnerId()));
           var pendingAnswer =
               work.answers().delivery(work.stopped() || turn.terminalEntryId() != null);
           return new LocalTurnWorker.Launch(

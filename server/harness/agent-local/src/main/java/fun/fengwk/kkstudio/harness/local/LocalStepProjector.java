@@ -204,10 +204,8 @@ public final class LocalStepProjector {
             throw protocol("Waiting after continuing step");
           }
           state.waiting = true;
-          actions.add(new LocalStepAction.EnterWaiting());
         } else if (frame instanceof LocalStepFrame.Resumed) {
           state.waiting = false;
-          actions.add(new LocalStepAction.Resume());
         } else if (frame instanceof LocalStepFrame.Compaction compact) {
           actions.add(new LocalStepAction.WriteCompaction(compact));
         } else if (frame instanceof LocalStepFrame.Ended end) {

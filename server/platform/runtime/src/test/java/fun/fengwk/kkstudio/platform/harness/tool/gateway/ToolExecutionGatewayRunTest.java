@@ -33,6 +33,7 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityE
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityFailedException;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityResult;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilitySendUncertainException;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityTerminationCause;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityUnavailableException;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
@@ -1083,6 +1084,41 @@ class ToolExecutionGatewayRunTest {
     assertFalse(failed.retryable());
     assertTrue(failed.error().message().contains("exit 1"));
     assertTrue(failed.error().message().contains(ToolErrorGuidance.ExecutionFact.FAILED.fact()));
+  }
+
+  @Test
+  void reattachMissingReceiptYieldsUnknownWithoutInvokingToolAgain() {
+    var transport = new ToolGatewayTestSupport.FakeTransport();
+    ToolExecutionGateway gateway =
+        ToolGatewayTestSupport.gateway(ToolGatewayTestSupport.defaultCatalog(), transport, store);
+    var remoteExecutions = new ToolGatewayTestSupport.RecordingRemoteExecutions();
+    var request = EditReviewPreflightTest.createRequest();
+    var reattach =
+        new ToolGateway.ReattachExecution(
+            request,
+            request.binding().environmentId(),
+            nextTestId(),
+            "fs.edit",
+            Duration.ofSeconds(5),
+            remoteExecutions);
+
+    try (ToolGateway.Run run = gateway.reattach(reattach)) {
+      // RECOVER_NOT_FOUND reports an unknown outcome, not proof of non-execution or exit.
+      transport
+          .attaches
+          .getFirst()
+          .listener()
+          .onError(
+              new EnvironmentCapabilitySendUncertainException(
+                  "invocation was not found on daemon"));
+      var unknown = assertInstanceOf(ToolGateway.Unknown.class, run.execute(partial -> {}));
+      assertTrue(
+          unknown.error().message().contains(ToolErrorGuidance.ExecutionFact.UNCERTAIN.fact()));
+    }
+    assertEquals(1, transport.attaches.size());
+    assertTrue(transport.invocations.isEmpty());
+    assertTrue(remoteExecutions.notStartedConfirmed.isEmpty());
+    assertTrue(remoteExecutions.exitConfirmed.isEmpty());
   }
 
   @Test

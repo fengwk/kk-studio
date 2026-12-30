@@ -24,10 +24,12 @@ import fun.fengwk.kkstudio.harness.model.provider.ModelCallTimeoutPolicy;
 import fun.fengwk.kkstudio.harness.model.provider.ModelProvider;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderCompletion;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderDescriptor;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderMessage;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderMessageRole;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolDefinition;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolResultBlock;
@@ -166,6 +168,35 @@ class OpenAiResponsesStreamingDecoderTest {
     assertEquals("你好世界！🌍 多字节切片安全验证。🚀", resp.text());
     assertEquals("思考：测试中文 🤔 与表情符 🎉", resp.thinking());
     assertEquals(GenerationStopReason.COMPLETE, resp.stopReason());
+  }
+
+  @Test
+  void completedToolWithoutNameReportsOneInvalidResponse() throws Exception {
+    String payload =
+        """
+        data: {"type":"response.output_item.added","item":{"id":"item_1","type":"function_call","call_id":"call_1","name":" "}}
+
+        data: {"type":"response.completed","response":{"id":"resp_1","status":"completed","usage":{"input_tokens":10,"output_tokens":5},"output":[{"id":"item_1","type":"function_call","call_id":"call_1","arguments":"{}"}]}}
+
+        """;
+    server.createContext(
+        "/responses",
+        exchange -> {
+          exchange.getResponseHeaders().set("Content-Type", "text/event-stream");
+          exchange.sendResponseHeaders(200, 0);
+          try (OutputStream os = exchange.getResponseBody()) {
+            os.write(payload.getBytes(StandardCharsets.UTF_8));
+          }
+        });
+    var handler = new RecordingStreamHandler();
+    createProvider(transport, createDescriptor(), "test-key").stream(createRequest(), handler);
+
+    assertEquals(
+        List.of(new ProviderStreamEvent.ToolCallDelta(0, "call_1", null, null)), handler.events());
+    assertTrue(handler.completions().isEmpty());
+    assertEquals(1, handler.errors().size());
+    assertEquals(ProviderErrorKind.INVALID_RESPONSE, handler.errors().getFirst().kind());
+    assertEquals("tool call missing name", handler.errors().getFirst().getMessage());
   }
 
   private byte[] loadFixtureBytes(String resourcePath) throws IOException {

@@ -78,7 +78,7 @@ public final class ToolExecution implements ClaimAdmissionGuard.GuardedExecution
   /** PREPARED 之后、登记事务提交后由生命周期端口返回的物理句柄。 */
   private volatile LocalExecutionHandle localHandle;
 
-  /** 本代次已成功登记的远端事实；发送前写入，确认时直接复用原始 registeredAt，不在确认事务中重新拼接。 */
+  /** 本代次关联的远端事实；新发调用在发送前写入并复用于确认，重连时记录旧事实用于判断排空移交资格。 */
   private final ConcurrentMap<Long, ExecutionExitFact> registeredRemotes =
       new ConcurrentHashMap<>();
 
@@ -149,6 +149,32 @@ public final class ToolExecution implements ClaimAdmissionGuard.GuardedExecution
   /** 当前 Tool 代次的远端观察者：发送前登记，正向 ACK 或确定未发送才确认。 */
   public ToolGateway.RemoteExecutionObserver remoteExecutions() {
     return new RemoteExecution();
+  }
+
+  /** 恢复只接收原有远端事实的退出证据，不登记新的远端执行。 */
+  ToolGateway.RemoteExecutionObserver reattachRemoteExecutions(ExecutionExitFact remoteFact) {
+    return new ToolGateway.RemoteExecutionObserver() {
+      @Override
+      public boolean tryStart(
+          Long remoteExecutionId, EnvironmentId environmentId, String capability) {
+        return false;
+      }
+
+      @Override
+      public void confirmExit(Long remoteExecutionId) {
+        if (!remoteFact.executionId().equals(remoteExecutionId)) {
+          throw new IllegalStateException("remote exit does not match the recovered execution");
+        }
+        // RECOVER 的退出证据属于旧远端代次，不依赖新本地执行体是否取得租约并启动。
+        exitConfirmer.confirm(remoteFact, ExecutionExitState.REMOTE_ACKNOWLEDGED);
+      }
+
+      @Override
+      public void confirmNotStarted(Long remoteExecutionId) {
+        throw new IllegalStateException(
+            "reattach cannot prove the remote execution was not started");
+      }
+    };
   }
 
   private final class RemoteExecution implements ToolGateway.RemoteExecutionObserver {
@@ -611,7 +637,7 @@ public final class ToolExecution implements ClaimAdmissionGuard.GuardedExecution
   /**
    * 挂接执行体在事务内锁 Thread -&gt; Tool -&gt; Work 登记本节点的 TOOL 事实： 同一 attempt、新 executionId、本 claim
    * token。不调用 markRunning，不修改 version。提交成功后由 {@link #startReattach} 将原 REMOTE 事实放入
-   * registeredRemotes，以便统一确认与排空移交判定。
+   * registeredRemotes，以便判断排空移交资格。
    */
   private ExecutionExitFact registerReattach() {
     return terminalWrites.registerReattach(executionId, claim, threadId, invocationId, attempt);

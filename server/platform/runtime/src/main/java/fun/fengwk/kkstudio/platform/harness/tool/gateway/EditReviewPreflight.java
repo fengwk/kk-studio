@@ -6,6 +6,7 @@ import tools.jackson.databind.node.ObjectNode;
 import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.common.result.JsonResultContent;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
+import fun.fengwk.kkstudio.common.text.NullCharacters;
 import fun.fengwk.kkstudio.harness.api.tool.ToolEditReview;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
 import fun.fengwk.kkstudio.harness.codec.ToolEditReviewJsonCodec;
@@ -18,6 +19,7 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityE
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityIds;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityResult;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityTerminationCause;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityTransport;
 import fun.fengwk.kkstudio.harness.spi.ToolGateway;
 import fun.fengwk.kkstudio.harness.spi.ToolInvocationRequest;
@@ -124,12 +126,14 @@ final class EditReviewPreflight {
       }
       return new ToolGateway.Ask(reason, review);
     } catch (InterruptedException | TimeoutException failure) {
-      try {
-        handle.cancel();
-      } catch (RuntimeException cleanup) {
-        failure.addSuppressed(cleanup);
-      }
-      if (failure instanceof InterruptedException) {
+      boolean interrupted = failure instanceof InterruptedException;
+      RemoteToolExecution.terminate(
+          handle,
+          interrupted
+              ? EnvironmentCapabilityTerminationCause.CANCELLED
+              : EnvironmentCapabilityTerminationCause.TIMED_OUT,
+          failure);
+      if (interrupted) {
         Thread.currentThread().interrupt();
       }
       return denied(failure);
@@ -185,7 +189,10 @@ final class EditReviewPreflight {
         || !(result.contents().getFirst() instanceof JsonResultContent json)) {
       throw new IllegalArgumentException("Edit preview must return one complete JSON review");
     }
-    return JSON.decode(json.json());
+    ToolEditReview review = JSON.decode(json.json());
+    // Only the display diff is sanitized; the approval must still bind the exact file identity.
+    return new ToolEditReview(
+        review.expectedFile(), NullCharacters.replace(review.diff()), review.lossyDecode());
   }
 
   private static ToolGateway.Deny denied(Throwable failure) {
@@ -197,7 +204,7 @@ final class EditReviewPreflight {
         new ToolInvocationError(
             FAILED_KIND,
             ToolErrorGuidance.message(
-                "Could not prepare edit review: " + description,
+                "Could not prepare edit review: " + NullCharacters.replace(description),
                 ExecutionFact.NOT_EXECUTED,
                 "Inspect the target file and Environment, then request a new edit review")));
   }

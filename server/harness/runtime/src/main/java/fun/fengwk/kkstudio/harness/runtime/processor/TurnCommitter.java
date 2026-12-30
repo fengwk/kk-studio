@@ -126,7 +126,7 @@ final class TurnCommitter {
       }
     }
     Long launchId = plan.turnStartEntryId();
-    List<Entry> candidates = new ArrayList<>(trailing.size() + 1);
+    List<Entry> candidates = new ArrayList<>(original.subList(0, startIndex));
     candidates.add(
         new Entry(
             launchId,
@@ -145,7 +145,7 @@ final class TurnCommitter {
     }
     List<Entry> fullPath = new ArrayList<>();
     for (Entry entry : plan.candidatePath().entries()) {
-      if (entry.id().equals(launchId)) {
+      if (entry.id().equals(original.getFirst().id())) {
         break;
       }
       fullPath.add(entry);

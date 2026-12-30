@@ -336,7 +336,7 @@ func (t supervisedStdioTransport) Connect(ctx context.Context) (mcp.Connection, 
 	stderrDone := make(chan struct{})
 	go func() {
 		defer close(stderrDone)
-		defer markBroken()
+		// Stderr is diagnostic only; its EOF does not close the RPC streams.
 		_, _ = io.Copy(io.Discard, process.Stderr())
 	}()
 	conn, err := (&mcp.IOTransport{

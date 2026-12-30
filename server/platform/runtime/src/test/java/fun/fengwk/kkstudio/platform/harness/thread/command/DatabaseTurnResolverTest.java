@@ -15,9 +15,14 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.mockito.ArgumentCaptor;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -40,10 +45,12 @@ import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
+import fun.fengwk.kkstudio.harness.api.history.CustomMessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
+import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
@@ -52,10 +59,17 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinAgentDriver;
 import fun.fengwk.kkstudio.harness.builtin.model.ModelRequestMaterializer;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.TurnResolver;
+import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
+import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
+import fun.fengwk.kkstudio.harness.builtin.processor.ModelProcessor;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
@@ -68,9 +82,12 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderMessageRole;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
+import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionBranchPrompts;
 import fun.fengwk.kkstudio.harness.runtime.compaction.TokenEstimator;
 import fun.fengwk.kkstudio.harness.spi.ResourceReadGateway;
 import fun.fengwk.kkstudio.harness.spi.TurnResolveTransientException;
+import fun.fengwk.kkstudio.harness.spi.driver.DriverCommit;
+import fun.fengwk.kkstudio.harness.spi.driver.TurnResolution;
 import fun.fengwk.kkstudio.harness.tool.EnvironmentSupport;
 import fun.fengwk.kkstudio.harness.tool.HarnessCatalog;
 import fun.fengwk.kkstudio.harness.tool.Tool;
@@ -130,6 +147,11 @@ class DatabaseTurnResolverTest {
   private static final Long SECOND_PROVIDER_ID = id(12);
   private static final Long ENVIRONMENT_ID = Long.valueOf(1118481L);
   private static final String CWD = "/work/project";
+  private static final Long PARENT_THREAD_ID = id(301);
+  private static final int COMPACTION_CAP = 256;
+  private static final ExecutionSelection COMPACTION_OVERRIDE =
+      BuiltinExecution.of(SECOND_MODEL_ID, "custom");
+  private static final ModelSelection PREVIOUS_MODEL = ModelSelection.model(MODEL_ID, "default");
   private static final Instant NOW = Instant.parse("2026-08-02T00:00:00Z");
 
   @Test
@@ -814,134 +836,119 @@ class DatabaseTurnResolverTest {
   }
 
   @Test
-  void compactionBranchFallsBackToLastAssistantModelWhenCurrentModelDoesNotFit() {
-    Fixture fixture = new Fixture(List.of());
-    fixture.addModel(
-        MODEL_ID,
-        PROVIDER_ID,
-        "wire-large",
-        "large-config",
-        parsed(
-            4096,
-            1024,
-            Set.of(ModelInputModality.TEXT),
-            true,
-            true,
-            false,
-            PromptCacheRetention.NONE));
-    fixture.addModel(
-        SECOND_MODEL_ID,
-        SECOND_PROVIDER_ID,
-        "wire-small",
-        "small-config",
-        parsed(
-            128,
-            64,
-            Set.of(ModelInputModality.TEXT),
-            true,
-            true,
-            false,
-            PromptCacheRetention.NONE));
-    fixture.setModel(SECOND_MODEL_ID, SECOND_PROVIDER_ID, "wire-small", "small-config");
-    ModelSelection previous = ModelSelection.model(MODEL_ID, "default");
-    EntryPath path = compactionPath("word ".repeat(200), previous);
+  void compactionBranchInstallsAuthorizedFallbackDespiteExplicitOverride() {
+    Fixture fixture = compactionFixture(128);
+    EntryPath path = compactionPath(PREVIOUS_MODEL);
+    var accepted =
+        assertInstanceOf(TurnResolution.Accepted.class, resolveCompaction(fixture, path));
+    assertNull(accepted.systemChange());
 
-    ModelRequestSpec spec =
-        assertInstanceOf(
-                TurnResolver.Resolved.class,
-                fixture.resolver.resolveCompactionBranch(THREAD_ID, SESSION_ID, path))
-            .spec();
-
+    DriverCommit commit = mock(DriverCommit.class);
+    BuiltinStore store = mock(BuiltinStore.class);
+    when(commit.privateStorage(BuiltinStore.class)).thenReturn(store);
+    when(commit.nextId()).thenReturn(1001L);
+    when(commit.now()).thenReturn(NOW);
+    accepted.install(commit, THREAD_ID, path.openTurnStart().orElseThrow().id(), path.head().id());
+    ArgumentCaptor<ModelInvocation> invocation = ArgumentCaptor.forClass(ModelInvocation.class);
+    verify(store).insertModelInvocation(invocation.capture());
+    ModelRequestSpec spec = invocation.getValue().requestSpec();
     assertEquals(MODEL_ID, spec.model().modelRef());
     assertEquals("wire-large", spec.model().modelId());
     assertEquals("default", spec.variant().id());
-    assertTrue(spec.outputTokens() > 0);
-    assertNull(spec.groupExecution());
+    assertEquals(COMPACTION_CAP, spec.outputTokens());
+    assertTrue(spec.toolBindings().isEmpty());
+    assertEquals(COMPACTION_OVERRIDE, path.baseSettings().execution());
   }
 
   @Test
-  void compactionBranchRejectsWhenLastAssistantModelWasDeleted() {
-    Fixture fixture = new Fixture(List.of());
-    fixture.addModel(
-        MODEL_ID,
-        PROVIDER_ID,
-        "wire-large",
-        "large-config",
-        parsed(
-            4096,
-            1024,
-            Set.of(ModelInputModality.TEXT),
-            true,
-            true,
-            false,
-            PromptCacheRetention.NONE));
-    fixture.addModel(
-        SECOND_MODEL_ID,
-        SECOND_PROVIDER_ID,
-        "wire-small",
-        "small-config",
-        parsed(
-            128,
-            64,
-            Set.of(ModelInputModality.TEXT),
-            true,
-            true,
-            false,
-            PromptCacheRetention.NONE));
-    fixture.setModel(SECOND_MODEL_ID, SECOND_PROVIDER_ID, "wire-small", "small-config");
-    fixture.removeModel(MODEL_ID);
-    ModelSelection previous = ModelSelection.model(MODEL_ID, "default");
-    EntryPath path = compactionPath("word ".repeat(200), previous);
+  void compactionKeepsTheExplicitSelectionWhenItFits() {
+    Fixture fixture = compactionFixture(4096);
+    EntryPath path = compactionPath(PREVIOUS_MODEL);
+    assertInstanceOf(TurnResolution.Accepted.class, resolveCompaction(fixture, path));
+    verifyNoInteractions(fixture.modelRepository);
+  }
 
-    TurnResolver.Rejected rejected =
+  @Test
+  void compactionRejectsRevokedFrozenIdentityBeforeSelectingFallback() {
+    Fixture fixture = compactionFixture(128);
+    EntryPath path = compactionPath(PREVIOUS_MODEL);
+    TurnStartPayload start = (TurnStartPayload) path.openTurnStart().orElseThrow().payload();
+    when(fixture.spaceAccess.revoked(start.identity())).thenReturn(true);
+
+    var rejected =
+        assertInstanceOf(TurnResolution.Rejected.class, resolveCompaction(fixture, path));
+    assertEquals("Turn authorization revoked", rejected.error().message());
+    verifyNoInteractions(fixture.runtimes, fixture.modelRepository);
+  }
+
+  private enum UnusableFallback {
+    NO_HISTORY,
+    DELETED,
+    OTHER_OWNER,
+    MISSING_VARIANT,
+    TOO_SMALL
+  }
+
+  @ParameterizedTest
+  @EnumSource(UnusableFallback.class)
+  void compactionRejectsWhenTheLatestAssistantHasNoUsableModel(UnusableFallback unavailable) {
+    Fixture fixture = compactionFixture(128);
+    ModelSelection previous = PREVIOUS_MODEL;
+    switch (unavailable) {
+      case NO_HISTORY -> previous = null;
+      case DELETED -> fixture.removeModel(MODEL_ID);
+      case OTHER_OWNER -> fixture.modelsById.computeIfPresent(
+          MODEL_ID, (id, model) -> model.toBuilder().ownerUserId(id(302)).build());
+      case MISSING_VARIANT -> previous = ModelSelection.model(MODEL_ID, "removed");
+      case TOO_SMALL -> fixture.parsedByConfig.put("large-config", smallCompactionModel(128));
+    }
+    var rejected =
         assertInstanceOf(
-            TurnResolver.Rejected.class,
-            fixture.resolver.resolveCompactionBranch(THREAD_ID, SESSION_ID, path));
+            TurnResolution.Rejected.class, resolveCompaction(fixture, compactionPath(previous)));
     assertEquals(
         "current model context is too small for compaction and no model is available for compaction",
         rejected.error().message());
   }
 
   @Test
-  void compactionBranchRejectsWhenLastAssistantModelBelongsToAnotherOwner() {
-    Fixture fixture = new Fixture(List.of());
-    fixture.addModel(
-        MODEL_ID,
-        PROVIDER_ID,
-        "wire-large",
-        "large-config",
-        parsed(
-            4096,
-            1024,
-            Set.of(ModelInputModality.TEXT),
-            true,
-            true,
-            false,
-            PromptCacheRetention.NONE));
-    fixture.addModel(
-        SECOND_MODEL_ID,
-        SECOND_PROVIDER_ID,
-        "wire-small",
-        "small-config",
-        parsed(
-            128,
-            64,
-            Set.of(ModelInputModality.TEXT),
-            true,
-            true,
-            false,
-            PromptCacheRetention.NONE));
-    fixture.setModel(SECOND_MODEL_ID, SECOND_PROVIDER_ID, "wire-small", "small-config");
-    ModelSelection previous = ModelSelection.model(99L, "default");
-    EntryPath path = compactionPath("word ".repeat(200), previous);
-
-    TurnResolver.Rejected rejected =
+  void driverRejectsEvidenceThatDoesNotMatchTheCandidateOrTheFrozenSelection() {
+    Fixture fixture = compactionFixture(128);
+    EntryPath path = compactionPath(PREVIOUS_MODEL);
+    var issued =
         assertInstanceOf(
-            TurnResolver.Rejected.class,
+            TurnResolver.Resolved.class,
             fixture.resolver.resolveCompactionBranch(THREAD_ID, SESSION_ID, path));
-    assertEquals(
-        "current model context is too small for compaction and no model is available for compaction",
-        rejected.error().message());
+    var evidence = issued.compactionFallback();
+    assertEquals(ModelSelection.model(SECOND_MODEL_ID, "custom"), evidence.original());
+    assertEquals(PREVIOUS_MODEL, evidence.selected());
+
+    assertInvalidFallback(path, issued, ThreadKind.SUBAGENT, "owned compaction branch");
+    assertInvalidFallback(
+        path,
+        new TurnResolver.Resolved(issued.spec()),
+        ThreadKind.COMPACTION,
+        "does not match expected model");
+    assertInvalidFallback(
+        path,
+        new TurnResolver.Resolved(
+            issued.spec(),
+            new TurnResolver.CompactionFallback(
+                ModelSelection.model(SECOND_MODEL_ID, "default"), evidence.selected())),
+        ThreadKind.COMPACTION,
+        "does not match expected variant");
+    assertInvalidFallback(
+        path,
+        new TurnResolver.Resolved(
+            issued.spec(),
+            new TurnResolver.CompactionFallback(
+                evidence.original(), ModelSelection.model(MODEL_ID, "custom"))),
+        ThreadKind.COMPACTION,
+        "does not match the resolved request");
+    assertInvalidFallback(
+        compactionPath(ModelSelection.model(MODEL_ID, "custom")),
+        issued,
+        ThreadKind.COMPACTION,
+        "does not match the latest assistant model");
   }
 
   @Test
@@ -1647,7 +1654,70 @@ class DatabaseTurnResolverTest {
         NOW);
   }
 
-  private static EntryPath compactionPath(String text, ModelSelection previousModel) {
+  private static TurnResolution resolveCompaction(Fixture fixture, EntryPath path) {
+    return new BuiltinAgentDriver(fixture.resolver, mock(ModelProcessor.class))
+        .resolveTurn(SESSION_ID, compactionCandidateThread(ThreadKind.COMPACTION), path, null);
+  }
+
+  private static void assertInvalidFallback(
+      EntryPath path, TurnResolver.Resolved resolved, ThreadKind kind, String expectedCause) {
+    TurnResolver resolver = (thread, session, candidate, preparation) -> resolved;
+    BuiltinAgentDriver driver = new BuiltinAgentDriver(resolver, mock(ModelProcessor.class));
+    IllegalStateException error =
+        assertThrows(
+            IllegalStateException.class,
+            () -> driver.resolveTurn(SESSION_ID, compactionCandidateThread(kind), path, null));
+    assertTrue(error.getCause().getMessage().contains(expectedCause));
+  }
+
+  private static ThreadState compactionCandidateThread(ThreadKind kind) {
+    boolean child = kind == ThreadKind.COMPACTION;
+    return new ThreadState(
+        THREAD_ID,
+        SESSION_ID,
+        PARENT_THREAD_ID,
+        id(6),
+        null,
+        "Candidate",
+        PARENT_THREAD_ID,
+        null,
+        kind,
+        child ? COMPACTION_CAP : null,
+        ThreadExecutionControl.RUNNABLE,
+        0L,
+        1L,
+        0L,
+        NOW,
+        NOW);
+  }
+
+  private static Fixture compactionFixture(long contextWindow) {
+    Fixture fixture = new Fixture(List.of());
+    fixture.addModel(MODEL_ID, PROVIDER_ID, "wire-large", "large-config", fixture.defaultParsed);
+    fixture.addModel(
+        SECOND_MODEL_ID,
+        SECOND_PROVIDER_ID,
+        "wire-small",
+        "small-config",
+        smallCompactionModel(contextWindow));
+    fixture.setModel(SECOND_MODEL_ID, SECOND_PROVIDER_ID, "wire-small", "small-config");
+    when(fixture.runtimes.readCurrent(AGENT_ID, OWNER_ID, COMPACTION_OVERRIDE))
+        .thenReturn(fixture.runtime());
+    return fixture;
+  }
+
+  private static ParsedAgentModelConfig smallCompactionModel(long contextWindow) {
+    return parsed(
+        contextWindow,
+        64,
+        Set.of(ModelInputModality.TEXT),
+        true,
+        true,
+        false,
+        PromptCacheRetention.NONE);
+  }
+
+  private static EntryPath compactionPath(ModelSelection previousModel) {
     BranchSettings settings = new BranchSettings(AGENT_ID, null);
     TurnIdentity identity =
         new TurnIdentity(
@@ -1664,19 +1734,32 @@ class DatabaseTurnResolverTest {
             id(2),
             SESSION_ID,
             id(1),
-            new TurnStartPayload(TurnStartReason.INPUT, settings, THREAD_ID, identity),
+            TurnStartPayload.execution(TurnStartReason.INPUT, settings, PARENT_THREAD_ID, identity),
             NOW.plusSeconds(1));
-    Entry user = user(id(3), id(2), text);
+    Entry user = user(id(3), id(2), "word ".repeat(200));
     Entry assistant = assistantWithModel(id(4), id(3), "previous reply", previousModel);
     Entry end = turnEnd(id(5), id(4), id(2));
+    BranchSettings child = new BranchSettings(AGENT_ID, COMPACTION_OVERRIDE);
+    Entry childSettings =
+        new Entry(id(6), SESSION_ID, end.id(), new SettingsPayload(child, THREAD_ID), NOW);
     Entry nextStart =
         new Entry(
-            id(6),
+            id(7),
             SESSION_ID,
-            id(5),
-            new TurnStartPayload(TurnStartReason.INPUT, settings, THREAD_ID, identity),
+            childSettings.id(),
+            TurnStartPayload.execution(
+                TurnStartReason.COMPACTION_BRANCH_INPUT, child, THREAD_ID, identity),
             NOW.plusSeconds(2));
-    return new EntryPath(List.of(root, start, user, assistant, end, nextStart));
+    Entry instruction =
+        new Entry(
+            id(8),
+            SESSION_ID,
+            nextStart.id(),
+            new CustomMessagePayload(
+                AgentMessage.user(CompactionBranchPrompts.instruction(COMPACTION_CAP))),
+            NOW.plusSeconds(2));
+    return new EntryPath(
+        List.of(root, start, user, assistant, end, childSettings, nextStart, instruction));
   }
 
   private static Entry assistantWithModel(Long id, Long parent, String text, ModelSelection model) {
@@ -1923,6 +2006,7 @@ class DatabaseTurnResolverTest {
 
   private static final class Fixture {
 
+    private final SpaceAccess spaceAccess = mock(SpaceAccess.class);
     private final AgentRuntimeReader runtimes = mock(AgentRuntimeReader.class);
     private final AgentAccessQuery access = mock(AgentAccessQuery.class);
     private final ModelRepository modelRepository = mock(ModelRepository.class);
@@ -1999,7 +2083,7 @@ class DatabaseTurnResolverTest {
                 }
                 Model registered = modelsById.get(id);
                 if (registered != null) {
-                  return registered;
+                  return owner.equals(registered.ownerUserId()) ? registered : null;
                 }
                 if (currentModelId.equals(id) && groupModel == null) {
                   return currentModel();
@@ -2020,7 +2104,7 @@ class DatabaseTurnResolverTest {
               catalog, new AgentPromptComposer(), environments, noPlugins(catalog));
       resolver =
           new DatabaseTurnResolver(
-              mock(SpaceAccess.class),
+              spaceAccess,
               runtimes,
               access,
               modelRepository,

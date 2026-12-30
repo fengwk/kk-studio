@@ -472,7 +472,51 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
             .enabled());
   }
 
+  @Test
+  @Timeout(value = 60, unit = TimeUnit.SECONDS)
+  void jobCancellationWaitsForMemberVisibilityLock() throws Exception {
+    MemberSpace member = createMemberSpace();
+    JsonNode session = createSession(member.spaceId(), member.cookie(), member.agentId());
+    String path = "/api/harness/threads/" + session.path("threadId").asText() + "/jobs/cancel";
+    try (var requests = Executors.newVirtualThreadPerTaskExecutor();
+        Connection membership = connection()) {
+      membership.setAutoCommit(false);
+      try (PreparedStatement lock =
+          membership.prepareStatement(
+              "select role from chat_space_member where space_id = ? and user_id = ? for update")) {
+        lock.setLong(1, member.spaceId());
+        lock.setLong(2, member.actorId());
+        try (ResultSet row = lock.executeQuery()) {
+          assertTrue(row.next());
+        }
+      }
+      var cancellation =
+          requests.submit(
+              () ->
+                  mvc.perform(
+                          post(path)
+                              .cookie(member.cookie())
+                              .header("Origin", ORIGIN)
+                              .contentType("application/json")
+                              .content(
+                                  "{\"source\":\"NATIVE\",\"jobId\":\"finished\",\"controlId\":\"1\"}"))
+                      .andReturn());
+      awaitBlockedQuery("from chat_space_member where space_id", backendPid(membership));
+      membership.commit();
+      MvcResult result = cancellation.get(REQUEST_TIMEOUT.toSeconds(), TimeUnit.SECONDS);
+      assertEquals(404, result.getResponse().getStatus());
+      assertEquals("Job not found", json(result).path("detail").asText());
+    }
+  }
+
   private Scenario createScenario() throws Exception {
+    MemberSpace member = createMemberSpace();
+    return acceptSessionTurn(member.spaceId(), member.actorId(), member.cookie(), member.agentId());
+  }
+
+  private record MemberSpace(Long spaceId, Long actorId, Cookie cookie, Long agentId) {}
+
+  private MemberSpace createMemberSpace() {
     String username = "thread-revoke-" + UUID.randomUUID().toString().substring(0, 8);
     var member = accounts.create(username, PASSWORD, StudioRole.USER);
     Cookie memberCookie = cookie(accounts.login(username, PASSWORD).token());
@@ -493,11 +537,10 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
     when(sessionCwdProbe.probe(EnvironmentId.of(ENVIRONMENT_ID), CWD))
         .thenReturn(new HostStamp(EnvironmentId.of(ENVIRONMENT_ID), UUID.randomUUID()));
 
-    return acceptSessionTurn(space.id(), member.id(), memberCookie, agentId);
+    return new MemberSpace(space.id(), member.id(), memberCookie, agentId);
   }
 
-  private Scenario acceptSessionTurn(Long spaceId, Long memberId, Cookie memberCookie, Long agentId)
-      throws Exception {
+  private JsonNode createSession(Long spaceId, Cookie memberCookie, Long agentId) throws Exception {
     String sessionBody =
         mapper.writeValueAsString(
             Map.of(
@@ -506,17 +549,21 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
                 "cwd", CWD,
                 "workspaceMode", "EXISTING",
                 "agentId", agentId));
-    JsonNode session =
-        json(
-            mvc.perform(
-                    post("/api/chat-spaces/" + spaceId + "/sessions")
-                        .cookie(memberCookie)
-                        .header("Origin", ORIGIN)
-                        .header("Idempotency-Key", UUID.randomUUID().toString())
-                        .contentType("application/json")
-                        .content(sessionBody))
-                .andExpect(status().isOk())
-                .andReturn());
+    return json(
+        mvc.perform(
+                post("/api/chat-spaces/" + spaceId + "/sessions")
+                    .cookie(memberCookie)
+                    .header("Origin", ORIGIN)
+                    .header("Idempotency-Key", UUID.randomUUID().toString())
+                    .contentType("application/json")
+                    .content(sessionBody))
+            .andExpect(status().isOk())
+            .andReturn());
+  }
+
+  private Scenario acceptSessionTurn(Long spaceId, Long memberId, Cookie memberCookie, Long agentId)
+      throws Exception {
+    JsonNode session = createSession(spaceId, memberCookie, agentId);
     Long threadId = Long.valueOf(session.path("threadId").asText());
     Long headEntryId =
         jdbc.queryForObject(
@@ -543,7 +590,7 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
             """
             select a.space_id
             from harness_thread_command c
-            join harness_control_authorization a on a.control_id = cast(c.payload ->> 'identity' as uuid)
+            join harness_control_authorization a on a.control_id = cast(c.payload ->> 'identity' as bigint)
             where c.thread_id = ? and c.kind = 'USER_MESSAGE'
             """,
             Long.class,

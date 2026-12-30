@@ -94,6 +94,7 @@ import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
+import fun.fengwk.kkstudio.harness.spi.work.ProcessResult;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.harness.tool.AgentToolDefinition;
@@ -147,6 +148,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /** Exercises scoped env commands through the real CLI, native process.exec, Studio, and Daemons. */
 @Import(EnvironmentExecProcessIntegrationTest.HookConfiguration.class)
@@ -301,6 +303,66 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
         handles.forEach(EnvironmentCapabilityExecutionHandle::cancel);
         assertTrue(
             terminals.await(15, TimeUnit.SECONDS), "capacity probe processes did not finish");
+      }
+    }
+  }
+
+  @Test
+  void shellJobReclaimsOnSameDaemonBeforeAndAfterRemoteCompletion(@TempDir Path temp)
+      throws Exception {
+    URI studio = URI.create("http://127.0.0.1:" + port);
+    HttpClient http = HttpClient.newHttpClient();
+    var admin = accounts.login("kkstudio", PASSWORD);
+    var environment = createEnvironment(http, studio, admin.token(), "shell-reclaim");
+    Long space = chatSpaces.create(ADMIN_ID, "shell-reclaim").id();
+    Path binary = DaemonBinary.build(DaemonBinary.repositoryRoot(), temp.resolve("kk-cli"));
+    Path workdir = Files.createDirectory(temp.resolve("workspace"));
+    Path cards = temp.resolve("cards");
+    bind(http, studio, admin.token(), environment, binary, cards, workdir);
+    try (var daemon = startDaemon(binary, environment, cards, workdir)) {
+      awaitReady(environment.id());
+      var route = daemonServer.routeGeneration(environment.id()).orElseThrow();
+      Seed seed = seedRunningShell(environment.id().value(), space, workdir.toString());
+      for (String phase : List.of("running", "completed")) {
+        Path started = workdir.resolve(phase + "-starts");
+        Path release = workdir.resolve(phase + "-release");
+        Long job =
+            startShellJob(
+                seed,
+                environment.id(),
+                "printf x >> "
+                    + started.getFileName()
+                    + "; while [ ! -f "
+                    + release.getFileName()
+                    + " ]; do sleep 0.1; done; printf recovered-output",
+                45);
+        awaitMarker(started);
+        assertEquals(
+            1,
+            jdbc.update(
+                "update durable_work set lease_until = statement_timestamp() - interval '1 second' where target_kind = 'JOB' and target_id = ?",
+                job));
+        var replacement = claimShellJob();
+        assertEquals(job, replacement.target().id());
+        if (phase.equals("completed")) {
+          Files.createFile(release);
+          assertEventually(
+              () -> daemonServer.activeInvocationCount(environment.id()) == 0,
+              "old transport did not receive the terminal frame");
+          assertTrue(receipt(job).isEmpty());
+        }
+        assertEquals(ProcessResult.STARTED, shellJobProcessor.process(replacement));
+        if (phase.equals("running")) {
+          Files.createFile(release);
+        }
+        assertTrue(awaitReceipt(job, JobStatus.COMPLETED).report().contains("recovered-output"));
+        assertEventually(
+            () ->
+                store.transaction(tx -> tx.exits().find(job).orElseThrow().state())
+                    == ExecutionExitState.REMOTE_ACKNOWLEDGED,
+            "exit proof was not delivered to the new claim");
+        assertEquals("x", Files.readString(started));
+        assertEquals(route, daemonServer.routeGeneration(environment.id()).orElseThrow());
       }
     }
   }
@@ -1150,48 +1212,31 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
   @Test
   void realCliSessionExportPublishesOnlyVisibleHistoryAndRejectsCrossSpace(@TempDir Path temp)
       throws Exception {
-    URI studio = URI.create("http://127.0.0.1:" + port);
-    HttpClient http = HttpClient.newHttpClient();
     StudioAccountService.Login admin = accounts.login("kkstudio", PASSWORD);
-    Environment environment = createEnvironment(http, studio, admin.token(), "session-export");
-    Path binary =
-        DaemonBinary.build(
-            DaemonBinary.repositoryRoot(), temp.resolve("kk-cli" + (isWindows() ? ".exe" : "")));
+    Long space = chatSpaces.create(ADMIN_ID, "session-export-" + UUID.randomUUID()).id();
     String privateMarker = "PRIVATE-SESSION-EXPORT-CWD-" + UUID.randomUUID();
-    Path workdir = Files.createDirectory(temp.resolve("session-export-" + privateMarker));
-    Path cardRoot = temp.resolve("cards");
-    bind(http, studio, admin.token(), environment, binary, cardRoot, workdir);
-
-    try (DaemonProcess daemon = startDaemon(binary, environment, cardRoot, workdir)) {
-      awaitReady(environment.id());
-
-      Long space = chatSpaces.create(ADMIN_ID, "session-export-" + UUID.randomUUID()).id();
-      Seed seed =
-          seedRunningShell(environment.id().value(), space, workdir.toString(), privateMarker);
-      claimToolWork(seed, environment.id().value());
-
+    try (var cli =
+        openRealCli(
+            temp, admin, space, defaultAgentId(), "session-export", privateMarker, privateMarker)) {
+      Path workdir = cli.workdir();
       Long otherSpace =
           chatSpaces.create(ADMIN_ID, "session-export-other-" + UUID.randomUUID()).id();
       Seed otherSpaceSeed =
-          seedRunningShell(environment.id().value(), otherSpace, workdir.toString());
-      CapabilityOutcome exported =
-          invokeCliProcessExec(
-              environment.id(), binary, workdir, seed, "--json session export " + seed.sessionId());
-      assertFalse(exported.error(), exported.text());
-      JsonNode receipt = mapper.readTree(exported.text());
+          seedRunningShell(cli.environment().value(), otherSpace, workdir.toString());
+      JsonNode receipt = cli.ok("session", "export", cli.sessionId().toString());
       String returnedPath = receipt.path("path").asText();
-      assertFalse(returnedPath.isBlank(), exported.text());
+      assertFalse(returnedPath.isBlank(), receipt.toString());
       Path exportPath = Path.of(returnedPath).toAbsolutePath().normalize();
       Path managedTemp =
           workdir
               .resolve(".kk-studio/temp")
               .resolve(studioIdentity.deploymentId().toString())
-              .resolve(environment.id().toString());
+              .resolve(cli.environment().toString());
       assertEquals(managedTemp, exportPath.getParent().getParent(), returnedPath);
       UUID managedEntryId = UUID.fromString(exportPath.getParent().getFileName().toString());
       assertEquals(managedEntryId.toString(), exportPath.getParent().getFileName().toString());
       assertEquals(
-          "session-" + seed.sessionId() + "-history.md", exportPath.getFileName().toString());
+          "session-" + cli.sessionId() + "-history.md", exportPath.getFileName().toString());
       assertTrue(Files.isRegularFile(exportPath), returnedPath);
       byte[] exportedBytes = Files.readAllBytes(exportPath);
       String exportedText = new String(exportedBytes, StandardCharsets.UTF_8);
@@ -1202,15 +1247,67 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
 
       long publishedReceipts = countDirectories(managedTemp);
       CapabilityOutcome denied =
-          invokeCliProcessExec(
-              environment.id(),
-              binary,
-              workdir,
-              seed,
-              "--json session export " + otherSpaceSeed.sessionId());
+          cli.run("session", "export", otherSpaceSeed.sessionId().toString());
       assertTrue(denied.error(), "a session in another Chat Space must be rejected");
       denied.assertCapabilityFailure();
       assertEquals(publishedReceipts, countDirectories(managedTemp));
+    }
+  }
+
+  RealExecutionCli openRealCli(
+      Path temp,
+      StudioAccountService.Login user,
+      Long space,
+      Long agent,
+      String environmentName,
+      String workspaceName,
+      String privateMarker)
+      throws Exception {
+    URI studio = URI.create("http://127.0.0.1:" + port);
+    HttpClient http = HttpClient.newHttpClient();
+    Environment environment = createEnvironment(http, studio, user.token(), environmentName);
+    Path binary =
+        DaemonBinary.build(
+            DaemonBinary.repositoryRoot(), temp.resolve("kk-cli" + (isWindows() ? ".exe" : "")));
+    Path workdir = Files.createDirectory(temp.resolve(workspaceName));
+    Path cardRoot = temp.resolve("cards");
+    bind(http, studio, user.token(), environment, binary, cardRoot, workdir);
+    DaemonProcess daemon = startDaemon(binary, environment, cardRoot, workdir);
+    try {
+      awaitReady(environment.id());
+      Seed seed =
+          seedRunningShell(
+              environment.id().value(),
+              space,
+              workdir.toString(),
+              privateMarker,
+              user.user().id(),
+              agent);
+      claimToolWork(seed, environment.id().value());
+      return new RealExecutionCli(
+          mapper,
+          studio,
+          environment.id(),
+          workdir,
+          seed.sessionId(),
+          seed.threadId(),
+          seed.controlId(),
+          args -> {
+            String command =
+                "--json "
+                    + Arrays.stream(args)
+                        .map(EnvironmentExecProcessIntegrationTest::shellQuote)
+                        .collect(Collectors.joining(" "));
+            return invokeCliProcessExec(environment.id(), binary, workdir, seed, command);
+          },
+          daemon);
+    } catch (Exception | AssertionError failure) {
+      try {
+        daemon.close();
+      } catch (Exception | AssertionError cleanup) {
+        failure.addSuppressed(cleanup);
+      }
+      throw failure;
     }
   }
 
@@ -1625,6 +1722,18 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
   }
 
   private Seed seedRunningShell(Long environment, Long space, String cwd, String privateMarker) {
+    return seedRunningShell(environment, space, cwd, privateMarker, ADMIN_ID, defaultAgentId());
+  }
+
+  private Long defaultAgentId() {
+    return jdbc.queryForObject(
+        "select id from agent where owner_user_id = ? and name = 'default-assistant'",
+        Long.class,
+        ADMIN_ID);
+  }
+
+  private Seed seedRunningShell(
+      Long environment, Long space, String cwd, String privateMarker, Long actor, Long agentId) {
     Long sessionId = nextId();
     Long rootId = nextId();
     Long systemEntryId = privateMarker == null ? null : nextId();
@@ -1635,11 +1744,6 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
     Long invocationId = nextId();
     Long controlId = nextId();
     Long parentExecutionId = nextId();
-    Long agentId =
-        jdbc.queryForObject(
-            "select id from agent where owner_user_id = ? and name = 'default-assistant'",
-            Long.class,
-            ADMIN_ID);
     Long agentOwnerId =
         jdbc.queryForObject("select owner_user_id from agent where id = ?", Long.class, agentId);
     var defaultSettings = StoreTestSupport.branchSettings();
@@ -1684,10 +1788,10 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
           var identity =
               new TurnIdentity(
                   controlId,
-                  ADMIN_ID,
+                  actor,
                   space,
                   new TurnIdentity.AgentRef(agentId, agentOwnerId, "builtin"),
-                  new TurnIdentity.Placement(environment, ADMIN_ID, cwd),
+                  new TurnIdentity.Placement(environment, actor, cwd),
                   List.of(),
                   tx.freezeAuthorizationEpoch());
           var turnStart = new TurnStartPayload(TurnStartReason.INPUT, settings, threadId, identity);
@@ -1784,7 +1888,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
         sessionId,
         environment,
         cwd,
-        ADMIN_ID);
+        actor);
     return new Seed(
         sessionId, threadId, invocationId, controlId, parentExecutionId, ownerLease, cwd);
   }
@@ -2109,7 +2213,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       EnvOperationReceiptResult result,
       EnvOperationReceipt receipt) {}
 
-  private record CapabilityOutcome(EnvironmentCapabilityResult result, Throwable failure) {
+  record CapabilityOutcome(EnvironmentCapabilityResult result, Throwable failure) {
     boolean error() {
       return failure != null || result.error();
     }

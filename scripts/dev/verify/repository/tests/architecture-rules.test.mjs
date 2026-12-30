@@ -5,6 +5,7 @@ import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { javaStringLiterals, stripJavaCommentsAndLiterals } from '../rules/support/java.mjs'
 
 const CHECK_SCRIPT = fileURLToPath(new URL('../check.mjs', import.meta.url))
 
@@ -92,6 +93,61 @@ class ArchiveConfiguration { String annotation = "@RestController"; }`,
   try {
     assert.deepEqual(diagnostics(root).filter((message) => message.includes('controllers must not depend on')), [
       `${daemon}/Archive.java:2: controllers must not depend on Harness runtime processors`,
+    ])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('Java string extraction skips comments and characters and keeps escaped text block delimiters', () => {
+  const source = String.raw`char quote = '"', apostrophe = '\'';
+// "not a string
+/* """ not a block */
+String query = """
+    escaped \""" delimiter
+    second line
+    """;
+String next = "ordinary \"string\"";`.replaceAll('\n', '\r\n')
+  const literals = javaStringLiterals(source)
+  assert.deepEqual(literals.map(({ text, line }) => [text, line]), [
+    [String.raw`    escaped \""" delimiter` + '\r\n    second line\r\n    ', 5],
+    [String.raw`ordinary \"string\"`, 8],
+  ])
+  const code = stripJavaCommentsAndLiterals(source)
+  assert.equal(code.length, source.length)
+  assert.ok(code.slice(literals[0].start, literals[0].end).trim() === '')
+  assert.ok(code.split('\r\n')[7].startsWith('String next = '))
+})
+
+test('web SQL gate checks literals and adjacent concatenation, not comments or unrelated strings', () => {
+  const web = 'server/web/src/main/java/example'
+  const root = createRoot({
+    [`${web}/TextBlock.java`]: `class TextBlock {
+  String query = """
+      select *
+        from example_item
+      """;
+}`,
+    [`${web}/Joined.java`]: `class Joined {
+  String query = "delete "
+      + /* match only the concatenation */ "from example_item";
+}`,
+    [`${web}/Ordinary.java`]: `class Ordinary {
+  String query = "insert into example_item values (1)";
+}`,
+    [`${web}/Comment.java`]: `class Comment {
+  // String sample = "update example_item set enabled = true";
+}`,
+    [`${web}/NoSql.java`]: `class NoSql {
+  String action = "Select an item";
+  String origin = "choose from favorites";
+}`,
+  })
+  try {
+    assert.deepEqual(diagnostics(root).filter((message) => message.includes('contains direct business SQL query')), [
+      `${web}/Joined.java:2: contains direct business SQL query`,
+      `${web}/Ordinary.java:2: contains direct business SQL query`,
+      `${web}/TextBlock.java:3: contains direct business SQL query`,
     ])
   } finally {
     rmSync(root, { recursive: true, force: true })

@@ -15,6 +15,7 @@ import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer
 import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.capabilityRequest;
 import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.completedEnvelope;
 import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.completedResourceEnvelope;
+import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.errorEnvelope;
 import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.executionExitedEnvelope;
 import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.failedEnvelope;
 import static fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.heartbeatEnvelope;
@@ -67,6 +68,7 @@ import fun.fengwk.kkstudio.platform.daemon.DaemonUpdateCommand;
 import fun.fengwk.kkstudio.platform.daemon.DaemonUpdatePhase;
 import fun.fengwk.kkstudio.platform.daemon.DaemonUpdateProgress;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlFraming;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolCodec;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolException;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Envelope;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionCall;
@@ -433,6 +435,77 @@ class EnvironmentDaemonServerTest {
 
     assertEquals(0, oldChannel.countOf(MessageType.EXECUTION_RESULT));
     assertEquals(0, newChannel.countOf(MessageType.EXECUTION_RESULT));
+  }
+
+  @Test
+  void saturatedExecutionQueueIsSharedAcrossEnvironmentsButDoesNotBlockHeartbeat()
+      throws Exception {
+    CountDownLatch workersEntered = new CountDownLatch(4);
+    CountDownLatch releaseWorkers = new CountDownLatch(1);
+    CountDownLatch queuedReplies = new CountDownLatch(64);
+    Fixture fixture =
+        new Fixture(
+            Runnable::run,
+            Clock.systemUTC(),
+            (environmentId, call) -> {
+              if (ENVIRONMENT_ID.equals(environmentId)) {
+                workersEntered.countDown();
+                try {
+                  if (!releaseWorkers.await(10, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("handler was not released");
+                  }
+                } catch (InterruptedException error) {
+                  Thread.currentThread().interrupt();
+                  throw new IllegalStateException(error);
+                }
+              }
+              return ExecutionResult.newBuilder().setResultJson("{}").build();
+            });
+    try {
+      var busy = fixture.connectReady("execution-queue-busy");
+      var other =
+          fixture.connectReady(
+              OTHER_ENVIRONMENT_ID, "execution-queue-other", OTHER_INSTANCE_ID, OTHER_TOKEN);
+      for (int i = 1; i <= 4; i++) {
+        fixture.receive(busy, executionCallEnvelope(new UUID(0L, i).toString()));
+      }
+      assertTrue(workersEntered.await(5, TimeUnit.SECONDS));
+
+      for (int i = 5; i <= 68; i++) {
+        fixture.receive(other, executionCallForOtherEnvironment(i));
+      }
+      assertEquals(0, other.countOf(MessageType.EXECUTION_RESULT));
+      fixture.receive(other, executionCallForOtherEnvironment(69));
+      assertEquals(1, other.countOf(MessageType.EXECUTION_RESULT));
+      assertEquals(new UUID(0L, 69L).toString(), other.lastEnvelope().getInvocationId());
+      assertEquals(
+          ExecutionErrorCode.EXECUTION_UNAVAILABLE,
+          other.lastEnvelope().getExecutionResult().getErrorCode());
+
+      fixture.receive(
+          other,
+          heartbeatEnvelope(
+              OTHER_ENVIRONMENT_ID, 2L, new DaemonRuntimeStatus(DAEMON_VERSION, null)));
+      assertEquals(2L, fixture.server.runtimeStatus(OTHER_ENVIRONMENT_ID).orElseThrow().revision());
+      assertEquals(0, busy.countOf(MessageType.EXECUTION_RESULT));
+      assertEquals(1, other.countOf(MessageType.EXECUTION_RESULT));
+
+      other.afterOffer = queuedReplies::countDown;
+      releaseWorkers.countDown();
+      assertTrue(queuedReplies.await(5, TimeUnit.SECONDS));
+      assertEquals(
+          64,
+          other.envelopes().stream().filter(r -> r.getExecutionResult().hasResultJson()).count());
+    } finally {
+      releaseWorkers.countDown();
+      fixture.server.drain();
+    }
+  }
+
+  private static Envelope executionCallForOtherEnvironment(int sequence) {
+    return executionCallEnvelope(new UUID(0L, sequence).toString()).toBuilder()
+        .setEnvironmentId(OTHER_ENVIRONMENT_ID.value())
+        .build();
   }
 
   private static Envelope executionCallEnvelope(String invocationId) {
@@ -2939,6 +3012,42 @@ class EnvironmentDaemonServerTest {
 
     assertEquals(1, channel.closeAfterFlushCount());
     assertEquals(MessageType.ERROR, channel.lastEnvelope().getMessageType());
+  }
+
+  @Test
+  void dispatchFailureSendsFixedErrorAndFlushesBeforeClosing() {
+    Fixture fixture = new Fixture();
+    FakeControlChannel channel = fixture.connectReady("channel-dispatch-failure");
+    fixture.settingsFailure = new IllegalStateException("settings lookup failed (synthetic)");
+
+    try (CoreLogCapture logs = new CoreLogCapture()) {
+      fixture.receive(channel, heartbeatEnvelope());
+      logs.assertOnlySafeFailures(1, "protocol dispatch");
+    }
+
+    Envelope sent =
+        ControlProtocolCodec.decodeBinary(
+            ControlProtocolCodec.encodeBinary(channel.lastEnvelope()));
+    assertEquals(MessageType.ERROR, sent.getMessageType());
+    assertEquals("daemon protocol processing failed", sent.getError().getMessage());
+    assertEquals(1, channel.closeAfterFlushCount());
+  }
+
+  @Test
+  void daemonErrorIsLoggedWithoutEchoingItsMessage() {
+    Fixture fixture = new Fixture();
+    FakeControlChannel channel = fixture.connectReady("channel-daemon-error");
+    Envelope received =
+        ControlProtocolCodec.decodeBinary(
+            ControlProtocolCodec.encodeBinary(errorEnvelope("daemon configuration unavailable")));
+
+    try (CoreLogCapture logs = new CoreLogCapture()) {
+      fixture.receive(channel, received);
+      assertEquals(
+          List.of("received error envelope from daemon"),
+          logs.records().stream().map(LogRecord::getMessage).toList());
+    }
+    assertFalse(channel.closed());
   }
 
   /** 测试意图：协议错误发生在 READY 之前时 ERROR 帧 scope 使用入站声明的 environmentId。 */

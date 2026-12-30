@@ -85,6 +85,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -855,6 +856,88 @@ class ModelExecutionStreamFlushTest {
 
     fixture.listener().onSucceeded(response("abc"));
     assertEquals(ModelInvocationStatus.SUCCEEDED, fixture.currentModel().status());
+  }
+
+  @Test
+  void catchUpCoalescesWithoutWaitingForCheckpointTransaction() throws Exception {
+    ModelStreamConfig config =
+        new ModelStreamConfig(Duration.ofMinutes(1), 10, 1024, Duration.ofMinutes(10));
+    ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
+    ExecutorService flushExecutor = Executors.newSingleThreadExecutor();
+    ExecutorService requester = Executors.newSingleThreadExecutor();
+    executorsToClose.addAll(List.of(scheduler, flushExecutor, requester));
+    Fixture fixture = createFixture(config, NO_RETRY, scheduler, flushExecutor);
+    fixture.start();
+    fixture.listener().onEvent(delta("checkpoint text"));
+    CountDownLatch updating = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    fixture.store.beforeInvocationUpdate =
+        () -> {
+          updating.countDown();
+          awaitLatch(release);
+        };
+
+    assertTrue(fixture.execution.requestCheckpoint(1));
+    try {
+      assertTrue(updating.await(5, TimeUnit.SECONDS));
+      assertTrue(
+          requester.submit(() -> fixture.execution.requestCheckpoint(1)).get(1, TimeUnit.SECONDS));
+      assertTrue(fixture.sink.checkpoints().isEmpty());
+    } finally {
+      release.countDown();
+    }
+    flushExecutor.submit(() -> {}).get(5, TimeUnit.SECONDS);
+    assertEquals(1, fixture.store.modelInvocationUpdateCount());
+    assertEquals(List.of(1L), fixture.sink.checkpoints());
+  }
+
+  @Test
+  void abandonCancelsTickRegisteredWhileSchedulingIsInFlight() throws Exception {
+    Duration pushWindow = Duration.ofMinutes(1);
+    CountDownLatch scheduled = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    AtomicReference<ScheduledFuture<?>> tick = new AtomicReference<>();
+    ScheduledExecutorService scheduler =
+        new ScheduledThreadPoolExecutor(1) {
+          @Override
+          public ScheduledFuture<?> scheduleWithFixedDelay(
+              Runnable task, long initialDelay, long delay, TimeUnit unit) {
+            ScheduledFuture<?> timer =
+                super.scheduleWithFixedDelay(task, initialDelay, delay, unit);
+            if (unit.toMillis(delay) == pushWindow.toMillis()) {
+              tick.set(timer);
+              scheduled.countDown();
+              awaitLatch(release);
+            }
+            return timer;
+          }
+        };
+    ExecutorService events = Executors.newSingleThreadExecutor();
+    ExecutorService canceller = Executors.newSingleThreadExecutor();
+    executorsToClose.addAll(List.of(scheduler, events, canceller));
+    Fixture fixture =
+        createFixture(
+            new ModelStreamConfig(pushWindow, 10, 1024, Duration.ofMinutes(10)),
+            NO_RETRY,
+            scheduler,
+            Runnable::run);
+    fixture.start();
+
+    var event =
+        events.submit(
+            () ->
+                assertThrows(
+                    ModelStreamPublisher.StreamAborted.class,
+                    () -> fixture.execution.onEvent(delta("buffered"))));
+    try {
+      assertTrue(scheduled.await(5, TimeUnit.SECONDS));
+      canceller.submit(fixture.execution::abandon).get(1, TimeUnit.SECONDS);
+    } finally {
+      release.countDown();
+    }
+    event.get(5, TimeUnit.SECONDS);
+    assertTrue(tick.get().isCancelled(), "the late timer must not survive abandonment");
+    assertTrue(fixture.sink.events().isEmpty());
   }
 
   /**

@@ -3039,7 +3039,6 @@ func (m *fakeCodeServerManager) Session() *CodeServerSession {
 	defer m.mu.Unlock()
 	return cloneSession(m.session)
 }
-func (m *fakeCodeServerManager) Diagnostics() string { return "" }
 func (m *fakeCodeServerManager) Stop(ctx context.Context) error {
 	defer func() {
 		if m.stopDone != nil {

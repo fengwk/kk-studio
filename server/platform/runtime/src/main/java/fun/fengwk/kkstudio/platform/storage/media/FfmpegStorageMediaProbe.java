@@ -31,8 +31,8 @@ import java.util.Set;
 /**
  * 基于 ffprobe 与独立 libheif 子进程的全局 blob 媒体事实探针。
  *
- * <p>下载 S3 原始对象到临时目录并探测，返回权威 mediaType/width/height/durationMs； 探测失败（二进制缺失、内容非媒体、 超时、超限）时回退 HEAD
- * 元数据（mediaType + 空尺寸），保证全局上传契约对非媒体内容依旧可用。
+ * <p>下载 S3 原始对象到临时目录并探测，返回权威 mediaType/width/height/durationMs。不支持的尺寸或普通媒体解析失败回退 HEAD 元数据（mediaType
+ * + 空尺寸）；取消和整体截止超时不回退。
  */
 @Slf4j
 public class FfmpegStorageMediaProbe {
@@ -91,14 +91,25 @@ public class FfmpegStorageMediaProbe {
                   + actualSize);
         }
         // 只有媒体解析失败可回退；对象读取、落盘和长度校验失败必须终止上传。
+        StorageMediaFacts facts;
         try {
-          return probeFile(original, workDir, effectiveDeadline);
+          facts = probeFile(original, workDir, effectiveDeadline);
         } catch (StorageReadTimeoutException | StorageReadInterruptedException error) {
           throw error;
         } catch (RuntimeException error) {
+          if (Thread.currentThread().isInterrupted()) {
+            throw new StorageReadInterruptedException("media probe interrupted", error);
+          }
+          if (effectiveDeadline.isExpired()) {
+            throw new StorageReadTimeoutException("media probe deadline exceeded", error);
+          }
           log.debug("media probe failed key={} type={}", s3Key, error.getClass().getSimpleName());
           return fallback(headMetadata);
         }
+        if (effectiveDeadline.isExpired()) {
+          throw new StorageReadTimeoutException("media probe deadline exceeded");
+        }
+        return facts;
       } finally {
         MediaScratchFiles.deleteRecursively(workDir);
       }
@@ -110,15 +121,14 @@ public class FfmpegStorageMediaProbe {
   private StorageMediaFacts probeFile(Path original, Path workDir, ReadDeadline deadline) {
     boolean heif = HeifMediaProbe.isCandidate(original);
     Duration remaining = deadline.remaining();
-    if (remaining.toMillis() <= 0L) {
+    if (remaining.isZero()) {
       throw new StorageReadTimeoutException("media probe deadline exceeded before running probe");
     }
     Duration configured =
         Duration.ofMillis(snapshot.get().storageMedia().mediaProcessTimeoutMillis());
     Duration processTimeout = remaining.compareTo(configured) < 0 ? remaining : configured;
     if (heif) {
-      return imageBeforeDeadline(
-          HeifMediaProbe.probe(processRunner, original, workDir, processTimeout), deadline);
+      return HeifMediaProbe.probe(processRunner, original, workDir, processTimeout);
     }
     Path stdout = workDir.resolve("ffprobe.json");
     Path stderr = workDir.resolve("ffprobe.err");
@@ -154,7 +164,7 @@ public class FfmpegStorageMediaProbe {
             .findFirst()
             .orElse(null);
     if (video != null && isProbeableImage(video, output.format())) {
-      return imageBeforeDeadline(imageFacts(video, original), deadline);
+      return imageFacts(video, original);
     }
     if (video != null && isWebpPipe(video, output.format())) {
       return WebpAnimationCanvas.probe(original, deadline);
@@ -166,14 +176,6 @@ public class FfmpegStorageMediaProbe {
       return audioFacts(output);
     }
     throw new IllegalArgumentException("content is not probeable image/video/audio media");
-  }
-
-  private static StorageMediaFacts imageBeforeDeadline(
-      StorageMediaFacts facts, ReadDeadline deadline) {
-    if (deadline.isExpired()) {
-      throw new StorageReadTimeoutException("media probe deadline exceeded reading image facts");
-    }
-    return facts;
   }
 
   private StorageMediaFacts imageFacts(FfprobeStream video, Path original) {

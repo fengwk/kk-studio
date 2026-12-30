@@ -3084,7 +3084,7 @@ describe('useAgentThreadController draft restore', () => {
     expect(draftText(result.current.draft)).toBe('cancelled\n\nnew edit')
   })
 
-  it('settles an in-flight Stop after its Activity hides during receipt application', async () => {
+  it.each([false, true])('settles Stop across Activity visibility changes (reopen before merge: %s)', async (reopenBeforeMerge) => {
     const gate = deferred<StopReceiptMergeResult>()
     const receipt = stopReceipt(THREAD_ID, WIRE_STOP_REQUEST_ID, [])
     applyStopReceiptMock.mockReturnValue(gate.promise)
@@ -3103,14 +3103,26 @@ describe('useAgentThreadController draft restore', () => {
     expect(result.current.stopPhase).toBe('requesting')
     mode = 'hidden'
     rerender()
+    if (reopenBeforeMerge) {
+      mode = 'visible'
+      rerender()
+      expect(result.current.disabled).toBe(false)
+      act(() => result.current.setDraft([createTextPart('edit while Stop is settling')]))
+    }
     await act(async () => {
       gate.resolve(recordOf(THREAD_ID, [], [receipt.stopRequestId]))
       await stopping
     })
-    mode = 'visible'
-    rerender()
+    if (!reopenBeforeMerge) {
+      mode = 'visible'
+      rerender()
+    }
     await waitFor(() => expect(result.current.stopPhase).toBe('idle'))
     expect(result.current.stopPending).toBe(false)
+    expect(result.current.stopBlocksInput).toBe(false)
+    if (reopenBeforeMerge) {
+      expect(draftText(result.current.draft)).toBe('edit while Stop is settling')
+    }
   })
 
   it('aligns the editor with the record of a receipt already merged by another tab', async () => {

@@ -31,6 +31,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceShares;
+import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityRegistry;
@@ -188,6 +189,61 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
                 alice,
                 "{\"expectedVersion\":\"0\",\"title\":\"Stale\"}"))
         .andExpect(status().isConflict());
+  }
+
+  @Test
+  void renameSessionRejectsMissingAndInvalidTitleWithoutChangingIt() throws Exception {
+    Long space = Long.valueOf(createSpace(alice, "Session titles"));
+    Long environmentId = environment(aliceId, "session-title-env");
+    Long session = nextId();
+    jdbc.update("insert into harness_session(id, title) values (?, 'Original')", session);
+    jdbc.update(
+        """
+        insert into chat_space_session
+          (session_id, space_id, group_id, position, environment_id, workspace_mode, cwd, created_by_user_id)
+        select ?, space_id, id, 0, ?, 'EXISTING', '/workspace', ?
+        from chat_space_group where space_id = ? and kind = 'ROOT'
+        """,
+        session,
+        environmentId,
+        aliceId,
+        space);
+    String path = BASE + "/" + space + "/sessions/" + session;
+
+    for (String body :
+        List.of(
+            "{\"expectedTitle\":\"Original\"}",
+            "{\"expectedTitle\":\"Original\",\"title\":\"　\"}",
+            "{\"expectedTitle\":\"Original\",\"title\":\"" + "a".repeat(257) + "\"}")) {
+      mvc.perform(write(patch(path), alice, body))
+          .andExpect(status().isBadRequest())
+          .andExpect(jsonPath("$.code").value(DomainErrorCode.VALIDATION.code()));
+    }
+    assertEquals(
+        "Original",
+        jdbc.queryForObject(
+            "select title from harness_session where id = ?", String.class, session));
+  }
+
+  @Test
+  void createSessionRejectsNullTitleAtHttpBoundary() throws Exception {
+    String space = createSpace(alice, "New sessions");
+    Long environmentId = environment(aliceId, "new-session-env");
+    Long agentId =
+        jdbc.queryForObject(
+            "select id from agent where owner_user_id = ? and name = 'default-assistant'",
+            Long.class,
+            WebAccountTestFixture.adminUserId(jdbc));
+    String body =
+        """
+        {"title":null,"environmentId":"%s","agentId":"%s","workspaceMode":"MANAGED"}
+        """
+            .formatted(environmentId, agentId);
+    mvc.perform(
+            write(post(BASE + "/" + space + "/sessions"), alice, body)
+                .header("Idempotency-Key", UUID.randomUUID().toString()))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.detail").value("title is required"));
   }
 
   @Test

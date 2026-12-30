@@ -18,6 +18,15 @@ final class BashHeredoc {
     List<HeredocDelimiter> delimiters = new ArrayList<>();
     for (int i = 0; i < tokens.size(); i++) {
       String token = tokens.get(i);
+      int operator = 0;
+      while (operator < token.length()
+          && token.charAt(operator) >= '0'
+          && token.charAt(operator) <= '9') {
+        operator++;
+      }
+      if (operator > 0 && token.startsWith("<<", operator)) {
+        token = token.substring(operator);
+      }
       String raw = null;
       boolean stripTabs = false;
       if (token.equals("<<") || token.equals("<<-")) {

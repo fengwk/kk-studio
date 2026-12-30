@@ -27,7 +27,7 @@ import type { SystemSettingsSchemaOptionDTO } from '@/shared/api/generated/contr
  * - 规则数组顺序即求值顺序，只能在同 tool 内上移/下移，禁止跨 tool 重排；
  * - 重命名 tool name 时目标 name 冲突会确定性合并（源规则追加到目标之后）而不是丢规则；
  * - 空 tool name / 空 pattern 呈现可修复的内联错误态，保存会被 codec 阻止；
- * - tool name 从运行时 catalog 选择；catalog 缺失的已保存 name 保留为可改选项。
+ * - tool name 从运行时 catalog 或全局通配符 `*` 选择；已保存 name 缺失时仍可改选。
  */
 export function PermissionEditor({
   groups,
@@ -40,8 +40,12 @@ export function PermissionEditor({
 }) {
   const { t } = useI18n()
   const tools = useQuery(toolsQuery)
-  const permissionToolCandidates = buildPermissionToolCandidates(tools.data ?? [])
-  const catalogNames = permissionToolCandidates.map((tool) => tool.value)
+  const toolOptions = [
+    { value: '*', label: t('settings.permission.allTools') },
+    ...buildPermissionToolCandidates(tools.data ?? [])
+      .filter((tool) => tool.value !== '*')
+      .map((tool) => ({ value: tool.value, label: tool.name })),
+  ]
 
   return (
     <div className="permission-editor" data-permission-editor>
@@ -51,21 +55,13 @@ export function PermissionEditor({
 
       {groups.map((group, groupIndex) => {
         const toolNameBlank = group.tool.trim() === ''
-        const toolUnavailable = !toolNameBlank && !catalogNames.includes(group.tool)
-        const toolOptions = [
-          ...(toolUnavailable
-            ? [
-                {
-                  value: group.tool,
-                  label: `${group.tool} · ${t('ai.catalog.form.unavailable')}`,
-                },
-              ]
-            : []),
-          ...permissionToolCandidates.map((candidate) => ({
-            value: candidate.value,
-            label: candidate.name,
-          })),
-        ]
+        const toolMissing = !toolNameBlank && !toolOptions.some((option) => option.value === group.tool)
+        const groupToolOptions = toolMissing
+          ? [...toolOptions, {
+              value: group.tool,
+              label: tools.isSuccess ? `${group.tool} · ${t('ai.catalog.form.unavailable')}` : group.tool,
+            }]
+          : toolOptions
         return (
           <section
             key={groupIndex}
@@ -83,7 +79,7 @@ export function PermissionEditor({
                   value={group.tool}
                   placeholder={t('shared.selectPlaceholder')}
                   aria-invalid={toolNameBlank}
-                  options={toolOptions}
+                  options={groupToolOptions}
                   onChange={(tool) => onChange(renameTool(groups, groupIndex, tool))}
                 />
                 {toolNameBlank ? (

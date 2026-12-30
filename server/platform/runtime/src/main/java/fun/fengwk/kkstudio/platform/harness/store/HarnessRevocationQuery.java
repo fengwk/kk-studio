@@ -100,6 +100,7 @@ public class HarnessRevocationQuery {
               select 1 from harness_entry e where e.kind = 'COMPACTION_END'
                 and e.session_id = m.session_id
                 and e.payload #>> '{compactionStartEntryId}' = m.id::text
+                and e.payload ->> 'continueModel' = 'false'
           )) or (m.entry_kind = 'NATIVE_LAUNCH' and not exists (
               select 1 from harness_entry e where e.kind in ('TURN_START','NATIVE_TERMINAL')
                 and e.payload ->> 'identity' is not null

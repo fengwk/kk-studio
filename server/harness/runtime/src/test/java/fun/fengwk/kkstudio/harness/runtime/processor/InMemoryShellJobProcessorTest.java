@@ -10,6 +10,7 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.job.ShellJobStatus;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityClaimListener;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilitySendUncertainException;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityUnavailableException;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
@@ -43,6 +44,34 @@ class InMemoryShellJobProcessorTest extends ShellJobProcessorTest {
     heartbeatTick.run();
     assertTrue(remote.handle.terminated);
     deliveredJob(ShellJobStatus.UNKNOWN);
+    assertEquals(
+        ExecutionExitState.UNCONFIRMED,
+        store.transaction(tx -> tx.exits().find(jobId).orElseThrow().state()));
+  }
+
+  @Test
+  void expiredClaimCannotAcknowledgeExitWithoutDurableResult() {
+    var original = claim();
+    assertEquals(ProcessResult.STARTED, processor.process(original));
+    var oldListener = assertInstanceOf(EnvironmentCapabilityClaimListener.class, remote.listener);
+    var handle = remote.handle;
+    var leaseUntil =
+        store.transaction(tx -> tx.work().find(original.target()).orElseThrow().leaseUntil());
+    memoryStore().setNow(leaseUntil.plusMillis(1));
+    heartbeatTick.run();
+    assertFalse(processor.cancel(jobId), "expired execution must leave the local claim registry");
+    var replacement = claim();
+    assertEquals(original.target(), replacement.target());
+    assertNotEquals(original.leaseToken(), replacement.leaseToken());
+
+    remote.result(0, "EXITED");
+
+    assertTrue(oldListener.claimReleased());
+    assertFalse(oldListener.readyToConfirmExit());
+    assertFalse(handle.cancelled);
+    assertFalse(handle.terminated);
+    assertEquals(ShellJobStatus.RUNNING, job().status());
+    assertNull(job().deliveryCommandSequence());
     assertEquals(
         ExecutionExitState.UNCONFIRMED,
         store.transaction(tx -> tx.exits().find(jobId).orElseThrow().state()));

@@ -1,7 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { markThreadSnapshotUnavailable } from '@/features/thread/runtime/state/thread-snapshot-cache'
 import { ApiError } from '@/shared/api/client'
 import { harnessService } from '@/shared/api/harness-service'
 import { bindPageAccount, releasePageAccount } from '@/shared/api/session-expiry'
@@ -9,7 +10,7 @@ import { setLocale } from '@/shared/i18n'
 import { queryKeys } from '@/shared/lib/query-keys'
 import { ApplicationEventTestProvider } from '@/test-support/application-event-test-provider'
 import { interactionService } from '@/shared/api/interaction-service'
-import type { InteractionLocalApproval } from '@/shared/api/generated/contracts'
+import type { HarnessThreadSnapshotDTO, InteractionApproval, InteractionLocalApproval } from '@/shared/api/generated/contracts'
 import { ApprovalCard } from './ApprovalCard'
 import { InteractionCardBody } from './InteractionCardBody'
 
@@ -18,11 +19,13 @@ afterEach(() => {
   releasePageAccount()
   setLocale('zh-CN')
 })
+let queryClient: QueryClient
+beforeEach(() => {
+  queryClient = new QueryClient()
+  vi.spyOn(harnessService, 'getThreadSnapshot').mockResolvedValue({ activeControlId: 'turn-source-child' } as HarnessThreadSnapshotDTO)
+})
+
 function wrapper({ children }: { children: ReactNode }) {
-  const queryClient = new QueryClient()
-  queryClient.setQueryData(queryKeys.threads.snapshot('source-child'), {
-    activeControlId: 'turn-source-child',
-  })
   return (
     <ApplicationEventTestProvider>
       <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
@@ -176,6 +179,67 @@ it('拒绝在途禁用；失败精确复用 decisionId，写回原始来源身�
   })
 })
 
+const childApproval: InteractionApproval = {
+  type: 'APPROVAL', toolInvocationId: '31', threadId: '12', rootThreadId: '11', spaceId: '5', sessionId: '21',
+  toolCallId: 'list-reports', toolName: 'shell', argumentsJson: '{"command":"pwd"}', approval: { required: true },
+  queuedSameFileCount: 0, createdAt: 1,
+}
+
+it('未订阅的子线程审批按真实来源读取新 control，不用根线程或旧快照', async () => {
+  vi.mocked(harnessService.getThreadSnapshot).mockRestore()
+  queryClient.setQueryData(queryKeys.threads.snapshot('11'), { activeControlId: '111' })
+  queryClient.setQueryData(queryKeys.threads.snapshot('12'), { activeControlId: '122' })
+  const http = vi.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ activeControlId: '123' }))
+    .mockResolvedValueOnce(Response.json({ id: '31', threadId: '12', status: 'READY' }))
+  const done = vi.fn()
+  render(<InteractionCardBody item={childApproval} onSuccess={done} />, { wrapper })
+
+  fireEvent.click(screen.getByRole('button', { name: '允许' }))
+  await waitFor(() => expect(done).toHaveBeenCalledOnce())
+  expect(http.mock.calls.map(([url, options]) => [options?.method, url])).toEqual([
+    ['GET', '/api/harness/threads/12'],
+    ['PUT', '/api/harness/threads/12/tool-invocations/31/approval'],
+  ])
+  expect(JSON.parse(String(http.mock.calls[1]?.[1]?.body))).toEqual({
+    decision: 'ALLOW', controlId: '123', decisionId: expect.any(String), reason: null,
+  })
+})
+
+it('来源线程撤权后 GET 返回 404，不回退到可用的旧 control 或发送决定', async () => {
+  vi.mocked(harnessService.getThreadSnapshot).mockRestore()
+  queryClient.setQueryData(queryKeys.threads.snapshot('12'), { activeControlId: '123' })
+  const http = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(
+    { title: 'Thread not found' },
+    { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+  ))
+  const done = vi.fn()
+  render(<InteractionCardBody item={childApproval} onSuccess={done} />, { wrapper })
+
+  fireEvent.click(screen.getByRole('button', { name: '允许' }))
+  expect(await screen.findByText('Thread not found')).toBeVisible()
+  expect(http).toHaveBeenCalledExactlyOnceWith('/api/harness/threads/12', expect.objectContaining({ method: 'GET' }))
+  expect(done).not.toHaveBeenCalled()
+})
+
+it('来源线程在读快照期间撤权时不提交迟到的 control', async () => {
+  let complete!: (value: HarnessThreadSnapshotDTO) => void
+  const snapshot = vi.mocked(harnessService.getThreadSnapshot).mockImplementationOnce(() => (
+    new Promise(resolve => { complete = resolve })
+  ))
+  queryClient.setQueryData(queryKeys.threads.snapshot('12'), { activeControlId: '122' })
+  const decide = vi.spyOn(harnessService, 'decideApproval').mockResolvedValue({} as never)
+  render(<InteractionCardBody item={childApproval} />, { wrapper })
+
+  fireEvent.click(screen.getByRole('button', { name: '允许' }))
+  expect(snapshot).toHaveBeenCalledExactlyOnceWith('12')
+  await act(async () => {
+    markThreadSnapshotUnavailable(queryClient, '12')
+    complete({ activeControlId: '123' } as HarnessThreadSnapshotDTO)
+  })
+  expect(decide).not.toHaveBeenCalled()
+})
+
 it('同帧同目标的按钮和跨面板 Enter 只提交一次，其他目标不锁，失败后另一个面板可明确重试', async () => {
   let refuse!: (error: Error) => void
   const decide = vi.spyOn(harnessService, 'decideApproval')
@@ -198,7 +262,7 @@ it('同帧同目标的按钮和跨面板 Enter 只提交一次，其他目标不
     fireEvent.keyDown(rootReason, { key: 'Enter' })
     fireEvent.keyDown(statusReason, { key: 'Enter' })
   })
-  expect(decide).toHaveBeenCalledTimes(1)
+  await waitFor(() => expect(decide).toHaveBeenCalledTimes(1))
   expect(allow).toBeDisabled()
   expect(status.getByRole('button', { name: '拒绝' })).toBeDisabled()
   expect(other.getByRole('button', { name: '允许' })).toBeEnabled()
@@ -221,7 +285,7 @@ it('账号撤权时丢弃仍在途的成功回执，不刷新旧审批或调用�
   const done = vi.fn()
   render(<ApprovalCard {...props} onSuccess={done} />, { wrapper })
   fireEvent.click(screen.getByRole('button', { name: '允许' }))
-  expect(decide).toHaveBeenCalledOnce()
+  await waitFor(() => expect(decide).toHaveBeenCalledOnce())
   await act(async () => {
     bindPageAccount(null)
     complete()
@@ -383,8 +447,9 @@ it('本机审批按原样展示参数，并把决定写回该次运行', async (
   expect(screen.getByRole('button', { name: '允许' })).toBeEnabled()
 
   fireEvent.change(screen.getByRole('textbox'), { target: { value: ' not here ' } })
-  fireEvent.click(screen.getByRole('button', { name: '拒绝' }))
-  await waitFor(() => expect(onSuccess).toHaveBeenCalled())
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '拒绝' })) })
+  expect(harnessService.getThreadSnapshot).not.toHaveBeenCalled()
+  expect(onSuccess).not.toHaveBeenCalled()
   expect(decide).toHaveBeenCalledWith('source-child', 'run', 'approval-1', {
     decision: 'DENY', decisionId: expect.any(String), reason: 'not here',
   })

@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs'
 import path from 'node:path'
-import { javaImports, mainJavaFiles, stripJavaCommentsAndLiterals } from './support/java.mjs'
+import { javaImports, javaStringLiterals, mainJavaFiles, stripJavaCommentsAndLiterals } from './support/java.mjs'
 import { internalMavenGroup, pomDependencies } from './support/maven.mjs'
 import { fileLines, lineNumberAt, relativeFromRoot, walkFiles, walkRepositoryFiles } from './support/repository.mjs'
 
@@ -66,7 +66,30 @@ const webRequiredPluginConfigurationLines = [
   'lease-duration: ${KK_STUDIO_PLUGINS_REFRESH_LEASE_DURATION:2m}',
 ]
 const webBusinessSqlPattern =
-  /["'`](?:select\s+.+?\s+from|insert\s+into|update\s+.+?\s+set|delete\s+from)\s+/isu
+  /^\s*(?:select\s+.+?\s+from|insert\s+into|update\s+.+?\s+set|delete\s+from)\s+/isu
+
+function webBusinessSqlLine(source, code) {
+  let previous
+  let joined = ''
+  let joinedLine
+  for (const literal of javaStringLiterals(source)) {
+    if (webBusinessSqlPattern.test(literal.text)) {
+      return literal.line
+    }
+    // Only join literal operands adjacent across a real +, ignoring comments and whitespace.
+    if (previous && /^\s*\+\s*$/u.test(code.slice(previous.end, literal.start))) {
+      joined += literal.text
+      if (webBusinessSqlPattern.test(joined)) {
+        return joinedLine
+      }
+    } else {
+      joined = literal.text
+      joinedLine = literal.line
+    }
+    previous = literal
+  }
+  return null
+}
 
 /** Plugin 只能是构建期依赖：从运行目录或 classpath 之外动态发现插件一律不接受。 */
 const dynamicDiscoveryTokens = ['URLClassLoader', 'ServiceLoader']
@@ -148,9 +171,9 @@ export function checkWebArchitecture(context) {
         )
       }
     }
-    const sql = source.match(webBusinessSqlPattern)
-    if (sql) {
-      context.addError(`${relativePath}: contains direct business SQL query: ${sql[0]}`)
+    const sqlLine = webBusinessSqlLine(source, code)
+    if (sqlLine !== null) {
+      context.addError(`${relativePath}:${sqlLine}: contains direct business SQL query`)
     }
   }
 }

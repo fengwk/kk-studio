@@ -1254,7 +1254,7 @@ class ToolProcessorRecoveryTest {
    * UNCONFIRMED； - 新 owner 登记的挂接 TOOL 事实以 STUDIO_EXITED 确认。
    */
   @Test
-  void remoteToolRunningReattachesSuccessfullyAndConfirmsExitFacts() throws Exception {
+  void remoteToolRunningReattachesWithEarlyAndReplayedExitAck() throws Exception {
     ScheduledExecutorService scheduler = ToolProcessorTestSupport.newScheduler();
     schedulers.add(scheduler);
     ToolProcessorTestSupport.Fixture fixture =
@@ -1287,6 +1287,8 @@ class ToolProcessorRecoveryTest {
         ToolProcessorTestSupport.claim(
             fixture.store, fixture.toolInvocationId, fixture.clock.instant());
 
+    fixture.gateway.reattachHook =
+        attach -> attach.remoteExecutions().confirmExit(oldRemoteFact.executionId());
     ToolProcessorTestSupport.FakeRun run =
         fixture.gateway.queueReattachRun(
             progress -> {
@@ -1399,6 +1401,55 @@ class ToolProcessorRecoveryTest {
     assertEquals(ToolInvocationStatus.SUCCEEDED, tool.status());
     assertEquals(1, tool.attempt());
     assertEquals(1, fixture.gateway.reattachCalls);
+  }
+
+  @Test
+  void remoteToolLosingClaimDuringReattachClosesRunWithoutExecuting() throws Exception {
+    ScheduledExecutorService scheduler = ToolProcessorTestSupport.newScheduler();
+    schedulers.add(scheduler);
+    var fixture =
+        new ToolProcessorTestSupport.Fixture(
+            ToolProcessorTestSupport.NO_RETRY,
+            false,
+            0,
+            scheduler,
+            ToolProcessorTestSupport.remoteScenario(ToolSideEffect.READ_ONLY),
+            false);
+    ToolProcessorTestSupport.toRunning(
+        fixture.store, fixture.toolInvocationId, ToolProcessorTestSupport.NOW);
+    var oldToolFact =
+        ToolProcessorTestSupport.registerOldToolExit(
+            fixture.store, fixture.baseline.threadId(), fixture.toolInvocationId, 1, OLD_LEASE);
+    var oldRemoteFact =
+        ToolProcessorTestSupport.registerRemoteExit(
+            fixture.store,
+            fixture.baseline.threadId(),
+            fixture.toolInvocationId,
+            1,
+            OLD_LEASE,
+            oldToolFact.executionId(),
+            ToolProcessorTestSupport.ENV_ID);
+    var recovered =
+        ToolProcessorTestSupport.claim(
+            fixture.store, fixture.toolInvocationId, ToolProcessorTestSupport.NOW);
+    fixture.gateway.reattachHook =
+        attach -> {
+          boolean released = fixture.store.transaction(tx -> tx.work().release(recovered));
+          assertTrue(released);
+          attach.remoteExecutions().confirmExit(oldRemoteFact.executionId());
+        };
+    var run =
+        fixture.gateway.queueReattachRun(progress -> ToolProcessorTestSupport.succeeded("call-1"));
+
+    assertEquals(ProcessResult.LOST_OWNERSHIP, fixture.processor.process(recovered));
+    assertEquals(1, run.closes.get());
+    assertEquals(0, run.executes.get());
+    assertEquals(
+        ToolInvocationStatus.RUNNING,
+        ToolProcessorTestSupport.tool(fixture.store, fixture.toolInvocationId).status());
+    var confirmed =
+        fixture.store.transaction(tx -> tx.exits().find(oldRemoteFact.executionId()).orElseThrow());
+    assertEquals(ExecutionExitState.REMOTE_ACKNOWLEDGED, confirmed.state());
   }
 
   /** 远端工具重新挂接抛 Unavailable 异常时：仅 reschedule TOOL Work，不修改 Tool 状态，不推进 attempt。 */

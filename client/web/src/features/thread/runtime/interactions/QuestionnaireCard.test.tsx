@@ -12,6 +12,7 @@ import { queryKeys } from '@/shared/lib/query-keys'
 import { createUuid } from '@/shared/lib/uuid'
 import type { InteractionDTO, InteractionPageDTO } from '@/shared/api/generated/contracts'
 import { ApplicationEventTestProvider } from '@/test-support/application-event-test-provider'
+import { InteractionCardBody } from './InteractionCardBody'
 import { QuestionnaireCard } from './QuestionnaireCard'
 import { interactionDraftStore } from './interaction-draft-store'
 import { toggleSingleOrMultiOption } from './questionnaire-submission'
@@ -180,6 +181,48 @@ describe('QuestionnaireCard 选项语义与只读状态', () => {
     expect(submit.mock.calls[1][2].requestId).not.toBe(firstId)
     await act(async () => release())
     expect(decline).toBeDisabled()
+  })
+
+  it.each(['reload', 'projection'] as const)('unlocks a Local 409 only after a fresh editable projection (%s)', async (recovery) => {
+    let item: Extract<InteractionDTO, { type: 'LOCAL_QUESTION' }> = {
+      type: 'LOCAL_QUESTION', interactionId, threadId: 'thread-1', rootThreadId: 'thread-1',
+      sessionId: 'session-1', spaceId: 'space-1', controlId: '101', runId: 'run', questionId: 'q',
+      argumentsJson: JSON.stringify({ questions: [{ id: 'choice', question: 'Pick', options: [{ label: 'Yes' }] }] }),
+      answerStatus: 'REJECTED', answerRequestId: 'previous-answer', createdAt: 1,
+    }
+    const listKey = queryKeys.interactions.list('thread-1', null, 50)
+    const read = vi.fn<() => Promise<InteractionPageDTO>>(async () => ({ items: [item], nextCursor: null }))
+    const submit = vi.spyOn(interactionService, 'submitLocalQuestion')
+      .mockRejectedValueOnce(new ApiError('conflict', 409))
+      .mockImplementationOnce(() => new Promise(() => {}))
+    function LocalCard() {
+      const { data } = useQuery({ queryKey: listKey, queryFn: read })
+      return data?.items[0] ? <InteractionCardBody item={data.items[0]} /> : null
+    }
+    render(<LocalCard />, { wrapper })
+    const choice = await screen.findByRole('radio', { name: 'Yes' })
+    fireEvent.click(choice)
+    read.mockRejectedValueOnce(new Error('offline'))
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '提交回答' })) })
+    expect(choice).toBeDisabled()
+
+    if (recovery === 'projection') {
+      item = { ...item, answerStatus: 'PENDING', answerRequestId: 'other-answer' }
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: '重新载入' })) })
+      expect(choice).toBeDisabled()
+      expect(screen.getByRole('status')).toHaveTextContent('回答正在投递')
+      item = { ...item, answerStatus: 'REJECTED' }
+      await act(async () => { queryClient.setQueryData(listKey, { items: [item], nextCursor: null }) })
+    } else {
+      // A reread may confirm the same rejected state that was already displayed before the conflict.
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: '重新载入' })) })
+    }
+    await waitFor(() => expect(choice).toBeEnabled())
+    expect(choice).toBeChecked()
+    fireEvent.click(screen.getByRole('button', { name: '提交回答' }))
+    expect(submit).toHaveBeenCalledTimes(2)
+    expect(submit.mock.calls[1][2].requestId).not.toBe(submit.mock.calls[0][2].requestId)
+    expect(submit.mock.calls[1][2].answer).toEqual(submit.mock.calls[0][2].answer)
   })
 
   it.each(['PENDING', 'ACCEPTED'] as const)('submits Local answers and refreshes the pending list for a %s receipt', async (status) => {

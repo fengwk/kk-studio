@@ -26,25 +26,27 @@ public final class TestImageModelViews {
   public static ProviderImageModelViewService of(StorageBlobContentService contentService) {
     Map<String, ProviderImageModelViewService.ModelView> views = new HashMap<>();
     ProviderImageModelViewService service = mock(ProviderImageModelViewService.class);
-    when(service.resolve(any(), anyString(), anyLong(), any()))
+    when(service.resolveForInline(any(), anyString(), anyLong(), any(), any(), any()))
         .thenAnswer(
             call -> {
               Long blobId = call.getArgument(0);
               ImageInputTier tier = call.getArgument(3);
               if (tier.isOriginal()) {
                 // 原图视图与存储字节完全相同；物化测试可以使用非图片字节验证读取与预算。
-                return new ProviderImageModelViewService.ModelView(
-                    blobId, call.getArgument(1), call.getArgument(2), 1, 1, 1, 1, false);
+                return new ProviderImageModelViewService.ResolvedView(
+                    new ProviderImageModelViewService.ModelView(
+                        blobId, call.getArgument(1), call.getArgument(2), 1, 1, 1, 1, false),
+                    null);
               }
               String key = blobId + "/" + tier.wireName();
               ProviderImageModelViewService.ModelView known = views.get(key);
               if (known != null) {
-                return known;
+                return new ProviderImageModelViewService.ResolvedView(known, null);
               }
               ProviderImageModelViewService.ModelView view =
                   create(contentService, key, blobId, call.getArgument(1), tier);
               views.put(key, view);
-              return view;
+              return new ProviderImageModelViewService.ResolvedView(view, null);
             });
     return service;
   }

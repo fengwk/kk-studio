@@ -149,7 +149,7 @@ final class DaemonProtocolDispatcher {
               executionCallWork =
                   new ExecutionCallWork(envelope.getInvocationId(), envelope.getExecutionCall());
             }
-            case ERROR -> handleError(envelope);
+            case ERROR -> LOG.log(Level.WARNING, "received error envelope from daemon");
             default -> throw new ControlProtocolException(
                 "daemon must not send " + envelope.getMessageType() + " to server");
           }
@@ -322,19 +322,12 @@ final class DaemonProtocolDispatcher {
     }
   }
 
-  private void handleError(Envelope envelope) {
-    LOG.log(
-        Level.WARNING, "received error envelope from daemon: " + envelope.getError().getMessage());
-  }
-
   private void handleProtocolError(RuntimeException error) {
-    String message =
-        error.getMessage() == null ? "invalid daemon protocol message" : error.getMessage();
     Envelope.Builder builder =
         Envelope.newBuilder()
             .setMessageType(MessageType.ERROR)
             .setEnvironmentId(environmentId.value());
-    builder.getErrorBuilder().setMessage(message);
+    builder.getErrorBuilder().setMessage("daemon protocol processing failed");
     boolean flush = false;
     Envelope errorEnvelope = builder.build();
     try {
@@ -348,6 +341,7 @@ final class DaemonProtocolDispatcher {
           notificationFailure);
     }
     session.close(flush);
+    DaemonFailures.log(DaemonConnectionSession.class, "protocol dispatch", error);
   }
 
   private void failCallbackBacklog() {

@@ -25,55 +25,24 @@ export function javaImports(context, directory) {
     .flatMap((filePath) => javaImportsForFile(context, relativeFromRoot(context, filePath)))
 }
 
-/** 用等长空白替换 Java 注释与字面量，保留换行以维持行号。 */
+// 按源码顺序识别非代码 token。仅提取字符串/文本块的原文，不求值 Java 表达式。
+const javaNonCode = /"""[ \t\f]*(?:\r\n|\r|\n)(?<block>(?:\\[\s\S]|[^\\])*?)"""|"(?<string>(?:\\[^\r\n]|[^"\\\r\n])*)"|'(?:\\[^\r\n]|[^'\\\r\n])*'|\/\/[^\r\n]*|\/\*[\s\S]*?\*\//gu
+
+/** 用等长空白替换 Java 注释与字面量，保留换行和偏移。 */
 export function stripJavaCommentsAndLiterals(source) {
-  return source.replace(
-    /"""(?:\\.|[^\\])*?"""|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\/\/[^\n]*|\/\*[\s\S]*?\*\//gsu,
-    (token) => token.replace(/[^\n]/gu, ' '),
-  )
+  return source.replace(javaNonCode, (token) => token.replace(/[^\r\n]/g, ' '))
 }
 
 export function javaStringLiterals(source) {
   const literals = []
-  let index = 0
-  while (index < source.length) {
-    if (source.startsWith('"""', index)) {
-      const end = source.indexOf('"""', index + 3)
-      if (end < 0) {
-        break
-      }
-      let contentStart = index + 3
-      if (source[contentStart] === '\r') {
-        contentStart++
-      }
-      if (source[contentStart] === '\n') {
-        contentStart++
-      }
-      literals.push({
-        text: source.slice(contentStart, end),
-        line: lineNumberAt(source, contentStart),
-        start: index,
-        end: end + 3,
-      })
-      index = end + 3
-    } else if (source[index] === '"') {
-      let cursor = index + 1
-      while (cursor < source.length && source[cursor] !== '"') {
-        if (source[cursor] === '\\') {
-          cursor++
-        }
-        cursor++
-      }
-      literals.push({
-        text: source.slice(index + 1, cursor),
-        line: lineNumberAt(source, index),
-        start: index,
-        end: cursor + 1,
-      })
-      index = cursor + 1
-    } else {
-      index++
+  for (const { 0: token, index: start, groups: { block, string } } of source.matchAll(javaNonCode)) {
+    const text = block ?? string
+    if (text === undefined) {
+      continue
     }
+    const end = start + token.length
+    const contentStart = block === undefined ? start + 1 : end - text.length - 3
+    literals.push({ text, line: lineNumberAt(source, contentStart), start, end })
   }
   return literals
 }

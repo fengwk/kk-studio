@@ -1,6 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.model;
 
-import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.AsyncCache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.github.benmanes.caffeine.cache.Ticker;
 
@@ -12,7 +12,10 @@ import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobContent;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Semaphore;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 /**
@@ -46,9 +49,11 @@ final class ProviderInlineBlobReader {
   /** 单条缓存记录的保守记账开销：record key、String 对象头、base64 编码中间量与哈希表槽位。 */
   private static final long ENTRY_WEIGHT_OVERHEAD_BYTES = 256L;
 
+  static final Semaphore DEFAULT_DOWNLOADS = new Semaphore(Limits.DEFAULT.maxConcurrentDownloads());
+
   private final StorageBlobContentService contentService;
   private final Limits limits;
-  private final Cache<BlobKey, String> cache;
+  private final AsyncCache<BlobKey, ReadResult> cache;
   private final Semaphore downloads;
 
   /** 测试注入入口：limits 与 ticker 决定上限、缓存预算与过期时间，便于确定性验证边界。 */
@@ -59,12 +64,13 @@ final class ProviderInlineBlobReader {
     this.cache =
         Caffeine.newBuilder()
             .maximumWeight(limits.maxCacheWeightBytes())
-            .weigher(
-                (BlobKey key, String value) ->
-                    (int) Math.min(Integer.MAX_VALUE, accountedWeight(value.length())))
+            .weigher((BlobKey key, ReadResult result) -> result.weight())
             .ticker(ticker)
-            .build();
-    this.downloads = new Semaphore(limits.maxConcurrentDownloads());
+            .buildAsync();
+    this.downloads =
+        Limits.DEFAULT.equals(limits)
+            ? DEFAULT_DOWNLOADS
+            : new Semaphore(limits.maxConcurrentDownloads());
   }
 
   /**
@@ -79,9 +85,71 @@ final class ProviderInlineBlobReader {
    */
   String readDataUri(Long blobId, String mediaType, long sizeBytes, long maxDataUriChars) {
     Objects.requireNonNull(blobId, "blobId");
+    long exactChars = requireInlineSize(mediaType, sizeBytes, maxDataUriChars);
+    BlobKey key = new BlobKey(blobId, mediaType, sizeBytes);
+    if (accountedWeight(exactChars) > limits.maxCacheEntryWeightBytes()) {
+      // 大对象不进入缓存，避免单条目挤占缓存预算；仍走同一并发闸门与同一套校验。
+      return load(key);
+    }
+    CompletableFuture<ReadResult> existing = cache.getIfPresent(key);
+    if (existing != null) {
+      return awaitRead(existing);
+    }
+    // 只在 Caffeine 的原子操作中登记 future；获胜调用方在锁外同步读取，取消仍作用于读取线程。
+    CompletableFuture<ReadResult> pending = new CompletableFuture<>();
+    existing = cache.asMap().putIfAbsent(key, pending);
+    if (existing != null) {
+      return awaitRead(existing);
+    }
+    try {
+      String result = load(key);
+      pending.complete(new ReadResult(result, null));
+      return result;
+    } catch (RuntimeException | Error failure) {
+      cache.asMap().remove(key, pending);
+      // 失败只交给本次读者，不保留条目，也不让 Caffeine 把预期取消记录为加载异常。
+      pending.complete(new ReadResult(null, failure));
+      throw failure;
+    }
+  }
+
+  /** 已在下载闸门内取得并核实 Blob 身份的字节，编码后可回填现有的有界缓存。 */
+  String encodeLoadedDataUri(
+      Long blobId, String mediaType, long sizeBytes, long maxDataUriChars, byte[] bytes) {
+    Objects.requireNonNull(blobId, "blobId");
+    long exactChars = requireInlineSize(mediaType, sizeBytes, maxDataUriChars);
+    if (bytes.length != sizeBytes) {
+      throw new IllegalStateException("blob content length mismatch for " + blobId);
+    }
+    String result = encode(mediaType, bytes);
+    if (accountedWeight(exactChars) <= limits.maxCacheEntryWeightBytes()) {
+      // 持有许可时不等待已有的并发加载（加载者可能正等待同一个闸门）。
+      cache
+          .asMap()
+          .putIfAbsent(
+              new BlobKey(blobId, mediaType, sizeBytes),
+              CompletableFuture.completedFuture(new ReadResult(result, null)));
+    }
+    return result;
+  }
+
+  private long requireInlineSize(String mediaType, long sizeBytes, long maxDataUriChars) {
     if (maxDataUriChars <= 0L) {
       throw new IllegalArgumentException("maxDataUriChars must be positive");
     }
+    long exactChars = inlineChars(mediaType, sizeBytes);
+    if (exactChars > maxDataUriChars) {
+      throw new IllegalArgumentException(
+          "inline data URI requires "
+              + exactChars
+              + " characters but only "
+              + maxDataUriChars
+              + " are allowed");
+    }
+    return exactChars;
+  }
+
+  long inlineChars(String mediaType, long sizeBytes) {
     String safeMediaType = requireSafeMediaType(mediaType);
     if (sizeBytes < 0L || sizeBytes > limits.maxBlobBytes()) {
       throw new IllegalArgumentException(
@@ -91,56 +159,74 @@ final class ProviderInlineBlobReader {
               + limits.maxBlobBytes()
               + " bytes");
     }
-    // 字符数是声明的确定函数：读取前就能给出精确的预算错误。
-    long exactChars = estimatedDataUriChars(safeMediaType, sizeBytes);
-    if (exactChars > maxDataUriChars) {
-      throw new IllegalArgumentException(
-          "inline data URI requires "
-              + exactChars
-              + " characters but only "
-              + maxDataUriChars
-              + " are allowed");
-    }
-    BlobKey key = new BlobKey(blobId, safeMediaType, sizeBytes);
-    if (accountedWeight(exactChars) > limits.maxCacheEntryWeightBytes()) {
-      // 大对象不进入缓存，避免单条目挤占缓存预算；仍走同一并发闸门与同一套校验。
-      return load(key);
-    }
-    // cache.get 让并发 miss 与重复引用合并为一次读取；loader 失败时 Caffeine 不写入任何条目。
-    return cache.get(key, this::load);
-  }
-
-  /** 当前生效的读取上限；物化器在读取前据此给出显式的大小错误。 */
-  Limits limits() {
-    return limits;
+    return estimatedDataUriChars(safeMediaType, sizeBytes);
   }
 
   /** 测试观测点：立即执行 Caffeine 的挂起维护，让权重淘汰结果可观测。 */
   void cleanUp() {
-    cache.cleanUp();
+    cache.synchronous().cleanUp();
   }
 
   private String load(BlobKey key) {
-    acquireDownloadPermit();
+    return withDownloadPermit(
+        downloads,
+        () -> {
+          StorageBlobContent content =
+              contentService.readBlobContent(
+                  key.blobId(), limits.maxBlobBytes(), ReadDeadline.after(Duration.ofSeconds(30)));
+          return encode(key.mediaType(), requireAuthoritativeBytes(key, content));
+        });
+  }
+
+  private static String encode(String mediaType, byte[] bytes) {
+    return DATA_URI_PREFIX
+        + mediaType
+        + DATA_URI_SUFFIX
+        + Base64.getEncoder().encodeToString(bytes);
+  }
+
+  static <T> T withDownloadPermit(Semaphore downloads, Supplier<T> read) {
     try {
-      StorageBlobContent content =
-          contentService.readBlobContent(
-              key.blobId(), limits.maxBlobBytes(), ReadDeadline.after(Duration.ofSeconds(30)));
-      return DATA_URI_PREFIX
-          + key.mediaType()
-          + DATA_URI_SUFFIX
-          + Base64.getEncoder().encodeToString(requireAuthoritativeBytes(key, content));
+      downloads.acquire();
+    } catch (InterruptedException error) {
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException(
+          "interrupted while waiting for an inline blob read permit", error);
+    }
+    try {
+      return read.get();
     } finally {
       downloads.release();
     }
   }
 
-  private void acquireDownloadPermit() {
+  private static String awaitRead(CompletableFuture<ReadResult> pending) {
     try {
-      downloads.acquire();
+      return pending.get().dataUriOrThrow();
     } catch (InterruptedException error) {
       Thread.currentThread().interrupt();
-      throw new IllegalStateException("interrupted while waiting for an inline blob read permit");
+      throw new IllegalStateException(
+          "interrupted while waiting for an in-flight blob read", error);
+    } catch (ExecutionException error) {
+      throw new IllegalStateException("inline blob read failed", error.getCause());
+    }
+  }
+
+  private record ReadResult(String dataUri, Throwable failure) {
+    int weight() {
+      return dataUri == null
+          ? 0
+          : (int) Math.min(Integer.MAX_VALUE, accountedWeight(dataUri.length()));
+    }
+
+    String dataUriOrThrow() {
+      if (failure instanceof RuntimeException error) {
+        throw error;
+      }
+      if (failure instanceof Error error) {
+        throw error;
+      }
+      return dataUri;
     }
   }
 

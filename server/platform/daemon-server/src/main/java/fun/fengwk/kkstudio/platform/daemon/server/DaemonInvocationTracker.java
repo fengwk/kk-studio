@@ -1,6 +1,9 @@
 package fun.fengwk.kkstudio.platform.daemon.server;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityClaimListener;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityIds;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityUnavailableException;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -39,32 +42,46 @@ final class DaemonInvocationTracker {
     }
   }
 
-  /**
-   * 挂接在途能力调用：已有在途登记或正在交付退出确认的 tombstone 会抛 {@link IllegalArgumentException}；其它 tombstone 可由新登记替换。
-   */
+  /** Only a fresh ShellJob claim may replace a relinquished listener, even during exit delivery. */
   void registerAttach(ActiveInvocation active) {
     synchronized (lock) {
-      LinkedHashMap<String, ActiveInvocation> invocations =
-          invocationsByEnvironment.computeIfAbsent(
-              active.environmentId, ignored -> new LinkedHashMap<>());
-      if (invocations.containsKey(active.invocationId)) {
+      ActiveInvocation previous =
+          registeredInvocationLocked(active.environmentId, active.invocationId);
+      ExitConfirmation retained =
+          previous == null
+              ? tombstoneLocked(active.environmentId, active.invocationId)
+              : previous.exitConfirmation;
+      if (active.listener instanceof EnvironmentCapabilityClaimListener next) {
+        if (next.claimReleased()
+            || (retained != null && !canReplaceClaim(active, retained, next))) {
+          throw new EnvironmentCapabilityUnavailableException(
+              "cannot reattach shell job " + active.invocationId);
+        }
+      } else if (previous != null || (retained != null && retained.claimed)) {
         throw new IllegalArgumentException(
-            "invocationId is already active for environment "
+            "invocationId is already active or confirming exit for environment "
                 + active.environmentId
                 + ": "
                 + active.invocationId);
       }
-      ExitConfirmation tombstone = tombstoneLocked(active.environmentId, active.invocationId);
-      if (tombstone != null && tombstone.claimed) {
-        throw new IllegalArgumentException(
-            "invocationId exit confirmation is being delivered for environment "
-                + active.environmentId
-                + ": "
-                + active.invocationId);
+      if (previous != null) {
+        previous.markTerminal();
       }
       removeTombstoneLocked(active.environmentId, active.invocationId);
-      invocations.put(active.invocationId, active);
+      invocationsByEnvironment
+          .computeIfAbsent(active.environmentId, ignored -> new LinkedHashMap<>())
+          .put(active.invocationId, active);
     }
+  }
+
+  private static boolean canReplaceClaim(
+      ActiveInvocation active, ExitConfirmation retained, EnvironmentCapabilityClaimListener next) {
+    return active.capability.equals(EnvironmentCapabilityIds.PROCESS_EXEC.value())
+        && active.capability.equals(retained.capability)
+        && active.daemonInstanceId.equals(retained.daemonInstanceId)
+        && retained.listener instanceof EnvironmentCapabilityClaimListener old
+        && !next.claimToken().equals(old.claimToken())
+        && old.claimReleased();
   }
 
   private ExitConfirmation tombstoneLocked(EnvironmentId environmentId, String invocationId) {
@@ -86,7 +103,7 @@ final class DaemonInvocationTracker {
     synchronized (lock) {
       LinkedHashMap<String, ActiveInvocation> invocations =
           invocationsByEnvironment.get(active.environmentId);
-      if (invocations == null || invocations.remove(active.invocationId) == null) {
+      if (invocations == null || !invocations.remove(active.invocationId, active)) {
         return false;
       }
       if (invocations.isEmpty()) {
@@ -105,9 +122,10 @@ final class DaemonInvocationTracker {
    */
   boolean retire(ActiveInvocation active) {
     synchronized (lock) {
-      if (takeRegisteredLocked(active.environmentId, active.invocationId) == null) {
+      if (registeredInvocationLocked(active.environmentId, active.invocationId) != active) {
         return false;
       }
+      takeRegisteredLocked(active.environmentId, active.invocationId);
       addTombstoneLocked(active);
       return true;
     }

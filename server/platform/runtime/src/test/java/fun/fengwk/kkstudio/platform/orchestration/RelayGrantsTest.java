@@ -16,6 +16,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import com.google.protobuf.ByteString;
@@ -34,6 +35,7 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService.GrantEligibility;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
+import fun.fengwk.kkstudio.platform.cluster.DaemonGrantRpc;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvOperationKey;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecStreamGrant;
@@ -58,6 +60,7 @@ import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
 
+import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -266,6 +269,54 @@ class RelayGrantsTest {
         .endExecutionOwner(
             eq(EnvironmentId.of(TARGET_ENV)), eq(INSTANCE.toString()), owner.capture());
     assertEquals(RelayGrants.executionHolder(EXECUTION), owner.getValue().holderId());
+  }
+
+  @Test
+  void endedExecutionStopsRetryingAnUnavailableOwnerAfterItsDaemonLeaseIsGone() throws IOException {
+    var fixture = registryFixture();
+    var lookup = mock(ExecutionLookup.class);
+    when(lookup.find(EXECUTION)).thenReturn(Optional.of(execution()));
+    var ledger = mock(PostgresqlEnvOperationLedger.class);
+    when(ledger.authorized(OPERATION))
+        .thenReturn(Optional.of(registered(EnvOperationKey.Kind.EXEC)));
+    var routes = mock(EnvironmentOwnerRoutes.class);
+    var environment = EnvironmentId.of(TARGET_ENV);
+    UUID originalOwner = UUID.randomUUID();
+    when(routes.route(environment))
+        .thenReturn(Optional.of(ClusterOwnerRoute.remote(originalOwner)));
+    when(routes.hasLiveLease(environment, originalOwner, INSTANCE)).thenReturn(true, false);
+    var rpc = mock(NodeRpc.class);
+    when(rpc.call(eq(originalOwner), eq(DaemonGrantRpc.UPSERT), any(), any()))
+        .thenReturn(new DaemonGrantRpc.Ack(true));
+    when(rpc.call(eq(originalOwner), eq(DaemonGrantRpc.END_EXECUTION), any(), any()))
+        .thenThrow(new IOException("owner unavailable"));
+    var grants =
+        new RelayGrants(
+            jdbcFor(daemon(SOURCE_ENV, GENERATION), daemon(TARGET_ENV, GENERATION)),
+            lookup,
+            ledger,
+            fixture.provider,
+            SystemSettingsTestFixture.snapshot(SystemSettingsTestFixture.DEFAULT),
+            routes,
+            rpc,
+            fixture.environmentRegistry,
+            mock(EnvironmentRepository.class),
+            fixture.notifications,
+            new BrowserGrants(fixture.accounts, fixture.provider),
+            fixture.accounts,
+            Executors.newSingleThreadScheduledExecutor(),
+            Duration.ofDays(1));
+    try (grants) {
+      assertNotNull(grants.issueExec(EXECUTION, TARGET_ENV, OPERATION, "/work"));
+      when(lookup.find(EXECUTION)).thenReturn(Optional.empty());
+      grants.reconcileGrants(); // RPC unavailable, but the original connection can still recover.
+      grants.reconcileGrants(); // No remaining lease for the original owner and Daemon.
+      grants.reconcileGrants(); // Neither the ended execution nor the old RPC is revisited.
+    }
+    verify(lookup, times(4)).find(EXECUTION);
+    verify(rpc).call(eq(originalOwner), eq(DaemonGrantRpc.UPSERT), any(), any());
+    verify(rpc, times(2)).call(eq(originalOwner), eq(DaemonGrantRpc.END_EXECUTION), any(), any());
+    verifyNoMoreInteractions(rpc);
   }
 
   @Test

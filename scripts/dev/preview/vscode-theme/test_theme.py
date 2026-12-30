@@ -215,8 +215,7 @@ class ThemeCompilerAndCheckTests(unittest.TestCase):
         self.assertNotIn("contrastActiveBorder", colors)
 
     def test_live_vscode_registry_checks_version_and_rejects_unknown_id(self) -> None:
-        # Test intent: live registry extractor rejects unsupported VS Code versions loudly and,
-        # when local VS Code 1.148.0 is present, verifies native keys without missing or swallowing errors.
+        # Exercise the live extractor deterministically without depending on an installed editor.
         with tempfile.TemporaryDirectory(prefix="kk-vscode-unsupported-") as tmp:
             fake_app = Path(tmp)
             (fake_app / "package.json").write_text(
@@ -226,12 +225,27 @@ class ThemeCompilerAndCheckTests(unittest.TestCase):
                 check.extract_live_vscode_color_ids(fake_app)
             self.assertIn("1.148.0", str(ctx.exception))
 
-        if check.DEFAULT_VSCODE_APP.is_dir():
-            ids = check.extract_live_vscode_color_ids(check.DEFAULT_VSCODE_APP)
+            (fake_app / "package.json").write_text('{"version":"1.151.1"}', encoding="utf-8")
+            bundle = fake_app / "out/vs/workbench/workbench.desktop.main.js"
+            bundle.parent.mkdir(parents=True)
+            helper = 'function c$(k,v){return reg.registerColor(k,v)}'
+            bundle.write_text(helper + helper, encoding="utf-8")
+            with self.assertRaisesRegex(AssertionError, "Expected one registerColor"):
+                check.extract_live_vscode_color_ids(fake_app)
+            bundle.write_text(helper + 'c$("editor.background");other("kkStudio.nonExistentKey")', encoding="utf-8")
+            version, ids = check.extract_live_vscode_color_ids(fake_app)
+            self.assertEqual(version, "1.151.1")
             self.assertIn("editor.background", ids)
             self.assertNotIn("kkStudio.nonExistentKey", ids)
-            live_summary = check.run_checks(vscode_app=check.DEFAULT_VSCODE_APP)
+            with self.assertRaisesRegex(AssertionError, "Unknown VS Code color IDs"):
+                check.run_checks(vscode_app=fake_app)
+
+            snapshot = theme_root_dir() / "vendor/theme-defaults/vscode-color-ids.json"
+            names = json.loads(snapshot.read_text(encoding="utf-8"))["colorIds"]
+            bundle.write_text(helper + ''.join(f'c$({json.dumps(name)});' for name in names), encoding="utf-8")
+            live_summary = check.run_checks(vscode_app=fake_app)
             self.assertTrue(live_summary["liveVscodeRegistryChecked"])
+            self.assertIn(version, live_summary["registrySource"])
 
 
 if __name__ == "__main__":

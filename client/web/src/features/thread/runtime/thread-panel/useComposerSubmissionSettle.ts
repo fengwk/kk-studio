@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   partsKey,
   type ComposerPart,
@@ -22,11 +22,8 @@ export interface SubmissionSettleOptions {
 }
 
 export interface SubmissionSettle {
-  /**
-   * 记录本地草稿快照并进入提交周期；同时释放上一轮已 settle 的 detached 残留
-   * （它们的消息已确定不再回滚）。
-   */
-  commit: (localDraft: ComposerPart[]) => void
+  /** 仅当没有在途提交时记录本地草稿，并允许调用方发出请求。 */
+  commit: (localDraft: ComposerPart[]) => boolean
 }
 
 /** 提交快照引用的上传条目 localId 集合（本地草稿直接按 localId 匹配）。 */
@@ -63,12 +60,12 @@ export function useComposerSubmissionSettle({
   releaseUpload,
 }: SubmissionSettleOptions): SubmissionSettle {
   // 提交时的本地草稿快照（客户端 localId parts，trim 后）：发送失败恢复（相同
-  // partsKey）时重新挂载上传条目；其余任何 parts 变化都视为上一轮提交已 settle
-  // （条目隐藏，等待结果）。与提交 payload（附带 tempReceiptId）分开保存——恢复
+  // partsKey）时重新挂载上传条目；草稿被清空或编辑时隐藏已移出的提交附件，等待结果。
+  // 与提交 payload（附带 tempReceiptId）分开保存——恢复
   // 比对只可能命中本地草稿。
   const submittedDraftRef = useRef<ComposerPart[] | null>(null)
   const settleTransitionRef = useRef(false)
-  const submittingRef = useRef(false)
+  const [submissionVersion, setSubmissionVersion] = useState(0)
   const partsRef = useRef(parts)
   const uploadsRef = useRef(uploads)
   const markDetachedRef = useRef(markDetached)
@@ -116,35 +113,31 @@ export function useComposerSubmissionSettle({
     }
   }, [parts])
 
-  // pending true -> false：上一轮提交结果确定；draft 未恢复 => 发送成功，释放挂起条目。
+  // 等这一轮不再在途再释放被移出的附件；调用方没有进入 pending（例如拒绝提交）
+  // 时，也要在提交后的渲染结束该轮，不能让同步重入保护锁死后续发送。
   useEffect(() => {
-    if (!submittingRef.current || pending) {
+    const submitted = submittedDraftRef.current
+    if (pending || submitted == null) {
       return
     }
-    submittingRef.current = false
-    const submitted = submittedDraftRef.current
     submittedDraftRef.current = null
     settleTransitionRef.current = false
-    if (submitted != null) {
-      // 接纳与清空可能在同一帧，不能依赖 detached 已渲染。
-      for (const upload of uploadsRef.current) {
-        if (uploadOccurrence(upload, submitted) > 0 && uploadOccurrence(upload, partsRef.current) === 0) {
-          releaseUploadRef.current(upload.localId)
-        }
-      }
-    }
-  }, [pending])
-
-  const commit = useCallback((localDraft: ComposerPart[]) => {
-    // 上一轮已 settle 的 detached 残留在此释放（它们的消息已确定不再回滚）。
+    // 接纳与清空可能在同一帧，不能依赖 detached 已渲染。
     for (const upload of uploadsRef.current) {
-      if (upload.detached) {
+      if (uploadOccurrence(upload, submitted) > 0 && uploadOccurrence(upload, partsRef.current) === 0) {
         releaseUploadRef.current(upload.localId)
       }
     }
-    submittingRef.current = true
+  }, [pending, submissionVersion])
+
+  const commit = useCallback((localDraft: ComposerPart[]) => {
+    if (pending || submittedDraftRef.current != null) {
+      return false
+    }
     submittedDraftRef.current = localDraft
-  }, [])
+    setSubmissionVersion((version) => version + 1)
+    return true
+  }, [pending])
 
   return { commit }
 }

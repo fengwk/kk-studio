@@ -4,6 +4,7 @@ import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityCancelledException;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityClaimListener;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityFailedException;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityResult;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilitySendUncertainException;
@@ -173,6 +174,13 @@ final class DaemonInvocationCallbacks {
       deferred.add(
           () -> {
             try {
+              if (claimed.listener instanceof EnvironmentCapabilityClaimListener listener
+                  && !listener.readyToConfirmExit()) {
+                // RECOVER replays the terminal frame and exit proof together to the next claim.
+                invocationTracker.completeExitConfirmation(
+                    environmentId, invocationId, claimed, false);
+                return;
+              }
               claimed.listener.onExitConfirmed();
             } catch (RuntimeException failure) {
               invocationTracker.completeExitConfirmation(

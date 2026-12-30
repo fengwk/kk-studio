@@ -796,7 +796,7 @@ LIB="$ROOT/lib"
 PREVIOUS="$WORK/previous-lib"
 STATE_BACKUP="$WORK/rollback-state"
 LOCK_PID=
-LOCK_FIFO=
+LOCK_DIR=
 LOCK_FD=false
 
 private_dir() {
@@ -935,72 +935,72 @@ publish_terminal_from_result() {
   write_terminal_last_operation "$online"
 }
 watch_terminal() {
-  local lock=$1 attempts online=false
+  local expected_id=$opid expected_start=$started attempts online lock_status status=0
   for ((attempts = 0; attempts <= 120; attempts++)); do
+    # Observe without install.lock. Only terminal publication needs to exclude install/update/uninstall.
     if ! result_is_pending; then
-      publish_terminal_from_result || true
-      rm -rf "$lock"
-      return 0
+      online=
+    elif live_marker_ready; then
+      online=true
+    elif (( attempts == 120 )); then
+      online=false
+    else
+      sleep 1
+      continue
     fi
-    if live_marker_ready; then online=true; break; fi
+    lock_status=0
+    acquire_lock || lock_status=$?
+    case "$lock_status" in
+      0)
+        # .work may have been replaced while observing; never publish for a superseded transaction.
+        if read_transaction && [ "$phase" = rolled-back ] && [ "$opid" = "$expected_id" ] && [ "$started" = "$expected_start" ]; then
+          if ! result_is_pending; then
+            publish_terminal_from_result || status=1
+          elif [ -n "$online" ]; then
+            { write_result "$online" && write_terminal_last_operation "$online"; } || status=1
+          fi
+        fi
+        release_lock || status=1
+        return "$status"
+        ;;
+      75) ;; # Recheck within the existing observation window if another operation holds the lock.
+      *) return 1 ;;
+    esac
     if (( attempts < 120 )); then sleep 1; fi
   done
-  if ! result_is_pending; then
-    publish_terminal_from_result || true
-    rm -rf "$lock"
-    return 0
-  fi
-  write_result "$online" || return 1
-  write_terminal_last_operation "$online"
-  rm -rf "$lock"
 }
 start_terminal_watcher() {
-  local lock="$WORK/.managed-terminal-watcher" current_boot lock_pid lock_boot watcher_pid
-  result_is_pending || { publish_terminal_from_result || true; return 0; }
-  current_boot=$(boot_id) || return 1
-  if [ -d "$lock" ]; then
-    if [ -f "$lock/owner" ] && IFS=' ' read -r lock_pid lock_boot <"$lock/owner" &&
-      [ "$lock_boot" = "$current_boot" ] && [[ $lock_pid =~ ^[0-9]+$ ]] && kill -0 "$lock_pid" 2>/dev/null; then
-      return 0
-    fi
-    rm -rf "$lock"
-  fi
-  mkdir -m 0700 "$lock" || return 0
-  printf '%s %s\n' "$$" "$current_boot" >"$lock/owner"
-  watch_terminal "$lock" >/dev/null 2>&1 &
-  watcher_pid=$!
-  printf '%s %s\n' "$watcher_pid" "$current_boot" >"$lock/.owner.tmp"
-  mv -f "$lock/.owner.tmp" "$lock/owner"
+  # No shared watcher state: publication is idempotent under install.lock even on repeated starts.
+  watch_terminal >/dev/null 2>&1 </dev/null &
 }
 acquire_lock() {
-  local helper="$LIB/kk-cli" attempt code=0 ready="$WORK/.recovery-ready.$$"
+  local helper="$LIB/kk-cli" attempt code=0 fifo ready
   [ -x "$helper" ] || helper="$PREVIOUS/kk-cli"
   [ -x "$helper" ] || return 1
-  LOCK_FIFO="$WORK/.recovery-lock.$$"
-  mkfifo -m 0600 "$LOCK_FIFO"
-  "$helper" install-lock hold "${ROOT%/*}" <"$LOCK_FIFO" >"$ready" 2>/dev/null &
+  # Updaters and uninstallers can remove .work before this helper has acquired install.lock.
+  LOCK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/kk-studio-recovery.XXXXXXXX") || return 1
+  fifo="$LOCK_DIR/stdin"
+  ready="$LOCK_DIR/ready"
+  mkfifo -m 0600 "$fifo" || { release_lock; return 1; }
+  "$helper" install-lock hold "${ROOT%/*}" <"$fifo" >"$ready" 2>/dev/null &
   LOCK_PID=$!
-  exec 9>"$LOCK_FIFO"
+  exec 9>"$fifo"
   LOCK_FD=true
   for ((attempt = 0; attempt < 100; attempt++)); do
     if grep -qx locked "$ready" 2>/dev/null; then
-      rm -f "$ready" "$LOCK_FIFO"
-      LOCK_FIFO=
+      rm -rf "$LOCK_DIR" || { release_lock; return 1; }
+      LOCK_DIR=
       return 0
     fi
     if ! kill -0 "$LOCK_PID" 2>/dev/null; then
       wait "$LOCK_PID" || code=$?
       LOCK_PID=
       release_lock
-      rm -f "$ready" "$LOCK_FIFO"
       case "$code" in 75) return 75 ;; *) return 1 ;; esac
     fi
     sleep 0.1
   done
-  if [ "$LOCK_FD" = true ]; then exec 9>&-; LOCK_FD=false; fi
-  if [ -n "$LOCK_PID" ]; then wait "$LOCK_PID" || true; LOCK_PID=; fi
-  [ -z "$LOCK_FIFO" ] || rm -f "$LOCK_FIFO"
-  rm -f "$ready"
+  release_lock
   return 1
 }
 release_lock() {
@@ -1013,7 +1013,10 @@ release_lock() {
     wait "$LOCK_PID" || code=$?
     LOCK_PID=
   fi
-  [ -z "$LOCK_FIFO" ] || rm -f "$LOCK_FIFO"
+  if [ -n "$LOCK_DIR" ]; then
+    rm -rf "$LOCK_DIR" || code=1
+    LOCK_DIR=
+  fi
   return "$code"
 }
 restore_state() {

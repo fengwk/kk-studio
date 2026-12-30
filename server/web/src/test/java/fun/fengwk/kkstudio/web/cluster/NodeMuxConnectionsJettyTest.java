@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web.cluster;
 
+import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -11,8 +12,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.util.ReflectionTestUtils.getField;
 
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.ServletException;
@@ -39,6 +42,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.web.filter.ForwardedHeaderFilter;
 import tools.jackson.databind.json.JsonMapper;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.realtime.RealtimePayloadUnavailableException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilitySendUncertainException;
@@ -79,7 +83,11 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewSummary;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonGrantRegistry;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
+import fun.fengwk.kkstudio.platform.environment.cluster.EnvironmentNodeRpcAssertions;
+import fun.fengwk.kkstudio.platform.environment.cluster.EnvironmentRuntimeRoutingService;
+import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentUpdateStartDTO;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
+import fun.fengwk.kkstudio.platform.environment.update.EnvironmentUpdateService;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.realtime.ClusterRealtimePayloadClient;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimePayloadBuffer;
@@ -133,6 +141,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.ReentrantLock;
 
 class NodeMuxConnectionsJettyTest {
   private static final String SECRET = "cluster-mux-test-secret-0123456789";
@@ -342,8 +351,32 @@ class NodeMuxConnectionsJettyTest {
   @Test
   @Timeout(35)
   void relayUsesAuthenticatedWssAndOpensOnlyTheLocalCurrentTarget() throws Exception {
-    NodeRelayWssAssertions.exchange(a.connections, b.connections, ClusterOwnerRoute.remote(NODE_B));
-    assertTrue(b.servlet.upgrades.get() > 0);
+    b.connections.register("rpc", NodeMuxConnectionsJettyTest::echo);
+    // Keep the carrier open while checking both counters: one idle peer could otherwise close it
+    // and hide a leaked relay lease on the other peer.
+    try (var held = a.connections.open(NODE_B, "rpc", 1, new byte[0], OPEN_TIMEOUT)) {
+      held.mux().awaitAcknowledgment();
+      NodeRelayWssAssertions.exchange(
+          a.connections, b.connections, ClusterOwnerRoute.remote(NODE_B));
+      await()
+          .atMost(Duration.ofSeconds(5))
+          .untilAsserted(
+              () -> {
+                assertEquals(
+                    1, retainedStreams(a.connections, NODE_B), "only the probe at the origin");
+                assertEquals(
+                    1, retainedStreams(b.connections, NODE_A), "only the probe at the owner");
+              });
+      assertExchange(held, "release", "reply:release");
+    }
+    await()
+        .atMost(Duration.ofSeconds(5))
+        .untilAsserted(
+            () -> {
+              assertNull(retainedStreams(a.connections, NODE_B));
+              assertNull(retainedStreams(b.connections, NODE_A));
+            });
+    assertEquals(1, b.servlet.upgrades.get());
     assertEquals(b.servlet.requests.get(), b.servlet.secureRequests.get());
   }
 
@@ -761,6 +794,52 @@ class NodeMuxConnectionsJettyTest {
     assertEquals(1, b.servlet.upgrades.get(), "deadline reset must leave the carrier reusable");
   }
 
+  @Test
+  @Timeout(25)
+  void remoteManagedUpdateCanOutliveCallerDeadlineWithoutReplayOrFallback() throws Exception {
+    var environment = EnvironmentId.of(1L);
+    var callerRoutes = mock(EnvironmentOwnerRoutes.class);
+    var ownerRoutes = mock(EnvironmentOwnerRoutes.class);
+    var localUpdates = mock(EnvironmentUpdateService.class);
+    var ownerUpdates = mock(EnvironmentUpdateService.class);
+    when(callerRoutes.route(environment)).thenReturn(Optional.of(ClusterOwnerRoute.remote(NODE_B)));
+    when(ownerRoutes.route(environment)).thenReturn(Optional.of(ClusterOwnerRoute.local(NODE_B)));
+    var probing = new CountDownLatch(1);
+    var releaseProbe = new CountDownLatch(1);
+    var probeReturned = new CountDownLatch(1);
+    when(ownerUpdates.startUpdate(environment))
+        .thenAnswer(
+            invocation -> {
+              // Stand in for a slow release probe; no GitHub or Daemon traffic.
+              probing.countDown();
+              assertTrue(releaseProbe.await(15, TimeUnit.SECONDS));
+              probeReturned.countDown();
+              return new EnvironmentUpdateStartDTO();
+            });
+
+    try (var client = new NodeRpc(a.connections, JsonMapper.builder().build());
+        var owner = new NodeRpc(b.connections, JsonMapper.builder().build());
+        var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+      EnvironmentNodeRpcAssertions.registerRuntimeHandlers(owner, ownerRoutes, ownerUpdates);
+      var routing = new EnvironmentRuntimeRoutingService(localUpdates, callerRoutes, client);
+      try {
+        var result = executor.submit(() -> routing.startUpdate(environment));
+        assertTrue(probing.await(5, TimeUnit.SECONDS));
+        var failure = assertThrows(ExecutionException.class, () -> result.get(8, TimeUnit.SECONDS));
+        var unavailable = assertInstanceOf(DomainException.class, failure.getCause());
+        assertEquals("ENVIRONMENT_UNAVAILABLE", unavailable.reason());
+        assertTrue(assertInstanceOf(NodeRpc.Unavailable.class, unavailable.getCause()).admitted());
+        assertEquals(
+            1, probeReturned.getCount(), "the caller timed out while the owner was probing");
+      } finally {
+        releaseProbe.countDown();
+      }
+      assertTrue(probeReturned.await(5, TimeUnit.SECONDS), "the owner can continue after timeout");
+      verify(ownerUpdates).startUpdate(environment);
+      verifyNoInteractions(localUpdates);
+    }
+  }
+
   private void assertMalformedRpcRequest(byte[] packet) throws Exception {
     try (var stream =
         a.connections.open(
@@ -774,6 +853,17 @@ class NodeMuxConnectionsJettyTest {
             stream.mux().output().close();
             stream.mux().input().read();
           });
+    }
+  }
+
+  private static Integer retainedStreams(NodeMuxConnections connections, UUID peer) {
+    var lock = (ReentrantLock) getField(connections, "lock");
+    lock.lock();
+    try {
+      var pair = ((Map<?, ?>) getField(connections, "pairs")).get(peer);
+      return pair == null ? null : (Integer) getField(pair, "streams");
+    } finally {
+      lock.unlock();
     }
   }
 

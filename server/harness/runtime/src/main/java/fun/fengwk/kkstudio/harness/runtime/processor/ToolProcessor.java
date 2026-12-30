@@ -514,7 +514,7 @@ public final class ToolProcessor implements AutoCloseable {
                   reattach.remoteFact().executionId(),
                   reattach.remoteFact().capability(),
                   config.reattachWindow(),
-                  execution.remoteExecutions()));
+                  execution.reattachRemoteExecutions(reattach.remoteFact())));
     } catch (EnvironmentCapabilityUnavailableException unavailable) {
       log.warn(
           "tool reattach unavailable for invocation {}: {}",

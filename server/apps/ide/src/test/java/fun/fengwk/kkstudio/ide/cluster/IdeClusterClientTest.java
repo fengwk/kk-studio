@@ -6,7 +6,6 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
@@ -57,19 +56,23 @@ class IdeClusterClientTest {
     verify(rpc).call(OWNER.nodeInstanceId(), IdeNodeRpc.CLOSE_VIEW, request, TIMEOUT);
   }
 
-  @Test
-  void remoteCloseKeepsTheOwnerHiddenResourceReason() throws Exception {
+  @ParameterizedTest
+  @CsvSource({
+    "NOT_FOUND, RESOURCE_NOT_FOUND, Resource not found",
+    "VALIDATION, IDE_CLOSE_CANCELLED, Close cancelled by user"
+  })
+  void remoteCloseKeepsTheOwnerHiddenResourceAndCancellationErrors(
+      DomainErrorCode code, String reason, String message) throws Exception {
     var close = new EnvironmentIdeCloseViewDTO();
     var request = new IdeNodeRpc.CloseView(ENV.value(), VIEW, close, PRINCIPAL);
     when(rpc.call(OWNER.nodeInstanceId(), IdeNodeRpc.CLOSE_VIEW, request, TIMEOUT))
-        .thenThrow(
-            new NodeRpc.Failure("domain:NOT_FOUND:RESOURCE_NOT_FOUND:", "Resource not found"));
+        .thenThrow(new NodeRpc.Failure("domain:" + code.name() + ":" + reason + ":", message));
 
     var failure =
         assertThrows(
             DomainException.class, () -> client.closeView(ENV, OWNER, VIEW, close, PRINCIPAL));
 
-    assertEquals(DomainErrorCode.NOT_FOUND, failure.code());
-    assertEquals("RESOURCE_NOT_FOUND", failure.reason());
+    assertEquals(code, failure.code());
+    assertEquals(reason, failure.reason());
   }
 }

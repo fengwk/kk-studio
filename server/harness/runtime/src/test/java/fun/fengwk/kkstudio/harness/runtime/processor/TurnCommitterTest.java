@@ -1,25 +1,36 @@
 package fun.fengwk.kkstudio.harness.runtime.processor;
 
 import static fun.fengwk.kkstudio.harness.runtime.processor.TurnPlanTestSupport.NOW;
+import static fun.fengwk.kkstudio.harness.runtime.processor.TurnPlanTestSupport.command;
 import static fun.fengwk.kkstudio.harness.runtime.processor.TurnPlanTestSupport.path;
 import static fun.fengwk.kkstudio.harness.runtime.processor.TurnPlanTestSupport.seedBaseline;
+import static fun.fengwk.kkstudio.harness.runtime.processor.TurnPlanTestSupport.seedCommand;
+import static fun.fengwk.kkstudio.harness.runtime.processor.TurnPlanTestSupport.userMessage;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.key;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
+import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
+import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.NativeLaunchPayload;
 import fun.fengwk.kkstudio.harness.api.history.NativeTerminalPayload;
 import fun.fengwk.kkstudio.harness.api.history.NativeTerminalStatus;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
@@ -101,6 +112,84 @@ class TurnCommitterTest {
     assertEquals(List.of(), launch.input());
     assertEquals(NativeTerminalStatus.FAILED, terminal.status());
     assertEquals("NO_INPUT", terminal.error().code());
+  }
+
+  @Test
+  void deferredLocalInputPreservesOpenTurnNormalization() {
+    InMemoryHarnessStore store = new InMemoryHarnessStore();
+    var baseline = seedBaseline(store);
+    Long threadId = baseline.threadId();
+    var previous = continuationPlan(store, threadId, new AtomicLong(100));
+    var target = new WorkTarget(WorkTargetType.THREAD, threadId);
+    store.transaction(
+        tx -> {
+          ThreadState thread = tx.threads().lock(threadId).orElseThrow();
+          previous.candidateEntries().forEach(tx.entries()::insert);
+          tx.threads()
+              .update(
+                  thread.advanceHeadAndInputThroughSequence(
+                      previous.candidateHeadEntryId(), 0L, NOW));
+          tx.work().request(target);
+          return null;
+        });
+
+    var settings = new BranchSettings(id(901), new ExecutionSelection("local", "{}"));
+    var identity =
+        new TurnIdentity(
+            id(94),
+            id(95),
+            id(999),
+            new TurnIdentity.AgentRef(settings.agentId(), id(95), "local"),
+            new TurnIdentity.Placement(id(93), id(998), "/"),
+            List.of(),
+            0);
+    var input = userMessage("Use the local agent");
+    var key =
+        seedCommand(
+            store, threadId, new UserMessageCommandPayload(input, identity, settings, null));
+    AgentDriver driver = mock(AgentDriver.class);
+    when(driver.id()).thenReturn("local");
+    when(driver.defersTurnStart(TurnStartReason.INPUT)).thenReturn(true);
+    var resolution = mock(TurnResolution.Accepted.class);
+    ClaimedWork claim =
+        store.transaction(
+            tx ->
+                tx.work()
+                    .claimNext(WorkTargetType.THREAD, key(99), Duration.ofMinutes(1), null)
+                    .orElseThrow());
+
+    store.transaction(
+        tx -> {
+          ThreadState thread = tx.threads().lock(threadId).orElseThrow();
+          var queued = tx.commands().loadQueued(threadId);
+          TurnPlan plan =
+              new TurnPlanBuilder()
+                  .build(
+                      threadId,
+                      tx.entries().loadPath(thread.headEntryId()),
+                      TurnStartReason.INPUT,
+                      queued,
+                      thread.nextCommandSequence() - 1,
+                      tx::nextId,
+                      NOW,
+                      false,
+                      List.of(),
+                      null);
+          new TurnCommitter(new DriverRegistry(driver), null)
+              .commit(tx, claim, thread, plan, resolution);
+          return null;
+        });
+
+    var entries = path(store, threadId).entries();
+    var normalized = entries.get(entries.size() - 2);
+    var cut = (TurnEndPayload) normalized.payload();
+    assertEquals(previous.turnStartEntryId(), cut.turnStartEntryId());
+    assertEquals(TurnEndReason.HISTORY_CUT, cut.reason());
+    var launch = entries.getLast();
+    assertEquals(normalized.id(), launch.parentEntryId());
+    assertEquals(List.of(input), ((NativeLaunchPayload) launch.payload()).input());
+    assertEquals(launch.id(), command(store, threadId, key).appliedEntryId());
+    verify(resolution).install(any(), eq(threadId), eq(launch.id()), eq(launch.id()));
   }
 
   private static TurnPlan continuationPlan(

@@ -31,6 +31,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.support.JdbcTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -376,7 +377,24 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     assertEquals(
         ExecutionErrorCode.EXECUTION_FORBIDDEN,
         cli.scheduleModify()
-            .execute(execution, change, "op", nextId(), null, () -> valid.getAndSet(false))
+            .execute(
+                execution,
+                change,
+                "op",
+                nextId(),
+                null,
+                () -> {
+                  if (valid.getAndSet(false)) {
+                    return true;
+                  }
+                  // Source lookup requires a snapshot, even while the schedule write is pending.
+                  assertTrue(TransactionSynchronizationManager.isCurrentTransactionReadOnly());
+                  assertEquals(
+                      TransactionDefinition.ISOLATION_REPEATABLE_READ,
+                      TransactionSynchronizationManager.getCurrentTransactionIsolationLevel());
+                  assertEquals(row, schedules.info(actor, space, row.id()));
+                  return false;
+                })
             .getErrorCode());
     assertEquals(row, schedules.info(actor, space, row.id()));
     cli.scheduleModify().execute(execution, change);

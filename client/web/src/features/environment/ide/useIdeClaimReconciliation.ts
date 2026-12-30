@@ -147,12 +147,17 @@ export function useIdeClaimReconciliation({
       readiness.clearWorkbenchTimeout(viewId)
     },
     onAuthorizationRevoked: (viewId) => {
-      releaseFrame(viewId)
       const current = getView(viewId)
       if (current == null) {
         return
       }
-      updateView(viewId, current.attempt, {
+      // Revoke the frame, not the mounted pane that owns the explicit retry action.
+      stopReleaseRetry(viewId)
+      clearWorkbenchTimeout(viewId)
+      clearViewSessionTimer(viewId)
+      clearTiming(viewId)
+      startViewAttempt({
+        ...current,
         status: 'error',
         errorMessage: 'CHAT_SPACE_ACCESS_REVOKED',
         ...IDE_ENTRY_STATE_CLEARED,
@@ -305,7 +310,11 @@ export function useIdeClaimReconciliation({
     options: IdeReconcileOptions = { allowRebind: true },
   ): Promise<void> {
     const view = getView(viewId)
-    if (view == null) {
+    if (view == null || !mountedViews.current.has(viewId)) {
+      return
+    }
+    const revoked = view.errorMessage === 'CHAT_SPACE_ACCESS_REVOKED'
+    if (revoked && (reason !== 'retry' || !canRun(viewId))) {
       return
     }
     if (!canRun(viewId)) {
@@ -410,7 +419,7 @@ export function useIdeClaimReconciliation({
 
   function retryClaim(viewId: string): void {
     const view = getView(viewId)
-    if (view == null || view.status === 'waiting-release') {
+    if (view == null || !mountedViews.current.has(viewId) || view.status === 'waiting-release') {
       return
     }
     clearWorkbenchTimeout(viewId)
@@ -420,6 +429,11 @@ export function useIdeClaimReconciliation({
       view.pending?.action ?? (view.daemonInstanceId != null ? 'resume' : 'create'),
       view.pending?.claimId ?? view.claimId,
     )
+    if (view.errorMessage === 'CHAT_SPACE_ACCESS_REVOKED') {
+      // Keep the revocation visible until this explicit request reaches the queue head.
+      reconcile(viewId, 'retry', { allowRebind: false })
+      return
+    }
     if (view.status === 'error' && view.pending?.action === 'recover') {
       const refreshed = renewRecoverPending(view.pending, createUuid())
       startViewAttempt({
@@ -448,7 +462,7 @@ export function useIdeClaimReconciliation({
         errorMessage: undefined,
       })
     }
-    void reconcile(viewId, 'retry')
+    reconcile(viewId, 'retry', { allowRebind: false })
   }
 
   function reconcileEnvironments(available: Set<string>): void {
@@ -503,6 +517,7 @@ export function useIdeClaimReconciliation({
         view != null
         && view.status !== 'detached'
         && view.status !== 'gone'
+        && view.errorMessage !== 'CHAT_SPACE_ACCESS_REVOKED'
         && (view.status !== 'error' || view.pending != null || view.daemonInstanceId != null)
       ) {
         startTiming(

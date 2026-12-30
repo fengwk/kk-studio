@@ -13,7 +13,7 @@ export async function runDistributedRtcBrowserProbe({ baseUrl, environmentId, ch
   requireEnvironmentId(environmentId)
   assertDistributedId(chatSpaceId, 'RTC ChatSpace ID')
   assert(typeof cwd === 'string' && path.posix.isAbsolute(cwd), 'RTC upload requires an absolute workspace')
-  const fixture = path.join(REPO_ROOT, 'client/web/src/platform/mux/relay.rtc.fixture.ts')
+  const fixture = path.join(REPO_ROOT, 'client/web/src/test-support/relay.rtc.fixture.ts')
   const bundle = execFileSync(path.join(REPO_ROOT, 'client/web/node_modules/.bin/esbuild'), [
     fixture,
     '--bundle',

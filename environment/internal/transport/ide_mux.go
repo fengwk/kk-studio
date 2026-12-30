@@ -84,7 +84,7 @@ func proxyIDEMuxHTTP(ctx context.Context, stream *mux.Stream, request ViewReques
 		body = io.NopCloser(stream)
 	}
 	// The resolver supplies the sanitized upstream headers. Do not append unchecked originals.
-	req, err := newIDEUpstreamRequest(ctx, request.Method, nil, body, up)
+	req, err := newIDEUpstreamRequest(ctx, request.Method, body, up)
 	if err != nil {
 		return writeIDEMuxResponse(stream, http.StatusBadRequest, nil)
 	}

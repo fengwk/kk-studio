@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { PermissionEditor } from '@/features/settings/permission/PermissionEditor'
 import type { PermissionGroupDraft } from '@/features/settings/system-settings-draft'
 import { agentService } from '@/shared/api/agent-service'
+import { queryKeys } from '@/shared/lib/query-keys'
 import { chooseSelectOption } from '@/test-support/chooseSelectOption'
 import type {
   SystemSettingsSchemaOptionDTO,
@@ -39,11 +40,12 @@ function Harness({ initial }: { initial: PermissionGroupDraft[] }) {
 
 function renderEditor(initial: PermissionGroupDraft[]) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(
+  const view = render(
     <QueryClientProvider client={queryClient}>
       <Harness initial={initial} />
     </QueryClientProvider>,
   )
+  return { ...view, queryClient }
 }
 
 function patternInputs(scope: HTMLElement = document.body) {
@@ -84,7 +86,33 @@ describe('PermissionEditor UI', () => {
     const select = within(group).getByLabelText('工具')
     expect(select).toHaveAttribute('data-value', 'missing_tool')
     await user.click(select)
-    expect(screen.getByRole('option', { name: 'missing_tool · 不可用' })).toBeInTheDocument()
+    expect(await screen.findByRole('option', { name: 'missing_tool · 不可用' })).toBeInTheDocument()
+  })
+
+  it('selects the global wildcard independently of the catalog and rule pattern', async () => {
+    vi.mocked(agentService.listTools).mockReturnValue(new Promise(() => {}))
+    const user = userEvent.setup()
+    renderEditor([{ tool: '', rules: [{ pattern: 'reports/**', action: 'deny' }] }])
+
+    await chooseSelectOption(user, '工具', '所有工具 (*)')
+    const group = screen.getByLabelText('权限分组 *')
+    expect(within(group).getByLabelText('工具')).toHaveTextContent('所有工具 (*)')
+    expect(within(group).getByDisplayValue('reports/**')).toBeInTheDocument()
+    expect(within(group).getByLabelText('第 1 条规则的动作')).toHaveAttribute('data-value', 'deny')
+  })
+
+  it('retains a configured tool without an unavailable label while the catalog loads or fails', async () => {
+    let rejectCatalog!: (reason: Error) => void
+    vi.mocked(agentService.listTools).mockReturnValue(new Promise((_resolve, reject) => {
+      rejectCatalog = reject
+    }))
+    const { queryClient } = renderEditor([{ tool: 'shell', rules: [] }])
+    const select = screen.getByLabelText('工具')
+    expect(select).toHaveTextContent(/^shell$/)
+
+    rejectCatalog(new Error('catalog offline'))
+    await waitFor(() => expect(queryClient.getQueryState(queryKeys.tools.list)?.status).toBe('error'))
+    expect(select).toHaveTextContent(/^shell$/)
   })
 
   it('edits the action of a rule via the select', async () => {

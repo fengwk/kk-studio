@@ -126,9 +126,9 @@ Server 按目标 Daemon 在 `READY` 中报告的操作系统校验 `workdir`，�
 
 ## 受管 IDE 的共享文档宿主接口
 
-这是 Daemon 内部接口，不表示编辑器内核已完成接线或协作编辑已交付。管理端通过本机已认证 Bridge 的 `/bridge/documents?viewId=UUID&bindingEpoch=N` 开 WebSocket；浏览器请求不受理。Daemon 核对真实受管视图、正绑定代次、租期和 code-server 会话代次，撤权、释放或换代终止连接。单条 UTF-8 文本 JSON 消息最多 16 MiB，慢订阅连接被关闭，断开不丢草稿。
+这是 Daemon 与受管 code-server 间的内部接口。`KK_STUDIO_IDE_BRIDGE_DOCUMENTS_TOKEN` 仅由受管主进程取得，启动时从环境移除，通过管理 IPC 传给服务端；不下发给浏览器、扩展或项目子进程。它与扩展 Bridge 凭据不能互用。管理端用该独立 Bearer 凭据通过本机 Bridge 的 `/bridge/documents?viewId=UUID&bindingEpoch=N` 开 WebSocket；浏览器请求不受理。Daemon 核对真实受管视图、正绑定代次、租期和 code-server 会话代次，撤权、释放或换代终止连接。单条 UTF-8 文本 JSON 消息最多 16 MiB，慢订阅连接被关闭，断开不丢草稿。
 
-草稿按卡片和规范绝对文件路径存于 `<card>/ide/documents/`，文件须为普通 UTF-8（可含 BOM，正文不含 BOM，保存保留），原始字节至多 2 MiB；私有 Daemon 数据目录不可访问。`open` 建立订阅，`list` 列脏文件，`close` 仅取消订阅。`edit` 提交基准 `revision`、UTF-16 半开区间编辑和改后全文，校验一致并持久化后才应答和通知其他订阅者。`save` 要求精确 `revision`；`revert` 还需 `disk` 返回的原始字节 SHA-256。基准过期或磁盘变化返回 `STALE` / `DISK_CHANGED`，不静默覆盖；无法确认提交时返回 `UNCERTAIN`。`revision` 为正十进制版本，不是业务 ID。
+草稿按卡片和规范绝对文件路径存于 `<card>/ide/documents/`，状态存储上限 64 MiB。文件须为普通 UTF-8（可含 BOM，正文不含 BOM，保存保留），原始字节至多 2 MiB；私有 Daemon 数据目录不可访问。`open` 建立订阅，`list` 列脏文件，`close` 仅取消订阅。`edit` 提交基准 `revision`、UTF-16 半开区间编辑和改后全文，校验一致并持久化后才应答和通知其他订阅者。`save` 要求精确 `revision`；`revert` 还需 `disk` 返回的原始字节 SHA-256。基准过期或磁盘变化返回 `STALE` / `DISK_CHANGED`，不静默覆盖；无法确认提交时返回 `UNCERTAIN`。`revision` 为正十进制版本，不是业务 ID。
 
 ## 开发与跨语言验证
 

@@ -362,6 +362,30 @@ describe('MessageList tool renderer dispatch', () => {
     expect(screen.getAllByText('current output')).toHaveLength(1)
   })
 
+  it('pairs the first later result without moving earlier or remaining standalone results', () => {
+    const call: ToolDialogueMessage = {
+      ...message, id: 'call', phase: 'call', callIdentity: '42:0',
+      toolName: 'shell', rendererKey: 'shell', arguments: '{"command":"ls"}', contents: [],
+    }
+    const result = (id: string): ToolDialogueMessage => ({
+      ...call, id, phase: 'result', contents: [{ type: 'text', text: id }],
+    })
+    const { container } = render(<MessageList messages={[
+      result('earlier standalone'),
+      call,
+      { ...result('portable standalone'), callIdentity: undefined },
+      result('first matching result'),
+      result('later standalone'),
+    ]} />)
+
+    expect(Array.from(container.querySelectorAll('.thread-turn-tool'), (card) => card.textContent)).toEqual([
+      expect.stringContaining('earlier standalone'),
+      expect.stringContaining('first matching result'),
+      expect.stringContaining('portable standalone'),
+      expect.stringContaining('later standalone'),
+    ])
+  })
+
   it('keeps the same DOM node identity when a streaming call becomes durable', () => {
     // Provider id may arrive late; the projected slot identity must not change.
     const streaming: ToolDialogueMessage = {

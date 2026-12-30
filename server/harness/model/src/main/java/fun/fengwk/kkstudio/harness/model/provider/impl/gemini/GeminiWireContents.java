@@ -5,6 +5,8 @@ import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.harness.model.provider.ProviderContentBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderDescriptor;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderMessage;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderMessageRole;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolResultBlock;
@@ -30,6 +32,11 @@ final class GeminiWireContents {
 
     for (int i = 0; i < messages.size(); i++) {
       ProviderMessage msg = messages.get(i);
+      if (msg.role() == ProviderMessageRole.SYSTEM) {
+        throw new ProviderException(
+            ProviderErrorKind.INVALID_REQUEST,
+            "mid-conversation system messages are unsupported by Gemini");
+      }
 
       if (msg.role() == ProviderMessageRole.ASSISTANT) {
         String wireRole = "model";

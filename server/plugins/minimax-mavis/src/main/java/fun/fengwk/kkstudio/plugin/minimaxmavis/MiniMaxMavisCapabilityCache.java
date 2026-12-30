@@ -39,9 +39,9 @@ public final class MiniMaxMavisCapabilityCache {
   }
 
   /** 返回当前 provider 的 capability catalog，必要时在线刷新一次。 */
-  public MavisCapabilityCatalog catalog(MavisCredential credential) {
+  public MavisCapabilityCatalog catalog(MavisCredential credential) throws InterruptedException {
     Objects.requireNonNull(credential, "credential");
-    lock.lock();
+    lock.lockInterruptibly();
     try {
       Instant now = clock.instant();
       Entry cached = entries.get(credential.region());

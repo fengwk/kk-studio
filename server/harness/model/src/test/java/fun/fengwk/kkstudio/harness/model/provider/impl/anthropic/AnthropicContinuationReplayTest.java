@@ -27,6 +27,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderMessage;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderMessageRole;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderOpaqueBlock;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderRedactedThinkingBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderReplayFormat;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderSystemToolRemovalBlock;
@@ -246,6 +247,34 @@ class AnthropicContinuationReplayTest {
                 ProviderReplayFormat.ANTHROPIC_MESSAGES,
                 descriptor.affinity("claude-3-5-sonnet"),
                 NODES.objectNode().putNull("data")));
+    assertEquals(
+        "invalid redacted_thinking block in replay payload",
+        assertRejected(List.of(block)).getMessage());
+  }
+
+  @Test
+  void rejectsRedactedReplayWithoutCorrespondingDurableBlock() {
+    var block =
+        new ProviderOpaqueBlock(
+            "redacted_thinking",
+            new ProviderBlockData(
+                ProviderReplayFormat.ANTHROPIC_MESSAGES,
+                descriptor.affinity("claude-3-5-sonnet"),
+                NODES.objectNode().put("data", "opaque-data")));
+    assertEquals(
+        "replay payload redacted thinking does not match durable content",
+        assertRejected(List.of(block)).getMessage());
+  }
+
+  @Test
+  void rejectsBlankDurableRedactedThinkingInNativeReplay() {
+    var block =
+        new ProviderRedactedThinkingBlock(
+            " ",
+            new ProviderBlockData(
+                ProviderReplayFormat.ANTHROPIC_MESSAGES,
+                descriptor.affinity("claude-3-5-sonnet"),
+                NODES.objectNode()));
     assertEquals(
         "invalid redacted_thinking block in replay payload",
         assertRejected(List.of(block)).getMessage());

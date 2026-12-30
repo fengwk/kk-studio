@@ -5,6 +5,7 @@ import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityBusyException;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityCatalog;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityClaimListener;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityDescriptor;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityDisabledException;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionHandle;
@@ -543,8 +544,11 @@ public final class EnvironmentDaemonServer
     if (sendFailure != null
         || outcome == DaemonOfferResult.CLOSED
         || outcome == DaemonOfferResult.BUSY) {
+      if (listener instanceof EnvironmentCapabilityClaimListener) {
+        // Keep the invocation identity fenced for the next claim; this RECOVER cannot start work.
+        throw unavailable(environmentId, "invocation " + invocationId);
+      }
       session.close();
-      return active;
     }
     return active;
   }
