@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.daemon.server;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 
@@ -38,6 +39,19 @@ final class DaemonCallbackQueue {
     }
     synchronized (gate) {
       pending.addLast(callbacks);
+    }
+  }
+
+  /** 过载回收按序并入尾批，不占用额外批次；若等待队列已排空则单独登记。 */
+  void enqueueReclaim(List<Runnable> reclaim) {
+    synchronized (gate) {
+      if (pending.isEmpty()) {
+        pending.addLast(reclaim);
+      } else {
+        var tail = new ArrayList<>(pending.removeLast());
+        tail.addAll(reclaim);
+        pending.addLast(tail);
+      }
     }
   }
 
