@@ -7,9 +7,11 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -87,10 +89,37 @@ class ClusterEnvironmentIdeInternalDataPlaneHandlerTest {
     verify(stream).complete();
   }
 
+  @Test
+  void committedCallbackFailureLeavesStreamForCancellationWithoutSendingFin() throws Exception {
+    IdeGatewayDataPlane dataPlane = mock(IdeGatewayDataPlane.class);
+    doAnswer(
+            invocation -> {
+              HttpServletResponse response = invocation.getArgument(4);
+              response.setStatus(201);
+              response.getOutputStream().write(42);
+              throw new IOException("response interrupted");
+            })
+        .when(dataPlane)
+        .handleInternalDataPlane(any(), any(), any(), any(), any());
+    EnvironmentOwnerRoutes registry = mock(EnvironmentOwnerRoutes.class);
+    when(registry.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
+    HandlerFixture fixture = new HandlerFixture(dataPlane, registry);
+    var stream = fixture.stream(new byte[0]);
+
+    assertThrows(IOException.class, () -> fixture.handler().handle(PEER, stream));
+
+    verify(stream, never()).complete();
+    verify(fixture.output, never()).close();
+    DataInputStream response =
+        new DataInputStream(new ByteArrayInputStream(fixture.output.toByteArray()));
+    assertEquals(201, IdeMuxHttpProtocol.readResponse(response).status());
+    assertEquals(42, response.read());
+  }
+
   private static final class HandlerFixture {
     private final NodeMuxConnections connections = mock(NodeMuxConnections.class);
     private final MuxStream mux = mock(MuxStream.class);
-    private final ByteArrayOutputStream output = new ByteArrayOutputStream();
+    private final ByteArrayOutputStream output = spy(new ByteArrayOutputStream());
     private final AtomicReference<NodeMuxConnections.Incoming> incoming = new AtomicReference<>();
 
     private HandlerFixture(IdeGatewayDataPlane provider, EnvironmentOwnerRoutes registry) {
