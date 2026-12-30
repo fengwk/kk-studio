@@ -29,7 +29,7 @@ vi.mock('@/features/environment/ide/environment-ide-service', async (importOrigi
 const openIdeViewMock = vi.mocked(ideService.openIdeView)
 const probeSessionMock = vi.mocked(ideService.probeIdeViewSession)
 
-const USER = 'u-test'
+const USER = '101'
 const CHAT_SPACE = '2852126720000000001'
 const ENV = '2701131776000000001'
 const VIEW = 'c1000000-0000-4000-8000-000000000001'

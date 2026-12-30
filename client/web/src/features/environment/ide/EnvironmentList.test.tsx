@@ -21,7 +21,7 @@ vi.mock('@/platform/mux/daemon-connections', () => ({ daemonConnections: connect
 vi.mock('./ide-workspace-context', () => ({ useOptionalIdeWorkspace: vi.fn() }))
 
 const environment = (overrides: Partial<ChatSpaceEnvironmentDTO> = {}): ChatSpaceEnvironmentDTO => ({
-  id: 'a1000000-0000-4000-8000-000000000001', name: 'Dev', status: 'READY', ownerId: 'me', sharedInSpace: false, capabilities: [], ...overrides,
+  id: '301', name: 'Dev', status: 'READY', ownerId: '101', sharedInSpace: false, capabilities: [], ...overrides,
 })
 
 beforeEach(() => {
@@ -33,13 +33,13 @@ afterEach(() => vi.restoreAllMocks())
 describe('EnvironmentList', () => {
   it('opens independent targets and passes only the environment in an opener-free browser tab', () => {
     const env = environment({ statusExpiresAt: 1 })
-    const target = { kind: 'vscode', environmentId: env.id, viewId: 'view-1' } as const
-    const second = { ...target, viewId: 'view-2' } as const
+    const target = { kind: 'vscode', environmentId: env.id, viewId: 'a1000000-0000-4000-8000-000000000001' } as const
+    const second = { ...target, viewId: 'a1000000-0000-4000-8000-000000000002' } as const
     const resolveTarget = vi.fn().mockReturnValueOnce(target).mockReturnValueOnce(second)
     vi.mocked(useOptionalIdeWorkspace).mockReturnValue({ environments: [env], resolveTarget } as never)
     const open = vi.fn()
     const openWindow = vi.spyOn(window, 'open').mockImplementation(() => null)
-    render(<EnvironmentList spaceId="space" userId="me" environments={[env]} open={open} />)
+    render(<EnvironmentList spaceId="201" userId="101" environments={[env]} open={open} />)
     expect(screen.getByText('连接 · 空闲')).toBeVisible()
     const button = screen.getByRole('button', { name: '在 Dev 打开 VS Code' })
     fireEvent.click(button)
@@ -48,13 +48,13 @@ describe('EnvironmentList', () => {
     fireEvent.click(beside)
     expect(open).toHaveBeenLastCalledWith(second, beside, 'beside')
     fireEvent.click(screen.getByRole('button', { name: '在新浏览器标签页打开' }))
-    expect(openWindow).toHaveBeenCalledWith(`/spaces/space#ide=${env.id}`, '_blank', 'noopener,noreferrer')
+    expect(openWindow).toHaveBeenCalledWith(`/spaces/201#ide=${env.id}`, '_blank', 'noopener,noreferrer')
     expect(resolveTarget.mock.calls).toEqual([[env.id, undefined], [env.id, undefined]])
     expect(screen.queryByRole('button', { name: 'IDE 窗口' })).toBeNull()
   })
 
   it('shows and updates the environment connection route', async () => {
-    render(<EnvironmentList spaceId="space" userId="me" environments={[environment()]} />)
+    render(<EnvironmentList spaceId="201" userId="101" environments={[environment()]} />)
     expect(screen.getByText('连接 · 空闲')).toBeVisible()
     connectionRoutes.setRoute('Connecting')
     expect(await screen.findByText('连接 · 连接中')).toBeVisible()
@@ -63,14 +63,14 @@ describe('EnvironmentList', () => {
   })
 
   it('shows a shared warning spinner while the environment is connecting', () => {
-    render(<EnvironmentList spaceId="space" userId="me" environments={[environment({ status: 'CONNECTING' })]} open={vi.fn()} />)
+    render(<EnvironmentList spaceId="201" userId="101" environments={[environment({ status: 'CONNECTING' })]} open={vi.fn()} />)
     const status = screen.getByRole('img', { name: '连接中' })
     expect(status).toHaveClass('ui-list-row-running')
     expect(status.querySelector('.ui-loading-spinner-icon')).toBeInTheDocument()
   })
 
   it('shows no connection route when the environment is offline', () => {
-    render(<EnvironmentList spaceId="space" userId="me" environments={[environment({ status: 'OFFLINE' })]} open={vi.fn()} />)
+    render(<EnvironmentList spaceId="201" userId="101" environments={[environment({ status: 'OFFLINE' })]} open={vi.fn()} />)
     expect(screen.queryByRole('button')).toBeNull()
     expect(screen.queryByTestId('environment-connection-route')).toBeNull()
   })

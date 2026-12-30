@@ -35,7 +35,7 @@ vi.mock('@/platform/app-events', async (importOriginal) => ({
   useApplicationEvents: () => eventsMock,
 }))
 vi.mock('./ide-workspace-context', () => ({ useIdeWorkspace: vi.fn() }))
-vi.mock('@/features/account/account-context', () => ({ useAccount: () => ({ user: { id: 'u-test' } }) }))
+vi.mock('@/features/account/account-context', () => ({ useAccount: () => ({ user: { id: '101' } }) }))
 vi.mock('@/features/environment/DaemonUpgradeButton', () => ({
   DaemonUpgradeButton: ({ environmentId }: { environmentId: string }) => <button data-testid="daemon-upgrade">Upgrade {environmentId}</button>,
 }))
@@ -72,7 +72,7 @@ function mockWorkspace(
   overrides: Partial<ReturnType<typeof useIdeWorkspace>> = {},
 ) {
   const value: ReturnType<typeof useIdeWorkspace> = {
-    environments: [testChatSpaceEnvironment({ id: ENV_ID, name: 'dev-box', ownerId: 'u-test' })],
+    environments: [testChatSpaceEnvironment({ id: ENV_ID, name: 'dev-box', ownerId: '101' })],
     sessionStatus: 'ready',
     connectionState: { status: 'ready', reason: null },
     storageUnavailable: false,
@@ -316,7 +316,7 @@ describe('VsCodePaneRenderer', () => {
   it('shows the owner upgrade banner and does not open a claim when IDE capability is disabled', async () => {
     const originalLocale = getLocale()
     const ide = mockWorkspace({}, {
-      environments: [testChatSpaceEnvironment({ id: ENV_ID, name: 'dev-box', ownerId: 'u-test', capabilities: [{ name: 'ide', enabled: false }] })],
+      environments: [testChatSpaceEnvironment({ id: ENV_ID, name: 'dev-box', ownerId: '101', capabilities: [{ name: 'ide', enabled: false }] })],
     })
     const props = {
       space: {} as never,
