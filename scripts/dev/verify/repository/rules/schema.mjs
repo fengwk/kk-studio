@@ -214,6 +214,26 @@ function productionSqlUpdates(context) {
   return updates
 }
 
+// Only top-level SET targets count, not comparisons in expressions or later clauses.
+function setsUpdatedAt(text) {
+  const tokens = /--[^\n]*|\/\*[\s\S]*?\*\/|'(?:''|[^'])*'|"(?:""|[^"])*"|\w+|\S/gu
+  let depth = 0
+  let target = false
+  let updatedAt = false
+  for (const [token] of text.matchAll(tokens)) {
+    if (token.startsWith('--') || token.startsWith('/*')) continue
+    if (token === '(' || token === '[') depth++
+    if (depth === 0) {
+      if (/^(?:where|from|returning)$/iu.test(token)) return false
+      if (updatedAt && token === '=') return true
+      updatedAt = target && (/^updated_at$/iu.test(token) || token === '"updated_at"')
+      target = /^set$/iu.test(token) || token === ','
+    }
+    if (token === ')' || token === ']') depth--
+  }
+  return false
+}
+
 /**
  * 基线约定：外键沿模块依赖方向并显式声明删除规则；无外键的引用列说明理由；
  * 每张表有 created_at，原地更新的表有 updated_at 且生产 UPDATE 都维护它；表与列都有中文注释。
@@ -271,7 +291,7 @@ export function checkSchemaConventions(context) {
     for (const update of updates) {
       if (!columns.has('updated_at')) {
         context.addError(`${update.location}: updates ${table} in place, so ${table} must have updated_at`)
-      } else if (!/\bupdated_at\b/u.test(update.text)) {
+      } else if (!setsUpdatedAt(update.text)) {
         context.addError(`${update.location}: update of ${table} must set updated_at`)
       }
     }

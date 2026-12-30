@@ -11,14 +11,15 @@ import {
   accessSync,
   chmodSync,
   constants,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   rmSync,
   statSync,
-  symlinkSync,
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -56,26 +57,30 @@ function withStubMaven(body) {
   const stubDir = mkdtempSync(path.join(tmpdir(), 'kk-studio-contracts-'))
   try {
     const isolatedRoot = path.join(stubDir, 'repository')
-    mkdirSync(isolatedRoot)
-    for (const entry of readdirSync(REPOSITORY_ROOT, { withFileTypes: true })) {
-      if (['.git', '.workspace', 'client'].includes(entry.name)) {
-        continue
+    const baseline = path.join(stubDir, 'baseline')
+    const protocol = 'server/platform/daemon-server/src/main/protocol'
+    const typescript = 'client/web/src/shared/api/generated'
+    const go = 'environment/internal/protocol'
+    for (const entry of [protocol, typescript, go]) {
+      const input = path.join(baseline, entry)
+      cpSync(path.join(REPOSITORY_ROOT, entry), input, { recursive: true })
+      cpSync(input, path.join(isolatedRoot, entry), { recursive: true })
+      for (const file of readdirSync(input, { recursive: true, withFileTypes: true })) {
+        if (file.isFile()) chmodSync(path.join(file.parentPath, file.name), 0o444)
       }
-      symlinkSync(
-        path.join(REPOSITORY_ROOT, entry.name),
-        path.join(isolatedRoot, entry.name),
-        entry.isDirectory() ? 'dir' : 'file',
-      )
+    }
+    // Node generators resolve relative to import.meta.url, not KK_STUDIO_REPO_ROOT.
+    for (const entry of [
+      'scripts/dev/verify/generated-contracts', 'scripts/dev/lib/repo-root.sh',
+      'environment/scripts', 'environment/localagent-bridge/runtime-ids.json',
+      'environment/internal/localagent/runtime_ids.go', 'environment/internal/capability/schemas',
+      'server/harness/environment/src/main', 'server/schema/src/main/resources/db/migration/V1__schema.sql',
+    ]) {
+      cpSync(path.join(REPOSITORY_ROOT, entry), path.join(isolatedRoot, entry), { recursive: true })
     }
     const isolatedFrontend = path.join(isolatedRoot, 'client/web')
     const pluginDir = path.join(isolatedFrontend, 'node_modules/.bin')
     mkdirSync(pluginDir, { recursive: true })
-    mkdirSync(path.join(isolatedFrontend, 'src/shared/api'), { recursive: true })
-    symlinkSync(
-      COMMITTED_TYPESCRIPT_DIR,
-      path.join(isolatedFrontend, 'src/shared/api/generated'),
-      'dir',
-    )
     const log = path.join(stubDir, 'mvn.log')
     writeStub(
       stubDir,
@@ -104,7 +109,7 @@ function withStubMaven(body) {
       [
         '#!/usr/bin/env bash',
         'printf "PROTOC ARGS=%s\\n" "$*" >> "${KK_STUDIO_GENERATED_CONTRACTS_LOG:?}"',
-        `goldens=${JSON.stringify(REGISTER_GOLDENS)}`,
+        `goldens=${JSON.stringify(path.join(baseline, protocol, 'golden/register'))}`,
         'for arg in "$@"; do case "$arg" in',
         '  --encode=kkstudio.environment.control.Register) cat "$goldens/register.bin"; exit ;;',
         '  --encode=kkstudio.environment.control.RegisterAck) cat "$goldens/register-ack.bin"; exit ;;',
@@ -120,7 +125,7 @@ function withStubMaven(body) {
         '  --es_out=*) es_out="${arg#--es_out=}" ;;',
         'esac; done',
         'if [ -n "${out:-}" ]; then',
-        `  committed=${JSON.stringify(COMMITTED_PROTOCOL_DIR)}`,
+        `  committed=${JSON.stringify(path.join(baseline, go))}`,
         '  mkdir -p "$out/internal/protocol"',
         '  for source in "$committed"/*.pb.go; do',
         '    target="$out/internal/protocol/${source##*/}"',
@@ -128,9 +133,11 @@ function withStubMaven(body) {
         '  done',
         'fi',
         'if [ -n "${es_out:-}" ]; then',
-        `  committed=${JSON.stringify(COMMITTED_TYPESCRIPT_DIR)}`,
+        `  committed=${JSON.stringify(path.join(baseline, typescript))}`,
         '  mkdir -p "$es_out"',
-        '  cp "$committed"/*_pb.ts "$es_out/"',
+        '  for proto in "$@"; do',
+        '    if [[ $proto == *.proto ]]; then cp "$committed/${proto%.proto}_pb.ts" "$es_out/" || exit 1; fi',
+        '  done',
         'fi',
         '',
       ].join('\n'),
@@ -144,13 +151,16 @@ function withStubMaven(body) {
       KK_STUDIO_REPO_ROOT: isolatedRoot,
     }
     delete environment.JAVA_HOME
-    return body({ log, environment })
+    return body({ log, environment, baseline, protocol, typescript })
   } finally {
     rmSync(stubDir, { recursive: true, force: true })
   }
 }
 
-const run = (script, environment) => spawnSync(script, { env: environment, encoding: 'utf8' })
+const run = (script, environment, ...args) => spawnSync(
+  path.join(environment.KK_STUDIO_REPO_ROOT, path.relative(REPOSITORY_ROOT, script)), args,
+  { env: environment, encoding: 'utf8' },
+)
 
 test('test intent: the entry scripts exist and are executable', () => {
   for (const script of [CHECK_SCRIPT, WRITE_SCRIPT]) {
@@ -190,10 +200,46 @@ test('test intent: check runs the targeted read-only reactor test', () => {
   })
 })
 
+test('control protocol write removes only stale generated files', () => {
+  withStubMaven(({ environment, protocol, typescript }) => {
+    const root = environment.KK_STUDIO_REPO_ROOT
+    const dir = path.join(root, typescript)
+    const other = path.join(dir, 'other.ts')
+    writeFileSync(other, 'keep')
+    rmSync(path.join(root, protocol, 'exec.proto'))
+    const check = () => run(CONTROL_PROTO_SCRIPT, environment, '--check')
+    const stale = check()
+    assert.notEqual(stale.status, 0)
+    assert.match(stale.stderr, /file set is stale/u)
+    const result = run(CONTROL_PROTO_SCRIPT, environment)
+    assert.equal(result.status, 0, result.stderr)
+    assert.equal(existsSync(path.join(dir, 'exec_pb.ts')), false)
+    assert.equal(readFileSync(other, 'utf8'), 'keep')
+    const clean = check()
+    assert.equal(clean.status, 0, clean.stderr)
+  })
+})
+
 test('test intent: write enables the explicit update property', () => {
-  withStubMaven(({ log, environment }) => {
+  withStubMaven(({ log, environment, baseline }) => {
+    const root = environment.KK_STUDIO_REPO_ROOT
+    const outputs = [
+      path.join(COMMITTED_TYPESCRIPT_DIR, 'control_pb.ts'),
+      path.join(REGISTER_GOLDENS, 'register.bin'),
+      path.join(COMMITTED_PROTOCOL_DIR, 'control.pb.go'),
+    ]
+    for (const file of outputs) {
+      const copy = path.join(root, path.relative(REPOSITORY_ROOT, file))
+      assert.ok(realpathSync(copy).startsWith(realpathSync(root) + path.sep), copy)
+      writeFileSync(copy, 'stale')
+    }
     const result = run(WRITE_SCRIPT, environment)
     assert.equal(result.status, 0, result.stderr)
+    for (const file of outputs) {
+      const relative = path.relative(REPOSITORY_ROOT, file)
+      assert.deepEqual(readFileSync(path.join(root, relative)), readFileSync(file))
+      assert.deepEqual(readFileSync(path.join(baseline, relative)), readFileSync(file))
+    }
     const logged = readFileSync(log, 'utf8')
     assert.ok(logged.includes(ARTIFACT_TEST))
     assert.ok(logged.includes('CAPABILITY VERSIONS ARGS=') && logged.includes('--write'))

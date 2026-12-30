@@ -1,5 +1,5 @@
 import { documentNodes, documentPaths, guideRoots } from './docs.mjs'
-import { localLinkPath, markdownLinks } from './support/markdown.mjs'
+import { localLinkPath, markdownLinks, outsideFencedCode } from './support/markdown.mjs'
 import { relativeFromRoot } from './support/repository.mjs'
 
 export function checkDocsDag(context) {
@@ -49,16 +49,8 @@ export function checkDocsDag(context) {
 
   for (const relativePath of pages) {
     const source = context.read(relativePath)
-    let inFence = false
-    for (const line of source.split('\n')) {
+    for (const line of outsideFencedCode(source).split('\n')) {
       const trimmed = line.trim()
-      if (trimmed.startsWith('```') || trimmed.startsWith('~~~')) {
-        inFence = !inFence
-        continue
-      }
-      if (inFence) {
-        continue
-      }
       const isBreadcrumb = trimmed.startsWith('上级：')
       const relatedOffset = isBreadcrumb ? line.indexOf('相关文档：') : -1
       const scanText = isBreadcrumb ? (relatedOffset === -1 ? '' : line.slice(relatedOffset)) : line

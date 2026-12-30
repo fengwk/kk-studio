@@ -292,6 +292,29 @@ test('dotted nested-class pattern without a real nested type is rejected', () =>
   )
 })
 
+test('member indexing ignores fake types and unmatched braces in comments and escaped text blocks', () => {
+  withFixture({
+    rulesXml: ['Real', 'Comment', 'Text'].map((name) => ruleOf('CLASS', `demo.Existing.${name}`)).join(''),
+    sources: {
+      'demo/Existing.java': String.raw`package demo;
+class Existing {
+  /* class Comment {} } */
+  String value = """
+      \""" class Text {} {
+      """;
+  class Real {}
+}
+`,
+    },
+  }, (root) => {
+    const { violations } = analyzeJacocoRules(root)
+    assert.equal(violations.length, 2)
+    for (const name of ['Comment', 'Text']) {
+      assert.ok(violations.some((message) => message.includes(`demo.Existing.${name}' matches no main source`)))
+    }
+  })
+})
+
 test('nested types inside method bodies do not enter the member-class namespace', () => {
   // 局部类在 JaCoCo 中是 `Existing$1Local`，不能用 `Existing.Local` 伪装成真实成员类。
   withFixture(

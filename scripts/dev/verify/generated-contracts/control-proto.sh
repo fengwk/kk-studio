@@ -57,3 +57,13 @@ for proto in "${PROTOS[@]}"; do
     cp "$normalized" "$output"
   fi
 done
+
+# Only prune managed files after all current outputs were written successfully.
+if [ "${1:-}" != "--check" ]; then
+  while IFS= read -r -d '' output; do
+    name=${output#"$OUTPUT_DIR/"}
+    if [ ! -f "$PROTO_DIR/${name%_pb.ts}.proto" ]; then
+      rm "$output"
+    fi
+  done < <(find "$OUTPUT_DIR" -type f -name '*_pb.ts' -print0)
+fi
