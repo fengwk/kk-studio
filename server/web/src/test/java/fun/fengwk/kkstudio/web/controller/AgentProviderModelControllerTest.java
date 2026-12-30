@@ -604,6 +604,7 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
     update.put("runtime", "claude");
     update.putNull("variant");
     update.putArray("tools");
+    update.putArray("cliPermissions").add("READ");
     update.putArray("subagentIds");
     update.putArray("launchArgs");
     update.put("expectedVersion", created.path("version").asText());
@@ -1108,6 +1109,12 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
     ObjectNode update = body.deepCopy();
     update.remove("name");
     update.put("expectedVersion", created.path("version").asText());
+    mockMvc
+        .perform(
+            put("/api/platform/agents/{id}", id)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(update.toString()))
+        .andExpect(status().isBadRequest());
     update.putArray("cliPermissions").add("COLLABORATE");
     mockMvc
         .perform(

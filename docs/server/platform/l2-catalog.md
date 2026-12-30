@@ -53,7 +53,7 @@ Provider 仍绑定模型、模型仍被 Agent 或模型组引用时，删除返�
 
 **共享只给指定用户。** `/api/platform/agents/{id}/shares` 与 `/api/platform/environments/{id}/shares` 由所有者 `GET` 列出受领人、`PUT /{userId}` 共享、`DELETE /{userId}` 撤销。受领人用 `DELETE /me` 退出。ID 必须为正，不能共享给自己；新增要求双方启用（否则 `ACCOUNT_UNAVAILABLE`），重复共享报 `409 ALREADY_SHARED`，删除不存在的关系报 `404`。用户工作台（Workbench）可选择借用资产，不能修改或转授。借用 Agent 使用其所有者的模型，不改变执行用户，也不附送环境资格。
 
-**CLI 权限分别设置。** `cliPermissions` 是不重复的 `READ`、`COLLABORATE`、`ORGANIZE`、`MANAGE_AGENT`、`MANAGE_SCHEDULE`、`MANAGE_RESOURCE`、`SHARE`、`DELETE` 子集，可为空，默认 `READ`。Agent 所有者设置上限；受领人在工作台用 Agent 共享路径下的 `GET /me/cli-permissions` 查有效集合，`PUT` 提交 `{cliPermissions}`。没有当前共享或超出上限不能写入（`CLI_NOT_GRANTED`）。运行时取两者交集，不从写权限推导读权限。
+**CLI 权限分别设置。** `cliPermissions` 是不重复的 `READ`、`COLLABORATE`、`ORGANIZE`、`MANAGE_AGENT`、`MANAGE_SCHEDULE`、`MANAGE_RESOURCE`、`SHARE`、`DELETE` 子集。创建 Agent 时省略该字段默认仅 `READ`，显式 `[]` 表示不授权，`null` 非法。HTTP 整体更新必须显式提交该字段，避免遗漏时重新授予 `READ`。Agent 所有者设置上限；受领人在工作台用 Agent 共享路径下的 `GET /me/cli-permissions` 查有效集合，`PUT` 提交 `{cliPermissions}`。没有当前共享或超出上限不能写入（`CLI_NOT_GRANTED`）。运行时取两者交集，不从写权限推导读权限。
 
 **技能由环境选择。** Agent 只配置自身工具或原生运行时，不选择个人技能。内置 Agent 从宿主上下文取得技能清单，本地 Agent 保留原生发现。
 

@@ -239,9 +239,18 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
       jdbc.update(
           "insert into plugin_configuration(owner_user_id,plugin_id,config,version) values (?,'minimax-mavis','{}'::json,1)",
           actor);
+      Long server = nextId();
       jdbc.update(
-          "update environment set config=jsonb_set(config,'{mcpServers}','{\"fixture-mcp\":{\"type\":\"http\",\"url\":\"http://127.0.0.1:1/mcp\"}}'::jsonb) where id=?",
-          environment);
+          """
+          insert into mcp_server(id,owner_user_id,name,config)
+          values (?,?,'fixture-mcp','{"type":"http","url":"http://127.0.0.1:1/mcp"}'::jsonb)
+          """,
+          server,
+          actor);
+      jdbc.update(
+          "insert into environment_mcp_server(environment_id,mcp_server_id,position) values (?,?,0)",
+          environment,
+          server);
       Long renamedTurn = submitIdle(created.threadId(), agent, "after rename");
       awaitConfirmedExit(renamedTurn);
       var renamedPlan = localClients.plans.get(renamedTurn);
