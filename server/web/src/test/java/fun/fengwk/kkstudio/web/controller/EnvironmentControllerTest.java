@@ -42,6 +42,7 @@ import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCreateDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentDTO;
 import fun.fengwk.kkstudio.platform.environment.http.EnvironmentController;
 import fun.fengwk.kkstudio.platform.i18n.MessageService;
+import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
 import fun.fengwk.kkstudio.web.HttpBoundaryConfiguration;
 import fun.fengwk.kkstudio.web.StrictHttpJsonMapperTestSupport;
 import fun.fengwk.kkstudio.web.advice.ProblemAdvice;
@@ -50,24 +51,29 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 /** Standalone HTTP contract tests for the owner-scoped Environment routes and bind redemption. */
 class EnvironmentControllerTest {
   private static final Long OWNER = 9007199254741213L;
   private static final Long ENV_ID = 9007199254741214L;
+  private static final UUID DEPLOYMENT_ID = UUID.fromString("1b6cee51-4788-44d0-8ace-0be8f039ed61");
+  private static final String SELECTOR = DEPLOYMENT_ID + "." + ENV_ID;
   private EnvironmentService environmentService;
   private MockMvc mockMvc;
 
   @BeforeEach
   void setUp() {
     environmentService = mock(EnvironmentService.class);
+    StudioNoiseKeys identity = mock(StudioNoiseKeys.class);
+    when(identity.deploymentId()).thenReturn(DEPLOYMENT_ID);
     JsonMapper mapper = StrictHttpJsonMapperTestSupport.get();
     HttpBoundaryConfiguration boundary = new HttpBoundaryConfiguration(mapper);
     FormattingConversionService conversion = new FormattingConversionService();
     boundary.addFormatters(conversion);
     mockMvc =
         MockMvcBuilders.standaloneSetup(
-                new EnvironmentController(environmentService, mapper, "3.0.0"))
+                new EnvironmentController(environmentService, mapper, "3.0.0", identity))
             .setConversionService(conversion)
             .setCustomArgumentResolvers(new StudioPrincipalArgumentResolver())
             .setMessageConverters(
@@ -174,23 +180,29 @@ class EnvironmentControllerTest {
         .andExpect(status().isOk())
         .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
         .andExpect(content().string(containsString("/v3.0.0/scripts/daemon/install.sh")))
+        .andExpect(content().string(containsString("selector='" + SELECTOR + "'")))
         .andExpect(
             content()
                 .string(
                     containsString(
-                        "install --env '"
-                            + ENV_ID
-                            + "' --version '3.0.0' --studio '"
-                            + origin
-                            + "'")))
+                        "install --env \"$selector\" --version '3.0.0' --studio '" + origin + "'")))
         .andExpect(content().string(not(containsString("kk-cli daemon bind"))))
         .andExpect(content().string(not(containsString("KK_STUDIO_BIND_CODE"))))
         .andExpect(content().string(not(containsString("registrationToken"))));
     mockMvc
         .perform(
-            get("/api/platform/environments/" + ENV_ID + "/uninstall-script").param("os", "linux"))
+            get("/api/platform/environments/" + ENV_ID + "/uninstall-script")
+                .param("os", "windows"))
         .andExpect(status().isOk())
-        .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"));
+        .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+        .andExpect(content().string(containsString("$selector = '" + SELECTOR + "'")))
+        .andExpect(content().string(containsString("-Command uninstall -Env $selector")));
+    for (String pathId : List.of(SELECTOR, "01", "9223372036854775808")) {
+      mockMvc
+          .perform(
+              get("/api/platform/environments/" + pathId + "/install-script").param("os", "linux"))
+          .andExpect(status().isBadRequest());
+    }
     verifyNoInteractions(environmentService);
   }
 
@@ -230,6 +242,7 @@ class EnvironmentControllerTest {
 
     EnvironmentBindResponseDTO response = new EnvironmentBindResponseDTO();
     response.setEnvironmentId(ENV_ID.toString());
+    response.setDeploymentId(DEPLOYMENT_ID.toString());
     response.setEnvironmentName("dev");
     response.setDaemonToken("fresh-token");
     response.setStudioPublicKey("base64-key");
@@ -242,7 +255,9 @@ class EnvironmentControllerTest {
                 .content("{\"environmentId\":\"" + ENV_ID + "\",\"bindCode\":\"valid-code\"}"))
         .andExpect(status().isOk())
         .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
-        .andExpect(jsonPath("$.daemonToken").value("fresh-token"));
+        .andExpect(jsonPath("$.daemonToken").value("fresh-token"))
+        .andExpect(jsonPath("$.deploymentId").value(DEPLOYMENT_ID.toString()))
+        .andExpect(jsonPath("$.environmentId").value(ENV_ID.toString()));
   }
 
   private static StudioPrincipal principal() {

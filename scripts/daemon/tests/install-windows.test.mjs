@@ -50,8 +50,9 @@ describe('Windows installer surface: public entry, UUID helper and PowerShell 5.
     const accepted = [...scriptText().match(/\[ValidateSet\(([^)]*)\)\]/)[1].matchAll(/"([^"]+)"/g)].map(match => match[1])
     const listed = [...usage.matchAll(/\.\\install\.ps1 (\w+)/g)].map(match => match[1])
     assert.deepEqual(listed.toSorted(), accepted.toSorted())
+    assert.doesNotMatch(scriptText(), /-EnvironmentId\b/)
     assertIncludesAll(usage, [
-      '-EnvironmentId',
+      '-Env <deploymentUUID>.<environmentId>',
       '-Version',
       'Fixed layout under %USERPROFILE%\\.kk-studio\\environments:\n  install.lock (shared local operation lock)\n  <selector>\\: daemon.json, daemon.token, daemon.lock, lib, ide, .work,\n  last-operation.json',
       'last-operation.json',
@@ -74,12 +75,12 @@ describe('Windows installer surface: public entry, UUID helper and PowerShell 5.
   it('requires the canonical selector and an explicit version', () => {
     assertIncludesAll(scriptText(), [
       '[ValidateSet("install", "update", "status", "uninstall", "help", "recover")]',
-      '[string] $EnvironmentId',
+      '[string] $Env',
       '$script:UuidPattern = "^[0-9a-f]{8}-',
-      '$script:InstallParameterNames = @("EnvironmentId", "Version", "Studio")',
-      '$script:UpdateParameterNames = @("EnvironmentId", "Version")',
+      '$script:InstallParameterNames = @("Env", "Version", "Studio")',
+      '$script:UpdateParameterNames = @("Env", "Version")',
     ])
-    assertIncludesAll(functionBody('Assert-EnvironmentId'), [
+    assertIncludesAll(functionBody('Assert-EnvSelector'), [
       '$parts[0] -cnotmatch $script:UuidPattern',
       '[long]::TryParse($parts[1], [ref] $number)',
       'canonical lowercase UUID',
@@ -129,7 +130,7 @@ describe('Windows installer surface: public entry, UUID helper and PowerShell 5.
     assertIncludesNone(bind, ['Write-Host', 'Write-Output', '$inputFailed', '（退出码'])
     assertIncludesNone(functionBody('Write-LastOperation'), ['BindCode', 'StudioOrigin', 'daemon bind'])
     assertIncludesAll(functionBody('Assert-OptionSet'), ['$Allowed -notcontains $name'])
-    assert.ok(text.includes('$script:UpdateParameterNames = @("EnvironmentId", "Version")'))
+    assert.ok(text.includes('$script:UpdateParameterNames = @("Env", "Version")'))
   })
 
   it('needs no user JRE or Node to execute the daemon', () => {
@@ -208,9 +209,9 @@ describe('Windows installer security: card isolation, credentials and task owner
     assertIncludesAll(install, ['Assert-OptionSet -ForCommand "install" -Allowed $script:InstallParameterNames'])
     const update = functionBody('Invoke-Update')
     assertIncludesAll(update, ['Assert-OptionSet -ForCommand "update" -Allowed $script:UpdateParameterNames'])
-    assertIncludesAll(functionBody('Invoke-Status'), ['Assert-OptionSet -ForCommand ', '-Allowed @("EnvironmentId")'])
+    assertIncludesAll(functionBody('Invoke-Status'), ['Assert-OptionSet -ForCommand ', '-Allowed @("Env")'])
     assertIncludesAll(functionBody('Invoke-Uninstall'), [
-      'Assert-OptionSet -ForCommand "uninstall" -Allowed @("EnvironmentId", "DeleteCardData")',
+      'Assert-OptionSet -ForCommand "uninstall" -Allowed @("Env", "DeleteCardData")',
     ])
   })
 

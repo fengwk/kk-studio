@@ -160,14 +160,14 @@ test('Unix and Windows installers check the bound card, start kk-cli and use the
   assert.match(install, /install-lock hold/)
   assert.match(install, /install-lock wait/)
   // The service runs the card launcher, which repairs an interrupted update before starting kk-cli.
-  assert.match(install, /local arguments=\("\$INSTALL_LAUNCHER" "\$ENV_ROOT" "\$ENV_ID"\)/)
-  assert.match(install, /exec "\$LIB\/kk-cli" daemon start "\$ENV_ID" --runtime-dir "\$LIB"/)
+  assert.match(install, /local arguments=\("\$INSTALL_LAUNCHER" "\$ENV_ROOT" "\$SELECTOR"\)/)
+  assert.match(install, /exec "\$LIB\/kk-cli" daemon start "\$SELECTOR" --runtime-dir "\$LIB"/)
   assert.match(install, /SERVICE_PREFIX=kk-cli/)
   assert.match(windowsInstall, /kk-cli\.exe/)
-  assert.match(windowsInstall, /daemon", "check"/)
+  assert.match(windowsInstall, /"daemon", "check", \$script:TargetSelector/)
   assert.match(windowsInstall, /"install-lock", "hold"/)
   assert.match(windowsInstall, /"install-lock", "wait"/)
-  assert.match(windowsInstall, /kk-cli-\$\(\$script:CurrentSid\)/)
+  assert.match(windowsInstall, /kk-cli-\$\(\$script:CurrentSid\)-\$\(\$script:TargetSelector\)/)
 })
 
 test('archive smoke verifies the Daemon executable and bundled IDE runtime', () => {

@@ -155,16 +155,16 @@ on conflict (id) do update set
 -- -----------------------------------------------------------------------------
 -- Disposable e2e Environments.
 -- Canonical IDs and the hashes of deterministic registration tokens are pre-seeded for
--- host (tool-e2e), reliability (docker-reliability), and distributed (distributed-a / distributed-b).
+-- host (tool-e2e), reliability (docker-reliability), and distributed (distributed-a / b / c).
 -- Repeatable migration must be re-runnable without deleting existing environments with FK/lease.
 insert into environment (
     id, owner_user_id, name, description, registration_token_hash, config, created_at, updated_at, version
 ) values
-    (30, 1, 'tool-e2e', null, encode(sha256('e2e-token-host-tool'::bytea), 'hex'), '{"bashExecutable":null,"proxyUrl":null}'::jsonb, current_timestamp, current_timestamp, 0),
-    (31, 1, 'docker-reliability', null, encode(sha256('e2e-token-reliability'::bytea), 'hex'), '{"bashExecutable":null,"proxyUrl":null}'::jsonb, current_timestamp, current_timestamp, 0),
-    (32, 1, 'distributed-a', null, encode(sha256('e2e-token-dist-a'::bytea), 'hex'), '{"bashExecutable":null,"proxyUrl":null}'::jsonb, current_timestamp, current_timestamp, 0),
-    (33, 1, 'distributed-b', null, encode(sha256('e2e-token-dist-b'::bytea), 'hex'), '{"bashExecutable":null,"proxyUrl":null}'::jsonb, current_timestamp, current_timestamp, 0),
-    (34, 1, 'distributed-c', null, encode(sha256('e2e-token-dist-c'::bytea), 'hex'), '{"bashExecutable":null,"proxyUrl":null}'::jsonb, current_timestamp, current_timestamp, 0)
+    (30, 1, 'tool-e2e', null, encode(sha256('e2e-token-host-tool'::bytea), 'hex'), '{}'::jsonb, current_timestamp, current_timestamp, 0),
+    (31, 1, 'docker-reliability', null, encode(sha256('e2e-token-reliability'::bytea), 'hex'), '{}'::jsonb, current_timestamp, current_timestamp, 0),
+    (32, 1, 'distributed-a', null, encode(sha256('e2e-token-dist-a'::bytea), 'hex'), '{}'::jsonb, current_timestamp, current_timestamp, 0),
+    (33, 1, 'distributed-b', null, encode(sha256('e2e-token-dist-b'::bytea), 'hex'), '{}'::jsonb, current_timestamp, current_timestamp, 0),
+    (34, 1, 'distributed-c', null, encode(sha256('e2e-token-dist-c'::bytea), 'hex'), '{}'::jsonb, current_timestamp, current_timestamp, 0)
 on conflict (id) do update set
     owner_user_id = excluded.owner_user_id,
     name = excluded.name,

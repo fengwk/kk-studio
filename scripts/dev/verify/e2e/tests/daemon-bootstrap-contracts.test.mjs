@@ -2,9 +2,7 @@
 
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
 import { createServer } from 'node:http'
-import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
@@ -13,25 +11,44 @@ import { REPOSITORY_ROOT, readText } from '../../../tests/support/shell.mjs'
 const E2E_ROOT = path.join(REPOSITORY_ROOT, 'scripts/dev/verify/e2e')
 const LIB = path.join(E2E_ROOT, 'lib.sh')
 const CODE_ISSUER = path.join(E2E_ROOT, 'lib/issue-bind-code.mjs')
-const CARD_ID = '11111111-1111-1111-1111-111111111111'
+const STACK_BIND = path.join(E2E_ROOT, 'lib/stack-bind.mjs')
+const JSON_PROBE = path.join(E2E_ROOT, 'lib/json-probe.mjs')
+const CARD_ID = '9007199254740993'
+const DEPLOYMENT_ID = '1b6cee51-4788-44d0-8ace-0be8f039ed61'
+const SELECTOR = `${DEPLOYMENT_ID}.${CARD_ID}`
+const COOKIE = 'studio_session=fixture-session-value'
 
-function withTempDir(body) {
-  const directory = mkdtempSync(path.join(tmpdir(), 'kk-cli-e2e-card-'))
-  try {
-    return body(directory)
-  } finally {
-    rmSync(directory, { recursive: true, force: true })
-  }
+async function runNode(argv, input = '') {
+  const child = spawn(process.execPath, argv)
+  let stdout = ''
+  let stderr = ''
+  child.stdout.setEncoding('utf8').on('data', (chunk) => { stdout += chunk })
+  child.stderr.setEncoding('utf8').on('data', (chunk) => { stderr += chunk })
+  child.stdin.end(input)
+  const status = await new Promise((resolve, reject) => {
+    child.once('error', reject)
+    child.once('close', resolve)
+  })
+  return { status, stdout, stderr }
 }
 
-test('test intent: E2E bootstrap binds a UUID card and starts it with kk-cli', () => {
+test('E2E bootstrap selects the authenticated deployment before resolving the local card', () => {
   const lib = readText(LIB)
   const start = lib.slice(lib.indexOf('start_daemon() {'), lib.indexOf('\nensure_stack()'))
   assert.ok(lib.includes('DAEMON_BINARY=${DAEMON_BINARY:-"$DAEMON_DIST/kk-cli"}'))
-  assert.ok(lib.includes('DAEMON_ENVIRONMENT_ID=${DAEMON_ENVIRONMENT_ID:-' + CARD_ID + '}'))
-  assert.ok(start.includes('issue-bind-code.mjs'))
-  assert.ok(start.includes('daemon bind --studio "$BACKEND_URL" --env "$DAEMON_ENVIRONMENT_ID"'))
-  assert.ok(start.includes('daemon start "$DAEMON_ENVIRONMENT_ID" --card-root "$DAEMON_CARD_ROOT"'))
+  assert.ok(lib.includes('DAEMON_ENVIRONMENT_ID=${DAEMON_ENVIRONMENT_ID:-30}'))
+  assert.ok(start.includes('"$BACKEND_URL/api/auth/deployment"'))
+  assert.ok(start.includes('environment-selector "$DAEMON_ENVIRONMENT_ID"'))
+  assert.ok(start.includes('[ ! -d "$DAEMON_CARD_ROOT/$selector" ]'))
+  assert.match(start, /issue-bind-code\.mjs"[^\n]*--environment-id "\$DAEMON_ENVIRONMENT_ID"/)
+  assert.ok(start.includes('daemon bind --studio "$BACKEND_URL" --env "$selector" --card-root "$DAEMON_CARD_ROOT"'))
+  assert.ok(start.includes('daemon start "$selector" --card-root "$DAEMON_CARD_ROOT"'))
+
+  const result = spawnSync(process.execPath, [JSON_PROBE, 'environment-selector', CARD_ID], {
+    input: JSON.stringify({ deploymentId: DEPLOYMENT_ID }), encoding: 'utf8',
+  })
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(result.stdout, `${SELECTOR}\n`)
 })
 
 test('Daemon environment default name has one source and help describes card ID relation', async () => {
@@ -75,36 +92,73 @@ test('test intent: bind-code issuance authenticates the owner request and return
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
   t.after(() => new Promise((resolve) => server.close(resolve)))
   const origin = `http://127.0.0.1:${server.address().port}`
-  const cookie = 'studio_session=fixture-session-value'
-  const child = spawn(process.execPath, [CODE_ISSUER, '--studio', origin, '--env', CARD_ID])
-  let stdout = ''
-  let stderr = ''
-  child.stdout.setEncoding('utf8').on('data', (chunk) => { stdout += chunk })
-  child.stderr.setEncoding('utf8').on('data', (chunk) => { stderr += chunk })
-  child.stdin.end(`${cookie}\n`)
-  const status = await new Promise((resolve, reject) => {
-    child.once('error', reject)
-    child.once('close', resolve)
-  })
+  const { status, stdout, stderr } = await runNode([CODE_ISSUER, '--studio', origin, '--environment-id', CARD_ID], `${COOKIE}\n`)
   assert.equal(status, 0, stderr)
   assert.equal(stdout, 'one-time-code-for-test\n')
-  assert.ok(!stderr.includes(cookie))
+  assert.ok(!stderr.includes(COOKIE))
   assert.deepEqual(requests.map(({ method, url }) => [method, url]), [
     ['GET', `/api/platform/environments/${CARD_ID}`],
     ['POST', `/api/platform/environments/${CARD_ID}/bind-codes`],
   ])
   for (const request of requests) {
-    assert.equal(request.cookie, cookie)
+    assert.equal(request.cookie, COOKIE)
     assert.equal(request.origin, origin)
   }
   assert.deepEqual(JSON.parse(requests[1].body), { expectedVersion: '7' })
 })
 
-test('test intent: bind-code helper rejects non-UUID selectors before a request', () => {
-  const result = spawnSync(process.execPath, [CODE_ISSUER, '--studio', 'http://127.0.0.1:8080', '--env', 'docker-reliability'], {
-    input: 'studio_session=fixture-session-value\n', encoding: 'utf8',
+test('bind-code helper rejects malformed numbers and complete selectors before a request', () => {
+  for (const id of [DEPLOYMENT_ID, SELECTOR, '01', '0', '1\n', '9223372036854775808']) {
+    const result = spawnSync(process.execPath, [CODE_ISSUER, '--studio', 'http://127.0.0.1:0', '--environment-id', id], {
+      input: `${COOKIE}\n`, encoding: 'utf8',
+    })
+    assert.equal(result.status, 1)
+    assert.match(result.stderr, /canonical positive int64 Environment ID/)
+    assert.equal(result.stdout, '')
+  }
+})
+
+test('Z0 discovers the deployment and decimal card, then issues a code using only the decimal ID', async (t) => {
+  const calls = []
+  const environmentRoute = '/api/platform/environments'
+  const routes = new Map([
+    ['GET /api/auth/deployment', { deploymentId: DEPLOYMENT_ID }],
+    [`GET ${environmentRoute}`, []],
+    [`POST ${environmentRoute}`, { id: CARD_ID, name: 'smoke-card' }],
+    [`GET ${environmentRoute}/${CARD_ID}`, { id: CARD_ID, version: '0' }],
+    [`POST ${environmentRoute}/${CARD_ID}/bind-codes`, { code: 'fixture-once' }],
+  ])
+  const server = createServer(async (request, response) => {
+    let body = ''
+    for await (const chunk of request) body += chunk
+    const key = `${request.method} ${request.url}`
+    calls.push({ key, cookie: request.headers.cookie, body })
+    response.setHeader('Content-Type', 'application/json')
+    if (key === 'POST /api/auth/login') {
+      response.setHeader('Set-Cookie', `${COOKIE}; HttpOnly; Path=/`)
+      response.end('{}')
+    } else if (request.headers.cookie === COOKIE && routes.has(key)) {
+      response.end(JSON.stringify(routes.get(key)))
+    } else {
+      response.writeHead(400).end('{}')
+    }
   })
-  assert.notEqual(result.status, 0)
-  assert.match(result.stderr, /canonical Environment UUID/)
-  assert.equal(result.stdout, '')
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => new Promise((resolve) => server.close(resolve)))
+  const origin = `http://127.0.0.1:${server.address().port}`
+  const selected = await runNode([STACK_BIND, 'environment', origin, 'smoke-card'])
+  assert.equal(selected.status, 0, selected.stderr)
+  assert.equal(selected.stdout, `${SELECTOR}\n`)
+  const code = await runNode([STACK_BIND, 'code', origin, CARD_ID])
+  assert.equal(code.status, 0, code.stderr)
+  assert.equal(code.stdout, 'fixture-once\n')
+  const invalid = await runNode([STACK_BIND, 'code', origin, SELECTOR])
+  assert.equal(invalid.status, 1)
+  assert.equal(invalid.stdout, '')
+  assert.deepEqual(calls.map(({ key }) => key), [
+    'POST /api/auth/login', 'GET /api/auth/deployment', `GET ${environmentRoute}`, `POST ${environmentRoute}`,
+    'POST /api/auth/login', `GET ${environmentRoute}/${CARD_ID}`, `POST ${environmentRoute}/${CARD_ID}/bind-codes`,
+  ])
+  assert.deepEqual(JSON.parse(calls[3].body), { name: 'smoke-card', daemonConfig: {} })
+  assert.deepEqual(JSON.parse(calls[6].body), { expectedVersion: '0' })
 })

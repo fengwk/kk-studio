@@ -18,7 +18,7 @@ param(
     [string] $Command = "install",
 
     [AllowEmptyString()]
-    [Alias("Env")][string] $EnvironmentId,
+    [string] $Env,
     [AllowEmptyString()]
     [string] $Version,
     [AllowEmptyString()]
@@ -40,8 +40,8 @@ foreach ($key in $PSBoundParameters.Keys) {
 }
 
 $script:ManagedBy = "scripts/daemon/install.ps1"
-$script:InstallParameterNames = @("EnvironmentId", "Version", "Studio")
-$script:UpdateParameterNames = @("EnvironmentId", "Version")
+$script:InstallParameterNames = @("Env", "Version", "Studio")
+$script:UpdateParameterNames = @("Env", "Version")
 $script:UuidPattern = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z"
 $script:VersionPattern = "^[0-9A-Za-z._+-]{1,64}$"
 $script:VerifyTimeoutSeconds = 30
@@ -104,8 +104,9 @@ Usage: .\install.ps1 install -Env <deploymentUUID>.<environmentId> -Version <ver
        .\install.ps1 recover -Env <deploymentUUID>.<environmentId>
        .\install.ps1 help
 
-One Studio card is one installation. The canonical -Env (-EnvironmentId) selector scopes the task and
-the program directory; two cards of the same user stay independent. All local installation,
+One Studio card is one installation. The -Env selector is a lowercase deployment UUID, a dot and
+a canonical positive int64 environment number. Cards with the same number from different deployments
+use separate directories and tasks. All local installation,
 update, binding and uninstall operations are serialized by a single outer lock
 (%USERPROFILE%\.kk-studio\environments\install.lock).
 
@@ -179,14 +180,14 @@ function Assert-RequiredValue {
     Assert-NoControlCharacters -Value $Value -Name $Name
 }
 
-function Assert-EnvironmentId {
+function Assert-EnvSelector {
     param([AllowEmptyString()][string] $Value)
-    Assert-RequiredValue -Value $Value -Name "-EnvironmentId"
+    Assert-RequiredValue -Value $Value -Name "-Env"
     $parts = $Value.Split('.')
     $number = 0L
     if ($parts.Length -ne 2 -or $parts[0] -cnotmatch $script:UuidPattern -or
         $parts[1] -cnotmatch '^[1-9][0-9]{0,18}\z' -or -not [long]::TryParse($parts[1], [ref] $number)) {
-        Throw-Failure "-EnvironmentId must be a canonical lowercase UUID followed by a dot and positive int64 environmentId (value not echoed)"
+        Throw-Failure "-Env must be a canonical lowercase UUID followed by a dot and positive int64 environmentId (value not echoed)"
     }
     $script:TargetSelector = $Value
 }
@@ -474,7 +475,7 @@ function Initialize-HostContext {
         Throw-Failure "cannot resolve the current Windows user SID"
     }
     $script:CurrentSid = $identity.User.Value
-    Assert-EnvironmentId -Value $EnvironmentId
+    Assert-EnvSelector -Value $Env
     # 在线更新作业传入自己的 operationId，使固定 last-operation.json 能与发起它的控制命令对应；
     # 非法值忽略，人工命令始终使用本地生成的身份。
     $script:OperationId = [Guid]::NewGuid().ToString()
@@ -1434,7 +1435,7 @@ function Assert-ManagedRecoveryTask {
     $expectedScript = Join-Path $script:WorkDirectory "managed-recovery.ps1"
     $expectedArguments = ConvertTo-WindowsCommandLine -Arguments @(
         "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", $expectedScript,
-        "-Command", "recover", "-EnvironmentId", $script:TargetSelector)
+        "-Command", "recover", "-Env", $script:TargetSelector)
     if ($actions.Count -ne 1 -or
         -not ([string]$actions[0].Execute).Equals($expectedExecutable, [StringComparison]::OrdinalIgnoreCase) -or
         -not ([string]$actions[0].Arguments).Equals($expectedArguments, [StringComparison]::Ordinal) -or
@@ -1463,7 +1464,7 @@ function Register-UpgradeRecoveryTask {
     $powerShell = Get-RecoveryPowerShell
     $arguments = ConvertTo-WindowsCommandLine -Arguments @(
         "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", $scriptPath,
-        "-Command", "recover", "-EnvironmentId", $script:TargetSelector)
+        "-Command", "recover", "-Env", $script:TargetSelector)
     $action = New-ScheduledTaskAction -Execute $powerShell -Argument $arguments `
         -WorkingDirectory $script:WorkDirectory
     $logon = New-ScheduledTaskTrigger -AtLogOn -User $script:CurrentSid
@@ -1877,7 +1878,7 @@ function Select-UpgradeRestoreSnapshot {
 }
 
 function Invoke-UpgradeRecovery {
-    Assert-OptionSet -ForCommand "recover" -Allowed @("EnvironmentId")
+    Assert-OptionSet -ForCommand "recover" -Allowed @("Env")
     Initialize-HostContext
     $script:PreserveManagedRecovery = $true
     $source = Join-Path $script:WorkDirectory "managed-recovery-helper"
@@ -2118,7 +2119,7 @@ function Invoke-Update {
 }
 
 function Invoke-Status {
-    Assert-OptionSet -ForCommand "status" -Allowed @("EnvironmentId")
+    Assert-OptionSet -ForCommand "status" -Allowed @("Env")
     Initialize-HostContext
     $task = Find-DaemonTask
     if ($null -eq $task) {
@@ -2157,7 +2158,7 @@ function Invoke-Status {
 }
 
 function Invoke-Uninstall {
-    Assert-OptionSet -ForCommand "uninstall" -Allowed @("EnvironmentId", "DeleteCardData")
+    Assert-OptionSet -ForCommand "uninstall" -Allowed @("Env", "DeleteCardData")
     Initialize-HostContext
     if (-not (Test-Path -LiteralPath $script:EnvironmentRoot -PathType Container)) {
         Write-Host "KK Studio 环境未安装受管服务。配置、凭据与用户数据均已保留。"
