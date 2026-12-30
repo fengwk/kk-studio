@@ -285,6 +285,11 @@ class EnvironmentDaemonServerTest {
   void processExecInvokeCarriesOptionalExecutionIdentity() {
     Fixture fixture = new Fixture();
     FakeControlChannel channel = fixture.connectReady("invoke-execution-identity");
+    fixture.ownership =
+        (id, control, environment) ->
+            id.equals(9007199254740995L)
+                && control.equals(9007199254740996L)
+                && environment.equals(ENVIRONMENT_ID.value());
     Execution execution = new Execution(9007199254740995L, 9007199254740996L, "/srv/repo");
     EnvironmentCapabilityExecutionRequest request =
         new EnvironmentCapabilityExecutionRequest(
@@ -301,6 +306,7 @@ class EnvironmentDaemonServerTest {
     assertEquals(execution.executionId(), invoke.getInvoke().getExecution().getExecutionId());
     assertEquals(execution.controlId(), invoke.getInvoke().getExecution().getControlId());
     assertEquals(execution.cwd(), invoke.getInvoke().getExecution().getCwd());
+    assertTrue(invoke.getInvoke().getExecution().getEnvironmentOwner());
     assertThrows(
         NullPointerException.class,
         () -> new Execution(null, execution.controlId(), execution.cwd()));

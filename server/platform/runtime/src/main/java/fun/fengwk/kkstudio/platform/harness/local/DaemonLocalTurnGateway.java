@@ -41,6 +41,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnState;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnSteer;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnStopJob;
 import fun.fengwk.kkstudio.platform.daemon.protocol.MessageType;
+import fun.fengwk.kkstudio.platform.daemon.server.ExecutionOwnership;
 
 import java.io.IOException;
 import java.time.Duration;
@@ -56,7 +57,10 @@ public final class DaemonLocalTurnGateway implements LocalTurnGateway {
 
   private final EnvironmentLocalTurnClients clients;
 
-  public DaemonLocalTurnGateway(EnvironmentLocalTurnClients clients) {
+  private final ExecutionOwnership ownership;
+
+  public DaemonLocalTurnGateway(EnvironmentLocalTurnClients clients, ExecutionOwnership ownership) {
+    this.ownership = ownership;
     this.clients = clients;
   }
 
@@ -120,10 +124,13 @@ public final class DaemonLocalTurnGateway implements LocalTurnGateway {
         identity.routeGeneration());
   }
 
-  private static LocalLaunchAuthorization authorization(Authorization authorization) {
+  private LocalLaunchAuthorization authorization(Authorization authorization, Long environmentId) {
     return LocalLaunchAuthorization.newBuilder()
         .setExecutionId(authorization.executionId())
         .setControlId(authorization.controlId())
+        .setEnvironmentOwner(
+            ownership.ownsEnvironment(
+                authorization.executionId(), authorization.controlId(), environmentId))
         .setDaemonInstanceId(authorization.instance().toString())
         .setRouteGeneration(authorization.generation().toString())
         .setIssuedAtMillis(authorization.issuedAtMillis())
@@ -164,14 +171,14 @@ public final class DaemonLocalTurnGateway implements LocalTurnGateway {
     return builder.build();
   }
 
-  private static LocalTurnControl control(
-      Long runId, String requestId, Long executionId, Control action) {
+  private LocalTurnControl control(
+      Long environmentId, Long runId, String requestId, Long executionId, Control action) {
     LocalTurnControl.Builder builder =
         LocalTurnControl.newBuilder().setRunId(runId).setRequestId(requestId);
     if (action instanceof Attach attach) {
       builder.setAttach(
           LocalTurnAttach.newBuilder()
-              .setAuthorization(authorization(attach.authorization()))
+              .setAuthorization(authorization(attach.authorization(), environmentId))
               .setStreamEpoch(attach.epoch())
               .setCommittedCursor(attach.cursor())
               .setSealIfUnstarted(attach.seal()));
@@ -179,7 +186,7 @@ public final class DaemonLocalTurnGateway implements LocalTurnGateway {
       LocalTurnPlan plan = plan(start.plan(), start.approvals());
       var launch =
           LocalTurnStart.newBuilder()
-              .setAuthorization(authorization(start.authorization()))
+              .setAuthorization(authorization(start.authorization(), environmentId))
               .setPlan(plan);
       if (start.plan().plan().compact()) {
         builder.setCompact(launch);
@@ -255,7 +262,7 @@ public final class DaemonLocalTurnGateway implements LocalTurnGateway {
     };
   }
 
-  private static final class DaemonConnection implements Connection {
+  private final class DaemonConnection implements Connection {
     private final EnvironmentLocalTurnClient client;
     private final Route route;
 
@@ -272,7 +279,8 @@ public final class DaemonLocalTurnGateway implements LocalTurnGateway {
     @Override
     public Snapshot exchange(Long runId, String requestId, Long executionId, Control action)
         throws IOException, InterruptedException {
-      LocalTurnControl request = control(runId, requestId, executionId, action);
+      LocalTurnControl request =
+          control(route.environmentId(), runId, requestId, executionId, action);
       Envelope envelope =
           Envelope.newBuilder()
               .setEnvironmentId(route.environmentId())

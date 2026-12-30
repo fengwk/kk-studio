@@ -217,6 +217,7 @@ public class EnvironmentService {
               result.setEnvironmentId(id.toString());
               result.setEnvironmentName(name);
               result.setDaemonToken(token);
+              result.setDeploymentId(noiseKeys.deploymentId().toString());
               result.setStudioPublicKey(Base64.getEncoder().encodeToString(noiseKeys.publicKey()));
               return result;
             });

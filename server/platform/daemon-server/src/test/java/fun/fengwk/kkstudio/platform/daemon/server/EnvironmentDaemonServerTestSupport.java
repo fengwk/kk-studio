@@ -526,6 +526,8 @@ final class EnvironmentDaemonServerTestSupport {
       this(configExecutor, clock, null);
     }
 
+    ExecutionOwnership ownership = (execution, control, environment) -> false;
+
     Fixture(Executor configExecutor, Clock clock, ExecutionCallHandler executionCallHandler) {
       configs.put(ENVIRONMENT_ID, configSnapshot(ENVIRONMENT_ID, 0L));
       configs.put(OTHER_ENVIRONMENT_ID, configSnapshot(OTHER_ENVIRONMENT_ID, 0L));
@@ -570,7 +572,9 @@ final class EnvironmentDaemonServerTestSupport {
               (environmentId, invocationId) ->
                   exitReceiptLookup.isAcknowledged(environmentId, invocationId),
               clock,
-              executionCallHandler);
+              executionCallHandler,
+              (execution, control, environment) ->
+                  ownership.ownsEnvironment(execution, control, environment));
     }
 
     private Optional<EnvironmentConfigSnapshot> findConfig(EnvironmentId environmentId) {

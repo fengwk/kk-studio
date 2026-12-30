@@ -150,7 +150,8 @@ final class DaemonProtoMapping {
       EnvironmentId environmentId,
       String invocationId,
       EnvironmentCapabilityExecutionRequest request,
-      EnvironmentServerSettings currentSettings) {
+      EnvironmentServerSettings currentSettings,
+      ExecutionOwnership ownership) {
     EnvironmentCapabilityDescriptor descriptor = request.descriptor();
     Invoke.Builder invoke =
         Invoke.newBuilder()
@@ -165,6 +166,9 @@ final class DaemonProtoMapping {
           ExecutionIdentity.newBuilder()
               .setExecutionId(execution.executionId())
               .setControlId(execution.controlId())
+              .setEnvironmentOwner(
+                  ownership.ownsEnvironment(
+                      execution.executionId(), execution.controlId(), environmentId.value()))
               .setCwd(execution.cwd())
               .build());
     }

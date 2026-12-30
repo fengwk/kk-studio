@@ -19,6 +19,7 @@ import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentSessionListener;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentUpdateListener;
 import fun.fengwk.kkstudio.platform.daemon.server.ExecutionCallHandler;
 import fun.fengwk.kkstudio.platform.daemon.server.ExecutionExitReceiptLookup;
+import fun.fengwk.kkstudio.platform.daemon.server.ExecutionOwnership;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentChangeNotifier;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.settings.SystemSettings;
@@ -27,7 +28,6 @@ import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
-import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -74,7 +74,7 @@ public class EnvironmentServerConfiguration {
       @Lazy ExecutionCallHandler executionCalls,
       Clock clock,
       @Qualifier("environmentConfigExecutor") ExecutorService environmentConfigExecutor,
-      @Qualifier("deploymentId") UUID deploymentId) {
+      @Lazy ExecutionOwnership ownership) {
     var server =
         new EnvironmentDaemonServer(
             environmentRegistry,
@@ -89,7 +89,7 @@ public class EnvironmentServerConfiguration {
             exitReceiptLookup,
             clock,
             executionCalls,
-            deploymentId);
+            ownership);
     bus.subscribe(
         EnvironmentChangeNotifier.DELETED_TOPIC,
         payload -> server.environmentDeleted(EnvironmentId.parse(payload)),

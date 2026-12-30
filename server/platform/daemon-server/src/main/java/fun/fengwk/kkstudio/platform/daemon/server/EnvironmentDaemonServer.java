@@ -65,6 +65,7 @@ public final class EnvironmentDaemonServer
   private final EnvironmentConfigSource configSource;
   private final Executor configExecutor;
   private final ExecutionExitReceiptLookup exitReceiptLookup;
+  private final ExecutionOwnership ownership;
   private final ExecutionCallHandler executionCallHandler;
   private final ThreadPoolExecutor executionExecutor;
 
@@ -92,7 +93,9 @@ public final class EnvironmentDaemonServer
       Executor configExecutor,
       ExecutionExitReceiptLookup exitReceiptLookup,
       Clock clock,
-      ExecutionCallHandler executionCallHandler) {
+      ExecutionCallHandler executionCallHandler,
+      ExecutionOwnership ownership) {
+    this.ownership = Objects.requireNonNull(ownership, "ownership");
     this.transferCoordinator =
         new DaemonTransferCoordinator(Objects.requireNonNull(clock, "clock"));
     this.leaseStore = Objects.requireNonNull(leaseStore, "leaseStore");
@@ -450,7 +453,8 @@ public final class EnvironmentDaemonServer
       }
       // 确定未发出的本地协议组装与合法性校验必须在登记在途调用之前完成，避免本地拒绝误关健康连接或残留幽灵调用。
       Envelope invokeEnvelope =
-          DaemonProtoMapping.invokeEnvelope(environmentId, invocationId, request, settings());
+          DaemonProtoMapping.invokeEnvelope(
+              environmentId, invocationId, request, settings(), ownership);
       ControlProtocolCodec.validateBinary(invokeEnvelope);
       invocationTracker.register(active);
 
