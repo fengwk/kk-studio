@@ -78,7 +78,7 @@ func (s *Store) load() error {
 			return fmt.Errorf("invalid document state: %w", err)
 		}
 		for path, d := range saved.Drafts {
-			if path != d.Path || !validPath(path) || s.inStateDir(path) || !d.Dirty || d.Revision == 0 || d.Revision > saved.Clock || !validText(d.Base) || !validText(d.Draft) {
+			if path != d.Path || !validPath(path) || s.privateName(path) || !d.Dirty || d.Revision == 0 || d.Revision > saved.Clock || !validText(d.Base) || !validText(d.Draft) {
 				return errors.New("invalid document record")
 			}
 			if int64(len(d.Base)) > s.limits.MaxTextBytes || int64(len(d.Draft)) > s.limits.MaxTextBytes {
