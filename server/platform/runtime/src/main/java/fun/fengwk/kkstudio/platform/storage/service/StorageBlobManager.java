@@ -171,7 +171,7 @@ public class StorageBlobManager {
         s3PresignService.presignDownload(StorageObjectKeys.blobPreview(blobId), null));
   }
 
-  /** 后台维护用：回收残留 DELETING blob 的 S3 对象并条件删除其行，返回处理行数。 */
+  /** 后台维护用：回收残留 DELETING blob 的 S3 对象并条件删除其行，返回实际删除行数。 */
   public int sweepDeleting() {
     int swept = 0;
     for (Long blobId : blobRepository.listDeletingIds(StorageBlobManager.MAX_SWEEP_BATCH)) {
@@ -180,8 +180,9 @@ public class StorageBlobManager {
           continue;
         }
         deleteObjects(blobId);
-        blobRepository.deleteDeleting(blobId);
-        swept++;
+        if (blobRepository.deleteDeleting(blobId)) {
+          swept++;
+        }
       } catch (RuntimeException error) {
         log.warn(
             "storage blob sweep failed for blob {}: {}", blobId, error.getClass().getSimpleName());

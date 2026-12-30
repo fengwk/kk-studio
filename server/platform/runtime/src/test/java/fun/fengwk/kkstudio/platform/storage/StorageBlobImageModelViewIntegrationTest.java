@@ -166,8 +166,7 @@ class StorageBlobImageModelViewIntegrationTest extends PostgresSpringTestSupport
         Future<Integer> second = pool.submit(blobs::sweepDeleting);
         awaitLockWaiters(2);
         blocker.rollback();
-        await(first);
-        await(second);
+        assertEquals(1, await(first) + await(second));
       } finally {
         pool.shutdownNow();
         blocker.rollback();

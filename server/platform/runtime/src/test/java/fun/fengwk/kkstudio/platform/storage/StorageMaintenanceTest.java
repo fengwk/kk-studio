@@ -170,16 +170,22 @@ class StorageMaintenanceTest {
             mock(StorageObjectCleanupService.class),
             tempReceipts,
             properties(Duration.ofHours(1)));
-    maintenance.start();
-    assertTrue(uploads.entered.await(5, TimeUnit.SECONDS));
+    try {
+      maintenance.start();
+      assertTrue(uploads.entered.await(5, TimeUnit.SECONDS));
 
-    for (int i = 0; i < 100; i++) {
-      maintenance.wake();
+      for (int i = 0; i < 100; i++) {
+        maintenance.wake();
+      }
+      assertEquals(2, uploads.finished.getCount(), "首轮必须等全部唤醒发出后才可结束");
+      uploads.release.countDown();
+      assertTrue(uploads.finished.await(5, TimeUnit.SECONDS));
+      executor(maintenance).submit(() -> {}).get(5, TimeUnit.SECONDS);
+      assertEquals(2, uploads.calls.get());
+    } finally {
+      uploads.release.countDown();
+      maintenance.close();
     }
-    uploads.release.countDown();
-    assertTrue(uploads.finished.await(5, TimeUnit.SECONDS));
-
-    maintenance.close();
     maintenance.close();
     assertFalse(maintenance.isRunning());
     int callsAfterClose = uploads.calls.get();
@@ -515,9 +521,11 @@ class StorageMaintenanceTest {
       if (current == 1) {
         entered.countDown();
         try {
-          release.await(5, TimeUnit.SECONDS);
+          // 只由测试线程显式放行；断言失败时也会在 finally 中释放。
+          release.await();
         } catch (InterruptedException ignored) {
           Thread.currentThread().interrupt();
+          return 0;
         }
       }
       finished.countDown();

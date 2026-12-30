@@ -1,8 +1,10 @@
 package fun.fengwk.kkstudio.platform.storage;
 
 import static fun.fengwk.kkstudio.platform.storage.TestIds.nextId;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -22,6 +24,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.orchestration.StorageMaintenance;
 import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
 import fun.fengwk.kkstudio.platform.settings.SystemSettings;
@@ -61,8 +64,8 @@ import java.util.concurrent.atomic.AtomicReference;
 /**
  * 对象清理墓碑（{@code storage_object_cleanup}）在真实 PostgreSQL + 内存 S3 上的有界收敛回归。
  *
- * <p>核心不变式：物理删除对象之前必须先在同一事务内登记不可再绑定的对象 key 与硬写入退休边界 {@code retirable_at}。截止前成功删除保留墓碑并在不晚于 {@code
- * retirable_at} 时再次确认清理；迟到写入在截止前仍会被后续清扫删掉；截止后确认性删除成功才以 CAS（{@code retirable_at <=
+ * <p>核心不变式：物理删除对象之前必须先在同一事务内登记不可再绑定的对象 key 与硬写入退休边界 {@code
+ * retirable_at}。截止前成功删除保留墓碑并按退避策略再次确认清理；迟到写入在截止前仍会被后续清扫删掉；截止后确认性删除成功才以 CAS（{@code retirable_at <=
  * claimed_retirable_at}）删除墓碑行，避免并发重新入队拉长截止时误删，删除失败则始终退避重试。
  *
  * @author fengwk
@@ -177,14 +180,21 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
       assertTrue(hasCleanupRecord(candidateKey), "tombstone must remain before retirable_at");
       assertFalse(s3Storage.hasObject(candidateKey));
 
+      assertFalse(s3Storage.hasObject(StorageObjectKeys.uploadOriginal(uploadId)));
       copyResume.countDown();
-      assertThrows(
-          ExecutionException.class,
-          () -> completing.get(30, TimeUnit.SECONDS),
-          "the old writer must fail once its anchor row is gone");
-      assertTrue(
-          s3Storage.hasObject(candidateKey),
-          "the late server-side COPY still lands: exactly the orphan F01 is about");
+      ExecutionException failure =
+          assertThrows(
+              ExecutionException.class,
+              () -> completing.get(30, TimeUnit.SECONDS),
+              "the old writer must fail once its anchor row is gone");
+      DomainException missing = assertInstanceOf(DomainException.class, failure.getCause());
+      assertEquals("unknown upload: " + uploadId, missing.getMessage());
+      assertArrayEquals(content, s3Storage.objectBytes(candidateKey));
+      assertEquals(
+          "application/octet-stream",
+          s3Storage
+              .headObject(candidateKey, ReadDeadline.after(Duration.ofSeconds(1)))
+              .contentType());
 
       // 未到期前立即清扫不会命中；到期后仍会清理迟到写入，且仍未到 retirable_at 时保留墓碑。
       assertEquals(0, objectCleanupService.sweepOnce());
@@ -272,7 +282,25 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
     assertFalse(hasCleanupRecord(previewKey));
   }
 
-  /** 截止前成功删除不移除墓碑，并把 next_attempt_at 安排在不超过 retirable_at 处以便到点立即确认退休。 */
+  @Test
+  void retirementWithinRetryDelayDoesNotShortenBackoff() {
+    String key = StorageObjectKeys.blobPreview(nextId());
+    Duration retry = maintenanceProperties.getObjectCleanupRetryDelay();
+    Duration delay = retry.dividedBy(2);
+    tx.executeWithoutResult(status -> objectCleanupService.enqueueAfterDelay(key, delay));
+    Instant enqueued = retireAfter(key).toInstant().minus(delay);
+    assertEquals(1, objectCleanupService.sweepOnce());
+    assertTrue(hasCleanupRecord(key));
+    assertFalse(nextAttempt(key).toInstant().isBefore(enqueued.plus(retry)));
+    assertEquals(0, objectCleanupService.sweepOnce());
+    passRetireAfter();
+    assertTrue(hasCleanupRecord(key));
+    makeCleanupsDue();
+    assertEquals(1, objectCleanupService.sweepOnce());
+    assertFalse(hasCleanupRecord(key));
+  }
+
+  /** 退休点在短退避与长间隔之间时按退休点调度。 */
   @Test
   void deleteBeforeRetireAfterKeepsTombstoneAndSchedulesAtRetireAfter() {
     String key = StorageObjectKeys.blobPreview(nextId());
@@ -287,7 +315,7 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
     assertEquals(
         retireAfter(key),
         nextAttempt(key),
-        "when retirable_at is sooner than longInterval, next_attempt_at should align to retirable_at");
+        "when retirable_at falls between retryDelay and longInterval, next_attempt_at should align to retirable_at");
   }
 
   /** 截止后成功删除移除墓碑；截止后若 S3 删除失败，必须保留墓碑并短退避重试，直到重试成功才移除。 */
@@ -623,7 +651,7 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
   }
 
   /**
-   * 认领后的下次尝试时间由数据库时钟推进：当 {@code retirable_at} 晚于配置长间隔时按长间隔推进，晚于当下但早于长间隔时对齐到 {@code
+   * 认领后的下次尝试时间由数据库时钟推进：当 {@code retirable_at} 晚于配置长间隔时按长间隔推进，晚于短退避但早于长间隔时对齐到 {@code
    * retirable_at}，紧接着反复清扫必为空批次，绝不忙循环。
    */
   @Test

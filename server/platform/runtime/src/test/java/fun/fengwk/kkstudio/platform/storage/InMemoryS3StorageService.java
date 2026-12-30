@@ -43,8 +43,9 @@ public class InMemoryS3StorageService extends S3StorageService {
     super(new S3StorageProperties(), mock(S3Client.class));
   }
 
-  private final Map<String, byte[]> objects = new ConcurrentHashMap<>();
-  private final Map<String, String> contentTypes = new ConcurrentHashMap<>();
+  private record StoredObject(byte[] bytes, String contentType) {}
+
+  private final Map<String, StoredObject> objects = new ConcurrentHashMap<>();
   private final Map<String, String> putChecksums = new ConcurrentHashMap<>();
   private final List<NetworkCall> networkCalls = new CopyOnWriteArrayList<>();
   private final Map<String, RuntimeException> deleteFailures = new ConcurrentHashMap<>();
@@ -54,7 +55,6 @@ public class InMemoryS3StorageService extends S3StorageService {
   /** 清空全部对象（每个测试前调用）。 */
   public void clear() {
     objects.clear();
-    contentTypes.clear();
     putChecksums.clear();
     networkCalls.clear();
     deleteFailures.clear();
@@ -81,8 +81,8 @@ public class InMemoryS3StorageService extends S3StorageService {
   }
 
   public byte[] objectBytes(String key) {
-    byte[] bytes = objects.get(key);
-    return bytes == null ? null : bytes.clone();
+    StoredObject object = objects.get(key);
+    return object == null ? null : object.bytes().clone();
   }
 
   public String putChecksumSHA256(String key) {
@@ -112,8 +112,7 @@ public class InMemoryS3StorageService extends S3StorageService {
 
   /** 模拟浏览器直传：直接写入 uploads/{uploadId}/original 对象。 */
   public void putDirect(String key, byte[] content, String contentType) {
-    objects.put(key, content.clone());
-    contentTypes.put(key, contentType);
+    objects.put(key, new StoredObject(content.clone(), contentType));
   }
 
   @Override
@@ -132,8 +131,7 @@ public class InMemoryS3StorageService extends S3StorageService {
           && !checksumSHA256.equals(Base64.getEncoder().encodeToString(sha256(bytes)))) {
         throw new IllegalArgumentException("S3 checksum mismatch");
       }
-      objects.put(key, bytes);
-      contentTypes.put(key, contentType);
+      objects.put(key, new StoredObject(bytes, contentType));
       if (checksumSHA256 != null) {
         putChecksums.put(key, checksumSHA256);
       }
@@ -165,31 +163,31 @@ public class InMemoryS3StorageService extends S3StorageService {
   }
 
   private S3ObjectMetadata metadata(String key, boolean withChecksum) {
-    byte[] bytes = objects.get(key);
-    if (bytes == null) {
+    StoredObject object = objects.get(key);
+    if (object == null) {
       throw NoSuchKeyException.builder().message("missing: " + key).build();
     }
     return new S3ObjectMetadata(
-        bytes.length,
-        contentTypes.get(key),
-        withChecksum ? Base64.getEncoder().encodeToString(sha256(bytes)) : null);
+        object.bytes().length,
+        object.contentType(),
+        withChecksum ? Base64.getEncoder().encodeToString(sha256(object.bytes())) : null);
   }
 
   public S3ObjectStream readObject(String key) {
     record("readObject", key);
-    byte[] bytes = objects.get(key);
-    if (bytes == null) {
+    StoredObject object = objects.get(key);
+    if (object == null) {
       throw NoSuchKeyException.builder().message("missing: " + key).build();
     }
     GetObjectResponse response =
         GetObjectResponse.builder()
-            .contentLength((long) bytes.length)
-            .contentType(contentTypes.get(key))
+            .contentLength((long) object.bytes().length)
+            .contentType(object.contentType())
             .build();
     return new S3ObjectStream(
         new ResponseInputStream<>(
-            response, AbortableInputStream.create(new ByteArrayInputStream(bytes.clone()))),
-        metadata(key, false));
+            response, AbortableInputStream.create(new ByteArrayInputStream(object.bytes()))),
+        new S3ObjectMetadata(object.bytes().length, object.contentType(), null));
   }
 
   @Override
@@ -206,20 +204,18 @@ public class InMemoryS3StorageService extends S3StorageService {
       throw failure;
     }
     objects.remove(key);
-    contentTypes.remove(key);
   }
 
   @Override
   public void copyObject(String sourceKey, String targetKey, ReadDeadline deadline) {
     requireNotExpired("COPY", targetKey, deadline);
     record("copyObject", sourceKey + " -> " + targetKey);
-    byte[] bytes = objects.get(sourceKey);
-    if (bytes == null) {
+    StoredObject source = objects.get(sourceKey);
+    if (source == null) {
       throw NoSuchKeyException.builder().message("missing source: " + sourceKey).build();
     }
     copyInFlightHook.run();
-    objects.put(targetKey, bytes.clone());
-    contentTypes.put(targetKey, contentTypes.get(sourceKey));
+    objects.put(targetKey, source);
   }
 
   private static void requireNotExpired(String operation, String key, ReadDeadline deadline) {
