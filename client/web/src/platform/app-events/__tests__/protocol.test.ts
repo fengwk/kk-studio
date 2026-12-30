@@ -5,6 +5,15 @@ import {
   INVALID_EVENT_PAYLOAD,
 } from '@/platform/app-events/protocol'
 
+it('accepts only identifier-free empty workbench change hints', () => {
+  const resource = { kind: 'workbench-tabs' } as const
+  const message = { type: 'event', resource, name: 'changed', data: {} }
+  expect(JSON.parse(encodeClientMessage({ type: 'subscribe', resource }))).toEqual({ type: 'subscribe', resource })
+  expect(decodeServerMessage(JSON.stringify(message))).toEqual(message)
+  expect(decodeServerMessage(JSON.stringify({ ...message, resource: { ...resource, id: '1' } }))).toBeNull()
+  expect(decodeServerMessage(JSON.stringify({ ...message, data: { id: '1' } }))).toMatchObject({ type: 'error', code: INVALID_EVENT_PAYLOAD, resource })
+})
+
 const THREAD_ID = '9007199254740993'
 const threadResource = { kind: 'thread', id: THREAD_ID } as const
 const treeResource = { kind: 'thread-tree', id: THREAD_ID } as const

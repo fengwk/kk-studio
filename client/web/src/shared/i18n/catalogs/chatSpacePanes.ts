@@ -1,6 +1,16 @@
 import type { LocaleCatalog } from '../types'
 
 export const chatSpacePanesCatalog = {
+  'tabs.list': { 'en-US': 'Workbench tabs', 'zh-CN': '工作台标签页' },
+  'tabs.name': { 'en-US': 'Tab {{number}}', 'zh-CN': '标签页 {{number}}' },
+  'tabs.create': { 'en-US': 'New tab', 'zh-CN': '新建标签页' },
+  'tabs.rename': { 'en-US': 'Rename tab', 'zh-CN': '重命名标签页' },
+  'tabs.close': { 'en-US': 'Close tab', 'zh-CN': '关闭标签页' },
+  'tabs.others': { 'en-US': 'Close other tabs', 'zh-CN': '关闭其他标签页' },
+  'tabs.move': { 'en-US': 'Move active pane to…', 'zh-CN': '移动当前窗格到…' },
+  'tabs.actions': { 'en-US': 'Tab actions', 'zh-CN': '标签页操作' },
+  'tabs.remote': { 'en-US': 'Apply remote changes', 'zh-CN': '应用其他设备的更改' },
+  'tabs.reload': { 'en-US': 'Reload tabs', 'zh-CN': '重新加载标签页' },
   'pane.splitRight': { 'en-US': 'Split right', 'zh-CN': '向右拆分' },
   'pane.splitDown': { 'en-US': 'Split down', 'zh-CN': '向下拆分' },
   'pane.split': { 'en-US': 'Split pane', 'zh-CN': '拆分窗格' },

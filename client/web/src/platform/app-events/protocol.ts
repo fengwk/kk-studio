@@ -6,7 +6,7 @@
  *   Thread 可附带 afterEntryId（canonical positive int64）；
  *   thread-tree 可附带 afterTreeCursor（lowercase SHA-256 hex）。
  * - chat-space-tree subscribe 必带订阅身份 subscriptionId（canonical UUID），不是续接位置。
- * - {"type":"subscribe","resource":{"kind":"actor-threads"|"interactions"|"environments"|"chat-spaces"}}
+ * - {"type":"subscribe","resource":{"kind":"actor-threads"|"interactions"|"environments"|"workbench-tabs"|"chat-spaces"}}
  * - {"type":"unsubscribe","resource":{...}}
  * - {"type":"refresh","resource":{"kind":"thread"|"thread-tree","id":"<positive int64>"}}（已订阅资源的完整快照）
  * - {"type":"ide-use","browserSessionId":"<UUID>","revision":"<positive decimal>","publicKey":"<base64url>",
@@ -45,7 +45,7 @@
  *
  * 解码是真正严格的：每种 type/name 只接受精确字段集、多余/未知字段一律拒绝；
  * resource 精确只有 kind+id 且 id 必须是 canonical positive int64 字符串；
- * 全局 actor-threads/interactions/environments/chat-spaces resource 不带 id；
+ * 全局 actor-threads/interactions/environments/workbench-tabs/chat-spaces resource 不带 id；
  * resource/name 组合必须合法（thread 仅 snapshot|realtime，
  * 提示型资源仅 changed，两种树仅 snapshot|delta）；仅 thread-tree 事件带 cursor（SHA-256 hex）。
  * Thread 与提示型资源的 ack cursor 恒为 '0'，其事件不携带 cursor；realtime data 必须是非数组 JSON
@@ -88,6 +88,7 @@ type ApplicationEventResourceKind =
   | 'actor-threads'
   | 'interactions'
   | 'environments'
+  | 'workbench-tabs'
   | 'chat-space'
   | 'chat-space-trash'
   | 'chat-space-tree'
@@ -99,6 +100,7 @@ export type ApplicationEventResource =
   | { kind: 'actor-threads' }
   | { kind: 'interactions' }
   | { kind: 'environments' }
+  | { kind: 'workbench-tabs' }
   | { kind: 'chat-space'; id: string }
   | { kind: 'chat-space-trash'; id: string }
   | { kind: 'chat-space-tree'; id: string }
@@ -292,7 +294,7 @@ type ApplicationEventInteractionsChangedEvent = {
 /** List hints carry neither identifiers nor private data. */
 type ApplicationEventListChangedEvent = {
   type: 'event'
-  resource: ApplicationEventResource & { kind: 'environments' | 'actor-threads' }
+  resource: ApplicationEventResource & { kind: 'environments' | 'workbench-tabs' | 'actor-threads' }
   name: 'changed'
   data: Record<string, never>
 }
@@ -613,6 +615,7 @@ function decodeEventData(
     case 'interactions':
       return decodeInteractionsChangedEvent(parsed, resource)
     case 'actor-threads':
+    case 'workbench-tabs':
     case 'environments':
       return decodeListChangedEvent(parsed, resource)
     case 'chat-space-trash':
@@ -753,7 +756,7 @@ function decodeThreadTreeEvent(
 
 function decodeListChangedEvent(
   parsed: Record<string, unknown>,
-  resource: ApplicationEventResource & { kind: 'environments' | 'actor-threads' },
+  resource: ApplicationEventResource & { kind: 'environments' | 'workbench-tabs' | 'actor-threads' },
 ): ApplicationEventServerMessage | null {
   if (!hasExactFields(parsed.data, [])) {
     return null
@@ -776,7 +779,7 @@ function parseResource(value: unknown): ApplicationEventResource | null {
   if (!isRecord(value) || typeof value.kind !== 'string') {
     return null
   }
-  if (value.kind === 'actor-threads' || value.kind === 'interactions' || value.kind === 'environments' || value.kind === 'chat-spaces') {
+  if (value.kind === 'actor-threads' || value.kind === 'interactions' || value.kind === 'workbench-tabs' || value.kind === 'environments' || value.kind === 'chat-spaces') {
     return hasExactFields(value, ['kind']) ? { kind: value.kind } : null
   }
   if (
@@ -794,6 +797,7 @@ function isHintResourceKind(kind: ApplicationEventResourceKind): boolean {
   return (
     kind === 'actor-threads'
     || kind === 'interactions'
+    || kind === 'workbench-tabs'
     || kind === 'environments'
     || kind === 'chat-space-trash'
     || kind === 'chat-space'

@@ -1,4 +1,6 @@
 import '@/test-support/deployment-fixture'
+import { useChatSpacePanes } from '@/features/chat-space/useChatSpacePanes'
+import { ApplicationEventProvider } from '@/platform/app-events'
 import { createRoot } from 'react-dom/client'
 import { useState } from 'react'
 import { PaneLayout, usePaneState } from '@/features/chat-space/panes'
@@ -45,4 +47,15 @@ export function Harness() {
   </div>
 }
 
-createRoot(document.getElementById('root')!).render(<Harness />)
+export function WorkbenchHarness() {
+  const [notice, report] = useState('')
+  const panes = useChatSpacePanes({
+    userId: '101', space: { id: '1', title: 'Fixture', version: '1' }, rows: new Map(),
+    renderers: {}, closeView: async () => true, report,
+  })
+  return <>{notice && <div role="alert">{notice}</div>}{panes.render(null)}{panes.confirmation}</>
+}
+
+createRoot(document.getElementById('root')!).render(location.search === '?tabs'
+  ? <ApplicationEventProvider enabled={false}><WorkbenchHarness /></ApplicationEventProvider>
+  : <Harness />)
