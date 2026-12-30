@@ -73,7 +73,7 @@ function ScopedChatSpaceShell(props: ChatSpaceShellProps) {
   const tree = useQuery(chatSpaceTreeQuery(id))
   const notFound = isNotFoundError(tree.error)
   useEffect(() => { if (notFound) reject() }, [notFound, reject])
-  if (edit && (denied || notFound || props.space.archivedAt != null)) setEdit(undefined)
+  if (edit && (denied || notFound)) setEdit(undefined)
   if (denied || notFound || !tree.data || realtime.snapshotRecoveryFailed) {
     const unavailable = denied || tree.isError
     const connectionMessage = !unavailable && connection.status === 'backoff'
@@ -388,8 +388,8 @@ function ChatSpaceBody({ edit, setEdit, userId, space, spaces, tree, realtime, s
           rename={row => setRenaming(row)} remove={remove} removeDisabled={row => row.kind === 'session' && isSessionMergeLocked(row.id)} move={move} reportDrag={report} />,
         status: <Status spaces={spaces} onOpenThread={openStatusThread} />,
         environments: <Environments writable={writable} spaceId={space.id} userId={userId} open={open} />,
-        schedules: <SchedulesPanel initialEdit={edit} onEditChange={setEdit} writable={writable} spaceId={space.id} userId={userId} tree={tree} collapsed={collapsed} drawerOpen={drawer}
-          onOpenThread={threadId => openStatusThread(space.id, threadId)} />,
+        schedules: <SchedulesPanel initialEdit={edit} onEditChange={setEdit} spaces={spaces} currentSpaceId={space.id} userId={userId} tree={tree} collapsed={collapsed} drawerOpen={drawer}
+          onOpenThread={openStatusThread} />,
       }}
       account={() => account(panes.hasUnsentContent)} goToSettings={goToSettings} />
     <main className="chat-space-main" inert={drawer || undefined}>

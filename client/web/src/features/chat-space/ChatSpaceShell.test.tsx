@@ -149,7 +149,7 @@ describe('ChatSpaceShell with ChatSpace data', () => {
       if (init?.method && init.method !== 'GET') writes()
       const url = String(input)
       if (url.endsWith('/tree')) return json({}, Number(scenario) || 503)
-      if (url.endsWith('/schedules')) return json([{ id: id(77), title: 'Daily', message: 'Original', ownerUserId: id(1), enabled: false,
+      if (url.endsWith('/schedules')) return json([{ id: id(77), chatSpaceId: spaceId, title: 'Daily', message: 'Original', ownerUserId: id(1), enabled: false,
         trigger: { type: 'REPEAT', frequency: 'DAILY', time: '09:00' }, timeZone: 'UTC', target: { type: 'NEW_SESSION', cwd: '/' } }])
       return json([])
     })
@@ -187,10 +187,10 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     expect(writes).not.toHaveBeenCalled()
   })
 
-  it('closes schedule editing on archive and keeps history accessible', async () => {
+  it('keeps personal schedule editing on archive and keeps history accessible', async () => {
     const { updateSpace } = setup(async input => {
       const url = String(input)
-      if (url.endsWith('/schedules')) return json([{ id: id(77), title: 'Daily', ownerUserId: id(1), enabled: false,
+      if (url.endsWith('/schedules')) return json([{ id: id(77), chatSpaceId: spaceId, title: 'Daily', ownerUserId: id(1), enabled: false,
         trigger: { type: 'REPEAT', frequency: 'DAILY', time: '09:00' }, timeZone: 'UTC', target: { type: 'NEW_SESSION', cwd: '/' } }])
       return json(url.includes('/runs') ? { items: [] } : [])
     })
@@ -198,11 +198,12 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Edit schedule' }))
     expect(screen.getByRole('dialog')).toBeVisible()
     updateSpace({ ...space, archivedAt: 10 })
-    expect(screen.queryByRole('dialog')).toBeNull()
-    expect(screen.getByRole('button', { name: 'Create schedule' })).toBeDisabled()
+    expect(screen.getByRole('dialog')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.getByRole('button', { name: 'Create schedule' })).toBeEnabled()
     const row = within(screen.getByText('Daily').closest('article')!)
     const history = row.getByRole('button', { name: 'History' })
-    for (const button of row.getAllByRole('button')) if (button !== history) expect(button).toBeDisabled()
+    for (const button of row.getAllByRole('button')) if (button !== history) expect(button).toBeEnabled()
     expect(history).toBeEnabled()
     updateSpace(space)
     expect(screen.queryByRole('dialog')).toBeNull()

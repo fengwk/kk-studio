@@ -127,6 +127,8 @@ export const chatSpaceCatalog = {
   'chatSpace.folderNotEmpty': { 'en-US': 'The folder is not empty.', 'zh-CN': '目录不为空。' },
   'chatSpace.schedules': { 'en-US': 'Schedules', 'zh-CN': '定时任务' },
   'chatSpace.scheduleCreate': { 'en-US': 'Create schedule', 'zh-CN': '创建定时任务' },
+  'chatSpace.scheduleSpace': { 'en-US': 'Target space', 'zh-CN': '目标空间' },
+  'chatSpace.scheduleMissing': { 'en-US': 'Target unavailable. Choose a new target before enabling.', 'zh-CN': '目标已失效，请重新选择后再启用。' },
   'chatSpace.scheduleEmpty': { 'en-US': 'No schedules yet', 'zh-CN': '暂无定时任务' },
   'chatSpace.scheduleTitle': { 'en-US': 'Title', 'zh-CN': '标题' },
   'chatSpace.scheduleMessage': { 'en-US': 'Message', 'zh-CN': '消息' },

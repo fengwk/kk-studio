@@ -29,8 +29,8 @@ function ScheduleField({ label, wide, required, children }: { label: string; wid
   </div>
 }
 
-export function ScheduleEditor({ spaceId, draft, edit, loading, unavailable, agents, environments, threads, groups, threadEnvironments, onChange, onSave, onCancel, busy, retryOnly, error }: {
-  spaceId: string; draft: Draft; edit: boolean; loading: boolean; unavailable: boolean; agents: PlacementAgentChoices
+export function ScheduleEditor({ spaces, spaceId, draft, edit, loading, unavailable, agents, environments, threads, groups, threadEnvironments, onChange, onSave, onCancel, busy, retryOnly, error }: {
+  spaces: { value: string; label: string }[]; spaceId: string; draft: Draft; edit: boolean; loading: boolean; unavailable: boolean; agents: PlacementAgentChoices
   environments: PlacementChoices; threads: { value: string; label: string }[]; groups: { value: string; label: string }[]; threadEnvironments?: ReadonlyMap<string, string>; onChange: (patch: Partial<Draft>) => void; onSave: () => void; onCancel: () => void; busy: boolean; retryOnly?: boolean; error: string
 }) {
   const { t } = useI18n()
@@ -87,6 +87,12 @@ export function ScheduleEditor({ spaceId, draft, edit, loading, unavailable, age
           <ScheduleField required label={t('chatSpace.scheduleMessage')} wide>{id =>
             <TextArea required disabled={locked} id={id} rows={2} value={draft.message} onChange={event => onChange({ message: event.target.value })} />
           }</ScheduleField>
+          <ScheduleField required label={t('chatSpace.scheduleSpace')} wide>{id =>
+            <Select required disabled={locked} id={id} value={spaceId} options={spaces}
+              onChange={value => {
+                if (value !== spaceId) onChange({ target: { type: target.type, spaceId: value, workspaceMode: target.workspaceMode, environmentId: target.environmentId } })
+              }} />
+          }</ScheduleField>
           <PlacementField kind="agent" choices={agentChoices} value={draft.agentId} disabled={locked}
             onChange={agentId => {
               if (agentId === draft.agentId) return
@@ -105,8 +111,8 @@ export function ScheduleEditor({ spaceId, draft, edit, loading, unavailable, age
               const type = value as Target['type']
               onChange({
                 target: type === 'NEW_SESSION'
-                  ? { type, environmentId: boundEnvironmentId ?? environments.options[0]?.value ?? '', workspaceMode: 'MANAGED' }
-                  : { type },
+                  ? { type, spaceId, environmentId: boundEnvironmentId ?? environments.options[0]?.value ?? '', workspaceMode: 'MANAGED' }
+                  : { type, spaceId },
               })
             }} />
           }</ScheduleField>
@@ -116,16 +122,16 @@ export function ScheduleEditor({ spaceId, draft, edit, loading, unavailable, age
                 if (environmentId !== target.environmentId) onChange({ target: { ...target, environmentId, cwd: '' } })
               }} />
             <ScheduleField label={t('chatSpace.scheduleGroup')}>{id =>
-              <Select disabled={locked} id={id} value={target.groupId ?? ''} options={[{ value: '', label: t('chatSpace.scheduleRoot') }, ...groups]}
+              <Select disabled={locked || !spaceId} id={id} value={target.groupId ?? ''} options={spaceId ? [{ value: '', label: t('chatSpace.scheduleRoot') }, ...groups] : []}
                 onChange={groupId => onChange({ target: { ...target, groupId: groupId || undefined } })} />
             }</ScheduleField>
             <div className="chat-space-schedule-field" data-wide>
-              <WorkspaceDirectoryFields spaceId={spaceId} environmentId={targetEnvironmentId}
+              <WorkspaceDirectoryFields spaceId={spaceId} environmentId={spaceId && environments.options.some(option => option.value === targetEnvironmentId) ? targetEnvironmentId : ''}
                 workspaceMode={target.workspaceMode ?? undefined} cwd={target.cwd ?? ''}
                 disabled={locked || unavailable || loading}
                 onChange={next => onChange({
                   target: next.workspaceMode === 'MANAGED'
-                    ? { type: 'NEW_SESSION', environmentId: target.environmentId, workspaceMode: 'MANAGED', ...(target.groupId ? { groupId: target.groupId } : {}) }
+                    ? { type: 'NEW_SESSION', spaceId, environmentId: target.environmentId, workspaceMode: 'MANAGED', ...(target.groupId ? { groupId: target.groupId } : {}) }
                     : { ...target, workspaceMode: 'EXISTING', cwd: next.cwd },
                 })} />
             </div>
@@ -179,7 +185,7 @@ export function ScheduleEditor({ spaceId, draft, edit, loading, unavailable, age
       </div>
       <div className="modal-footer">
         <Button variant="secondary" onClick={onCancel} disabled={busy}>{t('shared.cancel')}</Button>
-        <Button type="submit" loading={busy} disabled={busy || (!retryOnly && (loading || unavailable || boundEnvironmentUnavailable))}>{t(retryOnly ? 'chatSpace.retryCreation' : edit ? 'chatSpace.save' : 'chatSpace.scheduleCreate')}</Button>
+        <Button type="submit" loading={busy} disabled={busy || (!retryOnly && (!spaceId || loading || unavailable || boundEnvironmentUnavailable))}>{t(retryOnly ? 'chatSpace.retryCreation' : edit ? 'chatSpace.save' : 'chatSpace.scheduleCreate')}</Button>
       </div>
     </form>
   </Dialog>

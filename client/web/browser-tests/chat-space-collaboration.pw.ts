@@ -145,7 +145,11 @@ async function mockAccount(context: BrowserContext, account: Account, state: Col
       publishTreeDelta(state)
       return
     }
-    if (path === `/api/chat-spaces/${SPACE_ID}/schedules` && method === 'GET') {
+    if (path === '/api/platform/environments' && method === 'GET') {
+      await route.fulfill({ json: [] })
+      return
+    }
+    if (path === '/api/schedules' && method === 'GET') {
       await route.fulfill({ json: [] })
       return
     }
@@ -269,7 +273,7 @@ function spansSchedulePanel(button: Locator) {
   })
 }
 
-test('opens an archived space with searchable read-only directory and schedules', async ({ page, context }) => {
+test('opens an archived space with searchable read-only directory and personal schedules', async ({ page, context }) => {
   await mockAccount(context, { id: OWNER_ID, username: OWNER_USERNAME }, {
     archivedAt: 1767225600000, invited: false, shared: false, agentShared: false, agentRequests: [], movedSession: false,
     emptyDirectory: false, emptyEnvironments: false, snapshotReadFailures: 0, shareFailures: 0, subscribers: [],
@@ -284,7 +288,7 @@ test('opens an archived space with searchable read-only directory and schedules'
   await expect(session).toBeVisible()
   await page.getByRole('tab', { name: 'Schedules' }).click()
   await expect(page.getByText('No schedules yet')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Create schedule' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Create schedule' })).toBeEnabled()
   await page.getByRole('tab', { name: 'Environments' }).click()
   for (const name of [OWNER_ENVIRONMENT, OWNER_AGENT]) {
     await expect(page.getByText(name, { exact: true })).toBeVisible()

@@ -18,7 +18,7 @@ export interface PlacementAgentChoices extends PlacementChoices {
   environmentByAgent?: ReadonlyMap<string, string | null>
 }
 
-/** Session and schedule placement use the same eligible assets, not the personal settings inventory. */
+/** Session placement use the same eligible assets, not the personal settings inventory. */
 export function useSpacePlacementOptions(spaceId: string, userId: string, enabled = true) {
   const { t } = useI18n()
   const environments = useQuery({ ...chatSpaceEnvironmentsQuery(spaceId), enabled })

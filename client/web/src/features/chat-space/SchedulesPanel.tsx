@@ -6,7 +6,7 @@ import { ApiError, apiErrorDetail, isConflictError, request } from '@/shared/api
 import { dropDataOnRejection } from '@/shared/api/query-rejection'
 import { apiErrorCategoryKey } from '@/shared/lib/user-facing-error'
 import type {
-  ChatSpaceMemberDTO, ChatSpaceScheduleDTO, ChatSpaceScheduleDraftDTO, ChatSpaceSchedulePatchDTO,
+  ChatSpaceDTO, ChatSpaceScheduleDTO, ChatSpaceScheduleDraftDTO, ChatSpaceSchedulePatchDTO,
   ChatSpaceScheduleRunDTO, ChatSpaceTreeDTO,
 } from '@/shared/api/generated/contracts'
 import { useI18n, type TranslationKey } from '@/shared/i18n'
@@ -15,14 +15,16 @@ import { Button } from '@/shared/ui/controls/Button'
 import { FieldError } from '@/shared/ui/controls/FieldError'
 import { LoadingIndicator } from '@/shared/ui/feedback/LoadingSpinner'
 import { StateBlock } from '@/shared/ui/feedback/StateBlock'
-import { chatSpaceKeys, chatSpaceMembersQuery, workspaceCapabilityQuery } from './queries'
+import { chatSpaceKeys, workspaceCapabilityQuery } from './queries'
 import { isAbsoluteSessionCwd } from './session-creation'
-import { listChatSpaceSchedules } from './chat-space-api'
+import { getChatSpaceTree, listSchedules } from './chat-space-api'
 import { isChatSpaceWriteRejected, isVersionConflict } from './chat-space-action-retry'
 import { ScheduleEditor } from './ScheduleEditor'
 import { formatTrigger, repeatTrigger } from './schedule-trigger'
-import { useSpacePlacementOptions } from './useSpacePlacementOptions'
-
+import { ownAgentsQuery } from '@/shared/api/catalog-queries'
+import { queryKeys } from '@/shared/lib/query-keys'
+import { agentSelectOptions } from '@/shared/lib/agent-groups'
+import type { PlacementAgentChoices, PlacementChoices } from './useSpacePlacementOptions'
 import './schedules-panel.css'
 
 type Schedule = ChatSpaceScheduleDTO
@@ -37,27 +39,26 @@ const hasIsoControl = (text: string) => Array.from(text).some(char => {
 
 export type ScheduleEdit = { editing?: Pick<Schedule, 'id' | 'version'>; draft: Draft }
 
-export function SchedulesPanel({ writable, spaceId, userId, tree, collapsed, drawerOpen, onOpenThread, initialEdit, onEditChange }: {
+export function SchedulesPanel({ spaces, currentSpaceId, userId, tree: currentTree, collapsed, drawerOpen, onOpenThread, initialEdit, onEditChange }: {
   initialEdit?: ScheduleEdit
   onEditChange?: (edit: ScheduleEdit | undefined) => void
-  writable: boolean; spaceId: string; userId: string; tree: ChatSpaceTreeDTO; collapsed: boolean; drawerOpen: boolean
-  onOpenThread: (threadId: string) => void
+  spaces: Pick<ChatSpaceDTO, 'id' | 'title'>[]; currentSpaceId?: string; userId: string; tree?: ChatSpaceTreeDTO; collapsed: boolean; drawerOpen: boolean
+  onOpenThread: (spaceId: string, threadId: string) => void
 }) {
   const { t } = useI18n()
   const client = useQueryClient()
   const [editing, setEditing] = useState<ScheduleEdit['editing']>(initialEdit?.editing)
   const [draft, setDraft] = useState<Draft | undefined>(initialEdit?.draft)
   const [frozenCreation, setFrozenCreation] = useState<{ body: Draft; key: string }>()
-  // The sidebar unmounts inactive tabs; keep unconfirmed runs in the space's query client.
-  const pendingRunsKey = [...chatSpaceKeys.space(spaceId), 'pending-schedule-runs', userId]
+  const pendingRunsKey = ['pending-schedule-runs', userId]
   const { data: pendingRuns } = useQuery<Map<string, string>>({ queryKey: pendingRunsKey, queryFn: skipToken, gcTime: Infinity })
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   useLayoutEffect(() => {
     onEditChange?.(draft && !busy && !frozenCreation ? { editing, draft } : undefined)
   }, [busy, draft, editing, frozenCreation, onEditChange])
-  const schedules = useQuery({ queryKey: chatSpaceKeys.schedules(spaceId),
-    queryFn: dropDataOnRejection(signal => listChatSpaceSchedules(spaceId, signal)) })
+  const schedules = useQuery({ queryKey: chatSpaceKeys.schedules(userId),
+    queryFn: dropDataOnRejection(signal => listSchedules(signal)) })
   const { data, dataUpdatedAt, errorUpdatedAt, fetchStatus, refetch } = schedules
   let earliest = Infinity
   for (const { enabled, nextDueAt } of data ?? []) {
@@ -88,38 +89,81 @@ export function SchedulesPanel({ writable, spaceId, userId, tree, collapsed, dra
       document.removeEventListener('visibilitychange', schedule)
       narrow?.removeEventListener?.('change', schedule)
     }
-  }, [collapsed, dataUpdatedAt, drawerOpen, earliest, errorUpdatedAt, fetchStatus, refetch, spaceId])
-  const members = useQuery(chatSpaceMembersQuery(spaceId))
-  const placement = useSpacePlacementOptions(spaceId, userId, Boolean(draft))
-  const draftTargetEnvironmentId = draft?.target.type === 'NEW_SESSION' ? draft.target.environmentId ?? '' : ''
-  const workspaceCapability = useQuery(workspaceCapabilityQuery(spaceId, draftTargetEnvironmentId))
-  const isSpaceOwner = members.data?.some((member: ChatSpaceMemberDTO) => member.userId === userId && member.role === 'OWNER') ?? false
-  const resourcesLoading = placement.pending || members.isPending
-  const resourcesError = placement.failed || members.isError
-  const threads = tree.sessions.flatMap(item => item.threads.map(thread => ({
+  }, [collapsed, dataUpdatedAt, drawerOpen, earliest, errorUpdatedAt, fetchStatus, refetch, userId])
+  const spaceOptions = spaces.map(space => ({ value: space.id, label: space.title }))
+  function hasTarget(item: Schedule) {
+    if (!spaces.some(space => space.id === item.chatSpaceId)) return false
+    const snapshot = item.chatSpaceId === currentSpaceId ? currentTree : undefined
+    const { type, groupId, threadId } = item.target
+    if (type === 'NEW_SESSION') return !groupId || !snapshot || snapshot.groups.some(group => group.id === groupId)
+    return Boolean(threadId && (!snapshot || snapshot.sessions.some(session => session.threads.some(thread => thread.id === threadId))))
+  }
+  const target = draft?.target
+  const spaceId = spaces.find(space => space.id === target?.spaceId)?.id ?? ''
+  const remoteTree = useQuery({
+    queryKey: ['schedule-target-tree', userId, spaceId],
+    queryFn: dropDataOnRejection(signal => getChatSpaceTree(spaceId, signal)),
+    enabled: Boolean(spaceId && spaceId !== currentSpaceId),
+  })
+  const tree = spaceId === currentSpaceId ? currentTree : remoteTree.data
+  const agents = useQuery({ ...ownAgentsQuery, enabled: Boolean(draft) })
+  const environments = useQuery({
+    queryKey: queryKeys.environments.list,
+    queryFn: dropDataOnRejection(signal => request('GET /api/platform/environments', {}, { signal })),
+    enabled: Boolean(draft),
+  })
+  const owned = environments.data ?? []
+  const agentChoices: PlacementAgentChoices = {
+    status: agents.status,
+    options: agentSelectOptions(agents.data ?? [], owned, {
+      builtin: t('ai.catalog.group.builtin'), unavailable: t('ai.catalog.form.environmentUnavailable'),
+      ownership: () => t('chatSpace.owned'),
+    }),
+    environmentByAgent: new Map(agents.data?.map(agent => [agent.id, agent.driver === 'local' ? agent.environmentId ?? null : null])),
+  }
+  const environmentChoices: PlacementChoices = {
+    status: environments.status,
+    labels: new Map(owned.map(env => [env.id, env.name])),
+    options: owned.filter(env => env.status === 'READY').map(env => ({ value: env.id, label: `${env.name} (${t('chatSpace.owned')})` })),
+  }
+  const draftEnvironment = target?.type === 'NEW_SESSION' ? target.environmentId ?? '' : ''
+  const workspaceCapability = useQuery(workspaceCapabilityQuery(spaceId, spaceId && owned.some(env => env.id === draftEnvironment) ? draftEnvironment : ''))
+  const resourcesLoading = agents.isPending || environments.isPending || Boolean(spaceId && !tree && remoteTree.isPending)
+  const resourcesError = agents.isError || environments.isError || (spaceId !== currentSpaceId && remoteTree.isError)
+  const sessions = (tree?.sessions ?? []).filter(session => owned.some(env => env.id === session.environmentId))
+  const threads = sessions.flatMap(item => item.threads.map(thread => ({
     value: thread.id, label: `${item.title || item.cwd || t('chatSpace.session')} / ${thread.title}`,
   })))
   const threadEnvironments = new Map<string, string>()
-  for (const item of tree.sessions) {
+  for (const item of sessions) {
     for (const thread of item.threads) {
       threadEnvironments.set(thread.id, item.environmentId)
     }
   }
-  const groups = tree.groups.map(group => ({ value: group.id, label: group.name }))
+  const groups = (tree?.groups ?? []).map(group => ({ value: group.id, label: group.name }))
+  const missingTarget = target?.spaceId && (!spaceId || (tree && (
+    (target.groupId && !groups.some(group => group.value === target.groupId))
+    || (target.threadId && environments.isSuccess && !threadEnvironments.has(target.threadId))
+  )))
+  if (draft && missingTarget && !busy && !frozenCreation) {
+    setDraft({ ...draft, enabled: false, target: { type: draft.target.type } })
+    setError(t('chatSpace.scheduleMissing'))
+  }
   const change = (patch: Partial<Draft>) => {
     if (!frozenCreation) setDraft(current => current ? { ...current, ...patch } : current)
   }
   const closeEditor = () => { setDraft(undefined); setFrozenCreation(undefined); setError('') }
-  if (!writable && draft) closeEditor()
-  // A lost response may arrive after archiving closed the editor.
-  if (!draft && frozenCreation) setFrozenCreation(undefined)
-  const writeDisabled = !writable || busy
   const beginCreate = () => {
     setEditing(undefined); setError('')
-    setDraft({ title: '', message: '', enabled: true, trigger: repeatTrigger('DAILY'), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', agentId: '', target: { type: 'NEW_SESSION', environmentId: '', workspaceMode: 'MANAGED' } })
+    setDraft({ title: '', message: '', enabled: true, trigger: repeatTrigger('DAILY'), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', agentId: '', target: { type: 'NEW_SESSION', spaceId: currentSpaceId, environmentId: '', workspaceMode: 'MANAGED' } })
   }
-  const beginEdit = (item: Schedule) => { setEditing({ id: item.id, version: item.version }); setError(''); setDraft({ title: item.title, message: item.message, enabled: item.enabled, trigger: item.trigger, timeZone: item.timeZone, agentId: item.agentId, target: item.target }) }
-  async function refresh() { await client.invalidateQueries({ queryKey: chatSpaceKeys.schedules(spaceId) }) }
+  const beginEdit = (item: Schedule) => {
+    setEditing({ id: item.id, version: item.version }); setError('')
+    const valid = hasTarget(item)
+    const nextTarget = valid ? { ...item.target, spaceId: item.chatSpaceId } : { type: item.target.type }
+    setDraft({ title: item.title, message: item.message, enabled: valid && item.enabled, trigger: item.trigger, timeZone: item.timeZone, agentId: item.agentId, target: nextTarget })
+  }
+  async function refresh() { await client.invalidateQueries({ queryKey: chatSpaceKeys.schedules(userId) }) }
   async function showRequestError(failure: unknown, isEditing = false) {
     if (isConflictError(failure)) {
       const staleMessageKey = isEditing ? 'chatSpace.scheduleStaleEdit' : 'chatSpace.scheduleStaleVersion'
@@ -145,23 +189,29 @@ export function SchedulesPanel({ writable, spaceId, userId, tree, collapsed, dra
     if (trigger.type === 'REPEAT' && trigger.frequency === 'WEEKLY' && !trigger.weekday) { setError(t('chatSpace.scheduleChooseWeekday')); return }
     if (trigger.type === 'REPEAT' && trigger.frequency === 'CRON' && trigger.cron?.trim().split(/\s+/).length !== 5) { setError(t('chatSpace.scheduleEnterCron')); return }
     if (trigger.type === 'REPEAT' && trigger.frequency === 'HOURLY' && (trigger.minute == null || trigger.minute < 0 || trigger.minute > 59)) { setError(t('chatSpace.scheduleMinuteRange')); return }
-    const boundEnvironmentId = value.agentId ? placement.agents.environmentByAgent?.get(value.agentId) ?? null : null
+    if (!spaceId || !agentChoices.options.some(option => option.value === value.agentId && !option.disabled)) {
+      setError(t('chatSpace.scheduleRequired')); return
+    }
+    const boundEnvironmentId = agentChoices.environmentByAgent?.get(value.agentId)
     let cleanTarget: Draft['target']
     if (value.target.type === 'NEW_SESSION') {
       if (boundEnvironmentId) {
         if (value.target.environmentId !== boundEnvironmentId) { setError(t('chatSpace.scheduleTargetRequired')); return }
-        if (!placement.environments.options.some(option => option.value === boundEnvironmentId)) {
-          setError(t('chatSpace.agentEnvironmentUnavailable', { name: placement.environments.labels?.get(boundEnvironmentId) ?? boundEnvironmentId }))
+        if (!environmentChoices.options.some(option => option.value === boundEnvironmentId)) {
+          setError(t('chatSpace.agentEnvironmentUnavailable', { name: environmentChoices.labels?.get(boundEnvironmentId) ?? boundEnvironmentId }))
           return
         }
       }
-      if (!value.target.environmentId) { setError(t('chatSpace.scheduleTargetRequired')); return }
+      if (!environmentChoices.options.some(option => option.value === value.target.environmentId)
+        || (value.target.groupId && !groups.some(group => group.value === value.target.groupId))) {
+        setError(t('chatSpace.scheduleTargetRequired')); return
+      }
       const group = value.target.groupId ? { groupId: value.target.groupId } : {}
       if (value.target.workspaceMode === 'MANAGED') {
         if (workspaceCapability.data?.available !== true) { setError(t('chatSpace.workspaceManagedUnavailable')); return }
-        cleanTarget = { type: 'NEW_SESSION', environmentId: value.target.environmentId, workspaceMode: 'MANAGED', ...group }
+        cleanTarget = { type: 'NEW_SESSION', spaceId, environmentId: value.target.environmentId, workspaceMode: 'MANAGED', ...group }
       } else if (value.target.workspaceMode === 'EXISTING' && isAbsoluteSessionCwd(value.target.cwd?.trim() ?? '')) {
-        cleanTarget = { type: 'NEW_SESSION', environmentId: value.target.environmentId, workspaceMode: 'EXISTING', cwd: value.target.cwd!.trim(), ...group }
+        cleanTarget = { type: 'NEW_SESSION', spaceId, environmentId: value.target.environmentId, workspaceMode: 'EXISTING', cwd: value.target.cwd!.trim(), ...group }
       } else {
         setError(t('chatSpace.scheduleTargetRequired')); return
       }
@@ -179,7 +229,7 @@ export function SchedulesPanel({ writable, spaceId, userId, tree, collapsed, dra
   }
   async function create({ body, key }: { body: Draft; key: string }) {
     try {
-      await request('POST /api/chat-spaces/{spaceId}/schedules', { path: { spaceId }, body }, { idempotencyKey: key })
+      await request('POST /api/schedules', { body }, { idempotencyKey: key })
     } catch (failure) {
       if (isChatSpaceWriteRejected(failure, Boolean(frozenCreation))) {
         setFrozenCreation(undefined)
@@ -194,7 +244,7 @@ export function SchedulesPanel({ writable, spaceId, userId, tree, collapsed, dra
     await refresh()
   }
   async function save() {
-    if (!draft || writeDisabled || (!frozenCreation && (resourcesLoading || resourcesError))) return
+    if (!draft || busy || (!frozenCreation && (resourcesLoading || resourcesError))) return
     const value = frozenCreation?.body ?? validate(draft)
     if (!value) return
     setBusy(true); setError('')
@@ -202,7 +252,7 @@ export function SchedulesPanel({ writable, spaceId, userId, tree, collapsed, dra
       if (editing) {
         const body: ChatSpaceSchedulePatchDTO = { expectedVersion: editing.version, ...value }
         try {
-          await request('PATCH /api/chat-spaces/{spaceId}/schedules/{id}', { path: { spaceId, id: editing.id }, body })
+          await request('PATCH /api/schedules/{id}', { path: { id: editing.id }, body })
           await refresh(); setDraft(undefined)
         } catch (failure) { await showRequestError(failure, true) }
       } else {
@@ -213,14 +263,14 @@ export function SchedulesPanel({ writable, spaceId, userId, tree, collapsed, dra
   async function toggle(item: Schedule) {
     setBusy(true); setError('')
     try {
-      await request('PATCH /api/chat-spaces/{spaceId}/schedules/{id}', { path: { spaceId, id: item.id }, body: { expectedVersion: item.version, enabled: !item.enabled } })
+      await request('PATCH /api/schedules/{id}', { path: { id: item.id }, body: { expectedVersion: item.version, enabled: !item.enabled } })
       await refresh()
     } catch (failure) { await showRequestError(failure) } finally { setBusy(false) }
   }
   async function remove(item: Schedule) {
     setBusy(true); setError('')
     try {
-      await request('DELETE /api/chat-spaces/{spaceId}/schedules/{id}', { path: { spaceId, id: item.id }, query: { expectedVersion: item.version } })
+      await request('DELETE /api/schedules/{id}', { path: { id: item.id }, query: { expectedVersion: item.version } })
       await refresh()
     } catch (failure) { await showRequestError(failure) } finally { setBusy(false) }
   }
@@ -232,13 +282,13 @@ export function SchedulesPanel({ writable, spaceId, userId, tree, collapsed, dra
     setBusy(true); setError('')
     try {
       try {
-        await request('POST /api/chat-spaces/{spaceId}/schedules/{id}/runs', { path: { spaceId, id: item.id } }, { idempotencyKey: key })
+        await request('POST /api/schedules/{id}/runs', { path: { id: item.id } }, { idempotencyKey: key })
       } catch (failure) {
         outcomeUnknown = !isChatSpaceWriteRejected(failure, pendingKey != null)
         await showRequestError(failure)
         return
       }
-      await client.invalidateQueries({ queryKey: [...chatSpaceKeys.schedules(spaceId), item.id, 'runs'] })
+      await client.invalidateQueries({ queryKey: [...chatSpaceKeys.schedules(userId), item.id, 'runs'] })
     } finally {
       if (!outcomeUnknown) {
         client.setQueryData<Map<string, string>>(pendingRunsKey, previous => {
@@ -254,44 +304,42 @@ export function SchedulesPanel({ writable, spaceId, userId, tree, collapsed, dra
 
   return <section className="chat-space-schedules">
     <div className="chat-space-schedule-toolbar">
-      <Button variant="secondary" size="compact" className="chat-space-touch" onClick={beginCreate} disabled={writeDisabled}>
+      <Button variant="secondary" size="compact" className="chat-space-touch" onClick={beginCreate} disabled={busy}>
         <Plus aria-hidden="true" />{t('chatSpace.scheduleCreate')}
       </Button>
     </div>
     {schedules.isPending && <LoadingIndicator label={t('chatSpace.loading')} />}
-    {(schedules.isError || members.isError) && <StateBlock tone="danger" title={t('shared.requestFailed')}
-      action={<Button onClick={() => {
-        if (schedules.isError) void schedules.refetch()
-        if (members.isError) void members.refetch()
-      }}>{t('shared.retry')}</Button>} />}
+    {schedules.isError && <StateBlock tone="danger" title={t('shared.requestFailed')}
+      action={<Button onClick={() => void schedules.refetch()}>{t('shared.retry')}</Button>} />}
     {schedules.isSuccess && schedules.data.length === 0 && <p className="chat-space-section-note">{t('chatSpace.scheduleEmpty')}</p>}
-    {schedules.data?.map(item => <ScheduleRow key={item.id} item={item} isCreator={item.ownerUserId === userId} isSpaceOwner={isSpaceOwner} writeDisabled={writeDisabled} retryRun={pendingRuns?.has(item.id) ?? false}
-      onEdit={() => beginEdit(item)} onToggle={() => void toggle(item)} onDelete={() => void remove(item)} onRun={() => void run(item)} spaceId={spaceId} onOpenThread={onOpenThread} />)}
+    {schedules.data?.map(item => <ScheduleRow key={item.id} item={item} valid={hasTarget(item)} writeDisabled={busy} retryRun={pendingRuns?.has(item.id) ?? false}
+      onEdit={() => beginEdit(item)} onToggle={() => void toggle(item)} onDelete={() => void remove(item)} onRun={() => void run(item)} userId={userId} onOpenThread={threadId => { if (item.chatSpaceId) onOpenThread(item.chatSpaceId, threadId) }} />)}
     {error && !draft && <FieldError role="alert">{error}</FieldError>}
-    {draft && <ScheduleEditor spaceId={spaceId} draft={draft} edit={Boolean(editing)} loading={resourcesLoading} unavailable={resourcesError}
-      agents={placement.agents} environments={placement.environments} threadEnvironments={threadEnvironments}
+    {draft && <ScheduleEditor spaces={spaceOptions} spaceId={spaceId} draft={draft} edit={Boolean(editing)} loading={resourcesLoading} unavailable={resourcesError}
+      agents={agentChoices} environments={environmentChoices} threadEnvironments={threadEnvironments}
       threads={threads} groups={groups} onChange={change} onSave={() => void save()} onCancel={closeEditor} busy={busy} retryOnly={Boolean(frozenCreation)} error={error} />}
   </section>
 }
 
-function ScheduleRow({ item, isCreator, isSpaceOwner, writeDisabled, retryRun, onEdit, onToggle, onDelete, onRun, spaceId, onOpenThread }: {
-  item: Schedule; isCreator: boolean; isSpaceOwner: boolean; writeDisabled: boolean; retryRun: boolean; onEdit: () => void; onToggle: () => void; onDelete: () => void; onRun: () => void; spaceId: string; onOpenThread: (threadId: string) => void
+function ScheduleRow({ item, valid, writeDisabled, retryRun, onEdit, onToggle, onDelete, onRun, userId, onOpenThread }: {
+  item: Schedule; valid: boolean; writeDisabled: boolean; retryRun: boolean; onEdit: () => void; onToggle: () => void; onDelete: () => void; onRun: () => void; userId: string; onOpenThread: (threadId: string) => void
 }) {
   const { t } = useI18n()
   const [showHistory, setShowHistory] = useState(false)
   const runs = useInfiniteQuery({
-    queryKey: [...chatSpaceKeys.schedules(spaceId), item.id, 'runs'], enabled: showHistory, initialPageParam: undefined as string | undefined,
-    queryFn: context => dropDataOnRejection(signal => request('GET /api/chat-spaces/{spaceId}/schedules/{id}/runs', {
-      path: { spaceId, id: item.id }, query: context.pageParam ? { before: context.pageParam } : {},
+    queryKey: [...chatSpaceKeys.schedules(userId), item.id, 'runs'], enabled: showHistory, initialPageParam: undefined as string | undefined,
+    queryFn: context => dropDataOnRejection(signal => request('GET /api/schedules/{id}/runs', {
+      path: { id: item.id }, query: context.pageParam ? { before: context.pageParam } : {},
     }, { signal }))(context), getNextPageParam: page => page.olderCursor ?? undefined,
   })
   return <article className="chat-space-schedule-row">
     <div className="chat-space-space-asset"><strong>{item.title}</strong><span>{formatTrigger(item.trigger, t)} · {item.timeZone}</span><span>{item.nextDueAt != null ? `${t('chatSpace.scheduleNext')} ${formatBackendDate(item.nextDueAt)}` : ''}</span><span>{t(item.enabled ? 'chatSpace.scheduleEnabled' : 'chatSpace.schedulePaused')}</span></div>
+    {!valid && <p>{t('chatSpace.scheduleMissing')}</p>}
     <div className="chat-space-space-actions">
-      {isCreator && <Button variant="secondary" size="compact" disabled={writeDisabled} onClick={onEdit}>{t('chatSpace.scheduleEdit')}</Button>}
-      {(isCreator || (isSpaceOwner && item.enabled)) && <Button variant="secondary" size="compact" disabled={writeDisabled} onClick={onToggle}>{t(item.enabled ? 'chatSpace.schedulePause' : 'chatSpace.scheduleEnable')}</Button>}
-      {isCreator && <Button variant="secondary" size="compact" disabled={writeDisabled} onClick={onRun}>{t(retryRun ? 'chatSpace.retryRun' : 'chatSpace.scheduleRun')}</Button>}
-      {(isCreator || isSpaceOwner) && <Button variant="secondary" size="compact" disabled={writeDisabled} onClick={onDelete}>{t('chatSpace.delete')}</Button>}
+      <Button variant="secondary" size="compact" disabled={writeDisabled} onClick={onEdit}>{t('chatSpace.scheduleEdit')}</Button>
+      <Button variant="secondary" size="compact" disabled={writeDisabled || !valid} onClick={onToggle}>{t(item.enabled ? 'chatSpace.schedulePause' : 'chatSpace.scheduleEnable')}</Button>
+      <Button variant="secondary" size="compact" disabled={writeDisabled || !valid} onClick={onRun}>{t(retryRun ? 'chatSpace.retryRun' : 'chatSpace.scheduleRun')}</Button>
+      <Button variant="secondary" size="compact" disabled={writeDisabled} onClick={onDelete}>{t('chatSpace.delete')}</Button>
       <Button variant="secondary" size="compact" onClick={() => setShowHistory(value => !value)}>{t('chatSpace.scheduleHistory')}</Button>
     </div>
     {showHistory && <div aria-label={t('chatSpace.scheduleRecords')}>
