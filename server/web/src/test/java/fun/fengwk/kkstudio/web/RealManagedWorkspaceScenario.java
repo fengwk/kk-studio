@@ -91,11 +91,13 @@ final class RealManagedWorkspaceScenario {
       Files.writeString(cwd.resolve("live-only.txt"), "not a checkpoint\n");
 
       String thread = source.thread().toString();
-      assertEquals(second, cli.ok("workspace", "inspect", thread).path("commit").asText());
+      assertEquals(second, cli.ok("thread", "workspace", "show", thread).path("commit").asText());
+      rejected(cli, "FORBIDDEN", "thread", "workspace", "rebuild", thread);
       assertEquals(first, checkpoint(cli, thread, firstEnd));
       assertEquals(second, checkpoint(cli, thread, secondEnd));
       var diff =
           cli.ok(
+              "thread",
               "workspace",
               "diff",
               thread,
@@ -113,6 +115,7 @@ final class RealManagedWorkspaceScenario {
       rejected(
           cli,
           "INVALID_ARGUMENTS",
+          "thread",
           "workspace",
           "checkpoint",
           thread,
@@ -121,6 +124,7 @@ final class RealManagedWorkspaceScenario {
       rejected(
           cli,
           "FORBIDDEN",
+          "thread",
           "workspace",
           "diff",
           createManaged(cli, createSpace()).thread().toString(),
@@ -133,6 +137,8 @@ final class RealManagedWorkspaceScenario {
   }
 
   void rebuild(Path temp) throws Exception {
+    assertEquals(
+        1, jdbc.update("update agent set cli_permissions='{READ,COLLABORATE}' where id=?", agent));
     try (var cli = open(temp)) {
       var source = createManaged(cli, space);
       Path cwd = source.cwd();
@@ -140,16 +146,17 @@ final class RealManagedWorkspaceScenario {
       rejected(
           cli,
           "FORBIDDEN",
+          "thread",
           "workspace",
           "rebuild",
           createManaged(cli, createSpace()).thread().toString());
-      rejected(cli, "WORKSPACE_NOT_INVALIDATED", "workspace", "rebuild", thread);
+      rejected(cli, "WORKSPACE_NOT_INVALIDATED", "thread", "workspace", "rebuild", thread);
 
       Path file = cwd.resolve("preserve.txt");
       Files.writeString(file, "unsaved live contents\n");
       Path gitfile = cwd.resolve(".git");
       Files.delete(gitfile);
-      var preview = cli.ok("workspace", "rebuild", thread);
+      var preview = cli.ok("thread", "workspace", "rebuild", thread);
       assertEquals("WORKTREE_GIT_FILE_MISSING", preview.path("reason").asText());
       assertEquals(thread, preview.path("threadId").asText());
       assertEquals(source.session().toString(), preview.path("sessionId").asText());
@@ -161,6 +168,7 @@ final class RealManagedWorkspaceScenario {
       rejected(
           cli,
           "WORKSPACE_CONFIRMATION_REQUIRED",
+          "thread",
           "workspace",
           "rebuild",
           thread,
@@ -169,7 +177,7 @@ final class RealManagedWorkspaceScenario {
       assertFalse(Files.exists(gitfile));
 
       String token = UUID.fromString(preview.path("confirmation").asText()).toString();
-      var rebuilt = cli.ok("workspace", "rebuild", thread, "--confirmation", token);
+      var rebuilt = cli.ok("thread", "workspace", "rebuild", thread, "--confirmation", token);
       String baseline = rebuilt.path("commit").asText();
       assertNotEquals(source.initialCommit(), baseline);
       assertEquals(baseline, git(cwd, "rev-parse", "HEAD"));
@@ -178,6 +186,7 @@ final class RealManagedWorkspaceScenario {
       rejected(
           cli,
           "WORKSPACE_NOT_INVALIDATED",
+          "thread",
           "workspace",
           "rebuild",
           thread,
@@ -189,8 +198,7 @@ final class RealManagedWorkspaceScenario {
 
   void fork(Path temp) throws Exception {
     assertEquals(
-        1,
-        jdbc.update("update agent set cli_permissions = '{READ,COLLABORATE}' where id = ?", agent));
+        1, jdbc.update("update agent set cli_permissions='{READ,COLLABORATE}' where id=?", agent));
     try (var cli = open(temp)) {
       var source = createManaged(cli, space);
       Long cut = appendClosedTurn(source, "visible before the fork cut");
@@ -200,8 +208,10 @@ final class RealManagedWorkspaceScenario {
       Long tail = appendClosedTurn(source, "not copied after the fork cut");
       recordCheckpoint(source, tail, originalCommit);
       String key = UUID.randomUUID().toString();
-      rejected(
-          cli, "FORBIDDEN", forkArgs(cli, createManaged(cli, createSpace()).thread(), cut, key));
+      Long otherSpace = createSpace();
+      var other = createManaged(cli, otherSpace);
+      fixture.revokeFixtureSpace(login.user().id(), otherSpace);
+      rejected(cli, "FORBIDDEN", forkArgs(cli, other.thread(), cut, key));
       rejected(
           cli,
           "INVALID_TURN_END",
@@ -467,7 +477,8 @@ final class RealManagedWorkspaceScenario {
 
   private static String[] forkArgs(RealExecutionCli cli, Long thread, Long entry, String key) {
     return new String[] {
-      "session",
+      "thread",
+      "branch",
       "fork",
       thread.toString(),
       "--at",
@@ -484,7 +495,7 @@ final class RealManagedWorkspaceScenario {
   }
 
   private static String checkpoint(RealExecutionCli cli, String thread, Long end) throws Exception {
-    return cli.ok("workspace", "checkpoint", thread, "--entry", end.toString())
+    return cli.ok("thread", "workspace", "checkpoint", thread, "--entry", end.toString())
         .path("commit")
         .asText();
   }

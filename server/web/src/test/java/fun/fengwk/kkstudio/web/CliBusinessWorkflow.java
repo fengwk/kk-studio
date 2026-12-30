@@ -11,6 +11,7 @@ import tools.jackson.databind.JsonNode;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService.Login;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
+import fun.fengwk.kkstudio.web.EnvironmentExecProcessIntegrationTest.LiveCommand;
 
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -21,6 +22,7 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -51,10 +53,11 @@ final class CliBusinessWorkflow {
 
   void verifySharedWrites(Long agent, CliBusinessWorkflow member, Long memberAgent)
       throws Exception {
-    assertEquals(actor.user().id().toString(), cli.ok("user", "show").at("/user/id").asString());
+    assertEquals(
+        actor.user().id().toString(), cli.ok("user", "profile", "show").at("/user/id").asString());
     assertEquals(
         member.actor.user().id().toString(),
-        member.cli.ok("user", "show").at("/user/id").asString());
+        member.cli.ok("user", "profile", "show").at("/user/id").asString());
     String key = UUID.randomUUID().toString();
     String[] ownerRequest = draftArgs("Owner draft", agent, key);
     String[] memberRequest = member.draftArgs("Member draft", memberAgent, key);
@@ -98,11 +101,12 @@ final class CliBusinessWorkflow {
       CliBusinessWorkflow other, String session, String expected, String title) throws Exception {
     assertEquals(
         session,
-        cli.ok("session", "rename", session, "--title", title, "--expect-title", expected)
+        cli.ok("space", "session", "rename", session, "--title", title, "--expect-title", expected)
             .required("sessionId")
             .asString());
     other.rejects(
         "DIRECTORY_CHANGED",
+        "space",
         "session",
         "rename",
         session,
@@ -116,7 +120,8 @@ final class CliBusinessWorkflow {
   }
 
   void verifyMemberDeletePreview(Long agent) throws Exception {
-    assertEquals(actor.user().id().toString(), cli.ok("user", "show").at("/user/id").asString());
+    assertEquals(
+        actor.user().id().toString(), cli.ok("user", "profile", "show").at("/user/id").asString());
     JsonNode created =
         createSession(
             "Member draft",
@@ -150,7 +155,7 @@ final class CliBusinessWorkflow {
     assertEquals(environment.toString(), row.required("environmentId").asString());
     assertEquals(List.of(thread), ids(row.required("threads"), "id"));
     assertAll(
-        () -> discoverSession(session),
+        () -> discoverSession(session, group),
         () -> renameAndMoveSession(session, group),
         () ->
             readThreads(
@@ -163,6 +168,7 @@ final class CliBusinessWorkflow {
     assertEquals(
         session,
         cli.ok(
+                "space",
                 "session",
                 "rename",
                 session,
@@ -174,6 +180,7 @@ final class CliBusinessWorkflow {
             .asString());
     rejects(
         "DIRECTORY_CHANGED",
+        "space",
         "session",
         "rename",
         session,
@@ -183,21 +190,28 @@ final class CliBusinessWorkflow {
         "Draft session");
     assertEquals(
         session,
-        cli.ok("session", "move", session, "--to", "root", "--expect-parent", group)
+        cli.ok("space", "session", "move", session, "--to", "root", "--expect-parent", group)
             .required("sessionId")
             .asString());
     rejects(
-        "DIRECTORY_CHANGED", "session", "move", session, "--to", group, "--expect-parent", group);
+        "DIRECTORY_CHANGED",
+        "space",
+        "session",
+        "move",
+        session,
+        "--to",
+        group,
+        "--expect-parent",
+        group);
     JsonNode moved = treeItem("sessions", session);
     assertEquals("Review session", moved.required("title").asString());
     assertTrue(moved.path("groupId").isNull() || !moved.has("groupId"), moved.toString());
   }
 
-  private void discoverSession(String session) throws Exception {
+  private void discoverSession(String session, String group) throws Exception {
     assertEquals(
-        List.of(session),
-        ids(cli.ok("space", "find", "Draft session", "--in", "topics").required("items"), "id"));
-    assertEquals(session, cli.ok("space", "info", session).at("/item/id").asString());
+        List.of(session), ids(cli.ok("space", "tree", "list", group).required("items"), "id"));
+    assertEquals(session, cli.ok("space", "session", "show", session).at("/item/id").asString());
   }
 
   private void assertForeignFolderIsNotVisible(Long otherSpace, Long foreignGroup)
@@ -210,7 +224,7 @@ final class CliBusinessWorkflow {
                 foreignGroup.toString())
             .required("name")
             .asString());
-    rejects("UNAVAILABLE", "space", "info", foreignGroup.toString());
+    rejects("UNAVAILABLE", "space", "folder", "show", foreignGroup.toString());
   }
 
   // Independently verify CLI reads with Web-written fixtures, not just CLI's own writes.
@@ -243,46 +257,59 @@ final class CliBusinessWorkflow {
     String id = saved.required("id").asString();
     assertAll(
         () -> {
-          assertEquals(saved, item(cli.ok("schedule", "list").required("items"), "id", id));
-          assertEquals(saved, cli.ok("schedule", "info", id));
+          assertEquals(saved, item(cli.ok("user", "schedule", "list").required("items"), "id", id));
+          assertEquals(saved, cli.ok("user", "schedule", "show", id));
         },
         () -> verifyDeletePreview(session, thread, true));
   }
 
   private void discover(EnvironmentId environment, Long agent) throws Exception {
     JsonNode visible = item(get("/api/chat-spaces"), "id", space.toString());
-    JsonNode overview = cli.ok("space", "show").required("space");
+    JsonNode overview = cli.ok("space", "profile", "show").required("space");
     assertEquals(visible.required("id"), overview.required("id"));
     assertEquals(visible.required("title"), overview.required("name"));
-    assertEquals(
-        List.of(agent.toString()), ids(cli.ok("space", "list", "agents").required("items"), "id"));
-    JsonNode user = cli.ok("user", "show").required("user");
+    var agents = cli.ok("thread", "agent", "list");
+    assertEquals("THREAD_BUSY", agents.required("selectionUnavailableReason").asString());
+    assertEquals(List.of(), ids(agents.required("items"), "id"));
+    JsonNode user = cli.ok("user", "profile", "show").required("user");
     assertEquals(actor.user().id().toString(), user.required("id").asString());
     assertEquals(actor.user().username(), user.required("username").asString());
     assertEquals(
         List.of(environment.toString()),
-        ids(cli.ok("space", "list", "environments").required("items"), "id"));
+        ids(cli.ok("environment", "list").required("items"), "id"));
     assertEquals(
-        List.of(agent.toString()),
-        ids(cli.ok("space", "find", "workflow-agent", "--in", "agents").required("items"), "id"));
+        agent.toString(), cli.ok("thread", "agent", "show").required("agentId").asString());
     assertEquals(
         "workflow-host",
-        cli.ok("space", "info", environment.toString()).at("/item/name").asString());
+        cli.ok("environment", "show", environment.toString()).required("name").asString());
   }
 
   private void createAndMoveGroup(Long otherSpace, Long foreignGroup) throws Exception {
     String archive =
-        cli.ok("group", "create", "--name", "Archive folder").required("groupId").asString();
+        cli.ok("space", "folder", "create", "--name", "Archive folder")
+            .required("folderId")
+            .asString();
     String group =
-        cli.ok("group", "create", "--name", "Draft folder").required("groupId").asString();
+        cli.ok("space", "folder", "create", "--name", "Draft folder")
+            .required("folderId")
+            .asString();
     assertEquals(
         group,
-        cli.ok("group", "rename", group, "--name", "Review folder", "--expect-name", "Draft folder")
-            .required("groupId")
+        cli.ok(
+                "space",
+                "folder",
+                "rename",
+                group,
+                "--name",
+                "Review folder",
+                "--expect-name",
+                "Draft folder")
+            .required("folderId")
             .asString());
     rejects(
         "DIRECTORY_CHANGED",
-        "group",
+        "space",
+        "folder",
         "rename",
         group,
         "--name",
@@ -291,14 +318,24 @@ final class CliBusinessWorkflow {
         "Draft folder");
     assertEquals(
         group,
-        cli.ok("group", "move", group, "--to", archive, "--expect-parent", "root")
-            .required("groupId")
+        cli.ok("space", "folder", "move", group, "--to", archive, "--expect-parent", "root")
+            .required("folderId")
             .asString());
-    rejects("DIRECTORY_CHANGED", "group", "move", group, "--to", "root", "--expect-parent", "root");
+    rejects(
+        "DIRECTORY_CHANGED",
+        "space",
+        "folder",
+        "move",
+        group,
+        "--to",
+        "root",
+        "--expect-parent",
+        "root");
     // The Web user owns both spaces; the shell still cannot use the other space's folder.
     rejects(
         "FORBIDDEN",
-        "group",
+        "space",
+        "folder",
         "rename",
         foreignGroup.toString(),
         "--name",
@@ -318,10 +355,23 @@ final class CliBusinessWorkflow {
     assertEquals("Review folder", moved.required("name").asString());
     assertEquals(archive, moved.required("parentId").asString());
 
-    rejects("GROUP_NOT_EMPTY", "group", "remove", archive);
+    rejects("GROUP_NOT_EMPTY", "space", "folder", "delete", archive);
     assertEquals(groups, get(spacePath + "/tree").required("groups"));
 
-    assertEquals(group, cli.ok("group", "remove", group).required("groupId").asString());
+    assertEquals(
+        group,
+        ((LiveCommand) cli.command())
+            .approved(
+                preview -> {
+                  assertEquals(groups, get(spacePath + "/tree").required("groups"));
+                  return confirm(preview, "group.remove", group, "Review folder");
+                },
+                "space",
+                "folder",
+                "delete",
+                group)
+            .required("folderId")
+            .asString());
     JsonNode remaining = get(spacePath + "/tree").required("groups");
     assertFalse(ids(remaining, "id").contains(group));
     assertEquals("Archive folder", item(remaining, "id", archive).required("name").asString());
@@ -336,6 +386,7 @@ final class CliBusinessWorkflow {
   private static String[] sessionArgs(
       String title, String group, Long agent, EnvironmentId env, Path cwd, String key) {
     return new String[] {
+      "space",
       "session",
       "create",
       "--title",
@@ -358,14 +409,16 @@ final class CliBusinessWorkflow {
   private void readThreads(String source, String control, String thread, Long agent, Path workdir)
       throws Exception {
     JsonNode sourceWeb = get("/api/harness/threads/" + source);
-    JsonNode status = cli.ok("thread", "status");
+    JsonNode status = cli.ok("thread", "execution", "show");
+    assertEquals(
+        status.required("headEntryId"), cli.ok("thread", "branch", "show").required("headEntryId"));
     assertEquals(source, status.required("threadId").asString());
     assertEquals(control, status.required("activeControlId").asString());
     assertEquals(actor.user().id().toString(), sourceWeb.required("currentActorId").asString());
     assertEquals(sourceWeb.at("/thread/headEntryId"), status.required("headEntryId"));
     assertEquals(sourceWeb.at("/thread/status"), status.required("status"));
-    JsonNode history = cli.ok("thread", "history", "--detail").required("items");
-    JsonNode match = cli.ok("thread", "search", "hello").required("items");
+    JsonNode history = cli.ok("thread", "history", "list", "--detail").required("items");
+    JsonNode match = cli.ok("thread", "history", "search", "hello").required("items");
     assertEquals(1, match.size());
     JsonNode message = match.get(0);
     assertEquals(source, message.required("threadId").asString());
@@ -381,13 +434,16 @@ final class CliBusinessWorkflow {
     JsonNode web = get("/api/harness/threads/" + thread);
     assertEquals("IDLE", web.at("/thread/status").asString());
     assertEquals(0, web.required("queuedCommands").size());
-    JsonNode settings = cli.ok("thread", "settings", thread);
+    JsonNode settings = cli.ok("thread", "agent", "show", thread);
     assertEquals(thread, settings.required("threadId").asString());
-    assertEquals(web.at("/thread/branchSettings"), settings.required("branchSettings"));
+    assertEquals(web.at("/thread/branchSettings/agentId"), settings.required("agentId"));
+    assertEquals("workflow-agent", settings.required("agentName").asString());
     assertEquals(
         "workflow-agent",
-        item(settings.required("agents"), "id", agent.toString()).required("name").asString());
-    JsonNode workspace = cli.ok("workspace", "inspect", thread);
+        item(cli.ok("thread", "agent", "list", thread).required("items"), "id", agent.toString())
+            .required("name")
+            .asString());
+    JsonNode workspace = cli.ok("thread", "workspace", "show", thread);
     assertEquals(get(spacePath + "/threads/" + thread + "/workspace"), workspace);
     assertEquals(workdir.toString(), workspace.required("cwd").asString());
     assertEquals("EXISTING", workspace.required("mode").asString());
@@ -403,6 +459,7 @@ final class CliBusinessWorkflow {
             .strip();
     JsonNode created =
         cli.ok(
+            "user",
             "schedule",
             "create",
             "--title",
@@ -426,32 +483,47 @@ final class CliBusinessWorkflow {
     assertEquals(actor.user().id().toString(), created.required("ownerUserId").asString());
     assertEquals(thread, created.at("/target/threadId").asString());
     assertFalse(created.required("enabled").asBoolean());
-    assertEquals(List.of(id), ids(cli.ok("schedule", "list").required("items"), "id"));
-    assertEquals(created, cli.ok("schedule", "info", id));
+    assertEquals(List.of(id), ids(cli.ok("user", "schedule", "list").required("items"), "id"));
+    assertEquals(created, cli.ok("user", "schedule", "show", id));
     assertScheduleInWeb(created);
     JsonNode edited =
         cli.ok(
+            "user",
             "schedule",
-            "modify",
+            "edit",
             id,
             "--expect-version",
             version(created),
             "--title",
             "Updated reminder");
     assertEquals("Updated reminder", edited.required("title").asString());
-    rejects("VERSION_CONFLICT", "schedule", "enable", id, "--expect-version", version(created));
+    rejects(
+        "VERSION_CONFLICT", "user", "schedule", "enable", id, "--expect-version", version(created));
     assertScheduleInWeb(edited);
-    JsonNode enabled = cli.ok("schedule", "enable", id, "--expect-version", version(edited));
+    JsonNode enabled =
+        cli.ok("user", "schedule", "enable", id, "--expect-version", version(edited));
     assertTrue(enabled.required("enabled").asBoolean());
     assertFalse(enabled.required("nextDueAt").asString().isBlank());
     assertScheduleInWeb(enabled);
-    JsonNode disabled = cli.ok("schedule", "disable", id, "--expect-version", version(enabled));
+    JsonNode disabled =
+        cli.ok("user", "schedule", "disable", id, "--expect-version", version(enabled));
     assertFalse(disabled.required("enabled").asBoolean());
     assertTrue(disabled.path("nextDueAt").isNull() || !disabled.has("nextDueAt"));
     assertScheduleInWeb(disabled);
     assertEquals(
         id,
-        cli.ok("schedule", "remove", id, "--expect-version", version(disabled))
+        ((LiveCommand) cli.command())
+            .approved(
+                preview -> {
+                  assertScheduleInWeb(disabled);
+                  return confirm(preview, "schedule.remove", id, "Updated reminder");
+                },
+                "user",
+                "schedule",
+                "delete",
+                id,
+                "--expect-version",
+                version(disabled))
             .required("id")
             .asString());
     assertEquals(List.of(), ids(get("/api/schedules"), "id"));
@@ -479,6 +551,28 @@ final class CliBusinessWorkflow {
     rejected.assertCapabilityFailure();
     assertEquals(before, treeItem("sessions", session));
     assertEquals("Keep host files", Files.readString(file));
+  }
+
+  private String confirm(JsonNode preview, String operation, String id, String name)
+      throws Exception {
+    assertTrue(preview.required("confirmationRequired").asBoolean());
+    assertFalse(preview.has("confirmation"));
+    UUID requestId = UUID.fromString(preview.required("requestId").asString());
+    assertEquals("/confirm-cli/" + requestId, preview.required("confirmationPath").asString());
+    String path = "/api/me/cli-confirmations/" + requestId;
+    var action = get(path);
+    assertEquals(operation, action.required("operation").asString());
+    assertEquals(id, action.required("targetId").asString());
+    assertEquals(name, action.required("name").asString());
+    return send(
+            request(path)
+                .header("Content-Type", "application/json")
+                .POST(
+                    HttpRequest.BodyPublishers.ofString(
+                        cli.json().writeValueAsString(Map.of("name", name)))),
+            200)
+        .required("confirmation")
+        .asString();
   }
 
   private static LocalDate futureDate() {

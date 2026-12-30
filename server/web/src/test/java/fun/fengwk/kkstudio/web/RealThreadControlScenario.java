@@ -114,7 +114,7 @@ final class RealThreadControlScenario {
     var actor = accounts.login("thread-controls-actor", password);
     Long actorId = actor.user().id();
     Long space = spaces.create(actorId, "thread controls").id();
-    Long otherSpace = spaces.create(actorId, "other thread controls").id();
+    Long otherSpace = spaces.create(AGENT_OWNER, "other thread controls").id();
     Long sourceAgent =
         jdbc.queryForObject(
             "select id from agent where owner_user_id=? and name='default-assistant'",
@@ -129,15 +129,13 @@ final class RealThreadControlScenario {
         1,
         jdbc.update(
             """
-        insert into agent (id, owner_user_id, name, driver, default_model_id, variant)
-        select ?, owner_user_id, 'thread-control-reviewer', driver, default_model_id, variant
+        insert into agent (id, owner_user_id, name, driver, default_model_id, variant, cli_permissions)
+        select ?, owner_user_id, 'thread-control-reviewer', driver, default_model_id, variant, cli_permissions
         from agent where id = ?
         """,
             targetAgent,
             sourceAgent));
-    for (Long id : List.of(space, otherSpace)) {
-      spaces.putMember(actorId, id, AGENT_OWNER);
-    }
+    spaces.putMember(actorId, space, AGENT_OWNER);
     for (Long agent : List.of(sourceAgent, targetAgent)) {
       jdbc.update(
           "insert into agent_share(agent_id,user_id,cli_permissions) values (?,?,'{READ,COLLABORATE}')",
@@ -185,7 +183,7 @@ final class RealThreadControlScenario {
     try {
       await(() -> Files.isRegularFile(marker), "shell job did not start on the Daemon");
       long process = Long.parseLong(Files.readString(marker).trim());
-      var listing = cli.ok("thread", "jobs");
+      var listing = cli.ok("thread", "job", "list");
       assertEquals(cli.threadId().toString(), listing.path("threadId").asString());
       assertEquals(cli.controlId().toString(), listing.path("controlId").asString());
       var row = jobRow(listing, job);
@@ -194,7 +192,7 @@ final class RealThreadControlScenario {
 
       var foreign = waiting(fixture, fixture.space(), AGENT_OWNER, fixture.targetAgent(), false);
       Long foreignJob = shellJob(cli, foreign.thread(), foreign.start(), "true");
-      var otherActor = cli.ok("thread", "jobs", foreign.thread().toString());
+      var otherActor = cli.ok("thread", "job", "list", foreign.thread().toString());
       assertFalse(otherActor.hasNonNull("controlId"), otherActor::toString);
       assertFalse(jobRow(otherActor, foreignJob).path("canCancel").asBoolean());
       rejected(cli, "FORBIDDEN", cancel(foreign.thread(), foreign.control(), foreignJob));
@@ -202,8 +200,8 @@ final class RealThreadControlScenario {
           ShellJobStatus.READY,
           store.readSnapshot(tx -> tx.shellJobs().find(foreignJob).orElseThrow().status()));
       var otherSpace =
-          waiting(fixture, fixture.otherSpace(), fixture.actor(), fixture.targetAgent(), false);
-      rejected(cli, "FORBIDDEN", "thread", "jobs", otherSpace.thread().toString());
+          waiting(fixture, fixture.otherSpace(), AGENT_OWNER, fixture.targetAgent(), false);
+      rejected(cli, "FORBIDDEN", "thread", "job", "list", otherSpace.thread().toString());
       rejected(cli, "TURN_TARGET_INACTIVE", cancel(cli.threadId(), foreign.control(), job));
       assertTrue(ProcessHandle.of(process).map(ProcessHandle::isAlive).orElse(false));
 
@@ -228,7 +226,7 @@ final class RealThreadControlScenario {
     var foreignQuestion =
         waiting(fixture, fixture.space(), AGENT_OWNER, fixture.targetAgent(), true);
     var otherSpace =
-        waiting(fixture, fixture.otherSpace(), fixture.actor(), fixture.targetAgent(), true);
+        waiting(fixture, fixture.otherSpace(), AGENT_OWNER, fixture.targetAgent(), true);
     var allow = ownWait(fixture, false);
     var deny = ownWait(fixture, false);
     var answer = ownWait(fixture, true);
@@ -236,7 +234,7 @@ final class RealThreadControlScenario {
 
     assertTrue(pending(cli, self).isEmpty());
     assertTrue(pending(cli, foreign).isEmpty());
-    rejected(cli, "FORBIDDEN", "thread", "interactions", otherSpace.thread().toString());
+    rejected(cli, "FORBIDDEN", "thread", "interaction", "list", otherSpace.thread().toString());
     rejected(cli, "FORBIDDEN", interaction("approve", self, UUID.randomUUID()));
     rejected(cli, "FORBIDDEN", interaction("deny", foreign, UUID.randomUUID()));
     rejected(
@@ -561,7 +559,7 @@ final class RealThreadControlScenario {
   }
 
   private static JsonNode pending(RealExecutionCli cli, Wait target) throws Exception {
-    var reply = cli.ok("thread", "interactions", target.thread().toString());
+    var reply = cli.ok("thread", "interaction", "list", target.thread().toString());
     assertEquals(target.thread().toString(), reply.path("rootThreadId").asString());
     assertTrue(reply.path("items").isArray(), reply::toString);
     return reply.path("items");
@@ -579,7 +577,8 @@ final class RealThreadControlScenario {
   private static String[] cancel(Long thread, Long control, Long job) {
     return new String[] {
       "thread",
-      "cancel-job",
+      "job",
+      "cancel",
       thread.toString(),
       "--control",
       control.toString(),
@@ -591,6 +590,7 @@ final class RealThreadControlScenario {
   private static String[] abandon(Wait target, Long execution, long version) {
     return new String[] {
       "thread",
+      "execution",
       "abandon",
       target.thread().toString(),
       "--execution",
@@ -605,6 +605,7 @@ final class RealThreadControlScenario {
         new ArrayList<>(
             List.of(
                 "thread",
+                "interaction",
                 command,
                 target.thread().toString(),
                 "--interaction",

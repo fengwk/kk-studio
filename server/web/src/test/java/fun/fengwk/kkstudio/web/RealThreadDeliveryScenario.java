@@ -87,7 +87,6 @@ final class RealThreadDeliveryScenario {
     var actor = accounts.create(username, password, StudioRole.USER).id();
     var login = accounts.login(username, password);
     var space = spaces.create(actor, "Thread delivery").id();
-    // Even an actor who can use both spaces cannot dispatch across the source execution's scope.
     var otherSpace = spaces.create(actor, "Other thread space").id();
     var catalog = seedCatalog(actor);
     try (var cli =
@@ -99,11 +98,12 @@ final class RealThreadDeliveryScenario {
       var yolo = seedTarget(cli, actor, space, catalog, 0, false);
       var compact = seedTarget(cli, actor, space, catalog, 2, false);
       var outside = seedTarget(cli, actor, otherSpace, catalog, 2, false);
+      fixture.revokeFixtureSpace(actor, otherSpace);
       assertAll(
           () -> sendAndWait(cli, login, catalog, send, outside),
           () -> branch(cli, login, branch, outside),
           () -> stop(cli, login, stop),
-          () -> yolo(cli, login, yolo, outside),
+          () -> yolo(cli, login, yolo),
           () -> compact(cli, login, compact, outside));
     }
   }
@@ -120,6 +120,7 @@ final class RealThreadDeliveryScenario {
     rejected(
         cli,
         "FORBIDDEN",
+        "message",
         "send",
         outside.thread(),
         "--head",
@@ -135,6 +136,7 @@ final class RealThreadDeliveryScenario {
 
     String[] args = {
       "thread",
+      "message",
       "send",
       target.thread().toString(),
       "--head",
@@ -153,9 +155,18 @@ final class RealThreadDeliveryScenario {
     assertEquals(1, StoreTestSupport.loadCommandsByThread(store, target.thread()).size());
     assertEquals(1L, dispatches(cli, key));
 
-    rejected(cli, "FORBIDDEN", "wait", outside.thread(), "--key", key, "--timeout", "0");
+    rejected(
+        cli, "FORBIDDEN", "execution", "wait", outside.thread(), "--key", key, "--timeout", "0");
     var queued =
-        cli.ok("thread", "wait", target.thread().toString(), "--key", key, "--timeout", "0");
+        cli.ok(
+            "thread",
+            "execution",
+            "wait",
+            target.thread().toString(),
+            "--key",
+            key,
+            "--timeout",
+            "0");
     assertEquals("QUEUED", queued.path("status").asText());
     assertTrue(queued.required("timedOut").asBoolean());
     assertFalse(queued.has("appliedEntryId"), queued.toString());
@@ -179,7 +190,15 @@ final class RealThreadDeliveryScenario {
     assertEquals(ThreadProcessResult.COMPLETED, processor.process(claim));
     var applied = command(target.thread(), key);
     var waited =
-        cli.ok("thread", "wait", target.thread().toString(), "--key", key, "--timeout", "0");
+        cli.ok(
+            "thread",
+            "execution",
+            "wait",
+            target.thread().toString(),
+            "--key",
+            key,
+            "--timeout",
+            "0");
     assertEquals("APPLIED", waited.path("status").asText());
     assertFalse(waited.required("timedOut").asBoolean());
     assertEquals(delivery.required("controlId"), waited.required("controlId"));
@@ -205,6 +224,7 @@ final class RealThreadDeliveryScenario {
         cli,
         "FORBIDDEN",
         "branch",
+        "create",
         outside.thread(),
         "--at",
         outside.head().toString(),
@@ -222,6 +242,7 @@ final class RealThreadDeliveryScenario {
         cli.ok(
             "thread",
             "branch",
+            "create",
             source.thread().toString(),
             "--at",
             source.head().toString(),
@@ -249,6 +270,7 @@ final class RealThreadDeliveryScenario {
     rejected(
         cli,
         "TURN_TARGET_INACTIVE",
+        "execution",
         "stop",
         target.thread(),
         "--control",
@@ -265,6 +287,7 @@ final class RealThreadDeliveryScenario {
     var receipt =
         cli.ok(
             "thread",
+            "execution",
             "stop",
             target.thread().toString(),
             "--control",
@@ -292,19 +315,19 @@ final class RealThreadDeliveryScenario {
     assertFalse(state(cli.threadId()).executionControl().isStopped());
   }
 
-  private void yolo(
-      RealExecutionCli cli, StudioAccountService.Login login, Target target, Target outside)
+  private void yolo(RealExecutionCli cli, StudioAccountService.Login login, Target target)
       throws Exception {
     long version = state(target.thread()).version();
-    rejected(
-        cli,
-        "YOLO_ENABLE_REQUIRES_USER",
-        "yolo",
-        target.thread(),
-        "--enabled",
-        "true",
-        "--expect-version",
-        Long.toString(version));
+    assertTrue(
+        cli.run(
+                "thread",
+                "yolo",
+                target.thread().toString(),
+                "--enabled",
+                "true",
+                "--expect-version",
+                Long.toString(version))
+            .error());
     assertNull(state(target.thread()).yoloEnabledBy());
     assertEquals(version, state(target.thread()).version());
 
@@ -319,36 +342,25 @@ final class RealThreadDeliveryScenario {
     assertTrue(enabled.required("yoloEnabled").asBoolean());
     assertEquals(login.user().id(), state(target.thread()).yoloEnabledBy());
     long enabledVersion = state(target.thread()).version();
-    rejected(
-        cli,
-        "FORBIDDEN",
-        "yolo",
-        outside.thread(),
-        "--enabled",
-        "false",
-        "--expect-version",
-        Long.toString(state(outside.thread()).version()));
-    rejected(
-        cli,
-        "STALE_VERSION",
-        "yolo",
-        target.thread(),
-        "--enabled",
-        "false",
-        "--expect-version",
-        Long.toString(version));
+    assertTrue(
+        cli.run(
+                "thread",
+                "yolo",
+                target.thread().toString(),
+                "--enabled",
+                "false",
+                "--expect-version",
+                Long.toString(enabledVersion))
+            .error());
     assertEquals(enabledVersion, state(target.thread()).version());
     assertEquals(login.user().id(), state(target.thread()).yoloEnabledBy());
-
     var disabled =
-        cli.ok(
-            "thread",
-            "yolo",
-            target.thread().toString(),
-            "--enabled",
-            "false",
-            "--expect-version",
-            Long.toString(enabledVersion));
+        sendWeb(
+            webRequest(cli, login, target.thread(), "/yolo")
+                .header("Origin", cli.studio().toString())
+                .header("Content-Type", "application/json")
+                .PUT(HttpRequest.BodyPublishers.ofString("{\"yoloEnabled\":false}"))
+                .build());
     assertFalse(disabled.required("yoloEnabled").asBoolean());
     assertNull(state(target.thread()).yoloEnabledBy());
     var current = webThread(cli, login, target.thread());
@@ -359,13 +371,33 @@ final class RealThreadDeliveryScenario {
   private void compact(
       RealExecutionCli cli, StudioAccountService.Login login, Target target, Target outside)
       throws Exception {
-    rejected(cli, "FORBIDDEN", "compact", outside.thread(), "--head", outside.head().toString());
-    rejected(cli, "HEAD_CHANGED", "compact", target.thread(), "--head", target.root().toString());
+    rejected(
+        cli,
+        "FORBIDDEN",
+        "history",
+        "compact",
+        outside.thread(),
+        "--head",
+        outside.head().toString());
+    rejected(
+        cli,
+        "HEAD_CHANGED",
+        "history",
+        "compact",
+        target.thread(),
+        "--head",
+        target.root().toString());
     assertEquals(target.head(), state(target.thread()).headEntryId());
     assertEquals(outside.head(), state(outside.thread()).headEntryId());
 
     var accepted =
-        cli.ok("thread", "compact", target.thread().toString(), "--head", target.head().toString());
+        cli.ok(
+            "thread",
+            "history",
+            "compact",
+            target.thread().toString(),
+            "--head",
+            target.head().toString());
     assertEquals("ACCEPTED", accepted.path("status").asText());
     Long startId = id(accepted, "compactionStartEntryId");
     var start = entry(startId);
@@ -551,13 +583,19 @@ final class RealThreadDeliveryScenario {
   }
 
   private void rejected(
-      RealExecutionCli cli, String code, String operation, Long thread, String... options)
+      RealExecutionCli cli,
+      String code,
+      String category,
+      String operation,
+      Long thread,
+      String... options)
       throws Exception {
-    String[] args = new String[options.length + 3];
+    String[] args = new String[options.length + 4];
     args[0] = "thread";
-    args[1] = operation;
-    args[2] = thread.toString();
-    System.arraycopy(options, 0, args, 3, options.length);
+    args[1] = category;
+    args[2] = operation;
+    args[3] = thread.toString();
+    System.arraycopy(options, 0, args, 4, options.length);
     var result = cli.run(args);
     assertTrue(result.error(), operation + " should reject with " + code);
     result.assertCapabilityFailure();
