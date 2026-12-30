@@ -51,7 +51,7 @@ class ExecutionThreadStatusOperationTest {
           JSON,
           mock(JdbcClient.class, RETURNS_DEEP_STUBS));
   private final Execution execution =
-      new Execution(nextId(), ACTOR, SESSION, SESSION, ROOT, SPACE, ENV, "/work");
+      new Execution(nextId(), ACTOR, SESSION, SESSION, ROOT, SPACE, ENV, "/work", null);
   private final Placement placement = new Placement(SPACE, ENV, "/work");
 
   @Test

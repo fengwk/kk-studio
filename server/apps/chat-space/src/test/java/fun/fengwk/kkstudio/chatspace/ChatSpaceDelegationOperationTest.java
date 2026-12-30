@@ -39,7 +39,7 @@ class ChatSpaceDelegationOperationTest {
   private final ExecutionThreadWaitOperation wait = new ExecutionThreadWaitOperation(service, JSON);
 
   private final Execution execution =
-      new Execution(nextId(), nextId(), nextId(), nextId(), nextId(), nextId(), nextId(), "/work");
+      new Execution(nextId(), nextId(), nextId(), nextId(), nextId(), nextId(), nextId(), "/work", null);
 
   private final ExecutionSessionForkOperation fork =
       new ExecutionSessionForkOperation(service, JSON);

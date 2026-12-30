@@ -279,7 +279,7 @@ class ChatSpaceDelegationPostgresIntegrationTest {
             root.threadId(),
             space,
             env,
-            CWD));
+            CWD, null));
   }
 
   @Test
@@ -701,7 +701,7 @@ class ChatSpaceDelegationPostgresIntegrationTest {
             s2.thread(),
             s2.space(),
             s2.env(),
-            CWD);
+            CWD, null);
     RootFixture freshTarget = targetRoot(s2.space(), s2.actor(), s2.env());
     assertSuccess(send.execute(newExecution, sendArgsFor(newExecution, freshTarget.threadId())));
   }
@@ -854,7 +854,7 @@ class ChatSpaceDelegationPostgresIntegrationTest {
 
     Execution delegatedControlExecution =
         new Execution(
-            oldControl, s.actor(), t.session(), t.session(), t.threadId(), s.space(), s.env(), CWD);
+            oldControl, s.actor(), t.session(), t.session(), t.threadId(), s.space(), s.env(), CWD, null);
     RootFixture victim = targetRoot(s.space(), s.actor(), s.env());
     assertForbidden(
         send.execute(
@@ -873,7 +873,7 @@ class ChatSpaceDelegationPostgresIntegrationTest {
             t.threadId(),
             s.space(),
             s.env(),
-            CWD);
+            CWD, null);
     assertSuccess(send.execute(userExecution, sendArgsFor(userExecution, victim.threadId())));
     assertEquals(1, ledger.listBySourceControl(freshControl).size());
   }
@@ -976,7 +976,7 @@ class ChatSpaceDelegationPostgresIntegrationTest {
     Long otherControl = switchOpenTurnControl(s.thread(), s.thread());
     Execution otherExecution =
         new Execution(
-            otherControl, s.actor(), s.session(), s.session(), s.thread(), s.space(), s.env(), CWD);
+            otherControl, s.actor(), s.session(), s.session(), s.thread(), s.space(), s.env(), CWD, null);
     RootFixture target2 = targetRoot(s.space(), s.actor(), s.env());
     assertSuccess(send.execute(otherExecution, sendArgsWithKey(s, target2.threadId(), key)));
     assertEquals(1, ledger.listBySourceControl(s.control()).size());
@@ -1011,7 +1011,7 @@ class ChatSpaceDelegationPostgresIntegrationTest {
     Long otherControl = switchOpenTurnControl(s.thread(), s.thread());
     Execution otherExec =
         new Execution(
-            otherControl, s.actor(), s.session(), s.session(), s.thread(), s.space(), s.env(), CWD);
+            otherControl, s.actor(), s.session(), s.session(), s.thread(), s.space(), s.env(), CWD, null);
     assertForbidden(wait.execute(otherExec, waitArgs));
 
     // Removing membership blocks wait even when authorized() is true.
@@ -1149,7 +1149,7 @@ class ChatSpaceDelegationPostgresIntegrationTest {
     Long otherControl = switchOpenTurnControl(s.thread(), s.thread());
     Execution otherSource =
         new Execution(
-            otherControl, s.actor(), s.session(), s.session(), s.thread(), s.space(), s.env(), CWD);
+            otherControl, s.actor(), s.session(), s.session(), s.thread(), s.space(), s.env(), CWD, null);
     assertSuccess(
         stop.execute(otherSource, stopArgs(UUID.randomUUID(), target.threadId(), targetControl)));
 
@@ -1199,7 +1199,7 @@ class ChatSpaceDelegationPostgresIntegrationTest {
             deepRoot.threadId(),
             deepSource.space(),
             deepSource.env(),
-            CWD);
+            CWD, null);
     RootFixture targetC = targetRoot(deepSource.space(), deepSource.actor(), deepSource.env());
     assertForbidden(send.execute(deepExecution, sendArgs(deepSource, targetC.threadId())));
 

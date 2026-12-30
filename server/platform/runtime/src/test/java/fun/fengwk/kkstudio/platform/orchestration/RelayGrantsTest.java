@@ -890,7 +890,8 @@ class RelayGrantsTest {
   }
 
   private static Execution execution() {
-    return new Execution(TURN, ACTOR, nextId(), nextId(), nextId(), SPACE, SOURCE_ENV, "/work");
+    return new Execution(
+        TURN, ACTOR, nextId(), nextId(), nextId(), SPACE, SOURCE_ENV, "/work", null);
   }
 
   private static Daemon daemon(Long environment, UUID generation) {

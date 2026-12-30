@@ -141,12 +141,13 @@ public final class NodeRelayWssAssertions {
         new Execution(
             controlId,
             actor,
-            UUID.randomUUID(),
-            UUID.randomUUID(),
-            UUID.randomUUID(),
+            nextId(),
+            nextId(),
+            nextId(),
             spaceId,
             sourceEnvironmentId,
-            "/work");
+            "/work",
+            null);
     ExecutionLookup lookup =
         id -> id.equals(executionId) ? Optional.of(execution) : Optional.empty();
     var operationKey =

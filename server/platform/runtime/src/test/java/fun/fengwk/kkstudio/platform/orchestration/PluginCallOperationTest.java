@@ -784,6 +784,6 @@ class PluginCallOperationTest {
 
   private ExecutionLookup.Execution execution(Long owner, Long turn) {
     return new ExecutionLookup.Execution(
-        turn, owner, session, session, nextId(), nextId(), nextId(), "/tmp");
+        turn, owner, session, session, nextId(), nextId(), nextId(), "/tmp", null);
   }
 }

@@ -88,7 +88,6 @@ import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
-import fun.fengwk.kkstudio.platform.catalog.definition.AgentSharedProjection;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelImageCountLimitResolver;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
@@ -126,7 +125,6 @@ import fun.fengwk.kkstudio.platform.harness.store.LiveJobThreads;
 import fun.fengwk.kkstudio.platform.harness.store.PublicThreadHistoryQuery;
 import fun.fengwk.kkstudio.platform.harness.task.HarnessAccessRevocationListener;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
-import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.Operation;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionSessionHistory;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionThreadHistoryOperation;
@@ -145,7 +143,6 @@ import java.sql.DriverManager;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -2700,7 +2697,7 @@ class ChatSpacePostgresIntegrationTest {
   }
 
   @Test
-  void inspectPagesDirectoryAndStopsDisclosingItWhenMembershipIsRevoked() {
+  void discoveryPagesDirectoryInPositionOrderAndShowsOnlyThePublicLocation() {
     Long owner = user("inspect-owner", false);
     Long member = user("inspect-member", false);
     Long space = spaces.create(owner, "Inspect").id();
@@ -2789,56 +2786,81 @@ class ChatSpacePostgresIntegrationTest {
                           storeTx.now()));
               return null;
             });
-    var operations =
-        context.getBeansOfType(Operation.class).values().stream()
-            .collect(Collectors.toMap(Operation::name, operation -> operation));
-    var show = operations.get("space.show");
-    var list = operations.get("space.list");
+    jdbc.sql(
+            "update harness_thread set created_at = created_at + interval '1 second' where id = :id")
+        .param("id", alternative)
+        .update();
+    var show = discoveryOperation("space.show");
+    var list = discoveryOperation("space.list");
+    var find = discoveryOperation("space.find");
+    var info = discoveryOperation("space.info");
     var execution =
         new Execution(
-            nextId(), member, session, session, root, space, environment, "/workspace/project");
+            nextId(),
+            member,
+            session,
+            session,
+            root,
+            space,
+            environment,
+            "/workspace/project",
+            null);
     var json = new ObjectMapper();
-    var location = json.readTree(show.execute(execution, List.of()).getResultJson());
-    assertEquals(space.toString(), location.path("space").path("id").asString());
-    assertEquals(environment.toString(), location.path("environmentId").asString());
-    assertEquals("/workspace/project", location.path("cwd").asString());
+    var overview = json.readTree(show.execute(execution, List.of()).getResultJson());
+    assertEquals(space.toString(), overview.path("space").path("id").asText());
+    assertEquals("/workspace/project", overview.path("workspace").path("cwd").asText());
+    var topics = overview.path("space").path("collections").path("topics");
+    assertEquals(91, topics.path("earlier").asInt());
+    assertEquals(0, topics.path("more").asInt());
+    assertEquals(10, topics.path("items").size());
+    assertFalse(topics.path("items").get(0).has("children"));
+    var currentGroup = topics.path("items").get(9);
+    assertEquals(group.toString(), currentGroup.path("id").asText());
+    var currentSession = currentGroup.path("children").path("items").get(0);
+    assertEquals(session.toString(), currentSession.path("id").asText());
+    assertEquals(2, currentSession.path("threadCount").asInt());
+    var nearbyThreads = currentSession.path("children").path("items");
+    assertEquals(2, nearbyThreads.size());
+    assertTrue(nearbyThreads.get(0).path("current").asBoolean());
+    assertEquals(root.toString(), nearbyThreads.get(0).path("id").asText());
+
+    assertEquals(
+        "{\"collections\":[\"topics\",\"agents\",\"environments\"]}",
+        list.execute(execution, List.of()).getResultJson());
     var first =
         json.readTree(list.execute(execution, List.of("topics", "--limit", "100")).getResultJson());
     assertEquals(100, first.path("items").size());
-    String from = first.path("nextFrom").asString();
-    assertFalse(from.isEmpty());
-    assertEquals(first.path("items").get(99).path("id").asString(), from);
+    assertEquals("Group 0", first.path("items").get(0).path("name").asText());
     var next =
-        json.readTree(list.execute(execution, List.of("topics", "--from", from)).getResultJson());
-    assertEquals(1, next.path("items").size());
-    var groupEntry = next.path("items").get(0);
-    assertEquals(group.toString(), groupEntry.path("id").asString());
-    assertTrue(next.path("nextFrom").isNull());
-    var groupPage =
         json.readTree(
-            list.execute(execution, List.of(groupEntry.path("id").asString())).getResultJson());
-    assertEquals(group.toString(), groupPage.path("parentId").asString());
-    assertEquals(1, groupPage.path("items").size());
-    var sessionEntry = groupPage.path("items").get(0);
-    assertEquals("SESSION", sessionEntry.path("kind").asString());
-    assertEquals(session.toString(), sessionEntry.path("id").asString());
-    assertEquals("Session", sessionEntry.path("title").asString());
-    var expandThreads = List.of(sessionEntry.path("id").asString());
+            list.execute(execution, List.of("topics", "--from", first.path("nextFrom").asText()))
+                .getResultJson());
+    assertEquals(group.toString(), next.path("items").get(0).path("id").asText());
+    assertTrue(next.path("nextFrom").isNull());
+    var expandThreads = List.of(session.toString());
     var threads = json.readTree(list.execute(execution, expandThreads).getResultJson());
-    assertTrue(threads.path("nextFrom").isNull());
-    assertEquals(session.toString(), threads.path("parentId").asString());
-    assertEquals(2, threads.path("items").size());
-    var publicIds = new HashSet<String>();
-    threads
-        .path("items")
-        .forEach(
-            entry -> {
-              assertEquals("THREAD", entry.path("kind").asString());
-              assertFalse(
-                  list.execute(execution, List.of(entry.path("id").asString())).hasResultJson());
-              publicIds.add(entry.path("id").asString());
-            });
-    assertEquals(Set.of(root.toString(), alternative.toString()), publicIds);
+    assertEquals(alternative.toString(), threads.path("items").get(1).path("id").asText());
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_UNAVAILABLE,
+        list.execute(execution, List.of(group.toString(), "--from", root.toString()))
+            .getErrorCode());
+    var scoped =
+        json.readTree(
+            find.execute(execution, List.of("aLtEr", "--in", group.toString())).getResultJson());
+    assertEquals(alternative.toString(), scoped.path("items").get(0).path("id").asText());
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_UNAVAILABLE,
+        find.execute(
+                execution, List.of("aLtEr", "--in", group.toString(), "--from", root.toString()))
+            .getErrorCode());
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_UNAVAILABLE,
+        info.execute(execution, List.of(child.toString())).getErrorCode());
+    var detail = json.readTree(info.execute(execution, List.of(root.toString())).getResultJson());
+    assertEquals(session.toString(), detail.path("item").path("parent").path("id").asText());
+    assertEquals(group.toString(), detail.path("group").path("id").asText());
+    assertFalse(detail.has("environment"));
+    assertEquals("EXISTING", detail.path("workspaceMode").asText());
 
     var projected = context.getBean(ChatSpaceTreeProjection.class).project(owner, space);
     var projectedSession =
@@ -2944,8 +2966,15 @@ class ChatSpacePostgresIntegrationTest {
         .param("user", disabledOwner)
         .update();
 
-    AgentService agentService = context.getBean(AgentService.class);
-    when(agentService.sharedProjections(any()))
+    Operation agentList = discoveryOperation("space.list");
+    Operation agentInspect = discoveryOperation("space.info");
+    Operation threadStatus = discoveryOperation("thread.status");
+    Operation personalList = discoveryOperation("user.list");
+    Operation personalFind = discoveryOperation("user.find");
+    Operation personalInspect = discoveryOperation("user.inspect");
+    Operation personalInfo = discoveryOperation("user.info");
+    var environmentService = context.getBean(EnvironmentService.class);
+    when(environmentService.onlineIds(any()))
         .thenAnswer(
             inv -> {
               List<AgentSharedProjection.Key> keys = inv.getArgument(0);
@@ -2981,7 +3010,7 @@ class ChatSpacePostgresIntegrationTest {
     ObjectMapper json = context.getBean(ObjectMapper.class);
     Execution execution =
         new Execution(
-            nextId(), member, session, session, root, space, environment, "/workspace/project");
+            nextId(), member, session, session, root, space, environment, "/workspace/project", null);
 
     Set<Long> seen = new HashSet<>();
     List<String> cursors = new ArrayList<>();
@@ -2995,7 +3024,7 @@ class ChatSpacePostgresIntegrationTest {
       var result = agentList.execute(execution, args);
       assertTrue(result.hasResultJson());
       var page = json.readTree(result.getResultJson());
-      assertTrue(page.path("items").size() <= 100);
+      assertEquals(pageNumber == 0 ? 100 : 2, page.path("items").size());
       for (var item : page.path("items")) {
         assertTrue(seen.add(DecimalLongs.parsePositive(item.path("id").asString(), "id")));
       }
@@ -3003,11 +3032,24 @@ class ChatSpacePostgresIntegrationTest {
       if (cursor == null) {
         break;
       }
-      cursors.add(cursor);
     }
     assertFalse(cursors.isEmpty());
     assertTrue(seen.contains(DecimalLongs.parsePositive(cursors.getFirst(), "nextFrom")));
     assertEquals(Set.copyOf(expected), seen);
+    var inspected =
+        json.readTree(agentInspect.execute(execution, List.of(shared.toString())).getResultJson());
+    assertEquals(shared.toString(), inspected.path("item").path("id").asString());
+    assertTrue(inspected.path("item").path("current").asBoolean());
+    assertTrue(inspected.path("shared").asBoolean());
+    assertEquals("local", inspected.path("driver").asString());
+    assertFalse(inspected.has("environment"));
+    assertFalse(inspected.has("environmentReady"));
+    var overview =
+        json.readTree(
+            discoveryOperation("space.show").execute(execution, List.of()).getResultJson());
+    var agentWindow = overview.path("space").path("collections").path("agents");
+    assertEquals(10, agentWindow.path("items").size());
+    assertEquals(92, agentWindow.path("earlier").asInt() + agentWindow.path("more").asInt());
     assertEquals(
         ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
         agentList
@@ -3020,9 +3062,44 @@ class ChatSpacePostgresIntegrationTest {
     assertFalse(inspected.getResultJson().contains("systemPrompt"));
     for (Long hidden : List.of(privateOther, onlyOtherSpace, disabledAgent)) {
       assertEquals(
-          ExecutionErrorCode.EXECUTION_FORBIDDEN,
+          ExecutionErrorCode.EXECUTION_UNAVAILABLE,
           agentInspect.execute(execution, List.of(hidden.toString())).getErrorCode());
     }
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_UNAVAILABLE,
+        personalInspect.execute(execution, List.of(shared.toString())).getErrorCode());
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_UNAVAILABLE,
+        personalList
+            .execute(execution, List.of("agents", "--from", shared.toString()))
+            .getErrorCode());
+    var mine =
+        json.readTree(
+            personalFind.execute(execution, List.of("OwNeD", "--in", "agents")).getResultJson());
+    assertEquals(1, mine.path("items").size());
+    assertEquals(owned.toString(), mine.path("items").get(0).path("id").asText());
+    assertFalse(mine.path("items").get(0).path("current").asBoolean());
+    var account = json.readTree(personalInfo.execute(execution, List.of()).getResultJson());
+    assertEquals(member.toString(), account.path("user").path("id").asText());
+    assertFalse(account.path("user").has("passwordHash"));
+    var personalEnvs =
+        json.readTree(personalList.execute(execution, List.of("environments")).getResultJson());
+    assertEquals(2, personalEnvs.path("items").size());
+    assertTrue(
+        personalEnvs
+            .path("items")
+            .valueStream()
+            .anyMatch(i -> i.path("id").asText().equals(ownEnvironment.toString())));
+    var environmentItem =
+        json.readTree(
+            agentInspect.execute(execution, List.of(environment.toString())).getResultJson());
+    assertTrue(environmentItem.path("item").path("online").asBoolean());
+    assertTrue(environmentItem.path("item").path("current").asBoolean());
+    assertEquals(owner.toString(), environmentItem.path("ownerId").asText());
+    assertTrue(environmentItem.path("shared").asBoolean());
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_UNAVAILABLE,
+        personalInspect.execute(execution, List.of(environment.toString())).getErrorCode());
 
     var status = json.readTree(threadStatus.execute(execution, List.of()).getResultJson());
     assertEquals(root.toString(), status.path("threadId").asString());
@@ -3115,7 +3192,7 @@ class ChatSpacePostgresIntegrationTest {
         .update();
     var execution =
         new Execution(
-            ChatSpaceTestIds.nextId(), member, session, session, root, space, env, "/work");
+            ChatSpaceTestIds.nextId(), member, session, session, root, space, env, "/work", null);
     var history = context.getBean(ExecutionThreadHistoryOperation.class);
     var search = context.getBean(ChatSpaceThreadSearch.class);
 
@@ -3230,7 +3307,7 @@ class ChatSpacePostgresIntegrationTest {
             liveRoot,
             space,
             env,
-            "/work");
+            "/work", null);
     Long trash = ChatSpaceGroups.trash(jdbc, space);
     jdbc.sql("update chat_space_session set group_id = :trash where session_id = :session")
         .param("trash", trash)
@@ -3330,6 +3407,13 @@ class ChatSpacePostgresIntegrationTest {
         .param("env", env)
         .param("owner", owner)
         .update();
+  }
+
+  private Operation discoveryOperation(String name) {
+    return context.getBeansOfType(Operation.class).values().stream()
+        .filter(operation -> name.equals(operation.name()))
+        .findFirst()
+        .orElseThrow();
   }
 
   private void shareAgent(Long space, Long owner, Long agent) {

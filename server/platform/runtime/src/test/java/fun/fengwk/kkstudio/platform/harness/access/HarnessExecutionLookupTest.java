@@ -81,7 +81,7 @@ class HarnessExecutionLookupTest {
             ROOT_THREAD,
             SPACE,
             ENVIRONMENT,
-            "/work");
+            "/work", CHILD_AGENT);
     assertEquals(Optional.of(execution), result);
     assertEquals(
         new TempExecutionTarget(ACTOR, SPACE, ROOT_SESSION, ROOT_THREAD, ENVIRONMENT, "/work"),

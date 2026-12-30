@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.platform.orchestration;
 
 import static fun.fengwk.kkstudio.platform.orchestration.OrchestrationTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -26,9 +25,6 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionCall;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
-import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
-import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentStatus;
-import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentSummaryStatus;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessExecutionLookup;
@@ -36,7 +32,6 @@ import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.ThreadRoot;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
@@ -64,11 +59,9 @@ class ExecutionOperationsTest {
   private final ObjectProvider<HarnessRuntime> runtimes = mock(ObjectProvider.class);
   private final HarnessRuntime runtime = mock(HarnessRuntime.class);
   private final SpaceAccess access = mock(SpaceAccess.class);
-  private final SpaceDirectoryInputs directory = mock(SpaceDirectoryInputs.class);
   private final SpaceRelations spaces = mock(SpaceRelations.class);
   private final ThreadWorkspaces workspaces = mock(ThreadWorkspaces.class);
   private final HarnessPlacementQuery placements = mock(HarnessPlacementQuery.class);
-  private final EnvironmentService environmentService = mock(EnvironmentService.class);
   private final ObjectMapper json = new ObjectMapper();
   private HarnessExecutionLookup lookup;
   private ExecutionOperations operations;
@@ -86,7 +79,21 @@ class ExecutionOperationsTest {
     operations =
         new ExecutionOperations(
             lookup,
-            List.of(new ExecutionEnvironmentList(directory, spaces, environmentService, json)));
+            List.of(
+                new ExecutionOperations.Operation() {
+                  @Override
+                  public String name() {
+                    return "test.query";
+                  }
+
+                  @Override
+                  public ExecutionResult execute(
+                      ExecutionLookup.Execution execution, List<String> args) {
+                    return args.isEmpty()
+                        ? ExecutionOperations.success(json, Map.of("ok", true))
+                        : ExecutionOperations.invalid();
+                  }
+                }));
     when(runtime.findActiveExecution(EXECUTION)).thenReturn(Optional.of(activeExecution()));
     when(access.visiblePlacement(ACTOR, SESSION))
         .thenReturn(Optional.of(new Placement(SPACE, ENVIRONMENT, CWD)));
@@ -94,20 +101,20 @@ class ExecutionOperationsTest {
 
   @Test
   void looksUpSameExecutionAndDispatchesOnlyForMatchingSourceAndTurn() {
-    ExecutionCall request = call(TURN, "env.list");
-    when(directory.environmentCandidates()).thenReturn(List.of());
+    ExecutionCall request = call(TURN, "test.query");
 
     var result = operations.handle(EnvironmentId.parse(ENVIRONMENT.toString()), request);
 
     assertTrue(result.hasResultJson());
-    assertEquals("{\"environments\":[]}", result.getResultJson());
+    assertEquals("{\"ok\":true}", result.getResultJson());
     verify(runtime).findActiveExecution(EXECUTION);
 
     var wrongSource = operations.handle(EnvironmentId.parse(nextId().toString()), request);
     assertEquals(ExecutionErrorCode.EXECUTION_FORBIDDEN, wrongSource.getErrorCode());
 
     var wrongTurn =
-        operations.handle(EnvironmentId.parse(ENVIRONMENT.toString()), call(nextId(), "env.list"));
+        operations.handle(
+            EnvironmentId.parse(ENVIRONMENT.toString()), call(nextId(), "test.query"));
     assertEquals(ExecutionErrorCode.EXECUTION_FORBIDDEN, wrongTurn.getErrorCode());
 
     ExecutionCall wrongCwd =
@@ -248,8 +255,7 @@ class ExecutionOperationsTest {
   void actorLosingVisibilityOnTheNextLookupIsDenied() {
     when(access.visiblePlacement(ACTOR, SESSION))
         .thenReturn(Optional.of(new Placement(SPACE, ENVIRONMENT, CWD)), Optional.empty());
-    ExecutionCall request = call(TURN, "env.list");
-    when(directory.environmentCandidates()).thenReturn(List.of());
+    ExecutionCall request = call(TURN, "test.query");
 
     assertTrue(
         operations.handle(EnvironmentId.parse(ENVIRONMENT.toString()), request).hasResultJson());
@@ -260,56 +266,15 @@ class ExecutionOperationsTest {
 
   @Test
   void rejectsUnavailableOperationsAndInvalidArgumentsAfterAuthorization() {
-    ExecutionCall unavailable = call(TURN, "space.inspect");
+    ExecutionCall unavailable = call(TURN, "test.unregistered");
     assertEquals(
         ExecutionErrorCode.EXECUTION_UNAVAILABLE,
         operations.handle(EnvironmentId.parse(ENVIRONMENT.toString()), unavailable).getErrorCode());
 
-    ExecutionCall invalid = call(TURN, "env.list", "unexpected");
+    ExecutionCall invalid = call(TURN, "test.query", "unexpected");
     assertEquals(
         ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
         operations.handle(EnvironmentId.parse(ENVIRONMENT.toString()), invalid).getErrorCode());
-  }
-
-  @Test
-  void environmentListIncludesOnlyOwnedOrSharedCandidatesAndUsesServiceReadiness()
-      throws Exception {
-    Long owned = nextId();
-    Long connecting = nextId();
-    Long shared = nextId();
-    Long privateToOther = nextId();
-    // Sharing is checked against the actual candidate owner rather than a caller-supplied owner.
-    Long sharedOwner = nextId();
-    when(directory.environmentCandidates())
-        .thenReturn(
-            List.of(
-                new SpaceDirectoryInputs.Environment(owned, "owned", ACTOR),
-                new SpaceDirectoryInputs.Environment(connecting, "connecting", ACTOR),
-                new SpaceDirectoryInputs.Environment(shared, "shared", sharedOwner),
-                new SpaceDirectoryInputs.Environment(privateToOther, "private", nextId())));
-    when(spaces.shared(SPACE, AssetKind.ENVIRONMENT, shared, sharedOwner)).thenReturn(true);
-    when(environmentService.summaryStatus(EnvironmentId.of(owned)))
-        .thenReturn(EnvironmentSummaryStatus.offline());
-    when(environmentService.summaryStatus(EnvironmentId.of(connecting)))
-        .thenReturn(new EnvironmentSummaryStatus(EnvironmentStatus.CONNECTING, null));
-    when(environmentService.summaryStatus(EnvironmentId.of(shared)))
-        .thenReturn(new EnvironmentSummaryStatus(EnvironmentStatus.READY, null));
-
-    var result =
-        operations.handle(EnvironmentId.parse(ENVIRONMENT.toString()), call(TURN, "env.list"));
-    var values = json.readTree(result.getResultJson()).get("environments");
-
-    assertEquals(3, values.size());
-    assertEquals("owned", values.get(0).get("name").asString());
-    assertFalse(values.get(0).get("online").asBoolean());
-    assertEquals("connecting", values.get(1).get("name").asString());
-    assertFalse(values.get(1).get("online").asBoolean());
-    assertEquals("shared", values.get(2).get("name").asString());
-    assertTrue(values.get(2).get("online").asBoolean());
-    assertFalse(result.hasErrorCode());
-    verify(environmentService).summaryStatus(EnvironmentId.of(owned));
-    verify(environmentService).summaryStatus(EnvironmentId.of(connecting));
-    verify(environmentService).summaryStatus(EnvironmentId.of(shared));
   }
 
   private static ActiveExecution activeExecution() {

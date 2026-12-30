@@ -17,7 +17,6 @@ import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.Command
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.EnvironmentWorkFreshness;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.OpenTurnRow;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.ThreadRoot;
-import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.ThreadTitle;
 
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -101,12 +100,6 @@ class HarnessPlacementQueryPostgresTest {
     insertThread(first, session, "main", null, null, ThreadKind.USER);
     insertThread(second, session, "Alternative", null, null, ThreadKind.USER);
     Long child = thread(session, "Child", first, first, ThreadKind.SUBAGENT);
-
-    assertEquals(List.of(new ThreadTitle(first, "main")), query.publicThreadPage(session, null, 1));
-    assertEquals(
-        List.of(new ThreadTitle(second, "Alternative")),
-        query.publicThreadPage(session, first, 10));
-    assertTrue(query.publicThreadPage(session, second, 10).isEmpty());
 
     var projected = query.threads(List.of(session));
     assertEquals(

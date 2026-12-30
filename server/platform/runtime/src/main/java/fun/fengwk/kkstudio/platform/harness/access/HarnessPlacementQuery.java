@@ -428,22 +428,4 @@ public class HarnessPlacementQuery {
         .query(PublicThread.class)
         .list();
   }
-
-  public record ThreadTitle(Long id, String title) {}
-
-  /** Public user Thread summaries only; the caller supplies an authorized Session. */
-  public List<ThreadTitle> publicThreadPage(Long session, @Nullable Long after, int limit) {
-    return jdbc.sql(
-            """
-            select id, name as title from harness_thread
-            where session_id = :session and kind = 'USER' and parent_thread_id is null
-              and root_thread_id = id and (cast(:after as bigint) is null or id > :after)
-            order by id limit :limit
-            """)
-        .param("session", session)
-        .param("after", after)
-        .param("limit", limit)
-        .query(ThreadTitle.class)
-        .list();
-  }
 }

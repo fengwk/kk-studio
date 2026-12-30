@@ -50,7 +50,7 @@ class WorkspaceOperationsTest {
           ChatSpaceTestIds.nextId(),
           ChatSpaceTestIds.nextId(),
           ChatSpaceTestIds.nextId(),
-          "/cwd");
+          "/cwd", null);
   private final ChatSpaceWorkspaces.Resolved resolved =
       new ChatSpaceWorkspaces.Resolved(
           THREAD,

@@ -143,7 +143,7 @@ class ExecutionSessionHistoryOperationTest {
 
   private static Execution execution(Long threadId, Long sessionId) {
     return new Execution(
-        nextId(), nextId(), sessionId, sessionId, threadId, nextId(), nextId(), "/work");
+        nextId(), nextId(), sessionId, sessionId, threadId, nextId(), nextId(), "/work", null);
   }
 
   private static BranchSettings settings() {

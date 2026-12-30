@@ -160,7 +160,15 @@ class PluginCliDaemonPeerInteropTest {
     String cwd = workdir.toRealPath().toString();
     var admittedExecution =
         new ExecutionLookup.Execution(
-            TURN_ID, ACTOR, sessionId, sessionId, nextId(), nextId(), ENVIRONMENT.value(), cwd);
+            TURN_ID,
+            ACTOR,
+            sessionId,
+            sessionId,
+            nextId(),
+            nextId(),
+            ENVIRONMENT.value(),
+            cwd,
+            null);
     byte[] uploadContent = "uploaded input\n".getBytes(StandardCharsets.UTF_8);
     byte[] downloadContent = "downloaded artifact\n".getBytes(StandardCharsets.UTF_8);
     var uploadedContent = new AtomicReference<byte[]>();

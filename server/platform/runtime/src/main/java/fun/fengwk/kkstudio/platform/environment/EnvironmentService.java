@@ -45,6 +45,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /** Owner-scoped Environment management and one-time Daemon binding. */
 @Service
@@ -114,6 +116,15 @@ public class EnvironmentService {
   /** Shared status projection for environment summaries and other narrow environment views. */
   public EnvironmentSummaryStatus summaryStatus(EnvironmentId id) {
     return registry.find(id).map(this::summaryStatus).orElseGet(EnvironmentSummaryStatus::offline);
+  }
+
+  /** Batch equivalent of summaryStatus(id) == READY for already visible IDs. */
+  public Set<Long> onlineIds(List<Long> ids) {
+    return registry
+        .findReadyEnvironmentIds(ids.stream().map(EnvironmentId::of).collect(Collectors.toSet()))
+        .stream()
+        .map(EnvironmentId::value)
+        .collect(Collectors.toUnmodifiableSet());
   }
 
   /**

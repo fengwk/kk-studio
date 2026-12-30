@@ -128,7 +128,8 @@ class ExecutionSessionExportOperationTest {
             Instant.EPOCH);
 
     var execution =
-        new Execution(nextId(), nextId(), nextId(), session, threadId, nextId(), nextId(), "/work");
+        new Execution(
+            nextId(), nextId(), nextId(), session, threadId, nextId(), nextId(), "/work", null);
     var histories = mock(ExecutionSessionHistory.class);
     when(histories.fixedSessionHistories(execution, session))
         .thenReturn(

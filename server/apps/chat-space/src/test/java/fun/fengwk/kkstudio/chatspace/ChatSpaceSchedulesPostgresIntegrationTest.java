@@ -339,7 +339,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     var session = harness.findThreadState(thread).orElseThrow().sessionId();
     var execution =
         new Execution(
-            nextId(), actor, session, session, thread, space, environment, "/schedule-work");
+            nextId(), actor, session, session, thread, space, environment, "/schedule-work", null);
     var create =
         List.of(
             "--key",
@@ -401,7 +401,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
             thread,
             space,
             environment,
-            "/schedule-work");
+            "/schedule-work", null);
     var remove = List.of(id, "--expect-version", "4");
     assertEquals(
         ExecutionErrorCode.EXECUTION_FORBIDDEN,
