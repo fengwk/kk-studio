@@ -26,6 +26,25 @@ class ChatSpaceInputTest {
   }
 
   @Test
+  void entityIdsRequireCanonicalPositiveDecimalsWithinLongRange() {
+    assertEquals(1L, ChatSpaceInput.id("1"));
+    assertEquals(Long.MAX_VALUE, ChatSpaceInput.id("9223372036854775807"));
+
+    for (String value : List.of("", "0", "-1", "01", "+1", " 1", "9223372036854775808")) {
+      assertInvalidArgument(() -> ChatSpaceInput.id(value));
+    }
+    assertInvalidArgument(() -> ChatSpaceInput.id(null));
+  }
+
+  @Test
+  void boundIdsMustBePresentAndPositive() {
+    ChatSpaceInput.requireId(1L);
+    assertInvalidArgument(() -> ChatSpaceInput.requireId(null));
+    assertInvalidArgument(() -> ChatSpaceInput.requireId(0L));
+    assertInvalidArgument(() -> ChatSpaceInput.requireId(-1L));
+  }
+
+  @Test
   void requestKeysAcceptOnlyCanonicalLowercaseUuids() {
     UUID expected = UUID.fromString("e30755ec-6f20-4a31-8a30-20d2c0304c5a");
     assertEquals(expected, ChatSpaceInput.uuid(expected.toString()));

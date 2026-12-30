@@ -4,6 +4,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -17,6 +18,8 @@ import static org.springframework.test.web.servlet.setup.MockMvcBuilders.standal
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import tools.jackson.databind.json.JsonMapper;
@@ -312,6 +315,37 @@ class ChatSpaceControllerTest {
     verify(directory)
         .moveSession(
             ACTOR_ID, SPACE_ID, new ChatSpaceDirectory.Move(TARGET_ID, null, null, null, null));
+  }
+
+  @Test
+  void restoreTrashForwardsExplicitRootOrExactParentId() throws Exception {
+    String restore = BASE + "/" + SPACE_ID + "/trash/" + TARGET_ID + "/restore";
+    mvc.perform(
+            post(restore).contentType(MediaType.APPLICATION_JSON).content("{\"parentId\":null}"))
+        .andExpect(status().isNoContent());
+    verify(sessions).restore(ACTOR_ID, SPACE_ID, new ChatSpaceSessions.Restore(TARGET_ID, null));
+
+    mvc.perform(
+            post(restore)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"parentId\":\"9223372036854775807\"}"))
+        .andExpect(status().isNoContent());
+    verify(sessions)
+        .restore(ACTOR_ID, SPACE_ID, new ChatSpaceSessions.Restore(TARGET_ID, Long.MAX_VALUE));
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {"{}", "{\"parentId\":4}", "{\"parentId\":\"04\"}", "{\"parentId\":\"-1\"}"})
+  void restoreTrashRejectsMissingOrMalformedParentBeforeDispatch(String body) throws Exception {
+    mvc.perform(
+            post(BASE + "/" + SPACE_ID + "/trash/" + TARGET_ID + "/restore")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body))
+        .andExpect(status().isBadRequest())
+        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+        .andExpect(jsonPath("$.code").value(DomainErrorCode.VALIDATION.code()));
+    verifyNoInteractions(sessions);
   }
 
   /**
