@@ -81,7 +81,7 @@ Commands:
       Fail-closed isolation, runtime-tooling, and Environment READY checks
       (the frozen Node runtime is the only Node, and no JRE is present).
   tool-smoke
-      Run direct Node find/grep/bash smoke assertions inside the Daemon image.
+      Run kk-cli daemon check for the bound card inside the Daemon image.
   logs [postgres|app|workspace-init|daemon ...]
       Print the last RELIABILITY_LOG_TAIL lines (default 200).
   status

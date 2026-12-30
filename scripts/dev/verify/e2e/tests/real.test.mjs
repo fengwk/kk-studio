@@ -331,7 +331,7 @@ test('assertAssistantUsage 严格校验 ModelUsage 计数、nullable 原始报�
 test('sanitizeArtifact 递归脱敏，彻底杜绝敏感凭据与 base URL 泄漏到 artifact', () => {
   // 测试意图：验证 artifact 脱敏工具无论遇到何种嵌套层级的对象或字符串，都能可靠替换掉 apiKey、secret、password、baseUrl、Bearer 与完整 HTTP URL，确保测试产物安全合规。
   const dirtyData = {
-    threadId: '00000000-0000-0000-0000-000000000001',
+    threadId: '1',
     status: 'IDLE',
     provider: {
       name: 'minimax-anthropic',
@@ -351,7 +351,7 @@ test('sanitizeArtifact 递归脱敏，彻底杜绝敏感凭据与 base URL 泄�
   }
 
   const cleaned = sanitizeArtifact(dirtyData)
-  assert.equal(cleaned.threadId, '00000000-0000-0000-0000-000000000001')
+  assert.equal(cleaned.threadId, '1')
   assert.equal(cleaned.status, 'IDLE')
   assert.equal(cleaned.provider.name, 'minimax-anthropic')
   assert.equal(cleaned.provider.baseUrl, '[REDACTED]')
@@ -603,7 +603,7 @@ test('assertProviderUsageAlgebra 区分已知零 total 与未报告', () => {
 test('sanitizeArtifact 与 safeDiagnosticJson 递归严格脱敏推理文本、回放载荷与敏感元数据', () => {
   // 测试意图：确保 Anthropic thinking/redacted data/signature、OpenAI Responses reasoning summary/encrypted_content、OpenAI Chat reasoning_content/details、Gemini thought 兄弟 text/thoughtSignature、replay payload/raw usage/URL/credential/HTTP body 等任何敏感信息均无法在 sanitizeArtifact 与 safeDiagnosticJson 的序列化输出中存活，同时保留必要结构性长度与类型元数据。
   const sensitiveSource = {
-    threadId: '00000000-0000-0000-0000-000000000001',
+    threadId: '1',
     status: 'IDLE',
     // 凭据与密钥
     apiKey: 'sk-abcdef1234567890',
@@ -820,9 +820,9 @@ test('assertAssistantUsage 接受各协议未报告或已知的 providerTotalTok
   )
 })
 
-test('task 完成结果只认 NOTIFICATION(kind=JOB_RESULT) 的 sourceThreadId/notificationId，拒绝 CUSTOM_MESSAGE、用户伪 XML 与 TASK_BUDGET', () => {
-  const childThreadId = '22222222-2222-4222-8222-222222222222'
-  const otherThreadId = '33333333-3333-4333-8333-333333333333'
+test('task 完成结果只认 NOTIFICATION(kind=JOB_RESULT) 的 sourceThreadId/notificationId，拒绝 CUSTOM_MESSAGE、用户伪 XML 与 JOB_WAIT_REMINDER', () => {
+  const childThreadId = '222'
+  const otherThreadId = '333'
   const notificationId = '44444444-4444-4444-8444-444444444444'
   const otherNotificationId = '55555555-5555-4555-8555-555555555555'
   const envelope = '<job_result kind="SUBAGENT" status="COMPLETED"><result>M</result></job_result>'
@@ -831,7 +831,7 @@ test('task 完成结果只认 NOTIFICATION(kind=JOB_RESULT) 的 sourceThreadId/n
     entryType: 'NOTIFICATION',
     payload: {
       notificationId: id, kind: 'JOB_RESULT', sourceThreadId,
-      job: { jobId: id, kind: 'SUBAGENT', title: 'Check', status: 'COMPLETED', childThreadId: sourceThreadId, report: 'M' },
+      job: { source: 'KK', jobId: '400', kind: 'SUBAGENT', title: 'Check', status: 'COMPLETED', childThreadId: sourceThreadId, report: 'M' },
     },
   })
   const customMessage = (text) => ({
@@ -850,7 +850,12 @@ test('task 完成结果只认 NOTIFICATION(kind=JOB_RESULT) 的 sourceThreadId/n
   assert.deepEqual(subagentResults([]), [])
   assert.deepEqual(subagentResults([
     first, other, customMessage(envelope),
-    { ...first, payload: { kind: 'TASK_BUDGET', used: 5, budget: 5 } },
+    { ...first, payload: {
+      notificationId: '66666666-6666-4666-8666-666666666666',
+      kind: 'JOB_WAIT_REMINDER',
+      sourceThreadId: '111',
+      waitReminder: { elapsedMinutes: 5, jobs: [{ id: '400', kind: 'SUBAGENT', elapsedMinutes: 6, title: 'Check' }] },
+    } },
     { ...first, payload: { ...first.payload, job: { ...first.payload.job, kind: 'SHELL' } } },
     { ...first, payload: { kind: 'JOB_RESULT', message: { role: 'USER', contents: [{ type: 'text', text: envelope }] } } },
   ]), [first.payload, other.payload])
@@ -861,15 +866,15 @@ test('委派子 Thread 必须指回发起父且 ROOT payload 只有 settings', (
   // 测试意图：执行父子关系是不可变 Thread 事实（HarnessThreadDTO.parentThreadId），不物化进 ROOT
   // payload；只有同时钉住父关系与 ROOT 纯度，才能真正证明结果是同一执行树的产物，而不是同 Session
   // 里另一条线程或带 subagentContext 的残留。
-  const parentThreadId = '11111111-1111-4111-8111-111111111111'
-  const childThreadId = '22222222-2222-4222-8222-222222222222'
+  const parentThreadId = '111'
+  const childThreadId = '222'
   const rootPayload = {
     settings: {
-      agentId: '55555555-5555-4555-8555-555555555555',
+      agentId: '555',
       agentName: 'default-assistant',
       execution: {
         driver: 'builtin',
-        settings: { modelId: '66666666-6666-4666-8666-666666666666', variant: 'v' },
+        settings: { modelId: '666', variant: 'v' },
         modelName: 'm',
       },
     },
@@ -881,8 +886,8 @@ test('委派子 Thread 必须指回发起父且 ROOT payload 只有 settings', (
   const childThread = (parentThreadId) => ({
     threadId: childThreadId,
     parentThreadId,
-    sessionId: '33333333-3333-4333-8333-333333333333',
-    headEntryId: '44444444-4444-4444-8444-444444444444',
+    sessionId: '333',
+    headEntryId: '444',
     name: 'main',
     version: '0',
   })
@@ -918,8 +923,8 @@ test('task 异步接受结果 detailsJson、恰好一条 JOB_RESULT 与自动续
   // 测试意图：失败时 artifacts 必须能区分「模型没调用 task」与「产品没记录结果/回合报错」，
   // 因此摘要要投影 role/tool 名/assistant 错误码；异步 task 接受结果只认 tool_result.detailsJson 的当前契约，
   // 完成通知只认 JOB_RESULT，且自动续跑必须读取通知之后的 assistant 消息。
-  const jobId = '12345678-1234-1234-1234-123456789abc'
-  const threadId = '22345678-1234-1234-1234-123456789abc'
+  const jobId = '9007199254740993'
+  const threadId = '224'
   const details = {
     kind: 'job.started',
     jobId,
@@ -934,7 +939,7 @@ test('task 异步接受结果 detailsJson、恰好一条 JOB_RESULT 与自动续
       notificationId: '32345678-1234-1234-1234-123456789abc',
       kind: 'JOB_RESULT',
       sourceThreadId: threadId,
-      job: { jobId, kind: 'SUBAGENT', title: details.title, status: 'COMPLETED', childThreadId: threadId,
+      job: { source: 'KK', jobId, kind: 'SUBAGENT', title: details.title, status: 'COMPLETED', childThreadId: threadId,
         agent: 'child-agent', report: 'SUBAGENT-E2E-marker' },
     },
   }
@@ -990,8 +995,8 @@ test('task 异步接受结果 detailsJson、恰好一条 JOB_RESULT 与自动续
     { ...results[0], detailsJson: undefined },
     { ...results[0], detailsJson: 'not-json' },
     { ...results[0], detailsJson: JSON.stringify({ ...details, kind: 'other' }) },
-    { ...results[0], detailsJson: JSON.stringify({ ...details, jobId: 'not-a-uuid' }) },
-    { ...results[0], detailsJson: JSON.stringify({ ...details, threadId: 'not-a-uuid' }) },
+    { ...results[0], detailsJson: JSON.stringify({ ...details, jobId: '12345678-1234-1234-1234-123456789abc' }) },
+    { ...results[0], detailsJson: JSON.stringify({ ...details, threadId: 224 }) },
     { ...results[0], detailsJson: JSON.stringify({ ...details, title: '' }) },
     { ...results[0], detailsJson: JSON.stringify({ ...details, jobKind: 'SHELL' }) },
     { ...results[0], detailsJson: JSON.stringify({ ...details, agent: 'extra' }) },
@@ -1044,14 +1049,13 @@ test('E2E_BUILTIN_MODEL 只接受已声明的四个 idSuffix，缺省为 minimax
 })
 
 function reasoningMockCtx(correctAnswer) {
-  const modelId = '00000000-0000-4000-8000-00000000a001'
-  const envId = '00000000-0000-4000-8000-000000001001'
-  const agentId = '00000000-0000-4000-8000-000000002001'
-  const spaceId = '00000000-0000-4000-8000-000000003001'
-  const sessionId = '00000000-0000-4000-8000-000000004001'
-  const threadId = '00000000-0000-4000-8000-000000005001'
-  const entryId = '00000000-0000-4000-8000-000000006001'
-  const commandId = '00000000-0000-4000-8000-000000007001'
+  const modelId = '40961'
+  const envId = '4097'
+  const agentId = '8193'
+  const spaceId = '12289'
+  const sessionId = '16385'
+  const threadId = '20481'
+  const entryId = '24577'
   let marker = null
   const usage = {
     inputTokens: 100,
@@ -1104,12 +1108,13 @@ function reasoningMockCtx(correctAnswer) {
       return { status: 200, json: [{ id: envId, name: 'env', status: 'READY', statusExpiresAt: null }] }
     }
     if (method === 'POST' && requestPath.endsWith('/sessions')) {
+      assert.equal(body.cwd, '/workspace/reasoning-fixture')
       marker = body.contents[0].text.match(/REASON-\S+/)[0]
-      return { status: 200, json: { sessionId, threadId, initialCommandId: commandId, treeVersion: '1' } }
+      return { status: 200, json: { sessionId, threadId } }
     }
     if (requestPath === '/api/platform/agents') return { status: 200, json: [] }
     if (requestPath === '/api/chat-spaces') return { status: 200, json: [{ id: spaceId, version: '1', archivedAt: null }] }
-    if (method === 'GET' && requestPath.includes('/tree')) return { status: 200, json: { treeVersion: '1', groups: [], sessions: [] } }
+    if (method === 'GET' && requestPath.includes('/tree')) return { status: 200, json: { groups: [], sessions: [] } }
     if (method === 'GET' && requestPath.startsWith('/api/harness/threads/')) return { status: 200, json: snapshot() }
     return { status: 200, json: {} }
   }
@@ -1121,7 +1126,13 @@ function reasoningMockCtx(correctAnswer) {
   }
 }
 
-test('reasoning levels smoke verifies each variant reply has the correct answer', { timeout: 20_000 }, async () => {
+test('reasoning levels smoke verifies each variant reply has the correct answer', { timeout: 20_000 }, async (t) => {
+  const previousRoot = process.env.DAEMON_ENV_ROOT
+  process.env.DAEMON_ENV_ROOT = '/workspace/reasoning-fixture'
+  t.after(() => {
+    if (previousRoot === undefined) delete process.env.DAEMON_ENV_ROOT
+    else process.env.DAEMON_ENV_ROOT = previousRoot
+  })
   // A reply with the marker but the wrong arithmetic product must fail the level.
   const def = { ...MINIMAX_ANTHROPIC_M3, variant: 'off', variants: ['off'] }
   await runRealReasoningLevelsSmoke(reasoningMockCtx('899'), def)

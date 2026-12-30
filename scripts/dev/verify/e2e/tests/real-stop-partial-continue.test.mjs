@@ -78,8 +78,12 @@ class FakeApplicationEventSocket {
 
 function installFakeApplicationEvents(t) {
   const original = globalThis.WebSocket
+  const previousRoot = process.env.DAEMON_ENV_ROOT
+  process.env.DAEMON_ENV_ROOT = '/workspace/stop-case'
   // 恢复不依赖 case Promise 成功结束；超时或断言失败也由测试生命周期清理。
   t.after(() => {
+    if (previousRoot === undefined) delete process.env.DAEMON_ENV_ROOT
+    else process.env.DAEMON_ENV_ROOT = previousRoot
     globalThis.WebSocket = original
     FakeApplicationEventSocket.reset()
   })
@@ -91,13 +95,16 @@ function installFakeApplicationEvents(t) {
  * 后续 ledger confirmation 才把同一 head 推进为 IDLE + STOPPED 并 touch version。
  */
 function createStopCaseContext({ exitConverges = true } = {}) {
-  const spaceId = randomUUID()
-  const environmentId = randomUUID()
-  const agentId = randomUUID()
-  const modelId = randomUUID()
-  let sessionId = randomUUID()
-  let threadId = randomUUID()
-  const rootEntryId = randomUUID()
+  let nextId = 9007199254740993n
+  const id = () => String(nextId++)
+  const spaceId = id()
+  const environmentId = id()
+  const agentId = id()
+  const modelId = id()
+  let sessionId = id()
+  let threadId = id()
+  const rootEntryId = id()
+  const confirmation = randomUUID()
   const artifacts = []
   const deleted = []
   const snapshots = []
@@ -117,6 +124,7 @@ function createStopCaseContext({ exitConverges = true } = {}) {
   }
   let entries = [sessionEntry('ROOT', {})]
   let commandSequence = '1'
+  let activeControlId = null
   let phase = 'idle'
   let agentRecord = null
   let firstStopRequest = null
@@ -129,7 +137,7 @@ function createStopCaseContext({ exitConverges = true } = {}) {
 
   function sessionEntry(entryType, payload) {
     return {
-      entryId: randomUUID(),
+      entryId: id(),
       sessionId,
       parentEntryId: null,
       entryType,
@@ -153,6 +161,7 @@ function createStopCaseContext({ exitConverges = true } = {}) {
         entries: entries.map((entry) => ({ ...entry })),
         queuedCommands: [],
         activeAssistantOutput: null,
+        activeControlId,
         toolInvocations: [],
       },
     }
@@ -175,6 +184,7 @@ function createStopCaseContext({ exitConverges = true } = {}) {
       status: 'IDLE',
       version: (BigInt(thread.version) + 1n).toString(),
     }
+    activeControlId = null
     phase = 'stopped-confirmed'
     return true
   }
@@ -189,6 +199,7 @@ function createStopCaseContext({ exitConverges = true } = {}) {
       status: 'IDLE',
       version: (BigInt(thread.version) + 1n).toString(),
     }
+    activeControlId = null
     phase = 'followup-idle'
   }
 
@@ -233,11 +244,12 @@ function createStopCaseContext({ exitConverges = true } = {}) {
         assert.equal(options.body.agentId, agentId)
         assert.equal(options.body.environmentId, environmentId)
         assert.equal(options.body.contents, null)
-        sessionId = randomUUID()
-        threadId = randomUUID()
+        assert.equal(options.body.cwd, process.env.DAEMON_ENV_ROOT)
+        sessionId = id()
+        threadId = id()
         thread = { ...thread, threadId, sessionId, rootThreadId: threadId }
         entries[0].sessionId = sessionId
-        return { status: 201, json: { sessionId, threadId, treeVersion: '1' } }
+        return { status: 200, json: { sessionId, threadId } }
       }
       if (url === `/api/harness/threads/${threadId}/turns` && method === 'POST') {
         assert.match(options.headers['Idempotency-Key'], /^[0-9a-f-]{36}$/i)
@@ -248,6 +260,7 @@ function createStopCaseContext({ exitConverges = true } = {}) {
         assert.equal(options.body.contents.length, 1)
         const text = options.body.contents[0].text
         const sequence = commandSequence
+        activeControlId = id()
         commandSequence = (BigInt(commandSequence) + 1n).toString()
         if (phase === 'idle') {
           assert.match(text, /STOP-PARTIAL-/)
@@ -267,7 +280,7 @@ function createStopCaseContext({ exitConverges = true } = {}) {
             data: {
               type: 'MODEL_DELTA',
               subjectKind: 'MODEL_INVOCATION',
-              subjectId: randomUUID(),
+              subjectId: id(),
               threadId,
               attempt: 1,
               createdAt: '2026-10-26T00:00:00.000Z',
@@ -293,13 +306,21 @@ function createStopCaseContext({ exitConverges = true } = {}) {
         }
         return {
           status: 200,
-          json: { sessionId, threadId, controlId: randomUUID(), commandSequence: sequence },
+          json: { sessionId, threadId, controlId: activeControlId, commandSequence: sequence },
         }
+      }
+      if (method === 'DELETE' && url === `/api/chat-spaces/${spaceId}/trash/${sessionId}`) {
+        assert.equal(options.headers['Trash-Confirmation'], confirmation)
+        deleted.push(url)
+        return { status: 204, json: null }
       }
       throw new Error(`Unexpected mock request: ${method} ${url}`)
     },
     async call(method, url, body) {
-      if (method === 'DELETE') {
+      if (method === 'DELETE' && [
+        `/api/chat-spaces/${spaceId}/sessions/${sessionId}?expectedGroupId=root`,
+        `/api/platform/agents/${agentId}?expectedVersion=0`,
+      ].includes(url)) {
         deleted.push(url)
         return { status: 204, json: null }
       }
@@ -313,7 +334,10 @@ function createStopCaseContext({ exitConverges = true } = {}) {
         }
       }
       if (method === 'GET' && url === `/api/chat-spaces/${spaceId}/tree`) {
-        return { status: 200, json: { treeVersion: '2' } }
+        return { status: 200, json: { groups: [], sessions: [{ id: sessionId }] } }
+      }
+      if (method === 'POST' && url === `/api/chat-spaces/${spaceId}/trash/${sessionId}/delete-confirmation`) {
+        return { status: 200, json: { confirmation } }
       }
       if (method === 'GET' && url === '/api/chat-spaces') {
         return { status: 200, json: [{ id: spaceId, version: '3', archivedAt: null }] }
@@ -375,15 +399,18 @@ function createStopCaseContext({ exitConverges = true } = {}) {
       }
       if (method === 'POST' && url === `/api/harness/threads/${threadId}/stop`) {
         if (firstStopRequest === null) {
+          assert.ok(activeControlId)
+          assert.equal(body.controlId, activeControlId)
           assert.equal(body.expectedVersion, thread.version)
           firstStopRequest = {
             kind: 'stop',
+            controlId: body.controlId,
             stopRequestId: body.stopRequestId,
             expectedVersion: body.expectedVersion,
           }
           stopRequests.push(firstStopRequest)
-          abortedEntryId = randomUUID()
-          stopBoundaryEntryId = randomUUID()
+          abortedEntryId = id()
+          stopBoundaryEntryId = id()
           entries.push(
             {
               ...sessionEntry('ASSISTANT_ABORTED', {
@@ -412,6 +439,7 @@ function createStopCaseContext({ exitConverges = true } = {}) {
             json: { status: 'STOPPED', thread: { ...thread }, stoppedThreads: [stopReceipt()] },
           }
         }
+        assert.equal(body.controlId, firstStopRequest.controlId)
         assert.equal(body.stopRequestId, firstStopRequest.stopRequestId)
         assert.equal(body.expectedVersion, firstStopRequest.expectedVersion)
         stopRequests.push({
@@ -446,7 +474,7 @@ test('registered stop case waits for the stable exit baseline before replay and 
   assert.equal(ctx.stopRequests[1].expectedVersion, ctx.stopRequests[0].expectedVersion)
   assert.equal(ctx.followUpCalls, 1)
   assert.equal(ctx.followUpAfterConvergence, true)
-  assert.equal(ctx.deleted.length, 2)
+  assert.equal(ctx.deleted.length, 3)
 
   const afterStop = ctx.artifacts.find((artifact) => artifact.name === 'stop-partial-after-stop.json')
   assert.ok(afterStop, `missing after-stop artifact: ${JSON.stringify(ctx.artifacts.map((a) => a.name))}`)
@@ -499,5 +527,5 @@ test('registered stop case times out instead of replaying or resuming an unconfi
   assert.match(failure.message, /thread did not become quiescent/)
   assert.equal(ctx.replayCalls, 0)
   assert.equal(ctx.followUpCalls, 0)
-  assert.equal(ctx.deleted.length, 2)
+  assert.equal(ctx.deleted.length, 3)
 })

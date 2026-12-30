@@ -168,8 +168,8 @@ const requiredAgentFields = ['name', 'driver', 'tools', 'skillIds', 'useProjectS
 
 test('every real case sends all required Agent fields', async () => {
   const stopBeforeExecution = new Error('fixture stops after agent creation')
-  const modelId = '00000000-0000-4000-8000-000000000001'
-  const childId = '00000000-0000-4000-8000-000000000002'
+  const modelId = '1'
+  const childId = '2'
   for (const def of REAL_MODEL_DEFINITIONS) {
     for (const id of [...expectedModelIds(def), ...sharedRealIds.filter((id) => id !== 'tool.read_turn')]) {
       const created = []
@@ -217,16 +217,15 @@ test('real.tool_read_image reads RED_PNG via read tool, approves WAITING_APPROVA
   })
 
   const runWithToolResult = async (toolResult) => {
-    const modelId = '00000000-0000-4000-8000-00000000a001'
-    const envId = '00000000-0000-4000-8000-000000001001'
-    const agentId = '00000000-0000-4000-8000-000000002001'
-    const spaceId = '00000000-0000-4000-8000-000000003001'
-    const sessionId = '00000000-0000-4000-8000-000000004001'
-    const threadId = '00000000-0000-4000-8000-000000005001'
-    const entryId = '00000000-0000-4000-8000-000000006001'
-    const commandId = '00000000-0000-4000-8000-000000007001'
-    const controlId = '00000000-0000-4000-8000-000000008001'
-    const invId = '00000000-0000-4000-8000-000000009001'
+    const modelId = '40961'
+    const envId = '4097'
+    const agentId = '8193'
+    const spaceId = '12289'
+    const sessionId = '16385'
+    const threadId = '20481'
+    const entryId = '24577'
+    const controlId = '32769'
+    const invId = '36865'
     let approved = false
     let sessionBody = null
     let writtenPngSize = 0
@@ -255,9 +254,9 @@ test('real.tool_read_image reads RED_PNG via read tool, approves WAITING_APPROVA
         const pngs = readdirSync(directory).filter((name) => name.endsWith('.png'))
         assert.equal(pngs.length, 1)
         writtenPngSize = readFileSync(path.join(directory, pngs[0])).length
-        return { status: 200, json: { sessionId, threadId, initialCommandId: commandId, treeVersion: '1' } }
+        return { status: 200, json: { sessionId, threadId } }
       }
-      if (route === `/api/chat-spaces/${spaceId}/tree`) return { status: 200, json: { treeVersion: '1', groups: [], sessions: [] } }
+      if (route === `/api/chat-spaces/${spaceId}/tree`) return { status: 200, json: { groups: [], sessions: [] } }
       if (route === '/api/chat-spaces') return { status: 200, json: [{ id: spaceId, version: '1', archivedAt: null }] }
       if (method === 'DELETE') return { status: 204, json: null }
       if (method === 'PUT' && route === `/api/harness/threads/${threadId}/tool-invocations/${invId}/approval`) {
@@ -305,7 +304,7 @@ test('real.tool_read_image reads RED_PNG via read tool, approves WAITING_APPROVA
   const validImageToolResult = {
     type: 'tool_result', toolCallId: 'call_1', toolName: 'read', rendererKey: 'read',
     error: false, detailsJson: '{}',
-    contents: [{ type: 'resource', blobId: '00000000-0000-4000-8000-00000000b001', name: 'red.png', totalBytes: null, totalLines: null, preview: null, imageTier: '720P' }],
+    contents: [{ type: 'resource', fileToken: '00000000-0000-4000-8000-00000000b001', name: 'red.png', totalBytes: null, totalLines: null, preview: null, imageTier: '720P' }],
   }
   const ok = await runWithToolResult(validImageToolResult)
   assert.equal(ok.approved, true)
@@ -330,7 +329,7 @@ test('shared branch, stop and task use the UI-selected model when creating their
   const selected = parseUiArgs(['--real-model', 'openai_responses']).realModel
   const { realModel } = parseApiArgs(['--real-model', selected.idSuffix])
   const stopBeforeExecution = new Error('fixture stops at agent creation')
-  const modelId = '00000000-0000-4000-8000-000000000001'
+  const modelId = '1'
   // Only return the selected catalog rows; intercept the first write before any model turn.
   for (const id of sharedRealIds.filter((id) => id !== 'tool.read_turn')) {
     await assert.rejects(getCase(id).run({
