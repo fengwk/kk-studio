@@ -2496,15 +2496,33 @@ create table chat_space_creation (
     created_at             timestamptz(3)  not null default current_timestamp,
     updated_at             timestamptz(3)  not null default current_timestamp,
     constraint pk_chat_space_creation primary key (space_id, actor_user_id, kind, scope_id, request_key),
+    constraint uk_chat_space_creation_thread unique (thread_id),
     constraint ck_chat_space_creation_kind check (kind in ('SESSION', 'FORK', 'BRANCH', 'SCHEDULE')),
+    constraint ck_chat_space_creation_scope check (kind not in ('SESSION', 'FORK') or scope_id = space_id),
     constraint ck_chat_space_creation_state check (state in ('PREPARING', 'ACCEPTED', 'ABORTED', 'DELETED')),
-    constraint ck_chat_space_creation_lease check ((state = 'PREPARING') = (owner_token is not null and lease_until is not null)),
-    constraint ck_chat_space_creation_terminal_lease check (state = 'PREPARING' or (owner_token is null and lease_until is null)),
+    constraint ck_chat_space_creation_lease check (
+        (state = 'PREPARING' and owner_token is not null and lease_until is not null) or
+        (state <> 'PREPARING' and owner_token is null and lease_until is null)
+    ),
     constraint fk_chat_space_creation_actor foreign key (actor_user_id) references studio_user (id) on delete restrict,
     constraint fk_chat_space_creation_space foreign key (space_id) references chat_space (id) on delete restrict
 );
 create index idx_chat_space_creation_preparing_lease on chat_space_creation (lease_until) where state = 'PREPARING';
+create index idx_chat_space_creation_session on chat_space_creation (session_id) where state = 'ACCEPTED';
 comment on table chat_space_creation is '跨事务创建预约与结果墓碑；保留首次目标，重放不重新准备宿主';
+comment on column chat_space_creation.space_id is '目标空间';
+comment on column chat_space_creation.actor_user_id is '创建请求账号';
+comment on column chat_space_creation.kind is '会话、Fork、分支或排期';
+comment on column chat_space_creation.scope_id is '目标空间、来源 Thread 或排期 ID';
+comment on column chat_space_creation.request_key is '作用域内请求键';
+comment on column chat_space_creation.request_hash is '规范请求 SHA-256 摘要';
+comment on column chat_space_creation.session_id is '预留或复用的 Session ID';
+comment on column chat_space_creation.thread_id is '首次预留的目标 Thread ID';
+comment on column chat_space_creation.owner_token is '准备持有者的随机票据';
+comment on column chat_space_creation.lease_until is '准备租期上界；过期不能自动重做';
+comment on column chat_space_creation.state is '准备中、已接纳、已终止、已永久删除';
+comment on column chat_space_creation.created_at is '预约时间';
+comment on column chat_space_creation.updated_at is '状态更新时间';
 
 create table chat_space_session (
     session_id            bigint          not null check (session_id > 0),
