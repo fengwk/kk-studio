@@ -52,6 +52,7 @@ class ExecutionThreadStatusOperationTest {
       new ExecutionSessionHistory(runtimes, access, query, jdbc);
   private final ExecutionThreadStatusOperation operation =
       new ExecutionThreadStatusOperation(histories, JSON);
+  private final ExecutionOperations.Operation executionShow = operation.executionThreadExecution();
   private final ExecutionThreadHistoryOperation history =
       new ExecutionThreadHistoryOperation(histories, JSON);
   private final Execution execution =
@@ -79,7 +80,7 @@ class ExecutionThreadStatusOperationTest {
               List.of(
                   new ThreadStatus(
                       thread, state, state == ThreadRuntimeStatus.WAITING ? null : active)));
-      var result = operation.execute(admitted(execution, List.of(ROOT.toString())));
+      var result = executionShow.execute(admitted(execution, List.of(ROOT.toString())));
 
       assertThat(result.hasResultJson()).isTrue();
       var node = JSON.readTree(result.getResultJson());
@@ -116,9 +117,12 @@ class ExecutionThreadStatusOperationTest {
     when(runtime.getThreadStatuses(List.of(ROOT)))
         .thenReturn(List.of(new ThreadStatus(root, ThreadRuntimeStatus.IDLE, null)));
 
-    var node = JSON.readTree(operation.execute(admitted(execution, List.of())).getResultJson());
+    var node = JSON.readTree(executionShow.execute(admitted(execution, List.of())).getResultJson());
 
     assertThat(node.path("threadId").asString()).isEqualTo(ROOT.toString());
+    var branch = JSON.readTree(operation.execute(admitted(execution, List.of())).getResultJson());
+    assertThat(branch.path("threadId").asString()).isEqualTo(ROOT.toString());
+    assertThat(branch.has("activeControlId")).isFalse();
     assertThat(node.path("status").asString()).isEqualTo("IDLE");
     assertThat(node.path("activeControlId").isNull()).isTrue();
     assertThat(node.has("activeTurnId")).isFalse();
@@ -134,8 +138,7 @@ class ExecutionThreadStatusOperationTest {
     ThreadState other = thread(foreign, nextId(), null, ThreadKind.USER, nextId());
     when(runtime.findThreadState(foreign)).thenReturn(Optional.of(other));
     when(access.visiblePlacement(ACTOR, SESSION)).thenReturn(Optional.of(placement));
-    when(access.visiblePlacement(ACTOR, other.sessionId()))
-        .thenReturn(Optional.of(new Placement(nextId(), ENV, "/work")));
+    when(access.visiblePlacement(ACTOR, other.sessionId())).thenReturn(Optional.empty());
 
     when(runtime.findThreadState(ROOT))
         .thenReturn(Optional.of(thread(ROOT, SESSION, null, ThreadKind.USER, HEAD)));
@@ -163,7 +166,8 @@ class ExecutionThreadStatusOperationTest {
     Long session = nextId();
     var visible = thread(target, session, null, ThreadKind.USER, nextId());
     when(runtime.findThreadState(target)).thenReturn(Optional.of(visible));
-    when(access.visiblePlacement(ACTOR, session)).thenReturn(Optional.of(placement));
+    when(access.visiblePlacement(ACTOR, session))
+        .thenReturn(Optional.of(new Placement(nextId(), ENV, "/other")));
     when(runtime.getThreadStatuses(List.of(target)))
         .thenReturn(List.of(new ThreadStatus(visible, ThreadRuntimeStatus.IDLE, null)));
     when(query.history(target, null, false, 20, 160))
@@ -219,7 +223,8 @@ class ExecutionThreadStatusOperationTest {
               List.of());
       when(runtime.getThreadStatuses(List.of(ROOT)))
           .thenReturn(List.of(new ThreadStatus(root, ThreadRuntimeStatus.WAITING, active)));
-      var status = JSON.readTree(operation.execute(admitted(execution, List.of())).getResultJson());
+      var status =
+          JSON.readTree(executionShow.execute(admitted(execution, List.of())).getResultJson());
       assertThat(status.path("status").asString()).isEqualTo("WAITING");
       assertThat(status.path("activeControlId").isNull()).isTrue();
       assertThat(status.path("agent").isNull()).isTrue();

@@ -12,6 +12,7 @@ import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.ExecutionRequest;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.Operation;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -20,7 +21,7 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
-/** Protocol adapters only. No operation accepts an actor or a space from the command line. */
+/** Protocol adapters only. No operation accepts an actor from the command line. */
 @Configuration(proxyBeanMethods = false)
 class DirectoryOperations {
   private final ExecutionTransactions transactions;
@@ -70,9 +71,22 @@ class DirectoryOperations {
 
       @Override
       public ExecutionResult execute(ExecutionRequest request) {
+        var args = new ArrayList<>(request.args());
+        Long space = request.execution().space();
+        for (int i = name.equals("group.create") ? 0 : 1; i + 1 < args.size(); i += 2) {
+          if (args.get(i).equals("--space")) {
+            args.remove(i);
+            try {
+              space = DecimalLongs.parsePositive(args.remove(i), "space");
+            } catch (IllegalArgumentException invalid) {
+              return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS);
+            }
+            break;
+          }
+        }
         return transactions
-            .directory(request.execution(), request.authorized())
-            .flatMap(scope -> dispatch(name, scope, request.args()))
+            .directory(request.execution(), space, request.authorized())
+            .flatMap(scope -> dispatch(name, scope, args))
             .orElseGet(() -> ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FORBIDDEN));
       }
     };
@@ -96,7 +110,7 @@ class DirectoryOperations {
     Function<Long, ExecutionResult> receipt =
         id ->
             ExecutionOperations.success(
-                json, Map.of(group ? "groupId" : "sessionId", id.toString()));
+                json, Map.of(group ? "folderId" : "sessionId", id.toString()));
     if (name.equals("group.create")) {
       var options = options(args, Set.of("--name", "--parent"));
       var command =

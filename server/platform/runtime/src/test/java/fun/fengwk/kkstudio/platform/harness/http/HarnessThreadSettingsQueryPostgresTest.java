@@ -16,21 +16,15 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadStatus;
-import fun.fengwk.kkstudio.platform.account.StudioUserLock;
-import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
-import fun.fengwk.kkstudio.platform.catalog.definition.AgentShareRepository;
-import fun.fengwk.kkstudio.platform.catalog.definition.AgentShareService;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelGroupConfigCodec;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelService;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
 import fun.fengwk.kkstudio.platform.catalog.support.AgentEditableSupport;
-import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
 import fun.fengwk.kkstudio.platform.harness.HarnessTestIds;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessThreadExecutionAccess.Target;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessBranchSettingsDTO;
 import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport;
@@ -46,7 +40,7 @@ class HarnessThreadSettingsQueryPostgresTest {
       """;
 
   @Test
-  void offersOnlyOwnAndCurrentSpaceAgentsAndOnlyOwnModelChoices() throws Exception {
+  void offersOnlyOwnAndDirectlySharedAgentsAndOnlyOwnModelChoices() throws Exception {
     try (var connection = PostgresSchemaSupport.newConnection()) {
       PostgresSchemaSupport.resetDatabase(connection);
       PostgresSchemaSupport.applyBaseline(connection);
@@ -65,21 +59,9 @@ class HarnessThreadSettingsQueryPostgresTest {
       Long local = local(sql, actor, environment, "local");
       local(sql, actor, environment(sql, actor), "wrong-host");
 
-      var relations = mock(SpaceRelations.class);
-      sql.update("insert into agent_share(agent_id,user_id) values (?,?)", shared, actor);
-      var shares =
-          new AgentShareService(
-              new AgentShareRepository(jdbc), new StudioUserLock(jdbc), null, null);
-      when(relations.membership(space, actor)).thenReturn(true);
-      var access =
-          new SpaceAccess(
-              relations,
-              new StudioUserLock(jdbc),
-              jdbc,
-              new EnvironmentAccessQuery(jdbc),
-              new AgentAccessQuery(jdbc),
-              null,
-              shares);
+      sql.update("insert into agent_share(user_id,agent_id) values (?,?)", actor, shared);
+      var access = mock(SpaceAccess.class);
+      when(access.canUseEnv(actor, environment, space)).thenReturn(true);
       var json = JsonMapper.builder().build();
       var models =
           new ModelService(
@@ -121,7 +103,7 @@ class HarnessThreadSettingsQueryPostgresTest {
           .thenReturn(
               new HarnessThreadService.PublicSettings(
                   new ThreadStatus(thread, ThreadRuntimeStatus.IDLE, null), branch));
-      var query = new HarnessThreadSettingsQuery(threads, access, shares, models, jdbc);
+      var query = new HarnessThreadSettingsQuery(threads, access, models, jdbc);
 
       var settings = query.get(target);
       assertThat(settings.branchSettings().getModelName()).isEqualTo("native-default");
@@ -141,7 +123,7 @@ class HarnessThreadSettingsQueryPostgresTest {
           .isEqualTo("LOCAL_MODEL_CATALOG_REQUIRES_WEB");
       assertThat(settings.truncated()).isFalse();
 
-      when(relations.membership(space, actor)).thenReturn(false);
+      when(access.canUseEnv(actor, environment, space)).thenReturn(false);
       var unavailable = query.get(target);
       assertThat(unavailable.selectionUnavailableReason()).isEqualTo("ENVIRONMENT_UNAVAILABLE");
       assertThat(unavailable.agents()).isEmpty();

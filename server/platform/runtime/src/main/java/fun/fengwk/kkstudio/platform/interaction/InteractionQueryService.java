@@ -91,21 +91,16 @@ public class InteractionQueryService {
 
   /** Caller supplies the execution snapshot; only actionable human interactions are listed. */
   InteractionPageDTO listForExecution(
-      StudioPrincipal principal,
-      Long root,
-      Long space,
-      @Nullable String cursor,
-      ExecutionFilter canHandle) {
-    requireVisiblePublicRoot(principal, root, space);
+      StudioPrincipal principal, Long root, @Nullable String cursor, ExecutionFilter canHandle) {
+    requireVisiblePublicRoot(principal, root);
     return new Scan(runtime, principal, root, parseCursor(cursor), MAX_LIMIT, canHandle).page();
   }
 
-  void requireVisiblePublicRoot(StudioPrincipal principal, Long root, Long space) {
+  void requireVisiblePublicRoot(StudioPrincipal principal, Long root) {
     var visible = visibility.visibleThreads(principal, List.of(root)).get(root);
     if (visible == null
         || !visible.root().rootId().equals(root)
-        || visible.root().kind() != ThreadKind.USER
-        || !space.equals(visible.placement().spaceId())) {
+        || visible.root().kind() != ThreadKind.USER) {
       throw HarnessVisibility.notFound();
     }
   }

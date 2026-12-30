@@ -14,8 +14,8 @@ import fun.fengwk.kkstudio.platform.catalog.definition.AgentSharedProjection.Key
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.PublicThread;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.SessionTitle;
-import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMergeRuntimeQuery;
-import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMergeRuntimeQuery.MergeThread;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceThreadHeads;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceThreadHeads.Head;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessThreadTreeActorQuery;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceDirectoryInputs.Environment;
@@ -77,14 +77,14 @@ class ChatSpaceTreeProjectionTest {
                 secondRoot, "/managed/second-root",
                 secondBranch, "/managed/second-branch"));
 
-    var heads = mock(WorkspaceMergeRuntimeQuery.class);
+    var heads = mock(WorkspaceThreadHeads.class);
     var agents = mock(HarnessThreadTreeActorQuery.class);
     var shares = mock(ChatSpaceShares.class);
     var roots = List.of(firstRoot, firstBranch, secondRoot, secondBranch, sharedBranch);
     when(heads.findThreads(roots))
         .thenReturn(
             roots.stream()
-                .map(id -> new MergeThread(id, null, null, id, null, id + 1, null))
+                .map(id -> new Head(id, id + 1))
                 .toList());
     when(agents.currentAgentIds(List.of(firstRoot, firstBranch, secondRoot, secondBranch)))
         .thenReturn(Map.of(firstRoot, 1L, firstBranch, 2L, secondRoot, 3L));

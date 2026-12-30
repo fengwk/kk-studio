@@ -39,8 +39,8 @@ public class HarnessVisibility {
     requireSession(principal, root(threadId).sessionId());
   }
 
-  /** Unlike the Web tree view, an execution command can address only a public root in its space. */
-  public Placement requirePublicPlacement(Long actor, Long threadId, Long spaceId) {
+  /** Unlike the Web tree view, an execution command can address only a visible public root. */
+  public Placement requirePublicPlacement(Long actor, Long threadId) {
     ThreadRoot root = root(threadId);
     if (!root.threadId().equals(threadId)
         || !root.rootId().equals(threadId)
@@ -49,7 +49,6 @@ public class HarnessVisibility {
     }
     return access
         .visiblePlacement(actor, root.sessionId())
-        .filter(placement -> spaceId.equals(placement.spaceId()))
         .orElseThrow(HarnessVisibility::notFound);
   }
 

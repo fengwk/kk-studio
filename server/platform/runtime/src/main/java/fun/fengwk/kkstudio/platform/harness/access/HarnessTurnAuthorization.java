@@ -213,7 +213,11 @@ public class HarnessTurnAuthorization {
       Long targetRoot,
       TurnIdentity target) {
     var sourcePlacement = interactionPlacement(actorId, spaceId, sourceRoot, source);
-    var targetPlacement = interactionPlacement(actorId, spaceId, targetRoot, target);
+    Long targetSpace = target.spaceId();
+    if (targetSpace == null) {
+      throw HarnessVisibility.notFound();
+    }
+    var targetPlacement = interactionPlacement(actorId, targetSpace, targetRoot, target);
     var assets =
         List.of(
             sourcePlacement.agent(), sourcePlacement.environment(),
@@ -222,7 +226,7 @@ public class HarnessTurnAuthorization {
         Stream.concat(delegationEdges(source).stream(), delegationEdges(target).stream())
             .distinct()
             .toList();
-    var qualifications = access.lockUse(actorId, spaceId, assets, false, edges);
+    var qualifications = access.lockInteraction(actorId, spaceId, targetSpace, assets, edges);
     // Placement locks come after all asset and share locks, even for cross-Thread interactions.
     var ordered =
         sourcePlacement.sessionId().compareTo(targetPlacement.sessionId()) <= 0
@@ -231,7 +235,7 @@ public class HarnessTurnAuthorization {
     for (var scope : ordered) {
       var placement =
           relations
-              .lockPlacement(spaceId, scope.sessionId())
+              .lockPlacement(scope.placement().spaceId(), scope.sessionId())
               .orElseThrow(HarnessVisibility::notFound);
       if (!scope.placement().equals(placement)) {
         throw DomainException.conflict("TURN_PLACEMENT_CHANGED", "Session placement changed");
@@ -239,7 +243,7 @@ public class HarnessTurnAuthorization {
       var cwd = directoryCwd(placement, scope.rootId(), scope.sessionId());
       requireCurrentGrant(
           scope.turn(),
-          grant(spaceId, cwd, qualifications, scope.agent(), scope.environment()),
+          grant(placement.spaceId(), cwd, qualifications, scope.agent(), scope.environment()),
           true);
     }
   }

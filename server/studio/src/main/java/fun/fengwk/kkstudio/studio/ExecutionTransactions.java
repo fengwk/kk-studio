@@ -54,11 +54,11 @@ final class ExecutionTransactions {
     return snapshot;
   }
 
-  Optional<Directory> directory(Execution execution, BooleanSupplier authorized) {
+  Optional<Directory> directory(Execution execution, Long targetSpace, BooleanSupplier authorized) {
     if (execution.space() == null || execution.actor() == null) {
       return Optional.empty();
     }
-    return Optional.of(new Directory(execution, authorized));
+    return Optional.of(new Directory(execution.actor(), targetSpace, authorized));
   }
 
   final class Directory {
@@ -66,9 +66,9 @@ final class ExecutionTransactions {
     private final Long space;
     private final BooleanSupplier authorized;
 
-    private Directory(Execution execution, BooleanSupplier authorized) {
-      actor = execution.actor();
-      space = execution.space();
+    private Directory(Long actor, Long space, BooleanSupplier authorized) {
+      this.actor = actor;
+      this.space = space;
       this.authorized = authorized;
     }
 
@@ -223,7 +223,7 @@ final class ExecutionTransactions {
         status -> authorized.getAsBoolean() ? Optional.of(command.get()) : Optional.empty());
   }
 
-  private <T> Optional<T> write(BooleanSupplier authorized, Supplier<T> command) {
+  <T> Optional<T> write(BooleanSupplier authorized, Supplier<T> command) {
     if (!authorized.getAsBoolean()) {
       return Optional.empty();
     }

@@ -147,6 +147,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 
 /**
  * Runs real admission, history and resource references across the reservation and write
@@ -582,7 +583,7 @@ class ChatSpaceCreationReplayPostgresTest {
     var key = UUID.randomUUID();
     var request =
         new ChatSpaceDelegationService.SessionCreate(
-            key, agent, environment, "Created", null, WorkspaceMode.MANAGED, null);
+            key, agent, environment, "Created", null, WorkspaceMode.MANAGED, null, null);
     var created = service.sessionCreate(execution, request, () -> true);
     var stillActive = new AtomicBoolean(true);
     assertReason(
@@ -622,6 +623,12 @@ class ChatSpaceCreationReplayPostgresTest {
         "CREATION_IN_PROGRESS",
         () -> service.sessionFork(execution, executionFork(source, expired), () -> true));
 
+    BooleanSupplier authorized =
+        () ->
+            jdbc.sql("select 'COLLABORATE'=any(cli_permissions) from agent where id=:agent")
+                .param("agent", agent)
+                .query(Boolean.class)
+                .single();
     UUID revoked = UUID.randomUUID();
     doAnswer(
             call -> {
@@ -634,12 +641,12 @@ class ChatSpaceCreationReplayPostgresTest {
         .when(workspace)
         .prepare(any());
     assertReason(
-        "DELEGATION_NOT_ALLOWED",
-        () -> service.sessionFork(execution, executionFork(source, revoked), () -> true));
+        "SOURCE_EXECUTION_ENDED",
+        () -> service.sessionFork(execution, executionFork(source, revoked), authorized));
     assertNoPlacement(target(revoked, "PREPARING"));
     assertReason(
-        "DELEGATION_NOT_ALLOWED",
-        () -> service.sessionFork(execution, executionFork(source, accepted), () -> true));
+        "SOURCE_EXECUTION_ENDED",
+        () -> service.sessionFork(execution, executionFork(source, accepted), authorized));
     verify(workspace).prepare(target(accepted, "ACCEPTED"));
     verify(workspace).prepare(target(expired, "PREPARING"));
     verify(workspace).prepare(target(revoked, "PREPARING"));

@@ -474,60 +474,28 @@ public class HarnessThreadService {
       StudioPrincipal actor, SetThreadYoloCommand command, @Nullable Long controlId) {
     Long threadId = command.threadId();
     var turn = controlId == null ? null : runtime.requireThreadTurnIdentity(threadId, controlId);
-    var updated = updateYolo(actor.userId(), command, turn, null, null);
+    var updated = updateYolo(actor.userId(), command, turn);
     ThreadSnapshot snapshot = readCurrent(actor, updated.id());
     return withAgentEnvironment(
         HarnessRuntimeResponseMapper.toThreadDto(snapshot, lookup(snapshot)));
   }
 
-  public ThreadState updateYolo(Target scope, boolean enabled, long expectedVersion) {
-    scope.requireCurrent();
-    if (enabled) {
-      // The switch persists on the branch and applies to future turns and descendants, too.
-      throw DomainException.forbidden("YOLO_ENABLE_REQUIRES_USER", "Enable YOLO from the Web UI");
-    }
-    var command = new SetThreadYoloCommand(scope.threadId(), false);
-    return updateYolo(
-        scope.actor(),
-        command,
-        runtime.findActiveTurn(scope.threadId()).orElse(null),
-        expectedVersion,
-        scope);
-  }
-
   private ThreadState updateYolo(
-      Long actorId,
-      SetThreadYoloCommand command,
-      @Nullable TurnIdentity turn,
-      @Nullable Long expectedVersion,
-      @Nullable Target scope) {
+      Long actorId, SetThreadYoloCommand command, @Nullable TurnIdentity turn) {
     Long threadId = command.threadId();
     if (turn == null) {
       return lockingTransactions.execute(
           status -> {
-            if (scope == null) {
-              turnAuthorization.lockStart(actorId, threadId);
-              return runtime.setThreadYolo(threadId, actorId, command.enabled());
-            }
-            turnAuthorization.lockStartInSpace(actorId, threadId, scope.space());
-            scope.lockAndRecheck();
-            threadOperations.requireFree(threadId);
-            return runtime.setThreadYolo(threadId, actorId, command.enabled(), expectedVersion);
+            turnAuthorization.lockStart(actorId, threadId);
+            return runtime.setThreadYolo(threadId, actorId, command.enabled());
           });
     }
     return withTurnLock(
         actorId,
         threadId,
         turn,
-        scope,
-        () -> {
-          if (scope == null) {
-            return runtime.setTurnYolo(threadId, turn.controlId(), actorId, command.enabled());
-          }
-          threadOperations.requireFree(threadId);
-          return runtime.setTurnYolo(
-              threadId, turn.controlId(), actorId, command.enabled(), expectedVersion);
-        });
+        null,
+        () -> runtime.setTurnYolo(threadId, turn.controlId(), actorId, command.enabled()));
   }
 
   public void cancelJob(

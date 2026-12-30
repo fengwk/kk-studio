@@ -20,10 +20,9 @@ import fun.fengwk.kkstudio.platform.harness.store.PublicThreadHistoryQuery;
 import fun.fengwk.kkstudio.platform.harness.store.PublicThreadHistoryQuery.Rows;
 
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 
-/** Reads public Thread status and history within the execution's visible Chat Space. */
+/** Reads public Thread status and history across the actor's visible spaces. */
 @Component
 public class ExecutionSessionHistory {
   // HarnessRuntime 通过 Shell 作业处理器、Daemon 与历史导出依赖会话历史。
@@ -43,7 +42,7 @@ public class ExecutionSessionHistory {
     this.jdbc = jdbc;
   }
 
-  /** Returns a USER Thread whose Session is currently placed in the execution's space. */
+  /** Returns a USER Thread whose Session is visible to the actor. */
   private @Nullable ThreadState requireVisibleThread(Execution execution, Long threadId) {
     ThreadState thread = runtimes.getObject().findThreadState(threadId).orElse(null);
     if (thread == null
@@ -57,11 +56,13 @@ public class ExecutionSessionHistory {
 
   boolean visibleSession(Execution execution, Long sessionId) {
     var placement = access.visiblePlacement(execution.actor(), sessionId);
-    return placement.isPresent() && placement.get().spaceId().equals(execution.space());
+    return placement.isPresent()
+        && (!sessionId.equals(execution.rootSession())
+            || placement.get().spaceId().equals(execution.space()));
   }
 
   /** Rechecks the caller's current scope as well as an explicit target. */
-  private boolean canQueryThread(Execution execution, Long target) {
+  boolean canQueryThread(Execution execution, Long target) {
     return (target.equals(execution.rootThread())
             || requireVisibleThread(execution, execution.rootThread()) != null)
         && requireVisibleThread(execution, target) != null;
@@ -113,7 +114,10 @@ public class ExecutionSessionHistory {
     if (status.runtimeStatus() != ThreadRuntimeStatus.IDLE
         && active != null
         && execution.actor().equals(active.actorId())
-        && execution.space().equals(active.spaceId())) {
+        && access
+            .visiblePlacement(execution.actor(), status.thread().sessionId())
+            .filter(p -> p.spaceId().equals(active.spaceId()))
+            .isPresent()) {
       controlId = active.controlId();
       var ref = active.agent();
       agent =
@@ -170,26 +174,15 @@ public class ExecutionSessionHistory {
     return runtimes.getObject().getThreadHistory(threadId).path();
   }
 
-  /**
-   * Captures user Thread heads first, then resolves each immutable prefix through that head. Later
-   * appends cannot enter the export, even if the Thread advances while the other paths are read.
-   */
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  @Nullable List<FixedThreadHistory> fixedSessionHistories(Execution execution, Long sessionId) {
-    if (!visibleSession(execution, sessionId)) {
+  @Nullable FixedThreadHistory fixedThreadHistory(Execution execution, Long threadId) {
+    if (!canQueryThread(execution, threadId)) {
       return null;
     }
     var runtime = runtimes.getObject();
-    List<ThreadState> heads =
-        runtime.listThreadsBySession(sessionId).stream()
-            .filter(thread -> thread.kind() == ThreadKind.USER)
-            .toList();
-    List<FixedThreadHistory> result = new ArrayList<>(heads.size());
-    for (ThreadState head : heads) {
-      EntryPath current = runtime.getThreadHistory(head.id()).path();
-      result.add(new FixedThreadHistory(head, prefixAtHead(current.entries(), head.headEntryId())));
-    }
-    return List.copyOf(result);
+    var head = runtime.findThreadState(threadId).orElseThrow();
+    var current = runtime.getThreadHistory(threadId).path();
+    return new FixedThreadHistory(head, prefixAtHead(current.entries(), head.headEntryId()));
   }
 
   static List<Entry> prefixAtHead(List<Entry> currentPath, Long fixedHeadId) {

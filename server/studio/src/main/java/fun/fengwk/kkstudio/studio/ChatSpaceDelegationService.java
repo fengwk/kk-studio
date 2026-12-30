@@ -16,7 +16,6 @@ import fun.fengwk.kkstudio.harness.api.command.CommandKeyKind;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.role.StudioRole;
-import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.DaemonWorkdirSyntax;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
@@ -70,7 +69,8 @@ public class ChatSpaceDelegationService {
       String title,
       @Nullable Long parent,
       WorkspaceMode workspaceMode,
-      @Nullable String cwd) {}
+      @Nullable String cwd,
+      @Nullable Long space) {}
 
   public record SessionFork(
       UUID key,
@@ -101,6 +101,7 @@ public class ChatSpaceDelegationService {
   private record DispatchPreflight(
       Long requestedThreadId,
       boolean branch,
+      Long spaceId,
       Long sessionId,
       Long agentId,
       @Nullable Entry prior) {}
@@ -113,7 +114,6 @@ public class ChatSpaceDelegationService {
   private final SpaceRelations relations;
   private final SpaceAccess access;
   private final HarnessTurnAuthorization authorization;
-  private final AgentAccessQuery agents;
   private final HarnessPlacementQuery placements;
   private final ChatSpaceDelegationLedger ledger;
   private final HarnessRuntime runtime;
@@ -126,7 +126,6 @@ public class ChatSpaceDelegationService {
       ObjectProvider<HarnessThreadService> threads,
       SpaceRelations relations,
       SpaceAccess access,
-      AgentAccessQuery agents,
       HarnessPlacementQuery placements,
       ChatSpaceDelegationLedger ledger,
       PlatformTransactionManager transactions,
@@ -140,7 +139,6 @@ public class ChatSpaceDelegationService {
     this.relations = Objects.requireNonNull(relations);
     this.access = Objects.requireNonNull(access);
     this.authorization = Objects.requireNonNull(authorization);
-    this.agents = Objects.requireNonNull(agents);
     this.placements = Objects.requireNonNull(placements);
     this.ledger = Objects.requireNonNull(ledger);
     this.runtime = Objects.requireNonNull(runtime);
@@ -163,7 +161,7 @@ public class ChatSpaceDelegationService {
     var created =
         sessionCreation.create(
             execution.actor(),
-            execution.space(),
+            request.space() == null ? execution.space() : request.space(),
             request.key(),
             new ChatSpaceSessionCreateDTO(
                 request.title(),
@@ -196,11 +194,11 @@ public class ChatSpaceDelegationService {
     var created =
         forks.create(
             execution.actor(),
-            execution.space(),
+            source.spaceId(),
             request.key(),
             new ChatSpaceForks.Request(
-                source.sessionId(),
-                source.id(),
+                source.thread().sessionId(),
+                source.thread().id(),
                 request.entry(),
                 request.title(),
                 request.environmentId(),
@@ -211,7 +209,8 @@ public class ChatSpaceDelegationService {
               recheckHandle(authorized);
               verifySourceControl(execution);
               var current = requirePublicTarget(execution, request.threadId(), false);
-              if (!current.sessionId().equals(source.sessionId())) {
+              if (!current.thread().sessionId().equals(source.thread().sessionId())
+                  || !current.spaceId().equals(source.spaceId())) {
                 throw DomainException.notFound("thread");
               }
             });
@@ -246,7 +245,7 @@ public class ChatSpaceDelegationService {
         (before, after) ->
             sessionCreation.branch(
                 execution.actor(),
-                execution.space(),
+                preflight.spaceId(),
                 request.threadId(),
                 request.key(),
                 new ChatSpaceBranchCreateDTO(
@@ -330,7 +329,7 @@ public class ChatSpaceDelegationService {
                 status -> {
                   access.lockUse(execution.actor(), execution.space(), List.of(), false);
                   verifySourceControl(execution);
-                  return requirePublicTarget(execution, request.threadId(), true);
+                  return requirePublicTarget(execution, request.threadId(), true).thread();
                 }));
     HarnessThreadStopResultDTO stopped =
         threads
@@ -412,7 +411,12 @@ public class ChatSpaceDelegationService {
                 verifyNewDispatch(execution.controlId(), key, branch ? null : requestedThreadId);
               }
               return new DispatchPreflight(
-                  requestedThreadId, branch, target.sessionId(), agent, prior);
+                  requestedThreadId,
+                  branch,
+                  target.spaceId(),
+                  target.thread().sessionId(),
+                  agent,
+                  prior);
             }));
   }
 
@@ -514,9 +518,9 @@ public class ChatSpaceDelegationService {
                     execution.actor(),
                     preflight.requestedThreadId(),
                     preflight.agentId(),
-                    execution.space());
+                    preflight.spaceId());
               } else {
-                access.lockUse(execution.actor(), execution.space(), List.of(), false);
+                access.lockUse(execution.actor(), preflight.spaceId(), List.of(), false);
               }
               recheckHandle(authorized);
               verifyDispatchScope(execution, preflight);
@@ -531,7 +535,8 @@ public class ChatSpaceDelegationService {
     }
     var requested =
         requirePublicTarget(execution, preflight.requestedThreadId(), !preflight.branch());
-    if (!preflight.sessionId().equals(requested.sessionId())) {
+    if (!preflight.sessionId().equals(requested.thread().sessionId())
+        || !preflight.spaceId().equals(requested.spaceId())) {
       throw DomainException.forbidden("TARGET_OUT_OF_SPACE", "Target scope changed");
     }
   }
@@ -539,7 +544,8 @@ public class ChatSpaceDelegationService {
   private void verifyAcceptedTarget(
       Execution execution, DispatchPreflight preflight, Long threadId) {
     var accepted = requirePublicTarget(execution, threadId, true);
-    if (!preflight.sessionId().equals(accepted.sessionId())
+    if (!preflight.sessionId().equals(accepted.thread().sessionId())
+        || !preflight.spaceId().equals(accepted.spaceId())
         || preflight.branch() == preflight.requestedThreadId().equals(threadId)) {
       throw DomainException.forbidden(
           "TARGET_OUT_OF_SPACE", "Accepted target is outside the request scope");
@@ -571,7 +577,7 @@ public class ChatSpaceDelegationService {
   private Long verifySourceControl(Execution execution) {
     Long space = execution.space();
     Long actor = execution.actor();
-    if (relations.membership(space, actor).isEmpty() || !relations.isActive(space)) {
+    if (!relations.membership(space, actor)) {
       throw DomainException.forbidden("SPACE_UNAVAILABLE", "Source space is not available");
     }
     ThreadControlRow source =
@@ -595,24 +601,24 @@ public class ChatSpaceDelegationService {
             .filter(turn -> turn.delegationDepth() == 0)
             .orElseThrow(
                 () -> DomainException.forbidden("SOURCE_INACTIVE", "Source control is not active"));
-    if (!agents.allowsDelegation(actor, open.agentId())) {
-      throw DomainException.forbidden(
-          "DELEGATION_NOT_ALLOWED", "Explicit owner delegation permission is required");
-    }
     return open.agentId();
   }
 
-  private ThreadControlRow requirePublicTarget(
+  private record PublicTarget(ThreadControlRow thread, Long spaceId) {}
+
+  private PublicTarget requirePublicTarget(
       Execution execution, Long targetThreadId, boolean forbidSelf) {
     if (forbidSelf && targetThreadId.equals(execution.rootThread())) {
       throw DomainException.forbidden("SELF_DISPATCH_FORBIDDEN", "Cannot target the source Thread");
     }
     ThreadControlRow target = publicRoot(placements.threadControlRow(targetThreadId).orElse(null));
-    relations
-        .placement(target.sessionId())
-        .filter(p -> p.spaceId().equals(execution.space()))
-        .orElseThrow(() -> DomainException.forbidden("TARGET_OUT_OF_SPACE", "Cross-space target"));
-    return target;
+    Long space =
+        access
+            .visiblePlacement(execution.actor(), target.sessionId())
+            .orElseThrow(
+                () -> DomainException.forbidden("TARGET_OUT_OF_SPACE", "Target not visible"))
+            .spaceId();
+    return new PublicTarget(target, space);
   }
 
   private static ThreadControlRow publicRoot(@Nullable ThreadControlRow row) {
@@ -639,7 +645,7 @@ public class ChatSpaceDelegationService {
 
   private void checkWaitAccess(Execution execution, Entry owned, BooleanSupplier authorized) {
     requireAuthorized(authorized);
-    if (relations.membership(execution.space(), execution.actor()).isEmpty()
+    if (!relations.membership(execution.space(), execution.actor())
         || !execution.space().equals(owned.spaceId())) {
       throw DomainException.forbidden("SPACE_UNAVAILABLE", "Actor is not a member of source space");
     }
@@ -655,7 +661,7 @@ public class ChatSpaceDelegationService {
     ThreadControlRow target =
         publicRoot(placements.threadControlRow(owned.targetThreadId()).orElse(null));
     var visible = access.visiblePlacement(execution.actor(), target.sessionId());
-    if (visible.isEmpty() || !execution.space().equals(visible.get().spaceId())) {
+    if (visible.isEmpty()) {
       throw DomainException.forbidden(
           "TARGET_OUT_OF_SPACE", "Target Thread is no longer visible in space");
     }

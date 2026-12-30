@@ -7,8 +7,8 @@ import org.springframework.transaction.annotation.Transactional;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.PublicThread;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.SessionTitle;
-import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMergeRuntimeQuery;
-import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMergeRuntimeQuery.MergeThread;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceThreadHeads;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceThreadHeads.Head;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessThreadTreeActorQuery;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceDirectoryInputs;
@@ -26,7 +26,7 @@ public class ChatSpaceTreeProjection {
   private final ChatSpaceDirectory directory;
   private final HarnessPlacementQuery harness;
   private final ChatSpaceThreadWorkspaces workspaces;
-  private final WorkspaceMergeRuntimeQuery heads;
+  private final WorkspaceThreadHeads heads;
   private final HarnessThreadTreeActorQuery agents;
   private final ChatSpaceShares shares;
 
@@ -34,7 +34,7 @@ public class ChatSpaceTreeProjection {
       ChatSpaceDirectory directory,
       HarnessPlacementQuery harness,
       ChatSpaceThreadWorkspaces workspaces,
-      WorkspaceMergeRuntimeQuery heads,
+      WorkspaceThreadHeads heads,
       HarnessThreadTreeActorQuery agents,
       ChatSpaceShares shares) {
     this.heads = heads;
@@ -61,7 +61,7 @@ public class ChatSpaceTreeProjection {
     var ids = publicRoots.stream().map(PublicThread::id).toList();
     var headIds =
         heads.findThreads(ids).stream()
-            .collect(Collectors.toMap(MergeThread::id, MergeThread::headEntryId));
+            .collect(Collectors.toMap(Head::id, Head::headEntryId));
     boolean hasManaged =
         raw.sessions().stream()
             .anyMatch(session -> session.workspaceMode() == WorkspaceMode.MANAGED);
