@@ -47,6 +47,17 @@ func writeExecutionResult(out io.Writer, jsonMode bool, op executionipc.Operatio
 	if jsonMode {
 		return printCompactJSON(out, data)
 	}
+	if op == executionipc.ResourceDownload {
+		var file struct {
+			Path, MediaType string
+			SizeBytes       *int64
+		}
+		if json.Unmarshal(data, &file) != nil || file.Path == "" || file.MediaType == "" || file.SizeBytes == nil || *file.SizeBytes < 0 {
+			return errors.New("invalid resource download response")
+		}
+		_, err = fmt.Fprintf(out, "%s\n%s  %d bytes\n", safeText(file.Path), safeText(file.MediaType), *file.SizeBytes)
+		return err
+	}
 	if op == executionipc.LSPGotoDefinition || op == executionipc.LSPWorkspaceSymbols || op == executionipc.LSPJavaDecompile {
 		var text string
 		if json.Unmarshal(data, &text) != nil {

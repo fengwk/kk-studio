@@ -34,7 +34,7 @@ func productionRegistrations(initial config.DaemonConfig, assembly productionAss
 			Name: "file", Version: capability.Version("file"),
 			Messages: []protocol.MessageType{protocol.MessageType_EXECUTION_CALL, protocol.MessageType_TEMP_PUBLICATION,
 				protocol.MessageType_TEMP_PUBLICATION_RESULT, protocol.MessageType_ENV_OPERATION_RECEIPT_QUERY, protocol.MessageType_ENV_OPERATION_RECEIPT_RESULT},
-			Operations: []string{"env.cp"},
+			Operations: []string{"env.cp", string(executionipc.ResourceDownload)},
 			Receipts:   []protocol.EnvOperationKey_Kind{protocol.EnvOperationKey_COPY},
 			PeerStreams: map[string]capability.PeerStream{
 				"file": {
