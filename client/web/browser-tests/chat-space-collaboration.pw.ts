@@ -101,6 +101,7 @@ async function mockAccount(context: BrowserContext, account: Account, state: Col
     const method = request.method()
     const path = url.pathname
 
+    if (path === '/api/auth/deployment') return route.fulfill({ json: { deploymentId: 'abc00000-0000-4000-8000-000000000001' } })
     if (path === '/api/auth/me' && method === 'GET') {
       await route.fulfill({ json: { ...account, role: 'USER' } })
       return

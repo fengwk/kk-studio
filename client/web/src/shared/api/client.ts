@@ -223,7 +223,8 @@ export async function executeFetch<T = unknown>(
   }
   const identity = pageIdentity
   const login = inputUrl === '/api/auth/login'
-  if (identity?.accountId === null && !login && inputUrl !== '/api/auth/me') {
+  const bootstrap = inputUrl === '/api/auth/me' || inputUrl === '/api/auth/deployment'
+  if (identity?.accountId === null && !login && !bootstrap) {
     throw new PageAccountAbortError('Page account locked', true)
   }
   if (identity?.accountId && !login) headers['X-Studio-Account'] = identity.accountId
@@ -268,6 +269,7 @@ export async function executeFetch<T = unknown>(
 
   try {
     const response = await fetch(inputUrl, {
+      ...(bootstrap && { cache: 'no-store' }),
       method,
       headers,
       body: bodyPayload,

@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useState, type PropsWithChildren } from 'react'
+import { useCallback, useEffect, useRef, useState, type PropsWithChildren } from 'react'
 import { ApiError, PageAccountAbortError, request } from '@/shared/api/client'
 import { bindPageAccount, notifySessionExpired, pageIdentity, releasePageAccount, sessionExpiry } from '@/shared/api/session-expiry'
 import type { StudioAccountDTO } from '@/shared/api/generated/contracts'
@@ -7,6 +7,9 @@ import { ApplicationEventProvider } from '@/platform/app-events'
 import type { ApplicationEventChannelFactory } from '@/platform/app-events/channel'
 import { daemonConnections } from '@/platform/mux/daemon-connections'
 import { useI18n } from '@/shared/i18n'
+import { bindDeployment, scopedStorageKey } from '@/shared/deployment-scope'
+import { readDeployment } from '@/shared/api/deployment'
+import { isCanonicalPositiveSigned64 } from '@/shared/lib/decimal'
 import { Button } from '@/shared/ui/controls/Button'
 import { PageLoading } from '@/shared/ui/feedback/PageLoading'
 import { Dialog } from '@/shared/ui/overlays/Dialog'
@@ -18,10 +21,6 @@ type Session = { kind: 'loading' | 'signed-out' } | { kind: 'ready' | 'expired';
 
 function notAuthenticated(error: unknown) {
   return error instanceof ApiError && error.status === 401 && error.reason === 'NOT_AUTHENTICATED'
-}
-
-function readAccount(signal?: AbortSignal) {
-  return request('GET /api/auth/me', {}, { signal })
 }
 
 export function AccountProvider({
@@ -40,6 +39,28 @@ export function AccountProvider({
   const { t } = useI18n()
   const user = 'user' in session ? session.user : null
   const expired = session.kind === 'expired'
+
+  const clearSession = useCallback(() => {
+    bindPageAccount(null)
+    daemonConnections.closeAll()
+    cache.clear()
+    onClearSession?.()
+    setSession({ kind: 'signed-out' })
+  }, [cache, onClearSession])
+
+  const readAccount = useCallback(async (signal?: AbortSignal) => {
+    const identity = pageIdentity
+    const account = await request('GET /api/auth/me', {}, { signal })
+    if (!isCanonicalPositiveSigned64(account.id)) throw new Error('Invalid account ID')
+    const deployment = await readDeployment(signal)
+    if (signal?.aborted || identity !== pageIdentity) throw new PageAccountAbortError('Page account changed', false)
+    if (!bindDeployment(deployment)) {
+      clearSession()
+      window.location.reload()
+      throw new PageAccountAbortError('Deployment changed', false)
+    }
+    return account
+  }, [clearSession])
 
   useEffect(() => {
     function expire() {
@@ -62,8 +83,8 @@ export function AccountProvider({
     function onVisibility() {
       if (document.visibilityState === 'visible') recheck()
     }
-    if (typeof BroadcastChannel !== 'undefined') {
-      channel.current = new BroadcastChannel('studio-account')
+    if (user && typeof BroadcastChannel !== 'undefined') {
+      channel.current = new BroadcastChannel(scopedStorageKey('studio-account'))
       channel.current.onmessage = recheck
     }
     window.addEventListener('pageshow', recheck)
@@ -74,9 +95,10 @@ export function AccountProvider({
       channel.current?.close()
       channel.current = null
       sessionExpiry.removeEventListener('expired', expire)
-      releasePageAccount()
     }
-  }, [])
+  }, [user, readAccount])
+
+  useEffect(() => releasePageAccount, [])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -93,15 +115,7 @@ export function AccountProvider({
       })
     })
     return () => controller.abort()
-  }, [attempt])
-
-  function clearSession() {
-    bindPageAccount(null)
-    daemonConnections.closeAll()
-    cache.clear()
-    onClearSession?.()
-    setSession({ kind: 'signed-out' })
-  }
+  }, [attempt, readAccount])
 
   async function refresh() {
     try {
@@ -123,8 +137,12 @@ export function AccountProvider({
 
   async function signIn(username: string, password: string) {
     await request('POST /api/auth/login', { body: { username, password } })
-    channel.current?.postMessage('changed')
     const account = await readAccount()
+    if (typeof BroadcastChannel !== 'undefined') {
+      const broadcast = new BroadcastChannel(scopedStorageKey('studio-account'))
+      broadcast.postMessage('changed')
+      broadcast.close()
+    }
     if (lastSignedInUserIdRef.current !== null && lastSignedInUserIdRef.current !== account.id) {
       daemonConnections.closeAll()
       window.location.reload()

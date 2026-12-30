@@ -1,3 +1,4 @@
+import { scopedStorageKey } from '@/shared/deployment-scope'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createUuid } from '@/shared/lib/uuid'
 import { saveIdeSession, type IdeSessionLoadResult, type IdeSessionStorage } from './ide-session-state'
@@ -36,7 +37,7 @@ const documentId = createUuid()
 function createChannel(userId: string): BroadcastChannel | null {
   if (typeof BroadcastChannel === 'undefined') return null
   try {
-    return new BroadcastChannel(`kk-studio.ide-browser-session:${userId}`)
+    return new BroadcastChannel(scopedStorageKey(`kk-studio.ide-browser-session:${userId}`))
   } catch {
     return null
   }
