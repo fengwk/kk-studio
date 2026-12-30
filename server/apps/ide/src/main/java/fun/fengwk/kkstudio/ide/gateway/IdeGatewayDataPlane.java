@@ -297,6 +297,7 @@ public class IdeGatewayDataPlane {
           error.getClass().getSimpleName());
       IdeDataHeaderPolicy.transferFailed(response, HttpServletResponse.SC_BAD_GATEWAY, error);
     } finally {
+      boolean interrupted = Thread.interrupted();
       pumpStopping.set(true);
       try {
         exchange.close();
@@ -305,6 +306,9 @@ public class IdeGatewayDataPlane {
       }
       pumpThread.interrupt();
       awaitPumpStopped(pumpThread);
+      if (interrupted) {
+        Thread.currentThread().interrupt();
+      }
     }
   }
 
@@ -411,8 +415,13 @@ public class IdeGatewayDataPlane {
           environmentId,
           viewId,
           error.getClass().getSimpleName());
-      if (!response.isCommitted()) {
+      try {
         IdeDataHeaderPolicy.sendError(response, HttpServletResponse.SC_BAD_GATEWAY);
+      } finally {
+        // Mux 写入错误响应时可能等待前一块发送完毕，不能提前恢复中断。
+        if (error instanceof InterruptedException) {
+          Thread.currentThread().interrupt();
+        }
       }
       return null;
     }

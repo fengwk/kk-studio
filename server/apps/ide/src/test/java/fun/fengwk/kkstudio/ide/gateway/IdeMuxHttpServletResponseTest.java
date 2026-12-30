@@ -26,6 +26,7 @@ class IdeMuxHttpServletResponseTest {
     response.addHeader("X-Value", "one");
     response.addHeader("x-value", "two");
     response.setHeader("X-Replace", "old");
+    response.addHeader("X-REPLACE", "older");
     response.setHeader("x-replace", "new");
     response.addIntHeader("X-Count", 7);
     response.setIntHeader("X-Count", 8);
@@ -67,10 +68,11 @@ class IdeMuxHttpServletResponseTest {
     DataInputStream input = new DataInputStream(new ByteArrayInputStream(bytes.toByteArray()));
     IdeMuxHttpProtocol.Response metadata = IdeMuxHttpProtocol.readResponse(input);
     assertEquals(202, metadata.status());
-    assertEquals(List.of("one"), metadata.headers().get("X-Value"));
-    assertEquals(List.of("one"), response.getHeaders("X-Value"));
+    assertEquals(List.of("one", "two"), metadata.headers().get("X-Value"));
+    assertEquals(List.of("one", "two"), response.getHeaders("X-VALUE"));
     assertTrue(response.getHeaderNames().contains("X-Value"));
-    assertEquals(List.of("two"), metadata.headers().get("x-value"));
+    assertFalse(metadata.headers().containsKey("x-value"));
+    assertEquals(List.of("new"), response.getHeaders("X-Replace"));
     assertEquals(List.of("new"), metadata.headers().get("x-replace"));
     assertEquals(List.of("8"), metadata.headers().get("X-Count"));
     assertEquals(List.of("Thu, 1 Jan 1970 00:00:00 GMT"), metadata.headers().get("X-Date"));

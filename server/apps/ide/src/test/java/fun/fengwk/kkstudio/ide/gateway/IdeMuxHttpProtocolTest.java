@@ -29,6 +29,21 @@ class IdeMuxHttpProtocolTest {
   private static final UUID VIEW = UUID.fromString("22222222-2222-4222-8222-222222222222");
 
   @Test
+  void responseRequiresAtLeastOneValuePerHeader() throws IOException {
+    var bytes = new ByteArrayOutputStream();
+    var out = new DataOutputStream(bytes);
+    assertThrows(
+        IOException.class,
+        () -> IdeMuxHttpProtocol.writeResponse(out, 200, Map.of("X-Test", List.of())));
+    assertEquals(0, bytes.size());
+    for (var headers : List.of(Map.<String, List<String>>of(), Map.of("X-Test", List.of("one")))) {
+      IdeMuxHttpProtocol.writeResponse(out, 200, headers);
+      assertEquals(headers, readResponse(bytes.toByteArray()).headers());
+      bytes.reset();
+    }
+  }
+
+  @Test
   void rejectsInvalidRequestFieldsAndUnsafeHeaders() {
     assertInvalid(request(null, "GET", "/", "https", "ide.test", 443, null, Map.of()));
     assertInvalid(request(ENV, "get", "/", "https", "ide.test", 443, null, Map.of()));

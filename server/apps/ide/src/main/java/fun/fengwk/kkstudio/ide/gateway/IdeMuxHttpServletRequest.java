@@ -44,7 +44,10 @@ final class IdeMuxHttpServletRequest extends HttpServletRequestWrapper {
     }
     int question = metadata.pathAndQuery().indexOf('?');
     this.path =
-        question < 0 ? metadata.pathAndQuery() : metadata.pathAndQuery().substring(0, question);
+        IdeDataPaths.viewBase(this, metadata.environmentId(), metadata.viewId())
+            + metadata
+                .pathAndQuery()
+                .substring(1, question < 0 ? metadata.pathAndQuery().length() : question);
     this.query = question < 0 ? null : metadata.pathAndQuery().substring(question + 1);
     this.parameters = parseParameters(query);
   }

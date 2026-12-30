@@ -4,6 +4,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 
 import org.junit.jupiter.api.Test;
 
@@ -21,6 +24,7 @@ import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import java.time.Duration;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 
 /** 意图：发送不确定、超时、中断与传输失败一律成为“结果未知”；只有传输层未就绪才是 DAEMON_NOT_READY，且都保留原始 cause。 */
 class IdeCommandCallerTest {
@@ -141,16 +145,25 @@ class IdeCommandCallerTest {
   }
 
   @Test
-  void ordinaryCloseWaitsWithoutCommandTimeout() {
+  void closeWaitsWithoutTimeoutOnlyForOrdinaryClose() throws Exception {
     RecordingTransport transport = new RecordingTransport();
-    transport.reply.complete(IdeResult.newBuilder().setOk(true).build());
+    transport.reply = spy(new CompletableFuture<IdeResult>());
+    IdeResult result = IdeResult.newBuilder().setOk(true).build();
+    transport.reply.complete(result);
+    verify(transport.reply).complete(result);
+    var caller = new IdeCommandCaller(transport, TIMEOUT);
     IdeCommand close =
         IdeCommand.newBuilder().setAction(IdeAction.CLOSE_VIEW).setDiscard(false).build();
-
-    IdeCall call = new IdeCommandCaller(transport, Duration.ofNanos(1)).call(ENV, close);
-
-    assertTrue(call.reply().getOk());
+    IdeCall call = caller.call(ENV, close);
+    assertEquals(result, call.reply());
     assertEquals(transport.identity, call.identity());
+    verify(transport.reply).get();
+    verifyNoMoreInteractions(transport.reply);
+    var forced = caller.call(ENV, close.toBuilder().setDiscard(true).build());
+    assertEquals(call, forced);
+    verify(transport.reply).get(TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
+    verifyNoMoreInteractions(transport.reply);
+    assertEquals(0, transport.abandoned);
   }
 
   private static IdeCommand listViews() {
@@ -161,7 +174,7 @@ class IdeCommandCallerTest {
 
     private final DaemonConnectionIdentity identity = new DaemonConnectionIdentity(ENV, "daemon");
     private final UUID invocationId = UUID.randomUUID();
-    private final CompletableFuture<IdeResult> reply = new CompletableFuture<>();
+    private CompletableFuture<IdeResult> reply = new CompletableFuture<>();
     private volatile RuntimeException sendFailure;
     private volatile int abandoned;
     private volatile UUID abandonedInvocation;
