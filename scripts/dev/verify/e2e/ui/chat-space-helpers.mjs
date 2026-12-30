@@ -1,5 +1,6 @@
 import {
   archiveChatSpace,
+  canonicalUuid,
   deleteChatSpaceSession,
   stopThreadForCleanup,
   getThreadSnapshot,
@@ -8,6 +9,7 @@ import {
 } from '../lib/harness.mjs'
 import { encodePathTail } from '../lib/fixtures.mjs'
 import { assert, sleep } from '../lib/http.mjs'
+import { assertEntityId } from './wire-ids.mjs'
 
 export const UI_LABELS = {
   composerInput: /^(?:Send a message to AI|给 AI 发送消息)$/,
@@ -73,15 +75,21 @@ export async function resolveSessionPlacement(apiCtx) {
   return { environmentId: environment.id, cwd, environment }
 }
 
-async function authenticatedUserId(page) {
-  const userId = await page.evaluate(async () => {
-    const response = await fetch('/api/auth/me', { credentials: 'same-origin' })
-    if (!response.ok) return null
-    const account = await response.json().catch(() => null)
-    return typeof account?.id === 'string' && account.id.trim() ? account.id : null
+async function browserStorageScope(page) {
+  const { userId, deploymentId } = await page.evaluate(async () => {
+    const [account, deployment] = await Promise.all([
+      fetch('/api/auth/me', { credentials: 'same-origin' }),
+      fetch('/api/auth/deployment', { credentials: 'same-origin' }),
+    ])
+    return {
+      userId: account.ok ? (await account.json()).id : null,
+      deploymentId: deployment.ok ? (await deployment.json()).deploymentId : null,
+    }
   })
-  assert(userId, 'authenticated user id is required from GET /api/auth/me')
-  return userId
+  return {
+    userId: assertEntityId(userId, 'authenticated user id'),
+    prefix: `kk-studio:${canonicalUuid(deploymentId, 'deploymentId')}:`,
+  }
 }
 
 export async function resolveCatalogTarget(apiCtx) {
@@ -235,17 +243,15 @@ export async function clearChatSpaceBrowserState(page, fixture) {
   if (page.url?.() === 'about:blank') return
   const spaceId = fixture?.space?.id ?? null
   if (!spaceId) return
-  const userId = await authenticatedUserId(page)
+  const { userId, prefix } = await browserStorageScope(page)
   const spaceScope = JSON.stringify([userId, spaceId])
-  const keys = [
-    `chat-space-panes:${spaceScope}`,
-    `chat-space-sidebar:${spaceScope}`,
-  ]
-  await page.evaluate((targetKeys) => {
-    for (const key of targetKeys) {
-      localStorage.removeItem(key)
-    }
-  }, keys)
+  await page.evaluate(({ panes, sidebar }) => {
+    sessionStorage.removeItem(panes)
+    localStorage.removeItem(sidebar)
+  }, {
+    panes: `${prefix}chat-space-panes:${spaceScope}`,
+    sidebar: `${prefix}chat-space-sidebar:${spaceScope}`,
+  })
 }
 
 export async function withUiFixture(page, createFixture, test) {
@@ -390,12 +396,12 @@ export async function expectStorage(page, key, expected, options) {
       && typeof key.threadId === 'string' && key.threadId.trim(),
     `expectStorage requires { threadId }, got ${JSON.stringify(key)}`,
   )
-  const userId = await authenticatedUserId(page)
-  await expectThreadDraft(page, userId, key.threadId, expected, options?.timeoutMs ?? 10_000)
+  const { userId, prefix } = await browserStorageScope(page)
+  const dbName = `${prefix}thread-drafts:${userId}`
+  await expectThreadDraft(page, dbName, key.threadId, expected, options?.timeoutMs ?? 10_000)
 }
 
-async function expectThreadDraft(page, userId, threadId, expected, timeoutMs = 10_000) {
-  const dbName = `kk-studio.thread-drafts:${userId}`
+async function expectThreadDraft(page, dbName, threadId, expected, timeoutMs) {
   const deadline = Date.now() + timeoutMs
   do {
     const persisted = await page.evaluate(async ({ targetDbName, id, text }) => {

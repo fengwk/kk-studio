@@ -1466,14 +1466,7 @@ class ToolCardOpenAiMock {
     assert(this.callResponse, 'streaming Tool response is not pending')
     assert(this.callResponse.streamed, 'Tool arguments were not streamed')
     this.stopHeartbeat()
-    const {
-      body,
-      callId,
-      completionId,
-      created,
-      response,
-      toolName,
-    } = this.callResponse
+    const { body, completionId, created, response } = this.callResponse
     response.write(sseFrame({
       id: completionId,
       object: 'chat.completion.chunk',
@@ -1481,14 +1474,7 @@ class ToolCardOpenAiMock {
       model: body.model || 'e2e-ui-tool-card-model',
       choices: [{
         index: 0,
-        delta: {
-          tool_calls: [{
-            index: 0,
-            id: callId,
-            type: 'function',
-            function: { name: toolName, arguments: '' },
-          }],
-        },
+        delta: {},
         finish_reason: 'tool_calls',
       }],
       usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
@@ -1798,7 +1784,6 @@ class TaskHoldingOpenAiMock {
                 title: 'Hold child task',
                 subagent_type: this.childName,
                 prompt: 'Remain active while the parent UI renders task status.',
-                max_turns: 20,
               }),
             },
           }],
