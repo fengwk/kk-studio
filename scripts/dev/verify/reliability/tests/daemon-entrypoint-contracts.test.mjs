@@ -26,6 +26,14 @@ function withTempDir(body) {
   }
 }
 
+test('daemon build context excludes local runtime state and locally built bridge artifacts', () => {
+  // The builder copies the whole context, then builds the bridge from its lockfile and sources.
+  const excluded = text(path.join(REPOSITORY_ROOT, '.dockerignore')).split(/\r?\n/)
+  for (const pattern of ['**/.kkstudio/', '**/.kk-studio/', 'environment/localagent-bridge/node_modules/', 'environment/localagent-bridge/dist/']) {
+    assert.ok(excluded.includes(pattern), `missing Docker build exclusion: ${pattern}`)
+  }
+})
+
 function runEntrypoint(env = {}) {
   return withTempDir((temporary) => {
     const dist = path.join(temporary, 'dist')

@@ -3,6 +3,8 @@
 .gitignore
 .gitattributes
 .workspace/
+**/.kkstudio/
+**/.kk-studio/
 
 # Maven build outputs (rebuilt inside the container)
 **/target/
@@ -14,6 +16,8 @@ client/web/coverage/
 
 # Environment Daemon release and staging outputs (rebuilt from source)
 environment/release/
+environment/localagent-bridge/node_modules/
+environment/localagent-bridge/dist/
 environment/kk-cli
 environment/kk-cli.exe
 environment/.kk-cli-stage.*/
