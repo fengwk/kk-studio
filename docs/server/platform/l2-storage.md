@@ -2,6 +2,8 @@
 
 [对象存储](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/storage)把正式文件作为不可变对象（Blob）存入 S3。上传记录是临时的，消息所在会话持有自己的 Blob 引用，因此取消上传不会删除会话已持有的文件。宿主机临时文件（Temp）按另一个生命周期保存，只有归档才成为会话持有的正式文件。
 
+客户端预约成功后，还需要发送文件字节吗？看返回的上传状态：
+
 ```mermaid
 ---
 title: 正式上传
@@ -15,15 +17,25 @@ flowchart TD
 
 ## 从预约到完成
 
-以下路径以 `/api/platform/storage` 为前缀。完成或取消时，记录不存在或不属于当前用户都返回 `404`。
+`READY` 只表示上传已绑定 Blob，还没有把文件交给会话。以下路径以 `/api/platform/storage` 为前缀。完成或取消时，记录不存在或不属于当前用户都返回 `404`。
 
-1. `POST /uploads` 提交 `filename`、`mediaType`、`sizeBytes` 和 `sha256`，图片还需声明缩放前和实际上传的宽高。`sizeBytes` 必须非空且不小于 0；声明 `image/*` 时必须大于 0 且不超过 100 MiB（104857600 字节），超出在签票前按参数错误拒绝，非 `image/*` 文件允许 0 字节和超过 100 MiB。返回 `201`：`PENDING` 附短期预签名 PUT，`READY` 附 `blobId`，无需再上传。上传号和 Blob 号用十进制字符串传输；二者都不是正式文件读取凭据。
+1. `POST /uploads` 提交 `filename`、`mediaType`、`sizeBytes` 和 `sha256`，图片还需声明缩放前和实际上传的宽高。
+
+   `sizeBytes` 必须非空且不小于 0；声明 `image/*` 时必须大于 0 且不超过 100 MiB（104857600 字节），超出在签票前按参数错误拒绝，非 `image/*` 文件允许 0 字节和超过 100 MiB。
+
+   返回 `201`：`PENDING` 附短期预签名 PUT，`READY` 附 `blobId`，无需再上传。上传号和 Blob 号用十进制字符串传输；二者都不是正式文件读取凭据。
 2. 对 `PENDING`，客户端直传 S3 后调用 `POST /uploads/{uploadId}/complete`。Server 核对大小与 SHA-256，按探测能力处理媒体（见「媒体探测与非媒体回退」），再将核验通过的内容绑定为正式 Blob。有效的 `READY` 可重复完成，不重复增加引用。
-3. `DELETE /uploads/{uploadId}` 返回 `204`。事务内登记清理请求，若为 `READY` 同时释放上传引用。后台删除不再需要的对象和记录。
+3. `DELETE /uploads/{uploadId}` 取消上传。事务内锁行并登记清理请求，若为 `READY` 同时释放上传引用。成功或已请求但尚未认领时返回 `204`，不会重复释放；后台已认领时返回 `409 STORAGE_VERIFICATION`。
 
-**免重传与去重不同。** 提供 `reuseUploadId` 时，Server 锁住来源记录，只复用本人未过期、未进入清理的 `READY` 上传，且 Blob 必须有效、大小和哈希相同。未命中就走普通上传。命中后仍核验图片声明，再在同一事务中增加引用并创建新上传记录。仅知道文件哈希不能取得他人的文件。
+### 预约与签名的期限
 
-**完成与清理互斥。** 完成操作先取得上传操作锁，跨越事务外的 S3 校验、复制和短事务绑定，后台取得同一把锁才能认领清理。只有准入等待或锁竞争超时才按「上传忙」返回 `409 STORAGE_CONFLICT`（可稍后重试），连接、网络或 SQL 故障返回服务器错误而不是伪装成忙。完成时已过期、已请求或已认领清理，以及内容与声明不符，都返回 `409 STORAGE_VERIFICATION`。上传期限按创建时间和当前系统设置计算，不能只看预约时返回的到期时间。
+[预约服务](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/storage/service/StorageUploadReservation.java)先提交上传行，再签发带校验和且只允许新建对象的 PUT。签名秒数取预约剩余毫秒向上取整到秒与系统签名上限的较小值。剩余时间不足或不能登记签名期限时返回 `409 STORAGE_VERIFICATION`。签发失败会尝试登记清理请求，保留原始错误。
+
+**免重传与去重不同。** `reuseUploadId` 必须是规范的正十进制字符串，格式错误直接拒绝。提供有效格式的上传号时，Server 锁住来源记录，只复用本人未过期、未进入清理的 `READY` 上传，且 Blob 必须有效、大小和哈希相同。未命中就走普通上传。命中后仍核验图片声明，再在同一事务中增加引用并创建新上传记录。仅知道文件哈希不能取得他人的文件。
+
+### 完成与清理互斥
+
+[完成操作](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/storage/service/StorageUploadService.java)先取得上传操作锁，跨越事务外的 S3 校验、复制和短事务绑定，后台取得同一把锁才能认领清理。只有准入等待或锁竞争超时才按「上传忙」返回 `409 STORAGE_CONFLICT`（可稍后重试），连接、网络或 SQL 故障返回服务器错误而不是伪装成忙。完成时已过期、已请求或已认领清理，以及内容与声明不符，都返回 `409 STORAGE_VERIFICATION`。上传期限按创建时间和当前系统设置计算，不能只看预约时返回的到期时间。
 
 ### 上传操作锁与专用会话
 
@@ -67,13 +79,28 @@ flowchart TD
 
 ## 后台清理候选与部分索引
 
-后台清理候选查询只读列出本轮候选（不写库、不加行锁），把到期未清理、显式请求清理、清理租约到期三种互斥分支合并排序后截取。候选结果只是快照；调用方必须持有该上传的操作锁并重新认领清理租约后才能处理，绝不据旧快照直接删除。各分支的 `due_at` 定义、过滤条件与部分索引统一见[上传表存储约束](data-model.md#storage_upload)。
+如果管理员在扫描后延长了上传有效期，后台还会删除吗？[上传清理服务](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/storage/service/StorageUploadExpiryService.java)以认领时的复核为准。
+
+1. **扫描**：只读合并已过期、已请求清理、清理租约已到期三组候选，不加行锁，每轮最多 16 条。排序时间 `due_at`、过滤条件与部分索引见[上传表存储约束](data-model.md#storage_upload)。
+2. **认领**：逐条尝试上传操作锁，忙则跳过。取锁后重读有效期设置和上传行。尚未开始清理且按新期限未过期的跳过；已请求或已认领的不会恢复可用，有效清理租约仍阻止接管。
+3. **清理**：认领租约（默认 5 分钟）与登记对象键同事务。事务外删除临时对象及未采用的候选对象；若 `candidate_blob_id = blob_id`，该对象归正式 Blob 管理。
+4. **收尾**：凭认领令牌在短事务内删除上传行。自然过期的 `READY` 此时才释放引用；显式取消已释放过，不再扣减。中途失败可在租约到期后重新认领。
+
+验证并发行为时，对照[上传完成与清理竞争测试](../../../server/platform/runtime/src/test/java/fun/fengwk/kkstudio/platform/storage/StorageUploadServiceIntegrationTest.java)和[会话引用测试](../../../server/platform/runtime/src/test/java/fun/fengwk/kkstudio/platform/storage/SessionBlobRefManagerIntegrationTest.java)：同一会话多次引用相同 Blob 只占一行、计一次，不随上传取消而失效。
 
 ## 宿主 Temp 与会话归档
 
 Daemon 将临时文件发布在工作目录下的 `.kk-studio/temp/<deploymentId>/<environmentId>/<managedEntryId>/<filename>`，按环境共享 2 GiB 配额，文件有效期 72 小时。`managedEntryId` 是宿主条目 UUID；Server 登记的 `temp_upload.id` 是数字回执号，不能用宿主 UUID 代替。回执绑定上传者、空间、环境、实际目录，以及已有 Session 与公开根 Thread，或创建请求键摘要；消息接纳时复核绑定，并记录实际消费的 Session 与根 Thread。上传成功不代表已归档，过期或被宿主清理后不能再从原位置下载。
 
-归档入口为 `/api/chat-spaces/{spaceId}/sessions/{sessionId}/temp-attachments/{receiptId}/archive`。`GET` 查询 `{archived}`；`POST` 保存，已有归档直接返回 `{archived: true}`。首次归档必须能访问该会话、获准读取来源，并且回执已被该会话消费。已有目录会话核对其目录；托管会话按消费回执的公开根 Thread 查实际目录，不使用空的会话 `cwd`。环境或目录不匹配时返回 `404`；空间不匹配或无权使用源环境返回 `403 TEMP_RECEIPT_READ_FORBIDDEN`，回执未由本会话消费返回 `403 TEMP_ARCHIVE_SCOPE`。回执已过期或不存在时返回 `404`。
+归档入口为 `/api/chat-spaces/{spaceId}/sessions/{sessionId}/temp-attachments/{receiptId}/archive`。`GET` 查询 `{archived}`；`POST` 保存，已有归档直接返回 `{archived: true}`。
+
+首次归档必须能访问该会话、获准读取来源，并且回执已被该会话消费。已有目录会话核对其目录；托管会话按消费回执的公开根 Thread 查实际目录，不使用空的会话 `cwd`。
+
+| 首次归档失败原因 | 响应 |
+| --- | --- |
+| 环境或目录不匹配，回执已过期或不存在 | `404` |
+| 空间不匹配或无权使用源环境 | `403 TEMP_RECEIPT_READ_FORBIDDEN` |
+| 回执未由本会话消费 | `403 TEMP_ARCHIVE_SCOPE` |
 
 Server 在事务外取回宿主原始字节并核验暂存，提交时复核权限、会话位置和回执，按 `(sessionId, receiptId)` 只写一条归档并保留正式 Blob 引用。`GET .../archive/download` 通过会话可见性和归档记录授权，不接收 Blob 号；成功归档后不再依赖 Daemon 在线或回执仍有效。需要长期保留时，在原文件过期前归档；没有归档且原文件已不可读时，应重新上传。
 
