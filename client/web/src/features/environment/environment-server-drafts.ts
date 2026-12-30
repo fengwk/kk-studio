@@ -42,7 +42,7 @@ export function serverConfig(drafts: ServerDrafts, baseline?: DaemonConfigDTO) {
   const mcpServers: Record<string, DaemonMcpServerConfiguration> = Object.create(null)
   const secretRows: McpSecretDraft[] = []
   for (const { name, saved, type, command, url, credentials, savedKeys, enabled, description, cwd, timeoutSeconds, includeTools, excludeTools } of drafts.mcp) {
-    const path = `daemonConfig.mcpServers.${name}`
+    const path = `daemonConfig.mcpServers.${encodeURIComponent(name)}`
     if (Object.hasOwn(mcpServers, name)) throw new EnvironmentConfigValidationError(path)
     const options = {
       enabled, description: description.trim() ? description : null,

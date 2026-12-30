@@ -357,7 +357,7 @@ describe('ChatSpaceShell with ChatSpace data', () => {
   it('restores a saved Thread pane and resolves its title by Thread ID', async () => {
     const paneId = clientId(34)
     sessionStorage.setItem(`chat-space-panes:${JSON.stringify([id(1), spaceId])}`, JSON.stringify({
-      version: 1, layout: { paneId }, focusedPaneId: paneId,
+      version: 2, layout: { paneId }, focusedPaneId: paneId,
       bindings: { [paneId]: { kind: 'thread', threadId: reviewThreadId } },
     }))
     setup(undefined, '', undefined, publicThreadsTree)
@@ -366,11 +366,11 @@ describe('ChatSpaceShell with ChatSpace data', () => {
   })
 
   it('restores one IDE renderer for a duplicated view ID and retains the focused slot', async () => {
-    const first = id(34)
-    const focused = id(35)
+    const first = clientId(34)
+    const focused = clientId(35)
     const target = { kind: 'vscode', environmentId: id(40), viewId: id(41) }
     sessionStorage.setItem(`chat-space-panes:${JSON.stringify([id(1), spaceId])}`, JSON.stringify({
-      version: 1, layout: { splitId: id(36), axis: 'X', ratio: 0.5, first: { paneId: first }, second: { paneId: focused } },
+      version: 2, layout: { splitId: clientId(36), axis: 'X', ratio: 0.5, first: { paneId: first }, second: { paneId: focused } },
       focusedPaneId: focused, bindings: { [first]: target, [focused]: target },
     }))
     setup()
@@ -382,7 +382,7 @@ describe('ChatSpaceShell with ChatSpace data', () => {
   it('renders an unavailable pane for a saved Thread absent from this space', async () => {
     const paneId = clientId(34)
     sessionStorage.setItem(`chat-space-panes:${JSON.stringify([id(1), spaceId])}`, JSON.stringify({
-      version: 1, layout: { paneId }, focusedPaneId: paneId,
+      version: 2, layout: { paneId }, focusedPaneId: paneId,
       bindings: { [paneId]: { kind: 'thread', threadId: reviewThreadId } },
     }))
     setup()
@@ -923,7 +923,7 @@ describe('ChatSpaceShell with ChatSpace data', () => {
   it('hides Browse directory on empty panes and allows opening the same Thread in two panes', async () => {
     const first = clientId(71), second = clientId(72)
     sessionStorage.setItem(`chat-space-panes:${JSON.stringify([id(1), spaceId])}`, JSON.stringify({
-      version: 1,
+      version: 2,
       layout: { splitId: clientId(73), axis: 'X', ratio: 0.5, first: { paneId: first }, second: { paneId: second } },
       focusedPaneId: second,
       bindings: { [first]: { kind: 'thread', threadId: initialThreadId }, [second]: { kind: 'empty' } },

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Plus } from 'lucide-react'
 import { skipToken, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createUuid } from '@/shared/lib/uuid'
-import { ApiError, apiErrorDetail, isConflictError, isConflictReason, request } from '@/shared/api/client'
+import { ApiError, apiErrorDetail, isConflictError, request } from '@/shared/api/client'
 import { dropDataOnRejection } from '@/shared/api/query-rejection'
 import { apiErrorCategoryKey } from '@/shared/lib/user-facing-error'
 import type {
@@ -18,7 +18,7 @@ import { StateBlock } from '@/shared/ui/feedback/StateBlock'
 import { chatSpaceKeys, chatSpaceMembersQuery, workspaceCapabilityQuery } from './queries'
 import { isAbsoluteSessionCwd } from './session-creation'
 import { listChatSpaceSchedules } from './chat-space-api'
-import { isCreateRejected, isManualRunRejected } from './chat-space-action-retry'
+import { isChatSpaceWriteRejected, isVersionConflict } from './chat-space-action-retry'
 import { ScheduleEditor } from './ScheduleEditor'
 import { formatTrigger, repeatTrigger } from './schedule-trigger'
 import { useSpacePlacementOptions } from './useSpacePlacementOptions'
@@ -116,7 +116,7 @@ export function SchedulesPanel({ writable, spaceId, userId, tree, collapsed, dra
   async function showRequestError(failure: unknown, isEditing = false) {
     if (isConflictError(failure)) {
       const staleMessageKey = isEditing ? 'chatSpace.scheduleStaleEdit' : 'chatSpace.scheduleStaleVersion'
-      setError(t(isConflictReason(failure, 'STALE_VERSION') ? staleMessageKey : 'chatSpace.scheduleConflict'))
+      setError(t(isVersionConflict(failure) ? staleMessageKey : 'chatSpace.scheduleConflict'))
       await refresh()
       return
     }
@@ -174,7 +174,7 @@ export function SchedulesPanel({ writable, spaceId, userId, tree, collapsed, dra
     try {
       await request('POST /api/chat-spaces/{spaceId}/schedules', { path: { spaceId }, body }, { idempotencyKey: key })
     } catch (failure) {
-      if (isCreateRejected(failure)) {
+      if (isChatSpaceWriteRejected(failure, Boolean(frozenCreation))) {
         setFrozenCreation(undefined)
         await showRequestError(failure)
       } else {
@@ -218,7 +218,8 @@ export function SchedulesPanel({ writable, spaceId, userId, tree, collapsed, dra
     } catch (failure) { await showRequestError(failure) } finally { setBusy(false) }
   }
   async function run(item: Schedule) {
-    const key = client.getQueryData<Map<string, string>>(pendingRunsKey)?.get(item.id) ?? createUuid()
+    const pendingKey = client.getQueryData<Map<string, string>>(pendingRunsKey)?.get(item.id)
+    const key = pendingKey ?? createUuid()
     client.setQueryData<Map<string, string>>(pendingRunsKey, previous => new Map(previous).set(item.id, key))
     let outcomeUnknown = false
     setBusy(true); setError('')
@@ -226,7 +227,7 @@ export function SchedulesPanel({ writable, spaceId, userId, tree, collapsed, dra
       try {
         await request('POST /api/chat-spaces/{spaceId}/schedules/{id}/runs', { path: { spaceId, id: item.id } }, { idempotencyKey: key })
       } catch (failure) {
-        outcomeUnknown = !isManualRunRejected(failure)
+        outcomeUnknown = !isChatSpaceWriteRejected(failure, pendingKey != null)
         await showRequestError(failure)
         return
       }

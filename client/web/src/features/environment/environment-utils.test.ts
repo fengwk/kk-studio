@@ -144,6 +144,16 @@ describe('configuration status', () => {
     })
   })
 
+  it('shows current configuration failures while connecting without claiming an applied proxy', () => {
+    const card = testEnvironment({ version: '3', status: 'CONNECTING' })
+    const error = { code: 'VALIDATION_FAILED', field: 'daemonConfig.proxyUrl' }
+    const runtime = (version: string) => testRuntimeStatus({ configuration: {
+      appliedVersion: '2', proxyUrl: null, error: { ...error, version },
+    } })
+    expect(presentEnvironmentConfig(card, runtime('3'))).toEqual({ state: 'failed', error, proxy: { known: false } })
+    expect(presentEnvironmentConfig(card, runtime('2'))).toEqual({ state: 'pendingConnect', error: null, proxy: { known: false } })
+  })
+
   it('treats an empty configuration object as not applied', () => {
     expect(
       presentEnvironmentConfig(

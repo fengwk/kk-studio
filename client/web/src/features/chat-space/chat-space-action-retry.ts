@@ -1,24 +1,14 @@
-import { ApiError } from '@/shared/api/client'
+import { ApiError, isDefiniteWriteFailure, PageAccountAbortError } from '@/shared/api/client'
 
 export function isVersionConflict(error: unknown): boolean {
   return error instanceof ApiError && error.status === 409 && error.code === 'version_conflict'
 }
 
-function isChatSpaceTargetMissing(error: ApiError): boolean {
-  return error.status === 404 && error.reason === 'RESOURCE_NOT_FOUND'
-}
-
-// Only application responses known to reject these operations release their original request.
-export function isCreateRejected(failure: unknown): boolean {
-  const error = failure instanceof Error && !(failure instanceof ApiError) ? failure.cause : failure
-  return error instanceof ApiError && (isVersionConflict(error) || isChatSpaceTargetMissing(error)
-    || (error.status === 400 && error.code === 'validation' && Boolean(error.reason || error.detail))
-    || (error.status === 409 && (error.code === 'duplicate' || error.reason === 'IDEMPOTENCY_KEY_REUSED')))
-}
-
-export function isManualRunRejected(error: unknown): boolean {
-  return error instanceof ApiError && (isChatSpaceTargetMissing(error)
-    || (error.status === 400 && error.reason === 'INVALID_ARGUMENT'))
+export function isChatSpaceWriteRejected(failure: unknown, retrying: boolean): boolean {
+  // The tree creation caller can wrap the wire error with localized display text.
+  const error = failure instanceof Error && !(failure instanceof ApiError) && !(failure instanceof PageAccountAbortError)
+    ? failure.cause : failure
+  return isDefiniteWriteFailure(error, retrying)
 }
 
 export function freezeTreeCreation(name: string, folderId: string | null, expectedTreeVersion: string) {

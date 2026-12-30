@@ -46,6 +46,26 @@ async function expectContained(page: Page, width: number) {
   expect(await page.locator('.modal-body').evaluateAll(bodies => bodies.every(body => body.scrollWidth <= body.clientWidth))).toBe(true)
 }
 
+test('closes an existing repository dialog while its preview is still pending', async ({ page }) => {
+  await page.route('**/api/platform/skill-repositories', route => route.fulfill({ json: [testSkillRepository()] }))
+  let finishPreview!: () => void
+  const preview = new Promise<void>(resolve => { finishPreview = resolve })
+  await page.route('**/api/platform/skill-repositories/preview', async route => {
+    await preview
+    await route.abort()
+  })
+  try {
+    await page.goto('/browser-tests/skills-harness.html?locale=en-US')
+    await page.getByRole('button', { name: 'Check for updates: acme/skills' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Check for updates: acme/skills' })
+    await expect(dialog.getByText('Reading repository')).toBeVisible()
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(dialog).toHaveCount(0)
+  } finally {
+    finishPreview()
+  }
+})
+
 for (const locale of ['zh-CN', 'en-US'] as const) for (const width of [1440, 390]) {
   const text = copy[locale]
   const shot = async (page: Page, name: string) => {

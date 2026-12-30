@@ -12,6 +12,7 @@ import {
   selectionTouchesCaretSlot,
   serializeSelectionText,
 } from '@/features/thread/composer/composer-dom'
+import { caretPointAt } from '@/features/thread/composer/caret-space'
 import { isCaretSlot, isPillElement } from '@/features/thread/composer/caret-slots'
 import {
   createAttachmentPart,
@@ -1019,6 +1020,18 @@ describe('caret slot boundaries', () => {
       expect.objectContaining({ type: 'attachment', localId: 'upload-1' }),
       expect.objectContaining({ type: 'text', text: ' 中文 ' }),
     ])
+  })
+
+  it('maps offsets inside and after a slot containing user text', () => {
+    const root = document.createElement('div')
+    renderPartsToEditor(root, [createAttachmentPart('upload-1', 'a.txt')])
+    const slot = root.lastChild as HTMLElement
+    slot.textContent = '\u200Bab'
+    const following = textNode('tail')
+    root.append(following)
+    expect(caretPointAt(root, 1)).toEqual({ node: slot.firstChild, offset: 1 })
+    expect(caretPointAt(root, 2)).toEqual({ node: slot.firstChild, offset: 2 })
+    expect(caretPointAt(root, 4)).toEqual({ node: following, offset: 1 })
   })
 
   it('removes a slot that no longer sits next to a pill', () => {

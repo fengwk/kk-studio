@@ -1,4 +1,4 @@
-import { isCanonicalUuid } from '@/shared/lib/uuid'
+import { isCanonicalPositiveSigned64 } from '@/shared/lib/decimal'
 import { isIdeDirectory } from './ide-session-state'
 
 export type IdeTabIntent = { environmentId: string; directory?: string }
@@ -13,6 +13,6 @@ export function parseIdeTabIntent(hash: string): IdeTabIntent | undefined {
   const params = new URLSearchParams(hash.slice(1))
   const environmentId = params.get('ide')
   const directory = params.get('directory')
-  if (!isCanonicalUuid(environmentId) || (directory !== null && !isIdeDirectory(directory))) return undefined
+  if (!isCanonicalPositiveSigned64(environmentId) || (directory !== null && !isIdeDirectory(directory))) return undefined
   return directory === null ? { environmentId } : { environmentId, directory }
 }

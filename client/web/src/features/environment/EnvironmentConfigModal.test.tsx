@@ -172,6 +172,21 @@ describe('EnvironmentConfigModal', () => {
     expect(environmentService.updateEnvironment).not.toHaveBeenCalled()
   })
 
+  it('routes a malformed command to its field even with an invalid draft MCP name', async () => {
+    const user = userEvent.setup()
+    open(card)
+    await user.click(screen.getByRole('button', { name: '添加 MCP 服务器' }))
+    const added = within(screen.getByRole('group', { name: /^MCP 服务器 \d+$/u }))
+    await user.type(added.getByRole('textbox', { name: '名称' }), '测试 server')
+    const command = screen.getByRole('group', { name: 'MCP 服务器 测试 server' })
+    const input = within(command).getByRole('textbox', { name: '启动命令' })
+    await user.type(input, 'node "')
+    await user.click(saveButton())
+    expect(input).toHaveAttribute('aria-invalid', 'true')
+    expect(within(command).getByRole('alert')).toBeVisible()
+    expect(environmentService.updateEnvironment).not.toHaveBeenCalled()
+  })
+
   it('focuses the editable value rather than a saved credential key', async () => {
     const user = userEvent.setup()
     open({ ...card, daemonConfig: { ...card.daemonConfig, mcpServers: {

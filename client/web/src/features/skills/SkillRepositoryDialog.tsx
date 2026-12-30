@@ -73,7 +73,7 @@ export function SkillRepositoryDialog({ repository, title, autoPreview = false, 
     : Boolean(address.trim() || branch.trim() || token)
   const selectionChanged = removals.length > 0 || selectable.some(skill => !skill.skillId && selected.has(skill.path))
   const updatable = sourceChanged || selectionChanged || (preview !== null && preview.commitId !== repository?.commitId)
-  const { requestClose, confirmation } = useUnsavedChangesConfirmation(sourceChanged || selectionChanged, pending !== null, onClose)
+  const { requestClose, confirmation } = useUnsavedChangesConfirmation(sourceChanged || selectionChanged, pending === 'save', onClose)
 
   function source(): SkillRepositoryPreviewRequestDTO {
     return {
