@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -118,28 +118,52 @@ test('offline reassessment exits nonzero when the reassessed matrix still fails'
     tests: { precheck: 'expected-fail-confirmed', postcheck: 'pass', diffCheck: 'pass' },
   }
   try {
+    const second = CASES.find((item) => item.taskClass === 'repair' && item.id !== repair.id)
+    const firstFile = path.join(runDir, 'cases', `${repair.id}.json`)
+    const summary = path.join(runDir, 'summary.json')
+    const latest = path.join(reportRoot, 'latest-agent', 'summary.json')
+    const secondTrace = path.join(runDir, 'artifacts', second.id, 'trace.json')
+    mkdirSync(path.dirname(firstFile), { recursive: true })
+    mkdirSync(path.dirname(latest), { recursive: true })
+    mkdirSync(path.dirname(secondTrace), { recursive: true })
     mkdirSync(path.join(runDir, 'artifacts', repair.id), { recursive: true })
-    writeJson(path.join(runDir, 'summary.json'), {
+    writeJson(firstFile, result)
+    writeJson(latest, { runId: 'previous' })
+    writeJson(summary, {
       startedAt: result.startedAt,
       finishedAt: result.finishedAt,
       configuration: {
-        selectedCaseIds: [repair.id],
+        selectedCaseIds: [repair.id, second.id],
         daemonEnvironment: 'docker-reliability',
         maxCostUsd: 5,
         systemPrompt: { byteLength: 1, sha256: '0'.repeat(64) },
       },
       preflight: {},
       runError: null,
-      results: [result],
+      results: [result, { ...result, id: second.id, model: second.model.ref, anchor: second.anchor }],
     })
     writeJson(path.join(runDir, 'artifacts', repair.id, 'trace.json'), {
+      ...repairTrace(acceptedAnswer),
+      answerOracle: assessCompletedAnswer(repair, [], acceptedAnswer),
+    })
+    const snapshot = () => [firstFile, summary, latest].map((file) => readFileSync(file, 'utf8'))
+    const before = snapshot()
+    writeFileSync(secondTrace, '{')
+    assert.throws(() => main([runId, '--report-root', reportRoot]), SyntaxError)
+    assert.deepEqual(snapshot(), before)
+
+    writeJson(secondTrace, {
       events: [],
       writeDiagnostics: [],
       finalText: '',
-      answerOracle: assessCompletedAnswer(repair, [], ''),
+      answerOracle: assessCompletedAnswer(second, [], ''),
     })
 
     assert.equal(main([runId, '--report-root', reportRoot]), 1)
+    const [updated, published, copied] = snapshot().map((text) => JSON.parse(text))
+    assert.equal(updated.status, 'pass')
+    assert.deepEqual(published.results.map(({ status }) => status), ['pass', 'fail'])
+    assert.deepEqual(copied, published)
   } finally {
     rmSync(reportRoot, { recursive: true, force: true })
   }

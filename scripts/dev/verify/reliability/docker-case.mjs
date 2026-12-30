@@ -231,7 +231,7 @@ export async function runCommand(
     child.on('close', (code, signal) => {
       clearTimeout(timer)
       resolve({
-        code: code ?? (timedOut ? 124 : 1),
+        code: timedOut ? 124 : (code ?? 1),
         signal,
         timedOut,
         stdout: Buffer.concat(stdout).toString('utf8'),

@@ -1,11 +1,35 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { once } from 'node:events'
+import { watch, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
-import { CASE_NODE_SCRIPT, DockerCaseHarness, runCommand } from '../docker-case.mjs'
+import { CASE_NODE_SCRIPT, DockerCaseHarness, runCommand, summarizeCommand } from '../docker-case.mjs'
 import { CASES } from '../matrix.mjs'
+
+test('command timeout overrides a clean SIGTERM handler exit', { skip: process.platform === 'win32' }, async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'kk-command-'))
+  const watcher = watch(root)
+  t.after(() => {
+    watcher.close()
+    rmSync(root, { recursive: true, force: true })
+  })
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const ready = once(watcher, 'change', { signal: AbortSignal.timeout(10000) })
+  const pending = runCommand(process.execPath, ['-e', `
+    process.on('SIGTERM', () => { console.log('handled'); process.exitCode = 0; clearTimeout(guard) })
+    const guard = setTimeout(() => process.exit(2), 10000)
+    require('node:fs').writeFileSync('ready', '')
+  `], { cwd: root, timeoutMs: 100 })
+  await ready
+  t.mock.timers.tick(100)
+  const summary = summarizeCommand(await pending)
+  assert.equal(summary.output, 'handled')
+  assert.equal(summary.signal, null)
+  assert.equal(summary.timedOut, true)
+  assert.equal(summary.exitCode, 124)
+})
 
 for (const anchor of ['pi', 'pi-base']) {
   test(`${anchor} repair seed changes the intended behavior and can be reversed`, async (t) => {
