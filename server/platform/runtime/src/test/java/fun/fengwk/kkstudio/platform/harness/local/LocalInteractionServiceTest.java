@@ -32,6 +32,20 @@ class LocalInteractionServiceTest {
             DomainException.class,
             () -> LocalInteractionService.validateAndCanonicalize(duplicate, collapsed));
     assertEquals("Duplicate question id", error.getMessage());
+
+    var declined = json("{\"kind\":\"declined\"}");
+    assertEquals(
+        "{\"kind\":\"declined\"}",
+        LocalInteractionService.validateAndCanonicalize(duplicate, declined));
+    var withValues =
+        json("""
+        {"kind":"declined","answers":{"a":{"selected":["Yes"]}}}
+        """);
+    var invalidDecline =
+        assertThrows(
+            DomainException.class,
+            () -> LocalInteractionService.validateAndCanonicalize(duplicate, withValues));
+    assertEquals("declined answer must not include values", invalidDecline.getMessage());
   }
 
   @Test

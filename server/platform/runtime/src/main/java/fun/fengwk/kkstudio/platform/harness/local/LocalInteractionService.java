@@ -417,17 +417,17 @@ public class LocalInteractionService {
     if (!"answered".equals(kind) && !"declined".equals(kind)) {
       throw DomainException.validation("answer.kind", "kind must be answered or declined");
     }
-    var items = new HashMap<String, JsonNode>();
-    for (JsonNode item : question.path("questions")) {
-      if (items.putIfAbsent(item.path("id").asString(), item) != null) {
-        throw DomainException.validation("question.questions", "Duplicate question id");
-      }
-    }
     if ("declined".equals(kind)) {
       if (answer.size() != 1) {
         throw DomainException.validation("answer", "declined answer must not include values");
       }
     } else {
+      var items = new HashMap<String, JsonNode>();
+      for (JsonNode item : question.path("questions")) {
+        if (items.putIfAbsent(item.path("id").asString(), item) != null) {
+          throw DomainException.validation("question.questions", "Duplicate question id");
+        }
+      }
       JsonNode values = answer.get("answers");
       if (values == null || !values.isObject() || values.isEmpty()) {
         throw DomainException.validation("answer.answers", "answered requires answer values");
