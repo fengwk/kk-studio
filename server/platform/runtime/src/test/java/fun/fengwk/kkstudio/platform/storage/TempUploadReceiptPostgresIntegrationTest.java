@@ -25,8 +25,10 @@ import fun.fengwk.kkstudio.platform.orchestration.StorageMaintenance;
 import fun.fengwk.kkstudio.platform.orchestration.TempRelayAuthorization;
 import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
+import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
 import fun.fengwk.kkstudio.platform.storage.persistence.StorageUploadRepository;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
+import fun.fengwk.kkstudio.platform.storage.service.StorageFileGrants;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Binding;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Reference;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Registration;
@@ -52,6 +54,8 @@ class TempUploadReceiptPostgresIntegrationTest extends PostgresSpringTestSupport
   @Autowired private TempUploadReceiptRepository receipts;
   @Autowired private StorageUploadRepository blobUploads;
   @Autowired private SessionBlobRefManager refManager;
+  @Autowired private StudioNoiseKeys identity;
+  @Autowired private StorageFileGrants grants;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private PlatformTransactionManager transactionManager;
   // Exercise the port's access decision without loading the downstream ChatSpace composition root.
@@ -83,12 +87,18 @@ class TempUploadReceiptPostgresIntegrationTest extends PostgresSpringTestSupport
     jdbc.update(
         "insert into harness_session(id, title, created_at) values (?, 'Target session', now())",
         session);
+    Long group = nextId();
+    jdbc.update(
+        "insert into chat_space_group(id,space_id,kind,name) values (?,?,'ROOT','Root')",
+        group,
+        space);
     jdbc.update(
         """
-        insert into chat_space_session(workspace_mode, space_id, position, session_id, created_by_user_id, environment_id, cwd)
-        values ('EXISTING',?, 0, ?, ?, ?, ?)
+        insert into chat_space_session(workspace_mode, space_id, group_id, position, session_id, created_by_user_id, environment_id, cwd)
+        values ('EXISTING',?, ?, 0, ?, ?, ?, ?)
         """,
         space,
+        group,
         session,
         owner,
         env,
@@ -147,7 +157,13 @@ class TempUploadReceiptPostgresIntegrationTest extends PostgresSpringTestSupport
     }
     Reference reference = consume(id, target);
     assertEquals(
-        ".kk-studio/temp/" + env + "/" + input.managedEntryId() + "/notes.txt",
+        ".kk-studio/temp/"
+            + identity.deploymentId()
+            + "/"
+            + env
+            + "/"
+            + input.managedEntryId()
+            + "/notes.txt",
         reference.relativePath());
     assertEquals(CWD, reference.cwd());
     assertTrue(receipts.find(id).orElseThrow().consumed());
@@ -366,6 +382,33 @@ class TempUploadReceiptPostgresIntegrationTest extends PostgresSpringTestSupport
         0,
         jdbc.queryForObject(
             "select ref_count from storage_blob where id = ?", Integer.class, blob));
+  }
+
+  @Test
+  void issueWaitsForLastFormalReleaseAndRechecksOwnership() throws Exception {
+    Long blob = nextId();
+    jdbc.update(
+        "insert into storage_blob(id,sha256,size_bytes,media_type,ref_count) values (?,?,1,'text/plain',1)",
+        blob,
+        SHA256);
+    UUID token =
+        tx.execute(
+            status -> {
+              refManager.retainRef(session, blob);
+              return grants.issue(blob);
+            });
+    var failure =
+        whileWinnerUncommitted(
+            () -> refManager.releaseRef(session, blob),
+            () ->
+                assertThrows(
+                    DomainException.class, () -> tx.execute(status -> grants.issue(blob))));
+    assertEquals("file", failure.resource());
+    assertTrue(grants.resolve(token).isEmpty());
+    assertEquals(
+        0,
+        jdbc.queryForObject(
+            "select count(*) from storage_file_grant where blob_id = ?", Integer.class, blob));
   }
 
   private Binding existingSession() {

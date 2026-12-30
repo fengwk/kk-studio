@@ -14,12 +14,10 @@ import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncRef;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncSkipped;
 
-import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 
 /** 子代理的裸名称只指向无环境 Agent。 */
 class ConfigSyncSubagentReferencesTest {
@@ -74,7 +72,7 @@ class ConfigSyncSubagentReferencesTest {
     var environment = ConfigSyncFixtures.environment(ENVIRONMENT);
     Agent coder =
         Agent.builder()
-            .id(UUID.nameUUIDFromBytes("coder".getBytes(StandardCharsets.UTF_8)))
+            .id(ConfigSyncFixtures.fixtureId("agent:coder"))
             .name("coder")
             .config(
                 new AgentConfig.Local(environment.getId(), "claude", null, null, null, List.of()))

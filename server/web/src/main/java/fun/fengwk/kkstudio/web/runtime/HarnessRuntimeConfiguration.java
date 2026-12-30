@@ -22,6 +22,7 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityT
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitConfirmer;
+import fun.fengwk.kkstudio.harness.runtime.processor.JobWaitReminders;
 import fun.fengwk.kkstudio.harness.runtime.processor.ShellJobProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessor;
@@ -49,6 +50,7 @@ import fun.fengwk.kkstudio.platform.harness.local.LocalLaunchPreparation;
 import fun.fengwk.kkstudio.platform.harness.local.PostgresqlLocalTurnJournal;
 import fun.fengwk.kkstudio.platform.harness.local.PostgresqlLocalTurnStorage;
 import fun.fengwk.kkstudio.platform.harness.notification.HarnessChangeNotifications;
+import fun.fengwk.kkstudio.platform.harness.store.JobWaitReminderConfiguration;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlDriverStorageFactory;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
 import fun.fengwk.kkstudio.platform.harness.store.WorkspaceCheckpointHook;
@@ -59,8 +61,8 @@ import fun.fengwk.kkstudio.platform.plugin.PluginResourceGateway;
 import fun.fengwk.kkstudio.platform.pluginhost.PluginProperties;
 import fun.fengwk.kkstudio.platform.pluginhost.resource.StoragePluginResourceGateway;
 import fun.fengwk.kkstudio.platform.settings.OutboundDestinationResolver;
-import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
+import fun.fengwk.kkstudio.platform.storage.service.StorageFileGrants;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 import fun.fengwk.kkstudio.work.WorkNotifications;
 
@@ -94,6 +96,7 @@ import java.util.function.Supplier;
 @Configuration(proxyBeanMethods = false)
 @Import({
   HarnessProcessorConfiguration.class,
+  JobWaitReminderConfiguration.class,
   HarnessRealtimeConfiguration.class,
   HarnessEnvironmentConfiguration.class
 })
@@ -120,10 +123,10 @@ public class HarnessRuntimeConfiguration {
     return new PostgresqlBuiltinHarnessStore(
         dataSource,
         transactionManager,
+        idGenerator,
         notificationBus,
         driverFactories,
-        checkpointHook,
-        idGenerator);
+        checkpointHook);
   }
 
   /**
@@ -165,17 +168,17 @@ public class HarnessRuntimeConfiguration {
         heartbeatWorker);
   }
 
-  /** Plugin 资源端口需要 Session Blob 引用与存储装配，由组合根创建；媒体传输构造前先安装统一代理。 */
+  /** Plugin 资源端口需要 正式文件凭据与存储装配，由组合根创建；媒体传输构造前先安装统一代理。 */
   @Bean
   @DependsOn("systemProxySelector")
   public PluginResourceGateway pluginResourceGateway(
-      SessionBlobRefManager sessionBlobRefManager,
+      StorageFileGrants storageFileGrants,
       StorageBlobManager storageBlobManager,
       StorageUploadService storageUploadService,
       PluginProperties properties,
       OutboundDestinationResolver destinationResolver) {
     return new StoragePluginResourceGateway(
-        sessionBlobRefManager,
+        storageFileGrants,
         storageBlobManager,
         storageUploadService,
         properties,
@@ -306,6 +309,7 @@ public class HarnessRuntimeConfiguration {
       ThreadProcessor threadProcessor,
       ToolProcessor toolProcessor,
       ShellJobProcessor shellJobProcessor,
+      JobWaitReminders jobWaitReminders,
       DriverRegistry driverRegistry,
       NotificationBus notifications,
       WorkspaceCheckpointProcessor checkpointProcessor,
@@ -314,6 +318,7 @@ public class HarnessRuntimeConfiguration {
     handlers.put(WorkTargetType.THREAD, checkpointThreadFence.wrap(threadProcessor::process));
     handlers.put(WorkTargetType.TOOL, toolProcessor::process);
     handlers.put(WorkTargetType.JOB, shellJobProcessor::process);
+    handlers.put(WorkTargetType.JOB_WAIT, jobWaitReminders::process);
     handlers.put(WorkspaceCheckpoints.WORK_TYPE, checkpointProcessor::process);
     handlers.putAll(driverRegistry.workHandlers());
     var dispatcher =

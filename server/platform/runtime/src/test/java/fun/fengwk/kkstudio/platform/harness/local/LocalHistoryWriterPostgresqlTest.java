@@ -88,7 +88,7 @@ class LocalHistoryWriterPostgresqlTest {
       var env = EnvironmentId.of(nextTestId());
       seedEnvironment(env.value());
       var seed = seedLocalTurn(store, env, runId);
-      var projector = new LocalStepProjector(runId, scenario.path("runtime").asString());
+      var projector = new LocalStepProjector(scenario.path("runtime").asString());
       var checkpoint = initial();
       var actions = new ArrayList<LocalStepAction>();
       for (var packed : scenario.path("frames")) {
@@ -133,6 +133,7 @@ class LocalHistoryWriterPostgresqlTest {
               }
               tx.commands().loadQueued(thread.id());
               var run = privateStore(tx).lock(runId).orElseThrow();
+              var journal = (ObjectNode) HarnessJson.STRICT_DECIMAL.readTree(run.journal());
               new LocalHistoryWriter()
                   .write(
                       tx,
@@ -141,7 +142,9 @@ class LocalHistoryWriterPostgresqlTest {
                       batch,
                       commands::get,
                       UUID.randomUUID(),
-                      TurnEndReason.USER_STOP);
+                      TurnEndReason.USER_STOP,
+                      journal);
+              privateStore(tx).journal(runId, journal.toString());
               for (var command : commands.values()) {
                 var applied = tx.commands().find(thread.id(), command.sequence()).orElseThrow();
                 assertTrue(
@@ -165,6 +168,7 @@ class LocalHistoryWriterPostgresqlTest {
       store.readSnapshot(
           tx -> {
             var run = privateStore(tx).find(runId).orElseThrow();
+            var journal = HarnessJson.STRICT_DECIMAL.readTree(run.journal());
             var thread = tx.threads().find(seed.threadId()).orElseThrow();
             var path = tx.entries().loadPath(thread.headEntryId());
             assertNotNull(path);
@@ -205,13 +209,17 @@ class LocalHistoryWriterPostgresqlTest {
                     .toList();
             assertEquals(expectedTools.size(), tools.size());
             for (int i = 0; i < tools.size(); i++) {
+              var expected = expectedTools.get(i);
+              var tool = tools.get(i);
+              var storedId =
+                  journal
+                      .path("toolResultIds")
+                      .path(expected.sequence() + ":" + expected.streamEpoch())
+                      .path(expected.content().toolCallId());
               assertEquals(
-                  expectedTools.get(i).invocationId(),
-                  tools.get(i).toolResultMetadata().invocationId());
-              assertEquals(
-                  expectedTools.get(i).status(), tools.get(i).toolResultMetadata().status());
-              assertEquals(
-                  List.of(expectedTools.get(i).content()), tools.get(i).message().contents());
+                  tool.toolResultMetadata().invocationId().toString(), storedId.stringValue());
+              assertEquals(expected.status(), tool.toolResultMetadata().status());
+              assertEquals(List.of(expected.content()), tool.message().contents());
             }
             var receipts =
                 path.entries().stream()
@@ -277,8 +285,8 @@ class LocalHistoryWriterPostgresqlTest {
                 new ModelRequestSpec(
                     ProviderType.OPENAI,
                     new ModelDescriptor(
-                        "fixture",
-                        "model",
+                        91L,
+                        92L,
                         "model",
                         Set.of(ModelInputModality.TEXT),
                         true,
@@ -323,7 +331,7 @@ class LocalHistoryWriterPostgresqlTest {
                         tx,
                         run,
                         thread,
-                        new LocalStepProjector(runId, "claude")
+                        new LocalStepProjector("claude")
                             .terminate(
                                 initial(),
                                 new LocalStepFrame.Outcome(
@@ -333,7 +341,8 @@ class LocalHistoryWriterPostgresqlTest {
                           throw new AssertionError(request);
                         },
                         close,
-                        TurnEndReason.USER_STOP);
+                        TurnEndReason.USER_STOP,
+                        HarnessJson.STRICT_DECIMAL.createObjectNode());
             assertEquals(thread.version() + 1, result.thread().version());
             var path = tx.entries().loadPath(result.thread().headEntryId());
             assertTrue(
@@ -410,7 +419,8 @@ class LocalHistoryWriterPostgresqlTest {
                         throw new AssertionError();
                       },
                       null,
-                      null);
+                      null,
+                      HarnessJson.STRICT_DECIMAL.createObjectNode());
           var path = tx.entries().loadPath(result.thread().headEntryId());
           assertEquals(
               2,
@@ -467,7 +477,8 @@ class LocalHistoryWriterPostgresqlTest {
                         throw new AssertionError(request);
                       },
                       null,
-                      null);
+                      null,
+                      HarnessJson.STRICT_DECIMAL.createObjectNode());
           var entries = tx.entries().loadPath(result.thread().headEntryId()).entries();
           var error =
               entries.stream()

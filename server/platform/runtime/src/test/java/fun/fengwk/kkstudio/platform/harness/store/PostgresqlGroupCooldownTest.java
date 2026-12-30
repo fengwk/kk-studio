@@ -177,15 +177,15 @@ class PostgresqlGroupCooldownTest {
             + " values ('"
             + foreignModel
             + "', 152, 'foreign-model', 'MODEL', 151, 'model', '{}'::jsonb)");
-    String foreignMember = foreignModel.toString();
+
     boolean foreignCooling =
-        store.transaction(tx -> cooldowns(tx).isCooling(groupIdentity(), 0L, foreignMember, "v1"));
+        store.transaction(tx -> cooldowns(tx).isCooling(GROUP_ID, 0L, foreignModel, "v1"));
     assertFalse(foreignCooling);
     assertThrows(
         IllegalStateException.class,
         () ->
             store.transaction(
-                tx -> cooldowns(tx).lock(groupIdentity(), 0L, foreignMember, "v1").orElseThrow()));
+                tx -> cooldowns(tx).lock(GROUP_ID, 0L, foreignModel, "v1").orElseThrow()));
   }
 
   /** 回滚事务不得留下组冷却，即使同一事务内已经能够读到它。 */
@@ -197,11 +197,10 @@ class PostgresqlGroupCooldownTest {
             store.transaction(
                 tx -> {
                   cooldowns(tx)
-                      .lock(groupIdentity(), 0L, memberIdentity(MODEL_ID), "v1")
+                      .lock(GROUP_ID, 0L, MODEL_ID, "v1")
                       .orElseThrow()
                       .freeze(now.plusSeconds(30));
-                  assertTrue(
-                      cooldowns(tx).isCooling(groupIdentity(), 0L, memberIdentity(MODEL_ID), "v1"));
+                  assertTrue(cooldowns(tx).isCooling(GROUP_ID, 0L, MODEL_ID, "v1"));
                   throw new IllegalStateException("rollback");
                 }));
     assertEquals(0, cooldownRows());
@@ -243,10 +242,7 @@ class PostgresqlGroupCooldownTest {
         () ->
             store.transaction(
                 tx -> {
-                  var guard =
-                      cooldowns(tx)
-                          .lock(groupIdentity(), 0L, memberIdentity(MODEL_ID), "v1")
-                          .orElseThrow();
+                  var guard = cooldowns(tx).lock(GROUP_ID, 0L, MODEL_ID, "v1").orElseThrow();
                   tx.threads().lock(turn.threadId()).orElseThrow();
                   var model = builtin(tx).lockModelInvocation(modelId).orElseThrow();
                   tx.work().lockClaimed(claim).orElseThrow();
@@ -276,10 +272,7 @@ class PostgresqlGroupCooldownTest {
               () ->
                   store.transaction(
                       tx -> {
-                        var guard =
-                            cooldowns(tx)
-                                .lock(groupIdentity(), 0L, memberIdentity(MODEL_ID), "v1")
-                                .orElseThrow();
+                        var guard = cooldowns(tx).lock(GROUP_ID, 0L, MODEL_ID, "v1").orElseThrow();
                         tx.threads().lock(turn.threadId()).orElseThrow();
                         tx.work().request(target);
                         try {
@@ -305,15 +298,14 @@ class PostgresqlGroupCooldownTest {
     store.transaction(
         tx -> {
           cooldowns(tx)
-              .lock(groupIdentity(), 0L, memberIdentity(memberId(member)), "v1")
+              .lock(GROUP_ID, 0L, memberId(member), "v1")
               .ifPresent(guard -> guard.freeze(until));
           return null;
         });
   }
 
   private boolean cooling(HarnessStore target, String member) {
-    return target.transaction(
-        tx -> cooldowns(tx).isCooling(groupIdentity(), 0L, memberIdentity(memberId(member)), "v1"));
+    return target.transaction(tx -> cooldowns(tx).isCooling(GROUP_ID, 0L, memberId(member), "v1"));
   }
 
   private static BuiltinStore builtin(HarnessStore.Transaction tx) {
@@ -322,14 +314,6 @@ class PostgresqlGroupCooldownTest {
 
   private static ModelGroupCooldowns cooldowns(HarnessStore.Transaction tx) {
     return tx.driverStorage(BuiltinExecution.DRIVER, ModelGroupCooldowns.class);
-  }
-
-  private static String groupIdentity() {
-    return GROUP_ID.toString();
-  }
-
-  private static String memberIdentity(Long id) {
-    return id.toString();
   }
 
   private static Long memberId(String member) {

@@ -16,6 +16,7 @@ import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
+import fun.fengwk.kkstudio.platform.storage.service.StorageFileGrants;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 
 class HarnessResourceConfigurationTest {
@@ -26,6 +27,7 @@ class HarnessResourceConfigurationTest {
     new ApplicationContextRunner()
         .withUserConfiguration(HarnessResourceConfiguration.class)
         .withBean(StorageBlobManager.class, () -> mock(StorageBlobManager.class))
+        .withBean(StorageFileGrants.class, () -> mock(StorageFileGrants.class))
         .withBean(StorageBlobContentService.class, () -> mock(StorageBlobContentService.class))
         .withBean(
             ProviderImageModelViewService.class, () -> mock(ProviderImageModelViewService.class))

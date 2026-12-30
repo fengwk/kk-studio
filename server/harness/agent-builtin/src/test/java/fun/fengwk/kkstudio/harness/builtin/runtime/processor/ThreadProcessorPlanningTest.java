@@ -45,12 +45,12 @@ import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
+import fun.fengwk.kkstudio.harness.api.history.JobWaitReminder;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
-import fun.fengwk.kkstudio.harness.api.history.TaskBudget;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
@@ -548,7 +548,10 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
                         null,
                         JobSource.KK)
                     : null,
-                kind == NotificationKind.TASK_BUDGET ? new TaskBudget(2, 5) : null)));
+                kind == NotificationKind.JOB_WAIT_REMINDER
+                    ? new JobWaitReminder(
+                        2, List.of(new JobWaitReminder.Item("job", JobKind.SHELL, 5, "Shell job")))
+                    : null)));
     requestThreadWork(fixture.store, baseline.threadId());
     fixture.resolver.autoConsistent = true;
     fixture.nextClaim(baseline.threadId());

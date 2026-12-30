@@ -84,9 +84,9 @@ function LoadedPane(props: Props) {
       }
     },
     async readArchive(receiptId: string, signal: AbortSignal) {
-      const { blobId } = await request('GET /api/chat-spaces/{spaceId}/sessions/{sessionId}/temp-attachments/{receiptId}/archive',
+      const { archived } = await request('GET /api/chat-spaces/{spaceId}/sessions/{sessionId}/temp-attachments/{receiptId}/archive',
         { path: { spaceId: chatSpaceId, sessionId, receiptId } }, { signal })
-      if (!blobId) return null
+      if (!archived) return null
       const download = url('GET /api/chat-spaces/{spaceId}/sessions/{sessionId}/temp-attachments/{receiptId}/archive/download',
         { path: { spaceId: chatSpaceId, sessionId, receiptId } })
       return executeFetch<Blob>(download, { signal, responseType: 'blob' })
@@ -216,7 +216,7 @@ function RootPane({
   }, [applicationEvents, archived, fileCapabilityUnavailable, placement, sessionId, threadId, threadCwd, space.id])
   const { controller, draft, selectModel, selectLocalModel, clearModelOverride, setYoloEnabled, ...settings } = useBoundBranchPanel({ projection, spaceId: space.id, environmentId: environment?.environmentId ?? placement?.environmentId ?? null })
   const views = useBoundThreadPanelViews(threadId, projection)
-  const { user } = useAccount()
+  const { user, expired } = useAccount()
   const composerRef = useRef<ThreadComposerHandle>(null)
   const [browsingLocalModels, setBrowsingLocalModels] = useState(false)
   const tree = useActiveThreadTree(threadId)
@@ -415,8 +415,9 @@ function RootPane({
             )}
             <ThreadPane projection={projection} environment={environment} views={views}
               heading={<>
-                <WorkspacePanel spaceId={space.id} threadId={threadId} fallbackCwd={threadCwd} canRebuild={!archived && canStart && !mergeLocked}
-                   ide={environment ? { environmentId: environment.environmentId, open, openBeside } : undefined} />
+                <WorkspacePanel spaceId={space.id} threadId={threadId} placement={placement} fallbackCwd={threadCwd}
+                   canRebuild={!archived && !expired && canStart && !mergeLocked}
+                   ide={environment ? { environmentId: environment.environmentId, environmentName: environment.environmentName, open, openBeside } : undefined} />
                 {archived ? undefined : <ThreadMergePanel
                 spaceId={space.id}
                 targetThreadId={threadId}

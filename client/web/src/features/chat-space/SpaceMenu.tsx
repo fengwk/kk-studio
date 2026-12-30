@@ -1,11 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
-import { Archive, ChevronDown, Plus, Users } from 'lucide-react'
-import type { ChatSpaceDTO } from '@/shared/api/generated/contracts'
+import { Archive, ChevronDown, Plus, Trash2, Users } from 'lucide-react'
+import { useQuery } from '@tanstack/react-query'
+import { chatSpaceMembersQuery } from './queries'
+import { TrashDialog } from './TrashDialog'
+import type { ChatSpaceDTO, ChatSpaceTreeDTO } from '@/shared/api/generated/contracts'
 import { useI18n } from '@/shared/i18n'
 import '@/shared/ui/layout/list-row.css'
 import { useMenuKeyboard } from '@/shared/ui/overlays/useMenuKeyboard'
 
-export function SpaceMenu({ current, spaces, select, create, members }: {
+export function SpaceMenu({ current, spaces, select, create, members, userId, groups }: {
+  userId: string
+  groups: ChatSpaceTreeDTO['groups']
   current: ChatSpaceDTO
   spaces: ChatSpaceDTO[]
   select: (id: string) => void
@@ -14,6 +19,10 @@ export function SpaceMenu({ current, spaces, select, create, members }: {
 }) {
   const { t } = useI18n()
   const [open, setOpen] = useState(false)
+  const [trash, setTrash] = useState(false)
+  const membership = useQuery({ ...chatSpaceMembersQuery(current.id), enabled: open || trash })
+  const owner = membership.isSuccess && membership.data.some(member => member.userId === userId && member.role === 'OWNER')
+  if (trash && !owner) setTrash(false)
   const [archived, setArchived] = useState(false)
   const host = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
@@ -43,14 +52,16 @@ export function SpaceMenu({ current, spaces, select, create, members }: {
         <span className="ui-list-row-label" title={current.title}>{current.title}</span>
         <ChevronDown aria-hidden="true" />
     </button>
+    {trash && owner && <TrashDialog space={current} groups={groups} close={() => setTrash(false)} />}
     {open && <div className="chat-space-space-popup" role="menu" aria-label={t('chatSpace.spaces')} tabIndex={-1} {...keyboard}>
       {active.map(item)}
       {inactive.length > 0 && <div className="chat-space-menu-actions">
         <button type="button" role="menuitem" tabIndex={-1} aria-expanded={archived} onClick={() => setArchived(!archived)}><Archive />{t('chatSpace.archived')}</button>
         {archived && inactive.map(item)}
       </div>}
-      {(create || members) && <div className="chat-space-menu-actions">
+      {(create || members || owner) && <div className="chat-space-menu-actions">
         {create && <button type="button" role="menuitem" tabIndex={-1} onClick={() => { closeAndRestoreFocus(); create() }}><Plus />{t('chatSpace.newSpace')}</button>}
+        {owner && !membership.isFetching && <button type="button" role="menuitem" tabIndex={-1} onClick={() => { closeAndRestoreFocus(); setTrash(true) }}><Trash2 />{t('chatSpace.trash')}</button>}
         {members && <button type="button" role="menuitem" tabIndex={-1} onClick={() => { closeAndRestoreFocus(); members() }}><Users />{t('chatSpace.members')}</button>}
       </div>}
     </div>}

@@ -55,6 +55,7 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationAdmission;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces.Directory;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMergeRuntimeQuery;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceVersions;
 import fun.fengwk.kkstudio.work.WorkClaim;
@@ -145,6 +146,7 @@ class ChatSpaceRebuildRecoveryPostgresTest {
         .update();
     seedRows();
 
+    when(relations.membership(SPACE, ACTOR)).thenReturn(Optional.of(SpaceRelations.Role.OWNER));
     when(access.canUseEnv(ACTOR, ENV, SPACE)).thenReturn(true);
     when(access.visiblePlacement(ACTOR, SESSION))
         .thenReturn(Optional.of(new Placement(SPACE, ENV, CWD)));
@@ -169,7 +171,7 @@ class ChatSpaceRebuildRecoveryPostgresTest {
     when(runtime.isTreeConverged(any())).thenReturn(true);
     when(versions.isPending(any())).thenReturn(false);
     when(runtimes.getObject()).thenReturn(runtime);
-    when(hostWorkspace.armRebuild(any())).thenReturn(UUID.randomUUID());
+    when(hostWorkspace.armRebuild(any())).thenAnswer(call -> UUID.randomUUID());
 
     recovery =
         new ChatSpaceRebuildRecovery(
@@ -219,7 +221,8 @@ class ChatSpaceRebuildRecoveryPostgresTest {
               return "new-baseline";
             });
 
-    ChatSpaceThreadWorkspaceDTO result = service.rebuild(ACTOR, SPACE, THREAD);
+    ChatSpaceThreadWorkspaceDTO result =
+        service.rebuild(ACTOR, SPACE, THREAD, service.preview(ACTOR, SPACE, THREAD).confirmation());
     assertEquals("new-baseline", result.commit());
     assertEquals(0L, operationCount());
     assertEquals(0L, workCount());
@@ -244,7 +247,10 @@ class ChatSpaceRebuildRecoveryPostgresTest {
     ExecutorService executor = Executors.newFixedThreadPool(3);
     try {
       Future<ChatSpaceThreadWorkspaceDTO> first =
-          executor.submit(() -> service.rebuild(ACTOR, SPACE, THREAD));
+          executor.submit(
+              () ->
+                  service.rebuild(
+                      ACTOR, SPACE, THREAD, service.preview(ACTOR, SPACE, THREAD).confirmation()));
       assertTrue(inRebuild.await(5, TimeUnit.SECONDS));
       assertEquals(2L, operationCount());
       assertEquals(1L, distinctOperationCount());
@@ -253,7 +259,8 @@ class ChatSpaceRebuildRecoveryPostgresTest {
           executor.submit(
               () ->
                   assertThrows(
-                      DomainException.class, () -> service.rebuild(ACTOR, SPACE, SIBLING)));
+                      DomainException.class,
+                      () -> service.rebuild(ACTOR, SPACE, SIBLING, UUID.randomUUID())));
       assertEquals(
           ChatSpaceThreadOperations.CONFLICT_REASON,
           siblingFailure.get(5, TimeUnit.SECONDS).reason());
@@ -272,7 +279,10 @@ class ChatSpaceRebuildRecoveryPostgresTest {
     when(runtime.isTreeConverged(SIBLING)).thenReturn(false);
     assertEquals(
         "WORKSPACE_THREAD_BUSY",
-        assertThrows(DomainException.class, () -> service.rebuild(ACTOR, SPACE, THREAD)).reason());
+        assertThrows(
+                DomainException.class,
+                () -> service.rebuild(ACTOR, SPACE, THREAD, UUID.randomUUID()))
+            .reason());
     assertEquals(0L, operationCount());
     assertEquals(0L, workCount());
 
@@ -280,7 +290,10 @@ class ChatSpaceRebuildRecoveryPostgresTest {
     when(versions.isPending(SIBLING)).thenReturn(true);
     assertEquals(
         "WORKSPACE_THREAD_BUSY",
-        assertThrows(DomainException.class, () -> service.rebuild(ACTOR, SPACE, THREAD)).reason());
+        assertThrows(
+                DomainException.class,
+                () -> service.rebuild(ACTOR, SPACE, THREAD, UUID.randomUUID()))
+            .reason());
     assertEquals(0L, operationCount());
 
     when(versions.isPending(SIBLING)).thenReturn(false);
@@ -289,7 +302,10 @@ class ChatSpaceRebuildRecoveryPostgresTest {
         ACTOR, SPACE, mergeOp, ChatSpaceThreadOperations.KIND_WORKSPACE_MERGE, List.of(SIBLING));
     assertEquals(
         ChatSpaceThreadOperations.CONFLICT_REASON,
-        assertThrows(DomainException.class, () -> service.rebuild(ACTOR, SPACE, THREAD)).reason());
+        assertThrows(
+                DomainException.class,
+                () -> service.rebuild(ACTOR, SPACE, THREAD, UUID.randomUUID()))
+            .reason());
     assertEquals(1L, threadOperations.countOwned(mergeOp));
     assertEquals(0L, workCount());
     threadOperations.release(mergeOp);
@@ -338,7 +354,10 @@ class ChatSpaceRebuildRecoveryPostgresTest {
     ExecutorService executor = Executors.newSingleThreadExecutor();
     try {
       Future<ChatSpaceThreadWorkspaceDTO> lateRequest =
-          executor.submit(() -> service.rebuild(ACTOR, SPACE, THREAD));
+          executor.submit(
+              () ->
+                  service.rebuild(
+                      ACTOR, SPACE, THREAD, service.preview(ACTOR, SPACE, THREAD).confirmation()));
       assertTrue(armEntered.await(5, TimeUnit.SECONDS));
       assertEquals(2L, operationCount());
 
@@ -383,7 +402,7 @@ class ChatSpaceRebuildRecoveryPostgresTest {
     assertNull(
         jdbc.sql("select lease_token from durable_work where target_kind = :k")
             .param("k", TICKET_TARGET)
-            .query(Long.class)
+            .query(UUID.class)
             .optional()
             .orElse(null));
     assertEquals(0L, threadOperations.countOwned(oldOp));
@@ -478,9 +497,12 @@ class ChatSpaceRebuildRecoveryPostgresTest {
         .thenThrow(DomainException.unavailable(HostWorkspace.WORKSPACE_UNAVAILABLE, "rpc timeout"));
     doThrow(new IllegalStateException("offline")).when(hostWorkspace).fenceRebuild(any());
 
+    UUID confirmation = service.preview(ACTOR, SPACE, THREAD).confirmation();
     assertEquals(
         HostWorkspace.WORKSPACE_UNAVAILABLE,
-        assertThrows(DomainException.class, () -> service.rebuild(ACTOR, SPACE, THREAD)).reason());
+        assertThrows(
+                DomainException.class, () -> service.rebuild(ACTOR, SPACE, THREAD, confirmation))
+            .reason());
     assertEquals(2L, operationCount());
     assertEquals(1L, workCount());
 
@@ -489,14 +511,21 @@ class ChatSpaceRebuildRecoveryPostgresTest {
     recovery.dispatch(recovery.claim().orElseThrow());
     assertEquals(0L, operationCount());
     assertEquals(0L, workCount());
+    assertEquals(
+        "WORKSPACE_CONFIRMATION_REQUIRED",
+        assertThrows(
+                DomainException.class, () -> service.rebuild(ACTOR, SPACE, THREAD, confirmation))
+            .reason());
+    verify(hostWorkspace, times(1)).armRebuild(any());
     verify(hostWorkspace, times(1)).rebuild(any(), any());
 
-    doThrow(DomainException.unavailable(HostWorkspace.WORKSPACE_UNAVAILABLE, "rpc timeout"))
-        .when(hostWorkspace)
-        .rebuild(any(), any());
+    // Only a new preview allows a new attempt. A successful fence releases even on timeout.
+    UUID fresh = service.preview(ACTOR, SPACE, THREAD).confirmation();
     assertEquals(
         HostWorkspace.WORKSPACE_UNAVAILABLE,
-        assertThrows(DomainException.class, () -> service.rebuild(ACTOR, SPACE, THREAD)).reason());
+        assertThrows(DomainException.class, () -> service.rebuild(ACTOR, SPACE, THREAD, fresh))
+            .reason());
+    verify(hostWorkspace, times(2)).rebuild(any(), any());
     assertEquals(0L, operationCount());
     assertEquals(0L, workCount());
   }
@@ -535,6 +564,7 @@ class ChatSpaceRebuildRecoveryPostgresTest {
         runtimes,
         relations,
         recovery,
+        new ChatSpaceRebuildConfirmations(jdbc, new WorkspaceMergeRuntimeQuery(jdbc)),
         ChatSpaceTestIds::nextId);
   }
 
@@ -563,6 +593,7 @@ class ChatSpaceRebuildRecoveryPostgresTest {
     jdbc.sql("delete from harness_thread where session_id = :s").param("s", SESSION).update();
     jdbc.sql("delete from harness_entry where session_id = :s").param("s", SESSION).update();
     jdbc.sql("delete from harness_session where id = :s").param("s", SESSION).update();
+    jdbc.sql("delete from chat_space_member where space_id=:s").param("s", SPACE).update();
     jdbc.sql("delete from chat_space where id = :s").param("s", SPACE).update();
     jdbc.sql("delete from studio_user where id = :u").param("u", ACTOR).update();
     jdbc.sql(
@@ -572,6 +603,10 @@ class ChatSpaceRebuildRecoveryPostgresTest {
         .update();
     jdbc.sql("insert into chat_space(id,title) values (:id,'Recovery')")
         .param("id", SPACE)
+        .update();
+    jdbc.sql("insert into chat_space_member(space_id,user_id,role) values (:s,:a,'OWNER')")
+        .param("s", SPACE)
+        .param("a", ACTOR)
         .update();
     jdbc.sql("insert into harness_session(id,title) values (:id,'Recovery')")
         .param("id", SESSION)

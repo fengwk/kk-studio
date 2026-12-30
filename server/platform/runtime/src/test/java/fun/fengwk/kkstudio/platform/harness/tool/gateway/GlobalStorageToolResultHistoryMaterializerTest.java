@@ -9,6 +9,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
@@ -101,7 +102,7 @@ class GlobalStorageToolResultHistoryMaterializerTest {
     verify(uploads, never()).delete(any());
   }
 
-  /** 意图：平台 read 已授权的 Session Blob 复用为稳定工具结果，不重新上传、不读对象存储。 */
+  /** 平台 read 授权的文件凭据复用为稳定结果，不消费上传、不读对象存储。 */
   @Test
   void reusesAuthorizedSessionBlobWithoutUpload() {
     Long sessionId = nextTestId();
@@ -124,12 +125,13 @@ class GlobalStorageToolResultHistoryMaterializerTest {
     assertEquals(FILE_TOKEN.toString(), content.resource().name());
     assertEquals("preview", content.preview());
     verify(refManager).retainRef(sessionId, blobId);
-    verifyNoInteractions(uploadService);
+    verify(uploadService).lockUploads(List.of());
+    verifyNoMoreInteractions(uploadService);
   }
 
   /** 无效文件凭据必须在读取元数据和增加引用之前拒绝。 */
   @Test
-  void rejectsSessionResourceWithoutExistingAuthorization() {
+  void rejectsSessionResourceWithUnknownFileToken() {
     Long sessionId = nextTestId();
     Long blobId = 1234L;
     StorageUploadService uploadService = mock(StorageUploadService.class);
@@ -156,7 +158,7 @@ class GlobalStorageToolResultHistoryMaterializerTest {
     verifyNoInteractions(uploadService);
   }
 
-  /** 意图：ref 声明的 MIME 与权威 blob 不一致（事实被篡改）时拒绝，不产生稳定结果也不 retain。 */
+  /** 声明 MIME 与权威 Blob 不一致时拒绝，已暂存的引用由调用方事务回滚。 */
   @Test
   void rejectsSessionResourceWithMismatchedMetadata() {
     Long sessionId = nextTestId();
@@ -179,7 +181,8 @@ class GlobalStorageToolResultHistoryMaterializerTest {
                     new ToolResult("call", List.of(sessionResource), false, "{}")));
     assertEquals("session resource failed integrity validation", error.getMessage());
     verify(refManager).retainRef(sessionId, blobId);
-    verifyNoInteractions(uploadService);
+    verify(uploadService).lockUploads(List.of());
+    verifyNoMoreInteractions(uploadService);
   }
 
   /** 意图：Session 资源只接受可送达模型的媒体类型；任意其它文件（如 CSV）一律拒绝。 */
@@ -205,7 +208,8 @@ class GlobalStorageToolResultHistoryMaterializerTest {
                     new ToolResult("call", List.of(sessionResource), false, "{}")));
     assertEquals("session resource is not a supported model media type", error.getMessage());
     verify(refManager).retainRef(sessionId, blobId);
-    verifyNoInteractions(uploadService);
+    verify(uploadService).lockUploads(List.of());
+    verifyNoMoreInteractions(uploadService);
   }
 
   @Test
@@ -236,7 +240,7 @@ class GlobalStorageToolResultHistoryMaterializerTest {
     verify(uploadService, never()).delete(any());
   }
 
-  /** 文本输出传递资源 URI 时，只能复用当前 Session 已有持有。 */
+  /** 同一文件凭据出现在多处输出时，只增加一次 Session 引用。 */
   @Test
   void retainsResolvedTextAndJsonReferencesOnce() {
     Long sessionId = nextTestId();
@@ -262,7 +266,7 @@ class GlobalStorageToolResultHistoryMaterializerTest {
   }
 
   @Test
-  void rejectsUnheldTextReferenceBeforeBlobLookup() {
+  void rejectsUnknownFileTokenInTextBeforeBlobLookup() {
     Long sessionId = nextTestId();
     StorageBlobManager blobs = mock(StorageBlobManager.class);
     SessionBlobRefManager refs = mock(SessionBlobRefManager.class);
@@ -282,7 +286,7 @@ class GlobalStorageToolResultHistoryMaterializerTest {
   }
 
   @Test
-  void rejectsUnheldJsonReferenceBeforeBlobLookup() {
+  void rejectsUnknownFileTokenInJsonBeforeBlobLookup() {
     Long sessionId = nextTestId();
     StorageBlobManager blobs = mock(StorageBlobManager.class);
     SessionBlobRefManager refs = mock(SessionBlobRefManager.class);

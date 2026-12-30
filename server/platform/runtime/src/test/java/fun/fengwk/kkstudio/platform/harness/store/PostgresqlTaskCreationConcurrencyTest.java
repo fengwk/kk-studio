@@ -73,7 +73,6 @@ class PostgresqlTaskCreationConcurrencyTest {
             "subagent prompt",
             "agent",
             null,
-            null,
             "Task title",
             "call-1",
             nextFixtureId());
@@ -141,14 +140,13 @@ class PostgresqlTaskCreationConcurrencyTest {
             parent.threadId(),
             "first task",
             null,
-            null,
             childId,
             "First title",
             "c1",
             null);
     SubagentTaskRequest secondRequest =
         new SubagentTaskRequest(
-            nextFixtureId(), parent.threadId(), "follow-up", null, null, childId, null, "c2", null);
+            nextFixtureId(), parent.threadId(), "follow-up", null, childId, null, "c2", null);
 
     CountDownLatch firstInputEntered = new CountDownLatch(1);
     CountDownLatch releaseFirstInput = new CountDownLatch(1);
@@ -227,7 +225,6 @@ class PostgresqlTaskCreationConcurrencyTest {
             "late task",
             "agent",
             null,
-            null,
             "Late task",
             "c1",
             nextFixtureId());
@@ -281,7 +278,7 @@ class PostgresqlTaskCreationConcurrencyTest {
       SubagentTaskRequest request,
       Long parentHead,
       BiFunction<ThreadState, Long, UserMessageCommandPayload> input) {
-    return new SubagentTaskStart(request, parentHead, AGENT_ID, request.maxTurns(), 5, 5, 5, input);
+    return new SubagentTaskStart(request, parentHead, AGENT_ID, 5, 5, 5, input);
   }
 
   private Long seedIdleSubagent(StoreTestSupport.Baseline parent) {

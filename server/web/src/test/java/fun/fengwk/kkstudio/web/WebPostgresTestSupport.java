@@ -40,7 +40,6 @@ import java.net.URI;
 import java.net.http.HttpRequest;
 import java.sql.Connection;
 import java.sql.DriverManager;
-import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -164,9 +163,7 @@ public abstract class WebPostgresTestSupport {
     pausedLifecycles.forEach(SmartLifecycle::stop);
     pluginCatalogRuntime.clear();
     try (Connection conn = newConnection()) {
-      byte[] studioKey = studioKey(conn);
-      resetAndMigrateDevDatabase(conn);
-      restoreStudioKey(conn, studioKey);
+      resetBusinessSchema(conn);
       verifyDevSeed(conn);
     }
     adminCredentials.setToken(
@@ -366,22 +363,21 @@ public abstract class WebPostgresTestSupport {
     migrateDevDatabase(conn);
   }
 
-  private static byte[] studioKey(Connection conn) throws SQLException {
-    try (Statement st = conn.createStatement();
-        ResultSet rs = st.executeQuery("select mux_static_key from system_identity where id = 1")) {
-      rs.next();
-      return rs.getBytes(1);
-    }
-  }
-
-  /** 本 Context 启动时已读入 Studio 密钥；重建后写回同一份，测试中再启动的节点才与它共用密钥。 */
-  private static void restoreStudioKey(Connection conn, byte[] key) throws SQLException {
-    try (PreparedStatement st =
-        conn.prepareStatement(
-            "insert into system_identity (id, mux_static_key) values (1, ?)"
-                + " on conflict (id) do update set mux_static_key = excluded.mux_static_key")) {
-      st.setBytes(1, key);
-      st.executeUpdate();
+  /** Context 存活期间保留部署身份与发号租约。原表随业务 Schema 原子切换，避免并发续租丢失或第二个节点重领同一槽位。 */
+  private static void resetBusinessSchema(Connection conn) throws SQLException {
+    migrateDevDatabase(new SingleConnectionDataSource(conn, true), "fresh");
+    conn.setAutoCommit(false);
+    try (Statement st = conn.createStatement()) {
+      st.execute("set local deadlock_timeout = '1min'");
+      st.execute("drop table fresh.system_identity, fresh.snowflake_id_worker");
+      st.execute("alter table public.system_identity set schema fresh");
+      st.execute("alter table public.snowflake_id_worker set schema fresh");
+      st.execute("drop schema public cascade");
+      st.execute("alter schema fresh rename to public");
+      conn.commit();
+    } catch (SQLException error) {
+      conn.rollback();
+      throw error;
     }
   }
 
@@ -397,11 +393,12 @@ public abstract class WebPostgresTestSupport {
 
   private static void migrateDevDatabase(Connection conn) {
     // suppressClose 用于保留调用方管理的 JDBC 连接。
-    migrateDevDatabase(new SingleConnectionDataSource(conn, true));
+    migrateDevDatabase(new SingleConnectionDataSource(conn, true), "public");
   }
 
-  private static void migrateDevDatabase(DataSource dataSource) {
+  private static void migrateDevDatabase(DataSource dataSource, String schema) {
     Flyway.configure()
+        .defaultSchema(schema)
         .dataSource(dataSource)
         .locations("classpath:db/migration", "classpath:db/seed/fixture")
         .validateMigrationNaming(true)

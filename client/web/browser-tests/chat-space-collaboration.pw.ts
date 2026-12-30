@@ -41,7 +41,7 @@ type CollaborationState = {
   analysisCompleted?: boolean
   snapshotReadFailures: number
   shareFailures: number
-  subscribers: Array<{ resource: Record<string, string>; send: (frame: unknown) => void }>
+  subscribers: Array<{ resource: Record<string, string>; subscriptionId: unknown; send: (frame: unknown) => void }>
 }
 
 function notifySubscribers(state: CollaborationState, kind: string, id?: string) {
@@ -54,7 +54,6 @@ function notifySubscribers(state: CollaborationState, kind: string, id?: string)
 
 function treeSnapshot(state: CollaborationState) {
   return {
-    treeVersion: state.movedSession ? '2' : '1',
     groups: state.emptyDirectory ? [] : [{ id: GROUP_ID, parentId: null, name: 'Projects', position: 0 }],
     sessions: state.emptyDirectory ? [] : [{ id: SESSION_ID, groupId: state.movedSession ? null : GROUP_ID, position: 0, title: '', workspaceMode: 'EXISTING', threads: [],
       environmentId: OWNER_ENVIRONMENT_ID, cwd: '/work/research', createdByUserId: OWNER_ID }],
@@ -65,7 +64,7 @@ function requestTreeSnapshot(state: CollaborationState) {
   const resource = { kind: 'chat-space-tree', id: SPACE_ID }
   for (const subscriber of state.subscribers) {
     if (subscriber.resource.kind === resource.kind && subscriber.resource.id === resource.id) {
-      subscriber.send({ type: 'snapshot-ref', resource })
+      subscriber.send({ type: 'snapshot-ref', resource, subscriptionId: subscriber.subscriptionId })
     }
   }
 }
@@ -74,8 +73,8 @@ function publishTreeDelta(state: CollaborationState) {
   const snapshot = treeSnapshot(state)
   for (const subscriber of state.subscribers) {
     if (subscriber.resource.kind !== 'chat-space-tree' || subscriber.resource.id !== SPACE_ID) continue
-    subscriber.send({ type: 'event', resource: subscriber.resource, name: 'delta', cursor: '2', data: {
-      fromCursor: '1', groups: [], sessions: snapshot.sessions, removedGroupIds: [], removedSessionIds: [],
+    subscriber.send({ type: 'event', resource: subscriber.resource, name: 'delta', subscriptionId: subscriber.subscriptionId, data: {
+      groups: [], sessions: snapshot.sessions, removedGroupIds: [], removedSessionIds: [],
     } })
   }
 }
@@ -84,11 +83,11 @@ async function mockAccount(context: BrowserContext, account: Account, state: Col
   await routeApplicationEvents(context, (frame, send) => {
     if (frame.type === 'subscribe' && frame.resource && typeof frame.resource === 'object') {
       const resource = frame.resource as Record<string, string>
-      state.subscribers.push({ resource, send })
+      state.subscribers.push({ resource, send, subscriptionId: frame.subscriptionId })
       if (resource.kind === 'chat-space-tree') {
         const snapshot = treeSnapshot(state)
-        send({ type: 'subscribed', resource, cursor: snapshot.treeVersion })
-        send({ type: 'event', resource, name: 'snapshot', cursor: snapshot.treeVersion, data: snapshot })
+        send({ type: 'subscribed', resource, subscriptionId: frame.subscriptionId })
+        send({ type: 'event', resource, name: 'snapshot', subscriptionId: frame.subscriptionId, data: snapshot })
       } else {
         send({ type: 'subscribed', resource, cursor: '0' })
       }
@@ -101,13 +100,14 @@ async function mockAccount(context: BrowserContext, account: Account, state: Col
     const method = request.method()
     const path = url.pathname
 
+    if (path === '/api/auth/deployment') return route.fulfill({ json: { deploymentId: 'abc00000-0000-4000-8000-000000000001' } })
     if (path === '/api/auth/me' && method === 'GET') {
       await route.fulfill({ json: { ...account, role: 'USER' } })
       return
     }
     if (path === '/api/chat-spaces' && method === 'GET') {
       const spaces = account.id === OWNER_ID || state.invited
-        ? [{ id: SPACE_ID, title: SPACE_TITLE, version: '1', treeVersion: state.movedSession ? '2' : '1', archivedAt: state.archivedAt ?? null }]
+        ? [{ id: SPACE_ID, title: SPACE_TITLE, version: '1', archivedAt: state.archivedAt ?? null }]
         : []
       await route.fulfill({ json: spaces })
       return
@@ -138,9 +138,9 @@ async function mockAccount(context: BrowserContext, account: Account, state: Col
       return
     }
     if (path === `/api/chat-spaces/${SPACE_ID}/sessions/${SESSION_ID}/position` && method === 'PUT') {
-      expect(request.postDataJSON()).toEqual({ groupId: null, position: 0, expectedTreeVersion: '1' })
+      expect(request.postDataJSON()).toEqual({ groupId: null, expectedGroupId: GROUP_ID })
       state.movedSession = true
-      await route.fulfill({ json: { treeVersion: '2' } })
+      await route.fulfill({ status: 204 })
       notifySubscribers(state, 'chat-space', SPACE_ID)
       publishTreeDelta(state)
       return
@@ -306,13 +306,14 @@ test('keeps a Chinese composition in the directory rename dialog during live upd
   const cdp = await context.newCDPSession(page)
   const subscriber = state.subscribers.find(item => item.resource.kind === 'chat-space-tree')!
   const initial = treeSnapshot(state)
-  const publish = (cursor: string, groups: typeof initial.groups, sessions: typeof initial.sessions) => subscriber.send({
-    type: 'event', resource: subscriber.resource, name: 'snapshot', cursor, data: { treeVersion: cursor, groups, sessions },
+  const publish = (groups: typeof initial.groups, sessions: typeof initial.sessions) => subscriber.send({
+    type: 'event', resource: subscriber.resource, name: 'delta', subscriptionId: subscriber.subscriptionId,
+    data: { groups, sessions, removedGroupIds: [], removedSessionIds: sessions.length ? [] : [SESSION_ID] },
   })
 
   await cdp.send('Input.imeSetComposition', { text: '中文草稿', selectionStart: 1, selectionEnd: 3 })
   await expect(input).toHaveValue('中文草稿')
-  publish('2', [{ ...initial.groups[0]!, name: 'Updated projects' }], initial.sessions)
+  publish([{ ...initial.groups[0]!, name: 'Updated projects' }], initial.sessions)
   await expect(page.getByRole('treeitem', { name: 'Updated projects' })).toBeVisible()
   await expect(input).toBeFocused()
   expect(await original.evaluate(el => {
@@ -321,7 +322,7 @@ test('keeps a Chinese composition in the directory rename dialog during live upd
   })).toEqual([true, 1, 3])
   await expect(dialog.getByRole('alert')).toHaveCount(0)
 
-  publish('3', initial.groups, [{ ...initial.sessions[0]!, title: 'Remote title' }])
+  publish(initial.groups, [{ ...initial.sessions[0]!, title: 'Remote title' }])
   await expect(dialog.getByRole('alert')).toContainText('Remote title')
   await expect(input).toBeFocused()
   await cdp.send('Input.insertText', { text: '中文草稿' })
@@ -330,7 +331,7 @@ test('keeps a Chinese composition in the directory rename dialog during live upd
   await dialog.getByRole('button', { name: 'Keep my draft' }).click()
   await expect(dialog.getByRole('button', { name: 'Save' })).toBeEnabled()
 
-  publish('4', initial.groups, [])
+  publish(initial.groups, [])
   await expect(dialog.getByRole('alert')).toContainText('You can still copy your draft')
   await expect(input).not.toBeEditable()
   await expect(input).toHaveValue('中文草稿')
@@ -345,7 +346,7 @@ test('commits a native directory drag after an unrelated live update', async ({ 
   }
   await mockAccount(context, { id: OWNER_ID, username: OWNER_USERNAME }, state)
   const positionPath = `/api/chat-spaces/${SPACE_ID}/sessions/${SESSION_ID}/position`
-  await page.route(`**${positionPath}`, route => route.fulfill({ json: { treeVersion: '3' } }))
+  await page.route(`**${positionPath}`, route => route.fulfill({ status: 204 }))
   await page.goto(`${HARNESS}?space=${SPACE_ID}`)
   const source = page.getByRole('treeitem', { name: '/work/research' })
   const box = (await source.boundingBox())!
@@ -360,14 +361,60 @@ test('commits a native directory drag after an unrelated live update', async ({ 
 
   const subscriber = state.subscribers.find(item => item.resource.kind === 'chat-space-tree')!
   const initial = treeSnapshot(state)
-  subscriber.send({ type: 'event', resource: subscriber.resource, name: 'snapshot', cursor: '2', data: {
-    ...initial, treeVersion: '2', groups: [{ ...initial.groups[0]!, name: 'Updated projects' }],
+  subscriber.send({ type: 'event', resource: subscriber.resource, name: 'delta', subscriptionId: subscriber.subscriptionId, data: {
+    removedGroupIds: [], removedSessionIds: [],
+    ...initial, groups: [{ ...initial.groups[0]!, name: 'Updated projects' }],
   } })
   await expect(page.getByRole('treeitem', { name: 'Updated projects' })).toBeVisible()
   await expect(target).toHaveAttribute('data-tree-drop', 'into')
   const request = page.waitForRequest(candidate => candidate.method() === 'PUT' && candidate.url().endsWith(positionPath))
   await page.mouse.up()
-  expect((await request).postDataJSON()).toEqual({ groupId: null, position: 0, expectedTreeVersion: '2' })
+  expect((await request).postDataJSON()).toEqual({ groupId: null, expectedGroupId: GROUP_ID })
+})
+
+test('restores to root or a folder and confirms the permanent deletion scope', async ({ page, context }) => {
+  const state: CollaborationState = {
+    invited: false, shared: false, agentShared: false, agentRequests: [], movedSession: false,
+    emptyDirectory: false, emptyEnvironments: false, snapshotReadFailures: 0, shareFailures: 0, subscribers: [],
+  }
+  await mockAccount(context, { id: OWNER_ID, username: OWNER_USERNAME }, state)
+  const confirmation = '10000000-0000-4000-8000-000000000001'
+  const items = ['11', '12', '13'].map((sessionId, position) => ({ sessionId, title: `Removed ${sessionId}`, position }))
+  const path = `/api/chat-spaces/${SPACE_ID}/trash`
+  await page.route(`**${path}**`, async route => {
+    const request = route.request()
+    if (request.method() === 'GET') return route.fulfill({ json: items })
+    const { pathname } = new URL(request.url())
+    if (pathname.endsWith('/delete-confirmation')) return route.fulfill({ json: {
+      confirmation, sessions: [{ id: '13', title: 'Removed 13' }, { id: '14', title: 'Child' }],
+      threads: [{ id: '20', sessionId: '13', rootId: '20', headId: '21' }],
+    } })
+    const item = items.shift()!
+    if (request.method() === 'DELETE') {
+      expect(pathname).toBe(`${path}/13`)
+      expect(request.headers()['trash-confirmation']).toBe(confirmation)
+    } else {
+      expect(pathname).toBe(`${path}/${item.sessionId}/restore`)
+      expect(request.postDataJSON()).toEqual({ parentId: item.sessionId === '11' ? null : GROUP_ID })
+    }
+    await route.fulfill({ status: 204 })
+  })
+  await page.goto(`${HARNESS}?space=${SPACE_ID}`)
+  await page.getByRole('button', { name: SPACE_TITLE }).click()
+  await page.getByRole('menuitem', { name: 'Trash' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Trash' })
+  await dialog.getByRole('button', { name: 'Restore', exact: true }).first().click()
+  await expect(dialog.getByText('Removed 11')).toHaveCount(0)
+  await dialog.getByRole('button', { name: 'Restore to' }).click()
+  await page.getByRole('option', { name: 'Projects' }).click()
+  await dialog.getByRole('button', { name: 'Restore', exact: true }).first().click()
+  await expect(dialog.getByText('Removed 12')).toHaveCount(0)
+  await dialog.getByRole('button', { name: 'Delete permanently' }).click()
+  const scope = page.getByRole('alertdialog')
+  await expect(scope).toContainText('Child')
+  expect(items).toHaveLength(1)
+  await scope.getByRole('button', { name: 'Delete permanently' }).click()
+  await expect(dialog).toContainText('Trash is empty')
 })
 
 test('opens the archive confirmation and returns focus on Escape', async ({ page, context }) => {

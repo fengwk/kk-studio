@@ -44,7 +44,7 @@ class CatalogReferenceQueriesIntegrationTest {
         .sql(
             "insert into studio_user (id, username, password_hash, role) values (:id, :username, 'test', 'USER')")
         .param("id", ownerId)
-        .param("username", "catalog-query-" + ownerId.toString().substring(0, 8))
+        .param("username", "catalog-query-" + ownerId)
         .update();
   }
 

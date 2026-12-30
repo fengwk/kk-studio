@@ -1784,9 +1784,9 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
                     Map.of(
                         "command",
                         shellQuote(binary.toAbsolutePath().toString())
-                            + " env exec --env "
+                            + " env exec "
                             + target.value()
-                            + " --workdir "
+                            + " --cwd "
                             + shellQuote(workdir.toString())
                             + " -- sh -c "
                             + shellQuote(command),
@@ -1870,13 +1870,13 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       throws Exception {
     String command =
         shellQuote(binary.toAbsolutePath().toString())
-            + " env cp --from "
+            + " --json env cp --from "
             + from.value()
             + " --to "
             + to.value()
-            + " "
+            + " --src "
             + shellQuote(sourceFile.toAbsolutePath().toString())
-            + " "
+            + " --dst "
             + shellQuote(targetFile.toAbsolutePath().toString());
     var execution = new Execution(seed.remoteId(), seed.controlId(), seed.cwd());
     var request =

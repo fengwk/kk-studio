@@ -84,8 +84,8 @@ public final class DatabaseAgentTurnContextResolver {
     List<SubagentBinding> subagentBindings = subagents(runtime, placement);
     BuiltinPreparation prepared = builtinPreparation(preparationJson);
     CurrentEnvironmentContext environment = environment(placement, prepared);
-    if (placement != null
-        && (prepared == null
+    if (prepared != null
+        && (placement == null
             || !placement
                 .environmentId()
                 .equals(prepared.collaboration().environment().environmentId()))) {
@@ -93,8 +93,10 @@ public final class DatabaseAgentTurnContextResolver {
     }
     CollaborationContext collaboration =
         prepared == null
-            ? CollaborationContext.internal(rootSessionId, threadId)
-            : forPlanThread(prepared.collaboration(), threadId, environment, placement.cwd());
+            ? new CollaborationContext(
+                environment, null, placement == null ? null : placement.cwd())
+            : new CollaborationContext(
+                environment, prepared.collaboration().architecture(), placement.cwd());
     HostAgentContext hostContext = prepared == null ? HostAgentContext.EMPTY : prepared.host();
     List<ToolBinding> toolBindings =
         planTools(
@@ -145,10 +147,7 @@ public final class DatabaseAgentTurnContextResolver {
     Map<String, String> existing =
         requestPath.systemContext().map(SystemContext::sections).orElse(null);
     if (existing != null) {
-      putIfPresent(sections, existing, SystemSection.COLLABORATION);
-      if (fresh.containsKey(SystemSection.CLI.key())) {
-        putIfPresent(sections, existing, SystemSection.CLI);
-      }
+      putIfPresent(sections, existing, SystemSection.ENVIRONMENT);
       putIfPresent(sections, existing, SystemSection.SKILLS);
       putIfPresent(sections, existing, SystemSection.HOST_RULES);
     }
@@ -191,11 +190,6 @@ public final class DatabaseAgentTurnContextResolver {
     }
     try {
       JsonNode context = builtin.get("collaboration");
-      requiredId(context, "sessionId");
-      requiredId(context, "threadId");
-      if (context.hasNonNull("spaceId")) {
-        requiredId(context, "spaceId");
-      }
       JsonNode environment = context.path("environment");
       if (environment.hasNonNull("environmentId")) {
         requiredId(environment, "environmentId");
@@ -214,23 +208,6 @@ public final class DatabaseAgentTurnContextResolver {
     JsonNode value = object.get(field);
     DecimalLongs.parsePositive(
         value != null && value.isString() ? value.stringValue() : null, field);
-  }
-
-  private static CollaborationContext forPlanThread(
-      CollaborationContext frozen,
-      Long threadId,
-      CurrentEnvironmentContext environment,
-      String cwd) {
-    return new CollaborationContext(
-        frozen.spaceId(),
-        frozen.spaceTitle(),
-        frozen.sessionId(),
-        threadId,
-        environment,
-        frozen.architecture(),
-        cwd,
-        frozen.mcpServers(),
-        frozen.pluginNames());
   }
 
   private static List<SubagentBinding> subagents(

@@ -36,6 +36,7 @@ import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCreateDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentEventDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentUpdateDTO;
+import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
 
 import java.io.IOException;
 import java.net.URI;
@@ -58,11 +59,13 @@ public class EnvironmentController {
   private final EnvironmentService environmentService;
   private final JsonMapper jsonMapper;
   private final String daemonReleaseVersion;
+  private final StudioNoiseKeys identity;
 
   public EnvironmentController(
       EnvironmentService environmentService,
       JsonMapper jsonMapper,
-      @Qualifier("daemonReleaseVersion") String daemonReleaseVersion) {
+      @Qualifier("daemonReleaseVersion") String daemonReleaseVersion,
+      StudioNoiseKeys identity) {
     this.environmentService = environmentService;
     this.jsonMapper =
         jsonMapper
@@ -71,6 +74,7 @@ public class EnvironmentController {
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
             .build();
     this.daemonReleaseVersion = daemonReleaseVersion;
+    this.identity = identity;
   }
 
   @GetMapping("/api/platform/environments")
@@ -133,11 +137,12 @@ public class EnvironmentController {
       @PathVariable String environmentId,
       @RequestParam("os") DaemonOperatingSystem operatingSystem,
       HttpServletRequest request) {
-    // The shell has no browser session. This script is a pure template with no Environment read.
+    // The shell has no browser session. The template uses deployment identity but reads no card.
     String origin = URI.create(request.getRequestURL().toString()).resolve("/").toString();
     return script(
         EnvironmentInstallScripts.install(
-            parseEnvironmentId(environmentId).value(),
+            identity.deploymentId(),
+            parseEnvironmentId(environmentId),
             origin,
             operatingSystem,
             daemonReleaseVersion));
@@ -152,7 +157,8 @@ public class EnvironmentController {
       @RequestParam(name = "deleteCardData", defaultValue = "false") boolean deleteCardData) {
     return script(
         EnvironmentInstallScripts.uninstall(
-            parseEnvironmentId(environmentId).value(),
+            identity.deploymentId(),
+            parseEnvironmentId(environmentId),
             operatingSystem,
             daemonReleaseVersion,
             deleteCardData));

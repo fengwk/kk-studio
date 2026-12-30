@@ -72,10 +72,16 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /** 配置同步单测共用 fixture：用真实 codec 生成可被生产 parser 解码的模型/Agent 配置。 */
 final class ConfigSyncFixtures {
+
+  private static final Map<String, Long> IDS = new ConcurrentHashMap<>();
+
+  static Long fixtureId(String key) {
+    return IDS.computeIfAbsent(key, ignored -> TestIds.next());
+  }
 
   static final ObjectMapper MAPPER = JsonMapper.builder().build();
   static final ModelRuntimeConfigParser MODEL_CONFIG_PARSER = new ModelRuntimeConfigParser(MAPPER);
@@ -192,7 +198,7 @@ final class ConfigSyncFixtures {
 
   static Model model(String providerName, String name, ModelConfigDTO config) {
     return Model.builder()
-        .id(UUID.nameUUIDFromBytes(("model-" + name).getBytes(StandardCharsets.UTF_8)))
+        .id(fixtureId("model:" + name))
         .kind(ModelKind.MODEL)
         .providerName(providerName)
         .name(name)
@@ -209,7 +215,7 @@ final class ConfigSyncFixtures {
     group.setFallbackStatusCodes(List.of());
     group.setCooldownSeconds(0);
     return Model.builder()
-        .id(UUID.nameUUIDFromBytes(("group-" + name).getBytes(StandardCharsets.UTF_8)))
+        .id(fixtureId("group:" + name))
         .kind(ModelKind.GROUP)
         .name(name)
         .groupConfigJson(GROUP_CONFIG_CODEC.encode(group))
@@ -218,9 +224,7 @@ final class ConfigSyncFixtures {
                 .map(
                     member ->
                         new ModelGroupMember(
-                            UUID.nameUUIDFromBytes(
-                                ("member-" + member.getModelName())
-                                    .getBytes(StandardCharsets.UTF_8)),
+                            fixtureId("member:" + member.getModelName()),
                             member.getModelName(),
                             member.getVariant()))
                 .toList())
@@ -237,18 +241,12 @@ final class ConfigSyncFixtures {
 
   static Agent agent(String name, String modelName, List<String> tools, List<String> subagents) {
     return Agent.builder()
-        .id(UUID.nameUUIDFromBytes(name.getBytes(StandardCharsets.UTF_8)))
-        .subagentIds(
-            subagents.stream()
-                .map(n -> UUID.nameUUIDFromBytes(n.getBytes(StandardCharsets.UTF_8)))
-                .toList())
+        .id(fixtureId("agent:" + name))
+        .subagentIds(subagents.stream().map(n -> fixtureId("agent:" + n)).toList())
         .name(name)
         .config(
             new AgentConfig.Builtin(
-                UUID.nameUUIDFromBytes(("model-" + modelName).getBytes(StandardCharsets.UTF_8)),
-                null,
-                null,
-                new ArrayList<>(tools)))
+                fixtureId("model:" + modelName), null, null, new ArrayList<>(tools)))
         .version(0L)
         .build();
   }

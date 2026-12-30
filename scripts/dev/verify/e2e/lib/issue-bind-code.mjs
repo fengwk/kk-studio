@@ -3,7 +3,9 @@
 
 import { readFileSync } from 'node:fs'
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+import { isStudioSessionCookie } from '../../../../../deploy/reliability/e2e-studio-login.mjs'
+import { issueEnvironmentBindCode, requireEnvironmentId } from './daemon-binding.mjs'
+import { setStudioCookie } from './http.mjs'
 
 function fail(message) {
   process.stderr.write(`ERROR: ${message}\n`)
@@ -14,13 +16,16 @@ function args(argv) {
   const parsed = {}
   for (let index = 0; index < argv.length; index += 2) {
     const key = argv[index]
-    if (!['--studio', '--env'].includes(key) || argv[index + 1] === undefined || parsed[key]) {
-      fail('usage: issue-bind-code.mjs --studio <origin> --env <uuid>')
+    if (!['--studio', '--environment-id'].includes(key) || argv[index + 1] === undefined || Object.hasOwn(parsed, key)) {
+      fail('usage: issue-bind-code.mjs --studio <origin> --environment-id <positive int64>')
     }
     parsed[key] = argv[index + 1]
   }
-  if (!parsed['--studio'] || !UUID.test(parsed['--env'] ?? '')) {
-    fail('a Studio origin and canonical Environment UUID are required')
+  let id
+  try {
+    id = requireEnvironmentId(parsed['--environment-id'])
+  } catch (error) {
+    fail(error.message)
   }
   let studio
   try {
@@ -31,38 +36,17 @@ function args(argv) {
   if (!['http:', 'https:'].includes(studio.protocol) || studio.origin !== parsed['--studio']) {
     fail('Studio URL must be an HTTP(S) origin')
   }
-  return { studio: studio.origin, id: parsed['--env'] }
+  return { studio: studio.origin, id }
 }
 
 async function main() {
   const { studio, id } = args(process.argv.slice(2))
   const cookie = readFileSync(0, 'utf8').trim()
-  if (!/^studio_session=[^;\s]+$/.test(cookie)) {
+  if (!isStudioSessionCookie(cookie, studio)) {
     fail('a Studio session cookie is required on stdin')
   }
-  const headers = { Cookie: cookie, Origin: studio }
-  const detail = await fetch(`${studio}/api/platform/environments/${id}`, { headers, redirect: 'manual' })
-  if (!detail.ok) {
-    fail(`Environment lookup failed (HTTP ${detail.status})`)
-  }
-  const environment = await detail.json()
-  if (environment.id !== id || typeof environment.version !== 'string') {
-    fail('Studio returned an invalid Environment version')
-  }
-  const issued = await fetch(`${studio}/api/platform/environments/${id}/bind-codes`, {
-    method: 'POST',
-    headers: { ...headers, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ expectedVersion: environment.version }),
-    redirect: 'manual',
-  })
-  if (!issued.ok) {
-    fail(`Binding code issuance failed (HTTP ${issued.status})`)
-  }
-  const response = await issued.json()
-  if (typeof response.code !== 'string' || response.code.length === 0 || /[\r\n]/.test(response.code)) {
-    fail('Studio returned an invalid binding code')
-  }
-  process.stdout.write(`${response.code}\n`)
+  setStudioCookie(studio, cookie)
+  process.stdout.write(`${await issueEnvironmentBindCode(studio, id)}\n`)
 }
 
-main().catch(() => fail('cannot issue an Environment binding code'))
+main().catch((error) => fail(`cannot issue an Environment binding code${error.status ? ` (HTTP ${error.status})` : ''}`))

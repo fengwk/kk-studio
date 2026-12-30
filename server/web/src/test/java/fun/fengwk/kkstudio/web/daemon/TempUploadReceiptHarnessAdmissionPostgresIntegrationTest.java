@@ -50,6 +50,7 @@ import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
 import fun.fengwk.kkstudio.platform.orchestration.TempAttachmentArchiveService;
 import fun.fengwk.kkstudio.platform.orchestration.TempRelayAuthorization;
+import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 import fun.fengwk.kkstudio.platform.temp.TempArchiveStager;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Binding;
@@ -91,6 +92,7 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
   @Autowired private HarnessStore store;
   @Autowired private TempUploadReceiptService receipts;
   @Autowired private TempUploadReceiptRepository receiptRepository;
+  @Autowired private StudioNoiseKeys studioIdentity;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private PlatformTransactionManager transactionManager;
   @Autowired private TempAttachmentArchiveService archives;
@@ -189,7 +191,13 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
             new TempFileMessageContent(
                 receiptId,
                 "notes.txt",
-                ".kk-studio/temp/" + environment + "/" + managedEntry + "/notes.txt"),
+                ".kk-studio/temp/"
+                    + studioIdentity.deploymentId()
+                    + "/"
+                    + environment
+                    + "/"
+                    + managedEntry
+                    + "/notes.txt"),
             new TextMessageContent("Read the attached note")),
         durableContents);
 
@@ -219,10 +227,6 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
     var scope = scope();
     var root = seedThreadBaseline(store);
     Long actor = scope.actor();
-    jdbc.update(
-        "insert into chat_space_member(space_id,user_id,role) values (?,?,'OWNER')",
-        scope.space(),
-        actor);
     jdbc.update(
         """
         insert into chat_space_session(workspace_mode, group_id, space_id,position,session_id,created_by_user_id,environment_id,cwd)
@@ -317,10 +321,6 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
     var scope = scope();
     var root = seedThreadBaseline(store);
     Long actor = scope.actor();
-    jdbc.update(
-        "insert into chat_space_member(space_id,user_id,role) values (?,?,'OWNER')",
-        scope.space(),
-        actor);
     insertPlacement(scope, root.sessionId());
     Long branchThread = nextId();
     jdbc.update(
@@ -371,6 +371,8 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
     UUID branchKey = UUID.randomUUID();
     Long branchReceipt =
         register(creationReceiptBinding(actor, scope.space(), branchKey, scope.environment()));
+    UUID managedEntry =
+        receiptRepository.find(branchReceipt).orElseThrow().registration().managedEntryId();
     var branchSource = seedThreadBaseline(store);
     Long managedSession = branchSource.sessionId();
     jdbc.update(
@@ -416,7 +418,8 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
     var consumed = receiptRepository.find(branchReceipt).orElseThrow();
     assertTrue(consumed.consumed());
     assertEquals(branchSource.sessionId(), consumed.consumedBySessionId());
-    assertEquals(branchReceipt, consumed.registration().managedEntryId());
+    assertEquals(branchReceipt, consumed.id());
+    assertEquals(managedEntry, consumed.registration().managedEntryId());
     assertEquals(createdThread, consumed.consumedByThreadId());
     assertEquals(
         createdThread,
@@ -445,7 +448,7 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
   }
 
   private void assertArchiveAndReplay(Scope scope, Long session, Long receipt) {
-    var source = receiptRepository.find(receipt).orElseThrow().registration().reference();
+    var source = receipts.reference(receiptRepository.find(receipt).orElseThrow().registration());
     when(stager.stage(scope.actor(), scope.space(), receipt, source))
         .thenAnswer(
             ignored ->
@@ -459,6 +462,7 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
     assertNotNull(blob);
     jdbc.update("delete from temp_upload where id=?", receipt);
     assertEquals(blob, archives.find(scope.actor(), scope.space(), session, receipt));
+    assertEquals(blob, archives.requireDownload(scope.actor(), scope.space(), session, receipt));
     assertEquals(blob, archives.archive(scope.actor(), scope.space(), session, receipt));
     verify(stager).stage(scope.actor(), scope.space(), receipt, source);
   }
@@ -628,6 +632,8 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
     Long environment = nextId();
     jdbc.update("insert into chat_space(id, title) values (?, 'Temp send')", space);
     WebTestIds.groups(jdbc, space);
+    jdbc.update(
+        "insert into chat_space_member(space_id,user_id,role) values (?,?,'OWNER')", space, actor);
     jdbc.update(
         "insert into environment(id, owner_user_id, name, config) values (?, ?, 'target', '{}'::jsonb)",
         environment,

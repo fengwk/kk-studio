@@ -1,9 +1,6 @@
-[4-skills]
-Skills follow the Agent Skills standard and are not preloaded. When a skill description matches the task, open the `SKILL.md` at its location and follow its instructions.
+<skills>
+When a skill matches, open its SKILL.md and follow it. Resolve relative paths from its directory. Skill contents are not preloaded.
 <available_skills>
-{{#skills}}  <skill>
-    <name>{{name}}</name>
-    <description>{{description}}</description>
-    <location>{{path}}</location>
-  </skill>
+{{#skills}}<skill name="{{name}}" location="{{path}}">{{description}}</skill>
 {{/skills}}</available_skills>
+</skills>

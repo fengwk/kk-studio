@@ -4,19 +4,15 @@
   "properties": {
     "subagent_type": {
       "type": "string",
-      "description": "A name from <available_subagents>. Required for a new task; omit it with thread_id."
+      "description": "Candidate name from <available_subagents>. Required for a new thread; omit for follow-up."
     },
     "prompt": {
       "type": "string",
       "description": "Self-contained instructions for a new task, or new input for the subagent identified by thread_id."
     },
-    "max_turns": {
-      "type": "integer",
-      "description": "Positive soft step budget when starting work on a Builtin subagent thread. Omit to use the default, when sending input to a running task, or for Local subagents."
-    },
     "thread_id": {
       "type": "string",
-      "description": "Thread ID returned when the subagent was started. Sends input to its running task, or starts a new task with its earlier context."
+      "description": "Private thread ID from the task receipt, not the Job ID. Omit to start a new thread."
     },
     "title": {
       "type": "string",

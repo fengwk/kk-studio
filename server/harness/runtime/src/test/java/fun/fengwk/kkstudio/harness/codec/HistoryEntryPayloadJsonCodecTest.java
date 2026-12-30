@@ -32,6 +32,7 @@ import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.CustomMessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
 import fun.fengwk.kkstudio.harness.api.history.EntryType;
+import fun.fengwk.kkstudio.harness.api.history.JobWaitReminder;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.ModelAttemptFailurePayload;
 import fun.fengwk.kkstudio.harness.api.history.ModelAttemptSnapshot;
@@ -44,7 +45,6 @@ import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.StopPayload;
 import fun.fengwk.kkstudio.harness.api.history.SystemHostedTool;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
-import fun.fengwk.kkstudio.harness.api.history.TaskBudget;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultMetadata;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultReason;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultStatus;
@@ -1277,7 +1277,8 @@ class HistoryEntryPayloadJsonCodecTest {
   }
 
   /**
-   * 测试意图：NOTIFICATION Entry 只保存结构化结果，canonical 字段序固定；JOB_RESULT 携带 job，TASK_BUDGET 携带 used/budget。
+   * 测试意图：NOTIFICATION Entry 只保存结构化结果，canonical 字段序固定；JOB_RESULT 携带 job，JOB_WAIT_REMINDER 携带
+   * waitReminder。
    */
   @Test
   void roundTripsNotificationPayloadWithStrictFieldOrder() {
@@ -1307,20 +1308,21 @@ class HistoryEntryPayloadJsonCodecTest {
         json);
     assertEquals(payload, CODEC.decode(EntryType.NOTIFICATION, json));
     assertEquals(payload, CODEC.decodeNode(EntryType.NOTIFICATION, CODEC.encodeNode(payload)));
-    // 通知类型是受限枚举：TASK_BUDGET 精确编码 used/budget 与整数步数。
+    // 通知类型是受限枚举：JOB_WAIT_REMINDER 精确编码等待时间与直接 Job 列表。
     NotificationPayload budget =
         new NotificationPayload(
             TestIds.key(22L),
-            NotificationKind.TASK_BUDGET,
+            NotificationKind.JOB_WAIT_REMINDER,
             TestIds.id(7L),
             null,
-            new TaskBudget(3, 5));
+            new JobWaitReminder(
+                3, List.of(new JobWaitReminder.Item("job", JobKind.SHELL, 5, "Shell job"))));
     String budgetJson = CODEC.encode(budget);
     assertEquals(
         "{\"notificationId\":\"00000000-0000-0000-0000-000000000016\","
-            + "\"kind\":\"TASK_BUDGET\","
+            + "\"kind\":\"JOB_WAIT_REMINDER\","
             + "\"sourceThreadId\":\"7\","
-            + "\"used\":3,\"budget\":5}",
+            + "\"waitReminder\":{\"elapsedMinutes\":3,\"jobs\":[{\"id\":\"job\",\"kind\":\"SHELL\",\"elapsedMinutes\":5,\"title\":\"Shell job\"}]}}",
         budgetJson);
     assertEquals(budget, CODEC.decode(EntryType.NOTIFICATION, budgetJson));
   }
@@ -1334,8 +1336,9 @@ class HistoryEntryPayloadJsonCodecTest {
     String jobValue =
         "{\"jobId\":\"job\",\"source\":\"NATIVE\",\"kind\":\"SUBAGENT\",\"status\":\"COMPLETED\",\"title\":\"t\"}";
     String job = "\"job\":" + jobValue;
-    String budgetKind = "\"kind\":\"TASK_BUDGET\"";
-    String steps = "\"used\":3,\"budget\":5";
+    String budgetKind = "\"kind\":\"JOB_WAIT_REMINDER\"";
+    String reminder =
+        "\"waitReminder\":{\"elapsedMinutes\":3,\"jobs\":[{\"id\":\"job\",\"kind\":\"SHELL\",\"elapsedMinutes\":5}]}";
 
     for (String json :
         List.of(
@@ -1344,8 +1347,14 @@ class HistoryEntryPayloadJsonCodecTest {
             "{" + id21 + "," + kind + "," + job + "}", // 缺 sourceThreadId
             "{" + id21 + "," + kind + "," + id7 + "}", // JOB_RESULT 缺 job
             "{" + id21 + "," + kind + "," + id7 + "," + job + ",\"extra\":1}", // 未知字段
-            "{" + id21 + "," + budgetKind + "," + id7 + "}", // TASK_BUDGET 缺 used/budget
-            "{" + id21 + "," + budgetKind + "," + id7 + ",\"used\":3}", // TASK_BUDGET 缺 budget
+            "{" + id21 + "," + budgetKind + "," + id7 + "}", // JOB_WAIT_REMINDER 缺 waitReminder
+            "{"
+                + id21
+                + ","
+                + budgetKind
+                + ","
+                + id7
+                + ",\"waitReminder\":{\"elapsedMinutes\":3}}", // JOB_WAIT_REMINDER 缺 jobs
             "{"
                 + id21
                 + ","
@@ -1353,19 +1362,31 @@ class HistoryEntryPayloadJsonCodecTest {
                 + ","
                 + id7
                 + ","
-                + steps
+                + reminder
                 + ","
                 + job
-                + "}", // TASK_BUDGET 禁止 job
-            "{" + id21 + "," + kind + "," + id7 + "," + job + "," + steps
-                + "}", // JOB_RESULT 禁止 used/budget
+                + "}", // JOB_WAIT_REMINDER 禁止 job
+            "{" + id21 + "," + kind + "," + id7 + "," + job + "," + reminder
+                + "}", // JOB_RESULT 禁止 waitReminder
             "{" + id21 + ",\"kind\":\"BOGUS\"," + id7 + "," + job + "}", // kind 越界
             "{" + id21 + ",\"kind\":\"job_result\"," + id7 + "," + job + "}", // kind 大小写不放松
             "{\"notificationId\":\"not-a-uuid\"," + kind + "," + id7 + "," + job + "}",
             "{" + id21 + "," + kind + ",\"sourceThreadId\":\"not-a-uuid\"," + job + "}",
-            "{" + id21 + "," + budgetKind + "," + id7 + ",\"used\":\"3\",\"budget\":5}",
-            "{" + id21 + "," + budgetKind + "," + id7 + ",\"used\":3.5,\"budget\":5}",
-            "{" + id21 + "," + budgetKind + "," + id7 + ",\"used\":-1,\"budget\":5}")) {
+            "{" + id21 + "," + budgetKind + "," + id7 + ",\"waitReminder\":null}",
+            "{"
+                + id21
+                + ","
+                + budgetKind
+                + ","
+                + id7
+                + ",\"waitReminder\":{\"elapsedMinutes\":3,\"jobs\":[]}}",
+            "{"
+                + id21
+                + ","
+                + budgetKind
+                + ","
+                + id7
+                + ",\"waitReminder\":{\"elapsedMinutes\":-1,\"jobs\":[{\"id\":\"j\",\"kind\":\"SHELL\",\"elapsedMinutes\":0}]}}")) {
       assertThrows(
           IllegalArgumentException.class,
           () -> CODEC.decode(EntryType.NOTIFICATION, json),

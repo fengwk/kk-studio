@@ -39,9 +39,11 @@ class LocalLaunchPreparationTest {
     var history = mock(HistoryTempMaterializer.class);
     var cut = id(8);
     var user =
-        List.of(new LocalTurnPlan.Input(LocalTurnPlan.InputType.TEXT, null, "original user"));
+        List.of(new LocalTurnPlan.Input(LocalTurnPlan.InputType.TEXT, null, null, "original user"));
     var prior =
-        List.of(new LocalTurnPlan.Input(LocalTurnPlan.InputType.TEXT, null, "prior conversation"));
+        List.of(
+            new LocalTurnPlan.Input(
+                LocalTurnPlan.InputType.TEXT, null, null, "prior conversation"));
     when(inputs.materialize(execution, user))
         .thenReturn(new Prepared<>(new Input("original user", List.of()), List.of()));
     when(inputs.materialize(execution, prior))

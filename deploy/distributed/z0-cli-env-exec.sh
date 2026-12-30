@@ -7,8 +7,9 @@ run_id=$(node -e 'process.stdout.write(require("node:crypto").randomUUID())')
 dir=/workspace/.kk-studio-z0-env-exec-cp/$run_id
 src=$dir/source.bin
 dst=$dir/copy.bin
-env_a=33333333-3333-3333-3333-333333333333
-env_b=44444444-4444-4444-4444-444444444444
+# Execution commands already run in a deployment; use the seeded decimal environment IDs.
+env_a=32
+env_b=33
 payload=KK_STUDIO_Z0_CLI_COPY_PAYLOAD_alpha42_omega7
 
 mkdir -p "$dir"
@@ -16,8 +17,8 @@ printf '%s' "$payload" > "$src"
 source_output=$(cat "$src")
 test "$source_output" = "$payload"
 
-"$cli" env exec --env "$env_b" --workdir /workspace -- sh -c 'mkdir -p "$1" && printf once >> "$1/exec-marker"' -- "$dir"
-cp_json=$("$cli" env cp --from "$env_a" --to "$env_b" "$src" "$dst")
+"$cli" env exec "$env_b" --cwd /workspace -- sh -c 'mkdir -p "$1" && printf once >> "$1/exec-marker"' -- "$dir"
+cp_json=$("$cli" --json env cp --from "$env_a" --to "$env_b" --src "$src" --dst "$dst")
 cp_compact=$(printf '%s' "$cp_json" | node -e '
 let value = ""
 process.stdin.on("data", (chunk) => { value += chunk })
@@ -25,13 +26,15 @@ process.stdin.on("end", () => {
   const result = JSON.parse(value)
   if (Object.keys(result).sort().join(",") !== "operationId,status"
     || typeof result.operationId !== "string"
+    || !/^[1-9][0-9]{0,18}$/.test(result.operationId)
+    || BigInt(result.operationId) > 9223372036854775807n
     || result.status !== "COMPLETE") {
     process.exit(1)
   }
   process.stdout.write(JSON.stringify(result))
 })')
 
-target_bytes=$("$cli" env exec --env "$env_b" --workdir /workspace -- sh -c '
+target_bytes=$("$cli" env exec "$env_b" --cwd /workspace -- sh -c '
   test "$(cat "$1/exec-marker")" = once && base64 -w0 "$2"
 ' -- "$dir" "$dst")
 source_bytes=$(base64 -w0 "$src")

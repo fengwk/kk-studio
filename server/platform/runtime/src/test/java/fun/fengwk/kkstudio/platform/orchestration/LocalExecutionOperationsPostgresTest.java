@@ -31,6 +31,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 
 /** Real PG liveness and execution routing; the operation exposes its authorized context. */
 class LocalExecutionOperationsPostgresTest {
@@ -55,12 +56,12 @@ class LocalExecutionOperationsPostgresTest {
                 seed.threadId(),
                 run,
                 1,
-                nextId(),
+                UUID.randomUUID(),
                 ExecutionExitKind.LOCAL_EXECUTION,
                 null,
                 environment,
                 seed.start());
-            var projector = new LocalStepProjector(run, "claude");
+            var projector = new LocalStepProjector("claude");
             var checkpoint = LocalStepCheckpoint.initial();
             var actions = new ArrayList<LocalStepAction>();
             var frames = new ArrayList<String>();
@@ -78,6 +79,7 @@ class LocalExecutionOperationsPostgresTest {
               checkpoint = projection.checkpoint();
               actions.addAll(projection.actions());
             }
+            var data = HarnessJson.STRICT_DECIMAL.createObjectNode();
             new LocalHistoryWriter()
                 .write(
                     tx,
@@ -88,8 +90,8 @@ class LocalExecutionOperationsPostgresTest {
                       throw new AssertionError();
                     },
                     null,
-                    null);
-            var data = HarnessJson.STRICT_DECIMAL.createObjectNode();
+                    null,
+                    data);
             checkpoint.writeTo(data);
             privateStore(tx).journal(run, data.toString());
             setNativeSessionId(tx, run, "native");
@@ -181,7 +183,8 @@ class LocalExecutionOperationsPostgresTest {
             privateStore(tx).lock(run).orElseThrow();
             privateStore(tx).journal(run, "{}");
             var thread = tx.threads().find(seed.threadId()).orElseThrow();
-            var projector = new LocalStepProjector(run, "claude");
+            var projector = new LocalStepProjector("claude");
+            var data = HarnessJson.STRICT_DECIMAL.createObjectNode();
             new LocalHistoryWriter()
                 .write(
                     tx,
@@ -196,7 +199,8 @@ class LocalExecutionOperationsPostgresTest {
                       throw new AssertionError();
                     },
                     null,
-                    null);
+                    null,
+                    data);
             return null;
           });
       assertEquals(

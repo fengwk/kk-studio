@@ -70,6 +70,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobCancelReason;
+import fun.fengwk.kkstudio.harness.api.job.JobSource;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.SubagentTaskReceipt;
@@ -149,6 +150,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -196,8 +198,7 @@ import java.util.stream.Collectors;
 class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport {
 
   private Long unplacedSpaceId;
-
-  private static final int MAX_TURNS = 5;
+  private final Map<Long, Long> childCandidates = new ConcurrentHashMap<>();
 
   private static final int MAX_DEPTH = 3;
 
@@ -546,13 +547,12 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                 parentThreadId,
                 "delegated work",
                 "agent",
-                MAX_TURNS,
                 null,
                 "Agent execution",
-                null),
+                null,
+                childThreadId(invocationId)),
             headEntryId(parentThreadId),
             child.agentId(),
-            MAX_TURNS,
             MAX_DEPTH,
             MAX_CONCURRENT_CHILDREN,
             MAX_CONCURRENT_THREADS,
@@ -752,16 +752,15 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
             parentThreadId,
             "child work",
             "agent",
-            MAX_TURNS,
             null,
             "Agent execution",
-            null);
+            null,
+            childThreadId);
     SubagentTaskStart replayByJoinOnly =
         new SubagentTaskStart(
             sameInvocationNewRequest,
             expectedParentHead,
             request.agentId(),
-            MAX_TURNS,
             MAX_DEPTH,
             MAX_CONCURRENT_CHILDREN,
             MAX_CONCURRENT_THREADS,
@@ -1589,7 +1588,8 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
             new ToolCall(original.toolCallId(), original.toolName(), original.argumentsJson());
         var replayed =
             productionRunner.accept(
-                SubagentTaskRequest.parseArguments(HarnessJson.STRICT, jobId, parentId, call));
+                SubagentTaskRequest.parseArguments(
+                    HarnessJson.STRICT, jobId, parentId, call, job.childThreadId()));
         assertEquals(jobId, replayed.jobId());
         assertEquals(job.childThreadId(), replayed.threadId());
       }
@@ -1701,10 +1701,10 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                 parentId,
                 "added direction",
                 null,
-                null,
                 job.childThreadId(),
                 null,
-                "async-task-call");
+                "async-task-call",
+                null);
         var replay = productionRunner.accept(appendedRequest);
         assertTrue(replay.appended());
         assertEquals(jobId, replay.jobId());
@@ -1717,20 +1717,15 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                     parentId,
                     "bad role",
                     "another-role",
-                    null,
                     job.childThreadId(),
                     null,
-                    "bad"));
+                    "bad",
+                    null));
         assertTrue(replayedBadRole.appended());
         assertEquals(jobId, replayedBadRole.jobId());
-        SubagentTaskRequest badBudget =
-            new SubagentTaskRequest(
-                nextId(), parentId, "bad budget", null, 1, job.childThreadId(), null, "bad");
-        assertThrows(
-            SubagentTaskRejectedException.class, () -> runtime.appendSubagentTask(badBudget));
         SubagentTaskRequest notMine =
             new SubagentTaskRequest(
-                nextId(), nextId(), "not mine", null, null, job.childThreadId(), null, "bad");
+                nextId(), nextId(), "not mine", null, job.childThreadId(), null, "bad", null);
         assertThrows(
             SubagentTaskRejectedException.class, () -> runtime.appendSubagentTask(notMine));
         assertEquals(
@@ -2346,15 +2341,14 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
             parentThreadId,
             prompt,
             "agent",
-            MAX_TURNS,
             null,
             "Agent execution",
-            null);
+            null,
+            childThreadId(invocationId));
     return new SubagentTaskStart(
         request,
         expectedParentHeadEntryId,
         frozenAgent.agentId(),
-        MAX_TURNS,
         maxDepth,
         MAX_CONCURRENT_CHILDREN,
         MAX_CONCURRENT_THREADS,
@@ -2369,12 +2363,11 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
       Long expectedParentHeadEntryId) {
     SubagentTaskRequest request =
         new SubagentTaskRequest(
-            invocationId, parentThreadId, prompt, "agent", null, threadId, "Agent execution", null);
+            invocationId, parentThreadId, prompt, "agent", threadId, "Agent execution", null, null);
     return new SubagentTaskStart(
         request,
         expectedParentHeadEntryId,
         frozenAgent.agentId(),
-        MAX_TURNS,
         MAX_DEPTH,
         MAX_CONCURRENT_CHILDREN,
         MAX_CONCURRENT_THREADS,
@@ -2400,7 +2393,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
   }
 
   private Long childThreadId(Long invocationId) {
-    return requireJoin(store, invocationId).childThreadId();
+    return childCandidates.computeIfAbsent(invocationId, ignored -> nextId());
   }
 
   /**
@@ -2659,7 +2652,11 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
 
     var activeRoot = runtime.findActiveThreadTurn(rootThreadId).orElseThrow();
     runtime.cancelJob(
-        rootThreadId, childInvocation.toString(), activeRoot.actorId(), activeRoot.controlId());
+        rootThreadId,
+        JobSource.KK,
+        childInvocation.toString(),
+        activeRoot.actorId(),
+        activeRoot.controlId());
 
     assertEquals(ThreadExecutionControl.STOPPED, threadState(childThreadId).executionControl());
     assertEquals(ThreadExecutionControl.RUNNABLE, threadState(rootThreadId).executionControl());
@@ -2717,7 +2714,11 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
 
     var midActive = runtime.findActiveThreadTurn(midThreadId).orElseThrow();
     runtime.cancelJob(
-        midThreadId, leafInvocation.toString(), midActive.actorId(), midActive.controlId());
+        midThreadId,
+        JobSource.KK,
+        leafInvocation.toString(),
+        midActive.actorId(),
+        midActive.controlId());
 
     assertEquals(ThreadExecutionControl.STOPPED, threadState(leafThreadId).executionControl());
     assertEquals(ThreadExecutionControl.RUNNABLE, threadState(midThreadId).executionControl());

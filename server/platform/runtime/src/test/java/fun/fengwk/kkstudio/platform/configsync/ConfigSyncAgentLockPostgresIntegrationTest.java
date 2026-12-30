@@ -70,7 +70,7 @@ class ConfigSyncAgentLockPostgresIntegrationTest extends PostgresSpringTestSuppo
     jdbc.update(
         "insert into studio_user (id, username, password_hash, role) values (?, ?, 'test', 'USER')",
         owner,
-        "configsync-lock-" + owner.toString().substring(0, 8));
+        "configsync-lock-" + owner);
 
     ProviderCreateDTO provider = new ProviderCreateDTO();
     provider.setName(PROVIDER);

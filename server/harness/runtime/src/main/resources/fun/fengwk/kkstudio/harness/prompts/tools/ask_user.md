@@ -1,1 +1,1 @@
-Present a questionnaire and wait for the user's submission in the conversation UI. The result contains answers in question order or an explicit decline with no answers. A regular chat message is not a questionnaire submission.
+Present a questionnaire and wait for the user's submission: answers in question order or an explicit decline. A regular chat message is not a questionnaire submission.

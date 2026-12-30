@@ -107,14 +107,21 @@ func TestCompiledEnvExecAndCopyPreserveUnavailable(t *testing.T) {
 		localID  int64 = 333
 		targetID       = "444"
 	)
-	target := json.RawMessage(`{"target":{"environmentId":"` + targetID + `","daemonInstanceId":"daemon-instance","publicKey":"peer-key","p2p":{"stunUrls":["stun:example.invalid"],"daemonUdpPort":3478}}}`)
-	copyRuntime := &unavailableCopyRuntime{target: json.RawMessage(`{"write":{"environmentId":"` + targetID + `","daemonInstanceId":"daemon-instance","publicKey":"peer-key","p2p":{"stunUrls":["stun:example.invalid"],"daemonUdpPort":3478}}}`)}
+	target := json.RawMessage(`{"operationId":"9007199254740995","target":{"environmentId":"` + targetID + `","daemonInstanceId":"daemon-instance","publicKey":"peer-key","p2p":{"stunUrls":["stun:example.invalid"],"daemonUdpPort":3478}}}`)
+	copyRuntime := &unavailableCopyRuntime{target: json.RawMessage(`{"operationId":"9007199254740996","write":{"environmentId":"` + targetID + `","daemonInstanceId":"daemon-instance","publicKey":"peer-key","p2p":{"stunUrls":["stun:example.invalid"],"daemonUdpPort":3478}}}`)}
 	copyHandler := withDaemonCopy(func(context.Context, executionipc.Identity, executionipc.Request) (json.RawMessage, error) {
 		return nil, errors.New("unexpected non-copy execution request")
 	}, copyRuntime, localID)
-	var execCalls atomic.Int32
+	var execCalls, nonStarts atomic.Int32
 	execHandler := execDaemon{
-		forward: func(context.Context, executionipc.Identity, executionipc.Request) (json.RawMessage, error) {
+		forward: func(_ context.Context, _ executionipc.Identity, req executionipc.Request) (json.RawMessage, error) {
+			if len(req.Args) == 2 && req.Args[0] == "not-started" && req.Args[1] == "9007199254740995" {
+				nonStarts.Add(1)
+				return json.RawMessage(`{"confirmed":true}`), nil
+			}
+			if len(req.Args) != 4 || req.Args[0] != "start" || req.Args[2] != targetID {
+				t.Errorf("unexpected exec control call: %v", req.Args)
+			}
 			execCalls.Add(1)
 			return target, nil
 		},
@@ -157,7 +164,10 @@ func TestCompiledEnvExecAndCopyPreserveUnavailable(t *testing.T) {
 	if got := execCalls.Load(); got != 1 {
 		t.Fatalf("exec target requests = %d, want one", got)
 	}
-	if len(copyRuntime.requests) != 2 || copyRuntime.requests[0].Args[0] != "start" || copyRuntime.requests[1].Args[0] != "not-started" {
+	if got := nonStarts.Load(); got != 1 {
+		t.Fatalf("exec not-started evidence count = %d, want one", got)
+	}
+	if len(copyRuntime.requests) != 2 || copyRuntime.requests[0].Args[0] != "start" || len(copyRuntime.requests[1].Args) != 2 || copyRuntime.requests[1].Args[0] != "not-started" || copyRuntime.requests[1].Args[1] != "9007199254740996" {
 		t.Fatalf("copy execution requests = %#v; want start then not-started evidence", copyRuntime.requests)
 	}
 }

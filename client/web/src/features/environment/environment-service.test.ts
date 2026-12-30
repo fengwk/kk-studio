@@ -43,7 +43,7 @@ describe('environmentService', () => {
     apiRequest.mockResolvedValue(testEnvironment({ version: '9' }))
     const daemonConfig = testDaemonConfig()
     expect(
-      await service.updateEnvironment('env/a', {
+      await service.updateEnvironment('9007199254740993', {
         expectedVersion: '8',
         note: 'new note',
         relayOnly: false,
@@ -51,7 +51,7 @@ describe('environmentService', () => {
       }),
     ).toEqual(testEnvironment({ version: '9' }))
     expect(apiRequest).toHaveBeenCalledWith('PUT /api/platform/environments/{environmentId}', {
-      path: { environmentId: 'env/a' },
+      path: { environmentId: '9007199254740993' },
       body: { expectedVersion: '8', note: 'new note', relayOnly: false, daemonConfig },
     })
   })
@@ -67,9 +67,9 @@ describe('environmentService', () => {
   /** 测试意图：验证单个 Environment 详情以路径参数定位。 */
   it('gets a single environment by its identifier', async () => {
     apiRequest.mockResolvedValue(testEnvironment())
-    await service.getEnvironment('env-1')
+    await service.getEnvironment('30')
     expect(apiRequest).toHaveBeenCalledWith('GET /api/platform/environments/{environmentId}', {
-      path: { environmentId: 'env-1' },
+      path: { environmentId: '30' },
     })
   })
 
@@ -77,10 +77,10 @@ describe('environmentService', () => {
   it('issues a one-time bind code', async () => {
     const issued = { code: 'bind-code', expiresAt: 1_791_191_100_000 }
     apiRequest.mockResolvedValue(issued)
-    const result = await service.createBindCode('env/a', '8')
+    const result = await service.createBindCode('9007199254740993', '8')
     expect(apiRequest).toHaveBeenCalledWith(
       'POST /api/platform/environments/{environmentId}/bind-codes',
-      { path: { environmentId: 'env/a' }, body: { expectedVersion: '8' } },
+      { path: { environmentId: '9007199254740993' }, body: { expectedVersion: '8' } },
     )
     expect(result).toEqual(issued)
   })
@@ -88,9 +88,9 @@ describe('environmentService', () => {
   /** 测试意图：删除 Environment 用 query 传递 expectedVersion。 */
   it('deletes an environment with the expected version', async () => {
     apiRequest.mockResolvedValue(undefined)
-    await service.deleteEnvironment('env-1', '3')
+    await service.deleteEnvironment('30', '3')
     expect(apiRequest).toHaveBeenCalledWith('DELETE /api/platform/environments/{environmentId}', {
-      path: { environmentId: 'env-1' },
+      path: { environmentId: '30' },
       query: { expectedVersion: '3' },
     })
   })
@@ -106,10 +106,10 @@ describe('environmentService', () => {
       },
     ]
     apiRequest.mockResolvedValue(events)
-    const result = await service.listEnvironmentEvents('env/special:1')
+    const result = await service.listEnvironmentEvents('9223372036854775807')
     expect(apiRequest).toHaveBeenCalledWith(
       'GET /api/platform/environments/{environmentId}/events',
-      { path: { environmentId: 'env/special:1' } },
+      { path: { environmentId: '9223372036854775807' } },
     )
     expect(result).toEqual(events)
   })
@@ -131,12 +131,18 @@ describe('environmentService', () => {
       },
     })
     apiRequest.mockResolvedValue(runtime)
-    const result = await service.getEnvironmentRuntime('env/a')
+    const result = await service.getEnvironmentRuntime('9007199254740993')
     expect(apiRequest).toHaveBeenCalledWith(
       'GET /api/platform/environments/{environmentId}/runtime',
-      { path: { environmentId: 'env/a' } },
+      { path: { environmentId: '9007199254740993' } },
     )
     expect(result).toEqual(runtime)
+  })
+
+  it('rejects selectors and noncanonical environment IDs before sending', () => {
+    for (const id of ['01', '0', '9223372036854775808', 'abc00000-0000-4000-8000-000000000001.30']) {
+      expect(() => service.startEnvironmentUpdate(id)).toThrow('Invalid environmentId')
+    }
   })
 
   it('starts a managed daemon update and returns command status with the snapshot', async () => {
@@ -145,10 +151,10 @@ describe('environmentService', () => {
       runtimeStatus: testRuntimeStatus({ revision: '8', daemonVersion: '1.2.3' }),
     }
     apiRequest.mockResolvedValue(started)
-    const result = await service.startEnvironmentUpdate('env/a')
+    const result = await service.startEnvironmentUpdate('9007199254740993')
     expect(apiRequest).toHaveBeenCalledWith(
       'POST /api/platform/environments/{environmentId}/update-daemon',
-      { path: { environmentId: 'env/a' } },
+      { path: { environmentId: '9007199254740993' } },
     )
     expect(result).toEqual(started)
   })

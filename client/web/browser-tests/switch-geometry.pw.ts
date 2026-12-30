@@ -6,19 +6,18 @@ import {
 } from '@/test-support/environment-test-fixtures'
 
 const serverConfig = testDaemonConfig({
-  lsp: {
-    servers: {
-      jdtls: {
-        command: ['jdtls'],
-        extensions: ['.java'],
-        enabled: false,
-        env: {},
-      },
+  mcpServers: {
+    search: {
+      type: 'http',
+      url: 'https://mcp.example.com/mcp',
+      enabled: false,
+      includeTools: [],
+      excludeTools: [],
     },
   },
 })
 const environment = testEnvironment({
-  id: 'env-switch-geometry',
+  id: '256',
   name: 'switch-geometry',
   status: 'OFFLINE',
   daemonConfig: serverConfig,
@@ -39,7 +38,7 @@ test('environment server switch keeps aligned desktop and touch geometry', async
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.goto('/browser-tests/environment-install-harness.html?locale=en-US')
   await page.getByRole('button', { name: 'Edit configuration switch-geometry', exact: true }).click()
-  const toggle = page.getByRole('dialog').getByRole('switch', { name: 'Enable jdtls', exact: true })
+  const toggle = page.getByRole('dialog').getByRole('switch', { name: 'Enable search', exact: true })
 
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 })

@@ -76,7 +76,7 @@ class FileGrantsTest {
   @Test
   void routesIssueToRemoteOwnerWithoutStoringCallerNodeMetadata() throws Exception {
     Long user = nextId();
-    Long loginSession = nextId();
+    UUID loginSession = UUID.randomUUID();
     UUID holder = UUID.randomUUID();
     Long space = nextId();
     Long environment = nextId();
@@ -160,7 +160,7 @@ class FileGrantsTest {
   @Test
   void rechecksFileAuthorizationOnChatSpaceAndArchiveHints() {
     Long user = nextId();
-    Long loginSession = nextId();
+    UUID loginSession = UUID.randomUUID();
     UUID holder = UUID.randomUUID();
     Long space = nextId();
     Long environment = nextId();
@@ -315,7 +315,7 @@ class FileGrantsTest {
   @Test
   void issuesAcknowledgedReadGrantForTheAuthorizedReceiptAndOperation() throws Exception {
     Long user = nextId();
-    Long loginSession = nextId();
+    UUID loginSession = UUID.randomUUID();
     UUID holder = UUID.randomUUID();
     Long space = nextId();
     Long environment = nextId();
@@ -436,7 +436,7 @@ class FileGrantsTest {
   private record Files(
       FileGrants grants,
       BrowserSource source,
-      Long login,
+      UUID login,
       Long space,
       Daemon target,
       FileGrants.Request upload,
@@ -465,7 +465,7 @@ class FileGrantsTest {
 
   private Files files(ScheduledExecutorService worker, Queue<Runnable> pending) {
     Long user = nextId();
-    Long login = nextId();
+    UUID login = UUID.randomUUID();
     Long space = nextId();
     Long environment = nextId();
     var source = new BrowserSource(user, UUID.randomUUID());
@@ -483,13 +483,7 @@ class FileGrantsTest {
     var authorization = mock(TempRelayAuthorization.class);
     var upload =
         new FileGrants.Request(
-            environment,
-            UUID.randomUUID(),
-            "/work",
-            UUID.randomUUID(),
-            UUID.randomUUID(),
-            null,
-            null);
+            environment, UUID.randomUUID(), "/work", nextId(), nextId(), null, null);
     var read = new FileGrants.Request(null, UUID.randomUUID(), null, null, null, null, nextId());
     var grant = mock(TempRelayAuthorization.UploadGrant.class);
     when(grant.cwd()).thenReturn(upload.cwd());
@@ -1066,7 +1060,7 @@ class FileGrantsTest {
   @Test
   void postAckLoginVerificationDbFailureRevokesInstalledGrantAndDoesNotDeliver() {
     Long user = nextId();
-    Long login = nextId();
+    UUID login = UUID.randomUUID();
     Long space = nextId();
     Long environment = nextId();
     var source = new BrowserSource(user, UUID.randomUUID());
@@ -1205,7 +1199,7 @@ class FileGrantsTest {
         Executors.newSingleThreadScheduledExecutor(
             task -> Thread.ofPlatform().daemon().name("file-grants-test-worker").unstarted(task));
     Long user = nextId();
-    Long login = nextId();
+    UUID login = UUID.randomUUID();
     Long space = nextId();
     Long environment = nextId();
     var source = new BrowserSource(user, UUID.randomUUID());

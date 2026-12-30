@@ -30,6 +30,7 @@ import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import java.lang.annotation.Annotation;
 import java.util.Arrays;
 import java.util.List;
+import java.util.UUID;
 
 class ChatSpaceWorkspaceControllerTest {
   private final ChatSpaceWorkspaces service = mock(ChatSpaceWorkspaces.class);
@@ -37,21 +38,22 @@ class ChatSpaceWorkspaceControllerTest {
   private final StudioPrincipal actor =
       new StudioPrincipal(ChatSpaceTestIds.nextId(), StudioRole.USER);
   private final Long space = ChatSpaceTestIds.nextId();
+  private final UUID token = UUID.randomUUID();
   private final Long thread = ChatSpaceTestIds.nextId();
   private final ChatSpaceThreadWorkspaceDTO status =
       new ChatSpaceThreadWorkspaceDTO(WorkspaceMode.MANAGED, "/m", "sha", null, false);
 
   @Test
-  void rebuildRequiresStrictConfirmTrueBody() throws Exception {
-    when(service.rebuild(actor.userId(), space, thread)).thenReturn(status);
+  void rebuildRequiresCanonicalConfirmationToken() throws Exception {
+    when(service.rebuild(actor.userId(), space, thread, token)).thenReturn(status);
     ObjectMapper json = new ObjectMapper();
 
-    // Missing body, JSON null, empty object and confirm:false must all be rejected.
+    // Missing body, JSON null, empty object and invalid confirmation must all be rejected.
     List<ChatSpaceWorkspaceRebuildDTO> rejectedBodies =
         Arrays.asList(
             json.readValue("null", ChatSpaceWorkspaceRebuildDTO.class),
             json.readValue("{}", ChatSpaceWorkspaceRebuildDTO.class),
-            json.readValue("{\"confirm\":false}", ChatSpaceWorkspaceRebuildDTO.class));
+            json.readValue("{\"confirmation\":\"invalid\"}", ChatSpaceWorkspaceRebuildDTO.class));
     assertEquals(3, rejectedBodies.size());
     for (ChatSpaceWorkspaceRebuildDTO body : rejectedBodies) {
       DomainException failure =
@@ -64,10 +66,10 @@ class ChatSpaceWorkspaceControllerTest {
     verifyNoInteractions(service);
 
     ChatSpaceWorkspaceRebuildDTO parsed =
-        json.readValue("{\"confirm\":true}", ChatSpaceWorkspaceRebuildDTO.class);
-    assertEquals(Boolean.TRUE, parsed.confirm());
+        json.readValue("{\"confirmation\":\"" + token + "\"}", ChatSpaceWorkspaceRebuildDTO.class);
+    assertEquals(token.toString(), parsed.confirmation());
     assertEquals(status, controller.rebuild(actor, space, thread, parsed));
-    verify(service, times(1)).rebuild(actor.userId(), space, thread);
+    verify(service, times(1)).rebuild(actor.userId(), space, thread, token);
   }
 
   @Test
@@ -79,14 +81,15 @@ class ChatSpaceWorkspaceControllerTest {
     when(service.workspace(actor.userId(), space, thread)).thenReturn(status);
     when(service.checkpoint(actor.userId(), space, thread, entry))
         .thenReturn(new ChatSpaceWorkspaceCheckpointDTO("sha", null));
-    when(service.rebuild(actor.userId(), space, thread)).thenReturn(status);
+    when(service.rebuild(actor.userId(), space, thread, token)).thenReturn(status);
 
     assertEquals(true, controller.capability(actor, space, env).available());
     assertEquals(status, controller.workspace(actor, space, thread));
     assertEquals("sha", controller.checkpoint(actor, space, thread, entry).commit());
     assertEquals(
         status,
-        controller.rebuild(actor, space, thread, new ChatSpaceWorkspaceRebuildDTO(Boolean.TRUE)));
+        controller.rebuild(
+            actor, space, thread, new ChatSpaceWorkspaceRebuildDTO(token.toString())));
 
     assertEquals(
         List.of(
@@ -95,7 +98,9 @@ class ChatSpaceWorkspaceControllerTest {
             "/api/chat-spaces/{spaceId}/threads/{threadId}/workspace/checkpoints/{turnEndEntryId}"),
         mappingPaths(GetMapping.class));
     assertEquals(
-        List.of("/api/chat-spaces/{spaceId}/threads/{threadId}/workspace/rebuild"),
+        List.of(
+            "/api/chat-spaces/{spaceId}/threads/{threadId}/workspace/rebuild",
+            "/api/chat-spaces/{spaceId}/threads/{threadId}/workspace/rebuild-confirmation"),
         mappingPaths(PostMapping.class));
     assertNull(ChatSpaceWorkspaceController.class.getAnnotation(RequestMapping.class));
   }

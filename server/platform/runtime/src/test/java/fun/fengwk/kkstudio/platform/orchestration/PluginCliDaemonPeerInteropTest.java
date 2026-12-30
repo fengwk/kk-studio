@@ -79,6 +79,7 @@ import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadReadyDTO;
 import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadReserveRequestDTO;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
+import fun.fengwk.kkstudio.platform.storage.service.StorageFileGrants;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
 
@@ -114,14 +115,14 @@ import java.util.regex.Pattern;
 /** Runs the real Go daemon execution peer and compiled kk-cli against Java plugin operations. */
 @EnabledOnOs({OS.LINUX, OS.MAC})
 class PluginCliDaemonPeerInteropTest {
-  private static final EnvironmentId ENVIRONMENT =
-      EnvironmentId.parse("11111111-1111-4111-8111-111111111111");
+  private static final EnvironmentId ENVIRONMENT = EnvironmentId.parse("9007199254740993");
+  private static final UUID DEPLOYMENT = UUID.fromString("123e4567-e89b-42d3-a456-426614174000");
   private static final UUID FILE_TOKEN = UUID.randomUUID();
   private static final UUID INSTANCE = UUID.fromString("33333333-3333-4333-8333-333333333333");
   private static final Long ACTOR = 468L;
   private static final Long OTHER_ACTOR = 585L;
   private static final Long EXECUTION_ID = 702L;
-  private static final Long TURN_ID = 819L;
+  private static final Long CONTROL_ID = 819L;
   private static final String REGISTRATION_TOKEN = "interop-registration-token";
 
   @TempDir Path workdir;
@@ -169,7 +170,7 @@ class PluginCliDaemonPeerInteropTest {
     when(environments.getById(ENVIRONMENT.value())).thenReturn(new Environment());
     var admittedExecution =
         new ExecutionLookup.Execution(
-            TURN_ID,
+            CONTROL_ID,
             ACTOR,
             sessionId,
             sessionId,
@@ -191,13 +192,14 @@ class PluginCliDaemonPeerInteropTest {
     var uploads = mock(StorageUploadService.class);
     var blobs = mock(StorageBlobManager.class);
     var refs = mock(SessionBlobRefManager.class);
+    var grants = mock(StorageFileGrants.class);
     var storage =
         new PluginExecutionStorage(
             uploads,
             blobs,
             new GlobalStorageToolResultHistoryMaterializer(
-                uploads, blobs, refs, mock(HarnessPlacementQuery.class), () -> 1 << 20),
-            refs);
+                uploads, blobs, refs, mock(HarnessPlacementQuery.class), () -> 1 << 20, grants),
+            grants);
     when(uploads.reserveStaged(any()))
         .thenAnswer(
             call -> {
@@ -234,7 +236,7 @@ class PluginCliDaemonPeerInteropTest {
             });
     when(blobs.getBlob(blobId)).thenReturn(blob(blobId, uploadContent, uploadDigest));
     var outputId = nextId();
-    when(refs.contains(sessionId, outputId)).thenReturn(true);
+    when(grants.resolve(FILE_TOKEN)).thenReturn(Optional.of(outputId));
     when(blobs.getBlob(outputId)).thenReturn(blob(outputId, downloadContent, downloadDigest));
     when(blobs.presignOriginalUrl(outputId))
         .thenReturn(StoragePresignedUrlDTO.builder().url(storageUrl + "/download").build());
@@ -255,7 +257,7 @@ class PluginCliDaemonPeerInteropTest {
     var pluginCall = new PluginCallOperation(catalog, pluginRegistry, json, storage);
     ExecutionCallHandler calls =
         new ExecutionOperations(
-            ignored -> Optional.of(admittedExecution),
+            id -> EXECUTION_ID.equals(id) ? Optional.of(admittedExecution) : Optional.empty(),
             List.of(
                 new PluginListOperation(catalog, pluginRegistry, environments, null, json),
                 pluginCall));
@@ -320,7 +322,8 @@ class PluginCliDaemonPeerInteropTest {
                   new EnvironmentCapabilityCall(EXECUTION_ID.toString(), arguments),
                   Duration.ofSeconds(30),
                   null,
-                  new EnvironmentCapabilityExecutionRequest.Execution(EXECUTION_ID, TURN_ID, cwd),
+                  new EnvironmentCapabilityExecutionRequest.Execution(
+                      EXECUTION_ID, CONTROL_ID, cwd),
                   null);
           // This framed-control fixture has no Mux capabilities stream; apply its selection
           // explicitly before invoking a capability.
@@ -356,9 +359,11 @@ class PluginCliDaemonPeerInteropTest {
               Pattern.compile("(/[^\\s\\\"']*plugin-download[^\\s\\\"']*)").matcher(output);
           assertTrue(tempPath.find(), output);
           Path downloaded = Path.of(tempPath.group(1));
-          assertTrue(
-              downloaded.startsWith(
-                  Path.of(cwd, ".kk-studio", "temp", ENVIRONMENT.value().toString())));
+          Path root =
+              Path.of(cwd, ".kk-studio", "temp", DEPLOYMENT.toString(), ENVIRONMENT.toString());
+          assertEquals(root, downloaded.normalize().getParent().getParent());
+          String entry = downloaded.getParent().getFileName().toString();
+          assertEquals(entry, UUID.fromString(entry).toString());
           assertArrayEquals(downloadContent, Files.readAllBytes(downloaded));
           var request = ArgumentCaptor.forClass(PluginTool.Request.class);
           verify(ownedTool).execute(request.capture());
@@ -372,7 +377,7 @@ class PluginCliDaemonPeerInteropTest {
           verify(uploads).complete(uploadId);
           verify(uploads).complete(failingUploadId);
           verify(uploads).delete(failingUploadId);
-          verify(refs).contains(sessionId, outputId);
+          verify(grants).resolve(FILE_TOKEN);
           assertEquals(sessionId, request.getValue().sessionId());
           assertTrue(request.getValue().operationId().length() > 0);
           verify(hiddenTool, never()).execute(any());

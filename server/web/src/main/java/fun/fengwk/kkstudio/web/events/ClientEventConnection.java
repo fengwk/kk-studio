@@ -358,6 +358,16 @@ final class ClientEventConnection {
     }
   }
 
+  /** Release an ended stream even if its reader or writer is waiting on other work. */
+  void disconnect() {
+    try {
+      close();
+    } finally {
+      // A terminal application error, if queued, is written before FIN by the sender.
+      sender.finish();
+    }
+  }
+
   /** 应用 shutdown：停止该流的事件投递，再由宿主关闭承载。 */
   void shutdown() {
     fail(EventFrameCodec.SEND_FAILED, "event channel is shutting down", StatusCode.SERVICE_RESTART);

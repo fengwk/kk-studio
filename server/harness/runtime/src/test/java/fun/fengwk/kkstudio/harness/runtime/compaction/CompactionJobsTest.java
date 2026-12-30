@@ -35,8 +35,6 @@ class CompactionJobsTest {
             child,
             1L,
             null,
-            0L,
-            null,
             null,
             null,
             Instant.EPOCH,

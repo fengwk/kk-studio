@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
 
 import org.junit.jupiter.api.Test;
 
@@ -62,7 +63,7 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 class ToolExecutionGatewayRemoteDeadlineTest {
 
-  private static final EnvironmentId ENV = EnvironmentId.of(903L);
+  private static final EnvironmentId ENV = EnvironmentId.of(103L);
   private static final Duration CAPABILITY_TIMEOUT = Duration.ofMillis(60);
   private static final EnvironmentCapabilityDescriptor CAPABILITY =
       new EnvironmentCapabilityDescriptor(

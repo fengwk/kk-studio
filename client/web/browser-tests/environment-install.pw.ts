@@ -133,7 +133,7 @@ test('LAN HTTP issues and copies one install command, shows live connection stat
     const { pathname, search } = new URL(route.request().url())
     await route.fulfill({ response: await route.fetch({ url: new URL(pathname + search, baseURL).href }) })
   })
-  const card = testEnvironment({ id: 'env-new', name: 'fresh-box', status: 'OFFLINE', lastSeenAt: null })
+  const card = testEnvironment({ id: '31', name: 'fresh-box', status: 'OFFLINE', lastSeenAt: null })
   let connected = false
   const bindCodeCalls: string[] = []
   await page.route(`${origin}/api/platform/environments**`, async route => {
@@ -180,7 +180,7 @@ test('LAN HTTP issues and copies one install command, shows live connection stat
   await expect(commandBlock).toBeVisible()
   await expect(commandBlock).toHaveAttribute('readonly', '')
   const studioHost = 'http://localhost:8080'
-  const command = `(set -o pipefail; curl -fsSL $'${studioHost}/api/platform/environments/env-new/install-script?os=linux' | KK_STUDIO_BIND_CODE=$'browser-install-code' bash)`
+  const command = `(set -o pipefail; curl -fsSL $'${studioHost}/api/platform/environments/31/install-script?os=linux' | KK_STUDIO_BIND_CODE=$'browser-install-code' bash -s -- --env $'abc00000-0000-4000-8000-000000000001.31')`
   await expect(commandBlock).toHaveValue(command)
   await expect(page.locator('html')).toHaveAttribute('data-copied-command', command)
   await expect(page.locator('.ui-toast[role="status"]')).toContainText('30 minutes')
@@ -206,7 +206,7 @@ test('LAN HTTP issues and copies one install command, shows live connection stat
   await uninstall.getByRole('button', { name: 'Copy uninstall command for Studio host', exact: true }).click()
   await expect(page.locator('.ui-toast[role="status"]')).toContainText('Uninstall command copied.')
   await expect(page.locator('html')).toHaveAttribute('data-copied-command',
-    `(set -o pipefail; curl -fsSL $'${studioHost}/api/platform/environments/env-new/uninstall-script?os=linux' | bash)`)
+    `(set -o pipefail; curl -fsSL $'${studioHost}/api/platform/environments/31/uninstall-script?os=linux' | bash -s -- --env $'abc00000-0000-4000-8000-000000000001.31')`)
   await expectNoHorizontalOverflow(page, 390)
 })
 
@@ -216,7 +216,7 @@ async function api(
   daemonConfig = savedConfig,
 ) {
   let card: EnvironmentDTO = testEnvironment({
-    id: 'env-1',
+    id: '30',
     name: 'host-one',
     note: 'saved note',
     version: '7',
@@ -274,7 +274,7 @@ async function api(
       createBodies.push(body)
       expect(Object.keys(body).sort()).toEqual(['daemonConfig', 'name', 'note'])
       card = testEnvironment({
-        id: 'env-new',
+        id: '31',
         name: body.name,
         note: body.note,
         daemonConfig: body.daemonConfig,
@@ -286,10 +286,10 @@ async function api(
     if (method === 'GET' && path === '/api/platform/environments') {
       return route.fulfill({ json: [card] })
     }
-    if (method === 'GET' && path === '/api/platform/environments/env-1') {
+    if (method === 'GET' && path === '/api/platform/environments/30') {
       return route.fulfill({ json: card })
     }
-    if (method === 'GET' && path === '/api/platform/environments/env-new') {
+    if (method === 'GET' && path === '/api/platform/environments/31') {
       return route.fulfill({ json: card })
     }
     return route.fulfill({ status: 404, json: { code: 'not_found' } })
@@ -478,15 +478,15 @@ for (const width of [1440, 390, 320]) {
     const pageOrigin = new URL(page.url()).origin
     const installUrl = `${pageOrigin}${url(
       'GET /api/platform/environments/{environmentId}/install-script',
-      { path: { environmentId: 'env-1' }, query: { os: 'macos' } },
+      { path: { environmentId: '30' }, query: { os: 'macos' } },
     )}`
-    expect(command).toBe(`(set -o pipefail; curl -fsSL $'${installUrl}' | KK_STUDIO_BIND_CODE=$'browser-install-code' bash)`)
+    expect(command).toBe(`(set -o pipefail; curl -fsSL $'${installUrl}' | KK_STUDIO_BIND_CODE=$'browser-install-code' bash -s -- --env $'abc00000-0000-4000-8000-000000000001.30')`)
     expect(command).not.toContain(token)
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(command)
     await expectCommandWrap(commandBlock)
     await expectNoHorizontalOverflow(page, width)
     expect(mock.calls.slice(beforeInstall).filter(call => !call.endsWith('/events'))).toEqual([
-      'POST /api/platform/environments/env-1/bind-codes',
+      'POST /api/platform/environments/30/bind-codes',
     ])
     await page.screenshot({ path: testInfo.outputPath(`install-${width}.png`) })
     expect(await page.locator('body').innerText()).not.toContain(token)
@@ -504,7 +504,7 @@ for (const width of [1440, 390, 320]) {
     const uninstallCommand = await page.evaluate(() => navigator.clipboard.readText())
     const uninstallUrl = `${pageOrigin}${url(
       'GET /api/platform/environments/{environmentId}/uninstall-script',
-      { path: { environmentId: 'env-1' }, query: { os: 'windows' } },
+      { path: { environmentId: '30' }, query: { os: 'windows' } },
     )}`
     expect(uninstallCommand).toContain(uninstallUrl)
     expect(uninstallCommand).not.toContain(token)
@@ -549,7 +549,7 @@ for (const width of [1280, 390]) {
     await install.getByRole('button', { name: '复制安装命令' }).click()
     await expect(page.locator('.ui-toast[role="status"]')).toContainText('安装命令已复制')
     expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(
-      '/api/platform/environments/env-new/install-script?os=linux',
+      '/api/platform/environments/31/install-script?os=linux',
     )
     expect(await page.locator('body').innerText()).not.toContain(token)
     expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain(token)
@@ -596,7 +596,7 @@ test('a failed automatic copy leaves the Windows command available for keyboard 
   await expectNoHorizontalOverflow(page, 320)
   const command = await commandBlock.inputValue()
   expect(command).toContain("$env:KK_STUDIO_BIND_CODE='browser-install-code'")
-  expect(command).toContain('/api/platform/environments/env-1/install-script?os=windows')
+  expect(command).toContain('/api/platform/environments/30/install-script?os=windows')
   await page.screenshot({ path: testInfo.outputPath('install-windows-copy-fallback-320.png') })
   await os.focus()
   await page.keyboard.press('Tab')
@@ -605,14 +605,14 @@ test('a failed automatic copy leaves the Windows command available for keyboard 
   await expect(commandGroup.getByRole('button', { name: 'Copy command' })).toBeFocused()
   await page.keyboard.press('Enter')
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(command)
-  expect(mock.calls.filter(call => call === 'POST /api/platform/environments/env-1/bind-codes')).toHaveLength(1)
+  expect(mock.calls.filter(call => call === 'POST /api/platform/environments/30/bind-codes')).toHaveLength(1)
 })
 
 test('shows known capability gaps, treats empty manifests as unknown, and offers the confirmed upgrade', async ({
   page,
 }, testInfo) => {
   const known = testEnvironment({
-    id: 'env-capability',
+    id: '100',
     name: 'capability-box',
     status: 'READY',
     capabilities: [
@@ -623,7 +623,7 @@ test('shows known capability gaps, treats empty manifests as unknown, and offers
     ],
   })
   const unknown = testEnvironment({
-    id: 'env-unknown',
+    id: '101',
     name: 'unknown-box',
     status: 'READY',
     capabilities: [],
@@ -634,8 +634,8 @@ test('shows known capability gaps, treats empty manifests as unknown, and offers
     if (pathname.endsWith('/runtime')) return route.fulfill({ json: testRuntimeStatus() })
     if (pathname.endsWith('/installed-skills')) return route.fulfill({ json: [] })
     if (pathname.endsWith('/local-runtimes')) return route.fulfill({ json: [] })
-    if (pathname.endsWith('/env-capability')) return route.fulfill({ json: known })
-    if (pathname.endsWith('/env-unknown')) return route.fulfill({ json: unknown })
+    if (pathname.endsWith('/100')) return route.fulfill({ json: known })
+    if (pathname.endsWith('/101')) return route.fulfill({ json: unknown })
     return route.fulfill({ json: [known, unknown] })
   })
 
@@ -704,7 +704,7 @@ test('shows event history and config details directly in management', async ({
     { occurredAt: Date.parse('2026-07-20T00:01:00.000Z'), level: 'INFO', type: 'READY', message: 'environment ready' },
   ]
   const card = testEnvironment({
-    id: 'env-1',
+    id: '30',
     name: 'recovered-box',
     version: '3',
     status: 'READY',
@@ -728,7 +728,7 @@ test('shows event history and config details directly in management', async ({
     if (path.endsWith('/runtime')) return route.fulfill({ json: runtime })
     if (path.endsWith('/installed-skills')) return route.fulfill({ json: [] })
     if (path.endsWith('/local-runtimes')) return route.fulfill({ json: [] })
-    if (path.endsWith('/env-1')) return route.fulfill({ json: card })
+    if (path.endsWith('/30')) return route.fulfill({ json: card })
     return route.fulfill({ json: [card] })
   })
 
@@ -809,13 +809,13 @@ test('shows event history and config details directly in management', async ({
 test('guides online environment deletion to uninstall first and deletes offline environments directly', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 })
   const onlineCard = testEnvironment({
-    id: 'env-online',
+    id: '102',
     name: 'online-box',
     version: '3',
     status: 'READY',
   })
   const offlineCard = testEnvironment({
-    id: 'env-danger',
+    id: '103',
     name: 'danger-box',
     version: '4',
     status: 'OFFLINE',
@@ -834,8 +834,8 @@ test('guides online environment deletion to uninstall first and deletes offline 
     }
     if (path.endsWith('/runtime')) return route.fulfill({ json: runtime })
     if (path.endsWith('/events')) return route.fulfill({ json: [] })
-    if (path.endsWith('/env-online')) return route.fulfill({ json: onlineCard })
-    if (path.endsWith('/env-danger')) return route.fulfill({ json: offlineCard })
+    if (path.endsWith('/102')) return route.fulfill({ json: onlineCard })
+    if (path.endsWith('/103')) return route.fulfill({ json: offlineCard })
     return route.fulfill({ json: offlineDeleted ? [onlineCard] : [onlineCard, offlineCard] })
   })
 
@@ -861,18 +861,18 @@ test('guides online environment deletion to uninstall first and deletes offline 
   await remove.getByRole('button', { name: '删除环境' }).click()
   await expect(remove).toHaveCount(0)
   await expect(page.locator('.environment-card')).toHaveCount(1)
-  expect(deletes).toEqual(['/api/platform/environments/env-danger?expectedVersion=4'])
+  expect(deletes).toEqual(['/api/platform/environments/103?expectedVersion=4'])
 })
 
 test('an initial list failure offers an in-place retry instead of a stale-data notice', async ({
   page,
 }, testInfo) => {
   await page.setViewportSize({ width: 1280, height: 900 })
-  const card = testEnvironment({ id: 'env-1', name: 'first-load', status: 'OFFLINE' })
+  const card = testEnvironment({ id: '30', name: 'first-load', status: 'OFFLINE' })
   let listCalls = 0
   await page.route('**/api/platform/environments**', async route => {
     const path = new URL(route.request().url()).pathname
-    if (path.endsWith('/env-1')) return route.fulfill({ json: card })
+    if (path.endsWith('/30')) return route.fulfill({ json: card })
     listCalls += 1
     if (listCalls === 1) {
       return route.fulfill({
@@ -914,7 +914,7 @@ for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 })
     // 卡片状态截止点触发一次权威回读；这次回读失败，缓存数据必须保留。
     const card = testEnvironment({
-      id: 'env-1',
+      id: '30',
       name: 'cached-box',
       version: '2',
       status: 'READY',
@@ -989,14 +989,14 @@ test('one failed runtime read masks only that card and stops presenting its cach
 }, testInfo) => {
   await page.setViewportSize({ width: 1280, height: 900 })
   const alpha = testEnvironment({
-    id: 'env-alpha',
+    id: '104',
     name: 'alpha-box',
     version: '5',
     status: 'READY',
     daemonVersion: '9.9.9',
   })
   const beta = testEnvironment({
-    id: 'env-beta',
+    id: '105',
     name: 'beta-box',
     version: '4',
     status: 'READY',
@@ -1020,14 +1020,14 @@ test('one failed runtime read masks only that card and stops presenting its cach
     if (path.endsWith('/events')) return route.fulfill({ json: [] })
     if (path.endsWith('/runtime')) {
       runtimeCalls.push(path)
-      if (path.includes('env-beta') && betaRuntimeFails) {
+      if (path.includes('105') && betaRuntimeFails) {
         return route.fulfill({
           status: 500,
           contentType: 'application/problem+json',
           json: { type: 'about:blank', status: 500, code: 'internal_error', title: 'boom' },
         })
       }
-      return route.fulfill({ json: path.includes('env-beta') ? betaRuntime : alphaRuntime })
+      return route.fulfill({ json: path.includes('105') ? betaRuntime : alphaRuntime })
     }
     if (path.endsWith('/installed-skills')) return route.fulfill({ json: [] })
     if (path.endsWith('/local-runtimes')) return route.fulfill({ json: [] })
@@ -1079,7 +1079,7 @@ test('one failed runtime read masks only that card and stops presenting its cach
   await expect(alphaCard.getByText('Daemon 版本', { exact: true })).toBeVisible()
   await expect(alphaCard.getByText('9.9.9', { exact: true })).toBeVisible()
   await expect(alphaCard.getByText('无进行中的更新', { exact: true })).toBeVisible()
-  expect(runtimeCalls.filter(call => call.includes('env-beta')).length).toBeGreaterThan(0)
+  expect(runtimeCalls.filter(call => call.includes('105')).length).toBeGreaterThan(0)
   await page.screenshot({ path: testInfo.outputPath('runtime-isolated-cards.png'), fullPage: true })
 })
 
@@ -1205,7 +1205,7 @@ for (const [locale, copy] of Object.entries(diagnosticsCopy)) {
     }) => {
       await page.setViewportSize(viewport)
       const card = testEnvironment({
-        id: 'env-1',
+        id: '30',
         name: 'diag-box',
         version: '3',
         status: 'READY',
@@ -1235,7 +1235,7 @@ for (const [locale, copy] of Object.entries(diagnosticsCopy)) {
         if (path.endsWith('/runtime')) return route.fulfill({ json: runtime })
         if (path.endsWith('/installed-skills')) return route.fulfill({ json: [] })
         if (path.endsWith('/local-runtimes')) return route.fulfill({ json: [] })
-        if (path.endsWith('/env-1')) return route.fulfill({ json: card })
+        if (path.endsWith('/30')) return route.fulfill({ json: card })
         return route.fulfill({ json: [card] })
       })
 
@@ -1343,7 +1343,7 @@ for (const [locale, copy] of Object.entries(diagnosticsCopy)) {
     }) => {
       await page.setViewportSize(viewport)
       const card = testEnvironment({
-        id: 'env-1',
+        id: '30',
         name: 'diag-box',
         version: '3',
         status: 'READY',
@@ -1356,7 +1356,7 @@ for (const [locale, copy] of Object.entries(diagnosticsCopy)) {
         if (path.endsWith('/runtime')) return route.fulfill({ json: runtime })
         if (path.endsWith('/installed-skills')) return route.fulfill({ json: [] })
         if (path.endsWith('/local-runtimes')) return route.fulfill({ json: [] })
-        if (path.endsWith('/env-1')) return route.fulfill({ json: card })
+        if (path.endsWith('/30')) return route.fulfill({ json: card })
         return route.fulfill({ json: [card] })
       })
 
@@ -1435,10 +1435,10 @@ for (const [locale, labels] of Object.entries(environmentPageCopy)) {
       await page.setViewportSize(viewport)
       const lastSeenAt = 1_784_505_600_000
       const cards = [
-        testEnvironment({ id: 'env-ready', name: 'ready-box', status: 'READY', lastSeenAt }),
-        testEnvironment({ id: 'env-connecting', name: 'connecting-box', status: 'CONNECTING', lastSeenAt }),
-        testEnvironment({ id: 'env-offline', name: 'offline-box', status: 'OFFLINE', lastSeenAt }),
-        testEnvironment({ id: 'env-new', name: 'fresh-box', status: 'OFFLINE', lastSeenAt: null }),
+        testEnvironment({ id: '106', name: 'ready-box', status: 'READY', lastSeenAt }),
+        testEnvironment({ id: '107', name: 'connecting-box', status: 'CONNECTING', lastSeenAt }),
+        testEnvironment({ id: '108', name: 'offline-box', status: 'OFFLINE', lastSeenAt }),
+        testEnvironment({ id: '31', name: 'fresh-box', status: 'OFFLINE', lastSeenAt: null }),
       ]
       await page.route('**/api/platform/environments**', async route => {
         const path = new URL(route.request().url()).pathname
@@ -1477,11 +1477,11 @@ for (const [locale, labels] of Object.entries(environmentPageCopy)) {
     }) => {
       await page.setViewportSize(viewport)
       const alpha = testEnvironment({
-        id: 'env-alpha', name: 'alpha-box', version: '2', daemonVersion: '2.0.0',
+        id: '104', name: 'alpha-box', version: '2', daemonVersion: '2.0.0',
         // 状态截止点会触发一次权威回读，这次回读失败：缓存卡片、搜索与反馈都必须保留。
         statusExpiresAt: Date.now() + 600,
       })
-      const beta = testEnvironment({ id: 'env-beta', name: 'beta-box', daemonVersion: '1.0.0' })
+      const beta = testEnvironment({ id: '105', name: 'beta-box', daemonVersion: '1.0.0' })
       const runtime = testRuntimeStatus({ revision: '2', daemonVersion: '2.0.0' })
       let listCalls = 0
       await page.route('**/api/platform/environments**', async route => {
@@ -1490,8 +1490,8 @@ for (const [locale, labels] of Object.entries(environmentPageCopy)) {
         if (path.endsWith('/events')) return route.fulfill({ json: [] })
         if (path.endsWith('/installed-skills')) return route.fulfill({ json: [] })
         if (path.endsWith('/local-runtimes')) return route.fulfill({ json: [] })
-        if (path === '/api/platform/environments/env-alpha') return route.fulfill({ json: alpha })
-        if (path === '/api/platform/environments/env-beta') return route.fulfill({ json: beta })
+        if (path === '/api/platform/environments/104') return route.fulfill({ json: alpha })
+        if (path === '/api/platform/environments/105') return route.fulfill({ json: beta })
         if (path !== '/api/platform/environments') {
           return route.fulfill({ status: 404, json: { code: 'not_found' } })
         }
@@ -1573,7 +1573,7 @@ for (const [locale, labels] of Object.entries(environmentPageCopy)) {
       await page.route('**/api/platform/environments**', async route => {
         const path = new URL(route.request().url()).pathname
         if (path.endsWith('/runtime')) return route.fulfill({ json: testRuntimeStatus() })
-        return route.fulfill({ json: [testEnvironment({ id: 'env-alpha', name: 'alpha-box' })] })
+        return route.fulfill({ json: [testEnvironment({ id: '104', name: 'alpha-box' })] })
       })
 
       await page.goto(`${HARNESS_URL}?locale=${locale}`)
@@ -1601,7 +1601,7 @@ test('syncs installed skills and queries runtime inventory only on explicit requ
 }, testInfo) => {
   await page.setViewportSize({ width: 1280, height: 900 })
   const card = testEnvironment({
-    id: 'env-skills',
+    id: '109',
     name: 'skills-box',
     status: 'READY',
   })
@@ -1631,7 +1631,7 @@ test('syncs installed skills and queries runtime inventory only on explicit requ
       return route.fulfill({ json: [{ id: 'review', name: 'review', sha256: 'a'.repeat(64) }] })
     }
     if (method === 'POST' && path.endsWith('/sync-skills')) return route.fulfill({ json: [] })
-    if (path.endsWith('/env-skills')) return route.fulfill({ json: card })
+    if (path.endsWith('/109')) return route.fulfill({ json: card })
     return route.fulfill({ json: [card] })
   })
 

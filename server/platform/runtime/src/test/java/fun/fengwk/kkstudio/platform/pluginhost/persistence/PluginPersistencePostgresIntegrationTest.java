@@ -32,6 +32,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
+import fun.fengwk.kkstudio.common.resource.ResourceRef;
+import fun.fengwk.kkstudio.common.result.ResourceResultContent;
+import fun.fengwk.kkstudio.harness.spi.ToolResultHistoryMaterializer;
 import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport;
 import fun.fengwk.kkstudio.platform.plugin.AuthProvider;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
@@ -51,6 +54,7 @@ import fun.fengwk.kkstudio.platform.plugin.PluginDescriptor;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
 import fun.fengwk.kkstudio.platform.plugin.PluginResourceGateway;
+import fun.fengwk.kkstudio.platform.plugin.PluginTool;
 import fun.fengwk.kkstudio.platform.plugin.support.OAuthAuthorizationCodeProvider;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 import fun.fengwk.kkstudio.platform.pluginhost.PluginProperties;
@@ -58,11 +62,19 @@ import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
 import fun.fengwk.kkstudio.platform.pluginhost.credential.DatabasePluginCredentialStore;
 import fun.fengwk.kkstudio.platform.pluginhost.credential.PluginCredentialRefreshService;
 import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginAuthStatus;
+import fun.fengwk.kkstudio.platform.pluginhost.resource.PluginExecutionStorage;
+import fun.fengwk.kkstudio.platform.pluginhost.resource.PluginResourceScope;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginConfigurationService;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginContextFactory;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginManagementService;
 import fun.fengwk.kkstudio.platform.pluginhost.testing.TestPluginFixtures;
 import fun.fengwk.kkstudio.platform.secret.SecretUpdate;
+import fun.fengwk.kkstudio.platform.storage.dto.StoragePresignedUrlDTO;
+import fun.fengwk.kkstudio.platform.storage.persistence.StorageFileGrantRepository;
+import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
+import fun.fengwk.kkstudio.platform.storage.service.StorageFileGrants;
+import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
+import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
 
 import java.io.ByteArrayInputStream;
 import java.io.EOFException;
@@ -146,6 +158,60 @@ class PluginPersistencePostgresIntegrationTest {
     configurations.insertIfMissing(OWNER_1, PLUGIN, "{\"enabled\":true}");
     configurations.insertIfMissing(OWNER_1, OTHER, "{}");
     configurations.insertIfMissing(OWNER_2, PLUGIN, "{}");
+  }
+
+  @Test
+  void downloadRequiresALiveGrantBackedByAFormalReference() {
+    Long blobId = 9007199254740993L;
+    Long sessionId = 808L;
+    String hash = "a".repeat(64);
+    var blobs = mock(StorageBlobManager.class);
+    var grants = new StorageFileGrants(new StorageFileGrantRepository(jdbc), blobs);
+    var storage =
+        new PluginExecutionStorage(
+            mock(StorageUploadService.class),
+            blobs,
+            mock(ToolResultHistoryMaterializer.class),
+            grants);
+    var blob = new StorageBlob();
+    blob.setId(blobId);
+    blob.setRefCount(1);
+    blob.setSizeBytes(1);
+    blob.setMediaType("text/plain");
+    blob.setSha256(hash);
+    when(blobs.getBlob(blobId)).thenReturn(blob);
+    when(blobs.presignOriginalUrl(blobId))
+        .thenReturn(
+            StoragePresignedUrlDTO.builder().url("https://storage.example.invalid/file").build());
+    var tx = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
+    tx.executeWithoutResult(
+        status -> {
+          jdbc.sql(
+                  "insert into storage_blob(id,sha256,size_bytes,media_type,ref_count) values (?,?,1,'text/plain',1)")
+              .params(blobId, hash)
+              .update();
+          assertThrows(DomainException.class, () -> grants.issue(blobId));
+          jdbc.sql("insert into harness_session(id,title) values (?, 'fixture')")
+              .param(sessionId)
+              .update();
+          jdbc.sql("insert into session_blob_ref(session_id,blob_id) values (?,?)")
+              .params(sessionId, blobId)
+              .update();
+          UUID token = grants.issue(blobId);
+          var ref =
+              new ResourceRef(
+                  ResourceRef.sessionResourceUri(token), "text/plain", "file.txt", 1L, hash);
+          var result = new PluginTool.Result(List.of(new ResourceResultContent(ref)), false);
+          try (var scope = PluginResourceScope.enter(sessionId, Set.of())) {
+            assertEquals("download", storage.project(sessionId, result).getFirst().get("type"));
+            jdbc.sql("delete from session_blob_ref where session_id=? and blob_id=?")
+                .params(sessionId, blobId)
+                .update();
+            assertThrows(IllegalArgumentException.class, () -> storage.project(sessionId, result));
+            verify(blobs, times(1)).presignOriginalUrl(blobId);
+          }
+          status.setRollbackOnly();
+        });
   }
 
   /** 默认值只在首次写入；保存以修订 CAS 推进。 */

@@ -101,6 +101,7 @@ import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent.AgentDeleg
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent.AssetType;
 import fun.fengwk.kkstudio.platform.events.PlatformAccountEnabledEvent;
 import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
+import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
@@ -125,6 +126,7 @@ import fun.fengwk.kkstudio.platform.harness.store.LiveJobThreads;
 import fun.fengwk.kkstudio.platform.harness.store.PublicThreadHistoryQuery;
 import fun.fengwk.kkstudio.platform.harness.task.HarnessAccessRevocationListener;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.Operation;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionSessionHistory;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionThreadHistoryOperation;
@@ -138,6 +140,7 @@ import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.work.DurableWorkStore;
 
+import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.time.Duration;
@@ -221,6 +224,7 @@ class ChatSpacePostgresIntegrationTest {
         ExecutionThreadHistoryOperation.class,
         PublicThreadHistoryQuery.class);
     JdbcTransactionManager transactionManager = new JdbcTransactionManager(dataSource);
+    context.registerBean(ExecutionLookup.class, () -> mock(ExecutionLookup.class));
     context.registerBean(IdGenerator.class, () -> ChatSpaceTestIds::nextId);
     context.registerBean(JdbcClient.class, () -> JdbcClient.create(dataSource));
     context.registerBean(ObjectMapper.class, () -> new ObjectMapper());
@@ -339,40 +343,46 @@ class ChatSpacePostgresIntegrationTest {
     Long space = spaces.create(actor, "Session assets").id();
     Long outsiderEnvironment = environment(outsider, "session-assets-env");
     Long outsiderAgent = agent(outsider, "session-assets-agent");
-    assertDomainFailure(
-        DomainErrorCode.NOT_FOUND,
-        "session-assets",
-        () ->
-            sessionCreation.create(
-                actor,
-                space,
-                UUID.randomUUID(),
-                new ChatSpaceSessionCreateDTO(
-                    "Session",
-                    null,
-                    outsiderEnvironment,
-                    "/work",
-                    WorkspaceMode.EXISTING,
-                    outsiderAgent,
-                    null)));
+    assertEquals(
+        "RESOURCE_NOT_FOUND",
+        assertDomainFailure(
+                DomainErrorCode.NOT_FOUND,
+                null,
+                () ->
+                    sessionCreation.create(
+                        actor,
+                        space,
+                        UUID.randomUUID(),
+                        new ChatSpaceSessionCreateDTO(
+                            "Session",
+                            null,
+                            outsiderEnvironment,
+                            "/work",
+                            WorkspaceMode.EXISTING,
+                            outsiderAgent,
+                            null)))
+            .reason());
 
     Long usableEnvironment = environment(actor, "session-assets-owned-env");
-    assertDomainFailure(
-        DomainErrorCode.NOT_FOUND,
-        "session-assets",
-        () ->
-            sessionCreation.create(
-                actor,
-                space,
-                UUID.randomUUID(),
-                new ChatSpaceSessionCreateDTO(
-                    "Session",
-                    null,
-                    usableEnvironment,
-                    "/work",
-                    WorkspaceMode.EXISTING,
-                    outsiderAgent,
-                    null)));
+    assertEquals(
+        "RESOURCE_NOT_FOUND",
+        assertDomainFailure(
+                DomainErrorCode.NOT_FOUND,
+                null,
+                () ->
+                    sessionCreation.create(
+                        actor,
+                        space,
+                        UUID.randomUUID(),
+                        new ChatSpaceSessionCreateDTO(
+                            "Session",
+                            null,
+                            usableEnvironment,
+                            "/work",
+                            WorkspaceMode.EXISTING,
+                            outsiderAgent,
+                            null)))
+            .reason());
   }
 
   /**
@@ -482,7 +492,9 @@ class ChatSpacePostgresIntegrationTest {
     var sessions = context.getBean(ChatSpaceSessions.class);
     sessions.remove(actor, space, new ChatSpaceSessions.Remove(created.sessionId(), group.id()));
     assertDomainFailure(
-        DomainErrorCode.NOT_FOUND, null, () -> sessionCreation.create(actor, space, key, request));
+        DomainErrorCode.NOT_FOUND,
+        "session",
+        () -> sessionCreation.create(actor, space, key, request));
     verify(acceptance).createSession(any(), any(), any(), any(), any(), any(), any(), any());
   }
 
@@ -589,7 +601,9 @@ class ChatSpacePostgresIntegrationTest {
         space,
         new ChatSpaceSessions.ConfirmedDelete(created.sessionId(), preview.confirmation()));
     assertDomainFailure(
-        DomainErrorCode.NOT_FOUND, null, () -> sessionCreation.create(actor, space, key, request));
+        DomainErrorCode.NOT_FOUND,
+        "session",
+        () -> sessionCreation.create(actor, space, key, request));
     assertFalse(hasSession(created.sessionId()));
     verify(acceptance).createSession(any(), any(), any(), any(), any(), any(), any(), any());
     assertEquals(
@@ -862,46 +876,48 @@ class ChatSpacePostgresIntegrationTest {
     var request =
         new ChatSpaceBranchCreateDTO(
             "Incomplete", null, oldHead, fixture.agent(), List.of(new TextDTO("body")), false);
-    when(workspaceVersions.findCommit(fixture.sessionId(), oldHead))
-        .thenReturn(Optional.of("d".repeat(40)));
-    var reserved = ArgumentCaptor.forClass(Long.class);
-    var digest = ArgumentCaptor.forClass(String.class);
-    doThrow(new IllegalStateException("interrupted acceptance"))
-        .when(acceptance)
-        .createExecutionBranch(
-            any(), any(), any(), reserved.capture(), any(), any(), any(), digest.capture());
-    assertThrows(
-        IllegalStateException.class,
-        () ->
-            sessionCreation.branch(
-                fixture.actor(), fixture.space(), fixture.threadId(), key, request));
-    Long branchThread = reserved.getValue();
-    String hash = digest.getValue();
-    harnessStore()
-        .transaction(
-            tx -> {
-              var now = tx.now();
-              tx.threads()
-                  .insert(
-                      new ThreadState(
-                          branchThread,
-                          fixture.sessionId(),
-                          null,
-                          oldHead,
+    var creations = context.getBean(ChatSpaceCreations.class);
+    String hash =
+        ChatSpaceSessionCreation.branchRequestHash(
+            fixture.actor(), fixture.threadId(), "Incomplete", request);
+    // Seed an accepted reservation with a Thread but no original command, not an in-flight lease.
+    Long branchThread =
+        harnessStore()
+            .transaction(
+                tx -> {
+                  var reservation =
+                      creations.reserve(
+                          fixture.space(),
+                          fixture.actor(),
+                          ChatSpaceCreations.Kind.BRANCH,
+                          fixture.threadId(),
+                          key,
                           hash,
-                          "incomplete-branch",
-                          branchThread,
-                          null,
-                          ThreadKind.USER,
-                          null,
-                          ThreadExecutionControl.RUNNABLE,
-                          0,
-                          1,
-                          0,
-                          now,
-                          now));
-              return null;
-            });
+                          fixture.sessionId());
+                  Long reservedThread = reservation.threadId();
+                  var now = tx.now();
+                  tx.threads()
+                      .insert(
+                          new ThreadState(
+                              reservedThread,
+                              fixture.sessionId(),
+                              null,
+                              oldHead,
+                              hash,
+                              "incomplete-branch",
+                              reservedThread,
+                              null,
+                              ThreadKind.USER,
+                              null,
+                              ThreadExecutionControl.RUNNABLE,
+                              0,
+                              1,
+                              0,
+                              now,
+                              now));
+                  creations.markAccepted(reservation);
+                  return reservedThread;
+                });
     Long newHead = appendClosedTurn(fixture.sessionId(), fixture.threadId());
     assertFalse(newHead.equals(oldHead));
 
@@ -912,6 +928,7 @@ class ChatSpacePostgresIntegrationTest {
                 sessionCreation.branch(
                     fixture.actor(), fixture.space(), fixture.threadId(), key, request));
     assertEquals("IDEMPOTENCY_KEY_REUSED", failure.reason());
+    assertEquals("Branch thread has no accepted command for this key", failure.getMessage());
     var unchanged = harness().findThreadState(branchThread).orElseThrow();
     assertEquals(oldHead, unchanged.headEntryId());
     assertEquals(1L, unchanged.nextCommandSequence());
@@ -1176,7 +1193,7 @@ class ChatSpacePostgresIntegrationTest {
             fixture.actor(), targetSpace, new ChatSpaceSessions.Remove(forked.sessionId(), null));
     assertDomainFailure(
         DomainErrorCode.NOT_FOUND,
-        null,
+        "session",
         () ->
             context
                 .getBean(ChatSpaceForks.class)
@@ -2707,11 +2724,11 @@ class ChatSpacePostgresIntegrationTest {
     Long head = nextId();
     Long root = nextId();
     Long group = nextId();
-    // Seed a second root page with the group that contains the Session.
+    // Reverse fixture IDs relative to positions so listing by ID cannot pass as directory order.
     jdbc.sql(
             """
         insert into chat_space_group(id, space_id, parent_group_id, name, position)
-        select n + 1, :space, :parent, 'Group ' || n, n from generate_series(0, 99) n
+        select 100 - n, :space, :parent, 'Group ' || n, n from generate_series(0, 99) n
         union all select :group, :space, :parent, 'Placed here', 100
         """)
         .param("space", space)
@@ -2831,15 +2848,37 @@ class ChatSpacePostgresIntegrationTest {
         json.readTree(list.execute(execution, List.of("topics", "--limit", "100")).getResultJson());
     assertEquals(100, first.path("items").size());
     assertEquals("Group 0", first.path("items").get(0).path("name").asText());
+    String from = first.path("nextFrom").asString();
+    assertEquals(first.path("items").get(99).path("id").asString(), from);
     var next =
-        json.readTree(
-            list.execute(execution, List.of("topics", "--from", first.path("nextFrom").asText()))
-                .getResultJson());
-    assertEquals(group.toString(), next.path("items").get(0).path("id").asText());
+        json.readTree(list.execute(execution, List.of("topics", "--from", from)).getResultJson());
+    assertEquals(1, next.path("items").size());
+    assertEquals(group.toString(), next.path("items").get(0).path("id").asString());
     assertTrue(next.path("nextFrom").isNull());
-    var expandThreads = List.of(session.toString());
+    var groupPage =
+        json.readTree(list.execute(execution, List.of(group.toString())).getResultJson());
+    assertEquals(1, groupPage.path("items").size());
+    var sessionItem = groupPage.path("items").get(0);
+    assertEquals("SESSION", sessionItem.path("type").asString());
+    assertEquals(session.toString(), sessionItem.path("id").asString());
+    assertEquals("Session", sessionItem.path("name").asString());
+    assertEquals(group.toString(), sessionItem.path("parent").path("id").asString());
+
+    var expandThreads = List.of(sessionItem.path("id").asString());
     var threads = json.readTree(list.execute(execution, expandThreads).getResultJson());
-    assertEquals(alternative.toString(), threads.path("items").get(1).path("id").asText());
+    assertEquals(
+        List.of(root.toString(), alternative.toString()),
+        threads
+            .path("items")
+            .valueStream()
+            .map(
+                item -> {
+                  assertEquals("THREAD", item.path("type").asString());
+                  assertEquals(session.toString(), item.path("parent").path("id").asString());
+                  assertFalse(item.has("children"));
+                  return item.path("id").asString();
+                })
+            .toList());
     assertEquals(
         ExecutionErrorCode.EXECUTION_UNAVAILABLE,
         list.execute(execution, List.of(group.toString(), "--from", root.toString()))
@@ -2976,31 +3015,13 @@ class ChatSpacePostgresIntegrationTest {
     var environmentService = context.getBean(EnvironmentService.class);
     when(environmentService.onlineIds(any()))
         .thenAnswer(
-            inv -> {
-              List<AgentSharedProjection.Key> keys = inv.getArgument(0);
-              return keys.stream()
-                  .map(
-                      key ->
-                          new AgentSharedProjection(
-                              key.ownerId(),
-                              key.id(),
-                              "Agent " + key.id(),
-                              "description",
-                              "local",
-                              environment,
-                              "claude",
-                              "env",
-                              true))
-                  .toList();
-            });
-
-    Map<String, Operation> operations = new HashMap<>();
-    for (Operation operation : context.getBeansOfType(Operation.class).values()) {
-      operations.put(operation.name(), operation);
-    }
-    Operation agentList = operations.get("space.list");
-    Operation agentInspect = operations.get("space.info");
-    Operation threadStatus = operations.get("thread.status");
+            invocation ->
+                invocation.<List<Long>>getArgument(0).contains(environment)
+                    ? Set.of(environment)
+                    : Set.of());
+    shares.share(owner, space, AssetKind.ENVIRONMENT, environment);
+    Long ownEnvironment = environment(member, "member-env");
+    var operations = context.getBeansOfType(Operation.class);
     assertNotNull(agentList);
     assertNotNull(agentInspect);
     assertNotNull(threadStatus);
@@ -3018,17 +3039,17 @@ class ChatSpacePostgresIntegrationTest {
             space,
             environment,
             "/workspace/project",
-            null);
+            shared);
 
     Set<Long> seen = new HashSet<>();
     List<String> cursors = new ArrayList<>();
     String cursor = null;
     for (int pageNumber = 0; ; pageNumber++) {
-      assertTrue(pageNumber < 5, "space list agents pagination did not converge");
+      assertTrue(pageNumber < 2, "space list agents pagination did not converge");
       List<String> args =
           cursor == null
               ? List.of("agents", "--limit", "100")
-              : List.of("agents", "--limit", "100", "--from", cursor);
+              : List.of("agents", "--from", cursor);
       var result = agentList.execute(execution, args);
       assertTrue(result.hasResultJson());
       var page = json.readTree(result.getResultJson());
@@ -3040,12 +3061,15 @@ class ChatSpacePostgresIntegrationTest {
       if (cursor == null) {
         break;
       }
+      cursors.add(cursor);
     }
     assertFalse(cursors.isEmpty());
     assertTrue(seen.contains(DecimalLongs.parsePositive(cursors.getFirst(), "nextFrom")));
     assertEquals(Set.copyOf(expected), seen);
-    var inspected =
-        json.readTree(agentInspect.execute(execution, List.of(shared.toString())).getResultJson());
+    var result = agentInspect.execute(execution, List.of(shared.toString()));
+    assertTrue(result.hasResultJson());
+    assertFalse(result.getResultJson().contains("systemPrompt"));
+    var inspected = json.readTree(result.getResultJson());
     assertEquals(shared.toString(), inspected.path("item").path("id").asString());
     assertTrue(inspected.path("item").path("current").asBoolean());
     assertTrue(inspected.path("shared").asBoolean());
@@ -3059,16 +3083,20 @@ class ChatSpacePostgresIntegrationTest {
     assertEquals(10, agentWindow.path("items").size());
     assertEquals(92, agentWindow.path("earlier").asInt() + agentWindow.path("more").asInt());
     assertEquals(
-        ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
+        ExecutionErrorCode.EXECUTION_UNAVAILABLE,
         agentList
             .execute(execution, List.of("agents", "--from", onlyOtherSpace.toString()))
             .getErrorCode());
 
-    var inspected = agentInspect.execute(execution, List.of(shared.toString()));
-    assertTrue(inspected.hasResultJson());
-    assertEquals(shared.toString(), json.readTree(inspected.getResultJson()).path("id").asString());
-    assertFalse(inspected.getResultJson().contains("systemPrompt"));
-    for (Long hidden : List.of(privateOther, onlyOtherSpace, disabledAgent)) {
+    assertEquals(
+        List.of(shared.toString()),
+        agentWindow
+            .path("items")
+            .valueStream()
+            .filter(i -> i.path("current").asBoolean())
+            .map(i -> i.path("id").asString())
+            .toList());
+    for (Long hidden : List.of(privateOther, onlyOtherSpace, disabledAgent, otherSession)) {
       assertEquals(
           ExecutionErrorCode.EXECUTION_UNAVAILABLE,
           agentInspect.execute(execution, List.of(hidden.toString())).getErrorCode());
@@ -3141,16 +3169,13 @@ class ChatSpacePostgresIntegrationTest {
     spaces.putMember(owner, space, member, Role.MEMBER);
     Long foreign = spaces.create(owner, "Other history").id();
     Long env = environment(owner, "history-env");
-    var parent =
-        directory.createGroup(owner, space, new ChatSpaceDirectory.CreateGroup(null, "Parent", 0));
-    Long group = parent.group().id();
+    Long group =
+        directory
+            .createGroup(owner, space, new ChatSpaceDirectory.CreateGroup(null, "Parent"))
+            .id();
     Long child =
         directory
-            .createGroup(
-                owner,
-                space,
-                new ChatSpaceDirectory.CreateGroup(group, "Child", parent.treeVersion()))
-            .group()
+            .createGroup(owner, space, new ChatSpaceDirectory.CreateGroup(group, "Child"))
             .id();
     Long session = ChatSpaceTestIds.nextId(),
         root = ChatSpaceTestIds.nextId(),
@@ -3158,8 +3183,8 @@ class ChatSpacePostgresIntegrationTest {
     Long foreignSession = ChatSpaceTestIds.nextId(),
         foreignRoot = ChatSpaceTestIds.nextId(),
         foreignBase = ChatSpaceTestIds.nextId();
-    seedHarnessRoot(session, base, root, branchSettings("history"));
-    seedHarnessRoot(foreignSession, foreignBase, foreignRoot, branchSettings("history-foreign"));
+    seedHarnessRoot(session, base, root, branchSettings(nextId()));
+    seedHarnessRoot(foreignSession, foreignBase, foreignRoot, branchSettings(nextId()));
     placeHistorySession(session, space, child, env, owner);
     placeHistorySession(foreignSession, foreign, ChatSpaceGroups.root(jdbc, foreign), env, owner);
 
@@ -3304,7 +3329,7 @@ class ChatSpacePostgresIntegrationTest {
 
     Long liveSession = ChatSpaceTestIds.nextId();
     Long liveRoot = ChatSpaceTestIds.nextId();
-    seedHarnessRoot(liveSession, ChatSpaceTestIds.nextId(), liveRoot, branchSettings("live"));
+    seedHarnessRoot(liveSession, ChatSpaceTestIds.nextId(), liveRoot, branchSettings(nextId()));
     placeHistorySession(liveSession, space, ChatSpaceGroups.root(jdbc, space), env, owner);
     var live =
         new Execution(

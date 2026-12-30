@@ -1,4 +1,5 @@
 import { assert, assertExactFields, expectHttpError, HttpError, cid } from '../lib/http.mjs'
+import { environmentSelector, requireEnvironmentId } from '../lib/daemon-binding.mjs'
 import {
   assertDaemonConfig,
   daemonConfigFixture,
@@ -158,10 +159,21 @@ export function assertExpiresNearThirtyMinutes(expiresAt, issuedAtMs) {
   assert(delta <= 30 * 1000, `bind code must expire about thirty minutes after issue, deltaMs=${delta}`)
 }
 
-export function assertUninstallScript(script, { environmentId, secrets, operatingSystem }) {
+function assertWrapperSelector(script, selector, operatingSystem) {
+  const windows = operatingSystem === 'windows'
+  const assignment = windows ? `$selector = '${selector}'` : `selector='${selector}'`
+  const guard = windows ? 'if ($Env -cne $selector)' : '$2 != "$selector"'
+  const download = windows ? 'Invoke-WebRequest' : 'curl -q -fsSL'
+  assert(script.includes(assignment), 'script must pin the deployment-scoped card selector')
+  assert(script.indexOf(guard) >= 0 && script.indexOf(download) > script.indexOf(guard), 'script must check the selector before download')
+}
+
+export function assertUninstallScript(script, { selector, secrets, operatingSystem }) {
   assert(typeof script === 'string' && script.length > 0, 'uninstall script must be non-empty text')
   assert(operatingSystem === 'linux' || operatingSystem === 'macos' || operatingSystem === 'windows', `unsupported uninstall OS: ${operatingSystem}`)
-  assert(script.includes(environmentId), 'uninstall script must identify the card UUID')
+  assertWrapperSelector(script, selector, operatingSystem)
+  const action = operatingSystem === 'windows' ? '-Command uninstall -Env $selector' : 'uninstall --env "$selector"'
+  assert(script.includes(action), 'uninstall must pass the pinned selector to the installer')
   for (const secret of secrets) {
     assert(!script.includes(secret), 'uninstall script must omit environment secrets and config')
   }
@@ -190,15 +202,15 @@ registerCase({
   id: 'environment.bind_code_install_scripts',
   level: 'L1',
   title: 'Environment 绑定码签发与按 OS 安装指引',
-  docs: 'POST /api/platform/environments/{id}/bind-codes 使用 expectedVersion 签发 30 分钟有效的一次性 {code,expiresAt}（no-store，不推进 version）；重签使旧绑定码失效；GET /{id}/install-script?os=... 仅接受 OS；HTTPS 或回环 origin 返回 UTF-8 纯文本官方版本化安装器包装脚本，包含环境 UUID、版本及 Studio origin，不包含绑定码或凭据；非回环 HTTP origin 不可信，脚本不下载内容而只输出“当前 Studio 地址不是 HTTPS，不能用来连接其他电脑。请通过 HTTPS 打开 Studio 后重新复制安装命令。”；绑定码以无 Cookie 的 POST /api/daemon/bind 成功兑换 200 {environmentId,environmentName,daemonToken,studioPublicKey}，公钥是 32 字节 Base64；兑换推进 version，已替换码和同码重放均返回统一 401 BIND_CODE_INVALID；GET /{id}/uninstall-script?os=... 不含秘密；OS 缺失或非法返回统一项目错误 JSON',
+  docs: 'POST /api/platform/environments/{id}/bind-codes 使用 expectedVersion 签发 30 分钟有效的一次性 {code,expiresAt}（no-store，不推进 version）；重签使旧绑定码失效；GET /{id}/install-script?os=... 仅接受 OS；HTTPS 或回环 origin 返回 UTF-8 纯文本官方版本化安装器包装脚本，校验调用方传入的部署 UUID 与环境十进制号组合选择器，不一致时先于下载拒绝；把选择器、版本及 Studio origin 交给官方安装器，不包含绑定码或凭据；非回环 HTTP origin 不可信，脚本不下载内容而只输出“当前 Studio 地址不是 HTTPS，不能用来连接其他电脑。请通过 HTTPS 打开 Studio 后重新复制安装命令。”；绑定码以无 Cookie 的 POST /api/daemon/bind 成功兑换 200 {deploymentId,environmentId,environmentName,daemonToken,studioPublicKey}，公钥是 32 字节 Base64；兑换推进 version，已替换码和同码重放均返回统一 401 BIND_CODE_INVALID；GET /{id}/uninstall-script?os=... 不含秘密；OS 缺失或非法返回统一项目错误 JSON',
   async run(ctx) {
     const name = `e2e-bind-code-${cid().slice(0, 8)}`
     const note = 'e2e environment note'
-    const { json: created } = await ctx.call('POST', '/api/platform/environments', environmentCreateBody(name, { note }))
-    const environmentId = created.id
-    assert(environmentId, 'created environment must have id')
-    assertDaemonConfig(created.daemonConfig)
-    assertExactFields(created, OFFLINE_ENVIRONMENT_FIELDS, 'created environment')
+    const daemonConfig = {
+      bashExecutable: '/usr/local/bin/kk-e2e-test-bash', builtinAgentsMdPaths: [], localAgent: { maxConcurrentSessions: 4 },
+    }
+    const { json: created } = await ctx.call('POST', '/api/platform/environments', { name, note, daemonConfig })
+    const environmentId = requireEnvironmentId(created.id)
     const version = String(created.version)
     const environmentPath = `/api/platform/environments/${encodeURIComponent(environmentId)}`
     const { origin, protocol, hostname } = new URL(ctx.baseUrl)
@@ -206,6 +218,13 @@ registerCase({
     const trustedOrigin = protocol === 'https:' || (protocol === 'http:' && loopback)
 
     try {
+      assertExactFields(created, OFFLINE_ENVIRONMENT_FIELDS, 'created environment')
+      assertExactFields(created.daemonConfig, Object.keys(daemonConfig), 'created daemonConfig')
+      assert(created.daemonConfig.bashExecutable === daemonConfig.bashExecutable, 'created environment must retain the bash path')
+      assert(Array.isArray(created.daemonConfig.builtinAgentsMdPaths) && created.daemonConfig.builtinAgentsMdPaths.length === 0, 'created environment must retain the explicit empty AGENTS.md paths')
+      assert(created.daemonConfig.localAgent?.maxConcurrentSessions === 4, 'created environment must retain the LocalAgent session limit')
+      const { json: identity } = await ctx.call('GET', '/api/auth/deployment')
+      const selector = environmentSelector(identity?.deploymentId, environmentId)
       const issuedAt = Date.now()
       const { json: issued, headers: bindHeaders } = await ctx.call(
         'POST',
@@ -243,14 +262,15 @@ registerCase({
         const installerPath = operatingSystem === 'windows' ? 'ps1' : 'sh'
         const versionMatch = script.match(/https:\/\/raw\.githubusercontent\.com\/fengwk\/kk-studio\/v([^/]+)\/scripts\/daemon\/install\.(sh|ps1)/)
         assert(versionMatch && versionMatch[2] === installerPath, 'install script must download the official OS-specific versioned installer')
+        assertWrapperSelector(script, selector, operatingSystem)
         if (operatingSystem === 'windows') {
-          assert(script.includes(`-Command install -EnvironmentId '${environmentId}' -Version '${versionMatch[1]}' -Studio '${origin}'`), 'Windows script must invoke install with the Environment UUID, version and Studio origin')
+          assert(script.includes(`-Command install -Env $selector -Version '${versionMatch[1]}' -Studio '${origin}'`), 'Windows script must invoke install with the pinned selector, version and Studio origin')
         } else {
-          assert(script.includes(`install --env '${environmentId}' --version '${versionMatch[1]}' --studio '${origin}'`), 'Unix script must invoke install with the Environment UUID, version and Studio origin')
+          assert(script.includes(`install --env "$selector" --version '${versionMatch[1]}' --studio '${origin}'`), 'Unix script must invoke install with the pinned selector, version and Studio origin')
         }
         assert(!/daemonToken|KK_STUDIO_BIND_CODE/.test(script), 'install script must not contain credentials or read the bind code')
         assert(!script.includes('kk-cli daemon bind'), 'install script must leave binding to the official installer')
-        assert(!script.includes('daemonConfig'), 'install script must not contain saved configuration')
+        assert(!script.includes('daemonConfig') && !script.includes(daemonConfig.bashExecutable), 'install script must not contain saved configuration')
       }
 
       assert(typeof created.name === 'string' && created.name.length > 0, 'created Environment must include its name')
@@ -268,6 +288,10 @@ registerCase({
         { status: 401, code: 'BIND_CODE_INVALID' },
       )
 
+      await expectProblem(
+        () => ctx.callAnonymous('POST', '/api/daemon/bind', { environmentId: selector, bindCode: secondCode.code }),
+        { status: 401, code: 'BIND_CODE_INVALID' },
+      )
       const bindRequest = { environmentId, bindCode: secondCode.code }
       const { status: bindStatus, json: bound, headers: bindResponseHeaders } = await ctx.callAnonymous(
         'POST',
@@ -276,7 +300,8 @@ registerCase({
       )
       assert(bindStatus === 200, `bind endpoint must return HTTP 200, got ${bindStatus}`)
       assertNoStore(bindResponseHeaders, 'bind response')
-      assertExactFields(bound, ['environmentId', 'environmentName', 'daemonToken', 'studioPublicKey'], 'bind response')
+      assertExactFields(bound, ['deploymentId', 'environmentId', 'environmentName', 'daemonToken', 'studioPublicKey'], 'bind response')
+      assert(bound.deploymentId === identity.deploymentId, 'bind response must identify the authenticated deployment')
       assert(bound.environmentId === environmentId, 'bind response must identify the requested Environment')
       assert(bound.environmentName === created.name, 'bind response must return the Environment name')
       assert(typeof bound.daemonToken === 'string' && bound.daemonToken.length > 0, 'bind response must include a daemon token')
@@ -301,8 +326,8 @@ registerCase({
         assertPlainText(headers, 'uninstall script')
         assertNoStore(headers, 'uninstall script')
         assertUninstallScript(script, {
-          environmentId,
-          secrets: [issued.code, secondCode.code, note, bound.daemonToken, bound.studioPublicKey],
+          selector,
+          secrets: [issued.code, secondCode.code, note, daemonConfig.bashExecutable, bound.daemonToken, bound.studioPublicKey],
           operatingSystem,
         })
       }

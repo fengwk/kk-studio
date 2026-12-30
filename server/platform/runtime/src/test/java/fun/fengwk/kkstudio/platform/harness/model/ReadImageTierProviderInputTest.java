@@ -210,7 +210,8 @@ class ReadImageTierProviderInputTest {
         result,
         null,
         NOW,
-        NOW);
+        NOW,
+        null);
   }
 
   private static ToolBinding binding(

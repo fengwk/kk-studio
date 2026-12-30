@@ -254,7 +254,8 @@ final class DispatcherTestSupport {
                           null,
                           null,
                           NOW,
-                          NOW)));
+                          NOW,
+                          null)));
           tx.work().request(new WorkTarget(WorkTargetType.TOOL, toolId), ENV_ID);
           return new ToolSeed(threadId, modelId, toolId);
         });
@@ -362,6 +363,12 @@ final class DispatcherTestSupport {
   static final class BlockingStore implements HarnessStore {
 
     private final HarnessStore delegate;
+
+    @Override
+    public long nextId() {
+      return delegate.nextId();
+    }
+
     private final AtomicBoolean armed = new AtomicBoolean();
     private volatile Thread armingThread;
     private final CountDownLatch entered = new CountDownLatch(1);
@@ -715,7 +722,7 @@ final class DispatcherTestSupport {
 
   private static ModelDescriptor modelDescriptor() {
     return new ModelDescriptor(
-        "provider", "model", "model", Set.of(ModelInputModality.TEXT), true, true, false, false);
+        91L, 92L, "model", Set.of(ModelInputModality.TEXT), true, true, false, false);
   }
 
   private static ToolInvocationRequest toolRequest() {

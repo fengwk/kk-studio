@@ -357,7 +357,7 @@ class WorkspaceCheckpointPostgresTest {
     assertMissingOnly(
         closeTurn(local, TurnEndOutcome.COMPLETED), WorkspaceVersions.REASON_LOCAL_BOUNDARY);
 
-    UUID stop = UUID.randomUUID();
+    Long stop = nextFixtureId();
     store.transaction(
         tx -> {
           tx.threads().lock(local.threadId);

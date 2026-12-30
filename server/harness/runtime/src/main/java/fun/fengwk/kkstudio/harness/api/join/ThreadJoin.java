@@ -18,8 +18,6 @@ public record ThreadJoin(
     Long parentThreadId,
     Long childThreadId,
     long sourceCommandSequence,
-    Integer maxTurns,
-    long reminderTurn,
     Long terminalEntryId,
     Long finalAnswerEntryId,
     Long deliveryCommandSequence,
@@ -58,11 +56,8 @@ public record ThreadJoin(
     if (parentThreadId.equals(childThreadId)) {
       throw new IllegalArgumentException("join parent and child must differ");
     }
-    if (sourceCommandSequence <= 0 || reminderTurn < 0) {
-      throw new IllegalArgumentException("invalid join command/reminder");
-    }
-    if (maxTurns != null && maxTurns <= 0) {
-      throw new IllegalArgumentException("maxTurns must be positive");
+    if (sourceCommandSequence <= 0) {
+      throw new IllegalArgumentException("invalid join command");
     }
     if (finalAnswerEntryId != null && terminalEntryId == null) {
       throw new IllegalArgumentException("a final answer entry requires a frozen terminal entry");
@@ -87,8 +82,6 @@ public record ThreadJoin(
         parentThreadId,
         childThreadId,
         sourceCommandSequence,
-        maxTurns,
-        reminderTurn,
         Objects.requireNonNull(terminalEntryId, "terminalEntryId"),
         finalAnswerEntryId,
         null,
@@ -108,32 +101,9 @@ public record ThreadJoin(
         parentThreadId,
         childThreadId,
         sourceCommandSequence,
-        maxTurns,
-        reminderTurn,
         terminalEntryId,
         finalAnswerEntryId,
         sequence,
-        createdAt,
-        now,
-        delivery,
-        title,
-        toolCallId);
-  }
-
-  public ThreadJoin remind(long turn, Instant now) {
-    if (matched() || turn <= reminderTurn) {
-      throw new IllegalArgumentException("reminder must advance an unmatched join");
-    }
-    return new ThreadJoin(
-        invocationId,
-        parentThreadId,
-        childThreadId,
-        sourceCommandSequence,
-        maxTurns,
-        turn,
-        terminalEntryId,
-        finalAnswerEntryId,
-        deliveryCommandSequence,
         createdAt,
         now,
         delivery,
@@ -150,16 +120,13 @@ public record ThreadJoin(
         || old.sourceCommandSequence != next.sourceCommandSequence
         || !old.title.equals(next.title)
         || !Objects.equals(old.toolCallId, next.toolCallId)
-        || !Objects.equals(old.maxTurns, next.maxTurns)
         || !old.createdAt.equals(next.createdAt)
-        || next.reminderTurn < old.reminderTurn
         || old.delivery != next.delivery
         || (old.matched()
             && (!Objects.equals(old.terminalEntryId, next.terminalEntryId)
                 || !Objects.equals(old.finalAnswerEntryId, next.finalAnswerEntryId)))
         || (old.deliveryCommandSequence != null
-            && !old.deliveryCommandSequence.equals(next.deliveryCommandSequence))
-        || (old.matched() && next.reminderTurn != old.reminderTurn)) {
+            && !old.deliveryCommandSequence.equals(next.deliveryCommandSequence))) {
       throw new IllegalArgumentException("join durable identity or receipt cannot change");
     }
     if (next.delivery == JoinDelivery.NOTIFY_PARENT

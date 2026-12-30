@@ -35,7 +35,7 @@ public final class SystemSettingsTestFixture {
           2,
           10,
           0,
-          50,
+          15,
           ModelHttpErrorPolicyTestFixture.DEFAULT_RETRY_STATUS_CODES);
 
   public static final SystemSettings.Environment ENVIRONMENT =

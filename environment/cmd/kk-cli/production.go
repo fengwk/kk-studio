@@ -210,7 +210,13 @@ func startLanguageServers(ctx context.Context, initial *config.DaemonConfig, pro
 		slog.Error("initial Bash login environment is unavailable; LSP disabled until configuration is applied", "error", err)
 		environment = nil
 	}
-	lspService, err := lsp.NewLocalService(lsp.LocalOptions{LoginUnavailable: !loginEnvironmentSampled, DataDir: initial.DataDir, Environment: environment, HTTPClient: &http.Client{Transport: networks}}, processes, lsp.PoolOptions{})
+	lspService, err := lsp.NewLocalService(lsp.LocalOptions{
+		LoginUnavailable: !loginEnvironmentSampled,
+		DataDir:          initial.DataDir,
+		Environment:      environment,
+		HTTPClient:       &http.Client{Transport: networks},
+		TrustedTools:     trustedLSPTools(ctx, initial.DistributionDir),
+	}, processes, lsp.PoolOptions{})
 	if err != nil {
 		return nil, nil, productionFailure("local language-server catalog is unavailable", err)
 	}

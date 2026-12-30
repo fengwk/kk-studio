@@ -72,21 +72,49 @@ class DatabaseAgentTurnContextResolverTest {
             THREAD_ID, ROOT_SESSION_ID, mock(EntryPath.class), identity, runtime, preparation);
 
     assertEquals(
-        List.of("1-role", "2-collaboration", "4-skills", "6-host-rules", "7-rules"),
+        List.of("1-role", "2-harness", "4-skills", "6-host-rules", "7-rules", "8-environment"),
         List.copyOf(context.systemSections().keySet()));
     String prompt = prompt(context);
-    assertTrue(prompt.contains("<cwd>" + CWD + "</cwd>"), prompt);
+    assertTrue(prompt.contains("cwd=\"" + CWD + "\""), prompt);
     assertTrue(
-        prompt.contains(
-            "<environment>Work environment ("
-                + ENVIRONMENT_NUMBER
-                + ", linux/x86_64)</environment>"),
-        prompt);
-    assertTrue(prompt.contains("<location>/work/skills/review/SKILL.md</location>"), prompt);
+        prompt.contains("<environment os=\"linux\" arch=\"x86_64\" cwd=\"" + CWD + "\"/>"), prompt);
+    assertTrue(prompt.contains("location=\"/work/skills/review/SKILL.md\""), prompt);
     assertTrue(prompt.contains("Use concise diffs"), prompt);
     assertTrue(prompt.contains("/work/project/AGENTS.md"), prompt);
-    assertTrue(prompt.indexOf("[4-skills]") < prompt.indexOf("[6-host-rules]"), prompt);
+    assertTrue(prompt.indexOf("<skills>") < prompt.indexOf("<host_rules>"), prompt);
     assertEnvironmentBound(context);
+  }
+
+  @Test
+  void askUserDeclarationDependsOnConfigurationNotDelegation() {
+    var resolver = resolver(builtinCatalog());
+    var direct = identity();
+    var delegated =
+        new TurnIdentity(
+            direct.controlId(),
+            direct.actorId(),
+            direct.spaceId(),
+            direct.agent(),
+            direct.placement(),
+            List.of(nextTestId()),
+            direct.authorizationEpoch());
+    for (var identity : List.of(direct, delegated)) {
+      for (var tools : List.of(List.<String>of(), List.of("ask_user"))) {
+        var context =
+            resolver.resolve(
+                THREAD_ID,
+                ROOT_SESSION_ID,
+                mock(EntryPath.class),
+                identity,
+                runtime(tools, List.of()),
+                null);
+        assertEquals(
+            tools,
+            context.toolBindings().stream().map(binding -> binding.descriptor().name()).toList());
+        assertEquals(
+            !tools.isEmpty(), prompt(context).contains("Use `ask_user` only when blocked"));
+      }
+    }
   }
 
   @Test
@@ -104,7 +132,7 @@ class DatabaseAgentTurnContextResolverTest {
             direct.placement(),
             List.of(nextTestId()),
             direct.authorizationEpoch());
-    String report = "only your final message is delivered as the task report";
+    String report = "Only your final reply goes to the delegating agent as the task report";
 
     assertFalse(
         prompt(
@@ -145,8 +173,8 @@ class DatabaseAgentTurnContextResolverTest {
     assertEquals(
         List.of("local-a", "cloud"),
         context.subagentBindings().stream().map(b -> b.name()).toList());
-    assertTrue(prompt(context).contains("<name>local-a</name>"));
-    assertFalse(prompt(context).contains("<name>local-b</name>"));
+    assertTrue(prompt(context).contains("<subagent name=\"local-a\""));
+    assertFalse(prompt(context).contains("<subagent name=\"local-b\""));
     assertEquals(
         List.of("task", "job_list", "job_cancel"),
         context.toolBindings().stream().map(b -> b.descriptor().name()).toList());
@@ -245,11 +273,18 @@ class DatabaseAgentTurnContextResolverTest {
         Arguments.of(
             "turn preparation host context is invalid",
             (Consumer<ObjectNode>) params -> ((ObjectNode) params.get("builtin")).remove("host"),
+            false),
+        Arguments.of(
+            "turn preparation host context is invalid",
+            (Consumer<ObjectNode>)
+                params ->
+                    ((ObjectNode) params.at("/builtin/collaboration/environment"))
+                        .put("environmentId", "0" + ENVIRONMENT_NUMBER),
             false));
   }
 
   @Test
-  void rendersPreparedMcpAndPluginNamesOnlyWhenShellIsEnabled() {
+  void rendersDiscoveryEntrypointsWithoutLocationIdentifiers() {
     DatabaseAgentTurnContextResolver resolver = resolver(builtinCatalog());
     var context =
         resolver.resolve(
@@ -260,9 +295,11 @@ class DatabaseAgentTurnContextResolverTest {
             runtime(List.of("shell"), List.of()),
             preparation(collaboration(), HostAgentContext.EMPTY).toString());
 
-    assertFalse(context.systemSections().get("3-kk-cli").contains("shared-mcp"));
-    assertFalse(context.systemSections().get("3-kk-cli").contains("actor-plugin"));
-    assertTrue(prompt(context).contains("<thread_id>" + THREAD_ID + "</thread_id>"));
+    assertTrue(context.systemSections().get("2-harness").contains("kk-cli mcp list"));
+    assertTrue(context.systemSections().get("2-harness").contains("kk-cli space show"));
+    assertFalse(prompt(context).contains(THREAD_ID.toString()));
+    assertFalse(prompt(context).contains(ROOT_SESSION_ID.toString()));
+    assertFalse(prompt(context).contains(ENVIRONMENT_NUMBER.toString()));
   }
 
   @Test
@@ -279,13 +316,13 @@ class DatabaseAgentTurnContextResolverTest {
             runtime(List.of(), List.of()),
             preparation(collaboration(), hostContext()).toString());
 
-    assertTrue(prompt(context).contains("<name>review</name>"), prompt(context));
-    assertTrue(prompt(context).contains("<description>Review code carefully</description>"));
-    assertTrue(prompt(context).contains("<location>/work/skills/review/SKILL.md</location>"));
+    assertTrue(prompt(context).contains("<skill name=\"review\""), prompt(context));
+    assertTrue(prompt(context).contains(">Review code carefully</skill>"));
+    assertTrue(prompt(context).contains("location=\"/work/skills/review/SKILL.md\""));
     assertEquals(
-        List.of("1-role", "2-collaboration", "4-skills", "6-host-rules", "7-rules"),
+        List.of("1-role", "2-harness", "4-skills", "6-host-rules", "7-rules", "8-environment"),
         List.copyOf(context.systemSections().keySet()));
-    assertTrue(prompt(context).contains("<cwd>" + CWD + "</cwd>"));
+    assertTrue(prompt(context).contains("cwd=\"" + CWD + "\""));
     assertTrue(prompt(context).contains("Use concise diffs"));
     assertTrue(context.toolBindings().isEmpty());
   }
@@ -295,17 +332,17 @@ class DatabaseAgentTurnContextResolverTest {
   void toolFreeContinuationReusesSkillsOnlyWithoutFreshPreparation() {
     var resolver = resolver(builtinCatalog());
     EntryPath path = mock(EntryPath.class);
-    String skills = "[4-skills]\n<location>/work/skills/review/SKILL.md</location>";
+    String skills = "[4-skills]\nlocation=\"/work/skills/review/SKILL.md\"";
     var existing =
         new SystemContext(
-            Map.of("4-skills", skills, "3-kk-cli", "existing CLI"), List.of(), List.of());
+            Map.of("4-skills", skills, "2-harness", "kk-cli mcp list"), List.of(), List.of());
     when(path.systemContext()).thenReturn(Optional.of(existing));
     var agent = runtime(List.of(), List.of());
     var identity = identity();
 
     var continued = resolver.resolve(THREAD_ID, ROOT_SESSION_ID, path, identity, agent, null);
     assertTrue(continued.toolBindings().isEmpty());
-    assertFalse(continued.systemSections().containsKey("3-kk-cli"));
+    assertFalse(continued.systemSections().get("2-harness").contains("kk-cli"));
     assertEquals(skills, continued.systemSections().get("4-skills"));
 
     var refreshed =
@@ -328,7 +365,7 @@ class DatabaseAgentTurnContextResolverTest {
         new SystemContext(
             Map.of(
                 "1-role", "[1-role] role",
-                "2-collaboration", "[2-collaboration] existing collaboration",
+                "8-environment", "<environment os=\"linux\" cwd=\"/work\"/>",
                 "4-skills", "[4-skills] existing skills",
                 "6-host-rules", "[6-host-rules] existing rules",
                 "7-rules", "[7-rules] Use `shell` in the background."),
@@ -345,8 +382,7 @@ class DatabaseAgentTurnContextResolverTest {
             null);
 
     assertEquals(
-        "[2-collaboration] existing collaboration",
-        context.systemSections().get("2-collaboration"));
+        "<environment os=\"linux\" cwd=\"/work\"/>", context.systemSections().get("8-environment"));
     assertEquals("[4-skills] existing skills", context.systemSections().get("4-skills"));
     assertEquals("[6-host-rules] existing rules", context.systemSections().get("6-host-rules"));
     String rules = context.systemSections().get("7-rules");
@@ -414,16 +450,7 @@ class DatabaseAgentTurnContextResolverTest {
   }
 
   private static CollaborationContext collaboration() {
-    return new CollaborationContext(
-        Long.valueOf(105L),
-        "Project space",
-        ROOT_SESSION_ID,
-        Long.valueOf(106L),
-        environment(),
-        "x86_64",
-        CWD,
-        List.of("shared-mcp"),
-        List.of("actor-plugin"));
+    return new CollaborationContext(environment(), "x86_64", CWD);
   }
 
   private static HostAgentContext hostContext() {

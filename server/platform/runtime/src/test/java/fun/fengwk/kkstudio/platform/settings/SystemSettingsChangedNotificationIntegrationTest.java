@@ -169,7 +169,7 @@ class SystemSettingsChangedNotificationIntegrationTest extends PostgresSpringTes
             ai.subagentMaxDepth(),
             ai.subagentMaxConcurrency(),
             ai.subagentMaxTotalConcurrency(),
-            ai.subagentMaxTurns(),
+            ai.jobWaitReminderMinutes(),
             ai.modelHttpRetryStatusCodes()),
         base.environment(),
         base.backendNetwork(),

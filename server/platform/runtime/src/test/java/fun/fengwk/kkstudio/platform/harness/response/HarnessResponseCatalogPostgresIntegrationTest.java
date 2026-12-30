@@ -69,7 +69,7 @@ class HarnessResponseCatalogPostgresIntegrationTest {
                 + " (:id,:owner,:name,'openai')")
         .param("id", provider)
         .param("owner", owner)
-        .param("name", "provider-" + provider.toString().substring(0, 8))
+        .param("name", "provider-" + provider)
         .update();
     model = insertModel(owner, provider, "model-a", MODEL_CONFIG);
     agent = insertAgent(owner, "agent-a", "builtin", model, null);
@@ -180,7 +180,7 @@ class HarnessResponseCatalogPostgresIntegrationTest {
             "insert into studio_user(id,username,password_hash,role) values"
                 + " (:id,:name,'test-hash','USER')")
         .param("id", id)
-        .param("name", "user" + id.toString().substring(0, 8))
+        .param("name", "user" + id)
         .update();
   }
 

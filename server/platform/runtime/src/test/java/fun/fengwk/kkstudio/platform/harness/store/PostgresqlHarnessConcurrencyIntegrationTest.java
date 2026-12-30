@@ -96,6 +96,12 @@ class PostgresqlHarnessConcurrencyIntegrationTest {
   private static final class PausingStore implements HarnessStore {
 
     private final HarnessStore delegate;
+
+    @Override
+    public long nextId() {
+      return delegate.nextId();
+    }
+
     private final Long pausedThreadId;
     private final CountDownLatch firstReadDone;
     private final CountDownLatch deletionCommitted;

@@ -225,12 +225,12 @@ class StorageDaemonResourceTicketServiceTest {
                   new TransferRequest(transferId, "image/png", "result.png", 123L, SHA256)));
       assertEquals("resource upload is unavailable", reserveFailure.message());
       assertEquals(1, logs.list.size());
-      assertWarn(
-          logs.list.get(0),
-          "reserve",
-          transferId.toString(),
-          "IllegalStateException",
-          "secret-presigned-token");
+      var reservation = logs.list.getFirst();
+      assertEquals(Level.WARN, reservation.getLevel());
+      assertEquals(
+          "daemon resource ticket reserve failed errorType=IllegalStateException",
+          reservation.getFormattedMessage());
+      assertNull(reservation.getThrowableProxy());
 
       Ticket.Failed renewFailure =
           assertInstanceOf(

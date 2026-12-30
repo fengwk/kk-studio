@@ -85,8 +85,8 @@ public class ProviderRepository {
    * Returns retry policy override only (never credentials) for a canonical Provider asset
    * reference.
    */
-  public Optional<ModelHttpErrorPolicy> findHttpRetryPolicy(String providerRef) {
-    Long id = DecimalLongs.parsePositive(providerRef, "providerRef");
+  public Optional<ModelHttpErrorPolicy> findHttpRetryPolicy(Long providerRef) {
+    Long id = DecimalLongs.requirePositive(providerRef, "providerRef");
     return jdbcClient
         .sql("select http_retry_status_codes from provider where id = :id")
         .param("id", id)

@@ -513,7 +513,7 @@ class StrictJsonHttpMessageConverterTest {
                 "{\"type\":\"TEXT\"}", "text",
                 "{\"type\":\"ATTACHMENT\"}", "uploadId",
                 "{\"type\":\"TEMP_ATTACHMENT\"}", "receiptId",
-                "{\"type\":\"RESOURCE\",\"name\":\"file\"}", "blobId")
+                "{\"type\":\"RESOURCE\",\"name\":\"file\"}", "fileToken")
             .entrySet()) {
       MvcResult result =
           mockMvc

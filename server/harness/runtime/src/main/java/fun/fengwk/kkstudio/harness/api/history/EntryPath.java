@@ -1,6 +1,8 @@
 package fun.fengwk.kkstudio.harness.api.history;
 
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
+import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 
 import java.util.HashSet;
 import java.util.List;
@@ -81,6 +83,18 @@ public record EntryPath(List<Entry> entries) {
       }
     }
     return root();
+  }
+
+  /** Whether the latest assistant turn is paused for provider continuation. */
+  public boolean latestAssistantContinues() {
+    for (int index = entries.size() - 1; index >= 0; index--) {
+      if (entries.get(index).payload() instanceof MessagePayload message
+          && message.message().role() == AgentMessageRole.ASSISTANT
+          && message.assistantMetadata() != null) {
+        return message.assistantMetadata().stopReason() == GenerationStopReason.CONTINUE;
+      }
+    }
+    return false;
   }
 
   /** Whether this path starts a new request-context segment after compaction or has no baseline. */

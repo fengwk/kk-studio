@@ -80,7 +80,7 @@ class CatalogParentLockIntegrationTest extends PostgresSpringTestSupport {
     jdbc.update(
         "insert into studio_user (id, username, password_hash, role) values (?, ?, 'test', 'USER')",
         ownerId,
-        "catalog-lock-" + ownerId.toString().substring(0, 8));
+        "catalog-lock-" + ownerId);
   }
 
   @Test

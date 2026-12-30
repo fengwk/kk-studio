@@ -55,6 +55,7 @@ class TempRelayAuthorizationTest {
   private final Long root = nextId();
   private final Long environment = nextId();
   private final UUID operation = UUID.randomUUID();
+  private final UUID deployment = UUID.randomUUID();
   private final Daemon daemon =
       new Daemon(
           environment,
@@ -156,9 +157,11 @@ class TempRelayAuthorizationTest {
         authorization
             .authorizeUpload(user, space, daemon, CWD, null, null, SHA256, operation)
             .operationKey());
+    when(receipts.reference(any(Registration.class)))
+        .thenAnswer(call -> call.getArgument(0, Registration.class).reference(deployment));
     UUID entry = UUID.randomUUID();
     Long receiptId = nextId();
-    String path = ".kk-studio/temp/" + environment + "/" + entry + "/file.txt";
+    String path = ".kk-studio/temp/" + deployment + "/" + environment + "/" + entry + "/file.txt";
     Instant expires = NOW.plusSeconds(3600);
     var report =
         new Publication(operation, entry, "file.txt", "text/plain", 19, SHA256, path, expires);
@@ -187,7 +190,22 @@ class TempRelayAuthorizationTest {
                     SHA256,
                     "/outside/file.txt",
                     expires)));
-    verifyNoInteractions(receipts);
+    verify(receipts, never()).register(any());
+    assertThrows(
+        DomainException.class,
+        () ->
+            authorization.register(
+                daemon,
+                new Publication(
+                    operation,
+                    entry,
+                    "file.txt",
+                    "text/plain",
+                    19,
+                    SHA256,
+                    path.replace(deployment.toString(), UUID.randomUUID().toString()),
+                    expires)));
+    verify(receipts, never()).register(any());
     Registration expected =
         new Registration(
             new Binding(user, space, session, root, null, environment, CWD),
@@ -202,7 +220,7 @@ class TempRelayAuthorizationTest {
         .thenReturn(
             Optional.of(new Directory(session, environment, WorkspaceMode.EXISTING, "/moved")));
     assertThrows(DomainException.class, () -> authorization.register(daemon, report));
-    verifyNoInteractions(receipts);
+    verify(receipts, never()).register(any());
     when(workspaces.find(root))
         .thenReturn(Optional.of(new Directory(session, environment, WorkspaceMode.EXISTING, CWD)));
     when(relations.lockPlacement(space, session))
@@ -223,6 +241,8 @@ class TempRelayAuthorizationTest {
     var grant =
         authorization.authorizeUpload(user, space, daemon, CWD, session, root, null, operation);
     authorization.trackUpload(grant);
+    when(receipts.reference(any(Registration.class)))
+        .thenAnswer(call -> call.getArgument(0, Registration.class).reference(deployment));
     UUID entry = UUID.randomUUID();
     Long receiptId = nextId();
     var report =
@@ -233,7 +253,7 @@ class TempRelayAuthorizationTest {
             "text/plain",
             19,
             SHA256,
-            ".kk-studio/temp/" + environment + "/" + entry + "/file.txt",
+            ".kk-studio/temp/" + deployment + "/" + environment + "/" + entry + "/file.txt",
             NOW.plusSeconds(3600));
     var replacement =
         new Daemon(environment, daemon.instanceId(), UUID.randomUUID(), daemon.publicKey());
@@ -262,18 +282,20 @@ class TempRelayAuthorizationTest {
   @Test
   void keepsReadAndArchiveScopeSeparateFromUploaderIdentity() {
     Long receiptId = nextId();
+    UUID managedEntryId = UUID.randomUUID();
     var reference =
-        new Reference(receiptId, environment, CWD, "path", "a.txt", "text/plain", 1, SHA256);
+        new Reference(managedEntryId, environment, CWD, "path", "a.txt", "text/plain", 1, SHA256);
     var registration =
         new Registration(
             new Binding(user, space, session, root, null, environment, CWD),
-            receiptId,
+            managedEntryId,
             "a.txt",
             "text/plain",
             1,
             SHA256,
             NOW.plusSeconds(60));
-    Snapshot snapshot = new Snapshot(new TempUploadReceipt(registration, session, root), true);
+    Snapshot snapshot =
+        new Snapshot(new TempUploadReceipt(receiptId, registration, session, root), true);
     when(receipts.requireSnapshot(receiptId)).thenReturn(snapshot);
     assertEquals(
         "TEMP_RECEIPT_READ_FORBIDDEN",

@@ -1,4 +1,5 @@
 import { isCanonicalPositiveSigned64 } from '@/shared/lib/decimal'
+import { scopedStorageKey } from '@/shared/deployment-scope'
 import { hasExactKeys, isRecord, nonBlank } from '@/shared/lib/value'
 
 const STORAGE_PREFIX = 'kk-studio.pending-stop:'
@@ -15,7 +16,7 @@ export interface PendingStopOperation {
 }
 
 export function pendingStopStorageKey(userId: string, threadId: string): string {
-  return `${STORAGE_PREFIX}${JSON.stringify([userId, threadId])}`
+  return scopedStorageKey(`${STORAGE_PREFIX}${JSON.stringify([userId, threadId])}`)
 }
 
 export function storePendingStop(

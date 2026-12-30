@@ -43,9 +43,11 @@ import java.util.Objects;
 final class TurnCommitter {
 
   private final DriverRegistry driverRegistry;
+  private final JobWaitReminders jobWaitReminders;
 
-  TurnCommitter(DriverRegistry driverRegistry) {
+  TurnCommitter(DriverRegistry driverRegistry, JobWaitReminders jobWaitReminders) {
     this.driverRegistry = Objects.requireNonNull(driverRegistry, "driverRegistry");
+    this.jobWaitReminders = jobWaitReminders;
   }
 
   /**
@@ -262,6 +264,9 @@ final class TurnCommitter {
       tx.work().request(new WorkTarget(WorkTargetType.THREAD, thread.id()));
     }
     tx.work().complete(claim);
+    if (!launchBoundary && jobWaitReminders != null) {
+      jobWaitReminders.reserve(tx, advanced);
+    }
   }
 
   /** INPUT 与分支内部指令推进输入水位；CONTINUATION / COMPACTION 不推进。 */

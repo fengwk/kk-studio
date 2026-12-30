@@ -1,3 +1,4 @@
+import '@/test-support/deployment-fixture'
 import { expect, test, type Page } from './fixture'
 import { networkInterfaces } from 'node:os'
 import { spawn } from 'node:child_process'
@@ -577,6 +578,7 @@ test('opens independent IDE panes and browser tabs, then restores only the reloa
     await route.fulfill({ response: entry })
   })
   const mock = await mockIde(page, { allTabs: true })
+  await context.route('**/api/auth/deployment', route => route.fulfill({ json: { deploymentId: 'abc00000-0000-4000-8000-000000000001' } }))
   await context.route('**/api/auth/me', route => route.fulfill({ json: { id: '101', username: 'tester', role: 'USER', profile: {} } }))
   await context.route('**/api/harness/interactions**', route => route.fulfill({ json: { items: [], nextCursor: null } }))
   await context.route('**/api/chat-spaces', route => route.fulfill({ json: [{ id: CHAT_SPACE_ID, title: 'IDE space', version: '1' }] }))
@@ -622,7 +624,7 @@ test('opens independent IDE panes and browser tabs, then restores only the reloa
   // Model Chromium's Duplicate Tab by seeding only the two copied tab-local records.
   const copied = await page.evaluate(({ paneKey, sessionKey }) => [
     [paneKey, sessionStorage.getItem(paneKey)], [sessionKey, sessionStorage.getItem(sessionKey)],
-  ], { paneKey: `chat-space-panes:${JSON.stringify(['101', CHAT_SPACE_ID])}`, sessionKey: ideSessionStorageKey('101') })
+  ], { paneKey: `kk-studio:abc00000-0000-4000-8000-000000000001:chat-space-panes:${JSON.stringify(['101', CHAT_SPACE_ID])}`, sessionKey: ideSessionStorageKey('101') })
   const duplicate = await context.newPage()
   await duplicate.addInitScript(records => {
     for (const [key, value] of records) if (key && value) sessionStorage.setItem(key, value)
@@ -650,6 +652,7 @@ test('blocks editor input during membership recheck without reloading the iframe
     await route.fulfill({ response: entry })
   })
   const mock = await mockIde(page, { environmentOwnerId: '102', sharedInSpace: true })
+  await page.route('**/api/auth/deployment', route => route.fulfill({ json: { deploymentId: 'abc00000-0000-4000-8000-000000000001' } }))
   await page.route('**/api/auth/me', route => route.fulfill({ json: { id: '101', username: 'tester', role: 'USER', profile: {} } }))
   await page.route('**/api/harness/interactions**', route => route.fulfill({ json: { items: [], nextCursor: null } }))
   let holdMembership = false

@@ -420,7 +420,7 @@ class HarnessActorThreadServicePostgresTest {
       queue(root.id(), actor, id == 52 ? 2 : 1);
       if (id == 52) {
         jdbc.sql(
-                "update chat_space_session set updated_at = current_timestamp, space_id = :space where session_id = :session")
+                "update chat_space_session set updated_at = current_timestamp, space_id = :space, group_id = (select id from chat_space_group where space_id = :space and kind = 'ROOT') where session_id = :session")
             .param("space", hiddenSpace)
             .param("session", root.sessionId())
             .update();
@@ -515,8 +515,8 @@ class HarnessActorThreadServicePostgresTest {
     jdbc.sql(
             """
         insert into chat_space_session
-          (workspace_mode, space_id, position, session_id, environment_id, cwd, created_by_user_id)
-        values ('EXISTING',:space, :position, :session, :environment, '/', :actor)
+          (workspace_mode, space_id, group_id, position, session_id, environment_id, cwd, created_by_user_id)
+        values ('EXISTING',:space, (select id from chat_space_group where space_id = :space and kind = 'ROOT'), :position, :session, :environment, '/', :actor)
         """)
         .param("space", spaceId)
         .param("position", nextSpacePosition++)
@@ -553,6 +553,10 @@ class HarnessActorThreadServicePostgresTest {
     jdbc.sql("insert into chat_space (id, title) values (:id, :title)")
         .param("id", id)
         .param("title", title)
+        .update();
+    jdbc.sql(
+            "insert into chat_space_group (id, space_id, kind, name) values (?, ?, 'ROOT', 'Root')")
+        .params(nextFixtureId(), id)
         .update();
   }
 
@@ -678,7 +682,7 @@ class HarnessActorThreadServicePostgresTest {
                               identity(user, tx.nextId(), thread.headEntryId()),
                               null,
                               null),
-                          tx.nextId(),
+                          UUID.randomUUID(),
                           HASH,
                           null,
                           null,
@@ -710,8 +714,6 @@ class HarnessActorThreadServicePostgresTest {
                       parent.id(),
                       child,
                       1,
-                      null,
-                      0,
                       null,
                       null,
                       null,

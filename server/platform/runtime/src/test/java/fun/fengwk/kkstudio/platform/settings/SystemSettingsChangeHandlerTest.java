@@ -159,7 +159,7 @@ class SystemSettingsChangeHandlerTest {
             SystemSettingsTestFixture.AI_RUNTIME.subagentMaxDepth(),
             SystemSettingsTestFixture.AI_RUNTIME.subagentMaxConcurrency(),
             SystemSettingsTestFixture.AI_RUNTIME.subagentMaxTotalConcurrency(),
-            SystemSettingsTestFixture.AI_RUNTIME.subagentMaxTurns(),
+            SystemSettingsTestFixture.AI_RUNTIME.jobWaitReminderMinutes(),
             SystemSettingsTestFixture.AI_RUNTIME.modelHttpRetryStatusCodes()),
         SystemSettingsTestFixture.ENVIRONMENT,
         SystemSettingsTestFixture.BACKEND_NETWORK,

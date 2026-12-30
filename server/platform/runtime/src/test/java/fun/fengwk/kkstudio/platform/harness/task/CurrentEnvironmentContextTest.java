@@ -34,17 +34,20 @@ public class CurrentEnvironmentContextTest {
   public void shouldValidateSelectedEnvironmentFacts() {
     EnvironmentId envId = new EnvironmentId(nextTestId());
     assertThrows(
-        IllegalArgumentException.class, () -> new CurrentEnvironmentContext(envId, null, null));
+        IllegalArgumentException.class,
+        () -> new CurrentEnvironmentContext(envId.value(), null, null));
     assertThrows(
-        IllegalArgumentException.class, () -> new CurrentEnvironmentContext(envId, "   ", null));
+        IllegalArgumentException.class,
+        () -> new CurrentEnvironmentContext(envId.value(), "   ", null));
 
     CurrentEnvironmentContext selected =
-        new CurrentEnvironmentContext(envId, "nas-dev", DaemonOperatingSystem.MACOS);
-    assertEquals(envId, selected.environmentId());
+        new CurrentEnvironmentContext(envId.value(), "nas-dev", DaemonOperatingSystem.MACOS);
+    assertEquals(envId.value(), selected.environmentId());
     assertEquals("nas-dev", selected.environmentName());
     assertEquals(DaemonOperatingSystem.MACOS, selected.operatingSystem());
 
-    CurrentEnvironmentContext nameOnly = new CurrentEnvironmentContext(envId, "nas-dev", null);
+    CurrentEnvironmentContext nameOnly =
+        new CurrentEnvironmentContext(envId.value(), "nas-dev", null);
     assertNull(nameOnly.operatingSystem());
   }
 

@@ -25,7 +25,6 @@ class SubagentTaskRequestTest {
                 "task",
                 "coder",
                 null,
-                null,
                 "Review task",
                 "call-1",
                 TestIds.id(100_000L)));
@@ -37,7 +36,6 @@ class SubagentTaskRequestTest {
                 null,
                 "task",
                 "coder",
-                null,
                 null,
                 "Review task",
                 "call-1",
@@ -52,7 +50,6 @@ class SubagentTaskRequestTest {
                   blank,
                   "coder",
                   null,
-                  null,
                   "Review task",
                   "call-1",
                   TestIds.id(100_000L + (INVOCATION))));
@@ -64,22 +61,6 @@ class SubagentTaskRequestTest {
                   PARENT,
                   "task",
                   blank,
-                  null,
-                  null,
-                  "Review task",
-                  "call-1",
-                  TestIds.id(100_000L + (INVOCATION))));
-    }
-    for (int budget : new int[] {0, -1}) {
-      assertThrows(
-          IllegalArgumentException.class,
-          () ->
-              new SubagentTaskRequest(
-                  INVOCATION,
-                  PARENT,
-                  "task",
-                  "coder",
-                  budget,
                   null,
                   "Review task",
                   "call-1",
@@ -97,18 +78,15 @@ class SubagentTaskRequestTest {
             " task\n",
             "coder",
             null,
-            null,
             "Review task",
             "call-1",
             TestIds.id(100_000L + (INVOCATION)));
     assertEquals(" task\n", fresh.prompt());
-    assertNull(fresh.maxTurns());
     assertNull(fresh.resumeThreadId());
     Long child = TestIds.id(3);
     SubagentTaskRequest resumed =
         new SubagentTaskRequest(
-            INVOCATION, PARENT, "continue", "helper", 1, child, "Review task", "call-1", null);
+            INVOCATION, PARENT, "continue", "helper", child, "Review task", "call-1", null);
     assertEquals(child, resumed.resumeThreadId());
-    assertEquals(1, resumed.maxTurns());
   }
 }

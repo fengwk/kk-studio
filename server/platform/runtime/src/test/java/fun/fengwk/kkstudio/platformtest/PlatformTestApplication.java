@@ -21,7 +21,9 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.module.SimpleModule;
 import tools.jackson.databind.ser.std.ToStringSerializer;
 
+import fun.fengwk.kkstudio.common.id.IdGenerator;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
+import fun.fengwk.kkstudio.platform.account.TestIds;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
@@ -52,6 +54,11 @@ import java.time.Duration;
 @SpringBootApplication(scanBasePackages = "fun.fengwk.kkstudio.platform")
 @Import(PlatformHarnessTestConfiguration.class)
 public class PlatformTestApplication {
+  @Bean
+  IdGenerator idGenerator() {
+    return TestIds.generator();
+  }
+
   @Bean
   ThreadOperationGuard threadOperationGuard() {
     return mock(ThreadOperationGuard.class);

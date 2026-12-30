@@ -71,7 +71,7 @@ class RelayTargetAdmissionTest {
         new DaemonGrantRegistry.Entry(
             new EnvironmentId(environmentId),
             instanceId.toString(),
-            new DaemonGrantRegistry.Owner(userId, nextId(), UUID.randomUUID()),
+            new DaemonGrantRegistry.Owner(userId, UUID.randomUUID(), UUID.randomUUID()),
             grant);
     var registry = mock(DaemonGrantRegistry.class);
     var revocation = new AtomicReference<Consumer<DaemonGrantRegistry.Entry>>();
@@ -133,7 +133,7 @@ class RelayTargetAdmissionTest {
         new DaemonGrantRegistry.Entry(
             new EnvironmentId(targetId),
             instanceId.toString(),
-            new DaemonGrantRegistry.Owner(actor, nextId(), UUID.randomUUID()),
+            new DaemonGrantRegistry.Owner(actor, UUID.randomUUID(), UUID.randomUUID()),
             Grant.newBuilder()
                 .setKey(
                     GrantKey.newBuilder().setSubjectKey(ByteString.copyFrom(new byte[32])).build())
@@ -214,7 +214,7 @@ class RelayTargetAdmissionTest {
             new DaemonGrantRegistry.Entry(
                 new EnvironmentId(environmentId),
                 instanceId.toString(),
-                new DaemonGrantRegistry.Owner(actor, nextId(), UUID.randomUUID()),
+                new DaemonGrantRegistry.Owner(actor, UUID.randomUUID(), UUID.randomUUID()),
                 Grant.newBuilder()
                     .setKey(GrantKey.newBuilder().setSubjectKey(ByteString.copyFrom(subjectKey)))
                     .build()));
@@ -263,7 +263,7 @@ class RelayTargetAdmissionTest {
         new DaemonGrantRegistry.Entry(
             new EnvironmentId(environmentId),
             instanceId.toString(),
-            new DaemonGrantRegistry.Owner(null, nextId(), UUID.randomUUID()),
+            new DaemonGrantRegistry.Owner(null, UUID.randomUUID(), UUID.randomUUID()),
             entry.get().grant()));
     assertEquals(
         RelayTarget.AdmissionFailure.UNAUTHORIZED, relayTarget.openAcknowledged(request).failure());
@@ -278,7 +278,7 @@ class RelayTargetAdmissionTest {
         new DaemonGrantRegistry.Entry(
             new EnvironmentId(environmentId),
             instanceId.toString(),
-            new DaemonGrantRegistry.Owner(actor, nextId(), UUID.randomUUID()),
+            new DaemonGrantRegistry.Owner(actor, UUID.randomUUID(), UUID.randomUUID()),
             Grant.newBuilder()
                 .setKey(
                     GrantKey.newBuilder()
@@ -306,7 +306,7 @@ class RelayTargetAdmissionTest {
         new DaemonGrantRegistry.Entry(
             new EnvironmentId(environmentId),
             instanceId.toString(),
-            new DaemonGrantRegistry.Owner(actor, nextId(), UUID.randomUUID()),
+            new DaemonGrantRegistry.Owner(actor, UUID.randomUUID(), UUID.randomUUID()),
             connectionGrant);
     var registry = mock(DaemonGrantRegistry.class);
     var lookupCount = new AtomicInteger();
@@ -349,7 +349,7 @@ class RelayTargetAdmissionTest {
         new DaemonGrantRegistry.Entry(
             new EnvironmentId(environmentId),
             instanceId.toString(),
-            new DaemonGrantRegistry.Owner(actor, nextId(), UUID.randomUUID()),
+            new DaemonGrantRegistry.Owner(actor, UUID.randomUUID(), UUID.randomUUID()),
             Grant.newBuilder()
                 .setKey(
                     GrantKey.newBuilder().setSubjectKey(ByteString.copyFrom(new byte[32])).build())
@@ -392,7 +392,7 @@ class RelayTargetAdmissionTest {
                 environmentId,
                 instanceId,
                 null,
-                UUID.randomUUID(),
+                nextId(),
                 RelayTypes.encodePublicKey(new byte[32])));
 
     assertNull(result.failure());
@@ -522,7 +522,7 @@ class RelayTargetAdmissionTest {
   @Timeout(3)
   void closesAndUnregistersRelayWhenAckDoesNotArrive() throws Exception {
     // Keep the ACK pending until cancellation or close so only the configured bound can expire.
-    var fixture = new RevocationFixture(UUID.randomUUID());
+    var fixture = new RevocationFixture(nextId());
     fixture.grants.add(fixture.entry(new byte[32], ""));
     when(fixture.stream.awaitAcknowledgment())
         .thenAnswer(
@@ -545,7 +545,7 @@ class RelayTargetAdmissionTest {
   @Test
   void closesAndUnregistersRelayWhenAckFails() throws Exception {
     // A failed target ACK must propagate unchanged without leaving an active relay.
-    var fixture = new RevocationFixture(UUID.randomUUID());
+    var fixture = new RevocationFixture(nextId());
     fixture.grants.add(fixture.entry(new byte[32], ""));
     var failure = new IOException("ACK failed");
     when(fixture.stream.awaitAcknowledgment()).thenThrow(failure);
@@ -557,7 +557,7 @@ class RelayTargetAdmissionTest {
   @Test
   void closesAndUnregistersRelayWhenSecondAuthorizationThrows() throws Exception {
     // Fail authorization only after target OPEN and before the ACK wait starts.
-    var fixture = new RevocationFixture(UUID.randomUUID());
+    var fixture = new RevocationFixture(nextId());
     var failure = new IllegalStateException("Target registry unavailable");
     doReturn(Optional.of(fixture.entry(new byte[32], "")))
         .doThrow(failure)
@@ -641,7 +641,7 @@ class RelayTargetAdmissionTest {
       return new DaemonGrantRegistry.Entry(
           new EnvironmentId(environmentId),
           instanceId.toString(),
-          new DaemonGrantRegistry.Owner(userId, nextId(), UUID.randomUUID()),
+          new DaemonGrantRegistry.Owner(userId, UUID.randomUUID(), UUID.randomUUID()),
           Grant.newBuilder().setKey(key).build());
     }
 

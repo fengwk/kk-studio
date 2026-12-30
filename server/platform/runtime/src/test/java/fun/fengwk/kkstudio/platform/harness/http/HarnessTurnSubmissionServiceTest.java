@@ -27,6 +27,7 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.CompactThreadResult;
 import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.TurnReceipt;
+import fun.fengwk.kkstudio.harness.api.command.CommandKeyKind;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
@@ -99,7 +100,7 @@ class HarnessTurnSubmissionServiceTest {
     prepared = mock(TurnPreparation.Prepared.class);
     probe = mock(TurnStartProbe.class);
     threadOperations = mock(ThreadOperationAdmission.class);
-    when(probe.replayOrCheckHead(THREAD, KEY, HEAD)).thenReturn(false);
+    when(probe.replayOrCheckHead(THREAD, CommandKeyKind.EXTERNAL, KEY, HEAD)).thenReturn(false);
     runtimeAgent = runtimeAgent(1L);
     var grant = new HarnessTurnAuthorization.Grant(ACTOR, PLACEMENT, SPACE_ID);
     when(selection.agent()).thenReturn(runtimeAgent);
@@ -190,12 +191,12 @@ class HarnessTurnSubmissionServiceTest {
 
   @Test
   void replayReturnsAcceptanceReceiptWithoutPreparingHost() {
-    when(probe.replayOrCheckHead(THREAD, KEY, HEAD)).thenReturn(true);
+    when(probe.replayOrCheckHead(THREAD, CommandKeyKind.EXTERNAL, KEY, HEAD)).thenReturn(true);
 
     var receipt = service.submit(ACTOR, submission());
 
     assertEquals(1, receipt.commandSequence());
-    verify(probe).replayOrCheckHead(THREAD, KEY, HEAD);
+    verify(probe).replayOrCheckHead(THREAD, CommandKeyKind.EXTERNAL, KEY, HEAD);
     verify(turnPreparation)
         .select(
             TurnPreparation.Purpose.MESSAGE,
@@ -356,7 +357,7 @@ class HarnessTurnSubmissionServiceTest {
   @Test
   void mergeAcceptanceRunsOnReplayAndCanSkipOrRejectBeforeTurnAdmission() {
     var message = new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent("merge")));
-    when(probe.replayOrCheckHead(THREAD, KEY, HEAD)).thenReturn(true);
+    when(probe.replayOrCheckHead(THREAD, CommandKeyKind.MERGE, KEY, HEAD)).thenReturn(true);
 
     service.submitWorkspaceMerge(
         ACTOR,

@@ -1,6 +1,7 @@
 import { createUuid, isCanonicalUuid } from '@/shared/lib/uuid'
 import { hasExactKeys, isRecord, isValidIdeDirectory, utf8ByteLength } from '@/shared/lib/value'
 import { serializeTabSnapshot, writeTabSnapshot, TAB_SESSION_PREFIX, TAB_STATE_MAX_BYTES, type TabStorageArea } from '@/shared/lib/tab-storage'
+import { scopedStorageKey } from '@/shared/deployment-scope'
 import { isCanonicalPositiveSigned64, CANONICAL_POSITIVE_DECIMAL } from '@/shared/lib/decimal'
 
 export { isValidIdeDirectory as isIdeDirectory }
@@ -62,7 +63,7 @@ export interface IdeSessionLoadResult {
 const IDE_SESSION_STORAGE_KEY = `${TAB_SESSION_PREFIX}vscode`
 
 export function ideSessionStorageKey(userId: string): string {
-  return `${IDE_SESSION_STORAGE_KEY}:${userId}`
+  return scopedStorageKey(`${IDE_SESSION_STORAGE_KEY}:${userId}`)
 }
 function parseNullableIntentRevision(value: unknown): string | undefined | null {
   if (value === null) return undefined

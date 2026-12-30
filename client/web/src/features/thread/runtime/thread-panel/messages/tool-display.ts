@@ -110,7 +110,7 @@ function formatKnownToolDetail(
     case 'subagent': return getString(values.description) || getString(values.target)
     case 'task': {
       const subagentType = getString(values.title) || getString(values.subagent_type)
-      const options: Array<[string, unknown]> = [['max_turns', values.max_turns]]
+      const options: Array<[string, unknown]> = []
       // 收起时由 Header 操作「查看执行」承载目标，不展示完整 thread_id；
       // 展开后仍保留原始参数供核对。
       if (expanded) {

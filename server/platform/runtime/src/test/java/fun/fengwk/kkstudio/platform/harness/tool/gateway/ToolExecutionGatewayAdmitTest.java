@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
@@ -39,6 +40,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 /**
  * {@link ToolExecutionGateway#admit}：纯本地 admission——容量 Busy、确定性 Rejected、Admitted 持有资源并由 {@code
@@ -98,14 +100,30 @@ class ToolExecutionGatewayAdmitTest {
     assertEquals(1, tool.resolveTimeoutCalls.get());
   }
 
-  /** 非法 arguments 级超时 fail closed：确定性 INVALID_REQUEST，释放租约且不触达 transport。 */
   @Test
-  void invalidTimeoutIsRejectedAndReleasesResources() {
+  void invalidTimeoutArgumentIsRejectedBeforeAdmission() {
+    var error =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                ToolGatewayTestSupport.environmentRequest(
+                    "call-1",
+                    ToolGatewayTestSupport.ENV_A,
+                    "{\"command\":\"ls\",\"workdir\":\"/home/dev\",\"timeout_seconds\":0}"));
+    assertEquals("timeout_seconds must be positive", error.getMessage());
+  }
+
+  /** 工具解析出无效超时时返回 INVALID_REQUEST，释放租约且不执行工具。 */
+  @Test
+  void invalidResolvedTimeoutIsRejectedAndReleasesResources() {
+    var tool = new ToolGatewayTestSupport.FakeTool(DESCRIPTOR);
+    tool.resolvedTimeout = Duration.ofSeconds(-1);
+    var catalog = new HarnessCatalog(List.of(ToolContribution.of(tool, ToolVisibility.SELECTABLE)));
     ToolGatewayTestSupport.FakeTransport transport = new ToolGatewayTestSupport.FakeTransport();
     ConcurrencyAdmission admission = new ConcurrencyAdmission(1);
     ToolExecutionGateway gateway =
         ToolGatewayTestSupport.gateway(
-            ToolGatewayTestSupport.defaultCatalog(),
+            catalog,
             transport,
             new ToolGatewayTestSupport.FakeResourceStager(),
             ToolGatewayTestSupport.RESOURCE_MAX_BYTES,
@@ -117,12 +135,11 @@ class ToolExecutionGatewayAdmitTest {
             ToolGateway.Rejected.class,
             gateway.admit(
                 ToolGatewayTestSupport.execution(
-                    ToolGatewayTestSupport.environmentRequest(
-                        "call-1",
-                        ToolGatewayTestSupport.ENV_A,
-                        "{\"command\":\"ls\",\"workdir\":\"/home/dev\",\"timeout_seconds\":0}"))));
+                    ToolGatewayTestSupport.hostRequest("call-1", DESCRIPTOR))));
 
     assertEquals(ToolErrorClassifier.INVALID_REQUEST_KIND, rejected.error().kind());
+    assertEquals(1, tool.resolveTimeoutCalls.get());
+    assertTrue(tool.requests.isEmpty());
     assertTrue(transport.invocations.isEmpty());
     admission.tryAcquire().orElseThrow().close();
   }
@@ -506,7 +523,7 @@ class ToolExecutionGatewayAdmitTest {
     return ToolApproval.request(now, "review required", review)
         .decide(
             ToolApprovalDecision.ALLOWED,
-            nextTestId(),
+            UUID.randomUUID(),
             nextTestId(),
             "approved",
             now.plusSeconds(1));

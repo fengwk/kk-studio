@@ -5,9 +5,8 @@ import { NameDialog } from '@/shared/ui/overlays/NameDialog'
 import { freezeTreeCreation, isChatSpaceWriteRejected, type TreeCreation } from './chat-space-action-retry'
 
 /** Names a new directory folder. An unconfirmed write may only retry its frozen request or cancel. */
-export function TreeCreationDialog({ folderId, treeVersion, onCreate, onCancel }: {
+export function TreeCreationDialog({ folderId, onCreate, onCancel }: {
   folderId: string | null
-  treeVersion: string
   onCreate: (request: TreeCreation) => Promise<void>
   onCancel: () => void
 }) {
@@ -15,7 +14,7 @@ export function TreeCreationDialog({ folderId, treeVersion, onCreate, onCancel }
   const [frozen, setFrozen] = useState<TreeCreation>()
 
   async function submit(name: string) {
-    const request = frozen ?? freezeTreeCreation(name, folderId, treeVersion)
+    const request = frozen ?? freezeTreeCreation(name, folderId)
     try {
       await onCreate(request)
     } catch (failure) {

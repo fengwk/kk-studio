@@ -8,7 +8,7 @@ import type { TreeCreation } from './chat-space-action-retry'
 
 beforeEach(() => setLocale('en-US'))
 
-const conflict = new ApiError('Tree version changed', 409, 'version_conflict')
+const conflict = new ApiError('Duplicate name', 409, 'conflict')
 
 it.each([
   ['direct response', conflict],
@@ -20,7 +20,7 @@ it.each([
     .mockRejectedValueOnce(rejection)
     .mockResolvedValue(undefined)
   const cancel = vi.fn()
-  const { rerender } = render(<TreeCreationDialog folderId={null} treeVersion="1" onCreate={create} onCancel={cancel} />)
+  const { rerender } = render(<TreeCreationDialog folderId={null} onCreate={create} onCancel={cancel} />)
   const name = screen.getByRole('textbox', { name: 'Name' })
   await user.type(name, ' Plan ')
   await user.click(screen.getByRole('button', { name: 'Create folder' }))
@@ -29,10 +29,10 @@ it.each([
   expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled()
 
   // A directory update between attempts must not change a possibly accepted request.
-  rerender(<TreeCreationDialog folderId="other" treeVersion="2" onCreate={create} onCancel={cancel} />)
+  rerender(<TreeCreationDialog folderId="other" onCreate={create} onCancel={cancel} />)
   await user.click(screen.getByRole('button', { name: 'Retry creation' }))
   const original = create.mock.calls[0][0]
-  expect(original).toEqual({ name: 'Plan', folderId: null, expectedTreeVersion: '1' })
+  expect(original).toEqual({ name: 'Plan', folderId: null })
   expect(create.mock.calls[1][0]).toEqual(original)
   expect(await screen.findByRole('alert')).toHaveTextContent(rejection.message)
   expect(name).not.toHaveAttribute('readonly')
@@ -41,7 +41,7 @@ it.each([
   await user.type(name, 'Revised')
   await user.click(screen.getByRole('button', { name: 'Create folder' }))
   const replacement = create.mock.calls[2][0]
-  expect(replacement).toEqual({ name: 'Revised', folderId: 'other', expectedTreeVersion: '2' })
+  expect(replacement).toEqual({ name: 'Revised', folderId: 'other' })
   expect(replacement).not.toBe(original)
 })
 
@@ -49,7 +49,7 @@ it('allows cancelling an unconfirmed creation without sending it again', async (
   const user = userEvent.setup()
   const create = vi.fn().mockRejectedValue(new Error('Connection lost'))
   const cancel = vi.fn()
-  render(<TreeCreationDialog folderId={null} treeVersion="1" onCreate={create} onCancel={cancel} />)
+  render(<TreeCreationDialog folderId={null} onCreate={create} onCancel={cancel} />)
   await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Plan')
   await user.click(screen.getByRole('button', { name: 'Create folder' }))
   await screen.findByRole('button', { name: 'Retry creation' })
@@ -61,9 +61,9 @@ it('allows cancelling an unconfirmed creation without sending it again', async (
 it('names a folder in its target folder', async () => {
   const user = userEvent.setup()
   const create = vi.fn<(request: TreeCreation) => Promise<void>>().mockResolvedValue(undefined)
-  render(<TreeCreationDialog folderId="parent" treeVersion="3" onCreate={create} onCancel={vi.fn()} />)
+  render(<TreeCreationDialog folderId="parent" onCreate={create} onCancel={vi.fn()} />)
   expect(screen.getByRole('dialog', { name: 'New folder' })).toBeInTheDocument()
   await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Plans')
   await user.click(screen.getByRole('button', { name: 'Create folder' }))
-  expect(create).toHaveBeenCalledWith({ name: 'Plans', folderId: 'parent', expectedTreeVersion: '3' })
+  expect(create).toHaveBeenCalledWith({ name: 'Plans', folderId: 'parent' })
 })

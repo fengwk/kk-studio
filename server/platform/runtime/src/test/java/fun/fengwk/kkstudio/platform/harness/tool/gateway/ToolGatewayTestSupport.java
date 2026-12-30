@@ -69,8 +69,8 @@ import java.util.function.Supplier;
  */
 final class ToolGatewayTestSupport {
 
-  static final EnvironmentId ENV_A = EnvironmentId.of(901L);
-  static final EnvironmentId ENV_B = EnvironmentId.of(902L);
+  static final EnvironmentId ENV_A = EnvironmentId.of(101L);
+  static final EnvironmentId ENV_B = EnvironmentId.of(102L);
   static final Long INVOCATION_ID = 42L;
   static final Long THREAD_ID = 7L;
   static final Long SESSION_ID = 9L;
@@ -176,7 +176,7 @@ final class ToolGatewayTestSupport {
   static ToolGateway.Execution execution(
       ToolInvocationRequest request, ToolGateway.RemoteExecutionObserver remoteExecutions) {
     return new ToolGateway.Execution(
-        INVOCATION_ID, scope(), request, ToolApproval.notRequired(), remoteExecutions, 43L);
+        INVOCATION_ID, scope(), request, ToolApproval.notRequired(), remoteExecutions, null);
   }
 
   static ToolExecutionGateway gateway(
