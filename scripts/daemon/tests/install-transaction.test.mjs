@@ -29,10 +29,10 @@ function waitForOperation(fixture, operationId) {
   throw new Error(`recovery did not publish its terminal diagnostic: ${file}`)
 }
 
-function addUpdateRelease(fixture) {
+function addUpdateRelease(fixture, binary = null) {
   const asset = `kk-cli-v1.2.0-${fixture.releaseOs}-${fixture.releaseArch}.tar.gz`
   const archive = path.join(fixture.httpDir, asset)
-  fixture.buildArchive(archive, null, '1.2.0')
+  fixture.buildArchive(archive, null, '1.2.0', binary)
   writeFileSync(`${archive}.sha256`, `${sha256Of(archive)}  ${asset}\n`)
 }
 
@@ -307,6 +307,7 @@ exec "${realMv}" "$@"
           FAKE_CARD_WORK: work,
           FAKE_SERVICE_PID: String(pid),
           FAKE_SERVICE_GENERATION: 'stable-generation',
+          FAKE_DAEMON_BUSY: committed ? '1' : '0',
           TMPDIR: path.join(fixture.root, 'tmp'),
         }
         const commandsPath = path.join(fixture.state, 'commands')
@@ -335,6 +336,178 @@ exec "${realMv}" "$@"
     await exercise(false)
     await exercise(true)
   })
+
+  for (const [failure, env, message] of [
+    ['busy', { FAKE_DAEMON_BUSY: '1' }, /另一个安装操作正在执行/],
+    ['preflight', { FAKE_CHECK_FAIL: '1' }, /daemon check .* failed/],
+    ['invalid owner', {}, /无法记录未发布升级事务/],
+  ]) {
+    it(`preserves another prepared upgrade on ${failure}`, () =>
+      withUpgrade(({ fixture, update }) => {
+        const work = path.join(fixture.envRoot, '.work')
+        const owner = failure === 'invalid owner' ? 'invalid' : process.pid
+        const files = [
+          ['managed-transaction', `1|prepared|1.2.0|1.1.1|${owner}|test-boot|55555555-5555-4555-8555-555555555555|${Date.now()}\n`],
+          ['rollback-state/runtime-invocations.json', 'snapshot'],
+          ['lib/kk-cli', 'stage'],
+        ]
+        for (const [name, content] of files) {
+          mkdirSync(path.dirname(path.join(work, name)), { recursive: true, mode: 0o700 })
+          writeFileSync(path.join(work, name), content, { mode: 0o600 })
+        }
+        const commands = path.join(fixture.state, 'commands')
+        const before = readFileSync(commands)
+        const result = update(env)
+        assert.equal(result.status, 1, result.stderr)
+        assert.match(result.stderr, message)
+        for (const [name, content] of files) {
+          assert.deepEqual(readFileSync(path.join(work, name)), Buffer.from(content))
+        }
+        const added = readFileSync(commands).subarray(before.length).toString()
+        assert.doesNotMatch(added, /\b(stop|start|restart|bootout|bootstrap|kickstart)\b/)
+        assert.ok(existsSync(path.join(fixture.state, 'active')))
+        assert.equal(installedVersion(fixture), 'kk-cli 1.1.1')
+      }))
+  }
+
+  function exitingLockHelper(fixture, afterPrepared) {
+    const binary = path.join(fixture.root, 'exiting-helper')
+    copyFileSync(path.join(fixture.envRoot, 'lib/kk-cli'), `${binary}.delegate`)
+    writeExecutable(binary, `#!/bin/sh
+case "$1" in
+  --version) echo 'kk-cli 1.2.0' ;;
+  install-lock)
+    echo locked
+    ${afterPrepared ? 'read -r signal && [ "$signal" = prepared ] || exit 1' : ':'} ;;
+  *) exec "${binary}.delegate" "$@" ;;
+esac
+`)
+    addUpdateRelease(fixture, binary)
+    // Run these shims in the installer shell so wait can reap its own child.
+    const shims = path.join(fixture.root, 'lock-shims.bash')
+    writeFileSync(shims, afterPrepared ? `
+sync() {
+  grep -q '^1|prepared|' "$FAKE_CARD_WORK/managed-transaction" || return 1
+  echo prepared >&9 || return 1
+  wait "$HELPER_PID" || return 1
+  command sync
+}
+` : `
+grep() {
+  if [ "\${2:-}" = locked ]; then wait "$HELPER_PID" || return 1; fi
+  command grep "$@"
+}
+sync() { return 1; }
+`)
+    return { BASH_ENV: shims }
+  }
+
+  it('leaves existing staging untouched when the lock helper exits at readiness', () =>
+    withUpgrade(({ fixture, update }) => {
+      const work = path.join(fixture.envRoot, '.work')
+      mkdirSync(work, { recursive: true, mode: 0o700 })
+      writeFileSync(path.join(work, 'stage'), 'untouched')
+      const record = path.join(fixture.envRoot, 'last-operation.json')
+      const before = readFileSync(record)
+      const result = update(exitingLockHelper(fixture, false))
+      assert.equal(result.status, 1, result.stderr)
+      assert.match(result.stderr, /安装操作锁已失效/)
+      assert.equal(readFileSync(path.join(work, 'stage'), 'utf8'), 'untouched')
+      assert.deepEqual(readFileSync(record), before)
+      assert.equal(installedVersion(fixture), 'kk-cli 1.1.1')
+    }))
+
+  for (const fault of ['lost lock', 'lost lock before stop', 'changed operation']) {
+    it(`preserves successor staging and diagnostics after prepared with ${fault}`, () =>
+      withUpgrade(({ fixture, update }) => {
+        const root = fixture.envRoot
+        const work = path.join(root, '.work')
+        const operation = '33333333-3333-4333-8333-333333333333'
+        const successor = '55555555-5555-4555-8555-555555555555'
+        const lostLock = fault !== 'changed operation'
+        const env = lostLock ? exitingLockHelper(fixture, true) : {}
+        writeExecutable(path.join(fixture.bindir, 'sync'), `#!/bin/sh
+set -e
+cd "$FAKE_CARD_WORK"
+grep -q '^1|prepared|' managed-transaction
+if [ '${lostLock}' = true ]; then
+  rm -rf managed-transaction lib rollback-state previous-lib
+  mkdir lib
+else
+  sed 's/${operation}/${successor}/' managed-transaction > replacement
+  mv replacement managed-transaction
+fi
+echo successor > lib/stage
+echo '{"operationId":"${successor}"}' > ../last-operation.json
+exit ${fault === 'lost lock before stop' ? 0 : 1}
+`)
+        const commands = path.join(fixture.state, 'commands')
+        const before = readFileSync(commands).length
+        const result = update({ ...env, KK_STUDIO_UPDATE_OPERATION_ID: operation })
+        assert.equal(result.status, 1, result.stderr)
+        assert.match(result.stderr, fault === 'lost lock before stop' ? /安装操作锁已失效/ : /无法持久化升级事务/)
+        assert.doesNotMatch(readFileSync(commands).subarray(before).toString(), /\b(stop|bootout)\b/)
+        assert.equal(readFileSync(path.join(root, 'last-operation.json'), 'utf8'), `{"operationId":"${successor}"}\n`)
+        assert.equal(readFileSync(path.join(work, 'lib/stage'), 'utf8'), 'successor\n')
+        const txn = path.join(work, 'managed-transaction')
+        if (lostLock) {
+          assert.equal(existsSync(txn), false)
+        } else {
+          assert.equal(readFileSync(txn, 'utf8').split('|')[6], successor)
+          assert.ok(existsSync(path.join(work, 'previous-lib/kk-cli')))
+        }
+      }))
+  }
+
+  for (const [initial, current] of [
+    ['candidate-started', 'removed'],
+    ['candidate-started', 'committed'],
+    ['prepared', 'corrupt'],
+    ['prepared', 'truncated suffix'],
+  ]) {
+    it(`rechecks ${initial} at lock acquisition when transaction is ${current}`, () =>
+      withUpgrade(({ fixture, update }) => {
+        const result = update()
+        assert.equal(result.status, 0, result.stderr)
+        const root = fixture.envRoot
+        const txn = path.join(root, '.work/managed-transaction')
+        const record = `1|${initial}|1.2.0|1.1.1|${process.pid}|test-boot|55555555-5555-4555-8555-555555555555|${Date.now()}\n`
+        writeFileSync(txn, record, { mode: 0o600 })
+        // Complete the installer transition between the initial read and the lock acknowledgement.
+        const helper = path.join(root, 'lib/kk-cli')
+        renameSync(helper, `${helper}.real`)
+        writeExecutable(helper, `#!/bin/sh
+set -e
+if [ "$1" = install-lock ] && [ "$2" = hold ]; then
+  case "${current}" in
+    removed) rm "${txn}" ;;
+    committed) printf '%s' '${record.replace(initial, 'committed')}' > "${txn}" ;;
+    corrupt) echo invalid > "${txn}" ;;
+    'truncated suffix') printf partial >> "${txn}" ;;
+  esac
+fi
+exec "$0.real" "$@"
+`)
+        const launch = spawnSync('/bin/bash', [path.join(root, 'managed-launcher.sh'), root, SELECTOR], {
+          cwd: fixture.root, encoding: 'utf8', env: {
+            ...process.env, PATH: `${fixture.bindir}:${process.env.PATH}`, HOME: fixture.home,
+            FAKE_SERVICE_STATE: fixture.state, TMPDIR: path.join(fixture.root, 'tmp'),
+          },
+        })
+        const invalid = current === 'corrupt' || current === 'truncated suffix'
+        assert.equal(launch.status, invalid ? 1 : 0, launch.stderr)
+        const events = readFileSync(path.join(fixture.state, 'events'), 'utf8')
+        if (invalid) {
+          assert.equal(readFileSync(txn, 'utf8'), current === 'corrupt' ? 'invalid\n' : `${record}partial`)
+          assert.doesNotMatch(events, /daemon start/)
+        } else {
+          assert.equal(existsSync(txn), false)
+          assert.match(events, /daemon start .*version=kk-cli 1\.2\.0/)
+        }
+        assert.equal(installedVersion(fixture), 'kk-cli 1.2.0')
+        assert.equal(existsSync(path.join(root, '.work/failed-lib')), false)
+      }))
+  }
 
   it('locks and re-reads an abandoned prepared transaction, then records failure without deleting the stage', () =>
     withUpgrade(({ fixture, update }) => {
@@ -394,6 +567,19 @@ exec "${realMv}" "$@"
       `1.1.1 ${process.pid} fixture-generation-1 ${Math.floor(Date.now() / 1000)}\n`, { mode: 0o600 })
     return { seedMarker }
   }
+
+  it('rejects a rolled-back record with a truncated suffix before taking over', () =>
+    withUpgrade(({ fixture, update }) => {
+      seedRolledBackTransaction(fixture, '66666666-6666-4666-8666-666666666666').seedMarker()
+      const txn = path.join(fixture.envRoot, '.work/managed-transaction')
+      const damaged = `${readFileSync(txn, 'utf8')}partial`
+      writeFileSync(txn, damaged)
+      const result = update()
+      assert.equal(result.status, 1, result.stderr)
+      assert.match(result.stderr, /受管升级事务记录无效/)
+      assert.equal(readFileSync(txn, 'utf8'), damaged)
+      assert.equal(installedVersion(fixture), 'kk-cli 1.1.1')
+    }))
 
   it('continues a new update after an online rolled-back recovery without leaking the old identity', () =>
     withUpgrade(({ fixture, update }) => {

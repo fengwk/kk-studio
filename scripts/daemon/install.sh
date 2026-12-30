@@ -257,10 +257,32 @@ restore_program() {
   fi
   return 1
 }
+install_lock_held() {
+  [ "$HELPER_READY" = true ] && kill -0 "$HELPER_PID" 2>/dev/null
+}
+require_install_lock() {
+  install_lock_held || fail "安装操作锁已失效，已停止本次操作。"
+}
+read_transaction_line() {
+  local LC_ALL=C file=$1 bytes line
+  [ -f "$file" ] && [ ! -L "$file" ] || return 1
+  bytes=$(wc -c <"$file") && [ "$bytes" -le 384 ] || return 1
+  IFS= read -r line <"$file" || return 1
+  # The first line and its newline must account for the entire file.
+  [ "$bytes" -eq "$((${#line} + 1))" ] || return 1
+  printf '%s' "$line"
+}
 abort_upgrade() {
   if [ -f "$WORK_DIR/managed-transaction" ]; then
-    local txn_schema txn_phase txn_target txn_old txn_owner txn_boot txn_operation_id txn_started
-    IFS='|' read -r txn_schema txn_phase txn_target txn_old txn_owner txn_boot txn_operation_id txn_started <"$WORK_DIR/managed-transaction" || txn_phase=invalid
+    local line txn_schema txn_phase txn_target txn_old txn_owner txn_boot txn_operation_id txn_started
+    if ! line=$(read_transaction_line "$WORK_DIR/managed-transaction") ||
+      ! IFS='|' read -r txn_schema txn_phase txn_target txn_old txn_owner txn_boot txn_operation_id txn_started <<<"$line" ||
+      [ "$txn_owner" != "$$" ] ||
+      [ "$txn_operation_id" != "$OPERATION_ID" ] || [ "$txn_started" != "$TRANSACTION_STARTED" ]; then
+      RECOVERY_REQUIRED=true
+      PRESERVE_OPERATION_RECORD=true
+      return 0
+    fi
     case "$txn_phase" in
       swap-started | candidate-pending | candidate-started | rolling-back)
         if rollback_update; then
@@ -287,7 +309,7 @@ clean_staging() {
   for path in ${TEMP_PATHS[@]+"${TEMP_PATHS[@]}"}; do
     if ! rm -f "$path"; then cleanup_failed=true; fi
   done
-  if [ "$WORK_STARTED" = true ]; then
+  if [ "$WORK_STARTED" = true ] && install_lock_held; then
     if [ "$RECOVERY_REQUIRED" = false ] && needs_program_restore && ! restore_program; then
       PHASE_CODE=restore
       FAILURE_REASON="${FAILURE_REASON:+$FAILURE_REASON }无法恢复旧程序目录。"
@@ -388,12 +410,12 @@ cleanup() {
   if [ "$PROGRAM_PUBLISH_ATTEMPTED" = true ] && [ ! -e "$WORK_DIR/lib" ] && [ -d "$INSTALLED_LIB" ]; then
     published=true
   fi
-  if [ "$code" -ne 0 ] && [ "$ACTION" = update ] && [ -f "$WORK_DIR/managed-transaction" ]; then
+  if [ "$code" -ne 0 ] && [ "$ACTION" = update ] && [ -n "$TRANSACTION_STARTED" ] && install_lock_held; then
     abort_upgrade
   fi
   if ! clean_staging "$code" && [ "$code" -eq 0 ]; then code=1; fi
   if [ "$HELPER_READY" = true ]; then
-    record_operation "$code" || code=1
+    install_lock_held && record_operation "$code" || code=1
   fi
   release_resources || code=1
   report_outcome "$code" "$published"
@@ -604,6 +626,7 @@ hold_install_lock() {
   for ((attempt = 0; attempt <= VERIFY_TIMEOUT_SECONDS * 10; attempt++)); do
     if grep -qx 'locked' "$ready" 2>/dev/null; then
       HELPER_READY=true
+      require_install_lock
       return 0
     fi
     if ! kill -0 "$HELPER_PID" 2>/dev/null; then
@@ -763,6 +786,7 @@ stage_publish_file() {
 # .work 是本卡片唯一暂存区。清理残留前必须在锁内恢复尚未被替换的旧程序。
 # 新旧 lib 位于同一文件系统，发布和恢复都使用 rename。
 stage_program() {
+  require_install_lock
   WORK_STARTED=true
   rm -rf "$WORK_DIR" || fail "无法清理旧暂存区。"
   mkdir -m 0700 "$WORK_DIR" || fail "无法在卡片目录创建暂存区。"
@@ -781,7 +805,7 @@ stage_recovery_launcher() {
 set -euo pipefail
 umask 077
 KK_MANAGED_RECOVERY_LAUNCHER
-  declare -f launchd_main_pid valid_selector >>"$BOOTSTRAP_DIR/managed-launcher"
+  declare -f launchd_main_pid valid_selector read_transaction_line >>"$BOOTSTRAP_DIR/managed-launcher"
   cat >>"$BOOTSTRAP_DIR/managed-launcher" <<'KK_MANAGED_RECOVERY_LAUNCHER'
 
 ROOT=${1:-}
@@ -1044,10 +1068,9 @@ restore_state() {
   fi
 }
 read_transaction() {
-  local extra
-  [ -f "$TXN" ] && [ ! -L "$TXN" ] || return 1
-  [ "$(wc -c <"$TXN")" -le 384 ] && [ "$(wc -l <"$TXN")" -eq 1 ] || return 1
-  IFS='|' read -r schema phase target old owner boot opid started extra <"$TXN" || return 1
+  local extra line
+  line=$(read_transaction_line "$TXN") || return 1
+  IFS='|' read -r schema phase target old owner boot opid started extra <<<"$line" || return 1
   [ "$schema" = 1 ] && [ -z "${extra:-}" ] || return 1
   [[ $phase =~ ^(prepared|swap-started|candidate-pending|candidate-started|rolling-back|rolled-back|committed|abandoned)$ ]] || return 1
   [[ $target =~ ^[0-9A-Za-z._+-]{1,64}$ && $old =~ ^[0-9A-Za-z._+-]{1,64}$ ]] || return 1
@@ -1094,13 +1117,19 @@ if ! read_transaction; then
   [ ! -e "$TXN" ] && [ ! -L "$TXN" ] && [ "$MODE" = start ] || exit 1
   start_daemon
 fi
+# The installer holds the lock while waiting for the same-boot candidate to start.
+if [ "$MODE" = start ] && [ "$phase" != abandoned ] && [ "$phase" != rolled-back ] &&
+  { [ "$phase" != candidate-pending ] || [ "$(boot_id)" != "$boot" ]; }; then
+  acquire_lock || exit $?
+  # The installer may have committed, cleaned up or replaced the transaction.
+  if ! read_transaction; then
+    [ ! -e "$TXN" ] && [ ! -L "$TXN" ] || { release_lock || true; exit 1; }
+    release_lock || exit 1
+    start_daemon
+  fi
+fi
 case "$phase" in
   committed)
-    if [ "$MODE" = start ]; then
-      acquire_lock || exit $?
-      read_transaction || { release_lock || true; start_daemon; }
-      [ "$phase" = committed ] || { release_lock || true; exec "$0" "$ROOT" "$SELECTOR" start; }
-    fi
     rm -f "$TXN"
     rm -rf "$PREVIOUS" "$STATE_BACKUP" "$WORK/failed-lib" "$WORK/lib"
     if [ "$MODE" = recover-only ]; then exit 0; fi
@@ -1108,11 +1137,6 @@ case "$phase" in
     start_daemon
     ;;
   prepared)
-    if [ "$MODE" = start ]; then
-      acquire_lock || exit $?
-      read_transaction || { release_lock || true; start_daemon; }
-      [ "$phase" = prepared ] || { release_lock || true; exec "$0" "$ROOT" "$SELECTOR" start; }
-    fi
     write_prepared_terminal || { [ "$MODE" = recover-only ] || release_lock || true; exit 1; }
     if [ "$MODE" = recover-only ]; then exit 0; fi
     release_lock || exit 1
@@ -1120,11 +1144,13 @@ case "$phase" in
     ;;
   abandoned)
     if [ "$MODE" = recover-only ]; then exit 0; fi
+    release_lock || exit 1
     start_daemon
     ;;
   candidate-pending)
-    if [ "$MODE" = start ] && [ "$(boot_id)" = "$boot" ]; then
+    if [ "$MODE" = start ] && { [ "$LOCK_FD" = false ] || [ "$(boot_id)" = "$boot" ]; }; then
       write_txn candidate-started
+      release_lock || exit 1
       nohup "$0" "$ROOT" "$SELECTOR" watch-candidate "$target" "$old" "$owner" "$boot" "$opid" "$started" \
         >/dev/null 2>&1 </dev/null &
       start_daemon
@@ -1133,9 +1159,6 @@ case "$phase" in
 esac
 case "$phase" in
   swap-started | candidate-pending | candidate-started | rolling-back)
-    if [ "$MODE" = start ]; then
-      acquire_lock || exit $?
-    fi
     rollback || { release_lock || true; exit 1; }
     release_lock || exit 1
     if [ "$MODE" = recover-only ]; then exit 0; fi
@@ -1144,6 +1167,7 @@ case "$phase" in
     ;;
   rolled-back)
     if [ "$MODE" = recover-only ]; then exit 0; fi
+    release_lock || exit 1
     start_terminal_watcher
     start_daemon
     ;;
@@ -1412,10 +1436,9 @@ cmd_uninstall_arguments() {
 recover_pending_transaction() {
   local transaction="$WORK_DIR/managed-transaction" schema txn_phase txn_target owner boot txn_operation_id txn_started marker attempt txn_online=false pending_result
   [ -e "$transaction" ] || [ -L "$transaction" ] || return 0
-  [ -f "$transaction" ] && [ ! -L "$transaction" ] &&
-    [ "$(wc -c <"$transaction")" -le 384 ] && [ "$(wc -l <"$transaction")" -eq 1 ] ||
-    fail "受管升级事务记录无效；为保护当前程序，拒绝继续。"
-  IFS='|' read -r schema txn_phase txn_target OLD_VERSION owner boot txn_operation_id txn_started <"$transaction" ||
+  local line
+  line=$(read_transaction_line "$transaction") || fail "受管升级事务记录无效；为保护当前程序，拒绝继续。"
+  IFS='|' read -r schema txn_phase txn_target OLD_VERSION owner boot txn_operation_id txn_started <<<"$line" ||
     fail "无法读取受管升级事务；为保护当前程序，拒绝继续。"
   [ "$schema" = 1 ] && [[ $txn_target =~ $VERSION_PATTERN && $OLD_VERSION =~ $VERSION_PATTERN && $txn_operation_id =~ $UUID_PATTERN && $txn_started =~ ^[0-9]+$ ]] ||
     fail "受管升级事务字段无效；为保护当前程序，拒绝继续。"
@@ -1455,9 +1478,12 @@ recover_pending_transaction() {
       fi
       ;;
     swap-started | candidate-pending | candidate-started | rolling-back)
+      # A failed takeover is not a terminal result for the interrupted operation.
+      PRESERVE_OPERATION_RECORD=true
       stop_service_and_wait '恢复中断的升级事务'
       PHASE_CODE=rollback
       recover_with_launcher || fail "无法恢复中断的升级事务；原事务已保留。"
+      PRESERVE_OPERATION_RECORD=false
       UPDATE_ROLLED_BACK=true
       ROLLBACK_ONLINE=false
       if [ "$SERVICE_WAS_RUNNING" = true ]; then
@@ -1516,6 +1542,7 @@ cmd_install_or_update() {
   ensure_private_root "$ENV_ROOT"
   check_managed_paths
   check_existing_program
+  require_install_lock
   recover_pending_transaction
   if needs_program_restore; then
     PHASE_CODE=restore
@@ -1533,6 +1560,7 @@ cmd_install_or_update() {
   if [ "$operation" = update ]; then
     prepare_upgrade_transaction
   fi
+  require_install_lock
   stop_service_and_wait '6/7 停止发布启动'
   if [ "$operation" = update ]; then
     rm -rf "$WORK_DIR/rollback-state" || fail "无法刷新已停止 Daemon 的事务快照。"
