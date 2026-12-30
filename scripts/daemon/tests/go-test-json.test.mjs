@@ -59,12 +59,15 @@ test('rejects empty reports and diagnoses failures without printing subtest argu
   assert.equal(run([], 'Linux').status, 1)
   const result = run([
     ...lifecycle('TestNative/private-argument'),
+    event('TestNative/private-argument', 'output', NATIVE_PACKAGE, { Output: '    logic_test.go:42: private diagnostic' }),
     event('TestNative/private-argument', 'fail'),
-    { Package: 'example/build', Action: 'fail' },
+    { Action: 'build-output', ImportPath: 'example/util', Output: 'C:\\private\\file.go:17:4: private error' },
+    { Package: 'example/build', Action: 'fail', FailedBuild: 'example/util' },
   ], 'Linux')
   assert.equal(result.status, 1)
-  assert.match(result.stderr, /internal\/native:TestNative/)
+  assert.match(result.stderr, /internal\/native:TestNative \(logic_test\.go:42\)/)
   assert.match(result.stderr, /example\/build/)
+  assert.match(result.stderr, /example\/util \(file\.go:17:4\)/)
   assert.doesNotMatch(result.stderr + result.stdout, /private/)
 })
 

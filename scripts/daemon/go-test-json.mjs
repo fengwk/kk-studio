@@ -21,6 +21,7 @@ const counts = { pass: 0, skip: 0 }
 const native = { pass: 0, skip: 0 }
 const nativeResults = new Map()
 const failures = new Set()
+const locations = new Map()
 const input = createReadStream(file, { encoding: 'utf8' })
 const lines = createInterface({ input, crlfDelay: Infinity })
 
@@ -36,11 +37,23 @@ try {
       console.error('invalid Go test JSON event')
       process.exit(1)
     }
-    if (!terminalActions.has(event?.Action)) continue
+    const name = event.Test?.split('/')[0]
+    const key = name ? `${event.Package}:${name}` : event.Package
+    if (event.Action === 'output' || event.Action === 'build-output') {
+      // Keep only source coordinates, never absolute paths, messages or subtest arguments.
+      const location = /(?:^|[\s/\\])([\w.-]+\.go:\d+(?::\d+)?)\b/u.exec(event.Output)?.[1]
+      if (location) {
+        const source = event.Action === 'build-output' ? event.ImportPath : key
+        const lines = locations.get(source) ?? new Set()
+        if (lines.size < 5) lines.add(location)
+        locations.set(source, lines)
+      }
+      continue
+    }
+    if (!terminalActions.has(event.Action)) continue
     if (event.Action === 'fail') {
-      // Report the package or top-level test, not raw output or subtest parameters.
-      const name = event.Test?.split('/')[0]
-      failures.add(name ? `${event.Package}:${name}` : event.Package)
+      failures.add(key)
+      if (event.FailedBuild) failures.add(event.FailedBuild)
       continue
     }
     if (!event.Test) continue
@@ -60,7 +73,8 @@ try {
 console.log(`Go test events: pass=${counts.pass}, skip=${counts.skip}; internal/native: pass=${native.pass}, skip=${native.skip}`)
 if (failures.size > 0) {
   for (const failure of failures) {
-    console.error(`Go test failed: ${failure}`)
+    const coordinates = [...(locations.get(failure) ?? [])].join(', ')
+    console.error(`Go test failed: ${failure}${coordinates ? ` (${coordinates})` : ''}`)
   }
   process.exit(1)
 }

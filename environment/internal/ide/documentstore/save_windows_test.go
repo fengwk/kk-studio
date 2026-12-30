@@ -3,7 +3,9 @@ package documentstore
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"golang.org/x/sys/windows"
@@ -30,20 +32,37 @@ func TestWindowsSavePreservesProtectedDACL(t *testing.T) {
 	acl, _, err := sd.DACL()
 	requireError(t, err, nil)
 	requireError(t, windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, acl, nil), nil)
-	readSecurity := func() string {
+	readSecurity := func() (*windows.SECURITY_DESCRIPTOR, string) {
 		f := must(t, func() (*os.File, error) { return os.Open(path) })
 		defer f.Close()
-		_, text, err := security(f)
+		descriptor, text, err := security(f)
 		requireError(t, err, nil)
-		return text
+		flags, _, err := descriptor.Control()
+		requireError(t, err, nil)
+		if flags&windows.SE_DACL_PROTECTED == 0 {
+			t.Fatal("expected a protected DACL")
+		}
+		return descriptor, text
 	}
-	before := readSecurity()
+	target, before := readSecurity()
 	d := update(t, s, open(t, s, path), "\xef\xbb\xbfchanged\r\n", []byte{1})
-	saved := must(t, func() (Document, error) { return s.Save(context.Background(), path, d.Revision) })
+	saved, err := s.Save(t.Context(), path, d.Revision)
+	if errors.Is(err, ErrUnsafeSave) {
+		// Distinguish descriptor creation from other refusals without retrying the save.
+		stage := must(t, func() (*os.File, error) { return createWindowsStage(filepath.Dir(path), target) })
+		defer stage.Close()
+		_, text, readErr := security(stage)
+		requireError(t, readErr, nil)
+		if text != before {
+			t.Fatal("explicit staging descriptor differs from target")
+		}
+		t.Fatal("unsafe save despite matching staging descriptor")
+	}
+	requireError(t, err, nil)
 	if saved.Dirty || saved.Checkpoint != nil || saved.Revision <= d.Revision || !bytes.Equal(saved.Base, d.Draft) {
 		t.Fatal("save did not advance base")
 	}
-	if got := readSecurity(); got != before {
+	if _, got := readSecurity(); got != before {
 		t.Fatal("security descriptor changed")
 	}
 	if after := open(t, restart(t, s, dir), path); after.Dirty || !bytes.Equal(after.Base, d.Draft) {
