@@ -276,6 +276,49 @@ class ExecutionInteractionPostgresTest {
   }
 
   @Test
+  void resumesLocalApprovalsAfterTheMergedQuestionAndApprovalPage() {
+    var fixture = fixture();
+    var source = localTurn(fixture, fixture.agent(), fixture.actor());
+    var target = localTurn(fixture, localAgent(fixture.space(), fixture.env()), fixture.actor());
+    var expected =
+        store.transaction(
+            tx -> {
+              tx.threads().lock(target.root()).orElseThrow();
+              var local = tx.driverStorage("local", LocalExecutionStore.class);
+              var run = local.lock(target.run()).orElseThrow();
+              var journal = (ObjectNode) HarnessJson.STRICT_DECIMAL.readTree(run.journal());
+              var approvals = journal.withObjectProperty("approvals");
+              var template = approvals.withObjectProperty("native-a");
+              var ids =
+                  new ArrayList<>(
+                      List.of(target.question().toString(), target.approval().toString()));
+              while (ids.size() < 101) {
+                String id = Long.toString(tx.nextId());
+                approvals.set("native-" + id, template.deepCopy().put("interactionId", id));
+                ids.add(id);
+              }
+              local.journal(run.id(), journal.toString());
+              return ids;
+            });
+    String root = target.root().toString();
+    var first = ok(call(fixture, source, "thread.interactions", List.of(root)));
+    assertTrue(first.path("hasMore").asBoolean());
+    assertEquals(
+        expected.subList(0, 100),
+        first
+            .path("items")
+            .valueStream()
+            .map(row -> row.path("interactionId").asString())
+            .toList());
+    String cursor = first.path("nextCursor").asString();
+    var last = ok(call(fixture, source, "thread.interactions", List.of(root, "--cursor", cursor)));
+    assertEquals(1, last.path("items").size());
+    assertEquals(expected.getLast(), last.path("items").get(0).path("interactionId").asString());
+    assertFalse(last.path("hasMore").asBoolean());
+    assertFalse(last.has("nextCursor"));
+  }
+
+  @Test
   void localAnswerReplayIsBoundToThePlatformQuestionNotARecycledNativeId() {
     var fixture = fixture();
     var source = localTurn(fixture, fixture.agent(), fixture.actor());
