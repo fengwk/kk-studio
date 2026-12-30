@@ -145,7 +145,8 @@ function studioProxy({ baseUrl, ideOrigin, lanHttp }) {
   } else {
     check(origin.hostname === '127.0.0.1' || origin.hostname === 'localhost', 'StudioMustBeLoopback')
   }
-  // Block arbitrary loopback traffic while allowing only the Studio UI and its IDE gateway.
+  // LAN lists both host:port pairs and disables implicit loopback bypass.
+  // Local acceptance bypasses the hostname without restricting ports.
   return {
     server: 'http://127.0.0.1:1',
     bypass: lanHttp ? `<-loopback>;${origin.host};${ide.host}` : origin.hostname,
@@ -1094,7 +1095,11 @@ try {
     // Diagnostics must never replace the acceptance failure.
   }
   recordTrace('driver-failed', { stage, detail, ...(diagnostics ? { diagnostics } : {}) })
-  saveTrace()
+  try {
+    saveTrace()
+  } catch {
+    // A missing trace must not mask the original failure frame.
+  }
   emit({ event: 'failure', stage, detail })
   process.exitCode = 1
 } finally {
