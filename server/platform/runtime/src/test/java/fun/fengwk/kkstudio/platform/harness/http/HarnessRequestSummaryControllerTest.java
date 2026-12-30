@@ -5,14 +5,12 @@ import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -22,16 +20,16 @@ import jakarta.servlet.ServletException;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import org.springframework.transaction.annotation.Isolation;
-import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
+import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipalArgumentResolver;
 import fun.fengwk.kkstudio.platform.account.role.StudioRole;
+import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessVisibility;
 import fun.fengwk.kkstudio.platform.harness.builtin.query.RequestSummaryService;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessProviderRequestPreviewDTO;
@@ -52,37 +50,20 @@ class HarnessRequestSummaryControllerTest {
       new StudioPrincipal(Long.valueOf(4473924L), StudioRole.USER);
 
   private final RequestSummaryService service = mock(RequestSummaryService.class);
-  private final HarnessVisibility visibility = mock(HarnessVisibility.class);
-  private final MockMvc mvc =
-      MockMvcBuilders.standaloneSetup(new HarnessRequestSummaryController(service, visibility))
-          .setCustomArgumentResolvers(new StudioPrincipalArgumentResolver())
-          .defaultRequest(get("/").requestAttr(StudioBrowserSession.PRINCIPAL_ATTRIBUTE, PRINCIPAL))
-          .build();
+  private final MockMvc mvc = mvc(service);
 
-  @Test
-  void bothSummaryEndpointsDeclareShortRepeatableReadOnlyTransactions() throws Exception {
-    Transactional threadTransaction =
-        HarnessRequestSummaryController.class
-            .getMethod("getThreadRequestSummary", String.class, StudioPrincipal.class)
-            .getAnnotation(Transactional.class);
-    Transactional providerTransaction =
-        HarnessRequestSummaryController.class
-            .getMethod("getProviderRequest", String.class, String.class, StudioPrincipal.class)
-            .getAnnotation(Transactional.class);
-
-    assertNotNull(threadTransaction);
-    assertNotNull(providerTransaction);
-    assertEquals(Isolation.REPEATABLE_READ, threadTransaction.isolation());
-    assertEquals(Isolation.REPEATABLE_READ, providerTransaction.isolation());
-    assertTrue(threadTransaction.readOnly());
-    assertTrue(providerTransaction.readOnly());
+  private static MockMvc mvc(RequestSummaryService service) {
+    return MockMvcBuilders.standaloneSetup(new HarnessRequestSummaryController(service))
+        .setCustomArgumentResolvers(new StudioPrincipalArgumentResolver())
+        .defaultRequest(get("/").requestAttr(StudioBrowserSession.PRINCIPAL_ATTRIBUTE, PRINCIPAL))
+        .build();
   }
 
   @Test
   void mapsThreadPathToExactRequestSummary() throws Exception {
     HarnessRequestSummaryDTO summary = new HarnessRequestSummaryDTO();
     summary.setMessages(List.of(message("USER", 1), message("ASSISTANT", 2)));
-    when(service.getThreadRequestSummary(PRINCIPAL.userId(), THREAD_ID)).thenReturn(summary);
+    when(service.getThreadRequestSummary(PRINCIPAL, THREAD_ID)).thenReturn(summary);
 
     mvc.perform(get("/api/harness/builtin/threads/{threadId}/request-summary", THREAD_ID))
         .andExpect(status().isOk())
@@ -94,14 +75,13 @@ class HarnessRequestSummaryControllerTest {
         .andExpect(jsonPath("$.messages[1].role").value("ASSISTANT"))
         .andExpect(jsonPath("$.messages[1].contentCount").value(2));
 
-    verify(visibility).requireThread(PRINCIPAL, THREAD_ID);
-    verify(service).getThreadRequestSummary(PRINCIPAL.userId(), THREAD_ID);
+    verify(service).getThreadRequestSummary(PRINCIPAL, THREAD_ID);
   }
 
   @Test
   void threadSummarySerializesExplicitNullMessages() throws Exception {
     HarnessRequestSummaryDTO summary = new HarnessRequestSummaryDTO();
-    when(service.getThreadRequestSummary(PRINCIPAL.userId(), THREAD_ID)).thenReturn(summary);
+    when(service.getThreadRequestSummary(PRINCIPAL, THREAD_ID)).thenReturn(summary);
 
     mvc.perform(get("/api/harness/builtin/threads/{threadId}/request-summary", THREAD_ID))
         .andExpect(status().isOk())
@@ -116,7 +96,7 @@ class HarnessRequestSummaryControllerTest {
     preview.setModelName("gpt-5");
     preview.setSourceHeadEntryId(ENTRY_ID.toString());
     preview.setMessages(List.of(message("USER", 1)));
-    when(service.previewHistorical(PRINCIPAL.userId(), SESSION_ID, ENTRY_ID)).thenReturn(preview);
+    when(service.previewHistorical(PRINCIPAL, SESSION_ID, ENTRY_ID)).thenReturn(preview);
 
     mvc.perform(
             get(
@@ -133,12 +113,15 @@ class HarnessRequestSummaryControllerTest {
         .andExpect(jsonPath("$.messages[0].role").value("USER"))
         .andExpect(jsonPath("$.messages[0].contentCount").value(1));
 
-    verify(visibility).requireSession(PRINCIPAL, SESSION_ID);
-    verify(service).previewHistorical(PRINCIPAL.userId(), SESSION_ID, ENTRY_ID);
+    verify(service).previewHistorical(PRINCIPAL, SESSION_ID, ENTRY_ID);
   }
 
   @Test
-  void rejectsThreadBeforeSummaryWhenAccessFails() throws Exception {
+  void rejectsThreadBeforeSummaryWhenAccessFails() {
+    var runtime = mock(HarnessRuntime.class);
+    var models = mock(ModelRepository.class);
+    var visibility = mock(HarnessVisibility.class);
+    var mvc = mvc(new RequestSummaryService(runtime, models, visibility));
     doThrow(HarnessVisibility.notFound()).when(visibility).requireThread(PRINCIPAL, THREAD_ID);
 
     ServletException failure =
@@ -150,11 +133,15 @@ class HarnessRequestSummaryControllerTest {
 
     assertInstanceOf(DomainException.class, failure.getCause());
     verify(visibility).requireThread(PRINCIPAL, THREAD_ID);
-    verify(service, never()).getThreadRequestSummary(PRINCIPAL.userId(), THREAD_ID);
+    verifyNoInteractions(runtime, models);
   }
 
   @Test
-  void rejectsSessionBeforePreviewWhenAccessFails() throws Exception {
+  void rejectsSessionBeforePreviewWhenAccessFails() {
+    var runtime = mock(HarnessRuntime.class);
+    var models = mock(ModelRepository.class);
+    var visibility = mock(HarnessVisibility.class);
+    var mvc = mvc(new RequestSummaryService(runtime, models, visibility));
     doThrow(HarnessVisibility.notFound()).when(visibility).requireSession(PRINCIPAL, SESSION_ID);
 
     ServletException failure =
@@ -169,13 +156,13 @@ class HarnessRequestSummaryControllerTest {
 
     assertInstanceOf(DomainException.class, failure.getCause());
     verify(visibility).requireSession(PRINCIPAL, SESSION_ID);
-    verify(service, never()).previewHistorical(PRINCIPAL.userId(), SESSION_ID, ENTRY_ID);
+    verifyNoInteractions(runtime, models);
   }
 
   @Test
   void domainConflictPassesThroughWithoutHttpBoundaryTranslation() {
     DomainException conflict = DomainException.conflict("PREVIEW_UNSUPPORTED", "unsupported");
-    when(service.previewHistorical(PRINCIPAL.userId(), SESSION_ID, ENTRY_ID)).thenThrow(conflict);
+    when(service.previewHistorical(PRINCIPAL, SESSION_ID, ENTRY_ID)).thenThrow(conflict);
 
     ServletException failure =
         assertThrows(

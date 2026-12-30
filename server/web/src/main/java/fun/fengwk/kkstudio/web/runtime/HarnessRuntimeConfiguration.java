@@ -37,6 +37,7 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessExecutionLookup;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessVisibility;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.admission.HarnessExecutionAdmissionProperties;
 import fun.fengwk.kkstudio.platform.harness.builtin.query.RequestSummaryService;
@@ -213,8 +214,8 @@ public class HarnessRuntimeConfiguration {
 
   @Bean
   public RequestSummaryService requestSummaryService(
-      HarnessRuntime runtime, ModelRepository modelRepository) {
-    return new RequestSummaryService(runtime, modelRepository);
+      HarnessRuntime runtime, ModelRepository modelRepository, HarnessVisibility visibility) {
+    return new RequestSummaryService(runtime, modelRepository, visibility);
   }
 
   /** fail-fast 单线程 drain executor：串行执行 drain，拒绝时同步抛错。 */

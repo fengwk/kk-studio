@@ -1,5 +1,8 @@
 package fun.fengwk.kkstudio.platform.harness.builtin.query;
 
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
+
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
@@ -9,8 +12,10 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.history.VisibleHistory;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.catalog.model.Model;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessVisibility;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessProviderRequestPreviewDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessRequestSummaryDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessRequestSummaryMessageDTO;
@@ -22,16 +27,23 @@ import java.util.Objects;
  * Owner-scoped structural request summaries from visible history; never materializes a Provider
  * request.
  */
-public final class RequestSummaryService {
+public class RequestSummaryService {
   private final HarnessRuntime runtime;
   private final ModelRepository modelRepository;
+  private final HarnessVisibility visibility;
 
-  public RequestSummaryService(HarnessRuntime runtime, ModelRepository modelRepository) {
+  public RequestSummaryService(
+      HarnessRuntime runtime, ModelRepository modelRepository, HarnessVisibility visibility) {
     this.runtime = Objects.requireNonNull(runtime, "runtime");
     this.modelRepository = Objects.requireNonNull(modelRepository, "modelRepository");
+    this.visibility = Objects.requireNonNull(visibility, "visibility");
   }
 
-  public HarnessRequestSummaryDTO getThreadRequestSummary(Long actorId, Long threadId) {
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+  public HarnessRequestSummaryDTO getThreadRequestSummary(
+      StudioPrincipal principal, Long threadId) {
+    visibility.requireThread(principal, threadId);
+    Long actorId = principal.userId();
     var path = runtime.getThreadHistory(threadId).path();
     HarnessRequestSummaryDTO dto = new HarnessRequestSummaryDTO();
     dto.setMessages(
@@ -41,8 +53,11 @@ public final class RequestSummaryService {
     return dto;
   }
 
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public HarnessProviderRequestPreviewDTO previewHistorical(
-      Long actorId, Long sessionId, Long entryId) {
+      StudioPrincipal principal, Long sessionId, Long entryId) {
+    visibility.requireSession(principal, sessionId);
+    Long actorId = principal.userId();
     EntryPath path = runtime.getSessionEntryPath(sessionId, entryId);
     var head = path.head();
     AssistantMessageMetadata metadata;

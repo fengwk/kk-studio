@@ -27,8 +27,7 @@ class HarnessRequestSummaryControllerTest extends HarnessThreadControllerTestSup
     HarnessRequestSummaryDTO summary = new HarnessRequestSummaryDTO();
     summary.setMessages(
         List.of(message(AgentMessageRole.USER, 1), message(AgentMessageRole.ASSISTANT, 2)));
-    when(requestSummaryService.getThreadRequestSummary(PRINCIPAL.userId(), id(1)))
-        .thenReturn(summary);
+    when(requestSummaryService.getThreadRequestSummary(PRINCIPAL, id(1))).thenReturn(summary);
 
     mockMvc
         .perform(get("/api/harness/builtin/threads/" + idText(1) + "/request-summary"))
@@ -41,8 +40,8 @@ class HarnessRequestSummaryControllerTest extends HarnessThreadControllerTestSup
         .andExpect(jsonPath("$.messages[1].role").value("ASSISTANT"))
         .andExpect(jsonPath("$.messages[1].contentCount").value(2));
 
-    verify(visibility).requireThread(PRINCIPAL, id(1));
-    verify(requestSummaryService).getThreadRequestSummary(PRINCIPAL.userId(), id(1));
+    verifyNoInteractions(visibility);
+    verify(requestSummaryService).getThreadRequestSummary(PRINCIPAL, id(1));
     verifyNoInteractions(runtime);
   }
 
@@ -50,7 +49,7 @@ class HarnessRequestSummaryControllerTest extends HarnessThreadControllerTestSup
   @Test
   void requestSummarySerializesIdleThreadWithNullMessages() throws Exception {
     HarnessRequestSummaryDTO idle = new HarnessRequestSummaryDTO();
-    when(requestSummaryService.getThreadRequestSummary(PRINCIPAL.userId(), id(1))).thenReturn(idle);
+    when(requestSummaryService.getThreadRequestSummary(PRINCIPAL, id(1))).thenReturn(idle);
 
     mockMvc
         .perform(get("/api/harness/builtin/threads/" + idText(1) + "/request-summary"))
@@ -58,7 +57,7 @@ class HarnessRequestSummaryControllerTest extends HarnessThreadControllerTestSup
         .andExpect(jsonPath("$", aMapWithSize(1)))
         .andExpect(jsonPath("$.messages").value(nullValue()));
 
-    verify(requestSummaryService).getThreadRequestSummary(PRINCIPAL.userId(), id(1));
+    verify(requestSummaryService).getThreadRequestSummary(PRINCIPAL, id(1));
     verifyNoInteractions(runtime);
   }
 
