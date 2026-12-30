@@ -12,7 +12,7 @@ values ('no application routines or user-defined triggers',
 values ('exact V1 public table inventory',
     (select array_agg(tablename::text order by tablename::text collate "C") = array[
         'agent', 'agent_skill', 'agent_subagent', 'builtin_model_invocation',
-        'chat_space', 'chat_space_agent', 'chat_space_delegation', 'chat_space_environment', 'chat_space_group',
+        'chat_space', 'chat_space_agent', 'chat_space_creation', 'chat_space_delegation', 'chat_space_environment', 'chat_space_group',
         'chat_space_member', 'chat_space_merge', 'chat_space_schedule', 'chat_space_schedule_creation',
         'chat_space_schedule_run', 'chat_space_session', 'chat_space_thread_operation', 'chat_space_thread_workspace', 'chat_space_trash_confirmation',
         'cluster_node', 'durable_work', 'environment',
@@ -52,7 +52,7 @@ values ('worker slot is unique', $$insert into snowflake_id_worker(worker_id) va
 
 values ('only non-business references and the worker token retain UUID types',
     (select array_agg(table_name || '.' || column_name order by table_name collate "C", column_name collate "C") = array[
-        'chat_space_delegation.command_key', 'chat_space_merge.idempotency_key',
+        'chat_space_creation.owner_token', 'chat_space_creation.request_key', 'chat_space_delegation.command_key', 'chat_space_merge.idempotency_key',
         'chat_space_schedule_creation.request_key', 'chat_space_trash_confirmation.token',
         'cluster_node.id', 'durable_work.lease_token',
         'environment_connection.cluster_node_id', 'environment_connection.daemon_instance_id',
@@ -533,6 +533,17 @@ insert into chat_space_session(space_id,group_id,position,session_id,created_by_
 values ('managed session rejects cwd',
     $$update chat_space_session set cwd='/managed' where session_id=901$$,
     '23514', 'ck_chat_space_session_cwd');
+insert into chat_space_creation(space_id,actor_user_id,kind,scope_id,request_key,request_hash,session_id,thread_id,owner_token,lease_until,state)
+    values(50,1,'SESSION',901,'00000000-0000-0000-0000-000000000901',repeat('d',64),902,904,
+           '00000000-0000-0000-0000-000000000902',current_timestamp + interval '1 minute','PREPARING');
+values ('creation reservation keeps its target',
+    (select session_id = 902 and thread_id = 904 from chat_space_creation
+      where space_id=50 and actor_user_id=1 and kind='SESSION' and scope_id=901));
+values ('creation reservation rejects mismatched request hash',
+    $$insert into chat_space_creation(space_id,actor_user_id,kind,scope_id,request_key,request_hash,session_id,thread_id,owner_token,lease_until,state)
+      values(50,1,'SESSION',901,'00000000-0000-0000-0000-000000000901',repeat('e',64),903,905,
+             '00000000-0000-0000-0000-000000000903',current_timestamp + interval '1 minute','PREPARING')$$,
+    '23505');
 values ('existing session rejects managed null cwd combination',
     $$update chat_space_session set workspace_mode='MANAGED' where session_id=70$$,
     '23514', 'ck_chat_space_session_cwd');

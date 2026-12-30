@@ -2481,6 +2481,31 @@ comment on column chat_space_group.position is '同级分组中从零开始的�
 comment on column chat_space_group.created_at is '创建时间';
 comment on column chat_space_group.updated_at is '更新时间';
 
+create table chat_space_creation (
+    space_id              bigint          not null check (space_id > 0),
+    actor_user_id         bigint          not null check (actor_user_id > 0),
+    kind                  varchar(16)     not null,
+    scope_id              bigint          not null check (scope_id > 0),
+    request_key            uuid            not null,
+    request_hash           char(64)        not null check (request_hash ~ '^[0-9a-f]{64}$'),
+    session_id             bigint          not null check (session_id > 0),
+    thread_id              bigint          not null check (thread_id > 0),
+    owner_token            uuid,
+    lease_until            timestamptz(3),
+    state                  varchar(16)     not null,
+    created_at             timestamptz(3)  not null default current_timestamp,
+    updated_at             timestamptz(3)  not null default current_timestamp,
+    constraint pk_chat_space_creation primary key (space_id, actor_user_id, kind, scope_id, request_key),
+    constraint ck_chat_space_creation_kind check (kind in ('SESSION', 'FORK', 'BRANCH', 'SCHEDULE')),
+    constraint ck_chat_space_creation_state check (state in ('PREPARING', 'ACCEPTED', 'ABORTED', 'DELETED')),
+    constraint ck_chat_space_creation_lease check ((state = 'PREPARING') = (owner_token is not null and lease_until is not null)),
+    constraint ck_chat_space_creation_terminal_lease check (state = 'PREPARING' or (owner_token is null and lease_until is null)),
+    constraint fk_chat_space_creation_actor foreign key (actor_user_id) references studio_user (id) on delete restrict,
+    constraint fk_chat_space_creation_space foreign key (space_id) references chat_space (id) on delete restrict
+);
+create index idx_chat_space_creation_preparing_lease on chat_space_creation (lease_until) where state = 'PREPARING';
+comment on table chat_space_creation is '跨事务创建预约与结果墓碑；保留首次目标，重放不重新准备宿主';
+
 create table chat_space_session (
     session_id            bigint          not null check (session_id > 0),
     space_id              bigint          not null check (space_id > 0),
@@ -2490,7 +2515,6 @@ create table chat_space_session (
     cwd                   text,
     workspace_mode        varchar(16)     not null,
     created_by_user_id    bigint          not null check (created_by_user_id > 0),
-    request_hash          char(64),
     created_at            timestamptz(3)  not null default current_timestamp,
     updated_at            timestamptz(3)  not null default current_timestamp,
     constraint pk_chat_space_session primary key (session_id),
@@ -2513,10 +2537,7 @@ create table chat_space_session (
         (workspace_mode = 'EXISTING' and cwd is not null and btrim(cwd) <> '')
     ),
     constraint ck_chat_space_session_workspace_mode check (workspace_mode in ('MANAGED', 'EXISTING')),
-    constraint ck_chat_space_session_position check (position >= 0),
-    constraint ck_chat_space_session_request_hash check (
-        request_hash is null or request_hash ~ '^[0-9a-f]{64}$'
-    )
+    constraint ck_chat_space_session_position check (position >= 0)
 );
 
 create index idx_chat_space_session_environment
@@ -2531,7 +2552,6 @@ comment on column chat_space_session.environment_id is 'Session 创建时绑定�
 comment on column chat_space_session.cwd is 'EXISTING 绑定的共享工作目录；MANAGED 恒为 NULL，实际目录按公开 Thread 记录';
 comment on column chat_space_session.workspace_mode is '目录模式：MANAGED 托管分支目录，EXISTING 共享已有目录';
 comment on column chat_space_session.created_by_user_id is '创建该放置的账号';
-comment on column chat_space_session.request_hash is '可选创建请求摘要';
 comment on column chat_space_session.created_at is '创建时间';
 comment on column chat_space_session.updated_at is '更新时间';
 
