@@ -1024,6 +1024,16 @@ class EnvironmentWrites {
       """;
   static final String TOUCH = "update environment e "
       + "set updated_at = current_timestamp where e.id = ?";
+  static final String FILTER = "update environment set owner_user_id = ? where updated_at = ?";
+  static final String READ = "update environment set created_at = updated_at where id = ?";
+  static final String UPSERT = """
+      insert into environment (id, owner_user_id) values (?, ?)
+      on conflict (id) do update set owner_user_id = excluded.owner_user_id where environment.updated_at = ?;
+      insert into environment (id, owner_user_id) values (?, ?)
+      on conflict (id) do update set created_at = excluded.updated_at;
+      insert into environment (id, owner_user_id) values (?, ?)
+      on conflict (id) do update set owner_user_id = excluded.owner_user_id, UPDATED_AT = current_timestamp
+      """;
 }
 `,
     'server/apps/chat-space/src/main/java/fun/fengwk/kkstudio/chatspace/ChatSpaceWrites.java':
@@ -1047,7 +1057,8 @@ class ChatSpaceWrites {
       'docs/server/work.md:7: durable_work.target_kind 类型 must be the SQL type `varchar(16)`',
       'docs/server/work.md:8: durable_work.target_id 说明 must equal the SQL column comment',
       'server/apps/chat-space/src/main/java/fun/fengwk/kkstudio/chatspace/ChatSpaceWrites.java:4: updates chat_space in place, so chat_space must have updated_at',
-      'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment/EnvironmentWrites.java:4: update of environment must set updated_at',
+      ...[11, 13, 4, 8, 9].map((line) =>
+        `server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment/EnvironmentWrites.java:${line}: update of environment must set updated_at`),
       `${schemaPath}:13: environment.owner_user_id has a foreign key but its comment says 无外键`,
       `${schemaPath}:15: reference environment.daemon_instance_id needs a foreign key or a '无外键：' reason`,
       `${schemaPath}:1: table studio_user is never updated in place, so it must not have updated_at`,

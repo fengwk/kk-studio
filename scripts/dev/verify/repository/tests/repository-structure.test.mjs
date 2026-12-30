@@ -14,6 +14,7 @@ import {
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
+import { outsideFencedCode } from '../rules/support/markdown.mjs'
 import { repositoryRoot } from '../../../lib/repo-root.mjs'
 
 const REPOSITORY_ROOT = repositoryRoot()
@@ -616,6 +617,19 @@ test('documentation rejects session artifacts but permits historical names and f
       `${original}\nDATA_BIND technical-solution\n\n\`\`\`text\n${slice}\n${branch}\n${workspace}\n\`\`\`\n`,
     )
     assert.match(check(), /PASS docs/u)
+
+    const examples = ['```', '~~~'].map((short) => {
+      const fence = short + short[0]
+      const sample = '# Example\n[broken](missing.md)\n[parent](../system-design.md)'
+      const block = `${fence}md\n${short}\n${sample}\n${fence} text\n${sample}\n${fence}${short}  `
+      assert.equal(outsideFencedCode(`${block}\n${sample}`), '\n'.repeat(10) + sample)
+      return block
+    }).join('\n')
+    writeFileSync(docPath, `${original}\n${examples}\n`)
+    assert.match(check(), /PASS docs/u)
+    writeFileSync(docPath, `${original}\n${examples}\n# Example\n[broken](missing.md)\n`)
+    assert.throws(check, (error) => error.stderr.includes('expected exactly one H1 outside fenced code, found 2') &&
+      error.stderr.includes('missing.md'))
 
     writeFileSync(docPath, `${original}\n${slice}\n${branch}\n${workspace}\n`)
     assert.throws(check, (error) => {

@@ -4,17 +4,17 @@ export function outsideFencedCode(source) {
   let fence = null
   const lines = []
   for (const line of source.split(/\r?\n/u)) {
-    const fenceMatch = line.match(/^\s*(`{3,}|~{3,})/)
-    if (fenceMatch) {
-      const marker = fenceMatch[1][0]
-      if (fence === null) {
-        fence = marker
-      } else if (fence === marker) {
+    const match = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/u)
+    if (fence !== null) {
+      if (match && match[1].startsWith(fence) && /^[ \t]*$/u.test(match[2])) {
         fence = null
       }
       lines.push('')
+    } else if (match && (match[1][0] === '~' || !match[2].includes('`'))) {
+      fence = match[1]
+      lines.push('')
     } else {
-      lines.push(fence === null ? line : '')
+      lines.push(line)
     }
   }
   return lines.join('\n')
