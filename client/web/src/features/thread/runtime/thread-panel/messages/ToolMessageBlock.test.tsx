@@ -1679,7 +1679,10 @@ describe('ToolMessageBlock resources and approvals', () => {
     expect(screen.queryByRole('img')).not.toBeInTheDocument()
   })
 
-  it('renders audio and video resources without autoplay', async () => {
+  it('renders audio and video resources without autoplay', async ({ onTestFinished }) => {
+    const support = vi.spyOn(HTMLMediaElement.prototype, 'canPlayType')
+      .mockImplementation((mime) => mime === 'audio/mpeg' || mime === 'video/mp4' ? 'maybe' : '')
+    onTestFinished(() => { support.mockRestore() })
     const user = userEvent.setup()
     const { container } = render(
       <ToolMessageBlock

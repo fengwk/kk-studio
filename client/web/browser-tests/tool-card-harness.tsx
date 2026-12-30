@@ -624,6 +624,26 @@ const toolCardHarness = {
       streaming: false,
     })
   },
+  inlineAttachments() {
+    const id = 'call-inline-attachments'
+    const result = shellResult(id, 1)
+    result.contents = [
+      { type: 'resource', attachment: {
+        type: 'file', name: 'notes.txt', mime: 'text/plain', data: 'data:text/plain,Full%20notes', preview: 'Notes excerpt',
+      } },
+      { type: 'resource', attachment: {
+        type: 'image', name: 'diagram.svg', mime: 'image/svg+xml', data: 'data:image/svg+xml,%3Csvg%2F%3E', preview: 'Diagram description',
+      } },
+      { type: 'resource', attachment: {
+        type: 'audio', name: 'silent.wav', mime: 'audio/wav',
+        data: 'data:audio/wav;base64,UklGRmQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YUAAAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA',
+      } },
+      { type: 'resource', attachment: {
+        type: 'image', name: 'pixel.png', mime: 'image/png', data: bigImageDataUrl(),
+      } },
+    ]
+    publish({ messages: [shellTool(id, 1, false), result], streaming: false })
+  },
   /** 空闲时追加一张 read 卡片：未知 MIME blob。 */
   readUnknown() {
     const tool = readTool('call-read-unknown', UNKNOWN_FILE_TOKEN, 'result.bin')

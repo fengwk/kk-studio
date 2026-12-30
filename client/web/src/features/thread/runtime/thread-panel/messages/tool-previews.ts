@@ -14,7 +14,6 @@ interface WriteCallPreview {
   workdir?: string
   content: string
   hasContent: boolean
-  lines: string[]
   review?: EditReview
 }
 
@@ -91,7 +90,6 @@ function formatWritePreview(
     workdir: workdir || undefined,
     content,
     hasContent,
-    lines: splitContentLines(content),
     review,
   }
 }
@@ -156,15 +154,4 @@ function editInputEntries(value: unknown): EditInputEntry[] {
       replaceAll: record.replace_all === true,
     }
   })
-}
-
-function splitContentLines(content: string): string[] {
-  if (!content) {
-    return []
-  }
-  const lines = content.split('\n')
-  if (content.endsWith('\n') && lines[lines.length - 1] === '') {
-    lines.pop()
-  }
-  return lines
 }

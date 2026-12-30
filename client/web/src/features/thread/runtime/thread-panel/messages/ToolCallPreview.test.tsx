@@ -10,7 +10,7 @@ describe('ToolCallPreview 参数流开始', () => {
       <ToolCallPreview
         streaming
         variant="transcript"
-        preview={{ kind: 'write', path: '', content: '', hasContent: false, lines: [] }}
+        preview={{ kind: 'write', path: '', content: '', hasContent: false }}
       />,
     )
     expect(container).toBeEmptyDOMElement()
@@ -146,7 +146,6 @@ describe('ToolCallPreview 审批审查正文', () => {
           workdir: '/workspace/root',
           content,
           hasContent: true,
-          lines: content.split('\n'),
           review,
         }}
       />,
@@ -182,7 +181,6 @@ describe('ToolCallPreview 审批审查正文', () => {
           path: '/workspace/empty.txt',
           content: '',
           hasContent: true,
-          lines: [],
         }}
       />,
     )
@@ -202,7 +200,6 @@ describe('ToolCallPreview 审批审查正文', () => {
           workdir: '/workspace/root',
           content: 'hello',
           hasContent: true,
-          lines: ['hello'],
         }}
       />,
     )

@@ -22,6 +22,7 @@ type HarnessApi = {
   prependHistory(): void
   readImage(): void
   readUnknown(): void
+  inlineAttachments(): void
   streamingTail(lines?: number): void
   growTail(lines: number): void
   shrinkTail(lines?: number): void
@@ -454,6 +455,29 @@ test('keeps read text collapsed, previews read images after expanding, and keeps
   await expect(imageCard.locator('img')).toHaveCount(0)
   await imageCard.locator('.thread-disclosure-toggle').click()
   await expect(imageCard.locator('img').first()).toBeVisible()
+})
+
+test('previews supported inline media and preserves excerpts and file downloads', async ({ page }) => {
+  await harness(page, 'inlineAttachments')
+  await toggle(page).click()
+  const details = shellDetails(page)
+  await expect(details.getByText('Notes excerpt')).toBeVisible()
+  await expect(details.getByText('Diagram description')).toBeVisible()
+  await expect(details.getByRole('link', { name: '下载 diagram.svg' })).toHaveCount(0)
+  await expect(details.locator('img, audio, video')).toHaveCount(2)
+  const audio = details.locator('audio[aria-label="silent.wav"]')
+  await expect(audio).toHaveJSProperty('duration', 0.008)
+  await expect(audio).toHaveJSProperty('paused', true)
+  const image = details.getByRole('img', { name: 'pixel.png' })
+  await image.scrollIntoViewIfNeeded()
+  await expect(image).toHaveJSProperty('naturalWidth', 900)
+
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    details.getByRole('link', { name: '下载 notes.txt' }).click(),
+  ])
+  expect(download.suggestedFilename()).toBe('notes.txt')
+  expect(await download.failure()).toBeNull()
 })
 
 test('exposes the collapse toggle to keyboard users with an explicit state', async ({ page }) => {
