@@ -16,6 +16,7 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityCatalog;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityIds;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
+import fun.fengwk.kkstudio.harness.spi.ToolInvocationRequest;
 import fun.fengwk.kkstudio.harness.spi.driver.ToolDeclarationPlanner;
 import fun.fengwk.kkstudio.harness.tool.AgentToolDefinition;
 import fun.fengwk.kkstudio.harness.tool.EnvironmentSupport;
@@ -152,6 +153,36 @@ class ToolArgumentCanonicalizerTest {
     assertFalse(declaration.valid());
     assertEquals(ToolDeclarationPlanner.INVALID_TOOL_ARGUMENTS, declaration.error().kind());
     assertTrue(declaration.error().message().contains("Correct the arguments"));
+  }
+
+  @Test
+  void preservesIndependentPluginFileWhenOptionalPathIsAbsent() {
+    var schema =
+        new InputSchema(
+            "arguments",
+            Map.of("file", new StringSchema("file"), "path", new StringSchema("path")),
+            Set.of("file"),
+            false);
+    var descriptor =
+        new ToolDescriptor(
+            "upload",
+            "Upload file",
+            "upload",
+            schema,
+            ToolSideEffect.NON_IDEMPOTENT,
+            Duration.ZERO);
+    var plugin =
+        new ToolBinding(
+            new AgentToolDefinition(descriptor, ToolVisibility.SELECTABLE),
+            EnvironmentSupport.NONE,
+            null,
+            null,
+            null,
+            "plugin");
+    var raw = new ToolCall("call", "upload", "{\"file\":\"report.txt\"}");
+    var declaration = new ToolDeclarationPlanner().plan(raw, List.of(plugin));
+    assertTrue(declaration.valid());
+    assertEquals(raw, new ToolInvocationRequest(declaration.call(), plugin).call());
   }
 
   @Test

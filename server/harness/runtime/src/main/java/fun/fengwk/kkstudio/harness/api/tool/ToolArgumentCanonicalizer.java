@@ -92,7 +92,7 @@ public final class ToolArgumentCanonicalizer {
     boolean task = BuiltinTools.TASK.equals(raw.toolName());
     InputSchema schema = binding.descriptor().inputSchema();
     ObjectNode args = (ObjectNode) JsonValues.readTree(raw.argumentsJson());
-    if (schema.properties().containsKey("path") && !args.has("path")) {
+    if (pathTool && schema.properties().containsKey("path") && !args.has("path")) {
       List<String> aliases =
           List.of("file", "filePath", "file_path").stream().filter(args::has).toList();
       if (aliases.size() == 1) {
