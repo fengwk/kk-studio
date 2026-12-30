@@ -37,6 +37,9 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.harness.api.ActiveExecution;
 import fun.fengwk.kkstudio.harness.api.TurnCommand;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
@@ -67,6 +70,7 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityT
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityTransport;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
 import fun.fengwk.kkstudio.harness.runtime.processor.JobWaitReminders;
 import fun.fengwk.kkstudio.harness.runtime.processor.ShellJobProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
@@ -74,6 +78,8 @@ import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessor;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
+import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
+import fun.fengwk.kkstudio.harness.spi.work.ProcessResult;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
@@ -105,6 +111,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -115,6 +123,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.stream.IntStream;
 
 /** 后台 shell：真实 PostgreSQL、Runtime 与全部 Processor，受控模型和环境传输。 */
@@ -363,6 +373,129 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
         toolResultTexts().stream().anyMatch(text -> text.contains("boom\uFFFDerr")),
         toolResultTexts().toString());
     assertFalse(toolResultTexts().contains("\u0000"), toolResultTexts().toString());
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void foregroundToolRecoveryPersistsEarlyExitBeforeAttachReturnsAndNeverReinvokes(
+      boolean recovered) throws Exception {
+    var dispatched = new CompletableFuture<ClaimedWork>();
+    var dispatcher = start("FG_SHELL|recover in-flight", true, dispatched::complete);
+    var oldClaim = dispatched.get(15, TimeUnit.SECONDS);
+    dispatcher.stop();
+    var remote = registerInFlightTool(oldClaim);
+    var expectedExit =
+        recovered ? ExecutionExitState.REMOTE_ACKNOWLEDGED : ExecutionExitState.UNCONFIRMED;
+    var attachCalls = new AtomicInteger();
+    var handleClosed = new CountDownLatch(1);
+    transport.onAttach =
+        attach -> {
+          attachCalls.incrementAndGet();
+          assertEquals(remote.environmentId(), attach.environmentId());
+          assertEquals(remote.executionId(), attach.invocationId());
+          assertEquals("process.exec", attach.capability());
+          assertEquals(ExecutionExitState.UNCONFIRMED, exitState(remote));
+          if (recovered) {
+            attach
+                .listener()
+                .onComplete(
+                    new EnvironmentCapabilityResult(
+                        remote.executionId().toString(),
+                        List.of(new TextResultContent("recovered result")),
+                        false,
+                        "{\"process\":{\"outcome\":\"EXITED\",\"exitCode\":0}}"));
+            attach.listener().onExitConfirmed();
+            // Daemon may ACK once the callback returns, while the new local generation does not
+            // exist yet.
+            assertEquals(expectedExit, exitState(remote));
+            assertEquals(
+                List.of(remote.parentExecutionId()),
+                store.readSnapshot(
+                    tx ->
+                        tx.exits().loadUnconfirmed(parentId).stream()
+                            .map(ExecutionExitFact::executionId)
+                            .toList()));
+          } else {
+            attach
+                .listener()
+                .onError(
+                    new EnvironmentCapabilitySendUncertainException(
+                        "invocation not found on daemon"));
+          }
+          assertEquals(0, transport.invokes.get());
+          return new Handle(handleClosed::countDown);
+        };
+
+    var newClaim =
+        store.transaction(
+            tx ->
+                tx.work()
+                    .claimNext(
+                        WorkTargetType.TOOL,
+                        UUID.randomUUID(),
+                        Duration.ofSeconds(30),
+                        nodeInstanceId)
+                    .orElseThrow());
+    assertEquals(oldClaim.target(), newClaim.target());
+    assertNotEquals(oldClaim.leaseToken(), newClaim.leaseToken());
+    assertEquals(ProcessResult.STARTED, toolProcessor.process(newClaim));
+    assertTrue(
+        handleClosed.await(15, TimeUnit.SECONDS), "the recovered Run closes after settlement");
+
+    var tool = store.readSnapshot(tx -> tx.tools().find(remote.invocationId()).orElseThrow());
+    assertEquals(
+        recovered ? ToolInvocationStatus.SUCCEEDED : ToolInvocationStatus.UNKNOWN, tool.status());
+    if (!recovered) {
+      assertEquals("REMOTE_UNCERTAIN", tool.error().kind());
+    }
+    assertEquals(remote.attempt(), tool.attempt());
+    assertEquals(expectedExit, exitState(remote));
+    assertTrue(store.readSnapshot(tx -> tx.work().find(newClaim.target())).isEmpty());
+    assertEquals(1, attachCalls.get());
+    assertEquals(0, transport.invokes.get());
+  }
+
+  private ExecutionExitFact registerInFlightTool(ClaimedWork oldClaim) {
+    return store.transaction(
+        tx -> {
+          var thread = tx.threads().lock(parentId).orElseThrow();
+          var ready = tx.tools().lockByAssistantEntry(thread.headEntryId()).getFirst();
+          assertEquals(oldClaim.target().id(), ready.id());
+          var allowed = ready.markApprovalNotRequired(tx.now());
+          tx.tools().update(List.of(allowed));
+          var running = allowed.markRunning(tx.now());
+          tx.tools().update(List.of(running));
+          var local =
+              ExecutionExitLedger.register(
+                  tx,
+                  tx.nextId(),
+                  parentId,
+                  running.id(),
+                  running.attempt(),
+                  oldClaim.leaseToken(),
+                  ExecutionExitKind.TOOL,
+                  null,
+                  null,
+                  running.turnStartEntryId());
+          var remote =
+              ExecutionExitLedger.registerCapability(
+                  tx,
+                  tx.nextId(),
+                  parentId,
+                  running.id(),
+                  running.attempt(),
+                  oldClaim.leaseToken(),
+                  local.executionId(),
+                  running.binding().environmentId(),
+                  "process.exec");
+          // Hand the durable RUNNING work to a new lease without waiting for wall-clock expiry.
+          assertTrue(tx.work().release(oldClaim));
+          return remote;
+        });
+  }
+
+  private ExecutionExitState exitState(ExecutionExitFact remote) {
+    return store.readSnapshot(tx -> tx.exits().find(remote.executionId()).orElseThrow().state());
   }
 
   @Test
@@ -699,6 +832,11 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
   }
 
   private void start(String prompt, boolean yolo) {
+    start(prompt, yolo, toolProcessor::process);
+  }
+
+  private HarnessWorkDispatcher start(
+      String prompt, boolean yolo, Consumer<ClaimedWork> toolHandler) {
     Long owner = frozenAgent.ownerId();
     var workerConfig = builtinAgent("bg-worker", List.of());
     workerConfig.setTools(List.of("shell"));
@@ -745,7 +883,7 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
       jdbc.update(
           "update harness_thread set yolo_enabled_by_user_id = ? where id = ?", owner, parentId);
     }
-    startTestDispatcher();
+    return startTestDispatcher(toolHandler);
   }
 
   private void awaitWaiting() {
@@ -850,6 +988,18 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
   static final class FakeTransport implements EnvironmentCapabilityTransport {
     private record Call(JsonNode arguments, EnvironmentCapabilityExecutionListener listener) {}
 
+    private record Attach(
+        EnvironmentId environmentId,
+        Long invocationId,
+        String capability,
+        EnvironmentCapabilityExecutionListener listener) {}
+
+    private final AtomicInteger invokes = new AtomicInteger();
+    private volatile Function<Attach, EnvironmentCapabilityExecutionHandle> onAttach =
+        attach -> {
+          throw new AssertionError("unexpected attach");
+        };
+
     private final Map<Long, Handle> handles = Collections.synchronizedMap(new LinkedHashMap<>());
     private final Map<String, String> foregroundOutputs =
         Collections.synchronizedMap(new LinkedHashMap<>());
@@ -914,6 +1064,7 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
         EnvironmentId environmentId,
         EnvironmentCapabilityExecutionRequest request,
         EnvironmentCapabilityExecutionListener listener) {
+      invokes.incrementAndGet();
       String callId = request.call().id();
       String command =
           HarnessJson.STRICT.readTree(request.call().argumentsJson()).path("command").asString();
@@ -948,12 +1099,21 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
         Long invocationId,
         String capability,
         EnvironmentCapabilityExecutionListener listener) {
-      throw new AssertionError("no job changes nodes in this test");
+      return onAttach.apply(new Attach(environmentId, invocationId, capability, listener));
     }
   }
 
   private static final class Handle implements EnvironmentCapabilityExecutionHandle {
     private final AtomicBoolean cancelled = new AtomicBoolean();
+    private final Runnable onTerminate;
+
+    private Handle() {
+      this(() -> {});
+    }
+
+    private Handle(Runnable onTerminate) {
+      this.onTerminate = onTerminate;
+    }
 
     @Override
     public void cancel() {
@@ -966,7 +1126,9 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
     }
 
     @Override
-    public void terminate(EnvironmentCapabilityTerminationCause cause) {}
+    public void terminate(EnvironmentCapabilityTerminationCause cause) {
+      onTerminate.run();
+    }
 
     @Override
     public Duration terminalDeliveryGrace() {
@@ -993,7 +1155,7 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
         .execute(status -> agentSnapshots.resolve(agentId, null));
   }
 
-  private HarnessWorkDispatcher startTestDispatcher() {
+  private HarnessWorkDispatcher startTestDispatcher(Consumer<ClaimedWork> toolHandler) {
     Duration lease = Duration.ofSeconds(30);
     HarnessWorkDispatcherConfig config =
         new HarnessWorkDispatcherConfig(lease, Duration.ofMillis(20), Duration.ofMillis(20), 64);
@@ -1027,7 +1189,7 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
                 BuiltinWorkType.MODEL,
                 modelProcessor::process,
                 WorkTargetType.TOOL,
-                toolProcessor::process,
+                toolHandler,
                 WorkTargetType.JOB_WAIT,
                 jobWaitReminders::process,
                 WorkTargetType.JOB,
