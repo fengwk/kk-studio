@@ -35,6 +35,14 @@ public class ChatSpaceDelegationLedger {
     this.jdbc = jdbc;
   }
 
+  /** Serializes admission for this source control until the business transaction ends. */
+  void lockSourceControl(Long sourceControlId) {
+    jdbc.sql("select 1 from pg_advisory_xact_lock(hashtextextended(:key, 0))")
+        .param("key", "chat-space-delegation:" + sourceControlId)
+        .query(Integer.class)
+        .single();
+  }
+
   public void insert(Entry entry) {
     jdbc.sql(
             """

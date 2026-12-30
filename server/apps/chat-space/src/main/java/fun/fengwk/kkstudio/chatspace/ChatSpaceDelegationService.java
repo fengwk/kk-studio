@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.chatspace;
 
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -98,6 +97,13 @@ public class ChatSpaceDelegationService {
 
   public record Wait(Long threadId, UUID key, long timeoutSeconds) {}
 
+  private record DispatchPreflight(
+      Long requestedThreadId,
+      boolean branch,
+      Long sessionId,
+      Long agentId,
+      @Nullable Entry prior) {}
+
   private final ChatSpaceForks forks;
 
   private final ChatSpaceSessionCreation sessionCreation;
@@ -109,7 +115,7 @@ public class ChatSpaceDelegationService {
   private final HarnessPlacementQuery placements;
   private final ChatSpaceDelegationLedger ledger;
   private final HarnessRuntime runtime;
-  private final JdbcClient jdbc;
+  private final TransactionTemplate reads;
   private final TransactionTemplate checks;
 
   public ChatSpaceDelegationService(
@@ -121,7 +127,6 @@ public class ChatSpaceDelegationService {
       AgentAccessQuery agents,
       HarnessPlacementQuery placements,
       ChatSpaceDelegationLedger ledger,
-      JdbcClient jdbc,
       PlatformTransactionManager transactions,
       HarnessRuntime runtime,
       ChatSpaceForks forks) {
@@ -135,7 +140,11 @@ public class ChatSpaceDelegationService {
     this.placements = Objects.requireNonNull(placements);
     this.ledger = Objects.requireNonNull(ledger);
     this.runtime = Objects.requireNonNull(runtime);
-    this.jdbc = Objects.requireNonNull(jdbc);
+    this.reads = new TransactionTemplate(transactions);
+    this.reads.setReadOnly(true);
+    this.reads.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+    // The execution handle lookup requires its own repeatable-read snapshot during admission.
+    this.reads.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     this.checks = new TransactionTemplate(transactions);
     this.checks.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
   }
@@ -146,7 +155,11 @@ public class ChatSpaceDelegationService {
       throw DomainException.validation("workspaceMode", "Explicit workspaceMode is required");
     }
     validateSessionCwd(request.workspaceMode(), request.cwd());
-    verifySourceControl(execution);
+    reads.executeWithoutResult(
+        status -> {
+          requireAuthorized(authorized);
+          verifySourceControl(execution);
+        });
     var created =
         sessionCreation.create(
             execution.actor(),
@@ -161,17 +174,23 @@ public class ChatSpaceDelegationService {
                 request.agentId(),
                 null),
             ignored -> {
-              requireAuthorized(authorized);
+              ledger.lockSourceControl(execution.controlId());
+              recheckHandle(authorized);
               verifySourceControl(execution);
             },
-            ignored -> {});
+            null);
     return createdMap(created.sessionId(), created.threadId(), request.key());
   }
 
   public Map<String, Object> sessionFork(Execution execution, SessionFork request) {
     validateSessionCwd(request.workspaceMode(), request.cwd());
-    verifySourceControl(execution);
-    var source = requirePublicTarget(execution, request.threadId(), false);
+    var source =
+        Objects.requireNonNull(
+            reads.execute(
+                status -> {
+                  verifySourceControl(execution);
+                  return requirePublicTarget(execution, request.threadId(), false);
+                }));
     var created =
         forks.create(
             execution.actor(),
@@ -200,8 +219,9 @@ public class ChatSpaceDelegationService {
 
   public Map<String, Object> threadBranch(
       Execution execution, Branch request, BooleanSupplier authorized) {
-    Long agent = verifySourceControl(execution);
-    requirePublicTarget(execution, request.threadId(), false);
+    var preflight =
+        preflightDispatch(execution, request.key(), request.threadId(), true, authorized);
+    Long agent = preflight.agentId();
     String hash =
         requestHash(
             "thread.branch",
@@ -228,20 +248,13 @@ public class ChatSpaceDelegationService {
                     false),
                 before,
                 after);
-    return runDispatch(
-        execution,
-        request.key(),
-        hash,
-        true,
-        () -> requirePublicTarget(execution, request.threadId(), false),
-        action,
-        authorized);
+    return runDispatch(execution, request.key(), hash, true, preflight, action, authorized);
   }
 
   public Map<String, Object> threadSend(
       Execution execution, Send request, BooleanSupplier authorized) {
-    verifySourceControl(execution);
-    requirePublicTarget(execution, request.threadId(), true);
+    var preflight =
+        preflightDispatch(execution, request.key(), request.threadId(), false, authorized);
     String hash =
         requestHash(
             "thread.send",
@@ -286,13 +299,7 @@ public class ChatSpaceDelegationService {
                     () -> after.accept(request.threadId()));
 
     return runDispatch(
-        execution,
-        request.key(),
-        hash,
-        startsControl,
-        () -> requirePublicTarget(execution, request.threadId(), true),
-        action,
-        authorized);
+        execution, request.key(), hash, startsControl, preflight, action, authorized);
   }
 
   public Map<String, Object> threadStop(Execution execution, Stop request) {
@@ -365,27 +372,56 @@ public class ChatSpaceDelegationService {
     }
   }
 
+  private DispatchPreflight preflightDispatch(
+      Execution execution,
+      UUID key,
+      Long requestedThreadId,
+      boolean branch,
+      BooleanSupplier authorized) {
+    return Objects.requireNonNull(
+        reads.execute(
+            status -> {
+              requireAuthorized(authorized);
+              Long agent = verifySourceControl(execution);
+              var target = requirePublicTarget(execution, requestedThreadId, !branch);
+              Entry prior = ledger.findByKey(execution.controlId(), key).orElse(null);
+              if (prior == null) {
+                // A new branch has no published target yet. Check the requested source scope now;
+                // admission checks the actual thread ID supplied by the creation reservation.
+                verifyNewDispatch(execution.controlId(), key, branch ? null : requestedThreadId);
+              }
+              return new DispatchPreflight(
+                  requestedThreadId, branch, target.sessionId(), agent, prior);
+            }));
+  }
+
   private Map<String, Object> runDispatch(
       Execution execution,
       UUID key,
       String requestHash,
       boolean startsControl,
-      Runnable targetCheck,
+      DispatchPreflight preflight,
       BiConsumer<Consumer<Long>, Consumer<Long>> action,
       BooleanSupplier authorized) {
-    Entry prior = ledger.findByKey(execution.controlId(), key).orElse(null);
+    Entry prior = preflight.prior();
     if (prior != null) {
-      return replayDispatch(execution, key, requestHash, targetCheck, prior);
+      return replayDispatch(execution, requestHash, preflight, prior, authorized);
     }
     AtomicReference<Entry> recorded = new AtomicReference<>();
     Consumer<Long> before =
         targetThreadId -> {
-          requireAuthorized(authorized);
-          targetCheck.run();
-          checkAdmissionBefore(execution, key, targetThreadId);
+          // The business service holds its product locks; serialize source quota and key checks.
+          ledger.lockSourceControl(execution.controlId());
+          recheckHandle(authorized);
+          verifyDispatchScope(execution, preflight);
+          if (ledger.findByKey(execution.controlId(), key).isPresent()) {
+            throw DomainException.conflict("IDEMPOTENCY_KEY_REUSED", "Dispatch key already exists");
+          }
+          verifyNewDispatch(execution.controlId(), key, targetThreadId);
         };
     Consumer<Long> after =
         targetThreadId -> {
+          verifyAcceptedTarget(execution, preflight, targetThreadId);
           CommandProgress progress =
               placements
                   .commandByKey(targetThreadId, CommandKeyKind.EXTERNAL, key)
@@ -412,71 +448,86 @@ public class ChatSpaceDelegationService {
     try {
       action.accept(before, after);
     } catch (DomainException failure) {
-      if (failure.code() != DomainErrorCode.CONFLICT) {
+      if (failure.code() != DomainErrorCode.CONFLICT
+          || !("IDEMPOTENCY_KEY_REUSED".equals(failure.reason())
+              || "CREATION_IN_PROGRESS".equals(failure.reason()))) {
         throw failure;
       }
-      requireAuthorized(authorized);
       Entry concurrent = ledger.findByKey(execution.controlId(), key).orElse(null);
       if (concurrent == null) {
         throw failure;
       }
-      return replayDispatch(execution, key, requestHash, targetCheck, concurrent);
+      return replayDispatch(execution, requestHash, preflight, concurrent, authorized);
     }
     Entry entry = recorded.get();
     if (entry == null) {
-      requireAuthorized(authorized);
       Entry concurrent = ledger.findByKey(execution.controlId(), key).orElse(null);
       if (concurrent != null) {
-        return replayDispatch(execution, key, requestHash, targetCheck, concurrent);
+        return replayDispatch(execution, requestHash, preflight, concurrent, authorized);
       }
 
       throw DomainException.conflict(
           "IDEMPOTENCY_KEY_REUSED", "Key belongs to an existing command outside this delegation");
     }
-    Long sessionId = threadSessionId(entry.targetThreadId());
-    return receiptMap(
-        sessionId, entry.targetThreadId(), entry.targetSequence(), entry.targetControlId(), key);
+    return receiptMap(preflight.sessionId(), entry);
   }
 
   private Map<String, Object> replayDispatch(
-      Execution execution, UUID key, String requestHash, Runnable targetCheck, Entry prior) {
+      Execution execution,
+      String requestHash,
+      DispatchPreflight preflight,
+      Entry prior,
+      BooleanSupplier authorized) {
     if (!prior.requestHash().equals(requestHash)
         || !prior.actorId().equals(execution.actor())
-        || !prior.spaceId().equals(execution.space())) {
+        || !prior.spaceId().equals(execution.space())
+        || !execution.rootThread().equals(prior.sourceThreadId())) {
       throw DomainException.conflict(
           "IDEMPOTENCY_KEY_REUSED", "Key was used by a different delegation request or actor");
     }
-    Objects.requireNonNull(
+    return Objects.requireNonNull(
         checks.execute(
             status -> {
               access.lockUse(execution.actor(), execution.space(), List.of(), false);
-              verifySourceControl(execution);
-              targetCheck.run();
-              requirePublicTarget(execution, prior.targetThreadId(), true);
-              return Boolean.TRUE;
+              recheckHandle(authorized);
+              verifyDispatchScope(execution, preflight);
+              verifyAcceptedTarget(execution, preflight, prior.targetThreadId());
+              return receiptMap(preflight.sessionId(), prior);
             }));
-    Long sessionId = threadSessionId(prior.targetThreadId());
-    return receiptMap(
-        sessionId, prior.targetThreadId(), prior.targetSequence(), prior.targetControlId(), key);
   }
 
-  /**
-   * Runs inside the business service's own READ_COMMITTED admission transaction after its real
-   * space/asset/placement locks, before Harness writes. Host preparation has already completed.
-   */
-  private void checkAdmissionBefore(Execution execution, UUID key, Long targetThreadId) {
-    lockSourceControl(execution.controlId());
-    verifySourceControl(execution);
-    if (ledger.isDelegatedTargetControl(execution.controlId())) {
+  private void verifyDispatchScope(Execution execution, DispatchPreflight preflight) {
+    if (!preflight.agentId().equals(verifySourceControl(execution))) {
+      throw DomainException.forbidden("SOURCE_INVALID", "Source Agent changed");
+    }
+    var requested =
+        requirePublicTarget(execution, preflight.requestedThreadId(), !preflight.branch());
+    if (!preflight.sessionId().equals(requested.sessionId())) {
+      throw DomainException.forbidden("TARGET_OUT_OF_SPACE", "Target scope changed");
+    }
+  }
+
+  private void verifyAcceptedTarget(
+      Execution execution, DispatchPreflight preflight, Long threadId) {
+    var accepted = requirePublicTarget(execution, threadId, true);
+    if (!preflight.sessionId().equals(accepted.sessionId())
+        || preflight.branch() == preflight.requestedThreadId().equals(threadId)) {
+      throw DomainException.forbidden(
+          "TARGET_OUT_OF_SPACE", "Accepted target is outside the request scope");
+    }
+  }
+
+  private void verifyNewDispatch(Long sourceControlId, UUID key, @Nullable Long targetThreadId) {
+    if (ledger.isDelegatedTargetControl(sourceControlId)) {
       throw DomainException.forbidden(
           "DELEGATION_DEPTH_EXCEEDED", "Delegated control targets cannot dispatch outward");
     }
-    if (ledger.findByKey(execution.controlId(), key).isPresent()
-        || placements.commandByKey(targetThreadId, CommandKeyKind.EXTERNAL, key).isPresent()) {
+    if (targetThreadId != null
+        && placements.commandByKey(targetThreadId, CommandKeyKind.EXTERNAL, key).isPresent()) {
       throw DomainException.conflict(
           "IDEMPOTENCY_KEY_REUSED", "Target command key already exists outside this dispatch");
     }
-    List<Entry> existing = ledger.listBySourceControl(execution.controlId());
+    List<Entry> existing = ledger.listBySourceControl(sourceControlId);
     if (existing.size() >= MAX_DISPATCHES_PER_CONTROL) {
       throw DomainException.conflict(
           "DELEGATION_LIMIT_EXCEEDED", "Each source control may dispatch at most 8 items");
@@ -497,19 +548,21 @@ public class ChatSpaceDelegationService {
     ThreadControlRow source =
         publicRoot(placements.threadControlRow(execution.rootThread()).orElse(null));
     if (!source.sessionId().equals(execution.session())
+        || !source.sessionId().equals(execution.rootSession())
         || "STOPPED".equals(source.executionControl())) {
       throw DomainException.forbidden("SOURCE_INVALID", "Source execution is not dispatchable");
     }
     relations
         .placement(source.sessionId())
-        .filter(p -> p.spaceId().equals(space))
-        .orElseThrow(() -> DomainException.forbidden("TARGET_OUT_OF_SPACE", "Source out of space"));
+        .filter(p -> p.spaceId().equals(space) && p.environmentId().equals(execution.environment()))
+        .orElseThrow(() -> DomainException.forbidden("SOURCE_INVALID", "Source placement changed"));
     OpenTurnRow open =
         placements
             .openTurnRow(execution.rootThread())
             .filter(turn -> turn.controlId().equals(execution.controlId()))
             .filter(turn -> turn.ownerThreadId().equals(execution.rootThread()))
-            .filter(turn -> turn.actorId().equals(execution.actor()))
+            .filter(turn -> turn.actorId().equals(actor))
+            .filter(turn -> execution.agent() == null || turn.agentId().equals(execution.agent()))
             .filter(turn -> turn.delegationDepth() == 0)
             .orElseThrow(
                 () -> DomainException.forbidden("SOURCE_INACTIVE", "Source control is not active"));
@@ -541,6 +594,10 @@ public class ChatSpaceDelegationService {
       throw DomainException.forbidden("TARGET_NOT_PUBLIC", "Target is not a public root Thread");
     }
     return row;
+  }
+
+  private void recheckHandle(BooleanSupplier authorized) {
+    reads.executeWithoutResult(status -> requireAuthorized(authorized));
   }
 
   private static void requireAuthorized(BooleanSupplier authorized) {
@@ -583,25 +640,13 @@ public class ChatSpaceDelegationService {
     return entries.stream().map(Entry::targetControlId).distinct().filter(busy::contains).count();
   }
 
-  private void lockSourceControl(Long sourceControlId) {
-    jdbc.sql("select 1 from pg_advisory_xact_lock(hashtextextended(:key, 0))")
-        .param("key", "chat-space-delegation:" + sourceControlId)
-        .query(Integer.class)
-        .single();
-  }
-
-  private Long threadSessionId(Long threadId) {
-    return placements.threadControlRow(threadId).orElseThrow().sessionId();
-  }
-
-  private static Map<String, Object> receiptMap(
-      Long sessionId, Long threadId, long sequence, Long controlId, UUID key) {
+  private static Map<String, Object> receiptMap(Long sessionId, Entry entry) {
     Map<String, Object> result = new LinkedHashMap<>();
-    result.put("sessionId", Objects.toString(sessionId, null));
-    result.put("threadId", Objects.toString(threadId, null));
-    result.put("commandSequence", sequence);
-    result.put("controlId", Objects.toString(controlId, null));
-    result.put("key", key);
+    result.put("sessionId", sessionId.toString());
+    result.put("threadId", entry.targetThreadId().toString());
+    result.put("commandSequence", entry.targetSequence());
+    result.put("controlId", entry.targetControlId().toString());
+    result.put("key", entry.commandKey());
     return result;
   }
 
