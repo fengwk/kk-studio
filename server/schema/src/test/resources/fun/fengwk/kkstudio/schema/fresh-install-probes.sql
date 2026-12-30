@@ -23,7 +23,7 @@ values ('exact V1 public table inventory',
         'login_session', 'model',
         'model_group_cooldown', 'model_group_member', 'plugin_auth_attempt',
         'plugin_configuration', 'plugin_credential', 'provider', 'realtime_subscription',
-        'session_blob_ref', 'skill', 'skill_repository', 'snowflake_id_worker', 'storage_blob', 'storage_image_model_view',
+        'session_blob_ref', 'skill', 'skill_repository', 'snowflake_id_worker', 'storage_blob', 'storage_file_grant', 'storage_image_model_view',
         'storage_object_cleanup', 'storage_upload', 'studio_user', 'system_identity', 'system_setting', 'temp_upload', 'temp_upload_archive',
         'workspace_checkpoint'
     ]::text[] from pg_tables where schemaname = 'public'
@@ -56,12 +56,14 @@ values ('only non-business references and the worker token retain UUID types',
         'chat_space_schedule_creation.request_key', 'cluster_node.id', 'durable_work.lease_token',
         'environment_connection.cluster_node_id', 'environment_connection.daemon_instance_id',
         'environment_connection.lease_token', 'environment_connection.route_generation',
-        'harness_env_operation_exit.receipt_daemon_instance_id', 'harness_execution_exit.owner_lease_token',
+        'harness_env_operation_exit.receipt_daemon_instance_id', 'harness_env_operation_exit.request_key',
+        'harness_execution_exit.owner_lease_token',
         'harness_thread_command.idempotency_key', 'harness_thread_command.stop_request_id',
         'harness_thread_stop_receipt.root_stop_request_id', 'harness_thread_stop_receipt.stop_request_id',
         'local_execution.daemon_instance_id', 'local_execution.route_generation',
         'plugin_credential.generation', 'plugin_credential.refresh_lease_token', 'realtime_subscription.cluster_node_id',
-        'snowflake_id_worker.owner_token', 'storage_upload.cleanup_lease_token', 'workspace_checkpoint.daemon_instance_id'
+        'snowflake_id_worker.owner_token', 'storage_upload.cleanup_lease_token', 'system_identity.deployment_id',
+        'temp_upload.managed_entry_id', 'workspace_checkpoint.daemon_instance_id'
     ] from information_schema.columns where table_schema = 'public' and udt_name in ('uuid', '_uuid')));
 
 select 'matching FK column types: ' || fk.conname, src.atttypid = dst.atttypid
@@ -674,22 +676,25 @@ values ('paused schedule retains creator after membership removal',
 -- BLOB uploads and independently expiring host receipts.
 insert into storage_upload(id,candidate_blob_id,filename,declared_media_type,declared_size_bytes,declared_sha256)
 values(99,98,'blob.bin','application/octet-stream',1,repeat('9',64));
-insert into temp_upload(id,owner_user_id,space_id,target_session_id,target_thread_id,environment_id,cwd,filename,declared_media_type,size_bytes,sha256,expires_at)
-values(100,1,50,70,81,40,'/work/a','image.png','image/png',4,repeat('a',64),now()+interval '1 hour');
+insert into temp_upload(id,managed_entry_id,owner_user_id,space_id,target_session_id,target_thread_id,environment_id,cwd,filename,declared_media_type,size_bytes,sha256,expires_at)
+values(100,:uuid(501),1,50,70,81,40,'/work/a','image.png','image/png',4,repeat('a',64),now()+interval '1 hour');
 update temp_upload set consumed_at=now(), consumed_session_id=target_session_id, consumed_thread_id=target_thread_id, updated_at=current_timestamp where id=100;
 values ('TEMP is expired at expires_at',
     $$update temp_upload set consumed_at=expires_at where id=100$$,
     '23514','ck_temp_upload_binding');
 values ('TEMP target thread must belong to target session',
-    $$insert into temp_upload(id,owner_user_id,space_id,target_session_id,target_thread_id,environment_id,cwd,filename,declared_media_type,size_bytes,sha256,expires_at)
-      values(102,1,50,70,87,40,'/work/a','x','text/plain',0,repeat('a',64),now()+interval '1 hour')$$,
+    $$insert into temp_upload(id,managed_entry_id,owner_user_id,space_id,target_session_id,target_thread_id,environment_id,cwd,filename,declared_media_type,size_bytes,sha256,expires_at)
+      values(102,:uuid(502),1,50,70,87,40,'/work/a','x','text/plain',0,repeat('a',64),now()+interval '1 hour')$$,
     '23503','fk_temp_upload_target_thread');
 values ('TEMP target session and thread must be supplied together',
-    $$insert into temp_upload(id,owner_user_id,space_id,target_session_id,environment_id,cwd,filename,declared_media_type,size_bytes,sha256,expires_at)
-      values(103,1,50,70,40,'/work/a','x','text/plain',0,repeat('a',64),now()+interval '1 hour')$$,
+    $$insert into temp_upload(id,managed_entry_id,owner_user_id,space_id,target_session_id,environment_id,cwd,filename,declared_media_type,size_bytes,sha256,expires_at)
+      values(103,:uuid(503),1,50,70,40,'/work/a','x','text/plain',0,repeat('a',64),now()+interval '1 hour')$$,
     '23514','ck_temp_upload_binding');
-insert into temp_upload(id,owner_user_id,space_id,creation_key_hash,environment_id,cwd,filename,declared_media_type,size_bytes,sha256,expires_at)
-    values(104,1,50,repeat('b',64),40,'/new','file','text/plain',4,repeat('a',64),now()+interval '1 hour');
+insert into temp_upload(id,managed_entry_id,owner_user_id,space_id,creation_key_hash,environment_id,cwd,filename,declared_media_type,size_bytes,sha256,expires_at)
+    values(104,:uuid(504),1,50,repeat('b',64),40,'/new','file','text/plain',4,repeat('a',64),now()+interval '1 hour');
+values ('a managed entry has only one receipt in the same environment',
+    $$update temp_upload set managed_entry_id=:uuid(501) where id=104$$,
+    '23505','uk_temp_upload_environment_entry');
 values ('TEMP consumption timestamp requires consumed session ownership',
     $$update temp_upload set consumed_at=now() where id=104$$,
     '23514','ck_temp_upload_binding');
@@ -702,10 +707,10 @@ insert into harness_thread(id,session_id,parent_thread_id,head_entry_id,request_
     root_thread_id,yolo_enabled_by_user_id,kind,max_output_tokens,execution_control,next_command_sequence,version,created_at,updated_at)
 values(113,109,null,112,repeat('c',64),'temp-target',
     113,null,'USER',null,'RUNNABLE',1,0,now(),now());
-insert into temp_upload(id,owner_user_id,space_id,target_session_id,target_thread_id,environment_id,cwd,filename,declared_media_type,size_bytes,sha256,expires_at)
-values(110,1,50,109,113,40,'/work','x','text/plain',0,repeat('d',64),now()+interval '1 hour');
-insert into temp_upload(id,owner_user_id,space_id,creation_key_hash,consumed_session_id,consumed_thread_id,consumed_at,environment_id,cwd,filename,declared_media_type,size_bytes,sha256,expires_at)
-values(114,1,50,repeat('e',64),109,113,now(),40,'/new','y','text/plain',0,repeat('d',64),now()+interval '1 hour');
+insert into temp_upload(id,managed_entry_id,owner_user_id,space_id,target_session_id,target_thread_id,environment_id,cwd,filename,declared_media_type,size_bytes,sha256,expires_at)
+values(110,:uuid(510),1,50,109,113,40,'/work','x','text/plain',0,repeat('d',64),now()+interval '1 hour');
+insert into temp_upload(id,managed_entry_id,owner_user_id,space_id,creation_key_hash,consumed_session_id,consumed_thread_id,consumed_at,environment_id,cwd,filename,declared_media_type,size_bytes,sha256,expires_at)
+values(114,:uuid(514),1,50,repeat('e',64),109,113,now(),40,'/new','y','text/plain',0,repeat('d',64),now()+interval '1 hour');
 delete from harness_thread where id=113;
 values ('target removal and consuming root deletion cascade receipts',
     not exists(select from temp_upload where id in (110,114)));
@@ -782,6 +787,14 @@ values ('JSON string identity joins the exact bigint authorization in Entries an
     and (select array_agg(a.control_id) = array[9007199254740993]
         from harness_thread_command c join harness_control_authorization a on a.control_id=(c.payload->>'identity')::bigint
         where c.applied_entry_id is null and c.cancelled_at is null));
+insert into harness_thread_command(thread_id,sequence,kind,payload,key_kind,idempotency_key,request_hash)
+    values(81,2,'USER_MESSAGE','{}','SUBAGENT_INPUT',:uuid(1001),repeat('b',64));
+values ('matching external and internal keys cannot collide within one purpose',
+    $$update harness_thread_command set key_kind='EXTERNAL' where thread_id=81 and sequence=2$$,
+    '23505','uk_harness_thread_command_idempotency');
+values ('unsupported purposes are rejected',
+    $$update harness_thread_command set key_kind='ANY' where thread_id=81 and sequence=2$$,
+    '23514','ck_harness_thread_command_key_kind');
 values ('Entry identity rejects JSON number tokens',
     $$update harness_entry set payload='{"identity":9007199254740993}' where id=82$$,
     '23514','ck_harness_entry_control_identity'),
@@ -891,12 +904,15 @@ insert into harness_execution_exit(execution_id,thread_id,turn_start_entry_id,in
     attempt,owner_lease_token,kind,parent_execution_id,environment_id,status,created_at)
     values(113,81,82,84,1,:uuid(109),
         'REMOTE',110,40,'UNCONFIRMED',now());
-insert into harness_env_operation_exit(execution_id,kind,source_execution_id,
+insert into harness_env_operation_exit(execution_id,kind,source_execution_id,request_key,request_hash,
     control_id,copy_from_environment_id,receipt_environment_id,receipt_daemon_instance_id,probe_until,next_probe_at)
-    values(112,'EXEC',110,82,
+    values(112,'EXEC',110,:uuid(201),repeat('c',64),82,
         null,41,:uuid(114),now()+interval '1 hour',now()),
-          (113,'COPY',110,82,
+          (113,'COPY',110,:uuid(202),repeat('d',64),82,
         41,40,:uuid(115),now()+interval '1 hour',now());
+values ('remote operation key is single use within its source execution',
+    $$update harness_env_operation_exit set request_key=:uuid(201) where execution_id=113$$,
+    '23505', 'uk_harness_env_operation_request');
 values ('operation kind must be EXEC or COPY',
     $$update harness_env_operation_exit set kind='OTHER' where execution_id=112$$,
     '23514', 'ck_harness_env_operation_exit_kind');

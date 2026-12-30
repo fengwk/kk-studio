@@ -55,8 +55,8 @@ class OpenAiResponsesWireTest {
 
   private ModelDescriptor createModel() {
     return new ModelDescriptor(
-        "openai_test",
-        "gpt-5.4-mini",
+        9007199254741021L,
+        9007199254741012L,
         "gpt-5.4-mini",
         Set.of(ModelInputModality.TEXT),
         true,
@@ -380,8 +380,7 @@ class OpenAiResponsesWireTest {
             List.of(tool),
             ProviderCacheControl.none());
     ProviderCacheControl cacheControl =
-        ProviderCacheControl.session(
-            PromptCacheRetention.SHORT, "55555555-5555-5555-5555-555555555555");
+        ProviderCacheControl.session(PromptCacheRetention.SHORT, 9007199254741032L);
     ProviderRequest req =
         new ProviderRequest(
             base.model(),

@@ -269,6 +269,7 @@ public class HttpSseTransport {
 
     synchronized void watch(InputStream body) {
       stream = body;
+      touch();
       schedule();
     }
 

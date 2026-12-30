@@ -445,12 +445,14 @@ func (x *Invoke) GetExecution() *ExecutionIdentity {
 
 // Studio vouches for this identity on INVOKE; local IPC bearers never cross control.
 type ExecutionIdentity struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ExecutionId   int64                  `protobuf:"varint,4,opt,name=execution_id,json=executionId,proto3" json:"execution_id,omitempty"`
-	ControlId     int64                  `protobuf:"varint,5,opt,name=control_id,json=controlId,proto3" json:"control_id,omitempty"`
-	Cwd           string                 `protobuf:"bytes,3,opt,name=cwd,proto3" json:"cwd,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	ExecutionId int64                  `protobuf:"varint,4,opt,name=execution_id,json=executionId,proto3" json:"execution_id,omitempty"`
+	ControlId   int64                  `protobuf:"varint,5,opt,name=control_id,json=controlId,proto3" json:"control_id,omitempty"`
+	Cwd         string                 `protobuf:"bytes,3,opt,name=cwd,proto3" json:"cwd,omitempty"`
+	// Studio sets this only when the executing principal owns the Environment.
+	EnvironmentOwner bool `protobuf:"varint,6,opt,name=environment_owner,json=environmentOwner,proto3" json:"environment_owner,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *ExecutionIdentity) Reset() {
@@ -502,6 +504,13 @@ func (x *ExecutionIdentity) GetCwd() string {
 		return x.Cwd
 	}
 	return ""
+}
+
+func (x *ExecutionIdentity) GetEnvironmentOwner() bool {
+	if x != nil {
+		return x.EnvironmentOwner
+	}
+	return false
 }
 
 // Envelope invocation_id correlates calls and results, independently of the execution ID.
@@ -2350,12 +2359,13 @@ const file_host_proto_rawDesc = "" +
 	"\x0f_timeout_millisB\x10\n" +
 	"\x0e_expected_fileB\x13\n" +
 	"\x11_max_output_bytesB\x13\n" +
-	"\x11_image_input_tier\"s\n" +
+	"\x11_image_input_tier\"\xa0\x01\n" +
 	"\x11ExecutionIdentity\x12!\n" +
 	"\fexecution_id\x18\x04 \x01(\x03R\vexecutionId\x12\x1d\n" +
 	"\n" +
 	"control_id\x18\x05 \x01(\x03R\tcontrolId\x12\x10\n" +
-	"\x03cwd\x18\x03 \x01(\tR\x03cwdJ\x04\b\x01\x10\x02J\x04\b\x02\x10\x03\"\xe7\x01\n" +
+	"\x03cwd\x18\x03 \x01(\tR\x03cwd\x12+\n" +
+	"\x11environment_owner\x18\x06 \x01(\bR\x10environmentOwnerJ\x04\b\x01\x10\x02J\x04\b\x02\x10\x03\"\xe7\x01\n" +
 	"\rExecutionCall\x12M\n" +
 	"\texecution\x18\x01 \x01(\v2/.kkstudio.environment.control.ExecutionIdentityR\texecution\x12\x1c\n" +
 	"\toperation\x18\x02 \x01(\tR\toperation\x12\x12\n" +

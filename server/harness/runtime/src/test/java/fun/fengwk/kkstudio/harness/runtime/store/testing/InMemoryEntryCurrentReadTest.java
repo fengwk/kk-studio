@@ -38,11 +38,9 @@ import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 /** 内存窄读取与完整路径同语义，但不通过 loadPath 取得当前状态。 */
 class InMemoryEntryCurrentReadTest {
@@ -51,27 +49,27 @@ class InMemoryEntryCurrentReadTest {
   void loadCurrentStopsAtRequiredAnchorsForOpenAndClosedHeads() {
     HarnessStore store = new InMemoryHarnessStore();
     StoreTestSupport.Baseline baseline = StoreTestSupport.seedThreadBaseline(store);
-    BranchSettings live = settings("live");
-    BranchSettings applied = settings("applied");
-    UUID start =
+    BranchSettings live = settings(901);
+    BranchSettings applied = settings(902);
+    Long start =
         insert(
             store,
             baseline.sessionId(),
             baseline.rootEntryId(),
             new TurnStartPayload(TurnStartReason.INPUT, live, baseline.threadId()),
             1);
-    UUID user = insert(store, baseline.sessionId(), start, userPayload(false), 2);
-    UUID end =
+    Long user = insert(store, baseline.sessionId(), start, userPayload(false), 2);
+    Long end =
         insert(
             store,
             baseline.sessionId(),
             user,
             new TurnEndPayload(start, TurnEndOutcome.CANCELLED, false, TurnEndReason.CANCELLED),
             3);
-    UUID settingsEntry =
+    Long settingsEntry =
         insert(
             store, baseline.sessionId(), end, new SettingsPayload(applied, baseline.threadId()), 4);
-    UUID head =
+    Long head =
         insert(
             store,
             baseline.sessionId(),
@@ -101,36 +99,36 @@ class InMemoryEntryCurrentReadTest {
   void compactionSettingsDoNotReplaceBranchSettings() {
     HarnessStore store = new InMemoryHarnessStore();
     StoreTestSupport.Baseline baseline = StoreTestSupport.seedThreadBaseline(store);
-    BranchSettings live = settings("live");
-    UUID start =
+    BranchSettings live = settings(901);
+    Long start =
         insert(
             store,
             baseline.sessionId(),
             baseline.rootEntryId(),
             new TurnStartPayload(TurnStartReason.INPUT, live, baseline.threadId()),
             1);
-    UUID user = insert(store, baseline.sessionId(), start, userPayload(false), 2);
-    UUID end =
+    Long user = insert(store, baseline.sessionId(), start, userPayload(false), 2);
+    Long end =
         insert(
             store,
             baseline.sessionId(),
             user,
             new TurnEndPayload(start, TurnEndOutcome.CANCELLED, false, TurnEndReason.HISTORY_CUT),
             3);
-    UUID compaction =
+    Long compaction =
         insert(
             store,
             baseline.sessionId(),
             end,
             new CompactionStartPayload(
                 CompactionStart.pending(CompactionTrigger.THRESHOLD, baseline.rootEntryId()),
-                settings("poison"),
+                settings(903),
                 baseline.threadId(),
                 null),
             4);
-    UUID summary =
+    Long summary =
         insert(store, baseline.sessionId(), compaction, new CompactionPayload("summary", null), 5);
-    UUID compactionEnd =
+    Long compactionEnd =
         insert(
             store,
             baseline.sessionId(),
@@ -161,30 +159,30 @@ class InMemoryEntryCurrentReadTest {
   void metricsAndAncestorQueriesUseChainMembership() {
     HarnessStore store = new InMemoryHarnessStore();
     StoreTestSupport.Baseline left = StoreTestSupport.seedThreadBaseline(store);
-    UUID input =
+    Long input =
         insert(
             store,
             left.sessionId(),
             left.rootEntryId(),
-            new TurnStartPayload(TurnStartReason.INPUT, settings("live"), left.threadId()),
+            new TurnStartPayload(TurnStartReason.INPUT, settings(901), left.threadId()),
             1);
-    UUID user = insert(store, left.sessionId(), input, userPayload(false), 2);
-    UUID assistant = insert(store, left.sessionId(), user, assistantPayload(), 3);
-    UUID inputEnd =
+    Long user = insert(store, left.sessionId(), input, userPayload(false), 2);
+    Long assistant = insert(store, left.sessionId(), user, assistantPayload(), 3);
+    Long inputEnd =
         insert(
             store,
             left.sessionId(),
             assistant,
             new TurnEndPayload(input, TurnEndOutcome.CANCELLED, false, TurnEndReason.HISTORY_CUT),
             4);
-    UUID continuation =
+    Long continuation =
         insert(
             store,
             left.sessionId(),
             inputEnd,
-            new TurnStartPayload(TurnStartReason.CONTINUATION, settings("live"), left.threadId()),
+            new TurnStartPayload(TurnStartReason.CONTINUATION, settings(901), left.threadId()),
             5);
-    UUID continuationEnd =
+    Long continuationEnd =
         insert(
             store,
             left.sessionId(),
@@ -192,7 +190,7 @@ class InMemoryEntryCurrentReadTest {
             new TurnEndPayload(
                 continuation, TurnEndOutcome.CANCELLED, false, TurnEndReason.HISTORY_CUT),
             6);
-    UUID stop =
+    Long stop =
         insert(
             store,
             left.sessionId(),
@@ -233,11 +231,11 @@ class InMemoryEntryCurrentReadTest {
         store.transaction(tx -> tx.entries().loadBranchSettings(baseline.rootEntryId())));
   }
 
-  private static UUID insert(
-      HarnessStore store, UUID sessionId, UUID parentId, EntryPayload payload, int seconds) {
+  private static Long insert(
+      HarnessStore store, Long sessionId, Long parentId, EntryPayload payload, int seconds) {
     return store.transaction(
         tx -> {
-          UUID entryId = tx.nextId();
+          Long entryId = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -272,9 +270,7 @@ class InMemoryEntryCurrentReadTest {
         null);
   }
 
-  private static BranchSettings settings(String agent) {
-    return new BranchSettings(
-        UUID.nameUUIDFromBytes(agent.getBytes(StandardCharsets.UTF_8)),
-        new ExecutionSelection("fake", "{}"));
+  private static BranchSettings settings(long agentId) {
+    return new BranchSettings(id(agentId), new ExecutionSelection("fake", "{}"));
   }
 }

@@ -8,7 +8,6 @@ import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 
 /**
  * 执行退出账本聚合的事务内视图。
@@ -31,22 +30,22 @@ public interface ExecutionExitStore {
   void markAccessRevoked(ExecutionExitFact expected, Instant at);
 
   /** 读取 Thread 上尚未确认退出的执行代次。 */
-  List<ExecutionExitFact> loadUnconfirmed(UUID threadId);
+  List<ExecutionExitFact> loadUnconfirmed(Long threadId);
 
   /** 批量读取多个 Thread 的未确认退出；默认逐个回退，批量存储应覆盖。 */
-  default List<ExecutionExitFact> loadUnconfirmedByThreads(Collection<UUID> threadIds) {
+  default List<ExecutionExitFact> loadUnconfirmedByThreads(Collection<Long> threadIds) {
     return threadIds.stream().distinct().flatMap(id -> loadUnconfirmed(id).stream()).toList();
   }
 
   /** 读取 Thread 上尚未取得真实退出证据的放弃执行代次。 */
-  List<ExecutionExitFact> loadAbandoned(UUID threadId);
+  List<ExecutionExitFact> loadAbandoned(Long threadId);
 
   /** 读取指定 Environment 下全部尚未确认退出的远端执行代次，按 (registeredAt, executionId) 升序排序。 */
   List<ExecutionExitFact> loadUnconfirmedRemote(EnvironmentId environmentId);
 
   /** 读取指定 Invocation 与 attempt 下全部远端执行代次，按 (registeredAt, executionId) 升序排序。 */
-  List<ExecutionExitFact> loadRemote(UUID invocationId, int attempt);
+  List<ExecutionExitFact> loadRemote(Long invocationId, int attempt);
 
   /** 按 executionId 读取执行代次。 */
-  Optional<ExecutionExitFact> find(UUID executionId);
+  Optional<ExecutionExitFact> find(Long executionId);
 }

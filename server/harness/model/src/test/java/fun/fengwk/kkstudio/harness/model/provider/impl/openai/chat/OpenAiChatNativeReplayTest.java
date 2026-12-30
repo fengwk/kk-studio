@@ -76,8 +76,8 @@ class OpenAiChatNativeReplayTest {
             new ModelCallTimeoutPolicy(Duration.ofSeconds(30), Duration.ofSeconds(10)));
     modelDesc =
         new ModelDescriptor(
-            "openai",
-            "gpt-4o-audio",
+            9007199254740997L,
+            9007199254741015L,
             "gpt-4o-audio",
             Set.of(ModelInputModality.TEXT),
             true,

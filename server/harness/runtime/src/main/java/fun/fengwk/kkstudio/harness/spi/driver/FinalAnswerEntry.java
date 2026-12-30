@@ -11,7 +11,6 @@ import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 
 import java.util.List;
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * 关闭 Turn 的最终回答判定：只有正常完成且无 continueModel 义务时才可能产生最终回答。
@@ -25,7 +24,7 @@ public final class FinalAnswerEntry {
   private FinalAnswerEntry() {}
 
   /** 默认紧邻规则：仅当 {@code turnEntries}（TURN_START 之后、TURN_END 之前）的最后一条是 ASSISTANT 消息时返回其 id。 */
-  public static UUID resolve(
+  public static Long resolve(
       TurnEndOutcome outcome, boolean continueModel, List<Entry> turnEntries) {
     if (!isAnswerEligible(outcome, continueModel, turnEntries)) {
       return null;
@@ -37,7 +36,7 @@ public final class FinalAnswerEntry {
    * 带工具尾部规则：定位回合内 ASSISTANT 结果，要求其后的条目全部是该 ASSISTANT 自己的 TOOL 结果，且助手带有非空文本回答。
    * 仅有工具输出、工具结果属于其它助手或夹有非工具条目时不产生最终回答。
    */
-  public static UUID resolveWithToolTail(
+  public static Long resolveWithToolTail(
       TurnEndOutcome outcome, boolean continueModel, List<Entry> turnEntries) {
     if (!isAnswerEligible(outcome, continueModel, turnEntries)) {
       return null;
@@ -72,7 +71,7 @@ public final class FinalAnswerEntry {
     return outcome == TurnEndOutcome.COMPLETED && !continueModel && !turnEntries.isEmpty();
   }
 
-  private static UUID assistantId(Entry entry) {
+  private static Long assistantId(Entry entry) {
     if (entry.payload() instanceof MessagePayload message
         && message.message().role() == AgentMessageRole.ASSISTANT) {
       return entry.id();
@@ -80,7 +79,7 @@ public final class FinalAnswerEntry {
     return null;
   }
 
-  private static boolean isOwnedToolResult(Entry entry, UUID assistantEntryId) {
+  private static boolean isOwnedToolResult(Entry entry, Long assistantEntryId) {
     if (!(entry.payload() instanceof MessagePayload message)
         || message.message().role() != AgentMessageRole.TOOL) {
       return false;

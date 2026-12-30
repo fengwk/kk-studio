@@ -84,6 +84,9 @@ public final class SchemaJsonCodec {
       if (stringSchema.minLength() != null) {
         target.put("minLength", stringSchema.minLength());
       }
+      if (stringSchema.pattern() != null) {
+        target.put("pattern", stringSchema.pattern());
+      }
     } else if (schema instanceof IntegerSchema) {
       target.put("type", "integer");
     } else if (schema instanceof NumberSchema) {
@@ -200,12 +203,16 @@ public final class SchemaJsonCodec {
     String description = optionalText(node, "description", context);
     switch (type) {
       case "string" -> {
-        Set<String> allowed = Set.of("type", "description", "enum", "minLength");
+        Set<String> allowed = Set.of("type", "description", "enum", "minLength", "pattern");
         rejectUnknownFields(node, allowed, context);
         Integer minLength = optionalNonNegativeInt(node, "minLength", context);
+        String pattern = optionalText(node, "pattern", context);
         JsonNode enumNode = node.get("enum");
         if (enumNode == null) {
-          return constructStringSchema(description, minLength);
+          return constructStringSchema(description, minLength, pattern);
+        }
+        if (pattern != null) {
+          throw new IllegalArgumentException(context + " cannot combine enum with pattern");
         }
         if (!enumNode.isArray()) {
           throw new IllegalArgumentException(context + " 'enum' must be an array");
@@ -291,9 +298,10 @@ public final class SchemaJsonCodec {
     }
   }
 
-  private static StringSchema constructStringSchema(String description, Integer minLength) {
+  private static StringSchema constructStringSchema(
+      String description, Integer minLength, String pattern) {
     try {
-      return new StringSchema(description, minLength);
+      return new StringSchema(description, minLength, pattern);
     } catch (IllegalArgumentException error) {
       throw new IllegalArgumentException("string schema invalid: " + error.getMessage(), error);
     }

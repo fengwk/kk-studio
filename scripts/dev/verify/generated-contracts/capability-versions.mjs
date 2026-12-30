@@ -25,7 +25,6 @@ const REQUIRED_PROTO_BY_CAPABILITY = {
   file: ['file.proto'],
   ide: ['ide.proto'],
   'local-agent': ['local_agent.proto', HOST_CONFIGURATION_PROTO],
-  lsp: ['lsp.proto', HOST_CONFIGURATION_PROTO],
   mcp: ['mcp.proto', HOST_CONFIGURATION_PROTO],
 }
 

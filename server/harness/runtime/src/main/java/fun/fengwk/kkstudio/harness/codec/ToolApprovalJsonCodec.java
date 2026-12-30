@@ -65,7 +65,7 @@ public final class ToolApprovalJsonCodec {
     ToolApprovalDecision decision =
         InvocationJsonSupport.nullableEnum(node, "decision", ToolApprovalDecision.class, CONTEXT);
     UUID decisionId = InvocationJsonSupport.nullableUuid(node, "decisionId", CONTEXT);
-    UUID actorId = InvocationJsonSupport.nullableUuid(node, "actorId", CONTEXT);
+    Long actorId = HistoryValueCodecs.nullablePositiveId(node, "actorId", CONTEXT);
     String reason = InvocationJsonSupport.nullableText(node, "reason", CONTEXT);
     Instant requestedAt = InvocationJsonSupport.nullableInstant(node, "requestedAt", CONTEXT);
     Instant decidedAt = InvocationJsonSupport.nullableInstant(node, "decidedAt", CONTEXT);

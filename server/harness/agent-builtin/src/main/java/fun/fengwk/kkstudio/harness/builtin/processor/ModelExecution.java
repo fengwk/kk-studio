@@ -34,7 +34,6 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import java.util.UUID;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -70,10 +69,10 @@ public final class ModelExecution
   private final DriverWorkCommits commits;
   private final LocalExecutionLifecycle lifecycle;
   private final ClaimedWork claim;
-  private final UUID invocationId;
-  private final UUID executionId = UUID.randomUUID();
-  private final UUID threadId;
-  private final UUID turnStartEntryId;
+  private final Long invocationId;
+  private final Long executionId;
+  private final Long threadId;
+  private final Long turnStartEntryId;
   private final int attempt;
 
   /** PREPARED 之后、登记事务提交后由生命周期端口返回的物理句柄。 */
@@ -96,8 +95,8 @@ public final class ModelExecution
       ModelGateway gateway,
       RealtimeEventSink realtimeEventSink,
       ClaimedWork claim,
-      UUID threadId,
-      UUID turnStartEntryId,
+      Long threadId,
+      Long turnStartEntryId,
       int attempt,
       boolean compactionThread,
       List<ToolBinding> bindings,
@@ -112,6 +111,7 @@ public final class ModelExecution
       LongSupplier nanoTime,
       LocalExecutionLifecycle lifecycle) {
     this.store = Objects.requireNonNull(store, "store");
+    this.executionId = store.nextId();
     this.commits = new DriverWorkCommits(store, BuiltinExecution.DRIVER, BuiltinWorkType.MODEL);
     this.lifecycle = Objects.requireNonNull(lifecycle, "lifecycle");
     this.claim = Objects.requireNonNull(claim, "claim");
@@ -187,7 +187,7 @@ public final class ModelExecution
         stream);
   }
 
-  UUID invocationId() {
+  Long invocationId() {
     return invocationId;
   }
 
@@ -220,7 +220,7 @@ public final class ModelExecution
     }
   }
 
-  private UUID executionId() {
+  private Long executionId() {
     return executionId;
   }
 

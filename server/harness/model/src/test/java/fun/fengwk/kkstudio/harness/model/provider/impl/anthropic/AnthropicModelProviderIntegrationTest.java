@@ -164,8 +164,8 @@ class AnthropicModelProviderIntegrationTest {
     ProviderRequest request =
         new ProviderRequest(
             new ModelDescriptor(
-                "anthropic-e2e",
-                "claude-3-5-sonnet",
+                9007199254741007L,
+                9007199254741002L,
                 "claude-3-5-sonnet",
                 Set.of(ModelInputModality.TEXT),
                 true,
@@ -229,8 +229,8 @@ class AnthropicModelProviderIntegrationTest {
     ProviderRequest request =
         new ProviderRequest(
             new ModelDescriptor(
-                "anthropic-null-diagnostics",
-                "claude-3-5-sonnet",
+                9007199254741008L,
+                9007199254741002L,
                 "claude-3-5-sonnet",
                 Set.of(ModelInputModality.TEXT),
                 true,
@@ -287,8 +287,8 @@ class AnthropicModelProviderIntegrationTest {
     ProviderRequest request =
         new ProviderRequest(
             new ModelDescriptor(
-                "anthropic-auth-err",
-                "claude-3-5-sonnet",
+                9007199254741009L,
+                9007199254741002L,
                 "claude-3-5-sonnet",
                 Set.of(ModelInputModality.TEXT),
                 true,
@@ -362,8 +362,8 @@ class AnthropicModelProviderIntegrationTest {
     ProviderRequest request =
         new ProviderRequest(
             new ModelDescriptor(
-                "anthropic-cancel",
-                "claude-3-5-sonnet",
+                9007199254741010L,
+                9007199254741002L,
                 "claude-3-5-sonnet",
                 Set.of(ModelInputModality.TEXT),
                 true,
@@ -422,8 +422,8 @@ class AnthropicModelProviderIntegrationTest {
     ProviderRequest request =
         new ProviderRequest(
             new ModelDescriptor(
-                "anthropic-err",
-                "claude-3-5-sonnet",
+                9007199254741011L,
+                9007199254741002L,
                 "claude-3-5-sonnet",
                 Set.of(ModelInputModality.TEXT),
                 true,
@@ -484,8 +484,8 @@ class AnthropicModelProviderIntegrationTest {
     ProviderRequest request =
         new ProviderRequest(
             new ModelDescriptor(
-                "anthropic-malformed",
-                "claude-3-5-sonnet",
+                9007199254741012L,
+                9007199254741002L,
                 "claude-3-5-sonnet",
                 Set.of(ModelInputModality.TEXT),
                 true,
@@ -542,15 +542,16 @@ class AnthropicModelProviderIntegrationTest {
     ModelProvider provider = createProvider(transport, descriptor, null);
     ModelDescriptor model =
         new ModelDescriptor(
-            "anthropic-cache",
-            "claude-test",
+            9007199254741013L,
+            9007199254741006L,
             "claude-test",
             Set.of(ModelInputModality.TEXT),
             true,
             false,
             false,
             false);
-    ProviderCacheControl cache = ProviderCacheControl.session(PromptCacheRetention.SHORT, "cache");
+    ProviderCacheControl cache =
+        ProviderCacheControl.session(PromptCacheRetention.SHORT, 9007199254740997L);
     List<ProviderMessage> history = new ArrayList<>();
     history.add(
         new ProviderMessage(ProviderMessageRole.USER, List.of(new ProviderTextBlock("first"))));

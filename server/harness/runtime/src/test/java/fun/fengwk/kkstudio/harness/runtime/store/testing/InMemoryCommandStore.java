@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.harness.runtime.store.testing;
 
 import fun.fengwk.kkstudio.common.time.MillisecondTime;
+import fun.fengwk.kkstudio.harness.api.command.CommandKeyKind;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandState;
@@ -34,11 +35,15 @@ final class InMemoryCommandStore implements CommandStore {
   }
 
   @Override
-  public Optional<ThreadCommand> findByIdempotencyKey(UUID threadId, UUID idempotencyKey) {
+  public Optional<ThreadCommand> findByIdempotencyKey(
+      Long threadId, CommandKeyKind keyKind, UUID idempotencyKey) {
     tx.checkOpen();
+    Objects.requireNonNull(keyKind, "keyKind");
     Objects.requireNonNull(idempotencyKey, "idempotencyKey");
     for (ThreadCommand command : state.commands.values()) {
-      if (command.threadId().equals(threadId) && command.idempotencyKey().equals(idempotencyKey)) {
+      if (command.threadId().equals(threadId)
+          && command.keyKind() == keyKind
+          && command.idempotencyKey().equals(idempotencyKey)) {
         return Optional.of(command);
       }
     }
@@ -46,7 +51,7 @@ final class InMemoryCommandStore implements CommandStore {
   }
 
   @Override
-  public Optional<ThreadCommand> find(UUID threadId, long sequence) {
+  public Optional<ThreadCommand> find(Long threadId, long sequence) {
     tx.checkOpen();
     Objects.requireNonNull(threadId, "threadId");
     for (ThreadCommand command : state.commands.values()) {
@@ -58,7 +63,7 @@ final class InMemoryCommandStore implements CommandStore {
   }
 
   @Override
-  public List<ThreadCommand> loadQueued(UUID threadId) {
+  public List<ThreadCommand> loadQueued(Long threadId) {
     tx.checkOpen();
     // 锁序 Thread -> commands：先锁 Thread 才能读它的 mailbox。
     tx.locks().requireLocked(InMemoryHarnessLocks.LockKey.thread(threadId));
@@ -71,7 +76,7 @@ final class InMemoryCommandStore implements CommandStore {
   }
 
   @Override
-  public List<ThreadCommand> listQueued(UUID threadId) {
+  public List<ThreadCommand> listQueued(Long threadId) {
     tx.checkOpen();
     return state.commands.values().stream()
         .filter(
@@ -82,7 +87,7 @@ final class InMemoryCommandStore implements CommandStore {
   }
 
   @Override
-  public List<ThreadCommand> loadAppliedNotificationsAfter(UUID threadId, long afterSequence) {
+  public List<ThreadCommand> loadAppliedNotificationsAfter(Long threadId, long afterSequence) {
     tx.checkOpen();
     Objects.requireNonNull(threadId, "threadId");
     return state.commands.values().stream()
@@ -97,7 +102,7 @@ final class InMemoryCommandStore implements CommandStore {
   }
 
   @Override
-  public boolean hasAppliedNotificationAfter(UUID threadId, long afterSequence) {
+  public boolean hasAppliedNotificationAfter(Long threadId, long afterSequence) {
     tx.checkOpen();
     Objects.requireNonNull(threadId, "threadId");
     var thread = tx.threads().find(threadId).orElse(null);
@@ -120,7 +125,7 @@ final class InMemoryCommandStore implements CommandStore {
   }
 
   @Override
-  public List<ThreadCommand> loadCancelledByRequest(UUID threadId, UUID stopRequestId) {
+  public List<ThreadCommand> loadCancelledByRequest(Long threadId, UUID stopRequestId) {
     tx.checkOpen();
     Objects.requireNonNull(threadId, "threadId");
     Objects.requireNonNull(stopRequestId, "stopRequestId");
@@ -140,7 +145,7 @@ final class InMemoryCommandStore implements CommandStore {
     List<ThreadCommand> copied =
         List.copyOf(commands).stream().sorted(InMemoryHarnessLocks.COMMAND_LOCK_ORDER).toList();
     Set<CommandSequenceKey> sequences = new HashSet<>();
-    Set<CommandClientKey> idempotencyKeys = new HashSet<>();
+    Set<CommandIdempotencyKey> idempotencyKeys = new HashSet<>();
     for (ThreadCommand command : copied) {
       MillisecondTime.requireMillisecondPrecision(command.cancelledAt());
       MillisecondTime.requireMillisecondPrecision(command.createdAt());
@@ -152,7 +157,8 @@ final class InMemoryCommandStore implements CommandStore {
                 + command.threadId());
       }
       if (!idempotencyKeys.add(
-          new CommandClientKey(command.threadId(), command.idempotencyKey()))) {
+          new CommandIdempotencyKey(
+              command.threadId(), command.keyKind(), command.idempotencyKey()))) {
         throw new IllegalArgumentException(
             "duplicate idempotencyKey "
                 + command.idempotencyKey()
@@ -188,6 +194,7 @@ final class InMemoryCommandStore implements CommandStore {
                 + command.threadId());
       }
       if (existing.threadId().equals(command.threadId())
+          && existing.keyKind() == command.keyKind()
           && existing.idempotencyKey().equals(command.idempotencyKey())) {
         throw new IllegalArgumentException(
             "idempotencyKey "
@@ -233,7 +240,7 @@ final class InMemoryCommandStore implements CommandStore {
    * 拥有的 TURN_START Entry（不得借用同 Session 的任意 Entry）。
    */
   private void requireValidAppliedEntry(ThreadCommand stored, ThreadCommand command) {
-    UUID appliedEntryId = command.appliedEntryId();
+    Long appliedEntryId = command.appliedEntryId();
     if (appliedEntryId == null || stored.appliedEntryId() != null) {
       return;
     }
@@ -291,17 +298,19 @@ final class InMemoryCommandStore implements CommandStore {
         || stored.type() != command.type()
         || (command.appliedEntryId() == null
             && !Objects.equals(stored.payload(), command.payload()))
+        || stored.keyKind() != command.keyKind()
         || !stored.idempotencyKey().equals(command.idempotencyKey())
         || !stored.requestHash().equals(command.requestHash())
         || stored.sequence() != command.sequence()
         || !stored.createdAt().equals(command.createdAt())
         || !Objects.equals(stored.submittedBy(), command.submittedBy())) {
       throw new IllegalArgumentException(
-          "command identity (thread/payload/idempotencyKey/requestHash/sequence/createdAt) must not change");
+          "command identity (thread/payload/keyKind/idempotencyKey/requestHash/sequence/createdAt) must not change");
     }
   }
 
-  private record CommandSequenceKey(UUID threadId, long sequence) {}
+  private record CommandSequenceKey(Long threadId, long sequence) {}
 
-  private record CommandClientKey(UUID threadId, UUID idempotencyKey) {}
+  private record CommandIdempotencyKey(
+      Long threadId, CommandKeyKind keyKind, UUID idempotencyKey) {}
 }

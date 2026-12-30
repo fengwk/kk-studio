@@ -13,6 +13,7 @@ import java.security.SecureRandom;
 import java.security.spec.NamedParameterSpec;
 import java.security.spec.XECPrivateKeySpec;
 import java.security.spec.XECPublicKeySpec;
+import java.util.UUID;
 
 /**
  * Studio 的 Noise 静态 X25519 密钥，集群各节点共用。
@@ -27,6 +28,7 @@ public class StudioNoiseKeys {
   private static final int KEY_BYTES = 32;
   private static final BigInteger BASE_POINT = BigInteger.valueOf(9);
 
+  private final UUID deploymentId;
   private final PrivateKey privateKey;
   private final byte[] publicKey;
 
@@ -39,15 +41,17 @@ public class StudioNoiseKeys {
                 + " on conflict (id) do nothing")
         .param("key", candidate)
         .update();
-    byte[] stored =
+    record Identity(UUID deployment, byte[] key) {}
+    Identity identity =
         jdbcClient
-            .sql("select mux_static_key from system_identity where id = 1")
-            .query(byte[].class)
+            .sql("select deployment_id, mux_static_key from system_identity where id = 1")
+            .query((rs, row) -> new Identity(rs.getObject(1, UUID.class), rs.getBytes(2)))
             .single();
+    deploymentId = identity.deployment();
     try {
       KeyFactory factory = KeyFactory.getInstance("X25519");
       privateKey =
-          factory.generatePrivate(new XECPrivateKeySpec(NamedParameterSpec.X25519, stored));
+          factory.generatePrivate(new XECPrivateKeySpec(NamedParameterSpec.X25519, identity.key()));
       // X25519(k, 9) is the RFC 7748 public key, encoded exactly as Noise transmits it.
       KeyAgreement agreement = KeyAgreement.getInstance("X25519");
       agreement.init(privateKey);
@@ -58,6 +62,11 @@ public class StudioNoiseKeys {
     } catch (GeneralSecurityException e) {
       throw new IllegalStateException("Invalid Studio Noise static key", e);
     }
+  }
+
+  /** 非秘密的部署作用域。与节点、注册代次、用户及访问凭据无关。 */
+  public UUID deploymentId() {
+    return deploymentId;
   }
 
   /** Noise 响应方使用的静态私钥。 */

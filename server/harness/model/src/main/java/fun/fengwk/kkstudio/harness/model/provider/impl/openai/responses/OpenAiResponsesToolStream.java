@@ -46,7 +46,11 @@ final class OpenAiResponsesToolStream {
     if (callId == null || callId.isBlank()) {
       callId = id;
     }
-    String name = item.path("name").asString(null);
+    JsonNode nameNode = item.path("name");
+    String name = nameNode.isString() ? nameNode.stringValue() : null;
+    if (name != null && name.isBlank()) {
+      name = null;
+    }
     WireToolCall previous = toolsById.get(id);
     if (previous != null) {
       if (!sameIdentity(previous, callId, name)) {

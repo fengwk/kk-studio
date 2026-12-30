@@ -71,8 +71,8 @@ class OpenAiResponsesRequestEncoderTest {
 
   private ModelDescriptor createModel() {
     return new ModelDescriptor(
-        "openai_test",
-        "gpt-5.4-mini",
+        9007199254741021L,
+        9007199254741012L,
         "gpt-5.4-mini",
         Set.of(ModelInputModality.TEXT),
         true,
@@ -205,8 +205,8 @@ class OpenAiResponsesRequestEncoderTest {
   void test_wireModelUsesDescriptorModelId() throws Exception {
     ModelDescriptor logicalModel =
         new ModelDescriptor(
-            "openai_test",
-            "logical-name",
+            9007199254741021L,
+            9007199254741021L,
             "wire-model-id",
             Set.of(ModelInputModality.TEXT),
             true,
@@ -270,8 +270,8 @@ class OpenAiResponsesRequestEncoderTest {
 
     ModelDescriptor modernModel =
         new ModelDescriptor(
-            "openai_test",
-            "gpt-5.6",
+            9007199254741021L,
+            9007199254741014L,
             "gpt-5.6",
             Set.of(ModelInputModality.TEXT),
             true,
@@ -501,9 +501,9 @@ class OpenAiResponsesRequestEncoderTest {
         List.of(
             new ProviderMessage(
                 ProviderMessageRole.USER, List.of(new ProviderTextBlock("user prompt"))));
-    String sessionKey = "33333333-3333-3333-3333-333333333333";
+    String sessionKey = "9007199254741030";
     ProviderCacheControl cacheControl =
-        ProviderCacheControl.session(PromptCacheRetention.SHORT, sessionKey);
+        ProviderCacheControl.session(PromptCacheRetention.SHORT, Long.valueOf(sessionKey));
     assertEquals(sessionKey, cacheControl.key());
 
     ProviderRequest cachedRequest = request(messages, cacheControl);
@@ -519,8 +519,7 @@ class OpenAiResponsesRequestEncoderTest {
     assertFalse(first.has("prompt_cache_retention"));
 
     ProviderCacheControl otherSession =
-        ProviderCacheControl.session(
-            PromptCacheRetention.SHORT, "44444444-4444-4444-4444-444444444444");
+        ProviderCacheControl.session(PromptCacheRetention.SHORT, 9007199254741031L);
     assertNotEquals(otherSession.key(), first.path("prompt_cache_key").asString(""));
 
     // runtime 未启用缓存时不得凭空发送 key。
@@ -642,10 +641,11 @@ class OpenAiResponsesRequestEncoderTest {
                 .encode(
                     request(
                         messages,
-                        ProviderCacheControl.session(PromptCacheRetention.SHORT, "session-uuid")),
+                        ProviderCacheControl.session(
+                            PromptCacheRetention.SHORT, 9007199254741045L)),
                     desc)
                 .bodyUtf8Bytes());
-    assertEquals("session-uuid", shortRoot.path("prompt_cache_key").asString(""));
+    assertEquals("9007199254741045", shortRoot.path("prompt_cache_key").asString(""));
     assertFalse(shortRoot.has("prompt_cache_retention"));
     assertFalse(shortRoot.has("prompt_cache_options"));
 
@@ -656,13 +656,13 @@ class OpenAiResponsesRequestEncoderTest {
             encoder.encode(
                 request(
                     messages,
-                    ProviderCacheControl.session(PromptCacheRetention.LONG, "session-uuid")),
+                    ProviderCacheControl.session(PromptCacheRetention.LONG, 9007199254741045L)),
                 desc));
 
     ModelDescriptor legacyModel =
         new ModelDescriptor(
-            "openai_test",
-            "gpt-5.4",
+            9007199254741021L,
+            9007199254741022L,
             "gpt-5.4",
             Set.of(ModelInputModality.TEXT),
             true,
@@ -675,9 +675,9 @@ class OpenAiResponsesRequestEncoderTest {
             DEFAULT_VARIANT,
             messages,
             List.of(),
-            ProviderCacheControl.session(PromptCacheRetention.LONG, "legacy-key"));
+            ProviderCacheControl.session(PromptCacheRetention.LONG, 9007199254741041L));
     JsonNode legacyLong = MAPPER.readTree(encoder.encode(legacyLongRequest, desc).bodyUtf8Bytes());
-    assertEquals("legacy-key", legacyLong.path("prompt_cache_key").asString(""));
+    assertEquals("9007199254741041", legacyLong.path("prompt_cache_key").asString(""));
     assertEquals("24h", legacyLong.path("prompt_cache_retention").asString(""));
 
     // NONE：请求不携带 cache hint
@@ -688,8 +688,8 @@ class OpenAiResponsesRequestEncoderTest {
 
     ModelDescriptor modernModel =
         new ModelDescriptor(
-            "openai_test",
-            "gpt-5.6",
+            9007199254741021L,
+            9007199254741014L,
             "gpt-5.6",
             Set.of(ModelInputModality.TEXT),
             true,
@@ -708,9 +708,9 @@ class OpenAiResponsesRequestEncoderTest {
             DEFAULT_VARIANT,
             messages,
             List.of(),
-            ProviderCacheControl.session(PromptCacheRetention.LONG, "session-uuid"));
+            ProviderCacheControl.session(PromptCacheRetention.LONG, 9007199254741045L));
     JsonNode modernLong = MAPPER.readTree(encoder.encode(modernLongRequest, desc).bodyUtf8Bytes());
-    assertEquals("session-uuid", modernLong.path("prompt_cache_key").asString(""));
+    assertEquals("9007199254741045", modernLong.path("prompt_cache_key").asString(""));
     assertEquals("12h", modernLong.path("prompt_cache_options").path("ttl").asString(""));
     assertFalse(modernLong.has("prompt_cache_retention"));
 
@@ -1325,7 +1325,7 @@ class OpenAiResponsesRequestEncoderTest {
         MAPPER.readTree(encoder.encode(request(history), createDescriptor()).bodyUtf8Bytes());
 
     // 顶层只多出 cache key，input 逐字一致
-    assertEquals("key", cached.path("prompt_cache_key").asString(""));
+    assertEquals("9007199254741046", cached.path("prompt_cache_key").asString(""));
     assertFalse(cached.has("prompt_cache_retention"));
     assertEquals(plain.path("input"), cached.path("input"));
     assertEquals(0, cached.findValues("prompt_cache_breakpoint").size());
@@ -1362,7 +1362,7 @@ class OpenAiResponsesRequestEncoderTest {
 
   /** 带会话 key 的 cacheControl，模拟真实缓存启用路径。 */
   private static ProviderCacheControl explicitCache() {
-    return ProviderCacheControl.session(PromptCacheRetention.SHORT, "key");
+    return ProviderCacheControl.session(PromptCacheRetention.SHORT, 9007199254741046L);
   }
 
   private JsonNode explicitRoot(List<ProviderMessage> messages) throws Exception {

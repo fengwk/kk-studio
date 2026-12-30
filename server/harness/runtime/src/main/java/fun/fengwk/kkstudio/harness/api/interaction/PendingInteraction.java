@@ -4,7 +4,6 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 
 import java.time.Instant;
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * 一个等待人工输入（{@code WAITING_INPUT}）或工具审批（{@code WAITING_APPROVAL}）的 ToolInvocation 的只读投影。
@@ -14,9 +13,9 @@ import java.util.UUID;
  * Invocation 自身事实，产品 owner 与 Pane 跳转由上层按 Session/Thread 解析，不在此复制产品归属。
  */
 public record PendingInteraction(
-    UUID invocationId,
-    UUID threadId,
-    UUID sessionId,
+    Long invocationId,
+    Long threadId,
+    Long sessionId,
     ToolInvocationStatus status,
     String toolCallId,
     String toolName,
@@ -25,6 +24,15 @@ public record PendingInteraction(
     Instant createdAt) {
 
   public PendingInteraction {
+    if (invocationId != null && invocationId <= 0) {
+      throw new IllegalArgumentException("invocationId must be positive");
+    }
+    if (threadId != null && threadId <= 0) {
+      throw new IllegalArgumentException("threadId must be positive");
+    }
+    if (sessionId != null && sessionId <= 0) {
+      throw new IllegalArgumentException("sessionId must be positive");
+    }
     Objects.requireNonNull(invocationId, "invocationId");
     Objects.requireNonNull(threadId, "threadId");
     Objects.requireNonNull(sessionId, "sessionId");

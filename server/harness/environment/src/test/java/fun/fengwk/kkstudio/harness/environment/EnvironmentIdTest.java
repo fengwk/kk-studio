@@ -5,43 +5,32 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
 
-import java.util.UUID;
-
-/** {@link EnvironmentId} canonical UUID 路由身份契约测试。 */
 class EnvironmentIdTest {
 
-  private static final String CANONICAL = "123e4567-e89b-12d3-a456-426614174000";
-
-  /** canonical UUID 文本可解析，且大小写变体被拒绝以保持 durable 路由身份唯一。 */
   @Test
-  void parsesCanonicalUuidText() {
-    assertEquals(CANONICAL, EnvironmentId.parse(CANONICAL).toString());
-    assertEquals(CANONICAL, EnvironmentId.of(UUID.fromString(CANONICAL)).toString());
+  void parsesCanonicalDecimalTextWithoutPrecisionLoss() {
+    assertEquals(EnvironmentId.of(9007199254740993L), EnvironmentId.parse("9007199254740993"));
+    assertEquals(Long.MAX_VALUE, EnvironmentId.parse("9223372036854775807").value());
   }
 
-  /** null、空白与非 canonical 文本必须在边界拒绝。 */
   @Test
-  void rejectsNonCanonicalOrBlankText() {
+  void rejectsNonCanonicalOrOutOfRangeText() {
     assertThrows(IllegalArgumentException.class, () -> EnvironmentId.parse(null));
-    assertThrows(IllegalArgumentException.class, () -> EnvironmentId.parse(""));
-    assertThrows(IllegalArgumentException.class, () -> EnvironmentId.parse(" "));
-    assertThrows(IllegalArgumentException.class, () -> EnvironmentId.parse("not-a-uuid"));
-    assertThrows(
-        IllegalArgumentException.class, () -> EnvironmentId.parse(CANONICAL.toUpperCase()));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> EnvironmentId.parse("{123e4567-e89b-12d3-a456-426614174000}"));
+    for (String value :
+        new String[] {"", " ", "not-an-id", "01", "+1", "0", "-1", "9223372036854775808"}) {
+      assertThrows(IllegalArgumentException.class, () -> EnvironmentId.parse(value));
+    }
   }
 
-  /** record 拒绝 null UUID 值。 */
   @Test
-  void rejectsNullUuid() {
+  void rejectsNullAndNonPositiveValue() {
     assertThrows(NullPointerException.class, () -> new EnvironmentId(null));
+    assertThrows(IllegalArgumentException.class, () -> EnvironmentId.of(0L));
+    assertThrows(IllegalArgumentException.class, () -> EnvironmentId.of(-1L));
   }
 
-  /** toString 输出 canonical UUID 文本。 */
   @Test
   void toStringReturnsCanonicalValue() {
-    assertEquals(CANONICAL, EnvironmentId.of(UUID.fromString(CANONICAL)).toString());
+    assertEquals("9007199254740993", EnvironmentId.of(9007199254740993L).toString());
   }
 }

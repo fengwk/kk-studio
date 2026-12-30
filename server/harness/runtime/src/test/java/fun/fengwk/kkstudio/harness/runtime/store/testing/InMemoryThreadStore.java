@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.harness.runtime.store.testing;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.common.time.MillisecondTime;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
@@ -22,7 +21,6 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
@@ -87,13 +85,13 @@ final class InMemoryThreadStore implements ThreadStore {
   }
 
   @Override
-  public Optional<ThreadState> find(UUID id) {
+  public Optional<ThreadState> find(Long id) {
     tx.checkOpen();
     return Optional.ofNullable(state.threads.get(id));
   }
 
   @Override
-  public Optional<ThreadState> lock(UUID id) {
+  public Optional<ThreadState> lock(Long id) {
     tx.checkOpen();
     InMemoryHarnessLocks locks = tx.locks();
     locks.requireCanLockThread(id);
@@ -105,7 +103,7 @@ final class InMemoryThreadStore implements ThreadStore {
   }
 
   @Override
-  public List<ThreadState> listBySession(UUID sessionId) {
+  public List<ThreadState> listBySession(Long sessionId) {
     tx.checkOpen();
     Objects.requireNonNull(sessionId, "sessionId");
     if (!state.sessions.containsKey(sessionId)) {
@@ -113,26 +111,24 @@ final class InMemoryThreadStore implements ThreadStore {
     }
     return state.threads.values().stream()
         .filter(thread -> thread.sessionId().equals(sessionId))
-        .sorted(
-            Comparator.comparing(ThreadState::createdAt)
-                .thenComparing(ThreadState::id, UuidOrder.COMPARATOR))
+        .sorted(Comparator.comparing(ThreadState::createdAt).thenComparing(ThreadState::id))
         .toList();
   }
 
   @Override
-  public List<ThreadState> listUserBySession(UUID sessionId) {
+  public List<ThreadState> listUserBySession(Long sessionId) {
     return listBySession(sessionId).stream()
         .filter(thread -> thread.kind() == ThreadKind.USER)
         .toList();
   }
 
   @Override
-  public List<ThreadState> listChildren(UUID parentThreadId) {
+  public List<ThreadState> listChildren(Long parentThreadId) {
     tx.checkOpen();
     Objects.requireNonNull(parentThreadId, "parentThreadId");
     return state.threads.values().stream()
         .filter(thread -> parentThreadId.equals(thread.parentThreadId()))
-        .sorted(Comparator.comparing(ThreadState::id, UuidOrder.COMPARATOR))
+        .sorted(Comparator.comparing(ThreadState::id))
         .toList();
   }
 
@@ -180,14 +176,14 @@ final class InMemoryThreadStore implements ThreadStore {
   }
 
   @Override
-  public List<UUID> findAncestorChain(UUID threadId) {
+  public List<Long> findAncestorChain(Long threadId) {
     tx.checkOpen();
     Objects.requireNonNull(threadId, "threadId");
     if (!state.threads.containsKey(threadId)) {
       return List.of();
     }
-    List<UUID> chain = new ArrayList<>();
-    for (UUID current = threadId; current != null; ) {
+    List<Long> chain = new ArrayList<>();
+    for (Long current = threadId; current != null; ) {
       chain.add(current);
       current = state.threads.get(current).parentThreadId();
     }
@@ -195,7 +191,7 @@ final class InMemoryThreadStore implements ThreadStore {
   }
 
   @Override
-  public List<ThreadState> listByRoot(UUID rootThreadId) {
+  public List<ThreadState> listByRoot(Long rootThreadId) {
     tx.checkOpen();
     Objects.requireNonNull(rootThreadId, "rootThreadId");
     return state.threads.values().stream()
@@ -204,25 +200,25 @@ final class InMemoryThreadStore implements ThreadStore {
   }
 
   @Override
-  public void lockTree(UUID rootThreadId) {
+  public void lockTree(Long rootThreadId) {
     tx.checkOpen();
     Objects.requireNonNull(rootThreadId, "rootThreadId");
     tx.locks().lockTree(rootThreadId);
   }
 
   @Override
-  public int delete(List<UUID> threadIds, DriverThreadDeletion driverDeletion) {
+  public int delete(List<Long> threadIds, DriverThreadDeletion driverDeletion) {
     tx.checkOpen();
     Objects.requireNonNull(threadIds, "threadIds");
     InMemoryHarnessLocks locks = tx.locks();
-    List<UUID> copied = List.copyOf(threadIds).stream().sorted(UuidOrder.COMPARATOR).toList();
+    List<Long> copied = List.copyOf(threadIds).stream().sorted().toList();
     for (int i = 1; i < copied.size(); i++) {
       if (copied.get(i).equals(copied.get(i - 1))) {
         throw new IllegalArgumentException(
             "duplicate thread id " + copied.get(i) + " must not be deleted twice");
       }
     }
-    for (UUID threadId : copied) {
+    for (Long threadId : copied) {
       locks.requireLocked(InMemoryHarnessLocks.LockKey.thread(threadId));
       if (!locks.isInLockedTree(threadId)) {
         throw new IllegalStateException("thread " + threadId + " is not in a locked tree");
@@ -231,7 +227,7 @@ final class InMemoryThreadStore implements ThreadStore {
         throw new IllegalArgumentException("thread " + threadId + " does not exist");
       }
     }
-    Set<UUID> threadIdSet = Set.copyOf(copied);
+    Set<Long> threadIdSet = Set.copyOf(copied);
     for (ThreadJoin join : state.joins.values()) {
       if (threadIdSet.contains(join.childThreadId())
           || threadIdSet.contains(join.parentThreadId())) {
@@ -239,7 +235,7 @@ final class InMemoryThreadStore implements ThreadStore {
             "cannot delete thread referenced by join " + join.invocationId());
       }
     }
-    for (UUID threadId : copied) {
+    for (Long threadId : copied) {
       for (ThreadState thread : state.threads.values()) {
         if (threadId.equals(thread.parentThreadId()) && !threadIdSet.contains(thread.id())) {
           throw new IllegalArgumentException(
@@ -263,7 +259,7 @@ final class InMemoryThreadStore implements ThreadStore {
 
     Objects.requireNonNull(driverDeletion, "driverDeletion");
     List<WorkTarget> driverTargets = driverDeletion.lockForDeletion(tx, copied);
-    Set<UUID> driverTargetIds =
+    Set<Long> driverTargetIds =
         driverTargets.stream().map(WorkTarget::id).collect(Collectors.toUnmodifiableSet());
 
     List<ToolInvocation> tools =
@@ -271,7 +267,7 @@ final class InMemoryThreadStore implements ThreadStore {
             .filter(tool -> threadIdSet.contains(tool.threadId()))
             .sorted(InMemoryHarnessLocks.TOOL_LOCK_ORDER)
             .toList();
-    Set<UUID> toolIds = new HashSet<>();
+    Set<Long> toolIds = new HashSet<>();
     for (ToolInvocation tool : tools) {
       toolIds.add(tool.id());
       locks.lockTool(tool);
@@ -302,7 +298,7 @@ final class InMemoryThreadStore implements ThreadStore {
       state.toolInvocations.remove(tool.id());
     }
     driverDeletion.deleteLocked(tx, copied, driverTargets);
-    for (UUID threadId : copied) {
+    for (Long threadId : copied) {
       state.threads.remove(threadId);
     }
     state.shellJobs.values().removeIf(job -> copied.contains(job.threadId()));

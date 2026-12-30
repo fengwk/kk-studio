@@ -137,7 +137,7 @@ public final class InvocationJsonSupport {
     }
   }
 
-  /** 读取 canonical EnvironmentId 文本字段；非 canonical UUID 文本拒绝。 */
+  /** 读取 canonical EnvironmentId 文本字段；非规范正十进制文本拒绝。 */
   public static EnvironmentId environmentId(ObjectNode node, String field, String context) {
     String value = nullableText(node, field, context);
     if (value == null) {
@@ -147,7 +147,7 @@ public final class InvocationJsonSupport {
       return EnvironmentId.parse(value);
     } catch (IllegalArgumentException error) {
       throw new IllegalArgumentException(
-          context + "." + field + " must be a canonical UUID string: " + value, error);
+          context + "." + field + " must be a canonical positive decimal string: " + value, error);
     }
   }
 

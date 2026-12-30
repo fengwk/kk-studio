@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.harness.runtime.store.testing;
 
-import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.ShellJob;
 import fun.fengwk.kkstudio.harness.api.job.ShellJobLimits;
@@ -16,7 +15,6 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.UUID;
 
 final class InMemoryShellJobStore implements ShellJobStore {
   private final InMemoryHarnessTransaction tx;
@@ -56,12 +54,12 @@ final class InMemoryShellJobStore implements ShellJobStore {
     return Admission.ACCEPTED;
   }
 
-  public Optional<ShellJob> find(UUID id) {
+  public Optional<ShellJob> find(Long id) {
     tx.checkOpen();
     return Optional.ofNullable(tx.state().shellJobs.get(Objects.requireNonNull(id, "id")));
   }
 
-  public Optional<ShellJob> lockForUpdate(UUID id) {
+  public Optional<ShellJob> lockForUpdate(Long id) {
     Optional<ShellJob> found = find(id);
     found.ifPresent(
         job -> {
@@ -72,12 +70,12 @@ final class InMemoryShellJobStore implements ShellJobStore {
     return found;
   }
 
-  public List<ShellJob> loadUnfinished(UUID threadId) {
+  public List<ShellJob> loadUnfinished(Long threadId) {
     tx.checkOpen();
     Objects.requireNonNull(threadId, "threadId");
     return tx.state().shellJobs.values().stream()
         .filter(j -> j.threadId().equals(threadId) && !j.status().terminal())
-        .sorted((a, b) -> UuidOrder.COMPARATOR.compare(a.id(), b.id()))
+        .sorted((a, b) -> Long.compare(a.id(), b.id()))
         .toList();
   }
 
@@ -91,9 +89,7 @@ final class InMemoryShellJobStore implements ShellJobStore {
                     .find(new WorkTarget(WorkTargetType.JOB, j.id()))
                     .map(w -> w.leaseUntil() == null || !w.leaseUntil().isAfter(tx.now()))
                     .orElse(true))
-        .sorted(
-            Comparator.comparing(ShellJob::deadlineAt)
-                .thenComparing(ShellJob::id, UuidOrder.COMPARATOR))
+        .sorted(Comparator.comparing(ShellJob::deadlineAt).thenComparing(ShellJob::id))
         .limit(limit)
         .toList();
   }
@@ -106,7 +102,7 @@ final class InMemoryShellJobStore implements ShellJobStore {
     tx.state().shellJobs.put(job.id(), job);
   }
 
-  public void delete(UUID id) {
+  public void delete(Long id) {
     ShellJob job = find(id).orElseThrow();
     tx.locks().requireLocked(LockKey.thread(job.threadId()));
     tx.locks().requireLocked(LockKey.shellJob(id));

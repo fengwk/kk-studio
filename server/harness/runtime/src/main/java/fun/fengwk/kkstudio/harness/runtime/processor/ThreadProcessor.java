@@ -167,7 +167,7 @@ public final class ThreadProcessor {
           "ThreadProcessor requires a THREAD work claim, got " + claim.target());
     }
     Duration resolveFailureDelay = config.resolveFailureDelayProvider().get();
-    UUID threadId = claim.target().id();
+    Long threadId = claim.target().id();
     UUID token = claim.leaseToken();
     if (!claimOwned(claim)) {
       return ThreadProcessResult.LOST_OWNERSHIP;
@@ -352,7 +352,7 @@ public final class ThreadProcessor {
     if (receipts.isEmpty()) {
       return false;
     }
-    UUID head =
+    Long head =
         NotificationHistory.append(tx, thread.sessionId(), thread.headEntryId(), receipts, now);
     ThreadState advanced =
         thread.advanceHeadAndInputThroughSequence(head, receipts.getLast().sequence(), now);
@@ -382,8 +382,8 @@ public final class ThreadProcessor {
       AgentDriver driver) {
     DriverApplied applied =
         driver.applyResponse(thread, path, driverState, DriverCommits.of(tx, driver.id()));
-    UUID head = applied.headEntryId();
-    UUID finalAnswerEntryId = applied.finalAnswerEntryId();
+    Long head = applied.headEntryId();
+    Long finalAnswerEntryId = applied.finalAnswerEntryId();
     boolean terminal = applied.terminal();
     boolean continueModel = applied.continueModel();
     boolean toolPhase = applied.toolPhase();
@@ -440,7 +440,7 @@ public final class ThreadProcessor {
       throw new IllegalStateException(
           "tool sibling count must match the assistant tool calls of entry " + assistant.id());
     }
-    UUID turnStartEntryId =
+    Long turnStartEntryId =
         path.openTurnStart()
             .orElseThrow(() -> new IllegalStateException("tool batch requires an open TURN_START"))
             .id();
@@ -584,7 +584,7 @@ public final class ThreadProcessor {
             compactionGate.preparation(
                 path, CompactionTrigger.THRESHOLD, required.conversationContextWindow());
         if (preparation != null) {
-          UUID failedCompactionEnd =
+          Long failedCompactionEnd =
               startSummaryCompaction(tx, claim, thread, path, preparation, identity, now);
           if (failedCompactionEnd == null) {
             return;
@@ -613,7 +613,7 @@ public final class ThreadProcessor {
     if (preparation == null) {
       return false;
     }
-    UUID failedCompactionEnd =
+    Long failedCompactionEnd =
         startSummaryCompaction(tx, claim, thread, path, preparation, executionIdentity(path), now);
     if (failedCompactionEnd != null) {
       // The overflowing turn already has a durable failure; only settle the compaction span.
@@ -639,7 +639,7 @@ public final class ThreadProcessor {
   }
 
   /** 成功时开启摘要子线程并完成 claim；拒绝时返回已写入的失败区间末端，由调用方结束当前步骤。 */
-  private UUID startSummaryCompaction(
+  private Long startSummaryCompaction(
       HarnessStore.Transaction tx,
       ClaimedWork claim,
       ThreadState thread,
@@ -650,7 +650,7 @@ public final class ThreadProcessor {
     BranchSettings settings = path.baseSettings();
     CompactionStartPayload pendingPayload =
         new CompactionStartPayload(preparation.pendingStart(), settings, thread.id(), identity);
-    UUID startEntryId = tx.nextId();
+    Long startEntryId = tx.nextId();
     Entry candidate =
         new Entry(startEntryId, thread.sessionId(), path.head().id(), pendingPayload, now);
     List<Entry> candidateList = new ArrayList<>(path.entries());
@@ -699,7 +699,7 @@ public final class ThreadProcessor {
             ? rejected.error()
             : DETERMINISTIC_FAILURE;
     tx.entries().insert(candidate);
-    UUID errorId = tx.nextId();
+    Long errorId = tx.nextId();
     tx.entries()
         .insert(
             new Entry(
@@ -708,7 +708,7 @@ public final class ThreadProcessor {
                 startEntryId,
                 new AssistantErrorPayload(error, null),
                 now));
-    UUID endId = tx.nextId();
+    Long endId = tx.nextId();
     tx.entries()
         .insert(
             new Entry(

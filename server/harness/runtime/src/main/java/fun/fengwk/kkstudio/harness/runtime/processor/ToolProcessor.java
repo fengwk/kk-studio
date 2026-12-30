@@ -27,7 +27,6 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
-import java.util.UUID;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ScheduledExecutorService;
 
@@ -135,7 +134,13 @@ public final class ToolProcessor implements AutoCloseable {
             workWrites.fail(claim, denied.threadId(), denied.attempt(), denied.error()));
         case ToolPrepare.Step.Preflight preflight -> preflight(claim, preflight, ticket);
         case ToolPrepare.Step.Allowed allowed -> applyPreflightAllow(
-            claim, allowed.scope(), allowed.attempt(), allowed.request(), null, ticket);
+            claim,
+            allowed.scope(),
+            allowed.attempt(),
+            allowed.request(),
+            allowed.taskChildThreadId(),
+            null,
+            ticket);
         case ToolPrepare.Step.Dispatched dispatched -> launch(claim, dispatched, null, ticket);
         case ToolPrepare.Step.Reattach reattach -> launchReattach(claim, reattach, ticket);
       };
@@ -149,7 +154,7 @@ public final class ToolProcessor implements AutoCloseable {
    *
    * @return 是否存在并已取消对应本地 execution
    */
-  public boolean cancel(UUID invocationId) {
+  public boolean cancel(Long invocationId) {
     return executions.cancel(invocationId);
   }
 
@@ -204,18 +209,20 @@ public final class ToolProcessor implements AutoCloseable {
       ExecutionScope scope,
       int attempt,
       ToolInvocationRequest request,
+      Long taskChildThreadId,
       ToolExecution execution,
       ClaimAdmissionGuard.Ticket<ToolExecution> ticket) {
     if (!workWrites.allow(claim, scope.threadId(), attempt)) {
       return ProcessResult.LOST_OWNERSHIP;
     }
     ToolPrepare.Step.Dispatched dispatched =
-        new ToolPrepare.Step.Dispatched(scope, attempt, request, ToolApproval.notRequired());
+        new ToolPrepare.Step.Dispatched(
+            scope, attempt, request, ToolApproval.notRequired(), taskChildThreadId);
     return launch(claim, dispatched, execution, ticket);
   }
 
   /** 内部人工输入工具的冻结结果：READY -&gt; WAITING_INPUT，或契约破坏时确定性失败。 */
-  private ProcessResult requestInput(ClaimedWork claim, UUID threadId) {
+  private ProcessResult requestInput(ClaimedWork claim, Long threadId) {
     return toolPrepare.freezeInput(claim, threadId)
         ? ProcessResult.TERMINATED
         : ProcessResult.LOST_OWNERSHIP;
@@ -230,7 +237,7 @@ public final class ToolProcessor implements AutoCloseable {
       ClaimedWork claim,
       ToolPrepare.Step.Preflight preflight,
       ClaimAdmissionGuard.Ticket<ToolExecution> ticket) {
-    UUID invocationId = claim.target().id();
+    Long invocationId = claim.target().id();
     ToolExecution execution =
         newExecution(
             claim,
@@ -279,6 +286,7 @@ public final class ToolProcessor implements AutoCloseable {
                 preflight.scope(),
                 preflight.attempt(),
                 preflight.request(),
+                preflight.taskChildThreadId(),
                 execution,
                 ticket);
             case ToolGateway.Ask ask -> decision(
@@ -401,7 +409,7 @@ public final class ToolProcessor implements AutoCloseable {
       ToolPrepare.Step.Dispatched dispatched,
       ToolExecution execution,
       ClaimAdmissionGuard.Ticket<ToolExecution> ticket) {
-    UUID invocationId = claim.target().id();
+    Long invocationId = claim.target().id();
     ToolGateway.Admission admission;
     try {
       admission =
@@ -411,7 +419,8 @@ public final class ToolProcessor implements AutoCloseable {
                   dispatched.scope(),
                   dispatched.request(),
                   dispatched.approval(),
-                  execution.remoteExecutions()));
+                  execution.remoteExecutions(),
+                  dispatched.taskChildThreadId()));
     } catch (RuntimeException failure) {
       // 契约：抛异常表示 admission 没有任何副作用，保持 READY 并 reschedule（attempt 不变）。
       log.warn(
@@ -494,7 +503,7 @@ public final class ToolProcessor implements AutoCloseable {
       ToolPrepare.Step.Reattach reattach,
       ToolExecution execution,
       ClaimAdmissionGuard.Ticket<ToolExecution> ticket) {
-    UUID invocationId = claim.target().id();
+    Long invocationId = claim.target().id();
     ToolGateway.Run run;
     try {
       run =
@@ -539,10 +548,10 @@ public final class ToolProcessor implements AutoCloseable {
 
   private ToolExecution newExecution(
       ClaimedWork claim,
-      UUID threadId,
+      Long threadId,
       int attempt,
       ToolInvocationRequest request,
-      UUID turnStartEntryId) {
+      Long turnStartEntryId) {
     return new ToolExecution(
         store,
         realtimeEventSink,

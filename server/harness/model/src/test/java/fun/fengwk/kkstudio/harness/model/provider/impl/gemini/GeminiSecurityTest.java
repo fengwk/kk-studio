@@ -126,8 +126,8 @@ class GeminiSecurityTest {
 
   private static ModelDescriptor dummyModel() {
     return new ModelDescriptor(
-        "gemini-2.5-flash",
-        "gemini-2.5-flash",
+        9007199254741018L,
+        9007199254741008L,
         "gemini-2.5-flash",
         Set.of(ModelInputModality.TEXT),
         true,

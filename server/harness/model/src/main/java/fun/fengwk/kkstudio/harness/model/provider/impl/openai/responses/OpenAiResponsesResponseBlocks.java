@@ -119,21 +119,29 @@ final class OpenAiResponsesResponseBlocks {
 
   private void addReasoningBlocks(List<ProviderContentBlock> blocks, JsonNode item) {
     JsonNode summary = item.path("summary");
-    if (summary.isArray() && !summary.isEmpty() && hasOnlyTextSummaryParts(summary)) {
-      ObjectNode itemFields = copyFields(item, Set.of("summary"));
+    JsonNode content = item.get("content");
+    boolean useContent =
+        OpenAiResponsesReasoningText.readBlocks(summary, "summary_text").isBlank()
+            && !OpenAiResponsesReasoningText.readBlocks(content, "reasoning_text").isBlank();
+    if (useContent
+        || (summary.isArray() && !summary.isEmpty() && hasOnlyTextSummaryParts(summary))) {
+      String arrayField = useContent ? "content" : "summary";
+      String contentType = useContent ? "reasoning_text" : "summary_text";
+      ObjectNode itemFields = copyFields(item, Set.of(arrayField));
       boolean first = true;
-      for (JsonNode summaryPart : summary) {
+      for (JsonNode part : item.path(arrayField)) {
         ObjectNode fields = NODES.objectNode();
         fields.put("itemType", "reasoning");
-        fields.put("contentType", "summary_text");
-        fields.set("summaryPartFields", copyFields(summaryPart, Set.of("type", "text")));
+        fields.put("contentType", contentType);
+        fields.set(
+            useContent ? "contentFields" : "summaryPartFields",
+            copyFields(part, Set.of("type", "text")));
         if (first) {
           fields.set("itemFields", itemFields);
           first = false;
         }
         blocks.add(
-            new ProviderThinkingBlock(
-                summaryPart.path("text").stringValue(), responseBlockData(fields)));
+            new ProviderThinkingBlock(part.path("text").stringValue(), responseBlockData(fields)));
       }
       return;
     }

@@ -17,7 +17,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.ReentrantLock;
@@ -56,8 +55,8 @@ public final class ExecutionExitConfirmer {
   private final ExecutionExitJournal journal;
   private final Clock clock;
   private final ReentrantLock[] executionLocks = new ReentrantLock[LOCK_STRIPES];
-  private final ConcurrentHashMap<UUID, PendingProof> proofs = new ConcurrentHashMap<>();
-  private final ConcurrentHashMap<UUID, ExecutionExitJournalRecord> frozenPrepared =
+  private final ConcurrentHashMap<Long, PendingProof> proofs = new ConcurrentHashMap<>();
+  private final ConcurrentHashMap<Long, ExecutionExitJournalRecord> frozenPrepared =
       new ConcurrentHashMap<>();
   private final FailureBackoff backoff = new FailureBackoff();
   private final AtomicBoolean recovered = new AtomicBoolean();
@@ -96,7 +95,7 @@ public final class ExecutionExitConfirmer {
     }
     reportFileFailures(snapshot.failures());
     List<ExecutionExitJournalRecord> prepared = new ArrayList<>();
-    Map<UUID, ReplayCandidate> evidence = new LinkedHashMap<>();
+    Map<Long, ReplayCandidate> evidence = new LinkedHashMap<>();
     for (ExecutionExitJournalRecord record : snapshot.records()) {
       if (record.stage() == ExecutionExitJournalStage.PREPARED) {
         prepared.add(record);
@@ -150,8 +149,8 @@ public final class ExecutionExitConfirmer {
   }
 
   private void replayNow(Instant now, boolean includeFrozenPrepared) {
-    Map<UUID, ReplayCandidate> candidates = new LinkedHashMap<>();
-    for (UUID executionId : List.copyOf(proofs.keySet())) {
+    Map<Long, ReplayCandidate> candidates = new LinkedHashMap<>();
+    for (Long executionId : List.copyOf(proofs.keySet())) {
       if (proofs.containsKey(executionId)) {
         candidates.put(executionId, ReplayCandidate.inMemory(executionId));
       }
@@ -186,7 +185,7 @@ public final class ExecutionExitConfirmer {
   }
 
   private void replay(ReplayCandidate candidate, Instant now) {
-    UUID executionId = candidate.executionId();
+    Long executionId = candidate.executionId();
     if (!backoff.shouldAttempt(executionId, now)) {
       return;
     }
@@ -214,7 +213,7 @@ public final class ExecutionExitConfirmer {
         });
   }
 
-  private <T> T locked(UUID executionId, Supplier<T> action) {
+  private <T> T locked(Long executionId, Supplier<T> action) {
     ReentrantLock lock =
         executionLocks[Math.floorMod(executionId.hashCode(), executionLocks.length)];
     lock.lock();
@@ -305,7 +304,7 @@ public final class ExecutionExitConfirmer {
   }
 
   private Result confirmInLock(ExecutionExitJournalRecord candidate, String phase, Instant now) {
-    UUID executionId = candidate.executionId();
+    Long executionId = candidate.executionId();
     PendingProof pending = proofs.get(executionId);
     if (pending != null && !pending.record().identity().equals(candidate.identity())) {
       throw new ExecutionExitJournalConflictException(
@@ -364,7 +363,7 @@ public final class ExecutionExitConfirmer {
     }
   }
 
-  private Result complete(UUID executionId, Attempt attempt, String phase, Instant now) {
+  private Result complete(Long executionId, Attempt attempt, String phase, Instant now) {
     return switch (attempt) {
       case CONFIRMED -> {
         // 只有确认事务成功提交后才删除 journal。
@@ -457,7 +456,7 @@ public final class ExecutionExitConfirmer {
     return ExecutionExitJournalRecord.exitProof(expected, state, observedAt);
   }
 
-  private boolean deleteJournal(UUID executionId, String phase, Instant now) {
+  private boolean deleteJournal(Long executionId, String phase, Instant now) {
     try {
       journal.delete(executionId);
       proofs.remove(executionId);
@@ -481,7 +480,7 @@ public final class ExecutionExitConfirmer {
   /** 只对首次出现、且当前仍存在的文件问题告警，避免每轮重放重复刷日志。 */
   private void reportFileFailures(List<ExecutionExitJournalFailure> fileFailures) {
     for (ExecutionExitJournalFailure failure : backoff.newFileFailures(fileFailures)) {
-      UUID executionId = failure.canonicalExecutionId();
+      Long executionId = failure.canonicalExecutionId();
       log.warn(
           "cannot read execution exit journal entry;"
               + " phase={}; reason={}; executionId={}; exception={}",
@@ -505,7 +504,7 @@ public final class ExecutionExitConfirmer {
 
   /** 记录一次失败；连续同一原因只累计退避，首次或原因变化时告警一次。 */
   private void recordFailure(
-      UUID executionId,
+      Long executionId,
       FailureBackoff.FailureReason reason,
       String phase,
       Instant now,
@@ -522,7 +521,7 @@ public final class ExecutionExitConfirmer {
   }
 
   private RuntimeException invariantFailure(
-      UUID executionId,
+      Long executionId,
       FailureBackoff.FailureReason reason,
       String phase,
       Instant now,
@@ -596,14 +595,14 @@ public final class ExecutionExitConfirmer {
 
   /** 一轮重放中的候选：内存 proof 优先，磁盘记录只补足本进程还没有的执行。 */
   private record ReplayCandidate(
-      UUID executionId, boolean inMemory, ExecutionExitJournalRecord journalRecord) {
+      Long executionId, boolean inMemory, ExecutionExitJournalRecord journalRecord) {
 
-    private static ReplayCandidate inMemory(UUID executionId) {
+    private static ReplayCandidate inMemory(Long executionId) {
       return new ReplayCandidate(executionId, true, null);
     }
 
     private static ReplayCandidate persisted(
-        UUID executionId, ExecutionExitJournalRecord journalRecord) {
+        Long executionId, ExecutionExitJournalRecord journalRecord) {
       return new ReplayCandidate(executionId, false, journalRecord);
     }
   }

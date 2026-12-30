@@ -19,16 +19,28 @@ import java.util.UUID;
  * root 回执均为 null。
  */
 public record StoppedThreadReceipt(
-    UUID threadId,
+    Long threadId,
     UUID stopRequestId,
-    UUID stopBoundaryEntryId,
+    Long stopBoundaryEntryId,
     int cancelledCommandCount,
     List<CancelledThreadInput> cancelledInputs,
     JobCancelReason cancelReason,
-    @Nullable UUID actorId,
-    @Nullable UUID controlId) {
+    @Nullable Long actorId,
+    @Nullable Long controlId) {
 
   public StoppedThreadReceipt {
+    if (threadId != null && threadId <= 0) {
+      throw new IllegalArgumentException("threadId must be positive");
+    }
+    if (stopBoundaryEntryId != null && stopBoundaryEntryId <= 0) {
+      throw new IllegalArgumentException("stopBoundaryEntryId must be positive");
+    }
+    if (actorId != null && actorId <= 0) {
+      throw new IllegalArgumentException("actorId must be positive");
+    }
+    if (controlId != null && controlId <= 0) {
+      throw new IllegalArgumentException("controlId must be positive");
+    }
     threadId = Objects.requireNonNull(threadId, "threadId");
     stopRequestId = Objects.requireNonNull(stopRequestId, "stopRequestId");
     if (cancelledCommandCount < 0) {

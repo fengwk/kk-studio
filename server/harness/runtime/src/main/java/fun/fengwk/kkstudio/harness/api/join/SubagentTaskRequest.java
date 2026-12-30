@@ -5,13 +5,11 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
-import fun.fengwk.kkstudio.common.id.Uuids;
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.harness.api.job.JobTitles;
 import fun.fengwk.kkstudio.harness.tool.ToolCall;
 
-import java.nio.charset.StandardCharsets;
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * Durable protocol value for a task delegation accepted by a subagent runner.
@@ -19,31 +17,48 @@ import java.util.UUID;
  * <p>The invocation id is the stable identity for one task call. The runner must use it as an
  * idempotency key and return the same child Thread for retries of that call.
  *
- * @param invocationId current task Tool invocation UUID (stable idempotency identity)
- * @param parentThreadId parent Thread UUID that initiated the delegation
+ * @param invocationId current task Tool invocation ID (stable idempotency identity)
+ * @param parentThreadId parent Thread ID that initiated the delegation
  * @param prompt complete task prompt (authoritative parent instruction)
  * @param subagentType target subagent name
  * @param maxTurns soft turn budget, or null to use the policy default
- * @param resumeThreadId existing child Thread UUID to continue, or null for a new delegation
+ * @param newChildThreadId reserved on the durable invocation for a new delegation
+ * @param resumeThreadId existing child Thread ID to continue, or null for a new delegation
  */
 public record SubagentTaskRequest(
-    UUID invocationId,
-    UUID parentThreadId,
+    Long invocationId,
+    Long parentThreadId,
     String prompt,
     String subagentType,
     Integer maxTurns,
-    UUID resumeThreadId,
+    Long resumeThreadId,
     String title,
-    String toolCallId) {
-
-  private static final String CHILD_THREAD_NAMESPACE = "kk-studio/harness/subagent/thread/";
+    String toolCallId,
+    Long newChildThreadId) {
 
   public SubagentTaskRequest {
+    if (invocationId != null && invocationId <= 0) {
+      throw new IllegalArgumentException("invocationId must be positive");
+    }
+    if (parentThreadId != null && parentThreadId <= 0) {
+      throw new IllegalArgumentException("parentThreadId must be positive");
+    }
     if (resumeThreadId == null || title != null) {
       title = JobTitles.normalize(title);
     }
     Objects.requireNonNull(invocationId, "invocationId");
     Objects.requireNonNull(parentThreadId, "parentThreadId");
+    if (resumeThreadId == null
+        && (newChildThreadId == null
+            || newChildThreadId <= 0
+            || newChildThreadId.equals(invocationId)
+            || newChildThreadId.equals(parentThreadId))) {
+      throw new IllegalArgumentException(
+          "new task requires a separately allocated child Thread ID");
+    }
+    if (resumeThreadId != null && resumeThreadId <= 0) {
+      throw new IllegalArgumentException("resumeThreadId must be positive");
+    }
     if (prompt == null || prompt.isBlank()) {
       throw new IllegalArgumentException("prompt must not be blank");
     }
@@ -58,7 +73,11 @@ public record SubagentTaskRequest(
 
   /** Parse and validate the stable arguments carried by a task tool call. */
   public static SubagentTaskRequest parseArguments(
-      ObjectMapper objectMapper, UUID invocationId, UUID parentThreadId, ToolCall call) {
+      ObjectMapper objectMapper,
+      Long invocationId,
+      Long parentThreadId,
+      ToolCall call,
+      Long newChildThreadId) {
     Objects.requireNonNull(objectMapper, "objectMapper");
     Objects.requireNonNull(call, "call");
     JsonNode value;
@@ -70,7 +89,7 @@ public record SubagentTaskRequest(
     if (!(value instanceof ObjectNode node)) {
       throw new IllegalArgumentException("task arguments must be a JSON object");
     }
-    UUID threadId = optionalUuid(node, "thread_id");
+    Long threadId = optionalId(node, "thread_id");
     String subagentType =
         threadId == null
             ? requiredText(node, "subagent_type")
@@ -95,32 +114,30 @@ public record SubagentTaskRequest(
         maxTurns,
         threadId,
         threadId == null ? requiredText(node, "title") : optionalText(node, "title"),
-        call.id());
+        call.id(),
+        threadId == null ? newChildThreadId : null);
   }
 
   /**
-   * Stable target child Thread identity: derive fresh work from the invocation, or retain the
-   * resumed Thread.
+   * Stable target child Thread identity: use the persisted candidate, or retain the resumed Thread.
    */
-  public UUID childThreadId() {
-    return resumeThreadId == null
-        ? UUID.nameUUIDFromBytes(
-            (CHILD_THREAD_NAMESPACE + invocationId).getBytes(StandardCharsets.UTF_8))
-        : resumeThreadId;
+  public Long childThreadId() {
+    return resumeThreadId == null ? newChildThreadId : resumeThreadId;
   }
 
-  private static UUID optionalUuid(ObjectNode node, String field) {
+  private static Long optionalId(ObjectNode node, String field) {
     JsonNode value = node.get(field);
     if (value == null || value.isNull()) {
       return null;
     }
     if (!value.isString()) {
-      throw new IllegalArgumentException(field + " must be a canonical UUID string");
+      throw new IllegalArgumentException(field + " must be a canonical positive decimal string");
     }
     try {
-      return Uuids.parseCanonical(value.stringValue(), field);
+      return DecimalLongs.parsePositive(value.stringValue(), field);
     } catch (IllegalArgumentException error) {
-      throw new IllegalArgumentException(field + " must be a canonical UUID string", error);
+      throw new IllegalArgumentException(
+          field + " must be a canonical positive decimal string", error);
     }
   }
 

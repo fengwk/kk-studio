@@ -4,7 +4,6 @@ import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * 一次 response turn 开始处的不可变 durable 边界。
@@ -14,21 +13,24 @@ import java.util.UUID;
  * <p>{@code identity} 只保存执行身份引用；Agent 配置、提示词、工具与模型在每次模型调用时按引用读取。
  */
 public record TurnStartPayload(
-    TurnStartReason reason, BranchSettings settings, UUID ownerThreadId, TurnIdentity identity)
+    TurnStartReason reason, BranchSettings settings, Long ownerThreadId, TurnIdentity identity)
     implements EntryPayload, HistoryStartPayload {
 
-  public TurnStartPayload(TurnStartReason reason, BranchSettings settings, UUID ownerThreadId) {
+  public TurnStartPayload(TurnStartReason reason, BranchSettings settings, Long ownerThreadId) {
     this(reason, settings, ownerThreadId, null);
   }
 
   /** Constructs a newly executable turn; unlike history constructors, identity is mandatory. */
   public static TurnStartPayload execution(
-      TurnStartReason reason, BranchSettings settings, UUID ownerThreadId, TurnIdentity identity) {
+      TurnStartReason reason, BranchSettings settings, Long ownerThreadId, TurnIdentity identity) {
     return new TurnStartPayload(
         reason, settings, ownerThreadId, Objects.requireNonNull(identity, "identity"));
   }
 
   public TurnStartPayload {
+    if (ownerThreadId != null && ownerThreadId <= 0) {
+      throw new IllegalArgumentException("ownerThreadId must be positive");
+    }
     reason = Objects.requireNonNull(reason, "reason");
     settings = Objects.requireNonNull(settings, "settings");
     ownerThreadId = Objects.requireNonNull(ownerThreadId, "ownerThreadId");

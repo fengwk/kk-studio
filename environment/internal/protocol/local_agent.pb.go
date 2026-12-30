@@ -1401,6 +1401,8 @@ type LocalLaunchAuthorization struct {
 	DaemonInstanceId string                 `protobuf:"bytes,2,opt,name=daemon_instance_id,json=daemonInstanceId,proto3" json:"daemon_instance_id,omitempty"`
 	RouteGeneration  string                 `protobuf:"bytes,3,opt,name=route_generation,json=routeGeneration,proto3" json:"route_generation,omitempty"`
 	IssuedAtMillis   int64                  `protobuf:"varint,4,opt,name=issued_at_millis,json=issuedAtMillis,proto3" json:"issued_at_millis,omitempty"`
+	// Studio sets this only when the executing principal owns the Environment.
+	EnvironmentOwner bool `protobuf:"varint,8,opt,name=environment_owner,json=environmentOwner,proto3" json:"environment_owner,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -1468,6 +1470,13 @@ func (x *LocalLaunchAuthorization) GetIssuedAtMillis() int64 {
 		return x.IssuedAtMillis
 	}
 	return 0
+}
+
+func (x *LocalLaunchAuthorization) GetEnvironmentOwner() bool {
+	if x != nil {
+		return x.EnvironmentOwner
+	}
+	return false
 }
 
 type LocalTurnStart struct {
@@ -2496,14 +2505,15 @@ const file_local_agent_proto_rawDesc = "" +
 	"R\x12allowed_operations\"K\n" +
 	"\x12LocalTempReference\x12\x19\n" +
 	"\bentry_id\x18\x01 \x01(\tR\aentryId\x12\x1a\n" +
-	"\bfilename\x18\x02 \x01(\tR\bfilename\"\xeb\x01\n" +
+	"\bfilename\x18\x02 \x01(\tR\bfilename\"\x98\x02\n" +
 	"\x18LocalLaunchAuthorization\x12\x1d\n" +
 	"\n" +
 	"control_id\x18\a \x01(\x03R\tcontrolId\x12!\n" +
 	"\fexecution_id\x18\x06 \x01(\x03R\vexecutionId\x12,\n" +
 	"\x12daemon_instance_id\x18\x02 \x01(\tR\x10daemonInstanceId\x12)\n" +
 	"\x10route_generation\x18\x03 \x01(\tR\x0frouteGeneration\x12(\n" +
-	"\x10issued_at_millis\x18\x04 \x01(\x03R\x0eissuedAtMillisJ\x04\b\x01\x10\x02J\x04\b\x05\x10\x06\"\xaf\x01\n" +
+	"\x10issued_at_millis\x18\x04 \x01(\x03R\x0eissuedAtMillis\x12+\n" +
+	"\x11environment_owner\x18\b \x01(\bR\x10environmentOwnerJ\x04\b\x01\x10\x02J\x04\b\x05\x10\x06\"\xaf\x01\n" +
 	"\x0eLocalTurnStart\x12?\n" +
 	"\x04plan\x18\x01 \x01(\v2+.kkstudio.environment.control.LocalTurnPlanR\x04plan\x12\\\n" +
 	"\rauthorization\x18\x02 \x01(\v26.kkstudio.environment.control.LocalLaunchAuthorizationR\rauthorization\"\xe9\x01\n" +
