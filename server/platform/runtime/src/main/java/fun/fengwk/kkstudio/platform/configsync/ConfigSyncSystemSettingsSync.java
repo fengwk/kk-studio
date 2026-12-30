@@ -5,6 +5,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncExportDTO;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncSystemSettingsImportResultDTO;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsCodec;
@@ -31,7 +33,8 @@ public class ConfigSyncSystemSettingsSync {
   private final SystemSettingsService service;
 
   @Transactional(readOnly = true)
-  public ConfigSyncExportDTO exportYaml() {
+  public ConfigSyncExportDTO exportYaml(StudioPrincipal principal) {
+    requireAdmin(principal);
     SystemSettingsRepository.SystemSettingsRecord record = repository.get();
     if (record == null) {
       throw DomainException.notFound(RESOURCE, "system settings row is missing");
@@ -47,7 +50,9 @@ public class ConfigSyncSystemSettingsSync {
   }
 
   @Transactional
-  public ConfigSyncSystemSettingsImportResultDTO importYaml(String yamlText) {
+  public ConfigSyncSystemSettingsImportResultDTO importYaml(
+      StudioPrincipal principal, String yamlText) {
+    requireAdmin(principal);
     ConfigSyncSettingsEntries entries = new ConfigSyncSettingsEntries(yaml);
     SystemSettingsSectionsDTO sections = entries.parseSettings(yamlText);
     var live = service.get();
@@ -61,5 +66,11 @@ public class ConfigSyncSystemSettingsSync {
     update.setAdvanced(sections.getAdvanced());
     update.setExpectedVersion(live.getVersion());
     return new ConfigSyncSystemSettingsImportResultDTO(service.update(update).getVersion());
+  }
+
+  private static void requireAdmin(StudioPrincipal principal) {
+    if (principal == null || principal.role() != StudioRole.ADMIN) {
+      throw DomainException.forbidden("ADMIN_REQUIRED", "administrator access is required");
+    }
   }
 }

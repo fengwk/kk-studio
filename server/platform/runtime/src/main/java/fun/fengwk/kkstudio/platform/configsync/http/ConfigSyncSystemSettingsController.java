@@ -7,10 +7,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
-import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 import fun.fengwk.kkstudio.platform.configsync.ConfigSyncSystemSettingsSync;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncExportDTO;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncSystemSettingsImportRequestDTO;
@@ -27,21 +25,13 @@ public class ConfigSyncSystemSettingsController {
   @PostMapping("/export")
   public ConfigSyncExportDTO export(
       @RequestAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE) StudioPrincipal principal) {
-    requireAdmin(principal);
-    return systemSettingsSync.exportYaml();
+    return systemSettingsSync.exportYaml(principal);
   }
 
   @PostMapping("/import")
   public ConfigSyncSystemSettingsImportResultDTO importYaml(
       @RequestBody ConfigSyncSystemSettingsImportRequestDTO request,
       @RequestAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE) StudioPrincipal principal) {
-    requireAdmin(principal);
-    return systemSettingsSync.importYaml(request == null ? null : request.getYaml());
-  }
-
-  private static void requireAdmin(StudioPrincipal principal) {
-    if (principal == null || principal.role() != StudioRole.ADMIN) {
-      throw DomainException.forbidden("ADMIN_REQUIRED", "administrator access is required");
-    }
+    return systemSettingsSync.importYaml(principal, request == null ? null : request.getYaml());
   }
 }

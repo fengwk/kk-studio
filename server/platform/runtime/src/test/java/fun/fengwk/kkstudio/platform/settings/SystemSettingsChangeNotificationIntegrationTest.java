@@ -19,6 +19,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 import fun.fengwk.kkstudio.platform.configsync.ConfigSyncSystemSettingsSync;
 import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
 import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsDTO;
@@ -52,7 +54,8 @@ class SystemSettingsChangeNotificationIntegrationTest extends PostgresSpringTest
 
   @Test
   void repeatedAdminImportAndSavePreserveRecordAndStaySilent() throws Exception {
-    String yaml = sync.exportYaml().getYaml();
+    var admin = new StudioPrincipal(1L, StudioRole.ADMIN);
+    String yaml = sync.exportYaml(admin).getYaml();
     var change = updateFrom(systemSettingsService.get(), 0L);
     change.getBackendNetwork().setProxyUrl("http://proxy:3128");
     change.getAiRuntime().setRetryMaxRetries(9);
@@ -62,13 +65,13 @@ class SystemSettingsChangeNotificationIntegrationTest extends PostgresSpringTest
         Statement statement = listener.createStatement()) {
       statement.execute("listen " + SystemSettingsChangeNotifier.TOPIC);
       PGConnection pg = listener.unwrap(PGConnection.class);
-      assertEquals(2L, sync.importYaml(yaml).getVersion());
+      assertEquals(2L, sync.importYaml(admin, yaml).getVersion());
       assertNotification(pg, "2");
       var imported = systemSettingsRepository.get();
       assertEquals("http://proxy:3128", imported.settings().backendNetwork().proxyUrl());
       var snapshot = systemSettingsSnapshot.get();
 
-      assertEquals(2L, sync.importYaml(yaml).getVersion());
+      assertEquals(2L, sync.importYaml(admin, yaml).getVersion());
       var save = updateFrom(systemSettingsService.get(), 2L);
       var result = systemSettingsService.update(save);
       assertEquals(2L, result.getVersion());
