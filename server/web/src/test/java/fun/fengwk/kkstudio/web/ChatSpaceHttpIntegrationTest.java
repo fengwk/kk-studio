@@ -49,6 +49,7 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
 import fun.fengwk.kkstudio.platform.orchestration.TempRelayAuthorization;
 import fun.fengwk.kkstudio.platform.orchestration.TempRelayAuthorization.Publication;
+import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
 
 import java.sql.Timestamp;
 import java.time.Clock;
@@ -246,7 +247,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
         uploads.authorizeUpload(
             aliceId, space.id(), daemon, "/workspace", null, null, binding, saved.operationId());
     uploads.trackUpload(first);
-    uploads.register(daemon, saved);
+    Long receiptId = uploads.register(daemon, saved);
     var pending = publication(env);
     var inFlight =
         uploads.authorizeUpload(
@@ -254,8 +255,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
     uploads.trackUpload(inFlight);
     var archived = spaces.setArchived(aliceId, space.id(), space.version(), true);
     assertEquals(
-        saved.entryId(),
-        uploads.authorizeRead(aliceId, space.id(), saved.entryId()).managedEntryId());
+        saved.entryId(), uploads.authorizeRead(aliceId, space.id(), receiptId).managedEntryId());
     assertEquals(
         "TEMP_RELAY_DENIED",
         assertThrows(
@@ -277,7 +277,10 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
     assertEquals(
         0,
         jdbc.queryForObject(
-            "select count(*) from temp_upload where id = ?", Integer.class, pending.entryId()));
+            "select count(*) from temp_upload where environment_id = ? and managed_entry_id = ?",
+            Integer.class,
+            env,
+            pending.entryId()));
     spaces.setArchived(aliceId, space.id(), archived.version(), false);
     uploads.authorizeUpload(
         aliceId, space.id(), daemon, "/workspace", null, null, binding, UUID.randomUUID());
@@ -292,7 +295,13 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
         "text/plain",
         5L,
         "b".repeat(64),
-        ".kk-studio/temp/" + env + "/" + entry + "/notes.txt",
+        ".kk-studio/temp/"
+            + context.getBean(StudioNoiseKeys.class).deploymentId()
+            + "/"
+            + env
+            + "/"
+            + entry
+            + "/notes.txt",
         clock.instant().plusSeconds(3600));
   }
 

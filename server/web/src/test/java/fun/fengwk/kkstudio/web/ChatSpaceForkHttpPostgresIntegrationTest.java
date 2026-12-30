@@ -2,8 +2,8 @@ package fun.fengwk.kkstudio.web;
 
 import static fun.fengwk.kkstudio.web.WebTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -22,10 +22,14 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.context.WebApplicationContext;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+import fun.fengwk.kkstudio.common.error.DomainErrorCode;
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
@@ -47,10 +51,12 @@ import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueri
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.SessionBlobAccess;
 import fun.fengwk.kkstudio.platform.orchestration.SessionDirectoryProbe;
+import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
+import fun.fengwk.kkstudio.platform.storage.service.StorageFileGrants;
 
 import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
@@ -66,12 +72,15 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
   @Autowired private StudioAccountService accounts;
   @Autowired private SpaceAccess access;
   @Autowired private SessionBlobAccess blobAccess;
+  @Autowired private SessionBlobRefManager refs;
+  @Autowired private StorageFileGrants grants;
+  @Autowired private PlatformTransactionManager transactions;
 
   @MockitoBean private SessionDirectoryProbe directoryProbe;
 
   private MockMvc mvc;
   private Cookie actorCookie;
-  private final UUID fileToken = UUID.randomUUID();
+  private UUID fileToken;
   private Long actorId;
 
   @BeforeEach
@@ -99,23 +108,32 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
     UUID key = UUID.randomUUID();
     String body = forkBody(sourceSession, sourceThread, turnEnd, targetEnvironment);
 
-    // Both requests must miss the receipt before either can start the write transaction.
-    var probes = new CyclicBarrier(2);
+    // Hold the first request after reservation, before it can commit the placement and Blob ref.
+    var probing = new CountDownLatch(1);
+    var releaseProbe = new CountDownLatch(1);
     var stamp = new HostStamp(EnvironmentId.of(targetEnvironment), UUID.randomUUID());
     when(directoryProbe.requireDirectory(targetEnvironment, CWD))
         .thenAnswer(
             invocation -> {
-              probes.await(10, TimeUnit.SECONDS);
+              probing.countDown();
+              assertTrue(releaseProbe.await(10, TimeUnit.SECONDS));
               return stamp;
             });
     JsonNode created;
-    try (var executor = Executors.newFixedThreadPool(2)) {
+    try (var executor = Executors.newSingleThreadExecutor()) {
       var first = executor.submit(() -> fork(targetSpace, key, body));
-      var second = executor.submit(() -> fork(targetSpace, key, body));
+      try {
+        assertTrue(probing.await(10, TimeUnit.SECONDS));
+        requestFork(targetSpace, key, body)
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.reason").value("CREATION_IN_PROGRESS"));
+      } finally {
+        releaseProbe.countDown();
+      }
       created = first.get(20, TimeUnit.SECONDS);
-      assertEquals(created, second.get(20, TimeUnit.SECONDS));
     }
-    verify(directoryProbe, times(2)).requireDirectory(targetEnvironment, CWD);
+    assertEquals(created, fork(targetSpace, key, body));
+    verify(directoryProbe).requireDirectory(targetEnvironment, CWD);
     verify(directoryProbe).requireCurrent(stamp);
     requestFork(targetSpace, key, body.replace("Forked history", "Different title"))
         .andExpect(status().isConflict())
@@ -257,16 +275,17 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
     verify(directoryProbe).requireDirectory(targetEnvironment, CWD);
     verify(directoryProbe).requireCurrent(cwdStamp);
 
-    // Without the source reference, no placement, tree update or retain survives the failed Fork.
-    jdbc.update(
-        "delete from session_blob_ref where session_id = ? and blob_id = ?", sourceSession, blob);
-    requestFork(targetSpace, UUID.randomUUID(), body).andExpect(status().isNotFound());
+    // The Temp archive belongs to the source reference. The formal token is still live because
+    // the first Fork holds the Blob, so another Fork of the source can retain that same file.
+    new TransactionTemplate(transactions)
+        .executeWithoutResult(ignored -> refs.releaseRef(sourceSession, blob));
     assertEquals(
-        1L,
-        jdbc.queryForObject(
-            "select count(*) from chat_space_session where space_id = ?", Long.class, targetSpace));
-    // Removing the source reference also cascades to its temp archive.
-    attachSourceBlob(sourceSession, blob, tempReceipt);
+        List.of(),
+        jdbc.queryForList(
+            "select session_id from temp_upload_archive where temp_upload_id = ?",
+            Long.class,
+            tempReceipt));
+    assertEquals(1L, blobAccess.requireActiveFile(fileToken).getRefCount());
     Long targetGroup = nextId();
     jdbc.update(
         "insert into chat_space_group (id, space_id, parent_group_id, name, position) values (?, ?, (select id from chat_space_group where kind='ROOT' and space_id=?), 'Subfolder', 0)",
@@ -302,26 +321,18 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
             "select count(*) from chat_space_session where space_id = ?",
             Integer.class,
             targetSpace));
-    assertEquals(
-        3,
-        jdbc.queryForObject(
-            "select ref_count from storage_blob where id = ?", Integer.class, blob));
+    assertEquals(2L, blobAccess.requireActiveFile(fileToken).getRefCount());
 
     deleteSession(targetSpace, groupedSession, targetGroup.toString());
-    assertEquals(2L, blobAccess.requireActiveFile(fileToken).getRefCount());
-    deleteSession(targetSpace, forkSession, "root");
     assertEquals(1L, blobAccess.requireActiveFile(fileToken).getRefCount());
+    deleteSession(targetSpace, forkSession, "root");
     assertEquals(
-        List.of(sourceSession),
+        DomainErrorCode.NOT_FOUND,
+        assertThrows(DomainException.class, () -> blobAccess.requireActiveFile(fileToken)).code());
+    assertEquals(
+        List.of(),
         jdbc.queryForList(
             "select session_id from session_blob_ref where blob_id = ?", Long.class, blob));
-    assertEquals(
-        List.of(sourceSession),
-        jdbc.queryForList(
-            "select session_id from temp_upload_archive where temp_upload_id = ? and blob_id = ?",
-            Long.class,
-            tempReceipt,
-            blob));
   }
 
   private void deleteSession(Long space, Long session, String group) throws Exception {
@@ -368,17 +379,28 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
         session,
         sourceEnvironment,
         actorId);
-    jdbc.update(
-        "insert into storage_blob(id, sha256, size_bytes, media_type, ref_count) values (?, ?, 32, 'image/png', 1)",
-        blob,
-        "a".repeat(64));
-    attachSourceBlob(session, blob, tempReceipt);
+    fileToken =
+        new TransactionTemplate(transactions)
+            .execute(
+                ignored -> {
+                  jdbc.update(
+                      "insert into storage_blob(id, sha256, size_bytes, media_type, ref_count) values (?, ?, 32, 'image/png', 1)",
+                      blob,
+                      "a".repeat(64));
+                  jdbc.update(
+                      "insert into session_blob_ref(session_id, blob_id) values (?, ?)",
+                      session,
+                      blob);
+                  // A saved archive can outlive the host receipt; it needs only the formal FK.
+                  jdbc.update(
+                      "insert into temp_upload_archive(session_id, temp_upload_id, blob_id) values (?, ?, ?)",
+                      session,
+                      tempReceipt,
+                      blob);
+                  return grants.issue(blob);
+                });
 
     BranchSettings settings = new BranchSettings(2L, BuiltinExecution.of(11L, "default"));
-    jdbc.update(
-        "insert into storage_file_grant(token_hash, blob_id) values (encode(sha256(convert_to(?, 'UTF8')), 'hex'), ?)",
-        fileToken.toString(),
-        blob);
     Long root = insertEntry(session, null, new RootPayload(settings), 0);
     Long start =
         insertEntry(
@@ -409,15 +431,6 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
         thread,
         actorId);
     return end;
-  }
-
-  private void attachSourceBlob(Long session, Long blob, Long tempReceipt) {
-    jdbc.update("insert into session_blob_ref(session_id, blob_id) values (?, ?)", session, blob);
-    jdbc.update(
-        "insert into temp_upload_archive(session_id, temp_upload_id, blob_id) values (?, ?, ?)",
-        session,
-        tempReceipt,
-        blob);
   }
 
   private Long insertEntry(Long session, Long parent, EntryPayload payload, int pathTurnCount) {
