@@ -393,16 +393,88 @@ describe('EnvironmentConfigModal', () => {
     await user.click(saveButton())
     const conflict = await screen.findByRole('alertdialog', { name: '数据已发生变化' })
     expect(environmentService.getEnvironment).not.toHaveBeenCalled()
-    vi.mocked(environmentService.getEnvironment).mockResolvedValue({ ...card, version: '12' })
+    const remote = {
+      note: 'remote note', relayOnly: true,
+      daemonConfig: {
+        ...card.daemonConfig, bashExecutable: null, builtinAgentsMdPaths: ['/etc/AGENTS.md'],
+        localAgent: { maxConcurrentSessions: 8 },
+        mcpServers: { local: mcpServer({ type: 'stdio', command: 'node', args: [] }) },
+      },
+    }
+    vi.mocked(environmentService.getEnvironment).mockResolvedValue({ ...card, ...remote, version: '12' })
     await user.click(within(conflict).getByRole('button', { name: '刷新' }))
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
     expect(screen.getByRole('textbox', { name: 'Daemon 代理' })).toHaveValue('http://draft.example.com:8081')
+    expect(screen.getByRole('textbox', { name: '备注' })).toHaveValue(remote.note)
+    expect(environmentService.updateEnvironment).toHaveBeenCalledTimes(1)
     await user.click(saveButton())
     await waitFor(() =>
       expect(vi.mocked(environmentService.updateEnvironment).mock.calls[1]![1].expectedVersion).toBe('12'),
     )
-    expect(vi.mocked(environmentService.updateEnvironment).mock.calls[1]![1].daemonConfig.proxyUrl)
-      .toBe('http://draft.example.com:8081')
+    expect(vi.mocked(environmentService.updateEnvironment).mock.calls[1]![1]).toMatchObject({
+      ...remote, daemonConfig: { ...remote.daemonConfig, proxyUrl: 'http://draft.example.com:8081' },
+    })
+  })
+
+  it('merges independent MCP servers after a CAS conflict without losing the local command', async () => {
+    const user = userEvent.setup()
+    const local = mcpServer({ type: 'stdio', command: 'node', args: [] })
+    const other = { ...local, command: 'other' }
+    const daemonConfig = { ...card.daemonConfig, mcpServers: { local } }
+    vi.mocked(environmentService.updateEnvironment).mockRejectedValueOnce(new ApiError('conflict', 409, 'version_conflict'))
+    vi.mocked(environmentService.getEnvironment).mockResolvedValue({
+      ...card, version: '9', daemonConfig: { ...daemonConfig, mcpServers: { other, local } },
+    })
+    open({ ...card, daemonConfig })
+    fireEvent.change(screen.getByRole('textbox', { name: '启动命令' }), { target: { value: 'edited' } })
+    await user.click(saveButton())
+    await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '保存配置' }))
+    await user.click(await screen.findByRole('button', { name: '刷新' }))
+    expect(screen.queryByRole('group', { name: 'MCP 服务器 other' })).toBeInTheDocument()
+    expect(screen.getByDisplayValue('edited')).toBeInTheDocument()
+    await user.click(saveButton())
+    await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '保存配置' }))
+    await waitFor(() => expect(environmentService.updateEnvironment).toHaveBeenCalledTimes(2))
+    expect(vi.mocked(environmentService.updateEnvironment).mock.calls[1]![1]).toMatchObject({
+      expectedVersion: '9', daemonConfig: { mcpServers: { other, local: { ...local, command: 'edited' } } },
+    })
+  })
+
+  it('requires explicit review of divergent edits after a CAS conflict', async () => {
+    const user = userEvent.setup()
+    vi.mocked(environmentService.updateEnvironment).mockRejectedValueOnce(new ApiError('conflict', 409, 'version_conflict'))
+    vi.mocked(environmentService.getEnvironment).mockResolvedValue({ ...card, note: 'remote', version: '8' })
+    open(card)
+    const note = screen.getByRole('textbox', { name: '备注' })
+    fireEvent.change(note, { target: { value: 'mine' } })
+    await user.click(saveButton())
+    await user.click(await screen.findByRole('button', { name: '刷新' }))
+    expect(note).toHaveValue('mine')
+    expect(saveButton()).toBeDisabled()
+    fireEvent.submit(note.closest('form')!)
+    expect(environmentService.updateEnvironment).toHaveBeenCalledTimes(1)
+    await user.click(screen.getByRole('checkbox', { name: /已核对.*备注/ }))
+    expect(environmentService.updateEnvironment).toHaveBeenCalledTimes(1)
+    await user.click(saveButton())
+    await waitFor(() => expect(environmentService.updateEnvironment).toHaveBeenLastCalledWith(card.id,
+      expect.objectContaining({ expectedVersion: '8', note: 'mine' })))
+  })
+
+  it('keeps draft and original version when CAS conflict refresh fails', async () => {
+    const user = userEvent.setup()
+    vi.mocked(environmentService.updateEnvironment).mockRejectedValueOnce(new ApiError('conflict', 409, 'version_conflict'))
+    vi.mocked(environmentService.getEnvironment).mockRejectedValueOnce(new Error('refresh failed'))
+    open(card)
+    const note = screen.getByRole('textbox', { name: '备注' })
+    fireEvent.change(note, { target: { value: 'mine' } })
+    await user.click(saveButton())
+    await user.click(await screen.findByRole('button', { name: '刷新' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('refresh failed')
+    expect(note).toHaveValue('mine')
+    expect(environmentService.updateEnvironment).toHaveBeenCalledTimes(1)
+    await user.click(saveButton())
+    await waitFor(() => expect(environmentService.updateEnvironment).toHaveBeenCalledTimes(2))
+    expect(vi.mocked(environmentService.updateEnvironment).mock.calls[1]![1]).toMatchObject({ expectedVersion: '7', note: 'mine' })
   })
 
   it('rejects local session concurrency above the protocol limit before calling the API', async () => {
