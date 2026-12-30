@@ -25,9 +25,17 @@ import fun.fengwk.kkstudio.platform.catalog.dto.ProviderCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ProviderDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ProviderUpdateDTO;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelService;
+import fun.fengwk.kkstudio.platform.catalog.skill.SkillPackageService;
+import fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillPackagePreviewRequestDTO;
+import fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillPackageSaveRequestDTO;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
+import fun.fengwk.kkstudio.platform.environment.McpServerService;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCreateDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentUpdateDTO;
+import fun.fengwk.kkstudio.platform.environment.dto.McpServerCreateDTO;
+import fun.fengwk.kkstudio.platform.environment.dto.McpServerUpdateDTO;
+import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
+import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentSkillSync;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.Operation;
 import fun.fengwk.kkstudio.platform.orchestration.personal.PersonalCommand.Input;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginManagementService;
@@ -41,6 +49,10 @@ import java.util.function.Function;
 final class PersonalOperations {
   private final ObjectMapper json;
   private final AgentService agents;
+  private final SkillPackageService packages;
+  private final McpServerService mcp;
+  private final EnvironmentHostQueries hosts;
+  private final EnvironmentSkillSync skills;
   private final EnvironmentService environments;
   private final ProviderService providers;
   private final ModelService models;
@@ -50,6 +62,10 @@ final class PersonalOperations {
   PersonalOperations(
       ObjectMapper json,
       AgentService agents,
+      SkillPackageService packages,
+      McpServerService mcp,
+      EnvironmentHostQueries hosts,
+      EnvironmentSkillSync skills,
       EnvironmentService environments,
       ProviderService providers,
       ModelService models,
@@ -57,6 +73,10 @@ final class PersonalOperations {
       PlatformTransactionManager transactions) {
     this.json = json;
     this.agents = agents;
+    this.packages = packages;
+    this.mcp = mcp;
+    this.hosts = hosts;
+    this.skills = skills;
     this.environments = environments;
     this.providers = providers;
     this.models = models;
@@ -89,17 +109,25 @@ final class PersonalOperations {
   @Bean
   Operation personalAgentEdit() {
     return command(
-        "agent.edit", i -> agents.updateAgent(i.owner(), i.id(), i.update(AgentUpdateDTO.class)));
+        "agent.edit",
+        i -> {
+          if (i.id().equals(i.agent()) || i.data().has("cliPermissions")) {
+            return confirmation(i);
+          }
+          var update = i.update(AgentUpdateDTO.class);
+          var current = owned(agents.listAgents(i.owner()), AgentDTO::getId, i.id());
+          if (current.getVersion() != i.version()) {
+            throw DomainException.versionConflict("agent", i.version(), current.getVersion());
+          }
+          // Omitted permissions must not grant the DTO default READ on replacement.
+          update.setCliPermissions(current.getCliPermissions());
+          return agents.updateAgent(i.owner(), i.id(), update);
+        });
   }
 
   @Bean
   Operation personalAgentDelete() {
-    return command(
-        "agent.delete",
-        i -> {
-          agents.deleteAgent(i.owner(), i.id(), i.version());
-          return deleted(i);
-        });
+    return command("agent.delete", PersonalOperations::confirmation);
   }
 
   @Bean
@@ -130,12 +158,151 @@ final class PersonalOperations {
 
   @Bean
   Operation personalEnvironmentDelete() {
+    return command("environment.delete", PersonalOperations::confirmation);
+  }
+
+  @Bean
+  Operation personalEnvironmentShare() {
+    return command("environment.share", PersonalOperations::confirmation);
+  }
+
+  @Bean
+  Operation personalEnvironmentLogs() {
     return command(
-        "environment.delete",
+        "environment.logs", i -> environments.listEvents(i.owner(), EnvironmentId.of(i.id())));
+  }
+
+  @Bean
+  Operation personalEnvironmentSync() {
+    return command(
+        "environment.sync",
         i -> {
-          environments.delete(i.owner(), EnvironmentId.of(i.id()), i.version());
-          return deleted(i);
+          var id = EnvironmentId.of(i.id());
+          environments.get(i.owner(), id);
+          var host =
+              hosts
+                  .ready(id)
+                  .orElseThrow(
+                      () -> EnvironmentHostQueries.unavailable("Environment is not READY"));
+          return skills.sync(host, List.of(), true);
         });
+  }
+
+  @Bean
+  Operation personalMcpList() {
+    return command("mcp.list", i -> mcp.list(i.owner()));
+  }
+
+  @Bean
+  Operation personalMcpShow() {
+    return command("mcp.show", i -> mcp.get(i.owner(), i.id()));
+  }
+
+  @Bean
+  Operation personalMcpCreate() {
+    return command(
+        "mcp.create",
+        i -> {
+          i.data().putNull("secretPatch");
+          return mcp.create(i.owner(), i.body(McpServerCreateDTO.class));
+        });
+  }
+
+  @Bean
+  Operation personalMcpEdit() {
+    return command(
+        "mcp.edit",
+        i -> {
+          i.data().putNull("secretPatch");
+          var update = i.update(McpServerUpdateDTO.class);
+          // A replacement command or URL would receive the retained private environment/headers.
+          var current = mcp.get(i.owner(), i.id());
+          if (current.version() != i.version()) {
+            throw DomainException.versionConflict("mcpServer", i.version(), current.version());
+          }
+          if (!current.secretConfigured().isEmpty()) {
+            return confirmation(i);
+          }
+          return mcp.update(i.owner(), i.id(), update);
+        });
+  }
+
+  @Bean
+  Operation personalMcpDelete() {
+    return command("mcp.delete", PersonalOperations::confirmation);
+  }
+
+  @Bean
+  Operation personalPackageList() {
+    return command("skill-package.list", i -> packages.list(i.owner()));
+  }
+
+  @Bean
+  Operation personalPackageShow() {
+    return command("skill-package.show", i -> packages.get(i.owner(), i.id()));
+  }
+
+  @Bean
+  Operation personalPackageCreate() {
+    return command("skill-package.create", i -> savePackage(i, false));
+  }
+
+  @Bean
+  Operation personalPackageEdit() {
+    return command("skill-package.edit", i -> savePackage(i, true));
+  }
+
+  private Object savePackage(Input i, boolean edit) {
+    // StrictJson requires every record component, including nullable server-owned fields.
+    var data = i.data();
+    data.putNull("accessToken");
+    data.putNull("env");
+    for (var field : List.of("repository", "branch", "includePatterns", "description")) {
+      if (!data.has(field)) {
+        data.putNull(field);
+      }
+    }
+    if (edit) {
+      data.put("packageId", i.id().longValue());
+      data.put("expectedVersion", i.version());
+    } else {
+      data.putNull("packageId");
+      data.putNull("expectedVersion");
+    }
+    return packages.save(i.owner(), i.body(SkillPackageSaveRequestDTO.class));
+  }
+
+  @Bean
+  Operation personalPackageUpdate() {
+    return command(
+        "skill-package.update",
+        i -> {
+          var current = packages.get(i.owner(), i.id());
+          if (current.version() != i.version()) {
+            throw DomainException.versionConflict("skill_package", i.version(), current.version());
+          }
+          var preview =
+              packages.preview(
+                  i.owner(), new SkillPackagePreviewRequestDTO(i.id(), null, null, null, null));
+          return packages.save(
+              i.owner(),
+              new SkillPackageSaveRequestDTO(
+                  i.id(),
+                  null,
+                  null,
+                  null,
+                  null,
+                  current.name(),
+                  current.description(),
+                  preview.commitId(),
+                  i.version(),
+                  null));
+        });
+  }
+
+  @Bean
+  Operation personalPackageDelete() {
+    return command("skill-package.delete", PersonalOperations::confirmation);
   }
 
   private ProviderDTO provider(Input input) {
@@ -188,14 +355,7 @@ final class PersonalOperations {
 
   @Bean
   Operation personalProviderDelete() {
-    return command(
-        "provider.delete",
-        i ->
-            snapshot.execute(
-                status -> {
-                  providers.deleteProvider(i.owner(), provider(i).getName(), i.version());
-                  return deleted(i);
-                }));
+    return command("provider.delete", PersonalOperations::confirmation);
   }
 
   @Bean
@@ -220,7 +380,7 @@ final class PersonalOperations {
 
   @Bean
   Operation personalModelDelete() {
-    return command("model.delete", i -> deleteModel(i, false));
+    return command("model.delete", PersonalOperations::confirmation);
   }
 
   @Bean
@@ -245,7 +405,7 @@ final class PersonalOperations {
 
   @Bean
   Operation personalModelGroupDelete() {
-    return command("model-group.delete", i -> deleteModel(i, true));
+    return command("model-group.delete", PersonalOperations::confirmation);
   }
 
   private List<ModelDTO> list(Input input, boolean group) {
@@ -268,14 +428,6 @@ final class PersonalOperations {
     var update = input.update(ModelUpdateDTO.class);
     return snapshot.execute(
         status -> models.updateModel(input.owner(), model(input, group).getName(), update));
-  }
-
-  private Object deleteModel(Input input, boolean group) {
-    return snapshot.execute(
-        status -> {
-          models.deleteModel(input.owner(), model(input, group).getName(), input.version());
-          return deleted(input);
-        });
   }
 
   @Bean
@@ -307,7 +459,13 @@ final class PersonalOperations {
         .orElseThrow(() -> DomainException.notFound("resource"));
   }
 
-  private static Map<String, String> deleted(Input input) {
-    return Map.of("deleted", input.subject());
+  private static Map<String, String> confirmation(Input input) {
+    return Map.of(
+        "code",
+        "USER_CONFIRMATION_REQUIRED",
+        "outcome",
+        "NOT_STARTED",
+        "message",
+        "Real user confirmation is required outside the CLI.");
   }
 }

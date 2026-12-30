@@ -21,13 +21,21 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.catalog.ProviderService;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
+import fun.fengwk.kkstudio.platform.catalog.dto.AgentDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ProviderDTO;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelService;
+import fun.fengwk.kkstudio.platform.catalog.skill.SkillPackageService;
+import fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillPackageDTO;
+import fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillPackagePreviewDTO;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
+import fun.fengwk.kkstudio.platform.environment.McpServerService;
+import fun.fengwk.kkstudio.platform.environment.dto.McpServerDTO;
+import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
+import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentSkillSync;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.ExecutionRequest;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.Operation;
@@ -36,10 +44,16 @@ import fun.fengwk.kkstudio.platform.secret.SecretConfiguredDTO;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
 class PersonalOperationsTest {
+  private final McpServerService mcp = mock();
+  private final SkillPackageService packages = mock();
+  private final EnvironmentHostQueries hosts = mock();
+  private final EnvironmentSkillSync sync = mock();
   private final AgentService agents = mock();
   private final ProviderService providers = mock();
   private final ModelService models = mock();
@@ -53,6 +67,10 @@ class PersonalOperationsTest {
   void register() {
     var factory = context.getBeanFactory();
     factory.registerSingleton("agents", agents);
+    factory.registerSingleton("mcp", mcp);
+    factory.registerSingleton("packages", packages);
+    factory.registerSingleton("hosts", hosts);
+    factory.registerSingleton("sync", sync);
     factory.registerSingleton("providers", providers);
     factory.registerSingleton("models", models);
     factory.registerSingleton("environments", environments);
@@ -80,8 +98,10 @@ class PersonalOperationsTest {
 
   @Test
   void registersOnlySupportedCommandsAndRejectsMalformedRequests() {
-    assertThat(operations).hasSize(29);
-    for (String resource : List.of("agent", "environment", "provider", "model", "model-group")) {
+    assertThat(operations).hasSize(43);
+    for (String resource :
+        List.of(
+            "agent", "environment", "provider", "model", "model-group", "skill-package", "mcp")) {
       invalid(resource + ".list", "1");
       invalid(resource + ".show", "01");
       invalid(resource + ".delete", "1");
@@ -114,6 +134,104 @@ class PersonalOperationsTest {
     verifyNoInteractions(agents, providers, models, environments, plugins);
   }
 
+  @Test
+  void sensitiveActionsCannotBeApprovedByCli() {
+    for (var resource :
+        List.of(
+            "agent", "environment", "model", "model-group", "provider", "mcp", "skill-package")) {
+      confirmation(resource + ".delete", "7", "--expect-version", "1");
+    }
+    confirmation("environment.share", "7", "--user", "5");
+    invalid("environment.share", "7", "--user", "05");
+    confirmation(
+        "agent.edit", "8", "--data", "{\"cliPermissions\":[\"SHARE\"]}", "--expect-version", "1");
+    confirmation("agent.edit", "8", "--data", "{\"tools\":[\"shell\"]}", "--expect-version", "1");
+    invalid("environment.create", "--data", "{\"variables\":{}}");
+    invalid("skill-package.create", "--data", "{\"env\":{}}");
+    invalid("skill-package.create", "--data", "{\"packageId\":3}");
+    invalid("mcp.create", "--data", "{\"secretPatch\":{}}");
+    verifyNoInteractions(agents, environments, providers, models, mcp, packages);
+  }
+
+  private void confirmation(String name, String... args) {
+    assertThat(call(name, args).getResultJson())
+        .contains("USER_CONFIRMATION_REQUIRED", "NOT_STARTED");
+  }
+
+  @Test
+  void mcpEditsCannotReuseSecretsAtAnotherEndpoint() {
+    when(mcp.get(42L, 3L))
+        .thenReturn(new McpServerDTO("3", "example", null, Map.of("headers.test", true), 1L));
+    var data =
+        "{\"name\":\"example\",\"config\":{\"type\":\"http\",\"url\":\"https://example.org\"}}";
+    call("mcp.create", "--data", data);
+    verify(mcp).create(eq(42L), argThat(dto -> dto.secretPatch() == null));
+    confirmation("mcp.edit", "3", "--data", data, "--expect-version", "1");
+    verify(mcp).get(42L, 3L);
+    verifyNoMoreInteractions(mcp);
+  }
+
+  @Test
+  void packageWritesBindOnlyCommandIdsAndVersions() {
+    var data =
+        "{\"name\":\"demo\",\"repository\":\"https://example.org/test.git\",\"commitId\":\""
+            + "a".repeat(40)
+            + "\"}";
+    call("skill-package.create", "--data", data);
+    verify(packages)
+        .save(
+            eq(42L),
+            argThat(
+                dto ->
+                    dto.packageId() == null
+                        && dto.expectedVersion() == null
+                        && dto.accessToken() == null));
+    call("skill-package.edit", "3", "--data", data, "--expect-version", "2");
+    verify(packages)
+        .save(
+            eq(42L),
+            argThat(
+                dto -> Long.valueOf(3L).equals(dto.packageId()) && dto.expectedVersion() == 2L));
+  }
+
+  @Test
+  void refreshPinsPreviewAndKeepsOwnedPackageSettings() {
+    var current = mock(SkillPackageDTO.class);
+    when(current.version()).thenReturn(2L);
+    when(current.name()).thenReturn("demo");
+    when(packages.get(42L, 3L)).thenReturn(current);
+    var preview = mock(SkillPackagePreviewDTO.class);
+    when(preview.commitId()).thenReturn("a".repeat(40));
+    when(packages.preview(eq(42L), argThat(dto -> dto.packageId() == 3L))).thenReturn(preview);
+    call("skill-package.update", "3", "--expect-version", "2");
+    verify(packages)
+        .save(
+            eq(42L),
+            argThat(
+                dto ->
+                    dto.packageId() == 3L
+                        && dto.name().equals("demo")
+                        && dto.expectedVersion() == 2L
+                        && dto.commitId().equals("a".repeat(40))
+                        && dto.env() == null));
+  }
+
+  @Test
+  void environmentCommandsRequireOwnershipBeforeHostAccess() {
+    call("environment.logs", "3");
+    verify(environments).listEvents(42L, EnvironmentId.of(3L));
+    when(environments.get(42L, EnvironmentId.of(3L)))
+        .thenThrow(DomainException.notFound("environment"));
+    assertThat(call("environment.sync", "3").getErrorCode())
+        .isEqualTo(ExecutionErrorCode.EXECUTION_FORBIDDEN);
+    verifyNoInteractions(hosts, sync);
+    var stamp = new EnvironmentHostQueries.HostStamp(EnvironmentId.of(4L), new UUID(1, 2));
+    when(hosts.ready(stamp.environmentId())).thenReturn(Optional.of(stamp));
+    call("environment.sync", "4");
+    verify(environments).get(42L, stamp.environmentId());
+    verify(sync).sync(stamp, List.of(), true);
+  }
+
   private void invalid(String name, String... args) {
     assertThat(call(name, args).getErrorCode())
         .isEqualTo(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS);
@@ -131,8 +249,10 @@ class PersonalOperationsTest {
     assertThat(call("model-group.show", "5").getResultJson()).contains("ensemble");
     doThrow(DomainException.versionConflict("model", 2, 3))
         .when(models)
-        .deleteModel(42L, "ensemble", 2L);
-    assertThat(call("model-group.delete", "5", "--expect-version", "2").getResultJson())
+        .updateModel(eq(42L), eq("ensemble"), argThat(dto -> dto.getExpectedVersion() == 2L));
+    assertThat(
+            call("model-group.edit", "5", "--data", "{\"group\":{}}", "--expect-version", "2")
+                .getResultJson())
         .contains("VERSION_CONFLICT");
   }
 
@@ -190,7 +310,16 @@ class PersonalOperationsTest {
     assertThat(call("provider.models", "6").getResultJson()).contains("remote");
     call("plugin.edit", "demo", "--data", "{\"values\":{}}", "--expect-version", "0");
     verify(plugins).updateConfiguration(42L, "demo", 0L, "{}", Map.of(), false);
+    var agent = new AgentDTO();
+    agent.setId(5L);
+    agent.setVersion(12L);
+    agent.setCliPermissions(List.of());
+    when(agents.listAgents(42L)).thenReturn(List.of(agent));
     call("agent.edit", "5", "--data", "{\"driver\":\"BUILTIN\"}", "--expect-version", "12");
-    verify(agents).updateAgent(eq(42L), eq(5L), argThat(dto -> dto.getExpectedVersion() == 12L));
+    verify(agents)
+        .updateAgent(
+            eq(42L),
+            eq(5L),
+            argThat(dto -> dto.getExpectedVersion() == 12L && dto.getCliPermissions().isEmpty()));
   }
 }

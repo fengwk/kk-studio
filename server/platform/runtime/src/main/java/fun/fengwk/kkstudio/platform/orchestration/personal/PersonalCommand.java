@@ -29,7 +29,9 @@ record PersonalCommand(String name, ObjectMapper json, Function<Input, Object> a
   private static final Set<String> RESTRICTED =
       Set.of(
           "yolo",
-          "clipermissions",
+          "variables",
+          "env",
+          "packageid",
           "allowdelegation",
           "launchargs",
           "skillids",
@@ -39,7 +41,7 @@ record PersonalCommand(String name, ObjectMapper json, Function<Input, Object> a
   @Override
   public ExecutionResult execute(ExecutionRequest request) {
     try {
-      Input input = parse(request.execution().actor(), request.args());
+      Input input = parse(request.execution().actor(), request.execution().agent(), request.args());
       if (!request.authorized().getAsBoolean()) {
         return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
       }
@@ -53,7 +55,7 @@ record PersonalCommand(String name, ObjectMapper json, Function<Input, Object> a
     }
   }
 
-  record Input(Long owner, String subject, long version, ObjectNode data) {
+  record Input(Long owner, Long agent, String subject, long version, Long user, ObjectNode data) {
     Long id() {
       return DecimalLongs.parsePositive(subject, "id");
     }
@@ -73,18 +75,19 @@ record PersonalCommand(String name, ObjectMapper json, Function<Input, Object> a
     }
   }
 
-  private Input parse(Long actor, List<String> args) {
+  private Input parse(Long actor, Long agent, List<String> args) {
     String verb = name.substring(name.lastIndexOf('.') + 1);
     boolean create = verb.equals("create");
     boolean edit = verb.equals("edit");
-    boolean versioned = edit || verb.equals("delete");
+    boolean sharing = verb.equals("share") || verb.equals("unshare");
+    boolean versioned = edit || verb.equals("delete") || verb.equals("update");
     int count =
         switch (verb) {
           case "list" -> 0;
           case "create" -> 2;
           case "edit" -> 5;
-          case "delete" -> 3;
-          case "show", "models" -> 1;
+          case "delete", "update", "share", "unshare" -> 3;
+          case "show", "models", "sync", "logs" -> 1;
           default -> throw new IllegalStateException(name);
         };
     require(args.size() == count);
@@ -97,6 +100,11 @@ record PersonalCommand(String name, ObjectMapper json, Function<Input, Object> a
         DecimalLongs.parsePositive(subject, "id");
       }
     }
+    Long user = null;
+    if (sharing) {
+      require(args.get(1).equals("--user"));
+      user = DecimalLongs.parsePositive(args.getLast(), "user");
+    }
     long version = 0;
     if (versioned) {
       require(args.get(count - 2).equals("--expect-version"));
@@ -108,9 +116,10 @@ record PersonalCommand(String name, ObjectMapper json, Function<Input, Object> a
       require(args.get(index).equals("--data"));
       data = StrictJson.standard().read(args.get(index + 1), ObjectNode.class, "data");
       require(data != null && !data.isEmpty() && !data.has("expectedVersion"));
+      require(!data.has("cliPermissions") || name.equals("user.agent.edit"));
       validateFields(data);
     }
-    return new Input(actor, subject, version, data);
+    return new Input(actor, agent, subject, version, user, data);
   }
 
   private static void validateFields(JsonNode node) {
@@ -123,7 +132,7 @@ record PersonalCommand(String name, ObjectMapper json, Function<Input, Object> a
         String key = entry.getKey().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
         require(!RESTRICTED.contains(key) && !SENSITIVE.matcher(key).find());
         JsonNode value = entry.getValue();
-        if (key.endsWith("url") && value.isString()) {
+        if ((key.endsWith("url") || key.equals("repository")) && value.isString()) {
           URI uri = URI.create(value.stringValue());
           require(
               uri.getRawUserInfo() == null
