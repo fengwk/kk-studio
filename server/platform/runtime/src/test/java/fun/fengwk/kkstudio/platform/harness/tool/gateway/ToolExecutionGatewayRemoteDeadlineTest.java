@@ -52,6 +52,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -192,7 +193,8 @@ class ToolExecutionGatewayRemoteDeadlineTest {
   /** invoke 内同步投递首帧，持续 partial 不得延长 deadline，到期仍收敛为 UNKNOWN。 */
   @Test
   void continuousPartialsDoNotExtendSingleAbsoluteDeadline() throws Exception {
-    HarnessCatalog catalog = catalog(Duration.ofSeconds(1));
+    Duration budget = Duration.ofSeconds(1);
+    HarnessCatalog catalog = catalog(budget);
     LatchingTransport transport = new LatchingTransport();
     transport.sendInitialPartial = true;
     transport.delegate.defaultTerminalDeliveryGrace = Duration.ZERO;
@@ -202,9 +204,29 @@ class ToolExecutionGatewayRemoteDeadlineTest {
         ToolGatewayTestSupport.admitted(gateway, request(catalog, "call-partial"));
     List<ToolResult> partials = new CopyOnWriteArrayList<>();
     AtomicReference<ToolGateway.Completion> completion = new AtomicReference<>();
-    Thread worker = Thread.ofVirtual().start(() -> completion.set(run.execute(partials::add)));
+    CountDownLatch delivered = new CountDownLatch(1);
+    var execution =
+        new FutureTask<>(
+            () -> {
+              long beforeExecution = System.nanoTime();
+              completion.set(
+                  run.execute(
+                      partial -> {
+                        partials.add(partial);
+                        if (partial.contents().equals(List.of(new TextResultContent("chunk-1")))) {
+                          assertNull(completion.get());
+                          delivered.countDown();
+                        }
+                      }));
+              long ended = System.nanoTime();
+              assertTrue(
+                  ended - beforeExecution >= budget.toNanos(), "timeout before budget expired");
+              return Duration.ofNanos(ended - transport.invokedAtNanos);
+            });
+    Thread worker = Thread.ofVirtual().start(execution);
 
     AtomicBoolean streaming = new AtomicBoolean(true);
+    FutureTask<Void> sender = null;
     Thread partialSender = null;
     try {
       assertTrue(transport.invoked.await(5, TimeUnit.SECONDS), "transport must be invoked");
@@ -212,16 +234,24 @@ class ToolExecutionGatewayRemoteDeadlineTest {
           transport.delegate.invocations.get(0).listener();
       String capabilityCallId = transport.delegate.invocations.get(0).request().call().id();
 
+      assertEquals(budget, transport.delegate.invocations.getFirst().request().timeout());
       assertFalse(partials.isEmpty(), "the first partial must be delivered synchronously");
 
       // 其余 partial 持续发送到调用结束，而不是固定次数
-      partialSender =
-          Thread.ofVirtual().start(() -> streamPartials(listener, capabilityCallId, streaming));
+      sender = new FutureTask<>(() -> streamPartials(listener, capabilityCallId, streaming), null);
+      partialSender = Thread.ofVirtual().start(sender);
+      assertTrue(
+          delivered.await(1, TimeUnit.SECONDS), "asynchronous progress must reach the consumer");
 
       // 宽松 watchdog：若 partial 续期 deadline，持续发送会让调用永不结束
       worker.join(5_000);
       assertFalse(
           worker.isAlive(), "continuous partials must not keep the call alive past the deadline");
+      // 计时只涵盖 invoke 到执行线程返回，不计首次调度、准入或 join 唤醒。容许调度延迟，但不能再等一份预算。
+      Duration elapsed = execution.get();
+      assertTrue(
+          elapsed.compareTo(budget.plusMillis(750)) <= 0,
+          () -> "partial stream extended " + budget + " to " + elapsed);
       assertTrue(streaming.get(), "partial stream must still be active when the call ends");
       assertTrue(partialSender.isAlive(), "partial stream must continue until the call ends");
 
@@ -238,13 +268,16 @@ class ToolExecutionGatewayRemoteDeadlineTest {
           "deadline 到期必须发送 TIMED_OUT 终止");
     } finally {
       streaming.set(false);
-      if (partialSender != null) {
-        partialSender.interrupt();
-        partialSender.join(1_000);
+      try {
+        if (partialSender != null) {
+          partialSender.interrupt();
+          sender.get(1, TimeUnit.SECONDS);
+        }
+      } finally {
+        worker.interrupt();
+        worker.join(5_000);
+        run.close();
       }
-      worker.interrupt();
-      worker.join(5_000);
-      run.close();
     }
   }
 
@@ -637,12 +670,14 @@ class ToolExecutionGatewayRemoteDeadlineTest {
         new ToolGatewayTestSupport.FakeTransport();
     private final CountDownLatch invoked = new CountDownLatch(1);
     private boolean sendInitialPartial;
+    private long invokedAtNanos;
 
     @Override
     public EnvironmentCapabilityExecutionHandle invoke(
         EnvironmentId environmentId,
         EnvironmentCapabilityExecutionRequest request,
         EnvironmentCapabilityExecutionListener listener) {
+      invokedAtNanos = System.nanoTime();
       EnvironmentCapabilityExecutionHandle handle =
           delegate.invoke(environmentId, request, listener);
       if (sendInitialPartial) {

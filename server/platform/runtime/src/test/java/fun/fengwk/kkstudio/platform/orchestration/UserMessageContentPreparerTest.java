@@ -33,6 +33,7 @@ import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobState;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
 
@@ -140,7 +141,45 @@ class UserMessageContentPreparerTest {
   }
 
   @Test
-  void ownedImageUsesTheBudgetAndOmittedUploadCannotAuthorizeLaterReferences() {
+  void ownedImageExhaustsBudgetAndExcessUploadIsConsumedWithoutGrant() {
+    Long user = nextId();
+    Long session = nextId();
+    Long held = nextId();
+    UUID token = issued(held);
+    Long omitted = nextId();
+    Long upload = nextId();
+    var refs = mock(SessionBlobRefManager.class);
+    var blobs = mock(StorageBlobManager.class);
+    var uploads = mock(StorageUploadService.class);
+    when(uploads.lockUploads(List.of(upload))).thenReturn(Set.of(omitted));
+    when(uploads.lockReady(upload, user)).thenReturn(new ReadyUpload(omitted, "other.png"));
+    for (Long id : List.of(held, omitted)) {
+      var image = mock(StorageBlob.class);
+      when(image.getState()).thenReturn(StorageBlobState.ACTIVE);
+      when(image.getMediaType()).thenReturn("image/png");
+      when(blobs.getBlob(id)).thenReturn(image);
+    }
+    var preparer =
+        new UserMessageContentPreparer(
+            refs, blobs, uploads, () -> ImageInputTier.P720, () -> 1, grants);
+    var message =
+        new AgentMessage(
+            AgentMessageRole.USER,
+            List.of(
+                ResourceMessageContent.media(token, "held.png", null, null),
+                new AttachmentMessageContent(upload, null)));
+    var contents = preparer.prepare(user, session, message, null).contents();
+    assertEquals(2, contents.size());
+    assertEquals(token, ((ResourceMessageContent) contents.getFirst()).fileToken());
+    assertTrue(((TextMessageContent) contents.getLast()).text().contains("omitted 1 additional"));
+    verify(refs).retainRef(session, held);
+    verify(uploads).delete(upload);
+    verify(refs, never()).retainRef(session, omitted);
+    verify(grants, never()).issue(omitted);
+  }
+
+  @Test
+  void unknownReferenceRejectsMessageBeforeConsumingUpload() {
     Long user = nextId();
     Long session = nextId();
     Long held = nextId();

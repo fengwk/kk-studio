@@ -568,8 +568,17 @@ class ToolResultFinalizerTest {
   @Test
   void inlinesBuiltinReadMaxWindowWithEmojiBodyAndLineNumbers() {
     RecordingStager store = new RecordingStager();
-    String payload = readWindow(numberedWindow(2000, "x", 25));
-    // 正文 50000 个 ASCII 字节，加 2000 行行号与 header 仍在 320 KiB 内
+    // read 只累计行内码点的 UTF-8 字节，不计换行、行号和 header。
+    StringBuilder numbered = new StringBuilder();
+    int bodyBytes = 0;
+    for (int line = 1; line <= 2000; line++) {
+      String body = "🙂".repeat(line <= 800 ? 7 : 6);
+      bodyBytes += body.getBytes(StandardCharsets.UTF_8).length;
+      numbered.append(String.format("%4d|", line)).append(body).append('\n');
+    }
+    assertEquals(51200, bodyBytes);
+    String payload =
+        readWindow(numbered.substring(0, numbered.length() - 1)).replace("2000:30", "2000:6");
     assertTrue(
         payload.getBytes(StandardCharsets.UTF_8).length
             > ToolResultFinalizer.INLINE_MAX_UTF8_BYTES);

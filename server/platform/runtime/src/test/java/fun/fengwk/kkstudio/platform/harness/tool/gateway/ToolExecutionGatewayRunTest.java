@@ -293,6 +293,31 @@ class ToolExecutionGatewayRunTest {
     assertTrue(store.puts.isEmpty());
   }
 
+  @Test
+  void firstInvalidPartialWinsEvenWhenToolIgnoresInterrupt() {
+    for (boolean throwsFailure : List.of(false, true)) {
+      ToolGateway.Completion completion =
+          runHost(
+              (request, sink) -> {
+                sink.accept(null);
+                assertTrue(Thread.interrupted());
+                sink.accept(result("call-1", new TextResultContent("late progress")));
+                sink.accept(result("wrong-call", new TextResultContent("another invalid frame")));
+                if (throwsFailure) {
+                  throw new IllegalStateException("late failure");
+                }
+                return new ToolOutcome(
+                    result(
+                        "call-1",
+                        new TextResultContent(
+                            "x".repeat(ToolResultFinalizer.INLINE_MAX_UTF8_BYTES + 1))));
+              });
+      var failed = assertInstanceOf(ToolGateway.Failed.class, completion);
+      assertEquals(ToolErrorClassifier.invalidPartial("partial must not be null"), failed.error());
+      assertFalse(failed.retryable());
+    }
+  }
+
   /** 中断映射为取消：Cancelled（不声称未执行），且线程继续保持可用。 */
   @Test
   void interruptionIsReportedAsCancelled() throws Exception {

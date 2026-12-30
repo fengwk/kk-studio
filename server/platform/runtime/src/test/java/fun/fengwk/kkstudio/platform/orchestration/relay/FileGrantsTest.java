@@ -51,6 +51,7 @@ import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Reference;
 
+import java.lang.management.ManagementFactory;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.Base64;
@@ -63,6 +64,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -761,33 +763,56 @@ class FileGrantsTest {
     f.grants.issue(f.source, f.login, f.space, null, key, f.read);
     CountDownLatch marking = new CountDownLatch(1);
     CountDownLatch resume = new CountDownLatch(1);
+    CountDownLatch marked = new CountDownLatch(1);
+    when(f.registry.upsert(any(), any(), any(), any()))
+        .thenAnswer(
+            invocation -> {
+              assertEquals(0L, marked.getCount(), "renewal overtook an unfinished absence update");
+              return CompletableFuture.completedFuture(null);
+            });
     doAnswer(
             invocation -> {
               marking.countDown();
               assertTrue(resume.await(5, TimeUnit.SECONDS));
+              marked.countDown();
               return null;
             })
         .when(f.registry)
         .setHolderPresent(any(), eq(false));
     when(f.grants.nowNanos()).thenReturn(Duration.ofSeconds(125).toNanos());
-    Thread expiring = Thread.ofPlatform().daemon().start(f.grants::expireDormantHolders);
-    assertTrue(marking.await(5, TimeUnit.SECONDS));
-
-    Thread renewing =
-        Thread.ofPlatform()
-            .daemon()
-            .start(() -> f.grants.issue(f.source, f.login, f.space, null, key, f.read));
+    var expiry = new FutureTask<Void>(f.grants::expireDormantHolders, null);
+    var renewal =
+        new FutureTask<>(() -> f.grants.issue(f.source, f.login, f.space, null, key, f.read));
+    var threads = ManagementFactory.getThreadMXBean();
+    Thread expiring = Thread.ofPlatform().daemon().start(expiry);
+    Thread renewing = Thread.ofPlatform().daemon().unstarted(renewal);
     try {
-      renewing.join(500);
-      assertTrue(renewing.isAlive(), "renewal overtook an unfinished absence update");
+      assertTrue(marking.await(5, TimeUnit.SECONDS));
+      renewing.start();
+      long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(500);
+      boolean contended = false;
+      while (!renewal.isDone() && System.nanoTime() < deadline) {
+        var info = threads.getThreadInfo(renewing.threadId());
+        if (info != null
+            && info.getLockOwnerId() == expiring.threadId()
+            && info.getThreadState() == Thread.State.WAITING) {
+          contended = true;
+          break;
+        }
+        Thread.yield();
+      }
+      assertTrue(contended, "renewal must wait on the absence updater's lock");
       verify(f.registry, times(1)).upsert(any(), any(), any(), any());
     } finally {
       resume.countDown();
+      try {
+        expiry.get(5, TimeUnit.SECONDS);
+      } finally {
+        if (renewing.getState() != Thread.State.NEW) {
+          renewal.get(5, TimeUnit.SECONDS);
+        }
+      }
     }
-    expiring.join(5_000);
-    renewing.join(5_000);
-    assertFalse(expiring.isAlive());
-    assertFalse(renewing.isAlive());
     verify(f.registry, times(2)).upsert(any(), any(), any(), any());
   }
 
