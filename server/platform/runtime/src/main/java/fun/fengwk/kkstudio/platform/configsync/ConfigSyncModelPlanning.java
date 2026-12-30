@@ -1,9 +1,16 @@
 package fun.fengwk.kkstudio.platform.configsync;
 
+import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncRefs.modelKey;
+import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncRefs.providerKey;
+
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelConfigDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupConfigDTO;
+import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupCreateDTO;
+import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupMemberDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.SingleModelCreateDTO;
+import fun.fengwk.kkstudio.platform.catalog.model.Model;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelDefaultVariantResolver;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelGroupConfigCodec;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelKind;
@@ -16,7 +23,7 @@ import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncRef;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncSkipped;
 
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -41,28 +48,38 @@ final class ConfigSyncModelPlanning {
   ModelPlan plan(
       ConfigSyncParser.ParsedDocument document,
       ConfigSyncSnapshot snapshot,
-      Set<String> availableProviders,
       List<ConfigSyncSkipped> skipped,
       List<ConfigSyncRef> imported) {
-    Set<String> skippedModels = ConfigSyncSkippedNames.of(skipped, ConfigSyncKind.MODELS);
+    Map<String, ProviderIdentity> availableProviders =
+        planProviders(document, snapshot, skipped, imported);
+    Set<String> skippedModels = ConfigSyncSkippedNames.keys(skipped, ConfigSyncKind.MODELS);
     Map<String, ModelAvailability> availableModels = new LinkedHashMap<>();
-    for (var model : snapshot.models()) {
-      String key = model.name();
+    Map<String, Model> existingModels = new LinkedHashMap<>();
+    for (Model model : snapshot.models()) {
+      if (existingModels.putIfAbsent(modelKey(model.name()), model) != null) {
+        throw DomainException.validation("config_sync", "ambiguous existing model name");
+      }
+    }
+    for (var entry : existingModels.entrySet()) {
+      Model model = entry.getValue();
+      String key = entry.getKey();
       if (skippedModels.contains(key)) {
         continue;
       }
       if (model.kind() == ModelKind.MODEL) {
-        if (!availableProviders.contains(model.providerName())) {
+        if (!availableProviders.containsKey(providerKey(model.providerName()))) {
           continue;
         }
         // 快照中的 Model 以 DB config 为准；解码失败与写入路径一致地硬拒绝。
         availableModels.put(
             key,
-            new ModelAvailability(ModelKind.MODEL, configParser.decode(model.configJson()), null));
+            new ModelAvailability(
+                model.name(), ModelKind.MODEL, configParser.decode(model.configJson()), null));
       } else {
         availableModels.put(
             key,
             new ModelAvailability(
+                model.name(),
                 ModelKind.GROUP,
                 null,
                 groupConfigCodec.decode(
@@ -70,30 +87,19 @@ final class ConfigSyncModelPlanning {
                     ModelGroupConfigCodec.toMemberDtos(model.groupMembers()))));
       }
     }
-    Map<String, ProviderIdentity> providerIdentities = new HashMap<>();
-    for (Provider provider : snapshot.providers()) {
-      providerIdentities.put(
-          provider.name(), new ProviderIdentity(provider.providerType(), provider.baseUrl()));
-    }
-    for (ConfigSyncParser.ProviderSpec providerSpec : document.providers()) {
-      providerIdentities.put(
-          providerSpec.name(),
-          new ProviderIdentity(
-              providerSpec.providerType(), providerSpec.properties().getBaseUrl()));
-    }
-    Map<String, ModelSpec> candidateModels = new LinkedHashMap<>();
+    List<ModelSpec> candidateModels = new ArrayList<>();
     for (ModelSpec spec : document.models()) {
-      String key = spec.name();
+      String key = modelKey(spec.name());
       ModelKind kind = spec.kind();
       if (kind == ModelKind.MODEL) {
-        if (!availableProviders.contains(spec.providerName())) {
+        ProviderIdentity providerIdentity =
+            availableProviders.get(providerKey(spec.providerName()));
+        if (providerIdentity == null) {
           skipped.add(
               new ConfigSyncSkipped(
-                  ConfigSyncKind.MODELS, key, "missing provider: " + spec.providerName()));
-          skippedModels.add(key);
+                  ConfigSyncKind.MODELS, spec.name(), "missing provider: " + spec.providerName()));
           continue;
         }
-        ProviderIdentity providerIdentity = providerIdentities.get(spec.providerName());
         SingleModelCreateDTO model = (SingleModelCreateDTO) spec.properties();
         ModelService.validateVariantCapabilities(
             spec.providerName(),
@@ -101,49 +107,67 @@ final class ConfigSyncModelPlanning {
             providerIdentity.endpoint(),
             model.getModelId(),
             spec.config());
+        spec = withProviderName(spec, model, providerIdentity.name());
       }
-      availableModels.put(key, new ModelAvailability(kind, spec.config(), spec.group()));
-      candidateModels.put(key, spec);
+      availableModels.put(
+          key, new ModelAvailability(spec.name(), kind, spec.config(), spec.group()));
+      candidateModels.add(spec);
     }
-    removeUnsatisfiedGroups(availableModels, skippedModels, skipped);
+    removeUnsatisfiedGroups(availableModels, skipped);
     List<ModelSpec> ordered = orderModels(candidateModels, availableModels, imported);
     return new ModelPlan(availableModels, ordered);
   }
 
+  private static Map<String, ProviderIdentity> planProviders(
+      ConfigSyncParser.ParsedDocument document,
+      ConfigSyncSnapshot snapshot,
+      List<ConfigSyncSkipped> skipped,
+      List<ConfigSyncRef> imported) {
+    Map<String, ProviderIdentity> providers = new LinkedHashMap<>();
+    for (Provider provider : snapshot.providers()) {
+      if (providers.putIfAbsent(
+              providerKey(provider.name()),
+              new ProviderIdentity(provider.name(), provider.providerType(), provider.baseUrl()))
+          != null) {
+        throw DomainException.validation("config_sync", "ambiguous existing provider name");
+      }
+    }
+    providers.keySet().removeAll(ConfigSyncSkippedNames.keys(skipped, ConfigSyncKind.PROVIDERS));
+    for (var spec : document.providers()) {
+      providers.put(
+          providerKey(spec.name()),
+          new ProviderIdentity(spec.name(), spec.providerType(), spec.properties().getBaseUrl()));
+      imported.add(ConfigSyncRefs.ref(ConfigSyncKind.PROVIDERS, spec.name()));
+    }
+    return providers;
+  }
+
   /** 组只能引用可用的 MODEL；任一成员缺失或 Variant 未声明时移除该组，依赖它的 Agent 随池判定被 skip。 */
   private static void removeUnsatisfiedGroups(
-      Map<String, ModelAvailability> availableModels,
-      Set<String> skippedModels,
-      List<ConfigSyncSkipped> skipped) {
-    boolean modelPoolChanged = true;
-    while (modelPoolChanged) {
-      modelPoolChanged = false;
-      for (Map.Entry<String, ModelAvailability> entry : availableModels.entrySet()) {
-        String reason = groupUnsatisfiedReason(entry.getValue(), availableModels);
-        if (reason == null) {
-          continue;
-        }
-        skipped.add(new ConfigSyncSkipped(ConfigSyncKind.MODELS, entry.getKey(), reason));
-        skippedModels.add(entry.getKey());
-        availableModels.remove(entry.getKey());
-        modelPoolChanged = true;
-        break;
+      Map<String, ModelAvailability> availableModels, List<ConfigSyncSkipped> skipped) {
+    Iterator<ModelAvailability> models = availableModels.values().iterator();
+    while (models.hasNext()) {
+      ModelAvailability model = models.next();
+      String reason = groupUnsatisfiedReason(model, availableModels);
+      if (reason != null) {
+        skipped.add(new ConfigSyncSkipped(ConfigSyncKind.MODELS, model.name(), reason));
+        models.remove();
       }
     }
   }
 
   /** 写入顺序先 MODEL 后 GROUP：同一次导入中的组必须能看到已插入的成员行。 */
   private static List<ModelSpec> orderModels(
-      Map<String, ModelSpec> candidateModels,
+      List<ModelSpec> candidateModels,
       Map<String, ModelAvailability> availableModels,
       List<ConfigSyncRef> imported) {
     List<ModelSpec> models = new ArrayList<>();
     for (ModelKind kind : List.of(ModelKind.MODEL, ModelKind.GROUP)) {
-      for (ModelSpec spec : candidateModels.values()) {
-        if (!availableModels.containsKey(spec.name()) || spec.kind() != kind) {
+      for (ModelSpec spec : candidateModels) {
+        if (!availableModels.containsKey(modelKey(spec.name())) || spec.kind() != kind) {
           continue;
         }
-        models.add(spec);
+        models.add(kind == ModelKind.GROUP ? resolveGroupMembers(spec, availableModels) : spec);
         imported.add(ConfigSyncRefs.model(spec.name()));
       }
     }
@@ -157,7 +181,7 @@ final class ConfigSyncModelPlanning {
       return null;
     }
     for (var member : model.group().getMembers()) {
-      ModelAvailability target = availableModels.get(member.getModelName());
+      ModelAvailability target = availableModels.get(modelKey(member.getModelName()));
       if (target == null) {
         return "missing group member: " + member.getModelName();
       }
@@ -176,10 +200,47 @@ final class ConfigSyncModelPlanning {
     return null;
   }
 
+  // 写入计划使用匹配到的实际名称，复用目录写入服务与其现有的锁定规则。
+  private static ModelSpec withProviderName(
+      ModelSpec spec, SingleModelCreateDTO source, String providerName) {
+    SingleModelCreateDTO target = new SingleModelCreateDTO();
+    target.setName(source.getName());
+    target.setDescription(source.getDescription());
+    target.setProviderName(providerName);
+    target.setModelId(source.getModelId());
+    target.setConfig(source.getConfig());
+    return new ModelSpec(spec.name(), spec.kind(), target);
+  }
+
+  private static ModelSpec resolveGroupMembers(
+      ModelSpec spec, Map<String, ModelAvailability> availableModels) {
+    ModelGroupConfigDTO group = new ModelGroupConfigDTO();
+    group.setCooldownSeconds(spec.group().getCooldownSeconds());
+    group.setFallbackStatusCodes(spec.group().getFallbackStatusCodes());
+    group.setMembers(
+        spec.group().getMembers().stream()
+            .map(
+                member -> {
+                  ModelGroupMemberDTO resolved = new ModelGroupMemberDTO();
+                  resolved.setModelName(
+                      availableModels.get(modelKey(member.getModelName())).name());
+                  resolved.setVariant(member.getVariant());
+                  return resolved;
+                })
+            .toList());
+    ModelGroupCreateDTO source = (ModelGroupCreateDTO) spec.properties();
+    ModelGroupCreateDTO target = new ModelGroupCreateDTO();
+    target.setName(source.getName());
+    target.setDescription(source.getDescription());
+    target.setGroup(group);
+    return new ModelSpec(spec.name(), spec.kind(), target);
+  }
+
   /** 池中一个 Model 的形态；{@code group} 仅对 GROUP 有值，{@code config} 仅对 MODEL 有值。 */
-  record ModelAvailability(ModelKind kind, ModelConfigDTO config, ModelGroupConfigDTO group) {}
+  record ModelAvailability(
+      String name, ModelKind kind, ModelConfigDTO config, ModelGroupConfigDTO group) {}
 
   record ModelPlan(Map<String, ModelAvailability> available, List<ModelSpec> ordered) {}
 
-  private record ProviderIdentity(ProviderType providerType, String endpoint) {}
+  private record ProviderIdentity(String name, ProviderType providerType, String endpoint) {}
 }

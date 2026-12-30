@@ -66,9 +66,8 @@ public final class ConfigSyncPlanner {
     List<ConfigSyncSkipped> skipped = new ArrayList<>(document.skipped());
     List<ConfigSyncRef> imported = new ArrayList<>();
 
-    Set<String> availableProviders = planProviders(document, snapshot, skipped, imported);
     ConfigSyncModelPlanning.ModelPlan models =
-        modelPlanning.plan(document, snapshot, availableProviders, skipped, imported);
+        modelPlanning.plan(document, snapshot, skipped, imported);
     // 模型池就绪后、外部准备前：Agent 显式 variant 必须由导入后将生效的 Model config 声明，GROUP 不得带 variant。
     ConfigSyncAgentPlanning.rejectUnknownModelVariants(document.agents(), models.available());
     List<ConfigSyncParser.EnvironmentSpec> environments = planEnvironments(document, imported);
@@ -80,14 +79,28 @@ public final class ConfigSyncPlanner {
       availableEnvironmentNames.add(environment.name());
     }
     var agents =
-        agentPlanning.plan(
-            document.agents(),
-            snapshot,
-            models.available().keySet(),
-            availableEnvironmentNames,
-            toolCatalog,
-            skipped,
-            imported);
+        agentPlanning
+            .plan(
+                document.agents(),
+                snapshot,
+                models.available().keySet(),
+                availableEnvironmentNames,
+                toolCatalog,
+                skipped,
+                imported)
+            .stream()
+            .map(
+                spec -> {
+                  if (spec.builtinModel() == null) {
+                    return spec;
+                  }
+                  var model =
+                      models
+                          .available()
+                          .get(ConfigSyncRefs.modelKey(spec.builtinModel().modelName()));
+                  return spec.withBuiltinModelName(model.name());
+                })
+            .toList();
     List<ConfigSyncPlan.PluginImport> pluginImports = planPlugins(document, snapshot, imported);
 
     return new ConfigSyncPlan(
@@ -98,26 +111,6 @@ public final class ConfigSyncPlanner {
         pluginImports,
         imported,
         skipped);
-  }
-
-  /** Provider 没有依赖：文件条目全部进入导入池，快照中已被跳过的同名 Provider 不可用。 */
-  private static Set<String> planProviders(
-      ConfigSyncParser.ParsedDocument document,
-      ConfigSyncSnapshot snapshot,
-      List<ConfigSyncSkipped> skipped,
-      List<ConfigSyncRef> imported) {
-    Set<String> skippedProviders = ConfigSyncSkippedNames.of(skipped, ConfigSyncKind.PROVIDERS);
-    Set<String> availableProviders = new LinkedHashSet<>();
-    for (var provider : snapshot.providers()) {
-      if (!skippedProviders.contains(provider.name())) {
-        availableProviders.add(provider.name());
-      }
-    }
-    for (ConfigSyncParser.ProviderSpec spec : document.providers()) {
-      availableProviders.add(spec.name());
-      imported.add(ConfigSyncRefs.ref(ConfigSyncKind.PROVIDERS, spec.name()));
-    }
-    return availableProviders;
   }
 
   /** Environment 无导入期依赖：条目全部进入计划并登记导入引用。 */

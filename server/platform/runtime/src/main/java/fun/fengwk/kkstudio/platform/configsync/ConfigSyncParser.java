@@ -171,6 +171,16 @@ public final class ConfigSyncParser {
       skillNames = List.copyOf(skillNames);
     }
 
+    AgentSpec withBuiltinModelName(String modelName) {
+      return new AgentSpec(
+          name,
+          new BuiltinModelSpec(modelName, builtinModel.variant()),
+          properties,
+          subagentNames,
+          skillNames,
+          environmentName);
+    }
+
     AgentSpec withSkillNames(List<String> names) {
       return new AgentSpec(name, builtinModel, properties, subagentNames, names, environmentName);
     }

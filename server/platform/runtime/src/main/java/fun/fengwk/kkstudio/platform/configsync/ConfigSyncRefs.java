@@ -41,6 +41,14 @@ public final class ConfigSyncRefs {
         .replace("/", "%2F");
   }
 
+  static String providerKey(String name) {
+    return nameKey(ConfigSyncKind.PROVIDERS, name);
+  }
+
+  static String modelKey(String name) {
+    return nameKey(ConfigSyncKind.MODELS, name);
+  }
+
   public static ConfigSyncRef model(String modelName) {
     return ref(ConfigSyncKind.MODELS, modelName);
   }

@@ -43,6 +43,7 @@ public final class ProviderModelDiscovery {
    * 列出 Provider 当前公布的模型 id。
    *
    * @throws IllegalArgumentException baseUrl 缺失或不是合法的 http(s) 地址
+   * @throws InvalidCredentialHeader 凭据不是合法的 HTTP 请求头值
    * @throws Failure 上游不可达、返回非 2xx 或返回无法识别的正文
    */
   public List<String> listModelIds(ProviderType type, String baseUrl, String credential) {
@@ -79,7 +80,7 @@ public final class ProviderModelDiscovery {
     try {
       request.header(name, value);
     } catch (IllegalArgumentException invalid) {
-      throw new IllegalArgumentException("invalid provider credential header value");
+      throw new InvalidCredentialHeader();
     }
   }
 
@@ -156,6 +157,14 @@ public final class ProviderModelDiscovery {
       return null;
     }
     return name.startsWith("models/") ? name.substring("models/".length()) : name;
+  }
+
+  /** 凭据请求头无效；不保留可能包含原值的底层异常。 */
+  public static final class InvalidCredentialHeader extends IllegalArgumentException {
+
+    private InvalidCredentialHeader() {
+      super("invalid provider credential header value");
+    }
   }
 
   /** 上游模型列表不可用；消息可直接展示给用户，不含 baseUrl 或凭据。 */
