@@ -43,7 +43,12 @@ function buildPreview(): ConfigSyncImportCheckDTO {
     }
   }
   const credentialsRequired: ConfigSyncRef[] = previewMode === 'credential'
-    ? [{ kind: 'plugins', name: 'offline-alpha' }, { kind: 'plugins', name: 'offline-beta' }]
+    ? [
+        { kind: 'plugins', name: 'offline-alpha' },
+        { kind: 'plugins', name: 'offline-beta' },
+        { kind: 'mcpServers', name: 'docs' },
+        { kind: 'skillPackages', name: 'docs' },
+      ]
     : [{ kind: 'providers', name: 'openai' }]
   return {
     created: credentialsRequired,
@@ -75,7 +80,16 @@ const INVENTORY: ConfigSyncItem[] = [
   { kind: 'models', name: 'anthropic/claude', dependencies: [{ kind: 'providers', name: 'anthropic' }] },
   { kind: 'providers', name: 'openai', dependencies: [] },
   { kind: 'providers', name: 'anthropic', dependencies: [] },
-  { kind: 'environments', name: 'dev-env', dependencies: [] },
+  { kind: 'mcpServers', name: 'docs', dependencies: [] },
+  { kind: 'skillPackages', name: 'docs', dependencies: [] },
+  {
+    kind: 'environments',
+    name: 'dev-env',
+    dependencies: [
+      { kind: 'mcpServers', name: 'docs' },
+      { kind: 'skillPackages', name: 'docs' },
+    ],
+  },
   { kind: 'plugins', name: 'offline-alpha', dependencies: [] },
 ]
 

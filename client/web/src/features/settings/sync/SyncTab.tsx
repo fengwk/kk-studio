@@ -95,6 +95,8 @@ export function SyncTab() {
       queryClient.invalidateQueries({ queryKey: queryKeys.models.all }),
       queryClient.invalidateQueries({ queryKey: queryKeys.agents.all }),
       queryClient.invalidateQueries({ queryKey: queryKeys.environments.all }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.mcpServers.list }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.skillPackages.list }),
       queryClient.invalidateQueries({ queryKey: queryKeys.plugins.all }),
       queryClient.invalidateQueries({ queryKey: queryKeys.configSync.inventory }),
     ])
