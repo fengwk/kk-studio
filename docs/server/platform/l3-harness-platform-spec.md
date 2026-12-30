@@ -9,17 +9,19 @@
 | 分组 | 核心表 | 职责 |
 | --- | --- | --- |
 | **公共历史与线程** | `harness_session`、`harness_entry`、`harness_thread`、`harness_thread_command` | 不可变分支树历史（含 `path_turn_count` / `path_tool_call_count`）、线程控制与 `yolo_enabled_by_user_id`、带 `submitted_by_user_id` 的命令邮箱 |
+| **冻结执行授权** | `harness_control_authorization` | 接纳事务按 `control_id` 一次写入发起人、空间、Agent 与所有者、Driver、有效放置、委派链和授权代次；Entry 与命令只保存引用。以原 Session／Thread 为锚，同根压缩子 Thread 可复用，不得跨 Session 或执行根借用。随锚定 Thread 删除 |
+| **工作区检查点** | `workspace_checkpoint` | 以 `turn_end_entry_id` 标识一次采集，记录提交或不可用原因；两者均空时仍待处理 |
 | **工具、委派与实时** | `harness_tool_invocation`、`harness_thread_join`、`realtime_subscription` | 工具 8 态与审批/输入载荷、父子线程持久 Join 契约（`invocation_id` 为子代理工具调用或压缩分支的发起身份，无外键）、跨节点实时订阅租约 |
-| **后台 shell** | `harness_shell_job` | 后台 shell 的登记、期限、取消意图与终态；结果已投递且远端退出已确认后删除 |
+| **后台任务与等待** | `harness_shell_job`、`harness_job_wait` | Shell 任务登记、期限、取消意图与终态，结果已投递且远端退出已确认后删除；Builtin 等待预约按父 Thread 保存，不是运行状态 |
 | **退出账本与停止** | `harness_thread_stop_receipt`、`harness_execution_exit`、`harness_env_operation_exit` | 停止回执、5 类物理执行退出账本（`DRIVER` / `TOOL` / `LOCAL_EXECUTION` / `JOB` / `REMOTE`）、跨环境操作证据（`execution_id` 关联通用退出事实，源环境经 `source_execution_id` 读取；退出生命周期列为 `status`） |
 | **资源与归档**（引用边由 L2 `storage` 写入；临时上传和归档由 `platform.temp` 写入） | `session_blob_ref`、`temp_upload`、`temp_upload_archive` | 会话级 Blob 持有引用边、受管 Temp 附件归档映射 |
-| **调度邮箱**（Server 基础层 [`server/work`](../../../server/work/pom.xml) 写权） | `durable_work` | 共享后台工作队列，Harness 使用 `THREAD` / `MODEL` / `TOOL` / `JOB` / `LOCAL_EXECUTION` |
+| **调度邮箱**（Server 基础层 [`server/work`](../../../server/work/pom.xml) 写权） | `durable_work` | 共享后台工作队列，Harness 使用 `THREAD` / `MODEL` / `TOOL` / `JOB` / `JOB_WAIT` / `LOCAL_EXECUTION` / `WS_CHECKPOINT` |
 | **Driver 私有表** | `builtin_model_invocation`、`local_thread_binding`、`local_execution`、`local_subagent`、`local_subagent_item` | Builtin 每次调用的请求规格与检查点；Local 准入准备、原生会话绑定、回合对账账本与子 Agent 执行过程 |
 
 **强制锁阶梯**（逆序加锁即刻拒绝）：
 
 ```text
-前置 advisory 锁：task 准入（仅子任务接纳） → tree（根 Thread UUID 升序）
+前置 advisory 锁：task 准入（仅子任务接纳） → tree（根 Thread 数字 ID 升序）
 行锁阶梯：Session → Thread → Command → Driver 私有行 → Tool → Shell Job → Work
 ```
 
@@ -60,7 +62,9 @@
 | `MODEL` | `harness-agent-builtin` | 否 | `1` | 驱动 Builtin 模型流式调用、检查点落盘与模型组重试降级 |
 | `TOOL` | `harness-runtime` | 允许 | `2` | 派发内置/宿主/委派工具，处理审批、问卷、超时与终态写回 |
 | `JOB` | `harness-runtime` | 必须 | `3` | 由持有目标环境连接的节点启动或重新挂接后台 shell，并提交任务终态 |
+| `JOB_WAIT` | `harness-runtime` | 否 | `5` | 检查等待预约，仍符合条件时才投递一次提醒 |
 | `LOCAL_EXECUTION` | `harness-agent-local` | 必须 | `30` | 向目标 Daemon 发起单次 `START`、订阅流式记录、对账控制与进程退出 |
+| `WS_CHECKPOINT` | `platform/runtime` | 否 | `1000` | 以回合结束 Entry 为目标，采集托管工作区检查点；延后登记的 Work 排在业务 Work 锁之后 |
 
 ## 网关、实时流与授权参数
 
@@ -101,7 +105,7 @@
 - **账号停用**：目标节点在同一轮检查已登记授权、等待 Daemon 确认的授权及本地记录为停用的账号，每批最多 **128** 个账号。启停通知只请求提前读取账号状态；同一账号在读取期间收到新通知时丢弃该读结果。确认停用后，本机拒绝该账号的新授权并撤销已有授权；等候确认的授权若在停用期间确认，则补发撤销。账号查询异常时保留现有停用保护；确认启用后可签发新授权，原登录会话仍须单独有效。
 - **原登录会话与执行授权**：目标节点在一轮结束 **15 秒**后检查本地 Grant Registry。浏览器文件与 IDE 授权必须仍属于同一个未过期登录，账号必须仍启用。每个 Daemon 实例在同一次加锁读取中取得已登记授权及等待确认的账号，另纳入本机记录的停用账号。每批一次读取账号资格及该批浏览器账号的有效登录会话；同一轮复用这些结果，不跨轮保留查询结果。执行、操作与环境资格分别按执行 ID、操作 ID 和操作者／环境／空间复用。跨环境复制的读、写两端均要求原执行及已登记操作有效，并要求操作者仍可使用复制的两个环境；远端 `exec` 还核对登记目标实例和环境使用资格。
 - **文件访问**：周期检查在上一轮周期检查结束 **30 秒**后运行，沿用签发时的回执读取或上传资格校验。文件复核由独立单线程执行，不占用 P2P 与 Temp 的计时线程。空间权限变更和环境删除通知只请求复核，执行中的一轮之外最多等待一轮通知复核；检查失去访问资格的文件时也包含非活跃持有者。登出和停用仍触发快速撤销，非活跃文件不续期。
-- **停止续期**：权威查询拒绝时停止续期并尝试撤销。查询异常时，相关持有者停止续期；文件复核还尝试撤销。浏览器和执行复核各按实例批量更新续期标记，只更新本轮有结论且该实例仍有流的持有者，不恢复已结束或停用的持有者。执行持有者的续期标记由同一持有者共享，任一条未通过时暂停，待剩余授权通过复核后才恢复。浏览器登录查询失败后须重新签发才恢复续期。撤销未送达时，已下发的授权按最后一次续期后的 **10 分钟**租期到期；该租期不包含发现失权、排队或已发出的续期，复核间隔也不是最大撤销延迟。
+- **停止续期**：权威查询拒绝时停止续期并尝试撤销。查询异常时，相关持有者暂停续期；文件复核只把持有者标记为不在场，不尝试撤销。浏览器和执行复核各按实例批量更新续期标记，只更新本轮有结论且该实例仍有流的持有者，不恢复已结束或停用的持有者。执行持有者的续期标记由同一持有者共享，任一条未通过时暂停，待剩余授权通过复核后才恢复。浏览器登录查询失败后须重新签发才恢复续期。撤销未送达时，已下发的授权按最后一次续期后的 **10 分钟**租期到期；该租期不包含发现失权、排队或已发出的续期，复核间隔也不是最大撤销延迟。
 
 ## `/api/harness` HTTP 端点
 
@@ -113,10 +117,13 @@
 | **控制与恢复** | `PUT /threads/{threadId}/yolo`、`POST /threads/{threadId}/stop`、`POST /threads/{threadId}/jobs/{jobId}/cancel`、`GET /threads/{threadId}/compaction-availability`、`POST /threads/{threadId}/compact`、`POST /threads/{threadId}/executions/{executionId}/abandon` | 切换免审批、停止回合（精确 CAS）、停止单个后台任务、检查并触发手动压缩、显式放弃未确认退出账本 |
 | **人工交互** | `PUT /threads/{threadId}/tool-invocations/{toolInvocationId}/approval`、`POST /threads/{threadId}/tool-invocations/{toolInvocationId}/input`、`GET /interactions`、`POST /threads/{threadId}/local-turns/{runId}/question`、`PUT /threads/{threadId}/local-turns/{runId}/approvals/{approvalId}` | 审批写/执行工具、提交问卷（`ANSWER`/`DECLINE`）、聚合待办交互、提交 Local 原生问题与审批决定 |
 | **原生子 Agent** | `GET /threads/{threadId}/local-subagents`、`GET /threads/{threadId}/local-subagents/content` | 列出原生子 Agent、增量读取执行过程 |
-| **资源访问** | `GET /sessions/{sessionId}/resources/{resourceId}`、`POST /sessions/{sessionId}/blobs/{blobId}/download-url`、`POST /sessions/{sessionId}/blobs/{blobId}/preview-url` | 校验会话持有并读取受管资源或签发短期下载/预览地址 |
+| **资源访问** | `GET /files`、`POST /files/download-url`、`POST /files/preview-url` | 登录后传 `fileToken` 查询参数，读取受管资源或签发短期下载／预览地址 |
+| **SYSTEM 正文** | `GET /sessions/{sessionId}/entries/{entryId}/system/{section}` | 按冻结身份和段落归属读取已保存正文 |
 | **Builtin 调试** | `GET /builtin/threads/{threadId}/request-summary`、`GET /builtin/sessions/{sessionId}/entries/{entryId}/provider-request`、`POST /builtin/threads/{threadId}/stream-catchup` | 读取请求摘要与历史输出前的请求摘要（不含提示词、工具定义或冻结请求正文），主动触发检查点追帧 |
 
 ### 回合接纳与控制权限
+
+业务 ID 在 Java／数据库为 `Long`／`bigint`，在 Harness JSON、路径和查询参数中用规范正十进制字符串（无符号、前导零或空白，范围 `1..2^63−1`），包括 `threadId`、`sessionId`、`controlId`、`invocationId`、`executionId`、`runId`、`entryId`、`agentId` 和 `modelId`。不要用 JavaScript 数值转换后再传。幂等键、`stopRequestId`、`decisionId`、问卷提交键及文件读取凭据 `fileToken` 保留 UUID；`jobId` 按来源解释，Local 原生标识不转为业务号。`deploymentId` 是部署 UUID，不是环境 ID，可由 `GET /api/auth/deployment` 获取。版本和序号不作业务身份使用。
 
 操作者取自登录身份。能读快照不代表能控制执行。进入 Harness 锁序前，[使用权检查](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/access/SpaceAccess.java)先锁操作者与资产所有者账号，再按空间 ID 锁成员关系，按类型和 ID 锁资产，按父、子 Agent ID 锁委派关系，最后锁非自有资产的共享关系。平台随后锁定会话所在空间、环境和工作目录的对应记录。
 
@@ -124,19 +131,43 @@
 
 | 请求 | 必填条件与结果 |
 | --- | --- |
-| 新回合 | `Idempotency-Key` 为 UUID，正文含 `contents`、`expectedHeadEntryId`、`agentId`，可带 `modelOverride`。分支头不符报 `TURN_HEAD_CHANGED`。合法重试返回原接纳回执，改用同一键提交不同请求报 `IDEMPOTENCY_KEY_REUSED` |
+| 新回合 | `Idempotency-Key` 为 UUID，正文含 `contents`、`expectedHeadEntryId`、`agentId`，可带 `modelOverride`。分支头不符报 `TURN_HEAD_CHANGED`。合法重试返回原接纳回执，改用同一键提交不同请求报 `IDEMPOTENCY_KEY_REUSED`。HTTP 200 返回 `{sessionId, threadId, commandSequence, controlId}`，不等于已执行 |
 | 追加消息 | 同样要求幂等键。正文只传 `controlId` 与 `contents`，不得混入新回合字段。已接纳的追加可在重新授权检查通过后重放回执；否则目标不活跃报 `TURN_TARGET_INACTIVE` |
 | 手动压缩 | 只对执行根开放。空闲时传 `expectedHeadEntryId`，按新执行授权；活跃时传 `controlId`，按原回合授权。两字段必须且只能提供一个，接纳返回 202 |
-| 切换免审批 | 不带 `controlId` 时检查分支所在空间和环境使用权；带 `controlId` 时检查原回合授权 |
+| 切换免审批 | 必传 `yoloEnabled`。不带 `controlId` 时检查分支所在空间和环境使用权；带 `controlId` 时检查原回合授权。新执行根默认关闭免审批 |
 | 停止 | 提交 `controlId`、`stopRequestId`、非负 `expectedVersion`。首次停止按分支版本比较，冲突原因 `STALE_VERSION`。同一停止请求先核对目标回合并重放已有回执，不再比较当前版本。成功返回 202 |
-| 取消单个后台任务 | 路径指定 `jobId`，正文指定 `controlId`。先检查分支可见性，再由内核核对任务与操作者，成功返回 204 |
+| 取消单个后台任务 | 路径指定 `jobId`，正文必传 `source`（`KK` 或 `NATIVE`）与 `controlId`。`KK` 任务包括后台 Shell 和子 Agent；原生任务 ID 由其驱动解释。HTTP 先检查分支可见性，再由内核在树锁内核对任务和操作者；204 不证明任务已经退出 |
 | 放弃退出确认 | 路径指定 `executionId`，正文传非负 `expectedVersion`。可指向子任务，按该执行原身份授权。首次放弃要求分支已停止且版本匹配；已放弃或已确认退出可重复提交 |
 
 **原回合身份预读。** 指定 `controlId` 的免审批切换、停止以及工具审批和问卷提交，在进入 `READ_COMMITTED` 授权锁事务前，先调用 `requireThreadTurnIdentity(threadId, controlId)` 在只读 `REPEATABLE READ` 快照中无锁解析目标 Thread 的回合身份。解析先核对当前活动执行身份（`controlId` 相等时命中），否则沿当前 `headEntryId` 路径查找执行节点（`TURN_START`、`COMPACTION_START`、`NATIVE_LAUNCH`、`NATIVE_TERMINAL`），要求 `ownerThreadId` 等于该 Thread、`identity` 非空且 `identity.controlId` 相等。子 Thread 的活动回合可被指向子 Thread 的请求命中；根 Thread 不能使用子 Thread 的 `controlId`，继承自其他 Thread 的执行节点也不匹配。Thread 不存在返回 404，无匹配身份返回 409 `TURN_TARGET_INACTIVE`。预读不加行锁，也不授予执行权限；随后在锁事务内锁定当前使用权并执行原命令。
 
 [原回合授权](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/access/HarnessTurnAuthorization.java)也适用于审批、问卷和 Local 原生问题。非发起人在该检查中得到 404。锁定当前使用权后，若原代次已失效，或空间、Agent 所有者、执行环境及其所有者、工作目录不再匹配，返回 409 `TURN_AUTHORIZATION_CHANGED`。委派任务检查根 Agent 共享和沿途每条委派关系，不要求逐个共享子 Agent。
 
-**停止例外：** 仍检查发起人、当前使用权和原身份对应的资产与位置，但允许空间已归档，不做原代次失效检查。这个例外不允许追加消息或恢复执行。
+**停止例外：** 仍检查发起人、当前使用权和原身份对应的资产与位置，但允许空间已归档，不做原代次失效检查。HTTP 停止子 Thread 时，用执行根做放置授权，实际停止范围仍是请求中的 Thread 及其后代。这个例外不允许追加消息或恢复执行。Local 已发出的执行仍可观察和对账退出；归档后不发起新的启动或输入投递。
+
+### 消息正文与附件
+
+`contents` 必须为非空数组，不得有 `null` 元素。按 `type` 选择字段：
+
+| 类型 | 字段与约束 |
+| --- | --- |
+| `TEXT` | 非空白 `text` |
+| `ATTACHMENT` | 数字 `uploadId`，可带 `imageTier` |
+| `RESOURCE` | UUID `fileToken`、非空白 `name`，可带 `preview` 和 `imageTier`；不是 Blob ID |
+| `TEMP_ATTACHMENT` | 数字 `receiptId`；不接受宿主路径或 `managedEntryId` 代替 |
+
+`imageTier` 取 `P720`、`P1080` 或 `ORIGINAL`，图片缺省使用系统设置 `media.imageTier`；真实 MIME 非图片时不保留档位。正式文件 URI 为 `resource://files/<fileToken>`。浏览器用 `/api/harness/files?fileToken=…` 读取（可附 `download=true`），实际开始传输前再次核对原登录和文件凭据。执行内读取仍按会话持有关系授权，不以 URL 中的凭据替代执行资格。
+
+`GET`／`POST /api/chat-spaces/{spaceId}/sessions/{sessionId}/temp-attachments/{receiptId}/archive` 查询／创建归档，返回 `{archived}`；`GET` 同一路径加 `/download` 下载。查询和下载核对会话可见性，只按会话与回执查归档，不接受任意 Blob ID。已有归档不需要重新读取宿主；首次归档要求回执、放置环境与实际目录一致，`MANAGED` 按消费回执的执行根查实际工作区。传输在事务外，提交时重验放置并锁定回执，在同一事务保留 Session 的 Blob 引用并登记归档。宿主回执过期不删除归档。
+
+### 人工交互
+
+| 请求 | 正文与结果 |
+| --- | --- |
+| Builtin 工具审批 | 必传 `controlId`、UUID `decisionId`、`decision`（`ALLOW`／`DENY`）；可带 `reason`（最多 1024 字符，空白同缺省）。返回更新后的工具调用。同次决定可重放，不同决定报冲突 |
+| Builtin 问卷 | 按 `type` 选择 `ANSWER`／`DECLINE`，均必传 `controlId` 和 UUID `submissionId`。`ANSWER` 另带 `questionId`（须等于路径 `toolInvocationId`）和 `answers`（字符串数组的数组），`DECLINE` 不带答案 |
+| Local 问题 | 必传 UUID `requestId`、原生 `questionId` 和 `answer`，按当前原生运行处理。每回合至多 32 个回答请求，答案规范化后至多 16 KiB |
+| Local 审批 | 必传 UUID `decisionId`、`decision`（`ALLOW`／`DENY`）；拒绝可带 `reason`，最多 1024 字符且不含 NUL，允许时不使用该字段。成功返回 204 |
 
 ### 其他冲突原因
 
@@ -184,7 +215,7 @@
 
 ### 流式追帧准入
 
-`POST /api/harness/builtin/threads/{threadId}/stream-catchup` 成功固定返回 **202**（空响应体）。`invocationId` 必须是规范 UUID、`attempt` 必须是正整数，非法请求形状返回 **400**。准入只读取窄投影 `GenerationAttempt(generationId, attempt, status)`，不装配完整快照，也不读取模型输出内容：
+`POST /api/harness/builtin/threads/{threadId}/stream-catchup` 成功固定返回 **202**（空响应体）。`invocationId` 必须是规范正十进制字符串、`attempt` 必须是正整数，非法请求形状返回 **400**。准入只读取窄投影 `GenerationAttempt(generationId, attempt, status)`，不装配完整快照，也不读取模型输出内容：
 
 1. **准入事务与加锁**：在 `READ_COMMITTED` 事务内先锁定可见放置（Thread 不存在或不可见返回 **404**），再于同一事务锁定目标 Thread 行并读取当前 head 的 Entry 状态。无开放回合，或开放回合不属于本 Thread 可路由的 Driver 时返回空。
 2. **窄查询**：有本 Thread 开放回合时由 Driver 查询当前尝试：
@@ -199,9 +230,20 @@
 
 `lastExecution` 包含 `turnStartEntryId`（TURN_START ID；未进入回合时为 NATIVE_LAUNCH ID）、`endEntryId`（TURN_END 或 NATIVE_TERMINAL ID）、`outcome`（COMPLETED / FAILED / STOPPED / CANCELLED）与 `endedAt`（结束节点的 created_at，JSON 为 epoch 毫秒）。批量查询按自有起点的 sequence 倒序选取最近已关闭回合或未进入回合的原生启动；不采用其他成员或继承历史的结果。后续回合未关闭时保留上次结果。浏览器仅在线程空闲时判断是否通知。失败原因不下发，避免把敏感错误内容带入系统通知。
 
-## 测试入口
+## 执行期 CLI 与共用服务
 
-定向单测与 PostgreSQL 集成测试位于 [`server/platform/runtime/src/test/java/fun/fengwk/kkstudio/platform`](../../../server/platform/runtime/src/test/java/fun/fengwk/kkstudio/platform) 下的相关平台子包（`harness`、`orchestration`、`temp`、`catalog` 等）。
+`ExecutionCall` 的 `operation` 是 `group.command`，`args` 先放可选主体，再放 `--name`／`value` 对；`--json` 由本地 CLI 处理。Server 从已认证的 Daemon 核对 `executionId`、`controlId`、`cwd` 与源环境，以当次执行的实际账号和空间授权。业务写入在事务内复核实际执行与目标；不可见、失权或目标不匹配时不回退到其他身份或空间。Web 与执行期入口共用业务服务，CLI 不继承 Web 用户操作的所有权限。
+
+- **Thread 控制。** `thread.settings`、`thread.jobs` 面向空间内可见的公开执行根。`thread.yolo` 只允许关闭并核对分支版本；CLI 不能启用。`thread.jobs` 最多返回 100 条，超出时 `truncated=true`。原生 Job 不给可提交的取消 ID；`thread.cancel-job` 只接收 KK Job 的数字 ID 与精确的活动 `controlId`，并在写事务中重验。
+- **代办交互。** `thread.interactions` 只列当前执行可代办的待办。`thread.approve`／`deny`／`answer`／`decline` 使用目标公开根、数字 `--interaction` 和 UUID `--key`。来源与目标必须属于同一空间和同一发起人，且 Agent 和 `controlId` 均不同。写事务同时重验来源与目标，在真正的子 Thread／原生运行上应用决定；只接受仍有效的请求或已有持久凭据的精确重放。Shell 审批不代替这项授权。
+- **目录与回收站。** 普通目录不暴露回收站会话。目录分组和会话改名／移动使用名称、父级和排序参照等实际条件，不传目录版本。回收站列表、恢复和永久删除要求空间 Owner；永久删除还须先预览范围并取得对应的确认凭据，不能用工具批准替代。Thread 控制的版本条件独立于目录。
+- **错误与重试。** CLI 用结构化结果表达接纳或失败。看到 `HEAD_CHANGED` 先重新读取 `thread status`；看到 `UNKNOWN` 先查原请求回执或当前状态，不以新键盲目重发。等价请求用原键重放，参数改动应先确认原动作结果。
+
+### 异步委派与回执
+
+`thread.send`、`thread.branch` 等派发操作先在宿主 I/O 前检查源执行及目标范围。来源必须是有委派许可的活动公开根，目标限同空间公开根；直接派发不能指向来源自身，已被派发的控制目标也不能再向外派发。接纳事务按来源 `controlId` 串行复核幂等键、请求内容、目标、权限和配额，每次来源执行最多登记 8 项，同时活跃目标最多 4 个，分别以 `DELEGATION_LIMIT_EXCEEDED`、`DELEGATION_CONCURRENCY_EXCEEDED` 拒绝。派发登记与目标命令接纳同事务提交。内部 `task` 子 Agent 由执行树 Join 编排，没有模型步数软预算。
+
+`thread.wait` 按原键查询该来源登记的目标命令，等待 `0..15` 秒，返回 `status`、`timedOut` 和适用时的 `appliedEntryId`；命令离开 `QUEUED` 不表示整个目标执行结束。对新会话、分支及 Fork，幂等预约先固定目标 ID；只有新预约持有者进行宿主准备，接纳与预约确认一同提交。重放已接纳结果仍需当前权限；执行结果不明时不重复准备，已删除的目标不返回旧回执。
 
 ## SYSTEM 段落读取
 
@@ -209,24 +251,37 @@
 
 快照与历史接口不返回执行节点的冻结身份，只在 payload 中附带 `controlId`（步骤所属的执行）。
 
-- **分支选择。** HTTP 分支设置（线程快照 `branchSettings`、执行树节点与 Entry `settings`）统一为 `{agentId, agentName, execution}`；`execution` 仅在用户另选模型时存在，形如 `{driver, settings, modelName}`，模型名为另选模型的当前名称（Builtin 按模型 ID 查目录，Local 取选择的模型）。Builtin 执行设置与请求覆盖使用 `modelId`（UUID）与 `variant`，不按模型名称解析。
+- **分支选择。** HTTP 分支设置（线程快照 `branchSettings`、执行树节点与 Entry `settings`）统一为 `{agentId, agentName, execution}`；`execution` 仅在用户另选模型时存在，形如 `{driver, settings, modelName}`，模型名为另选模型的当前名称（Builtin 按模型 ID 查目录，Local 取选择的模型）。Builtin 执行设置与请求覆盖使用 `modelId`（规范正十进制字符串）与 `variant`，不按模型名称解析。
 - **当前配置。** 线程快照、树节点与分支设置额外返回当前执行方式 `driver`（Agent 已删除且未另选模型时为 `null`）和实际生效模型的 `modelName` 与 `variant`：Builtin 取目录中的当前名称和变体（变体未设置时仅当规划会使用模型默认变体才返回），Local 取模型与 effort，未设置时为 `null`。
-- **历史记录。** 历史 Entry 的 `settings` 不包含这些当前值，当时使用的模型看每条回复的 `MESSAGE.modelName`。助手消息、压缩结果与失败尝试记录的模型选择按记录的模型 ID 查询当前模型目录并附带 `modelName`（模型已删除时为 `null`），不返回所有者与模型 UUID 组合的内部身份。
+- **历史记录。** 历史 Entry 的 `settings` 不包含这些当前值，当时使用的模型看每条回复的 `MESSAGE.modelName`。助手消息、压缩结果与失败尝试记录的模型选择按记录的模型 ID 查询当前模型目录并附带 `modelName`（模型已删除时为 `null`），不返回所有者与模型 ID 组合的内部身份。
 - **上下文与压缩。** 线程快照附带 `contextWindow`（当前分支执行设置对应模型的上下文窗口）。Agent 或模型只有被删除或不存在时才没有名称或上限；所有者账号停用不影响名称、模型名与上下文上限。压缩回合另附 `compaction.childThreadId`，压缩卡片据此打开执行过程。
 
 HTTP 快照与事件的 `payload.sections` 均为 `[{name, bytes}]`，`bytes` 是正文 UTF-8 字节数，所有者也不接收正文；保留 `baseline`、`removedSections` 与工具增删信息，其中新增工具只给名称，不含说明与参数结构。Markdown 历史导出和执行内的历史读取不输出 SYSTEM 正文。模型内部上下文重建不受此投影影响。
 
-模型请求摘要返回历史消息角色及内容数量，`messages` 字段恒输出且没有可读开放回合或查看者不是冻结配置所有者时为 `null`；历史请求预览返回记录时间、模型名、非空基础 Entry 与同一 `messages` 结构，不返回提示词、工具清单、子 Agent 配置或冻结请求正文。
+模型请求摘要返回历史消息角色及内容数量，`messages` 字段恒输出且没有可读开放回合或查看者不是冻结 Agent 所有者时为 `null`。历史请求预览只支持有请求元数据的 Builtin 助手消息或压缩结果；返回 `recordedAt`、`modelName`、`sourceHeadEntryId` 和 `messages`。不支持的 Entry 返回 409 `REQUEST_PREVIEW_UNAVAILABLE`，无权查看返回 403 `REQUEST_PREVIEW_PRIVATE`。两个端点都不物化 Provider 请求，不返回提示词、工具清单、子 Agent 配置或冻结请求正文，也不会重发外部调用。
 
-`GET /api/harness/sessions/{sessionId}/entries/{entryId}/system/{section}` 返回 `{text}`。服务先验证会话可见性、Entry 归属、SYSTEM 类型及段落存在性，不存在返回 404；再按该 Entry 对应执行的冻结回合身份核对所有者，无权或无法确定所有者返回 403：
+`GET /api/harness/sessions/{sessionId}/entries/{entryId}/system/{section}` 返回 `{text}`。服务先验证会话可见性、Entry 归属、SYSTEM 类型及段落存在性，不存在返回 404；再按该 Entry 对应执行的冻结回合身份核对所有者，无权或无法确定所有者返回 403 `SYSTEM_SECTION_PRIVATE`：
 
 | 段落 | 正文读取者 |
 |---|---|
 | `1-role` | 回合身份中的 Agent 所有者 |
 | `4-skills`、`6-host-rules` | 回合身份放置环境中的环境所有者 |
-| `2-collaboration`、`3-kk-cli`、`5-subagents`、`7-rules`、`platform` | 回合发起人 |
+| `2-harness`、`5-subagents`、`7-rules`、`8-environment`、`platform` | 回合发起人 |
+
+Builtin 的 `2-harness` 仅在声明 Shell 时嵌入 CLI 指引；`8-environment` 仅渲染当前已知的操作系统、架构、工作目录，不注入空间／用户／Thread ID 或服务目录。声明 `task` 且有可用子 Agent 时才生成 `5-subagents`，其中只含名称与说明。
 
 正文直接取该 Entry 的保存值，不重建，也不回填增量中未保存的段落。Agent 或环境删除不改变已保存的回合身份所有者授权；未知段落拒绝读取。`platform` 是本地 Agent 的平台说明段落，新建原生会话时写入。
+
+## Job 投影、等待与执行工具
+
+- **Job 视图与提醒。** Thread 快照的 `jobs` 列出未结束任务，按开始时间、`jobId` 排序。Builtin 的自有回合结束且父 Thread 进入 `WAITING` 时，按 `aiRuntime.jobWaitReminderMinutes` 安排一次检查（默认 15 分钟，0 关闭）。检查时重验原回合授权、预约与等待状态，仅在还有 `RUNNING` Job 时投递 `JOB_WAIT_REMINDER`，不取消任务、不证明退出；保留预约标记防止重放重复提醒。
+- **工具绑定。** Builtin 请求按 Agent 工具配置与当次实际发起人的可用工具解析声明。Direct Tool 是插件的顶层贡献，冻结来源与定义；派发重新核对当前启用状态和绑定，不按同名工具替换。结果提交前再核对授权和定义，附件只接受本次调用暂存的上传。MCP 不是独立顶层工具，由 `kk-cli mcp list`／`call` 按执行资格发现和调用。
+- **后台 Shell。** `timeout_seconds` 显式值必须是 `1..86400` 的整数，缺省前台 120 秒、后台 1800 秒。在工具准入时校验；`background` 缺省为 `false`，后台任务标题可选、最多 200 字符。获准的后台调用登记为 `JOB`，不等待 Shell 退出才结束该工具调用。在启用审批策略时，若 Shell 分析标记必须审核原始命令，命中拒绝规则则拒绝，否则要求审批，不按允许规则直接放行。
+- **LSP 与 IDE。** 执行期 LSP 查询与管理走宿主本地语言服务；卸载还要求环境所有者资格。受管 IDE 浏览器数据通道按部署和视图绑定，续期检查原登录会话与环境资格；不以 IDE 草稿替换 Agent 或 LSP 的磁盘文件。
+
+## 测试入口
+
+定向单测与 PostgreSQL 集成测试位于 [`server/platform/runtime/src/test/java/fun/fengwk/kkstudio/platform`](../../../server/platform/runtime/src/test/java/fun/fengwk/kkstudio/platform) 下的相关平台子包（`harness`、`interaction`、`orchestration`、`temp`、`catalog` 等）。
 
 ## 参考文档
 
