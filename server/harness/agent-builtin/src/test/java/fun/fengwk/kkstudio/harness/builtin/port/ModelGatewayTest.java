@@ -116,6 +116,7 @@ class ModelGatewayTest {
             new ModelGateway.Execution(
                 id(7L), 1, ProviderType.OPENAI, PortTestData.providerRequest(), TURN_IDENTITY));
     ModelGateway.Admitted admitted = (ModelGateway.Admitted) admission;
+    admitted.prepare();
     ModelGateway.Outcome outcome = admitted.run(received::add);
     assertEquals(List.of(new ProviderStreamEvent.TextDelta("hello")), received);
     assertTrue(outcome instanceof ModelGateway.Succeeded);

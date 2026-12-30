@@ -564,6 +564,7 @@ class DatabaseProviderResolutionServiceTest {
     ProviderResolutionService.ResolvedExecution resolved =
         resolution.resolve(TURN_IDENTITY, ProviderType.OPENAI, persisted);
 
+    verify(contentService, never()).readBlobContent(any(), anyLong(), any());
     ProviderImageBlock image =
         assertInstanceOf(
             ProviderImageBlock.class,
@@ -672,7 +673,10 @@ class DatabaseProviderResolutionServiceTest {
     IllegalArgumentException error =
         assertThrows(
             IllegalArgumentException.class,
-            () -> resolution.resolve(TURN_IDENTITY, ProviderType.OPENAI, persisted));
+            () ->
+                resolution
+                    .resolve(TURN_IDENTITY, ProviderType.OPENAI, persisted)
+                    .effectiveRequest());
 
     assertTrue(error.getMessage().contains("model does not declare IMAGE"), error.getMessage());
     verify(contentService, never()).readBlobContent(any(), anyLong(), any());

@@ -87,11 +87,15 @@ class PlatformModelGatewayTest {
     assertEquals(1, resolution.resolveCount.get());
     assertEquals(0, resolution.openCount.get(), "admit must not open the provider");
 
+    admitted.prepare();
+    assertEquals(1, resolution.prepareCount.get());
+    assertEquals(0, resolution.openCount.get());
     List<ProviderStreamEvent> deltas = new ArrayList<>();
     ModelGateway.Succeeded succeeded =
         assertInstanceOf(ModelGateway.Succeeded.class, admitted.run(deltas::add));
 
     assertSame(completion, succeeded.completion());
+    assertEquals(1, resolution.prepareCount.get());
     assertEquals(
         List.of(new ProviderStreamEvent.TextDelta("he"), new ProviderStreamEvent.TextDelta("llo")),
         deltas);
@@ -172,6 +176,35 @@ class PlatformModelGatewayTest {
         assertThrows(
             IllegalStateException.class,
             () -> gateway(transientFailure, new ConcurrencyAdmission(1)).admit(EXECUTION)));
+  }
+
+  @Test
+  void preparationFailuresReleaseCapacity() {
+    var capacity = new ConcurrencyAdmission(1);
+    for (RuntimeException failure :
+        List.of(new IllegalArgumentException(), new IllegalStateException())) {
+      var gateway =
+          new PlatformModelGateway(
+              (identity, type, request) ->
+                  new ProviderResolutionService.ResolvedExecution(
+                      () -> {
+                        throw failure;
+                      },
+                      TIMEOUT_POLICY,
+                      policy -> {
+                        throw new AssertionError();
+                      }),
+              () -> BUSY_DELAY,
+              capacity);
+      try (var admitted = assertInstanceOf(ModelGateway.Admitted.class, gateway.admit(EXECUTION))) {
+        if (failure instanceof IllegalArgumentException) {
+          assertThrows(IllegalArgumentException.class, admitted::prepare);
+        } else {
+          assertSame(failure, assertThrows(IllegalStateException.class, admitted::prepare));
+        }
+        capacity.tryAcquire().orElseThrow().close();
+      }
+    }
   }
 
   /** 打开 Provider 失败（adapter 装配错误）是确定性 INVALID_REQUEST 失败，名额照常释放。 */
@@ -259,6 +292,7 @@ class PlatformModelGatewayTest {
             new ConcurrencyAdmission(1));
     ModelGateway.Admitted admitted =
         assertInstanceOf(ModelGateway.Admitted.class, sinkFailing.admit(EXECUTION));
+    admitted.prepare();
     assertInstanceOf(
         ModelGateway.Unknown.class,
         admitted.run(
@@ -302,6 +336,7 @@ class PlatformModelGatewayTest {
             new ConcurrencyAdmission(1));
     ModelGateway.Admitted admitted =
         assertInstanceOf(ModelGateway.Admitted.class, lateCallbacks.admit(EXECUTION));
+    admitted.prepare();
     assertInstanceOf(ModelGateway.Succeeded.class, admitted.run(event -> deltas.incrementAndGet()));
     assertEquals(0, deltas.get());
 
@@ -321,6 +356,7 @@ class PlatformModelGatewayTest {
   private static ModelGateway.Outcome run(PlatformModelGateway gateway) {
     ModelGateway.Admitted admitted =
         assertInstanceOf(ModelGateway.Admitted.class, gateway.admit(EXECUTION));
+    admitted.prepare();
     return admitted.run(event -> {});
   }
 
@@ -367,6 +403,7 @@ class PlatformModelGatewayTest {
   private static final class Resolution implements ProviderResolutionService {
 
     private final AtomicInteger resolveCount = new AtomicInteger();
+    private final AtomicInteger prepareCount = new AtomicInteger();
     private final AtomicInteger openCount = new AtomicInteger();
     private final AtomicReference<ModelCallTimeoutPolicy> openedPolicy = new AtomicReference<>();
     private final Function<ModelCallTimeoutPolicy, ModelProvider> opener;
@@ -391,7 +428,10 @@ class PlatformModelGatewayTest {
         throw resolveFailure;
       }
       return new ResolvedExecution(
-          effectiveRequest == null ? request : effectiveRequest,
+          () -> {
+            prepareCount.incrementAndGet();
+            return effectiveRequest == null ? request : effectiveRequest;
+          },
           TIMEOUT_POLICY,
           policy -> {
             openCount.incrementAndGet();

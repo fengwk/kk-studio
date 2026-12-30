@@ -248,26 +248,28 @@ class ProviderImageModelViewServiceDownloadTest {
   }
 
   @Test
-  void busyAdmissionPaysForColdImageButWarmRetryAvoidsAnotherGet() {
+  void busyAdmissionSkipsColdPreparationAndAdmittedRetryUsesCache() {
     respond.countDown();
+    putObject(SOURCE, TestImages.png(2000, 1000));
+    stageCandidate();
+    when(repository.insertImageModelView(any())).thenReturn(true);
     var materializer = materializer(100_000);
     var capacity = new ConcurrencyAdmission(1);
     var delay = Duration.ofSeconds(1);
     var gateway =
         new PlatformModelGateway(
             (identity, type, request) -> {
-              var effective =
-                  new ProviderRequest(
-                      request.model(),
-                      request.variant(),
-                      request.outputTokens(),
-                      request.systemInstruction(),
-                      materializer.materialize(
-                          request.messages(), IMAGES, type.mediaCapabilities()),
-                      request.tools(),
-                      request.cacheControl());
               return new ProviderResolutionService.ResolvedExecution(
-                  effective,
+                  () ->
+                      new ProviderRequest(
+                          request.model(),
+                          request.variant(),
+                          request.outputTokens(),
+                          request.systemInstruction(),
+                          materializer.materialize(
+                              request.messages(), IMAGES, type.mediaCapabilities()),
+                          request.tools(),
+                          request.cacheControl()),
                   new ModelCallTimeoutPolicy(Duration.ofSeconds(30), Duration.ofSeconds(5)),
                   policy -> fail("capacity rejection must never open a model provider"));
             },
@@ -290,9 +292,22 @@ class ProviderImageModelViewServiceDownloadTest {
     try (var held = capacity.tryAcquire().orElseThrow()) {
       var busy = assertInstanceOf(ModelGateway.Busy.class, gateway.admit(execution));
       assertEquals(delay, busy.retryAfter());
-      assertEquals(1, gets.get(), "cold preparation precedes capacity rejection");
-      assertInstanceOf(ModelGateway.Busy.class, gateway.admit(execution));
-      assertEquals(1, gets.get(), "warm preparation must not repeat the cold GET");
+      assertEquals(0, gets.get());
+      verifyNoInteractions(uploads, repository);
+    }
+    assertInstanceOf(ModelGateway.Admitted.class, gateway.admit(execution)).close();
+    assertEquals(0, gets.get());
+    verifyNoInteractions(uploads, repository);
+    when(repository.getImageModelView(SOURCE, ImageInputTier.P720))
+        .thenReturn(
+            null,
+            new StorageBlobRepository.ImageModelView(
+                SOURCE, ImageInputTier.P720, CANDIDATE, 2000, 1000, 1280, 640));
+    for (int attempt = 0; attempt < 2; attempt++) {
+      try (var admitted = assertInstanceOf(ModelGateway.Admitted.class, gateway.admit(execution))) {
+        admitted.prepare();
+        assertEquals(1, gets.get(), "warm preparation must not repeat the cold GET");
+      }
     }
   }
 

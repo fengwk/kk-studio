@@ -17,7 +17,8 @@ import java.util.Objects;
  * <p>execution key 是 {@code (invocationId, proposedAttempt)}，{@code proposedAttempt}
  * 必须为正数；execution 携带 {@link ProviderType} 与内存 {@link ProviderRequest}。
  *
- * <p>调用顺序：{@link #admit} 不产生任何外部副作用，只回答「本进程现在能否执行」；{@link Admitted#run} 阻塞到 Provider 调用结束并返回 {@link
+ * <p>调用顺序：{@link #admit} 不产生任何外部副作用，只回答「本进程现在能否执行」；持位后调用 {@link Admitted#prepare}，成功才登记
+ * RUNNING；{@link Admitted#run} 阻塞到 Provider 调用结束并返回 {@link
  * Outcome}。取消就是中断运行线程：实现必须随之关闭连接并尽快返回，返回值此时被调用方忽略。{@code turnIdentity} 是本次调用的原始授权身份， 平台适配器据此核验模型与
  * Provider 归属。
  *
@@ -56,6 +57,12 @@ public interface ModelGateway {
 
   /** 准入成功并占用本地执行名额；{@link #run} 返回或 {@link #close} 后名额释放。 */
   non-sealed interface Admitted extends Admission, AutoCloseable {
+
+    /**
+     * 持位后、登记 attempt 前调用一次，可准备媒体但不得打开 Provider。非法输入抛 IllegalArgumentException，其他运行时异常重排；未运行时调用方必须
+     * close。
+     */
+    default void prepare() {}
 
     /**
      * 在调用线程上阻塞执行，非终止增量同步交给 {@code sink}。Provider 失败以 {@link Failed} / {@link Unknown}

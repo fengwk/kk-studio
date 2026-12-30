@@ -8,6 +8,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ModelProvider;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderCompletion;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamHandler;
 import fun.fengwk.kkstudio.platform.harness.admission.ConcurrencyAdmission;
@@ -63,11 +64,7 @@ public final class PlatformModelGateway implements ModelGateway {
           providerResolution.resolve(
               execution.turnIdentity(), execution.providerType(), execution.request());
     } catch (IllegalArgumentException setupFailure) {
-      // 发出请求前的确定性装配失败：终止 invocation，绝不重试。
-      return new Rejected(
-          new ModelInvocationError(
-              ProviderErrorKind.INVALID_REQUEST,
-              message(setupFailure, "cannot resolve provider for model invocation")));
+      return rejected(setupFailure);
     }
     // Failure metadata is externally visible; report the real upstream wire model, never catalog
     // refs.
@@ -80,6 +77,13 @@ public final class PlatformModelGateway implements ModelGateway {
         resolved, acquired.orElseThrow(), execution.providerType().wireValue(), modelName);
   }
 
+  private static Rejected rejected(IllegalArgumentException failure) {
+    return new Rejected(
+        new ModelInvocationError(
+            ProviderErrorKind.INVALID_REQUEST,
+            message(failure, "cannot resolve provider for model invocation")));
+  }
+
   /** 持有并发名额的准入；{@link #run} 与 {@link #close} 都释放它。 */
   private static final class AdmittedExecution implements Admitted {
 
@@ -87,6 +91,8 @@ public final class PlatformModelGateway implements ModelGateway {
     private final ConcurrencyAdmission.Lease lease;
     private final String providerName;
     private final String modelName;
+
+    private ProviderRequest prepared;
 
     private AdmittedExecution(
         ProviderResolutionService.ResolvedExecution resolved,
@@ -100,9 +106,26 @@ public final class PlatformModelGateway implements ModelGateway {
     }
 
     @Override
-    public Outcome run(Sink sink) {
-      Objects.requireNonNull(sink, "sink");
+    public void prepare() {
       try {
+        prepared = resolved.effectiveRequest();
+      } catch (RuntimeException | Error failure) {
+        lease.close();
+        if (failure instanceof IllegalArgumentException invalid) {
+          throw new IllegalArgumentException(
+              message(invalid, "cannot prepare provider request"), invalid);
+        }
+        throw failure;
+      }
+    }
+
+    @Override
+    public Outcome run(Sink sink) {
+      try {
+        Objects.requireNonNull(sink, "sink");
+        if (prepared == null) {
+          throw new IllegalStateException("model invocation not prepared");
+        }
         return stream(sink);
       } finally {
         lease.close();
@@ -125,7 +148,7 @@ public final class PlatformModelGateway implements ModelGateway {
       }
       OutcomeHandler handler = new OutcomeHandler(sink, providerName, modelName);
       try {
-        provider.stream(resolved.effectiveRequest(), handler);
+        provider.stream(prepared, handler);
       } catch (ProviderException classified) {
         return new Failed(toInvocationError(classified, providerName, modelName));
       } catch (RuntimeException unclassified) {

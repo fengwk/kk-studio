@@ -172,7 +172,7 @@ final class PostgresqlModelTransaction implements PostgresqlDriverWorkStorage, B
             group_progress, requested_at
         ) values (
             ?, ?, ?, ?, cast(? as jsonb), ?, ?, cast(? as jsonb), cast(? as jsonb),
-            cast(? as jsonb), ?, cast(? as jsonb), ?, ?, cast(? as jsonb), ?
+            cast(? as jsonb), ?, cast(? as jsonb), ?, ?, cast(? as jsonb), null
         )
         """,
         invocation.id(),
@@ -189,10 +189,7 @@ final class PostgresqlModelTransaction implements PostgresqlDriverWorkStorage, B
         PostgresqlBuiltinRows.JSON.write(invocation.failedAttempts(), "modelAttemptFailures"),
         PostgresqlBuiltinRows.timestamp(invocation.createdAt()),
         PostgresqlBuiltinRows.timestamp(invocation.updatedAt()),
-        encodeGroupProgress(invocation),
-        invocation.status() == ModelInvocationStatus.READY
-            ? null
-            : PostgresqlBuiltinRows.timestamp(invocation.createdAt()));
+        encodeGroupProgress(invocation));
     tx.notifyThreadSnapshotChanged(invocation.threadId());
     tx.lockResource(lockKey);
   }
