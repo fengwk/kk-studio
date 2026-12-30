@@ -130,11 +130,36 @@ describe('MarkdownRenderer', () => {
     view.rerender(<MarkdownRenderer content={withMath} />)
     expect(view.container.querySelector('.katex-display')).toBeInTheDocument()
     expect(screen.queryByRole('link')).toBeNull()
-    view.rerender(<MarkdownRenderer content={`${withMath}\n\n[REF]: /guide\n\n[local][ref]`} />)
+    const defined = `${withMath}\n\n[REF]: /guide\n\n[local][ref]`
+    view.rerender(<MarkdownRenderer content={defined} />)
     expect(screen.getByRole('link', { name: 'guide' })).toHaveAttribute('href', '/guide')
     expect(screen.getByRole('link', { name: 'local' })).toHaveAttribute('href', '/guide')
     expect(view.container.querySelector('.md-viz svg')).toBe(diagram)
     expect(kchart.diagram).toHaveBeenCalledTimes(1)
+
+    // 定义从流式尾段变成两图之间的稳定段后，前后两个方向仍应可用。
+    view.rerender(<MarkdownRenderer content={`${defined}\n\n\`\`\`mermaid\ngraph TD; X-->Y\n\`\`\`\n\n[last][ref]`} />)
+    await waitFor(() => expect(view.container.querySelectorAll('.md-viz svg')).toHaveLength(2))
+    expect(screen.getByRole('link', { name: 'guide' })).toHaveAttribute('href', '/guide')
+    expect(screen.getByRole('link', { name: 'last' })).toHaveAttribute('href', '/guide')
+    expect(view.container.querySelector('.md-viz svg')).toBe(diagram)
+  })
+
+  it('keeps an earlier quoted definition when a later segment defines the same label', async () => {
+    const content = ['> [r]: /local', '', '[go][r]', '', '```mermaid', 'graph TD; L-->R', '```'].join('\n')
+    const view = render(<MarkdownRenderer content={content} />)
+    await waitFor(() => expect(view.container.querySelector('.md-viz svg')).toBeInTheDocument())
+    expect(screen.getByRole('link', { name: 'go' })).toHaveAttribute('href', '/local')
+    view.rerender(<MarkdownRenderer content={`${content}\n\n[r]: /later`} />)
+    expect(screen.getByRole('link', { name: 'go' })).toHaveAttribute('href', '/local')
+  })
+
+  it('resolves earlier definitions without appending them inside an open code fence', async () => {
+    const content = ['[r]: /first', '', '```mermaid', 'graph TD; P-->Q', '```', '', '[go][r]', '', '```', 'partial'].join('\n')
+    const view = render(<MarkdownRenderer content={content} />)
+    await waitFor(() => expect(view.container.querySelector('.md-viz svg')).toBeInTheDocument())
+    expect(screen.getByRole('link', { name: 'go' })).toHaveAttribute('href', '/first')
+    expect(view.container.querySelector('pre code')?.textContent).toBe('partial\n')
   })
 
   it('renders adjacent closed fences and skips blank md segments', async () => {

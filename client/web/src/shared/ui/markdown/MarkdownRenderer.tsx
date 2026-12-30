@@ -99,7 +99,7 @@ const MarkdownSegmentView = memo(
 
 // 与渲染共用语法扩展，避免把公式、代码块里的同形文本或 GFM 脚注当成链接定义。
 function referenceDefinitions(source: string) {
-  if (!source) return ''
+  if (!source.includes(']:')) return ''
   return REFERENCE_PARSER.parse(source).children.flatMap((node) => {
     if (node.type !== 'definition' || !node.position) return []
     return source.slice(node.position.start.offset, node.position.end.offset) + '\n\n'
@@ -126,29 +126,38 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
 }) {
   const text = content ?? ''
   const segments = splitMarkdownSegments(text)
-  // 普通流式尾段不参与定义收集；定义不变时前缀段仍可命中 memo。
-  const markdown = segments.filter((part) => part.type === 'markdown')
-  const prefix = markdown.slice(0, -1).filter((part) => part.content.includes(']:')).map((part) => part.content).join('\n\n')
-  const tail = markdown.length > 1 ? markdown.at(-1)!.content : ''
-  const prefixDefinitions = useMemo(() => referenceDefinitions(prefix), [prefix])
-  const definitions = prefixDefinitions + (tail.includes(']:') ? referenceDefinitions(tail) : '')
+  // 最后一张闭合图之前的段按原下标缓存定义；流式追加时只检查尾段。
+  const last = segments.at(-1)
+  const tail = last?.type === 'markdown' ? last.content : ''
+  const prefix = text.slice(0, text.length - tail.length)
+  const prefixDefinitions = useMemo(() => prefix.includes(']:')
+    ? splitMarkdownSegments(prefix).map((part) => part.type === 'markdown' ? referenceDefinitions(part.content) : '')
+    : [], [prefix])
+  const tailDefinitions = prefix ? referenceDefinitions(tail) : ''
   if (!text.trim()) {
     return null
   }
 
   return (
     <div className={['md-root', tone === 'muted' ? 'md-tone-muted' : '', className].filter(Boolean).join(' ')}>
-      {segments.map((segment) => {
+      {segments.map((segment, index) => {
         if (segment.type === 'viz') {
           return <VizBlock key={segment.key} syntax={segment.syntax} code={segment.content} />
         }
         if (!segment.content.trim()) {
           return null
         }
+        let content = segment.content
+        if (content.includes('[')) {
+          // 保留本段（含引用块）定义的原始顺序。可能还有未闭合代码的尾段只前置，不追加。
+          const before = prefixDefinitions.slice(0, index).join('')
+          const after = segment === last ? '' : prefixDefinitions.slice(index + 1).join('') + tailDefinitions
+          content = before + content + (after ? `\n\n${after}` : '')
+        }
         return (
           <MarkdownSegmentView
             key={segment.key}
-            content={definitions && segment.content.includes('[') ? definitions + segment.content : segment.content}
+            content={content}
             preserveRawText={preserveRawText}
           />
         )
