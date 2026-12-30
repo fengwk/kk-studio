@@ -94,6 +94,7 @@ import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
+import fun.fengwk.kkstudio.harness.spi.work.ProcessResult;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.harness.tool.AgentToolDefinition;
@@ -301,6 +302,66 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
         handles.forEach(EnvironmentCapabilityExecutionHandle::cancel);
         assertTrue(
             terminals.await(15, TimeUnit.SECONDS), "capacity probe processes did not finish");
+      }
+    }
+  }
+
+  @Test
+  void shellJobReclaimsOnSameDaemonBeforeAndAfterRemoteCompletion(@TempDir Path temp)
+      throws Exception {
+    URI studio = URI.create("http://127.0.0.1:" + port);
+    HttpClient http = HttpClient.newHttpClient();
+    var admin = accounts.login("kkstudio", PASSWORD);
+    var environment = createEnvironment(http, studio, admin.token(), "shell-reclaim");
+    Long space = chatSpaces.create(ADMIN_ID, "shell-reclaim").id();
+    Path binary = DaemonBinary.build(DaemonBinary.repositoryRoot(), temp.resolve("kk-cli"));
+    Path workdir = Files.createDirectory(temp.resolve("workspace"));
+    Path cards = temp.resolve("cards");
+    bind(http, studio, admin.token(), environment, binary, cards, workdir);
+    try (var daemon = startDaemon(binary, environment, cards, workdir)) {
+      awaitReady(environment.id());
+      var route = daemonServer.routeGeneration(environment.id()).orElseThrow();
+      Seed seed = seedRunningShell(environment.id().value(), space, workdir.toString());
+      for (String phase : List.of("running", "completed")) {
+        Path started = workdir.resolve(phase + "-starts");
+        Path release = workdir.resolve(phase + "-release");
+        Long job =
+            startShellJob(
+                seed,
+                environment.id(),
+                "printf x >> "
+                    + started.getFileName()
+                    + "; while [ ! -f "
+                    + release.getFileName()
+                    + " ]; do sleep 0.1; done; printf recovered-output",
+                45);
+        awaitMarker(started);
+        assertEquals(
+            1,
+            jdbc.update(
+                "update durable_work set lease_until = statement_timestamp() - interval '1 second' where target_kind = 'JOB' and target_id = ?",
+                job));
+        var replacement = claimShellJob();
+        assertEquals(job, replacement.target().id());
+        if (phase.equals("completed")) {
+          Files.createFile(release);
+          assertEventually(
+              () -> daemonServer.activeInvocationCount(environment.id()) == 0,
+              "old transport did not receive the terminal frame");
+          assertTrue(receipt(job).isEmpty());
+        }
+        assertEquals(ProcessResult.STARTED, shellJobProcessor.process(replacement));
+        if (phase.equals("running")) {
+          Files.createFile(release);
+        }
+        assertTrue(awaitReceipt(job, JobStatus.COMPLETED).report().contains("recovered-output"));
+        assertEventually(
+            () ->
+                store.transaction(tx -> tx.exits().find(job).orElseThrow().state())
+                    == ExecutionExitState.REMOTE_ACKNOWLEDGED,
+            "exit proof was not delivered to the new claim");
+        assertEquals("x", Files.readString(started));
+        assertEquals(route, daemonServer.routeGeneration(environment.id()).orElseThrow());
       }
     }
   }

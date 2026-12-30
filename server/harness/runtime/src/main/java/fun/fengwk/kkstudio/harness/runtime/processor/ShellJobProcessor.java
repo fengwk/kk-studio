@@ -16,8 +16,8 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityB
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityCall;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityCancelledException;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityCatalog;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityClaimListener;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionHandle;
-import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionListener;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionRequest;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityIds;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityResult;
@@ -45,6 +45,7 @@ import fun.fengwk.kkstudio.harness.tool.codec.ToolResultJsonCodec;
 
 import java.time.Duration;
 import java.util.Objects;
+import java.util.UUID;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -360,7 +361,7 @@ public final class ShellJobProcessor implements AutoCloseable {
   }
 
   private final class Execution
-      implements ClaimAdmissionGuard.GuardedExecution, EnvironmentCapabilityExecutionListener {
+      implements ClaimAdmissionGuard.GuardedExecution, EnvironmentCapabilityClaimListener {
     private final ClaimedWork claim;
     private final WorkHeartbeat heartbeat;
     private final ReentrantLock stateLock = new ReentrantLock();
@@ -391,6 +392,16 @@ public final class ShellJobProcessor implements AutoCloseable {
     @Override
     public ClaimedWork claim() {
       return claim;
+    }
+
+    @Override
+    public UUID claimToken() {
+      return claim.leaseToken();
+    }
+
+    @Override
+    public boolean claimReleased() {
+      return isAbandoned();
     }
 
     boolean isAbandoned() {
@@ -801,6 +812,17 @@ public final class ShellJobProcessor implements AutoCloseable {
             }
             return ProcessResult.LOST_OWNERSHIP;
           });
+    }
+
+    @Override
+    public boolean readyToConfirmExit() {
+      // The daemon may erase its replay record on ACK. The result must already be durable.
+      return store.transaction(
+          tx ->
+              tx.shellJobs()
+                  .find(claim.target().id())
+                  .filter(job -> !job.status().terminal())
+                  .isEmpty());
     }
 
     @Override

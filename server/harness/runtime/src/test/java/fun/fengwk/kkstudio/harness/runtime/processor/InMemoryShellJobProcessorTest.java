@@ -10,6 +10,7 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.job.ShellJobStatus;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityClaimListener;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilitySendUncertainException;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityUnavailableException;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
@@ -49,10 +50,10 @@ class InMemoryShellJobProcessorTest extends ShellJobProcessorTest {
   }
 
   @Test
-  void expiredClaimDropsStaleResultButRecordsExit() {
+  void expiredClaimCannotAcknowledgeExitWithoutDurableResult() {
     var original = claim();
     assertEquals(ProcessResult.STARTED, processor.process(original));
-    var oldListener = remote.listener;
+    var oldListener = assertInstanceOf(EnvironmentCapabilityClaimListener.class, remote.listener);
     var handle = remote.handle;
     var leaseUntil =
         store.transaction(tx -> tx.work().find(original.target()).orElseThrow().leaseUntil());
@@ -64,14 +65,15 @@ class InMemoryShellJobProcessorTest extends ShellJobProcessorTest {
     assertNotEquals(original.leaseToken(), replacement.leaseToken());
 
     remote.result(0, "EXITED");
-    oldListener.onExitConfirmed();
 
+    assertTrue(oldListener.claimReleased());
+    assertFalse(oldListener.readyToConfirmExit());
     assertFalse(handle.cancelled);
     assertFalse(handle.terminated);
     assertEquals(ShellJobStatus.RUNNING, job().status());
     assertNull(job().deliveryCommandSequence());
     assertEquals(
-        ExecutionExitState.REMOTE_ACKNOWLEDGED,
+        ExecutionExitState.UNCONFIRMED,
         store.transaction(tx -> tx.exits().find(jobId).orElseThrow().state()));
   }
 
