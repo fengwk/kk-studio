@@ -78,22 +78,26 @@ describe('system settings draft codec', () => {
 
     draft.mux.daemonUdpPort = '0'
     expect(assembleSettingsUpdate(draft, dto.version).mux.daemonUdpPort).toBe(0)
-    draft.mux.daemonUdpPort = '65536'
-    expect(() => assembleSettingsUpdate(draft, dto.version)).toThrowError(
-      expect.objectContaining({ reason: 'muxUdpPortOutOfRange' }),
-    )
+    draft.mux.daemonUdpPort = '65535'
+    expect(assembleSettingsUpdate(draft, dto.version).mux.daemonUdpPort).toBe(65535)
+    for (const port of ['65536', '2147483648', '9007199254740993']) {
+      draft.mux.daemonUdpPort = port
+      expect(() => assembleSettingsUpdate(draft, dto.version)).toThrowError(
+        expect.objectContaining({ reason: 'muxUdpPortOutOfRange' }),
+      )
+    }
   })
 
   it('assembles a complete update with expectedVersion and correct wire types', () => {
     const draft = settingsSectionsToDraft(makeSettingsDto())
     draft.tool.modelGatewayBusyRetryMillis = '6000'
-    draft.aiRuntime.retryMaxRetries = '5'
+    draft.aiRuntime.retryMaxRetries = '002147483647'
     draft.aiRuntime.subagentMaxTotalConcurrency = '12'
     const update = assembleSettingsUpdate(draft, '0')
 
     expect(update.expectedVersion).toBe('0')
     expect(update.tool.modelGatewayBusyRetryMillis).toBe('6000')
-    expect(update.aiRuntime.retryMaxRetries).toBe(5)
+    expect(update.aiRuntime.retryMaxRetries).toBe(2147483647)
     expect(update.aiRuntime.subagentMaxTotalConcurrency).toBe(12)
     expect(update.aiRuntime.retryMaxDelayMillis).toBe('60000')
     expect(update.tool.maxOutputMib).toBe(16)

@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 import { makeSettingsDto, makeSettingsSchema } from '@/test-support/settings-test-fixtures'
 import {
@@ -8,10 +8,7 @@ import {
   settingsSectionsToDraft,
 } from '@/features/settings/system-settings-draft'
 import { validateSystemSettingsSchema } from '@/features/settings/system-settings-schema-validation'
-
-function backendSource(path: string): string {
-  return readFileSync(resolve(process.cwd(), '..', '..', 'server', path), 'utf8')
-}
+import paths from './system-settings-paths.test.json'
 
 describe('settings backend field contract', () => {
   // 对照后端字段事实，确保前端 DTO、草稿和 mock 与后端定义严格一致。
@@ -19,41 +16,31 @@ describe('settings backend field contract', () => {
     const dto = makeSettingsDto()
     const draft = settingsSectionsToDraft(dto)
     const update = assembleSettingsUpdate(draft, dto.version)
-    for (const [section, type] of [
-      ['tool', 'Tool'],
-      ['aiRuntime', 'AiRuntime'],
-      ['environment', 'Environment'],
-      ['backendNetwork', 'BackendNetwork'],
-      ['mux', 'Mux'],
-      ['storageMedia', 'StorageMedia'],
-      ['advanced', 'Advanced'],
-    ] as const) {
-      const source = backendSource(
-        `platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/settings/dto/SystemSettings${type}DTO.java`,
-      )
-      // 顶层字段声明以两个空格缩进；嵌套 SystemSettingsToolPermissionRuleDTO 等内部类型不属于 section 字段。
-      const fields = [...source.matchAll(/^ {2}private [^\n;]+ (\w+);$/gm)]
-        .map((match) => match[1])
-        .sort()
-      expect(fields.length).toBeGreaterThan(0)
-      expect(Object.keys(dto[section]).sort(), section).toEqual(fields)
-      expect(Object.keys(update[section]).sort(), section).toEqual(fields)
+    // 生成契约由后端 wire 门禁校验。分别解析读、写类型，不假设二者共用 section DTO。
+    const file = resolve('src/shared/api/generated/contracts.ts')
+    const program = ts.createProgram([file], { noLib: true, noResolve: true })
+    const checker = program.getTypeChecker()
+    const source = program.getSourceFile(file)!
+    const symbols = checker.getExportsOfModule(checker.getSymbolAtLocation(source)!)
+    function fields(type: string, metadata: string[]) {
+      const dtoType = checker.getDeclaredTypeOfSymbol(symbols.find(symbol => symbol.name === type)!)
+      return Object.fromEntries(dtoType.getProperties().filter(section => !metadata.includes(section.name)).map(section => [
+        section.name, checker.getTypeOfSymbolAtLocation(section, source).getProperties().map(field => field.name).sort(),
+      ]))
+    }
+    const read = fields('SystemSettingsDTO', ['version', 'createdAt', 'updatedAt'])
+    const write = fields('SystemSettingsUpdateDTO', ['expectedVersion'])
+    expect(Object.keys(draft).sort()).toEqual(Object.keys(read).sort())
+    expect(write).toEqual(read)
+    expect(Object.entries(read).flatMap(([section, fields]) => fields.map(field => `${section}.${field}`)).sort()).toEqual(paths)
+    for (const section of Object.keys(draft) as (keyof typeof draft)[]) {
+      expect(Object.keys(dto[section]).sort(), section).toEqual(read[section])
+      expect(Object.keys(update[section]).sort(), section).toEqual(write[section])
     }
   })
 
   // 服务端 schema 路径必须与前端 mock 和运行时草稿分别一致，不能只让 mock 自洽。
   it('matches the server schema field paths without weakening validation', () => {
-    const settingsPackage = 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/settings'
-    const provider = backendSource(`${settingsPackage}/SystemSettingsSchemaProvider.java`)
-    // 只读取组合根实际注册的 section，避免扫描到未接线的定义后让测试假通过。
-    const definitions = [...provider.matchAll(/\b(\w+SettingsSchema)\.definition\(/g)]
-    expect(definitions).toHaveLength(7)
-    const source = definitions
-      .map((match) => backendSource(`${settingsPackage}/${match[1]}.java`))
-      .join('\n')
-    const paths = [...source.matchAll(/\bfield\(\s*"([^"]+)"/g)]
-      .map((match) => match[1])
-      .sort()
     const schema = makeSettingsSchema()
     const draft = settingsSectionsToDraft(makeSettingsDto())
     const fixturePaths = schema.sections.flatMap((section) =>

@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { ArrowDown, ArrowUp, Plus, X } from 'lucide-react'
-import { buildPermissionToolCandidates } from '@/features/catalog/agent-capability-candidates'
+import { buildToolCandidates } from '@/features/catalog/agent-capability-candidates'
 import {
   addRule,
   addTool,
@@ -42,7 +42,7 @@ export function PermissionEditor({
   const tools = useQuery(toolsQuery)
   const toolOptions = [
     { value: '*', label: t('settings.permission.allTools') },
-    ...buildPermissionToolCandidates(tools.data ?? [])
+    ...buildToolCandidates(tools.data ?? [])
       .filter((tool) => tool.value !== '*')
       .map((tool) => ({ value: tool.value, label: tool.name })),
   ]

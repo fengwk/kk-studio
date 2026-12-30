@@ -242,7 +242,7 @@ export function findPricingTtlRowIssues(rows: PricingTtlRow[]): Record<string, P
 
 const RANGE_RATE_FIELDS = ['input', 'output', 'cacheRead', 'cacheWrite'] as const
 
-type RangeBoundsIssue = 'missingBounds' | 'nonIntegerBounds' | 'invalidBounds'
+type RangeBoundsIssue = 'missingBounds' | 'nonIntegerBounds' | 'boundsTooLarge' | 'invalidBounds'
 
 interface RangeBounds {
   /** Omitted bounds stay undefined because the wire omits them, while an explicit 0 is a real lower bound. */
@@ -261,7 +261,7 @@ function isValidTokenBound(value: number): boolean {
  * Input-token bounds follow ModelPricingValidator, and issues are returned rather than thrown so that
  * live row feedback and saving read one parser instead of keeping two drifting copies of the rules.
  */
-function parseRangeBounds(range: InputRangeDraft): { bounds: RangeBounds } | { issue: RangeBoundsIssue } {
+export function parseRangeBounds(range: InputRangeDraft): { bounds: RangeBounds } | { issue: RangeBoundsIssue } {
   const min = range.minInputTokens.trim()
   const max = range.maxInputTokensExclusive.trim()
   if (!min && !max) return { issue: 'missingBounds' }
@@ -271,8 +271,10 @@ function parseRangeBounds(range: InputRangeDraft): { bounds: RangeBounds } | { i
   const minInputTokens = min ? Number(min) : undefined
   const maxInputTokensExclusive = max ? Number(max) : undefined
   if ((minInputTokens !== undefined && !isValidTokenBound(minInputTokens))
-    || (maxInputTokensExclusive !== undefined && !isValidTokenBound(maxInputTokensExclusive))
-    || (maxInputTokensExclusive !== undefined && (minInputTokens ?? 0) >= maxInputTokensExclusive)) {
+    || (maxInputTokensExclusive !== undefined && !isValidTokenBound(maxInputTokensExclusive))) {
+    return { issue: 'boundsTooLarge' }
+  }
+  if (maxInputTokensExclusive !== undefined && (minInputTokens ?? 0) >= maxInputTokensExclusive) {
     return { issue: 'invalidBounds' }
   }
   return { bounds: { minInputTokens, maxInputTokensExclusive } }

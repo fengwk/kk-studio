@@ -43,7 +43,7 @@ function modelWithProvider(): ModelDTO {
 }
 
 describe('AiConsolePanels', () => {
-  it('renders agent/model/provider cards and action hooks', async () => {
+  it('renders resource cards and routes edit and delete clicks to the target resource', async () => {
     const user = userEvent.setup()
     const onCreate = vi.fn()
     const onEdit = vi.fn()
@@ -108,7 +108,16 @@ describe('AiConsolePanels', () => {
     // Model 卡片使用全局唯一逻辑名。
     expect(screen.getAllByText('MiniMax').length).toBeGreaterThan(0)
     expect(screen.getByText('上下文 128000 · 输出 8192')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: '编辑 assistant' }))
-    expect(onEdit).toHaveBeenCalled()
+    const targets = [{ id: '2', name: 'assistant' }, model, { id: '3', name: 'minimax' }]
+    for (const target of targets) {
+      onEdit.mockClear()
+      onDelete.mockClear()
+      await user.click(screen.getByRole('button', { name: `编辑 ${target.name}` }))
+      expect(onEdit.mock.calls).toEqual([[expect.objectContaining(target)]])
+      expect(onDelete).not.toHaveBeenCalled()
+      await user.click(screen.getByRole('button', { name: `删除 ${target.name}` }))
+      expect(onDelete.mock.calls).toEqual([[expect.objectContaining(target)]])
+      expect(onEdit).toHaveBeenCalledTimes(1)
+    }
   })
 })

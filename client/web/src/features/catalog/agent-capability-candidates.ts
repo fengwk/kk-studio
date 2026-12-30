@@ -33,27 +33,6 @@ export function buildToolCandidates(tools: ToolCatalogEntryDTO[]): CapabilityOpt
   return options
 }
 
-/** 构建供 permission 使用的模型可见 tool 候选。 */
-export function buildPermissionToolCandidates(
-  tools: ToolCatalogEntryDTO[],
-): CapabilityOption[] {
-  const options: CapabilityOption[] = []
-  const seen = new Set<string>()
-  for (const tool of tools) {
-    const name = tool.name?.trim()
-    if (!name || seen.has(name)) {
-      continue
-    }
-    seen.add(name)
-    options.push({
-      value: name,
-      name,
-      description: tool.description?.trim() || null,
-    })
-  }
-  return options
-}
-
 /**
  * 构建当前全局 Agent catalog 的 subagent 候选。
  *

@@ -5,6 +5,7 @@ import { ModelPricingPlanEditor } from '@/features/catalog/ModelPricingPlanEdito
 import {
   createPricingDraftKey,
   emptyModelPricingDraft,
+  normalizePricingDraft,
   type PricingChangeDraft,
   type ModelPricingDraft,
   type PricingDefinitionDraft,
@@ -85,8 +86,15 @@ function Harness({ initial = emptyModelPricingDraft() }: { initial?: ModelPricin
   return <><output data-testid="draft">{JSON.stringify(value)}</output><ModelPricingPlanEditor value={value} onChange={setValue} /></>
 }
 
-beforeEach(() => setLocale('en-US'))
-afterEach(() => vi.unstubAllGlobals())
+beforeEach(() => {
+  setLocale('en-US')
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-12-10T12:00:00Z'))
+})
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
 
 // Choose the exact calendar day regardless of the month in which the suite runs.
 function chooseDate(trigger: HTMLElement, value: string) {
@@ -242,6 +250,28 @@ describe('ModelPricingPlanEditor', () => {
     expect(screen.getByText('Enter a rate, or 0 for a zero rate.')).toBeInTheDocument()
     expect(readDraft().definition.base.cacheWriteByTtl.map(({ seconds, rate }) => [seconds, rate]))
       .toEqual([['300', '0.25'], ['600', '']])
+  })
+
+  it.each([
+    { spare: 0, end: '01:00', expected: [[5, '22:00', '01:00']] },
+    { spare: 0, end: '00:00', expected: [[5, '22:00', '24:00']] },
+    { spare: 1, end: '01:00', expected: [[5, '22:00', '24:00'], [6, '00:00', '01:00']] },
+  ])('respects mixed rule capacity with $spare slots and end $end', ({ spare, end, expected }) => {
+    const initial = pricedDraft()
+    initial.definition.serviceTiers = Array.from({ length: inputLimits.pricingRules - spare - 1 }, (_, i) => ({
+      draftKey: `tier${i}`, serviceTier: `tier-${i}`, factors: factors(),
+    }))
+    initial.definition.timePeriods = [{
+      draftKey: 'night', weekdays: [5], start: '22:00', end, timezone: 'UTC', factors: factors(),
+    }]
+    render(<Harness initial={initial} />)
+    const split = screen.getByText('Confirm split')
+    fireEvent.click(split)
+    if (!spare && end !== '00:00') {
+      expect(split).toBeDisabled()
+      expect(readDraft()).toEqual(initial)
+    }
+    expect(readDraft().definition.timePeriods.map(({ weekdays, start, end }) => [weekdays[0], start, end])).toEqual(expected)
   })
 
   it('offers an explicit cross-midnight split instead of silently rewriting the interval', () => {
@@ -422,6 +452,41 @@ describe('ModelPricingPlanEditor', () => {
     fireEvent.change(screen.getAllByLabelText('Input')[1]!, { target: { value: '0' } })
     expect(screen.queryByText('Set at least one price in this token range.')).not.toBeInTheDocument()
     expect(readDraft().definition.inputTokenRanges[0]!.rates).toEqual({ input: '0' })
+  })
+
+  it.each([
+    ['', '', 'Enter a start or end token count.'],
+    ['01', '10', 'Use whole numbers without leading zeros. The end must be positive.'],
+    ['1', '2147483648', 'Token counts cannot exceed 2147483647.'],
+    ['200', '100', 'Start (inclusive) < End (exclusive)'],
+  ])('reveals invalid bounds %s to %s in another plan on submit without saving', (min, max, message) => {
+    const bad = change('future', utcDate(5), '2')
+    bad.definition.inputTokenRanges = [{
+      draftKey: 'range', minInputTokens: min, maxInputTokensExclusive: max, rates: { input: '3' },
+      cacheWriteTtlMode: 'inherit', cacheWriteByTtl: [],
+    }]
+    const save = vi.fn()
+    const invalid = vi.fn()
+    function PricingForm() {
+      const [draft, setDraft] = useState(pricedDraft([bad]))
+      return <form onSubmit={(event) => {
+        event.preventDefault()
+        try {
+          save(normalizePricingDraft(draft))
+        } catch (error) {
+          invalid(error)
+        }
+      }}>
+        <ModelPricingPlanEditor value={draft} onChange={setDraft} />
+      </form>
+    }
+    const { container } = render(<PricingForm />)
+    expect(screen.getByLabelText('Input')).toHaveValue('1')
+    fireEvent.submit(container.querySelector('form')!)
+    expect(invalid).toHaveBeenCalledWith(expect.objectContaining({ field: 'pricing' }))
+    expect(save).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Price plan' })).toHaveAttribute('data-value', 'future')
+    expect(screen.getByRole('alert')).toHaveTextContent(message)
   })
 
   it('reveals the plan holding an empty-override range before the form reports its error', () => {

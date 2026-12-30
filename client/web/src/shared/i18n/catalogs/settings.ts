@@ -680,8 +680,8 @@ export const settingsCatalog = {
     'zh-CN': '规则模式不能为空。',
   },
   'settings.error.numericFieldRequired': {
-    'en-US': 'A required numeric field is empty; fill it in before saving.',
-    'zh-CN': '存在为空的必需数值字段，请填写后再保存。',
+    'en-US': 'A required numeric field is empty or invalid. Integer fields must not exceed 2147483647.',
+    'zh-CN': '存在为空的必需数值字段或无效数值，请检查普通整数字段是否超过 2147483647。',
   },
   'settings.error.httpStatusNotInteger': {
     'en-US': 'HTTP status codes must be integers without decimals or empty entries.',

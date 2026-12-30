@@ -74,7 +74,7 @@ const tool: ToolCatalogEntryDTO = {
 function Harness({ initial = emptyAgentDraft(model()), environments = [environment], mode = 'create', skillDirectory, onDraft }: { initial?: AgentDraft; skillDirectory?: CapabilityDirectory; onDraft?: (draft: AgentDraft) => void; environments?: EnvironmentDTO[]; mode?: 'create' | 'edit' }) {
   const [draft, setDraft] = useState(initial)
   const [queryClient] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }))
-  return <QueryClientProvider client={queryClient}><AgentForm draft={draft} mode={mode} models={[model()]} agents={[agent]} environments={environments} toolCatalog={[tool]}
+  return <QueryClientProvider client={queryClient}><AgentForm draft={draft} mode={mode} parentId={mode === 'edit' ? agentId : undefined} models={[model()]} agents={[agent]} environments={environments} toolCatalog={[tool]}
     skillRepositories={[testSkillRepository()]} capabilityDirectories={{ skills: skillDirectory }}
     onChange={next => { setDraft(next); onDraft?.(next) }} /></QueryClientProvider>
 }
@@ -380,6 +380,21 @@ describe('AgentForm flat catalog contract', () => {
     expect(screen.queryByLabelText('原生 Agent')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('启动参数')).not.toBeInTheDocument()
     expect(screen.getByText('review')).toBeInTheDocument()
+  })
+
+  it.each(['create', 'edit'] as const)('checks self selection and missing model identity in %s', (mode) => {
+    render(<Harness mode={mode} initial={{ ...emptyAgentDraft(model()), defaultModelId: '99' }} />)
+    const selector = screen.getByLabelText('默认模型')
+    expect(selector).toHaveAttribute('data-value', '99')
+    const parent = screen.getByRole('checkbox', { name: /helper/ })
+    if (mode === 'edit') {
+      expect(parent).toBeDisabled()
+      expect(parent).toHaveAccessibleDescription(/不能选择自己/)
+      expect(selector).toHaveAccessibleDescription(/不可用；保存其他字段时仍保留原始身份/)
+    } else {
+      expect(parent).toBeEnabled()
+      expect(screen.queryByText(/不可用；保存其他字段时仍保留原始身份/)).not.toBeInTheDocument()
+    }
   })
 
   it.each(['create', 'edit'] as const)('requires a stable default Model and edits the override in %s', async (mode) => {

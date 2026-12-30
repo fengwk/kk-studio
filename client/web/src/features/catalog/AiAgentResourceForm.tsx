@@ -101,7 +101,7 @@ export function AgentForm({
     tools: toolCandidates,
     selectedTools: visibleSelectedTools,
     subagents: subagentCandidates,
-  } = agentCapabilityCandidates({ draft, mode, toolCatalog, agents, parentId })
+  } = agentCapabilityCandidates({ draft, toolCatalog, agents, parentId })
   const environmentDirectory = capabilityDirectories?.environments
   const environmentStatus = environmentDirectory?.status ?? 'ready'
   const selectedEnvironment = environments.find((environment) => environment.id === draft.environmentId)
