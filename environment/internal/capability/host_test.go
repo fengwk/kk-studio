@@ -6,6 +6,7 @@ import (
 	"net"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/fengwk/kk-studio/environment/internal/mux"
@@ -289,7 +290,7 @@ func TestHostSendConnectionFailureAndWriteTimeoutTerminateStream(t *testing.T) {
 		}
 	}
 
-	setup := func(t *testing.T, ctx context.Context, writeTimeout time.Duration) (*Host, *mux.Stream, context.CancelFunc) {
+	startBlockedSend := func(t *testing.T, ctx context.Context, writeTimeout time.Duration) (<-chan error, *mux.Stream, context.CancelFunc) {
 		t.Helper()
 		studioSession, daemonSession := capabilityTestSessions(t, ctx)
 		studio, err := studioSession.OpenStream(ctx, "capabilities", nil, 0)
@@ -304,7 +305,6 @@ func TestHostSendConnectionFailureAndWriteTimeoutTerminateStream(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		host.writeTimeout = writeTimeout
 		routeCtx, cancelRoute := context.WithCancel(ctx)
 		go host.Route(routeCtx, daemon, capabilityTestEnvironmentID, nil, nil, nil)
 		readCapabilityHandshake(t, ctx, studio, &protocol.CapabilityHandshake{})
@@ -324,42 +324,57 @@ func TestHostSendConnectionFailureAndWriteTimeoutTerminateStream(t *testing.T) {
 				t.Fatalf("prefill %d: %v", i, err)
 			}
 		}
-		return host, daemon, cancelRoute
+		// Only the final frame should hit the short deadline, after exhausting the receive window.
+		host.WaitWriters()
+		host.writeTimeout = writeTimeout
+		done := make(chan error, 1)
+		go func() { done <- host.Send(ctx, makeEnvelope("blocked")) }()
+		synctest.Wait()
+		select {
+		case err := <-done:
+			t.Fatalf("Send returned before timeout or cancellation: %v", err)
+		default:
+		}
+		return done, daemon, cancelRoute
 	}
 
 	t.Run("connection-level write timeout resets wedged stream", func(t *testing.T) {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		host, daemon, cancelRoute := setup(t, ctx, 120*time.Millisecond)
-		defer cancelRoute()
-		if err := host.Send(ctx, makeEnvelope("wedged")); !errors.Is(err, context.DeadlineExceeded) {
-			t.Fatalf("wedged Send error = %v; want DeadlineExceeded", err)
-		}
-		if daemon.Context().Err() == nil {
-			t.Fatal("wedged capabilities stream was not reset after connection write timeout")
-		}
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			const timeout = 120 * time.Millisecond
+			done, daemon, cancelRoute := startBlockedSend(t, ctx, timeout)
+			defer cancelRoute()
+			start := time.Now()
+			if err := <-done; !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("wedged Send error = %v; want DeadlineExceeded", err)
+			}
+			if elapsed := time.Since(start); elapsed != timeout {
+				t.Fatalf("Send blocked for %v; want %v", elapsed, timeout)
+			}
+			if daemon.Context().Err() == nil {
+				t.Fatal("wedged capabilities stream was not reset after connection write timeout")
+			}
+		})
 	})
 
 	t.Run("route context cancel terminates blocked write", func(t *testing.T) {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		host, daemon, cancelRoute := setup(t, ctx, 0)
-		done := make(chan error, 1)
-		go func() {
-			done <- host.Send(ctx, makeEnvelope("blocked"))
-		}()
-		time.Sleep(40 * time.Millisecond)
-		cancelRoute()
-		select {
-		case err := <-done:
-			if err == nil {
-				t.Fatal("blocked Send unexpectedly succeeded after route cancel")
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			done, daemon, cancelRoute := startBlockedSend(t, ctx, 0)
+			cancelRoute()
+			select {
+			case err := <-done:
+				if !errors.Is(err, context.Canceled) {
+					t.Fatalf("blocked Send error = %v; want Canceled", err)
+				}
+			case <-ctx.Done():
+				t.Fatal("blocked Send did not unblock after route cancel")
 			}
-		case <-ctx.Done():
-			t.Fatal("blocked Send did not unblock after route cancel")
-		}
-		if daemon.Context().Err() == nil {
-			t.Fatal("capabilities stream was not reset after route cancel")
-		}
+			if daemon.Context().Err() == nil {
+				t.Fatal("capabilities stream was not reset after route cancel")
+			}
+		})
 	})
 }
