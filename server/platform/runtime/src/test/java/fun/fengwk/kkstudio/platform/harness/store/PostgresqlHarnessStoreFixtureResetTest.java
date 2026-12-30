@@ -35,7 +35,7 @@ class PostgresqlHarnessStoreFixtureResetTest {
     jdbc.update(
         "insert into environment (id, owner_user_id, name, description, registration_token_hash, config)"
             + " values (?, ?, ?, null, ?, '{"
-            + "\"bashExecutable\":null,\"lsp\":null,\"proxyUrl\":null}'::jsonb)",
+            + "\"bashExecutable\":null,\"proxyUrl\":null}'::jsonb)",
         UUID.randomUUID(),
         ownerId,
         PROBE_NAME,

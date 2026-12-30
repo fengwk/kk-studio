@@ -801,7 +801,7 @@ class EnvironmentServiceTest {
     env.setId(ENV_ID);
     env.setName("secret-env");
     String fullJson =
-        "{\"bashExecutable\":null,\"lsp\":null,\"proxyUrl\":null,\"mcpServers\":{"
+        "{\"bashExecutable\":null,\"proxyUrl\":null,\"mcpServers\":{"
             + "\"search\":{\"enabled\":true,\"description\":null,\"timeoutSeconds\":null,"
             + "\"cwd\":null,\"includeTools\":[],\"excludeTools\":[],\"type\":\"stdio\","
             + "\"command\":\"mcp\",\"args\":null,\"url\":null,"

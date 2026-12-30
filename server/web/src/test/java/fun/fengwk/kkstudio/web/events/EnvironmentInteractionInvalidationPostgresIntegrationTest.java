@@ -52,7 +52,7 @@ class EnvironmentInteractionInvalidationPostgresIntegrationTest extends WebPostg
       jdbc.update(
           "insert into environment (id, owner_user_id, name, registration_token_hash, config) values (?, ?, ?,"
               + " encode(sha256(convert_to(?, 'UTF8')), 'hex'),"
-              + " '{\"bashExecutable\":null,\"lsp\":null,\"proxyUrl\":null}'::jsonb)",
+              + " '{\"bashExecutable\":null,\"proxyUrl\":null}'::jsonb)",
           environmentId,
           ownerId,
           "notification-routing",

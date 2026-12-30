@@ -456,15 +456,6 @@ export const environmentCatalog = {
   'ai.environment.server.enabled': { 'en-US': 'Enabled', 'zh-CN': '启用' },
   'ai.environment.server.enableNamed': { 'en-US': 'Enable {{name}}', 'zh-CN': '启用 {{name}}' },
   'ai.environment.server.unnamed': { 'en-US': 'New server', 'zh-CN': '新服务器' },
-  'ai.environment.lsp.add': { 'en-US': 'Add LSP server', 'zh-CN': '添加 LSP 服务器' },
-  'ai.environment.lsp.extensions': { 'en-US': 'File extensions', 'zh-CN': '文件后缀' },
-  'ai.environment.lsp.rootMarkers': { 'en-US': 'Root markers', 'zh-CN': '项目根标记' },
-  'ai.environment.lsp.rootHelp': { 'en-US': 'The outermost folder containing one of these files becomes the project root.', 'zh-CN': '取包含这些文件的最外层目录作为项目根目录。' },
-  'ai.environment.lsp.firstMatchMarkers': { 'en-US': 'Fallback markers', 'zh-CN': '就近根标记' },
-  'ai.environment.lsp.fallbackHelp': { 'en-US': 'Without a root marker, the nearest folder containing one of these files is used.', 'zh-CN': '没有项目根标记时，取包含这些文件的最近目录。' },
-  'ai.environment.lsp.envValue': { 'en-US': 'Value', 'zh-CN': '值' },
-  'ai.environment.lsp.invalidEnv': { 'en-US': 'Check the environment variable names and values. Names must be unique.', 'zh-CN': '请检查环境变量的名称和值，名称不能重复。' },
-  'ai.environment.lsp.invalidExtension': { 'en-US': 'Enter a valid file extension, such as .java.', 'zh-CN': '请输入有效的文件后缀，例如 .java。' },
   'ai.environment.mcp.description': { 'en-US': 'Description', 'zh-CN': '说明' },
   'ai.environment.mcp.descriptionPlaceholder': { 'en-US': 'e.g. Search and read GitHub repositories', 'zh-CN': '例如：搜索和读取 GitHub 仓库' },
   'ai.environment.mcp.cwd': { 'en-US': 'Working directory', 'zh-CN': '工作目录' },
@@ -559,10 +550,6 @@ export const environmentCatalog = {
     'en-US': 'Leave empty to use bash from the host PATH.',
     'zh-CN': '留空则使用宿主 PATH 中的 bash。',
   },
-  'ai.environment.form.lsp': {
-    'en-US': 'LSP servers',
-    'zh-CN': 'LSP 服务器',
-  },
   'ai.environment.form.proxyUrl': {
     'en-US': 'Daemon proxy',
     'zh-CN': 'Daemon 代理',
@@ -598,10 +585,6 @@ export const environmentCatalog = {
   'ai.environment.form.invalidProxy': {
     'en-US': 'Daemon proxy is invalid: use http://host:port without credentials, path, query or fragment (up to 2048 characters).',
     'zh-CN': 'Daemon 代理无效：请使用不超过 2048 字符、不含凭据、路径、查询参数或片段的 http://host:port。',
-  },
-  'ai.environment.form.invalidLsp': {
-    'en-US': 'LSP servers are invalid: each server needs a valid ID, command and at least one dotted file extension; markers are optional.',
-    'zh-CN': 'LSP 服务器配置无效：每个服务器需有合法 ID、命令和至少一个带点的文件后缀；标记可选。',
   },
   'ai.environment.form.invalidConfig': {
     'en-US': 'The Daemon configuration is invalid.',

@@ -141,7 +141,7 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
         "insert into environment (id, owner_user_id, name, description, registration_token_hash, config, version)"
             + " values (?, ?, 'dev-env', null, encode(sha256(convert_to(?, 'UTF8')), 'hex'),"
             + " '{\"bashExecutable\":null,"
-            + "\"lsp\":null,\"proxyUrl\":null}'::jsonb, 0)",
+            + "\"proxyUrl\":null}'::jsonb, 0)",
         DEV.value(),
         OWNER_ID,
         REGISTRATION_TOKEN);

@@ -7,16 +7,7 @@ import {
 } from '@/features/environment/environment-config-codec'
 import type { DaemonConfigDTO } from '@/shared/api/generated/contracts'
 
-type LspServer = NonNullable<DaemonConfigDTO['lsp']>['servers'][string]
 type McpServer = NonNullable<DaemonConfigDTO['mcpServers']>[string]
-
-const lspServer = (server: Pick<LspServer, 'command' | 'extensions'> & Partial<LspServer>): LspServer => ({
-  enabled: true,
-  rootMarkers: [],
-  firstMatchMarkers: [],
-  env: {},
-  ...server,
-})
 
 const mcpServer = (server: Pick<McpServer, 'type'> & Partial<McpServer>): McpServer => ({
   enabled: true,
@@ -30,16 +21,6 @@ const mcpServer = (server: Pick<McpServer, 'type'> & Partial<McpServer>): McpSer
 
 const config = (): DaemonConfigDTO => ({
   bashExecutable: "/bin/汉字 '$`",
-  lsp: {
-    servers: {
-      'server-1': lspServer({
-        command: ['~/server', "quote' \"$`"],
-        extensions: [' .java'],
-        rootMarkers: ['pom.xml'],
-        firstMatchMarkers: ['.git'],
-      }),
-    },
-  },
   proxyUrl: null,
   builtinAgentsMdPaths: ['~/.agents/AGENTS.md'],
 })
@@ -88,37 +69,15 @@ describe('validateDaemonConfig', () => {
     expect(() => validateDaemonConfig({ builtinAgentsMdPaths: ['~/.agents/AGENTS.md'], localAgent: { maxConcurrentSessions } }))
       .toThrow(/daemonConfig\.localAgent/)
   })
-  it('normalizes proxy, extension case and marker whitespace like the Java codec', () => {
+  it('normalizes proxy like the Java codec', () => {
     expect(
       validateDaemonConfig({
         bashExecutable: ' bash ',
-        lsp: {
-          servers: {
-            Jdtls: lspServer({
-              command: [' jdtls '],
-              extensions: [' .JAVA '],
-              rootMarkers: [' pom.xml '],
-              firstMatchMarkers: ['.git'],
-            }),
-          },
-        },
         proxyUrl: 'http://127.0.0.1:7890/',
         builtinAgentsMdPaths: ['~/.agents/AGENTS.md'],
       }),
     ).toEqual({
       bashExecutable: ' bash ',
-      lsp: {
-        servers: {
-          Jdtls: {
-            command: [' jdtls '],
-            extensions: ['.java'],
-            rootMarkers: ['pom.xml'],
-            firstMatchMarkers: ['.git'],
-            enabled: true,
-            env: {},
-          },
-        },
-      },
       proxyUrl: 'http://127.0.0.1:7890',
       builtinAgentsMdPaths: ['~/.agents/AGENTS.md'],
     })
@@ -128,7 +87,6 @@ describe('validateDaemonConfig', () => {
     const canonical = validateDaemonConfig({ proxyUrl: 'http://Proxy.Example:80', builtinAgentsMdPaths: ['~/.agents/AGENTS.md'] })
     expect(canonical).toEqual({
       bashExecutable: null,
-      lsp: null,
       proxyUrl: 'http://Proxy.Example:80',
       builtinAgentsMdPaths: ['~/.agents/AGENTS.md'],
     })
@@ -140,7 +98,6 @@ describe('validateDaemonConfig', () => {
       validateDaemonConfig({ proxyUrl: '', builtinAgentsMdPaths: ['~/.agents/AGENTS.md'] }),
     ).toEqual({
       bashExecutable: null,
-      lsp: null,
       proxyUrl: null,
       builtinAgentsMdPaths: ['~/.agents/AGENTS.md'],
     })
@@ -225,140 +182,6 @@ describe('validateDaemonConfig', () => {
       expect(() => validateDaemonConfig(value as DaemonConfigDTO)).toThrow(
         /^Invalid /,
       )
-    }
-  })
-
-  it.each([
-    null,
-    [],
-    {},
-    { command: [] },
-    { command: [''] },
-    { command: [1] },
-    { command: ['x'], extensions: 'bad' },
-    { command: ['x'], extensions: ['.'] },
-    { command: ['x'], extensions: ['java'] },
-    { command: ['x'], extensions: ['.a/b'] },
-    { command: ['x'], extensions: ['.a', ''] },
-    { command: ['x'], extensions: ['.a'], unknown: [] },
-    { command: ['x'], extensions: ['.a'], initializationOptions: {} },
-    { command: ['x'], extensions: ['.a'], settings: {} },
-    { command: ['x'], extensions: [`.${'x'.repeat(4096)}`] },
-    { command: ['x'], extensions: ['.a'], rootMarkers: ['..'] },
-    { command: ['x'], extensions: ['.a'], rootMarkers: ['.'] },
-    { command: ['x'], extensions: ['.a'], rootMarkers: ['a//b'] },
-    { command: ['x'], extensions: ['.a'], rootMarkers: ['a:'] },
-    { command: ['x'], extensions: ['.a'], rootMarkers: ['/pom'] },
-    { command: ['x'], extensions: ['.a'], firstMatchMarkers: ['C:\\pom'] },
-    { command: ['x'], extensions: ['.a'], firstMatchMarkers: 'bad' },
-  ])('rejects malformed LSP server %#', (server) => {
-    expect(() =>
-      validateDaemonConfig({
-        ...config(),
-        lsp: { servers: { server } } as unknown as DaemonConfigDTO['lsp'],
-      }),
-    ).toThrow(/^Invalid /)
-  })
-
-  it('keeps command and extensions required while markers stay optional', () => {
-    expect(
-      validateDaemonConfig({
-        ...config(),
-        lsp: { servers: { server: { command: ['x'], extensions: [' .TS '] } } } as unknown as DaemonConfigDTO['lsp'],
-      }).lsp?.servers.server,
-    ).toEqual({
-      command: ['x'],
-      extensions: ['.ts'],
-      rootMarkers: [],
-      firstMatchMarkers: [],
-      enabled: true,
-      env: {},
-    })
-  })
-
-  it.each([
-    { command: ['x'] },
-    { command: ['x'], extensions: null },
-    { command: ['x'], extensions: [] },
-  ])('rejects omitted, null or empty extensions %#', (server) => {
-    expect(() =>
-      validateDaemonConfig({
-        ...config(),
-        lsp: { servers: { server } } as unknown as DaemonConfigDTO['lsp'],
-      }),
-    ).toThrow(/daemonConfig\.lsp\.servers\.server\.extensions$/)
-  })
-
-  it.each(['__proto__', 'constructor', 'toString'])(
-    'preserves the valid LSP server id %s as an own field',
-    (id) => {
-      const normalized = validateDaemonConfig({
-        proxyUrl: null,
-        lsp: {
-          servers: Object.fromEntries([
-            [id, { command: ['server'], extensions: ['.ts'] }],
-          ]) as unknown as NonNullable<DaemonConfigDTO['lsp']>['servers'],
-        },
-      } as unknown as DaemonConfigDTO)
-      const servers = normalized.lsp!.servers
-      expect(Object.getPrototypeOf(servers)).toBeNull()
-      expect(Object.hasOwn(servers, id)).toBe(true)
-      expect(Object.keys(JSON.parse(JSON.stringify(servers)))).toEqual([id])
-      expect(servers[id]).toEqual({
-        command: ['server'],
-        extensions: ['.ts'],
-        rootMarkers: [],
-        firstMatchMarkers: [],
-        enabled: true,
-        env: {},
-      })
-    },
-  )
-
-  it('validates LSP server additions and emits defaults', () => {
-    const server = validateDaemonConfig(({ lsp: { servers: { x: { command: ['x'], extensions: ['.x'] } } } } as unknown as DaemonConfigDTO)).lsp!.servers.x
-    expect(server).toMatchObject({ enabled: true, env: {} })
-    expect(validateDaemonConfig({ lsp: { servers: { x: {
-      command: ['x'], extensions: ['.x'], enabled: false, env: { A: '', _B: 'ok' },
-    } } }, builtinAgentsMdPaths: [] }).lsp!.servers.x).toMatchObject({
-      enabled: false, env: { A: '', _B: 'ok' },
-    })
-  })
-
-  it('accepts LSP environment boundaries', () => {
-    const key = `${'A'.repeat(255)}_`
-    const env = { [key]: 'x'.repeat(4096) }
-    const server = validateDaemonConfig({ lsp: { servers: { x: {
-      command: ['x'], extensions: ['.x'], env,
-    } } } } as unknown as DaemonConfigDTO).lsp!.servers.x
-    expect(server.env).toEqual(env)
-    expect(server.enabled).toBe(true)
-  })
-
-  it.each([
-    [{ enabled: 'false' }, 'enabled'],
-    [{ env: { 'bad-key': 'x' } }, 'env.bad-key'],
-    [{ env: { A: 'x\n' } }, 'env.A'],
-    [{ env: { A: 'x'.repeat(4097) } }, 'env.A'],
-    [{ env: Object.fromEntries(Array.from({ length: 65 }, (_, index) => [`A${index}`, 'x'])) }, 'env'],
-  ])('rejects malformed LSP additions %#', (fields, field) => {
-    expect(() => validateDaemonConfig({ lsp: { servers: { x: { command: ['x'], extensions: ['.x'], ...fields } } } } as unknown as DaemonConfigDTO))
-      .toThrow(`Invalid daemonConfig.lsp.servers.x.${field}`)
-  })
-
-  it('rejects empty, invalid and unknown LSP shapes', () => {
-    for (const lsp of [
-      { servers: {} },
-      { servers: [] },
-      { servers: { 'bad id': { command: ['x'], extensions: ['.a'] } } },
-      { servers: {}, other: true },
-    ]) {
-      expect(() =>
-        validateDaemonConfig({
-          ...config(),
-          lsp: lsp as unknown as DaemonConfigDTO['lsp'],
-        }),
-      ).toThrow(/^Invalid /)
     }
   })
 
