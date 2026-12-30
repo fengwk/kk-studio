@@ -6,9 +6,11 @@ import fun.fengwk.kkstudio.harness.api.history.SystemContext;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
+import fun.fengwk.kkstudio.platform.harness.task.SystemSection;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.TreeMap;
 
 /**
  * 请求 system message 的冻结基线生成与增量变化投影。
@@ -19,6 +21,30 @@ import java.util.List;
 final class TurnSystemMessageProjector {
 
   private TurnSystemMessageProjector() {}
+
+  /**
+   * During provider continuation the previous declarations still apply; preserve their guidance.
+   */
+  static AgentTurnContext alignToolGuidance(EntryPath path, AgentTurnContext context) {
+    if (path.requiresSystemBaseline() || !path.latestAssistantContinues()) {
+      return context;
+    }
+    var existing = path.systemContext("builtin").orElse(null);
+    if (existing == null) {
+      return context;
+    }
+    var sections = new TreeMap<>(context.systemSections());
+    for (var section :
+        List.of(SystemSection.HARNESS, SystemSection.RULES, SystemSection.SUBAGENTS)) {
+      String key = section.key();
+      if (existing.sections().containsKey(key)) {
+        sections.put(key, existing.sections().get(key));
+      } else {
+        sections.remove(key);
+      }
+    }
+    return new AgentTurnContext(context.subagentBindings(), context.toolBindings(), sections);
+  }
 
   /** 生成当前请求的 system 文本列表；待提交变化也计入预算，增量协议保留历史位置。 */
   static List<String> project(

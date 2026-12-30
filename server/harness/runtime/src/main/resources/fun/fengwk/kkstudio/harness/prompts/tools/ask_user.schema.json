@@ -4,7 +4,7 @@
   "properties": {
     "questions": {
       "type": "array",
-      "description": "Questions to ask, in the order the user should answer them; at least one question is required.",
+      "description": "One or more questions in display order.",
       "items": {
         "type": "object",
         "description": "One question of the questionnaire.",
@@ -34,7 +34,7 @@
                 },
                 "recommended": {
                   "type": "boolean",
-                  "description": "true marks a suggestion only; at most one option per single choice question and it never replaces the user's choice."
+                  "description": "Marks a suggestion, not a default answer. At most one per single-choice question."
                 }
               },
               "required": ["label"],

@@ -9,22 +9,14 @@ import java.util.Map;
 
 /** Projects host-discovered skills into stable prompt sections for Builtin and Local turns. */
 final class SkillsPrompt {
-  private static final String SYSTEM = "fun/fengwk/kkstudio/harness/prompts/system/";
-  private static final String LOCAL =
-      "fun/fengwk/kkstudio/harness/prompts/local/external-skills.md";
+  private static final String TEMPLATE = "fun/fengwk/kkstudio/harness/prompts/system/4-skills.md";
 
   private SkillsPrompt() {}
 
-  static String builtin(List<HostAgentContext.Skill> skills) {
-    return skills.isEmpty() ? "" : render(SYSTEM + "4-skills.md", skills);
-  }
-
-  static String local(List<HostAgentContext.Skill> skills) {
-    return skills.isEmpty() ? "" : render(LOCAL, skills);
-  }
-
-  private static String render(String template, List<HostAgentContext.Skill> skills) {
-    return PromptRenderer.render(template, Map.of("skills", entries(skills))).stripTrailing();
+  static String render(List<HostAgentContext.Skill> skills) {
+    return skills.isEmpty()
+        ? ""
+        : PromptRenderer.render(TEMPLATE, Map.of("skills", entries(skills))).stripTrailing();
   }
 
   private static List<Map<String, String>> entries(List<HostAgentContext.Skill> skills) {
