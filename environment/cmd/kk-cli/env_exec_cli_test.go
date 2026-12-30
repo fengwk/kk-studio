@@ -16,7 +16,7 @@ import (
 
 func TestEnvExecStreamsAndReturnsRemoteExit(t *testing.T) {
 	registry := new(executionipc.Registry)
-	handle, _, err := registry.Issue(t.Context(), executionipc.Identity{ExecutionID: "execution", ControlID: "turn", CWD: t.TempDir()})
+	handle, _, err := registry.Issue(t.Context(), executionipc.Identity{ExecutionID: 11, ControlID: 12, CWD: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,7 +30,7 @@ func TestEnvExecStreamsAndReturnsRemoteExit(t *testing.T) {
 		_, _ = io.WriteString(stdout, "stdout\n")
 		_, _ = io.WriteString(stderr, "stderr\n")
 		code := uint32(7)
-		return executionipc.ExecResult{OperationID: "operation-7", Status: executionipc.ExecExited, ExitCode: &code}, nil
+		return executionipc.ExecResult{OperationID: "7", Status: executionipc.ExecExited, ExitCode: &code}, nil
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -54,13 +54,13 @@ func TestEnvExecStreamsAndReturnsRemoteExit(t *testing.T) {
 // A POSIX exit status keeps only the low 8 bits, so passing on code 256 would report success.
 func TestEnvExecReportsExitCodeThatLocalStatusCannotHold(t *testing.T) {
 	registry := new(executionipc.Registry)
-	handle, _, err := registry.Issue(t.Context(), executionipc.Identity{ExecutionID: "execution", ControlID: "turn", CWD: t.TempDir()})
+	handle, _, err := registry.Issue(t.Context(), executionipc.Identity{ExecutionID: 11, ControlID: 12, CWD: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
 	code := uint32(0)
 	server, err := executionipc.Listen(registry, nil, func(context.Context, executionipc.Identity, executionipc.ExecRequest, io.Writer, io.Writer) (executionipc.ExecResult, error) {
-		return executionipc.ExecResult{OperationID: "operation-8", Status: executionipc.ExecExited, ExitCode: &code}, nil
+		return executionipc.ExecResult{OperationID: "8", Status: executionipc.ExecExited, ExitCode: &code}, nil
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -73,8 +73,8 @@ func TestEnvExecReportsExitCodeThatLocalStatusCannotHold(t *testing.T) {
 		message string
 	}{
 		{code: 255},
-		{code: 256, message: "remote command exited with status 256 (operationId operation-8)"},
-		{code: 3221225477, message: "remote command exited with status 3221225477 (operationId operation-8)"},
+		{code: 256, message: "remote command exited with status 256 (operationId 8)"},
+		{code: 3221225477, message: "remote command exited with status 3221225477 (operationId 8)"},
 	} {
 		code = tc.code
 		err := runCommand(t.Context(), []string{"env", "exec", "123", "--cwd", "/workspace", "--", "tool"}, false, io.Discard, io.Discard, nil)
