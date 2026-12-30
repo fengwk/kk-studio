@@ -1,4 +1,4 @@
-import * as workbenchApi from '@/features/chat-space/workbench/api'
+import * as workbenchApi from '@/features/space/workbench/api'
 import { mockTabs } from '@/test-support/workbench'
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -7,10 +7,10 @@ import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '@/app/App'
 import { AppProviders } from '@/app/providers'
-import { ChatSpaceRoute } from '@/app/ChatSpaceRoute'
+import { SpaceRoute } from '@/app/SpaceRoute'
 import { AccountContext } from '@/features/account/account-context'
-import { chatSpaceKeys } from '@/features/chat-space/queries'
-import type { ChatSpaceDTO, ChatSpaceTreeDTO } from '@/shared/api/generated/contracts'
+import { spaceKeys } from '@/features/space/queries'
+import type { SpaceDTO, SpaceTreeDTO } from '@/shared/api/generated/contracts'
 import { sessionExpiry } from '@/shared/api/session-expiry'
 import { ideSessionStorageKey } from '@/features/environment/ide/ide-session-state'
 import { ApplicationEventProvider } from '@/platform/app-events'
@@ -18,20 +18,20 @@ import { setLocale } from '@/shared/i18n'
 import { queryKeys } from '@/shared/lib/query-keys'
 import { TEST_DEPLOYMENT } from '@/test-support/deployment-fixture'
 import { FakeApplicationEventChannel, FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
-import { testChatSpaceEnvironment } from '@/test-support/environment-test-fixtures'
+import { testSpaceEnvironment } from '@/test-support/environment-test-fixtures'
 
 const id = String
 const clientId = (n: number) => `780cbbd3-a765-45df-aec6-${String(n).padStart(12, '0')}`
 const first = id(1), recent = id(2), thread = id(3)
-const listResource = { kind: 'chat-spaces' } as const
+const listResource = { kind: 'spaces' } as const
 const listChanged = { type: 'event', resource: listResource, name: 'changed', data: {} } as const
-const chatSpaceResource = { kind: 'chat-space', id: first } as const
-const chatSpaceTreeResource = { kind: 'chat-space-tree', id: first } as const
-const emptyTree: ChatSpaceTreeDTO = { groups: [], sessions: [] }
-const lastActiveSpaceKey = `kk-studio:${TEST_DEPLOYMENT}:chat-space-last-active:11`
-let tree: ChatSpaceTreeDTO
+const spaceResource = { kind: 'space', id: first } as const
+const spaceTreeResource = { kind: 'space-tree', id: first } as const
+const emptyTree: SpaceTreeDTO = { folders: [], sessions: [] }
+const lastActiveSpaceKey = `kk-studio:${TEST_DEPLOYMENT}:space-last-active:11`
+let tree: SpaceTreeDTO
 let scopedClient: QueryClient | undefined
-vi.mock('@/features/thread/chat-space', () => ({ ThreadPaneRenderer: function Probe() {
+vi.mock('@/features/thread/space', () => ({ ThreadPaneRenderer: function Probe() {
   scopedClient = useQueryClient()
   const snapshot = useQuery({ queryKey: queryKeys.threads.snapshot(thread), queryFn: async () => 'Old thread content' })
   const entries = useQuery({ queryKey: ['threads', 'entries', thread], queryFn: async () => 'Old entries' })
@@ -39,7 +39,7 @@ vi.mock('@/features/thread/chat-space', () => ({ ThreadPaneRenderer: function Pr
 } }))
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } })
-const summary = (id: string, title: string): ChatSpaceDTO => ({ id, title, ownerUserId: '11', version: '0' })
+const summary = (id: string, title: string): SpaceDTO => ({ id, title, ownerUserId: '11', version: '0' })
 
 function renderApp(path: string, channels = fakeChannels(), beforeConnect?: (socket: FakeApplicationEventChannel) => void) {
   const router = createMemoryRouter([{
@@ -76,10 +76,10 @@ function connect(socket: FakeApplicationEventChannel, connectionId = clientId(2)
   const replyToSubscription = (message: ReturnType<FakeApplicationEventChannel['sentMessages']>[number]) => {
     if (!handshaken || message.type !== 'subscribe') return
     const resource = message.resource
-    if (resource.kind === 'chat-spaces') {
+    if (resource.kind === 'spaces') {
       socket.emitServer({ type: 'subscribed', resource, cursor: '0' })
-    } else if (resource.kind === 'chat-space-tree' && message.subscriptionId != null) {
-      const data = resource.id === chatSpaceTreeResource.id ? tree : emptyTree
+    } else if (resource.kind === 'space-tree' && message.subscriptionId != null) {
+      const data = resource.id === spaceTreeResource.id ? tree : emptyTree
       const subscription = { resource, subscriptionId: message.subscriptionId }
       socket.emitServer({ type: 'subscribed', ...subscription })
       socket.emitServer({ type: 'event', ...subscription, name: 'snapshot', data })
@@ -99,8 +99,8 @@ function connect(socket: FakeApplicationEventChannel, connectionId = clientId(2)
   })
 }
 
-describe('ChatSpace routes', () => {
-  let spaces: ChatSpaceDTO[]
+describe('Space routes', () => {
+  let spaces: SpaceDTO[]
   let role: 'ADMIN' | 'USER'
   beforeEach(() => {
     localStorage.clear()
@@ -118,9 +118,9 @@ describe('ChatSpace routes', () => {
     vi.stubGlobal('fetch', vi.fn(async (path: string) => {
       if (path === '/api/auth/deployment') return json({ deploymentId: TEST_DEPLOYMENT })
       if (path === '/api/auth/me') return json({ id: '11', username: 'member', role })
-      if (path === '/api/chat-spaces') return json(spaces)
-      if (path === `/api/chat-spaces/${first}/tree`) return json(tree)
-      if (path === `/api/chat-spaces/${recent}/tree`) return json(emptyTree)
+      if (path === '/api/spaces') return json(spaces)
+      if (path === `/api/spaces/${first}/tree`) return json(tree)
+      if (path === `/api/spaces/${recent}/tree`) return json(emptyTree)
       if (path.startsWith('/api/harness/interactions')) return json({ items: [] })
       return json([])
     }))
@@ -174,7 +174,7 @@ describe('ChatSpace routes', () => {
     spaces = [summary(first, 'Assigned elsewhere')]
     act(changes)
     await screen.findByRole('button', { name: 'Assigned elsewhere' })
-    expect(socket.sentMessages()).toContainEqual(expect.objectContaining({ type: 'subscribe', resource: chatSpaceTreeResource }))
+    expect(socket.sentMessages()).toContainEqual(expect.objectContaining({ type: 'subscribe', resource: spaceTreeResource }))
     expect(treeBaselines.get(socket)).toContain(first)
     expect(router.state.location.pathname).toBe(`/spaces/${first}`)
     const baseline = countTreeGets()
@@ -196,14 +196,14 @@ describe('ChatSpace routes', () => {
     const created = id(12)
     const defaultFetch = vi.mocked(fetch).getMockImplementation()!
     vi.mocked(fetch).mockImplementation(async (path, init) => {
-      if (path === '/api/chat-spaces' && init?.method === 'POST') {
+      if (path === '/api/spaces' && init?.method === 'POST') {
         const space = summary(created, JSON.parse(String(init.body)).title)
         spaces = [...spaces, space]
         return json(space)
       }
-      if (path === `/api/chat-spaces/${created}/tree`) return json(tree)
-      if (path === `/api/chat-spaces/${created}/members`) return json([{ userId: '11', username: 'member' }])
-      if (path === `/api/chat-spaces/${created}`) {
+      if (path === `/api/spaces/${created}/tree`) return json(tree)
+      if (path === `/api/spaces/${created}/members`) return json([{ userId: '11', username: 'member' }])
+      if (path === `/api/spaces/${created}`) {
         const body = JSON.parse(String(init?.body))
         const space = spaces.find(item => item.id === created)!
         expect(body.expectedVersion).toBe(space.version)
@@ -233,10 +233,10 @@ describe('ChatSpace routes', () => {
     expect(router.state.location.pathname).toBe(`/spaces/${created}`)
   })
 
-  it.each(['/interactions', `/chat-spaces/${first}`])('does not mount the old route %s', async path => {
+  it.each(['/interactions', `/spaces/${first}`])('does not mount the old route %s', async path => {
     renderApp(path)
     expect(await screen.findByRole('alert')).toHaveTextContent('Resource unavailable')
-    expect(fetch).not.toHaveBeenCalledWith('/api/chat-spaces', expect.anything())
+    expect(fetch).not.toHaveBeenCalledWith('/api/spaces', expect.anything())
   })
 
   it('refreshes usable assets and personal schedules without a space', async () => {
@@ -282,11 +282,11 @@ describe('ChatSpace routes', () => {
   })
 
 
-  it.each(['per-space error', 'membership list'])('purges Thread pane queries on ChatSpace revocation by %s', async source => {
+  it.each(['per-space error', 'membership list'])('purges Thread pane queries on Space revocation by %s', async source => {
     const sockets = fakeChannels()
-    const groupId = id(6), sessionId = id(7), pane = clientId(8)
-    tree = { groups: [{ id: groupId, parentId: null, name: 'Root', position: 0 }], sessions: [
-      { workspaceMode: 'EXISTING', id: sessionId, groupId, position: 0, title: 'Session', threads: [{ id: thread, title: 'Main', cwd: '/work', headEntryId: id(100), canCompare: false }], environmentId: id(90), cwd: '/work', createdByUserId: id(11) },
+    const folderId = id(6), sessionId = id(7), pane = clientId(8)
+    tree = { folders: [{ id: folderId, parentId: null, name: 'Root', position: 0 }], sessions: [
+      { workspaceMode: 'EXISTING', id: sessionId, folderId, position: 0, title: 'Session', threads: [{ id: thread, title: 'Main', cwd: '/work', headEntryId: id(100), canCompare: false }], environmentId: id(90), cwd: '/work', createdByUserId: id(11) },
     ] }
     mockTabs({
       layout: { paneId: pane },
@@ -297,16 +297,16 @@ describe('ChatSpace routes', () => {
     const oldClient = scopedClient!
     const socket = sockets.latest!
     connect(socket)
-    await waitFor(() => expect(socket.sentMessages()).toContainEqual({ type: 'subscribe', resource: chatSpaceResource }))
+    await waitFor(() => expect(socket.sentMessages()).toContainEqual({ type: 'subscribe', resource: spaceResource }))
 
     spaces = [summary(recent, 'Recent')]
     act(() => socket.emitServer(source === 'per-space error'
-      ? { type: 'error', resource: chatSpaceResource, code: 'RESOURCE_NOT_FOUND', message: 'Not found' }
+      ? { type: 'error', resource: spaceResource, code: 'RESOURCE_NOT_FOUND', message: 'Not found' }
       : listChanged))
     await screen.findByRole('dialog', { name: 'You no longer have access to this space.' })
     await screen.findByRole('button', { name: 'Recent' })
     expect(router.state.location.pathname).toBe(`/spaces/${recent}`)
-    expect(socket.sentMessages()).toContainEqual({ type: 'unsubscribe', resource: chatSpaceResource })
+    expect(socket.sentMessages()).toContainEqual({ type: 'unsubscribe', resource: spaceResource })
     expect(oldClient.getQueryCache().getAll()).toEqual([])
     expect(screen.queryByText(/Old thread content|Old entries/)).not.toBeInTheDocument()
   })
@@ -314,12 +314,12 @@ describe('ChatSpace routes', () => {
   // A same-actor list may be cached. Drive the socket only after HTTP membership verification.
   it('does not open a cached space when the initial membership read fails', async () => {
     const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    query.setQueryData(chatSpaceKeys.spaces('11'), [summary(first, 'Previous space title')])
+    query.setQueryData(spaceKeys.spaces('11'), [summary(first, 'Previous space title')])
     const sockets = fakeChannels()
-    const router = createMemoryRouter([{ path: '/spaces/:spaceId', element: <ChatSpaceRoute /> }], { initialEntries: [`/spaces/${first}?thread=${thread}`] })
+    const router = createMemoryRouter([{ path: '/spaces/:spaceId', element: <SpaceRoute /> }], { initialEntries: [`/spaces/${first}?thread=${thread}`] })
     const fetchCurrent = vi.mocked(fetch).getMockImplementation()!
     let failing = true
-    vi.mocked(fetch).mockImplementation((path, init) => path === '/api/chat-spaces' && failing
+    vi.mocked(fetch).mockImplementation((path, init) => path === '/api/spaces' && failing
       ? Promise.resolve(new Response(null, { status: 503 }))
       : fetchCurrent(path, init))
     render(<QueryClientProvider client={query}>
@@ -330,14 +330,14 @@ describe('ChatSpace routes', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Resource unavailable')
     expect(screen.queryByText('Previous space title')).not.toBeInTheDocument()
-    expect(vi.mocked(fetch).mock.calls.map(([path]) => path)).toEqual(['/api/chat-spaces'])
+    expect(vi.mocked(fetch).mock.calls.map(([path]) => path)).toEqual(['/api/spaces'])
     expect(router.state.location.search).toBe(`?thread=${thread}`)
 
     failing = false
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     // Wait for the retry to authorize the space before the subscription ACK can trigger another read.
     await waitFor(() => expect(localStorage.getItem(lastActiveSpaceKey)).toBe(first))
-    expect(vi.mocked(fetch).mock.calls.filter(([path]) => path === '/api/chat-spaces')).toHaveLength(2)
+    expect(vi.mocked(fetch).mock.calls.filter(([path]) => path === '/api/spaces')).toHaveLength(2)
     connect(sockets.latest!)
     expect(await screen.findByRole('button', { name: 'First' })).toBeVisible()
   })
@@ -357,7 +357,7 @@ describe('ChatSpace routes', () => {
     const baseFetch = vi.mocked(fetch).getMockImplementation()!
     vi.mocked(fetch).mockImplementation(async (path, init) => {
       const url = String(path)
-      if (path === '/api/workbench/environments') return json([testChatSpaceEnvironment({ id: env, name: 'Dev', ownerId: '11' })])
+      if (path === '/api/workbench/environments') return json([testSpaceEnvironment({ id: env, name: 'Dev', ownerId: '11' })])
       if (url.startsWith(`/api/ide/environments/${env}/views/`)) {
         view = url.slice(`/api/ide/environments/${env}/views/`.length)
         const claim = JSON.parse(String(init?.body))
@@ -418,7 +418,7 @@ describe('ChatSpace routes', () => {
     }
     let finish: ((value: Response) => void) | undefined
     const baseFetch = vi.mocked(fetch).getMockImplementation()!
-    vi.mocked(fetch).mockImplementation((path, init) => path === '/api/chat-spaces'
+    vi.mocked(fetch).mockImplementation((path, init) => path === '/api/spaces'
       ? new Promise(resolve => { finish = resolve })
       : baseFetch(path, init))
     setVisibility('hidden')
@@ -469,11 +469,11 @@ describe('ChatSpace routes', () => {
   })
 
   // A failed background membership check masks protected Thread content until the user retries.
-  it('keeps the ChatSpace Thread mounted but hidden until membership can be reverified', async () => {
+  it('keeps the Space Thread mounted but hidden until membership can be reverified', async () => {
     const sockets = fakeChannels()
-    const groupId = id(60), sessionId = id(61), pane = clientId(62)
-    tree = { groups: [{ id: groupId, parentId: null, name: 'Root', position: 0 }], sessions: [
-      { workspaceMode: 'EXISTING', id: sessionId, groupId, position: 0, title: 'Session', threads: [{ id: thread, title: 'Main', cwd: '/work', headEntryId: id(100), canCompare: false }], environmentId: id(90), cwd: '/work', createdByUserId: id(63) },
+    const folderId = id(60), sessionId = id(61), pane = clientId(62)
+    tree = { folders: [{ id: folderId, parentId: null, name: 'Root', position: 0 }], sessions: [
+      { workspaceMode: 'EXISTING', id: sessionId, folderId, position: 0, title: 'Session', threads: [{ id: thread, title: 'Main', cwd: '/work', headEntryId: id(100), canCompare: false }], environmentId: id(90), cwd: '/work', createdByUserId: id(63) },
     ] }
     mockTabs({
       layout: { paneId: pane }, bindings: { [pane]: { kind: 'thread', threadId: thread } },
@@ -481,9 +481,9 @@ describe('ChatSpace routes', () => {
     renderApp(`/spaces/${first}`, sockets)
     const threadView = await screen.findByText('Old thread contentOld entries')
     connect(sockets.latest!)
-    await waitFor(() => expect(vi.mocked(fetch).mock.calls.filter(([path]) => path === '/api/chat-spaces')).toHaveLength(2))
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.filter(([path]) => path === '/api/spaces')).toHaveLength(2))
     const fetchCurrent = vi.mocked(fetch).getMockImplementation()!
-    vi.mocked(fetch).mockImplementation((path, init) => path === '/api/chat-spaces'
+    vi.mocked(fetch).mockImplementation((path, init) => path === '/api/spaces'
       ? Promise.resolve(new Response(null, { status: 503 }))
       : fetchCurrent(path, init))
     act(() => sockets.latest!.emitServer(listChanged))
@@ -501,7 +501,7 @@ describe('ChatSpace routes', () => {
   it('reads the next account’s usable environments but not the previous account’s directory', async () => {
     const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const sockets = fakeChannels()
-    const router = createMemoryRouter([{ path: '/spaces/:spaceId', element: <ChatSpaceRoute /> }], { initialEntries: [`/spaces/${first}?thread=${thread}`] })
+    const router = createMemoryRouter([{ path: '/spaces/:spaceId', element: <SpaceRoute /> }], { initialEntries: [`/spaces/${first}?thread=${thread}`] })
     const wrap = (user: string) => <QueryClientProvider client={query}>
       <AccountContext.Provider value={{ user: { id: user, username: user, role: 'USER' }, refresh: async () => undefined, signOut: async () => undefined }}>
         <ApplicationEventProvider channelFactory={sockets.factory}><RouterProvider router={router} /></ApplicationEventProvider>
@@ -517,16 +517,16 @@ describe('ChatSpace routes', () => {
     view.rerender(wrap('unassigned'))
     expect(screen.queryByRole('button', { name: 'First' })).not.toBeInTheDocument()
     await waitFor(() => expect(router.state.location.pathname).toBe(`/spaces/${recent}`))
-    expect(vi.mocked(fetch).mock.calls.map(([path]) => path)).toEqual(['/api/chat-spaces', '/api/workbench/environments'])
+    expect(vi.mocked(fetch).mock.calls.map(([path]) => path)).toEqual(['/api/spaces', '/api/workbench/environments'])
   })
 
   // Expiry masks a real Thread route, ignores an old membership reply, then resumes only after fresh verification.
-  it.each(['revoked', 'retained'] as const)('gates ChatSpace Thread during expiry and re-verifies membership (%s)', async outcome => {
+  it.each(['revoked', 'retained'] as const)('gates Space Thread during expiry and re-verifies membership (%s)', async outcome => {
     const user = userEvent.setup()
     const sockets = fakeChannels()
-    const groupId = id(6), sessionId = id(7), pane = clientId(8)
-    tree = { groups: [{ id: groupId, parentId: null, name: 'Root', position: 0 }], sessions: [
-      { workspaceMode: 'EXISTING', id: sessionId, groupId, position: 0, title: 'Session', threads: [{ id: thread, title: 'Main', cwd: '/work', headEntryId: id(100), canCompare: false }], environmentId: id(90), cwd: '/work', createdByUserId: id(9) },
+    const folderId = id(6), sessionId = id(7), pane = clientId(8)
+    tree = { folders: [{ id: folderId, parentId: null, name: 'Root', position: 0 }], sessions: [
+      { workspaceMode: 'EXISTING', id: sessionId, folderId, position: 0, title: 'Session', threads: [{ id: thread, title: 'Main', cwd: '/work', headEntryId: id(100), canCompare: false }], environmentId: id(90), cwd: '/work', createdByUserId: id(9) },
     ] }
     mockTabs({
       layout: { paneId: pane }, bindings: { [pane]: { kind: 'thread', threadId: thread } },
@@ -537,7 +537,7 @@ describe('ChatSpace routes', () => {
 
     const baseFetch = vi.mocked(fetch).getMockImplementation()!
     let resolvePreExpirySpaces!: (value: Response) => void
-    vi.mocked(fetch).mockImplementation((path, init) => path === '/api/chat-spaces'
+    vi.mocked(fetch).mockImplementation((path, init) => path === '/api/spaces'
       ? new Promise(resolve => { resolvePreExpirySpaces = resolve })
       : baseFetch(path, init))
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
@@ -551,13 +551,13 @@ describe('ChatSpace routes', () => {
     expect(threadView).not.toBeVisible()
     await act(async () => resolvePreExpirySpaces(json(spaces)))
     expect(threadView).not.toBeVisible()
-    expect(vi.mocked(fetch)).not.toHaveBeenCalledWith('/api/chat-spaces', expect.anything())
+    expect(vi.mocked(fetch)).not.toHaveBeenCalledWith('/api/spaces', expect.anything())
 
     let resolveReauthSpaces!: (value: Response) => void
     let spaceReads = 0
     vi.mocked(fetch).mockImplementation((path, init) => {
       if (path === '/api/auth/login') return Promise.resolve(json({ id: '11', username: 'member', role }))
-      if (path === '/api/chat-spaces') {
+      if (path === '/api/spaces') {
         spaceReads += 1
         return new Promise(resolve => { resolveReauthSpaces = resolve })
       }
@@ -581,7 +581,7 @@ describe('ChatSpace routes', () => {
     }
   })
 
-  it('preserves browserSessionId, recovery state and single WS across SpaceMenu ChatSpace switches', async () => {
+  it('preserves browserSessionId, recovery state and single WS across SpaceMenu Space switches', async () => {
     const user = userEvent.setup()
     const sockets = fakeChannels()
     const envId = id(20), viewId = clientId(21), daemonId = clientId(22), sessionKey = ideSessionStorageKey('11')
@@ -591,9 +591,9 @@ describe('ChatSpace routes', () => {
       recoveryByView: { [viewId]: { environmentId: envId, viewId, daemonInstanceId: daemonId, bindingEpoch: '1' } },
     }))
     const pane = clientId(24)
-    const groupId = id(25), sessionId = id(26)
-    tree = { groups: [{ id: groupId, parentId: null, name: 'Root', position: 0 }], sessions: [
-      { workspaceMode: 'EXISTING', id: sessionId, groupId, position: 0, title: 'Session', threads: [{ id: thread, title: 'Main', cwd: '/work', headEntryId: id(100), canCompare: false }], environmentId: id(90), cwd: '/work', createdByUserId: id(27) },
+    const folderId = id(25), sessionId = id(26)
+    tree = { folders: [{ id: folderId, parentId: null, name: 'Root', position: 0 }], sessions: [
+      { workspaceMode: 'EXISTING', id: sessionId, folderId, position: 0, title: 'Session', threads: [{ id: thread, title: 'Main', cwd: '/work', headEntryId: id(100), canCompare: false }], environmentId: id(90), cwd: '/work', createdByUserId: id(27) },
     ] }
     mockTabs({
       layout: { paneId: pane }, bindings: { [pane]: { kind: 'thread', threadId: thread } },

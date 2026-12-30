@@ -70,7 +70,7 @@ import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 import fun.fengwk.kkstudio.platform.temp.ExecutionTempPublisher;
 import fun.fengwk.kkstudio.platform.temp.TempExecutionTarget;
-import fun.fengwk.kkstudio.studio.ChatSpaceService;
+import fun.fengwk.kkstudio.studio.SpaceService;
 import fun.fengwk.kkstudio.web.CopyStagingFiles;
 import fun.fengwk.kkstudio.web.MuxWebSocketTestClient;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
@@ -129,7 +129,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
   @Autowired private StudioAccountService accounts;
   @Autowired private StudioNoiseKeys noise;
   @Autowired private PostCommitDispatcher postCommitDispatcher;
-  @Autowired private ChatSpaceService chatSpaces;
+  @Autowired private SpaceService spaces;
   @Autowired private EnvironmentShareService environmentShares;
   @Autowired private AgentShareService agentShares;
   @Autowired private EnvironmentService environments;
@@ -432,7 +432,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
                   UUID.randomUUID().toString(),
                   StudioRole.USER)
               .id();
-      chatSpaces.putMember(actor, root.space(), remoteOwner);
+      spaces.putMember(actor, root.space(), remoteOwner);
       Long secondaryEnvironment = nextId();
       Long publicationEnvironment = nextId();
       String secondaryToken = RegistrationTokens.generate();
@@ -2628,7 +2628,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
   }
 
   private void share(Long space, Long owner, Long user, Long environment, Long agent) {
-    chatSpaces.putMember(owner, space, user);
+    spaces.putMember(owner, space, user);
     environmentShares.share(owner, environment, user);
     agentShares.share(owner, agent, user);
   }

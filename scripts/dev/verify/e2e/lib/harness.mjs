@@ -20,7 +20,7 @@ import {
  * - GET  /api/harness/builtin/sessions/{sessionId}/entries/{entryId}/provider-request：历史请求预览
  * - WS   /ws/client：明文 Mux events 流承载应用级 Thread 事件订阅
  * - GET  /api/platform/environments：只读 Environment 注册表
- * - /api/chat-spaces：ChatSpace、Session 与 Branch 创建；创建请求使用 canonical UUID Idempotency-Key。
+ * - /api/spaces：Space、Session 与 Branch 创建；创建请求使用 canonical UUID Idempotency-Key。
  *
  */
 
@@ -168,7 +168,7 @@ export async function submitTurn(ctx, threadId, { idempotencyKey, ...body }) {
   return json
 }
 
-async function chatSpaceMutation(ctx, method, path, options) {
+async function spaceMutation(ctx, method, path, options) {
   let response
   try {
     response = await ctx.request(path, { ...options, method })
@@ -183,20 +183,20 @@ async function chatSpaceMutation(ctx, method, path, options) {
   return response.json
 }
 
-/** Create a ChatSpace; its creator is the owner and needs no separate membership assignment. */
-export async function createChatSpace(ctx, { title }) {
-  assert(typeof title === 'string' && title.trim(), 'ChatSpace title must be non-blank')
-  const space = await chatSpaceMutation(ctx, 'POST', '/api/chat-spaces', { body: { title } })
-  canonicalId(space.id, 'chatSpace.id')
-  assert(space.title === title, `ChatSpace title mismatch: ${JSON.stringify(space)}`)
+/** Create a Space; its creator is the owner and needs no separate membership assignment. */
+export async function createSpace(ctx, { title }) {
+  assert(typeof title === 'string' && title.trim(), 'Space title must be non-blank')
+  const space = await spaceMutation(ctx, 'POST', '/api/spaces', { body: { title } })
+  canonicalId(space.id, 'space.id')
+  assert(space.title === title, `Space title mismatch: ${JSON.stringify(space)}`)
   return space
 }
 
-/** Create a ChatSpace Session using explicit execution assets and an optional opening turn. */
-export async function createChatSpaceSession(ctx, spaceId, {
+/** Create a Space Session using explicit execution assets and an optional opening turn. */
+export async function createSpaceSession(ctx, spaceId, {
   idempotencyKey,
   title,
-  groupId = null,
+  folderId = null,
   environmentId,
   cwd,
   agentId,
@@ -204,15 +204,15 @@ export async function createChatSpaceSession(ctx, spaceId, {
 }) {
   canonicalId(spaceId, 'spaceId')
   canonicalUuid(idempotencyKey, 'idempotencyKey')
-  if (groupId !== null) canonicalId(groupId, 'groupId')
+  if (folderId !== null) canonicalId(folderId, 'folderId')
   canonicalId(environmentId, 'environmentId')
   canonicalId(agentId, 'agentId')
   assert(typeof title === 'string' && title.trim(), 'session title must be non-blank')
   assert(typeof cwd === 'string' && cwd.startsWith('/'), 'cwd must be an absolute path')
   if (contents !== null) assertInputContents(contents)
-  const created = await chatSpaceMutation(ctx, 'POST', `/api/chat-spaces/${spaceId}/sessions`, {
+  const created = await spaceMutation(ctx, 'POST', `/api/spaces/${spaceId}/sessions`, {
     headers: { 'Idempotency-Key': idempotencyKey },
-    body: { title, groupId, environmentId, workspaceMode: 'EXISTING', cwd, agentId, contents },
+    body: { title, folderId, environmentId, workspaceMode: 'EXISTING', cwd, agentId, contents },
   })
   assertExactFields(created, ['sessionId', 'threadId'], 'Session creation receipt')
   canonicalId(created.sessionId, 'created.sessionId')
@@ -221,17 +221,17 @@ export async function createChatSpaceSession(ctx, spaceId, {
 }
 
 /** Delete only the observed branches of a case-owned session, confirming the last branch explicitly. */
-export async function deleteChatSpaceSession(ctx, spaceId, sessionId) {
+export async function deleteSpaceSession(ctx, spaceId, sessionId) {
   canonicalId(spaceId, 'spaceId')
   canonicalId(sessionId, 'sessionId')
-  const { sessions } = await getChatSpaceTree(ctx, spaceId)
+  const { sessions } = await getSpaceTree(ctx, spaceId)
   const session = sessions.find(({ id }) => id === sessionId)
-  assert(session, `Session ${sessionId} missing from ChatSpace tree`)
+  assert(session, `Session ${sessionId} missing from Space tree`)
   assert(session.title && session.threads?.length, 'expected named session with public branches')
   for (const [index, thread] of session.threads.entries()) {
     const threadId = canonicalId(thread.id, 'threadId')
     assert(thread.title, 'expected named branch')
-    const removed = await ctx.call('DELETE', `/api/chat-spaces/${spaceId}/threads/${threadId}`, {
+    const removed = await ctx.call('DELETE', `/api/spaces/${spaceId}/threads/${threadId}`, {
       confirmation: `${session.title}/${thread.title}`,
       lastBranch: index === session.threads.length - 1,
     })
@@ -239,20 +239,20 @@ export async function deleteChatSpaceSession(ctx, spaceId, sessionId) {
   }
 }
 
-/** Read the flat ChatSpace directory. */
-export async function getChatSpaceTree(ctx, spaceId) {
+/** Read the flat Space directory. */
+export async function getSpaceTree(ctx, spaceId) {
   canonicalId(spaceId, 'spaceId')
-  const response = await ctx.call('GET', `/api/chat-spaces/${encodeURIComponent(spaceId)}/tree`)
-  assert(response.status === 200, `get ChatSpace tree failed: HTTP ${response.status}`)
+  const response = await ctx.call('GET', `/api/spaces/${encodeURIComponent(spaceId)}/tree`)
+  assert(response.status === 200, `get Space tree failed: HTTP ${response.status}`)
   const tree = response.json
-  assertExactFields(tree, ['groups', 'sessions'], 'ChatSpace tree')
-  assert(Array.isArray(tree.groups) && Array.isArray(tree.sessions), `expected flat ChatSpace tree: ${JSON.stringify(tree)}`)
+  assertExactFields(tree, ['folders', 'sessions'], 'Space tree')
+  assert(Array.isArray(tree.folders) && Array.isArray(tree.sessions), `expected flat Space tree: ${JSON.stringify(tree)}`)
   return tree
 }
 
-/** Assert the durable placement of a Session using the ChatSpace directory. */
-export async function assertChatSpaceSessionPlacement(ctx, spaceId, sessionId, { environmentId, cwd }) {
-  const { sessions } = await getChatSpaceTree(ctx, spaceId)
+/** Assert the durable placement of a Session using the Space directory. */
+export async function assertSpaceSessionPlacement(ctx, spaceId, sessionId, { environmentId, cwd }) {
+  const { sessions } = await getSpaceTree(ctx, spaceId)
   const session = sessions.find(({ id }) => id === sessionId)
   assert(
     session?.environmentId === environmentId
@@ -266,21 +266,21 @@ export async function assertChatSpaceSessionPlacement(ctx, spaceId, sessionId, {
 }
 
 /** Delete an empty fixture space with its current title and version. */
-export async function deleteChatSpace(ctx, spaceId) {
+export async function deleteSpace(ctx, spaceId) {
   canonicalId(spaceId, 'spaceId')
-  const { status, json: spaces } = await ctx.call('GET', '/api/chat-spaces')
-  assert(status === 200 && Array.isArray(spaces), `expected ChatSpace list: HTTP ${status} ${JSON.stringify(spaces)}`)
+  const { status, json: spaces } = await ctx.call('GET', '/api/spaces')
+  assert(status === 200 && Array.isArray(spaces), `expected Space list: HTTP ${status} ${JSON.stringify(spaces)}`)
   const space = spaces.find((item) => item.id === spaceId)
-  assert(space, `ChatSpace ${spaceId} missing from member list`)
+  assert(space, `Space ${spaceId} missing from member list`)
   assert(space.title && space.version != null, 'space deletion requires the observed title and version')
-  const response = await ctx.call('DELETE', `/api/chat-spaces/${spaceId}`, {
+  const response = await ctx.call('DELETE', `/api/spaces/${spaceId}`, {
     name: space.title, expectedVersion: space.version,
   })
-  assert(response.status === 204, `delete ChatSpace failed: HTTP ${response.status}: ${JSON.stringify(response.json)}`)
+  assert(response.status === 204, `delete Space failed: HTTP ${response.status}: ${JSON.stringify(response.json)}`)
 }
 
 /** Create a branch from a source Thread at exactly one explicit history cut. */
-export async function createChatSpaceBranch(ctx, spaceId, sourceThreadId, {
+export async function createSpaceBranch(ctx, spaceId, sourceThreadId, {
   idempotencyKey,
   title,
   expectedHeadEntryId = null,
@@ -298,10 +298,10 @@ export async function createChatSpaceBranch(ctx, spaceId, sourceThreadId, {
   assert(typeof title === 'string' && title.trim(), 'title must be non-blank')
   assertInputContents(contents)
   const cut = expectedHeadEntryId !== null ? { expectedHeadEntryId } : { turnEndEntryId }
-  const receipt = await chatSpaceMutation(
+  const receipt = await spaceMutation(
     ctx,
     'POST',
-    `/api/chat-spaces/${encodeURIComponent(spaceId)}/threads/${encodeURIComponent(sourceThreadId)}/branches`,
+    `/api/spaces/${encodeURIComponent(spaceId)}/threads/${encodeURIComponent(sourceThreadId)}/branches`,
     {
       headers: { 'Idempotency-Key': idempotencyKey },
       body: { title, ...cut, agentId, contents, useCurrentFiles: false },

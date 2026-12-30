@@ -13,7 +13,7 @@ import {
   takeFrame,
   waitForSocketOpen,
 } from './app-events.mjs'
-import { getThreadSnapshot, createChatSpaceSession, submitTurn } from '../lib/harness.mjs'
+import { getThreadSnapshot, createSpaceSession, submitTurn } from '../lib/harness.mjs'
 import {
   cleanupMockCatalog,
   provisionMockCatalog,
@@ -32,7 +32,7 @@ registerCase({
   // 本 case 把 Provider baseUrl 指向 case 内自建的宿主 127.0.0.1 mock；App 在
   // distributed 容器内无法回连宿主 loopback，因此必须排除 host-mock capability。
   requires: ['host-mock', 'tools'],
-  docs: '本地受控 OpenAI chat-completions SSE hold mock（免费确定性，不调用真实 Provider）；ChatSpace session 的 cwd 校验仍要求一个 READY Environment/Daemon：创建空 Session 后订阅 Thread，验证 ACK cursor=0 与紧随其后的 snapshot，再以 head 开启首个 Turn 并从回执取得活动 controlId；首个 USER 启动后 mock 保持响应 open，在同一 controlId 下连续 Append 两条 USER 并确认同时 QUEUED、receipt commandSequence 连续；release 首响应后 INPUT 一次性消费冻结 cutoff 内的完整排队快照，request#2 同时携带 first 与 second 且历史顺序 first->second；保留 realtime，连续 snapshot 从初始 head 自行追到闭合 TURN_END，无 HTTP 追更；最终用初始 afterEntryId 增量核对收到的 Entry；最终 entry 顺序 initial USER->assistant->first USER->second USER->assistant，两条 USER 同属一个 TURN_START、head 收敛到闭合 TURN_END、queuedCommands 清空',
+  docs: '本地受控 OpenAI chat-completions SSE hold mock（免费确定性，不调用真实 Provider）；Space session 的 cwd 校验仍要求一个 READY Environment/Daemon：创建空 Session 后订阅 Thread，验证 ACK cursor=0 与紧随其后的 snapshot，再以 head 开启首个 Turn 并从回执取得活动 controlId；首个 USER 启动后 mock 保持响应 open，在同一 controlId 下连续 Append 两条 USER 并确认同时 QUEUED、receipt commandSequence 连续；release 首响应后 INPUT 一次性消费冻结 cutoff 内的完整排队快照，request#2 同时携带 first 与 second 且历史顺序 first->second；保留 realtime，连续 snapshot 从初始 head 自行追到闭合 TURN_END，无 HTTP 追更；最终用初始 afterEntryId 增量核对收到的 Entry；最终 entry 顺序 initial USER->assistant->first USER->second USER->assistant，两条 USER 同属一个 TURN_START、head 收敛到闭合 TURN_END、queuedCommands 清空',
   async run(ctx) {
     const suffix = cid().slice(0, 8)
     const initialMarker = `QUEUE-INITIAL-${suffix}`
@@ -87,7 +87,7 @@ registerCase({
         systemPrompt: 'Reply with the exact mock response. Do not call tools.',
       })
       space = { id: await ctx.createSpace(`e2e-queue-batch-${suffix}`) }
-      const created = await createChatSpaceSession(ctx, space.id, {
+      const created = await createSpaceSession(ctx, space.id, {
         idempotencyKey: cid(),
         title: `e2e-queue-batch-${suffix}`,
         environmentId: environment.id,
@@ -97,7 +97,7 @@ registerCase({
       })
       sessionId = created.sessionId
       threadId = String(created.threadId)
-      assert(threadId && sessionId, `ChatSpace Session was not created: ${JSON.stringify(created)}`)
+      assert(threadId && sessionId, `Space Session was not created: ${JSON.stringify(created)}`)
 
       const initialSnapshot = await getThreadSnapshot(ctx, threadId)
       assert(initialSnapshot.localRuntimeCapabilities == null, 'Builtin HTTP snapshot must not advertise Local capabilities')

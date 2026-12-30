@@ -20,7 +20,7 @@ const schemaModules = [
     root: 'server/studio',
     module: 'server/studio',
     artifact: 'product',
-    doc: 'docs/server/chat-space/data-model.md',
+    doc: 'docs/server/studio/data-model.md',
   },
 ]
 

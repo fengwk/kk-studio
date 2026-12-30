@@ -16,7 +16,7 @@ const URL = 'ws://test/ws/client'
 const THREAD_A = { kind: 'thread', id: '2863311530000000001' } as const
 const THREAD_B = { kind: 'thread', id: '3149642683000000002' } as const
 const TREE_A = { kind: 'thread-tree', id: '2863311530000000001' } as const
-const CHAT_SPACE_TREE_A = { kind: 'chat-space-tree', id: '2863311530000000001' } as const
+const SPACE_TREE_A = { kind: 'space-tree', id: '2863311530000000001' } as const
 const EVENT_NODE_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const EVENT_NODE_B = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaab'
 const CONNECTION_A = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
@@ -40,7 +40,7 @@ const NODE = {
 } as const
 
 const intent = {
-  mode: 'upload', environmentId: ENVIRONMENT_A, chatSpaceId: '53',
+  mode: 'upload', environmentId: ENVIRONMENT_A, spaceId: '53',
   cwd: '/repo', operationId: CLAIM_A, sessionId: '54', threadId: TREE_A.id,
 } as const
 const daemonTarget = {
@@ -140,15 +140,15 @@ describe('tree-recovery state transitions', () => {
   it('can restart the same tree after a failed subscribe or server resync', () => {
     const send = vi.fn().mockReturnValue(true)
     const registry = new SubscriptionRegistry(send, () => true)
-    registry.subscribe(CHAT_SPACE_TREE_A, {})
+    registry.subscribe(SPACE_TREE_A, {})
     send.mockClear().mockReturnValueOnce(true).mockReturnValueOnce(false)
-    registry.restartResource(CHAT_SPACE_TREE_A)
-    registry.restartResource(CHAT_SPACE_TREE_A)
+    registry.restartResource(SPACE_TREE_A)
+    registry.restartResource(SPACE_TREE_A)
     expect(send.mock.calls.map(([message]) => message.type)).toEqual(['unsubscribe', 'subscribe', 'unsubscribe', 'subscribe'])
-    registry.handleMessage({ type: 'resync', resource: CHAT_SPACE_TREE_A, subscriptionId: send.mock.calls[3]?.[0].subscriptionId })
-    registry.restartResource(CHAT_SPACE_TREE_A)
+    registry.handleMessage({ type: 'resync', resource: SPACE_TREE_A, subscriptionId: send.mock.calls[3]?.[0].subscriptionId })
+    registry.restartResource(SPACE_TREE_A)
     expect(send).toHaveBeenCalledTimes(6)
-    expect(send.mock.calls[5]?.[0]).toMatchObject({ type: 'subscribe', resource: CHAT_SPACE_TREE_A })
+    expect(send.mock.calls[5]?.[0]).toMatchObject({ type: 'subscribe', resource: SPACE_TREE_A })
     expect(send.mock.calls[5]?.[0].subscriptionId).not.toEqual(send.mock.calls[3]?.[0].subscriptionId)
   })
 

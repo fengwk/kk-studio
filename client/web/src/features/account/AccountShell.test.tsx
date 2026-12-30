@@ -93,7 +93,7 @@ describe('AccountProvider, AccountMenu and UsersPage', () => {
 
     // Replacing the suggested username signs in with the configured account.
     expect(screen.getByText('KK Studio', { exact: true })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { level: 1, name: 'Chat Space' })).toBeVisible()
+    expect(screen.getByRole('heading', { level: 1, name: 'Space' })).toBeVisible()
     expect(screen.getByRole('form', { name: '登录' })).toBeInTheDocument()
     const username = screen.getByLabelText('用户名')
     expect(username).toHaveValue('kkstudio')

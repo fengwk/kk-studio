@@ -29,7 +29,7 @@ function createPendingApprovals() {
   }
 }
 
-// The root and status panels share a ChatSpace QueryClient. Store only in-flight targets.
+// The root and status panels share a Space QueryClient. Store only in-flight targets.
 const pendingByClient = new WeakMap<QueryClient, ReturnType<typeof createPendingApprovals>>()
 function pendingApprovals(client: QueryClient) {
   let pending = pendingByClient.get(client)

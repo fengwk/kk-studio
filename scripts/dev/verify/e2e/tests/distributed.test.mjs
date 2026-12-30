@@ -125,8 +125,8 @@ test('the Chromium RTC case requires the distributed stack, not the UI matrix', 
 test('createNodeCall preserves a UUID request key and exact decimal Session IDs on node B', async () => {
   const seen = []
   const spaceId = '9007199254740993'
-  const requestPath = `/api/chat-spaces/${spaceId}/sessions`
-  const body = { groupId: null, title: 't', environmentId: ENV_A_ID, agentId: '9007199254740994',
+  const requestPath = `/api/spaces/${spaceId}/sessions`
+  const body = { folderId: null, title: 't', environmentId: ENV_A_ID, agentId: '9007199254740994',
     workspaceMode: 'EXISTING', cwd: '/workspace', contents: null }
   const receipt = { sessionId: '9007199254740995', threadId: '9007199254740996' }
   const requestKey = '00000000-0000-4000-8000-000000000001'

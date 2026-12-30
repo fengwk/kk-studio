@@ -21,7 +21,7 @@ flowchart TD
 
 例如，`harness_thread` 的写入者是 Platform Runtime，而 `durable_work` 只能经 Work 写入。总数包含基础设施表，不含 Flyway 维护的 `flyway_schema_history` 和序列。
 
-改列时先查[表归属规则](../../scripts/dev/verify/repository/rules/tables.mjs)，再按[字段核对规则](../../scripts/dev/verify/repository/rules/schema.mjs)同步写入模块的规格：`docs/server/chat-space/data-model.md`、`docs/server/platform/data-model.md` 或 `docs/server/work.md`。核对的是这些规格中的逐列定义，不是下面的用途索引。
+改列时先查[表归属规则](../../scripts/dev/verify/repository/rules/tables.mjs)，再按[字段核对规则](../../scripts/dev/verify/repository/rules/schema.mjs)同步写入模块的规格：`docs/server/studio/data-model.md`、`docs/server/platform/data-model.md` 或 `docs/server/work.md`。核对的是这些规格中的逐列定义，不是下面的用途索引。
 
 ## 表清单
 

@@ -543,7 +543,7 @@ async function observe(context, config, lines) {
     check(sent.length === 1 && accepted.length === 1, 'ExpectedOneIntentAndAckPerClaim')
     check(sent[0].socket === socket && sent[0].socket === accepted[0].socket
       && sent[0].view.environmentId === environmentId && sent[0].view.action === action
-      && !Object.hasOwn(sent[0].view, 'chatSpaceId') && sent[0].browserSessionId === body.browserSessionId
+      && !Object.hasOwn(sent[0].view, 'spaceId') && sent[0].browserSessionId === body.browserSessionId
       && sent[0].revision === accepted[0].revision && accepted[0].intent.intentRevision === body.intentRevision
       && sent[0].order < accepted[0].order && accepted[0].order < putOrder, 'AckMustPrecedePut')
   }
@@ -577,7 +577,7 @@ async function observe(context, config, lines) {
     for (const [index, { request, order: putOrder }] of attempts.entries()) {
       check(new URL(request.url()).pathname === `/api/ide/environments/${environmentId}/views/${viewId}`, 'UnexpectedPutTarget')
       const body = request.postDataJSON()
-      check(uuid(body.claimId) && body.action === action && body.chatSpaceId === workspaceId
+      check(uuid(body.claimId) && body.action === action && body.spaceId === workspaceId
         && body.connectionId === connections.get(socket) && !seenClaims.has(body.claimId), 'PutMismatch')
       seenClaims.add(body.claimId)
       if (action === 'resume') {

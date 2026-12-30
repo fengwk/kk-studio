@@ -19,7 +19,7 @@ import type { ThreadProjection } from '@/features/thread/runtime/useThreadProjec
 import {
   useAgentThreadController,
 } from '@/features/thread/runtime/controllers/useAgentThreadController'
-import { chatSpaceAgentsQuery, chatSpaceEnvironmentsQuery } from '@/features/chat-space/queries'
+import { spaceAgentsQuery, spaceEnvironmentsQuery } from '@/features/space/queries'
 import { ownAgentsQuery } from '@/shared/api/catalog-queries'
 import { ApiError } from '@/shared/api/client'
 import { agentSelectOptions } from '@/shared/lib/agent-groups'
@@ -89,8 +89,8 @@ export function useBoundBranchPanel({
   const { user } = useAccount()
   const ownAgents = useQuery({ ...ownAgentsQuery, enabled: user != null })
   const { t } = useI18n()
-  const spaceAgents = useQuery({ ...chatSpaceAgentsQuery(spaceId), enabled: user != null })
-  const environments = useQuery({ ...chatSpaceEnvironmentsQuery(spaceId), enabled: user != null })
+  const spaceAgents = useQuery({ ...spaceAgentsQuery(spaceId), enabled: user != null })
+  const environments = useQuery({ ...spaceEnvironmentsQuery(spaceId), enabled: user != null })
   const agents = useMemo<ThreadAgentOption[]>(() => {
     const own = ownAgents.data ?? []
     const ownIds = new Set(own.map(({ id }) => id))

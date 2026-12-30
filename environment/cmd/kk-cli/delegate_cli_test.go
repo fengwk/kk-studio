@@ -71,7 +71,7 @@ func TestDelegateExecutionContract(t *testing.T) {
 		{"thread.deny", []string{"thread", "interaction", "deny", "10", "--interaction", "11", "--key", key}, []string{"10", "--interaction", "11", "--key", key}, false},
 		{"thread.answer", []string{"thread", "interaction", "answer", "10", "--interaction", "11", "--answers", `{"answers":[]}`}, []string{"10", "--answers", `{"answers":[]}`, "--interaction", "11", "--key", "GENERATED"}, true},
 		{"thread.decline", []string{"thread", "interaction", "decline", "10", "--key", key, "--interaction", "11"}, []string{"10", "--interaction", "11", "--key", key}, false},
-		{"group.move", []string{"space", "folder", "move", "10", "--to", "root", "--expect-parent", "11", "--before", "12"}, []string{"10", "--before", "12", "--expect-parent", "11", "--to", "root"}, false},
+		{"folder.move", []string{"space", "folder", "move", "10", "--to", "root", "--expect-parent", "11", "--before", "12"}, []string{"10", "--before", "12", "--expect-parent", "11", "--to", "root"}, false},
 		{"space.transfer", strings.Fields("space profile transfer 10 --confirmation=" + key + " --user 3 --expect-version 0"), strings.Fields("10 --expect-version 0 --user 3 --confirmation " + key), false},
 		{"space.transfer", strings.Fields("space profile transfer 10 --user 3 --expect-version 0"), strings.Fields("10 --expect-version 0 --user 3"), false},
 		{"thread.delete", []string{"thread", "branch", "delete", "10", "--confirmation", key}, []string{"10", "--confirmation", key}, false},

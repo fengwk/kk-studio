@@ -1532,7 +1532,7 @@ class NodeMuxConnectionsJettyTest {
           browserUse,
           new IdeViewSnapshotStore(transport),
           Duration.ofSeconds(2),
-          allowedChatSpaceAccess(),
+          allowedSpaceAccess(),
           TransactionOperations.withoutTransaction(),
           allowedGrants());
     }
@@ -1566,7 +1566,7 @@ class NodeMuxConnectionsJettyTest {
       String studioOrigin,
       String ideOrigin) {}
 
-  private static SpaceAccess allowedChatSpaceAccess() {
+  private static SpaceAccess allowedSpaceAccess() {
     SpaceAccess access = mock(SpaceAccess.class);
     when(access.canUseEnvironment(any(), any())).thenReturn(true);
     return access;

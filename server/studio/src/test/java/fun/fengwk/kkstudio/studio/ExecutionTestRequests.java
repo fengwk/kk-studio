@@ -22,6 +22,6 @@ final class ExecutionTestRequests {
   }
 
   static ExecutionRequest admitted(Execution execution, List<String> args) {
-    return new ExecutionRequest(execution, ChatSpaceTestIds.nextId(), args, null, null, () -> true);
+    return new ExecutionRequest(execution, SpaceTestIds.nextId(), args, null, null, () -> true);
   }
 }

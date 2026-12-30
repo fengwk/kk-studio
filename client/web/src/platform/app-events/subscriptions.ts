@@ -176,7 +176,7 @@ export class SubscriptionRegistry {
     return this.requestEntryRefresh(entry)
   }
 
-  restartResource(resource: Extract<ApplicationEventResource, { kind: 'chat-space-tree' }>): void {
+  restartResource(resource: Extract<ApplicationEventResource, { kind: 'space-tree' }>): void {
     const entry = this.entries.get(resourceKey(resource))
     if (entry == null || !this.isReady()) {
       return
@@ -191,7 +191,7 @@ export class SubscriptionRegistry {
   resetConnection(resubscribe: boolean): void {
     for (const entry of this.entries.values()) {
       entry.subscribedCursor = null
-      if (entry.resource.kind === 'chat-space-tree') this.resetDirectory(entry)
+      if (entry.resource.kind === 'space-tree') this.resetDirectory(entry)
       resetTreeRecoveryOnConnect(entry.tree)
       if (resubscribe && !entry.suspended) {
         this.sendSubscribe(entry)
@@ -290,7 +290,7 @@ export class SubscriptionRegistry {
 
   private sendSubscribe(entry: SubscriptionEntry): boolean {
     entry.subscribedCursor = null
-    if (entry.resource.kind === 'chat-space-tree') {
+    if (entry.resource.kind === 'space-tree') {
       this.resetDirectory(entry)
       entry.directoryId = createUuid()
       if (this.send({ type: 'subscribe', resource: entry.resource, subscriptionId: entry.directoryId })) return true

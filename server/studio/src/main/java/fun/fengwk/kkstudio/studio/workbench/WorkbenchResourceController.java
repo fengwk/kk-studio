@@ -5,28 +5,28 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
-import fun.fengwk.kkstudio.studio.ChatSpaceResourceProjection;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceAgentDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceEnvironmentDTO;
+import fun.fengwk.kkstudio.studio.SpaceResourceProjection;
+import fun.fengwk.kkstudio.studio.dto.SpaceAgentDTO;
+import fun.fengwk.kkstudio.studio.dto.SpaceEnvironmentDTO;
 
 import java.util.List;
 
 @RestController
 @RequestMapping("/api/workbench")
 public class WorkbenchResourceController {
-  private final ChatSpaceResourceProjection resources;
+  private final SpaceResourceProjection resources;
 
-  public WorkbenchResourceController(ChatSpaceResourceProjection resources) {
+  public WorkbenchResourceController(SpaceResourceProjection resources) {
     this.resources = resources;
   }
 
   @GetMapping("/environments")
-  public List<ChatSpaceEnvironmentDTO> environments(StudioPrincipal actor) {
+  public List<SpaceEnvironmentDTO> environments(StudioPrincipal actor) {
     return resources.environments(actor.userId());
   }
 
   @GetMapping("/agents")
-  public List<ChatSpaceAgentDTO> agents(StudioPrincipal actor) {
+  public List<SpaceAgentDTO> agents(StudioPrincipal actor) {
     return resources.agents(actor.userId());
   }
 }

@@ -232,14 +232,14 @@ export interface FileGrantRequestContext {
 }
 
 export function validateFileGrantIntent(intent: FileGrantIntent): void {
-  const validCommon = isRecord(intent) && isCanonicalPositiveSigned64(intent.chatSpaceId)
+  const validCommon = isRecord(intent) && isCanonicalPositiveSigned64(intent.spaceId)
   const valid = validCommon && (intent.mode === 'read'
-    ? hasExactKeys(intent, ['mode', 'chatSpaceId', 'operationId', 'receiptId']) && isCanonicalUuid(intent.operationId) && isCanonicalPositiveSigned64(intent.receiptId)
+    ? hasExactKeys(intent, ['mode', 'spaceId', 'operationId', 'receiptId']) && isCanonicalUuid(intent.operationId) && isCanonicalPositiveSigned64(intent.receiptId)
     : intent.mode === 'upload' && isCanonicalPositiveSigned64(intent.environmentId)
       && isCanonicalUuid(intent.operationId) && typeof intent.cwd === 'string' && intent.cwd.length > 0
       && intent.cwd.trim() === intent.cwd
-      && ((hasExactKeys(intent, ['mode', 'chatSpaceId', 'environmentId', 'cwd', 'operationId', 'sessionId', 'threadId']) && isCanonicalPositiveSigned64(intent.sessionId) && isCanonicalPositiveSigned64(intent.threadId))
-        || (hasExactKeys(intent, ['mode', 'chatSpaceId', 'environmentId', 'cwd', 'operationId', 'createKey']) && isCanonicalUuid(intent.createKey))))
+      && ((hasExactKeys(intent, ['mode', 'spaceId', 'environmentId', 'cwd', 'operationId', 'sessionId', 'threadId']) && isCanonicalPositiveSigned64(intent.sessionId) && isCanonicalPositiveSigned64(intent.threadId))
+        || (hasExactKeys(intent, ['mode', 'spaceId', 'environmentId', 'cwd', 'operationId', 'createKey']) && isCanonicalUuid(intent.createKey))))
   if (!valid) {
     throw new FileGrantError('INVALID_METADATA')
   }

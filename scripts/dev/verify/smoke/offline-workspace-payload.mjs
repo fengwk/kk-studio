@@ -11,7 +11,7 @@ export function buildOfflineSessionRequest({ title, environmentId, cwd, agentId,
   }
   return {
     title,
-    groupId: null,
+    folderId: null,
     environmentId: canonicalId(environmentId, 'environmentId'),
     workspaceMode: 'EXISTING',
     cwd,

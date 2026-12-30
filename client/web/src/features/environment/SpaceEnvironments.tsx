@@ -8,9 +8,9 @@ import { Button } from '@/shared/ui/controls/Button'
 import { LoadingIndicator } from '@/shared/ui/feedback/LoadingSpinner'
 import { StateBlock } from '@/shared/ui/feedback/StateBlock'
 import { EnvironmentList, SpaceAssetOwnership } from './ide/EnvironmentList'
-import type { OpenTarget } from '@/features/chat-space/pane-target'
-import { chatSpaceAgentsQuery, chatSpaceEnvironmentsQuery, chatSpaceKeys } from '@/features/chat-space/queries'
-import { SidebarSection } from '@/features/chat-space/SidebarSection'
+import type { OpenTarget } from '@/features/space/pane-target'
+import { spaceAgentsQuery, spaceEnvironmentsQuery, spaceKeys } from '@/features/space/queries'
+import { SidebarSection } from '@/features/space/SidebarSection'
 
 export function SpaceEnvironments({ spaceId, userId, open }: {
   spaceId?: string
@@ -19,32 +19,32 @@ export function SpaceEnvironments({ spaceId, userId, open }: {
 }) {
   const { t } = useI18n()
   const client = useQueryClient()
-  const environments = useQuery(chatSpaceEnvironmentsQuery(spaceId))
-  const agents = useQuery(chatSpaceAgentsQuery(spaceId))
+  const environments = useQuery(spaceEnvironmentsQuery(spaceId))
+  const agents = useQuery(spaceAgentsQuery(spaceId))
   useResourceSync(open ? null : { kind: 'environments' }, {
-    sync: () => client.invalidateQueries({ queryKey: chatSpaceKeys.environments(spaceId) }), syncOn: name => name === 'changed',
+    sync: () => client.invalidateQueries({ queryKey: spaceKeys.environments(spaceId) }), syncOn: name => name === 'changed',
   })
   const back = { from: spaceId ? `/spaces/${spaceId}` : '/' }
-  return <div className="chat-space-sections">
-    <SidebarSection title={t('chatSpace.environments')} count={environments.data?.length}>
-      {environments.isPending && <LoadingIndicator label={t('chatSpace.loading')} />}
+  return <div className="space-sections">
+    <SidebarSection title={t('space.environments')} count={environments.data?.length}>
+      {environments.isPending && <LoadingIndicator label={t('space.loading')} />}
       {environments.isError && <StateBlock tone="danger" title={t('shared.requestFailed')}
         action={<Button onClick={() => void environments.refetch()}>{t('shared.retry')}</Button>} />}
       {environments.isSuccess && (environments.data.length === 0 ? <>
-        <p className="chat-space-section-note">{t('chatSpace.noEnvironments')}</p>
-        <Link className="chat-space-section-link" to="/settings/environments" state={back}>{t('chatSpace.openEnvironmentSettings')}</Link>
+        <p className="space-section-note">{t('space.noEnvironments')}</p>
+        <Link className="space-section-link" to="/settings/environments" state={back}>{t('space.openEnvironmentSettings')}</Link>
       </> :
         <EnvironmentList environments={environments.data} userId={userId} open={open}
           actions={environment => environment.ownerId !== userId && <BorrowedAsset kind="environments"
             id={environment.id} name={environment.name} ownerId={environment.ownerId} />} />)}
     </SidebarSection>
-    <SidebarSection title={t('chatSpace.agents')} count={agents.data?.length}>
-      {agents.isPending && <LoadingIndicator label={t('chatSpace.loading')} />}
+    <SidebarSection title={t('space.agents')} count={agents.data?.length}>
+      {agents.isPending && <LoadingIndicator label={t('space.loading')} />}
       {agents.isError && <StateBlock tone="danger" title={t('shared.requestFailed')}
         action={<Button onClick={() => void agents.refetch()}>{t('shared.retry')}</Button>} />}
       {agents.isSuccess && (agents.data.length === 0
-        ? <p className="chat-space-section-note">{t('chatSpace.noAgents')}</p>
-        : <ul className="environment-list" aria-label={t('chatSpace.agents')}>{agents.data.map(agent => {
+        ? <p className="space-section-note">{t('space.noAgents')}</p>
+        : <ul className="environment-list" aria-label={t('space.agents')}>{agents.data.map(agent => {
           const owned = agent.ownerId === userId
           return <li className="environment-list__item" key={agent.id}>
             <div className="environment-list__summary">
@@ -55,7 +55,7 @@ export function SpaceEnvironments({ spaceId, userId, open }: {
               name={formatAgentLabel(agent.name, agent.environmentName)} ceiling={agent.cliPermissions} />}
           </li>
         })}</ul>)}
-      <Link className="chat-space-section-link" to="/settings/agents" state={back}>{t('chatSpace.openAgentSettings')}</Link>
+      <Link className="space-section-link" to="/settings/agents" state={back}>{t('space.openAgentSettings')}</Link>
     </SidebarSection>
   </div>
 }

@@ -8,15 +8,15 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.ExecutionRequest;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionThreadPage;
-import fun.fengwk.kkstudio.studio.ChatSpaceThreadSearch.ById;
-import fun.fengwk.kkstudio.studio.ChatSpaceThreadSearch.Scope;
-import fun.fengwk.kkstudio.studio.ChatSpaceThreadSearch.StandardScope;
+import fun.fengwk.kkstudio.studio.SpaceThreadSearch.ById;
+import fun.fengwk.kkstudio.studio.SpaceThreadSearch.Scope;
+import fun.fengwk.kkstudio.studio.SpaceThreadSearch.StandardScope;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Set;
 
 @Component
-record ExecutionThreadSearchOperation(ChatSpaceThreadSearch search, ObjectMapper json)
+record ExecutionThreadSearchOperation(SpaceThreadSearch search, ObjectMapper json)
     implements ExecutionOperations.Operation {
   @Override
   public String name() {

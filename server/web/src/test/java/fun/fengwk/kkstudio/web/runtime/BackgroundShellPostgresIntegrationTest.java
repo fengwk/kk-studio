@@ -92,9 +92,9 @@ import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsService;
-import fun.fengwk.kkstudio.studio.ChatSpaceService;
-import fun.fengwk.kkstudio.studio.ChatSpaceSessionCreation;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreateDTO;
+import fun.fengwk.kkstudio.studio.SpaceService;
+import fun.fengwk.kkstudio.studio.SpaceSessionCreation;
+import fun.fengwk.kkstudio.studio.dto.SpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 
 import java.net.URI;
@@ -139,7 +139,7 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
   @Autowired private FakeTransport transport;
   @Autowired private SystemSettingsService systemSettings;
   @LocalServerPort private int port;
-  @Autowired private ChatSpaceSessionCreation sessionCreation;
+  @Autowired private SpaceSessionCreation sessionCreation;
   @Autowired private EnvironmentHostQueries hostQueries;
   @Autowired private HarnessRuntime runtime;
   @Autowired private HarnessStore store;
@@ -151,7 +151,7 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
   @Autowired private JdbcTemplate jdbc;
   @Autowired private AgentRuntimeReader agentSnapshots;
   @Autowired private AgentService agents;
-  @Autowired private ChatSpaceService chatSpaces;
+  @Autowired private SpaceService spaces;
   @Autowired private PlatformTransactionManager transactionManager;
 
   @Autowired
@@ -892,7 +892,7 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
     when(hostQueries.directory(any(), any(), any())).thenReturn(true);
     when(hostQueries.agentContext(any(), any(), any(), eq(false)))
         .thenReturn(HostAgentContext.EMPTY);
-    var space = chatSpaces.create(owner, "background shell");
+    var space = spaces.create(owner, "background shell");
     Long environmentId = nextId();
     jdbc.update(
         "insert into environment (id, owner_user_id, name, registration_token_hash, config) values (?, ?, ?, repeat('a',64), '{}'::jsonb)",
@@ -909,7 +909,7 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
                 owner,
                 space.id(),
                 UUID.randomUUID(),
-                new ChatSpaceSessionCreateDTO(
+                new SpaceSessionCreateDTO(
                     "Background shell",
                     null,
                     environmentId,

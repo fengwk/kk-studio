@@ -307,15 +307,15 @@ public class ExecutionOperations implements ExecutionCallHandler {
           args);
       case "CREATION_ABORTED" -> diagnostic(
           reason, "FAILED", "The original creation was aborted.", args);
-      case "WORKSPACE_CONFIRMATION_REQUIRED", "TRASH_CONFIRMATION_REQUIRED" -> diagnostic(
+      case "WORKSPACE_CONFIRMATION_REQUIRED", "USER_CONFIRMATION_REQUIRED" -> diagnostic(
           reason, "NOT_STARTED", "Preview the operation and confirm the current scope.", args);
       case "ASSET_OWNER_CHANGED",
           "CWD_PROBE_FAILED",
           "DIRECTORY_ANCHOR_CHANGED",
           "DIRECTORY_CHANGED",
           "ENVIRONMENT_OFFLINE",
-          "GROUP_CYCLE",
-          "GROUP_NOT_EMPTY",
+          "FOLDER_CYCLE",
+          "FOLDER_NOT_EMPTY",
           "INVALID_TURN_END",
           "DELEGATION_CONCURRENCY_EXCEEDED",
           "DELEGATION_LIMIT_EXCEEDED",
@@ -331,15 +331,15 @@ public class ExecutionOperations implements ExecutionCallHandler {
           "LOCAL_ANSWER_REQUEST_LIMIT",
           "SCHEDULE_DELETED",
           "SCHEDULE_TARGET_CHANGED",
-          "SESSION_DELETION_SCOPE",
-          "SESSION_SCHEDULE_TARGET",
+          "BRANCH_SCOPE_CHANGED",
+          "SPACE_NOT_EMPTY",
           "STALE_VERSION",
           "THREAD_NAME_CONFLICT",
           "TURN_AUTHORIZATION_CHANGED",
           "TURN_PLACEMENT_CHANGED",
           "TURN_SELECTION_CHANGED",
           "WORKSPACE_COMMIT_UNAVAILABLE",
-          "WORKSPACE_MERGE_UNSUPPORTED",
+          "WORKSPACE_COMPARE_UNSUPPORTED",
           "WORKSPACE_NOT_INVALIDATED",
           "WORKSPACE_PLACEMENT_CHANGED",
           "WORKSPACE_REBUILD_NOT_MANAGED" -> diagnostic(reason, "NOT_STARTED", CHECK_STATE, args);

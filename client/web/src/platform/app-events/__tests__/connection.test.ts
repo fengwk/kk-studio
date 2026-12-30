@@ -112,16 +112,16 @@ describe('ApplicationEventConnection', () => {
     // 同 socket 上其他资源与后续健康帧仍正常到达。
     socket.emitServer({
       type: 'event',
-      resource: { kind: 'chat-space-tree', id: SPACE_ID },
+      resource: { kind: 'space-tree', id: SPACE_ID },
       name: 'snapshot',
-      data: { groups: [], sessions: [] },
+      data: { folders: [], sessions: [] },
       subscriptionId: '00000000-0000-4000-8000-000000000002',
     })
     expect(onMessage).toHaveBeenLastCalledWith({
       type: 'event',
-      resource: { kind: 'chat-space-tree', id: SPACE_ID },
+      resource: { kind: 'space-tree', id: SPACE_ID },
       name: 'snapshot',
-      data: { groups: [], sessions: [] },
+      data: { folders: [], sessions: [] },
       subscriptionId: '00000000-0000-4000-8000-000000000002',
     })
     // 合法服务端帧仍刷新活性基线（出现过坏载荷不会被误当失联）。
@@ -217,10 +217,10 @@ describe('ApplicationEventConnection', () => {
     // transport open（尚未 connected）即允许发送：订阅重发必须先于握手完成。
     const socket = harness.openLatest()
     expect(
-      connection.send({ type: 'unsubscribe', resource: { kind: 'chat-space-tree', id: SPACE_ID } }),
+      connection.send({ type: 'unsubscribe', resource: { kind: 'space-tree', id: SPACE_ID } }),
     ).toBe(true)
     expect(socket.sentMessages()).toEqual([
-      { type: 'unsubscribe', resource: { kind: 'chat-space-tree', id: SPACE_ID } },
+      { type: 'unsubscribe', resource: { kind: 'space-tree', id: SPACE_ID } },
     ])
   })
 

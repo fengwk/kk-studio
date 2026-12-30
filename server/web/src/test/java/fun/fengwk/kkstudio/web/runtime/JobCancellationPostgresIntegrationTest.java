@@ -61,9 +61,9 @@ import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsService;
 import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsUpdateDTO;
-import fun.fengwk.kkstudio.studio.ChatSpaceService;
-import fun.fengwk.kkstudio.studio.ChatSpaceSessionCreation;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreateDTO;
+import fun.fengwk.kkstudio.studio.SpaceService;
+import fun.fengwk.kkstudio.studio.SpaceSessionCreation;
+import fun.fengwk.kkstudio.studio.dto.SpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 
 import java.net.URI;
@@ -97,7 +97,7 @@ class JobCancellationPostgresIntegrationTest extends WebPostgresTestSupport {
   @LocalServerPort private int port;
   @Autowired private SystemSettingsService systemSettings;
   @Autowired private EchoModelGateway echoGateway;
-  @Autowired private ChatSpaceSessionCreation sessionCreation;
+  @Autowired private SpaceSessionCreation sessionCreation;
   @Autowired private EnvironmentHostQueries hostQueries;
   @Autowired private HarnessRuntime runtime;
   @Autowired private HarnessStore store;
@@ -107,7 +107,7 @@ class JobCancellationPostgresIntegrationTest extends WebPostgresTestSupport {
   @Autowired private JdbcTemplate jdbc;
   @Autowired private AgentRuntimeReader agentSnapshots;
   @Autowired private AgentService agents;
-  @Autowired private ChatSpaceService chatSpaces;
+  @Autowired private SpaceService spaces;
   @Autowired private PlatformTransactionManager transactionManager;
   private AgentRuntime frozenAgent;
   private final List<HarnessWorkDispatcher> testDispatchers = new ArrayList<>();
@@ -194,7 +194,7 @@ class JobCancellationPostgresIntegrationTest extends WebPostgresTestSupport {
               }
               return HostAgentContext.EMPTY;
             });
-    var space = chatSpaces.create(owner, "async production task");
+    var space = spaces.create(owner, "async production task");
     Long environmentId = nextId();
     jdbc.update(
         "insert into environment (id, owner_user_id, name, registration_token_hash, config) values (?, ?, ?, repeat('a',64), '{}'::jsonb)",
@@ -207,7 +207,7 @@ class JobCancellationPostgresIntegrationTest extends WebPostgresTestSupport {
                 owner,
                 space.id(),
                 UUID.randomUUID(),
-                new ChatSpaceSessionCreateDTO(
+                new SpaceSessionCreateDTO(
                     "Async task",
                     null,
                     environmentId,

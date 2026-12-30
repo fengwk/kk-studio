@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import type { OpenTarget } from '@/features/chat-space/pane-target'
+import type { OpenTarget } from '@/features/space/pane-target'
 import { LoadingSpinner } from '@/shared/ui/feedback/LoadingSpinner'
 import '@/shared/ui/layout/list-row.css'
 import { useI18n } from '@/shared/i18n'
@@ -19,7 +19,7 @@ export interface EnvironmentListProps {
 
 export function SpaceAssetOwnership({ owned }: { owned: boolean }) {
   const { t } = useI18n()
-  return <span>{t(owned ? 'chatSpace.owned' : 'chatSpace.shared')}</span>
+  return <span>{t(owned ? 'space.owned' : 'space.shared')}</span>
 }
 
 export function EnvironmentList({ environments, userId, open, actions }: EnvironmentListProps) {

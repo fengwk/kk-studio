@@ -123,8 +123,8 @@ describe('IDE contract validation', () => {
       ReturnType<typeof buildOpenRequest>,
       { action: 'resume' }
     >
-    expect(buildOpenRequest(pending(), BROWSER)).not.toHaveProperty('chatSpaceId')
-    expect(resumeRequest).not.toHaveProperty('chatSpaceId')
+    expect(buildOpenRequest(pending(), BROWSER)).not.toHaveProperty('spaceId')
+    expect(resumeRequest).not.toHaveProperty('spaceId')
     const response = openedView({ bindingEpoch: '13' })
     expect(validateOpenResponse(ENV, VIEW, resumeRequest, response)).toMatchObject({
       viewId: VIEW,

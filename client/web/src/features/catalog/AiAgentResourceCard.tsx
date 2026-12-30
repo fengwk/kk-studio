@@ -84,8 +84,8 @@ export function AgentResourceCard({
       subtitle={agent.description || agent.systemPrompt || label}
       rows={rows}
       extraAction={<Button variant="secondary" size="compact"
-        aria-label={t('chatSpace.agentSharingTitle', { name: label })} onClick={() => setSharing(true)}>
-        <Share2 aria-hidden="true" />{t('chatSpace.agentSharing')}
+        aria-label={t('space.agentSharingTitle', { name: label })} onClick={() => setSharing(true)}>
+        <Share2 aria-hidden="true" />{t('space.agentSharing')}
       </Button>}
       onEdit={onEdit}
       onDelete={onDelete}

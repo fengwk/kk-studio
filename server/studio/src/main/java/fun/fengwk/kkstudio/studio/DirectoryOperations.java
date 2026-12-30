@@ -38,23 +38,23 @@ class DirectoryOperations {
   }
 
   @Bean
-  Operation groupCreate() {
-    return operation("group.create");
+  Operation folderCreate() {
+    return operation("folder.create");
   }
 
   @Bean
-  Operation groupRename() {
-    return operation("group.rename");
+  Operation folderRename() {
+    return operation("folder.rename");
   }
 
   @Bean
-  Operation groupMove() {
-    return operation("group.move");
+  Operation folderMove() {
+    return operation("folder.move");
   }
 
   @Bean
-  Operation groupRemove() {
-    return operation("group.remove");
+  Operation folderRemove() {
+    return operation("folder.remove");
   }
 
   @Bean
@@ -78,7 +78,7 @@ class DirectoryOperations {
       public ExecutionResult execute(ExecutionRequest request) {
         var args = new ArrayList<>(request.args());
         Long space = request.execution().space();
-        for (int i = name.equals("group.create") ? 0 : 1; i + 1 < args.size(); i += 2) {
+        for (int i = name.equals("folder.create") ? 0 : 1; i + 1 < args.size(); i += 2) {
           if (args.get(i).equals("--space")) {
             args.remove(i);
             try {
@@ -117,17 +117,17 @@ class DirectoryOperations {
       ExecutionTransactions.Directory scope,
       List<String> args,
       ExecutionRequest request) {
-    boolean group = name.startsWith("group.");
+    boolean folder = name.startsWith("folder.");
     Function<Long, ExecutionResult> receipt =
         id ->
             ExecutionOperations.success(
-                json, Map.of(group ? "folderId" : "sessionId", id.toString()));
-    if (name.equals("group.create")) {
+                json, Map.of(folder ? "folderId" : "sessionId", id.toString()));
+    if (name.equals("folder.create")) {
       var options = options(args, Set.of("--name", "--parent"));
       var command =
-          new ChatSpaceDirectory.CreateGroup(
+          new SpaceDirectory.CreateFolder(
               parent(options.getOrDefault("--parent", "root")), required(options, "--name"));
-      return () -> scope.createGroup(command, receipt);
+      return () -> scope.createFolder(command, receipt);
     }
     if (args.isEmpty()) {
       throw new IllegalArgumentException();
@@ -135,36 +135,36 @@ class DirectoryOperations {
     Long id = DecimalLongs.parsePositive(args.getFirst(), "id");
     var flags = args.subList(1, args.size());
     switch (name) {
-      case "group.rename", "session.rename" -> {
-        String field = group ? "name" : "title";
+      case "folder.rename", "session.rename" -> {
+        String field = folder ? "name" : "title";
         var values = options(flags, Set.of("--" + field, "--expect-" + field));
         var command =
-            new ChatSpaceDirectory.Rename(
+            new SpaceDirectory.Rename(
                 id, required(values, "--" + field), required(values, "--expect-" + field));
-        return () -> scope.rename(group, command, receipt);
+        return () -> scope.rename(folder, command, receipt);
       }
-      case "group.move", "session.move" -> {
+      case "folder.move", "session.move" -> {
         var values = options(flags, Set.of("--to", "--expect-parent", "--before", "--after"));
         if (values.containsKey("--before") && values.containsKey("--after")) {
           throw new IllegalArgumentException();
         }
         var command =
-            new ChatSpaceDirectory.Move(
+            new SpaceDirectory.Move(
                 id,
                 parent(required(values, "--to")),
                 parent(required(values, "--expect-parent")),
                 optionalId(values.get("--before")),
                 optionalId(values.get("--after")));
-        return () -> scope.move(group, command, receipt);
+        return () -> scope.move(folder, command, receipt);
       }
-      case "group.remove" -> {
+      case "folder.remove" -> {
         var values = options(flags, Set.of("--confirmation"));
         String token = values.get("--confirmation");
         if (token != null) {
           DelegationFlags.uuid(values, "--confirmation");
         }
         return () ->
-            scope.removeGroup(
+            scope.removeFolder(
                 id,
                 title -> {
                   if (!transactions.authorizedNow(request.authorized())) {

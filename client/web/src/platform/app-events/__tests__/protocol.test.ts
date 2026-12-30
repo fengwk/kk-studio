@@ -19,10 +19,10 @@ const threadResource = { kind: 'thread', id: THREAD_ID } as const
 const treeResource = { kind: 'thread-tree', id: THREAD_ID } as const
 const interactionsResource = { kind: 'interactions' } as const
 const environmentsResource = { kind: 'environments' } as const
-const chatSpaceResource = { kind: 'chat-space', id: THREAD_ID } as const
-const chatSpaceTreeResource = { kind: 'chat-space-tree', id: THREAD_ID } as const
-const directory = { resource: chatSpaceTreeResource, subscriptionId: '00000000-0000-4000-8000-000000000007' }
-const chatSpacesResource = { kind: 'chat-spaces' } as const
+const spaceResource = { kind: 'space', id: THREAD_ID } as const
+const spaceTreeResource = { kind: 'space-tree', id: THREAD_ID } as const
+const directory = { resource: spaceTreeResource, subscriptionId: '00000000-0000-4000-8000-000000000007' }
+const spacesResource = { kind: 'spaces' } as const
 const EVENT_NODE_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const CONNECTION_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
 const BROWSER_SESSION_ID = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
@@ -135,9 +135,9 @@ describe('encodeClientMessage', () => {
     ).toEqual({ type: 'subscribe', resource: threadResource })
     expect(
       JSON.parse(
-        encodeClientMessage({ type: 'unsubscribe', resource: chatSpaceTreeResource }),
+        encodeClientMessage({ type: 'unsubscribe', resource: spaceTreeResource }),
       ),
-    ).toEqual({ type: 'unsubscribe', resource: chatSpaceTreeResource })
+    ).toEqual({ type: 'unsubscribe', resource: spaceTreeResource })
     expect(
       JSON.parse(encodeClientMessage({ type: 'subscribe', resource: treeResource })),
     ).toEqual({ type: 'subscribe', resource: treeResource })
@@ -154,10 +154,10 @@ describe('encodeClientMessage', () => {
         encodeClientMessage({ type: 'subscribe', resource: environmentsResource }),
       ),
     ).toEqual({ type: 'subscribe', resource: environmentsResource })
-    expect(JSON.parse(encodeClientMessage({ type: 'subscribe', resource: chatSpaceResource })))
-      .toEqual({ type: 'subscribe', resource: chatSpaceResource })
-    expect(JSON.parse(encodeClientMessage({ type: 'subscribe', resource: chatSpacesResource })))
-      .toEqual({ type: 'subscribe', resource: chatSpacesResource })
+    expect(JSON.parse(encodeClientMessage({ type: 'subscribe', resource: spaceResource })))
+      .toEqual({ type: 'subscribe', resource: spaceResource })
+    expect(JSON.parse(encodeClientMessage({ type: 'subscribe', resource: spacesResource })))
+      .toEqual({ type: 'subscribe', resource: spacesResource })
   })
 })
 
@@ -268,7 +268,7 @@ describe('connection identity and ide-use', () => {
     const fileGrant = {
       type: 'file-grant' as const, requestId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
       publicKey: 'A'.repeat(43), mode: 'read' as const,
-      chatSpaceId: ENVIRONMENT_ID, operationId: THREAD_ID, receiptId: VIEW_ID,
+      spaceId: ENVIRONMENT_ID, operationId: THREAD_ID, receiptId: VIEW_ID,
     }
     const p2pOffer = {
       type: 'p2p-offer' as const, signalId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
@@ -357,9 +357,9 @@ describe('decodeServerMessage', () => {
     }
   })
 
-  it('decodes versionless ChatSpace directory snapshots and rejects cursors', () => {
+  it('decodes versionless Space directory snapshots and rejects cursors', () => {
     // The production NON_NULL mapper omits the root group's parent and a root session’s group.
-    const data = { groups: [{ id: THREAD_ID, name: 'Root', position: 0 }],
+    const data = { folders: [{ id: THREAD_ID, name: 'Root', position: 0 }],
       sessions: [{ workspaceMode: 'EXISTING', id: SESSION_ID, position: 0, title: 'Session', threads: [], cwd: '/work', environmentId: ENVIRONMENT_ID, createdByUserId: THREAD_ID }] }
     expect(decodeServerMessage(JSON.stringify({
       type: 'event', ...directory, name: 'snapshot', data,
@@ -374,19 +374,19 @@ describe('decodeServerMessage', () => {
     ]) {
       expect(decodeServerMessage(JSON.stringify({
         type: 'event', ...directory, name: 'snapshot', data: { ...data, sessions },
-      }))).toEqual({ ...invalidPayload(chatSpaceTreeResource, 'chat-space-tree', 'snapshot'), subscriptionId: '00000000-0000-4000-8000-000000000007' })
+      }))).toEqual({ ...invalidPayload(spaceTreeResource, 'space-tree', 'snapshot'), subscriptionId: '00000000-0000-4000-8000-000000000007' })
     }
     const frame = (sessions: unknown[]) => JSON.stringify({
       type: 'event', ...directory, name: 'snapshot',
       data: { ...data, sessions },
     })
     expect(decodeServerMessage(frame([{ ...data.sessions[0], workspaceMode: 'UNKNOWN' }])))
-      .toEqual({ ...invalidPayload(chatSpaceTreeResource, 'chat-space-tree', 'snapshot'), subscriptionId: '00000000-0000-4000-8000-000000000007' })
+      .toEqual({ ...invalidPayload(spaceTreeResource, 'space-tree', 'snapshot'), subscriptionId: '00000000-0000-4000-8000-000000000007' })
     const thread = { id: THREAD_ID, title: 'Main', cwd: '/managed/worktree', headEntryId: HEAD_ID, canCompare: true }
     const managed = { ...data.sessions[0], workspaceMode: 'MANAGED', cwd: null }
     for (const invalid of [{ cwd: undefined }, { headEntryId: '0' }, { canCompare: 'true' }]) {
       expect(decodeServerMessage(frame([{ ...managed, threads: [{ ...thread, ...invalid }] }])))
-        .toEqual({ ...invalidPayload(chatSpaceTreeResource, 'chat-space-tree', 'snapshot'), subscriptionId: '00000000-0000-4000-8000-000000000007' })
+        .toEqual({ ...invalidPayload(spaceTreeResource, 'space-tree', 'snapshot'), subscriptionId: '00000000-0000-4000-8000-000000000007' })
     }
     expect(decodeServerMessage(frame([{ ...managed, threads: [thread] }]))).toEqual(expect.objectContaining({ name: 'snapshot' }))
     const legacyBranches = {
@@ -395,16 +395,16 @@ describe('decodeServerMessage', () => {
     }
     expect(decodeServerMessage(JSON.stringify({
       type: 'event', ...directory, name: 'snapshot', data: legacyBranches,
-    }))).toEqual({ ...invalidPayload(chatSpaceTreeResource, 'chat-space-tree', 'snapshot'), subscriptionId: '00000000-0000-4000-8000-000000000007' })
+    }))).toEqual({ ...invalidPayload(spaceTreeResource, 'space-tree', 'snapshot'), subscriptionId: '00000000-0000-4000-8000-000000000007' })
   })
 
-  it('decodes ChatSpace directory deltas scoped to a subscription, without a base cursor', () => {
-    const data = { groups: [], sessions: [], removedGroupIds: [], removedSessionIds: [SESSION_ID] }
+  it('decodes Space directory deltas scoped to a subscription, without a base cursor', () => {
+    const data = { folders: [], sessions: [], removedFolderIds: [], removedSessionIds: [SESSION_ID] }
     const frame = { type: 'event', ...directory, name: 'delta', data }
     expect(decodeServerMessage(JSON.stringify(frame))).toEqual(frame)
     expect(decodeServerMessage(JSON.stringify({ ...frame, subscriptionId: undefined }))).toBeNull()
     expect(decodeServerMessage(JSON.stringify({ ...frame, data: { ...data, fromCursor: '1' } }))).toEqual({
-      ...invalidPayload(chatSpaceTreeResource, 'chat-space-tree', 'delta'), subscriptionId: directory.subscriptionId,
+      ...invalidPayload(spaceTreeResource, 'space-tree', 'delta'), subscriptionId: directory.subscriptionId,
     })
   })
 
@@ -513,7 +513,7 @@ describe('decodeServerMessage', () => {
       // 执行树没有 version。
       { type: 'snapshot-ref', resource: treeResource, version: '1' },
       // 其他资源不会以整帧溢出形式出现。
-      { type: 'snapshot-ref', resource: chatSpaceResource },
+      { type: 'snapshot-ref', resource: spaceResource },
       { type: 'snapshot-ref', resource: { kind: 'thread', id: 'not-a-uuid' }, version: '1' },
       // 字段集精确：不得混入 event 的字段。
       { type: 'snapshot-ref', resource: threadResource, fingerprint: 'a'.repeat(64), version: '1', name: 'snapshot' },
@@ -540,10 +540,10 @@ describe('decodeServerMessage', () => {
     // 载荷值（错误值 987654321 与其它业务字段）不会进入报文。
     expect(JSON.stringify(message)).not.toContain('987654321')
     expect(decodeServerMessage(JSON.stringify({
-      type: 'event', ...directory, name: 'snapshot', data: { groups: [], sessions: [], treeVersion: '3' },
+      type: 'event', ...directory, name: 'snapshot', data: { folders: [], sessions: [], treeVersion: '3' },
     }))).toEqual({
       type: 'error', ...directory, code: INVALID_EVENT_PAYLOAD,
-      message: 'received an invalid chat-space-tree snapshot payload for this resource',
+      message: 'received an invalid space-tree snapshot payload for this resource',
     })
   })
 
@@ -563,12 +563,12 @@ describe('decodeServerMessage', () => {
       JSON.stringify({ type: 'event', resource: { kind: 'file', id: THREAD_ID }, name: 'snapshot', data: {} }),
       // 非法 resource/name 组合。
       JSON.stringify({ type: 'event', resource: threadResource, name: 'delta', data: {} }),
-      JSON.stringify({ type: 'event', resource: chatSpaceTreeResource, name: 'changed', data: {} }),
+      JSON.stringify({ type: 'event', resource: spaceTreeResource, name: 'changed', data: {} }),
       JSON.stringify({ type: 'event', resource: threadResource, name: 'unknown', data: {} }),
       // cursor 出现与否与组合不符：属于连接级违规，不得被降级为资源错误。
       JSON.stringify({ type: 'event', resource: threadResource, name: 'snapshot', data: threadSnapshot(), cursor: '43' }),
       JSON.stringify({ type: 'event', resource: treeResource, name: 'snapshot', data: { nodes: [] } }),
-      JSON.stringify({ type: 'event', resource: chatSpaceTreeResource, name: 'snapshot', data: { groups: [], sessions: [] } }),
+      JSON.stringify({ type: 'event', resource: spaceTreeResource, name: 'snapshot', data: { folders: [], sessions: [] } }),
     ]) {
       expect(decodeServerMessage(raw)).toBeNull()
     }
@@ -729,7 +729,7 @@ describe('decodeServerMessage', () => {
         JSON.stringify({
           
           type: 'resync',
-          resource: { kind: 'chat-space-tree', id: 7 },
+          resource: { kind: 'space-tree', id: 7 },
         }),
       ),
     ).toBeNull()
@@ -873,7 +873,7 @@ describe('decodeServerMessage', () => {
   })
 
   it('rejects cross-resource illegal names', () => {
-    // chat-space-tree 上不允许 realtime
+    // space-tree 上不允许 realtime
     expect(
       decodeServerMessage(
         JSON.stringify({
@@ -890,7 +890,7 @@ describe('decodeServerMessage', () => {
         JSON.stringify({
           
           type: 'event',
-          resource: chatSpaceResource,
+          resource: spaceResource,
           name: 'realtime',
           data: { type: 'MODEL_DELTA' },
         }),
@@ -909,7 +909,7 @@ describe('decodeServerMessage', () => {
     const directoryVersion = {
       
       type: 'event',
-      resource: chatSpaceTreeResource,
+      resource: spaceTreeResource,
       name: 'version',
       data: { version: '3' },
     }
@@ -1075,7 +1075,7 @@ describe('backend wire samples', () => {
 
   it('decodes the backend resync frame', () => {
     const raw =
-      `{"type":"resync","resource":{"kind":"chat-space-tree","id":"${THREAD_ID}"},"subscriptionId":"00000000-0000-4000-8000-000000000007"}`
+      `{"type":"resync","resource":{"kind":"space-tree","id":"${THREAD_ID}"},"subscriptionId":"00000000-0000-4000-8000-000000000007"}`
     expect(decodeServerMessage(raw)).toEqual({
       type: 'resync',
       ...directory,

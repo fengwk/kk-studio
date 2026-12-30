@@ -36,7 +36,7 @@ import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
 import fun.fengwk.kkstudio.platform.settings.SystemSettings;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
-import fun.fengwk.kkstudio.studio.ChatSpaceService;
+import fun.fengwk.kkstudio.studio.SpaceService;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 
@@ -63,7 +63,7 @@ class ProviderProxyFailurePostgresIntegrationTest extends WebPostgresTestSupport
   @LocalServerPort private int port;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private ObjectMapper json;
-  @Autowired private ChatSpaceService chatSpaces;
+  @Autowired private SpaceService spaces;
   @Autowired private HarnessWorkDispatcher workers;
   @Autowired private SystemSettingsSnapshot settings;
   @Autowired private EnvironmentDaemonServer daemon;
@@ -76,7 +76,7 @@ class ProviderProxyFailurePostgresIntegrationTest extends WebPostgresTestSupport
   @Test
   void exposesProxyConflictInFailedTurnHistoryAndModelDiscovery() throws Exception {
     Long actor = WebAccountTestFixture.adminUserId(jdbc);
-    Long space = chatSpaces.create(actor, "Provider proxy test").id();
+    Long space = spaces.create(actor, "Provider proxy test").id();
     Long environment = nextId();
     jdbc.update(
         "insert into environment(id,owner_user_id,name,config) values (?,?,'Fixture','{}'::jsonb)",
@@ -143,7 +143,7 @@ class ProviderProxyFailurePostgresIntegrationTest extends WebPostgresTestSupport
       var created =
           send(
               client,
-              request("/api/chat-spaces/" + space + "/sessions")
+              request("/api/spaces/" + space + "/sessions")
                   .header("Content-Type", "application/json")
                   .header("Idempotency-Key", UUID.randomUUID().toString())
                   .POST(HttpRequest.BodyPublishers.ofString(body)),

@@ -74,11 +74,11 @@ function deferred<T = void>() {
 function uploadIntent(intent: UploadIntent, operationId: string): UploadIntent {
   return intent.sessionId
     ? {
-        mode: 'upload', chatSpaceId: intent.chatSpaceId, environmentId: intent.environmentId,
+        mode: 'upload', spaceId: intent.spaceId, environmentId: intent.environmentId,
         cwd: intent.cwd, sessionId: intent.sessionId, threadId: intent.threadId, operationId,
       }
     : {
-        mode: 'upload', chatSpaceId: intent.chatSpaceId, environmentId: intent.environmentId,
+        mode: 'upload', spaceId: intent.spaceId, environmentId: intent.environmentId,
         cwd: intent.cwd, createKey: crypto.randomUUID(), operationId,
       }
 }

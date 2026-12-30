@@ -17,7 +17,7 @@ it('assembles split UTF-8 in an isolated buffer and deletes only the confirmed v
     .mockResolvedValueOnce({})
   const { rerender } = render(<IdeRecovery environmentId="12" ready />)
   fireEvent.click(screen.getByRole('button', { name: '恢复备份' }))
-  expect(send.mock.calls[0][1].body).not.toHaveProperty('chatSpaceId')
+  expect(send.mock.calls[0][1].body).not.toHaveProperty('spaceId')
   fireEvent.click(await screen.findByText('文档 1'))
   const buffer = await screen.findByRole('textbox')
   expect(buffer).toHaveValue('中')

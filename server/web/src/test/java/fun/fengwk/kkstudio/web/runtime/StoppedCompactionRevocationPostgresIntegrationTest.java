@@ -77,9 +77,9 @@ import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation.Purpose;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation.Selection;
 import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsService;
-import fun.fengwk.kkstudio.studio.ChatSpaceService;
-import fun.fengwk.kkstudio.studio.ChatSpaceSessionCreation;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreateDTO;
+import fun.fengwk.kkstudio.studio.SpaceService;
+import fun.fengwk.kkstudio.studio.SpaceSessionCreation;
+import fun.fengwk.kkstudio.studio.dto.SpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.web.StudioAccountFilter;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
@@ -118,8 +118,8 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
   @Autowired private StudioAccountFilter accountFilter;
   @Autowired private ObjectMapper mapper;
   @Autowired private JdbcTemplate jdbc;
-  @Autowired private ChatSpaceService chatSpaces;
-  @Autowired private ChatSpaceSessionCreation sessionCreation;
+  @Autowired private SpaceService spaces;
+  @Autowired private SpaceSessionCreation sessionCreation;
   @Autowired private StudioAccountService accounts;
   @Autowired private HarnessStore store;
   @Autowired private HarnessRuntime runtime;
@@ -208,21 +208,21 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
   // An admitted stopped compaction is revoked before its deferred processor can resume.
   @Test
   void revocationUsesOpenStoppedCompactionIdentityFromProductionAdmission() throws Exception {
-    var space = chatSpaces.create(actorId, "stopped compaction revocation " + UUID.randomUUID());
+    var space = spaces.create(actorId, "stopped compaction revocation " + UUID.randomUUID());
     String username = "compact-" + UUID.randomUUID().toString().substring(0, 8);
     var member = accounts.create(username, WebAccountTestFixture.ADMIN_PASSWORD, StudioRole.USER);
     var memberCookie =
         new Cookie(
             "studio_session",
             accounts.login(username, WebAccountTestFixture.ADMIN_PASSWORD).token());
-    chatSpaces.putMember(actorId, space.id(), member.id());
+    spaces.putMember(actorId, space.id(), member.id());
     environmentShares.share(actorId, environmentId, member.id());
     var session =
         sessionCreation.create(
             actorId,
             space.id(),
             UUID.randomUUID(),
-            new ChatSpaceSessionCreateDTO(
+            new SpaceSessionCreateDTO(
                 "stopped compaction",
                 null,
                 environmentId,
@@ -308,7 +308,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
           compactionStart.compaction().childThreadId().toString(),
           body.path("childThreadId").asText());
 
-      chatSpaces.removeMember(actorId, space.id(), member.id());
+      spaces.removeMember(actorId, space.id(), member.id());
       await(
           () ->
               compactionEnd(threadId)
@@ -329,14 +329,14 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
 
   @Test
   void manualCompactionRunsBuiltinSummaryWithRequestActorAndNoParentHostIo() throws Exception {
-    var space = chatSpaces.create(actorId, "manual compaction " + UUID.randomUUID());
+    var space = spaces.create(actorId, "manual compaction " + UUID.randomUUID());
     String username = "manual-" + UUID.randomUUID().toString().substring(0, 8);
     var member = accounts.create(username, WebAccountTestFixture.ADMIN_PASSWORD, StudioRole.USER);
     var memberCookie =
         new Cookie(
             "studio_session",
             accounts.login(username, WebAccountTestFixture.ADMIN_PASSWORD).token());
-    chatSpaces.putMember(actorId, space.id(), member.id());
+    spaces.putMember(actorId, space.id(), member.id());
     environmentShares.share(actorId, environmentId, member.id());
     agentShares.share(actorId, agentId, member.id());
     Long threadId =
@@ -345,7 +345,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
                 actorId,
                 space.id(),
                 UUID.randomUUID(),
-                new ChatSpaceSessionCreateDTO(
+                new SpaceSessionCreateDTO(
                     "manual compaction",
                     null,
                     environmentId,
@@ -434,14 +434,14 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
         "acceptance-stub",
         "branch override model",
         validConfig);
-    var space = chatSpaces.create(actorId, "manual override " + UUID.randomUUID());
+    var space = spaces.create(actorId, "manual override " + UUID.randomUUID());
     Long threadId =
         sessionCreation
             .create(
                 actorId,
                 space.id(),
                 UUID.randomUUID(),
-                new ChatSpaceSessionCreateDTO(
+                new SpaceSessionCreateDTO(
                     "manual override",
                     null,
                     environmentId,
@@ -481,14 +481,14 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
   @Test
   void concurrentTurnAfterCompactionSelectionRejectsFreezeWithoutRollingBackOtherActor()
       throws Exception {
-    var space = chatSpaces.create(actorId, "compaction interleave " + UUID.randomUUID());
+    var space = spaces.create(actorId, "compaction interleave " + UUID.randomUUID());
     String username = "interleave-" + UUID.randomUUID().toString().substring(0, 8);
     var member = accounts.create(username, WebAccountTestFixture.ADMIN_PASSWORD, StudioRole.USER);
     var memberCookie =
         new Cookie(
             "studio_session",
             accounts.login(username, WebAccountTestFixture.ADMIN_PASSWORD).token());
-    chatSpaces.putMember(actorId, space.id(), member.id());
+    spaces.putMember(actorId, space.id(), member.id());
     environmentShares.share(actorId, environmentId, member.id());
     agentShares.share(actorId, agentId, member.id());
     Long threadId =
@@ -497,7 +497,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
                 actorId,
                 space.id(),
                 UUID.randomUUID(),
-                new ChatSpaceSessionCreateDTO(
+                new SpaceSessionCreateDTO(
                     "compaction interleave",
                     null,
                     environmentId,
@@ -570,14 +570,14 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
 
   @Test
   void revokedAgentShareAfterCompactionSelectionReturnsNotFoundWithoutWrites() throws Exception {
-    var space = chatSpaces.create(actorId, "compaction revocation interleave " + UUID.randomUUID());
+    var space = spaces.create(actorId, "compaction revocation interleave " + UUID.randomUUID());
     String username = "revoke-" + UUID.randomUUID().toString().substring(0, 8);
     var member = accounts.create(username, WebAccountTestFixture.ADMIN_PASSWORD, StudioRole.USER);
     var memberCookie =
         new Cookie(
             "studio_session",
             accounts.login(username, WebAccountTestFixture.ADMIN_PASSWORD).token());
-    chatSpaces.putMember(actorId, space.id(), member.id());
+    spaces.putMember(actorId, space.id(), member.id());
     environmentShares.share(actorId, environmentId, member.id());
     agentShares.share(actorId, agentId, member.id());
     Long threadId =
@@ -586,7 +586,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
                 actorId,
                 space.id(),
                 UUID.randomUUID(),
-                new ChatSpaceSessionCreateDTO(
+                new SpaceSessionCreateDTO(
                     "compaction revocation interleave",
                     null,
                     environmentId,

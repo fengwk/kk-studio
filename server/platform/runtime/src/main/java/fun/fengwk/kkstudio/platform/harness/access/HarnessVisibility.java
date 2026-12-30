@@ -14,7 +14,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Read visibility for Harness resources comes from membership in the Chat Space placing the root
+ * Read visibility for Harness resources comes from membership in the Space placing the root
  * session.
  */
 @Service

@@ -248,15 +248,15 @@ test('real.tool_read_image reads RED_PNG via read tool, approves WAITING_APPROVA
       if (route === '/api/platform/environments') {
         return { status: 200, json: [{ id: envId, name: 'tool-e2e', status: 'READY', statusExpiresAt: null }] }
       }
-      if (method === 'POST' && route === `/api/chat-spaces/${spaceId}/sessions`) {
+      if (method === 'POST' && route === `/api/spaces/${spaceId}/sessions`) {
         sessionBody = body
         const pngs = readdirSync(directory).filter((name) => name.endsWith('.png'))
         assert.equal(pngs.length, 1)
         writtenPngSize = readFileSync(path.join(directory, pngs[0])).length
         return { status: 200, json: { sessionId, threadId } }
       }
-      if (route === `/api/chat-spaces/${spaceId}/tree`) return { status: 200, json: { groups: [], sessions: [{ id: sessionId, title: 's', threads: [{ id: threadId, title: 'main' }] }] } }
-      if (route === '/api/chat-spaces') return { status: 200, json: [{ id: spaceId, version: '1', title: 'fixture' }] }
+      if (route === `/api/spaces/${spaceId}/tree`) return { status: 200, json: { folders: [], sessions: [{ id: sessionId, title: 's', threads: [{ id: threadId, title: 'main' }] }] } }
+      if (route === '/api/spaces') return { status: 200, json: [{ id: spaceId, version: '1', title: 'fixture' }] }
       if (method === 'DELETE') return { status: 204, json: null }
       if (method === 'PUT' && route === `/api/harness/threads/${threadId}/tool-invocations/${invId}/approval`) {
         assert.equal(body.controlId, controlId)

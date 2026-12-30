@@ -3,9 +3,9 @@ import { EventEmitter } from 'node:events'
 import { Buffer } from 'node:buffer'
 import test from 'node:test'
 import { expectStorage, runComposerMatrix } from '../ui/composer-matrix.mjs'
-import { clearChatSpaceBrowserState } from '../ui/chat-space-helpers.mjs'
+import { clearSpaceBrowserState } from '../ui/space-helpers.mjs'
 import { missingUiCapabilities } from '../lib/ui-capabilities.mjs'
-import { waitForThreadSubscription } from '../ui/chat-space-contracts.mjs'
+import { waitForThreadSubscription } from '../ui/space-contracts.mjs'
 
 const deployment = 'abc00000-0000-4000-8000-000000000001'
 const otherDeployment = 'abc00000-0000-4000-8000-000000000002'
@@ -30,7 +30,7 @@ function stubAuthFetch(getUserId) {
   }
 }
 
-test('ChatSpace observer requires a thread ack, ignoring connected and other resources', async () => {
+test('Space observer requires a thread ack, ignoring connected and other resources', async () => {
   const page = new EventEmitter()
   const threadId = '111'
   const socket = (path) => Object.assign(new EventEmitter(), {
@@ -63,7 +63,7 @@ test('ChatSpace observer requires a thread ack, ignoring connected and other res
   emit(other, ack)
   emit(current, { type: 'connected', eventNodeId: threadId,
     connectionId: '22222222-2222-4222-8222-222222222222' })
-  emit(current, { ...ack, resource: { kind: 'chat-space-tree', id: threadId } })
+  emit(current, { ...ack, resource: { kind: 'space-tree', id: threadId } })
   current.emit('framereceived', { payload: JSON.stringify(ack) })
   await Promise.resolve()
   assert.equal(resolved, false)
@@ -78,7 +78,7 @@ test('the Thread reload regression is registered once and needs only the free UI
   // Enumerate real registrations without running browser callbacks or duplicating the UI inventory.
   await runComposerMatrix({
     run(id, _title, _case, options) {
-      if (id === 'ui.chat-space.thread.snapshot_reload') registrations.push(options)
+      if (id === 'ui.space.thread.snapshot_reload') registrations.push(options)
     },
   })
   assert.equal(registrations.length, 1)
@@ -182,11 +182,11 @@ test('IndexedDB draft observer isolates deployments and accounts and rejects inv
   }
 })
 
-test('clearChatSpaceBrowserState removes only current deployment and account keys from their respective stores', async () => {
+test('clearSpaceBrowserState removes only current deployment and account keys from their respective stores', async () => {
   const { localStorage, sessionStorage } = globalThis
   const restoreFetch = stubAuthFetch(() => '101')
   const spaceId = '103'
-  const key = (deploymentId, kind, userId) => `kk-studio:${deploymentId}:chat-space-${kind}:${JSON.stringify([userId, spaceId])}`
+  const key = (deploymentId, kind, userId) => `kk-studio:${deploymentId}:space-${kind}:${JSON.stringify([userId, spaceId])}`
   const panes = new Set([
     key(deployment, 'panes', '101'), key(deployment, 'panes', '102'), key(otherDeployment, 'panes', '101'),
   ])
@@ -201,7 +201,7 @@ test('clearChatSpaceBrowserState removes only current deployment and account key
     evaluate: (fn, arg) => fn(arg),
   }
   try {
-    await clearChatSpaceBrowserState(page, { space: { id: spaceId } })
+    await clearSpaceBrowserState(page, { space: { id: spaceId } })
     assert.deepEqual([...panes], [key(deployment, 'panes', '102'), key(otherDeployment, 'panes', '101')])
     assert.deepEqual([...sidebars], [key(deployment, 'sidebar', '102'), key(otherDeployment, 'sidebar', '101')])
   } finally {

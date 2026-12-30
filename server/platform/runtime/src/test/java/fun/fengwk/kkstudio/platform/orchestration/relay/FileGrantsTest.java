@@ -160,7 +160,7 @@ class FileGrantsTest {
   }
 
   @Test
-  void rechecksFileAuthorizationOnChatSpaceAndArchiveHints() {
+  void rechecksFileAuthorizationOnSpaceAndArchiveHints() {
     Long user = nextId();
     UUID loginSession = UUID.randomUUID();
     UUID holder = UUID.randomUUID();

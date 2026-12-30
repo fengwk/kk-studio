@@ -25,7 +25,7 @@ import {
   runBenchmark,
   runPhase,
   summarizeSamples,
-  validateGroupCreateResponse,
+  validateFolderCreateResponse,
   validateCatalogResponse,
   validateHealthResponse,
   validateReportRoot,
@@ -118,7 +118,7 @@ test('frozen threshold values fail closed for errors, latency, throughput, and s
   assert.deepEqual(THRESHOLDS, {
     health: { maxErrors: 0, maxP95Ms: 250, minThroughputRps: 50, minSamples: MIN_SAMPLES },
     catalog: { maxErrors: 0, maxP95Ms: 500, minThroughputRps: 25, minSamples: MIN_SAMPLES },
-    group: { maxErrors: 0, maxP95Ms: 1500, minThroughputRps: 5, minSamples: MIN_SAMPLES },
+    folder: { maxErrors: 0, maxP95Ms: 1500, minThroughputRps: 5, minSamples: MIN_SAMPLES },
   })
 
   const healthy = summarizeSamples(
@@ -146,8 +146,8 @@ test('frozen threshold values fail closed for errors, latency, throughput, and s
   assert.match(evaluateScenario('health', errored).failures.join(' '), /errors/)
 
   const tooFew = summarizeSamples([{ ok: true, durationMs: 1 }], 1)
-  assert.equal(evaluateScenario('group', tooFew).passed, false)
-  assert.match(evaluateScenario('group', tooFew).failures.join(' '), /samples/)
+  assert.equal(evaluateScenario('folder', tooFew).passed, false)
+  assert.match(evaluateScenario('folder', tooFew).failures.join(' '), /samples/)
 })
 
 const LARGE_ID = '9007199254740993'
@@ -157,7 +157,7 @@ const INVALID_IDS = [
   '00000000-0000-4000-8000-000000000001', '9223372036854775808', '10000000000000000000',
 ]
 
-test('response validators enforce health, catalog list, and Group receipt contracts', () => {
+test('response validators enforce health, catalog list, and Folder receipt contracts', () => {
   // Lists and receipts are returned directly, not under a nested data member.
   assert.doesNotThrow(() => validateHealthResponse({ status: 200, json: { status: 'UP' } }))
   assert.throws(
@@ -223,29 +223,29 @@ test('response validators enforce health, catalog list, and Group receipt contra
 
   for (const id of ['1', LARGE_ID, MAX_ID]) {
     const receipt = { id }
-    assert.deepEqual(validateGroupCreateResponse({ status: 200, json: receipt }), receipt)
+    assert.deepEqual(validateFolderCreateResponse({ status: 200, json: receipt }), receipt)
   }
   for (const id of INVALID_IDS) {
     assert.throws(
-      () => validateGroupCreateResponse({ status: 200, json: { id } }),
-      /group create id must be a canonical positive decimal/,
+      () => validateFolderCreateResponse({ status: 200, json: { id } }),
+      /folder create id must be a canonical positive decimal/,
     )
   }
-  assert.throws(() => validateGroupCreateResponse({ status: 201, json: { id: LARGE_ID } }), /expected HTTP 200/)
+  assert.throws(() => validateFolderCreateResponse({ status: 201, json: { id: LARGE_ID } }), /expected HTTP 200/)
   for (const extra of [{ kind: 'GROUP' }, { revision: '0' }, { treeVersion: '1' }]) {
     assert.throws(
-      () => validateGroupCreateResponse({ status: 200, json: { id: LARGE_ID, ...extra } }),
+      () => validateFolderCreateResponse({ status: 200, json: { id: LARGE_ID, ...extra } }),
       /must return only id/,
     )
   }
 })
 
 test('benchmark setup requires a versionless directory with both flat arrays', () => {
-  const tree = { groups: [], sessions: [] }
+  const tree = { folders: [], sessions: [] }
   assert.deepEqual(validateTreeResponse({ status: 200, json: tree }), tree)
   assert.throws(() => validateTreeResponse({ status: 404, json: tree }), /expected HTTP 200/)
-  for (const json of [{ ...tree, treeVersion: '0' }, { groups: [] }, { ...tree, sessions: {} }]) {
-    assert.throws(() => validateTreeResponse({ status: 200, json }), /only flat groups and sessions arrays/)
+  for (const json of [{ ...tree, treeVersion: '0' }, { folders: [] }, { ...tree, sessions: {} }]) {
+    assert.throws(() => validateTreeResponse({ status: 200, json }), /only flat folders and sessions arrays/)
   }
 })
 
@@ -309,7 +309,7 @@ test('report writer creates timestamped and latest summary/report files', (t) =>
       requestTimeoutMs: 5000,
       reportRoot,
       skipBuild: true,
-      concurrency: { health: 16, catalog: 16, group: 4 },
+      concurrency: { health: 16, catalog: 16, folder: 4 },
     },
     isolation: {
       composeFile: 'deploy/test/compose.yaml',
@@ -357,7 +357,7 @@ test('report writer creates timestamped and latest summary/report files', (t) =>
     const reportText = readFileSync(path.join(report.runDir, 'report.md'), 'utf8')
     assert.match(reportText, /persist until isolated test database\/volume cleanup/)
     assert.match(reportText, /empty-array serialization, not non-empty model serialization/)
-    assert.match(reportText, /\| group \| 1\.00 \| 1\.25 \|/)
+    assert.match(reportText, /\| folder \| 1\.00 \| 1\.25 \|/)
 
     const next = { ...summary, runId: '20260825T000001Z-test' }
     const archive = path.join(reportRoot, next.runId)
@@ -386,7 +386,7 @@ test('report writer creates timestamped and latest summary/report files', (t) =>
 })
 
 test(
-  'one-second local fake integration runs all fixed scenarios and retains created Chat Space groups',
+  'one-second local fake integration runs all fixed scenarios and retains created Space folders',
   { timeout: 30_000 },
   async () => {
     const reportRoot = mkdtempSync(path.join(tmpdir(), 'performance-fake-report-'))
@@ -423,33 +423,33 @@ test(
         if (method === 'GET' && url === '/api/platform/models') {
           return sendJson(response, 200, [])
         }
-        if (method === 'POST' && url === '/api/chat-spaces') {
-          assert.equal(firstWrites, 0, 'setup must finish before any Group create')
-          assert.equal(pendingSpace, undefined, 'the previous Chat Space must already be provisioned')
+        if (method === 'POST' && url === '/api/spaces') {
+          assert.equal(firstWrites, 0, 'setup must finish before any Folder create')
+          assert.equal(pendingSpace, undefined, 'the previous Space must already be provisioned')
           const { title, ...extra } = JSON.parse(await readRequestBody(request))
           assert.deepEqual(extra, {})
           assert.match(title, /^performance-/)
-          assert.equal(headers['idempotency-key'], undefined, 'Chat Space creation does not require idempotency')
+          assert.equal(headers['idempotency-key'], undefined, 'Space creation does not require idempotency')
           const id = String(nextId++)
           pendingSpace = id
           spaces.set(id, { title, creates: 0, inflight: false, treeReads: 0 })
           return sendJson(response, 200, { id, title, version: '0' })
         }
-        const [, spaceId, resource] = url.match(/^\/api\/chat-spaces\/([^/]+)\/(tree|groups)$/) ?? []
+        const [, spaceId, resource] = url.match(/^\/api\/spaces\/([^/]+)\/(tree|folders)$/) ?? []
         const space = spaces.get(spaceId)
         assert.ok(space, `unexpected ${method} ${url}`)
         if (method === 'GET' && resource === 'tree') {
           assert.equal(spaceId, pendingSpace)
           assert.equal(++space.treeReads, 1)
           pendingSpace = undefined
-          return sendJson(response, 200, { groups: [], sessions: [] })
+          return sendJson(response, 200, { folders: [], sessions: [] })
         }
         assert.equal(method, 'POST')
-        assert.equal(resource, 'groups')
+        assert.equal(resource, 'folders')
         assert.equal(space.treeReads, 1)
-        assert.equal(space.inflight, false, 'writes to each Chat Space must be serial')
+        assert.equal(space.inflight, false, 'writes to each Space must be serial')
         space.inflight = true
-        assert.equal(headers['idempotency-key'], undefined, 'Group creation has no request key')
+        assert.equal(headers['idempotency-key'], undefined, 'Folder creation has no request key')
         assert.deepEqual(JSON.parse(await readRequestBody(request)), {
           parentId: null,
           name: `${space.title}-${space.creates}`,
@@ -491,17 +491,17 @@ test(
       })
       assert.deepEqual(violations, [])
       assert.equal(result.summary.status, 'pass')
-      const groupScenario = result.summary.scenarios.find((scenario) => scenario.id === 'group')
-      assert.equal(groupScenario.name, 'Group create transaction')
-      assert.equal(groupScenario.path, '/api/chat-spaces/{spaceId}/groups')
+      const folderScenario = result.summary.scenarios.find((scenario) => scenario.id === 'folder')
+      assert.equal(folderScenario.name, 'Folder create transaction')
+      assert.equal(folderScenario.path, '/api/spaces/{spaceId}/folders')
       assert.equal(spaces.size, 4)
       assert.equal(firstWrites, 4)
-      assert.equal(spaces.size, 4, 'each worker gets an isolated Chat Space')
+      assert.equal(spaces.size, 4, 'each worker gets an isolated Space')
       const creates = [...spaces.values()].reduce((sum, space) => sum + space.creates, 0)
-      assert.equal(groupScenario.warmup.error, 0)
-      // Chat Space creation and tree reads do not contribute to either timed phase.
-      assert.equal(creates, groupScenario.warmup.requests + groupScenario.metrics.requests)
-      assert.equal(creates, groupScenario.warmup.success + groupScenario.metrics.success)
+      assert.equal(folderScenario.warmup.error, 0)
+      // Space creation and tree reads do not contribute to either timed phase.
+      assert.equal(creates, folderScenario.warmup.requests + folderScenario.metrics.requests)
+      assert.equal(creates, folderScenario.warmup.success + folderScenario.metrics.success)
       assert.equal('cleanup' in result.summary, false)
       assert.equal(result.summary.scenarios.length, 3)
       for (const scenario of result.summary.scenarios) {

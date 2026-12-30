@@ -78,7 +78,7 @@ it.each([true, false])('releases the RTC probe pool before returning (upgrade co
     environmentId: '2', daemonInstanceId: crypto.randomUUID(), daemonPublicKey: relayPublicKey, p2p: { stunUrls: [] },
   })
   const probe = probeRtc({
-    mode: 'upload', environmentId: '2', chatSpaceId: '1', cwd: '/project',
+    mode: 'upload', environmentId: '2', spaceId: '1', cwd: '/project',
     operationId: crypto.randomUUID(), createKey: crypto.randomUUID(),
   }, 'direct')
   const result = completes ? expect(probe).resolves.toMatchObject({ route: 'P2P', results: 2 })

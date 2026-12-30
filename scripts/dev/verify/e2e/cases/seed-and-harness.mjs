@@ -13,8 +13,8 @@ import {
   sleep,
 } from '../lib/http.mjs'
 import {
-  createChatSpace,
-  createChatSpaceSession,
+  createSpace,
+  createSpaceSession,
   getThreadSnapshot,
   submitTurn,
   waitForQuiescentThread,
@@ -239,8 +239,8 @@ registerCase({
         name: `summary-${suffix}`,
         systemPrompt: 'Reply after the request summary is observed.',
       })
-      space = await createChatSpace(ctx, { title: `e2e-request-summary-${suffix}` })
-      const created = await createChatSpaceSession(ctx, space.id, {
+      space = await createSpace(ctx, { title: `e2e-request-summary-${suffix}` })
+      const created = await createSpaceSession(ctx, space.id, {
         idempotencyKey: cid(),
         title: `request-summary-${suffix}`,
         environmentId: environment.id,
@@ -251,7 +251,7 @@ registerCase({
       threadId = created.threadId
       await ctx.call(
         'PUT',
-        `/api/chat-spaces/${encodeURIComponent(space.id)}/members/${encodeURIComponent(other.user.id)}`,
+        `/api/spaces/${encodeURIComponent(space.id)}/members/${encodeURIComponent(other.user.id)}`,
       )
       await waitForQuiescentThread(ctx, threadId, { timeoutMs: 60_000, intervalMs: 100 })
       const endpoint = `/api/harness/builtin/threads/${encodeURIComponent(threadId)}/request-summary`

@@ -314,7 +314,7 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
                     origin,
                     cookie,
                     "GET",
-                    "/api/chat-spaces/"
+                    "/api/spaces/"
                         + space
                         + "/sessions/"
                         + createdSession
@@ -412,7 +412,7 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
   }
 
   private static String archivePath(Long space, Long session, Long receipt) {
-    return "/api/chat-spaces/"
+    return "/api/spaces/"
         + space
         + "/sessions/"
         + session

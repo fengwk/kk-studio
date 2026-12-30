@@ -146,7 +146,7 @@ public class ApplicationEventConfiguration {
       Supplier<ApplicationEventSettings> settingsProvider,
       ThreadSnapshotPublisher threadSnapshotPublisher,
       HarnessThreadService threadService,
-      ChatSpaceNotifications chatSpaceNotifications,
+      SpaceNotifications spaceNotifications,
       @Qualifier("applicationEventAdmissionExecutor") Executor eventWorker) {
     return new ApplicationEventHub(
         harnessChanges,
@@ -157,7 +157,7 @@ public class ApplicationEventConfiguration {
         () -> settingsProvider.get().queueCapacity(),
         threadSnapshotPublisher,
         threadService::requireExistingThread,
-        chatSpaceNotifications,
+        spaceNotifications,
         threadId -> realtimeSubscriptions.unregister(threadId, eventWorker));
   }
 

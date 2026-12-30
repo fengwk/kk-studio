@@ -73,9 +73,9 @@ import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
 import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsService;
-import fun.fengwk.kkstudio.studio.ChatSpaceService;
-import fun.fengwk.kkstudio.studio.ChatSpaceSessionCreation;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreateDTO;
+import fun.fengwk.kkstudio.studio.SpaceService;
+import fun.fengwk.kkstudio.studio.SpaceSessionCreation;
+import fun.fengwk.kkstudio.studio.dto.SpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.web.StudioAccountFilter;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
@@ -101,8 +101,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 /**
- * PostgreSQL regressions for automatic compaction through the authenticated ChatSpace submission
- * path.
+ * PostgreSQL regressions for automatic compaction through the authenticated Space submission path.
  */
 @Import({
   AutomaticCompactionPostgresIntegrationTest.GatewayConfiguration.class,
@@ -118,8 +117,8 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
   @Autowired private StudioAccountFilter accountFilter;
   @Autowired private ObjectMapper mapper;
   @Autowired private JdbcTemplate jdbc;
-  @Autowired private ChatSpaceService chatSpaces;
-  @Autowired private ChatSpaceSessionCreation sessionCreation;
+  @Autowired private SpaceService spaces;
+  @Autowired private SpaceSessionCreation sessionCreation;
   @Autowired private StudioAccountService accounts;
   @Autowired private HarnessStore store;
   @Autowired private HarnessRuntime runtime;
@@ -249,10 +248,10 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
         accounts.create("overflow-member", WebAccountTestFixture.ADMIN_PASSWORD, StudioRole.USER);
     var other =
         accounts.create("other-member", WebAccountTestFixture.ADMIN_PASSWORD, StudioRole.USER);
-    chatSpaces.putMember(actorId, pending.spaceId(), member.id());
+    spaces.putMember(actorId, pending.spaceId(), member.id());
     environmentShares.share(actorId, environmentId, member.id());
     agentShares.share(actorId, agentId, member.id());
-    chatSpaces.putMember(actorId, pending.spaceId(), other.id());
+    spaces.putMember(actorId, pending.spaceId(), other.id());
     var cookie =
         new Cookie(
             "studio_session",
@@ -328,7 +327,7 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
 
   private void removeMemberAndAwaitListeners(Long spaceId, Long memberId)
       throws InterruptedException {
-    chatSpaces.removeMember(actorId, spaceId, memberId);
+    spaces.removeMember(actorId, spaceId, memberId);
     var drained = new CountDownLatch(1);
     postCommitDispatcher.submit("membership-revocation-drained", drained::countDown);
     assertTrue(drained.await(AWAIT_SECONDS, TimeUnit.SECONDS));
@@ -348,7 +347,7 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
   }
 
   private CreatedThread createThread() throws Exception {
-    var space = chatSpaces.create(actorId, "automatic compaction " + UUID.randomUUID());
+    var space = spaces.create(actorId, "automatic compaction " + UUID.randomUUID());
     return createThread(space.id());
   }
 
@@ -358,7 +357,7 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
             actorId,
             spaceId,
             UUID.randomUUID(),
-            new ChatSpaceSessionCreateDTO(
+            new SpaceSessionCreateDTO(
                 "automatic compaction",
                 null,
                 environmentId,

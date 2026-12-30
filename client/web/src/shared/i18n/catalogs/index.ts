@@ -12,8 +12,8 @@ import { sharedCatalog } from '@/shared/i18n/catalogs/shared'
 import { skillsCatalog } from '@/shared/i18n/catalogs/skills'
 import { shortcutsCatalog } from '@/shared/i18n/catalogs/shortcuts'
 import { syncCatalog } from '@/shared/i18n/catalogs/sync'
-import { chatSpaceCatalog } from '@/shared/i18n/catalogs/chatSpace'
-import { chatSpacePanesCatalog } from '@/shared/i18n/catalogs/chatSpacePanes'
+import { spaceCatalog } from '@/shared/i18n/catalogs/space'
+import { spacePanesCatalog } from '@/shared/i18n/catalogs/spacePanes'
 
 export const messageCatalog = {
   ...accountCatalog,
@@ -30,8 +30,8 @@ export const messageCatalog = {
   ...skillsCatalog,
   ...shortcutsCatalog,
   ...syncCatalog,
-  ...chatSpaceCatalog,
-  ...chatSpacePanesCatalog,
+  ...spaceCatalog,
+  ...spacePanesCatalog,
 } as const
 
 export type TranslationKey = keyof typeof messageCatalog

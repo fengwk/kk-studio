@@ -13,12 +13,12 @@ import java.util.function.BooleanSupplier;
 
 /** Execution-scoped {@code session.create} operation. */
 @Component
-public class ExecutionSessionCreateOperation extends ChatSpaceDelegationOperation {
+public class ExecutionSessionCreateOperation extends SpaceDelegationOperation {
   private static final Set<String> REQUIRED =
       Set.of("--key", "--agent", "--environment", "--title", "--workspace-mode");
   private static final Set<String> OPTIONAL = Set.of("--cwd", "--parent", "--space");
 
-  ExecutionSessionCreateOperation(ChatSpaceDelegationService delegations, ObjectMapper json) {
+  ExecutionSessionCreateOperation(SpaceDelegationService delegations, ObjectMapper json) {
     super(delegations, json);
   }
 
@@ -34,7 +34,7 @@ public class ExecutionSessionCreateOperation extends ChatSpaceDelegationOperatio
     WorkspaceMode mode = WorkspaceMode.valueOf(flags.get("--workspace-mode"));
     return delegations.sessionCreate(
         execution,
-        new ChatSpaceDelegationService.SessionCreate(
+        new SpaceDelegationService.SessionCreate(
             DelegationFlags.uuid(flags, "--key"),
             DelegationFlags.id(flags, "--agent"),
             DelegationFlags.id(flags, "--environment"),

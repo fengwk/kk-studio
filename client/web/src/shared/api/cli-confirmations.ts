@@ -5,7 +5,7 @@ export const operationLabels = {
   'thread.delete': 'cli.thread.delete',
   'space.delete': 'cli.space.delete',
   'space.transfer': 'cli.space.transfer',
-  'group.remove': 'cli.group.remove',
+  'folder.remove': 'cli.folder.remove',
   'schedule.remove': 'cli.schedule.remove',
   'user.environment.share': 'cli.user.environment.share',
   'user.agent.delete': 'cli.user.agent.delete',

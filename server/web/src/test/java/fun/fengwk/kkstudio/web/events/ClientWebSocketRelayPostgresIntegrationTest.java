@@ -35,7 +35,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.RuntimeSnapshot;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.orchestration.RelayGrants;
 import fun.fengwk.kkstudio.platform.orchestration.TempRelayAuthorization;
-import fun.fengwk.kkstudio.studio.ChatSpaceService;
+import fun.fengwk.kkstudio.studio.SpaceService;
 import fun.fengwk.kkstudio.web.MuxWebSocketTestClient;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 import fun.fengwk.kkstudio.web.daemon.DaemonWebSocketController;
@@ -67,7 +67,7 @@ class ClientWebSocketRelayPostgresIntegrationTest extends WebPostgresTestSupport
   @LocalServerPort private int port;
   @Autowired private ObjectMapper json;
   @Autowired private StudioAccountService accounts;
-  @Autowired private ChatSpaceService spaces;
+  @Autowired private SpaceService spaces;
   @Autowired private EnvironmentDaemonServer daemonServer;
   @Autowired private JdbcClient jdbc;
   @Autowired private RelayGrants relayGrants;
@@ -115,7 +115,7 @@ class ClientWebSocketRelayPostgresIntegrationTest extends WebPostgresTestSupport
                     "type", "file-grant",
                     "mode", "upload",
                     "requestId", requestId,
-                    "chatSpaceId", space.toString(),
+                    "spaceId", space.toString(),
                     "publicKey",
                         Base64.getUrlEncoder().withoutPadding().encodeToString(new byte[32]),
                     "environmentId", card.environmentId(),
@@ -228,7 +228,7 @@ class ClientWebSocketRelayPostgresIntegrationTest extends WebPostgresTestSupport
                     "type", "file-grant",
                     "mode", "upload",
                     "requestId", requestId,
-                    "chatSpaceId", space.toString(),
+                    "spaceId", space.toString(),
                     "publicKey",
                         Base64.getUrlEncoder().withoutPadding().encodeToString(new byte[32]),
                     "environmentId", card.environmentId(),

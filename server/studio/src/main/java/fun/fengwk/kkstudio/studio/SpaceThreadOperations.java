@@ -1,0 +1,127 @@
+package fun.fengwk.kkstudio.studio;
+
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
+
+import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationGuard;
+
+import java.util.List;
+import java.util.Objects;
+import java.util.TreeSet;
+
+/**
+ * Persistent per-Thread operation occupancy. Rows commit before host I/O and are released later;
+ * thread_id primary key excludes concurrent writers without holding database row locks during I/O.
+ */
+@Component
+public class SpaceThreadOperations implements ThreadOperationGuard {
+  public static final String KIND_WORKSPACE_REBUILD = "WORKSPACE_REBUILD";
+  public static final String CONFLICT_REASON = "THREAD_OPERATION_CONFLICT";
+
+  private final JdbcClient jdbc;
+
+  public SpaceThreadOperations(JdbcClient jdbc) {
+    this.jdbc = jdbc;
+  }
+
+  /** Fails with 409 if any operation currently occupies this Thread. */
+  @Override
+  @Transactional(readOnly = true, isolation = Isolation.READ_COMMITTED)
+  public void requireFree(Long threadId) {
+    Objects.requireNonNull(threadId, "threadId");
+    boolean occupied =
+        jdbc.sql("select 1 from space_thread_operation where thread_id = :thread")
+            .param("thread", threadId)
+            .query(Integer.class)
+            .optional()
+            .isPresent();
+    if (occupied) {
+      throw conflict();
+    }
+  }
+
+  /**
+   * Atomically occupies all given Threads for one operation inside the current transaction. Rows
+   * are inserted in ascending database numeric order; any conflict rolls back the whole set.
+   */
+  @Transactional(isolation = Isolation.READ_COMMITTED)
+  public void acquire(Long actor, Long spaceId, Long operationId, String kind, List<Long> threads) {
+    Objects.requireNonNull(actor, "actor");
+    Objects.requireNonNull(spaceId, "spaceId");
+    Objects.requireNonNull(operationId, "operationId");
+    if (!KIND_WORKSPACE_REBUILD.equals(kind) || threads == null || threads.isEmpty()) {
+      throw new IllegalArgumentException("Invalid thread operation occupancy request");
+    }
+    var ordered = new TreeSet<Long>();
+    ordered.addAll(threads);
+    try {
+      for (Long threadId : ordered) {
+        jdbc.sql(
+                """
+                insert into space_thread_operation
+                  (thread_id, operation_id, space_id, kind, actor_user_id)
+                values (:thread, :operation, :space, :kind, :actor)
+                """)
+            .param("thread", threadId)
+            .param("operation", operationId)
+            .param("space", spaceId)
+            .param("kind", kind)
+            .param("actor", actor)
+            .update();
+      }
+    } catch (DuplicateKeyException occupied) {
+      throw conflict();
+    }
+  }
+
+  /** Releases only the rows owned by this operation instance; returns released row count. */
+  @Transactional(isolation = Isolation.READ_COMMITTED)
+  public int release(Long operationId) {
+    Objects.requireNonNull(operationId, "operationId");
+    return jdbc.sql("delete from space_thread_operation where operation_id = :operation")
+        .param("operation", operationId)
+        .update();
+  }
+
+  @Transactional(readOnly = true, isolation = Isolation.READ_COMMITTED)
+  public long countOwned(Long operationId) {
+    Objects.requireNonNull(operationId, "operationId");
+    return jdbc.sql("select count(*) from space_thread_operation where operation_id = :operation")
+        .param("operation", operationId)
+        .query(Long.class)
+        .single();
+  }
+
+  @Transactional(readOnly = true, isolation = Isolation.READ_COMMITTED)
+  public Long rebuildOperationAt(Long threadId) {
+    Objects.requireNonNull(threadId, "threadId");
+    return jdbc.sql(
+            "select operation_id from space_thread_operation where thread_id = :thread and kind = 'WORKSPACE_REBUILD'")
+        .param("thread", threadId)
+        .query(Long.class)
+        .optional()
+        .orElse(null);
+  }
+
+  @Transactional(isolation = Isolation.READ_COMMITTED)
+  public int reassign(Long fromOperationId, Long toOperationId) {
+    Objects.requireNonNull(fromOperationId, "fromOperationId");
+    Objects.requireNonNull(toOperationId, "toOperationId");
+    return jdbc.sql(
+            """
+            update space_thread_operation set operation_id = :to, updated_at = current_timestamp
+            where operation_id = :from and kind = 'WORKSPACE_REBUILD'
+            """)
+        .param("to", toOperationId)
+        .param("from", fromOperationId)
+        .update();
+  }
+
+  static DomainException conflict() {
+    return DomainException.conflict(CONFLICT_REASON, "Thread is occupied by another operation");
+  }
+}

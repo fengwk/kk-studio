@@ -138,13 +138,13 @@ class InteractionRootAttributionConsistencyTest {
 
     interactionService.submitInput(ACTOR, command);
 
-    // 查询仍通过可见性投影；写入另行锁定根 Session 的 Chat Space 授权。
+    // 查询仍通过可见性投影；写入另行锁定根 Session 的 Space 授权。
     verify(visibility, times(1)).visibleThreads(ACTOR, List.of(childThreadId));
     verify(turnAuthorization).lockActive(ACTOR.userId(), rootThreadId, turn);
     verify(runtime, times(1)).findRootThreadId(childThreadId);
   }
 
-  /** Interaction queries expose only roots placed in a visible Chat Space. */
+  /** Interaction queries expose only roots placed in a visible Space. */
   @Test
   void visibleUserRootIsAttributedToItsSpacePlacement() {
     Long root = id(1);

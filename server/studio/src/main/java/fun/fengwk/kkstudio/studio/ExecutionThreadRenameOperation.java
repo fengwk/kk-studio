@@ -35,7 +35,7 @@ final class ExecutionThreadRenameOperation implements Operation {
     if (scope.isEmpty()) {
       return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
     }
-    ChatSpaceDirectory.Rename command;
+    SpaceDirectory.Rename command;
     try {
       var args = request.args();
       Long thread = DelegationFlags.thread(args);
@@ -43,7 +43,7 @@ final class ExecutionThreadRenameOperation implements Operation {
           DelegationFlags.parse(
               args.subList(1, args.size()), Set.of("--name", "--expect-name"), Set.of());
       command =
-          new ChatSpaceDirectory.Rename(
+          new SpaceDirectory.Rename(
               thread,
               DelegationFlags.text(flags, "--name"),
               DelegationFlags.text(flags, "--expect-name"));

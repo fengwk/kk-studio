@@ -58,7 +58,7 @@ test('HTTP and execution entry points delegate persistence and transaction bound
       String sql = "select id " + /* projection */ "from agent";
     }`,
     [`${platform}/Send.java`]: 'class Send extends ExecutionThreadOperation { JdbcClient jdbc; }',
-    [`${app}/Start.java`]: `class Start extends ChatSpaceDelegationOperation {
+    [`${app}/Start.java`]: `class Start extends SpaceDelegationOperation {
       String sql = """
           insert into jobs (id) values (?)
           """;
@@ -552,17 +552,17 @@ class EnvironmentWorkRead {
   static final String SQL = "select exists (select 1 from durable_work where route_key = :id)";
 }
 `,
-    'server/studio/src/main/java/fun/fengwk/kkstudio/studio/infra/postgresql/ChatSpaceWorkRead.java':
+    'server/studio/src/main/java/fun/fengwk/kkstudio/studio/infra/postgresql/SpaceWorkRead.java':
       `package fun.fengwk.kkstudio.studio.infra.postgresql;
-class ChatSpaceWorkRead {
+class SpaceWorkRead {
   static final String SQL = """
       select 1 from durable_work w join space_session s on s.session_id = w.target_id
       """;
 }
 `,
-    'server/studio/src/main/java/fun/fengwk/kkstudio/studio/ChatSpaceWorkWrite.java':
+    'server/studio/src/main/java/fun/fengwk/kkstudio/studio/SpaceWorkWrite.java':
       `package fun.fengwk.kkstudio.studio;
-class ChatSpaceWorkWrite {
+class SpaceWorkWrite {
   static final String SQL = """
       update durable_work set available_at = statement_timestamp()
       """;
@@ -592,13 +592,13 @@ class IdeWorkRead {
       'Platform L2 must use the centralized work read contract instead of reading durable_work',
     )
     assert.equal(
-      messages.some((message) => message.includes('ChatSpaceWorkRead.java')),
+      messages.some((message) => message.includes('SpaceWorkRead.java')),
       true,
       'work-dependent products must not read durable_work directly even for domain joins',
     )
     assert.equal(
       messages.some((message) =>
-        message.includes('ChatSpaceWorkWrite.java:4: durable_work is owned by'),
+        message.includes('SpaceWorkWrite.java:4: durable_work is owned by'),
       ),
       true,
     )
@@ -855,8 +855,8 @@ class AccessWritesEnvironment {
   static final String SQL = "insert into environment (id) values (:id)";
 }
 `,
-    'server/studio/src/main/java/fun/fengwk/kkstudio/studio/infra/postgresql/ChatSpaceReadsHarness.java': `package fun.fengwk.kkstudio.studio.infra.postgresql;
-class ChatSpaceReadsHarness {
+    'server/studio/src/main/java/fun/fengwk/kkstudio/studio/infra/postgresql/SpaceReadsHarness.java': `package fun.fengwk.kkstudio.studio.infra.postgresql;
+class SpaceReadsHarness {
   static final String SQL = "select 1 from harness_thread";
 }
 `,
@@ -897,7 +897,7 @@ class ChatSpaceReadsHarness {
     )
     assert.equal(
       messages.includes(
-        'server/studio/src/main/java/fun/fengwk/kkstudio/studio/infra/postgresql/ChatSpaceReadsHarness.java:3: harness_thread is owned by ' +
+        'server/studio/src/main/java/fun/fengwk/kkstudio/studio/infra/postgresql/SpaceReadsHarness.java:3: harness_thread is owned by ' +
           `${owner}/harness/store and cannot be used here (from)`,
       ),
       true,
@@ -1064,9 +1064,9 @@ class EnvironmentWrites {
       """;
 }
 `,
-    'server/studio/src/main/java/fun/fengwk/kkstudio/studio/ChatSpaceWrites.java':
+    'server/studio/src/main/java/fun/fengwk/kkstudio/studio/SpaceWrites.java':
       `package fun.fengwk.kkstudio.studio;
-class ChatSpaceWrites {
+class SpaceWrites {
   static final String UPSERT = """
       insert into space (id, owner_user_id, title) values (?, ?, ?)
       on conflict (id) do update set title = excluded.title
@@ -1084,7 +1084,7 @@ class ChatSpaceWrites {
     assert.deepEqual(messages.sort(), [
       'docs/server/work.md:7: durable_work.target_kind 类型 must be the SQL type `varchar(16)`',
       'docs/server/work.md:8: durable_work.target_id 说明 must equal the SQL column comment',
-      'server/studio/src/main/java/fun/fengwk/kkstudio/studio/ChatSpaceWrites.java:4: updates space in place, so space must have updated_at',
+      'server/studio/src/main/java/fun/fengwk/kkstudio/studio/SpaceWrites.java:4: updates space in place, so space must have updated_at',
       ...[11, 13, 4, 8, 9].map((line) =>
         `server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment/EnvironmentWrites.java:${line}: update of environment must set updated_at`),
       `${schemaPath}:13: environment.owner_user_id has a foreign key but its comment says 无外键`,

@@ -1,5 +1,5 @@
 import { expect, type Page } from './fixture'
-import type { Patch } from '@/features/chat-space/workbench/model'
+import type { Patch } from '@/features/space/workbench/model'
 
 export async function mockTabs(page: Page) {
   const tabs: { id: string; title: string | null; layout: NonNullable<Patch['layout']>; position: number; version: string }[] = []

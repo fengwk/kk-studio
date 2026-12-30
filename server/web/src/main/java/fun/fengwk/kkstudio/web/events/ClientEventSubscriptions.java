@@ -5,7 +5,7 @@ import lombok.extern.slf4j.Slf4j;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessVisibility;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceTreeDTO;
+import fun.fengwk.kkstudio.studio.dto.SpaceTreeDTO;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKey;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKind;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.Signal;
@@ -30,7 +30,7 @@ final class ClientEventSubscriptions {
     private Subscription handle;
     private final UUID subscriptionId;
     // Under closeLock. Null directory after overflow means HTTP invalidation-only mode.
-    private ChatSpaceTreeDTO directory;
+    private SpaceTreeDTO directory;
     private boolean hintPending;
     private boolean hintWorkerRunning;
     private ThreadTreeEventPublisher.State threadTree;
@@ -47,9 +47,9 @@ final class ClientEventSubscriptions {
   private final EventStreamSender sender;
   private final Long userId;
   private final AtomicLong accessRevision;
-  private final SpaceAccess chatSpaces;
+  private final SpaceAccess spaces;
   private final HarnessVisibility harnessVisibility;
-  private final ChatSpaceTreeEventPublisher chatSpaceTreePublisher;
+  private final SpaceTreeEventPublisher spaceTreePublisher;
   private final ThreadTreeEventPublisher threadTreePublisher;
   private final Executor treeExecutor;
   private final ClientEventConnection connection;
@@ -61,7 +61,7 @@ final class ClientEventSubscriptions {
       EventStreamSender sender,
       Long userId,
       AtomicLong accessRevision,
-      SpaceAccess chatSpaces,
+      SpaceAccess spaces,
       HarnessVisibility harnessVisibility,
       ClientEventConnection.TreeProjection treeProjection,
       ClientEventConnection connection) {
@@ -70,9 +70,9 @@ final class ClientEventSubscriptions {
     this.sender = sender;
     this.userId = userId;
     this.accessRevision = accessRevision;
-    this.chatSpaces = chatSpaces;
+    this.spaces = spaces;
     this.harnessVisibility = harnessVisibility;
-    this.chatSpaceTreePublisher = treeProjection.chatSpaceTreePublisher();
+    this.spaceTreePublisher = treeProjection.spaceTreePublisher();
     this.threadTreePublisher = treeProjection.threadTreePublisher();
     this.treeExecutor = treeProjection.executor();
     this.connection = connection;
@@ -171,9 +171,9 @@ final class ClientEventSubscriptions {
       String treeCursor = null;
       Signal initialSignal =
           resource.kind().personalHint() ? new Signal.PersonalChanged(resource.kind()) : null;
-      ChatSpaceTreeDTO directory = null;
+      SpaceTreeDTO directory = null;
       ThreadTreeEventPublisher.State threadTree = null;
-      if (resource.kind() == ResourceKind.CHAT_SPACE_TREE
+      if (resource.kind() == ResourceKind.SPACE_TREE
           || resource.kind() == ResourceKind.THREAD_TREE) {
         StudioPrincipal treeActor = connection.recheckAuthentication();
         if (treeActor == null || !isActive(subscription)) {
@@ -193,9 +193,9 @@ final class ClientEventSubscriptions {
           }
         }
         try {
-          if (resource.kind() == ResourceKind.CHAT_SPACE_TREE) {
-            directory = chatSpaceTreePublisher.project(treeActor.userId(), resource.id());
-            initialSignal = new Signal.ChatSpaceTreeSnapshot(directory);
+          if (resource.kind() == ResourceKind.SPACE_TREE) {
+            directory = spaceTreePublisher.project(treeActor.userId(), resource.id());
+            initialSignal = new Signal.SpaceTreeSnapshot(directory);
           } else {
             var initial = threadTreePublisher.initialize(treeActor, treeRootId, afterTreeCursor);
             threadTree =
@@ -283,7 +283,7 @@ final class ClientEventSubscriptions {
 
   private void onSignal(ActiveSubscription subscription, Signal signal) {
     Runnable hint;
-    if (signal instanceof Signal.ChatSpaceTreeChanged) {
+    if (signal instanceof Signal.SpaceTreeChanged) {
       queueSpaceHint(subscription);
       return;
     }
@@ -352,7 +352,7 @@ final class ClientEventSubscriptions {
   private void processSpaceHints(ActiveSubscription subscription) {
     try {
       while (true) {
-        ChatSpaceTreeDTO before;
+        SpaceTreeDTO before;
         connection.lockClose();
         try {
           if (!isCurrent(subscription)) {
@@ -375,22 +375,22 @@ final class ClientEventSubscriptions {
       }
     } catch (RuntimeException error) {
       if (checkAccess(subscription, null)) {
-        log.warn("ChatSpace directory update failed for {}", subscription.resource, error);
+        log.warn("Space directory update failed for {}", subscription.resource, error);
         resetDirectory(subscription);
       }
     }
   }
 
-  private void projectDirectoryChange(ActiveSubscription subscription, ChatSpaceTreeDTO before) {
+  private void projectDirectoryChange(ActiveSubscription subscription, SpaceTreeDTO before) {
     // Directory visibility is all-or-nothing membership; an unrelated access hint does not
     // invalidate this projection. Every frame still checks current membership at send time.
-    var current = chatSpaceTreePublisher.project(userId, subscription.resource.id());
-    var delta = ChatSpaceTreeEventPublisher.diff(before, current);
+    var current = spaceTreePublisher.project(userId, subscription.resource.id());
+    var delta = SpaceTreeEventPublisher.diff(before, current);
     connection.lockClose();
     try {
       if (isCurrent(subscription)
           && delta != null
-          && enqueueSignal(subscription, new Signal.ChatSpaceTreeDelta(delta))
+          && enqueueSignal(subscription, new Signal.SpaceTreeDelta(delta))
           && subscription.directory != null) {
         subscription.directory = current;
       }
@@ -644,8 +644,8 @@ final class ClientEventSubscriptions {
   private static boolean isOversizedSnapshotFrame(Signal signal) {
     return signal instanceof Signal.ThreadSnapshot
         || signal instanceof Signal.ThreadTreeSnapshot
-        || signal instanceof Signal.ChatSpaceTreeSnapshot
-        || signal instanceof Signal.ChatSpaceTreeDelta
+        || signal instanceof Signal.SpaceTreeSnapshot
+        || signal instanceof Signal.SpaceTreeDelta
         || signal instanceof Signal.ThreadTreeDelta;
   }
 
@@ -706,15 +706,14 @@ final class ClientEventSubscriptions {
 
   private BooleanSupplier admission(ActiveSubscription subscription, Signal signal) {
     return switch (subscription.resource.kind()) {
-      case THREAD, THREAD_TREE, CHAT_SPACE, CHAT_SPACE_TREE -> new FrameAdmission(
-          subscription, null);
+      case THREAD, THREAD_TREE, SPACE, SPACE_TREE -> new FrameAdmission(subscription, null);
       case ACTOR_THREADS -> new FrameAdmission(
           subscription,
           signal instanceof Signal.ActorThreadsChanged changed ? changed.rootThreadId() : null);
       case INTERACTIONS -> signal instanceof Signal.InteractionsChanged changed
           ? new FrameAdmission(subscription, changed.rootThreadId())
           : null;
-      case WORKBENCH_TABS, ASSETS, SCHEDULES, CHAT_SPACES, ENVIRONMENTS -> null;
+      case WORKBENCH_TABS, ASSETS, SCHEDULES, SPACES, ENVIRONMENTS -> null;
     };
   }
 
@@ -780,11 +779,11 @@ final class ClientEventSubscriptions {
       case THREAD, THREAD_TREE -> harnessVisibility
           .visibleThreads(actor, List.of(resource.id()))
           .containsKey(resource.id());
-      case CHAT_SPACE, CHAT_SPACE_TREE -> chatSpaces.isMember(actor.userId(), resource.id());
+      case SPACE, SPACE_TREE -> spaces.isMember(actor.userId(), resource.id());
       case WORKBENCH_TABS,
           ASSETS,
           SCHEDULES,
-          CHAT_SPACES,
+          SPACES,
           ACTOR_THREADS,
           INTERACTIONS,
           ENVIRONMENTS -> true;

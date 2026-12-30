@@ -1,0 +1,223 @@
+package fun.fengwk.kkstudio.studio;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.jdbc.support.JdbcTransactionManager;
+import org.springframework.transaction.IllegalTransactionStateException;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+
+import fun.fengwk.kkstudio.common.error.DomainErrorCode;
+import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.studio.SpaceCreations.Kind;
+import fun.fengwk.kkstudio.studio.SpaceCreations.Reservation;
+import fun.fengwk.kkstudio.studio.SpaceCreations.State;
+
+import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
+
+@Testcontainers
+class SpaceCreationsPostgresTest {
+  @Container
+  static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
+
+  private static final String HASH = "a".repeat(64);
+  private static JdbcClient jdbc;
+  private static TransactionTemplate tx;
+  private static SpaceCreations creations;
+
+  @BeforeAll
+  static void setup() {
+    var ds =
+        new DriverManagerDataSource(
+            POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+    Flyway.configure().dataSource(ds).load().migrate();
+    jdbc = JdbcClient.create(ds);
+    var manager = new JdbcTransactionManager(ds);
+    tx = new TransactionTemplate(manager);
+    creations =
+        new SpaceCreations(jdbc, manager, new AtomicLong(9007199254740993L)::getAndIncrement);
+    jdbc.sql(
+            "insert into user_account(id,username,password_hash,role) values(1,'probe-owner','not-a-real-hash','USER')")
+        .update();
+    jdbc.sql(
+            "insert into environment(id,owner_user_id,name,registration_token_hash,config) values(40,1,'dev',null,'{}')")
+        .update();
+    tx.executeWithoutResult(
+        status -> {
+          jdbc.sql("insert into space(id,title,owner_user_id) values(50,'space',1)").update();
+          jdbc.sql("insert into space_member(space_id,user_id) values(50,1)").update();
+        });
+  }
+
+  private Reservation session(UUID key, String hash) {
+    return tx.execute(
+        status -> creations.reserve(50L, 1L, Kind.SESSION, 50L, key, hash, null, null));
+  }
+
+  @Test
+  void concurrentFirstUseHasOnlyOneHostOwner() throws Exception {
+    UUID key = new UUID(0, 1);
+    var barrier = new CyclicBarrier(2);
+    Callable<Boolean> contender =
+        () -> {
+          barrier.await(10, TimeUnit.SECONDS);
+          try {
+            var result = session(key, HASH);
+            assertEquals(State.PREPARING, result.state());
+            assertNull(result.checkoutIntent());
+            assertNotNull(result.ownerToken());
+            assertNotNull(result.leaseUntil());
+            return true;
+          } catch (DomainException e) {
+            assertEquals("CREATION_IN_PROGRESS", e.reason());
+            return false;
+          }
+        };
+    try (var pool = Executors.newFixedThreadPool(2)) {
+      var first = pool.submit(contender);
+      var second = pool.submit(contender);
+      assertNotEquals(first.get(15, TimeUnit.SECONDS), second.get(15, TimeUnit.SECONDS));
+    }
+    assertEquals(
+        1,
+        jdbc.sql("select count(*) from space_creation where request_key=?")
+            .param(key)
+            .query(Integer.class)
+            .single());
+  }
+
+  @Test
+  void lostResponseReplaysOriginalTargetUntilUnplacedOrPermanentlyDeleted() {
+    var key = new UUID(0, 2);
+    var original = session(key, HASH);
+    tx.executeWithoutResult(
+        status -> {
+          jdbc.sql("insert into harness_session(id,title,created_at) values(?,'accepted',now())")
+              .param(original.sessionId())
+              .update();
+          jdbc.sql(
+                  """
+        insert into space_session(space_id,folder_id,position,session_id,created_by_user_id,environment_id,cwd,workspace_mode)
+        values(50,null,0,?,1,40,null,'MANAGED')
+        """)
+              .param(original.sessionId())
+              .update();
+          creations.markAccepted(original);
+        });
+    var replay = session(key, HASH);
+    assertEquals(State.ACCEPTED, replay.state());
+    assertNull(replay.checkoutIntent());
+    assertNull(replay.ownerToken());
+    assertNull(replay.leaseUntil());
+    assertEquals(original.sessionId(), replay.sessionId());
+    assertEquals(original.threadId(), replay.threadId());
+    assertEquals(
+        "IDEMPOTENCY_KEY_REUSED",
+        assertThrows(DomainException.class, () -> session(key, "b".repeat(64))).reason());
+    jdbc.sql("delete from space_session where session_id=?").param(original.sessionId()).update();
+    assertEquals(
+        DomainErrorCode.NOT_FOUND,
+        assertThrows(DomainException.class, () -> session(key, HASH)).code());
+    assertEquals("ACCEPTED", state(original));
+    tx.executeWithoutResult(status -> creations.markDeleted(original.threadId()));
+    assertEquals("DELETED", state(original));
+    assertEquals(
+        DomainErrorCode.NOT_FOUND,
+        assertThrows(DomainException.class, () -> session(key, HASH)).code());
+  }
+
+  @Test
+  void expiredOrReplacedOwnerCannotFinalizeOrReacquireUnknownWork() {
+    for (int i = 3; i <= 4; i++) {
+      var key = new UUID(0, i);
+      var r = session(key, HASH);
+      if (i == 3) {
+        jdbc.sql(
+                "update space_creation set lease_until=clock_timestamp()-interval '1 second' where thread_id=?")
+            .param(r.threadId())
+            .update();
+      } else {
+        jdbc.sql("update space_creation set owner_token=? where thread_id=?")
+            .param(new UUID(0, 42))
+            .param(r.threadId())
+            .update();
+      }
+      assertEquals(
+          "CREATION_LEASE_LOST",
+          assertThrows(
+                  DomainException.class,
+                  () -> tx.executeWithoutResult(s -> creations.markAccepted(r)))
+              .reason());
+      assertEquals(
+          "CREATION_LEASE_LOST",
+          assertThrows(
+                  DomainException.class,
+                  () -> tx.executeWithoutResult(s -> creations.markAborted(r)))
+              .reason());
+      assertEquals(
+          "CREATION_IN_PROGRESS",
+          assertThrows(DomainException.class, () -> session(key, HASH)).reason());
+      var pending = tx.execute(s -> creations.find(50L, 1L, Kind.SESSION, 50L, key));
+      assertEquals(State.PREPARING, pending.state());
+      assertEquals(r.threadId(), pending.threadId());
+      assertNull(pending.ownerToken());
+      assertNull(pending.checkoutIntent());
+    }
+  }
+
+  @Test
+  void terminalWritesRequireCallerTransactionAndRollBackWithIt() {
+    var key = new UUID(0, 5);
+    var r = session(key, HASH);
+    assertThrows(IllegalTransactionStateException.class, () -> creations.markAccepted(r));
+    assertThrows(IllegalTransactionStateException.class, () -> creations.markAborted(r));
+    assertThrows(IllegalTransactionStateException.class, () -> creations.markDeleted(r.threadId()));
+    tx.executeWithoutResult(
+        s -> {
+          creations.markAccepted(r);
+          s.setRollbackOnly();
+        });
+    assertEquals("PREPARING", state(r));
+    tx.executeWithoutResult(s -> creations.markAborted(r));
+    assertEquals(
+        "CREATION_ABORTED", assertThrows(DomainException.class, () -> session(key, HASH)).reason());
+  }
+
+  @Test
+  void branchAndScheduleUseIndependentScopesAndOnlyBranchesReuseSession() {
+    var key = new UUID(0, 6);
+    var branch =
+        tx.execute(s -> creations.reserve(50L, 1L, Kind.BRANCH, 81L, key, HASH, 70L, null));
+    var scheduled =
+        tx.execute(s -> creations.reserve(50L, 1L, Kind.SCHEDULE, 81L, key, HASH, 70L, null));
+    var fresh =
+        tx.execute(s -> creations.reserve(50L, 1L, Kind.SCHEDULE, 82L, key, HASH, null, null));
+    assertEquals(70L, branch.sessionId());
+    assertEquals(70L, scheduled.sessionId());
+    assertNotEquals(branch.threadId(), scheduled.threadId());
+    assertNotEquals(70L, fresh.sessionId());
+  }
+
+  private String state(Reservation r) {
+    return jdbc.sql("select state from space_creation where thread_id=?")
+        .param(r.threadId())
+        .query(String.class)
+        .single();
+  }
+}

@@ -34,7 +34,7 @@ export const THRESHOLDS = Object.freeze({
     minThroughputRps: 25,
     minSamples: MIN_SAMPLES,
   }),
-  group: Object.freeze({
+  folder: Object.freeze({
     maxErrors: 0,
     maxP95Ms: 1_500,
     minThroughputRps: 5,
@@ -56,10 +56,10 @@ export const SCENARIOS = Object.freeze([
     path: '/api/platform/models',
   }),
   Object.freeze({
-    id: 'group',
-    name: 'Group create transaction',
+    id: 'folder',
+    name: 'Folder create transaction',
     concurrency: 4,
-    path: '/api/chat-spaces/{spaceId}/groups',
+    path: '/api/spaces/{spaceId}/folders',
   }),
 ])
 
@@ -327,24 +327,24 @@ export function validateCatalogResponse(response) {
   return data
 }
 
-export function validateGroupCreateResponse(response) {
-  requireStatus(response, 200, 'group create')
-  const group = response.json
-  requireObject(group, 'group create data')
-  requireId(group.id, 'group create id')
-  if (Object.keys(group).length !== 1) {
-    throw new BenchmarkError('group create must return only id')
+export function validateFolderCreateResponse(response) {
+  requireStatus(response, 200, 'folder create')
+  const folder = response.json
+  requireObject(folder, 'folder create data')
+  requireId(folder.id, 'folder create id')
+  if (Object.keys(folder).length !== 1) {
+    throw new BenchmarkError('folder create must return only id')
   }
-  return group
+  return folder
 }
 
 export function validateTreeResponse(response) {
-  const label = 'benchmark Chat Space tree'
+  const label = 'benchmark Space tree'
   requireStatus(response, 200, label)
   const tree = response.json
   requireObject(tree, label)
-  if (Object.keys(tree).length !== 2 || !Array.isArray(tree.groups) || !Array.isArray(tree.sessions)) {
-    throw new BenchmarkError(`${label} must expose only flat groups and sessions arrays`)
+  if (Object.keys(tree).length !== 2 || !Array.isArray(tree.folders) || !Array.isArray(tree.sessions)) {
+    throw new BenchmarkError(`${label} must expose only flat folders and sessions arrays`)
   }
   return tree
 }
@@ -610,7 +610,7 @@ export function renderReport(summary) {
     `- Compose: \`${summary.isolation.composeFile}\`, profile \`${summary.isolation.profile}\`.`,
     `- Services: ${summary.isolation.services.map((service) => `\`${service}\``).join(', ')}.`,
     `- Real Provider: \`${summary.isolation.realProvider}\`; daemon: \`${summary.isolation.daemon}\`.`,
-    '- Worker spaces and Group create rows (including warmup and possibly interrupted requests) persist until isolated test database/volume cleanup; the runner does not delete them.',
+    '- Worker spaces and Folder create rows (including warmup and possibly interrupted requests) persist until isolated test database/volume cleanup; the runner does not delete them.',
     '- When the baseline catalog is empty (the default dev seed), the `catalog` scenario measures the authenticated list query and empty-array serialization, not non-empty model serialization.',
     '',
     '## Failure details',
@@ -823,21 +823,21 @@ async function operationFor(scenario, manager, runId) {
   if (scenario.id === 'catalog') {
     return async () => validateCatalogResponse(await manager.request('GET', scenario.path))
   }
-  if (scenario.id === 'group') {
+  if (scenario.id === 'folder') {
     // Provision and check the directory outside both timed phases.
     const workers = []
     for (let index = 0; index < scenario.concurrency; index += 1) {
       const title = `performance-${runId}-${index}`
-      const space = await manager.request('POST', '/api/chat-spaces', { title })
-      requireStatus(space, 200, 'create benchmark Chat Space')
+      const space = await manager.request('POST', '/api/spaces', { title })
+      requireStatus(space, 200, 'create benchmark Space')
       const spaceId = space.json?.id
       requireId(spaceId, 'benchmark space id')
-      validateTreeResponse(await manager.request('GET', `/api/chat-spaces/${spaceId}/tree`))
+      validateTreeResponse(await manager.request('GET', `/api/spaces/${spaceId}/tree`))
       workers.push({ title, sequence: 0, path: scenario.path.replace('{spaceId}', spaceId) })
     }
     return async (workerIndex) => {
       const worker = workers[workerIndex]
-      validateGroupCreateResponse(await manager.request('POST', worker.path, {
+      validateFolderCreateResponse(await manager.request('POST', worker.path, {
         parentId: null,
         name: `${worker.title}-${worker.sequence++}`,
       }))

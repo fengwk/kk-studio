@@ -26,7 +26,7 @@ import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueri
 import fun.fengwk.kkstudio.platform.environment.preparation.HostWorkspace;
 import fun.fengwk.kkstudio.platform.orchestration.WorkspaceMergeMaterials;
 import fun.fengwk.kkstudio.platform.temp.TempExecutionTarget;
-import fun.fengwk.kkstudio.studio.ChatSpaceService;
+import fun.fengwk.kkstudio.studio.SpaceService;
 
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -50,7 +50,7 @@ final class RealManagedWorkspaceScenario {
   private static final String MERGE_CONTENT = "live source delta\n";
   private final EnvironmentExecProcessIntegrationTest fixture;
   private final StudioAccountService.Login login;
-  private final ChatSpaceService spaces;
+  private final SpaceService spaces;
   private final JdbcTemplate jdbc;
   private final HarnessStore store;
   private final Long agent;
@@ -59,7 +59,7 @@ final class RealManagedWorkspaceScenario {
   RealManagedWorkspaceScenario(
       EnvironmentExecProcessIntegrationTest fixture,
       StudioAccountService accounts,
-      ChatSpaceService spaces,
+      SpaceService spaces,
       JdbcTemplate jdbc,
       HarnessStore store,
       Long agent) {
@@ -321,7 +321,7 @@ final class RealManagedWorkspaceScenario {
     var branch =
         post(
             cli,
-            "/api/chat-spaces/" + space + "/threads/" + target.thread() + "/branches",
+            "/api/spaces/" + space + "/threads/" + target.thread() + "/branches",
             Map.of(
                 "title",
                 "Managed sibling",
@@ -362,7 +362,7 @@ final class RealManagedWorkspaceScenario {
             agent.toString(),
             "workspaceMode",
             "MANAGED");
-    var result = post(cli, "/api/chat-spaces/" + targetSpace + "/sessions", body);
+    var result = post(cli, "/api/spaces/" + targetSpace + "/sessions", body);
     return workspace(
         Long.valueOf(result.path("sessionId").asText()),
         Long.valueOf(result.path("threadId").asText()));

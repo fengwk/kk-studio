@@ -19,12 +19,12 @@
 
 | 入口与拓扑 | 操作顺序 | 必须观察到的结果 |
 | --- | --- | --- |
-| [目录协作](../../server/web/src/test/java/fun/fengwk/kkstudio/web/events/ChatSpaceCollaborationAcceptanceTest.java)：共享库，所有者接 A，成员独立登录两次分别接 B、A | 比较实例 ID 和各自 `connected.eventNodeId`。成员在 B 编辑，所有者在 A 提交，成员按旧值提交，再选保留草稿并保存 | 首帧是完整快照，后续为当前订阅的增量；输入内容和焦点保留，旧值写入返回 `409 DIRECTORY_CHANGED`；确认后另外两端看到成员提交 |
+| [目录协作](../../server/web/src/test/java/fun/fengwk/kkstudio/web/events/SpaceCollaborationAcceptanceTest.java)：共享库，所有者接 A，成员独立登录两次分别接 B、A | 比较实例 ID 和各自 `connected.eventNodeId`。成员在 B 编辑，所有者在 A 提交，成员按旧值提交，再选保留草稿并保存 | 首帧是完整快照，后续为当前订阅的增量；输入内容和焦点保留，旧值写入返回 `409 DIRECTORY_CHANGED`；确认后另外两端看到成员提交 |
 | 同一目录，断开 B 上一个成员的 TCP 连接 | 先见旧连接关闭，再由 A 修改。另一成员会话保持在线。原地址改接 A 后继续改名 | 离线端未提前看到修改；在线端立即收到增量。恢复端不导航、不调用 HTTP `/tree`，新连接、新订阅的完整快照包含离线期变更，随后能继续收增量 |
 | 同一登录会话，HTTP 写 A，事件订阅在 B | 同一页面换回 B，再从该浏览器上下文直接对 A 提交带原值的改名请求；请求不跟随重定向 | 返回 204。原 B 连接收到对应增量，全部三个页面一致。这里用浏览器上下文发 HTTP 请求，不模拟负载均衡器 |
 | 成员分别接 A、B，所有者在 A 撤销成员资格 | 在成员对话框确认移除前，核对两端节点、连接仍打开且订阅未换。移除返回 `200`，确认框消失；撤权后所有者再改名 | 两条成员会话均移除目录并提示失权，读树返回 `404 RESOURCE_NOT_FOUND`。所有者收到增量。两端收到不带资源 ID 的列表变更提示后，检查所有连接（含已替换的连接）均未收到后续私有改名帧 |
-| [定时任务编辑冲突](../../server/web/src/test/java/fun/fengwk/kkstudio/web/events/ChatSpaceScheduleConflictAcceptanceTest.java)：同账号独立登录 A、B | A 创建禁用的定时任务。B 在页面中编辑标题，A 通过 HTTP 先改名，B 再按旧版本保存 | B 收到 `409 version_conflict` 并提示冲突，保留草稿并刷新列表。取消后重新编辑看到 A 的标题，A 回读版本只增加一次，定时任务仍禁用 |
-| [部署隔离](../../server/web/src/test/java/fun/fengwk/kkstudio/web/events/ChatSpaceDeploymentIsolationAcceptanceTest.java)：两套数据库、不同部署 ID、相同用户号和空间号 | 同一 Chromium 上下文、同一源，A → B → A → B。每次关闭页面并断开旧连接、清除登录 Cookie，保留站点存储，使用目标部署新登录。通过键盘向不同方向调整侧栏 | 每次核对 `/api/auth/deployment` 与 `/api/auth/me`。B 首次不继承 A 的宽度，两次返回均还原各自保存的宽度。不同域名、预写期望缓存或复用另一部署的登录令牌均不构成证据 |
+| [定时任务编辑冲突](../../server/web/src/test/java/fun/fengwk/kkstudio/web/events/ScheduleConflictAcceptanceTest.java)：同账号独立登录 A、B | A 创建禁用的定时任务。B 在页面中编辑标题，A 通过 HTTP 先改名，B 再按旧版本保存 | B 收到 `409 version_conflict` 并提示冲突，保留草稿并刷新列表。取消后重新编辑看到 A 的标题，A 回读版本只增加一次，定时任务仍禁用 |
+| [部署隔离](../../server/web/src/test/java/fun/fengwk/kkstudio/web/events/SpaceDeploymentIsolationAcceptanceTest.java)：两套数据库、不同部署 ID、相同用户号和空间号 | 同一 Chromium 上下文、同一源，A → B → A → B。每次关闭页面并断开旧连接、清除登录 Cookie，保留站点存储，使用目标部署新登录。通过键盘向不同方向调整侧栏 | 每次核对 `/api/auth/deployment` 与 `/api/auth/me`。B 首次不继承 A 的宽度，两次返回均还原各自保存的宽度。不同域名、预写期望缓存或复用另一部署的登录令牌均不构成证据 |
 
 **用户工作台**：目录增量不证明跨空间标签页同步。用 [WorkbenchTabsPostgresTest](../../server/studio/src/test/java/fun/fengwk/kkstudio/studio/workbench/WorkbenchTabsPostgresTest.java) 核对用户隔离、重排与版本更新的原子性，以及同版本并发修改只有一次提交、一次通知。跨端另验同一账号重读后布局和窗格绑定一致，选中、焦点、滚动、草稿和 IDE 视图租约不随布局复制。
 
@@ -41,11 +41,11 @@ env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -pl web -am test \
 ```
 
 - **同键发消息**：同一账号两次登录，两个客户端分别请求 A、B。持住同一执行根的锁，确认两个请求都在等待后再放行。模拟首个调用者未取得回执，换节点重放。回执的 Session、Thread、Control 与序号相同，只有一条命令、一个执行授权、一次受控模型执行和一组历史。换正文或换另一位有权限的成员复用原键，返回 `409 IDEMPOTENCY_KEY_REUSED`，不返回原控制号和序号。
-- **已准备、未接纳**：宿主真实创建 Git 工作区后丢弃回执，关闭准备节点，等待原认领失效。同键从另一节点接续，只能检查原代次的原目标，不能重复创建、另发写命令或移动目录。核对同一提交、同一工作树、一个会话放置。定时任务的认领、发生时间和版本另由 `ChatSpaceSchedulesPostgresIntegrationTest` 验证，不能从手动创建的成功推断。
-- **不同协议，同一业务**：[真实 CLI 进程](../../server/web/src/test/java/fun/fengwk/kkstudio/web/EnvironmentExecProcessIntegrationTest.java)通过执行 IPC 调用 Web 使用的目录、分支、定时任务和工作区服务。核对终端结果、Web 回读和实际文件。自批必须拒绝，允许的用户审批后才产生写入。目录与定时任务写入在执行失权时回滚；同一操作不能同时报告拒绝和留下新业务数据。事务回滚、历史读取权限和只读快照分别查 `DirectoryOperationsTest`、`ChatSpaceSchedulesPostgresIntegrationTest`、`ExecutionThreadQueryPostgresTest` 和 `HarnessRequestSummaryAuthorizationTest`。
+- **已准备、未接纳**：宿主真实创建 Git 工作区后丢弃回执，关闭准备节点，等待原认领失效。同键从另一节点接续，只能检查原代次的原目标，不能重复创建、另发写命令或移动目录。核对同一提交、同一工作树、一个会话放置。定时任务的认领、发生时间和版本另由 `SchedulesPostgresIntegrationTest` 验证，不能从手动创建的成功推断。
+- **不同协议，同一业务**：[真实 CLI 进程](../../server/web/src/test/java/fun/fengwk/kkstudio/web/EnvironmentExecProcessIntegrationTest.java)通过执行 IPC 调用 Web 使用的目录、分支、定时任务和工作区服务。核对终端结果、Web 回读和实际文件。自批必须拒绝，允许的用户审批后才产生写入。目录与定时任务写入在执行失权时回滚；同一操作不能同时报告拒绝和留下新业务数据。事务回滚、历史读取权限和只读快照分别查 `DirectoryOperationsTest`、`SchedulesPostgresIntegrationTest`、`ExecutionThreadQueryPostgresTest` 和 `HarnessRequestSummaryAuthorizationTest`。
 - **CLI 本人确认**：要求本人确认的命令即便在 YOLO 下也须停在待确认状态。用 [CliConfirmationsPostgresTest](../../server/platform/runtime/src/test/java/fun/fengwk/kkstudio/platform/account/CliConfirmationsPostgresTest.java) 核对非发起人不能确认、请求被替换或过期后不可用、消费与写入同事务回滚和成功后不可重用。数据库测试不能代替登录 Web 确认、向原执行转交确认码并回读业务结果的验证。
 - **两位用户操作同一空间**：两个真实 CLI 分别以所属用户的执行身份、用同一请求键创建会话，各自重放只返回自己的原结果。同一用户改参重放必须被拒绝。双方轮流改名，另一端按旧标题提交得到 `DIRECTORY_CHANGED`；两端通过 Web 回读创建者、会话数、分支和新标题。
-- **撤权与恢复的先后**：[成员与资产撤权测试](../../server/web/src/test/java/fun/fengwk/kkstudio/web/ChatSpaceMemberRevocationTurnPostgresIntegrationTest.java)分别控制命令接纳先于撤权和撤权先于接纳。撤销环境直授时检查在途回合停止；若处理延迟通知时资格已恢复，原回合与恢复后接纳的回合均不应被误停。
+- **撤权与恢复的先后**：[成员与资产撤权测试](../../server/web/src/test/java/fun/fengwk/kkstudio/web/SpaceMemberRevocationTurnPostgresIntegrationTest.java)分别控制命令接纳先于撤权和撤权先于接纳。撤销环境直授时检查在途回合停止；若处理延迟通知时资格已恢复，原回合与恢复后接纳的回合均不应被误停。
 - **压缩后的撤权**：[自动压缩测试](../../server/web/src/test/java/fun/fengwk/kkstudio/web/runtime/AutomaticCompactionPostgresIntegrationTest.java)在溢出压缩完成、续写已认领但未执行时移除成员。提交后监听器必须停止该成员的待续写回合，记录 `ACCESS_REVOKED`；旧任务返回 `LOST_OWNERSHIP`，受控模型调用次数不增加。移除无关成员不影响续写，已结束的线程保持原状态。
 
 ## 容器故障与恢复

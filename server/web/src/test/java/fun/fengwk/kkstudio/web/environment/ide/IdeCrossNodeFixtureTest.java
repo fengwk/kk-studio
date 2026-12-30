@@ -72,7 +72,7 @@ class IdeCrossNodeFixtureTest {
                 null,
                 null));
     assertEquals("ide-use", frame.path("type").asText());
-    assertFalse(put.has("chatSpaceId"));
+    assertFalse(put.has("spaceId"));
     for (var action : List.of(frame.path("views").get(0), put)) {
       assertEquals("create", action.path("action").asText());
       assertEquals(directory, action.path("directory").asText());

@@ -70,12 +70,12 @@ import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO.Tex
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsService;
 import fun.fengwk.kkstudio.platform.temp.ExecutionTempPublisher;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceiptService;
-import fun.fengwk.kkstudio.studio.ChatSpaceScheduleDispatcher;
-import fun.fengwk.kkstudio.studio.ChatSpaceSchedules;
-import fun.fengwk.kkstudio.studio.ChatSpaceService;
-import fun.fengwk.kkstudio.studio.ChatSpaceSessionCreation;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreateDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreatedDTO;
+import fun.fengwk.kkstudio.studio.ScheduleDispatcher;
+import fun.fengwk.kkstudio.studio.Schedules;
+import fun.fengwk.kkstudio.studio.SpaceService;
+import fun.fengwk.kkstudio.studio.SpaceSessionCreation;
+import fun.fengwk.kkstudio.studio.dto.SpaceSessionCreateDTO;
+import fun.fengwk.kkstudio.studio.dto.SpaceSessionCreatedDTO;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 import fun.fengwk.kkstudio.web.WebTestIds;
@@ -125,10 +125,10 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
   @Autowired HarnessStore store;
   @Autowired HarnessRuntime runtime;
   @Autowired AgentService agents;
-  @Autowired ChatSpaceSessionCreation sessions;
-  @Autowired ChatSpaceSchedules schedules;
-  @Autowired ChatSpaceScheduleDispatcher scheduleDispatcher;
-  @Autowired ChatSpaceService spaces;
+  @Autowired SpaceSessionCreation sessions;
+  @Autowired Schedules schedules;
+  @Autowired ScheduleDispatcher scheduleDispatcher;
+  @Autowired SpaceService spaces;
   @Autowired StudioAccountService accounts;
   @Autowired ThreadProcessor threadProcessor;
   @Autowired ModelProcessor modelProcessor;
@@ -311,13 +311,13 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
         WebAccountTestFixture.ADMIN_USERNAME);
   }
 
-  ChatSpaceSessionCreatedDTO createOpening(
+  SpaceSessionCreatedDTO createOpening(
       Long actor, Long space, Long environment, Long agent, String text) {
     return sessions.create(
         actor,
         space,
         UUID.randomUUID(),
-        new ChatSpaceSessionCreateDTO(
+        new SpaceSessionCreateDTO(
             "opening",
             null,
             environment,

@@ -177,7 +177,7 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
 
   @Autowired private EnvironmentShareService shares;
 
-  @Autowired private SpaceAccess chatSpaceAccess;
+  @Autowired private SpaceAccess spaceAccess;
 
   @Autowired private StudioAccountService accounts;
 
@@ -397,7 +397,7 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
       String wrongPassword = "ide-lost-receipt-wrong-password";
       var wrongUser = accounts.create(wrongUsername, wrongPassword, StudioRole.USER);
       shares.share(adminId, environment.value(), wrongUser.id());
-      assertTrue(chatSpaceAccess.canUseEnvironment(wrongUser.id(), environment.value()));
+      assertTrue(spaceAccess.canUseEnvironment(wrongUser.id(), environment.value()));
       String wrongCookie =
           StudioBrowserSession.COOKIE + "=" + accounts.login(wrongUsername, wrongPassword).token();
       UUID wrongClaim = UUID.randomUUID();
@@ -457,7 +457,7 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
           });
 
       shares.unshare(adminId, environment.value(), recipient.id());
-      assertFalse(chatSpaceAccess.canUseEnvironment(recipient.id(), environment.value()));
+      assertFalse(spaceAccess.canUseEnvironment(recipient.id(), environment.value()));
       awaitRevokedBinding(environmentId, viewId);
     }
   }
@@ -699,7 +699,7 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
               "delete from environment_share where environment_id = ? and user_id = ?",
               environment.value(),
               recipient.id()));
-      assertFalse(chatSpaceAccess.canUseEnvironment(recipient.id(), environment.value()));
+      assertFalse(spaceAccess.canUseEnvironment(recipient.id(), environment.value()));
       ideLeaseCoordinator.onEnvironmentReady(environment);
       await(() -> findIdeDataGrant(environment, viewId) == null);
       awaitRevokedBinding(environmentId, viewId);
@@ -766,7 +766,7 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
               .isPresent());
 
       shares.unshare(adminId, environment, recipient.id());
-      assertFalse(chatSpaceAccess.canUseEnvironment(recipient.id(), environment));
+      assertFalse(spaceAccess.canUseEnvironment(recipient.id(), environment));
       awaitRevokedBinding(environmentId, viewId);
     }
   }
@@ -1377,9 +1377,9 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
     String username = "ide-recipient-" + UUID.randomUUID().toString().substring(0, 8);
     String password = "ide-recipient-test-password";
     Long id = accounts.create(username, password, StudioRole.USER).id();
-    assertFalse(chatSpaceAccess.canUseEnvironment(id, environment));
+    assertFalse(spaceAccess.canUseEnvironment(id, environment));
     shares.share(owner, environment, id);
-    assertTrue(chatSpaceAccess.canUseEnvironment(id, environment));
+    assertTrue(spaceAccess.canUseEnvironment(id, environment));
     return new Recipient(
         id, StudioBrowserSession.COOKIE + "=" + accounts.login(username, password).token());
   }

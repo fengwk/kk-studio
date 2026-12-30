@@ -425,7 +425,7 @@ class EnvironmentIdeControllerTest {
     verifyNoInteractions(ideOwnerRouter);
   }
 
-  private static SpaceAccess allowedChatSpaceAccess() {
+  private static SpaceAccess allowedSpaceAccess() {
     SpaceAccess access = mock(SpaceAccess.class);
     when(access.canUseEnvironment(PRINCIPAL.userId(), ENV_ID)).thenReturn(true);
     return access;
@@ -505,7 +505,7 @@ class EnvironmentIdeControllerTest {
             mock(IdeBrowserUseAccess.class),
             new IdeViewSnapshotStore(environmentId -> Optional.empty()),
             Duration.ofSeconds(5),
-            allowedChatSpaceAccess(),
+            allowedSpaceAccess(),
             TransactionOperations.withoutTransaction(),
             mock(IdeDataGrantService.class));
     IdeOwnerRouter service = new IdeOwnerRouter(registry, remoteClient, viewService);

@@ -30,7 +30,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-/** 人工交互写入必须先锁 Chat Space 回合授权，再调用 turn-scoped Runtime API。 */
+/** 人工交互写入必须先锁 Space 回合授权，再调用 turn-scoped Runtime API。 */
 class InteractionServiceTest {
 
   private static Long id(long value) {
@@ -87,7 +87,7 @@ class InteractionServiceTest {
     verify(runtime).submitTurnToolInput(authenticated);
   }
 
-  /** Approval decisions use the turn-scoped runtime control after Chat Space authorization. */
+  /** Approval decisions use the turn-scoped runtime control after Space authorization. */
   @Test
   void decidesTurnScopedApproval() {
     ToolApprovalCommand approval =

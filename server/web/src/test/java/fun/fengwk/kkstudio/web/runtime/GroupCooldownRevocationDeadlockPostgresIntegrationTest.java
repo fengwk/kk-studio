@@ -55,9 +55,9 @@ import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO;
 import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
-import fun.fengwk.kkstudio.studio.ChatSpaceService;
-import fun.fengwk.kkstudio.studio.ChatSpaceSessionCreation;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreateDTO;
+import fun.fengwk.kkstudio.studio.SpaceService;
+import fun.fengwk.kkstudio.studio.SpaceSessionCreation;
+import fun.fengwk.kkstudio.studio.dto.SpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 
 import java.sql.Connection;
@@ -83,8 +83,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 /**
  * Production PostgreSQL regression for the catalog-model/Harness-thread AB-BA lock inversion.
  *
- * <p>The real ChatSpace send, Task tool, dispatcher, catalog update, revocation and Work lifecycle
- * are exercised. Only the external Provider and Environment capability transport are controlled;
+ * <p>The real Space send, Task tool, dispatcher, catalog update, revocation and Work lifecycle are
+ * exercised. Only the external Provider and Environment capability transport are controlled;
  * production code prepares and freezes the parent and delegated turn identities.
  */
 @Import(GroupCooldownRevocationDeadlockPostgresIntegrationTest.GatewayConfiguration.class)
@@ -104,8 +104,8 @@ class GroupCooldownRevocationDeadlockPostgresIntegrationTest extends WebPostgres
   @Autowired private ToolProcessor toolProcessor;
   @Autowired private AgentService agents;
   @Autowired private ModelService models;
-  @Autowired private ChatSpaceService chatSpaces;
-  @Autowired private ChatSpaceSessionCreation sessionCreation;
+  @Autowired private SpaceService spaces;
+  @Autowired private SpaceSessionCreation sessionCreation;
   @Autowired private EnvironmentHostQueries hostQueries;
 
   private final List<HarnessWorkDispatcher> dispatchers = new ArrayList<>();
@@ -168,7 +168,7 @@ class GroupCooldownRevocationDeadlockPostgresIntegrationTest extends WebPostgres
     AgentDTO parent =
         agents.createAgent(
             ownerId, builtinAgent("ab-ba-parent", group.getId(), List.of(child.getId())));
-    ChatSpaceService.Space space = chatSpaces.create(ownerId, "AB-BA regression");
+    SpaceService.Space space = spaces.create(ownerId, "AB-BA regression");
     Long environmentId = nextId();
     jdbc.update(
         """
@@ -185,7 +185,7 @@ class GroupCooldownRevocationDeadlockPostgresIntegrationTest extends WebPostgres
                 ownerId,
                 space.id(),
                 UUID.randomUUID(),
-                new ChatSpaceSessionCreateDTO(
+                new SpaceSessionCreateDTO(
                     "AB-BA regression",
                     null,
                     environmentId,

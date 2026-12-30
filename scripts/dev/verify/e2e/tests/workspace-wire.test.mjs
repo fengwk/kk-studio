@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
-  createChatSpaceBranch,
-  createChatSpaceSession,
+  createSpaceBranch,
+  createSpaceSession,
   getThreadSnapshot,
   setThreadYolo,
   stopThread,
@@ -32,7 +32,7 @@ const branchReceipt = (overrides = {}) => ({
   ...overrides,
 })
 
-test('createChatSpaceSession sends explicit EXISTING workspaceMode with absolute cwd and validates inputs', async () => {
+test('createSpaceSession sends explicit EXISTING workspaceMode with absolute cwd and validates inputs', async () => {
   const spaceId = '106'
   const agentId = '107'
   const environmentId = '108'
@@ -50,7 +50,7 @@ test('createChatSpaceSession sends explicit EXISTING workspaceMode with absolute
       }
     },
   }
-  const created = await createChatSpaceSession(ctx, spaceId, {
+  const created = await createSpaceSession(ctx, spaceId, {
     idempotencyKey,
     title: 'explicit cwd',
     environmentId,
@@ -62,11 +62,11 @@ test('createChatSpaceSession sends explicit EXISTING workspaceMode with absolute
   assert.deepEqual(created, { sessionId, threadId })
   const createCall = calls.at(-1)
   assert.equal(createCall.method, 'POST')
-  assert.equal(createCall.path, `/api/chat-spaces/${spaceId}/sessions`)
+  assert.equal(createCall.path, `/api/spaces/${spaceId}/sessions`)
   assert.equal(createCall.headers['Idempotency-Key'], idempotencyKey)
   assert.deepEqual(createCall.body, {
     title: 'explicit cwd',
-    groupId: null,
+    folderId: null,
     environmentId,
     workspaceMode: 'EXISTING',
     cwd: '/work/existing',
@@ -76,7 +76,7 @@ test('createChatSpaceSession sends explicit EXISTING workspaceMode with absolute
 
   const before = calls.length
   await assert.rejects(
-    createChatSpaceSession(ctx, spaceId, {
+    createSpaceSession(ctx, spaceId, {
       idempotencyKey: cid(), title: 'relative', environmentId, cwd: 'work', agentId,
     }),
     /absolute path/,
@@ -84,7 +84,7 @@ test('createChatSpaceSession sends explicit EXISTING workspaceMode with absolute
   assert.equal(calls.length, before, 'invalid cwd must fail before sharing assets or creating a session')
 })
 
-test('createChatSpaceBranch always sends useCurrentFiles:false with exactly one cut and validates receipt', async () => {
+test('createSpaceBranch always sends useCurrentFiles:false with exactly one cut and validates receipt', async () => {
   const spaceId = '111'
   const sourceThreadId = '112'
   const turnEndEntryId = '113'
@@ -100,7 +100,7 @@ test('createChatSpaceBranch always sends useCurrentFiles:false with exactly one 
     },
   }
 
-  const result = await createChatSpaceBranch(ctx, spaceId, sourceThreadId, {
+  const result = await createSpaceBranch(ctx, spaceId, sourceThreadId, {
     idempotencyKey,
     title: 'branch',
     turnEndEntryId,
@@ -110,14 +110,14 @@ test('createChatSpaceBranch always sends useCurrentFiles:false with exactly one 
   })
   assert.equal(result, receipt)
   assert.deepEqual(calls[0], {
-    path: `/api/chat-spaces/${spaceId}/threads/${sourceThreadId}/branches`,
+    path: `/api/spaces/${spaceId}/threads/${sourceThreadId}/branches`,
     method: 'POST',
     headers: { 'Idempotency-Key': idempotencyKey },
     body: { title: 'branch', turnEndEntryId, agentId, contents, useCurrentFiles: false },
   })
 
   const headCut = '115'
-  await createChatSpaceBranch(ctx, spaceId, sourceThreadId, {
+  await createSpaceBranch(ctx, spaceId, sourceThreadId, {
     idempotencyKey,
     title: 'head branch',
     expectedHeadEntryId: headCut,
@@ -140,7 +140,7 @@ test('createChatSpaceBranch always sends useCurrentFiles:false with exactly one 
     { turnEndEntryId, title: ' ' },
     { turnEndEntryId, contents: [] },
   ]) {
-    await assert.rejects(createChatSpaceBranch(ctx, spaceId, sourceThreadId, {
+    await assert.rejects(createSpaceBranch(ctx, spaceId, sourceThreadId, {
       idempotencyKey: cid(), title: 'branch', contents, agentId, ...invalid,
     }))
   }
@@ -153,7 +153,7 @@ test('createChatSpaceBranch always sends useCurrentFiles:false with exactly one 
     { ...receipt, controlId: cid() },
     { ...receipt, commandSequence: 0 },
   ]) {
-    await assert.rejects(createChatSpaceBranch(
+    await assert.rejects(createSpaceBranch(
       { request: async () => ({ status: 200, json: badReceipt }) },
       spaceId,
       sourceThreadId,
@@ -161,7 +161,7 @@ test('createChatSpaceBranch always sends useCurrentFiles:false with exactly one 
     ))
   }
   await assert.rejects(
-    createChatSpaceBranch(
+    createSpaceBranch(
       { request: async () => ({ status: 409, json: { code: 'conflict' } }) },
       spaceId,
       sourceThreadId,
@@ -260,7 +260,7 @@ test('assertG2aSessionCreateBody enforces UI EXISTING choice without contents or
     { ...body, environmentId: cid() },
     { ...body, agentId: '0' },
     { ...body, agentId: '9223372036854775808' },
-    { ...body, groupId: null },
+    { ...body, folderId: null },
   ]) {
     assert.throws(() => assertG2aSessionCreateBody(bad, '/work/dir'))
   }

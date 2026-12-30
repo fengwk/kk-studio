@@ -54,7 +54,7 @@ final class ClientEventConnection {
 
   /** 两棵树的事件投影发布器与执行器。 */
   record TreeProjection(
-      ChatSpaceTreeEventPublisher chatSpaceTreePublisher,
+      SpaceTreeEventPublisher spaceTreePublisher,
       ThreadTreeEventPublisher threadTreePublisher,
       Executor executor) {}
 
@@ -86,7 +86,7 @@ final class ClientEventConnection {
       long heartbeatIntervalMillis,
       EventStreamSender sender,
       AccountBinding account,
-      SpaceAccess chatSpaces,
+      SpaceAccess spaces,
       HarnessVisibility harnessVisibility,
       TreeProjection treeProjection,
       AtomicLong accessRevision,
@@ -110,7 +110,7 @@ final class ClientEventConnection {
             sender,
             userId,
             accessRevision,
-            chatSpaces,
+            spaces,
             harnessVisibility,
             treeProjection,
             this);
@@ -212,7 +212,7 @@ final class ClientEventConnection {
   }
 
   private ResourceKey bindResource(ResourceKey resource) {
-    if (resource.kind().personalHint() || resource.kind() == ResourceKind.CHAT_SPACES) {
+    if (resource.kind().personalHint() || resource.kind() == ResourceKind.SPACES) {
       return new ResourceKey(resource.kind(), userId);
     }
     return resource;

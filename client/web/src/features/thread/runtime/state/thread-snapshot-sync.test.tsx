@@ -3,7 +3,7 @@ import { act, cleanup, render, renderHook, screen, waitFor, within } from '@test
 import type { ReactNode } from 'react'
 import { MemoryRouter } from 'react-router'
 import { AccountContext } from '@/features/account/account-context'
-import { ThreadPaneRenderer } from '@/features/thread/chat-space'
+import { ThreadPaneRenderer } from '@/features/thread/space'
 import { agentService } from '@/shared/api/agent-service'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApplicationEventProvider, useApplicationEvents } from '@/platform/app-events'

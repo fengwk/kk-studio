@@ -43,8 +43,8 @@ import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
 import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
 import fun.fengwk.kkstudio.platform.storage.InMemoryS3StorageService;
 import fun.fengwk.kkstudio.platform.storage.StorageObjectKeys;
-import fun.fengwk.kkstudio.studio.ChatSpaceService;
 import fun.fengwk.kkstudio.studio.SessionCwdProbe;
+import fun.fengwk.kkstudio.studio.SpaceService;
 import fun.fengwk.kkstudio.web.storage.WebStorageS3TestConfiguration;
 
 import javax.imageio.ImageIO;
@@ -84,7 +84,7 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
   @Autowired private ObjectMapper mapper;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private InMemoryS3StorageService s3;
-  @Autowired private ChatSpaceService chatSpaces;
+  @Autowired private SpaceService spaces;
 
   @MockitoBean private SessionCwdProbe sessionCwdProbe;
   @MockitoBean private SkillRelay skills;
@@ -202,7 +202,7 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
     Long bobId = userId("attach-owner-b");
     addMember(aliceSpace, bobId);
     mvc.perform(get(threadPath).cookie(bob)).andExpect(status().isOk());
-    deleteWithOrigin("/api/chat-spaces/" + aliceSpace + "/members/" + bobId, administrator)
+    deleteWithOrigin("/api/spaces/" + aliceSpace + "/members/" + bobId, administrator)
         .andExpect(status().isOk());
     mvc.perform(get(threadPath).cookie(bob)).andExpect(status().isNotFound());
     assertResourceBytes(bob, token);
@@ -408,9 +408,9 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
 
   private String createSpace(String title, String username) throws Exception {
     Long administratorId = WebAccountTestFixture.adminUserId(jdbc);
-    var space = chatSpaces.create(administratorId, title + " chat");
+    var space = spaces.create(administratorId, title + " chat");
     Long recipient = userId(username);
-    chatSpaces.putMember(administratorId, space.id(), recipient);
+    spaces.putMember(administratorId, space.id(), recipient);
     for (String asset : List.of("environments/" + ENVIRONMENT_ID, "agents/" + agentId)) {
       mvc.perform(
               put("/api/platform/" + asset + "/shares/" + recipient)
@@ -427,7 +427,7 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
   }
 
   private void addMember(String spaceId, Long userId) {
-    chatSpaces.putMember(WebAccountTestFixture.adminUserId(jdbc), Long.valueOf(spaceId), userId);
+    spaces.putMember(WebAccountTestFixture.adminUserId(jdbc), Long.valueOf(spaceId), userId);
   }
 
   private ResultActions createSession(Cookie owner, String spaceId, String message)
@@ -448,7 +448,7 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
                 agentId.toString(),
                 "contents",
                 mapper.readTree(contents)));
-    return postJson("/api/chat-spaces/" + spaceId + "/sessions", owner, body);
+    return postJson("/api/spaces/" + spaceId + "/sessions", owner, body);
   }
 
   private String createdSessionId(Cookie owner, String spaceId, String contents) throws Exception {
@@ -516,7 +516,7 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
                     "expectedVersion",
                     branch.get("version"))))
         .andExpect(status().isAccepted());
-    String path = "/api/chat-spaces/" + spaceId + "/threads/" + branch.get("id");
+    String path = "/api/spaces/" + spaceId + "/threads/" + branch.get("id");
     String confirmation = "Attachment session/" + branch.get("name");
     mvc.perform(
             delete(path)

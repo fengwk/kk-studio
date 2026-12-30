@@ -40,8 +40,8 @@ flowchart TD
 
 同一资源只向 Server 订阅一次。第一个使用者先登记监听器再发起订阅，最后一个使用者离开才取消。因此关闭一个分支窗格不会让另一格中的同一分支停止更新。
 
-- **指定资源**：`thread`、`thread-tree`、`chat-space` 和 `chat-space-tree` 按类型与规范的正 int64 十进制字符串区分。UUID 用于目录订阅身份及 IDE 视图、绑定申请等非业务身份，不用作业务资源编号。
-- **全局提示**：`actor-threads`、`interactions`、`environments` 和 `chat-spaces` 通知列表变化，由使用者重新读取数据。`workbench-tabs`、`assets`、`schedules` 同样不带资源 ID，`changed` 只作空提示。工作台分别重读标签列表、使账号和各空间缓存中的资产查询失效、使本人的定时任务查询失效。通知不携带布局补丁或新的授权，见[事件解析测试](../../../client/web/src/platform/app-events/__tests__/protocol.test.ts)。
+- **指定资源**：`thread`、`thread-tree`、`space` 和 `space-tree` 按类型与规范的正 int64 十进制字符串区分。UUID 用于目录订阅身份及 IDE 视图、绑定申请等非业务身份，不用作业务资源编号。
+- **全局提示**：`actor-threads`、`interactions`、`environments` 和 `spaces` 通知列表变化，由使用者重新读取数据。`workbench-tabs`、`assets`、`schedules` 同样不带资源 ID，`changed` 只作空提示。工作台分别重读标签列表、使账号和各空间缓存中的资产查询失效、使本人的定时任务查询失效。通知不携带布局补丁或新的授权，见[事件解析测试](../../../client/web/src/platform/app-events/__tests__/protocol.test.ts)。
 
 ### 出错时影响哪些窗格
 
@@ -69,7 +69,7 @@ flowchart TD
 
 ### 为什么目录有时不发 HTTP 请求
 
-[目录同步](../../../client/web/src/features/chat-space/useChatSpaceRealtime.ts)按订阅选择更新方式。`snapshot-ref` 是回读提示，不是可以直接合并的快照。
+[目录同步](../../../client/web/src/features/space/useSpaceRealtime.ts)按订阅选择更新方式。`snapshot-ref` 是回读提示，不是可以直接合并的快照。
 
 ```mermaid
 ---
@@ -84,7 +84,7 @@ flowchart TD
   D --> E["替换目录，不合并增量"]
 ```
 
-进入 HTTP 模式后，读取期间的多次提示合并成一次后续读取。`resync` 或增量缺少基线时重新订阅；断线、重订阅或换空间时废弃旧读取，迟到结果不能覆盖新目录。对照[目录同步测试](../../../client/web/src/features/chat-space/useChatSpaceRealtime.test.tsx)检查乱序响应和重复提示。
+进入 HTTP 模式后，读取期间的多次提示合并成一次后续读取。`resync` 或增量缺少基线时重新订阅；断线、重订阅或换空间时废弃旧读取，迟到结果不能覆盖新目录。对照[目录同步测试](../../../client/web/src/features/space/useSpaceRealtime.test.tsx)检查乱序响应和重复提示。
 
 ## 端到端 Mux 与临时文件传输
 

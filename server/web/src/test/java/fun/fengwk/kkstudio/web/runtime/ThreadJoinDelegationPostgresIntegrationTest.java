@@ -133,9 +133,9 @@ import fun.fengwk.kkstudio.platform.harness.task.HarnessExecutionEligibilitySwee
 import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsService;
 import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsUpdateDTO;
-import fun.fengwk.kkstudio.studio.ChatSpaceService;
-import fun.fengwk.kkstudio.studio.ChatSpaceSessionCreation;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreateDTO;
+import fun.fengwk.kkstudio.studio.SpaceService;
+import fun.fengwk.kkstudio.studio.SpaceSessionCreation;
+import fun.fengwk.kkstudio.studio.dto.SpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 
 import javax.xml.parsers.DocumentBuilderFactory;
@@ -214,7 +214,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
   @Autowired private SystemSettingsService systemSettings;
   @Autowired private SubagentRunner productionRunner;
   @Autowired private EchoModelGateway echoGateway;
-  @Autowired private ChatSpaceSessionCreation sessionCreation;
+  @Autowired private SpaceSessionCreation sessionCreation;
   @Autowired private EnvironmentHostQueries hostQueries;
   @Autowired private HarnessRuntime runtime;
   @Autowired private HarnessExecutionEligibility eligibility;
@@ -228,7 +228,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
   @Autowired private AgentRuntimeReader agentSnapshots;
   @Autowired private HarnessTurnAuthorization turnAuthorization;
   @Autowired private AgentService agents;
-  @Autowired private ChatSpaceService chatSpaces;
+  @Autowired private SpaceService spaces;
   @Autowired private PlatformTransactionManager transactionManager;
   private AgentRuntime frozenAgent;
 
@@ -240,7 +240,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     frozenAgent =
         new TransactionTemplate(transactionManager)
             .execute(status -> agentSnapshots.resolve(agentId, null));
-    unplacedSpaceId = chatSpaces.create(frozenAgent.ownerId(), "join-fixture").id();
+    unplacedSpaceId = spaces.create(frozenAgent.ownerId(), "join-fixture").id();
   }
 
   private final List<HarnessWorkDispatcher> testDispatchers = new ArrayList<>();
@@ -340,7 +340,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     AgentRuntime grandchildSnapshot = resolveAgent(grandchildAgent.getId());
     AgentRuntime unrelatedSnapshot = resolveAgent(unrelatedAgent.getId());
 
-    ChatSpaceService.Space space = chatSpaces.create(ownerId, "delegation-revocation-test");
+    SpaceService.Space space = spaces.create(ownerId, "delegation-revocation-test");
     Long environmentId = nextId();
     jdbc.update(
         """
@@ -466,7 +466,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     assertEquals(
         ThreadExecutionControl.RUNNABLE,
         threadState(unrelatedThreadId).executionControl(),
-        "another root in the same placed ChatSpace is unrelated");
+        "another root in the same placed Space is unrelated");
     Long childHead = headEntryId(childThreadId);
     assertRevokedBoundary(childThreadId);
     Long grandchildHead = headEntryId(grandchildThreadId);
@@ -1402,7 +1402,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     when(hostQueries.directory(any(), any(), any())).thenReturn(true);
     when(hostQueries.agentContext(any(), any(), any(), eq(false)))
         .thenReturn(HostAgentContext.EMPTY);
-    var space = chatSpaces.create(owner, "async production task");
+    var space = spaces.create(owner, "async production task");
     Long environmentId = nextId();
     jdbc.update(
         "insert into environment (id, owner_user_id, name, registration_token_hash, config) values (?, ?, ?, repeat('a',64), '{}'::jsonb)",
@@ -1415,7 +1415,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                 owner,
                 space.id(),
                 UUID.randomUUID(),
-                new ChatSpaceSessionCreateDTO(
+                new SpaceSessionCreateDTO(
                     "Async task",
                     null,
                     environmentId,

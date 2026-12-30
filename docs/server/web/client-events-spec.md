@@ -37,9 +37,9 @@
 | --- | --- | --- | --- |
 | `thread` | Thread ID | 可选 `afterEntryId` | `snapshot`、`realtime`，事件不带游标 |
 | `thread-tree` | Thread ID | 可选 `afterTreeCursor` | `snapshot`、`delta`，事件带外层 `cursor` |
-| `chat-space-tree` | 空间 ID | 必填 `subscriptionId`（规范 UUID） | `snapshot`、`delta`，详见下文 |
-| `chat-space` | 空间 ID | 无 | `changed`，回读 HTTP |
-| `actor-threads`、`interactions`、`environments`、`chat-spaces`、`workbench-tabs`、`assets`、`schedules` | 无 | 无 | `changed`，回读 HTTP |
+| `space-tree` | 空间 ID | 必填 `subscriptionId`（规范 UUID） | `snapshot`、`delta`，详见下文 |
+| `space` | 空间 ID | 无 | `changed`，回读 HTTP |
+| `actor-threads`、`interactions`、`environments`、`spaces`、`workbench-tabs`、`assets`、`schedules` | 无 | 无 | `changed`，回读 HTTP |
 
 除两种树外，`subscribed.cursor` 固定为 `"0"`，不是业务版本。提示型 `changed` 的 `data` 为 `{}`，但 `interactions` 携带 `{rootThreadId}` 并单独裁决该执行根的可见性；单个根失权不撤销全局待办订阅。`workbench-tabs`、`assets`、`schedules` 由 Server 按登录用户绑定，订阅不得提供账号或资源 ID。分别回读工作台标签、相关资产和个人定时任务。
 
@@ -64,14 +64,14 @@ sequenceDiagram
 
 同一分支恢复期间不并发补读。旧代次响应不得写回；完整快照须匹配分支、`baseEntryId` 为 `null` 且路径连续至末端。超大快照补读的合并版本不得低于提示版本。非显式恢复跳过更旧或同版本同指纹的重复尝试，同版本不同指纹仍可触发补读。
 
-### 空间目录（`chat-space-tree`）
+### 空间目录（`space-tree`）
 
 - 每次订阅（包括首连、重连和资源 `resync` 后）使用新的 `subscriptionId`。`subscribed`、`event`、`snapshot-ref`、`resync` 及该订阅的资源错误原样回传 ID。客户端丢弃不匹配当前代次的帧。目录无版本或游标，不提交追帧字段。
 - Server 先注册监听和缓冲提示，再读取当前成员可见的完整快照，快照入队后处理缓冲提示。断开、取消、替换订阅时释放对应监听句柄，旧投影不能向新订阅交付。
-- `snapshot.data` 为 `{groups, sessions}`；`groups` 元素为 `{id, parentId, name, position}`；`sessions` 元素为 `{id, groupId, position, title, threads, environmentId, workspaceMode, cwd, createdByUserId}`。`threads` 可为空数组，元素为 `{id, title, cwd, headEntryId, canCompare}`。根层的 `parentId` / `groupId` 为空，`workspaceMode` 为 `EXISTING` 或 `MANAGED`，前者提供会话共享 `cwd`，后者的会话 `cwd` 为空，实际目录看各 Thread。
-- `delta.data` 为 `{groups, sessions, removedGroupIds, removedSessionIds}`。只在同一订阅内基于已入队投影按 ID 更新或删除；通知合并后读取当前目录，无差异不发帧。监听中断、在线投影失败或重算入队被拒会解除该订阅并发送 `resync`；首份投影失败返回 `TREE_SNAPSHOT_FAILED`，失权则返回 `RESOURCE_NOT_FOUND`。快照或增量过大改发 `snapshot-ref` 并清除增量基线；该订阅余下期间目录变化只发 HTTP 回读提示，权威入口是 `GET /api/chat-spaces/{spaceId}/tree`。
+- `snapshot.data` 为 `{folders, sessions}`；`folders` 元素为 `{id, parentId, name, position}`；`sessions` 元素为 `{id, folderId, position, title, threads, environmentId, workspaceMode, cwd, createdByUserId}`。`threads` 可为空数组，元素为 `{id, title, cwd, headEntryId, canCompare}`。根层的 `parentId` / `folderId` 为空，`workspaceMode` 为 `EXISTING` 或 `MANAGED`，前者提供会话共享 `cwd`，后者的会话 `cwd` 为空，实际目录看各 Thread。
+- `delta.data` 为 `{folders, sessions, removedFolderIds, removedSessionIds}`。只在同一订阅内基于已入队投影按 ID 更新或删除；通知合并后读取当前目录，无差异不发帧。监听中断、在线投影失败或重算入队被拒会解除该订阅并发送 `resync`；首份投影失败返回 `TREE_SNAPSHOT_FAILED`，失权则返回 `RESOURCE_NOT_FOUND`。快照或增量过大改发 `snapshot-ref` 并清除增量基线；该订阅余下期间目录变化只发 HTTP 回读提示，权威入口是 `GET /api/spaces/{spaceId}/tree`。
 
-[目录消费者](../../../client/web/src/features/chat-space/useChatSpaceRealtime.ts)只在本代 `subscribed` 后处理数据。增量缺基线时重订；HTTP 模式忽略增量，回读途中再收到提示则标记一次后续读取。失权报告访问丢失，其他订阅错误清空目录并标记失败，手动重试从重订开始。
+[目录消费者](../../../client/web/src/features/space/useSpaceRealtime.ts)只在本代 `subscribed` 后处理数据。增量缺基线时重订；HTTP 模式忽略增量，回读途中再收到提示则标记一次后续读取。失权报告访问丢失，其他订阅错误清空目录并标记失败，手动重试从重订开始。
 
 ### 执行树（`thread-tree`）与主动刷新
 
@@ -90,7 +90,7 @@ sequenceDiagram
 | **队列与心跳** | WebSocket 建连时固定设置，各事件流独立排队。`applicationEventQueueCapacity` 默认 512 条，也限制单订阅与建立期缓冲。`applicationEventHeartbeatIntervalMillis` 默认 20,000 ms |
 | **正文预算** | `applicationEventMaxBytes` 默认 2 MiB。单帧正文预算为 `min(applicationEventMaxBytes, 16 MiB)`，待发正文总字节预算为 `applicationEventMaxBytes` 本身（不套 16 MiB 上限） |
 | **超限处理** | 除下列大快照和树增量外，事件帧超单帧预算改发该资源 `resync`。发送队列满、待发字节超限或 `snapshot-ref` 自身超预算时以 `CANCEL` 重置事件流；写入超过 `applicationEventSendTimeoutMillis`（默认 10,000 ms）则用 `TIMEOUT` 重置。两者原因均为 `BACKPRESSURE`，不是 WebSocket 关闭码 |
-| **大快照降级** | `thread` 快照或 `thread-tree`、`chat-space-tree` 的快照或增量超过单帧预算时发 `snapshot-ref`，客户端通过 HTTP 回读。`thread` 的 `snapshot-ref` 帧必带顶层 `version`（取快照 `thread.version` 的规范十进制字符串），和 `fingerprint`（快照投影 JSON 的 SHA-256，64 位小写十六进制）。同一订阅按指纹去重；正常快照、显式刷新或取消订阅清除去重记录。两种树均不带这两个字段 |
+| **大快照降级** | `thread` 快照或 `thread-tree`、`space-tree` 的快照或增量超过单帧预算时发 `snapshot-ref`，客户端通过 HTTP 回读。`thread` 的 `snapshot-ref` 帧必带顶层 `version`（取快照 `thread.version` 的规范十进制字符串），和 `fingerprint`（快照投影 JSON 的 SHA-256，64 位小写十六进制）。同一订阅按指纹去重；正常快照、显式刷新或取消订阅清除去重记录。两种树均不带这两个字段 |
 | **跨节点实时租约** | 启用跨节点路由时，首个本地 `thread` 订阅在 `realtime_subscription` 登记租约，默认有效 45 秒、每 15 秒续租，由 `kk-studio.cluster` 配置 |
 | **IDE 使用证明** | `events` 流传输 `ide-use` / `ide-use-accepted`；连接注销时向曾获准环境发布瞬时 `ide_connection_ended` 触发旧代次数据流释放 |
 | **文件授权与 P2P 信令** | `events` 流传输 `file-grant`（`upload` / `read`）→ `file-grant-result` 与 WebRTC `p2p-offer` / `p2p-answer` 信令帧；空间权限变更或环境删除通知触发异步复核，活动文件授权另按 **30 秒**固定延迟复核。失权或账号停用触发撤销，Daemon 按撤销消息或本地租约到期关闭活动流 |
@@ -102,13 +102,13 @@ sequenceDiagram
 [发送器](../../../server/web/src/main/java/fun/fengwk/kkstudio/web/events/EventStreamSender.java)取出队首帧后，在写入前执行[订阅权限复核](../../../server/web/src/main/java/fun/fengwk/kkstudio/web/events/ClientEventSubscriptions.java)。查权和写入中的帧仍占队列配额。查权期间若订阅已替换则丢弃旧帧，权限修订号变化则重新检查；已交给传输的数据不能收回。
 
 - 分支、执行树、空间和目录按资源复核。失权移除订阅，丢弃尚未交付的受保护帧并返回 `RESOURCE_NOT_FOUND`。
-- `actor-threads` 和 `interactions` 的执行根提示按根复核；单根不可见只丢弃该提示。`chat-spaces`、`environments`、`workbench-tabs`、`assets`、`schedules` 没有逐帧资源查权。
+- `actor-threads` 和 `interactions` 的执行根提示按根复核；单根不可见只丢弃该提示。`spaces`、`environments`、`workbench-tabs`、`assets`、`schedules` 没有逐帧资源查权。
 
 ## 授权与信令帧
 
 以下请求用 `type` 区分。空间、环境、会话、Thread 和 `receiptId` 为规范正十进制字符串；`requestId`、`operationId`、`createKey`、`signalId`、`daemonInstanceId`、`browserSessionId`、`viewId`、`claimId` 为规范 UUID。字段集由[事件编解码器](../../../server/web/src/main/java/fun/fengwk/kkstudio/web/events/EventFrameCodec.java)校验。
 
-- `file-grant` 必填 `mode`、`requestId`、`chatSpaceId`、`operationId`、`publicKey`。`read` 另带 `receiptId`；`upload` 另带 `environmentId`、`cwd`，已有分支须同时提供 `sessionId` 和 `threadId`，创建会话或分支则只提供 `createKey`。两种目标不能混用。即使多个分支共用同一路径，上传回执也只能由绑定的目标消费。
+- `file-grant` 必填 `mode`、`requestId`、`spaceId`、`operationId`、`publicKey`。`read` 另带 `receiptId`；`upload` 另带 `environmentId`、`cwd`，已有分支须同时提供 `sessionId` 和 `threadId`，创建会话或分支则只提供 `createKey`。两种目标不能混用。即使多个分支共用同一路径，上传回执也只能由绑定的目标消费。
 - `file-grant-result` 回传 `requestId`。成功返回 `grant`，包含 `environmentId`、`daemonInstanceId`、`daemonPublicKey` 和 `p2p`（`null` 或含 `stunUrls`）。失败返回 `status`：环境离线 `OFFLINE`，回执过期 `EXPIRED`、不可用 `UNAVAILABLE`，元数据非法 `INVALID_METADATA`，其他拒绝 `DENIED`，内部失败 `FAILED`。
 - `p2p-offer` 必填 `signalId`、`environmentId`、`daemonInstanceId`、`publicKey` 和 `offer`（UTF-8 最多 16 KiB）。`p2p-answer` 按 `signalId` 关联。此处和 `ide-use` 的公钥均为 32 字节、无填充 Base64URL。
 - `ide-use` 提交 `browserSessionId`、`revision`（正十进制字符串）、`publicKey` 和完整 `views`（最多 64 项，`viewId` 不重复）。每项含 `environmentId`、`viewId`、`claimId`。已绑定项另带正十进制字符串 `bindingEpoch`；待绑定项改带 `action`：`create` 可带 `directory`，`resume` 必须带 `expectedDaemonInstanceId` 和 `expectedBindingEpoch`，`recover` 必须带 `originalClaimId`、`originalEventNodeId`、`originalConnectionId`，可另带预期实例或同时带预期实例和代次（不可只带代次）。
@@ -120,7 +120,7 @@ sequenceDiagram
 - [事件编解码测试](../../../server/web/src/test/java/fun/fengwk/kkstudio/web/events/EventFrameCodecTest.java)：独立土耳其语 JVM 下订阅、退订与确认帧的协议名
 - [浏览器多路复用测试](../../../client/web/src/platform/app-events/__tests__/mux-connection.test.ts)：只重置事件流时，浏览器换连接并恢复订阅
 - [事件端点集成测试](../../../server/web/src/test/java/fun/fengwk/kkstudio/web/events/ApplicationEventWebSocketEndpointIntegrationTest.java)：无通知时逐帧复核、成员变更时丢弃在途和排队数据
-- [空间事件 PostgreSQL 集成测试](../../../server/web/src/test/java/fun/fengwk/kkstudio/web/events/ChatSpaceTreeProjectionPostgresIntegrationTest.java)：跨节点已提交变化与重连快照
+- [空间事件 PostgreSQL 集成测试](../../../server/web/src/test/java/fun/fengwk/kkstudio/web/events/SpaceTreeProjectionPostgresIntegrationTest.java)：跨节点已提交变化与重连快照
 
 ---
 

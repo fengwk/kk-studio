@@ -14,12 +14,12 @@ import java.util.function.BooleanSupplier;
 
 /** Execution-scoped {@code thread.send} operation (start or append, never both). */
 @Component
-public class ExecutionThreadSendOperation extends ChatSpaceDelegationOperation {
+public class ExecutionThreadSendOperation extends SpaceDelegationOperation {
   private static final Set<String> REQUIRED = Set.of("--key", "--message");
   private static final Set<String> OPTIONAL =
       Set.of("--head", "--agent", "--control", "--model", "--attachments");
 
-  ExecutionThreadSendOperation(ChatSpaceDelegationService delegations, ObjectMapper json) {
+  ExecutionThreadSendOperation(SpaceDelegationService delegations, ObjectMapper json) {
     super(delegations, json);
   }
 
@@ -44,7 +44,7 @@ public class ExecutionThreadSendOperation extends ChatSpaceDelegationOperation {
     }
     return delegations.threadSend(
         execution,
-        new ChatSpaceDelegationService.Send(
+        new SpaceDelegationService.Send(
             DelegationFlags.uuid(flags, "--key"),
             thread,
             DelegationFlags.text(flags, "--message"),

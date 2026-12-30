@@ -75,7 +75,7 @@ import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessVisibility;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeBus;
-import fun.fengwk.kkstudio.studio.ChatSpaceService;
+import fun.fengwk.kkstudio.studio.SpaceService;
 import fun.fengwk.kkstudio.web.MuxWebSocketTestClient;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
@@ -120,7 +120,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
   @Autowired private JdbcClient jdbc;
   @Autowired private HarnessRuntime runtime;
   @Autowired private HarnessStore harnessStore;
-  @Autowired private ChatSpaceService chatSpaces;
+  @Autowired private SpaceService spaces;
   @Autowired private RealtimeBus realtime;
 
   @TestConfiguration(proxyBeanMethods = false)
@@ -273,44 +273,44 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
   }
 
   @Test
-  void chatSpaceChangeNotifiesScopedAndListResourcesOverRealJetty() throws Exception {
-    ChatSpaceService.Space space = chatSpaces.create(adminId, "WebSocket notifications");
+  void spaceChangeNotifiesScopedAndListResourcesOverRealJetty() throws Exception {
+    SpaceService.Space space = spaces.create(adminId, "WebSocket notifications");
     FrameCollector collector = new FrameCollector();
     MuxWebSocketTestClient socket = connect(collector);
     assertConnected(collector);
 
     socket
         .sendText(
-            "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"chat-space\",\"id\":\""
+            "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"space\",\"id\":\""
                 + space.id()
                 + "\"}}",
             true)
         .get(10, TimeUnit.SECONDS);
     assertEquals(
-        "{\"type\":\"subscribed\",\"resource\":{\"kind\":\"chat-space\",\"id\":\""
+        "{\"type\":\"subscribed\",\"resource\":{\"kind\":\"space\",\"id\":\""
             + space.id()
             + "\"},\"cursor\":\"0\"}",
         collector.nextText());
 
     socket
-        .sendText("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"chat-spaces\"}}", true)
+        .sendText("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"spaces\"}}", true)
         .get(10, TimeUnit.SECONDS);
     assertEquals(
-        "{\"type\":\"subscribed\",\"resource\":{\"kind\":\"chat-spaces\"},\"cursor\":\"0\"}",
+        "{\"type\":\"subscribed\",\"resource\":{\"kind\":\"spaces\"},\"cursor\":\"0\"}",
         collector.nextText());
 
-    chatSpaces.rename(adminId, space.id(), space.version(), "Renamed notifications");
+    spaces.rename(adminId, space.id(), space.version(), "Renamed notifications");
 
     JsonNode scoped = MAPPER.readTree(collector.nextText());
     JsonNode list = MAPPER.readTree(collector.nextText());
     assertEquals("event", scoped.path("type").asText());
     assertEquals("changed", scoped.path("name").asText());
-    assertEquals("chat-space", scoped.path("resource").path("kind").asText());
+    assertEquals("space", scoped.path("resource").path("kind").asText());
     assertEquals(space.id().toString(), scoped.path("resource").path("id").asText());
     assertEquals(MAPPER.createObjectNode(), scoped.path("data"));
     assertEquals("event", list.path("type").asText());
     assertEquals("changed", list.path("name").asText());
-    assertEquals("chat-spaces", list.path("resource").path("kind").asText());
+    assertEquals("spaces", list.path("resource").path("kind").asText());
     assertFalse(list.path("resource").has("id"));
     assertEquals(MAPPER.createObjectNode(), list.path("data"));
     socket.sendClose(WebSocket.NORMAL_CLOSURE, "done").get(10, TimeUnit.SECONDS);
@@ -322,9 +322,9 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     String password = "test-member-password";
     Long memberId = accounts.create(username, password, StudioRole.USER).id();
     String token = accounts.login(username, password).token();
-    Long spaceId = chatSpaces.create(adminId, "Subscription access").id();
-    chatSpaces.putMember(adminId, spaceId, memberId);
-    String threadId = createChatSpaceThread(spaceId, "before membership removal");
+    Long spaceId = spaces.create(adminId, "Subscription access").id();
+    spaces.putMember(adminId, spaceId, memberId);
+    String threadId = createSpaceThread(spaceId, "before membership removal");
     FrameCollector collector = new FrameCollector();
     try (var socket = connect(collector, token)) {
       assertConnected(collector);
@@ -334,7 +334,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
 
       // A Thread tree does not consume space_changed. No client refresh or Thread update
       // triggers the denial; only the committed access notification can beat the 59-second check.
-      chatSpaces.removeMember(adminId, spaceId, memberId);
+      spaces.removeMember(adminId, spaceId, memberId);
       JsonNode denied = MAPPER.readTree(collector.nextText());
       assertEquals("RESOURCE_NOT_FOUND", denied.path("code").asText());
       assertEquals(threadId, denied.path("resource").path("id").asText());
@@ -353,9 +353,9 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     String password = "test-member-password";
     Long memberId = accounts.create(username, password, StudioRole.USER).id();
     String token = accounts.login(username, password).token();
-    Long spaceId = chatSpaces.create(adminId, "Realtime access").id();
-    chatSpaces.putMember(adminId, spaceId, memberId);
-    String threadId = createChatSpaceThread(spaceId, "before realtime delta");
+    Long spaceId = spaces.create(adminId, "Realtime access").id();
+    spaces.putMember(adminId, spaceId, memberId);
+    String threadId = createSpaceThread(spaceId, "before realtime delta");
     var collector = new FrameCollector();
     try (var socket = connect(collector, token)) {
       assertConnected(collector);
@@ -407,9 +407,9 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     String password = "test-member-password";
     Long memberId = accounts.create(username, password, StudioRole.USER).id();
     String token = accounts.login(username, password).token();
-    Long spaceId = chatSpaces.create(adminId, "Subscription admission race").id();
-    chatSpaces.putMember(adminId, spaceId, memberId);
-    String threadId = createChatSpaceThread(spaceId, "queued snapshot");
+    Long spaceId = spaces.create(adminId, "Subscription admission race").id();
+    spaces.putMember(adminId, spaceId, memberId);
+    String threadId = createSpaceThread(spaceId, "queued snapshot");
     var removed = new FrameCollector();
     var observer = new FrameCollector();
     var admittedBeforeRemoval = new CountDownLatch(1);
@@ -419,7 +419,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
         var owner = connect(observer)) {
       assertConnected(removed);
       assertConnected(observer);
-      owner.sendText("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"chat-spaces\"}}");
+      owner.sendText("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"spaces\"}}");
       assertEquals("subscribed", MAPPER.readTree(observer.nextText()).path("type").asText());
       assertSame(hooks.visibility, visibility);
       hooks.admission.set(
@@ -429,11 +429,11 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
       try {
         member.sendText(subscribeThreadTreeFrame(threadId, null));
         assertTrue(admittedBeforeRemoval.await(5, TimeUnit.SECONDS), "ACK admission did not run");
-        chatSpaces.removeMember(adminId, spaceId, memberId);
-        // The same committed transaction publishes access before the chat-space list hint on
+        spaces.removeMember(adminId, spaceId, memberId);
+        // The same committed transaction publishes access before the space list hint on
         // the same LISTEN connection. Observe that hint before allowing the stale read to return.
         JsonNode hint = MAPPER.readTree(observer.nextText());
-        assertEquals("chat-spaces", hint.path("resource").path("kind").asText());
+        assertEquals("spaces", hint.path("resource").path("kind").asText());
         assertEquals(MAPPER.createObjectNode(), hint.path("data"));
       } finally {
         releaseAdmission.countDown();
@@ -607,7 +607,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
 
   @Test
   void disconnectReleasesStreamWhileDirectorySnapshotIsBlockedInPostgres() throws Exception {
-    Long spaceId = chatSpaces.create(adminId, "Disconnect during directory read").id();
+    Long spaceId = spaces.create(adminId, "Disconnect during directory read").id();
     var collector = new FrameCollector();
     try (var socket = connect(collector);
         var blocker =
@@ -624,7 +624,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
         statement.execute("lock table space_folder in access exclusive mode");
         socket.sendText(
             """
-            {"type":"subscribe","resource":{"kind":"chat-space-tree","id":"%s"},"subscriptionId":"%s"}
+            {"type":"subscribe","resource":{"kind":"space-tree","id":"%s"},"subscriptionId":"%s"}
             """
                 .formatted(spaceId, UUID.randomUUID()));
         awaitPostCommitEffect(
@@ -636,7 +636,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
                     """)
                     .query(Boolean.class)
                     .single(),
-            "the directory projection waiting on the group table");
+            "the directory projection waiting on the folder table");
         socket.abort();
         awaitPostCommitEffect(
             () -> browserUseRegistry.usage(identity).isEmpty(),
@@ -814,7 +814,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     HttpClient http = HttpClient.newHttpClient();
     var spaceResponse =
         http.send(
-            adminRequest(uri("/api/chat-spaces"))
+            adminRequest(uri("/api/spaces"))
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString("{\"title\":\"History privacy\"}"))
                 .build(),
@@ -1078,7 +1078,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
 
   @Test
   void threadTreeResumesFromPostgresAndUnknownCursorRequestsSnapshotOverJetty() throws Exception {
-    String threadId = createChatSpaceThread("tree cursor");
+    String threadId = createSpaceThread("tree cursor");
 
     FrameCollector baselineCollector = new FrameCollector();
     MuxWebSocketTestClient baselineSocket = connect(baselineCollector);
@@ -1150,7 +1150,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
 
   @Test
   void childJobChangesReachTheParentSocketWithoutIncreasingParentVersion() throws Exception {
-    String parentId = createChatSpaceThread("parent job subscription");
+    String parentId = createSpaceThread("parent job subscription");
     Long parent = Long.valueOf(parentId);
     FrameCollector collector = new FrameCollector();
     MuxWebSocketTestClient socket = connect(collector);
@@ -1256,7 +1256,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
   void subscribeExistingThreadAcknowledgesBeforeDurableCatchUp() throws Exception {
     // 走真实 HTTP 首载和 WS 续接，验证 ACK 先于权威 snapshot，而不是 Thread version 通知。
     HttpClient http = HttpClient.newHttpClient();
-    String threadId = createChatSpaceThread("hello");
+    String threadId = createSpaceThread("hello");
     HttpResponse<String> initial =
         http.send(
             adminRequest(uri("/api/harness/threads/" + threadId)).GET().build(),
@@ -1312,8 +1312,8 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
   @Test
   void oversizedThreadSnapshotBecomesSnapshotRefAndKeepsTheRealSocketHealthy() throws Exception {
     HttpClient http = HttpClient.newHttpClient();
-    String oversizedThread = createChatSpaceThread("o".repeat(20_000));
-    String healthyThread = createChatSpaceThread("hello");
+    String oversizedThread = createSpaceThread("o".repeat(20_000));
+    String healthyThread = createSpaceThread("hello");
     JsonNode oversizedSnapshot = getThreadSnapshot(http, oversizedThread);
     JsonNode healthySnapshot = getThreadSnapshot(http, healthyThread);
 
@@ -1377,13 +1377,13 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     return node.toString().getBytes(StandardCharsets.UTF_8).length;
   }
 
-  /** Creates a Thread whose Session placement uses ChatSpace rather than P2c Workspace storage. */
-  private String createChatSpaceThread(String userText) {
+  /** Creates a Thread whose Session placement uses Space rather than P2c Workspace storage. */
+  private String createSpaceThread(String userText) {
     String title = "event-thread-" + UUID.randomUUID();
-    return createChatSpaceThread(chatSpaces.create(adminId, title).id(), userText);
+    return createSpaceThread(spaces.create(adminId, title).id(), userText);
   }
 
-  private String createChatSpaceThread(Long spaceId, String userText) {
+  private String createSpaceThread(Long spaceId, String userText) {
     String title = "event-thread-" + UUID.randomUUID();
     Long environmentId = nextId();
     jdbc.sql(

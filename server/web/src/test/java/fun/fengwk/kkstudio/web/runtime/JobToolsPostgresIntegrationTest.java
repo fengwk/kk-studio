@@ -56,9 +56,9 @@ import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO;
 import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
-import fun.fengwk.kkstudio.studio.ChatSpaceService;
-import fun.fengwk.kkstudio.studio.ChatSpaceSessionCreation;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreateDTO;
+import fun.fengwk.kkstudio.studio.SpaceService;
+import fun.fengwk.kkstudio.studio.SpaceSessionCreation;
+import fun.fengwk.kkstudio.studio.dto.SpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 
 import java.time.Duration;
@@ -86,7 +86,7 @@ import java.util.stream.Collectors;
 class JobToolsPostgresIntegrationTest extends WebPostgresTestSupport {
   private static final long AWAIT_SECONDS = 60;
   @Autowired private EchoModelGateway echoGateway;
-  @Autowired private ChatSpaceSessionCreation sessionCreation;
+  @Autowired private SpaceSessionCreation sessionCreation;
   @Autowired private EnvironmentHostQueries hostQueries;
   @Autowired private HarnessRuntime runtime;
   @Autowired private HarnessStore store;
@@ -96,7 +96,7 @@ class JobToolsPostgresIntegrationTest extends WebPostgresTestSupport {
   @Autowired private JdbcTemplate jdbc;
   @Autowired private AgentRuntimeReader agentSnapshots;
   @Autowired private AgentService agents;
-  @Autowired private ChatSpaceService chatSpaces;
+  @Autowired private SpaceService spaces;
   @Autowired private PlatformTransactionManager transactionManager;
   private AgentRuntime frozenAgent;
   private final List<HarnessWorkDispatcher> testDispatchers = new ArrayList<>();
@@ -132,14 +132,14 @@ class JobToolsPostgresIntegrationTest extends WebPostgresTestSupport {
         "insert into environment(id,owner_user_id,name,registration_token_hash,config) values (?,?,'jobs-tool-test',repeat('a',64),'{}'::jsonb)",
         environment,
         owner);
-    var space = chatSpaces.create(owner, "jobs tools");
+    var space = spaces.create(owner, "jobs tools");
     Long thread =
         sessionCreation
             .create(
                 owner,
                 space.id(),
                 UUID.randomUUID(),
-                new ChatSpaceSessionCreateDTO(
+                new SpaceSessionCreateDTO(
                     "Jobs tools",
                     null,
                     environment,

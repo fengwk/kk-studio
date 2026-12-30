@@ -15,9 +15,9 @@ import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.ExecutionRequest;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.Operation;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleDraftDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceSchedulePatchDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleTargetDTO;
+import fun.fengwk.kkstudio.studio.dto.ScheduleDraftDTO;
+import fun.fengwk.kkstudio.studio.dto.SchedulePatchDTO;
+import fun.fengwk.kkstudio.studio.dto.ScheduleTargetDTO;
 import fun.fengwk.kkstudio.studio.dto.ScheduleTriggerDTO;
 import fun.fengwk.kkstudio.studio.schedule.ScheduleTargetType;
 
@@ -90,14 +90,14 @@ class ExecutionScheduleOperations {
   }
 
   @Bean
-  Operation scheduleRun(ChatSpaceScheduleDispatcher dispatcher) {
+  Operation scheduleRun(ScheduleDispatcher dispatcher) {
     return new Command(
         "schedule.run",
         true,
         Set.of("--key"),
         Set.of(),
         (scope, id, f) ->
-            scope.run(id, () -> ChatSpaceInput.uuid(f.get("--key")), dispatcher, this::success));
+            scope.run(id, () -> SpaceInput.uuid(f.get("--key")), dispatcher, this::success));
   }
 
   @Bean
@@ -144,8 +144,8 @@ class ExecutionScheduleOperations {
           default -> throw new IllegalArgumentException();
         };
     return new ExecutionTransactions.ScheduleCreation(
-        ChatSpaceInput.uuid(f.get("--key")),
-        new ChatSpaceScheduleDraftDTO(
+        SpaceInput.uuid(f.get("--key")),
+        new ScheduleDraftDTO(
             f.get("--title"),
             f.get("--message"),
             enabled,
@@ -165,11 +165,11 @@ class ExecutionScheduleOperations {
         (scope, id, f) -> scope.patch(id, () -> patch(f, scope.space()), this::success));
   }
 
-  private static ChatSpaceSchedulePatchDTO patch(Map<String, String> f, Long space) {
+  private static SchedulePatchDTO patch(Map<String, String> f, Long space) {
     if (f.size() == 1) {
       throw new IllegalArgumentException();
     }
-    return new ChatSpaceSchedulePatchDTO(
+    return new SchedulePatchDTO(
         f.get("--expect-version"),
         f.get("--title"),
         f.get("--message"),
@@ -200,7 +200,7 @@ class ExecutionScheduleOperations {
             scope.patch(
                 id,
                 () ->
-                    new ChatSpaceSchedulePatchDTO(
+                    new SchedulePatchDTO(
                         f.get("--expect-version"), null, null, enabled, null, null, null, null),
                 this::success));
   }
@@ -222,7 +222,7 @@ class ExecutionScheduleOperations {
           }
           return scope.remove(
               id,
-              () -> ChatSpaceInput.version(f.get("--expect-version")),
+              () -> SpaceInput.version(f.get("--expect-version")),
               confirmations,
               confirmation,
               this::success,
@@ -246,7 +246,7 @@ class ExecutionScheduleOperations {
     return trigger;
   }
 
-  private static ChatSpaceScheduleTargetDTO target(Map<String, String> flags, Long space) {
+  private static ScheduleTargetDTO target(Map<String, String> flags, Long space) {
     if (!flags.containsKey("--target")) {
       if (List.of("--space", "--thread", "--parent", "--environment", "--workspace-mode", "--cwd")
           .stream()
@@ -261,7 +261,7 @@ class ExecutionScheduleOperations {
       throw new IllegalArgumentException();
     }
     String mode = flags.get("--workspace-mode");
-    return new ChatSpaceScheduleTargetDTO(
+    return new ScheduleTargetDTO(
         type,
         type != ScheduleTargetType.NEW_SESSION
             ? null
@@ -275,7 +275,7 @@ class ExecutionScheduleOperations {
 
   private interface Action {
     Optional<ExecutionResult> apply(
-        ExecutionTransactions.Schedules scope, Long id, Map<String, String> flags);
+        ExecutionTransactions.ScheduleScope scope, Long id, Map<String, String> flags);
   }
 
   private final class Command implements Operation {

@@ -1,5 +1,5 @@
 import { AppWindow, CodeXml, PanelRightOpen } from 'lucide-react'
-import type { OpenTarget, PaneOpenTarget } from '@/features/chat-space/pane-target'
+import type { OpenTarget, PaneOpenTarget } from '@/features/space/pane-target'
 import { useI18n } from '@/shared/i18n'
 import { IconButton } from '@/shared/ui/controls/IconButton'
 import { isIdeDirectory } from './ide-session-state'

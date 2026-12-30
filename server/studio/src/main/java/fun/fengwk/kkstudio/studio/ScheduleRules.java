@@ -1,0 +1,66 @@
+package fun.fengwk.kkstudio.studio;
+
+import org.jspecify.annotations.Nullable;
+
+import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
+import fun.fengwk.kkstudio.harness.api.session.Names;
+import fun.fengwk.kkstudio.studio.schedule.ScheduleDefinition;
+import fun.fengwk.kkstudio.studio.schedule.ScheduleTrigger;
+
+import java.time.DateTimeException;
+import java.time.Instant;
+
+/** Validation, timing and change notification rules shared by schedule management and execution. */
+final class ScheduleRules {
+  static final String WORK_TYPE = "SCHEDULE";
+
+  private ScheduleRules() {}
+
+  static @Nullable Instant next(ScheduleTrigger trigger, String zone, Instant after) {
+    try {
+      return ScheduleTiming.next(trigger, zone, after).orElse(null);
+    } catch (DateTimeException | IllegalArgumentException error) {
+      throw invalid();
+    }
+  }
+
+  static Instant requireNext(@Nullable Instant time) {
+    if (time == null) {
+      throw invalid();
+    }
+    return time;
+  }
+
+  static String title(String value) {
+    if (value == null
+        || value.isBlank()
+        || value.strip().length() > 256
+        || value.chars().anyMatch(Character::isISOControl)) {
+      throw invalid();
+    }
+    try {
+      return Names.normalize(value);
+    } catch (IllegalArgumentException malformed) {
+      throw invalid();
+    }
+  }
+
+  static void requireVersion(ScheduleDefinition schedule, long expected) {
+    if (schedule.version() != expected) {
+      throw DomainException.versionConflict("schedule", expected, schedule.version());
+    }
+  }
+
+  static void changed(NotificationBus notifications, Long actor) {
+    notifications.publish("schedules", actor.toString());
+  }
+
+  static DomainException notFound() {
+    return DomainException.notFoundReason("RESOURCE_NOT_FOUND", "Resource not found");
+  }
+
+  static DomainException invalid() {
+    return DomainException.validationReason("INVALID_SCHEDULE", "Invalid schedule configuration");
+  }
+}

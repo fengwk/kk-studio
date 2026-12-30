@@ -113,7 +113,7 @@ import fun.fengwk.kkstudio.platform.harness.http.HarnessThreadService;
 import fun.fengwk.kkstudio.platform.harness.notification.HarnessNotificationChannel;
 import fun.fengwk.kkstudio.platform.interaction.InteractionQueryService;
 import fun.fengwk.kkstudio.platform.interaction.InteractionService;
-import fun.fengwk.kkstudio.studio.ChatSpaceService;
+import fun.fengwk.kkstudio.studio.SpaceService;
 import fun.fengwk.kkstudio.web.MuxWebSocketTestClient;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
@@ -179,8 +179,8 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
   @Autowired private InteractionService interactionService;
   @Autowired private HarnessThreadService threadService;
   @Autowired private JdbcTemplate jdbc;
-  @Autowired private ChatSpaceService chatSpaces;
-  @Autowired private SpaceRelations chatSpaceRelations;
+  @Autowired private SpaceService spaces;
+  @Autowired private SpaceRelations spaceRelations;
   @Autowired private HarnessTurnAuthorization turnAuthorization;
   @Autowired private PlatformTransactionManager transactionManager;
   @Autowired private StudioAccountService accounts;
@@ -249,8 +249,8 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
   }
 
   /**
-   * ChatSpace 执行根：R 派发 A/B，A 再派发孙 C，问卷冻结在 C。查询 root=R 必须以来源 C 的原始 threadId/sessionId 呈现，并附带
-   * rootThreadId=R 与根归属的 ChatSpace source；非根过滤值被拒；另一棵无关执行树（含无产品归属的内部调用）绝不泄漏。
+   * Space 执行根：R 派发 A/B，A 再派发孙 C，问卷冻结在 C。查询 root=R 必须以来源 C 的原始 threadId/sessionId 呈现，并附带
+   * rootThreadId=R 与根归属的 Space source；非根过滤值被拒；另一棵无关执行树（含无产品归属的内部调用）绝不泄漏。
    */
   @Test
   void workspaceRootProjectsGrandchildInteractionAndIsolatesOtherRoots() {
@@ -301,7 +301,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     Long session = nextId();
     runtime.createSession(
         session, root, "status", settings, null, ignored -> {}, AcceptancePreflight.IDENTITY);
-    bindChatSpace(session);
+    bindSpace(session);
     try (var client = HttpClient.newHttpClient()) {
       var request =
           HttpRequest.newBuilder(
@@ -341,9 +341,9 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     var own = seedStandaloneRoot(false, "{}", true, true, false);
     var other = seedStandaloneRoot(false, "{}", true, true, false);
     var unplaced = seedStandaloneRoot(false, "{}", true, true, false);
-    Long owned = bindChatSpace(own.sessionId());
+    Long owned = bindSpace(own.sessionId());
     var viewerPrincipal = accounts.authenticate(viewer.token()).orElseThrow();
-    Long visible = bindChatSpace(viewerPrincipal, other.sessionId());
+    Long visible = bindSpace(viewerPrincipal, other.sessionId());
 
     try (var client = HttpClient.newHttpClient()) {
       var adminPage = getInteractionPage(client, admin.token(), "", 200);
@@ -404,21 +404,21 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     var viewerId = accounts.create("page-viewer", "interaction-page-test", StudioRole.USER).id();
     var viewer = new StudioPrincipal(viewerId, StudioRole.USER);
     var owned = seedStandaloneRoot(false, "{}", true, true, false);
-    Long ownedSpace = bindChatSpace(owned.sessionId());
-    chatSpaces.putMember(principal.userId(), ownedSpace, viewerId);
-    chatSpaces.transfer(principal.userId(), ownedSpace, viewerId, 0);
+    Long ownedSpace = bindSpace(owned.sessionId());
+    spaces.putMember(principal.userId(), ownedSpace, viewerId);
+    spaces.transfer(principal.userId(), ownedSpace, viewerId, 0);
 
     var nonMember = seedStandaloneRoot(false, "{}", true, true, false);
-    bindChatSpace(nonMember.sessionId());
+    bindSpace(nonMember.sessionId());
     var removedMember = seedStandaloneRoot(false, "{}", true, true, false);
-    Long removedSpace = bindChatSpace(removedMember.sessionId());
-    chatSpaces.putMember(principal.userId(), removedSpace, viewerId);
-    chatSpaces.removeMember(principal.userId(), removedSpace, viewerId);
+    Long removedSpace = bindSpace(removedMember.sessionId());
+    spaces.putMember(principal.userId(), removedSpace, viewerId);
+    spaces.removeMember(principal.userId(), removedSpace, viewerId);
     var unplaced = seedStandaloneRoot(false, "{}", true, true, false);
 
     var member = seedStandaloneRoot(false, "{}", true, true, false);
-    Long memberSpace = bindChatSpace(member.sessionId());
-    chatSpaces.putMember(principal.userId(), memberSpace, viewerId);
+    Long memberSpace = bindSpace(member.sessionId());
+    spaces.putMember(principal.userId(), memberSpace, viewerId);
     var candidates = new ArrayList<>(List.of(owned, nonMember, removedMember, unplaced, member));
     for (int position = 1; position < 200; position++) {
       var seed = seedStandaloneRoot(false, "{}", true, true, false);
@@ -440,11 +440,10 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
         candidates.stream()
             .filter(
                 seed ->
-                    chatSpaceRelations
+                    spaceRelations
                         .placement(seed.sessionId())
                         .filter(
-                            placement ->
-                                chatSpaceRelations.membership(placement.spaceId(), viewerId))
+                            placement -> spaceRelations.membership(placement.spaceId(), viewerId))
                         .isPresent())
             .map(seed -> seed.threadId().toString())
             .toList();
@@ -482,7 +481,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     accounts.create("exit-viewer", "exit-viewer-test", StudioRole.USER);
     var login = accounts.login("exit-viewer", "exit-viewer-test");
     var viewer = accounts.authenticate(login.token()).orElseThrow();
-    chatSpaces.putMember(principal.userId(), space, viewer.userId());
+    spaces.putMember(principal.userId(), space, viewer.userId());
     Long toolId = attachWaiting(threadId, false, "{}");
     Long startId = toolInvocation(toolId).turnStartEntryId();
     List<ExecutionExitFact> exits =
@@ -769,7 +768,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     // 另一个空间成员携带相同 decisionId 与 decision 也不能重放原决定人的审批。
     var otherDecider =
         accounts.create("another-decider", "workspace-interaction-test", StudioRole.USER);
-    chatSpaces.putMember(principal.userId(), workspaceId, otherDecider.id());
+    spaces.putMember(principal.userId(), workspaceId, otherDecider.id());
     var otherDeciderPrincipal = new StudioPrincipal(otherDecider.id(), StudioRole.USER);
     DomainException crossActorApproval =
         assertThrows(
@@ -794,9 +793,9 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     var successor =
         accounts.create(
             "interaction-space-owner", "interaction-space-owner-password", StudioRole.USER);
-    chatSpaces.putMember(principal.userId(), workspaceId, successor.id());
-    chatSpaces.transfer(principal.userId(), workspaceId, successor.id(), 0);
-    chatSpaces.removeMember(principal.userId(), workspaceId, principal.userId());
+    spaces.putMember(principal.userId(), workspaceId, successor.id());
+    spaces.transfer(principal.userId(), workspaceId, successor.id(), 0);
+    spaces.removeMember(principal.userId(), workspaceId, principal.userId());
     FutureTask<Void> barrier = new FutureTask<>(() -> null);
     postCommitDispatcher.submit("ThreadInteractionRootPostgresIntegrationTest barrier", barrier);
     barrier.get(5, TimeUnit.SECONDS);
@@ -875,7 +874,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     // 另一个有权限的成员也不能重放原用户提交，即使提交 ID 和答案完全相同。
     var otherMember =
         accounts.create("another-answerer", "workspace-interaction-test", StudioRole.USER);
-    chatSpaces.putMember(principal.userId(), workspaceId, otherMember.id());
+    spaces.putMember(principal.userId(), workspaceId, otherMember.id());
     var otherPrincipal = new StudioPrincipal(otherMember.id(), StudioRole.USER);
     DomainException otherActor =
         assertThrows(
@@ -941,7 +940,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
   @Test
   void yoloEnabledRootNeverAutoAnswersAskUser() {
     jdbc.update("update agent set tools=array['ask_user','shell'] where id=?", settings.agentId());
-    Long workspaceId = chatSpaces.create(principal.userId(), "ask-user").id();
+    Long workspaceId = spaces.create(principal.userId(), "ask-user").id();
     Seed seed = seedStandaloneRoot(true, QUESTIONNAIRE, false, true, true, null, workspaceId);
 
     // 前置事实：根 YOLO = ENABLE，问卷调用仍是 READY 且已有 TOOL Work（尚未被处理）。
@@ -988,7 +987,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     // 执行根 R2：独立根，同一环境 -> 另一个分组计数 1。
     Seed second =
         seedStandaloneRoot(false, "{}", false, false, true, EnvironmentId.of(firstEnvironmentId));
-    bindChatSpace(second.sessionId());
+    bindSpace(second.sessionId());
     // R1 的第二个调用排在 R2 后面，原始调用以 limit=1 分页会错误拆分 R1。
     Long secondInvocationId = attachEnvironmentWait(tree.b(), EnvironmentId.of(firstEnvironmentId));
     jdbc.update(
@@ -1025,7 +1024,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     // 执行根 R3：独立根，另一环境 -> 第三个分组。
     Seed third =
         seedStandaloneRoot(false, "{}", false, false, true, EnvironmentId.of(secondEnvironmentId));
-    bindChatSpace(third.sessionId());
+    bindSpace(third.sessionId());
 
     // 执行根 R4：无产品归属的独立根，拥有同环境待领取调用但任何 owner 都无法解析 -> 永不暴露。
     Seed ownerless =
@@ -1035,7 +1034,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     markEnvironmentReady(emptyEnvironmentId, UUID.randomUUID());
 
     List<InteractionDTO> all = drain(null, 2);
-    assertEquals(3, all.size(), "only owner-bound (root, environment) groups are visible");
+    assertEquals(3, all.size(), "only owner-bound (root, environment) folders are visible");
     assertEnvironmentWait(
         all.get(0),
         tree.root(),
@@ -1118,18 +1117,18 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
 
     // 到期待领取：唯一真正进入投影的环境等待分组。
     Seed due = seedStandaloneRoot(false, "{}", false, false, true, EnvironmentId.of(environmentId));
-    bindChatSpace(due.sessionId());
+    bindSpace(due.sessionId());
 
     // 未到期：同一环境的 READY TOOL 调用已被安排到未来，不属于「现在可领取」。
     Seed future =
         seedStandaloneRoot(false, "{}", false, false, true, EnvironmentId.of(environmentId));
-    bindChatSpace(future.sessionId());
+    bindSpace(future.sessionId());
     forceFutureAvailable(future.invocationId());
 
     // 已签发执行租约：节点在环境在线时领取了该 Work；随后环境离线，但有效执行租约仍阻止二次投递（也不呈现环境等待）。
     Seed leased =
         seedStandaloneRoot(false, "{}", false, false, true, EnvironmentId.of(leasedEnvironmentId));
-    bindChatSpace(leased.sessionId());
+    bindSpace(leased.sessionId());
     UUID ownerNodeId = UUID.randomUUID();
     markEnvironmentReady(leasedEnvironmentId, ownerNodeId);
     claimToolWork(leased.invocationId(), ownerNodeId);
@@ -1137,11 +1136,11 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
 
     // server-side TOOL：没有冻结环境亲和性，不进入环境等待。
     Seed serverSide = seedStandaloneRoot(false, "{}", false, false, true);
-    bindChatSpace(serverSide.sessionId());
+    bindSpace(serverSide.sessionId());
 
     // 人工等待与环境等待共享同一键域：环境等待用组内最早调用坐标参与排序。
     Seed manual = seedStandaloneRoot(true, QUESTIONNAIRE, true, false, false);
-    Long manualWorkspaceId = bindChatSpace(manual.sessionId());
+    Long manualWorkspaceId = bindSpace(manual.sessionId());
 
     List<InteractionDTO> items = drain(null, 1);
 
@@ -1211,7 +1210,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     Long environmentId = bindEnvironment(name);
     Seed seed =
         seedStandaloneRoot(false, "{}", false, false, true, EnvironmentId.of(environmentId));
-    bindChatSpace(seed.sessionId());
+    bindSpace(seed.sessionId());
     // Work freezes its required environment independently from the branch execution settings.
     MockMvc mvc = MockMvcBuilders.webAppContextSetup(webContext).build();
     var offline = snapshotHttp(mvc, seed.threadId());
@@ -1402,7 +1401,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
         null,
         ignored -> {},
         AcceptancePreflight.IDENTITY);
-    Long spaceId = bindChatSpace(rootSessionId);
+    Long spaceId = bindSpace(rootSessionId);
     submitPlacedTurn(rootThreadId, "root work");
     Long aThreadId = acceptChild(rootThreadId, "A work");
     Long bThreadId = acceptChild(rootThreadId, "B work");
@@ -1471,13 +1470,13 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
   }
 
   /** 为执行根 Session 建立真实 Workspace 归属和成员关系。 */
-  private Long bindChatSpace(Long sessionId) {
-    return bindChatSpace(principal, sessionId);
+  private Long bindSpace(Long sessionId) {
+    return bindSpace(principal, sessionId);
   }
 
-  private Long bindChatSpace(StudioPrincipal principal, Long sessionId) {
+  private Long bindSpace(StudioPrincipal principal, Long sessionId) {
     String title = "space-" + UUID.randomUUID();
-    ChatSpaceService.Space space = chatSpaces.create(principal.userId(), title);
+    SpaceService.Space space = spaces.create(principal.userId(), title);
     place(principal, sessionId, space.id());
     return space.id();
   }

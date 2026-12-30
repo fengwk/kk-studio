@@ -10,8 +10,8 @@ import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO.TextDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreateDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreatedDTO;
+import fun.fengwk.kkstudio.studio.dto.SpaceSessionCreateDTO;
+import fun.fengwk.kkstudio.studio.dto.SpaceSessionCreatedDTO;
 
 import java.net.URI;
 import java.net.http.HttpRequest;
@@ -44,7 +44,7 @@ class LocalTurnPreparationPostgresIntegrationTest extends LocalTurnPostgresTestS
     jdbc.update("insert into agent_share(agent_id,user_id) values (?,?)", agent, member);
     String cookie = StudioBrowserSession.COOKIE + "=" + accounts.login(username, password).token();
     var openRequest =
-        HttpRequest.newBuilder(URI.create(origin() + "/api/chat-spaces/" + space + "/sessions"))
+        HttpRequest.newBuilder(URI.create(origin() + "/api/spaces/" + space + "/sessions"))
             .header("Origin", origin())
             .header("Cookie", cookie)
             .header("Content-Type", "application/json")
@@ -52,7 +52,7 @@ class LocalTurnPreparationPostgresIntegrationTest extends LocalTurnPostgresTestS
             .POST(
                 HttpRequest.BodyPublishers.ofString(
                     json.writeValueAsString(
-                        new ChatSpaceSessionCreateDTO(
+                        new SpaceSessionCreateDTO(
                             "Local opening",
                             null,
                             environment,
@@ -64,14 +64,14 @@ class LocalTurnPreparationPostgresIntegrationTest extends LocalTurnPostgresTestS
     HttpResponse<String> createdResponse =
         http.send(openRequest, HttpResponse.BodyHandlers.ofString());
     assertEquals(200, createdResponse.statusCode(), createdResponse.body());
-    ChatSpaceSessionCreatedDTO created =
-        json.readValue(createdResponse.body(), ChatSpaceSessionCreatedDTO.class);
+    SpaceSessionCreatedDTO created =
+        json.readValue(createdResponse.body(), SpaceSessionCreatedDTO.class);
     Long threadId = created.threadId();
     assertEquals(1, localClients.probeCount.get());
 
     var replay = http.send(openRequest, HttpResponse.BodyHandlers.ofString());
     assertEquals(200, replay.statusCode(), replay.body());
-    assertEquals(created, json.readValue(replay.body(), ChatSpaceSessionCreatedDTO.class));
+    assertEquals(created, json.readValue(replay.body(), SpaceSessionCreatedDTO.class));
     assertEquals(1, localClients.probeCount.get(), "replay must not probe the Local host again");
     assertEquals(
         actor,

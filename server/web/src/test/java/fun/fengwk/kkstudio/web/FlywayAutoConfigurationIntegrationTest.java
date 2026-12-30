@@ -146,9 +146,7 @@ class FlywayAutoConfigurationIntegrationTest {
                   + " and table_name in ('cluster_node', 'space_member')")) {
         assertTrue(tables.next());
         assertEquals(
-            2L,
-            tables.getLong(1),
-            "V1 must create cluster routing and chat-space membership tables");
+            2L, tables.getLong(1), "V1 must create cluster routing and space membership tables");
       }
     }
   }

@@ -11,7 +11,7 @@ import tools.jackson.databind.json.JsonMapper;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.role.StudioRole;
-import fun.fengwk.kkstudio.studio.ChatSpaceService;
+import fun.fengwk.kkstudio.studio.SpaceService;
 import fun.fengwk.kkstudio.web.EnvironmentExecProcessIntegrationTest.CapabilityOutcome;
 
 import java.io.IOException;
@@ -43,9 +43,9 @@ final class RealMcpScenario {
       """);
 
   private final StudioAccountService accounts;
-  private final ChatSpaceService spaces;
+  private final SpaceService spaces;
 
-  RealMcpScenario(StudioAccountService accounts, ChatSpaceService spaces) {
+  RealMcpScenario(StudioAccountService accounts, SpaceService spaces) {
     this.accounts = accounts;
     this.spaces = spaces;
   }

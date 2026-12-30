@@ -482,7 +482,7 @@ class LocalAppendPostgresqlTest {
             actor,
             owner);
     grantEnvironment();
-    // ChatSpace owns these relations in the application module. Adapt the fixture's real rows
+    // Space owns these relations in the application module. Adapt the fixture's real rows
     // here instead of substituting a grant decision for the platform authorization code.
     var relations = mock(SpaceRelations.class);
     var jdbc = JdbcClient.create(jdbc());

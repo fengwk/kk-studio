@@ -6,10 +6,10 @@ import org.springframework.stereotype.Service;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostWorkspace.Change;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
-import fun.fengwk.kkstudio.studio.ChatSpaceWorkspaces.Resolved;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceThreadWorkspaceDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceWorkspaceCheckpointDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceWorkspaceRebuildPreviewDTO;
+import fun.fengwk.kkstudio.studio.SpaceWorkspaces.Resolved;
+import fun.fengwk.kkstudio.studio.dto.SpaceThreadWorkspaceDTO;
+import fun.fengwk.kkstudio.studio.dto.SpaceWorkspaceCheckpointDTO;
+import fun.fengwk.kkstudio.studio.dto.SpaceWorkspaceRebuildPreviewDTO;
 
 import java.util.List;
 import java.util.Optional;
@@ -18,19 +18,18 @@ import java.util.UUID;
 /** Execution-scoped access to public workspaces. Host I/O stays outside the admission snapshots. */
 @Service
 final class ExecutionWorkspaces {
-  private final ChatSpaceWorkspaces workspaces;
+  private final SpaceWorkspaces workspaces;
 
-  ExecutionWorkspaces(ChatSpaceWorkspaces workspaces) {
+  ExecutionWorkspaces(SpaceWorkspaces workspaces) {
     this.workspaces = workspaces;
   }
 
-  ChatSpaceThreadWorkspaceDTO inspect(
-      Execution execution, @Nullable Long executionId, Long thread) {
+  SpaceThreadWorkspaceDTO inspect(Execution execution, @Nullable Long executionId, Long thread) {
     var target = target(execution, executionId, thread);
     return workspaces.statusOf(target, execution.actor(), execution.space());
   }
 
-  ChatSpaceWorkspaceCheckpointDTO checkpoint(
+  SpaceWorkspaceCheckpointDTO checkpoint(
       Execution execution, @Nullable Long executionId, Long thread, Long entry) {
     return workspaces.checkpointOf(target(execution, executionId, thread, entry), entry);
   }
@@ -59,13 +58,13 @@ final class ExecutionWorkspaces {
     return target;
   }
 
-  Optional<ChatSpaceWorkspaceRebuildPreviewDTO> preview(
+  Optional<SpaceWorkspaceRebuildPreviewDTO> preview(
       Execution execution, @Nullable Long executionId, Long thread) {
     return admitWrite(execution, executionId)
         .map(recheck -> workspaces.preview(execution.actor(), execution.space(), thread, recheck));
   }
 
-  Optional<ChatSpaceThreadWorkspaceDTO> rebuild(
+  Optional<SpaceThreadWorkspaceDTO> rebuild(
       Execution execution, @Nullable Long executionId, Long thread, UUID token) {
     return admitWrite(execution, executionId)
         .map(

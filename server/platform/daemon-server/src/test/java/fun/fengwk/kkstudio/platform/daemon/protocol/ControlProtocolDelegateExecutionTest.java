@@ -44,7 +44,7 @@ class ControlProtocolDelegateExecutionTest {
             call("user.agent.edit", ID, "--data", "{}", "--expect-version", "0"),
             call("thread.delete", ID, "--confirmation", KEY),
             call("workspace.rebuild", ID, "--confirmation", "opaque"),
-            call("group.remove", ID, "--space", OTHER, "--confirmation", KEY),
+            call("folder.remove", ID, "--space", OTHER, "--confirmation", KEY),
             call(
                 "space.transfer",
                 ID,
@@ -171,8 +171,8 @@ class ControlProtocolDelegateExecutionTest {
             call("user.agent.edit", ID, "--data", "{}"),
             call("user.agent.create", "--data", "[]"),
             call("thread.delete", ID, "--confirmation", "true"),
-            call("group.remove", ID, "--confirmation", KEY, "--space", OTHER),
-            call("group.remove", ID, "--confirmation", KEY, "--confirmation", KEY),
+            call("folder.remove", ID, "--confirmation", KEY, "--space", OTHER),
+            call("folder.remove", ID, "--confirmation", KEY, "--confirmation", KEY),
             call("user.agent.share", ID, "--user", OTHER, "--confirmation", KEY),
             call("mcp.call", "user:server", "--tool", "tool", "--confirmation", KEY),
             call("schedule.remove", ID, "--confirmation", KEY),
@@ -312,7 +312,7 @@ class ControlProtocolDelegateExecutionTest {
             call("thread.interactions", "--cursor", "-1:1"),
             call("thread.interactions", "--cursor", "1:1", "--cursor", "1:2"),
             call(
-                "group.move",
+                "folder.move",
                 ID,
                 "--to",
                 "root",

@@ -443,7 +443,7 @@ class WorkspaceCheckpointPostgresTest {
     assertMissingOnly(
         closeTurn(shell, TurnEndOutcome.COMPLETED), WorkspaceVersions.REASON_CONCURRENT_WRITE);
 
-    // Without ThreadWorkspaces / ChatSpace bean: explicit reason row, never silent fallback.
+    // Without ThreadWorkspaces / Space bean: explicit reason row, never silent fallback.
     when(workspacesProvider.getIfAvailable()).thenReturn(null);
     ThreadSeed noBean = seedPublicThread("builtin", TurnStartReason.INPUT);
     assertMissingOnly(

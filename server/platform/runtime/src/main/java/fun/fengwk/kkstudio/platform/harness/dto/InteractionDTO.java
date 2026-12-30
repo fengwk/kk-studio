@@ -45,7 +45,7 @@ public sealed interface InteractionDTO
   /** 来源所属执行树的真实根 Thread：后代来源也指向同一根，永远非空。 */
   String rootThreadId();
 
-  /** 待办所属 ChatSpace 的 ID。 */
+  /** 待办所属 Space 的 ID。 */
   String spaceId();
 
   /** 人工等待为原始调用创建时间；环境等待为组内最早调用的创建时间（排序/游标代表）。 */

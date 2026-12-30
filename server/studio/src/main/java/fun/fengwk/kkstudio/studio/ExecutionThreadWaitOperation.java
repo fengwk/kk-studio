@@ -12,11 +12,11 @@ import java.util.function.BooleanSupplier;
 
 /** Execution-scoped {@code thread.wait} operation. */
 @Component
-public class ExecutionThreadWaitOperation extends ChatSpaceDelegationOperation {
+public class ExecutionThreadWaitOperation extends SpaceDelegationOperation {
   private static final long DEFAULT_TIMEOUT_SECONDS = 10;
   private static final Set<String> REQUIRED = Set.of("--key");
 
-  ExecutionThreadWaitOperation(ChatSpaceDelegationService delegations, ObjectMapper json) {
+  ExecutionThreadWaitOperation(SpaceDelegationService delegations, ObjectMapper json) {
     super(delegations, json);
   }
 
@@ -36,7 +36,7 @@ public class ExecutionThreadWaitOperation extends ChatSpaceDelegationOperation {
             : DEFAULT_TIMEOUT_SECONDS;
     return delegations.threadWait(
         execution,
-        new ChatSpaceDelegationService.Wait(thread, DelegationFlags.uuid(flags, "--key"), timeout),
+        new SpaceDelegationService.Wait(thread, DelegationFlags.uuid(flags, "--key"), timeout),
         authorized);
   }
 }

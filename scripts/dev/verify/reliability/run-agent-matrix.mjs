@@ -37,11 +37,11 @@ import {
 } from './report.mjs'
 import { assert, assertDecimalVersion, canonicalId, listResults, cid, createHttpClient, HttpError } from '../e2e/lib/http.mjs'
 import {
-  assertChatSpaceSessionPlacement,
+  assertSpaceSessionPlacement,
   assertRootYoloEnabled,
-  deleteChatSpace,
-  createChatSpaceSession,
-  deleteChatSpaceSession,
+  deleteSpace,
+  createSpaceSession,
+  deleteSpaceSession,
   getThreadSnapshot,
   listEnvironments,
   setThreadYolo,
@@ -310,7 +310,7 @@ async function executeCase({ ctx, docker, runDir, testCase, agent, daemonEnv, en
     })
     sessionId = accepted.sessionId
     threadId = accepted.threadId
-    await assertChatSpaceSessionPlacement(ctx, space.id, sessionId, { environmentId, cwd: testCase.casePath })
+    await assertSpaceSessionPlacement(ctx, space.id, sessionId, { environmentId, cwd: testCase.casePath })
     controlId = await startReliabilityTurn(ctx, accepted, testCase, agent, result)
     const thread = await setThreadYolo(ctx, threadId, { controlId, yoloEnabled: true })
     assertThreadSettings(thread, threadId, testCase, agent)
@@ -424,13 +424,13 @@ async function executeCase({ ctx, docker, runDir, testCase, agent, daemonEnv, en
     }
     if (space?.id) {
       try {
-        if (sessionId) await deleteChatSpaceSession(ctx, space.id, sessionId)
-        await deleteChatSpace(ctx, space.id)
+        if (sessionId) await deleteSpaceSession(ctx, space.id, sessionId)
+        await deleteSpace(ctx, space.id)
       } catch (error) {
         if (result.status !== 'fail') {
           result.status = 'fail'
           result.failureCategory = 'setup'
-          result.error = `Chat Space cleanup failed: ${error.message}`
+          result.error = `Space cleanup failed: ${error.message}`
         }
       }
     }
@@ -621,16 +621,16 @@ async function postcheckCase(docker, testCase, precheck) {
 
 export async function createReliabilitySpace(ctx, testCase) {
   const title = `reliability-${testCase.id}-${cid().slice(0, 8)}`
-  const { status, json } = await ctx.call('POST', '/api/chat-spaces', { title })
-  assert(status === 200, `create Chat Space status ${status}`)
+  const { status, json } = await ctx.call('POST', '/api/spaces', { title })
+  assert(status === 200, `create Space status ${status}`)
   canonicalId(json?.id, 'spaceId')
-  assert(json.title === title, `created Chat Space title mismatch: ${JSON.stringify(json)}`)
+  assert(json.title === title, `created Space title mismatch: ${JSON.stringify(json)}`)
   assertDecimalVersion(json.version, 'version')
   return json
 }
 
 export function createReliabilitySession(ctx, { spaceId, testCase, agent, environmentId }) {
-  return createChatSpaceSession(ctx, spaceId, {
+  return createSpaceSession(ctx, spaceId, {
     idempotencyKey: cid(),
     title: `reliability-${testCase.id}`,
     agentId: agent.id,

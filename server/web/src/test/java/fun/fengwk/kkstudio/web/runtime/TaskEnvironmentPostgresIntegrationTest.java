@@ -31,9 +31,9 @@ import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO;
 import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
-import fun.fengwk.kkstudio.studio.ChatSpaceService;
-import fun.fengwk.kkstudio.studio.ChatSpaceSessionCreation;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreateDTO;
+import fun.fengwk.kkstudio.studio.SpaceService;
+import fun.fengwk.kkstudio.studio.SpaceSessionCreation;
+import fun.fengwk.kkstudio.studio.dto.SpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 
 import java.time.Duration;
@@ -45,8 +45,8 @@ import java.util.UUID;
 @Import(TaskEnvironmentPostgresIntegrationTest.HostConfiguration.class)
 class TaskEnvironmentPostgresIntegrationTest extends WebPostgresTestSupport {
   @Autowired private AgentService agents;
-  @Autowired private ChatSpaceService chatSpaces;
-  @Autowired private ChatSpaceSessionCreation sessionCreation;
+  @Autowired private SpaceService spaces;
+  @Autowired private SpaceSessionCreation sessionCreation;
   @Autowired private EnvironmentHostQueries hostQueries;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private HarnessRuntime runtime;
@@ -84,14 +84,14 @@ class TaskEnvironmentPostgresIntegrationTest extends WebPostgresTestSupport {
     when(hostQueries.directory(any(), any(), any())).thenReturn(true);
     when(hostQueries.agentContext(any(), any(), any(), eq(false)))
         .thenReturn(HostAgentContext.EMPTY);
-    var space = chatSpaces.create(owner, "environment filter");
+    var space = spaces.create(owner, "environment filter");
     Long thread =
         sessionCreation
             .create(
                 owner,
                 space.id(),
                 UUID.randomUUID(),
-                new ChatSpaceSessionCreateDTO(
+                new SpaceSessionCreateDTO(
                     "Environment filter",
                     null,
                     a,

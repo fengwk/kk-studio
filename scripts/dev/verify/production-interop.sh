@@ -90,7 +90,7 @@ node scripts/dev/lib/stage-ide-static.mjs "$PWD/server/web/target/test-classes/i
 # Keep the test lifecycle: direct surefire:test cannot resolve reactor outputs.
 test -f "$work/spa/index.html"
 grep -q 'type="module"' "$work/spa/index.html"
-ide_tests='ChatSpaceCollaborationAcceptanceTest,ChatSpaceDeploymentIsolationAcceptanceTest,ChatSpaceScheduleConflictAcceptanceTest,IdeOwnerHandoffCrossNodeIntegrationTest,IdeConnectionEndedCrossNodeIntegrationTest,IdeProductionChainAcceptanceTest,IdeSharedDocumentsProductionChainAcceptanceTest,IdeLeaseExpiryAcceptanceTest,IdeRecoveryControlChainTest'
+ide_tests='SpaceCollaborationAcceptanceTest,SpaceDeploymentIsolationAcceptanceTest,ScheduleConflictAcceptanceTest,IdeOwnerHandoffCrossNodeIntegrationTest,IdeConnectionEndedCrossNodeIntegrationTest,IdeProductionChainAcceptanceTest,IdeSharedDocumentsProductionChainAcceptanceTest,IdeLeaseExpiryAcceptanceTest,IdeRecoveryControlChainTest'
 mvn -f server/pom.xml -B -ntp -pl web -am test \
   -Dkk-studio.it.ide.studio-dist="$work/spa" \
   -DforkCount=2 -Dsurefire.runOrder=alphabetical \

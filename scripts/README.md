@@ -49,7 +49,7 @@ Compose、Dockerfile 与容器内 entrypoint 留在 [deploy](../deploy/local/REA
 | 可靠性隔离栈 | [dev/verify/reliability/stack.sh](dev/verify/reliability/stack.sh) | 本机 Docker Unix socket、Compose v2、curl、Node、OpenSSL、JDK 21；[启动与隔离检查](../deploy/test/README.md#可靠性栈预检)不调用模型。snapshot 需 `PI_ANCHOR` 与 `PI_BASE_ANCHOR` 指向干净的 Git 工作树，创建/删除隔离栈与数据卷 |
 | Agent 可靠性用例集 | [dev/verify/reliability/run-agent-matrix.mjs](dev/verify/reliability/run-agent-matrix.mjs) | `--list` 离线列出用例；实际运行需已配置 MiniMax 的可靠性栈和快照，调用付费模型；`--max-cost-usd` 只在各用例启动前检查 |
 | SBOM、依赖与镜像漏洞检查 | [dev/verify/supply-chain/run.sh](dev/verify/supply-chain/run.sh) `sbom` / `audit` / `image` / `all` | 按子命令需 JDK 21/Maven、Node/npm、Docker、git 与网络；访问 registry、NVD/漏洞库，报告在 `reports/supply-chain`；`test` 只运行脚本测试 |
-| 隔离栈应用 smoke | [dev/verify/smoke/offline-workspace.sh](dev/verify/smoke/offline-workspace.sh) | Docker；构建测试镜像并检查媒体工具、PostgreSQL、MinIO 与 HTTP mock，`--with-app`（另需宿主 Node 24）启动应用并覆盖 Blob 预签名上传与 create-only 保护、OpenCLI 插件连通、部署与用户身份、Chat Space 创建与无版本目录读取；`--with-session`（隐含 `--with-app`）再覆盖 Daemon 驱动的 Chat Space Session 对话，需要已就绪 Environment；创建/删除栈与数据卷 |
+| 隔离栈应用 smoke | [dev/verify/smoke/offline-workspace.sh](dev/verify/smoke/offline-workspace.sh) | Docker；构建测试镜像并检查媒体工具、PostgreSQL、MinIO 与 HTTP mock，`--with-app`（另需宿主 Node 24）启动应用并覆盖 Blob 预签名上传与 create-only 保护、OpenCLI 插件连通、部署与用户身份、Space 创建与无版本目录读取；`--with-session`（隐含 `--with-app`）再覆盖 Daemon 驱动的 Space Session 对话，需要已就绪 Environment；创建/删除栈与数据卷 |
 
 ### 仓库、契约与互操作
 

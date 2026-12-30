@@ -108,14 +108,14 @@ flowchart TD
 
 | 顺序 | 监听器与操作 |
 | --- | --- |
-| 20 | [Studio](../../server/studio/src/main/java/fun/fengwk/kkstudio/studio/ChatSpaceRevocations.java) 复核定时任务依赖、暂停失权任务并通知变更 |
+| 20 | [Studio](../../server/studio/src/main/java/fun/fengwk/kkstudio/studio/SpaceRevocations.java) 复核定时任务依赖、暂停失权任务并通知变更 |
 | 40 | [Harness](../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/task/HarnessAccessRevocationListener.java) 复核受影响的执行，停止仍失权的任务 |
 
 [共享派发器](../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/events/PostCommitDispatcher.java)的工作线程执行短事务。入队被拒或处理失败时记录日志，不回滚源事务、不阻断后续监听器，也不自动重放。不能把后台任务的轮询恢复机制套用到撤权清理上。
 
 ## 客户端隐藏态与成员复核边界
 
-浏览器标签页切至隐藏时，[空间路由](../../client/web/src/app/ChatSpaceRoute.tsx)将当前成员资格标为待核验，恢复可见后立即重检。复核期间[工作台](../../client/web/src/features/chat-space/ChatSpaceShell.tsx)用 React `<Activity>` 隐藏内容并阻断交互，但保留 DOM。
+浏览器标签页切至隐藏时，[空间路由](../../client/web/src/app/SpaceRoute.tsx)将当前成员资格标为待核验，恢复可见后立即重检。复核期间[工作台](../../client/web/src/features/space/SpaceShell.tsx)用 React `<Activity>` 隐藏内容并阻断交互，但保留 DOM。
 
 [IDE 窗格](../../client/web/src/features/environment/ide/VsCodePaneRenderer.tsx)通过 `isConnected` 与 `MutationObserver` 区分临时隐藏和真实移除。回归时检查两条路径：仍有权限时复用原 iframe，不重载；确认失权时立即卸载。客户端隐藏只改善使用体验，最终权限以服务端裁决和访问授权（Grant）吊销为准。
 

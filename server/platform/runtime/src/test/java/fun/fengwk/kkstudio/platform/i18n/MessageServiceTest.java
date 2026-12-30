@@ -109,8 +109,8 @@ class MessageServiceTest {
   void mapsResourceCodesToDisplayNamesPerLocale() {
     LocaleContextHolder.setLocale(Locale.US);
     assertEquals("system settings", messageService.resourceDisplayName("system_settings"));
-    assertEquals("space", messageService.resourceDisplayName("chat-space"));
-    assertEquals("folder", messageService.resourceDisplayName("chat-space-group"));
+    assertEquals("space", messageService.resourceDisplayName("space"));
+    assertEquals("folder", messageService.resourceDisplayName("space-group"));
     assertEquals("session", messageService.resourceDisplayName("session"));
     assertEquals("thread", messageService.resourceDisplayName("thread"));
     assertEquals("attachment", messageService.resourceDisplayName("attachment"));
@@ -122,8 +122,8 @@ class MessageServiceTest {
 
     LocaleContextHolder.setLocale(Locale.SIMPLIFIED_CHINESE);
     assertEquals("系统设置", messageService.resourceDisplayName("system_settings"));
-    assertEquals("空间", messageService.resourceDisplayName("chat-space"));
-    assertEquals("目录", messageService.resourceDisplayName("chat-space-group"));
+    assertEquals("空间", messageService.resourceDisplayName("space"));
+    assertEquals("目录", messageService.resourceDisplayName("space-group"));
     assertEquals("会话", messageService.resourceDisplayName("session"));
     assertEquals("Thread", messageService.resourceDisplayName("thread"));
     assertEquals("附件", messageService.resourceDisplayName("attachment"));
@@ -136,20 +136,18 @@ class MessageServiceTest {
     LocaleContextHolder.setLocale(Locale.US);
     assertEquals(
         "The space was not found.",
-        messageService.domainMessage(DomainErrorCode.NOT_FOUND, Map.of("resource", "chat-space")));
+        messageService.domainMessage(DomainErrorCode.NOT_FOUND, Map.of("resource", "space")));
     assertEquals(
         "The folder was not found.",
-        messageService.domainMessage(
-            DomainErrorCode.NOT_FOUND, Map.of("resource", "chat-space-group")));
+        messageService.domainMessage(DomainErrorCode.NOT_FOUND, Map.of("resource", "space-group")));
 
     LocaleContextHolder.setLocale(Locale.SIMPLIFIED_CHINESE);
     assertEquals(
         "未找到空间。",
-        messageService.domainMessage(DomainErrorCode.NOT_FOUND, Map.of("resource", "chat-space")));
+        messageService.domainMessage(DomainErrorCode.NOT_FOUND, Map.of("resource", "space")));
     assertEquals(
         "未找到目录。",
-        messageService.domainMessage(
-            DomainErrorCode.NOT_FOUND, Map.of("resource", "chat-space-group")));
+        messageService.domainMessage(DomainErrorCode.NOT_FOUND, Map.of("resource", "space-group")));
   }
 
   @Test

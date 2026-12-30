@@ -119,23 +119,23 @@
                                     <!-- Gate the named business services and HTTP controllers, not
                                          DTOs, nested records or Spring wiring. -->
                                     <includes>
-                                        <include>fun.fengwk.kkstudio.studio.ChatSpaceService</include>
-                                        <include>fun.fengwk.kkstudio.studio.ChatSpaceInput</include>
-                                        <include>fun.fengwk.kkstudio.studio.ChatSpaceDirectory</include>
-                                        <include>fun.fengwk.kkstudio.studio.ChatSpaceShares</include>
-                                        <include>fun.fengwk.kkstudio.studio.ChatSpaceJdbcRelations</include>
-                                        <include>fun.fengwk.kkstudio.studio.ChatSpaceSessions</include>
-                                        <include>fun.fengwk.kkstudio.studio.ChatSpaceSessionCreation</include>
-                                        <include>fun.fengwk.kkstudio.studio.ChatSpaceForks</include>
-                                        <include>fun.fengwk.kkstudio.studio.ChatSpaceTreeProjection</include>
-                                        <include>fun.fengwk.kkstudio.studio.ChatSpaceResourceProjection</include>
-                                        <include>fun.fengwk.kkstudio.studio.ChatSpaceDirectoryBrowser</include>
+                                        <include>fun.fengwk.kkstudio.studio.SpaceService</include>
+                                        <include>fun.fengwk.kkstudio.studio.SpaceInput</include>
+                                        <include>fun.fengwk.kkstudio.studio.SpaceDirectory</include>
+                                        <include>fun.fengwk.kkstudio.studio.SpaceShares</include>
+                                        <include>fun.fengwk.kkstudio.studio.SpaceJdbcRelations</include>
+                                        <include>fun.fengwk.kkstudio.studio.SpaceSessions</include>
+                                        <include>fun.fengwk.kkstudio.studio.SpaceSessionCreation</include>
+                                        <include>fun.fengwk.kkstudio.studio.SpaceForks</include>
+                                        <include>fun.fengwk.kkstudio.studio.SpaceTreeProjection</include>
+                                        <include>fun.fengwk.kkstudio.studio.SpaceResourceProjection</include>
+                                        <include>fun.fengwk.kkstudio.studio.SpaceDirectoryBrowser</include>
                                         <include>fun.fengwk.kkstudio.studio.ExecutionDiscovery</include>
                                         <include>fun.fengwk.kkstudio.studio.ExecutionDiscoveryQuery</include>
                                         <include>fun.fengwk.kkstudio.studio.ExecutionDiscoveryArgs</include>
-                                        <include>fun.fengwk.kkstudio.studio.ChatSpaceRevocations</include>
-                                        <include>fun.fengwk.kkstudio.studio.ChatSpaceSchedules</include>
-                                        <include>fun.fengwk.kkstudio.studio.ChatSpaceScheduleRepository</include>
+                                        <include>fun.fengwk.kkstudio.studio.SpaceRevocations</include>
+                                        <include>fun.fengwk.kkstudio.studio.Schedules</include>
+                                        <include>fun.fengwk.kkstudio.studio.ScheduleRepository</include>
                                         <include>fun.fengwk.kkstudio.studio.ScheduleTiming</include>
                                         <include>fun.fengwk.kkstudio.studio.SessionCwdProbe</include>
                                         <include>fun.fengwk.kkstudio.studio.http.*</include>

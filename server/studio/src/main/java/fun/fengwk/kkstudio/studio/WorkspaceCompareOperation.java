@@ -18,13 +18,13 @@ import java.util.UUID;
 /** workspace.compare SOURCE --head SOURCE_HEAD. Never submits a new turn. */
 @Component
 class WorkspaceCompareOperation implements ExecutionOperations.Operation {
-  private final ChatSpaceWorkspaces workspaces;
+  private final SpaceWorkspaces workspaces;
   private final HostWorkspace snapshots;
   private final WorkspaceMergeMaterials materials;
   private final ObjectMapper json;
 
   WorkspaceCompareOperation(
-      ChatSpaceWorkspaces workspaces,
+      SpaceWorkspaces workspaces,
       HostWorkspace snapshots,
       WorkspaceMergeMaterials materials,
       ObjectMapper json) {
@@ -96,7 +96,7 @@ class WorkspaceCompareOperation implements ExecutionOperations.Operation {
   private void recheck(
       ExecutionRequest input,
       WorkspaceOperationArgs.Compare request,
-      ChatSpaceWorkspaces.ComparisonCut cut) {
+      SpaceWorkspaces.ComparisonCut cut) {
     if (!cut.equals(workspaces.comparisonCut(input, request))) {
       throw DomainException.conflict("WORKSPACE_PLACEMENT_CHANGED", "Comparison scope changed");
     }

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import type { ChatSpaceEnvironmentDTO } from '@/shared/api/generated/contracts'
+import type { SpaceEnvironmentDTO } from '@/shared/api/generated/contracts'
 import { threadEnvironmentCapabilityState } from './thread-environment-capabilities'
 
-function environment(overrides: Partial<ChatSpaceEnvironmentDTO> = {}): ChatSpaceEnvironmentDTO {
+function environment(overrides: Partial<SpaceEnvironmentDTO> = {}): SpaceEnvironmentDTO {
   return {
     id: 'environment-1',
     name: 'Space environment',

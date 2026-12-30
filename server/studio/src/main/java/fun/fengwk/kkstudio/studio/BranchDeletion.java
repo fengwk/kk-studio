@@ -17,24 +17,24 @@ import java.util.function.Consumer;
 /** Confirms the deletion scope inside the same transaction that removes the execution tree. */
 @Service
 public class BranchDeletion {
-  private final ChatSpaceService spaces;
+  private final SpaceService spaces;
   private final HarnessPlacementQuery threads;
   private final SpaceRelations placements;
   private final SessionDeletionOrchestrator deletion;
-  private final ChatSpaceThreadOperations operations;
-  private final ChatSpaceRevocations targets;
-  private final ChatSpaceCreations creations;
+  private final SpaceThreadOperations operations;
+  private final SpaceRevocations targets;
+  private final SpaceCreations creations;
   private final ManagedWorkspaceCleanup cleanup;
   private final JdbcClient jdbc;
 
   public BranchDeletion(
-      ChatSpaceService spaces,
+      SpaceService spaces,
       HarnessPlacementQuery threads,
       SpaceRelations placements,
       SessionDeletionOrchestrator deletion,
-      ChatSpaceThreadOperations operations,
-      ChatSpaceRevocations targets,
-      ChatSpaceCreations creations,
+      SpaceThreadOperations operations,
+      SpaceRevocations targets,
+      SpaceCreations creations,
       ManagedWorkspaceCleanup cleanup,
       JdbcClient jdbc) {
     this.spaces = spaces;
@@ -73,7 +73,7 @@ public class BranchDeletion {
   private record Target(Long sessionId, SpaceRelations.Placement placement) {}
 
   private Target lockTarget(Long actor, Long spaceId, Long threadId) {
-    ChatSpaceService.requireOwner(spaces.lockMember(actor, spaceId), actor);
+    SpaceService.requireOwner(spaces.lockMember(actor, spaceId), actor);
     var root =
         threads.threadRoots(List.of(threadId)).stream()
             .filter(t -> t.kind() == ThreadKind.USER && threadId.equals(t.rootId()))
@@ -90,7 +90,7 @@ public class BranchDeletion {
         .param(sessionId)
         .query(Boolean.class)
         .single()) {
-      throw ChatSpaceThreadOperations.conflict();
+      throw SpaceThreadOperations.conflict();
     }
     return new Target(sessionId, placement);
   }

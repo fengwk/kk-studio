@@ -67,8 +67,8 @@ import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeSubscriptionService
 import fun.fengwk.kkstudio.platform.notification.NotificationInvalidationHub;
 import fun.fengwk.kkstudio.platform.notification.NotificationInvalidationSource;
 import fun.fengwk.kkstudio.platform.orchestration.relay.RelayRouter;
-import fun.fengwk.kkstudio.studio.ChatSpaceTreeProjection;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceTreeDTO;
+import fun.fengwk.kkstudio.studio.SpaceTreeProjection;
+import fun.fengwk.kkstudio.studio.dto.SpaceTreeDTO;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKey;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKind;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.Signal;
@@ -126,7 +126,7 @@ class ClientWebSocketHandlerTest {
   private static final UUID IDE_VIEW = UUID.fromString("55555555-5555-5555-5555-555555555555");
   private static final UUID IDE_CLAIM = UUID.fromString("66666666-6666-6666-6666-666666666666");
   private static final ResourceKey THREAD_KEY = new ResourceKey(ResourceKind.THREAD, THREAD);
-  private static final ResourceKey CHAT_SPACE_KEY = new ResourceKey(ResourceKind.CHAT_SPACE, 2L);
+  private static final ResourceKey SPACE_KEY = new ResourceKey(ResourceKind.SPACE, 2L);
   private static final ResourceKey THREAD_TREE_KEY =
       new ResourceKey(ResourceKind.THREAD_TREE, THREAD);
   private static final int DEFAULT_SENDER_CAPACITY = 512;
@@ -143,8 +143,8 @@ class ClientWebSocketHandlerTest {
   private RealtimeSubscriptionService realtimeSubscriptions;
   private NotificationInvalidationSource environmentChangeSource;
   private ApplicationEventHub hub;
-  private ChatSpaceNotifications chatSpaceNotifications;
-  private SpaceAccess chatSpaceAccess;
+  private SpaceNotifications spaceNotifications;
+  private SpaceAccess spaceAccess;
   private HarnessVisibility harnessVisibility;
   private IdeBrowserUseRegistry browserUseRegistry;
   private ClientWebSocketHandler handler;
@@ -158,7 +158,7 @@ class ClientWebSocketHandlerTest {
   private ScheduledExecutorService snapshotScheduler;
   private HarnessThreadService treeThreadService;
   private ThreadTreeEventPublisher threadTreePublisher;
-  private ChatSpaceTreeProjection directoryProjection;
+  private SpaceTreeProjection directoryProjection;
 
   @BeforeEach
   @SuppressWarnings("unchecked")
@@ -172,7 +172,7 @@ class ClientWebSocketHandlerTest {
     when(threadSnapshotSource.subscribe(any(), any())).thenReturn(subscribed(() -> {}));
     when(realtimeSource.subscribe(any(), any(), any())).thenReturn((AutoCloseable) () -> {});
     when(environmentChangeSource.subscribe(any(), any())).thenReturn(() -> {});
-    chatSpaceNotifications = spy(new ChatSpaceNotifications());
+    spaceNotifications = spy(new SpaceNotifications());
     hub =
         new ApplicationEventHub(
             harnessChanges,
@@ -183,7 +183,7 @@ class ClientWebSocketHandlerTest {
             () -> 512,
             mock(ThreadSnapshotPublisher.class, RETURNS_MOCKS),
             ignored -> {},
-            chatSpaceNotifications,
+            spaceNotifications,
             threadId -> realtimeSubscriptions.unregister(threadId, Runnable::run));
     browserUseRegistry = new IdeBrowserUseRegistry((environmentId, identity) -> {});
     nowNanos = new AtomicLong(1_000_000_000L);
@@ -250,7 +250,7 @@ class ClientWebSocketHandlerTest {
     doReturn(mock(ScheduledFuture.class))
         .when(heartbeatScheduler)
         .scheduleAtFixedRate(any(Runnable.class), anyLong(), anyLong(), any(TimeUnit.class));
-    directoryProjection = mock(ChatSpaceTreeProjection.class);
+    directoryProjection = mock(SpaceTreeProjection.class);
     accounts = mock(StudioAccountService.class);
     treeThreadService = mock(HarnessThreadService.class);
     when(treeThreadService.getTree(any(StudioPrincipal.class), any(Long.class)))
@@ -259,7 +259,7 @@ class ClientWebSocketHandlerTest {
         new ThreadTreeEventPublisher(treeThreadService, JsonMapper.builder().build());
     var principal = new StudioPrincipal(ACTOR, StudioRole.ADMIN);
     when(accounts.authenticate("test-session")).thenReturn(Optional.of(principal));
-    chatSpaceAccess = mock(SpaceAccess.class);
+    spaceAccess = mock(SpaceAccess.class);
     harnessVisibility = mock(HarnessVisibility.class);
     when(harnessVisibility.visibleThreads(any(), any()))
         .thenAnswer(
@@ -271,7 +271,7 @@ class ClientWebSocketHandlerTest {
                   new HarnessVisibility.VisibleThread(
                       new ThreadRoot(threadId, threadId, threadId, ThreadKind.USER), null));
             });
-    when(chatSpaceAccess.isMember(any(), any())).thenReturn(true);
+    when(spaceAccess.isMember(any(), any())).thenReturn(true);
     relays = mock(RelayRouter.class);
     handler =
         new ClientWebSocketHandler(
@@ -285,10 +285,10 @@ class ClientWebSocketHandlerTest {
             heartbeatScheduler,
             nowNanos::get,
             accounts,
-            chatSpaceAccess,
+            spaceAccess,
             harnessVisibility,
             relays,
-            new ChatSpaceTreeEventPublisher(directoryProjection),
+            new SpaceTreeEventPublisher(directoryProjection),
             threadTreePublisher,
             treeExecutor,
             Runnable::run);
@@ -440,7 +440,7 @@ class ClientWebSocketHandlerTest {
         case FILE_GRANT -> sendEvent(
             events,
             """
-            {"type":"file-grant","mode":"read","requestId":"%s","chatSpaceId":"%s",
+            {"type":"file-grant","mode":"read","requestId":"%s","spaceId":"%s",
              "publicKey":"%s","operationId":"%s","receiptId":"%s"}
             """
                 .formatted(IDE_DOCUMENT, BASE, key, IDE_CLAIM, BASE));
@@ -662,8 +662,8 @@ class ClientWebSocketHandlerTest {
             })
         .when(bus)
         .subscribe(eq(channel), any(), any());
-    chatSpaceNotifications.setNotificationBus(bus);
-    chatSpaceNotifications.afterSingletonsInstantiated();
+    spaceNotifications.setNotificationBus(bus);
+    spaceNotifications.afterSingletonsInstantiated();
     connection = openEvents();
     handleMessage(
         textMessage("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"%s\"}}".formatted(kind)));
@@ -869,12 +869,12 @@ class ClientWebSocketHandlerTest {
               throw releaseFailure;
             });
     doReturn((Runnable) spaceCloses::incrementAndGet)
-        .when(chatSpaceNotifications)
+        .when(spaceNotifications)
         .subscribeSpace(any(), any());
     rebuildHandler(2);
     connection = openEvents();
     handleMessage(textMessage(subscribeFrame(THREAD)));
-    handleMessage(textMessage(spaceSubscribeFrame(CHAT_SPACE_KEY.id())));
+    handleMessage(textMessage(spaceSubscribeFrame(SPACE_KEY.id())));
     assertEquals(1, recorder.pending.size(), "second ack should occupy the queue");
     doReturn(Collections.emptyMap()).when(harnessVisibility).visibleThreads(any(), any());
 
@@ -901,7 +901,7 @@ class ClientWebSocketHandlerTest {
     when(threadSnapshotSource.subscribe(any(), any()))
         .thenReturn(subscribed(threadCloses::incrementAndGet));
     doReturn((Runnable) spaceCloses::incrementAndGet)
-        .when(chatSpaceNotifications)
+        .when(spaceNotifications)
         .subscribeSpace(any(), any());
     RuntimeException publishFailure = new RuntimeException("publish failed");
     IdeBrowserUseRegistry registry = mock(IdeBrowserUseRegistry.class);
@@ -913,7 +913,7 @@ class ClientWebSocketHandlerTest {
     rebuildHandler(2);
     connection = openEvents();
     handleMessage(textMessage(subscribeFrame(THREAD)));
-    handleMessage(textMessage(spaceSubscribeFrame(CHAT_SPACE_KEY.id())));
+    handleMessage(textMessage(spaceSubscribeFrame(SPACE_KEY.id())));
     assertEquals(1, recorder.pending.size(), "second ack should occupy the queue");
     doReturn(Collections.emptyMap()).when(harnessVisibility).visibleThreads(any(), any());
 
@@ -930,12 +930,6 @@ class ClientWebSocketHandlerTest {
     assertSame(publishFailure, thrown);
     assertEquals(1, threadCloses.get());
     assertEquals(1, spaceCloses.get());
-  }
-
-  private static String spaceSubscribeFrame(Long spaceId) {
-    return "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"chat-space\",\"id\":\""
-        + spaceId
-        + "\"}}";
   }
 
   @Test
@@ -1148,7 +1142,7 @@ class ClientWebSocketHandlerTest {
             ignored -> {
               throw new IllegalArgumentException("private execution tree");
             },
-            new ChatSpaceNotifications(),
+            new SpaceNotifications(),
             threadId -> realtimeSubscriptions.unregister(threadId, Runnable::run));
 
     rebuildHandler(DEFAULT_SENDER_CAPACITY);
@@ -1169,7 +1163,7 @@ class ClientWebSocketHandlerTest {
     var resumeRead = new CountDownLatch(1);
     var released = new CountDownLatch(1);
     doReturn((Runnable) released::countDown)
-        .when(chatSpaceNotifications)
+        .when(spaceNotifications)
         .subscribeSpace(eq(THREAD), any());
     when(directoryProjection.project(ACTOR, THREAD))
         .thenAnswer(
@@ -1202,13 +1196,13 @@ class ClientWebSocketHandlerTest {
     when(directoryProjection.project(ACTOR, THREAD))
         .thenAnswer(
             ignored -> {
-              chatSpaceNotifications.onNotification(THREAD.toString());
+              spaceNotifications.onNotification(THREAD.toString());
               return directory("initial");
             })
         .thenAnswer(
             ignored -> {
-              chatSpaceNotifications.onNotification(THREAD.toString());
-              chatSpaceNotifications.onNotification(THREAD.toString());
+              spaceNotifications.onNotification(THREAD.toString());
+              spaceNotifications.onNotification(THREAD.toString());
               return directory("first");
             })
         .thenReturn(second);
@@ -1239,16 +1233,16 @@ class ClientWebSocketHandlerTest {
     subscribeDirectory("1");
     recorder.complete(0);
     recorder.complete(1);
-    chatSpaceNotifications.onResync();
+    spaceNotifications.onResync();
     assertDirectoryFrame(2, "resync", "1");
     recorder.complete(2);
-    chatSpaceNotifications.onNotification(THREAD.toString());
+    spaceNotifications.onNotification(THREAD.toString());
     verify(directoryProjection, times(1)).project(ACTOR, THREAD);
     subscribeDirectory("2");
     recorder.complete(3);
     assertDirectoryEvent(4, "snapshot", "2", "after interruption");
     recorder.complete(4);
-    chatSpaceNotifications.onNotification(THREAD.toString());
+    spaceNotifications.onNotification(THREAD.toString());
     assertDirectoryFrame(5, "resync", "2");
     recorder.complete(5);
     subscribeDirectory("3");
@@ -1278,7 +1272,7 @@ class ClientWebSocketHandlerTest {
     subscribeDirectory("1");
     recorder.complete(0);
     recorder.complete(1);
-    chatSpaceNotifications.onNotification(THREAD.toString());
+    spaceNotifications.onNotification(THREAD.toString());
     tasks.remove().run();
     assertDirectoryFrame(2, "subscribed", "2");
     recorder.complete(2);
@@ -1295,13 +1289,13 @@ class ClientWebSocketHandlerTest {
     connection = openEvents();
     subscribeDirectory("1");
     recorder.complete(0);
-    chatSpaceNotifications.onNotification(THREAD.toString());
+    spaceNotifications.onNotification(THREAD.toString());
     assertEquals(1, recorder.pending.size());
-    when(chatSpaceAccess.isMember(ACTOR, THREAD)).thenReturn(false);
+    when(spaceAccess.isMember(ACTOR, THREAD)).thenReturn(false);
     recorder.complete(1);
     assertEquals("RESOURCE_NOT_FOUND", assertDirectoryFrame(2, "error", "1").get("code").asText());
     recorder.complete(2);
-    chatSpaceNotifications.onNotification(THREAD.toString());
+    spaceNotifications.onNotification(THREAD.toString());
     assertEquals(3, recorder.sent.size());
     verify(directoryProjection, times(2)).project(ACTOR, THREAD);
   }
@@ -1318,13 +1312,13 @@ class ClientWebSocketHandlerTest {
     subscribeDirectory("1");
     recorder.complete(0);
     recorder.complete(1);
-    chatSpaceNotifications.onNotification(THREAD.toString());
-    chatSpaceNotifications.onNotification(THREAD.toString());
+    spaceNotifications.onNotification(THREAD.toString());
+    spaceNotifications.onNotification(THREAD.toString());
     assertEquals(1, recorder.pending.size());
-    chatSpaceNotifications.onNotification(THREAD.toString());
+    spaceNotifications.onNotification(THREAD.toString());
     assertTrue(connection.isClosed());
     assertTrue(recorder.pending.isEmpty());
-    chatSpaceNotifications.onNotification(THREAD.toString());
+    spaceNotifications.onNotification(THREAD.toString());
     verify(directoryProjection, times(4)).project(ACTOR, THREAD);
   }
 
@@ -1345,11 +1339,11 @@ class ClientWebSocketHandlerTest {
     if (!oversizedBaseline) {
       assertDirectoryEvent(index, "snapshot", "1", "small");
       recorder.complete(index++);
-      chatSpaceNotifications.onNotification(THREAD.toString());
+      spaceNotifications.onNotification(THREAD.toString());
     }
     assertDirectoryFrame(index, "snapshot-ref", "1");
     recorder.complete(index++);
-    chatSpaceNotifications.onNotification(THREAD.toString());
+    spaceNotifications.onNotification(THREAD.toString());
     assertDirectoryFrame(index, "snapshot-ref", "1");
     recorder.complete(index++);
     verify(directoryProjection, times(oversizedBaseline ? 1 : 2)).project(ACTOR, THREAD);
@@ -1358,13 +1352,13 @@ class ClientWebSocketHandlerTest {
     assertDirectoryEvent(index, "snapshot", "2", "small");
   }
 
-  private static ChatSpaceTreeDTO directory(String name) {
-    return ChatSpaceTreeEventPublisherTest.tree(
-        List.of(new ChatSpaceTreeDTO.Group(THREAD, null, name, 0)), List.of());
+  private static SpaceTreeDTO directory(String name) {
+    return SpaceTreeEventPublisherTest.tree(
+        List.of(new SpaceTreeDTO.Folder(THREAD, null, name, 0)), List.of());
   }
 
   private static String directoryResource() {
-    return "{\"kind\":\"chat-space-tree\",\"id\":\"" + THREAD + "\"}";
+    return "{\"kind\":\"space-tree\",\"id\":\"" + THREAD + "\"}";
   }
 
   private void subscribeDirectory(String id) {
@@ -1385,52 +1379,51 @@ class ClientWebSocketHandlerTest {
     return frame;
   }
 
-  private void assertDirectoryEvent(int index, String name, String id, String groupName) {
+  private void assertDirectoryEvent(int index, String name, String id, String folderName) {
     var frame = assertDirectoryFrame(index, "event", id);
     assertEquals(name, frame.get("name").asText());
     var data = frame.get("data");
-    assertEquals(groupName, data.get("groups").get(0).get("name").asText());
+    assertEquals(folderName, data.get("folders").get(0).get("name").asText());
     assertFalse(data.has("treeVersion"));
     assertFalse(data.has("fromCursor"));
   }
 
   @Test
-  void chatSpaceSubscriptionAndDeliveryRecheckMembership() throws Exception {
+  void spaceSubscriptionAndDeliveryRecheckMembership() throws Exception {
     Long spaceId = nextId();
     connection = openEvents();
-    handleMessage(textMessage(chatSpaceSubscribeFrame(spaceId)));
+    handleMessage(textMessage(spaceSubscribeFrame(spaceId)));
     assertTrue(recorder.sent.stream().anyMatch(frame -> frame.contains("\"type\":\"subscribed\"")));
-    verify(chatSpaceAccess, times(2)).isMember(ACTOR, spaceId);
+    verify(spaceAccess, times(2)).isMember(ACTOR, spaceId);
     recorder.complete(0);
 
-    chatSpaceNotifications.onNotification(spaceId.toString());
+    spaceNotifications.onNotification(spaceId.toString());
     assertTrue(
         recorder.sent.stream()
             .anyMatch(
                 frame ->
                     frame.contains("\"type\":\"event\"")
-                        && frame.contains("\"kind\":\"chat-space\"")
+                        && frame.contains("\"kind\":\"space\"")
                         && frame.contains("\"name\":\"changed\",\"data\":{}")));
-    verify(chatSpaceAccess, times(3)).isMember(ACTOR, spaceId);
+    verify(spaceAccess, times(3)).isMember(ACTOR, spaceId);
     recorder.complete(1);
 
-    when(chatSpaceAccess.isMember(ACTOR, spaceId)).thenReturn(false);
-    chatSpaceNotifications.onNotification(spaceId.toString());
+    when(spaceAccess.isMember(ACTOR, spaceId)).thenReturn(false);
+    spaceNotifications.onNotification(spaceId.toString());
     assertTrue(
         recorder.sent.stream()
             .anyMatch(
                 frame ->
                     frame.contains("\"code\":\"RESOURCE_NOT_FOUND\"")
-                        && frame.contains("\"kind\":\"chat-space\"")));
+                        && frame.contains("\"kind\":\"space\"")));
     assertEquals(
         1,
         recorder.sent.stream()
             .filter(
                 frame ->
-                    frame.contains("\"type\":\"event\"")
-                        && frame.contains("\"kind\":\"chat-space\""))
+                    frame.contains("\"type\":\"event\"") && frame.contains("\"kind\":\"space\""))
             .count());
-    verify(chatSpaceAccess, times(4)).isMember(ACTOR, spaceId);
+    verify(spaceAccess, times(4)).isMember(ACTOR, spaceId);
   }
 
   @Test
@@ -1439,9 +1432,9 @@ class ClientWebSocketHandlerTest {
     List<String> unsupported =
         List.of(
             "{\"kind\":\"environments\"}",
-            "{\"kind\":\"chat-space\",\"id\":\"" + THREAD + "\"}",
-            "{\"kind\":\"chat-space-tree\",\"id\":\"" + THREAD + "\"}",
-            "{\"kind\":\"chat-spaces\"}");
+            "{\"kind\":\"space\",\"id\":\"" + THREAD + "\"}",
+            "{\"kind\":\"space-tree\",\"id\":\"" + THREAD + "\"}",
+            "{\"kind\":\"spaces\"}");
     int index = 0;
     for (String resource : unsupported) {
       handleMessage(textMessage("{\"type\":\"refresh\",\"resource\":" + resource + "}"));
@@ -1491,12 +1484,12 @@ class ClientWebSocketHandlerTest {
     AutoCloseable releaseSpace = mock(AutoCloseable.class);
     when(harnessChanges.executionTree()).thenReturn(executionTree);
     when(executionTree.subscribe(any(), any())).thenReturn(subscribed(releaseTree));
-    doReturn(subscribed(releaseSpace)).when(chatSpaceNotifications).subscribeSpace(any(), any());
+    doReturn(subscribed(releaseSpace)).when(spaceNotifications).subscribeSpace(any(), any());
     hub = spy(hub);
     rebuildHandler(DEFAULT_SENDER_CAPACITY);
     connection = openEvents();
     String tree = "{\"kind\":\"thread-tree\",\"id\":\"" + THREAD + "\"}";
-    String space = "{\"kind\":\"chat-space\",\"id\":\"" + CHAT_SPACE_KEY.id() + "\"}";
+    String space = "{\"kind\":\"space\",\"id\":\"" + SPACE_KEY.id() + "\"}";
     handleMessage(textMessage("{\"type\":\"subscribe\",\"resource\":" + tree + "}"));
     recorder.completeFirst();
     assertTrue(recorder.sent.getLast().contains("\"name\":\"snapshot\""));
@@ -1506,7 +1499,7 @@ class ClientWebSocketHandlerTest {
 
     // 两项资源都失权，但主动动作只裁决其目标，空闲订阅仍由原周期回收。
     doReturn(Collections.emptyMap()).when(harnessVisibility).visibleThreads(any(), any());
-    when(chatSpaceAccess.isMember(ACTOR, CHAT_SPACE_KEY.id())).thenReturn(false);
+    when(spaceAccess.isMember(ACTOR, SPACE_KEY.id())).thenReturn(false);
     nowNanos.addAndGet(TimeUnit.SECONDS.toNanos(58));
     handleMessage(textMessage("{\"type\":\"refresh\",\"resource\":" + tree + "}"));
 
@@ -1522,7 +1515,7 @@ class ClientWebSocketHandlerTest {
     nowNanos.addAndGet(TimeUnit.SECONDS.toNanos(2));
     handler.heartbeatTick();
     verify(releaseSpace).close();
-    verify(chatSpaceAccess, times(3)).isMember(ACTOR, CHAT_SPACE_KEY.id());
+    verify(spaceAccess, times(3)).isMember(ACTOR, SPACE_KEY.id());
     assertTrue(recorder.sent.getLast().contains("RESOURCE_NOT_FOUND"));
     assertTrue(recorder.sent.getLast().contains(space));
     recorder.complete(4);
@@ -1640,7 +1633,7 @@ class ClientWebSocketHandlerTest {
             () -> DEFAULT_SENDER_CAPACITY,
             publisher,
             ignored -> {},
-            new ChatSpaceNotifications(),
+            new SpaceNotifications(),
             threadId -> realtimeSubscriptions.unregister(threadId, Runnable::run));
     rebuildHandler(DEFAULT_SENDER_CAPACITY);
     connection = openEvents();
@@ -2190,10 +2183,8 @@ class ClientWebSocketHandlerTest {
         "expected THREAD_SNAPSHOT_FAILED for " + threadId + " in " + recorder.sent);
   }
 
-  private static String chatSpaceSubscribeFrame(Long spaceId) {
-    return "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"chat-space\",\"id\":\""
-        + spaceId
-        + "\"}}";
+  private static String spaceSubscribeFrame(Long spaceId) {
+    return "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"space\",\"id\":\"" + spaceId + "\"}}";
   }
 
   private static String subscribeFrame(Long threadId) {
@@ -2256,7 +2247,7 @@ class ClientWebSocketHandlerTest {
         () -> DEFAULT_SENDER_CAPACITY,
         publisher,
         ignored -> {},
-        new ChatSpaceNotifications(),
+        new SpaceNotifications(),
         threadId -> realtimeSubscriptions.unregister(threadId, Runnable::run));
   }
 

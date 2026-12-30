@@ -73,9 +73,9 @@ import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsService;
 import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsUpdateDTO;
-import fun.fengwk.kkstudio.studio.ChatSpaceService;
-import fun.fengwk.kkstudio.studio.ChatSpaceSessionCreation;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreateDTO;
+import fun.fengwk.kkstudio.studio.SpaceService;
+import fun.fengwk.kkstudio.studio.SpaceSessionCreation;
+import fun.fengwk.kkstudio.studio.dto.SpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.web.StudioAccountFilter;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
@@ -117,8 +117,8 @@ class HostContentPerUserTurnPostgresIntegrationTest extends WebPostgresTestSuppo
   @Autowired private StudioAccountFilter accountFilter;
   @Autowired private ObjectMapper mapper;
   @Autowired private JdbcTemplate jdbc;
-  @Autowired private ChatSpaceService chatSpaces;
-  @Autowired private ChatSpaceSessionCreation sessionCreation;
+  @Autowired private SpaceService spaces;
+  @Autowired private SpaceSessionCreation sessionCreation;
   @Autowired private StudioAccountService accounts;
   @Autowired private HarnessStore store;
   @Autowired private HarnessRuntime runtime;
@@ -259,13 +259,13 @@ class HostContentPerUserTurnPostgresIntegrationTest extends WebPostgresTestSuppo
   }
 
   private Long createThread(Long agentId) throws Exception {
-    var space = chatSpaces.create(actorId, "host content " + UUID.randomUUID());
+    var space = spaces.create(actorId, "host content " + UUID.randomUUID());
     var result =
         sessionCreation.create(
             actorId,
             space.id(),
             UUID.randomUUID(),
-            new ChatSpaceSessionCreateDTO(
+            new SpaceSessionCreateDTO(
                 "host content", null, environmentId, CWD, WorkspaceMode.EXISTING, agentId, null));
     return result.threadId();
   }

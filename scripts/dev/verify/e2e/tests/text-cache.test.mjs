@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 
-import { createChatSpace } from '../lib/harness.mjs'
+import { createSpace } from '../lib/harness.mjs'
 import { REAL_MODEL_DEFINITIONS } from '../lib/real-models.mjs'
 import { getCase } from '../run-matrix.mjs'
 
@@ -34,7 +34,7 @@ function mockContext(def, { hitAt = 2, fault } = {}) {
   let snapshotReads = 0
   let agentRecord = null
   let branchDeleted = false
-  const spacePath = `/api/chat-spaces/${spaceId}`
+  const spacePath = `/api/spaces/${spaceId}`
   const response = (json, status = 200) => ({ status, json })
   const entry = (entryType, payload) => ({
     entryId: nextId(), sessionId: thread.sessionId, entryType, payload, usageCost: null,
@@ -42,7 +42,7 @@ function mockContext(def, { hitAt = 2, fault } = {}) {
   return {
     userId,
     async createSpace(title) {
-      return (await createChatSpace(this, { title })).id
+      return (await createSpace(this, { title })).id
     },
     artifacts,
     deleted,
@@ -52,11 +52,11 @@ function mockContext(def, { hitAt = 2, fault } = {}) {
     },
     async request(url, options = {}) {
       const method = options.method || 'GET'
-      if (method === 'POST' && url === '/api/chat-spaces') {
+      if (method === 'POST' && url === '/api/spaces') {
         return response({ id: spaceId, title: options.body.title, version: '0' })
       }
-      if (method === 'POST' && url === `/api/chat-spaces/${spaceId}/sessions`) {
-        assert.deepEqual(Object.keys(options.body), ['title', 'groupId', 'environmentId', 'workspaceMode', 'cwd', 'agentId', 'contents'])
+      if (method === 'POST' && url === `/api/spaces/${spaceId}/sessions`) {
+        assert.deepEqual(Object.keys(options.body), ['title', 'folderId', 'environmentId', 'workspaceMode', 'cwd', 'agentId', 'contents'])
         assert.equal(options.body.workspaceMode, 'EXISTING')
         assert.equal(options.body.environmentId, environmentId)
         assert.equal(options.body.agentId, agentId)
@@ -124,9 +124,9 @@ function mockContext(def, { hitAt = 2, fault } = {}) {
         return response(null, 204)
       }
       if (method === 'GET' && url === `${spacePath}/tree`) {
-        return response({ groups: [], sessions: thread && !branchDeleted ? [{ id: thread.sessionId, title: 's', threads: [{ id: thread.threadId, title: 'main' }] }] : [] })
+        return response({ folders: [], sessions: thread && !branchDeleted ? [{ id: thread.sessionId, title: 's', threads: [{ id: thread.threadId, title: 'main' }] }] : [] })
       }
-      if (method === 'GET' && url === '/api/chat-spaces') {
+      if (method === 'GET' && url === '/api/spaces') {
         return response([{ id: spaceId, title: 'fixture', version: '3' }])
       }
       if (method === 'DELETE' && url === spacePath) {

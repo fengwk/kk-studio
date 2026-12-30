@@ -18,7 +18,7 @@ export default defineConfig({
   },
   webServer: {
     command: 'npm run preview:browser',
-    url: `http://127.0.0.1:${browserPort}/browser-tests/chat-space-collaboration-harness.html`,
+    url: `http://127.0.0.1:${browserPort}/browser-tests/space-collaboration-harness.html`,
     reuseExistingServer: false,
     timeout: 30000,
   },
@@ -33,7 +33,7 @@ export default defineConfig({
         '**/mutation-review.pw.ts',
         '**/account-settings.pw.ts',
       ],
-      grepInvert: /@chat-space-pane/,
+      grepInvert: /@space-pane/,
       outputDir: '../../reports/layout',
       use: {
         screenshot: 'only-on-failure',
@@ -42,8 +42,8 @@ export default defineConfig({
     {
       name: 'pane',
       testMatch: '**/ide-pane.pw.ts',
-      // The IDE membership test drives the actual ChatSpace route; other IDE tests cover layout.
-      grep: /@chat-space-pane/,
+      // The IDE membership test drives the actual Space route; other IDE tests cover layout.
+      grep: /@space-pane/,
       outputDir: '../../reports/pane',
       timeout: 60000,
       use: {

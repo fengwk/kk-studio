@@ -34,7 +34,7 @@ import fun.fengwk.kkstudio.platform.daemon.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentShareService;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
-import fun.fengwk.kkstudio.studio.ChatSpaceService;
+import fun.fengwk.kkstudio.studio.SpaceService;
 
 import java.io.IOException;
 import java.util.Collections;
@@ -55,10 +55,10 @@ class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
       new DaemonConnectionIdentity(ENV, "test-daemon");
 
   @Autowired private StudioAccountService accounts;
-  @Autowired private ChatSpaceService spaces;
+  @Autowired private SpaceService spaces;
   @Autowired private EnvironmentShareService shares;
   @Autowired private JdbcTemplate jdbc;
-  @Autowired private SpaceAccess chatSpaceAccess;
+  @Autowired private SpaceAccess spaceAccess;
 
   /** An IDE cookie is valid only for its view and while its Studio session remains current. */
   @Test
@@ -76,12 +76,7 @@ class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
     shares.share(first.userId(), ENV.value(), second.userId());
     IdeBrowserSessionHandler handler =
         new IdeBrowserSessionHandler(
-            tickets,
-            sessions,
-            snapshots,
-            transport,
-            mock(IdeBrowserUseAccess.class),
-            chatSpaceAccess);
+            tickets, sessions, snapshots, transport, mock(IdeBrowserUseAccess.class), spaceAccess);
 
     String firstToken = accounts.login("ide-owner-a", PASSWORD).token();
     String firstCookie =
@@ -112,7 +107,7 @@ class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
 
   /** Session visibility for IDE attachment sources is independent of host-use permission. */
   @Test
-  void sourceGateUsesPersistedChatSpaceMembership() {
+  void sourceGateUsesPersistedSpaceMembership() {
     StudioPrincipal first = authenticate("ide-source-owner-a");
     StudioPrincipal second = authenticate("ide-source-owner-b");
     Long sessionId = nextId();
@@ -134,11 +129,11 @@ class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
         environmentId,
         first.userId());
 
-    assertTrue(chatSpaceAccess.visiblePlacement(first.userId(), sessionId).isPresent());
-    assertFalse(chatSpaceAccess.visiblePlacement(second.userId(), sessionId).isPresent());
+    assertTrue(spaceAccess.visiblePlacement(first.userId(), sessionId).isPresent());
+    assertFalse(spaceAccess.visiblePlacement(second.userId(), sessionId).isPresent());
     spaces.putMember(first.userId(), space.id(), second.userId());
-    assertTrue(chatSpaceAccess.visiblePlacement(second.userId(), sessionId).isPresent());
-    assertFalse(chatSpaceAccess.canUseEnvironment(second.userId(), environmentId));
+    assertTrue(spaceAccess.visiblePlacement(second.userId(), sessionId).isPresent());
+    assertFalse(spaceAccess.canUseEnvironment(second.userId(), environmentId));
   }
 
   private void createEnvironment(Long id, Long owner) {

@@ -78,11 +78,11 @@ public final class ExecutionCallOperations {
     operations.put("space.member.remove", syntax("ID", "space:ID?", "SHARE"));
     operations.put("space.list", syntax("ID?", "space:ID? from:ID? limit:LIMIT?", "READ"));
     operations.put("folder.show", syntax("ID", "space:ID?", "READ"));
-    operations.put("group.create", syntax("", "name:NAME parent:PARENT? space:ID?", "ORGANIZE"));
+    operations.put("folder.create", syntax("", "name:NAME parent:PARENT? space:ID?", "ORGANIZE"));
     operations.put(
-        "group.rename", syntax("ID", "name:NAME expect-name:NAME space:ID?", "ORGANIZE"));
+        "folder.rename", syntax("ID", "name:NAME expect-name:NAME space:ID?", "ORGANIZE"));
     operations.put(
-        "group.move",
+        "folder.move",
         syntax("ID", "to:PARENT expect-parent:PARENT before:ID? after:ID? space:ID?", "ORGANIZE"));
     operations.put("session.show", syntax("ID", "space:ID?", "READ"));
     operations.put(
@@ -97,7 +97,7 @@ public final class ExecutionCallOperations {
         "session.move",
         syntax("ID", "to:PARENT expect-parent:PARENT before:ID? after:ID? space:ID?", "ORGANIZE"));
     operations.put(
-        "group.remove", syntax("ID", "space:ID? confirmation:UUID?", "ORGANIZE", "DELETE"));
+        "folder.remove", syntax("ID", "space:ID? confirmation:UUID?", "ORGANIZE", "DELETE"));
     operations.put("thread.list", syntax("ID?", "", "READ"));
     operations.put("thread.status", syntax("ID?", "", "READ"));
     operations.put(

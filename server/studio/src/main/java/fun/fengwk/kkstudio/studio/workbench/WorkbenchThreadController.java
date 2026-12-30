@@ -5,7 +5,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
 
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
-import fun.fengwk.kkstudio.studio.ChatSpaceInput;
+import fun.fengwk.kkstudio.studio.SpaceInput;
 
 @RestController
 public class WorkbenchThreadController {
@@ -17,6 +17,6 @@ public class WorkbenchThreadController {
 
   @GetMapping("/api/workbench/threads/{threadId}")
   public WorkbenchThreads.Location resolve(StudioPrincipal actor, @PathVariable String threadId) {
-    return threads.resolve(actor.userId(), ChatSpaceInput.id(threadId));
+    return threads.resolve(actor.userId(), SpaceInput.id(threadId));
   }
 }

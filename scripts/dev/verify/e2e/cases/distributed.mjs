@@ -24,9 +24,9 @@ import {
   OFFLINE_ENVIRONMENT_FIELDS,
 } from '../lib/fixtures.mjs'
 import {
-  deleteChatSpace,
-  deleteChatSpaceSession,
-  createChatSpaceSession,
+  deleteSpace,
+  deleteSpaceSession,
+  createSpaceSession,
   submitTurn,
 } from '../lib/harness.mjs'
 import { createCaseAdder } from '../lib/registry.mjs'
@@ -35,8 +35,8 @@ export const cases = []
 const registerCase = createCaseAdder(cases)
 
 async function createRelaySpace(ctx) {
-  const { json: space } = await ctx.call('POST', '/api/chat-spaces', { title: `relay-${randomUUID()}` })
-  const id = assertDistributedId(space?.id, 'relay ChatSpace ID')
+  const { json: space } = await ctx.call('POST', '/api/spaces', { title: `relay-${randomUUID()}` })
+  const id = assertDistributedId(space?.id, 'relay Space ID')
   return id
 }
 
@@ -63,20 +63,20 @@ registerCase({
     assert(leaseA?.node === 'a' && leaseB?.node === 'b' && leaseA.owner !== leaseB.owner,
       'expected distinct READY registrations on Studio A and B')
     const deploymentId = await readDistributedDeployment(ctx)
-    const chatSpaceId = await createRelaySpace(ctx)
+    const spaceId = await createRelaySpace(ctx)
     const baseUrl = distributedRtcBrowserBaseUrl('a')
     const direct = await runDistributedRtcBrowserProbe({
-      baseUrl, environmentId: ENV_B_ID, chatSpaceId, cwd: RTC_UPLOAD_CWD, mode: 'direct',
+      baseUrl, environmentId: ENV_B_ID, spaceId, cwd: RTC_UPLOAD_CWD, mode: 'direct',
     })
     const fallback = await runDistributedRtcBrowserProbe({
-      baseUrl, environmentId: ENV_B_ID, chatSpaceId, cwd: RTC_UPLOAD_CWD, mode: 'fallback',
+      baseUrl, environmentId: ENV_B_ID, spaceId, cwd: RTC_UPLOAD_CWD, mode: 'fallback',
     })
     const cut = await runDistributedRtcBrowserProbe({
-      baseUrl, environmentId: ENV_B_ID, chatSpaceId, cwd: RTC_UPLOAD_CWD, mode: 'cut-after-accepted',
+      baseUrl, environmentId: ENV_B_ID, spaceId, cwd: RTC_UPLOAD_CWD, mode: 'cut-after-accepted',
     })
     for (const [label, result] of [['direct', direct], ['fallback', fallback]]) {
       assertGrantedBrowserUpload(result.measured)
-      assertDistributedTempUpload({ deploymentId, spaceId: chatSpaceId, operation: result.measured, target: DAEMON_B_UPLOAD })
+      assertDistributedTempUpload({ deploymentId, spaceId: spaceId, operation: result.measured, target: DAEMON_B_UPLOAD })
       assert(result.target.environmentId === ENV_B_ID, `${label}: grant must target daemon-b Environment`)
       assert(result.target.daemonInstanceId === leaseB.daemonInstanceId, `${label}: grant must target B's current Daemon instance`)
       assert(result.peerGrants.length > 0, `${label}: expected a P2P signaling grant`)
@@ -91,7 +91,7 @@ registerCase({
       'cut transfer must request one grant and open exactly one accepted FILE')
     assert(cut.results === 0 && cut.receipt === null && cut.error && cut.visibleFailure,
       'cut transfer must show an error and publish no receipt')
-    assertDistributedTempUpload({ deploymentId, spaceId: chatSpaceId, operation: cut.measured })
+    assertDistributedTempUpload({ deploymentId, spaceId: spaceId, operation: cut.measured })
     assert(cut.target.environmentId === ENV_B_ID && cut.target.daemonInstanceId === leaseB.daemonInstanceId,
       'cut transfer must target B current READY instance')
     ctx.writeArtifact('z0-browser-daemon-rtc.json', JSON.stringify({
@@ -114,11 +114,11 @@ registerCase({
     const old = readDistributedReadyLease(ENV_B_ID)
     assert(old?.node === 'b', 'Daemon B must start READY on App B')
     const deploymentId = await readDistributedDeployment(ctx)
-    const chatSpaceId = await createRelaySpace(ctx)
+    const spaceId = await createRelaySpace(ctx)
     const barrier = Promise.withResolvers()
     const release = Promise.withResolvers()
     const probe = runDistributedRtcBrowserProbe({
-      baseUrl: distributedRtcBrowserBaseUrl('a'), environmentId: ENV_B_ID, chatSpaceId, cwd: RTC_UPLOAD_CWD, mode: 'target-change',
+      baseUrl: distributedRtcBrowserBaseUrl('a'), environmentId: ENV_B_ID, spaceId, cwd: RTC_UPLOAD_CWD, mode: 'target-change',
       beforeFileOpen: async target => {
         assert(target.daemonInstanceId === old.daemonInstanceId, 'initial grant must name the original B instance')
         barrier.resolve()
@@ -146,8 +146,8 @@ registerCase({
       'stale operation must fail as not started, without FILE OPEN, replay, or a receipt')
       assertGrantedBrowserUpload(result.fresh)
       assert(result.fresh.operationId !== result.stale.operationId, 'fresh upload requires a new operation ID')
-      assertDistributedTempUpload({ deploymentId, spaceId: chatSpaceId, operation: result.stale })
-      assertDistributedTempUpload({ deploymentId, spaceId: chatSpaceId, operation: result.fresh, target: DAEMON_C_UPLOAD })
+      assertDistributedTempUpload({ deploymentId, spaceId: spaceId, operation: result.stale })
+      assertDistributedTempUpload({ deploymentId, spaceId: spaceId, operation: result.fresh, target: DAEMON_C_UPLOAD })
       assert(result.originalTarget.daemonInstanceId === old.daemonInstanceId,
         'the original operation must retain only its stale instance target')
       assert(result.target.environmentId === ENV_B_ID && result.target.daemonInstanceId === moved.daemonInstanceId,
@@ -165,7 +165,7 @@ registerCase({
 
 async function createDistributedSession(ctx, suffix, agent, message, environmentId = ENV_C_ID) {
   const spaceId = await ctx.createSpace(`e2e-dist-${suffix}`)
-  const created = await createChatSpaceSession(ctx, spaceId, {
+  const created = await createSpaceSession(ctx, spaceId, {
     idempotencyKey: randomUUID(),
     title: `e2e-dist-${suffix}`,
     environmentId,
@@ -190,8 +190,8 @@ async function createDistributedSession(ctx, suffix, agent, message, environment
 
 async function cleanupDistributedSession(ctx, session) {
   if (!session?.spaceId) return
-  if (session.sessionId) await deleteChatSpaceSession(ctx, session.spaceId, session.sessionId)
-  await deleteChatSpace(ctx, session.spaceId)
+  if (session.sessionId) await deleteSpaceSession(ctx, session.spaceId, session.sessionId)
+  await deleteSpace(ctx, session.spaceId)
 }
 
 /**
@@ -698,7 +698,7 @@ registerCase({
       })
       const spaceId = await ctx.createSpace(`e2e-host-preparation-${suffix}`)
       session = { spaceId }
-      const { sessionId, threadId } = await createChatSpaceSession(onB, spaceId, {
+      const { sessionId, threadId } = await createSpaceSession(onB, spaceId, {
         title: `e2e-host-preparation-${suffix}`,
         environmentId: ENV_A_ID,
         cwd: '/workspace',

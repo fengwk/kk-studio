@@ -1,5 +1,5 @@
 import type {
-  ChatSpaceEnvironmentDTO,
+  SpaceEnvironmentDTO,
   EnvironmentDefinitionDTO,
   EnvironmentDTO,
   EnvironmentRuntimeConfigurationDTO,
@@ -18,9 +18,9 @@ export function testDaemonConfig(overrides: Partial<EnvironmentDefinitionDTO> = 
   }
 }
 
-export function testChatSpaceEnvironment(
-  overrides: Partial<ChatSpaceEnvironmentDTO> = {},
-): ChatSpaceEnvironmentDTO {
+export function testSpaceEnvironment(
+  overrides: Partial<SpaceEnvironmentDTO> = {},
+): SpaceEnvironmentDTO {
   return {
     id: 'env-1',
     name: 'env',

@@ -35,7 +35,7 @@ import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessVisibility;
 import fun.fengwk.kkstudio.platform.harness.builtin.query.RequestSummaryService;
 import fun.fengwk.kkstudio.platformtest.harness.HarnessRuntimeTestFixtures;
-import fun.fengwk.kkstudio.studio.ChatSpaceService;
+import fun.fengwk.kkstudio.studio.SpaceService;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 
@@ -47,7 +47,7 @@ import java.util.List;
 class HarnessRequestSummaryAuthorizationTest extends WebPostgresTestSupport {
   @Autowired private MockMvc mvc;
   @Autowired private JdbcTemplate jdbc;
-  @Autowired private ChatSpaceService spaces;
+  @Autowired private SpaceService spaces;
   @Autowired private StudioAccountService accounts;
   @Autowired private HarnessRuntime runtime;
   @Autowired private HarnessStore store;

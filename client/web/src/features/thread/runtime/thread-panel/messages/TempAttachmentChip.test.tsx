@@ -20,7 +20,7 @@ function renderChip(overrides: { readArchive?: () => Promise<Blob | null> } = {}
   } as unknown as ApplicationEventManager
   render(
     <TempAttachmentContext.Provider value={{
-      chatSpaceId: 'space-1',
+      spaceId: 'space-1',
       events,
       archive: vi.fn(),
       readArchive: vi.fn(overrides.readArchive ?? (() => Promise.resolve(null))),
@@ -44,7 +44,7 @@ describe('TempAttachmentChip', () => {
     const current = new Promise<Blob>(resolve => { resolveCurrent = resolve })
     const readArchive = vi.fn<(_id: string, signal: AbortSignal) => Promise<Blob>>()
       .mockReturnValueOnce(old).mockReturnValueOnce(current)
-    const chip = () => <TempAttachmentContext.Provider value={{ chatSpaceId: '1', events: {} as ApplicationEventManager, archive: vi.fn(), readArchive }}>
+    const chip = () => <TempAttachmentContext.Provider value={{ spaceId: '1', events: {} as ApplicationEventManager, archive: vi.fn(), readArchive }}>
       <TempAttachmentChip name="draft.txt" receiptId={RECEIPT_ID} />
     </TempAttachmentContext.Provider>
     const { rerender } = render(chip())

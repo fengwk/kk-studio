@@ -90,11 +90,11 @@ async function fixture(t, { failLogin = false, failSession = false, hostMock = f
         return json(agentRecord)
       }
       if (url === '/api/platform/agents' && method === 'GET') return json(agentRecord ? [agentRecord] : [])
-      if (url === '/api/chat-spaces' && method === 'POST') {
-        const chatSpace = await body()
-        return json({ id: spaceId, title: chatSpace.title, version: '0' })
+      if (url === '/api/spaces' && method === 'POST') {
+        const space = await body()
+        return json({ id: spaceId, title: space.title, version: '0' })
       }
-      if (url === `/api/chat-spaces/${spaceId}/sessions` && method === 'POST') {
+      if (url === `/api/spaces/${spaceId}/sessions` && method === 'POST') {
         const { contents, agentId: requestAgentId, environmentId: requestEnvironmentId, cwd, title } = await body()
         assert.equal(requestAgentId, agentId)
         assert.equal(requestEnvironmentId, environmentId)
@@ -128,18 +128,18 @@ async function fixture(t, { failLogin = false, failSession = false, hostMock = f
         response.writeHead(upstream.status, { 'Content-Type': 'text/plain' })
         return response.end(await upstream.text())
       }
-      if (url === `/api/chat-spaces/${spaceId}/tree`) {
-        return json({ groups: [], sessions: entries && !branchDeleted ? [{ id: sessionId, title: 's', threads: [{ id: threadId, title: 'main' }] }] : [] })
+      if (url === `/api/spaces/${spaceId}/tree`) {
+        return json({ folders: [], sessions: entries && !branchDeleted ? [{ id: sessionId, title: 's', threads: [{ id: threadId, title: 'main' }] }] : [] })
       }
-      if (url === `/api/chat-spaces/${spaceId}/threads/${threadId}` && method === 'DELETE') {
+      if (url === `/api/spaces/${spaceId}/threads/${threadId}` && method === 'DELETE') {
         assert.deepEqual(await body(), { confirmation: 's/main', lastBranch: true })
         branchDeleted = true
         return response.writeHead(204).end()
       }
-      if (url === '/api/chat-spaces' && method === 'GET') {
+      if (url === '/api/spaces' && method === 'GET') {
         return json([{ id: spaceId, version: '1', title: 'fixture' }])
       }
-      if (url === `/api/chat-spaces/${spaceId}` && method === 'DELETE') {
+      if (url === `/api/spaces/${spaceId}` && method === 'DELETE') {
         assert.deepEqual(await body(), { name: 'fixture', expectedVersion: '1' })
         return response.writeHead(204).end()
       }
@@ -188,12 +188,12 @@ test('failed session POST deletes the newly owned space without masking failure'
   assert.equal(result.code, 1)
   assert.match(result.stderr, /quoted/)
   assert.deepEqual(errors, [])
-  assert.deepEqual(requests.filter(r => r === 'DELETE /api/chat-spaces/101'), ['DELETE /api/chat-spaces/101'])
+  assert.deepEqual(requests.filter(r => r === 'DELETE /api/spaces/101'), ['DELETE /api/spaces/101'])
 })
 
 for (const [id, expected] of [
-  ['ui.chat-space.g2a_shared_send', /G2a member creation failed: HTTP 502/],
-  ['ui.chat-space.tool_card.streaming_layout_scroll', /requires --with-tools/],
+  ['ui.space.g2a_shared_send', /G2a member creation failed: HTTP 502/],
+  ['ui.space.tool_card.streaming_layout_scroll', /requires --with-tools/],
   ['ui.environments.page_loads', /newPage failed/],
 ]) {
   test(`UI closes browser and preserves first error: ${id}`, async t => {
@@ -243,7 +243,7 @@ test('strict API CLI omits successful round artifacts and a synthetic upstream e
   assert.match(readFileSync(path.join(latest, 'report.md'), 'utf8'), /quoted/)
 })
 
-for (const [id, resource] of [['ui.chat-space.smoke', 'providers'], ['ui.chat-space.first_send_real', 'agents']]) {
+for (const [id, resource] of [['ui.space.smoke', 'providers'], ['ui.space.first_send_real', 'agents']]) {
   test(`strict UI hides nested cleanup errors: ${id}`, async t => {
     const { directory, baseUrl, requests, errors } = await fixture(t, { failCleanup: true })
     const preload = fileURLToPath(new URL('./resources/results-only-browser.mjs', import.meta.url))

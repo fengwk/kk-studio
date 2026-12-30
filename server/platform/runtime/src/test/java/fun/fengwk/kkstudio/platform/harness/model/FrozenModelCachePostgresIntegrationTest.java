@@ -103,7 +103,7 @@ class FrozenModelCachePostgresIntegrationTest extends HarnessPostgresSpringTestS
             store,
             new DriverRegistry(new BuiltinAgentDriver(resolver, mock(ModelProcessor.class))),
             () -> new CompactionConfig(20_000));
-    // The Platform test host supplies the ChatSpace relation port, not the ChatSpace application.
+    // The Platform test host supplies the Space relation port, not the Space application.
     var member = new Member(SPACE, ownerUserId);
     when(relations.memberships(Set.of(member))).thenReturn(Set.of(member));
     EntryPath path = admit(runtime, store, session, thread, agentId, ownerUserId);

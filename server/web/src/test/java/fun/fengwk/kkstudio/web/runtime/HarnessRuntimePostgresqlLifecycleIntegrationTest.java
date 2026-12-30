@@ -88,7 +88,7 @@ class HarnessRuntimePostgresqlLifecycleIntegrationTest {
   private SmartLifecycle harnessRuntimeLifecycle;
 
   @Autowired
-  @Qualifier("chatSpaceScheduleLifecycle")
+  @Qualifier("scheduleLifecycle")
   private SmartLifecycle scheduleLifecycle;
 
   @Autowired private ClusterNodeLifecycle clusterNodeLifecycle;

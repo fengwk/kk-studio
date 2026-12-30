@@ -1,9 +1,9 @@
 package fun.fengwk.kkstudio.platform.harness.access;
 
 /**
- * Business port for cross-transaction Thread operation occupancy owned by ChatSpace.
+ * Business port for cross-transaction Thread operation occupancy owned by Space.
  *
- * <p>{@code ChatSpaceThreadOperations} satisfies this port directly ({@code implements
+ * <p>{@code SpaceThreadOperations} satisfies this port directly ({@code implements
  * ThreadOperationGuard}) with its existing {@code public void requireFree(Long threadId)} method.
  */
 public interface ThreadOperationGuard {

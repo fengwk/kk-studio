@@ -2,14 +2,14 @@ import { baseModelConfig } from '../lib/fixtures.mjs'
 import { assert, assertExactFields, cid } from '../lib/http.mjs'
 import { assertEntityId } from './wire-ids.mjs'
 import {
-  deleteChatSpace,
-  assertChatSpaceSessionPlacement,
-  createChatSpace,
-  deleteChatSpaceSession,
+  deleteSpace,
+  assertSpaceSessionPlacement,
+  createSpace,
+  deleteSpaceSession,
   stopThreadForCleanup,
   waitForQuiescentThread,
 } from '../lib/harness.mjs'
-import { deleteCatalogResource, resolveSessionPlacement, UI_LABELS, waitForComposer } from './chat-space-helpers.mjs'
+import { deleteCatalogResource, resolveSessionPlacement, UI_LABELS, waitForComposer } from './space-helpers.mjs'
 import { waitForSettledAssistantText } from './assertions.mjs'
 
 const LOGIN_LABELS = {
@@ -232,7 +232,7 @@ export async function cleanupG2aSession(apiCtx, state, cleanupErrors) {
   if (state.space?.id && state.sessionId) {
     try {
       if (state.threadId) await waitForQuiescentThread(apiCtx, state.threadId)
-      await deleteChatSpaceSession(apiCtx, state.space.id, state.sessionId)
+      await deleteSpaceSession(apiCtx, state.space.id, state.sessionId)
     } catch (error) {
       cleanupErrors.push(`delete session: ${error.message}`)
     }
@@ -292,20 +292,20 @@ export async function runG2a({
     const suffix = `${String(stamp).replace(/[^a-zA-Z0-9-]/gu, '').slice(-24)}-${cid().slice(0, 8)}`
     const agent = await createMockCatalog(apiCtx, mockCompletionsServer, state, suffix)
 
-    state.space = await createChatSpace(apiCtx, { title: `Y5 G2a ${suffix}` })
+    state.space = await createSpace(apiCtx, { title: `Y5 G2a ${suffix}` })
     const memberAdded = await apiCtx.call(
       'PUT',
-      `/api/chat-spaces/${encodeURIComponent(state.space.id)}/members/${encodeURIComponent(member.id)}`,
+      `/api/spaces/${encodeURIComponent(state.space.id)}/members/${encodeURIComponent(member.id)}`,
     )
     assert(memberAdded.status >= 200 && memberAdded.status < 300, `add space member failed: ${JSON.stringify(memberAdded)}`)
 
-    const chatSpacePath = `/spaces/${encodeURIComponent(state.space.id)}`
-    const ownerResponse = await ownerPage.goto(`${baseURL.replace(/\/$/u, '')}${chatSpacePath}`, { waitUntil: 'domcontentloaded' })
-    assert(ownerResponse?.ok(), `owner ChatSpace route failed: HTTP ${ownerResponse?.status() ?? 'missing'}`)
-    await waitForPageSurface(ownerPage, ownerPage.locator('.chat-space-shell'), 'owner ChatSpace', ownerEvents)
-    const memberResponse = await memberPage.goto(`${baseURL.replace(/\/$/u, '')}${chatSpacePath}`, { waitUntil: 'domcontentloaded' })
-    assert(memberResponse?.ok(), `member ChatSpace route failed: HTTP ${memberResponse?.status() ?? 'missing'}`)
-    await waitForPageSurface(memberPage, memberPage.locator('.chat-space-shell'), 'member ChatSpace', memberEvents)
+    const spacePath = `/spaces/${encodeURIComponent(state.space.id)}`
+    const ownerResponse = await ownerPage.goto(`${baseURL.replace(/\/$/u, '')}${spacePath}`, { waitUntil: 'domcontentloaded' })
+    assert(ownerResponse?.ok(), `owner Space route failed: HTTP ${ownerResponse?.status() ?? 'missing'}`)
+    await waitForPageSurface(ownerPage, ownerPage.locator('.space-shell'), 'owner Space', ownerEvents)
+    const memberResponse = await memberPage.goto(`${baseURL.replace(/\/$/u, '')}${spacePath}`, { waitUntil: 'domcontentloaded' })
+    assert(memberResponse?.ok(), `member Space route failed: HTTP ${memberResponse?.status() ?? 'missing'}`)
+    await waitForPageSurface(memberPage, memberPage.locator('.space-shell'), 'member Space', memberEvents)
 
     // The newly added member can enter the real session dialog, but owner assets are absent before sharing.
     let dialog = await openSessionDialog(memberPage)
@@ -323,8 +323,8 @@ export async function runG2a({
     }
     // Reload through the production route so its normal queries observe product-shared assets.
     const reloaded = await memberPage.reload({ waitUntil: 'domcontentloaded' })
-    assert(reloaded?.ok(), `member ChatSpace reload failed: HTTP ${reloaded?.status() ?? 'missing'}`)
-    await waitForPageSurface(memberPage, memberPage.locator('.chat-space-shell'), 'member ChatSpace', memberEvents)
+    assert(reloaded?.ok(), `member Space reload failed: HTTP ${reloaded?.status() ?? 'missing'}`)
+    await waitForPageSurface(memberPage, memberPage.locator('.space-shell'), 'member Space', memberEvents)
 
     dialog = await openSessionDialog(memberPage)
     await dialog.getByRole('textbox', { name: SESSION_LABELS.title }).fill(`G2a member session ${suffix}`)
@@ -343,7 +343,7 @@ export async function runG2a({
     const createResponsePromise = memberPage.waitForResponse((response) => {
       const request = response.request()
       return request.method() === 'POST'
-        && new URL(response.url()).pathname === `/api/chat-spaces/${state.space.id}/sessions`
+        && new URL(response.url()).pathname === `/api/spaces/${state.space.id}/sessions`
     }, { timeout: 60_000 })
     await dialog.getByRole('button', { name: SESSION_LABELS.create }).click()
     const createResponse = await createResponsePromise
@@ -353,7 +353,7 @@ export async function runG2a({
     assertExactFields(created, ['sessionId', 'threadId'], 'session create receipt')
     state.sessionId = assertEntityId(created.sessionId, 'created.sessionId')
     state.threadId = assertEntityId(created.threadId, 'created.threadId')
-    await assertChatSpaceSessionPlacement(apiCtx, state.space.id, state.sessionId, {
+    await assertSpaceSessionPlacement(apiCtx, state.space.id, state.sessionId, {
       environmentId: environment.id,
       cwd: placement.cwd,
     })
@@ -382,16 +382,16 @@ export async function runG2a({
       'host-mock completion request did not contain the browser-composed member message',
     )
 
-    // Remove membership while the member remains on the live ChatSpace route.
+    // Remove membership while the member remains on the live Space route.
     const removed = await apiCtx.call(
       'DELETE',
-      `/api/chat-spaces/${encodeURIComponent(state.space.id)}/members/${encodeURIComponent(member.id)}`,
+      `/api/spaces/${encodeURIComponent(state.space.id)}/members/${encodeURIComponent(member.id)}`,
     )
     assert(removed.status >= 200 && removed.status < 300, `revoke member failed: ${JSON.stringify(removed)}`)
     await memberPage.getByText(/^(?:You no longer have access to this space\.|你已无法访问此空间。)$/)
       .waitFor({ state: 'visible', timeout: 20_000 })
-    assert(new URL(memberPage.url()).pathname !== chatSpacePath, 'revoked member must leave the revoked ChatSpace route')
-    const deniedApi = await browserApi(memberPage, 'GET', `/api/chat-spaces/${encodeURIComponent(state.space.id)}/tree`)
+    assert(new URL(memberPage.url()).pathname !== spacePath, 'revoked member must leave the revoked Space route')
+    const deniedApi = await browserApi(memberPage, 'GET', `/api/spaces/${encodeURIComponent(state.space.id)}/tree`)
     assert(deniedApi.status === 404, `revoked member tree API must return 404, got ${JSON.stringify(deniedApi)}`)
 
     result = {
@@ -421,7 +421,7 @@ export async function runG2a({
       } catch (error) { cleanupErrors.push(error.message) }
     }
     if (state.space?.id) {
-      try { await deleteChatSpace(apiCtx, state.space.id) } catch (error) { cleanupErrors.push(`delete space: ${error.message}`) }
+      try { await deleteSpace(apiCtx, state.space.id) } catch (error) { cleanupErrors.push(`delete space: ${error.message}`) }
     }
     for (const [kind, value] of [
       ['agents', state.agent],

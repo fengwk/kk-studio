@@ -297,7 +297,7 @@ for (const target of ['mock catalog', 'G2a']) {
             stoppedThreads: [{ threadId, stopRequestId: body.stopRequestId, stopBoundaryEntryId: '126', cancelledCommandCount: 0, cancelledInputs: [] }],
           } }
         }
-        if (path.endsWith('/tree')) return { status: 200, json: { groups: [], sessions: [{ id: sessionId, title: 's', threads: [{ id: threadId, title: 'main' }] }] } }
+        if (path.endsWith('/tree')) return { status: 200, json: { folders: [], sessions: [{ id: sessionId, title: 's', threads: [{ id: threadId, title: 'main' }] }] } }
         if (path.endsWith(`/threads/${threadId}`)) {
           assert.equal(method, 'DELETE')
           assert.deepEqual(body, { confirmation: 's/main', lastBranch: true })
@@ -307,7 +307,7 @@ for (const target of ['mock catalog', 'G2a']) {
       },
       async request(path) { events.push(path); return { status: 204 } },
     }
-    const expected = [...states, `/api/chat-spaces/${spaceId}/threads/${threadId}`]
+    const expected = [...states, `/api/spaces/${spaceId}/threads/${threadId}`]
     if (target === 'G2a') {
       const errors = []
       await cleanupG2aSession(ctx, { space: { id: spaceId }, sessionId, threadId }, errors)

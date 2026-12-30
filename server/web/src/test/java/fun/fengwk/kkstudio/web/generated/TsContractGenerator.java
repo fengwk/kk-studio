@@ -827,13 +827,13 @@ final class TsContractGenerator {
    */
   static String tsName(Class<?> type) {
     if (type == SpaceDirectoryInputs.User.class) {
-      return "ChatSpaceDirectoryInputsUser";
+      return "SpaceDirectoryInputsUser";
     }
     if (type == ScheduleTargetType.class) {
-      return "ChatSpaceScheduleTargetType";
+      return "ScheduleTargetType";
     }
     if (type == ScheduleRunOutcome.class) {
-      return "ChatSpaceScheduleRunResult";
+      return "ScheduleRunResult";
     }
     Class<?> enclosing = type.getEnclosingClass();
     if (enclosing == null) {
@@ -878,7 +878,7 @@ final class TsContractGenerator {
   // Keep the published TypeScript declaration and its source marker stable across Java renames.
   private static String artifactSourceName(Class<?> type) {
     if (type == SpaceDirectoryInputs.User.class) {
-      return SpaceDirectoryInputs.class.getPackageName() + ".ChatSpaceDirectoryInputs.User";
+      return SpaceDirectoryInputs.class.getPackageName() + ".SpaceDirectoryInputs.User";
     }
     return javaName(type);
   }

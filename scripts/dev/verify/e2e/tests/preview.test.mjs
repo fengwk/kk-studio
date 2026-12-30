@@ -129,21 +129,21 @@ function requestSummaryFixture() {
       provider = null
       return { status: 200, json: null }
     }
-    if (method === 'POST' && pathname === '/api/chat-spaces') {
+    if (method === 'POST' && pathname === '/api/spaces') {
       space = { id: id(1), title: body.title, version: '0' }
       return { status: 200, json: { ...space } }
     }
-    if (method === 'PUT' && pathname === `/api/chat-spaces/${space?.id}/members/${otherUserId}`) {
+    if (method === 'PUT' && pathname === `/api/spaces/${space?.id}/members/${otherUserId}`) {
       assert.equal(body, undefined)
       memberAdded = true
       return { status: 200, json: null }
     }
-    if (method === 'POST' && pathname === `/api/chat-spaces/${space?.id}/sessions`) {
+    if (method === 'POST' && pathname === `/api/spaces/${space?.id}/sessions`) {
       assert.match(headers['Idempotency-Key'], /^[\da-f-]{36}$/)
       assert.equal(body.title.startsWith('request-summary-'), true)
       sessionTitle = body.title
-      const { groupId, ...request } = body
-      assert.equal(groupId ?? null, null)
+      const { folderId, ...request } = body
+      assert.equal(folderId ?? null, null)
       assert.deepEqual(
         { ...request, title: 'fixture' },
         {
@@ -253,10 +253,10 @@ function requestSummaryFixture() {
       }
       throw problemError(404, 'not_found', 'Thread not found', pathname, 'RESOURCE_NOT_FOUND')
     }
-    if (method === 'GET' && pathname === `/api/chat-spaces/${space?.id}/tree`) {
-      return { status: 200, json: { groups: [], sessions: session ? [{ id: session.sessionId, title: sessionTitle, threads: [{ id: session.threadId, title: 'main' }] }] : [] } }
+    if (method === 'GET' && pathname === `/api/spaces/${space?.id}/tree`) {
+      return { status: 200, json: { folders: [], sessions: session ? [{ id: session.sessionId, title: sessionTitle, threads: [{ id: session.threadId, title: 'main' }] }] : [] } }
     }
-    if (method === 'DELETE' && pathname === `/api/chat-spaces/${space?.id}/threads/${session?.threadId}`) {
+    if (method === 'DELETE' && pathname === `/api/spaces/${space?.id}/threads/${session?.threadId}`) {
       assert.equal(actorId, ownerId)
       assert.deepEqual(body, { confirmation: `${sessionTitle}/main`, lastBranch: true })
       session = null

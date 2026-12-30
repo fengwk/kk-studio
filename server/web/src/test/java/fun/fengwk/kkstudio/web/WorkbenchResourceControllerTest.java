@@ -14,9 +14,9 @@ import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipalArgumentResolver;
 import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentStatus;
-import fun.fengwk.kkstudio.studio.ChatSpaceResourceProjection;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceAgentDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceEnvironmentDTO;
+import fun.fengwk.kkstudio.studio.SpaceResourceProjection;
+import fun.fengwk.kkstudio.studio.dto.SpaceAgentDTO;
+import fun.fengwk.kkstudio.studio.dto.SpaceEnvironmentDTO;
 import fun.fengwk.kkstudio.studio.workbench.WorkbenchResourceController;
 
 import java.util.List;
@@ -25,16 +25,15 @@ class WorkbenchResourceControllerTest {
   @Test
   void listsResourcesForTheSignedInUserWithoutASpace() throws Exception {
     var actor = new StudioPrincipal(7L, StudioRole.USER);
-    var resources = mock(ChatSpaceResourceProjection.class);
+    var resources = mock(SpaceResourceProjection.class);
     when(resources.environments(7L))
         .thenReturn(
             List.of(
-                new ChatSpaceEnvironmentDTO(
-                    11L, "dev", 9L, EnvironmentStatus.READY, null, List.of())));
+                new SpaceEnvironmentDTO(11L, "dev", 9L, EnvironmentStatus.READY, null, List.of())));
     when(resources.agents(7L))
         .thenReturn(
             List.of(
-                new ChatSpaceAgentDTO(
+                new SpaceAgentDTO(
                     12L,
                     9L,
                     true,

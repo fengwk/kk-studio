@@ -146,9 +146,9 @@ final class ThreadEnvironmentIndex {
 
     private void removeDependencies() {
       for (Long id : dependencies) {
-        Set<Watch> group = dependents.get(id);
-        group.remove(this);
-        if (group.isEmpty()) {
+        Set<Watch> folder = dependents.get(id);
+        folder.remove(this);
+        if (folder.isEmpty()) {
           dependents.remove(id);
         }
       }

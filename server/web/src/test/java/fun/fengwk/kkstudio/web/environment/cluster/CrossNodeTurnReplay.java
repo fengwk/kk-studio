@@ -54,7 +54,7 @@ final class CrossNodeTurnReplay implements AutoCloseable {
     peer.login(WebAccountTestFixture.ADMIN_USERNAME, WebAccountTestFixture.ADMIN_PASSWORD);
     assertEquals(owner.actor, peer.actor);
     assertFalse(owner.token.equals(peer.token), "expected independent logins");
-    String space = owner.get("/api/chat-spaces").get(0).required("id").asString();
+    String space = owner.get("/api/spaces").get(0).required("id").asString();
     Long agent =
         jdbc.queryForObject(
             "select id from agent where name='default-assistant' and owner_user_id=?",
@@ -68,8 +68,7 @@ final class CrossNodeTurnReplay implements AutoCloseable {
             .put("cwd", directory.toString())
             .put("agentId", agent.toString())
             .toString();
-    var session =
-        owner.post("/api/chat-spaces/" + space + "/sessions", UUID.randomUUID(), create, 200);
+    var session = owner.post("/api/spaces/" + space + "/sessions", UUID.randomUUID(), create, 200);
     Long sessionId = Long.valueOf(session.required("sessionId").asString());
     Long thread = Long.valueOf(session.required("threadId").asString());
     String root = "/api/harness/threads/" + thread;
@@ -239,7 +238,7 @@ final class CrossNodeTurnReplay implements AutoCloseable {
         """,
             turn.threadId(),
             Long.valueOf(owner.actor));
-    String space = "/api/chat-spaces/" + grant.get("space_id");
+    String space = "/api/spaces/" + grant.get("space_id");
     String username = "turn-peer";
     String password = UUID.randomUUID().toString();
     var member =

@@ -13,12 +13,12 @@ import java.util.function.BooleanSupplier;
 
 /** Execution-scoped {@code session.fork} operation. */
 @Component
-public class ExecutionSessionForkOperation extends ChatSpaceDelegationOperation {
+public class ExecutionSessionForkOperation extends SpaceDelegationOperation {
   private static final Set<String> REQUIRED =
       Set.of("--key", "--at", "--environment", "--title", "--workspace-mode");
   private static final Set<String> OPTIONAL = Set.of("--cwd", "--parent");
 
-  ExecutionSessionForkOperation(ChatSpaceDelegationService delegations, ObjectMapper json) {
+  ExecutionSessionForkOperation(SpaceDelegationService delegations, ObjectMapper json) {
     super(delegations, json);
   }
 
@@ -36,7 +36,7 @@ public class ExecutionSessionForkOperation extends ChatSpaceDelegationOperation 
     WorkspaceMode mode = WorkspaceMode.valueOf(flags.get("--workspace-mode"));
     return delegations.sessionFork(
         execution,
-        new ChatSpaceDelegationService.SessionFork(
+        new SpaceDelegationService.SessionFork(
             DelegationFlags.uuid(flags, "--key"),
             thread,
             DelegationFlags.id(flags, "--at"),

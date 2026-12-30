@@ -53,7 +53,7 @@ import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.role.StudioRole;
-import fun.fengwk.kkstudio.studio.ChatSpaceService;
+import fun.fengwk.kkstudio.studio.SpaceService;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -74,7 +74,7 @@ final class RealThreadControlScenario {
   private final HarnessRuntime runtime;
   private final JdbcTemplate jdbc;
   private final StudioAccountService accounts;
-  private final ChatSpaceService spaces;
+  private final SpaceService spaces;
   private final ShellJobProcessor shellJobs;
   private final UUID nodeId;
 
@@ -83,7 +83,7 @@ final class RealThreadControlScenario {
       HarnessRuntime runtime,
       JdbcTemplate jdbc,
       StudioAccountService accounts,
-      ChatSpaceService spaces,
+      SpaceService spaces,
       ShellJobProcessor shellJobs,
       UUID nodeId) {
     this.store = store;

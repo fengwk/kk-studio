@@ -1,4 +1,4 @@
-import { CHAT_SPACE_SCHEDULE_RUN_RESULT_VALUES, CONFIG_SYNC_KIND_VALUES, EXECUTION_EXIT_KIND_VALUES, type JobStatus } from '@/shared/api/generated/contracts'
+import { SCHEDULE_RUN_RESULT_VALUES, CONFIG_SYNC_KIND_VALUES, EXECUTION_EXIT_KIND_VALUES, type JobStatus } from '@/shared/api/generated/contracts'
 import { LOCALIZED_TOOL_VERBS } from '@/shared/i18n/tool-verbs'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -179,15 +179,15 @@ const dynamicKeys = new Set([
   ...Object.values(SYSTEM_SECTION_LABELS).map(value => `ai.context.${value}`),
   ...jobStatuses.map(value => `ai.runtime.job.status.${value}`),
   ...EXECUTION_EXIT_KIND_VALUES.map(value => `ai.runtime.unconfirmedExecutions.kind.${value}`),
-  ...CHAT_SPACE_SCHEDULE_RUN_RESULT_VALUES.map(value => `chatSpace.scheduleResult.${value}`),
-  ...['sourceMissing', 'sourceMoved', 'targetMissing', 'targetMoved', 'orderChanged', 'invalidDrop'].map(value => `chatSpace.drag.${value}`),
+  ...SCHEDULE_RUN_RESULT_VALUES.map(value => `space.scheduleResult.${value}`),
+  ...['sourceMissing', 'sourceMoved', 'targetMissing', 'targetMoved', 'orderChanged', 'invalidDrop'].map(value => `space.drag.${value}`),
   ...['command', 'workdir', 'background', 'timeout_seconds', 'title'].map(value => `ai.runtime.shell.${value}`),
   ...LOCALIZED_TOOL_VERBS.map(value => `ai.runtime.tool.verb.${value}`),
   ...["basics", "limits", "pricing", "execution", "prompt", "capabilities"].map(value => `ai.catalog.section.${value}`),
   ...["1", "2", "3", "4", "5", "6", "7"].map(value => `ai.catalog.form.weekday.${value}`),
   ...['missingBounds', 'nonIntegerBounds', 'boundsTooLarge'].map(value => `ai.catalog.form.pricingRange.${value}`),
   ...["pricingOverlapTokens", "pricingDuplicateTier", "pricingOverlapTime"].map(value => `ai.catalog.form.${value}`),
-  ...["schedules"].map(value => `chatSpace.${value}`),
+  ...["schedules"].map(value => `space.${value}`),
   ...CONFIG_SYNC_KIND_VALUES.map(value => `settings.sync.kind.${value}`),
   ...['READ', 'COLLABORATE', 'ORGANIZE', 'MANAGE_AGENT', 'MANAGE_SCHEDULE', 'MANAGE_RESOURCE', 'SHARE', 'DELETE']
     .map(value => `ai.catalog.permission.${value}`),
@@ -250,7 +250,7 @@ describe('user-facing guidance', () => {
       for (const form of ['owner/repo', 'HTTPS', 'git@host:owner/repo', 'ssh://git@host/']) {
         expect(invalid).toContain(form)
       }
-      expect(translate('chatSpace.directoryFailed')).not.toMatch(/\d+\.\d+/)
+      expect(translate('space.directoryFailed')).not.toMatch(/\d+\.\d+/)
     }
   })
 })

@@ -104,7 +104,7 @@ public class TurnPreparation {
       return new Selection(purpose, actorId, target, spaceId, null, agent, null, null);
     }
     requireBoundEnvironment(agent, placement);
-    String title = spaces.title(spaceId).orElseThrow(() -> DomainException.notFound("chat-space"));
+    String title = spaces.title(spaceId).orElseThrow(() -> DomainException.notFound("space"));
     var environment = environments.getById(placement.environmentId());
     if (environment == null || environment.getDeletedAt() != null) {
       throw DomainException.conflict("TURN_PLACEMENT_CHANGED", "Session Environment changed");

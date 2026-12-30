@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.dto;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
-import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 import lombok.Data;
 import org.jspecify.annotations.Nullable;
@@ -17,8 +16,8 @@ import java.time.Instant;
   "name",
   "status",
   "currentActorId",
-  "chatSpaceId",
-  "chatSpaceName",
+  "spaceId",
+  "spaceName",
   "updatedAt"
 })
 public class HarnessActorThreadDTO {
@@ -30,10 +29,8 @@ public class HarnessActorThreadDTO {
 
   private @Nullable String currentActorId;
 
-  @JsonProperty("chatSpaceId")
   private String spaceId;
 
-  @JsonProperty("chatSpaceName")
   private String spaceName;
 
   private Instant updatedAt;

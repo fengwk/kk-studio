@@ -10,7 +10,7 @@ import org.springframework.web.bind.annotation.RestController;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.studio.BranchDeletion;
-import fun.fengwk.kkstudio.studio.ChatSpaceInput;
+import fun.fengwk.kkstudio.studio.SpaceInput;
 import fun.fengwk.kkstudio.studio.dto.BranchDeleteDTO;
 
 @RestController
@@ -21,15 +21,15 @@ public class BranchDeletionController {
     this.deletion = deletion;
   }
 
-  @DeleteMapping("/api/chat-spaces/{spaceId}/threads/{threadId}")
+  @DeleteMapping("/api/spaces/{spaceId}/threads/{threadId}")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void delete(
       StudioPrincipal actor,
       @PathVariable Long spaceId,
       @PathVariable Long threadId,
       @RequestBody BranchDeleteDTO request) {
-    ChatSpaceInput.requireId(spaceId);
-    ChatSpaceInput.requireId(threadId);
+    SpaceInput.requireId(spaceId);
+    SpaceInput.requireId(threadId);
     if (request.lastBranch() == null) {
       throw DomainException.validation(
           "lastBranch", "Confirm whether the session will also be deleted");

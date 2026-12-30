@@ -85,7 +85,7 @@ describe('ThreadWidgetStack', () => {
     const events = { requestFileGrant: vi.fn(), maintainFileGrant: vi.fn() } as unknown as ApplicationEventManager
     render(
       <TempAttachmentContext.Provider value={{
-        chatSpaceId: 'space-1',
+        spaceId: 'space-1',
         events,
         archive: vi.fn(),
         readArchive: async () => null,
@@ -153,7 +153,7 @@ describe('ThreadWidgetStack', () => {
 
     render(
       <TempAttachmentContext.Provider value={{
-        chatSpaceId: 'space-1',
+        spaceId: 'space-1',
         events,
         archive,
         readArchive: async () => null,

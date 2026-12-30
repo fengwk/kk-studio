@@ -58,10 +58,9 @@ import java.util.function.Consumer;
 class ApplicationEventHubTest {
 
   private static final Long THREAD = 1L;
-  private static final Long CHAT_SPACE = 2L;
+  private static final Long SPACE = 2L;
   private static final ResourceKey THREAD_KEY = new ResourceKey(ResourceKind.THREAD, THREAD);
-  private static final ResourceKey CHAT_SPACE_KEY =
-      new ResourceKey(ResourceKind.CHAT_SPACE, CHAT_SPACE);
+  private static final ResourceKey SPACE_KEY = new ResourceKey(ResourceKind.SPACE, SPACE);
   private static final ResourceKey THREAD_TREE_KEY =
       new ResourceKey(ResourceKind.THREAD_TREE, THREAD);
 
@@ -71,7 +70,7 @@ class ApplicationEventHubTest {
   private NotificationInvalidationSource threadSnapshotSource;
   private RealtimeEventSource realtimeSource;
   private RealtimeSubscriptionService realtimeSubscriptions;
-  private final ChatSpaceNotifications spaces = new ChatSpaceNotifications();
+  private final SpaceNotifications spaces = new SpaceNotifications();
   private NotificationInvalidationSource executionTreeChangeSource;
   private NotificationInvalidationSource interactionChangeSource;
   private NotificationInvalidationSource environmentChangeSource;
@@ -322,7 +321,7 @@ class ApplicationEventHubTest {
   }
 
   @Test
-  void multiplexesThreadAndChatSpaceSubscriptionsIndependently() {
+  void multiplexesThreadAndSpaceSubscriptionsIndependently() {
     AtomicReference<Consumer<RealtimeEvent>> threadConsumer = new AtomicReference<>();
     when(realtimeSource.subscribe(any(), any(), any()))
         .thenAnswer(
@@ -333,15 +332,15 @@ class ApplicationEventHubTest {
     List<Signal> threadSignals = new ArrayList<>();
     List<Signal> spaceSignals = new ArrayList<>();
     Subscription threadSub = hub.subscribe(THREAD_KEY, threadSignals::add, null);
-    Subscription spaceSub = hub.subscribe(CHAT_SPACE_KEY, spaceSignals::add, null);
+    Subscription spaceSub = hub.subscribe(SPACE_KEY, spaceSignals::add, null);
     threadSub.activate();
     spaceSub.activate();
 
     RealtimeEvent event = modelDelta("thread event");
     threadConsumer.get().accept(event);
-    spaces.onNotification(CHAT_SPACE.toString());
+    spaces.onNotification(SPACE.toString());
     assertEquals(List.of(new Signal.Realtime(event)), threadSignals);
-    assertEquals(List.of(new Signal.ChatSpaceChanged()), spaceSignals);
+    assertEquals(List.of(new Signal.SpaceChanged()), spaceSignals);
   }
 
   /** Transport sinks and unsubscribe may contend on the connection lock, not on the Hub lock. */
@@ -421,7 +420,7 @@ class ApplicationEventHubTest {
             () -> BUFFER_CAPACITY,
             mock(ThreadSnapshotPublisher.class, RETURNS_MOCKS),
             ignored -> {},
-            new ChatSpaceNotifications(),
+            new SpaceNotifications(),
             threadId -> realtimeSubscriptions.unregister(threadId, Runnable::run));
     List<Signal> signals = new ArrayList<>();
 
@@ -642,10 +641,10 @@ class ApplicationEventHubTest {
   }
 
   @Test
-  void chatSpaceNotificationsInvalidateSpaceAndListsWithoutExposingListIds() {
+  void spaceNotificationsInvalidateSpaceAndListsWithoutExposingListIds() {
     Long spaceId = nextId();
-    ChatSpaceNotifications notifications = new ChatSpaceNotifications();
-    ApplicationEventHub chatSpaceHub =
+    SpaceNotifications notifications = new SpaceNotifications();
+    ApplicationEventHub spaceHub =
         new ApplicationEventHub(
             harnessChanges,
             realtimeSource,
@@ -661,31 +660,29 @@ class ApplicationEventHubTest {
     List<Signal> listSignals = new ArrayList<>();
     List<Signal> treeSignals = new ArrayList<>();
     Subscription space =
-        chatSpaceHub.subscribe(
-            new ResourceKey(ResourceKind.CHAT_SPACE, spaceId), spaceSignals::add, null);
+        spaceHub.subscribe(new ResourceKey(ResourceKind.SPACE, spaceId), spaceSignals::add, null);
     Subscription list =
-        chatSpaceHub.subscribe(
-            new ResourceKey(ResourceKind.CHAT_SPACES, nextId()), listSignals::add, null);
+        spaceHub.subscribe(new ResourceKey(ResourceKind.SPACES, nextId()), listSignals::add, null);
     Subscription tree =
-        chatSpaceHub.subscribe(
-            new ResourceKey(ResourceKind.CHAT_SPACE_TREE, spaceId), treeSignals::add, null);
+        spaceHub.subscribe(
+            new ResourceKey(ResourceKind.SPACE_TREE, spaceId), treeSignals::add, null);
     space.activate();
     list.activate();
     tree.activate();
 
     notifications.onNotification(spaceId.toString());
-    assertEquals(List.of(new Signal.ChatSpaceChanged()), spaceSignals);
-    assertEquals(List.of(new Signal.ChatSpacesChanged()), listSignals);
-    assertEquals(List.of(new Signal.ChatSpaceTreeChanged()), treeSignals);
+    assertEquals(List.of(new Signal.SpaceChanged()), spaceSignals);
+    assertEquals(List.of(new Signal.SpacesChanged()), listSignals);
+    assertEquals(List.of(new Signal.SpaceTreeChanged()), treeSignals);
     notifications.onResync();
-    assertEquals(List.of(new Signal.ChatSpaceChanged(), new Signal.Resync()), spaceSignals);
-    assertEquals(List.of(new Signal.ChatSpacesChanged(), new Signal.Resync()), listSignals);
-    assertEquals(List.of(new Signal.ChatSpaceTreeChanged(), new Signal.Resync()), treeSignals);
+    assertEquals(List.of(new Signal.SpaceChanged(), new Signal.Resync()), spaceSignals);
+    assertEquals(List.of(new Signal.SpacesChanged(), new Signal.Resync()), listSignals);
+    assertEquals(List.of(new Signal.SpaceTreeChanged(), new Signal.Resync()), treeSignals);
 
     tree.close();
     space.close();
     list.close();
-    chatSpaceHub.close();
+    spaceHub.close();
   }
 
   @Test
@@ -761,7 +758,7 @@ class ApplicationEventHubTest {
   @Test
   void hubCloseReleasesEveryResourceUpstream() {
     Subscription first = hub.subscribe(THREAD_KEY, sink(), null);
-    hub.subscribe(CHAT_SPACE_KEY, sink(), null);
+    hub.subscribe(SPACE_KEY, sink(), null);
     hub.close();
     first.close(); // 关闭后释放是幂等的
   }
@@ -1055,7 +1052,7 @@ class ApplicationEventHubTest {
       Future<?> subscribe =
           executor.submit(
               () -> {
-                hub.subscribe(CHAT_SPACE_KEY, sink(), null);
+                hub.subscribe(SPACE_KEY, sink(), null);
                 return null;
               });
       ExecutionException error =

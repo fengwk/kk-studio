@@ -310,7 +310,7 @@ class HarnessThreadControllerMutationTest extends HarnessThreadControllerTestSup
     }
   }
 
-  /** Thread control writes require the active turn's current Chat Space authorization. */
+  /** Thread control writes require the active turn's current Space authorization. */
   @Test
   void yoloAndStopAreRejectedWhenTurnAuthorizationIsRevoked() throws Exception {
     Long child = id(7);

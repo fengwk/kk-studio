@@ -12,15 +12,15 @@ test('only matrix cases creating a local provider request the host mock allowlis
     },
   })
   assert.deepEqual(localCases, [
-    'ui.chat-space.composer.history_order_boundaries',
-    'ui.chat-space.composer.duplicate_entries',
-    'ui.chat-space.thread.snapshot_reload',
-    'ui.chat-space.composer.settings_controls_batch',
-    'ui.chat-space.composer.active_append_yolo',
-    'ui.chat-space.composer.multi_pane_settings_isolation',
-    'ui.chat-space.footer.readonly_facts',
-    'ui.chat-space.tool_card.streaming_layout_scroll',
-    'ui.chat-space.task_status.async_thread_approval',
+    'ui.space.composer.history_order_boundaries',
+    'ui.space.composer.duplicate_entries',
+    'ui.space.thread.snapshot_reload',
+    'ui.space.composer.settings_controls_batch',
+    'ui.space.composer.active_append_yolo',
+    'ui.space.composer.multi_pane_settings_isolation',
+    'ui.space.footer.readonly_facts',
+    'ui.space.tool_card.streaming_layout_scroll',
+    'ui.space.task_status.async_thread_approval',
   ])
 })
 

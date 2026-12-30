@@ -5,7 +5,7 @@ export const accountCatalog = {
   'cli.thread.delete': { 'en-US': 'Delete branch', 'zh-CN': '删除分支' },
   'cli.space.delete': { 'en-US': 'Delete space', 'zh-CN': '删除空间' },
   'cli.space.transfer': { 'en-US': 'Transfer space ownership', 'zh-CN': '转让空间所有权' },
-  'cli.group.remove': { 'en-US': 'Delete folder', 'zh-CN': '删除文件夹' },
+  'cli.folder.remove': { 'en-US': 'Delete folder', 'zh-CN': '删除文件夹' },
   'cli.schedule.remove': { 'en-US': 'Delete schedule', 'zh-CN': '删除定时任务' },
   'cli.user.environment.share': { 'en-US': 'Share environment', 'zh-CN': '共享环境' },
   'cli.user.agent.delete': { 'en-US': 'Delete agent', 'zh-CN': '删除智能体' },

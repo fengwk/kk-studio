@@ -12,10 +12,10 @@ import java.util.function.BooleanSupplier;
 
 /** Execution-scoped {@code thread.stop} operation. */
 @Component
-public class ExecutionThreadStopOperation extends ChatSpaceDelegationOperation {
+public class ExecutionThreadStopOperation extends SpaceDelegationOperation {
   private static final Set<String> REQUIRED = Set.of("--key", "--control");
 
-  ExecutionThreadStopOperation(ChatSpaceDelegationService delegations, ObjectMapper json) {
+  ExecutionThreadStopOperation(SpaceDelegationService delegations, ObjectMapper json) {
     super(delegations, json);
   }
 
@@ -31,7 +31,7 @@ public class ExecutionThreadStopOperation extends ChatSpaceDelegationOperation {
         DelegationFlags.parse(args.subList(1, args.size()), REQUIRED, Set.of());
     return delegations.threadStop(
         execution,
-        new ChatSpaceDelegationService.Stop(
+        new SpaceDelegationService.Stop(
             DelegationFlags.uuid(flags, "--key"), thread, DelegationFlags.id(flags, "--control")),
         authorized);
   }

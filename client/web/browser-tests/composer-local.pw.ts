@@ -2,10 +2,10 @@ import { TEST_DEPLOYMENT } from '@/test-support/deployment-fixture'
 import type { Route } from '@playwright/test'
 import type {
   AgentDTO,
-  ChatSpaceEnvironmentDTO,
-  ChatSpaceForksCreated,
-  ChatSpaceForksRequest,
-  ChatSpaceTreeDTO,
+  SpaceEnvironmentDTO,
+  SpaceForksCreated,
+  SpaceForksRequest,
+  SpaceTreeDTO,
   InteractionPageDTO,
   ModelDTO,
   StudioAccountDTO,
@@ -33,7 +33,7 @@ const account: StudioAccountDTO = { id: USER_ID, username: 'browser-test', role:
 const emptyInteractions: InteractionPageDTO = { items: [], nextCursor: null }
 const SOURCE_CWD = '/work/local-project'
 const TARGET_CWD = '/work/fork-destination'
-const sourceEnvironment: ChatSpaceEnvironmentDTO = {
+const sourceEnvironment: SpaceEnvironmentDTO = {
   id: SOURCE_ENVIRONMENT_ID,
   name: 'Local source environment',
   ownerId: USER_ID,
@@ -41,7 +41,7 @@ const sourceEnvironment: ChatSpaceEnvironmentDTO = {
   statusExpiresAt: null,
   capabilities: [],
 }
-const targetEnvironment: ChatSpaceEnvironmentDTO = {
+const targetEnvironment: SpaceEnvironmentDTO = {
   id: LOCAL_COMPOSER_TARGET_ENVIRONMENT_ID,
   name: 'Target environment',
   ownerId: USER_ID,
@@ -70,13 +70,13 @@ const localAgent: AgentDTO = {
   createdAt: 1767225600000,
   updatedAt: 1767225600000,
 }
-const directory: ChatSpaceTreeDTO = {
-  groups: [],
+const directory: SpaceTreeDTO = {
+  folders: [],
   sessions: [{
       workspaceMode: 'EXISTING',
     id: LOCAL_COMPOSER_SESSION_ID,
     threads: [{ id: THREAD_ID, title: 'Main', cwd: SOURCE_CWD, headEntryId: '275', canCompare: false }],
-    groupId: null,
+    folderId: null,
     position: 0,
     title: 'Local composer example',
     environmentId: SOURCE_ENVIRONMENT_ID,
@@ -93,13 +93,13 @@ function isThreadResource(resource: unknown): resource is { kind: 'thread'; id: 
 
 test('renders the active Local turn and forks a completed turn to an online environment in the current space', async ({ page }, testInfo) => {
   const unhandledRequests: string[] = []
-  const forkRequests: Array<{ spaceId: string; body: ChatSpaceForksRequest }> = []
+  const forkRequests: Array<{ spaceId: string; body: SpaceForksRequest }> = []
   let sentRealtimeDelta = false
 
   await routeApplicationEvents(page, (frame, send) => {
     if (frame.type !== 'subscribe' || frame.resource == null) return
     const resource = frame.resource as { kind?: string; id?: string }
-    if (resource.kind === 'chat-space-tree' && resource.id === SOURCE_SPACE_ID) {
+    if (resource.kind === 'space-tree' && resource.id === SOURCE_SPACE_ID) {
       const { subscriptionId } = frame
       if (typeof subscriptionId !== 'string') return
       send({ type: 'subscribed', resource, subscriptionId })
@@ -143,7 +143,7 @@ test('renders the active Local turn and forks a completed turn to an online envi
       await route.fulfill({ json: account })
       return
     }
-    if (method === 'GET' && pathname === '/api/chat-spaces') {
+    if (method === 'GET' && pathname === '/api/spaces') {
       await route.fulfill({ json: [LOCAL_COMPOSER_SPACE] })
       return
     }
@@ -163,7 +163,7 @@ test('renders the active Local turn and forks a completed turn to an online envi
       await route.fulfill({ json: [] satisfies ModelDTO[] })
       return
     }
-    if (method === 'GET' && pathname === `/api/chat-spaces/${SOURCE_SPACE_ID}/tree`) {
+    if (method === 'GET' && pathname === `/api/spaces/${SOURCE_SPACE_ID}/tree`) {
       await route.fulfill({ json: directory })
       return
     }
@@ -191,15 +191,15 @@ test('renders the active Local turn and forks a completed turn to an online envi
       await route.fulfill({ json: { mode: 'EXISTING', cwd: SOURCE_CWD, commit: null, unavailableReason: null, rebuildable: false } })
       return
     }
-    if (method === 'POST' && pathname === `/api/chat-spaces/${SOURCE_SPACE_ID}/environments/${targetEnvironment.id}/directories`) {
+    if (method === 'POST' && pathname === `/api/spaces/${SOURCE_SPACE_ID}/environments/${targetEnvironment.id}/directories`) {
       await route.fulfill({ json: { path: TARGET_CWD, parent: '/work', roots: ['/'], directories: [], hasMore: false } })
       return
     }
-    const forkMatch = pathname.match(/^\/api\/chat-spaces\/([^/]+)\/forks$/)
+    const forkMatch = pathname.match(/^\/api\/spaces\/([^/]+)\/forks$/)
     if (method === 'POST' && forkMatch) {
-      const body = request.postDataJSON() as ChatSpaceForksRequest
+      const body = request.postDataJSON() as SpaceForksRequest
       forkRequests.push({ spaceId: forkMatch[1] ?? '', body })
-      const response: ChatSpaceForksCreated = {
+      const response: SpaceForksCreated = {
         sessionId: '278',
         threadId: '279',
       }

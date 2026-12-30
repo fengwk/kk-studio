@@ -9,7 +9,7 @@ import fun.fengwk.kkstudio.platform.harness.notification.HarnessChangeNotificati
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeEventSource;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeSubscriptionService;
 import fun.fengwk.kkstudio.platform.notification.NotificationInvalidationSource;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceTreeDTO;
+import fun.fengwk.kkstudio.studio.dto.SpaceTreeDTO;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKey;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.Signal;
 
@@ -24,10 +24,9 @@ import java.util.function.IntSupplier;
 /**
  * 传输无关的事件通道 Hub：按资源维护本地订阅与上游生命周期，供 WebSocket 等传输层使用。
  *
- * <p>每个资源只有一组共享上游：Thread 使用快照失效订阅 + realtime source，Chat Space 使用按空间失效源，Chat Spaces
- * 使用按用户隔离的失效源，Interactions 和 Environments 使用全局失效源，Tree 使用按执行根的失效
- * source。首个本地订阅建立上游，最后一个释放时关闭；重复订阅幂等由传输层保证。 WebSocket 层在注册 hint 后读取权威投影，只有 thread-tree
- * 返回投影游标；ChatSpace 目录使用订阅身份。全局与普通提示型资源的 ACK cursor 固定为 0。
+ * <p>每个资源只有一组共享上游：Thread 使用快照失效订阅 + realtime source，Space 使用按空间失效源，Spaces 使用按用户隔离的失效源，Interactions
+ * 和 Environments 使用全局失效源，Tree 使用按执行根的失效 source。首个本地订阅建立上游，最后一个释放时关闭；重复订阅幂等由传输层保证。 WebSocket 层在注册
+ * hint 后读取权威投影，只有 thread-tree 返回投影游标；Space 目录使用订阅身份。全局与普通提示型资源的 ACK cursor 固定为 0。
  *
  * <p>同一资源的状态（上游句柄、订阅者集合、early 缓冲）由 {@link ApplicationEventResourceState} 的监视器串行化；map
  * 只做「生命周期围栏内创建/获取」与「状态锁内的 identity 条件删除」。{@link #lifecycleFence} 只把「{@link #closed} 边界」与「向 map
@@ -45,9 +44,9 @@ final class ApplicationEventHub implements AutoCloseable {
   enum ResourceKind {
     THREAD,
     THREAD_TREE,
-    CHAT_SPACE,
-    CHAT_SPACE_TREE,
-    CHAT_SPACES,
+    SPACE,
+    SPACE_TREE,
+    SPACES,
     WORKBENCH_TABS,
     ACTOR_THREADS,
     INTERACTIONS,
@@ -66,10 +65,7 @@ final class ApplicationEventHub implements AutoCloseable {
       if (requiresId(kind) && id == null) {
         throw new NullPointerException("id");
       }
-      if (!requiresId(kind)
-          && kind != ResourceKind.CHAT_SPACES
-          && !kind.personalHint()
-          && id != null) {
+      if (!requiresId(kind) && kind != ResourceKind.SPACES && !kind.personalHint() && id != null) {
         throw new IllegalArgumentException("global resource must not have an id");
       }
     }
@@ -77,8 +73,8 @@ final class ApplicationEventHub implements AutoCloseable {
     private static boolean requiresId(ResourceKind kind) {
       return kind == ResourceKind.THREAD
           || kind == ResourceKind.THREAD_TREE
-          || kind == ResourceKind.CHAT_SPACE
-          || kind == ResourceKind.CHAT_SPACE_TREE;
+          || kind == ResourceKind.SPACE
+          || kind == ResourceKind.SPACE_TREE;
     }
   }
 
@@ -95,11 +91,11 @@ final class ApplicationEventHub implements AutoCloseable {
           Signal.ActorThreadsChanged,
           Signal.InteractionsChanged,
           Signal.EnvironmentChanged,
-          Signal.ChatSpaceChanged,
-          Signal.ChatSpaceTreeSnapshot,
-          Signal.ChatSpaceTreeDelta,
-          Signal.ChatSpaceTreeChanged,
-          Signal.ChatSpacesChanged,
+          Signal.SpaceChanged,
+          Signal.SpaceTreeSnapshot,
+          Signal.SpaceTreeDelta,
+          Signal.SpaceTreeChanged,
+          Signal.SpacesChanged,
           Signal.PersonalChanged,
           Signal.Resync {
     record ThreadSnapshot(HarnessThreadSnapshotDTO snapshot) implements Signal {}
@@ -142,17 +138,17 @@ final class ApplicationEventHub implements AutoCloseable {
     /** Environment 连接状态需要回读（全局资源）。 */
     record EnvironmentChanged() implements Signal {}
 
-    record ChatSpaceChanged() implements Signal {}
+    record SpaceChanged() implements Signal {}
 
-    record ChatSpaceTreeSnapshot(ChatSpaceTreeDTO snapshot) implements Signal {}
+    record SpaceTreeSnapshot(SpaceTreeDTO snapshot) implements Signal {}
 
-    record ChatSpaceTreeDelta(ChatSpaceTreeEventPublisher.Delta delta) implements Signal {}
+    record SpaceTreeDelta(SpaceTreeEventPublisher.Delta delta) implements Signal {}
 
-    record ChatSpaceTreeChanged() implements Signal {}
+    record SpaceTreeChanged() implements Signal {}
 
     record PersonalChanged(ResourceKind kind) implements Signal {}
 
-    record ChatSpacesChanged() implements Signal {}
+    record SpacesChanged() implements Signal {}
 
     record Resync() implements Signal {}
   }
@@ -188,7 +184,7 @@ final class ApplicationEventHub implements AutoCloseable {
   private final IntSupplier maxBufferedSignals;
   private final ThreadSnapshotPublisher threadSnapshotPublisher;
   private final Consumer<Long> threadValidator;
-  private final ChatSpaceNotifications chatSpaceNotifications;
+  private final SpaceNotifications spaceNotifications;
   private final Map<ResourceKey, ApplicationEventResourceState> resources =
       new ConcurrentHashMap<>();
 
@@ -214,10 +210,10 @@ final class ApplicationEventHub implements AutoCloseable {
       IntSupplier maxBufferedSignals,
       ThreadSnapshotPublisher threadSnapshotPublisher,
       Consumer<Long> threadValidator,
-      ChatSpaceNotifications chatSpaceNotifications,
+      SpaceNotifications spaceNotifications,
       Consumer<Long> releaseRealtimeLease) {
     this.releaseRealtimeLease = Objects.requireNonNull(releaseRealtimeLease);
-    this.chatSpaceNotifications = Objects.requireNonNull(chatSpaceNotifications);
+    this.spaceNotifications = Objects.requireNonNull(spaceNotifications);
     this.harnessChanges = Objects.requireNonNull(harnessChanges, "harnessChanges");
     this.realtimeSource = Objects.requireNonNull(realtimeSource, "realtimeSource");
     this.realtimeSubscriptions =
@@ -427,21 +423,20 @@ final class ApplicationEventHub implements AutoCloseable {
                 .executionTree()
                 .subscribe(state.key.id(), event -> onExecutionTreeChange(state, event));
       }
-      case CHAT_SPACE -> state.invalidationRelease =
-          chatSpaceNotifications.subscribeSpace(
-              state.key.id(), event -> fanout(state, chatSpaceSignal(event, false)));
-      case CHAT_SPACE_TREE -> state.invalidationRelease =
-          chatSpaceNotifications.subscribeSpace(
-              state.key.id(), event -> fanout(state, chatSpaceTreeSignal(event)));
+      case SPACE -> state.invalidationRelease =
+          spaceNotifications.subscribeSpace(
+              state.key.id(), event -> fanout(state, spaceSignal(event, false)));
+      case SPACE_TREE -> state.invalidationRelease =
+          spaceNotifications.subscribeSpace(
+              state.key.id(), event -> fanout(state, spaceTreeSignal(event)));
       case WORKBENCH_TABS, ASSETS, SCHEDULES -> state.invalidationRelease =
-          chatSpaceNotifications
+          spaceNotifications
               .personal(state.key.kind())
               .subscribe(
                   Objects.requireNonNull(state.key.id()),
                   ignored -> fanout(state, new Signal.PersonalChanged(state.key.kind())));
-      case CHAT_SPACES -> state.invalidationRelease =
-          chatSpaceNotifications.subscribeLists(
-              event -> fanout(state, chatSpaceSignal(event, true)));
+      case SPACES -> state.invalidationRelease =
+          spaceNotifications.subscribeLists(event -> fanout(state, spaceSignal(event, true)));
       case ACTOR_THREADS -> {
         state.invalidationRelease =
             harnessChanges
@@ -490,18 +485,18 @@ final class ApplicationEventHub implements AutoCloseable {
     }
   }
 
-  private static Signal chatSpaceTreeSignal(NotificationInvalidationSource.Event event) {
+  private static Signal spaceTreeSignal(NotificationInvalidationSource.Event event) {
     if (event instanceof NotificationInvalidationSource.Event.Resync) {
       return new Signal.Resync();
     }
-    return new Signal.ChatSpaceTreeChanged();
+    return new Signal.SpaceTreeChanged();
   }
 
-  private static Signal chatSpaceSignal(NotificationInvalidationSource.Event event, boolean list) {
+  private static Signal spaceSignal(NotificationInvalidationSource.Event event, boolean list) {
     if (event instanceof NotificationInvalidationSource.Event.Resync) {
       return new Signal.Resync();
     }
-    return list ? new Signal.ChatSpacesChanged() : new Signal.ChatSpaceChanged();
+    return list ? new Signal.SpacesChanged() : new Signal.SpaceChanged();
   }
 
   /** 执行树按资源自带根 id 定点失效，事件本身不携带额外坐标。 */

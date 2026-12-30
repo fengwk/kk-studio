@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { getLocale, setLocale } from '@/shared/i18n'
 import type { MuxStream } from '@/platform/mux'
-import { testChatSpaceEnvironment } from '@/test-support/environment-test-fixtures'
+import { testSpaceEnvironment } from '@/test-support/environment-test-fixtures'
 import { fromBinary } from '@bufbuild/protobuf'
 import { EndToEndOpenSchema } from '@/shared/api/generated/control_pb'
 import { IdeDataOpenSchema } from '@/shared/api/generated/ide_pb'
@@ -70,7 +70,7 @@ function mockWorkspace(
   overrides: Partial<ReturnType<typeof useIdeWorkspace>> = {},
 ) {
   const value: ReturnType<typeof useIdeWorkspace> = {
-    environments: [testChatSpaceEnvironment({ id: ENV_ID, name: 'dev-box', ownerId: '101' })],
+    environments: [testSpaceEnvironment({ id: ENV_ID, name: 'dev-box', ownerId: '101' })],
     sessionStatus: 'ready',
     connectionState: { status: 'ready', reason: null },
     storageUnavailable: false,
@@ -311,7 +311,7 @@ describe('VsCodePaneRenderer', () => {
   it('shows the owner upgrade banner and does not open a claim when IDE capability is disabled', async () => {
     const originalLocale = getLocale()
     const ide = mockWorkspace({}, {
-      environments: [testChatSpaceEnvironment({ id: ENV_ID, name: 'dev-box', ownerId: '101', capabilities: [{ name: 'ide', enabled: false }] })],
+      environments: [testSpaceEnvironment({ id: ENV_ID, name: 'dev-box', ownerId: '101', capabilities: [{ name: 'ide', enabled: false }] })],
     })
     const props = {
       target: { kind: 'vscode' as const, environmentId: ENV_ID, viewId: VIEW_A },
@@ -345,7 +345,7 @@ describe('VsCodePaneRenderer', () => {
   it('asks a shared Environment owner to upgrade without an action and does not open a claim', async () => {
     const originalLocale = getLocale()
     const ide = mockWorkspace({}, {
-      environments: [testChatSpaceEnvironment({ id: ENV_ID, name: 'shared-box', ownerId: 'u-owner', capabilities: [{ name: 'ide', enabled: false }] })],
+      environments: [testSpaceEnvironment({ id: ENV_ID, name: 'shared-box', ownerId: 'u-owner', capabilities: [{ name: 'ide', enabled: false }] })],
     })
     const props = {
       target: { kind: 'vscode' as const, environmentId: ENV_ID, viewId: VIEW_A },

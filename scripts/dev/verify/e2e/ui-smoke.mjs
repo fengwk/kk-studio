@@ -6,7 +6,7 @@
  * - 工作区：配置离线 mock Provider，以显式 Agent/Environment 创建空 Session 并在浏览器发送首条消息
  * - 目录与窗格：校验显式创建的 Session 可在目录打开、首次发送后标题保留
  * - 设置往返与环境页：打开设置路由返回工作区，并校验 Environments 管理动作契约
- * - Composer 矩阵：runComposerMatrix 覆盖的输入与交互契约（含 ChatSpace 契约矩阵）
+ * - Composer 矩阵：runComposerMatrix 覆盖的输入与交互契约（含 Space 契约矩阵）
  * - 截图/结果写入 --report-dir（通常是 reports/e2e/<runId>）
  *
  *   node scripts/dev/verify/e2e/ui-smoke.mjs --base-url http://127.0.0.1:5173 --report-dir reports/e2e/<run>
@@ -27,15 +27,15 @@ import { createDurationTimer } from './lib/time.mjs'
 import { redactSecrets, writeReportArtifact } from './lib/redact.mjs'
 import { DEFAULT_DAEMON_ENV_NAME, baseModelConfig, encodePathTail } from './lib/fixtures.mjs'
 import {
-  deleteChatSpace,
-  createChatSpace,
-  createChatSpaceSession,
-  deleteChatSpaceSession,
-  getChatSpaceTree,
+  deleteSpace,
+  createSpace,
+  createSpaceSession,
+  deleteSpaceSession,
+  getSpaceTree,
   waitForQuiescentThread,
 } from './lib/harness.mjs'
 import { cid, httpJson, HttpError, loginStudio } from './lib/http.mjs'
-import { openSessionThread, resolveSessionPlacement, UI_LABELS } from './ui/chat-space-helpers.mjs'
+import { openSessionThread, resolveSessionPlacement, UI_LABELS } from './ui/space-helpers.mjs'
 import { waitForFooterEnvironment, waitForSettledAssistantText } from './ui/assertions.mjs'
 import { runComposerMatrix } from './ui/composer-matrix.mjs'
 import { assertEntityId } from './ui/wire-ids.mjs'
@@ -304,7 +304,7 @@ class MockCompletionsServer {
 }
 
 async function getSpaceTree(apiCtx, spaceId) {
-  return getChatSpaceTree(apiCtx, spaceId)
+  return getSpaceTree(apiCtx, spaceId)
 }
 
 /** Run cleanup steps after a UI case: report every failure without replacing a body failure. */
@@ -455,10 +455,10 @@ async function runBrowserCases({ browser, args, apiCtx, realModel, reportDir, ar
     await signInViaForm()
   }
 
-  async function landInChatSpace(spaceId) {
+  async function landInSpace(spaceId) {
     assertEntityId(spaceId, 'spaceId')
     await goto(`/spaces/${encodeURIComponent(spaceId)}`)
-    await page.locator('.chat-space-shell').waitFor({ state: 'visible', timeout: 20_000 })
+    await page.locator('.space-shell').waitFor({ state: 'visible', timeout: 20_000 })
     await page.waitForURL(new RegExp(`/spaces/${spaceId}$`), { timeout: 20_000 })
     return { spaceId }
   }
@@ -546,7 +546,7 @@ async function runBrowserCases({ browser, args, apiCtx, realModel, reportDir, ar
 
   const stamp = `${Date.now().toString(36)}-${cid().slice(0, 6)}`
 
-  if (!args.real) await run('ui.chat-space.g2a_shared_send', 'G2a: shared assets, Builtin send, membership revocation', async (caseArt) => {
+  if (!args.real) await run('ui.space.g2a_shared_send', 'G2a: shared assets, Builtin send, membership revocation', async (caseArt) => {
     const member = { username: `e2e-g2a-${stamp}`, password: cid() }
     const created = await apiCtx.call('POST', '/api/users', { ...member, role: 'USER' })
     assert(created.status === 200 && created.json?.id, `G2a member creation failed: HTTP ${created.status}`)
@@ -565,14 +565,14 @@ async function runBrowserCases({ browser, args, apiCtx, realModel, reportDir, ar
   }, { hostMock: true })
 
   await run(
-    'ui.chat-space.smoke',
+    'ui.space.smoke',
     '登录并进入工作区：打开已指定宿主的空会话、通过 Composer 首次发送、目录与窗格标题同步、设置往返',
     async (caseArt) => {
       const tempProviderName = `e2e-ui-provider-${stamp}`
       const tempModelName = `e2e-ui-model-${stamp}`
       const tempAgentName = `e2e-ui-agent-${stamp}`
-      const promptText = `e2e-chat-space-smoke-${stamp}`
-      const mockReply = `E2E_CHAT_SPACE_UI_OK_${stamp}`
+      const promptText = `e2e-space-smoke-${stamp}`
+      const mockReply = `E2E_SPACE_UI_OK_${stamp}`
       const mock = new MockCompletionsServer(mockReply)
       let spaceId = null
       let createdSessionId = null
@@ -581,7 +581,7 @@ async function runBrowserCases({ browser, args, apiCtx, realModel, reportDir, ar
       await runWithCleanup(async () => {
         const providerCreateRes = await apiJson(args.backendUrl, 'POST', '/api/platform/providers', {
           name: tempProviderName,
-          description: 'Local offline mock provider for ChatSpace UI smoke.',
+          description: 'Local offline mock provider for Space UI smoke.',
           providerType: 'openai',
           baseUrl: mock.baseUrl('/v1'),
           credential: { operation: 'SET', value: `e2e-ui-mock-${stamp}` },
@@ -598,7 +598,7 @@ async function runBrowserCases({ browser, args, apiCtx, realModel, reportDir, ar
           providerName: tempProviderName,
           name: tempModelName,
           modelId: `wire-ui-${stamp}`,
-          description: 'Local offline mock model for ChatSpace UI smoke.',
+          description: 'Local offline mock model for Space UI smoke.',
           config: baseModelConfig({
             limit: { context: 4096, output: 256 },
             abilities: { tools: false, reasoning: false, inputModalities: ['TEXT'] },
@@ -634,11 +634,11 @@ async function runBrowserCases({ browser, args, apiCtx, realModel, reportDir, ar
 
         // 2. Create an explicitly placed empty Session, then exercise its first turn in the browser.
         const placement = await resolveSessionPlacement(apiCtx)
-        const space = await createChatSpace(apiCtx, { title: `E2E Smoke ${stamp}` })
+        const space = await createSpace(apiCtx, { title: `E2E Smoke ${stamp}` })
         spaceId = space.id
         const agent = agentCreateRes.json
         const sessionTitle = `E2E Smoke Session ${stamp}`
-        const emptySession = await createChatSpaceSession(apiCtx, spaceId, {
+        const emptySession = await createSpaceSession(apiCtx, spaceId, {
           idempotencyKey: cid(),
           title: sessionTitle,
           environmentId: placement.environmentId,
@@ -647,7 +647,7 @@ async function runBrowserCases({ browser, args, apiCtx, realModel, reportDir, ar
           contents: null,
         })
         createdSessionId = emptySession.sessionId
-        await landInChatSpace(spaceId)
+        await landInSpace(spaceId)
         const activePane = page.locator('[data-pane-active]').first()
         const paneTitle = activePane.locator('[data-pane-header] .ws-pane-title')
         await paneTitle.waitFor({ state: 'visible', timeout: 15_000 })
@@ -656,7 +656,7 @@ async function runBrowserCases({ browser, args, apiCtx, realModel, reportDir, ar
           UI_LABELS.emptyPaneTitle.test(initialPaneTitle),
           `expected the initial empty-pane title, got: ${initialPaneTitle}`,
         )
-        await shot(caseArt, 'chat-space-landed')
+        await shot(caseArt, 'space-landed')
 
         // 3. Select the explicit Session placement and send its first message in the UI.
         const directory = page.getByRole('tree', { name: /^(?:Directory|目录)$/ })
@@ -694,7 +694,7 @@ async function runBrowserCases({ browser, args, apiCtx, realModel, reportDir, ar
         const tree = await getSpaceTree(apiCtx, spaceId)
         const createdSession = findSessionInTree(tree.sessions, sessionTitle)
         assert(createdSession?.id === emptySession.sessionId,
-          `created session not found in ChatSpace directory: ${JSON.stringify(tree)}`)
+          `created session not found in Space directory: ${JSON.stringify(tree)}`)
         assert(
           createdSession.environmentId === placement.environmentId
             && createdSession.workspaceMode === 'EXISTING'
@@ -712,7 +712,7 @@ async function runBrowserCases({ browser, args, apiCtx, realModel, reportDir, ar
           UI_LABELS.threadPaneTitle.test(updatedPaneTitle),
           `Thread pane title changed unexpectedly after the first turn: ${updatedPaneTitle}`,
         )
-        await shot(caseArt, 'chat-space-session-created')
+        await shot(caseArt, 'space-session-created')
 
         // 5. 打开设置路由并返回工作区
         await page.getByRole('button', { name: /^(?:Settings|设置)$/ }).click()
@@ -722,14 +722,14 @@ async function runBrowserCases({ browser, args, apiCtx, realModel, reportDir, ar
 
         await page.getByRole('button', { name: /^(?:Back|返回)$/ }).click()
         await page.waitForURL(new RegExp(`/spaces/${spaceId}$`), { timeout: 15_000 })
-        await page.locator('.chat-space-shell').waitFor({ state: 'visible', timeout: 15_000 })
+        await page.locator('.space-shell').waitFor({ state: 'visible', timeout: 15_000 })
         await page.locator(`[data-tree-row="${emptySession.sessionId}"]`).waitFor({ state: 'visible', timeout: 15_000 })
-        await shot(caseArt, 'chat-space-returned')
+        await shot(caseArt, 'space-returned')
 
         expectNoFatal(pageErrors, consoleErrors)
       }, [
-        () => (spaceId && createdSessionId ? deleteChatSpaceSession(apiCtx, spaceId, createdSessionId) : undefined),
-        () => (spaceId ? deleteChatSpace(apiCtx, spaceId) : undefined),
+        () => (spaceId && createdSessionId ? deleteSpaceSession(apiCtx, spaceId, createdSessionId) : undefined),
+        () => (spaceId ? deleteSpace(apiCtx, spaceId) : undefined),
         () => apiDeleteByName(args.backendUrl, 'agents', tempAgentName),
         () => apiDeleteByName(args.backendUrl, 'models', tempModelName),
         () => apiDeleteByName(args.backendUrl, 'providers', tempProviderName),
@@ -790,7 +790,7 @@ async function runBrowserCases({ browser, args, apiCtx, realModel, reportDir, ar
   })
 
   if (args.real) {
-    await run('ui.chat-space.first_send_real', 'ChatSpace 默认新会话窗格首发真实消息并收敛回复', async (caseArt) => {
+    await run('ui.space.first_send_real', 'Space 默认新会话窗格首发真实消息并收敛回复', async (caseArt) => {
       const realAgentName = `e2e-ui-real-agent-${stamp}`
       const promptText = `e2e-real-smoke-${stamp} Reply with OK only and do not call tools.`
       const agentCreateRes = await apiJson(args.backendUrl, 'POST', '/api/platform/agents', {
@@ -810,11 +810,11 @@ async function runBrowserCases({ browser, args, apiCtx, realModel, reportDir, ar
         await goto('/')
         await signInViaForm()
         const placement = await resolveSessionPlacement(apiCtx)
-        const space = await createChatSpace(apiCtx, { title: `E2E Real ${stamp}` })
+        const space = await createSpace(apiCtx, { title: `E2E Real ${stamp}` })
         spaceId = space.id
         const agent = agentCreateRes.json
         const sessionTitle = `E2E Real Session ${stamp}`
-        const emptySession = await createChatSpaceSession(apiCtx, spaceId, {
+        const emptySession = await createSpaceSession(apiCtx, spaceId, {
           idempotencyKey: cid(),
           title: sessionTitle,
           environmentId: placement.environmentId,
@@ -823,7 +823,7 @@ async function runBrowserCases({ browser, args, apiCtx, realModel, reportDir, ar
           contents: null,
         })
         createdSessionId = emptySession.sessionId
-        await landInChatSpace(spaceId)
+        await landInSpace(spaceId)
         await openSessionThread(page, emptySession.sessionId, emptySession.threadId)
 
         const composer = page.getByRole('textbox', { name: UI_LABELS.composerInput })
@@ -841,11 +841,11 @@ async function runBrowserCases({ browser, args, apiCtx, realModel, reportDir, ar
         const tree = await getSpaceTree(apiCtx, spaceId)
         const createdSession = findSessionInTree(tree.sessions, sessionTitle)
         assert(createdSession?.id === emptySession.sessionId,
-          `created Session missing from ChatSpace directory: ${JSON.stringify(tree)}`)
+          `created Session missing from Space directory: ${JSON.stringify(tree)}`)
         expectNoFatal(pageErrors, consoleErrors)
       }, [
-        () => (spaceId && createdSessionId ? deleteChatSpaceSession(apiCtx, spaceId, createdSessionId) : undefined),
-        () => (spaceId ? deleteChatSpace(apiCtx, spaceId) : undefined),
+        () => (spaceId && createdSessionId ? deleteSpaceSession(apiCtx, spaceId, createdSessionId) : undefined),
+        () => (spaceId ? deleteSpace(apiCtx, spaceId) : undefined),
         () => apiDeleteByName(args.backendUrl, 'agents', realAgentName),
       ], args.resultsOnly)
     })

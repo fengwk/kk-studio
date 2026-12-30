@@ -111,7 +111,7 @@ export function SettingsRoute({ reloadPage = () => window.location.reload() }: {
 
   return <main className="settings-route">
     <nav className="settings-route-nav" aria-label={category}>
-      <div className="settings-nav-title">{back}<strong>{t('chatSpace.settings')}</strong></div>
+      <div className="settings-nav-title">{back}<strong>{t('space.settings')}</strong></div>
       {groups.map((group) => <div key={group.title}>
         <h2>{group.title}</h2>
         {group.options.map(({ value, label }) => {

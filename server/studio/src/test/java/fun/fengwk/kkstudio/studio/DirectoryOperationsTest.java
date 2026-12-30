@@ -31,28 +31,28 @@ import java.util.List;
 import java.util.Optional;
 
 class DirectoryOperationsTest {
-  private final ChatSpaceDirectory directory = mock(ChatSpaceDirectory.class);
-  private final ChatSpaceSessions sessions = mock(ChatSpaceSessions.class);
+  private final SpaceDirectory directory = mock(SpaceDirectory.class);
+  private final SpaceSessions sessions = mock(SpaceSessions.class);
   private final PlatformTransactionManager manager = mock(PlatformTransactionManager.class);
   private final SimpleTransactionStatus status = new SimpleTransactionStatus();
   private final ExecutionLookup lookup = mock(ExecutionLookup.class);
   private final ObjectMapper json = new ObjectMapper();
-  private final Long executionId = ChatSpaceTestIds.nextId();
-  private final Long sessionId = ChatSpaceTestIds.nextId();
-  private final Long group = ChatSpaceTestIds.nextId();
+  private final Long executionId = SpaceTestIds.nextId();
+  private final Long sessionId = SpaceTestIds.nextId();
+  private final Long folder = SpaceTestIds.nextId();
   private final Execution execution =
       new Execution(
-          ChatSpaceTestIds.nextId(),
-          ChatSpaceTestIds.nextId(),
+          SpaceTestIds.nextId(),
+          SpaceTestIds.nextId(),
           sessionId,
           sessionId,
-          ChatSpaceTestIds.nextId(),
-          ChatSpaceTestIds.nextId(),
-          ChatSpaceTestIds.nextId(),
+          SpaceTestIds.nextId(),
+          SpaceTestIds.nextId(),
+          SpaceTestIds.nextId(),
           "/work",
-          ChatSpaceTestIds.nextId());
+          SpaceTestIds.nextId());
   private final ExecutionTransactions transactions =
-      new ExecutionTransactions(manager, directory, sessions, mock(ChatSpaceSchedules.class));
+      new ExecutionTransactions(manager, directory, sessions, mock(Schedules.class));
   private static final String TOKEN = "030ffd47-e844-4be3-88d5-112287a53c40";
   private final CliConfirmations confirmations = mock(CliConfirmations.class);
   private final DirectoryOperations operations =
@@ -64,9 +64,9 @@ class DirectoryOperationsTest {
           List.of(
               new ExecutionThreadRenameOperation(transactions, json),
               operations.sessionMove(),
-              operations.groupMove(),
-              operations.groupCreate(),
-              operations.groupRemove()));
+              operations.folderMove(),
+              operations.folderCreate(),
+              operations.folderRemove()));
   private final EnvironmentId source = EnvironmentId.of(execution.environment());
 
   private ExecutionResult dispatch(String name, List<String> args) {
@@ -91,20 +91,20 @@ class DirectoryOperationsTest {
 
   @Test
   void renameBranchUsesActorAndSpaceFromExecutionAndRequiresOriginal() {
-    Long id = ChatSpaceTestIds.nextId();
+    Long id = SpaceTestIds.nextId();
     dispatch("thread.rename", List.of(id.toString(), "--name", "new"));
     verifyNoInteractions(sessions);
     var result =
         dispatch("thread.rename", List.of(id.toString(), "--name", "new", "--expect-name", "old"));
     verify(sessions)
         .renameBranch(
-            execution.actor(), execution.space(), new ChatSpaceDirectory.Rename(id, "new", "old"));
+            execution.actor(), execution.space(), new SpaceDirectory.Rename(id, "new", "old"));
     assertEquals("{\"threadId\":\"" + id + "\"}", result.getResultJson());
   }
 
   @Test
   void moveUsesExecutionIdentityAndExactDecimalIds() {
-    Long anchor = ChatSpaceTestIds.nextId();
+    Long anchor = SpaceTestIds.nextId();
     var result =
         dispatch(
             "session.move",
@@ -115,45 +115,45 @@ class DirectoryOperationsTest {
                 "--expect-parent",
                 "root",
                 "--to",
-                group.toString()));
+                folder.toString()));
     verify(directory)
         .moveSession(
             execution.actor(),
             execution.space(),
-            new ChatSpaceDirectory.Move(sessionId, group, null, null, anchor));
+            new SpaceDirectory.Move(sessionId, folder, null, null, anchor));
     assertEquals("{\"sessionId\":\"" + sessionId + "\"}", result.getResultJson());
   }
 
   @Test
-  void invalidAndForgedConfirmationCannotRemoveGroup() {
+  void invalidAndForgedConfirmationCannotRemoveFolder() {
     assertEquals(
         ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
-        dispatch("group.remove", List.of(group.toString(), "--confirmation", "invalid"))
+        dispatch("folder.remove", List.of(folder.toString(), "--confirmation", "invalid"))
             .getErrorCode());
     verifyNoInteractions(directory, confirmations);
-    when(directory.lockGroupDeletion(execution.actor(), execution.space(), group))
+    when(directory.lockFolderDeletion(execution.actor(), execution.space(), folder))
         .thenReturn("folder");
     var action =
         new CliConfirmations.Action(
-            execution.actor(), executionId, "group.remove", group, "folder", null, null, null);
+            execution.actor(), executionId, "folder.remove", folder, "folder", null, null, null);
     doThrow(DomainException.notFound("confirmation")).when(confirmations).consume(action, TOKEN);
-    var result = dispatch("group.remove", List.of(group.toString(), "--confirmation", TOKEN));
+    var result = dispatch("folder.remove", List.of(folder.toString(), "--confirmation", TOKEN));
     verify(confirmations).consume(action, TOKEN);
-    verify(directory, times(0)).deleteGroup(any(), any(), any());
+    verify(directory, times(0)).deleteFolder(any(), any(), any());
     assertTrue(!result.getResultJson().contains(TOKEN));
   }
 
   @Test
   void explicitSpaceNeverOverridesActor() {
-    when(directory.lockGroupDeletion(execution.actor(), 91L, group)).thenReturn("folder");
+    when(directory.lockFolderDeletion(execution.actor(), 91L, folder)).thenReturn("folder");
     var action =
         new CliConfirmations.Action(
-            execution.actor(), executionId, "group.remove", group, "folder", null, null, null);
+            execution.actor(), executionId, "folder.remove", folder, "folder", null, null, null);
     var pending = new CliConfirmations.Pending(true, "id", "/confirm-cli/id");
     when(confirmations.request(action)).thenReturn(pending);
-    var result = dispatch("group.remove", List.of(group.toString(), "--space", "91"));
+    var result = dispatch("folder.remove", List.of(folder.toString(), "--space", "91"));
     assertEquals(json.writeValueAsString(pending), result.getResultJson());
-    verify(directory, times(0)).deleteGroup(execution.actor(), 91L, group);
+    verify(directory, times(0)).deleteFolder(execution.actor(), 91L, folder);
   }
 
   @Test
@@ -168,7 +168,7 @@ class DirectoryOperationsTest {
             List.of("1", "--to", "root", "--expect-parent", "root", "--to", "2"))) {
       assertEquals(
           ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
-          dispatch("group.move", args).getErrorCode());
+          dispatch("folder.move", args).getErrorCode());
     }
     verifyNoInteractions(directory, sessions);
   }
@@ -178,13 +178,13 @@ class DirectoryOperationsTest {
     assertEquals(
         ExecutionErrorCode.EXECUTION_FORBIDDEN,
         handler
-            .handle(source, ExecutionCall.newBuilder().setOperation("group.move").build())
+            .handle(source, ExecutionCall.newBuilder().setOperation("folder.move").build())
             .getErrorCode());
     verifyNoInteractions(lookup);
     when(lookup.find(executionId)).thenReturn(Optional.of(execution)).thenReturn(Optional.empty());
     assertEquals(
         ExecutionErrorCode.EXECUTION_FORBIDDEN,
-        dispatch("group.remove", List.of(group.toString())).getErrorCode());
+        dispatch("folder.remove", List.of(folder.toString())).getErrorCode());
     verify(lookup, times(2)).find(executionId);
     verifyNoInteractions(directory, sessions);
   }
@@ -192,12 +192,12 @@ class DirectoryOperationsTest {
   @Test
   void serviceFailureIsNotReportedAsMalformedArgumentsOrRevocation() {
     var failure = new IllegalArgumentException("create failed");
-    when(directory.createGroup(any(), any(), any())).thenThrow(failure);
+    when(directory.createFolder(any(), any(), any())).thenThrow(failure);
     assertEquals(
         failure,
         assertThrows(
             IllegalArgumentException.class,
-            () -> dispatch("group.create", List.of("--name", "group"))));
+            () -> dispatch("folder.create", List.of("--name", "folder"))));
     verify(manager).rollback(status);
     verify(lookup, times(2)).find(executionId);
   }
@@ -209,17 +209,24 @@ class DirectoryOperationsTest {
         .thenReturn(Optional.of(execution))
         .thenReturn(Optional.of(execution))
         .thenReturn(Optional.empty());
-    when(directory.lockGroupDeletion(execution.actor(), execution.space(), group))
+    when(directory.lockFolderDeletion(execution.actor(), execution.space(), folder))
         .thenReturn("folder");
-    var failed = dispatch("group.remove", List.of(group.toString(), "--confirmation", TOKEN));
+    var failed = dispatch("folder.remove", List.of(folder.toString(), "--confirmation", TOKEN));
     verify(lookup, times(4)).find(executionId);
     verify(confirmations)
         .consume(
             new CliConfirmations.Action(
-                execution.actor(), executionId, "group.remove", group, "folder", null, null, null),
+                execution.actor(),
+                executionId,
+                "folder.remove",
+                folder,
+                "folder",
+                null,
+                null,
+                null),
             TOKEN);
     assertEquals(ExecutionErrorCode.EXECUTION_FORBIDDEN, failed.getErrorCode());
-    verify(directory).deleteGroup(execution.actor(), execution.space(), group);
+    verify(directory).deleteFolder(execution.actor(), execution.space(), folder);
     assertTrue(status.isRollbackOnly());
   }
 }

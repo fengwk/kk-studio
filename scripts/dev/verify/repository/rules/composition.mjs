@@ -52,7 +52,7 @@ const webControllerSourcePrefix = 'server/web/src/main/java/fun/fengwk/kkstudio/
 const controllerAnnotation = /@\s*(?:(?:org\.springframework\.web\.bind\.annotation\.)?RestController|(?:org\.springframework\.stereotype\.)?Controller)\b/u
 const executionOperation = /\bExecutionOperations\s*\.\s*Operation\b/u
 const operationImplementation = /\b(?:implements|new|extends)\s+(?:[\w.]+\s*,\s*)*(?:ExecutionOperations\s*\.\s*)?Operation\b|\bOperation\s+\w+\s*\(/u
-const operationSubclass = /\bextends\s+(?:ExecutionThreadOperation|ChatSpaceDelegationOperation)\b/u
+const operationSubclass = /\bextends\s+(?:ExecutionThreadOperation|SpaceDelegationOperation)\b/u
 const persistenceApi = /\b(?:org\.springframework\.(?:jdbc|transaction)|java\.sql\.(?:Connection|DriverManager|\w*Statement)|Transactional|TransactionTemplate|PlatformTransactionManager|JdbcClient|JdbcTemplate|DataSource|DriverManager)\b/u
 // A nested value type such as PluginTransferLedger.Receipt is not a store dependency.
 const persistenceType = /\b[A-Z]\w*(?:Repository|Ledger)\b(?!\s*\.)/u

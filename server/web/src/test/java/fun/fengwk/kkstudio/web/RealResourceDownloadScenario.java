@@ -23,9 +23,9 @@ import fun.fengwk.kkstudio.platform.storage.service.StorageFileGrants;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Binding;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceiptRepository;
-import fun.fengwk.kkstudio.studio.ChatSpaceService;
-import fun.fengwk.kkstudio.studio.ChatSpaceSessionCreation;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreateDTO;
+import fun.fengwk.kkstudio.studio.SpaceService;
+import fun.fengwk.kkstudio.studio.SpaceSessionCreation;
+import fun.fengwk.kkstudio.studio.dto.SpaceSessionCreateDTO;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -41,8 +41,8 @@ final class RealResourceDownloadScenario {
   private static final String FILENAME = "resource.txt";
 
   private final StudioAccountService accounts;
-  private final ChatSpaceService spaces;
-  private final ChatSpaceSessionCreation sessions;
+  private final SpaceService spaces;
+  private final SpaceSessionCreation sessions;
   private final StorageUploadService uploads;
   private final SessionBlobRefManager refs;
   private final StorageFileGrants grants;
@@ -53,8 +53,8 @@ final class RealResourceDownloadScenario {
 
   RealResourceDownloadScenario(
       StudioAccountService accounts,
-      ChatSpaceService spaces,
-      ChatSpaceSessionCreation sessions,
+      SpaceService spaces,
+      SpaceSessionCreation sessions,
       StorageUploadService uploads,
       SessionBlobRefManager refs,
       StorageFileGrants grants,
@@ -96,7 +96,7 @@ final class RealResourceDownloadScenario {
                   actor,
                   sourceSpace,
                   UUID.randomUUID(),
-                  new ChatSpaceSessionCreateDTO(
+                  new SpaceSessionCreateDTO(
                       "Original resource",
                       null,
                       cli.environment().value(),

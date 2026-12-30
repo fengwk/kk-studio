@@ -3,10 +3,10 @@ import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { MemoryRouter } from 'react-router'
 import { AccountProvider } from '@/features/account/AccountProvider'
-import { ThreadPaneRenderer } from '@/features/thread/chat-space/ThreadPaneRenderer'
+import { ThreadPaneRenderer } from '@/features/thread/space/ThreadPaneRenderer'
 import { ThreadStatusFooter } from '@/features/thread/runtime/thread-panel/ThreadStatusFooter'
-import type { PaneRendererProps } from '@/features/chat-space/pane-target'
-import { useChatSpaceRealtime } from '@/features/chat-space/useChatSpaceRealtime'
+import type { PaneRendererProps } from '@/features/space/pane-target'
+import { useSpaceRealtime } from '@/features/space/useSpaceRealtime'
 import { setLocale } from '@/shared/i18n'
 import '@/styles.css'
 import { LOCAL_COMPOSER_SPACE, LOCAL_COMPOSER_THREAD_ID } from './composer-local-fixtures'
@@ -24,8 +24,8 @@ const props: PaneRendererProps<{ kind: 'thread'; threadId: string }> = {
 }
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
 
-export function ChatSpaceThread() {
-  useChatSpaceRealtime(LOCAL_COMPOSER_SPACE.id)
+export function SpaceThread() {
+  useSpaceRealtime(LOCAL_COMPOSER_SPACE.id)
   return <div style={{ height: '100dvh', display: 'flex', flexDirection: 'column' }}>
     <ThreadPaneRenderer {...props} />
   </div>
@@ -51,7 +51,7 @@ function PermissionErrorFixture() {
 createRoot(document.getElementById('root')!).render(isPermissionError ? <PermissionErrorFixture /> : (
   <QueryClientProvider client={queryClient}>
     <MemoryRouter>
-      <AccountProvider><ChatSpaceThread /></AccountProvider>
+      <AccountProvider><SpaceThread /></AccountProvider>
     </MemoryRouter>
   </QueryClientProvider>
 ))

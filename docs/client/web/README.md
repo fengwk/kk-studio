@@ -21,7 +21,7 @@ flowchart TD
 
 **App**（[`src/app`](../../../client/web/src/app)）：启动时装配编译期扩展，检查登录状态，再按路由加载工作台或设置。浏览器通知和版本更新提示独立于页面；发现构建版本不一致时提示用户手动刷新。
 
-[路由表](../../../client/web/src/app/router.tsx)把前两个入口交给 [工作台路由](../../../client/web/src/app/ChatSpaceRoute.tsx)，设置交给 [SettingsRoute](../../../client/web/src/app/SettingsRoute.tsx)。未匹配的路径显示不可用，不跳回首页。
+[路由表](../../../client/web/src/app/router.tsx)把前两个入口交给 [工作台路由](../../../client/web/src/app/SpaceRoute.tsx)，设置交给 [SettingsRoute](../../../client/web/src/app/SettingsRoute.tsx)。未匹配的路径显示不可用，不跳回首页。
 
 | 入口 | 打开内容 |
 | --- | --- |

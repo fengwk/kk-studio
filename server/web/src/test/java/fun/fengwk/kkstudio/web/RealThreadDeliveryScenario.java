@@ -42,7 +42,7 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.role.StudioRole;
-import fun.fengwk.kkstudio.studio.ChatSpaceService;
+import fun.fengwk.kkstudio.studio.SpaceService;
 
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -57,7 +57,7 @@ import java.util.UUID;
 final class RealThreadDeliveryScenario {
   private final EnvironmentExecProcessIntegrationTest fixture;
   private final StudioAccountService accounts;
-  private final ChatSpaceService spaces;
+  private final SpaceService spaces;
   private final JdbcTemplate jdbc;
   private final HarnessStore store;
   private final ThreadProcessor processor;
@@ -67,7 +67,7 @@ final class RealThreadDeliveryScenario {
   RealThreadDeliveryScenario(
       EnvironmentExecProcessIntegrationTest fixture,
       StudioAccountService accounts,
-      ChatSpaceService spaces,
+      SpaceService spaces,
       JdbcTemplate jdbc,
       HarnessStore store,
       ThreadProcessor processor,

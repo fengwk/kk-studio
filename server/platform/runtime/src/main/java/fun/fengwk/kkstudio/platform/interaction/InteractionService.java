@@ -18,7 +18,7 @@ import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 import java.util.Objects;
 
 /**
- * 人工交互（问卷回答与工具审批）的统一事务写入口。先在事务外解析目标 turn，再于 READ_COMMITTED 写事务内锁定 Chat Space 授权后调用 Runtime。
+ * 人工交互（问卷回答与工具审批）的统一事务写入口。先在事务外解析目标 turn，再于 READ_COMMITTED 写事务内锁定 Space 授权后调用 Runtime。
  *
  * <p>人工回答与审批先落盘 durable 事实并登记 Work；后续是否派发外部调用由消费 Work 的执行流程按当前状态与授权判定，本服务不代其判定。
  */
@@ -45,8 +45,8 @@ public class InteractionService {
   /**
    * 在单一物理事务内接受（或精确 replay）一次人工输入提交。
    *
-   * <p>Chat Space 授权锁先于 Runtime 的 Session/Thread 锁获取；拒绝与冲突语义由 {@link
-   * HarnessRuntime#submitTurnToolInput} 决定。
+   * <p>Space 授权锁先于 Runtime 的 Session/Thread 锁获取；拒绝与冲突语义由 {@link HarnessRuntime#submitTurnToolInput}
+   * 决定。
    */
   public ToolInputAcceptance submitInput(
       StudioPrincipal principal, TurnToolInputSubmissionCommand command) {

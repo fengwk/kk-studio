@@ -85,7 +85,7 @@ flowchart TD
 
 ## L4 · 业务模块与插件
 
-- **Studio**（[`server/studio`](../../server/studio/pom.xml) · [协作空间与工作台](chat-space/README.md)）：管理协作空间、会话放置、工作台布局和个人定时任务。空间决定历史可见范围，不拥有个人资产。
+- **Studio**（[`server/studio`](../../server/studio/pom.xml) · [协作空间与工作台](studio/README.md)）：管理协作空间、会话放置、工作台布局和个人定时任务。空间决定历史可见范围，不拥有个人资产。
 - **IDE**（[`server/ide`](../../server/ide/pom.xml) · [编辑器视图与隔离](ide/README.md)）：把浏览器视图绑定到宿主机上的编辑器，管理访问权限、跨节点转发和回收。
 - **Plugins**（[`server/plugins`](../../server/plugins/pom.xml) · [内置插件](plugins.md)）：向 Agent 提供可调用的工具。发行包包含哪些插件由 Web 模块的运行时依赖决定。
 

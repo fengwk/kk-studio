@@ -2,7 +2,7 @@ import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, u
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useApplicationEventConnectionState } from '@/platform/app-events'
 import { useResourceSync } from '@/platform/app-events/useResourceSync'
-import { consumeFreshView, createIdeTarget } from '@/features/chat-space/pane-target'
+import { consumeFreshView, createIdeTarget } from '@/features/space/pane-target'
 import { dropDataOnRejection } from '@/shared/api/query-rejection'
 import { useEnvironmentStatusRecheck } from '@/features/environment/useEnvironmentStatusRecheck'
 import { IdeBrowserContext, IdeWorkspaceContext, type IdeEnvironment, type VsCodeTarget } from './ide-workspace-context'

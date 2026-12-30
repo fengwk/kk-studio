@@ -116,13 +116,13 @@ describe('UserMessageBlock ordered contents', () => {
     const receiptId = '2004449425989131639'
     const requestFileGrant = vi.fn().mockRejectedValue(new TempFileError('EXPIRED'))
     const events = { requestFileGrant, maintainFileGrant: vi.fn() } as unknown as ApplicationEventManager
-    render(<TempAttachmentContext.Provider value={{ chatSpaceId: 'space', events, archive: vi.fn(), readArchive: async () => null }}>
+    render(<TempAttachmentContext.Provider value={{ spaceId: 'space', events, archive: vi.fn(), readArchive: async () => null }}>
       <UserMessageBlock message={message([{ type: 'temp_file', receiptId, name: 'draft.png', relativePath: '.kk-studio/temp/a/draft.png' }])} />
     </TempAttachmentContext.Provider>)
     const download = screen.getByRole('button', { name: /draft\.png/ })
     fireEvent.click(download)
     await waitFor(() => expect(requestFileGrant).toHaveBeenCalledWith(expect.objectContaining({
-      mode: 'read', receiptId, chatSpaceId: 'space', operationId: expect.any(String),
+      mode: 'read', receiptId, spaceId: 'space', operationId: expect.any(String),
     }), expect.any(AbortSignal)))
     expect(await screen.findByText('资源不可用')).toBeInTheDocument()
     expect(download).toBeDisabled()
@@ -151,7 +151,7 @@ describe('UserMessageBlock ordered contents', () => {
     })
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
     try {
-      render(<TempAttachmentContext.Provider value={{ chatSpaceId: 'space', events, archive: vi.fn(), readArchive: async () => null }}>
+      render(<TempAttachmentContext.Provider value={{ spaceId: 'space', events, archive: vi.fn(), readArchive: async () => null }}>
         <UserMessageBlock message={message([{ type: 'temp_file', receiptId, name: 'draft.txt', relativePath: '.kk-studio/temp/a/draft.txt' }])} />
       </TempAttachmentContext.Provider>)
       fireEvent.click(screen.getByRole('button', { name: /draft\.txt/ }))
@@ -177,7 +177,7 @@ describe('UserMessageBlock ordered contents', () => {
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
     const readArchive = vi.fn().mockResolvedValue(new Blob(['saved']))
     try {
-      render(<TempAttachmentContext.Provider value={{ chatSpaceId: 'space', events, archive: vi.fn(), readArchive }}>
+      render(<TempAttachmentContext.Provider value={{ spaceId: 'space', events, archive: vi.fn(), readArchive }}>
         <UserMessageBlock message={message([{ type: 'temp_file', receiptId, name: 'saved.txt', relativePath: '.kk-studio/temp/a/saved.txt' }])} />
       </TempAttachmentContext.Provider>)
       fireEvent.click(screen.getByRole('button', { name: /saved\.txt/ }))

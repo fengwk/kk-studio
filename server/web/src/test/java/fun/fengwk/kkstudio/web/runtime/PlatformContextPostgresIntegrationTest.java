@@ -23,13 +23,13 @@ import fun.fengwk.kkstudio.platform.orchestration.TempRelayAuthorization;
 import fun.fengwk.kkstudio.platform.temp.ExecutionTempPublisher.Publication;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Binding;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Registration;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceBranchCreateDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleDraftDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleRunDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleTargetDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreateDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreatedDTO;
+import fun.fengwk.kkstudio.studio.dto.ScheduleDraftDTO;
+import fun.fengwk.kkstudio.studio.dto.ScheduleRunDTO;
+import fun.fengwk.kkstudio.studio.dto.ScheduleTargetDTO;
 import fun.fengwk.kkstudio.studio.dto.ScheduleTriggerDTO;
+import fun.fengwk.kkstudio.studio.dto.SpaceBranchCreateDTO;
+import fun.fengwk.kkstudio.studio.dto.SpaceSessionCreateDTO;
+import fun.fengwk.kkstudio.studio.dto.SpaceSessionCreatedDTO;
 import fun.fengwk.kkstudio.studio.schedule.ScheduleRunOutcome;
 import fun.fengwk.kkstudio.studio.schedule.ScheduleTargetType;
 import fun.fengwk.kkstudio.studio.schedule.ScheduleTriggerType;
@@ -293,7 +293,7 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
 
     try (TestDispatcher dispatcher = new TestDispatcher(true)) {
       dispatcher.start();
-      ChatSpaceSessionCreatedDTO sourceSession =
+      SpaceSessionCreatedDTO sourceSession =
           createOpening(actor, space, environment, agent, "completed Local source");
       awaitRuntimeEvidence(sourceSession.threadId());
       Long sourceTurn = latestTurn(sourceSession.threadId());
@@ -306,7 +306,7 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
               space,
               sourceSession.threadId(),
               UUID.randomUUID(),
-              new ChatSpaceBranchCreateDTO(
+              new SpaceBranchCreateDTO(
                   "branch opening",
                   null,
                   sourceCut,
@@ -348,7 +348,7 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
       assertEquals(NATIVE_SESSION_ID, localClients.plans.get(sourceFollowup).getNativeSessionId());
 
       var draft =
-          new ChatSpaceScheduleDraftDTO(
+          new ScheduleDraftDTO(
               "automatic Local run",
               "scheduled opening",
               true,
@@ -363,7 +363,7 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
                   10),
               "UTC",
               agent,
-              new ChatSpaceScheduleTargetDTO(
+              new ScheduleTargetDTO(
                   ScheduleTargetType.NEW_SESSION,
                   space,
                   null,
@@ -384,8 +384,7 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
           OffsetDateTime.ofInstant(dueAt, ZoneOffset.UTC),
           schedule.id());
       scheduleDispatcher.dispatch(scheduleDispatcher.claim().orElseThrow());
-      ChatSpaceScheduleRunDTO scheduled =
-          schedules.runs(actor, schedule.id(), null).items().getFirst();
+      ScheduleRunDTO scheduled = schedules.runs(actor, schedule.id(), null).items().getFirst();
       assertEquals(ScheduleRunOutcome.SUBMITTED, scheduled.result());
       assertTrue(scheduled.outputThreadId() != null);
       Long scheduledThread = scheduled.outputThreadId();
@@ -453,7 +452,7 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
               actor,
               space,
               creationKey,
-              new ChatSpaceSessionCreateDTO(
+              new SpaceSessionCreateDTO(
                   "Temp source",
                   null,
                   environment,
@@ -478,7 +477,7 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
                   .formatted(environment);
       var forkResponse =
           http.send(
-              HttpRequest.newBuilder(URI.create(origin() + "/api/chat-spaces/" + space + "/forks"))
+              HttpRequest.newBuilder(URI.create(origin() + "/api/spaces/" + space + "/forks"))
                   .header("Origin", origin())
                   .header("Cookie", adminCookieHeader())
                   .header("Idempotency-Key", UUID.randomUUID().toString())

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { assertChatSpaceSessionPlacement } from '../../e2e/lib/harness.mjs'
+import { assertSpaceSessionPlacement } from '../../e2e/lib/harness.mjs'
 import { HttpError } from '../../e2e/lib/http.mjs'
 import { CASES, TOOL_NAMES, VARIANT } from '../matrix.mjs'
 import {
@@ -124,7 +124,7 @@ test('reliability selects only the model-visible filesystem and shell tools', ()
 })
 
 test('reliability uses owned assets and creates an empty Session in the case directory', async () => {
-  const spacePath = `/api/chat-spaces/${spaceId}`
+  const spacePath = `/api/spaces/${spaceId}`
   const placement = { environmentId, cwd: testCase.casePath }
   const session = { id: created.sessionId, ...placement, workspaceMode: 'EXISTING', threads: [{ id: created.threadId, title: 'main', cwd: placement.cwd }] }
   let storedSession = session
@@ -132,13 +132,13 @@ test('reliability uses owned assets and creates an empty Session in the case dir
   const ctx = {
     async call(method, path, body) {
       calls.push(`${method} ${path}`)
-      if (method === 'POST' && path === '/api/chat-spaces') {
+      if (method === 'POST' && path === '/api/spaces') {
         assert.deepEqual(Object.keys(body), ['title'])
         assert.match(body.title, /^reliability-m3-pi-investigate-[0-9a-f]{8}$/)
         return { status: 200, json: { id: spaceId, title: body.title, version: '0' } }
       }
       if (method === 'GET' && path === `${spacePath}/tree`) {
-        return { status: 200, json: { groups: [], sessions: [storedSession] } }
+        return { status: 200, json: { folders: [], sessions: [storedSession] } }
       }
       assert.fail(`unexpected call ${method} ${path}`)
     },
@@ -148,7 +148,7 @@ test('reliability uses owned assets and creates an empty Session in the case dir
       assert.match(headers['Idempotency-Key'], uuid)
       assert.deepEqual(body, {
         title: `reliability-${testCase.id}`,
-        groupId: null,
+        folderId: null,
         ...placement,
         workspaceMode: 'EXISTING',
         agentId: agent.id,
@@ -160,9 +160,9 @@ test('reliability uses owned assets and creates an empty Session in the case dir
   const space = await createReliabilitySpace(ctx, testCase)
   assert.equal(space.id, spaceId)
   assert.deepEqual(await createReliabilitySession(ctx, { spaceId, testCase, agent, environmentId }), created)
-  await assertChatSpaceSessionPlacement(ctx, spaceId, created.sessionId, placement)
+  await assertSpaceSessionPlacement(ctx, spaceId, created.sessionId, placement)
   assert.deepEqual(calls, [
-    'POST /api/chat-spaces',
+    'POST /api/spaces',
     `POST ${spacePath}/sessions`,
     `GET ${spacePath}/tree`,
   ])
@@ -177,7 +177,7 @@ test('reliability uses owned assets and creates an empty Session in the case dir
     { ...withoutThreads, branches: threads },
   ]) {
     storedSession = invalid
-    await assert.rejects(assertChatSpaceSessionPlacement(ctx, spaceId, created.sessionId, placement), /EXISTING placement mismatch/)
+    await assert.rejects(assertSpaceSessionPlacement(ctx, spaceId, created.sessionId, placement), /EXISTING placement mismatch/)
   }
   await assert.rejects(createReliabilitySession(ctx, {
     spaceId, testCase: { ...testCase, casePath: 'relative/case' }, agent, environmentId,

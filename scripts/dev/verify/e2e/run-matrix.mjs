@@ -32,7 +32,7 @@ import { fileURLToPath } from 'node:url'
 import { randomUUID } from 'node:crypto'
 import { canonicalId, createHttpClient, httpJson, httpJsonAnonymous, listResults, loginStudio, setStudioCookie, studioAuthHeaders, openStudioWebSocket } from './lib/http.mjs'
 import { DEFAULT_DAEMON_ENV_NAME } from './lib/fixtures.mjs'
-import { createChatSpace } from './lib/harness.mjs'
+import { createSpace } from './lib/harness.mjs'
 import { assertProviderExecutionBoundary } from './lib/provider-boundary.mjs'
 import { DISTRIBUTED_PROJECT_NAME, copyDistributedAppLogs, createBaseUrls, createNodeCall, runDistributedCommand } from './lib/distributed.mjs'
 import { redactSecrets, writeReportArtifact } from './lib/redact.mjs'
@@ -130,7 +130,7 @@ class CaseContext {
   }
 
   async createSpace(title = `E2E ${randomUUID()}`) {
-    const space = await createChatSpace(this, { title })
+    const space = await createSpace(this, { title })
     return space.id
   }
 

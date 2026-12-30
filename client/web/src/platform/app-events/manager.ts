@@ -148,7 +148,7 @@ export class ApplicationEventManager {
   }
 
   /** Start one new baseline without a stale cursor; preserve the local subscribers. */
-  restartResource(resource: Extract<ApplicationEventResource, { kind: 'chat-space-tree' }>): void {
+  restartResource(resource: Extract<ApplicationEventResource, { kind: 'space-tree' }>): void {
     this.subscriptions.restartResource(resource)
   }
 

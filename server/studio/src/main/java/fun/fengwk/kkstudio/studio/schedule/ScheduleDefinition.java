@@ -7,7 +7,7 @@ import java.time.Instant;
 /** {@code schedule} 持久化定义的领域读模型与写入模型，不承载 HTTP DTO。 */
 public record ScheduleDefinition(
     Long id,
-    @Nullable Long chatSpaceId,
+    @Nullable Long spaceId,
     String title,
     String message,
     boolean enabled,

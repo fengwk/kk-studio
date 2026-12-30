@@ -109,9 +109,9 @@ class ExecutionCallDispatchTest {
     return List.of(
         call("space.list", "1 --space 3 --from 2 --limit 5"),
         call("space.list", "--space 2 --limit 5"),
-        call("group.create", "--name group --parent 2"),
-        call("group.move", "1 --to 2 --expect-parent root --before 3"),
-        call("group.move", "1 --to 2 --expect-parent root --after 3"),
+        call("folder.create", "--name group --parent 2"),
+        call("folder.move", "1 --to 2 --expect-parent root --before 3"),
+        call("folder.move", "1 --to 2 --expect-parent root --after 3"),
         call("session.move", "1 --to 2 --expect-parent root --before 3"),
         call("session.move", "1 --to 2 --expect-parent root --after 3"),
         call(

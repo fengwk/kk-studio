@@ -9,9 +9,9 @@ import path from 'node:path'
 // New dependencies require review.
 const featureDependencies = {
   settings: ['catalog/agent-capability-candidates'],
-  thread: ['account/account-context', 'catalog', 'environment/DaemonUpgradeButton', 'environment/ide/IdeOpenButton', 'chat-space/pane-target', 'chat-space/queries', 'chat-space/chat-space-tree-query', 'chat-space/HostDirectoryField', 'chat-space/SidebarSection'],
-  catalog: ['environment/environment-queries', 'environment/local-resources', 'account/account-context', 'chat-space/chat-space-api', 'chat-space/queries', 'chat-space/useAgentSharingSkills'],
-  environment: ['account/account-context', 'chat-space/pane-target', 'chat-space/chat-space-api', 'chat-space/queries', 'chat-space/SidebarSection', 'chat-space/useSpaceWrite', 'chat-space/useAgentSharingSkills'],
+  thread: ['account/account-context', 'catalog', 'environment/DaemonUpgradeButton', 'environment/ide/IdeOpenButton', 'space/pane-target', 'space/queries', 'space/space-tree-query', 'space/HostDirectoryField', 'space/SidebarSection'],
+  catalog: ['environment/environment-queries', 'environment/local-resources', 'account/account-context', 'space/space-api', 'space/queries', 'space/useAgentSharingSkills'],
+  environment: ['account/account-context', 'space/pane-target', 'space/space-api', 'space/queries', 'space/SidebarSection', 'space/useSpaceWrite', 'space/useAgentSharingSkills'],
 }
 
 function assertAcyclic(dependencies) {

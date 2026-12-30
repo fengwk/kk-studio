@@ -16,7 +16,7 @@ import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBo
 import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillPackagePreviewDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleDTO;
+import fun.fengwk.kkstudio.studio.dto.ScheduleDTO;
 import fun.fengwk.kkstudio.web.StrictHttpJsonMapperTestSupport;
 import fun.fengwk.kkstudio.web.generated.fixture.FixtureDTO;
 
@@ -53,7 +53,7 @@ class TsContractGeneratorTest {
     }
 
     @GetMapping("/schedule")
-    ChatSpaceScheduleDTO schedule() {
+    ScheduleDTO schedule() {
       throw new UnsupportedOperationException();
     }
   }
@@ -184,9 +184,9 @@ class TsContractGeneratorTest {
             .generate();
 
     assertTrue(generated.contains("export interface FixtureView"));
-    assertTrue(generated.contains("export interface ChatSpaceScheduleDTO"));
-    assertTrue(generated.contains("export interface ChatSpaceScheduleTargetDTO"));
-    assertTrue(generated.contains("export type ChatSpaceScheduleTargetType"));
+    assertTrue(generated.contains("export interface ScheduleDTO"));
+    assertTrue(generated.contains("export interface ScheduleTargetDTO"));
+    assertTrue(generated.contains("export type ScheduleTargetType"));
     assertTrue(generated.contains("export interface SkillPackagePreviewDTO"));
     assertTrue(generated.contains("export interface SkillPreviewDTO"));
   }

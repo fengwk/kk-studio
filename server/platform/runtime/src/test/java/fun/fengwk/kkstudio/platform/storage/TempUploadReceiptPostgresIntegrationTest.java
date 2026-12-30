@@ -60,7 +60,7 @@ class TempUploadReceiptPostgresIntegrationTest extends PostgresSpringTestSupport
   @Autowired private StorageFileGrants grants;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private PlatformTransactionManager transactionManager;
-  // Exercise the port's access decision without loading the downstream ChatSpace composition root.
+  // Exercise the port's access decision without loading the downstream Space composition root.
   @MockitoBean private SpaceAccess access;
   // The platform-only context does not have the product ports used by unrelated execution calls.
   @MockitoBean private SpaceRelations relations;

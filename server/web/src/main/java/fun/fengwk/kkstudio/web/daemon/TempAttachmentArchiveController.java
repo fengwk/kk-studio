@@ -23,7 +23,7 @@ import java.time.Duration;
 @RequiredArgsConstructor
 class TempAttachmentArchiveController {
   private static final String ARCHIVE =
-      "/api/chat-spaces/{spaceId}/sessions/{sessionId}/temp-attachments/{receiptId}/archive";
+      "/api/spaces/{spaceId}/sessions/{sessionId}/temp-attachments/{receiptId}/archive";
   private final TempAttachmentArchiveService archives;
   private final StorageBlobContentService blobs;
 

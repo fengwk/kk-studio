@@ -101,7 +101,7 @@ describe('playwright projects inventory', () => {
   it('configures unified preview webServer with fail-closed timeout and strict readiness', () => {
     expect(playwrightConfig.webServer).toEqual({
       command: 'npm run preview:browser',
-      url: 'http://127.0.0.1:5174/browser-tests/chat-space-collaboration-harness.html',
+      url: 'http://127.0.0.1:5174/browser-tests/space-collaboration-harness.html',
       reuseExistingServer: false,
       timeout: 30000,
     })
@@ -150,9 +150,9 @@ describe('browser test collection coverage and exclusivity', () => {
     for (const file of allTestFiles) {
       const cases = report.suites.filter((suite) => suite.file === file).flatMap(collectSpecs)
       if (file === 'ide-pane.pw.ts') {
-        const isChatSpacePane = (spec: JSONReportSpec) => spec.tags.includes('chat-space-pane')
-        expect(projectsFor(cases.filter(isChatSpacePane))).toEqual(['pane'])
-        expect(projectsFor(cases.filter((spec) => !isChatSpacePane(spec)))).toEqual(['layout'])
+        const isSpacePane = (spec: JSONReportSpec) => spec.tags.includes('space-pane')
+        expect(projectsFor(cases.filter(isSpacePane))).toEqual(['pane'])
+        expect(projectsFor(cases.filter((spec) => !isSpacePane(spec)))).toEqual(['layout'])
       } else if (layoutFiles.includes(file)) {
         expect(projectsFor(cases), file).toEqual(['layout'])
       } else {
@@ -227,7 +227,7 @@ describe('vite browser build contract', () => {
     expect(keys).toContain('settings-catalog-harness')
     expect(keys).toContain('custom-message-queue-harness')
     expect(keys).toContain('questionnaire-card-harness')
-    expect(keys).toContain('chat-space-collaboration-harness')
+    expect(keys).toContain('space-collaboration-harness')
   })
 
   // 验证静态构建目标与 MPA 模式

@@ -25,7 +25,7 @@ networks, and volumes on exit.
 
 Options:
   --with-app      Also start the application service and wait for its healthcheck.
-  --with-session  Run the daemon-backed Chat Space Session smoke (implies --with-app).
+  --with-session  Run the daemon-backed Space Session smoke (implies --with-app).
   -h, --help      Show this help.
 
 For a concurrent isolated run, set OFFLINE_TEST_PROJECT_NAME, OFFLINE_TEST_APP_IMAGE,
@@ -215,7 +215,7 @@ main().catch((error) => {
 '
 
 if [[ "$WITH_APP" == "true" ]]; then
-  step "Checking global Blob upload, OpenCLI connection and offline Chat Space"
+  step "Checking global Blob upload, OpenCLI connection and offline Space"
   OFFLINE_TEST_APP_URL="http://127.0.0.1:${OFFLINE_TEST_APP_PORT:-18088}" \
   OFFLINE_TEST_IMAGE_FIXTURE="$REPO_ROOT/server/platform/runtime/src/test/resources/fun/fengwk/kkstudio/platform/storage/media/tiny.png" \
     node "$SCRIPT_DIR/offline-smoke.mjs" "${SESSION_ARGS[@]}"

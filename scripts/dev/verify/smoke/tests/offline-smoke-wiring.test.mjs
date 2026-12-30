@@ -7,9 +7,9 @@ import test from 'node:test'
 
 import { repositoryRoot } from '../../../lib/repo-root.mjs'
 import {
-  createChatSpace,
-  createOfflineChatSpaceSession,
-  runChatSpaceSessionSmoke,
+  createSpace,
+  createOfflineSpaceSession,
+  runSpaceSessionSmoke,
   runOfflineMockChecks,
   createClient,
   verifyOfflineIdentity,
@@ -46,7 +46,7 @@ test('offline identity checks authenticate the numeric user separately from the 
   const requests = []
   const space = { id: '2', title: 'offline-smoke' }
   const identity = { id: LARGE_ID, username: 'kkstudio', role: 'ADMIN' }
-  const initialSpaces = [{ id: '1', title: 'My ChatSpace', ownerUserId: identity.id }]
+  const initialSpaces = [{ id: '1', title: 'My Space', ownerUserId: identity.id }]
   const session = `studio_session=${randomUUID()}`
   const server = createServer(async (request, response) => {
     const chunks = []
@@ -59,10 +59,10 @@ test('offline identity checks authenticate the numeric user separately from the 
     if (headers.cookie !== session) return response.writeHead(401).end()
     requests.push({ method, url, headers, body: Buffer.concat(chunks).toString() })
     const data = {
-      'POST /api/chat-spaces': space,
+      'POST /api/spaces': space,
       'GET /api/auth/me': identity,
       'GET /api/auth/deployment': { deploymentId: UUID },
-      'GET /api/chat-spaces': initialSpaces,
+      'GET /api/spaces': initialSpaces,
     }[`${method} ${url}`]
     if (!data) return response.writeHead(404).end()
     response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(data))
@@ -73,18 +73,18 @@ test('offline identity checks authenticate the numeric user separately from the 
     const client = createClient(baseUrl)
     await client.login('fixture', 'fixture')
     await verifyOfflineIdentity(client)
-    assert.deepEqual(await createChatSpace(client), space)
+    assert.deepEqual(await createSpace(client), space)
     assert.deepEqual(requests.map(({ method, url }) => [method, url]), [
       ['GET', '/api/auth/me'],
       ['GET', '/api/auth/deployment'],
-      ['GET', '/api/chat-spaces'],
-      ['POST', '/api/chat-spaces'],
+      ['GET', '/api/spaces'],
+      ['POST', '/api/spaces'],
     ])
     const create = requests.at(-1)
     assert.deepEqual(JSON.parse(create.body), { title: 'offline-smoke' })
     assert.equal(create.headers['content-type'], 'application/json')
     assert.equal(create.headers['idempotency-key'], undefined)
-    assert.ok(requests.every(({ headers }) => headers.cookie === session), 'Chat Space requests remain authenticated')
+    assert.ok(requests.every(({ headers }) => headers.cookie === session), 'Space requests remain authenticated')
   } finally {
     await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()))
   }
@@ -108,7 +108,7 @@ test('offline identity rejects a numeric deployment ID and a UUID user ID', asyn
 
 test('test intent: daemon-backed Session smoke is skipped without querying Environments by default', async () => {
   const requests = []
-  await runChatSpaceSessionSmoke(
+  await runSpaceSessionSmoke(
     { jsonCall: async (...args) => requests.push(args) },
     { spaceId: '1', agentId: '2', withSession: false },
   )
@@ -118,7 +118,7 @@ test('test intent: daemon-backed Session smoke is skipped without querying Envir
 test('test intent: explicitly requested Session smoke fails clearly when no Environment is READY', async () => {
   const requests = []
   await assert.rejects(
-    runChatSpaceSessionSmoke({
+    runSpaceSessionSmoke({
       async jsonCall(...args) {
         requests.push(args)
         return []
@@ -145,13 +145,13 @@ test('test intent: explicitly requested Session smoke selects a READY Environmen
       if (method === 'GET' && requestPath === '/api/platform/environments') {
         return [{ id: connectingEnvId, status: 'CONNECTING' }, { id: readyEnvId, status: 'READY' }]
       }
-      if (method === 'POST' && requestPath === `/api/chat-spaces/${spaceId}/sessions`) {
+      if (method === 'POST' && requestPath === `/api/spaces/${spaceId}/sessions`) {
         createdBody = body
         return { sessionId, threadId }
       }
-      if (method === 'GET' && requestPath === `/api/chat-spaces/${spaceId}/tree`) {
+      if (method === 'GET' && requestPath === `/api/spaces/${spaceId}/tree`) {
         return {
-          groups: [],
+          folders: [],
           sessions: [{ id: sessionId, environmentId: readyEnvId, workspaceMode: 'EXISTING', cwd: '/workspace', threads: [{ id: threadId, title: 'main', cwd: '/workspace' }] }],
           ...(legacyTree ? { treeVersion: '1' } : {}),
         }
@@ -173,12 +173,12 @@ test('test intent: explicitly requested Session smoke selects a READY Environmen
     },
   }
   const options = { spaceId, agentId, withSession: true }
-  await runChatSpaceSessionSmoke(client, options)
+  await runSpaceSessionSmoke(client, options)
   assert.equal(createdBody.environmentId, readyEnvId)
   assert.equal(createdBody.workspaceMode, 'EXISTING')
 
   legacyTree = true
-  await assert.rejects(runChatSpaceSessionSmoke(client, options), /Chat Space tree fields must be/)
+  await assert.rejects(runSpaceSessionSmoke(client, options), /Space tree fields must be/)
 })
 
 const sessionOptions = { spaceId: LARGE_ID, environmentId: LONG_MAX, agentId: '3', cwd: '/workspace/cases/offline-smoke' }
@@ -194,13 +194,13 @@ test('Session creation sends placement and UUID key and returns only IDs, with o
         return sessionReceipt
       },
     }
-    assert.deepEqual(await createOfflineChatSpaceSession(client, { ...sessionOptions, marker }), sessionReceipt)
+    assert.deepEqual(await createOfflineSpaceSession(client, { ...sessionOptions, marker }), sessionReceipt)
     assert.deepEqual(calls, [[
       'POST',
-      `/api/chat-spaces/${sessionOptions.spaceId}/sessions`,
+      `/api/spaces/${sessionOptions.spaceId}/sessions`,
       {
         title: 'offline-smoke-session',
-        groupId: null,
+        folderId: null,
         environmentId: sessionOptions.environmentId,
         workspaceMode: 'EXISTING',
         cwd: sessionOptions.cwd,
@@ -220,16 +220,16 @@ test('Session creation rejects noncanonical IDs before sending requests or accep
   const noRequest = { newId: () => UUID, jsonCall: () => assert.fail('invalid ID reached HTTP') }
   for (const invalid of invalidIds) {
     for (const field of ['spaceId', 'environmentId', 'agentId']) {
-      await assert.rejects(createOfflineChatSpaceSession(noRequest, { ...sessionOptions, [field]: invalid }),
+      await assert.rejects(createOfflineSpaceSession(noRequest, { ...sessionOptions, [field]: invalid }),
         new RegExp(`${field} must be a canonical positive decimal`))
     }
     for (const field of ['sessionId', 'threadId']) {
       const client = { newId: () => UUID, jsonCall: async () => ({ ...sessionReceipt, [field]: invalid }) }
-      await assert.rejects(createOfflineChatSpaceSession(client, sessionOptions),
+      await assert.rejects(createOfflineSpaceSession(client, sessionOptions),
         new RegExp(`${field} must be a canonical positive decimal`))
     }
   }
-  await assert.rejects(createOfflineChatSpaceSession({ ...noRequest, newId: () => LARGE_ID }, sessionOptions),
+  await assert.rejects(createOfflineSpaceSession({ ...noRequest, newId: () => LARGE_ID }, sessionOptions),
     /expected canonical UUID Idempotency-Key/)
 })
 
@@ -240,7 +240,7 @@ test('Session creation rejects obsolete and incomplete receipt shapes', async ()
     { sessionId: sessionReceipt.sessionId },
   ]) {
     const client = { newId: () => UUID, jsonCall: async () => receipt }
-    await assert.rejects(createOfflineChatSpaceSession(client, sessionOptions), /Session creation receipt fields must be/)
+    await assert.rejects(createOfflineSpaceSession(client, sessionOptions), /Session creation receipt fields must be/)
   }
 })
 

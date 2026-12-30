@@ -80,7 +80,7 @@ import java.util.stream.Collectors;
 
 class HarnessActorThreadServicePostgresTest {
   private static final Instant T0 = Instant.parse("2026-01-01T00:00:00Z");
-  private static final String SPACE_TITLE = "Authorized Chat Space";
+  private static final String SPACE_TITLE = "Authorized Space";
   private static final String HASH = "a".repeat(64);
   private final Long actor = nextFixtureId();
   private final Long other = nextFixtureId();
@@ -356,10 +356,10 @@ class HarnessActorThreadServicePostgresTest {
 
     var row = list().getFirst();
     JsonNode json = JsonMapper.builder().build().valueToTree(row);
-    assertTrue(json.has("chatSpaceId"));
-    assertEquals(spaceId.toString(), json.get("chatSpaceId").stringValue());
-    assertTrue(json.has("chatSpaceName"));
-    assertEquals(SPACE_TITLE, json.get("chatSpaceName").stringValue());
+    assertTrue(json.has("spaceId"));
+    assertEquals(spaceId.toString(), json.get("spaceId").stringValue());
+    assertTrue(json.has("spaceName"));
+    assertEquals(SPACE_TITLE, json.get("spaceName").stringValue());
 
     jdbc.sql("delete from space_member where space_id = :space and user_id = :actor")
         .param("space", spaceId)

@@ -8,7 +8,7 @@ import { daemonConnections, RegrantRequiredError } from '@/platform/mux/daemon-c
 import { useApplicationEvents } from '@/platform/app-events'
 import { EndToEndOpenSchema } from '@/shared/api/generated/control_pb'
 import { IdeDataOpenSchema } from '@/shared/api/generated/ide_pb'
-import type { PaneRendererProps } from '@/features/chat-space/pane-target'
+import type { PaneRendererProps } from '@/features/space/pane-target'
 import { useI18n, type TranslationKey } from '@/shared/i18n'
 import { Button } from '@/shared/ui/controls/Button'
 import { LoadingIndicator } from '@/shared/ui/feedback/LoadingSpinner'

@@ -65,7 +65,7 @@ import fun.fengwk.kkstudio.platform.environment.preparation.HostWorkspace;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.storage.InMemoryS3StorageService;
 import fun.fengwk.kkstudio.platform.storage.s3.S3StorageService;
-import fun.fengwk.kkstudio.studio.ChatSpaceScheduleDispatcher;
+import fun.fengwk.kkstudio.studio.ScheduleDispatcher;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 import fun.fengwk.kkstudio.web.WebTestApplication;
 import fun.fengwk.kkstudio.web.WebTestIds;
@@ -212,7 +212,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     startDaemon(host);
     URI originalOrigin = secondOrigin();
     String space =
-        send(secondClient, request(originalOrigin, "/api/chat-spaces").GET(), 200)
+        send(secondClient, request(originalOrigin, "/api/spaces").GET(), 200)
             .get(0)
             .required("id")
             .asString();
@@ -224,7 +224,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
         """,
             Long.class);
     UUID key = UUID.randomUUID();
-    String url = "/api/chat-spaces/" + space + "/sessions";
+    String url = "/api/spaces/" + space + "/sessions";
     String body =
         JSON.createObjectNode()
             .put("title", "Checkout recovery")
@@ -281,7 +281,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     closeSecondNode();
     assertTrue(originalClient.isTerminated());
     assertEquals(ownerHttp, ownerClient());
-    send(ownerHttp, request(owner, "/api/chat-spaces").GET(), 200);
+    send(ownerHttp, request(owner, "/api/spaces").GET(), 200);
     assertEquals(
         1,
         jdbc.update(
@@ -362,7 +362,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     String envId = host.environmentId();
     Path distribution = host.distribution();
 
-    JsonNode spaces = send(secondClient, request(secondOrigin, "/api/chat-spaces").GET(), 200);
+    JsonNode spaces = send(secondClient, request(secondOrigin, "/api/spaces").GET(), 200);
     String spaceId = spaces.get(0).required("id").asString();
     // The directory picker runs on the same remote host as create, not in the Studio process.
     Path child = Files.createDirectory(cwd.resolve("project with spaces"));
@@ -370,9 +370,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     Files.createDirectory(cwd.resolve("\u2003"));
     Files.writeString(cwd.resolve("private.txt"), "not directory metadata");
     var listingRequest =
-        request(
-                secondOrigin,
-                "/api/chat-spaces/" + spaceId + "/environments/" + envId + "/directories")
+        request(secondOrigin, "/api/spaces/" + spaceId + "/environments/" + envId + "/directories")
             .header("Content-Type", "application/json");
     var home =
         send(secondClient, listingRequest.POST(HttpRequest.BodyPublishers.ofString("{}")), 200);
@@ -393,11 +391,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
         secondClient,
         request(
                 secondOrigin,
-                "/api/chat-spaces/"
-                    + WebTestIds.nextId()
-                    + "/environments/"
-                    + envId
-                    + "/directories")
+                "/api/spaces/" + WebTestIds.nextId() + "/environments/" + envId + "/directories")
             .header("Content-Type", "application/json")
             .POST(HttpRequest.BodyPublishers.ofString("{}")),
         404);
@@ -441,7 +435,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     JsonNode created =
         send(
             secondClient,
-            request(secondOrigin, "/api/chat-spaces/" + spaceId + "/sessions")
+            request(secondOrigin, "/api/spaces/" + spaceId + "/sessions")
                 .header("Idempotency-Key", UUID.randomUUID().toString())
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(createBody)),
@@ -486,7 +480,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     JsonNode ownerCreated =
         send(
             ownerClient(),
-            request(ownerOrigin, "/api/chat-spaces/" + spaceId + "/sessions")
+            request(ownerOrigin, "/api/spaces/" + spaceId + "/sessions")
                 .header("Idempotency-Key", UUID.randomUUID().toString())
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(createBody)),
@@ -527,7 +521,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     JsonNode fork =
         send(
             secondClient,
-            request(secondOrigin, "/api/chat-spaces/" + spaceId + "/forks")
+            request(secondOrigin, "/api/spaces/" + spaceId + "/forks")
                 .header("Idempotency-Key", UUID.randomUUID().toString())
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(forkBody)),
@@ -549,7 +543,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     JsonNode schedule =
         send(
             secondClient,
-            request(secondOrigin, "/api/chat-spaces/" + spaceId + "/schedules")
+            request(secondOrigin, "/api/spaces/" + spaceId + "/schedules")
                 .header("Idempotency-Key", UUID.randomUUID().toString())
                 .header("Content-Type", "application/json")
                 .POST(
@@ -563,16 +557,13 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
                             .formatted(agentId, envId, cwd.toAbsolutePath()))),
             200);
     Long scheduleId = Long.valueOf(schedule.required("id").asString());
-    ChatSpaceScheduleDispatcher schedules =
-        secondContext.getBean(ChatSpaceScheduleDispatcher.class);
+    ScheduleDispatcher schedules = secondContext.getBean(ScheduleDispatcher.class);
     WorkClaim claim = awaitScheduleClaim(schedules);
     schedules.dispatch(claim);
     JsonNode runs =
         send(
             secondClient,
-            request(
-                    secondOrigin,
-                    "/api/chat-spaces/" + spaceId + "/schedules/" + scheduleId + "/runs")
+            request(secondOrigin, "/api/spaces/" + spaceId + "/schedules/" + scheduleId + "/runs")
                 .GET(),
             200);
     JsonNode run = runs.required("items").get(0);
@@ -659,7 +650,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     jdbc.update("delete from cluster_node where id=?", ownerNode);
     var unavailableResponse =
         secondClient.send(
-            request(secondOrigin, "/api/chat-spaces/" + spaceId + "/sessions")
+            request(secondOrigin, "/api/spaces/" + spaceId + "/sessions")
                 .header("Idempotency-Key", UUID.randomUUID().toString())
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(createBody))
@@ -693,7 +684,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     Files.writeString(
         projectSkill.resolve("SKILL.md"), skillMarkdown("Project Notes", "project description"));
     String spaceId =
-        send(secondClient, request(second, "/api/chat-spaces").GET(), 200)
+        send(secondClient, request(second, "/api/spaces").GET(), 200)
             .get(0)
             .required("id")
             .asString();
@@ -705,7 +696,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
             .put("workspaceMode", "EXISTING")
             .put("agentId", agentId.toString())
             .toString();
-    JsonNode session = post(second, "/api/chat-spaces/" + spaceId + "/sessions", sessionBody, 200);
+    JsonNode session = post(second, "/api/spaces/" + spaceId + "/sessions", sessionBody, 200);
     Long sessionId = Long.valueOf(session.required("sessionId").asString());
     String thread = "/api/harness/threads/" + session.required("threadId").asString();
     workersStart();
@@ -1328,7 +1319,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     workersStarted = true;
   }
 
-  private WorkClaim awaitScheduleClaim(ChatSpaceScheduleDispatcher schedules) throws Exception {
+  private WorkClaim awaitScheduleClaim(ScheduleDispatcher schedules) throws Exception {
     long deadline = System.nanoTime() + Duration.ofSeconds(75).toNanos();
     while (System.nanoTime() < deadline) {
       var claim = schedules.claim();

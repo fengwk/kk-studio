@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import test from 'node:test'
 
 // 直接运行 case，只替换 HTTP/事件边界。
-import { createChatSpace } from '../lib/harness.mjs'
+import { createSpace } from '../lib/harness.mjs'
 import { getCase } from '../run-matrix.mjs'
 
 const CASE_ID = 'real.stop_partial_continue'
@@ -228,14 +228,14 @@ function createStopCaseContext({ exitConverges = true } = {}) {
       return new FakeApplicationEventSocket(`ws://mock.invalid${path}`)
     },
     async createSpace(title) {
-      return (await createChatSpace(this, { title })).id
+      return (await createSpace(this, { title })).id
     },
     async request(url, options = {}) {
       const method = options.method || 'GET'
-      if (url === '/api/chat-spaces' && method === 'POST') {
+      if (url === '/api/spaces' && method === 'POST') {
         return { status: 201, json: { id: spaceId, title: options.body.title } }
       }
-      if (url === `/api/chat-spaces/${spaceId}/sessions` && method === 'POST') {
+      if (url === `/api/spaces/${spaceId}/sessions` && method === 'POST') {
         assert.equal(options.body.agentId, agentId)
         assert.equal(options.body.environmentId, environmentId)
         assert.equal(options.body.contents, null)
@@ -308,7 +308,7 @@ function createStopCaseContext({ exitConverges = true } = {}) {
     },
     async call(method, url, body) {
       if (method === 'DELETE' && [
-        `/api/chat-spaces/${spaceId}/threads/${threadId}`,
+        `/api/spaces/${spaceId}/threads/${threadId}`,
         `/api/platform/agents/${agentId}?expectedVersion=0`,
       ].includes(url)) {
         deleted.push(url)
@@ -323,13 +323,13 @@ function createStopCaseContext({ exitConverges = true } = {}) {
           json: [{ id: environmentId, name: 'mock-env', status: 'READY', statusExpiresAt: null }],
         }
       }
-      if (method === 'GET' && url === `/api/chat-spaces/${spaceId}/tree`) {
-        return { status: 200, json: { groups: [], sessions: [{ id: sessionId, title: 's', threads: [{ id: threadId, title: 'main' }] }] } }
+      if (method === 'GET' && url === `/api/spaces/${spaceId}/tree`) {
+        return { status: 200, json: { folders: [], sessions: [{ id: sessionId, title: 's', threads: [{ id: threadId, title: 'main' }] }] } }
       }
-      if (method === 'GET' && url === '/api/chat-spaces') {
+      if (method === 'GET' && url === '/api/spaces') {
         return { status: 200, json: [{ id: spaceId, version: '3', title: 'fixture' }] }
       }
-      if (method === 'DELETE' && url === `/api/chat-spaces/${spaceId}`) {
+      if (method === 'DELETE' && url === `/api/spaces/${spaceId}`) {
         assert.deepEqual(body, { name: 'fixture', expectedVersion: '3' })
         deleted.push(url)
         return { status: 204, json: null }

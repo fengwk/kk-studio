@@ -2,10 +2,10 @@ package fun.fengwk.kkstudio.studio;
 
 import org.jspecify.annotations.Nullable;
 
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleRunDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleRunPageDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleTargetDTO;
+import fun.fengwk.kkstudio.studio.dto.ScheduleDTO;
+import fun.fengwk.kkstudio.studio.dto.ScheduleRunDTO;
+import fun.fengwk.kkstudio.studio.dto.ScheduleRunPageDTO;
+import fun.fengwk.kkstudio.studio.dto.ScheduleTargetDTO;
 import fun.fengwk.kkstudio.studio.dto.ScheduleTriggerDTO;
 import fun.fengwk.kkstudio.studio.schedule.ScheduleDefinition;
 import fun.fengwk.kkstudio.studio.schedule.ScheduleRun;
@@ -23,7 +23,7 @@ final class ScheduleMappings {
 
   static ScheduleTrigger acceptTrigger(ScheduleTriggerDTO input) {
     if (input == null || input.type() == null) {
-      throw ChatSpaceScheduleRules.invalid();
+      throw ScheduleRules.invalid();
     }
     return new ScheduleTrigger(
         input.type(),
@@ -36,13 +36,13 @@ final class ScheduleMappings {
         input.catchUpMinutes() == null ? DEFAULT_CATCH_UP_MINUTES : input.catchUpMinutes());
   }
 
-  static ScheduleTarget target(ChatSpaceScheduleTargetDTO input) {
+  static ScheduleTarget target(ScheduleTargetDTO input) {
     return input == null
         ? null
         : new ScheduleTarget(
             input.type(),
             input.threadId(),
-            input.groupId(),
+            input.folderId(),
             input.environmentId(),
             input.cwd(),
             input.workspaceMode());
@@ -60,23 +60,23 @@ final class ScheduleMappings {
         trigger.catchUpMinutes());
   }
 
-  static ChatSpaceScheduleTargetDTO targetDto(ScheduleTarget target, Long spaceId) {
+  static ScheduleTargetDTO targetDto(ScheduleTarget target, Long spaceId) {
     return target == null
         ? null
-        : new ChatSpaceScheduleTargetDTO(
+        : new ScheduleTargetDTO(
             target.type(),
             target.threadId() == null ? spaceId : null,
             target.threadId(),
-            target.groupId(),
+            target.folderId(),
             target.environmentId(),
             target.cwd(),
             target.workspaceMode());
   }
 
-  static ChatSpaceScheduleDTO toDto(ScheduleDefinition schedule) {
-    return new ChatSpaceScheduleDTO(
+  static ScheduleDTO toDto(ScheduleDefinition schedule) {
+    return new ScheduleDTO(
         schedule.id(),
-        schedule.chatSpaceId(),
+        schedule.spaceId(),
         schedule.title(),
         schedule.message(),
         schedule.enabled(),
@@ -84,17 +84,17 @@ final class ScheduleMappings {
         schedule.timeZone(),
         schedule.ownerUserId(),
         schedule.agentId(),
-        targetDto(schedule.target(), schedule.chatSpaceId()),
+        targetDto(schedule.target(), schedule.spaceId()),
         schedule.nextDueAt(),
         schedule.version());
   }
 
-  static ChatSpaceScheduleRunDTO toDto(ScheduleRun run) {
+  static ScheduleRunDTO toDto(ScheduleRun run) {
     return toDto(run, run.outputThreadId());
   }
 
-  private static ChatSpaceScheduleRunDTO toDto(ScheduleRun run, @Nullable Long outputThreadId) {
-    return new ChatSpaceScheduleRunDTO(
+  private static ScheduleRunDTO toDto(ScheduleRun run, @Nullable Long outputThreadId) {
+    return new ScheduleRunDTO(
         run.id(),
         run.scheduledAt(),
         run.startedAt(),
@@ -104,8 +104,8 @@ final class ScheduleMappings {
         outputThreadId);
   }
 
-  static ChatSpaceScheduleRunPageDTO toDto(ScheduleRunPage page, Set<Long> visibleOutputs) {
-    return new ChatSpaceScheduleRunPageDTO(
+  static ScheduleRunPageDTO toDto(ScheduleRunPage page, Set<Long> visibleOutputs) {
+    return new ScheduleRunPageDTO(
         page.items().stream()
             .map(
                 run -> {

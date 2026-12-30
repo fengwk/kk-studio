@@ -3,11 +3,11 @@ import { TEST_DEPLOYMENT } from '@/test-support/deployment-fixture'
 import { expect, test, type Page } from './fixture'
 import { networkInterfaces } from 'node:os'
 import { withLanPreview } from './ide-lan-preview'
-import type { ChatSpaceEnvironmentDTO } from '@/shared/api/generated/contracts'
+import type { SpaceEnvironmentDTO } from '@/shared/api/generated/contracts'
 import { ideSessionStorageKey } from '@/features/environment/ide/ide-session-state'
 import { APPLICATION_EVENTS_WEBSOCKET_URL, createApplicationEventsMuxPeer } from './application-events-mux'
 import { startIdeTestServer, type IdeTestServer } from './ide-origin-server'
-import { testChatSpaceEnvironment } from '@/test-support/environment-test-fixtures'
+import { testSpaceEnvironment } from '@/test-support/environment-test-fixtures'
 
 const URL = '/browser-tests/ide-pane-harness.html'
 const ENV = '2701131776000000001'
@@ -29,7 +29,7 @@ async function mockIde(page: Page, options: {
   failNextPut?: { status: number; reason: string; createViewBeforeFail?: boolean }
   previousWindowActive?: () => boolean
   studioOrigin?: string
-  capabilities?: ChatSpaceEnvironmentDTO['capabilities']
+  capabilities?: SpaceEnvironmentDTO['capabilities']
   allTabs?: boolean
 } = {}) {
   const envName = options.environmentName ?? 'local-node'
@@ -122,17 +122,17 @@ async function mockIde(page: Page, options: {
       activeSend = send
       if (message.type === 'subscribe') {
         const resource = message.resource as { kind?: string }
-        if (resource.kind === 'chat-space-tree') {
+        if (resource.kind === 'space-tree') {
           const { subscriptionId } = message
           if (typeof subscriptionId !== 'string') return
           send({ type: 'subscribed', resource, subscriptionId })
-          send({ type: 'event', resource, subscriptionId, name: 'snapshot', data: { groups: [], sessions: [] } })
+          send({ type: 'event', resource, subscriptionId, name: 'snapshot', data: { folders: [], sessions: [] } })
         } else {
           send({ type: 'subscribed', resource, cursor: '0' })
         }
       } else if (message.type === 'ide-use') {
         const incomingUsage = message.views as Record<string, unknown>[]
-        wsSpaceFields.push([message, ...incomingUsage].some(item => 'chatSpaceId' in item || 'spaceId' in item))
+        wsSpaceFields.push([message, ...incomingUsage].some(item => 'spaceId' in item || 'spaceId' in item))
         usages.set(connectionId, incomingUsage)
         const nextPending = new Map<string, { viewId: string; claimId: string; intentRevision: string; raw: Record<string, unknown> }>()
         const intents: Array<{ viewId: string; claimId: string; intentRevision: string }> = []
@@ -164,15 +164,15 @@ async function mockIde(page: Page, options: {
     if (url.pathname === '/api/workbench/environments') {
       expect(request.method()).toBe('GET')
       environmentReads.push(url.pathname)
-      const environments: ChatSpaceEnvironmentDTO[] = [
-        testChatSpaceEnvironment({
+      const environments: SpaceEnvironmentDTO[] = [
+        testSpaceEnvironment({
           id: ENV,
           name: envName,
           ownerId: options.environmentOwnerId ?? '101',
           capabilities: options.capabilities ?? [],
         }),
-        testChatSpaceEnvironment({ id: '2701131776000000002', name: 'remote-node', ownerId: '101', status: 'CONNECTING' }),
-        testChatSpaceEnvironment({ id: '2701131776000000003', name: 'spare-node', ownerId: '101', status: 'OFFLINE' }),
+        testSpaceEnvironment({ id: '2701131776000000002', name: 'remote-node', ownerId: '101', status: 'CONNECTING' }),
+        testSpaceEnvironment({ id: '2701131776000000003', name: 'spare-node', ownerId: '101', status: 'OFFLINE' }),
       ]
       await route.fulfill({ json: environments })
       return
@@ -186,7 +186,7 @@ async function mockIde(page: Page, options: {
     if (request.method() === 'PUT' && url.pathname.startsWith(`${path}/`) && !url.pathname.endsWith('/directory')) {
       const id = url.pathname.slice(path.length + 1)
       const body = request.postDataJSON() as Record<string, unknown>
-      expect(body).not.toHaveProperty('chatSpaceId')
+      expect(body).not.toHaveProperty('spaceId')
       expect(body).not.toHaveProperty('spaceId')
       const storedPending = await request.frame().page().evaluate(([key, viewId]) => {
         const pending = JSON.parse(sessionStorage.getItem(key) ?? '{}').recoveryByView?.[viewId]?.pending
@@ -583,7 +583,7 @@ test('keeps the iframe Document across split, swap, fullscreen, narrow hiding, a
 async function mockWorkbench(page: Page, environmentOwnerId = '101') {
   const context = page.context()
   await context.route('**/', async route => {
-    const entry = await route.fetch({ url: new globalThis.URL('/browser-tests/chat-space-route.html', route.request().url()).toString() })
+    const entry = await route.fetch({ url: new globalThis.URL('/browser-tests/space-route.html', route.request().url()).toString() })
     await route.fulfill({ response: entry })
   })
   const mock = await mockIde(page, { allTabs: true, environmentOwnerId })
@@ -594,9 +594,9 @@ async function mockWorkbench(page: Page, environmentOwnerId = '101') {
   return { mock, tabs }
 }
 
-test('opens independent IDE panes and preserves the editor when swapping bindings', { tag: '@chat-space-pane' }, async ({ page, context }) => {
+test('opens independent IDE panes and preserves the editor when swapping bindings', { tag: '@space-pane' }, async ({ page, context }) => {
   const { mock, tabs } = await mockWorkbench(page)
-  await context.route('**/api/chat-spaces', route => route.fulfill({ json: [{ id: '123', ownerUserId: '101', title: 'Fixture', version: '1' }] }))
+  await context.route('**/api/spaces', route => route.fulfill({ json: [{ id: '123', ownerUserId: '101', title: 'Fixture', version: '1' }] }))
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/')
   await page.getByRole('tab', { name: /^(Environments|环境)$/ }).click()
@@ -620,9 +620,9 @@ test('opens independent IDE panes and preserves the editor when swapping binding
   expect(Object.values(tabs[0]!.layout.bindings)).toEqual(Array(2).fill({ kind: 'vscode', environmentId: ENV }))
 })
 
-test('new window consumes the root IDE route without a space and restores a fresh view', { tag: '@chat-space-pane' }, async ({ page, context }) => {
+test('new window consumes the root IDE route without a space and restores a fresh view', { tag: '@space-pane' }, async ({ page, context }) => {
   const { mock, tabs } = await mockWorkbench(page)
-  await context.route('**/api/chat-spaces', route => route.fulfill({ json: [] }))
+  await context.route('**/api/spaces', route => route.fulfill({ json: [] }))
   const frame = await openIde(page)
   const original = frame.contentFrame().getByRole('textbox')
   await original.fill('keep this draft')
@@ -677,12 +677,12 @@ test('new window consumes the root IDE route without a space and restores a fres
   await expect(tabFrame).toHaveCount(0)
 })
 
-test('blocks editor input during membership recheck without reloading the iframe', { tag: '@chat-space-pane' }, async ({ page }) => {
+test('blocks editor input during membership recheck without reloading the iframe', { tag: '@space-pane' }, async ({ page }) => {
   const { mock } = await mockWorkbench(page, '102')
   let holdMembership = false
   let verifyMembership!: () => void
   const verification = new Promise<void>(resolve => { verifyMembership = resolve })
-  await page.route('**/api/chat-spaces', async route => {
+  await page.route('**/api/spaces', async route => {
     if (holdMembership) await verification
     await route.fulfill({ json: [] })
   })
@@ -702,7 +702,7 @@ test('blocks editor input during membership recheck without reloading the iframe
   await check()
 
   holdMembership = true
-  const membershipRead = page.waitForRequest(request => new globalThis.URL(request.url()).pathname === '/api/chat-spaces')
+  const membershipRead = page.waitForRequest(request => new globalThis.URL(request.url()).pathname === '/api/spaces')
   await setVisibility('visible')
   await membershipRead
   await expect(frame).toBeHidden()

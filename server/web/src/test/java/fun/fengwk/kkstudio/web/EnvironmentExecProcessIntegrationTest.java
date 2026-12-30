@@ -125,8 +125,8 @@ import fun.fengwk.kkstudio.platform.orchestration.RelayGrants;
 import fun.fengwk.kkstudio.platform.orchestration.WorkspaceMergeMaterials;
 import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
 import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
-import fun.fengwk.kkstudio.studio.ChatSpaceDirectory;
-import fun.fengwk.kkstudio.studio.ChatSpaceService;
+import fun.fengwk.kkstudio.studio.SpaceDirectory;
+import fun.fengwk.kkstudio.studio.SpaceService;
 import fun.fengwk.kkstudio.web.environment.DaemonBinary;
 import fun.fengwk.kkstudio.web.environment.LspInteropFixture;
 import fun.fengwk.kkstudio.web.storage.WebStorageS3TestConfiguration;
@@ -192,8 +192,8 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
   private UUID nodeInstanceId;
 
   @Autowired private JdbcTemplate jdbc;
-  @Autowired private ChatSpaceService chatSpaces;
-  @Autowired private ChatSpaceDirectory directory;
+  @Autowired private SpaceService spaces;
+  @Autowired private SpaceDirectory directory;
   @Autowired private StudioAccountService accounts;
   @Autowired private JsonMapper mapper;
   @Autowired private StudioNoiseKeys studioIdentity;
@@ -213,13 +213,13 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
 
   @Test
   void realCliListsAndCallsConfiguredMcpTools(@TempDir Path temp) throws Exception {
-    new RealMcpScenario(accounts, chatSpaces).run(temp, this, this::createWorkflowAgent);
+    new RealMcpScenario(accounts, spaces).run(temp, this, this::createWorkflowAgent);
   }
 
   @Test
   void realCliDeliversPublicThreadCommandsWithinSourceAuthority(@TempDir Path temp)
       throws Exception {
-    new RealThreadDeliveryScenario(this, accounts, chatSpaces, jdbc, store, threadProcessor, mapper)
+    new RealThreadDeliveryScenario(this, accounts, spaces, jdbc, store, threadProcessor, mapper)
         .run(temp);
   }
 
@@ -230,7 +230,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
     HttpClient http = HttpClient.newHttpClient();
     var admin = accounts.login("kkstudio", PASSWORD);
     var environment = createEnvironment(http, studio, admin.token(), "shell-jobs");
-    Long space = chatSpaces.create(ADMIN_ID, "shell-jobs").id();
+    Long space = spaces.create(ADMIN_ID, "shell-jobs").id();
     Path binary = DaemonBinary.build(DaemonBinary.repositoryRoot(), temp.resolve("kk-cli"));
     Path workdir = Files.createDirectory(temp.resolve("workspace"));
     Path cards = temp.resolve("cards");
@@ -255,7 +255,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       Seed stoppedSeed =
           seedRunningShell(
               environment.id().value(),
-              chatSpaces.create(ADMIN_ID, "stopped-shell").id(),
+              spaces.create(ADMIN_ID, "stopped-shell").id(),
               workdir.toString());
       Long cancelled =
           startShellJob(stoppedSeed, environment.id(), "sleep 45 & echo $! > child.pid; wait", 30);
@@ -348,7 +348,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
     HttpClient http = HttpClient.newHttpClient();
     var admin = accounts.login("kkstudio", PASSWORD);
     var environment = createEnvironment(http, studio, admin.token(), "shell-reclaim");
-    Long space = chatSpaces.create(ADMIN_ID, "shell-reclaim").id();
+    Long space = spaces.create(ADMIN_ID, "shell-reclaim").id();
     Path binary = DaemonBinary.build(DaemonBinary.repositoryRoot(), temp.resolve("kk-cli"));
     Path workdir = Files.createDirectory(temp.resolve("workspace"));
     Path cards = temp.resolve("cards");
@@ -482,7 +482,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
             "select id from agent where owner_user_id = ? and name = 'default-assistant'",
             Long.class,
             ADMIN_ID);
-    Long space = chatSpaces.create(ADMIN_ID, "exit-retention-" + UUID.randomUUID()).id();
+    Long space = spaces.create(ADMIN_ID, "exit-retention-" + UUID.randomUUID()).id();
 
     Path binary =
         DaemonBinary.build(
@@ -494,7 +494,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
     try (DaemonProcess sourceDaemon = startDaemon(binary, source, cardRoot, sourceWorkdir)) {
       awaitReady(source.id());
       var sessionRequest =
-          HttpRequest.newBuilder(studio.resolve("/api/chat-spaces/" + space + "/sessions"))
+          HttpRequest.newBuilder(studio.resolve("/api/spaces/" + space + "/sessions"))
               .header("Origin", studio.toString())
               .header("Cookie", StudioBrowserSession.COOKIE + "=" + admin.token())
               .header("Content-Type", "application/json")
@@ -747,7 +747,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
           jdbc.update(
               "update agent set cli_permissions='{READ,COLLABORATE}' where id=?",
               defaultAgentId()));
-      Long space = chatSpaces.create(ADMIN_ID, "env-exec-" + UUID.randomUUID()).id();
+      Long space = spaces.create(ADMIN_ID, "env-exec-" + UUID.randomUUID()).id();
       Seed seed = seedRunningShell(fixtureSource.id().value(), space, sourceWorkdir.toString());
       claimToolWork(seed, fixtureSource.id().value());
 
@@ -822,7 +822,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
           () -> acknowledgedRemoteCount(seed, fixtureTarget.id()) == 2L,
           "Studio did not settle both exec receipts");
 
-      Long stopSpace = chatSpaces.create(ADMIN_ID, "env-exec-stop-" + UUID.randomUUID()).id();
+      Long stopSpace = spaces.create(ADMIN_ID, "env-exec-stop-" + UUID.randomUUID()).id();
       Seed stopSeed =
           seedRunningShell(fixtureSource.id().value(), stopSpace, sourceWorkdir.toString());
       // Only stopSeed is available. A second claim for seed must roll back that lease.
@@ -1054,7 +1054,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
 
       // A completed local publish remains complete, while Stop races a later publish's final
       // authorization after the real preliminary execution lookup has already succeeded.
-      Long publishSpace = chatSpaces.create(ADMIN_ID, "env-exec-publish-" + UUID.randomUUID()).id();
+      Long publishSpace = spaces.create(ADMIN_ID, "env-exec-publish-" + UUID.randomUUID()).id();
       Seed publishSeed =
           seedRunningShell(fixtureSource.id().value(), publishSpace, sourceWorkdir.toString());
       claimToolWork(publishSeed, fixtureSource.id().value());
@@ -1193,7 +1193,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
                       .routeGeneration(fixtureTarget.id())
                       .filter(generation -> !targetGeneration.equals(generation))
                       .isPresent());
-      Long revokedSpace = chatSpaces.create(ADMIN_ID, "env-exec-revoked-" + UUID.randomUUID()).id();
+      Long revokedSpace = spaces.create(ADMIN_ID, "env-exec-revoked-" + UUID.randomUUID()).id();
       Seed revokedSeed =
           seedRunningShell(fixtureSource.id().value(), revokedSpace, sourceWorkdir.toString());
       claimToolWork(revokedSeed, fixtureSource.id().value());
@@ -1274,8 +1274,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
   }
 
   private RealManagedWorkspaceScenario managedWorkspaceScenario() {
-    return new RealManagedWorkspaceScenario(
-        this, accounts, chatSpaces, jdbc, store, defaultAgentId());
+    return new RealManagedWorkspaceScenario(this, accounts, spaces, jdbc, store, defaultAgentId());
   }
 
   @Test
@@ -1286,23 +1285,22 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
 
   void revokeFixtureSpace(Long actor, Long space) {
     Long owner = accounts.create("other-space-owner", PASSWORD, StudioRole.USER).id();
-    chatSpaces.putMember(actor, space, owner);
-    chatSpaces.transfer(actor, space, owner, chatSpaces.requireMember(actor, space).version());
-    chatSpaces.removeMember(owner, space, actor);
+    spaces.putMember(actor, space, owner);
+    spaces.transfer(actor, space, owner, spaces.requireMember(actor, space).version());
+    spaces.removeMember(owner, space, actor);
   }
 
   @Test
   void realCliSessionExportPublishesOnlyVisibleHistoryAndRejectsCrossSpace(@TempDir Path temp)
       throws Exception {
     StudioAccountService.Login admin = accounts.login("kkstudio", PASSWORD);
-    Long space = chatSpaces.create(ADMIN_ID, "session-export-" + UUID.randomUUID()).id();
+    Long space = spaces.create(ADMIN_ID, "session-export-" + UUID.randomUUID()).id();
     String privateMarker = "PRIVATE-SESSION-EXPORT-CWD-" + UUID.randomUUID();
     try (var cli =
         openRealCli(
             temp, admin, space, defaultAgentId(), "session-export", privateMarker, privateMarker)) {
       Path workdir = cli.workdir();
-      Long otherSpace =
-          chatSpaces.create(ADMIN_ID, "session-export-other-" + UUID.randomUUID()).id();
+      Long otherSpace = spaces.create(ADMIN_ID, "session-export-other-" + UUID.randomUUID()).id();
       Seed otherSpaceSeed =
           seedRunningShell(cli.environment().value(), otherSpace, workdir.toString());
       revokeFixtureSpace(ADMIN_ID, otherSpace);
@@ -1330,7 +1328,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       long publishedReceipts = countDirectories(managedTemp);
       CapabilityOutcome denied =
           cli.run("thread", "history", "export", otherSpaceSeed.threadId().toString());
-      assertTrue(denied.error(), "a session in another Chat Space must be rejected");
+      assertTrue(denied.error(), "a session in another Space must be rejected");
       denied.assertCapabilityFailure();
       assertEquals(publishedReceipts, countDirectories(managedTemp));
     }
@@ -1343,21 +1341,20 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
     accounts.create(username, PASSWORD, StudioRole.USER);
     var owner = accounts.login(username, PASSWORD);
     Long actor = owner.user().id();
-    Long space = chatSpaces.create(actor, "CLI workflow").id();
-    Long otherSpace = chatSpaces.create(actor, "Other CLI space").id();
-    Long foreignGroup =
+    Long space = spaces.create(actor, "CLI workflow").id();
+    Long otherSpace = spaces.create(actor, "Other CLI space").id();
+    Long foreignFolder =
         directory
-            .createGroup(
-                actor, otherSpace, new ChatSpaceDirectory.CreateGroup(null, "Other folder"))
+            .createFolder(actor, otherSpace, new SpaceDirectory.CreateFolder(null, "Other folder"))
             .id();
     Long folder =
         directory
-            .createGroup(actor, space, new ChatSpaceDirectory.CreateGroup(null, "Intake folder"))
+            .createFolder(actor, space, new SpaceDirectory.CreateFolder(null, "Intake folder"))
             .id();
     Long agent = createWorkflowAgent(actor);
     try (var cli =
         openRealCli(temp, owner, space, agent, "workflow-host", "workflow space", null)) {
-      new CliBusinessWorkflow(cli, owner, space).verify(agent, folder, otherSpace, foreignGroup);
+      new CliBusinessWorkflow(cli, owner, space).verify(agent, folder, otherSpace, foreignFolder);
     }
   }
 
@@ -1368,8 +1365,8 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
     accounts.create("cli-shared-member", PASSWORD, StudioRole.USER);
     var owner = accounts.login("cli-shared-owner", PASSWORD);
     var member = accounts.login("cli-shared-member", PASSWORD);
-    Long space = chatSpaces.create(owner.user().id(), "Shared CLI space").id();
-    chatSpaces.putMember(owner.user().id(), space, member.user().id());
+    Long space = spaces.create(owner.user().id(), "Shared CLI space").id();
+    spaces.putMember(owner.user().id(), space, member.user().id());
     Long ownerAgent = createWorkflowAgent(owner.user().id());
     Long memberAgent = createWorkflowAgent(member.user().id());
     try (var first = openRealCli(ownerHome, owner, space, ownerAgent, "owner-host", "work", null);
@@ -1388,8 +1385,8 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
     var member = accounts.login(username, PASSWORD);
     assertEquals(StudioRole.USER, member.user().role());
     Long actor = member.user().id();
-    Long space = chatSpaces.create(ADMIN_ID, "Member CLI space").id();
-    chatSpaces.putMember(ADMIN_ID, space, actor);
+    Long space = spaces.create(ADMIN_ID, "Member CLI space").id();
+    spaces.putMember(ADMIN_ID, space, actor);
     Long agent = createWorkflowAgent(actor);
     try (var cli = openRealCli(temp, member, space, agent, "member-host", "workspace", null)) {
       new CliBusinessWorkflow(cli, member, space).verifyMemberDeletePreview(agent);
@@ -1548,7 +1545,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
   @Test
   void realCliThreadControlsRespectExecutionIdentity(@TempDir Path temp) throws Exception {
     new RealThreadControlScenario(
-            store, runtime, jdbc, accounts, chatSpaces, shellJobProcessor, nodeInstanceId)
+            store, runtime, jdbc, accounts, spaces, shellJobProcessor, nodeInstanceId)
         .verify(temp, this::openRealCli);
   }
 
@@ -1612,7 +1609,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       }
       try (DaemonProcess daemon = startDaemon(binary, environment, cardRoot, workdir)) {
         awaitCapabilities(environment.id(), EnvironmentCapabilityIds.PROCESS_EXEC.value());
-        Long space = chatSpaces.create(ADMIN_ID, "shell-lsp-" + UUID.randomUUID()).id();
+        Long space = spaces.create(ADMIN_ID, "shell-lsp-" + UUID.randomUUID()).id();
         Seed seed = seedRunningShell(environment.id().value(), space, workdir.toString());
         claimToolWork(seed, environment.id().value());
         probe.run(
@@ -1707,7 +1704,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
           jdbc.update(
               "update agent set cli_permissions='{READ,COLLABORATE}' where id=?",
               defaultAgentId()));
-      Long space = chatSpaces.create(ADMIN_ID, "env-copy-fault-" + UUID.randomUUID()).id();
+      Long space = spaces.create(ADMIN_ID, "env-copy-fault-" + UUID.randomUUID()).id();
       Seed seed = seedRunningShell(source.id().value(), space, sourceWorkdir.toString());
       claimToolWork(seed, source.id().value());
       String contents = "the original source bytes\n";

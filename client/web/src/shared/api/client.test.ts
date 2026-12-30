@@ -42,8 +42,8 @@ describe('HTTP client', () => {
     expect(url('DELETE /api/platform/models/{*name}', {
       path: { name: 'a/b c' }, query: { expectedVersion: '1' },
     })).toBe('/api/platform/models/a/b%20c?expectedVersion=1')
-    expect(url('GET /api/chat-spaces/{spaceId}/tree', { path: { spaceId: 'a/b c' } }))
-      .toBe('/api/chat-spaces/a%2Fb%20c/tree')
+    expect(url('GET /api/spaces/{spaceId}/tree', { path: { spaceId: 'a/b c' } }))
+      .toBe('/api/spaces/a%2Fb%20c/tree')
     // 类型断言由 tsc 检查，不执行无效请求。
     // eslint-disable-next-line no-constant-condition
     if (false) {
@@ -54,7 +54,7 @@ describe('HTTP client', () => {
       // @ts-expect-error 必填查询参数不能省略。
       request('DELETE /api/platform/providers/{name}', { path: { name: 'x' } })
       // @ts-expect-error 路径参数类型由路由表约束。
-      url('GET /api/chat-spaces/{spaceId}/tree', { path: { spaceId: 1 } })
+      url('GET /api/spaces/{spaceId}/tree', { path: { spaceId: 1 } })
     }
   })
 
@@ -65,9 +65,9 @@ describe('HTTP client', () => {
       .mockResolvedValueOnce(new Response('{"title":"A"}', { headers: { 'Content-Type': 'application/json' } }))
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
     vi.stubGlobal('fetch', fetchMock)
-    expect(await request('POST /api/chat-spaces', { body: { title: 'A' } }))
+    expect(await request('POST /api/spaces', { body: { title: 'A' } }))
       .toEqual({ title: 'A' })
-    expect(fetchMock.mock.calls[0]![0]).toBe('/api/chat-spaces')
+    expect(fetchMock.mock.calls[0]![0]).toBe('/api/spaces')
     expect(fetchMock.mock.calls[0]![1]).toMatchObject({
       method: 'POST', body: '{"title":"A"}',
       headers: { 'Accept-Language': 'en-US', 'Content-Type': 'application/json' },
@@ -84,8 +84,8 @@ describe('HTTP client', () => {
     vi.stubGlobal('fetch', fetchMock)
     const body = { title: 'Space' }
     const idempotencyKey = '51da3dff-990a-47d6-8742-4057699b9374'
-    await request('POST /api/chat-spaces', { body }, { idempotencyKey })
-    expect(fetchMock).toHaveBeenCalledWith('/api/chat-spaces', expect.objectContaining({
+    await request('POST /api/spaces', { body }, { idempotencyKey })
+    expect(fetchMock).toHaveBeenCalledWith('/api/spaces', expect.objectContaining({
       method: 'POST', body: JSON.stringify(body),
       headers: expect.objectContaining({ 'Idempotency-Key': idempotencyKey }),
     }))
@@ -105,7 +105,7 @@ describe('HTTP client', () => {
       .mockResolvedValueOnce(new Response('denied', { status: 403 })))
     let error: unknown
     try {
-      await request('GET /api/chat-spaces', {})
+      await request('GET /api/spaces', {})
     } catch (caught) {
       error = caught
     }
@@ -117,14 +117,14 @@ describe('HTTP client', () => {
     expect(apiErrorDetail(error)).toBe('changed')
     expect(isConflictReason(new ApiError('x', 409, 'conflict', { reason: 'STALE' }), 'STALE'))
       .toBe(false)
-    await expect(request('GET /api/chat-spaces', {})).rejects.toMatchObject({
+    await expect(request('GET /api/spaces', {})).rejects.toMatchObject({
       status: 502, code: 'upstream_failed',
     })
     // Fallback codes mirror the server's framework mapping.
-    await expect(request('GET /api/chat-spaces', {})).rejects.toMatchObject({
+    await expect(request('GET /api/spaces', {})).rejects.toMatchObject({
       status: 401, code: 'unauthorized',
     })
-    await expect(request('GET /api/chat-spaces', {})).rejects.toMatchObject({
+    await expect(request('GET /api/spaces', {})).rejects.toMatchObject({
       status: 403, code: 'forbidden',
     })
   })
@@ -156,7 +156,7 @@ describe('HTTP client', () => {
     if (contentType) headers.set('Content-Type', contentType)
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(new TextEncoder().encode(body), { headers })))
 
-    const error = await request('GET /api/chat-spaces', {}).catch((cause: unknown) => cause)
+    const error = await request('GET /api/spaces', {}).catch((cause: unknown) => cause)
     expect(error).toBeInstanceOf(ApiError)
     expect(error).toMatchObject({ status: 200, code: 'unexpected_content_type' })
   })
@@ -192,7 +192,7 @@ describe('HTTP client', () => {
       }))
       .mockResolvedValueOnce(new Response('script', { headers: { 'Content-Type': 'application/octet-stream' } }))
       .mockResolvedValueOnce(new Response('bytes', { headers: { 'Content-Type': 'text/plain' } })))
-    expect(await request('GET /api/chat-spaces', {})).toEqual({ n: 1 })
+    expect(await request('GET /api/spaces', {})).toEqual({ n: 1 })
     const script: string = await request('GET /api/platform/environments/{environmentId}/uninstall-script', {
       path: { environmentId: '1' }, query: { os: 'linux' },
     })
@@ -209,7 +209,7 @@ describe('HTTP client', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(body, {
       status, headers: body === null ? {} : { 'Content-Type': 'application/json' },
     })))
-    const result = request('GET /api/chat-spaces', {})
+    const result = request('GET /api/spaces', {})
     await expect(result).rejects.toBeInstanceOf(ApiError)
     await expect(result).rejects.toMatchObject({ status, code: 'empty_response' })
   })
@@ -228,11 +228,11 @@ describe('HTTP client', () => {
         status: 404, headers: { 'Content-Type': 'application/problem+json; charset=utf-8' },
       }))
     vi.stubGlobal('fetch', transport)
-    await expect(request('GET /api/chat-spaces', {})).resolves.toEqual([])
+    await expect(request('GET /api/spaces', {})).resolves.toEqual([])
     await expect(request('DELETE /api/platform/models/{*name}', {
       path: { name: 'a' }, query: { expectedVersion: '1' },
     })).resolves.toBeUndefined()
-    await expect(request('GET /api/chat-spaces', {}))
+    await expect(request('GET /api/spaces', {}))
       .rejects.toMatchObject({ status: 404, code: 'not_found' })
   })
 
@@ -247,7 +247,7 @@ describe('HTTP client', () => {
       .mockResolvedValueOnce(new Response(null, { status: 205 }))
       .mockResolvedValueOnce(new Response(null, { status: 200, headers: { 'Content-Length': '0' } }))
     vi.stubGlobal('fetch', transport)
-    const blob = await request('GET /api/chat-spaces/{spaceId}/sessions/{sessionId}/temp-attachments/{receiptId}/archive/download', {
+    const blob = await request('GET /api/spaces/{spaceId}/sessions/{sessionId}/temp-attachments/{receiptId}/archive/download', {
       path: { spaceId: '1', sessionId: '2', receiptId: '3' },
     })
     expect(blob).toBeInstanceOf(Blob)
@@ -258,7 +258,7 @@ describe('HTTP client', () => {
     expect(text).toBe('')
     await expect(executeFetch('/api/blob', { responseType: 'blob' })).resolves.toBeUndefined()
     await expect(executeFetch('/api/blob', { responseType: 'blob' })).resolves.toBeUndefined()
-    await expect(request('PUT /api/chat-spaces/{spaceId}/members/{userId}', {
+    await expect(request('PUT /api/spaces/{spaceId}/members/{userId}', {
       path: { spaceId: 's', userId: 'u' },
     })).resolves.toBeUndefined()
   })
@@ -286,10 +286,10 @@ describe('HTTP client', () => {
       status: 409, headers: { 'Content-Type': 'application/problem+json' },
     }))
     vi.stubGlobal('fetch', transport)
-    await expect(request('GET /api/chat-spaces', {}, { signal: AbortSignal.abort() }))
+    await expect(request('GET /api/spaces', {}, { signal: AbortSignal.abort() }))
       .rejects.toMatchObject({ name: 'AbortError' })
     expect(transport).not.toHaveBeenCalled()
-    await expect(request('GET /api/chat-spaces', {}))
+    await expect(request('GET /api/spaces', {}))
       .rejects.toMatchObject({ status: 409, code: 'conflict' })
   })
 
@@ -299,12 +299,12 @@ describe('HTTP client', () => {
     vi.stubGlobal('fetch', vi.fn((_url, init: RequestInit) => new Promise((_resolve, reject) => {
       init.signal?.addEventListener('abort', () => reject(init.signal?.reason))
     })))
-    const timed = request('GET /api/chat-spaces', {})
+    const timed = request('GET /api/spaces', {})
     const assertion = expect(timed).rejects.toMatchObject({ code: 'timeout' })
     await vi.advanceTimersByTimeAsync(60000)
     await assertion
     const controller = new AbortController()
-    const aborted = request('GET /api/chat-spaces', {}, { signal: controller.signal, timeoutMs: 0 })
+    const aborted = request('GET /api/spaces', {}, { signal: controller.signal, timeoutMs: 0 })
     controller.abort()
     await expect(aborted).rejects.toMatchObject({ name: 'AbortError' })
   })
@@ -320,7 +320,7 @@ describe('HTTP client', () => {
         init.signal?.addEventListener('abort', () => reject(init.signal?.reason))
       }),
     })))
-    const pending = request('GET /api/chat-spaces', {}, { timeoutMs: 5 })
+    const pending = request('GET /api/spaces', {}, { timeoutMs: 5 })
     const assertion = expect(pending).rejects.toMatchObject({ code: 'timeout' })
     await vi.advanceTimersByTimeAsync(5)
     await assertion
@@ -329,7 +329,7 @@ describe('HTTP client', () => {
   // 网络失败不依赖服务端错误信封。
   it('normalizes network failures', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('offline')))
-    await expect(request('GET /api/chat-spaces', {}))
+    await expect(request('GET /api/spaces', {}))
       .rejects.toMatchObject({ name: 'ApiError', code: 'network_error', message: 'offline' })
   })
 })

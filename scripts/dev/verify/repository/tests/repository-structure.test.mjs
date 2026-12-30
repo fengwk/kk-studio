@@ -649,13 +649,13 @@ test('guide pages may link back but must be reachable inside their own section',
   const root = createRepositoryMirror()
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const check = () => execFileSync(process.execPath, [CHECK_SCRIPT, '--root', root], { cwd: root, encoding: 'utf8', stdio: 'pipe' })
-  const concept = path.join(root, 'docs/product/concepts/chat-space.md')
+  const concept = path.join(root, 'docs/product/concepts/space.md')
   writeFileSync(concept, `${readFileSync(concept, 'utf8')}\n[产品](../README.md)\n`)
   const operations = path.join(root, 'docs/operations/README.md')
-  writeFileSync(operations, `${readFileSync(operations, 'utf8')}\n[空间](../product/concepts/chat-space.md)\n`)
+  writeFileSync(operations, `${readFileSync(operations, 'utf8')}\n[空间](../product/concepts/space.md)\n`)
   check()
   writeFileSync(path.join(root, 'docs/product/README.md'), '# 产品\n')
-  assert.throws(check, (error) => error.stderr.includes('docs/product/concepts/chat-space.md: unreachable from docs/product/README.md'))
+  assert.throws(check, (error) => error.stderr.includes('docs/product/concepts/space.md: unreachable from docs/product/README.md'))
 })
 
 test('docs DAG guard enforces 3-role recursive ownership, design isolation, spec acyclicity, and zero upward body links', () => {
@@ -737,7 +737,7 @@ test('schema column and reference description guards fail closed on drift or bar
     })
   try {
     // 1. Renaming a column in a documented SQL table fails with both missing and unknown column diagnostics.
-    const dataModelPath = path.join(mirrorRoot, 'docs/server/chat-space/data-model.md')
+    const dataModelPath = path.join(mirrorRoot, 'docs/server/studio/data-model.md')
     const original = readFileSync(dataModelPath, 'utf8')
     const space = original.match(/^### `space`\n[\s\S]*?(?=^### )/mu)?.[0]
     assert.ok(space, 'expected space table section')
@@ -747,8 +747,8 @@ test('schema column and reference description guards fail closed on drift or bar
     writeFileSync(dataModelPath, mutatedColumn)
     assert.throws(check, (error) => {
       assert.equal(error.status, 1)
-      assert.ok(error.stderr.includes("docs/server/chat-space/data-model.md: table 'space' missing columns from V1__schema.sql: id"))
-      assert.ok(error.stderr.includes("docs/server/chat-space/data-model.md: table 'space' lists unknown columns not in V1__schema.sql: id_typo"))
+      assert.ok(error.stderr.includes("docs/server/studio/data-model.md: table 'space' missing columns from V1__schema.sql: id"))
+      assert.ok(error.stderr.includes("docs/server/studio/data-model.md: table 'space' lists unknown columns not in V1__schema.sql: id_typo"))
       return true
     })
 
@@ -758,7 +758,7 @@ test('schema column and reference description guards fail closed on drift or bar
     writeFileSync(dataModelPath, bareRef)
     assert.throws(check, (error) => {
       const stderr = error.stderr || ''
-      return stderr.includes("docs/server/chat-space/data-model.md:") &&
+      return stderr.includes("docs/server/studio/data-model.md:") &&
         stderr.includes("reference entry must include a purpose description after '：'")
     })
   } finally {

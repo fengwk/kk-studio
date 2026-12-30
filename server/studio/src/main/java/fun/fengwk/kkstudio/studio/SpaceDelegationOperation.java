@@ -1,0 +1,42 @@
+package fun.fengwk.kkstudio.studio;
+
+import tools.jackson.databind.ObjectMapper;
+
+import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
+import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.ExecutionRequest;
+
+import java.util.List;
+import java.util.Objects;
+import java.util.function.BooleanSupplier;
+
+/** Shared strict failure mapping for explicit delegation CLI operations. */
+public abstract class SpaceDelegationOperation implements ExecutionOperations.Operation {
+  protected final SpaceDelegationService delegations;
+  private final ObjectMapper json;
+
+  protected SpaceDelegationOperation(SpaceDelegationService delegations, ObjectMapper json) {
+    this.delegations = Objects.requireNonNull(delegations);
+    this.json = Objects.requireNonNull(json);
+  }
+
+  @Override
+  public final ExecutionResult execute(ExecutionRequest input) {
+    var args = input.args();
+    var authorized = input.authorized();
+    try {
+      SpaceDelegationService.requireAuthorized(authorized);
+      return ExecutionOperations.success(json, invoke(input.execution(), args, authorized));
+    } catch (DomainException failure) {
+      return ExecutionOperations.businessFailure(failure, args);
+    } catch (IllegalArgumentException invalid) {
+      return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS);
+    }
+  }
+
+  protected abstract Object invoke(
+      Execution execution, List<String> args, BooleanSupplier authorized) throws DomainException;
+}

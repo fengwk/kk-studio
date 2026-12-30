@@ -1,0 +1,16 @@
+package fun.fengwk.kkstudio.studio.dto;
+
+import org.jspecify.annotations.Nullable;
+
+import fun.fengwk.kkstudio.studio.schedule.ScheduleRunOutcome;
+
+import java.time.Instant;
+
+public record ScheduleRunDTO(
+    Long id,
+    Instant scheduledAt,
+    @Nullable Instant startedAt,
+    Long actorUserId,
+    ScheduleRunOutcome result,
+    @Nullable String reason,
+    @Nullable Long outputThreadId) {}

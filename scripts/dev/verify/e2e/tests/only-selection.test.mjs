@@ -336,10 +336,10 @@ test('failed UI build removes only its partial output and preserves existing ass
 
 test('only forwards UI ids to UI and supports mixed, UI-only, and API-only selection', () => {
   // 显式选择必须收窄两个矩阵，不能运行未请求的 UI 用例。
-  const mixed = runEntry(['--ui', '--only', 'session.attachment_unknown_file', '--only', 'ui.chat-space.smoke'])
+  const mixed = runEntry(['--ui', '--only', 'session.attachment_unknown_file', '--only', 'ui.space.smoke'])
   assert.equal(mixed.status, 0, mixed.stderr)
-  assert.deepEqual(mixed.api.slice(-4), ['--only', 'session.attachment_unknown_file', '--only', 'ui.chat-space.smoke'])
-  assert.deepEqual(mixed.ui.slice(-2), ['--only', 'ui.chat-space.smoke'])
+  assert.deepEqual(mixed.api.slice(-4), ['--only', 'session.attachment_unknown_file', '--only', 'ui.space.smoke'])
+  assert.deepEqual(mixed.ui.slice(-2), ['--only', 'ui.space.smoke'])
   assert.ok(!mixed.ui.includes('session.attachment_unknown_file'))
   assert.ok(!mixed.api.includes('--ui-only'))
 

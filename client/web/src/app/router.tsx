@@ -6,15 +6,15 @@ import { StateBlock } from '@/shared/ui/feedback/StateBlock'
 
 const CliConfirmationRoute = lazy(() => import('./CliConfirmationRoute'))
 const SettingsRoute = lazy(async () => ({ default: (await import('@/app/SettingsRoute')).SettingsRoute }))
-const ChatSpaceRoute = lazy(async () => ({ default: (await import('@/app/ChatSpaceRoute')).ChatSpaceRoute }))
+const SpaceRoute = lazy(async () => ({ default: (await import('@/app/SpaceRoute')).SpaceRoute }))
 
 export function AppRouter() {
   const { t } = useI18n()
   return <Routes>
     <Route path="/confirm-cli/:requestId" element={<Suspense fallback={<PageLoading label={t('account.loading')} />}><CliConfirmationRoute /></Suspense>} />
     <Route path="/settings/:section" element={<Suspense fallback={<PageLoading label={t('settings.loading')} />}><SettingsRoute /></Suspense>} />
-    <Route path="/" element={<Suspense fallback={<PageLoading label={t('chatSpace.loading')} />}><ChatSpaceRoute /></Suspense>} />
-    <Route path="/spaces/:spaceId" element={<Suspense fallback={<PageLoading label={t('chatSpace.loading')} />}><ChatSpaceRoute /></Suspense>} />
-    <Route path="*" element={<StateBlock title={t('chatSpace.unavailable')} tone="danger" />} />
+    <Route path="/" element={<Suspense fallback={<PageLoading label={t('space.loading')} />}><SpaceRoute /></Suspense>} />
+    <Route path="/spaces/:spaceId" element={<Suspense fallback={<PageLoading label={t('space.loading')} />}><SpaceRoute /></Suspense>} />
+    <Route path="*" element={<StateBlock title={t('space.unavailable')} tone="danger" />} />
   </Routes>
 }

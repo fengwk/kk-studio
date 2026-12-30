@@ -23,14 +23,14 @@ import java.util.function.Supplier;
 class ExecutionDiscoveryOperations {
   private final ObjectMapper json;
   private final ExecutionDiscovery discovery;
-  private final ChatSpaceService spaces;
+  private final SpaceService spaces;
   private final ExecutionTransactions transactions;
   private final CliConfirmations confirmations;
 
   ExecutionDiscoveryOperations(
       ObjectMapper json,
       ExecutionDiscovery discovery,
-      ChatSpaceService spaces,
+      SpaceService spaces,
       ExecutionTransactions transactions,
       CliConfirmations confirmations) {
     this.confirmations = confirmations;

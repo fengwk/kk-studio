@@ -5,8 +5,8 @@ import path from 'node:path'
 import { TINY_PNG } from '../lib/fixtures.mjs'
 import {
   canonicalUuid,
-  createChatSpaceSession,
-  deleteChatSpaceSession,
+  createSpaceSession,
+  deleteSpaceSession,
   getThreadSnapshot,
   listEnvironments,
   requireReadImageResource,
@@ -39,7 +39,7 @@ registerCase({
   level: 'L1',
   requires: ['tools'],
   title: '会话附件文件凭据、下载签名与同源流',
-  docs: '通过 READY Environment 创建带首条 ATTACHMENT 的 ChatSpace 会话，从持久用户消息读取 fileToken，验证下载签名、预览签名和同源流；非成员无法读取 Thread，匿名持有令牌也不能读取文件。仅使用未配置的 seed Provider。',
+  docs: '通过 READY Environment 创建带首条 ATTACHMENT 的 Space 会话，从持久用户消息读取 fileToken，验证下载签名、预览签名和同源流；非成员无法读取 Thread，匿名持有令牌也不能读取文件。仅使用未配置的 seed Provider。',
   async run(ctx) {
     const environment = (await listEnvironments(ctx)).find((candidate) => candidate.status === 'READY')
     assert(environment, 'session attachment requires a READY Environment')
@@ -62,7 +62,7 @@ registerCase({
     let held
     let primaryError
     try {
-      held = await createChatSpaceSession(ctx, spaceId, {
+      held = await createSpaceSession(ctx, spaceId, {
         ...placement,
         idempotencyKey: cid(),
         title: 'Image attachment',
@@ -86,7 +86,7 @@ registerCase({
     } finally {
       if (held) {
         try {
-          await deleteChatSpaceSession(ctx, spaceId, held.sessionId)
+          await deleteSpaceSession(ctx, spaceId, held.sessionId)
         } catch (error) {
           primaryError ??= error
         }
@@ -118,7 +118,7 @@ registerCase({
         abilities: { inputModalities: ['TEXT', 'IMAGE'] },
       })
       cleanup.spaceId = await ctx.createSpace(`e2e-${marker}`)
-      const session = await createChatSpaceSession(ctx, cleanup.spaceId, {
+      const session = await createSpaceSession(ctx, cleanup.spaceId, {
         environmentId: environment.id,
         cwd: environment.homeDirectory,
         agentId: catalog.agent.id,
@@ -187,7 +187,7 @@ registerCase({
         cwd: resolvedEnvRoot,
         agentId: catalog.agent.id,
       }
-      held = await createChatSpaceSession(ctx, spaceId, {
+      held = await createSpaceSession(ctx, spaceId, {
         ...placement,
         idempotencyKey: cid(),
         title: 'Tool read image',

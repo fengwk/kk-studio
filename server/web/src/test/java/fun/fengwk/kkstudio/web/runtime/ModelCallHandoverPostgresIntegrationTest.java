@@ -51,9 +51,9 @@ import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO;
 import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsService;
 import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsUpdateDTO;
-import fun.fengwk.kkstudio.studio.ChatSpaceService;
-import fun.fengwk.kkstudio.studio.ChatSpaceSessionCreation;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceSessionCreateDTO;
+import fun.fengwk.kkstudio.studio.SpaceService;
+import fun.fengwk.kkstudio.studio.SpaceSessionCreation;
+import fun.fengwk.kkstudio.studio.dto.SpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 
@@ -93,8 +93,8 @@ class ModelCallHandoverPostgresIntegrationTest extends WebPostgresTestSupport {
   @Autowired private ModelGateway modelGateway;
   @Autowired private RealtimeEventSink realtimeEvents;
   @Autowired private Clock clock;
-  @Autowired private ChatSpaceService spaces;
-  @Autowired private ChatSpaceSessionCreation sessions;
+  @Autowired private SpaceService spaces;
+  @Autowired private SpaceSessionCreation sessions;
   @Autowired private EnvironmentHostQueries hostQueries;
   @Autowired private SystemSettingsService settings;
 
@@ -237,7 +237,7 @@ class ModelCallHandoverPostgresIntegrationTest extends WebPostgresTestSupport {
             ownerId,
             space.id(),
             UUID.randomUUID(),
-            new ChatSpaceSessionCreateDTO(
+            new SpaceSessionCreateDTO(
                 "model call handover",
                 null,
                 environmentId,

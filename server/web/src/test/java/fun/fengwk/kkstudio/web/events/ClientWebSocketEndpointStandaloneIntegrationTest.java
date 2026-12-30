@@ -372,8 +372,8 @@ class ClientWebSocketEndpointStandaloneIntegrationTest {
     }
 
     @Bean
-    ChatSpaceTreeEventPublisher chatSpaceTreeEventPublisher() {
-      return mock(ChatSpaceTreeEventPublisher.class);
+    SpaceTreeEventPublisher spaceTreeEventPublisher() {
+      return mock(SpaceTreeEventPublisher.class);
     }
 
     @Bean
@@ -387,7 +387,7 @@ class ClientWebSocketEndpointStandaloneIntegrationTest {
     }
 
     @Bean
-    SpaceAccess chatSpaceAccess() {
+    SpaceAccess spaceAccess() {
       return mock(SpaceAccess.class);
     }
   }

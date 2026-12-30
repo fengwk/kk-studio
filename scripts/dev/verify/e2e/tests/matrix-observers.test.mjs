@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { setImmediate } from 'node:timers/promises'
 
-import { waitForApprovalRequest } from '../ui/chat-space-contracts.mjs'
-import { waitForComposer } from '../ui/chat-space-helpers.mjs'
+import { waitForApprovalRequest } from '../ui/space-contracts.mjs'
+import { waitForComposer } from '../ui/space-helpers.mjs'
 import { HoldingOpenAiMock, isAttachmentNameEllipsized } from '../ui/composer-matrix.mjs'
 
 test('approval deadline is cancelled on success and expires at ten seconds otherwise', async (t) => {

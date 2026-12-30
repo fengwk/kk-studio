@@ -38,13 +38,13 @@ it.skipIf(!process.env.KK_TEMP_INTEROP_PHASE || process.env.KK_TEMP_INTEROP_PHAS
   const connected = new Promise<void>(resolve => {
     unsub = manager.subscribeIdentity(identity => { if (identity != null) resolve() })
   })
-  const chatSpaceId = required('KK_TEMP_INTEROP_SPACE')
+  const spaceId = required('KK_TEMP_INTEROP_SPACE')
   const environmentId = required('KK_TEMP_INTEROP_ENV')
   const cwd = required('KK_TEMP_INTEROP_CWD')
   const sessionId = required('KK_TEMP_INTEROP_SESSION')
   const threadId = required('KK_TEMP_INTEROP_THREAD')
   const operationId = '77777777-7777-4777-8777-777777777777'
-  const upload = { mode: 'upload', chatSpaceId, environmentId, cwd, sessionId, threadId, operationId } as const
+  const upload = { mode: 'upload', spaceId, environmentId, cwd, sessionId, threadId, operationId } as const
   async function transfer<T>(intent: FileGrantIntent, run: (connection: TempFileConnection) => Promise<T>): Promise<T> {
     const target = await manager.requestFileGrant(intent)
     const stopMaintaining = await manager.maintainFileGrant(intent)
@@ -66,7 +66,7 @@ it.skipIf(!process.env.KK_TEMP_INTEROP_PHASE || process.env.KK_TEMP_INTEROP_PHAS
     const phase = required('KK_TEMP_INTEROP_PHASE')
     if (phase !== 'online') {
       const read = {
-        mode: 'read', chatSpaceId, receiptId: required('KK_TEMP_INTEROP_RECEIPT'),
+        mode: 'read', spaceId, receiptId: required('KK_TEMP_INTEROP_RECEIPT'),
         operationId: crypto.randomUUID(),
       } as const
       if (phase === 'removed') {
@@ -83,11 +83,11 @@ it.skipIf(!process.env.KK_TEMP_INTEROP_PHASE || process.env.KK_TEMP_INTEROP_PHAS
     const otherSession = required('KK_TEMP_INTEROP_OTHER_SESSION')
     const otherSpace = required('KK_TEMP_INTEROP_OTHER_SPACE')
     await expect(manager.requestFileGrant({ ...upload, sessionId: otherSession })).rejects.toMatchObject({ status: 'DENIED' })
-    await expect(manager.requestFileGrant({ ...upload, chatSpaceId: otherSpace })).rejects.toMatchObject({ status: 'DENIED' })
+    await expect(manager.requestFileGrant({ ...upload, spaceId: otherSpace })).rejects.toMatchObject({ status: 'DENIED' })
     await expect(manager.requestFileGrant({ ...upload, cwd: cwd + '-mismatch' })).rejects.toMatchObject({ status: 'DENIED' })
 
     const createIntent = {
-      mode: 'upload', chatSpaceId, environmentId, cwd, operationId,
+      mode: 'upload', spaceId, environmentId, cwd, operationId,
       createKey: '88888888-8888-4888-8888-888888888888',
     } as const
     await expect(transfer(createIntent, connection => queryTempUpload(connection, operationId)))
@@ -116,9 +116,9 @@ it.skipIf(!process.env.KK_TEMP_INTEROP_PHASE || process.env.KK_TEMP_INTEROP_PHAS
     }))).toMatchObject({ receiptId: result.receiptId })
 
     const read = {
-      mode: 'read', chatSpaceId, receiptId: result.receiptId, operationId: crypto.randomUUID(),
+      mode: 'read', spaceId, receiptId: result.receiptId, operationId: crypto.randomUUID(),
     } as const
-    await expect(manager.requestFileGrant({ ...read, chatSpaceId: otherSpace })).rejects.toMatchObject({ status: 'DENIED' })
+    await expect(manager.requestFileGrant({ ...read, spaceId: otherSpace })).rejects.toMatchObject({ status: 'DENIED' })
     const chunks: Buffer[] = []
     await transfer(read, connection => readTempFile(connection, read.operationId, chunk => {
       chunks.push(Buffer.from(chunk))
@@ -150,7 +150,7 @@ it.skipIf(process.env.KK_TEMP_INTEROP_PHASE !== 'rtc')('uses scoped grants for r
     const socketErrors: string[] = []
     page.on('websocket', socket => socket.on('socketerror', error => socketErrors.push(error)))
     const intent = {
-      mode: 'upload', chatSpaceId: required('KK_TEMP_INTEROP_SPACE'), environmentId: required('KK_TEMP_INTEROP_ENV'),
+      mode: 'upload', spaceId: required('KK_TEMP_INTEROP_SPACE'), environmentId: required('KK_TEMP_INTEROP_ENV'),
       cwd: required('KK_TEMP_INTEROP_CWD'), sessionId: required('KK_TEMP_INTEROP_SESSION'),
       threadId: required('KK_TEMP_INTEROP_THREAD'),
     } as const

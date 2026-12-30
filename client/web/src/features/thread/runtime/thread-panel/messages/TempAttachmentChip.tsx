@@ -8,7 +8,7 @@ import './resource-attachments.css'
 
 // eslint-disable-next-line react-refresh/only-export-components
 export const TempAttachmentContext = createContext<{
-  chatSpaceId: string
+  spaceId: string
   events: ApplicationEventManager
   archive: (receiptId: string, signal: AbortSignal) => Promise<void>
   readArchive: (receiptId: string, signal: AbortSignal) => Promise<Blob | null>
@@ -47,7 +47,7 @@ export function TempAttachmentChip({ name, receiptId }: { name: string; receiptI
     setStatus('busy')
     setRoute(null)
     const { signal } = controller
-    const { chatSpaceId, events } = access
+    const { spaceId, events } = access
     try {
       if (action === 'save') {
         await access.archive(receiptId, signal)
@@ -61,7 +61,7 @@ export function TempAttachmentChip({ name, receiptId }: { name: string; receiptI
           saveDownload(blob, name)
         } else {
           const operationId = createUuid()
-          const intent = { mode: 'read' as const, chatSpaceId, receiptId, operationId }
+          const intent = { mode: 'read' as const, spaceId, receiptId, operationId }
           for (let attempt = 0; ; attempt++) {
             signal.throwIfAborted()
             const target = await events.requestFileGrant(intent, signal)
@@ -108,7 +108,7 @@ export function TempAttachmentChip({ name, receiptId }: { name: string; receiptI
     {route && <span role="status">{t('ai.runtime.composer.transferRoute', {
       route: t(route === 'P2P' ? 'ai.runtime.composer.transferRouteP2P' : 'ai.runtime.composer.transferRouteRelay'),
     })}</span>}
-    {status === 'offline' ? <span role="status">{t('chatSpace.offline')}</span>
+    {status === 'offline' ? <span role="status">{t('space.offline')}</span>
       : unavailable || status === 'failed' ? <span role="status">{t('ai.runtime.message.resourceUnavailable')}</span> : null}
   </span>
 }

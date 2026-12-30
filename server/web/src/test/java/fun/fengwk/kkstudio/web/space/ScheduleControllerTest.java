@@ -1,0 +1,312 @@
+package fun.fengwk.kkstudio.web.space;
+
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.format.support.DefaultFormattingConversionService;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+
+import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipalArgumentResolver;
+import fun.fengwk.kkstudio.platform.account.role.StudioRole;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
+import fun.fengwk.kkstudio.platform.i18n.MessageService;
+import fun.fengwk.kkstudio.studio.ScheduleDispatcher;
+import fun.fengwk.kkstudio.studio.Schedules;
+import fun.fengwk.kkstudio.studio.dto.ScheduleDTO;
+import fun.fengwk.kkstudio.studio.dto.ScheduleDraftDTO;
+import fun.fengwk.kkstudio.studio.dto.SchedulePatchDTO;
+import fun.fengwk.kkstudio.studio.dto.ScheduleRunDTO;
+import fun.fengwk.kkstudio.studio.dto.ScheduleRunPageDTO;
+import fun.fengwk.kkstudio.studio.dto.ScheduleTargetDTO;
+import fun.fengwk.kkstudio.studio.dto.ScheduleTriggerDTO;
+import fun.fengwk.kkstudio.studio.http.ScheduleController;
+import fun.fengwk.kkstudio.studio.schedule.ScheduleRunOutcome;
+import fun.fengwk.kkstudio.studio.schedule.ScheduleTargetType;
+import fun.fengwk.kkstudio.studio.schedule.ScheduleTriggerFrequency;
+import fun.fengwk.kkstudio.studio.schedule.ScheduleTriggerType;
+import fun.fengwk.kkstudio.web.HttpBoundaryConfiguration;
+import fun.fengwk.kkstudio.web.StrictHttpJsonMapperTestSupport;
+import fun.fengwk.kkstudio.web.advice.ProblemAdvice;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+class ScheduleControllerTest {
+  private static final Long ACTOR_ID = 9007199254741204L;
+  private static final Long SPACE_ID = 9007199254741205L;
+  private static final Long SCHEDULE_ID = 9007199254741206L;
+  private static final Long AGENT_ID = 9007199254741207L;
+  private static final Long ENVIRONMENT_ID = 9007199254741208L;
+  private static final UUID KEY = UUID.fromString("50000000-0000-0000-0000-000000000005");
+  private static final Instant DUE = Instant.parse("2030-01-01T09:00:00Z");
+
+  private final Schedules schedules = mock(Schedules.class);
+  private final ScheduleDispatcher dispatcher = mock(ScheduleDispatcher.class);
+  private final StudioPrincipal actor = new StudioPrincipal(ACTOR_ID, StudioRole.USER);
+  private final ScheduleDTO schedule =
+      new ScheduleDTO(
+          SCHEDULE_ID,
+          SPACE_ID,
+          "Morning",
+          "Check in",
+          true,
+          dailyTrigger(),
+          "UTC",
+          ACTOR_ID,
+          AGENT_ID,
+          new ScheduleTargetDTO(
+              ScheduleTargetType.NEW_SESSION,
+              SPACE_ID,
+              null,
+              null,
+              ENVIRONMENT_ID,
+              "/schedule-work",
+              WorkspaceMode.EXISTING),
+          DUE,
+          7);
+  private MockMvc mvc;
+
+  @BeforeEach
+  void setUp() {
+    when(schedules.list(ACTOR_ID)).thenReturn(List.of(schedule));
+    when(schedules.create(ACTOR_ID, KEY, draft())).thenReturn(schedule);
+    when(schedules.patch(ACTOR_ID, SCHEDULE_ID, patchRequest())).thenReturn(schedule);
+    when(schedules.runs(ACTOR_ID, SCHEDULE_ID, "cursor-1"))
+        .thenReturn(new ScheduleRunPageDTO(List.of(run()), "cursor-2"));
+    when(schedules.runs(ACTOR_ID, SCHEDULE_ID, null))
+        .thenReturn(new ScheduleRunPageDTO(List.of(run()), null));
+    when(dispatcher.run(ACTOR_ID, SCHEDULE_ID, KEY)).thenReturn(run());
+
+    // Use the web module's real principal resolver, strict request mapper and ProblemAdvice.
+    var configuration = new HttpBoundaryConfiguration(StrictHttpJsonMapperTestSupport.get());
+    var conversionService = new DefaultFormattingConversionService();
+    configuration.addFormatters(conversionService);
+    mvc =
+        MockMvcBuilders.standaloneSetup(new ScheduleController(schedules, dispatcher))
+            .setMessageConverters(StrictHttpJsonMapperTestSupport.httpMessageConverter())
+            .setConversionService(conversionService)
+            .setCustomArgumentResolvers(new StudioPrincipalArgumentResolver())
+            .setControllerAdvice(
+                new HttpBoundaryConfiguration.CanonicalUuidBinding(),
+                new ProblemAdvice(new MessageService()))
+            .defaultRequest(get("/").requestAttr(StudioBrowserSession.PRINCIPAL_ATTRIBUTE, actor))
+            .build();
+  }
+
+  @Test
+  void listReturnsSchedules() throws Exception {
+    mvc.perform(get(path("")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].id").value(SCHEDULE_ID.toString()))
+        .andExpect(jsonPath("$[0].version").value(7))
+        .andExpect(jsonPath("$[0].target.workspaceMode").value("EXISTING"));
+
+    verify(schedules).list(ACTOR_ID);
+  }
+
+  /** Covers mutation routes, including UUID idempotency keys and the canonical version token. */
+  @Test
+  void createPatchDeleteAndRunForwardIdempotencyAndVersionInputs() throws Exception {
+    mvc.perform(
+            post(path(""))
+                .header("Idempotency-Key", KEY)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(createBody()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.id").value(SCHEDULE_ID.toString()));
+
+    mvc.perform(
+            patch(path("/" + SCHEDULE_ID))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {"expectedVersion":"7","enabled":false}
+                    """))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.version").value(7));
+
+    mvc.perform(delete(path("/" + SCHEDULE_ID)).param("expectedVersion", "7"))
+        .andExpect(status().isOk());
+
+    mvc.perform(post(path("/" + SCHEDULE_ID + "/runs")).header("Idempotency-Key", KEY))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.result").value("SUBMITTED"));
+
+    verify(schedules).create(ACTOR_ID, KEY, draft());
+    verify(schedules).patch(ACTOR_ID, SCHEDULE_ID, patchRequest());
+    verify(schedules).delete(ACTOR_ID, SCHEDULE_ID, 7L);
+    verify(dispatcher).run(ACTOR_ID, SCHEDULE_ID, KEY);
+  }
+
+  /** Confirms the runs endpoint forwards a cursor when present and null when omitted. */
+  @Test
+  void runsAcceptAnOptionalBeforeCursor() throws Exception {
+    mvc.perform(get(path("/" + SCHEDULE_ID + "/runs")).param("before", "cursor-1"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.items[0].id").value(run().id().toString()))
+        .andExpect(jsonPath("$.olderCursor").value("cursor-2"));
+
+    mvc.perform(get(path("/" + SCHEDULE_ID + "/runs")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.olderCursor").doesNotExist());
+
+    verify(schedules).runs(ACTOR_ID, SCHEDULE_ID, "cursor-1");
+    verify(schedules).runs(ACTOR_ID, SCHEDULE_ID, null);
+  }
+
+  /** Invalid controller inputs and missing required values use the production ProblemAdvice. */
+  @Test
+  void invalidInputsReturnProblemJsonFromTheHttpBoundary() throws Exception {
+    assertValidationProblem(
+        post(path(""))
+            .header("Idempotency-Key", "not-a-uuid")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(createBody()),
+        "INVALID_ARGUMENT");
+    assertValidationProblem(post(path("/" + SCHEDULE_ID + "/runs")), null);
+    assertValidationProblem(delete(path("/" + SCHEDULE_ID)), null);
+    assertValidationProblem(
+        delete(path("/" + SCHEDULE_ID)).param("expectedVersion", "01"), "INVALID_ARGUMENT");
+    assertValidationProblem(
+        post(path(""))
+            .header("Idempotency-Key", KEY)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(
+                createBody()
+                    .replace("\"workspaceMode\": \"EXISTING\"", "\"workspaceMode\": \"REMOTE\"")),
+        null);
+    assertValidationProblem(
+        post(path("/" + SCHEDULE_ID + "/runs")).header("Idempotency-Key", "not-a-uuid"),
+        "INVALID_ARGUMENT");
+  }
+
+  /** Business conflicts preserve their reason or version metadata across the HTTP boundary. */
+  @Test
+  void scheduleConflictsReturnProblemJsonWithConflictDetails() throws Exception {
+    when(schedules.create(ACTOR_ID, KEY, draft()))
+        .thenThrow(DomainException.conflict("IDEMPOTENCY_KEY_REUSED", "Key was already used"));
+    mvc.perform(
+            post(path(""))
+                .header("Idempotency-Key", KEY)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(createBody()))
+        .andExpect(status().isConflict())
+        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+        .andExpect(jsonPath("$.code").value("conflict"))
+        .andExpect(jsonPath("$.reason").value("IDEMPOTENCY_KEY_REUSED"));
+
+    doThrow(DomainException.versionConflict("schedule", 7L, 9L))
+        .when(schedules)
+        .delete(ACTOR_ID, SCHEDULE_ID, 7L);
+    mvc.perform(delete(path("/" + SCHEDULE_ID)).param("expectedVersion", "7"))
+        .andExpect(status().isConflict())
+        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+        .andExpect(jsonPath("$.code").value("version_conflict"))
+        .andExpect(jsonPath("$.errors.expectedVersion").value(7))
+        .andExpect(jsonPath("$.errors.actualVersion").value(9));
+  }
+
+  private void assertValidationProblem(MockHttpServletRequestBuilder request, String reason)
+      throws Exception {
+    var result =
+        mvc.perform(request)
+            .andExpect(status().isBadRequest())
+            .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+            .andExpect(jsonPath("$.status").value(400))
+            .andExpect(jsonPath("$.code").value("validation"));
+    if (reason != null) {
+      result.andExpect(jsonPath("$.reason").value(reason));
+    }
+  }
+
+  private static String path(String suffix) {
+    return "/api/schedules" + suffix;
+  }
+
+  private static ScheduleDraftDTO draft() {
+    // HTTP 绑定层不应用默认值：缺省的 catchUpMinutes 以 null 交给服务在接纳时处理。
+    return new ScheduleDraftDTO(
+        "Morning",
+        "Check in",
+        true,
+        new ScheduleTriggerDTO(
+            ScheduleTriggerType.REPEAT,
+            ScheduleTriggerFrequency.DAILY,
+            null,
+            "09:00",
+            null,
+            null,
+            null,
+            null),
+        "UTC",
+        AGENT_ID,
+        new ScheduleTargetDTO(
+            ScheduleTargetType.NEW_SESSION,
+            SPACE_ID,
+            null,
+            null,
+            ENVIRONMENT_ID,
+            "/schedule-work",
+            WorkspaceMode.EXISTING));
+  }
+
+  private static String createBody() {
+    return """
+        {
+          "title": "Morning",
+          "message": "Check in",
+          "enabled": true,
+          "trigger": {"type": "REPEAT", "frequency": "DAILY", "time": "09:00"},
+          "timeZone": "UTC",
+          "agentId": "%s",
+          "target": {
+            "type": "NEW_SESSION",
+            "spaceId": "%s",
+            "workspaceMode": "EXISTING",
+            "environmentId": "%s",
+            "cwd": "/schedule-work"
+          }
+        }
+        """
+        .formatted(AGENT_ID, SPACE_ID, ENVIRONMENT_ID);
+  }
+
+  private static SchedulePatchDTO patchRequest() {
+    return new SchedulePatchDTO("7", null, null, false, null, null, null, null);
+  }
+
+  private static ScheduleTriggerDTO dailyTrigger() {
+    return new ScheduleTriggerDTO(
+        ScheduleTriggerType.REPEAT,
+        ScheduleTriggerFrequency.DAILY,
+        null,
+        "09:00",
+        null,
+        null,
+        null,
+        10);
+  }
+
+  private static ScheduleRunDTO run() {
+    return new ScheduleRunDTO(
+        9007199254741209L, DUE, DUE, ACTOR_ID, ScheduleRunOutcome.SUBMITTED, null, null);
+  }
+}

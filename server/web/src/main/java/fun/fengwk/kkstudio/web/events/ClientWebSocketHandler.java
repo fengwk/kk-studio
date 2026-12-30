@@ -88,11 +88,11 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
   private final Map<String, ClientWebSocketTransport> carriers = new ConcurrentHashMap<>();
   private final Map<UUID, ClientEventConnection> connections = new ConcurrentHashMap<>();
   private final StudioAccountService accounts;
-  private final SpaceAccess chatSpaces;
+  private final SpaceAccess spaces;
   private final HarnessVisibility harnessVisibility;
-  private final ChatSpaceTreeEventPublisher chatSpaceTreePublisher;
+  private final SpaceTreeEventPublisher spaceTreePublisher;
   private final ThreadTreeEventPublisher threadTreePublisher;
-  private final Executor chatSpaceTreeExecutor;
+  private final Executor spaceTreeExecutor;
   private final ScheduledFuture<?> heartbeatTask;
   private final RelayRouter relays;
   private FileGrants fileGrants;
@@ -106,13 +106,13 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
       IdeBrowserUseRegistry browserUseRegistry,
       @Qualifier("applicationEventHeartbeatScheduler") ScheduledExecutorService heartbeatScheduler,
       StudioAccountService accounts,
-      SpaceAccess chatSpaces,
+      SpaceAccess spaces,
       HarnessVisibility harnessVisibility,
       RelayRouter relays,
       FileGrants fileGrants,
-      ChatSpaceTreeEventPublisher chatSpaceTreePublisher,
+      SpaceTreeEventPublisher spaceTreePublisher,
       ThreadTreeEventPublisher threadTreePublisher,
-      @Qualifier("applicationEventTreeExecutor") Executor chatSpaceTreeExecutor,
+      @Qualifier("applicationEventTreeExecutor") Executor spaceTreeExecutor,
       NotificationBus notifications) {
     this(
         hub,
@@ -123,12 +123,12 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         heartbeatScheduler,
         System::nanoTime,
         accounts,
-        chatSpaces,
+        spaces,
         harnessVisibility,
         relays,
-        chatSpaceTreePublisher,
+        spaceTreePublisher,
         threadTreePublisher,
-        chatSpaceTreeExecutor,
+        spaceTreeExecutor,
         Thread::startVirtualThread);
     this.fileGrants = fileGrants;
     notifications.subscribe("space_access", ignored -> accessChanged(), this::accessChanged);
@@ -143,12 +143,12 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
       ScheduledExecutorService heartbeatScheduler,
       LongSupplier nanoClock,
       StudioAccountService accounts,
-      SpaceAccess chatSpaces,
+      SpaceAccess spaces,
       HarnessVisibility harnessVisibility,
       RelayRouter relays,
-      ChatSpaceTreeEventPublisher chatSpaceTreePublisher,
+      SpaceTreeEventPublisher spaceTreePublisher,
       ThreadTreeEventPublisher threadTreePublisher,
-      Executor chatSpaceTreeExecutor,
+      Executor spaceTreeExecutor,
       Executor connectionWorker) {
     this.hub = Objects.requireNonNull(hub, "hub");
     this.codec = Objects.requireNonNull(codec, "codec");
@@ -158,11 +158,11 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
     this.nanoClock = Objects.requireNonNull(nanoClock, "nanoClock");
     this.connectionWorker = connectionWorker;
     this.accounts = Objects.requireNonNull(accounts, "accounts");
-    this.chatSpaces = Objects.requireNonNull(chatSpaces, "chatSpaces");
+    this.spaces = Objects.requireNonNull(spaces, "spaces");
     this.harnessVisibility = Objects.requireNonNull(harnessVisibility, "harnessVisibility");
-    this.chatSpaceTreePublisher = chatSpaceTreePublisher;
+    this.spaceTreePublisher = spaceTreePublisher;
     this.threadTreePublisher = threadTreePublisher;
-    this.chatSpaceTreeExecutor = chatSpaceTreeExecutor;
+    this.spaceTreeExecutor = spaceTreeExecutor;
     this.relays = relays;
     sendScheduler.setRemoveOnCancelPolicy(true);
     this.heartbeatTask =
@@ -332,7 +332,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
             fileGrants.issue(
                 browser.source,
                 StudioAccountService.loginSessionId(browser.token),
-                request.chatSpaceId(),
+                request.spaceId(),
                 request.environmentId(),
                 request.publicKey(),
                 new FileGrants.Request(
@@ -489,10 +489,10 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
             sender,
             new ClientEventConnection.AccountBinding(
                 accounts, token, principal.userId(), loginRequired),
-            chatSpaces,
+            spaces,
             harnessVisibility,
             new ClientEventConnection.TreeProjection(
-                chatSpaceTreePublisher, threadTreePublisher, chatSpaceTreeExecutor),
+                spaceTreePublisher, threadTreePublisher, spaceTreeExecutor),
             accessRevision,
             nanoClock.getAsLong());
     try {

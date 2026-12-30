@@ -102,7 +102,7 @@ test('trace write failure cannot replace Studio acceptance failure', t => {
 })
 
 test('schedule conflict reports only the scenario location, not the following support frame', t => {
-  const output = drive(t, 'events/chat-space-schedule-conflict.mjs',
-    'private-stack\n at chat-space-schedule-conflict.mjs:22:3\n at chat-space-browser.mjs:68:7')
+  const output = drive(t, 'events/space-schedule-conflict.mjs',
+    'private-stack\n at space-schedule-conflict.mjs:22:3\n at space-browser.mjs:68:7')
   assert.equal(output, 'stage config\nstage launch\nfailure AssertionError scenario 22:3\n')
 })

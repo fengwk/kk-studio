@@ -34,7 +34,7 @@ async function heartbeat(frames) {
   assert.equal(requestedPath, '/ws/client')
 }
 
-test('ChatSpace cases require tools and submit Start/Append using production turn bodies', async () => {
+test('Space cases require tools and submit Start/Append using production turn bodies', async () => {
   // 测试意图：这三个模型/API 场景退出默认 daemonless L1；Start 与 Append 都必须走 turn endpoint 的显式身份。
   for (const id of [
     'thread.queued_command_batch',
@@ -225,8 +225,8 @@ test('tool.read_turn accepts the exact Agent response and rejects other fields',
           name: 'main', version: '0', executionControl: 'RUNNABLE', status: 'IDLE', yoloEnabled: false,
         } } }
       }
-      if (route === '/api/chat-spaces') return { status: 200, json: [{ id: '112', title: 'fixture', version: '1' }] }
-      if (route === '/api/chat-spaces/112/tree') return { status: 200, json: { groups: [], sessions: [{ id: '113', title: 's', threads: [{ id: '114', title: 'main' }] }] } }
+      if (route === '/api/spaces') return { status: 200, json: [{ id: '112', title: 'fixture', version: '1' }] }
+      if (route === '/api/spaces/112/tree') return { status: 200, json: { folders: [], sessions: [{ id: '113', title: 's', threads: [{ id: '114', title: 'main' }] }] } }
       if (method === 'DELETE') { deleted.push(route); return { status: 204 } }
       if (method === 'GET' && route === '/api/platform/agents') return { json: [agent] }
       assert.equal(`${method} ${route}`, 'POST /api/platform/agents')
@@ -242,7 +242,7 @@ test('tool.read_turn accepts the exact Agent response and rejects other fields',
   deleted.length = 0
   await assert.rejects(run({}, true), error => error === primary)
   assert.deepEqual(diagnostics, ['tool-read-turn-failure.json', 'tool-read-turn-failure.txt'])
-  assert.deepEqual(deleted, ['/api/chat-spaces/112/threads/114', '/api/chat-spaces/112', '/api/platform/agents/108?expectedVersion=3'])
+  assert.deepEqual(deleted, ['/api/spaces/112/threads/114', '/api/spaces/112', '/api/platform/agents/108?expectedVersion=3'])
   for (const extra of [{ archived: false }, { environmentId: environment.id }, { skills: [] }]) {
     deleted.length = 0
     await assert.rejects(run(extra), /AgentDTO fields must be/)
@@ -403,7 +403,7 @@ async function runImageFixture(t, failure) {
     if (method === 'GET' && route === '/api/platform/agents') {
       return { status: 200, json: createdAgent ? [{ id: agentId, name: createdAgent.name, version: '1' }] : [] }
     }
-    if (method === 'DELETE' && route === `/api/chat-spaces/${spaceId}/threads/${heldThreadId}`) {
+    if (method === 'DELETE' && route === `/api/spaces/${spaceId}/threads/${heldThreadId}`) {
       assert.deepEqual(body, { confirmation: 's/main', lastBranch: true })
       branchDeleted = true
       return { status: 204 }
@@ -412,8 +412,8 @@ async function runImageFixture(t, failure) {
       cleanup.push(route.split('/')[3])
       return { status: 204, json: null }
     }
-    if (method === 'PUT' && route.startsWith(`/api/chat-spaces/${spaceId}/`)) return { status: 204, json: null }
-    if (method === 'POST' && route === `/api/chat-spaces/${spaceId}/sessions`) {
+    if (method === 'PUT' && route.startsWith(`/api/spaces/${spaceId}/`)) return { status: 204, json: null }
+    if (method === 'POST' && route === `/api/spaces/${spaceId}/sessions`) {
       assert.equal(createdSession, false)
       createdSession = true
       assert.equal(body.contents, null)
@@ -428,8 +428,8 @@ async function runImageFixture(t, failure) {
       }
       return { status: 200, json: { sessionId: heldSessionId, threadId: heldThreadId } }
     }
-    if (method === 'GET' && route === `/api/chat-spaces/${spaceId}/tree`) {
-      return { status: 200, json: { groups: [], sessions: createdSession && !branchDeleted ? [{ id: heldSessionId, title: 's', threads: [{ id: heldThreadId, title: 'main' }] }] : [] } }
+    if (method === 'GET' && route === `/api/spaces/${spaceId}/tree`) {
+      return { status: 200, json: { folders: [], sessions: createdSession && !branchDeleted ? [{ id: heldSessionId, title: 's', threads: [{ id: heldThreadId, title: 'main' }] }] : [] } }
     }
     if (method === 'POST' && route === `/api/harness/threads/${heldThreadId}/turns`) {
       // Exercise the live local OpenAI SSE mock registered by the case.

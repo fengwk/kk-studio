@@ -1,0 +1,26 @@
+/* Detail rows stay light; the section bar carries the visual grouping. */
+.space-status-thread {
+  display: grid;
+  min-width: 0;
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--fg);
+  text-align: start;
+  cursor: pointer;
+}
+.space-status-thread:hover { background: var(--hover); }
+.space-status-thread span, .space-status-source span {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.space-status-thread-space, .space-status-thread time {
+  color: var(--fg-muted); font-size: var(--font-size-xs);
+}
+.space-status-source { max-width: 100%; margin-block-end: var(--space-2); }
+.space-status-more {
+  justify-self: start; padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--surface); color: var(--fg); cursor: pointer;
+}
+.space-status-interaction { min-width: 0; padding-block: var(--space-2); overflow-wrap: anywhere; }

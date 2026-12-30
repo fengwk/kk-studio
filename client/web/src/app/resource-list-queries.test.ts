@@ -1,6 +1,6 @@
 import { QueryClient, QueryObserver, type QueryKey, type QueryObserverOptions } from '@tanstack/react-query'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { chatSpaceAgentsQuery, chatSpaceEnvironmentsQuery, chatSpaceMembersQuery } from '@/features/chat-space/queries'
+import { spaceAgentsQuery, spaceEnvironmentsQuery, spaceMembersQuery } from '@/features/space/queries'
 import { ownEnvironmentsQuery } from '@/features/environment/environment-queries'
 import { mcpServersQuery, modelsQuery, ownAgentsQuery, providersQuery, skillPackagesQuery, toolsQuery } from '@/shared/api/catalog-queries'
 
@@ -29,9 +29,9 @@ describe('resource list queries', () => {
     ['MCP servers', mcpServersQuery],
     ['skill packages', skillPackagesQuery],
     ['own environments', ownEnvironmentsQuery],
-    ['space members', chatSpaceMembersQuery(SPACE)],
-    ['space agents', chatSpaceAgentsQuery(SPACE)],
-    ['space environments', chatSpaceEnvironmentsQuery(SPACE)],
+    ['space members', spaceMembersQuery(SPACE)],
+    ['space agents', spaceAgentsQuery(SPACE)],
+    ['space environments', spaceEnvironmentsQuery(SPACE)],
   ])('hides the loaded %s once the server denies access', async (_, query) => {
     const respond = vi.fn().mockImplementation(async () => Response.json([]))
     vi.stubGlobal('fetch', respond)

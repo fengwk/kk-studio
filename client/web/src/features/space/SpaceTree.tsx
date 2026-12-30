@@ -1,0 +1,282 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { ChevronRight, Folder, FolderOpen, FolderPlus, MessageCircle, MessageSquare, MessageSquarePlus, MoreHorizontal, Pencil, Plus, Search, Trash2 } from 'lucide-react'
+import { useI18n } from '@/shared/i18n'
+import { IconButton } from '@/shared/ui/controls/IconButton'
+import '@/shared/ui/layout/list-row.css'
+import { TextInput } from '@/shared/ui/controls/TextInput'
+import { Menu, type MenuItem } from '@/shared/ui/overlays/Menu'
+import { canMovePointerFocus, usePointerFocusTracking } from './pointer-focus-guard'
+import { resolveTreeDrop, visibleRows, type TreeDrop, type TreeRow } from './resource-tree'
+import { bindTreeDrag } from './tree-drag'
+
+function RowIcon({ row, expanded }: { row: TreeRow; expanded?: boolean }) {
+  if (row.kind === 'folder') return expanded ? <FolderOpen aria-hidden="true" /> : <Folder aria-hidden="true" />
+  if (row.kind === 'session') return <MessageCircle aria-hidden="true" />
+  return <MessageSquare aria-hidden="true" />
+}
+
+export function SpaceTree({
+  writable,
+  roots,
+  index,
+  expanded,
+  toggle,
+  open,
+  createFolder,
+  createSession,
+  rename,
+  remove,
+  owner = false,
+  move,
+  reportDrag,
+  selectedId,
+  onSelect,
+  reveal,
+  onRevealHandled,
+  focusRequest,
+  onFocusRequestHandled,
+}: {
+  writable: boolean
+  roots: TreeRow[]
+  index: ReadonlyMap<string, TreeRow>
+  expanded: ReadonlySet<string>
+  toggle: (id: string, force?: boolean) => void
+  open: (row: TreeRow, anchor: HTMLElement) => void
+  createFolder: (parentId: string | null) => void
+  createSession: (parentId?: string) => void
+  rename: (row: TreeRow) => void
+  remove: (row: TreeRow) => void
+  owner?: boolean
+  move: (row: TreeRow, drop: TreeDrop) => void
+  reportDrag?: (message: string) => void
+  selectedId?: string
+  onSelect?: (id: string, userInitiated: boolean) => void
+  reveal?: { id: string; token: number } | null
+  onRevealHandled?: (token: number) => void
+  focusRequest?: number | null
+  onFocusRequestHandled?: (token: number) => void
+}) {
+  const { t } = useI18n()
+  usePointerFocusTracking()
+  const [filter, setFilter] = useState('')
+  const [localSelection, setLocalSelection] = useState('')
+  const selection = selectedId ?? localSelection
+  const select = useCallback((id: string, userInitiated: boolean) => {
+    if (selectedId === undefined) setLocalSelection(id)
+    onSelect?.(id, userInitiated)
+  }, [onSelect, selectedId])
+  const [menu, setMenu] = useState<{ id: string | null; anchor: HTMLElement }>()
+  if (!writable && menu) setMenu(undefined)
+  const list = useRef<HTMLDivElement>(null)
+  const createButton = useRef<HTMLButtonElement>(null)
+  const suppressUserFocusRef = useRef(false)
+  const keyboardNavFocusRef = useRef(false)
+  const pointerInsideRef = useRef(false)
+  const handledRevealRef = useRef(0)
+  const handledFocusRequestRef = useRef(0)
+  const rows = visibleRows(roots, expanded, filter)
+  const selected = rows.find(row => row.id === selection) ?? rows[0]
+  const drag = useRef<ReturnType<typeof bindTreeDrag>>(null)
+  const dragActions = useRef<Parameters<typeof bindTreeDrag>[1]>(null)
+  const canDrag = writable && !filter.trim()
+  useLayoutEffect(() => {
+    dragActions.current = {
+      lookup: id => index.get(id),
+      peers: row => (row.parentId === null ? roots : index.get(row.parentId)?.children ?? [])
+        .filter(peer => peer.kind === row.kind).map(peer => peer.id),
+      resolve: (source, target, y) => resolveTreeDrop(roots, index, source, target, y),
+      move: (id, drop) => { const row = index.get(id); if (row) { select(id, true); move(row, drop) } },
+      cancel: reason => reportDrag?.(t(`space.drag.${reason}`)),
+    }
+    if (canDrag) drag.current?.refresh()
+  })
+  useLayoutEffect(() => {
+    const element = list.current
+    if (!canDrag || !element) return
+    const binding = bindTreeDrag(element, {
+      lookup: id => dragActions.current?.lookup(id),
+      peers: row => dragActions.current?.peers(row) ?? [],
+      resolve: (...args) => dragActions.current?.resolve(...args),
+      move: (...args) => dragActions.current?.move(...args),
+      cancel: reason => dragActions.current?.cancel(reason),
+    })
+    drag.current = binding
+    return () => { binding.dispose(); drag.current = null }
+  }, [canDrag])
+  useEffect(() => {
+    if (!menu) return
+    const dismiss = (event: PointerEvent) => {
+      if (event.target instanceof Node && !menu.anchor.parentElement?.contains(event.target)) setMenu(undefined)
+    }
+    document.addEventListener('pointerdown', dismiss)
+    return () => document.removeEventListener('pointerdown', dismiss)
+  }, [menu])
+  useLayoutEffect(() => {
+    if (!reveal || handledRevealRef.current === reveal.token) return
+    if (!index.has(reveal.id)) {
+      handledRevealRef.current = reveal.token
+      onRevealHandled?.(reveal.token)
+      return
+    }
+    const rowEl = list.current?.querySelector<HTMLElement>(`[data-tree-row="${CSS.escape(reveal.id)}"]`)
+    if (!rowEl) return
+    handledRevealRef.current = reveal.token
+    rowEl.scrollIntoView?.({ block: 'nearest' })
+    onRevealHandled?.(reveal.token)
+  }, [index, onRevealHandled, reveal, rows])
+
+  useLayoutEffect(() => {
+    if (!focusRequest || handledFocusRequestRef.current === focusRequest) return
+    if (rows.length === 0 && filter.trim()) {
+      setFilter('')
+      return
+    }
+    handledFocusRequestRef.current = focusRequest
+    const target = rows.find(row => row.id === selection) ?? rows[0]
+    if (target) {
+      const rowEl = list.current?.querySelector<HTMLElement>(`[data-tree-row="${CSS.escape(target.id)}"]`)
+      if (rowEl) {
+        if (selection !== target.id) select(target.id, false)
+        rowEl.scrollIntoView?.({ block: 'nearest' })
+        suppressUserFocusRef.current = true
+        try {
+          rowEl.focus({ preventScroll: true })
+        } finally {
+          suppressUserFocusRef.current = false
+        }
+      }
+    }
+    if (!target) createButton.current?.focus({ preventScroll: true })
+    onFocusRequestHandled?.(focusRequest)
+  }, [filter, focusRequest, onFocusRequestHandled, rows, select, selection])
+
+  const focus = useCallback((id: string, userInitiated = true, preventScroll = false) => {
+    select(id, userInitiated)
+    const rowEl = list.current?.querySelector<HTMLElement>(`[data-tree-row="${CSS.escape(id)}"]`)
+    if (!rowEl) return
+    if (!preventScroll) rowEl.scrollIntoView?.({ block: 'nearest' })
+    if (userInitiated) keyboardNavFocusRef.current = true
+    else suppressUserFocusRef.current = true
+    try {
+      rowEl.focus(preventScroll ? { preventScroll: true } : undefined)
+    } finally {
+      keyboardNavFocusRef.current = false
+      suppressUserFocusRef.current = false
+    }
+  }, [select])
+
+  function activate(row: TreeRow, anchor: HTMLElement) {
+    if (row.kind === 'thread') open(row, anchor)
+    else if (row.kind === 'folder' || row.children.length) toggle(row.id)
+  }
+  function keys(event: KeyboardEvent<HTMLDivElement>, row: TreeRow) {
+    if (event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return
+    if (!writable && ['r', 'F2', 'd', 'Delete', 'ContextMenu', 'F10'].includes(event.key)) return
+    const i = rows.indexOf(row)
+    const parent = row.parentId && rows.find(candidate => candidate.id === row.parentId)
+    const child = rows[i + 1]?.parentId === row.id ? rows[i + 1] : undefined
+    switch (event.key) {
+      case 'j': case 'ArrowDown': focus(rows[i + 1]?.id ?? row.id); break
+      case 'k': case 'ArrowUp': focus(rows[i - 1]?.id ?? row.id); break
+      case 'Home': focus(rows[0]!.id); break
+      case 'End': focus(rows.at(-1)!.id); break
+      case 'h': case 'ArrowLeft':
+        if (child && !filter.trim()) toggle(row.id, false)
+        else if (parent) focus(parent.id)
+        break
+      case 'l': case 'ArrowRight':
+        if (child) focus(child.id)
+        else if (row.children.length) toggle(row.id, true)
+        break
+      case 'Enter': case ' ': activate(row, event.currentTarget); break
+      case 'r': case 'F2': rename(row); break
+      case 'd': case 'Delete': if (row.kind === 'folder' || (row.kind === 'thread' && owner)) remove(row); break
+      case 'ContextMenu': case 'F10': {
+        if (event.key === 'F10' && !event.shiftKey) return
+        const anchor = event.currentTarget.querySelector('button')
+        if (anchor) setMenu({ id: row.id, anchor })
+        break
+      }
+      default: return
+    }
+    event.preventDefault()
+    event.stopPropagation()
+  }
+  function createItems(parentId?: string): MenuItem[] {
+    return [
+      { icon: <MessageSquarePlus />, label: t('space.scheduleNewSession'), onSelect: () => createSession(parentId) },
+      { icon: <FolderPlus />, label: t('space.newFolder'), onSelect: () => { setFilter(''); createFolder(parentId ?? null) } },
+    ]
+  }
+  function menuItems(row: TreeRow): MenuItem[] {
+    const deletion = { icon: <Trash2 />, label: t('space.delete'), onSelect: () => remove(row) }
+    return [
+      ...(row.kind === 'folder' ? createItems(row.id) : []),
+      { icon: <Pencil />, label: t('space.rename'), onSelect: () => rename(row) },
+      ...(row.kind === 'folder' || (row.kind === 'thread' && owner) ? [deletion] : []),
+    ]
+  }
+
+  const empty = roots.length === 0 && !filter.trim()
+  return <>
+    <div className="space-tree-tools">
+      <label className="space-tree-filter">
+        <Search aria-hidden="true" />
+        <TextInput className="space-filter-input" type="search" aria-label={t('space.filter')}
+          placeholder={t('space.filter')} value={filter} onChange={event => setFilter(event.target.value)} />
+      </label>
+      {writable && <div className="space-create-menu">
+        <IconButton ref={createButton} className="space-touch" label={t('space.newItem')}
+          title={t('space.newItem')} aria-haspopup="menu" aria-expanded={menu?.id === null}
+          onClick={event => setMenu(menu?.id === null ? undefined : { id: null, anchor: event.currentTarget })}>
+          <Plus aria-hidden="true" />
+        </IconButton>
+        {menu?.id === null && <Menu items={createItems()} onClose={() => setMenu(undefined)} returnFocusTo={menu.anchor} />}
+      </div>}
+    </div>
+    {empty && <p className="space-tree-note">{t('space.emptyDirectory')}</p>}
+    {rows.length === 0 && filter.trim() && <p className="space-tree-note" role="status">{t('space.noMatches')}</p>}
+    <div className="space-tree" role="tree" aria-label={t('space.directory')} ref={list}
+      onPointerMove={event => {
+        if (pointerInsideRef.current || !selected || menu) return
+        if (!canMovePointerFocus(event)) return
+        pointerInsideRef.current = true
+        if (list.current?.contains(document.activeElement)) return
+        focus(selected.id, false, true)
+      }}
+      onPointerLeave={() => { pointerInsideRef.current = false }}>
+      {rows.map((row, i) => {
+        const movable = writable && row.kind !== 'thread' && !filter.trim()
+        const rowExpanded = row.children.length ? rows[i + 1]?.parentId === row.id : undefined
+        return <div key={row.id} className="space-row ui-list-row" role="treeitem" aria-level={row.level} data-ui-focus="row"
+          tabIndex={selected === row ? 0 : -1} aria-selected={selected === row} aria-expanded={rowExpanded}
+          aria-label={row.name} data-tree-row={row.id} data-tree-movable={movable || undefined} draggable={movable}
+          style={{ '--space-level': Math.min(6, row.level - 1) } as CSSProperties}
+          onKeyDown={event => keys(event, row)} onFocus={event => {
+            if (event.target !== event.currentTarget) return
+            if (suppressUserFocusRef.current) {
+              if (!selection) select(row.id, false)
+              return
+            }
+            if (keyboardNavFocusRef.current) {
+              keyboardNavFocusRef.current = false
+              return
+            }
+            select(row.id, selection !== row.id)
+          }}
+          onClick={event => { if (!(event.target as Element).closest('button, input, form')) { focus(row.id, true); activate(row, event.currentTarget) } }}>
+          <span className="space-row-chevron" aria-hidden="true">{row.children.length > 0 && <ChevronRight />}</span>
+          <RowIcon row={row} expanded={rowExpanded} />
+          <span className="ui-list-row-label" title={row.name}>{row.name}</span>
+          {writable && <div className="space-row-menu">
+            <IconButton className="space-more space-touch" label={t('space.actions', { name: row.name })} size="compact"
+              aria-haspopup="menu" aria-expanded={menu?.id === row.id} tabIndex={-1}
+              onClick={event => setMenu(menu?.id === row.id ? undefined : { id: row.id, anchor: event.currentTarget })}><MoreHorizontal /></IconButton>
+            {menu?.id === row.id && <Menu items={menuItems(row)} onClose={() => setMenu(undefined)} returnFocusTo={menu.anchor} />}
+          </div>}
+        </div>
+      })}
+      <div className="space-tree-root-drop" aria-hidden="true" data-tree-root-drop>{t('space.moveToRoot')}</div>
+    </div>
+  </>
+}

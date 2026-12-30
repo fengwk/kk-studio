@@ -58,26 +58,26 @@
 | `/api/auth/**`、`/api/users/**` | Platform 账号域 | 内置登录、改密、登出与管理员用户管理 |
 | `/api/platform/**`、`/api/me/**`、`/api/daemon/bind` | Platform 资产与设置域 | Provider、Model、Agent、Skill Package、MCP Server、Environment、绑定与上传、系统设置、插件、配置同步与 CLI 人工确认。Agent 和 Environment 的 `/shares` 按用户直接授权 |
 | `/api/harness/**` | Platform 执行适配层 | 会话历史、线程控制、回合提交、交互审批、资源访问与调试 |
-| `/api/chat-spaces/**` | Studio 协作空间 | 空间、成员、目录树、分支、工作区与附件归档 |
+| `/api/spaces/**` | Studio 协作空间 | 空间、成员、目录树、分支、工作区与附件归档 |
 | `/api/schedules/**` | Studio 个人定时任务 | 任务管理、运行记录与手动触发 |
 | `/api/workbench/**` | Studio 用户工作台 | 跨空间标签、分支定位、可用 Agent 与环境（自有及获授权） |
 | `/api/ide/**`、`/ide-static/**`、`/ide/{envId}/{viewId}/**` | IDE 模块 | 视图管理 API；独立 IDE Origin 下 `/ide-static/**` 本地直出 VS Code 核心静态文件，视图引导与会话探测、续期在网关处理，其余视图流量按规则代理至目标 Environment |
 
 ### 协作空间与目录
 
-`GET /api/chat-spaces` 列出当前账号加入的空间。`POST` 同路径提交 `{title}` 创建普通空间。空间对象为 `{id, title, ownerUserId, version}`，所有者是成员之一，成员无角色字段。以下路径相对 `/api/chat-spaces/{spaceId}`。
+`GET /api/spaces` 列出当前账号加入的空间。`POST` 同路径提交 `{title}` 创建普通空间。空间对象为 `{id, title, ownerUserId, version}`，所有者是成员之一，成员无角色字段。以下路径相对 `/api/spaces/{spaceId}`。
 
 - `GET /members` 查成员。Owner 用 `PUT /members/{userId}` 添加已启用账号，用 `DELETE /members/{userId}` 移出成员。成员可用 `DELETE /membership` 退出，Owner 退出前须转让，否则报 409 `OWNER_TRANSFER_REQUIRED`。
-- Owner 用 `PATCH` 空间本身提交 `{title, expectedVersion}` 改名，用 `PUT /owner` 提交 `{userId, expectedVersion}` 转让给已启用成员。需要 Owner 的操作不接受系统 `ADMIN` 替代；非成员收到 404，普通成员收到 403 `CHAT_SPACE_OWNER_REQUIRED`。
+- Owner 用 `PATCH` 空间本身提交 `{title, expectedVersion}` 改名，用 `PUT /owner` 提交 `{userId, expectedVersion}` 转让给已启用成员。需要 Owner 的操作不接受系统 `ADMIN` 替代；非成员收到 404，普通成员收到 403 `SPACE_OWNER_REQUIRED`。
 - Owner 用 `DELETE` 空间本身提交 `{name, expectedVersion}`。锁内校验版本和完整空间名；存在文件夹、会话或非 `ABORTED`、非 `DELETED` 的创建记录时返回 409 `SPACE_NOT_EMPTY`。成功返回 204。
 
-`GET /tree` 返回当前成员可见的 `{groups, sessions}`，不使用目录版本。成员用以下前置条件修改目录；根父级在 JSON 请求中表示为 `null`。
+`GET /tree` 返回当前成员可见的 `{folders, sessions}`，不使用目录版本。成员用以下前置条件修改目录；根父级在 JSON 请求中表示为 `null`。
 
 | 接口 | 并发条件 |
 | --- | --- |
-| `PATCH /groups/{groupId}`、`PATCH /sessions/{id}` | 分别提交 `name` 与 `expectedName`、`title` 与 `expectedTitle`。已是目标名称时视为成功；否则核对原值 |
-| `PUT /groups/{groupId}/position`、`PUT /sessions/{id}/position` | 分别提交 `parentId` 与 `expectedParentId`、`groupId` 与 `expectedGroupId`；`beforeId` / `afterId` 至多一个且必须是目标父级下的同类兄弟；不指定则放到末尾 |
-| `DELETE /groups/{groupId}` | 有子文件夹或会话时返回 409 `GROUP_NOT_EMPTY`；删除空文件夹时同事务停用指向它的任务并清除目标引用 |
+| `PATCH /folders/{folderId}`、`PATCH /sessions/{id}` | 分别提交 `name` 与 `expectedName`、`title` 与 `expectedTitle`。已是目标名称时视为成功；否则核对原值 |
+| `PUT /folders/{folderId}/position`、`PUT /sessions/{id}/position` | 分别提交 `parentId` 与 `expectedParentId`、`folderId` 与 `expectedFolderId`；`beforeId` / `afterId` 至多一个且必须是目标父级下的同类兄弟；不指定则放到末尾 |
+| `DELETE /folders/{folderId}` | 有子文件夹或会话时返回 409 `FOLDER_NOT_EMPTY`；删除空文件夹时同事务停用指向它的任务并清除目标引用 |
 | `PATCH /threads/{threadId}` | 提交 `name` 与 `expectedName` 修改分支名 |
 | `DELETE /threads/{threadId}` | 请求体必带 `confirmation`（精确的 `会话名/分支名`）与布尔值 `lastBranch`；锁内发现是否为最后一个公开分支与确认不符时返回 409 `BRANCH_SCOPE_CHANGED` |
 
@@ -103,7 +103,7 @@
 
 ### 会话临时附件
 
-以下路径相对 `/api/chat-spaces/{spaceId}/sessions/{sessionId}`；`spaceId`、`sessionId`、`receiptId` 都是业务 ID。Web 从登录会话取得操作人，平台核对会话可见性与空间归属，不符返回 404。
+以下路径相对 `/api/spaces/{spaceId}/sessions/{sessionId}`；`spaceId`、`sessionId`、`receiptId` 都是业务 ID。Web 从登录会话取得操作人，平台核对会话可见性与空间归属，不符返回 404。
 
 - `GET /temp-attachments/{receiptId}/archive` 返回 `{archived: boolean}`。`POST` 同路径保存附件，按会话与回执去重，成功或已有记录都只返回 `{archived: true}`。
 - 首次保存须核验回执的环境和工作目录；托管会话按 Thread 实际工作区核对。事务外暂存文件，事务内锁定并复核空间和环境使用资格、会话位置，再锁回执并重查归档。仅首次写入时保留会话文件引用并插入归档记录。完成后删除暂存上传，提交失败也尝试清理。

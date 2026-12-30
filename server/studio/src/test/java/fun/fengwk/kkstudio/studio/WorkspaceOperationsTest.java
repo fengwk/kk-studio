@@ -20,20 +20,20 @@ import fun.fengwk.kkstudio.platform.environment.preparation.HostWorkspace.Change
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.ExecutionRequest;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceThreadWorkspaceDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceWorkspaceCheckpointDTO;
+import fun.fengwk.kkstudio.studio.dto.SpaceThreadWorkspaceDTO;
+import fun.fengwk.kkstudio.studio.dto.SpaceWorkspaceCheckpointDTO;
 
 import java.util.List;
 import java.util.Optional;
 
 class WorkspaceOperationsTest {
-  private static final Long EXECUTION_ID = ChatSpaceTestIds.nextId();
-  private static final Long THREAD = ChatSpaceTestIds.nextId();
-  private static final Long ENTRY = ChatSpaceTestIds.nextId();
-  private static final Long FROM = ChatSpaceTestIds.nextId();
-  private static final Long TO = ChatSpaceTestIds.nextId();
+  private static final Long EXECUTION_ID = SpaceTestIds.nextId();
+  private static final Long THREAD = SpaceTestIds.nextId();
+  private static final Long ENTRY = SpaceTestIds.nextId();
+  private static final Long FROM = SpaceTestIds.nextId();
+  private static final Long TO = SpaceTestIds.nextId();
 
-  private final ChatSpaceWorkspaces workspaces = mock(ChatSpaceWorkspaces.class);
+  private final SpaceWorkspaces workspaces = mock(SpaceWorkspaces.class);
   private final ExecutionWorkspaces service = new ExecutionWorkspaces(workspaces);
   private final ObjectMapper json = new ObjectMapper();
   private final WorkspaceInspectOperation inspect = new WorkspaceInspectOperation(service, json);
@@ -42,22 +42,18 @@ class WorkspaceOperationsTest {
   private final WorkspaceDiffOperation diff = new WorkspaceDiffOperation(service, json);
   private final Execution execution =
       new Execution(
-          ChatSpaceTestIds.nextId(),
-          ChatSpaceTestIds.nextId(),
-          ChatSpaceTestIds.nextId(),
-          ChatSpaceTestIds.nextId(),
-          ChatSpaceTestIds.nextId(),
-          ChatSpaceTestIds.nextId(),
-          ChatSpaceTestIds.nextId(),
+          SpaceTestIds.nextId(),
+          SpaceTestIds.nextId(),
+          SpaceTestIds.nextId(),
+          SpaceTestIds.nextId(),
+          SpaceTestIds.nextId(),
+          SpaceTestIds.nextId(),
+          SpaceTestIds.nextId(),
           "/cwd",
           null);
-  private final ChatSpaceWorkspaces.Resolved resolved =
-      new ChatSpaceWorkspaces.Resolved(
-          THREAD,
-          ChatSpaceTestIds.nextId(),
-          ChatSpaceTestIds.nextId(),
-          WorkspaceMode.MANAGED,
-          "/managed");
+  private final SpaceWorkspaces.Resolved resolved =
+      new SpaceWorkspaces.Resolved(
+          THREAD, SpaceTestIds.nextId(), SpaceTestIds.nextId(), WorkspaceMode.MANAGED, "/managed");
 
   private ExecutionRequest request(List<String> args) {
     return new ExecutionRequest(execution, EXECUTION_ID, args, "inv", null, () -> true);
@@ -142,7 +138,7 @@ class WorkspaceOperationsTest {
         .thenReturn(resolved);
     when(workspaces.hasTurnEndsOnPath(resolved, ENTRY)).thenReturn(true);
     when(workspaces.checkpointOf(resolved, ENTRY))
-        .thenReturn(new ChatSpaceWorkspaceCheckpointDTO("sha", null));
+        .thenReturn(new SpaceWorkspaceCheckpointDTO("sha", null));
     ExecutionResult reordered =
         checkpoint.execute(request(List.of(THREAD.toString(), "--entry", ENTRY.toString())));
     assertEquals("sha", json.readTree(reordered.getResultJson()).get("commit").asString());
@@ -172,7 +168,7 @@ class WorkspaceOperationsTest {
         .thenReturn(resolved);
     when(workspaces.statusOf(resolved, execution.actor(), execution.space()))
         .thenReturn(
-            new ChatSpaceThreadWorkspaceDTO(
+            new SpaceThreadWorkspaceDTO(
                 WorkspaceMode.MANAGED, "/managed", null, "ENVIRONMENT_OFFLINE", false));
     ExecutionResult inspected = inspect.execute(request(List.of(THREAD.toString())));
     JsonNode node = json.readTree(inspected.getResultJson());
@@ -190,8 +186,7 @@ class WorkspaceOperationsTest {
 
     when(workspaces.hasTurnEndsOnPath(resolved, ENTRY)).thenReturn(true);
     when(workspaces.checkpointOf(resolved, ENTRY))
-        .thenReturn(
-            new ChatSpaceWorkspaceCheckpointDTO(null, ChatSpaceWorkspaces.COMMIT_UNAVAILABLE));
+        .thenReturn(new SpaceWorkspaceCheckpointDTO(null, SpaceWorkspaces.COMMIT_UNAVAILABLE));
     ExecutionResult missed =
         checkpoint.execute(request(List.of(THREAD.toString(), "--entry", ENTRY.toString())));
     JsonNode missedNode = json.readTree(missed.getResultJson());

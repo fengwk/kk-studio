@@ -2,7 +2,7 @@
 
 import { baseModelConfig, deleteAgentFixture, encodePathTail } from './fixtures.mjs'
 import {
-  deleteChatSpaceSession,
+  deleteSpaceSession,
   listEnvironments,
   stopThreadForCleanup,
   waitForQuiescentThread,
@@ -10,12 +10,12 @@ import {
 import { allowHostMockLoopback } from './host-mock-settings.mjs'
 import { assert, canonicalId } from './http.mjs'
 
-/** ChatSpace Session 的 cwd 校验要求一个 READY Environment。 */
+/** Space Session 的 cwd 校验要求一个 READY Environment。 */
 export async function requireReadyEnvironment(ctx) {
   const environment = (await listEnvironments(ctx)).find(
     (item) => item.status === 'READY',
   )
-  assert(environment, 'ChatSpace Session creation requires a READY Environment for cwd validation')
+  assert(environment, 'Space Session creation requires a READY Environment for cwd validation')
   assert(
     typeof environment.homeDirectory === 'string' && environment.homeDirectory.startsWith('/'),
     'READY Environment must expose an absolute homeDirectory for cwd validation',
@@ -103,8 +103,8 @@ export async function cleanupMockCatalog(ctx, catalog, { spaceId, sessionId, thr
     settled = true
   })
   await step('mock server', () => catalog.mock?.close())
-  await step('ChatSpace Session', async () => {
-    if (settled && spaceId && sessionId) await deleteChatSpaceSession(ctx, spaceId, sessionId)
+  await step('Space Session', async () => {
+    if (settled && spaceId && sessionId) await deleteSpaceSession(ctx, spaceId, sessionId)
   })
   const { agent, model, provider } = catalog
   await step('agent', async () => {

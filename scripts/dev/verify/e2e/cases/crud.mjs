@@ -1,6 +1,6 @@
 import { assert, assertExactFields, expectHttpError, listResults, cid } from '../lib/http.mjs'
 import { baseModelConfig, encodePathTail, providerCreateBody, providerUpdateBody, deleteAgentFixture } from '../lib/fixtures.mjs'
-import { deleteChatSpace, createChatSpace, createChatSpaceSession } from '../lib/harness.mjs'
+import { deleteSpace, createSpace, createSpaceSession } from '../lib/harness.mjs'
 import { requireReadyEnvironment } from '../lib/mock-catalog.mjs'
 import { createCaseAdder } from '../lib/registry.mjs'
 import { assertEntityId } from '../ui/wire-ids.mjs'
@@ -12,7 +12,7 @@ registerCase({
   id: 'crud.space.directory_and_branch_deletion',
   level: 'L1',
   requires: ['tools'],
-  title: 'ChatSpace 目录并发校验与末分支删除确认',
+  title: 'Space 目录并发校验与末分支删除确认',
   docs: '成员可编辑目录，重命名和移动核对原名和原父级；拒绝非 Owner 删空间、删除非空空间和错误分支确认，末分支删除时同步移除会话。',
   async run(ctx) {
     const title = `e2e-directory-${cid().slice(0, 8)}`
@@ -22,24 +22,24 @@ registerCase({
     assert(agent, 'default builtin Agent required for the directory fixture')
     const member = await ctx.createUser()
     const memberId = assertEntityId(member.user.id, 'member user id')
-    const space = await createChatSpace(ctx, { title })
-    const base = `/api/chat-spaces/${space.id}`
-    const ownerRequired = { status: 403, code: 'forbidden', reason: 'CHAT_SPACE_OWNER_REQUIRED' }
+    const space = await createSpace(ctx, { title })
+    const base = `/api/spaces/${space.id}`
+    const ownerRequired = { status: 403, code: 'forbidden', reason: 'SPACE_OWNER_REQUIRED' }
     const directoryChanged = { status: 409, code: 'conflict', reason: 'DIRECTORY_CHANGED' }
     try {
       await ctx.call('PUT', `${base}/members/${memberId}`)
       const members = (await member.call('GET', `${base}/members`)).json
       assert(members.some(item => item.userId === memberId) && members.every(item => !('role' in item)),
         'members must include the new user without a space role')
-      const group = (await member.call('POST', `${base}/groups`, { name: 'Inbox', parentId: null })).json
+      const group = (await member.call('POST', `${base}/folders`, { name: 'Inbox', parentId: null })).json
       assertExactFields(group, ['id'], 'created group')
-      const groupId = assertEntityId(group.id, 'group id')
-      const groupPath = `${base}/groups/${groupId}`
+      const folderId = assertEntityId(group.id, 'group id')
+      const groupPath = `${base}/folders/${folderId}`
       await member.call('PATCH', groupPath, { name: 'Review', expectedName: 'Inbox' })
       await expectHttpError(
         () => member.call('PATCH', groupPath, { name: 'Stale review', expectedName: 'Inbox' }), directoryChanged,
       )
-      const created = await createChatSpaceSession(ctx, space.id, {
+      const created = await createSpaceSession(ctx, space.id, {
         idempotencyKey: cid(), title, environmentId: environment.id, cwd: environment.homeDirectory, agentId: agent.id,
       })
       assertExactFields(created, ['sessionId', 'threadId'], 'created session')
@@ -47,16 +47,16 @@ registerCase({
       const threadId = assertEntityId(created.threadId, 'thread id')
       const sessionPath = `${base}/sessions/${sessionId}`
       const view = async () => (await ctx.call('GET', `${base}/tree`)).json
-      const move = () => member.call('PUT', `${sessionPath}/position`, { groupId, expectedGroupId: null })
+      const move = () => member.call('PUT', `${sessionPath}/position`, { folderId, expectedFolderId: null })
       await move()
       await expectHttpError(move, directoryChanged)
       const tree = await view()
-      assert(tree.groups.some((item) => item.id === groupId && item.name === 'Review'), 'current group name was lost')
-      assert(tree.sessions.some((item) => item.id === sessionId && item.groupId === groupId), 'session must be in the destination group')
+      assert(tree.folders.some((item) => item.id === folderId && item.name === 'Review'), 'current group name was lost')
+      assert(tree.sessions.some((item) => item.id === sessionId && item.folderId === folderId), 'session must be in the destination group')
       await expectHttpError(() => member.call('DELETE', groupPath), {
-        status: 409, code: 'conflict', reason: 'GROUP_NOT_EMPTY',
+        status: 409, code: 'conflict', reason: 'FOLDER_NOT_EMPTY',
       })
-      const current = (await ctx.call('GET', '/api/chat-spaces')).json.find(item => item.id === space.id)
+      const current = (await ctx.call('GET', '/api/spaces')).json.find(item => item.id === space.id)
       const removeSpace = (actor, name) => actor.call('DELETE', base, { name, expectedVersion: current.version })
       assertEntityId(current.ownerUserId, 'owner user id')
       assert(current.ownerUserId === space.ownerUserId && current.ownerUserId !== memberId, 'membership changed the owner')
@@ -75,7 +75,7 @@ registerCase({
       assert(!(await view()).sessions.some(item => item.id === sessionId), 'last branch must remove the session')
       assert((await member.call('DELETE', groupPath)).status === 204, 'empty group must be removable by a member')
     } finally {
-      await deleteChatSpace(ctx, space.id)
+      await deleteSpace(ctx, space.id)
     }
   },
 })

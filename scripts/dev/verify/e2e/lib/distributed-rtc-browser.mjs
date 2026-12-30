@@ -9,9 +9,9 @@ import { REPO_ROOT } from '../../../lib/repo-root.mjs'
 
 const requireFromFrontend = createRequire(path.join(REPO_ROOT, 'client/web/package.json'))
 /** Exercise the production browser connection/Temp path in Chromium against a distributed Studio TLS ingress. */
-export async function runDistributedRtcBrowserProbe({ baseUrl, environmentId, chatSpaceId, cwd, mode, beforeFileOpen }) {
+export async function runDistributedRtcBrowserProbe({ baseUrl, environmentId, spaceId, cwd, mode, beforeFileOpen }) {
   requireEnvironmentId(environmentId)
-  assertDistributedId(chatSpaceId, 'RTC ChatSpace ID')
+  assertDistributedId(spaceId, 'RTC Space ID')
   assert(typeof cwd === 'string' && path.posix.isAbsolute(cwd), 'RTC upload requires an absolute workspace')
   const fixture = path.join(REPO_ROOT, 'client/web/src/test-support/relay.rtc.fixture.ts')
   const bundle = execFileSync(path.join(REPO_ROOT, 'client/web/node_modules/.bin/esbuild'), [
@@ -47,7 +47,7 @@ export async function runDistributedRtcBrowserProbe({ baseUrl, environmentId, ch
       intent: {
         mode: 'upload',
         environmentId,
-        chatSpaceId,
+        spaceId,
         cwd,
         createKey: crypto.randomUUID(),
         operationId: crypto.randomUUID(),

@@ -1,6 +1,6 @@
 import { vi } from 'vitest'
-import { tabApi } from '@/features/chat-space/workbench/api'
-import type { Patch } from '@/features/chat-space/workbench/model'
+import { tabApi } from '@/features/space/workbench/api'
+import type { Patch } from '@/features/space/workbench/model'
 
 export function mockTabs(...layouts: NonNullable<Patch['layout']>[]) {
   const tabs = layouts.map((layout, position) => ({ id: String(position + 1), position, title: null, version: '0', layout }))

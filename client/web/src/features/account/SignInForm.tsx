@@ -69,7 +69,7 @@ export function SignInForm({ signIn, reloginUsername }: {
       </svg>
     </div>
     <section className="sign-in-panel">
-      <h1>{t('chatSpace.name')}</h1>
+      <h1>{t('space.name')}</h1>
       {form}
     </section>
   </div>

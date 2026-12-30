@@ -221,7 +221,7 @@ flowchart TD
 
 [消费服务](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/temp/TempUploadReceiptService.java)先锁有效回执，再核对发送绑定（不匹配报 403 `TEMP_RECEIPT_BINDING_MISMATCH`），再检查是否已消费（409 `TEMP_RECEIPT_CONSUMED`）。更新消费记录时重新判断有效期；锁不到有效记录或条件更新未命中均报 404 `TEMP_RECEIPT_UNAVAILABLE`。读取已授权快照时若行仍在但已过期，报 404 `TEMP_RECEIPT_EXPIRED`。
 
-`GET`／`POST /api/chat-spaces/{spaceId}/sessions/{sessionId}/temp-attachments/{receiptId}/archive` 查询／创建归档，返回 `{archived}`；`GET` 同一路径加 `/download` 下载。查询和下载核对会话可见性，只按会话与回执查归档，不接受任意 Blob ID。已有归档不需要重新读取宿主；首次归档要求回执、放置环境与实际目录一致，`MANAGED` 按消费回执的执行根查实际工作区。传输在事务外，提交时重验放置并锁定回执，锁后再次查询有效期，消费会话不符报 403 `TEMP_ARCHIVE_SCOPE`。校验通过后在同一事务保留 Session 的 Blob 引用并登记归档。宿主回执过期不删除归档。
+`GET`／`POST /api/spaces/{spaceId}/sessions/{sessionId}/temp-attachments/{receiptId}/archive` 查询／创建归档，返回 `{archived}`；`GET` 同一路径加 `/download` 下载。查询和下载核对会话可见性，只按会话与回执查归档，不接受任意 Blob ID。已有归档不需要重新读取宿主；首次归档要求回执、放置环境与实际目录一致，`MANAGED` 按消费回执的执行根查实际工作区。传输在事务外，提交时重验放置并锁定回执，锁后再次查询有效期，消费会话不符报 403 `TEMP_ARCHIVE_SCOPE`。校验通过后在同一事务保留 Session 的 Blob 引用并登记归档。宿主回执过期不删除归档。
 
 ### 人工交互
 
@@ -306,7 +306,7 @@ flowchart TD
 
 ### 当前用户最近执行事实
 
-`GET /api/harness/actor-threads` 按当前登录用户返回最近 50 个执行根，并按空间可见性过滤。每项包含 `threadId`、`name`、`status`、`currentActorId`、`chatSpaceId`、`chatSpaceName`、`updatedAt` 与 `lastExecution`。`name` 采用「会话标题 · 分支名」，不按名称判断分支身份，供活动列表和浏览器通知识别是哪个会话。`status` 为 `RUNNING`、`WAITING`、`EXIT_PENDING` 或 `IDLE`。`lastExecution` 与当前状态独立；没有该用户在本分支已关闭的回合时为 null。
+`GET /api/harness/actor-threads` 按当前登录用户返回最近 50 个执行根，并按空间可见性过滤。每项包含 `threadId`、`name`、`status`、`currentActorId`、`spaceId`、`spaceName`、`updatedAt` 与 `lastExecution`。`name` 采用「会话标题 · 分支名」，不按名称判断分支身份，供活动列表和浏览器通知识别是哪个会话。`status` 为 `RUNNING`、`WAITING`、`EXIT_PENDING` 或 `IDLE`。`lastExecution` 与当前状态独立；没有该用户在本分支已关闭的回合时为 null。
 
 `lastExecution` 包含 `turnStartEntryId`（TURN_START ID；未进入回合时为 NATIVE_LAUNCH ID）、`endEntryId`（TURN_END 或 NATIVE_TERMINAL ID）、`outcome`（COMPLETED / FAILED / STOPPED / CANCELLED）与 `endedAt`（结束节点的 created_at，JSON 为 epoch 毫秒）。批量查询按自有起点的 sequence 倒序选取最近已关闭回合或未进入回合的原生启动；不采用其他成员或继承历史的结果。后续回合未关闭时保留上次结果。浏览器仅在线程空闲时判断是否通知。失败原因不下发，避免把敏感错误内容带入系统通知。
 
@@ -320,7 +320,7 @@ Web 与执行期入口共用业务服务，CLI 不继承 Web 用户操作的所�
 - **代办交互。** `thread.interactions` 只列当前执行可代办的待办。按创建时间和交互 ID 排序，每页最多 100 项；`hasMore=true` 时返回 `nextCursor`，下一次用 `--cursor` 传回。游标仅定位，不代表授权，各页独立复核。`thread.approve`／`deny`／`answer`／`decline` 使用目标公开根、数字 `--interaction` 和 UUID `--key`。来源与目标必须属于同一空间和同一发起人，且 Agent 和 `controlId` 均不同。写事务同时重验来源与目标，在真正的子 Thread／原生运行上应用决定；只接受仍有效的请求或已有持久凭据的精确重放。Shell 审批不代替这项授权。
 - **目录变更。** 文件夹和会话改名／移动使用名称、父级和排序参照等实际条件，不传目录版本。Thread 控制的版本条件独立于目录。
 - **命令权限。** [操作表](../../../server/platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/protocol/ExecutionCallOperations.java)逐项列出全部必需权限；发现与调用都受限。Builtin 还要求当前启用 `shell`。`skill.list`、`mcp.list` 要求 `READ`，`mcp.call`、`env.exec`、`env.cp` 要求 `COLLABORATE`。共享与撤销要求 `SHARE`。删除除 `DELETE` 外还要求：分支 `COLLABORATE`，空间和文件夹 `ORGANIZE`，定时任务 `MANAGE_SCHEDULE`，Agent `MANAGE_AGENT`，环境、Provider、单模型、模型组、MCP 和技能包 `MANAGE_RESOURCE`。CLI 不能编辑当前执行 Agent 或修改 Agent 的 `cliPermissions`。
-- **本人确认。** 上述删除（`thread.delete`、`space.delete`、`group.remove`、`schedule.remove` 和个人资产 `delete`）、`space.transfer`、`user.environment.share` 即使开启免审批也需要确认。不带 `--confirmation` 先校验并返回 `{confirmationRequired:true,requestId,confirmationPath}`，不执行业务动作。相同用户、执行、操作、目标的新请求替换旧请求，有效期 5 分钟。
+- **本人确认。** 上述删除（`thread.delete`、`space.delete`、`folder.remove`、`schedule.remove` 和个人资产 `delete`）、`space.transfer`、`user.environment.share` 即使开启免审批也需要确认。不带 `--confirmation` 先校验并返回 `{confirmationRequired:true,requestId,confirmationPath}`，不执行业务动作。相同用户、执行、操作、目标的新请求替换旧请求，有效期 5 分钟。
 - **确认与消费。** 本人登录 `/confirm-cli/{requestId}`，通过 `GET /api/me/cli-confirmations/{requestId}` 核对动作、目标、名称、受领人、是否最后分支与期限。`POST` 同址提交精确 `{name}`，仅成功时返回 `{confirmation}`；非本人、已确认或过期请求不可读（404）。将确认 UUID 仅交给可信来源，原命令追加 `--confirmation UUID`。写事务内[消费确认](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/account/CliConfirmations.java)核对用户、执行号、动作、目标、名称及适用的版本、受领人和最后分支标记。无效、过期或已消费报 `403 USER_CONFIRMATION_REQUIRED`，确认不替代业务资格与锁内检查。
 - **错误与重试。** CLI 用结构化结果表达接纳或失败。看到 `HEAD_CHANGED` 先重新读取 `thread status`；看到 `UNKNOWN` 先查原请求回执或当前状态，不以新键盲目重发。等价请求用原键重放，参数改动应先确认原动作结果。
 

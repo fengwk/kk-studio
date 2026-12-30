@@ -8,7 +8,7 @@ import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 public record ScheduleTarget(
     @Nullable ScheduleTargetType type,
     @Nullable Long threadId,
-    @Nullable Long groupId,
+    @Nullable Long folderId,
     @Nullable Long environmentId,
     @Nullable String cwd,
     @Nullable WorkspaceMode workspaceMode) {}

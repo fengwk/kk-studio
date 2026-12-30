@@ -1,21 +1,21 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { deleteChatSpace, deleteChatSpaceSession } from '../lib/harness.mjs'
+import { deleteSpace, deleteSpaceSession } from '../lib/harness.mjs'
 import * as uiSmoke from '../ui-smoke.mjs'
 
 test('branch cleanup confirms names, exact IDs and last-branch scope in order', async () => {
   const calls = []
   const session = { id: '102', title: 'session', threads: [{ id: '9007199254740993', title: 'main' }, { id: '104', title: 'other' }] }
-  await deleteChatSpaceSession({ async call(method, path, body) {
+  await deleteSpaceSession({ async call(method, path, body) {
     calls.push([method, path, body])
-    if (method === 'GET') return { status: 200, json: { groups: [], sessions: [session] } }
+    if (method === 'GET') return { status: 200, json: { folders: [], sessions: [session] } }
     return { status: 204 }
   } }, '101', '102')
   assert.deepEqual(calls, [
-    ['GET', '/api/chat-spaces/101/tree', undefined],
-    ['DELETE', '/api/chat-spaces/101/threads/9007199254740993', { confirmation: 'session/main', lastBranch: false }],
-    ['DELETE', '/api/chat-spaces/101/threads/104', { confirmation: 'session/other', lastBranch: true }],
+    ['GET', '/api/spaces/101/tree', undefined],
+    ['DELETE', '/api/spaces/101/threads/9007199254740993', { confirmation: 'session/main', lastBranch: false }],
+    ['DELETE', '/api/spaces/101/threads/104', { confirmation: 'session/other', lastBranch: true }],
   ])
 })
 
@@ -27,8 +27,8 @@ test('branch cleanup never retries a rejected deletion or invents missing confir
     ['s', [{ id: '1', title: 'x' }, { id: '2', title: 'y' }], /409/, 1],
   ]) {
     let attempts = 0
-    await assert.rejects(deleteChatSpaceSession({ async call(method) {
-      if (method === 'GET') return { status: 200, json: { groups: [], sessions: [{ id: '102', title, threads }] } }
+    await assert.rejects(deleteSpaceSession({ async call(method) {
+      if (method === 'GET') return { status: 200, json: { folders: [], sessions: [{ id: '102', title, threads }] } }
       attempts++
       return { status: 409 }
     } }, '101', '102'), error)
@@ -37,9 +37,9 @@ test('branch cleanup never retries a rejected deletion or invents missing confir
 })
 
 test('space deletion uses the observed title and version and surfaces rejection', async () => {
-  await assert.rejects(deleteChatSpace({ async call(method, path, body) {
+  await assert.rejects(deleteSpace({ async call(method, path, body) {
     if (method === 'GET') return { status: 200, json: [{ id: '101', title: 'Space', version: '3' }] }
-    assert.deepEqual([method, path, body], ['DELETE', '/api/chat-spaces/101', { name: 'Space', expectedVersion: '3' }])
+    assert.deepEqual([method, path, body], ['DELETE', '/api/spaces/101', { name: 'Space', expectedVersion: '3' }])
     return { status: 409 }
   } }, '101'), /409/)
 })

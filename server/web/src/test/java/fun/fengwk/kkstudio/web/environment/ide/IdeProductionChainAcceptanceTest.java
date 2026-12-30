@@ -1226,8 +1226,8 @@ class IdeProductionChainAcceptanceTest extends IdeProductionChainSupport {
     Path playwright = explicitPlaywrightModule();
     Path node = nodeBinary();
     String environmentId = startEnvironmentAndDaemon();
-    String firstSpace = createBrowserChatSpace("IDE benchmark");
-    String otherSpace = createBrowserChatSpace("IDE other scope");
+    String firstSpace = createBrowserSpace("IDE benchmark");
+    String otherSpace = createBrowserSpace("IDE other scope");
     assertFalse(daemon.hasCodeServer(), "cold open must begin before code-server starts");
     Path nativeActionDirectory =
         Files.createDirectory(daemon.workspaceDirectory().resolve("r4-ide-native-action-folder"));
@@ -1455,9 +1455,9 @@ class IdeProductionChainAcceptanceTest extends IdeProductionChainSupport {
     }
   }
 
-  private String createBrowserChatSpace(String title) throws IOException {
+  private String createBrowserSpace(String title) throws IOException {
     return postJson(
-            "/api/chat-spaces",
+            "/api/spaces",
             JsonMapper.builder().build().writeValueAsString(Map.of("title", title)),
             200)
         .path("id")

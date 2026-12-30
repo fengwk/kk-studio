@@ -12,10 +12,10 @@ import java.util.function.BooleanSupplier;
 
 /** Execution-scoped {@code thread.branch} operation. */
 @Component
-public class ExecutionThreadBranchOperation extends ChatSpaceDelegationOperation {
+public class ExecutionThreadBranchOperation extends SpaceDelegationOperation {
   private static final Set<String> REQUIRED = Set.of("--key", "--at", "--name", "--message");
 
-  ExecutionThreadBranchOperation(ChatSpaceDelegationService delegations, ObjectMapper json) {
+  ExecutionThreadBranchOperation(SpaceDelegationService delegations, ObjectMapper json) {
     super(delegations, json);
   }
 
@@ -31,7 +31,7 @@ public class ExecutionThreadBranchOperation extends ChatSpaceDelegationOperation
         DelegationFlags.parse(args.subList(1, args.size()), REQUIRED, Set.of());
     return delegations.threadBranch(
         execution,
-        new ChatSpaceDelegationService.Branch(
+        new SpaceDelegationService.Branch(
             DelegationFlags.uuid(flags, "--key"),
             thread,
             DelegationFlags.text(flags, "--name"),

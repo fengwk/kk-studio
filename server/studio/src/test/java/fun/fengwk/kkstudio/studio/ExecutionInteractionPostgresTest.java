@@ -1,6 +1,6 @@
 package fun.fengwk.kkstudio.studio;
 
-import static fun.fengwk.kkstudio.studio.ChatSpaceTestIds.nextId;
+import static fun.fengwk.kkstudio.studio.SpaceTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -153,7 +153,7 @@ class ExecutionInteractionPostgresTest {
         new PostgresqlBuiltinHarnessStore(
             dataSource,
             manager,
-            ChatSpaceTestIds::nextId,
+            SpaceTestIds::nextId,
             notifications,
             List.of(PostgresqlLocalTurnStorage.factory()));
     var drivers =
@@ -183,8 +183,8 @@ class ExecutionInteractionPostgresTest {
         StudioUserLock.class,
         AgentAccessQuery.class,
         EnvironmentAccessQuery.class,
-        ChatSpaceJdbcRelations.class,
-        ChatSpaceThreadWorkspaces.class,
+        SpaceJdbcRelations.class,
+        SpaceThreadWorkspaces.class,
         LocalPendingInteractionQuery.class,
         LocalInteractionService.class);
     context.scan("fun.fengwk.kkstudio.platform.interaction");

@@ -25,7 +25,7 @@ vi.mock('@/app/browser-notifications', async importOriginal => ({
 beforeEach(() => {
   mocks.enabled = true
   mocks.show.mockReset()
-  mocks.request.mockResolvedValue([{ threadId: 'root', currentActorId: '1', name: 'Title', chatSpaceId: 'space' }])
+  mocks.request.mockResolvedValue([{ threadId: 'root', currentActorId: '1', name: 'Title', spaceId: 'space' }])
   mocks.list.mockReset()
   mocks.list.mockResolvedValueOnce({ items: [], freshnessAt: 10 })
   mocks.list.mockResolvedValue({ items: [{ type: 'APPROVAL', threadId: 'root', rootThreadId: 'root', createdAt: Date.now() + 100, toolInvocationId: 'id', toolName: 'read' }] })
@@ -108,7 +108,7 @@ it('discards pending actor data on resource access loss and baselines again', as
   expect(resolveThreads).toBeTypeOf('function')
   await act(async () => {
     mocks.executions.onError('RESOURCE_NOT_FOUND' as never)
-    resolveThreads([{ threadId: 'root', currentActorId: '1', name: 'Stale title', chatSpaceId: 'old' }])
+    resolveThreads([{ threadId: 'root', currentActorId: '1', name: 'Stale title', spaceId: 'old' }])
   })
   expect(mocks.show).not.toHaveBeenCalled()
   mocks.list.mockResolvedValueOnce({ items: [] })
@@ -138,7 +138,7 @@ it('renders question status and resets after failed reads', async () => {
 })
 
 it('notifies changed execution ends, suppresses recovery, and shares simultaneous thread reads', async () => {
-  let rows = [{ threadId: 'root', chatSpaceId: 'space', name: 'Title', status: 'RUNNING', currentActorId: '1', updatedAt: 0, lastExecution: null as null | { turnStartEntryId: string; endEntryId: string; outcome: string; endedAt: number } }]
+  let rows = [{ threadId: 'root', spaceId: 'space', name: 'Title', status: 'RUNNING', currentActorId: '1', updatedAt: 0, lastExecution: null as null | { turnStartEntryId: string; endEntryId: string; outcome: string; endedAt: number } }]
   mocks.request.mockImplementation(async () => rows)
   render(<BrowserNotifications />)
   act(() => mocks.executions.onSubscribed())
@@ -196,19 +196,19 @@ it('does not trigger HTTP baseline reads while disconnected and rebuilds indepen
   })
   await act(async () => {
     resolveInteractions({ items: [], freshnessAt: 20 })
-    resolveThreads([{ threadId: 'root', chatSpaceId: 'space', name: 'Title', status: 'RUNNING', currentActorId: '1', updatedAt: 0, lastExecution: null }])
+    resolveThreads([{ threadId: 'root', spaceId: 'space', name: 'Title', status: 'RUNNING', currentActorId: '1', updatedAt: 0, lastExecution: null }])
   })
   mocks.list.mockResolvedValueOnce({
     items: [{ type: 'APPROVAL', threadId: 'root', rootThreadId: 'root', createdAt: Date.now() + 100, toolInvocationId: 'after-reconnect', toolName: 'read' }],
   })
-  mocks.request.mockResolvedValueOnce([{ threadId: 'root', chatSpaceId: 'space', name: 'Title', status: 'RUNNING', currentActorId: '1', updatedAt: 0, lastExecution: null }])
+  mocks.request.mockResolvedValueOnce([{ threadId: 'root', spaceId: 'space', name: 'Title', status: 'RUNNING', currentActorId: '1', updatedAt: 0, lastExecution: null }])
   act(changed)
   await waitFor(() => expect(mocks.show).toHaveBeenCalledOnce())
 })
 
 it.each(['interactions', 'executions'])('resyncs %s without waiting for a stale delta', async kind => {
   const interactions = kind === 'interactions'
-  const thread = { threadId: '2', chatSpaceId: '3', name: 'Title', currentActorId: user.id, status: 'RUNNING', updatedAt: 1, lastExecution: null }
+  const thread = { threadId: '2', spaceId: '3', name: 'Title', currentActorId: user.id, status: 'RUNNING', updatedAt: 1, lastExecution: null }
   const snapshot = (id: string) => interactions
     ? { items: [{ type: 'APPROVAL', threadId: '2', rootThreadId: '2', createdAt: 10, toolInvocationId: id, toolName: 'read' }] }
     : [{ ...thread, status: 'IDLE', updatedAt: Number(id), lastExecution: { turnStartEntryId: String(Number(id) - 1), endEntryId: id, outcome: 'COMPLETED', endedAt: Number(id) } }]
@@ -244,7 +244,7 @@ it('isolates interaction baseline failures from execution notifications', async 
   try {
     let rows = [{
       threadId: 'root',
-      chatSpaceId: 'space',
+      spaceId: 'space',
       name: 'Title',
       status: 'RUNNING',
       currentActorId: '1',
@@ -288,7 +288,7 @@ it('skips HTTP work while preference is disabled and restores baselines when ena
 
   let rows = [{
     threadId: 'root',
-    chatSpaceId: 'space',
+    spaceId: 'space',
     name: 'Title',
     status: 'RUNNING',
     currentActorId: '1',

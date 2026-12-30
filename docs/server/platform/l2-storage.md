@@ -92,7 +92,7 @@ flowchart TD
 
 Daemon 将临时文件发布在工作目录下的 `.kk-studio/temp/<deploymentId>/<environmentId>/<managedEntryId>/<filename>`，按环境共享 2 GiB 配额，文件有效期 72 小时。`managedEntryId` 是宿主条目 UUID；Server 登记的 `temp_upload.id` 是数字回执号，不能用宿主 UUID 代替。回执绑定上传者、空间、环境、实际目录，以及已有 Session 与公开根 Thread，或创建请求键摘要；消息接纳时复核绑定，并记录实际消费的 Session 与根 Thread。上传成功不代表已归档，过期或被宿主清理后不能再从原位置下载。
 
-归档入口为 `/api/chat-spaces/{spaceId}/sessions/{sessionId}/temp-attachments/{receiptId}/archive`。`GET` 查询 `{archived}`；`POST` 保存，已有归档直接返回 `{archived: true}`。
+归档入口为 `/api/spaces/{spaceId}/sessions/{sessionId}/temp-attachments/{receiptId}/archive`。`GET` 查询 `{archived}`；`POST` 保存，已有归档直接返回 `{archived: true}`。
 
 首次归档必须能访问该会话、获准读取来源，并且回执已被该会话消费。已有目录会话核对其目录；托管会话按消费回执的公开根 Thread 查实际目录，不使用空的会话 `cwd`。
 

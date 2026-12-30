@@ -75,7 +75,7 @@ export function BrowserNotifications() {
           const last = thread.lastExecution!
           await showBrowserNotification(user.id, `execution:${last.endEntryId}`, thread.name,
             t(last.outcome === 'FAILED' ? 'settings.notifications.failed' : 'settings.notifications.completed'),
-            () => { void navigate(`/spaces/${encodeURIComponent(thread.chatSpaceId)}?thread=${encodeURIComponent(thread.threadId)}`) }, active)
+            () => { void navigate(`/spaces/${encodeURIComponent(thread.spaceId)}?thread=${encodeURIComponent(thread.threadId)}`) }, active)
         }
       }).catch(error => {
         if (epoch === executionsGen) invalidateExecutions()
@@ -104,7 +104,7 @@ export function BrowserNotifications() {
             if (!active()) return
             await showBrowserNotification(user.id, interactionIdentity(item), thread.name,
               item.type === 'APPROVAL' ? `${t('settings.notifications.approval')}: ${item.toolName}` : t('settings.notifications.question'),
-              () => { void navigate(`/spaces/${encodeURIComponent(thread.chatSpaceId)}?thread=${encodeURIComponent(thread.threadId)}`) }, active)
+              () => { void navigate(`/spaces/${encodeURIComponent(thread.spaceId)}?thread=${encodeURIComponent(thread.threadId)}`) }, active)
           }
           if (!active()) return
           if (!page.nextCursor || page.nextCursor === cursor) break

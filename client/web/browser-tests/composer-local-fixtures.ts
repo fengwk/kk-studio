@@ -1,12 +1,12 @@
 import type {
-  ChatSpaceDTO,
+  SpaceDTO,
   HarnessBranchSettingsDTO,
   HarnessSessionEntryDTO,
   HarnessThreadSnapshotDTO,
   HarnessThreadTreeNodeDTO,
 } from '@/shared/api/generated/contracts'
 
-export const LOCAL_COMPOSER_SPACE: ChatSpaceDTO = {
+export const LOCAL_COMPOSER_SPACE: SpaceDTO = {
   id: '257',
   title: 'Local source space',
   ownerUserId: '256',

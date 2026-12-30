@@ -56,14 +56,11 @@ class EventFrameCodecTest {
       new ResourceKey(ResourceKind.INTERACTIONS, null);
   private static final ResourceKey ENVIRONMENTS_KEY =
       new ResourceKey(ResourceKind.ENVIRONMENTS, null);
-  private static final Long CHAT_SPACE = 131354989131639L;
-  private static final ResourceKey CHAT_SPACE_KEY =
-      new ResourceKey(ResourceKind.CHAT_SPACE, CHAT_SPACE);
-  private static final ResourceKey CHAT_SPACE_TREE_KEY =
-      new ResourceKey(ResourceKind.CHAT_SPACE_TREE, CHAT_SPACE);
-  private static final Long CHAT_GROUP = 150119987579016L;
-  private static final ResourceKey CHAT_SPACES_KEY =
-      new ResourceKey(ResourceKind.CHAT_SPACES, null);
+  private static final Long SPACE = 131354989131639L;
+  private static final ResourceKey SPACE_KEY = new ResourceKey(ResourceKind.SPACE, SPACE);
+  private static final ResourceKey SPACE_TREE_KEY = new ResourceKey(ResourceKind.SPACE_TREE, SPACE);
+  private static final Long CHAT_FOLDER = 150119987579016L;
+  private static final ResourceKey SPACES_KEY = new ResourceKey(ResourceKind.SPACES, null);
   private static final EventFrameCodec CODEC = newCodec();
   private static final Long ENVIRONMENT = 56294995342131L;
   private static final UUID DOCUMENT = UUID.fromString("44444444-4444-4444-4444-444444444444");
@@ -112,14 +109,12 @@ class EventFrameCodecTest {
   }
 
   @Test
-  void chatSpaceResourcesAndChangedFramesUseEmptyData() {
+  void spaceResourcesAndChangedFramesUseEmptyData() {
     assertEquals(
         new EventFrameCodec.SubscriptionFrame(
-            EventFrameCodec.SubscriptionType.SUBSCRIBE, CHAT_SPACE_KEY),
+            EventFrameCodec.SubscriptionType.SUBSCRIBE, SPACE_KEY),
         CODEC.decode(
-            "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"chat-space\",\"id\":\""
-                + CHAT_SPACE
-                + "\"}}"));
+            "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"space\",\"id\":\"" + SPACE + "\"}}"));
     assertEquals(
         new EventFrameCodec.SubscriptionFrame(
             EventFrameCodec.SubscriptionType.SUBSCRIBE,
@@ -133,27 +128,26 @@ class EventFrameCodecTest {
     assertEquals(
         "{\"type\":\"event\",\"resource\":{\"kind\":\"workbench-tabs\"},\"name\":\"changed\",\"data\":{}}",
         event(
-            new ResourceKey(ResourceKind.WORKBENCH_TABS, CHAT_SPACE),
+            new ResourceKey(ResourceKind.WORKBENCH_TABS, SPACE),
             new Signal.PersonalChanged(ResourceKind.WORKBENCH_TABS)));
     assertEquals(
         new EventFrameCodec.SubscriptionFrame(
-            EventFrameCodec.SubscriptionType.SUBSCRIBE, CHAT_SPACES_KEY),
-        CODEC.decode("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"chat-spaces\"}}"));
+            EventFrameCodec.SubscriptionType.SUBSCRIBE, SPACES_KEY),
+        CODEC.decode("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"spaces\"}}"));
     assertEquals(
-        "{\"type\":\"event\",\"resource\":{\"kind\":\"chat-space\",\"id\":\""
-            + CHAT_SPACE
+        "{\"type\":\"event\",\"resource\":{\"kind\":\"space\",\"id\":\""
+            + SPACE
             + "\"},\"name\":\"changed\",\"data\":{}}",
-        event(CHAT_SPACE_KEY, new Signal.ChatSpaceChanged()));
+        event(SPACE_KEY, new Signal.SpaceChanged()));
     assertEquals(
-        "{\"type\":\"event\",\"resource\":{\"kind\":\"chat-spaces\"},\"name\":\"changed\",\"data\":{}}",
-        event(
-            new ResourceKey(ResourceKind.CHAT_SPACES, CHAT_SPACE), new Signal.ChatSpacesChanged()));
+        "{\"type\":\"event\",\"resource\":{\"kind\":\"spaces\"},\"name\":\"changed\",\"data\":{}}",
+        event(new ResourceKey(ResourceKind.SPACES, SPACE), new Signal.SpacesChanged()));
     assertThrows(
         IllegalArgumentException.class,
         () ->
             CODEC.decode(
-                "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"chat-spaces\",\"id\":\""
-                    + CHAT_SPACE
+                "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"spaces\",\"id\":\""
+                    + SPACE
                     + "\"}}"));
   }
 
@@ -161,29 +155,29 @@ class EventFrameCodecTest {
   void directoryDeltaCarriesOnlyItsSubscriptionIdentity() {
     assertEquals(
         new EventFrameCodec.SubscriptionFrame(
-            EventFrameCodec.SubscriptionType.SUBSCRIBE, CHAT_SPACE_TREE_KEY, null, DOCUMENT, null),
+            EventFrameCodec.SubscriptionType.SUBSCRIBE, SPACE_TREE_KEY, null, DOCUMENT, null),
         CODEC.decode(
-            "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"chat-space-tree\",\"id\":\""
-                + CHAT_SPACE
+            "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"space-tree\",\"id\":\""
+                + SPACE
                 + "\"},\"subscriptionId\":\"44444444-4444-4444-4444-444444444444\"}"));
     assertThrows(
         IllegalArgumentException.class,
         () ->
             CODEC.decode(
-                "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"chat-space-tree\",\"id\":\""
-                    + CHAT_SPACE
+                "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"space-tree\",\"id\":\""
+                    + SPACE
                     + "\"},\"afterTreeVersion\":\"17\"}"));
     assertEquals(
-        "{\"type\":\"event\",\"resource\":{\"kind\":\"chat-space-tree\",\"id\":\""
-            + CHAT_SPACE
-            + "\"},\"name\":\"delta\",\"subscriptionId\":\"44444444-4444-4444-4444-444444444444\",\"data\":{\"groups\":[],\"sessions\":[],\"removedGroupIds\":[\""
-            + CHAT_GROUP
+        "{\"type\":\"event\",\"resource\":{\"kind\":\"space-tree\",\"id\":\""
+            + SPACE
+            + "\"},\"name\":\"delta\",\"subscriptionId\":\"44444444-4444-4444-4444-444444444444\",\"data\":{\"folders\":[],\"sessions\":[],\"removedFolderIds\":[\""
+            + CHAT_FOLDER
             + "\"],\"removedSessionIds\":[]}}",
         event(
-            CHAT_SPACE_TREE_KEY,
-            new Signal.ChatSpaceTreeDelta(
-                new ChatSpaceTreeEventPublisher.Delta(
-                    List.of(), List.of(), List.of(CHAT_GROUP), List.of())),
+            SPACE_TREE_KEY,
+            new Signal.SpaceTreeDelta(
+                new SpaceTreeEventPublisher.Delta(
+                    List.of(), List.of(), List.of(CHAT_FOLDER), List.of())),
             DOCUMENT));
   }
 
@@ -239,10 +233,10 @@ class EventFrameCodecTest {
                 + "\"},\"afterEntryId\":\"7\"}"));
     assertEquals(
         new EventFrameCodec.SubscriptionFrame(
-            EventFrameCodec.SubscriptionType.UNSUBSCRIBE, CHAT_SPACE_KEY),
+            EventFrameCodec.SubscriptionType.UNSUBSCRIBE, SPACE_KEY),
         CODEC.decode(
-            "{\"type\":\"unsubscribe\",\"resource\":{\"kind\":\"chat-space\",\"id\":\""
-                + CHAT_SPACE
+            "{\"type\":\"unsubscribe\",\"resource\":{\"kind\":\"space\",\"id\":\""
+                + SPACE
                 + "\"}}"));
     assertEquals(
         new EventFrameCodec.SubscriptionFrame(
@@ -271,7 +265,7 @@ class EventFrameCodecTest {
         CODEC.decode("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"interactions\"}}"));
     assertThrows(
         IllegalArgumentException.class,
-        () -> CODEC.decode("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"chat-space\"}}"));
+        () -> CODEC.decode("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"space\"}}"));
   }
 
   @Test
@@ -314,8 +308,8 @@ class EventFrameCodecTest {
     String prefix =
         "{\"type\":\"file-grant\",\"mode\":\"upload\",\"requestId\":\""
             + DOCUMENT
-            + "\",\"chatSpaceId\":\""
-            + CHAT_SPACE
+            + "\",\"spaceId\":\""
+            + SPACE
             + "\",\"publicKey\":\"key\",\"environmentId\":\""
             + environmentId
             + "\",\"cwd\":\"/repo\",\"operationId\":\""
@@ -381,8 +375,8 @@ class EventFrameCodecTest {
     String frame =
         "{\"type\":\"file-grant\",\"mode\":\"read\",\"requestId\":\""
             + DOCUMENT
-            + "\",\"chatSpaceId\":\""
-            + CHAT_SPACE
+            + "\",\"spaceId\":\""
+            + SPACE
             + "\",\"publicKey\":\"key\",\"operationId\":\""
             + operationId
             + "\",\"receiptId\":\""
@@ -442,10 +436,10 @@ class EventFrameCodecTest {
   @Test
   void directoryAckDoesNotCarryACursor() {
     assertEquals(
-        "{\"type\":\"subscribed\",\"resource\":{\"kind\":\"chat-space-tree\",\"id\":\""
-            + CHAT_SPACE
+        "{\"type\":\"subscribed\",\"resource\":{\"kind\":\"space-tree\",\"id\":\""
+            + SPACE
             + "\"},\"subscriptionId\":\"44444444-4444-4444-4444-444444444444\"}",
-        CODEC.directorySubscribed(CHAT_SPACE_TREE_KEY, DOCUMENT));
+        CODEC.directorySubscribed(SPACE_TREE_KEY, DOCUMENT));
   }
 
   @Test
@@ -461,8 +455,8 @@ class EventFrameCodecTest {
         IllegalArgumentException.class,
         () ->
             CODEC.decode(
-                "{\"type\":\"UNSUBSCRIBE\",\"resource\":{\"kind\":\"chat-space\",\"id\":\""
-                    + CHAT_SPACE
+                "{\"type\":\"UNSUBSCRIBE\",\"resource\":{\"kind\":\"space\",\"id\":\""
+                    + SPACE
                     + "\"}}"));
   }
 
@@ -485,8 +479,8 @@ class EventFrameCodecTest {
         IllegalArgumentException.class,
         () ->
             CODEC.decode(
-                "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"chat-space\",\"id\":\""
-                    + CHAT_SPACE
+                "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"space\",\"id\":\""
+                    + SPACE
                     + "\"},\"afterEntryId\":\"7\"}"));
     assertThrows(
         IllegalArgumentException.class,
@@ -739,7 +733,7 @@ class EventFrameCodecTest {
         IllegalArgumentException.class, () -> CODEC.snapshotRef(THREAD_KEY, -1L, fingerprint));
     assertThrows(
         IllegalArgumentException.class, () -> CODEC.snapshotRef(THREAD_TREE_KEY, 1L, null));
-    assertThrows(IllegalArgumentException.class, () -> CODEC.snapshotRef(CHAT_SPACE_KEY, 1L, null));
+    assertThrows(IllegalArgumentException.class, () -> CODEC.snapshotRef(SPACE_KEY, 1L, null));
     assertThrows(
         IllegalArgumentException.class, () -> CODEC.snapshotRef(ENVIRONMENTS_KEY, null, null));
   }
@@ -747,10 +741,8 @@ class EventFrameCodecTest {
   @Test
   void encodesResyncHeartbeatAndErrorFrames() {
     assertEquals(
-        "{\"type\":\"resync\",\"resource\":{\"kind\":\"chat-space\",\"id\":\""
-            + CHAT_SPACE
-            + "\"}}",
-        CODEC.resync(CHAT_SPACE_KEY));
+        "{\"type\":\"resync\",\"resource\":{\"kind\":\"space\",\"id\":\"" + SPACE + "\"}}",
+        CODEC.resync(SPACE_KEY));
     assertEquals("{\"type\":\"heartbeat\"}", CODEC.heartbeat());
     assertEquals(
         "{\"type\":\"error\",\"code\":\"INVALID_FRAME\",\"message\":\"boom\"}",

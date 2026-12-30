@@ -10,11 +10,11 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.account.CliConfirmations;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.ExecutionRequest;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleDraftDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceSchedulePatchDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleRunDTO;
-import fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleRunPageDTO;
+import fun.fengwk.kkstudio.studio.dto.ScheduleDTO;
+import fun.fengwk.kkstudio.studio.dto.ScheduleDraftDTO;
+import fun.fengwk.kkstudio.studio.dto.SchedulePatchDTO;
+import fun.fengwk.kkstudio.studio.dto.ScheduleRunDTO;
+import fun.fengwk.kkstudio.studio.dto.ScheduleRunPageDTO;
 
 import java.util.List;
 import java.util.Optional;
@@ -32,15 +32,15 @@ import java.util.function.Supplier;
 final class ExecutionTransactions {
   private final TransactionTemplate reads;
   private final TransactionTemplate writes;
-  private final ChatSpaceDirectory directory;
-  private final ChatSpaceSessions sessions;
-  private final ChatSpaceSchedules schedules;
+  private final SpaceDirectory directory;
+  private final SpaceSessions sessions;
+  private final Schedules schedules;
 
   ExecutionTransactions(
       PlatformTransactionManager manager,
-      ChatSpaceDirectory directory,
-      ChatSpaceSessions sessions,
-      ChatSpaceSchedules schedules) {
+      SpaceDirectory directory,
+      SpaceSessions sessions,
+      Schedules schedules) {
     reads = snapshot(manager);
     writes = new TransactionTemplate(manager);
     writes.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
@@ -75,12 +75,12 @@ final class ExecutionTransactions {
       this.authorized = authorized;
     }
 
-    <T> Optional<T> createGroup(ChatSpaceDirectory.CreateGroup command, Function<Long, T> result) {
+    <T> Optional<T> createFolder(SpaceDirectory.CreateFolder command, Function<Long, T> result) {
       return write(
-          authorized, () -> result.apply(directory.createGroup(actor, space, command).id()));
+          authorized, () -> result.apply(directory.createFolder(actor, space, command).id()));
     }
 
-    <T> Optional<T> renameBranch(ChatSpaceDirectory.Rename command, Function<Long, T> result) {
+    <T> Optional<T> renameBranch(SpaceDirectory.Rename command, Function<Long, T> result) {
       return write(
           authorized,
           () -> {
@@ -90,12 +90,12 @@ final class ExecutionTransactions {
     }
 
     <T> Optional<T> rename(
-        boolean group, ChatSpaceDirectory.Rename command, Function<Long, T> result) {
+        boolean folder, SpaceDirectory.Rename command, Function<Long, T> result) {
       return write(
           authorized,
           () -> {
-            if (group) {
-              directory.renameGroup(actor, space, command);
+            if (folder) {
+              directory.renameFolder(actor, space, command);
             } else {
               sessions.rename(actor, space, command);
             }
@@ -103,12 +103,12 @@ final class ExecutionTransactions {
           });
     }
 
-    <T> Optional<T> move(boolean group, ChatSpaceDirectory.Move command, Function<Long, T> result) {
+    <T> Optional<T> move(boolean folder, SpaceDirectory.Move command, Function<Long, T> result) {
       return write(
           authorized,
           () -> {
-            if (group) {
-              directory.moveGroup(actor, space, command);
+            if (folder) {
+              directory.moveFolder(actor, space, command);
             } else {
               directory.moveSession(actor, space, command);
             }
@@ -116,17 +116,17 @@ final class ExecutionTransactions {
           });
     }
 
-    <T> Optional<T> removeGroup(
+    <T> Optional<T> removeFolder(
         Long id, Function<String, Optional<T>> confirm, Function<Long, T> result) {
       return write(
           authorized,
           () -> {
-            String name = directory.lockGroupDeletion(actor, space, id);
+            String name = directory.lockFolderDeletion(actor, space, id);
             var pending = confirm.apply(name);
             if (pending.isPresent()) {
               return pending.get();
             }
-            directory.deleteGroup(actor, space, id);
+            directory.deleteFolder(actor, space, id);
             return result.apply(id);
           });
     }
@@ -134,21 +134,21 @@ final class ExecutionTransactions {
 
   record SchedulePageRequest(@Nullable Long from, int limit) {}
 
-  record SchedulePage(List<ChatSpaceScheduleDTO> items, @Nullable Long nextFrom) {}
+  record SchedulePage(List<ScheduleDTO> items, @Nullable Long nextFrom) {}
 
-  record ScheduleCreation(UUID key, ChatSpaceScheduleDraftDTO draft) {}
+  record ScheduleCreation(UUID key, ScheduleDraftDTO draft) {}
 
-  Schedules schedules(ExecutionRequest input) {
-    return new Schedules(input);
+  ScheduleScope schedules(ExecutionRequest input) {
+    return new ScheduleScope(input);
   }
 
-  final class Schedules {
+  final class ScheduleScope {
     private final Long actor;
     private final Long space;
     private final Long executionId;
     private final BooleanSupplier authorized;
 
-    private Schedules(ExecutionRequest input) {
+    private ScheduleScope(ExecutionRequest input) {
       actor = input.execution().actor();
       space = input.execution().space();
       executionId = input.executionId();
@@ -160,9 +160,7 @@ final class ExecutionTransactions {
     }
 
     <T> Optional<T> history(
-        Long id,
-        Supplier<SchedulePageRequest> request,
-        Function<ChatSpaceScheduleRunPageDTO, T> result) {
+        Long id, Supplier<SchedulePageRequest> request, Function<ScheduleRunPageDTO, T> result) {
       return query(
           () -> {
             var page = request.get();
@@ -173,8 +171,8 @@ final class ExecutionTransactions {
     <T> Optional<T> run(
         Long id,
         Supplier<UUID> key,
-        ChatSpaceScheduleDispatcher dispatcher,
-        Function<ChatSpaceScheduleRunDTO, T> result) {
+        ScheduleDispatcher dispatcher,
+        Function<ScheduleRunDTO, T> result) {
       BooleanSupplier admitted = () -> authorizedNow(authorized);
       if (!admitted.getAsBoolean()) {
         return Optional.empty();
@@ -182,7 +180,7 @@ final class ExecutionTransactions {
       try {
         T receipt = result.apply(dispatcher.run(actor, id, key.get(), admitted));
         return admitted.getAsBoolean() ? Optional.of(receipt) : Optional.empty();
-      } catch (ChatSpaceScheduleDispatcher.ExecutionDenied denied) {
+      } catch (ScheduleDispatcher.ExecutionDenied denied) {
         return Optional.empty();
       }
     }
@@ -201,7 +199,7 @@ final class ExecutionTransactions {
           });
     }
 
-    <T> Optional<T> info(Long id, Function<ChatSpaceScheduleDTO, T> result) {
+    <T> Optional<T> info(Long id, Function<ScheduleDTO, T> result) {
       return query(() -> result.apply(schedules.info(actor, id)));
     }
 
@@ -210,8 +208,7 @@ final class ExecutionTransactions {
       return authorized.getAsBoolean() ? result : Optional.empty();
     }
 
-    <T> Optional<T> create(
-        Supplier<ScheduleCreation> request, Function<ChatSpaceScheduleDTO, T> result) {
+    <T> Optional<T> create(Supplier<ScheduleCreation> request, Function<ScheduleDTO, T> result) {
       return write(
           authorized,
           () -> {
@@ -221,9 +218,7 @@ final class ExecutionTransactions {
     }
 
     <T> Optional<T> patch(
-        Long id,
-        Supplier<ChatSpaceSchedulePatchDTO> patch,
-        Function<ChatSpaceScheduleDTO, T> result) {
+        Long id, Supplier<SchedulePatchDTO> patch, Function<ScheduleDTO, T> result) {
       return write(authorized, () -> result.apply(schedules.patch(actor, id, patch.get())));
     }
 

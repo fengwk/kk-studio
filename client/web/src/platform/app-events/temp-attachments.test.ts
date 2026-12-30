@@ -41,7 +41,7 @@ describe('temp attachment file grants', () => {
     const stream = testStream()
     const openStream = vi.spyOn(daemonConnections, 'openStream').mockResolvedValue({ stream, route: 'P2P' })
     const intent = {
-      mode: 'upload' as const, chatSpaceId: '1431749589992236885',
+      mode: 'upload' as const, spaceId: '1431749589992236885',
       environmentId: target.environmentId, cwd: '/workspace', sessionId: '1718099507990684262',
       threadId: '2004449425989131639',
     }
@@ -76,7 +76,7 @@ describe('temp attachment file grants', () => {
       .mockRejectedValueOnce(new RegrantRequiredError('Daemon instance changed'))
       .mockResolvedValueOnce({ stream: testStream(), route: 'Relay' })
     const intent = {
-      chatSpaceId: '1431749589992236885',
+      spaceId: '1431749589992236885',
       environmentId: target.environmentId, cwd: '/workspace', sessionId: '1718099507990684262',
       threadId: '2004449425989131639',
     }
@@ -103,7 +103,7 @@ describe('temp attachment file grants', () => {
     const targetChanged = new TargetChangedError('Daemon instance changed')
     const openStream = vi.spyOn(daemonConnections, 'openStream').mockRejectedValue(targetChanged)
     const upload = bindTempAttachmentUpload(events, {
-      chatSpaceId: '1431749589992236885',
+      spaceId: '1431749589992236885',
       environmentId: target.environmentId, cwd: '/workspace', sessionId: '1718099507990684262',
       threadId: '2004449425989131639',
     })
@@ -129,7 +129,7 @@ describe('temp attachment file grants', () => {
       throw new RegrantRequiredError('Daemon instance changed')
     })
     const upload = bindTempAttachmentUpload(events, {
-      chatSpaceId: '1431749589992236885',
+      spaceId: '1431749589992236885',
       environmentId: target.environmentId, cwd: '/workspace', sessionId: '1718099507990684262',
       threadId: '2004449425989131639',
     })
@@ -149,7 +149,7 @@ describe('temp attachment file grants', () => {
       maintainFileGrant: vi.fn(),
     } as unknown as ApplicationEventManager
     const upload = bindTempAttachmentUpload(events, {
-      chatSpaceId: '1431749589992236885',
+      spaceId: '1431749589992236885',
       environmentId: target.environmentId, cwd: '/workspace', sessionId: '1718099507990684262',
       threadId: '2004449425989131639',
     })

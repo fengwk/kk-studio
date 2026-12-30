@@ -26,8 +26,8 @@ class ExecutionDiscovery {
   private final ExecutionDiscoveryQuery query;
   private final SpaceAccess access;
   private final ThreadWorkspaces workspaces;
-  private final ChatSpaceService spaces;
-  private final ChatSpaceResourceProjection resources;
+  private final SpaceService spaces;
+  private final SpaceResourceProjection resources;
   private final EnvironmentService environments;
   private final ObjectMapper json;
 
@@ -35,8 +35,8 @@ class ExecutionDiscovery {
       ExecutionDiscoveryQuery query,
       SpaceAccess access,
       ThreadWorkspaces workspaces,
-      ChatSpaceService spaces,
-      ChatSpaceResourceProjection resources,
+      SpaceService spaces,
+      SpaceResourceProjection resources,
       EnvironmentService environments,
       ObjectMapper json) {
     this.environments = environments;
@@ -50,7 +50,7 @@ class ExecutionDiscovery {
 
   private record Member(String userId, @Nullable String username) {}
 
-  static Map<String, String> profile(ChatSpaceService.Space space) {
+  static Map<String, String> profile(SpaceService.Space space) {
     return Map.of(
         "id",
         space.id().toString(),
