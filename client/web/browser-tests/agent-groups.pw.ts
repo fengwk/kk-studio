@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './fixture'
 
 test('limits automatic directory requests and confirms a later match on the host', async ({ page }) => {
   const spaceId = '101'

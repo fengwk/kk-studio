@@ -958,21 +958,20 @@ for (const width of [1280, 390]) {
     await page.clock.runFor(251)
     await page.clock.resume()
     await expect.poll(() => listCalls).toBe(2)
+    await expect(width > 900 ? wide : narrow).toBeVisible({ timeout: 15000 })
+    // 失败提示只是工具栏状态，不遮挡也不替换缓存卡片。
+    await expect(cards).toHaveCount(1)
+    await expect(manageButton(page, 'cached-box')).toBeVisible()
     if (width > 900) {
-      await expect(wide).toBeVisible({ timeout: 15000 })
       await expect(wide).toContainText('刷新失败 · 显示上次数据')
       await expect(narrow).toBeHidden()
-      // 失败提示只是工具栏状态，不遮挡也不替换缓存卡片。
-      await expect(cards).toHaveCount(1)
       await expect(cards.getByText('Daemon 版本', { exact: true })).toBeVisible()
       await page.screenshot({ path: testInfo.outputPath(`refresh-failed-${width}.png`), fullPage: true })
       await expectNoHorizontalOverflow(page, width)
       await wide.getByRole('button', { name: '重试', exact: true }).click()
     } else {
-      await expect(narrow).toBeVisible({ timeout: 15000 })
       await expect(narrow.locator('summary')).toHaveText('刷新失败')
       await expect(wide).toBeHidden()
-      await expect(cards).toHaveCount(1)
       await page.screenshot({ path: testInfo.outputPath(`refresh-failed-${width}.png`), fullPage: true })
       await expectNoHorizontalOverflow(page, width)
       await narrow.locator('summary').click()
