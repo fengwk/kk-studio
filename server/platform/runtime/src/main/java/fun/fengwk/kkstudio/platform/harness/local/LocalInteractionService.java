@@ -327,24 +327,40 @@ public class LocalInteractionService {
   }
 
   private FrozenTurn frozenTurn(Long threadId, Long runId, Supplier<DomainException> inactive) {
-    LocalExecutionStore.Execution turn =
-        store.readSnapshot(
-            tx ->
-                tx.driverStorage("local", LocalExecutionStore.class)
-                    .find(runId)
-                    .filter(candidate -> candidate.threadId().equals(threadId))
-                    .orElseThrow(inactive));
-    Entry startEntry =
-        runtime.getThreadHistory(threadId).path().entries().stream()
-            .filter(entry -> entry.id().equals(turn.launchEntryId()))
-            .findFirst()
-            .orElseThrow(inactive);
-    if (!(startEntry.payload() instanceof HistoryStartPayload start)
-        || !start.ownerThreadId().equals(threadId)
-        || start.identity() == null) {
-      throw inactive.get();
-    }
-    return new FrozenTurn(turn.launchEntryId(), start.identity());
+    return store.readSnapshot(
+        tx -> {
+          var turn =
+              tx.driverStorage("local", LocalExecutionStore.class)
+                  .find(runId)
+                  .filter(candidate -> candidate.threadId().equals(threadId))
+                  .orElseThrow(inactive);
+          var thread =
+              tx.threads().find(threadId).orElseThrow(() -> DomainException.notFound("thread"));
+          if (!turn.sessionId().equals(thread.sessionId())) {
+            throw inactive.get();
+          }
+          Long rootId = thread.rootThreadId();
+          // A subagent has its own session. Validate the execution root, not session equality with
+          // it.
+          if (!rootId.equals(threadId)) {
+            tx.threads()
+                .find(rootId)
+                .filter(root -> rootId.equals(root.rootThreadId()))
+                .orElseThrow(inactive);
+          }
+          Long launchEntryId = turn.launchEntryId();
+          if (!tx.entries().isAncestor(thread.headEntryId(), launchEntryId)) {
+            throw inactive.get();
+          }
+          Entry startEntry = tx.entries().find(launchEntryId).orElseThrow(inactive);
+          if (!startEntry.sessionId().equals(thread.sessionId())
+              || !(startEntry.payload() instanceof HistoryStartPayload start)
+              || !start.ownerThreadId().equals(threadId)
+              || start.identity() == null) {
+            throw inactive.get();
+          }
+          return new FrozenTurn(launchEntryId, start.identity());
+        });
   }
 
   private static String canonicalAnswerJson(JsonNode answer) {
