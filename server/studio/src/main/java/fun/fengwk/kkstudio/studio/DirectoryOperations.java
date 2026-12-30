@@ -6,6 +6,7 @@ import org.springframework.context.annotation.Configuration;
 import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.common.number.DecimalLongs;
+import fun.fengwk.kkstudio.platform.account.CliConfirmations;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations;
@@ -27,7 +28,11 @@ class DirectoryOperations {
   private final ExecutionTransactions transactions;
   private final ObjectMapper json;
 
-  DirectoryOperations(ExecutionTransactions transactions, ObjectMapper json) {
+  private final CliConfirmations confirmations;
+
+  DirectoryOperations(
+      ExecutionTransactions transactions, ObjectMapper json, CliConfirmations confirmations) {
+    this.confirmations = confirmations;
     this.transactions = transactions;
     this.json = json;
   }
@@ -86,17 +91,20 @@ class DirectoryOperations {
         }
         return transactions
             .directory(request.execution(), space, request.authorized())
-            .flatMap(scope -> dispatch(name, scope, args))
+            .flatMap(scope -> dispatch(name, scope, args, request))
             .orElseGet(() -> ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FORBIDDEN));
       }
     };
   }
 
   private Optional<ExecutionResult> dispatch(
-      String name, ExecutionTransactions.Directory scope, List<String> args) {
+      String name,
+      ExecutionTransactions.Directory scope,
+      List<String> args,
+      ExecutionRequest request) {
     Supplier<Optional<ExecutionResult>> action;
     try {
-      action = parse(name, scope, args);
+      action = parse(name, scope, args, request);
     } catch (IllegalArgumentException invalid) {
       return Optional.of(
           ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS));
@@ -105,7 +113,10 @@ class DirectoryOperations {
   }
 
   private Supplier<Optional<ExecutionResult>> parse(
-      String name, ExecutionTransactions.Directory scope, List<String> args) {
+      String name,
+      ExecutionTransactions.Directory scope,
+      List<String> args,
+      ExecutionRequest request) {
     boolean group = name.startsWith("group.");
     Function<Long, ExecutionResult> receipt =
         id ->
@@ -147,10 +158,37 @@ class DirectoryOperations {
         return () -> scope.move(group, command, receipt);
       }
       case "group.remove" -> {
-        if (!flags.isEmpty()) {
-          throw new IllegalArgumentException();
+        var values = options(flags, Set.of("--confirmation"));
+        String token = values.get("--confirmation");
+        if (token != null) {
+          DelegationFlags.uuid(values, "--confirmation");
         }
-        return () -> scope.removeGroup(id, receipt);
+        return () ->
+            scope.removeGroup(
+                id,
+                title -> {
+                  if (!request.authorized().getAsBoolean()) {
+                    return Optional.of(
+                        ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FORBIDDEN));
+                  }
+                  var action =
+                      new CliConfirmations.Action(
+                          request.execution().actor(),
+                          request.executionId(),
+                          name,
+                          id,
+                          title,
+                          null,
+                          null,
+                          null);
+                  if (token == null) {
+                    return Optional.of(
+                        ExecutionOperations.success(json, confirmations.request(action)));
+                  }
+                  confirmations.consume(action, token);
+                  return Optional.empty();
+                },
+                receipt);
       }
       default -> throw new IllegalArgumentException();
     }

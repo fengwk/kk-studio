@@ -4,11 +4,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
-import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
@@ -16,7 +16,9 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 import tools.jackson.databind.ObjectMapper;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.platform.account.CliConfirmations;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionCall;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionIdentity;
@@ -51,7 +53,10 @@ class DirectoryOperationsTest {
           ChatSpaceTestIds.nextId());
   private final ExecutionTransactions transactions =
       new ExecutionTransactions(manager, directory, sessions, mock(ChatSpaceSchedules.class));
-  private final DirectoryOperations operations = new DirectoryOperations(transactions, json);
+  private static final String TOKEN = "030ffd47-e844-4be3-88d5-112287a53c40";
+  private final CliConfirmations confirmations = mock(CliConfirmations.class);
+  private final DirectoryOperations operations =
+      new DirectoryOperations(transactions, json, confirmations);
   private final ExecutionOperations handler =
       new ExecutionOperations(
           ExecutionTestRequests.grants("ORGANIZE", "DELETE", "COLLABORATE"),
@@ -120,42 +125,35 @@ class DirectoryOperationsTest {
   }
 
   @Test
-  void spaceOwnershipNeverLetsTheCliConfirmDeletionOrTransfer() {
-    var spaces = mock(ChatSpaceService.class);
-    when(spaces.requireMember(execution.actor(), 91L))
-        .thenReturn(new ChatSpaceService.Space(91L, "A", execution.actor(), 3));
-    var ops =
-        new ExecutionDiscoveryOperations(
-            json, mock(ExecutionDiscovery.class), spaces, mock(ExecutionTransactions.class));
-    var deletion =
-        ops.executionSpaceDelete()
-            .execute(
-                ExecutionTestRequests.admitted(
-                    execution,
-                    List.of(
-                        "91",
-                        "--expect-version",
-                        "3",
-                        "--confirmation",
-                        "030ffd47-e844-4be3-88d5-112287a53c40")));
-    var transfer =
-        ops.executionSpaceTransfer()
-            .execute(
-                ExecutionTestRequests.admitted(
-                    execution, List.of("91", "--expect-version", "3", "--user", "92")));
-    for (var result : List.of(deletion, transfer)) {
-      var diagnostic = json.readTree(result.getResultJson());
-      assertEquals("USER_CONFIRMATION_REQUIRED", diagnostic.path("code").asString());
-      assertEquals("NOT_STARTED", diagnostic.path("outcome").asString());
-    }
-    verify(spaces, times(2)).requireMember(execution.actor(), 91L);
-    verifyNoMoreInteractions(spaces);
+  void invalidAndForgedConfirmationCannotRemoveGroup() {
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
+        dispatch("group.remove", List.of(group.toString(), "--confirmation", "invalid"))
+            .getErrorCode());
+    verifyNoInteractions(directory, confirmations);
+    when(directory.lockGroupDeletion(execution.actor(), execution.space(), group))
+        .thenReturn("folder");
+    var action =
+        new CliConfirmations.Action(
+            execution.actor(), executionId, "group.remove", group, "folder", null, null, null);
+    doThrow(DomainException.notFound("confirmation")).when(confirmations).consume(action, TOKEN);
+    var result = dispatch("group.remove", List.of(group.toString(), "--confirmation", TOKEN));
+    verify(confirmations).consume(action, TOKEN);
+    verify(directory, times(0)).deleteGroup(any(), any(), any());
+    assertTrue(!result.getResultJson().contains(TOKEN));
   }
 
   @Test
   void explicitSpaceNeverOverridesActor() {
-    dispatch("group.remove", List.of(group.toString(), "--space", "91"));
-    verify(directory).deleteGroup(execution.actor(), 91L, group);
+    when(directory.lockGroupDeletion(execution.actor(), 91L, group)).thenReturn("folder");
+    var action =
+        new CliConfirmations.Action(
+            execution.actor(), executionId, "group.remove", group, "folder", null, null, null);
+    var pending = new CliConfirmations.Pending(true, "id", "/confirm-cli/id");
+    when(confirmations.request(action)).thenReturn(pending);
+    var result = dispatch("group.remove", List.of(group.toString(), "--space", "91"));
+    assertEquals(json.writeValueAsString(pending), result.getResultJson());
+    verify(directory, times(0)).deleteGroup(execution.actor(), 91L, group);
   }
 
   @Test
@@ -209,9 +207,17 @@ class DirectoryOperationsTest {
     when(lookup.find(executionId))
         .thenReturn(Optional.of(execution))
         .thenReturn(Optional.of(execution))
+        .thenReturn(Optional.of(execution))
         .thenReturn(Optional.empty());
-    var failed = dispatch("group.remove", List.of(group.toString()));
-    verify(lookup, times(3)).find(executionId);
+    when(directory.lockGroupDeletion(execution.actor(), execution.space(), group))
+        .thenReturn("folder");
+    var failed = dispatch("group.remove", List.of(group.toString(), "--confirmation", TOKEN));
+    verify(lookup, times(4)).find(executionId);
+    verify(confirmations)
+        .consume(
+            new CliConfirmations.Action(
+                execution.actor(), executionId, "group.remove", group, "folder", null, null, null),
+            TOKEN);
     assertEquals(ExecutionErrorCode.EXECUTION_FORBIDDEN, failed.getErrorCode());
     verify(directory).deleteGroup(execution.actor(), execution.space(), group);
     assertTrue(status.isRollbackOnly());

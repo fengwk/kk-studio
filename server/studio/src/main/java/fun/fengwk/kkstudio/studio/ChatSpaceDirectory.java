@@ -7,6 +7,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.SqlArrayValue;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
@@ -160,8 +161,14 @@ public class ChatSpaceDirectory {
     spaces.directoryChanged(spaceId);
   }
 
-  @Transactional(isolation = Isolation.READ_COMMITTED)
-  public void deleteGroup(Long actor, Long spaceId, Long groupId) {
+  @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
+  String lockGroupDeletion(Long actor, Long spaceId, Long groupId) {
+    return lockEmptyGroup(actor, spaceId, groupId).group().name();
+  }
+
+  private record EmptyGroup(Group group, List<Group> allGroups) {}
+
+  private EmptyGroup lockEmptyGroup(Long actor, Long spaceId, Long groupId) {
     spaces.lockMember(actor, spaceId);
     var allGroups = groups(spaceId);
     Group group = requireGroup(allGroups, groupId);
@@ -177,8 +184,15 @@ public class ChatSpaceDirectory {
       throw DomainException.conflict(
           "GROUP_NOT_EMPTY", "The group still contains directory entries");
     }
+    return new EmptyGroup(group, allGroups);
+  }
+
+  @Transactional(isolation = Isolation.READ_COMMITTED)
+  public void deleteGroup(Long actor, Long spaceId, Long groupId) {
+    var empty = lockEmptyGroup(actor, spaceId, groupId);
+    var group = empty.group();
     events.publishEvent(new SpaceTargetDeleting(spaceId, groupId));
-    var siblings = siblingGroups(allGroups, group.parentId());
+    var siblings = siblingGroups(empty.allGroups(), group.parentId());
     jdbc.sql("delete from space_folder where space_id = :space and id = :id")
         .param("space", spaceId)
         .param("id", groupId)

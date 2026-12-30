@@ -81,6 +81,7 @@ import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
+import fun.fengwk.kkstudio.platform.account.CliConfirmations;
 import fun.fengwk.kkstudio.platform.account.PlatformAccountCreatedEvent;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
@@ -236,6 +237,7 @@ class ChatSpacePostgresIntegrationTest {
         ExecutionThreadHistoryOperation.class,
         PublicThreadHistoryQuery.class);
     JdbcTransactionManager transactionManager = new JdbcTransactionManager(dataSource);
+    context.registerBean(CliConfirmations.class, () -> mock(CliConfirmations.class));
     context.registerBean(ExecutionLookup.class, () -> mock(ExecutionLookup.class));
     context.registerBean(IdGenerator.class, () -> ChatSpaceTestIds::nextId);
     context.registerBean(JdbcClient.class, () -> JdbcClient.create(dataSource));
@@ -1490,6 +1492,101 @@ class ChatSpacePostgresIntegrationTest {
             .param("space", space)
             .query(Long.class)
             .single());
+  }
+
+  @Test
+  void cliConfirmsOnlyEligibleTargetsAndRechecksOnConsumption() {
+    Long owner = user("confirm-owner", false);
+    Long next = user("confirm-next", false);
+    Long space = spaces.create(owner, "Exact").id();
+    Long folder =
+        directory.createGroup(owner, space, new ChatSpaceDirectory.CreateGroup(null, "F")).id();
+    var execution =
+        new Execution(
+            nextId(), owner, nextId(), nextId(), nextId(), space, nextId(), "/work", null);
+    Long id = nextId();
+    var confirmations = context.getBean(CliConfirmations.class);
+    var transfer = discoveryOperation("space.transfer");
+    var delete = discoveryOperation("space.delete");
+    var remove = discoveryOperation("group.remove");
+    var transferArgs =
+        List.of(space.toString(), "--expect-version", "0", "--user", next.toString());
+    var deleteArgs = List.of(space.toString(), "--expect-version", "0");
+    assertThrows(DomainException.class, () -> transfer.execute(admitted(execution, transferArgs)));
+    assertThrows(DomainException.class, () -> delete.execute(admitted(execution, deleteArgs)));
+    verifyNoInteractions(confirmations);
+    spaces.putMember(owner, space, next);
+    var pending = new CliConfirmations.Pending(true, "id", "/confirm-cli/id");
+    when(confirmations.request(any())).thenReturn(pending);
+    var json = context.getBean(ObjectMapper.class);
+    var token = UUID.randomUUID().toString();
+    remove.execute(
+        new ExecutionRequest(
+            execution,
+            id,
+            List.of(folder.toString(), "--confirmation", token),
+            null,
+            null,
+            () -> true));
+    verify(confirmations)
+        .consume(
+            new CliConfirmations.Action(owner, id, remove.name(), folder, "F", null, null, null),
+            token);
+    var deletion =
+        new CliConfirmations.Action(owner, id, delete.name(), space, "Exact", 0L, null, null);
+    var change =
+        new CliConfirmations.Action(owner, id, transfer.name(), space, "Exact", 0L, next, null);
+    assertEquals(
+        json.writeValueAsString(pending),
+        delete
+            .execute(new ExecutionRequest(execution, id, deleteArgs, null, null, () -> true))
+            .getResultJson());
+    verify(confirmations).request(deletion);
+    assertEquals(
+        json.writeValueAsString(pending),
+        transfer
+            .execute(new ExecutionRequest(execution, id, transferArgs, null, null, () -> true))
+            .getResultJson());
+    verify(confirmations).request(change);
+    assertEquals(owner, spaces.requireMember(owner, space).ownerUserId());
+    var approved = new ArrayList<>(transferArgs);
+    var transferToken = UUID.randomUUID().toString();
+    approved.addAll(List.of("--confirmation", transferToken));
+    transfer.execute(new ExecutionRequest(execution, id, approved, null, null, () -> true));
+    verify(confirmations).consume(change, transferToken);
+    assertEquals(next, spaces.requireMember(owner, space).ownerUserId());
+    var stale =
+        new ExecutionRequest(
+            execution,
+            id,
+            List.of(
+                space.toString(),
+                "--expect-version",
+                "0",
+                "--confirmation",
+                UUID.randomUUID().toString()),
+            null,
+            null,
+            () -> true);
+    assertThrows(DomainException.class, () -> delete.execute(stale));
+    verify(confirmations, never()).consume(eq(deletion), any());
+    var successor =
+        new Execution(nextId(), next, nextId(), nextId(), nextId(), space, nextId(), "/work", null);
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_UNAVAILABLE,
+        delete.execute(admitted(successor, deleteArgs)).getErrorCode());
+    var deleteToken = UUID.randomUUID().toString();
+    var confirmed =
+        admitted(
+            successor,
+            List.of(space.toString(), "--expect-version", "1", "--confirmation", deleteToken));
+    delete.execute(confirmed);
+    verify(confirmations)
+        .consume(
+            new CliConfirmations.Action(
+                next, confirmed.executionId(), delete.name(), space, "Exact", 1L, null, null),
+            deleteToken);
+    assertTrue(spaces.openWorkbench(next).isEmpty());
   }
 
   @Test
