@@ -26,6 +26,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+import fun.fengwk.kkstudio.chatspace.ChatSpaceDirectory;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
 import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.common.number.DecimalLongs;
@@ -176,6 +177,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
 
   @Autowired private JdbcTemplate jdbc;
   @Autowired private ChatSpaceService chatSpaces;
+  @Autowired private ChatSpaceDirectory directory;
   @Autowired private StudioAccountService accounts;
   @Autowired private JsonMapper mapper;
   @Autowired private StudioNoiseKeys studioIdentity;
@@ -1251,6 +1253,54 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       assertTrue(denied.error(), "a session in another Chat Space must be rejected");
       denied.assertCapabilityFailure();
       assertEquals(publishedReceipts, countDirectories(managedTemp));
+    }
+  }
+
+  @Test
+  void realCliBusinessWorkflowUsesExecutionActorAndPersistsWebVisibleState(@TempDir Path temp)
+      throws Exception {
+    String username = "cli-workflow-owner";
+    accounts.create(username, PASSWORD, StudioRole.USER);
+    var owner = accounts.login(username, PASSWORD);
+    Long actor = owner.user().id();
+    Long space = chatSpaces.create(actor, "CLI workflow").id();
+    Long otherSpace = chatSpaces.create(actor, "Other CLI space").id();
+    Long foreignGroup =
+        directory
+            .createGroup(
+                actor, otherSpace, new ChatSpaceDirectory.CreateGroup(null, "Other folder"))
+            .id();
+    Long folder =
+        directory
+            .createGroup(actor, space, new ChatSpaceDirectory.CreateGroup(null, "Intake folder"))
+            .id();
+    Long agent = nextId();
+    assertEquals(
+        1,
+        jdbc.update(
+            """
+            with owned_provider as (
+              insert into provider (id, owner_user_id, name, kind, base_url, credential)
+              values (?, ?, 'workflow-stub', 'openai', 'http://127.0.0.1:1/v1', 'fixture-only')
+              returning id, owner_user_id
+            ), owned_model as (
+              insert into model (id, owner_user_id, name, kind, provider_id, upstream_model_id, config)
+              select ?, p.owner_user_id, 'workflow-model', 'MODEL', p.id, 'stub', m.config
+              from owned_provider p cross join model m join agent a on m.id = a.default_model_id
+              where a.id = ?
+              returning id, owner_user_id
+            )
+            insert into agent (id, owner_user_id, name, driver, default_model_id, variant, allow_delegation)
+            select ?, owner_user_id, 'workflow-agent', 'builtin', id, 'default', true from owned_model
+            """,
+            nextId(),
+            actor,
+            nextId(),
+            defaultAgentId(),
+            agent));
+    try (var cli =
+        openRealCli(temp, owner, space, agent, "workflow-host", "workflow space", null)) {
+      new CliBusinessWorkflow(cli, owner, space).verify(agent, folder, otherSpace, foreignGroup);
     }
   }
 
