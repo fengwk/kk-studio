@@ -1,24 +1,34 @@
 # 第一个改动：给接口加字段并显示
 
-接口多返回一个字段、页面把它显示出来，这类改动会经过 Java、生成的前端类型、React 和两端测试。下面以一个练习走完全程：让工具目录说明哪些工具是只读的，并在编辑 Agent 时标出来。练习代码不需要提交，做完即可撤销。
+编辑内置 Agent 时，怎样让用户看出哪些工具是只读的？给工具目录的每一项增加布尔字段 `readOnly`，只在值为 `true` 时显示标记。它反映工具声明的副作用级别，不改变选择、授权或执行逻辑。
+
+同一个字段怎样到达页面？实线表示运行时数据流，虚线表示开发时生成和检查类型。
 
 ```mermaid
 ---
-title: 改动路径
+title: 字段来源
 ---
 flowchart TD
-  DTO["1 · Java<br>DTO 与查询服务"] --> Test["2 · 服务端测试"]
-  Test --> Gen["3 · 生成前端类型"]
-  Gen --> UI["4 · 页面与文案"]
-  UI --> Check["5 · 前端测试与类型检查"]
-  Check --> Run["6 · 浏览器核对"]
+  A["工具描述"] --> B["查询服务填充响应对象"]
+  B --> C["工具目录 JSON"]
+  B -. 类型与序列化规则 .-> D["前端接口类型"]
+  C --> E["工具候选项"]
+  D -. 类型检查 .-> E
+  E --> F["名称旁的只读标记"]
 ```
 
-先按开发者手册的「准备本机数据服务」和「启动本机开发栈」启动开发栈。以下命令都在仓库根目录执行，`JAVA_HOME_21` 指向 JDK 21。Java 测试用 Docker 启动临时 PostgreSQL，不会使用开发库。
+生成类型不会更新正在运行的服务。先跑通原页面，改完再重启比较。
+
+## 准备练习环境
+
+1. 在干净的本地工作树执行 `git status --short`，确认没有要保留的改动。以下命令均在仓库根目录执行。
+2. 按开发者手册准备工具链，确保 `JAVA_HOME_21` 指向 JDK 21、Docker 可用。控制器测试用临时 PostgreSQL，不使用开发库。
+3. 按手册准备本机 PostgreSQL、对象存储和已有的桶。在同一终端保留连接配置，使用 `export SPRING_PROFILES_ACTIVE=dev`，再运行 `./scripts/dev/app.sh start`。省略配置会默认使用 `e2e`；脚本默认清理占用端口的进程，需保护其他进程时先设 `export DEV_KILL_PORTS=false`。
+4. 登录本机开发站点，打开 <http://127.0.0.1:5173/settings/agents>，新建内置（`builtin`）Agent，找到工具列表。只需查看，不必保存或连接 Daemon。
 
 ## 定位代码
 
-从页面请求的路径反查最快。在浏览器开发者工具中看到 `GET /api/platform/tools`，再搜索它：
+打开浏览器开发者工具的网络面板，刷新后再打开内置 Agent 编辑器，检查 `GET /api/platform/tools`：响应是数组，每项只有 `name` 和 `description`。用路径查入口，用响应对象（DTO）类型查消费者：
 
 ```bash
 git grep -n '"/api/platform/tools"' -- server
@@ -30,21 +40,22 @@ git grep -n 'ToolCatalogEntryDTO' -- client/web/src
 | HTTP 入口 | [`ToolCatalogController`](../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/http/ToolCatalogController.java) |
 | 查询与转换 | [`ToolCatalogQueryService`](../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/tool/ToolCatalogQueryService.java) |
 | 响应字段 | [`ToolCatalogEntryDTO`](../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/dto/ToolCatalogEntryDTO.java) |
+| 前端请求 | [`toolsQuery`](../../client/web/src/shared/api/catalog-queries.ts) 调用 [`agentService.listTools`](../../client/web/src/shared/api/agent-service.ts) |
 | 前端候选项 | [`agent-capability-candidates.ts`](../../client/web/src/features/catalog/agent-capability-candidates.ts) |
 | 前端列表 | [`CapabilitySelectionPanels.tsx`](../../client/web/src/features/catalog/CapabilitySelectionPanels.tsx) |
 
-Controller 只负责接收请求，业务逻辑放在 Service。接口的权限由 Web 层统一检查，新增路径还要确认默认的登录和管理员规则是否合适。
+Controller 只负责接收请求，业务逻辑放在 Service。Web 层检查登录和管理员规则，新增路径要核对默认规则。查询服务还会按当前用户合并可选内置工具和可用的插件工具。
 
 ## 修改服务端
 
-在 `ToolCatalogEntryDTO` 中增加字段。字段默认必填且非空，可能为空时标注 jspecify 的 `@Nullable`：
+在 `ToolCatalogEntryDTO` 中增加必填字段。类上的 Lombok `@Data` 会生成 `isReadOnly()` 和 `setReadOnly(...)`：
 
 ```java
 /** 是否只读取数据，不产生副作用。 */
 private boolean readOnly;
 ```
 
-在 `ToolCatalogQueryService.toDto` 返回前赋值，并导入 `ToolSideEffect`：
+在 `ToolCatalogQueryService.toDto` 返回前赋值，并在文件顶部加入 `import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;`：
 
 ```java
 dto.setReadOnly(descriptor.sideEffect() == ToolSideEffect.READ_ONLY);
@@ -57,13 +68,16 @@ env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp -pl web -am test \
   -Dtest=ToolCatalogControllerTest,ToolCatalogQueryServiceTest -Dsurefire.failIfNoSpecifiedTests=false
 ```
 
-`ToolCatalogControllerTest` 会失败，提示响应多了 `readOnly`。它逐项核对返回字段，防止接口无意间变化。这次是有意新增，所以把 `readOnly` 加进测试的期望集合，再在 `ToolCatalogQueryServiceTest` 中断言 `read` 为只读，然后重跑。
+`-am` 同时构建上游模块，避免使用本地旧包。`failIfNoSpecifiedTests=false` 允许部分模块没有指定测试，所以要确认两个测试类确实执行了。
 
-命令中的 `-am` 会一起编译上游模块。省略它，Maven 可能使用本机仓库里的旧模块。
+- [控制器测试](../../server/web/src/test/java/fun/fengwk/kkstudio/web/controller/ToolCatalogControllerTest.java)应在字段集合断言处失败。把期望改为 `Set.of("name", "description", "readOnly")`，同步方法名和注释，保留名称顺序、非空描述、排除内部工具和插件前缀的检查。
+- [查询测试](../../server/platform/runtime/src/test/java/fun/fengwk/kkstudio/platform/catalog/tool/ToolCatalogQueryServiceTest.java)的 `contribution` 目前把 **所有** 样例都设为 `READ_ONLY`。给它加 `ToolSideEffect` 参数并传入描述对象，`read` 和内部样例传 `READ_ONLY`，`write` 传 `NON_IDEMPOTENT`（均用 `ToolSideEffect` 限定）。在原断言后增加 `assertEquals(true, dtos.get(0).isReadOnly())` 和 `assertEquals(false, dtos.get(1).isReadOnly())`，防止实现恒为真或漏赋值。
+
+重跑同一命令，两个类都通过再生成类型。
 
 ## 生成前端类型
 
-[`contracts.ts`](../../client/web/src/shared/api/generated/contracts.ts) 由 Java 接口生成，不要手改：
+[`TsContractArtifactTest`](../../server/web/src/test/java/fun/fengwk/kkstudio/web/generated/TsContractArtifactTest.java) 从控制器签名和生产 HTTP Jackson 映射规则生成 [`contracts.ts`](../../client/web/src/shared/api/generated/contracts.ts)。默认逐字节比对；显式加更新参数才写回，不要手改：
 
 ```bash
 env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -q -pl web -am test \
@@ -71,18 +85,20 @@ env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -q -pl web -am test \
   -Dkkstudio.contract.generation.update=true
 ```
 
-`git diff` 中应只多出一行 `readOnly: boolean`。只改 HTTP 接口时用这条命令即可，改 Protobuf 或能力 Schema 时使用[完整生成脚本](../../scripts/dev/verify/generated-contracts/README.md)。
+运行 `git diff -- client/web/src/shared/api/generated/contracts.ts`，应只在 `ToolCatalogEntryDTO` 多出 `readOnly: boolean`。去掉最后一个参数和上一行末尾的续行符再跑，确认只读比对通过。
+
+不要用 `?` 掩盖缺字段。普通响应属性默认必填且非空；jspecify `@Nullable` 通常生成 `?: T | null`，强制始终输出时为 `T | null`。`long`/`Long` 传十进制字符串，`Instant` 传毫秒整数。自定义序列化例外、Protobuf 和能力 Schema 的完整生成步骤见[传输契约生成](../../scripts/dev/verify/generated-contracts/README.md)。
 
 ## 修改页面
 
-1. 在 `agent-capability-candidates.ts` 的 `CapabilityOption` 中增加 `readOnly?: boolean`，并在 `buildToolCandidates` 中填入 `readOnly: tool.readOnly`。
+1. 在 `agent-capability-candidates.ts` 的 `CapabilityOption` 中增加 `readOnly?: boolean`，并在 `buildToolCandidates` 中填入 `readOnly: tool.readOnly`。候选类型还用于子 Agent 和已选但缺失的条目，所以这里可选。不要改权限页的 `buildPermissionToolCandidates`。
 2. 在[文案目录](../../client/web/src/shared/i18n/catalogs/resources.ts)中同时添加中英文，不要在组件里写死文字：
 
    ```ts
    'ai.catalog.form.readOnly': { 'en-US': 'Read-only', 'zh-CN': '只读' },
    ```
 
-3. 在 `CapabilitySelectionPanels.tsx` 的工具名称后显示标记：
+3. 在 `CapabilitySelectionPanels.tsx` 的 `CapabilityChoice` 中，把标记放在 `{option.name}` 所在的 `</code>` 后、`missing` 判断前：
 
    ```tsx
    {option.readOnly && <span className="inline-hint">{t('ai.catalog.form.readOnly')}</span>}
@@ -97,23 +113,32 @@ npm --prefix client/web run test -- src/features/catalog src/features/settings/p
 npm --prefix client/web run lint
 ```
 
-`typecheck:test` 会列出缺少 `readOnly` 的测试数据，包括浏览器测试夹具，逐个补齐。更新 `agent-capability-candidates.test.ts` 的期望值，让测试同时覆盖只读和非只读工具。
+按 `typecheck:test` 报错补齐测试数据，包括浏览器夹具 [`SAMPLE_TOOLS`](../../client/web/browser-tests/catalog-editor-harness.tsx) 和 [`tools`](../../client/web/browser-tests/pickers-harness.tsx)。
+
+在[候选项测试](../../client/web/src/features/catalog/agent-capability-candidates.test.ts)中给 `tool` 工厂加布尔参数并返回该属性。更新工具候选的完整对象期望：`shell` 为 `false`，`read` 为 `true`，保留去重、顺序和权限候选断言。在[面板测试](../../client/web/src/features/catalog/CapabilitySelectionPanels.test.tsx)中用两个候选验证只有只读项显示标记。重跑以上检查，确认类型、测试和 lint 都通过。
 
 ## 在浏览器中核对
 
 Vite 会自动刷新前端改动，Java 改动需要重新打包：
 
 ```bash
-./scripts/dev/app.sh restart
+DEV_SKIP_PACKAGE=false ./scripts/dev/app.sh restart
 ```
 
-打开 <http://127.0.0.1:5173/settings/agents> 并新建 Agent，`ask_user`、`find`、`grep` 和 `read` 旁应显示只读标记，其余工具没有。切换语言，确认显示「Read-only」和「只读」。
+回到内置 Agent 的工具列表，刷新后先比响应，再比页面：
+
+| 内置工具 | `readOnly` | 名称旁 |
+| --- | --- | --- |
+| `ask_user`、`find`、`grep`、`read` | `true` | 英文显示「Read-only」，切换中文显示「只读」 |
+| `edit`、`shell`、`task`、`write` | `false` | 两种语言均无标记 |
+
+目录还可能包含当前用户可用的插件工具，按各自响应判断。若响应无字段，先查重启和服务端映射；响应正确但没有标记，沿候选转换和[表单传参](../../client/web/src/features/catalog/AiAgentResourceForm.tsx)检查。
 
 ## 提交前
 
 - 只格式化改过的 Java 文件，命令见开发者手册的「Java 格式与 Checkstyle」。
 - 接口、限额或行为有变化时，更新对应模块的文档。这个练习应更新 `docs/server/platform/l2-catalog.md` 中 `GET /tools` 的字段说明。
-- 按开发者手册的「贡献流程」提交。只做练习时，用 `git diff` 确认改动后自行撤销。
+- 按开发者手册的「贡献流程」提交。只做练习无需提交。用 `./scripts/dev/app.sh stop` 停止开发进程，核对 `git status --short` 和 `git diff` 后仅撤销自己的练习改动（包括生成物）。
 
 ## 其他改动从哪里开始
 
