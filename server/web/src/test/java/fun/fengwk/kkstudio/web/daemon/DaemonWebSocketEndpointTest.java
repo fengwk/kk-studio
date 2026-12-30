@@ -21,13 +21,17 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.daemon.DaemonCapabilityConfigurationStatus;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
 import fun.fengwk.kkstudio.platform.daemon.protocol.DaemonConfiguration;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.FileReadGrant;
 import fun.fengwk.kkstudio.platform.daemon.protocol.FileStreamGrant;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Grant;
@@ -73,8 +77,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 class DaemonWebSocketEndpointTest {
-  private static final EnvironmentId HINT =
-      EnvironmentId.parse("3f2a9c1e-7b4d-4e2a-9c6f-1a2b3c4d5e6f");
+  private static final EnvironmentId HINT = EnvironmentId.of(9007199254740993L);
   private static final UUID INSTANCE_ID = UUID.fromString("d81374b1-16d6-4f8a-a87e-dc50a6d96b1f");
   private static final UUID INITIAL_GENERATION =
       UUID.fromString("f74ed08e-2eeb-427d-bd78-f818af171c28");
@@ -88,6 +91,7 @@ class DaemonWebSocketEndpointTest {
   private DaemonWebSocketController controller;
   private FakeLeaseStore leaseStore;
   private String studioPublicKey;
+  private UUID deploymentId;
   private Path temporaryDirectory;
   private Process peer;
   private Path peerReadyFile;
@@ -99,7 +103,8 @@ class DaemonWebSocketEndpointTest {
   void setUp() throws Exception {
     var keyPair = KeyPairGenerator.getInstance("X25519").generateKeyPair();
     StudioNoiseKeys noiseKeys = mock(StudioNoiseKeys.class);
-    when(noiseKeys.deploymentId()).thenReturn(UUID.randomUUID());
+    deploymentId = UUID.randomUUID();
+    when(noiseKeys.deploymentId()).thenReturn(deploymentId);
     when(noiseKeys.privateKey()).thenReturn(keyPair.getPrivate());
     studioPublicKey = Base64.getEncoder().encodeToString(rawX25519PublicKey(keyPair.getPublic()));
 
@@ -116,6 +121,7 @@ class DaemonWebSocketEndpointTest {
         new EnvironmentServerSettings(Duration.ofSeconds(30), 1024, ImageInputTier.P720);
     Executor configExecutor = Runnable::run;
     ExecutionExitReceiptLookup receiptLookup = (environmentId, remoteExecutionId) -> false;
+    var json = new JsonMapper();
     sessions =
         new EnvironmentDaemonServer(
             leaseStore,
@@ -127,7 +133,17 @@ class DaemonWebSocketEndpointTest {
             configExecutor,
             receiptLookup,
             Clock.systemUTC(),
-            null,
+            (environmentId, call) -> {
+              assertEquals(HINT, environmentId);
+              assertEquals(9007199254740993L, call.getExecution().getExecutionId());
+              assertEquals(9007199254740994L, call.getExecution().getControlId());
+              assertEquals("/workspace", call.getExecution().getCwd());
+              return ExecutionResult.newBuilder()
+                  .setResultJson(
+                      json.writeValueAsString(
+                          Map.of("operation", call.getOperation(), "args", call.getArgsList())))
+                  .build();
+            },
             (execution, control, environment) -> false);
 
     timers = Executors.newSingleThreadScheduledExecutor();
@@ -136,6 +152,7 @@ class DaemonWebSocketEndpointTest {
             noiseKeys, sessions, timers, new RelayConnections(), mock(RelayRouter.class));
     server = new Server();
     connector = new ServerConnector(server);
+    connector.setHost("127.0.0.1");
     connector.setPort(0);
     server.addConnector(connector);
     ServletContextHandler context = new ServletContextHandler("/");
@@ -185,7 +202,7 @@ class DaemonWebSocketEndpointTest {
   @Test
   void rejectsMissingOrNonCanonicalRouteHintBeforeUpgrade() throws Exception {
     assertEquals(400, responseFor().getStatus());
-    assertEquals(400, responseFor(HINT.toString().toUpperCase()).getStatus());
+    assertEquals(400, responseFor("0" + HINT).getStatus());
     assertEquals(400, responseFor(HINT.toString(), HINT.toString()).getStatus());
   }
 
@@ -227,13 +244,23 @@ class DaemonWebSocketEndpointTest {
     assertEquals(2, leaseStore.admissionAttempts.get());
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"execution-studio", "execution-env"})
+  @EnabledIfEnvironmentVariable(named = "IDE_MUX_TEST_PEER", matches = ".+")
+  @Timeout(value = 30, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+  void goExecutionCallsReachJavaHandlersOverNegotiatedCapabilities(String mode) throws Exception {
+    startPeer(mode, VALID_TOKEN);
+    awaitPeerExit();
+    assertEquals(1, leaseStore.acquisitions.get());
+  }
+
   @Test
   @EnabledIfEnvironmentVariable(named = "IDE_MUX_TEST_PEER", matches = ".+")
   @Timeout(value = 30, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
   void retainedStudioGrantIsReplayedAfterSameInstanceReconnectAndCapabilitiesApplied()
       throws Exception {
     Grant grant = newStudioFileGrant();
-    var owner = new DaemonGrantRegistry.Owner(nextId(), nextId(), UUID.randomUUID());
+    var owner = new DaemonGrantRegistry.Owner(nextId(), UUID.randomUUID(), UUID.randomUUID());
 
     startPeer("grant-replay", VALID_TOKEN);
     awaitPeerReady();
@@ -260,7 +287,7 @@ class DaemonWebSocketEndpointTest {
   @Timeout(value = 90, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
   void productionGrantRenewalAdvancesGoObservedExpiry() throws Exception {
     Grant grant = newStudioFileGrant();
-    var owner = new DaemonGrantRegistry.Owner(nextId(), nextId(), UUID.randomUUID());
+    var owner = new DaemonGrantRegistry.Owner(nextId(), UUID.randomUUID(), UUID.randomUUID());
 
     startPeer("grant-renewal", VALID_TOKEN);
     awaitPeerReady();
@@ -378,6 +405,7 @@ class DaemonWebSocketEndpointTest {
     builder.environment().put("DAEMON_REGISTRATION_TEST_MODE", mode);
     builder.environment().put("DAEMON_REGISTRATION_STUDIO_URL", studioOrigin());
     builder.environment().put("DAEMON_REGISTRATION_ENVIRONMENT_ID", HINT.toString());
+    builder.environment().put("DAEMON_REGISTRATION_DEPLOYMENT_ID", deploymentId.toString());
     builder.environment().put("DAEMON_REGISTRATION_INSTANCE_ID", INSTANCE_ID.toString());
     builder.environment().put("DAEMON_REGISTRATION_TOKEN", token);
     builder.environment().put("DAEMON_REGISTRATION_STUDIO_KEY", studioPublicKey);
@@ -552,7 +580,7 @@ class DaemonWebSocketEndpointTest {
 
     @Override
     public boolean clearNegotiatedCapabilities(EnvironmentId environmentId, UUID leaseToken) {
-      return activeLeaseToken.get().equals(leaseToken);
+      return leaseToken.equals(activeLeaseToken.get());
     }
 
     @Override

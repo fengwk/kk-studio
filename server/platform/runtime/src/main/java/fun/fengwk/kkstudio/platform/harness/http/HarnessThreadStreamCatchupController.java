@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.platform.harness.http;
 
+import static fun.fengwk.kkstudio.platform.harness.http.request.HarnessRequestIds.parseId;
+
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -36,11 +38,11 @@ public class HarnessThreadStreamCatchupController {
       @PathVariable("threadId") String threadIdText,
       @RequestBody HarnessThreadStreamCatchupDTO request,
       StudioPrincipal principal) {
-    Long threadId = HarnessRuntimeRequestMapper.parseId(threadIdText, "threadId");
+    Long threadId = parseId(threadIdText, "threadId");
     catchupService.catchUp(
         principal,
         threadId,
-        HarnessRuntimeRequestMapper.parseId(request.getInvocationId(), "invocationId"),
+        parseId(request.getInvocationId(), "invocationId"),
         request.getAttempt());
   }
 }

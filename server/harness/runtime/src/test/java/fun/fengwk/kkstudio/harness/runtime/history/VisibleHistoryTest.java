@@ -21,6 +21,9 @@ import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.ModelAttemptSnapshot;
 import fun.fengwk.kkstudio.harness.api.history.NativeCompactionPayload;
+import fun.fengwk.kkstudio.harness.api.history.NativeLaunchPayload;
+import fun.fengwk.kkstudio.harness.api.history.NativeTerminalPayload;
+import fun.fengwk.kkstudio.harness.api.history.NativeTerminalStatus;
 import fun.fengwk.kkstudio.harness.api.history.RequestSummaryMessage;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.StopPayload;
@@ -249,6 +252,71 @@ class VisibleHistoryTest {
     assertEquals(
         List.of(new TextMessageContent("shared answer")),
         message(noPrivateReplay, assistant).message().contents());
+  }
+
+  @Test
+  void nativeLaunchWithoutModelTurnBreaksPrivateReplayWhenReturningToBuiltin() {
+    List<Entry> entries = new ArrayList<>();
+    append(entries, new RootPayload(BUILTIN));
+    append(entries, baseline("old Builtin instruction"));
+    var builtin = identity(1, 2, 900, BUILTIN);
+    var first = append(entries, start(builtin));
+    append(entries, new MessagePayload(AgentMessage.user("first question"), null, null));
+    var assistant =
+        append(
+            entries,
+            new MessagePayload(
+                new AgentMessage(
+                    AgentMessageRole.ASSISTANT,
+                    List.of(
+                        new TextMessageContent("shared answer"),
+                        new ThinkingMessageContent("private reasoning"))),
+                new AssistantMessageMetadata(
+                    GenerationStopReason.COMPLETE,
+                    new ModelUsage(0, 0, 0, 0, Map.of(), null, null)),
+                null));
+    append(entries, new TurnEndPayload(first.id(), TurnEndOutcome.COMPLETED, false, null));
+
+    var local =
+        new TurnIdentity(
+            TestIds.id(103),
+            builtin.actorId(),
+            builtin.spaceId(),
+            new TurnIdentity.AgentRef(LOCAL.agentId(), builtin.agent().ownerId(), "local"),
+            builtin.placement(),
+            List.of(),
+            0);
+    var nativeInput = AgentMessage.user("native question");
+    var threadId = ((TurnStartPayload) first.payload()).ownerThreadId();
+    append(entries, baseline("Local instruction"));
+    append(entries, NativeLaunchPayload.execution(local, LOCAL, threadId, List.of(nativeInput)));
+    append(
+        entries,
+        NativeTerminalPayload.execution(
+            local,
+            threadId,
+            NativeTerminalStatus.FAILED,
+            new AssistantError("LOCAL_EXECUTION_FAILED", "startup failed"),
+            List.of()));
+    append(
+        entries,
+        start(
+            new TurnIdentity(
+                TestIds.id(104),
+                builtin.actorId(),
+                builtin.spaceId(),
+                builtin.agent(),
+                builtin.placement(),
+                List.of(),
+                0)));
+
+    var projected = VisibleHistory.forExecution(new EntryPath(entries), true);
+
+    assertTrue(projected.systemContext().isEmpty());
+    assertEquals(
+        List.of(new TextMessageContent("shared answer")),
+        message(projected, assistant).message().contents());
+    assertEquals(List.of(nativeInput), HistoryBodyMessages.bodyMessages(projected.entries()));
   }
 
   @Test

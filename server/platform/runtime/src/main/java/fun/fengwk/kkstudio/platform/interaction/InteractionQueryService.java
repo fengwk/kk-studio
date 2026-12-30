@@ -9,6 +9,7 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.harness.api.interaction.PendingEnvironmentWait;
 import fun.fengwk.kkstudio.harness.api.interaction.PendingInteraction;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.tool.BuiltinTools;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -34,6 +35,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.BiPredicate;
 import java.util.function.Supplier;
 
 /** 待办使用同一可见范围。批量解析每页候选的持久执行根和成员权限，仅为返回的条目补齐展示信息。 */
@@ -82,7 +84,26 @@ public class InteractionQueryService {
             "interaction", "rootThreadId must be an execution root: " + rootThreadId);
       }
     }
-    return new Scan(runtime, principal, rootThreadId, parseCursor(cursor), limit).page();
+    return new Scan(runtime, principal, rootThreadId, parseCursor(cursor), limit, null).page();
+  }
+
+  record ExecutionFilter(BiPredicate<Long, Long> builtin, BiPredicate<Long, Long> local) {}
+
+  /** Caller supplies the execution snapshot; only actionable human interactions are listed. */
+  InteractionPageDTO listForExecution(
+      StudioPrincipal principal, Long root, Long space, ExecutionFilter canHandle) {
+    requireVisiblePublicRoot(principal, root, space);
+    return new Scan(runtime, principal, root, parseCursor(null), MAX_LIMIT, canHandle).page();
+  }
+
+  void requireVisiblePublicRoot(StudioPrincipal principal, Long root, Long space) {
+    var visible = visibility.visibleThreads(principal, List.of(root)).get(root);
+    if (visible == null
+        || !visible.root().rootId().equals(root)
+        || visible.root().kind() != ThreadKind.USER
+        || !space.equals(visible.placement().spaceId())) {
+      throw HarnessVisibility.notFound();
+    }
   }
 
   private static InteractionCursor parseCursor(@Nullable String cursor) {
@@ -112,6 +133,7 @@ public class InteractionQueryService {
     private final @Nullable Long rootFilter;
     private final InteractionCursor after;
     private final int limit;
+    private final @Nullable ExecutionFilter canHandle;
     private final ArrayList<VisibleItem> firstItems = new ArrayList<>();
     private final Map<EnvironmentId, Optional<Instant>> readyLeases = new HashMap<>();
     private final Map<EnvironmentId, String> environmentNames = new HashMap<>();
@@ -121,19 +143,23 @@ public class InteractionQueryService {
         StudioPrincipal principal,
         @Nullable Long rootFilter,
         InteractionCursor after,
-        int limit) {
+        int limit,
+        @Nullable ExecutionFilter canHandle) {
       this.runtime = runtime;
       this.principal = principal;
       this.rootFilter = rootFilter;
       this.after = after;
       this.limit = limit;
+      this.canHandle = canHandle;
     }
 
     private InteractionPageDTO page() {
       scanManual();
       scanLocal(localInteractions::questions);
       scanLocal(localInteractions::approvals);
-      scanEnvironment();
+      if (canHandle == null) {
+        scanEnvironment();
+      }
       firstItems.sort(Comparator.comparing(VisibleItem::key, ORDER));
       var dto = new InteractionPageDTO();
       dto.setItems(firstItems.stream().limit(limit).map(item -> item.projection().get()).toList());
@@ -141,7 +167,9 @@ public class InteractionQueryService {
         var last = firstItems.get(limit - 1).key();
         dto.setNextCursor(InteractionCursor.encode(last.createdAt(), last.id()));
       }
-      dto.setFreshnessAt(freshnessAt());
+      if (canHandle == null) {
+        dto.setFreshnessAt(freshnessAt());
+      }
       return dto;
     }
 
@@ -159,7 +187,9 @@ public class InteractionQueryService {
             visibleThreads(rows.stream().map(PendingInteraction::threadId).distinct().toList());
         for (var row : rows) {
           var thread = visible.get(row.threadId());
-          if (inScope(thread)) {
+          if (inScope(thread)
+              && (canHandle == null
+                  || canHandle.builtin().test(row.threadId(), row.invocationId()))) {
             var key = new InteractionCursor(row.createdAt(), row.invocationId());
             firstItems.add(new VisibleItem(key, () -> manualDto(row, thread)));
             if (++collected > limit) {
@@ -192,7 +222,8 @@ public class InteractionQueryService {
         var visible = visibleThreads(rows.stream().map(Row::threadId).distinct().toList());
         for (var row : rows) {
           var thread = visible.get(row.threadId());
-          if (inScope(thread)) {
+          if (inScope(thread)
+              && (canHandle == null || canHandle.local().test(row.threadId(), row.controlId()))) {
             var key = new InteractionCursor(row.createdAt(), row.interactionId());
             firstItems.add(new VisibleItem(key, () -> localDto(row, thread)));
             if (++collected > limit) {

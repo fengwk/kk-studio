@@ -21,6 +21,7 @@ import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelImageCountLimitResolver;
 import fun.fengwk.kkstudio.platform.harness.AgentRuntimeAdapter;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessThreadExecutionAccess.Target;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization.Grant;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationAdmission;
@@ -244,6 +245,15 @@ public class HarnessTurnSubmissionService {
 
   /** Idle compaction qualifies as a new execution, independently of the history's Actor. */
   CompactThreadResult compactIdle(Long actorId, Long threadId, Long expectedHead) {
+    return compactIdle(actorId, threadId, expectedHead, null);
+  }
+
+  public CompactThreadResult compactIdleForExecution(Target target, Long expectedHead) {
+    return compactIdle(target.actor(), target.threadId(), expectedHead, target);
+  }
+
+  private CompactThreadResult compactIdle(
+      Long actorId, Long threadId, Long expectedHead, @Nullable Target target) {
     var history = runtime.getThreadHistory(threadId);
     Long selectionHead = history.thread().headEntryId();
     var localTarget = LocalCompactionTarget.find(history.path(), threadId).orElse(null);
@@ -263,14 +273,21 @@ public class HarnessTurnSubmissionService {
                         expectedHead,
                         localTarget,
                         priorAgentId,
-                        selectionHead)));
+                        selectionHead,
+                        target)));
     var prepared = turnPreparation.prepare(selected);
     return Objects.requireNonNull(
         writes.execute(
             status -> {
               var current =
                   selectCompaction(
-                      actorId, threadId, expectedHead, localTarget, priorAgentId, selectionHead);
+                      actorId,
+                      threadId,
+                      expectedHead,
+                      localTarget,
+                      priorAgentId,
+                      selectionHead,
+                      target);
               threadOperations.requireFree(threadId);
               String preparation = turnPreparation.freeze(prepared, current);
               return runtime.compactThread(
@@ -291,7 +308,8 @@ public class HarnessTurnSubmissionService {
       Long expectedHead,
       @Nullable TurnIdentity localTarget,
       @Nullable Long priorAgentId,
-      Long selectionHead) {
+      Long selectionHead,
+      @Nullable Target target) {
     Long agentId;
     if (localTarget != null) {
       agentId = localTarget.agent().agentId();
@@ -301,10 +319,17 @@ public class HarnessTurnSubmissionService {
       throw DomainException.conflict(
           "MANUAL_COMPACTION_UNAVAILABLE", "no prior executable Agent is available");
     }
+    Grant grant =
+        target == null
+            ? authorization.lockStart(actorId, threadId, agentId)
+            : authorization.lockStart(actorId, threadId, agentId, target.space());
+    if (target != null) {
+      target.lockAndRecheck();
+    }
     QualifiedAgent qualified =
         localTarget == null
-            ? qualifyCompaction(actorId, threadId, agentId)
-            : qualifyFrozenLocal(actorId, threadId, localTarget);
+            ? qualifyCompaction(agentId, grant)
+            : qualifyFrozenLocal(localTarget, grant);
     runtime.checkManualCompactionStart(
         threadId, expectedHead, AgentRuntimeAdapter.ref(qualified.agent()));
     if (localTarget != null && !selectionHead.equals(expectedHead)) {
@@ -313,8 +338,7 @@ public class HarnessTurnSubmissionService {
     return select(TurnPreparation.Purpose.COMPACTION, actorId, threadId, qualified);
   }
 
-  private QualifiedAgent qualifyCompaction(Long actorId, Long threadId, Long agentId) {
-    Grant grant = authorization.lockStart(actorId, threadId, agentId);
+  private QualifiedAgent qualifyCompaction(Long agentId, Grant grant) {
     AgentRuntime agent = agents.readCurrentAgent(agentId, grant.agentOwnerId());
     if (!agent.ownerId().equals(grant.agentOwnerId()) || "local".equals(agent.driverId())) {
       throw DomainException.conflict(
@@ -323,9 +347,8 @@ public class HarnessTurnSubmissionService {
     return new QualifiedAgent(grant, agent);
   }
 
-  private QualifiedAgent qualifyFrozenLocal(Long actorId, Long threadId, TurnIdentity localTarget) {
+  private QualifiedAgent qualifyFrozenLocal(TurnIdentity localTarget, Grant grant) {
     var agentRef = localTarget.agent();
-    Grant grant = authorization.lockStart(actorId, threadId, agentRef.agentId());
     AgentRuntime agent = agents.readCurrentAgent(agentRef.agentId(), grant.agentOwnerId());
     if (!agentRef.agentId().equals(agent.agentId())
         || !grant.agentOwnerId().equals(agent.ownerId())

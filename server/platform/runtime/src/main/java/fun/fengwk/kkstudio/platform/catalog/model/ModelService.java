@@ -81,6 +81,12 @@ public class ModelService {
     return repository.listAll(ownerUserId).stream().map(this::toDto).toList();
   }
 
+  /** Bounded read of the same personal Model catalog used by the Web composer. */
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+  public List<ModelDTO> listModels(Long ownerUserId, int limit) {
+    return repository.listAll(ownerUserId, limit).stream().map(this::toDto).toList();
+  }
+
   /** Resolves draft capabilities without requiring a persisted Model. */
   public ModelCapabilitiesDTO capabilities(Long ownerUserId, String providerName, String modelId) {
     Provider provider = providerRepository.getByName(ownerUserId, providerName);

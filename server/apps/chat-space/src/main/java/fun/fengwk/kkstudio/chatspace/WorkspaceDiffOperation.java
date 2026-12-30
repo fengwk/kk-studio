@@ -60,8 +60,8 @@ class WorkspaceDiffOperation implements ExecutionOperations.Operation {
     try {
       List<Change> changes = workspaces.diffCommits(target, fromCommit, toCommit);
       return ExecutionOperations.success(json, new Response(fromCommit, toCommit, changes));
-    } catch (DomainException unavailable) {
-      return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_UNAVAILABLE);
+    } catch (DomainException failure) {
+      return ExecutionOperations.businessFailure(failure, args);
     }
   }
 }

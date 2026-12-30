@@ -2,6 +2,7 @@ package documentstore
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -78,7 +79,7 @@ func (s *Store) load() error {
 			return fmt.Errorf("invalid document state: %w", err)
 		}
 		for path, d := range saved.Drafts {
-			if path != d.Path || !validPath(path) || s.inStateDir(path) || !d.Dirty || d.Revision == 0 || d.Revision > saved.Clock || !validText(d.Base) || !validText(d.Draft) {
+			if path != d.Path || !validPath(path) || s.privateName(path) || !d.Dirty || d.Revision == 0 || d.Revision > saved.Clock || !validText(d.Base) || !validText(d.Draft) {
 				return errors.New("invalid document record")
 			}
 			if int64(len(d.Base)) > s.limits.MaxTextBytes || int64(len(d.Draft)) > s.limits.MaxTextBytes {
@@ -104,7 +105,10 @@ func (s *Store) load() error {
 	return nil
 }
 
-func (s *Store) commit(d record, drop bool) (Document, error) {
+func (s *Store) commit(ctx context.Context, d record, drop bool) (Document, error) {
+	if err := ctx.Err(); err != nil {
+		return Document{}, err
+	}
 	if s.clock == math.MaxUint64 {
 		return Document{}, ErrLimit
 	}
@@ -127,7 +131,7 @@ func (s *Store) commit(d record, drop bool) (Document, error) {
 	if int64(len(payload)) > s.limits.MaxStateBytes-sha256.Size {
 		return Document{}, ErrLimit
 	}
-	if err := s.publish(payload); err != nil {
+	if err := s.publish(ctx, payload); err != nil {
 		return Document{}, err
 	}
 	s.clock = saved.Clock
@@ -139,7 +143,7 @@ func (s *Store) commit(d record, drop bool) (Document, error) {
 	return clone(d.Document), nil
 }
 
-func (s *Store) publish(payload []byte) error {
+func (s *Store) publish(ctx context.Context, payload []byte) error {
 	f, err := os.CreateTemp(s.dir, stateTemp)
 	if err != nil {
 		return err
@@ -153,6 +157,9 @@ func (s *Store) publish(payload []byte) error {
 		err = f.Sync()
 	}
 	if err = errors.Join(err, f.Close()); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if err = publishState(f.Name(), filepath.Join(s.dir, stateName)); err != nil {

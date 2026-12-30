@@ -4,15 +4,14 @@ import (
 	"context"
 	"log/slog"
 
-	"github.com/fengwk/kk-studio/environment/internal/executionipc"
-
 	"github.com/fengwk/kk-studio/environment/internal/capability"
 	"github.com/fengwk/kk-studio/environment/internal/config"
+	"github.com/fengwk/kk-studio/environment/internal/executionipc"
 	"github.com/fengwk/kk-studio/environment/internal/protocol"
 	"github.com/fengwk/kk-studio/environment/internal/transport"
 )
 
-var studioExecutionOperations = append(executionipc.StudioExecutionOperations(), "mcp.list", "mcp.call")
+var studioExecutionOperations = append(executionipc.StudioExecutionOperations(), string(executionipc.MCPList), string(executionipc.MCPCall))
 
 func productionRegistrations(initial config.DaemonConfig, assembly productionAssembly, execTarget *transport.ExecTarget, declarations []capability.Declaration, c *transport.ControlConnection) []capability.Registration {
 	registrations := make([]capability.Registration, 0, len(declarations)+6)
@@ -34,7 +33,7 @@ func productionRegistrations(initial config.DaemonConfig, assembly productionAss
 			Name: "file", Version: capability.Version("file"),
 			Messages: []protocol.MessageType{protocol.MessageType_EXECUTION_CALL, protocol.MessageType_TEMP_PUBLICATION,
 				protocol.MessageType_TEMP_PUBLICATION_RESULT, protocol.MessageType_ENV_OPERATION_RECEIPT_QUERY, protocol.MessageType_ENV_OPERATION_RECEIPT_RESULT},
-			Operations: []string{"env.cp", string(executionipc.ResourceDownload)},
+			Operations: []string{string(executionipc.EnvCopy), string(executionipc.ResourceDownload)},
 			Receipts:   []protocol.EnvOperationKey_Kind{protocol.EnvOperationKey_COPY},
 			PeerStreams: map[string]capability.PeerStream{
 				"file": {

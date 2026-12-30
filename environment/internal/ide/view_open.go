@@ -284,6 +284,7 @@ func (s *Service) beginResume(command parsedOpen, view *viewRecord) (resumeBindi
 		s.mu.Unlock()
 		return resumeBinding{}, err
 	}
+	fenceDocumentStreamsLocked(view)
 	binding.newEpoch = newEpoch
 	binding.workspacePath, binding.directory = view.workspacePath, view.directory
 	s.mu.Unlock()

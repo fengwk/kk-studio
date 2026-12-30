@@ -39,8 +39,11 @@ class HarnessThreadControllerApprovalTest extends HarnessThreadControllerTestSup
                 .content(
                     "{\"decision\":\"ALLOW\",\"decisionId\":\""
                         + new UUID(0, 1).toString()
+                        + "\",\"controlId\":\""
+                        + idText(2)
                         + "\",\"actor\":\"admin\"}"))
-        .andExpect(status().isBadRequest());
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.detail").value("actor is not allowed"));
     mockMvc
         .perform(
             put("/api/harness/threads/"
@@ -52,18 +55,21 @@ class HarnessThreadControllerApprovalTest extends HarnessThreadControllerTestSup
                 .content(
                     "{\"decision\":\"ALLOW\",\"decisionId\":\""
                         + new UUID(0, 1).toString()
+                        + "\",\"controlId\":\""
+                        + idText(2)
                         + "\",\"actorId\":\""
                         + idText(99)
                         + "\"}"))
-        .andExpect(status().isBadRequest());
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.detail").value("actorId is not allowed"));
 
     verifyNoInteractions(interactionService);
     verifyNoInteractions(runtime);
   }
 
   /**
-   * 测试意图：审批请求体只接受 {decision, decisionId, reason}，未知字段拒绝与合法请求成功必须成对验证——携带 reason 的合法 请求必须成功并把 reason
-   * 原样交给交互服务，而多带一个未知字段（非 actor 的任意字段同样如此）的请求必须在 DTO 的 @JsonAnySetter 处 400，detail
+   * 测试意图：审批请求体只接受 {controlId, decision, decisionId, reason}，未知字段拒绝与合法请求成功必须成对验证——携带 reason 的合法
+   * 请求必须成功并把 reason 原样交给交互服务，而多带一个未知字段（非 actor 的任意字段同样如此）的请求必须在 JSON 反序列化时返回 400，detail
    * 精确回传拒绝原因，且不触达交互服务。
    */
   @Test
@@ -99,8 +105,11 @@ class HarnessThreadControllerApprovalTest extends HarnessThreadControllerTestSup
                 .content(
                     "{\"decision\":\"DENY\",\"decisionId\":\""
                         + new UUID(0, 1).toString()
+                        + "\",\"controlId\":\""
+                        + idText(2)
                         + "\",\"reason\":\"denied\",\"operator\":\"admin\"}"))
-        .andExpect(status().isBadRequest());
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.detail").value("operator is not allowed"));
 
     ArgumentCaptor<TurnToolApprovalCommand> captor =
         ArgumentCaptor.forClass(TurnToolApprovalCommand.class);
@@ -118,11 +127,11 @@ class HarnessThreadControllerApprovalTest extends HarnessThreadControllerTestSup
   void approvalRejectsMalformedDecisionAndDecisionIdWithoutTouchingService() throws Exception {
     for (String body :
         List.of(
-            "{\"decision\":42,\"decisionId\":\"" + new UUID(0, 1).toString() + "\"}",
-            "{\"decision\":\"ALLOW\",\"decisionId\":1}",
-            "{\"decision\":\"MAYBE\",\"decisionId\":\"" + new UUID(0, 1).toString() + "\"}",
-            "{\"decision\":\"ALLOW\",\"decisionId\":\"not-a-uuid\"}",
-            "{\"decision\":\"ALLOW\",\"decisionId\":null}")) {
+            "\"decision\":42,\"decisionId\":\"" + new UUID(0, 1) + "\"",
+            "\"decision\":\"ALLOW\",\"decisionId\":1",
+            "\"decision\":\"MAYBE\",\"decisionId\":\"" + new UUID(0, 1) + "\"",
+            "\"decision\":\"ALLOW\",\"decisionId\":\"not-a-uuid\"",
+            "\"decision\":\"ALLOW\",\"decisionId\":null")) {
       mockMvc
           .perform(
               put("/api/harness/threads/"
@@ -131,7 +140,7 @@ class HarnessThreadControllerApprovalTest extends HarnessThreadControllerTestSup
                       + idText(100)
                       + "/approval")
                   .contentType(MediaType.APPLICATION_JSON)
-                  .content(body))
+                  .content("{\"controlId\":\"" + idText(2) + "\"," + body + "}"))
           .andExpect(status().isBadRequest());
     }
 

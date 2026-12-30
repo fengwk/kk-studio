@@ -145,8 +145,8 @@ func TestRevokeCancelsInFlightHandler(t *testing.T) {
 	}
 	select {
 	case err := <-callDone:
-		if !errors.Is(err, ErrExecutionRequired) {
-			t.Fatalf("in-flight call error = %v, want ErrExecutionRequired", err)
+		if !errors.Is(err, ErrOutcomeUnknown) {
+			t.Fatalf("in-flight call error = %v, want ErrOutcomeUnknown", err)
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("in-flight call did not complete after cancellation")

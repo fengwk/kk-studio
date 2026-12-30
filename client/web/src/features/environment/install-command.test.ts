@@ -1,3 +1,4 @@
+const deploymentId = 'abc00000-0000-4000-8000-000000000001'
 import { describe, expect, it } from 'vitest'
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -11,7 +12,7 @@ import {
 } from './install-command'
 
 const origin = 'https://studio.example.com'
-const environmentId = "env/汉字'$(touch NEVER)"
+const environmentId = '9007199254740993'
 const bindCode = "code-\\'$(echo)"
 
 function installScriptUrl(os: 'linux' | 'macos' | 'windows', id = environmentId) {
@@ -71,9 +72,9 @@ describe('install command', () => {
   it.skipIf(process.platform === 'win32').each(['linux', 'macos'] as const)(
     'runs a one-line %s install that fetches the encoded environment URL with the target OS and executes the remote script',
     os => {
-      const command = generateInstallCommand(origin, environmentId, os, bindCode)
+      const command = generateInstallCommand(origin, deploymentId, environmentId, os, bindCode)
       const expected = installScriptUrl(os)
-      expect(command).toBe(`(set -o pipefail; curl -fsSL $'${expected.replaceAll("'", "\\'")}' | KK_STUDIO_BIND_CODE=$'${bindCode.replaceAll('\\', '\\\\').replaceAll("'", "\\'")}' bash)`)
+      expect(command).toBe(`(set -o pipefail; curl -fsSL $'${expected.replaceAll("'", "\\'")}' | KK_STUDIO_BIND_CODE=$'${bindCode.replaceAll('\\', '\\\\').replaceAll("'", "\\'")}' bash -s -- --env $'${deploymentId}.${environmentId}')`)
       expect(command).not.toContain('\n')
       expect(command).not.toContain('code=')
       expect(command).toContain('os=')
@@ -88,7 +89,7 @@ describe('install command', () => {
   it.skipIf(process.platform === 'win32')(
     'returns the remote script status and does not treat a curl failure as success',
     () => {
-      const command = generateInstallCommand(origin, 'env-1', 'linux', bindCode)
+      const command = generateInstallCommand(origin, deploymentId, environmentId, 'linux', bindCode)
       const failed = execute(command, 'echo ran; exit 17\n')
       expect(failed.run.status).toBe(17)
       expect(failed.run.stdout).toContain('ran')
@@ -112,38 +113,39 @@ describe('install command', () => {
   it.skipIf(process.platform === 'win32').each(['linux', 'macos'] as const)(
     'runs a one-line %s uninstall that locates this card and the chosen OS',
     os => {
-      const command = generateUninstallCommand(origin, environmentId, os)
+      const command = generateUninstallCommand(origin, deploymentId, environmentId, os)
       const expected = uninstallScriptUrl(os)
-      expect(command).toBe(`(set -o pipefail; curl -fsSL $'${expected.replaceAll("'", "\\'")}' | bash)`)
+      expect(command).toBe(`(set -o pipefail; curl -fsSL $'${expected.replaceAll("'", "\\'")}' | bash -s -- --env $'${deploymentId}.${environmentId}')`)
       const { run, url: fetched } = execute(command, 'echo uninstalled\n')
       expect(run.status).toBe(0)
       expect(fetched).toBe(expected)
 
-      const purge = generateUninstallCommand(origin, environmentId, os, true)
+      const purge = generateUninstallCommand(origin, deploymentId, environmentId, os, true)
       const expectedPurge = `${origin}${url('GET /api/platform/environments/{environmentId}/uninstall-script', {
         path: { environmentId },
         query: { os, deleteCardData: true },
       })}`
-      expect(purge).toBe(`(set -o pipefail; curl -fsSL $'${expectedPurge.replaceAll("'", "\\'")}' | bash)`)
+      expect(purge).toBe(`(set -o pipefail; curl -fsSL $'${expectedPurge.replaceAll("'", "\\'")}' | bash -s -- --env $'${deploymentId}.${environmentId}')`)
     },
   )
 
   it('quotes the Windows download and scopes the binding code to installation', () => {
-    const command = generateInstallCommand(origin, environmentId, 'windows', "code-'’$(echo)")
+    const command = generateInstallCommand(origin, deploymentId, environmentId, 'windows', "code-'’$(echo)")
     const expected = installScriptUrl('windows').replaceAll("'", "''")
     expect(command).not.toContain('\n')
     expect(command.startsWith('& { Set-PSDebug -Off; ')).toBe(true)
     expect(command.endsWith(' }')).toBe(true)
     expect(command).toContain('Invoke-WebRequest -UseBasicParsing')
     expect(command).toContain('-ErrorAction Stop')
-    expect(command).toContain('[scriptblock]::Create($script)')
+    expect(command).toContain(`[scriptblock]::Create($script)) -Env '${deploymentId}.${environmentId}'`)
     expect(command).toContain(`'${expected}'`)
     expect(command).toContain("$env:KK_STUDIO_BIND_CODE='code-''’’$(echo)'; try {")
     expect(command).toContain('finally { Remove-Item Env:KK_STUDIO_BIND_CODE -ErrorAction SilentlyContinue }')
     expect(command.indexOf('$env:KK_STUDIO_BIND_CODE=')).toBeLessThan(command.indexOf('Invoke-WebRequest'))
     expect(command.indexOf('Invoke-WebRequest')).toBeLessThan(command.indexOf('finally'))
-    const uninstall = generateUninstallCommand(origin, environmentId, 'windows')
+    const uninstall = generateUninstallCommand(origin, deploymentId, environmentId, 'windows')
     expect(uninstall).toContain(`'${uninstallScriptUrl('windows').replaceAll("'", "''")}'`)
+    expect(uninstall).toContain(`-Env '${deploymentId}.${environmentId}'`)
     expect(uninstall).not.toContain('code=')
   })
 
@@ -152,27 +154,26 @@ describe('install command', () => {
   })
 
   it('bounds and validates identifiers and rejects control or origin injection', () => {
-    expect(() => generateInstallCommand(origin, "x\n$(touch NEVER)", 'linux', bindCode))
+    expect(() => generateInstallCommand(origin, deploymentId, "x\n$(touch NEVER)", 'linux', bindCode))
       .toThrow('environmentId')
-    expect(() => generateInstallCommand(origin, 'env-1', 'linux', bindCode)).not.toThrow()
-    expect(() => generateInstallCommand('https://evil.example/path', 'env-1', 'linux', bindCode))
+    expect(() => generateInstallCommand(origin, deploymentId, environmentId, 'linux', bindCode)).not.toThrow()
+    expect(() => generateInstallCommand('https://evil.example/path', deploymentId, environmentId, 'linux', bindCode))
       .toThrow('downloadOrigin')
-    expect(() => generateInstallCommand('https://user:pass@studio.example.com', 'env-1', 'linux', bindCode))
+    expect(() => generateInstallCommand('https://user:pass@studio.example.com', deploymentId, environmentId, 'linux', bindCode))
       .toThrow('downloadOrigin')
-    expect(() => generateInstallCommand(origin, 'env-1', 'wrong' as 'linux', bindCode)).toThrow('operatingSystem')
-    expect(() => generateUninstallCommand(origin, 'env-1', 'wrong' as 'linux')).toThrow('operatingSystem')
-    expect(() => generateUninstallCommand(origin, '', 'linux')).toThrow('environmentId')
-    const injected = generateInstallCommand(origin, "a'$(touch NEVER)b", 'linux', bindCode)
-    const injectedUrl = `${origin}${url(
-      'GET /api/platform/environments/{environmentId}/install-script' as never,
-      { path: { environmentId: "a'$(touch NEVER)b" }, query: { os: 'linux' } } as never,
-    )}`
-    expect(injected).toContain(injectedUrl.replaceAll("'", "\\'"))
-    expect(injected).not.toContain('$(touch NEVER)')
-    for (const invalidCode of ['', '   ', 'contains space', 'line\nbreak', 'nul\u0000']) {
-      expect(() => generateInstallCommand(origin, 'env-1', 'linux', invalidCode)).toThrow('bindCode')
+    expect(() => generateInstallCommand(origin, deploymentId, environmentId, 'wrong' as 'linux', bindCode)).toThrow('operatingSystem')
+    expect(() => generateUninstallCommand(origin, deploymentId, environmentId, 'wrong' as 'linux')).toThrow('operatingSystem')
+    expect(() => generateUninstallCommand(origin, deploymentId, '', 'linux')).toThrow('environmentId')
+    expect(() => generateInstallCommand(origin, deploymentId.toUpperCase(), environmentId, 'linux', bindCode)).toThrow('deploymentId')
+    expect(() => generateUninstallCommand(origin, '', environmentId, 'windows')).toThrow('deploymentId')
+    for (const invalid of ["a'$(touch NEVER)b", '0', '01', '+1', '1 ', '9223372036854775808', deploymentId]) {
+      expect(() => generateInstallCommand(origin, deploymentId, invalid, 'linux', bindCode)).toThrow('environmentId')
+      expect(() => generateUninstallCommand(origin, deploymentId, invalid, 'windows')).toThrow('environmentId')
     }
-    expect(generateInstallCommand(origin, 'env-1', 'linux', bindCode))
-      .toBe(generateInstallCommand(origin, 'env-1', 'linux', bindCode))
+    for (const invalidCode of ['', '   ', 'contains space', 'line\nbreak', 'nul\u0000']) {
+      expect(() => generateInstallCommand(origin, deploymentId, environmentId, 'linux', invalidCode)).toThrow('bindCode')
+    }
+    expect(generateInstallCommand(origin, deploymentId, environmentId, 'linux', bindCode))
+      .toBe(generateInstallCommand(origin, deploymentId, environmentId, 'linux', bindCode))
   })
 })

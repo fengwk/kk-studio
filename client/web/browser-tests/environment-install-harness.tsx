@@ -1,3 +1,4 @@
+import '@/test-support/deployment-fixture'
 import { createRoot } from 'react-dom/client'
 import { useState } from 'react'
 import { Select } from '@/shared/ui/controls/Select'

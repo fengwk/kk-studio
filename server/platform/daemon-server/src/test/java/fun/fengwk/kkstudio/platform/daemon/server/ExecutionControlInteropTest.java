@@ -46,6 +46,8 @@ import java.time.Duration;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -56,6 +58,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 @EnabledIfEnvironmentVariable(named = "KK_EXECUTION_TEST_PEER", matches = ".+")
 @EnabledIfEnvironmentVariable(named = "KK_EXECUTION_TEST_CLI", matches = ".+")
 class ExecutionControlInteropTest {
+  private static final UUID DEPLOYMENT_ID = UUID.fromString("b85bd4f5-1657-4949-9f3c-209e2c3cebd1");
+
   @TempDir Path workdir;
 
   @Test
@@ -119,11 +123,11 @@ class ExecutionControlInteropTest {
                 assertEquals(List.of("user:fixture", "--tool", "media"), call.getArgsList());
                 return ExecutionResult.newBuilder().setResultJson(pluginResult).build();
               }
-              assertEquals("env.list", call.getOperation());
+              assertEquals("space.show", call.getOperation());
               assertEquals(0, call.getArgsCount());
               return calls.incrementAndGet() == 1
                   ? ExecutionResult.newBuilder()
-                      .setResultJson("{\"environments\":[{\"name\":\"interop-environment\"}]}")
+                      .setResultJson("{\"space\":\"interop-space\"}")
                       .build()
                   : ExecutionResult.newBuilder()
                       .setErrorCode(ExecutionErrorCode.EXECUTION_FORBIDDEN)
@@ -144,6 +148,7 @@ class ExecutionControlInteropTest {
           .environment()
           .put("KK_EXECUTION_TEST_CONTROL", "127.0.0.1:" + listener.getLocalPort());
       builder.environment().put("KK_EXECUTION_TEST_ENVIRONMENT", ENVIRONMENT_ID.value().toString());
+      builder.environment().put("KK_EXECUTION_TEST_DEPLOYMENT_ID", DEPLOYMENT_ID.toString());
       var peer = builder.start();
       try {
         try (var conn = listener.accept()) {
@@ -157,15 +162,15 @@ class ExecutionControlInteropTest {
           while (!session.isReady()) {
             receive(conn, session);
           }
-          var selected = Fixture.enabledCapabilities();
-          selected.add("mcp"); // This test peer supplies its own MCP execution handler.
-          session.applyCapabilities(frames, selected);
+          // The fixture supplies its own MCP execution handler; exec is not needed for Studio
+          // calls.
+          assertTrue(session.applyCapabilities(frames, Set.of("process.exec", "mcp")));
           // The first call succeeds. An unscoped call never reaches Studio, and the same active
           // handle receives a structured denial on the next authorized IPC request.
           var command =
-              "kk-cli env list || exit 2; "
-                  + "if env -u KK_EXECUTION_HANDLE kk-cli env list; then exit 3; fi; "
-                  + "if kk-cli env list; then exit 4; fi; "
+              "kk-cli space show || exit 2; "
+                  + "if env -u KK_EXECUTION_HANDLE kk-cli space show; then exit 3; fi; "
+                  + "if kk-cli space show; then exit 4; fi; "
                   + "kk-cli mcp call local --tool outputs > mcp-paths || exit 5; "
                   + "kk-cli mcp call user:fixture --tool media > plugin-path || exit 6; "
                   // Force process.exec to spill independently of the CLI result files.
@@ -188,7 +193,7 @@ class ExecutionControlInteropTest {
             receive(conn, session);
           }
           assertNull(result.error);
-          assertTrue(result.completedText().contains("interop-environment"));
+          assertTrue(result.completedText().contains("interop-space"));
           assertTrue(result.completedText().contains("valid execution handle"));
           assertTrue(result.completedText().contains("not permitted"));
           assertEquals(2, calls.get());
@@ -214,7 +219,9 @@ class ExecutionControlInteropTest {
                   .path("path")
                   .asText();
           Path spillPath = Path.of(spill);
-          Path tempRoot = Path.of(cwd, ".kk-studio", "temp", ENVIRONMENT_ID.value().toString());
+          Path tempRoot =
+              Path.of(
+                  cwd, ".kk-studio", "temp", DEPLOYMENT_ID.toString(), ENVIRONMENT_ID.toString());
           assertTrue(
               spillPath.isAbsolute() && spillPath.startsWith(tempRoot),
               () -> spillPath + " not under " + tempRoot);
@@ -240,7 +247,8 @@ class ExecutionControlInteropTest {
 
   private static void assertMaterialized(String cwd, String output, byte[] expected)
       throws IOException {
-    Path root = Path.of(cwd, ".kk-studio", "temp", ENVIRONMENT_ID.value().toString());
+    Path root =
+        Path.of(cwd, ".kk-studio", "temp", DEPLOYMENT_ID.toString(), ENVIRONMENT_ID.toString());
     Path path = Path.of(output);
     assertTrue(path.isAbsolute() && path.startsWith(root), () -> path + " not under " + root);
     assertEquals(2, root.relativize(path).getNameCount(), "expected an entry directory and a file");

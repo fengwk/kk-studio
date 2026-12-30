@@ -25,7 +25,7 @@ describe('ChatSpace tree rows', () => {
 
   it('uses drop zones for folder nesting and reorder, rejecting cycles', () => {
     expect(resolveTreeDrop(roots, index, 'other', 'child', 0.5)).toEqual({ parentId: 'child', beforeId: null, position: 'into' })
-    expect(resolveTreeDrop(roots, index, 'child', 'root', 0.9)).toEqual({ parentId: null, beforeId: 'other', position: 'after' })
+    expect(resolveTreeDrop(roots, index, 'child', 'root', 0.9)).toEqual({ parentId: null, beforeId: null, afterId: 'root', position: 'after' })
     expect(resolveTreeDrop(roots, index, 'root', 'child', 0.5)).toBeUndefined()
     expect(resolveTreeDrop(roots.slice(0, 1), index, 'root', 'other', 0.5)).toBeUndefined()
   })

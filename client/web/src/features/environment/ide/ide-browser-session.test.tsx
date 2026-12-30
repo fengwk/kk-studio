@@ -5,7 +5,7 @@ import { useIdeBrowserSession } from '@/features/environment/ide/ide-browser-ses
 import type { IdeSessionLoadResult } from '@/features/environment/ide/ide-session-state'
 
 const BROWSER_A = 'b1000000-0000-4000-8000-000000000001'
-const CHANNEL_NAME = 'kk-studio.ide-browser-session:101'
+const CHANNEL_NAME = 'kk-studio:abc00000-0000-4000-8000-000000000001:kk-studio.ide-browser-session:101'
 
 type Listener = (event: MessageEvent) => void
 

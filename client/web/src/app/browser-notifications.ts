@@ -1,8 +1,9 @@
 import type { HarnessActorThreadDTO, InteractionDTO } from '@/shared/api/generated/contracts'
 import { isAcceptingExecutionInput } from '@/shared/lib/thread-execution-status'
 import { interactionIdentity } from '@/shared/lib/interactions'
+import { scopedStorageKey } from '@/shared/deployment-scope'
 
-export const notificationStorageKey = (userId: string) => `kk-studio:notifications:${userId}`
+export const notificationStorageKey = (userId: string) => scopedStorageKey(`notifications:${userId}`)
 export function notificationEnabled(userId: string): boolean {
   try { return localStorage.getItem(notificationStorageKey(userId)) === 'true' } catch { return false }
 }
@@ -62,7 +63,7 @@ export function newNotificationInteractions(
 /** The lock serializes the persistent claim; unavailable storage means no notification. */
 export async function showBrowserNotification(userId: string, eventId: string, title: string, body: string, open: () => void): Promise<void> {
   if (!notificationEnabled(userId) || notificationSupport() !== 'granted' || (!document.hidden && document.hasFocus())) return
-  await navigator.locks.request('kk-studio:notifications', () => {
+  await navigator.locks.request(notificationStorageKey(userId), () => {
     if (!notificationEnabled(userId) || notificationSupport() !== 'granted' || (!document.hidden && document.hasFocus())) return
     const claim = `${notificationStorageKey(userId)}:events`
     try {

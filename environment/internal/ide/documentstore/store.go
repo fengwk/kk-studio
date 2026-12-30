@@ -1,7 +1,7 @@
 // Package documentstore owns shared IDE drafts for one Daemon environment.
 // The Daemon must exclusively own the private state directory and use one Store
-// per environment. Callers authorize paths and resolve workspace containment
-// before opening them. No view, workspace or editor owns a draft.
+// per environment. Callers authorize environment access before opening paths.
+// No view, workspace or editor owns a draft.
 //
 // Content-changing saves use same-directory replacement on Linux, macOS and
 // Windows (NTFS), only for writable, single-link regular files with preservable
@@ -14,7 +14,8 @@
 // The final disk check and rename are not an OS compare-and-swap. Uncoordinated
 // processes can race checks and publication, including edits through already
 // open handles. Callers needing stronger guarantees must coordinate all writers
-// and directory changes. The Store is not a path authorization mechanism.
+// and directory changes. The Store protects private paths; callers still own
+// binding and environment authorization.
 //
 // Disk publication precedes draft cleanup. Interrupted saves can leave both
 // the published disk bytes and the old draft; do not retry blindly. Inspect both
@@ -25,6 +26,7 @@ package documentstore
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -45,6 +47,9 @@ var (
 	ErrUnsafeSave  = errors.New("cannot safely replace document")
 	ErrUncertain   = errors.New("publication could not be confirmed; inspect disk and reopen store")
 )
+
+// MaxTextBytes is the hard limit on raw document bytes, including any BOM.
+const MaxTextBytes = 2 << 20
 
 // Limits bounds an individual base/draft, and the encoded committed state
 // (including checkpoints and metadata). Staging can temporarily use additional space.
@@ -70,6 +75,7 @@ type Digest [sha256.Size]byte
 type Store struct {
 	mu        sync.Mutex
 	dir       string
+	private   []privateDir
 	limits    Limits
 	clock     uint64
 	docs      map[string]record
@@ -79,80 +85,88 @@ type Store struct {
 type record struct {
 	Document
 	Identity fileID
+	observed diskStamp // transient disk observation, not draft ownership
 }
 
 // New opens a dedicated private directory (creating its final component if
-// absent). Its parent must already exist. Invalid state fails closed.
-func New(dir string, limits Limits) (*Store, error) {
-	if limits.MaxTextBytes <= 0 || limits.MaxTextBytes == math.MaxInt64 || limits.MaxStateBytes < int64(minStateSize) || limits.MaxStateBytes == math.MaxInt64 {
+// absent). Its parent must already exist. Additional roots are Daemon data
+// directories: only their managed thread worktrees contain editable user files.
+// Invalid state fails closed.
+func New(dir string, limits Limits, privateRoots ...string) (*Store, error) {
+	if limits.MaxTextBytes <= 0 || limits.MaxStateBytes < int64(minStateSize) || limits.MaxStateBytes == math.MaxInt64 {
 		return nil, ErrLimit
 	}
 	dir, err := prepareStateDir(dir)
 	if err != nil {
 		return nil, err
 	}
+	limits.MaxTextBytes = min(limits.MaxTextBytes, MaxTextBytes)
 	s := &Store{dir: dir, limits: limits, docs: make(map[string]record)}
+	for i, root := range append([]string{dir}, privateRoots...) {
+		p, err := filepath.EvalSymlinks(root)
+		if err != nil {
+			return nil, err
+		}
+		if !validPath(p) {
+			return nil, os.ErrInvalid
+		}
+		info, err := os.Stat(p)
+		if err != nil {
+			return nil, err
+		}
+		if !info.IsDir() {
+			return nil, os.ErrInvalid
+		}
+		s.private = append(s.private, privateDir{path: p, info: info, daemon: i > 0})
+	}
 	if err = s.load(); err != nil {
 		return nil, err
 	}
 	return s, nil
 }
 
-// Open resolves aliases and returns the shared snapshot, including a retained
-// draft if its canonical path has since been removed or replaced. A retargeted
-// symlink opens its new target; existing snapshots keep their original Path.
+// Open resolves aliases and loads a snapshot if one is not already tracked.
+// Use Refresh to observe disk changes to a tracked document. A retained draft
+// keeps its canonical Path even if its file was removed or replaced.
 func (s *Store) Open(path string) (Document, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.uncertain {
 		return Document{}, ErrUncertain
 	}
-	if !validPath(path) {
+	if !validPath(path) || s.privatePath(path) {
 		return Document{}, os.ErrInvalid
 	}
 	p, err := filepath.EvalSymlinks(path)
 	if err != nil {
-		if prior, ok := s.docs[path]; ok && prior.Dirty && errors.Is(err, os.ErrNotExist) {
+		if prior, ok := s.docs[path]; ok && errors.Is(err, os.ErrNotExist) && s.AllowsPath(path) {
 			return clone(prior.Document), nil
 		}
 		return Document{}, err
 	}
+	if !validPath(p) || s.privatePath(p) {
+		return Document{}, os.ErrInvalid
+	}
 	if prior, ok := s.docs[path]; ok && prior.Dirty {
 		return clone(prior.Document), nil
 	}
-	if !validPath(p) || s.inStateDir(p) {
-		return Document{}, os.ErrInvalid
-	}
-	if prior, ok := s.docs[p]; ok && prior.Dirty {
+	if prior, ok := s.docs[p]; ok {
 		return clone(prior.Document), nil
 	}
 	disk, err := s.disk(p)
 	if err != nil {
 		return Document{}, err
 	}
-	if prior, ok := s.docs[p]; ok && prior.Identity == disk.id && bytes.Equal(prior.Base, disk.data) {
-		return clone(prior.Document), nil
-	}
 	for _, prior := range s.docs {
-		if prior.Path == p || prior.Identity != disk.id {
-			continue
-		}
-		if prior.Dirty {
+		if prior.Identity == disk.id {
+			if s.privatePath(prior.Path) {
+				return Document{}, os.ErrInvalid
+			}
 			return clone(prior.Document), nil
-		}
-		if current, err := s.disk(prior.Path); err == nil && current.id == disk.id {
-			if !bytes.Equal(current.data, disk.data) {
-				return Document{}, ErrDiskChanged
-			}
-			if bytes.Equal(prior.Base, disk.data) {
-				return clone(prior.Document), nil
-			}
-			p = prior.Path
-			break
 		}
 	}
 	d := record{Document: Document{Path: p, Base: disk.data, Draft: disk.data}, Identity: disk.id}
-	return s.commit(d, false)
+	return s.commit(context.Background(), d, false)
 }
 
 // Read returns a snapshot by canonical Path without consulting disk.
@@ -177,7 +191,7 @@ func (s *Store) ListDirty() ([]string, error) {
 	}
 	var paths []string
 	for path, d := range s.docs {
-		if d.Dirty {
+		if d.Dirty && s.AllowsPath(path) {
 			paths = append(paths, path)
 		}
 	}
@@ -190,9 +204,6 @@ func (s *Store) ListDirty() ([]string, error) {
 func (s *Store) ReadDisk(path string) ([]byte, Digest, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !validPath(path) || s.inStateDir(path) {
-		return nil, Digest{}, os.ErrInvalid
-	}
 	d, err := s.disk(path)
 	if err != nil {
 		return nil, Digest{}, err
@@ -201,9 +212,15 @@ func (s *Store) ReadDisk(path string) ([]byte, Digest, error) {
 }
 
 // Update atomically replaces the draft and optional opaque checkpoint.
-func (s *Store) Update(path string, expectedRevision uint64, draft, checkpoint []byte) (Document, error) {
+func (s *Store) Update(ctx context.Context, path string, expectedRevision uint64, draft, checkpoint []byte) (Document, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return Document{}, err
+	}
+	if !s.AllowsPath(path) {
+		return Document{}, os.ErrInvalid
+	}
 	d, err := s.expect(path, expectedRevision)
 	if err != nil {
 		return Document{}, err
@@ -215,16 +232,19 @@ func (s *Store) Update(path string, expectedRevision uint64, draft, checkpoint [
 		return Document{}, ErrInvalidText
 	}
 	d.Draft, d.Checkpoint, d.Dirty = bytes.Clone(draft), bytes.Clone(checkpoint), true
-	return s.commit(d, false)
+	return s.commit(ctx, d, false)
 }
 
 // Save checks identity and exact base bytes before atomically replacing a
 // writable single-link file. It never writes through an alias. A file already
 // equal to the draft still has to match the base. See ErrUncertain for failures
 // after disk publication; the draft can be recovered and compared explicitly.
-func (s *Store) Save(path string, expectedRevision uint64) (Document, error) {
+func (s *Store) Save(ctx context.Context, path string, expectedRevision uint64) (Document, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return Document{}, err
+	}
 	d, err := s.expect(path, expectedRevision)
 	if err != nil {
 		return Document{}, err
@@ -242,16 +262,19 @@ func (s *Store) Save(path string, expectedRevision uint64) (Document, error) {
 	if !d.Dirty {
 		return clone(d.Document), nil
 	}
-	if !bytes.Equal(d.Base, d.Draft) {
-		id, err := s.replace(d)
+	changed := !bytes.Equal(d.Base, d.Draft)
+	if changed {
+		id, err := s.replace(ctx, d)
 		if err != nil {
 			return Document{}, err
 		}
 		d.Identity = id
+		// The disk rename has happened. Settle draft state even if the client
+		// disconnects; the old transport must not receive the result.
+		ctx = context.WithoutCancel(ctx)
 	}
-	changed := !bytes.Equal(d.Base, d.Draft)
-	d.Base, d.Checkpoint, d.Dirty = d.Draft, nil, false
-	result, err := s.commit(d, false)
+	d.Base, d.Checkpoint, d.Dirty, d.observed = d.Draft, nil, false, diskStamp{}
+	result, err := s.commit(ctx, d, false)
 	if changed && err != nil {
 		return Document{}, errors.Join(ErrUncertain, err)
 	}
@@ -260,9 +283,12 @@ func (s *Store) Save(path string, expectedRevision uint64) (Document, error) {
 
 // Revert explicitly abandons the draft in favor of the exact disk bytes the
 // caller confirmed. Unlike Save it may accept a replaced regular file.
-func (s *Store) Revert(path string, expectedRevision uint64, expectedDiskDigest Digest) (Document, error) {
+func (s *Store) Revert(ctx context.Context, path string, expectedRevision uint64, expectedDiskDigest Digest) (Document, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return Document{}, err
+	}
 	d, err := s.expect(path, expectedRevision)
 	if err != nil {
 		return Document{}, err
@@ -271,11 +297,11 @@ func (s *Store) Revert(path string, expectedRevision uint64, expectedDiskDigest 
 	if err != nil {
 		return Document{}, diskConflict(err)
 	}
-	if sha256.Sum256(disk.data) != expectedDiskDigest {
+	if sha256.Sum256(disk.data) != expectedDiskDigest || s.claimed(path, disk.id) {
 		return Document{}, ErrDiskChanged
 	}
-	d.Base, d.Draft, d.Checkpoint, d.Dirty, d.Identity = disk.data, disk.data, nil, false, disk.id
-	return s.commit(d, false)
+	d.Base, d.Draft, d.Checkpoint, d.Dirty, d.Identity, d.observed = disk.data, disk.data, nil, false, disk.id, diskStamp{}
+	return s.commit(ctx, d, false)
 }
 
 // Discard explicitly drops a snapshot, including drafts for missing or invalid
@@ -291,7 +317,7 @@ func (s *Store) Discard(path string, expectedRevision uint64) error {
 		delete(s.docs, path)
 		return nil
 	}
-	_, err = s.commit(d, true)
+	_, err = s.commit(context.Background(), d, true)
 	return err
 }
 
@@ -299,14 +325,13 @@ func (s *Store) Discard(path string, expectedRevision uint64) error {
 func (s *Store) Forget(path string, expectedRevision uint64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	d, err := s.expect(path, expectedRevision)
-	if err != nil {
-		return err
+	d, ok := s.docs[path]
+	if !ok || d.Revision != expectedRevision {
+		return ErrRevision
 	}
-	if d.Dirty {
-		return nil
+	if !d.Dirty {
+		delete(s.docs, path)
 	}
-	delete(s.docs, path)
 	return nil
 }
 
@@ -320,15 +345,6 @@ func (s *Store) expect(path string, rev uint64) (record, error) {
 	return record{}, ErrRevision
 }
 
-func (s *Store) inStateDir(path string) bool {
-	rel, err := filepath.Rel(s.dir, path)
-	return err == nil && filepath.IsLocal(rel)
-}
-
-func validPath(p string) bool {
-	return filepath.IsAbs(p) && filepath.Clean(p) == p && utf8.ValidString(p) && !bytes.ContainsRune([]byte(p), 0)
-}
-
 func validText(b []byte) bool { return utf8.Valid(b) && bytes.IndexByte(b, 0) < 0 }
 
 func clone(d Document) Document {
@@ -337,7 +353,7 @@ func clone(d Document) Document {
 }
 
 func diskConflict(err error) error {
-	if errors.Is(err, os.ErrNotExist) || errors.Is(err, ErrNotRegular) || errors.Is(err, ErrInvalidText) || errors.Is(err, ErrLimit) {
+	if errors.Is(err, os.ErrNotExist) || errors.Is(err, ErrNotRegular) || errors.Is(err, ErrInvalidText) || errors.Is(err, ErrLimit) || errors.Is(err, os.ErrInvalid) {
 		return fmt.Errorf("%w: %w", ErrDiskChanged, err)
 	}
 	return err

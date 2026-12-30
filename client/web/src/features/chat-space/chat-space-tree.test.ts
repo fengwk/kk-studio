@@ -7,7 +7,6 @@ const id = (value: number) => `10000000-0000-4000-8000-${String(value).padStart(
 // The group's position is independent of the positions of sessions.
 it('lists groups before content and sorts both segments independently', () => {
   const tree: ChatSpaceTreeDTO = {
-    treeVersion: '12',
     groups: [
       { id: id(2), parentId: id(1), name: 'Second child', position: 1 },
       { id: id(1), parentId: null, name: 'Root', position: 0 },

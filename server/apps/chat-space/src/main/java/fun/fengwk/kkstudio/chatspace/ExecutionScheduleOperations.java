@@ -312,13 +312,7 @@ class ExecutionScheduleOperations {
             };
         return write ? writes.execute(status -> checked.get()) : checked.get();
       } catch (DomainException failure) {
-        return ExecutionOperations.failure(
-            switch (failure.code()) {
-              case VALIDATION -> ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS;
-              case NOT_FOUND, FORBIDDEN, UNAUTHORIZED -> ExecutionErrorCode.EXECUTION_FORBIDDEN;
-              case UNAVAILABLE, UPSTREAM_FAILED -> ExecutionErrorCode.EXECUTION_UNAVAILABLE;
-              default -> ExecutionErrorCode.EXECUTION_FAILED;
-            });
+        return ExecutionOperations.businessFailure(failure, args);
       } catch (IllegalArgumentException invalid) {
         return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS);
       }

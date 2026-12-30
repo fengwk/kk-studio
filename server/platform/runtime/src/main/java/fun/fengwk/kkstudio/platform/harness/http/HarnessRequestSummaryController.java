@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.platform.harness.http;
 
+import static fun.fengwk.kkstudio.platform.harness.http.request.HarnessRequestIds.parseId;
+
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -34,7 +36,7 @@ public class HarnessRequestSummaryController {
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public HarnessRequestSummaryDTO getThreadRequestSummary(
       @PathVariable("threadId") String threadIdText, StudioPrincipal principal) {
-    Long threadId = HarnessRuntimeRequestMapper.parseId(threadIdText, "threadId");
+    Long threadId = parseId(threadIdText, "threadId");
     visibility.requireThread(principal, threadId);
     return requestSummaryService.getThreadRequestSummary(principal.userId(), threadId);
   }
@@ -45,8 +47,8 @@ public class HarnessRequestSummaryController {
       @PathVariable("sessionId") String sessionIdText,
       @PathVariable("entryId") String entryIdText,
       StudioPrincipal principal) {
-    Long sessionId = HarnessRuntimeRequestMapper.parseId(sessionIdText, "sessionId");
-    Long entryId = HarnessRuntimeRequestMapper.parseId(entryIdText, "entryId");
+    Long sessionId = parseId(sessionIdText, "sessionId");
+    Long entryId = parseId(entryIdText, "entryId");
     visibility.requireSession(principal, sessionId);
     return requestSummaryService.previewHistorical(principal.userId(), sessionId, entryId);
   }

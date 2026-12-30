@@ -2,6 +2,7 @@ package documentstore
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"testing"
 
@@ -11,9 +12,9 @@ import (
 func TestWindowsSaveWithDefaultInheritedPermissions(t *testing.T) {
 	s, _, path := fixture(t, 4096)
 	d := update(t, s, open(t, s, path), "first", nil)
-	d = must(t, func() (Document, error) { return s.Save(path, d.Revision) })
+	d = must(t, func() (Document, error) { return s.Save(context.Background(), path, d.Revision) })
 	d = update(t, s, d, "", nil)
-	d = must(t, func() (Document, error) { return s.Save(path, d.Revision) })
+	d = must(t, func() (Document, error) { return s.Save(context.Background(), path, d.Revision) })
 	if d.Dirty || len(d.Base) != 0 {
 		t.Fatal("second save did not advance the base")
 	}
@@ -38,7 +39,7 @@ func TestWindowsSavePreservesProtectedDACL(t *testing.T) {
 	}
 	before := readSecurity()
 	d := update(t, s, open(t, s, path), "\xef\xbb\xbfchanged\r\n", []byte{1})
-	saved := must(t, func() (Document, error) { return s.Save(path, d.Revision) })
+	saved := must(t, func() (Document, error) { return s.Save(context.Background(), path, d.Revision) })
 	if saved.Dirty || saved.Checkpoint != nil || saved.Revision <= d.Revision || !bytes.Equal(saved.Base, d.Draft) {
 		t.Fatal("save did not advance base")
 	}
@@ -55,7 +56,7 @@ func TestWindowsSaveRefusesHardlinkAndStream(t *testing.T) {
 	d := update(t, s, open(t, s, path), "draft", nil)
 	link := path + ".link"
 	requireError(t, os.Link(path, link), nil)
-	_, err := s.Save(path, d.Revision)
+	_, err := s.Save(context.Background(), path, d.Revision)
 	requireError(t, err, ErrUnsafeSave)
 	left := must(t, func() (os.FileInfo, error) { return os.Stat(path) })
 	right := must(t, func() (os.FileInfo, error) { return os.Stat(link) })
@@ -65,7 +66,7 @@ func TestWindowsSaveRefusesHardlinkAndStream(t *testing.T) {
 	requireError(t, os.Remove(link), nil)
 	stream := path + ":metadata"
 	requireError(t, os.WriteFile(stream, []byte("side data"), 0600), nil)
-	_, err = s.Save(path, d.Revision)
+	_, err = s.Save(context.Background(), path, d.Revision)
 	requireError(t, err, ErrUnsafeSave)
 	for name, expected := range map[string][]byte{path: d.Base, stream: []byte("side data")} {
 		if got := must(t, func() ([]byte, error) { return os.ReadFile(name) }); !bytes.Equal(got, expected) {

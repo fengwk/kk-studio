@@ -100,8 +100,10 @@ final class ControlProtocolFixtures {
                             .setExecutionId(EXECUTION_ID)
                             .setControlId(CONTROL_ID)
                             .setCwd(CWD))
-                    .setOperation("env.list")
-                    .addArgs("--json")));
+                    .setOperation("space.list")
+                    .addArgs("environments")
+                    .addArgs("--limit")
+                    .addArgs("20")));
   }
 
   static Envelope executionResultEnvelope() {

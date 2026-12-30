@@ -108,6 +108,7 @@ type Bridge struct {
 	pending               map[string]*bridgePending
 	waiters               map[string]map[chan error]struct{}
 	onDirectoryReconciled func(string, int64, string, string)
+	documentOwner         *Service
 	closed                bool
 	closeDone             chan struct{}
 	closeErr              error
