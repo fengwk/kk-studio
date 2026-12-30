@@ -311,6 +311,23 @@ class EnvironmentHostWorkspaceRoutingServiceTest {
         assertThrows(DomainException.class, () -> service.fenceRebuild(TARGET)).reason());
     verify(routes, times(3)).requireCurrent(STAMP);
 
+    var deletion =
+        new EnvironmentNodeRpc.WorkspaceDeleteRequest(
+            STAMP.environmentId().value(),
+            STAMP.daemonInstanceId(),
+            TARGET.sessionId(),
+            TARGET.threadId(),
+            true);
+    when(rpc.call(
+            eq(OWNER),
+            eq(EnvironmentNodeRpc.WORKSPACE_DELETE_MANAGED),
+            eq(deletion),
+            eq(Duration.ofSeconds(28))))
+        .thenReturn(Boolean.TRUE)
+        .thenReturn(Boolean.FALSE);
+    service.deleteManaged(TARGET, true);
+    assertThrows(DomainException.class, () -> service.deleteManaged(TARGET, true));
+
     // Post-RPC owner/stamp change rejects the result instead of returning stale success.
     doThrow(EnvironmentHostQueries.stale("moved")).when(routes).requireCurrent(STAMP);
     when(rpc.call(
@@ -331,6 +348,8 @@ class EnvironmentHostWorkspaceRoutingServiceTest {
     assertEquals(COMMIT, service.rebuild(TARGET, TICKET));
     service.fenceRebuild(TARGET);
     verify(local).fenceRebuild(TARGET);
+    service.deleteManaged(TARGET, false);
+    verify(local).deleteManaged(TARGET, false);
     assertThrows(DomainException.class, () -> service.rebuild(TARGET, null));
   }
 

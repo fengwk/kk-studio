@@ -153,6 +153,17 @@ func (p Provider) hostWorkspace(ctx context.Context, call runtime.CapabilityCall
 			Ticket string `json:"ticket"`
 		}{Ticket: ticket}), nil
 
+	case "DELETE_MANAGED":
+		sessionID, threadID, ok := workspaceTargetIDs(fields)
+		last := string(fields["lastSession"])
+		if !ok || (last != "true" && last != "false") {
+			return workspaceInvalidArgs(id), nil
+		}
+		if err := m.DeleteManaged(ctx, sessionID, threadID, last == "true"); err != nil {
+			return codedErrorResult(id, "WORKSPACE_CLEANUP_UNCONFIRMED", "Managed cleanup not confirmed; retain request for recheck"), nil
+		}
+		return workspaceDetailsResult(id, call.MaxOutputBytes, struct{}{}), nil
+
 	case "FENCE_REBUILD":
 		sessionID, threadID, ok := workspaceTargetIDs(fields)
 		if !ok {
@@ -336,6 +347,8 @@ func workspaceAllowedKeys(op string) ([]string, bool) {
 	switch op {
 	case "AVAILABLE":
 		return []string{"op"}, true
+	case "DELETE_MANAGED":
+		return []string{"op", "sessionId", "threadId", "lastSession"}, true
 	case "PREPARE", "INSPECT", "ARM_REBUILD", "FENCE_REBUILD":
 		return []string{"op", "sessionId", "threadId"}, true
 	case "REBUILD":
