@@ -191,7 +191,7 @@ class ChatSpaceDelegationOperationTest {
                 new ChatSpaceDelegationService.Send(
                     key, 1L, message, 2L, 3L, null, "5", List.of(6L, 7L))),
             any());
-    when(service.sessionFork(any(), any())).thenReturn(Map.of("ok", true));
+    when(service.sessionFork(any(), any(), any())).thenReturn(Map.of("ok", true));
     assertTrue(
         fork.execute(
                 execution,
@@ -212,9 +212,11 @@ class ChatSpaceDelegationOperationTest {
             .hasResultJson());
     verify(service)
         .sessionFork(
-            execution,
-            new ChatSpaceDelegationService.SessionFork(
-                key, 1L, 2L, 3L, "Title", null, WorkspaceMode.MANAGED, null));
+            eq(execution),
+            eq(
+                new ChatSpaceDelegationService.SessionFork(
+                    key, 1L, 2L, 3L, "Title", null, WorkspaceMode.MANAGED, null)),
+            any());
     when(service.threadWait(eq(execution), any(), any())).thenReturn(Map.of("status", "QUEUED"));
     for (String timeout : List.of("0", "15")) {
       var waitResult =

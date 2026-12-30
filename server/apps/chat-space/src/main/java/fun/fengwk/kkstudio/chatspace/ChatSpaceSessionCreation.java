@@ -27,6 +27,7 @@ import fun.fengwk.kkstudio.harness.api.session.Names;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelImageCountLimitResolver;
@@ -211,6 +212,15 @@ public class ChatSpaceSessionCreation {
                       qualificationOwner(grants, AssetKind.ENVIRONMENT, environment);
                   Long agentOwner = qualificationOwner(grants, AssetKind.AGENT, agentId);
                   AgentRuntime agent = resolveAgent(agentId, agentOwner);
+                  if (agent.agent().config() instanceof AgentConfig.Local local
+                      && !environment.equals(local.environmentId())) {
+                    throw DomainException.conflict(
+                        "LOCAL_ENVIRONMENT_MISMATCH",
+                        "Local Agent is bound to another Environment");
+                  }
+                  if (beforeAccept != null) {
+                    beforeAccept.accept(reservation.threadId());
+                  }
                   return new InitialAccess(reservation, environmentOwner, agent);
                 }));
 
@@ -222,6 +232,7 @@ public class ChatSpaceSessionCreation {
     }
     boolean hostWriteStarted = false;
     try {
+      creations.requireOwned(reservation);
       HostStamp cwdStamp =
           mode == WorkspaceMode.EXISTING
               ? requireCwd(environment, requestedCwd)
@@ -233,16 +244,16 @@ public class ChatSpaceSessionCreation {
         hostWriteStarted = true;
         HostWorkspace.Checkout checkout =
             prepareCheckout(
-                hostWorkspace, new HostWorkspace.Target(cwdStamp, sessionId, threadId), null);
+                hostWorkspace,
+                new HostWorkspace.Target(cwdStamp, sessionId, threadId),
+                null,
+                () -> creations.requireOwned(reservation));
         actualCwd = checkoutDirectory(checkout);
         initialCommit = checkoutCommit(checkout);
       }
       TurnIdentity.Placement initialPlacement =
           new TurnIdentity.Placement(
               environment, initial.environmentOwnerId(), Objects.requireNonNull(actualCwd));
-      if (message == null) {
-        TurnPreparation.requireBoundEnvironment(initial.agent(), initialPlacement);
-      }
       var selection =
           message == null
               ? null
@@ -256,6 +267,9 @@ public class ChatSpaceSessionCreation {
                               space,
                               initialPlacement,
                               initial.agent())));
+      if (selection != null) {
+        creations.requireOwned(reservation);
+      }
       var prepared = selection == null ? null : turnPreparation.prepare(selection, cwdStamp);
       final String placementCwd = actualCwd;
       final String rootCommit = initialCommit;
@@ -333,7 +347,7 @@ public class ChatSpaceSessionCreation {
 
   public TurnReceipt branch(
       Long actor, Long space, Long source, UUID key, ChatSpaceBranchCreateDTO request) {
-    return branch(actor, space, source, key, request, null, null);
+    return branch(actor, space, source, key, request, null, null, null);
   }
 
   public TurnReceipt branch(
@@ -342,6 +356,7 @@ public class ChatSpaceSessionCreation {
       Long source,
       UUID key,
       ChatSpaceBranchCreateDTO request,
+      @Nullable Consumer<Long> beforePrepare,
       @Nullable Consumer<Long> beforeAccept,
       @Nullable Consumer<Long> afterAccept) {
     ChatSpaceCreations.requireOutsideTransaction();
@@ -444,6 +459,7 @@ public class ChatSpaceSessionCreation {
                     throw conflict(HarnessConflictReason.TURN_BUSY, "Source has active execution");
                   }
                   var agent = resolveAgent(request.agentId(), grant.agentOwnerId());
+                  TurnPreparation.requireBoundEnvironment(agent, grant.placement());
                   return new BranchSource(
                       reservation, grant, directory, agent, sourceState.headEntryId(), null);
                 }));
@@ -454,6 +470,10 @@ public class ChatSpaceSessionCreation {
     Long branchThread = reservation.threadId();
     boolean hostWriteStarted = false;
     try {
+      if (beforePrepare != null) {
+        beforePrepare.accept(branchThread);
+      }
+      creations.requireOwned(reservation);
       AgentRuntime sourceAgent = Objects.requireNonNull(initial.agent());
       Long sessionId = initial.directory().sessionId();
       Long baselineHead = Objects.requireNonNull(initial.sourceHead());
@@ -473,7 +493,9 @@ public class ChatSpaceSessionCreation {
           if (historical != null) {
             try {
               hostWriteStarted = true;
-              checkout = prepareCheckout(hostWorkspace, target, historical);
+              checkout =
+                  prepareCheckout(
+                      hostWorkspace, target, historical, () -> creations.requireOwned(reservation));
             } catch (DomainException failure) {
               if (!request.useCurrentFiles()
                   || !WORKSPACE_COMMIT_UNAVAILABLE.equals(failure.reason())) {
@@ -487,13 +509,16 @@ public class ChatSpaceSessionCreation {
         }
         if (checkout == null) {
           requireStableSource(actor, space, source, request.agentId(), baselineHead);
+          creations.requireOwned(reservation);
           hostWriteStarted = true;
           String currentCommit =
               snapshotCurrent(
                   hostWorkspace,
                   new HostWorkspace.Target(stamp, sessionId, source),
                   UUID.randomUUID());
-          checkout = prepareCheckout(hostWorkspace, target, currentCommit);
+          checkout =
+              prepareCheckout(
+                  hostWorkspace, target, currentCommit, () -> creations.requireOwned(reservation));
           stableHead = true;
         }
         files = new BranchFiles(checkoutDirectory(checkout), checkoutCommit(checkout), stamp);
@@ -516,6 +541,10 @@ public class ChatSpaceSessionCreation {
                           initial.grant().spaceId(),
                           branchPlacement,
                           sourceAgent)));
+      if (mode == WorkspaceMode.MANAGED && beforePrepare != null) {
+        beforePrepare.accept(branchThread);
+      }
+      creations.requireOwned(reservation);
       var prepared = turnPreparation.prepare(selection, files.stamp());
 
       return Objects.requireNonNull(
@@ -663,7 +692,11 @@ public class ChatSpaceSessionCreation {
   }
 
   static HostWorkspace.Checkout prepareCheckout(
-      HostWorkspace workspace, HostWorkspace.Target target, @Nullable String fromCommit) {
+      HostWorkspace workspace,
+      HostWorkspace.Target target,
+      @Nullable String fromCommit,
+      Runnable requireLease) {
+    requireLease.run();
     try {
       return fromCommit == null ? workspace.prepare(target) : workspace.fork(target, fromCommit);
     } catch (DomainException failure) {
@@ -672,6 +705,7 @@ public class ChatSpaceSessionCreation {
               && !HostWorkspace.WORKSPACE_UNAVAILABLE.equals(failure.reason()))) {
         throw failure;
       }
+      requireLease.run();
       HostWorkspace.Status observed;
       try {
         // Only the original preparer has the exact host stamp and selected commit here.

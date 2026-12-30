@@ -210,6 +210,23 @@ public class ChatSpaceCreations {
         .orElse(null);
   }
 
+  /** Advisory check before host I/O; acceptance still fences the lease in its write transaction. */
+  void requireOwned(Reservation reservation) {
+    if (!jdbc.sql(
+            """
+        select exists(select 1 from chat_space_creation
+        where thread_id=:thread and session_id=:session and state='PREPARING'
+          and owner_token=:owner and lease_until > clock_timestamp())
+        """)
+        .param("thread", reservation.threadId())
+        .param("session", reservation.sessionId())
+        .param("owner", reservation.ownerToken())
+        .query(Boolean.class)
+        .single()) {
+      throw leaseLost();
+    }
+  }
+
   public void markAccepted(Reservation reservation) {
     transition(reservation, State.ACCEPTED);
   }
@@ -254,10 +271,14 @@ public class ChatSpaceCreations {
                   .param("owner", reservation.ownerToken())
                   .update();
           if (updated != 1) {
-            throw DomainException.conflict(
-                "CREATION_LEASE_LOST", "Creation reservation is no longer owned");
+            throw leaseLost();
           }
         });
+  }
+
+  private static DomainException leaseLost() {
+    return DomainException.conflict(
+        "CREATION_LEASE_LOST", "Creation reservation is no longer owned");
   }
 
   private static void requirePositive(Long value, String name) {

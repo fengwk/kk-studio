@@ -54,6 +54,7 @@ import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
+import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
@@ -88,6 +89,7 @@ import fun.fengwk.kkstudio.platform.environment.preparation.HostWorkspace.Target
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentChangeNotifier;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
+import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
@@ -127,6 +129,7 @@ import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -209,6 +212,8 @@ class ChatSpaceCreationReplayPostgresTest {
         ChatSpaceCreations.class,
         ChatSpaceSessionCreation.class,
         ChatSpaceForks.class,
+        ChatSpaceDelegationService.class,
+        ChatSpaceDelegationLedger.class,
         HarnessTurnAuthorization.class,
         HarnessPlacementQuery.class,
         ThreadOperationAdmission.class,
@@ -447,6 +452,136 @@ class ChatSpaceCreationReplayPostgresTest {
         context.getBean(StorageFileGrants.class).resolve(source.token()));
     verify(workspace).prepare(reserved);
     verify(workspace).inspect(reserved);
+  }
+
+  @Test
+  void executionSessionCannotReplayWhenHandleExpiresAfterPreflight() {
+    var execution = activeExecution();
+    var service = context.getBean(ChatSpaceDelegationService.class);
+    var key = UUID.randomUUID();
+    var request =
+        new ChatSpaceDelegationService.SessionCreate(
+            key, agent, environment, "Created", null, WorkspaceMode.MANAGED, null);
+    var created = service.sessionCreate(execution, request, () -> true);
+    var stillActive = new AtomicBoolean(true);
+    assertReason(
+        "SOURCE_EXECUTION_ENDED",
+        () -> service.sessionCreate(execution, request, () -> stillActive.getAndSet(false)));
+    assertEquals(created, service.sessionCreate(execution, request, () -> true));
+    verify(workspace).prepare(target(key, "ACCEPTED"));
+  }
+
+  @Test
+  void executionForkRechecksHandleForCommitAndReplayAndNeverReusesLostLease() {
+    var source = sourceWithFile(WorkspaceMode.EXISTING);
+    var execution = activeExecution();
+    var service = context.getBean(ChatSpaceDelegationService.class);
+    UUID accepted = UUID.randomUUID();
+    var first = service.sessionFork(execution, executionFork(source, accepted), () -> true);
+    assertEquals(
+        first, service.sessionFork(execution, executionFork(source, accepted), () -> true));
+    assertReason(
+        "SOURCE_EXECUTION_ENDED",
+        () -> service.sessionFork(execution, executionFork(source, accepted), () -> false));
+
+    UUID expired = UUID.randomUUID();
+    doAnswer(
+            call -> {
+              assertOutsideTransaction();
+              expire(expired);
+              throw EnvironmentHostQueries.unavailable("Lost reply after the lease expired");
+            })
+        .when(workspace)
+        .prepare(any());
+    assertReason(
+        "CREATION_LEASE_LOST",
+        () -> service.sessionFork(execution, executionFork(source, expired), () -> true));
+    assertNoPlacement(target(expired, "PREPARING"));
+    assertReason(
+        "CREATION_IN_PROGRESS",
+        () -> service.sessionFork(execution, executionFork(source, expired), () -> true));
+
+    UUID revoked = UUID.randomUUID();
+    doAnswer(
+            call -> {
+              assertOutsideTransaction();
+              jdbc.sql("update agent set allow_delegation = false where id = :agent")
+                  .param("agent", agent)
+                  .update();
+              return checkout(call.getArgument(0), COMMIT);
+            })
+        .when(workspace)
+        .prepare(any());
+    assertReason(
+        "DELEGATION_NOT_ALLOWED",
+        () -> service.sessionFork(execution, executionFork(source, revoked), () -> true));
+    assertNoPlacement(target(revoked, "PREPARING"));
+    assertReason(
+        "DELEGATION_NOT_ALLOWED",
+        () -> service.sessionFork(execution, executionFork(source, accepted), () -> true));
+    verify(workspace).prepare(target(accepted, "ACCEPTED"));
+    verify(workspace).prepare(target(expired, "PREPARING"));
+    verify(workspace).prepare(target(revoked, "PREPARING"));
+    verify(workspace, never()).inspect(any());
+  }
+
+  private Execution activeExecution() {
+    jdbc.sql("update agent set allow_delegation = true where id = :agent")
+        .param("agent", agent)
+        .update();
+    var created =
+        sessions.create(actor, space, UUID.randomUUID(), empty(WorkspaceMode.EXISTING, "Executor"));
+    Long control =
+        harnessStore()
+            .transaction(
+                t -> {
+                  var thread = t.threads().lock(created.threadId()).orElseThrow();
+                  var identity =
+                      new TurnIdentity(
+                          t.nextId(),
+                          actor,
+                          space,
+                          new TurnIdentity.AgentRef(agent, actor, "builtin"),
+                          new TurnIdentity.Placement(environment, actor, CWD),
+                          List.of(),
+                          t.freezeAuthorizationEpoch());
+                  var entry =
+                      new Entry(
+                          t.nextId(),
+                          created.sessionId(),
+                          thread.headEntryId(),
+                          TurnStartPayload.execution(
+                              TurnStartReason.INPUT,
+                              new BranchSettings(agent, null),
+                              thread.id(),
+                              identity),
+                          t.now());
+                  t.entries().insert(entry);
+                  t.threads().update(thread.advanceHead(entry.id(), t.now()));
+                  return identity.controlId();
+                });
+    return new Execution(
+        control,
+        actor,
+        created.sessionId(),
+        created.sessionId(),
+        created.threadId(),
+        space,
+        environment,
+        CWD,
+        agent);
+  }
+
+  private ChatSpaceDelegationService.SessionFork executionFork(Source source, UUID key) {
+    return new ChatSpaceDelegationService.SessionFork(
+        key,
+        source.created().threadId(),
+        source.cut(),
+        environment,
+        "Forked",
+        null,
+        WorkspaceMode.MANAGED,
+        null);
   }
 
   @Test

@@ -212,7 +212,9 @@ class ChatSpaceDelegationPostgresIntegrationTest {
             ledger,
             transactionManager,
             harnessRuntime(),
-            mock(ChatSpaceForks.class));
+            mock(ChatSpaceForks.class),
+            new HarnessTurnAuthorization(
+                placements, relations, access, new ChatSpaceThreadWorkspaces(jdbc, placements)));
     create = new ExecutionSessionCreateOperation(service, JSON);
     branch = new ExecutionThreadBranchOperation(service, JSON);
     send = new ExecutionThreadSendOperation(service, JSON);
@@ -502,10 +504,17 @@ class ChatSpaceDelegationPostgresIntegrationTest {
   }
 
   @Test
-  void managedBranchRecordsReservedTargetAndControlAndReplaysWithoutHostPreparation() {
+  void managedBranchRecordsReservedTargetAndControlAndRequalifiesReplay() {
     Source s = source(true);
+    Long envOwner = user();
+    addMember(s.space(), envOwner);
+    Long env = environment(envOwner);
+    jdbc.sql(
+            "insert into chat_space_environment(space_id, environment_id, shared_by_user_id) values (?, ?, ?)")
+        .params(s.space(), env, envOwner)
+        .update();
     RootFixture sourceBranch =
-        seedRootFixture(s.space(), s.actor(), s.env(), s.agent(), s.actor(), true, List.of());
+        seedRootFixture(s.space(), s.actor(), env, s.agent(), s.actor(), true, List.of());
     Long cut =
         appendContinuationEnd(
             sourceBranch.session(), sourceBranch.threadId(), sourceBranch.head(), false);
@@ -516,7 +525,7 @@ class ChatSpaceDelegationPostgresIntegrationTest {
         .update();
     ChatSpaceSessionCreation.insertManagedThreadWorkspace(
         jdbc, sourceBranch.session(), sourceBranch.threadId(), CWD, commit);
-    HostStamp stamp = new HostStamp(new EnvironmentId(s.env()), UUID.randomUUID());
+    HostStamp stamp = new HostStamp(new EnvironmentId(env), UUID.randomUUID());
     var hosts = mock(EnvironmentHostQueries.class);
     when(hosts.ready(stamp.environmentId())).thenReturn(Optional.of(stamp));
     var workspace = mock(HostWorkspace.class);
@@ -598,6 +607,10 @@ class ChatSpaceDelegationPostgresIntegrationTest {
     var replay = op.execute(s.execution(), args);
     assertSuccess(replay);
     assertEquals(first.getResultJson(), replay.getResultJson());
+    jdbc.sql("delete from chat_space_environment where space_id = ? and environment_id = ?")
+        .params(s.space(), env)
+        .update();
+    assertForbidden(op.execute(s.execution(), args));
     var target = ArgumentCaptor.forClass(HostWorkspace.Target.class);
     verify(workspace).fork(target.capture(), eq(commit));
     assertEquals(receipt.threadId(), target.getValue().threadId());
@@ -1141,7 +1154,9 @@ class ChatSpaceDelegationPostgresIntegrationTest {
             ledger,
             transactionManager,
             harnessRuntime(),
-            mock(ChatSpaceForks.class));
+            mock(ChatSpaceForks.class),
+            new HarnessTurnAuthorization(
+                placements, relations, access, new ChatSpaceThreadWorkspaces(jdbc, placements)));
     ExecutionThreadWaitOperation op = new ExecutionThreadWaitOperation(svc, JSON);
 
     List<String> args =
@@ -1397,7 +1412,8 @@ class ChatSpaceDelegationPostgresIntegrationTest {
         ExecutionErrorCode.EXECUTION_FAILED,
         branch.execute(s.execution(), different).getErrorCode());
     assertEquals(1, ledger.listBySourceControl(s.control()).size());
-    verify(sessionCreation, times(1)).branch(any(), any(), any(), any(), any(), any(), any());
+    verify(sessionCreation, times(1))
+        .branch(any(), any(), any(), any(), any(), any(), any(), any());
     UUID sendKey = UUID.randomUUID();
 
     RootFixture target = targetRoot(s.space(), s.actor(), s.env());
@@ -1619,7 +1635,9 @@ class ChatSpaceDelegationPostgresIntegrationTest {
             ledger,
             transactionManager,
             harnessRuntime(),
-            mock(ChatSpaceForks.class));
+            mock(ChatSpaceForks.class),
+            new HarnessTurnAuthorization(
+                placements, relations, access, new ChatSpaceThreadWorkspaces(jdbc, placements)));
     ExecutionThreadSendOperation sendOp = new ExecutionThreadSendOperation(svc, JSON);
     UUID key = UUID.randomUUID();
     List<String> appendArgs =
@@ -1839,7 +1857,9 @@ class ChatSpaceDelegationPostgresIntegrationTest {
         ledger,
         transactionManager,
         harnessRuntime(),
-        mock(ChatSpaceForks.class));
+        mock(ChatSpaceForks.class),
+        new HarnessTurnAuthorization(
+            placements, relations, access, new ChatSpaceThreadWorkspaces(jdbc, placements)));
   }
 
   private void installDefaultSessionCreationStubs(ChatSpaceSessionCreation creation) {
@@ -1885,10 +1905,11 @@ class ChatSpaceDelegationPostgresIntegrationTest {
               Long tid = nextId();
               Long session = placements.threadControlRow(source).orElseThrow().sessionId();
               var placement = relations.placement(session).orElseThrow();
+              inv.<Consumer<Long>>getArgument(5).accept(tid);
               return Objects.requireNonNull(
                   admissionTx.execute(
                       st -> {
-                        inv.<Consumer<Long>>getArgument(5).accept(tid);
+                        inv.<Consumer<Long>>getArgument(6).accept(tid);
                         var opening =
                             new OpeningTurn(
                                 actor,
@@ -1916,12 +1937,12 @@ class ChatSpaceDelegationPostgresIntegrationTest {
                                     opening,
                                     AcceptancePreflight.IDENTITY,
                                     null);
-                        inv.<Consumer<Long>>getArgument(6).accept(tid);
+                        inv.<Consumer<Long>>getArgument(7).accept(tid);
                         return receipt;
                       }));
             })
         .when(creation)
-        .branch(any(), any(), any(), any(), any(), any(), any());
+        .branch(any(), any(), any(), any(), any(), any(), any(), any());
   }
 
   private void installDefaultSendStub() {

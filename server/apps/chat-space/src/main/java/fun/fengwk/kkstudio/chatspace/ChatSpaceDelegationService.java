@@ -27,6 +27,7 @@ import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.CommandProgress;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.OpenTurnRow;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.ThreadControlRow;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
@@ -111,6 +112,7 @@ public class ChatSpaceDelegationService {
   private final ObjectProvider<HarnessThreadService> threads;
   private final SpaceRelations relations;
   private final SpaceAccess access;
+  private final HarnessTurnAuthorization authorization;
   private final AgentAccessQuery agents;
   private final HarnessPlacementQuery placements;
   private final ChatSpaceDelegationLedger ledger;
@@ -129,13 +131,15 @@ public class ChatSpaceDelegationService {
       ChatSpaceDelegationLedger ledger,
       PlatformTransactionManager transactions,
       HarnessRuntime runtime,
-      ChatSpaceForks forks) {
+      ChatSpaceForks forks,
+      HarnessTurnAuthorization authorization) {
     this.forks = Objects.requireNonNull(forks);
     this.sessionCreation = Objects.requireNonNull(sessionCreation);
     this.turnSubmissions = Objects.requireNonNull(turnSubmissions);
     this.threads = Objects.requireNonNull(threads);
     this.relations = Objects.requireNonNull(relations);
     this.access = Objects.requireNonNull(access);
+    this.authorization = Objects.requireNonNull(authorization);
     this.agents = Objects.requireNonNull(agents);
     this.placements = Objects.requireNonNull(placements);
     this.ledger = Objects.requireNonNull(ledger);
@@ -182,12 +186,14 @@ public class ChatSpaceDelegationService {
     return createdMap(created.sessionId(), created.threadId(), request.key());
   }
 
-  public Map<String, Object> sessionFork(Execution execution, SessionFork request) {
+  public Map<String, Object> sessionFork(
+      Execution execution, SessionFork request, BooleanSupplier authorized) {
     validateSessionCwd(request.workspaceMode(), request.cwd());
     var source =
         Objects.requireNonNull(
             reads.execute(
                 status -> {
+                  requireAuthorized(authorized);
                   verifySourceControl(execution);
                   return requirePublicTarget(execution, request.threadId(), false);
                 }));
@@ -204,7 +210,15 @@ public class ChatSpaceDelegationService {
                 request.environmentId(),
                 request.cwd(),
                 request.workspaceMode(),
-                request.parent()));
+                request.parent()),
+            () -> {
+              recheckHandle(authorized);
+              verifySourceControl(execution);
+              var current = requirePublicTarget(execution, request.threadId(), false);
+              if (!current.sessionId().equals(source.sessionId())) {
+                throw DomainException.notFound("thread");
+              }
+            });
     return createdMap(created.sessionId(), created.threadId(), request.key());
   }
 
@@ -246,6 +260,17 @@ public class ChatSpaceDelegationService {
                     agent,
                     textContents(request.message()),
                     false),
+                threadId ->
+                    reads.executeWithoutResult(
+                        status -> {
+                          requireAuthorized(authorized);
+                          verifyDispatchScope(execution, preflight);
+                          if (ledger.findByKey(execution.controlId(), request.key()).isPresent()) {
+                            throw DomainException.conflict(
+                                "IDEMPOTENCY_KEY_REUSED", "Dispatch key already exists");
+                          }
+                          verifyNewDispatch(execution.controlId(), request.key(), threadId);
+                        }),
                 before,
                 after);
     return runDispatch(execution, request.key(), hash, true, preflight, action, authorized);
@@ -488,7 +513,15 @@ public class ChatSpaceDelegationService {
     return Objects.requireNonNull(
         checks.execute(
             status -> {
-              access.lockUse(execution.actor(), execution.space(), List.of(), false);
+              if (preflight.branch()) {
+                authorization.lockStart(
+                    execution.actor(),
+                    preflight.requestedThreadId(),
+                    preflight.agentId(),
+                    execution.space());
+              } else {
+                access.lockUse(execution.actor(), execution.space(), List.of(), false);
+              }
               recheckHandle(authorized);
               verifyDispatchScope(execution, preflight);
               verifyAcceptedTarget(execution, preflight, prior.targetThreadId());

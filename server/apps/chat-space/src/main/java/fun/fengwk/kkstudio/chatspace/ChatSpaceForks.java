@@ -111,6 +111,12 @@ public class ChatSpaceForks {
   private record Prepared(HostStamp stamp, @Nullable Checkout checkout) {}
 
   public Created create(Long actor, Long target, UUID key, Request request) {
+    return create(actor, target, key, request, null);
+  }
+
+  /** The execution guard runs under product locks before reservation/replay and before commit. */
+  Created create(
+      Long actor, Long target, UUID key, Request request, @Nullable Runnable executionGuard) {
     ChatSpaceCreations.requireOutsideTransaction();
     if (request == null
         || key == null
@@ -160,6 +166,9 @@ public class ChatSpaceForks {
                       request.sourceSessionId(),
                       target,
                       request.environmentId());
+                  if (executionGuard != null) {
+                    executionGuard.run();
+                  }
                   Reservation reservation =
                       creations.reserve(
                           target,
@@ -200,7 +209,9 @@ public class ChatSpaceForks {
             }
             Long group = ChatSpaceGroups.resolve(jdbc, target, request.groupId());
             directories.requireCurrent(prepared.stamp());
-            creations.markAccepted(reservation);
+            if (executionGuard != null) {
+              executionGuard.run();
+            }
             spaces.directoryChanged(target);
             acceptance.createForkedSession(
                 session,
@@ -231,6 +242,7 @@ public class ChatSpaceForks {
               ChatSpaceSessionCreation.insertManagedThreadWorkspace(
                   jdbc, session, thread, checkout.directory(), checkout.commit());
             }
+            creations.markAccepted(reservation);
           });
     } catch (DomainException failure) {
       if (request.workspaceMode() == WorkspaceMode.EXISTING) {
@@ -264,6 +276,7 @@ public class ChatSpaceForks {
     HostStamp stamp;
     HostWorkspace workspace;
     try {
+      creations.requireOwned(reservation);
       if (request.workspaceMode() == WorkspaceMode.EXISTING) {
         return new Prepared(
             directories.requireDirectory(request.environmentId(), request.cwd()), null);
@@ -285,7 +298,8 @@ public class ChatSpaceForks {
         ChatSpaceSessionCreation.prepareCheckout(
             workspace,
             new HostWorkspace.Target(stamp, reservation.sessionId(), reservation.threadId()),
-            null);
+            null,
+            () -> creations.requireOwned(reservation));
     if (checkout.directory() == null
         || checkout.directory().isBlank()
         || checkout.commit() == null

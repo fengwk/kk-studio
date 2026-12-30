@@ -44,6 +44,7 @@ public class ExecutionSessionForkOperation extends ChatSpaceDelegationOperation 
             DelegationFlags.text(flags, "--title"),
             DelegationFlags.parent(flags),
             mode,
-            cwd));
+            cwd),
+        authorized);
   }
 }
