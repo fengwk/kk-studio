@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.chatspace;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.RETURNS_SELF;
 import static org.mockito.Mockito.any;
@@ -171,10 +172,12 @@ class ChatSpaceSessionCreationTest {
             null,
             State.ACCEPTED,
             null);
+    // reserve locks the visible placement; the PostgreSQL replay test moves it to trash and back.
+    var hidden = DomainException.notFound("session");
     when(creations.reserve(
             eq(2L), eq(1L), eq(Kind.SESSION), eq(2L), eq(KEY), anyString(), isNull(), isNull()))
-        .thenReturn(accepted);
-    rows(statement, Boolean.class, true);
+        .thenReturn(accepted)
+        .thenThrow(hidden);
     var guards = new ArrayList<Long>();
     var admitted = new ArrayList<Long>();
     assertEquals(
@@ -182,8 +185,13 @@ class ChatSpaceSessionCreationTest {
         service.create(1L, 2L, KEY, REQUEST, guards::add, admitted::add));
     assertEquals(List.of(THREAD), guards);
     assertEquals(List.of(), admitted);
-    rows(statement, Boolean.class, false);
-    assertThrows(DomainException.class, () -> service.create(1L, 2L, KEY, REQUEST));
+    assertSame(
+        hidden,
+        assertThrows(
+            DomainException.class,
+            () -> service.create(1L, 2L, KEY, REQUEST, guards::add, admitted::add)));
+    assertEquals(List.of(THREAD), guards);
+    assertEquals(List.of(), admitted);
     verifyNoInteractions(probe, preparation, acceptance);
   }
 

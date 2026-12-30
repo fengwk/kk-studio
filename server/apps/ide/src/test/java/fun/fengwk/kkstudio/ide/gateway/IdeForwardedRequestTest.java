@@ -36,7 +36,10 @@ class IdeForwardedRequestTest {
     assertEquals("https", request.getScheme());
     assertEquals("studio.example.test", request.getServerName());
     assertEquals(443, request.getServerPort());
-    assertEquals("/src/app.ts", request.getRequestURI());
+    String publicPath = "/ide/9007199254740993/22222222-2222-4222-8222-222222222222/src/app.ts";
+    assertEquals(publicPath, request.getRequestURI());
+    assertEquals("https://studio.example.test" + publicPath, request.getRequestURL().toString());
+    assertEquals("/src/app.ts?workspace=%2Froot&flag=1&flag=2", metadata.pathAndQuery());
     assertEquals("workspace=%2Froot&flag=1&flag=2", request.getQueryString());
     assertEquals("/root", request.getParameter("workspace"));
     assertArrayEquals(new String[] {"1", "2"}, request.getParameterValues("flag"));
