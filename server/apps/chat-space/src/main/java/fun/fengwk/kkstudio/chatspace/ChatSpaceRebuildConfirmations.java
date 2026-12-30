@@ -29,7 +29,8 @@ class ChatSpaceRebuildConfirmations {
       insert into chat_space_rebuild_confirmation(space_id,actor_id,session_id,thread_id,token,scope_hash,expires_at)
       values (:space,:actor,:session,:thread,:token,:hash,clock_timestamp()+interval '5 minutes')
       on conflict (space_id,actor_id,session_id) do update set
-        thread_id=excluded.thread_id,token=excluded.token,scope_hash=excluded.scope_hash,expires_at=excluded.expires_at
+        thread_id=excluded.thread_id,token=excluded.token,scope_hash=excluded.scope_hash,
+        expires_at=excluded.expires_at,updated_at=clock_timestamp()
       """,
             scope,
             token)

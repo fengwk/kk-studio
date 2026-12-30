@@ -2607,6 +2607,8 @@ create table chat_space_rebuild_confirmation (
     token       uuid not null unique,
     scope_hash  varchar(64) not null check (scope_hash ~ '^[0-9a-f]{64}$'),
     expires_at  timestamptz not null,
+    created_at  timestamptz(3) not null default current_timestamp,
+    updated_at  timestamptz(3) not null default current_timestamp,
     constraint pk_chat_space_rebuild_confirmation primary key (space_id, actor_id, session_id),
     constraint fk_chat_space_rebuild_confirmation_member foreign key (space_id, actor_id)
         references chat_space_member (space_id, user_id) on delete cascade,
@@ -2624,6 +2626,8 @@ comment on column chat_space_rebuild_confirmation.thread_id is '发起重建的�
 comment on column chat_space_rebuild_confirmation.token is '随机单次确认令牌';
 comment on column chat_space_rebuild_confirmation.scope_hash is '宿主、工作区状态与公开分支范围摘要';
 comment on column chat_space_rebuild_confirmation.expires_at is '数据库时钟计算的确认截止时间';
+comment on column chat_space_rebuild_confirmation.created_at is '创建时间';
+comment on column chat_space_rebuild_confirmation.updated_at is '最近一次预览更新时间';
 
 create table chat_space_thread_workspace (
     session_id            bigint          not null check (session_id > 0),

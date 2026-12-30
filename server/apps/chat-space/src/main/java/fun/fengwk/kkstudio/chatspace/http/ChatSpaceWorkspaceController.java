@@ -6,6 +6,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
+import fun.fengwk.kkstudio.chatspace.ChatSpaceInput;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceWorkspaces;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceThreadWorkspaceDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceWorkspaceCapabilityDTO;
@@ -36,12 +37,14 @@ public class ChatSpaceWorkspaceController {
   @GetMapping("/api/chat-spaces/{spaceId}/threads/{threadId}/workspace")
   public ChatSpaceThreadWorkspaceDTO workspace(
       StudioPrincipal actor, @PathVariable Long spaceId, @PathVariable Long threadId) {
+    ChatSpaceInput.requireId(threadId);
     return workspaces.workspace(actor.userId(), spaceId, threadId);
   }
 
   @PostMapping("/api/chat-spaces/{spaceId}/threads/{threadId}/workspace/rebuild-confirmation")
   public ChatSpaceWorkspaceRebuildPreviewDTO preview(
       StudioPrincipal actor, @PathVariable Long spaceId, @PathVariable Long threadId) {
+    ChatSpaceInput.requireId(threadId);
     return workspaces.preview(actor.userId(), spaceId, threadId);
   }
 
@@ -51,6 +54,7 @@ public class ChatSpaceWorkspaceController {
       @PathVariable Long spaceId,
       @PathVariable Long threadId,
       @RequestBody(required = false) ChatSpaceWorkspaceRebuildDTO request) {
+    ChatSpaceInput.requireId(threadId);
     UUID token = request == null ? null : Uuids.parseCanonicalOrNull(request.confirmation());
     if (token == null) {
       throw DomainException.validation("confirmation", "Rebuild requires a confirmation token");
@@ -65,6 +69,8 @@ public class ChatSpaceWorkspaceController {
       @PathVariable Long spaceId,
       @PathVariable Long threadId,
       @PathVariable Long turnEndEntryId) {
+    ChatSpaceInput.requireId(threadId);
+    ChatSpaceInput.requireId(turnEndEntryId);
     return workspaces.checkpoint(actor.userId(), spaceId, threadId, turnEndEntryId);
   }
 }
